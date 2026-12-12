@@ -188,6 +188,8 @@ func TestDescribeAndSystemPaths_NameThePlanAndTheFoldersAProgramNeeds(t *testing
 	line := Plan{Read: []string{"/r"}, Write: []string{"/w"}, Network: true, Domains: []string{"d.example"}}.Describe("fake")
 	assert.Equal(t, `sandbox fake plan: {read: ["/r"], write: ["/w"], network: true, close_network: false, domains: ["d.example"], deny_read: [], deny_read_except: []}`, line)
 	assert.Contains(t, Plan{CloseNetwork: true}.Describe("fake"), "close_network: true")
+	assert.Contains(t, Plan{Keychain: true}.Describe("fake"), "close_network: false, keychain: true, domains: ")
+	assert.NotContains(t, Plan{}.Describe("fake"), "keychain")
 
 	assert.Contains(t, SystemRead(), "/usr")
 	assert.NotContains(t, SystemRead(), "/home")

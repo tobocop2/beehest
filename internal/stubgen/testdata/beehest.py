@@ -307,6 +307,7 @@ class HostUpResult:
 
     started = None
     host = None
+    deferred = None
 
 
 def host_up(host: str = None, name: str = None) -> HostUpResult:
@@ -351,6 +352,35 @@ def issue_assignees(repo: str = None, *, number: int, name: str = None) -> Issue
     Args:
         repo: the repository that holds the issue. It is the repository of the project when left out.
         number: the number of the issue. It is 1 or more.
+        name: the suffix of the name of the step in the record.
+    """
+    pass
+
+
+class IssueEditResult:
+    """The fields of the result of issue_edit."""
+
+    number = None
+    changed = None
+    labels = None
+    milestone = None
+    added = None
+    removed = None
+    old_milestone = None
+    error = None
+
+
+def issue_edit(number: int = None, add: list = None, remove: list = None, milestone: str = None, copy_from: int = None, failure: str = None, forbid_text: list = None, name: str = None) -> IssueEditResult:
+    """Add labels, remove labels and set the milestone of an issue or a pull request by its forge number, or of the open pull request of the item, and return number, changed, labels, milestone, added, removed, old_milestone and error. A label or a milestone that is set already writes nothing. A label or a milestone that the repository lacks is refused, and no label is made.
+
+    Args:
+        number: the number of the issue or the pull request in the repository of the project. It is the open pull request of the item when left out.
+        add: the list of label names to put on. A label that is on already writes nothing. A name is compared without case. A name that the repository has no label of is refused.
+        remove: the list of label names to take off. A label that is not on writes nothing. A name is compared without case. A label may not be in add and in remove.
+        milestone: the title of the milestone to set, open or closed. A title that no milestone of the repository has is refused. An empty title leaves the milestone alone.
+        copy_from: the number of an issue or a pull request in the repository of the project. Its labels are added and its milestone is set, unless milestone is given. No label is removed.
+        failure: "raise" ends the run when the edit fails. "return" gives the cause in the field error.
+        forbid_text: the list of RE2 patterns that no label to add and no milestone title may match.
         name: the suffix of the name of the step in the record.
     """
     pass
@@ -587,6 +617,33 @@ def paths_outside(allow: list, paths: list) -> dict:
     Args:
         allow: the list of globs that the paths may match.
         paths: the list of paths to compare with allow.
+    """
+    pass
+
+
+class PrChecksResult:
+    """The fields of the result of pr_checks."""
+
+    number = None
+    head = None
+    state = None
+    moved = None
+    total = None
+    passed = None
+    failed = None
+    pending = None
+    skipped = None
+    missing = None
+    checks = None
+
+
+def pr_checks(pr: int = None, require: list = None, name: str = None) -> PrChecksResult:
+    """Read the checks and the commit statuses of the head of the pull request of the item, or of pull request pr, and return number, head, state, moved, total, passed, failed, pending, skipped, missing and checks. The state is "success", "failure" or "pending". The call reads once and never waits. A status that the engine posts has engine true and is not counted. A row is the engine's own only when it is a bare commit status with an engine name that the account of the writer role posted. A check run, which names a workflow or a link, never is, whatever its name, and a row with that name from another account counts like any check. Where the project has no writer role or the forge reports no poster, the name alone decides. An item with no pull request is an error.
+
+    Args:
+        pr: the number of the pull request. It is the pull request of the item when left out.
+        require: the names of the checks that must be present. A name that no check has leaves the state pending, and the result lists it in missing.
+        name: the suffix of the name of the step in the record.
     """
     pass
 
@@ -907,6 +964,7 @@ class PushResult:
     """The fields of the result of push."""
 
     head = None
+    branch = None
 
 
 def push(branch: str, head: str, expect: str = None, name: str = None) -> PushResult:
@@ -916,6 +974,24 @@ def push(branch: str, head: str, expect: str = None, name: str = None) -> PushRe
         branch: the name of the branch to push to. It is not empty.
         head: the commit of the clone to push. It is not empty.
         expect: the commit that the branch must hold now. The push then carries a lease on it. No value allows a new branch or a fast forward only.
+        name: the suffix of the name of the step in the record.
+    """
+    pass
+
+
+class PushTagResult:
+    """The fields of the result of push_tag."""
+
+    tag = None
+    head = None
+
+
+def push_tag(tag: str, head: str, name: str = None) -> PushTagResult:
+    """Push a lightweight tag at a head of the clone of the project from the engine, and return tag and head. The push never moves a tag: a tag that is at the head already is no error, and a tag at another commit stops the step.
+
+    Args:
+        tag: the name of the tag to push, with no refs/tags/ prefix. It is not empty. Git refuses a name that is not valid.
+        head: the full 40-character commit id of the clone that the tag names, in lower-case hexadecimal.
         name: the suffix of the name of the step in the record.
     """
     pass

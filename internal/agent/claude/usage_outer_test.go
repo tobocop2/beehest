@@ -1,6 +1,7 @@
 package claude_test
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"os"
@@ -13,19 +14,20 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/agent/claude"
-	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/sandbox"
 	"github.com/tobocop2/beehest/internal/sandbox/bubblewrap"
+	"github.com/tobocop2/beehest/internal/sandbox/seatbelt"
 )
 
-// recordingOuter is an enforcer that records each start and runs the command as it is.
+// recordingOuter is an enforcer that records each start and runs the command as it is. It has the name given, or "recording".
 type recordingOuter struct {
+	name               string
 	checkErr, startErr error
 	plans              []sandbox.Plan
 	cmds               []sandbox.Command
 }
 
-func (*recordingOuter) Name() string { return "recording" }
+func (r *recordingOuter) Name() string { return cmp.Or(r.name, "recording") }
 
 func (r *recordingOuter) Check() error { return r.checkErr }
 
@@ -40,10 +42,7 @@ func (r *recordingOuter) Start(ctx context.Context, plan sandbox.Plan, _ int, cm
 		return nil, r.startErr
 	}
 
-	child := proc.GroupCommand(ctx, cmd.Argv[0], cmd.Argv[1:], cmd.Dir)
-	child.Env, child.Stdin, child.Stdout, child.Stderr = cmd.Env, cmd.Stdin, cmd.Stdout, cmd.Stderr
-
-	return child, child.Start()
+	return passThrough{}.Start(ctx, plan, 0, cmd)
 }
 
 func TestUsageReader_AReadWithAnOuterLayerStartsTheCLIUnderItWithTheLoginFolderAsTheOnlyWritePathBesideTheDevices(t *testing.T) {
@@ -105,14 +104,96 @@ func TestAdapter_TheUsageReadOfAnAdapterUnderAnOuterLayerStartsTheCLIUnderIt(t *
 	assert.Len(t, outer.cmds, 1)
 }
 
-func TestAdapter_TheUsageReadOfAnAdapterWithNoOuterLayerStartsTheCLIAsItIs(t *testing.T) {
+func TestAdapter_TheUsageReadOfAnAdapterWithNoOuterLayerIsUnknownAndTheCLINeverStarts(t *testing.T) {
 	t.Parallel()
 
 	cli := fake(t, answer)
 
-	usageOf(t, claude.New(cli.base).Under(nil).ReadUsage(t.Context(), login(t)))
+	reading := claude.New(cli.base).Under(nil).ReadUsage(t.Context(), login(t))
 
-	assert.Len(t, cli.lines(t, "log"), 3, "the CLI ran")
+	wantUnknown(t, reading, "usage is not read on "+runtime.GOOS+": no sandbox layer confines the CLI")
+	assert.NoFileExists(t, filepath.Join(cli.dir, "log"), "the CLI never ran")
+}
+
+func TestUsageReader_AReadWithNoOuterLayerIsAPermanentRefusalSoThePoolDoesNotTellToWait(t *testing.T) {
+	t.Parallel()
+
+	cli := fake(t, answer)
+
+	reading := cli.read(t, login(t))
+
+	wantUnknown(t, reading, "usage is not read on "+runtime.GOOS)
+	assert.True(t, reading.NeedsLogin(), "waiting does not give the system a layer")
+	assert.NoFileExists(t, filepath.Join(cli.dir, "log"), "the CLI never ran")
+}
+
+func TestUsageReader_ARunnerThatCannotBeReadIsReportedBeforeTheMissingLayer(t *testing.T) {
+	t.Parallel()
+
+	reading := claude.UsageReader{Base: map[string]string{"PATH": t.TempDir()}}.Read(t.Context(), login(t))
+
+	wantUnknown(t, reading, "claude is not installed")
+	assert.False(t, reading.NeedsLogin())
+}
+
+func TestUsageReader_ASeatbeltReadGetsTheProxyWithTheHostsOfTheUsageAndTheKeychainService(t *testing.T) {
+	t.Parallel()
+
+	cli := fake(t, answer)
+	outer := &recordingOuter{name: seatbelt.Name}
+	runner := login(t)
+
+	usageOf(t, claude.UsageReader{Base: cli.base, Outer: outer}.Read(t.Context(), runner))
+
+	require.Len(t, outer.plans, 1)
+
+	plan := outer.plans[0]
+	assert.True(t, plan.Keychain)
+	assert.True(t, plan.Network)
+	assert.Equal(t, []string{"api.anthropic.com", "platform.claude.com"}, plan.Domains)
+	assert.Equal(t, append(sandbox.SystemWrite(), runner.ConfigDir), plan.Write, "no Keychain folder is writable")
+	assert.False(t, plan.CloseNetwork)
+	assert.Empty(t, plan.DenyRead)
+}
+
+func TestUsageReader_ABubblewrapReadKeepsThePlanOfTheOuterLayerAsItWas(t *testing.T) {
+	t.Parallel()
+
+	cli := fake(t, answer)
+	outer := &recordingOuter{name: bubblewrap.Name}
+	runner := login(t)
+
+	usageOf(t, claude.UsageReader{Base: cli.base, Outer: outer}.Read(t.Context(), runner))
+
+	require.Len(t, outer.plans, 1)
+	assert.Equal(t, sandbox.Plan{Read: outer.plans[0].Read, Write: append(sandbox.SystemWrite(), runner.ConfigDir)}, outer.plans[0], "no network, no host, no Keychain")
+}
+
+func TestAdapter_TheUsageReadOfAnAdapterUnderSeatbeltAsksForTheKeychainService(t *testing.T) {
+	t.Parallel()
+
+	cli := fake(t, answer)
+	outer := &recordingOuter{name: seatbelt.Name}
+
+	usageOf(t, claude.New(cli.base).Under(outer).ReadUsage(t.Context(), login(t)))
+
+	require.Len(t, outer.plans, 1)
+	assert.True(t, outer.plans[0].Keychain)
+}
+
+func TestUsageReader_ASeatbeltLayerThatCannotRunNamesSandboxExecAndNotBubblewrap(t *testing.T) {
+	t.Parallel()
+
+	cli := fake(t, answer)
+	outer := &recordingOuter{name: seatbelt.Name, checkErr: errors.New("sandbox-exec is missing")}
+
+	reading := claude.UsageReader{Base: cli.base, Outer: outer}.Read(t.Context(), login(t))
+
+	wantUnknown(t, reading, "cannot run here: sandbox-exec is missing")
+	wantUnknown(t, reading, "/usr/bin/sandbox-exec")
+	assert.NotContains(t, reading.Reason(), "bubblewrap")
+	assert.False(t, reading.NeedsLogin())
+	assert.Empty(t, outer.cmds)
 }
 
 // TestUsageReader_UnderBubblewrapTheCLICannotWriteOutsideItsLoginFolder runs a real sh under the real bubblewrap. On Linux it never skips: a host with no working bubblewrap fails the test.
@@ -133,8 +214,8 @@ func TestUsageReader_UnderBubblewrapTheCLICannotWriteOutsideItsLoginFolder(t *te
 	runner := login(t)
 	cli := fake(t, "echo wrote > '"+filepath.Join(outside, "wrote")+"' 2>/dev/null\necho wrote > '"+filepath.Join(runner.ConfigDir, "inside")+"' 2>/dev/null\n"+answer)
 
-	// The positive control: with no outer layer the CLI writes the folder that the plan does not name, as it did before.
-	usageOf(t, claude.UsageReader{Base: cli.base}.Read(t.Context(), runner))
+	// The positive control: under a layer that confines nothing the CLI writes the folder that the plan does not name.
+	usageOf(t, claude.UsageReader{Base: cli.base, Outer: passThrough{}}.Read(t.Context(), runner))
 	require.FileExists(t, filepath.Join(outside, "wrote"))
 	require.NoError(t, os.Remove(filepath.Join(outside, "wrote")))
 	require.NoError(t, os.Remove(filepath.Join(runner.ConfigDir, "inside")))

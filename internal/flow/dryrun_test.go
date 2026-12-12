@@ -388,6 +388,26 @@ func TestDryRun_TheStepListOfThePipelineOfTheExampleIsComplete(t *testing.T) {
 	}, remediationStepNames(t))
 }
 
+// A project that sets vars.ci_wait adds one read of the CI after the checks before review and before the mutation run.
+func TestDryRun_TheStepListOfThePipelineOfTheExampleWithACIWaitHoldsTheReadBeforeTheMutationRun(t *testing.T) {
+	t.Parallel()
+
+	ciWait := WithVars(with(dryRoundVars(nil), map[string]any{"ci_wait": map[string]any{"require": []any{}, "every": "1s", "rounds": json.Number("3")}}))
+
+	assert.Equal(t, []string{
+		"origin", "claim", "item", "hold:start", "facts#1", "preflight:intake#1", "pr_read:intake#1", "pr_history:history#1", "earlier_calls:spent-fix-scoped-1#1", "earlier_calls:spent-scoped-review-implement#2", "item_read:parent#1", "DBOS.patch-foreign-judgement", "item_read:origin#2", "DBOS.patch-claim-audit", "login#1",
+		"agent:plan#1/render", "agent:plan#1/clear1", "phase", "DBOS.getResult", "agent:plan#1/read1",
+		"agent:implement#2/start", "agent:implement#2/render", "agent:implement#2/clear1", "phase", "DBOS.getResult", "agent:implement#2/read1", "agent:implement#2/commit",
+		"agent:implement-sweep#3/start", "agent:implement-sweep#3/render", "agent:implement-sweep#3/clear1", "phase", "DBOS.getResult", "agent:implement-sweep#3/read1", "agent:implement-sweep#3/commit", "push:push-implement#1", "pr_open:draft#1", "earlier_reads:scope#1", "pr_closing:scope#1",
+		"preflight:before-scoped-review-1#2", "pr_read:before-scoped-review-1#2",
+		"agent:scoped-review-implement#4/render", "agent:scoped-review-implement#4/clear1", "phase", "DBOS.getResult", "agent:scoped-review-implement#4/read1",
+		"gate:tip", "exclusive", "gate:stop", "DBOS.getResult", "gate:candidate-gate#1", "facts#2", "command:candidate-before-review-ancestor#1", "command:candidate-before-review-keywords#2",
+		"command:candidate-lane-report#3", "pr_checks:ci#1", "host_job", "DBOS.getResult", "command:mutation#4", "preflight:before-review-1#3", "pr_read:before-review-1#3",
+		"agent:candidate-review#5/render", "agent:candidate-review#5/clear1", "phase", "DBOS.getResult", "agent:candidate-review#5/read1", "pr_comment:approved#1", "DBOS.patch-answer-threads", "pr_feedback:threads-list#1",
+		"worktree", "release",
+	}, remediationStepNames(t, ciWait))
+}
+
 // remediationRedGate scripts the pipeline of the remediation example: the gate of the candidate is red once, and every agent call takes the base result.
 const remediationRedGate = `{
   "gate:candidate-gate": [{"passed": false}, {"passed": true}],

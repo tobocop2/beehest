@@ -84,6 +84,16 @@ func EditText(title, body, expectTitle, expectBody bool) error {
 	return nil
 }
 
+// TagKeywords is the rule of the keywords of an issue_edit call: it gives at least one of add, remove, milestone and copy_from.
+// The check and the run pass whether each keyword gives something to change.
+func TagKeywords(add, remove, milestone, copyFrom bool) error {
+	if !add && !remove && !milestone && !copyFrom {
+		return errors.New("issue_edit: give add, remove, milestone or copy_from")
+	}
+
+	return nil
+}
+
 // ThreadStates lists the values of the state argument of a pr_feedback call.
 func ThreadStates() []string { return []string{"unresolved", "resolved", "all"} }
 

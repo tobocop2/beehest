@@ -111,6 +111,7 @@ func TestChecks_PassForTheOnesAnUnconfinedEnforcerCannotBreakAndFailForTheRest(t
 		{"the exit code passes through without a sandbox", exitCode, false},
 		{"the proxy refuses an unlisted domain without a sandbox", domains, false},
 		{"a read under home is not refused without a sandbox", readUnderHome, true},
+		{"a write outside a Keychain plan is not refused without a sandbox", keychain, true},
 		{"a write outside the plan is not refused without a sandbox", writeOutside, true},
 		{"a connection that skips the proxy is not refused without a sandbox", direct, true},
 		{"a plan with no network still connects without a sandbox", noNetwork, true},

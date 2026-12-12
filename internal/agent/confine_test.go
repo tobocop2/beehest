@@ -213,7 +213,7 @@ type selfContained struct{ agent.Adapter }
 
 func (a selfContained) Profile() agent.Profile {
 	profile := a.Adapter.Profile()
-	profile.Outer = false
+	profile.OuterOS = ""
 
 	return profile
 }
@@ -354,7 +354,17 @@ func TestRunner_AReviewRunUnderTheOuterLayerGetsNoWriteRuleForTheWorkFolder(t *t
 func TestRunner_ACliWhoseSandboxNeedsAnOuterLayerRunsUnderItsOwnSandboxAloneWhenTheSpecNamesNoEnforcer(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
 	f := boxed(t)
 
-	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+	var got agent.Result
+
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				t.Errorf("a run with no enforcer must start the CLI as it is, but the start failed with: %v", r)
+			}
+		}()
+
+		got = agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+	}()
 
 	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
 	assert.Contains(t, record(t, f.records, "args"), "--settings", "the CLI ran with its own sandbox")

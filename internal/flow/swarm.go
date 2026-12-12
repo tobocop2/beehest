@@ -52,6 +52,7 @@ const (
 	titleKeyword   = "title"
 	severityField  = "severity"
 	numberField    = "number"
+	changedField   = "changed"
 	holdKeyword    = "hold"
 	authorField    = "author"
 	stepField      = "step"

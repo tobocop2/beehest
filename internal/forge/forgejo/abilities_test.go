@@ -15,7 +15,7 @@ func TestForge_DeclaresItsAbilities(t *testing.T) {
 	_, f := serve(t, nil)
 
 	forgetest.TestForgeAbilities(t, f, []forge.Ability{
-		forge.AbilityStatuses, forge.AbilityOpener, forge.AbilityAssignees, forge.AbilityAssociation, forge.AbilityReadyMarks, forge.AbilityAncestry, forge.AbilityTrees, forge.AbilityReviews, forge.AbilityThreadResolve,
+		forge.AbilityStatuses, forge.AbilityOpener, forge.AbilityAssignees, forge.AbilityAssociation, forge.AbilityReadyMarks, forge.AbilityAncestry, forge.AbilityTrees, forge.AbilityReviews, forge.AbilityThreadResolve, forge.AbilityTags,
 	})
 }
 

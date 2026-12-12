@@ -269,5 +269,5 @@ func TestNewEngine_APostgresEngineRunsTheLibraryOnThePoolOfTheDatabase(t *testin
 	require.NoError(t, err)
 
 	// The library keeps one connection of the pool for its listener while the engine runs. A library on a pool of its own would leave this pool idle.
-	assert.Eventually(t, func() bool { return pool.Stat().AcquiredConns() >= 1 }, 5*time.Second, 20*time.Millisecond, "the library holds a connection of the pool that it was given")
+	soon(t, func() bool { return pool.Stat().AcquiredConns() >= 1 }, "the library holds a connection of the pool that it was given")
 }

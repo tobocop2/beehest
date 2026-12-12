@@ -161,6 +161,13 @@ func (f *crashForge) Edit(ctx context.Context, project, item string, req EditReq
 	return edited, err
 }
 
+func (f *crashForge) Tag(ctx context.Context, project, item string, req TagRequest) (TagResult, error) {
+	tagged, err := f.forge.Tag(ctx, project, item, req)
+	f.stop("tag")
+
+	return tagged, err
+}
+
 func (f *crashForge) Open(ctx context.Context, project, item string, req OpenRequest) (OpenResult, error) {
 	opened, err := f.forge.Open(ctx, project, item, req)
 	f.stop("open")
@@ -171,6 +178,13 @@ func (f *crashForge) Open(ctx context.Context, project, item string, req OpenReq
 func (f *crashForge) Push(ctx context.Context, project, item, branch, head, expect string) error {
 	err := f.forge.Push(ctx, project, item, branch, head, expect)
 	f.stop("push")
+
+	return err
+}
+
+func (f *crashForge) PushTag(ctx context.Context, project, item, tag, head string) error {
+	err := f.forge.PushTag(ctx, project, item, tag, head)
+	f.stop("push_tag")
 
 	return err
 }

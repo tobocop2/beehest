@@ -66,7 +66,7 @@ func (e *Engine) openPinned(ctx dbos.Context, in *ItemInput) (*workflow.Sources,
 
 // itemFields reads the fields of an item from the tracker. A round item has no tracker issue, so it gets its id as its only field and no read.
 func (e *Engine) itemFields(ctx context.Context, project, item string) (map[string]string, error) {
-	if model.ItemKind(item) == model.KindRound {
+	if model.IsRoundItem(item) {
 		return map[string]string{"id": item}, nil
 	}
 

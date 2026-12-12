@@ -30,19 +30,27 @@ func TestWaitOn_AFakeFactWakesTheWaitOnTheBroadcastOfTheHarness(t *testing.T) {
 
 	var fact countedFact
 
+	var ticks atomic.Int32
+
 	wake := newWakeups()
 
-	// The fact comes before the first guard read at runCheckEvery, so only the broadcast can end the wait in time.
-	time.AfterFunc(runCheckEvery/10, func() {
-		fact.set.Store(true)
-		wake.fire()
-	})
+	// The first read sets the fact and fires the broadcast in the goroutine of the wait, so the firing comes before the select and only the broadcast can cause the second read.
+	// The guard tick asks settling before it reads, so a tick that ends the wait shows in ticks.
+	waits := waiting[struct{}]{what: "a counted fact", wake: wake, settling: func() bool { ticks.Add(1); return true }, read: func() (struct{}, bool, error) {
+		if fact.reads.Add(1) == 1 {
+			fact.set.Store(true)
+			wake.fire()
 
-	began := time.Now()
-	waitOn(t, fact.waiting(wake))
+			return struct{}{}, false, nil
+		}
 
-	assert.Less(t, time.Since(began), runCheckEvery*9/10, "the wait ended on the broadcast, not on a guard read")
-	assert.LessOrEqual(t, fact.reads.Load(), int32(2), "one read at the start and one after the firing")
+		return struct{}{}, fact.set.Load(), nil
+	}}
+
+	waitOn(t, waits)
+
+	assert.Zero(t, ticks.Load(), "the wait ended on the broadcast, not on a guard read")
+	assert.Equal(t, int32(2), fact.reads.Load(), "one read at the start and one after the firing")
 }
 
 func TestWaitOn_AFactThatTheFakeRecordedBeforeTheWaitIsFoundAtOnce(t *testing.T) {
@@ -52,27 +60,28 @@ func TestWaitOn_AFactThatTheFakeRecordedBeforeTheWaitIsFoundAtOnce(t *testing.T)
 
 	fact.set.Store(true)
 
-	began := time.Now()
-	waitOn(t, fact.waiting(newWakeups()))
+	var ticks atomic.Int32
 
-	assert.Less(t, time.Since(began), runCheckEvery/2, "the first read of the wait found the fact")
+	waits := fact.waiting(newWakeups())
+	waits.settling = func() bool { ticks.Add(1); return true }
+
+	waitOn(t, waits)
+
+	assert.Zero(t, ticks.Load(), "the first read of the wait found the fact, so no guard tick was asked")
 	assert.Equal(t, int32(1), fact.reads.Load())
 }
 
 func TestWaitOn_AMissedWakeIsFoundByTheGuardRead(t *testing.T) {
 	t.Parallel()
 
-	var fact countedFact
+	var reads atomic.Int32
 
-	// The fact is set and nothing fires, so only the guard read can find it.
-	time.AfterFunc(runCheckEvery/10, func() { fact.set.Store(true) })
+	// The fact shows from the second read and nothing fires, so only a guard read can find it.
+	waitOn(t, waiting[struct{}]{what: "a fact that no firing announces", wake: newWakeups(), read: func() (struct{}, bool, error) {
+		return struct{}{}, reads.Add(1) > 1, nil
+	}})
 
-	began := time.Now()
-	waitOn(t, fact.waiting(newWakeups()))
-
-	took := time.Since(began)
-	assert.GreaterOrEqual(t, took, runCheckEvery/2, "no firing woke the wait before its guard read")
-	assert.Less(t, took, runCheckEvery*3/2, "the guard read found the fact")
+	assert.Equal(t, int32(2), reads.Load(), "the start read missed the fact and the guard read found it")
 }
 
 func TestWaitOn_ReadsOnlyOnTheGuardWhenNothingFires(t *testing.T) {
@@ -295,7 +304,7 @@ func TestWaitOn_TheOwnerAnswersAQuestionThatShowsAfterTheAnnounceThatFoundNone(t
 		select {
 		case <-client.answered:
 			answered <- true
-		case <-time.After(5 * time.Second):
+		case <-time.After(soonBound):
 			answered <- false
 		}
 	}()

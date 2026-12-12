@@ -85,6 +85,11 @@ func shapeDrivers() map[string]shapeDriver {
 	d["UnresolvedThreads"] = func(c context.Context, f *github.Forge) { sink(f.UnresolvedThreads(c, 7)) }
 	d["ReviewThreads"] = func(c context.Context, f *github.Forge) { sink(f.ReviewThreads(c, 7)) }
 	d["ResolveThread"] = func(c context.Context, f *github.Forge) { sink(f.ResolveThread(c, 7, "thread")) }
+	d["Tags"] = func(c context.Context, f *github.Forge) { sink(f.Tags(c, 7)) }
+	d["Require"] = func(c context.Context, f *github.Forge) { sink(f.Require(c, []string{"bug"}, "v1")) }
+	d["AddLabels"] = func(c context.Context, f *github.Forge) { sink(f.AddLabels(c, 7, []string{"bug"})) }
+	d["RemoveLabels"] = func(c context.Context, f *github.Forge) { sink(f.RemoveLabels(c, 7, []string{"area/ui"})) }
+	d["SetMilestone"] = func(c context.Context, f *github.Forge) { sink(f.SetMilestone(c, 7, "v1")) }
 	d["ClosingRefs"] = func(c context.Context, f *github.Forge) { sink(f.ClosingRefs(c, 7)) }
 	d["StackID"] = func(c context.Context, f *github.Forge) { sink(f.StackID(c, 7)) }
 	d["Association"] = func(c context.Context, f *github.Forge) { sink(f.Association(c, 7)) }

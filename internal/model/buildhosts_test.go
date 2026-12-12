@@ -46,3 +46,10 @@ func TestProject_HostForChoosesADeclaredCluster(t *testing.T) {
 	require.NoError(t, err, "a workflow that names its host local works on a project that builds here")
 	assert.Equal(t, "local", got)
 }
+
+func TestProject_DeclaredHostsIsTheListOrTheOneHost(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, []string{"gpu", "gpu-b"}, model.Project{BuildHost: "gpu", BuildHosts: []string{"gpu", "gpu-b"}}.DeclaredHosts())
+	assert.Equal(t, []string{"gpu"}, model.Project{BuildHost: "gpu"}.DeclaredHosts())
+}

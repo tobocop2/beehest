@@ -28,6 +28,8 @@ const (
 	reasonField          = "reason"
 	stateField           = "state"
 	headField            = "head"
+	movedField           = "moved"
+	deferredField        = "deferred"
 	waitName             = "wait"
 	sleepName            = "sleep"
 	mergeName            = "merge"
@@ -50,10 +52,13 @@ const (
 	prOpenName           = "pr_open"
 	prStateName          = "pr_state"
 	pushName             = "push"
+	pushTagName          = "push_tag"
 	prHistoryName        = "pr_history"
 	prFeedbackName       = "pr_feedback"
+	prChecksName         = "pr_checks"
 	prThreadResolveName  = "pr_thread_resolve"
 	prEditName           = "pr_edit"
+	issueEditName        = "issue_edit"
 	prReadName           = "pr_read"
 	issueAssigneesName   = "issue_assignees"
 	itemStopName         = "item_stop"
@@ -69,6 +74,7 @@ const (
 	attemptsField        = "attempts"
 	foundField           = "found"
 	errorField           = "error"
+	changedField         = "changed"
 )
 
 // resultFields holds the fields of the struct that each builtin returns. The run builds the fields of each result in one function per builtin,
@@ -82,7 +88,7 @@ func resultFields() map[string][]string {
 		commandName:      {"stdout", "stderr", "rc", attemptsField, errorField},
 		earlierCallsName: {"count"},
 		hostTeardownName: {"down", reasonField},
-		hostUpName:       {"started", "host"},
+		hostUpName:       {"started", "host", deferredField},
 		preflightName:    {"ok", "stop", "code", reasonField},
 		itemListName:     {ItemsKeyword},
 		prListName:       {pullsResult},
@@ -116,7 +122,7 @@ func swarmResultFields() map[string][]string {
 // mergeFields are the fields of the result of merge: the members that landed, were refused or were deferred, the members after a refusal,
 // whether the fold was not the gated union and why, and the base tip after the call.
 func mergeFields() []string {
-	return []string{"merged", "rejected", "deferred", "rest", "moved", reasonField, "tip"}
+	return []string{"merged", "rejected", deferredField, "rest", movedField, reasonField, "tip"}
 }
 
 // earlierResultFields holds the fields of the builtins that read the steps of earlier runs.
@@ -151,7 +157,8 @@ func trackerResultFields() map[string][]string {
 		prReviewName:       {numberField, errorField},
 		prOpenName:         {numberField, "created", "stack"},
 		prStateName:        {stateField},
-		pushName:           {headField},
+		pushName:           {headField, "branch"},
+		pushTagName:        {"tag", headField},
 		prHistoryName:      {pullsResult},
 		prReadName:         {foundField, numberField, stateField, "draft", "labels", "author", "assignees", "reviewers", "links", "unread"},
 		itemStopName:       {"recorded"},
@@ -162,9 +169,11 @@ func trackerResultFields() map[string][]string {
 // threadResultFields holds the fields of the builtins that read and resolve the review threads of a pull request.
 func threadResultFields() map[string][]string {
 	return map[string][]string{
-		prEditName:          {numberField, "changed", "title", "body", "old_title", "old_body", errorField},
+		issueEditName:       {numberField, changedField, "labels", "milestone", "added", "removed", "old_milestone", errorField},
+		prChecksName:        {numberField, headField, stateField, movedField, "total", "passed", "failed", "pending", "skipped", "missing", "checks"},
+		prEditName:          {numberField, changedField, "title", "body", "old_title", "old_body", errorField},
 		prFeedbackName:      {foundField, numberField, "threads", "reviews", "omitted", "unresolved"},
-		prThreadResolveName: {numberField, "resolved", "changed", errorField},
+		prThreadResolveName: {numberField, "resolved", changedField, errorField},
 	}
 }
 
@@ -504,5 +513,5 @@ func texts(items []syntax.Expr) ([]string, bool) {
 
 // handOffFields are the fields of the result of a list of pull requests: the result of hand_off and of merge with `prs`. A merge with `member` returns merged as a bool, with status, reason, tree and commit.
 func handOffFields() []string {
-	return []string{"merged", "rejected", "deferred", "tip", treeKeyword, "gates", "findings", "note", "unproven", "moved", "host_loss", "host_losses"}
+	return []string{"merged", "rejected", deferredField, "tip", treeKeyword, "gates", "findings", "note", "unproven", movedField, "host_loss", "host_losses"}
 }

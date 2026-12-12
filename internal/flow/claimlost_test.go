@@ -724,21 +724,26 @@ func TestAwaitClaim_AnOpenRunIsWaitedForPastTheGraceTime(t *testing.T) {
 
 	harness := newHarness(t)
 	engine := idleEngine(t, harness)
+	clk := &leaseClock{now: time.Unix(1_000_000, 0)}
+	clk.install(&engine.deps.Clock)
 	engine.deps.Clock.Grace = 20 * time.Millisecond
-	engine.deps.Clock.Poll = storePoll
+	engine.deps.Clock.Poll = time.Millisecond
 
 	run := runID(testItem, 1)
 	enqueueRun(t, harness.client(t, testVersion), run, ItemInput{Item: testItem, Project: testProject}, testVersion)
 
-	go func() {
-		time.Sleep(20 * engine.deps.Clock.Grace)
-		holdClaim(engine, run, claimHold{renewed: engine.deps.Clock.now()})
-	}()
+	// A claim with no renewal yet makes each pass read the clock of the engine, so the reads count the passes of a wait for an open run.
+	holdClaim(engine, run, claimHold{})
 
-	claim, _, err := engine.awaitClaim(t.Context(), PhaseInput{Run: run, Item: testItem})
+	done := claimWait(t, engine, run)
 
-	require.NoError(t, err, "the run is open, so the grace time does not end the wait")
-	require.NoError(t, claim.Err())
+	// The grace time ends on the clock of the engine, and the wait goes on for the open run through passes after it.
+	passesOfTheWait(t, clk, done, claimWaitPasses)
+	clk.advance(20 * engine.deps.Clock.Grace)
+	passesOfTheWait(t, clk, done, claimWaitPasses)
+	holdClaim(engine, run, claimHold{renewed: clk.Now()})
+
+	require.NoError(t, receive(t, done), "the run is open, so the grace time does not end the wait")
 }
 
 func TestAwaitClaim_TheGraceTimeCountsOnTheClockOfTheEngine(t *testing.T) {
@@ -776,39 +781,78 @@ func TestAwaitClaim_AGraceTimeLetsARunThatIsNotOpenYetTakeItsClaim(t *testing.T)
 	t.Parallel()
 
 	engine := idleEngine(t, newHarness(t))
+	clk := &leaseClock{now: time.Unix(1_000_000, 0)}
+	clk.install(&engine.deps.Clock)
 	engine.deps.Clock.Grace = time.Minute
-	engine.deps.Clock.Poll = storePoll
+	engine.deps.Clock.Poll = time.Millisecond
 
-	go func() {
-		time.Sleep(50 * time.Millisecond)
-		holdClaim(engine, "run-late", claimHold{renewed: time.Now()})
-	}()
+	done := claimWait(t, engine, "run-late")
 
-	claim, _, err := engine.awaitClaim(t.Context(), PhaseInput{Run: "run-late", Item: testItem})
+	// The claim comes after passes of the wait that did not end it, and the grace time is not over on the clock of the engine.
+	passesOfTheWait(t, clk, done, claimWaitPasses)
+	holdClaim(engine, "run-late", claimHold{renewed: clk.Now()})
 
-	require.NoError(t, err)
-	require.NoError(t, claim.Err())
+	require.NoError(t, receive(t, done))
 }
 
 func TestAwaitClaim_AResumeThatTookAClaimForTheRunKeepsThePhaseWaitingPastTheGraceTime(t *testing.T) {
 	t.Parallel()
 
 	engine := idleEngine(t, newHarness(t))
+	clk := &leaseClock{now: time.Unix(1_000_000, 0)}
+	clk.install(&engine.deps.Clock)
 	engine.deps.Clock.Grace = 20 * time.Millisecond
-	engine.deps.Clock.Poll = storePoll
+	engine.deps.Clock.Poll = time.Millisecond
 
 	// beehest resume saves the fresh token before it reopens the phase, and the run itself reopens later, as slowly as the host is.
 	require.NoError(t, saveOwner(engine.dir, "item-12-r9", "owner-12"))
 
+	saved := clk.Now()
+	require.NoError(t, os.Chtimes(ownerPath(engine.dir, "item-12-r9"), saved, saved))
+
+	done := claimWait(t, engine, "item-12-r9")
+
+	passesOfTheWait(t, clk, done, claimWaitPasses)
+	clk.advance(10 * engine.deps.Clock.Grace)
+	passesOfTheWait(t, clk, done, claimWaitPasses)
+	holdClaim(engine, "item-12-r9", claimHold{renewed: clk.Now()})
+
+	require.NoError(t, receive(t, done))
+}
+
+// claimWaitPasses is the number of reads of the clock that shows at least one pass of awaitClaim that did not end it. A pass reads the clock a few times.
+const claimWaitPasses = 20
+
+// claimWait runs awaitClaim of the run in the background. The outcome is the error of the wait, or the error of the claim that it returned.
+func claimWait(t *testing.T, engine *Engine, run string) <-chan error {
+	t.Helper()
+
+	done := make(chan error, 1)
+
 	go func() {
-		time.Sleep(20 * engine.deps.Clock.Grace)
-		holdClaim(engine, "item-12-r9", claimHold{renewed: time.Now()})
+		claim, _, err := engine.awaitClaim(t.Context(), PhaseInput{Run: run, Item: testItem})
+		if err == nil {
+			err = claim.Err()
+		}
+
+		done <- err
 	}()
 
-	claim, _, err := engine.awaitClaim(t.Context(), PhaseInput{Run: "item-12-r9", Item: testItem})
+	return done
+}
 
-	require.NoError(t, err)
-	require.NoError(t, claim.Err())
+// passesOfTheWait waits for the reads of the clock that show passes of the wait, and fails the test when the wait has ended in the meantime.
+func passesOfTheWait(t *testing.T, clk *leaseClock, done <-chan error, reads int) {
+	t.Helper()
+
+	from := clk.readCount()
+	waitOn(t, condition(func() bool { return clk.readCount() >= from+reads || len(done) > 0 }))
+
+	select {
+	case err := <-done:
+		t.Fatalf("the wait ended while it had to go on: %v", err)
+	default:
+	}
 }
 
 // The wait reads the age of the saved token on the clock of the engine, so the test sets the clock and the file time and calls the check once.
@@ -868,7 +912,7 @@ func stopsByItself(t *testing.T, offset time.Duration) {
 	old := time.Now().Add(offset)
 	require.NoError(t, os.Chtimes(ownerPath(engine.dir, "item-12-r9"), old, old))
 
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), soonBound)
 	defer cancel()
 
 	_, _, err := engine.awaitClaim(ctx, PhaseInput{Run: "item-12-r9", Item: testItem})

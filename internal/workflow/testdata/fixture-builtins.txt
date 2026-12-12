@@ -15,6 +15,7 @@ host_teardown
 host_up
 integration_pull repository
 issue_assignees repository
+issue_edit repository
 issue_state repository
 item_comment
 item_create
@@ -30,6 +31,7 @@ next_pass
 now
 patched
 paths_outside
+pr_checks repository
 pr_closing repository
 pr_comment repository
 pr_edit repository
@@ -47,6 +49,7 @@ preflight repository
 progress
 publish
 push repository
+push_tag repository
 recv
 round_cut repository
 round_land repository

@@ -39,12 +39,13 @@ func Unknown(reason string) Reading {
 	return Reading{reason: reason}
 }
 
-// UnknownLogin returns an unknown reading for a runner that has no usable login. The reason says how to log in. Waiting does not fix it.
+// UnknownLogin returns an unknown reading that waiting does not fix: the runner has no usable login, or the system has no layer that confines the CLI of the read.
+// The reason says what to do.
 func UnknownLogin(reason string) Reading {
 	return Reading{reason: reason, needsLogin: true}
 }
 
-// NeedsLogin says whether the usage is unknown because the runner has no usable login.
+// NeedsLogin says whether the usage is unknown for a reason that waiting does not fix: a runner with no usable login, or a system with no layer that confines the CLI.
 func (r Reading) NeedsLogin() bool {
 	return r.needsLogin
 }

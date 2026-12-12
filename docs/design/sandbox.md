@@ -176,7 +176,7 @@ On Linux beehest starts the whole CLI of a sandboxed Claude step under one bubbl
 - The root is read only. A write outside the bound paths fails with "Read-only file system".
 - The bound paths are the write paths of the step plan: the work folder (not for a step with `edits = False`), the temporary folder of the step, the run folder, the shared git directory of a linked worktree, the folder of the output file and the config folder of the runner. A path that does not exist is skipped.
 - `--proc /proc` is a new proc mount. The bubblewrap of the CLI writes its uid map there and fails on the proc of the host.
-- `--tmpfs /tmp` gives the CLI a private `/tmp`. The CLI makes its sockets there. A read path of the plan under `/tmp`, such as the review checkout, is bound read only into it.
+- `--tmpfs /tmp` gives the CLI a private `/tmp`. The CLI makes its sockets there. A read path of the plan under `/tmp`, such as the review checkout, is bound read only into it. A read path inside a write path gets no bind of its own, so it is writable. The write path `/` is the one exception: it never contains another path, so a read path keeps its read only bind. No plan of the engine writes `/`.
 - The outer layer starts no network proxy and leaves the network as it is. The sandbox of the CLI keeps its own allow list.
 - A plan with `close_network` set gets `--unshare-net`, a new network space with no address. The version call of the CLI and the resume check set it, because they need no network. They run under the same outer layer as the step. The usage read does not set it: it runs under the outer layer with the login folder of the runner as its only write path, and keeps its network, because the CLI asks its own servers for the usage. On Linux the usage read refuses to start the CLI when bubblewrap cannot run, also for a project with `sandbox = "off"`. The reading is then unknown, and its reason says to install bubblewrap.
 
@@ -184,7 +184,19 @@ The outer layer starts in the same place as the enforcer of a CLI with no sandbo
 
 Before each sandboxed step, beehest runs `bwrap` once with `true`. If bubblewrap is missing, or the host does not allow unprivileged user namespaces, the step does not start, and the note quotes the error of bubblewrap. The step never runs without the outer layer. To run the step, install bubblewrap and allow user namespaces, or set `sandbox = "off"` in the project.
 
-macOS is out of scope. The Seatbelt sandbox of the CLI on macOS does not open these folders, and beehest adds no outer layer there.
+A step on macOS has no outer layer. The Seatbelt sandbox of the CLI on macOS does not open these folders, and beehest adds none for a step.
+
+### The usage read on macOS
+
+The usage read of Claude starts the CLI under Seatbelt on macOS. On a system with no layer (Windows and others) the read refuses: the reading is unknown, the CLI never starts, and the reason says that usage is not read on that system. The refusal carries the same flag as a missing login, so the pool message for a runner with no usable reading does not say "Wait for it.": waiting does not give the system a layer.
+
+The plan of the read on macOS:
+
+- Write: the system devices and the login folder of the runner. No Keychain folder is writable.
+- Network: the allow-list proxy only, with the hosts `api.anthropic.com` and `platform.claude.com`. Seatbelt cannot filter by host name, so the proxy holds the list.
+- `keychain` set: the profile adds the lookup of one Mach service, `com.apple.SecurityServer` (securityd), and no other. A leave-one-out measurement on a Mac found it the only service that a read of a Keychain needs. The service is not enough: the client reads the keychain file itself, so the profile also adds a read of one file, `~/Library/Keychains/login.keychain-db` of the user who runs beehest, and nothing else under `~/Library/Keychains`. The read is not a write: an add, a delete and a new keychain stay refused. Landlock and bubblewrap do not read the field.
+
+Residual risk: Seatbelt cannot scope the Keychain grant to one item. securityd decides by the access list of each item. With the login keychain readable, the CLI can read any item that trusts `/usr/bin/security`, and the plan does not limit which. The owner decides whether that is acceptable. The login folder holds the login of the CLI, so a hostile hook there could read it anyway; the plan limits where it writes and where it sends. Not yet measured: a read by the real CLI on a logged-in Mac. That run settles the host list and whether the CLI uses `HTTPS_PROXY`.
 
 ### The edit rule of the work folder
 
@@ -317,7 +329,7 @@ The `seatbelt` enforcer runs the command under `sandbox-exec` with a Seatbelt pr
 - allows reads and writes by the paths of the plan, and reads of the folders of macOS that every program loads from (`/System`, `/Library/Apple` and the shared cache of the libraries). It adds no other folder: a plan that needs `/usr`, `/etc` or `/opt` names them, as the plan of a gate does;
 - allows TCP connect to the port of the proxy on localhost only;
 - grants no unix socket;
-- allows a Mach service lookup by name only, for the few services that the system libraries need (user and group names, logging, preferences, notifications). A command cannot reach launchd or any other service to start a job.
+- allows a Mach service lookup by name only, for the few services that the system libraries need (user and group names, logging, preferences, notifications). A command cannot reach launchd or any other service to start a job. A plan with `keychain` set adds the lookup of securityd (`com.apple.SecurityServer`) and nothing else.
 
 The profile text holds no path. beehest passes each path to `sandbox-exec` as a `-D` parameter, so a path cannot add a rule. A command can stat any path, but it cannot read a file that the plan does not list.
 

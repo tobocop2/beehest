@@ -30,7 +30,7 @@ func TestForge_DeclaresItsAbilities(t *testing.T) {
 
 	declared := []forge.Ability{
 		forge.AbilityStatuses, forge.AbilityOpener, forge.AbilityStacks, forge.AbilitySyncer, forge.AbilityAssignees, forge.AbilityAssociation, forge.AbilityReadyMarks,
-		forge.AbilityQueue, forge.AbilityAncestry, forge.AbilityTrees, forge.AbilityLogs, forge.AbilityAlerts, forge.AbilityReviews, forge.AbilityMerged, forge.AbilityThreadResolve,
+		forge.AbilityQueue, forge.AbilityAncestry, forge.AbilityTrees, forge.AbilityLogs, forge.AbilityAlerts, forge.AbilityReviews, forge.AbilityMerged, forge.AbilityThreadResolve, forge.AbilityTags,
 	}
 
 	forgetest.TestForgeAbilities(t, conformanceForge(t, false), declared)
@@ -97,7 +97,7 @@ func conformanceServing(t *testing.T) forge.Forge {
 		mergedNodeOn(forgetest.MergedOtherPull, forgetest.OtherBase, "")), "states:MERGED")
 	run.Plan(toJSON(t, fields{"commits": forgetest.SevenCommits, "changed_files": forgetest.SevenFiles}), "api", "repos/owner/name/pulls/7")
 	run.Plan(toJSON(t, []any{[]fields{{"commit": fields{"committer": fields{"email": "a@x"}}}, {"committer": fields{"login": "b"}}}}), "api", "--paginate", "--slurp", "repos/owner/name/pulls/7/commits")
-	run.Plan(toJSON(t, []fields{{"name": forgetest.SevenCheck, "bucket": "pass"}}), "pr", "checks")
+	run.Plan(toJSON(t, []fields{{"name": forgetest.SevenCheck, "bucket": "pass", "state": "SUCCESS"}}), "pr", "checks")
 	run.Plan(answer(t, forgetest.SevenBase, repo, issueList(2, issue(forgetest.SevenClosing, repo), issue(3, "Other-Org/Other-Repo"))), "-F", "p="+strconv.Itoa(forgetest.Seven))
 	run.Plan(answer(t, forgetest.SevenBase, repo, issueList(0)), "-F", "p="+strconv.Itoa(forgetest.NoClosingPull))
 

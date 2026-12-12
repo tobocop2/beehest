@@ -16,6 +16,8 @@ import (
 const (
 	argAPI         = "api"
 	argPost        = "POST"
+	argPatch       = "PATCH"
+	argDelete      = "DELETE"
 	argPR          = "pr"
 	argMerge       = "merge"
 	argView        = "view"
@@ -313,7 +315,7 @@ func (f *Forge) PRList(ctx context.Context, limit int, args ...string) ([]model.
 func (f *Forge) PRChecks(ctx context.Context, pr int) ([]model.Check, error) {
 	base := fmt.Sprintf("cannot read the checks of pull request %d", pr)
 
-	done := f.run.Run(ctx, []string{argPR, "checks", strconv.Itoa(pr), argRepo, f.repo, argJSON, "name,bucket,workflow,link"})
+	done := f.run.Run(ctx, []string{argPR, "checks", strconv.Itoa(pr), argRepo, f.repo, argJSON, "name,bucket,workflow,link,state"})
 	if done.ExitCode == 0 {
 		rows, err := model.Decode[[]model.Check](cmdPRChecks, done.Stdout)
 		if err != nil {

@@ -21,6 +21,7 @@ host_teardown: Stop the build host that this chain launched and return down and 
 host_up: Launch the build host of the project when it is absent and return started and host. started is true only when this call launched the host. A project with a table of host sizes leaves the launch to the first gate, and the result then has started false and deferred true.
 integration_pull: Find or open the integration pull request of a round, and write its body from the pull requests merged into the round branch. Return number and state.
 issue_assignees: Return assignees, the logins that hold an issue. An issue that nobody holds gives an empty list, and a read that fails ends the run.
+issue_edit: Add labels, remove labels and set the milestone of an issue or a pull request by its forge number, or of the open pull request of the item, and return number, changed, labels, milestone, added, removed, old_milestone and error. A label or a milestone that is set already writes nothing. A label or a milestone that the repository lacks is refused, and no label is made.
 issue_state: Read the state of an issue and return state, found and error. State is OPEN or CLOSED. A read that fails gives found false and the cause in error.
 item_comment: Add a comment to an item of the tracker and return the id of the item. In one run, a call with the same key on the same item adds one comment.
 item_create: File an item in the tracker and return its id and created. In one run, a repeat call with the same key returns the same item with created false. With shared true, the key counts across runs.
@@ -35,6 +36,7 @@ next_pass: Queue the next pass of the round with the loop state that it carries,
 now: Return the wall clock as RFC 3339 text in UTC, with whole seconds.
 patched: Mark the first step of a changed workflow file, so an open run keeps its old path.
 paths_outside: Return the sorted paths that no glob of allow matches.
+pr_checks: Read the checks and the commit statuses of the head of the pull request of the item, or of pull request pr, and return number, head, state, moved, total, passed, failed, pending, skipped, missing and checks. The state is "success", "failure" or "pending". The call reads once and never waits. A status that the engine posts has engine true and is not counted. A row is the engine's own only when it is a bare commit status with an engine name that the account of the writer role posted. A check run, which names a workflow or a link, never is, whatever its name, and a row with that name from another account counts like any check. Where the project has no writer role or the forge reports no poster, the name alone decides. An item with no pull request is an error.
 pr_closing: Return the issues that merging a pull request closes, as found, issues, forge and error. The pull request is the one with number pr, or the pull request of the item.
 pr_comment: Add a comment to the pull request of the item, or to pull request pr, and return number and error. The same key in the same run adds one comment.
 pr_edit: Replace the title, the body or both of the open pull request of the item, and return number, changed, title, body, old_title, old_body and error. A text that is the same on the forge writes nothing, and an expected text that the forge no longer has is refused. A pull request of another account is refused.
@@ -52,6 +54,7 @@ preflight: Read the pull request of the item and return ok, stop, code and reaso
 progress: Read the value that each run that spawn or round_pass returned published under a key, and return a list of structs with item, run, set and value. The call does not wait.
 publish: Set the value of a key of this run and return None. A parent run reads the value with progress. A new value replaces the last one.
 push: Push a head of the clone of the project to a branch from the engine, and return head and branch. A branch that is at the head already is no error.
+push_tag: Push a lightweight tag at a head of the clone of the project from the engine, and return tag and head. The push never moves a tag: a tag that is at the head already is no error, and a tag at another commit stops the step.
 recv: Wait for the next message of a topic on the inbox of the run. Return value, sender, id and timed_out, which is true at the deadline.
 round_cut: Cut the next round branch at the trunk tip and move the open pull requests of the old branch to it. Return lines, and a refusal ends the item.
 round_land: Merge the sync pull request of a round, pinned to the gated head and the base tip that round_sync recorded. Return state, branch, source, number, head, base_tip and reason.

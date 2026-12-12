@@ -532,6 +532,14 @@ func TestRequireSameStartModules_AForgeRunRecordedBeforeTheTwoBuiltinsStillMoves
 	assert.Equal(t, other.version, row.ApplicationVersion)
 }
 
+func TestStepsGolden_TheForgeModuleAtVersionTwentyOneRecordsThePRChecksStep(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, 21, forgeVersion, "pr_checks is a new kind: no old run records it, so the version stays")
+	assert.Subset(t, forgeModule().kinds, []string{prChecksKind})
+	assert.Subset(t, goldenKinds[stepsVersion], []string{prChecksKind})
+}
+
 func TestStepsGolden_TheForgeModuleAtVersionTwentyOneRecordsThePRFeedbackAndPRThreadResolveSteps(t *testing.T) {
 	t.Parallel()
 

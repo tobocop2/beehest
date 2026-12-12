@@ -29,53 +29,39 @@ func (a *attempt) checks() *refusal {
 	return nil
 }
 
-// buckets holds the names of the checks by what the forge judged: the ones that are not green, the ones still running and the ones that skipped.
-// Owned is the part of bad that the owner names: a context of the ruleset.
-type buckets struct {
-	bad, running, skipped, owned []string
-	green                        int
-}
-
-func tally(rows []model.Check) buckets {
-	var found buckets
-
-	for _, row := range rows {
-		found.add(row)
+// namesOf lists the name of each check.
+func namesOf(checks []model.Check) []string {
+	out := make([]string, len(checks))
+	for i, check := range checks {
+		out[i] = check.Name
 	}
 
-	return found
+	return out
 }
 
-// add puts one check in the bucket that the forge judged.
-func (b *buckets) add(row model.Check) {
-	switch row.Bucket {
-	case model.CheckPass:
-		b.green++
-	case model.CheckPending:
-		b.running = append(b.running, row.Name)
-	case model.CheckSkipping:
-		b.skipped = append(b.skipped, row.Name)
-	case model.CheckFail, model.CheckCancel:
-		fallthrough
-	default:
-		b.bad = append(b.bad, row.Name+"="+string(row.Bucket))
+// checkOutcomes lists each check as its name and its bucket. With owned true it lists only the checks that the owner names: a context of the ruleset.
+func checkOutcomes(checks []model.Check, owned bool) []string {
+	var out []string
 
-		if slices.Contains(model.RequiredContexts(), row.Name) {
-			b.owned = append(b.owned, row.Name+"="+string(row.Bucket))
+	for _, check := range checks {
+		if !owned || slices.Contains(model.RequiredContexts(), check.Name) {
+			out = append(out, check.Name+"="+string(check.Bucket))
 		}
 	}
+
+	return out
 }
 
 // judge applies the rules of the checks. It returns the lines of a pass, or the refusal.
 func (a *attempt) judge(rows []model.Check) ([]string, *refusal) {
-	found := tally(rows)
+	found := model.TallyChecks(rows, nil)
 
 	switch {
-	case len(found.bad) > 0:
-		return nil, refuse(notGreen(found)).detailed("REFUSE: checks are not green: " + strings.Join(found.bad, ","))
-	case len(found.running) > 0:
-		return nil, transient(fmt.Sprintf("REFUSE: checks still running: %d. Wait for them.", len(found.running))).detailed("checks running: " + strings.Join(found.running, ","))
-	case found.green == 0 && !a.req.AllowNoChecks:
+	case len(found.Failed) > 0:
+		return nil, refuse(notGreen(found)).detailed("REFUSE: checks are not green: " + strings.Join(checkOutcomes(found.Failed, false), ","))
+	case len(found.Pending) > 0:
+		return nil, transient(fmt.Sprintf("REFUSE: checks still running: %d. Wait for them.", len(found.Pending))).detailed("checks running: " + strings.Join(namesOf(found.Pending), ","))
+	case found.Passed == 0 && !a.req.AllowNoChecks:
 		return nil, refuse(
 			fmt.Sprintf("REFUSE: no check passed (%d reported, 0 passed). CI did not run on this head.", len(rows)),
 			"        If every workflow skipped for a legitimate reason, run the merge again with --allow-no-checks",
@@ -83,27 +69,27 @@ func (a *attempt) judge(rows []model.Check) ([]string, *refusal) {
 		)
 	}
 
-	return found.summary(len(rows)), nil
+	return passSummary(found), nil
 }
 
 // notGreen is the line of a refusal for checks that are not green. It names the count and the checks that the owner names, and no other check.
-func notGreen(found buckets) string {
-	line := fmt.Sprintf("REFUSE: checks are not green: %d not passing", len(found.bad))
-	if len(found.owned) > 0 {
-		line += " (" + strings.Join(found.owned, ",") + ")"
+func notGreen(found model.CheckTally) string {
+	line := fmt.Sprintf("REFUSE: checks are not green: %d not passing", len(found.Failed))
+	if owned := checkOutcomes(found.Failed, true); len(owned) > 0 {
+		line += " (" + strings.Join(owned, ",") + ")"
 	}
 
 	return line
 }
 
-// summary says what was skipped, then how many of the checks passed.
-func (b buckets) summary(total int) []string {
+// passSummary says what was skipped, then how many of the checks passed.
+func passSummary(found model.CheckTally) []string {
 	var lines []string
-	if len(b.skipped) > 0 {
-		lines = append(lines, "checks: skipped and not counted as a pass: "+strings.Join(b.skipped, ","))
+	if len(found.Skipped) > 0 {
+		lines = append(lines, "checks: skipped and not counted as a pass: "+strings.Join(namesOf(found.Skipped), ","))
 	}
 
-	return append(lines, fmt.Sprintf("checks: %d of %d passed", b.green, total))
+	return append(lines, fmt.Sprintf("checks: %d of %d passed", found.Passed, found.Total()))
 }
 
 // workflowScope refuses a change to a workflow file that the token cannot land. A project with credentials holds it for the owner and reads nothing,

@@ -635,7 +635,7 @@ Each claim a run holds has one context, and every agent of that run starts under
 
 No check sits between the claim and the start, so no loss can fall between them. The context belongs to one run, so the loss of a run never touches the agent of another run of the same item.
 
-A process that leaves its agent's process group is out of reach of this kill. The agent group is the unit that dies.
+With `agents.reap_leftovers` true, the agent also runs in its own systemd user scope on Linux, and the scope dies with the end of the run, so a process that left the process group with `setsid` dies too. With the setting false, only the process group dies.
 
 #### The check in the phase
 
@@ -653,13 +653,13 @@ A write that the engine makes for an item happens only while the run that ordere
 
 #### The file `agents.pgid`
 
-Each agent process group is a row in the file `agents.pgid` in the state folder (mode 0600). A row holds the group ID and the start time of its leader.
+Each agent process group is a row in the file `agents.pgid` in the state folder (mode 0600). A row holds the group ID, the start time of its leader and the name of the systemd user scope that holds the agent. The name is empty when the agent runs in no scope.
 
 A group dies when its phase ends, times out or is canceled, when its run loses the claim, and when `beehest run` shuts down. The file does not carry the kill of a lost claim: the context of the claim does. The file serves the end of a phase, the cancel of a run, and the next start after a crash.
 
 #### After a crash
 
-DBOS does not kill child processes, so a crash leaves them. At the next start, `beehest run` kills each recorded group whose start time still matches the live process. A reused process ID has a different start time, and the check leaves it alone.
+DBOS does not kill child processes, so a crash leaves them. At the next start, `beehest run` stops the scope of each recorded row, then kills each recorded group whose start time still matches the live process. A scope has a name that no other process has, so the stop needs no start time. A scope that is not loaded is no failure. A scope that cannot stop is logged, and the start goes on. A reused process ID has a different start time, and the check leaves it alone. A row with no scope name gets the group kill only.
 
 #### Cancel from another process
 
@@ -871,7 +871,7 @@ A finished run shows the fields of its result: `sent back to draft`, `ended`, `m
 `beehest status --json` prints one JSON object with the same data.
 
 - The `runs` array has one object for each run.
-- `schedules`, `days`, `agents_concurrency` (the limit of the agents queue, only with `agents.concurrency = "adaptive"`), `poll` and `poll_not_scheduled` hold the sections that follow the runs. A section with no content is left out.
+- `schedules`, `days`, `agents_concurrency` (the limit of the agents queue, only with `agents.concurrency = "adaptive"`), `hosts` (one object for each build host that a project declares, with `name`, `provider`, `state`, `verdict`, `read_at`, `load`, `cores`, `memory_pressure`, `disk_free_bytes`, `waiting`, `slots` and, for a host that did not answer, `error`; see [hosts.md](hosts.md)), `poll` and `poll_not_scheduled` hold the sections that follow the runs. A section with no content is left out.
 
 The fields of a run are `id`, `state`, `version`, `stranded`, `older_steps`, `item`, `project`, `question`, `asked` (`from`, `quorum`, `choices`, `schema`, `heard`, `reminders`, `reminded`, `next_remind`), `others`, `kept` (the folder that a fresh run of a round item moved the kept worktree to, see [workflow-files.md](workflow-files.md)), `sent_back`, `closed`, `merge`, `lost_job` (`job`, `host`, `since`, `limit`, while an open run asks the owner about a lost gate job; see [hosts.md](hosts.md)), `stopped` (`step`, `rc`, `output`, raw and in full, with no redaction), the progress fields above, and `time_left_seconds` (negative after the deadline).
 
@@ -1083,7 +1083,7 @@ A fork starts a new run of the item from a step of a run that ended: finished, f
 - A fork refuses a run of another build, a pass run, a child run, and an item that has an open run: run `beehest cancel <item>` first. It reads the runs under `probe.lock` and through the one store view, so a move in flight ends first.
 - The call that `--from` names can be a finished call or the call that the run failed in, as `beehest status` shows them. A run that failed before it recorded a step of the call has no such call to name.
 - The worktree starts at the head that the copied steps recorded: the head after the last agent call before the step, else the commit that the worktree of a round item was made at, else the head that the first agent call found. A round item gets a detached worktree at that commit. Any other item gets the branch `<item>-r<k+1>` cut at that commit, so the branch of the old run keeps its commits. A fork refuses, and names the commit, when the clone does not hold it. It also refuses a tracker worktree with changes. Nothing is stored or claimed then. A round worktree with changes, or with commits that no remote branch holds and the head does not hold, moves to the kept folder as at a fresh run (see [workflow-files.md](workflow-files.md)), and the fork starts in a clean worktree at the head.
-- A fork never pushes to a branch of an earlier run. A `push` step in the new run refuses a branch that the source run, or a run before it, pushed to. Name the branch in a var and pass the new name with `--vars`. The engine reads the branches from the `push` records. A push with `expect` guards only against a branch that moved between its read and its push.
+- A fork never pushes to a branch of an earlier run. A `push` step in the new run refuses a branch that the source run, or a run before it, pushed to. Name the branch in a var and pass the new name with `--vars`. The engine reads the branches from the `push` records. A push with `expect` guards only against a branch that moved between its read and its push. A `push_tag` step is no push for this rule: git refuses to move a tag, so a fork cannot move a tag of an earlier run.
 - A fork stores the keys `fork:<new run id>` and `fork-pushed:<new run id>` on the row of the source run. A fork that fails removes them. Setting an attribute moves `updated_at` of the old row. Its status, output and `completed_at` stay as they were.
 - The overlay reaches the run that the fork made and no run that this run spawns. A spawn child reads its own recorded facts.
 - Two forks of one run at the same time make one run. The second fork finds the open run and is refused, and it takes no claim.

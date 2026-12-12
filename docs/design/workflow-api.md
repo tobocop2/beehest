@@ -124,11 +124,11 @@ The Change column says how the pair differs from the contract that the five piec
 | `first_of` | `runs` | #591: new | 4: `examples/planner/workflow.star`, `examples/queue/workflow.star` and 2 more |
 | `first_of` | `timeout` | #591: new | 2: `examples/planner/workflow.star`, `examples/remediation/workflow.star` |
 | `first_of` | `topics` | #591: new | 1: `examples/planner/workflow.star` |
-| `gate` | `-` | unchanged | 7: `examples/local/workflow.star`, `examples/maintenance/bump.star` and 5 more |
+| `gate` | `-` | unchanged | 8: `examples/local/workflow.star`, `examples/maintenance/bump.star` and 6 more |
 | `gate` | `base` | unchanged | 1: `internal/workflow/lib/review_fix.star` |
 | `gate` | `head` | unchanged | 1: `examples/remediation/workflow.star` |
 | `gate` | `host` | unchanged | 1: `examples/remediation/workflow.star` |
-| `gate` | `name` | unchanged | 7: `examples/local/workflow.star`, `examples/maintenance/bump.star` and 5 more |
+| `gate` | `name` | unchanged | 8: `examples/local/workflow.star`, `examples/maintenance/bump.star` and 6 more |
 | `gate` | `pin_base` | unchanged | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/batch.star` |
 | `gate` | `run` | unchanged | 3: `examples/remediation/workflow.star`, `examples/research-desk/workflow.star` and 1 more |
 | `gate` | `timeout` | unchanged | 1: `examples/remediation/workflow.star` |
@@ -159,6 +159,15 @@ The Change column says how the pair differs from the contract that the five piec
 | `issue_assignees` | `name` | #499: new | 1: `internal/workflow/lib/claims.star` |
 | `issue_assignees` | `number` | #499: new | 1: `internal/workflow/lib/claims.star` |
 | `issue_assignees` | `repo` | #499: new | 1: `internal/workflow/lib/claims.star` |
+| `issue_edit` | `-` | #1516: new, adds and removes labels and sets the milestone of an issue or a pull request by its forge number | 1: `internal/workflow/lib/pull.star` |
+| `issue_edit` | `add` | #1516: new, the label names to put on | 1: `internal/workflow/lib/pull.star` |
+| `issue_edit` | `copy_from` | #1516: new, the number of an issue whose labels are added and whose milestone is set | 1: `internal/workflow/lib/pull.star` |
+| `issue_edit` | `failure` | #1516: new, `"return"` gives an edit that fails as the field `error` of the result | 1: `internal/workflow/lib/pull.star` |
+| `issue_edit` | `forbid_text` | #1516: new | 1: `internal/workflow/lib/pull.star` |
+| `issue_edit` | `milestone` | #1516: new, the title of the milestone to set | 1: `internal/workflow/lib/pull.star` |
+| `issue_edit` | `name` | #1516: new | 1: `internal/workflow/lib/pull.star` |
+| `issue_edit` | `number` | #1516: new, the forge number of the target, the open pull request of the item when left out | 1: `internal/workflow/lib/pull.star` |
+| `issue_edit` | `remove` | #1516: new, the label names to take off | 1: `internal/workflow/lib/pull.star` |
 | `issue_state` | `-` | #503: new, reads the state of an issue, OPEN or CLOSED | 1: `internal/workflow/lib/batch.star` |
 | `issue_state` | `name` | #503: new | 1: `internal/workflow/lib/batch.star` |
 | `issue_state` | `number` | #503: new | 1: `internal/workflow/lib/batch.star` |
@@ -236,6 +245,10 @@ The Change column says how the pair differs from the contract that the five piec
 | `pr_comment` | `name` | unchanged | 1: `examples/remediation/workflow.star` |
 | `pr_comment` | `pr` | #32: new, comments on the pull request with this number in place of the pull request of the item | 1: `examples/remediation/workflow.star` |
 | `pr_comment` | `text` | unchanged | 1: `examples/remediation/workflow.star` |
+| `pr_checks` | `-` | #1526: new, reads the checks and the commit statuses of the head of a pull request and folds them to `success`, `failure` or `pending` | 1: `internal/workflow/lib/pull.star` |
+| `pr_checks` | `name` | #1526: new | 1: `internal/workflow/lib/pull.star` |
+| `pr_checks` | `pr` | #1526: new, reads the pull request with this number in place of the pull request of the item | 1: `internal/workflow/lib/pull.star` |
+| `pr_checks` | `require` | #1526: new, the check names that must be present | 1: `internal/workflow/lib/pull.star` |
 | `pr_edit` | `-` | #1517: new, replaces the title and the body of the open pull request of the item | 1: `internal/workflow/lib/pull.star` |
 | `pr_edit` | `body` | #1517: new, the new body, written as given | 1: `internal/workflow/lib/pull.star` |
 | `pr_edit` | `expect_body` | #1517: new, the body that the workflow read, refused when the forge has another body | 1: `internal/workflow/lib/pull.star` |
@@ -311,6 +324,10 @@ The Change column says how the pair differs from the contract that the five piec
 | `push` | `expect` | #697: new | 5: `examples/local/workflow.star`, `examples/opencode-local/workflow.star` and 3 more |
 | `push` | `head` | #697: new | 5: `examples/local/workflow.star`, `examples/opencode-local/workflow.star` and 3 more |
 | `push` | `name` | #697: new | 5: `examples/local/workflow.star`, `examples/opencode-local/workflow.star` and 3 more |
+| `push_tag` | `-` | #1525: new, the engine pushes a lightweight tag at the head of a step and never moves a tag | 1: `examples/release-tag/workflow.star` |
+| `push_tag` | `head` | #1525: new | 1: `examples/release-tag/workflow.star` |
+| `push_tag` | `name` | #1525: new | 1: `examples/release-tag/workflow.star` |
+| `push_tag` | `tag` | #1525: new | 1: `examples/release-tag/workflow.star` |
 | `recv` | `-` | #588: new, waits for the next message of a topic on the inbox of the run | 2: `examples/merge-order/waiting.star`, `examples/review-loop/workflow.star` |
 | `recv` | `name` | #588: new | 2: `examples/merge-order/waiting.star`, `examples/review-loop/workflow.star` |
 | `recv` | `timeout` | #588: new, required | 2: `examples/merge-order/waiting.star`, `examples/review-loop/workflow.star` |
@@ -343,9 +360,9 @@ The Change column says how the pair differs from the contract that the five piec
 | `send` | `to` | #854: `"item:<id>"` added to `"parent"` and a run that `spawn` returned | 2: `examples/merge-order/dependency.star`, `examples/review-loop/workflow.star` |
 | `send` | `topic` | #588: new | 2: `examples/merge-order/dependency.star`, `examples/review-loop/workflow.star` |
 | `send` | `value` | #588: new, a value that encodes as JSON | 2: `examples/merge-order/dependency.star`, `examples/review-loop/workflow.star` |
-| `sleep` | `-` | #590: new, a durable sleep that a recovered run does not start again | 1: `examples/queue/workflow.star` |
-| `sleep` | `duration` | #590: new | 1: `examples/queue/workflow.star` |
-| `sleep` | `name` | #590: new | 1: `examples/queue/workflow.star` |
+| `sleep` | `-` | #590: new, a durable sleep that a recovered run does not start again | 2: `examples/queue/workflow.star`, `examples/remediation/workflow.star` |
+| `sleep` | `duration` | #590: new | 2: `examples/queue/workflow.star`, `examples/remediation/workflow.star` |
+| `sleep` | `name` | #590: new | 2: `examples/queue/workflow.star`, `examples/remediation/workflow.star` |
 | `spawn` | `-` | unchanged | 11: `examples/desk/eval.star`, `examples/desk/workflow.star` and 9 more |
 | `spawn` | `base` | unchanged | 1: `examples/remediation/workflow.star` |
 | `spawn` | `entry` | unchanged | 11: `examples/desk/eval.star`, `examples/desk/workflow.star` and 9 more |
@@ -406,7 +423,7 @@ The first table lists the prose of each library. The cell `-` means that the lib
 | `claims.star` | [`claim_stop`](workflow-files.md#claim_stop) |
 | `handoff.star` | [`handoff_agent`](workflow-files.md#handoff_agent) |
 | `hold.star` | [`hold_item`](workflow-files.md#hold_item) |
-| `pull.star` | [`pr_edit`](workflow-files.md#pr_edit) |
+| `pull.star` | [`pr_edit`](workflow-files.md#pr_edit), [`issue_edit`](workflow-files.md#issue_edit) |
 | `queue.star` | [The queue library and its reads](workflow-files.md#the-queue-library-and-its-reads) |
 | `review_fix.star` | [Loading files and pinning](workflow-files.md#loading-files-and-pinning), [`before_review`](workflow-files.md#before_review) |
 | `scope.star` | [The scope library](workflow-files.md#the-scope-library) |
@@ -425,6 +442,8 @@ The second table lists the public functions. Parameters is the signature as the 
 | `handoff.star` | `handoff_agent` | `item, left, limit, name, **call` | The step that ended the work: the first run, or the last replacement. When the item is held, the call waits for the owner, and `left["held"]` holds the result of `hold_item`: the note and the answer. | `agent`, `json` |
 | `hold.star` | `hold_item` | `name, id, raw, forbid_text = [], shown = ""` | A struct with `note` (the text of the note that the call put on the item) and `answer` (the option that the owner chose). The call waits for the answer. | `item_comment`, `item_status`, `json`, `struct`, `wait` |
 | `pull.star` | `edit_pull` | `name, title = "", body = "", expect_title = "", expect_body = "", forbid_text = []` | The result of `pr_edit`. An edit that a forge refuses is its field `error`. | `pr_edit` |
+| `pull.star` | `tag_pull` | `name, number = 0, add = [], remove = [], milestone = "", copy_from = 0, forbid_text = []` | The result of `issue_edit`. A label or a milestone that the repository lacks is its field `error`. | `issue_edit` |
+| `pull.star` | `pull_checks` | `name, pr = 0, require = []` | The result of `pr_checks`. | `pr_checks` |
 | `queue.star` | `queue` | `name, hold = "", label = "", base = "", own = {}` | A struct with `rows`, `free` and `pulls`. | `item_list`, `pr_list`, `pr_merged`, `pr_state`, `run_read`, `struct` |
 | `queue.star` | `rank` | `rows, me` | The ready rows in the order of work, as a list. | `-` |
 | `review_fix.star` | `candidates_spent` | `-` | The number of candidates that the other runs of the item started. | `earlier_calls` |

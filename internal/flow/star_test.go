@@ -269,7 +269,7 @@ func interruptedWhen(t *testing.T, h *harness, file string, ready func(run *runR
 }
 
 // refusalWithin is how long a refusal may take. A refusal comes before the first step, so it is quick.
-const refusalWithin = 10 * time.Second
+const refusalWithin = soonBound
 
 // runFileWithin runs the file and fails the test when the run does not end within refusalWithin, so a missing refusal is an assertion and not a hang.
 func runFileWithin(t *testing.T, engine *Engine, file string) (ItemResult, error) {

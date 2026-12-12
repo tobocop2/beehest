@@ -1,8 +1,6 @@
 package flow
 
 import (
-	"context"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -24,7 +22,9 @@ func TestSleep_ReturnsAfterTheDurationWithTheSecondsSlept(t *testing.T) {
 	started := time.Now()
 	outcome := receive(t, runInBackground(h.engine(t), testItem))
 
-	require.ErrorContains(t, outcome.err, "SLEPT 0.")
+	// The step reports the time that this execution slept, in seconds. A host so slow that the wake time had passed reports 0.
+	require.Error(t, outcome.err)
+	assert.Regexp(t, `SLEPT 0(\.[0-9]+)?$`, outcome.err.Error(), "the seconds slept are a part of a second")
 	assert.GreaterOrEqual(t, time.Since(started), 300*time.Millisecond, "the run slept the duration")
 }
 
@@ -76,49 +76,17 @@ func TestSleep_RefusesADurationThatIsNotAboveZero(t *testing.T) {
 }
 
 // A run is stopped in the middle of a sleep and continues later: the second execution sleeps only the time that the first left.
+// The sleep is an hour long and the recorded wake time moves to two seconds from now, so a resume that slept the whole hour again hits the bound of the wait.
 func TestSleep_AResumeSleepsOnlyTheTimeLeft(t *testing.T) {
 	t.Parallel()
 
-	const (
-		length = 6 * time.Second
-		gone   = 3 * time.Second
-	)
+	const left = 2 * time.Second
 
-	h := newHarness(t)
-	file := writeFlow(t, "def main(item):\n    sleep(\""+strconv.Itoa(int(length.Seconds()))+"s\", name = \"nap\")\n    fail(\"WOKE\")\n")
+	began := time.Now()
+	err := resumedFlowWithDeadlineAt(t, newHarness(t), "def main(item):\n    sleep(\"1h\", name = \"nap\")\n    fail(\"WOKE\")\n", left)
 
-	stopCtx, stop := context.WithCancel(t.Context())
-	first, err := NewEngine(stopCtx, h.opts, h.deps())
-	require.NoError(t, err)
-	require.NoError(t, first.Launch())
-
-	ended := make(chan error, 1)
-
-	go func() {
-		_, runErr := first.RunFile(testItem, testProject, file, modeOff())
-		ended <- runErr
-	}()
-
-	require.Eventually(t, func() bool {
-		steps, stepErr := dbos.GetWorkflowSteps(first.ctx, testRun)
-
-		return stepErr == nil && hasStep(steps, sleepStep)
-	}, 3*time.Second, 20*time.Millisecond, "the library records the wake time of the sleep within seconds")
-
-	started := time.Now()
-
-	stop()
-	require.NoError(t, first.Shutdown())
-	require.Error(t, receive(t, ended))
-	time.Sleep(gone)
-
-	next := h.engine(t)
-	resumed := time.Now()
-	_, runErr := next.RunFile(testItem, testProject, file, modeOff())
-
-	require.ErrorContains(t, runErr, "WOKE")
-	assert.Less(t, time.Since(resumed), length-gone/2, "the resumed run slept the rest, not the full duration")
-	assert.GreaterOrEqual(t, time.Since(started), length-time.Second, "the run did not wake before its recorded time")
+	require.ErrorContains(t, err, "WOKE")
+	assert.GreaterOrEqual(t, time.Since(began), left, "the run did not wake before its recorded time")
 }
 
 func TestStatus_ARunInASleepShowsWhenItWakes(t *testing.T) {

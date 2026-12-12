@@ -5,6 +5,7 @@ load("@beehest//batch.star", "batch_merge")
 load("@beehest//claims.star", "claim_stop")
 load("@beehest//handoff.star", "HANDOFF_CAP", "HANDOFF_ITEM_LIMIT", "HANDOFF_STEP_LIMIT", "handoff_agent")
 load("@beehest//hold.star", "HOLD_ASKS", "hold_item")
+load("@beehest//pull.star", "pull_checks")
 load("@beehest//queue.star", "SEVERITIES", "queue", "rank")
 load("@beehest//scope.star", "fix_scope", "hold_scope")
 load("@beehest//survival.star", "merge_survival")
@@ -399,6 +400,24 @@ def _method_vars(vars):
     if "clean_command" in vars:
         _method_words("clean_command", vars["clean_command"])
 
+    if "ci_wait" in vars:
+        _method_ci_wait(vars["ci_wait"])
+
+def _method_ci_wait(value):
+    if type(value) != "dict" or sorted(value.keys()) != ["every", "require", "rounds"]:
+        _vars_refuse("ci_wait", "is %r. Write a dict with the three keys require, every and rounds, for example {\"require\": [\"build\"], \"every\": \"3m\", \"rounds\": 20}, or leave the key out for no CI wait." % (value,))
+
+    names, every, reads = value["require"], value["every"], value["rounds"]
+    if type(names) != "list" or [name for name in names if not _is_text(name)] != []:
+        _vars_refuse("ci_wait", "has require %r. Write the names of the checks that CI must post as a list of text, or an empty list." % (names,))
+
+    # sleep takes more forms than this, such as 1h30m. The check keeps one number and one unit, so a wrong text is refused before any agent starts.
+    if type(every) != "string" or len(every) < 2 or every[-1] not in "smh" or not _made_of(every[:-1], "0123456789") or int(every[:-1]) < 1:
+        _vars_refuse("ci_wait", "has every %r. Write the time between two reads as a whole number and a unit, such as \"90s\" or \"3m\"." % (every,))
+
+    if type(reads) != "int" or reads < 1 or reads > LIMIT_MOST:
+        _vars_refuse("ci_wait", "has rounds %r. Write the most reads as a whole number from 1 to %d." % (reads, LIMIT_MOST))
+
 def _method_words(key, value):
     if type(value) != "list" or len(value) == 0 or [word for word in value if not _is_text(word)] != []:
         _vars_refuse(key, "is %r. Write the command as a list of words that are not blank, for example [\"sh\", \"scripts/clean-lane.sh\"], or leave the key out." % (value,))
@@ -573,6 +592,29 @@ def check_mutation(words, base):
         return "The mutation command exited with code %d and printed no finding. A run that fails is a finding. Read its log, then fix the cause." % run.rc
 
     return "The mutation run failed. Each line is one finding:\n" + "\n".join(["- " + line for line in lines])
+
+def ci_failed(got):
+    """Returns the finding for a read of the CI whose state is failure: one line for each failing check that is not a status of the engine, with its conclusion and link. A check fails when its bucket is not pass, pending or skipping, the same rule as the tally of the engine, so a bucket that the forge adds later is listed too."""
+    rows = [row for row in got.checks if row.state not in ["pass", "pending", "skipping"] and not row.engine]
+    return "CI failed on the head of the pull request. Each line is one failing check:\n" + "\n".join(["- %s (%s): %s" % (row.name, row.conclusion, row.link) for row in rows])
+
+def wait_for_ci(item, pr, wait):
+    """Reads the CI of pull request `pr` until its state is not pending, at most wait["rounds"] reads, wait["every"] apart, and returns the findings as text.
+    A success gives an empty text, and a failure gives the failing checks. A state that is still pending at the last read ends the run with a REFUSE that names the pending and the missing checks.
+    The state is the one that pr_checks judges. The head of a candidate is pushed before its gate runs, so the CI runs during the gate and the wait after it is short."""
+    for n in range(wait["rounds"]):
+        got = pull_checks(name = "ci", pr = pr, require = wait["require"])
+        if got.state == "success":
+            return ""
+
+        if got.state == "failure":
+            return ci_failed(got)
+
+        if n + 1 == wait["rounds"]:
+            pending = [row.name for row in got.checks if row.state == "pending" and not row.engine]
+            fail("REFUSE: the CI of pull request %d is still pending after %d %s, %s apart.%s%s %s" % (pr, wait["rounds"], "read" if wait["rounds"] == 1 else "reads", wait["every"], " Pending: %s." % ", ".join(pending) if pending else "", " Missing: %s." % ", ".join(got.missing) if got.missing else "", restart_steps(item)))
+
+        sleep(wait["every"], name = "ci-wait")
 
 def lane_hold(lane):
     """The note for the owner that a fix lane wrote in its output `hold`. An empty text means the lane asks nothing."""
@@ -1810,6 +1852,12 @@ def _lane(item, project, round_settings):
     def mutants(gate):
         return check_mutation(mutation, base)
 
+    # With vars.ci_wait set, the CI of the pull request is read after the gate and before the mutation run: a head with a red CI needs no mutation run. A project with no CI leaves the key out.
+    def ci(gate):
+        return wait_for_ci(item, draft.number, project.vars["ci_wait"])
+
+    checks = [ci, mutants] if "ci_wait" in project.vars else [mutants]
+
     # The loop starts from the sweep as the lane of the implementer. The violations of the implement step go with it, so its first fix still answers them.
     starting = struct(session = sweep_step.session, head_sha = sweep_step.head_sha, report = sweep_step.report, rewrote = sweep_step.rewrote, violations = "\n".join([text for text in held_violations + [implement.violations, sweep_step.violations] if text]))
     # A fix lane that wrote a note for the owner is answered here: the item goes on hold, the run waits, and the session of the fix resumes with the answer. The loop reads the resumed fix again.
@@ -1821,7 +1869,7 @@ def _lane(item, project, round_settings):
     def fix_handed_off(**call):
         return handoff_agent(item = item, left = left, limit = HANDOFF_STEP_LIMIT, max_context_percent = share, **call)
 
-    loop = review_fix(item, starting, "prompts/review.md", "prompts/fix.md", base = base, follow_ups = "forbid", design_prompt = "prompts/design.md", guard = guard, allow = scope.get("allow_paths"), rounds = rounds, review_outputs = ["regressions"], fix_outputs = ["report", "uncaused", "hold"], lane_check = lane_report, lane_asks = lane_hold, lane_answers = lane_answered, fix_agent = fix_handed_off, facts = project, data = lane_data, review_check = rise_after_review, checks = [mutants], steps = {name: round_settings["steps"][name] for name in LOOP_STEPS}, design_after = round_settings["design_after"], void_reruns = round_settings["void_reruns"], void_asks = round_settings["void_asks"], escalate_after = round_settings["escalate_after"], push_branch = item.id)
+    loop = review_fix(item, starting, "prompts/review.md", "prompts/fix.md", base = base, follow_ups = "forbid", design_prompt = "prompts/design.md", guard = guard, allow = scope.get("allow_paths"), rounds = rounds, review_outputs = ["regressions"], fix_outputs = ["report", "uncaused", "hold"], lane_check = lane_report, lane_asks = lane_hold, lane_answers = lane_answered, fix_agent = fix_handed_off, facts = project, data = lane_data, review_check = rise_after_review, checks = checks, steps = {name: round_settings["steps"][name] for name in LOOP_STEPS}, design_after = round_settings["design_after"], void_reruns = round_settings["void_reruns"], void_asks = round_settings["void_asks"], escalate_after = round_settings["escalate_after"], push_branch = item.id)
 
     if loop.stopped:
         return item_value(item, "", False, "stopped", loop.host_losses)

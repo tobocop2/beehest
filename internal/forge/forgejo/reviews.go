@@ -553,7 +553,7 @@ func (f *Forge) statusPages(ctx context.Context, sha, what string) ([]model.Chec
 		}
 
 		for _, row := range combined.Statuses {
-			checks = append(checks, model.Check{Name: row.Context, Bucket: bucketOf(row.State), Link: row.TargetURL})
+			checks = append(checks, model.Check{Name: row.Context, Bucket: bucketOf(row.State), Link: row.TargetURL, State: row.State})
 		}
 
 		if len(combined.Statuses) < pageSize {

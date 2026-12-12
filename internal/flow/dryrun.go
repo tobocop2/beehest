@@ -712,6 +712,9 @@ func (dryForge) Open(context.Context, string, string, OpenRequest) (OpenResult, 
 // Push shows the head as pushed and writes nothing to the remote.
 func (dryForge) Push(context.Context, string, string, string, string, string) error { return nil }
 
+// PushTag shows the tag as pushed and writes nothing to the remote.
+func (dryForge) PushTag(context.Context, string, string, string, string) error { return nil }
+
 // History shows an item with no earlier pull request.
 func (dryForge) History(context.Context, string, string) ([]model.PriorPull, error) {
 	return nil, nil
@@ -854,9 +857,19 @@ func (dryForge) Feedback(context.Context, string, string, int) (PullFeedback, er
 	return PullFeedback{}, nil
 }
 
+// Checks shows the dry-run pull request with one counted check, named ci, that passed. The dry run reads no forge.
+func (dryForge) Checks(context.Context, string, string, int) (PullChecks, error) {
+	return PullChecks{Number: dryPull, Rows: []model.Check{{Name: "ci", Bucket: model.CheckPass, State: "SUCCESS"}}}, nil
+}
+
 // Edit shows the text of the call as written on the dry-run pull request and writes nothing.
 func (dryForge) Edit(_ context.Context, _, _ string, req EditRequest) (EditResult, error) {
 	return EditResult{Number: dryPull, Changed: true, Title: req.Title, Body: req.Body}, nil
+}
+
+// Tag shows the labels and the milestone of the call as written on the dry-run pull request and writes nothing.
+func (dryForge) Tag(_ context.Context, _, _ string, req TagRequest) (TagResult, error) {
+	return TagResult{Number: dryPull, Changed: true, Labels: slices.Clone(req.Add), Milestone: req.Milestone, Added: slices.Clone(req.Add), Removed: slices.Clone(req.Remove)}, nil
 }
 
 // ResolveThread shows a thread as resolved by this call on the dry-run pull request and writes nothing.

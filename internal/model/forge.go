@@ -29,6 +29,12 @@ type NewPull struct {
 	Label string
 }
 
+// Tags is the labels and the milestone of an issue or a pull request. Milestone is the title, empty when the issue has none.
+type Tags struct {
+	Labels    []string
+	Milestone string
+}
+
 // changedFile is one file a pull request changes.
 type changedFile struct {
 	Path string `json:"path"`
@@ -582,12 +588,13 @@ const (
 	CheckCancel   CheckBucket = "cancel"
 )
 
-// Check is one check of a pull request.
+// Check is one check of a pull request. State is the raw text that the forge gives for the outcome, such as SUCCESS or failure. Bucket is the same outcome in the one vocabulary of both forges.
 type Check struct {
 	Name     string      `json:"name"`
 	Bucket   CheckBucket `json:"bucket"`
 	Workflow string      `json:"workflow"`
 	Link     string      `json:"link"`
+	State    string      `json:"state"`
 }
 
 // SearchKind is what a search looks for: issues or pull requests.

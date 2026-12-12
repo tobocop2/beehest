@@ -11,7 +11,7 @@ import (
 )
 
 // remindClock is the clock of the wait in these tests. Time moves only when the test moves it.
-type remindClock struct{ millis atomic.Int64 }
+type remindClock struct{ millis, reads atomic.Int64 }
 
 func newRemindClock(start time.Time) *remindClock {
 	c := &remindClock{}
@@ -20,7 +20,17 @@ func newRemindClock(start time.Time) *remindClock {
 	return c
 }
 
-func (c *remindClock) now() time.Time { return time.UnixMilli(c.millis.Load()) }
+func (c *remindClock) now() time.Time {
+	c.reads.Add(1)
+
+	return time.UnixMilli(c.millis.Load())
+}
+
+// readCount is the number of readings so far, so a test that expects no change waits for a count of readings and does not sleep.
+func (c *remindClock) readCount() int64 { return c.reads.Load() }
+
+// at is the reading that the clock holds, which no count sees.
+func (c *remindClock) at() time.Time { return time.UnixMilli(c.millis.Load()) }
 
 func (c *remindClock) advance(d time.Duration) { c.millis.Add(d.Milliseconds()) }
 

@@ -17,8 +17,8 @@ import (
 const Tracker model.TrackerName = "trello"
 
 const (
-	// idPrefix makes the short link of a card an item id of the form that the engine accepts.
-	idPrefix   = "tr-"
+	// IDPrefix makes the short link of a card an item id of the form that the engine accepts, and is the prefix that the tracker claims.
+	IDPrefix   = "tr-"
 	epicPrefix = "epic:"
 	holdLabel  = "hold"
 	// cardCap is the number of cards at which a list may be cut off. The API gives no page of the cards of a board.
@@ -95,7 +95,7 @@ func (*Store) ItemFields() []string { return model.ItemFields() }
 
 // shortLink returns the short link inside an item id, or a refusal when the id has another form.
 func shortLink(id string) (string, error) {
-	link, found := strings.CutPrefix(id, idPrefix)
+	link, found := strings.CutPrefix(id, IDPrefix)
 	if !found || link == "" || strings.IndexFunc(link, model.NotAlnum) >= 0 {
 		return "", store.Refuse("REFUSE: %q is not a Trello card. The id of a card is tr- and its short link", id)
 	}
@@ -120,7 +120,7 @@ func (s *Store) Item(ctx context.Context, id string) (map[string]string, error) 
 		return nil, err
 	}
 
-	return map[string]string{"id": idPrefix + link, "title": title, "body": found.Desc, "severity": string(severityOf(labelsOf(found, names)))}, nil
+	return map[string]string{"id": IDPrefix + link, "title": title, "body": found.Desc, "severity": string(severityOf(labelsOf(found, names)))}, nil
 }
 
 // labeledCard reads a card and the names of the labels of the board.
@@ -292,7 +292,7 @@ func (l lookup) item(one card, title string) model.Item {
 	labels := labelsOf(one, l.labels)
 
 	return model.Item{
-		ID: idPrefix + one.ShortLink, Severity: severityOf(labels), Hold: slices.Contains(labels, holdLabel), Assignee: l.assignees(one),
+		ID: IDPrefix + one.ShortLink, Severity: severityOf(labels), Hold: slices.Contains(labels, holdLabel), Assignee: l.assignees(one),
 		Title: title, Labels: labels, Association: associationOf(l.creators[one.ShortLink], l.me),
 	}
 }

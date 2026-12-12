@@ -13,6 +13,15 @@ import (
 // ErrUndeclaredHost is returned when a run names a build host that the project file does not declare.
 var ErrUndeclaredHost = errors.New("undeclared build host")
 
+// DeclaredHosts is every build host that the project declares: its list, or its one host.
+func (p Project) DeclaredHosts() []string {
+	if len(p.BuildHosts) == 0 {
+		return []string{p.BuildHost}
+	}
+
+	return p.BuildHosts
+}
+
 // HostFor returns the cluster that a run uses. An empty choice gives BuildHost, the default. A named cluster must be a declared host of the project.
 // A project that builds here declares only "local", so a workflow that names its host "local" works, and a cluster name is refused.
 func (p Project) HostFor(cluster string) (string, error) {
@@ -20,10 +29,7 @@ func (p Project) HostFor(cluster string) (string, error) {
 		return p.BuildHost, nil
 	}
 
-	declared := p.BuildHosts
-	if len(declared) == 0 {
-		declared = []string{p.BuildHost}
-	}
+	declared := p.DeclaredHosts()
 
 	if slices.Contains(declared, cluster) {
 		return cluster, nil
@@ -182,6 +188,8 @@ type HostLoad struct {
 	// Waiting is the number of jobs that wait for a slot or for admission.
 	Waiting int
 	Held    []SlotHolder
+	// Draining says that the drain marker is on the host, so the host takes no new job.
+	Draining bool
 }
 
 // JobID names one job on a build host. Only the adapter that returned it reads it. A caller stores it as it is and gives it back to any

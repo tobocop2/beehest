@@ -2,6 +2,7 @@ package beads_test
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -459,4 +460,77 @@ func TestBeadsFree_ARoundLockRowIsNamedByTheSafeFormOfTheRoundItem(t *testing.T)
 	require.NoError(t, beads.Free(bg(), row))
 
 	assert.True(t, bd.Called("unclaim", "p-lock-round-round_2Fintegration_2Fs1", "--if-assignee", "s1", "--actor", "s1"))
+}
+
+// olderLockRows are the lock rows that an engine wrote before the kinds left the model: the row id and the title are the stored format.
+var olderLockRows = []struct{ item, rowID, title string }{
+	{"12", "p-lock-gh-12", "lock:gh-12"},
+	{"p-9", "p-lock-bd-p-9", "lock:bd-p-9 Fix the parser"},
+	{"round/main", "p-lock-round-round_2Fmain", "lock:round-round/main"},
+}
+
+func TestClaims_ALockRowWrittenBeforeTheChangeStillReads(t *testing.T) {
+	t.Parallel()
+
+	for _, old := range olderLockRows {
+		bd := newFakeBd(t)
+		bd.Add(old.rowID, fields{"title": old.title, "status": progress, "assignee": "old"})
+
+		rows, err := beadsOver(t, bd).HeldRows(bg())
+		require.NoError(t, err, old.item)
+		assert.Equal(t, []model.ClaimRow{{Item: old.item, Holder: "old"}}, rows, old.item)
+	}
+}
+
+func TestClaims_ALockRowWithTheTokenOfAnotherFormIsNoClaimRow(t *testing.T) {
+	t.Parallel()
+
+	bd := newFakeBd(t)
+	bd.Add("p-lock-bd-5", fields{"title": "lock:bd-5", "status": progress, "assignee": "s1"})
+	bd.Add("p-lock-gh-p-9", fields{"title": "lock:gh-p-9", "status": progress, "assignee": "s2"})
+	bd.Add("p-lock-xx-7", fields{"title": "lock:xx-7", "status": progress, "assignee": "s3"})
+	bd.Add("p-lock-gh", fields{"title": "lock:gh", "status": progress, "assignee": "s4"})
+	bd.Add("p-no-prefix", fields{"title": "gh-5", "status": progress, "assignee": "s5"})
+
+	rows, err := beadsOver(t, bd).HeldRows(bg())
+	require.NoError(t, err)
+	assert.Empty(t, rows)
+}
+
+func TestClaims_ALockRowWrittenBeforeTheChangeStillFrees(t *testing.T) {
+	t.Parallel()
+
+	for _, old := range olderLockRows {
+		bd := newFakeBd(t)
+		bd.Add(old.rowID, fields{"title": old.title, "status": progress, "assignee": "old"})
+
+		require.NoError(t, beadsOver(t, bd).Free(bg(), model.ClaimRow{Item: old.item, Holder: "old"}), old.item)
+		assert.True(t, bd.Called("unclaim", old.rowID, "--if-assignee", "old", "--actor", "old"), old.item)
+	}
+}
+
+func TestClaims_ARowThatTheEngineWritesHasTheIdAndTheTitleOfTheOlderEngine(t *testing.T) {
+	t.Parallel()
+
+	for _, old := range olderLockRows {
+		bd := newFakeBd(t)
+		bd.Add("p-9", fields{"title": "Fix the parser", "status": "open"})
+
+		require.NoError(t, beadsOver(t, bd).TryHold(bg(), model.ClaimRow{Item: old.item, Holder: "s1"}), old.item)
+		head, _, _ := strings.Cut(old.title, " ")
+		assert.True(t, strings.HasPrefix(fmt.Sprint(bd.Rows[old.rowID]["title"]), head), old.item)
+	}
+}
+
+func TestClaims_ALockRowWhoseItemIsNoItemIdIsNoClaimRow(t *testing.T) {
+	t.Parallel()
+
+	bd := newFakeBd(t)
+	bd.Add("p-lock-bd-x", fields{"title": "lock:bd-x", "status": progress, "assignee": "s1"})
+	bd.Add("p-lock-bd-a.b-c", fields{"title": "lock:bd-a.b-c", "status": progress, "assignee": "s2"})
+	bd.Add("p-lock-bd-p-9", fields{"title": "lock:bd-p-9", "status": progress, "assignee": "s3"})
+
+	rows, err := beadsOver(t, bd).HeldRows(bg())
+	require.NoError(t, err)
+	assert.Equal(t, []model.ClaimRow{{Item: "p-9", Holder: "s3"}}, rows, "an id with no valid shape is no claim row, and a valid one still is")
 }

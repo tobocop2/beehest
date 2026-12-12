@@ -75,6 +75,8 @@ type Config struct {
 	Pools    map[model.Agent]Pool
 	Runners  []model.Runner
 	Projects map[string]Project
+	// Claims maps an item id to the tracker that owns it, for the trackers that the projects name. Load builds it from Projects, so the digest leaves it out.
+	Claims ClaimTable `json:"-"`
 }
 
 // Problems lists what is wrong with a config, one entry for each problem.
@@ -125,7 +127,7 @@ func LoadFolder(dir string, env map[string]string, adapters Adapters) (Config, P
 
 // loadFiles reads the runners file and the project files. Two agents that declare one usage window with two defaults refuse the registry, and no file is read.
 func (c *Config) loadFiles(adapters Adapters) Problems {
-	windows, err := declaredWindows(adapters)
+	windows, err := declaredRegistry(adapters)
 	if err != nil {
 		return Problems{err}
 	}
@@ -138,7 +140,31 @@ func (c *Config) loadFiles(adapters Adapters) Problems {
 		problems = append(problems, err)
 	}
 
-	return append(problems, c.loadProjects(adapters)...)
+	problems = append(problems, c.loadProjects(adapters)...)
+
+	return append(problems, c.claimProblems(adapters)...)
+}
+
+// declaredRegistry returns the usage windows of the agents, or the refusal when the registry contradicts itself: two agents with two defaults for one window, or two trackers with one fixed claim.
+func declaredRegistry(adapters Adapters) ([]model.WindowSpec, error) {
+	windows, err := declaredWindows(adapters)
+	if err != nil {
+		return nil, err
+	}
+
+	return windows, adapters.refuseFixedClaims()
+}
+
+// claimProblems returns the refusal when two trackers that the loaded projects name claim the same item ids.
+func (c *Config) claimProblems(adapters Adapters) Problems {
+	table, err := adapters.ClaimTable(c.Projects)
+	if err != nil {
+		return Problems{err}
+	}
+
+	c.Claims = table
+
+	return nil
 }
 
 func (c *Config) loadRunners(adapters Adapters, windows []model.WindowSpec) error {

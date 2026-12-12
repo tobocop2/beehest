@@ -115,7 +115,7 @@ func TestAttempt_TheEndOfAPhaseOfTheEarlierAttemptKeepsTheAgentGroupsOfTheResume
 	// The run resumes: the resumed attempt holds the claim, and its agent starts before the phase of the earlier attempt ends.
 	resumed := holdClaim(engine, procRun, claimHold{renewed: time.Now()})
 	theirs := startSleeper(t)
-	require.NoError(t, engine.procs.add(t.Context(), resumed, theirs))
+	require.NoError(t, engine.procs.add(t.Context(), resumed, theirs, ""))
 
 	close(agents.proceed)
 	require.NoError(t, receive(t, done))
@@ -135,8 +135,8 @@ func TestAttempt_TheGiveBackOfTheEarlierAttemptKeepsTheAgentGroupsOfTheResumedOn
 	earlier, resumed := &attempt{id: testRun, in: in}, &attempt{id: testRun, in: in}
 
 	mine, theirs := startSleeper(t), startSleeper(t)
-	require.NoError(t, engine.procs.add(t.Context(), earlier, mine))
-	require.NoError(t, engine.procs.add(t.Context(), resumed, theirs))
+	require.NoError(t, engine.procs.add(t.Context(), earlier, mine, ""))
+	require.NoError(t, engine.procs.add(t.Context(), resumed, theirs, ""))
 
 	engine.giveBack(t.Context(), earlier)
 

@@ -2,6 +2,7 @@ package slurm
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -17,18 +18,18 @@ func every(t *testing.T) *model.Block {
 
 	var entries []model.BlockEntry
 
+	fixed := map[string]string{BlockMemory: "16G", BlockScratch: "16G", BlockKnownHosts: model.KnownHostsAcceptNew, BlockControlPersist: "90s"}
+
 	for _, arg := range Block().Args {
 		switch {
 		case arg.Key == BlockCPUs:
 			entries = append(entries, model.WholeEntry(arg.Key, 8))
-		case arg.Key == BlockMemory || arg.Key == BlockScratch:
-			entries = append(entries, model.TextEntry(arg.Key, "16G"))
+		case fixed[arg.Key] != "":
+			entries = append(entries, model.TextEntry(arg.Key, fixed[arg.Key]))
 		case arg.Kind == config.WholeArg:
 			entries = append(entries, model.WholeEntry(arg.Key, 2222))
 		case arg.Key == BlockIdentity || arg.Key == BlockWorkRoot:
 			entries = append(entries, model.TextEntry(arg.Key, "/home/ci/"+arg.Key))
-		case arg.Key == BlockKnownHosts:
-			entries = append(entries, model.TextEntry(arg.Key, model.KnownHostsAcceptNew))
 		default:
 			entries = append(entries, model.TextEntry(arg.Key, arg.Key+"-value"))
 		}
@@ -51,7 +52,7 @@ func TestBlock_DeclaresTheKeysOfTheLinkAndOnlyOptionalOnes(t *testing.T) {
 		assert.True(t, arg.Optional, arg.Key)
 	}
 
-	assert.ElementsMatch(t, []string{"address", "user", "port", "identity", "work_root", "known_hosts", "cpus", "memory", "scratch"}, keys)
+	assert.ElementsMatch(t, []string{"address", "user", "port", "identity", "work_root", "known_hosts", "cpus", "memory", "scratch", "control_persist"}, keys)
 }
 
 func TestDecodeBlock_ReadsEveryKeyTheBlockDeclares(t *testing.T) {
@@ -63,18 +64,42 @@ func TestDecodeBlock_ReadsEveryKeyTheBlockDeclares(t *testing.T) {
 	assert.Equal(t, block{
 		at: "p.star:3:4", address: "address-value", user: "user-value", port: 2222, identity: "/home/ci/identity",
 		workRoot: "/home/ci/work_root", knownHosts: model.KnownHostsAcceptNew,
-		resources: Resources{CPUs: 8, Memory: "16G", Scratch: "16G"},
+		resources: Resources{CPUs: 8, Memory: "16G", Scratch: "16G"}, controlPersist: 90 * time.Second,
 	}, got)
 }
 
-func TestDecodeBlock_ANilBlockAndAnEmptyBlockGiveEveryKeyEmpty(t *testing.T) {
+func TestDecodeBlock_ANilBlockAndAnEmptyBlockGiveEveryKeyEmptyAndTheDefaultControlPersist(t *testing.T) {
 	t.Parallel()
 
 	for name, from := range map[string]*model.Block{"nil": nil, "empty": model.NewBlock("p.star:1:1", nil)} {
 		got, err := decodeBlock(from)
 
 		require.NoError(t, err, name)
-		assert.Equal(t, block{at: from.At()}, got, name)
+		assert.Equal(t, block{at: from.At(), controlPersist: link.DefaultControlPersist}, got, name)
+		assert.Equal(t, time.Minute, got.controlPersist, name)
+	}
+}
+
+func TestDecodeBlock_ControlPersistZeroTurnsTheSharingOffAndAWholeSecondValueIsKept(t *testing.T) {
+	t.Parallel()
+
+	for text, want := range map[string]time.Duration{"0": 0, "1s": time.Second, "10m": 10 * time.Minute} {
+		got, err := decodeBlock(model.NewBlock("t", []model.BlockEntry{model.TextEntry(BlockControlPersist, text)}))
+
+		require.NoError(t, err, text)
+		assert.Equal(t, want, got.controlPersist, text)
+	}
+}
+
+func TestDecodeBlock_ControlPersistRefusesWhatSshCouldNotReadAndNamesTheKey(t *testing.T) {
+	t.Parallel()
+
+	for _, text := range []string{"-5s", "soon", "", "500ms", "1.5s"} {
+		_, err := decodeBlock(model.NewBlock("p.star:3:4", []model.BlockEntry{model.TextEntry(BlockControlPersist, text)}))
+
+		require.ErrorIs(t, err, link.ErrConfig, text)
+		assert.Contains(t, err.Error(), "`host.slurm.control_persist` must be a whole number of seconds", text)
+		assert.Contains(t, err.Error(), "p.star:3:4", text)
 	}
 }
 

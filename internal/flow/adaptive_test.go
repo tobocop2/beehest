@@ -691,7 +691,7 @@ func TestAdaptive_TheControllerTicksOnTheIntervalOfTheControllerAndThatIntervalI
 const quietFor = 3 * storePoll
 
 // patience bounds a wait of a controller test. A controller that never acts fails the test in this time and not at the bound of the whole run.
-const patience = 10 * time.Second
+const patience = soonBound
 
 // eventually waits until check is true, and fails the test after patience.
 func eventually(t *testing.T, check func() bool) {

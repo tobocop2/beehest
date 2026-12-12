@@ -8,15 +8,12 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/workflow"
 )
-
-const acc933Settle = 15 * time.Second
 
 // acc933Adopt is `beehest resume <item> --on-this-file` of the library: the run of the item takes the workflow file as it is on disk now.
 func acc933Adopt(c *Client, item string) error {
@@ -114,26 +111,18 @@ func acc933Write(t *testing.T, file, text string) {
 	require.NoError(t, os.WriteFile(file, []byte(text), 0o600))
 }
 
-// acc933Last reads the newest run of the test item until the read is true or the settle bound passes.
+// acc933Last reads the newest run of the test item until the read is true.
 func acc933Last(t *testing.T, engine *Engine, until func(run) bool) run {
 	t.Helper()
 
-	var last run
-
-	deadline := time.Now().Add(acc933Settle)
-	for time.Now().Before(deadline) {
+	return waitOn(t, waiting[run]{what: "the newest run of the test item to settle", read: func() (run, bool, error) {
 		got, found, err := latestRun(engine.store(), testItem)
-		if err == nil && found {
-			last = got
-			if until(got) {
-				return got
-			}
+		if err != nil || !found {
+			return run{}, false, nil
 		}
 
-		time.Sleep(50 * time.Millisecond)
-	}
-
-	return last
+		return got, until(got), nil
+	}})
 }
 
 func acc933Names(t *testing.T, engine *Engine, id string) string {
