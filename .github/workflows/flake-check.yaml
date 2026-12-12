@@ -8,6 +8,7 @@ on:
       - flake.lock
       - scripts/check-flake-tag.sh
       - scripts/check-flake-tag-test.sh
+      - docs/getting-started.md
       - go.mod
       - go.sum
       - .github/workflows/flake-check.yaml

@@ -75,6 +75,8 @@ type Config struct {
 	Pools    map[model.Agent]Pool
 	Runners  []model.Runner
 	Projects map[string]Project
+	// Claims maps an item id to the tracker that owns it, for the trackers that the projects name. Load builds it from Projects, so the digest leaves it out.
+	Claims ClaimTable `json:"-"`
 }
 
 // Problems lists what is wrong with a config, one entry for each problem.
@@ -155,9 +157,12 @@ func declaredRegistry(adapters Adapters) ([]model.WindowSpec, error) {
 
 // claimProblems returns the refusal when two trackers that the loaded projects name claim the same item ids.
 func (c *Config) claimProblems(adapters Adapters) Problems {
-	if _, err := adapters.ClaimTable(c.Projects); err != nil {
+	table, err := adapters.ClaimTable(c.Projects)
+	if err != nil {
 		return Problems{err}
 	}
+
+	c.Claims = table
 
 	return nil
 }

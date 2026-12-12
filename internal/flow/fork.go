@@ -429,7 +429,7 @@ func (c *Client) forkTree(in ItemInput, attempt int, records []dbos.StepInfo, st
 
 // forkBranch is the branch that the worktree of a tracker item uses in attempt. A round item has a detached worktree and no branch.
 func forkBranch(item string, attempt int) string {
-	if model.ItemKind(item) == model.KindRound {
+	if model.IsRoundItem(item) {
 		return ""
 	}
 

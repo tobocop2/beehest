@@ -174,8 +174,8 @@ func TestGiveBack_ForgetsTheAgentGroupsOfTheCanceledRunOnly(t *testing.T) {
 
 	mine, other := startSleeper(t), startSleeper(t)
 	canceled := &attempt{id: "run-12", in: ItemInput{Item: testItem, Project: testProject}}
-	require.NoError(t, engine.procs.add(t.Context(), canceled, mine))
-	require.NoError(t, engine.procs.add(t.Context(), &attempt{id: "run-13"}, other))
+	require.NoError(t, engine.procs.add(t.Context(), canceled, mine, ""))
+	require.NoError(t, engine.procs.add(t.Context(), &attempt{id: "run-13"}, other, ""))
 
 	engine.giveBack(t.Context(), canceled)
 

@@ -1,0 +1,145 @@
+package cli_test
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/host"
+	"github.com/tobocop2/beehest/internal/model"
+)
+
+var hostsReadAt = time.Date(2026, time.December, 8, 9, 30, 0, 0, time.UTC)
+
+// answeredHost is a host that answered: four cores, two of three default slots held and one of the two holders named.
+func answeredHost(name string, verdict host.VerdictWord) host.Reading {
+	return host.Reading{
+		Name: name, Provider: "ssh", State: "up", Verdict: verdict, ReadAt: hostsReadAt,
+		Figures: &host.Figures{
+			Load: host.LoadAverages{One: 0.42, Five: 0.3, Fifteen: 0.25}, Cores: 4, Waiting: 1, DiskFreeBytes: 41 << 30,
+			Slots: []host.SlotUse{
+				{Class: "default", Cap: 3, Taken: 2, Jobs: []string{"beehest-job-a"}},
+				{Class: "gate", Cap: 1, Taken: 0, Jobs: []string{}},
+			},
+		},
+	}
+}
+
+func TestStatus_HostsShowEachHostWithItsFiguresAndItsJobs(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	rig.steering.hosts = []host.Reading{answeredHost("acc1209", host.VerdictBusy)}
+
+	code, stdout, stderr := rig.execute(t.Context(), "status")
+	require.Equal(t, 0, code, stderr)
+
+	assert.Contains(t, stdout, "\nhosts\nacc1209  ssh  busy  load 0.42 0.30 0.25 on 4 cores  default 2/3  gate 0/1  waiting 1  disk 41G free\n  default  beehest-job-a\n")
+}
+
+func TestStatus_HostsPrintTheWordOfEveryVerdict(t *testing.T) {
+	t.Parallel()
+
+	for verdict, want := range map[host.VerdictWord]string{
+		host.VerdictDraining:   "h  ssh  draining  load",
+		host.VerdictOverloaded: "h  ssh  overloaded  load",
+		host.VerdictUnderused:  "h  ssh  underused: jobs wait and the load is low; raise slots  load",
+		host.VerdictBusy:       "h  ssh  busy  load",
+		host.VerdictIdle:       "h  ssh  idle  load",
+	} {
+		rig := newRig(t)
+		rig.steering.hosts = []host.Reading{answeredHost("h", verdict)}
+
+		code, stdout, stderr := rig.execute(t.Context(), "status")
+		require.Equal(t, 0, code, stderr)
+		assert.Contains(t, stdout, want, string(verdict))
+	}
+}
+
+func TestStatus_HostsShowWhyAHostThatGaveNoAnswerIsUnreadable(t *testing.T) {
+	t.Parallel()
+
+	dead := host.Reading{Name: "dead", Provider: "ssh", State: host.StateUnreadable, Verdict: host.VerdictUnreadable, ReadAt: hostsReadAt, Error: "no answer in 10s"}
+	gone := host.Reading{Name: "gone", Provider: "ssh", State: "absent", Verdict: host.VerdictUnreadable, ReadAt: hostsReadAt}
+	cluster := host.Reading{Name: "cluster", Provider: model.HostProvider("slurm"), Verdict: host.VerdictNotApplicable, ReadAt: hostsReadAt}
+
+	rig := newRig(t)
+	rig.steering.hosts = []host.Reading{dead, gone, cluster}
+
+	code, stdout, stderr := rig.execute(t.Context(), "status")
+	require.Equal(t, 0, code, stderr)
+
+	assert.Contains(t, stdout, "\ndead  ssh  unreadable  no answer in 10s\n")
+	assert.Contains(t, stdout, "\ngone  ssh  unreadable  the host is absent\n")
+	assert.Contains(t, stdout, "\ncluster  slurm  n/a\n")
+}
+
+func TestStatus_HostsInJSONAreTheValueThatTheTextPrints(t *testing.T) {
+	t.Parallel()
+
+	dead := host.Reading{Name: "dead", Provider: "ssh", State: host.StateUnreadable, Verdict: host.VerdictUnreadable, ReadAt: hostsReadAt, Error: "no answer in 10s"}
+	want := []host.Reading{answeredHost("acc1209", host.VerdictBusy), dead}
+
+	rig := newRig(t)
+	rig.steering.hosts = want
+
+	code, stdout, stderr := rig.execute(t.Context(), "status", "--json")
+	require.Equal(t, 0, code, stderr)
+
+	var got struct {
+		Hosts []host.Reading `json:"hosts"`
+	}
+
+	require.NoError(t, json.NewDecoder(strings.NewReader(stdout)).Decode(&got))
+	assert.Equal(t, want, got.Hosts)
+	assert.Contains(t, stdout, `"verdict":"busy"`)
+	assert.Contains(t, stdout, `"verdict":"unreadable"`)
+}
+
+func TestStatus_HostsInJSONHaveTheFieldNamesOfTheRuling(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	rig.steering.hosts = []host.Reading{answeredHost("acc1209", host.VerdictBusy)}
+
+	code, stdout, stderr := rig.execute(t.Context(), "status", "--json")
+	require.Equal(t, 0, code, stderr)
+
+	for _, field := range []string{
+		`"name":"acc1209"`, `"provider":"ssh"`, `"state":"up"`, `"verdict":"busy"`, `"read_at":"2026-12-08T09:30:00Z"`,
+		`"load":{"one":0.42,"five":0.3,"fifteen":0.25}`, `"cores":4`, `"disk_free_bytes":44023414784`, `"waiting":1`,
+		`"slots":[{"class":"default","cap":3,"taken":2,"jobs":["beehest-job-a"]},{"class":"gate","cap":1,"taken":0,"jobs":[]}]`,
+	} {
+		assert.Contains(t, stdout, field)
+	}
+}
+
+func TestStatus_NoDeclaredHostShowsNoHostsSection(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+
+	code, stdout, stderr := rig.execute(t.Context(), "status")
+	require.Equal(t, 0, code, stderr)
+	assert.NotContains(t, stdout, "hosts")
+
+	code, stdout, stderr = rig.execute(t.Context(), "status", "--json")
+	require.Equal(t, 0, code, stderr)
+	assert.JSONEq(t, `{"runs":[]}`, stdout)
+}
+
+func TestStatus_HostsThatCannotBeBuiltFailTheList(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	rig.steering.hostsErr = errFake
+
+	code, _, stderr := rig.execute(t.Context(), "status")
+
+	assert.Equal(t, 1, code)
+	assert.Contains(t, stderr, "fake failure")
+}

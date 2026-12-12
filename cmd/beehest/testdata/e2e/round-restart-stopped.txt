@@ -64,10 +64,10 @@ grep -count=1 '^report$' remedy.log
 exec sh remove.sh
 
 # The documented command starts a new attempt of the item. It runs the pipeline: the plan agent runs again and the report check passes.
-# The script keeps the exit status of the run for the later checks, so a wrong base fails the comparison of the head first.
+# The command returns when the run has ended. A run that exits with an error fails the script and shows its output, and the finished line is read before the head, so an early end fails on the line that names it.
 exec sh restart.sh
-cmp plan-head-2 s1-tip
 grep 'item 432 finished' restart.out
+cmp plan-head-2 s1-tip
 grep -count=2 '^plan$' calls.log
 grep -count=2 '^report$' remedy.log
 exec beehestround status
@@ -99,7 +99,7 @@ set -e
 git -C state/repos/round.lane.432 branch -D 432
 git --git-dir="$WORK/remote.git" update-ref refs/heads/432 refs/heads/integration/r1
 -- restart.sh --
-beehestround run 432 round --workflow flow/workflow.star > restart.out 2>&1 || true
+beehestround run 432 round --workflow flow/workflow.star > restart.out 2>&1 || { cat restart.out; exit 1; }
 -- mutation.sh --
 exit 0
 -- skill.md --

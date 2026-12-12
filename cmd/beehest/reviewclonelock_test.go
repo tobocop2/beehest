@@ -25,7 +25,7 @@ func TestAgents_AReviewCheckoutWaitsWhileAnotherHolderHasTheLockOfTheCloneOfAgen
 	runGit(t, work, "init", "-q")
 	commitIn(t, work, "start")
 
-	built := newAgents(config.Config{Projects: repositoryProject()}, flow.Options{StateDir: state}, treeAt(work), newAdapters(nil, nil, nil), nil)
+	built := newAgents(config.Config{Projects: repositoryProject()}, flow.Options{StateDir: state}, outerSystem, treeAt(work), newAdapters(nil, nil, nil), nil)
 	built.checkouts = filepath.Join(t.TempDir(), "checkouts")
 
 	req := request()

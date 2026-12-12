@@ -113,11 +113,11 @@ func TestJiraProject_CheckRefusesAProjectKeyThatIsTheBeadsPrefix(t *testing.T) {
 func TestJiraProject_AJiraItemHasNoIssueNumberForTheGithubReads(t *testing.T) {
 	t.Parallel()
 
-	number, err := issueNumber(jira.Tracker, "PROJ-5")
+	number, err := issueNumber(claimsOf(jira.Tracker), jira.Tracker, "PROJ-5")
 	require.NoError(t, err)
 	assert.Zero(t, number)
 
-	reads := pulls{projects: map[string]config.Project{"p": {Project: jiraProject(nil)}}}
+	reads := pulls{projects: map[string]config.Project{"p": {Project: jiraProject(nil)}}, claims: claimsOf(jira.Tracker)}
 
 	same, err := reads.SameItem("p", "PROJ-5", "PROJ-05")
 	require.NoError(t, err)

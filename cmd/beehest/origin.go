@@ -46,7 +46,7 @@ func (p pulls) IssueAuthor(ctx context.Context, project, item string) (model.Aut
 
 // githubAuthor reads who wrote the issue of the item through the GitHub access of the tracker. An item that is not an issue has none.
 func (p pulls) githubAuthor(ctx context.Context, project config.Project, item string) (model.Authored, error) {
-	number, err := issueNumber(project.Tracker, item)
+	number, err := issueNumber(p.claims, project.Tracker, item)
 	if err != nil || number == 0 {
 		return model.Authored{}, err
 	}
@@ -65,7 +65,7 @@ func (p pulls) githubAuthor(ctx context.Context, project config.Project, item st
 
 // trackerAuthor asks the tracker of the project who created the item. A tracker that cannot name an author is an error, so no item is read as the owner's by default.
 func (p pulls) trackerAuthor(ctx context.Context, project config.Project, item string) (model.Authored, error) {
-	if model.ItemKind(item) == model.KindRound {
+	if model.IsRoundItem(item) {
 		return model.Authored{}, nil
 	}
 
@@ -103,12 +103,33 @@ func askAuthor(ctx context.Context, built store.Tracker, project config.Project,
 	return reads.Author(ctx, item)
 }
 
-// issueNumber returns the number of the GitHub issue of the item, or 0 when the tracker keeps no GitHub issues or the item is not one.
-func issueNumber(tracker model.TrackerName, item string) (int, error) {
-	if tracker != storegithub.Tracker || model.ItemKind(item) != model.KindForge {
+// claimResolver is the part of the claim table that the issue number reads.
+type claimResolver interface {
+	NumbersTracker() (model.TrackerName, bool)
+	TrackerOf(id string) (model.TrackerName, error)
+}
+
+// issueNumber returns the number of the issue of the item, or 0 when the tracker keeps no numbered issues or the item is not one.
+// The item id check runs first, so the claim table is never asked about a text that is no item id. The tracker must hold the numbers claim, and the claim table must give it the item.
+func issueNumber(claims claimResolver, tracker model.TrackerName, item string) (int, error) {
+	if !model.ValidItemID(item) {
 		return 0, nil
 	}
 
+	if numbers, held := claims.NumbersTracker(); !held || numbers != tracker {
+		return 0, nil
+	}
+
+	// A text that no tracker claims has no owner, so it gives no number.
+	if owner, err := claims.TrackerOf(item); err == nil && owner == tracker {
+		return atoiIssue(item)
+	}
+
+	return 0, nil
+}
+
+// atoiIssue reads the number of an issue from an item id that a tracker with the numbers claim owns.
+func atoiIssue(item string) (int, error) {
 	number, err := strconv.Atoi(item)
 	if err != nil {
 		return 0, fmt.Errorf("item %s is not the number of an issue: %w", item, err)
@@ -129,8 +150,8 @@ func (p pulls) SameItem(project, a, b string) (bool, error) {
 		return false, err
 	}
 
-	numberA, errA := issueNumber(found.Tracker, a)
-	numberB, errB := issueNumber(found.Tracker, b)
+	numberA, errA := issueNumber(p.claims, found.Tracker, a)
+	numberB, errB := issueNumber(p.claims, found.Tracker, b)
 
 	return errA == nil && errB == nil && numberA != 0 && numberA == numberB, nil
 }

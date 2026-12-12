@@ -712,6 +712,9 @@ func (dryForge) Open(context.Context, string, string, OpenRequest) (OpenResult, 
 // Push shows the head as pushed and writes nothing to the remote.
 func (dryForge) Push(context.Context, string, string, string, string, string) error { return nil }
 
+// PushTag shows the tag as pushed and writes nothing to the remote.
+func (dryForge) PushTag(context.Context, string, string, string, string) error { return nil }
+
 // History shows an item with no earlier pull request.
 func (dryForge) History(context.Context, string, string) ([]model.PriorPull, error) {
 	return nil, nil

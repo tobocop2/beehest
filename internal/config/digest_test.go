@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"encoding/json"
 	"math"
 	"path/filepath"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 // digestOfFolder loads a folder with one project file and returns the digest of the config.
@@ -68,4 +70,24 @@ func TestDigest_RefusesASettingThatCannotBeEncoded(t *testing.T) {
 	_, err := config.Digest(cfg)
 
 	require.ErrorContains(t, err, "digest the config")
+}
+
+func TestDigest_TheClaimTableOfAConfigIsNotPartOfIt(t *testing.T) {
+	t.Parallel()
+
+	cfg := config.DefaultConfig()
+	bare, err := config.Digest(cfg)
+	require.NoError(t, err)
+
+	cfg.Claims = claimTableOf(t,
+		map[model.TrackerName]*config.Entry{"github": {Claim: config.NumbersClaim()}},
+		map[string]config.Project{"a": claimProject("github", "", "", "")})
+
+	claimed, err := config.Digest(cfg)
+	require.NoError(t, err)
+	assert.Equal(t, bare, claimed, "the claims come from the projects, so they add nothing to the digest")
+
+	text, err := json.Marshal(cfg)
+	require.NoError(t, err)
+	assert.NotContains(t, string(text), "Claims", "the config encodes no claim table, so a digest of a run stays the digest of the same settings")
 }

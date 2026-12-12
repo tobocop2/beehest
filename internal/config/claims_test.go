@@ -276,3 +276,39 @@ func TestItemID_OnlyAsciiDigitsReadAsABareNumber(t *testing.T) {
 		assert.Equal(t, tc.want, tracker, name)
 	}
 }
+
+func TestClaims_TheConfigHoldsTheClaimTableOfItsProjects(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeFile(t, dir+"/projects/b.star", call(`source = "/srv/repo", tracker = "board", board = board(id = "1"), `+blockTail))
+
+	cfg, problems := config.LoadFolder(dir, nil, claimRegistry())
+	require.Empty(t, problems)
+
+	tracker, err := cfg.Claims.TrackerOf("tr-1")
+	require.NoError(t, err)
+	assert.Equal(t, model.TrackerName("board"), tracker)
+
+	_, err = cfg.Claims.TrackerOf("zz-1")
+	require.Error(t, err, "a tracker that no project names claims nothing")
+}
+
+func TestClaimTable_NumbersTrackerNamesTheTrackerOfTheNumbersClaim(t *testing.T) {
+	t.Parallel()
+
+	trackers := map[model.TrackerName]*config.Entry{
+		"github": {Claim: config.NumbersClaim()},
+		"trello": {Claim: config.PrefixClaim("tr-")},
+	}
+
+	table := claimTableOf(t, trackers, map[string]config.Project{"a": claimProject("github", "", "", ""), "b": claimProject("trello", "", "", "")})
+	tracker, found := table.NumbersTracker()
+	assert.True(t, found)
+	assert.Equal(t, model.TrackerName("github"), tracker)
+
+	table = claimTableOf(t, trackers, map[string]config.Project{"b": claimProject("trello", "", "", "")})
+	tracker, found = table.NumbersTracker()
+	assert.False(t, found, "a table whose projects name no tracker with the numbers claim has none")
+	assert.Empty(t, tracker)
+}

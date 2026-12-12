@@ -399,13 +399,36 @@ func nameProbeFailures(rule func(starlark.Value) error, c nameClaim) []string {
 	return failures
 }
 
+// isNameKeyword tells a keyword that takes a name from every other keyword: its rule takes "a", refuses a name of the engine that starts with "beehest." and refuses a name of 65 characters.
+func isNameKeyword(p Param) bool {
+	rule := p.Rule
+
+	return p.Kind == KindText && rule != nil && rule(starlark.String("a")) == nil && rule(starlark.String("beehest.a")) != nil && rule(starlark.String(strings.Repeat("a", 65))) != nil
+}
+
+func TestKeywordDocs_TheKeywordsWhoseRuleTakesANameAreTheFourKeywordsOfTheNameGrammar(t *testing.T) {
+	t.Parallel()
+
+	var found []string
+
+	eachKeyword(func(builtin string, p Param) {
+		if isNameKeyword(p) {
+			found = append(found, builtin+"."+p.Name)
+		}
+	})
+
+	assert.ElementsMatch(t, []string{"send.topic", "recv.topic", "publish.key", "progress.key"}, found)
+	assert.False(t, isNameKeyword(Param{Name: "x", Kind: KindText}), "a keyword with no rule takes no name")
+	assert.False(t, isNameKeyword(Param{Name: "x", Kind: KindAny, Rule: eventKeyRule}), "only a text keyword takes a name")
+}
+
 func TestKeywordDocs_ANameGrammarClaimIsTheGrammarThatTheRuleOfTheKeywordAccepts(t *testing.T) {
 	t.Parallel()
 
 	seen := 0
 
 	eachKeyword(func(builtin string, p Param) {
-		if !strings.Contains(p.Doc, "characters from") {
+		if !isNameKeyword(p) && !strings.Contains(p.Doc, "characters from") {
 			return
 		}
 
