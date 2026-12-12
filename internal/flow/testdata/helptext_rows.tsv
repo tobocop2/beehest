@@ -35,6 +35,7 @@ builtin pr_closing	b5b26043e8f8cccb
 builtin pr_comment	01cb29859f324c66
 builtin pr_edit	d6034f00b664ea0e
 builtin pr_feedback	64b4a01826d0ca7e
+builtin pr_fetch	8c954b84bb9d7382
 builtin pr_history	351e9343d6e6d723
 builtin pr_list	a1effbfe08b2a24e
 builtin pr_merged	616deaa0de7a4781
@@ -224,6 +225,8 @@ keyword pr_feedback.bots	f3a2680724bade57
 keyword pr_feedback.name	f5bacb57f71de6ea
 keyword pr_feedback.pr	a85ad7c045f6833f
 keyword pr_feedback.state	fb5330fe09319ab9
+keyword pr_fetch.name	f5bacb57f71de6ea
+keyword pr_fetch.pr	ed532de8508dafe4
 keyword pr_history.item	c5510724b82b6179
 keyword pr_history.name	f5bacb57f71de6ea
 keyword pr_list.base	3cb5b0a2de86c830

@@ -385,3 +385,32 @@ func TestForeignRoute_ARunOfTheCurrentFileKeepsItsRouteOnResume(t *testing.T) {
 
 	assert.Equal(t, 1, countPrefixed(names, "pr_read:route#"), "the run read the route once, and the resume replays it: %v", names)
 }
+
+// The head of a foreign pull request comes to the item folder through the engine and never through a command step, which a foreign run sends to a host with no item folder.
+func TestForeignRoute_TheEngineFetchesTheForeignHeadAndNoCommandRuns(t *testing.T) {
+	t.Parallel()
+
+	rig, result := routeRun(t, "dev", "[]")
+
+	assert.Equal(t, []string{testProject + "|" + testItem + "|" + strconv.Itoa(testPull)}, rig.h.forge.fetched, "the engine fetches the head of the pull request once")
+
+	for _, request := range rig.h.commands.requests {
+		assert.NotContains(t, strings.Join(request.Run, " "), "refs/pull", "no command step fetches the head in a foreign run")
+	}
+
+	assert.Equal(t, "foreign", childOf(t, result).Reason)
+}
+
+// A fetch that fails ends the run before the review agent starts, so no review is posted on a head that the agent never read.
+func TestForeignRoute_AFetchThatFailsStartsNoReviewAgentAndPostsNoReview(t *testing.T) {
+	t.Parallel()
+
+	rig, _, file := routeRig(t, "dev", "OPEN", "[]")
+	rig.h.forge.fetchErr = errFake
+
+	_, err := runPipeline(rig.h.engine(t), file)
+
+	require.ErrorIs(t, err, errFake)
+	assert.Zero(t, reviewAgents(rig))
+	assert.Empty(t, rig.h.forge.reviewed)
+}

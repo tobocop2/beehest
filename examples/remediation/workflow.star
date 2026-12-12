@@ -1018,10 +1018,9 @@ def review_foreign(item, pr, project, round_settings):
     The engine starts a foreign item only in the sandbox on a build host declared credentials = "none".
     A review agent writes the findings as the output `findings`, which the engine checks against FINDINGS_SCHEMA. The step pr_review posts one review at the head of the pull request with a fixed sentence and the count of the findings, and never the text of the agent. The review requests changes when there is a finding."""
 
-    # The round fetches the head of the pull request into the folder, so the review agent reads it there and reaches no host. GitHub keeps that head under refs/pull for a fork too.
-    fetch = command(name = "take-fetch", run = ["git", "fetch", "origin", "+refs/pull/%s/head:refs/remotes/origin/pr-%s" % (pr, pr)])
-    if fetch.rc != 0:
-        fail("REFUSE: the step take-fetch could not fetch the head of pull request %s into the folder. Check the folder and the pull request. %s" % (pr, fetch.stderr.strip()))
+    # The engine fetches the head of the pull request into the folder and checks it out with the hooks off, so the review agent reads it there and reaches no host.
+    # A command step would run on the credential-free host of a foreign run, which holds no item folder. GitHub keeps the head under refs/pull for a fork too.
+    pr_fetch(name = "take-fetch", pr = int(pr))
 
     reviewed = agent(
         name = "take-review",

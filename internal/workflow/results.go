@@ -51,6 +51,7 @@ const (
 	prReviewName         = "pr_review"
 	prOpenName           = "pr_open"
 	prStateName          = "pr_state"
+	prFetchName          = "pr_fetch"
 	pushName             = "push"
 	pushTagName          = "push_tag"
 	prHistoryName        = "pr_history"
@@ -157,6 +158,7 @@ func trackerResultFields() map[string][]string {
 		prReviewName:       {numberField, errorField},
 		prOpenName:         {numberField, "created", "stack"},
 		prStateName:        {stateField},
+		prFetchName:        {headField},
 		pushName:           {headField, "branch"},
 		pushTagName:        {"tag", headField},
 		prHistoryName:      {pullsResult},

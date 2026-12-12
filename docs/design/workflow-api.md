@@ -262,6 +262,9 @@ The Change column says how the pair differs from the contract that the five piec
 | `pr_feedback` | `name` | #1518: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/threads.star` |
 | `pr_feedback` | `pr` | #1518: new, reads the pull request with this number in place of the pull request of the item | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/threads.star` |
 | `pr_feedback` | `state` | #1518: new, `unresolved`, `resolved` or `all` | 1: `internal/workflow/lib/threads.star` |
+| `pr_fetch` | `-` | #1688: new, the engine fetches the head of a pull request into the item folder with the hooks off | 1: `examples/remediation/workflow.star` |
+| `pr_fetch` | `name` | #1688: new | 1: `examples/remediation/workflow.star` |
+| `pr_fetch` | `pr` | #1688: new, the number of the pull request whose head the call fetches | 1: `examples/remediation/workflow.star` |
 | `pr_history` | `-` | #700: new, the pull requests of the item in every state, with the closing comment of each closed or merged one | 1: `examples/remediation/workflow.star` |
 | `pr_history` | `item` | #501: new, reads the pull requests of another item, such as the parent | 1: `examples/remediation/workflow.star` |
 | `pr_history` | `name` | #700: new | 1: `examples/remediation/workflow.star` |

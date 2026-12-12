@@ -153,6 +153,8 @@ pr_open.forbid_text: the list of RE2 patterns that no line of the title or the b
 pr_open.name: the suffix of the name of the step in the record.
 pr_read.id: the id of the item whose pull request the call reads. It is the item of the run when left out.
 pr_read.name: the suffix of the name of the step in the record.
+pr_fetch.pr: the number of the pull request whose head the call fetches. It is 1 or more.
+pr_fetch.name: the suffix of the name of the step in the record.
 pr_state.pr: the number of the pull request to read. It is 1 or more.
 pr_state.name: the suffix of the name of the step in the record.
 issue_assignees.repo: the repository that holds the issue. It is the repository of the project when left out.

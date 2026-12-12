@@ -712,6 +712,9 @@ func (dryForge) Open(context.Context, string, string, OpenRequest) (OpenResult, 
 // Push shows the head as pushed and writes nothing to the remote.
 func (dryForge) Push(context.Context, string, string, string, string, string) error { return nil }
 
+// FetchPull shows the head of the pull request as fetched: the dry run has no remote, so the head is the head of the dry forge.
+func (f dryForge) FetchPull(context.Context, string, string, int) (string, error) { return f.head, nil }
+
 // PushTag shows the tag as pushed and writes nothing to the remote.
 func (dryForge) PushTag(context.Context, string, string, string, string) error { return nil }
 

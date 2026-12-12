@@ -740,6 +740,22 @@ def pr_feedback(pr: int = None, authors: list = None, bots: bool = None, state: 
     pass
 
 
+class PrFetchResult:
+    """The fields of the result of pr_fetch."""
+
+    head = None
+
+
+def pr_fetch(pr: int, name: str = None) -> PrFetchResult:
+    """Fetch the head of pull request pr from the remote of the project into the item folder of the run, check it out detached with the hooks off, and return head. A fork head is read from refs/pull. A pull request that the remote lacks gives an error of the step.
+
+    Args:
+        pr: the number of the pull request whose head the call fetches. It is 1 or more.
+        name: the suffix of the name of the step in the record.
+    """
+    pass
+
+
 class PrHistoryResult:
     """The fields of the result of pr_history."""
 
