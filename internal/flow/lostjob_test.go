@@ -196,7 +196,7 @@ func TestLostJob_TheLimitIsReadFromTheConfigAtTheTimeOfTheLook(t *testing.T) {
 
 	waitOn(t, condition(func() bool { return hosts.proofReads() >= 2 }))
 	stop()
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 	receive(t, ended)
 
 	// The old limit has passed. The config of the next engine raises it, so the looks go on.
@@ -404,7 +404,7 @@ func lostStoppedLog(t *testing.T, hosts *upHosts) (string, error) {
 
 	engine, err := NewEngine(t.Context(), newHarness(t).opts, Deps{})
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	var logged bytes.Buffer
 
@@ -468,7 +468,7 @@ func TestLostJob_AStoreThatRefusesTheStartOfTheWaitEndsIt(t *testing.T) {
 
 	engine, err := NewEngine(t.Context(), newHarness(t).opts, Deps{})
 	require.NoError(t, err)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	_, err = engine.holdLost(engine.ctx, ExclusiveInput{Project: testProject, Item: testItem}, LostJob{Job: "job-1", Host: "gpu-b"})
 

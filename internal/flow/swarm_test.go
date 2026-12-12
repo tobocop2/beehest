@@ -767,7 +767,7 @@ func TestSpawnGather_TheItemsQueueReportsAStoreThatIsClosed(t *testing.T) {
 	h := newHarness(t)
 	engine, err := NewEngine(t.Context(), h.opts, h.deps())
 	require.NoError(t, err)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	require.ErrorContains(t, engine.registerItemQueues(2, 3), "read the item runs that can run again")
 	require.ErrorContains(t, engine.registerDepths(2, 3), "register the items queue of depth 0")
@@ -829,7 +829,7 @@ func TestSpawnGather_TheReadsOfAStoppedEngineReportTheError(t *testing.T) {
 	h := newHarness(t)
 	engine := h.engine(t)
 
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	_, err := engine.planOne(t.Context(), ItemInput{Item: testItem, Project: testProject}, "21", nil)
 	require.Error(t, err, "the plan reads the latest run")

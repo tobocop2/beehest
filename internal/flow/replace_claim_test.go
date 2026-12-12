@@ -357,7 +357,7 @@ func TestReplace_TheClaimWaitReportsAStoreThatCannotBeRead(t *testing.T) {
 	h := newHarness(t)
 	engine, err := NewEngine(t.Context(), h.opts, h.deps())
 	require.NoError(t, err)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	assert.False(t, engine.otherMarked(t.Context(), testItem, runID(testItem, 2)), "the claim does not wait for a store that it cannot read")
 }

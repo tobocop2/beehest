@@ -60,7 +60,7 @@ func TestClient_ResumeOnThisBuildFinishesARunWithSwarmChildren(t *testing.T) {
 	engine := h.engine(t)
 	_, err := engine.Run(testItem, testProject)
 	require.Error(t, err)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 	healed.Store(true)
 
 	other := h.client(t, otherBuild)

@@ -22,7 +22,7 @@ func TestRecordGate_AStepThatCannotBeRecordedFailsTheCall(t *testing.T) {
 
 	engine, err := NewEngine(t.Context(), newHarness(t).opts, Deps{})
 	require.NoError(t, err)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	s := &script{e: engine, ctx: engine.ctx, counts: map[string]int{}}
 

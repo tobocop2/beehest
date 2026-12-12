@@ -65,7 +65,7 @@ func TestFirstOf_ALookThatCannotReadTheRunsFails(t *testing.T) {
 	t.Parallel()
 
 	engine := newHarness(t).engine(t)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	_, err := engine.lookFirst(ItemInput{Item: testItem}, []spawnedRun{{Item: "21", Run: "item-21-r1"}}, []spawnedRun{{Item: "21", Run: "item-21-r1"}}, nil, time.Time{}, false)
 

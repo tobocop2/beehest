@@ -39,7 +39,7 @@ func TestMerge_AnApprovalThatCannotBeReadEndsTheMemberWithTheErrorOfTheRead(t *t
 
 	engine, err := NewEngine(t.Context(), newHarness(t).opts, Deps{})
 	require.NoError(t, err)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	s := &script{e: engine, in: ItemInput{Item: testItem}}
 

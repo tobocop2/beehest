@@ -60,7 +60,7 @@ func TestSupervisorExample_ACrashInsideStreamDeliversEachEntryOnceAndCancelsOnce
 		return len(h.commands.ranBy(testItem)) == 2 && strings.HasPrefix(last, "stream:") && strings.HasSuffix(last, deadlineSuffix)
 	}))
 	stop()
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 
 	second := h.engine(t)
 	done := runInBackground2(second, file)

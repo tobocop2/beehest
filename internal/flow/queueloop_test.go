@@ -312,7 +312,7 @@ func (r *loopRig) run(t *testing.T) error {
 	t.Helper()
 
 	engine := r.engine(t)
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	_, err := engine.RunFile(testItem, testProject, r.file, modeOff())
 
@@ -339,7 +339,7 @@ func TestQueueLoop_ReadyItemsStartInFreeSlotsWhileOneItemLoops(t *testing.T) {
 	})
 
 	engine := r.engine(t)
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	done := make(chan error, 1)
 
@@ -382,7 +382,7 @@ func TestQueueLoop_TheRunEndsWhenNoWorkRemains(t *testing.T) {
 	r := newLoopRig(t, queueItem("21", model.SeverityP1), queueItem("22", model.SeverityP1), queueItem("23", model.SeverityP1))
 
 	engine := r.engine(t)
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	_, err := engine.RunFile(testItem, testProject, r.file, modeOff())
 	require.NoError(t, err)
@@ -423,7 +423,7 @@ func TestQueueLoop_OnePassStartsNoMoreRunsThanFreeSlots(t *testing.T) {
 	})
 
 	engine := r.engine(t)
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	done := make(chan error, 1)
 
@@ -471,12 +471,12 @@ func TestQueueLoop_ACrashAfterSpawnAndAResumeStartNoItemTwice(t *testing.T) {
 
 	waitOn(t, condition(func() bool { return len(r.agents.started()) == 2 }))
 	stop()
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 
 	r.agents.setAct(nil)
 
 	second := r.engine(t)
-	t.Cleanup(func() { require.NoError(t, second.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, second.Shutdown(t.Context())) })
 
 	_, err := second.RunFile(testItem, testProject, r.file, modeOff())
 	require.NoError(t, err)
@@ -542,7 +542,7 @@ func TestQueueLoop_AnEngineStoppedInTheSleepAfterAFailureWakesTheResumedRunAtThe
 		return !wake.IsZero() && statusOf(t, first, "item-22-r1") == dbos.WorkflowStatusSuccess
 	}))
 	stop()
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 	require.Error(t, receive(t, ran), "the stopped engine ends the run of the first engine")
 
 	client := r.h.client(t, testVersion)
@@ -568,7 +568,7 @@ func TestQueueLoop_AnEngineStoppedInTheSleepAfterAFailureWakesTheResumedRunAtThe
 	})
 
 	second := r.engine(t)
-	t.Cleanup(func() { require.NoError(t, second.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, second.Shutdown(t.Context())) })
 
 	_, err = second.RunFile(testItem, testProject, r.file, modeOff())
 	require.NoError(t, err)
@@ -620,7 +620,7 @@ func TestQueueLoop_AFailedChildIsHeldAndTheLoopGoesOn(t *testing.T) {
 	r.agents.setAct(holdsItem21(func() *Engine { return engine }))
 
 	engine = r.engine(t)
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	_, err := engine.RunFile(testItem, testProject, r.file, modeOff())
 	require.NoError(t, err)
@@ -648,7 +648,7 @@ func TestQueueLoop_AFailedPassWithNothingToStartDoesNotSleep(t *testing.T) {
 	r.agents.setAct(holdsItem21(func() *Engine { return engine }))
 
 	engine = r.engine(t)
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	_, err := engine.RunFile(testItem, testProject, r.file, modeOff())
 	require.NoError(t, err)

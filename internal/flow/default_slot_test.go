@@ -134,7 +134,7 @@ func TestRestartPlace_AQueuedGateTakesItsPlaceFromTheCurrentRulesWhenTheEngineSt
 	merge := queuedGate(t, first, ExclusiveInput{Kind: kindMerge, Project: testProject, Item: "13"}, priorityNormal)
 	command := queuedGate(t, first, ExclusiveInput{Kind: kindCommand, Project: testProject, Item: "14"}, 0)
 
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 
 	h.forge.state = review.Standing{UnresolvedThreads: 1}
 
@@ -154,7 +154,7 @@ func TestRestartPlace_AStoreThatCannotBeReadStopsTheStartOfTheEngineBeforeTheQue
 
 	closed, err := NewEngine(t.Context(), h.opts, h.deps())
 	require.NoError(t, err)
-	require.NoError(t, closed.Shutdown())
+	require.NoError(t, closed.Shutdown(t.Context()))
 
 	require.ErrorContains(t, closed.launchAndSchedule(), "list the runs that wait in a queue")
 }
@@ -166,7 +166,7 @@ func TestRestartPlace_AStoreThatCannotBeReadOrWrittenStopsTheLaunchWithAnError(t
 
 	closed, err := NewEngine(t.Context(), h.opts, h.deps())
 	require.NoError(t, err)
-	require.NoError(t, closed.Shutdown())
+	require.NoError(t, closed.Shutdown(t.Context()))
 
 	require.ErrorContains(t, closed.refreshPlaces(), "list the runs that wait in a queue")
 

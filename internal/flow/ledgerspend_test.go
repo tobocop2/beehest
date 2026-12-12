@@ -136,7 +136,7 @@ func TestRetention_TheFixLimitHoldsAfterEveryRunOlderThanTheRetentionIsDeleted(t
 	engine, err := NewEngine(t.Context(), harness.opts, later)
 	require.NoError(t, err)
 	require.NoError(t, engine.Launch())
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	rows, err := harness.client(t, testVersion).Status()
 	require.NoError(t, err)
@@ -163,7 +163,7 @@ func TestSpend_AfterTheRetentionTheSameRunIdWritesTheRowOfTheNewRun(t *testing.T
 	engine, err := NewEngine(t.Context(), harness.opts, later)
 	require.NoError(t, err)
 	require.NoError(t, engine.Launch())
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	_, err = engine.Run(testItem, testProject)
 	require.NoError(t, err)

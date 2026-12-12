@@ -265,7 +265,7 @@ func TestLaunch_AnIntervalOfZeroDeletesTheScheduleOfAnEarlierLaunch(t *testing.T
 	first, err := NewEngine(t.Context(), harness.opts, harness.deps())
 	require.NoError(t, err)
 	require.NoError(t, first.Launch())
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 
 	harness.opts.ReviewPoll = 0
 
@@ -298,7 +298,7 @@ func TestLaunch_ASchedulePollThatFailsDoesNotStopTheEngineAndTheClientSeesTheCau
 	engine.setSchedule = func(*Engine) error { return errFake }
 
 	require.NoError(t, engine.Launch(), "the poll is optional, so the engine goes on")
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	cause, err := harness.client(t, testVersion).PollNotScheduled()
 	require.NoError(t, err)
@@ -311,7 +311,7 @@ func TestSchedulePoll_AStoreThatCannotChangeSchedulesReturnsTheError(t *testing.
 	harness := newHarness(t)
 	engine, err := NewEngine(t.Context(), harness.opts, harness.deps())
 	require.NoError(t, err)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	require.Error(t, engine.schedulePoll(), "the delete fails")
 

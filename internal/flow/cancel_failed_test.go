@@ -232,7 +232,7 @@ func TestCancel_AFailedRunWhoseCancelWasRefusedStaysFailedAcrossAnEngineStartOnT
 	require.ErrorContains(t, other.Cancel(testItem), "the store refused the write")
 	storeExec(t, harness, "DROP TRIGGER refuse_run_cancel")
 
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	harness.opts.Version = otherBuild
 	harness.engine(t) // the start sweeps the cancel marks and recovers the runs of its build

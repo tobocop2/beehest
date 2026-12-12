@@ -202,7 +202,7 @@ func TestEngineForgetAttempt_LogsAStoreThatCannotBeRead(t *testing.T) {
 	harness := newHarness(t)
 	engine, err := NewEngine(t.Context(), harness.opts, harness.deps())
 	require.NoError(t, err)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	var out bytes.Buffer
 

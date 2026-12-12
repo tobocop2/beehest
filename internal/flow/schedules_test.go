@@ -67,7 +67,7 @@ func TestClient_SchedulesListsTheReviewPollAndSaysWhetherAnEngineFiresIt(t *test
 	assert.Nil(t, got[0].LastTick, "no tick fired yet")
 	assert.True(t, got[0].Firing, "an engine runs")
 
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	got, err = client.Schedules()
 	require.NoError(t, err)

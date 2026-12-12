@@ -158,7 +158,7 @@ func TestRecv_AStoppedEngineEndsTheReceive(t *testing.T) {
 	stepRecorded(t, engine, "recv:go#1.deadline")
 
 	stop()
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	require.ErrorContains(t, receive(t, done).err, "context canceled")
 }

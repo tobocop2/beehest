@@ -147,7 +147,7 @@ func TestClaimWrites_AMergeOfARunThatNeverHeldAClaimLandsNothing(t *testing.T) {
 	engine, err := NewEngine(t.Context(), rig.h.opts, deps)
 	require.NoError(t, err)
 	require.NoError(t, engine.Launch())
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	// The merge runs as a child of its run and can wait behind a gate for a long time, so the claim is read again when the child reaches the merge call.
 	handle, err := dbos.RunWorkflow(engine.ctx, engine.exclusive, ExclusiveInput{Kind: kindMerge, Run: "item-12-r9", RunItem: testItem, Project: testProject, Item: "1", Head: rig.heads["1"]},
@@ -181,7 +181,7 @@ func startHeldRun(t *testing.T, h *harness, deps Deps) *heldRun {
 	engine, err := NewEngine(t.Context(), h.opts, deps)
 	require.NoError(t, err)
 	require.NoError(t, engine.Launch())
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	return holdRun(t, h, engine, func(context.Context, CommandRequest) error { return nil })
 }

@@ -46,7 +46,7 @@ var errInterrupted = errors.New("stopped before the item finished: run beehest r
 type Runner interface {
 	Launch() error
 	RunFile(item, project, file string, options ...flow.RunOption) (flow.ItemResult, error)
-	Shutdown() error
+	Shutdown(ctx context.Context) error
 }
 
 // Reading reads runs, their steps and their lanes without changing any.
@@ -650,10 +650,10 @@ func (f flowCommands) runOnEngine(stdout, stderr io.Writer, cfg config.Config, o
 	refreshStubs(stderr, f.modules, cfg.Dir)
 
 	if err := engine.Launch(); err != nil {
-		return errors.Join(err, engine.Shutdown())
+		return errors.Join(err, engine.Shutdown(f.ctx))
 	}
 
-	return shutDownWithExitStatus(engine, stderr, f.continueOrStart(stdout, engine, item, project, file, startsOf(cfg, project, opts)...))
+	return shutDownWithExitStatus(f.ctx, engine, stderr, f.continueOrStart(stdout, engine, item, project, file, startsOf(cfg, project, opts)...))
 }
 
 // takeover returns the options of the start that continues the run which a join made: it joins that run, cancels nothing and holds nothing back.
@@ -675,8 +675,8 @@ func startsOf(cfg config.Config, project string, opts flow.Options) []flow.RunOp
 // If no second signal ends the shutdown, it returns the error of the run joined with the error of the shutdown.
 // If a second signal ends the shutdown and the run was interrupted, it returns the exit error with code 130, and the run stays open for the next launch.
 // If a second signal ends the shutdown and the run ended, it returns the error of the run alone (nil for a finished run), and the line says the run is not open.
-func shutDownWithExitStatus(engine Runner, stderr io.Writer, runErr error) error {
-	downErr := stopListening(engine)
+func shutDownWithExitStatus(ctx context.Context, engine Runner, stderr io.Writer, runErr error) error {
+	downErr := stopListening(ctx, engine)
 
 	var exit *ExitError
 	if !errors.As(downErr, &exit) || exit.Code != exitSecondSignal {
@@ -695,13 +695,13 @@ func shutDownWithExitStatus(engine Runner, stderr io.Writer, runErr error) error
 }
 
 // stopListening shuts the engine down while it listens for a signal that ends the wait.
-func stopListening(engine Runner) error {
+func stopListening(ctx context.Context, engine Runner) error {
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 
 	defer signal.Stop(signals)
 
-	return stopEngine(engine, signals)
+	return stopEngine(ctx, engine, signals)
 }
 
 func sayStoppedAtOnce(stderr io.Writer, what string) {

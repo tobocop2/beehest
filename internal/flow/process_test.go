@@ -90,7 +90,7 @@ func TestHelperProcess(t *testing.T) {
 	case "engine":
 		engine, err := NewEngine(t.Context(), opts, Deps{})
 		require.NoError(t, err)
-		require.NoError(t, engine.Shutdown())
+		require.NoError(t, engine.Shutdown(t.Context()))
 	case swarmFirst, swarmSecond:
 		swarmHelper(t, mode, stateDir)
 	}

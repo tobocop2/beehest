@@ -121,7 +121,7 @@ func TestRoundClose_APassThatSpansAnEngineRestartLeavesItsRecordAndSpendAndRound
 
 	recorded := passRow(t, first, 1, 1)
 	require.Equal(t, ledger.Carried{Seen: 1, Posted: []string{"ran"}}, recorded.Carried, "pass 1 read the state that its round item run carried")
-	require.NoError(t, first.Shutdown(), "the stop of the engine leaves pass 1 open, as a SIGTERM does")
+	require.NoError(t, first.Shutdown(t.Context()), "the stop of the engine leaves pass 1 open, as a SIGTERM does")
 
 	second := h.engine(t)
 	client := h.client(t, testVersion)

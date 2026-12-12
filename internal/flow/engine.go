@@ -307,7 +307,7 @@ func NewEngine(ctx context.Context, opts Options, deps Deps) (*Engine, error) {
 		return nil, errors.Join(fmt.Errorf("open the state folder: %w", err), removeEngineFiles(state.dir), held.Unlock(), state.log.Close())
 	}
 
-	return engine.registered(engine.register(opts))
+	return engine.registered(ctx, engine.register(opts))
 }
 
 // buildRegistry builds the registry of the step modules. It refuses an empty list, because an engine with no builtins fails every workflow.
@@ -408,12 +408,12 @@ func (e *Engine) skillLine(runner, skill string) string {
 }
 
 // registered returns the engine when the registration worked. When it failed, it shuts the engine down, so the folder lock and the store do not stay open.
-func (e *Engine) registered(err error) (*Engine, error) {
+func (e *Engine) registered(ctx context.Context, err error) (*Engine, error) {
 	if err == nil {
 		return e, nil
 	}
 
-	return nil, errors.Join(err, e.Shutdown())
+	return nil, errors.Join(err, e.Shutdown(ctx))
 }
 
 // openStores takes the lock of the database and opens the ledger. It returns the ledger and the call that releases the lock. A failure leaves nothing open.
@@ -1059,14 +1059,14 @@ func heldLogin(row dbos.WorkflowStatus) (string, error) {
 }
 
 // Shutdown stops the workers and closes the log. Runs that are not finished resume at the next Launch.
-// A second call returns the result of the first.
-func (e *Engine) Shutdown() error {
-	e.down.Do(func() { e.downErr = e.shutdown() })
+// The stops of the agent scopes run even when ctx is canceled. A second call returns the result of the first.
+func (e *Engine) Shutdown(ctx context.Context) error {
+	e.down.Do(func() { e.downErr = e.shutdown(ctx) })
 
 	return e.downErr
 }
 
-func (e *Engine) shutdown() error {
+func (e *Engine) shutdown(ctx context.Context) error {
 	e.refuseStarts()
 	close(e.tickEnd)
 	e.tickRun.Wait()
@@ -1079,12 +1079,27 @@ func (e *Engine) shutdown() error {
 	// an agent that dies before it would end its phase as failed, and the run would not stay open.
 	<-e.ctx.Done()
 
-	killed, waited := e.procs.killAll(), <-stopped
+	killed := e.killAgents(ctx)
+	waited := <-stopped
 
 	e.callers.Wait()
 	e.holds.clear()
 
 	return errors.Join(killed, waited, e.ledger.Close(), e.releaseDatabase(), e.log.Close(), removeEngineFiles(e.dir), e.lock.Unlock())
+}
+
+// killAgents stops the scope and kills the group of each recorded agent. The stops run under ctx without its cancel, bounded by the timeout of the shutdown wait, so a canceled ctx still lets them run.
+// A scope that cannot stop is logged.
+func (e *Engine) killAgents(ctx context.Context) error {
+	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+	defer cancel()
+
+	done, err := e.procs.killAll(stopCtx)
+	if done.failed != nil {
+		e.logger.WarnContext(ctx, "cannot stop the systemd scope of an agent at shutdown", "error", done.failed)
+	}
+
+	return err
 }
 
 // refuseStarts waits for each start in flight to hand its run to the library, and makes every later start fail.

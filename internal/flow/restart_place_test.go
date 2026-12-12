@@ -67,7 +67,7 @@ func TestRestartPlace_AQueuedBuildJobOfAGateTakesItsPlaceAgainWhenTheEngineStart
 
 	job := queuedJob(t, first, ExclusiveInput{Kind: kindGate, Project: testProject, Item: "21", Severity: string(model.SeverityP1)}, priorityNormal)
 
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 
 	h.forge.state = review.Standing{UnresolvedThreads: 1}
 
@@ -84,7 +84,7 @@ func TestRestartPlace_APlaceThatAPersonSetSurvivesTheRestartOfTheEngine(t *testi
 	gate := queuedGate(t, first, ExclusiveInput{Kind: kindGate, Project: testProject, Item: "12", Severity: string(model.SeverityP1)}, priorityNormal)
 	other := queuedGate(t, first, ExclusiveInput{Kind: kindGate, Project: testProject, Item: "13", Severity: string(model.SeverityP1)}, priorityNormal)
 
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 	require.NoError(t, h.client(t, testVersion).SetGatePriority("12", "P0"))
 
 	h.forge.state = review.Standing{UnresolvedThreads: 1}

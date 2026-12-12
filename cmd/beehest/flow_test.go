@@ -87,7 +87,7 @@ func TestFlowFactory_ARunForAnUnknownProjectEndsWithAnErrorAndNoPanic(t *testing
 	require.NoError(t, err)
 
 	require.NoError(t, engine.Launch())
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	file := t.TempDir() + "/workflow.star"
 	require.NoError(t, os.WriteFile(file, []byte("def main(item):\n    gate(name = \"check\", run = [\"true\"])\n"), 0o600))
@@ -119,7 +119,7 @@ func TestFlowFactory_OpensTheClientAndTheEngineOverTheStateFolder(t *testing.T) 
 
 	engine, err := factory.Engine(t.Context(), config.Config{Projects: map[string]config.Project{}}, opts)
 	require.NoError(t, err)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	bad := opts
 	bad.StateDir = "relative"
@@ -152,7 +152,7 @@ func TestFlowFactory_TheEngineOfTheRunCommandPicksTheRunnerFromTheUsageTheClaude
 	require.NoError(t, err)
 
 	require.NoError(t, engine.Launch())
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	dir := t.TempDir()
 	require.NoError(t, os.Mkdir(dir+"/prompts", 0o700))

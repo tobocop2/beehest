@@ -24,7 +24,7 @@ func gateSlotEngine(t *testing.T, slots func(project, cluster, class string) (Sl
 
 	engine, err := NewEngine(t.Context(), h.opts, deps)
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	return engine
 }

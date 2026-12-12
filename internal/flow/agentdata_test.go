@@ -157,7 +157,7 @@ func TestAgent_AReplayWritesTheDataFileFromTheRecordedValue(t *testing.T) {
 
 	recorded := dataFile(rig.h.opts.StateDir, testItem, aStep)
 	require.NoError(t, os.Remove(recorded))
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 
 	next := rig.h.engine(t)
 
@@ -271,7 +271,7 @@ func failedDataRun(t *testing.T, rig *agentRig) string {
 	first := rig.h.engine(t)
 	_, err := first.RunFile(testItem, testProject, flowFile(t, agentFlow(dataValue), readFrom), modeOff())
 	require.Error(t, err, "the first run of the agent fails")
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 
 	requests := rig.h.agents.seen()
 	require.Len(t, requests, 1)

@@ -306,7 +306,7 @@ func TestPatch_AFailedRunRewoundByResumeAfterTheChangeKeepsItsOldCallAndTakesThe
 
 	_, err := first.RunFile(testItem, testProject, file, modeOff())
 	require.Error(t, err, "the second call of the old build fails")
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 
 	h.opts.Modules = probeModules(newProbeBehindPatch, seen)
 	next := h.engine(t)

@@ -48,7 +48,7 @@ func holdOnCap(t *testing.T, rig *agentRig, file string) *CapStop {
 
 	stop := stoppedRun(t, client, testRun)
 
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 	receive(t, done)
 
 	return stop
@@ -78,7 +78,7 @@ func TestBudget_TheTreeCapCountsTheRoundAndEveryChild(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, runRunning, steps.State)
 
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 	receive(t, done)
 }
 
@@ -101,7 +101,7 @@ func TestBudget_AChildInheritsTheRootCap(t *testing.T) {
 	assert.InDelta(t, 6.0, stop.Spent, 0, "the sum holds the cost of the root and of the child")
 	assert.Nil(t, stoppedRun(t, client, testRun), "the root run is not stopped: only the step of the child is")
 
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 	receive(t, done)
 }
 
@@ -246,7 +246,7 @@ func capRestart(t *testing.T, set func(h *harness, limit float64), scope string,
 	first, err := NewEngine(t.Context(), rig.h.opts, deps)
 	require.NoError(t, err)
 	require.NoError(t, first.Launch())
-	t.Cleanup(func() { require.NoError(t, first.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, first.Shutdown(t.Context())) })
 
 	client := rig.h.client(t, testVersion)
 	done := runInBackground2(first, capFile(t, threeFlow))
@@ -268,7 +268,7 @@ func capRestart(t *testing.T, set func(h *harness, limit float64), scope string,
 	assert.Empty(t, line.Error, "the step is not recorded as failed")
 	assert.Len(t, rig.h.agents.seen(), 2)
 
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 	require.Error(t, receive(t, done).err, "the stopped engine ends the call and leaves the run open")
 
 	set(rig.h, after)

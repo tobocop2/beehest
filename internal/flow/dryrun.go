@@ -263,7 +263,7 @@ func dryWalk(ctx context.Context, opts Options, deps Deps, item, file string, ch
 		err = engine.dryRunOne(item, file, chosen) //nolint:contextcheck // the engine owns the context of its runs
 	}
 
-	return errors.Join(err, engine.Shutdown())
+	return errors.Join(err, engine.Shutdown(ctx))
 }
 
 // dryRunOne runs the item once. With a pass number it runs the round item as that pass of the open round, over a pass row that carries no state, under the id that the chain gives the pass.

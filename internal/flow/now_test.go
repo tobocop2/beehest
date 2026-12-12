@@ -83,7 +83,7 @@ func TestNow_AReplayKeepsTheFirstReading(t *testing.T) {
 	recorded := time.Now()
 
 	stop()
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 	require.Error(t, receive(t, ended))
 
 	h.reading = func() time.Time { return recorded.Add(time.Hour) }

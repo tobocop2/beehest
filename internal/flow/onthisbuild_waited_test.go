@@ -38,7 +38,7 @@ func waitedRun(t *testing.T, flowText, from string) *harness {
 	waitOn(t, ownerAsks(t, harness))
 	require.NoError(t, client.Reply(testItem, Reply{From: from, Text: "go"}))
 	require.Error(t, receive(t, done).err, "the file fails after the wait")
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	forgetSteps(t, harness, "wait:ask%", notifyStep)
 
@@ -147,7 +147,7 @@ func TestClient_ResumeOnThisBuildMovesARunThatRecordedNothingOfCoreAndDidNotWait
 
 	_, err := engine.Run(testItem, testProject)
 	require.Error(t, err)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	harness.agents.mu.Lock()
 	harness.agents.err = nil
