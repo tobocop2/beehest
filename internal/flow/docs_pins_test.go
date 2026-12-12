@@ -128,6 +128,7 @@ func docPins() []docPin {
 	pins = append(pins, swarmPins()...)
 	pins = append(pins, runSetPins()...)
 	pins = append(pins, pushTagPins()...)
+	pins = append(pins, leasePins()...)
 
 	return append(pins, readPins()...)
 }

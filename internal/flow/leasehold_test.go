@@ -14,6 +14,15 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// leasePins pins the sentences of the help texts of lease_take and lease_release that say what the calls refuse, how long a take waits and who can hold a lease.
+func leasePins() []docPin {
+	return []docPin{
+		{"builtin lease_release", "A lease that the run does not hold is refused.", []string{"TestLease_ReleaseOfALeaseNotHeldIsRefused"}},
+		{"keyword lease_take.lease", "Two runs of one project that name the same lease never hold it at once.", []string{"TestLease_SecondRunWaitsUntilRelease", "TestLease_OtherNameRunsInParallel"}},
+		{"keyword lease_take.timeout", "A call that waits this long returns acquired false.", []string{"TestLease_TimeoutGivesAcquiredFalse"}},
+	}
+}
+
 // leaseRig holds the commands of the lease tests. The command hold blocks until the test frees its item, and the trace lists the order of the commands.
 type leaseRig struct {
 	mu      sync.Mutex
