@@ -647,13 +647,13 @@ func TestRunRead_AStoreThatIsClosedFailsTheReadsOfTheRunsAndTheSlots(t *testing.
 	require.NoError(t, err)
 	require.NoError(t, engine.Shutdown())
 
-	_, _, err = engine.lastRuns([]string{"21"})
+	_, _, err = engine.lastRuns([]string{"21"}, "")
 	require.ErrorContains(t, err, "count the open runs", "the slots are read before the runs, so the slots fail first")
 
 	_, err = engine.freeSlots()
 	require.ErrorContains(t, err, "count the open runs")
 
-	_, err = engine.runOf("21")
+	_, err = engine.runOf("21", "")
 	require.ErrorContains(t, err, "list the runs of item 21", "the run of an item cannot be read")
 }
 

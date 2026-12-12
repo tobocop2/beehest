@@ -242,7 +242,7 @@ func (s *script) runRead(b *starlark.Builtin, args starlark.Tuple, kwargs []star
 	}
 
 	return s.durable(runReadKind, name, func(context.Context, string) (stepResult, error) {
-		views, free, err := s.e.lastRuns(items)
+		views, free, err := s.e.lastRuns(items, workflowID(s.ctx))
 
 		return stepResult{Outputs: runReadOutputs(views, free)}, err
 	})
