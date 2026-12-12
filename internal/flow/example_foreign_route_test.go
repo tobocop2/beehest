@@ -164,28 +164,33 @@ func TestForeignRoute_AnItemWithNoPullRequestStartsTheOwnerLane(t *testing.T) {
 	assert.True(t, childOf(t, result).Approved)
 }
 
-// mergeTheForeignPull makes the pull request of the rig merged, and the queue and the tracker fakes answer the follow-up.
-func mergeTheForeignPull(t *testing.T, rig *agentRig, world *shipWorld) *fakeWriter {
+// answerTheFollowUp sets the queue and the tracker fakes that the follow-up reads. The engine takes them when it starts, so the test calls this before it makes the engine.
+func answerTheFollowUp(rig *agentRig) *fakeWriter {
+	writer := newFakeWriter()
+	rig.h.queue, rig.h.writer = &fakeQueue{states: map[int]string{testPull: "MERGED"}}, writer
+
+	return writer
+}
+
+// mergeTheForeignPull makes the pull request of the rig merged.
+func mergeTheForeignPull(t *testing.T, rig *agentRig, world *shipWorld) {
 	t.Helper()
 
 	world.pull = preflightPull(t, rig.head, map[string]any{"author": map[string]any{"login": "dev"}, "state": "MERGED"})
-	writer := newFakeWriter()
-	rig.h.queue, rig.h.writer = &fakeQueue{states: map[int]string{testPull: "MERGED"}}, writer
 	rig.setRound("base", "integration")
-
-	return writer
 }
 
 func TestForeignRoute_AMergedPullRequestWithRecordedFindingsFilesOneFollowUpIssue(t *testing.T) {
 	t.Parallel()
 
 	rig, world, file := routeRig(t, "dev", "OPEN", foreignFindings)
+	writer := answerTheFollowUp(rig)
 	engine := rig.h.engine(t)
 
 	_, err := runPipeline(engine, file)
 	require.NoError(t, err)
 
-	writer := mergeTheForeignPull(t, rig, world)
+	mergeTheForeignPull(t, rig, world)
 	agentsBefore := len(rig.h.agents.seen())
 
 	result, err := runPipeline(engine, file)
@@ -214,12 +219,13 @@ func TestForeignRoute_AMergedPullRequestWithNoRecordedFindingStopsAsMergedAndFil
 	t.Parallel()
 
 	rig, world, file := routeRig(t, "dev", "OPEN", "[]")
+	writer := answerTheFollowUp(rig)
 	engine := rig.h.engine(t)
 
 	_, err := runPipeline(engine, file)
 	require.NoError(t, err)
 
-	writer := mergeTheForeignPull(t, rig, world)
+	mergeTheForeignPull(t, rig, world)
 
 	result, err := runPipeline(engine, file)
 	require.NoError(t, err)
@@ -233,7 +239,8 @@ func TestForeignRoute_AMergedPullRequestWithNoEarlierRunStopsAsMerged(t *testing
 	t.Parallel()
 
 	rig, world, file := routeRig(t, "dev", "MERGED", "[]")
-	writer := mergeTheForeignPull(t, rig, world)
+	writer := answerTheFollowUp(rig)
+	mergeTheForeignPull(t, rig, world)
 
 	result, err := runPipeline(rig.h.engine(t), file)
 	require.NoError(t, err)
