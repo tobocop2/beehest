@@ -25,7 +25,7 @@ The file can also define `def finish(item):`.
 
 ### Builtins
 
-The engine predeclares `agent`, `base_tip`, `cancel`, `command`, `earlier_calls`, `earlier_reads`, `env`, `facts`, `first_of`, `gate`, `gather`, `hand_off`, `host_teardown`, `host_up`, `integration_pull`, `issue_assignees`, `issue_edit`, `issue_state`, `item_comment`, `item_create`, `item_list`, `item_read`, `item_status`, `item_stop`, `landing_proof`, `merge`, `next_pass`, `now`, `patched`, `pr_checks`, `pr_closing`, `pr_comment`, `pr_edit`, `pr_feedback`, `pr_history`, `pr_list`, `pr_merged`, `pr_open`, `pr_read`, `pr_review`, `pr_state`, `pr_take`, `pr_thread_resolve`, `preflight`, `progress`, `publish`, `push`, `recv`, `round_cut`, `round_land`, `round_pass`, `round_sync`, `run_read`, `sandbox`, `send`, `sleep`, `spawn`, `stream`, `wait`, `write`, `struct` and `json`. These names are the builtins of the step modules that the composition root passes, plus `struct` and `json`. The check, the keyword unpack of the run and the client read that one list. A second step module adds its names to the list and needs no change in the engine.
+The engine predeclares `agent`, `base_tip`, `cancel`, `command`, `earlier_calls`, `earlier_reads`, `env`, `facts`, `first_of`, `gate`, `gather`, `hand_off`, `host_teardown`, `host_up`, `integration_pull`, `issue_assignees`, `issue_edit`, `issue_state`, `item_comment`, `item_create`, `item_list`, `item_read`, `item_status`, `item_stop`, `landing_proof`, `merge`, `next_pass`, `now`, `patched`, `pr_checks`, `pr_closing`, `pr_comment`, `pr_edit`, `pr_feedback`, `pr_history`, `pr_list`, `pr_merged`, `pr_open`, `pr_read`, `pr_review`, `pr_state`, `pr_take`, `pr_thread_resolve`, `preflight`, `progress`, `publish`, `push`, `push_tag`, `recv`, `round_cut`, `round_land`, `round_pass`, `round_sync`, `run_read`, `sandbox`, `send`, `sleep`, `spawn`, `stream`, `wait`, `write`, `struct` and `json`. These names are the builtins of the step modules that the composition root passes, plus `struct` and `json`. The check, the keyword unpack of the run and the client read that one list. A second step module adds its names to the list and needs no change in the engine.
 `json` is the `json` module of the Starlark library (`json.decode`, `json.encode`, `json.indent`). It is pure, so it records no step.
 
 #### Recorded steps and replay
@@ -61,6 +61,7 @@ Three cases are not safe today, and a later change fixes each of them.
 | `issue_edit` | Safe. It reads the labels and the milestone first and writes only the difference. After a crash between a write and the record, `changed` is false. | The forge compares the labels and the milestone of the target with the call. |
 | `pr_open` | Safe. It opens no second pull request, and `created` is false. | The forge looks for an open pull request on the branch first. |
 | `push` | Safe. | Git exits 0 when the branch is already at the head, and checks no lease then. A replay of a push that landed passes. |
+| `push_tag` | Safe. | Git exits 0 when the tag is already at the head, and never moves a tag. A replay of a push that landed passes. |
 | `round_sync` | Safe. | The step reads the trunk, the round branch and the open sync pull request first. A merge that is done shows no new commit, and an open sync pull request is found, not opened again. |
 | `round_land` | Safe. | The merge is pinned to the head that the gate ran on. A pull request that is merged at that head reads as a landing that is done. A pull request that is merged at another head is refused. |
 | `round_cut` | Safe. | The step reads the new branch first and makes it only when it is missing. A pull request that already targets the new branch is not moved again. |
@@ -429,6 +430,19 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 - A branch that moved since the lease is refused with an error that names the branch, and the item stops.
 - An empty `branch` or `head` is refused before the push. So is a project with no clone, and a project with no `source` and no forge, which pushes nothing. A project with a `source` and no forge pushes to its `source`.
 - In a dry run the push writes nothing and returns `head` and `branch`.
+
+#### `push_tag`
+
+`push_tag(tag, head, name)` pushes a lightweight tag `tag` at the commit `head` of the clone of the project to the remote and returns `tag` and `head`. The tag is a name with no `refs/tags/` prefix. The engine process runs the push by the same path as `push`: the copy of `head` into the push repository, the allow list of that repository, and the credential of the project.
+
+- The push runs `git push --no-verify <remote> <head>:refs/tags/<tag>`. It carries no `--force`, no `--force-with-lease` and no leading `+`, so git refuses to move a tag. Git is the lease: there is no read of the remote and no compare in the engine.
+- A tag that is at `head` already is no error. A replay after a crash between the push and its step record therefore passes. A resume after the step record reads the record and pushes nothing.
+- A tag at another commit is refused with an error that names the tag, and the tag on the remote stays. Push another tag.
+- The tag is lightweight. An annotated tag object holds a time, so a replay would make another object and git would refuse it. A remote tag that is annotated is refused, as git refuses it.
+- Git refuses a tag name that is not valid, such as an empty name or a name with two dots, a colon or a space. The push then writes no ref. No name reaches a branch.
+- The run must hold a trusted claim on the item, as for `push`. A pin of a pending merge is about a branch and does not refuse a tag. A fork run has no rule for tags.
+- An empty `tag` is refused before the push. So is a `head` that is not a full 40-character commit id of lower-case hexadecimal digits: a branch name, a ref name and a short id are refused, as for `pr_review`. The check runs in `beehest check workflow` for a literal and again at run time for a computed value. So is a project with no clone, and a project with no `source` and no forge. The writer credential needs the right to create tags, and a tag rule of the forge refuses the push with the text of the forge.
+- In a dry run the push writes nothing and returns `tag` and `head`.
 
 #### Forge writes of a round
 
@@ -1066,7 +1080,7 @@ A `command` can run twice after a crash that cuts the step before its record. Pu
 `max_new_processes` is a whole number from 1 to 100000. It caps the tasks of the program and of everything it starts at `max_new_processes` besides the program itself. A thread counts as a task, so a program with many threads reaches a small cap early.
 
 - A step with no `max_new_processes` has no cap. A step with `host` cannot set it.
-- An agent run and a gate command in the sandbox take no cap.
+- An agent run and a gate command in the sandbox take no cap. On Linux, with `agents.reap_leftovers` true, an agent run also runs in a scope that has no cap, and the scope stops when the run ends.
 - A command step with no cap, on Linux, with `agents.reap_leftovers` true, also runs in a scope that has no cap. The scope stops when the step ends, so no process of the step outlives it. With the setting false, the step keeps the process group kill only. On a host where no scope starts (no systemd user bus), the step also keeps the process group kill, and the log holds one warning for the process. A command step with `host` or `sandbox` takes no scope.
 - A program that starts a process past the cap fails. When it fails and its output shows a failed start (the text "Resource temporarily unavailable", "Cannot fork" or "fork: retry:"), the output ends with a line that names `max_new_processes`.
 - `beehest check workflow` refuses a literal value that is not a whole number in range.

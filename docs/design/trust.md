@@ -12,7 +12,7 @@ Built: the `credentials` key with the `writer` role, the `file` and `command` lo
 
 Also built: the engine `push` step, the base program of the local gate (see [gate.md](gate.md)), and the environment of an agent step in the section "An agent step holds no forge credential": no `SSH_AUTH_SOCK`, and for a sandboxed shell a new empty `HOME`, `GIT_CONFIG_GLOBAL=/dev/null` and the git identity of the engine. The agent steps of the `local`, `queue` and `remediation` examples list no network host: the engine pushes, opens the pull request and, for the sync resolve and the take-over review, fetches what the agent reads before it starts. The owner command `beehest gate --own-program` posts the `beehest/gate` status of its head: `success` for a pass and `failure` for a red gate.
 
-The engine `push` step of a project with a `source` and no forge pushes to that `source`. With no `credentials`, git runs that push under the login of the owner; with a writer credential, it runs as the writer. The branch is the one that the workflow names, and an empty `expect` pushes with no lease, so git takes only a new branch or a fast forward.
+The engine `push` step of a project with a `source` and no forge pushes to that `source`. With no `credentials`, git runs that push under the login of the owner; with a writer credential, it runs as the writer. The branch is the one that the workflow names, and an empty `expect` pushes with no lease, so git takes only a new branch or a fast forward. The `push_tag` step takes the same path with the same credential and the same allow list. It pushes a lightweight tag with no force and no lease, so git refuses to move a tag. The writer credential needs the right to create tags, and a tag rule of the forge refuses the push.
 
 This list is not complete. Not built yet: the `Login` forge method, the `reviewer` role and the `login` field of `credential`, the `As(role)` forge calls, the status posts of a `gate` step of a workflow (only the batch `merge`, the sync landing `round_land` and the owner command post a status; see [merge.md](merge.md#commit-statuses)), and the network lists of the `swarm` example, whose agent steps still push and open pull requests themselves. The ledger lift is also design only. The sandbox is on by default, as the section below says. Of the claim lease, the push with a lease on an expected head, the merge pinned to the head and `claim_stop` are built; the fence head in `round_items`, and an empty `expect` that refuses a branch that exists, are not. The ruleset in this page is not posted.
 
@@ -84,7 +84,7 @@ The recommended `writer` token on GitHub is a fine-grained token of the owner's 
 2. The environment allow-list of an agent drops `SSH_AUTH_SOCK`.
 3. The CLI process of an agent step keeps the `HOME` of the owner, so that its login works. The shell of a sandboxed step gets a `HOME` that is a new, empty folder of that step, in a temporary folder that the engine makes for the step and removes when the step ends. The shell of a sandboxed step also gets `GIT_CONFIG_GLOBAL=/dev/null` and `GIT_CONFIG_NOSYSTEM=1`. It sets `GIT_AUTHOR_*` and `GIT_COMMITTER_*` to the git identity of the engine for the work folder, so its commits carry that identity. No agent code sets `GH_CONFIG_DIR`: an agent step holds no forge credential in its environment, and the sandbox denies the `gh` config of the owner.
 4. The sandbox denies `~/` and the credential list. No network list names `github.com`, so `git push` over HTTPS has no host.
-5. The engine pushes, not the agent. A `push` step runs with `--force-with-lease=refs/heads/<branch>:<expect>`. It is a recorded step, so a replay does not push again. The prompts contain no push line.
+5. The engine pushes, not the agent. A `push` step runs with `--force-with-lease=refs/heads/<branch>:<expect>`. It is a recorded step, so a replay does not push again. The prompts contain no push line. A `push_tag` step pushes a tag the same way, with no force and no lease.
 6. A `command` step gets no forge token. A workflow cannot ask for one. It gets the same environment as an agent step, so it has no `SSH_AUTH_SOCK`.
 
 ### Command steps
@@ -308,6 +308,7 @@ No pass waits for the owner. When no item can move, the pass sets `status = wait
 A fencing token works only when the resource checks it. Neither `bd` nor GitHub checks a token of ours. GitHub does check the expected old value of a ref, atomically. So the fence is the branch head.
 
 - `push` runs with `--force-with-lease=refs/heads/<branch>:<expect>`. `expect` is the head in `round_items`, or empty for a new branch. With an empty `expect`, git takes only a new branch or a fast forward, and refuses any other push.
+- `push_tag` runs with no `--force`, no `--force-with-lease` and no leading `+`. Git refuses a tag that holds another commit and takes a tag that holds the head, so a replay passes and a tag never moves.
 - `merge` pins with `--match-head-commit`.
 - A stale worker that lost its claim fails at its next push or merge, at the forge.
 - Inside one state folder, the DBOS workflow id `item-<n>-r<k>` dedupes a second start.

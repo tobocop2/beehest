@@ -124,11 +124,11 @@ The Change column says how the pair differs from the contract that the five piec
 | `first_of` | `runs` | #591: new | 4: `examples/planner/workflow.star`, `examples/queue/workflow.star` and 2 more |
 | `first_of` | `timeout` | #591: new | 2: `examples/planner/workflow.star`, `examples/remediation/workflow.star` |
 | `first_of` | `topics` | #591: new | 1: `examples/planner/workflow.star` |
-| `gate` | `-` | unchanged | 7: `examples/local/workflow.star`, `examples/maintenance/bump.star` and 5 more |
+| `gate` | `-` | unchanged | 8: `examples/local/workflow.star`, `examples/maintenance/bump.star` and 6 more |
 | `gate` | `base` | unchanged | 1: `internal/workflow/lib/review_fix.star` |
 | `gate` | `head` | unchanged | 1: `examples/remediation/workflow.star` |
 | `gate` | `host` | unchanged | 1: `examples/remediation/workflow.star` |
-| `gate` | `name` | unchanged | 7: `examples/local/workflow.star`, `examples/maintenance/bump.star` and 5 more |
+| `gate` | `name` | unchanged | 8: `examples/local/workflow.star`, `examples/maintenance/bump.star` and 6 more |
 | `gate` | `pin_base` | unchanged | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/batch.star` |
 | `gate` | `run` | unchanged | 3: `examples/remediation/workflow.star`, `examples/research-desk/workflow.star` and 1 more |
 | `gate` | `timeout` | unchanged | 1: `examples/remediation/workflow.star` |
@@ -324,6 +324,10 @@ The Change column says how the pair differs from the contract that the five piec
 | `push` | `expect` | #697: new | 5: `examples/local/workflow.star`, `examples/opencode-local/workflow.star` and 3 more |
 | `push` | `head` | #697: new | 5: `examples/local/workflow.star`, `examples/opencode-local/workflow.star` and 3 more |
 | `push` | `name` | #697: new | 5: `examples/local/workflow.star`, `examples/opencode-local/workflow.star` and 3 more |
+| `push_tag` | `-` | #1525: new, the engine pushes a lightweight tag at the head of a step and never moves a tag | 1: `examples/release-tag/workflow.star` |
+| `push_tag` | `head` | #1525: new | 1: `examples/release-tag/workflow.star` |
+| `push_tag` | `name` | #1525: new | 1: `examples/release-tag/workflow.star` |
+| `push_tag` | `tag` | #1525: new | 1: `examples/release-tag/workflow.star` |
 | `recv` | `-` | #588: new, waits for the next message of a topic on the inbox of the run | 2: `examples/merge-order/waiting.star`, `examples/review-loop/workflow.star` |
 | `recv` | `name` | #588: new | 2: `examples/merge-order/waiting.star`, `examples/review-loop/workflow.star` |
 | `recv` | `timeout` | #588: new, required | 2: `examples/merge-order/waiting.star`, `examples/review-loop/workflow.star` |

@@ -214,7 +214,7 @@ func trackerModule() stepModule {
 // forgeModule is the forge row of moduleTable.
 func forgeModule() stepModule {
 	return stepModule{
-		name: moduleForge, version: forgeVersion, kinds: []string{baseTipKind, issueAssigneesKind, issueStateKind, landingProofKind, prClosingKind, kindPRComment, kindPRReview, prChecksKind, prEditKind, issueEditKind, prFeedbackKind, prThreadResolveKind, prHistoryKind, prListKind, prMergedKind, kindPROpen, prReadKind, prStateKind, prTakeKind, pushKind, roundCutKind, roundIntegrationKind, roundLandKind, roundSyncKind}, retired: []string{"board_card", "board_sync", "pr_assign"},
+		name: moduleForge, version: forgeVersion, kinds: []string{baseTipKind, issueAssigneesKind, issueStateKind, landingProofKind, prClosingKind, kindPRComment, kindPRReview, prChecksKind, prEditKind, issueEditKind, prFeedbackKind, prThreadResolveKind, prHistoryKind, prListKind, prMergedKind, kindPROpen, prReadKind, prStateKind, prTakeKind, pushKind, pushTagKind, roundCutKind, roundIntegrationKind, roundLandKind, roundSyncKind}, retired: []string{"board_card", "board_sync", "pr_assign"},
 	}
 }
 

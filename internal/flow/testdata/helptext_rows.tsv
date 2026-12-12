@@ -48,6 +48,7 @@ builtin preflight	9119618c2e2c772c
 builtin progress	2a2b40434b894c17
 builtin publish	01367c76f04b2588
 builtin push	d9bbab59258c9b42
+builtin push_tag	467e48b66e4e470c
 builtin recv	98af9fdd2757d6ea
 builtin round_cut	401fe9666e2fdf9b
 builtin round_land	bfb5495177480022
@@ -271,6 +272,9 @@ keyword push.branch	fb74284e089665e9
 keyword push.expect	478087644bc7adf6
 keyword push.head	896ac0cf1a6deaee
 keyword push.name	f5bacb57f71de6ea
+keyword push_tag.head	b4009d588fc7246d
+keyword push_tag.name	f5bacb57f71de6ea
+keyword push_tag.tag	1bef77a910823195
 keyword recv.name	f5bacb57f71de6ea
 keyword recv.timeout	e3d1ec09d1e39d3a
 keyword recv.topic	e362e73d61afff91

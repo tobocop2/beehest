@@ -979,6 +979,24 @@ def push(branch: str, head: str, expect: str = None, name: str = None) -> PushRe
     pass
 
 
+class PushTagResult:
+    """The fields of the result of push_tag."""
+
+    tag = None
+    head = None
+
+
+def push_tag(tag: str, head: str, name: str = None) -> PushTagResult:
+    """Push a lightweight tag at a head of the clone of the project from the engine, and return tag and head. The push never moves a tag: a tag that is at the head already is no error, and a tag at another commit stops the step.
+
+    Args:
+        tag: the name of the tag to push, with no refs/tags/ prefix. It is not empty. Git refuses a name that is not valid.
+        head: the full 40-character commit id of the clone that the tag names, in lower-case hexadecimal.
+        name: the suffix of the name of the step in the record.
+    """
+    pass
+
+
 class RecvResult:
     """The fields of the result of recv."""
 

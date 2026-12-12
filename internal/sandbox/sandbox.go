@@ -49,6 +49,8 @@ type Plan struct {
 
 // Command is one program to run: its words, its folder, its whole environment, what it reads on its standard input and where its output goes.
 // A nil Stdin gives the command an empty input.
+// Scope, when set, is the name of a systemd user scope. The Start of a Linux enforcer then runs the process that it builds in that scope,
+// so the scope holds the enforcer and the command inside it, and a stop of the scope ends every process of the command, also one that called setsid.
 type Command struct {
 	Argv   []string
 	Dir    string
@@ -56,6 +58,7 @@ type Command struct {
 	Stdin  io.Reader
 	Stdout io.Writer
 	Stderr io.Writer
+	Scope  string
 }
 
 // Enforcer runs one command under a plan, with the mechanism of one operating system.

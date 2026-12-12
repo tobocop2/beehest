@@ -71,6 +71,7 @@ func TestResultFields_TheOutputsOfEachBuiltinAreTheFieldsOfTheTable(t *testing.T
 		"issue_assignees": keysOf(issueAssigneesOutputs(nil)),
 		"item_stop":       keysOf(itemStopOutputs(false)),
 		"push":            keysOf(pushOutputs("", "")),
+		"push_tag":        keysOf(pushTagOutputs("", "")),
 		"preflight":       keysOf(preflightOutputs(preflight.Result{})),
 		"recv":            keysOf(recvOutputs(envelope{}, false)),
 		"send":            keysOf(sendOutputs("")),

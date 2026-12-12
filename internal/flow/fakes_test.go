@@ -1684,6 +1684,9 @@ type fakeForge struct {
 	// pushed holds each Push call as project|item|branch|head|expect. pushErr fails it.
 	pushed  []string
 	pushErr error
+	// pushedTags holds each PushTag call as project|item|tag|head. pushTagErr fails it.
+	pushedTags []string
+	pushTagErr error
 	// history is what History answers; historyErr fails it. historyAsked holds each History call as project|item.
 	history      []model.PriorPull
 	historyOf    map[string][]model.PriorPull // the answer for an item that it names. Any other item gets history.
@@ -1960,6 +1963,16 @@ func (f *fakeForge) Push(_ context.Context, project, item, branch, head, expect 
 	f.pushed = append(f.pushed, strings.Join([]string{project, item, branch, head, expect}, "|"))
 
 	return f.pushErr
+}
+
+// PushTag records the call.
+func (f *fakeForge) PushTag(_ context.Context, project, item, tag, head string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.pushedTags = append(f.pushedTags, strings.Join([]string{project, item, tag, head}, "|"))
+
+	return f.pushTagErr
 }
 
 // History records the call and answers with history.
