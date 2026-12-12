@@ -52,6 +52,22 @@ ATTRIBUTION = ["(?i)noreply@anthropic", "(?i)laude-Session", "(?i)uthored-By: Cl
 # The five headings of the follow-up issue of a pull request that merged under an open review. Each finding of the review has the field `class`, the text of one heading after "## ". The body of the issue holds the count under each heading.
 FOLLOWUP_HEADINGS = ["## fix not proven", "## claimed clause not pinned", "## dead code", "## wrong output", "## unpinned sibling"]
 
+# The shape of the output `findings` of the foreign review. The engine checks the output against it and runs the step again on a value that does not fit. The class is the text of a heading of FOLLOWUP_HEADINGS after "## ".
+FINDINGS_SCHEMA = {
+    "type": "array",
+    "items": {
+        "type": "object",
+        "required": ["id", "severity", "path", "text", "class"],
+        "properties": {
+            "id": {"type": "string"},
+            "severity": {"enum": ["P0", "P1", "P2", "P3"]},
+            "path": {"type": "string"},
+            "text": {"type": "string"},
+            "class": {"enum": [heading[3:] for heading in FOLLOWUP_HEADINGS]},
+        },
+    },
+}
+
 # The closing keywords of GitHub, as one pattern for a line of text: a keyword, an optional colon and an issue as #N, owner/repo#N or an issue URL. A pull request into a branch other than the trunk may not close an issue.
 CLOSING_KEYWORDS = ["(?i)\\b(close|closes|closed|fix|fixes|fixed|resolve|resolves|resolved):?\\s+(([a-z0-9_.-]+/[a-z0-9_.-]+)?#[0-9]+|https?://github\\.com/[a-z0-9_.-]+/[a-z0-9_.-]+/issues/[0-9]+)"]
 
@@ -997,14 +1013,10 @@ def report_survival(project, round_settings, n, pr, posted):
 
     posted.extend(rows)
 
-def take_over(item, pr, author, project, round_settings, take):
-    """Reviews the pull request `pr` of somebody else and returns the findings of the review, a list. With `take` true, it goes on in this order: the notice, the grace period, the take.
-    The engine starts a foreign item only in the sandbox on a build host declared credentials = "none". `author` is the author of the pull request. The entry pipeline passes take = False: it reviews and never takes.
-    1. A review agent writes the findings. The step pr_review posts one review at the head of the pull request with a fixed sentence and the count of the findings, and never the text of the agent. The review requests changes when there is a finding. The notice is refused until that review is on the pull request.
-    2. The engine step pr_take posts, as the writer, the notice that asks the author for an answer, and refuses when the pull request is not stale (IDLE_HOURS), is ours, or is held by a take of another open run of the engine.
-    3. The grace period (GRACE_HOURS) is a clock rule: the author has that long to answer KEEP or RELEASE. KEEP stops the item. RELEASE or no answer when the time is over goes on to the take.
-    4. The step pr_take takes the pull request only when no one forbade it. It checks the clock itself as a second guard, and a take with replies that carry neither token is refused: the item then holds with the reason of the step, and a person reads the replies.
-    The run of the item holds the claim, so the take writes none. A refusal of the step (code 2) ends the item with the lines it showed."""
+def review_foreign(item, pr, project, round_settings):
+    """Reviews the pull request `pr` of somebody else and returns the findings of the review, a list.
+    The engine starts a foreign item only in the sandbox on a build host declared credentials = "none".
+    A review agent writes the findings as the output `findings`, which the engine checks against FINDINGS_SCHEMA. The step pr_review posts one review at the head of the pull request with a fixed sentence and the count of the findings, and never the text of the agent. The review requests changes when there is a finding."""
 
     # The round fetches the head of the pull request into the folder, so the review agent reads it there and reaches no host. GitHub keeps that head under refs/pull for a fork too.
     fetch = command(name = "take-fetch", run = ["git", "fetch", "origin", "+refs/pull/%s/head:refs/remotes/origin/pr-%s" % (pr, pr)])
@@ -1018,11 +1030,11 @@ def take_over(item, pr, author, project, round_settings, take):
         runner = _runner(round_settings, "take_review"),
         edits = False,
         label = "take review",
-        outputs = ["findings"],
+        outputs = {"findings": FINDINGS_SCHEMA},
         sandbox = sandbox(),
         inputs = {"item": item, "pr": pr, "facts": project},
     )
-    findings = review_findings(reviewed.findings)
+    findings = reviewed.findings
 
     # The review stands at the head that the forge shows now. The key makes a replay post it once.
     pr_review(
@@ -1035,8 +1047,17 @@ def take_over(item, pr, author, project, round_settings, take):
         forbid_text = ATTRIBUTION,
     )
 
-    if not take:
-        return findings
+    return findings
+
+def take_over(item, pr, author, project, round_settings):
+    """Takes over the pull request `pr` of somebody else, in this order: the review, the notice, the grace period, the take.
+    No entry calls it yet (#438). The engine starts a foreign item only in the sandbox on a build host declared credentials = "none". `author` is the author of the pull request, from the queue row.
+    1. review_foreign reviews the pull request and posts one review at its head. The notice is refused until that review is on the pull request.
+    2. The engine step pr_take posts, as the writer, the notice that asks the author for an answer, and refuses when the pull request is not stale (IDLE_HOURS), is ours, or is held by a take of another open run of the engine.
+    3. The grace period (GRACE_HOURS) is a clock rule: the author has that long to answer KEEP or RELEASE. KEEP stops the item. RELEASE or no answer when the time is over goes on to the take.
+    4. The step pr_take takes the pull request only when no one forbade it. It checks the clock itself as a second guard, and a take with replies that carry neither token is refused: the item then holds with the reason of the step, and a person reads the replies.
+    The run of the item holds the claim, so the take writes none. A refusal of the step (code 2) ends the item with the lines it showed."""
+    review_foreign(item, pr, project, round_settings)
 
     pr_take(name = "take-notice", pr = int(pr), me = round_settings["owner"], idle = IDLE_HOURS, grace = GRACE_HOURS, step = "apply")
 
@@ -1050,32 +1071,9 @@ def take_over(item, pr, author, project, round_settings, take):
     )
 
     if grace.answer == "KEEP":
-        return findings
+        return
 
     pr_take(name = "take-claim", pr = int(pr), me = round_settings["owner"], idle = IDLE_HOURS, grace = GRACE_HOURS, step = "take")
-
-    return findings
-
-def review_findings(text):
-    """The findings of the foreign review: the JSON list in the output `findings`. Each finding is an object with `id`, `severity`, `path`, `text` and `class`, and the class is the text of one heading of FOLLOWUP_HEADINGS after "## ".
-    A text that is no list, an entry that is no object, a missing field and an unknown class stop the run, because the follow-up issue counts the findings under each heading."""
-    findings = decode_output(text, "the output findings of the take review", "[]")
-    if type(findings) != "list":
-        fail("REFUSE: the output findings of the take review is not a JSON list. Write [] when the review has no finding")
-
-    classes = [heading[3:] for heading in FOLLOWUP_HEADINGS]
-    for entry in findings:
-        if type(entry) != "dict":
-            fail("REFUSE: an entry of the output findings of the take review is not a JSON object: %r" % (entry,))
-
-        for field in ["id", "severity", "path", "text", "class"]:
-            if field not in entry:
-                fail("REFUSE: an entry of the output findings of the take review has no %r: %r" % (field, entry))
-
-        if entry["class"] not in classes:
-            fail("REFUSE: the class %r of a finding of the take review is none of: %s" % (entry["class"], ", ".join(classes)))
-
-    return findings
 
 def answer_threads(pr):
     """Resolves the unresolved review threads of the pull request `pr` that the owner says the approved head answers, and returns the ids that it resolved.
@@ -1692,7 +1690,11 @@ def pipeline(item):
     round_settings = settings(project)
 
     # A pull request of another author never enters the lane: it gets the review, or the follow-up once it merged. Its value has no head, so the round never lands it.
-    foreign = foreign_route(item, project, round_settings)
+    # The route sits behind patched. An open run of the old file recorded no read of the pull request here, so it replays with no route and goes on to the lane.
+    foreign = None
+    if patched("foreign-route"):
+        foreign = foreign_route(item, project, round_settings)
+
     if foreign != None:
         return foreign
 
@@ -1704,6 +1706,7 @@ def pipeline(item):
 def foreign_route(item, project, round_settings):
     """Returns the value of the run for an item whose pull request another author wrote, and None for any other item, which goes on to the lane.
     An open pull request of another login gets the review at its head and never the lane: the value has the reason foreign, the number of the pull request and the findings, and no head.
+    The checks of the intake come first: a draft, a hold label, another base or a branch that is gone stops the item with no review, as it does for the lane.
     A merged pull request that the last earlier run reviewed as foreign with open findings gets one follow-up issue. Its value has the reason followed-up and no findings, so the queue offers the item no more.
     A merged pull request with no such earlier run goes on to the lane, whose intake stops it as merged.
     The first read of the pull request is the engine check that a foreign pull request runs only in the sandbox on a build host declared credentials = "none"."""
@@ -1712,20 +1715,22 @@ def foreign_route(item, project, round_settings):
         return None
 
     owner = round_settings["owner"].lower()
-    if pull.state == "OPEN" and (pull.author == "" or pull.author.lower() != owner):
-        findings = take_over(item, str(pull.number), pull.author, project, round_settings, False)
+    if pull.state == "OPEN" and pull.author.lower() != owner:
+        intake = preflight(name = "route-intake", head = "", base = round_settings["base"])
+        if intake.ok:
+            intake = claim_stop(name = "route-intake", hold = "hold")
+        if not intake.ok:
+            return item_value(item, "", False, "stopped", 0)
+
+        findings = review_foreign(item, str(pull.number), project, round_settings)
 
         return item_value(item, "", False, "foreign", 0, pr = pull.number, findings = findings)
 
     if pull.state != "MERGED":
         return None
 
-    last = run_read(items = [item.id], name = "route-run").runs[0]
-    if last["state"] != "done" or type(last["value"]) != "dict":
-        return None
-
-    recorded = {key.lower(): value for key, value in last["value"].items()}
-    if recorded.get("reason") != "foreign" or len(recorded.get("findings", [])) == 0:
+    recorded = run_read(items = [item.id], name = "route-run").runs[0].get("value")
+    if type(recorded) != "dict" or recorded.get("reason") != "foreign" or len(recorded.get("findings", [])) == 0:
         return None
 
     foreign_followup(recorded, project)

@@ -264,6 +264,13 @@ func (rig *agentRig) putDeclared(request AgentRequest) {
 	clean := map[string]string{"regressions": "0", "parked": "[]", "uncaused": "[]", "hold": "", "findings": "[]", "resolved": "[]", "wontfix": "[]", "new_behavior": "no", "report": cleanLaneReport(laneKind(request))}
 	answer := map[string]string{}
 
+	// The review of a foreign pull request declares findings with a schema: its value is a JSON list and not text, and a clean review is the empty list.
+	if _, typed := request.Shapes["findings"]; typed {
+		rig.put(request.OutputFile, `{"findings":[]}`)
+
+		return
+	}
+
 	for _, name := range request.Outputs {
 		value, known := clean[name]
 

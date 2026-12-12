@@ -13,13 +13,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// These tests call take_over of the example file directly with the take on, which no entry does, so a test adds the entry `take` to its own copy.
+// These tests call take_over of the example file directly, which no entry does, so a test adds the entry `take` to its own copy.
 
 // takeEntry is the entry that a take test adds to its copy of the example: the take-over of the pull request 7 of the author alice.
 const takeEntry = `
 
 def take(item):
-    take_over(item, "7", "alice", facts(), settings(facts()), True)
+    take_over(item, "7", "alice", facts(), settings(facts()))
 `
 
 // runTake runs the entry take of the file in the background, as a child run.

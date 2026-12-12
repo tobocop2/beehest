@@ -22,7 +22,7 @@ def followup(item):
 const foreignPull = 41
 
 // foreignFindings are the two findings that the foreign review recorded as open.
-const foreignFindings = `[{"id":"f-1","severity":"blocking","path":"a.go","text":"the retry never stops","class":"fix not proven"},{"id":"f-2","severity":"should-fix","path":"b.go","text":"the log names the token","class":"dead code"}]`
+const foreignFindings = `[{"id":"f-1","severity":"P1","path":"a.go","text":"the retry never stops","class":"fix not proven"},{"id":"f-2","severity":"P2","path":"b.go","text":"the log names the token","class":"dead code"}]`
 
 // foreignIssue is the issue that the follow-up files for the pull request 41 of the repository o/r with foreignFindings: project|key|title|body|parent.
 const foreignIssue = testProject + "|foreign:o/r:41|Open review findings of the merged pull request #41|" +

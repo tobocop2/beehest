@@ -1,6 +1,10 @@
 package flow
 
 import (
+	"context"
+	"maps"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -9,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/preflight"
 )
 
 // foreignReviewMarker is a phrase of the prompt of the foreign review agent.
@@ -27,7 +32,7 @@ func routeRig(t *testing.T, author, state, findings string) (*agentRig, *shipWor
 	rig.h.agents.result = func(request AgentRequest) agent.Result {
 		result := answered(request)
 		if strings.Contains(request.Prompt, foreignReviewMarker) {
-			rig.putOutputs(request.OutputFile, map[string]string{"findings": findings})
+			rig.put(request.OutputFile, `{"findings":`+findings+`}`)
 		}
 
 		return result
@@ -97,37 +102,30 @@ func TestForeignRoute_TheForeignRunReturnsReasonForeignAndNoApprovedHead(t *test
 	assert.Nil(t, result.Stopped, "the run is not a stop")
 }
 
-func TestForeignRoute_AFindingWithAnUnknownClassRefusesTheRunAndPostsNoReview(t *testing.T) {
+// The schema of the output findings is checked by the engine, so a value that does not fit it ends the run and no review is posted.
+func TestForeignRoute_FindingsThatDoNotFitTheSchemaStopTheRunAndPostNoReview(t *testing.T) {
 	t.Parallel()
 
-	rig, _, file := routeRig(t, "dev", "OPEN", `[{"id":"f-1","severity":"P1","path":"a.go","text":"t","class":"style"}]`)
-
-	_, err := runPipeline(rig.h.engine(t), file)
-
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "none of: fix not proven")
-	assert.Empty(t, rig.h.forge.reviewed, "no review is posted for findings that the follow-up cannot count")
-}
-
-func TestForeignRoute_FindingsThatAreNoListOfCompleteObjectsRefuseTheRun(t *testing.T) {
-	t.Parallel()
-
-	cases := map[string]struct{ output, refusal string }{
-		"an object in place of a list": {`{"id":"f-1"}`, "is not a JSON list"},
-		"an entry that is no object":   {`["f-1"]`, "is not a JSON object"},
-		"an entry without a class":     {`[{"id":"f-1","severity":"P1","path":"a.go","text":"t"}]`, `has no "class"`},
+	cases := map[string]string{
+		"a class that is no heading":      `[{"id":"f-1","severity":"P1","path":"a.go","text":"t","class":"style"}]`,
+		"a severity that is no level":     `[{"id":"f-1","severity":"P9","path":"a.go","text":"t","class":"dead code"}]`,
+		"a field of the wrong type":       `[{"id":1,"severity":["P1"],"path":null,"text":{},"class":"dead code"}]`,
+		"an object in place of a list":    `{"id":"f-1"}`,
+		"an entry that is no object":      `["f-1"]`,
+		"an entry without a class":        `[{"id":"f-1","severity":"P1","path":"a.go","text":"t"}]`,
+		"a text in place of a JSON value": `"[]"`,
 	}
-	for name, c := range cases {
+
+	for name, findings := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			rig, _, file := routeRig(t, "dev", "OPEN", c.output)
+			rig, _, file := routeRig(t, "dev", "OPEN", findings)
 
 			_, err := runPipeline(rig.h.engine(t), file)
 
-			require.Error(t, err)
-			assert.Contains(t, err.Error(), c.refusal)
-			assert.Empty(t, rig.h.forge.reviewed, "no review is posted for findings that the run refuses")
+			require.Error(t, err, "the engine refuses the output")
+			assert.Empty(t, rig.h.forge.reviewed, "no review is posted for findings that the schema refuses")
 		})
 	}
 }
@@ -248,4 +246,142 @@ func TestForeignRoute_AMergedPullRequestWithNoEarlierRunStopsAsMerged(t *testing
 	require.NotNil(t, result.Stopped)
 	assert.Empty(t, writer.created)
 	assert.Zero(t, reviewAgents(rig))
+}
+
+// A foreign pull request that the intake of the lane stops gets no review: the route runs the same checks before the agent.
+func TestForeignRoute_AForeignPullRequestThatTheIntakeStopsGetsNoReview(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		over map[string]any
+		step string
+		stop codeOfStop
+	}{
+		"a draft":                    {map[string]any{"isDraft": true}, "claim_stop:route-intake", stopDraft},
+		"a pull request with a hold": {map[string]any{"labels": []any{map[string]any{"name": "hold"}}}, "claim_stop:route-intake", stopHeld},
+		"another base":               {map[string]any{"baseRefName": "main"}, "preflight:route-intake", preflight.BaseChanged},
+	}
+
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rig, world, file := routeRig(t, "dev", "OPEN", foreignFindings)
+			world.pull = preflightPull(t, rig.head, mergeOver(c.over, map[string]any{"author": map[string]any{"login": "dev"}, "state": "OPEN"}))
+
+			result, err := runPipeline(rig.h.engine(t), file)
+
+			require.NoError(t, err, "a stop is a result and not an error")
+			require.NotNil(t, result.Stopped)
+			assert.Equal(t, c.step, result.Stopped.Step)
+			assert.Equal(t, c.stop.Code(), result.Stopped.RC)
+			assert.Empty(t, rig.h.agents.seen(), "a stop starts no agent")
+			assert.Empty(t, rig.h.forge.reviewed, "a stop posts no review")
+		})
+	}
+}
+
+// mergeOver returns the first map with the keys of the second added where the first has none.
+func mergeOver(first, second map[string]any) map[string]any {
+	merged := map[string]any{}
+	maps.Copy(merged, second)
+	maps.Copy(merged, first)
+
+	return merged
+}
+
+// A foreign pull request that was closed after a review with findings gets no follow-up: only a merged one owns its findings.
+func TestForeignRoute_AClosedPullRequestAfterARecordedReviewStopsAndFilesNothing(t *testing.T) {
+	t.Parallel()
+
+	rig, world, file := routeRig(t, "dev", "OPEN", foreignFindings)
+	writer := newFakeWriter()
+	rig.h.queue, rig.h.writer = &fakeQueue{states: map[int]string{testPull: "CLOSED"}}, writer
+	engine := rig.h.engine(t)
+
+	_, err := runPipeline(engine, file)
+	require.NoError(t, err)
+
+	world.pull = preflightPull(t, rig.head, map[string]any{"author": map[string]any{"login": "dev"}, "state": "CLOSED"})
+
+	result, err := runPipeline(engine, file)
+	require.NoError(t, err)
+
+	require.NotNil(t, result.Stopped, "the lane stops the closed pull request")
+	assert.Contains(t, result.Stopped.Output, "CLOSED")
+	assert.Empty(t, writer.created, "a closed pull request files no follow-up")
+}
+
+// resumedRouteRun starts the entry pipeline over an own pull request and stops the engine while the plan agent holds, which is after the route. With `before` set, the example file of that first start is the file before the route existed (the patched call false).
+// The run then moves onto the file as it is and ends. It returns the names of its steps.
+func resumedRouteRun(t *testing.T, before bool) []string {
+	t.Helper()
+
+	rig, _, file := routeRig(t, "owner", "OPEN", "[]")
+	h := rig.h
+
+	current, err := os.ReadFile(filepath.Clean(file))
+	require.NoError(t, err)
+
+	if before {
+		old := strings.Replace(string(current), `if patched("foreign-route"):`, "if False:", 1)
+		require.NotEqual(t, string(current), old, "the example holds the patched route")
+		require.NoError(t, os.WriteFile(file, []byte(old), 0o600)) //nolint:gosec // the example copy of this test
+	}
+
+	h.agents.hangAt = 1 // the plan agent is the first agent of the lane, and it holds, so the run is open after the route
+
+	stopCtx, stop := context.WithCancel(t.Context())
+	first, err := NewEngine(stopCtx, h.opts, h.deps())
+	require.NoError(t, err)
+	require.NoError(t, first.Launch())
+
+	in, err := pinnedInput(first.checker, testItem, testProject, file, modeOff())
+	require.NoError(t, err)
+
+	in.Entry = "pipeline"
+
+	go func() { _, _ = first.run(in) }() //nolint:errcheck // the stop of the engine ends the run, and the test reads the store
+
+	waitOn(t, conditionOf(runOfEngine(t, first), func() bool { return len(h.agents.seen()) >= 1 }))
+	stop()
+	require.NoError(t, first.Shutdown())
+	expireLease(h)
+
+	require.NoError(t, os.WriteFile(file, current, 0o600)) //nolint:gosec // the example copy of this test
+
+	h.agents.hangAt = 0
+	require.NoError(t, h.client(t, testVersion).ResumeOnThisFile(testItem))
+
+	engine := h.engine(t)
+
+	waitOn(t, conditionOf(runOfEngine(t, engine), func() bool {
+		last, found, readErr := latestRun(engine.store(), testItem)
+
+		return readErr == nil && found && last.terminal()
+	}))
+
+	last, found, err := latestRun(engine.store(), testItem)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, runDone, stateOf(last.Status.Status), "the run ends done: %v", last.Status.Error)
+
+	return stepNamesOf(t, engine, testRun)
+}
+
+func TestForeignRoute_ARunOfTheOldFileThatPassedTheRoutePointResumesWithNoRoute(t *testing.T) {
+	t.Parallel()
+
+	names := resumedRouteRun(t, true)
+
+	assert.Zero(t, countPrefixed(names, "pr_read:route#"), "a run that passed the point recorded no read of the route: %v", names)
+	assert.Zero(t, countPrefixed(names, "DBOS.patch-foreign-route"), "a run that passed the point records no marker: %v", names)
+}
+
+func TestForeignRoute_ARunOfTheCurrentFileKeepsItsRouteOnResume(t *testing.T) {
+	t.Parallel()
+
+	names := resumedRouteRun(t, false)
+
+	assert.Equal(t, 1, countPrefixed(names, "pr_read:route#"), "the run read the route once, and the resume replays it: %v", names)
 }

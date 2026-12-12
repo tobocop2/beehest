@@ -108,7 +108,7 @@ func TestExampleLoop_TheDraftThatTheRunOpenedIsNotAStopOfItsLoop(t *testing.T) {
 	assert.True(t, childOf(t, result).Approved, "the run reaches the first scoped review and the full review")
 	assert.NotEmpty(t, rig.models())
 	require.NotEmpty(t, spy.asked)
-	assert.Len(t, spy.pulled, len(spy.asked), "each check is followed by a read of the claims, and the loop accepts the draft that pr_open returned")
+	assert.Len(t, spy.pulled, len(spy.asked)+1, "the route reads the pull request once before the lane starts, and each check is followed by a read of the claims, and the loop accepts the draft that pr_open returned")
 }
 
 // stopLoopBound is the time that a run of a stop test has. A loop that does not stop runs on, so the bound turns that into a failure of the test and no hang.
@@ -219,7 +219,7 @@ func TestExampleLoop_EveryDispatchOfTheLoopIsCheckedAgainstTheHeadOfTheWorktree(
 		assert.Equal(t, "integration", req.ExpectBase)
 	}
 
-	assert.Len(t, spy.pulled, 5, "each of the five checks is followed by a read of the claims")
+	assert.Len(t, spy.pulled, 6, "the route reads the pull request once before the lane starts, and each of the five checks is followed by a read of the claims")
 }
 
 func TestExampleLoop_AStopBeforeTheDesignStepStartsNoDesignAgent(t *testing.T) {

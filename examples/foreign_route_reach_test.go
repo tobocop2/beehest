@@ -15,10 +15,13 @@ func reachedFunctions(t *testing.T) map[contractFunc]bool {
 	return contractReach(contractParse(t, contractRepo))
 }
 
-func TestForeignRoute_TheEntryPipelineReachesTheTakeOverReview(t *testing.T) {
+func TestForeignRoute_TheEntryPipelineReachesTheReviewAndNotTheTake(t *testing.T) {
 	t.Parallel()
 
-	assert.True(t, reachedFunctions(t)[contractFunc{remediationFile, "take_over"}], "no entry reaches take_over")
+	reached := reachedFunctions(t)
+
+	assert.True(t, reached[contractFunc{remediationFile, "review_foreign"}], "no entry reaches review_foreign")
+	assert.False(t, reached[contractFunc{remediationFile, "take_over"}], "an entry reaches take_over, so the pr_take rows of contractUnreached must go")
 }
 
 func TestForeignRoute_TheEntryPipelineReachesTheFollowUpOfAMergedPullRequest(t *testing.T) {

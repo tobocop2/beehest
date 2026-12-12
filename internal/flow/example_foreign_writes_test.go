@@ -260,7 +260,7 @@ func auditedWriteSites() []auditedWrite {
 		{"land.item_comment(no-)", "no agent text: the reason of the merge check"},
 		{"report_survival.pr_comment(round-survival-%d)", "no agent text: counts and the merge lines of the forge"},
 		{"foreign_followup.item_create(foreign-followup)", "no agent text: a count"},
-		{"take_over.pr_review(take-review-post)", "no agent text: the fixed sentence with the count of the findings (TestForeignRoute_AForeignPullRequestGetsOneReviewAtItsHead)"},
+		{"review_foreign.pr_review(take-review-post)", "no agent text: the fixed sentence with the count of the findings (TestForeignRoute_AForeignPullRequestGetsOneReviewAtItsHead)"},
 		{"record_merge.item_comment(merged-)", "no agent text: the base and the head"},
 		{"_lane.hold_item(hold-implement-%d)", "scenario: a hold note of the implement lane"},
 		{"_lane.pr_open(draft)", "scenario: every foreign run opens the draft"},
