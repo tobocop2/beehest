@@ -297,7 +297,6 @@ func TestExamplePreflight_AnItemThatChangedStartsNoAgentAndACleanItemStartsOne(t
 		"a closed pull request":                      {over: map[string]any{"state": "CLOSED"}, stop: preflight.Closed, reason: "CLOSED"},
 		"a draft":                                    {over: map[string]any{"isDraft": true}, stop: stopDraft, step: "claim_stop:intake", reason: "is a DRAFT"},
 		"a pull request with the hold label":         {over: map[string]any{"labels": []any{map[string]any{"name": "hold"}}}, stop: stopHeld, step: "claim_stop:intake", reason: "hold"},
-		"an open pull request of another author":     {over: map[string]any{"author": map[string]any{"login": "dev"}}, stop: stopClaimed, step: "claim_stop:intake", reason: "dev"},
 		"an own login that differs in case only":     {login: "Owner", agents: true},
 		"a base that changed":                        {over: map[string]any{"baseRefName": "main"}, stop: preflight.BaseChanged, reason: "main"},
 		"a head branch that is gone":                 {gone: true, stop: preflight.BranchGone, reason: "no longer exists"},

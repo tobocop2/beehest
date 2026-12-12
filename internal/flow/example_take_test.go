@@ -13,13 +13,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// These tests call take_over of the example file directly. The file has no entry that calls it yet, so a test adds the entry `take` to its own copy.
+// These tests call take_over of the example file directly with the take on, which no entry does, so a test adds the entry `take` to its own copy.
 
 // takeEntry is the entry that a take test adds to its copy of the example: the take-over of the pull request 7 of the author alice.
 const takeEntry = `
 
 def take(item):
-    take_over(item, "7", "alice", facts(), settings(facts()))
+    take_over(item, "7", "alice", facts(), settings(facts()), True)
 `
 
 // runTake runs the entry take of the file in the background, as a child run.
@@ -47,6 +47,7 @@ func takeRig(t *testing.T) (*agentRig, string) {
 	t.Helper()
 
 	rig, file := exampleRig(t, func(int) string { return "approve" })
+	rig.h.forge.checks = PullChecks{Number: 7, Head: rig.head}
 	text, err := os.ReadFile(file) //nolint:gosec // the path is the example copy that this test made in its own folder
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(file, append(text, takeEntry...), 0o600)) //nolint:gosec // the example copy of this test

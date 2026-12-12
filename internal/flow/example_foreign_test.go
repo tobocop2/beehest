@@ -11,8 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// These tests call foreign_followup of the example file directly. No entry of the file reaches it yet (#438),
-// so a test adds the entry `followup` to its own copy. The entry passes the value that a foreign review recorded for the pull request 41.
+// These tests call foreign_followup of the example file directly, so a test adds the entry `followup` to its own copy. The entry passes the value that a foreign review recorded for the pull request 41.
 const followupEntry = `
 
 def followup(item):
@@ -27,7 +26,7 @@ const foreignFindings = `[{"id":"f-1","severity":"blocking","path":"a.go","text"
 
 // foreignIssue is the issue that the follow-up files for the pull request 41 of the repository o/r with foreignFindings: project|key|title|body|parent.
 const foreignIssue = testProject + "|foreign:o/r:41|Open review findings of the merged pull request #41|" +
-	"Pull request o/r#41 merged with open review findings. Open findings: 2. The review is on that pull request. Read the findings there.\n" +
+	"Pull request o/r#41 merged with open review findings. Open findings: 2. The review posted a count only. Read the findings in the run record of the review.\n" +
 	"\n## fix not proven\n\n1\n\n## claimed clause not pinned\n\n0\n\n## dead code\n\n1\n\n## wrong output\n\n0\n\n## unpinned sibling\n\n0\n|"
 
 // foreignFakes are the fakes of a follow-up test: the forge, the tracker and the preflight reader.

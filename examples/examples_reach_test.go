@@ -21,21 +21,10 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 )
 
-// contractUnreached is the exception of the rule that a use counts only when an entry of a workflow reaches it. foreign_followup of the remediation example
-// files its item with the keyword shared, and no entry calls foreign_followup yet.
-// The follow-up of a foreign review belongs to #438. take_over of the same file calls pr_take, and no entry calls take_over yet either.
-// The test fails when an entry reaches the pair, so the exception ends with #438.
+// contractUnreached is the exception of the rule that a use counts only when an entry of a workflow reaches it.
+// The test fails when an entry reaches the pair, so the exception ends when an entry does.
 // pr_edit is called by edit_pull of the pull library, and no example entry calls the library yet: an entry that adds review results to the body is filed as a follow-up, because an example edit changes the golden runs of the remediation example.
 var contractUnreached = map[contractPair]string{
-	{"item_create", "shared"}: "#438",
-	{"pr_take", noKeyword}:    "#438",
-	{"pr_take", "grace"}:      "#438",
-	{"pr_take", "idle"}:       "#438",
-	{"pr_take", "me"}:         "#438",
-	{"pr_take", "name"}:       "#438",
-	{"pr_take", "pr"}:         "#438",
-	{"pr_take", "step"}:       "#438",
-
 	{"pr_edit", noKeyword}:      reviewBody,
 	{"pr_edit", "body"}:         reviewBody,
 	{"pr_edit", "expect_body"}:  reviewBody,

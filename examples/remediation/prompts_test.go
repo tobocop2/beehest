@@ -577,7 +577,7 @@ func followupRules() []rule {
 		{"followup_rules", "`## wrong output`", both},
 		{"followup_rules", "`## unpinned sibling`", both},
 		{"followup_rules", "A review with no finding needs no heading", both},
-		{"followup_rules", "A review that you post after the merge requests no changes", both},
+		{"followup_rules", "A review that you post after the merge requests no changes", []string{review}},
 	}
 }
 
@@ -604,10 +604,10 @@ func TestPrompts_HoldTheFollowUpRuleOfAMergedPullRequest(t *testing.T) {
 	t.Parallel()
 	holdRulesOf(t, followupRules())
 
-	// No entry of the example calls foreign_followup, so no prompt may say that the run files the issue.
+	// The follow-up issue is filed by the workflow in a later visit, so no prompt may say that the run files the issue.
 	for name, text := range loadPrompts(t, review, takeReview) {
 		if strings.Contains(text, "The run files") || strings.Contains(text, "follow-up issue") {
-			t.Errorf("prompts/%s.md promises a follow-up issue that no entry files", name)
+			t.Errorf("prompts/%s.md promises a follow-up issue that the workflow files", name)
 		}
 	}
 }

@@ -1,0 +1,244 @@
+package flow
+
+import (
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/agent"
+)
+
+// foreignReviewMarker is a phrase of the prompt of the foreign review agent.
+const foreignReviewMarker = "belongs to somebody else"
+
+// routeRig is the example rig over a pull request that `author` wrote, in the state `state`. The forge shows the head of the rig for the pull request, and the foreign review agent writes the findings `findings`.
+func routeRig(t *testing.T, author, state, findings string) (*agentRig, *shipWorld, string) {
+	t.Helper()
+
+	rig, file := exampleRig(t, func(int) string { return "approve" })
+	world := &shipWorld{pull: preflightPull(t, rig.head, map[string]any{"author": map[string]any{"login": author}, "state": state})}
+	rig.h.preflight = preflightOver{world}
+	rig.h.forge.checks = PullChecks{Number: testPull, Head: rig.head}
+
+	answered := rig.h.agents.result
+	rig.h.agents.result = func(request AgentRequest) agent.Result {
+		result := answered(request)
+		if strings.Contains(request.Prompt, foreignReviewMarker) {
+			rig.putOutputs(request.OutputFile, map[string]string{"findings": findings})
+		}
+
+		return result
+	}
+
+	return rig, world, file
+}
+
+// routeRun runs the entry pipeline of the example over a pull request that `author` wrote and that is open.
+func routeRun(t *testing.T, author, findings string) (*agentRig, ItemResult) {
+	t.Helper()
+
+	rig, _, file := routeRig(t, author, "OPEN", findings)
+	result, err := runPipeline(rig.h.engine(t), file)
+	require.NoError(t, err, "a stop is a result and not an error")
+
+	return rig, result
+}
+
+func reviewAgents(rig *agentRig) int {
+	count := 0
+
+	for _, request := range rig.h.agents.seen() {
+		if strings.Contains(request.Prompt, foreignReviewMarker) {
+			count++
+		}
+	}
+
+	return count
+}
+
+func TestForeignRoute_AForeignPullRequestGetsOneReviewAtItsHead(t *testing.T) {
+	t.Parallel()
+
+	rig, _ := routeRun(t, "dev", foreignFindings)
+
+	assert.Equal(t, 1, reviewAgents(rig), "the foreign review agent starts once")
+	assert.Len(t, rig.h.agents.seen(), 1, "no other agent starts: the pull request does not enter the lane")
+	require.Len(t, rig.h.forge.reviewed, 1, "one review is posted on the foreign pull request")
+	assert.Contains(t, rig.h.forge.reviewed[0], "|"+rig.head+"|request_changes|", "the review stands at the head of the pull request and requests changes for a finding")
+	assert.Contains(t, rig.h.forge.reviewed[0], "found 2 findings", "the review holds the count of the findings")
+	assert.NotContains(t, rig.h.forge.reviewed[0], "the retry never stops", "the review holds no text of the agent")
+}
+
+func TestForeignRoute_AForeignReviewWithNoFindingIsAComment(t *testing.T) {
+	t.Parallel()
+
+	rig, _ := routeRun(t, "dev", "[]")
+
+	require.Len(t, rig.h.forge.reviewed, 1)
+	assert.Contains(t, rig.h.forge.reviewed[0], "|"+rig.head+"|comment|")
+}
+
+func TestForeignRoute_TheForeignRunReturnsReasonForeignAndNoApprovedHead(t *testing.T) {
+	t.Parallel()
+
+	_, result := routeRun(t, "dev", foreignFindings)
+
+	value := childOf(t, result)
+
+	assert.Equal(t, "foreign", value.Reason, "the queue reads the reason as a foreign review")
+	assert.False(t, value.Approved, "a foreign pull request is never approved for landing")
+	assert.Empty(t, value.Head, "no head is offered to the landing")
+	assert.Equal(t, testPull, value.PR)
+	require.Len(t, value.Findings, 2, "the value carries the findings of the review")
+	assert.Equal(t, "fix not proven", value.Findings[0]["class"])
+	assert.Nil(t, result.Stopped, "the run is not a stop")
+}
+
+func TestForeignRoute_AFindingWithAnUnknownClassRefusesTheRunAndPostsNoReview(t *testing.T) {
+	t.Parallel()
+
+	rig, _, file := routeRig(t, "dev", "OPEN", `[{"id":"f-1","severity":"P1","path":"a.go","text":"t","class":"style"}]`)
+
+	_, err := runPipeline(rig.h.engine(t), file)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "none of: fix not proven")
+	assert.Empty(t, rig.h.forge.reviewed, "no review is posted for findings that the follow-up cannot count")
+}
+
+func TestForeignRoute_FindingsThatAreNoListOfCompleteObjectsRefuseTheRun(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct{ output, refusal string }{
+		"an object in place of a list": {`{"id":"f-1"}`, "is not a JSON list"},
+		"an entry that is no object":   {`["f-1"]`, "is not a JSON object"},
+		"an entry without a class":     {`[{"id":"f-1","severity":"P1","path":"a.go","text":"t"}]`, `has no "class"`},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rig, _, file := routeRig(t, "dev", "OPEN", c.output)
+
+			_, err := runPipeline(rig.h.engine(t), file)
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), c.refusal)
+			assert.Empty(t, rig.h.forge.reviewed, "no review is posted for findings that the run refuses")
+		})
+	}
+}
+
+func TestForeignRoute_AnOwnPullRequestStartsTheOwnerLaneAndNoForeignReview(t *testing.T) {
+	t.Parallel()
+
+	rig, result := routeRun(t, "owner", "[]")
+
+	assert.Zero(t, reviewAgents(rig), "the foreign review agent does not start for an own pull request")
+	assert.NotEmpty(t, rig.h.agents.seen(), "the owner lane starts its agents")
+	assert.True(t, childOf(t, result).Approved, "the owner lane approves as before")
+	assert.Empty(t, rig.h.forge.reviewed, "an own item posts no review")
+}
+
+func TestForeignRoute_AnOwnLoginThatDiffersInCaseOnlyIsOwn(t *testing.T) {
+	t.Parallel()
+
+	rig, result := routeRun(t, "OWNER", "[]")
+
+	assert.Zero(t, reviewAgents(rig))
+	assert.True(t, childOf(t, result).Approved)
+}
+
+func TestForeignRoute_AnItemWithNoPullRequestStartsTheOwnerLane(t *testing.T) {
+	t.Parallel()
+
+	rig, file := exampleRig(t, func(int) string { return "approve" })
+
+	result, err := runPipeline(rig.h.engine(t), file)
+
+	require.NoError(t, err)
+	assert.Zero(t, reviewAgents(rig))
+	assert.True(t, childOf(t, result).Approved)
+}
+
+// mergeTheForeignPull makes the pull request of the rig merged, and the queue and the tracker fakes answer the follow-up.
+func mergeTheForeignPull(t *testing.T, rig *agentRig, world *shipWorld) *fakeWriter {
+	t.Helper()
+
+	world.pull = preflightPull(t, rig.head, map[string]any{"author": map[string]any{"login": "dev"}, "state": "MERGED"})
+	writer := newFakeWriter()
+	rig.h.queue, rig.h.writer = &fakeQueue{states: map[int]string{testPull: "MERGED"}}, writer
+	rig.setRound("base", "integration")
+
+	return writer
+}
+
+func TestForeignRoute_AMergedPullRequestWithRecordedFindingsFilesOneFollowUpIssue(t *testing.T) {
+	t.Parallel()
+
+	rig, world, file := routeRig(t, "dev", "OPEN", foreignFindings)
+	engine := rig.h.engine(t)
+
+	_, err := runPipeline(engine, file)
+	require.NoError(t, err)
+
+	writer := mergeTheForeignPull(t, rig, world)
+	agentsBefore := len(rig.h.agents.seen())
+
+	result, err := runPipeline(engine, file)
+	require.NoError(t, err)
+
+	require.Len(t, writer.created, 1, "one issue is filed")
+	assert.Equal(t, []string{"foreign:o/r:" + strconv.Itoa(testPull)}, createdKeys(writer), "the key holds the repository and the number")
+	assert.Contains(t, writer.created[0], "Open findings: 2.")
+	assert.Len(t, rig.h.agents.seen(), agentsBefore, "the second visit starts no agent")
+	assert.Len(t, rig.h.forge.reviewed, 1, "the second visit posts no second review")
+
+	value := childOf(t, result)
+
+	assert.Equal(t, "followed-up", value.Reason, "the value is not a foreign review any more, so the queue offers the item no more")
+	assert.Empty(t, value.Findings)
+	assert.Empty(t, value.Head)
+
+	// A third visit finds the last run followed up: the lane stops it as merged and files nothing.
+	third, err := runPipeline(engine, file)
+	require.NoError(t, err)
+	require.NotNil(t, third.Stopped)
+	assert.Len(t, writer.created, 1, "a later visit files no second issue")
+}
+
+func TestForeignRoute_AMergedPullRequestWithNoRecordedFindingStopsAsMergedAndFilesNothing(t *testing.T) {
+	t.Parallel()
+
+	rig, world, file := routeRig(t, "dev", "OPEN", "[]")
+	engine := rig.h.engine(t)
+
+	_, err := runPipeline(engine, file)
+	require.NoError(t, err)
+
+	writer := mergeTheForeignPull(t, rig, world)
+
+	result, err := runPipeline(engine, file)
+	require.NoError(t, err)
+
+	require.NotNil(t, result.Stopped, "the lane stops the merged pull request")
+	assert.Contains(t, result.Stopped.Output, "MERGED")
+	assert.Empty(t, writer.created, "no finding is open, so nothing is filed")
+}
+
+func TestForeignRoute_AMergedPullRequestWithNoEarlierRunStopsAsMerged(t *testing.T) {
+	t.Parallel()
+
+	rig, world, file := routeRig(t, "dev", "MERGED", "[]")
+	writer := mergeTheForeignPull(t, rig, world)
+
+	result, err := runPipeline(rig.h.engine(t), file)
+	require.NoError(t, err)
+
+	require.NotNil(t, result.Stopped)
+	assert.Empty(t, writer.created)
+	assert.Zero(t, reviewAgents(rig))
+}

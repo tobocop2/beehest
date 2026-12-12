@@ -12,8 +12,7 @@ Every builtin and every keyword that the engine registers has one use in `exampl
 
 The check reads the builtins from the list of step modules that the composition root passes. A test checks that the check accepts the names of a list, with a module that the engine does not know, and refuses a name that no module declares. The dry run (`beehest check workflow --dry-run`) runs the file with the same list, so a file that calls a builtin of a second module runs there too.
 
-A use counts only when an entry reaches it. The entries are the code at the top of each file, the functions `main` and `finish` of each file that runs (a file that another file loads does not run), and each function that the keyword `entry` of a call lists. The keyword `entry` lists a string, a parameter that a call fills with a string, or a variable: a variable lists the strings of the values that it is bound to. A function is reached when reached code reads its name, in a call or as a value. The test binds each name with the resolver of `go.starlark.net`, as `beehest check workflow` does. A keyword of a call, an attribute, a local variable and a string are no reads. A function that no entry reaches gives no use. One exception stays: `item_create.shared` is used only by `foreign_followup` of the remediation example, and `pr_take` (all its keywords) only by `take_over` of the same file. No entry calls them yet, and #438 wires them in. The test names these pairs and fails when an entry reaches one of them, so the exception ends with #438.
-
+A use counts only when an entry reaches it. The entries are the code at the top of each file, the functions `main` and `finish` of each file that runs (a file that another file loads does not run), and each function that the keyword `entry` of a call lists. The keyword `entry` lists a string, a parameter that a call fills with a string, or a variable: a variable lists the strings of the values that it is bound to. A function is reached when reached code reads its name, in a call or as a value. The test binds each name with the resolver of `go.starlark.net`, as `beehest check workflow` does. A keyword of a call, an attribute, a local variable and a string are no reads. A function that no entry reaches gives no use.
 Two more tests read this page. One checks that the Use column of each row gives the count of files and the first two files of the calls, and that the Change column holds `unchanged` or `#<number>: <text>`. The other, in `internal/flow`, checks that the table of `facts()` holds the ten fields that the check of workflow files and the `facts` struct hold.
 
 A call uses a keyword when it names the keyword, when it passes the value at the position of the keyword, or when it splats a dict that the same file builds with that key.
@@ -245,9 +244,9 @@ The Change column says how the pair differs from the contract that the five piec
 | `pr_comment` | `name` | unchanged | 1: `examples/remediation/workflow.star` |
 | `pr_comment` | `pr` | #32: new, comments on the pull request with this number in place of the pull request of the item | 1: `examples/remediation/workflow.star` |
 | `pr_comment` | `text` | unchanged | 1: `examples/remediation/workflow.star` |
-| `pr_checks` | `-` | #1526: new, reads the checks and the commit statuses of the head of a pull request and folds them to `success`, `failure` or `pending` | 1: `internal/workflow/lib/pull.star` |
-| `pr_checks` | `name` | #1526: new | 1: `internal/workflow/lib/pull.star` |
-| `pr_checks` | `pr` | #1526: new, reads the pull request with this number in place of the pull request of the item | 1: `internal/workflow/lib/pull.star` |
+| `pr_checks` | `-` | #1526: new, reads the checks and the commit statuses of the head of a pull request and folds them to `success`, `failure` or `pending` | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/pull.star` |
+| `pr_checks` | `name` | #1526: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/pull.star` |
+| `pr_checks` | `pr` | #1526: new, reads the pull request with this number in place of the pull request of the item | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/pull.star` |
 | `pr_checks` | `require` | #1526: new, the check names that must be present | 1: `internal/workflow/lib/pull.star` |
 | `pr_edit` | `-` | #1517: new, replaces the title and the body of the open pull request of the item | 1: `internal/workflow/lib/pull.star` |
 | `pr_edit` | `body` | #1517: new, the new body, written as given | 1: `internal/workflow/lib/pull.star` |
@@ -279,9 +278,9 @@ The Change column says how the pair differs from the contract that the five piec
 | `pr_open` | `name` | unchanged | 3: `examples/opencode-local/workflow.star`, `examples/queue/workflow.star` and 1 more |
 | `pr_open` | `parent` | unchanged | 1: `examples/remediation/workflow.star` |
 | `pr_open` | `title` | unchanged | 3: `examples/opencode-local/workflow.star`, `examples/queue/workflow.star` and 1 more |
-| `pr_read` | `-` | #499: new, returns the facts of the pull request of an item: state, draft flag, labels, author, assignees, reviewers and linked issues | 1: `internal/workflow/lib/claims.star` |
+| `pr_read` | `-` | #499: new, returns the facts of the pull request of an item: state, draft flag, labels, author, assignees, reviewers and linked issues | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/claims.star` |
 | `pr_read` | `id` | #499: new | 1: `internal/workflow/lib/claims.star` |
-| `pr_read` | `name` | #499: new | 1: `internal/workflow/lib/claims.star` |
+| `pr_read` | `name` | #499: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/claims.star` |
 | `pr_review` | `-` | #415: new, posts a review on a pull request at the head that the workflow read | 1: `examples/remediation/workflow.star` |
 | `pr_review` | `event` | #415: new | 1: `examples/remediation/workflow.star` |
 | `pr_review` | `failure` | #415: new | 1: `examples/remediation/workflow.star` |

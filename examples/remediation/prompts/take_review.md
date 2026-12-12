@@ -2,14 +2,20 @@
 
 The pull request {{ .pr }} belongs to somebody else. Review it with one complete sweep. You do not fix, commit or push.
 The round fetched the head of the pull request into your folder as `origin/pr-{{ .pr }}` before this step, and your shell reaches no host.
-Post every finding on the pull request as one changes-requested review, now. Do not keep the findings on disk.
-The notice that asks the author for an answer is refused until this review is on the pull request.
+You post nothing: the workflow posts one review at the head of the pull request, with the count of your findings and no text of yours.
+Write the output `findings` as a text that holds a JSON list, for example `{"findings":"[]"}` when the review has no finding. Each entry of the list is an object with these fields:
+
+- `id`: words in lower case joined by hyphens that name the finding.
+- `severity`: exactly one of `P0`, `P1`, `P2` or `P3`.
+- `path`: the file of the finding.
+- `text`: what is wrong and why. The text stays in the run record.
+- `class`: exactly one of `fix not proven`, `claimed clause not pinned`, `dead code`, `wrong output` or `unpinned sibling`.
 
 **When the author hands the branch over with terms, the terms win.** Read the hand-over message of the author before
 you review. If it sets terms (what to leave alone, what to change, what to ask first), follow them over your own plan.
 Report a term you cannot follow, and do not break it.
 
-**A pull request that merged while your review was open, or before you posted it, still owns its findings.** Put each finding under one of five headings: `## fix not proven`, `## claimed clause not pinned`, `## dead code`, `## wrong output` and `## unpinned sibling`. A review with no finding needs no heading. A review that you post after the merge requests no changes.
+**A pull request that merged while your review was open, or before you posted it, still owns its findings.** Put each finding under one of five headings: `## fix not proven`, `## claimed clause not pinned`, `## dead code`, `## wrong output` and `## unpinned sibling`. A review with no finding needs no heading. Give each finding the field `class` with the text of its heading.
 
 **Ask whether the tip has overtaken a pull request before you ask how to resolve it.** Judge it from the code at the tip of the base, never from the titles. When you recommend a close, say what the close loses. Rank a conflict by what a wrong resolution costs and by whether anything would catch it.
 
