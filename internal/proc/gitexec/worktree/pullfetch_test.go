@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
@@ -45,7 +46,7 @@ func TestPusher_FetchPullRunsNoHookOfTheRepository(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "ran")
 	hook := "#!/bin/sh\ntouch " + marker + "\n"
 	require.NoError(t, os.MkdirAll(filepath.Join(r.clone, ".git", "hooks"), 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(r.clone, ".git", "hooks", "post-checkout"), []byte(hook), 0o700)) //nolint:gosec // a hook that this test installs, to see that git runs none
+	require.NoError(t, exectest.Write(filepath.Join(r.clone, ".git", "hooks", "post-checkout"), hook))
 
 	_, err := r.pusher.FetchPull(t.Context(), "p", "fix-7", 7)
 
