@@ -22,32 +22,46 @@ func (p Pusher) FetchPull(ctx context.Context, project, item string, pr int) (st
 		return "", err
 	}
 
-	ref := PullRef(pr)
-	spec := "+" + ref + ":" + ref
-
 	var head string
 
 	err = p.Clones.InPush(ctx, project, remote, func(clone string, repo Push) error {
-		if _, err := repo.Run(ctx, "fetch", "-q", "--no-tags", "--no-write-fetch-head", "--", remote, "+refs/pull/"+strconv.Itoa(pr)+"/head:"+ref); err != nil {
-			return fmt.Errorf("fetch the head of pull request %d: %w", pr, err)
+		var err error
+
+		if head, err = readPullHead(ctx, repo, remote, pr); err != nil {
+			return err
 		}
 
-		tip, err := repo.Run(ctx, "rev-parse", "--verify", ref+"^{commit}")
-		if err != nil {
-			return fmt.Errorf("read the head of pull request %d: %w", pr, err)
-		}
-
-		head = strings.TrimSpace(tip)
-		lane := p.Lane(clone, item)
-
-		for _, dir := range []string{clone, lane} {
-			if err := p.Clones.Run(ctx, dir, "fetch", "-q", "--no-tags", "--no-write-fetch-head", repo.Dir, spec); err != nil {
-				return fmt.Errorf("copy the head of pull request %d into %s: %w", pr, dir, err)
-			}
-		}
-
-		return p.Clones.Run(ctx, lane, "checkout", "-q", "--detach", head)
+		return p.checkoutPull(ctx, clone, p.Lane(clone, item), repo.Dir, pr, head)
 	})
 
 	return head, err
+}
+
+// readPullHead fetches refs/pull/pr/head of the remote into PullRef(pr) of the push repository and returns the commit that it names.
+func readPullHead(ctx context.Context, repo Push, remote string, pr int) (string, error) {
+	spec := "+refs/pull/" + strconv.Itoa(pr) + "/head:" + PullRef(pr)
+
+	if _, err := repo.Run(ctx, "fetch", "-q", "--no-tags", "--no-write-fetch-head", "--", remote, spec); err != nil {
+		return "", fmt.Errorf("fetch the head of pull request %d: %w", pr, err)
+	}
+
+	tip, err := repo.Run(ctx, "rev-parse", "--verify", PullRef(pr)+"^{commit}")
+	if err != nil {
+		return "", fmt.Errorf("read the head of pull request %d: %w", pr, err)
+	}
+
+	return strings.TrimSpace(tip), nil
+}
+
+// checkoutPull copies PullRef(pr) from the push repository into the clone and the lane, and checks the head out detached in the lane.
+func (p Pusher) checkoutPull(ctx context.Context, clone, lane, from string, pr int, head string) error {
+	ref := PullRef(pr)
+
+	for _, dir := range []string{clone, lane} {
+		if err := p.Clones.Run(ctx, dir, "fetch", "-q", "--no-tags", "--no-write-fetch-head", from, "+"+ref+":"+ref); err != nil {
+			return fmt.Errorf("copy the head of pull request %d into %s: %w", pr, dir, err)
+		}
+	}
+
+	return p.Clones.Run(ctx, lane, "checkout", "-q", "--detach", head)
 }

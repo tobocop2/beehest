@@ -71,7 +71,7 @@ func TestPRFetch_AFetchThatFailsEndsTheStepWithAnErrorAndRunsNoCommand(t *testin
 	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, prFetchFlow(`pr_fetch(pr = 41)`)), modeOff())
 
 	require.ErrorIs(t, err, errFake)
-	assert.ErrorContains(t, err, "fetch the head of pull request 41")
+	require.ErrorContains(t, err, "fetch the head of pull request 41")
 	assert.Empty(t, h.commands.ranBy(testItem), "the run ends at the fetch")
 }
 
