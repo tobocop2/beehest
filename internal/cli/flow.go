@@ -19,6 +19,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
+	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/step"
 	"github.com/tobocop2/beehest/internal/workflow"
@@ -71,18 +72,30 @@ type Reading interface {
 	AgentsCap() (flow.AgentsCap, bool, error)
 }
 
-// Steering reads and steers runs without running any.
-type Steering interface {
-	Reading
-	Messaging
-	Resuming
-	Forking
-	// OpenRun returns the open run of the item: its pinned workflow file and the sandbox mode that it uses.
-	OpenRun(item string) (flow.OpenRun, error)
+// Hosting reads the build hosts that the projects declare.
+type Hosting interface {
+	// Hosts reads each build host that a project declares, once, and gives one reading for each. A host that does not answer is a reading with the verdict unreadable, not an error.
+	Hosts(ctx context.Context) ([]host.Reading, error)
+}
+
+// Holding asks whether an engine holds the state folder.
+type Holding interface {
 	// EngineRuns reports whether an engine holds the state folder.
 	EngineRuns() (bool, error)
 	// Engine reports whether an engine holds the state folder, and what that engine says about itself.
 	Engine() (flow.EngineInfo, bool, error)
+}
+
+// Steering reads and steers runs without running any.
+type Steering interface {
+	Reading
+	Hosting
+	Messaging
+	Resuming
+	Forking
+	Holding
+	// OpenRun returns the open run of the item: its pinned workflow file and the sandbox mode that it uses.
+	OpenRun(item string) (flow.OpenRun, error)
 	// JoinRun gives the item to the engine that holds the state folder and waits for its result.
 	JoinRun(ctx context.Context, item, project, file string, options ...flow.RunOption) (flow.ItemResult, error)
 	Canceling
@@ -267,6 +280,7 @@ func (f flowCommands) engineOptions(cfg config.Config, state string) flow.Option
 		ReviewLookbackDays: cfg.Agents.ReviewLookbackDays,
 		Retention:          time.Duration(cfg.Agents.RetentionDays) * 24 * time.Hour,
 		KeepRuns:           cfg.Agents.RetentionDays == 0,
+		ReapLeftovers:      cfg.Agents.ReapLeftovers,
 	}
 }
 
@@ -864,9 +878,11 @@ const statusHelp = "List the runs, the questions that wait for you and the runs 
 	"A run that stopped or was sent back shows the fields of its result.\n\n" +
 	"After the runs, the list shows each schedule with its last tick and whether an engine fires it (it shows no next due time), then the newest review poll and why the poll is not scheduled.\n\n" +
 	"With agents.concurrency set to adaptive, the list shows the limit of the agents queue: the agents line, as current of ceiling.\n\n" +
-	"Add --" + jsonFlag + " to the list for one JSON object with the same data: runs, schedules, days, poll, poll_not_scheduled and agents_concurrency. " +
+	"The hosts section lists each build host that a project declares, once, with its verdict, its load, its slot use for each class, the jobs that wait and the free disk. " +
+	"It reads each ssh host once, all hosts at the same time, and a host that gives no answer in 10 seconds shows as unreadable. A host of another provider shows n/a.\n\n" +
+	"Add --" + jsonFlag + " to the list for one JSON object with the same data: runs, schedules, days, poll, poll_not_scheduled, agents_concurrency and hosts. " +
 	"Each run has the fields id, state, item, project, question, asked, deadline, receiving, streaming, time_left_seconds, merge, sent_back, closed and stopped. " +
-	"A field with no value is left out. The list reads recorded state only.\n\n" +
+	"A field with no value is left out. Apart from the hosts section, the list reads recorded state only.\n\n" +
 	"The list also shows the figures of each local day from the last --" + daysFlag + " days (default 7, the current day included): the runs that started, the runs that ended as done, failed or canceled, and the spend of those runs with the estimate and unknown marks of the run total. " +
 	"The day is the local day of the clock of this command. A run that spans midnight counts as started on its start day and as ended on its end day. " +
 	"The spend of a run counts once, on the day it ended, or on the day it started while it is open. A day with no run is left out, and a window with no run shows no section. " +
@@ -916,7 +932,7 @@ func (f flowCommands) status(cmd *cobra.Command, view statusFlags, args []string
 		return errDaysBelowOne
 	}
 
-	return f.withClient(cmd, view.config, func(client Steering) error { return printRuns(out, client, f.clock(), view.days, view.asJSON) })
+	return f.withClient(cmd, view.config, func(client Steering) error { return printRuns(f.ctx, out, client, f.clock(), view.days, view.asJSON) })
 }
 
 // clock returns the clock of the status view.
@@ -929,10 +945,10 @@ func (f flowCommands) clock() func() time.Time {
 }
 
 // printRuns writes the runs of the store, the schedules, the per-day figures, then the review poll section. With asJSON it writes the same data as one JSON object.
-func printRuns(out io.Writer, client Steering, clock func() time.Time, days int, asJSON bool) error {
+func printRuns(ctx context.Context, out io.Writer, client Steering, clock func() time.Time, days int, asJSON bool) error {
 	now := clock()
 
-	list, err := readStatusList(client, flow.DaysSince(now, days))
+	list, err := readStatusList(ctx, client, flow.DaysSince(now, days))
 	if err != nil {
 		return err
 	}
@@ -944,6 +960,7 @@ func printRuns(out io.Writer, client Steering, clock func() time.Time, days int,
 	printStatus(out, list.Runs, now)
 	printEngine(out, list.Engine)
 	printAgentsCap(out, list.Agents)
+	printHosts(out, list.Hosts)
 	printSchedules(out, list.Schedules)
 	printDays(out, list.Days)
 	printPollSection(out, list)

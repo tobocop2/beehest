@@ -182,6 +182,13 @@ func (f *crashForge) Push(ctx context.Context, project, item, branch, head, expe
 	return err
 }
 
+func (f *crashForge) PushTag(ctx context.Context, project, item, tag, head string) error {
+	err := f.forge.PushTag(ctx, project, item, tag, head)
+	f.stop("push_tag")
+
+	return err
+}
+
 func (f *crashForge) stop(method string) {
 	if method == f.on {
 		f.crash.after()

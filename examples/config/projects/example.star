@@ -112,6 +112,7 @@ project(
     #         identity = "~/.ssh/ci",       # a private key file, absolute or under ~/; the default is your ssh config and agent
     #         work_root = "/home/ci/work",  # where the repositories live; the default is the login folder
     #         known_hosts = "strict",       # "strict" (default) or "accept-new"; a host key that changes is always refused
+    #         control_persist = "60s",      # idle time of the ssh connection that the calls share, in whole seconds; "0" opens one connection for each call
     #     ),
     # ),
     # The same for a Slurm cluster. The slurm block takes the keys of the ssh block, except work_root.

@@ -126,7 +126,7 @@ func TestIssueEdit_ABadCallIsRefusedBeforeAnyRead(t *testing.T) {
 	}
 }
 
-func TestIssueEdit_FailureReturnKeepsTheRedactedCauseInTheErrorField(t *testing.T) {
+func TestIssueEdit_FailureReturnKeepsTheRedactedCauseAndFailureRaiseEndsTheRun(t *testing.T) {
 	t.Parallel()
 
 	h, f := prHarness(t)

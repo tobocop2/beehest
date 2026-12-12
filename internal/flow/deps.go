@@ -50,6 +50,9 @@ type AgentRequest struct {
 	// DataFile is the file that holds the data of the call, which the engine wrote before the start. The sandbox reads this one path. It is empty for a call with no data.
 	DataFile string
 	Started  func(pid int)
+	// Scope is the name of the systemd user scope for the agent of this request. The engine records it with the process row when the agent starts, so the next start can stop a scope that a crash left.
+	// The engine leaves it empty when agents.reap_leftovers is off. The caller runs the agent in the scope when it is not empty.
+	Scope string
 	// Prepared, when set, is called after every preparation of the step that can change the item folder (the module fill) and just before the agent CLI starts.
 	// A run that does not start never calls it. The engine reads the start of the tracked files there, so a write of the preparation is not a change of the agent.
 	Prepared func(ctx context.Context)

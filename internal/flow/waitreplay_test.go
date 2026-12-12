@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"strconv"
 	"testing"
 	"time"
@@ -63,6 +64,22 @@ func recordedWaitDeadlines(t *testing.T, engine *Engine) []int64 {
 	}
 
 	return deadlines
+}
+
+// stepOutputOf returns the recorded output of the first step of the test run with the name, or "" when the run has no such step.
+func stepOutputOf(t *testing.T, engine *Engine, name string) string {
+	t.Helper()
+
+	steps, err := dbos.GetWorkflowSteps(engine.ctx, testRun, dbos.WithStepsLoadOutput(true))
+	require.NoError(t, err)
+
+	for _, step := range steps {
+		if step.StepName == name {
+			return fmt.Sprint(step.Output)
+		}
+	}
+
+	return ""
 }
 
 func hasStep(steps []dbos.StepInfo, name string) bool {
@@ -187,6 +204,7 @@ func TestWait_ARecordedWaitWithoutTimedOutReplays(t *testing.T) {
 	h.life.failing["release"] = true
 	engine := h.engine(t)
 	client := h.client(t, testVersion)
+	run := runOfEngine(t, engine)
 
 	done := make(chan runOutcome, 1)
 
@@ -197,7 +215,9 @@ func TestWait_ARecordedWaitWithoutTimedOutReplays(t *testing.T) {
 
 	waitOn(t, ownerAsks(t, h))
 	require.NoError(t, client.Reply(testItem, Reply{Text: "go on"}))
-	require.ErrorContains(t, receive(t, done).err, "release")
+
+	first := waitOn(t, waiting[runOutcome]{what: "the first run to end at the release that fails", run: run, ch: done})
+	require.ErrorContains(t, first.err, "release")
 
 	dropTimedOutFromTheRecord(t, h)
 
@@ -205,9 +225,109 @@ func TestWait_ARecordedWaitWithoutTimedOutReplays(t *testing.T) {
 	h.life.failing["release"] = false
 	h.life.mu.Unlock()
 
-	_, err := resumeAndJoin(t, engine, client)
+	_, err := resultOfWatchedHandle(t, resumeRun(t, engine, client), run)
 
 	require.NoError(t, err)
+}
+
+// forgeWaitFlow runs an agent step, then a wait of one hour for a comment of ana on item 7. The agent step comes first, so a resume does not go back to the start mark of the run.
+const forgeWaitFlow = "def main(item):\n    agent(name = \"work\", prompt = \"prompts/work.md\", model = \"m\")\n" +
+	"    r = wait(name = \"ask\", question = \"Ship it?\", to = [\"ana\"], via = 7, quorum = 1, timeout = \"1h\")\n    if r.timed_out:\n        fail(\"TIMED OUT\")\n"
+
+// refusePollRecord makes the store refuse the record of each read of the comments of the test run, as a crash between the read and its record does.
+func refusePollRecord(t *testing.T, h *harness) {
+	t.Helper()
+
+	trigger := fmt.Sprintf("CREATE TRIGGER refuse_poll BEFORE INSERT ON operation_outputs WHEN NEW.workflow_uuid = '%s' AND NEW.function_name = '%s' AND NEW.error IS NULL BEGIN SELECT RAISE(ABORT, 'the store refused the record'); END", testRun, waitPollStep)
+	_, err := sqlOf(t, h).ExecContext(t.Context(), trigger)
+	require.NoError(t, err)
+}
+
+// allowPollRecord removes the refusal that refusePollRecord made.
+func allowPollRecord(t *testing.T, h *harness) {
+	t.Helper()
+
+	_, err := sqlOf(t, h).ExecContext(t.Context(), "DROP TRIGGER refuse_poll")
+	require.NoError(t, err)
+}
+
+func TestWait_AResumeOfAWaitWhoseReadOfCommentsFailedWaitsAgainUntilAFreshDeadline(t *testing.T) {
+	t.Parallel()
+
+	start := time.Now()
+	clk := newRemindClock(start)
+	h := newHarness(t)
+	h.flowIs(t, forgeWaitFlow)
+	engine := remindEngine(t, h, clk)
+	client := h.client(t, testVersion)
+	run := runOfEngine(t, engine)
+	refusePollRecord(t, h)
+
+	first := waitOn(t, waiting[runOutcome]{what: "the first read of the comments to fail the run", run: run, ch: runInBackground(engine, testItem)})
+	require.Error(t, first.err, "the store refused the record of the read")
+	assert.Equal(t, []int64{start.Add(time.Hour).UnixMilli()}, recordedWaitDeadlines(t, engine), "the first run recorded a deadline of one hour from the clock of the test")
+
+	allowPollRecord(t, h)
+	clk.advance(30 * time.Minute)
+
+	// The comment is written before the resume, so a resume that reads the mark of the wait again sees it at or below the mark, and counts nothing.
+	// Such a run polls on, and neither ends nor parks. The wait therefore ends at once when the recorded mark of the wait changes.
+	markBefore := stepOutputOf(t, engine, waitMarkStep)
+	require.NotEmpty(t, markBefore, "the first run recorded the mark of the wait")
+
+	h.forge.say(7, "ana", "go on")
+
+	handle := resumeRun(t, engine, client)
+	got := make(chan runOutcome, 1)
+
+	go func() {
+		result, resultErr := handle.GetResult(dbos.WithHandlePollingInterval(storePoll))
+		got <- runOutcome{result: result, err: resultErr}
+	}()
+
+	ended := waitOn(t, waiting[runOutcome]{what: "the resumed run to end, or its mark to change", run: run, ch: got, read: func() (runOutcome, bool, error) {
+		mark := stepOutputOf(t, engine, waitMarkStep)
+
+		return runOutcome{}, mark != "" && mark != markBefore, nil
+	}})
+
+	require.Equal(t, markBefore, stepOutputOf(t, engine, waitMarkStep), "the resumed wait keeps the mark that it recorded, so the comment written after the mark counts")
+	require.NoError(t, ended.err, "the comment reaches the resumed wait before its fresh deadline")
+	require.Len(t, h.agents.seen(), 1, "the steps before the wait keep their results")
+	assert.Equal(t, []int64{start.Add(90 * time.Minute).UnixMilli()}, recordedWaitDeadlines(t, engine), "the resumed wait recorded a fresh deadline of one hour from the clock at the resume")
+}
+
+func TestWait_AStallNamesTheDeadlineOfTheRunAndTheDeadlineThatTheWaitExpects(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.flowIs(t, "def main(item):\n    wait(name = \"ask\", question = \"What now?\", timeout = \"1h\")\n")
+	engine := h.engine(t)
+	client := h.client(t, testVersion)
+	done := runInBackground(engine, testItem)
+
+	bound := time.Now()
+
+	var parked string
+
+	// No run is watched: the run parks on purpose, and the stall check would fail the wait for the park that the test reads.
+	waitOn(t, waiting[struct{}]{what: "the run to park in its receive window", read: func() (struct{}, bool, error) {
+		parked = runOfClient(t, client).parked(bound)
+
+		return struct{}{}, parked != "", nil
+	}})
+
+	steps, err := dbos.GetWorkflowSteps(engine.ctx, testRun, dbos.WithStepsLoadOutput(true))
+	require.NoError(t, err)
+
+	wake, ok := windowEnd(steps[len(steps)-1].Output)
+	require.True(t, ok, "the last step of the parked run is its receive window")
+
+	assert.Contains(t, parked, "until "+wake.Format(time.RFC3339), "the message names the deadline that the run holds")
+	assert.Contains(t, parked, "the bound "+bound.Format(time.RFC3339)+" of the wait", "the message names the deadline that the wait expects")
+
+	require.NoError(t, client.Reply(testItem, Reply{Text: "go on"}))
+	require.NoError(t, waitOn(t, waiting[runOutcome]{what: "the run to end with the answer", run: runOfClient(t, client), ch: done}).err)
 }
 
 // dropTimedOutFromTheRecord rewrites the stored wait step as a build before timed_out recorded it.

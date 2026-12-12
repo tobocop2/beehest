@@ -15,22 +15,22 @@ import (
 	"github.com/tobocop2/beehest/internal/sandbox/bubblewrap"
 )
 
-func TestArgs_APlanThatClosesTheNetworkGetsANewNetworkSpaceAndAPlanThatDoesNotGetsNone(t *testing.T) {
+func TestRun_APlanThatClosesTheNetworkGetsANewNetworkSpaceAndAPlanThatDoesNotGetsNone(t *testing.T) {
 	t.Parallel()
 
-	closed := bubblewrap.Args(sandbox.Plan{CloseNetwork: true})
-	assert.Equal(t, []string{"--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--unshare-net"}, closed)
-	assert.NotContains(t, bubblewrap.Args(sandbox.Plan{Network: false}), "--unshare-net", "a plan with no network but no CloseNetwork is the outer layer of a CLI, which keeps the network")
+	closed := optionsOf(t, sandbox.Plan{CloseNetwork: true})
+	assert.Equal(t, append(emptyOptions(), "--unshare-net"), closed)
+	assert.NotContains(t, optionsOf(t, sandbox.Plan{Network: false}), "--unshare-net", "a plan with no network but no CloseNetwork is the outer layer of a CLI, which keeps the network")
 }
 
-func TestArgs_TheKeychainFieldOfAPlanChangesNothing(t *testing.T) {
+func TestRun_TheKeychainFieldOfAPlanChangesNothing(t *testing.T) {
 	t.Parallel()
 
 	plan := sandbox.Plan{Write: []string{"/w"}, CloseNetwork: true}
 	withKeychain := plan
 	withKeychain.Keychain = true
 
-	assert.Equal(t, bubblewrap.Args(plan), bubblewrap.Args(withKeychain), "bubblewrap has no Keychain service to open")
+	assert.Equal(t, optionsOf(t, plan), optionsOf(t, withKeychain), "bubblewrap has no Keychain service to open")
 }
 
 // listener returns a local listener and the channel that gets one value for each connection that it accepts.

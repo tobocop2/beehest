@@ -37,6 +37,19 @@ func TestRetry_ReadsTheRetriesAndTheBackoffOfACall(t *testing.T) {
 	}
 }
 
+func TestRetry_TenRetriesAreAcceptedAndElevenAreRefused(t *testing.T) {
+	t.Parallel()
+
+	got, err := workflow.Retry(10, "")
+
+	require.NoError(t, err)
+	assert.Equal(t, workflow.RetryPolicy{Retries: 10}, got)
+
+	_, err = workflow.Retry(11, "")
+
+	require.ErrorContains(t, err, "retries is 11. Use a whole number from 0 to 10")
+}
+
 func TestRetry_RefusesAPolicyThatTheRunCannotApply(t *testing.T) {
 	t.Parallel()
 

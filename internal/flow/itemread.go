@@ -56,7 +56,7 @@ func (s *script) readItem(ctx context.Context, of string) (map[string]any, error
 	id := s.in.Item
 
 	// A round item has no tracker issue, so it has no fields, no comments and no parent to find.
-	if model.ItemKind(id) == model.KindRound {
+	if model.IsRoundItem(id) {
 		return readOutputs(nil, false), nil
 	}
 

@@ -1,0 +1,181 @@
+//go:build linux
+
+package agent_test
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/agent/claude"
+	"github.com/tobocop2/beehest/internal/exectest"
+)
+
+// scopeUnit is the scope name that the tests give to a run.
+const scopeUnit = "p2e-agent-scope"
+
+// installScope puts a fake systemd-run and a fake systemctl in the folder of the fake agent, which install put first on PATH. systemd-run logs its arguments
+// to run.log and runs the command after "--"; systemctl logs its arguments to ctl.log.
+func installScope(t *testing.T, records string) {
+	t.Helper()
+
+	run := "#!/bin/sh\necho \"$@\" >> \"$(dirname \"$0\")/run.log\"\nwhile [ \"$1\" != \"--\" ]; do shift; done\nshift\nexec \"$@\"\n"
+	ctl := "#!/bin/sh\necho \"$@\" >> \"$(dirname \"$0\")/ctl.log\"\n"
+
+	require.NoError(t, exectest.Write(filepath.Join(records, "systemd-run"), run))
+	require.NoError(t, exectest.Write(filepath.Join(records, "systemctl"), ctl))
+}
+
+// callsOf returns the calls that a fake of installScope logged to the file name, or none when it never ran.
+func callsOf(t *testing.T, records, name string) []string {
+	t.Helper()
+
+	data, err := os.ReadFile(filepath.Join(records, name)) //nolint:gosec // a path inside the test folder
+	if os.IsNotExist(err) {
+		return nil
+	}
+
+	require.NoError(t, err)
+
+	return strings.Split(strings.TrimSpace(string(data)), "\n")
+}
+
+// stopCall is the call that stops the scope of unit.
+func stopCall(unit string) string {
+	return "--user kill --kill-whom=all --signal=SIGKILL " + unit + ".scope"
+}
+
+// scoped is a fixture whose run has a scope and fake systemd programs.
+func scoped(t *testing.T, mode string) *fixture {
+	t.Helper()
+
+	f := newFixture(t, "claude", claude.Name, mode)
+	installScope(t, f.records)
+	f.spec.Scope = scopeUnit
+
+	return f
+}
+
+func TestRun_AReapedRunStopsItsScopeAfterTheCliExits(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f := scoped(t, "")
+
+	got := agent.Runner{}.Run(context.Background(), f.spec)
+
+	assert.Equal(t, agent.Result{Outcome: agent.OutcomeExited}, got)
+
+	started := callsOf(t, f.records, "run.log")
+	require.Len(t, started, 2, "a probe, then the scope of the CLI")
+	assert.Contains(t, started[1], "--unit="+scopeUnit+" ", "the CLI started in the scope")
+	assert.Contains(t, started[1], filepath.Join(f.records, "claude"))
+	assert.Equal(t, "do the step", record(t, f.records, "stdin"), "the prompt reached the CLI through the scope")
+	assert.Equal(t, []string{stopCall(scopeUnit)}, callsOf(t, f.records, "ctl.log"), "the run stopped the scope after the CLI exited")
+}
+
+func TestRun_AReapedRunStopsItsScopeOnCancel(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f := scoped(t, "holdgrand")
+	ctx, cancel := context.WithCancel(context.Background())
+
+	go func() {
+		for !fileExists(filepath.Join(f.records, "grandchild")) {
+			time.Sleep(20 * time.Millisecond)
+		}
+
+		cancel()
+	}()
+
+	got := agent.Runner{}.Run(ctx, f.spec)
+
+	assert.Equal(t, agent.OutcomeCancelled, got.Outcome)
+	assert.Equal(t, []string{stopCall(scopeUnit)}, callsOf(t, f.records, "ctl.log"), "a canceled run still stops its scope")
+}
+
+func TestRun_AReapedRunStopsItsScopeOnIdleTimeout(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f := scoped(t, "silent")
+	f.spec.IdleTimeout = 7 * time.Second
+	clock := &fakeClock{}
+
+	go func() {
+		for !fileExists(filepath.Join(f.records, "args")) { // the agent is running
+			time.Sleep(10 * time.Millisecond)
+		}
+
+		clock.fireNow()
+	}()
+
+	got := agent.Runner{AfterFunc: clock.AfterFunc}.Run(context.Background(), f.spec)
+
+	assert.Equal(t, agent.OutcomeIdle, got.Outcome)
+	assert.Equal(t, []string{stopCall(scopeUnit)}, callsOf(t, f.records, "ctl.log"), "an idle run stops its scope")
+}
+
+func TestRun_AScopeThatCannotStartDoesNotStartTheRun(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f := scoped(t, "")
+	require.NoError(t, exectest.Write(filepath.Join(f.records, "systemd-run"), "#!/bin/sh\necho 'Failed to connect to bus: No medium found' >&2\nexit 1\n"))
+
+	var pids []int
+
+	f.spec.OnStart = func(pid int) { pids = append(pids, pid) }
+
+	got := agent.Runner{}.Run(context.Background(), f.spec)
+
+	assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
+	assert.Contains(t, got.Note, "the step needs a systemd user scope")
+	assert.Contains(t, got.Note, "agents.reap_leftovers = False")
+	assert.NoFileExists(t, filepath.Join(f.records, "args"), "the CLI did not run")
+	assert.Empty(t, pids, "no process started")
+	assert.NoFileExists(t, filepath.Join(f.records, "ctl.log"), "a scope that never started has nothing to stop")
+}
+
+func TestRun_AnEmptyScopeStartsNoScope(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f := scoped(t, "")
+	f.spec.Scope = ""
+
+	got := agent.Runner{}.Run(context.Background(), f.spec)
+
+	assert.Equal(t, agent.Result{Outcome: agent.OutcomeExited}, got)
+	assert.FileExists(t, filepath.Join(f.records, "args"), "the CLI ran")
+	assert.NoFileExists(t, filepath.Join(f.records, "run.log"), "no scope started")
+	assert.NoFileExists(t, filepath.Join(f.records, "ctl.log"), "no scope stopped")
+}
+
+func TestRun_AFailedScopeStopIsNamedInTheNote(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f := scoped(t, "fail")
+	require.NoError(t, exectest.Write(filepath.Join(f.records, "systemctl"), "#!/bin/sh\necho 'Failed to kill: Access denied' >&2\nexit 1\n"))
+
+	got := agent.Runner{}.Run(context.Background(), f.spec)
+
+	assert.Equal(t, agent.OutcomeExited, got.Outcome, "a stop that failed does not change the outcome")
+	assert.Equal(t, 7, got.ExitCode, "or the exit code of the CLI")
+	assert.Contains(t, got.Note, "the scope of the run did not stop, so a process of the run may still run")
+	assert.Contains(t, got.Note, "Access denied")
+}
+
+func TestRun_AScopeThatIsNotLoadedAfterTheRunIsNoFailure(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f := scoped(t, "")
+	require.NoError(t, exectest.Write(filepath.Join(f.records, "systemctl"), "#!/bin/sh\necho 'Failed to kill unit: Unit x.scope not loaded.' >&2\nexit 1\n"))
+
+	got := agent.Runner{}.Run(context.Background(), f.spec)
+
+	assert.Equal(t, agent.Result{Outcome: agent.OutcomeExited}, got, "the scope ended with the CLI, so there is nothing to report")
+}
+
+func TestRun_AConfinedRunGivesTheEnforcerItsScope(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, enforcer := confined(t, "chatter")
+	installScope(t, f.records)
+	f.spec.Scope = scopeUnit
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	require.Len(t, enforcer.calls, 1, "the step")
+	assert.Equal(t, scopeUnit, enforcer.calls[0].Scope, "the enforcer of the step starts its child in the scope of the run")
+	assert.Equal(t, []string{stopCall(scopeUnit)}, callsOf(t, f.records, "ctl.log"), "the run stops the scope after the CLI exits")
+	assert.NoFileExists(t, filepath.Join(f.records, "run.log"), "the starter of the run did not scope the command itself: the enforcer does")
+}

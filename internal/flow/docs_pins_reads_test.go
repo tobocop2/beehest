@@ -1,0 +1,101 @@
+package flow
+
+// readPins pins the sentences of the help texts of the calls that read the forge or the tracker and of the calls that write to a pull request or an issue.
+func readPins() []docPin {
+	const (
+		unknownLabel = "TestAddLabels_AnUnknownLabelIsRefusedBeforeAnyPost"
+		noLabelMade  = "TestAddLabels_AnUnknownLabelIsRefusedAndMakesNoLabel"
+		labelRefused = "TestPullsTag_ALabelThatTheRepositoryLacksIsRefusedAndWritesNothing"
+		stoneRefused = "TestPullsTag_AMilestoneThatTheRepositoryLacksIsRefusedAndWritesNothing"
+		engineRow    = "TestPRChecks_ACheckRunWithAnEngineNameIsNeverTheEnginesOwnWhateverTheWriterPosted"
+		moved        = "TestPullsEdit_ATextThatMovedIsRefusedBeforeAnyWrite"
+		raised       = "TestPREdit_AForgeThatRefusesTheAuthorStopsTheStepAndRecordsNoOldText"
+	)
+
+	return []docPin{
+		{"builtin base_tip", "A tip with no commit ends the step.", []string{"TestBaseTip_ATipWithNoCommitIsAFailedRead"}},
+		{"builtin hand_off", "Only merged, rejected and moved hold data.", []string{"TestHandOff_OnlyMergedRejectedAndMovedHoldDataAndEveryOtherFieldIsEmpty"}},
+		{"builtin issue_assignees", "An issue that nobody holds gives an empty list, and a read that fails ends the run.", []string{
+			"TestIssueAssignees_ReturnsTheLoginsThatHoldTheIssue", "TestIssueAssignees_AFailedReadNamesTheIssueAndAnIssueBelowOneIsRefused",
+		}},
+		{"builtin issue_edit", "A label or a milestone that the repository lacks is refused, and no label is made.", []string{labelRefused, stoneRefused, unknownLabel, noLabelMade}},
+		{"keyword issue_edit.add", "A name that the repository has no label of is refused.", []string{labelRefused, unknownLabel}},
+		{"keyword issue_edit.milestone", "A title that no milestone of the repository has is refused.", []string{stoneRefused, "TestSetMilestone_ATitleThatNoMilestoneHasIsRefusedAndWritesNothing"}},
+		{"keyword issue_edit.failure", `"raise" ends the run when the edit fails.`, []string{"TestIssueEdit_FailureReturnKeepsTheRedactedCauseAndFailureRaiseEndsTheRun"}},
+		{"builtin landing_proof", "Check on the forge that each landed member is on the base, and return unproven, the members that the forge cannot show there, each with item and reason.", []string{
+			"TestLandingProof_ListsTheMembersItCannotFindOnTheBase", "TestProve_AMemberWhoseHeadIsNotOnTheBaseAndNotOnTheVehicleIsUnprovenAndNeverLanded",
+		}},
+		{"builtin merge", "With a gate that this run recorded, it merges only the union that the gate judged.", []string{
+			"TestMerge_AMemberWithAPassedGateOfThisRunMergesAndGetsItsStatuses", "TestMerge_AGateOfThisRunOnAnotherTreeThanTheFoldPostsNoStatusAndMergesNothing",
+		}},
+		{"keyword merge.hold", "A member with this label is refused.", []string{"TestScript_M31_AHeldPullRequestIsNotMergedAndTheStepSaysWhy", "TestMerge_ARefusalInsideTheUnionStopsTheLoopAndReturnsTheRest"}},
+		{"builtin pr_checks", "The call reads once and never waits.", []string{
+			"TestPRChecks_ReadsTheChecksOfThePullRequestOfTheItemAndFoldsThemToAState", "TestPRChecks_AWaitLoopOfReadAndSleepStopsAtTheFirstAnswerThatIsNotPending",
+		}},
+		{"builtin pr_checks", "A row is the engine's own only when it is a bare commit status with an engine name that the account of the writer role posted.", []string{
+			engineRow, "TestPRChecks_AnEngineNamedRowWithALinkAndNoWorkflowIsNeverTheEnginesOwn", "TestPRChecks_AnEngineNamedRowWithAWorkflowAndNoLinkIsNeverTheEnginesOwn",
+			"TestPRChecks_ARowWithAnEngineNameFromAnotherPosterCountsLikeAnyCheck",
+		}},
+		{"builtin pr_checks", "A check run, which names a workflow or a link, never is, whatever its name, and a row with that name from another account counts like any check.", []string{
+			engineRow, "TestPRChecks_ARowWithAnEngineNameFromAnotherPosterCountsLikeAnyCheck",
+		}},
+		{"keyword pr_checks.require", "the names of the checks that must be present.", []string{"TestPRChecks_ARequiredNameThatNoCheckHasIsMissingAndLeavesTheStatePending"}},
+		{"builtin pr_edit", "A text that is the same on the forge writes nothing, and an expected text that the forge no longer has is refused.", []string{
+			"TestPREdit_TheTextThatIsOnThePullRequestAlreadyWritesNothingAndGivesChangedFalse", "TestPREdit_ATextThatChangedSinceTheRunReadItIsRefusedAndWritesNothing", moved,
+		}},
+		{"builtin pr_edit", "A pull request of another account is refused.", []string{"TestPullsEdit_APullRequestOfAnotherAuthorIsRefusedAndWritesNothing", raised}},
+		{"keyword pr_edit.expect_title", "The call is refused when the title on the forge is neither this text nor the new title.", []string{moved, "TestPullsEdit_AnExpectedTextIsAcceptedWhenThePullRequestHasTheNewTextAlready"}},
+		{"keyword pr_edit.expect_body", "The call is refused when the body on the forge is neither this text nor the new body.", []string{moved, "TestPullsEdit_AnExpectedTextIsAcceptedWhenThePullRequestHasTheNewTextAlready"}},
+		{"keyword pr_edit.failure", `"raise" ends the run when the edit fails.`, []string{raised}},
+		{"builtin pr_open", "A pull request that is open on the branch of the item is not written again.", []string{"TestPullsOpen_AnOpenPullRequestIsNotWrittenWhateverItsBodyHolds"}},
+		{"keyword pr_open.parent", "A parent with no pull request fails the call.", []string{"TestPullsOpen_AParentThatMergedOrHasNoPullRequest"}},
+		{"builtin pr_state", "A read that fails ends the run.", []string{"TestPRState_AReadThatFailsEndsTheStepWithAnError"}},
+		{"builtin pr_take", "Return code, lines and pr, and a refusal ends the item.", []string{
+			"TestPRTakeStep_TheStepPicksTheModeAndTheHoursBecomeDurations", "TestPRTakeStep_TheResultHoldsTheLinesAndThePullRequestOfTheCall", "TestPRTakeStep_ARefusalOfTheTakeEndsTheItemWithItsLines",
+		}},
+		{"keyword pr_comment.failure", `"raise" ends the run when the post fails.`, []string{"TestPRWrite_ACommentThatFailsWithTheDefaultFailureEndsTheRun"}},
+		{"keyword pr_review.failure", `"raise" ends the run when the post fails.`, []string{"TestPRReview_ARefusedReviewWithTheDefaultFailureEndsTheRun"}},
+		{"keyword pr_thread_resolve.failure", `"raise" ends the run when the resolve fails.`, []string{"TestPRThreadResolve_AFailedResolveStopsTheStep"}},
+		{"builtin preflight", "A stop that it finds also ends the item with that code.", []string{"TestPreflight_AStopOfAStepWithNoNameIsReportedAsPreflight"}},
+		{"keyword preflight.head", "A pull request with another head stops with head moved.", []string{"TestCheck_EachStopHasItsCodeAndRecovery"}},
+		{"keyword preflight.head", "An empty value checks nothing, and a value of another length is refused.", []string{
+			"TestCheck_AShortOrLongSHAIsRefusedRatherThanCompared", "TestCheck_AnUnchangedPullRequestReportsOK", "TestPreflight_ALeftOutKeywordChecksNothingOfThatKind",
+		}},
+		{"keyword preflight.base", "A pull request that targets another branch stops with base changed.", []string{"TestCheck_EachStopHasItsCodeAndRecovery"}},
+		{"keyword push.expect", "the commit that the branch must hold now.", []string{
+			"TestPusher_PushToABranchThatMovedIsRefusedAndNamesTheBranch", "TestPush_TheEnginePushesTheHeadToTheBranchWithALease",
+		}},
+		{"keyword push.expect", "No value allows a new branch or a fast forward only.", []string{
+			"TestPusher_PushLandsTheHeadOfTheLaneOnTheBranchOfTheRemoteWithAndWithoutALease", "TestPulls_PushWithNoLeaseTakesAFastForwardAndRefusesABranchThatMovedAway",
+		}},
+		{"keyword command.failure", `"raise" ends the run on an error of the step.`, []string{"TestCommandFailure_TheDefaultRaisesAndEndsTheRun"}},
+		{"keyword gate.head", "A gate of a newer head stops this gate.", []string{
+			"TestSuperseded_AGateThatRunsForAnOldHeadStopsWhenTheGateOfTheNewHeadIsQueued", "TestSuperseded_AGateThatWaitsInTheQueueForAnOldHeadNeverStarts",
+		}},
+		{"builtin round_cut", "Return lines, and a refusal ends the item.", []string{
+			"TestRoundCutStep_TakesTheRomanNumeralOfTheNewBaseAfterItsLastDash", "TestRoundCutStep_ARefusedCutEndsTheItemWithTheLinesOfTheRefusal",
+		}},
+		{"keyword round_cut.pr", "It is above 0, and the cut is refused until it is merged.", []string{
+			"TestRoundSteps_AnArgumentThatTheToolRefusedIsRefusedBeforeAnyWriteAndNamesTheArgument", "TestRun_AnIntegrationPullRequestThatIsNotMergedRefusesBeforeAnythingChanges",
+		}},
+		{"keyword round_land.head", "The landing merges only this head.", []string{
+			"TestLand_MergesThePinnedHeadWhenTheBaseTipIsTheRecordedOne", "TestLand_AMovedHeadIsHeadMovedAndWritesNothing", "TestMergePR_MergesOnlyTheGatedHead",
+		}},
+		{"builtin round_pass", "It runs only in a round item.", []string{"TestRoundPass_TheBuiltinsRefuseAnItemThatIsNoRoundAndASecondNextPass"}},
+		{"builtin stream", "The call waits up to the timeout for a new entry.", []string{"TestAcceptance853_WithNoNewEntryTheStepWaitsTheTimeoutAndReturnsNothingWhileTheChildWorks"}},
+		{"keyword item_create.operator", "true marks the item as one that only the operator resolves.", []string{
+			"TestExampleFiling_AParkedFindingIsFiledOnceWithTheKeyOfItsIdTheTemplateHowItWasFoundAndNoAssignee", "TestCreate_FilesTheOperatorFlagAsTheOperatorLabelBesideTheSeverity",
+		}},
+		{"keyword item_create.operator", "A tracker with no labels refuses it.", []string{"TestOperator_TheLocalStoreRefusesItPlainly"}},
+		{"keyword item_create.shared", "true uses the key as it is, so every run of this engine that gives the same key gets the same item.", []string{"TestItemWrite_ASharedKeyIsTheKeyOfTheCallInEveryRun"}},
+		{"keyword item_list.label", "the label that an item must carry.", []string{"TestItemList_ReturnsTheItemsOfTheLabelAsOneRecordedStep"}},
+		{"keyword agent.pin", "The step starts only when the head of the work tree equals it.", []string{"TestAgentStep_APinThatIsNotTheFolderHeadIsRefusedWithBothCommits"}},
+		{"keyword agent.edits", "False makes the step read-only.", []string{
+			"TestAgentStep_EditsFalseGoesToTheAgentRequestAndTheDefaultAllowsEdits", "TestRunner_AStepWithNoEditsStartsWithTheNoEditArgumentsAndVariables", "TestAgentStep_AReadOnlyCallThatChangedATrackedFileHasAViolation",
+		}},
+		{"keyword agent.label", "It never changes what the step does.", []string{"TestAgentStep_ALabelChangesNoFieldOfTheRequestOfTheAgent", "TestAgent_AReadOnlyStepRunsOnTheReviewQueue"}},
+		{"keyword agent.max_context_percent", "the share of the context window from 0 to 100 at which the step stops.", []string{
+			"TestRunner_AContextFigureExactlyAtTheLimitStopsTheRun", "TestAgentStep_AContextLimitThatTheRunComputesOutsideZeroToOneHundredIsRefusedBeforeTheAgentStarts",
+		}},
+	}
+}

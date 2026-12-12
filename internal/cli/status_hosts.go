@@ -1,0 +1,75 @@
+package cli
+
+import (
+	"cmp"
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/tobocop2/beehest/internal/host"
+)
+
+const (
+	// underusedText is the text that stands for the verdict underused: it tells the owner what to change.
+	underusedText = "underused: jobs wait and the load is low; raise slots"
+	// gibShift turns a count of bytes into a count of GiB.
+	gibShift = 30
+	// hostColumns separates the columns of a host line.
+	hostColumns = "  "
+)
+
+// printHosts writes the hosts section: one line for each host, then one line for each job that holds a slot. It writes nothing when no project declares a host.
+func printHosts(stdout io.Writer, hosts []host.Reading) {
+	if len(hosts) == 0 {
+		return
+	}
+
+	// A failed write to stdout has no recovery.
+	_, _ = fmt.Fprintln(stdout, "\nhosts")
+
+	for _, reading := range hosts {
+		_, _ = fmt.Fprintln(stdout, hostLine(reading))
+
+		if reading.Figures == nil {
+			continue
+		}
+
+		for _, use := range reading.Slots {
+			for _, job := range use.Jobs {
+				_, _ = fmt.Fprintf(stdout, "  %s%s%s\n", use.Class, hostColumns, job)
+			}
+		}
+	}
+}
+
+// hostLine is the line of one host: its name, provider and verdict, then its figures. A host that did not answer shows why, and a host with no reading shows no more.
+func hostLine(reading host.Reading) string {
+	verdict := string(reading.Verdict)
+	if reading.Verdict == host.VerdictUnderused {
+		verdict = underusedText
+	}
+
+	columns := []string{reading.Name, string(reading.Provider), verdict}
+
+	switch {
+	case reading.Verdict == host.VerdictNotApplicable:
+		// A provider with no reading owns its slots, so the line ends at the verdict.
+	case reading.Figures == nil:
+		columns = append(columns, cmp.Or(reading.Error, "the host is "+reading.State))
+	default:
+		columns = append(columns, figureColumns(reading.Figures)...)
+	}
+
+	return strings.Join(columns, hostColumns)
+}
+
+// figureColumns lists the columns of an answered read: the load, the slot use of each class, the waiting jobs and the free disk.
+func figureColumns(figures *host.Figures) []string {
+	columns := []string{fmt.Sprintf("load %.2f %.2f %.2f on %d cores", figures.Load.One, figures.Load.Five, figures.Load.Fifteen, figures.Cores)}
+
+	for _, use := range figures.Slots {
+		columns = append(columns, fmt.Sprintf("%s %d/%d", use.Class, use.Taken, use.Cap))
+	}
+
+	return append(columns, fmt.Sprintf("waiting %d", figures.Waiting), fmt.Sprintf("disk %dG free", figures.DiskFreeBytes>>gibShift))
+}

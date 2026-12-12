@@ -20,6 +20,12 @@ var ErrNoCloneToPush = errors.New("the project has no clone to push from")
 // ownerOnly is the mode of the folder of the push repositories.
 const ownerOnly = 0o700
 
+// headRefPrefix and tagRefPrefix start the name of a branch and of a tag.
+const (
+	headRefPrefix = "refs/heads/"
+	tagRefPrefix  = "refs/tags/"
+)
+
 // NoPromptEnv is the git setting that fails a call that would ask for a password.
 const NoPromptEnv = "GIT_TERMINAL_PROMPT=0"
 
@@ -34,23 +40,52 @@ type Pusher struct {
 
 // Push pushes head to branch on the remote of the project, from the engine process. The head is first copied from the clone into the push repository of the project, which only the engine writes, by git upload-pack under the sandbox enforcer of the project with read on the clone folder and the system folders. The push then runs in that repository, with the hooks off, to the address that the engine read from the project file or the forge, never a remote name. With expect, the push carries a lease on the branch; with no expect, git takes only a new branch or a fast forward. Git checks no lease when the branch is already at head and exits 0, so a replay after the push landed passes. A project with no source and no forge is an error: such a project pushes nothing.
 func (p Pusher) Push(ctx context.Context, project, item, branch, head, expect string) error {
+	return p.push(ctx, project, item, head, refPush{
+		noun:  "the branch " + branch,
+		hint:  "Read the branch on the remote: a branch that moved since the last push of the run stops the item",
+		stage: func(ctx context.Context) (string, error) { return p.CopyHead(ctx, project, item, branch, head) },
+		args:  func(remote string) []string { return PushArgs(remote, branch, head, expect) },
+	})
+}
+
+// PushTag pushes head to the lightweight tag on the remote of the project, from the engine process, by the path of Push: the copy of the head, the allow list of the push repository and the credential of the project. The push never forces: git refuses to move a tag, and takes a tag that is at head already with no error, so a replay after the push landed passes. A tag at another commit is an error and the tag on the remote stays.
+func (p Pusher) PushTag(ctx context.Context, project, item, tag, head string) error {
+	return p.push(ctx, project, item, head, refPush{
+		noun: "the tag " + tag,
+		hint: "A tag never moves: push another tag",
+		stage: func(ctx context.Context) (string, error) {
+			return p.copyRef(ctx, project, item, tagRefPrefix+tag, head)
+		},
+		args: func(remote string) []string { return PushTagArgs(remote, tag, head) },
+	})
+}
+
+// refPush is one push of a head to a ref of the remote: noun names the ref in an error, hint tells the reader what to do after a refusal, stage puts the head in the push repository and returns it, and args returns the git arguments of the push to the address remote.
+type refPush struct {
+	noun  string
+	hint  string
+	stage func(ctx context.Context) (dir string, err error)
+	args  func(remote string) []string
+}
+
+// push copies head into the push repository of the project and runs the push that r describes from it.
+func (p Pusher) push(ctx context.Context, project, item, head string, r refPush) error {
 	remote, err := p.pushRemote(project)
 	if err != nil {
 		return err
 	}
 
-	dir, err := p.CopyHead(ctx, project, item, branch, head)
+	dir, err := r.stage(ctx)
 	if err != nil {
-		return fmt.Errorf("push %s to the branch %s for item %s: %w", head, branch, item, err)
+		return fmt.Errorf("push %s to %s for item %s: %w", head, r.noun, item, err)
 	}
 
-	out := p.pusher(project, dir, remote).Run(ctx, PushArgs(remote, branch, head, expect))
+	out := p.pusher(project, dir, remote).Run(ctx, r.args(remote))
 	if out.ExitCode == 0 {
 		return nil
 	}
 
-	return fmt.Errorf("push %s to the branch %s of %s for item %s: git exited with code %d: %s. Read the branch on the remote: a branch that moved since the last push of the run stops the item",
-		head, branch, remote, item, out.ExitCode, strings.TrimSpace(out.Stderr))
+	return fmt.Errorf("push %s to %s of %s for item %s: git exited with code %d: %s. %s", head, r.noun, remote, item, out.ExitCode, strings.TrimSpace(out.Stderr), r.hint)
 }
 
 // pusher returns the git runner that pushes from the push repository dir to the address remote: the writer of the project when it has credentials, else the runner of the owner.
@@ -91,6 +126,11 @@ func (p Pusher) pushRemote(project string) (string, error) {
 
 // CopyHead fetches head from the lane of the item onto refs/heads/branch of the push repository of the project, under the lock of the clone, and returns the repository. The repository is made on the first copy and kept, so a later copy fetches only the new objects.
 func (p Pusher) CopyHead(ctx context.Context, project, item, branch, head string) (string, error) {
+	return p.copyRef(ctx, project, item, headRefPrefix+branch, head)
+}
+
+// copyRef fetches head from the lane of the item onto ref of the push repository of the project, under the lock of the clone, and returns the repository.
+func (p Pusher) copyRef(ctx context.Context, project, item, ref, head string) (string, error) {
 	folder, program, err := p.CopySource(project, item)
 	if err != nil {
 		return "", err
@@ -98,7 +138,7 @@ func (p Pusher) CopyHead(ctx context.Context, project, item, branch, head string
 
 	root, dir := PushRepository(p.Clones.Repos, project)
 
-	err = p.Clones.Hold(ctx, project, func(string) error { return FetchHead(ctx, root, dir, folder, program, branch, head) })
+	err = p.Clones.Hold(ctx, project, func(string) error { return fetchRef(ctx, root, dir, folder, program, ref, head) })
 
 	return dir, err
 }
@@ -145,12 +185,17 @@ func OpenPushRepository(ctx context.Context, git proc.Runner, root, dir string) 
 
 // FetchHead opens the push repository dir in root and fetches head from the clone folder onto refs/heads/branch with program as git upload-pack.
 func FetchHead(ctx context.Context, root, dir, folder, program, branch, head string) error {
+	return fetchRef(ctx, root, dir, folder, program, headRefPrefix+branch, head)
+}
+
+// fetchRef opens the push repository dir in root and fetches head from the clone folder onto ref with program as git upload-pack. Git refuses a ref name that is not valid, so a name with a colon, two dots or a space writes no ref.
+func fetchRef(ctx context.Context, root, dir, folder, program, ref, head string) error {
 	git := PushLocal(dir)
 	if err := OpenPushRepository(ctx, git, root, dir); err != nil {
 		return err
 	}
 
-	out := git.Run(ctx, []string{"fetch", "-q", "--no-tags", "--no-write-fetch-head", "--upload-pack=" + program, folder, "+" + head + ":refs/heads/" + branch})
+	out := git.Run(ctx, []string{"fetch", "-q", "--no-tags", "--no-write-fetch-head", "--upload-pack=" + program, folder, "+" + head + ":" + ref})
 	if out.ExitCode != 0 {
 		return fmt.Errorf("copy %s from the clone: git exited with code %d: %s. The copy reads only the clone folder, so a head that needs an object from outside the clone, "+
 			"through a list of other object stores or a link, is refused", head, out.ExitCode, strings.TrimSpace(out.Stderr))
@@ -174,7 +219,7 @@ func PushLocal(dir string) gitexec.Runner {
 
 // PushArgs returns the git arguments that push head to the branch at remote: with --force-with-lease=<ref>:<expect> when expect is set, and as a plain push, which takes only a new branch or a fast forward, when it is empty.
 func PushArgs(remote, branch, head, expect string) []string {
-	ref := "refs/heads/" + branch
+	ref := headRefPrefix + branch
 
 	args := []string{"push", "--no-verify"}
 	if expect != "" {
@@ -182,6 +227,11 @@ func PushArgs(remote, branch, head, expect string) []string {
 	}
 
 	return append(args, remote, head+":"+ref)
+}
+
+// PushTagArgs returns the git arguments that push head to the tag at remote. They carry no force, no lease and no plus: git refuses a tag that holds another commit, and passes a tag that holds head.
+func PushTagArgs(remote, tag, head string) []string {
+	return []string{"push", "--no-verify", remote, head + ":" + tagRefPrefix + tag}
 }
 
 // InPush runs fn with the clone and the push repository of the project, under the lock of the clone.

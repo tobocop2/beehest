@@ -2,6 +2,7 @@ package slurm
 
 import (
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/tobocop2/beehest/internal/config"
@@ -20,6 +21,8 @@ const (
 	BlockCPUs       = "cpus"
 	BlockMemory     = "memory"
 	BlockScratch    = "scratch"
+	// BlockControlPersist is how long an idle ssh connection stays open for the next call. "0" opens one connection for each call.
+	BlockControlPersist = "control_persist"
 )
 
 // maxPort is the largest port number.
@@ -37,6 +40,7 @@ func Block() config.Block {
 		{Key: BlockCPUs, Kind: config.WholeArg, Optional: true},
 		{Key: BlockMemory, Optional: true},
 		{Key: BlockScratch, Optional: true},
+		{Key: BlockControlPersist, Optional: true},
 	}}
 }
 
@@ -51,6 +55,8 @@ type block struct {
 	workRoot   string
 	knownHosts string
 	resources  Resources
+	// controlPersist is the idle time of the shared ssh connection. A block that leaves out control_persist gets the default.
+	controlPersist time.Duration
 }
 
 // decodeBlock reads the slurm block once. A nil block gives every key empty. The link refuses an address, a user or a known_hosts value that ssh could read as an option.
@@ -62,17 +68,28 @@ func decodeBlock(from *model.Block) (block, error) {
 	settings.identity, _ = from.Text(BlockIdentity)
 	settings.workRoot, _ = from.Text(BlockWorkRoot)
 
-	var err error
-
-	if settings.knownHosts, err = decodeKnownHosts(from); err != nil {
-		return block{}, err
-	}
-
-	if settings.port, settings.resources, err = decodeNumbers(from); err != nil {
+	if err := settings.decodeConnection(from); err != nil {
 		return block{}, err
 	}
 
 	return settings, checkPath(from.At(), BlockIdentity, settings.identity)
+}
+
+// decodeConnection reads known_hosts, port, control_persist and the resources, the keys that need a check of their value.
+func (b *block) decodeConnection(from *model.Block) error {
+	var err error
+
+	if b.knownHosts, err = decodeKnownHosts(from); err != nil {
+		return err
+	}
+
+	if b.port, b.resources, err = decodeNumbers(from); err != nil {
+		return err
+	}
+
+	b.controlPersist, err = link.DecodeControlPersist(from, string(Name))
+
+	return err
 }
 
 // decodeNumbers reads the port and the resources, the keys that hold a number.

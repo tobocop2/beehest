@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/tobocop2/beehest/internal/model"
@@ -60,7 +61,9 @@ type Link struct {
 	target  string
 	ssh     proc.Runner
 	options []string // the ssh options of a machine link; empty for a link whose ssh config entry holds them
-	guarded bool     // the target follows a "--", so it cannot become an option
+	// control are the ssh options that share one connection between the calls. A host declared "none" never gets them: ssh takes the first value of an option, so they would beat the forced ones.
+	control []string
+	guarded bool // the target follows a "--", so it cannot become an option
 	// credentials is the declaration of the host. A host declared "none" gets the forced options on every call.
 	credentials model.HostCredentials
 }
@@ -70,10 +73,13 @@ var ErrConfig = errors.New("invalid ssh host setting")
 
 // Options is the block of a machine: the keys of the ssh or the slurm block. An empty field leaves the choice to the ssh config of the user.
 // Block is the name of the block, "ssh" or "slurm". It names the key in a refusal. At is the position of the block in the project file; a refusal shows it.
+// ControlPersist is the idle time of the shared ssh connection, and ControlDir the folder of its socket. Zero or empty turns the sharing off.
 type Options struct {
 	Block, At                           string
 	Address, User, Identity, KnownHosts string
 	Port                                int
+	ControlPersist                      time.Duration
+	ControlDir                          string
 }
 
 // Refusal returns an error that wraps ErrConfig. at is the position of the block in the project file, and a refusal shows it when it is not empty.
@@ -107,7 +113,12 @@ func ForMachine(target string, o Options, ssh proc.Runner) (*Link, error) {
 		return nil, err
 	}
 
-	return &Link{target: target, ssh: ssh, options: options, guarded: true}, nil
+	control, err := controlOptions(o)
+	if err != nil {
+		return nil, err
+	}
+
+	return &Link{target: target, ssh: ssh, options: options, control: control, guarded: true}, nil
 }
 
 // checkWords refuses a target, address or user that could become an ssh option, and a port or identity that ssh would read wrongly.
@@ -231,7 +242,16 @@ func (l *Link) head(extra []string) []string {
 		return append(optionWords(append([]string{"BatchMode=yes"}, extra...)), l.target)
 	}
 
-	return append(optionWords(append(slices.Clone(l.options), extra...)), "--", l.target)
+	return append(optionWords(slices.Concat(l.options, l.controlOptions(), extra)), "--", l.target)
+}
+
+// controlOptions returns the options that share a connection, and none for a host declared credentials = "none".
+func (l *Link) controlOptions() []string {
+	if l.credentials == model.HostCredentialsNone {
+		return nil
+	}
+
+	return l.control
 }
 
 // optionWords returns each option after its "-o".
