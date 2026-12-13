@@ -13,7 +13,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/agent/claude"
+	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/sandbox"
 	"github.com/tobocop2/beehest/internal/sandbox/bubblewrap"
 	"github.com/tobocop2/beehest/internal/sandbox/seatbelt"
@@ -60,7 +62,7 @@ func TestUsageReader_AReadWithAnOuterLayerStartsTheCLIUnderItWithTheLoginFolderA
 	assert.Equal(t, "/", outer.cmds[0].Dir)
 
 	plan := outer.plans[0]
-	assert.Equal(t, append(sandbox.SystemWrite(), runner.ConfigDir), plan.Write, "the devices and the login folder of the runner, no other path")
+	wantWrites(t, plan, runner, "the devices, the login folder of the runner and the temporary folder of the read, no other path")
 	assert.Contains(t, plan.Read, cli.dir, "the folder of the program is readable")
 	assert.False(t, plan.CloseNetwork, "the read keeps the network that the CLI needs to ask for the usage")
 	assert.Empty(t, plan.DenyRead)
@@ -151,7 +153,7 @@ func TestUsageReader_ASeatbeltReadGetsTheProxyWithTheHostsOfTheUsageAndTheKeycha
 	assert.True(t, plan.Keychain)
 	assert.True(t, plan.Network)
 	assert.Equal(t, []string{"api.anthropic.com", "platform.claude.com"}, plan.Domains)
-	assert.Equal(t, append(sandbox.SystemWrite(), runner.ConfigDir), plan.Write, "no Keychain folder is writable")
+	wantWrites(t, plan, runner, "no Keychain folder is writable")
 	assert.False(t, plan.CloseNetwork)
 	assert.Empty(t, plan.DenyRead)
 }
@@ -166,7 +168,18 @@ func TestUsageReader_ABubblewrapReadKeepsThePlanOfTheOuterLayerAsItWas(t *testin
 	usageOf(t, claude.UsageReader{Base: cli.base, Outer: outer}.Read(t.Context(), runner))
 
 	require.Len(t, outer.plans, 1)
-	assert.Equal(t, sandbox.Plan{Read: outer.plans[0].Read, Write: append(sandbox.SystemWrite(), runner.ConfigDir)}, outer.plans[0], "no network, no host, no Keychain")
+	wantWrites(t, outer.plans[0], runner, "the writable paths")
+	assert.Equal(t, sandbox.Plan{Read: outer.plans[0].Read, Write: outer.plans[0].Write}, outer.plans[0], "no network, no host, no Keychain")
+}
+
+// wantWrites asserts that the plan may write the devices, the login folder of the runner and one temporary folder in the folder of the usage reads, in that order.
+func wantWrites(t *testing.T, plan sandbox.Plan, runner model.Runner, why string) {
+	t.Helper()
+
+	want := append(sandbox.SystemWrite(), runner.ConfigDir)
+	require.Len(t, plan.Write, len(want)+1, why)
+	assert.Equal(t, want, plan.Write[:len(want)], why)
+	assert.Equal(t, agent.UsageTempRoot(""), filepath.Dir(plan.Write[len(want)]), "the temporary folder is one level under the folder of the usage reads of the user")
 }
 
 func TestAdapter_TheUsageReadOfAnAdapterUnderSeatbeltAsksForTheKeychainService(t *testing.T) {
