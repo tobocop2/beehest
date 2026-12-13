@@ -3,12 +3,16 @@ package flow
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
 	"github.com/tobocop2/beehest/internal/model"
 )
+
+// errForeignHost is returned when a run that holds a foreign item names a build host whose block is not credentials = "none".
+var errForeignHost = errors.New(`a run that holds a foreign item builds only on a build host with credentials = "none"`)
 
 // originStepName is the recorded step before the claim of every run: it reads who wrote the item and refuses a foreign item that the run may not hold.
 const originStepName = "origin"
@@ -20,14 +24,13 @@ const (
 )
 
 // origin runs the recorded step that refuses an item from another account before the claim, unless the run may hold one.
-func (e *Engine) origin(ctx dbos.Context, in ItemInput) error {
-	_, err := runStep(e, ctx, originStepName, func(c context.Context) (struct{}, error) {
+// It records and returns the cluster that a foreign run is pinned to, and empty for an own item.
+func (e *Engine) origin(ctx dbos.Context, in ItemInput) (string, error) {
+	return runStep(e, ctx, originStepName, func(c context.Context) (string, error) {
 		origin, err := e.readOrigin(c, in)
 
-		return struct{}{}, e.admit(c, in, startRefused, origin, err)
+		return e.admit(c, in, startRefused, origin, err)
 	})
-
-	return err
 }
 
 // readOrigin reads who wrote the item: its issue, which the reader finds when the tracker keeps its items as issues on the forge, and, for a project
@@ -57,19 +60,20 @@ func (e *Engine) issueAuthor(ctx context.Context, project, item string) (model.A
 }
 
 // admit refuses the item of the run when another account wrote its issue or its pull request, or when the read failed, unless the run
-// is in the sandbox on a build host declared credentials = "none" that passes its check.
-func (e *Engine) admit(ctx context.Context, in ItemInput, outcome string, origin model.Origin, read error) error {
+// is in the sandbox and the project declares a build host with credentials = "none" that passes its check.
+// An admitted foreign item gives the first such cluster of the project: the run builds there only. An own item gives empty.
+func (e *Engine) admit(ctx context.Context, in ItemInput, outcome string, origin model.Origin, read error) (string, error) {
 	from, foreign := foreignPart(origin, read)
 	if !foreign {
-		return nil
+		return "", nil
 	}
 
 	fix, allowed := e.mayHoldForeign(ctx, in)
 	if allowed {
-		return nil
+		return e.facts(in.Project).FreeHost(), nil
 	}
 
-	return fmt.Errorf(`item %s %s: %s. A foreign item runs only in the sandbox on a build host with credentials = "none". %s, then run beehest run %s`, in.Item, outcome, from, fix, in.Item)
+	return "", fmt.Errorf(`item %s %s: %s. A foreign item runs only in the sandbox on a build host with credentials = "none". %s, then run beehest run %s`, in.Item, outcome, from, fix, in.Item)
 }
 
 // foreignPart says which part of the item another account wrote. A failed read counts as foreign.
@@ -88,7 +92,7 @@ func foreignPart(origin model.Origin, read error) (string, bool) {
 	return "", false
 }
 
-// mayHoldForeign says whether the run may hold a foreign item: its mode is on and the build host is declared credentials = "none" and passes its check.
+// mayHoldForeign says whether the run may hold a foreign item: its mode is on and the project declares a build host with credentials = "none" that passes its check.
 // When it may not, the text says what to change.
 func (e *Engine) mayHoldForeign(ctx context.Context, in ItemInput) (string, bool) {
 	if in.Sandbox != model.SandboxOn {
@@ -133,12 +137,62 @@ func (s *script) owns(item string) (bool, error) {
 
 // admitOwn applies the rule of the start again to the pull request that a later read of the item of the run found, because a pull request can open
 // after the start. The check judges the pull request of that one read, which carries its author. A read that is not own passes.
-func (s *script) admitOwn(ctx context.Context, own bool, pull model.Authored) error {
+// It gives the cluster that an admitted foreign pull request pins the run to, for the record of the read, and empty otherwise.
+func (s *script) admitOwn(ctx context.Context, own bool, pull model.Authored) (string, error) {
 	if !own {
-		return nil
+		return "", nil
 	}
 
 	return s.e.admit(ctx, s.in, readRefused, model.Origin{Pull: pull}, nil)
+}
+
+// buildHostWord is the host keyword of a call that runs on the build host of the run.
+const buildHostWord = "build"
+
+// pinCall sends a command or gate call that names no host to the build host of a run that holds a foreign item, so no program runs in the folder
+// of the item on this machine. It says whether it did. A write step is refused instead (noForeignWrite): it runs under the credentials of the owner.
+func (s *script) pinCall(host *string) bool {
+	if *host != "" || s.foreignHost == "" {
+		return false
+	}
+
+	*host = buildHostWord
+
+	return true
+}
+
+// pinRefusal names the pin in the refusal of a call that pinCall sent to the build host, because the call itself names no host.
+func (s *script) pinRefusal(pinned bool, err error) error {
+	if !pinned || err == nil {
+		return err
+	}
+
+	return fmt.Errorf("a run that holds a foreign item runs a command or a gate with no host on its credential-free build host %s: %w", s.foreignHost, err)
+}
+
+// pinTo keeps the cluster that a recorded step pinned the run to. The first pin holds; an empty one changes nothing.
+func (s *script) pinTo(cluster string) {
+	s.foreignHost = cmp.Or(s.foreignHost, cluster)
+}
+
+// buildCluster is the cluster that a build step of the run names: the cluster of host_up, checked against the pin of a foreign run.
+func (s *script) buildCluster() (string, error) {
+	return s.pinned(s.hostChosen)
+}
+
+// pinned is the cluster that a foreign run uses for a build step that names cluster: its pin when cluster is empty, and cluster when its host block
+// is credentials = "none". Any other cluster is refused. A run of an own item uses cluster as it is.
+func (s *script) pinned(cluster string) (string, error) {
+	switch {
+	case s.foreignHost == "":
+		return cluster, nil
+	case cluster == "":
+		return s.foreignHost, nil
+	case s.e.facts(s.in.Project).IsFree(cluster):
+		return cluster, nil
+	}
+
+	return "", fmt.Errorf("%w: the build host %s is not declared credentials = \"none\". Name %s, or name no build host", errForeignHost, cluster, s.foreignHost)
 }
 
 // withholdForeign says whether a list read withholds the text of its foreign rows: at least one row is foreign, and the run may not hold foreign text.

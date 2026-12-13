@@ -26,6 +26,19 @@ func writeKey(run, step string) string {
 	return hex.EncodeToString(sum[:16])
 }
 
+// errForeignWrite is returned when a run that holds a foreign item reaches a write, with its read_back, or an undo. Each runs a program on this
+// machine under the credentials of the owner, so none can move to the credential-free cluster.
+var errForeignWrite = errors.New("a run that holds a foreign item runs no write, read_back or undo: each runs a program on this machine under the credentials of the owner")
+
+// noForeignWrite refuses a write, with its read_back, or an undo in a run that holds a foreign item, before any program starts. err is an earlier error of the call, which comes first.
+func (s *script) noForeignWrite(err error) error {
+	if err != nil || s.foreignHost == "" {
+		return err
+	}
+
+	return errForeignWrite
+}
+
 // undoStep is a write that finished and has an undo program. The undo runs as a recorded step if a later step of the run fails.
 type undoStep struct {
 	write   string
@@ -116,7 +129,7 @@ func sibling(write CommandRequest, keyword string, run starlark.Value) (CommandR
 // already done and does not run. A write that exits with zero and names an undo is undone, in reverse order, if a later step of the run fails.
 func (s *script) writeOutside(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
 	raw, err := writeCall(b, args, kwargs)
-	if err != nil {
+	if err = s.noForeignWrite(err); err != nil {
 		return nil, err
 	}
 
@@ -218,7 +231,12 @@ func (s *script) undoAll() (undone []string, err error) {
 }
 
 // undoOne runs one undo as a recorded step. An undo that exits with a code other than zero fails the step, and a replay reads the same failure.
+// In a run that holds a foreign item the undo is refused and runs nothing: an own write before a read that found a foreign pull request keeps its change.
 func (s *script) undoOne(undo undoStep) error {
+	if err := s.noForeignWrite(nil); err != nil {
+		return err
+	}
+
 	_, err := runStep(s.e, s.ctx, kindUndo+":"+undo.write, func(ctx context.Context) (map[string]any, error) {
 		out, err := s.e.deps.Commands.Run(ctx, undo.request)
 		if err != nil {

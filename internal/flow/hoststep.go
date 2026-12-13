@@ -35,7 +35,7 @@ type hostKeeper interface {
 	// Ready says whether cluster takes a new job now: it is up and its disk holds the floor of the project. A host that is absent, draining or under its floor gives false.
 	// A host that cannot be read gives the error. The engine reads it only to place a gate of a project that declares more than one host.
 	Ready(ctx context.Context, project, cluster string) (bool, error)
-	// CheckCredentials returns nil only when the project declares its build host credentials = "none" and every cluster passes the credential check.
+	// CheckCredentials returns nil only when the project declares a build host with credentials = "none" and each such cluster passes the credential check.
 	// It reads the declared host settings and connects to no host. The engine calls it only for a foreign item, before the claim and at a later read of its pull request.
 	CheckCredentials(ctx context.Context, project string) error
 }
@@ -49,9 +49,8 @@ var errNoHosts = &absentError{message: "this build cannot stop a host. Use a bui
 // The result is recorded, so a replay returns the first answer and launches nothing. A replay after a crash between the launch and the record
 // finds the host up and reports started false: that run then does not stop the host, and the idle watchdog deletes it.
 func (s *script) hostUp(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
-	var label, cluster string
-
-	if err := unpack(b, args, kwargs, map[string]any{nameKeyword: &label, hostKeyword: &cluster}); err != nil {
+	label, cluster, err := s.unpackHostUp(b, args, kwargs)
+	if err != nil {
 		return nil, err
 	}
 
@@ -67,6 +66,17 @@ func (s *script) hostUp(b *starlark.Builtin, args starlark.Tuple, kwargs []starl
 	}
 
 	return value, nil
+}
+
+// unpackHostUp reads the label and the cluster of a host_up call. A run that holds a foreign item gets its pin for no cluster, and a cluster with credentials is refused.
+func (s *script) unpackHostUp(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (label, cluster string, err error) {
+	if err = unpack(b, args, kwargs, map[string]any{nameKeyword: &label, hostKeyword: &cluster}); err != nil {
+		return "", "", err
+	}
+
+	cluster, err = s.pinned(cluster)
+
+	return label, cluster, err
 }
 
 // noteHost keeps what the run needs from the result of host_up: whether this run launched the host, and the cluster it chose.

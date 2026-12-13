@@ -674,17 +674,17 @@ type credentialCheck interface {
 	CheckCredentials(ctx context.Context) error
 }
 
-// checkHosts builds the host of each cluster that the project declares, and runs the credential check of each one for a host declared credentials = "none".
+// checkHosts builds the host of each cluster that has a host block, and runs the credential check of each one whose block is credentials = "none".
 func (a adapters) checkHosts(ctx context.Context, project model.Project) error {
-	for _, cluster := range project.DeclaredHosts() {
-		project.BuildHost = cluster
+	for _, cluster := range project.HostedClusters() {
+		on := project.On(cluster)
 
-		built, err := a.buildHost(project)
+		built, err := a.buildHost(on)
 		if err != nil {
 			return err
 		}
 
-		if err = checkCredentials(ctx, project, built); err != nil {
+		if err = checkCredentials(ctx, on, built); err != nil {
 			return err
 		}
 	}
@@ -872,10 +872,8 @@ func (a adapters) check(ctx context.Context, project model.Project) error {
 		return err
 	}
 
-	if project.Host != nil {
-		if err := a.checkHosts(ctx, project); err != nil {
-			return err
-		}
+	if err := a.checkHosts(ctx, project); err != nil {
+		return err
 	}
 
 	return a.checkTools(ctx, project)

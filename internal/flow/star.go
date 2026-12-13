@@ -28,7 +28,7 @@ const stepsVersion = "star30"
 // runStar runs `main(item)` of the workflow file of the run on one thread. The files are the bytes that the run pinned, or the bytes that the author adopted for it (pinOf).
 // Each builtin does its work in DBOS steps, so a replay of this function makes the same calls and gets the recorded results.
 // treeStart is the commit that the recorded step made the worktree of a round item at, and empty for any other item.
-func (e *Engine) runStar(ctx dbos.Context, in ItemInput, login, treeStart string) (ItemResult, error) {
+func (e *Engine) runStar(ctx dbos.Context, in ItemInput, opened opening, treeStart string) (ItemResult, error) {
 	sources, err := e.openPinned(ctx, &in)
 	if err != nil {
 		return ItemResult{}, err
@@ -43,7 +43,7 @@ func (e *Engine) runStar(ctx dbos.Context, in ItemInput, login, treeStart string
 		return ItemResult{}, fmt.Errorf("read the fields of item %s: %w", in.Item, err)
 	}
 
-	return e.playScript(&script{e: e, ctx: ctx, in: in, login: login, treeStart: treeStart, severity: severityOfItem(fields), counts: map[string]int{}}, sources, fields)
+	return e.playScript(&script{e: e, ctx: ctx, in: in, login: opened.login, foreignHost: opened.foreignHost, treeStart: treeStart, severity: severityOfItem(fields), counts: map[string]int{}}, sources, fields)
 }
 
 // openPinned opens the files that the run replays against and sets them as the pin of in. The run plays the pin in force from here on, so a child that spawn starts copies that pin, not the one of the input.

@@ -38,6 +38,57 @@ func (p Project) HostFor(cluster string) (string, error) {
 	return "", fmt.Errorf("%w %q for project %s: use one of %s", ErrUndeclaredHost, cluster, p.Name, strings.Join(declared, ", "))
 }
 
+// HostOf is the host block of a cluster: its own block when the project gives each cluster one, else the block that every cluster shares.
+// With blocks per cluster it is nil for "local" and for a cluster that the project does not declare. A shared block is given for any name,
+// so a caller checks the name first (HostFor).
+func (p Project) HostOf(cluster string) *HostConfig {
+	if p.ClusterHosts != nil {
+		return p.ClusterHosts[cluster]
+	}
+
+	return p.Host
+}
+
+// On is the project as a run on the cluster sees it: the cluster is its build host and the block of the cluster is its host block.
+func (p Project) On(cluster string) Project {
+	p.BuildHost, p.Host = cluster, p.HostOf(cluster)
+
+	return p
+}
+
+// HostedClusters is every declared cluster that has a host block, in the order of build_host.
+func (p Project) HostedClusters() []string {
+	return slices.DeleteFunc(slices.Clone(p.DeclaredHosts()), func(cluster string) bool { return p.HostOf(cluster) == nil })
+}
+
+// FreeHost is the first declared cluster whose host block is credentials = "none", or empty when the project declares none.
+func (p Project) FreeHost() string {
+	for _, cluster := range p.DeclaredHosts() {
+		if p.IsFree(cluster) {
+			return cluster
+		}
+	}
+
+	return ""
+}
+
+// IsFree says whether the host block of the cluster is credentials = "none".
+func (p Project) IsFree(cluster string) bool {
+	block := p.HostOf(cluster)
+
+	return block != nil && block.Credentials == HostCredentialsNone
+}
+
+// PlacedHosts is the clusters that a gate with no chosen cluster may be placed among: every declared cluster when they share one host block,
+// and none when each cluster has its own block.
+func (p Project) PlacedHosts() []string {
+	if p.ClusterHosts != nil {
+		return nil
+	}
+
+	return p.BuildHosts
+}
+
 // HostProvider names a build host adapter that a project selects. The package of each host exports its name.
 type HostProvider string
 

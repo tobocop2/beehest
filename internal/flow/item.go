@@ -93,15 +93,15 @@ type Stopped struct {
 // The workflow is not queued, so the wait for the owner holds no agent slot.
 func (e *Engine) item(parent dbos.Context, in ItemInput) (ItemResult, error) {
 	return e.track(parent, in, func(ctx dbos.Context, a *attempt) (ItemResult, error) {
-		login, owner, took, err := e.begin(ctx, in)
+		opened, taken, err := e.begin(ctx, in)
 		if err != nil {
 			return ItemResult{}, err
 		}
 
 		// The give-back of a cancel reads the token after the attempt ends, so the write needs no lock.
-		a.owner = owner
+		a.owner = taken.owner
 
-		result, workErr := e.workHolding(ctx, a, login, claimTake{owner: owner, took: took})
+		result, workErr := e.workHolding(ctx, a, opened, taken)
 
 		if ended := e.endItem(ctx, a, in, workErr); ended != nil {
 			return result, ended
@@ -151,8 +151,13 @@ type claimTake struct {
 	took  time.Time
 }
 
+// opening is what the start of a run gives its work: the login of its agent steps, and the cluster that a foreign item pins the run to, empty for an own item.
+type opening struct {
+	login, foreignHost string
+}
+
 // workHolding runs the work of an item while the tick renews its claim. A run that lost the claim returns errClaimLost, with the reason, in place of the error of its work.
-func (e *Engine) workHolding(ctx dbos.Context, a *attempt, login string, taken claimTake) (ItemResult, error) {
+func (e *Engine) workHolding(ctx dbos.Context, a *attempt, opened opening, taken claimTake) (ItemResult, error) {
 	forget := e.holds.hold(a, a.in.Project, taken.owner)
 	defer forget()
 
@@ -165,7 +170,7 @@ func (e *Engine) workHolding(ctx dbos.Context, a *attempt, login string, taken c
 		return ItemResult{}, err
 	}
 
-	result, err := e.runStar(ctx, a.in, login, start)
+	result, err := e.runStar(ctx, a.in, opened, start)
 
 	if _, lost := e.claimed(a.id, a.in.Item); lost != nil {
 		return result, lost
@@ -372,14 +377,15 @@ func (e *Engine) release(ctx dbos.Context, in ItemInput, owner string) error {
 // begin reads who wrote the item, then claims it. A foreign item that the run may not hold ends the run before the claim.
 // A login in the input, from a spawn or the queue, is the login of every agent step that names no runner.
 // A run with no login in its input picks one at its first agent step, and a resumed run replays that pick.
-func (e *Engine) begin(ctx dbos.Context, in ItemInput) (login, owner string, took time.Time, err error) {
-	if err = e.origin(ctx, in); err != nil {
-		return "", "", time.Time{}, err
+func (e *Engine) begin(ctx dbos.Context, in ItemInput) (opening, claimTake, error) {
+	foreignHost, err := e.origin(ctx, in)
+	if err != nil {
+		return opening{}, claimTake{}, err
 	}
 
-	owner, took, err = e.claim(ctx, in)
+	owner, took, err := e.claim(ctx, in)
 
-	return in.Login, owner, took, err
+	return opening{login: in.Login, foreignHost: foreignHost}, claimTake{owner: owner, took: took}, err
 }
 
 // claim takes the claim of an item and returns its owner token and the time the take began. A resumed or forked run replays this step, makes no take and waits for nothing, so its time is zero.

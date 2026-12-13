@@ -6,6 +6,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
+	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -34,18 +35,14 @@ func slotHost(projects map[string]config.Project, project, cluster, class string
 		return "", fmt.Errorf("%w: %q", errUnknownProject, project)
 	}
 
-	if found.Host == nil {
-		return "", errNoHost
-	}
-
-	host, err := found.HostFor(cluster)
+	on, err := program.OnCluster(found.Project, cluster)
 	if err != nil {
 		return "", err
 	}
 
-	if class != model.GateClass && class != model.DefaultClass && found.Host.Slots[class] < 1 {
-		return "", fmt.Errorf("%w: the class %q is not in `slots` of the `host` block of project %s, which runs the call on host %s. Add the class to `slots`, or remove `slots` from the call", errNoSlotClass, class, project, host)
+	if class != model.GateClass && class != model.DefaultClass && on.Host.Slots[class] < 1 {
+		return "", fmt.Errorf("%w: the class %q is not in `slots` of the `host` block of project %s, which runs the call on host %s. Add the class to `slots`, or remove `slots` from the call", errNoSlotClass, class, project, on.BuildHost)
 	}
 
-	return host, nil
+	return on.BuildHost, nil
 }
