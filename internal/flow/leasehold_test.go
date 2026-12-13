@@ -568,7 +568,7 @@ func TestLease_AStopOfTheEngineEndsTheHolder(t *testing.T) {
 		return err == nil && len(rows) == 1 && rows[0].Status == dbos.WorkflowStatusEnqueued
 	}))
 
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 	receive(t, first)
 	receive(t, second)
 }

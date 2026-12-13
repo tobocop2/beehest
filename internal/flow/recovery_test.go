@@ -144,7 +144,7 @@ func TestLaunch_AnEngineThatCannotListItsOpenItemRunsFailsItsLaunch(t *testing.T
 
 	engine, err := NewEngine(t.Context(), h.opts, h.deps())
 	require.NoError(t, err)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	require.ErrorContains(t, engine.Launch(), "list the runs open at the launch")
 }

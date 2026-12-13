@@ -194,7 +194,7 @@ func TestRelease_AStopOfTheEngineAsTheWorktreeGoesDoesNotCutTheRemoval(t *testin
 
 	deps := h.deps()
 	deps.Trees = hookedTrees{fakeTrees: *h.trees, before: func(context.Context) {
-		go func() { assert.NoError(t, first.Shutdown()) }()
+		go func() { assert.NoError(t, first.Shutdown(t.Context())) }()
 
 		<-first.ctx.Done()
 	}}
@@ -202,7 +202,7 @@ func TestRelease_AStopOfTheEngineAsTheWorktreeGoesDoesNotCutTheRemoval(t *testin
 	first, err := NewEngine(t.Context(), h.opts, deps)
 	require.NoError(t, err)
 	require.NoError(t, first.Launch())
-	t.Cleanup(func() { require.NoError(t, first.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, first.Shutdown(t.Context())) })
 
 	_ = receive(t, runInBackground(first, testItem))
 
@@ -222,7 +222,7 @@ func TestRelease_AStopOfTheEngineWhileTheCloneLockIsWaitedForEndsTheWaitAndShutd
 
 	receive(t, waiting)
 
-	require.NoError(t, engine.Shutdown(), "the wait for the clone lock ends at the stop, and the engine stops with no open workflow")
+	require.NoError(t, engine.Shutdown(t.Context()), "the wait for the clone lock ends at the stop, and the engine stops with no open workflow")
 	require.Error(t, receive(t, done).err)
 }
 

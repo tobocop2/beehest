@@ -167,7 +167,7 @@ func TestLease_ADropOfAHolderReportsAStoreThatRefusesTheCancel(t *testing.T) {
 
 	engine, err := NewEngine(t.Context(), newHarness(t).opts, Deps{})
 	require.NoError(t, err)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	require.ErrorContains(t, engine.dropHolder("none"), "cancel the holder none of the lease that timed out")
 }
@@ -177,7 +177,7 @@ func TestLease_TheLeaseQueueIsRefusedByAStoreThatIsClosed(t *testing.T) {
 
 	engine, err := NewEngine(t.Context(), newHarness(t).opts, Deps{})
 	require.NoError(t, err)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	require.ErrorContains(t, engine.registerLeaseQueue(), "register the lease queue")
 }
@@ -258,7 +258,7 @@ func TestLease_AHolderThatTheStoreRefusesToQueueFailsTheTake(t *testing.T) {
 
 	engine, err := NewEngine(t.Context(), newHarness(t).opts, Deps{})
 	require.NoError(t, err)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	s := &script{e: engine, ctx: engine.ctx, counts: map[string]int{}}
 	call := leaseCall{lease: "L", timeout: time.Minute}
