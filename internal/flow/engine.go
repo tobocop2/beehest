@@ -276,8 +276,8 @@ type Engine struct {
 	tickRun sync.WaitGroup
 	// progress writes the lines of the terminal: the start of a run and the start and end of each of its steps.
 	progress *progress
-	// launched is the time of the last Launch. A run that was open then and ended after it was resumed by this engine.
-	launched time.Time
+	// openAtLaunch holds the ids of the item runs that were open at the last Launch. A run in it that ended since was resumed by this engine.
+	openAtLaunch map[string]bool
 	// starts orders the start of a run against the shutdown: a start holds it for reading, and the shutdown takes it to set stopped.
 	starts  sync.RWMutex
 	stopped bool
@@ -598,9 +598,11 @@ func (e *Engine) Launch() error {
 		return err
 	}
 
-	e.launched = time.Now()
-
 	if err := e.sayResumedOff(); err != nil {
+		return err
+	}
+
+	if err := e.noteOpenRuns(); err != nil {
 		return err
 	}
 
@@ -935,8 +937,29 @@ func (e *Engine) asClient() *Client {
 
 // resumedByLaunch reports whether the Launch of this engine resumed the run and the run ended since.
 // The caller asked for the item while the run was open, so the result of that run answers the call: a second attempt would do the work twice.
+// The run is named by its id, not by its stored times: the store keeps whole milliseconds, so a run that starts in the millisecond of the Launch reads as older than the Launch.
 func (e *Engine) resumedByLaunch(last run) bool {
-	return last.Status.Status == dbos.WorkflowStatusSuccess && last.Status.CreatedAt.Before(e.launched) && !last.Status.CompletedAt.Before(e.launched)
+	return last.Status.Status == dbos.WorkflowStatusSuccess && e.openAtLaunch[last.Status.ID]
+}
+
+// noteOpenRuns sets openAtLaunch to the ids of the item runs that are open now, a run that a live mover has canceled and not yet rewound included.
+// It reads only the id and the status of each run, so it loads no input and no output.
+func (e *Engine) noteOpenRuns() error {
+	rows, err := e.store().List(dbos.WithFilterName(itemName), dbos.WithFilterStatus(dbos.WorkflowStatusPending, dbos.WorkflowStatusEnqueued,
+		dbos.WorkflowStatusDelayed, dbos.WorkflowStatusSuspended, dbos.WorkflowStatusCancelled), dbos.WithFilterLoadInput(false), dbos.WithFilterLoadOutput(false))
+	if err != nil {
+		return fmt.Errorf("list the runs open at the launch: %w", err)
+	}
+
+	e.openAtLaunch = map[string]bool{}
+
+	for _, row := range rows {
+		if !(run{Status: row}).terminal() {
+			e.openAtLaunch[row.ID] = true
+		}
+	}
+
+	return nil
 }
 
 // start starts the attempt. It reads no usage: the run picks its login at its first agent step.
