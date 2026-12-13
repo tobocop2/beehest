@@ -157,6 +157,9 @@ printf 'docker run ghcr.io/tobocop2/beehest:0.1.0_rc a\ndocker run ghcr.io/toboc
 expect_docs "docs: an underscore tag on the first image line" refuse flake.nix
 printf 'docker run ghcr.io/tobocop2/beehest:0.1.0 a\ndocker run ghcr.io/tobocop2/beehest:_next b\n' > "$repo/docs/getting-started.md"
 expect_docs "docs: an image tag that starts with an underscore" refuse flake.nix
+# A hyphen can end a tag too. A full stop is left out, because it ends a sentence.
+docs 0.1.0-
+expect_docs "docs: an image tag that ends with a hyphen" refuse flake.nix
 printf 'Run ghcr.io/tobocop2/beehest:0.1.0.\n' > "$repo/docs/getting-started.md"
 expect_docs "docs: a full stop after the image tag" ok flake.nix
 flake 0.1.1_1
