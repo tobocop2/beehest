@@ -193,8 +193,8 @@ func TestRelease_AStopOfTheEngineAsTheWorktreeGoesDoesNotCutTheRemoval(t *testin
 	var first *Engine
 
 	deps := h.deps()
-	deps.Trees = hookedTrees{fakeTrees: *h.trees, before: func(context.Context) {
-		go func() { assert.NoError(t, first.Shutdown(t.Context())) }()
+	deps.Trees = hookedTrees{fakeTrees: *h.trees, before: func(ctx context.Context) {
+		go func() { assert.NoError(t, first.Shutdown(context.WithoutCancel(ctx))) }()
 
 		<-first.ctx.Done()
 	}}
