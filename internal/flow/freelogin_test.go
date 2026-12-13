@@ -242,7 +242,7 @@ func TestFreeLogin_ALoginThatOnlyAQueuedRunHoldsIsBusy(t *testing.T) {
 	})
 
 	engine := r.engine(t)
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 	t.Cleanup(func() { close(release) })
 
 	pinned, err := moduleChecker(t).Pin(r.file)
@@ -286,7 +286,7 @@ func TestFreeLogin_PerLoginTwoKeepsALoginFreeWhileItHoldsOneRun(t *testing.T) {
 	})
 
 	engine := r.engine(t)
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 	t.Cleanup(func() { close(release) })
 
 	pinned, err := moduleChecker(t).Pin(r.file)
@@ -323,7 +323,7 @@ func TestFreeLogin_APlainRunHoldsNoLoginBetweenPhases(t *testing.T) {
 	})
 
 	engine := r.engine(t)
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	done := make(chan error, 1)
 
@@ -340,7 +340,7 @@ func TestFreeLogin_APickFailsWhenTheOpenWorkflowsCannotBeRead(t *testing.T) {
 	t.Parallel()
 
 	engine := newHarness(t).engine(t)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	_, err := engine.pickLogin(t.Context(), ItemInput{Item: "21", Project: testProject}, false)
 
@@ -398,7 +398,7 @@ func TestFreeLogin_ALoginThatHoldsARunStaysBusyUntilItEnds(t *testing.T) {
 	})
 
 	engine := r.engine(t)
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	done := make(chan error, 1)
 
@@ -435,7 +435,7 @@ func TestFreeLogin_AResumeKeepsTheRecordedLogins(t *testing.T) {
 
 	waitOn(t, condition(func() bool { return len(r.agents.started()) == 2 }))
 	stop()
-	require.NoError(t, crashed.Shutdown())
+	require.NoError(t, crashed.Shutdown(t.Context()))
 
 	before := map[string]string{"21": first.loginOf("21"), "22": first.loginOf("22")}
 	assert.NotEqual(t, before["21"], before["22"])
@@ -445,7 +445,7 @@ func TestFreeLogin_AResumeKeepsTheRecordedLogins(t *testing.T) {
 	r.agents.setAct(nil)
 
 	resumed := r.engine(t)
-	t.Cleanup(func() { require.NoError(t, resumed.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, resumed.Shutdown(t.Context())) })
 
 	_, err := resumed.RunFile(testItem, testProject, r.file, modeOff())
 	require.NoError(t, err)

@@ -140,7 +140,7 @@ func TestAgentStep_ARecordedFlatOutputPathStopsTheCallAndLeavesNoFileInTheOutput
 	first := rig.h.engine(t)
 	_, err := first.RunFile(testItem, testProject, flowFile(t, outputsFlow("1"), "Write to {{ .output_file }}\n"), modeOff())
 	require.ErrorContains(t, err, "make the empty output file", "the first run records its render and stops at the empty file")
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 	require.NoError(t, exectest.ChmodFolder(folder, 0o700))
 
 	flat := filepath.Join(rig.h.opts.StateDir, outputsFolder, "12.agent_3Aa_231.json")
@@ -172,7 +172,7 @@ func TestAgentStep_AReplayOfAFinishedCallWithARecordedFlatOutputPathResumes(t *t
 	first := rig.h.engine(t)
 	_, err := first.RunFile(testItem, testProject, flowFile(t, outputsFlow("1"), "Write to {{ .output_file }}\n"), modeOff())
 	require.Error(t, err, "the command after the finished agent call fails")
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 
 	renameInRender(t, rig.h, derived, filepath.Join(rig.h.opts.StateDir, outputsFolder, "12.agent_3Aa_231.json"))
 	fail = false

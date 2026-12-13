@@ -570,7 +570,7 @@ func resumedForeignExample(t *testing.T, before bool, after string) (foreignWrit
 
 	waitOn(t, conditionOf(runOfEngine(t, first), func() bool { return len(h.agents.seen()) >= 1 }))
 	stop()
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 	expireLease(h)
 
 	require.NoError(t, os.WriteFile(run.file, current, 0o600)) //nolint:gosec // the example copy of this test

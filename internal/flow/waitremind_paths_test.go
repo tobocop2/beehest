@@ -59,7 +59,7 @@ func TestWaitRemind_ADeadlineSoFarAheadThatItsReminderCannotBeShownFailsTheWait(
 
 	engine, err := NewEngine(t.Context(), harness.opts, deps)
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	err = inFlow(t, func(ctx dbos.Context) error {
 		_, withinErr := (&script{e: engine, ctx: ctx, in: ItemInput{Item: testItem}}).within(48*time.Hour, []float64{0.9}, &Asked{From: []string{"ana"}}, &tally{})

@@ -14,7 +14,7 @@ func TestExclusive_ARecordedRunOfAnUnknownKindFailsWithoutRunningAnything(t *tes
 	engine, err := NewEngine(t.Context(), newHarness(t).opts, Deps{})
 	require.NoError(t, err)
 
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	var out ExclusiveOutput
 
@@ -28,7 +28,7 @@ func TestExclusive_ReportsAChildThatTheStoreRefusesToQueue(t *testing.T) {
 
 	engine, err := NewEngine(t.Context(), newHarness(t).opts, Deps{})
 	require.NoError(t, err)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	_, err = engine.queueExclusive(engine.ctx, ExclusiveInput{Kind: kindMerge, Project: testProject, Item: "12"})
 	require.ErrorContains(t, err, "queue the merge of item 12")
@@ -39,7 +39,7 @@ func TestExclusive_ReportsAGateWhoseHeadReadTheStoreCannotRecord(t *testing.T) {
 
 	engine, err := NewEngine(t.Context(), newHarness(t).opts, Deps{})
 	require.NoError(t, err)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	_, err = engine.queueExclusive(engine.ctx, ExclusiveInput{Kind: kindGate, Project: testProject, Item: "12"})
 	require.ErrorContains(t, err, "record the head of the pull request of item 12")
@@ -50,7 +50,7 @@ func TestExclusive_ReportsAGateWhoseStopTheStoreCannotRecord(t *testing.T) {
 
 	engine, err := NewEngine(t.Context(), newHarness(t).opts, Deps{})
 	require.NoError(t, err)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	err = engine.stopOlderGates(engine.ctx, ExclusiveInput{Kind: kindGate, Project: testProject, Item: "12", Tip: "B"})
 	require.ErrorContains(t, err, "record the stop of the old gates of item 12")
@@ -61,7 +61,7 @@ func TestExclusive_ReportsAQueueThatTheStoreRefuses(t *testing.T) {
 
 	engine, err := NewEngine(t.Context(), newHarness(t).opts, Deps{})
 	require.NoError(t, err)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	require.ErrorContains(t, engine.registerExclusiveQueue(), "register the exclusive queue")
 }

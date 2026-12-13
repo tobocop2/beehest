@@ -147,7 +147,7 @@ func TestJoinRun_TheCheckReadsTheVersionOfTheLiveEngineNotTheNewestRegistered(t 
 	other, err := NewEngine(t.Context(), newer, harness.deps())
 	require.NoError(t, err)
 	require.NoError(t, other.Launch())
-	require.NoError(t, other.Shutdown())
+	require.NoError(t, other.Shutdown(t.Context()))
 
 	harness.engine(t)
 	client := harness.client(t, testVersion)
@@ -282,7 +282,7 @@ func TestJoinRun_AnEngineOfAnotherBuildThatTakesTheFolderDuringTheGraceRefusesTh
 	client.give.Clock.Poll = time.Millisecond
 	client.give.Clock.Gone = time.Hour
 
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	file := writeFlow(t, bodyFlow(joinFlow))
 	done := make(chan error, 1)
@@ -314,7 +314,7 @@ func TestJoinRun_AnEngineThatStopsLeavesTheRunQueuedAndTheJoinReturnsEngineGone(
 	client.give.Clock.Gone = 50 * time.Millisecond
 
 	// Stop the engine's workers from taking the run: hold it with a full queue before the engine goes away.
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	_, err := client.JoinRun(t.Context(), testItem, testProject, writeFlow(t, bodyFlow(joinFlow)), modeOff())
 
@@ -365,7 +365,7 @@ func TestEngineRuns_TheClientSeesTheLockOfALiveEngine(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, running)
 
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 }
 
 func TestPlanOf_TheSamePlanForEveryStateOfTheLatestRun(t *testing.T) {

@@ -206,7 +206,7 @@ func TestEarlierReads_AStoreThatIsShutDownRefusesTheRead(t *testing.T) {
 
 	engine, err := NewEngine(t.Context(), newHarness(t).opts, Deps{})
 	require.NoError(t, err)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	_, err = (&script{e: engine, in: ItemInput{Item: testItem}}).readEarlier(prClosingKind, "scope", testItem, false)
 	require.ErrorContains(t, err, "list the earlier runs of item 12")

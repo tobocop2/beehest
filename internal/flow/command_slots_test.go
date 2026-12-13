@@ -419,7 +419,7 @@ func TestCommand_ARestartKeepsTheLimitOfAClassForTheJobThatWasRunning(t *testing
 	first, err := NewEngine(t.Context(), h.opts, deps)
 	require.NoError(t, err)
 	require.NoError(t, first.Launch())
-	t.Cleanup(func() { require.NoError(t, first.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, first.Shutdown(t.Context())) })
 
 	ended := runSlotItem(t, first, testItem, slotFlow("m1", "mutation"))
 	require.Equal(t, "m1", receive(t, jobs.started))
@@ -427,7 +427,7 @@ func TestCommand_ARestartKeepsTheLimitOfAClassForTheJobThatWasRunning(t *testing
 	waiting := runSlotItem(t, first, "13", slotFlow("m2", "mutation"))
 	waitOn(t, condition(func() bool { return enqueuedJobs(t, first) == 1 }))
 
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 	require.Error(t, receive(t, ended))
 	require.Error(t, receive(t, waiting))
 

@@ -194,7 +194,7 @@ func TestRoundRun_StatusListsAPassRunOfTheRoundItemBesideTheItemRuns(t *testing.
 	engine, err := NewEngine(t.Context(), harness.opts, harness.deps())
 	require.NoError(t, err)
 	require.NoError(t, engine.Launch())
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	in, err := pinnedInput(moduleChecker(t), testRound, testProject, filepath.Join(filepath.Dir(harness.opts.StateDir), defaultFlowName), modeOff())
 	require.NoError(t, err)
@@ -270,7 +270,7 @@ func TestRoundRun_CancelRunRefusesAnOpenRunWhoseInputIsNotAnItemInput(t *testing
 	require.NoError(t, err)
 	dbos.RegisterWorkflow(engine.ctx, blockedOnText, dbos.WithWorkflowName("blocked-on-text"))
 	require.NoError(t, engine.Launch())
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	_, err = dbos.RunWorkflow(engine.ctx, blockedOnText, "text", dbos.WithWorkflowID(testPassID))
 	require.NoError(t, err)

@@ -52,7 +52,7 @@ func TestExclusivePriority_AGateOfAPullRequestThatAPersonWaitsOnComesFirst(t *te
 			engine, err := NewEngine(t.Context(), harness.opts, deps)
 			require.NoError(t, err)
 
-			t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+			t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 			in := ExclusiveInput{Kind: test.kind, Project: testProject, Item: "12"}
 			standing, read := engine.gateStanding(t.Context(), in)

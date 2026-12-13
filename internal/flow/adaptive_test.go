@@ -593,7 +593,7 @@ func TestAdaptive_ACountOfWaitingPhasesOnAStoppedEngineIsAnError(t *testing.T) {
 
 	h := newHarness(t)
 	engine := h.engine(t)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	_, err := engine.waitingPhases(t.Context())
 	require.ErrorContains(t, err, "list the phases that wait")
@@ -608,7 +608,7 @@ func TestAdaptive_StartControllerFailsWhenTheQueueRowCannotBeRead(t *testing.T) 
 	engine, err := NewEngine(t.Context(), h.opts, h.deps())
 	require.NoError(t, err)
 	require.NoError(t, engine.Launch())
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	err = engine.startController()
 	require.ErrorContains(t, err, "read the agents queue for the controller")
@@ -624,7 +624,7 @@ func TestAdaptive_StartControllerFailsWhenTheQueueRefusesTheFloor(t *testing.T) 
 
 	engine, err := NewEngine(t.Context(), h.opts, h.deps())
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	// The queue row holds a partition limit of 2, so a floor of 1 is below it and the row refuses it.
 	engine.perLogin = 1
@@ -649,7 +649,7 @@ func TestAdaptive_TheAgentsQueueIsRegisteredAtTheFloorBeforeTheControllerWritesI
 
 	engine, err := NewEngine(t.Context(), h.opts, h.deps())
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	assert.Equal(t, 2, *engine.queue.GetGlobalConcurrency(), "no phase starts above the floor before the first write")
 }
@@ -683,7 +683,7 @@ func TestAdaptive_TheControllerTicksOnTheIntervalOfTheControllerAndThatIntervalI
 	}()
 
 	promptly(t, counted)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 	promptly(t, done)
 }
 

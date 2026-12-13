@@ -951,7 +951,7 @@ var migratedDatabase = sync.OnceValues(func() ([]byte, error) {
 		return nil, err
 	}
 
-	if err = engine.Shutdown(); err != nil {
+	if err = engine.Shutdown(context.Background()); err != nil {
 		return nil, err
 	}
 
@@ -1019,7 +1019,7 @@ func (h *harness) engineWith(t *testing.T, change func(*Engine)) *Engine {
 	}
 
 	require.NoError(t, engine.Launch())
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	return engine
 }
@@ -1038,7 +1038,7 @@ func (h *harness) opened(t *testing.T) *Engine {
 
 	engine := newEngine(opts, h.deps(), state, held, moduleRegistry(t))
 	require.NoError(t, engine.open(t.Context(), opts, state))
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	return engine
 }
