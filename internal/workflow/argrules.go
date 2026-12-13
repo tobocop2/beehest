@@ -184,6 +184,32 @@ func patchNameRule(v starlark.Value) error {
 	return CheckPatchName(name)
 }
 
+// leaseKeyword is the keyword of lease_take and lease_release that names the lease.
+const leaseKeyword = "lease"
+
+// leaseNamePattern is the text of a lease name. The name is a part of the id of the run that holds the lease, so it holds no separator of a step name.
+var leaseNamePattern = regexp.MustCompile(`^[A-Za-z0-9._-]*$`)
+
+// CheckLeaseName refuses a lease name that is empty or holds a character other than a letter, a digit, a dot, a dash or an underscore.
+func CheckLeaseName(name string) error {
+	if err := NotEmpty(leaseKeyword, name); err != nil {
+		return err
+	}
+
+	if !leaseNamePattern.MatchString(name) {
+		return fmt.Errorf("lease %q holds a character other than a letter, a digit, a dot, a dash or an underscore", name)
+	}
+
+	return nil
+}
+
+// leaseNameRule is the rule of the lease argument of lease_take and lease_release.
+func leaseNameRule(v starlark.Value) error {
+	name, _ := starlark.AsString(v) // the unpack check has refused a value that is not text
+
+	return CheckLeaseName(name)
+}
+
 // envReadRule is the rule of the name argument of the env builtin.
 func envReadRule(v starlark.Value) error {
 	name, _ := starlark.AsString(v) // the unpack check has refused a value that is not text
