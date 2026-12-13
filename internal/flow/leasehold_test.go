@@ -439,14 +439,13 @@ func TestLease_AResumeOfAFailedRunLeavesTheHolderOfATakeThatTimedOut(t *testing.
 func TestLease_TheDesignDocsStateTheResumeRuleAndTheDelayOfAFree(t *testing.T) {
 	t.Parallel()
 
-	read := func(name string) string {
-		text, err := os.ReadFile(filepath.Join("..", "..", "docs", "design", name)) //nolint:gosec // G304: the name is a constant of this test
-		require.NoError(t, err)
+	loopText, err := os.ReadFile(filepath.Join("..", "..", "docs", "design", "durable-loop.md"))
+	require.NoError(t, err)
 
-		return string(text)
-	}
+	filesText, err := os.ReadFile(filepath.Join("..", "..", "docs", "design", "workflow-files.md"))
+	require.NoError(t, err)
 
-	loop, files := read("durable-loop.md"), read("workflow-files.md")
+	loop, files := string(loopText), string(filesText)
 
 	assert.Contains(t, loop, "A resume never reopens the holder of a take that timed out.")
 	assert.Contains(t, loop, "A resume of a canceled run does the same when the cancel ended the holder of a take that did not time out.")
