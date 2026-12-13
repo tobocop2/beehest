@@ -305,9 +305,31 @@ func TestGroups_KillAllKillsEveryRecordedGroup(t *testing.T) {
 
 	require.NoError(t, err)
 	require.NoError(t, done.failed)
-	assert.Equal(t, 2, done.killed)
 	requireDies(t, first)
 	requireDies(t, second)
+}
+
+func TestGroups_KillAllStopsEachScopeBeforeItKillsTheGroup(t *testing.T) {
+	t.Parallel()
+
+	g := newGroups(t)
+
+	var aliveAtStop []bool
+
+	pid := startSleeper(t)
+	g.stop = func(context.Context, string) error {
+		aliveAtStop = append(aliveAtStop, alive(pid))
+
+		return nil
+	}
+
+	require.NoError(t, g.add(t.Context(), &attempt{id: "a"}, pid, "beehest-a"))
+
+	_, err := g.killAll(t.Context())
+
+	require.NoError(t, err)
+	assert.Equal(t, []bool{true}, aliveAtStop, "the group was alive when the stop ran")
+	requireDies(t, pid)
 }
 
 func TestGroups_KillAllStopsEachScopeWhileItsRowIsStillInTheFileThenEmptiesTheFile(t *testing.T) {
@@ -371,13 +393,40 @@ func TestGroups_KillAllKeepsTheRowOfAScopeThatCannotStopAndKillsEveryGroup(t *te
 
 	require.NoError(t, err, "a scope that cannot stop does not stop the shutdown")
 	require.ErrorContains(t, done.failed, "Access denied")
-	assert.Equal(t, 2, done.killed)
 	data, err := os.ReadFile(g.path)
 	require.NoError(t, err)
 	assert.Contains(t, string(data), "beehest-denied", "the next start tries the stop again")
 	assert.NotContains(t, string(data), "beehest-fine")
 	requireDies(t, denied)
 	requireDies(t, fine)
+}
+
+func TestGroups_ReleaseKeepsTheRowOfAScopeThatKillAllCouldNotStopAndDropsTheOthers(t *testing.T) {
+	t.Parallel()
+
+	g := newGroups(t)
+	g.stop = func(_ context.Context, unit string) error {
+		if unit == "beehest-denied" {
+			return errors.New("Access denied")
+		}
+
+		return nil
+	}
+
+	denied, fine := &attempt{id: "a"}, &attempt{id: "b"}
+	require.NoError(t, g.add(t.Context(), denied, startSleeper(t), "beehest-denied"))
+	require.NoError(t, g.add(t.Context(), fine, startSleeper(t), "beehest-fine"))
+
+	_, err := g.killAll(t.Context())
+	require.NoError(t, err)
+
+	require.NoError(t, g.release(denied))
+	require.NoError(t, g.release(fine))
+
+	data, err := os.ReadFile(g.path)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "beehest-denied", "the end of the attempt does not drop the row that the next start must stop")
+	assert.NotContains(t, string(data), "beehest-fine")
 }
 
 func TestGroups_KillAllReportsAFileThatCannotBeWritten(t *testing.T) {
@@ -412,6 +461,22 @@ func TestShutdown_LogsAScopeThatCannotStop(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(data), "beehest-denied", "the row of the scope that did not stop stays for the next start")
 	requireDies(t, pid)
+}
+
+func TestShutdown_KeepsTheRowOfAScopeThatCannotStopWhenTheAttemptEndsAfterIt(t *testing.T) {
+	t.Parallel()
+
+	engine := idleEngine(t, newHarness(t))
+	engine.procs.stop = (&stopping{err: errors.New("Access denied")}).stop
+	a := &attempt{id: "a"}
+	require.NoError(t, engine.procs.add(t.Context(), a, startSleeper(t), "beehest-denied"))
+
+	require.NoError(t, engine.Shutdown(t.Context()))
+	engine.endGroups(a)
+
+	data, err := os.ReadFile(engine.procs.path)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "beehest-denied", "the agent phase ends after the shutdown, and the next start still has the scope to stop")
 }
 
 // blockingAgents starts a real sleeper under the context of the request, as the runner of the agent does, reports it, and returns only when the test lets it.

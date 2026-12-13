@@ -1088,13 +1088,9 @@ func (e *Engine) shutdown(ctx context.Context) error {
 	return errors.Join(killed, waited, e.ledger.Close(), e.releaseDatabase(), e.log.Close(), removeEngineFiles(e.dir), e.lock.Unlock())
 }
 
-// killAgents stops the scope and kills the group of each recorded agent. The stops run under ctx without its cancel, bounded by the timeout of the shutdown wait, so a canceled ctx still lets them run.
-// A scope that cannot stop is logged.
+// killAgents stops the scope and kills the group of each recorded agent. A scope that cannot stop is logged.
 func (e *Engine) killAgents(ctx context.Context) error {
-	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
-	defer cancel()
-
-	done, err := e.procs.killAll(stopCtx)
+	done, err := e.procs.killAll(ctx)
 	if done.failed != nil {
 		e.logger.WarnContext(ctx, "cannot stop the systemd scope of an agent at shutdown", "error", done.failed)
 	}
