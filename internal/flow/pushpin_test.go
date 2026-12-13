@@ -261,7 +261,7 @@ func TestPushPin_AMergeCallThatIsHeldRefusesAPushThatMovesTheHeadOfItsMember(t *
 	engine, err := NewEngine(t.Context(), rig.h.opts, deps)
 	require.NoError(t, err)
 	require.NoError(t, engine.Launch())
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	merging := writeFlow(t, bodyFlow(rig.membersCall(rig.members("1 3"), "")))
 	done := make(chan error, 1)

@@ -406,7 +406,7 @@ func TestRoundClose_AnOpenRunOfAnotherBuildIsRefusedAndTheRoundStaysOpen(t *test
 
 	h := roundOfNoRepository(t)
 	engine := openRoundRun(t, h)
-	require.NoError(t, engine.Shutdown(), "the stop of the engine leaves its runs open, as a SIGTERM does")
+	require.NoError(t, engine.Shutdown(t.Context()), "the stop of the engine leaves its runs open, as a SIGTERM does")
 
 	client := h.client(t, otherVersion)
 

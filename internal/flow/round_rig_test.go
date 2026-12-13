@@ -473,7 +473,7 @@ func (r *roundRig) engineWith(t *testing.T, change func(*Deps)) *Engine {
 	engine, err := NewEngine(t.Context(), r.h.opts, deps)
 	require.NoError(t, err)
 	require.NoError(t, engine.Launch())
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	return engine
 }

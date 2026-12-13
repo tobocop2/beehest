@@ -160,7 +160,7 @@ func supersedeEngineOn(t *testing.T, gated supersedeGate, head string, wrap func
 	require.NoError(t, err)
 	dbos.RegisterWorkflow(engine.ctx, gateQueuer{engine}.queue, dbos.WithWorkflowName("test-queue-gate"))
 	require.NoError(t, engine.Launch())
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	return h, engine
 }
@@ -709,7 +709,7 @@ func TestSuperseded_AStoreThatCannotBeListedLeavesTheOldGatesAloneAndSaysSo(t *t
 
 	engine, err := NewEngine(t.Context(), h.opts, h.deps())
 	require.NoError(t, err)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	var logged bytes.Buffer
 

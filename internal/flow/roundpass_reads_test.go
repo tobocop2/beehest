@@ -41,7 +41,7 @@ func openWaitingPass(t *testing.T) waitingPass {
 func (w waitingPass) strandPass(t *testing.T) (*Engine, *Client) {
 	t.Helper()
 
-	require.NoError(t, w.engine.Shutdown())
+	require.NoError(t, w.engine.Shutdown(t.Context()))
 
 	w.h.opts.Version = otherVersion
 

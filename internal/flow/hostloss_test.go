@@ -178,7 +178,7 @@ func TestHostLoss_AResumeAfterTheRecordKeepsTheRecordedCountAndWalksNoTree(t *te
 
 	engine := newEngine(opts, rig.h.deps(), state, held, moduleRegistry(t))
 	require.NoError(t, engine.open(t.Context(), opts, state))
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	tree := &treeReads{Context: engine.ctx}
 	counting := &Engine{ctx: tree, redact: engine.redact}

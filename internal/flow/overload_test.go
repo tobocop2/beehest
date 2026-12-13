@@ -91,7 +91,7 @@ func TestOverload_ARestartKeepsTheCountOfTheBackoffFromTheRecords(t *testing.T) 
 			waitOn(t, waiting[struct{}]{what: "the agent start that the engine stops in", run: runOfEngine(t, first), read: func() (struct{}, bool, error) {
 				return struct{}{}, len(h.agents.seen()) == tc.hangAt && h.agents.running() == 1, nil
 			}})
-			require.NoError(t, first.Shutdown())
+			require.NoError(t, first.Shutdown(t.Context()))
 			receive(t, done)
 
 			second := h.engine(t)
@@ -176,7 +176,7 @@ func TestOverload_TheStatusOfAWaitingRunShowsTheOverloadAndTheNextTry(t *testing
 
 	assert.Contains(t, steps.Notes(), "waits for the overload of login "+testLogin+" until "+limitReset.Add(time.Hour).Format(time.RFC3339))
 
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 	receive(t, done)
 }
 

@@ -153,7 +153,7 @@ func TestEngineBuilders_TheFailedKillOfTheSSHHostIsInTheRunLogWithTheValueRemove
 			engine, err := build(t.Context(), cfg, opts, table)
 			require.NoError(t, err)
 			require.NoError(t, engine.Launch())
-			t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+			t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 			require.Same(t, engine.Logger(), table.runLog.logger(), "the engine start binds its logger to the table")
 

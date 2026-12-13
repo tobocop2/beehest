@@ -24,7 +24,7 @@ func shutdownOpeningGate(t *testing.T, engine *Engine, gate chan struct{}) {
 
 	stopped := make(chan error, 1)
 
-	go func() { stopped <- engine.Shutdown() }()
+	go func() { stopped <- engine.Shutdown(t.Context()) }()
 
 	receive(t, engine.ctx.Done())
 	close(gate)

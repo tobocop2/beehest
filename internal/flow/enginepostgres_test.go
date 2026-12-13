@@ -89,12 +89,12 @@ func TestNewEngine_ASecondEngineOnOnePostgresDatabaseIsRefusedUntilTheFirstStops
 	require.ErrorContains(t, err, "another engine holds this database at "+h.opts.Database.Host())
 	assert.NotContains(t, err.Error(), h.opts.Database.URL(), "the refusal names the host and never the address")
 
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 
 	other.Database = sameDatabase(t, h.opts.Database)
 	second, err := NewEngine(t.Context(), other, h.deps())
 	require.NoError(t, err, "the lock is free after the first engine stopped")
-	require.NoError(t, second.Shutdown())
+	require.NoError(t, second.Shutdown(t.Context()))
 }
 
 func TestNewEngine_AServerThatDoesNotAnswerIsRefusedWithItsHostAndNotItsPassword(t *testing.T) {
@@ -171,7 +171,7 @@ func TestClose_AClientThatClosesLeavesThePoolOfTheDatabaseToAnEngineAndASecondCl
 	engine, err := NewEngine(t.Context(), h.opts, h.deps())
 	require.NoError(t, err, "an engine opens on the options after a client closed")
 	require.NoError(t, engine.Launch())
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	second, err := OpenClient(t.Context(), h.opts, ReleaseDeps{})
 	require.NoError(t, err, "a client opens on the options after a client and an engine closed")

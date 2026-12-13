@@ -60,7 +60,7 @@ func TestRoundRestart_AJoinedItemRunOfTheOldBuildIsCanceledAndItsRowEnds(t *test
 	t.Parallel()
 
 	h, engine := openJoinedItem(t)
-	require.NoError(t, engine.Shutdown(), "the stop of the old build leaves its runs open, as a SIGTERM does")
+	require.NoError(t, engine.Shutdown(t.Context()), "the stop of the old build leaves its runs open, as a SIGTERM does")
 
 	client := h.client(t, otherVersion)
 	require.Equal(t, runRunning, stateOfRun(t, client, joinedItemRun), "the joined run of the old build is stranded open")
@@ -75,7 +75,7 @@ func TestRoundRestart_AJoinedItemRunOfThisBuildStaysOpen(t *testing.T) {
 	t.Parallel()
 
 	h, engine := openJoinedItem(t)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	_, err := sqlOf(t, h).ExecContext(t.Context(), `UPDATE workflow_status SET application_version = ? WHERE workflow_uuid = ?`, applicationVersion(otherVersion), joinedItemRun)
 	require.NoError(t, err)
@@ -105,7 +105,7 @@ func TestRoundRestart_ALedgerThatRefusesToEndThePassesFailsTheRestartAndStopsNoI
 	t.Parallel()
 
 	h, engine := openJoinedItem(t)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	ledgerExec(t, h, "CREATE TRIGGER refuse_end_passes BEFORE UPDATE ON passes BEGIN SELECT RAISE(ABORT, 'the ledger refused the write'); END")
 
@@ -121,7 +121,7 @@ func TestRoundRestart_ASecondRestartEndsTheItemRunThatAFailedRestartLeft(t *test
 	t.Parallel()
 
 	h, engine := openJoinedItem(t)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	ledgerExec(t, h, "CREATE TRIGGER refuse_end_passes BEFORE UPDATE ON passes BEGIN SELECT RAISE(ABORT, 'the ledger refused the write'); END")
 
@@ -141,7 +141,7 @@ func TestRoundRestart_ARowOfAnItemRunThatEndedKeepsItsState(t *testing.T) {
 	t.Parallel()
 
 	h, engine := openJoinedItem(t)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	_, err := sqlOf(t, h).ExecContext(t.Context(), `UPDATE workflow_status SET status = ? WHERE workflow_uuid = ?`, string(dbos.WorkflowStatusSuccess), joinedItemRun)
 	require.NoError(t, err)

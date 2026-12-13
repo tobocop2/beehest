@@ -186,6 +186,25 @@ func TestServe_OnPostgresClosesThePoolOfTheDatabaseWhenTheEngineStops(t *testing
 	server.requireNoneHeld(t, "serve closes the pool when the engine stops")
 }
 
+func TestServe_ShutsTheEngineDownUnderTheContextOfTheCommand(t *testing.T) { //nolint:paralleltest // a signal reaches every running serve command
+	rig := newRig(t)
+	rig.runner.launched = make(chan struct{})
+
+	done := make(chan serveResult, 1)
+
+	go func() {
+		code, stdout, stderr := rig.execute(context.WithValue(t.Context(), shutdownMark{}, "command"), "serve")
+		done <- serveResult{code, stdout, stderr}
+	}()
+
+	waitFor(t, rig.runner.launched, "Launch")
+	signalSelf(t, syscall.SIGTERM)
+
+	got := <-done
+	require.Equal(t, 0, got.code, got.stderr)
+	assert.Equal(t, "command", rig.runner.shutdownContext().Value(shutdownMark{}), "the shutdown runs under the context of the command")
+}
+
 func TestServe_SigintShutsDownOnceAndExitsZero(t *testing.T) { //nolint:paralleltest // a signal reaches every running serve command
 	rig := newRig(t)
 	rig.runner.launched = make(chan struct{})

@@ -657,6 +657,8 @@ Each agent process group is a row in the file `agents.pgid` in the state folder 
 
 A group dies when its phase ends, times out or is canceled, when its run loses the claim, and when `beehest run` shuts down. The file does not carry the kill of a lost claim: the context of the claim does. The file serves the end of a phase, the cancel of a run, and the next start after a crash.
 
+At shutdown, `beehest run` stops the scope of each recorded row, then kills its group, then empties the file. A scope that cannot stop is logged, and the shutdown goes on. The row of that scope stays in the file, so the next start tries the stop again.
+
 #### After a crash
 
 DBOS does not kill child processes, so a crash leaves them. At the next start, `beehest run` stops the scope of each recorded row, then kills each recorded group whose start time still matches the live process. A scope has a name that no other process has, so the stop needs no start time. A scope that is not loaded is no failure. A scope that cannot stop is logged, and the start goes on. A reused process ID has a different start time, and the check leaves it alone. A row with no scope name gets the group kill only.

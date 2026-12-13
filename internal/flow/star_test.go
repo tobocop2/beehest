@@ -265,7 +265,7 @@ func interruptedWhen(t *testing.T, h *harness, file string, ready func(run *runR
 	}
 
 	stop()
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 }
 
 // refusalWithin is how long a refusal may take. A refusal comes before the first step, so it is quick.
