@@ -943,9 +943,10 @@ func (e *Engine) resumedByLaunch(last run) bool {
 }
 
 // noteOpenRuns sets openAtLaunch to the ids of the item runs that are open now, a run that a live mover has canceled and not yet rewound included.
+// It reads only the id and the status of each run, so it loads no input and no output.
 func (e *Engine) noteOpenRuns() error {
 	rows, err := e.store().List(dbos.WithFilterName(itemName), dbos.WithFilterStatus(dbos.WorkflowStatusPending, dbos.WorkflowStatusEnqueued,
-		dbos.WorkflowStatusDelayed, dbos.WorkflowStatusSuspended, dbos.WorkflowStatusCancelled))
+		dbos.WorkflowStatusDelayed, dbos.WorkflowStatusSuspended, dbos.WorkflowStatusCancelled), dbos.WithFilterLoadInput(false), dbos.WithFilterLoadOutput(false))
 	if err != nil {
 		return fmt.Errorf("list the runs open at the launch: %w", err)
 	}
