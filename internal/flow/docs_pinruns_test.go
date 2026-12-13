@@ -20,11 +20,18 @@ import (
 type proofEvent struct {
 	Action string `json:"Action"`
 	Test   string `json:"Test"`
+	Output string `json:"Output"`
 }
 
-// proofVerdicts reads the output of go test -json and lists the end of each test by test name: "pass", "fail" or "skip". A line that is no event reads as nothing.
-func proofVerdicts(output []byte) map[string][]string {
-	verdicts := map[string][]string{}
+// proofRun is what one go test -json run says of each test, by test name: its ends ("pass", "fail" or "skip") and the lines it printed.
+type proofRun struct {
+	ends   map[string][]string
+	output map[string][]string
+}
+
+// readProofRun reads the output of go test -json. A line that is no event, and an event of no test, read as nothing.
+func readProofRun(output []byte) proofRun {
+	run := proofRun{ends: map[string][]string{}, output: map[string][]string{}}
 
 	for line := range bytes.SplitSeq(output, []byte("\n")) {
 		var event proofEvent
@@ -32,23 +39,33 @@ func proofVerdicts(output []byte) map[string][]string {
 			continue
 		}
 
-		if slices.Contains([]string{"pass", "fail", "skip"}, event.Action) {
-			verdicts[event.Test] = append(verdicts[event.Test], event.Action)
+		switch {
+		case event.Action == "output":
+			run.output[event.Test] = append(run.output[event.Test], event.Output)
+		case slices.Contains([]string{"pass", "fail", "skip"}, event.Action):
+			run.ends[event.Test] = append(run.ends[event.Test], event.Action)
 		}
 	}
 
-	return verdicts
+	return run
 }
 
-// proofsThatDidNotPass lists the proof tests that the run did not end with a pass: a test that did not run, one that skipped and one that failed.
-func proofsThatDidNotPass(proofs []string, verdicts map[string][]string) []string {
+// didNotPass lists the proof tests that the run did not end with a pass: a test that did not run, one that skipped and one that failed. Each entry carries the lines that the test printed.
+func (r proofRun) didNotPass(proofs []string) []string {
 	var failed []string
 
 	for _, proof := range proofs {
-		ends := verdicts[proof]
-		if len(ends) == 0 || slices.ContainsFunc(ends, func(end string) bool { return end != "pass" }) {
-			failed = append(failed, fmt.Sprintf("%s ended %v", proof, ends))
+		ends := r.ends[proof]
+		if len(ends) > 0 && !slices.ContainsFunc(ends, func(end string) bool { return end != "pass" }) {
+			continue
 		}
+
+		entry := fmt.Sprintf("%s ended %v", proof, ends)
+		if printed := r.output[proof]; len(printed) > 0 {
+			entry += ":\n" + strings.Join(printed, "")
+		}
+
+		failed = append(failed, entry)
 	}
 
 	return failed
@@ -74,8 +91,8 @@ func proofRunArguments(folders map[string][]string) []string {
 	return append([]string{"test", "-count=1", "-json", "-run", "^(" + strings.Join(names, "|") + ")$"}, dirs...)
 }
 
-// runProofs runs the proof tests with go test from the module root and returns the verdict of each. A run in which a test fails still returns verdicts. A run that cannot start fails the test.
-func runProofs(t *testing.T, root string, folders map[string][]string) map[string][]string {
+// runProofs runs the proof tests with go test from the module root and returns the ends and the printed lines of each. A run in which a test fails still returns them. A run that cannot start fails the test.
+func runProofs(t *testing.T, root string, folders map[string][]string) proofRun {
 	t.Helper()
 
 	cmd := exec.CommandContext(t.Context(), "go", proofRunArguments(folders)...) //nolint:gosec // the arguments are test names and folders that this test read from the module
@@ -88,7 +105,7 @@ func runProofs(t *testing.T, root string, folders map[string][]string) map[strin
 		require.NoError(t, err, "go test did not start")
 	}
 
-	return proofVerdicts(output)
+	return readProofRun(output)
 }
 
 func TestDocPins_EachProofTestRunsAndPasses(t *testing.T) {
@@ -121,7 +138,7 @@ func TestDocPins_EachProofTestRunsAndPasses(t *testing.T) {
 		names = append(names, name)
 	}
 
-	assert.Empty(t, proofsThatDidNotPass(names, runProofs(t, root, folders)), "a proof test of a pin must run and pass. A skipped test proves nothing")
+	assert.Empty(t, runProofs(t, root, folders).didNotPass(names), "a proof test of a pin must run and pass. A skipped test proves nothing")
 }
 
 func TestDocPins_AProofThatDidNotRunThatSkippedOrThatFailedIsNotAPass(t *testing.T) {
@@ -141,15 +158,33 @@ func TestDocPins_AProofThatDidNotRunThatSkippedOrThatFailedIsNotAPass(t *testing
 		`{"Action":"pass","Package":"p"}`,
 	}, "\n"))
 
-	verdicts := proofVerdicts(output)
+	run := readProofRun(output)
 
 	assert.Equal(t, map[string][]string{
 		"TestRan": {"pass", "pass"}, "TestSkipped": {"skip"}, "TestFailed": {"fail"}, "TestHalf": {"pass", "fail"},
-	}, verdicts, "an action that ends no test, a line that is no event and an event of no test read as nothing")
+	}, run.ends, "an action that ends no test, a line that is no event and an event of no test read as nothing")
 	assert.Equal(t,
 		[]string{"TestSkipped ended [skip]", "TestFailed ended [fail]", "TestHalf ended [pass fail]", "TestMissing ended []"},
-		proofsThatDidNotPass([]string{"TestRan", "TestSkipped", "TestFailed", "TestHalf", "TestMissing"}, verdicts))
-	assert.Empty(t, proofsThatDidNotPass([]string{"TestRan"}, verdicts))
+		run.didNotPass([]string{"TestRan", "TestSkipped", "TestFailed", "TestHalf", "TestMissing"}))
+	assert.Empty(t, run.didNotPass([]string{"TestRan"}))
+}
+
+func TestDocPins_AProofThatFailedNamesTheLinesItPrinted(t *testing.T) {
+	t.Parallel()
+
+	output := []byte(strings.Join([]string{
+		`{"Action":"output","Package":"p","Test":"TestFailed","Output":"=== RUN   TestFailed\n"}`,
+		`{"Action":"output","Package":"p","Test":"TestPassed","Output":"passed_test.go:3: fine\n"}`,
+		`{"Action":"output","Package":"p","Test":"TestFailed","Output":"failed_test.go:9: not equal\n"}`,
+		`{"Action":"output","Package":"p","Output":"FAIL\n"}`,
+		`{"Action":"fail","Package":"p","Test":"TestFailed"}`,
+		`{"Action":"pass","Package":"p","Test":"TestPassed"}`,
+	}, "\n"))
+
+	assert.Equal(t,
+		[]string{"TestFailed ended [fail]:\n=== RUN   TestFailed\nfailed_test.go:9: not equal\n"},
+		readProofRun(output).didNotPass([]string{"TestFailed", "TestPassed"}),
+		"a failed proof carries its own lines in order, and not the lines of another test or of its package")
 }
 
 func TestDocPins_TheRunOfTheProofsNamesEachTestWholeAndEachFolderOnce(t *testing.T) {
