@@ -1908,7 +1908,7 @@
 0.18 TestLease_ARunWithNoFreeMarkFreesNothing
 1.31 TestLease_AStopOfTheEngineEndsTheHolder
 0.00 TestLease_ATakeThatTimedOutIsNotReopenedAndATakeThatWaitsIs
-3.29 TestLease_FreedWhenProcessDies
+3.29 TestLease_FreedWhenOnlyTheRowOfTheRunIsCanceled
 2.37 TestLease_FreedWhenRunCanceled
 3.74 TestLease_FreedWhenRunFails
 2.28 TestLease_GateAndMergeInsideSectionDoNotDeadlock

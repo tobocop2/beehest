@@ -211,8 +211,8 @@ func TestLease_FreedWhenRunCanceled(t *testing.T) {
 	require.NoError(t, receive(t, second).err)
 }
 
-// A run that dies outside the engine reads as ended in the store, as a process that died does. The test cancels the row of the run with the library and not with the client.
-func TestLease_FreedWhenProcessDies(t *testing.T) {
+// A cancel of the row of the run alone, with the library and not with the client, leaves the holder running. The holder reads the run as ended and frees the lease.
+func TestLease_FreedWhenOnlyTheRowOfTheRunIsCanceled(t *testing.T) {
 	t.Parallel()
 
 	r := newLeaseRig("1", "2")
