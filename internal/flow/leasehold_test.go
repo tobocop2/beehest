@@ -3,6 +3,8 @@ package flow
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -312,25 +314,146 @@ func TestLease_TakenAgainOnResumeOfCanceledRun(t *testing.T) {
 	close(r.free["1"])
 }
 
-func TestLease_TimedOutTakeNotReopenedOnResume(t *testing.T) {
-	t.Parallel()
+// timedOutTakeFlow takes the lease L with a timeout of one second, with the step name label or none, and then runs the command program whatever the take returned.
+func timedOutTakeFlow(label, program string) string {
+	name := ""
+	if label != "" {
+		name = fmt.Sprintf(", name = %q", label)
+	}
 
-	r := newLeaseRig("1", "2")
-	h, engine := leaseEngine(t, r)
+	return fmt.Sprintf(`def main(item):
+    got = lease_take(lease = "L", timeout = "1s"%s)
+    command(name = "hold", run = [%q, item.id])
+`, name, program)
+}
 
-	first := r.start(t, h, engine, "1", testProject, leaseFlow("L", "30m", leaseHoldCommand))
-	receive(t, r.entered["1"])
+// timedOutTakeLabels are the step names of the take of the tests of a take that timed out: one with a name and one with none.
+func timedOutTakeLabels() map[string]string {
+	return map[string]string{"named": "t", "unnamed": ""}
+}
 
-	second := r.start(t, h, engine, "2", testProject, leaseFlow("L", "1s", leaseHoldCommand))
-	require.NoError(t, receive(t, second).err)
+// holderStatus reads the state of the holder of the first take of the lease L by the first run of the item.
+func holderStatus(t *testing.T, engine *Engine, item string) dbos.WorkflowStatusType {
+	t.Helper()
 
-	close(r.free["1"])
-	require.NoError(t, receive(t, first).err)
-
-	rows, err := engine.store().Exact(dbos.WithFilterWorkflowIDs(leaseHolderID(runID("2", 1), "L", 1)))
+	rows, err := engine.store().Exact(dbos.WithFilterWorkflowIDs(leaseHolderID(runID(item, 1), "L", 1)))
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
-	assert.Equal(t, dbos.WorkflowStatusCancelled, rows[0].Status, "the holder of a timed out take stays canceled")
+
+	return rows[0].Status
+}
+
+// deadlineOf reads the recorded deadline of the first take of the first run of the item.
+func deadlineOf(t *testing.T, engine *Engine, item string) string {
+	t.Helper()
+
+	steps, err := dbos.GetWorkflowSteps(engine.ctx, runID(item, 1))
+	require.NoError(t, err)
+
+	at := slices.IndexFunc(steps, func(step dbos.StepInfo) bool { return strings.HasSuffix(step.StepName, leaseDeadlineMark) })
+	require.GreaterOrEqual(t, at, 0)
+
+	return fmt.Sprint(steps[at].Output)
+}
+
+// Run 1 holds L. The take of run 2 times out, run 2 enters its section and is canceled. The resume of run 2 resumes it where it stopped: the run lost no lease,
+// and the holder that the take canceled at its timeout stays canceled.
+func TestLease_AResumeOfACanceledRunLeavesTheHolderOfATakeThatTimedOut(t *testing.T) {
+	t.Parallel()
+
+	for name, label := range timedOutTakeLabels() {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			r := newLeaseRig("1", "2")
+			h, engine := leaseEngine(t, r)
+			client := h.client(t, testVersion)
+
+			first := r.start(t, h, engine, "1", testProject, leaseFlow("L", "30m", leaseHoldCommand))
+			receive(t, r.entered["1"])
+
+			r.start(t, h, engine, "2", testProject, timedOutTakeFlow(label, "hold"))
+			receive(t, r.entered["2"])
+			require.Equal(t, dbos.WorkflowStatusCancelled, holderStatus(t, engine, "2"), "the take canceled its holder at the timeout")
+
+			close(r.free["1"])
+			require.NoError(t, receive(t, first).err)
+
+			require.NoError(t, client.Cancel("2"))
+			waitOn(t, condition(func() bool {
+				row, err := client.row(runID("2", 1))
+
+				return err == nil && row.Status == dbos.WorkflowStatusCancelled
+			}))
+
+			cut, err := client.leaseCut(runID("2", 1))
+			require.NoError(t, err)
+			assert.False(t, cut, "a run whose take timed out lost no lease")
+
+			require.NoError(t, client.Resume("2"))
+			receive(t, r.entered["2"])
+			assert.Equal(t, dbos.WorkflowStatusCancelled, holderStatus(t, engine, "2"), "the resume leaves the holder of the take that timed out")
+
+			close(r.free["2"])
+		})
+	}
+}
+
+// Run 1 holds L. The take of run 2 times out and its next command fails once. The resume of run 2 goes back to the failed command, not to the take:
+// the take keeps its recorded deadline, and the holder that the take canceled at its timeout stays canceled.
+func TestLease_AResumeOfAFailedRunLeavesTheHolderOfATakeThatTimedOut(t *testing.T) {
+	t.Parallel()
+
+	for name, label := range timedOutTakeLabels() {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			r := newLeaseRig("1", "2")
+			h, engine := leaseEngine(t, r)
+			client := h.client(t, testVersion)
+
+			first := r.start(t, h, engine, "1", testProject, leaseFlow("L", "30m", leaseHoldCommand))
+			receive(t, r.entered["1"])
+
+			second := r.start(t, h, engine, "2", testProject, timedOutTakeFlow(label, "boom"))
+			receive(t, r.entered["2"])
+			require.Error(t, receive(t, second).err)
+
+			deadline := deadlineOf(t, engine, "2")
+
+			require.NoError(t, client.Resume("2"))
+			assert.Equal(t, dbos.WorkflowStatusCancelled, holderStatus(t, engine, "2"), "the resume leaves the holder of the take that timed out")
+
+			receive(t, r.entered["2"])
+			assert.Equal(t, deadline, deadlineOf(t, engine, "2"), "the resume does not take the lease again")
+
+			close(r.free["2"])
+			close(r.free["1"])
+			require.NoError(t, receive(t, first).err)
+		})
+	}
+}
+
+// The design docs state the resume rule of a lease that the tests above and TestLease_TakenAgainOnResumeOfCanceledRun prove, and the delay of a free that
+// TestLease_APollOfTheOwnerEndsTheHoldOnlyAfterTwoReadsOfAnEndedRun proves.
+func TestLease_TheDesignDocsStateTheResumeRuleAndTheDelayOfAFree(t *testing.T) {
+	t.Parallel()
+
+	read := func(name string) string {
+		text, err := os.ReadFile(filepath.Join("..", "..", "docs", "design", name)) //nolint:gosec // G304: the name is a constant of this test
+		require.NoError(t, err)
+
+		return string(text)
+	}
+
+	loop, files := read("durable-loop.md"), read("workflow-files.md")
+
+	assert.Contains(t, loop, "A resume never reopens the holder of a take that timed out.")
+	assert.Contains(t, loop, "A resume of a canceled run does the same when the cancel ended the holder of a take that did not time out.")
+	assert.Contains(t, files, "A resume of a canceled run does the same when the cancel ended the holder.")
+	assert.Contains(t, files, "A holder that was released, or that a take canceled at its timeout, is never reopened.")
+	assert.Contains(t, files, "frees its lease at most two polls late.")
+	assert.NotContains(t, files, "within one poll")
 }
 
 func TestLease_GateAndMergeInsideSectionDoNotDeadlock(t *testing.T) {

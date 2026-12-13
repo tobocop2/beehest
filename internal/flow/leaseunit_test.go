@@ -2,12 +2,16 @@ package flow
 
 import (
 	"context"
+	"fmt"
+	"slices"
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.starlark.net/starlark"
 )
 
 // releasedLease runs a workflow that takes and frees a lease, and returns the engine, the id of the run and the id of its holder.
@@ -221,6 +225,34 @@ func TestLease_ACallOutsideAWorkflowRunFailsAtItsFirstRecordedStep(t *testing.T)
 	require.Error(t, err, "the mark of a release is a recorded step")
 }
 
+func TestLease_AReleaseWhoseMarkCannotBeRecordedReturnsTheError(t *testing.T) {
+	t.Parallel()
+
+	live := newHarness(t).engine(t)
+	release := &script{e: live, ctx: live.ctx, counts: map[string]int{}, leases: map[string]string{"L": "h"}}
+
+	_, err := release.leaseRelease(starlark.NewBuiltin(leaseReleaseKind, nil), nil, []starlark.Tuple{{starlark.String(leaseKeyword), starlark.String("L")}})
+	require.Error(t, err, "a release outside a workflow run cannot record its mark")
+	assert.Contains(t, release.leases, "L", "a release that failed keeps the lease")
+}
+
+func TestLease_ATakeWithNoTimeoutWaitsThirtyMinutes(t *testing.T) {
+	t.Parallel()
+
+	start := time.Unix(1_000_000, 0)
+	engine := newHarness(t).engineWith(t, func(e *Engine) { e.deps.Clock.Reading = func() time.Time { return start } })
+
+	_, err := engine.RunFile(testItem, testProject, writeFlow(t, bodyFlow("lease_take(lease = \"L\")\nlease_release(lease = \"L\")")), modeOff())
+	require.NoError(t, err)
+
+	steps, err := dbos.GetWorkflowSteps(engine.ctx, runID(testItem, 1))
+	require.NoError(t, err)
+
+	at := slices.IndexFunc(steps, func(step dbos.StepInfo) bool { return step.StepName == "lease_take#1"+leaseDeadlineMark })
+	require.GreaterOrEqual(t, at, 0, "a take with no name records lease_take#1/deadline")
+	assert.Equal(t, strconv.FormatInt(start.Add(30*time.Minute).UnixMilli(), 10), fmt.Sprint(steps[at].Output))
+}
+
 func TestLease_AHolderThatTheStoreRefusesToQueueFailsTheTake(t *testing.T) {
 	t.Parallel()
 
@@ -261,15 +293,23 @@ func TestLease_AResumeReopensAHolderThatAnEndOfTheRunCanceled(t *testing.T) {
 func TestLease_ATakeThatTimedOutIsNotReopenedAndATakeThatWaitsIs(t *testing.T) {
 	t.Parallel()
 
-	wait := dbos.StepInfo{StepName: leaseTakeKind + ":t#1" + leaseWaitMark, Output: false}
-	held := dbos.StepInfo{StepName: leaseTakeKind + ":t#1" + leaseWaitMark, Output: true}
-	other := dbos.StepInfo{StepName: "command:x#1"}
-	child := dbos.StepInfo{StepName: leaseHoldName, ChildWorkflowID: "h2"}
+	marks := func(take string, acquired bool) []dbos.StepInfo {
+		return []dbos.StepInfo{{StepName: take + leaseDeadlineMark, Output: "1"}, {StepName: take + leaseWaitMark, Output: acquired}}
+	}
 
-	assert.True(t, leaseDropped([]dbos.StepInfo{other, wait}), "the wait recorded false")
-	assert.False(t, leaseDropped([]dbos.StepInfo{held}), "the wait recorded true")
-	assert.False(t, leaseDropped(nil), "a take that waits has no wait step yet")
-	assert.False(t, leaseDropped([]dbos.StepInfo{child, wait}), "the read stops at the next child")
+	for name, take := range map[string]string{"named": "lease_take:t#1", "unnamed": "lease_take#1"} {
+		assert.True(t, leaseDropped(marks(take, false)), "%s: the wait recorded false", name)
+		assert.False(t, leaseDropped(marks(take, true)), "%s: the wait recorded true", name)
+		assert.False(t, leaseDropped(marks(take, false)[:1]), "%s: a take that waits has no wait step yet", name)
+	}
+
+	other := marks("lease_take#1", false)
+	other[1].StepName = "lease_take#2" + leaseWaitMark
+	assert.False(t, leaseDropped(other), "the wait of another take is no timeout of this one")
+
+	assert.False(t, leaseDropped(marks("gather#1", false)), "the marks of another builtin are no timeout")
+	assert.False(t, leaseDropped(append([]dbos.StepInfo{{StepName: "command#1"}}, marks("lease_take#1", false)...)), "the marks of a later take are no timeout of this step")
+	assert.False(t, leaseDropped(nil), "a step at the end of the history has no take after it")
 }
 
 func TestLease_TheReadOfARunThatMayHaveLostItsLeaseReportsAFailedRead(t *testing.T) {

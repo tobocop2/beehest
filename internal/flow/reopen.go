@@ -292,20 +292,23 @@ func (c *Client) holderLost(step dbos.StepInfo, later []dbos.StepInfo) (bool, er
 	return row.Name == leaseHoldName && (state == runFailed || state == runCancelled), nil
 }
 
-// leaseDropped reports whether the take that queued its holder just before the given steps timed out: the next wait step recorded false.
-// A take that is still waiting has no wait step yet and is not dropped. The read stops at the next step that started a child.
+// leaseDropped reports whether the take that queued its holder just before the given steps timed out. A take records its deadline step and then its wait step
+// right after the holder, both named for the take step, and a wait that recorded false is a timeout. A take that is still waiting has no wait step yet.
 func leaseDropped(after []dbos.StepInfo) bool {
-	for _, step := range after {
-		if step.ChildWorkflowID != "" {
-			return false
-		}
+	const deadlineAt, waitAt = 0, 1
 
-		if strings.HasPrefix(step.StepName, leaseTakeKind+":") && strings.HasSuffix(step.StepName, leaseWaitMark) {
-			return fmt.Sprint(step.Output) == "false"
-		}
+	if len(after) <= waitAt {
+		return false
 	}
 
-	return false
+	take, marked := strings.CutSuffix(after[deadlineAt].StepName, leaseDeadlineMark)
+	if kind, _ := kindOfStep(take); !marked || kind != leaseTakeKind {
+		return false
+	}
+
+	wait := after[waitAt]
+
+	return wait.StepName == take+leaseWaitMark && fmt.Sprint(wait.Output) == "false"
 }
 
 // reopenClaimed reopens a failed or canceled child with a fresh claim. The claim goes back when the child does not reopen.
