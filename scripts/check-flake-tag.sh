@@ -52,7 +52,7 @@ if ! grep -F -q "tag = \"${latest#v}\";" "$flake"; then
 fi
 
 # The flake passed, so it names a version. The docs must name the same one.
-images=$(grep -o -E 'ghcr\.io/tobocop2/beehest:[0-9A-Za-z]([0-9A-Za-z.-]*[0-9A-Za-z])?' "$docs" || true)
+images=$(grep -o -E 'ghcr\.io/tobocop2/beehest:[0-9A-Za-z_]([0-9A-Za-z_.-]*[0-9A-Za-z_])?' "$docs" || true)
 # No image line gives one empty line here, which differs from the wanted image, so a missing file or a file with no image fails too.
 if printf '%s\n' "$images" | grep -v -x -F -q "ghcr.io/tobocop2/beehest:${named}"; then
 	echo "check-flake-tag: $docs must name ghcr.io/tobocop2/beehest:${named}, the tag of $flake, and no other image tag." >&2

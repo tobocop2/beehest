@@ -146,6 +146,23 @@ docs 0.1.1
 expect_docs "docs: a release commit that bumps the flake and the docs" ok --pull-request flake.nix
 flake 0.1.0
 
+# An underscore is part of a docker image tag, so a tag with one is not the flake tag.
+docs 0.1.0_rc
+expect_docs "docs: an image tag with an underscore after the flake tag" refuse flake.nix
+docs 0.1.0_
+expect_docs "docs: an image tag that ends with an underscore" refuse flake.nix
+printf 'docker run ghcr.io/tobocop2/beehest:0.1.0 a\ndocker run ghcr.io/tobocop2/beehest:0.1.0_rc b\n' > "$repo/docs/getting-started.md"
+expect_docs "docs: an underscore tag on the second image line" refuse flake.nix
+printf 'docker run ghcr.io/tobocop2/beehest:0.1.0_rc a\ndocker run ghcr.io/tobocop2/beehest:0.1.0 b\n' > "$repo/docs/getting-started.md"
+expect_docs "docs: an underscore tag on the first image line" refuse flake.nix
+printf 'docker run ghcr.io/tobocop2/beehest:0.1.0 a\ndocker run ghcr.io/tobocop2/beehest:_next b\n' > "$repo/docs/getting-started.md"
+expect_docs "docs: an image tag that starts with an underscore" refuse flake.nix
+printf 'Run ghcr.io/tobocop2/beehest:0.1.0.\n' > "$repo/docs/getting-started.md"
+expect_docs "docs: a full stop after the image tag" ok flake.nix
+flake 0.1.1_1
+expect_docs "docs: the image tag of a flake tag with an underscore inside" ok --pull-request flake.nix
+flake 0.1.0
+
 # A pull request before the next release: the newest tag is a prerelease and the flake names the next one.
 git -C "$repo" tag -d v0.1.0 >/dev/null
 flake 0.1.0-alpha.11
