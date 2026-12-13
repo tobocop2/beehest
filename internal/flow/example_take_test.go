@@ -48,7 +48,7 @@ func takeRig(t *testing.T) (*agentRig, string) {
 	t.Helper()
 
 	rig, file := exampleRig(t, func(int) string { return "approve" })
-	rig.h.forge.checks = PullChecks{Number: 7, Head: rig.head}
+	rig.h.forge.fetchHead = rig.head
 	text, err := os.ReadFile(file) //nolint:gosec // the path is the example copy that this test made in its own folder
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(file, append(text, takeEntry...), 0o600)) //nolint:gosec // the example copy of this test

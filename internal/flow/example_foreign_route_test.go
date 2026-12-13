@@ -27,6 +27,7 @@ func routeRig(t *testing.T, author, state, findings string) (*agentRig, *shipWor
 	world := &shipWorld{pull: preflightPull(t, rig.head, map[string]any{"author": map[string]any{"login": author}, "state": state})}
 	rig.h.preflight = preflightOver{world}
 	rig.h.forge.checks = PullChecks{Number: testPull, Head: rig.head}
+	rig.h.forge.fetchHead = rig.head
 
 	answered := rig.h.agents.result
 	rig.h.agents.result = func(request AgentRequest) agent.Result {
@@ -124,10 +125,37 @@ func TestForeignRoute_FindingsThatDoNotFitTheSchemaStopTheRunAndPostNoReview(t *
 
 			_, err := runPipeline(rig.h.engine(t), file)
 
-			require.Error(t, err, "the engine refuses the output")
+			require.ErrorContains(t, err, `the output "findings" does not fit its schema`, "the engine refuses the output for its shape and for no other cause")
 			assert.Empty(t, rig.h.forge.reviewed, "no review is posted for findings that the schema refuses")
 		})
 	}
+}
+
+// The review stands at the head that the agent read. An author who pushes after the fetch moves the head that the forge shows, and the review still names the fetched head.
+func TestForeignRoute_APushAfterTheFetchGetsNoReviewAtTheNewHead(t *testing.T) {
+	t.Parallel()
+
+	rig, _, file := routeRig(t, "dev", "OPEN", foreignFindings)
+	moved := strings.Repeat("b", len(rig.head))
+	require.NotEqual(t, rig.head, moved)
+
+	answered := rig.h.agents.result
+	rig.h.agents.result = func(request AgentRequest) agent.Result {
+		if strings.Contains(request.Prompt, foreignReviewMarker) {
+			rig.h.forge.mu.Lock()
+			rig.h.forge.checks = PullChecks{Number: testPull, Head: moved}
+			rig.h.forge.mu.Unlock()
+		}
+
+		return answered(request)
+	}
+
+	_, err := runPipeline(rig.h.engine(t), file)
+
+	require.NoError(t, err)
+	require.Len(t, rig.h.forge.reviewed, 1)
+	assert.Contains(t, rig.h.forge.reviewed[0], "|"+rig.head+"|", "the review names the head that the fetch returned")
+	assert.NotContains(t, rig.h.forge.reviewed[0], moved, "the review never names the head that the author pushed after the fetch")
 }
 
 func TestForeignRoute_AnOwnPullRequestStartsTheOwnerLaneAndNoForeignReview(t *testing.T) {

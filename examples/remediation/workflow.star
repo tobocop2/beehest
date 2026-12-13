@@ -1016,11 +1016,11 @@ def report_survival(project, round_settings, n, pr, posted):
 def review_foreign(item, pr, project, round_settings):
     """Reviews the pull request `pr` of somebody else and returns the findings of the review, a list.
     The engine starts a foreign item only in the sandbox on a build host declared credentials = "none".
-    A review agent writes the findings as the output `findings`, which the engine checks against FINDINGS_SCHEMA. The step pr_review posts one review at the head of the pull request with a fixed sentence and the count of the findings, and never the text of the agent. The review requests changes when there is a finding."""
+    A review agent writes the findings as the output `findings`, which the engine checks against FINDINGS_SCHEMA. The step pr_review posts one review at the head that pr_fetch returned, the head that the agent read, with a fixed sentence and the count of the findings, and never the text of the agent. The review requests changes when there is a finding."""
 
     # The engine fetches the head of the pull request into the folder and checks it out with the hooks off, so the review agent reads it there and reaches no host.
     # A command step would run on the credential-free host of a foreign run, which holds no item folder. GitHub keeps the head under refs/pull for a fork too.
-    pr_fetch(name = "take-fetch", pr = int(pr))
+    fetched = pr_fetch(name = "take-fetch", pr = int(pr))
 
     reviewed = agent(
         name = "take-review",
@@ -1035,12 +1035,12 @@ def review_foreign(item, pr, project, round_settings):
     )
     findings = reviewed.findings
 
-    # The review stands at the head that the forge shows now. The key makes a replay post it once.
+    # The review stands at the head that the agent read, the head that pr_fetch returned. A push after the fetch gives no review at a head that the agent did not read. The key makes a replay post it once.
     pr_review(
         name = "take-review-post",
         key = "take-review",
         pr = int(pr),
-        head = pr_checks(name = "take-head", pr = int(pr)).head,
+        head = fetched.head,
         event = "request_changes" if len(findings) > 0 else "comment",
         text = foreign_notes(item, project, int(pr), count = len(findings)).reviewed,
         forbid_text = ATTRIBUTION,
