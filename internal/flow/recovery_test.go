@@ -91,7 +91,7 @@ func TestRunFile_ARunThatThisEngineStartedRunsAgainWhateverTimeTheStoreHoldsForI
 	assert.Equal(t, 2, storedRuns(t, engine))
 }
 
-func TestLaunch_TheRunsOpenAtTheLaunchAreTheOpenItemRunsAndNoEndedOne(t *testing.T) {
+func TestOpenAtLaunch_HoldsTheOpenItemRunsAndNoEndedOne(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
@@ -113,6 +113,28 @@ func TestLaunch_TheRunsOpenAtTheLaunchAreTheOpenItemRunsAndNoEndedOne(t *testing
 
 	assert.Equal(t, map[string]bool{"row-PENDING": true, "row-ENQUEUED": true, "row-DELAYED": true, "row-SUSPENDED": true}, engine.openAtLaunch,
 		"an ended item run, a canceled one with no move and an open run that is no item run are not open item runs")
+}
+
+// A mover cancels a run before it rewinds it. While move.lock is held the run is open, so a call that the run answers after it ends joins it and does not start a second attempt.
+func TestOpenAtLaunch_HoldsARunThatALiveMoverCanceledAndHasNotRewound(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	engine := h.engine(t)
+
+	_, err := sqlOf(t, h).ExecContext(t.Context(), "INSERT INTO workflow_status (workflow_uuid, status, name) VALUES (?, ?, ?)", "moving", string(dbos.WorkflowStatusCancelled), itemName)
+	require.NoError(t, err)
+	require.NoError(t, dbos.SetWorkflowAttributes(engine.ctx, "moving", map[string]any{moveAttribute: moveMark{To: engine.version, Queue: itemsQueueName}}, dbos.WithMergeAttributes()))
+
+	require.NoError(t, engine.noteOpenRuns())
+	assert.Empty(t, engine.openAtLaunch, "with move.lock free the mover ended or died, so the canceled run is not open")
+
+	held := lockFile(engine.dir, moveLockName)
+	require.NoError(t, held.Lock())
+	t.Cleanup(func() { require.NoError(t, held.Unlock()) })
+
+	require.NoError(t, engine.noteOpenRuns())
+	assert.Equal(t, map[string]bool{"moving": true}, engine.openAtLaunch, "with move.lock held the mover lives, so the canceled run is open")
 }
 
 func TestLaunch_AnEngineThatCannotListItsOpenItemRunsFailsItsLaunch(t *testing.T) {
