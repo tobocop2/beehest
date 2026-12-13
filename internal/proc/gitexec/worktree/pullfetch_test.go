@@ -66,3 +66,40 @@ func TestPusher_FetchPullOfANumberThatTheRemoteLacksIsAnErrorAndLeavesTheLane(t 
 	require.ErrorContains(t, err, "fetch the head of pull request 8")
 	assert.Equal(t, before, out(t, r.lane, "rev-parse", "HEAD"), "a failed fetch changes nothing in the lane")
 }
+
+func TestPusher_FetchPullOfAProjectWithNoSourceAndNoForgeIsAnErrorAndLeavesTheLane(t *testing.T) {
+	t.Parallel()
+
+	r := newPullRig(t)
+	r.project.Source = ""
+	before := out(t, r.lane, "rev-parse", "HEAD")
+
+	_, err := r.pusher.FetchPull(t.Context(), "p", "fix-7", 7)
+
+	require.ErrorIs(t, err, errNoForge)
+	assert.Equal(t, before, out(t, r.lane, "rev-parse", "HEAD"), "a project whose remote cannot be read changes nothing in the lane")
+	assert.Empty(t, r.held, "the call fails before it takes the lock of the clone")
+}
+
+func TestPusher_FetchPullOfAPullRefThatIsNotACommitIsAnErrorAndLeavesTheLane(t *testing.T) {
+	t.Parallel()
+
+	r := newPullRig(t)
+	git(t, r.remote, "update-ref", "refs/pull/9/head", out(t, r.remote, "write-tree"))
+	before := out(t, r.lane, "rev-parse", "HEAD")
+
+	_, err := r.pusher.FetchPull(t.Context(), "p", "fix-7", 9)
+
+	require.ErrorContains(t, err, "read the head of pull request 9")
+	assert.Equal(t, before, out(t, r.lane, "rev-parse", "HEAD"), "a ref that names a tree changes nothing in the lane")
+}
+
+func TestPusher_FetchPullForAnItemWithNoLaneIsAnErrorThatNamesTheFolderOfTheLane(t *testing.T) {
+	t.Parallel()
+
+	r := newPullRig(t)
+
+	_, err := r.pusher.FetchPull(t.Context(), "p", "nolane", 7)
+
+	require.ErrorContains(t, err, "copy the head of pull request 7 into "+filepath.Join(r.repos, "absent"))
+}
