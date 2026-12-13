@@ -130,7 +130,7 @@ A lease that a run holds across steps (`lease_take`) is a child run of the run, 
 
 The holder reads the run that took the lease once each poll. It ends in success when the steps of that run have the mark `lease_release:<name>#<n>/free` of its id. It ends in error when the run is terminal in two polls in a row with no mark. So the end, the failure and the cancel of the run free the lease with one mechanism, at most two polls late. A cancel of the run reaches the holder through its children.
 
-A take that waits the whole timeout cancels its queued holder and returns `acquired` false. A canceled holder is not reopened by a resume. A resume of a failed run reopens the holder, which ended in error, and rewinds the run to the take step, so the run takes the lease again before it replays the steps inside. A resume of a canceled run does not reopen a canceled holder.
+A take that waits the whole timeout cancels its queued holder and returns `acquired` false. A resume never reopens the holder of a take that timed out. A resume of a failed run reopens the holder, which ended in error, and rewinds the run to the take step, so the run takes the lease again before it replays the steps inside. A resume of a canceled run does the same when the cancel ended the holder of a take that did not time out.
 
 #### The order in the queue
 

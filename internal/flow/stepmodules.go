@@ -69,7 +69,7 @@ const (
 // Version 21 records each try of a command call with retries as the step <call>/try<n>, with a DBOS.sleep record of the wait between two tries,
 // before the step of the call. The job key of a host job is <run>:<step> with no try number, also for a call with no retries.
 // Version 22 records the step <name>/begin before the program of a write with no read_back, and records the host job of a command call as its own step (command:job) before the wait.
-// Version 23 adds the lease_take step with its marks lease_take:<name>#<n>/start and lease_take:<name>#<n>/wait, and the lease_release step with its mark lease_release:<name>#<n>/free.
+// Version 23 adds the lease_take step, lease_take#<n> or lease_take:<name>#<n>, with its marks <step>/deadline and <step>/wait, and the lease_release step with its mark <step>/free.
 const coreVersion = 23
 
 // agentVersion is the version of the agent module. Version 2 added the limit field to the phase output, and the limit step and the later looks at the caps

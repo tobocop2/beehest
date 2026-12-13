@@ -135,12 +135,12 @@ The reads (`item_read`, `facts`, `now`, `env`, `item_list`, `pr_list`, `pr_merge
 - A lease holds one run at a time. The name is scoped to the project of the run: two projects can use one name with no wait.
 - `lease` is required text. It holds letters, digits, dots, dashes and underscores. `timeout` is a duration above zero. The default is 30 minutes.
 - A call that finds the lease held waits in the order of arrival. After `timeout` it returns `acquired` false. The call does not fail the run. The script decides what follows.
-- The run holds the lease across all the steps until `lease_release`, or until the run ends. A run that ends, fails or is canceled frees its lease within one poll.
+- The run holds the lease across all the steps until `lease_release`, or until the run ends. A run that ends, fails or is canceled frees its lease at most two polls late.
 - `lease_take` of a lease that the run holds is refused, and so is `lease_release` of a lease that the run does not hold, including one with `acquired` false.
 - A child run does not inherit the lease of its parent. A run that holds a lease and gathers a child that takes the same lease ends the wait when the timeout of the child ends.
 - The lease is a holder run on the queue `lease`, with the partition key `<project>/<lease>` and a limit of one. The holder starts when no other holder of the same key runs. Its start is the hold.
-- The call queues the holder run, then records `lease_take:<name>#<n>/deadline`, `lease_take:<name>#<n>/wait` and `lease_take:<name>#<n>`. `lease_release` records `lease_release:<name>#<n>/free` and `lease_release:<name>#<n>`.
-- A resume of a failed run reopens the holder, which ended in error, and takes the lease again before it replays the steps inside. A holder that was released or canceled is never reopened.
+- The call queues the holder run, then records `lease_take:<name>#<n>/deadline`, `lease_take:<name>#<n>/wait` and `lease_take:<name>#<n>`. `lease_release` records `lease_release:<name>#<n>/free` and `lease_release:<name>#<n>`. A call with no `name` records the same steps with no `:<name>`, such as `lease_take#<n>/wait`.
+- A resume of a failed run reopens the holder, which ended in error, and takes the lease again before it replays the steps inside. A resume of a canceled run does the same when the cancel ended the holder. A holder that was released, or that a take canceled at its timeout, is never reopened.
 - A dry run takes the lease at once and queues no holder. The refusals above hold in a dry run.
 
 ### `facts`
