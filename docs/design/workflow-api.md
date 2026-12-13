@@ -244,9 +244,9 @@ The Change column says how the pair differs from the contract that the five piec
 | `pr_comment` | `name` | unchanged | 1: `examples/remediation/workflow.star` |
 | `pr_comment` | `pr` | #32: new, comments on the pull request with this number in place of the pull request of the item | 1: `examples/remediation/workflow.star` |
 | `pr_comment` | `text` | unchanged | 1: `examples/remediation/workflow.star` |
-| `pr_checks` | `-` | #1526: new, reads the checks and the commit statuses of the head of a pull request and folds them to `success`, `failure` or `pending` | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/pull.star` |
-| `pr_checks` | `name` | #1526: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/pull.star` |
-| `pr_checks` | `pr` | #1526: new, reads the pull request with this number in place of the pull request of the item | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/pull.star` |
+| `pr_checks` | `-` | #1526: new, reads the checks and the commit statuses of the head of a pull request and folds them to `success`, `failure` or `pending` | 1: `internal/workflow/lib/pull.star` |
+| `pr_checks` | `name` | #1526: new | 1: `internal/workflow/lib/pull.star` |
+| `pr_checks` | `pr` | #1526: new, reads the pull request with this number in place of the pull request of the item | 1: `internal/workflow/lib/pull.star` |
 | `pr_checks` | `require` | #1526: new, the check names that must be present | 1: `internal/workflow/lib/pull.star` |
 | `pr_edit` | `-` | #1517: new, replaces the title and the body of the open pull request of the item | 1: `internal/workflow/lib/pull.star` |
 | `pr_edit` | `body` | #1517: new, the new body, written as given | 1: `internal/workflow/lib/pull.star` |
