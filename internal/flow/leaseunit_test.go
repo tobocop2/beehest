@@ -232,7 +232,7 @@ func TestLease_AReleaseWhoseMarkCannotBeRecordedReturnsTheError(t *testing.T) {
 	release := &script{e: live, ctx: live.ctx, counts: map[string]int{}, leases: map[string]string{"L": "h"}}
 
 	_, err := release.leaseRelease(starlark.NewBuiltin(leaseReleaseKind, nil), nil, []starlark.Tuple{{starlark.String(leaseKeyword), starlark.String("L")}})
-	require.Error(t, err, "a release outside a workflow run cannot record its mark")
+	require.ErrorContains(t, err, `lease_release of "L": record the free mark lease_release#1`+leaseFreeMark, "a release outside a workflow run cannot record its mark")
 	assert.Contains(t, release.leases, "L", "a release that failed keeps the lease")
 }
 

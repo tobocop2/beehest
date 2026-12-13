@@ -404,7 +404,7 @@ func (s *script) freeLease(call leaseCall, holder string) (map[string]any, error
 		mark := s.nextName(leaseReleaseKind, call.label) + leaseFreeMark
 
 		if _, err := runStep(s.e, s.ctx, mark, func(context.Context) (string, error) { return holder, nil }); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("lease_release of %q: record the free mark %s: %w", call.lease, mark, err)
 		}
 	}
 
