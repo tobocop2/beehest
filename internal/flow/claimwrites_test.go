@@ -65,6 +65,7 @@ func stepWrites() []stepWrite {
 		{"round_land", `round_land(pr = 7, head = "h", base_tip = "t", name = "rl")`, roundCalls},
 		{"round_cut", `round_cut(old = "round-i", new = "round-ii", pr = 9, trunk = "main", name = "rc")`, roundCalls},
 		{"integration_pull", `integration_pull(base = "round-i", into = "main", pr = 9, name = "ip")`, roundCalls},
+		{"pr_fetch", `pr_fetch(pr = 7, name = "pf")`, func(h *harness, _ *fakeWriter) []string { return h.forge.fetched }},
 		{"pr_take", `pr_take(pr = 7, me = "me", idle = "24", grace = "1", step = "apply", name = "pt")`, roundCalls},
 	}
 }
@@ -650,6 +651,11 @@ func handleWrites(h *harness, writer *fakeWriter, marks *draftMarks) []handleWri
 		{"push", func(ctx context.Context, w runWrites) error {
 			return w.Push(ctx, testProject, testItem, "fix-7", "aaa", "")
 		}, forgeCount(&h.forge.pushed)},
+		{"pr_fetch", func(ctx context.Context, w runWrites) error {
+			_, err := w.FetchPull(ctx, testProject, testItem, 7)
+
+			return err
+		}, forgeCount(&h.forge.fetched)},
 		{"push_tag", func(ctx context.Context, w runWrites) error {
 			return w.PushTag(ctx, testProject, testItem, "v1", "aaa")
 		}, forgeCount(&h.forge.pushedTags)},

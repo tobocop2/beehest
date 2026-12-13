@@ -51,6 +51,7 @@ const (
 	prReviewName         = "pr_review"
 	prOpenName           = "pr_open"
 	prStateName          = "pr_state"
+	prFetchName          = "pr_fetch"
 	pushName             = "push"
 	pushTagName          = "push_tag"
 	prHistoryName        = "pr_history"
@@ -98,7 +99,7 @@ func resultFields() map[string][]string {
 		waitName:         {"answer", "answers", "timed_out", "verified"},
 		writeName:        {"stdout", "stderr", "rc", "key", "skipped", attemptsField},
 	}
-	for _, group := range []map[string][]string{swarmResultFields(), earlierResultFields(), gateResultFields(), trackerResultFields(), threadResultFields(), factsResultFields(), inboxResultFields(), streamResultFields(), roundResultFields()} {
+	for _, group := range []map[string][]string{swarmResultFields(), earlierResultFields(), fetchResultFields(), gateResultFields(), trackerResultFields(), threadResultFields(), factsResultFields(), inboxResultFields(), streamResultFields(), roundResultFields()} {
 		maps.Copy(fields, group)
 	}
 
@@ -128,6 +129,11 @@ func mergeFields() []string {
 // earlierResultFields holds the fields of the builtins that read the steps of earlier runs.
 func earlierResultFields() map[string][]string {
 	return map[string][]string{earlierReadsName: {"reads"}}
+}
+
+// fetchResultFields holds the fields of pr_fetch, which puts the head of a pull request in the item folder.
+func fetchResultFields() map[string][]string {
+	return map[string][]string{prFetchName: {headField}}
 }
 
 // gateResultFields holds the fields of the gate builtin.

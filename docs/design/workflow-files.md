@@ -25,7 +25,7 @@ The file can also define `def finish(item):`.
 
 ### Builtins
 
-The engine predeclares `agent`, `base_tip`, `cancel`, `command`, `earlier_calls`, `earlier_reads`, `env`, `facts`, `first_of`, `gate`, `gather`, `hand_off`, `host_teardown`, `host_up`, `integration_pull`, `issue_assignees`, `issue_edit`, `issue_state`, `item_comment`, `item_create`, `item_list`, `item_read`, `item_status`, `item_stop`, `landing_proof`, `merge`, `next_pass`, `now`, `patched`, `pr_checks`, `pr_closing`, `pr_comment`, `pr_edit`, `pr_feedback`, `pr_history`, `pr_list`, `pr_merged`, `pr_open`, `pr_read`, `pr_review`, `pr_state`, `pr_take`, `pr_thread_resolve`, `preflight`, `progress`, `publish`, `push`, `push_tag`, `recv`, `round_cut`, `round_land`, `round_pass`, `round_sync`, `run_read`, `sandbox`, `send`, `sleep`, `spawn`, `stream`, `wait`, `write`, `struct` and `json`. These names are the builtins of the step modules that the composition root passes, plus `struct` and `json`. The check, the keyword unpack of the run and the client read that one list. A second step module adds its names to the list and needs no change in the engine.
+The engine predeclares `agent`, `base_tip`, `cancel`, `command`, `earlier_calls`, `earlier_reads`, `env`, `facts`, `first_of`, `gate`, `gather`, `hand_off`, `host_teardown`, `host_up`, `integration_pull`, `issue_assignees`, `issue_edit`, `issue_state`, `item_comment`, `item_create`, `item_list`, `item_read`, `item_status`, `item_stop`, `landing_proof`, `merge`, `next_pass`, `now`, `patched`, `pr_checks`, `pr_closing`, `pr_comment`, `pr_edit`, `pr_feedback`, `pr_fetch`, `pr_history`, `pr_list`, `pr_merged`, `pr_open`, `pr_read`, `pr_review`, `pr_state`, `pr_take`, `pr_thread_resolve`, `preflight`, `progress`, `publish`, `push`, `push_tag`, `recv`, `round_cut`, `round_land`, `round_pass`, `round_sync`, `run_read`, `sandbox`, `send`, `sleep`, `spawn`, `stream`, `wait`, `write`, `struct` and `json`. These names are the builtins of the step modules that the composition root passes, plus `struct` and `json`. The check, the keyword unpack of the run and the client read that one list. A second step module adds its names to the list and needs no change in the engine.
 `json` is the `json` module of the Starlark library (`json.decode`, `json.encode`, `json.indent`). It is pure, so it records no step.
 
 #### Recorded steps and replay
@@ -369,6 +369,16 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 - A new issue makes the run ask the owner. The question names the run, so `beehest answer` with the item `run` answers it. The answer form is `keep #N[, #N ...]`, or `keep owner/repo#N` for an issue of another repository. Any other answer rejects the member. The builtin `keep_issues(text)` reads that form, and the merge reads the same form to trust the `kept` list.
 - The kept issues are read back from the owner waits of the earlier calls and runs, so a kept issue gets no second question. A kept issue stays kept when a later pull request no longer closes it.
 - A member with no first read has nothing to compare, and the call reads nothing for it.
+
+#### `pr_fetch`
+
+`pr_fetch(pr, name)` fetches the head of the pull request with the number `pr` into the item folder of the run and returns `head`, the commit that it checked out.
+
+- The engine runs the fetch. It reads `refs/pull/<pr>/head` from the remote of the project, so a fork head comes too. No workflow command runs it, and a command of a foreign run has no item folder.
+- The fetch and the detached checkout run with the git hooks off. The head is also the ref `refs/remotes/origin/pr-<pr>` of the clone and of the item folder.
+- A `pr` below 1 is refused before any fetch.
+- The fetch is a recorded step, so a resumed run replays the first head.
+- A pull request that the remote lacks ends the step with an error.
 
 #### `pr_state`
 
@@ -720,6 +730,7 @@ The three builtins match text. They run no command, record no step and need no r
 
 `run_read(items, name)` reads the free slots, then the last run of each item in `items`. It returns `runs`, a list in the order of `items`, and `free`. Each run has `item`, `state`, `value`, `stop_step`, `stop_reason` and `stop_code`. `stop_code` is the code of the stop of a `stopped` run, and 0 for any other state.
 
+- The run that calls `run_read` is never the last run of an item that is not a round item. A run that lists its own item reads the run before it. The round item reads through the round, which ignores the caller.
 - `state` is `none`, `running`, `failed`, `stopped` or `done`. `none` is an item that never ran, or whose last run was canceled.
 - `value` is what the last run of a `done` item returned. It is None for any other state.
 - `free` is the cap of the `items` queue, the queue of depth 1, less the runs that the library lists on it as pending or enqueued. The call reads the slots before the runs, so a run that ended a moment ago still holds its slot.

@@ -104,13 +104,13 @@ func TestQueueRead_AnOpenPassMakesTheRoundItemRunning(t *testing.T) {
 
 	w := openWaitingPass(t)
 
-	views, _, err := w.engine.lastRuns([]string{testRound})
+	views, _, err := w.engine.lastRuns([]string{testRound}, "")
 	require.NoError(t, err)
 	assert.Equal(t, queueRunning, views[0].State, "the finished attempt of the round item is no longer its last run")
 
 	updated, _ := w.strandPass(t)
 
-	views, _, err = updated.lastRuns([]string{testRound})
+	views, _, err = updated.lastRuns([]string{testRound}, "")
 	require.NoError(t, err)
 	assert.Equal(t, queueRunning, views[0].State, "a pass of another build is open too")
 }
@@ -120,7 +120,7 @@ func TestQueueRead_ARoundItemThatNeverRanReadsAsNone(t *testing.T) {
 
 	engine := roundOfNoRepository(t).engine(t)
 
-	views, _, err := engine.lastRuns([]string{testRound})
+	views, _, err := engine.lastRuns([]string{testRound}, "")
 
 	require.NoError(t, err)
 	assert.Equal(t, runNone, views[0].State)

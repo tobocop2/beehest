@@ -463,6 +463,7 @@ func readSignatures() map[string][]Param {
 	return map[string][]Param{
 		itemReadName:       {one(ofKeyword, ItemTargets()), opt(nameKeyword, KindText)},
 		prStateName:        {req("pr", KindInt), opt(nameKeyword, KindText)},
+		prFetchName:        {req("pr", KindInt), opt(nameKeyword, KindText)},
 		prClosingName:      {opt(itemKeyword, KindText), opt("pr", KindInt), opt(nameKeyword, KindText)},
 		baseTipName:        {filled("base"), opt(nameKeyword, KindText)},
 		landingProofName:   {filled("base"), req("start", KindAny), req("end", KindAny), req("landed", KindList), opt(nameKeyword, KindText)},

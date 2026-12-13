@@ -105,6 +105,11 @@ func runID(item string, attempt int) string {
 
 // latestRun returns the attempt of the item with the highest number. found is false when the item never ran.
 func latestRun(client storeView, item string) (run, bool, error) {
+	return latestRunExcept(client, item, "")
+}
+
+// latestRunExcept is latestRun with the attempt whose run id is `except` left out. An empty `except` leaves none out.
+func latestRunExcept(client storeView, item, except string) (run, bool, error) {
 	attempts, err := attemptsOf(client, item, dbos.WithFilterLoadInput(true), dbos.WithFilterLoadOutput(true))
 	if err != nil {
 		return run{}, false, fmt.Errorf("list the runs of item %s: %w", item, err)
@@ -115,7 +120,7 @@ func latestRun(client storeView, item string) (run, bool, error) {
 	found := false
 
 	for _, attempt := range attempts {
-		if attempt.Attempt > last.Attempt {
+		if attempt.Status.ID != except && attempt.Attempt > last.Attempt {
 			last, found = attempt, true
 		}
 	}

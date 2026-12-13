@@ -81,6 +81,7 @@ var goldenShapes = map[string][]string{
 		"pr_comment: error,number",
 		"pr_edit: body,changed,error,number,old_body,old_title,title",
 		"pr_feedback: found,number,omitted,reviews,threads,unresolved",
+		"pr_fetch: head",
 		"pr_history: pulls",
 		"pr_list: pulls",
 		"pr_merged: pulls",
@@ -123,7 +124,7 @@ var goldenKinds = map[string][]string{
 	"star30": {
 		"agent", "base_tip", "cancel", "command", "earlier_calls", "earlier_reads", "env", "facts", "first_of", "gate", "gather", "host_teardown", "host_up", "integration_pull",
 		"issue_assignees", "issue_edit", "issue_state", "item_comment", "item_create", "item_list", "item_read", "item_status", "item_stop", "landing_proof", "login", "next_pass", "now",
-		"pr_checks", "pr_closing", "pr_comment", "pr_edit", "pr_feedback", "pr_history", "pr_list", "pr_merged", "pr_open", "pr_read", "pr_review", "pr_state", "pr_take", "pr_thread_resolve", "preflight", "progress", "publish", "push", "push_tag", "recv", "round_cut", "round_land", "round_pass", "round_sync", "run_read", "send", "sleep", "spawn", "stream", "wait", "write",
+		"pr_checks", "pr_closing", "pr_comment", "pr_edit", "pr_feedback", "pr_fetch", "pr_history", "pr_list", "pr_merged", "pr_open", "pr_read", "pr_review", "pr_state", "pr_take", "pr_thread_resolve", "preflight", "progress", "publish", "push", "push_tag", "recv", "round_cut", "round_land", "round_pass", "round_sync", "run_read", "send", "sleep", "spawn", "stream", "wait", "write",
 	},
 }
 

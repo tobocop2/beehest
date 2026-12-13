@@ -52,6 +52,22 @@ ATTRIBUTION = ["(?i)noreply@anthropic", "(?i)laude-Session", "(?i)uthored-By: Cl
 # The five headings of the follow-up issue of a pull request that merged under an open review. Each finding of the review has the field `class`, the text of one heading after "## ". The body of the issue holds the count under each heading.
 FOLLOWUP_HEADINGS = ["## fix not proven", "## claimed clause not pinned", "## dead code", "## wrong output", "## unpinned sibling"]
 
+# The shape of the output `findings` of the foreign review. The engine checks the output against it and runs the step again on a value that does not fit. The class is the text of a heading of FOLLOWUP_HEADINGS after "## ".
+FINDINGS_SCHEMA = {
+    "type": "array",
+    "items": {
+        "type": "object",
+        "required": ["id", "severity", "path", "text", "class"],
+        "properties": {
+            "id": {"type": "string"},
+            "severity": {"enum": ["P0", "P1", "P2", "P3"]},
+            "path": {"type": "string"},
+            "text": {"type": "string"},
+            "class": {"enum": [heading[3:] for heading in FOLLOWUP_HEADINGS]},
+        },
+    },
+}
+
 # The closing keywords of GitHub, as one pattern for a line of text: a keyword, an optional colon and an issue as #N, owner/repo#N or an issue URL. A pull request into a branch other than the trunk may not close an issue.
 CLOSING_KEYWORDS = ["(?i)\\b(close|closes|closed|fix|fixes|fixed|resolve|resolves|resolved):?\\s+(([a-z0-9_.-]+/[a-z0-9_.-]+)?#[0-9]+|https?://github\\.com/[a-z0-9_.-]+/[a-z0-9_.-]+/issues/[0-9]+)"]
 
@@ -997,31 +1013,50 @@ def report_survival(project, round_settings, n, pr, posted):
 
     posted.extend(rows)
 
-def take_over(item, pr, author, project, round_settings):
-    """Takes over the pull request `pr` of somebody else, in this order: the review, the notice, the grace period, the take.
-    No entry calls it yet (#438). The engine starts a foreign item only in the sandbox on a build host declared credentials = "none". `author` is the author of the pull request, from the queue row.
-    1. A review agent posts the findings as a changes-requested review. The notice is refused until the review is on the pull request.
-    2. The engine step pr_take posts, as the writer, the notice that asks the author for an answer, and refuses when the pull request is not stale (IDLE_HOURS), is ours, or is held by a take of another open run of the engine.
-    3. The grace period (GRACE_HOURS) is a clock rule: the author has that long to answer KEEP or RELEASE. KEEP stops the item. RELEASE or no answer when the time is over goes on to the take.
-    4. The step pr_take takes the pull request only when no one forbade it. It checks the clock itself as a second guard, and a take with replies that carry neither token is refused: the item then holds with the reason of the step, and a person reads the replies.
-    The run of the item holds the claim, so the take writes none. A refusal of the step (code 2) ends the item with the lines it showed."""
+def review_foreign(item, pr, project, round_settings):
+    """Reviews the pull request `pr` of somebody else and returns the findings of the review, a list.
+    The engine starts a foreign item only in the sandbox on a build host declared credentials = "none".
+    A review agent writes the findings as the output `findings`, which the engine checks against FINDINGS_SCHEMA. The step pr_review posts one review at the head that pr_fetch returned, the head that the agent read, with a fixed sentence and the count of the findings, and never the text of the agent. The review requests changes when there is a finding."""
 
-    # The round fetches the head of the pull request into the folder, so the review agent reads it there and reaches no host. GitHub keeps that head under refs/pull for a fork too.
-    # No entry calls this function yet, so no open run recorded the review without this step, and the step needs no patched.
-    fetch = command(name = "take-fetch", run = ["git", "fetch", "origin", "+refs/pull/%s/head:refs/remotes/origin/pr-%s" % (pr, pr)])
-    if fetch.rc != 0:
-        fail("REFUSE: the step take-fetch could not fetch the head of pull request %s into the folder. Check the folder and the pull request. %s" % (pr, fetch.stderr.strip()))
+    # The engine fetches the head of the pull request into the folder and checks it out with the hooks off, so the review agent reads it there and reaches no host.
+    # A command step would run on the credential-free host of a foreign run, which holds no item folder. GitHub keeps the head under refs/pull for a fork too.
+    fetched = pr_fetch(name = "take-fetch", pr = int(pr))
 
-    agent(
+    reviewed = agent(
         name = "take-review",
         prompt = "prompts/take_review.md",
         model = _model(round_settings, "take_review"),
         runner = _runner(round_settings, "take_review"),
         edits = False,
         label = "take review",
+        outputs = {"findings": FINDINGS_SCHEMA},
         sandbox = sandbox(),
         inputs = {"item": item, "pr": pr, "facts": project},
     )
+    findings = reviewed.findings
+
+    # The review stands at the head that the agent read, the head that pr_fetch returned. A push after the fetch gives no review at a head that the agent did not read. The key makes a replay post it once.
+    pr_review(
+        name = "take-review-post",
+        key = "take-review",
+        pr = int(pr),
+        head = fetched.head,
+        event = "request_changes" if len(findings) > 0 else "comment",
+        text = foreign_notes(item, project, int(pr), count = len(findings)).reviewed,
+        forbid_text = ATTRIBUTION,
+    )
+
+    return findings
+
+def take_over(item, pr, author, project, round_settings):
+    """Takes over the pull request `pr` of somebody else, in this order: the review, the notice, the grace period, the take.
+    No entry calls it yet (#438). The engine starts a foreign item only in the sandbox on a build host declared credentials = "none". `author` is the author of the pull request, from the queue row.
+    1. review_foreign reviews the pull request and posts one review at its head. The notice is refused until that review is on the pull request.
+    2. The engine step pr_take posts, as the writer, the notice that asks the author for an answer, and refuses when the pull request is not stale (IDLE_HOURS), is ours, or is held by a take of another open run of the engine.
+    3. The grace period (GRACE_HOURS) is a clock rule: the author has that long to answer KEEP or RELEASE. KEEP stops the item. RELEASE or no answer when the time is over goes on to the take.
+    4. The step pr_take takes the pull request only when no one forbade it. It checks the clock itself as a second guard, and a take with replies that carry neither token is refused: the item then holds with the reason of the step, and a person reads the replies.
+    The run of the item holds the claim, so the take writes none. A refusal of the step (code 2) ends the item with the lines it showed."""
+    review_foreign(item, pr, project, round_settings)
 
     pr_take(name = "take-notice", pr = int(pr), me = round_settings["owner"], idle = IDLE_HOURS, grace = GRACE_HOURS, step = "apply")
 
@@ -1093,6 +1128,7 @@ def foreign_notes(item, project, pr, head = "", count = 0):
         design = "A design step decided on the mechanism. The decision and the reason are in the run record, not here. %s." % where,
         approved = "The review approved the head %s. The plan is in the run record, not here. The review accepted %d findings as wontfix. %s." % (head, count, where),
         parked = "The review loop left %d findings open. They are in the run record, not here. %s." % (count, where),
+        reviewed = "The review of this pull request found %d findings. They are in the run record, not here. %s." % (count, where),
     )
 
 def followup_sections(findings):
@@ -1109,7 +1145,7 @@ def followup_sections(findings):
 
 def foreign_followup(recorded, project):
     """Files one follow-up issue for the findings that a foreign review left open, once the reviewed pull request merged, and returns its id. It returns "" when it files nothing.
-    No entry calls it yet (#438). The engine starts a foreign item only in the sandbox on a build host declared credentials = "none".
+    The entry pipeline calls it for a merged pull request that a recorded foreign review left open findings on. The engine starts a foreign item only in the sandbox on a build host declared credentials = "none".
     `recorded` is the value of the foreign review run: `pr` is the number that the intake preflight gave, and `findings` the open findings of the review, each with an `id`, a `severity`, a `path`, a `text` and a `class`, one of the five headings of FOLLOWUP_HEADINGS.
     `project` is the value of facts().
     The body of the issue names the pull request and the count of the findings, then the five headings with the count of the findings of each class, and copies no finding text. The owner's credential files the issue, so a later read judges its body as the owner's text, and the text of a foreign review must not reach it.
@@ -1130,7 +1166,7 @@ def foreign_followup(recorded, project):
         key = "foreign:%s:%d" % (project.repo, pr),
         shared = True,
         title = "Open review findings of the merged pull request #%d" % pr,
-        body = "Pull request %s#%d merged with open review findings. Open findings: %d. The review is on that pull request. Read the findings there.\n" % (project.repo, pr, len(findings)) + followup_sections(findings),
+        body = "Pull request %s#%d merged with open review findings. Open findings: %d. The review posted a count only. Read the findings in the run record of the review.\n" % (project.repo, pr, len(findings)) + followup_sections(findings),
         forbid_text = ATTRIBUTION,
     ).id
 
@@ -1616,10 +1652,11 @@ def finish(item):
     if not stop.down:
         print("the build host stays up: " + stop.reason)
 
-def item_value(item, head, approved, reason, host_losses, pr = 0, closes = []):
+def item_value(item, head, approved, reason, host_losses, pr = 0, closes = [], findings = []):
     """The value that a child run returns to the round: the item, the head it reached, whether the review approved it, why not when it did not,
-    the highest host_losses that a gate of the child read, the number of the draft that the child opened (0 when it opened none), and the issues that the body of the draft closes."""
-    return {"item": item.id, "head": head, "approved": approved, "reason": reason, "host_losses": host_losses, "pr": pr, "closes": closes}
+    the highest host_losses that a gate of the child read, the number of the draft that the child opened (0 when it opened none), the issues that the body of the draft closes,
+    and the findings of a foreign review (a list, empty for any other run)."""
+    return {"item": item.id, "head": head, "approved": approved, "reason": reason, "host_losses": host_losses, "pr": pr, "closes": closes, "findings": findings}
 
 def sweep(project, step = "sweep-clean"):
     """Runs the sweep of a lane on the build host as the step `step` and returns its result as text: the project command `vars.clean_command` (it deletes the target directory of the lane).
@@ -1650,10 +1687,54 @@ def pipeline(item):
     # Each agent of the example gets them as the input `facts`; no agent reads a path for them.
     project = facts()
     round_settings = settings(project)
+
+    # A pull request of another author never enters the lane: it gets the review, or the follow-up once it merged. Its value has no head, so the round never lands it.
+    # The route sits behind patched. An open run of the old file recorded no read of the pull request here, so it replays with no route and goes on to the lane.
+    foreign = None
+    if patched("foreign-route"):
+        foreign = foreign_route(item, project, round_settings)
+
+    if foreign != None:
+        return foreign
+
     value = _lane(item, project, round_settings)
     value["sweep"] = sweep(project)
 
     return value
+
+def foreign_route(item, project, round_settings):
+    """Returns the value of the run for an item whose pull request another author wrote, and None for any other item, which goes on to the lane.
+    An open pull request of another login gets the review at its head and never the lane: the value has the reason foreign, the number of the pull request and the findings, and no head.
+    The checks of the intake come first: a draft, a hold label, another base or a branch that is gone stops the item with no review, as it does for the lane.
+    A merged pull request that the last earlier run reviewed as foreign with open findings gets one follow-up issue. Its value has the reason followed-up and no findings, so the queue offers the item no more.
+    A merged pull request with no such earlier run goes on to the lane, whose intake stops it as merged.
+    The first read of the pull request is the engine check that a foreign pull request runs only in the sandbox on a build host declared credentials = "none"."""
+    pull = pr_read(name = "route")
+    if not pull.found:
+        return None
+
+    owner = round_settings["owner"].lower()
+    if pull.state == "OPEN" and pull.author.lower() != owner:
+        intake = preflight(name = "route-intake", head = "", base = round_settings["base"])
+        if intake.ok:
+            intake = claim_stop(name = "route-intake", hold = "hold")
+        if not intake.ok:
+            return item_value(item, "", False, "stopped", 0)
+
+        findings = review_foreign(item, str(pull.number), project, round_settings)
+
+        return item_value(item, "", False, "foreign", 0, pr = pull.number, findings = findings)
+
+    if pull.state != "MERGED":
+        return None
+
+    recorded = run_read(items = [item.id], name = "route-run").runs[0].get("value")
+    if type(recorded) != "dict" or recorded.get("reason") != "foreign" or len(recorded.get("findings", [])) == 0:
+        return None
+
+    foreign_followup(recorded, project)
+
+    return item_value(item, "", False, "followed-up", 0, pr = recorded["pr"])
 
 def answered_implement(round_settings, lane_box, scope, implement, held, number):
     """The implement session, resumed with the answer of the owner to its hold note. It has the model, the runner, the sandbox and the limits of the implement step."""

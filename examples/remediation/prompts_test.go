@@ -570,14 +570,17 @@ func followupRules() []rule {
 
 	return []rule{
 		{"followup_rules", "A pull request that merged while your review was open, or before you posted it, still owns its findings", both},
-		{"followup_rules", "each finding under one of five headings", both},
-		{"followup_rules", "`## fix not proven`", both},
-		{"followup_rules", "`## claimed clause not pinned`", both},
-		{"followup_rules", "`## dead code`", both},
-		{"followup_rules", "`## wrong output`", both},
-		{"followup_rules", "`## unpinned sibling`", both},
-		{"followup_rules", "A review with no finding needs no heading", both},
-		{"followup_rules", "A review that you post after the merge requests no changes", both},
+		{"followup_rules", "each finding under one of five headings", []string{review}},
+		{"followup_rules", "`## fix not proven`", []string{review}},
+		{"followup_rules", "`## claimed clause not pinned`", []string{review}},
+		{"followup_rules", "`## dead code`", []string{review}},
+		{"followup_rules", "`## wrong output`", []string{review}},
+		{"followup_rules", "`## unpinned sibling`", []string{review}},
+		{"followup_rules", "A review with no finding needs no heading", []string{review}},
+		{"followup_rules", "A review that you post after the merge requests no changes", []string{review}},
+		// The foreign review gives each finding a class, the text of a heading, and the workflow files the issue.
+		{"followup_rules", "Give each finding the field `class`: `fix not proven`, `claimed clause not pinned`, `dead code`, `wrong output` or `unpinned sibling`", []string{takeReview}},
+		{"followup_rules", "A review with no finding writes an empty list", []string{takeReview}},
 	}
 }
 
@@ -604,10 +607,10 @@ func TestPrompts_HoldTheFollowUpRuleOfAMergedPullRequest(t *testing.T) {
 	t.Parallel()
 	holdRulesOf(t, followupRules())
 
-	// No entry of the example calls foreign_followup, so no prompt may say that the run files the issue.
+	// The follow-up issue is filed by the workflow in a later visit, so no prompt may say that the run files the issue.
 	for name, text := range loadPrompts(t, review, takeReview) {
 		if strings.Contains(text, "The run files") || strings.Contains(text, "follow-up issue") {
-			t.Errorf("prompts/%s.md promises a follow-up issue that no entry files", name)
+			t.Errorf("prompts/%s.md promises a follow-up issue that the workflow files", name)
 		}
 	}
 }

@@ -59,9 +59,10 @@ var goldenRecorded = map[string]string{
 	// The pr_edit and issue_edit steps are new kinds and no old run records them, so the entry is rewritten again and the forge version stays, as for pr_feedback and pr_thread_resolve.
 	// The pr_checks step is a new kind and no old run records it, so the entry is rewritten once more and the forge version stays.
 	// The push_tag step is a new kind and no old run records it, so the entry is rewritten again and the forge version stays.
+	// The pr_fetch step is a new kind and no old run records it, so the entry is rewritten again and the forge version stays.
 	// The shape list gained `deferred` for host_up and `branch` for push. The steps already recorded both fields, and only the list of the result fields left them out,
 	// so no old run changes and the entry is rewritten, not bumped.
-	"core22.agent19.tracker6.forge21.land16.gate10.host1.round10": "85ac77b2a7049492861fb50aed1789ce3d4f74cd312ebe3f1fb8c33527dd893a",
+	"core22.agent19.tracker6.forge21.land16.gate10.host1.round10": "e69fcfd05eb62e8d63b975559b14cb5b72aa437705b391d9e756f1dc5f6a8bc7",
 }
 
 // goldenDigest is the digest of the base lists, the shapes and the kinds. It covers each golden list of the step tests, not only the lists of goldenFlow.

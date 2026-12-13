@@ -160,6 +160,18 @@ func TestDryRun_APushIsShownAndReturnsTheHeadWithNoPush(t *testing.T) {
 	assert.Contains(t, out.String(), "command:seen#1")
 }
 
+func TestDryRun_APRFetchIsShownAndReturnsTheHeadOfTheDryForgeWithNoFetch(t *testing.T) {
+	t.Parallel()
+
+	var out bytes.Buffer
+
+	body := "def main(item):\n    fetched = pr_fetch(pr = 1, name = \"f\")\n    if fetched.head == \"\":\n        fail(\"the dry run fetched no head\")\n    command(run = [fetched.head], name = \"seen\")\n"
+	require.NoError(t, DryRun(t.Context(), flowModules(), dryFile(t, body), "12", map[string]string{}, &out), out.String())
+
+	assert.Contains(t, out.String(), "pr_fetch:f#1")
+	assert.Contains(t, out.String(), "command:seen#1", "the run passed the check: the fetch gave a head")
+}
+
 func TestDryRun_AStepThatTheDryRunDoesNotFakeIsNotRunAndIsNotAnError(t *testing.T) {
 	t.Parallel()
 
@@ -375,14 +387,14 @@ func TestDryRun_TheStepListOfThePipelineOfTheExampleIsComplete(t *testing.T) {
 	t.Parallel()
 
 	assert.Equal(t, []string{
-		"origin", "claim", "item", "hold:start", "facts#1", "preflight:intake#1", "pr_read:intake#1", "pr_history:history#1", "earlier_calls:spent-fix-scoped-1#1", "earlier_calls:spent-scoped-review-implement#2", "item_read:parent#1", "DBOS.patch-foreign-judgement", "item_read:origin#2", "DBOS.patch-claim-audit", "login#1",
+		"origin", "claim", "item", "hold:start", "facts#1", "DBOS.patch-foreign-route", "pr_read:route#1", "preflight:intake#1", "pr_read:intake#2", "pr_history:history#1", "earlier_calls:spent-fix-scoped-1#1", "earlier_calls:spent-scoped-review-implement#2", "item_read:parent#1", "DBOS.patch-foreign-judgement", "item_read:origin#2", "DBOS.patch-claim-audit", "login#1",
 		"agent:plan#1/render", "agent:plan#1/clear1", "phase", "DBOS.getResult", "agent:plan#1/read1",
 		"agent:implement#2/start", "agent:implement#2/render", "agent:implement#2/clear1", "phase", "DBOS.getResult", "agent:implement#2/read1", "agent:implement#2/commit",
 		"agent:implement-sweep#3/start", "agent:implement-sweep#3/render", "agent:implement-sweep#3/clear1", "phase", "DBOS.getResult", "agent:implement-sweep#3/read1", "agent:implement-sweep#3/commit", "push:push-implement#1", "pr_open:draft#1", "earlier_reads:scope#1", "pr_closing:scope#1",
-		"preflight:before-scoped-review-1#2", "pr_read:before-scoped-review-1#2",
+		"preflight:before-scoped-review-1#2", "pr_read:before-scoped-review-1#3",
 		"agent:scoped-review-implement#4/render", "agent:scoped-review-implement#4/clear1", "phase", "DBOS.getResult", "agent:scoped-review-implement#4/read1",
 		"gate:tip", "exclusive", "gate:stop", "DBOS.getResult", "gate:candidate-gate#1", "facts#2", "command:candidate-before-review-ancestor#1", "command:candidate-before-review-keywords#2",
-		"command:candidate-lane-report#3", "host_job", "DBOS.getResult", "command:mutation#4", "preflight:before-review-1#3", "pr_read:before-review-1#3",
+		"command:candidate-lane-report#3", "host_job", "DBOS.getResult", "command:mutation#4", "preflight:before-review-1#3", "pr_read:before-review-1#4",
 		"agent:candidate-review#5/render", "agent:candidate-review#5/clear1", "phase", "DBOS.getResult", "agent:candidate-review#5/read1", "pr_comment:approved#1", "DBOS.patch-answer-threads", "pr_feedback:threads-list#1",
 		"worktree", "release",
 	}, remediationStepNames(t))
@@ -395,14 +407,14 @@ func TestDryRun_TheStepListOfThePipelineOfTheExampleWithACIWaitHoldsTheReadBefor
 	ciWait := WithVars(with(dryRoundVars(nil), map[string]any{"ci_wait": map[string]any{"require": []any{}, "every": "1s", "rounds": json.Number("3")}}))
 
 	assert.Equal(t, []string{
-		"origin", "claim", "item", "hold:start", "facts#1", "preflight:intake#1", "pr_read:intake#1", "pr_history:history#1", "earlier_calls:spent-fix-scoped-1#1", "earlier_calls:spent-scoped-review-implement#2", "item_read:parent#1", "DBOS.patch-foreign-judgement", "item_read:origin#2", "DBOS.patch-claim-audit", "login#1",
+		"origin", "claim", "item", "hold:start", "facts#1", "DBOS.patch-foreign-route", "pr_read:route#1", "preflight:intake#1", "pr_read:intake#2", "pr_history:history#1", "earlier_calls:spent-fix-scoped-1#1", "earlier_calls:spent-scoped-review-implement#2", "item_read:parent#1", "DBOS.patch-foreign-judgement", "item_read:origin#2", "DBOS.patch-claim-audit", "login#1",
 		"agent:plan#1/render", "agent:plan#1/clear1", "phase", "DBOS.getResult", "agent:plan#1/read1",
 		"agent:implement#2/start", "agent:implement#2/render", "agent:implement#2/clear1", "phase", "DBOS.getResult", "agent:implement#2/read1", "agent:implement#2/commit",
 		"agent:implement-sweep#3/start", "agent:implement-sweep#3/render", "agent:implement-sweep#3/clear1", "phase", "DBOS.getResult", "agent:implement-sweep#3/read1", "agent:implement-sweep#3/commit", "push:push-implement#1", "pr_open:draft#1", "earlier_reads:scope#1", "pr_closing:scope#1",
-		"preflight:before-scoped-review-1#2", "pr_read:before-scoped-review-1#2",
+		"preflight:before-scoped-review-1#2", "pr_read:before-scoped-review-1#3",
 		"agent:scoped-review-implement#4/render", "agent:scoped-review-implement#4/clear1", "phase", "DBOS.getResult", "agent:scoped-review-implement#4/read1",
 		"gate:tip", "exclusive", "gate:stop", "DBOS.getResult", "gate:candidate-gate#1", "facts#2", "command:candidate-before-review-ancestor#1", "command:candidate-before-review-keywords#2",
-		"command:candidate-lane-report#3", "pr_checks:ci#1", "host_job", "DBOS.getResult", "command:mutation#4", "preflight:before-review-1#3", "pr_read:before-review-1#3",
+		"command:candidate-lane-report#3", "pr_checks:ci#1", "host_job", "DBOS.getResult", "command:mutation#4", "preflight:before-review-1#3", "pr_read:before-review-1#4",
 		"agent:candidate-review#5/render", "agent:candidate-review#5/clear1", "phase", "DBOS.getResult", "agent:candidate-review#5/read1", "pr_comment:approved#1", "DBOS.patch-answer-threads", "pr_feedback:threads-list#1",
 		"worktree", "release",
 	}, remediationStepNames(t, ciWait))
@@ -420,15 +432,15 @@ func TestDryRun_TheStepListOfThePipelineOfTheExampleWithALedgerFolderHoldsTheAdm
 	t.Parallel()
 
 	assert.Equal(t, []string{
-		"origin", "claim", "item", "hold:start", "facts#1", "preflight:intake#1", "pr_read:intake#1", "pr_history:history#1", "earlier_calls:spent-fix-scoped-1#1", "earlier_calls:spent-scoped-review-implement#2", "item_read:parent#1", "DBOS.patch-foreign-judgement", "item_read:origin#2", "DBOS.patch-claim-audit", "login#1",
+		"origin", "claim", "item", "hold:start", "facts#1", "DBOS.patch-foreign-route", "pr_read:route#1", "preflight:intake#1", "pr_read:intake#2", "pr_history:history#1", "earlier_calls:spent-fix-scoped-1#1", "earlier_calls:spent-scoped-review-implement#2", "item_read:parent#1", "DBOS.patch-foreign-judgement", "item_read:origin#2", "DBOS.patch-claim-audit", "login#1",
 		"agent:plan#1/render", "agent:plan#1/clear1", "phase", "DBOS.getResult", "agent:plan#1/read1",
 		"command:admit-implement#1",
 		"agent:implement#2/start", "agent:implement#2/render", "agent:implement#2/clear1", "phase", "DBOS.getResult", "agent:implement#2/read1", "agent:implement#2/commit",
 		"agent:implement-sweep#3/start", "agent:implement-sweep#3/render", "agent:implement-sweep#3/clear1", "phase", "DBOS.getResult", "agent:implement-sweep#3/read1", "agent:implement-sweep#3/commit", "push:push-implement#1", "pr_open:draft#1", "earlier_reads:scope#1", "pr_closing:scope#1",
-		"preflight:before-scoped-review-1#2", "pr_read:before-scoped-review-1#2",
+		"preflight:before-scoped-review-1#2", "pr_read:before-scoped-review-1#3",
 		"agent:scoped-review-implement#4/render", "agent:scoped-review-implement#4/clear1", "phase", "DBOS.getResult", "agent:scoped-review-implement#4/read1",
 		"gate:tip", "exclusive", "gate:stop", "DBOS.getResult", "gate:candidate-gate#1", "facts#2", "command:candidate-before-review-ancestor#2", "command:candidate-before-review-keywords#3",
-		"command:candidate-lane-report#4", "host_job", "DBOS.getResult", "command:mutation#5", "preflight:before-review-1#3", "pr_read:before-review-1#3",
+		"command:candidate-lane-report#4", "host_job", "DBOS.getResult", "command:mutation#5", "preflight:before-review-1#3", "pr_read:before-review-1#4",
 		"agent:candidate-review#5/render", "agent:candidate-review#5/clear1", "phase", "DBOS.getResult", "agent:candidate-review#5/read1", "pr_comment:approved#1", "DBOS.patch-answer-threads", "pr_feedback:threads-list#1",
 		"worktree", "release",
 	}, remediationStepNames(t, dryLedger))
@@ -438,18 +450,18 @@ func TestDryRun_TheStepListOfThePipelineOfTheExampleWithARedGateHoldsTheFixRound
 	t.Parallel()
 
 	assert.Equal(t, []string{
-		"origin", "claim", "item", "hold:start", "facts#1", "preflight:intake#1", "pr_read:intake#1", "pr_history:history#1", "earlier_calls:spent-fix-scoped-1#1", "earlier_calls:spent-scoped-review-implement#2", "item_read:parent#1", "DBOS.patch-foreign-judgement", "item_read:origin#2", "DBOS.patch-claim-audit", "login#1",
+		"origin", "claim", "item", "hold:start", "facts#1", "DBOS.patch-foreign-route", "pr_read:route#1", "preflight:intake#1", "pr_read:intake#2", "pr_history:history#1", "earlier_calls:spent-fix-scoped-1#1", "earlier_calls:spent-scoped-review-implement#2", "item_read:parent#1", "DBOS.patch-foreign-judgement", "item_read:origin#2", "DBOS.patch-claim-audit", "login#1",
 		"agent:plan#1/render", "agent:plan#1/clear1", "phase", "DBOS.getResult", "agent:plan#1/read1",
 		"agent:implement#2/start", "agent:implement#2/render", "agent:implement#2/clear1", "phase", "DBOS.getResult", "agent:implement#2/read1", "agent:implement#2/commit",
 		"agent:implement-sweep#3/start", "agent:implement-sweep#3/render", "agent:implement-sweep#3/clear1", "phase", "DBOS.getResult", "agent:implement-sweep#3/read1", "agent:implement-sweep#3/commit", "push:push-implement#1", "pr_open:draft#1", "earlier_reads:scope#1", "pr_closing:scope#1",
-		"preflight:before-scoped-review-1#2", "pr_read:before-scoped-review-1#2",
+		"preflight:before-scoped-review-1#2", "pr_read:before-scoped-review-1#3",
 		"agent:scoped-review-implement#4/render", "agent:scoped-review-implement#4/clear1", "phase", "DBOS.getResult", "agent:scoped-review-implement#4/read1",
-		"gate:tip", "exclusive", "gate:stop", "DBOS.getResult", "gate:candidate-gate#1", "preflight:before-fix-2#3", "pr_read:before-fix-2#3",
+		"gate:tip", "exclusive", "gate:stop", "DBOS.getResult", "gate:candidate-gate#1", "preflight:before-fix-2#3", "pr_read:before-fix-2#4",
 		"agent:fix-scoped-1#5/start", "agent:fix-scoped-1#5/render", "agent:fix-scoped-1#5/clear1", "phase", "DBOS.getResult", "agent:fix-scoped-1#5/read1", "agent:fix-scoped-1#5/commit", "push:push-fix-1#2",
-		"preflight:before-scoped-review-2#4", "pr_read:before-scoped-review-2#4",
+		"preflight:before-scoped-review-2#4", "pr_read:before-scoped-review-2#5",
 		"agent:scoped-review-1#6/render", "agent:scoped-review-1#6/clear1", "phase", "DBOS.getResult", "agent:scoped-review-1#6/read1",
 		"gate:tip", "exclusive", "gate:stop", "DBOS.getResult", "gate:candidate-gate#2", "facts#2", "command:candidate-before-review-ancestor#1", "command:candidate-before-review-keywords#2",
-		"command:candidate-lane-report#3", "host_job", "DBOS.getResult", "command:mutation#4", "preflight:before-review-2#5", "pr_read:before-review-2#5",
+		"command:candidate-lane-report#3", "host_job", "DBOS.getResult", "command:mutation#4", "preflight:before-review-2#5", "pr_read:before-review-2#6",
 		"agent:candidate-review#7/render", "agent:candidate-review#7/clear1", "phase", "DBOS.getResult", "agent:candidate-review#7/read1", "pr_comment:approved#1", "DBOS.patch-answer-threads", "pr_feedback:threads-list#1",
 		"worktree", "release",
 	}, remediationStepNames(t, WithFixture(fixtureOf(t, remediationRedGate))))

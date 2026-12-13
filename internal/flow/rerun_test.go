@@ -182,6 +182,10 @@ func (f *crashForge) Push(ctx context.Context, project, item, branch, head, expe
 	return err
 }
 
+func (f *crashForge) FetchPull(ctx context.Context, project, item string, pr int) (string, error) {
+	return f.forge.FetchPull(ctx, project, item, pr)
+}
+
 func (f *crashForge) PushTag(ctx context.Context, project, item, tag, head string) error {
 	err := f.forge.PushTag(ctx, project, item, tag, head)
 	f.stop("push_tag")
