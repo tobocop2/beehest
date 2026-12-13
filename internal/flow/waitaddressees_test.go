@@ -228,7 +228,7 @@ func TestWait_ADeadlineEndsAQuorumThatNobodyReached(t *testing.T) {
 	}})
 
 	stop()
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 	require.Error(t, receive(t, ended))
 
 	past := base64.StdEncoding.EncodeToString([]byte(strconv.FormatInt(time.Now().Add(-time.Second).UnixMilli(), 10)))
@@ -274,7 +274,7 @@ func TestWait_AReplayCountsTheSameAnswers(t *testing.T) {
 
 	// The engine stops as a crash would, with the first answer recorded and the quorum not reached.
 	stop()
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 	require.Error(t, receive(t, ended))
 
 	next := h.engine(t)

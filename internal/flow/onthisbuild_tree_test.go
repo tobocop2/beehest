@@ -27,7 +27,7 @@ func TestClient_ResumeOnThisBuildMovesTheWholeTreeOfAFailedRun(t *testing.T) {
 
 	_, err := engine.Run(testItem, testProject)
 	require.Error(t, err)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	harness.agents.mu.Lock()
 	harness.agents.err = nil

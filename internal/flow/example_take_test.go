@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// These tests call take_over of the example file directly. The file has no entry that calls it yet, so a test adds the entry `take` to its own copy.
+// These tests call take_over of the example file directly, which no entry does, so a test adds the entry `take` to its own copy.
 
 // takeEntry is the entry that a take test adds to its copy of the example: the take-over of the pull request 7 of the author alice.
 const takeEntry = `
@@ -47,6 +48,7 @@ func takeRig(t *testing.T) (*agentRig, string) {
 	t.Helper()
 
 	rig, file := exampleRig(t, func(int) string { return "approve" })
+	rig.h.forge.fetchHead = rig.head
 	text, err := os.ReadFile(file) //nolint:gosec // the path is the example copy that this test made in its own folder
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(file, append(text, takeEntry...), 0o600)) //nolint:gosec // the example copy of this test
@@ -181,11 +183,11 @@ func TestExampleTake_TheIdleAndGraceHoursAreOne(t *testing.T) {
 	answerTheGrace(t, rig, "RELEASE")
 	require.NoError(t, receive(t, done).err)
 
-	// The first command is the fetch of the head of the pull request; the notice and the take follow it.
-	require.Len(t, rig.h.commands.requests, 3)
-	first := strings.Join(rig.h.commands.requests[1].Run, " ")
+	// The fetch of the head is an engine step and no command, so the notice and the take are the only commands.
+	require.Len(t, rig.h.commands.requests, 2)
+	first := strings.Join(rig.h.commands.requests[0].Run, " ")
 	assert.Equal(t, "pr_take 7 --me owner --idle 1 --grace 1 --apply", first)
-	assert.True(t, strings.HasSuffix(strings.Join(rig.h.commands.requests[2].Run, " "), "--take"), "the take is the last word of the call")
+	assert.True(t, strings.HasSuffix(strings.Join(rig.h.commands.requests[1].Run, " "), "--take"), "the take is the last word of the call")
 }
 
 func TestExampleTake_ARefusedNoticeEndsTheItemBeforeTheGraceQuestion(t *testing.T) {
@@ -216,27 +218,22 @@ func TestExampleTake_TheRoundFetchesTheHeadOfThePullRequestBeforeTheReviewAgent(
 			t.Parallel()
 
 			rig, file := takeRig(t)
-			fetch := "git fetch origin +refs/pull/7/head:refs/remotes/origin/pr-7"
-			rig.h.commands.reply = func(request CommandRequest) (CommandOutput, error) {
-				if fails && strings.Join(request.Run, " ") == fetch {
-					return CommandOutput{RC: 1, Stderr: "no such ref"}, nil
-				}
-
-				return CommandOutput{}, nil
+			if fails {
+				rig.h.forge.fetchErr = errors.New("no such ref")
 			}
 
 			done := runTake(rig.h.engine(t), file)
 			if fails {
 				outcome := receive(t, done)
-				require.ErrorContains(t, outcome.err, "the step take-fetch could not fetch the head of pull request 7")
+				require.ErrorContains(t, outcome.err, "fetch the head of pull request 7")
 				assert.Empty(t, rig.h.agents.seen(), "no review agent starts on a folder without the head")
+				assert.Empty(t, rig.h.commands.requests, "no command ran before the fetch")
 
 				return
 			}
 
 			waitOn(t, ownerAsks(t, rig.h))
-			require.NotEmpty(t, rig.h.commands.requests)
-			assert.Equal(t, fetch, strings.Join(rig.h.commands.requests[0].Run, " "), "the fetch is the first command")
+			assert.Equal(t, []string{testProject + "|" + testItem + "|7"}, rig.h.forge.fetched, "the engine fetched the head of pull request 7 for the item of the run")
 			require.Len(t, rig.h.agents.seen(), 1)
 			assert.Contains(t, rig.h.agents.seen()[0].Prompt, "origin/pr-7", "the prompt names the fetched head")
 

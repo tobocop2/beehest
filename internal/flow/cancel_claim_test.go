@@ -40,7 +40,7 @@ func resumedAndCanceledRig(t *testing.T) (harness *harness, serve *Engine) {
 
 	_, err := first.Run(testItem, testProject)
 	require.Error(t, err, "the first run fails at the agent")
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 
 	harness.agents.mu.Lock()
 	harness.agents.err = nil
@@ -173,7 +173,7 @@ func TestCancel_AnUnreadableStoreIsLoggedAndTheTickGoesOn(t *testing.T) {
 	harness := newHarness(t)
 	engine, err := NewEngine(t.Context(), harness.opts, harness.deps())
 	require.NoError(t, err)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	engine.logger = newLogger(&logged, runRedactor(nil))
 	engine.giveBackStrayCancels()

@@ -127,6 +127,10 @@ type pushes interface {
 	// PushTag pushes the commit head of the clone of the project to the lightweight tag on the remote that the engine read, with no force and no lease. A tag that
 	// is at head already is no error, so a replay passes. A tag at another commit is an error that names it, and the tag stays. A project with no forge or no clone is an error.
 	PushTag(ctx context.Context, project, item, tag, head string) error
+	// FetchPull fetches the head of the pull request pr of the project from the remote that the engine read, with the hooks off and no setting from the git config of the clone,
+	// copies it to the ref PullRef(pr) of the clone and of the lane of the item, checks it out detached in that lane, and returns the commit. The lane of the item must exist.
+	// A pull request that the remote does not hold, and a project with no forge or no clone, are errors.
+	FetchPull(ctx context.Context, project, item string, pr int) (head string, err error)
 }
 
 // pullEdits changes the text, the labels and the milestone of a pull request or an issue.

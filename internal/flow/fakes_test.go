@@ -951,7 +951,7 @@ var migratedDatabase = sync.OnceValues(func() ([]byte, error) {
 		return nil, err
 	}
 
-	if err = engine.Shutdown(); err != nil {
+	if err = engine.Shutdown(context.Background()); err != nil {
 		return nil, err
 	}
 
@@ -1019,7 +1019,7 @@ func (h *harness) engineWith(t *testing.T, change func(*Engine)) *Engine {
 	}
 
 	require.NoError(t, engine.Launch())
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	return engine
 }
@@ -1038,7 +1038,7 @@ func (h *harness) opened(t *testing.T) *Engine {
 
 	engine := newEngine(opts, h.deps(), state, held, moduleRegistry(t))
 	require.NoError(t, engine.open(t.Context(), opts, state))
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	return engine
 }
@@ -1687,6 +1687,11 @@ type fakeForge struct {
 	// pushedTags holds each PushTag call as project|item|tag|head. pushTagErr fails it.
 	pushedTags []string
 	pushTagErr error
+
+	// fetched holds each FetchPull call as project|item|pr. fetchHead is the head that it returns, and fetchErr fails it.
+	fetched   []string
+	fetchHead string
+	fetchErr  error
 	// history is what History answers; historyErr fails it. historyAsked holds each History call as project|item.
 	history      []model.PriorPull
 	historyOf    map[string][]model.PriorPull // the answer for an item that it names. Any other item gets history.
@@ -1963,6 +1968,16 @@ func (f *fakeForge) Push(_ context.Context, project, item, branch, head, expect 
 	f.pushed = append(f.pushed, strings.Join([]string{project, item, branch, head, expect}, "|"))
 
 	return f.pushErr
+}
+
+// FetchPull records the call and answers with fetchHead.
+func (f *fakeForge) FetchPull(_ context.Context, project, item string, pr int) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.fetched = append(f.fetched, strings.Join([]string{project, item, strconv.Itoa(pr)}, "|"))
+
+	return f.fetchHead, f.fetchErr
 }
 
 // PushTag records the call.

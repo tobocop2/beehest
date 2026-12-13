@@ -95,7 +95,7 @@ func newStoppedHoldRig(t *testing.T, gated stopGate, stopped func(engine *Engine
 	dbos.RegisterWorkflow(engine.ctx, probe.canceled, dbos.WithWorkflowName("test-await-canceled"))
 	dbos.RegisterWorkflow(engine.ctx, probe.lostRow, dbos.WithWorkflowName("test-lost-row"))
 	require.NoError(t, engine.Launch())
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	client, err := OpenClient(t.Context(), h.opts, ReleaseDeps{})
 	require.NoError(t, err)
@@ -331,7 +331,7 @@ func TestGateHold_AHeldGateStaysHeldAcrossARestartOfTheEngine(t *testing.T) {
 	require.NoError(t, rig.client.HoldGate("1"))
 	rig.h.tick(t)
 
-	require.NoError(t, rig.engine.Shutdown())
+	require.NoError(t, rig.engine.Shutdown(t.Context()))
 	require.Error(t, receive(t, ended).err)
 
 	deps := rig.h.deps()
@@ -341,7 +341,7 @@ func TestGateHold_AHeldGateStaysHeldAcrossARestartOfTheEngine(t *testing.T) {
 	require.NoError(t, err)
 	dbos.RegisterWorkflow(second.ctx, gateQueuer{second}.queue, dbos.WithWorkflowName("test-queue-gate"))
 	require.NoError(t, second.Launch())
-	t.Cleanup(func() { require.NoError(t, second.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, second.Shutdown(t.Context())) })
 
 	require.Never(t, func() bool { return len(gated.events) > 0 }, 3*storePoll, 100*time.Millisecond, "the held gate does not start on the engine that came back")
 	require.ErrorContains(t, rig.client.HoldGate("1"), "held already")
@@ -750,7 +750,7 @@ func newSlowHoldRig(t *testing.T, gated stopGate, proceed chan struct{}, jobStop
 	require.NoError(t, err)
 	dbos.RegisterWorkflow(engine.ctx, gateQueuer{engine}.queue, dbos.WithWorkflowName("test-queue-gate"))
 	require.NoError(t, engine.Launch())
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	client, err := OpenClient(t.Context(), h.opts, ReleaseDeps{})
 	require.NoError(t, err)
@@ -935,7 +935,7 @@ func TestGateHold_ARestartAfterTheReopenOfTheJobReplaysTheReopenAndRunsTheJobOnc
 	require.NoError(t, err)
 	require.True(t, ok)
 
-	require.NoError(t, rig.engine.Shutdown())
+	require.NoError(t, rig.engine.Shutdown(t.Context()))
 	require.Error(t, receive(t, ended).err)
 
 	deps := rig.h.deps()
@@ -945,7 +945,7 @@ func TestGateHold_ARestartAfterTheReopenOfTheJobReplaysTheReopenAndRunsTheJobOnc
 	require.NoError(t, err)
 	dbos.RegisterWorkflow(second.ctx, gateQueuer{second}.queue, dbos.WithWorkflowName("test-queue-gate"))
 	require.NoError(t, second.Launch())
-	t.Cleanup(func() { require.NoError(t, second.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, second.Shutdown(t.Context())) })
 
 	rig.expect(t, "start 1")
 	rig.let("1")
@@ -1059,7 +1059,7 @@ func TestGateHold_ARestartInTheSecondReopenOfAGateReplaysBothReopensAndRunsTheJo
 	require.Equal(t, 2, countSteps(steps, jobStopStepName), "the second stop step is recorded under the same name as the first")
 	require.Equal(t, 1, countSteps(steps, "DBOS.resumeWorkflow"), "the engine stops before the second resume")
 
-	require.NoError(t, rig.engine.Shutdown())
+	require.NoError(t, rig.engine.Shutdown(t.Context()))
 	require.Error(t, receive(t, ended).err)
 
 	deps := rig.h.deps()
@@ -1069,7 +1069,7 @@ func TestGateHold_ARestartInTheSecondReopenOfAGateReplaysBothReopensAndRunsTheJo
 	require.NoError(t, err)
 	dbos.RegisterWorkflow(second.ctx, gateQueuer{second}.queue, dbos.WithWorkflowName("test-queue-gate"))
 	require.NoError(t, second.Launch())
-	t.Cleanup(func() { require.NoError(t, second.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, second.Shutdown(t.Context())) })
 
 	rig.expect(t, "start 1")
 	rig.let("1")
@@ -1167,7 +1167,7 @@ func TestGateHold_ACallThatIsNoRunHasNoGateToRead(t *testing.T) {
 
 	assert.Equal(t, uint(6), engine.storedPlace("no-such-run", 6), "a run that the store does not hold keeps the place that the gate was queued with")
 
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	assert.Equal(t, uint(6), engine.storedPlace("any-run", 6), "a store that cannot be read keeps the place that the gate was queued with")
 }

@@ -301,6 +301,6 @@ command(run = ["done"])
 	assert.Contains(t, stoppedRun(t, client, testRun).Note, "the agent steps of the item run spent $13", "3 from the record of a, then 10 from b")
 	assert.Len(t, rig.h.agents.seen(), 2, "a ran once, b ran once, c never started")
 
-	require.NoError(t, next.Shutdown())
+	require.NoError(t, next.Shutdown(t.Context()))
 	receive(t, done)
 }

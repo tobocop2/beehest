@@ -259,7 +259,8 @@ func auditedWriteSites() []auditedWrite {
 		{"land.item_comment(scope-no-)", "no agent text: the reason of the scope check"},
 		{"land.item_comment(no-)", "no agent text: the reason of the merge check"},
 		{"report_survival.pr_comment(round-survival-%d)", "no agent text: counts and the merge lines of the forge"},
-		{"foreign_followup.item_create(foreign-followup)", "no agent text: a count, and no entry calls it"},
+		{"foreign_followup.item_create(foreign-followup)", "no agent text: a count"},
+		{"review_foreign.pr_review(take-review-post)", "no agent text: the fixed sentence with the count of the findings (TestForeignRoute_AForeignPullRequestGetsOneReviewAtItsHead)"},
 		{"record_merge.item_comment(merged-)", "no agent text: the base and the head"},
 		{"_lane.hold_item(hold-implement-%d)", "scenario: a hold note of the implement lane"},
 		{"_lane.pr_open(draft)", "scenario: every foreign run opens the draft"},
@@ -570,7 +571,7 @@ func resumedForeignExample(t *testing.T, before bool, after string) (foreignWrit
 
 	waitOn(t, conditionOf(runOfEngine(t, first), func() bool { return len(h.agents.seen()) >= 1 }))
 	stop()
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 	expireLease(h)
 
 	require.NoError(t, os.WriteFile(run.file, current, 0o600)) //nolint:gosec // the example copy of this test

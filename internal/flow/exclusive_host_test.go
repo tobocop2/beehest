@@ -174,7 +174,7 @@ func TestExclusiveHost_ThePersonWaitingGateGoesFirstOnItsHost(t *testing.T) {
 	require.NoError(t, err)
 	dbos.RegisterWorkflow(engine.ctx, gateQueuer{engine}.queue, dbos.WithWorkflowName("test-queue-gate"))
 	require.NoError(t, engine.Launch())
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	first := queueHostGate(engine, "project-one", "first", "A", "box")
 
@@ -233,7 +233,7 @@ func launchHostEngine(t *testing.T, h *harness, gate gate) *Engine {
 	require.NoError(t, err)
 	dbos.RegisterWorkflow(engine.ctx, gateQueuer{engine}.queue, dbos.WithWorkflowName("test-queue-gate"))
 	require.NoError(t, engine.Launch())
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	return engine
 }
@@ -243,7 +243,7 @@ func TestExclusiveHost_ReportsAGateSlotQueueThatTheStoreRefuses(t *testing.T) {
 
 	engine, err := NewEngine(t.Context(), newHarness(t).opts, Deps{})
 	require.NoError(t, err)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	var out ExclusiveOutput
 
@@ -259,7 +259,7 @@ func TestExclusiveHost_ReportsABuildJobThatTheStoreRefuses(t *testing.T) {
 
 	queue, err := engine.slotQueue("gate", 1)
 	require.NoError(t, err)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	var out ExclusiveOutput
 
@@ -345,7 +345,7 @@ func TestExclusiveHost_AWaitThatStopsLeavesTheBuildJobToTheCancelOfTheGate(t *te
 	waiter := jobWaiter{engine: engine, stop: stop}
 	dbos.RegisterWorkflow(engine.ctx, waiter.wait, dbos.WithWorkflowName("test-wait-job"))
 	require.NoError(t, engine.Launch())
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	in := ExclusiveInput{Kind: kindGate, Project: testProject, Item: testItem, HostKey: hostKeyPrefix + "box", Request: CommandRequest{Project: testProject, Item: testItem, BuildHost: "box"}}
 
@@ -376,7 +376,7 @@ func TestExclusiveHost_AReopenReportsABuildJobThatIsGone(t *testing.T) {
 	engine, err := NewEngine(t.Context(), h.opts, deps)
 	require.NoError(t, err)
 	require.NoError(t, engine.Launch())
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	file := writeFlow(t, bodyFlow("host_up(name = \"start\", host = \"gpu-b\")\ngate(name = \"check\")\n"))
 	ended := make(chan error, 1)
@@ -440,7 +440,7 @@ func TestExclusiveHost_ACancelWithNoEngineCancelsTheBuildJobOfTheGate(t *testing
 	}()
 
 	receive(t, gated.started)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 	require.Error(t, receive(t, ended), "the stop of the engine ends the run with an error")
 
 	client := h.client(t, testVersion)

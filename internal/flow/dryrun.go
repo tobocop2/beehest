@@ -263,7 +263,7 @@ func dryWalk(ctx context.Context, opts Options, deps Deps, item, file string, ch
 		err = engine.dryRunOne(item, file, chosen) //nolint:contextcheck // the engine owns the context of its runs
 	}
 
-	return errors.Join(err, engine.Shutdown())
+	return errors.Join(err, engine.Shutdown(ctx))
 }
 
 // dryRunOne runs the item once. With a pass number it runs the round item as that pass of the open round, over a pass row that carries no state, under the id that the chain gives the pass.
@@ -711,6 +711,9 @@ func (dryForge) Open(context.Context, string, string, OpenRequest) (OpenResult, 
 
 // Push shows the head as pushed and writes nothing to the remote.
 func (dryForge) Push(context.Context, string, string, string, string, string) error { return nil }
+
+// FetchPull shows the head of the pull request as fetched: the dry run has no remote, so the head is the head of the dry forge.
+func (f dryForge) FetchPull(context.Context, string, string, int) (string, error) { return f.head, nil }
 
 // PushTag shows the tag as pushed and writes nothing to the remote.
 func (dryForge) PushTag(context.Context, string, string, string, string) error { return nil }

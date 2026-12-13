@@ -26,7 +26,7 @@ func stoppedInTheWait(t *testing.T) *harness {
 
 	done := runInBackground(engine, testItem)
 	waitOn(t, waiting[struct{}]{what: "the run to ask the merge", run: runOfEngine(t, engine), read: func() (struct{}, bool, error) { return struct{}{}, harness.merge.askedCount() == 1, nil }})
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 	receive(t, done)
 
 	require.Empty(t, harness.merge.snapshot(), "an engine stop keeps the queued merge armed")

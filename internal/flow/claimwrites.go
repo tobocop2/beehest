@@ -119,6 +119,21 @@ func (w runWrites) PushTag(ctx context.Context, project, item, tag, head string)
 	return claimedCall(ctx, w.trusted, func(c context.Context) error { return w.e.deps.Forge.PushTag(c, project, item, tag, head) })
 }
 
+// FetchPull fetches the head of the pull request pr into the lane of the item, as a run that holds a trusted claim. The lane is made first, since a foreign run has run no step in it yet.
+func (w runWrites) FetchPull(ctx context.Context, project, item string, pr int) (head string, err error) {
+	err = claimedCall(ctx, w.trusted, func(c context.Context) error {
+		if _, ensured := w.e.deps.Trees.Ensure(c, project, item, "", ""); ensured != nil {
+			return ensured
+		}
+
+		head, err = w.e.deps.Forge.FetchPull(c, project, item, pr)
+
+		return err
+	})
+
+	return head, err
+}
+
 // MarkReady marks the pull request of an item ready for review.
 func (w runWrites) MarkReady(ctx context.Context, project, item, repo string) error {
 	return claimedCall(ctx, w.trusted, func(c context.Context) error { return w.e.deps.Batch.SetDraft(c, project, item, repo, false) })

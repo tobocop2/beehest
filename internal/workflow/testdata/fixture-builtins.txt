@@ -38,6 +38,7 @@ pr_closing repository
 pr_comment repository
 pr_edit repository
 pr_feedback repository
+pr_fetch repository
 pr_history repository
 pr_list
 pr_merged

@@ -85,6 +85,7 @@ func TestResultFields_TheOutputsOfEachBuiltinAreTheFieldsOfTheTable(t *testing.T
 		"pr_checks":         keysOf(prChecksOutputs(PullChecks{}, checksFold{})),
 		"pr_edit":           keysOf(prEditOutputs(EditResult{}, "")),
 		"pr_feedback":       keysOf(prFeedbackOutputs(PullFeedback{}, feedbackFilter{}, false)),
+		"pr_fetch":          keysOf(prFetchOutputs("")),
 		"pr_thread_resolve": keysOf(prThreadResolveOutputs(0, false, false, "")),
 	}
 

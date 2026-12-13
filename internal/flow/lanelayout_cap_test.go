@@ -227,7 +227,7 @@ func TestLaneLayout_AStoreThatIsShutDownGivesNoCountOfEarlierCalls(t *testing.T)
 
 	engine, err := NewEngine(t.Context(), newHarness(t).opts, Deps{})
 	require.NoError(t, err)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	_, err = (&script{e: engine, in: ItemInput{Item: testItem}}).countEarlier(t.Context(), "fix")
 	require.ErrorContains(t, err, "count the agent calls of item 12 in the ledger")

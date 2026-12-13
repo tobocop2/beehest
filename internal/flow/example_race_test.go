@@ -78,7 +78,7 @@ func engineWith(t *testing.T, rig *agentRig, life lifecycle) *Engine {
 	engine, err := NewEngine(t.Context(), rig.h.opts, deps)
 	require.NoError(t, err)
 	require.NoError(t, engine.Launch())
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	return engine
 }

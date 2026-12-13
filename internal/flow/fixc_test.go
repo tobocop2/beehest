@@ -31,7 +31,7 @@ func engineOn(t *testing.T, harness *harness, deps Deps) *Engine {
 	engine, err := NewEngine(t.Context(), harness.opts, deps)
 	require.NoError(t, err)
 	require.NoError(t, engine.Launch())
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	return engine
 }
@@ -184,7 +184,7 @@ func TestLaunch_DeletesTheTokenFileOfAFinishedRunWithTheRun(t *testing.T) {
 
 	_, err = first.Run(testItem, testProject)
 	require.NoError(t, err)
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 	require.NoError(t, saveOwner(harness.opts.StateDir, testRun, "owner-12#2"))
 	waitOn(t, finishedBeforeNow(harness.client(t, testVersion)))
 
@@ -215,7 +215,7 @@ func TestLaunch_AReusedRunIdTakesItsOwnClaim(t *testing.T) {
 
 	_, err = resumeAndJoin(t, first, client)
 	require.NoError(t, err)
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 	waitOn(t, finishedBeforeNow(client))
 
 	deps := harness.deps()
@@ -320,7 +320,7 @@ func TestPendingCancels_ReportsAStoreThatCannotBeRead(t *testing.T) {
 	harness := newHarness(t)
 	engine, err := NewEngine(t.Context(), harness.opts, harness.deps())
 	require.NoError(t, err)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	_, err = engine.pendingCancels(dbos.WorkflowStatusCancelled)
 
@@ -469,7 +469,7 @@ func TestReadCancel_ReportsAStoreThatCannotBeRead(t *testing.T) {
 	harness := newHarness(t)
 	engine, err := NewEngine(t.Context(), harness.opts, harness.deps())
 	require.NoError(t, err)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	_, _, err = readCancel(engine.store(), testRun)
 
@@ -529,7 +529,7 @@ func TestSweepCancels_LeavesTheMarkWhenTheStoreCannotBeRead(t *testing.T) {
 
 	engine, err := NewEngine(t.Context(), harness.opts, harness.deps())
 	require.NoError(t, err)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	engine.sweepCancels()
 
@@ -596,8 +596,8 @@ func TestShutdown_ASecondCallReturnsTheFirstResult(t *testing.T) {
 
 	engine := newHarness(t).engine(t)
 
-	require.NoError(t, engine.Shutdown())
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
+	require.NoError(t, engine.Shutdown(t.Context()))
 }
 
 func TestRegistered_AFailedRegistrationShutsTheEngineDown(t *testing.T) {
@@ -607,14 +607,14 @@ func TestRegistered_AFailedRegistrationShutsTheEngineDown(t *testing.T) {
 	engine, err := NewEngine(t.Context(), harness.opts, harness.deps())
 	require.NoError(t, err)
 
-	got, err := engine.registered(errFake)
+	got, err := engine.registered(t.Context(), errFake)
 
 	require.ErrorIs(t, err, errFake)
 	assert.Nil(t, got)
 
 	again, err := NewEngine(t.Context(), harness.opts, harness.deps())
 	require.NoError(t, err, "the folder lock is free again")
-	require.NoError(t, again.Shutdown())
+	require.NoError(t, again.Shutdown(t.Context()))
 }
 
 func TestScrub_AStepErrorHoldsNoSecretInTheLogTheStoreOrTheRunError(t *testing.T) {

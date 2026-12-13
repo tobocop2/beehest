@@ -59,7 +59,7 @@ func TestPhase_AStartThatCannotBeSavedOrReadIsLoggedAndTheReadOnlyCallGoesOn(t *
 	require.NoError(t, err, "a save that fails does not fail the read")
 	assert.Empty(t, start.Files)
 
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	_, found, err := engine.savedStart("no-phase")
 	require.Error(t, err)

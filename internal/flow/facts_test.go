@@ -122,7 +122,7 @@ func TestFacts_AReplayKeepsTheFactsOfTheFirstRead(t *testing.T) {
 	require.True(t, hasStep(steps, "facts#1"), "facts() is a recorded step")
 
 	stop()
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 	require.Error(t, receive(t, ended))
 
 	h.facts = ownedBy("bob")

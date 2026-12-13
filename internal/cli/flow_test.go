@@ -51,6 +51,8 @@ type fakeRunner struct {
 	// debounces lists the debounce window that each RunFile call recorded.
 	debounces []time.Duration
 	shutdowns int
+	// shutdownCtx is the context of the last Shutdown call.
+	shutdownCtx context.Context //nolint:containedctx // the test reads which context the command passed
 	// launched is closed by Launch. started is closed by the first Shutdown. slow holds Shutdown until it is closed.
 	launched, started, slow chan struct{}
 	// shutdownErr is what Shutdown returns.
@@ -93,9 +95,10 @@ func (r *fakeRunner) RunFile(item, project, file string, options ...flow.RunOpti
 }
 
 // Shutdown releases a blocked Run, as a real engine shutdown ends the run it holds.
-func (r *fakeRunner) Shutdown() error {
+func (r *fakeRunner) Shutdown(ctx context.Context) error {
 	r.mu.Lock()
 
+	r.shutdownCtx = ctx
 	r.shutdowns++
 	if r.block != nil {
 		close(r.block)
@@ -112,6 +115,14 @@ func (r *fakeRunner) Shutdown() error {
 	}
 
 	return r.shutdownErr
+}
+
+// shutdownContext returns the context that the last Shutdown call received.
+func (r *fakeRunner) shutdownContext() context.Context {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.shutdownCtx
 }
 
 func (r *fakeRunner) count() int {
@@ -584,6 +595,36 @@ func TestRun_TakesTheItemToTheEndAndPassesTheSettingsOfTheConfig(t *testing.T) {
 	assert.Zero(t, rig.options.ReviewPoll, "the poll is off unless the config sets it")
 	assert.Equal(t, rig.env[stateDirVariable], rig.options.StateDir)
 	assert.Contains(t, rig.config.Projects, "p")
+}
+
+type shutdownMark struct{}
+
+func TestShutdown_ReceivesTheContextOfTheCommandOnEveryPath(t *testing.T) {
+	t.Parallel()
+
+	// A serve that stops on a signal has its own test, because the signal reaches every running command.
+	for name, tc := range map[string]struct {
+		args         []string
+		launchFailed bool
+	}{
+		"run ends the item":  {args: []string{"run", "12"}},
+		"run launch fails":   {args: []string{"run", "12"}, launchFailed: true},
+		"serve launch fails": {args: []string{"serve"}, launchFailed: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newRig(t)
+			if tc.launchFailed {
+				rig.runner.launchErr = errFake
+			}
+
+			rig.execute(context.WithValue(t.Context(), shutdownMark{}, "command"), tc.args...)
+
+			require.NotNil(t, rig.runner.shutdownContext(), "the command shut the engine down")
+			assert.Equal(t, "command", rig.runner.shutdownContext().Value(shutdownMark{}), "the shutdown runs under the context of the command")
+		})
+	}
 }
 
 func TestRun_OverCapGoesToTheEngineAndIsOffByDefault(t *testing.T) {

@@ -564,6 +564,14 @@ func TestStepsGolden_TheForgeModuleAtVersionTwentyTwoRecordsThePRChecksStep(t *t
 	assert.Subset(t, goldenKinds[stepsVersion], []string{prChecksKind})
 }
 
+func TestStepsGolden_TheForgeModuleAtVersionTwentyTwoRecordsThePRFetchStep(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, 22, forgeVersion, "pr_fetch is a new kind: no old run records it, so it moved no version; version 22 changed the record of who wrote the item")
+	assert.Subset(t, forgeModule().kinds, []string{prFetchKind})
+	assert.Subset(t, goldenKinds[stepsVersion], []string{prFetchKind})
+}
+
 func TestStepsGolden_TheForgeModuleAtVersionTwentyTwoRecordsThePRFeedbackAndPRThreadResolveSteps(t *testing.T) {
 	t.Parallel()
 

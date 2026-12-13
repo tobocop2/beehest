@@ -88,7 +88,7 @@ func TestNewEngine_AnEngineWithNoFactsReadsNoFactsForEveryProject(t *testing.T) 
 
 	engine, err := NewEngine(t.Context(), h.opts, deps)
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	assert.Empty(t, engine.requiredSteps(testProject), "a gate records no required steps")
 	assert.Equal(t, config.DefaultLostJobWait, engine.lostJobWait(testProject), "a lost job waits for the default")
@@ -361,7 +361,7 @@ func TestEngine_ARunAfterTheShutdownIsRefusedByTheEngine(t *testing.T) {
 
 	harness := newHarness(t)
 	engine := harness.engine(t)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	_, err := engine.Run(testItem, testProject)
 
@@ -384,7 +384,7 @@ func TestEngine_TheShutdownWaitsForAStartInFlight(t *testing.T) {
 
 	down := make(chan error, 1)
 
-	go func() { down <- engine.Shutdown() }()
+	go func() { down <- engine.Shutdown(t.Context()) }()
 
 	// A new reader fails only while a writer waits for the lock: the shutdown has begun and waits for the start.
 	// A stopped library also ends the poll, so a shutdown that does not wait fails the check below at once.
@@ -424,7 +424,7 @@ func TestEngine_TheShutdownWaitsForACallOfRunThatReadsTheStore(t *testing.T) {
 
 	down := make(chan error, 1)
 
-	go func() { down <- engine.Shutdown() }()
+	go func() { down <- engine.Shutdown(t.Context()) }()
 
 	waitOn(t, condition(func() bool { return engine.ctx.Err() != nil }))
 	staysTrue(t, func() bool { return len(down) == 0 }, "the shutdown returned while a call of run was in flight")
@@ -447,7 +447,7 @@ func TestEngine_ACountedCallThatReachesTheStartAfterTheShutdownBeganIsRefused(t 
 
 	down := make(chan error, 1)
 
-	go func() { down <- engine.Shutdown() }()
+	go func() { down <- engine.Shutdown(t.Context()) }()
 
 	// The library stops after the shutdown refused the starts.
 	waitOn(t, condition(func() bool { return engine.ctx.Err() != nil }))
@@ -488,7 +488,7 @@ func TestEngine_ACallOfRunThatWaitsForItsItemIsCountedUntilItReturns(t *testing.
 		}
 	}, "the call of run waits for its item and is not counted")
 
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 	receive(t, counted)
 
 	// This test proves the count: the call ends when the library stops, before the shutdown returns. TheShutdownWaitsForACallOfRunThatReadsTheStore proves the wait.
@@ -499,7 +499,7 @@ func TestEngine_ARunAfterTheShutdownIsRefusedAndCountsNoCall(t *testing.T) {
 	t.Parallel()
 
 	engine := newHarness(t).engine(t)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	require.ErrorIs(t, engine.enter(testItem), errEngineShutDown)
 
@@ -538,7 +538,7 @@ func TestRegister_ReportsAQueueThatTheStoreRefuses(t *testing.T) {
 	engine, err := NewEngine(t.Context(), harness.opts, harness.deps())
 	require.NoError(t, err)
 
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	var into dbos.Queue
 

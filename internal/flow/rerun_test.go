@@ -35,7 +35,7 @@ func crashAndResume(t *testing.T, h *harness, deps Deps, body string) ItemResult
 	engine, err := NewEngine(t.Context(), h.opts, deps)
 	require.NoError(t, err)
 	require.NoError(t, engine.Launch())
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	_, err = engine.RunFile(testItem, testProject, writeFlow(t, bodyFlow(body)), modeOff())
 	require.Error(t, err, "the crash ends the first run")
@@ -180,6 +180,10 @@ func (f *crashForge) Push(ctx context.Context, project, item, branch, head, expe
 	f.stop("push")
 
 	return err
+}
+
+func (f *crashForge) FetchPull(ctx context.Context, project, item string, pr int) (string, error) {
+	return f.forge.FetchPull(ctx, project, item, pr)
 }
 
 func (f *crashForge) PushTag(ctx context.Context, project, item, tag, head string) error {

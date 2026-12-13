@@ -65,6 +65,7 @@ func stepWrites() []stepWrite {
 		{"round_land", `round_land(pr = 7, head = "h", base_tip = "t", name = "rl")`, roundCalls},
 		{"round_cut", `round_cut(old = "round-i", new = "round-ii", pr = 9, trunk = "main", name = "rc")`, roundCalls},
 		{"integration_pull", `integration_pull(base = "round-i", into = "main", pr = 9, name = "ip")`, roundCalls},
+		{"pr_fetch", `pr_fetch(pr = 7, name = "pf")`, func(h *harness, _ *fakeWriter) []string { return h.forge.fetched }},
 		{"pr_take", `pr_take(pr = 7, me = "me", idle = "24", grace = "1", step = "apply", name = "pt")`, roundCalls},
 	}
 }
@@ -147,7 +148,7 @@ func TestClaimWrites_AMergeOfARunThatNeverHeldAClaimLandsNothing(t *testing.T) {
 	engine, err := NewEngine(t.Context(), rig.h.opts, deps)
 	require.NoError(t, err)
 	require.NoError(t, engine.Launch())
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	// The merge runs as a child of its run and can wait behind a gate for a long time, so the claim is read again when the child reaches the merge call.
 	handle, err := dbos.RunWorkflow(engine.ctx, engine.exclusive, ExclusiveInput{Kind: kindMerge, Run: "item-12-r9", RunItem: testItem, Project: testProject, Item: "1", Head: rig.heads["1"]},
@@ -181,7 +182,7 @@ func startHeldRun(t *testing.T, h *harness, deps Deps) *heldRun {
 	engine, err := NewEngine(t.Context(), h.opts, deps)
 	require.NoError(t, err)
 	require.NoError(t, engine.Launch())
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	return holdRun(t, h, engine, func(context.Context, CommandRequest) error { return nil })
 }
@@ -650,6 +651,11 @@ func handleWrites(h *harness, writer *fakeWriter, marks *draftMarks) []handleWri
 		{"push", func(ctx context.Context, w runWrites) error {
 			return w.Push(ctx, testProject, testItem, "fix-7", "aaa", "")
 		}, forgeCount(&h.forge.pushed)},
+		{"pr_fetch", func(ctx context.Context, w runWrites) error {
+			_, err := w.FetchPull(ctx, testProject, testItem, 7)
+
+			return err
+		}, forgeCount(&h.forge.fetched)},
 		{"push_tag", func(ctx context.Context, w runWrites) error {
 			return w.PushTag(ctx, testProject, testItem, "v1", "aaa")
 		}, forgeCount(&h.forge.pushedTags)},

@@ -101,6 +101,7 @@ func pullDefs() []builtinDef {
 		{name: kindPROpen, call: (*script).prOpen, repository: true},
 		{name: prReadKind, call: (*script).prRead, repository: true},
 		{name: prStateKind, call: (*script).prState, repository: true},
+		{name: prFetchKind, call: (*script).prFetch, repository: true},
 	}
 }
 

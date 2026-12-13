@@ -481,7 +481,7 @@ func launchMode(t *testing.T, h *harness, mode string, out *safeBuffer) (engine 
 
 	return engine, func() {
 		cancel()
-		require.NoError(t, engine.Shutdown())
+		require.NoError(t, engine.Shutdown(t.Context()))
 	}
 }
 
@@ -651,7 +651,7 @@ func TestServe_AnEngineThatCannotListItsOpenRunsFailsItsLaunch(t *testing.T) {
 
 	engine, err := NewEngine(t.Context(), opts, h.deps())
 	require.NoError(t, err)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	require.ErrorContains(t, engine.sayResumedOff(), "list the open runs")
 	require.ErrorContains(t, engine.Launch(), "list the open runs", "the launch of the engine fails with it")

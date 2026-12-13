@@ -645,15 +645,15 @@ func TestRunRead_AStoreThatIsClosedFailsTheReadsOfTheRunsAndTheSlots(t *testing.
 	h.queue = &fakeQueue{items: []model.Item{queueItem("21", model.SeverityP1)}}
 	engine, err := NewEngine(t.Context(), h.opts, h.deps())
 	require.NoError(t, err)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
-	_, _, err = engine.lastRuns([]string{"21"})
+	_, _, err = engine.lastRuns([]string{"21"}, "")
 	require.ErrorContains(t, err, "count the open runs", "the slots are read before the runs, so the slots fail first")
 
 	_, err = engine.freeSlots()
 	require.ErrorContains(t, err, "count the open runs")
 
-	_, err = engine.runOf("21")
+	_, err = engine.runOf("21", "")
 	require.ErrorContains(t, err, "list the runs of item 21", "the run of an item cannot be read")
 }
 
