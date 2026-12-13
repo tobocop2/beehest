@@ -53,20 +53,6 @@ func requireDies(t *testing.T, pid int) {
 	waitOn(t, waiting[struct{}]{what: "process " + strconv.Itoa(pid) + " to die", read: func() (struct{}, bool, error) { return struct{}{}, !alive(pid), nil }})
 }
 
-// diesWithin reports whether the process dies inside the window.
-func diesWithin(pid int, window time.Duration) bool {
-	deadline := time.Now().Add(window)
-	for time.Now().Before(deadline) {
-		if !alive(pid) {
-			return true
-		}
-
-		time.Sleep(groupPoll)
-	}
-
-	return !alive(pid)
-}
-
 // requireStayAlive fails when any of the processes dies inside the window groupStay.
 func requireStayAlive(t *testing.T, msg string, pids ...int) {
 	t.Helper()
@@ -328,11 +314,13 @@ func TestGroups_KillAllStopsEachScopeBeforeItKillsTheGroup(t *testing.T) {
 
 	g := newGroups(t)
 
-	var diedAfterStop []bool
+	var stops int
 
 	pid := startSleeper(t)
 	g.stop = func(context.Context, string) error {
-		diedAfterStop = append(diedAfterStop, diesWithin(pid, groupStay))
+		stops++
+
+		requireStayAlive(t, "the group stayed alive for the whole window after the stop began, so no kill came before the stop", pid)
 
 		return nil
 	}
@@ -342,7 +330,7 @@ func TestGroups_KillAllStopsEachScopeBeforeItKillsTheGroup(t *testing.T) {
 	_, err := g.killAll(t.Context())
 
 	require.NoError(t, err)
-	assert.Equal(t, []bool{false}, diedAfterStop, "the group stayed alive for the whole window after the stop began, so no kill came before the stop")
+	assert.Equal(t, 1, stops, "the scope was stopped once")
 	requireDies(t, pid)
 }
 
