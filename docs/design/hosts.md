@@ -290,6 +290,7 @@ A project selects a host with `build_host` and the `host` block.
 #### The host block
 
 - The `host` block is required when `build_host` is a cluster name, and refused when it is `"local"`.
+- `host` is one block that every cluster of `build_host` shares, or a dict from a cluster name to its own block, such as `host = {"box": host(...)}`. Each key of the dict must be a cluster that `build_host` lists, and each listed cluster other than `"local"` must have a key. A key `"local"` is refused.
 - `provider` is `skypilot`, `ssh` or `slurm`.
 - Each provider declares its own block, and the config reads no key of it. The `skypilot` provider takes the `skypilot` block, `ssh` takes the `ssh` block, and `slurm` takes the `slurm` block.
 - A block of another provider is refused, and the refusal names the block and the provider.
@@ -394,6 +395,8 @@ The key `build_host` is the one declaration of the hosts of a project: a name, o
 - The gate, its key, each `command` call with a `host`, and `host_teardown` read that record, so a resume uses the same cluster.
 - A resume reads the cluster from the replayed record of `host_up` for every later step.
 - `"local"` is the only name of a project that builds here. `host_up(host = "local")` starts nothing there and records `local`, and a cluster name is refused.
+- A list may hold `"local"` beside a cluster only when `host` is a dict, as in `build_host = ["local", "box"], host = {"box": host(..., credentials = "none")}`. An own run then builds here, and a run that holds a foreign item builds on `box` (see [trust](trust.md)).
+- When each cluster has its own block, no gate is placed: the gate runs on the cluster of its run, and its key holds that cluster alone, so a pass on one cluster stands for no other.
 - If the project file no longer declares the recorded cluster, the gate, the command and `host_teardown` refuse it with an error that lists the declared hosts.
 - A host that `host_up` recorded never changes for the run. Only a run that recorded none has its gates placed.
 - The placement lock covers only the gates that are placed. A gate on a host that `host_up` recorded and a `command` job queue into the same host partition without the lock, so a free slot that a placed gate read can be taken before its job queues.

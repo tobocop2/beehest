@@ -25,6 +25,8 @@ const (
 
 	hostTeardownName     = "host_teardown"
 	hostUpName           = "host_up"
+	leaseReleaseName     = "lease_release"
+	leaseTakeName        = "lease_take"
 	reasonField          = "reason"
 	stateField           = "state"
 	headField            = "head"
@@ -99,7 +101,7 @@ func resultFields() map[string][]string {
 		waitName:         {"answer", "answers", "timed_out", "verified"},
 		writeName:        {"stdout", "stderr", "rc", "key", "skipped", attemptsField},
 	}
-	for _, group := range []map[string][]string{swarmResultFields(), earlierResultFields(), fetchResultFields(), gateResultFields(), trackerResultFields(), threadResultFields(), factsResultFields(), inboxResultFields(), streamResultFields(), roundResultFields()} {
+	for _, group := range []map[string][]string{leaseResultFields(), swarmResultFields(), earlierResultFields(), fetchResultFields(), gateResultFields(), trackerResultFields(), threadResultFields(), factsResultFields(), inboxResultFields(), streamResultFields(), roundResultFields()} {
 		maps.Copy(fields, group)
 	}
 
@@ -111,6 +113,11 @@ const (
 	runsResult  = "runs"
 	pullsResult = "pulls"
 )
+
+// leaseResultFields holds the fields of the builtins that take and free a named lease.
+func leaseResultFields() map[string][]string {
+	return map[string][]string{leaseReleaseName: {"released"}, leaseTakeName: {"acquired"}}
+}
 
 // swarmResultFields holds the fields of the builtins that start child runs, wait for them and cancel them.
 func swarmResultFields() map[string][]string {

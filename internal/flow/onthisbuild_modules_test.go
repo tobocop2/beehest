@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"encoding/base64"
 	"fmt"
 	"strconv"
 	"strings"
@@ -324,6 +325,29 @@ func TestClient_ResumeOnThisBuildRefusesARunRecordedAtForgeTwelveWhichHasNoOrigi
 	require.ErrorContains(t, err, `the step "origin"`)
 }
 
+func TestClient_ResumeOnThisBuildStrandsARunRecordedAtForgeTwentyOneWhoseOriginRecordIsEmpty(t *testing.T) {
+	t.Parallel()
+
+	// Forge 21 is the last version whose origin step records the empty struct {}. Version 22 records the pinned cluster as text in its place.
+	const lastWithEmptyOrigin = 21
+
+	h, other := olderRoundRun(t, testItem, moduleForge, lastWithEmptyOrigin)
+
+	result, err := sqlOf(t, h).ExecContext(t.Context(), "UPDATE operation_outputs SET output = ? WHERE workflow_uuid = ? AND function_name = ?",
+		base64.StdEncoding.EncodeToString([]byte("{}")), runID(testItem, 1), originStepName)
+	require.NoError(t, err)
+
+	rows, err := result.RowsAffected()
+	require.NoError(t, err)
+	require.Equal(t, int64(1), rows, "the run recorded its origin step, which now holds the record of forge 21")
+
+	err = other.ResumeOnThisBuild(testItem)
+
+	require.ErrorIs(t, err, errStranded, "a run whose origin step recorded {} cannot replay on a build that reads the pinned cluster from it")
+	require.ErrorContains(t, err, fmt.Sprintf("forge module at version %d, and this build has version %d", lastWithEmptyOrigin, forgeVersion))
+	require.ErrorContains(t, err, `the step "origin"`)
+}
+
 func TestClient_ResumeOnThisBuildMovesARunOfAnItemThatIsNotARoundWhenOnlyTheRoundModuleChanged(t *testing.T) {
 	t.Parallel()
 
@@ -532,26 +556,26 @@ func TestRequireSameStartModules_AForgeRunRecordedBeforeTheTwoBuiltinsStillMoves
 	assert.Equal(t, other.version, row.ApplicationVersion)
 }
 
-func TestStepsGolden_TheForgeModuleAtVersionTwentyOneRecordsThePRChecksStep(t *testing.T) {
+func TestStepsGolden_TheForgeModuleAtVersionTwentyTwoRecordsThePRChecksStep(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, 21, forgeVersion, "pr_checks is a new kind: no old run records it, so the version stays")
+	assert.Equal(t, 22, forgeVersion, "pr_checks is a new kind: no old run records it, so it moved no version; version 22 changed the record of who wrote the item")
 	assert.Subset(t, forgeModule().kinds, []string{prChecksKind})
 	assert.Subset(t, goldenKinds[stepsVersion], []string{prChecksKind})
 }
 
-func TestStepsGolden_TheForgeModuleAtVersionTwentyOneRecordsThePRFetchStep(t *testing.T) {
+func TestStepsGolden_TheForgeModuleAtVersionTwentyTwoRecordsThePRFetchStep(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, 21, forgeVersion, "pr_fetch is a new kind: no old run records it, so the version stays")
+	assert.Equal(t, 22, forgeVersion, "pr_fetch is a new kind: no old run records it, so it moved no version; version 22 changed the record of who wrote the item")
 	assert.Subset(t, forgeModule().kinds, []string{prFetchKind})
 	assert.Subset(t, goldenKinds[stepsVersion], []string{prFetchKind})
 }
 
-func TestStepsGolden_TheForgeModuleAtVersionTwentyOneRecordsThePRFeedbackAndPRThreadResolveSteps(t *testing.T) {
+func TestStepsGolden_TheForgeModuleAtVersionTwentyTwoRecordsThePRFeedbackAndPRThreadResolveSteps(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, 21, forgeVersion, "the two builtins are new kinds: no old run records them, so the version stays")
+	assert.Equal(t, 22, forgeVersion, "the two builtins are new kinds: no old run records them, so they moved no version; version 22 changed the record of who wrote the item")
 	assert.Subset(t, forgeModule().kinds, []string{prFeedbackKind, prThreadResolveKind})
 	assert.Subset(t, goldenKinds[stepsVersion], []string{prFeedbackKind, prThreadResolveKind})
 }

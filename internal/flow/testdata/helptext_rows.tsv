@@ -25,6 +25,8 @@ builtin item_status	c2d674148e9fa56f
 builtin item_stop	91a050148e645976
 builtin keep_issues	04ef1efc17237583
 builtin landing_proof	f730819f9386509e
+builtin lease_release	efa2962f90460c07
+builtin lease_take	9dca2a9b87fa34ab
 builtin merge	0a5c375b6b918eba
 builtin next_pass	583283d3796fd581
 builtin now	fcd0516a6ff90c2f
@@ -185,6 +187,11 @@ keyword landing_proof.end	a87db1c3e9a4b90b
 keyword landing_proof.landed	7f6eb8b93b9d6abb
 keyword landing_proof.name	f5bacb57f71de6ea
 keyword landing_proof.start	89a062e31679e042
+keyword lease_release.lease	f8b1dade58e754ff
+keyword lease_release.name	f5bacb57f71de6ea
+keyword lease_take.lease	62f3678deb096c7e
+keyword lease_take.name	f5bacb57f71de6ea
+keyword lease_take.timeout	88007795867faf74
 keyword merge.base	a117b6cd7d0702a6
 keyword merge.forbid_text	f76463616d07d6d8
 keyword merge.gate	0a8654528f42ac01

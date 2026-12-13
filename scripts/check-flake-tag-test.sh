@@ -16,8 +16,34 @@ git -C "$repo" tag dogfood-r13-1115
 # zz-nightly sorts above every v tag, so a check without the v* filter takes it as the newest tag.
 git -C "$repo" tag zz-nightly
 
+mkdir "$repo/docs"
+
+# Write the flake tag, and a docs file that names the same image tag, so a case tests one thing.
 flake() {
 	printf '      tag = "%s";\n' "$1" > "$repo/flake.nix"
+	docs "$1"
+}
+
+docs() {
+	printf 'docker run --rm ghcr.io/tobocop2/beehest:%s --version\n' "$1" > "$repo/docs/getting-started.md"
+}
+
+# expect_docs <name> <ok|refuse> [script arguments]: run the script in the repo with the arguments, flake.nix first when none.
+expect_docs() {
+	name=$1
+	want=$2
+	shift 2
+	got=0
+	(cd "$repo" && sh "$script" "$@") >/dev/null 2>&1 || got=$?
+	if [ "$want" = ok ] && [ "$got" -ne 0 ]; then
+		echo "FAIL $name: the script refused, want accept"
+		status=1
+	elif [ "$want" = refuse ] && [ "$got" -eq 0 ]; then
+		echo "FAIL $name: the script accepted, want refuse"
+		status=1
+	else
+		echo "ok   $name"
+	fi
 }
 
 expect() {
@@ -90,6 +116,36 @@ else
 	echo "ok   pull request: no ref left in the checkout"
 fi
 
+# The docker image tag in the docs follows the flake tag, in both modes. The newest tag is v0.1.0 here.
+flake 0.1.0
+docs 0.1.0-alpha.10
+expect_docs "docs: a stale image tag on a tag push" refuse flake.nix
+expect_docs "docs: a stale image tag in a pull request" refuse --pull-request flake.nix
+printf 'Install\n\nNo image here.\n' > "$repo/docs/getting-started.md"
+expect_docs "docs: no image line on a tag push" refuse flake.nix
+expect_docs "docs: no image line in a pull request" refuse --pull-request flake.nix
+printf 'docker run ghcr.io/tobocop2/beehest:0.1.0 a\ndocker run ghcr.io/tobocop2/beehest:0.1.0-alpha.10 b\n' > "$repo/docs/getting-started.md"
+expect_docs "docs: two image lines that differ" refuse flake.nix
+printf 'docker run ghcr.io/tobocop2/beehest:0.1.0 a\ndocker run ghcr.io/tobocop2/beehest:0.1.0 b\n' > "$repo/docs/getting-started.md"
+expect_docs "docs: two image lines that agree" ok flake.nix
+docs 0.1.0
+expect_docs "docs: the image tag of the flake" ok flake.nix
+expect_docs "docs: the image tag of the flake in a pull request" ok --pull-request flake.nix
+expect_docs "docs: a missing docs file" refuse flake.nix nowhere.md
+expect_docs "docs: a docs path argument that holds the tag" ok flake.nix docs/getting-started.md
+# A stale file at the default path must not matter when the argument names another file.
+printf 'docker run ghcr.io/tobocop2/beehest:0.1.0 a\n' > "$repo/other.md"
+docs 0.1.0-alpha.10
+expect_docs "docs: a docs path argument replaces the default path" ok flake.nix other.md
+expect_docs "docs: the default path is read when no docs path is given" refuse flake.nix
+# The release commit of the next version in a pull request moves the flake and the docs together.
+flake 0.1.1
+docs 0.1.0
+expect_docs "docs: a release commit that bumps the flake only" refuse --pull-request flake.nix
+docs 0.1.1
+expect_docs "docs: a release commit that bumps the flake and the docs" ok --pull-request flake.nix
+flake 0.1.0
+
 # A pull request before the next release: the newest tag is a prerelease and the flake names the next one.
 git -C "$repo" tag -d v0.1.0 >/dev/null
 flake 0.1.0-alpha.11
@@ -109,6 +165,14 @@ if grep -v '^[[:space:]]*#' "$root/.github/workflows/release.yaml" | grep -q 'ch
 	echo "ok   the release workflow uses the exact mode"
 else
 	echo "FAIL the release workflow does not use the exact mode"
+	status=1
+fi
+
+# A pull request that changes only the docs line runs the check.
+if grep -v '^[[:space:]]*#' "$root/.github/workflows/flake-check.yaml" | grep -q -E '^[[:space:]]*- docs/getting-started\.md[[:space:]]*$'; then
+	echo "ok   the pull request job runs when the docs change"
+else
+	echo "FAIL the pull request job does not run when the docs change"
 	status=1
 fi
 

@@ -46,9 +46,11 @@ func (s *script) commandCall(b *starlark.Builtin, args starlark.Tuple, kwargs []
 		return commandPlan{}, err
 	}
 
+	pinned := s.pinCall(&c.host)
+
 	plan := commandPlan{label: c.label}
 	if plan.request, plan.stops, err = s.commandRequest(c); err != nil {
-		return plan, err
+		return plan, s.pinRefusal(pinned, err)
 	}
 
 	plan.tries, err = triesOf(c)
@@ -145,9 +147,13 @@ func limitsOf(c commandRaw) (processes int, class string, err error) {
 
 // request makes the request of a call from its program, host and timeout. The caller adds stdin and the environment.
 func (s *script) request(run starlark.Value, host, timeout string) (CommandRequest, error) {
-	request := CommandRequest{Project: s.in.Project, Item: s.in.Item, Host: host, BuildHost: s.hostChosen, TreeStart: s.treeStart}
+	request := CommandRequest{Project: s.in.Project, Item: s.in.Item, Host: host, TreeStart: s.treeStart}
 
 	var err error
+	if request.BuildHost, err = s.buildCluster(); err != nil {
+		return request, err
+	}
+
 	if request.Run, err = workflow.Words("run", run); err != nil {
 		return request, err
 	}
@@ -305,10 +311,11 @@ func (s *script) gateCall(b *starlark.Builtin, args starlark.Tuple, kwargs []sta
 		return request, head, label, err
 	}
 
+	pinned := s.pinCall(&host)
 	request, err = s.request(run, host, timeout)
 	request.Base, request.PinBase = base, pinBase
 
-	return request, head, label, err
+	return request, head, label, s.pinRefusal(pinned, err)
 }
 
 // gate runs the project gate when the call names no program, and the program otherwise. The gate passes when the program exits with zero.

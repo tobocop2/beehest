@@ -69,7 +69,8 @@ const (
 // Version 21 records each try of a command call with retries as the step <call>/try<n>, with a DBOS.sleep record of the wait between two tries,
 // before the step of the call. The job key of a host job is <run>:<step> with no try number, also for a call with no retries.
 // Version 22 records the step <name>/begin before the program of a write with no read_back, and records the host job of a command call as its own step (command:job) before the wait.
-const coreVersion = 22
+// Version 23 adds the lease_take step, lease_take#<n> or lease_take:<name>#<n>, with its marks <step>/deadline and <step>/wait, and the lease_release step with its mark <step>/free.
+const coreVersion = 23
 
 // agentVersion is the version of the agent module. Version 2 added the limit field to the phase output, and the limit step and the later looks at the caps
 // that an agent call records when a provider limit stops its run. Version 3 added the start_head field to the phase input, the session and diff_stat fields
@@ -133,7 +134,9 @@ const trackerVersion = 6
 // Version 19 adds the pr field to the pr_take step: the pull request that the step asked for, which a take reads to find the open run that holds it.
 // Version 20 adds the title keyword to the integration_pull step: each run writes the title of the integration pull request from the count of merged item pull requests.
 // Version 21 adds the pr_merged step: the pull requests merged into a base with the issues that each one closes.
-const forgeVersion = 21
+// Version 22 records in the step of the engine that reads who wrote the item (originStepName) the cluster that a foreign item pins the run to, in place of an empty record,
+// and adds the foreign_host field to the records of pr_read and preflight.
+const forgeVersion = 22
 
 // gateVersion is the version of the gate module. Version 3 records a lost host job in the gate step, then the wait for its proof (gate:lost-start, gate:lost-look.<k>
 // with a wait field), and in the item run the read of the proof after each answer of the owner (<call>/lost-ask.<n>).
@@ -189,7 +192,7 @@ func coreModule() stepModule {
 	return stepModule{
 		name:    moduleCore,
 		version: coreVersion,
-		kinds:   []string{cancelKind, kindCommand, kindEarlierCalls, earlierReadsKind, envKeyword, kindFacts, firstOfKind, gatherKind, kindNow, progressKind, publishKind, recvKind, sendKind, sleepKind, kindSpawn, streamKind, waitStepKind, builtinWrite},
+		kinds:   []string{cancelKind, kindCommand, kindEarlierCalls, earlierReadsKind, envKeyword, kindFacts, firstOfKind, gatherKind, leaseReleaseKind, leaseTakeKind, kindNow, progressKind, publishKind, recvKind, sendKind, sleepKind, kindSpawn, streamKind, waitStepKind, builtinWrite},
 		engine:  []string{kindUndo},
 		retired: []string{retiredWatchKind},
 		steps:   []string{receiveStepName},
@@ -384,7 +387,7 @@ const dbosStepPrefix = "DBOS."
 func engineStep(name string) bool {
 	engine := []string{
 		itemName, string(model.StepClaim), string(model.StepReady), string(model.StepRelease), treeStepName, treeMakeStepName, othersStep, originStepName,
-		phaseName, exclusiveName, hostJobName,
+		phaseName, exclusiveName, hostJobName, leaseHoldName,
 	}
 
 	return strings.HasPrefix(name, dbosStepPrefix) || slices.Contains(engine, name)

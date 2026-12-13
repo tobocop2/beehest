@@ -530,9 +530,7 @@ func (c *Client) reopenRun(last run) error {
 		return err
 	}
 
-	_, err := dbos.ResumeWorkflow[ItemResult](c.flow, last.Status.ID)
-
-	return err
+	return c.resumeCanceled(last.Status.ID)
 }
 
 // takeClaim takes a fresh claim on the item of a run and saves its token for the run. The run reads that token in place of the recorded one.

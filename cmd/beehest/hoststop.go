@@ -21,11 +21,11 @@ type bankingHost interface {
 // On a stop the provider banks the work first and keeps the host up when it cannot.
 type hostStop struct {
 	programs program.Programs
-	// credentials checks that the project declares its build host credentials = "none" and that every cluster passes the credential check.
+	// credentials checks that the project declares a build host with credentials = "none" and that each such cluster passes the credential check.
 	credentials func(ctx context.Context, project string) error
 }
 
-// CheckCredentials returns nil only when the project declares its build host credentials = "none" and every cluster passes the credential check. It connects to no host.
+// CheckCredentials returns nil only when the project declares a build host with credentials = "none" and each such cluster passes the credential check. It connects to no host.
 func (s hostStop) CheckCredentials(ctx context.Context, project string) error {
 	return s.credentials(ctx, project)
 }

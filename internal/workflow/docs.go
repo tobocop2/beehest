@@ -82,6 +82,11 @@ host_up.host: the name of a host that build_host of the project declares. The fi
 host_up.name: the suffix of the name of the step in the record.
 host_teardown.host: the name of the host to stop. It is the host that host_up recorded when left out.
 host_teardown.name: the suffix of the name of the step in the record.
+lease_take.lease: the name of the lease. Two runs of one project that name the same lease never hold it at once. It holds letters, digits, dots, dashes and underscores.
+lease_take.timeout: how long the call waits for the lease, as a duration text such as "10m". It is above zero. The default is 30m. A call that waits this long returns acquired false.
+lease_take.name: the suffix of the name of the step in the record.
+lease_release.lease: the name of the lease that this run holds.
+lease_release.name: the suffix of the name of the step in the record.
 paths_outside.allow: the list of globs that the paths may match.
 paths_outside.paths: the list of paths to compare with allow.
 closing_references.text: the text to read for closing keywords.

@@ -274,7 +274,7 @@ func (g projectGate) requestAt(ctx context.Context, project, item, cluster, base
 	return request, nil
 }
 
-// onCluster returns the project with the cluster of the run as its build host.
+// onCluster returns the project with the cluster of the run as its build host, and the block of that cluster as its host block.
 func (g projectGate) onCluster(project, cluster string) (config.Project, error) {
 	found, ok := g.projects[project]
 	if !ok {
@@ -286,7 +286,7 @@ func (g projectGate) onCluster(project, cluster string) (config.Project, error) 
 		return config.Project{}, err
 	}
 
-	found.BuildHost = chosen
+	found.Project = found.On(chosen)
 
 	return found, nil
 }

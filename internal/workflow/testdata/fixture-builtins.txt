@@ -26,6 +26,8 @@ item_stop
 json
 keep_issues
 landing_proof repository
+lease_release
+lease_take
 merge repository
 next_pass
 now

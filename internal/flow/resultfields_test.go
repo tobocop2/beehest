@@ -49,6 +49,8 @@ func TestResultFields_TheOutputsOfEachBuiltinAreTheFieldsOfTheTable(t *testing.T
 		"pr_closing":      keysOf(prClosingOutputs(closingRead{})),
 		"base_tip":        keysOf(baseTipOutputs("", "")),
 		"landing_proof":   keysOf(landingProofOutputs(nil)),
+		"lease_release":   keysOf(leaseReleaseOutputs()),
+		"lease_take":      keysOf(leaseTakeOutputs(false)),
 		"issue_state":     keysOf(issueStateOutputs("", false, "")),
 		"gate":            keysOf(gateOutputs(true, "", "", "", nil, nil)),
 		"facts":           keysOf(factsOutputs(model.Project{})),

@@ -91,17 +91,22 @@ func checkClass(at syntax.Position, class string) error {
 // Projects share a host by name. The config load refuses two projects that give different counts for one class on one host, so every project that names the class gives the same count.
 func SlotCount(projects map[string]Project, cluster, class string) (int, bool) {
 	for _, name := range slices.Sorted(maps.Keys(projects)) {
-		project := projects[name]
-		if project.Host == nil {
-			continue
-		}
-
-		if _, err := project.HostFor(cluster); err == nil && SlotCaps(project.Host)[class] > 0 {
-			return SlotCaps(project.Host)[class], true
+		if count := projects[name].slotsOn(cluster)[class]; count > 0 {
+			return count, true
 		}
 	}
 
 	return 0, false
+}
+
+// slotsOn is the slot counts of the block of the cluster. It is nil when the project does not declare the cluster or the cluster has no block.
+func (p Project) slotsOn(cluster string) map[string]int {
+	chosen, err := p.HostFor(cluster)
+	if block := p.HostOf(chosen); err == nil && block != nil {
+		return SlotCaps(block)
+	}
+
+	return nil
 }
 
 // slotProblems refuses two projects that name one host and give different counts for one slot class. A host has one capacity, so the projects cannot
@@ -113,12 +118,9 @@ func (c Config) slotProblems() Problems {
 
 	for _, name := range slices.Sorted(maps.Keys(c.Projects)) {
 		project := c.Projects[name]
-		if project.Host == nil {
-			continue
-		}
 
-		for _, host := range project.DeclaredHosts() {
-			problems = append(problems, claimSlots(seen, name, host, SlotCaps(project.Host))...)
+		for _, host := range project.HostedClusters() {
+			problems = append(problems, claimSlots(seen, name, host, SlotCaps(project.HostOf(host)))...)
 		}
 	}
 

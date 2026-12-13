@@ -119,7 +119,7 @@ func (c Clones) fetchRemote(ctx context.Context, project, remote, branch, ref st
 		return "", "", err
 	}
 
-	tip, err = repo.Run(ctx, "rev-parse", "--verify", ref+"^{commit}")
+	tip, err = repo.Run(ctx, gitRevParse, "--verify", ref+"^{commit}")
 
 	return repo.Dir, strings.TrimSpace(tip), err
 }
