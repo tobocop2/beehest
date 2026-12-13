@@ -63,11 +63,12 @@ func (s *script) readPull(item string) func(context.Context, string) (stepResult
 			return stepResult{}, err
 		}
 
-		if err := s.admitOwn(ctx, own, facts.Authored()); err != nil {
+		pin, err := s.admitOwn(ctx, own, facts.Authored())
+		if err != nil {
 			return stepResult{}, err
 		}
 
-		return stepResult{Outputs: prReadOutputs(facts)}, nil
+		return stepResult{Outputs: prReadOutputs(facts), ForeignHost: pin}, nil
 	}
 }
 

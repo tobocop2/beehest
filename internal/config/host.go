@@ -120,7 +120,7 @@ func heldBlocks(declared []Block, held []nested[model.Block]) map[string]*model.
 // hostConfig checks the host block against build_host and returns it. A project that builds locally has none.
 // A block that must go points at itself. A block that is missing points at the project call.
 func hostConfig(buildHost string, project rawProject, registry Adapters) (*model.HostConfig, error) {
-	raw := project.Host
+	raw := project.Host.shared
 
 	switch {
 	case buildHost == LocalHost && raw == nil:

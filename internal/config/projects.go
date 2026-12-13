@@ -41,7 +41,7 @@ type rawProject struct {
 	Gate       string
 	GateSteps  gateList
 	BuildHost  hostNames
-	Host       *rawHost
+	Host       hostArg
 	TestReport text
 	// Notify is the program and its arguments that the engine runs when a wait for the owner opens.
 	Notify command
@@ -158,14 +158,13 @@ func newProject(at syntax.Position, kwargs []starlark.Tuple, declared []Block) (
 		return raw, err
 	}
 
-	host, held := nested[rawHost]{want: hostSpecName}, holders(declared)
+	held := holders(declared)
 	dests := []any{
-		&raw.BaseBranch, &raw.Gate, &raw.GateSteps, &raw.Repo, &raw.Source, &raw.Tracker, &raw.Claims, &raw.Forge, &raw.BuildHost, &host, &raw.TestReport, &raw.Notify, &raw.NotifyTimeout, &raw.PinFile, &raw.GateProgram, &raw.Visibility, &raw.Sandbox, &raw.SandboxRead, &raw.SandboxDeny, &raw.GateNetwork, &raw.GateAllowWrite, &raw.SandboxEnforcer, &raw.PRLabel,
+		&raw.BaseBranch, &raw.Gate, &raw.GateSteps, &raw.Repo, &raw.Source, &raw.Tracker, &raw.Claims, &raw.Forge, &raw.BuildHost, &raw.Host, &raw.TestReport, &raw.Notify, &raw.NotifyTimeout, &raw.PinFile, &raw.GateProgram, &raw.Visibility, &raw.Sandbox, &raw.SandboxRead, &raw.SandboxDeny, &raw.GateNetwork, &raw.GateAllowWrite, &raw.SandboxEnforcer, &raw.PRLabel,
 		&raw.MaxSpawnDepth, &raw.SecurityAlerts, &raw.Credentials, &raw.Vars,
 	}
 
 	err := projectSpec(declared).unpack(at, kwargs, append(dests, blockDests(held)...)...)
-	raw.Host = host.block
 	raw.Blocks = heldBlocks(declared, held)
 
 	return raw, err
@@ -183,14 +182,14 @@ func profileOf(path string, raw rawProject, registry Adapters) (model.Project, e
 		return model.Project{}, err
 	}
 
-	hostTable, visibility, sandbox, err := tables(host, raw, registry)
+	hosts, visibility, sandbox, err := tables(host, raw, registry)
 	if err != nil {
 		return model.Project{}, err
 	}
 
 	return model.Project{
 		Name: strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)), Repo: raw.Repo.Value, Source: source, Tracker: names.tracker, Claims: names.claims,
-		Forge: names.forge, Blocks: blocksOf(raw, names), Tools: toolsOf(names), BaseBranch: raw.BaseBranch, Gate: raw.Gate, GateSteps: slices.Clone(raw.GateSteps), BuildHost: host, BuildHosts: declaredHosts(raw.BuildHost), Host: hostTable, TestReport: raw.TestReport.Value,
+		Forge: names.forge, Blocks: blocksOf(raw, names), Tools: toolsOf(names), BaseBranch: raw.BaseBranch, Gate: raw.Gate, GateSteps: slices.Clone(raw.GateSteps), BuildHost: host, BuildHosts: declaredHosts(raw.BuildHost), Host: hosts.host, ClusterHosts: hosts.clusters, TestReport: raw.TestReport.Value,
 		Notify: slices.Clone(raw.Notify.Words), NotifyTimeout: raw.NotifyTimeout.orDefault(), PinFile: raw.PinFile.Value, GateProgram: effectiveGateProgram(raw), PRLabel: labelOf(raw), Visibility: visibility, Sandbox: sandbox, SandboxRead: slices.Clone(raw.SandboxRead), SandboxDeny: slices.Clone(raw.SandboxDeny), GateNetwork: slices.Clone(raw.GateNetwork), GateAllowWrite: slices.Clone(raw.GateAllowWrite), SandboxEnforcer: raw.SandboxEnforcer.Value, MaxSpawnDepth: raw.MaxSpawnDepth, SecurityAlerts: raw.SecurityAlerts, Credentials: maps.Clone(raw.Credentials), Vars: raw.Vars,
 	}, nil
 }
@@ -309,21 +308,21 @@ func noRepositoryKeys(raw rawProject) error {
 	return nil
 }
 
-// tables returns the host block, the visibility and the sandbox mode of a project.
-func tables(host string, raw rawProject, registry Adapters) (*model.HostConfig, model.Visibility, model.SandboxMode, error) {
-	hostTable, err := hostConfig(host, raw, registry)
+// tables returns the host blocks, the visibility and the sandbox mode of a project.
+func tables(host string, raw rawProject, registry Adapters) (hostBlocks, model.Visibility, model.SandboxMode, error) {
+	hosts, err := hostConfigs(host, raw, registry)
 	if err != nil {
-		return nil, "", "", err
+		return hostBlocks{}, "", "", err
 	}
 
 	visibility, err := visibilityOf(raw)
 	if err != nil {
-		return nil, "", "", err
+		return hostBlocks{}, "", "", err
 	}
 
 	sandbox, err := sandboxOf(raw)
 
-	return hostTable, visibility, sandbox, err
+	return hosts, visibility, sandbox, err
 }
 
 // visibilityOf reads visibility. An unset key gives the empty visibility, which counts as public. A set key that is empty or unknown is refused.
@@ -570,8 +569,8 @@ func hostName(raw rawProject, name string, earlier []string) error {
 	return nil
 }
 
-// buildHost checks build_host and returns the default build host: its first name. A project that builds on this machine declares only that name.
-// Every other name is a cluster that shares the host block, and is no repeat.
+// buildHost checks build_host and returns the default build host: its first name. Every other name is a cluster, and is no repeat.
+// With one shared host block, a project that builds on this machine declares only that name. A dict of host blocks may list it beside clusters.
 func buildHost(raw rawProject) (string, error) {
 	if len(raw.BuildHost) == 0 {
 		return "", refuseAt(raw.At, "`build_host` is an empty list. Name at least one build host.")
@@ -583,8 +582,8 @@ func buildHost(raw rawProject) (string, error) {
 		}
 	}
 
-	if len(raw.BuildHost) > 1 && slices.Contains(raw.BuildHost, LocalHost) {
-		return "", refuseAt(raw.At, "`build_host` lists %q with other hosts. A project that builds on this machine names only %q.", LocalHost, LocalHost)
+	if len(raw.BuildHost) > 1 && slices.Contains(raw.BuildHost, LocalHost) && raw.Host.clusters == nil {
+		return "", refuseAt(raw.At, "`build_host` lists %q with other hosts. A project that builds on this machine names only %q, or gives each cluster its own block in a `host` dict.", LocalHost, LocalHost)
 	}
 
 	return raw.BuildHost[0], nil

@@ -49,10 +49,13 @@ type Project struct {
 	PRLabel   string
 	BuildHost string
 	// BuildHosts is every build host that a project with more than one declares, and BuildHost is the first: the default of a run.
-	// It is empty when BuildHost is the only one. Every cluster shares the Host block.
+	// It is empty when BuildHost is the only one.
 	BuildHosts []string
-	Host       *HostConfig
-	Visibility Visibility
+	// Host is the host block of BuildHost. It is nil when BuildHost is "local".
+	Host *HostConfig
+	// ClusterHosts is the host block of each cluster when the project gives each cluster its own. It is nil when every cluster shares Host.
+	ClusterHosts map[string]*HostConfig
+	Visibility   Visibility
 	// Sandbox is the default for a step that sets no sandbox. SandboxRead and SandboxDeny extend the read base and the credential list of the engine.
 	Sandbox     SandboxMode
 	SandboxRead []string

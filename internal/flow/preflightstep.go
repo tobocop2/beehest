@@ -101,11 +101,12 @@ func (s *script) ask(id string, req preflight.Request) func(context.Context, str
 			return stepResult{Outputs: preflightOutputs(result)}, err
 		}
 
-		if err := s.admitOwn(ctx, own, result.Pull); err != nil {
+		pin, err := s.admitOwn(ctx, own, result.Pull)
+		if err != nil {
 			return stepResult{}, err
 		}
 
-		return stepResult{Outputs: preflightOutputs(result)}, nil
+		return stepResult{Outputs: preflightOutputs(result), ForeignHost: pin}, nil
 	}
 }
 

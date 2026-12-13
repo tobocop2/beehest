@@ -62,11 +62,11 @@ func host(project model.Project) string {
 	return fmt.Sprintf("%+v", project.Host)
 }
 
-// hostName is the build host that the key holds: the name of the host, or for a project that declares more than one host the whole list.
-// The engine places a gate on any declared host, so a pass on one host stands for the same tree on another.
+// hostName is the build host that the key holds: the name of the host, or for a project whose clusters share one host block the whole list.
+// The engine places a gate on any cluster of a shared block, so a pass on one stands for the same tree on another.
 func hostName(project model.Project) string {
-	if len(project.BuildHosts) > 1 {
-		return fmt.Sprintf("%q", project.BuildHosts)
+	if placed := project.PlacedHosts(); len(placed) > 1 {
+		return fmt.Sprintf("%q", placed)
 	}
 
 	return project.BuildHost
