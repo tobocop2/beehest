@@ -17,6 +17,7 @@ var ErrNotListed = errors.New("the folder of the item exists and git does not li
 const (
 	gitWorktree = "worktree"
 	gitAdd      = "add"
+	gitRevParse = "rev-parse"
 )
 
 // Lanes lays out the worktrees of the items under Root, in the folder <Root>/<project>/<item>, and adds a missing one from the lane of its item.
@@ -184,7 +185,7 @@ func (l Lanes) addArgs(ctx context.Context, lane, dir, item, revision string) ([
 	}
 
 	branch := model.ItemBranch(item)
-	if l.Clones.Local(lane).Run(ctx, []string{"rev-parse", "--verify", "--quiet", "refs/heads/" + branch}).ExitCode == 0 {
+	if l.Clones.Local(lane).Run(ctx, []string{gitRevParse, "--verify", "--quiet", "refs/heads/" + branch}).ExitCode == 0 {
 		return []string{gitWorktree, gitAdd, dir, branch}, l.prune(ctx, lane)
 	}
 
