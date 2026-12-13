@@ -519,3 +519,23 @@ func TestCheck_PushTagNeedsATagAndAHeadAndTakesNoBranch(t *testing.T) {
 
 	assert.Empty(t, checkText(t, "def main(item):\n    r = push_tag(tag = \"v1\", head = \""+head+"\", name = \"n\")\n    x = r.tag + r.head\n"))
 }
+
+func TestCheck_PRFetchNeedsANumberAndTakesNoOtherKeyword(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct{ call, want string }{
+		{`pr_fetch(name = "n")`, "pr_fetch needs the `pr` keyword"},
+		{`pr_fetch(pr = "3")`, "pr must be an int, not a text."},
+		{`pr_fetch(pr = 3, item = "7")`, "pr_fetch takes no argument item. Use one of: pr, name."},
+		{`pr_fetch(pr = 3, head = "h")`, "pr_fetch takes no argument head. Use one of: pr, name."},
+	}
+
+	for _, tc := range cases {
+		got := checkText(t, "def main(item):\n    "+tc.call+"\n")
+
+		require.NotEmpty(t, got, tc.call)
+		assert.Contains(t, got[0], tc.want, tc.call)
+	}
+
+	assert.Empty(t, checkText(t, "def main(item):\n    r = pr_fetch(pr = 3, name = \"n\")\n    x = r.head\n"))
+}

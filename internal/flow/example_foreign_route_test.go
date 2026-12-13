@@ -132,7 +132,7 @@ func TestForeignRoute_FindingsThatDoNotFitTheSchemaStopTheRunAndPostNoReview(t *
 }
 
 // The review stands at the head that the agent read. An author who pushes after the fetch moves the head that the forge shows, and the review still names the fetched head.
-func TestForeignRoute_APushAfterTheFetchGetsNoReviewAtTheNewHead(t *testing.T) {
+func TestForeignRoute_TheReviewNamesTheFetchedHeadAndNotAHeadPushedAfterTheFetch(t *testing.T) {
 	t.Parallel()
 
 	rig, _, file := routeRig(t, "dev", "OPEN", foreignFindings)
