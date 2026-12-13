@@ -192,7 +192,7 @@ The usage read of Claude starts the CLI under Seatbelt on macOS. On a system wit
 
 The plan of the read on macOS:
 
-- Write: the system devices and the login folder of the runner. No Keychain folder is writable.
+- Write: the system devices, the login folder of the runner and one temporary folder (`CLAUDE_CODE_TMPDIR`) that the read makes and removes. The folder is the read's one added write path, as in `trust.md`. `/tmp` itself, the root that holds the folder and the folder of any other process stay closed. No Keychain folder is writable.
 - Network: the allow-list proxy only, with the hosts `api.anthropic.com` and `platform.claude.com`. Seatbelt cannot filter by host name, so the proxy holds the list.
 - `keychain` set: the profile adds the lookup of one Mach service, `com.apple.SecurityServer` (securityd), and no other. A leave-one-out measurement on a Mac found it the only service that a read of a Keychain needs. The service is not enough: the client reads the keychain file itself, so the profile also adds a read of one file, `~/Library/Keychains/login.keychain-db` of the user who runs beehest, and nothing else under `~/Library/Keychains`. The read is not a write: an add, a delete and a new keychain stay refused. Landlock and bubblewrap do not read the field.
 
