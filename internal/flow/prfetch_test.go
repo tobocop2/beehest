@@ -40,6 +40,18 @@ func TestPRFetch_MakesTheWorktreeOfTheItemBeforeTheFetch(t *testing.T) {
 	assert.Contains(t, made.all(), testItem, "the head is checked out in the worktree, so the call makes it first")
 }
 
+func TestPRFetch_TheNumberOneIsTheLowestNumberThatIsFetched(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.forge.fetchHead = "c0ffee"
+
+	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, prFetchFlow(`pr_fetch(pr = 1)`)), modeOff())
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{testProject + "|" + testItem + "|1"}, h.forge.fetched, "pull request 1 exists, so the call fetches it")
+}
+
 func TestPRFetch_ANumberBelowOneIsRefusedBeforeAnyFetch(t *testing.T) {
 	t.Parallel()
 

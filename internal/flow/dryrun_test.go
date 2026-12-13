@@ -160,6 +160,18 @@ func TestDryRun_APushIsShownAndReturnsTheHeadWithNoPush(t *testing.T) {
 	assert.Contains(t, out.String(), "command:seen#1")
 }
 
+func TestDryRun_APRFetchIsShownAndReturnsTheHeadOfTheDryForgeWithNoFetch(t *testing.T) {
+	t.Parallel()
+
+	var out bytes.Buffer
+
+	body := "def main(item):\n    fetched = pr_fetch(pr = 1, name = \"f\")\n    if fetched.head == \"\":\n        fail(\"the dry run fetched no head\")\n    command(run = [fetched.head], name = \"seen\")\n"
+	require.NoError(t, DryRun(t.Context(), flowModules(), dryFile(t, body), "12", map[string]string{}, &out), out.String())
+
+	assert.Contains(t, out.String(), "pr_fetch:f#1")
+	assert.Contains(t, out.String(), "command:seen#1", "the run passed the check: the fetch gave a head")
+}
+
 func TestDryRun_AStepThatTheDryRunDoesNotFakeIsNotRunAndIsNotAnError(t *testing.T) {
 	t.Parallel()
 
