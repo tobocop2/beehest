@@ -178,7 +178,7 @@ On Linux beehest starts the whole CLI of a sandboxed Claude step under one bubbl
 - `--proc /proc` is a new proc mount. The bubblewrap of the CLI writes its uid map there and fails on the proc of the host.
 - `--tmpfs /tmp` gives the CLI a private `/tmp`. The CLI makes its sockets there. A read path of the plan under `/tmp`, such as the review checkout, is bound read only into it. A read path inside a write path gets no bind of its own, so it is writable. The write path `/` is the one exception: it never contains another path, so a read path keeps its read only bind. No plan of the engine writes `/`.
 - The outer layer starts no network proxy and leaves the network as it is. The sandbox of the CLI keeps its own allow list.
-- A plan with `close_network` set gets `--unshare-net`, a new network space with no address. The version call of the CLI and the resume check set it, because they need no network. They run under the same outer layer as the step. The usage read does not set it: it runs under the outer layer with the login folder of the runner as its only write path, and keeps its network, because the CLI asks its own servers for the usage. On Linux the usage read refuses to start the CLI when bubblewrap cannot run, also for a project with `sandbox = "off"`. The reading is then unknown, and its reason says to install bubblewrap.
+- A plan with `close_network` set gets `--unshare-net`, a new network space with no address. The version call of the CLI and the resume check set it, because they need no network. They run under the same outer layer as the step. The usage read does not set it: it runs under the outer layer with the login folder of the runner and its own temporary folder as its only write paths, and keeps its network, because the CLI asks its own servers for the usage. On Linux the usage read refuses to start the CLI when bubblewrap cannot run, also for a project with `sandbox = "off"`. The reading is then unknown, and its reason says to install bubblewrap.
 
 The outer layer starts in the same place as the enforcer of a CLI with no sandbox of its own, with the same plan. It is not a value of `sandbox_enforcer`: it leaves reads and the network open, so it cannot run a gate or an OpenCode step.
 
@@ -192,7 +192,7 @@ The usage read of Claude starts the CLI under Seatbelt on macOS. On a system wit
 
 The plan of the read on macOS:
 
-- Write: the system devices and the login folder of the runner. No Keychain folder is writable.
+- Write: the system devices, the login folder of the runner and one temporary folder (`CLAUDE_CODE_TMPDIR`) that the read makes and removes. The folder is the read's one added write path, as in `trust.md`. `/tmp` itself, the root that holds the folder and the folder of any other process stay closed. No Keychain folder is writable.
 - Network: the allow-list proxy only, with the hosts `api.anthropic.com` and `platform.claude.com`. Seatbelt cannot filter by host name, so the proxy holds the list.
 - `keychain` set: the profile adds the lookup of one Mach service, `com.apple.SecurityServer` (securityd), and no other. A leave-one-out measurement on a Mac found it the only service that a read of a Keychain needs. The service is not enough: the client reads the keychain file itself, so the profile also adds a read of one file, `~/Library/Keychains/login.keychain-db` of the user who runs beehest, and nothing else under `~/Library/Keychains`. The read is not a write: an add, a delete and a new keychain stay refused. Landlock and bubblewrap do not read the field.
 

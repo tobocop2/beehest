@@ -57,12 +57,30 @@ const (
 	// keeps the socket paths of the shell under the limit of 104 bytes on macOS, and the path of the CLI home under the limit of cliTempLimit.
 	shortTemp  = "/tmp"
 	tempPrefix = "b"
+	// usageTempPrefix starts the name of the folder of the user for the temporary folders of usage reads, which is not the folder of the runs.
+	usageTempPrefix = "u"
 	// cliTempLimit is the longest <temporary folder>/claude-<uid> that the CLI keeps as the TMPDIR of the shell. Over it, the CLI sets /tmp/claude-<uid>.
 	cliTempLimit = 44
 )
 
 // userTempName is the name of the folder of the user in the root of the temporary folders. The uid is in base 36 to keep the path short.
 func userTempName(uid int) string { return tempPrefix + strconv.FormatInt(int64(uid), 36) }
+
+// UsageTempRoot is the folder of the user in root (the zero value is /tmp) that holds the temporary folders of usage reads. A usage read keeps its own folder, so the
+// runs, which share one set of folders, never remove the folder of a read that is live.
+func UsageTempRoot(root string) string {
+	return filepath.Join(cmp.Or(root, shortTemp), usageTempPrefix+strconv.FormatInt(int64(os.Getuid()), 36))
+}
+
+// MakeTemp makes a new temporary folder in userRoot, with mode 0700, and returns it with the function that removes it. A nil folders keeps every folder of a live process.
+func MakeTemp(userRoot string, folders *fstree.Folders) (string, func(), error) {
+	temp, err := folders.Make(userRoot)
+	if err != nil {
+		return "", nil, err
+	}
+
+	return temp, func() { _ = fstree.Remove(temp) }, nil //nolint:errcheck // the run is over; a folder left behind does not change its result
+}
 
 var (
 	errTotalTimeout = errors.New("total timeout")
@@ -330,7 +348,7 @@ func withTemp(spec Spec, binary string, where tempPlace) (Spec, func(), string) 
 		return spec, func() {}, ""
 	}
 
-	temp, err := where.folders.Make(filepath.Join(root, userTempName(os.Getuid()))) // mode 0700
+	temp, remove, err := MakeTemp(filepath.Join(root, userTempName(os.Getuid())), where.folders)
 	if err != nil {
 		return spec, nil, fmt.Sprintf("cannot make the temporary folder for %s in %s: %v", binary, root, err)
 	}
@@ -338,7 +356,7 @@ func withTemp(spec Spec, binary string, where tempPlace) (Spec, func(), string) 
 	plan := *spec.Sandbox
 	plan.Temp, spec.Sandbox = temp, &plan
 
-	return spec, func() { _ = fstree.Remove(temp) }, "" //nolint:errcheck // the run is over; a folder left behind does not change its result
+	return spec, remove, ""
 }
 
 // launchRun writes the files of the launch into runDir, starts the CLI with the arguments and the variables of the launch, and waits for it.
