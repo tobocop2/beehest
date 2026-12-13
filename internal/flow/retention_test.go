@@ -18,7 +18,7 @@ func finishedRun(t *testing.T, harness *harness) {
 
 	_, err = first.Run(testItem, testProject)
 	require.NoError(t, err)
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 }
 
 func TestLaunch_TheRetentionOfTheOptionsSetsTheAgeAtWhichAFinishedRunIsDeleted(t *testing.T) {

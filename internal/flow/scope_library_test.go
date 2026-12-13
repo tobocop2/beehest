@@ -848,7 +848,7 @@ func TestHoldScope_EachFormOfMergeRefusesAMemberWhoseClosingSetChangedAfterTheCh
 			engine, err := NewEngine(t.Context(), rig.h.opts, deps)
 			require.NoError(t, err)
 			require.NoError(t, engine.Launch())
-			t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+			t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 			report := keepThirteen(t, rig, engine, rig.heldMergeFlow(form))
 
@@ -962,7 +962,7 @@ func TestMerge_AKeptIssueWhoseOwnerAnswersCannotBeReadEndsTheCall(t *testing.T) 
 
 	engine, err := NewEngine(t.Context(), newHarness(t).opts, Deps{})
 	require.NoError(t, err)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	s := &script{e: engine, in: ItemInput{Item: testItem}}
 

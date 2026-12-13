@@ -41,7 +41,7 @@ func TestNewEngine_AStartIsNotRefusedByACheckThatHoldsTheEngineLockUnderTheProbe
 	select {
 	case got := <-result:
 		if got.engine != nil {
-			require.NoError(t, got.engine.Shutdown())
+			require.NoError(t, got.engine.Shutdown(t.Context()))
 		}
 
 		require.Fail(t, "the start returned while a check held probe.lock", "error: %v", got.err)
@@ -54,7 +54,7 @@ func TestNewEngine_AStartIsNotRefusedByACheckThatHoldsTheEngineLockUnderTheProbe
 
 	got := receive(t, result)
 	require.NoError(t, got.err, "the start waits for probe.lock, so it never meets the lock of a check")
-	require.NoError(t, got.engine.Shutdown())
+	require.NoError(t, got.engine.Shutdown(t.Context()))
 }
 
 func TestEngineRuns_AHeldEngineLockIsAnEngine(t *testing.T) {
@@ -138,7 +138,7 @@ func TestEngine_TheVersionIsWrittenWhileTheEngineRunsAndRemovedAtShutdown(t *tes
 	require.NoError(t, err)
 	assert.Empty(t, lockText, "the lock file stays empty: a rename over it would break the lock")
 
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	version, err = engineVersion(client.dir)
 	require.NoError(t, err)
@@ -161,7 +161,7 @@ func TestNewEngine_ASecondEngineOnOneStateFolderIsRefusedUntilTheFirstStops(t *t
 	_, err = client.Status()
 	require.NoError(t, err, "the client commands never take the engine lock")
 
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 
 	// A process that another test forks holds a copy of the lock file until it runs exec, so the lock can outlive Shutdown by a moment.
 	var second *Engine
@@ -173,7 +173,7 @@ func TestNewEngine_ASecondEngineOnOneStateFolderIsRefusedUntilTheFirstStops(t *t
 
 		return openErr == nil
 	}))
-	require.NoError(t, second.Shutdown())
+	require.NoError(t, second.Shutdown(t.Context()))
 }
 
 func TestOpenClient_ManyFirstOpensOfANewStateFolderAllSucceed(t *testing.T) {
@@ -327,5 +327,5 @@ func TestNewEngine_TwoStartsAtOnceMakeOneEngineAndTheOtherIsRefused(t *testing.T
 
 	require.NoError(t, errs[winner])
 	require.ErrorIs(t, errs[loser], ErrStateBusy)
-	require.NoError(t, engines[winner].Shutdown())
+	require.NoError(t, engines[winner].Shutdown(t.Context()))
 }

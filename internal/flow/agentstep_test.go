@@ -211,7 +211,7 @@ func (r *agentRig) crashAfterPhasesArmedBy(t *testing.T, item, file string, phas
 	crashed, err := NewEngine(t.Context(), r.h.opts, r.h.deps())
 	require.NoError(t, err)
 
-	t.Cleanup(func() { assert.NoError(t, crashed.Shutdown()) })
+	t.Cleanup(func() { assert.NoError(t, crashed.Shutdown(t.Context())) })
 
 	require.NoError(t, crashed.Launch())
 
@@ -243,7 +243,7 @@ func (r *agentRig) crashAfterPhasesArmedBy(t *testing.T, item, file string, phas
 
 	require.Equal(t, phases, phaseCount(t, crashed, dbos.WorkflowStatusSuccess), "the phase ended before the read step started")
 
-	require.NoError(t, crashed.Shutdown())
+	require.NoError(t, crashed.Shutdown(t.Context()))
 
 	require.Error(t, receive(t, ran), "the stopped engine ends the run before it records the read step")
 

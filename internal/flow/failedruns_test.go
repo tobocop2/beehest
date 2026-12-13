@@ -36,7 +36,7 @@ func failedWorld(t *testing.T, specs []failedRunSpec, again ...string) (*harness
 		require.Error(t, err, "the real run of item %s fails", spec.item)
 	}
 
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	for _, item := range again {
 		require.NoError(t, h.client(t, testVersion).Cancel(item))
@@ -44,7 +44,7 @@ func failedWorld(t *testing.T, specs []failedRunSpec, again ...string) (*harness
 		second := h.engine(t)
 		_, err := second.Run(item, "p")
 		require.Error(t, err, "the second attempt of item %s fails", item)
-		require.NoError(t, second.Shutdown())
+		require.NoError(t, second.Shutdown(t.Context()))
 	}
 
 	for _, spec := range specs {

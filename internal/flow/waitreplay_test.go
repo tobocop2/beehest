@@ -37,7 +37,7 @@ func interruptedAfterTheDeadlineIsRecorded(t *testing.T, h *harness, file string
 	}})
 
 	stop()
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 	require.Error(t, receive(t, ended), "the stopped engine ends the run")
 }
 

@@ -396,7 +396,7 @@ func TestTakeHeld_AFailedReadOfTheOpenRunsRefusesTheTakeAndNothingReachesTheForg
 
 	engine, err := NewEngine(t.Context(), newHarness(t).opts, Deps{})
 	require.NoError(t, err)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	got, refused := runWrites{e: engine, run: "r"}.takeHeld(testProject, TakeRequest{Request: takeover.Request{PR: 5, Mode: takeover.ModeTake}})
 

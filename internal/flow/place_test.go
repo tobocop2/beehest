@@ -326,7 +326,7 @@ func TestPlaceOnHost_ARecordedChoiceSurvivesARestartAndAChangeOfTheProjectFile(t
 	ended := queueHostGate(engine, "project-one", "1", "A", "")
 
 	waitOn(t, startsReach(t, engine, gated.supersedeGate, 1))
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	// The project file changed and the hosts changed: B is down and A is up now.
 	h.facts = declaredFacts([]string{"C", "A", "B"})

@@ -43,7 +43,7 @@ func TestRoundRestart_AfterSigtermAndANewBuildNoRunOfTheOldVersionReadsRunning(t
 
 	h := roundOfNoRepository(t)
 	engine := openRoundRun(t, h)
-	require.NoError(t, engine.Shutdown(), "the stop of the engine leaves its runs open, as a SIGTERM does")
+	require.NoError(t, engine.Shutdown(t.Context()), "the stop of the engine leaves its runs open, as a SIGTERM does")
 
 	client := h.client(t, otherVersion)
 	require.Equal(t, runRunning, stateOfRun(t, client, testRoundRun), "the round run of the old build is stranded open")

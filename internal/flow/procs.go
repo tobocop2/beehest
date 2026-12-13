@@ -75,19 +75,32 @@ func (g *groups) release(a *attempt) error {
 	return g.write()
 }
 
-// killAll kills every group this process recorded.
-func (g *groups) killAll() error {
+// killAll stops the scope of every row this process recorded, kills every group, and empties the file except for the rows whose scope did not stop.
+// A scope that does not stop is in reaped.failed, and does not stop the shutdown. The next start tries its stop again.
+// A row that stays belongs to no attempt, so the release of its attempt does not drop it.
+func (g *groups) killAll(ctx context.Context) (reaped, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
+	var done reaped
+
+	kept := g.rows[:0]
+
 	for _, row := range g.rows {
+		stopErr := g.stopUnit(ctx, row.unit)
+		if stopErr != nil {
+			row.attempt = nil
+			kept = append(kept, row)
+		}
+
+		done.failed = errors.Join(done.failed, stopErr)
 		// ESRCH means the group has no member left.
 		_ = proc.KillGroupID(row.pgid) //nolint:errcheck // nothing is left to kill
 	}
 
-	g.rows = nil
+	g.rows = kept
 
-	return g.write()
+	return done, g.write()
 }
 
 // write replaces the file with the rows in memory.

@@ -185,7 +185,7 @@ func loseTheRerun(t *testing.T, h *harness, session string, ran time.Duration) {
 	done := runInBackground(first, testItem)
 
 	waitOn(t, inASleep(t, first))
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 	receive(t, done)
 	require.Len(t, h.agents.seen(), 1, "the engine stopped in the wait")
 
@@ -333,7 +333,7 @@ func TestLostDiff_ReportsAFolderThatCannotBeFoundAndADiffThatGitRefuses(t *testi
 	engine, err := NewEngine(t.Context(), harness.opts, Deps{Trees: &fakeTrees{err: errFake}})
 	require.NoError(t, err)
 
-	t.Cleanup(func() { assert.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { assert.NoError(t, engine.Shutdown(t.Context())) })
 
 	summary, view, err := engine.lostDiff(t.Context(), PhaseInput{Item: testItem})
 	require.NoError(t, err, "a call with no start commit has no summary")
@@ -373,7 +373,7 @@ func TestLoss_ALossStepThatCannotReadTheDiffSaysSoAndOneThatCannotReadTheSession
 	assert.Empty(t, lost.DiffStat)
 	assert.Contains(t, lost.Note, "The engine could not read the diff summary of the changes since the step started.")
 
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 
 	_, err = engine.loss(in, "phase-none", time.Now())(t.Context())
 	require.ErrorContains(t, err, "read the session of the lost agent step")
@@ -512,7 +512,7 @@ func TestRunAgent_TheAgentStepWaitsForTheWriteOfTheLastSessionIdBeforeItReturns(
 	engine, err := NewEngine(t.Context(), harness.opts, harness.deps())
 	require.NoError(t, err)
 
-	t.Cleanup(func() { assert.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { assert.NoError(t, engine.Shutdown(t.Context())) })
 
 	synctest.Test(t, func(t *testing.T) {
 		held := heldSaveHandler{entered: make(chan struct{}), release: make(chan struct{}), once: &sync.Once{}}

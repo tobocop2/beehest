@@ -52,7 +52,7 @@ func stepsWhileChildRuns(t *testing.T) RunSteps {
 
 	view, err := client.Steps(testRun)
 	require.NoError(t, err)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 	require.Error(t, receive(t, done), "the shutdown interrupts the run that waits for its child")
 
 	return view

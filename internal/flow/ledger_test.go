@@ -36,7 +36,7 @@ func TestNewEngine_MakesLedgerDbWithModeZeroSixHundredAndTheThreeTables(t *testi
 	engine, err := NewEngine(t.Context(), harness.opts, harness.deps())
 	require.NoError(t, err)
 
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	info, err := os.Stat(filepath.Join(engine.dir, "ledger.db"))
 	require.NoError(t, err)
@@ -79,7 +79,7 @@ func TestShutdown_ClosesTheLedger(t *testing.T) {
 
 	_, err = engine.ledger.DB().ExecContext(t.Context(), `INSERT INTO rounds (base, round, status, last_pass, integration_pr, build_version, step_versions) VALUES ('b', 1, 'open', 0, 0, 'v', '{}')`)
 	require.NoError(t, err)
-	require.NoError(t, engine.Shutdown())
+	require.NoError(t, engine.Shutdown(t.Context()))
 	requireNoLedgerSidecars(t, engine.dir)
 }
 
@@ -99,7 +99,7 @@ func TestLaunch_TheLedgerKeepsItsRowsWhenTheRetentionDeletesEveryRunOlderThanThe
 	require.NoError(t, err)
 
 	held := ledgerRows(t, first.ledger.DB(), "spend")
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 
 	client := harness.client(t, testVersion)
 
@@ -114,7 +114,7 @@ func TestLaunch_TheLedgerKeepsItsRowsWhenTheRetentionDeletesEveryRunOlderThanThe
 	second, err := NewEngine(t.Context(), harness.opts, deps)
 	require.NoError(t, err)
 
-	t.Cleanup(func() { require.NoError(t, second.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, second.Shutdown(t.Context())) })
 	require.NoError(t, second.Launch())
 
 	rows, err = client.Status()

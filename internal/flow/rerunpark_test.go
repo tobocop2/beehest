@@ -75,7 +75,7 @@ func crashedWriteWith(t *testing.T, waits *parkAnswers, change func(*Engine), be
 	change(engine)
 
 	require.NoError(t, engine.Launch())
-	t.Cleanup(func() { require.NoError(t, engine.Shutdown()) })
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
 	_, err = engine.RunFile(testItem, testProject, writeFlow(t, bodyFlow(parkedWrite)), modeOff())
 	require.Error(t, err, "the crash ends the first run")

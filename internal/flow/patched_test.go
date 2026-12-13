@@ -143,7 +143,7 @@ func TestPatched_AnOpenRunOfTheOldLocalExampleReplaysAfterAdoptionWithNoUnexpect
 
 	waitOn(t, conditionOf(runOfEngine(t, first), func() bool { return len(h.agents.seen()) >= 3 }))
 	stop()
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 	expireLease(h)
 
 	// The author installs the example as it is now over the open run.
@@ -196,7 +196,7 @@ func TestPatched_AnOpenRunOfTheOldLocalExampleThatRecordedAVoidGateReplaysAfterA
 
 	waitOn(t, conditionOf(runOfEngine(t, first), func() bool { return len(h.agents.seen()) >= 3 }))
 	stop()
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 	expireLease(h)
 
 	current, err := os.ReadFile(localExampleFile(t, false))
@@ -311,7 +311,7 @@ func TestPatched_ARunOfTheOldLocalExampleWhoseCommandPushFailedPushesThroughTheE
 
 	_, err = first.RunFile(testItem, testProject, file, modeOff())
 	require.ErrorContains(t, err, errFake.Error(), "the command push of the old file failed")
-	require.NoError(t, first.Shutdown())
+	require.NoError(t, first.Shutdown(t.Context()))
 
 	client := h.client(t, testVersion)
 	before, err := client.stepNames(testRun)
