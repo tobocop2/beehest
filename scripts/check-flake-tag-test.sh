@@ -146,7 +146,7 @@ docs 0.1.1
 expect_docs "docs: a release commit that bumps the flake and the docs" ok --pull-request flake.nix
 flake 0.1.0
 
-# An underscore is part of a docker image tag, so a tag with one is not the flake tag.
+# An underscore is part of a docker image tag, so the check reads it and does not end the tag there.
 docs 0.1.0_rc
 expect_docs "docs: an image tag with an underscore after the flake tag" refuse flake.nix
 docs 0.1.0_
