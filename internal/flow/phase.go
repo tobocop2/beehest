@@ -185,8 +185,13 @@ func (e *Engine) runRequest(ctx, agentCtx context.Context, in PhaseInput, execut
 	return out, err
 }
 
-// prepareAgent writes the files of the call and the spend row of the execution that follows. It returns the data file and the id of the execution.
+// prepareAgent makes the worktree of the item when it is missing, then writes the files of the call and the spend row of the execution that follows.
+// It returns the data file and the id of the execution.
 func (e *Engine) prepareAgent(ctx context.Context, in PhaseInput) (string, string, error) {
+	if err := e.phaseTree(ctx, in); err != nil {
+		return "", "", err
+	}
+
 	data, err := e.callFiles(in)
 	if err != nil {
 		return "", "", err
@@ -240,6 +245,15 @@ func (e *Engine) agentRequest(ctx context.Context, holder *attempt, in PhaseInpu
 		MaxBudget: in.MaxBudget, MaxContextPercent: in.MaxContextPercent, NoEdits: in.NoEdits, Sandbox: in.Sandbox, Skills: in.Skills, OutputFile: in.OutputFile, Outputs: in.Outputs, Shapes: in.Shapes,
 		DataFile: data,
 	}
+}
+
+// phaseTree makes a removed worktree of the item again with the arguments of the render step, so the agent finds it whichever of the phase and its run starts first.
+func (e *Engine) phaseTree(ctx context.Context, in PhaseInput) error {
+	if _, err := e.deps.Trees.Ensure(ctx, in.Project, in.Item, in.TreeStart, in.Base); err != nil {
+		return fmt.Errorf("find the folder of item %s: %w", in.Item, err)
+	}
+
+	return nil
 }
 
 // callFiles checks the output file of the phase and writes its data file, which it returns.

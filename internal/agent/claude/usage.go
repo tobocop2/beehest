@@ -56,14 +56,16 @@ func usageArgs() []string {
 // UsageReader asks the Claude Code CLI for the usage of a runner. Base is the environment of the caller: the CLI gets the allowlisted names of it and the login of the runner.
 // A zero Timeout means UsageTimeout.
 // Outer is the layer of this system that confines the CLI of a read, or nil on a system that has none. The CLI starts under it, and it may write the login folder of the
-// runner and the system devices only: the read has no step and no work folder, so it needs no more.
+// runner, the system devices and a temporary folder of its own (CLAUDE_CODE_TMPDIR) that the read makes and removes: the read has no step and no work folder, so it needs no more.
 // An Outer that cannot run here ends the read with an unknown reading, and the CLI never starts outside it. A nil Outer ends the read the same way.
 // Under Seatbelt, which has no open network, the CLI keeps its login in the Keychain: the plan then gives the CLI the allow-list proxy with the hosts of the usage, the
 // Keychain service and a read of the login keychain file. Under bubblewrap, the plan keeps the network of the CLI open.
+// Temp is the folder that holds the temporary folder of a read; the zero value is /tmp.
 type UsageReader struct {
 	Base    map[string]string
 	Timeout time.Duration
 	Outer   sandbox.Enforcer
+	Temp    string
 }
 
 // Read returns the usage of the runner. Any failure is an unknown reading with the reason.
@@ -78,17 +80,40 @@ func (u UsageReader) Read(ctx context.Context, runner model.Runner) model.Readin
 		return refused
 	}
 
-	return u.readIn(ctx, found, box, runner)
+	box, temp, remove, err := u.withTemp(box)
+	if err != nil {
+		return model.Unknown(err.Error())
+	}
+
+	defer remove()
+
+	return u.readIn(ctx, found, box, runner, temp)
 }
 
-// readIn starts the CLI in the box and returns its reading. A reading with no plan limits says how to log in.
-func (u UsageReader) readIn(ctx context.Context, found string, box usageBox, runner model.Runner) model.Reading {
+// withTemp makes the temporary folder of one read and returns the box with that folder as one more write path, the folder, and the function that removes it.
+// The folder is in a root of its own, apart from the root of the runs, whose set of folders would remove it.
+func (u UsageReader) withTemp(box usageBox) (usageBox, string, func(), error) {
+	root := agent.UsageTempRoot(u.Temp)
+
+	temp, remove, err := agent.MakeTemp(root, nil)
+	if err != nil {
+		return box, "", nil, fmt.Errorf("cannot make the temporary folder for claude in %s: %w", root, err)
+	}
+
+	box.plan.Write = append(box.plan.Write, temp)
+
+	return box, temp, remove, nil
+}
+
+// readIn starts the CLI in the box, with temp as its temporary folder, and returns its reading. A reading with no plan limits says how to log in.
+func (u UsageReader) readIn(ctx context.Context, found string, box usageBox, runner model.Runner, temp string) model.Reading {
 	timeout := cmp.Or(u.Timeout, UsageTimeout)
 
 	ctx, cancel := context.WithTimeoutCause(ctx, timeout, errReadTimeout)
 	defer cancel()
 
-	reading := ask(ctx, found, agent.LoginEnv(u.Base, New(u.Base).Profile(), runner.ConfigDir), timeout, box)
+	env := append(agent.LoginEnv(u.Base, New(u.Base).Profile(), runner.ConfigDir), tempVar+"="+temp)
+	reading := ask(ctx, found, env, timeout, box)
 	if reading.NeedsLogin() {
 		return model.UnknownLogin(fmt.Sprintf("runner %s has no Claude plan limits, so it is not logged in or it uses an API key. Log in with `CLAUDE_CONFIG_DIR=%s claude` and run /login",
 			runner.Name, runner.ConfigDir))
