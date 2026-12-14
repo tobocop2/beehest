@@ -110,7 +110,7 @@ func swarmPins() []docPin {
 	}
 }
 
-// ruleVerbPins pins the sentences that state a rule with "fails", "fail", "does not", "do not" or "posts nothing".
+// ruleVerbPins pins sentences that state a rule with "fails", "fail", "does not", "do not" or "posts nothing" and that no other list pins.
 func ruleVerbPins() []docPin {
 	const (
 		raise    = "TestSpawnGather_FailRaiseCancelsTheOpenChildrenAndRaisesAfterTheStep"
