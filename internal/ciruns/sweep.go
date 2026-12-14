@@ -30,7 +30,7 @@ type Result struct {
 }
 
 // Sweep reads the runs of the branch, decides, and writes each step. A repository with no active workflow has nothing to sweep, so the sweep reads no run.
-// The runs are read again at each call, so a run that GitHub made after an earlier call is met at the next one. A failed write ends the sweep and returns what it did before.
+// The runs are read again at each call, so a run that the forge made after an earlier call is met at the next one. A failed write ends the sweep and returns what it did before.
 func Sweep(ctx context.Context, runs Runs, req Request) (Result, error) {
 	done := Result{Canceled: []int64{}, Rerun: []int64{}}
 

@@ -654,7 +654,7 @@ def wait_integration_ci(item, pr, wait):
     """Waits for the CI of the integration pull request `pr` as wait_for_ci does, and ends the run with a REFUSE that lists the failing checks when the CI failed."""
     found = wait_for_ci(item, pr, wait)
     if found != "":
-        fail("REFUSE: the integration pull request %d has a red CI. %s" % (pr, found))
+        fail("REFUSE: the integration pull request %d has a red CI. %s\nThe batch has landed. Fix each failing check on the round branch by hand, then run the round again." % (pr, found))
 
 def lane_hold(lane):
     """The note for the owner that a fix lane wrote in its output `hold`. An empty text means the lane asks nothing."""

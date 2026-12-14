@@ -19,11 +19,11 @@ const (
 	ActionRerun  = "rerun"
 )
 
-// statusDone is the status that GitHub gives a run that has ended. Any other status is a run that is queued or runs.
+// statusDone is the status that the forge gives a run that has ended. Any other status is a run that is queued or runs.
 const statusDone = "completed"
 
 // conclusionCanceled is the conclusion of a run that was canceled.
-const conclusionCanceled = "cancelled" //nolint:misspell // GitHub's spelling of the conclusion
+const conclusionCanceled = "cancelled" //nolint:misspell // the spelling of the conclusion that the forge uses
 
 // Run is one workflow run. Status and Conclusion are the words of the forge.
 type Run struct {

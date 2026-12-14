@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/landing"
+	"github.com/tobocop2/beehest/internal/merge"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -181,6 +182,7 @@ func TestCIOnceAccept_ARedCIOfTheIntegrationPullRequestEndsTheRunWithARefuse(t *
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "REFUSE: the integration pull request 9 has a red CI")
 	assert.Contains(t, err.Error(), "build")
+	assert.Contains(t, err.Error(), "Fix each failing check on the round branch by hand, then run the round again.", "the note names the next step")
 }
 
 func TestCIOnceAccept_TheSettleStepSweepsTheLaneAfterItsPush(t *testing.T) {
@@ -219,4 +221,107 @@ func TestCIOnceAccept_ARoundThatLandsOnTheTrunkIsRefusedAtTheStart(t *testing.T)
 	assert.Contains(t, err.Error(), "the round lands on the trunk main")
 	assert.Empty(t, rig.merger.landed(), "no merge")
 	assert.Empty(t, rig.h.forge.runsRead, "no read of the runs of the trunk")
+}
+
+// cioWaitingRound makes a round of one item over the integration branch main with ci_wait set, a green CI on the pull request 9, and a forge that lists workflows.
+func cioWaitingRound(t *testing.T) *roundRig {
+	t.Helper()
+
+	rig := newRoundRig(t, "1")
+	rig.project.Vars["ci_wait"] = ciwWait([]any{}, "1s", 3)
+	rig.project.BaseBranch = "trunk"
+	rig.h.forge.workflows = 1
+	rig.h.forge.checks = PullChecks{Number: 9, Rows: []model.Check{checkOf("build", model.CheckPass, "SUCCESS")}}
+
+	return rig
+}
+
+// cioOnceRound is cioWaitingRound with vars.ci_once true.
+func cioOnceRound(t *testing.T) *roundRig {
+	t.Helper()
+
+	rig := cioWaitingRound(t)
+	rig.project.Vars[model.CIOnceVar] = true
+
+	return rig
+}
+
+// cioNothingMerges makes the merge refuse the only item of the round, so that the batch lands nothing.
+func cioNothingMerges(rig *roundRig) {
+	rig.merger.script["1"] = []merge.Result{{Stop: merge.Refused, Lines: []string{"REFUSE: has the label hold"}, Refusal: []string{"REFUSE: has the label hold"}}}
+}
+
+func TestCIOnceAccept_ARoundWithCIWaitAndNoCIOnceDoesNotWaitOnTheIntegrationPullRequest(t *testing.T) {
+	t.Parallel()
+
+	rig := cioWaitingRound(t)
+
+	_, err := rig.run(t)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"1"}, rig.merger.landed())
+
+	for _, asked := range rig.h.forge.checksAsked {
+		assert.False(t, strings.HasSuffix(asked, "|9"), "without ci_once the round reads no CI of the integration pull request: %s", asked)
+	}
+}
+
+func TestCIOnceAccept_ARoundWithNoCIOnceMakesNoSweepOfTheIntegrationBranchAfterTheMerge(t *testing.T) {
+	t.Parallel()
+
+	rig := cioWaitingRound(t)
+
+	_, err := rig.run(t)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"1"}, rig.merger.landed())
+	assert.Empty(t, cioStepsWith(stepNames(t, rig.last), "ci_sweep:"), "no ci_sweep step")
+	assert.Empty(t, rig.h.forge.runsRead, "no read of the runs of the integration branch")
+}
+
+func TestCIOnceAccept_ABatchThatLandedNothingDoesNotWaitOnTheIntegrationPullRequest(t *testing.T) {
+	t.Parallel()
+
+	rig := cioOnceRound(t)
+	cioNothingMerges(rig)
+
+	_, err := rig.run(t)
+
+	require.NoError(t, err)
+	assert.Equal(t, "README", rig.mainFiles(t), "nothing landed")
+	assert.Empty(t, rig.h.forge.checksAsked, "no landing, so no wait for the CI of the integration pull request")
+}
+
+func TestCIOnceAccept_ABatchThatLandedNothingMakesNoSweepOfTheIntegrationBranch(t *testing.T) {
+	t.Parallel()
+
+	rig := cioOnceRound(t)
+	cioNothingMerges(rig)
+
+	_, err := rig.run(t)
+
+	require.NoError(t, err)
+	assert.Equal(t, "README", rig.mainFiles(t), "nothing landed")
+	assert.Empty(t, cioStepsWith(stepNames(t, rig.last), "ci_sweep:ci-sweep-land-"), "no merged member, so no sweep")
+	assert.NotContains(t, rig.h.forge.runsRead, "main", "no read of the runs of the integration branch")
+}
+
+func TestCIOnceAccept_ALandingWithNoIntegrationPullRequestDoesNotWaitForCI(t *testing.T) {
+	t.Parallel()
+
+	rig := cioOnceRound(t)
+	previous := rig.h.commands.reply
+	rig.h.commands.reply = func(request CommandRequest) (CommandOutput, error) {
+		if request.Run[0] == integrationProgram {
+			return CommandOutput{Stdout: "pr=0 state=EMPTY\n"}, nil
+		}
+
+		return previous(request)
+	}
+
+	_, err := rig.run(t)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"1"}, rig.merger.landed(), "the batch landed")
+	assert.Empty(t, rig.h.forge.checksAsked, "there is no integration pull request to wait for")
 }
