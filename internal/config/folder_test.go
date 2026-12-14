@@ -611,6 +611,19 @@ func TestLoadFolder_AgentsContextWindowDefaultsToTheDefaultWindowTakesAValueAndR
 	require.ErrorContains(t, problems[0], "agents.context_window_tokens must be 0")
 }
 
+// The number is a literal on purpose: a check against DefaultContextWindowTokens passes for any value of the constant.
+func TestLoadFolder_AConfigFolderThatSetsNoWindowGivesTheDocumented200000Tokens(t *testing.T) {
+	t.Parallel()
+
+	cfg, problems := loadFolder(t.TempDir(), nil)
+	require.Empty(t, problems)
+	require.Equal(t, 200000, cfg.Agents.ContextWindowTokens, "a folder with no runners.star")
+
+	cfg, problems = loadRunnersText(t, "agents(max_turns = 30)\n")
+	require.Empty(t, problems)
+	require.Equal(t, 200000, cfg.Agents.ContextWindowTokens, "a runners.star that sets another key of agents")
+}
+
 func TestLoadFolder_AgentsMaxRunBudgetDefaultsToNoCapTakesTheEnvAndRefusesABadValue(t *testing.T) {
 	t.Parallel()
 
