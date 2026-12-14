@@ -3,7 +3,7 @@ package fixcap
 
 // Exhausted reports whether the item has used every fix round that the limit allows.
 func Exhausted(used, limit int) bool {
-	return used > limit
+	return used >= limit
 }
 
 // NextRound returns the number of the next fix round and whether the item may run it.
