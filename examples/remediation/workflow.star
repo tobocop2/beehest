@@ -419,6 +419,22 @@ def _method_vars(vars):
     if "ci_wait" in vars:
         _method_ci_wait(vars["ci_wait"])
 
+    if "ci_once" in vars:
+        _method_ci_once(vars["ci_once"])
+
+def _method_ci_once(value):
+    if type(value) != "bool":
+        _vars_refuse("ci_once", "is %r. Write true to run Actions once on the integration pull request, or false or leave the key out to run it on every lane branch." % (value,))
+
+def ci_once(project):
+    """Returns true when the project sets vars.ci_once. The engine then cancels the Actions runs of the lane branches, and ci_sweep runs Actions once on the integration branch after the gate."""
+    return project.vars.get("ci_once") == True
+
+def sweep_lane_runs(project, item, name):
+    """Cancels the Actions runs of the lane branch of the item, as the step <name>, when the project sets vars.ci_once. The runs of the branch that a push started are not needed: Actions runs on the integration pull request."""
+    if ci_once(project):
+        ci_sweep(name = name, branch = item.id, kind = "lane")
+
 def _method_ci_wait(value):
     if type(value) != "dict" or sorted(value.keys()) != ["every", "require", "rounds"]:
         _vars_refuse("ci_wait", "is %r. Write a dict with the three keys require, every and rounds, for example {\"require\": [\"build\"], \"every\": \"3m\", \"rounds\": 20}, or leave the key out for no CI wait." % (value,))
@@ -938,6 +954,10 @@ def land(approved, project, round_settings, n, run):
             forbid_text = (ATTRIBUTION if base == project.base_branch else ATTRIBUTION + CLOSING_KEYWORDS) + id_patterns([pr.item for pr in prs]),
             integration = round_settings["integration_pr"],
         )
+
+        # With vars.ci_once set, the gate of the union is the host gate at the new tip. It is green when the batch merged a member, so the sweep lets the run at the tip finish and starts a cancelled one again.
+        if ci_once(project) and len(out.merged) > 0:
+            ci_sweep(name = "ci-sweep-land-%d" % n, branch = base, kind = "integration", tip = out.tip, gate_green = True)
 
     # A rejected item gets the reason as a comment and the hold status, so it does not come back until a person reads it.
     # With hand_off, a pull request that is closed, whose head moved after the ready mark, or that has a reason to wait is rejected, and a ready one is a draft again.
@@ -1897,6 +1917,7 @@ def _lane(item, project, round_settings):
     # The agent of a sandboxed step has no credential, so the engine pushes its head to the branch of the item, the branch of its worktree. This is the first push of the branch in the run:
     # with no lease, git takes only a new branch or a fast forward. Every gate clones the forge, so the push comes before the first gate. The head is the head of the sweep, which holds the commits of the implement step.
     push(name = "push-implement", branch = item.id, head = sweep_step.head_sha, expect = "")
+    sweep_lane_runs(project, item, "ci-sweep-implement")
 
     # The first checkpoint the engine can act on: the plan step makes no commit and one agent step is opaque, so the draft opens after the implement step, on the branch that the engine pushed.
     # The engine opens the draft pull request of the item once (a resume finds the open one) and,
@@ -1937,7 +1958,15 @@ def _lane(item, project, round_settings):
     def ci(gate):
         return wait_for_ci(item, draft.number, project.vars["ci_wait"])
 
-    checks = [ci, mutants] if "ci_wait" in project.vars else [mutants]
+    # With vars.ci_once set, Actions runs once on the integration pull request, so a lane has no CI wait. Each candidate cancels the runs that the pushes of the fixes started.
+    def lane_runs(gate):
+        sweep_lane_runs(project, item, "ci-sweep-candidate")
+
+        return ""
+
+    checks = [ci, mutants] if "ci_wait" in project.vars and not ci_once(project) else [mutants]
+    if ci_once(project):
+        checks = [lane_runs] + checks
 
     # The loop starts from the sweep as the lane of the implementer. The violations of the implement step go with it, so its first fix still answers them.
     starting = struct(session = sweep_step.session, head_sha = sweep_step.head_sha, report = sweep_step.report, rewrote = sweep_step.rewrote, violations = "\n".join([text for text in held_violations + [implement.violations, sweep_step.violations] if text]))
@@ -2033,6 +2062,7 @@ def _lane(item, project, round_settings):
 
         # The settle agent commits the changes of the ruling and has no credential, so the engine pushes its head. The lease is the head that the loop pushed last.
         push(name = "push-settle", branch = item.id, head = settle.head_sha, expect = loop.head)
+        sweep_lane_runs(project, item, "ci-sweep-settle")
 
         # Each finding that the owner parked stays open after the last round: it gets its own issue, so it is not lost with the pull request.
         file_parked(settle.parked, "parked of the settle step of item " + item.id, withhold("settled"), round_settings["issue_headings"])

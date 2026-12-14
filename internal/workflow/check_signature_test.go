@@ -539,3 +539,26 @@ func TestCheck_PRFetchNeedsANumberAndTakesNoOtherKeyword(t *testing.T) {
 
 	assert.Empty(t, checkText(t, "def main(item):\n    r = pr_fetch(pr = 3, name = \"n\")\n    x = r.head\n"))
 }
+
+func TestCheck_CISweepNeedsABranchAndAKindThatTheEngineKnows(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct{ call, want string }{
+		{`ci_sweep(kind = "lane")`, "ci_sweep needs the `branch` keyword"},
+		{`ci_sweep(branch = "b")`, "ci_sweep needs the `kind` keyword"},
+		{`ci_sweep(branch = "", kind = "lane")`, "ci_sweep: branch must not be empty"},
+		{`ci_sweep(branch = "b", kind = "side")`, "side"},
+		{`ci_sweep(branch = "b", kind = "lane", gate_green = "yes")`, "gate_green must be a bool, not a string."},
+		{`ci_sweep(branch = "b", kind = "lane", head = "h")`, "ci_sweep takes no argument head. Use one of: branch, kind, tip, gate_green, name."},
+	}
+
+	for _, tc := range cases {
+		got := checkText(t, "def main(item):\n    "+tc.call+"\n")
+
+		require.NotEmpty(t, got, tc.call)
+		assert.Contains(t, got[0], tc.want, tc.call)
+	}
+
+	assert.Equal(t, []string{"lane", "integration", "trunk"}, workflow.CISweepKinds())
+	assert.Empty(t, checkText(t, "def main(item):\n    r = ci_sweep(branch = \"b\", kind = \"integration\", tip = \"t\", gate_green = True, name = \"n\")\n    x = r.cancelled + r.rerun\n"))
+}

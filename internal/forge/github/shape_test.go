@@ -129,6 +129,10 @@ func shapeDrivers() map[string]shapeDriver {
 	d["SetBody"] = func(c context.Context, f *github.Forge) { sink(f.SetBody(c, 7, "text")) }
 	d["SetTitle"] = func(c context.Context, f *github.Forge) { sink(f.SetTitle(c, 7, "text")) }
 	d["OpenAlerts"] = func(c context.Context, f *github.Forge) { sink(f.OpenAlerts(c, 7, shapeSHA)) }
+	d["WorkflowRuns"] = func(c context.Context, f *github.Forge) { sink(f.WorkflowRuns(c, "topic")) }
+	d["CancelRun"] = func(c context.Context, f *github.Forge) { sink(f.CancelRun(c, 12)) }
+	d["RerunRun"] = func(c context.Context, f *github.Forge) { sink(f.RerunRun(c, 12)) }
+	d["ActiveWorkflows"] = func(c context.Context, f *github.Forge) { sink(f.ActiveWorkflows(c)) }
 	d["Probe"] = func(c context.Context, f *github.Forge) { sink(f.Probe(c, forge.AbilityAlerts)) }
 	d["CloneURL"] = func(_ context.Context, f *github.Forge) { sink(f.CloneURL()) }
 	d["ItemFields"] = func(_ context.Context, f *github.Forge) { sink(f.ItemFields()) }

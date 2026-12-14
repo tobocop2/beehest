@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/tobocop2/beehest/internal/ciruns"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/review"
 )
@@ -116,6 +117,13 @@ type forge interface {
 	reviewThreads
 	pullEdits
 	pushes
+	actionRuns
+}
+
+// actionRuns reaches the Actions runs of a project, for the ci_sweep step.
+type actionRuns interface {
+	// Runs returns the reads and the writes of the Actions runs of the repository of the project. A project with no forge, and a forge with no workflow runs ability, are errors.
+	Runs(ctx context.Context, project string) (ciruns.Runs, error)
 }
 
 // pushes pushes a head of the clone of a project to a branch or to a tag of the remote that the engine read.

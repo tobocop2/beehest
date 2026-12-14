@@ -7,6 +7,7 @@ const builtinDocText = `
 agent: Run one agent step and return its result: the outputs that the agent wrote, its session, the skills it called and the cost of the step.
 base_tip: Fetch the base branch and return commit and tree, the tip commit of the base on the forge and its tree. A tip with no commit ends the step.
 cancel: End one run that spawn or round_pass returned, with its children, and return a flag that is true when this call ended the run. A run that already ended stays as it is.
+ci_sweep: Cancel or rerun the Actions runs of a branch for a project that sets vars.ci_once, and return cancelled and rerun, the ids of the runs that it changed. A lane branch has each run that is queued or in progress cancelled. An integration branch has the runs of other commits cancelled, and the runs of the tip cancelled until gate_green is true. When gate_green is true, the newest cancelled run of each workflow at the tip is rerun once. A trunk branch is left as it is. A repository with no active workflow is left as it is. A forge that has no runs ability gives an error of the step.
 closing_references: Return the issues that the text closes with a closing keyword, each as #N or owner/repo#N.
 command: Run a program as a recorded step and return its stdout, stderr and rc.
 earlier_calls: Return the number of calls of the named step that the earlier runs of the item made.

@@ -20,10 +20,12 @@ import (
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/agent/claude"
+	"github.com/tobocop2/beehest/internal/ciruns"
 	"github.com/tobocop2/beehest/internal/cli"
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/flow"
+	"github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/gate"
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/host/program"
@@ -1047,4 +1049,8 @@ func (e2eFiles) Checks(context.Context, string, string, int) (flow.PullChecks, e
 
 func (e2eFiles) ResolveThread(context.Context, string, string, int, string) (int, bool, error) {
 	return 0, false, nil
+}
+
+func (e2eFiles) Runs(context.Context, string) (ciruns.Runs, error) {
+	return nil, forge.NoCapability(forge.AbilityRuns, "the end-to-end forge has no runs")
 }
