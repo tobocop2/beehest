@@ -15,8 +15,8 @@ import (
 	"github.com/tobocop2/beehest/internal/flow"
 )
 
-// claudeAtContext is a fake claude with one turn that holds the given number of context tokens. It then waits past the turn, so that a runner that stops it
-// on that turn reads no result line, and ends with one.
+// claudeAtContext is a fake claude with one turn that holds the given number of context tokens. It then waits the given seconds and ends with a result line.
+// The runner reports a context cap only when it stops the CLI while the CLI still runs.
 const claudeAtContext = `#!/bin/sh
 for arg in "$@"; do
   if [ "$arg" = --version ]; then echo "2.1.330 (Claude Code)"; exit 0; fi
@@ -24,7 +24,7 @@ done
 cat > /dev/null
 echo '{"type":"system","subtype":"init","session_id":"s1"}'
 echo '{"type":"assistant","message":{"id":"msg_1","content":[{"type":"text","text":"turn"}],"usage":{"input_tokens":%d}},"parent_tool_use_id":null}'
-sleep 1
+sleep %d
 echo '{"type":"result","subtype":"success","session_id":"s1","result":"done"}'
 `
 
@@ -36,10 +36,13 @@ func TestNewAgents_AStepOfAConfigThatSetsNoWindowStopsAtItsShareOf200000Tokens(t
 
 	for name, test := range map[string]struct {
 		tokens int
+		wait   int
 		want   agent.Outcome
 	}{
-		"one token under half of the window": {99999, agent.OutcomeExited},
-		"half of the window":                 {100000, agent.OutcomeContextCap},
+		// A wrong cap must have time to stop the CLI before it ends.
+		"one token under half of the window": {99999, 1, agent.OutcomeExited},
+		// The right cap ends this wait at once, so only a missing cap takes this long.
+		"half of the window": {100000, 30, agent.OutcomeContextCap},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -48,7 +51,7 @@ func TestNewAgents_AStepOfAConfigThatSetsNoWindowStopsAtItsShareOf200000Tokens(t
 			require.NoError(t, os.Mkdir(filepath.Join(r.home, ".claude"), 0o700))
 
 			bin := t.TempDir()
-			require.NoError(t, exectest.Write(filepath.Join(bin, "claude"), fmt.Sprintf(claudeAtContext, test.tokens)))
+			require.NoError(t, exectest.Write(filepath.Join(bin, "claude"), fmt.Sprintf(claudeAtContext, test.tokens, test.wait)))
 
 			built := newAgents(cfg, flow.Options{Env: map[string]string{"PATH": bin + ":/bin:/usr/bin"}}, treeAt(r.work), newAdapters(nil, nil, nil), nil)
 			r.f.agents.contextWindow, r.f.agents.env = built.contextWindow, built.env
