@@ -49,9 +49,9 @@ func TestCheckAbilities_AcceptsTheDeclaredSetAndFailsAWrongOne(t *testing.T) {
 type running struct{ memForge }
 
 func (running) WorkflowRuns(context.Context, string) ([]model.WorkflowRun, error) { return nil, nil }
-func (running) CancelRun(context.Context, int64) error                           { return nil }
-func (running) RerunRun(context.Context, int64) error                            { return nil }
-func (running) ActiveWorkflows(context.Context) (int, error)                     { return 1, nil }
+func (running) CancelRun(context.Context, int64) error                            { return nil }
+func (running) RerunRun(context.Context, int64) error                             { return nil }
+func (running) ActiveWorkflows(context.Context) (int, error)                      { return 1, nil }
 
 func TestForgeAbilities_NamesRuns(t *testing.T) {
 	t.Parallel()

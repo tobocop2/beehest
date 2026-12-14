@@ -18,9 +18,9 @@ import (
 type runForge struct{ reviewForge }
 
 func (runForge) WorkflowRuns(context.Context, string) ([]model.WorkflowRun, error) { return nil, nil }
-func (runForge) CancelRun(context.Context, int64) error                           { return nil }
-func (runForge) RerunRun(context.Context, int64) error                            { return nil }
-func (runForge) ActiveWorkflows(context.Context) (int, error)                     { return 1, nil }
+func (runForge) CancelRun(context.Context, int64) error                            { return nil }
+func (runForge) RerunRun(context.Context, int64) error                             { return nil }
+func (runForge) ActiveWorkflows(context.Context) (int, error)                      { return 1, nil }
 
 func TestPullsRuns_ServesTheRunsOfAForgeThatHasTheAbilityAndRefusesOneThatLacksIt(t *testing.T) {
 	t.Parallel()
@@ -68,10 +68,12 @@ func TestStart_RefusesCIOnceOnAForgeWithoutWorkflowRuns(t *testing.T) {
 // runsCIForge is a ciForge that also lists, cancels and reruns workflow runs.
 type runsCIForge struct{ ciForge }
 
-func (runsCIForge) WorkflowRuns(context.Context, string) ([]model.WorkflowRun, error) { return nil, nil }
-func (runsCIForge) CancelRun(context.Context, int64) error                           { return nil }
-func (runsCIForge) RerunRun(context.Context, int64) error                            { return nil }
-func (runsCIForge) ActiveWorkflows(context.Context) (int, error)                     { return 1, nil }
+func (runsCIForge) WorkflowRuns(context.Context, string) ([]model.WorkflowRun, error) {
+	return nil, nil
+}
+func (runsCIForge) CancelRun(context.Context, int64) error       { return nil }
+func (runsCIForge) RerunRun(context.Context, int64) error        { return nil }
+func (runsCIForge) ActiveWorkflows(context.Context) (int, error) { return 1, nil }
 
 func TestNewLife_ALaneMergeOfAProjectWithCIOnceSkipsTheActionsChecks(t *testing.T) {
 	t.Parallel()

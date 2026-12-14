@@ -24,7 +24,7 @@ const (
 func (f *Forge) WorkflowRuns(ctx context.Context, branch string) ([]model.WorkflowRun, error) {
 	base := "cannot list the workflow runs of branch " + branch
 
-	done := f.run.Run(ctx, []string{argRun, "list", argRepo, f.repo, "--branch", branch, argLimit, strconv.Itoa(runListLimit), argJSON, runFields})
+	done := f.run.Run(ctx, []string{argRun, argList, argRepo, f.repo, "--branch", branch, argLimit, strconv.Itoa(runListLimit), argJSON, runFields})
 	if done.ExitCode != 0 {
 		return nil, refused(done, "%s", base)
 	}
@@ -71,7 +71,7 @@ type workflowRow struct {
 func (f *Forge) ActiveWorkflows(ctx context.Context) (int, error) {
 	base := "cannot list the workflows of " + f.repo
 
-	done := f.run.Run(ctx, []string{"workflow", "list", argRepo, f.repo, argLimit, strconv.Itoa(workflowListLimit), argJSON, "state"})
+	done := f.run.Run(ctx, []string{"workflow", argList, argRepo, f.repo, argLimit, strconv.Itoa(workflowListLimit), argJSON, "state"})
 	if done.ExitCode != 0 {
 		return 0, refused(done, "%s", base)
 	}
@@ -85,6 +85,11 @@ func (f *Forge) ActiveWorkflows(ctx context.Context) (int, error) {
 		return 0, forge.Refuse("%s: the list returned %d of a limit of %d, so it may be cut off", base, len(rows), workflowListLimit)
 	}
 
+	return countActive(rows), nil
+}
+
+// countActive counts the workflows whose state is active.
+func countActive(rows []workflowRow) int {
 	active := 0
 
 	for _, row := range rows {
@@ -93,5 +98,5 @@ func (f *Forge) ActiveWorkflows(ctx context.Context) (int, error) {
 		}
 	}
 
-	return active, nil
+	return active
 }

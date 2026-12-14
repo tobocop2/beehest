@@ -5,13 +5,13 @@ const CIOnceVar = "ci_once"
 
 // CIOnce reports whether the project sets the var ci_once to true. Any other value, and a missing key, is off.
 func (p Project) CIOnce() bool {
-	on, _ := p.Vars[CIOnceVar].(bool) // a var is a JSON value: only a bool can turn the setting on
+	on, isBool := p.Vars[CIOnceVar].(bool) // a var is a JSON value: only a bool can turn the setting on
 
-	return on
+	return isBool && on
 }
 
 // WorkflowRun is one run of a workflow of the forge. Status and Conclusion are the words of the forge: queued, in_progress and completed for the status,
-// and success, failure and cancelled for the conclusion. A run that is not completed has no conclusion.
+// and success or failure for the conclusion, with the word of a canceled run. A run that is not completed has no conclusion.
 type WorkflowRun struct {
 	ID         int64  `json:"databaseId"`
 	Workflow   string `json:"workflowName"`

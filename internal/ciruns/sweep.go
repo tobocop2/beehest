@@ -23,16 +23,16 @@ type Request struct {
 	GateGreen bool
 }
 
-// Result lists the ids of the runs that the sweep cancelled and started again. Both lists are never nil.
+// Result lists the ids of the runs that the sweep canceled and started again. Both lists are never nil.
 type Result struct {
-	Cancelled []int64
+	Canceled []int64
 	Rerun     []int64
 }
 
 // Sweep reads the runs of the branch, decides, and writes each step. A repository with no active workflow has nothing to sweep, so the sweep reads no run.
 // The runs are read again at each call, so a run that GitHub made after an earlier call is met at the next one. A failed write ends the sweep and returns what it did before.
 func Sweep(ctx context.Context, runs Runs, req Request) (Result, error) {
-	done := Result{Cancelled: []int64{}, Rerun: []int64{}}
+	done := Result{Canceled: []int64{}, Rerun: []int64{}}
 
 	active, err := runs.ActiveWorkflows(ctx)
 	if err != nil || active == 0 {
@@ -79,7 +79,7 @@ func write(ctx context.Context, runs Runs, step Step, done *Result) error {
 		return err
 	}
 
-	done.Cancelled = append(done.Cancelled, step.ID)
+	done.Canceled = append(done.Canceled, step.ID)
 
 	return nil
 }

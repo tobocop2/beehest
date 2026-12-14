@@ -22,8 +22,8 @@ const (
 // statusDone is the status that GitHub gives a run that has ended. Any other status is a run that is queued or runs.
 const statusDone = "completed"
 
-// conclusionCancelled is the conclusion of a run that was cancelled.
-const conclusionCancelled = "cancelled"
+// conclusionCanceled is the conclusion of a run that was canceled.
+const conclusionCanceled = "cancelled" //nolint:misspell // GitHub's spelling of the conclusion
 
 // Run is one workflow run. Status and Conclusion are the words of the forge.
 type Run struct {
@@ -52,11 +52,11 @@ type Step struct {
 
 func (r Run) active() bool { return r.Status != statusDone }
 
-func (r Run) cancelled() bool { return r.Status == statusDone && r.Conclusion == conclusionCancelled }
+func (r Run) canceled() bool { return r.Status == statusDone && r.Conclusion == conclusionCanceled }
 
 // Decide returns the steps that make Actions run once for each batch. A run of the trunk is never touched.
-// A lane run that is active is cancelled. On the integration branch an active run at another commit than Tip is cancelled, an active run at Tip is cancelled until the gate at Tip is green,
-// and once the gate is green the newest run of each workflow whose runs at Tip are all cancelled is started again.
+// A lane run that is active is canceled. On the integration branch an active run at another commit than Tip is canceled, an active run at Tip is canceled until the gate at Tip is green,
+// and once the gate is green the newest run of each workflow whose runs at Tip are all canceled is started again.
 func Decide(in Input) []Step {
 	switch {
 	case !in.Enabled:
@@ -89,24 +89,9 @@ func cancelActive(runs []Run, accept func(Run) bool) []Step {
 	return steps
 }
 
-// rerunCancelled lists a rerun of the newest run, by id, of each workflow whose runs at the tip are all cancelled. The steps are in the order of the ids.
+// rerunCancelled lists a rerun of the newest run, by id, of each workflow whose runs at the tip are all canceled. The steps are in the order of the ids.
 func rerunCancelled(runs []Run, tip string) []Step {
-	newest := map[string]int64{}
-	spoiled := map[string]bool{}
-
-	for _, run := range runs {
-		if run.HeadSHA != tip {
-			continue
-		}
-
-		if !run.cancelled() {
-			spoiled[run.Workflow] = true
-
-			continue
-		}
-
-		newest[run.Workflow] = max(newest[run.Workflow], run.ID)
-	}
+	newest, spoiled := canceledAtTip(runs, tip)
 
 	var steps []Step
 
@@ -119,4 +104,22 @@ func rerunCancelled(runs []Run, tip string) []Step {
 	slices.SortFunc(steps, func(a, b Step) int { return cmp.Compare(a.ID, b.ID) })
 
 	return steps
+}
+
+// canceledAtTip reads the runs at the tip: newest is the highest id of the canceled runs of each workflow, and spoiled holds each workflow that has a run at the tip that is not canceled.
+func canceledAtTip(runs []Run, tip string) (newest map[string]int64, spoiled map[string]bool) {
+	newest = map[string]int64{}
+	spoiled = map[string]bool{}
+
+	for _, run := range runs {
+		switch {
+		case run.HeadSHA != tip:
+		case !run.canceled():
+			spoiled[run.Workflow] = true
+		default:
+			newest[run.Workflow] = max(newest[run.Workflow], run.ID)
+		}
+	}
+
+	return newest, spoiled
 }

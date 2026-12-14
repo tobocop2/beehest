@@ -166,9 +166,9 @@ func pushOutputs(branch, head string) map[string]any {
 	return map[string]any{headKeyword: head, branchKeyword: branch}
 }
 
-// ciSweepOutputs are the fields of ci_sweep: the ids of the runs that the call cancelled, and the ids of the runs that it started again.
+// ciSweepOutputs are the fields of ci_sweep: the ids of the runs that the call canceled, and the ids of the runs that it started again.
 func ciSweepOutputs(done ciruns.Result) map[string]any {
-	return map[string]any{"cancelled": done.Cancelled, "rerun": done.Rerun}
+	return map[string]any{"cancelled": done.Canceled, "rerun": done.Rerun} //nolint:misspell // the field name that the workflows read, see the ci_sweep builtin
 }
 
 // pushTagOutputs are the fields of push_tag: the tag, and the head that it holds after the push.

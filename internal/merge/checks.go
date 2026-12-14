@@ -23,6 +23,11 @@ func (a *attempt) checks() *refusal {
 
 	a.saveLogs(rows)
 
+	return a.judged(rows)
+}
+
+// judged says the outcome of the checks, or returns the refusal of the checks that are not a pass.
+func (a *attempt) judged(rows []model.Check) *refusal {
 	lines, stop := a.judge(rows)
 	if stop != nil {
 		stop.lines = append(stop.lines, fmt.Sprintf("       (above refers to #%d)", a.req.PR))

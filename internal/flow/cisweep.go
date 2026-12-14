@@ -33,20 +33,20 @@ func (s *script) ciSweep(b *starlark.Builtin, args starlark.Tuple, kwargs []star
 		return nil, err
 	}
 
-	return s.durable(ciSweepKind, label, func(ctx context.Context, _ string) (stepResult, error) {
-		done := ciruns.Result{Cancelled: []int64{}, Rerun: []int64{}}
+	return s.durable(ciSweepKind, label, func(ctx context.Context, _ string) (stepResult, error) { return s.sweepRuns(ctx, req) })
+}
 
-		if s.Project().CIOnce() {
-			var err error
+// sweepRuns does the sweep of the request when the project sets vars.ci_once, and returns what it did even when a write failed.
+func (s *script) sweepRuns(ctx context.Context, req ciruns.Request) (stepResult, error) {
+	done := ciruns.Result{Canceled: []int64{}, Rerun: []int64{}}
 
-			done, err = s.writes().SweepRuns(ctx, s.in.Project, req)
-			if err != nil {
-				return stepResult{Outputs: ciSweepOutputs(done)}, err
-			}
-		}
-
+	if !s.Project().CIOnce() {
 		return stepResult{Outputs: ciSweepOutputs(done)}, nil
-	})
+	}
+
+	done, err := s.writes().SweepRuns(ctx, s.in.Project, req)
+
+	return stepResult{Outputs: ciSweepOutputs(done)}, err
 }
 
 // integrationNeedsTip refuses a sweep of an integration branch that names no tip, since every run would then count as a run of another commit.

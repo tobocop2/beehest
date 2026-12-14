@@ -714,15 +714,15 @@ func (dryForge) Open(context.Context, string, string, OpenRequest) (OpenResult, 
 func (dryForge) Push(context.Context, string, string, string, string, string) error { return nil }
 
 // Runs shows a repository with no workflow, so a dry sweep reads and writes no run.
-func (dryForge) Runs(context.Context, string) (ciruns.Runs, error) { return dryActions{}, nil }
+func (dryForge) Runs(context.Context, string) (ciruns.Runs, error) { return dryActions{}, nil } //nolint:ireturn // the forge contract returns the runs side as its interface
 
 // dryActions is the Actions side of a repository with no workflow.
 type dryActions struct{}
 
 func (dryActions) WorkflowRuns(context.Context, string) ([]model.WorkflowRun, error) { return nil, nil }
-func (dryActions) CancelRun(context.Context, int64) error                           { return nil }
-func (dryActions) RerunRun(context.Context, int64) error                            { return nil }
-func (dryActions) ActiveWorkflows(context.Context) (int, error)                     { return 0, nil }
+func (dryActions) CancelRun(context.Context, int64) error                            { return nil }
+func (dryActions) RerunRun(context.Context, int64) error                             { return nil }
+func (dryActions) ActiveWorkflows(context.Context) (int, error)                      { return 0, nil }
 
 // FetchPull shows the head of the pull request as fetched: the dry run has no remote, so the head is the head of the dry forge.
 func (f dryForge) FetchPull(context.Context, string, string, int) (string, error) { return f.head, nil }
