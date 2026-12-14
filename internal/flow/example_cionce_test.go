@@ -97,7 +97,7 @@ func TestCIOnceAccept_AGreenBatchSweepsTheIntegrationBranchOnceAfterTheMerge(t *
 	assert.Contains(t, rig.h.forge.runsRead, "main", "the sweep reads the runs of the integration branch of the round")
 }
 
-func TestCIOnceAccept_ABatchThatLandsOnTheTrunkSweepsNoIntegrationBranch(t *testing.T) {
+func TestCIOnceAccept_ARoundThatLandsOnTheTrunkIsRefusedAtTheStart(t *testing.T) {
 	t.Parallel()
 
 	rig := newRoundRig(t, "1")
@@ -106,8 +106,9 @@ func TestCIOnceAccept_ABatchThatLandsOnTheTrunkSweepsNoIntegrationBranch(t *test
 
 	_, err := rig.run(t)
 
-	require.NoError(t, err)
-	assert.Equal(t, []string{"1"}, rig.merger.landed())
-	assert.Empty(t, cioStepsWith(stepNames(t, rig.last), "ci_sweep:ci-sweep-land-"), "the trunk is never swept")
-	assert.NotContains(t, rig.h.forge.runsRead, "main", "no read of the runs of the trunk")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "vars.ci_once")
+	assert.Contains(t, err.Error(), "the round lands on the trunk main")
+	assert.Empty(t, rig.merger.landed(), "no merge")
+	assert.Empty(t, rig.h.forge.runsRead, "no read of the runs of the trunk")
 }

@@ -369,6 +369,8 @@ def settings(project):
     _round_lane(got)
     _round_selector(block, got)
     _method_vars(project.vars)
+    if ci_once(project) and got["base"] == project.base_branch:
+        _vars_refuse("ci_once", "is true, and the round lands on the trunk %s. A lane merge there needs the Actions runs that ci_once cancels. Set vars.round.base to an integration branch, or set vars.ci_once to false." % project.base_branch)
 
     return got
 
@@ -956,8 +958,8 @@ def land(approved, project, round_settings, n, run):
         )
 
         # With vars.ci_once set, the gate of the union is the host gate at the new tip. It is green when the batch merged a member, so the sweep lets the run at the tip finish and starts a cancelled one again.
-        # A round that lands on the trunk has no integration branch, and the engine never cancels or reruns a run of the trunk.
-        if ci_once(project) and base != project.base_branch and len(out.merged) > 0:
+        # settings() refuses ci_once on a round that lands on the trunk, so the base here is an integration branch.
+        if ci_once(project) and len(out.merged) > 0:
             ci_sweep(name = "ci-sweep-land-%d" % n, branch = base, kind = "integration", tip = out.tip, gate_green = True)
 
     # A rejected item gets the reason as a comment and the hold status, so it does not come back until a person reads it.

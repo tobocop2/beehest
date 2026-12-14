@@ -469,6 +469,7 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 - When `gate_green` is true, the newest cancelled run at `tip` of each workflow whose runs at `tip` are all cancelled is started again once. A workflow with another run at `tip` is not started again.
 - A repository with no active workflow has nothing to sweep, and the call reads no run.
 - A red Actions result at the tip still holds the merge of the integration branch into the trunk. A lane merge into the integration branch reads no Actions checks under `ci_once`. The `beehest/gate` and `beehest/review` statuses are the proof.
+- The remediation example refuses `vars.ci_once` true at the start when the round lands on the trunk (`vars.round.base` is the trunk). A lane merge into the trunk needs the Actions runs that `ci_once` cancels. Set `vars.round.base` to an integration branch.
 - A forge that has no workflow runs ability gives an error of the step. A project with `vars.ci_once` true and such a forge is refused at the start.
 - The run must hold a trusted claim on the item, as for `push`. In a dry run the call finds no workflow and writes nothing.
 
