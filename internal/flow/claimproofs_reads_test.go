@@ -16,7 +16,7 @@ func TestHandOff_OnlyMergedRejectedAndMovedHoldDataAndEveryOtherFieldIsEmpty(t *
 	const rest = `command(name = "rest", run = ["rest", str(out.deferred), out.tip, out.tree, str(out.gates), str(out.findings), out.note, str(out.unproven), str(out.host_loss), str(out.host_losses)])
 `
 
-	// Each case ends the member on another path of the call. report names the field that the path fills.
+	// Each case ends the member on another path of the call. report is the line that the report command gets on that path.
 	cases := map[string]struct {
 		views  func(rig *handRig) []fakePull
 		report func(rig *handRig) string
