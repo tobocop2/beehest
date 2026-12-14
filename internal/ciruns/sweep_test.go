@@ -19,7 +19,7 @@ type fakeRuns struct {
 	workflows int
 	runs      []model.WorkflowRun
 	listed    []string
-	canceled []int64
+	canceled  []int64
 	rerun     []int64
 	countErr  error
 	listErr   error

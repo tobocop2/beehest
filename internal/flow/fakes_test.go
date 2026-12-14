@@ -1686,7 +1686,7 @@ type fakeForge struct {
 	pushed  []string
 	pushErr error
 	// workflows is the count of active workflows. runsOf is the runs of each branch. runsErr fails Runs. runsAsked holds the project of each call of Runs.
-	// runsRead, runsCancelled and runsRerun hold each branch that was read and each run that was cancelled or rerun.
+	// runsRead, runsCancelled and runsRerun hold each branch that was read and each run that was canceled or rerun.
 	workflows     int
 	runsOf        map[string][]model.WorkflowRun
 	runsErr       error

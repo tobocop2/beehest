@@ -71,20 +71,20 @@ func TestChecks_Rules(t *testing.T) {
 func TestChecks_ALaneMergeWithCIOnceIgnoresACancelledRun(t *testing.T) {
 	t.Parallel()
 
-	cancelled := rows(model.CheckPass, "cancel")
+	canceled := rows(model.CheckPass, "cancel")
 
 	control := newWorld(t)
-	control.checks = cancelled
-	assert.Equal(t, merge.Refused, control.run(request()).Stop, "control: without the setting a cancelled run is a failed check")
+	control.checks = canceled
+	assert.Equal(t, merge.Refused, control.run(request()).Stop, "control: without the setting a canceled run is a failed check")
 
 	w := newWorld(t)
-	w.checks = cancelled
+	w.checks = canceled
 	w.fails["PRChecks"] = true
 	req := request()
 	req.LaneOfCIOnce = true
 	result := w.run(req)
 
-	assert.Equal(t, merge.Done, result.Stop, "the checks are not read, so neither the cancelled run nor the failed read refuses")
+	assert.Equal(t, merge.Done, result.Stop, "the checks are not read, so neither the canceled run nor the failed read refuses")
 	assert.Contains(t, result.Lines, "checks: not read, because Actions runs once on the integration pull request. The statuses of the gate and of the review are the proof of a lane.")
 }
 

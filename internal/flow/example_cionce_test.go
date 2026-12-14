@@ -73,7 +73,7 @@ func TestCIOnceAccept_ASettingCancelsTheRunsOfTheLaneAfterThePushAndSkipsTheCIWa
 	require.NoError(t, err)
 	assert.True(t, ciwBefore(names, "push:push-implement#", "ci_sweep:ci-sweep-implement#"), "the sweep follows the push of the lane: %v", names)
 	assert.NotEmpty(t, cioStepsWith(names, "ci_sweep:ci-sweep-candidate#"), "each candidate sweeps the lane")
-	assert.True(t, slices.Contains(rig.h.forge.runsCancelled, 41), "the active run of the lane branch is cancelled")
+	assert.True(t, slices.Contains(rig.h.forge.runsCancelled, 41), "the active run of the lane branch is canceled")
 	assert.Empty(t, rig.h.forge.checksAsked, "a lane reads no CI when Actions runs once on the integration pull request")
 	assert.Zero(t, ciwReads(names)+ciwSleeps(names), "no CI wait")
 }

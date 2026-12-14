@@ -39,9 +39,9 @@ command(name = "seen", run = ["seen", str(swept.cancelled[0]), str(swept.cancell
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"lane-1"}, f.runsRead, "the sweep reads the runs of the branch that it was given")
-	assert.Equal(t, []int64{1, 3}, f.runsCancelled, "a lane run that is active is cancelled and a run that ended stays")
+	assert.Equal(t, []int64{1, 3}, f.runsCancelled, "a lane run that is active is canceled and a run that ended stays")
 	assert.Empty(t, f.runsRerun)
-	assert.Contains(t, h.commands.ran(), "seen 1 3 0", "the result lists the cancelled runs and no rerun")
+	assert.Contains(t, h.commands.ran(), "seen 1 3 0", "the result lists the canceled runs and no rerun")
 }
 
 func TestCISweep_AProjectWithCIOnceFalseCallsNoRunWrite(t *testing.T) {
@@ -81,7 +81,7 @@ func TestCISweep_AGreenGateRerunsTheCancelledTipRunOnTheIntegrationBranch(t *tes
 	t.Parallel()
 
 	runs := map[string][]model.WorkflowRun{"integration/r1": {
-		{ID: 10, Workflow: "ci", HeadSHA: sweepTip, Status: "completed", Conclusion: "cancelled"},
+		{ID: 10, Workflow: "ci", HeadSHA: sweepTip, Status: "completed", Conclusion: "cancelled"}, //nolint:misspell // GitHub's spelling of the conclusion
 		{ID: 11, Workflow: "ci", HeadSHA: "old", Status: "queued"},
 	}}
 	h, f := sweepHarness(t, true, 1, runs)
@@ -89,8 +89,8 @@ func TestCISweep_AGreenGateRerunsTheCancelledTipRunOnTheIntegrationBranch(t *tes
 	_, err := walkBody(t, h, `ci_sweep(branch = "integration/r1", kind = "integration", tip = "`+sweepTip+`", gate_green = True)`)
 
 	require.NoError(t, err)
-	assert.Equal(t, []int64{11}, f.runsCancelled, "a run at another commit is cancelled")
-	assert.Equal(t, []int64{10}, f.runsRerun, "the cancelled run at the tip runs once more")
+	assert.Equal(t, []int64{11}, f.runsCancelled, "a run at another commit is canceled")
+	assert.Equal(t, []int64{10}, f.runsRerun, "the canceled run at the tip runs once more")
 
 	h, f = sweepHarness(t, true, 1, map[string][]model.WorkflowRun{"integration/r1": {{ID: 12, Workflow: "ci", HeadSHA: sweepTip, Status: "in_progress"}}})
 

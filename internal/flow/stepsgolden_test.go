@@ -53,7 +53,7 @@ var goldenShapes = map[string][]string{
 		"agent: cached_input_tokens,commit_body,commit_subject,committed,cost_estimated,cost_unknown,cost_usd,head_sha,input_tokens,output_tokens,reasoning_tokens,rewrote,session,skills,stop,text,transcript,violations",
 		"base_tip: commit,tree",
 		"cancel: " + workflow.CancelledField,
-		"ci_sweep: cancelled,rerun",
+		"ci_sweep: cancelled,rerun", //nolint:misspell // the field name that the workflows read
 		"command: attempts,error,rc,stderr,stdout",
 		"earlier_calls: count",
 		"earlier_reads: reads",

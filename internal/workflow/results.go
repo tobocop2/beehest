@@ -188,7 +188,7 @@ func threadResultFields() map[string][]string {
 		prEditName:          {numberField, changedField, "title", "body", "old_title", "old_body", errorField},
 		prFeedbackName:      {foundField, numberField, "threads", "reviews", "omitted", "unresolved"},
 		prThreadResolveName: {numberField, "resolved", changedField, errorField},
-		ciSweepName:         {"cancelled", "rerun"},
+		ciSweepName:         {"cancelled", "rerun"}, //nolint:misspell // the field name that the workflows read
 	}
 }
 

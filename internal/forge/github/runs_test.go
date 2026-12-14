@@ -10,16 +10,18 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 )
 
+const conclusionCanceled = "cancelled" //nolint:misspell // GitHub's spelling of the conclusion
+
 func TestWorkflowRuns_ReadsTheRunsOfABranch(t *testing.T) {
 	t.Parallel()
 
-	f, run := fixed(t, `[{"databaseId":9,"headSha":"abc","status":"completed","conclusion":"cancelled","workflowName":"ci"},{"databaseId":8,"headSha":"abc","status":"queued","conclusion":"","workflowName":"docs"}]`)
+	f, run := fixed(t, `[{"databaseId":9,"headSha":"abc","status":"completed","conclusion":"`+conclusionCanceled+`","workflowName":"ci"},{"databaseId":8,"headSha":"abc","status":"queued","conclusion":"","workflowName":"docs"}]`)
 
 	got, err := f.WorkflowRuns(t.Context(), "topic")
 
 	require.NoError(t, err)
 	assert.Equal(t, []model.WorkflowRun{
-		{ID: 9, Workflow: "ci", HeadSHA: "abc", Status: "completed", Conclusion: "cancelled"},
+		{ID: 9, Workflow: "ci", HeadSHA: "abc", Status: "completed", Conclusion: conclusionCanceled},
 		{ID: 8, Workflow: "docs", HeadSHA: "abc", Status: "queued"},
 	}, got)
 	assert.Equal(t, [][]string{{"run", "list", "--repo", repo, "--branch", "topic", "--limit", "200", "--json", "databaseId,headSha,status,conclusion,workflowName"}}, run.Calls)

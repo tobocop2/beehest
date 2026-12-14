@@ -26,7 +26,7 @@ type Request struct {
 // Result lists the ids of the runs that the sweep canceled and started again. Both lists are never nil.
 type Result struct {
 	Canceled []int64
-	Rerun     []int64
+	Rerun    []int64
 }
 
 // Sweep reads the runs of the branch, decides, and writes each step. A repository with no active workflow has nothing to sweep, so the sweep reads no run.
