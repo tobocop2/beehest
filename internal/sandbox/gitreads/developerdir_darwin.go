@@ -1,6 +1,7 @@
 package gitreads
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,12 +25,13 @@ func developerFolderWithin(environ []string, limit time.Duration) string {
 		return ""
 	}
 
-	cmd := exec.Command(program, "-p") //nolint:gosec,noctx // xcode-select is found on the PATH of the engine, which has no context at start; the timer ends it
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+
+	// The context kills xcode-select at the limit, and the engine start has no context of its own to inherit.
+	cmd := exec.CommandContext(ctx, program, "-p") //nolint:gosec // the program is resolved from the PATH before the call
 	cmd.Env = environ
 	cmd.WaitDelay = limit
-
-	timer := time.AfterFunc(limit, func() { _ = cmd.Process.Kill() }) //nolint:errcheck // a process that ended already needs no kill
-	defer timer.Stop()
 
 	out, err := cmd.Output()
 	folder := strings.TrimSpace(string(out))
