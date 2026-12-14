@@ -12,7 +12,7 @@ on:
       channel:
         description: "Channel to republish alone. The release must exist already."
         type: choice
-        options: [all, github, docker, homebrew]
+        options: [all, github, docker, homebrew, aur]
         default: all
 
 permissions:
@@ -75,3 +75,4 @@ jobs:
           BEEHEST_LATEST: ${{ steps.channel.outputs.latest }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HOMEBREW_TAP_SSH_KEY: ${{ secrets.HOMEBREW_TAP_SSH_KEY }}
+          AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}

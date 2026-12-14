@@ -28,23 +28,24 @@ expect() {
 }
 
 expect all "" "skip= skip_release=false latest=false "
-expect github v0.10.0 "skip=docker,homebrew skip_release=false latest=true "
-expect docker v0.10.0 "skip=homebrew skip_release=true latest=true "
-expect homebrew v0.10.0 "skip=docker skip_release=true latest=true "
+expect github v0.10.0 "skip=docker,homebrew,aur skip_release=false latest=true "
+expect docker v0.10.0 "skip=homebrew,aur skip_release=true latest=true "
+expect homebrew v0.10.0 "skip=docker,aur skip_release=true latest=true "
+expect aur v0.10.0 "skip=docker,homebrew skip_release=true latest=true "
 # An older stable tag and a prerelease tag never take latest. v0.9.0 is older than v0.10.0 by version only.
-expect docker v0.1.0 "skip=homebrew skip_release=true latest=false "
-expect docker v0.9.0 "skip=homebrew skip_release=true latest=false "
+expect docker v0.1.0 "skip=homebrew,aur skip_release=true latest=false "
+expect docker v0.9.0 "skip=homebrew,aur skip_release=true latest=false "
 expect all v0.11.0-rc.1 "skip= skip_release=false latest=false "
 
 # A channel that does not exist must fail, and must print nothing on stdout.
-if out=$(cd "$repo" && sh "$script" aur 2>/dev/null); then
-	echo "FAIL aur: the script accepted an unknown channel"
+if out=$(cd "$repo" && sh "$script" scoop 2>/dev/null); then
+	echo "FAIL scoop: the script accepted an unknown channel"
 	status=1
 elif [ -n "$out" ]; then
-	echo "FAIL aur: the script printed '$out' for an unknown channel"
+	echo "FAIL scoop: the script printed '$out' for an unknown channel"
 	status=1
 else
-	echo "ok   aur refused"
+	echo "ok   scoop refused"
 fi
 
 # The release workflow must pass each setting of the script to goreleaser. The keys come from the script, so a renamed key fails here.
@@ -81,10 +82,47 @@ if ! printf '%s\n' "$run" | grep -Fq 'if [ -n "$SKIP" ]' || ! printf '%s\n' "$ru
 	echo "FAIL release.yaml: the publish run block does not pass --skip=\"\$SKIP\" to goreleaser"
 	status=1
 fi
+if ! command -v yq > /dev/null 2>&1; then
+	echo "FAIL yq is not installed: the test reads the YAML of the workflow and of .goreleaser.yaml with it"
+	exit 1
+fi
+# The step that runs goreleaser must hold the key in its own env. A key on another step never reaches goreleaser.
+publish_key=$(yq -r '.jobs.release.steps[] | select(.name == "Publish the release") | .env.AUR_SSH_KEY' "$workflow")
+if [ "$publish_key" != '${{ secrets.AUR_SSH_KEY }}' ]; then
+	echo "FAIL release.yaml: the step 'Publish the release' has env AUR_SSH_KEY '$publish_key', want '\${{ secrets.AUR_SSH_KEY }}'"
+	status=1
+else
+	echo "ok   the publish step reads AUR_SSH_KEY"
+fi
+for entry in 'options: [all, github, docker, homebrew, aur]'; do
+	if ! printf '%s\n' "$body" | grep -Fq "$entry"; then
+		echo "FAIL release.yaml: missing entry $entry"
+		status=1
+	fi
+done
 for entry in 'SKIP: ${{ steps.channel.outputs.skip }}' 'BEEHEST_SKIP_RELEASE: ${{ steps.channel.outputs.skip_release }}' 'BEEHEST_LATEST: ${{ steps.channel.outputs.latest }}'; do
 	if ! printf '%s\n' "$body" | grep -Fq "$entry"; then
 		echo "FAIL release.yaml: missing env entry $entry"
 		status=1
+	fi
+done
+
+# The aurs stanza must read the key from AUR_SSH_KEY and must not push a prerelease.
+goreleaser_yaml=$here/../.goreleaser.yaml
+# Control: yq reads this file at all. A broken yq prints an empty value for each key below, and that would read as a failure of the stanza.
+if [ "$(yq -r '.project_name' "$goreleaser_yaml")" != beehest ]; then
+	echo "FAIL .goreleaser.yaml: yq cannot read project_name"
+	exit 1
+fi
+for key in private_key skip_upload; do
+	want='{{ .Env.AUR_SSH_KEY }}'
+	[ "$key" = skip_upload ] && want=auto
+	got=$(yq -r ".aurs[] | select(.name == \"beehest-bin\") | .$key" "$goreleaser_yaml")
+	if [ "$got" != "$want" ]; then
+		echo "FAIL .goreleaser.yaml: the aurs stanza has $key '$got', want '$want'"
+		status=1
+	else
+		echo "ok   aurs has $key: $want"
 	fi
 done
 

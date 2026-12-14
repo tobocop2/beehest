@@ -69,6 +69,27 @@ dockers_v2:
       org.opencontainers.image.source: https://github.com/tobocop2/beehest
       org.opencontainers.image.version: "{{ .Version }}"
 
+# The AUR package beehest-bin installs the linux release archive. goreleaser writes the PKGBUILD and .SRCINFO and pushes them to the AUR over SSH.
+# A prerelease tag renders the files but does not push them (skip_upload: auto).
+aurs:
+  - name: beehest-bin
+    ids: [linux]
+    homepage: https://github.com/tobocop2/beehest
+    description: Runs coding agents through a workflow file that you write
+    license: MIT
+    maintainers:
+      - "Tobias Perelstein <5562156+tobocop2@users.noreply.github.com>"
+    private_key: "{{ .Env.AUR_SSH_KEY }}"
+    git_url: ssh://aur@aur.archlinux.org/beehest-bin.git
+    skip_upload: auto
+    depends:
+      - git
+    package: |-
+      install -Dm755 "./beehest" "${pkgdir}/usr/bin/beehest"
+      install -Dm644 "./LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+    # An explicit URL, because goreleaser has no default one when the release stanza is disabled (the aur channel of the release workflow).
+    url_template: "https://github.com/tobocop2/beehest/releases/download/{{ .Tag }}/{{ .ArtifactName }}"
+
 # The binary is not signed, so the cask removes its quarantine attribute.
 homebrew_casks:
   - name: beehest

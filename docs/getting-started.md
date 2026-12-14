@@ -9,6 +9,7 @@ Pick one way.
 ```bash
 brew install --cask tobocop2/tap/beehest   # macOS
 curl -fsSL https://tobocop2.github.io/beehest/install.sh | sh   # macOS and Linux, no package manager
+yay -S beehest-bin   # Arch Linux, from the AUR
 docker run --rm ghcr.io/tobocop2/beehest:0.1.0-alpha.9 --version   # any platform with Docker
 nix profile install github:tobocop2/beehest   # Linux and macOS with Nix
 ```
