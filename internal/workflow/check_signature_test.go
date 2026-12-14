@@ -548,7 +548,7 @@ func TestCheck_CISweepNeedsABranchAndAKindThatTheEngineKnows(t *testing.T) {
 		{`ci_sweep(branch = "b")`, "ci_sweep needs the `kind` keyword"},
 		{`ci_sweep(branch = "", kind = "lane")`, "ci_sweep: branch must not be empty"},
 		{`ci_sweep(branch = "b", kind = "side")`, "side"},
-		{`ci_sweep(branch = "b", kind = "lane", gate_green = "yes")`, "gate_green must be a bool, not a string."},
+		{`ci_sweep(branch = "b", kind = "lane", gate_green = "yes")`, "gate_green must be a bool, not a text."},
 		{`ci_sweep(branch = "b", kind = "lane", head = "h")`, "ci_sweep takes no argument head. Use one of: branch, kind, tip, gate_green, name."},
 	}
 
