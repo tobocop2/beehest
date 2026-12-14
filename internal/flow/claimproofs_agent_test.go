@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -41,19 +42,14 @@ func TestAgentStep_ALabelChangesNoFieldOfTheRequestOfTheAgent(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, rig.h.agents.seen(), 1)
 
-		return rig.h.agents.seen()[0]
+		// Two set functions never compare equal, so the comparison of the whole request leaves them out.
+		seen := rig.h.agents.seen()[0]
+		seen.Started, seen.Prepared, seen.Named, seen.Said, seen.Redact = nil, nil, nil, nil, nil
+		// Each rig has its own state folder, so the comparison reads the output file from that folder.
+		seen.OutputFile = strings.TrimPrefix(seen.OutputFile, rig.h.opts.StateDir)
+
+		return seen
 	}
 
-	plain, labeled := request(""), request(`label = "a free text", `)
-
-	assert.Equal(t, plain.Call, labeled.Call)
-	assert.Equal(t, plain.Prompt, labeled.Prompt)
-	assert.Equal(t, plain.Model, labeled.Model)
-	assert.Equal(t, plain.Login, labeled.Login)
-	assert.Equal(t, plain.NoEdits, labeled.NoEdits)
-	assert.Equal(t, plain.Timeout, labeled.Timeout)
-	assert.InDelta(t, plain.MaxBudget, labeled.MaxBudget, 0)
-	assert.Equal(t, plain.MaxContextPercent, labeled.MaxContextPercent)
-	assert.Equal(t, plain.Skills, labeled.Skills)
-	assert.Equal(t, plain.Outputs, labeled.Outputs)
+	assert.Equal(t, request(""), request(`label = "a free text", `))
 }
