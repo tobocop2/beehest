@@ -438,8 +438,8 @@ func TestStatus_AStepOfOneSecondOrMoreShowsWholeSecondsAndAShorterOneMillisecond
 	rig.steering.view = flow.RunSteps{Run: "item-14-r1", State: "done", Steps: []flow.StepLine{
 		{Name: "a", State: "done", Seconds: secs(408.123456789)},
 		{Name: "b", State: "done", Seconds: secs(90.6)},
-		{Name: "c", State: "done", Seconds: secs(2.9996)},
-		{Name: "d", State: "done", Seconds: secs(90.6)},
+		{Name: "c", State: "done", Seconds: secs(90.6)},
+		{Name: "d", State: "done", Seconds: secs(2.9996)},
 		{Name: "e", State: "done", Seconds: secs(1.0004)},
 		{Name: "f", State: "done", Seconds: secs(0.9994)},
 	}}
@@ -449,8 +449,8 @@ func TestStatus_AStepOfOneSecondOrMoreShowsWholeSecondsAndAShorterOneMillisecond
 	require.Equal(t, 0, code, stderr)
 	assert.Equal(t, "a\t\t6m48s\tdone\n"+
 		"b\t\t1m31s\tdone\n"+
-		"c\t\t3s\tdone\n"+
-		"d\t\t1m31s\tdone\n"+
+		"c\t\t1m31s\tdone\n"+
+		"d\t\t3s\tdone\n"+
 		"e\t\t1s\tdone\n"+
 		"f\t\t999ms\tdone\n"+
 		"run\tdone\n", stdout)
