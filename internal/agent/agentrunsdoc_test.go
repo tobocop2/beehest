@@ -66,7 +66,7 @@ func TestRunner_TheAgentRunsDocSaysWhatASandboxedStepOfEachAdapterDoes(t *testin
 
 			// As cmd/beehest does: a run gets an enforcer when its CLI has no sandbox of its own, or needs an outer layer on this system.
 			const goos = "darwin"
-			if p := row.adapter.Profile(); p.OuterOS == "" || p.OuterOS == goos {
+			if p := row.adapter.Profile(); p.Confine || p.OuterOS == goos {
 				f.spec.Enforcer = enforcer
 			}
 
