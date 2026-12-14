@@ -52,12 +52,47 @@ func checkOutcomes(checks []model.Check, owned bool) []string {
 	return out
 }
 
+// State is the state of the CI of a pull request head, as one fold of its checks judges it.
+type State string
+
+const (
+	// StateSuccess is a head whose counted checks give a pass, so a head with only skipped checks is a success with nothing passed.
+	StateSuccess State = "success"
+	// StateFailure is a head with a counted check that failed or was canceled.
+	StateFailure State = "failure"
+	// StatePending is a head that moved, or whose counted checks are not final yet.
+	StatePending State = "pending"
+)
+
+// FoldChecks tallies the checks of a pull request head and judges their state. A moved head is pending. Else a failed or canceled check is a failure, and it
+// outranks a pending one. Else a pending check, a required name that no check has, or no check at all is pending. Else the state is success, so a head with
+// only skipped checks is a success with nothing passed.
+func FoldChecks(checks []model.Check, require []string, moved bool) (model.CheckTally, State) {
+	tally := model.TallyChecks(checks, require)
+
+	return tally, stateOfChecks(tally, moved)
+}
+
+// stateOfChecks judges the tally of the checks: a moved head is pending, then a failure, then pending, then success.
+func stateOfChecks(tally model.CheckTally, moved bool) State {
+	switch {
+	case moved:
+		return StatePending
+	case len(tally.Failed) > 0:
+		return StateFailure
+	case len(tally.Pending) > 0 || len(tally.Missing) > 0 || tally.Total() == 0:
+		return StatePending
+	}
+
+	return StateSuccess
+}
+
 // judge applies the rules of the checks. It returns the lines of a pass, or the refusal.
 func (a *attempt) judge(rows []model.Check) ([]string, *refusal) {
-	found := model.TallyChecks(rows, nil)
+	found, state := FoldChecks(rows, nil, false)
 
 	switch {
-	case len(found.Failed) > 0:
+	case state == StateFailure:
 		return nil, refuse(notGreen(found)).detailed("REFUSE: checks are not green: " + strings.Join(checkOutcomes(found.Failed, false), ","))
 	case len(found.Pending) > 0:
 		return nil, transient(fmt.Sprintf("REFUSE: checks still running: %d. Wait for them.", len(found.Pending))).detailed("checks running: " + strings.Join(namesOf(found.Pending), ","))

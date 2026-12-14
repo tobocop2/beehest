@@ -3,14 +3,8 @@ package flow
 import (
 	"slices"
 
+	"github.com/tobocop2/beehest/internal/merge"
 	"github.com/tobocop2/beehest/internal/model"
-)
-
-// The state of the CI of a pull request head, as the result of pr_checks gives it.
-const (
-	checksSuccess = "success"
-	checksFailure = "failure"
-	checksPending = "pending"
 )
 
 // checkRow is one check in the result of pr_checks. State is the bucket. Conclusion is the raw text that the forge gives for the outcome.
@@ -33,8 +27,7 @@ type checksFold struct {
 }
 
 // foldChecks folds the checks of a pull request head to one state. A status that the engine posts counts for nothing: it is listed with Engine true.
-// A moved head is pending. Else a failed or canceled check is a failure, and it outranks a pending one. Else a pending check, a required name that no counted check has,
-// or no counted check at all is pending. Else the state is success, so a head with only skipped checks is a success with Passed 0.
+// The tally and the state are the fold of the merge package, so the merge refusal and this builtin judge by the same rule.
 // When withhold is true, the text of every row is empty.
 func foldChecks(pull PullChecks, require []string, withhold bool) checksFold {
 	fold := checksFold{Rows: make([]checkRow, len(pull.Rows))}
@@ -48,10 +41,10 @@ func foldChecks(pull PullChecks, require []string, withhold bool) checksFold {
 		}
 	}
 
-	tally := model.TallyChecks(counted, require)
+	tally, state := merge.FoldChecks(counted, require, pull.Moved)
 	fold.Total, fold.Passed, fold.Failed, fold.Pending, fold.Skipped = tally.Total(), tally.Passed, len(tally.Failed), len(tally.Pending), len(tally.Skipped)
 	fold.Missing = tally.Missing
-	fold.State = fold.stateOf(pull.Moved)
+	fold.State = string(state)
 
 	return fold
 }
@@ -74,18 +67,4 @@ func checkRowOf(check model.Check, withhold, engine bool) checkRow {
 		Name: unlessWithheld(check.Name, withhold), Workflow: unlessWithheld(check.Workflow, withhold), State: string(check.Bucket),
 		Conclusion: unlessWithheld(check.State, withhold), Link: unlessWithheld(check.Link, withhold), Engine: engine,
 	}
-}
-
-// stateOf judges the totals: a moved head is pending, then a failure, then pending, then success.
-func (f *checksFold) stateOf(moved bool) string {
-	switch {
-	case moved:
-		return checksPending
-	case f.Failed > 0:
-		return checksFailure
-	case f.Pending > 0 || len(f.Missing) > 0 || f.Total == 0:
-		return checksPending
-	}
-
-	return checksSuccess
 }
