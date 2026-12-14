@@ -90,7 +90,7 @@ class CiSweepResult:
 
 
 def ci_sweep(branch: str, kind: str, tip: str = None, gate_green: bool = None, name: str = None) -> CiSweepResult:
-    """Cancel or rerun the Actions runs of a branch for a project that sets vars.ci_once, and return two lists, the ids of the runs that it canceled and the ids of the runs that it started again. A lane branch has each run that is queued or in progress canceled. An integration branch has the runs of other commits canceled, and the runs of the tip canceled until gate_green is true. When gate_green is true, the newest canceled run of each workflow at the tip is rerun once. A trunk branch is left as it is. A repository with no active workflow is left as it is. A forge that has no runs ability gives an error of the step.
+    """Cancel or rerun the Actions runs of a branch for a project that sets vars.ci_once, and return two lists, the ids of the runs that it canceled and the ids of the runs that it reran. A lane branch has each run that is queued or in progress canceled. An integration branch has the runs of other commits canceled, and the runs of the tip canceled until gate_green is true. When gate_green is true, the newest canceled run of each workflow at the tip is rerun once. A trunk branch is left as it is. A repository with no active workflow is left as it is. A forge that has no runs ability gives an error of the step.
 
     Args:
         branch: the name of the branch whose Actions runs the call reads. It is not empty.
