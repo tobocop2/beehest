@@ -512,7 +512,7 @@ func newProcEngine(t *testing.T, agents agents) *Engine {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, held.Close()) })
 
-	engine := &Engine{deps: Deps{Agents: agents}, procs: newGroups(t), logger: newLogger(io.Discard, runRedactor(nil)), ledger: held}
+	engine := &Engine{deps: Deps{Agents: agents, Trees: fakeTrees{}}, procs: newGroups(t), logger: newLogger(io.Discard, runRedactor(nil)), ledger: held}
 	holdClaim(engine, procRun, claimHold{renewed: time.Now()})
 
 	return engine

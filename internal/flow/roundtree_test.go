@@ -50,7 +50,7 @@ func TestRoundTree_TheAgentStepOfARoundItemAsksForTheWorktreeThatTheRecordedStep
 	_, err := harness.engine(t).RunFile(testRound, testProject, file, modeOff())
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{testRound, testRound}, made.all(), "the recorded step and the agent step asked for the tree, and nothing else did")
+	assert.Equal(t, []string{testRound, testRound, testRound}, made.all(), "the recorded step, the agent step and its phase asked for the tree, and nothing else did")
 	assert.Equal(t, []string{"true", "true"}, harness.commands.ran(), "both command steps ran")
 }
 
@@ -130,7 +130,7 @@ func TestRoundTree_TheLostDiffOfARoundItemShowsTheWorkOfTheAgent(t *testing.T) {
 
 	// The recorded step asks with no start. Every later call, the lost diff of the phase among them, asks at the commit that the step read.
 	asked := starts.all()
-	require.Len(t, asked, 4, "the make step, the first agent call, and the lost diff and the second agent call each asked")
+	require.Len(t, asked, 6, "the make step, the first agent call and its lost phase, and the lost diff, the second agent call and the phase that ran again each asked")
 	assert.Empty(t, asked[0])
 
 	for i, got := range asked[1:] {
@@ -259,7 +259,7 @@ func TestRoundTree_EveryLaterStepAsksForTheWorktreeAtTheCommitThatTheRecordedSte
 	_, err := harness.engine(t).RunFile(testRound, testProject, file, modeOff())
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{"", head, head, head}, starts.all(), "the recorded step made the tree at the tip; the two steps of the gate and the agent ask for it at the commit it read")
+	assert.Equal(t, []string{"", head, head, head, head}, starts.all(), "the recorded step made the tree at the tip; the two steps of the gate, the agent and its phase ask for it at the commit it read")
 
 	harness.commands.mu.Lock()
 	defer harness.commands.mu.Unlock()
@@ -340,8 +340,8 @@ func TestRoundTree_AChildItemOfARoundMakesItsWorktreeAtTheBaseOfTheRound(t *test
 	_, err := rig.h.engine(t).RunFile(testRound, testProject, flowFile(t, childAgentFlow, "Probe.\n"), modeOff())
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{testRound, "21"}, made.all(), "the round made its own tree, then the child made its tree")
-	assert.Equal(t, []string{"", "integration/s1"}, bases.all(), "the round item names no base, and its child names the base of the round")
+	assert.Equal(t, []string{testRound, "21", "21"}, made.all(), "the round made its own tree, then the child and its phase asked for its tree")
+	assert.Equal(t, []string{"", "integration/s1", "integration/s1"}, bases.all(), "the round item names no base, and its child and its phase name the base of the round")
 }
 
 func TestRoundTree_AChildItemOfARunThatIsNoRoundMakesItsWorktreeAtTheBaseOfTheProject(t *testing.T) {
@@ -354,8 +354,8 @@ func TestRoundTree_AChildItemOfARunThatIsNoRoundMakesItsWorktreeAtTheBaseOfThePr
 	_, err := rig.h.engine(t).RunFile(testItem, testProject, flowFile(t, childAgentFlow, "Probe.\n"), modeOff())
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{"21"}, made.all(), "only the child made a tree")
-	assert.Equal(t, []string{""}, bases.all(), "a parent with no round gives the child no base")
+	assert.Equal(t, []string{"21", "21"}, made.all(), "only the child and its phase asked for a tree")
+	assert.Equal(t, []string{"", ""}, bases.all(), "a parent with no round gives the child and its phase no base")
 }
 
 func TestRoundTree_ThePhaseOfAChildItemCarriesTheBaseOfItsRound(t *testing.T) {
@@ -395,7 +395,7 @@ func TestRoundTree_ASpawnWhoseBaseIsTheBaseOfTheRoundItemStartsItsChild(t *testi
 	_, err := rig.h.engine(t).RunFile(testRound, testProject, flowFile(t, childFlowOnBase("integration/s1"), "Probe.\n"), modeOff())
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{"", "integration/s1"}, bases.all())
+	assert.Equal(t, []string{"", "integration/s1", "integration/s1"}, bases.all())
 }
 
 func TestRoundTree_ASpawnWhoseBaseDiffersFromTheBaseOfTheRoundItemStartsNoChildAndNamesBothBases(t *testing.T) {
@@ -421,5 +421,5 @@ func TestRoundTree_ASpawnThatNamesABaseUnderAnItemThatIsNoRoundCutsItsChildAtTha
 	_, err := rig.h.engine(t).RunFile(testItem, testProject, flowFile(t, childFlowOnBase("integration/s1"), "Probe.\n"), modeOff())
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{"integration/s1"}, bases.all(), "the child is cut at the base that its gate reads, though no round item named it")
+	assert.Equal(t, []string{"integration/s1", "integration/s1"}, bases.all(), "the child and its phase ask at the base that its gate reads, though no round item named it")
 }
