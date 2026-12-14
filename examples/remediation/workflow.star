@@ -956,7 +956,8 @@ def land(approved, project, round_settings, n, run):
         )
 
         # With vars.ci_once set, the gate of the union is the host gate at the new tip. It is green when the batch merged a member, so the sweep lets the run at the tip finish and starts a cancelled one again.
-        if ci_once(project) and len(out.merged) > 0:
+        # A round that lands on the trunk has no integration branch, and the engine never cancels or reruns a run of the trunk.
+        if ci_once(project) and base != project.base_branch and len(out.merged) > 0:
             ci_sweep(name = "ci-sweep-land-%d" % n, branch = base, kind = "integration", tip = out.tip, gate_green = True)
 
     # A rejected item gets the reason as a comment and the hold status, so it does not come back until a person reads it.

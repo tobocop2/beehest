@@ -83,6 +83,7 @@ func TestCIOnceAccept_AGreenBatchSweepsTheIntegrationBranchOnceAfterTheMerge(t *
 
 	rig := newRoundRig(t, "1")
 	rig.project.Vars[model.CIOnceVar] = true
+	rig.project.BaseBranch = "trunk"
 	rig.h.forge.workflows = 1
 
 	_, err := rig.run(t)
@@ -93,5 +94,20 @@ func TestCIOnceAccept_AGreenBatchSweepsTheIntegrationBranchOnceAfterTheMerge(t *
 	names := stepNames(t, rig.last)
 
 	assert.NotEmpty(t, cioStepsWith(names, "ci_sweep:ci-sweep-land-"), "the batch that landed is followed by the sweep of the integration branch: %v", names)
-	assert.Contains(t, rig.h.forge.runsRead, "integration", "the sweep reads the runs of the integration branch")
+	assert.Contains(t, rig.h.forge.runsRead, "main", "the sweep reads the runs of the integration branch of the round")
+}
+
+func TestCIOnceAccept_ABatchThatLandsOnTheTrunkSweepsNoIntegrationBranch(t *testing.T) {
+	t.Parallel()
+
+	rig := newRoundRig(t, "1")
+	rig.project.Vars[model.CIOnceVar] = true
+	rig.h.forge.workflows = 1
+
+	_, err := rig.run(t)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"1"}, rig.merger.landed())
+	assert.Empty(t, cioStepsWith(stepNames(t, rig.last), "ci_sweep:ci-sweep-land-"), "the trunk is never swept")
+	assert.NotContains(t, rig.h.forge.runsRead, "main", "no read of the runs of the trunk")
 }
