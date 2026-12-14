@@ -66,5 +66,5 @@ func TestRunFile_ARestartedChildOfARoundCutsItsWorktreeAtTheBaseThatItsSpawnGave
 	_, err = engine.RunFile("21", testProject, flowFile(t, restartedAgentFlow, "Probe.\n"), modeOff())
 	require.NoError(t, err)
 
-	assert.Equal(t, []string{"", "integration/s1", "integration/s1"}, bases.all(), "the round tree, the child, and the restarted child")
+	assert.Equal(t, []string{"", "integration/s1", "integration/s1", "integration/s1", "integration/s1"}, bases.all(), "the round tree, the child and its phase, and the restarted child and its phase")
 }

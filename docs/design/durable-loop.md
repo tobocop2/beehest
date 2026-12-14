@@ -43,7 +43,7 @@ The workflow runs these steps in order:
 
 1. Read who wrote the item, in the step `origin`. A foreign item that the run may not hold ends the run here, with no claim (see [trust](trust.md)).
 2. Claim the item.
-3. For a round item, make its worktree in a recorded step that stores the commit of the worktree (see "The folder of a program" in the workflow files). A resume replays the step, so the run keeps the commit that it started on, and a later step makes a removed worktree again at that commit. Any other item gets its worktree from its first `agent` call.
+3. For a round item, make its worktree in a recorded step that stores the commit of the worktree (see "The folder of a program" in the workflow files). A resume replays the step, so the run keeps the commit that it started on, and a later step makes a removed worktree again at that commit. Any other item gets its worktree from its first `agent` call. The phase of each `agent` call also makes a removed worktree again before its agent starts, from the branch of the item or at the stored commit of a round item. A phase that a resume reopens before its run replays therefore finds the folder.
 4. Run `main(item)` of the workflow file on one Starlark thread. Each builtin call runs as a recorded step, so a restart replays `main` and skips the steps that finished. Then run `finish(item)` if the file defines it, unless the run was canceled.
 5. Release the worktree, then release the claim.
 
