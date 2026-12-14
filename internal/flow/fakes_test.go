@@ -1689,6 +1689,7 @@ type fakeForge struct {
 	// runsRead, runsCancelled and runsRerun hold each branch that was read and each run that was canceled or rerun.
 	workflows     int
 	runsOf        map[string][]model.WorkflowRun
+	runsAt        func(branch string) []model.WorkflowRun // when set, answers the runs of a branch at the time of the read, in place of runsOf
 	runsErr       error
 	runsAsked     []string
 	runsRead      []string
@@ -2344,6 +2345,10 @@ func (r fakeRuns) WorkflowRuns(_ context.Context, branch string) ([]model.Workfl
 	defer r.f.mu.Unlock()
 
 	r.f.runsRead = append(r.f.runsRead, branch)
+
+	if r.f.runsAt != nil {
+		return r.f.runsAt(branch), nil
+	}
 
 	return r.f.runsOf[branch], nil
 }

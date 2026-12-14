@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"context"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/landing"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -93,8 +95,114 @@ func TestCIOnceAccept_AGreenBatchSweepsTheIntegrationBranchOnceAfterTheMerge(t *
 
 	names := stepNames(t, rig.last)
 
-	assert.NotEmpty(t, cioStepsWith(names, "ci_sweep:ci-sweep-land-"), "the batch that landed is followed by the sweep of the integration branch: %v", names)
+	assert.Len(t, cioStepsWith(names, "ci_sweep:ci-sweep-land-"), 1, "the batch that landed is followed by one sweep of the integration branch: %v", names)
 	assert.Contains(t, rig.h.forge.runsRead, "main", "the sweep reads the runs of the integration branch of the round")
+}
+
+// cioTipRun answers the runs of the integration branch main with one active run, number 71, at the tip that main has at the time of the read.
+func cioTipRun(rig *roundRig) func(branch string) []model.WorkflowRun {
+	return func(branch string) []model.WorkflowRun {
+		if branch != "main" {
+			return nil
+		}
+
+		tip := strings.TrimSpace(rig.repo.Run(context.Background(), []string{"rev-parse", "main"}).Stdout)
+
+		return []model.WorkflowRun{{ID: 71, Workflow: "ci", HeadSHA: tip, Status: "in_progress"}}
+	}
+}
+
+func TestCIOnceAccept_AGateThatHoldsAtTheTipLetsTheRunAtTheTipFinish(t *testing.T) {
+	t.Parallel()
+
+	rig := newRoundRig(t, "1")
+	rig.project.Vars[model.CIOnceVar] = true
+	rig.project.BaseBranch = "trunk"
+	rig.h.forge.workflows = 1
+	rig.h.forge.runsAt = cioTipRun(rig)
+
+	_, err := rig.run(t)
+
+	require.NoError(t, err)
+	assert.Contains(t, rig.h.forge.runsRead, "main", "the sweep read the runs of the integration branch")
+	assert.NotContains(t, rig.h.forge.runsCancelled, int64(71), "a landing that the proof shows on the base lets the run at the tip finish")
+}
+
+func TestCIOnceAccept_AMemberThatTheLandingProofCannotShowKeepsTheRunAtTheTipCancelled(t *testing.T) {
+	t.Parallel()
+
+	rig := newRoundRig(t, "1")
+	rig.project.Vars[model.CIOnceVar] = true
+	rig.project.BaseBranch = "trunk"
+	rig.h.forge.workflows = 1
+	rig.h.forge.runsAt = cioTipRun(rig)
+	rig.host.unproven = []landing.Outcome{{Item: "1", Reason: "its branch holds another commit now"}}
+
+	_, err := rig.run(t)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "item 1: its branch holds another commit now")
+	assert.Contains(t, rig.h.forge.runsCancelled, int64(71), "the gate is not shown at the tip, so the run at the tip is canceled until it is")
+	assert.Empty(t, rig.h.forge.runsRerun)
+}
+
+func TestCIOnceAccept_TheRoundWaitsForTheCIOfTheIntegrationPullRequestAfterALanding(t *testing.T) {
+	t.Parallel()
+
+	rig := newRoundRig(t, "1")
+	rig.project.Vars[model.CIOnceVar] = true
+	rig.project.Vars["ci_wait"] = ciwWait([]any{}, "1s", 3)
+	rig.project.BaseBranch = "trunk"
+	rig.h.forge.workflows = 1
+	rig.h.forge.checks = PullChecks{Number: 9, Rows: []model.Check{checkOf("build", model.CheckPass, "SUCCESS")}}
+
+	_, err := rig.run(t)
+
+	require.NoError(t, err)
+	require.NotEmpty(t, rig.h.forge.checksAsked, "the CI of the integration pull request is read")
+
+	for _, asked := range rig.h.forge.checksAsked {
+		assert.True(t, strings.HasSuffix(asked, "|9"), "only the integration pull request is read, and no lane draft: %s", asked)
+	}
+}
+
+func TestCIOnceAccept_ARedCIOfTheIntegrationPullRequestEndsTheRunWithARefuse(t *testing.T) {
+	t.Parallel()
+
+	rig := newRoundRig(t, "1")
+	rig.project.Vars[model.CIOnceVar] = true
+	rig.project.Vars["ci_wait"] = ciwWait([]any{}, "1s", 3)
+	rig.project.BaseBranch = "trunk"
+	rig.h.forge.workflows = 1
+	rig.h.forge.checks = PullChecks{Number: 9, Rows: []model.Check{checkOf("build", model.CheckFail, "FAILURE")}}
+
+	_, err := rig.run(t)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "REFUSE: the integration pull request 9 has a red CI")
+	assert.Contains(t, err.Error(), "build")
+}
+
+func TestCIOnceAccept_TheSettleStepSweepsTheLaneAfterItsPush(t *testing.T) {
+	t.Parallel()
+
+	base, file := exampleRig(t, func(int) string { return "changes" })
+	base.setRound("fix_rounds", oneFixRound)
+	base.project.Vars[model.CIOnceVar] = true
+	base.h.forge.workflows = 1
+	base.h.forge.runsOf = map[string][]model.WorkflowRun{testItem: {{ID: 41, Workflow: "ci", HeadSHA: "x", Status: "queued"}}}
+	rig := newCommittingRig(t, base, settleMarker)
+	engine := rig.h.engine(t)
+	done := pipelineInBackground(engine, file)
+
+	waitOn(t, ownerAsks(t, rig.h))
+	require.NoError(t, rig.h.client(t, testVersion).Reply(testItem, Reply{Text: "fix all"}))
+	outcome := receive(t, done)
+	require.NoError(t, outcome.err)
+
+	names := stepNamesOf(t, engine, testRun)
+
+	assert.True(t, ciwBefore(names, "push:push-settle#", "ci_sweep:ci-sweep-settle#"), "the sweep follows the push of the settle step: %v", names)
 }
 
 func TestCIOnceAccept_ARoundThatLandsOnTheTrunkIsRefusedAtTheStart(t *testing.T) {

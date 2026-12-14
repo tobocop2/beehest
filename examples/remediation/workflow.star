@@ -650,6 +650,12 @@ def wait_for_ci(item, pr, wait):
 
         sleep(wait["every"], name = "ci-wait")
 
+def wait_integration_ci(item, pr, wait):
+    """Waits for the CI of the integration pull request `pr` as wait_for_ci does, and ends the run with a REFUSE that lists the failing checks when the CI failed."""
+    found = wait_for_ci(item, pr, wait)
+    if found != "":
+        fail("REFUSE: the integration pull request %d has a red CI. %s" % (pr, found))
+
 def lane_hold(lane):
     """The note for the owner that a fix lane wrote in its output `hold`. An empty text means the lane asks nothing."""
     return lane.hold
@@ -957,10 +963,11 @@ def land(approved, project, round_settings, n, run):
             integration = round_settings["integration_pr"],
         )
 
-        # With vars.ci_once set, the gate of the union is the host gate at the new tip. It is green when the batch merged a member, so the sweep lets the run at the tip finish and starts a cancelled one again.
+        # With vars.ci_once set, the host gate ran on the union that the batch merged. The gate holds at the new tip when the landing proof leaves no merged member unproven on the base.
+        # Then the sweep lets the run at the tip finish and starts a cancelled one again. With an unproven member, the sweep keeps the runs at the tip cancelled.
         # settings() refuses ci_once on a round that lands on the trunk, so the base here is an integration branch.
         if ci_once(project) and len(out.merged) > 0:
-            ci_sweep(name = "ci-sweep-land-%d" % n, branch = base, kind = "integration", tip = out.tip, gate_green = True)
+            ci_sweep(name = "ci-sweep-land-%d" % n, branch = base, kind = "integration", tip = out.tip, gate_green = len(out.unproven) == 0)
 
     # A rejected item gets the reason as a comment and the hold status, so it does not come back until a person reads it.
     # With hand_off, a pull request that is closed, whose head moved after the ready mark, or that has a reason to wait is rejected, and a ready one is a draft again.
@@ -1616,6 +1623,10 @@ def round_work(item, project, round_settings, p):
             seen = max(seen, p.seen + landing.host_losses)
             landed = landing.moved
             integration = round_integration(project, round_settings, "round-integration-land-%d" % n)
+
+            # With vars.ci_once set, Actions runs once on the integration pull request, so vars.ci_wait waits for it there after a landing of the round.
+            if landing.landed and integration.pr > 0 and ci_once(project) and "ci_wait" in project.vars:
+                wait_integration_ci(item, integration.pr, project.vars["ci_wait"])
 
             # The survival read after each landing of the round itself. It is a signal on the integration pull request and never stops the round.
             if landing.landed:

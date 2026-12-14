@@ -470,6 +470,7 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 - A repository with no active workflow has nothing to sweep, and the call reads no run.
 - A red Actions result at the tip still holds the merge of the integration branch into the trunk. A lane merge into the integration branch reads no Actions checks under `ci_once`. The `beehest/gate` and `beehest/review` statuses are the proof.
 - The remediation example refuses `vars.ci_once` true at the start when the round lands on the trunk (`vars.round.base` is the trunk). A lane merge into the trunk needs the Actions runs that `ci_once` cancels. Set `vars.round.base` to an integration branch.
+- The remediation example passes `gate_green` true when the landing proof of the batch leaves no merged member unproven. With `vars.ci_once` true and `vars.ci_wait` set, a lane reads no CI. The round waits for the CI of the integration pull request after a landing, and a red CI ends the run with a REFUSE.
 - A forge that has no workflow runs ability gives an error of the step. A project with `vars.ci_once` true and such a forge is refused at the start.
 - The run must hold a trusted claim on the item, as for `push`. In a dry run the call finds no workflow and writes nothing.
 
