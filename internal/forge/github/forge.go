@@ -19,6 +19,7 @@ const (
 	argPatch       = "PATCH"
 	argDelete      = "DELETE"
 	argPR          = "pr"
+	argList        = "list"
 	argMerge       = "merge"
 	argView        = "view"
 	argRepo        = "--repo"
@@ -294,7 +295,7 @@ func (r timelineRow) login() string {
 func (f *Forge) PRList(ctx context.Context, limit int, args ...string) ([]model.PullRequest, error) {
 	shown := strings.Join(args, " ")
 
-	done := f.run.Run(ctx, append([]string{argPR, "list", argRepo, f.repo, argLimit, strconv.Itoa(limit)}, args...))
+	done := f.run.Run(ctx, append([]string{argPR, argList, argRepo, f.repo, argLimit, strconv.Itoa(limit)}, args...))
 	if done.ExitCode != 0 {
 		return nil, refused(done, "cannot list pull requests (%s)", shown)
 	}

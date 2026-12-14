@@ -26,6 +26,7 @@ The `Forge` interface holds the calls that every backend must make. A backend ad
 | security alerts | `AlertReads` | The start refuses a project with `security_alerts = True`. |
 | posting reviews | `Reviewer` | The step `pr_review` refuses with `ErrNoCapability`. |
 | resolving review threads | `ThreadResolver` | The step `pr_thread_resolve` refuses with `ErrNoCapability`. `pr_feedback` still reads the threads. |
+| workflow runs | `Runs` | The start refuses a project with `vars.ci_once` true. The step `ci_sweep` refuses with `ErrNoCapability`. |
 | labels and milestones | `Tagger` | The step `issue_edit` refuses with `ErrNoCapability` before any read. |
 | merged pull requests | `MergedPullsRead` | The step `pr_merged` gives an empty list, so no row of the queue is delivered. A forge that has the ability and fails the read fails the step. |
 

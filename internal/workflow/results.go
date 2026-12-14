@@ -60,6 +60,7 @@ const (
 	prFeedbackName       = "pr_feedback"
 	prChecksName         = "pr_checks"
 	prThreadResolveName  = "pr_thread_resolve"
+	ciSweepName          = "ci_sweep"
 	prEditName           = "pr_edit"
 	issueEditName        = "issue_edit"
 	prReadName           = "pr_read"
@@ -187,6 +188,7 @@ func threadResultFields() map[string][]string {
 		prEditName:          {numberField, changedField, "title", "body", "old_title", "old_body", errorField},
 		prFeedbackName:      {foundField, numberField, "threads", "reviews", "omitted", "unresolved"},
 		prThreadResolveName: {numberField, "resolved", changedField, errorField},
+		ciSweepName:         {"cancelled", "rerun"}, //nolint:misspell // the field name that the workflows read
 	}
 }
 

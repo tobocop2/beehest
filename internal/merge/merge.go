@@ -152,6 +152,9 @@ type Request struct {
 	Dir           string
 	AllowNoChecks bool
 	AllowReady    bool
+	// LaneOfCIOnce is true when the project sets ci_once and the pull request merges into a branch that is not the trunk: a lane of the batch. Its Actions runs were canceled
+	// on purpose, so the merge reads no Actions check, and the statuses of the gate and the review are the proof.
+	LaneOfCIOnce bool
 	// OwnDraft is the number of the draft that the caller opened. The draft guard accepts that pull request, and the ready step marks it ready after the guards.
 	OwnDraft int
 	// Names are the issues that the caller says the pull request closes: it must close exactly those, and an empty list means none.

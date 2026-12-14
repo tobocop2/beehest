@@ -369,6 +369,8 @@ def settings(project):
     _round_lane(got)
     _round_selector(block, got)
     _method_vars(project.vars)
+    if ci_once(project) and got["base"] == project.base_branch:
+        _vars_refuse("ci_once", "is true, and the round lands on the trunk %s. A lane merge there needs the Actions runs that ci_once cancels. Set vars.round.base to an integration branch, or set vars.ci_once to false." % project.base_branch)
 
     return got
 
@@ -418,6 +420,22 @@ def _method_vars(vars):
 
     if "ci_wait" in vars:
         _method_ci_wait(vars["ci_wait"])
+
+    if "ci_once" in vars:
+        _method_ci_once(vars["ci_once"])
+
+def _method_ci_once(value):
+    if type(value) != "bool":
+        _vars_refuse("ci_once", "is %r. Write true to run Actions once on the integration pull request, or false or leave the key out to run it on every lane branch." % (value,))
+
+def ci_once(project):
+    """Returns true when the project sets vars.ci_once. The engine then cancels the Actions runs of the lane branches, and ci_sweep runs Actions once on the integration branch after the gate."""
+    return project.vars.get("ci_once") == True
+
+def sweep_lane_runs(project, item, name):
+    """Cancels the Actions runs of the lane branch of the item, as the step <name>, when the project sets vars.ci_once. The runs of the branch that a push started are not needed: Actions runs on the integration pull request."""
+    if ci_once(project):
+        ci_sweep(name = name, branch = item.id, kind = "lane")
 
 def _method_ci_wait(value):
     if type(value) != "dict" or sorted(value.keys()) != ["every", "require", "rounds"]:
@@ -631,6 +649,12 @@ def wait_for_ci(item, pr, wait):
             fail("REFUSE: the CI of pull request %d is still pending after %d %s, %s apart.%s%s %s" % (pr, wait["rounds"], "read" if wait["rounds"] == 1 else "reads", wait["every"], " Pending: %s." % ", ".join(pending) if pending else "", " Missing: %s." % ", ".join(got.missing) if got.missing else "", restart_steps(item)))
 
         sleep(wait["every"], name = "ci-wait")
+
+def wait_integration_ci(item, pr, wait):
+    """Waits for the CI of the integration pull request `pr` as wait_for_ci does, and ends the run with a REFUSE that lists the failing checks when the CI failed."""
+    found = wait_for_ci(item, pr, wait)
+    if found != "":
+        fail("REFUSE: the integration pull request %d has a red CI. %s\nThe batch has landed. Fix each failing check on the round branch by hand, then run the round again." % (pr, found))
 
 def lane_hold(lane):
     """The note for the owner that a fix lane wrote in its output `hold`. An empty text means the lane asks nothing."""
@@ -938,6 +962,12 @@ def land(approved, project, round_settings, n, run):
             forbid_text = (ATTRIBUTION if base == project.base_branch else ATTRIBUTION + CLOSING_KEYWORDS) + id_patterns([pr.item for pr in prs]),
             integration = round_settings["integration_pr"],
         )
+
+        # With vars.ci_once set, the host gate ran on the union that the batch merged. The gate holds at the new tip when the landing proof leaves no merged member unproven on the base.
+        # Then the sweep lets the run at the tip finish and starts a cancelled one again. With an unproven member, the sweep keeps the runs at the tip cancelled.
+        # settings() refuses ci_once on a round that lands on the trunk, so the base here is an integration branch.
+        if ci_once(project) and len(out.merged) > 0:
+            ci_sweep(name = "ci-sweep-land-%d" % n, branch = base, kind = "integration", tip = out.tip, gate_green = len(out.unproven) == 0)
 
     # A rejected item gets the reason as a comment and the hold status, so it does not come back until a person reads it.
     # With hand_off, a pull request that is closed, whose head moved after the ready mark, or that has a reason to wait is rejected, and a ready one is a draft again.
@@ -1594,6 +1624,10 @@ def round_work(item, project, round_settings, p):
             landed = landing.moved
             integration = round_integration(project, round_settings, "round-integration-land-%d" % n)
 
+            # With vars.ci_once set, Actions runs once on the integration pull request, so vars.ci_wait waits for it there after a landing of the round.
+            if landing.landed and integration.pr > 0 and ci_once(project) and "ci_wait" in project.vars:
+                wait_integration_ci(item, integration.pr, project.vars["ci_wait"])
+
             # The survival read after each landing of the round itself. It is a signal on the integration pull request and never stops the round.
             if landing.landed:
                 report_survival(project, round_settings, n, integration.pr, posted)
@@ -1897,6 +1931,7 @@ def _lane(item, project, round_settings):
     # The agent of a sandboxed step has no credential, so the engine pushes its head to the branch of the item, the branch of its worktree. This is the first push of the branch in the run:
     # with no lease, git takes only a new branch or a fast forward. Every gate clones the forge, so the push comes before the first gate. The head is the head of the sweep, which holds the commits of the implement step.
     push(name = "push-implement", branch = item.id, head = sweep_step.head_sha, expect = "")
+    sweep_lane_runs(project, item, "ci-sweep-implement")
 
     # The first checkpoint the engine can act on: the plan step makes no commit and one agent step is opaque, so the draft opens after the implement step, on the branch that the engine pushed.
     # The engine opens the draft pull request of the item once (a resume finds the open one) and,
@@ -1937,7 +1972,15 @@ def _lane(item, project, round_settings):
     def ci(gate):
         return wait_for_ci(item, draft.number, project.vars["ci_wait"])
 
-    checks = [ci, mutants] if "ci_wait" in project.vars else [mutants]
+    # With vars.ci_once set, Actions runs once on the integration pull request, so a lane has no CI wait. Each candidate cancels the runs that the pushes of the fixes started.
+    def lane_runs(gate):
+        sweep_lane_runs(project, item, "ci-sweep-candidate")
+
+        return ""
+
+    checks = [ci, mutants] if "ci_wait" in project.vars and not ci_once(project) else [mutants]
+    if ci_once(project):
+        checks = [lane_runs] + checks
 
     # The loop starts from the sweep as the lane of the implementer. The violations of the implement step go with it, so its first fix still answers them.
     starting = struct(session = sweep_step.session, head_sha = sweep_step.head_sha, report = sweep_step.report, rewrote = sweep_step.rewrote, violations = "\n".join([text for text in held_violations + [implement.violations, sweep_step.violations] if text]))
@@ -2033,6 +2076,7 @@ def _lane(item, project, round_settings):
 
         # The settle agent commits the changes of the ruling and has no credential, so the engine pushes its head. The lease is the head that the loop pushed last.
         push(name = "push-settle", branch = item.id, head = settle.head_sha, expect = loop.head)
+        sweep_lane_runs(project, item, "ci-sweep-settle")
 
         # Each finding that the owner parked stays open after the last round: it gets its own issue, so it is not lost with the pull request.
         file_parked(settle.parked, "parked of the settle step of item " + item.id, withhold("settled"), round_settings["issue_headings"])

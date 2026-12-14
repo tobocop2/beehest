@@ -8,6 +8,7 @@ import (
 
 	"go.starlark.net/starlark"
 
+	"github.com/tobocop2/beehest/internal/ciruns"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -96,6 +97,9 @@ func TagKeywords(add, remove, milestone, copyFrom bool) error {
 
 // ThreadStates lists the values of the state argument of a pr_feedback call.
 func ThreadStates() []string { return []string{"unresolved", "resolved", "all"} }
+
+// CISweepKinds lists the values of the kind argument of a ci_sweep call: the kinds of branch that ciruns.Decide knows.
+func CISweepKinds() []string { return []string{ciruns.Lane, ciruns.Integration, ciruns.Trunk} }
 
 // EnvAssignments reads the env dict of a command or write call as NAME=value pairs, sorted by name. An absent dict is empty.
 func EnvAssignments(v starlark.Value) ([]string, error) {

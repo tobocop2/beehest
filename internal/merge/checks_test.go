@@ -68,6 +68,49 @@ func TestChecks_Rules(t *testing.T) {
 	}
 }
 
+func TestChecks_ALaneMergeWithCIOnceIgnoresACancelledRun(t *testing.T) {
+	t.Parallel()
+
+	canceled := rows(model.CheckPass, "cancel")
+
+	control := newWorld(t)
+	control.checks = canceled
+	assert.Equal(t, merge.Refused, control.run(request()).Stop, "control: without the setting a canceled run is a failed check")
+
+	w := newWorld(t)
+	w.checks = canceled
+	w.fails["PRChecks"] = true
+	req := request()
+	req.LaneOfCIOnce = true
+	result := w.run(req)
+
+	assert.Equal(t, merge.Done, result.Stop, "the checks are not read, so neither the canceled run nor the failed read refuses")
+	assert.Contains(t, result.Lines, "checks: not read, because Actions runs once on the integration pull request. The statuses of the gate and of the review are the proof of a lane.")
+}
+
+func TestChecks_ARedRunAtTheTipStillRefusesTheIntegrationMerge(t *testing.T) {
+	t.Parallel()
+
+	w := newWorld(t)
+	w.checks = rows(model.CheckPass, model.CheckBucket("fail"))
+	result := w.run(request())
+
+	assert.Equal(t, merge.Refused, result.Stop)
+	assert.Contains(t, result.Lines, "REFUSE: checks are not green: 1 not passing")
+	assert.Empty(t, w.writes)
+}
+
+func TestChecks_AGreenRunAtTheTipLetsTheIntegrationMergeGo(t *testing.T) {
+	t.Parallel()
+
+	w := newWorld(t)
+	w.checks = rows(model.CheckPass)
+	result := w.run(request())
+
+	assert.Equal(t, merge.Done, result.Stop)
+	assert.Contains(t, result.Lines, "checks: 1 of 1 passed")
+}
+
 func TestChecks_UnreadableChecksRefuse(t *testing.T) {
 	t.Parallel()
 

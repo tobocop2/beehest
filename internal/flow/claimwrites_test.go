@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/ciruns"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/roundcut"
 	trackerstore "github.com/tobocop2/beehest/internal/store"
@@ -659,6 +660,11 @@ func handleWrites(h *harness, writer *fakeWriter, marks *draftMarks) []handleWri
 		{"push_tag", func(ctx context.Context, w runWrites) error {
 			return w.PushTag(ctx, testProject, testItem, "v1", "aaa")
 		}, forgeCount(&h.forge.pushedTags)},
+		{"ci_sweep", func(ctx context.Context, w runWrites) error {
+			_, err := w.SweepRuns(ctx, testProject, ciruns.Request{Branch: "fix-7", Kind: ciruns.Lane})
+
+			return err
+		}, forgeCount(&h.forge.runsAsked)},
 		{"ready", func(ctx context.Context, w runWrites) error { return w.MarkReady(ctx, testProject, testItem, "") }, count(&marks.mu, &marks.marks)},
 		{"item_create", func(ctx context.Context, w runWrites) error {
 			_, _, err := w.Create(ctx, testProject, "k", trackerstore.NewItem{Title: "t"})

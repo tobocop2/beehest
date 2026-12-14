@@ -11,6 +11,7 @@ import (
 	"go.starlark.net/starlarkstruct"
 
 	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/ciruns"
 	"github.com/tobocop2/beehest/internal/landing"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/preflight"
@@ -74,6 +75,7 @@ func TestResultFields_TheOutputsOfEachBuiltinAreTheFieldsOfTheTable(t *testing.T
 		"item_stop":       keysOf(itemStopOutputs(false)),
 		"push":            keysOf(pushOutputs("", "")),
 		"push_tag":        keysOf(pushTagOutputs("", "")),
+		"ci_sweep":        keysOf(ciSweepOutputs(ciruns.Result{})),
 		"preflight":       keysOf(preflightOutputs(preflight.Result{})),
 		"recv":            keysOf(recvOutputs(envelope{}, false)),
 		"send":            keysOf(sendOutputs("")),

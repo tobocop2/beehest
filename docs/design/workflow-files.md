@@ -25,7 +25,7 @@ The file can also define `def finish(item):`.
 
 ### Builtins
 
-The engine predeclares `agent`, `base_tip`, `cancel`, `command`, `earlier_calls`, `earlier_reads`, `env`, `facts`, `first_of`, `gate`, `gather`, `hand_off`, `host_teardown`, `host_up`, `integration_pull`, `issue_assignees`, `issue_edit`, `issue_state`, `item_comment`, `item_create`, `item_list`, `item_read`, `item_status`, `item_stop`, `landing_proof`, `lease_release`, `lease_take`, `merge`, `next_pass`, `now`, `patched`, `pr_checks`, `pr_closing`, `pr_comment`, `pr_edit`, `pr_feedback`, `pr_fetch`, `pr_history`, `pr_list`, `pr_merged`, `pr_open`, `pr_read`, `pr_review`, `pr_state`, `pr_take`, `pr_thread_resolve`, `preflight`, `progress`, `publish`, `push`, `push_tag`, `recv`, `round_cut`, `round_land`, `round_pass`, `round_sync`, `run_read`, `sandbox`, `send`, `sleep`, `spawn`, `stream`, `wait`, `write`, `struct` and `json`. These names are the builtins of the step modules that the composition root passes, plus `struct` and `json`. The check, the keyword unpack of the run and the client read that one list. A second step module adds its names to the list and needs no change in the engine.
+The engine predeclares `agent`, `base_tip`, `cancel`, `ci_sweep`, `command`, `earlier_calls`, `earlier_reads`, `env`, `facts`, `first_of`, `gate`, `gather`, `hand_off`, `host_teardown`, `host_up`, `integration_pull`, `issue_assignees`, `issue_edit`, `issue_state`, `item_comment`, `item_create`, `item_list`, `item_read`, `item_status`, `item_stop`, `landing_proof`, `lease_release`, `lease_take`, `merge`, `next_pass`, `now`, `patched`, `pr_checks`, `pr_closing`, `pr_comment`, `pr_edit`, `pr_feedback`, `pr_fetch`, `pr_history`, `pr_list`, `pr_merged`, `pr_open`, `pr_read`, `pr_review`, `pr_state`, `pr_take`, `pr_thread_resolve`, `preflight`, `progress`, `publish`, `push`, `push_tag`, `recv`, `round_cut`, `round_land`, `round_pass`, `round_sync`, `run_read`, `sandbox`, `send`, `sleep`, `spawn`, `stream`, `wait`, `write`, `struct` and `json`. These names are the builtins of the step modules that the composition root passes, plus `struct` and `json`. The check, the keyword unpack of the run and the client read that one list. A second step module adds its names to the list and needs no change in the engine.
 `json` is the `json` module of the Starlark library (`json.decode`, `json.encode`, `json.indent`). It is pure, so it records no step.
 
 #### Recorded steps and replay
@@ -62,6 +62,7 @@ Three cases are not safe today, and a later change fixes each of them.
 | `pr_open` | Safe. It opens no second pull request, and `created` is false. | The forge looks for an open pull request on the branch first. |
 | `push` | Safe. | Git exits 0 when the branch is already at the head, and checks no lease then. A replay of a push that landed passes. |
 | `push_tag` | Safe. | Git exits 0 when the tag is already at the head, and never moves a tag. A replay of a push that landed passes. |
+| `ci_sweep` | Safe. | The step reads the runs again at each call. A run that was cancelled is no longer active, and a run that was started again is no longer cancelled, so a second call writes nothing. |
 | `round_sync` | Safe. | The step reads the trunk, the round branch and the open sync pull request first. A merge that is done shows no new commit, and an open sync pull request is found, not opened again. |
 | `round_land` | Safe. | The merge is pinned to the head that the gate ran on. A pull request that is merged at that head reads as a landing that is done. A pull request that is merged at another head is refused. |
 | `round_cut` | Safe. | The step reads the new branch first and makes it only when it is missing. A pull request that already targets the new branch is not moved again. |
@@ -457,6 +458,21 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 - A branch that moved since the lease is refused with an error that names the branch, and the item stops.
 - An empty `branch` or `head` is refused before the push. So is a project with no clone, and a project with no `source` and no forge, which pushes nothing. A project with a `source` and no forge pushes to its `source`.
 - In a dry run the push writes nothing and returns `head` and `branch`.
+
+#### `ci_sweep`
+
+`ci_sweep(branch, kind, tip, gate_green, name)` makes Actions run once for each batch. It returns `cancelled` and `rerun`, the ids of the runs that it cancelled and the ids of the runs that it started again. The call does nothing for a project that does not set `vars.ci_once` to true.
+
+- `kind` is `"lane"`, `"integration"` or `"trunk"`. A lane is every head branch that is neither the integration branch nor the trunk. The engine never cancels a run of the trunk.
+- On a lane, each run that is queued or in progress is cancelled.
+- On the integration branch, an active run at another commit than `tip` is cancelled, and an active run at `tip` is cancelled until `gate_green` is true. `tip` is needed.
+- When `gate_green` is true, the newest cancelled run at `tip` of each workflow whose runs at `tip` are all cancelled is started again once. A workflow with another run at `tip` is not started again.
+- A repository with no active workflow has nothing to sweep, and the call reads no run.
+- A red Actions result at the tip still holds the merge of the integration branch into the trunk. A lane merge into the integration branch reads no Actions checks under `ci_once`. The `beehest/gate` and `beehest/review` statuses are the proof.
+- The remediation example refuses `vars.ci_once` true at the start when the round lands on the trunk (`vars.round.base` is the trunk). A lane merge into the trunk needs the Actions runs that `ci_once` cancels. Set `vars.round.base` to an integration branch.
+- The remediation example passes `gate_green` true when the landing proof of the batch leaves no merged member unproven. With `vars.ci_once` true and `vars.ci_wait` set, a lane reads no CI. The round waits for the CI of the integration pull request after a landing, and a red CI ends the run with a REFUSE.
+- A forge that has no workflow runs ability gives an error of the step. A project with `vars.ci_once` true and such a forge is refused at the start.
+- The run must hold a trusted claim on the item, as for `push`. In a dry run the call finds no workflow and writes nothing.
 
 #### `push_tag`
 

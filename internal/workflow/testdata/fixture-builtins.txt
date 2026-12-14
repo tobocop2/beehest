@@ -1,6 +1,7 @@
 agent
 base_tip repository
 cancel
+ci_sweep repository
 closing_references
 command
 earlier_calls

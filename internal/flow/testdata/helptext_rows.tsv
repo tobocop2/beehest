@@ -1,6 +1,7 @@
 builtin agent	98470bb2496e8bcd
 builtin base_tip	923930d511bfafb7
 builtin cancel	149873a53d71ef8c
+builtin ci_sweep	55027d268941cb37
 builtin closing_references	cb4d2374f5c5fc13
 builtin command	a59109e8e64571c7
 builtin earlier_calls	8716bf98b9e93693
@@ -90,6 +91,11 @@ keyword base_tip.base	357af17d2fd9f256
 keyword base_tip.name	f5bacb57f71de6ea
 keyword cancel.name	f5bacb57f71de6ea
 keyword cancel.run	f2cef24d7c2beb33
+keyword ci_sweep.branch	8354db6407176716
+keyword ci_sweep.gate_green	6a4defd77e1665ce
+keyword ci_sweep.kind	dc56fa9e00471674
+keyword ci_sweep.name	f5bacb57f71de6ea
+keyword ci_sweep.tip	9d355beb524fa65a
 keyword closing_references.text	28fa05f53d7fc059
 keyword command.backoff	c9a6f8b867ce8d03
 keyword command.env	148214e3d8a8e1ef

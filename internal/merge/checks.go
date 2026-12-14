@@ -10,6 +10,12 @@ import (
 
 // checks refuses a head whose checks are not a pass. A skipped check is not a pass. Zero passes refuse unless the owner allowed it.
 func (a *attempt) checks() *refusal {
+	if a.req.LaneOfCIOnce {
+		a.say("checks: not read, because Actions runs once on the integration pull request. The statuses of the gate and of the review are the proof of a lane.")
+
+		return nil
+	}
+
 	rows, err := a.forge.PRChecks(a.ctx, a.req.PR)
 	if err != nil {
 		return transient(fmt.Sprintf("REFUSE: cannot read the checks for #%d", a.req.PR)).detailed(err.Error())
@@ -17,6 +23,11 @@ func (a *attempt) checks() *refusal {
 
 	a.saveLogs(rows)
 
+	return a.judged(rows)
+}
+
+// judged says the outcome of the checks, or returns the refusal of the checks that are not a pass.
+func (a *attempt) judged(rows []model.Check) *refusal {
 	lines, stop := a.judge(rows)
 	if stop != nil {
 		stop.lines = append(stop.lines, fmt.Sprintf("       (above refers to #%d)", a.req.PR))
