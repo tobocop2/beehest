@@ -237,5 +237,11 @@ jobs:
         if: steps.goreleaser-cache.outputs.cache-hit != 'true'
         run: make goreleaser-install
 
+      - name: Test the AUR check
+        run: sh scripts/check-aur-test.sh
+
       - name: Build the release snapshot
         run: make release-snapshot
+
+      - name: Check the AUR package of the snapshot
+        run: sh scripts/check-aur.sh

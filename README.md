@@ -115,6 +115,7 @@ You need [Claude Code](https://claude.ai/code), [Codex](https://github.com/opena
 ```bash
 brew install --cask tobocop2/tap/beehest   # macOS
 # or, on macOS and Linux: curl -fsSL https://tobocop2.github.io/beehest/install.sh | sh
+# or, on Arch Linux: yay -S beehest-bin
 # or, with Docker or Nix: see docs/getting-started.md
 
 cd ~/work/myrepo                  # the top folder of your git repository
