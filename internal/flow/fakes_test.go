@@ -2146,6 +2146,8 @@ type fakeTrees struct {
 	starts *ensureLog
 	// bases records the base of each Ensure call when a test sets it.
 	bases *ensureLog
+	// ensureHook, when set, runs first in each Ensure call with its context, and an error from it fails the call.
+	ensureHook func(ctx context.Context) error
 }
 
 // ensureLog is the items that Ensure was called for, in order.
@@ -2260,6 +2262,12 @@ func (f fakeTrees) Heads(ctx context.Context, _ string) (string, error) {
 }
 
 func (f fakeTrees) Ensure(ctx context.Context, _, item, start, base string) (string, error) {
+	if f.ensureHook != nil {
+		if err := f.ensureHook(ctx); err != nil {
+			return "", err
+		}
+	}
+
 	if f.ensured != nil {
 		f.ensured.add(item)
 	}
