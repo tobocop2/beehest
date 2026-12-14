@@ -1,7 +1,7 @@
 package gitreads
 
 import (
-	"context"
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,15 +25,11 @@ func developerFolderWithin(environ []string, limit time.Duration) string {
 		return ""
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), limit)
-	defer cancel()
-
-	// The context kills xcode-select at the limit, and the engine start has no context of its own to inherit.
-	cmd := exec.CommandContext(ctx, program, "-p") //nolint:gosec // the program is resolved from the PATH before the call
+	cmd := exec.Command(program, "-p") //nolint:gosec,noctx // the program is resolved from the PATH before the call, and the timer ends it
 	cmd.Env = environ
 	cmd.WaitDelay = limit
 
-	out, err := cmd.Output()
+	out, err := outputWithinLimit(cmd, limit)
 	folder := strings.TrimSpace(string(out))
 
 	if info, statErr := os.Stat(folder); err != nil || statErr != nil || !info.IsDir() || !filepath.IsAbs(folder) {
@@ -41,4 +37,23 @@ func developerFolderWithin(environ []string, limit time.Duration) string {
 	}
 
 	return folder
+}
+
+// outputWithinLimit runs cmd, kills it when it outlasts limit, and returns its standard output.
+func outputWithinLimit(cmd *exec.Cmd, limit time.Duration) ([]byte, error) {
+	var out bytes.Buffer
+
+	cmd.Stdout = &out
+
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+
+	// The timer is armed after Start has set the process, so the kill reads no field that the start still writes.
+	timer := time.AfterFunc(limit, func() { _ = cmd.Process.Kill() }) //nolint:errcheck // a process that ended already needs no kill
+	defer timer.Stop()
+
+	err := cmd.Wait()
+
+	return out.Bytes(), err
 }
