@@ -189,8 +189,8 @@ No SkyPilot call lists the boot disk of a cluster that is gone, so the teardown 
 
 - `sky status -r -o json` is the cluster record. SkyPilot removes the record with the cluster.
 - `sky volumes ls` reads the volumes in the state database of SkyPilot (`global_user_state.get_volumes`): the volumes that `sky volumes apply` or a task made, never a boot disk. It has no JSON output at 0.12.3.post1 and `-o json` at 0.14.3, and it lists volumes only at both. `sky storage ls` lists buckets.
-- SkyPilot launches the boot disk so that the cloud deletes it with the instance. GCP: `autoDelete: true` in the boot disk entry of the launch template. Azure: `delete_option=DELETE` on the OS disk. AWS: the root device mapping names no `DeleteOnTermination`, so the EC2 default for a root volume applies, which is to delete it. `sky launch` has no flag and the config schema has no key for this, so beehest sets nothing and cannot.
-- So a boot disk that outlives `sky down` is a failure of the cloud after the instance is gone. It is not a launch setting.
+- In the SkyPilot source that was read, the boot disk is launched so that the cloud deletes it with the instance. GCP: `autoDelete: true` in the boot disk entry of the launch template. Azure: `delete_option=DELETE` on the OS disk. AWS: the root device mapping names no `DeleteOnTermination`, so the EC2 default for a root volume applies, which is to delete it. OCI: `preserve_boot_volume=False`. Only these four clouds were read. `host.skypilot.cloud` is free text and SkyPilot ships more clouds; what they do with the boot disk is unmeasured. `sky launch` has no flag and the config schema has no key for this, so beehest sets nothing and cannot.
+- So on those four clouds, a boot disk that outlives `sky down` is a failure of the cloud after the instance is gone. It is not a launch setting.
 
 Beehest does not close the gap. It runs no `gcloud`, `aws` or `az` call, guesses no disk name, and never deletes: `Down` is called once. A per-cloud read would be a second client for each cloud and needs the owner to approve it. The test `TestRemaining_ListsNoBootDisk` pins that `Remaining` returns the cluster record only.
 
