@@ -335,7 +335,7 @@ func TestRunners_TheStepsOfTheProjectFileAreCheckedWithTheKeyAndTheFix(t *testin
 		want  string
 	}{
 		"an unknown step":    {map[string]any{"revue": map[string]any{"model": "m"}}, "vars.round.steps.revue is not a step. The steps are: "},
-		"an unknown field":   {map[string]any{"review": map[string]any{"mdl": "m"}}, "vars.round.steps.review.mdl is not a step field. The fields are: model, runner, family."},
+		"an unknown field":   {map[string]any{"review": map[string]any{"mdl": "m"}}, "vars.round.steps.review.mdl is not a step field. The fields are: model, runner, family, fallback."},
 		"a number as model":  {map[string]any{"review": map[string]any{"model": json.Number("3")}}, "vars.round.steps.review.model is"},
 		"a blank model":      {map[string]any{"review": map[string]any{"model": " "}}, "vars.round.steps.review.model is \" \". Write the name of a model"},
 		"a number as runner": {map[string]any{"review": map[string]any{"runner": json.Number("3")}}, "vars.round.steps.review.runner is"},

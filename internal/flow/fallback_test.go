@@ -146,12 +146,15 @@ func runPoolCalls(t *testing.T, logins *spentPool, start time.Time, answer func(
 		return answer(req, int(count.Add(1)))
 	}
 
-	flow := "def main(item):\n"
+	var flow strings.Builder
+
+	flow.WriteString("def main(item):\n")
+
 	for i, call := range calls {
-		flow += fmt.Sprintf("    agent(name = \"c%d\", prompt = \"prompts/a.md\", model = \"paid\"%s)\n", i, call)
+		fmt.Fprintf(&flow, "    agent(name = \"c%d\", prompt = \"prompts/a.md\", model = \"paid\"%s)\n", i, call)
 	}
 
-	_, err := rig.run(t, flow, "Do the work.\n")
+	_, err := rig.run(t, flow.String(), "Do the work.\n")
 
 	return rig.h.agents.seen(), err
 }

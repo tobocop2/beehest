@@ -31,7 +31,7 @@ func TestUsageWindow_ALoadedWindowDeclaresACapForTheAgentAndPoolSetsIt(t *testin
 	cfg, problems := loadUsageWindows(t, goodWindow)
 
 	require.Empty(t, problems)
-	require.Equal(t, 90.0, cfg.Pools["opencode"]["go_five_hour"])
+	require.InDelta(t, 90.0, cfg.Pools["opencode"]["go_five_hour"], 0)
 	require.Equal(t, []config.CountedWindow{{
 		Agent: "opencode", Name: "go_five_hour", Length: 5 * time.Hour, Anchor: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), Budget: 12, Unit: config.UnitUSD, Max: 90,
 	}}, cfg.Counted)
@@ -39,7 +39,7 @@ func TestUsageWindow_ALoadedWindowDeclaresACapForTheAgentAndPoolSetsIt(t *testin
 	capped, problems := loadUsageWindows(t, goodWindow+"pool(go_five_hour = 80)\n")
 
 	require.Empty(t, problems)
-	require.Equal(t, 80.0, capped.Pools["opencode"]["go_five_hour"])
+	require.InDelta(t, 80.0, capped.Pools["opencode"]["go_five_hour"], 0)
 }
 
 func TestUsageWindow_ACallThatNamesAUnitAndAnAnchorKeepsThem(t *testing.T) {
@@ -51,7 +51,7 @@ func TestUsageWindow_ACallThatNamesAUnitAndAnAnchorKeepsThem(t *testing.T) {
 	require.Len(t, cfg.Counted, 1)
 	require.Equal(t, config.UnitCalls, cfg.Counted[0].Unit)
 	require.True(t, cfg.Counted[0].Anchor.Equal(time.Date(2026, 3, 2, 5, 30, 0, 0, time.UTC)))
-	require.Equal(t, 85.0, cfg.Pools["codex"]["cx_day"])
+	require.InDelta(t, 85.0, cfg.Pools["codex"]["cx_day"], 0)
 }
 
 func TestUsageWindow_TwoWindowsOfOneAgentAreOrderedShortestFirst(t *testing.T) {

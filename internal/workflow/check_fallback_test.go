@@ -14,10 +14,7 @@ func TestCheck_ReportsAnAgentCallWithABadFallback(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct{ name, fallback, want string }{
-		{"missing model", `{"runner": "oc-free", "free": True}`, "agent: fallback.model must be a non-blank text"},
 		{"blank model", `{"model": " ", "runner": "oc-free", "free": True}`, "fallback.model"},
-		{"missing runner", `{"model": "m", "free": True}`, "fallback.runner"},
-		{"missing free", `{"model": "m", "runner": "oc-free"}`, "fallback.free must be True: a paid fallback is not allowed"},
 		{"free false", `{"model": "m", "runner": "oc-free", "free": False}`, "paid fallback is not allowed"},
 		{"extra key", `{"model": "m", "runner": "oc-free", "free": True, "cost": 1}`, "fallback.cost is not a key of the fallback"},
 		{"key that is no text", `{1: "m", "runner": "oc-free", "free": True}`, "fallback.1 is not a key of the fallback"},

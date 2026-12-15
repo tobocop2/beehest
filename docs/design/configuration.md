@@ -51,6 +51,24 @@ A key that no agent declares is refused, and the message lists the names. A key 
 
 The override of a window is `BEEHEST_POOL_<NAME>_MAX`, with the name of the window in upper case.
 
+### `usage_window(...)`
+
+`usage_window(...)` declares a usage window that beehest counts from its own ledger, for an agent whose CLI reports no usage. Call it once for each window. An agent that reports its own usage is refused: the engine never replaces a reading that the CLI gives.
+
+The window is one cell of a fixed grid that starts at `anchor` and repeats every `hours`. The calls of a login that started in the current cell are counted against `budget`. The reset time is the end of the cell. The percent goes through the same pick and the same cap as a reported window: `pool(<name> = N)` sets the cap, and `BEEHEST_POOL_<NAME>_MAX` overrides it.
+
+| Key | Meaning | Default and limits |
+| --- | --- | --- |
+| `agent` | Required. The agent whose calls are counted. | An agent that reports no usage. |
+| `name` | Required. The name of the window. | A name that no other agent declares with another default. |
+| `hours` | Required. The length of the window in hours. | Above 0. |
+| `budget` | Required. The amount that is 100 percent, in `unit`. | A finite number above 0. |
+| `max` | Required. The default cap in percent. | Above 0 and up to 100. |
+| `unit` | What is counted: `usd` or `calls`. | `usd`. `usd` is refused for an agent that reports no cost. |
+| `anchor` | The start of the grid, as RFC 3339 text. | 2026-01-01T00:00:00Z. |
+
+A step of `workflow.star` may name `fallback = {"model": ..., "runner": ..., "free": True}`. While the pool refuses a call with a known reset time, the call runs on the fallback and the run does not sleep. A fallback that is not `free` is refused, and a fallback that reports a cost ends the item with a REFUSE. A resumed session never moves to the fallback. The dry run records the fallback beside the model.
+
 ### `runner(...)`
 
 `runner(...)` declares one agent login. Call it once for each login. Each name is used once.

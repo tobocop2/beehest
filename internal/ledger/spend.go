@@ -82,7 +82,7 @@ const usesFirstFree = 3
 // UsesOf lists the executions of the login that started at since or later and that this process does not run now. An execution with no cost reads 0.
 func (l *Ledger) UsesOf(ctx context.Context, login string, since time.Time) ([]Use, error) {
 	running, args := notIn(usesFirstFree, l.runningIDs())
-	query := `SELECT at, cost FROM spend WHERE call IN (SELECT call FROM spend_login WHERE login = $1) AND at >= $2` + running
+	query := `SELECT at, cost FROM spend WHERE call IN (SELECT call FROM spend_login WHERE login = $1) AND at >= $2` + running //nolint:gosec // G202: running holds only numbered placeholders that notIn builds
 
 	rows, err := l.db.QueryContext(ctx, query, append([]any{login, since.UnixMilli()}, args...)...)
 	if err != nil {
@@ -102,13 +102,10 @@ func scanUses(rows *sql.Rows, login string) ([]Use, error) {
 	)
 
 	for err == nil && rows.Next() {
-		var (
-			at   int64
-			cost sql.NullFloat64
-		)
+		var use Use
 
-		if err = rows.Scan(&at, &cost); err == nil {
-			uses = append(uses, Use{At: time.UnixMilli(at), Cost: cost.Float64})
+		if use, err = scanUse(rows); err == nil {
+			uses = append(uses, use)
 		}
 	}
 
@@ -117,6 +114,18 @@ func scanUses(rows *sql.Rows, login string) ([]Use, error) {
 	}
 
 	return uses, nil
+}
+
+// scanUse reads the current row of the query of UsesOf.
+func scanUse(rows *sql.Rows) (Use, error) {
+	var (
+		at   int64
+		cost sql.NullFloat64
+	)
+
+	err := rows.Scan(&at, &cost)
+
+	return Use{At: time.UnixMilli(at), Cost: cost.Float64}, err
 }
 
 // EndCall sets the session and the cost of the execution id. A cost that is not valid leaves the cost unknown.

@@ -36,12 +36,8 @@ func ReadFallback(v starlark.Value) (Fallback, error) {
 		return Fallback{}, nil
 	}
 
-	fields, err := fallbackFields(dict)
+	fields, err := wholeFallback(dict)
 	if err != nil {
-		return Fallback{}, err
-	}
-
-	if err = checkFallback(fields, true); err != nil {
 		return Fallback{}, err
 	}
 
@@ -64,6 +60,16 @@ func fallbackRule(v starlark.Value) error {
 	}
 
 	return checkFallback(fields, false)
+}
+
+// wholeFallback collects the keys of the fallback dict of a run and refuses a key that is absent or has a bad value.
+func wholeFallback(dict *starlark.Dict) (map[string]starlark.Value, error) {
+	fields, err := fallbackFields(dict)
+	if err != nil {
+		return nil, err
+	}
+
+	return fields, checkFallback(fields, true)
 }
 
 // fallbackFields collects the keys of the fallback dict and refuses a key that is not one of the three.

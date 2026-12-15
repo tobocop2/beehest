@@ -96,6 +96,21 @@ command(run = ["show", str(a.cost_usd)], name = "show")
 	assert.NotContains(t, out.String(), "FAILED")
 }
 
+func TestDryRun_AnAgentWithAFallbackPrintsItBesideItsModel(t *testing.T) {
+	t.Parallel()
+
+	file := dryFile(t, bodyFlow(`agent(model = "paid", prompt = "a.md", name = "a", fallback = {"model": "free-model", "runner": "oc-free", "free": True})
+agent(model = "paid", prompt = "a.md", name = "b")
+`))
+	require.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(file), "a.md"), []byte("hello\n"), 0o600))
+
+	var out bytes.Buffer
+
+	require.NoError(t, DryRun(t.Context(), flowModules(), file, "12", map[string]string{}, &out), out.String())
+	assert.Contains(t, out.String(), `"fallback":"oc-free/free-model"`)
+	assert.Equal(t, 1, strings.Count(out.String(), `"fallback":`), "the call with no fallback records none")
+}
+
 func TestDryRun_ACommandWithASlotClassRunsItsFakeProgram(t *testing.T) {
 	t.Parallel()
 
