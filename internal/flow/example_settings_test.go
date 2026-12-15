@@ -78,6 +78,13 @@ func settingOfStream(t *testing.T, vars map[string]any, stream, key string) stri
 func shownOf(t *testing.T, vars map[string]any, call string) (string, error) {
 	t.Helper()
 
+	return shownOfItem(t, vars, call, testItem)
+}
+
+// shownOfItem is shownOf for a run of the item, so the call can read the item of main as `item`.
+func shownOfItem(t *testing.T, vars map[string]any, call, item string) (string, error) {
+	t.Helper()
+
 	h := newHarness(t)
 	h.facts = func(project string) model.Project { return model.Project{Name: project, Vars: vars} }
 
@@ -90,7 +97,7 @@ func shownOf(t *testing.T, vars map[string]any, call string) (string, error) {
 	file := filepath.Join(t.TempDir(), "workflow.star")
 	require.NoError(t, os.WriteFile(file, []byte(renamed+"\ndef main(item):\n    fail(\"S=%r\" % "+call+")\n"), 0o600)) //nolint:gosec // the copy of the example file goes to a temporary folder of the test
 
-	_, err = h.engine(t).RunFile(testItem, testProject, file, modeOff())
+	_, err = h.engine(t).RunFile(item, testProject, file, modeOff())
 	require.Error(t, err)
 
 	_, shown, found := strings.Cut(err.Error(), "S=")
