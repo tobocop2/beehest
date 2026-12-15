@@ -73,3 +73,22 @@ func TestReadFallback_AValueThatIsNoDictIsRefusedWithItsType(t *testing.T) {
 
 	require.ErrorContains(t, err, "fallback must be a dict, not a string")
 }
+
+func TestReadFallback_ADictWithAnUnknownKeyOrAMissingKeyIsRefusedNamingTheKey(t *testing.T) {
+	t.Parallel()
+
+	withCost := starlark.NewDict(4)
+	for key, value := range map[string]starlark.Value{"model": starlark.String("m"), "runner": starlark.String("oc-free"), "free": starlark.True, "cost": starlark.MakeInt(1)} {
+		require.NoError(t, withCost.SetKey(starlark.String(key), value))
+	}
+
+	noRunner := starlark.NewDict(2)
+	require.NoError(t, noRunner.SetKey(starlark.String("model"), starlark.String("m")))
+	require.NoError(t, noRunner.SetKey(starlark.String("free"), starlark.True))
+
+	_, err := workflow.ReadFallback(withCost)
+	require.ErrorContains(t, err, "fallback.cost is not a key of the fallback")
+
+	_, err = workflow.ReadFallback(noRunner)
+	require.ErrorContains(t, err, "fallback.runner must be a non-blank text")
+}

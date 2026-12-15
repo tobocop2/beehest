@@ -92,3 +92,27 @@ func TestSpend_AFailedReadOfTheCallsOfALoginNamesTheLogin(t *testing.T) {
 
 	require.ErrorContains(t, err, "list the calls of the login oc-1 in the ledger")
 }
+
+func TestSpend_ACallWhoseLoginRowCannotBeWrittenLeavesNoSpendRow(t *testing.T) {
+	t.Parallel()
+
+	held := openLedgerOn(t, config.Database{}, t.TempDir())
+	_, err := held.DB().ExecContext(t.Context(), `INSERT INTO spend_login (call, login) VALUES ('c1', 'oc-9')`)
+	require.NoError(t, err)
+
+	require.ErrorContains(t, held.StartCall(t.Context(), loginCall("c1", "oc-1", epoch)), "record the agent call c1 in the ledger")
+
+	var rows int
+
+	require.NoError(t, held.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM spend WHERE call = 'c1'`).Scan(&rows))
+	assert.Zero(t, rows, "the spend row rolls back with the login row")
+}
+
+func TestSpend_ACallOnAClosedLedgerIsNotRecorded(t *testing.T) {
+	t.Parallel()
+
+	held := openLedgerOn(t, config.Database{}, t.TempDir())
+	require.NoError(t, held.Close())
+
+	require.ErrorContains(t, held.StartCall(t.Context(), loginCall("c1", "oc-1", epoch)), "record the agent call c1 in the ledger")
+}

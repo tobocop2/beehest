@@ -95,6 +95,8 @@ type countedLogins struct {
 	answer   map[string][]Standing
 	asked    map[string]int
 	standErr error
+	// failFor holds the logins whose standing cannot be read, and the error of each.
+	failFor map[string]error
 }
 
 func (l *countedLogins) Pick(context.Context, string, string, []string, bool) (string, error) {
@@ -115,6 +117,10 @@ func (l *countedLogins) Standing(_ context.Context, _, login string) (Standing, 
 
 	if l.standErr != nil {
 		return Standing{}, l.standErr
+	}
+
+	if failure := l.failFor[login]; failure != nil {
+		return Standing{}, failure
 	}
 
 	if len(list) == 0 {
@@ -385,6 +391,20 @@ func TestLoginStep_AFailedStandingReadFailsTheCallAndNamesTheLogin(t *testing.T)
 	require.ErrorContains(t, err, "read the usage of the runner oc-go for item "+testItem)
 	require.ErrorContains(t, err, "usage store gone")
 	assert.Empty(t, reqs)
+}
+
+func TestLoginStep_AFailedStandingReadOfTheFallbackFailsTheCallAndNamesTheFallback(t *testing.T) {
+	t.Parallel()
+
+	logins := &countedLogins{
+		answer:  map[string][]Standing{"oc-go": {{State: StandingSpent, Reset: fallbackStart.Add(time.Hour)}}},
+		failFor: map[string]error{"oc-free": errors.New("free usage store gone")},
+	}
+	reqs, err := runNamedCall(t, logins, fallbackStart, ", "+fallbackArg)
+
+	require.ErrorContains(t, err, "read the usage of the runner oc-free for item "+testItem)
+	require.ErrorContains(t, err, "free usage store gone")
+	assert.Empty(t, reqs, "the call does not run on a runner whose usage is unread")
 }
 
 func TestEarlier_IsTheEarlierResetAndTheOtherWhenOneIsNotKnown(t *testing.T) {

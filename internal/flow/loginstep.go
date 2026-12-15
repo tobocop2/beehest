@@ -69,11 +69,8 @@ func (s *script) poolLogin() (string, error) {
 func (s *script) loginOrFallback(a *agentArgs) (string, error) {
 	for {
 		choice, err := countedStep(s, loginStepName, "", func(ctx context.Context) (loginChoice, error) { return s.chooseOrFallback(ctx, *a) })
-		if err != nil {
-			return "", err
-		}
 
-		if choice.Login != "" {
+		if err == nil && choice.Login != "" {
 			if choice.Fallback {
 				a.model = choice.Model
 			}
@@ -81,7 +78,11 @@ func (s *script) loginOrFallback(a *agentArgs) (string, error) {
 			return choice.Login, nil
 		}
 
-		if err = s.waitForReset(choice.Reset); err != nil {
+		if err == nil {
+			err = s.waitForReset(choice.Reset)
+		}
+
+		if err != nil {
 			return "", err
 		}
 	}

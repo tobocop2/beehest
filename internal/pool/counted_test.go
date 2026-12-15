@@ -130,6 +130,7 @@ func TestSince_IsTheStartOfTheLongestCellThatHoldsNow(t *testing.T) {
 	t.Parallel()
 
 	assert.True(t, pool.Since([]config.CountedWindow{fiveWindow, weekWindow}, cellNow).Equal(epoch), "the week cell holds the 5 hour cell")
+	assert.True(t, pool.Since([]config.CountedWindow{weekWindow, fiveWindow}, cellNow).Equal(epoch), "a later window does not move the start forward")
 	assert.True(t, pool.Since([]config.CountedWindow{fiveWindow}, cellNow).Equal(cellStart))
 	assert.True(t, pool.Since(nil, cellNow).Equal(cellNow), "no window reads nothing before now")
 }

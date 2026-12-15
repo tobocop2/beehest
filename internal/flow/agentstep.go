@@ -140,11 +140,13 @@ func (a *agentArgs) values(raw agentRaw) (err error) {
 		return err
 	}
 
-	if a.record, err = workflow.DataRecord(raw.data); err != nil {
+	if err = a.fallbackOf(raw); err != nil {
 		return err
 	}
 
-	return a.fallbackOf(raw)
+	a.record, err = workflow.DataRecord(raw.data)
+
+	return err
 }
 
 // fallbackOf reads the fallback keyword of an agent call. Its runner must differ from the runner that the call names.

@@ -111,6 +111,16 @@ agent(model = "paid", prompt = "a.md", name = "b")
 	assert.Equal(t, 1, strings.Count(out.String(), `"fallback":`), "the call with no fallback records none")
 }
 
+func TestDryRun_ALoginOfTheDryRunAlwaysStandsAtRoom(t *testing.T) {
+	t.Parallel()
+
+	standing, err := dryLogins{}.Standing(t.Context(), "project", "any-runner")
+
+	require.NoError(t, err)
+	assert.Equal(t, StandingRoom, standing.State, "a dry run never spends a window")
+	assert.True(t, standing.Reset.IsZero())
+}
+
 func TestDryRun_ACommandWithASlotClassRunsItsFakeProgram(t *testing.T) {
 	t.Parallel()
 
