@@ -67,6 +67,6 @@ func TestInstall_BothCallsRunOnOneThread(t *testing.T) {
 		},
 	}
 
-	require.NoError(t, kernel.install())
+	require.NoError(t, kernel.install(unixABI))
 	assert.Equal(t, threads[unix.SYS_PRCTL], threads[unix.SYS_SECCOMP])
 }

@@ -5,16 +5,17 @@
 // so the enforcer says it cannot run and the gate is refused as before. The enforcer limits TCP connect to the port of the proxy and refuses TCP bind.
 // It does not limit UDP, so a command can still send datagrams, for example to a DNS server. TCP is limited by port only, not by address.
 //
+// Landlock's TCP rules see only a plain TCP socket, so at every ABI the helper first installs a seccomp filter that refuses the other stream and packet
+// sockets of the internet families (MPTCP, SCTP, SMC, DCCP), AF_SMC and AF_RDS, io_uring_setup, and every call of another interface than the native one.
 // Unix sockets are closed in one of two ways. From ABI 9 the kernel governs connect to a pathname socket and, with the abstract socket scope, to an
 // abstract socket: the helper handles both, grants no socket, and a socket that the command makes itself stays usable. Below ABI 9 the kernel does not,
-// so the helper first installs a seccomp filter that refuses socket(2) for AF_UNIX (and io_uring_setup, and every call of another interface than the
-// native one). The command then makes no unix socket at all. A machine where that filter cannot load makes Check fail, so the gate is refused
-// and never runs unconfined.
+// so the filter also refuses socket(2) for AF_UNIX, and the command makes no unix socket at all. A machine where the filter cannot load makes Check
+// fail, so the gate is refused and never runs unconfined.
 //
 // A Landlock rule only adds access to a folder, so no rule can close a file inside a folder that the plan grants. A plan with DenyRead patterns instead
 // makes Start look for matching files before the helper starts, and Start refuses when one exists. A file that the command makes later stays open.
 //
-// Check runs a command that does nothing under the whole confinement in a throw-away child: the child loads the filter (below ABI 9) and applies the
+// Check runs a command that does nothing under the whole confinement in a throw-away child: the child loads the filter and applies the
 // Landlock configuration of the kernel, exactly as the helper does for a gate. A kernel or a container that refuses either makes Check fail, so the
 // gate is refused. At run time the helper gives these exit codes before the command runs: 127 for a program that is not found, and 125 for a plan that it cannot
 // read, a plan with no command, a confinement that fails, and an exec that fails (for example EAGAIN or ENOMEM under a process or memory limit). After the exec
@@ -57,7 +58,7 @@ const specFD = 3
 // minABI is the first Landlock ABI that limits TCP connect.
 const minABI = 4
 
-// unixABI is the first Landlock ABI that limits connect to a pathname unix socket. Below it the helper installs a seccomp filter.
+// unixABI is the first Landlock ABI that limits connect to a pathname unix socket. Below it the seccomp filter also refuses unix sockets.
 const unixABI = 9
 
 // helperFailed is the exit code of the helper when it cannot apply the plan. The command then ran no code.
@@ -92,8 +93,8 @@ func ABI() (int, error) { return llsys.LandlockGetABIVersion() }
 // probeLimit is the time that the probe child may run.
 const probeLimit = 30 * time.Second
 
-// Check says whether the kernel runs Landlock at ABI 4 or later, and whether a child can apply the confinement of this kernel: the seccomp filter below
-// ABI 9 and the Landlock rules.
+// Check says whether the kernel runs Landlock at ABI 4 or later, and whether a child can apply the confinement of this kernel: the seccomp filter and
+// the Landlock rules.
 func (e Enforcer) Check() error {
 	abi, err := e.abi()
 	if err != nil {
@@ -277,11 +278,11 @@ func runIfHelper(args []string, specIn uintptr, stderr io.Writer) (int, bool) {
 	return code, true
 }
 
-// system is what the helper asks of the kernel: its Landlock ABI, a filter that refuses unix sockets, a lock on this process with rules, and the replacement
+// system is what the helper asks of the kernel: its Landlock ABI, the socket filter for that ABI, a lock on this process with rules, and the replacement
 // of this process by the command. A test replaces them, because a filter and a lock cannot be undone in a test process and the replacement does not return.
 type system struct {
 	abi      func() (int, error)
-	filter   func() error
+	filter   func(abi int) error
 	restrict func(cfg ll.Config, rules ...ll.Rule) error
 	execve   func(program string, argv, env []string) error
 }
@@ -331,18 +332,15 @@ func readSpec(plan io.ReadCloser) (spec, error) {
 	return s, nil
 }
 
-// confine locks this process. Below ABI 9 the kernel does not govern unix sockets, so a filter that refuses to make one loads first, and a failure stops
-// the command.
+// confine locks this process. The socket filter for the ABI loads first, at every ABI, and a failure stops the command.
 func confine(s spec, sys system) error {
 	abi, err := sys.abi()
 	if err != nil {
 		return fmt.Errorf("read the Landlock ABI: %w", err)
 	}
 
-	if abi < unixABI {
-		if err := sys.filter(); err != nil {
-			return err
-		}
+	if err := sys.filter(abi); err != nil {
+		return err
 	}
 
 	return restrict(s, func(rules ...ll.Rule) error { return sys.restrict(configFor(abi), rules...) })
