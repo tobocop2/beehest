@@ -181,7 +181,18 @@ The provider is the record of what exists, not the exit code of `Down` or `Up`. 
 - The listing covers this host only, not the whole account. The engine reads and reports. It never deletes what the listing finds.
 - A canceled run reads nothing.
 - The reason of `host_teardown` carries the remnants. There is no new output field.
-- The SkyPilot listing is the cluster record of `sky status -r -o json <cluster>`, in any state. It lists no disk: `sky volumes ls` lists network volumes only and has no JSON output, so a boot disk that stays after `sky down` is not seen.
+- The SkyPilot listing is the cluster record of `sky status -r -o json <cluster>`, in any state. It lists no disk. The reason is in the next section.
+
+#### The limit: a boot disk that outlives its cluster
+
+No SkyPilot call lists the boot disk of a cluster that is gone, so the teardown audit cannot see one. After `sky down`, a boot disk that the cloud failed to delete is reported as a host that is gone (an empty listing). This is a documented limit of the audit, not a check that passes. It was measured in the SkyPilot source at SkyPilot 0.12.3.post1 and SkyPilot 0.14.3. The repository pins no SkyPilot version, and the facts below hold per version.
+
+- `sky status -r -o json` is the cluster record. SkyPilot removes the record with the cluster.
+- `sky volumes ls` reads the volumes in the state database of SkyPilot (`global_user_state.get_volumes`): the volumes that `sky volumes apply` or a task made, never a boot disk. It has no JSON output at 0.12.3.post1 and `-o json` at 0.14.3, and it lists volumes only at both. `sky storage ls` lists buckets.
+- SkyPilot launches the boot disk so that the cloud deletes it with the instance. GCP: `autoDelete: true` in the boot disk entry of the launch template. Azure: `delete_option=DELETE` on the OS disk. AWS: the root device mapping names no `DeleteOnTermination`, so the EC2 default for a root volume applies, which is to delete it. `sky launch` has no flag and the config schema has no key for this, so beehest sets nothing and cannot.
+- So a boot disk that outlives `sky down` is a failure of the cloud after the instance is gone. It is not a launch setting.
+
+Beehest does not close the gap. It runs no `gcloud`, `aws` or `az` call, guesses no disk name, and never deletes: `Down` is called once. A per-cloud read would be a second client for each cloud and needs the owner to approve it. The test `TestRemaining_ListsNoBootDisk` pins that `Remaining` returns the cluster record only.
 
 ### The guards
 

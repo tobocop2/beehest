@@ -306,7 +306,7 @@ func (h *Host) skyStatus(ctx context.Context) (string, error) {
 }
 
 // Remaining lists the cluster that SkyPilot still holds under the name of this host, in any state. It reads the answer of the call that Status runs.
-// It lists no boot disk: `sky volumes ls` lists network volumes only and has no JSON output, so a boot disk that outlives its cluster is not seen.
+// It lists no boot disk, because no SkyPilot call does (measured at 0.12.3.post1 and 0.14.3; the minimum SkyPilot version is not pinned): see docs/design/hosts.md, "The limit: a boot disk that outlives its cluster".
 func (h *Host) Remaining(ctx context.Context) ([]model.Remnant, error) {
 	out, err := h.skyStatus(ctx)
 	if err != nil {

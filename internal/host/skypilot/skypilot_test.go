@@ -336,6 +336,36 @@ func TestRemaining_ListsTheClusterOfThisHostInAnyState(t *testing.T) {
 	assert.Empty(t, ssh.Calls)
 }
 
+func TestRemaining_ListsNoBootDisk(t *testing.T) {
+	t.Parallel()
+
+	t.Run("a cluster that is up is one instance remnant and no disk", func(t *testing.T) {
+		t.Parallel()
+
+		h, sky, _ := newHost(t, hostConfig(nil))
+		sky.Plan(`[{"name": "lane-host", "status": "UP", "cluster_name_on_cloud": "lane-host-1a2b", "cloud": "GCP", "region": "us-central1"}]`, "status")
+
+		got, err := h.Remaining(t.Context())
+
+		require.NoError(t, err)
+		assert.Equal(t, []model.Remnant{{Kind: model.RemnantInstance, Name: "lane-host", State: "UP"}}, got, "the cluster record is the only remnant, whatever disk the cloud holds")
+		assert.Equal(t, [][]string{{"status", "-r", "-o", "json", "lane-host"}}, sky.Calls, "no volumes, storage or cloud call is made to find a disk")
+	})
+
+	t.Run("a cluster that SkyPilot no longer lists is nothing, as a boot disk that stayed cannot be seen", func(t *testing.T) {
+		t.Parallel()
+
+		h, sky, _ := newHost(t, hostConfig(nil))
+		sky.Plan(`[]`, "status")
+
+		got, err := h.Remaining(t.Context())
+
+		require.NoError(t, err)
+		assert.Empty(t, got, "the host is reported gone: SkyPilot has no call that lists a boot disk of a gone cluster")
+		assert.Equal(t, [][]string{{"status", "-r", "-o", "json", "lane-host"}}, sky.Calls, "one read only")
+	})
+}
+
 func TestRemaining_AClusterThatSkyPilotDoesNotListIsNothing(t *testing.T) {
 	t.Parallel()
 
