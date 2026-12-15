@@ -157,13 +157,19 @@ func direct() sandbox.Plan {
 	return plan
 }
 
-func expectClosed(t *testing.T, results map[string]string, where string, kinds ...socketKind) {
+// closed reports whether result is a refusal: socket(2) failed, or Landlock refused the bind or connect with EACCES. Any other result, such as
+// connect:ECONNREFUSED, means the packet left the sandbox.
+func closed(result, action string) bool {
+	return strings.HasPrefix(result, "socket:") || result == action+":EACCES"
+}
+
+func expectClosed(t *testing.T, results map[string]string, action, where string, kinds ...socketKind) {
 	t.Helper()
 
 	for _, k := range kinds {
 		result, ok := results[k.name]
 		if assert.True(t, ok, "the command printed no row for %s: %v (%s)", k.name, results, where) {
-			assert.NotEqual(t, opened, result, "a %s socket got past the Landlock rules of the plan (%s)", k.name, where)
+			assert.True(t, closed(result, action), "a %s socket got past the Landlock rules of the plan: %s (%s)", k.name, result, where)
 		}
 	}
 }
@@ -173,7 +179,7 @@ func TestEnforcer_AnMPTCPSocketCannotBindAPortOnAPlanWithNoNetwork(t *testing.T)
 
 	where := host(t)
 	results := confinedSockets(t, noNetwork(), 0, "bind", 0, mptcp())
-	expectClosed(t, results, where, mptcp())
+	expectClosed(t, results, "bind", where, mptcp())
 }
 
 func TestEnforcer_AnMPTCPSocketCannotConnectPastTheProxyOnADirectPlan(t *testing.T) {
@@ -181,15 +187,15 @@ func TestEnforcer_AnMPTCPSocketCannotConnectPastTheProxyOnADirectPlan(t *testing
 
 	where := host(t)
 	results := confinedSockets(t, direct(), listener(t), "connect", listener(t), mptcp())
-	expectClosed(t, results, where, mptcp())
+	expectClosed(t, results, "connect", where, mptcp())
 }
 
 func TestEnforcer_AnSCTPOrSMCSocketCannotBindOrConnectPastThePlan(t *testing.T) {
 	t.Parallel()
 
 	where := host(t)
-	expectClosed(t, confinedSockets(t, noNetwork(), 0, "bind", 0, otherKinds()...), where, otherKinds()...)
-	expectClosed(t, confinedSockets(t, direct(), listener(t), "connect", listener(t), otherKinds()...), where, otherKinds()...)
+	expectClosed(t, confinedSockets(t, noNetwork(), 0, "bind", 0, otherKinds()...), "bind", where, otherKinds()...)
+	expectClosed(t, confinedSockets(t, direct(), listener(t), "connect", listener(t), otherKinds()...), "connect", where, otherKinds()...)
 }
 
 func TestEnforcer_APlainTCPSocketConnectsToTheProxyPortOnlyAndBindsNothing(t *testing.T) {
