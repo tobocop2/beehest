@@ -9,12 +9,6 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 )
 
-// VersionArgs are arguments that a CLI takes from the version From on, such as "2.0.0".
-type VersionArgs struct {
-	From string
-	Args []string
-}
-
 // Profile is the command line and the login variables of one agent CLI. The launch says how the prompt reaches it (Launch.Prompt).
 // ModelFlag is the flag that takes a model name. An empty flag means the CLI has no such option.
 type Profile struct {
@@ -78,9 +72,10 @@ type Profile struct {
 	// Windows are the usage windows that ReadUsage reports, from the shortest to the longest, each with the default cap of a pool. A reading holds these windows only, in this order.
 	// A profile of a CLI that cannot report usage has none. Two agents that declare one name declare one default.
 	Windows []model.WindowSpec
-	// VersionArgs are arguments that only a CLI of the version From or later takes. The runner adds each entry whose From is at or below the version that the
-	// CLI prints, after Args and before the model. A profile with VersionArgs sets the supported range, so the version is always read.
-	VersionArgs []VersionArgs
+	// Server is the server of its own that a CLI of the version Server.From or later runs each step through. The runner picks a free loopback port, starts the
+	// server on it under the enforcer of the step, adds the arguments of Attach after Args and before the model, and stops the server after the run. A
+	// confined run first learns the provider host of its model from the server (Server.Models). A profile with a Server sets the supported range, so the version is always read.
+	Server Server
 	// SkillLine returns the line that makes the CLI load the skill of the given name before the first turn of the model, when it is the first line of the prompt.
 	// A nil SkillLine means the CLI has no such line, so a step with the skill keyword does not start on it.
 	SkillLine func(name string) string

@@ -1,0 +1,473 @@
+package agent_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/agent/claude"
+	"github.com/tobocop2/beehest/internal/exectest"
+	"github.com/tobocop2/beehest/internal/sandbox"
+)
+
+// serveArg makes the test binary act as the server of the fake CLI: "<serveArg> <port> <mode> <folder>" runs serve.
+const serveArg = "--fake-cli-serve"
+
+// listenText comes before the URL in the line that the fake server prints once it listens.
+const listenText = "server listening on "
+
+// takenExit is the exit code of a fake server that cannot bind its port.
+const takenExit = 4
+
+// TestMain lets the test binary act as the server of the fake CLI.
+func TestMain(m *testing.M) {
+	if len(os.Args) > 4 && os.Args[1] == serveArg {
+		os.Exit(serve(os.Args[2], os.Args[3], os.Args[4]))
+	}
+
+	m.Run()
+}
+
+// serve is the fake server on the loopback port in the mode, with its files in the folder. It listens, writes the file announced, prints the listen line of
+// OpenCode 2.x, and accepts and closes connections until it is killed. Mode "late" prints the line one second after it listens, "slow" listens after two
+// seconds, and "foreign" fails as a server whose port another process took (failTaken). It returns its exit code.
+func serve(port, mode, folder string) int {
+	if mode == "foreign" {
+		return failTaken(port, folder)
+	}
+
+	if mode == "slow" {
+		time.Sleep(2 * time.Second)
+	}
+
+	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:"+port)
+	if err != nil {
+		return taken(port)
+	}
+
+	if mode == "late" {
+		time.Sleep(time.Second)
+	}
+
+	_ = os.WriteFile(filepath.Join(folder, "announced"), nil, 0o600) //nolint:errcheck,gosec // G703: a fake server writes into the temporary folder of the test that started it
+
+	_, _ = fmt.Fprintln(os.Stdout, listenText+"http://127.0.0.1:"+port)
+
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			return 0
+		}
+
+		_ = conn.Close()
+	}
+}
+
+// failTaken writes the port to the file port, waits for the file foreignup that holdForeign writes once it holds the port, and fails as a server whose
+// port is taken: OpenCode exits with no listen line while the port takes connects.
+func failTaken(port, folder string) int {
+	_ = os.WriteFile(filepath.Join(folder, "port"), []byte(port), 0o600) //nolint:errcheck,gosec // G703: a fake server writes into the temporary folder of the test that started it
+
+	for range 100 {
+		if _, err := os.Stat(filepath.Join(folder, "foreignup")); err == nil { //nolint:gosec // G703: a fake server reads the temporary folder of the test that started it
+			break
+		}
+
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	time.Sleep(500 * time.Millisecond)
+
+	return taken(port)
+}
+
+// taken prints the error of a server whose port is taken and returns takenExit.
+func taken(port string) int {
+	_, _ = fmt.Fprintln(os.Stderr, "Failed to start server on port "+port)
+
+	return takenExit
+}
+
+// servedScript is a fake CLI with a server. "serve <port>" starts the server of the test binary in the mode of the file mode (serve), or exits 4 when the
+// file serverexit is beside the script. "models <url>" prints the file models and exits with the code in the file modelsexit, 0 when it is missing. Any
+// other call is the step: it writes the file early when its server has not announced, records its arguments and its environment, and writes the file
+// reached when a connect to the port of its --server URL succeeds.
+const servedScript = `#!/bin/bash
+here=$(dirname "$0")
+case "$1" in
+serve)
+  if [ -e "$here/serverexit" ]; then echo "the server failed" >&2; exit 4; fi
+  exec "$(cat "$here/server")" ` + serveArg + ` "$2" "$(cat "$here/mode" 2>/dev/null)" "$here" ;;
+models)
+  echo "$*" >> "$here/asks"
+  cat "$here/models"
+  exit "$(cat "$here/modelsexit" 2>/dev/null || echo 0)" ;;
+esac
+if [ ! -e "$here/announced" ]; then : > "$here/early"; fi
+echo "$*" > "$here/args"
+env > "$here/env"
+port=$(echo "$*" | sed -n 's/.*--server http:\/\/127\.0\.0\.1:\([0-9]*\).*/\1/p')
+if [ -n "$port" ] && (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then : > "$here/reached"; fi
+cat > /dev/null
+`
+
+// served is an adapter whose CLI runs each step through a server of its own from version 2.0.0.
+type served struct{ agent.Adapter }
+
+func (a served) Profile() agent.Profile {
+	profile := a.Adapter.Profile()
+	profile.SupportedFrom, profile.SupportedBefore = "2.0.0", "3.0.0"
+	profile.Server = agent.Server{
+		From:      "2.0.0",
+		Password:  "FAKE_PASSWORD",
+		Serve:     func(port int) []string { return []string{"serve", strconv.Itoa(port)} },
+		Attach:    func(url string) []string { return []string{"--server", url} },
+		Models:    func(url string) []string { return []string{"models", url} },
+		BaseURL:   modelBase,
+		Listening: listenURL,
+	}
+
+	return profile
+}
+
+// listenURL reads the URL that follows listenText in the line.
+func listenURL(line string) (string, bool) {
+	_, address, found := strings.Cut(line, listenText)
+
+	return strings.TrimSpace(address), found
+}
+
+// modelBase reads the base URL of the model from the line "<model> <base URL>" of the models answer.
+func modelBase(printed, model string) (string, error) {
+	for line := range strings.Lines(printed) {
+		if base, ok := strings.CutPrefix(strings.TrimSpace(line), model+" "); ok {
+			return base, nil
+		}
+	}
+
+	return "", fmt.Errorf("the CLI names no provider host for the model %s, %w", model, agent.ErrModelNotNamed)
+}
+
+// withServer turns the fixture into a run of the served fake CLI and writes the files beside the script.
+func withServer(t *testing.T, f *fixture, files map[string]string) {
+	t.Helper()
+
+	self, err := os.Executable()
+	require.NoError(t, err)
+	require.NoError(t, exectest.Write(filepath.Join(f.records, "claude"), servedScript))
+	require.NoError(t, os.WriteFile(filepath.Join(f.records, "server"), []byte(self), 0o600))
+
+	for name, text := range files {
+		require.NoError(t, os.WriteFile(filepath.Join(f.records, name), []byte(text), 0o600))
+	}
+
+	f.spec.Adapter = served{f.spec.Adapter}
+}
+
+// serverURL matches the URL of the server that the step attaches to.
+var serverURL = regexp.MustCompile(`--server http://127\.0\.0\.1:(\d+)`)
+
+// attachedPort returns the port of the server that the step named in its arguments.
+func attachedPort(t *testing.T, f *fixture) int {
+	t.Helper()
+
+	found := serverURL.FindStringSubmatch(record(t, f.records, "args"))
+	require.NotNil(t, found, "the step attaches to its server")
+
+	port, err := strconv.Atoi(found[1])
+	require.NoError(t, err)
+
+	return port
+}
+
+// refusingStarts is an enforcer that refuses each start whose arguments refuse names, and starts any other as startingEnforcer does.
+type refusingStarts struct {
+	*startingEnforcer
+	refuse func(argv []string) bool
+}
+
+func (e refusingStarts) Start(ctx context.Context, plan sandbox.Plan, port int, cmd sandbox.Command) (*exec.Cmd, error) {
+	if e.refuse(cmd.Argv) {
+		return nil, errors.New("the enforcer refused the start")
+	}
+
+	return e.startingEnforcer.Start(ctx, plan, port, cmd)
+}
+
+// isServe reports whether the arguments start the server of the fake CLI.
+func isServe(argv []string) bool { return len(argv) > 1 && argv[1] == "serve" }
+
+// isStep reports whether the arguments start the step, which attaches to the server.
+func isStep(argv []string) bool { return slices.Contains(argv, "--server") }
+
+// serverPorts returns the port of each server that the enforcer started, in order.
+func serverPorts(e *startingEnforcer) []int {
+	var ports []int
+
+	for _, call := range e.calls {
+		if port, err := strconv.Atoi(call.Argv[len(call.Argv)-1]); err == nil && isServe(call.Argv) {
+			ports = append(ports, port)
+		}
+	}
+
+	return ports
+}
+
+func TestRunner_AServedCliRunsTheStepThroughItsServerAndStopsTheServerAfterTheRun(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f := newFixture(t, "claude", claude.Name, "")
+	withServer(t, f, nil)
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assert.Zero(t, got.ExitCode, got.Stderr)
+	assert.FileExists(t, filepath.Join(f.records, "reached"), "the server listens on the port of the step while the step runs")
+	assert.Regexp(t, `(?m)^FAKE_PASSWORD=\S+$`, record(t, f.records, "env"), "the step gets the password of its server")
+	assert.False(t, listening(t, attachedPort(t, f)), "the server of the run stops when the run ends")
+}
+
+func TestRunner_AServerThatExitsBeforeItListensEndsTheRunWithItsExitCodeAndTheStepDoesNotStart(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f := newFixture(t, "claude", claude.Name, "")
+	withServer(t, f, map[string]string{"serverexit": ""})
+
+	var pids []int
+
+	f.spec.OnStart = func(pid int) { pids = append(pids, pid) }
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	assert.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assert.Empty(t, pids, "OnStart gets no pid: the step never ran, and the server has ended")
+	assert.Equal(t, 4, got.ExitCode, "the run ends with the exit code of the server")
+	assert.Contains(t, got.Stderr, "the server failed", "the output of the server reaches the run")
+	assert.NoFileExists(t, filepath.Join(f.records, "args"), "the step never ran")
+}
+
+func TestRunner_AConfinedServedStepGetsTheLoopbackPortsOfItsServerAndOfTheProviderThatTheServerNames(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, enforcer := confined(t, "")
+	f.spec.Model = "p/m"
+	withServer(t, f, map[string]string{"models": "other/m http://127.0.0.1:7777\np/m http://127.0.0.1:9999/v1\n"})
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assert.Contains(t, record(t, f.records, "asks"), "models http://127.0.0.1:", "the runner asks a server of the CLI for the models")
+
+	ports := serverPorts(enforcer)
+	require.Len(t, ports, 2, "one server answers the models and one serves the step")
+	assert.Equal(t, ports[1], attachedPort(t, f), "the step attaches to the second server")
+	assert.FileExists(t, filepath.Join(f.records, "reached"), "which listens while the step runs")
+	assert.Contains(t, enforcer.plan.Loopback, 9999, "the loopback port of the provider of the model joins the plan of the step")
+	assert.Contains(t, enforcer.plan.Loopback, ports[1], "and the port of its server")
+	assert.NotContains(t, enforcer.plan.Loopback, 7777, "the provider of another model does not")
+	assert.Equal(t, "login", enforcer.seeded, "the confined step gets the seeded login")
+}
+
+// isAsk reports whether the arguments ask a server of the fake CLI for its models.
+func isAsk(argv []string) bool { return slices.Contains(argv, "models") }
+
+// plansOf returns the plan of each start whose arguments match, in order.
+func plansOf(e *startingEnforcer, match func(argv []string) bool) []sandbox.Plan {
+	var plans []sandbox.Plan
+
+	for i, call := range e.calls {
+		if match(call.Argv) {
+			plans = append(plans, e.plans[i])
+		}
+	}
+
+	return plans
+}
+
+// servedWithModel runs a confined step of the served fake CLI whose model has a provider on the loopback port 9999, and returns the enforcer and the ports of its two servers.
+func servedWithModel(t *testing.T) (*startingEnforcer, []int) {
+	t.Helper()
+
+	f, enforcer := confined(t, "")
+	f.spec.Model = "p/m"
+	withServer(t, f, map[string]string{"models": "p/m http://127.0.0.1:9999/v1\n"})
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+
+	ports := serverPorts(enforcer)
+	require.Len(t, ports, 2, "one server answers the models and one serves the step")
+
+	return enforcer, ports
+}
+
+func TestServed_OnlyTheServerPortIsBound(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	enforcer, ports := servedWithModel(t)
+
+	servers := plansOf(enforcer, isServe)
+	require.Len(t, servers, 2)
+	assert.Equal(t, ports[1], servers[1].Listen, "the server of the step binds its own port")
+	assert.Equal(t, []int{9999}, servers[1].Loopback, "and the port of the provider gets connect only")
+
+	for _, plan := range plansOf(enforcer, func(argv []string) bool { return !isServe(argv) }) {
+		assert.Zero(t, plan.Listen, "a start that is no server binds no port")
+	}
+
+	assert.Equal(t, []int{9999, ports[1]}, enforcer.plan.Loopback, "the step connects to the provider and to its server")
+}
+
+func TestRunner_TheModelsAskAndItsServerGetThePortOfTheAskInTheirPlans(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	enforcer, ports := servedWithModel(t)
+
+	server := plansOf(enforcer, isServe)[0]
+	assert.Equal(t, ports[0], server.Listen, "the server that answers the models binds the port of the ask")
+	assert.Empty(t, server.Loopback, "and connects to no other loopback port")
+
+	asks := plansOf(enforcer, isAsk)
+	require.NotEmpty(t, asks, "the runner asks the server for the models")
+	assert.Equal(t, []int{ports[0]}, asks[0].Loopback, "the ask connects to the port of its server")
+	assert.False(t, asks[0].Network, "and has no network")
+}
+
+func TestRunner_AConfinedServedStepWhoseModelsAskFailsDoesNotStart(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, _ := confined(t, "")
+	f.spec.Model = "p/m"
+	withServer(t, f, map[string]string{"models": "", "modelsexit": "3"})
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
+	assert.Contains(t, got.Note, "ask the server of the CLI for the models: exit status 3")
+	assert.NoFileExists(t, filepath.Join(f.records, "args"), "the step never ran")
+}
+
+func TestRunner_AConfinedServedStepWhoseModelsServerExitsBeforeItListensEndsWithItsExitCode(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, _ := confined(t, "")
+	f.spec.Model = "p/m"
+	withServer(t, f, map[string]string{"serverexit": ""})
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	assert.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assert.Equal(t, 4, got.ExitCode, "the run ends with the exit code of the server that should answer the models")
+	assert.NoFileExists(t, filepath.Join(f.records, "asks"), "no models ask ran")
+	assert.NoFileExists(t, filepath.Join(f.records, "args"), "the step never ran")
+}
+
+func TestRunner_AConfinedServedStepThatTheEnforcerRefusesDoesNotStartAndItsServerStops(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, enforcer := confined(t, "")
+	withServer(t, f, nil)
+	f.spec.Enforcer = refusingStarts{enforcer, isStep}
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
+	assert.Contains(t, got.Note, "the enforcer refused the start")
+	assert.NoFileExists(t, filepath.Join(f.records, "asks"), "a step that names no model asks for no models")
+
+	ports := serverPorts(enforcer)
+	require.Len(t, ports, 1, "the server of the step started")
+	assert.False(t, listening(t, ports[0]), "and stops when the step cannot start")
+}
+
+func TestRunner_AConfinedServedStepWhoseServerTheEnforcerRefusesDoesNotStart(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, enforcer := confined(t, "")
+	withServer(t, f, nil)
+	f.spec.Enforcer = refusingStarts{enforcer, isServe}
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
+	assert.Contains(t, got.Note, "the enforcer refused the start")
+	assert.NoFileExists(t, filepath.Join(f.records, "args"), "the step never ran")
+}
+
+// holdForeign listens on the port that the fake server writes to the file port, as another process that took the port would, and then writes foreignup.
+func holdForeign(t *testing.T, folder string) {
+	t.Helper()
+
+	go func() {
+		for range 200 {
+			raw, err := os.ReadFile(filepath.Join(folder, "port")) //nolint:gosec // G304: a file of the temporary folder of the test
+			if port, convErr := strconv.Atoi(string(raw)); err == nil && convErr == nil {
+				hold(t, folder, port)
+
+				return
+			}
+
+			time.Sleep(25 * time.Millisecond)
+		}
+	}()
+}
+
+// hold listens on the loopback port until the test ends, accepts and closes each connection, and writes the file foreignup.
+func hold(t *testing.T, folder string, port int) {
+	t.Helper()
+
+	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:"+strconv.Itoa(port))
+	if err != nil {
+		return
+	}
+
+	t.Cleanup(func() { _ = ln.Close() })
+
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+
+			_ = conn.Close()
+		}
+	}()
+
+	_ = os.WriteFile(filepath.Join(folder, "foreignup"), nil, 0o600) //nolint:errcheck // the test checks the file
+}
+
+func TestRunner_AForeignListenerOnTheServerPortIsNeverTakenForTheServerOfTheRun(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f := newFixture(t, "claude", claude.Name, "")
+	withServer(t, f, map[string]string{"mode": "foreign"})
+	holdForeign(t, f.records)
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	require.FileExists(t, filepath.Join(f.records, "foreignup"), "control: the foreign listener held the port while the server of the run started")
+	assert.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assert.Equal(t, takenExit, got.ExitCode, "the run ends with the exit code of its own server, which never listened")
+	assert.Contains(t, got.Stderr, "Failed to start server on port", "the error line of the server reaches the run")
+	assert.NoFileExists(t, filepath.Join(f.records, "args"), "the step never ran against the listener of another process")
+}
+
+func TestRunner_TheStepStartsOnlyAfterItsServerAnnouncesThatItListens(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f := newFixture(t, "claude", claude.Name, "")
+	withServer(t, f, map[string]string{"mode": "late"})
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assert.Zero(t, got.ExitCode, got.Stderr)
+	assert.FileExists(t, filepath.Join(f.records, "reached"), "the step reaches its server")
+	assert.NoFileExists(t, filepath.Join(f.records, "early"), "the step starts after the server printed its listen line, not at the first connect")
+}
+
+func TestRunner_AServerThatIsSlowToListenIsAwaitedAndTheStepReachesIt(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f := newFixture(t, "claude", claude.Name, "")
+	withServer(t, f, map[string]string{"mode": "slow"})
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assert.Zero(t, got.ExitCode, got.Stderr)
+	assert.FileExists(t, filepath.Join(f.records, "reached"), "the step reaches its server after the wait")
+	assert.NoFileExists(t, filepath.Join(f.records, "early"), "the step does not start before the server listens")
+}

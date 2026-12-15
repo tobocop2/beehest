@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -127,7 +128,7 @@ func TestTranscriptPath_NamesOneFileForEachSessionThatNoFileHolds(t *testing.T) 
 
 // answersVersion is the script lines of a fake opencode that prints version for --version and exits.
 func answersVersion(version string) string {
-	return "if [ \"$1\" = \"--version\" ]; then echo " + version + "; exit 0; fi\n"
+	return "if [ \"$1\" = \"--version\" ]; then echo " + version + "; exit 0; fi\n" + servesWithTheTestBinary()
 }
 
 // fakeEcho prints the arguments and then replays a fixture.
@@ -170,7 +171,62 @@ func TestRun_AResumeOn2_2_5RunsWithAPrivateServerAndNamesTheSession(t *testing.T
 	result := scriptedRun(t, script, func(s *agent.Spec) { s.Resume = "ses_1"; s.Model = "p/m" })
 
 	assert.Equal(t, agent.OutcomeExited, result.Outcome, result.Note)
-	assert.Contains(t, result.Stderr, "args=run --format json --standalone --model p/m --session ses_1\n")
+	assert.Regexp(t, `args=run --format json --server http://127\.0\.0\.1:\d+ --model p/m --session ses_1\n`, result.Stderr)
+}
+
+func TestLaunch_ATwoXStepStartsServeOnAPickedPortAndRunsWithServer(t *testing.T) {
+	t.Parallel()
+
+	script := "#!/bin/sh\n" + answersVersion("2.5.1") + "echo \"args=$*\" >&2\n" +
+		"url=$(echo \"$*\" | sed -n 's/.*--server \\([^ ]*\\).*/\\1/p')\n" +
+		"curl -fsS -u \"opencode:$OPENCODE_PASSWORD\" \"$url\" > /dev/null && echo reached >&2\ncat > /dev/null\ncat '" + absolute(t, "testdata/ok-2x.jsonl") + "'\n"
+	result := scriptedRun(t, script, func(*agent.Spec) {})
+
+	assert.Equal(t, agent.OutcomeExited, result.Outcome, result.Note)
+	assert.Regexp(t, `args=run --format json --server http://127\.0\.0\.1:\d+\n`, result.Stderr)
+	assert.Contains(t, result.Stderr, "reached\n", "the server that the runner started listens on the port that the step names")
+}
+
+func TestLaunch_TheStepReachesItsServerWithThePasswordOfTheRunAndNotWithout(t *testing.T) {
+	t.Parallel()
+
+	script := "#!/bin/sh\n" + answersVersion("2.5.1") +
+		"url=$(echo \"$*\" | sed -n 's/.*--server \\([^ ]*\\).*/\\1/p')\n" +
+		"echo \"password=$OPENCODE_PASSWORD.\" >&2\n" +
+		"curl -fsS -u \"opencode:$OPENCODE_PASSWORD\" \"$url\" > /dev/null && echo with-password-reached >&2\n" +
+		"curl -fsS \"$url\" > /dev/null || echo without-password-refused >&2\n" +
+		"cat > /dev/null\ncat '" + absolute(t, "testdata/ok-2x.jsonl") + "'\n"
+	first := scriptedRun(t, script, func(*agent.Spec) {})
+	second := scriptedRun(t, script, func(*agent.Spec) {})
+
+	assert.Equal(t, agent.OutcomeExited, first.Outcome, first.Note)
+	assert.Contains(t, first.Stderr, "with-password-reached\n", "the server and the step get the same password")
+	assert.Contains(t, first.Stderr, "without-password-refused\n", "a client with no password gets no answer")
+	assert.Contains(t, second.Stderr, "with-password-reached\n")
+
+	password := regexp.MustCompile(`password=([^.\n]*)\.\n`)
+	one, two := password.FindStringSubmatch(first.Stderr), password.FindStringSubmatch(second.Stderr)
+	require.Len(t, one, 2, first.Stderr)
+	require.Len(t, two, 2, second.Stderr)
+	assert.NotEmpty(t, one[1], "the step has a password")
+	assert.NotEqual(t, one[1], two[1], "each run gets a password of its own")
+}
+
+func TestLaunch_AServerThatFailsToStartFailsTheStepWithItsErrorLine(t *testing.T) {
+	t.Parallel()
+
+	script := "#!/bin/sh\n" + "if [ \"$1\" = \"--version\" ]; then echo 2.5.1; exit 0; fi\n" +
+		"if [ \"$1\" = serve ]; then echo '{\"type\":\"error\",\"error\":{\"type\":\"unknown\",\"message\":\"Failed to start server on port '\"$3\"'\"}}'; exit 1; fi\n" +
+		"echo ran-the-step >&2\n"
+
+	var out bytes.Buffer
+
+	result := scriptedRun(t, script, func(s *agent.Spec) { s.Log = &out })
+
+	assert.Equal(t, agent.OutcomeExited, result.Outcome, result.Note)
+	assert.Equal(t, 1, result.ExitCode, "the run ends with the exit code of the server")
+	assert.Contains(t, out.String(), `"message":"Failed to start server on port `, "the error line of the server reaches the output of the run")
+	assert.NotContains(t, result.Stderr, "ran-the-step", "the step does not start without its server")
 }
 
 func TestRun_ARunOnVersionsFrom2_0_0OnUsesAPrivateServerAndOlderRunsDoNot(t *testing.T) {
@@ -187,7 +243,7 @@ func TestRun_ARunOnVersionsFrom2_0_0OnUsesAPrivateServerAndOlderRunsDoNot(t *tes
 			result := scriptedRun(t, script, func(*agent.Spec) {})
 
 			assert.Equal(t, agent.OutcomeExited, result.Outcome, result.Note)
-			assert.Equal(t, tc.private, strings.Contains(result.Stderr, "args=run --format json --standalone"), result.Stderr)
+			assert.Equal(t, tc.private, strings.Contains(result.Stderr, "args=run --format json --server http://127.0.0.1:"), result.Stderr)
 			assert.Equal(t, !tc.private, strings.Contains(result.Stderr, "args=run --format json\n"), result.Stderr)
 		})
 	}

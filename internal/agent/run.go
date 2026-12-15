@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -366,21 +367,79 @@ func launchRun(ctx context.Context, spec Spec, p Profile, runDir string, clock t
 		return Result{Outcome: OutcomeNotStarted, Note: problem}
 	}
 
-	env := envFor(spec, p, launch.Env, loginOf(spec, p))
-
-	problem, printed := versionProblem(ctx, spec, p, words, env, versionReader(version, spec, p, words[0], runDir))
-	if problem != "" {
-		return Result{Outcome: OutcomeNotStarted, Note: problem}
-	}
-
-	cmd, problem := commandOf(ctx, spec, launch, runDir, words, argsOf(spec, p, launch, versionArgs(p, printed)), env)
+	cmd, s, problem := commandAndServer(ctx, spec, p, launch, runDir, words, version, &net.ListenConfig{})
 	if problem != "" {
 		return Result{Outcome: OutcomeNotStarted, Note: problem}
 	}
 
 	note := beforeStart(ctx, spec, clock.total)
 
-	return runCommand(ctx, spec, cmd, startOf(spec, p, cmd, runDir), clock.idle).AddNote(note)
+	return runCommand(ctx, spec, cmd, starterOf(spec, p, cmd, runDir, s), clock.idle).AddNote(note)
+}
+
+// commandAndServer reads the version of the CLI, picks the port of its server when the version runs with one, and returns the command of the run with that server.
+// lc opens the listeners that pick the ports. It returns why the run cannot start, or "".
+func commandAndServer(ctx context.Context, spec Spec, p Profile, launch Launch, runDir string, words []string, version versionOf, lc *net.ListenConfig) (*exec.Cmd, serving, string) {
+	env := envFor(spec, p, launch.Env, loginOf(spec, p))
+
+	problem, printed := versionProblem(ctx, spec, p, words, env, versionReader(version, spec, p, words[0], runDir))
+	if problem != "" {
+		return nil, serving{}, problem
+	}
+
+	s, problem := serverPort(ctx, p, printed, words, lc)
+	if problem != "" {
+		return nil, serving{}, problem
+	}
+
+	cmd, problem := commandOf(ctx, spec, launch, runDir, words, argsOf(spec, p, launch, attachArgs(s.server, s.port)), withPassword(env, s))
+
+	return cmd, s, problem
+}
+
+// serverPort returns the server of the run with the words that start the CLI and the loopback port that the server listens on, or a zero port when the version
+// of the CLI runs with no server. lc opens the listeners that pick the ports. It returns why no port could be picked, or "".
+func serverPort(ctx context.Context, p Profile, printed string, words []string, lc *net.ListenConfig) (serving, string) {
+	server, served := servedBy(p, printed)
+	if !served {
+		return serving{}, ""
+	}
+
+	port, err := freePort(ctx, lc)
+	if err != nil {
+		return serving{}, err.Error()
+	}
+
+	return serving{server: server, words: words, port: port, lc: lc}, ""
+}
+
+// attachArgs returns the arguments that run the step through the server on port, or none when the run has no server.
+func attachArgs(server Server, port int) []string {
+	if port == 0 {
+		return nil
+	}
+
+	return server.Attach(loopbackURL(port))
+}
+
+// starterOf returns the starter of the run: startOf, or for a run with a server (a port in s) the starter that starts the server first.
+func starterOf(spec Spec, p Profile, cmd *exec.Cmd, runDir string, s serving) starter {
+	if s.port == 0 {
+		return startOf(spec, p, cmd, runDir)
+	}
+
+	s.c, s.confined = confinedBy(spec, p, cmd.Path, runDir)
+	s.c.scope, s.model = spec.Scope, spec.Model
+
+	if s.confined {
+		s.temp, s.root = spec.Sandbox.Temp, runDir
+	}
+
+	if s.confined && p.Confine {
+		s.c.login = loginFill{folder: loginFolder(spec), shared: spec.ConfigFolder, seed: p.Seed}
+	}
+
+	return s.start
 }
 
 // launchWords returns the launch of the run and the words that start the CLI. It finds the programs first, then writes the files of the launch into runDir.
@@ -471,7 +530,8 @@ func runCommand(ctx context.Context, spec Spec, cmd *exec.Cmd, start starter, id
 	idle.start()
 
 	child, stop, runErr := start(ctx, cmd, idle.watch(stdout), idle.watch(stderr))
-	if runErr == nil {
+	// A child that has ended already is a server of the run that exited before it listened: the run ends with its exit code.
+	if runErr == nil && child.ProcessState == nil {
 		runErr = waitFor(child, spec.OnStart)
 	}
 

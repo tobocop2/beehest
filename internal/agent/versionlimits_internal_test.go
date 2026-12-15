@@ -6,34 +6,31 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func TestVersionArgs_AddsTheEntriesThatTheVersionReaches(t *testing.T) {
+func TestServedBy_AVersionAtOrAboveTheServerRunsThroughIt(t *testing.T) {
 	t.Parallel()
 
-	profile := Profile{VersionArgs: []VersionArgs{
-		{From: "2.0.0", Args: []string{"--two"}},
-		{From: "3.1.0", Args: []string{"--three", "--more"}},
-	}}
+	profile := Profile{Server: Server{From: "2.0.0"}}
 
 	cases := []struct {
 		name, out string
-		want      []string
+		want      bool
 	}{
-		{"below every entry", "cli 1.99.99", nil},
-		{"at the first entry", "cli 2.0.0", []string{"--two"}},
-		{"between the entries", "cli 3.0.9", []string{"--two"}},
-		{"at the second entry", "cli 3.1.0", []string{"--two", "--three", "--more"}},
-		{"above both", "cli v4.0.0", []string{"--two", "--three", "--more"}},
-		{"a text with no number", "next", nil},
-		{"an empty text", "", nil},
+		{"below the server", "cli 1.99.99", false},
+		{"at the server", "cli 2.0.0", true},
+		{"above it", "cli v4.0.0", true},
+		{"a text with no number", "next", false},
+		{"an empty text", "", false},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tc.want, versionArgs(profile, tc.out))
+			_, got := servedBy(profile, tc.out)
+			assert.Equal(t, tc.want, got)
 		})
 	}
 
-	assert.Nil(t, versionArgs(Profile{}, "cli 2.0.0"), "a profile with no entries adds nothing")
+	_, got := servedBy(Profile{}, "cli 2.0.0")
+	assert.False(t, got, "a profile with no server runs none")
 }

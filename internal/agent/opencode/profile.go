@@ -18,8 +18,8 @@ const pinnedVersion = "1.19.5"
 // firstUnsupported is the first OpenCode version that the adapter refuses: the 3.x line has no recording in testdata.
 const firstUnsupported = "3.0.0"
 
-// privateServerFrom is the first OpenCode version that runs through a shared background service unless told otherwise. The flag --standalone gives the run
-// its own server, so the environment of the run (the login folder) is the one that applies.
+// privateServerFrom is the first OpenCode version that runs through a shared background service unless told otherwise. The runner starts a server of the run
+// itself (Server), so the environment of the run (the login folder) is the one that applies.
 const privateServerFrom = "2.0.0"
 
 // stallNote names the likely cause of a run that printed nothing until its limit. With --format json, OpenCode prints no error for a model over its usage quota and retries.
@@ -55,7 +55,7 @@ func (Adapter) Profile() agent.Profile {
 		Confine:     true,
 		Seed:        []string{"opencode/auth.json", "opencode/opencode.json"},
 
-		VersionArgs:     []agent.VersionArgs{{From: privateServerFrom, Args: []string{"--standalone"}}},
+		Server:          server(),
 		SupportedFrom:   pinnedVersion,
 		SupportedBefore: firstUnsupported,
 		DefaultTimeout:  time.Hour,
