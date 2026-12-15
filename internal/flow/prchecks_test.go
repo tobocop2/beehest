@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.starlark.net/starlark"
 
+	"github.com/tobocop2/beehest/internal/merge"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -422,10 +423,19 @@ func TestPRChecks_TheFoldAgreesWithTheOracleTableOnEveryGeneratedRow(t *testing.
 
 	for _, row := range rows {
 		pull, required := foldInput(row)
-		got := foldChecks(pull, required, false)
+
+		// The builtin folds the checks that the engine did not post, so the oracle row counts only those.
+		counted := make([]model.Check, 0, len(pull.Rows))
+		for _, check := range pull.Rows {
+			if !pull.postedByEngine(check) {
+				counted = append(counted, check)
+			}
+		}
+
+		tally, state := merge.FoldChecks(counted, required, pull.Moved)
 
 		want := []string{row.state, row.passed, row.failed, row.pending, row.skipped, row.miss}
-		have := []string{got.State, strconv.Itoa(got.Passed), strconv.Itoa(got.Failed), strconv.Itoa(got.Pending), strconv.Itoa(got.Skipped), strconv.Itoa(len(got.Missing))}
+		have := []string{string(state), strconv.Itoa(tally.Passed), strconv.Itoa(len(tally.Failed)), strconv.Itoa(len(tally.Pending)), strconv.Itoa(len(tally.Skipped)), strconv.Itoa(len(tally.Missing))}
 		require.Equal(t, want, have, "row %s: %+v", row.line, row)
 	}
 }
@@ -437,7 +447,7 @@ func TestFoldChecks_ANameRequiredTwiceIsMissingOnceAndAnUnknownBucketIsAFailure(
 
 	assert.Equal(t, []string{"b"}, got.Missing)
 	assert.Equal(t, 1, got.Failed, "a bucket that no case names never reads as a pass")
-	assert.Equal(t, checksFailure, got.State)
+	assert.Equal(t, string(merge.StateFailure), got.State)
 }
 
 func TestPRChecks_ARequireThatOnlyTheRunCanTellIsWrongIsRefusedBeforeAnyRead(t *testing.T) {
