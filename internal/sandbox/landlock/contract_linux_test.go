@@ -12,10 +12,15 @@ import (
 	"github.com/tobocop2/beehest/internal/sandbox/landlock"
 )
 
-// TestMain lets the test binary act as the Landlock helper, as beehest does in main.
+// TestMain lets the test binary act as the Landlock helper, as beehest does in main, and as the network probe of the loopback test.
 func TestMain(m *testing.M) {
 	if code, helper := landlock.RunHelper(os.Args, os.Stderr); helper {
 		os.Exit(code)
+	}
+
+	if len(os.Args) > 1 && os.Args[1] == contract.ProbeArg {
+		contract.Probe(os.Args[2:], os.Stdout, moreVerbs)
+		os.Exit(0)
 	}
 
 	os.Exit(m.Run())

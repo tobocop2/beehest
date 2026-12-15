@@ -88,6 +88,7 @@ func Profile(plan sandbox.Plan, port int) (text string, defines []string) {
 	}
 
 	defines = proxyRule(&b, port, defines)
+	defines = loopbackRules(&b, plan, defines)
 	defines = denials(&b, plan.DenyRead, defines)
 
 	return b.String(), defines
@@ -116,6 +117,35 @@ func proxyRule(b *strings.Builder, port int, defines []string) []string {
 	b.WriteString("(allow network-outbound (remote ip (string-append \"localhost:\" (param \"PORT\"))))\n")
 
 	return append(defines, "PORT="+strconv.Itoa(port))
+}
+
+// listenParam is the name of the -D argument that holds the port that the command listens on.
+const listenParam = "LISTEN"
+
+// loopbackRules writes the rule that lets the command connect to each loopback port of the plan on localhost, and for the port that the command listens on the
+// rules that also let it bind the port and take connections on it, and adds the -D arguments. No other port opens. Seatbelt reads localhost as every address
+// of this host, so a port of the plan also opens on the other addresses of the host itself.
+func loopbackRules(b *strings.Builder, plan sandbox.Plan, defines []string) []string {
+	for i, port := range plan.Loopback {
+		name := "L" + strconv.Itoa(i)
+		fmt.Fprintf(b, "(allow network-outbound (remote ip %s))\n", localhost(name))
+
+		defines = append(defines, name+"="+strconv.Itoa(port))
+	}
+
+	if plan.Listen == 0 {
+		return defines
+	}
+
+	address := localhost(listenParam)
+	fmt.Fprintf(b, "(allow network-bind (local ip %s))\n(allow network-inbound (local ip %s))\n(allow network-outbound (remote ip %s))\n", address, address, address)
+
+	return append(defines, listenParam+"="+strconv.Itoa(plan.Listen))
+}
+
+// localhost is the address of the profile for the port in the -D argument name, on localhost.
+func localhost(name string) string {
+	return fmt.Sprintf("(string-append \"localhost:\" (param %q))", name)
 }
 
 // denials writes one deny rule for each pattern, after the allow rules, and adds its -D argument. The last rule that matches a path decides, so a file that

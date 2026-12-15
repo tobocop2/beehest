@@ -109,6 +109,20 @@ func TestCheck_ABIBelow4IsRefusedBecauseTheKernelCannotLimitTCPConnect(t *testin
 	require.NoError(t, asHelper(withABI(8, nil), "/bin/true").Check())
 }
 
+func TestEnforcer_APlanWithLoopbackPortsOnAKernelBelowNetworkABI4IsRefusedWithANote(t *testing.T) {
+	t.Parallel()
+
+	err := withABI(3, nil).Check()
+	require.ErrorIs(t, err, sandbox.ErrUnavailable, "the runner asks Check before a confined step, so the step does not start")
+	require.ErrorContains(t, err, "beehest needs ABI 4 (Linux 6.7)", "the note names the kernel to use")
+
+	tool := script(t, t.TempDir(), "tool")
+	old := fakeSystem{abiIs: 3}
+	_, err = becomeCommand(planOf(`{"plan":{"loopback":[47311]},"argv":["`+tool+`"],"env":[]}`), old.system())
+	require.NoError(t, err)
+	assert.Equal(t, ll.V4, old.config, "the helper asks for the TCP rules of ABI 4 with no best effort, which a kernel below ABI 4 refuses, and the command never runs then")
+}
+
 func TestCheck_AKernelWithoutLandlockIsRefusedWithTheKernelVersionToUse(t *testing.T) {
 	t.Parallel()
 
@@ -204,6 +218,25 @@ func TestRestrict_OneRulePerPathAndOneForTheProxyPortAndAKernelFailureIsReported
 	err := restrict(spec{Plan: plan}, func(...ll.Rule) error { return failure })
 	require.ErrorIs(t, err, failure)
 	assert.ErrorContains(t, err, "apply the Landlock rules")
+}
+
+func TestRuleset_APlanWithLoopbackPortsGrantsBindAndConnectOnThosePortsOnly(t *testing.T) {
+	t.Parallel()
+
+	var got []ll.Rule
+
+	capture := func(rules ...ll.Rule) error {
+		got = rules
+
+		return nil
+	}
+
+	require.NoError(t, restrict(spec{Plan: sandbox.Plan{Loopback: []int{4101, 4102}, Listen: 4103}, Port: 8080}, capture))
+	assert.Equal(t, []ll.Rule{ll.ConnectTCP(8080), ll.ConnectTCP(4101), ll.ConnectTCP(4102), ll.BindTCP(4103), ll.ConnectTCP(4103)}, got,
+		"the proxy port and each loopback port for connect, and the port that the command listens on for bind and connect")
+
+	require.NoError(t, restrict(spec{Plan: sandbox.Plan{}}, capture))
+	assert.Empty(t, got, "a plan with no loopback port and no proxy grants no port")
 }
 
 func TestRules_AFolderAndAFileGetTheirOwnKindOfRule(t *testing.T) {
@@ -389,7 +422,7 @@ func TestRunHelper_APlanThatDoesNotReadWritesTheReasonToStderr(t *testing.T) {
 
 	var stderr bytes.Buffer
 
-	code, helper := runIfHelper([]string{"beehest", helperArg}, specDescriptor(t, "not json"), &stderr)
+	code, helper := runIfHelper([]string{"beehest", helperArg}, specDescriptor(t, "not json"), bridgeFD, &stderr)
 	assert.True(t, helper)
 	assert.Equal(t, helperFailed, code)
 	assert.Contains(t, stderr.String(), "beehest sandbox: read the sandbox plan")
