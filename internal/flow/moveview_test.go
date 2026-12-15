@@ -215,7 +215,7 @@ func TestStoreView_TheOpenCountCountsARunUnderAMoveOnce(t *testing.T) {
 	t.Parallel()
 
 	inTheGap(t, func(g theGap) {
-		open, err := g.engine.store().Open("", dbos.WithFilterName(itemName))
+		open, err := g.engine.store().Open(t.Context(), "", dbos.WithFilterName(itemName))
 
 		require.NoError(t, err)
 		require.Len(t, open, 1, "the cap admits one more run when the run under a move is not counted")

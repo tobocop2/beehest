@@ -7,24 +7,44 @@ import (
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/config"
 )
 
-// refuseRunCancel makes the store refuse the write that cancels the run of testItem, as a busy store or a full disk does.
-const refuseRunCancel = `CREATE TRIGGER refuse_run_cancel BEFORE UPDATE OF status ON workflow_status
-WHEN NEW.status = 'CANCELLED' AND OLD.workflow_uuid = 'item-12-r1'
+// refuseRunCancel makes the store refuse the write that sets the closed mark of the run of testItem, as a busy store or a full disk does.
+const refuseRunCancel = `CREATE TRIGGER refuse_run_cancel BEFORE UPDATE OF attributes ON workflow_status
+WHEN NEW.attributes LIKE '%"closed"%' AND OLD.workflow_uuid = 'item-12-r1'
 BEGIN SELECT RAISE(ABORT, 'the store refused the write'); END`
 
-// logRunStatus records each write of the status column of the run of testItem in the table status_log, a write that keeps the value included.
-const logRunStatus = `CREATE TABLE status_log (seq INTEGER PRIMARY KEY AUTOINCREMENT, old TEXT, new TEXT);
+// logRunWrites records each write of the status column of the run of testItem in the table status_log, a write that keeps the value included,
+// and each write of its attributes that sets the closed mark in the table closed_log.
+const logRunWrites = `CREATE TABLE status_log (seq INTEGER PRIMARY KEY AUTOINCREMENT, old TEXT, new TEXT);
+CREATE TABLE closed_log (seq INTEGER PRIMARY KEY AUTOINCREMENT, attributes TEXT);
 CREATE TRIGGER log_run_status AFTER UPDATE OF status ON workflow_status
 WHEN OLD.workflow_uuid = 'item-12-r1'
-BEGIN INSERT INTO status_log (old, new) VALUES (OLD.status, NEW.status); END`
+BEGIN INSERT INTO status_log (old, new) VALUES (OLD.status, NEW.status); END;
+CREATE TRIGGER log_run_closed AFTER UPDATE OF attributes ON workflow_status
+WHEN NEW.attributes LIKE '%"closed"%' AND OLD.workflow_uuid = 'item-12-r1'
+BEGIN INSERT INTO closed_log (attributes) VALUES (NEW.attributes); END`
 
 // failedOnOtherBuild leaves a failed run of the build testVersion and returns a client of another build, after the workflow file changed.
 func failedOnOtherBuild(t *testing.T) (*harness, *Engine, *Client) {
 	t.Helper()
 
+	return failedOnOtherBuildIn(t, config.Database{})
+}
+
+// failedOnOtherBuildIn is failedOnOtherBuild on the store of database: SQLite for the zero Database, and a new Postgres database otherwise.
+func failedOnOtherBuildIn(t *testing.T, database config.Database) (*harness, *Engine, *Client) {
+	t.Helper()
+
 	harness := newHarness(t)
+	harness.opts.Database = database
+
+	if database.Postgres() {
+		harness.fresh(t)
+	}
+
 	harness.agents.err = errFake
 	engine := harness.engine(t)
 
@@ -47,6 +67,20 @@ func storedRun(t *testing.T, c *Client, id string) dbos.WorkflowStatus {
 	return rows[0]
 }
 
+// requireClosedWithItsError asserts that the store still holds the run as failed with its error, that the closed mark names that failure, and that the run reads as canceled.
+func requireClosedWithItsError(t *testing.T, c *Client, id string) {
+	t.Helper()
+
+	row := storedRun(t, c, id)
+	require.Equal(t, dbos.WorkflowStatusError, row.Status, "the store keeps the run failed")
+	require.ErrorContains(t, row.Error, "fake failure", "the cancel keeps the error of the failing step")
+
+	mark, found := closedMarkOf(row)
+	require.True(t, found, "the cancel set the closed mark")
+	assert.Equal(t, closedMark{Run: id, Completed: row.CompletedAt.UnixMilli()}, mark, "the mark names the run and the time of its failure")
+	assert.Equal(t, runCancelled, stateOfRun(t, c, id))
+}
+
 // requireFailedWithItsError asserts that the run is still failed, waits on no queue and keeps the error of the failing step.
 func requireFailedWithItsError(t *testing.T, c *Client, id string) {
 	t.Helper()
@@ -55,6 +89,10 @@ func requireFailedWithItsError(t *testing.T, c *Client, id string) {
 	require.Equal(t, dbos.WorkflowStatusError, row.Status)
 	require.Empty(t, row.QueueName, "the run waits on no queue")
 	require.ErrorContains(t, row.Error, "fake failure")
+
+	_, closed := closedMarkOf(row)
+	require.False(t, closed, "no closed mark ends the run")
+	require.Equal(t, runFailed, stateOfRun(t, c, id))
 }
 
 func TestCancel_AFailedRunWhoseWorkflowChangedIsCancelledFromTheNewBuild(t *testing.T) {
@@ -168,34 +206,25 @@ func TestCancel_ACancelOfAFailedRunKeepsTheErrorItRecorded(t *testing.T) {
 
 	require.NoError(t, other.Cancel(testItem))
 
-	row := storedRun(t, other, testRun)
-	assert.Equal(t, dbos.WorkflowStatusCancelled, row.Status)
-	require.ErrorContains(t, row.Error, "fake failure", "the cancel keeps the error of the failing step")
+	requireClosedWithItsError(t, other, testRun)
 }
 
 func TestCancel_AFailedRunIsNeverQueuedByItsCancel(t *testing.T) {
 	t.Parallel()
 
 	harness, _, other := failedOnOtherBuild(t) // the engine of the run's build stays live during the cancel
-	storeExec(t, harness, logRunStatus)
+	storeExec(t, harness, logRunWrites)
 
 	require.NoError(t, other.Cancel(testItem))
 
-	rows, err := sqlOf(t, harness).QueryContext(t.Context(), "SELECT old, new FROM status_log ORDER BY seq")
-	require.NoError(t, err)
+	var statusWrites, closedWrites int
 
-	defer func() { require.NoError(t, rows.Close()) }()
+	db := sqlOf(t, harness)
+	require.NoError(t, db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM status_log").Scan(&statusWrites))
+	require.NoError(t, db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM closed_log").Scan(&closedWrites))
 
-	var changes []string
-
-	for rows.Next() {
-		var before, after string
-		require.NoError(t, rows.Scan(&before, &after))
-		changes = append(changes, before+" -> "+after)
-	}
-
-	require.NoError(t, rows.Err())
-	assert.Equal(t, []string{string(dbos.WorkflowStatusError) + " -> " + string(dbos.WorkflowStatusCancelled)}, changes, "the run goes from failed to canceled in one write")
+	assert.Zero(t, statusWrites, "the cancel writes no status of the failed run: it is never queued, never canceled and never open")
+	assert.Equal(t, 1, closedWrites, "the run ends with one write of its attributes")
 }
 
 func TestCancel_ACancelTheStoreRefusesLeavesTheFailedRunFailed(t *testing.T) {
@@ -255,7 +284,7 @@ func TestCancel_AFailedRunWithAnOpenChildCancelsTheChildAndLeavesAFailedChildFai
 
 	require.NoError(t, other.Cancel(testItem))
 
-	assert.Equal(t, dbos.WorkflowStatusCancelled, statusIn(t, harness, testRun))
+	requireClosedWithItsError(t, other, testRun)
 	assert.Equal(t, dbos.WorkflowStatusCancelled, statusIn(t, harness, open), "the open child stops with its parent")
 	assert.Equal(t, dbos.WorkflowStatusError, statusIn(t, harness, ended), "a child that failed stays failed")
 }
@@ -268,7 +297,7 @@ func TestCancel_AFailedRootCancelledBeforeItsChildIsFinishedByTheNextCancel(t *t
 	storeExec(t, harness, refuseJobCancel)
 
 	require.ErrorContains(t, other.Cancel(testItem), "the store refused the write")
-	require.Equal(t, dbos.WorkflowStatusCancelled, statusIn(t, harness, testRun), "the cancel committed the failed root")
+	requireClosedWithItsError(t, other, testRun) // the cancel committed the failed root
 	require.Equal(t, dbos.WorkflowStatusPending, statusIn(t, harness, job), "the cancel stopped before the child")
 
 	storeExec(t, harness, allowJobCancel)

@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
@@ -11,7 +12,7 @@ import (
 // the severity of its item, or a person who waits on its pull request. A merge and the host job of a command call keep the place they have.
 // A place that a person set with beehest gate priority stays: writePlaces skips the run that a person marked.
 func (e *Engine) refreshPlaces() error {
-	waiting, err := e.store().Open("", dbos.WithFilterLoadInput(true))
+	waiting, err := e.store().Open(context.Background(), "", dbos.WithFilterLoadInput(true))
 	if err != nil {
 		return fmt.Errorf("list the runs that wait in a queue: %w", err)
 	}

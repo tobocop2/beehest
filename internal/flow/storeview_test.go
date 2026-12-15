@@ -233,7 +233,7 @@ func TestStoreView_ACanceledRunWithNoMarkNeverTakesTheMoveLock(t *testing.T) {
 	require.Len(t, rows, 1)
 	assert.Equal(t, dbos.WorkflowStatusCancelled, rows[0].Status)
 
-	open, err := client.store().Open("", dbos.WithFilterName(itemName))
+	open, err := client.store().Open(t.Context(), "", dbos.WithFilterName(itemName))
 
 	require.NoError(t, err)
 	assert.Empty(t, open, "a canceled run with no mark is not open")
@@ -251,7 +251,7 @@ func TestStoreView_AMarkedRunThatCannotTakeTheMoveLockIsAnError(t *testing.T) {
 	_, err := client.store().List(dbos.WithFilterWorkflowIDs(testRun))
 	require.ErrorContains(t, err, "lock "+moveLockName)
 
-	_, err = client.store().Open("", dbos.WithFilterName(itemName))
+	_, err = client.store().Open(t.Context(), "", dbos.WithFilterName(itemName))
 	require.ErrorContains(t, err, "lock "+moveLockName)
 }
 
@@ -266,16 +266,16 @@ func TestStoreView_OpenAddsTheMovingRunsOfTheQueueOnce(t *testing.T) {
 	require.NoError(t, dbos.SetWorkflowAttributes(client.flow, testRun, map[string]any{moveAttribute: moveMark{To: client.version, Queue: itemsQueueName}}, dbos.WithMergeAttributes()))
 	holdMoveLock(t, client)
 
-	inQueue, err := client.store().Open(itemsQueueName)
+	inQueue, err := client.store().Open(t.Context(), itemsQueueName)
 	require.NoError(t, err)
 	require.Len(t, inQueue, 1, "the run under a move counts in the queue that it left")
 	assert.Equal(t, testRun, inQueue[0].ID)
 
-	elsewhere, err := client.store().Open("another-queue")
+	elsewhere, err := client.store().Open(t.Context(), "another-queue")
 	require.NoError(t, err)
 	assert.Empty(t, elsewhere, "the run under a move does not count in a queue that it never held")
 
-	anywhere, err := client.store().Open("", dbos.WithFilterName(itemName))
+	anywhere, err := client.store().Open(t.Context(), "", dbos.WithFilterName(itemName))
 	require.NoError(t, err)
 	assert.Len(t, anywhere, 1)
 }
@@ -288,7 +288,7 @@ func TestStoreView_OpenNamesTheReadThatFailed(t *testing.T) {
 		client := h.client(t, otherBuild)
 		view := viewOf(&moveSpy{Client: client.flow, listFailAt: at}, client.dir)
 
-		_, err := view.Open("", dbos.WithFilterName(itemName))
+		_, err := view.Open(t.Context(), "", dbos.WithFilterName(itemName))
 
 		require.ErrorIs(t, err, errSpy, "read %d", at)
 	}
@@ -674,7 +674,7 @@ func TestStoreView_ARunThatTheOpenReadListedIsNotAddedAgain(t *testing.T) {
 
 	listed := []dbos.WorkflowStatus{{ID: testRun, Status: dbos.WorkflowStatusPending}}
 
-	open, err := client.store().addMoving(listed, "", []dbos.ListWorkflowsOption{dbos.WithFilterWorkflowIDs(testRun)})
+	open, err := client.store().addMoving(t.Context(), listed, "", []dbos.ListWorkflowsOption{dbos.WithFilterWorkflowIDs(testRun)})
 
 	require.NoError(t, err)
 	assert.Len(t, open, 1, "the run counts once")

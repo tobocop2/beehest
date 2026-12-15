@@ -117,7 +117,7 @@ func (w runWrites) Integrate(ctx context.Context, project string, req roundinteg
 // Take writes through the claim of the run. It refuses a pull request that another open run holds by a take.
 func (w runWrites) Take(ctx context.Context, project string, req TakeRequest) (result takeover.Result, err error) {
 	err = claimedCall(ctx, w.trusted, func(c context.Context) error {
-		if refused, held := w.takeHeld(project, req); held {
+		if refused, held := w.takeHeld(c, project, req); held {
 			result = refused
 
 			return nil

@@ -154,7 +154,7 @@ func (c *Client) openGateOf(item string) (openGate, error) {
 
 // readGate reads the open gate of an item and its last build job, and says whether the item has an open gate.
 func (c *Client) readGate(item string) (openGate, bool, error) {
-	rows, err := c.store().Open("", dbos.WithFilterName(exclusiveName), dbos.WithFilterLoadInput(true))
+	rows, err := c.store().Open(context.Background(), "", dbos.WithFilterName(exclusiveName), dbos.WithFilterLoadInput(true))
 
 	found, ok := openGate{}, false
 

@@ -103,7 +103,7 @@ func TestPushPin_APendingMergePinsTheBranchOfItsMembers(t *testing.T) {
 
 			engine, id := holdSteps(t, tt.steps...)
 
-			pin, err := pinAgainst(engine.store(), tt.branch, tt.head)
+			pin, err := pinAgainst(t.Context(), engine.store(), tt.branch, tt.head)
 
 			require.NoError(t, err)
 			assert.Equal(t, tt.call, pin.call)
@@ -121,13 +121,13 @@ func TestPushPin_ARunThatHasEndedPinsNothing(t *testing.T) {
 
 	engine, id := holdSteps(t, intentOf("b", "Feat", pinHead))
 
-	before, err := pinAgainst(engine.store(), "Feat", otherHead)
+	before, err := pinAgainst(t.Context(), engine.store(), "Feat", otherHead)
 	require.NoError(t, err)
 	require.Equal(t, pinHead, before.head, "the open run pins the branch")
 
 	require.NoError(t, dbos.CancelWorkflow(engine.ctx, id))
 
-	after, err := pinAgainst(engine.store(), "Feat", otherHead)
+	after, err := pinAgainst(t.Context(), engine.store(), "Feat", otherHead)
 	require.NoError(t, err)
 	assert.Empty(t, after.head, "the canceled run pins nothing")
 }
@@ -137,11 +137,11 @@ func TestPushPin_ACallNamedWithTheIntentSuffixEndsWithItsTip(t *testing.T) {
 
 	engine, _ := holdSteps(t, intentOf("a.intent#b", "1", pinHead), pinTipStep("a.intent#b"), intentOf("c", "2", pinHead))
 
-	ended, err := pinAgainst(engine.store(), "1", otherHead)
+	ended, err := pinAgainst(t.Context(), engine.store(), "1", otherHead)
 	require.NoError(t, err)
 	assert.Empty(t, ended.call, "the tip step of the call ends its pin, whatever the call is named")
 
-	open, err := pinAgainst(engine.store(), "2", otherHead)
+	open, err := pinAgainst(t.Context(), engine.store(), "2", otherHead)
 	require.NoError(t, err)
 	assert.Equal(t, "c", open.call, "another call stays pinned")
 }
@@ -151,12 +151,12 @@ func TestPushPin_TheRefusalNamesTheBranchTheCallAndTheHeads(t *testing.T) {
 
 	engine, id := holdSteps(t, intentOf("b", "Feat", pinHead))
 
-	err := runWrites{e: engine, run: runID("2", 1), item: "2"}.mayPush("Feat", otherHead)
+	err := runWrites{e: engine, run: runID("2", 1), item: "2"}.mayPush(t.Context(), "Feat", otherHead)
 
 	require.ErrorIs(t, err, errPushPinned)
 	assert.Contains(t, err.Error(), `push to branch Feat refused: the merge "b" of run `+id+" pins the head "+pinHead)
 	assert.Contains(t, err.Error(), "the push of "+otherHead+" would change the head that the gate tested")
-	assert.NoError(t, runWrites{e: engine, run: runID("2", 1), item: "2"}.mayPush("Feat", pinHead))
+	assert.NoError(t, runWrites{e: engine, run: runID("2", 1), item: "2"}.mayPush(t.Context(), "Feat", pinHead))
 }
 
 func TestPushPin_AStoreThatFailsToReadStopsThePush(t *testing.T) {
@@ -164,18 +164,18 @@ func TestPushPin_AStoreThatFailsToReadStopsThePush(t *testing.T) {
 
 	engine, id := holdSteps(t, intentOf("b", "Feat", pinHead))
 
-	_, err := pinAgainst(viewOf(&failingRead{Context: engine.ctx, at: 1}, engine.dir), "Feat", otherHead)
+	_, err := pinAgainst(t.Context(), viewOf(&failingRead{Context: engine.ctx, at: 1}, engine.dir), "Feat", otherHead)
 	require.ErrorContains(t, err, "list the open runs")
 	require.ErrorContains(t, err, "the store failed")
 
 	for _, at := range []int{3, 4} {
-		_, err = pinAgainst(viewOf(&failingRead{Context: engine.ctx, at: at}, engine.dir), "Feat", otherHead)
+		_, err = pinAgainst(t.Context(), viewOf(&failingRead{Context: engine.ctx, at: at}, engine.dir), "Feat", otherHead)
 		require.ErrorContains(t, err, "read the steps of "+id, "read %d", at)
 		require.ErrorContains(t, err, "the store failed", "read %d", at)
 	}
 
 	failing := &Engine{ctx: &failingRead{Context: engine.ctx, at: 1}, dir: engine.dir}
-	err = runWrites{e: failing}.mayPush("Feat", otherHead)
+	err = runWrites{e: failing}.mayPush(t.Context(), "Feat", otherHead)
 	require.ErrorContains(t, err, "list the open runs")
 }
 
@@ -186,10 +186,10 @@ func TestPushPin_ARunWithNoMergeStepIsReadOnceAndWithoutOutputs(t *testing.T) {
 	engine, id := holdSteps(t, heldStep{name: "push:p", out: struct{}{}})
 
 	// The control: the third read is the read of the names, and it fails the check.
-	_, err := pinAgainst(viewOf(&failingRead{Context: engine.ctx, at: 3}, engine.dir), "Feat", otherHead)
+	_, err := pinAgainst(t.Context(), viewOf(&failingRead{Context: engine.ctx, at: 3}, engine.dir), "Feat", otherHead)
 	require.ErrorContains(t, err, "read the steps of "+id)
 
-	pin, err := pinAgainst(viewOf(&failingRead{Context: engine.ctx, at: 4}, engine.dir), "Feat", otherHead)
+	pin, err := pinAgainst(t.Context(), viewOf(&failingRead{Context: engine.ctx, at: 4}, engine.dir), "Feat", otherHead)
 	require.NoError(t, err)
 	assert.Empty(t, pin.head)
 }

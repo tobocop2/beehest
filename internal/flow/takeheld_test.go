@@ -398,7 +398,7 @@ func TestTakeHeld_AFailedReadOfTheOpenRunsRefusesTheTakeAndNothingReachesTheForg
 	require.NoError(t, err)
 	require.NoError(t, engine.Shutdown(t.Context()))
 
-	got, refused := runWrites{e: engine, run: "r"}.takeHeld(testProject, TakeRequest{Request: takeover.Request{PR: 5, Mode: takeover.ModeTake}})
+	got, refused := runWrites{e: engine, run: "r"}.takeHeld(t.Context(), testProject, TakeRequest{Request: takeover.Request{PR: 5, Mode: takeover.ModeTake}})
 
 	require.True(t, refused)
 	assert.Equal(t, takeover.CodeGuard, got.Code)

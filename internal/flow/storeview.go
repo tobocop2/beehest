@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,19 +27,26 @@ type moveMark struct {
 
 // moveMarkOf decodes the move attribute of a row. A row with no mark, or a cleared one, returns false.
 func moveMarkOf(row dbos.WorkflowStatus) (moveMark, bool) {
-	raw, found := row.Attributes[moveAttribute]
-	if !found || raw == nil {
-		return moveMark{}, false
-	}
-
-	text, err := json.Marshal(raw)
-	if err != nil {
-		return moveMark{}, false
-	}
-
 	var mark moveMark
 
-	return mark, json.Unmarshal(text, &mark) == nil && mark.To != ""
+	found, err := decodeAttribute(row, moveAttribute, &mark)
+
+	return mark, found && err == nil && mark.To != ""
+}
+
+// decodeAttribute decodes the attribute of a row into value, a pointer to the type of the attribute. It returns false for a row with no such attribute or a cleared one, and an error for a value that does not decode into it.
+func decodeAttribute(row dbos.WorkflowStatus, name string, value any) (bool, error) {
+	raw, found := row.Attributes[name]
+	if !found || raw == nil {
+		return false, nil
+	}
+
+	text, marshalErr := json.Marshal(raw)
+	if err := errors.Join(marshalErr, json.Unmarshal(text, value)); err != nil {
+		return false, err
+	}
+
+	return true, nil
 }
 
 // storeView is the one reader of the workflow store. A run that a live mover has canceled and not yet rewound reads as open on the version it moves to, so no reader takes the cancel of a move for the end of the run.
@@ -49,6 +57,15 @@ type storeView struct {
 	// registry holds the builtins and the slot classes of the step modules. A record of a call of a builtin ends a call in the step lines that the view makes,
 	// and the line of the class of a command call gives the fields of its line.
 	registry step.Registry
+	// places reads the closed runs. A view with none reads no closed run as open.
+	places *placeStore
+}
+
+// withPlaces returns the view that finds the closed runs through places.
+func (v storeView) withPlaces(places *placeStore) storeView {
+	v.places = places
+
+	return v
 }
 
 // withRegistry returns the view that makes its step lines against the registry of the step modules.
@@ -65,12 +82,12 @@ func viewOf(client dbos.Client, dir string) storeView {
 
 // store returns the view of the store that the client reads.
 func (c *Client) store() storeView {
-	return viewOf(c.flow, c.dir).withRegistry(c.registry)
+	return viewOf(c.flow, c.dir).withRegistry(c.registry).withPlaces(c.places)
 }
 
 // store returns the view of the store that the engine reads. It wraps the context of the engine for reads only: the library runs a workflow only on its own context.
 func (e *Engine) store() storeView {
-	return viewOf(e.ctx, e.dir).withRegistry(e.registry)
+	return viewOf(e.ctx, e.dir).withRegistry(e.registry).withPlaces(e.places)
 }
 
 // List lists the runs that match opts, with a moving run read as open.
@@ -83,14 +100,14 @@ func (v storeView) List(opts ...dbos.ListWorkflowsOption) ([]dbos.WorkflowStatus
 	return v.settled(rows)
 }
 
-// Exact lists the runs that match opts as the store holds them. Only a mover reads this way: it needs the true rows of its own move.
+// Exact lists the runs that match opts as the store holds them. A mover reads this way, because it needs the true rows of its own move, and the read of the closed runs does too, because it keeps the options of its caller.
 func (v storeView) Exact(opts ...dbos.ListWorkflowsOption) ([]dbos.WorkflowStatus, error) {
 	return dbos.ListWorkflows(v.flow, opts...) //nolint:wrapcheck // the caller names the read
 }
 
 // Open lists the open runs that match opts: the pending and the enqueued ones, in queue when queue is not empty, and the runs that a live mover has canceled and not yet rewound.
 // The status filter of the store cannot see the mark, so a second read asks for the canceled runs that match opts and keeps the moving ones. A canceled run has lost its queue, so the mark holds it.
-func (v storeView) Open(queue string, opts ...dbos.ListWorkflowsOption) ([]dbos.WorkflowStatus, error) {
+func (v storeView) Open(ctx context.Context, queue string, opts ...dbos.ListWorkflowsOption) ([]dbos.WorkflowStatus, error) {
 	first := append(slices.Clone(opts), dbos.WithFilterStatus(dbos.WorkflowStatusPending, dbos.WorkflowStatusEnqueued))
 	if queue != "" {
 		first = append(first, dbos.WithFilterQueueName(queue))
@@ -101,18 +118,14 @@ func (v storeView) Open(queue string, opts ...dbos.ListWorkflowsOption) ([]dbos.
 		return nil, err //nolint:wrapcheck // the caller names the read
 	}
 
-	return v.addMoving(open, queue, opts)
+	return v.addMoving(ctx, open, queue, opts)
 }
 
 // addMoving adds to open the runs that match opts and that a live mover has canceled and not yet rewound, in queue when queue is not empty. A run that open lists stays once.
-func (v storeView) addMoving(open []dbos.WorkflowStatus, queue string, opts []dbos.ListWorkflowsOption) ([]dbos.WorkflowStatus, error) {
-	canceled, err := dbos.ListWorkflows(v.flow, append(slices.Clone(opts), dbos.WithFilterStatus(dbos.WorkflowStatusCancelled))...)
-	if err == nil {
-		canceled, err = v.settled(canceled)
-	}
-
+func (v storeView) addMoving(ctx context.Context, open []dbos.WorkflowStatus, queue string, opts []dbos.ListWorkflowsOption) ([]dbos.WorkflowStatus, error) {
+	canceled, err := v.canceledFor(ctx, opts)
 	if err != nil {
-		return nil, err //nolint:wrapcheck // the caller names the read
+		return nil, err
 	}
 
 	for _, row := range canceled {
@@ -124,16 +137,41 @@ func (v storeView) addMoving(open []dbos.WorkflowStatus, queue string, opts []db
 	return open, nil
 }
 
+// canceledFor lists the canceled runs that match opts, as the view reads them, and the failed runs that beehest cancel ended. Such a run is stored as failed, and it reads as canceled
+// or, while its mover lives, as open. The read finds the failed runs by their ids.
+// A filter of opts on workflow ids does not narrow the failed runs.
+func (v storeView) canceledFor(ctx context.Context, opts []dbos.ListWorkflowsOption) ([]dbos.WorkflowStatus, error) {
+	canceled, err := dbos.ListWorkflows(v.flow, append(slices.Clone(opts), dbos.WithFilterStatus(dbos.WorkflowStatusCancelled))...)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // the caller names the read
+	}
+
+	ids, err := v.places.closedIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	closed, err := listByIDs(v.Exact, ids, closedBatch, opts...)
+	if err != nil {
+		return nil, err
+	}
+
+	return v.settled(append(canceled, closed...))
+}
+
 // isOpen reports whether the row is pending or enqueued.
 func isOpen(row dbos.WorkflowStatus) bool {
 	return row.Status == dbos.WorkflowStatusPending || row.Status == dbos.WorkflowStatusEnqueued
 }
 
-// settled reads each canceled row that carries a mark as the mover leaves it. A row with no mark costs a map lookup.
+// settled reads a failed run that beehest cancel ended as canceled, and each canceled row that carries a move mark as the mover leaves it. A row with no mark costs a map lookup.
 func (v storeView) settled(rows []dbos.WorkflowStatus) ([]dbos.WorkflowStatus, error) {
 	out := slices.Clone(rows)
 
 	for i, row := range out {
+		row = closedRead(row)
+		out[i] = row
+
 		mark, marked := moveMarkOf(row)
 		if row.Status != dbos.WorkflowStatusCancelled || !marked {
 			continue
@@ -144,7 +182,7 @@ func (v storeView) settled(rows []dbos.WorkflowStatus) ([]dbos.WorkflowStatus, e
 			return nil, err
 		}
 
-		out[i] = read
+		out[i] = closedRead(read)
 	}
 
 	return out, nil

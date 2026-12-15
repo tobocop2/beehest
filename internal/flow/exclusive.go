@@ -564,7 +564,7 @@ func (e *Engine) stopOlderGates(run dbos.Context, in ExclusiveInput) error {
 // A cancel that fails is logged, and the gate of a later head cancels again (see docs/design/gate.md).
 func (e *Engine) stopSuperseded(ctx context.Context, in ExclusiveInput) []string {
 	// The list comes before the head read: a gate is queued after its head moves, so every listed gate was queued before the read and none belongs to a newer head.
-	old, err := e.olderGates(in)
+	old, err := e.olderGates(ctx, in)
 
 	standing, read := e.gateStanding(ctx, in)
 	if !read || standing.Head != in.Tip {
@@ -586,14 +586,14 @@ func (e *Engine) stopSuperseded(ctx context.Context, in ExclusiveInput) []string
 
 // olderGates lists the ids of the gates of the pull request of in that judge another head than the tip of in: the queued and running ones,
 // and a canceled one whose build job is still queued or running.
-func (e *Engine) olderGates(in ExclusiveInput) ([]string, error) {
-	view := viewOf(dbos.WithoutCancel(e.ctx), e.dir)
+func (e *Engine) olderGates(ctx context.Context, in ExclusiveInput) ([]string, error) {
+	view := viewOf(dbos.WithoutCancel(e.ctx), e.dir).withPlaces(e.places)
 
-	rows, err := view.Open("", dbos.WithFilterName(exclusiveName), dbos.WithFilterLoadInput(true))
+	rows, err := view.Open(ctx, "", dbos.WithFilterName(exclusiveName), dbos.WithFilterLoadInput(true))
 	if err == nil {
 		var stranded []dbos.WorkflowStatus
 
-		stranded, err = canceledGatesWithAJob(view)
+		stranded, err = canceledGatesWithAJob(ctx, view)
 		rows = append(rows, stranded...)
 	}
 
@@ -605,8 +605,8 @@ func (e *Engine) olderGates(in ExclusiveInput) ([]string, error) {
 }
 
 // canceledGatesWithAJob lists the canceled gates whose build job is still queued or running.
-func canceledGatesWithAJob(view storeView) ([]dbos.WorkflowStatus, error) {
-	jobs, err := view.Open("", dbos.WithFilterName(hostJobName))
+func canceledGatesWithAJob(ctx context.Context, view storeView) ([]dbos.WorkflowStatus, error) {
+	jobs, err := view.Open(ctx, "", dbos.WithFilterName(hostJobName))
 
 	parents := parentsOf(jobs)
 	if err != nil || len(parents) == 0 {
