@@ -267,7 +267,11 @@ type treeGate struct {
 	lose int
 	// loseAt lists more waits that end as lost, by their number from 1.
 	loseAt []int
-	jobs   []GateJob
+	// flakyAt lists the waits, by their number from 1, that report a failed step on a tree that is green.
+	flakyAt []int
+	// emptyAt lists the waits, by their number from 1, that report no step at all: a red gate that failed no step.
+	emptyAt []int
+	jobs    []GateJob
 	// submitBases holds the base and the pin base of each Submit.
 	submitBases [][2]string
 	// submitSlots holds the slot of each Submit.
@@ -315,6 +319,18 @@ func (g *treeGate) loses(n int) bool {
 	return n <= g.lose || slices.Contains(g.loseAt, n)
 }
 
+// passes says whether wait number n, from 1, reports a pass: the tree has no bad.txt and the wait is not a flaky one.
+func (g *treeGate) passes(ctx context.Context, n int) bool {
+	clean := g.repo.Run(ctx, []string{"cat-file", "-e", "HEAD:bad.txt"}).ExitCode != 0
+
+	return clean && !slices.Contains(g.flakyAt, n)
+}
+
+// emptiesWait says whether wait number n, from 1, reports no step at all. The caller holds g.mu.
+func (g *treeGate) emptiesWait(n int) bool {
+	return g.noSteps || slices.Contains(g.emptyAt, n)
+}
+
 func (g *treeGate) Run(ctx context.Context, _, _, cluster string, job GateJob) (GateResult, error) {
 	if job.ID == "" {
 		g.submits.Add(1)
@@ -340,14 +356,14 @@ func (g *treeGate) Run(ctx context.Context, _, _, cluster string, job GateJob) (
 
 	tree := strings.TrimSpace(g.repo.Run(ctx, []string{"rev-parse", "HEAD^{tree}"}).Stdout)
 	head := strings.TrimSpace(g.repo.Run(ctx, []string{"rev-parse", "HEAD"}).Stdout)
-	passed := g.repo.Run(ctx, []string{"cat-file", "-e", "HEAD:bad.txt"}).ExitCode != 0
+	passed := g.passes(ctx, wait)
 
 	g.mu.Lock()
 	g.trees = append(g.trees, tree)
 	g.mu.Unlock()
 
 	g.mu.Lock()
-	lie, unknown, empty, void, reported := g.lie, g.unknownStep, g.noSteps, g.void, passed || g.passWithFail
+	lie, unknown, empty, void, reported := g.lie, g.unknownStep, g.emptiesWait(wait), g.void, passed || g.passWithFail
 	if g.noTree {
 		tree = ""
 	}

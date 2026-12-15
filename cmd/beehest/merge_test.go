@@ -247,9 +247,10 @@ func exampleForbidText(t *testing.T) []string {
 
 	calls, err := workflowtest.CallsTo("workflow.star", text, "batch_merge")
 	require.NoError(t, err)
-	require.Len(t, calls, 1, "the example lands its round with one batch_merge call")
+	require.Len(t, calls, 2, "the example gates the hand-off round with one batch_merge call and lands the round with the other")
+	require.Equal(t, workflowtest.Literals(calls[0].Args["forbid_text"]), workflowtest.Literals(calls[1].Args["forbid_text"]), "both calls forbid the same text")
 
-	return append(patterns, workflowtest.Literals(calls[0].Args["forbid_text"])...)
+	return append(patterns, workflowtest.Literals(calls[1].Args["forbid_text"])...)
 }
 
 // walkExampleMerge visits the merge calls that land the round of the example: the batch_merge call of the example,
@@ -707,6 +708,6 @@ func TestMerge_TheValuesRowTheExampleHoldsEverySettingAndNoIdentity(t *testing.T
 			assert.NotContains(t, text, "@", "the file holds no address")
 		}
 	})
-	assert.Equal(t, 1, landings, "the example has one batch_merge call that lands the round")
+	assert.Equal(t, 2, landings, "the example has two batch_merge calls: the gate of a hand-off round and the landing of the round")
 	assert.Equal(t, 1, unions, "the batch library has one merge call of one gated union")
 }

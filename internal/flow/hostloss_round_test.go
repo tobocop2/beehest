@@ -200,3 +200,19 @@ func TestRound_TwoChildrenThatEachLostTheHostInOnePassAreReadAsTheHighestCountAn
 	require.Len(t, rig.questions, 1)
 	assert.NotContains(t, rig.questions[0], holdQuestion, "the round took the highest count of the tree, which is below the limit")
 }
+
+func TestRound_FiveHostLossesOfAHandOffRoundOneOnTheGateOfTheUnionHoldTheRoundForTheOwner(t *testing.T) {
+	t.Parallel()
+
+	rig := newRoundRig(t, "1")
+	rig.setRound("hand_off", true)
+	rig.host.pr = &handForge{views: map[string][]fakePull{
+		"1": {{State: "OPEN", Draft: true, Head: rig.heads["1"]}, {State: "OPEN", Head: rig.heads["1"]}, {State: "MERGED", Head: rig.heads["1"]}},
+	}, reads: map[string]int{}, draftErr: map[bool]error{}}
+	rig.gate.loseAt = []int{1}
+
+	runLosing(t, rig, map[string]int{"1": 4})
+
+	require.Len(t, rig.questions, 1, "the round ends waiting once")
+	assert.Contains(t, rig.questions[0], holdQuestion+"5 host losses", "four losses of the child gate and one of the gate of the union")
+}

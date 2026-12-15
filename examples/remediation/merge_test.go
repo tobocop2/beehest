@@ -1,9 +1,11 @@
 package remediation_test
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -32,11 +34,15 @@ var loadedPatterns = sync.OnceValues(func() ([]string, error) {
 		return nil, err
 	}
 
-	if len(listed) != 1 {
-		return nil, fmt.Errorf("the example has %d batch_merge calls, and the patterns are read from one", len(listed))
+	if len(listed) != 2 {
+		return nil, fmt.Errorf("the example has %d batch_merge calls, and the patterns are read from the two of the gate of a hand-off round and the landing", len(listed))
 	}
 
-	patterns = append(patterns, workflowtest.Literals(listed[0].Args["forbid_text"])...)
+	if !slices.Equal(workflowtest.Literals(listed[0].Args["forbid_text"]), workflowtest.Literals(listed[1].Args["forbid_text"])) {
+		return nil, errors.New("the two batch_merge calls of the example forbid different text")
+	}
+
+	patterns = append(patterns, workflowtest.Literals(listed[1].Args["forbid_text"])...)
 
 	return patterns, nil
 })
@@ -121,4 +127,17 @@ func TestExample_ClosingKeywordsMatchTheGrammarOfTheMerge(t *testing.T) {
 	}
 
 	assert.Greater(t, checked, 1000)
+}
+
+func TestExample_ARoundPrintsTheFlakyLinesOfItsBatchBeforeItReadsTheRejections(t *testing.T) {
+	t.Parallel()
+
+	text, err := os.ReadFile("workflow.star")
+	require.NoError(t, err)
+
+	printed := strings.Index(string(text), "for line in out.flaky:\n        print(line)\n")
+	rejected := strings.Index(string(text), "for rejected in out.rejected:")
+
+	require.GreaterOrEqual(t, printed, 0, "the round prints each flaky line of the result of the batch")
+	assert.Less(t, printed, rejected, "the flaky lines come before the rejections of the round")
 }
