@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -72,10 +73,20 @@ func (h *startingHost) Status(context.Context) (model.HostStatus, error) {
 	return model.HostStatus{State: h.state}, h.statusErr
 }
 
+// Up counts the start. A start that succeeds creates the host, so Status reads it as up afterwards.
 func (h *startingHost) Up(context.Context) error {
 	h.ups++
 
-	return h.upErr
+	return h.started(h.upErr)
+}
+
+// started makes the host up after a start that returned no error, and returns err.
+func (h *startingHost) started(err error) error {
+	if err == nil {
+		h.state = model.HostUp
+	}
+
+	return err
 }
 
 // noWaiting says no gate waits on any cluster.
@@ -93,7 +104,7 @@ func (*sizedStartingHost) HasSizeTable() bool { return true }
 func (h *sizedStartingHost) UpQueued(_ context.Context, queued int) error {
 	h.queued = append(h.queued, queued)
 
-	return h.upErr
+	return h.started(h.upErr)
 }
 
 func TestHostStop_UpStartsAHostWithASizeTableWithTheGatesThatWaitOnItsCluster(t *testing.T) {
@@ -306,7 +317,19 @@ func TestHostStop_DeferPassesOnEveryFaultThatItCannotSettle(t *testing.T) {
 	require.ErrorContains(t, err, "sky status failed")
 }
 
-// skyPilotStop loads a project whose skypilot host block holds the keys, and builds its real SkyPilot host over a scripted sky that lists no cluster.
+// launchedSky is a scripted sky that lists the cluster after a launch, as a real provider holds the host it started.
+type launchedSky struct{ *proctest.Scripted }
+
+func (s launchedSky) Run(ctx context.Context, args []string) model.CommandResult {
+	result := s.Scripted.Run(ctx, args)
+	if slices.Contains(args, "launch") && result.ExitCode == 0 {
+		s.Plan(`[{"name": "lane", "status": "UP"}]`, "status")
+	}
+
+	return result
+}
+
+// skyPilotStop loads a project whose skypilot host block holds the keys, and builds its real SkyPilot host over a scripted sky that lists no cluster until the launch.
 func skyPilotStop(t *testing.T, keys string) (hostStop, *proctest.Scripted) {
 	t.Helper()
 
@@ -318,7 +341,7 @@ func skyPilotStop(t *testing.T, keys string) (hostStop, *proctest.Scripted) {
 	sky.Plan("", "launch")
 	sshRunner.Plan("flock from util-linux 2.39.3\n", "flock", "--version")
 
-	h, err := skypilot.New(project.BuildHost, *project.Host, sky, sshRunner)
+	h, err := skypilot.New(project.BuildHost, *project.Host, launchedSky{sky}, sshRunner)
 	require.NoError(t, err)
 
 	return stopOf(h, nil), sky
@@ -662,4 +685,62 @@ func TestHostStop_UpStartsAWrappedHostWithNoSizeTableWithThePlainStart(t *testin
 	assert.True(t, started)
 	assert.Empty(t, inner.queued, "the sized start is not used")
 	assert.Equal(t, 1, inner.ups, "the plain start is used")
+}
+
+// listingHost is a startingHost whose provider lists what it holds. A start that fails leaves the remnants.
+type listingHost struct {
+	startingHost
+
+	remnants []model.Remnant
+	lists    int
+}
+
+func (h *listingHost) Remaining(context.Context) ([]model.Remnant, error) {
+	h.lists++
+
+	return h.remnants, nil
+}
+
+func TestLaunchIfAbsent_ReportsAHostThatAFailedStartLeft(t *testing.T) {
+	t.Parallel()
+
+	left := &listingHost{
+		startingHost: startingHost{state: model.HostAbsent, upErr: errors.New("launch refused")},
+		remnants:     []model.Remnant{{Kind: model.RemnantDisk, Name: "disk-1", State: "READY"}},
+	}
+
+	started, err := upOf(stopOf(left, nil))
+
+	require.ErrorIs(t, err, host.ErrLeftBehind)
+	require.ErrorContains(t, err, "launch refused")
+	require.ErrorContains(t, err, "disk-1")
+	assert.False(t, started)
+	assert.Equal(t, 1, left.lists)
+}
+
+func TestLaunchIfAbsent_AStartThatCreatedTheHostLaunches(t *testing.T) {
+	t.Parallel()
+
+	made := &listingHost{
+		startingHost: startingHost{state: model.HostAbsent},
+		remnants:     []model.Remnant{{Kind: model.RemnantInstance, Name: "lane-host", State: "UP"}},
+	}
+
+	started, err := upOf(stopOf(made, nil))
+
+	require.NoError(t, err)
+	assert.True(t, started)
+	assert.Equal(t, 1, made.lists)
+}
+
+func TestLaunchIfAbsent_ASilentStartIsAnError(t *testing.T) {
+	t.Parallel()
+
+	silent := &listingHost{startingHost: startingHost{state: model.HostAbsent}}
+
+	started, err := upOf(stopOf(silent, nil))
+
+	require.ErrorIs(t, err, host.ErrNotCreated)
+	assert.False(t, started)
+	assert.Equal(t, 1, silent.lists)
 }

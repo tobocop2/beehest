@@ -181,7 +181,7 @@ func CheckBeforeUp(r Reporter, h host.Host) {
 	c.isError(err, "Submit before Up")
 }
 
-// CheckDownTwice checks that Status reports the host absent after a second Down. The second Down may succeed or fail.
+// CheckDownTwice checks that Status reports the host absent after a second Down, and that the provider holds nothing of the host then. The second Down may succeed or fail.
 func CheckDownTwice(r Reporter, h host.Host) {
 	r.Helper()
 
@@ -195,6 +195,10 @@ func CheckDownTwice(r Reporter, h host.Host) {
 	err := h.Down(ctx)
 
 	c.equal(status(ctx, c, h).State, model.HostAbsent, fmt.Sprintf("state after a second Down, which returned %v", err))
+
+	left, listErr := host.Remaining(ctx, h)
+	c.noError(listErr, "Remaining after Down")
+	c.equal(len(left), 0, fmt.Sprintf("what the provider holds after Down: %v", left))
 }
 
 // CheckUnreadableDisk checks that a host whose disk cannot be read never reports a readable disk. Status may fail or report the reading as not readable.

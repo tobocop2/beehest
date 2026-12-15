@@ -87,3 +87,16 @@ func decodeClusters(out string) ([]clusterRecord, error) {
 
 	return records, nil
 }
+
+// clusterRemnants returns one instance remnant for each record named cluster, with the status of the record.
+func clusterRemnants(records []clusterRecord, cluster string) []model.Remnant {
+	var remnants []model.Remnant
+
+	for _, record := range records {
+		if *record.Name == cluster {
+			remnants = append(remnants, model.Remnant{Kind: model.RemnantInstance, Name: cluster, State: strings.TrimPrefix(*record.Status, statusPrefix)})
+		}
+	}
+
+	return remnants
+}

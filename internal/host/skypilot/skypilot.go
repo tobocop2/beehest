@@ -305,6 +305,22 @@ func (h *Host) skyStatus(ctx context.Context) (string, error) {
 	return link.Run(ctx, h.sky, "sky status", []string{"status", "-r", "-o", "json", h.cluster})
 }
 
+// Remaining lists the cluster that SkyPilot still holds under the name of this host, in any state. It reads the answer of the call that Status runs.
+// It lists no boot disk: `sky volumes ls` lists network volumes only and has no JSON output, so a boot disk that outlives its cluster is not seen.
+func (h *Host) Remaining(ctx context.Context) ([]model.Remnant, error) {
+	out, err := h.skyStatus(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	records, err := decodeClusters(out)
+	if err != nil {
+		return nil, err
+	}
+
+	return clusterRemnants(records, h.cluster), nil
+}
+
 // Down deletes the cluster. A caller stops a host with host.Teardown, which banks the work first.
 func (h *Host) Down(ctx context.Context) error {
 	_, err := link.Run(ctx, h.sky, "sky down", []string{"down", "-y", h.cluster})

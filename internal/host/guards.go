@@ -49,7 +49,9 @@ func BankFolder(ctx context.Context, git, find, probe proc.Runner, folder, priva
 // Teardown scans the host, banks its work and stops it. It is the only way to stop a host with the guards:
 // a host with unbanked work, or one whose work cannot be read, stays up. A host with no repository stays up too: Teardown refuses zero repositories.
 // It scans the root that Host.WorkRoot names, the root that Wait scans.
-// After Down it audits the delete: it reads the status of the host again and returns ErrNotDeleted unless the host is absent.
+// After Down, whatever Down returned, it reads once what the provider still holds of the host (see Remaining). The provider is the record, not the answer of Down:
+// a listing with nothing in it is a nil error, even after a Down that failed; a remnant, or a listing that cannot be read, is ErrNotDeleted, with the error of Down kept in the chain.
+// A canceled run reads nothing and returns ErrNotDeleted.
 func Teardown(ctx context.Context, h Host, git, find proc.Runner, private string, opts ...ScanOption) error {
 	root, err := h.WorkRoot(ctx)
 	if err != nil {
@@ -60,25 +62,93 @@ func Teardown(ctx context.Context, h Host, git, find proc.Runner, private string
 		return fmt.Errorf("host stays up: %w", err)
 	}
 
-	if err = h.Down(ctx); err != nil {
-		return err
-	}
-
-	return auditGone(ctx, h)
+	return auditDeleted(ctx, h, h.Down(ctx))
 }
 
-// auditGone reads the status of the host after Down and accepts only an absent host. A status that fails, or a host that is still there, is ErrNotDeleted.
-func auditGone(ctx context.Context, h Host) error {
-	status, err := h.Status(ctx)
-	if err != nil {
-		return fmt.Errorf("read the host after the delete: %w: %w", err, ErrNotDeleted)
+// auditDeleted reads the listing once after a Down that returned downErr (nil or not) and judges the delete by the listing.
+func auditDeleted(ctx context.Context, h Host, downErr error) error {
+	if ctx.Err() != nil {
+		return withCause(fmt.Errorf("the run ended before the host was read after the delete: %w: %w", ctx.Err(), ErrNotDeleted), downErr)
 	}
 
-	if status.State != model.HostAbsent {
-		return fmt.Errorf("the host is %q after the delete: %w", status.State, ErrNotDeleted)
+	remnants, err := Remaining(ctx, h)
+
+	switch {
+	case err != nil:
+		return withCause(fmt.Errorf("read the host after the delete: %w: %w", err, ErrNotDeleted), downErr)
+	case len(remnants) > 0:
+		return withCause(fmt.Errorf("the provider still holds %s after the delete: %w", describeRemnants(remnants), ErrNotDeleted), downErr)
 	}
 
 	return nil
+}
+
+// AuditFailedUp reads once what the provider holds of the host after an Up that returned upErr (nil or not), and judges the start by the listing.
+// A failed Up with nothing listed returns upErr. A failed Up with a remnant, or a listing that cannot be read, wraps ErrLeftBehind and upErr.
+// An Up that returned nil with nothing listed wraps ErrNotCreated. A host whose machine the owner provides is not created by Up: it returns upErr.
+// A canceled run reads nothing and returns upErr. A listing that cannot be read after an Up that returned nil is not an error: the start did return.
+func AuditFailedUp(ctx context.Context, h Host, upErr error) error {
+	if given, ok := h.(interface{ MachineGiven() bool }); (ok && given.MachineGiven()) || ctx.Err() != nil {
+		return upErr
+	}
+
+	remnants, err := Remaining(ctx, h)
+
+	switch {
+	case upErr == nil && err == nil && len(remnants) == 0:
+		return fmt.Errorf("the provider holds no host after the start: %w", ErrNotCreated)
+	case upErr == nil:
+		return nil
+	case err != nil:
+		return withCause(fmt.Errorf("read the host after the failed start: %w: %w", err, ErrLeftBehind), upErr)
+	case len(remnants) > 0:
+		return withCause(fmt.Errorf("the provider still holds %s after the failed start: %w", describeRemnants(remnants), ErrLeftBehind), upErr)
+	}
+
+	return upErr
+}
+
+// withCause returns err, followed by the error of the call that led to it. A nil cause gives err.
+func withCause(err, cause error) error {
+	if cause == nil {
+		return err
+	}
+
+	return fmt.Errorf("%w: %w", err, cause)
+}
+
+// describeRemnants names each remnant by its kind, name and state.
+func describeRemnants(remnants []model.Remnant) string {
+	names := make([]string, 0, len(remnants))
+	for _, r := range remnants {
+		names = append(names, r.String())
+	}
+
+	return strings.Join(names, ", ")
+}
+
+// lister is the Remaining that a provider adds to the contract: what the provider still holds of this host.
+type lister interface {
+	Remaining(ctx context.Context) ([]model.Remnant, error)
+}
+
+// Remaining reads what the provider still holds of h, once. A provider with a Remaining gives its listing. A provider without one is read through
+// Status, as one instance of state that Status reports, and nothing when the host is absent.
+func Remaining(ctx context.Context, h Host) ([]model.Remnant, error) {
+	if l, ok := h.(lister); ok {
+		return l.Remaining(ctx)
+	}
+
+	status, err := h.Status(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	if status.State == model.HostAbsent {
+		return nil, nil
+	}
+
+	return []model.Remnant{{Kind: model.RemnantInstance, Name: "host", State: string(status.State)}}, nil
 }
 
 // DiskFloor refuses a new job when the host has less free space than floorGB, or when it cannot report its free space.
@@ -145,7 +215,7 @@ type floored struct {
 }
 
 // WithDiskFloor returns h with a Submit that first runs DiskFloor. A job does not start on a host under its floor, or on a host that cannot report its free space.
-// Every other method of Host is the method of h, with the Wait of diskwatch.go. Of the methods outside Host, the wrapper keeps only Teardown, MachineGiven, HasSizeTable and UpQueued, so a wrapped host has no Drain or Resume.
+// Every other method of Host is the method of h, with the Wait of diskwatch.go. Of the methods outside Host, the wrapper keeps only Teardown, Remaining, MachineGiven, HasSizeTable and UpQueued, so a wrapped host has no Drain or Resume.
 // It does not watch the disk while a job runs.
 func WithDiskFloor(h Host, floorGB int) Host { //nolint:ireturn // the wrapper is a Host of any provider
 	return keepTeardown(floored{Host: h, floorGB: floorGB, fleet: NewFleet()}, h)
@@ -174,6 +244,11 @@ type flooredKeeper struct {
 }
 
 func (k flooredKeeper) Teardown(ctx context.Context) error { return k.inner.Teardown(ctx) }
+
+// Remaining forwards the listing of the wrapped provider. A provider with no listing is read through its Status, as Remaining does.
+func (f floored) Remaining(ctx context.Context) ([]model.Remnant, error) {
+	return Remaining(ctx, f.Host)
+}
 
 // MachineGiven says that the wrapped provider has a machine that the owner provides, so beehest cannot start it. A provider that does not say gives false.
 func (f floored) MachineGiven() bool {

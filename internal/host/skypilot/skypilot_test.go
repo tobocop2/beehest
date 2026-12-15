@@ -321,3 +321,44 @@ func TestTeardown_KeepsTheClusterWhileTheHeadNodeHoldsUnbankedWork(t *testing.T)
 	require.ErrorIs(t, err, host.ErrUnbanked)
 	assert.Empty(t, run.sky.Calls, "sky down does not run")
 }
+
+func TestRemaining_ListsTheClusterOfThisHostInAnyState(t *testing.T) {
+	t.Parallel()
+
+	h, sky, ssh := newHost(t, hostConfig(nil))
+	sky.Plan(`[{"name": "other", "status": "UP"}, {"name": "lane-host-2", "status": "UP"}, {"name": "lane-host", "status": "ClusterStatus.STOPPED"}]`, "status")
+
+	got, err := h.Remaining(t.Context())
+
+	require.NoError(t, err)
+	assert.Equal(t, []model.Remnant{{Kind: model.RemnantInstance, Name: "lane-host", State: "STOPPED"}}, got, "the cluster of this host in any state, and no cluster of another name, not even one that starts with this name")
+	assert.Equal(t, [][]string{{"status", "-r", "-o", "json", "lane-host"}}, sky.Calls, "one read, with the call that Status runs")
+	assert.Empty(t, ssh.Calls)
+}
+
+func TestRemaining_AClusterThatSkyPilotDoesNotListIsNothing(t *testing.T) {
+	t.Parallel()
+
+	h, sky, _ := newHost(t, hostConfig(nil))
+	sky.Plan(`[{"name": "other", "status": "UP"}]`, "status")
+
+	got, err := h.Remaining(t.Context())
+
+	require.NoError(t, err)
+	assert.Empty(t, got)
+}
+
+func TestRemaining_RefusesAnAnswerThatIsNotAList(t *testing.T) {
+	t.Parallel()
+
+	h, sky, _ := newHost(t, hostConfig(nil))
+	sky.Plan("null", "status")
+
+	_, err := h.Remaining(t.Context())
+	require.ErrorIs(t, err, errClusterList)
+
+	sky.PlanFail("boom", "status")
+
+	_, err = h.Remaining(t.Context())
+	require.ErrorIs(t, err, link.ErrCommand)
+}

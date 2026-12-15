@@ -90,3 +90,23 @@ func TestParseHostCredentials_TakesOnlyNone(t *testing.T) {
 		require.ErrorContains(t, err, `"none"`, text)
 	}
 }
+
+func TestRemnant_StringNamesTheKindTheNameAndTheState(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		remnant model.Remnant
+		want    string
+	}{
+		"an instance": {remnant: model.Remnant{Kind: model.RemnantInstance, Name: "build-1", State: "STOPPED"}, want: "instance build-1 (STOPPED)"},
+		"a disk":      {remnant: model.Remnant{Kind: model.RemnantDisk, Name: "vol-9", State: "READY"}, want: "disk vol-9 (READY)"},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, tt.remnant.String())
+		})
+	}
+}
