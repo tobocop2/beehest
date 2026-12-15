@@ -127,7 +127,15 @@ ROUND_KEYS = {
     "escalate_after": ("int", "the last fix round that resumes the implementer, 0 to 100"),
     "handoff_percent": ("int", "the share of the context window, in percent, at which the implement, sweep and fix steps hand the item to a fresh agent, 1 to 85. The window is the setting agents.context_window_tokens"),
     "review_family_waiver": ("string", "the reason that the review step may run on the model family of the implement, fix or fix_late step, or an empty text for no waiver"),
+    "streams": ("dict", "a dict from a stream name to {\"label\": text, ...}, for two or more streams that share the repository, or an empty dict for none"),
+    "merge_stream": ("string", "the name of the one stream that lands the approved items, a key of vars.round.streams"),
 }
+
+# The keys that a stream block takes. Each key that the block leaves out takes the value of vars.round.
+STREAM_KEYS = ["label", "items", "lane_cap", "fix_rounds", "requeue_minutes", "handoff_percent", "steps"]
+
+# The most characters in a stream name.
+STREAM_NAME_MOST = 32
 
 # The keys that a round cannot go without, and the value of each other key that the file leaves out.
 ROUND_REQUIRED = ["base", "owner", "lane_cap", "fix_rounds"]
@@ -157,6 +165,8 @@ ROUND_DEFAULTS = {
     "escalate_after": FIX_ESCALATE_AFTER,
     "handoff_percent": 80,
     "review_family_waiver": "",
+    "streams": {},
+    "merge_stream": "",
 }
 
 # The most that a limit takes.
@@ -206,14 +216,15 @@ def _valid_item(text):
 def _round_refuse(key, why):
     fail("REFUSE: vars.round.%s %s" % (key, why))
 
-def _round_value(block, key):
+def _round_value(block, key, at = ""):
+    # `at` is the path of the block that holds the key, such as "streams.build.", or empty for vars.round.
     kind, fix = ROUND_KEYS[key]
     if key not in block:
         return ROUND_DEFAULTS[key]
 
     value = block[key]
     if type(value) != kind:
-        _round_refuse(key, "is %r, of type %s. Write %s." % (value, type(value), fix))
+        _round_refuse(at + key, "is %r, of type %s. Write %s." % (value, type(value), fix))
 
     return value
 
@@ -223,25 +234,25 @@ def _round_lists(got):
             if type(entry) != "string" or entry.strip() == "":
                 _round_refuse(key, "lists a blank string. Write the entry or remove it.")
 
-def _round_numbers(got):
+def _round_numbers(got, at = ""):
     for key, least in [("lane_cap", 1), ("fix_rounds", 1), ("integration_pr", 0)]:
         if got[key] < least:
-            _round_refuse(key, "is %d. Write %s." % (got[key], ROUND_KEYS[key][1]))
+            _round_refuse(at + key, "is %d. Write %s." % (got[key], ROUND_KEYS[key][1]))
 
     if got["requeue_minutes"] < 0 or got["requeue_minutes"] > REQUEUE_MOST:
-        _round_refuse("requeue_minutes", "is %d. Write %s." % (got["requeue_minutes"], ROUND_KEYS["requeue_minutes"][1]))
+        _round_refuse(at + "requeue_minutes", "is %d. Write %s." % (got["requeue_minutes"], ROUND_KEYS["requeue_minutes"][1]))
 
     for key, least in [("design_after", 1), ("void_reruns", 0), ("void_asks", 0), ("escalate_after", 0)]:
         if got[key] < least or got[key] > LIMIT_MOST:
-            _round_refuse(key, "is %d. Write %s." % (got[key], ROUND_KEYS[key][1]))
+            _round_refuse(at + key, "is %d. Write %s." % (got[key], ROUND_KEYS[key][1]))
 
     if got["handoff_percent"] < 1 or got["handoff_percent"] > HANDOFF_CAP:
-        _round_refuse("handoff_percent", "is %d. Write %s." % (got["handoff_percent"], ROUND_KEYS["handoff_percent"][1]))
+        _round_refuse(at + "handoff_percent", "is %d. Write %s." % (got["handoff_percent"], ROUND_KEYS["handoff_percent"][1]))
 
-def _step_entry(name, entry):
+def _step_entry(name, entry, at = ""):
     # One entry of vars.round.steps: a dict of a model (non-blank text), a runner (text) and a family (non-blank text). Returns the entry with the default model of the step.
     # A step that sets a model or a runner names its family. A step that sets neither is of the default family.
-    path = "steps." + name
+    path = at + "steps." + name
     if type(entry) != "dict":
         _round_refuse(path, "is %r, of type %s. Write a dict with a model, a runner, a family or all of them, for example {\"model\": \"your-model\", \"family\": \"your-family\"}." % (entry, type(entry)))
 
@@ -267,35 +278,36 @@ def _step_entry(name, entry):
     # Families compare after trimming and case folding, so the entry keeps the folded text.
     return {"model": model, "runner": runner, "family": family.strip().lower()}
 
-def _round_steps(block):
+def _round_steps(block, at = ""):
     # Returns every step of STEP_DEFAULTS with its model, runner and family. A step that the project leaves out keeps its default model, the pool and the default family.
     for name in block:
         if name not in STEP_DEFAULTS:
-            _round_refuse("steps." + name, "is not a step. The steps are: %s." % ", ".join(sorted(STEP_DEFAULTS)))
+            _round_refuse(at + "steps." + name, "is not a step. The steps are: %s." % ", ".join(sorted(STEP_DEFAULTS)))
 
-    return {name: _step_entry(name, block[name]) if name in block else {"model": STEP_DEFAULTS[name], "runner": "", "family": DEFAULT_FAMILY} for name in STEP_DEFAULTS}
+    return {name: _step_entry(name, block[name], at) if name in block else {"model": STEP_DEFAULTS[name], "runner": "", "family": DEFAULT_FAMILY} for name in STEP_DEFAULTS}
 
-def _review_family(steps, given, waiver, stated):
+def _review_family(steps, given, waiver, stated, at = "", against = None):
     # A review on the family of an implementer step judges its own work with the same blind spots, so it is refused unless the waiver holds a reason.
     # `given` is the steps dict of the project. `stated` is true when the project writes a waiver that is not blank: a blank waiver is no waiver.
     # Two steps that both name no family are the default tiers, so a project that states no waiver gets the default waiver for that pair.
-    # A pair in which a step names its family needs the waiver of the project. A waiver that the project states is published to the run when it lets a review pass.
+    # A pair in which a step names its family needs the waiver of the project. Returns true when a pair passed on the waiver.
+    # `at` is the path of the stream that holds the review step, or empty. `against` is None for the steps of the same block, or (steps, given, at, name) of a stream that hands its work to this one.
+    other_steps, other_given, other_at, of = (steps, given, at, "") if against == None else (against[0], against[1], against[2], " of the stream " + against[3])
     used = False
     for other in IMPLEMENTER_STEPS:
-        if steps["review"]["family"] != steps[other]["family"]:
+        if steps["review"]["family"] != other_steps[other]["family"]:
             continue
 
         reason = waiver
-        if not stated and "family" not in given.get("review", {}) and "family" not in given.get(other, {}):
+        if not stated and "family" not in given.get("review", {}) and "family" not in other_given.get(other, {}):
             reason = DEFAULT_WAIVER
 
         if reason.strip() == "":
-            _round_refuse("steps.review.family", "is %r, the family of the %s step. Review on another family: set vars.round.steps.review.family or vars.round.steps.%s.family, or state the reason in vars.round.review_family_waiver." % (steps["review"]["family"], other, other))
+            _round_refuse(at + "steps.review.family", "is %r, the family of the %s step%s. Review on another family: set vars.round.%ssteps.review.family or vars.round.%ssteps.%s.family, or state the reason in vars.round.review_family_waiver." % (steps["review"]["family"], other, of, at, other_at, other))
 
         used = True
 
-    if stated and used:
-        publish("review_family_waiver", waiver, name = "review-family-waiver")
+    return used
 
 def _model(round_settings, name):
     return round_settings["steps"][name]["model"]
@@ -326,8 +338,101 @@ def _round_selector(block, got):
         if type(item) != "string" or not _valid_item(item):
             _round_refuse("items", "lists %r. Write an item id: a number, or a beads id such as bd-12." % item)
 
-def settings(project):
+def _valid_stream(name):
+    # A stream name: letters, digits, "_" and "-", the first a letter or a digit, at most STREAM_NAME_MOST characters.
+    return name != "" and len(name) <= STREAM_NAME_MOST and name[0] in ALNUM and _made_of(name[1:], ALNUM + "_-")
+
+def _stream_block(name, block, got, given):
+    # Returns the settings of the stream `name` and its steps as the project gives them: the shared values of `got` with each key of the stream block. The `steps` of the block replace the entry of each step that they name.
+    at = "streams." + name + "."
+    if type(block) != "dict":
+        _round_refuse("streams." + name, "is %r, of type %s. Write a dict of stream settings, for example {\"label\": \"land\"}." % (block, type(block)))
+
+    for key in block:
+        if key not in STREAM_KEYS:
+            _round_refuse(at + key, "is not a stream setting. The stream settings are: %s." % ", ".join(STREAM_KEYS))
+
+    if "label" in block and "items" in block:
+        _round_refuse(at + "items", "is set with a label. A stream takes one item selector: write its label or its items, not both.")
+
+    if "label" not in block and "items" not in block:
+        _round_refuse(at + "label", "is missing. Add the tracker label that selects the items of the stream, or write its items.")
+
+    out = dict(got)
+    for key in block:
+        out[key] = _round_value(block, key, at)
+
+    if "label" in block and out["label"].strip() == "":
+        _round_refuse(at + "label", "is blank. Write the tracker label that selects the items of the stream.")
+
+    for item in out["items"]:
+        if type(item) != "string" or not _valid_item(item):
+            _round_refuse(at + "items", "lists %r. Write an item id: a number, or a beads id such as bd-12." % item)
+
+    _round_numbers(out, at)
+    merged = dict(given)
+    merged.update(block.get("steps", {}))
+    out["steps"] = _round_steps(merged, at)
+
+    return out, merged
+
+def _round_streams(block, got, given, stated):
+    # Checks vars.round.streams and vars.round.merge_stream. Returns the settings of each stream, by name, with `merge` true for the merging stream only, and whether a review passed on the waiver.
+    streams = got["streams"]
+    for key in ["merge", "label", "items"]:
+        if key in block:
+            why = "is not allowed with streams. Write vars.round.merge_stream, the name of the stream that lands the approved items." if key == "merge" else "is not allowed with streams. Write it in each stream."
+            _round_refuse(key, why)
+
+    resolved = {}
+    given_of = {}
+    labels = {}
+    taken = {}
+    used = False
+    for name in streams:
+        at = "streams." + name + "."
+        if not _valid_stream(name):
+            _round_refuse("streams." + name, "is not a stream name. Write letters, digits, `_` and `-`, the first a letter or a digit, at most %d characters." % STREAM_NAME_MOST)
+
+        resolved[name], given_of[name] = _stream_block(name, streams[name], got, given)
+        # Labels compare after trimming and case folding, as the forge reads them.
+        label = resolved[name]["label"].strip().lower()
+        if label != "" and label in labels:
+            _round_refuse("streams." + labels[label] + ".label", "is %r, the label of the stream %s. Each stream has its own label." % (resolved[name]["label"], name))
+
+        labels[label] = name
+        for item in resolved[name]["items"]:
+            if item in taken:
+                _round_refuse("streams." + taken[item] + ".items", "lists %r, an item of the stream %s. Each item belongs to one stream." % (item, name))
+
+            taken[item] = name
+
+        if _review_family(resolved[name]["steps"], given_of[name], got["review_family_waiver"], stated, at):
+            used = True
+
+    merger = got["merge_stream"]
+    if merger.strip() == "":
+        _round_refuse("merge_stream", "is missing. Add it: %s." % ROUND_KEYS["merge_stream"][1])
+
+    if merger not in streams:
+        _round_refuse("merge_stream", "is %r, which is not a stream. The streams are: %s." % (merger, ", ".join(streams)))
+
+    for name in streams:
+        resolved[name]["merge"] = name == merger
+        if name != merger and _review_family(resolved[merger]["steps"], given_of[merger], got["review_family_waiver"], stated, "streams." + merger + ".", (resolved[name]["steps"], given_of[name], "streams." + name + ".", name)):
+            used = True
+
+    return resolved, used
+
+def _stream_refuse(stream, streams):
+    if stream == "":
+        fail("REFUSE: vars.round.streams is set, so name the stream: settings(project, stream). The streams are: %s." % ", ".join(streams))
+
+    fail("REFUSE: stream %r is not in vars.round.streams. The streams are: %s." % (stream, ", ".join(streams) or "none"))
+
+def settings(project, stream = ""):
     """Returns the settings of the round as a dict, with the default of each key that the project vars leave out.
+    With vars.round.streams set, `stream` names the stream whose settings it returns: the shared values with the keys of the stream block, and `merge` true for the stream that vars.round.merge_stream names only. With no streams, `stream` is empty.
     The engine reads no setting. This function is the one check of them: it refuses project vars with no `round`, a missing key, a key of the wrong type, a value out of range and a key that is no setting,
     and it refuses a method setting of the vars (the lists, the dicts, the gate map and the changelog) of the wrong type or form, each with a message that names the key and the fix. `project` is the value of facts(). Every entry of the file is a round or a child of one, so every entry reads them."""
     if "round" not in project.vars:
@@ -364,13 +469,36 @@ def settings(project):
     _round_numbers(got)
     given = got["steps"]
     got["steps"] = _round_steps(given)
-    _review_family(got["steps"], given, got["review_family_waiver"], got["review_family_waiver"].strip() != "")
+    stated = got["review_family_waiver"].strip() != ""
+    streams = got["streams"]
+    resolved = {}
+    if len(streams) == 0:
+        if "merge_stream" in block:
+            _round_refuse("merge_stream", "is set and vars.round.streams is not. Write the streams, or remove merge_stream.")
+
+        if stream != "":
+            _stream_refuse(stream, streams)
+
+        used = _review_family(got["steps"], given, got["review_family_waiver"], stated)
+    else:
+        resolved, used = _round_streams(block, got, given, stated)
+        if stream not in resolved:
+            _stream_refuse(stream, streams)
+
+    if stated and used:
+        publish("review_family_waiver", got["review_family_waiver"], name = "review-family-waiver")
+
     _round_lists(got)
     _round_lane(got)
-    _round_selector(block, got)
+    if len(streams) == 0:
+        _round_selector(block, got)
+
     _method_vars(project.vars)
 
-    return got
+    if len(streams) == 0:
+        return got
+
+    return resolved[stream]
 
 def _leaves_project(path):
     """Reports whether a relative path from the folder of the round leaves the folder of the project, its parent: its clean form starts with two ".." parts or more. An absolute path is the choice of the owner."""

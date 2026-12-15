@@ -43,6 +43,41 @@ func roundVars(settings map[string]any) map[string]any {
 func settingsOf(t *testing.T, vars map[string]any) (string, error) {
 	t.Helper()
 
+	return settingsOfStream(t, vars, "")
+}
+
+// settingsOfStream is settingsOf for the stream of the name: settings(facts(), "<stream>"), or settings(facts()) for an empty name.
+func settingsOfStream(t *testing.T, vars map[string]any, stream string) (string, error) {
+	t.Helper()
+
+	return shownOf(t, vars, settingsCall(stream))
+}
+
+// settingsCall is the call of settings for the stream of the name, or for no stream when the name is empty.
+func settingsCall(stream string) string {
+	if stream == "" {
+		return "settings(facts())"
+	}
+
+	return "settings(facts(), " + strconv.Quote(stream) + ")"
+}
+
+// settingOfStream returns the text of one key of settings(facts(), "<stream>"): the value of the resolved stream, not a search of the whole shown table.
+func settingOfStream(t *testing.T, vars map[string]any, stream, key string) string {
+	t.Helper()
+
+	shown, err := shownOf(t, vars, settingsCall(stream)+"["+strconv.Quote(key)+"]")
+	require.NoError(t, err)
+
+	line, _, _ := strings.Cut(shown, "\n")
+
+	return line
+}
+
+// shownOf runs the expression in the example file with its main replaced, and returns its text, or the error of the run when it fails.
+func shownOf(t *testing.T, vars map[string]any, call string) (string, error) {
+	t.Helper()
+
 	h := newHarness(t)
 	h.facts = func(project string) model.Project { return model.Project{Name: project, Vars: vars} }
 
@@ -53,7 +88,7 @@ func settingsOf(t *testing.T, vars map[string]any) (string, error) {
 	require.NotEqual(t, string(text), renamed)
 
 	file := filepath.Join(t.TempDir(), "workflow.star")
-	require.NoError(t, os.WriteFile(file, []byte(renamed+"\ndef main(item):\n    fail(\"S=%r\" % settings(facts()))\n"), 0o600)) //nolint:gosec // the copy of the example file goes to a temporary folder of the test
+	require.NoError(t, os.WriteFile(file, []byte(renamed+"\ndef main(item):\n    fail(\"S=%r\" % "+call+")\n"), 0o600)) //nolint:gosec // the copy of the example file goes to a temporary folder of the test
 
 	_, err = h.engine(t).RunFile(testItem, testProject, file, modeOff())
 	require.Error(t, err)
@@ -80,6 +115,13 @@ func refusalOf(t *testing.T, vars map[string]any) string {
 func publishedWaiver(t *testing.T, vars map[string]any) string {
 	t.Helper()
 
+	return publishedWaiverOf(t, vars, "settings(facts())")
+}
+
+// publishedWaiverOf is publishedWaiver for the call of settings that the child makes.
+func publishedWaiverOf(t *testing.T, vars map[string]any, call string) string {
+	t.Helper()
+
 	h := newHarness(t)
 	h.facts = func(project string) model.Project { return model.Project{Name: project, Vars: vars} }
 
@@ -91,7 +133,7 @@ func publishedWaiver(t *testing.T, vars map[string]any) string {
 
 	flow := renamed + `
 def worker(item):
-    settings(facts())
+    ` + call + `
 
 def main(item):
     runs = spawn(items = ["21"], entry = "worker", name = "fan")
