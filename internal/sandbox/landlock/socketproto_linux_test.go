@@ -42,9 +42,15 @@ func (k socketKind) arg() string {
 	return fmt.Sprintf("%s:%d:%d:%d", k.name, k.family, k.sotype, k.protocol)
 }
 
-func plainTCP() socketKind { return socketKind{"tcp", unix.AF_INET, unix.SOCK_STREAM, 0} }
+// plainTCP is the TCP socket that Landlock's TCP rules cover on every ABI.
+func plainTCP() socketKind {
+	return socketKind{name: "tcp", family: unix.AF_INET, sotype: unix.SOCK_STREAM, protocol: 0}
+}
 
-func mptcp() socketKind { return socketKind{"mptcp", unix.AF_INET, unix.SOCK_STREAM, unix.IPPROTO_MPTCP} }
+// mptcp is the multipath TCP socket, a stream socket of the internet family with protocol IPPROTO_MPTCP.
+func mptcp() socketKind {
+	return socketKind{name: "mptcp", family: unix.AF_INET, sotype: unix.SOCK_STREAM, protocol: unix.IPPROTO_MPTCP}
+}
 
 // otherKinds are the stream and packet kinds of the internet families that Landlock's TCP rules do not cover on a kernel with Linux commit 854277e2cc8c.
 func otherKinds() []socketKind {
