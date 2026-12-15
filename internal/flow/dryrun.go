@@ -291,7 +291,7 @@ func CheckDryPass(item string, number int) error {
 	}
 
 	if _, isRound := model.RoundBase(item); number > 0 && !isRound {
-		return fmt.Errorf("%w: item %s is no round item, so it has no pass %d. Give --item round/<base>, or pass 0", errNoSuchPass, item, number)
+		return fmt.Errorf("%w: item %s is no round item, so it has no pass %d. Give --item round/<base> (stream/<name>/<base> with streams), or pass 0", errNoSuchPass, item, number)
 	}
 
 	return nil

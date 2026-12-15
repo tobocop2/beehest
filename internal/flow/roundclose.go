@@ -131,7 +131,7 @@ func (c *Client) stopStranded(ctx context.Context, base string) (bool, error) {
 		return false, nil
 	}
 
-	return true, c.cancelRun(ctx, model.RoundItem(base), last)
+	return true, c.cancelRun(ctx, model.KeyItem(base), last)
 }
 
 // settleItems stops each open run of the running items of the round, except the runs that stop.spare names, and gives each item the end state of its run, in the words of RunState.
@@ -212,7 +212,7 @@ func (c *Client) stopRound(ctx context.Context, base string) error {
 		return nil
 	}
 
-	if err := c.cancelRun(ctx, model.RoundItem(base), last); !errors.Is(err, ErrWrongState) {
+	if err := c.cancelRun(ctx, model.KeyItem(base), last); !errors.Is(err, ErrWrongState) {
 		return err
 	}
 
@@ -224,7 +224,7 @@ func (c *Client) roundRun(base string) (run, error) { return roundRunOf(c.store(
 
 // roundRunOf is roundRun on a view of the store, so the reads that have no Client see the same run of the round.
 func roundRunOf(client storeView, base string) (run, error) {
-	item := model.RoundItem(base)
+	item := model.KeyItem(base)
 
 	last, err := newestOf(client, item)
 	if err != nil {
@@ -257,18 +257,18 @@ func (c *Client) startPlan(last run, found bool, in ItemInput, resumed bool) (at
 
 // passPlan joins the open pass of the round when the plan starts a new attempt of a round item. An open pass of another build is refused and names round restart.
 func (c *Client) passPlan(item string, plan attemptPlan) (attemptPlan, error) {
-	base, isRound := model.RoundBase(item)
+	key, isRound := model.RoundKey(item)
 	if !isRound || plan.Join != "" {
 		return plan, nil
 	}
 
-	open, isOpen, err := c.openPass(base)
+	open, isOpen, err := c.openPass(key)
 	if err != nil || !isOpen {
 		return plan, err
 	}
 
 	if open.Status.ApplicationVersion != c.version {
-		return attemptPlan{}, namedVersions(fmt.Errorf("%w: pass %s of round/%s is open under the build that started it. Run beehest round restart %s, then start again", errStranded, open.Status.ID, base, base), open, c.version)
+		return attemptPlan{}, namedVersions(fmt.Errorf("%w: pass %s of %s is open under the build that started it. Run beehest round restart %s, then start again", errStranded, open.Status.ID, item, model.KeyArgs(key)), open, c.version)
 	}
 
 	return attemptPlan{Join: open.Status.ID}, nil

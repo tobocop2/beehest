@@ -122,7 +122,7 @@ func (e *Engine) runOf(item, caller string) (runView, error) {
 
 // lastRunOf returns the last run of an item as the queue reads it: the run of the round for a round item, which can be a pass, and the newest attempt for any other item.
 func (e *Engine) lastRunOf(item, caller string) (run, bool, error) {
-	base, isRound := model.RoundBase(item)
+	base, isRound := model.RoundKey(item)
 	if !isRound {
 		return latestRunExcept(e.store(), item, caller)
 	}

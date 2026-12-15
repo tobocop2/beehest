@@ -64,10 +64,12 @@ func (e *Engine) openPinned(ctx dbos.Context, in *ItemInput) (*workflow.Sources,
 	return sources, nil
 }
 
-// itemFields reads the fields of an item from the tracker. A round item has no tracker issue, so it gets its id as its only field and no read.
+// itemFields reads the fields of an item from the tracker. A round item has no tracker issue, so it gets its id and its stream, empty for a round with no streams, and no read.
 func (e *Engine) itemFields(ctx context.Context, project, item string) (map[string]string, error) {
 	if model.IsRoundItem(item) {
-		return map[string]string{"id": item}, nil
+		stream, _, _ := model.StreamParts(item)
+
+		return map[string]string{"id": item, "stream": stream}, nil
 	}
 
 	return e.deps.Items.Fields(ctx, project, item)

@@ -861,7 +861,7 @@ func (c *Client) latest(item string) (run, error) {
 
 // newest returns the newest run of an item, whatever build started it. For a round item it is the newest of the run of the round and its passes, so a move or a join reaches the open pass.
 func (c *Client) newest(item string) (run, error) {
-	if base, isRound := model.RoundBase(item); isRound {
+	if base, isRound := model.RoundKey(item); isRound {
 		return roundRunOf(c.store(), base)
 	}
 
@@ -881,7 +881,7 @@ func latestOf(client storeView, version, item string) (run, error) {
 // reachOf returns the run that an answer or a message to an item reaches: the run of the round for a round item, which can be a pass, and the newest run for any other item.
 // It refuses a run that a build of another version started.
 func reachOf(client storeView, version, item string) (run, error) {
-	base, isRound := model.RoundBase(item)
+	base, isRound := model.RoundKey(item)
 	if !isRound {
 		return latestOf(client, version, item)
 	}

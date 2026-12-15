@@ -27,6 +27,7 @@ const (
 	configFlag          = "config"
 	projectFlag         = "project"
 	workflowFlag        = "workflow"
+	streamFlag          = "stream"
 	defaultWorkflowFile = "workflow.star"
 )
 
@@ -99,7 +100,7 @@ const checkWorkflowLong = "Check that a workflow file and the files it loads par
 	"Exit 3: the run ended early at a step the dry run does not fake, and the steps after it were not checked. " +
 	"The last line says what that step does. " +
 	"A dry run walks one run, so for a round item it walks pass 0, which ends at next_pass and shows none of the later passes. " +
-	"With --" + dryRunPassFlag + " <n>, the dry run walks pass n of a round instead, over a pass that carries no state. The item must be round/<base>, and n must be 0 or more. " +
+	"With --" + dryRunPassFlag + " <n>, the dry run walks pass n of a round instead, over a pass that carries no state. The item must be round/<base>, or stream/<name>/<base> in a project with streams, and n must be 0 or more. " +
 	"A pass above 0 of a round whose workflow never calls next_pass walks one run, with no chain state. " +
 	"With --" + projectFlag + ", the dry run reads the vars and the max_spawn_depth of the project, and the runners of the config: " +
 	"a step on a runner whose agent has no skill-load line is refused, as in a real run."

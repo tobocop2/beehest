@@ -67,7 +67,7 @@ func (e *Engine) passHost(ctx context.Context, item string, round, number int) (
 		return ledger.Host{}, false, nil
 	}
 
-	base, _ := model.RoundBase(item)
+	base, _ := model.RoundKey(item)
 
 	pass, err := e.ledger.PassOf(ctx, base, round, number)
 	if err != nil || pass.Carried.Host == nil {
@@ -103,7 +103,7 @@ func (r *HostRun) applyTo(host ledger.Host) ledger.Host {
 
 // writeHost sets the host of the row of the pass that next names and keeps the rest of the row.
 func (e *Engine) writeHost(ctx context.Context, item, next string, host ledger.Host) error {
-	base, _ := model.RoundBase(item)
+	base, _ := model.RoundKey(item)
 	round, number, _ := passOfRun(next)
 
 	row, err := e.ledger.PassOf(ctx, base, round, number)
