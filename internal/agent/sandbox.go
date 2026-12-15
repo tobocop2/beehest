@@ -128,19 +128,6 @@ func versionProblem(ctx context.Context, spec Spec, p Profile, command, env []st
 	return cmp.Or(problems...), out
 }
 
-// versionArgs returns the arguments of the entries of Profile.VersionArgs that the version in out reaches. It returns none when out holds no version.
-func versionArgs(p Profile, out string) []string {
-	var args []string
-
-	for _, entry := range p.VersionArgs {
-		if reaches, _ := VersionReaches(out, entry.From); reaches {
-			args = append(args, entry.Args...)
-		}
-	}
-
-	return args
-}
-
 // VersionReaches says whether the version that out holds is at or above from, and whether out holds a version at all.
 func VersionReaches(out, from string) (reaches, readable bool) {
 	found := versionNumber.FindStringSubmatch(out)

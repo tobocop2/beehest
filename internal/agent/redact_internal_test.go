@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -103,6 +104,35 @@ func TestRedactWriter_FlushOfADroppedLineWritesTheMarker(t *testing.T) {
 	require.NoError(t, writer.flush())
 
 	assert.Equal(t, droppedLine, out.String())
+}
+
+func TestRedactWriter_WritesFromTwoGoroutinesAtOnceReachTheSinkAsWholeLines(t *testing.T) {
+	t.Parallel()
+
+	const linesEach = 200
+
+	var (
+		out   bytes.Buffer
+		group sync.WaitGroup
+	)
+
+	writer := &redactWriter{out: &out, redactor: newRedactor(), limit: 100}
+
+	for _, line := range []string{"server line\n", "step line\n"} {
+		group.Go(func() {
+			for range linesEach {
+				_, err := writer.Write([]byte(line))
+				assert.NoError(t, err)
+			}
+		})
+	}
+
+	group.Wait()
+	require.NoError(t, writer.flush())
+
+	assert.Equal(t, linesEach, strings.Count(out.String(), "server line\n"))
+	assert.Equal(t, linesEach, strings.Count(out.String(), "step line\n"))
+	assert.Len(t, out.String(), linesEach*len("server line\nstep line\n"))
 }
 
 func TestRedactWriter_FlushWithNothingPendingWritesNothing(t *testing.T) {

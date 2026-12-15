@@ -2,8 +2,9 @@
 // starts a copy of itself as a small helper. The helper applies the rules of the plan to itself and then replaces itself with the command.
 //
 // The kernel must report Landlock ABI 4 or later (Linux 6.7). Below ABI 4 the kernel cannot limit TCP connect, and a plan could not keep the network closed,
-// so the enforcer says it cannot run and the gate is refused as before. The enforcer limits TCP connect to the port of the proxy and refuses TCP bind.
-// It does not limit UDP, so a command can still send datagrams, for example to a DNS server. TCP is limited by port only, not by address.
+// so the enforcer says it cannot run and the gate is refused as before. The enforcer limits TCP connect to the port of the proxy and the loopback ports of the plan, and TCP bind to the port that the plan lets the command listen on.
+// It does not limit UDP, so a command can still send datagrams, for example to a DNS server. TCP is limited by port only, not by address. So a command whose
+// plan has a loopback port runs in a new network namespace that holds only the loopback device, and a helper there carries the ports of the plan to 127.0.0.1 of the host.
 //
 // Landlock's TCP rules see only a plain TCP socket, so at every ABI the helper first installs a seccomp filter that refuses the other stream and packet
 // sockets of the internet families (MPTCP, SCTP, SMC, DCCP), AF_SMC and AF_RDS, io_uring_setup, and every call of another interface than the native one.
@@ -33,6 +34,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"strings"
@@ -70,18 +72,22 @@ const signalBase = 128
 // notFound is the exit code of a shell for a program that is not found.
 const notFound = 127
 
-// Enforcer runs a command under Landlock. The four functions are the kernel report, the path of this program, the writer of the plan text and the maker of
-// the pipe that carries it, which a test replaces.
+// Enforcer runs a command under Landlock. The functions are the kernel report, the path of this program, the writer of the plan text, the maker of
+// the pipe that carries it, the search for the program that makes a network namespace, the maker of the socket pair of its bridge and the bind of the
+// host port of the command, which a test replaces.
 type Enforcer struct {
 	abi        func() (int, error)
 	executable func() (string, error)
 	marshal    func(any) ([]byte, error)
 	pipe       func() (*os.File, *os.File, error)
+	lookPath   func(name string) (string, error)
+	socketpair func(domain, kind, protocol int) ([2]int, error)
+	bind       func(port int) (*net.TCPListener, error)
 }
 
 // New returns the Landlock enforcer.
 func New() Enforcer {
-	return Enforcer{abi: ABI, executable: os.Executable, marshal: json.Marshal, pipe: os.Pipe}
+	return Enforcer{abi: ABI, executable: os.Executable, marshal: json.Marshal, pipe: os.Pipe, lookPath: exec.LookPath, socketpair: syscall.Socketpair, bind: bindLoopback}
 }
 
 // Name returns Name.
@@ -159,19 +165,38 @@ func (e Enforcer) Run(ctx context.Context, plan sandbox.Plan, proxyPort int, cmd
 	return codeOf(exited), nil
 }
 
+// refusedPart names the part of the plan that an error of its check refuses: a loopback port, or else a deny pattern.
+func refusedPart(err error) string {
+	if errors.Is(err, sandbox.ErrLoopbackPort) {
+		return "port"
+	}
+
+	return "pattern"
+}
+
 // Start starts the helper in its own process group and returns it without waiting. The helper becomes the command, so Wait gives the exit code of the command.
 // It refuses to start when a pattern of DenyRead is not one that the plan accepts, or when a file that matches one exists, because a Landlock rule cannot close it.
-// A regular file whose whole name is in DenyReadExcept does not count.
+// A regular file whose whole name is in DenyReadExcept does not count. It also refuses to start when a loopback port of the plan is outside 1 to 65535.
 func (e Enforcer) Start(ctx context.Context, plan sandbox.Plan, proxyPort int, cmd sandbox.Command) (*exec.Cmd, error) {
 	if err := plan.Check(); err != nil {
-		return nil, note("The step did not start. " + err.Error() + ". Correct the pattern, then run the step again.")
+		return nil, note("The step did not start. " + err.Error() + ". Correct the " + refusedPart(err) + ", then run the step again.")
 	}
 
 	if err := refuseDenied(plan.DenyRead, plan.DenyReadExcept); err != nil {
 		return nil, err
 	}
 
-	child, raw, err := e.helperCommand(ctx, spec{Plan: plan, Port: proxyPort, Argv: cmd.Argv, Env: cmd.Env}, cmd)
+	s := spec{Plan: plan, Port: proxyPort, Argv: cmd.Argv, Env: cmd.Env}
+	if namespaced(plan) {
+		return e.startNamespaced(ctx, s, cmd)
+	}
+
+	return e.startDirect(ctx, s, cmd)
+}
+
+// startDirect starts the helper with the spec and no network namespace.
+func (e Enforcer) startDirect(ctx context.Context, s spec, cmd sandbox.Command) (*exec.Cmd, error) {
+	child, raw, err := e.helperCommand(ctx, s, cmd)
 	if err != nil {
 		return nil, err
 	}
@@ -232,7 +257,7 @@ func (e Enforcer) startHelper(child *exec.Cmd, raw []byte) error {
 		return fmt.Errorf("open the pipe for the sandbox plan: %w", err)
 	}
 
-	child.ExtraFiles = []*os.File{read}
+	child.ExtraFiles = append([]*os.File{read}, child.ExtraFiles...)
 
 	go writeSpec(write, raw)
 
@@ -262,12 +287,17 @@ func codeOf(exited *exec.ExitError) int {
 // and returns the exit code to use and true: 127 for a program that is not found, and 125 (helperFailed) for a plan that it cannot read, a plan with no command,
 // a confinement that fails, and an exec that fails. When the program was not started as the helper, it returns 0 and false at once.
 func RunHelper(args []string, stderr io.Writer) (int, bool) {
-	return runIfHelper(args, specFD, stderr)
+	return runIfHelper(args, specFD, bridgeFD, stderr)
 }
 
-// runIfHelper runs the helper with its spec on the descriptor specIn when args start it as the helper.
-// The descriptor becomes an os.File only in the helper: an os.File closes its descriptor when the garbage collector frees it.
-func runIfHelper(args []string, specIn uintptr, stderr io.Writer) (int, bool) {
+// runIfHelper runs the helper with its spec on the descriptor specIn when args start it as the helper, and the namespace helper with its socket pair on
+// the descriptor bridgeIn when args start it as that.
+// A descriptor becomes an os.File only in the helper: an os.File closes its descriptor when the garbage collector frees it.
+func runIfHelper(args []string, specIn, bridgeIn uintptr, stderr io.Writer) (int, bool) {
+	if len(args) == 2 && args[1] == netnsArg {
+		return runNamespace(os.NewFile(specIn, "sandbox plan"), os.NewFile(bridgeIn, "namespace bridge"), args[0], stderr), true
+	}
+
 	if len(args) != 2 || args[1] != helperArg {
 		return 0, false
 	}
@@ -364,7 +394,8 @@ func findProgram(name string, env []string) (string, error) {
 	return "", &exec.Error{Name: name, Err: exec.ErrNotFound}
 }
 
-// restrict applies the plan to this process: read and write by path, and TCP connect to the proxy port only.
+// restrict applies the plan to this process: read and write by path, TCP connect to the proxy port and to each loopback port of the plan, and TCP bind and
+// connect on the port that the plan lets the command listen on.
 // It fails, and does not fall back, when the kernel cannot apply a part of it.
 func restrict(s spec, apply func(rules ...ll.Rule) error) error {
 	rules := readRules(s.Plan.Read)
@@ -375,6 +406,14 @@ func restrict(s spec, apply func(rules ...ll.Rule) error) error {
 
 	if s.Port > 0 {
 		rules = append(rules, ll.ConnectTCP(uint16(s.Port))) //nolint:gosec // a port is below 65536
+	}
+
+	for _, port := range s.Plan.Loopback {
+		rules = append(rules, ll.ConnectTCP(uint16(port))) //nolint:gosec // Start refuses a plan with a port outside 1 to 65535
+	}
+
+	if s.Plan.Listen != 0 {
+		rules = append(rules, ll.BindTCP(uint16(s.Plan.Listen)), ll.ConnectTCP(uint16(s.Plan.Listen))) //nolint:gosec // Start refuses a plan with a port outside 1 to 65535
 	}
 
 	if err := apply(rules...); err != nil {

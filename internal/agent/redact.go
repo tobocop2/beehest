@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 )
 
 // DroppedLine is the text that replaces an output line which is longer than the limit.
@@ -104,16 +105,20 @@ func Redactor(secrets ...string) func(string) string {
 	return newRedactor(secrets...).redact
 }
 
-// redactWriter passes whole lines through a redactor. A line past the limit is dropped, so a secret never splits across two writes.
+// redactWriter passes whole lines through a redactor, one write at a time. A line past the limit is dropped, so a secret never splits across two writes.
 type redactWriter struct {
 	out      io.Writer
 	redactor redactor
+	mu       sync.Mutex
 	pending  []byte
 	dropping bool
 	limit    int
 }
 
 func (w *redactWriter) Write(data []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
 	w.pending = append(w.pending, data...)
 
 	if bytes.IndexByte(data, '\n') >= 0 {

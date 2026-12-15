@@ -85,6 +85,34 @@ func TestProfile_APortOpensTheProxyPortOnLocalhostOnly(t *testing.T) {
 	assert.Equal(t, 1, strings.Count(text, "network"), "one network rule")
 }
 
+func TestProfile_APlanWithLoopbackPortsAllowsBindInboundAndConnectOnThosePortsOnly(t *testing.T) {
+	t.Parallel()
+
+	text, defines := seatbelt.Profile(sandbox.Plan{Loopback: []int{4101, 4102}, Listen: 4103}, 0)
+
+	for _, name := range []string{"L0", "L1", "LISTEN"} {
+		assert.Contains(t, text, `(allow network-outbound (remote ip (string-append "localhost:" (param "`+name+`"))))`)
+	}
+
+	listen := `(string-append "localhost:" (param "LISTEN"))`
+	assert.Contains(t, text, "(allow network-bind (local ip "+listen+"))")
+	assert.Contains(t, text, "(allow network-inbound (local ip "+listen+"))")
+	assert.Equal(t, 1, strings.Count(text, "network-bind"), "only the port that the command listens on is bound")
+	assert.Equal(t, 1, strings.Count(text, "network-inbound"), "and takes connections")
+
+	assert.Contains(t, defines, "L0=4101")
+	assert.Contains(t, defines, "L1=4102")
+	assert.Contains(t, defines, "LISTEN=4103")
+	assert.Equal(t, 5, strings.Count(text, "network"), "one connect rule for each loopback port, three rules for the port of the listener, and no other network rule")
+	assert.NotContains(t, text, "localhost:*")
+
+	connect, _ := seatbelt.Profile(sandbox.Plan{Loopback: []int{4101}}, 0)
+	assert.Equal(t, 1, strings.Count(connect, "network"), "a plan with no port to listen on has the connect rule only")
+
+	plain, _ := seatbelt.Profile(sandbox.Plan{}, 0)
+	assert.NotContains(t, plain, "network", "a plan with no loopback port has no network rule")
+}
+
 func TestProfile_APathNeverEntersTheTextOfTheProfile(t *testing.T) {
 	t.Parallel()
 

@@ -68,7 +68,7 @@ func get(t *testing.T, proxy *Proxy, target string) (int, string) {
 }
 
 // connect sends CONNECT for target to the proxy and returns the connection and the answer. The answer is nil when the proxy closes the connection
-// without one, which is how it refuses a host.
+// without one.
 func connect(t *testing.T, proxy *Proxy, target string) (*bufio.Reader, *http.Response) {
 	t.Helper()
 
@@ -139,9 +139,12 @@ func TestProxy_ConnectToAListedHostOpensATunnelAndAnUnlistedHostIsRefused(t *tes
 	assert.Equal(t, "welcome\n", line, "the bytes of the tunnel pass through")
 
 	reader, response = connect(t, startFor(t, "example.org"), target)
-	if response != nil {
-		assert.NotEqual(t, http.StatusOK, response.StatusCode, "an unlisted host gets no tunnel")
-	}
+	require.NotNil(t, response, "a refused tunnel gets an answer, not a closed connection")
+	assert.Equal(t, http.StatusForbidden, response.StatusCode, "an unlisted host gets 403 and no tunnel")
+
+	body, err := io.ReadAll(response.Body)
+	require.NoError(t, err)
+	assert.Contains(t, string(body), "the host 127.0.0.1 is not in the list of allowed domains")
 
 	_, err = reader.ReadString('\n')
 	assert.Error(t, err, "the refused connection carries no bytes of the target")

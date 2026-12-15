@@ -71,8 +71,9 @@ func newHandler(domains []string) *goproxy.ProxyHttpServer {
 	proxy.Tr.Proxy = nil
 	proxy.ConnectDial = (&net.Dialer{Timeout: proxyTimeout}).Dial
 
-	proxy.OnRequest().HandleConnectFunc(func(host string, _ *goproxy.ProxyCtx) (*goproxy.ConnectAction, string) {
-		if !allowed(domains, host) {
+	proxy.OnRequest().HandleConnectFunc(func(host string, ctx *goproxy.ProxyCtx) (*goproxy.ConnectAction, string) {
+		// goproxy writes ctx.Resp as the answer of a refused tunnel; without it the client gets a closed connection and no status.
+		if ctx.Resp = refuseUnlisted(domains, ctx.Req); ctx.Resp != nil {
 			return goproxy.RejectConnect, host
 		}
 

@@ -63,6 +63,13 @@ func TestMain(m *testing.M) {
 		os.Exit(code)
 	}
 
+	// The test binary also acts as the server of a fake OpenCode 2.x, for the test of a confined step that runs through its server.
+	if len(os.Args) > 2 && os.Args[1] == fakeServeArg {
+		fakeServe(os.Args[2:])
+
+		return
+	}
+
 	testscript.Main(m, map[string]func(){"beehest": e2eBeehest, "beehestreal": e2eReal, "beehestswarm": e2eSwarm, "beehestround": e2eRound})
 }
 

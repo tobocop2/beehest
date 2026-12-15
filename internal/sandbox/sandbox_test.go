@@ -190,6 +190,10 @@ func TestDescribeAndSystemPaths_NameThePlanAndTheFoldersAProgramNeeds(t *testing
 	assert.Contains(t, Plan{CloseNetwork: true}.Describe("fake"), "close_network: true")
 	assert.Contains(t, Plan{Keychain: true}.Describe("fake"), "close_network: false, keychain: true, domains: ")
 	assert.NotContains(t, Plan{}.Describe("fake"), "keychain")
+	assert.Contains(t, Plan{Loopback: []int{4101, 4102}}.Describe("fake"), "close_network: false, loopback: [4101 4102], domains: ")
+	assert.NotContains(t, Plan{}.Describe("fake"), "loopback")
+	assert.Contains(t, Plan{Loopback: []int{4101}, Listen: 4102}.Describe("fake"), "close_network: false, loopback: [4101], listen: 4102, domains: ")
+	assert.NotContains(t, Plan{}.Describe("fake"), "listen")
 
 	assert.Contains(t, SystemRead(), "/usr")
 	assert.NotContains(t, SystemRead(), "/home")
@@ -226,6 +230,23 @@ func TestSplitPattern_SeparatesTheFoldersWithNoGlobCharacterFromTheRest(t *testi
 		assert.Equal(t, c.folder, folder, c.pattern)
 		assert.Equal(t, c.rest, rest, c.pattern)
 	}
+}
+
+func TestPlan_ALoopbackPortOutsideOneTo65535IsRefused(t *testing.T) {
+	t.Parallel()
+
+	for _, port := range []int{0, 65536, 103213, -1} {
+		err := Plan{Loopback: []int{4101, port}}.Check()
+		require.ErrorIs(t, err, ErrLoopbackPort, "loopback %d", port)
+		require.ErrorContains(t, err, strconv.Itoa(port), "the error names the port")
+	}
+
+	for _, port := range []int{65536, 103213, -1} {
+		require.ErrorIs(t, Plan{Listen: port}.Check(), ErrLoopbackPort, "listen %d", port)
+	}
+
+	require.NoError(t, Plan{Loopback: []int{1, 65535}, Listen: 65535}.Check(), "the first and the last TCP port")
+	require.NoError(t, Plan{Loopback: []int{4101}}.Check(), "a Listen of 0 means that the command listens on no port")
 }
 
 func TestPlan_CheckRefusesAPatternThatTheEnforcersWouldReadInDifferentWays(t *testing.T) {

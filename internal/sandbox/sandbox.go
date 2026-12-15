@@ -35,6 +35,10 @@ var ErrUnavailable = errors.New("the sandbox enforcer cannot run here")
 // of a CLI with a sandbox of its own). The other enforcers close the network when Network is false, so they do not read the field.
 // Keychain is true for a command that reads the login Keychain of macOS. Seatbelt then allows the lookup of the one service that keeps it (securityd), and a read of
 // one file: the login keychain of the user who runs beehest. The other enforcers have no such service and do not read the field. Describe names the field only when it is set.
+// Loopback lists the TCP ports on the loopback address that the command may connect to, such as the port of a server that the runner starts for the command.
+// Listen is the one loopback port that the command may bind, take connections on and connect to, or 0 for none. Each port is in 1 to 65535, and no other loopback port opens.
+// Landlock runs a plan with such a port in a network namespace that holds only the loopback device, and carries these ports and the proxy port to 127.0.0.1 of the host.
+// Seatbelt cannot limit a port to the loopback address: such a port also opens on every other address of the host itself, and on no other host. Describe names each field only when it is set.
 type Plan struct {
 	Read           []string `json:"read"`
 	Write          []string `json:"write"`
@@ -45,6 +49,8 @@ type Plan struct {
 	DenyReadExcept []string `json:"deny_read_except"`
 	CloseNetwork   bool     `json:"close_network"`
 	Keychain       bool     `json:"keychain"`
+	Loopback       []int    `json:"loopback,omitempty"`
+	Listen         int      `json:"listen,omitempty"`
 }
 
 // Command is one program to run: its words, its folder, its whole environment, what it reads on its standard input and where its output goes.
@@ -176,11 +182,26 @@ func (p Plan) Describe(enforcer string) string {
 		keychain = "keychain: true, "
 	}
 
-	return fmt.Sprintf("sandbox %s plan: {read: %q, write: %q, network: %t, close_network: %t, %sdomains: %q, deny_read: %q, deny_read_except: %q}", enforcer, p.Read, p.Write, p.Network, p.CloseNetwork, keychain, p.Domains, p.DenyRead, p.DenyReadExcept)
+	loopback := ""
+	if len(p.Loopback) > 0 {
+		loopback = fmt.Sprintf("loopback: %v, ", p.Loopback)
+	}
+
+	if p.Listen != 0 {
+		loopback += fmt.Sprintf("listen: %d, ", p.Listen)
+	}
+
+	return fmt.Sprintf("sandbox %s plan: {read: %q, write: %q, network: %t, close_network: %t, %s%sdomains: %q, deny_read: %q, deny_read_except: %q}", enforcer, p.Read, p.Write, p.Network, p.CloseNetwork, keychain, loopback, p.Domains, p.DenyRead, p.DenyReadExcept)
 }
 
 // ErrDenyPattern is the error for a deny pattern that an enforcer cannot read the same way as the others.
 var ErrDenyPattern = errors.New("a deny pattern must start with /, must write each of ? [ and { with a backslash before it, and may use ** only as a whole folder name that is not the last")
+
+// ErrLoopbackPort is the error for a loopback port of a plan that is not a TCP port.
+var ErrLoopbackPort = errors.New("a loopback port must be in the range 1 to 65535")
+
+// maxPort is the highest TCP port.
+const maxPort = 65535
 
 // QuoteGlob returns path with a backslash before each of its glob characters, so a deny pattern that holds it names that path and nothing else. A caller
 // that joins a folder to a deny pattern quotes the folder first.
@@ -232,7 +253,8 @@ func asciiLower(c byte) byte {
 
 // Check returns ErrDenyPattern, with the pattern, when a pattern of DenyRead is not one that every enforcer reads the same way, or when an entry of
 // DenyReadExcept is not a plain file name: an empty entry, one with "/" or one with a glob character. An entry is also refused when it is the whole text before
-// the "*" that ends a deny pattern, such as ".env" for ".env*": that name is the credential file itself and not an example.
+// the "*" that ends a deny pattern, such as ".env" for ".env*": that name is the credential file itself and not an example. It returns ErrLoopbackPort, with
+// the port, when a port of Loopback, or a Listen that is not 0, is outside 1 to 65535.
 func (p Plan) Check() error {
 	for _, pattern := range p.DenyRead {
 		if !plainPattern(pattern) {
@@ -247,6 +269,22 @@ func (p Plan) Check() error {
 
 		if slices.ContainsFunc(p.DenyRead, func(pattern string) bool { return namesItself(pattern, name) }) {
 			return fmt.Errorf("%w: the exception %q is the file that a deny pattern exists to close, not an example", ErrDenyPattern, name)
+		}
+	}
+
+	return p.checkPorts()
+}
+
+// checkPorts returns ErrLoopbackPort, with the port, for the first port of Loopback, or a Listen that is not 0, outside 1 to maxPort.
+func (p Plan) checkPorts() error {
+	ports := p.Loopback
+	if p.Listen != 0 {
+		ports = append(slices.Clone(ports), p.Listen)
+	}
+
+	for _, port := range ports {
+		if port < 1 || port > maxPort {
+			return fmt.Errorf("%w: %d", ErrLoopbackPort, port)
 		}
 	}
 

@@ -636,7 +636,7 @@ func describe(adapter agent.Adapter, folder, dir string, tap *sessionTap, result
 	result, limited := limitedBy(result, tap.limited())
 
 	if !budgetCap && !limited && (result.Outcome != agent.OutcomeExited || (result.ExitCode != 0 && stop == "")) {
-		return result, nil
+		return withFailure(result, tap), nil
 	}
 
 	result, err := sessionOf(adapter, folder, dir, tap, result, stop, budgetCap || limited)
@@ -647,6 +647,15 @@ func describe(adapter agent.Adapter, folder, dir string, tap *sessionTap, result
 	result.Denials = tap.deniedCalls()
 
 	return result, nil
+}
+
+// withFailure gives a run that exited the error line of the CLI as a note after the note of the runner, so the failure says why. Any other run stays as it is.
+func withFailure(result agent.Result, tap *sessionTap) agent.Result {
+	if result.Outcome != agent.OutcomeExited {
+		return result
+	}
+
+	return result.AddNote(tap.failure())
 }
 
 // deniedCalls returns the tool calls that the permission check of the CLI refused.

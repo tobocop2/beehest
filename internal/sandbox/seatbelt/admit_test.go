@@ -30,6 +30,17 @@ func TestAdmit_RefusesAnEmptyCommandBeforeCheckingThePlan(t *testing.T) {
 	}
 }
 
+func TestAdmit_RefusesAPlanWithALoopbackPortOutsideTheRange(t *testing.T) {
+	t.Parallel()
+
+	for _, plan := range []sandbox.Plan{{Loopback: []int{0}}, {Loopback: []int{103213}}, {Listen: 65536}} {
+		program, err := admit(plan, sandbox.Command{Argv: []string{"sh"}, Env: systemEnv})
+
+		require.ErrorIs(t, err, sandbox.ErrLoopbackPort, "sandbox-exec never gets a port that it cannot read")
+		assert.Empty(t, program)
+	}
+}
+
 func TestAdmit_RefusesAnInvalidPlanBeforeLookingForTheProgram(t *testing.T) {
 	t.Parallel()
 

@@ -171,13 +171,20 @@ func TestCheckProfile(t *testing.T) {
 		{"both_bounds_of_a_range", flawed(func(p *agent.Profile) { p.SupportedFrom, p.SupportedBefore = "1.0.0", "2.0.0" }), ""},
 		{"only_the_first_supported_version", flawed(func(p *agent.Profile) { p.SupportedFrom = "1.0.0" }), rangeFailure},
 		{"only_the_first_unsupported_version", flawed(func(p *agent.Profile) { p.SupportedBefore = "2.0.0" }), rangeFailure},
-		{"version_arguments_with_a_range", flawed(func(p *agent.Profile) {
+		{"a_server_with_a_range", flawed(func(p *agent.Profile) {
 			p.SupportedFrom, p.SupportedBefore = "1.0.0", "3.0.0"
-			p.VersionArgs = []agent.VersionArgs{{From: "2.0.0", Args: []string{"--x"}}}
+			p.Server = agent.Server{From: "2.0.0", Password: "FAKE_PASSWORD"}
 		}), ""},
 		{
-			"version_arguments_with_no_range", flawed(func(p *agent.Profile) { p.VersionArgs = []agent.VersionArgs{{From: "2.0.0", Args: []string{"--x"}}} }),
-			"the profile sets VersionArgs but no supported versions: the runner reads the version only for a profile with a range",
+			"a_server_with_no_range", flawed(func(p *agent.Profile) { p.Server = agent.Server{From: "2.0.0", Password: "FAKE_PASSWORD"} }),
+			"the profile sets a Server but no supported versions: the runner reads the version only for a profile with a range",
+		},
+		{
+			"a_server_with_no_password", flawed(func(p *agent.Profile) {
+				p.SupportedFrom, p.SupportedBefore = "1.0.0", "3.0.0"
+				p.Server = agent.Server{From: "2.0.0"}
+			}),
+			"the profile sets a Server with no password variable: any process on the loopback address could use the server of the run",
 		},
 		{"no_login_variable", flawed(func(p *agent.Profile) { p.ConfigVars = nil }), "the profile has no login variable: the CLI would use the login of the caller"},
 	}

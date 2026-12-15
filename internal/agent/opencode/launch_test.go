@@ -11,10 +11,8 @@ import (
 )
 
 // closedEnv is what a sandboxed run sets so that no file of the owner or of the checkout changes the run.
-func closedEnv(runDir string) map[string]string {
+func closedEnv() map[string]string {
 	return map[string]string{
-		"OPENCODE_CONFIG_DIR":              filepath.Join(runDir, "config"),
-		"XDG_CONFIG_HOME":                  filepath.Join(runDir, "xdg"),
 		"OPENCODE_DISABLE_PROJECT_CONFIG":  "1",
 		"OPENCODE_DISABLE_CLAUDE_CODE":     "1",
 		"OPENCODE_DISABLE_EXTERNAL_SKILLS": "1",
@@ -35,8 +33,9 @@ func TestSandbox_ClosesTheRunAndMovesTheCacheAndStateIntoTheTemporaryFolder(t *t
 
 	launch := opencode.New().Sandbox(agent.SandboxPlan{Work: "/w", Temp: "/tmp/box"}, "/run", nil, nil)
 
-	env := closedEnv("/run")
+	env := closedEnv()
 	env["XDG_CONFIG_HOME"] = filepath.Join("/tmp/box", "login")
+	env["OPENCODE_CONFIG_DIR"] = filepath.Join("/tmp/box", "login", "opencode")
 	env["TMPDIR"] = "/tmp/box"
 	env["XDG_CACHE_HOME"] = filepath.Join("/tmp/box", "cache")
 	env["XDG_STATE_HOME"] = filepath.Join("/tmp/box", "state")
@@ -45,6 +44,18 @@ func TestSandbox_ClosesTheRunAndMovesTheCacheAndStateIntoTheTemporaryFolder(t *t
 	assert.Empty(t, launch.Files)
 	assert.Empty(t, launch.Args)
 	assert.NotContains(t, launch.Env, "OPENCODE_PURE")
+}
+
+func TestSandbox_NamesTheFolderOfTheSeededConfigAsTheConfigFolder(t *testing.T) {
+	t.Parallel()
+
+	adapter := opencode.New()
+	plan := agent.SandboxPlan{Work: "/w", Temp: "/tmp/box"}
+	launch := adapter.Sandbox(plan, "/run", nil, nil)
+
+	assert.Contains(t, adapter.Profile().Seed, "opencode/opencode.json")
+	assert.Equal(t, filepath.Join(plan.LoginFolder(), "opencode"), launch.Env["OPENCODE_CONFIG_DIR"],
+		"OpenCode 2.5.1 reads opencode.json from the folder that OPENCODE_CONFIG_DIR names, so it names the folder of the seeded copy")
 }
 
 func TestLaunch_OpensTheFolderOfEachOutputFileThroughTheInlineConfigInEveryMode(t *testing.T) {
@@ -62,4 +73,26 @@ func TestLaunch_OpensTheFolderOfEachOutputFileThroughTheInlineConfigInEveryMode(
 	assert.NotContains(t, open.Env, "OPENCODE_CONFIG_DIR", "a run with no sandbox stays open: only the output folder is added")
 	assert.Empty(t, open.Files)
 	assert.NotContains(t, open.Env, "OPENCODE_PERMISSION", "the variable of a step with no edits is not replaced")
+}
+
+func TestSandbox_AStepThatDeclaresASkillGetsItInAFolderThatOpenCodeLists(t *testing.T) {
+	t.Parallel()
+
+	launch := opencode.New().Sandbox(agent.SandboxPlan{Work: "/w", Temp: "/tmp/box"}, "/run", nil, []string{"/home/o/login/skills/review"})
+
+	assert.Equal(t, map[string]string{"skills/review": "/home/o/login/skills/review"}, launch.Copies, "the runner copies the skill into the run folder, which the plan opens")
+	assert.JSONEq(t, `{"skills":["/run/skills"]}`, launch.Env["OPENCODE_CONFIG_CONTENT"], "the inline config names the folder of the copy, the placement that OpenCode 2.5.1 lists")
+	assert.Equal(t, "1", launch.Env["OPENCODE_DISABLE_PROJECT_CONFIG"], "the run stays closed")
+}
+
+func TestPlain_AStepThatDeclaresASkillGetsItInAFolderThatOpenCodeLists(t *testing.T) {
+	t.Parallel()
+
+	write := []string{"/state/outputs/7.review/output.json"}
+	launch := opencode.New().Plain("/run", write, []string{"/home/o/login/skills/review", "/home/o/login/skills/fix"})
+
+	assert.Equal(t, map[string]string{"skills/review": "/home/o/login/skills/review", "skills/fix": "/home/o/login/skills/fix"}, launch.Copies)
+	assert.JSONEq(t, `{"permission":{"external_directory":{"/state/outputs/7.review/*":"allow"}},"skills":["/run/skills"]}`, launch.Env["OPENCODE_CONFIG_CONTENT"],
+		"one inline config carries the output folder and the skills folder")
+	assert.NotContains(t, launch.Env, "OPENCODE_CONFIG_DIR", "a run with no sandbox stays open")
 }
