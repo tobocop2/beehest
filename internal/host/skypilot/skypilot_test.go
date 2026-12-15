@@ -16,7 +16,12 @@ import (
 	"github.com/tobocop2/beehest/internal/proc/proctest"
 )
 
-const upCluster = `[{"name": "lane-host", "status": "UP"}]`
+const (
+	upCluster    = `[{"name": "lane-host", "status": "UP"}]`
+	otherCluster = `[{"name": "other", "status": "UP"}]`
+
+	prettyCluster = "[\n  {\n    \"name\": \"other\",\n    \"status\": \"UP\"\n  }\n]"
+)
 
 func TestHost_IsAHost(t *testing.T) {
 	t.Parallel()
@@ -137,6 +142,34 @@ func TestStatus_RefusesAnAnswerItDoesNotRecognise(t *testing.T) {
 		"record_without_key":                  `[{"name": "lane-host"}]`,
 		"record_other_cluster_without_status": `[{"name": "other"}]`,
 		"empty":                               "",
+		"runtime_line_with_no_json":           mallocLine,
+		"runtime_line_then_an_empty_list":     mallocLine + "\n[]",
+		"empty_list_then_a_runtime_line":      "[]\n" + mallocLine,
+		"list_then_a_second_list":             upCluster + "\n" + upCluster,
+		"list_then_text_on_the_same_line":     upCluster + " " + mallocLine,
+		"list_glued_to_text":                  upCluster + "garbage",
+		"list_glued_to_a_runtime_line":        upCluster + mallocLine,
+		"unnamed_record_then_a_runtime_line":  `[{"status": "UP"}]` + "\n" + mallocLine,
+
+		"list_then_an_indented_second_list":  upCluster + "\n  " + upCluster,
+		"list_then_an_indented_object":       upCluster + "\n  {\"a\": 1}",
+		"list_then_an_object":                upCluster + "\n{\"a\": 1}",
+		"list_then_a_cut_off_object":         upCluster + "\n{\"a\":",
+		"list_then_a_cut_off_list":           upCluster + "\n[",
+		"list_then_a_bracketed_warning":      upCluster + "\n[W 1215] warning",
+		"a_bracketed_warning_then_a_list":    "[W 1215] warning\n" + upCluster,
+		"list_then_a_blank_line_then_text":   upCluster + "\n\n" + mallocLine,
+		"list_then_a_quoted_string":          upCluster + "\n\"x\"",
+		"list_then_a_number":                 upCluster + "\n123",
+		"list_then_null":                     upCluster + "\nnull",
+		"list_then_two_runtime_lines":        upCluster + "\n" + mallocLine + "\n" + mallocLine,
+		"two_runtime_lines_then_a_list":      mallocLine + "\n" + mallocLine + "\n" + upCluster,
+		"runtime_line_then_an_indented_list": mallocLine + "\n  " + upCluster,
+		"runtime_line_ending_in_a_return":    mallocLine + "\r\n" + upCluster,
+		"list_then_a_return_and_a_line":      upCluster + "\r\n" + mallocLine,
+		"pretty_list_then_a_runtime_line":    prettyCluster + "\n" + mallocLine,
+		"a_runtime_line_then_a_pretty_list":  mallocLine + "\n" + prettyCluster,
+		"runtime_line_then_a_bare_value":     "null\n" + upCluster,
 	}
 
 	for name, answer := range tests {
@@ -150,6 +183,47 @@ func TestStatus_RefusesAnAnswerItDoesNotRecognise(t *testing.T) {
 			require.ErrorIs(t, err, errClusterList)
 		})
 	}
+}
+
+const mallocLine = "python3(91181) MallocStackLogging: can't turn off malloc stack logging because it was not enabled."
+
+func TestStatus_ReadsAListThatHasARuntimeLineBeforeOrAfterIt(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]string{
+		"line_before": mallocLine + "\n" + otherCluster,
+		"line_after":  otherCluster + "\n" + mallocLine,
+		"both":        mallocLine + "\n" + otherCluster + "\n" + mallocLine,
+		"not_found_line_then_a_list_then_a_runtime_line": "Cluster(s) not found: lane-host.\n" + otherCluster + "\n" + mallocLine,
+	}
+
+	for name, answer := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h, sky, _ := newHost(t, hostConfig(nil))
+			sky.Plan(answer, "status")
+
+			records, err := decodeClusters(answer)
+			require.NoError(t, err)
+			require.Len(t, records, 1)
+
+			got, err := h.Status(context.Background())
+			require.NoError(t, err)
+			assert.Equal(t, model.HostAbsent, got.State, "the list of another cluster is read through the runtime line")
+		})
+	}
+}
+
+func TestStatus_ALineOnStderrBesideAnEmptyListReadsAsAbsent(t *testing.T) {
+	t.Parallel()
+
+	h, sky, _ := newHost(t, hostConfig(nil))
+	sky.PlanResult(model.CommandResult{Stdout: "[]", Stderr: mallocLine}, "status")
+
+	got, err := h.Status(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, model.HostAbsent, got.State)
 }
 
 func TestStatus_NamesTheStateOfAClusterThatIsNotUp(t *testing.T) {

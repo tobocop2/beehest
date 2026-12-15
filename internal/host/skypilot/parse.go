@@ -70,22 +70,63 @@ func onlyNotFound(lead string) bool {
 	return true
 }
 
-// decodeClusters reads the list. The only text that may come before it is the line that SkyPilot prints for a cluster that does not exist. Every record must have a name and a status.
+// strayLine reports whether text is one line of plain text: it has no line break, no space at either end, and it neither opens a JSON value nor is one.
+func strayLine(text string) bool {
+	return text == strings.TrimSpace(text) &&
+		!strings.Contains(text, "\n") &&
+		!strings.HasPrefix(text, "[") &&
+		!strings.HasPrefix(text, "{") &&
+		!json.Valid([]byte(text))
+}
+
+// strayAfter reports whether the text after the list is empty or a line break and one stray line.
+func strayAfter(trail string) bool {
+	if trail == "" {
+		return true
+	}
+
+	line, found := strings.CutPrefix(trail, "\n")
+
+	return found && strayLine(line)
+}
+
+// decodeClusters reads the list. Text before or after the list is accepted only when the list holds a record: an error or warning line beside an empty list must not read as an absent cluster. An empty list may follow only the line that SkyPilot prints for a cluster that does not exist. Every record must have a name and a status.
 func decodeClusters(out string) ([]clusterRecord, error) {
 	var records []clusterRecord
 
 	lead, body, _ := valueOf(out, "[")
-	if !onlyNotFound(lead) || json.Unmarshal([]byte(body), &records) != nil || records == nil {
+	decoder := json.NewDecoder(strings.NewReader(body))
+
+	if decoder.Decode(&records) != nil || records == nil {
 		return nil, fmt.Errorf("%w: %q", errClusterList, model.FirstLine(out))
 	}
 
-	for _, record := range records {
-		if record.Name == nil || record.Status == nil {
-			return nil, fmt.Errorf("%w: %q", errClusterList, model.FirstLine(out))
-		}
+	list, trail := body[:decoder.InputOffset()], body[decoder.InputOffset():]
+	if !listPlacedWell(lead, list, trail, records) || !namedAndStated(records) {
+		return nil, fmt.Errorf("%w: %q", errClusterList, model.FirstLine(out))
 	}
 
 	return records, nil
+}
+
+// listPlacedWell reports whether the text around a decoded list is allowed: a not-found line before a list with nothing after it, or one stray line before or after a one-line list that holds a record.
+func listPlacedWell(lead, list, trail string, records []clusterRecord) bool {
+	if onlyNotFound(lead) && trail == "" {
+		return true
+	}
+
+	return len(records) > 0 && !strings.Contains(list, "\n") && strayLine(lead) && strayAfter(trail)
+}
+
+// namedAndStated reports whether every record has a name and a status.
+func namedAndStated(records []clusterRecord) bool {
+	for _, record := range records {
+		if record.Name == nil || record.Status == nil {
+			return false
+		}
+	}
+
+	return true
 }
 
 // clusterRemnants returns one instance remnant for each record named cluster, with the status of the record.
