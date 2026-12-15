@@ -410,8 +410,21 @@ Removal:
 ### Unix sockets on Linux
 
 - On a kernel with Landlock ABI 9 or later, the kernel refuses a connection to a unix socket outside the plan, and the abstract socket scope refuses an abstract socket. ABI 9 is unverified on a real kernel: no machine of the project runs Linux 6.18 or later.
-- On an older kernel, the helper first loads a seccomp filter that refuses `socket(AF_UNIX)`, `io_uring_setup`, every system call of another interface than the native one, and `socket` for every address family with bit 0 set (`AF_UNIX`, `AF_KEY`, `AF_PACKET` and `AF_BLUETOOTH` among them). So the command makes no unix socket at all.
+- On an older kernel, the seccomp filter of the next section also refuses `socket` for every address family with bit 0 set (`AF_UNIX`, `AF_KEY`, `AF_PACKET` and `AF_BLUETOOTH` among them). So the command makes no unix socket at all.
 - `socketpair` stays open: its sockets have no name and reach nothing outside the command.
+
+### Sockets that Landlock's TCP rules do not see
+
+Landlock limits bind and connect only for a TCP socket. A kernel with Linux commit 854277e2cc8c (6.14 and later) checks for a plain TCP socket, so an MPTCP, SCTP stream or SMC socket passes the rules. An older kernel checks only for `SOCK_STREAM`, so an SCTP `SOCK_SEQPACKET` or a DCCP socket passes on every kernel. The command picks the protocol, so beehest cannot turn MPTCP off for it.
+
+So at every Landlock ABI the helper first loads a seccomp filter that refuses, with EPERM:
+
+- `socket(AF_INET or AF_INET6, SOCK_STREAM, protocol)` for a protocol other than 0 and `IPPROTO_TCP` (MPTCP, SCTP, SMC);
+- `socket(AF_INET or AF_INET6)` of type `SOCK_SEQPACKET`, `SOCK_DCCP`, `SOCK_RDM` or `SOCK_PACKET`. The type is read without `SOCK_NONBLOCK` and `SOCK_CLOEXEC`;
+- `socket(AF_SMC)` and `socket(AF_RDS)`;
+- `io_uring_setup`, since an io_uring makes a socket without a `socket` call, and every system call of another interface than the native one (a 32-bit or x32 call), since the filter knows only the native numbers.
+
+A datagram socket stays open with protocol 0 or an explicit one (UDP, ICMP), and so does a raw socket: Landlock limits neither. A program that asks for MPTCP and falls back to TCP, as Go's `net` package does, gets a plain TCP socket that the rules govern. On a processor architecture with no filter (beehest has one for amd64 and arm64), the enforcer is unavailable at every ABI.
 
 `Check` runs a child that applies the same filter and the same Landlock configuration to a command that does nothing. A kernel or a container that refuses either makes the enforcer unavailable. The gate is then refused. At run time the helper gives these exit codes before the command runs: 127 for a program that is not found, and 125 for a plan that it cannot read, a plan with no command, a confinement that fails, and an exec that fails (for example EAGAIN or ENOMEM under a process or memory limit). After the exec the exit code is the one of the command, or 128 plus the signal number when a signal ended it.
 

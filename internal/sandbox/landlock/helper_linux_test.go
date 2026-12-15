@@ -222,7 +222,7 @@ func TestRules_AFolderAndAFileGetTheirOwnKindOfRule(t *testing.T) {
 type fakeSystem struct {
 	abiIs      int
 	abiBy      error
-	filtered   bool
+	filteredAt []int
 	filterBy   error
 	config     ll.Config
 	restricted bool
@@ -234,8 +234,8 @@ type fakeSystem struct {
 func (f *fakeSystem) system() system {
 	return system{
 		abi: func() (int, error) { return f.abiIs, f.abiBy },
-		filter: func() error {
-			f.filtered = true
+		filter: func(abi int) error {
+			f.filteredAt = append(f.filteredAt, abi)
 
 			return f.filterBy
 		},
@@ -318,7 +318,7 @@ func TestConfigFor_FromABI9TheKernelClosesUnixSockets(t *testing.T) {
 	assert.Equal(t, ll.V4, configFor(4))
 }
 
-func TestBecomeCommand_BelowABI9TheSocketFilterLoadsFirstAndAFailureStopsTheCommand(t *testing.T) {
+func TestBecomeCommand_AtEveryABITheSocketFilterOfThatABILoadsFirstAndAFailureStopsTheCommand(t *testing.T) {
 	t.Parallel()
 
 	tool := script(t, t.TempDir(), "tool")
@@ -327,24 +327,26 @@ func TestBecomeCommand_BelowABI9TheSocketFilterLoadsFirstAndAFailureStopsTheComm
 	old := fakeSystem{abiIs: 8}
 	_, err := becomeCommand(planOf(plan), old.system())
 	require.NoError(t, err)
-	assert.True(t, old.filtered, "ABI 8 does not govern unix sockets, so the filter loads")
+	assert.Equal(t, []int{8}, old.filteredAt, "ABI 8 does not govern unix sockets, and its filter refuses them")
 	assert.Equal(t, ll.V4, old.config)
 
 	newer := fakeSystem{abiIs: 9}
 	_, err = becomeCommand(planOf(plan), newer.system())
 	require.NoError(t, err)
-	assert.False(t, newer.filtered, "ABI 9 closes unix sockets by itself")
+	assert.Equal(t, []int{9}, newer.filteredAt, "Landlock's TCP rules see no MPTCP or SCTP socket at ABI 9 either, so the filter loads")
 	assert.Equal(t, ll.V9, newer.config)
 
-	broken := fakeSystem{abiIs: 8, filterBy: errors.New("no seccomp")}
-	code, err := becomeCommand(planOf(plan), broken.system())
-	require.ErrorContains(t, err, "no seccomp")
-	assert.Equal(t, helperFailed, code)
-	assert.False(t, broken.restricted, "a command never runs without the filter")
-	assert.Empty(t, broken.executed)
+	for _, abi := range []int{8, 9} {
+		broken := fakeSystem{abiIs: abi, filterBy: errors.New("no socket filter for this processor architecture")}
+		code, err := becomeCommand(planOf(plan), broken.system())
+		require.ErrorContains(t, err, "no socket filter", "ABI %d", abi)
+		assert.Equal(t, helperFailed, code, "ABI %d", abi)
+		assert.False(t, broken.restricted, "a command never runs without the filter, ABI %d", abi)
+		assert.Empty(t, broken.executed, "ABI %d", abi)
+	}
 
 	blind := fakeSystem{abiBy: errors.New("no landlock")}
-	code, err = becomeCommand(planOf(plan), blind.system())
+	code, err := becomeCommand(planOf(plan), blind.system())
 	require.ErrorContains(t, err, "read the Landlock ABI")
 	assert.Equal(t, helperFailed, code)
 	assert.Empty(t, blind.executed)
