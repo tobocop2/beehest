@@ -120,13 +120,36 @@ func TestLoadFolder_TheBeehestProjectListsTheSecretScanStepAndGuardsItsFiles(t *
 		}
 	}
 
-	require.Equal(t, []string{"check", "secret-scan"}, names)
+	require.Equal(t, []string{"check", "new-tests", "secret-scan"}, names)
 	require.Equal(t, "export PATH=$HOME/go/bin:$PATH && sh scripts/secret-scan.sh", scan.Command)
 	require.Empty(t, scan.Report)
 	require.Equal(t, 5*time.Minute, scan.Timeout)
 	require.Subset(t, beehest.GateProgram, []string{"scripts/", ".go-test-coverage.yml", ".gitleaks.json", ".gitleaks.toml", ".gitleaksignore"})
 
 	_, err := os.Stat(filepath.Join("..", "..", "scripts", "secret-scan.sh"))
+	require.NoError(t, err, "the step runs a script that the repository holds")
+}
+
+func TestLoadFolder_TheBeehestProjectListsTheNewTestsStepThatRunsTheScriptOfTheRepository(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+
+	cfg, problems := config.LoadFolder(".", nil, registry())
+	require.Empty(t, problems)
+
+	var step model.GateSpec
+
+	for _, spec := range cfg.Projects["beehest"].GateSteps {
+		if spec.Name == "new-tests" {
+			step = spec
+		}
+	}
+
+	// The whole command: the exempt globs are root documents and docs/ only (product text that go:embed reads, such as a prompt, is not exempt), and every variable comes before the script.
+	require.Equal(t, "export PATH=$HOME/go/bin:/usr/local/go/bin:$PATH && NEW_TESTS_COMMAND='make test' NEW_TESTS_REPORT='reports/junit-*.xml' NEW_TESTS_RUNS='reports/json-runs.txt' NEW_TESTS_PATHS='**/*_test.go **/testdata/**' NEW_TESTS_EXEMPT='*.md docs/**' NEW_TESTS_CACHE=$HOME/.cache/beehest-new-tests sh scripts/gate-new-tests.sh", step.Command)
+	require.Empty(t, step.Report)
+	require.Equal(t, time.Hour, step.Timeout)
+
+	_, err := os.Stat(filepath.Join("..", "..", "scripts", "gate-new-tests.sh"))
 	require.NoError(t, err, "the step runs a script that the repository holds")
 }
 

@@ -46,6 +46,16 @@ func TestLoadFolder_AProjectThatSetsTestCommandOrTestPathsIsRefusedWithTheListAs
 	}
 }
 
+func TestLoadFolder_TheRefusalOfTestCommandNamesBothCompletenessVariablesOfTheNewTestsStep(t *testing.T) {
+	t.Parallel()
+
+	_, problems := loadProjectText(t, call(reportedProject+", "+reportedSteps+`, test_command = "make test"`))
+
+	require.Len(t, problems, 1)
+	require.Contains(t, problems[0].Error(), "NEW_TESTS_RUNS")
+	require.Contains(t, problems[0].Error(), "NEW_TESTS_COMPLETE")
+}
+
 func TestLoadFolder_ATestReportNextToAGateListIsRefusedWithTheStepKeyAsTheFix(t *testing.T) {
 	t.Parallel()
 

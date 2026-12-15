@@ -174,7 +174,7 @@ func TestNewTestsStep_ANewTestThatFailsOnTheBaseAndPassesOnTheHeadPasses(t *test
 
 	require.Zero(t, code, out)
 	require.Contains(t, out, "new a TestNew\n")
-	require.Contains(t, out, "end new=1 failed=0 base_pass=0\n")
+	require.Contains(t, out, "end new=1 failed=0 base_pass=0 not_run=0\n")
 }
 
 func TestNewTestsStep_ANewTestThatPassesOnTheBaseFailsTheStepAndIsNamed(t *testing.T) {
@@ -185,7 +185,7 @@ func TestNewTestsStep_ANewTestThatPassesOnTheBaseFailsTheStepAndIsNamed(t *testi
 
 	require.Equal(t, 1, code, out)
 	require.Contains(t, out, "base-pass a TestNew\n")
-	require.Contains(t, out, "end new=1 failed=0 base_pass=1\n")
+	require.Contains(t, out, "end new=1 failed=0 base_pass=1 not_run=0\n")
 }
 
 func TestNewTestsStep_ANewTestThatFailsOnTheHeadFailsTheStepAndIsNamed(t *testing.T) {
@@ -206,7 +206,7 @@ func TestNewTestsStep_AHeadWithNoNewTestFailsTheStep(t *testing.T) {
 	out, code := newTestsStep(t, repo, tip)
 
 	require.Equal(t, 1, code, out)
-	require.Contains(t, out, "end new=0 failed=0 base_pass=0\n")
+	require.Contains(t, out, "end new=0 failed=0 base_pass=0 not_run=0\n")
 }
 
 func TestNewTestsStep_AGateWithNoBaseRunsNoSuiteAndSkips(t *testing.T) {
@@ -280,7 +280,7 @@ func TestNewTestsStep_EachKindOfLineIsCappedAtFiftyAndTheEndLineCountsEveryTest(
 	require.Equal(t, 50, linesWith(out, "new a "), "the new lines are capped")
 	require.Equal(t, 50, linesWith(out, "failed fail a "), "the failed lines are capped")
 	require.Equal(t, 50, linesWith(out, "base-pass a "), "the base-pass lines are capped")
-	require.Contains(t, out, "end new=120 failed=60 base_pass=60\n")
+	require.Contains(t, out, "end new=120 failed=60 base_pass=60 not_run=0\n")
 }
 
 func TestNewTestsStep_ANewTestThatIsSkippedOnTheHeadFailsTheStepAndIsNamed(t *testing.T) {
@@ -302,7 +302,7 @@ func TestNewTestsStep_ANewTestThatIsSkippedOnTheBaseCountsAsPassingThereAndFails
 
 	require.Equal(t, 1, code, out)
 	require.Contains(t, out, "base-pass a TestNew\n")
-	require.Contains(t, out, "end new=1 failed=0 base_pass=1\n")
+	require.Contains(t, out, "end new=1 failed=0 base_pass=1 not_run=0\n")
 }
 
 func TestNewTestsStep_ATestFileThatTheHeadChangedIsCopiedOntoTheMergeBaseForTheRevertRun(t *testing.T) {
@@ -319,7 +319,7 @@ func TestNewTestsStep_ATestFileThatTheHeadChangedIsCopiedOntoTheMergeBaseForTheR
 func TestNewTestsStep_AVariableThatIsNotSetStopsTheStepWithAnErrorThatNamesIt(t *testing.T) {
 	t.Parallel()
 
-	for _, name := range []string{"NEW_TESTS_COMMAND", "NEW_TESTS_REPORT", "NEW_TESTS_RUNS", "NEW_TESTS_PATHS", "NEW_TESTS_CACHE"} {
+	for _, name := range []string{"NEW_TESTS_COMMAND", "NEW_TESTS_REPORT", "NEW_TESTS_PATHS", "NEW_TESTS_CACHE"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
@@ -427,7 +427,7 @@ func TestNewTestsStep_ASuiteThatFailsOnTheMergeBaseStillGivesItsReportToTheCompa
 
 	require.Zero(t, code, out)
 	require.Contains(t, out, "new a TestNew\n")
-	require.Contains(t, out, "end new=1 failed=0 base_pass=0\n")
+	require.Contains(t, out, "end new=1 failed=0 base_pass=0 not_run=0\n")
 	require.NotContains(t, out, "error ")
 
 	kept, err := os.ReadDir(cache)
@@ -452,7 +452,7 @@ func TestNewTestsStep_AFinishedFailingBaseSuiteIsCached(t *testing.T) {
 			out, code := runStepScript(t, repo, stepVars(tip, command, "reports/*.xml", "tests/*", cache)...)
 
 			require.Zero(t, code, out)
-			require.Contains(t, out, "end new=1 failed=0 base_pass=0\n")
+			require.Contains(t, out, "end new=1 failed=0 base_pass=0 not_run=0\n")
 
 			kept, err := os.ReadDir(cache)
 			require.NoError(t, err)
@@ -471,7 +471,7 @@ func TestNewTestsStep_APackageWithNoTestFilesIsIgnored(t *testing.T) {
 	out, code := runStepScript(t, repo, stepVars(tip, command, "reports/*.xml", "tests/*", t.TempDir())...)
 
 	require.Zero(t, code, out)
-	require.Contains(t, out, "end new=1 failed=0 base_pass=0\n", "p/none has only a skip event and no final line")
+	require.Contains(t, out, "end new=1 failed=0 base_pass=0 not_run=0\n", "p/none has only a skip event and no final line")
 }
 
 func TestNewTestsStep_ABaseSuiteThatCrashedLeavesNoCacheEntry(t *testing.T) {
@@ -516,7 +516,7 @@ func TestNewTestsStep_ABaseSuiteThatCrashedLeavesNoCacheEntry(t *testing.T) {
 			out, code = runStepScript(t, repo, vars...)
 
 			require.Zero(t, code, out)
-			require.Contains(t, out, "end new=1 failed=0 base_pass=0\n")
+			require.Contains(t, out, "end new=1 failed=0 base_pass=0 not_run=0\n")
 
 			kept, err = os.ReadDir(cache)
 			require.NoError(t, err)
