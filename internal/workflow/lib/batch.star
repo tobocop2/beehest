@@ -1,4 +1,5 @@
 # The batch of a round: fold the members onto the base tip with git, gate the union once, split a red union by halves, and land a green union with one merge call.
+# A member is rejected only on a red that two gate runs measured on its tree, and land = False gates and splits the union without landing it.
 # batch_merge returns the result of the batch, and issue_audit is the read of the issues after it.
 # A project that wants another policy copies this file into its workflow folder and loads it with load("//batch.star", "batch_merge").
 
@@ -138,10 +139,8 @@ def _gate_once(st, u):
                 second["proof"],
             ))
 
-def _verdict(st, u):
-    """Gates a union, unless a union with the same tree was red before: then the verdict carries the gate of that union. The gate must report the tree of the union."""
-    if u.tree in st["red"]:
-        return struct(passed = False, gate = st["red"][u.tree])
+def _run(st, u):
+    """Gates a union once and returns its verdict. The gate must report the tree of the union, and a red union is remembered by its tree."""
     st["gates"] += 1
     ran = _gate_once(st, u)
     if ran.void != "":
@@ -154,9 +153,25 @@ def _verdict(st, u):
         st["red"][u.tree] = g
     return struct(passed = passed, gate = g)
 
+def _verdict(st, u):
+    """Gates a union, unless a union with the same tree was red before: then the verdict carries the gate of that union."""
+    if u.tree in st["red"]:
+        return struct(passed = False, gate = st["red"][u.tree])
+    return _run(st, u)
+
+def _keep(st, u):
+    """Takes the members of a green union as green with no merge call: the union commit is the tip of the sets that follow."""
+    st["tip"] = struct(commit = u.commit, tree = u.tree)
+    for m in u.included:
+        st["merged"].append(m.item)
+        st["decided"][m.item] = True
+    return []
+
 def _land_union(st, u, g):
     """Merges the members of a green union in one merge call. A refused member is rejected and the members after it come back to be gated again.
-    A base that moved, or a member that the forge cannot settle, stops the batch."""
+    A base that moved, or a member that the forge cannot settle, stops the batch. With land = False it merges nothing and keeps the union as the tip."""
+    if not st["land"]:
+        return _keep(st, u)
     st["merges"] += 1
     out = _merge(st, u.included, g)
     st["tip"] = out.tip
@@ -189,7 +204,10 @@ def _post_red(st, m, g):
     """Posts beehest/gate as a failure on the head of a member that a gate with a failed step judged alone. The merge call merges nothing for a red gate.
     A gate with no failed step judged no code red, so it posts nothing.
     A base that moved after the gate stops the batch with the moved reason, and the member stays undecided.
+    With land = False the union commit that the gate ran on is not on the base, so the merge call cannot match it and no status is posted.
     Returns why the post was skipped, for example a project with no writer, or an empty text."""
+    if not st["land"]:
+        return ""
     if "fail" not in [s["status"] for s in g.steps]:
         return ""
     out = _merge(st, [m], g, red = m)
@@ -200,34 +218,54 @@ def _post_red(st, m, g):
     red = "the gate failed on the union commit %s." % g.head
     return note[len(red):].strip() if note.startswith(red) else note
 
+def _confirm(st, u, first):
+    """Gates the tree of the one member that the call would reject a second time, with no regard to the memo. A green confirm run lands the member and records the step that failed once.
+    A red confirm run rejects it, and its gate is the one that posts the failure status. Returns the sets to land next and whether the member was rejected."""
+    m = u.included[0]
+    again = _run(st, u)
+    if again.passed:
+        failed = [s["name"] for s in first.gate.steps if s["status"] == "fail"]
+        st["flaky"].append("member %s: the gate failed %s once on its tree and passed on the confirm run" % (m.item, "at " + ", ".join(failed) if failed else "with no failed step"))
+        return struct(next = _land_union(st, u, again.gate), rejected = False)
+    skipped = _post_red(st, m, again.gate)
+    if st["stopped"]:
+        return struct(next = [], rejected = False)
+    reason = REASON_RED_ON_TOP if len(st["merged"]) > 0 else REASON_RED
+    _reject(st, m.item, reason + " " + skipped if skipped else reason)
+    return struct(next = [], rejected = True)
+
 def _step(st, members):
-    """Gates one set and lands it, or splits it in halves when the gate is red. Returns the sets to land next, in order."""
+    """Gates one set and lands it, or splits it in halves when the gate is red. A single red member is gated once more before it is rejected.
+    Returns the sets to land next, in order, and whether a member was rejected."""
     u = _union(st, members)
     _sort(st, u)
     if len(u.included) == 0:
-        return []
+        return struct(next = [], rejected = False)
     seen = _verdict(st, u)
     if seen.passed:
-        return _land_union(st, u, seen.gate)
+        return struct(next = _land_union(st, u, seen.gate), rejected = False)
     if len(u.included) == 1:
-        skipped = _post_red(st, u.included[0], seen.gate)
-        if st["stopped"]:
-            return []
-        reason = REASON_RED_ON_TOP if len(st["merged"]) > 0 else REASON_RED
-        _reject(st, u.included[0].item, reason + " " + skipped if skipped else reason)
-        return []
+        return _confirm(st, u, seen)
     half = (len(u.included) + 1) // 2
-    return [u.included[:half], u.included[half:]]
+    return struct(next = [u.included[:half], u.included[half:]], rejected = False)
 
 def _land(st, members):
-    """Lands the members with a work stack in place of the recursion of a split. A split of n members takes at most 2n - 1 sets, and each refusal adds one."""
+    """Lands the members with a work stack in place of the recursion of a split. After a rejection the sets that wait are joined into one set, so they are gated once.
+    A split of n members takes at most 2n - 1 sets, and each refusal adds one."""
     stack = [members]
     for _ in range(4 * len(members) + 4):
         if len(stack) == 0 or st["stopped"]:
             return
         todo = stack.pop()
-        if len(todo) > 0:
-            stack.extend(reversed(_step(st, todo)))
+        if len(todo) == 0:
+            continue
+        step = _step(st, todo)
+        stack.extend(reversed(step.next))
+        if step.rejected:
+            waiting = []
+            for held in reversed(stack):
+                waiting.extend(held)
+            stack = [waiting]
 
 def issue_audit(landed, integration = 0, name = ""):
     """Reads the issue of each landed item and, when integration is not 0, the issues that the integration pull request closes.
@@ -265,10 +303,12 @@ def _plain_number(item):
     """True for an id that is a plain issue number: digits only, with no leading zero."""
     return item != "" and item.lstrip("0123456789") == "" and not item.startswith("0")
 
-def batch_merge(name, prs, base, repo, hold = "", own = {}, forbid_text = [], gate_run = [], integration = 0):
+def batch_merge(name, prs, base, repo, hold = "", own = {}, forbid_text = [], gate_run = [], integration = 0, land = True):
     """Lands the pull requests of prs with one gate run for the whole set. The members fold in item order onto the base tip, the union is gated, and a red union splits in halves.
     A member that conflicts only with an earlier member is retried once on the new tip. gate_run replaces the project gate with a program.
-    Returns struct(merged, rejected, deferred, tip, tree, gates, findings, note, unproven, moved, host_loss, host_losses)."""
+    A single red member is rejected after a second gate run of its tree, and the sets that wait after it are gated together. A member whose second run is green lands, and flaky names the step that failed once.
+    With land = False nothing is merged and merged holds the members that the gate passed, for a round that hands the pull requests to the owner.
+    Returns struct(merged, rejected, deferred, tip, tree, gates, findings, flaky, note, unproven, moved, host_loss, host_losses)."""
     members = _members(name, prs)
     st = {
         "name": name,
@@ -278,6 +318,8 @@ def batch_merge(name, prs, base, repo, hold = "", own = {}, forbid_text = [], ga
         "own": own,
         "forbid_text": forbid_text,
         "gate_run": gate_run,
+        "land": land,
+        "flaky": [],
         "merged": [],
         "rejected": [],
         "decided": {},
@@ -305,7 +347,7 @@ def batch_merge(name, prs, base, repo, hold = "", own = {}, forbid_text = [], ga
     landed = [struct(item = m.item, head = m.head) for m in prs if m.item in st["merged"]]
     unproven = []
     findings, note = [], NO_LANDING_NOTE
-    if len(landed) > 0:
+    if st["land"] and len(landed) > 0:
         unproven = landing_proof(base = base, start = start, end = st["tip"], landed = landed, name = name + ".prove").unproven
         audit = issue_audit(landed = st["merged"], integration = integration, name = name)
         findings, note = audit.findings, audit.note
@@ -318,6 +360,7 @@ def batch_merge(name, prs, base, repo, hold = "", own = {}, forbid_text = [], ga
         tree = st["tip"].tree,
         gates = st["gates"],
         findings = findings,
+        flaky = st["flaky"],
         note = note,
         unproven = unproven,
         moved = [],

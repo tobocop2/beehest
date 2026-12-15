@@ -292,11 +292,14 @@ The forge methods are `PostStatus` and `Protection` of `forge.Statuses`. `Protec
 
 ### Splitting a red union
 
-A red union is split in two halves in item order. Each half is gated on the tip that the earlier half left.
+A red union is split in two halves in item order, at `(n + 1) // 2`. Each half is gated on the tip that the earlier half left.
 
-- A single red member is rejected.
+- A single red member is gated once more, on the same tree, before it is rejected. The confirm run runs also when the first red came from the memo and not from a gate run. A rejection needs a red that two runs measured on the tree of the member. A green confirm run lands the member, and the result field `flaky` of `batch_merge` names the step that failed once. There is no retry loop: a red of two or more members is never rerun, because the next half is a new tree and a new gate.
 - A union with the tree id of a union that was gated red is split without a gate run.
+- After a rejection, the sets that wait (the held-back halves of every level of the split) are joined into one set and gated once.
 - A member that fails only on top of merged members is rejected with the reason "red on top of the merged members".
+
+`batch_merge(..., land = False)` gates and splits in the same way and merges nothing. The tip of the next half is the union commit, a local value, and `merged` holds the members that the gate passed. The union commit is not on the base, so a red member gets no failure status. A round that hands its pull requests to the owner uses it, so no pull request is marked ready before a gate passed on the union.
 
 A void gate (every step unknown, for example a pinned tool at another version) is not red. The batch stops with an error that names the reason. It does not split, and no member is blamed.
 
@@ -306,7 +309,7 @@ After the first round, each held-out member is folded once on the new tip. The f
 
 ### Gate run bound
 
-For N members and k bad members, the gate runs at most `min(2N - 1, 1 + 2k * ceil(log2 N))` times.
+For N >= 2 members and k bad members, the gate runs at most `1 + k * (ceil(log2 N) + 2)` times: the batch, the search of each bad member, the one gate of the members that wait after it, and its confirm run. A batch of one gates twice when it is red and once when it is green. A batch with no bad member gates once.
 
 With H held-out members and R retried members, total gate runs are at most that bound for N - H members plus the bound for R members.
 
