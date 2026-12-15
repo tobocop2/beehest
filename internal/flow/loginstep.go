@@ -33,14 +33,18 @@ type loginChoice struct {
 // reset the pool knows and picks again. When the pool knows no reset time, the call fails with the refusal of the pool.
 // Each pick is a recorded step, so a resumed run replays the same picks and the same sleeps, and keeps the login that owns its session.
 func (s *script) loginFor(a *agentArgs) (string, error) {
-	if a.fallbackActive() {
+	switch {
+	case a.fallbackActive():
 		return s.loginOrFallback(a)
-	}
-
-	if a.runner != "" {
+	case a.runner != "":
 		return a.runner, nil
 	}
 
+	return s.poolLogin()
+}
+
+// poolLogin returns the login of the run, and picks it from the pool at the first call of the run.
+func (s *script) poolLogin() (string, error) {
 	for s.login == "" {
 		choice, err := countedStep(s, loginStepName, "", s.pickOnce)
 		if err != nil {
@@ -96,10 +100,11 @@ func (s *script) chooseOrFallback(ctx context.Context, a agentArgs) (loginChoice
 		return loginChoice{}, err
 	}
 
-	switch standing.State {
-	case StandingRoom:
+	if standing.State == StandingRoom {
 		return loginChoice{Login: a.fallback.Runner, Fallback: true, Model: a.fallback.Model}, nil
-	case StandingSpent:
+	}
+
+	if standing.State == StandingSpent {
 		return loginChoice{Reset: earlier(own.Reset, standing.Reset)}, nil
 	}
 
@@ -117,10 +122,11 @@ func (s *script) ownChoice(ctx context.Context, a agentArgs) (loginChoice, error
 		return loginChoice{}, err
 	}
 
-	switch standing.State {
-	case StandingRoom:
+	if standing.State == StandingRoom {
 		return loginChoice{Login: a.runner}, nil
-	case StandingSpent:
+	}
+
+	if standing.State == StandingSpent {
 		return loginChoice{Reset: standing.Reset}, nil
 	}
 

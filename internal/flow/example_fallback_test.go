@@ -1,0 +1,94 @@
+package flow
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+// fallbackEntry is a valid fallback of a step, with the keys in change replaced or, for a nil value, removed.
+func fallbackEntry(change map[string]any) map[string]any {
+	entry := map[string]any{"model": "free-model", "runner": "oc-free", "family": "other", "free": true}
+
+	for key, value := range change {
+		if value == nil {
+			delete(entry, key)
+		} else {
+			entry[key] = value
+		}
+	}
+
+	return entry
+}
+
+// implementWith is the vars of a round whose implement step names a runner and the given fallback.
+func implementWith(fallback any) map[string]any {
+	entry := map[string]any{"model": "glm", "runner": "oc-go", "family": "glm"}
+	if fallback != nil {
+		entry["fallback"] = fallback
+	}
+
+	return roundVars(with(roundSettings(), map[string]any{"steps": map[string]any{"implement": entry}}))
+}
+
+func TestExampleSettings_AFallbackOfARoleIsValidated(t *testing.T) {
+	t.Parallel()
+
+	shown, err := settingsOf(t, implementWith(nil))
+	require.NoError(t, err)
+	require.NotContains(t, shown, "oc-free", "a role with no fallback is the control")
+
+	shown, err = settingsOf(t, implementWith(fallbackEntry(nil)))
+	require.NoError(t, err)
+	require.Contains(t, shown, "oc-free")
+
+	refusals := []struct {
+		name     string
+		fallback any
+		want     []string
+	}{
+		{"missing model", fallbackEntry(map[string]any{"model": nil}), []string{"fallback.model", "missing"}},
+		{"missing runner", fallbackEntry(map[string]any{"runner": nil}), []string{"fallback.runner", "missing"}},
+		{"missing family", fallbackEntry(map[string]any{"family": nil}), []string{"fallback.family", "missing"}},
+		{"missing free", fallbackEntry(map[string]any{"free": nil}), []string{"fallback.free", "missing"}},
+		{"not free", fallbackEntry(map[string]any{"free": false}), []string{"fallback.free", "paid"}},
+		{"not a dict", "x", []string{"fallback", "dict"}},
+		{"unknown key", fallbackEntry(map[string]any{"cost": 1}), []string{"fallback.cost"}},
+		{"blank model", fallbackEntry(map[string]any{"model": " "}), []string{"fallback.model", "non-blank"}},
+		{"same runner", fallbackEntry(map[string]any{"runner": "oc-go"}), []string{"same runner"}},
+		{"nested", fallbackEntry(map[string]any{"fallback": fallbackEntry(nil)}), []string{"fallback.fallback"}},
+	}
+
+	for _, refusal := range refusals {
+		t.Run(refusal.name, func(t *testing.T) {
+			t.Parallel()
+
+			shown, err := settingsOf(t, implementWith(refusal.fallback))
+			require.Error(t, err)
+
+			for _, word := range refusal.want {
+				require.Contains(t, shown+err.Error(), word)
+			}
+		})
+	}
+}
+
+func TestExampleSettings_AReviewFallbackOfTheFamilyOfAnImplementerStepNeedsTheWaiver(t *testing.T) {
+	t.Parallel()
+
+	review := func(waiver string) map[string]any {
+		steps := map[string]any{
+			"implement": map[string]any{"model": "glm", "runner": "oc-go", "family": "glm"},
+			"review":    map[string]any{"model": "mm", "runner": "oc-mm", "family": "mm", "fallback": fallbackEntry(map[string]any{"family": "glm"})},
+		}
+
+		return roundVars(with(roundSettings(), map[string]any{"steps": steps, "review_family_waiver": waiver}))
+	}
+
+	_, err := settingsOf(t, review(""))
+	require.ErrorContains(t, err, "steps.review.fallback.family")
+
+	shown, err := settingsOf(t, review("the free tier has one family"))
+	require.NoError(t, err)
+	require.Contains(t, shown, "oc-mm")
+}

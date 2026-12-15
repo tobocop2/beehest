@@ -934,7 +934,17 @@ func (e *Engine) Logger() *slog.Logger { return e.logger }
 
 // UsesOf lists the recorded calls of a login that started at since or later, from the ledger of the engine. The counted usage of a runner that reports none reads it.
 func (e *Engine) UsesOf(ctx context.Context, login string, since time.Time) ([]pool.Use, error) {
-	return e.ledger.UsesOf(ctx, login, since)
+	recorded, err := e.ledger.UsesOf(ctx, login, since)
+	if err != nil {
+		return nil, err
+	}
+
+	uses := make([]pool.Use, len(recorded))
+	for i, use := range recorded {
+		uses[i] = pool.Use(use)
+	}
+
+	return uses, nil
 }
 
 // asClient returns a client over the store of this engine, so that a move of a run to this build runs the code of beehest resume --on-this-build.

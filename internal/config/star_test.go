@@ -214,7 +214,7 @@ func TestLoadFolder_EveryArgumentNamesItsConstructor(t *testing.T) {
 			require.ErrorContains(t, runnerProblems[0], "`"+key+"`"+variableWords)
 			require.ErrorContains(t, projectProblems[0], "`"+key+"`"+variableWords)
 
-			inRunners := owner == "agents" || owner == "pool" || owner == "runner"
+			inRunners := owner == "agents" || owner == "pool" || owner == "runner" || owner == "usage_window"
 			if inRunners {
 				require.ErrorContains(t, runnerProblems[0], "pass it to "+owner+"(...).")
 

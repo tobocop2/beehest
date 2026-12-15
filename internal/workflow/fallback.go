@@ -36,46 +36,65 @@ func ReadFallback(v starlark.Value) (Fallback, error) {
 		return Fallback{}, nil
 	}
 
+	fields, err := fallbackFields(dict)
+	if err != nil {
+		return Fallback{}, err
+	}
+
+	if err = checkFallback(fields, true); err != nil {
+		return Fallback{}, err
+	}
+
+	model, _ := starlark.AsString(fields[FallbackModel])
+	runner, _ := starlark.AsString(fields[FallbackRunner])
+
+	return Fallback{Model: model, Runner: runner}, nil
+}
+
+// fallbackRule is the rule of the fallback keyword of the check. A dict that the check reads may hold only the literal members of the dict of the call, so a key that is absent is left to the run.
+func fallbackRule(v starlark.Value) error {
+	dict, _ := Optional[*starlark.Dict](v)
+	if dict == nil {
+		return nil
+	}
+
+	fields, err := fallbackFields(dict)
+	if err != nil {
+		return err
+	}
+
+	return checkFallback(fields, false)
+}
+
+// fallbackFields collects the keys of the fallback dict and refuses a key that is not one of the three.
+func fallbackFields(dict *starlark.Dict) (map[string]starlark.Value, error) {
 	fields := map[string]starlark.Value{}
 
 	for _, item := range dict.Items() {
 		key, isText := starlark.AsString(item[0])
 		if !isText || key != FallbackModel && key != FallbackRunner && key != FallbackFree {
-			return Fallback{}, fmt.Errorf("%s.%s is not a key of the fallback. Use %s, %s and %s", FallbackKeyword, strings.Trim(item[0].String(), `"`), FallbackModel, FallbackRunner, FallbackFree)
+			return nil, fmt.Errorf("%s.%s is not a key of the fallback. Use %s, %s and %s", FallbackKeyword, strings.Trim(item[0].String(), `"`), FallbackModel, FallbackRunner, FallbackFree)
 		}
 
 		fields[key] = item[1]
 	}
 
-	model, err := fallbackText(fields, FallbackModel)
-	if err != nil {
-		return Fallback{}, err
-	}
-
-	runner, err := fallbackText(fields, FallbackRunner)
-	if err != nil {
-		return Fallback{}, err
-	}
-
-	if free, set := fields[FallbackFree]; !set || free != starlark.True {
-		return Fallback{}, fmt.Errorf("%s.%s must be True: a paid fallback is not allowed, and the engine runs only a free model as a fallback", FallbackKeyword, FallbackFree)
-	}
-
-	return Fallback{Model: model, Runner: runner}, nil
+	return fields, nil
 }
 
-// fallbackText reads one text key of the fallback: it must be set and not blank.
-func fallbackText(fields map[string]starlark.Value, key string) (string, error) {
-	text, isText := starlark.AsString(fields[key])
-	if !isText || strings.TrimSpace(text) == "" {
-		return "", fmt.Errorf("%s.%s must be a non-blank text. Set it", FallbackKeyword, key)
+// checkFallback checks the values of the keys that are set: model and runner are non-blank text, and free is True. With whole set, a key that is absent is refused too.
+func checkFallback(fields map[string]starlark.Value, whole bool) error {
+	for _, key := range []string{FallbackModel, FallbackRunner} {
+		if value, set := fields[key]; set || whole {
+			if text, isText := starlark.AsString(value); !isText || strings.TrimSpace(text) == "" {
+				return fmt.Errorf("%s.%s must be a non-blank text. Set it", FallbackKeyword, key)
+			}
+		}
 	}
 
-	return text, nil
-}
+	if value, set := fields[FallbackFree]; (set || whole) && value != starlark.True {
+		return fmt.Errorf("%s.%s must be True: a paid fallback is not allowed, and the engine runs only a free model as a fallback", FallbackKeyword, FallbackFree)
+	}
 
-func fallbackRule(v starlark.Value) error {
-	_, err := ReadFallback(v)
-
-	return err
+	return nil
 }

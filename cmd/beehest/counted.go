@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -19,21 +20,22 @@ var errNoLedger = errors.New("the ledger of the engine is not open yet")
 type usesOf func(ctx context.Context, login string, since time.Time) ([]pool.Use, error)
 
 // engineUses reads the recorded calls from the ledger of the engine. The engine opens its ledger when it is built, after the logins that read it, so it is bound once built.
-type engineUses struct{ engine atomic.Pointer[flow.Engine] }
+type engineUses struct{ bound atomic.Pointer[usesOf] }
 
 func (u *engineUses) read(ctx context.Context, login string, since time.Time) ([]pool.Use, error) {
-	engine := u.engine.Load()
-	if engine == nil {
+	bound := u.bound.Load()
+	if bound == nil {
 		return nil, errNoLedger
 	}
 
-	return engine.UsesOf(ctx, login, since)
+	return (*bound)(ctx, login, since)
 }
 
 // bind gives the logins the ledger of the engine that was built. The engine and its error pass through.
 func (l logins) bind(engine *flow.Engine, err error) (*flow.Engine, error) {
-	if err == nil && l.uses != nil {
-		l.uses.engine.Store(engine)
+	if err == nil {
+		read := usesOf(engine.UsesOf)
+		l.uses.bound.Store(&read)
 	}
 
 	return engine, err
@@ -80,30 +82,31 @@ func countedOf(windows []config.CountedWindow, agent model.Agent) []config.Count
 // poolStanding returns the function that reads the usage of one runner and says whether it has room under the usage caps of its agent, is spent, or is unknown.
 func poolStanding(cfg config.Config, read pool.Reader) func(ctx context.Context, login string) (flow.Standing, error) {
 	return func(ctx context.Context, login string) (flow.Standing, error) {
-		for _, runner := range cfg.Runners {
-			if runner.Name != login {
-				continue
-			}
-
-			reading := read(ctx, runner)
-
-			usage, known := reading.Usage()
-			if !known {
-				return flow.Standing{State: flow.StandingUnknown}, nil
-			}
-
-			caps := cfg.Pools[runner.Agent]
-			if len(pool.OverCap(usage, caps)) == 0 {
-				return flow.Standing{State: flow.StandingRoom}, nil
-			}
-
-			reset, _ := pool.EarliestReset(map[string]model.Reading{login: reading}, caps)
-
-			return flow.Standing{State: flow.StandingSpent, Reset: reset}, nil
+		index := slices.IndexFunc(cfg.Runners, func(runner model.Runner) bool { return runner.Name == login })
+		if index < 0 {
+			return flow.Standing{}, fmt.Errorf("%w: %q", errUnknownRunner, login)
 		}
 
-		return flow.Standing{}, fmt.Errorf("%w: %q", errUnknownRunner, login)
+		runner := cfg.Runners[index]
+
+		return standingOf(login, read(ctx, runner), cfg.Pools[runner.Agent]), nil
 	}
+}
+
+// standingOf says how a reading stands against the caps: unknown when the reading is, spent when a window is at or over its cap, and room otherwise.
+func standingOf(login string, reading model.Reading, caps config.Pool) flow.Standing {
+	usage, known := reading.Usage()
+	if !known {
+		return flow.Standing{State: flow.StandingUnknown}
+	}
+
+	if len(pool.OverCap(usage, caps)) == 0 {
+		return flow.Standing{State: flow.StandingRoom}
+	}
+
+	reset, _ := pool.EarliestReset(map[string]model.Reading{login: reading}, caps)
+
+	return flow.Standing{State: flow.StandingSpent, Reset: reset}
 }
 
 // Standing says how the login stands against the usage caps of its agent. A project that the config lacks is an error: no guess.

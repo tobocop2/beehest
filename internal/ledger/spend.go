@@ -3,11 +3,11 @@ package ledger
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strconv"
 	"time"
 
-	"github.com/tobocop2/beehest/internal/pool"
 	"github.com/tobocop2/beehest/internal/store"
 )
 
@@ -54,7 +54,7 @@ func (l *Ledger) insertCall(ctx context.Context, call Call) error {
 		return err
 	}
 
-	defer func() { _ = tx.Rollback() }()
+	defer tx.Rollback() //nolint:errcheck // a transaction that committed answers ErrTxDone, and one that failed has nothing to keep
 
 	_, err = tx.ExecContext(ctx,
 		`INSERT INTO spend (call, tree, run_id, step, session, item, pull_request, call_name, cost, at) VALUES ($1, $2, $3, $4, '', $5, $6, $7, NULL, $8)`,
@@ -70,10 +70,19 @@ func (l *Ledger) insertCall(ctx context.Context, call Call) error {
 	return tx.Commit()
 }
 
-// UsesOf lists the executions of the login that started at since or later and that this process does not run now, oldest first. An execution with no cost reads 0.
-func (l *Ledger) UsesOf(ctx context.Context, login string, since time.Time) ([]pool.Use, error) {
-	running, args := notIn(3, l.runningIDs())
-	query := `SELECT at, cost FROM spend WHERE call IN (SELECT call FROM spend_login WHERE login = $1) AND at >= $2` + running + ` ORDER BY at, call`
+// Use is one recorded call of a login: the time it started and the cost it reported. A call with no cost has Cost 0.
+type Use struct {
+	At   time.Time
+	Cost float64
+}
+
+// usesFirstFree is the number of the first parameter that the query of UsesOf leaves for the running ids: $1 is the login and $2 the time.
+const usesFirstFree = 3
+
+// UsesOf lists the executions of the login that started at since or later and that this process does not run now. An execution with no cost reads 0.
+func (l *Ledger) UsesOf(ctx context.Context, login string, since time.Time) ([]Use, error) {
+	running, args := notIn(usesFirstFree, l.runningIDs())
+	query := `SELECT at, cost FROM spend WHERE call IN (SELECT call FROM spend_login WHERE login = $1) AND at >= $2` + running
 
 	rows, err := l.db.QueryContext(ctx, query, append([]any{login, since.UnixMilli()}, args...)...)
 	if err != nil {
@@ -82,23 +91,29 @@ func (l *Ledger) UsesOf(ctx context.Context, login string, since time.Time) ([]p
 
 	defer func() { _ = rows.Close() }()
 
-	var uses []pool.Use
+	return scanUses(rows, login)
+}
 
-	for rows.Next() {
+// scanUses reads the rows of the query of UsesOf. A row that cannot be read ends the loop, and its error joins the error that the rows hold.
+func scanUses(rows *sql.Rows, login string) ([]Use, error) {
+	var (
+		uses []Use
+		err  error
+	)
+
+	for err == nil && rows.Next() {
 		var (
 			at   int64
 			cost sql.NullFloat64
 		)
 
-		if err = rows.Scan(&at, &cost); err != nil {
-			return nil, fmt.Errorf("read a call of the login %s in the ledger: %w", login, err)
+		if err = rows.Scan(&at, &cost); err == nil {
+			uses = append(uses, Use{At: time.UnixMilli(at), Cost: cost.Float64})
 		}
-
-		uses = append(uses, pool.Use{At: time.UnixMilli(at), Cost: cost.Float64})
 	}
 
-	if err = rows.Err(); err != nil {
-		return nil, fmt.Errorf("list the calls of the login %s in the ledger: %w", login, err)
+	if err = errors.Join(err, rows.Err()); err != nil {
+		return nil, fmt.Errorf("read the calls of the login %s in the ledger: %w", login, err)
 	}
 
 	return uses, nil

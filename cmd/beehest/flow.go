@@ -42,7 +42,7 @@ type logins struct {
 	room func(ctx context.Context) bool
 	// standing reads the usage of one runner through the same reader and says whether it has room.
 	standing func(ctx context.Context, login string) (flow.Standing, error)
-	// uses is the ledger of the engine that the counted usage of a runner reads. A logins value that was built with no reader of the ledger has none.
+	// uses is the ledger of the engine that the counted usage of a runner reads. Only a logins value from loginsCounting has it.
 	uses *engineUses
 }
 

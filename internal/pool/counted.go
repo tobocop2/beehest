@@ -25,24 +25,27 @@ func Counted(windows []config.CountedWindow, uses []Use, now time.Time) model.Re
 		start := cellStart(window, now)
 		end := start.Add(window.Length)
 
-		var used float64
-
-		for _, use := range uses {
-			if use.At.Before(start) || !use.At.Before(end) {
-				continue
-			}
-
-			if window.Unit == config.UnitCalls {
-				used++
-			} else {
-				used += use.Cost
-			}
-		}
-
-		read = append(read, model.Window{Name: window.Name, Percent: used / window.Budget * percentOfBudget, ResetsAt: end})
+		read = append(read, model.Window{Name: window.Name, Percent: usedIn(window, uses, start, end) / window.Budget * percentOfBudget, ResetsAt: end})
 	}
 
 	return model.Known(model.Usage{Windows: read})
+}
+
+// usedIn returns the amount of the uses that start in [start, end): their cost, or their count when the window counts calls.
+func usedIn(window config.CountedWindow, uses []Use, start, end time.Time) float64 {
+	var used float64
+
+	for _, use := range uses {
+		switch {
+		case use.At.Before(start) || !use.At.Before(end):
+		case window.Unit == config.UnitCalls:
+			used++
+		default:
+			used += use.Cost
+		}
+	}
+
+	return used
 }
 
 // Since returns the start of the earliest cell of the windows that holds now: the time from which the uses of a login count. It is now when there is no window.

@@ -127,10 +127,6 @@ func (a *agentArgs) read(raw agentRaw) (err error) {
 		return err
 	}
 
-	if err = a.fallbackOf(raw); err != nil {
-		return err
-	}
-
 	if a.sandbox, err = readSandbox(raw.sandbox); err != nil {
 		return err
 	}
@@ -138,15 +134,17 @@ func (a *agentArgs) read(raw agentRaw) (err error) {
 	return a.lists(raw)
 }
 
-// values reads the inputs of the prompt and the data of the data file of an agent call.
+// values reads the inputs of the prompt, the data of the data file and the fallback of an agent call.
 func (a *agentArgs) values(raw agentRaw) (err error) {
 	if a.data, err = workflow.InputMap(raw.inputs); err != nil {
 		return err
 	}
 
-	a.record, err = workflow.DataRecord(raw.data)
+	if a.record, err = workflow.DataRecord(raw.data); err != nil {
+		return err
+	}
 
-	return err
+	return a.fallbackOf(raw)
 }
 
 // fallbackOf reads the fallback keyword of an agent call. Its runner must differ from the runner that the call names.
@@ -597,8 +595,7 @@ func (s *script) runPastLimits(name string, base PhaseInput, try int) (PhaseOutp
 			err = s.holdAtCap(name, try, look, ended.CapStop)
 			look++
 		default:
-			in, err = s.waitOutLimit(name, base, in, ended, try, &counts)
-			base.Login, base.Model = in.Login, in.Model
+			in, err = s.waitOutLimit(name, &base, in, ended, try, &counts)
 		}
 
 		if err != nil {
@@ -618,11 +615,7 @@ func (s *script) runOnce(name string, in PhaseInput) (PhaseOutput, error) {
 
 	in.Tree = tree
 
-	ended, err := s.e.queuePhase(s.ctx, in)
-	if err == nil {
-		err = refuseCostOnFree(in, ended)
-	}
-
+	ended, err := s.queueChecked(in)
 	if err == nil || !s.running() {
 		return ended, err
 	}
@@ -634,14 +627,24 @@ func (s *script) runOnce(name string, in PhaseInput) (PhaseOutput, error) {
 	return ended, err
 }
 
+// queueChecked runs the phase and refuses a run on a free fallback that reported a cost.
+func (s *script) queueChecked(in PhaseInput) (PhaseOutput, error) {
+	ended, err := s.e.queuePhase(s.ctx, in)
+	if err == nil {
+		err = refuseCostOnFree(in, ended)
+	}
+
+	return ended, err
+}
+
 // refuseCostOnFree refuses a run on the fallback of a call that reported a cost: the call declared the fallback free, and the engine checks the promise.
 func refuseCostOnFree(in PhaseInput, ended PhaseOutput) error {
-	if !in.onFree() || !(ended.Spend.Cost > 0) {
+	if !in.onFree() || !(ended.Cost > 0) {
 		return nil
 	}
 
 	return fmt.Errorf("REFUSE: the fallback runner %s with model %s is declared free, and the step %s of item %s reported a cost of %g dollars. Fix the fallback or remove it, then run beehest resume %s",
-		in.Login, in.Model, in.Call, in.Item, ended.Spend.Cost, in.Item)
+		in.Login, in.Model, in.Call, in.Item, ended.Cost, in.Item)
 }
 
 // running is false once the run is stopped. A stopped wait leaves its reading goroutine running, and it shares the step counter of the run:

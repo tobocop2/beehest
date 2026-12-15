@@ -179,12 +179,7 @@ func (f *runnersFile) addPool(at syntax.Position, kwargs []starlark.Tuple) error
 	}
 
 	windows := f.windowSpecs()
-	caps := make([]number, len(windows))
-	dests := make([]any, len(windows))
-
-	for i := range windows {
-		caps[i], dests[i] = number(windows[i].DefaultMax), &caps[i]
-	}
+	caps, dests := capDests(windows)
 
 	if err := poolSpec(windows).unpack(at, kwargs, dests...); err != nil {
 		return err
@@ -195,6 +190,18 @@ func (f *runnersFile) addPool(at syntax.Position, kwargs []starlark.Tuple) error
 	}
 
 	return nil
+}
+
+// capDests returns one cap for each window, set to its default, and the pointers that the unpack of the pool call fills.
+func capDests(windows []model.WindowSpec) ([]number, []any) {
+	caps := make([]number, len(windows))
+	dests := make([]any, len(windows))
+
+	for i := range windows {
+		caps[i], dests[i] = number(windows[i].DefaultMax), &caps[i]
+	}
+
+	return caps, dests
 }
 
 // capWindow sets the cap of a usage window in the pool of every agent that declares it.

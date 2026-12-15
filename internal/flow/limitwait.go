@@ -107,7 +107,24 @@ func (c *limitCounts) add(limit agent.Limit) (run, overloads int) {
 // waitOutLimit records the limit that stopped a run of a try, with the cost of that run that the caps read, and sleeps until the limit resets.
 // An overload has no reset time: it waits the backoff, and past the ceiling of the backoff it fails the step.
 // It returns the input of the rerun, built from base, the input of the try. Its ResetPassed is true when the reset time had passed, so the rerun fails its phase when its limit has a past reset time too.
-func (s *script) waitOutLimit(name string, base, in PhaseInput, ended PhaseOutput, try int, counts *limitCounts) (PhaseInput, error) {
+func (s *script) waitOutLimit(name string, base *PhaseInput, in PhaseInput, ended PhaseOutput, try int, counts *limitCounts) (PhaseInput, error) {
+	record, err := s.recordLimit(name, in, ended, try, counts)
+	if err != nil {
+		return PhaseInput{}, err
+	}
+
+	if in.movesToFallback(*ended.Limit) {
+		base.Login, base.Model = in.FallbackRunner, in.FallbackModel
+
+		return base.afterLimit(record).onFallback(), nil
+	}
+
+	return base.afterLimit(record), s.waitForReset(record.WaitUntil)
+}
+
+// recordLimit records the limit that stopped a run of a try in a step of its own, with the cost of that run that the caps read.
+// A limit that cannot be recorded counts the cost of the run and fails the step.
+func (s *script) recordLimit(name string, in PhaseInput, ended PhaseOutput, try int, counts *limitCounts) (limitRecord, error) {
 	run, overloads := counts.add(*ended.Limit)
 
 	record, err := runStep(s.e, s.ctx, name+"/limit"+strconv.Itoa(try)+"."+strconv.Itoa(run), func(ctx context.Context) (limitRecord, error) {
@@ -122,14 +139,10 @@ func (s *script) waitOutLimit(name string, base, in PhaseInput, ended PhaseOutpu
 			s.countFailedRun(name, try, ended.Spend)
 		}
 
-		return PhaseInput{}, err
+		return limitRecord{}, err
 	}
 
-	if in.movesToFallback(*ended.Limit) {
-		return base.afterLimit(record).onFallback(), nil
-	}
-
-	return base.afterLimit(record), s.waitForReset(record.WaitUntil)
+	return record, nil
 }
 
 // onFallback is the input of the rerun on the fallback of the call. The session of the limited run belongs to another CLI, so the rerun starts fresh with the note of the limit in its prompt.

@@ -69,6 +69,7 @@ builtin write	eed2586b05e9ec7c
 keyword agent.allow_paths	2439175c289e81ac
 keyword agent.data	a6b991f74a94b5e6
 keyword agent.edits	cc84088cd50f4b2d
+keyword agent.fallback	d9c84bba602c6ca3
 keyword agent.idle_timeout	152e0eac7c8893ba
 keyword agent.inputs	6faef64870eb1414
 keyword agent.label	3629cf1698a7fad4

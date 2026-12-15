@@ -125,6 +125,7 @@ var rules = map[string]rule{
 	"internal/flow.orchestrators.Others":    {Proof: "TestRun_FailsWhenTheOtherOrchestratorsCannotBeListed", Needle: "fakeOthers"},
 	"internal/flow.keptTrees.Kept":          {Proof: "TestKept_AListOfTheKeptFoldersThatFailsEndsTheRunBeforeItsWorkflowFileRuns", Needle: "failAt"},
 	"internal/flow.logins.Reset":            {Proof: "TestRateLimit_AFailedUsageReadFailsTheStepAndNamesTheLogin", Needle: "resetErr"},
+	"internal/flow.logins.Standing":         {Proof: "TestLoginStep_AFailedStandingReadFailsTheCallAndNamesTheLogin", Needle: "standErr"},
 	"internal/flow.trees.Heads":             {Proof: "TestRemoveTree_KeepsTheTreeWhenTheBranchesOfTheRemoteCannotBeRead", Needle: "headsErr"},
 
 	"internal/flow.hostKeeper.Ready":     {Proof: "TestPlaceOnHost_AHostThatCannotBeReadIsSkipped", Needle: "readErr"},

@@ -22,7 +22,7 @@ const (
 )
 
 // defaultAnchor is the start of the grid of a counted window that sets no anchor.
-var defaultAnchor = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+func defaultAnchor() time.Time { return time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC) }
 
 // CountedWindow is a usage window that the engine counts from its own record, for an agent that reports no usage.
 // The window is a cell of the grid [Anchor + k*Length, Anchor + (k+1)*Length). Budget is the amount that is 100 percent, in Unit. Max is the default cap in percent.
@@ -34,6 +34,13 @@ type CountedWindow struct {
 	Budget float64
 	Unit   string
 	Max    float64
+}
+
+// windowArgs holds the values of one usage_window call as written.
+type windowArgs struct {
+	agent, name         string
+	hours, budget, most number
+	unit, anchor        text
 }
 
 func usageWindowSpec() spec {
@@ -54,25 +61,22 @@ func (f *runnersFile) windowSpecs() []model.WindowSpec {
 }
 
 func (f *runnersFile) addUsageWindow(at syntax.Position, kwargs []starlark.Tuple) error {
-	var (
-		agent, name         string
-		hours, budget, most number
-		unit, anchor        text
-	)
-
-	if err := usageWindowSpec().unpack(at, kwargs, &agent, &name, &hours, &budget, &most, &unit, &anchor); err != nil {
-		return err
+	window, err := f.parseWindow(at, kwargs)
+	if err == nil {
+		err = f.refuseClash(at, window)
 	}
 
-	window, err := f.buildWindow(at, agent, name, float64(hours), float64(budget), float64(most), unit, anchor)
 	if err != nil {
 		return err
 	}
 
-	if err := f.refuseClash(at, window); err != nil {
-		return err
-	}
+	f.insertWindow(window)
 
+	return nil
+}
+
+// insertWindow keeps the counted windows ordered by agent and then shortest first, and gives the pool of the agent the cap of the window.
+func (f *runnersFile) insertWindow(window CountedWindow) {
 	f.counted = append(f.counted, window)
 	slices.SortStableFunc(f.counted, func(a, b CountedWindow) int {
 		return cmp.Or(cmp.Compare(a.Agent, b.Agent), cmp.Compare(a.Length, b.Length))
@@ -83,66 +87,99 @@ func (f *runnersFile) addUsageWindow(at syntax.Position, kwargs []starlark.Tuple
 	}
 
 	f.pools[window.Agent][window.Name] = window.Max
-
-	return nil
 }
 
-// buildWindow checks the values of one usage_window call and returns the window.
-func (f *runnersFile) buildWindow(at syntax.Position, agent, name string, hours, budget, most float64, unit, anchor text) (CountedWindow, error) {
-	parsed, err := f.adapters.parseAgent(agent)
+// parseWindow reads one usage_window call, checks its values and returns the window.
+func (f *runnersFile) parseWindow(at syntax.Position, kwargs []starlark.Tuple) (CountedWindow, error) {
+	var in windowArgs
+
+	if err := usageWindowSpec().unpack(at, kwargs, &in.agent, &in.name, &in.hours, &in.budget, &in.most, &in.unit, &in.anchor); err != nil {
+		return CountedWindow{}, err
+	}
+
+	parsed, err := f.adapters.parseAgent(in.agent)
 	if err != nil {
 		return CountedWindow{}, refuseAt(at, "usage_window: %w.", err)
 	}
 
-	entry := f.adapters.Agents[parsed]
+	if err = in.refuseValues(at, parsed, len(f.adapters.Agents[parsed].Windows) > 0); err != nil {
+		return CountedWindow{}, err
+	}
+
+	return in.window(at, parsed, f.adapters.Agents[parsed].NoCost)
+}
+
+// refuseValues refuses an agent that reports usage on its own and a name or number that a window cannot have.
+func (in windowArgs) refuseValues(at syntax.Position, agent model.Agent, reports bool) error {
+	hours, budget, most := float64(in.hours), float64(in.budget), float64(in.most)
 
 	switch {
-	case len(entry.Windows) > 0:
-		return CountedWindow{}, refuseAt(at, "usage_window: the agent `%s` reports usage on its own, and the engine never replaces that reading. Remove the call.", parsed)
-	case blank(name):
-		return CountedWindow{}, refuseAt(at, "usage_window: `name` must be a non-empty string. Set it.")
+	case reports:
+		return refuseAt(at, "usage_window: the agent `%s` reports usage on its own, and the engine never replaces that reading. Remove the call.", agent)
+	case blank(in.name):
+		return refuseAt(at, "usage_window: `name` must be a non-empty string. Set it.")
 	case !(hours > 0 && hours <= maxWindowHours):
-		return CountedWindow{}, refuseAt(at, "usage_window `%s`: `hours` is %g: set it above 0 and up to %g.", name, hours, maxWindowHours)
+		return refuseAt(at, "usage_window `%s`: `hours` is %g: set it above 0 and up to %g.", in.name, hours, maxWindowHours)
 	case !(budget > 0) || math.IsInf(budget, 0):
-		return CountedWindow{}, refuseAt(at, "usage_window `%s`: `budget` is %g: set it to a finite number above 0.", name, budget)
+		return refuseAt(at, "usage_window `%s`: `budget` is %g: set it to a finite number above 0.", in.name, budget)
 	case !(most > 0 && most <= maxPercent):
-		return CountedWindow{}, refuseAt(at, "usage_window `%s`: `max` is %g: set it above 0 and up to 100.", name, most)
+		return refuseAt(at, "usage_window `%s`: `max` is %g: set it above 0 and up to 100.", in.name, most)
 	}
 
-	window := CountedWindow{Agent: parsed, Name: name, Length: time.Duration(hours * float64(time.Hour)), Anchor: defaultAnchor, Budget: budget, Unit: UnitUSD, Max: most}
+	return nil
+}
 
-	if unit.Set {
-		window.Unit = unit.Value
+// window returns the window of the call, with the unit and the anchor that it names or their defaults.
+func (in windowArgs) window(at syntax.Position, agent model.Agent, noCost bool) (CountedWindow, error) {
+	unit, err := in.unitOf(at, agent, noCost)
+	if err != nil {
+		return CountedWindow{}, err
 	}
 
-	if window.Unit != UnitUSD && window.Unit != UnitCalls {
-		return CountedWindow{}, refuseAt(at, "usage_window `%s`: `unit` is %q: set it to %q or %q.", name, window.Unit, UnitUSD, UnitCalls)
+	anchor, err := in.anchorOf(at)
+	if err != nil {
+		return CountedWindow{}, err
 	}
 
-	if window.Unit == UnitUSD && entry.NoCost {
-		return CountedWindow{}, refuseAt(at, "usage_window `%s`: the agent `%s` reports no cost, so `unit` %q counts nothing. Set `unit = %q`.", name, parsed, UnitUSD, UnitCalls)
+	return CountedWindow{Agent: agent, Name: in.name, Length: time.Duration(float64(in.hours) * float64(time.Hour)), Anchor: anchor, Budget: float64(in.budget), Unit: unit, Max: float64(in.most)}, nil
+}
+
+// unitOf returns the unit of the call, usd when it names none, and refuses a unit that is not known or that the agent cannot report.
+func (in windowArgs) unitOf(at syntax.Position, agent model.Agent, noCost bool) (string, error) {
+	unit := UnitUSD
+	if in.unit.Set {
+		unit = in.unit.Value
 	}
 
-	if anchor.Set {
-		window.Anchor, err = time.Parse(time.RFC3339, anchor.Value)
-		if err != nil {
-			return CountedWindow{}, refuseAt(at, "usage_window `%s`: `anchor` is %q: write it as RFC 3339, such as 2026-01-01T00:00:00Z.", name, anchor.Value)
-		}
+	switch {
+	case unit != UnitUSD && unit != UnitCalls:
+		return "", refuseAt(at, "usage_window `%s`: `unit` is %q: set it to %q or %q.", in.name, unit, UnitUSD, UnitCalls)
+	case unit == UnitUSD && noCost:
+		return "", refuseAt(at, "usage_window `%s`: the agent `%s` reports no cost, so `unit` %q counts nothing. Set `unit = %q`.", in.name, agent, UnitUSD, UnitCalls)
 	}
 
-	return window, nil
+	return unit, nil
+}
+
+// anchorOf returns the anchor of the call, the default anchor when it names none, and refuses a text that is not RFC 3339.
+func (in windowArgs) anchorOf(at syntax.Position) (time.Time, error) {
+	if !in.anchor.Set {
+		return defaultAnchor(), nil
+	}
+
+	anchor, err := time.Parse(time.RFC3339, in.anchor.Value)
+	if err != nil {
+		return time.Time{}, refuseAt(at, "usage_window `%s`: `anchor` is %q: write it as RFC 3339, such as 2026-01-01T00:00:00Z.", in.name, in.anchor.Value)
+	}
+
+	return anchor, nil
 }
 
 // refuseClash refuses a window whose name or length another window already holds.
 func (f *runnersFile) refuseClash(at syntax.Position, window CountedWindow) error {
 	for _, seen := range f.counted {
-		switch {
-		case seen.Agent == window.Agent && seen.Name == window.Name:
-			return refuseAt(at, "usage_window: the agent `%s` declares the name `%s` twice. Give each window its own `name`.", window.Agent, window.Name)
-		case seen.Agent == window.Agent && seen.Length == window.Length:
-			return refuseAt(at, "usage_window `%s`: the agent `%s` has a window of the same `hours` (`%s`). Give each window its own `hours`.", window.Name, window.Agent, seen.Name)
-		case seen.Name == window.Name && seen.Max != window.Max:
-			return refuseAt(at, "usage_window `%s`: the agents `%s` and `%s` declare it with the default caps %g and %g. Declare one default for the name.", window.Name, seen.Agent, window.Agent, seen.Max, window.Max)
+		if err := clashWith(at, seen, window); err != nil {
+			return err
 		}
 	}
 
@@ -150,6 +187,20 @@ func (f *runnersFile) refuseClash(at syntax.Position, window CountedWindow) erro
 		if declared.Name == window.Name && declared.DefaultMax != window.Max {
 			return refuseAt(at, "usage_window `%s`: an agent declares the name with the default cap %g, and this window has %g. Declare one default for the name.", window.Name, declared.DefaultMax, window.Max)
 		}
+	}
+
+	return nil
+}
+
+// clashWith refuses a window that repeats the name or the length of a window of the same agent, or the name with another default cap.
+func clashWith(at syntax.Position, seen, window CountedWindow) error {
+	switch {
+	case seen.Agent == window.Agent && seen.Name == window.Name:
+		return refuseAt(at, "usage_window: the agent `%s` declares the name `%s` twice. Give each window its own `name`.", window.Agent, window.Name)
+	case seen.Agent == window.Agent && seen.Length == window.Length:
+		return refuseAt(at, "usage_window `%s`: the agent `%s` has a window of the same `hours` (`%s`). Give each window its own `hours`.", window.Name, window.Agent, seen.Name)
+	case seen.Name == window.Name && seen.Max != window.Max:
+		return refuseAt(at, "usage_window `%s`: the agents `%s` and `%s` declare it with the default caps %g and %g. Declare one default for the name.", window.Name, seen.Agent, window.Agent, seen.Max, window.Max)
 	}
 
 	return nil
