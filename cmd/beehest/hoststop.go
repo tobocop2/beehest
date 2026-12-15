@@ -195,7 +195,7 @@ func launchIfAbsent(ctx context.Context, h host.Host, project string, state mode
 		return false, fmt.Errorf("project %s: %w: the host is %q. Stop it or wait until it is up, then run again", project, model.ErrHostState, string(state))
 	}
 
-	if err := start(ctx, h, waiting); err != nil {
+	if err := host.AuditFailedUp(ctx, h, start(ctx, h, waiting)); err != nil {
 		return false, err
 	}
 

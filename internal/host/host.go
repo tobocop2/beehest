@@ -24,6 +24,9 @@ import (
 // A provider that does not own its machine (ssh and slurm: the owner provides it) has no idle delete, so the invariant holds without a slot.
 // Its Down sends nothing and its Teardown banks the work and leaves the machine up.
 //
+// A provider that creates machines may add Remaining: what the provider still holds of this host, its instances and its disks. The provider is the record:
+// after a Down and after an Up, Teardown and AuditFailedUp read it once, whatever the call returned. A provider with no Remaining is read through Status, as one instance.
+//
 // Drain and Resume are not part of Host, because no run calls them. Every provider has both, and Wait may run while Drain runs.
 // The conformance suite (hosttest) asserts them on each adapter. The disk-floor wrapper does not keep them.
 type Host interface {
@@ -52,6 +55,8 @@ var (
 	ErrDiskLow    = errors.New("the disk is under its free-space floor. Free disk space, or lower `host.disk_floor_gb`")
 	ErrDiskRead   = errors.New("cannot read the free space of the disk. Check that the machine is up and answers `df`")
 	ErrNotDeleted = errors.New("the delete call returned, but the host is not confirmed gone. Check the host in the console of the provider and delete it there; a host left up keeps billing")
+	ErrLeftBehind = errors.New("the start failed, and the provider still holds part of the host. Check the provider console and delete it there; it keeps billing")
+	ErrNotCreated = errors.New("the start call returned, but the provider holds no host. Check the provider console and run again")
 	ErrInUse      = errors.New("a process uses the directory")
 	ErrInUseRead  = errors.New("cannot tell whether a process uses the directory. Run the scan as the user that owns the processes")
 	ErrLost       = errors.New("the link to the host stayed down, so the wait cannot tell where the job stands")

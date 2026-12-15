@@ -390,3 +390,19 @@ func TestFailedCommandMethods_CoverEveryMethodOfHost(t *testing.T) {
 		assert.Contains(t, declared, name, "a failed-command case runs %s, which host.Host lacks", name)
 	}
 }
+
+// diskHost reports itself absent after Down, and its provider still lists a disk.
+type diskHost struct{ *memHost }
+
+func (diskHost) Remaining(context.Context) ([]model.Remnant, error) {
+	return []model.Remnant{{Kind: model.RemnantDisk, Name: "disk-1", State: "READY"}}, nil
+}
+
+func TestCheckDownTwice_FailsAProviderThatStillHoldsADiskAfterDown(t *testing.T) {
+	t.Parallel()
+
+	rec := &recorder{}
+	hosttest.CheckDownTwice(rec, diskHost{newMemHost()})
+
+	assert.Contains(t, fmt.Sprint(rec.failures), "what the provider holds after Down")
+}

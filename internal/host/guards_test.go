@@ -638,3 +638,260 @@ func TestHasSizeTable_AWrappedHostKeepsAFalseAnswerOfAProviderWithASizedStart(t 
 
 	assert.False(t, hasSizeTable(host.WithDiskFloor(tablelessSized{&sizedProvider{stubHost: &stubHost{}}}, 50)))
 }
+
+// lstHost is a host whose provider keeps a listing of what it holds. Down returns downErr and keeps the listing as it is.
+type lstHost struct {
+	*stubHost
+
+	downErr  error
+	remnants []model.Remnant
+	listErr  error
+	lists    int
+}
+
+func (l *lstHost) Down(context.Context) error {
+	l.downs++
+
+	return l.downErr
+}
+
+func (l *lstHost) Remaining(context.Context) ([]model.Remnant, error) {
+	l.lists++
+
+	return l.remnants, l.listErr
+}
+
+var (
+	lstInstance = model.Remnant{Kind: model.RemnantInstance, Name: "node-1", State: "UP"}
+	lstDisk     = model.Remnant{Kind: model.RemnantDisk, Name: "disk-1", State: "READY"}
+)
+
+func lstTeardown(t *testing.T, h host.Host) error {
+	t.Helper()
+
+	find := &proctest.Scripted{}
+	find.Plan("/work/a/.git\x00", "/work")
+
+	return host.Teardown(t.Context(), h, emptyRepo(), find, privateURL)
+}
+
+func TestTeardown_ReadsTheListingAfterARejectedDown(t *testing.T) {
+	t.Parallel()
+
+	l := &lstHost{stubHost: &stubHost{root: "/work"}, downErr: errDown, remnants: []model.Remnant{lstInstance}}
+	err := lstTeardown(t, l)
+
+	require.ErrorIs(t, err, host.ErrNotDeleted)
+	require.ErrorIs(t, err, errDown)
+	require.ErrorContains(t, err, "node-1")
+	assert.Equal(t, 1, l.lists)
+}
+
+func TestTeardown_ReadsTheListingAfterATimedOutDown(t *testing.T) {
+	t.Parallel()
+
+	l := &lstHost{stubHost: &stubHost{root: "/work"}, downErr: context.DeadlineExceeded, remnants: []model.Remnant{lstDisk}}
+	err := lstTeardown(t, l)
+
+	require.ErrorIs(t, err, host.ErrNotDeleted)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.Equal(t, 1, l.lists)
+}
+
+func TestTeardown_ADiskThatStaysAfterDownIsNotConfirmedDeleted(t *testing.T) {
+	t.Parallel()
+
+	l := &lstHost{stubHost: &stubHost{root: "/work"}, remnants: []model.Remnant{lstDisk}}
+	err := lstTeardown(t, l)
+
+	require.ErrorIs(t, err, host.ErrNotDeleted)
+	require.ErrorContains(t, err, "disk disk-1 (READY)")
+}
+
+func TestTeardown_ARejectedDownThatLeftNothingSucceeds(t *testing.T) {
+	t.Parallel()
+
+	l := &lstHost{stubHost: &stubHost{root: "/work"}, downErr: errDown}
+
+	require.NoError(t, lstTeardown(t, l))
+}
+
+func TestTeardown_AnUnreadableListingIsNotConfirmedDeleted(t *testing.T) {
+	t.Parallel()
+
+	errList := errors.New("listing refused")
+	l := &lstHost{stubHost: &stubHost{root: "/work"}, listErr: errList}
+	err := lstTeardown(t, l)
+
+	require.ErrorIs(t, err, host.ErrNotDeleted)
+	require.ErrorIs(t, err, errList)
+}
+
+func TestTeardown_NamesEachRemnantAndKeepsTheDownError(t *testing.T) {
+	t.Parallel()
+
+	l := &lstHost{stubHost: &stubHost{root: "/work"}, downErr: errDown, remnants: []model.Remnant{lstInstance, lstDisk}}
+	err := lstTeardown(t, l)
+
+	require.ErrorContains(t, err, "instance node-1 (UP)")
+	require.ErrorContains(t, err, "disk disk-1 (READY)")
+	require.ErrorIs(t, err, errDown)
+}
+
+func TestTeardown_ReadsTheListingOnceAndDeletesOnce(t *testing.T) {
+	t.Parallel()
+
+	l := &lstHost{stubHost: &stubHost{root: "/work"}, remnants: []model.Remnant{lstInstance}}
+	require.Error(t, lstTeardown(t, l))
+
+	assert.Equal(t, 1, l.downs)
+	assert.Equal(t, 1, l.lists)
+}
+
+func TestTeardown_StatusOnlyProviderUsesStatusAsTheListing(t *testing.T) {
+	t.Parallel()
+
+	kept := &stubHost{root: "/work", status: model.HostStatus{State: model.HostUp}}
+	err := lstTeardown(t, downKeeps{kept})
+
+	require.ErrorIs(t, err, host.ErrNotDeleted)
+	require.ErrorContains(t, err, "instance host (up)")
+}
+
+func TestTeardown_ACanceledRunReadsNothing(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	l := &lstHost{stubHost: &stubHost{root: "/work"}, downErr: errDown}
+
+	find := &proctest.Scripted{}
+	find.Plan("/work/a/.git\x00", "/work")
+
+	canceling := cancelOnDown{lstHost: l, cancel: cancel}
+	err := host.Teardown(ctx, canceling, emptyRepo(), find, privateURL)
+
+	require.ErrorIs(t, err, host.ErrNotDeleted)
+	require.ErrorIs(t, err, context.Canceled)
+	require.ErrorIs(t, err, errDown)
+	assert.Zero(t, l.lists)
+}
+
+// cancelOnDown is a host whose Down cancels the run, as the end of a run does.
+type cancelOnDown struct {
+	*lstHost
+
+	cancel context.CancelFunc
+}
+
+func (c cancelOnDown) Down(ctx context.Context) error {
+	c.cancel()
+
+	return c.lstHost.Down(ctx)
+}
+
+func TestAuditFailedUp_ReportsWhatAFailedStartLeft(t *testing.T) {
+	t.Parallel()
+
+	l := &lstHost{stubHost: &stubHost{}, remnants: []model.Remnant{lstDisk}}
+	err := host.AuditFailedUp(t.Context(), l, errDown)
+
+	require.ErrorIs(t, err, host.ErrLeftBehind)
+	require.ErrorIs(t, err, errDown)
+	require.ErrorContains(t, err, "disk-1")
+	assert.Equal(t, 1, l.lists)
+}
+
+func TestAuditFailedUp_AnUnreadableListingAfterAFailedStartIsLeftBehind(t *testing.T) {
+	t.Parallel()
+
+	errList := errors.New("listing refused")
+	l := &lstHost{stubHost: &stubHost{}, listErr: errList}
+	err := host.AuditFailedUp(t.Context(), l, errDown)
+
+	require.ErrorIs(t, err, host.ErrLeftBehind)
+	require.ErrorIs(t, err, errList)
+	require.ErrorIs(t, err, errDown)
+}
+
+func TestAuditFailedUp_ASilentStartIsNotCreated(t *testing.T) {
+	t.Parallel()
+
+	err := host.AuditFailedUp(t.Context(), &lstHost{stubHost: &stubHost{}}, nil)
+
+	require.ErrorIs(t, err, host.ErrNotCreated)
+}
+
+func TestAuditFailedUp_AStartThatCreatedTheHostIsNoError(t *testing.T) {
+	t.Parallel()
+
+	require.NoError(t, host.AuditFailedUp(t.Context(), &lstHost{stubHost: &stubHost{}, remnants: []model.Remnant{lstInstance}}, nil))
+}
+
+func TestAuditFailedUp_AnUnreadableListingAfterAStartThatReturnedIsNoError(t *testing.T) {
+	t.Parallel()
+
+	require.NoError(t, host.AuditFailedUp(t.Context(), &lstHost{stubHost: &stubHost{}, listErr: errDown}, nil))
+}
+
+func TestAuditFailedUp_NoSurvivorKeepsTheStartError(t *testing.T) {
+	t.Parallel()
+
+	err := host.AuditFailedUp(t.Context(), &lstHost{stubHost: &stubHost{}}, errDown)
+
+	require.Equal(t, errDown, err)
+}
+
+func TestAuditFailedUp_ACanceledRunReadsNothing(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	l := &lstHost{stubHost: &stubHost{}, remnants: []model.Remnant{lstDisk}}
+
+	require.Equal(t, errDown, host.AuditFailedUp(ctx, l, errDown))
+	assert.Zero(t, l.lists)
+}
+
+func TestAuditFailedUp_ANonOwningHostIsNeverRead(t *testing.T) {
+	t.Parallel()
+
+	l := &lstHost{stubHost: &stubHost{}}
+
+	require.Equal(t, errDown, host.AuditFailedUp(t.Context(), lstGiven{l}, errDown))
+	require.NoError(t, host.AuditFailedUp(t.Context(), lstGiven{l}, nil))
+	assert.Zero(t, l.lists)
+}
+
+// lstGiven is a listing host whose machine the owner provides.
+type lstGiven struct{ *lstHost }
+
+func (lstGiven) MachineGiven() bool { return true }
+
+func TestFloored_ForwardsTheListing(t *testing.T) {
+	t.Parallel()
+
+	l := &lstHost{stubHost: &stubHost{}, remnants: []model.Remnant{lstDisk}}
+	got, err := host.Remaining(t.Context(), host.WithDiskFloor(l, 1))
+
+	require.NoError(t, err)
+	assert.Equal(t, []model.Remnant{lstDisk}, got)
+	assert.Equal(t, 1, l.lists)
+}
+
+func TestFloored_ReadsAProviderWithNoListingThroughStatus(t *testing.T) {
+	t.Parallel()
+
+	up := &stubHost{status: model.HostStatus{State: model.HostUp}}
+	got, err := host.Remaining(t.Context(), host.WithDiskFloor(up, 1))
+
+	require.NoError(t, err)
+	assert.Equal(t, []model.Remnant{{Kind: model.RemnantInstance, Name: "host", State: "up"}}, got)
+
+	gone, err := host.Remaining(t.Context(), host.WithDiskFloor(&stubHost{status: model.HostStatus{State: model.HostAbsent}}, 1))
+	require.NoError(t, err)
+	assert.Empty(t, gone)
+
+	_, err = host.Remaining(t.Context(), host.WithDiskFloor(&stubHost{statusErr: errDown}, 1))
+	require.ErrorIs(t, err, errDown)
+}

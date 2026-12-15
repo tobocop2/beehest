@@ -209,6 +209,27 @@ const (
 	HostDraining HostState = "draining"
 )
 
+// RemnantKind is the kind of thing that a provider still holds of a host.
+type RemnantKind string
+
+// The kinds of remnant.
+const (
+	RemnantInstance RemnantKind = "instance"
+	RemnantDisk     RemnantKind = "disk"
+)
+
+// Remnant is one instance or disk that a provider still holds of a host. State is the state that the provider reports for it.
+type Remnant struct {
+	Kind  RemnantKind
+	Name  string
+	State string
+}
+
+// String names the remnant by its kind, name and state.
+func (r Remnant) String() string {
+	return fmt.Sprintf("%s %s (%s)", r.Kind, r.Name, r.State)
+}
+
 // DiskReading is the free space of the build host. A reading that Readable is false for must not be used.
 type DiskReading struct {
 	FreeBytes uint64

@@ -192,3 +192,30 @@ func TestFailure_NoErrorGivesNoFailureAndNoError(t *testing.T) {
 	assert.Nil(t, engine.failureOf(nil))
 	assert.NoError(t, engine.failureOf(nil).err(engine.knownErrors()))
 }
+
+func TestKnownErrors_TheListingErrorsOfAHostSurviveAChildRun(t *testing.T) {
+	t.Parallel()
+
+	engine := &Engine{}
+
+	for _, known := range []error{host.ErrNotDeleted, host.ErrLeftBehind, host.ErrNotCreated} {
+		original := fmt.Errorf("the provider still holds disk disk-1 (READY): %w", known)
+		rebuilt := engine.failureOf(original).err(engine.knownErrors())
+
+		require.ErrorIs(t, rebuilt, known)
+		assert.Equal(t, original.Error(), rebuilt.Error())
+	}
+}
+
+func TestHostTeardown_ReportsTheRemnantsInReason(t *testing.T) {
+	t.Parallel()
+
+	left := fmt.Errorf("the provider still holds disk disk-1 (READY) after the delete: %w", host.ErrNotDeleted)
+	s := &script{e: &Engine{deps: Deps{Hosts: failingHosts{err: left}}}}
+
+	result, err := s.stopHost(t.Context(), "stop")
+
+	require.NoError(t, err)
+	assert.Equal(t, false, result.Outputs["down"])
+	assert.Contains(t, result.Outputs["reason"], "disk disk-1 (READY)")
+}

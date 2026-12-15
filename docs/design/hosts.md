@@ -171,6 +171,18 @@ A job runs for at most `host.max_run`, and `Wait` banks its work before it retur
 - `Wait` and `Teardown` scan the same root: the login folder of the head node by its absolute path (`WorkRoot`).
 - `Teardown` is the only way to stop a host with the guards. It scans, banks and stops the host. It takes no function, so a caller cannot pass a stub for the check.
 
+#### The provider listing
+
+The provider is the record of what exists, not the exit code of `Down` or `Up`. A provider that creates machines may add `Remaining`: what the provider still holds of this host, as instances and disks. Each remnant has a kind, a name and a state.
+
+- After `Down`, `Teardown` reads the listing once, whatever `Down` returned. An empty listing is a nil error, also after a `Down` that failed. A remnant, or a listing that cannot be read, is `ErrNotDeleted`. The error names each remnant and keeps the error of `Down`.
+- After `Up`, the start path reads the listing once (`AuditFailedUp`). A failed `Up` with a remnant, or with a listing that cannot be read, is `ErrLeftBehind`. A nil `Up` with an empty listing is `ErrNotCreated`.
+- A provider with no `Remaining` is read through `Status`, as one instance. A provider that does not own its machine (`ssh`, `slurm`) is never read: it creates nothing.
+- The listing covers this host only, not the whole account. The engine reads and reports. It never deletes what the listing finds.
+- A canceled run reads nothing.
+- The reason of `host_teardown` carries the remnants. There is no new output field.
+- The SkyPilot listing is the cluster record of `sky status -r -o json <cluster>`, in any state. It lists no disk: `sky volumes ls` lists network volumes only and has no JSON output, so a boot disk that stays after `sky down` is not seen.
+
 ### The guards
 
 The guards live in `host`, so every provider gets them. `Banked`, `Bank`, `FindRepos` and `EnsureUnused` take a command runner and run git or find through it, so the same code scans the machine of beehest or a remote host. `DiskFloor` and `WaitJob` take a `Host`.
