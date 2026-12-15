@@ -3,6 +3,7 @@ package flow
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -149,7 +150,7 @@ func TestExampleBatch_ItemsThatAreDoneAtOneQueueReadLandAsOneBatchAndTheSplitHol
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"1", "3"}, rig.merger.landed())
-	assert.Len(t, rig.gate.ran(), 4, "one gate run on the union of the three items, then the gate runs of the split of the red union")
+	assert.Len(t, rig.gate.ran(), 5, "one gate run on the union of the three items, the gate runs of the split of the red union, and the confirm run of the red member")
 	assert.Equal(t, []string{testProject + "|2|hold"}, heldOf(rig.writer))
 	assert.Equal(t, []int{1, 3}, rig.q.issueAsked, "one read of each item after the one batch that landed both items; the batch that landed nothing makes no read")
 	assert.Equal(t, "README\none.txt\nthree.txt", rig.mainFiles(t))
@@ -450,11 +451,57 @@ func TestExampleBatch_AHandOffRoundMarksTheApprovedPullRequestsReadyAndHoldsTheI
 
 	require.NoError(t, err)
 	assert.Empty(t, rig.merger.asked, "the owner merges: the round lands nothing itself")
-	assert.Empty(t, rig.gate.ran(), "a hand-off runs no gate of the union")
+	assert.Len(t, rig.gate.ran(), 2, "a hand-off gates each batch before its members are marked ready: the two items end in two passes")
 	assert.ElementsMatch(t, []string{"1:false", "3:false", "3:true"}, rig.host.pr.marked(), "both are marked ready, and the one whose head moved is a draft again")
 	assert.Equal(t, []string{testProject + "|1|closed"}, closedOf(rig.writer), "the item that the owner merged is recorded as merged")
 	assert.Equal(t, []string{testProject + "|3|hold"}, heldOf(rig.writer), "the item whose head moved holds")
 	assert.Contains(t, strings.Join(rig.writer.notes, "\n"), "the head moved to beef after the head "+rig.heads["3"]+" was marked ready", "the item gets the reason as a comment")
+}
+
+func TestExampleBatch_AHandOffRoundGatesTheUnionBeforeAnyPullRequestIsReady(t *testing.T) {
+	t.Parallel()
+
+	rig := newRoundRig(t, "1 3")
+	rig.setRound("hand_off", true)
+	rig.host.pr = &handForge{views: map[string][]fakePull{
+		"1": {{State: "OPEN", Draft: true, Head: rig.heads["1"]}, {State: "OPEN", Head: rig.heads["1"]}, {State: "MERGED", Head: rig.heads["1"]}},
+		"3": {{State: "OPEN", Draft: true, Head: rig.heads["3"]}, {State: "OPEN", Head: rig.heads["3"]}, {State: "MERGED", Head: rig.heads["3"]}},
+	}, reads: map[string]int{}, draftErr: map[bool]error{}}
+
+	_, err := rig.run(t)
+
+	require.NoError(t, err)
+
+	gated := rig.gate.ran()
+	require.Len(t, gated, 2, "one gate run for the batch of each of the two items, which end in two passes")
+	assert.NotContains(t, gated, rig.mainTree(t), "each gate ran on a union with a member, and the base holds neither member")
+	assert.Empty(t, rig.merger.landed(), "the gate of a hand-off round lands nothing")
+	assert.ElementsMatch(t, []string{"1:false", "3:false"}, rig.host.pr.marked(), "both members are marked ready after the gate")
+	assert.Equal(t, "README", rig.mainFiles(t))
+}
+
+func TestExampleBatch_AHandOffRoundHoldsTheRedMemberAndMarksTheGreenOnesReady(t *testing.T) {
+	t.Parallel()
+
+	rig := newRoundRig(t, "1 2 3")
+	rig.h.opts.MaxConcurrent = 3
+	rig.endTogether("1", "3")
+	rig.setRound("hand_off", true)
+	rig.host.pr = &handForge{views: map[string][]fakePull{
+		"1": {{State: "OPEN", Draft: true, Head: rig.heads["1"]}, {State: "OPEN", Head: rig.heads["1"]}, {State: "MERGED", Head: rig.heads["1"]}},
+		"3": {{State: "OPEN", Draft: true, Head: rig.heads["3"]}, {State: "OPEN", Head: rig.heads["3"]}, {State: "MERGED", Head: rig.heads["3"]}},
+	}, reads: map[string]int{}, draftErr: map[bool]error{}}
+
+	_, err := rig.run(t)
+
+	require.NoError(t, err)
+	gated := rig.gate.ran()
+	require.GreaterOrEqual(t, len(gated), 5, "the union, its first half, member 1, the confirm run of member 2, then member 3 on top")
+	assert.Equal(t, gated[1], gated[3], "the confirm run gates the tree of the red member again")
+	assert.Empty(t, rig.merger.landed(), "the round lands nothing itself")
+	assert.ElementsMatch(t, []string{"1:false", "3:false"}, rig.host.pr.marked(), "only the members that the gate passed are marked ready")
+	assert.Equal(t, []string{testProject + "|2|hold"}, heldOf(rig.writer), "the red member holds")
+	assert.Contains(t, strings.Join(rig.writer.notes, "\n"), ":rejected|red", "the red member gets the reason as a comment")
 }
 
 func TestExampleBatch_AHandOffRoundAsksNoScopeQuestionWhenAPullRequestClosesANewIssue(t *testing.T) {
@@ -607,4 +654,115 @@ func TestExampleSwarm_TheLandCallPassesTheIntegrationAndActsOnFindingsAndNote(t 
 	assert.Contains(t, text, "out.deferred")
 	assert.Contains(t, text, `"Not landed: " + rejected.reason`)
 	assert.Contains(t, text, "the forge could not settle")
+}
+
+func TestExampleBatch_AHandOffRoundWithEveryMemberRedMarksNoPullRequestReadyAndHoldsEachMember(t *testing.T) {
+	t.Parallel()
+
+	rig := newRoundRig(t, "2")
+	rig.setRound("hand_off", true)
+	rig.host.pr = &handForge{views: map[string][]fakePull{}, reads: map[string]int{}, draftErr: map[bool]error{}}
+
+	_, err := rig.run(t)
+
+	require.NoError(t, err)
+	assert.Empty(t, rig.host.pr.marked(), "no member passed the gate, so no pull request is marked ready")
+	assert.Equal(t, []string{testProject + "|2|hold"}, heldOf(rig.writer), "the red member holds")
+	assert.Empty(t, rig.merger.landed())
+}
+
+func TestExampleBatch_AHandOffRoundHoldsTheMemberTheGateRejectedAndTheMemberTheOwnerHandsBackAlike(t *testing.T) {
+	t.Parallel()
+
+	// Item 2 ends alone in pass 1 and is red at the gate. Items 1 and 3 end in pass 2; the head of item 1 moves after the gate, so the hand-off rejects it.
+	rig := newRoundRig(t, "1 2 3")
+	rig.h.opts.MaxConcurrent = 3
+	rig.endTogether("1", "3")
+	rig.setRound("hand_off", true)
+	rig.host.pr = &handForge{views: map[string][]fakePull{
+		"1": {{State: "OPEN", Draft: true, Head: rig.heads["1"]}, {State: "OPEN", Head: "beef"}},
+		"3": {{State: "OPEN", Draft: true, Head: rig.heads["3"]}, {State: "OPEN", Head: rig.heads["3"]}, {State: "MERGED", Head: rig.heads["3"]}},
+	}, reads: map[string]int{}, draftErr: map[bool]error{}}
+
+	_, err := rig.run(t)
+
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"1:false", "1:true", "3:false"}, rig.host.pr.marked(), "the green members are marked ready, and member 1 is a draft again after its head moved")
+	assert.ElementsMatch(t, []string{testProject + "|1|hold", testProject + "|2|hold"}, heldOf(rig.writer), "the member that the gate rejected and the member that the hand-off rejected both hold")
+}
+
+func TestExampleBatch_AHandOffRoundOfOneGateRejectionAndOneOwnerRejectionHoldsBothMembers(t *testing.T) {
+	t.Parallel()
+
+	// Item 3 ends alone in pass 1 and is green. Items 1 and 2 end in pass 2 and are gated together: item 2 is red, and the head of item 1 moves after the gate, so the hand-off rejects it.
+	rig := newRoundRig(t, "1 2 3")
+	rig.h.opts.MaxConcurrent = 3
+	rig.endTogether("1", "2")
+	rig.setRound("hand_off", true)
+	rig.host.pr = &handForge{views: map[string][]fakePull{
+		"1": {{State: "OPEN", Draft: true, Head: rig.heads["1"]}, {State: "OPEN", Head: "beef"}},
+		"3": {{State: "OPEN", Draft: true, Head: rig.heads["3"]}, {State: "OPEN", Head: rig.heads["3"]}, {State: "MERGED", Head: rig.heads["3"]}},
+	}, reads: map[string]int{}, draftErr: map[bool]error{}}
+
+	_, err := rig.run(t)
+
+	require.NoError(t, err)
+	gated := rig.gate.ran()
+	require.GreaterOrEqual(t, len(gated), 4, "the gate of item 3, then the union gate of items 1 and 2 and the runs that isolate the red one")
+	// One round posts the gate rejection and then the hand-off rejection. Without the gate rejection in the round's list, item 2 still reads as done in the next pass, is gated alone there and holds after item 1.
+	assert.Equal(t, []string{testProject + "|2|hold", testProject + "|1|hold"}, heldOf(rig.writer), "the gate rejection and the hand-off rejection of one round both hold, the gate rejection first")
+}
+
+// runLogged runs the round of the rig to the end of its chain and returns what the round printed. The gate of each child in lose loses its first runs, and the host proves each loss.
+func runLogged(t *testing.T, rig *roundRig, lose map[string]int) string {
+	t.Helper()
+
+	rig.h.hosts = provingHosts{rig.hosts}
+
+	engine := rig.engineWith(t, func(deps *Deps) { deps.Gate = &lossGate{gate: deps.Gate, lose: lose} })
+	rig.last = engine
+
+	var out lockedBuffer
+
+	engine.logger = slog.New(slog.NewTextHandler(&out, &slog.HandlerOptions{Level: slog.LevelDebug}))
+
+	_, err := rig.runOn(t, engine)
+	require.NoError(t, err)
+
+	return out.String()
+}
+
+func TestExampleBatch_AHandOffRoundPrintsTheFlakyStepOfAMemberThatPassedItsConfirmRun(t *testing.T) {
+	t.Parallel()
+
+	rig := newRoundRig(t, "1")
+	rig.setRound("hand_off", true)
+	rig.host.pr = &handForge{views: map[string][]fakePull{
+		"1": {{State: "OPEN", Draft: true, Head: rig.heads["1"]}, {State: "OPEN", Head: rig.heads["1"]}, {State: "MERGED", Head: rig.heads["1"]}},
+	}, reads: map[string]int{}, draftErr: map[bool]error{}}
+	rig.gate.flakyAt = []int{1}
+
+	printed := runLogged(t, rig, nil)
+
+	assert.Equal(t, 1, strings.Count(printed, "member 1: the gate failed at command once on its tree and passed on the confirm run"), "the round prints the flaky step of the gate of the union once: %s", printed)
+	assert.Equal(t, []string{"1:false"}, rig.host.pr.marked(), "the member that passed its confirm run is marked ready")
+	assert.Empty(t, heldOf(rig.writer), "a flaky step holds no member")
+}
+
+func TestExampleBatch_AHandOffRoundWithEveryMemberRedPrintsNoFlakyLineAndCountsTheHostLossesOfItsGate(t *testing.T) {
+	t.Parallel()
+
+	rig := newRoundRig(t, "2")
+	rig.setRound("hand_off", true)
+	rig.host.pr = &handForge{views: map[string][]fakePull{}, reads: map[string]int{}, draftErr: map[bool]error{}}
+	rig.gate.loseAt = []int{1}
+
+	// Four losses of the child gate and one of the gate of the union: the fifth is the limit, and only the count of the gate of the union can reach it.
+	printed := runLogged(t, rig, map[string]int{"2": 4})
+
+	require.Len(t, rig.questions, 1, "the round ends waiting once")
+	assert.Contains(t, rig.questions[0], holdQuestion+"5 host losses", "the loss of the gate of an all-red hand-off reaches the round")
+	assert.Empty(t, rig.host.pr.marked(), "no member passed the gate, so no pull request is marked ready")
+	assert.Equal(t, []string{testProject + "|2|hold"}, heldOf(rig.writer), "the red member holds")
+	assert.NotContains(t, printed, "passed on the confirm run", "no member passed a confirm run")
 }

@@ -995,7 +995,7 @@ def land(approved, project, round_settings, n, run):
     The setting vars.round.merge, the stops before the work and the guards are those of the pipeline of one item.
     The branch of each pull request has the id of its item. Each item that the batch merged is recorded with record_merge.
     Returns host_losses, the count of the engine for the tree of the run (0 when the pass lands nothing), moved, which is true when an item merged or was put on hold,
-    and landed, which is true when the round itself merged an item. A hand-off round never lands: the owner merges, so its landed is false.
+    and landed, which is true when the round itself merged an item. A hand-off round never lands: the owner merges, so its landed is false. It gates the union first and marks only the members that the gate passed ready.
     A deferred item writes nothing, so a pass that only deferred has moved false and the round waits."""
     if not round_settings["merge"]:
         return struct(host_losses = 0, moved = False, landed = False)
@@ -1052,8 +1052,26 @@ def land(approved, project, round_settings, n, run):
         return struct(host_losses = 0, moved = len(stopped) > 0 or len(held.rejected) > 0, landed = False)
 
     if round_settings["hand_off"]:
-        # The owner merges: the call marks each pull request ready at its reviewed head, tells the owner, and waits until each one is merged, closed or a draft again.
-        out = hand_to_owner(prs = prs, base = base, repo = project.repo, name = "round-land-%d" % n)
+        # The owner merges, and no pull request is ready before the gate passed on the union of the members. The batch gates the union and splits a red one, and lands nothing: the members that it passed are the ones to mark ready.
+        gated = batch_merge(
+            name = "round-gate-%d" % n,
+            prs = prs,
+            base = base,
+            repo = project.repo,
+            hold = "hold",
+            own = {"logins": [round_settings["owner"]], "emails": [round_settings["owner_email"]]},
+            gate_run = round_settings["union_gate"],
+            forbid_text = (ATTRIBUTION if base == project.base_branch else ATTRIBUTION + CLOSING_KEYWORDS) + id_patterns([pr.item for pr in prs]),
+            integration = round_settings["integration_pr"],
+            land = False,
+        )
+
+        # The call marks each green pull request ready at its reviewed head, tells the owner, and waits until each one is merged, closed or a draft again.
+        if len(gated.merged) > 0:
+            handed = hand_to_owner(prs = [pr for pr in prs if pr.item in gated.merged], base = base, repo = project.repo, name = "round-land-%d" % n)
+            out = struct(merged = handed.merged, rejected = gated.rejected + handed.rejected, flaky = gated.flaky, note = handed.note, unproven = handed.unproven, findings = handed.findings, host_losses = gated.host_losses + handed.host_losses)
+        else:
+            out = struct(merged = [], rejected = gated.rejected, flaky = gated.flaky, note = "", unproven = [], findings = [], host_losses = gated.host_losses)
     else:
         out = batch_merge(
             name = "round-land-%d" % n,
@@ -1066,6 +1084,10 @@ def land(approved, project, round_settings, n, run):
             forbid_text = (ATTRIBUTION if base == project.base_branch else ATTRIBUTION + CLOSING_KEYWORDS) + id_patterns([pr.item for pr in prs]),
             integration = round_settings["integration_pr"],
         )
+
+    # A member that failed a gate step once and passed on its confirm run landed. The round prints the step, because a flaky step is not a finding of the batch.
+    for line in out.flaky:
+        print(line)
 
     # A rejected item gets the reason as a comment and the hold status, so it does not come back until a person reads it.
     # With hand_off, a pull request that is closed, whose head moved after the ready mark, or that has a reason to wait is rejected, and a ready one is a draft again.

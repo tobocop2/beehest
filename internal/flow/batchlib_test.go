@@ -149,12 +149,13 @@ func TestReviewFix_ABatchLandsItsMembersInOrderAndGatesTheUnion(t *testing.T) {
 
 	assert.Equal(t, []string{"1", "3"}, rig.merger.landed(), "the green members land in item order")
 	assert.Equal(t, "README\none.txt\nthree.txt", rig.mainFiles(t), "main holds the two green members and not bad.txt")
-	assert.Equal(t, "report 1,3 2:red on top of the merged members  4  ", rig.libReport(t))
+	assert.Equal(t, "report 1,3 2:red on top of the merged members  5  ", rig.libReport(t))
 	assert.Equal(t, []string{"beehest/gate success " + rig.heads["1"], "beehest/gate success " + rig.heads["3"]}, rig.merger.statusesGiven())
 
 	gated := rig.gate.ran()
-	require.Len(t, gated, 4, "the union, its first half, member 1, then member 3 on top: the red tree of 2 on top of 1 is not gated again")
-	assert.Equal(t, rig.mainTree(t), gated[3], "the last gate ran on the tree that landed")
+	require.Len(t, gated, 5, "the union, its first half, member 1, the confirm run of 2 on top of 1, then member 3 on top")
+	assert.Equal(t, gated[1], gated[3], "the confirm run gates the red tree of 2 on top of 1 a second time")
+	assert.Equal(t, rig.mainTree(t), gated[4], "the last gate ran on the tree that landed")
 }
 
 func TestBatchLibrary_TwoGreenMembersLandWithOneGateAndOneMergeCall(t *testing.T) {
@@ -214,7 +215,7 @@ func TestBatchLibrary_AHeldMemberIsGatedAloneInTheRetry(t *testing.T) {
 
 	require.NoError(t, rig.libWalk(t, rig.libCall("2 4", "")))
 
-	assert.Equal(t, "report  2:red,4:red  2  "+noLandingNote, rig.libReport(t), "4 is held with 2, then gated alone in the retry")
+	assert.Equal(t, "report  2:red,4:red  4  "+noLandingNote, rig.libReport(t), "4 is held with 2, then gated alone in the retry, and each red member is gated twice")
 }
 
 func TestBatchLibrary_TwoHeldMembersThatConflictInTheRetryRejectTheSecondAndNameTheFirst(t *testing.T) {
@@ -227,7 +228,7 @@ func TestBatchLibrary_TwoHeldMembersThatConflictInTheRetryRejectTheSecondAndName
 
 	require.NoError(t, rig.libWalk(t, rig.libCall("0 4 5", "")))
 
-	assert.Equal(t, "report  0:red,5:conflicts with 4,4:red  2  "+noLandingNote, rig.libReport(t), "4 and 5 are held with 0; in the retry 5 conflicts with 4 and is not held again")
+	assert.Equal(t, "report  0:red,5:conflicts with 4,4:red  4  "+noLandingNote, rig.libReport(t), "4 and 5 are held with 0; in the retry 5 conflicts with 4 and is not held again")
 }
 
 func TestBatchLibrary_AGateThatReportsPassedWithNoStepIsRed(t *testing.T) {
@@ -238,7 +239,7 @@ func TestBatchLibrary_AGateThatReportsPassedWithNoStepIsRed(t *testing.T) {
 
 	require.NoError(t, rig.libWalk(t, rig.libCall("1", "")))
 
-	assert.Equal(t, "report  1:red  1  "+noLandingNote, rig.libReport(t))
+	assert.Equal(t, "report  1:red  2  "+noLandingNote, rig.libReport(t))
 	assert.Empty(t, rig.merger.landed())
 	assert.Empty(t, rig.host.posts(), "a gate that failed no step judged no code red, so it posts no failure")
 }
@@ -251,7 +252,7 @@ func TestBatchLibrary_AGateThatReportsPassedWithAFailedStepIsRed(t *testing.T) {
 
 	require.NoError(t, rig.libWalk(t, rig.libCall("2", "")))
 
-	assert.Equal(t, "report  2:red  1  "+noLandingNote, rig.libReport(t))
+	assert.Equal(t, "report  2:red  2  "+noLandingNote, rig.libReport(t))
 	assert.Empty(t, rig.merger.landed())
 }
 
@@ -264,7 +265,7 @@ func TestBatchLibrary_AConflictInTheRetryWithAMemberThatDidNotLandNamesTheBase(t
 
 	require.NoError(t, rig.libWalk(t, rig.libCall("0 1 4", "")))
 
-	assert.Equal(t, "report 1 0:red,4:conflicts with base  3  ", rig.libReport(t), "4 is held with 0, which is red, and conflicts with the tip that 1 made in the retry")
+	assert.Equal(t, "report 1 0:red,4:conflicts with base  4  ", rig.libReport(t), "4 is held with 0, which is red, and conflicts with the tip that 1 made in the retry")
 }
 
 func TestBatchLibrary_ATransientRefusalDefersTheMemberAndTheRest(t *testing.T) {
@@ -341,7 +342,7 @@ func TestBatchLibrary_ARedMemberAloneOnABaseThatMovedAfterTheGateStopsTheBatchWi
 
 	require.NoError(t, rig.libWalk(t, rig.libCall("1", `gate_run = ["check"], `)))
 
-	assert.Equal(t, "report   1:"+reasonMoved+" 1  "+noLandingNote, rig.libReport(t), "the member is deferred with the moved reason, not rejected as red")
+	assert.Equal(t, "report   1:"+reasonMoved+" 2  "+noLandingNote, rig.libReport(t), "the member is deferred with the moved reason, not rejected as red")
 	assert.Empty(t, rig.host.posts(), "a gate on a base that moved judged nothing on the new tip, so it posts no failure")
 	assert.Empty(t, rig.merger.landed())
 }
