@@ -1,0 +1,6 @@
+{"ImportPath":"probe [probe.test]","Action":"build-output","Output":"# probe [probe.test]\n"}
+{"ImportPath":"probe [probe.test]","Action":"build-output","Output":"./probe_test.go:6:5: undefined: Mul\n"}
+{"ImportPath":"probe [probe.test]","Action":"build-fail"}
+{"Time":"2026-12-14T09:00:00.000000000Z","Action":"start","Package":"probe"}
+{"Time":"2026-12-14T09:00:00.000100000Z","Action":"output","Package":"probe","Output":"FAIL\tprobe [build failed]\n","OutputType":"frame"}
+{"Time":"2026-12-14T09:00:00.000200000Z","Action":"fail","Package":"probe","Elapsed":0,"FailedBuild":"probe [probe.test]"}

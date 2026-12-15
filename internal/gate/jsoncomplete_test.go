@@ -128,6 +128,47 @@ func TestJSONComplete_AListedFileThatWasNeverWrittenIsACrash(t *testing.T) {
 	require.Equal(t, "shard2-never-written.json: no json file\n", out, "shard 1 finished, and the file of shard 2 does not exist")
 }
 
+func TestJSONComplete_WithoutTheOptionAPackageWhoseBuildFailedIsStillACrash(t *testing.T) {
+	t.Parallel()
+
+	list := filepath.Join(t.TempDir(), "runs.txt")
+	require.NoError(t, os.WriteFile(list, []byte("build-failed.json\n"), 0o600))
+
+	out, code := runCheckerOn(t, list)
+
+	require.Equal(t, 1, code, out)
+	require.Equal(t, "build-failed.json: no package ran to its end\n", out)
+}
+
+func TestJSONComplete_TheBuildFailedOptionAcceptsAPackageWhoseBuildFailedAndNothingElse(t *testing.T) {
+	t.Parallel()
+
+	list := filepath.Join(t.TempDir(), "runs.txt")
+	require.NoError(t, os.WriteFile(list, []byte("build-failed.json\n"), 0o600))
+
+	out, code := runCheckerOn(t, "--build-failed", list)
+
+	require.Zero(t, code, out)
+	require.Empty(t, out)
+
+	// The option takes a failed build only: a package that was cut off in a test is still a crash.
+	require.NoError(t, os.WriteFile(list, []byte("shard2-cut.json\n"), 0o600))
+
+	out, code = runCheckerOn(t, "--build-failed", list)
+
+	require.Equal(t, 1, code, out)
+	require.Equal(t, "shard2-cut.json: no package ran to its end\n", out)
+}
+
+func TestJSONComplete_AnUnknownOptionIsAUsageError(t *testing.T) {
+	t.Parallel()
+
+	out, code := runCheckerOn(t, "--other", "runs.txt")
+
+	require.Equal(t, 2, code, out)
+	require.Contains(t, out, "error usage: json-complete.sh [--build-failed] <list>")
+}
+
 func TestJSONComplete_ATestMainThatPrintsTheLineItselfIsReadAsFinished(t *testing.T) {
 	t.Parallel()
 
@@ -165,17 +206,24 @@ func TestJSONComplete_AListThatHoldsNoRunIsACrash(t *testing.T) {
 	}
 }
 
-func TestJSONComplete_AnyNumberOfArgumentsButOneIsAUsageError(t *testing.T) {
+func TestJSONComplete_AnyNumberOfListsButOneIsAUsageErrorWithOrWithoutTheOption(t *testing.T) {
 	t.Parallel()
 
-	for name, args := range map[string][]string{"no_argument": nil, "two_arguments": {"a.txt", "b.txt"}} {
+	cases := map[string][]string{
+		"no_argument":              nil,
+		"two_arguments":            {"a.txt", "b.txt"},
+		"option_alone":             {"--build-failed"},
+		"option_and_two_arguments": {"--build-failed", "a.txt", "b.txt"},
+	}
+
+	for name, args := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			out, code := runCheckerOn(t, args...)
 
 			require.Equal(t, 2, code, out)
-			require.Equal(t, "error usage: json-complete.sh <list>\n", out)
+			require.Equal(t, "error usage: json-complete.sh [--build-failed] <list>\n", out)
 		})
 	}
 }
