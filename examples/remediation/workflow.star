@@ -120,7 +120,7 @@ ROUND_KEYS = {
     "lane_kind": ("string", "impl, papers or design"),
     "allow_paths": ("list", "the paths that a papers or design lane may change"),
     "requeue_minutes": ("int", "the minutes after which the round reads the queue again while children run, 1 to 1440, or 0 to read it only when a child ends. Each timer pass runs the queue audit agent and the trunk sync"),
-    "steps": ("dict", "a dict from a step name to {\"model\": text, \"runner\": text, \"family\": text}, for example {\"review\": {\"model\": \"your-model\", \"family\": \"your-family\"}}"),
+    "steps": ("dict", "a dict from a step name to {\"model\": text, \"runner\": text, \"family\": text, \"fallback\": dict}, for example {\"review\": {\"model\": \"your-model\", \"family\": \"your-family\"}}. A fallback is {\"model\": text, \"runner\": text, \"family\": text, \"free\": True}: the step runs on it when its usage window is spent"),
     "design_after": ("int", "the fixes on one mechanism before the design step, 1 to 100"),
     "void_reruns": ("int", "the reruns of a void gate before the loop asks the owner, 0 to 100"),
     "void_asks": ("int", "the questions to the owner about a void gate, 0 to 100"),
@@ -246,8 +246,8 @@ def _step_entry(name, entry):
         _round_refuse(path, "is %r, of type %s. Write a dict with a model, a runner, a family or all of them, for example {\"model\": \"your-model\", \"family\": \"your-family\"}." % (entry, type(entry)))
 
     for field in entry:
-        if field not in ["model", "runner", "family"]:
-            _round_refuse(path + "." + field, "is not a step field. The fields are: model, runner, family.")
+        if field not in ["model", "runner", "family", "fallback"]:
+            _round_refuse(path + "." + field, "is not a step field. The fields are: model, runner, family, fallback.")
 
     model = entry.get("model", STEP_DEFAULTS[name])
     if type(model) != "string" or model.strip() == "":
@@ -265,7 +265,37 @@ def _step_entry(name, entry):
         _round_refuse(path + ".family", "is %r. Write the name of the model family, or leave the key out for the default." % (family,))
 
     # Families compare after trimming and case folding, so the entry keeps the folded text.
-    return {"model": model, "runner": runner, "family": family.strip().lower()}
+    got = {"model": model, "runner": runner, "family": family.strip().lower()}
+    if "fallback" in entry:
+        got["fallback"] = _fallback_entry(path + ".fallback", entry["fallback"], runner)
+
+    return got
+
+def _fallback_entry(path, entry, runner):
+    # The free fallback of a step: a dict of a model, a runner and a family (non-blank text) and free, which must be True. A fallback has no fallback of its own.
+    # Its runner is a named runner other than the runner of the step: the pool pick is of Claude Code logins only.
+    if type(entry) != "dict":
+        _round_refuse(path, "is %r, of type %s. Write a dict with a model, a runner, a family and free, for example {\"model\": \"free-model\", \"runner\": \"your-runner\", \"family\": \"your-family\", \"free\": True}." % (entry, type(entry)))
+
+    for field in entry:
+        if field not in ["model", "runner", "family", "free"]:
+            _round_refuse(path + "." + field, "is not a fallback field. The fields are: model, runner, family, free.")
+
+    for field in ["model", "runner", "family", "free"]:
+        if field not in entry:
+            _round_refuse(path + "." + field, "is missing. A fallback names its model, runner, family and free.")
+
+    for field in ["model", "runner", "family"]:
+        if type(entry[field]) != "string" or entry[field].strip() == "":
+            _round_refuse(path + "." + field, "is %r. Write non-blank text." % (entry[field],))
+
+    if entry["free"] != True:
+        _round_refuse(path + ".free", "is %r. A paid fallback is not allowed: write True for a model that costs nothing, or leave the fallback out." % (entry["free"],))
+
+    if entry["runner"] == runner:
+        _round_refuse(path + ".runner", "is %r, the same runner as the step. Name another runner for the fallback." % (runner,))
+
+    return {"model": entry["model"], "runner": entry["runner"], "family": entry["family"].strip().lower(), "free": True}
 
 def _round_steps(block):
     # Returns every step of STEP_DEFAULTS with its model, runner and family. A step that the project leaves out keeps its default model, the pool and the default family.
@@ -275,22 +305,42 @@ def _round_steps(block):
 
     return {name: _step_entry(name, block[name]) if name in block else {"model": STEP_DEFAULTS[name], "runner": "", "family": DEFAULT_FAMILY} for name in STEP_DEFAULTS}
 
+def _families(step):
+    # The families of a step: its own, and the family of its fallback when it names one.
+    if "fallback" in step:
+        return [step["family"], step["fallback"]["family"]]
+
+    return [step["family"]]
+
+def _meeting_family(review, other):
+    # The key of the review step that names a family that the other step shares: "family" for the family of the review step, "fallback.family" for the family of its fallback, or "" when the sets do not meet.
+    if review["family"] in _families(other):
+        return "family"
+
+    if "fallback" in review and review["fallback"]["family"] in _families(other):
+        return "fallback.family"
+
+    return ""
+
 def _review_family(steps, given, waiver, stated):
     # A review on the family of an implementer step judges its own work with the same blind spots, so it is refused unless the waiver holds a reason.
     # `given` is the steps dict of the project. `stated` is true when the project writes a waiver that is not blank: a blank waiver is no waiver.
     # Two steps that both name no family are the default tiers, so a project that states no waiver gets the default waiver for that pair.
     # A pair in which a step names its family needs the waiver of the project. A waiver that the project states is published to the run when it lets a review pass.
+    # A step that names a fallback is of two families, its own and the family of its fallback: the sets of the review step and of an implementer step must not meet.
     used = False
     for other in IMPLEMENTER_STEPS:
-        if steps["review"]["family"] != steps[other]["family"]:
+        key = _meeting_family(steps["review"], steps[other])
+        if key == "":
             continue
 
         reason = waiver
-        if not stated and "family" not in given.get("review", {}) and "family" not in given.get(other, {}):
+        if not stated and "family" not in given.get("review", {}) and "family" not in given.get(other, {}) and "fallback" not in given.get("review", {}) and "fallback" not in given.get(other, {}):
             reason = DEFAULT_WAIVER
 
         if reason.strip() == "":
-            _round_refuse("steps.review.family", "is %r, the family of the %s step. Review on another family: set vars.round.steps.review.family or vars.round.steps.%s.family, or state the reason in vars.round.review_family_waiver." % (steps["review"]["family"], other, other))
+            family = steps["review"]["family"] if key == "family" else steps["review"]["fallback"]["family"]
+            _round_refuse("steps.review." + key, "is %r, the family of the %s step. Review on another family: set vars.round.steps.review.%s or vars.round.steps.%s.family, or state the reason in vars.round.review_family_waiver." % (family, other, key, other))
 
         used = True
 
@@ -302,6 +352,14 @@ def _model(round_settings, name):
 
 def _runner(round_settings, name):
     return round_settings["steps"][name]["runner"]
+
+def _fallback(round_settings, name):
+    # The fallback keyword of an agent call: the model, the runner and the word free of the fallback of the step, or None for a step with none. The family is a settings key only.
+    got = round_settings["steps"][name].get("fallback")
+    if got == None:
+        return None
+
+    return {"model": got["model"], "runner": got["runner"], "free": got["free"]}
 
 def _round_lane(got):
     if got["lane_kind"] not in ["impl", "papers", "design"]:
@@ -1027,6 +1085,7 @@ def review_foreign(item, pr, project, round_settings):
         prompt = "prompts/take_review.md",
         model = _model(round_settings, "take_review"),
         runner = _runner(round_settings, "take_review"),
+        fallback = _fallback(round_settings, "take_review"),
         edits = False,
         label = "take review",
         outputs = {"findings": FINDINGS_SCHEMA},
@@ -1252,6 +1311,7 @@ def sync_land(item, project, round_settings, line, n, carried):
         prompt = "prompts/sync_review.md",
         model = _model(round_settings, "sync_review"),
         runner = _runner(round_settings, "sync_review"),
+        fallback = _fallback(round_settings, "sync_review"),
         label = "sync review",
         edits = False,
         pin = head,
@@ -1302,6 +1362,7 @@ def sync_trunk(item, project, round_settings, n, carried):
             prompt = "prompts/sync.md",
             model = _model(round_settings, "sync_resolve"),
             runner = _runner(round_settings, "sync_resolve"),
+            fallback = _fallback(round_settings, "sync_resolve"),
             sandbox = sandbox(),
             inputs = {"branch": line["branch"], "source": line["source"], "base": round_settings["base"], "facts": project},
         )
@@ -1409,6 +1470,7 @@ def queue_audit(item, project, round_settings, n, q):
         prompt = "prompts/queue.md",
         model = _model(round_settings, "queue_audit"),
         runner = _runner(round_settings, "queue_audit"),
+        fallback = _fallback(round_settings, "queue_audit"),
         edits = False,
         label = "queue audit",
         sandbox = sandbox(),
@@ -1428,6 +1490,7 @@ def claim_audit(item, round_settings, comments):
         prompt = "prompts/claim.md",
         model = _model(round_settings, "queue_audit"),
         runner = _runner(round_settings, "queue_audit"),
+        fallback = _fallback(round_settings, "queue_audit"),
         edits = False,
         outputs = ["hold"],
         label = "claim audit",
@@ -1809,6 +1872,7 @@ def _lane(item, project, round_settings):
         prompt = "prompts/plan.md",
         model = _model(round_settings, "plan"),
         runner = _runner(round_settings, "plan"),
+        fallback = _fallback(round_settings, "plan"),
         edits = False,
         # The plan says whether the item adds new behavior only when the round keeps a ledger: the admission check below reads it.
         outputs = ["regressions"] + (["new_behavior"] if round_settings["ledger_dir"] != "" else []),
@@ -1842,6 +1906,7 @@ def _lane(item, project, round_settings):
         prompt = "prompts/implement.md",
         model = _model(round_settings, "implement"),
         runner = _runner(round_settings, "implement"),
+        fallback = _fallback(round_settings, "implement"),
         label = "implement",
         outputs = ["report", "uncaused", "hold"],
         sandbox = lane_box,
@@ -2022,6 +2087,7 @@ def _lane(item, project, round_settings):
             prompt = "prompts/settle.md",
             model = _model(round_settings, "settle"),
             runner = _runner(round_settings, "settle"),
+            fallback = _fallback(round_settings, "settle"),
             outputs = ["parked"],
             # The settle step edits the item worktree and calls no host: the engine pushes its head.
             sandbox = sandbox(),

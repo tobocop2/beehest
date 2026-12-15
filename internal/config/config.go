@@ -68,12 +68,13 @@ const DefaultPerLogin = 1
 // floatBits is the bit size of a percent that the BEEHEST_* variables give.
 const floatBits = 64
 
-// Config is the config folder: the agent limit, the pool caps of each agent, the runners and the projects.
+// Config is the config folder: the agent limit, the pool caps of each agent, the runners, the usage windows that the engine counts for agents that report none, and the projects.
 type Config struct {
 	Dir      string
 	Agents   agents
 	Pools    map[model.Agent]Pool
 	Runners  []model.Runner
+	Counted  []CountedWindow
 	Projects map[string]Project
 	// Claims maps an item id to the tracker that owns it, for the trackers that the projects name. Load builds it from Projects, so the digest leaves it out.
 	Claims ClaimTable `json:"-"`
@@ -178,7 +179,7 @@ func (c *Config) loadRunners(adapters Adapters, windows []model.WindowSpec) erro
 	}
 
 	var err error
-	c.Agents, c.Pools, c.Runners, err = loadRunnersFile(path, adapters, windows, c.Pools)
+	c.Agents, c.Pools, c.Runners, c.Counted, err = loadRunnersFile(path, adapters, windows, c.Pools)
 
 	return err
 }

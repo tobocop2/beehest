@@ -23,6 +23,7 @@ import (
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/ledger"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/pool"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/step"
 	"github.com/tobocop2/beehest/internal/workflow"
@@ -930,6 +931,11 @@ func (e *Engine) startOrJoin(plan attemptPlan, in ItemInput, last run, found boo
 
 // Logger returns the logger of the engine. It removes secrets from each record and writes to the run log.
 func (e *Engine) Logger() *slog.Logger { return e.logger }
+
+// UsesOf lists the recorded calls of a login that started at since or later, from the ledger of the engine. The counted usage of a runner that reports none reads it.
+func (e *Engine) UsesOf(ctx context.Context, login string, since time.Time) ([]pool.Use, error) {
+	return e.ledger.UsesOf(ctx, login, since)
+}
 
 // asClient returns a client over the store of this engine, so that a move of a run to this build runs the code of beehest resume --on-this-build.
 func (e *Engine) asClient() *Client {

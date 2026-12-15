@@ -28,6 +28,7 @@ sandbox: the sandbox of the step, as sandbox(network = [...]) or None.
 name: the suffix of the name of the step in the record.
 data: a dict that the engine writes to the data file that the prompt names.
 skill: the name of a skill folder that the agent CLI loads before the first turn.
+fallback: a dict {"model": text, "runner": text, "free": True}. The step runs on that free model and runner while the usage window of its own runner is spent.
 `
 	commandDocs = `
 run: the program and its arguments, as a list of text.

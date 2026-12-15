@@ -655,6 +655,10 @@ func (e2eLogins) Reset(context.Context, string, string) (time.Time, bool, error)
 
 func (e2eLogins) Headroom(context.Context) bool { return false }
 
+func (e2eLogins) Standing(context.Context, string, string) (flow.Standing, error) {
+	return flow.Standing{State: flow.StandingRoom}, nil
+}
+
 // e2ePrompts replace the prompts of the example in the work folder. The workflow file is the example itself.
 var e2ePrompts = map[string]string{
 	"plan":      "step=plan\nwrite={{ .output_file }}\n",

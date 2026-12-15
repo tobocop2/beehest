@@ -110,6 +110,7 @@ type runnersFile struct {
 	agents   agents
 	pools    map[model.Agent]Pool
 	windows  []model.WindowSpec
+	counted  []CountedWindow
 	runners  []model.Runner
 	adapters Adapters
 }
@@ -132,23 +133,24 @@ func poolSpec(windows []model.WindowSpec) spec {
 func runnerSpec() spec { return spec{"runner", []string{"name", "agent", "config_dir?", "keychain?"}} }
 
 func runnersSpecs(windows []model.WindowSpec) []spec {
-	return []spec{agentsSpec(), poolSpec(windows), runnerSpec()}
+	return []spec{agentsSpec(), poolSpec(windows), runnerSpec(), usageWindowSpec()}
 }
 
 // loadRunnersFile evaluates runners.star. The pools hold the default caps of each agent; the pool call changes them.
-func loadRunnersFile(path string, adapters Adapters, windows []model.WindowSpec, pools map[model.Agent]Pool) (agents, map[model.Agent]Pool, []model.Runner, error) {
+func loadRunnersFile(path string, adapters Adapters, windows []model.WindowSpec, pools map[model.Agent]Pool) (agents, map[model.Agent]Pool, []model.Runner, []CountedWindow, error) {
 	file := &runnersFile{loader: newLoader(path, runnersSpecs(windows)), agents: DefaultConfig().Agents, pools: pools, windows: windows, adapters: adapters}
 
 	err := file.run(
 		file.constructor(agentsSpec(), true, file.addAgents),
 		file.constructor(poolSpec(windows), true, file.addPool),
 		file.constructor(runnerSpec(), false, file.addRunner),
+		file.constructor(usageWindowSpec(), false, file.addUsageWindow),
 	)
 	if err != nil {
-		return agents{}, nil, nil, err
+		return agents{}, nil, nil, nil, err
 	}
 
-	return file.agents, file.pools, file.runners, nil
+	return file.agents, file.pools, file.runners, file.counted, nil
 }
 
 func (f *runnersFile) addAgents(at syntax.Position, kwargs []starlark.Tuple) error {
@@ -176,18 +178,19 @@ func (f *runnersFile) addPool(at syntax.Position, kwargs []starlark.Tuple) error
 		return err
 	}
 
-	caps := make([]number, len(f.windows))
-	dests := make([]any, len(f.windows))
+	windows := f.windowSpecs()
+	caps := make([]number, len(windows))
+	dests := make([]any, len(windows))
 
-	for i := range f.windows {
-		caps[i], dests[i] = number(f.windows[i].DefaultMax), &caps[i]
+	for i := range windows {
+		caps[i], dests[i] = number(windows[i].DefaultMax), &caps[i]
 	}
 
-	if err := poolSpec(f.windows).unpack(at, kwargs, dests...); err != nil {
+	if err := poolSpec(windows).unpack(at, kwargs, dests...); err != nil {
 		return err
 	}
 
-	for i, window := range f.windows {
+	for i, window := range windows {
 		capWindow(f.pools, window.Name, float64(caps[i]))
 	}
 
@@ -205,8 +208,10 @@ func capWindow(pools map[model.Agent]Pool, name string, percent float64) {
 
 // refuseUnknownCaps refuses a pool key that is not the name of a usage window. The refusal lists the names, and names the new form of a key that ends in _max.
 func (f *runnersFile) refuseUnknownCaps(at syntax.Position, kwargs []starlark.Tuple) error {
-	names := make([]string, len(f.windows))
-	for i, window := range f.windows {
+	windows := f.windowSpecs()
+	names := make([]string, len(windows))
+
+	for i, window := range windows {
 		names[i] = window.Name
 	}
 

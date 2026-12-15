@@ -403,6 +403,7 @@ func (a adapters) registry() config.Adapters {
 			loading := *entry
 			loading.LoadsSkills = built.Profile().SkillLine != nil
 			loading.Windows = built.Profile().Windows
+			loading.NoCost = !built.Profile().StreamsCost
 			agents[name] = &loading
 		}
 	}

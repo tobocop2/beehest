@@ -61,7 +61,7 @@ func TestOpen_MakesLedgerDbWithModeZeroSixHundredAndTheFourTablesAndTheVersionTa
 	info, err := os.Stat(filepath.Join(dir, "ledger.db"))
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
-	assert.Equal(t, []string{"beehest_schema", "passes", "round_items", "rounds", "spend"}, tableNames(t, got.DB()))
+	assert.Equal(t, []string{"beehest_schema", "passes", "round_items", "rounds", "spend", "spend_login"}, tableNames(t, got.DB()))
 }
 
 func TestOpen_SetsModeZeroSixHundredOnALedgerThatExistsWithAWiderMode(t *testing.T) {
@@ -342,7 +342,7 @@ func TestOpen_ALedgerOfAnEarlierBuildWithNoPassesTableGainsItAndKeepsItsRows(t *
 	require.NoError(t, first.Close())
 
 	second := openLedgerOn(t, config.Database{}, dir)
-	assert.Equal(t, []string{"beehest_schema", "passes", "round_items", "rounds", "spend"}, tableNames(t, second.DB()))
+	assert.Equal(t, []string{"beehest_schema", "passes", "round_items", "rounds", "spend", "spend_login"}, tableNames(t, second.DB()))
 
 	var count int
 

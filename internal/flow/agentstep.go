@@ -60,6 +60,8 @@ type agentArgs struct {
 	// declared are the outputs of the call, each with the schema of its value when the call gave one.
 	declared []workflow.Output
 	resume   string
+	// fallback is the fallback keyword: the free model and runner that the call runs on while its own usage window is spent. The zero value means none.
+	fallback workflow.Fallback
 	// skill is the skill keyword: the skill that the CLI loads before the first turn. Empty means none. skillLine is the line of the CLI that loads it, which the call reads before the render step.
 	skill     string
 	skillLine string
@@ -89,7 +91,7 @@ func agentCall(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple
 		"prompt": &a.prompt, "model": &a.model, "runner": &a.runner, "inputs": &raw.inputs, "outputs": &raw.outputs, "pin": &a.pin,
 		"resume": &a.resume, "skill": &a.skill, "allow_paths": &raw.allow, "output_tries": &a.tries,
 		"edits": &a.edits, workflow.LabelKeyword: &a.label, timeoutKeyword: &raw.timeout, "idle_timeout": &raw.idle, "timeout_as_stop": &a.timeoutAsStop, "max_budget_usd": &raw.budget, "max_context_percent": &a.maxContext, string(sandboxKeyword): &raw.sandbox, nameKeyword: &raw.name,
-		"data": &raw.data,
+		"data": &raw.data, workflow.FallbackKeyword: &raw.fallback,
 	})
 	if err == nil && a.model == "" {
 		err = errors.New("an agent call needs a model. Add model = \"sonnet\" or the name of another model")
@@ -108,6 +110,7 @@ type agentRaw struct {
 	inputs, outputs        starlark.Value
 	allow, sandbox, budget starlark.Value
 	data                   starlark.Value
+	fallback               starlark.Value
 }
 
 // read checks the raw arguments of an agent call and keeps the result in a.
@@ -121,6 +124,10 @@ func (a *agentArgs) read(raw agentRaw) (err error) {
 	}
 
 	if err = a.values(raw); err != nil {
+		return err
+	}
+
+	if err = a.fallbackOf(raw); err != nil {
 		return err
 	}
 
@@ -140,6 +147,19 @@ func (a *agentArgs) values(raw agentRaw) (err error) {
 	a.record, err = workflow.DataRecord(raw.data)
 
 	return err
+}
+
+// fallbackOf reads the fallback keyword of an agent call. Its runner must differ from the runner that the call names.
+func (a *agentArgs) fallbackOf(raw agentRaw) (err error) {
+	if a.fallback, err = workflow.ReadFallback(raw.fallback); err != nil {
+		return err
+	}
+
+	if a.runner != "" && a.runner == a.fallback.Runner {
+		return fmt.Errorf("%s.%s is the same runner as the call, %s. Name another runner for the fallback", workflow.FallbackKeyword, workflow.FallbackRunner, a.runner)
+	}
+
+	return nil
 }
 
 // limits reads the timeout, the idle timeout, the dollar cap and the context limit of an agent call.
@@ -232,7 +252,7 @@ func (s *script) ready(a *agentArgs, label string) (name, login, prompt string, 
 
 	a.box = a.sandbox.effective(s.runMode())
 
-	if login, err = s.loginFor(*a); err != nil {
+	if login, err = s.loginFor(a); err != nil {
 		return "", "", "", err
 	}
 
@@ -344,6 +364,10 @@ func (a agentArgs) recordOutputs(head, login string) map[string]any {
 		outputs[recordedModel] = a.model
 	}
 
+	if a.fallback.Runner != "" {
+		outputs[recordedFallback] = a.fallback.Runner + "/" + a.fallback.Model
+	}
+
 	maps.Copy(outputs, recordSandbox(a.box))
 	maps.Copy(outputs, recordSkills(a.skills))
 	maps.Copy(outputs, recordData(promptData{File: a.dataFile, Text: a.record}))
@@ -402,12 +426,23 @@ func (a agentArgs) refusePlain(project string) error {
 
 // phase makes the input of the phase that runs the agent. treeStart is the commit of the worktree of a round item that the run made.
 func (a agentArgs) phase(in ItemInput, login, prompt, treeStart string) PhaseInput {
-	return PhaseInput{
+	input := PhaseInput{
 		Item: in.Item, Project: in.Project, Login: login, Prompt: prompt,
 		Resume: a.resume, Model: a.model, Timeout: a.timeout, IdleTimeout: a.idleTimeout, MaxBudget: a.maxBudget, MaxContextPercent: a.maxContext,
 		TimeoutAsStop: a.timeoutAsStop, NoEdits: !a.edits, OutputFile: a.file, Outputs: a.wanted(), Shapes: a.shapes(), Sandbox: a.box, Skills: a.skills, StartHead: a.startHead, TreeStart: treeStart, Base: in.Base,
 		Data: a.record,
 	}
+
+	if a.fallbackActive() {
+		input.FallbackRunner, input.FallbackModel = a.fallback.Runner, a.fallback.Model
+	}
+
+	return input
+}
+
+// fallbackActive says whether the call may move to its fallback. A call that resumes a session never does: the session belongs to one CLI.
+func (a agentArgs) fallbackActive() bool {
+	return a.fallback.Runner != "" && a.resume == ""
 }
 
 // render checks the pin, reads the prompt file and fills it. The data are the inputs, output_file and data_file.
@@ -563,6 +598,7 @@ func (s *script) runPastLimits(name string, base PhaseInput, try int) (PhaseOutp
 			look++
 		default:
 			in, err = s.waitOutLimit(name, base, in, ended, try, &counts)
+			base.Login, base.Model = in.Login, in.Model
 		}
 
 		if err != nil {
@@ -583,6 +619,10 @@ func (s *script) runOnce(name string, in PhaseInput) (PhaseOutput, error) {
 	in.Tree = tree
 
 	ended, err := s.e.queuePhase(s.ctx, in)
+	if err == nil {
+		err = refuseCostOnFree(in, ended)
+	}
+
 	if err == nil || !s.running() {
 		return ended, err
 	}
@@ -592,6 +632,16 @@ func (s *script) runOnce(name string, in PhaseInput) (PhaseOutput, error) {
 	}
 
 	return ended, err
+}
+
+// refuseCostOnFree refuses a run on the fallback of a call that reported a cost: the call declared the fallback free, and the engine checks the promise.
+func refuseCostOnFree(in PhaseInput, ended PhaseOutput) error {
+	if !in.onFree() || !(ended.Spend.Cost > 0) {
+		return nil
+	}
+
+	return fmt.Errorf("REFUSE: the fallback runner %s with model %s is declared free, and the step %s of item %s reported a cost of %g dollars. Fix the fallback or remove it, then run beehest resume %s",
+		in.Login, in.Model, in.Call, in.Item, ended.Spend.Cost, in.Item)
 }
 
 // running is false once the run is stopped. A stopped wait leaves its reading goroutine running, and it shares the step counter of the run:

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/tobocop2/beehest/internal/pool"
 	"github.com/tobocop2/beehest/internal/store"
 )
 
@@ -22,7 +23,9 @@ type Call struct {
 	Item        string
 	PullRequest int
 	Name        string
-	At          time.Time
+	// Login is the name of the login that runs the call.
+	Login string
+	At    time.Time
 }
 
 // Sum is the cost of a set of spend rows. Unknown is true when a row of the set has no cost.
@@ -33,10 +36,7 @@ type Sum struct {
 
 // StartCall inserts the row of an agent execution that starts now. Its cost is unknown until EndCall sets it.
 func (l *Ledger) StartCall(ctx context.Context, call Call) error {
-	_, err := l.db.ExecContext(ctx,
-		`INSERT INTO spend (call, tree, run_id, step, session, item, pull_request, call_name, cost, at) VALUES ($1, $2, $3, $4, '', $5, $6, $7, NULL, $8)`,
-		call.ID, call.Tree, call.Run, call.Step, call.Item, call.PullRequest, call.Name, call.At.UnixMilli())
-	if err != nil {
+	if err := l.insertCall(ctx, call); err != nil {
 		return fmt.Errorf("record the agent call %s in the ledger: %w", call.ID, err)
 	}
 
@@ -45,6 +45,63 @@ func (l *Ledger) StartCall(ctx context.Context, call Call) error {
 	l.mu.Unlock()
 
 	return nil
+}
+
+// insertCall writes the spend row of the call and the row of its login in one transaction.
+func (l *Ledger) insertCall(ctx context.Context, call Call) error {
+	tx, err := l.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+
+	defer func() { _ = tx.Rollback() }()
+
+	_, err = tx.ExecContext(ctx,
+		`INSERT INTO spend (call, tree, run_id, step, session, item, pull_request, call_name, cost, at) VALUES ($1, $2, $3, $4, '', $5, $6, $7, NULL, $8)`,
+		call.ID, call.Tree, call.Run, call.Step, call.Item, call.PullRequest, call.Name, call.At.UnixMilli())
+	if err != nil {
+		return err
+	}
+
+	if _, err = tx.ExecContext(ctx, `INSERT INTO spend_login (call, login) VALUES ($1, $2)`, call.ID, call.Login); err != nil {
+		return err
+	}
+
+	return tx.Commit()
+}
+
+// UsesOf lists the executions of the login that started at since or later and that this process does not run now, oldest first. An execution with no cost reads 0.
+func (l *Ledger) UsesOf(ctx context.Context, login string, since time.Time) ([]pool.Use, error) {
+	running, args := notIn(3, l.runningIDs())
+	query := `SELECT at, cost FROM spend WHERE call IN (SELECT call FROM spend_login WHERE login = $1) AND at >= $2` + running + ` ORDER BY at, call`
+
+	rows, err := l.db.QueryContext(ctx, query, append([]any{login, since.UnixMilli()}, args...)...)
+	if err != nil {
+		return nil, fmt.Errorf("list the calls of the login %s in the ledger: %w", login, err)
+	}
+
+	defer func() { _ = rows.Close() }()
+
+	var uses []pool.Use
+
+	for rows.Next() {
+		var (
+			at   int64
+			cost sql.NullFloat64
+		)
+
+		if err = rows.Scan(&at, &cost); err != nil {
+			return nil, fmt.Errorf("read a call of the login %s in the ledger: %w", login, err)
+		}
+
+		uses = append(uses, pool.Use{At: time.UnixMilli(at), Cost: cost.Float64})
+	}
+
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("list the calls of the login %s in the ledger: %w", login, err)
+	}
+
+	return uses, nil
 }
 
 // EndCall sets the session and the cost of the execution id. A cost that is not valid leaves the cost unknown.

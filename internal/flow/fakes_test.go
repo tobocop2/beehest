@@ -447,6 +447,10 @@ type fakeLogins struct {
 
 func (l fakeLogins) Headroom(context.Context) bool { return l.room }
 
+func (l fakeLogins) Standing(context.Context, string, string) (Standing, error) {
+	return Standing{State: StandingRoom}, nil
+}
+
 func (l fakeLogins) Reset(_ context.Context, _, login string) (time.Time, bool, error) {
 	if l.asked != nil {
 		*l.asked = append(*l.asked, login)
@@ -472,6 +476,11 @@ func (noReset) Reset(context.Context, string, string) (time.Time, bool, error) {
 
 // Headroom is false: a fake pool that embeds noReset reads no room for another agent.
 func (noReset) Headroom(context.Context) bool { return false }
+
+// Standing is room: a fake pool that embeds noReset has no spent login.
+func (noReset) Standing(context.Context, string, string) (Standing, error) {
+	return Standing{State: StandingRoom}, nil
+}
 
 // loginPick is one answer of loginSequence.
 type loginPick struct {

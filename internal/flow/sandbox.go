@@ -161,6 +161,9 @@ const (
 	recordedLabel = "label"
 )
 
+// recordedFallback holds the runner and the model of the fallback of the call as the text "runner/model", and is left out for a call with none. The dry run shows it beside the model.
+const recordedFallback = "fallback"
+
 // recalledOutputFile reads the output file that the render step recorded, which a replay keeps. A record made before the path was pinned has none, and the caller keeps the computed path.
 func recalledOutputFile(outputs map[string]any, computed string) string {
 	if file, ok := outputs[recordedOutputFile].(string); ok && file != "" {

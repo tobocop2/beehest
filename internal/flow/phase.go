@@ -88,9 +88,23 @@ type PhaseInput struct {
 	// Base is the base branch of the round that spawned the run. A worktree that someone removed is cut there again. It is left out for any other run.
 	Base string `json:"base,omitempty"`
 
+	// FallbackRunner and FallbackModel are the free runner and model that a rate limit moves the step to. They are left out for a call with no fallback.
+	FallbackRunner string `json:"fallback_runner,omitempty"`
+	FallbackModel  string `json:"fallback_model,omitempty"`
+
 	// StartTracked is the start of the tracked files that the first try of a call with edits = False read. Each later try and each rerun after a limit carries it,
 	// as they carry StartHead, so the end check of the call compares with the start of the call and not with the start of the try. It is nil until a try read it.
 	StartTracked *TrackedStart `json:"start_tracked,omitempty"`
+}
+
+// movesToFallback says whether the limit that stopped a run moves the step to its fallback: the call names one, the run is not on it, and the limit is a rate limit.
+func (in PhaseInput) movesToFallback(limit agent.Limit) bool {
+	return in.FallbackRunner != "" && in.Login != in.FallbackRunner && limit.Kind == agent.LimitRate
+}
+
+// onFree says whether the run is on the free fallback of its call.
+func (in PhaseInput) onFree() bool {
+	return in.FallbackRunner != "" && in.Login == in.FallbackRunner
 }
 
 // PhaseOutput records how the agent of a phase ended. Session, Transcript, Text, Skills and Violations describe the session that ended.

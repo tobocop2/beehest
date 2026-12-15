@@ -40,16 +40,29 @@ type logins struct {
 	reset    func(ctx context.Context, login string) (time.Time, bool, error)
 	// room reads the usage of every runner of the agent kind through the same reader and says whether each one has room.
 	room func(ctx context.Context) bool
+	// standing reads the usage of one runner through the same reader and says whether it has room.
+	standing func(ctx context.Context, login string) (flow.Standing, error)
+	// uses is the ledger of the engine that the counted usage of a runner reads. A logins value that was built with no reader of the ledger has none.
+	uses *engineUses
 }
 
 // newLogins reads the projects of the config. The pool pick reads the usage of each runner through the agent entries.
 func newLogins(cfg config.Config, opts flow.Options) logins {
-	return loginsReading(cfg, readUsage(agentEntries(opts.Env)))
+	return loginsCounting(cfg, readUsage(agentEntries(opts.Env)))
+}
+
+// loginsCounting is loginsReading over a reader that counts the usage of a runner that reports none from the ledger of the engine, once the engine is bound.
+func loginsCounting(cfg config.Config, read pool.Reader) logins {
+	uses := &engineUses{}
+	picks := loginsReading(cfg, countedReader(cfg, read, uses.read, time.Now))
+	picks.uses = uses
+
+	return picks
 }
 
 // loginsReading is newLogins with the reader of the usage given. A test of the whole command gives a reader that needs no login.
 func loginsReading(cfg config.Config, read pool.Reader) logins {
-	return logins{projects: cfg.Projects, pool: poolPick(cfg, stepAgent, read, pool.Select), overCap: poolPick(cfg, stepAgent, read, pool.SelectOverCap), reset: poolReset(cfg, read), room: poolRoom(cfg, stepAgent, read)}
+	return logins{projects: cfg.Projects, pool: poolPick(cfg, stepAgent, read, pool.Select), overCap: poolPick(cfg, stepAgent, read, pool.SelectOverCap), reset: poolReset(cfg, read), room: poolRoom(cfg, stepAgent, read), standing: poolStanding(cfg, read)}
 }
 
 // poolRoom returns the function that reads the usage of the runners of the agent kind and says whether each one is known and under both usage caps.
@@ -184,7 +197,9 @@ func newEngineWith(ctx context.Context, cfg config.Config, opts flow.Options, ta
 		return nil, err
 	}
 
-	return table.bindRunLog(flow.NewEngine(ctx, withModules(opts), newDeps(cfg, opts, table)))
+	picks := newLogins(cfg, opts)
+
+	return table.bindRunLog(picks.bind(flow.NewEngine(ctx, withModules(opts), depsOn(cfg, opts, picks, table))))
 }
 
 // stepModules lists the step modules that the engine runs.
@@ -220,7 +235,9 @@ func newEngineOn(ctx context.Context, cfg config.Config, opts flow.Options, read
 		return nil, err
 	}
 
-	return table.bindRunLog(flow.NewEngine(ctx, withModules(opts), depsOn(cfg, opts, loginsReading(cfg, read), table)))
+	picks := loginsCounting(cfg, read)
+
+	return table.bindRunLog(picks.bind(flow.NewEngine(ctx, withModules(opts), depsOn(cfg, opts, picks, table))))
 }
 
 // commandsOf returns the sandbox of the gates and the programs of the command steps over the worktrees.

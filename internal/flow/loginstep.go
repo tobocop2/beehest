@@ -19,17 +19,24 @@ const (
 
 // loginChoice is the record of one pick of a login. A pick that found a runner holds its Login.
 // OverCap is true when the runner was over a usage cap and the owner allowed that. A pick that found none holds the Reset time to wait for.
+// A pick of a call with a fallback that found room only on the fallback sets Fallback, and holds the Model of the fallback.
 type loginChoice struct {
-	Login   string    `json:"login,omitempty"`
-	OverCap bool      `json:"over_cap,omitempty"`
-	Reset   time.Time `json:"reset,omitempty"`
+	Login    string    `json:"login,omitempty"`
+	OverCap  bool      `json:"over_cap,omitempty"`
+	Reset    time.Time `json:"reset,omitempty"`
+	Fallback bool      `json:"fallback,omitempty"`
+	Model    string    `json:"model,omitempty"`
 }
 
 // loginFor returns the login of an agent call. A call that names a runner never reads the pool.
 // A run that has no login yet picks one at its first agent call. When no runner has room under the usage caps, the run sleeps until the earliest
 // reset the pool knows and picks again. When the pool knows no reset time, the call fails with the refusal of the pool.
 // Each pick is a recorded step, so a resumed run replays the same picks and the same sleeps, and keeps the login that owns its session.
-func (s *script) loginFor(a agentArgs) (string, error) {
+func (s *script) loginFor(a *agentArgs) (string, error) {
+	if a.fallbackActive() {
+		return s.loginOrFallback(a)
+	}
+
 	if a.runner != "" {
 		return a.runner, nil
 	}
@@ -50,6 +57,93 @@ func (s *script) loginFor(a agentArgs) (string, error) {
 	}
 
 	return s.login, nil
+}
+
+// loginOrFallback returns the login of a call that names a fallback, and gives the call the model of the fallback when it runs there. The call picks at its own start:
+// the run keeps no login for such a call, so the call after a reset goes back to its own runner. Each pick is a recorded step that holds the login and the model.
+// A pick that finds no room on either runner sleeps until the earlier reset and picks again.
+func (s *script) loginOrFallback(a *agentArgs) (string, error) {
+	for {
+		choice, err := countedStep(s, loginStepName, "", func(ctx context.Context) (loginChoice, error) { return s.chooseOrFallback(ctx, *a) })
+		if err != nil {
+			return "", err
+		}
+
+		if choice.Login != "" {
+			if choice.Fallback {
+				a.model = choice.Model
+			}
+
+			return choice.Login, nil
+		}
+
+		if err = s.waitForReset(choice.Reset); err != nil {
+			return "", err
+		}
+	}
+}
+
+// chooseOrFallback judges the runner of a call that names a fallback. The runner of the call is spent when its pool refuses with a known reset time,
+// or when its standing says so; a refusal with no reset time and a standing that is unknown fail the call. The fallback is judged by its standing.
+func (s *script) chooseOrFallback(ctx context.Context, a agentArgs) (loginChoice, error) {
+	own, err := s.ownChoice(ctx, a)
+	if err != nil || own.Login != "" {
+		return own, err
+	}
+
+	standing, err := s.standing(ctx, a.fallback.Runner)
+	if err != nil {
+		return loginChoice{}, err
+	}
+
+	switch standing.State {
+	case StandingRoom:
+		return loginChoice{Login: a.fallback.Runner, Fallback: true, Model: a.fallback.Model}, nil
+	case StandingSpent:
+		return loginChoice{Reset: earlier(own.Reset, standing.Reset)}, nil
+	}
+
+	return loginChoice{}, fmt.Errorf("the usage of the fallback runner %s is unknown, so the call cannot move to it. Add a usage_window for its agent to runners.star, or name another fallback", a.fallback.Runner)
+}
+
+// ownChoice reads the runner of a call that names a fallback. It returns the login when the runner has room, and else a choice that holds the reset time of the spent runner.
+func (s *script) ownChoice(ctx context.Context, a agentArgs) (loginChoice, error) {
+	if a.runner == "" {
+		return s.pickOnce(ctx)
+	}
+
+	standing, err := s.standing(ctx, a.runner)
+	if err != nil {
+		return loginChoice{}, err
+	}
+
+	switch standing.State {
+	case StandingRoom:
+		return loginChoice{Login: a.runner}, nil
+	case StandingSpent:
+		return loginChoice{Reset: standing.Reset}, nil
+	}
+
+	return loginChoice{}, fmt.Errorf("the usage of the runner %s is unknown, so its fallback can never take over. Add a usage_window for its agent to runners.star, or remove the fallback of the call", a.runner)
+}
+
+// standing reads how a login stands against the usage caps of its pool.
+func (s *script) standing(ctx context.Context, login string) (Standing, error) {
+	standing, err := s.e.deps.Logins.Standing(ctx, s.in.Project, login)
+	if err != nil {
+		return Standing{}, fmt.Errorf("read the usage of the runner %s for item %s: %w", login, s.in.Item, err)
+	}
+
+	return standing, nil
+}
+
+// earlier returns the earlier of two reset times, and the other one when one is not known.
+func earlier(a, b time.Time) time.Time {
+	if a.IsZero() || !b.IsZero() && b.Before(a) {
+		return b
+	}
+
+	return a
 }
 
 // pickOnce reads the pool once. A refusal with a known reset time is a result to wait on, not an error.

@@ -125,7 +125,23 @@ func (s *script) waitOutLimit(name string, base, in PhaseInput, ended PhaseOutpu
 		return PhaseInput{}, err
 	}
 
+	if in.movesToFallback(*ended.Limit) {
+		return base.afterLimit(record).onFallback(), nil
+	}
+
 	return base.afterLimit(record), s.waitForReset(record.WaitUntil)
+}
+
+// onFallback is the input of the rerun on the fallback of the call. The session of the limited run belongs to another CLI, so the rerun starts fresh with the note of the limit in its prompt.
+func (in PhaseInput) onFallback() PhaseInput {
+	if in.Limited != nil {
+		in.Prompt += "\n\n" + in.Limited.Note
+		in.Limited = nil
+	}
+
+	in.Login, in.Model = in.FallbackRunner, in.FallbackModel
+
+	return in
 }
 
 // limitRecordOf is the record of the run that ended at a limit. Only the note uses the diff summary, so a diff that cannot be read changes the note and keeps the record.
@@ -180,7 +196,7 @@ func undated(in PhaseInput, limit agent.Limit) error {
 // in a row whose reset time has passed. An overload has no reset time, and its wait is the backoff of the limit step. The failed phase is the failed step, so beehest resume reopens the phase and runs the agent again.
 func limitEnd(in PhaseInput, limit agent.Limit, now time.Time) error {
 	switch {
-	case limit.Kind == agent.LimitOverload:
+	case limit.Kind == agent.LimitOverload, in.movesToFallback(limit):
 		return nil
 	case limit.ResetsAt.IsZero():
 		return undated(in, limit)

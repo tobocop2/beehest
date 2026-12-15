@@ -669,6 +669,11 @@ func (dryLogins) Reset(context.Context, string, string) (time.Time, bool, error)
 // Headroom is false: a dry run holds the agents queue at its cap and adapts nothing.
 func (dryLogins) Headroom(context.Context) bool { return false }
 
+// Standing is room: a dry run never spends a window.
+func (dryLogins) Standing(context.Context, string, string) (Standing, error) {
+	return Standing{State: StandingRoom}, nil
+}
+
 type dryLifecycle struct{}
 
 func (dryLifecycle) Claim(context.Context, string, string) (string, error) { return dryOwner, nil }

@@ -159,6 +159,26 @@ type logins interface {
 	Reset(ctx context.Context, project, login string) (time.Time, bool, error)
 	// Headroom reads the usage of every login and says whether each one is known and under both usage caps. It reads only: the controller of an adaptive agents queue calls it at any time after Launch.
 	Headroom(ctx context.Context) bool
+	// Standing reads the usage of one login and says whether it has room under the usage caps, is spent, or has a usage that is unknown.
+	Standing(ctx context.Context, project, login string) (Standing, error)
+}
+
+// StandingState is how a login stands against the usage caps of its pool.
+type StandingState int
+
+const (
+	// StandingUnknown is the state of a login whose usage is not known, so it is never judged spent. It is the zero value.
+	StandingUnknown StandingState = iota
+	// StandingRoom is the state of a login with every usage window under its cap.
+	StandingRoom
+	// StandingSpent is the state of a login with a usage window at or over its cap.
+	StandingSpent
+)
+
+// Standing is the answer of a read of the usage of one login. Reset is the time that a spent login gets room again, and the zero time when none is known.
+type Standing struct {
+	State StandingState
+	Reset time.Time
 }
 
 // resetter is the error of a pick that found no runner under the usage caps. ResetAt returns the earliest time a runner gets room,

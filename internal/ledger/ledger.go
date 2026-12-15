@@ -23,6 +23,7 @@ const (
 // schema creates the tables of schemaVersion. Each statement may run again on a file that has them. Version 2 adds the index rounds_one_open, so a file of version 1 is refused.
 // Version 3 keeps the tables of version 2 and holds its version in the table beehest_schema, so a file of version 2 needs no upgrade statement.
 // A spend row is one agent execution. call is the id of that execution, so no workflow id or step number gives a row its identity.
+// A spend_login row names the login that ran a spend row, so a file of version 3 gains the table and no upgrade is needed.
 // A NULL cost means the cost is unknown. The index rounds_one_open lets a base hold at most one open round.
 // A pass row is one pass workflow of a round, with the loop state that the pass before it carried.
 const schema = `
@@ -61,6 +62,11 @@ CREATE TABLE IF NOT EXISTS spend (
 	cost         DOUBLE PRECISION,
 	at           BIGINT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS spend_login (
+	call  TEXT NOT NULL PRIMARY KEY,
+	login TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS spend_login_by_login ON spend_login (login);
 CREATE TABLE IF NOT EXISTS passes (
 	base    TEXT NOT NULL,
 	round   BIGINT NOT NULL,
@@ -90,7 +96,7 @@ func Open(ctx context.Context, database config.Database, stateDir string) (*Ledg
 		Store:   storeName,
 		Schema:  schema,
 		Version: schemaVersion,
-		Owned:   []string{"rounds", "round_items", "spend", "passes"},
+		Owned:   []string{"rounds", "round_items", "spend", "spend_login", "passes"},
 		BusyMs:  busyTimeoutMs,
 	})
 	if err != nil {
