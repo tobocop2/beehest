@@ -74,8 +74,8 @@ func TestUsageWindow_TwoAgentsMayShareANameWithOneDefaultCap(t *testing.T) {
 	cfg, problems := loadUsageWindows(t, goodWindow+shared+"pool(go_five_hour = 70)\n")
 
 	require.Empty(t, problems)
-	require.Equal(t, 70.0, cfg.Pools["opencode"]["go_five_hour"])
-	require.Equal(t, 70.0, cfg.Pools["codex"]["go_five_hour"])
+	require.InDelta(t, 70.0, cfg.Pools["opencode"]["go_five_hour"], 0)
+	require.InDelta(t, 70.0, cfg.Pools["codex"]["go_five_hour"], 0)
 }
 
 func TestUsageWindow_AnAgentThatReportsUsageIsRefused(t *testing.T) {
