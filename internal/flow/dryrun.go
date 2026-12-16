@@ -83,6 +83,10 @@ type dryChoice struct {
 	// pass is the number of the pass of a round that the dry run walks. 0 walks the round item as it starts, which is pass 0.
 	pass   int
 	skills []string
+	// skillCheck judges the skills that the agent calls declare. It is nil for a run that checks none.
+	skillCheck func(skills []string) string
+	// declared holds the skills that the agent calls of the run declare.
+	declared *declaredSkills
 	// registry is the registry of the step modules of the run. It gives the dry answer of each slot class.
 	registry step.Registry
 	// spawnDepth is the max_spawn_depth of the project. 0 means config.DefaultMaxSpawnDepth.
@@ -113,6 +117,12 @@ func WithRunnerSkillLoads(loads map[string]bool) DryOption {
 	return func(c *dryChoice) { c.runnerSkillLoads = loads }
 }
 
+// WithSkillCheck gives the dry run a check of the skills that the agent calls of the run declare. After the walk, the run calls check with the union of those skills, in the order of the first call.
+// The text that check returns is printed after the steps, and a non-empty text fails the run. An empty text passes.
+func WithSkillCheck(check func(skills []string) string) DryOption {
+	return func(c *dryChoice) { c.skillCheck = check }
+}
+
 // WithSpawnDepth gives the dry run the max_spawn_depth of a project, so that a spawn past the cap of the project fails as it does in a real run.
 func WithSpawnDepth(depth int) DryOption { return func(c *dryChoice) { c.spawnDepth = depth } }
 
@@ -134,7 +144,7 @@ func WithPass(number int) DryOption { return func(c *dryChoice) { c.pass = numbe
 
 // chooseDry applies the options of a dry run in order.
 func chooseDry(options []DryOption) dryChoice {
-	chosen := dryChoice{sandbox: model.SandboxOff}
+	chosen := dryChoice{sandbox: model.SandboxOff, declared: &declaredSkills{}}
 
 	for _, option := range options {
 		option(&chosen)
@@ -176,7 +186,64 @@ func dryReport(ctx context.Context, opts Options, deps Deps, item, file string, 
 	runErr := dryWalk(ctx, opts, deps, item, file, chosen)
 	last, printErr := printDrySteps(ctx, opts, out)
 
-	return errors.Join(printErr, dryFailure(out, last, runErr), dryLeftover(out, chosen.script, runErr))
+	skillErr := drySkills(out, chosen, runErr)
+
+	failure := dryFailure(out, last, runErr)
+	if skillErr != nil && errors.Is(failure, ErrDryRunEndedEarly) {
+		failure = nil
+	}
+
+	return errors.Join(printErr, failure, dryLeftover(out, chosen.script, runErr), skillErr)
+}
+
+// errSkillsMissing ends a dry run whose skill check printed a problem.
+var errSkillsMissing = errors.New("a runner lacks a skill that the prompts declare")
+
+// drySkills prints the problems that the skill check finds in the skills that the run declared. A run that failed for a reason other than an absent collaborator prints none: the failure is the problem to fix first.
+func drySkills(out io.Writer, chosen dryChoice, runErr error) error {
+	if chosen.skillCheck == nil || (runErr != nil && !onlyAbsent(runErr)) {
+		return nil
+	}
+
+	text := chosen.skillCheck(chosen.declared.names())
+	if text == "" {
+		return nil
+	}
+
+	// A failed write has no recovery.
+	_, _ = fmt.Fprintln(out, text)
+
+	return errSkillsMissing
+}
+
+// declaredSkills collects the skills that the agent requests of a dry run declare, each once, in the order of the first request.
+type declaredSkills struct {
+	mu    sync.Mutex
+	order []string
+}
+
+// add records the skills of one agent request. A nil collector records nothing.
+func (d *declaredSkills) add(names []string) {
+	if d == nil {
+		return
+	}
+
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	for _, name := range names {
+		if !slices.Contains(d.order, name) {
+			d.order = append(d.order, name)
+		}
+	}
+}
+
+// names returns the skills collected so far.
+func (d *declaredSkills) names() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	return slices.Clone(d.order)
 }
 
 // startDry applies the options of a dry run and refuses a pass that the item cannot have, before any output. It then prints the admission keys.
@@ -337,7 +404,7 @@ func onlyAbsent(err error) bool {
 
 // dryDeps holds the only collaborators of a dry run. Each one answers from a fixed value and touches nothing outside the folder of the run.
 func dryDeps(tree, head, item string, chosen dryChoice) Deps {
-	agents := dryAgents{skills: chosen.skills, script: chosen.script}
+	agents := dryAgents{skills: chosen.skills, script: chosen.script, declared: chosen.declared}
 	gate := newDryGate(tree, head, chosen.script)
 	gate.void = chosen.voidGates
 
@@ -473,8 +540,9 @@ func dryLine(n int, step dbos.StepInfo) string {
 // dryAgents ends every agent as done. It writes the output file of the request with one fixed value for each declared output (the verdict approve, the output open empty, any other output 0).
 // The fixture of the run, when there is one, sets the outputs of a call by its key.
 type dryAgents struct {
-	script *fixtureRun
-	skills []string
+	script   *fixtureRun
+	skills   []string
+	declared *declaredSkills
 }
 
 // outputVerdict is the output of a review call that holds its verdict. verdictChanges is the verdict of a head that needs a commit.
@@ -494,6 +562,8 @@ const (
 )
 
 func (a dryAgents) Run(_ context.Context, request AgentRequest) (agent.Result, error) {
+	a.declared.add(request.Skills)
+
 	set, err := a.script.agentOutputs(request.Call, request.Outputs)
 	if err != nil {
 		return agent.Result{}, err
