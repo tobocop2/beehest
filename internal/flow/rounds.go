@@ -350,7 +350,7 @@ func (s *script) roundIntegration(b *starlark.Builtin, args starlark.Tuple, kwar
 // integrate finds or opens the integration pull request. In a round item, a request with no number takes the one that the round recorded,
 // a round with none takes an open one only, because a merged one is of an earlier round on the branch, and the round records the result.
 func (s *script) integrate(ctx context.Context, req roundintegration.Request) (roundintegration.Result, error) {
-	base, isRound := model.RoundBase(s.in.Item)
+	base, isRound := model.RoundKey(s.in.Item)
 	if !isRound {
 		return s.writes().Integrate(ctx, s.in.Project, req)
 	}

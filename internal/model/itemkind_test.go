@@ -1,6 +1,7 @@
 package model_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -50,6 +51,7 @@ func TestRoundBase_ReturnsTheBaseOfARoundIdAndNothingForAnyOtherItem(t *testing.
 	}{
 		"round/main": {"main", true}, "round/integration/s1": {"integration/s1", true},
 		"12": {"", false}, "bb-1": {"", false}, "round/": {"", false}, "round/a b": {"", false},
+		"round/stream/a/b": {"stream/a/b", true}, "xstream/a/b": {"", false}, "stream/a/stream/b/x": {"stream/b/x", true},
 	}
 	for item, want := range tests {
 		base, round := model.RoundBase(item)
@@ -90,4 +92,102 @@ func TestItemID_TheShapeTheEngineAcceptsIsTheShapeOfEveryTrackerId(t *testing.T)
 		assert.False(t, model.ValidItemID(id), name)
 		assert.Equal(t, `"`+id+`": use an item id such as 12 or fix-login`, model.BadItemSentence(id), name)
 	}
+}
+
+func TestStreamParts_ReadsTheStreamAndTheBaseOfAStreamItem(t *testing.T) {
+	t.Parallel()
+
+	name, base, ok := model.StreamParts("stream/land/integration/r1")
+	assert.True(t, ok)
+	assert.Equal(t, "land", name)
+	assert.Equal(t, "integration/r1", base)
+	assert.Equal(t, "stream/land/integration/r1", model.StreamItem(name, base), "StreamItem is the inverse of StreamParts")
+
+	for _, item := range []string{"", "round/integration/r1", "stream", "stream/", "stream/land", "stream/land/", "stream//x", "stream/-a/x", "stream/a b/x", "stream/a:b/x", "stream/land/../x", "stream/land/a b", "stream/" + strings.Repeat("a", 33) + "/x"} {
+		_, _, parsed := model.StreamParts(item)
+		assert.False(t, parsed, item)
+	}
+
+	_, _, ok = model.StreamParts("stream/" + strings.Repeat("a", 32) + "/x")
+	assert.True(t, ok, "a name of 32 characters is the longest")
+}
+
+func TestStreamParts_TheMarkerMustStartTheIdAndAMarkerInsideTheBaseStaysPartOfTheBase(t *testing.T) {
+	t.Parallel()
+
+	for _, item := range []string{"xstream/a/b", "round/stream/a/b", "stream-x/a/b", "streams/a/b", "STREAM/a/b", " stream/a/b"} {
+		_, _, parsed := model.StreamParts(item)
+		assert.False(t, parsed, item)
+	}
+
+	name, base, ok := model.StreamParts("stream/a/stream/b/x")
+	assert.True(t, ok)
+	assert.Equal(t, "a", name)
+	assert.Equal(t, "stream/b/x", base, "the first marker is the marker and the second is part of the base")
+}
+
+func TestValidStreamName_LettersDigitsDashAndUnderscoreStartingWithALetterOrADigit(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range []string{"land", "a", "9x", "a-b_c", "A1"} {
+		assert.True(t, model.ValidStreamName(name), name)
+	}
+
+	for _, name := range []string{"", "-a", "_a", "a/b", "a:b", "a b", "é", strings.Repeat("a", 33)} {
+		assert.False(t, model.ValidStreamName(name), name)
+	}
+}
+
+func TestRoundBase_ReadsTheBaseOfAStreamItemAndTheIdIsAnItemId(t *testing.T) {
+	t.Parallel()
+
+	base, ok := model.RoundBase("stream/land/integration/r1")
+	assert.True(t, ok)
+	assert.Equal(t, "integration/r1", base)
+	assert.True(t, model.IsRoundItem("stream/land/integration/r1"))
+	assert.True(t, model.ValidItemID("stream/land/integration/r1"))
+	assert.False(t, model.ValidItemID("stream/land"), "a stream item with no base is no item")
+	assert.False(t, model.IsRoundItem("stream/land"))
+}
+
+func TestRoundKey_IsTheBaseOfARoundAndTheStreamAndBaseOfAStreamRound(t *testing.T) {
+	t.Parallel()
+
+	key, ok := model.RoundKey("round/integration/r1")
+	assert.True(t, ok)
+	assert.Equal(t, "integration/r1", key)
+
+	key, ok = model.RoundKey("stream/land/integration/r1")
+	assert.True(t, ok)
+	assert.Equal(t, "land:integration/r1", key)
+	assert.Equal(t, key, model.StreamKey("land", "integration/r1"))
+
+	_, ok = model.RoundKey("12")
+	assert.False(t, ok)
+
+	key, ok = model.RoundKey("round/stream/a/b")
+	assert.True(t, ok)
+	assert.Equal(t, "stream/a/b", key, "a round on a base named stream/a/b has no stream")
+
+	other, _ := model.RoundKey("stream/build/integration/r1")
+	assert.NotEqual(t, key, other, "two streams on one base have two keys")
+}
+
+func TestKeyItem_NamesTheItemOfAKeyAndKeyArgsTheCommandArguments(t *testing.T) {
+	t.Parallel()
+
+	for item, args := range map[string]string{"round/integration/r1": "integration/r1", "stream/land/integration/r1": "integration/r1 --stream land"} {
+		key, _ := model.RoundKey(item)
+
+		assert.Equal(t, item, model.KeyItem(key))
+		assert.Equal(t, args, model.KeyArgs(key))
+	}
+
+	stream, base := model.SplitKey("land:integration/r1")
+	assert.Equal(t, "land", stream)
+	assert.Equal(t, "integration/r1", base)
+
+	stream, base = model.SplitKey("integration/r1")
+	assert.Empty(t, stream)
+	assert.Equal(t, "integration/r1", base)
 }

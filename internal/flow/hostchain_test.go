@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/ledger"
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 // chainHosts is a host keeper with a live flag: Up starts the host when it is absent, Teardown stops it. rowAtDown reads the state of the last pass row at the moment of a stop.
@@ -74,9 +75,18 @@ def finish(item):
 `, end)
 }
 
-// runHostChain runs the flow as a chain, waits until pass last ends in any state, and returns the host keeper.
+// runHostChain runs the flow as a chain of the round item, waits until pass last ends in any state, and returns the host keeper.
 func runHostChain(t *testing.T, flow string, live bool, last int) (*chainHosts, *Engine, *Client) {
 	t.Helper()
+
+	return runHostChainOf(t, testRound, flow, live, last)
+}
+
+// runHostChainOf is runHostChain for any item of a round: its passes and its rows in the ledger are the ones of its key.
+func runHostChainOf(t *testing.T, item, flow string, live bool, last int) (*chainHosts, *Engine, *Client) {
+	t.Helper()
+
+	key, _ := model.RoundKey(item)
 
 	h := roundOfNoRepository(t)
 	hosts := &chainHosts{live: live}
@@ -86,7 +96,7 @@ func runHostChain(t *testing.T, flow string, live bool, last int) (*chainHosts, 
 	client := h.client(t, testVersion)
 
 	hosts.rowAtDown = func() ledger.PassState {
-		pass, err := engine.ledger.PassOf(context.Background(), testRoundBase, 1, last)
+		pass, err := engine.ledger.PassOf(context.Background(), key, 1, last)
 		if err != nil {
 			return ledger.PassState("unread: " + err.Error())
 		}
@@ -94,11 +104,11 @@ func runHostChain(t *testing.T, flow string, live bool, last int) (*chainHosts, 
 		return pass.State
 	}
 
-	_, err := engine.RunFile(testRound, testProject, writeFlow(t, flow), modeOff())
+	_, err := engine.RunFile(item, testProject, writeFlow(t, flow), modeOff())
 	require.NoError(t, err)
 
 	waitOn(t, condition(func() bool {
-		state := stateOfRun(t, client, passID(testRoundBase, 1, last))
+		state := stateOfRun(t, client, passID(key, 1, last))
 
 		return state != "absent" && state != runRunning && state != runQueued
 	}))

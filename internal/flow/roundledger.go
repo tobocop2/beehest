@@ -12,7 +12,7 @@ import (
 // recordRound writes the open round of a round item and one round_items row for each run of its spawn plan to the ledger. Any other item writes nothing.
 // It runs in the recorded spawn step, so a replay writes nothing and a step that runs again writes the same values.
 func (e *Engine) recordRound(ctx context.Context, parent string, plan []spawnedRun) error {
-	base, isRound := model.RoundBase(parent)
+	base, isRound := model.RoundKey(parent)
 	if !isRound {
 		return nil
 	}

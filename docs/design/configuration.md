@@ -104,7 +104,7 @@ The engine has no round settings. The remediation example keeps its own under th
 
 | Key | Rule |
 | --- | --- |
-| `base` | Required. The branch of the round, such as `integration/r2`. The round id is `round/<base>`. |
+| `base` | Required. The branch of the round, such as `integration/r2`. The round id is `round/<base>`, and `stream/<name>/<base>` for each stream of a round with `streams`. |
 | `owner` | Required. The login of the owner. |
 | `lane_cap`, `fix_rounds` | Required. A whole number of 1 or more. |
 | `label`, `items` | Required with no `streams`: set exactly one. With `streams`, each stream block sets one and the round sets neither. `label` is the tracker label that marks the items of the round. `items` is a list of item ids. The example refuses neither, both, a blank label and an id that is not an item. |

@@ -29,7 +29,7 @@ const (
 	numberSuffix = ".number"
 )
 
-// passIDForm reads the round and the pass of a pass run id, round-<base>-r<k>-p<n>.
+// passIDForm reads the round and the pass of a pass run id, round-<key>-r<k>-p<n>. The key is the base of a round item and <name>:<base> of a stream item.
 var passIDForm = regexp.MustCompile(`^round-.+-r([1-9][0-9]*)-p([1-9][0-9]*)$`)
 
 // errNotARound is returned when a round builtin runs in an item that is no round item.
@@ -42,7 +42,7 @@ var errSecondNextPass = errors.New("next_pass runs once in a run")
 var errNoSuchPass = errors.New("no such pass")
 
 // runPass runs the round item of in as pass number of a new round, over a pass row that carries no state, under the id that the chain gives the pass, and returns the result.
-// A dry run uses it to walk a pass after pass 0. The round is the open round of the base, or a new one.
+// A dry run uses it to walk a pass after pass 0. The round is the open round of the key, or a new one.
 func (e *Engine) runPass(in ItemInput, number int) error {
 	id, err := e.seedPass(in.Item, number)
 	if err != nil {
@@ -61,7 +61,7 @@ func (e *Engine) runPass(in ItemInput, number int) error {
 
 // seedPass opens the round of the round item and writes the row of pass number with no carried state. It returns the id of the pass.
 func (e *Engine) seedPass(item string, number int) (string, error) {
-	base, _ := model.RoundBase(item) // CheckDryPass refused an item that is no round item
+	base, _ := model.RoundKey(item) // CheckDryPass refused an item that is no round item
 
 	round, err := e.ledger.BeginRound(e.ctx, base, buildVersion(e.version), stepListOf(e.version))
 	if err != nil {
@@ -73,7 +73,7 @@ func (e *Engine) seedPass(item string, number int) (string, error) {
 	return id, e.ledger.SetPass(e.ctx, ledger.Pass{Base: base, Round: round, Number: number, Run: id, State: ledger.PassState(runRunning)})
 }
 
-// passID names pass n of round k of a base: round-<base>-r<k>-p<n>, the id of an item run of the round item. A second start of the same pass joins the first.
+// passID names pass n of round k of a round key: round-<key>-r<k>-p<n>, the id of an item run of the round item. A second start of the same pass joins the first.
 func passID(base string, round, pass int) string {
 	return passPrefix + base + attemptMarker + strconv.Itoa(round) + passMarker + strconv.Itoa(pass)
 }
@@ -91,7 +91,7 @@ func passOfRun(id string) (round, pass int, isPass bool) {
 	return round, pass, roundErr == nil && passErr == nil
 }
 
-// passOfBase reports whether the id is the id of a pass of the base, and not of a base whose name starts with it.
+// passOfBase reports whether the id is the id of a pass of the round key, and not of a key whose name starts with it.
 func passOfBase(base, id string) bool {
 	round, pass, isPass := passOfRun(id)
 
@@ -107,11 +107,11 @@ type passRead struct {
 	Runs    []spawnedRun   `json:"runs"`
 }
 
-// roundBase returns the base of the round item of the run, or errNotARound with the name of the builtin.
+// roundBase returns the round key of the round item or stream item of the run, or errNotARound with the name of the builtin.
 func (s *script) roundBase(builtin string) (string, error) {
-	base, isRound := model.RoundBase(s.in.Item)
+	base, isRound := model.RoundKey(s.in.Item)
 	if !isRound {
-		return "", fmt.Errorf("%w: %s runs in a round item, and %s is none. Call it in the run of round/<base>", errNotARound, builtin, s.in.Item)
+		return "", fmt.Errorf("%w: %s runs in a round item, and %s is none. Call it in the run of round/<base>, or of stream/<name>/<base> in a project with streams", errNotARound, builtin, s.in.Item)
 	}
 
 	return base, nil
@@ -257,7 +257,7 @@ func (s *script) recordNext(base, label string, carried ledger.Carried) (string,
 	return countedStep(s, nextPassKind, label, func(c context.Context) (string, error) { return s.e.queuePass(c, base, slot, carried) })
 }
 
-// nextBase returns the base of the round of the run, and refuses a run that is no round item run or that asked for a next pass already.
+// nextBase returns the round key of the run, and refuses a run that is no round item run or that asked for a next pass already.
 func (s *script) nextBase() (string, error) {
 	base, err := s.roundBase(nextPassKind)
 	if err != nil {
@@ -347,7 +347,7 @@ func (e *Engine) endPass(ctx dbos.Context, in ItemInput, next string, ran *HostR
 
 // chainPass marks pass number of the round done when the run is a pass, then starts the pass next as an item run under its fixed id, which DBOS keeps to one run; a dry engine starts none.
 func (e *Engine) chainPass(ctx context.Context, in ItemInput, round, number int, next string) error {
-	base, _ := model.RoundBase(in.Item) // only the run of a round item reaches next_pass
+	base, _ := model.RoundKey(in.Item) // only the run of a round item reaches next_pass
 
 	if number > 0 {
 		if err := e.ledger.SetPassState(ctx, base, round, number, ledger.PassState(runDone)); err != nil {

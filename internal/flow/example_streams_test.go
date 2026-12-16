@@ -371,3 +371,61 @@ func TestSettings_AWaiverThatLetsTheMergersReviewPassOnAnotherStreamIsPublished(
 
 	assert.Equal(t, "True|one account", publishedWaiverOf(t, vars, `settings(facts(), "land")`))
 }
+
+func TestStreams_AStreamItemIsRefusedWithoutStreamsAndARoundItemWithThem(t *testing.T) {
+	t.Parallel()
+
+	const call = "settings(facts(), _round_stream(item, facts()))"
+
+	for _, test := range []struct {
+		name  string
+		round map[string]any
+		item  string
+		want  string
+	}{
+		{"a round item in a project with streams", streamsRound(nil), "round/integration/s1", "REFUSE: vars.round.streams is set, so start each stream as stream/<name>/integration/s1: run beehest round continue integration/s1 --stream <name>."},
+		{"a stream item in a project with no streams", roundSettings(), "stream/land/integration/s1", "REFUSE: vars.round.streams is not set, so start the round as round/integration/s1, not stream/land/integration/s1."},
+		{"a stream that the project does not have", streamsRound(nil), "stream/nope/integration/s1", `REFUSE: stream "nope" is not in vars.round.streams. The streams are: build, land.`},
+	} {
+		shown, err := shownOfItem(t, roundVars(test.round), call, test.item)
+		require.Error(t, err, "%s: settings returned %s", test.name, shown)
+		assert.Contains(t, err.Error(), test.want, test.name)
+	}
+}
+
+func TestStreams_TheRoundEntryRefusesAnItemOfTheOtherKindBeforeItAsksForAPass(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		name  string
+		round map[string]any
+		item  string
+		want  string
+	}{
+		{"a round item in a project with streams", streamsRound(nil), "round/integration/s1", "so start each stream as stream/<name>/integration/s1"},
+		{"a stream item in a project with no streams", roundSettings(), "stream/land/integration/s1", "so start the round as round/integration/s1, not stream/land/integration/s1"},
+	} {
+		shown, err := shownOfItem(t, roundVars(test.round), "round(item)", test.item)
+		require.Error(t, err, "%s: round returned %s", test.name, shown)
+		assert.Contains(t, err.Error(), test.want, test.name)
+	}
+}
+
+func TestStreams_AStreamItemTakesTheSettingsOfItsStreamAndARoundItemTheOnesOfTheRound(t *testing.T) {
+	t.Parallel()
+
+	shown, err := shownOfItem(t, roundVars(streamsRound(nil)), `str(settings(facts(), _round_stream(item, facts()))["lane_cap"]) + "|"`, "stream/build/integration/s1")
+	require.NoError(t, err)
+	assert.Equal(t, "5", laneCapOf(shown), "the lane cap of the stream build, not the 4 of the round")
+
+	shown, err = shownOfItem(t, roundVars(roundSettings()), `str(settings(facts(), _round_stream(item, facts()))["lane_cap"]) + "|"`, "round/integration/s1")
+	require.NoError(t, err)
+	assert.Equal(t, "4", laneCapOf(shown))
+}
+
+// laneCapOf is the lane cap that the call of the test prints before a bar, without the quotes of its repr: the run adds a line of its own after the shown value.
+func laneCapOf(shown string) string {
+	before, _, _ := strings.Cut(shown, "|")
+
+	return strings.Trim(before, `"`)
+}

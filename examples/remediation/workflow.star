@@ -1656,12 +1656,24 @@ def round(item):
     round_pass reads the number of the pass and the state that the pass before it carried. The run of the round item is pass 0: it records the base reds, derives the gate list and asks for pass 1. A pass of a number above 0 is round_work.
     `beehest round continue <base>` is a new run of the round item, so it is a new pass 0. It sets `acked` to `seen` and clears the held reason, as the answer of the owner did when the round waited in the run."""
     project = facts()
-    round_settings = settings(project)
+    round_settings = settings(project, _round_stream(item, project))
     p = round_pass(name = "round-pass")
     if p.number == 0:
         return round_start(project, round_settings, p)
 
     return round_work(item, project, round_settings, p)
+
+def _round_stream(item, project):
+    """Returns the stream of the round item: item.stream for stream/<name>/<base>, empty for round/<base>. A project with streams refuses round/<base>, and a project with none refuses stream/<name>/<base>: one project, one base, one run chain for each stream."""
+    block = project.vars.get("round")
+    streams = block.get("streams") if type(block) == "dict" else None
+    if not streams and item.stream != "":
+        fail("REFUSE: vars.round.streams is not set, so start the round as round/%s, not %s. Remove --stream, or write vars.round.streams." % (item.id.split("/", 2)[2], item.id))
+
+    if streams and item.stream == "":
+        fail("REFUSE: vars.round.streams is set, so start each stream as stream/<name>/%s: run beehest round continue %s --stream <name>." % (item.id[len("round/"):], item.id[len("round/"):]))
+
+    return item.stream
 
 def round_start(project, round_settings, p):
     """Pass 0, the run of the round item. It starts no sync and no item. When vars.round.next_base is set and the integration pull request is merged, it cuts the next round and asks for no pass. Else it records the base reds, derives the gate list and asks for pass 1 with the state that the last pass of the round carried.

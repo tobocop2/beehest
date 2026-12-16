@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
@@ -190,7 +191,8 @@ func (s *script) checkBase(base string) error {
 		return nil
 	}
 
-	return fmt.Errorf("the round item %s has the base %s, and the base given to spawn is %s. Start the round with the item round/%s, or change the round base setting to %s", s.in.Item, round, base, base, round)
+	// The item is its kind and its base, so the item of the other base keeps the kind and the stream.
+	return fmt.Errorf("the round item %s has the base %s, and the base given to spawn is %s. Start the round with the item %s%s, or change the round base setting to %s", s.in.Item, round, base, strings.TrimSuffix(s.in.Item, round), base, round)
 }
 
 // childBase is the base that the worktree of each child is cut at, and the workflow passes the same text to the gate of the child: the base of the call, else the base of the round item, else none.

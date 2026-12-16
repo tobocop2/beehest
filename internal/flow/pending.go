@@ -243,7 +243,7 @@ func (e *Engine) markState(id, item string) (state markRun, err error) {
 func newerThan(id, item string, rows []dbos.WorkflowStatus) func(dbos.WorkflowStatus) bool {
 	prefix := runPrefix + item + attemptMarker
 	own, _ := attemptOf(id, prefix)
-	base, _ := model.RoundBase(item)
+	base, _ := model.RoundKey(item)
 	started := startOf(rows, id)
 	_, _, isPass := passOfRun(id)
 
@@ -260,7 +260,7 @@ func newerThan(id, item string, rows []dbos.WorkflowStatus) func(dbos.WorkflowSt
 // runPrefixes lists the prefixes of the run ids of an item: its attempts, and the passes of a round item.
 func runPrefixes(item string) []string {
 	prefixes := []string{runPrefix + item + attemptMarker}
-	if base, isRound := model.RoundBase(item); isRound {
+	if base, isRound := model.RoundKey(item); isRound {
 		prefixes = append(prefixes, passPrefix+base+attemptMarker)
 	}
 

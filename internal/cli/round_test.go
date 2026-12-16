@@ -3,6 +3,7 @@ package cli_test
 import (
 	"bytes"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -35,6 +36,21 @@ func TestRound_TheGroupAndEachCommandShowTheirHelp(t *testing.T) {
 		require.Equal(t, 0, code, stderr)
 		assert.Contains(t, stdout, "beehest round", "the help of %v", args)
 	}
+}
+
+func TestRound_EachCommandThatTakesABaseHasTheStreamFlagAndTheCheckHelpNamesTheStreamItem(t *testing.T) {
+	t.Parallel()
+
+	for _, command := range []string{"continue", "restart", "close"} {
+		code, stdout, stderr := newRig(t).bare(t, "round", command, "--help")
+		require.Equal(t, 0, code, stderr)
+		assert.Contains(t, stdout, "--stream string", command)
+		assert.Contains(t, strings.Join(strings.Fields(stdout), " "), "With --stream <name>", "the long help of "+command+" says what the flag does")
+	}
+
+	code, stdout, stderr := newRig(t).bare(t, "check", "workflow", "--help")
+	require.Equal(t, 0, code, stderr)
+	assert.Contains(t, strings.Join(strings.Fields(stdout), " "), "stream/<name>/<base> in a project with streams")
 }
 
 func TestRound_ACommandThatTheGroupDoesNotHaveIsRefusedAsUnknown(t *testing.T) {
@@ -211,4 +227,69 @@ func TestRound_ABuildWithNoEngineHasCloseAndNoContinue(t *testing.T) {
 	code = cli.Execute(t.Context(), []string{"round", "close", "--help"}, info, rig.env, &stdout, &stderr)
 	require.Equal(t, 0, code, stderr.String())
 	assert.Contains(t, stdout.String(), "beehest round close")
+}
+
+func TestRoundClose_AStreamClosesTheRoundOfThatStreamOfTheBase(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	rig.steering.round = 3
+
+	code, stdout, stderr := rig.execute(t.Context(), "round", "close", roundTestBase, "--stream", "land")
+	require.Equal(t, 0, code, stderr)
+	assert.Equal(t, "Round 3 of base integration/r2 (stream land) is closed.\n", stdout)
+	assert.Equal(t, []string{"close-round land:" + roundTestBase}, rig.steering.calls)
+}
+
+func TestRoundClose_AStreamWithNoOpenRoundIsRefusedAndNamesTheStreamCommand(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	rig.steering.roundErr = noOpenRound()
+
+	code, _, stderr := rig.execute(t.Context(), "round", "close", roundTestBase, "--stream", "land")
+	assert.Equal(t, 1, code)
+	assert.Contains(t, stderr, "Start a round with beehest round continue integration/r2 --stream land --workflow <file>")
+}
+
+func TestRoundContinue_AStreamRunsTheStreamItemOfTheBase(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	rig.steering.round = 1
+	rig.steering.openRun = true
+	rig.steering.pinned = rig.file
+
+	code, stdout, stderr := rig.execute(t.Context(), "round", "continue", roundTestBase, "--stream", "land")
+	require.Equal(t, 0, code, stderr)
+	assert.Equal(t, "item stream/land/integration/r2 continues its open run with its pinned file "+rig.file+"\nitem stream/land/integration/r2 finished\n", stdout)
+	assert.Equal(t, []string{"stream/land/integration/r2@p"}, rig.runner.items)
+	assert.Equal(t, "open-round land:"+roundTestBase, rig.steering.calls[0], "the command reads the round of the stream")
+}
+
+func TestRoundRestart_AStreamRestartsTheRoundOfThatStream(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	rig.steering.round = 1
+
+	code, stdout, stderr := rig.execute(t.Context(), "round", "restart", roundTestBase, "p", "--stream", "build", "--workflow", rig.file)
+	require.Equal(t, 0, code, stderr)
+	assert.Equal(t, "item stream/build/integration/r2 finished\n", stdout)
+	assert.Equal(t, []string{"stream/build/integration/r2@p"}, rig.runner.items)
+	assert.Equal(t, "restart-round build:"+roundTestBase, rig.steering.calls[0])
+}
+
+func TestRoundCommands_AStreamThatIsNoStreamNameIsRefusedAndTouchesNothing(t *testing.T) {
+	t.Parallel()
+
+	for _, command := range []string{"close", "continue", "restart"} {
+		rig := newRig(t)
+
+		code, _, stderr := rig.execute(t.Context(), "round", command, roundTestBase, "--stream", "a/b")
+		assert.Equal(t, 1, code, command)
+		assert.Contains(t, stderr, `"a/b" is not a stream name`, command)
+		assert.Empty(t, rig.steering.calls, command)
+		assert.Empty(t, rig.runner.items, command)
+	}
 }
