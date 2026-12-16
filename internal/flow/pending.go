@@ -2,7 +2,6 @@ package flow
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -36,24 +35,24 @@ func (m cancelMark) attempt(id string) *attempt {
 
 // cancelMarkOf decodes the cancel attribute of a row. A row with no mark, or a cleared one, returns false.
 func cancelMarkOf(row dbos.WorkflowStatus) (cancelMark, bool, error) {
-	raw, set := row.Attributes[cancelAttribute]
-	if !set || raw == nil {
-		return cancelMark{}, false, nil
-	}
-
 	var mark cancelMark
 
-	text, marshalErr := json.Marshal(raw)
-	if err := errors.Join(marshalErr, json.Unmarshal(text, &mark)); err != nil {
+	set, err := decodeAttribute(row, cancelAttribute, &mark)
+	if err != nil {
 		return cancelMark{}, false, fmt.Errorf("read the cancel mark of run %s: %w", row.ID, err)
 	}
 
-	return mark, true, nil
+	return mark, set, nil
 }
 
-// markCancel sets the cancel mark of a run. The attribute update is one write on the row of the run, so it works on a run that is open, canceled or ended.
-func markCancel(client dbos.Client, id string, mark cancelMark) error {
-	if err := dbos.SetWorkflowAttributes(client, id, map[string]any{cancelAttribute: mark}, dbos.WithMergeAttributes()); err != nil {
+// markCancel sets the cancel mark of a run, and the closed mark when one is given. The attribute update is one write on the row of the run, so it works on a run that is open, canceled or ended.
+func markCancel(client dbos.Client, id string, mark cancelMark, closed ...closedMark) error {
+	attributes := map[string]any{cancelAttribute: mark}
+	for _, ended := range closed {
+		attributes[closedAttribute] = ended
+	}
+
+	if err := dbos.SetWorkflowAttributes(client, id, attributes, dbos.WithMergeAttributes()); err != nil {
 		return fmt.Errorf("mark the cancel of run %s: %w", id, err)
 	}
 
@@ -101,14 +100,31 @@ func marksOf(rows []dbos.WorkflowStatus, logger *slog.Logger) map[string]cancelM
 	return marks
 }
 
-// pendingCancels reads the cancel mark of every run that has one of the statuses, by run id. The store cannot filter runs by attribute on SQLite, so it lists by status.
+// pendingCancels reads the cancel mark of every run that has one of the statuses, or that a cancel ended after it failed, by run id. The store cannot filter runs by attribute on SQLite, so it lists by status.
+// The store holds a run that a cancel ended as failed, so one query on the run table finds the failed runs that hold a closed mark, and the read lists them by id and keeps those that read as canceled.
+// On SQLite the plan of that query is a scan of the run table, so its cost grows with the runs of the store, closed or not.
 func (e *Engine) pendingCancels(statuses ...dbos.WorkflowStatusType) (map[string]cancelMark, error) {
 	rows, err := e.store().List(dbos.WithFilterStatus(statuses...))
 	if err != nil {
 		return nil, fmt.Errorf("read the cancel marks: %w", err)
 	}
 
-	return marksOf(rows, e.logger), nil
+	closed, err := e.closedRuns()
+	if err != nil {
+		return nil, fmt.Errorf("read the cancel marks: %w", err)
+	}
+
+	return marksOf(withoutFailed(append(rows, closed...)), e.logger), nil
+}
+
+// closedRuns lists the failed runs that hold a closed mark, as the view reads them.
+func (e *Engine) closedRuns() ([]dbos.WorkflowStatus, error) {
+	ids, err := e.places.closedIDs(e.ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return listByIDs(e.store().List, ids, closedBatch)
 }
 
 // forgetRun removes the token file of a run that the store deleted. Its cancel mark went with the row. A missing file is not an error.
@@ -146,7 +162,8 @@ func (e *Engine) forgetAttempt(id, owner string) {
 
 // markRunCancel sets the cancel mark of a run with the token of the claim that the run holds now. A run that recorded no claim gets a mark with no token.
 // It reads the token and sets the mark under the owners lock, so a give-back that compares a mark and clears it never clears this one.
-func markRunCancel(client dbos.Client, dir, id string, in ItemInput) (cancelMark, error) {
+// A failed run that the cancel ends also gets its closed mark in the same write.
+func markRunCancel(client dbos.Client, dir, id string, in ItemInput, closed ...closedMark) (cancelMark, error) {
 	mark := cancelMark{ItemInput: in}
 
 	err := underOwners(dir, func() error {
@@ -157,7 +174,7 @@ func markRunCancel(client dbos.Client, dir, id string, in ItemInput) (cancelMark
 
 		mark.Owner = owner
 
-		return markCancel(client, id, mark)
+		return markCancel(client, id, mark, closed...)
 	})
 
 	return mark, err

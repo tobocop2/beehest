@@ -260,7 +260,7 @@ func TestFreeLogin_ALoginThatOnlyAQueuedRunHoldsIsBusy(t *testing.T) {
 	// The one slot of the items queue is taken, so the run of item 22 waits ENQUEUED. No phase and no other run holds its login.
 	enqueue("22", "bob")
 
-	busy, err := engine.busyLogins(nil)
+	busy, err := engine.busyLogins(t.Context(), nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"alice", "bob"}, busy, "a run that waits in the items queue holds its login")
@@ -297,7 +297,7 @@ func TestFreeLogin_PerLoginTwoKeepsALoginFreeWhileItHoldsOneRun(t *testing.T) {
 	require.NoError(t, err)
 	receive(t, started)
 
-	busy, err := engine.busyLogins(nil)
+	busy, err := engine.busyLogins(t.Context(), nil)
 
 	require.NoError(t, err)
 	assert.Empty(t, busy, "alice holds one agent and per_login allows two, so the pick may choose her again")

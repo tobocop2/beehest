@@ -27,7 +27,7 @@
 
           # The hash of the vendored modules, the DBOS fork from the go.mod replace directive included.
           # Run "nix build" after a change to go.mod or go.sum: Nix prints the new hash in its "got:" line.
-          vendorHash = "sha256-Txgqc+i0hubJZA+aPbfzccupq4sLy5aZtEZuainghTA=";
+          vendorHash = "sha256-Ir3loXp0JG+9NhkyHWf/rMst9rg4LR/Shqcc9sVjJKw=";
 
           subPackages = [ "cmd/beehest" ];
           ldflags = [

@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -29,13 +30,13 @@ type recordedTake struct {
 func (r recordedTake) holds(pr int) bool { return r.Code == 0 && r.PR == pr }
 
 // takeHeld refuses a take of a pull request that another open run of the project holds, and refuses when the open runs cannot be read.
-func (w runWrites) takeHeld(project string, req TakeRequest) (takeover.Result, bool) {
+func (w runWrites) takeHeld(ctx context.Context, project string, req TakeRequest) (takeover.Result, bool) {
 	nothing := "Nothing posted."
 	if req.Request.Mode == takeover.ModeTake {
 		nothing = "Nothing assigned."
 	}
 
-	records, err := openTakes(w.e.store(), project, req.Request.PR)
+	records, err := openTakes(ctx, w.e.store(), project, req.Request.PR)
 	if err != nil {
 		return takeover.Result{Code: takeover.CodeGuard, Lines: []string{fmt.Sprintf("REFUSE: cannot read the open runs: %v. %s", err, nothing)}}, true
 	}
@@ -66,8 +67,8 @@ func holderOf(self string, records []takeRecord) (takeRecord, bool) {
 }
 
 // openTakes lists, for each open run of the project, its oldest take of the pull request with the code 0. A run with none is left out.
-func openTakes(view storeView, project string, pr int) ([]takeRecord, error) {
-	open, err := view.Open("", dbos.WithFilterName(itemName), dbos.WithFilterLoadInput(true))
+func openTakes(ctx context.Context, view storeView, project string, pr int) ([]takeRecord, error) {
+	open, err := view.Open(ctx, "", dbos.WithFilterName(itemName), dbos.WithFilterLoadInput(true))
 	if err != nil {
 		return nil, fmt.Errorf("list the open runs: %w", err)
 	}

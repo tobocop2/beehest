@@ -337,13 +337,14 @@ func (e *Engine) canceledRows(local []*attempt) (map[string]bool, error) {
 		ids = append(ids, a.id)
 	}
 
-	rows, err := e.store().List(dbos.WithFilterStatus(dbos.WorkflowStatusCancelled), dbos.WithFilterWorkflowIDs(ids...))
+	// The store holds a run that a cancel ended after it failed as failed, so the read asks for the failed runs too and keeps those that read as canceled.
+	rows, err := e.store().List(dbos.WithFilterStatus(dbos.WorkflowStatusCancelled, dbos.WorkflowStatusError), dbos.WithFilterWorkflowIDs(ids...))
 	if err != nil {
 		return nil, err
 	}
 
 	marked := make(map[string]bool, len(rows))
-	for _, row := range rows {
+	for _, row := range withoutFailed(rows) {
 		marked[row.ID] = true
 	}
 

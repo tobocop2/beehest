@@ -218,6 +218,8 @@ type Engine struct {
 	// database is where the state lives, and releaseDatabase gives up the lock that this engine holds on a Postgres database. On SQLite the release does nothing.
 	database        config.Database
 	releaseDatabase func() error
+	// places is the open handle for the raw reads of the store. Shutdown closes it.
+	places *placeStore
 	// walksOneRun is true for the engine of a dry run: the end of a round run records the pass that next_pass asked for and starts no run of it.
 	walksOneRun bool
 	// queue is the agents queue: the steps of the kind implement.
@@ -452,6 +454,7 @@ func (e *Engine) open(ctx context.Context, opts Options, state store) error {
 	}
 
 	e.ctx, e.ledger, e.releaseDatabase = flowCtx, held, release
+	e.places = newPlaceStore(opts.Database, state.dir)
 
 	return nil
 }
@@ -625,7 +628,7 @@ func (e *Engine) sayResumedOff() error {
 		return nil
 	}
 
-	open, err := e.store().Open("", dbos.WithFilterName(itemName), dbos.WithFilterLoadInput(true))
+	open, err := e.store().Open(context.Background(), "", dbos.WithFilterName(itemName), dbos.WithFilterLoadInput(true))
 	if err != nil {
 		return fmt.Errorf("list the open runs: %w", err)
 	}
@@ -935,7 +938,7 @@ func (e *Engine) Logger() *slog.Logger { return e.logger }
 func (e *Engine) asClient() *Client {
 	give := ReleaseDeps{Lifecycle: e.deps.Lifecycle, Beats: e.deps.Beats, Trees: e.deps.Trees, Clock: e.deps.Clock, Repository: e.deps.Repository, Merge: e.deps.Merge}
 
-	return &Client{registry: e.registry, checker: e.checker, flow: e.ctx, version: e.version, dir: e.dir, give: give, logger: e.logger, redact: e.redact}
+	return &Client{registry: e.registry, checker: e.checker, flow: e.ctx, version: e.version, dir: e.dir, places: e.places, give: give, logger: e.logger, redact: e.redact}
 }
 
 // resumedByLaunch reports whether the Launch of this engine resumed the run and the run ended since.
@@ -974,7 +977,7 @@ func (e *Engine) start(in ItemInput, attempt int) (dbos.WorkflowHandle[ItemResul
 // The pick prefers a login that has no agent step running or queued. taken lists the logins that the caller picked for earlier runs that it has not started yet.
 // overCap lets the pick take a runner that is over a cap.
 func (e *Engine) pickLogin(ctx context.Context, in ItemInput, overCap bool, taken ...string) (string, error) {
-	busy, err := e.busyLogins(taken)
+	busy, err := e.busyLogins(ctx, taken)
 	if err != nil {
 		return "", fmt.Errorf("read the busy logins for item %s: %w", in.Item, err)
 	}
@@ -995,8 +998,8 @@ func (e *Engine) pickLogin(ctx context.Context, in ItemInput, overCap bool, take
 // An agent step is an open phase, which has the login as its partition key on the agents queue. A run that a spawn or the queue started holds its login from its start,
 // because its agent step is not queued yet while the run waits in a slot or does other steps. A run that `beehest run` started holds none, so the loop parent needs no login of its own.
 // The engine registers only the run and the phase, so one listing of the open workflows, filtered to those two names, reads both.
-func (e *Engine) busyLogins(taken []string) ([]string, error) {
-	open, err := e.store().Open("", dbos.WithFilterName(itemName, phaseName), dbos.WithFilterLoadInput(true))
+func (e *Engine) busyLogins(ctx context.Context, taken []string) ([]string, error) {
+	open, err := e.store().Open(ctx, "", dbos.WithFilterName(itemName, phaseName), dbos.WithFilterLoadInput(true))
 	if err != nil {
 		return nil, fmt.Errorf("list the open workflows: %w", err)
 	}
@@ -1111,7 +1114,7 @@ func (e *Engine) shutdown(ctx context.Context) error {
 	e.callers.Wait()
 	e.holds.clear()
 
-	return errors.Join(killed, waited, e.ledger.Close(), e.releaseDatabase(), e.log.Close(), removeEngineFiles(e.dir), e.lock.Unlock())
+	return errors.Join(killed, waited, e.ledger.Close(), e.places.Close(), e.releaseDatabase(), e.log.Close(), removeEngineFiles(e.dir), e.lock.Unlock())
 }
 
 // killAgents stops the scope and kills the group of each recorded agent. A scope that cannot stop is logged.

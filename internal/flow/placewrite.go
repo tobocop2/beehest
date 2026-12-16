@@ -38,12 +38,12 @@ func workflowTable(database config.Database) string {
 
 // openPlaceStore opens the handle that writes the places. On Postgres it is a handle on the pool that every store of the database shares, and closing it leaves the pool open.
 // On SQLite it is the file of the workflow library in the state folder.
-func openPlaceStore(database config.Database, dir string) (*sql.DB, error) {
+func openPlaceStore(ctx context.Context, database config.Database, dir string) (*sql.DB, error) {
 	if !database.Postgres() {
 		return sql.Open("sqlite", filepath.Join(dir, databaseFile)+"?_pragma=busy_timeout(30000)")
 	}
 
-	pool, err := database.Pool(context.Background())
+	pool, err := database.Pool(ctx)
 	if err != nil {
 		return nil, unreached(database, err)
 	}
@@ -64,7 +64,7 @@ type placeWrite struct {
 func writePlaces(database config.Database, dir string, manual bool, places map[string]placeWrite) (bool, error) {
 	moved := false
 
-	db, err := openPlaceStore(database, dir)
+	db, err := openPlaceStore(context.Background(), database, dir)
 	if err == nil {
 		defer db.Close()
 

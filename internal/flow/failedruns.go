@@ -102,7 +102,8 @@ func (c *Client) failedRows() ([]dbos.WorkflowStatus, error) {
 		return nil, fmt.Errorf("list the failed runs: %w", err)
 	}
 
-	return rows, nil
+	// A failed run that a cancel ended reads as canceled, and a resume does not list it.
+	return slices.DeleteFunc(rows, func(row dbos.WorkflowStatus) bool { return row.Status == dbos.WorkflowStatusCancelled }), nil
 }
 
 // pickAll returns the runs of the failed rows that the filter picks, in the order of the rows, and the rows in the range whose input cannot be read.

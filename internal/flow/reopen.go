@@ -342,11 +342,11 @@ func (c *Client) reopenAgain(row dbos.WorkflowStatus, queue string, opts ...dbos
 		return c.reopen(row.ID, append([]dbos.RewindWorkflowOption{dbos.WithRewindQueue(queue)}, opts...)...)
 	}
 
-	return c.resumeCanceled(row.ID, dbos.WithResumeQueue(queue))
+	return c.resumeCanceled(row.ID, queue)
 }
 
-// resumeCanceled resumes a canceled run. A run that lost a lease goes back to its take by a rewind instead: a plain resume would run its next step with no lease.
-func (c *Client) resumeCanceled(id string, opts ...dbos.ResumeWorkflowOption) error {
+// resumeCanceled resumes a canceled run, on queue, or on the internal queue of DBOS when queue is empty. A run that lost a lease goes back to its take by a rewind instead: a plain resume would run its next step with no lease.
+func (c *Client) resumeCanceled(id, queue string) error {
 	cut, err := c.leaseCut(id)
 	if err != nil {
 		return err
@@ -356,7 +356,59 @@ func (c *Client) resumeCanceled(id string, opts ...dbos.ResumeWorkflowOption) er
 		return c.reopen(id)
 	}
 
-	_, err = dbos.ResumeWorkflow[ItemResult](c.flow, id, opts...)
+	closed, err := c.holdsClosedMark(id)
+	if err != nil {
+		return err
+	}
+
+	if closed {
+		return c.replayClosed(id, queue)
+	}
+
+	return c.resumeOnQueue(id, queue)
+}
+
+// resumeOnQueue resumes a canceled run on queue, or on the internal queue of DBOS when queue is empty.
+func (c *Client) resumeOnQueue(id, queue string) error {
+	var opts []dbos.ResumeWorkflowOption
+	if queue != "" {
+		opts = append(opts, dbos.WithResumeQueue(queue))
+	}
+
+	_, err := dbos.ResumeWorkflow[ItemResult](c.flow, id, opts...)
+
+	return err
+}
+
+// holdsClosedMark reports whether the run holds the closed mark that its cancel wrote.
+func (c *Client) holdsClosedMark(id string) (bool, error) {
+	row, err := c.row(id)
+	if err != nil {
+		return false, err
+	}
+
+	return hasClosedMark(row), nil
+}
+
+// replayClosed puts a closed run back to work. The store holds it as failed and DBOS resumes only a canceled run, so it is rewound past its last recorded step: it replays its history as the resume of a canceled run does.
+// The run goes to queue, or to the internal queue of DBOS when queue is empty, as that resume does. The rewind names no queue of the kind of the run.
+func (c *Client) replayClosed(id, queue string) error {
+	steps, err := dbos.GetWorkflowSteps(c.flow, id)
+	if err != nil {
+		return fmt.Errorf("read the steps of %s: %w", id, err)
+	}
+
+	next := 0
+	for _, step := range steps {
+		next = max(next, step.StepID+1)
+	}
+
+	opts := []dbos.RewindWorkflowOption{dbos.WithRewindStartStep(uint(next)), dbos.WithRewindKeepMessages()}
+	if queue != "" {
+		opts = append(opts, dbos.WithRewindQueue(queue))
+	}
+
+	_, err = dbos.RewindWorkflow[any](c.flow, id, opts...)
 
 	return err
 }
@@ -541,7 +593,7 @@ func phaseRewindTarget(row dbos.WorkflowStatus) (queue, partition string, err er
 // errNoRow is returned when a workflow the store listed is gone.
 var errNoRow = errors.New("the workflow is not in the store")
 
-// row reads one workflow with its input, as the store holds it: a reopen needs the true state of the run, whether a mover marked it or not.
+// row reads one workflow with its input, as the store holds it, except that a failed run that a cancel ended reads as canceled: a reopen needs the true state of the run, whether a mover marked it or not.
 func (c *Client) row(id string) (dbos.WorkflowStatus, error) {
 	rows, err := c.store().Exact(dbos.WithFilterWorkflowIDs(id), dbos.WithFilterLoadInput(true))
 	if err != nil {
@@ -552,5 +604,5 @@ func (c *Client) row(id string) (dbos.WorkflowStatus, error) {
 		return dbos.WorkflowStatus{}, fmt.Errorf("%w: %s", errNoRow, id)
 	}
 
-	return rows[0], nil
+	return closedRead(rows[0]), nil
 }

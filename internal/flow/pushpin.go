@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -28,8 +29,8 @@ type mergePin struct {
 
 // pinAgainst returns a pin that a pending merge holds on branch at a head other than head. A zero pin means that no pending merge forbids the push.
 // A merge is pending from the intent step of a member to the tip step of its call, in a run that the store still lists as open.
-func pinAgainst(v storeView, branch, head string) (mergePin, error) {
-	runs, err := v.Open("", dbos.WithFilterName(itemName))
+func pinAgainst(ctx context.Context, v storeView, branch, head string) (mergePin, error) {
+	runs, err := v.Open(ctx, "", dbos.WithFilterName(itemName))
 	if err != nil {
 		return mergePin{}, fmt.Errorf("list the open runs: %w", err)
 	}
@@ -124,8 +125,8 @@ func withoutCall(pins []mergePin, call string) []mergePin {
 }
 
 // mayPush refuses a push of head to branch while a pending merge pins another head on it. The pin ends with the merge call, so the text says to wait.
-func (w runWrites) mayPush(branch, head string) error {
-	pin, err := pinAgainst(w.e.store(), branch, head)
+func (w runWrites) mayPush(ctx context.Context, branch, head string) error {
+	pin, err := pinAgainst(ctx, w.e.store(), branch, head)
 	if err != nil {
 		return err
 	}

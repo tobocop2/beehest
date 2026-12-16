@@ -109,6 +109,7 @@ type Client struct {
 	give          ReleaseDeps
 	logger        *slog.Logger
 	log           io.Closer
+	places        *placeStore
 	// progress is Options.Progress: a cancel of a canceled run writes there the runs it stopped.
 	progress io.Writer
 	// redact is the one redactor of the client: the log and the messages that send puts on an inbox pass it.
@@ -128,7 +129,7 @@ func OpenClient(ctx context.Context, opts Options, give ReleaseDeps) (*Client, e
 		return nil, err
 	}
 
-	client := &Client{registry: registry, checker: workflow.NewChecker(registry.Table()), version: applicationVersion(opts.Version), maxRunBudget: opts.MaxRunBudget, reviewPoll: opts.ReviewPoll, concurrency: opts.Concurrency, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxConcurrent: opts.MaxConcurrent, dir: state.dir, database: opts.Database, configDigest: opts.ConfigDigest, give: give, log: state.log, progress: opts.Progress, redact: runRedactor(opts.Env)}
+	client := &Client{registry: registry, checker: workflow.NewChecker(registry.Table()), version: applicationVersion(opts.Version), maxRunBudget: opts.MaxRunBudget, reviewPoll: opts.ReviewPoll, concurrency: opts.Concurrency, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxConcurrent: opts.MaxConcurrent, dir: state.dir, database: opts.Database, places: newPlaceStore(opts.Database, state.dir), configDigest: opts.ConfigDigest, give: give, log: state.log, progress: opts.Progress, redact: runRedactor(opts.Env)}
 	if err := client.connect(ctx, state); err != nil {
 		return nil, errors.Join(fmt.Errorf("open the workflow store: %s", opts.Database.Redact(err.Error())), state.log.Close())
 	}
@@ -153,7 +154,7 @@ func (c *Client) connect(ctx context.Context, state store) error {
 
 // Close closes the store and the log. The pool of a Postgres database belongs to the command that parsed the options, and Close leaves it open for the next client or engine of that command.
 func (c *Client) Close() error {
-	return errors.Join(dbos.Shutdown(c.flow, shutdownTimeout), c.log.Close())
+	return errors.Join(dbos.Shutdown(c.flow, shutdownTimeout), c.places.Close(), c.log.Close())
 }
 
 // Status lists every run of every item, oldest first.
@@ -530,7 +531,7 @@ func (c *Client) reopenRun(last run) error {
 		return err
 	}
 
-	return c.resumeCanceled(last.Status.ID)
+	return c.resumeCanceled(last.Status.ID, "")
 }
 
 // takeClaim takes a fresh claim on the item of a run and saves its token for the run. The run reads that token in place of the recorded one.
@@ -678,9 +679,9 @@ func (c *Client) cancelHeld(ctx context.Context, item string, last run) error {
 	return errors.Join(c.releaseUnowned(ctx, mark.attempt(last.Status.ID)), c.sayStopped(last, stopped))
 }
 
-// cancelTree cancels a run, its children and a failed run. The store walks the tree, a canceled run included, so a second call reaches the children that a first one left open.
+// cancelTree cancels a run and its children. A failed run stays failed in the store: its closed mark ends it. The store walks the tree, a canceled run included, so a second call reaches the children that a first one left open.
 func (c *Client) cancelTree(id string) error {
-	return dbos.CancelWorkflow(c.flow, id, dbos.WithCancelChildren(), dbos.WithCancelFailed())
+	return dbos.CancelWorkflow(c.flow, id, dbos.WithCancelChildren())
 }
 
 // tellParent sends the end notice of a canceled run to the run that spawned it, so a first_of of the parent wakes at once: a canceled run sends no notice of its own.
@@ -770,14 +771,25 @@ func (c *Client) underProbe(f func() error) error {
 	return errors.Join(f(), probe.Unlock())
 }
 
-// markCancel sets the cancel mark of a run and returns what it holds.
+// markCancel sets the cancel mark of a run and returns what it holds. A run that failed gets its closed mark in the same write: the store keeps it failed, and the mark is what makes it read as canceled.
 func (c *Client) markCancel(item string, last run) (cancelMark, error) {
 	project, err := last.project()
 	if err != nil {
 		return cancelMark{}, err
 	}
 
-	return markRunCancel(c.flow, c.dir, last.Status.ID, ItemInput{Item: item, Project: project})
+	var closed []closedMark
+
+	if last.Status.Status == dbos.WorkflowStatusError {
+		ended, err := closedMarkFor(last.Status)
+		if err != nil {
+			return cancelMark{}, err
+		}
+
+		closed = append(closed, ended)
+	}
+
+	return markRunCancel(c.flow, c.dir, last.Status.ID, ItemInput{Item: item, Project: project}, closed...)
 }
 
 // releaseUnowned releases the worktree and the claim of a canceled run, under probe.lock, when it takes the engine lock: no engine runs.

@@ -549,7 +549,7 @@ func TestGateHold_AMoveOfTheItemKeepsAHeldGateHeldAndItsJobCanceled(t *testing.T
 	require.NoError(t, err)
 
 	require.NoError(t, rig.client.markMove([]dbos.WorkflowStatus{parent, gate.row}))
-	require.NoError(t, dbos.CancelWorkflow(rig.client.flow, parent.ID, dbos.WithCancelChildren(), dbos.WithCancelFailed()))
+	require.NoError(t, dbos.CancelWorkflow(rig.client.flow, parent.ID, dbos.WithCancelChildren()))
 	require.NoError(t, rig.client.reopenCanceledPhases(parent.ID))
 
 	moved, ok, err := rig.client.readGate("1")
@@ -890,7 +890,7 @@ func TestGateHold_AMoveWhileTheGateWaitsForTheStopOfItsJobRunsTheJobOnce(t *test
 	require.NoError(t, err)
 
 	require.NoError(t, rig.client.markMove([]dbos.WorkflowStatus{parent, gate.row}))
-	require.NoError(t, dbos.CancelWorkflow(rig.client.flow, parent.ID, dbos.WithCancelChildren(), dbos.WithCancelFailed()))
+	require.NoError(t, dbos.CancelWorkflow(rig.client.flow, parent.ID, dbos.WithCancelChildren()))
 	require.NoError(t, rig.client.reopenCanceledPhases(parent.ID))
 
 	rig.expect(t, "start 1")
