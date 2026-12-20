@@ -63,24 +63,24 @@ The Change column says how the pair differs from the contract that the five piec
 <!-- contract:target -->
 | Builtin | Keyword | Change | Use |
 |---|---|---|---|
-| `agent` | `-` | unchanged | 18: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 16 more |
+| `agent` | `-` | unchanged | 19: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 17 more |
 | `agent` | `allow_paths` | unchanged | 1: `internal/workflow/lib/review_fix.star` |
 | `agent` | `data` | #693: new, a dict that the engine writes to the data file that the prompt names as `data_file` | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/review_fix.star` |
-| `agent` | `edits` | #497: also picks the review queue | 15: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 13 more |
+| `agent` | `edits` | #497: also picks the review queue | 16: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 14 more |
 | `agent` | `idle_timeout` | unchanged | 2: `examples/swarm/workflow.star`, `examples/ticket-pipeline/partition.star` |
-| `agent` | `inputs` | unchanged | 18: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 16 more |
+| `agent` | `inputs` | unchanged | 19: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 17 more |
 | `agent` | `label` | #497: new, a free text for the ledger and the status line | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/review_fix.star` |
 | `agent` | `max_budget_usd` | unchanged | 1: `examples/swarm/workflow.star` |
-| `agent` | `max_context_percent` | #873: new, the share of the context window in percent at which the step stops with the stop `context` | 3: `examples/remediation/workflow.star`, `examples/swarm/workflow.star` and 1 more |
-| `agent` | `model` | unchanged | 17: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 15 more |
-| `agent` | `name` | unchanged | 18: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 16 more |
+| `agent` | `max_context_percent` | #873: new, the share of the context window in percent at which the step stops with the stop `context` | 4: `examples/lanes/workflow.star`, `examples/remediation/workflow.star` and 2 more |
+| `agent` | `model` | unchanged | 18: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 16 more |
+| `agent` | `name` | unchanged | 19: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 17 more |
 | `agent` | `output_tries` | unchanged | 3: `examples/remediation/workflow.star`, `examples/research/workflow.star` and 1 more |
-| `agent` | `outputs` | #439: a dict of JSON Schemas is new | 13: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 11 more |
-| `agent` | `pin` | unchanged | 4: `examples/local/workflow.star`, `examples/opencode-local/workflow.star` and 2 more |
-| `agent` | `prompt` | unchanged | 18: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 16 more |
+| `agent` | `outputs` | #439: a dict of JSON Schemas is new | 14: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 12 more |
+| `agent` | `pin` | unchanged | 5: `examples/lanes/workflow.star`, `examples/local/workflow.star` and 3 more |
+| `agent` | `prompt` | unchanged | 19: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 17 more |
 | `agent` | `resume` | unchanged | 3: `examples/remediation/workflow.star`, `internal/workflow/lib/handoff.star` and 1 more |
 | `agent` | `runner` | unchanged | 3: `examples/opencode-local/workflow.star`, `examples/remediation/workflow.star` and 1 more |
-| `agent` | `sandbox` | unchanged | 12: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 10 more |
+| `agent` | `sandbox` | unchanged | 13: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 11 more |
 | `agent` | `skill` | #787: new, the skill that the agent CLI loads before the first turn of the model | 1: `examples/remediation/workflow.star` |
 | `agent` | `timeout` | unchanged | 6: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 4 more |
 | `agent` | `timeout_as_stop` | #1440: new, true gives a run that `timeout` or `idle_timeout` ended as a result with the stop `timeout` | 1: `internal/workflow/lib/handoff.star` |
@@ -92,17 +92,17 @@ The Change column says how the pair differs from the contract that the five piec
 | `cancel` | `run` | #593: new | 2: `examples/planner/workflow.star`, `examples/supervisor/workflow.star` |
 | `closing_references` | `-` | #586: new, reads the issues that the pull request of the item closes | 1: `internal/workflow/lib/review_fix.star` |
 | `closing_references` | `text` | #586: new | 1: `internal/workflow/lib/review_fix.star` |
-| `command` | `-` | unchanged | 22: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 20 more |
+| `command` | `-` | unchanged | 23: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 21 more |
 | `command` | `backoff` | #594: new, the wait before the first retry, which doubles before each later retry | 1: `examples/research-desk/workflow.star` |
 | `command` | `env` | unchanged | 4: `examples/research-desk/workflow.star`, `examples/research/workflow.star` and 2 more |
-| `command` | `failure` | #753: new, `"return"` gives an error of the step as the field `error` of the result, with `rc` -1 | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/survival.star` |
-| `command` | `host` | unchanged | 1: `examples/remediation/workflow.star` |
+| `command` | `failure` | #753: new, `"return"` gives an error of the step as the field `error` of the result, with `rc` -1 | 3: `examples/lanes/workflow.star`, `examples/remediation/workflow.star` and 1 more |
+| `command` | `host` | unchanged | 2: `examples/lanes/workflow.star`, `examples/remediation/workflow.star` |
 | `command` | `max_new_processes` | unchanged | 1: `examples/maintenance/bump.star` |
-| `command` | `name` | unchanged | 22: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 20 more |
+| `command` | `name` | unchanged | 23: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 21 more |
 | `command` | `retries` | #594: new, a try that fails starts again, up to 10 times; the result has `attempts` | 1: `examples/research-desk/workflow.star` |
-| `command` | `run` | unchanged | 22: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 20 more |
+| `command` | `run` | unchanged | 23: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 21 more |
 | `command` | `sandbox` | #381: new, runs the program under the enforcer of the gate | 1: `examples/planner/workflow.star` |
-| `command` | `slots` | unchanged | 1: `examples/remediation/workflow.star` |
+| `command` | `slots` | unchanged | 2: `examples/lanes/workflow.star`, `examples/remediation/workflow.star` |
 | `command` | `stdin` | unchanged | 9: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 7 more |
 | `command` | `stop_on_rc` | unchanged | 2: `examples/remediation/workflow.star`, `examples/research/workflow.star` |
 | `command` | `timeout` | unchanged | 7: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 5 more |
@@ -114,13 +114,13 @@ The Change column says how the pair differs from the contract that the five piec
 | `earlier_reads` | `kind` | #500: new | 1: `internal/workflow/lib/scope.star` |
 | `earlier_reads` | `name` | #500: new | 1: `internal/workflow/lib/scope.star` |
 | `earlier_reads` | `own_run` | #500: new | 1: `internal/workflow/lib/scope.star` |
-| `env` | `-` | unchanged | 21: `examples/approvals/audit.star`, `examples/approvals/policy.star` and 19 more |
-| `env` | `default` | unchanged | 14: `examples/approvals/policy.star`, `examples/desk/eval.star` and 12 more |
-| `env` | `name` | unchanged | 21: `examples/approvals/audit.star`, `examples/approvals/policy.star` and 19 more |
+| `env` | `-` | unchanged | 22: `examples/approvals/audit.star`, `examples/approvals/policy.star` and 20 more |
+| `env` | `default` | unchanged | 15: `examples/approvals/policy.star`, `examples/desk/eval.star` and 13 more |
+| `env` | `name` | unchanged | 22: `examples/approvals/audit.star`, `examples/approvals/policy.star` and 20 more |
 | `facts` | `-` | unchanged | 6: `examples/local/workflow.star`, `examples/opencode-local/workflow.star` and 4 more |
-| `first_of` | `-` | #591: new, waits for the first of a run that ended, a message and a timeout | 4: `examples/planner/workflow.star`, `examples/queue/workflow.star` and 2 more |
-| `first_of` | `name` | #591: new | 4: `examples/planner/workflow.star`, `examples/queue/workflow.star` and 2 more |
-| `first_of` | `runs` | #591: new | 4: `examples/planner/workflow.star`, `examples/queue/workflow.star` and 2 more |
+| `first_of` | `-` | #591: new, waits for the first of a run that ended, a message and a timeout | 5: `examples/lanes/workflow.star`, `examples/planner/workflow.star` and 3 more |
+| `first_of` | `name` | #591: new | 5: `examples/lanes/workflow.star`, `examples/planner/workflow.star` and 3 more |
+| `first_of` | `runs` | #591: new | 5: `examples/lanes/workflow.star`, `examples/planner/workflow.star` and 3 more |
 | `first_of` | `timeout` | #591: new | 2: `examples/planner/workflow.star`, `examples/remediation/workflow.star` |
 | `first_of` | `topics` | #591: new | 1: `examples/planner/workflow.star` |
 | `gate` | `-` | unchanged | 8: `examples/local/workflow.star`, `examples/maintenance/bump.star` and 6 more |
@@ -131,11 +131,11 @@ The Change column says how the pair differs from the contract that the five piec
 | `gate` | `pin_base` | unchanged | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/batch.star` |
 | `gate` | `run` | unchanged | 3: `examples/remediation/workflow.star`, `examples/research-desk/workflow.star` and 1 more |
 | `gate` | `timeout` | unchanged | 1: `examples/remediation/workflow.star` |
-| `gather` | `-` | unchanged | 8: `examples/desk/eval.star`, `examples/desk/workflow.star` and 6 more |
+| `gather` | `-` | unchanged | 9: `examples/desk/eval.star`, `examples/desk/workflow.star` and 7 more |
 | `gather` | `fail` | unchanged | 6: `examples/desk/eval.star`, `examples/desk/workflow.star` and 4 more |
-| `gather` | `name` | unchanged | 8: `examples/desk/eval.star`, `examples/desk/workflow.star` and 6 more |
+| `gather` | `name` | unchanged | 9: `examples/desk/eval.star`, `examples/desk/workflow.star` and 7 more |
 | `gather` | `on_timeout` | #593: new, `cancel` or `return` for the runs still open at the deadline | 1: `examples/planner/workflow.star` |
-| `gather` | `runs` | unchanged | 8: `examples/desk/eval.star`, `examples/desk/workflow.star` and 6 more |
+| `gather` | `runs` | unchanged | 9: `examples/desk/eval.star`, `examples/desk/workflow.star` and 7 more |
 | `gather` | `timeout` | #593: new, the deadline of the group | 1: `examples/planner/workflow.star` |
 | `hand_off` | `-` | #503: new, marks the pull requests ready and waits for the owner to merge them. It is the hand-off of `merge` with its own name | 1: `examples/remediation/workflow.star` |
 | `hand_off` | `base` | #503: new | 1: `examples/remediation/workflow.star` |
@@ -170,23 +170,23 @@ The Change column says how the pair differs from the contract that the five piec
 | `issue_state` | `-` | #503: new, reads the state of an issue, OPEN or CLOSED | 1: `internal/workflow/lib/batch.star` |
 | `issue_state` | `name` | #503: new | 1: `internal/workflow/lib/batch.star` |
 | `issue_state` | `number` | #503: new | 1: `internal/workflow/lib/batch.star` |
-| `item_comment` | `-` | unchanged | 15: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 13 more |
+| `item_comment` | `-` | unchanged | 16: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 14 more |
 | `item_comment` | `forbid_text` | unchanged | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/hold.star` |
-| `item_comment` | `id` | unchanged | 15: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 13 more |
-| `item_comment` | `key` | unchanged | 15: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 13 more |
-| `item_comment` | `name` | unchanged | 15: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 13 more |
-| `item_comment` | `text` | unchanged | 15: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 13 more |
-| `item_create` | `-` | unchanged | 8: `examples/desk/eval.star`, `examples/desk/workflow.star` and 6 more |
+| `item_comment` | `id` | unchanged | 16: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 14 more |
+| `item_comment` | `key` | unchanged | 16: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 14 more |
+| `item_comment` | `name` | unchanged | 16: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 14 more |
+| `item_comment` | `text` | unchanged | 16: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 14 more |
+| `item_create` | `-` | unchanged | 9: `examples/desk/eval.star`, `examples/desk/workflow.star` and 7 more |
 | `item_create` | `assignee` | unchanged | 1: `examples/ticket-pipeline/backfill.star` |
-| `item_create` | `body` | unchanged | 8: `examples/desk/eval.star`, `examples/desk/workflow.star` and 6 more |
+| `item_create` | `body` | unchanged | 9: `examples/desk/eval.star`, `examples/desk/workflow.star` and 7 more |
 | `item_create` | `forbid_text` | unchanged | 1: `examples/remediation/workflow.star` |
-| `item_create` | `key` | unchanged | 8: `examples/desk/eval.star`, `examples/desk/workflow.star` and 6 more |
-| `item_create` | `name` | unchanged | 8: `examples/desk/eval.star`, `examples/desk/workflow.star` and 6 more |
+| `item_create` | `key` | unchanged | 9: `examples/desk/eval.star`, `examples/desk/workflow.star` and 7 more |
+| `item_create` | `name` | unchanged | 9: `examples/desk/eval.star`, `examples/desk/workflow.star` and 7 more |
 | `item_create` | `operator` | unchanged | 1: `examples/remediation/workflow.star` |
-| `item_create` | `parent` | unchanged | 7: `examples/desk/eval.star`, `examples/desk/workflow.star` and 5 more |
+| `item_create` | `parent` | unchanged | 8: `examples/desk/eval.star`, `examples/desk/workflow.star` and 6 more |
 | `item_create` | `severity` | unchanged | 1: `examples/remediation/workflow.star` |
 | `item_create` | `shared` | unchanged | 1: `examples/remediation/workflow.star` |
-| `item_create` | `title` | unchanged | 8: `examples/desk/eval.star`, `examples/desk/workflow.star` and 6 more |
+| `item_create` | `title` | unchanged | 9: `examples/desk/eval.star`, `examples/desk/workflow.star` and 7 more |
 | `item_list` | `-` | #498: new, reads the open items of the project, with one tracker label | 1: `internal/workflow/lib/queue.star` |
 | `item_list` | `label` | #498: new | 1: `internal/workflow/lib/queue.star` |
 | `item_list` | `name` | #498: new | 1: `internal/workflow/lib/queue.star` |
@@ -359,7 +359,7 @@ The Change column says how the pair differs from the contract that the five piec
 | `round_sync` | `base` | #381: new | 1: `examples/remediation/workflow.star` |
 | `round_sync` | `name` | #381: new | 1: `examples/remediation/workflow.star` |
 | `round_sync` | `trunk` | #381: new | 1: `examples/remediation/workflow.star` |
-| `sandbox` | `-` | unchanged | 12: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 10 more |
+| `sandbox` | `-` | unchanged | 13: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 11 more |
 | `sandbox` | `network` | unchanged | 1: `examples/swarm/workflow.star` |
 | `run_read` | `-` | #498: new, reads the free slots and the last run of each listed item | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/queue.star` |
 | `run_read` | `items` | #498: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/queue.star` |
@@ -372,11 +372,11 @@ The Change column says how the pair differs from the contract that the five piec
 | `sleep` | `-` | #590: new, a durable sleep that a recovered run does not start again | 2: `examples/queue/workflow.star`, `examples/remediation/workflow.star` |
 | `sleep` | `duration` | #590: new | 2: `examples/queue/workflow.star`, `examples/remediation/workflow.star` |
 | `sleep` | `name` | #590: new | 2: `examples/queue/workflow.star`, `examples/remediation/workflow.star` |
-| `spawn` | `-` | unchanged | 11: `examples/desk/eval.star`, `examples/desk/workflow.star` and 9 more |
+| `spawn` | `-` | unchanged | 12: `examples/desk/eval.star`, `examples/desk/workflow.star` and 10 more |
 | `spawn` | `base` | unchanged | 1: `examples/remediation/workflow.star` |
-| `spawn` | `entry` | unchanged | 11: `examples/desk/eval.star`, `examples/desk/workflow.star` and 9 more |
-| `spawn` | `items` | unchanged | 11: `examples/desk/eval.star`, `examples/desk/workflow.star` and 9 more |
-| `spawn` | `name` | unchanged | 11: `examples/desk/eval.star`, `examples/desk/workflow.star` and 9 more |
+| `spawn` | `entry` | unchanged | 12: `examples/desk/eval.star`, `examples/desk/workflow.star` and 10 more |
+| `spawn` | `items` | unchanged | 12: `examples/desk/eval.star`, `examples/desk/workflow.star` and 10 more |
+| `spawn` | `name` | unchanged | 12: `examples/desk/eval.star`, `examples/desk/workflow.star` and 10 more |
 | `spawn` | `on_open` | #934: new, `"join"` (the default) refuses an item that has an open run, because a joined run would have no parent row, and `"replace"` cancels the open run with its children and starts the next attempt; `beehest run` with no option joins the open run | 1: `examples/planner/workflow.star` |
 | `spawn` | `retries` | #594: new, `gather` starts a child that failed again as its next attempt; the result of `gather` has `attempts` | 1: `examples/desk/eval.star` |
 | `stream` | `-` | #853: new, reads the redacted agent stream of a child run after a cursor | 1: `examples/supervisor/workflow.star` |
