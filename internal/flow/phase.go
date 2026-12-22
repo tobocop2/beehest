@@ -243,7 +243,7 @@ func (e *Engine) agentRequest(ctx context.Context, holder *attempt, in PhaseInpu
 	}
 
 	return AgentRequest{
-		Run: in.Run, Call: in.Call, Item: in.Item, Project: in.Project, Login: in.Login, Started: e.recordGroup(ctx, holder, in), Scope: unit, Named: named, Said: said, Redact: e.redact, Lost: lost,
+		Run: in.Run, Call: in.Call, Item: in.Item, Project: in.Project, Login: in.Login, Started: e.recordGroup(ctx, holder, in), Replaced: e.dropGroup(ctx, holder, in), Scope: unit, Named: named, Said: said, Redact: e.redact, Lost: lost,
 		Prompt: in.Prompt, Resume: in.Resume, Model: in.Model, Timeout: in.Timeout, IdleTimeout: in.IdleTimeout,
 		MaxBudget: in.MaxBudget, MaxContextPercent: in.MaxContextPercent, NoEdits: in.NoEdits, Subagents: in.Subagents, Sandbox: in.Sandbox, Skills: in.Skills, OutputFile: in.OutputFile, Outputs: in.Outputs, Shapes: in.Shapes,
 		DataFile: data,
@@ -423,6 +423,15 @@ func (e *Engine) recordGroup(ctx context.Context, a *attempt, in PhaseInput) fun
 	return func(pid int, unit string) {
 		if err := e.procs.add(ctx, a, pid, unit); err != nil {
 			e.logger.WarnContext(ctx, "cannot record the agent process", "item", in.Item, "error", err)
+		}
+	}
+}
+
+// dropGroup returns the function that removes the row of a server which the run stopped before the attempt ended. A failed write is logged.
+func (e *Engine) dropGroup(ctx context.Context, a *attempt, in PhaseInput) func(pid int) {
+	return func(pid int) {
+		if err := e.procs.drop(a, pid); err != nil {
+			e.logger.WarnContext(ctx, "cannot remove the agent process", "item", in.Item, "error", err)
 		}
 	}
 }

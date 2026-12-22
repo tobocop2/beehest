@@ -40,6 +40,8 @@ def research(item, number, question, findings):
         name = "research",
         prompt = "prompts/research.md",
         model = "sonnet",
+        # A sub-question has many sources, and subagents can read them at the same time. The workflow sets no cap that their work could pass.
+        subagents = True,
         inputs = {"item": item, "number": str(number), "question": question, "findings": findings},
     )
     capped(step, "research", item)
