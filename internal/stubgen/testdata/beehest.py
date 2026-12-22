@@ -82,6 +82,27 @@ def cancel(run, name: str = None) -> CancelResult:
     pass
 
 
+class CiSweepResult:
+    """The fields of the result of ci_sweep."""
+
+    cancelled = None
+    rerun = None
+    error = None
+
+
+def ci_sweep(branch: str, kind: str, tip: str = None, gate_green: bool = None, name: str = None) -> CiSweepResult:
+    """Cancel or rerun the Actions runs of a branch for a project that sets vars.ci_once, and return two lists, the ids of the runs that it canceled and the ids of the runs that it reran, and error, the failed read or write of the forge that ended the call early or the empty text. A lane branch has each run that is queued or in progress canceled. An integration branch has the runs of other commits canceled, and the runs of the tip canceled until gate_green is true. When gate_green is true, the newest canceled run of each workflow at the tip is rerun once. Only a run that a push or a pull request of this repository started is touched. A run of the commit that the branch is at now is not canceled because tip is old. The trunk is refused for every kind. A repository with no active workflow is left as it is. A forge that has no runs ability gives an error of the step.
+
+    Args:
+        branch: the name of the branch whose Actions runs the call reads. It is not empty.
+        kind: the kind of the branch: "lane", "integration" or "trunk".
+        tip: the full 40-character commit id at the tip of the branch. An integration branch needs it.
+        gate_green: true when the host gate at the tip is green. It is false when left out.
+        name: the suffix of the name of the step in the record.
+    """
+    pass
+
+
 def closing_references(text: str) -> dict:
     """Return the issues that the text closes with a closing keyword, each as #N or owner/repo#N.
 

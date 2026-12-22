@@ -45,6 +45,37 @@ func TestCheckAbilities_AcceptsTheDeclaredSetAndFailsAWrongOne(t *testing.T) {
 	assert.Contains(t, r.failures[0], "queued merges")
 }
 
+// running serves the four calls of the workflow runs ability.
+type running struct{ memForge }
+
+func (running) WorkflowRuns(context.Context, string, string) ([]model.WorkflowRun, error) {
+	return nil, nil
+}
+func (running) BranchTip(context.Context, string) (string, error) { return "", nil }
+func (running) CancelRun(context.Context, int64) error            { return nil }
+func (running) RerunRun(context.Context, int64) error             { return nil }
+func (running) ActiveWorkflows(context.Context) (int, error)      { return 1, nil }
+
+func TestForgeAbilities_NamesRuns(t *testing.T) {
+	t.Parallel()
+
+	assert.Contains(t, forge.Abilities(), forge.AbilityRuns)
+	assert.Equal(t, "workflow runs", string(forge.AbilityRuns))
+
+	r := &recorder{}
+	forgetest.CheckAbilities(r, running{}, []forge.Ability{forge.AbilityRuns})
+	assert.Empty(t, r.failures, "a forge with the four calls has the ability")
+
+	r = &recorder{}
+	forgetest.CheckAbilities(r, running{}, nil)
+	require.Len(t, r.failures, 1, "a forge with the four calls and a set that lacks the ability")
+	assert.Contains(t, r.failures[0], "workflow runs")
+
+	r = &recorder{}
+	forgetest.CheckAbilities(r, memForge{}, []forge.Ability{forge.AbilityRuns})
+	require.Len(t, r.failures, 1, "a forge without the calls and a set that lists the ability")
+}
+
 func TestCheckAbilities_ABareForgeHasNoOptionalAbility(t *testing.T) {
 	t.Parallel()
 

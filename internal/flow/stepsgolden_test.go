@@ -53,6 +53,7 @@ var goldenShapes = map[string][]string{
 		"agent: cached_input_tokens,commit_body,commit_subject,committed,cost_estimated,cost_unknown,cost_usd,head_sha,input_tokens,output_tokens,reasoning_tokens,rewrote,session,skills,stop,text,transcript,violations",
 		"base_tip: commit,tree",
 		"cancel: " + workflow.CancelledField,
+		"ci_sweep: cancelled,rerun", //nolint:misspell // the field name that the workflows read
 		"command: attempts,error,rc,stderr,stdout",
 		"earlier_calls: count",
 		"earlier_reads: reads",
@@ -124,7 +125,7 @@ func TestStepsVersion_TheShapeOfTheRecordedResultsIsTheGoldenShapeOfTheVersion(t
 // the table is the one the engine checks every step name against. A builtin with no result fields is in it too.
 var goldenKinds = map[string][]string{
 	"star30": {
-		"agent", "base_tip", "cancel", "command", "earlier_calls", "earlier_reads", "env", "facts", "first_of", "gate", "gather", "host_teardown", "host_up", "integration_pull",
+		"agent", "base_tip", "cancel", "ci_sweep", "command", "earlier_calls", "earlier_reads", "env", "facts", "first_of", "gate", "gather", "host_teardown", "host_up", "integration_pull",
 		"issue_assignees", "issue_edit", "issue_state", "item_comment", "item_create", "item_list", "item_read", "item_status", "item_stop", "landing_proof", "lease_release", "lease_take", "login", "next_pass", "now",
 		"pr_checks", "pr_closing", "pr_comment", "pr_edit", "pr_feedback", "pr_fetch", "pr_history", "pr_list", "pr_merged", "pr_open", "pr_read", "pr_review", "pr_state", "pr_take", "pr_thread_resolve", "preflight", "progress", "publish", "push", "push_tag", "recv", "round_cut", "round_land", "round_pass", "round_sync", "run_read", "send", "sleep", "spawn", "stream", "wait", "write",
 	},

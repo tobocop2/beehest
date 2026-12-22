@@ -68,6 +68,95 @@ func TestChecks_Rules(t *testing.T) {
 	}
 }
 
+// actionsRows are the checks of a lane whose Actions runs were canceled: each job of a workflow names it.
+func actionsRows() []model.Check {
+	return []model.Check{
+		{Name: "test", Workflow: "ci", Bucket: model.CheckPass},
+		{Name: "lint", Workflow: "ci", Bucket: "cancel"},
+		{Name: "docs", Workflow: "docs", Bucket: model.CheckBucket("fail")},
+	}
+}
+
+func TestChecks_ALaneMergeWithCIOnceIgnoresACancelledRun(t *testing.T) {
+	t.Parallel()
+
+	control := newWorld(t)
+	control.checks = actionsRows()
+	assert.Equal(t, merge.Refused, control.run(request()).Stop, "control: without the setting a canceled run is a failed check")
+
+	w := newWorld(t)
+	w.checks = actionsRows()
+	req := request()
+	req.LaneOfCIOnce = true
+	result := w.run(req)
+
+	assert.Equal(t, merge.Done, result.Stop, "no Actions check counts, and no other check is there to pass")
+	assert.Contains(t, result.Lines, "checks: the Actions checks do not count, because Actions runs once on the integration pull request.")
+}
+
+func TestChecks_ALaneMergeWithCIOnceStillHonoursEveryOtherCheckAndStatus(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		bucket model.CheckBucket
+		line   string
+	}{
+		"a red status of another system": {"fail", "REFUSE: checks are not green: 1 not passing"},
+		"a pending status":               {model.CheckPending, "REFUSE: checks still running: 1. Wait for them."},
+	}
+	for name, one := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			w := newWorld(t)
+			w.checks = append(actionsRows(), model.Check{Name: "ci/external", Bucket: one.bucket})
+			req := request()
+			req.LaneOfCIOnce = true
+			result := w.run(req)
+
+			assert.Equal(t, merge.Refused, result.Stop)
+			assert.Contains(t, result.Lines, one.line)
+			assert.Empty(t, w.writes)
+		})
+	}
+}
+
+func TestChecks_ALaneMergeWithCIOnceRefusesWhenTheChecksCannotBeRead(t *testing.T) {
+	t.Parallel()
+
+	w := newWorld(t)
+	w.fails["PRChecks"] = true
+	req := request()
+	req.LaneOfCIOnce = true
+	result := w.run(req)
+
+	assert.Equal(t, merge.Refused, result.Stop)
+	assert.Equal(t, "REFUSE: cannot read the checks for #5", last(result))
+}
+
+func TestChecks_ARedRunAtTheTipStillRefusesTheIntegrationMerge(t *testing.T) {
+	t.Parallel()
+
+	w := newWorld(t)
+	w.checks = rows(model.CheckPass, model.CheckBucket("fail"))
+	result := w.run(request())
+
+	assert.Equal(t, merge.Refused, result.Stop)
+	assert.Contains(t, result.Lines, "REFUSE: checks are not green: 1 not passing")
+	assert.Empty(t, w.writes)
+}
+
+func TestChecks_AGreenRunAtTheTipLetsTheIntegrationMergeGo(t *testing.T) {
+	t.Parallel()
+
+	w := newWorld(t)
+	w.checks = rows(model.CheckPass)
+	result := w.run(request())
+
+	assert.Equal(t, merge.Done, result.Stop)
+	assert.Contains(t, result.Lines, "checks: 1 of 1 passed")
+}
+
 func TestChecks_UnreadableChecksRefuse(t *testing.T) {
 	t.Parallel()
 
@@ -317,4 +406,17 @@ func TestAuthors_NoCommitsIsNotClean(t *testing.T) {
 	w := newWorld(t).set(t, map[string]any{"commits": []any{}})
 
 	assert.Equal(t, "REFUSE: no commit authors to check; refusing to call that clean", last(w.run(request())))
+}
+
+// The error of a sweep is no CI result: a run at the tip that stays canceled still holds the merge into the trunk.
+func TestChecks_ACanceledRunAtTheTipStillRefusesTheTrunkMerge(t *testing.T) {
+	t.Parallel()
+
+	w := newWorld(t)
+	w.checks = []model.Check{{Name: "test", Workflow: "ci", Bucket: "cancel"}}
+	result := w.run(request())
+
+	assert.Equal(t, merge.Refused, result.Stop)
+	assert.Contains(t, result.Lines, "REFUSE: checks are not green: 1 not passing")
+	assert.Empty(t, w.writes)
 }

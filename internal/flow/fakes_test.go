@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/ciruns"
 	"github.com/tobocop2/beehest/internal/config"
 	gatepkg "github.com/tobocop2/beehest/internal/gate"
 	"github.com/tobocop2/beehest/internal/model"
@@ -1684,6 +1685,21 @@ type fakeForge struct {
 	// pushed holds each Push call as project|item|branch|head|expect. pushErr fails it.
 	pushed  []string
 	pushErr error
+	// workflows is the count of active workflows. runsOf is the runs of each branch. runsErr fails Runs. runsAsked holds the project of each call of Runs.
+	// runsRead, runsCancelled and runsRerun hold each branch that was read and each run that was canceled or rerun.
+	workflows     int
+	runsOf        map[string][]model.WorkflowRun
+	runsAt        func(branch string) []model.WorkflowRun // when set, answers the runs of a branch at the time of the read, in place of runsOf
+	runsErr       error
+	rerunErr      error // fails each rerun
+	runsAsked     []string
+	runsFail      string            // the branch whose run list fails
+	onRunsFail    func()            // when set, runs as the run list fails
+	tipsNow       map[string]string // the commit at the tip of a branch. A branch that is not named is at the tip that the last run list asked for.
+	tipsAsked     map[string]string
+	runsRead      []string
+	runsCancelled []int64
+	runsRerun     []int64
 	// pushedTags holds each PushTag call as project|item|tag|head. pushTagErr fails it.
 	pushedTags []string
 	pushTagErr error
@@ -2320,4 +2336,86 @@ func sendEnvelope(ctx dbos.Client, run string, env envelope) error {
 // waiter is a script of the engine that waits as the item workflow does.
 func waiter(engine *Engine) *script {
 	return &script{e: engine, ctx: engine.ctx, in: ItemInput{Project: testProject, Item: testItem}}
+}
+
+// fakeRuns is the Actions side of a fakeForge: it answers the active workflow count and the runs of each branch, and it records each cancel and rerun as the id of the run.
+type fakeRuns struct {
+	f *fakeForge
+}
+
+// Runs answers with the workflows and the runs of the fake, or with runsErr.
+func (f *fakeForge) Runs(_ context.Context, project string) (ciruns.Runs, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.runsAsked = append(f.runsAsked, project)
+
+	return fakeRuns{f}, f.runsErr
+}
+
+func (r fakeRuns) WorkflowRuns(_ context.Context, branch, tip string) ([]model.WorkflowRun, error) {
+	r.f.mu.Lock()
+	defer r.f.mu.Unlock()
+
+	r.f.runsRead = append(r.f.runsRead, branch)
+
+	if r.f.tipsAsked == nil {
+		r.f.tipsAsked = map[string]string{}
+	}
+
+	r.f.tipsAsked[branch] = tip
+
+	if branch == r.f.runsFail {
+		if r.f.onRunsFail != nil {
+			r.f.onRunsFail()
+		}
+
+		return nil, errFake
+	}
+
+	if r.f.runsAt != nil {
+		return r.f.runsAt(branch), nil
+	}
+
+	return r.f.runsOf[branch], nil
+}
+
+func (r fakeRuns) BranchTip(_ context.Context, branch string) (string, error) {
+	r.f.mu.Lock()
+	defer r.f.mu.Unlock()
+
+	if tip, ok := r.f.tipsNow[branch]; ok {
+		return tip, nil
+	}
+
+	return r.f.tipsAsked[branch], nil
+}
+
+func (r fakeRuns) CancelRun(_ context.Context, id int64) error {
+	r.f.mu.Lock()
+	defer r.f.mu.Unlock()
+
+	r.f.runsCancelled = append(r.f.runsCancelled, id)
+
+	return nil
+}
+
+func (r fakeRuns) RerunRun(_ context.Context, id int64) error {
+	r.f.mu.Lock()
+	defer r.f.mu.Unlock()
+
+	if r.f.rerunErr != nil {
+		return r.f.rerunErr
+	}
+
+	r.f.runsRerun = append(r.f.runsRerun, id)
+
+	return nil
+}
+
+func (r fakeRuns) ActiveWorkflows(context.Context) (int, error) {
+	r.f.mu.Lock()
+	defer r.f.mu.Unlock()
+
+	return r.f.workflows, nil
 }

@@ -15,8 +15,21 @@ func (a *attempt) checks() *refusal {
 		return transient(fmt.Sprintf("REFUSE: cannot read the checks for #%d", a.req.PR)).detailed(err.Error())
 	}
 
+	if a.req.LaneOfCIOnce {
+		a.say("checks: the Actions checks do not count, because Actions runs once on the integration pull request.")
+		rows = slices.DeleteFunc(rows, fromActions)
+	}
+
 	a.saveLogs(rows)
 
+	return a.judged(rows)
+}
+
+// fromActions says whether a check is a job of a workflow. A commit status and the check of another app name no workflow.
+func fromActions(check model.Check) bool { return check.Workflow != "" }
+
+// judged says the outcome of the checks, or returns the refusal of the checks that are not a pass.
+func (a *attempt) judged(rows []model.Check) *refusal {
 	lines, stop := a.judge(rows)
 	if stop != nil {
 		stop.lines = append(stop.lines, fmt.Sprintf("       (above refers to #%d)", a.req.PR))
@@ -61,7 +74,8 @@ func (a *attempt) judge(rows []model.Check) ([]string, *refusal) {
 		return nil, refuse(notGreen(found)).detailed("REFUSE: checks are not green: " + strings.Join(checkOutcomes(found.Failed, false), ","))
 	case len(found.Pending) > 0:
 		return nil, transient(fmt.Sprintf("REFUSE: checks still running: %d. Wait for them.", len(found.Pending))).detailed("checks running: " + strings.Join(namesOf(found.Pending), ","))
-	case found.Passed == 0 && !a.req.AllowNoChecks:
+	// A lane of ci_once may have no other check: the merge posts the statuses of the gate and of the review after this read.
+	case found.Passed == 0 && !a.req.AllowNoChecks && !a.req.LaneOfCIOnce:
 		return nil, refuse(
 			fmt.Sprintf("REFUSE: no check passed (%d reported, 0 passed). CI did not run on this head.", len(rows)),
 			"        If every workflow skipped for a legitimate reason, run the merge again with --allow-no-checks",

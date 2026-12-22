@@ -68,7 +68,7 @@ type rawProject struct {
 	// Credentials are the credential blocks of the project, by role.
 	Credentials credentials
 
-	// Vars are the free settings of the workflow. The engine reads no key and no value.
+	// Vars are the free settings of the workflow. The engine reads the key ci_once and no other.
 	Vars vars
 }
 

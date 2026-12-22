@@ -196,6 +196,11 @@ push.name: the suffix of the name of the step in the record.
 push_tag.tag: the name of the tag to push, with no refs/tags/ prefix. It is not empty. Git refuses a name that is not valid.
 push_tag.head: the full 40-character commit id of the clone that the tag names, in lower-case hexadecimal.
 push_tag.name: the suffix of the name of the step in the record.
+ci_sweep.branch: the name of the branch whose Actions runs the call reads. It is not empty.
+ci_sweep.kind: the kind of the branch: "lane", "integration" or "trunk".
+ci_sweep.tip: the full 40-character commit id at the tip of the branch. An integration branch needs it.
+ci_sweep.gate_green: true when the host gate at the tip is green. It is false when left out.
+ci_sweep.name: the suffix of the name of the step in the record.
 item_comment.id: the id of the item to comment on. It is not empty.
 item_comment.text: the text of the comment. It is not empty.
 item_comment.key: the key that makes the call safe to repeat. The engine joins it to the id of the run. It is not empty.

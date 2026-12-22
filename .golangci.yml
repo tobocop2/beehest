@@ -396,6 +396,7 @@ linters:
             - "**/internal/check/shell/**"
             - "**/internal/ci/*.go"
             - "**/internal/claim/**"
+            - "**/internal/ciruns/**"
             - "**/internal/gate/**"
             - "**/internal/landing/**"
             - "**/internal/lease/**"
@@ -423,6 +424,7 @@ linters:
             - github.com/tobocop2/beehest/internal/ci$
             - github.com/tobocop2/beehest/internal/landing
             - github.com/tobocop2/beehest/internal/claim
+            - github.com/tobocop2/beehest/internal/ciruns
             - github.com/tobocop2/beehest/internal/gate
             - github.com/tobocop2/beehest/internal/lease
             - github.com/tobocop2/beehest/internal/merge
@@ -503,6 +505,7 @@ linters:
             - github.com/tobocop2/beehest/internal/agent
             - github.com/tobocop2/beehest/internal/host
             - github.com/tobocop2/beehest/internal/claim
+            - github.com/tobocop2/beehest/internal/ciruns
             - github.com/tobocop2/beehest/internal/gate
             - github.com/tobocop2/beehest/internal/landing
             - github.com/tobocop2/beehest/internal/merge
@@ -555,6 +558,7 @@ linters:
             - "!**/internal/check/**"
             - "!**/internal/ci/**"
             - "!**/internal/claim/**"
+            - "!**/internal/ciruns/**"
             - "!**/internal/gate/**"
             - "!**/internal/lease/**"
             - "!**/internal/merge/**"

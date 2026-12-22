@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 
 	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/ciruns"
 	"github.com/tobocop2/beehest/internal/landing"
 	"github.com/tobocop2/beehest/internal/model"
 )
@@ -163,6 +164,11 @@ func issueStateOutputs(state string, found bool, failure string) map[string]any 
 // pushOutputs are the fields of push: the head that the branch holds after the push, and the branch. A fork reads the branch to keep out of it.
 func pushOutputs(branch, head string) map[string]any {
 	return map[string]any{headKeyword: head, branchKeyword: branch}
+}
+
+// ciSweepOutputs are the fields of ci_sweep: the ids of the runs that the call canceled, the ids of the runs that it started again, and the failed read or write that ended it early.
+func ciSweepOutputs(done ciruns.Result) map[string]any {
+	return map[string]any{"cancelled": done.Canceled, "rerun": done.Rerun, errorField: done.Failure} //nolint:misspell // the field name that the workflows read, see the ci_sweep builtin
 }
 
 // pushTagOutputs are the fields of push_tag: the tag, and the head that it holds after the push.
