@@ -5,7 +5,7 @@ load("@beehest//batch.star", "batch_merge")
 load("@beehest//claims.star", "claim_stop")
 load("@beehest//handoff.star", "HANDOFF_CAP", "HANDOFF_ITEM_LIMIT", "HANDOFF_STEP_LIMIT", "handoff_agent")
 load("@beehest//hold.star", "HOLD_ASKS", "hold_item")
-load("@beehest//pull.star", "pull_checks")
+load("@beehest//pull.star", "pull_checks", "tag_pull")
 load("@beehest//queue.star", "SEVERITIES", "queue", "rank")
 load("@beehest//scope.star", "fix_scope", "hold_scope")
 load("@beehest//survival.star", "merge_survival")
@@ -503,6 +503,9 @@ def settings(project, stream = ""):
         resolved, used = _round_streams(block, got, given, stated)
         if stream not in resolved:
             _stream_refuse(stream, streams)
+
+        if project.tracker == "local":
+            _round_refuse("streams", "is set, and the local tracker keeps no labels, so no stream can hand an item to the merging stream. Use a tracker with labels, or remove streams and merge_stream.")
 
     if stated and used:
         publish("review_family_waiver", got["review_family_waiver"], name = "review-family-waiver")
@@ -1693,6 +1696,19 @@ def round_message(base, reason, seen, idle, pr, deferred):
 
     return "The round did not merge the trunk into the round branch: %s. %s%s Then run beehest round continue %s to check the trunk again." % (reason, SYNC_REASONS[reason], empty, base)
 
+def builder_message(base, stream, reason, seen, idle, kept, awaiting, merger):
+    """The text that a waiting pass of a stream that does not merge returns: the reason that held it or the text that names why no item can move, one line for each approved item in `kept` that was not handed over,
+    and the count of the items that this stream handed over and that `merger` has not started."""
+    again = "Then run beehest round continue %s --stream %s." % (base, stream)
+    if reason == "host-loss":
+        head = "The engine counted %d host losses in this round. %s %s The round holds again after a newer loss." % (seen, SYNC_REASONS[reason], again)
+    elif reason != "":
+        head = "The stream is held: %s. %s %s" % (reason, SYNC_REASONS[reason], again)
+    else:
+        head = "The stream %s has no item it can move. %s %s" % (stream, idle, again)
+
+    return "\n".join([head, "Handed items that await the stream %s: %d." % (merger, awaiting)] + kept)
+
 def round_integration(project, round_settings, name = "round-integration", stop = ""):
     """Finds or creates the integration pull request from the round branch into the trunk, and returns its number and whether it merged. `name` is the name of the step.
     A round branch with no commit that the trunk lacks opens no pull request: the step answers the state EMPTY with number 0, and this function returns pr 0.
@@ -1848,6 +1864,68 @@ def approved_runs(q, round_settings):
 
     return found
 
+def full_commit(text):
+    """Says whether the value is a full commit id: 40 lower-case hexadecimal digits."""
+    return type(text) == "string" and len(text) == 40 and [c for c in text.elems() if c not in "0123456789abcdef"] == []
+
+def approved_by(value, stream):
+    """Says whether the value of a run is an approval that `stream` gave: approved, at a full head, with the number of its pull request."""
+    return type(value) == "dict" and value.get("stream") == stream and value.get("approved") == True and full_commit(value.get("head")) and type(value.get("pr")) == "int" and value["pr"] > 0
+
+def hand_over(q, stream, project, round_settings, n):
+    """Hands each done row of the queue `q` that `stream` approved to the merging stream. Returns whether a label moved, and in `kept` one line for each approved row that stays, with its cause.
+    The note goes on the pull request first and the label moves last. The row leaves the queue of this stream only with the label, so a pass that ended between the two leaves the row here, and the next pass finishes it.
+    A key holds for one run only, so the pass reads the reviews first and posts no second note. The note is a review comment at the approved head: the forge refuses it when the head moved, and then the label stays.
+    The note and the label are for people. The merging stream takes the hand-off from the record of the run (handed_record), and reviews and gates the pull request itself."""
+    merger = round_settings["merge_stream"]
+    label = round_settings["streams"][merger].get("label", "")
+    moved = False
+    kept = []
+    for r in listed_rows(q, round_settings):
+        if type(r.value) != "dict" or r.value.get("approved") != True:
+            continue
+
+        cause = ""
+        if label == "":
+            cause = "the stream %s selects its items by a list and has no label. Add the item to vars.round.streams.%s.items" % (merger, merger)
+        elif not approved_by(r.value, stream):
+            # A run from before the round had streams names none. The merging stream reads such a run as its own, so it lands the approval once the item is in its queue.
+            cause = "the record of its run is no approval of the stream %s. Put the label %s on it by hand" % (stream, label)
+        elif issue_number(r.item) == 0:
+            cause = "its id is no issue number, so the engine cannot move its label. Put the label %s on it by hand" % label
+        else:
+            edit = _hand_row(r, stream, merger, label, project, round_settings, n)
+            cause = edit.error
+            moved = moved or edit.changed
+
+        if cause != "":
+            kept.append("Item %s is approved and not handed to %s: %s" % (r.item, merger, cause))
+
+    return struct(moved = moved, kept = kept)
+
+def _hand_row(r, stream, merger, label, project, round_settings, n):
+    """Writes the note and the label move of one row. Returns the result of the label move, or the error of the note with changed false."""
+    head = r.value["head"]
+    pr = r.value["pr"]
+    note = "Handed from %s at %s to %s." % (stream, head, merger)
+    reviews = pr_feedback(name = "handed-notes-%s-%d" % (r.item, n), pr = pr).reviews
+    if [v for v in reviews if not v["foreign"] and v["commit"] == head and note in v["text"]] == []:
+        posted = pr_review(name = "handed-note-%s-%d" % (r.item, n), key = "handed:" + head, pr = pr, head = head, event = "comment", text = note, forbid_text = public_rules(project), failure = "return")
+        if posted.error != "":
+            return struct(changed = False, error = posted.error)
+
+    own = round_settings["label"]
+    return tag_pull(name = "handed-label-%s-%d" % (r.item, n), number = issue_number(r.item), add = [label], remove = [own] if own != "" else [], forbid_text = public_rules(project))
+
+def awaiting_merger(stream, round_settings, n):
+    """Returns the count of the items of the merging stream whose last run is still the approval of `stream`: the merging stream has not started them."""
+    merger = round_settings["merge_stream"]
+    items = _stream_items(merger, round_settings["streams"][merger], "round-awaiting-%d" % n)
+    if len(items) == 0:
+        return 0
+
+    return len([run for run in run_read(items = items, name = "round-awaiting-runs-%d" % n).runs if approved_by(run["value"], stream)])
+
 # Each reason that a listed item does not move, by the state of its row, with the step of the owner. missing is an item with no row. A ready row shows here only when the items queue has no free slot.
 ITEM_CLAUSES = {
     "failed": "Listed item {item} is failed: run beehest resume {item}. If the resume refuses the run, run beehest cancel {item}, and the next pass starts a new attempt.",
@@ -1861,8 +1939,14 @@ ITEM_CLAUSES = {
     "missing_stream": "Listed item {item} is not in the queue of this stream: it is closed, or another stream owns it.",
 }
 
+# What a person does after a stop of a handed item. run_read gives no value of a stopped run, so the next attempt is no hand-off: it takes the whole lane, and its intake stops at a draft.
+HANDED_AGAIN = "A stop ends the hand-off of an item that another stream built. If its pull request is still a draft, mark it ready before beehest run: the new attempt plans, implements and reviews the item again."
+
 def idle_reason(q, round_settings):
-    """Returns the text that names why the pass of the queue read `q` moved no item: one clause for each listed item with its state and the step of the owner, or the count of the rows in each state when the round has no item list."""
+    """Returns the text that names why the pass of the queue read `q` moved no item: one clause for each listed item with its state and the step of the owner, or the count of the rows in each state when the round has no item list.
+    A stopped item of the merging stream can be one that another stream handed over, so the text of that stream ends with HANDED_AGAIN."""
+    stops = [r for r in listed_rows(q, round_settings) if r.state == "stopped"]
+    after = " " + HANDED_AGAIN if round_settings["streams"] and round_settings["merge"] and len(stops) > 0 else ""
     listed = round_settings["items"]
     if len(listed) == 0:
         counts = {}
@@ -1872,9 +1956,9 @@ def idle_reason(q, round_settings):
         head = "The queue has no ready row." if counts.get("ready", 0) == 0 else "The items queue has no free slot."
         failed = [r.item for r in q.rows if r.state == "failed"]
         steps = " Failed: %s. Run beehest resume for each, or beehest cancel when the resume refuses the run." % ", ".join(failed) if len(failed) > 0 else ""
-        stopped = ["%s at %s with the output \"%s\"" % (r.item, r.stop_step, r.stop_reason) for r in q.rows if r.state == "stopped"]
+        stopped = ["%s at %s with the output \"%s\"" % (r.item, r.stop_step, r.stop_reason) for r in stops]
         steps += " Stopped: %s. Fix each cause, then run beehest run for each item: it starts a new attempt." % "; ".join(stopped) if len(stopped) > 0 else ""
-        return "%s Rows: %d ready, %d failed, %d stopped, %d on hold, %d done, %d running.%s" % (head, counts.get("ready", 0), counts.get("failed", 0), counts.get("stopped", 0), counts.get("hold", 0), counts.get("done", 0), counts.get("running", 0), steps)
+        return "%s Rows: %d ready, %d failed, %d stopped, %d on hold, %d done, %d running.%s" % (head, counts.get("ready", 0), counts.get("failed", 0), counts.get("stopped", 0), counts.get("hold", 0), counts.get("done", 0), counts.get("running", 0), steps) + after
 
     rows = {r.item: r for r in q.rows}
     missing = "missing_stream" if round_settings["streams"] else "missing"
@@ -1883,7 +1967,7 @@ def idle_reason(q, round_settings):
         row = rows.get(item)
         clauses.append(ITEM_CLAUSES[missing if row == None else row.state].format(item = item, step = "" if row == None else row.stop_step, reason = "" if row == None else row.stop_reason))
 
-    return " ".join(clauses)
+    return " ".join(clauses) + after
 
 # A bound for the chain of passes of one run of the round item: a pass ends one run or starts one, so the bound is far above the work of any real round.
 MAX_PASSES = 500
@@ -1918,8 +2002,8 @@ def _round_stream(item, project):
 def round_start(project, round_settings, p):
     """Pass 0, the run of the round item. It starts no sync and no item. When vars.round.next_base is set and the integration pull request is merged, it cuts the next round and asks for no pass. Else it records the base reds, derives the gate list and asks for pass 1 with the state that the last pass of the round carried.
     The pass before a continue waited and recorded no state of its own, so `acked` is set to `seen` here: the hold for the host losses that the owner has read does not come back at once. The held reason is cleared."""
-    # A continue after the merge of the integration pull request cuts the next round and starts no pass.
-    if round_settings["next_base"] != "":
+    # A continue after the merge of the integration pull request cuts the next round and starts no pass. Only the merging stream cuts.
+    if round_settings["next_base"] != "" and merging_pass(round_settings):
         integration = round_integration(project, round_settings, "round-integration-cut")
         if integration.merged:
             next_round(project, round_settings, integration.pr)
@@ -1932,6 +2016,11 @@ def round_start(project, round_settings, p):
 
     return {"state": "running", "base": round_settings["base"]}
 
+def merging_pass(round_settings):
+    """Says whether this pass writes to the base: the trunk sync, the landing, the integration pull request and the cut. A round with no streams does, and so does the merging stream.
+    The answer sits behind patched. An open pass of another stream that the old file started recorded those steps, so it replays them. Each run calls this function once."""
+    return not round_settings["streams"] or round_settings["merge"] or not patched("non-merging-pass")
+
 def round_work(item, project, round_settings, p):
     """Pass `p.number` of the round, with one child run (the entry pipeline) for each item.
     The pass is sync-<n> (sync_trunk), round-queue-<n>, queue-audit-<n> on the rows of that read, round-land-<n> (the done rows of that read whose last run approved a head, whoever started the run), the cap, round-spawn-<n> and round-gather-<n>.
@@ -1941,9 +2030,11 @@ def round_work(item, project, round_settings, p):
     A sync that ends with a reason holds the round: the later passes start no sync and no item, and only gather the open runs. With none open, the pass returns the state waiting with the reason and its text. The text names `beehest round continue <base>`.
     The host losses hold it too. `seen` is the highest host_losses that a child result gave, or the losses that the pass before it carried plus the count of the engine for the tree of this pass at the landing or the sync gate. Each pass is its own tree, so the pass adds its count to the carried one.
     At HOST_LOSS_LIMIT or more, and above `acked`, the reason is host-loss. `beehest round continue <base>` sets `acked` to `seen`, so the round holds again only after a newer loss.
-    A pass that finds no ready row that can move and no open run runs round-integration and returns the state waiting, also when the integration pull request is merged: the owner decides with `beehest round continue <base>`, and pass 0 cuts the next round."""
+    A pass that finds no ready row that can move and no open run runs round-integration and returns the state waiting, also when the integration pull request is merged: the owner decides with `beehest round continue <base>`, and pass 0 cuts the next round.
+    A pass of a stream that does not merge writes nothing to the base: it runs no sync, no landing and no round-integration. In place of the landing it hands each approved row to the merging stream (hand_over)."""
     n = p.number
     base = round_settings["base"]
+    merges = merging_pass(round_settings)
     held = p.held
     seen = p.seen
     acked = p.acked
@@ -1978,13 +2069,14 @@ def round_work(item, project, round_settings, p):
     if held == "":
         held = host_hold(seen, acked)
 
-    if held == "":
+    if held == "" and merges:
         synced = sync_trunk(item, project, round_settings, n, p.seen)
         held = synced.reason
         seen = max(seen, p.seen + synced.host_losses)
 
     landed = False
     deferred = []
+    kept = []
     if held == "":
         q = queue(name = "round-queue-%d" % n, hold = "hold", label = round_settings["label"], stream = item.stream)
         q = _own_rows(q, item.stream, project, n)
@@ -2007,6 +2099,11 @@ def round_work(item, project, round_settings, p):
             if landing.landed:
                 report_survival(project, round_settings, n, integration.pr, posted)
 
+        if not merges:
+            over = hand_over(q, item.stream, project, round_settings, n)
+            landed = over.moved
+            kept = over.kept
+
         take = ready_items(q, round_settings)
         if len(take) > 0:
             runs = runs + spawn(items = take, entry = "pipeline", base = base, again = True, name = "round-spawn-%d" % n).runs
@@ -2023,13 +2120,20 @@ def round_work(item, project, round_settings, p):
                 swept_once(project, posted, result.item, n)
 
     # A pass that merged or held an item reads the queue again in the next pass: a merged item is closed, a rejected one is on hold, and the host losses of the landing gate count before the round waits.
-    # A pass that only deferred changed no row, so the round waits.
+    # A pass that only deferred changed no row, so the round waits. A hand-off counts as a landing: the row left the queue of this stream.
     if gathered or landed:
         next_pass(held = held, seen = seen, acked = acked, posted = posted, name = "round-next-%d" % n)
 
         return {"state": "running", "base": base}
 
     # No ready row can move and no child run of this round is open.
+    if not merges:
+        idle = idle_reason(q, round_settings) if held == "" else ""
+        message = builder_message(base, item.stream, held, seen, idle, kept, awaiting_merger(item.stream, round_settings, n), round_settings["merge_stream"])
+        print(message)
+
+        return {"state": "waiting", "base": base, "pr": 0, "reason": held, "message": message}
+
     integration = round_integration(project, round_settings)
     message = round_message(base, held, seen, idle_reason(q, round_settings) if held == "" else "", integration.pr, deferred)
     print(message)
@@ -2107,7 +2211,12 @@ def pipeline(item):
     if foreign != None:
         return _streamed(foreign, stream)
 
-    value = _lane(item, project, round_settings)
+    # An open run of the old file recorded no read of the hand-off, so it replays with no route and goes on to the lane.
+    handed = None
+    if stream != "" and round_settings["merge"] and patched("handed-route"):
+        handed = handed_record(item, stream, round_settings)
+
+    value = _lane(item, project, round_settings) if handed == None else handed_route(item, project, round_settings, handed)
     value["sweep"] = sweep(project)
 
     return _streamed(value, stream)
@@ -2199,6 +2308,105 @@ def foreign_route(item, project, round_settings):
 
     return item_value(item, "", False, "followed-up", 0, pr = recorded["pr"])
 
+# The exit code of a stop of the handed route: the pull request or the folder of the item is not the one of the hand-off.
+HANDED_CODE = 12
+
+def handed_record(item, stream, round_settings):
+    """Returns the hand-off of the item to the merging stream `stream`, or None when the last earlier run of the item is no hand-off.
+    The one proof is the record of the engine: the value of a run of another configured stream that approved a full head of a pull request. A label or a comment proves nothing, because another person can write it.
+    A run of the merging stream that held the item or did not approve it keeps the hand-off in its value as `handed`, with the head that it reached, so a new attempt takes this route again.
+    A run that stopped, failed or was cancelled has no value to read. The next attempt after it takes the lane, and HANDED_AGAIN names the step of the owner.
+    `spent` is the count of the candidates that the other stream used. They do not count against vars.round.fix_rounds of the merging stream, so its own review always runs."""
+    value = run_read(items = [item.id], name = "handed-run").runs[0].get("value")
+    if type(value) != "dict":
+        return None
+
+    by = value.get("stream")
+    if by == stream and type(value.get("handed")) == "dict":
+        return dict(value["handed"], head = value["head"] or value["handed"]["head"])
+
+    if by == stream or by not in round_settings["streams"] or not approved_by(value, by):
+        return None
+
+    return {"stream": by, "head": value["head"], "pr": value["pr"], "closes": value["closes"], "regressions": value.get("regressions", ""), "spent": candidates_spent()}
+
+def handed_stop(item, handed):
+    """Returns why the merging stream may not start on the hand-off, or an empty text. The item must still have the pull request of the record, and the folder of the item must be at the recorded head, which the gate judges."""
+    pull = pr_read(name = "handed-pull")
+    if not pull.found or pull.number != handed["pr"]:
+        return "STOP: the hand-off is for pull request %d, and the item has %s. %s" % (handed["pr"], "pull request %d" % pull.number if pull.found else "no pull request", HANDED_AGAIN)
+
+    tree = command(name = "handed-head", run = ["git", "rev-parse", "HEAD"])
+    at = tree.stdout.strip()
+
+    # A dry run runs no command, so it reads no head.
+    if tree.rc != 0 or at not in ["", handed["head"]]:
+        return "STOP: the folder of the item is at %s and the hand-off is for %s. %s" % (at or "no commit", handed["head"], HANDED_AGAIN)
+
+    return ""
+
+def handed_route(item, project, round_settings, handed):
+    """The steps of the merging stream on a pull request that another stream handed to it: the intake, then the review loop at the handed head. It runs no plan, no implement and no sweep agent. Returns item_value with the hand-off in `handed`.
+    The intake holds the pull request to the author, the base and the exact head of the record, so a new head after the hand-off stops here and never lands on the old approval.
+    The loop has no session of the implementer, so its reviews are independent and each fix starts fresh."""
+    base = round_settings["base"]
+    own = {"logins": [round_settings["owner"]]}
+    intake = preflight(name = "handed-intake", head = handed["head"], base = base)
+    if intake.ok:
+        intake = claim_stop(name = "handed-intake", hold = "hold", own = own, own_draft = handed["pr"])
+    if not intake.ok:
+        return item_value(item, "", False, "stopped", 0)
+
+    reason = handed_stop(item, handed)
+    if reason != "":
+        item_stop(name = "handed-stop", step = "handed", code = HANDED_CODE, reason = reason)
+        return item_value(item, "", False, "stopped", 0)
+
+    mutation = mutation_command(project)
+    origin = item_read(name = "origin")
+    if hold_claimed(item, project, round_settings, origin.foreign, origin.comments):
+        return dict(item_value(item, "", False, "claimed", 0), handed = handed)
+
+    problem = address_problem(round_settings["owner_email"])
+    if problem != "":
+        fail(problem)
+
+    share = round_settings["handoff_percent"]
+    lane_data = {"handoff_percent": share, "base_reds": round_settings["base_reds"], "base": base}
+
+    # The owner answered the question of the domain audit in a run of the other stream. The reviews and the fixes read the answer, as they do there.
+    answers = earlier_reads(kind = "wait", name = "domain-answer").reads
+    if answers and answers[0]["answer"] != DOMAIN_REFUSED:
+        lane_data["domain_ruling"] = answers[0]["answer"]
+
+    value = _reviewed(item, project, round_settings, struct(
+        foreign = origin.foreign,
+        scope = lane_scope(round_settings),
+        rounds = max(round_settings["fix_rounds"] + 1 - max(candidates_spent() - handed["spent"], 0), 0),
+        mutation = mutation,
+        lane_data = lane_data,
+        left = {"left": HANDOFF_ITEM_LIMIT},
+        share = share,
+        draft = struct(number = handed["pr"]),
+        closes = handed["closes"],
+        regressions = handed["regressions"],
+        basis = "The stream %s built the change." % handed["stream"],
+        implement = struct(uncaused = "[]"),
+        starting = struct(session = "", head_sha = handed["head"], report = "", rewrote = False, violations = "", handed = True),
+    ))
+
+    return dict(value, handed = handed)
+
+def hold_claimed(item, project, round_settings, foreign, comments):
+    """Puts the item on hold when the claim audit finds a person who claimed it in a comment, and says whether it did. The comment on the item names the claim."""
+    claim = claim_audit(item, round_settings, comments)
+    if claim == "":
+        return False
+
+    item_comment(name = "claimed", id = item.id, key = "claimed", text = for_owner(foreign, "Held: " + claim, foreign_notes(item, project, 0).claimed), forbid_text = public_rules(project))
+    item_status(name = "hold-claimed", id = item.id, status = "hold")
+    return True
+
 def answered_implement(round_settings, lane_box, scope, implement, held, number):
     """The implement session, resumed with the answer of the owner to its hold note. It has the model, the runner, the sandbox and the limits of the implement step."""
     return agent(
@@ -2261,12 +2469,8 @@ def _lane(item, project, round_settings):
 
     # A person who claimed the item in a comment is on it, with no assignee and no pull request. The claim audit reads the comments of the item before any lane agent starts.
     # The item goes on hold with the comment named, and a person rules on it. A run that has no read of the origin has no comments, so it gets no audit.
-    if origin != None and patched("claim-audit"):
-        claim = claim_audit(item, round_settings, origin.comments)
-        if claim != "":
-            item_comment(name = "claimed", id = item.id, key = "claimed", text = for_owner(foreign, "Held: " + claim, foreign_notes(item, project, 0).claimed), forbid_text = public_rules(project))
-            item_status(name = "hold-claimed", id = item.id, status = "hold")
-            return item_value(item, "", False, "claimed", 0)
+    if origin != None and patched("claim-audit") and hold_claimed(item, project, round_settings, foreign, origin.comments):
+        return item_value(item, "", False, "claimed", 0)
 
     # A commit with a wrong address cannot land, and a repair changes every head of the item. So the address is read before the first agent starts.
     if patched("commit-address"):
@@ -2410,6 +2614,45 @@ def _lane(item, project, round_settings):
         forbid_text = public_rules(project, base),
     )
 
+    # The loop starts from the sweep as the lane of the implementer. The violations of the implement step go with it, so its first fix still answers them.
+    value = _reviewed(item, project, round_settings, struct(
+        foreign = foreign,
+        scope = scope,
+        rounds = rounds,
+        mutation = mutation,
+        lane_data = lane_data,
+        left = left,
+        share = share,
+        draft = draft,
+        closes = closes_of(project, base, item.id, stacked),
+        regressions = plan.regressions,
+        basis = "The plan:\n\n" + plan.text,
+        implement = implement,
+        starting = struct(session = sweep_step.session, head_sha = sweep_step.head_sha, report = sweep_step.report, rewrote = sweep_step.rewrote, violations = "\n".join([text for text in held_violations + [implement.violations, sweep_step.violations] if text])),
+    ))
+
+    # The merging stream judges a rise of the regression count from the plan too, and it runs no plan. A round with no streams hands nothing over, so its value stays as it is.
+    if round_settings["streams"]:
+        value["regressions"] = plan.regressions
+
+    return value
+
+def _reviewed(item, project, round_settings, work):
+    """The review loop of a lane and what follows its verdict. It returns item_value. _lane calls it after the implement step, and handed_route calls it for a pull request that another stream built.
+    `work` holds the start of the loop: `starting`, the lane whose head the first review judges (it has the field `handed` when no agent of this run made it), `draft`, the pull request with its `number`, the issues that it `closes`, `regressions`, the count that no review may exceed,
+    `basis`, the text of the approval comment about what the review judged, `implement`, the lane whose output `uncaused` is filed, and the scope, the candidates (`rounds`), the mutation command and the data of the lane."""
+    base = round_settings["base"]
+    foreign = work.foreign
+    scope = work.scope
+    lane_data = work.lane_data
+    starting = work.starting
+    draft = work.draft
+    mutation = work.mutation
+    implement = work.implement
+    rounds = work.rounds
+    left = work.left
+    share = work.share
+
     # The first review fixes the scope: the issues that the pull request closes now. The merge of the round holds a pull request that closes another issue at the landing.
     # A run of the item that follows an earlier run keeps the scope of the first one. A project with no forge has no scope, and the check is off.
     fix_scope(name = "scope")
@@ -2421,9 +2664,11 @@ def _lane(item, project, round_settings):
     # Before each review, design and fix agent, the loop reads the pull request again, with the head of the worktree, the base, the hold label and the own logins.
     # A stop in the loop ends the run as the stop at the intake does: no more agents start, and the result holds the step, the exit code and the reason.
     # The loop accepts the draft that this run opened (own_draft is its number) and stops at any other draft.
-    guard = {"base": base, "hold": "hold", "own": {"logins": [round_settings["owner"]]}, "own_draft": draft.number}    # The loop calls rise_after_review after each full review, so a rise ends the loop before the next fix lane starts. A scoped review writes no count.
+    guard = {"base": base, "hold": "hold", "own": {"logins": [round_settings["owner"]]}, "own_draft": draft.number}
+
+    # The loop calls rise_after_review after each full review, so a rise ends the loop before the next fix lane starts. A scoped review writes no count.
     def rise_after_review(review):
-        return regression_rise(plan.regressions, review.regressions)
+        return regression_rise(work.regressions, review.regressions)
 
     # The mutation run follows the checks before review of each candidate and comes before the full review: a lived mutant is a finding for the fix lane, and the review never judges a head that has one.
     def mutants(gate):
@@ -2443,12 +2688,13 @@ def _lane(item, project, round_settings):
     if ci_once(project):
         checks = [lane_runs] + checks
 
-    # The loop starts from the sweep as the lane of the implementer. The violations of the implement step go with it, so its first fix still answers them.
-    starting = struct(session = sweep_step.session, head_sha = sweep_step.head_sha, report = sweep_step.report, rewrote = sweep_step.rewrote, violations = "\n".join([text for text in held_violations + [implement.violations, sweep_step.violations] if text]))
+    # A handed head has no report of this run, so the report check starts with the first fix.
+    def report_of(lane):
+        return "" if getattr(lane, "handed", False) else lane_report(lane)
 
     # The library pushes the head of a fix after the fix returns, so the messages are read here. One dict holds the last head whose messages were read.
     # A lane can merge the base, and the commits of the base are public and often of another author, so no range holds them.
-    read_to = {"head": sweep_step.head_sha}
+    read_to = {"head": starting.head_sha}
 
     def read_messages(fix, step):
         public_messages(project, item, step, fix.head_sha, [read_to["head"], "origin/" + base])
@@ -2466,7 +2712,7 @@ def _lane(item, project, round_settings):
     def fix_handed_off(**call):
         return read_messages(handoff_agent(item = item, left = left, limit = HANDOFF_STEP_LIMIT, max_context_percent = share, **call), call["name"])
 
-    loop = review_fix(item, starting, "prompts/review.md", "prompts/fix.md", base = base, follow_ups = "forbid", design_prompt = "prompts/design.md", guard = guard, allow = scope.get("allow_paths"), rounds = rounds, review_outputs = ["regressions"], fix_outputs = ["report", "uncaused", "hold"], lane_check = lane_report, lane_asks = lane_hold, lane_answers = lane_answered, fix_agent = fix_handed_off, facts = project, data = lane_data, review_check = rise_after_review, checks = checks, steps = {name: round_settings["steps"][name] for name in LOOP_STEPS}, design_after = round_settings["design_after"], void_reruns = round_settings["void_reruns"], void_asks = round_settings["void_asks"], escalate_after = round_settings["escalate_after"], idle_timeout = _idle(round_settings), push_branch = item.id)
+    loop = review_fix(item, starting, "prompts/review.md", "prompts/fix.md", base = base, follow_ups = "forbid", design_prompt = "prompts/design.md", guard = guard, allow = scope.get("allow_paths"), rounds = rounds, review_outputs = ["regressions"], fix_outputs = ["report", "uncaused", "hold"], lane_check = report_of, lane_asks = lane_hold, lane_answers = lane_answered, fix_agent = fix_handed_off, facts = project, data = lane_data, review_check = rise_after_review, checks = checks, steps = {name: round_settings["steps"][name] for name in LOOP_STEPS}, design_after = round_settings["design_after"], void_reruns = round_settings["void_reruns"], void_asks = round_settings["void_asks"], escalate_after = round_settings["escalate_after"], idle_timeout = _idle(round_settings), push_branch = item.id)
 
     if loop.stopped:
         return item_value(item, "", False, "stopped", loop.host_losses)
@@ -2572,7 +2818,7 @@ def _lane(item, project, round_settings):
             key = "approved",
             text = for_owner(
                 foreign,
-                "The review approved the head %s.\n\nThe plan:\n\n%s%s" % (loop.gate.head, plan.text, wontfix_text(loop.ledger, "\n\nThe review accepted these findings as wontfix:\n")),
+                "The review approved the head %s.\n\n%s%s" % (loop.gate.head, work.basis, wontfix_text(loop.ledger, "\n\nThe review accepted these findings as wontfix:\n")),
                 foreign_notes(item, project, draft.number, head = loop.gate.head, count = wontfix_count(loop.ledger)).approved,
             ),
             forbid_text = public_rules(project, base),
@@ -2596,4 +2842,4 @@ def _lane(item, project, round_settings):
         if patched("answer-threads"):
             answer_threads(draft.number)
 
-    return item_value(item, loop.gate.head, loop.verdict == "approve", "" if loop.verdict == "approve" else loop.verdict, loop.host_losses, pr = draft.number, closes = closes_of(project, base, item.id, stacked))
+    return item_value(item, loop.gate.head, loop.verdict == "approve", "" if loop.verdict == "approve" else loop.verdict, loop.host_losses, pr = draft.number, closes = work.closes)

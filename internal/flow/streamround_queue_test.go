@@ -26,13 +26,22 @@ def pipeline(item):
 func streamRoundRig(t *testing.T) *roundRig {
 	t.Helper()
 
-	rig := stubbedRound(t, stubPipeline)
+	return streamRigOf(t, stubbedRound(t, stubPipeline))
+}
+
+// streamRigOf gives the round the two streams land and build, and gives each item the label build.
+func streamRigOf(t *testing.T, rig *roundRig) *roundRig {
+	t.Helper()
+
 	rig.setRound("merge", nil)
 	rig.setRound("label", nil)
 	rig.setRound("items", nil)
 	rig.setRound("streams", map[string]any{"land": map[string]any{"label": "land"}, "build": map[string]any{"label": "build"}})
 	rig.setRound("merge_stream", "land")
-	rig.q.items[0].Labels = []string{"build"}
+
+	for i := range rig.q.items {
+		rig.q.items[i].Labels = []string{"build"}
+	}
 
 	return rig
 }
@@ -41,7 +50,14 @@ func streamRoundRig(t *testing.T) *roundRig {
 func stubbedRound(t *testing.T, stub string) *roundRig {
 	t.Helper()
 
-	rig := newRoundRig(t, "1")
+	return stubbedRoundOf(t, "1", stub)
+}
+
+// stubbedRoundOf is stubbedRound over the items of the string.
+func stubbedRoundOf(t *testing.T, items, stub string) *roundRig {
+	t.Helper()
+
+	rig := newRoundRig(t, items)
 
 	text, err := os.ReadFile(rig.file)
 	require.NoError(t, err)
