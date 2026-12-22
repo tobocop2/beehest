@@ -98,3 +98,31 @@ func TestCalls_OnlyTheModelTotalOfAnOlderCLIReplacesTheEarlierCounts(t *testing.
 		})
 	}
 }
+
+func TestCalls_AResultLineGivesTheCostOfItsTurnWhenEachModelOfTheTurnHasOne(t *testing.T) {
+	t.Parallel()
+
+	for name, test := range map[string]struct {
+		line   string
+		want   float64
+		priced bool
+	}{
+		"two_models":          {line: `{"type":"result","model_usage_since_last_result":{"a":{"costUSD":0.5},"b":{"costUSD":0.25}}}`, want: 0.75, priced: true},
+		"no_model":            {line: `{"type":"result","model_usage_since_last_result":{}}`, priced: true},
+		"a_free_model":        {line: `{"type":"result","model_usage_since_last_result":{"a":{"costUSD":0}}}`, priced: true},
+		"one_model_no_cost":   {line: `{"type":"result","model_usage_since_last_result":{"a":{"costUSD":0.5},"b":{"outputTokens":1}}}`},
+		"a_negative_cost":     {line: `{"type":"result","model_usage_since_last_result":{"a":{"costUSD":-1}}}`},
+		"a_cost_of_text":      {line: `{"type":"result","model_usage_since_last_result":{"a":{"costUSD":"1"}}}`},
+		"an_older_cli":        {line: `{"type":"result","total_cost_usd":3,"modelUsage":{"a":{"costUSD":3}}}`},
+		"a_line_of_the_agent": {line: `{"type":"assistant","model_usage_since_last_result":{"a":{"costUSD":3}}}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			seen := claude.New(nil).Calls(test.line)
+
+			assert.InDelta(t, test.want, seen.Turn, 1e-12)
+			assert.Equal(t, test.priced, seen.TurnPriced)
+		})
+	}
+}

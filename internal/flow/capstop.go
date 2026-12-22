@@ -391,6 +391,29 @@ func linesSpend(lines []StepLine) agent.Spend {
 	return spent
 }
 
+// sessionRecord is the session that a record of an agent call holds: the read of a finished run holds it in its outputs, and the limit record holds it itself.
+type sessionRecord struct {
+	Session string `json:"session"`
+	Outputs struct {
+		Session string `json:"session"`
+	} `json:"outputs"`
+}
+
+// recordedCost sums the dollars of the records that name the session. The reader of the step lines takes the cost of each record, so the sum holds no cost that the run cap leaves out.
+func recordedCost(records []dbos.StepInfo, session string) float64 {
+	var held StepLine
+
+	for _, record := range records {
+		decodeThen(record.Output, func(names sessionRecord) {
+			if session == cmp.Or(names.Session, names.Outputs.Session) {
+				held.absorb(record)
+			}
+		})
+	}
+
+	return held.Cost
+}
+
 // weekWindow is the span that the week cap counts back from the time of the check.
 const weekWindow = 7 * 24 * time.Hour
 
