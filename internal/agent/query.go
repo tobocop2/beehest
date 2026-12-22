@@ -116,5 +116,7 @@ func resultOf(ctx context.Context, stdout, stderr string, err error) model.Comma
 // that runs, which is the process of the enforcer, and the function to call after the wait. A start that fails returns the error and a function that does nothing.
 // The caller closes its own copy of each pipe end that cmd holds, because cmd itself never starts.
 func StartConfined(ctx context.Context, e sandbox.Enforcer, plan sandbox.Plan, cmd *exec.Cmd) (*exec.Cmd, func(), error) {
-	return confinement{enforcer: e, plan: plan}.start(ctx, cmd, cmd.Stdout, cmd.Stderr)
+	child, stop, err := confinement{enforcer: e, plan: plan}.start(ctx, cmd, cmd.Stdout, cmd.Stderr)
+
+	return child, func() { stop() }, err
 }

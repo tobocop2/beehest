@@ -143,7 +143,7 @@ func TestRunner_AnAdapterWithNoSandboxOfItsOwnRunsTheWholeCliUnderTheEnforcerWit
 
 	var pids []int
 
-	f.spec.OnStart = func(pid int) { pids = append(pids, pid) }
+	f.spec.OnStart = func(pid int, _ string) { pids = append(pids, pid) }
 
 	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
 

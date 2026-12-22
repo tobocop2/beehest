@@ -661,15 +661,15 @@ A write that the engine makes for an item happens only while the run that ordere
 
 #### The file `agents.pgid`
 
-Each agent process group is a row in the file `agents.pgid` in the state folder (mode 0600). A row holds the group ID, the start time of its leader and the name of the systemd user scope that holds the agent. The name is empty when the agent runs in no scope.
+Each process group of an agent run is a row in the file `agents.pgid` in the state folder (mode 0600). The agent leads one group, and each server that the run starts for its CLI leads one of its own. The runner reports each of them as soon as it runs, before a server listens. A row holds the group ID, the start time of its leader and the name of the systemd user scope that holds the leader. The name is empty when the leader runs in no scope.
 
 A group dies when its phase ends, times out or is canceled, when its run loses the claim, and when `beehest run` shuts down. The file does not carry the kill of a lost claim: the context of the claim does. The file serves the end of a phase, the cancel of a run, and the next start after a crash.
 
-At shutdown, `beehest run` stops the scope of each recorded row, then kills its group, then empties the file. A scope that cannot stop is logged, and the shutdown goes on. The row of that scope stays in the file, so the next start tries the stop again.
+At shutdown, `beehest run` stops the scope of each recorded row, then kills its group when the start time still matches the live leader, then empties the file. A scope that cannot stop is logged, and the shutdown goes on. The row of that scope stays in the file, so the next start tries the stop again.
 
 #### After a crash
 
-DBOS does not kill child processes, so a crash leaves them. At the next start, `beehest run` stops the scope of each recorded row, then kills each recorded group whose start time still matches the live process. A scope has a name that no other process has, so the stop needs no start time. A scope that is not loaded is no failure. A scope that cannot stop is logged, and the start goes on. A reused process ID has a different start time, and the check leaves it alone. A row with no scope name gets the group kill only.
+DBOS does not kill child processes, so a crash leaves them. At the next start, `beehest run` stops the scope of each recorded row, then kills each recorded group whose start time still matches the live process. A scope has a name that no other process has, so the stop needs no start time. A scope that is not loaded is no failure. A scope that cannot stop is logged, and the start goes on. A reused process ID has a different start time, and the check leaves it alone. A group whose leader is gone stays too, because its ID alone does not prove it, and its row leaves the file. So on macOS, and on Linux with `agents.reap_leftovers` false, a tool keeps running, with its port, when its CLI or its server ended between the crash and the next start. The log names each group that stays and still has a process, so you can look at it and stop it. A row with no scope name gets the group kill only. The row of a process follows its start by some milliseconds, so a crash between the two leaves a process that no row names.
 
 #### Cancel from another process
 
