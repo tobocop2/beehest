@@ -289,6 +289,8 @@ They live in `examples/remediation/tools/gate`, `examples/remediation/tools/pape
 
 The lane report has four sections: Claims, Hunks, Inputs, Siblings. Each is a table with a fixed column count. A section with nothing to list has one `none: <reason>` row. A claim names the head commit it was verified at. The report says that no background command is left.
 
+The names of the columns stand in one place, next to the check. The same place makes the text of the format, and each prompt that asks for a lane report holds that text. A test compares them. A finding about a table names the columns that the check wants.
+
 ### The handoff file
 
 The handoff file of a lane that stops early states the regressions so far and the lane context. A handoff written between a launch and its read is refused.

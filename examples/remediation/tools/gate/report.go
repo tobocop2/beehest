@@ -30,17 +30,29 @@ const (
 	verifiedCell  = 3
 	redTestCell   = 2
 	updatedCell   = 2
-	wideColumns   = 4
-	narrowColumns = 3
+	cellSeparator = " | "
+	backgroundSay = "no background commands left"
+
+	// The words that the check reads. ReportFormat takes them from here too, so the text and the check cannot differ.
+	todoMark       = "TODO"
+	tbdMark        = "TBD"
+	openMark       = "??"
+	uncoveredWord  = "uncovered"
+	notRunWord     = "not run"
+	greenWord      = "green"
+	updatedYes     = "yes"
+	reasonedNo     = "no:"
+	reasonedNone   = "none:"
+	reasonTemplate = " <reason>"
 )
 
 var (
-	placeholder    = regexp.MustCompile(`(^|[^A-Za-z])(TODO|TBD)([^A-Za-z]|$)|\?\?`)
+	placeholder    = regexp.MustCompile(`(^|[^A-Za-z])(` + todoMark + `|` + tbdMark + `)([^A-Za-z]|$)|` + regexp.QuoteMeta(openMark))
 	noBackground   = regexp.MustCompile(`^[ \t]*no background commands left\.?[ \t]*$`)
 	listBullet     = regexp.MustCompile(`^[ \t]*-[ \t]+`)
-	noneRow        = regexp.MustCompile(`^none: *[^ ]`)
-	noRedTest      = regexp.MustCompile(`(uncovered|not run|(^|[^a-z_])green([^a-z_]|$))`)
-	siblingUpdated = regexp.MustCompile(`^(yes|no: *[^ ])`)
+	noneRow        = regexp.MustCompile(`^` + reasonedNone + ` *[^ ]`)
+	noRedTest      = regexp.MustCompile(`(` + uncoveredWord + `|` + notRunWord + `|(^|[^a-z_])` + greenWord + `([^a-z_]|$))`)
+	siblingUpdated = regexp.MustCompile(`^(` + updatedYes + `|` + reasonedNo + ` *[^ ])`)
 	tableLine      = regexp.MustCompile(`^[ \t]*\|`)
 	trailingPipe   = regexp.MustCompile(`\|[ \t]*$`)
 	backtickSpan   = regexp.MustCompile("`[^`]*`")
@@ -55,18 +67,68 @@ func reportSections() []section {
 	return []section{sectionClaims, sectionHunks, sectionInputs, sectionSiblings}
 }
 
-// columnsOf returns the column count of a report section, zero for a name that is not a section.
-func columnsOf(name section) int {
+// columnNames returns the names of the columns of a report section in their order, none for a name that is not a table.
+func columnNames(name section) []string {
 	switch name {
-	case sectionClaims, sectionInputs:
-		return wideColumns
-	case sectionHunks, sectionSiblings:
-		return narrowColumns
+	case sectionClaims:
+		return []string{"Claim", "Where", "Evidence", "Verified at"}
+	case sectionHunks:
+		return []string{"Hunk", "Arm", "Red test line"}
+	case sectionInputs:
+		return []string{"Input class", "Base", "Head", "Test"}
+	case sectionSiblings:
+		return []string{"Site", "Same behavior", "Updated"}
 	case sectionBeforeReview:
-		return 0
+		return nil
 	}
 
-	return 0
+	return nil
+}
+
+// columnsOf returns the column count of a report section, zero for a name that is not a table.
+func columnsOf(name section) int { return len(columnNames(name)) }
+
+// tableRow writes cells as one row of a Markdown table.
+func tableRow(cells []string) string {
+	return "| " + strings.Join(cells, cellSeparator) + " |"
+}
+
+// ReportFormat is the text that tells an agent the format that ReportBeforeReview checks. Each prompt that asks for a lane report holds this text.
+func ReportFormat() string {
+	lines := []string{"**The check before the gate reads the report by this format.** Keep each heading, each column and their order:", "", "```"}
+
+	for _, name := range reportSections() {
+		columns := columnNames(name)
+		lines = append(lines, headingPrefix+string(name), tableRow(columns), "|"+strings.Repeat("---|", len(columns)), "")
+	}
+
+	lines = append(lines, headingPrefix+string(sectionBeforeReview), "- <one line for each check>", "", backgroundSay, "```", "")
+
+	return strings.Join(append(lines, formatRules()...), newline)
+}
+
+// formatRules are the rules of the format for the cells and the lines of a report, one line each.
+func formatRules() []string {
+	return []string{
+		"- Each row has every column of its table. No cell is empty, and no cell holds `" + todoMark + "`, `" + tbdMark + "` or `" + openMark + "`.",
+		"- A table with nothing to list has one row, and its first cell is `" + reasonedNone + reasonTemplate + "`. For example: `" + tableRow([]string{reasonedNone + reasonTemplate, "-", "-"}) + "`.",
+		fmt.Sprintf("- `Verified at` holds your final head commit and no other word, with at least %d characters.", minHeadLength),
+		"- `Red test line` holds the line that a failed test printed. The words `" + uncoveredWord + "`, `" + notRunWord + "` and `" + greenWord + "` are refused there, except inside backticks or quotes.",
+		"- A hunk that no test can fail for, such as a text, has `" + reasonedNone + reasonTemplate + "` as its `Red test line`.",
+		"- `Updated` holds `" + updatedYes + "` or `" + reasonedNo + reasonTemplate + "`.",
+		"- Write a pipe inside a cell as `\\|`, inside backticks too.",
+		"- The sentence `" + backgroundSay + "` stands on a line of its own.",
+		"- Use the term `end to end` only with a line that names the real server and a line that names the real model.",
+	}
+}
+
+// withColumns ends a finding about a table with the columns that the check wants. A finding about the text section stays as it is.
+func withColumns(name section, finding string) string {
+	if columnsOf(name) == 0 {
+		return finding
+	}
+
+	return finding + ". The columns of ## " + string(name) + " are: " + tableRow(columnNames(name))
 }
 
 // ReportResult holds the failures of a lane report, one line each, and the row count of each section.
@@ -141,7 +203,7 @@ func sectionFailures(name section, cells []string, head, where string) []string 
 		}
 	case sectionSiblings:
 		if cells[updatedCell] != "" && !siblingUpdated.MatchString(cells[updatedCell]) {
-			return []string{fmt.Sprintf(`%s: Updated must be "yes" or "no: <reason>", got "%s"`, where, cells[updatedCell])}
+			return []string{fmt.Sprintf(`%s: Updated must be "%s" or "%s", got "%s"`, where, updatedYes, reasonedNo+reasonTemplate, cells[updatedCell])}
 		}
 	case sectionInputs, sectionBeforeReview:
 	}
@@ -185,7 +247,7 @@ func check(text, head string, required []section) ReportResult {
 	result.Failures = append(result.Failures, endFailures(required, walk.seen, result.rows, walk.nones, walk.beforeText)...)
 	result.Failures = append(result.Failures, endToEndFailures(text)...)
 	if !backgroundOK {
-		result.Failures = append(result.Failures, `no line says "no background commands left". Stop every background command you started, by task id, then say so`)
+		result.Failures = append(result.Failures, `no line says "`+backgroundSay+`" and nothing else. Stop every background command you started, by task id, then say so on a line of its own`)
 	}
 
 	return result
@@ -228,7 +290,12 @@ func (w *reportWalk) readRow(result *ReportResult, line, head string) []string {
 
 	result.rows[w.current]++
 
-	return rowFailures(w.current, line, head, result.rows[w.current], w.nones)
+	failures := rowFailures(w.current, line, head, result.rows[w.current], w.nones)
+	for i, failure := range failures {
+		failures[i] = withColumns(w.current, failure)
+	}
+
+	return failures
 }
 
 func headingSection(line string) section {
@@ -288,15 +355,15 @@ func endFailures(required []section, seen map[section]bool, rows, nones map[sect
 	for _, name := range required {
 		switch {
 		case !seen[name]:
-			failures = append(failures, fmt.Sprintf("no ## %s section", name))
+			failures = append(failures, withColumns(name, fmt.Sprintf("no ## %s section", name)))
 		case name == sectionBeforeReview && beforeText:
 			continue
 		case name == sectionBeforeReview:
 			failures = append(failures, fmt.Sprintf("## %s is empty. Quote the last line of each check there", name))
 		case rows[name] == 0:
-			failures = append(failures, fmt.Sprintf(`## %s has no rows. A table with nothing to list has one "none: <reason>" row`, name))
+			failures = append(failures, withColumns(name, fmt.Sprintf(`## %s has no rows. A table with nothing to list has one "none: <reason>" row`, name)))
 		case nones[name] > 0 && rows[name] > 1:
-			failures = append(failures, fmt.Sprintf(`## %s mixes a "none:" row with other rows`, name))
+			failures = append(failures, withColumns(name, fmt.Sprintf(`## %s mixes a "none:" row with other rows`, name)))
 		}
 	}
 
