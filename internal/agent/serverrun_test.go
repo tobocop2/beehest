@@ -122,8 +122,8 @@ func taken(port string) int {
 
 // servedScript is a fake CLI with a server. "serve <port>" starts the server of the test binary in the mode of the file mode (serve), or exits 4 when the
 // file serverexit is beside the script. "models <url>" prints the file models and exits with the code in the file modelsexit, 0 when it is missing. Any
-// other call is the step: it writes the file early when its server has not announced, records its arguments and its environment, and writes the file
-// reached when a connect to the port of its --server URL succeeds.
+// other call is the step: it writes the file early when its server has not announced, records its arguments, its environment and its input, and writes the
+// file reached when a connect to the port of its --server URL succeeds.
 const servedScript = `#!/bin/bash
 here=$(dirname "$0")
 case "$1" in
@@ -140,7 +140,7 @@ echo "$*" > "$here/args"
 env > "$here/env"
 port=$(echo "$*" | sed -n 's/.*--server http:\/\/127\.0\.0\.1:\([0-9]*\).*/\1/p')
 if [ -n "$port" ] && (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then : > "$here/reached"; fi
-cat > /dev/null
+cat > "$here/stdin"
 `
 
 // served is an adapter whose CLI runs each step through a server of its own from version 2.0.0.

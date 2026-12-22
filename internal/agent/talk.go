@@ -91,7 +91,8 @@ type lateTurn struct {
 }
 
 // newTalker returns the talker of a run, and the spec with the messages that wait in its prompt when the run is not live and may edit.
-func newTalker(ctx context.Context, spec Spec, p Profile, mode PromptMode) (*talker, Spec) {
+// The talker of a live run writes the prompt, so it also takes the end of the prompt that the launch names.
+func newTalker(ctx context.Context, spec Spec, p Profile, launch Launch) (*talker, Spec) {
 	if spec.Talk == nil {
 		return nil, spec
 	}
@@ -101,11 +102,11 @@ func newTalker(ctx context.Context, spec Spec, p Profile, mode PromptMode) (*tal
 	switch {
 	case spec.NoEdits:
 		t.reason = noEditsReason
-	case !talksLive(spec, p, mode):
+	case !talksLive(spec, p, launch.Prompt):
 		t.reason = p.Binary + " takes no message while it runs"
 		spec.Prompt = t.brief(ctx)
 	default:
-		t.input = p.Input
+		t.input, t.prompt = p.Input, spec.Prompt+launch.PromptEnd
 	}
 
 	return t, spec

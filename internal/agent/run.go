@@ -392,7 +392,7 @@ func launchRun(ctx context.Context, spec Spec, p Profile, runDir string, clock t
 		return Result{Outcome: OutcomeNotStarted, Note: problem}
 	}
 
-	talk, spec := newTalker(ctx, spec, p, launch.Prompt)
+	talk, spec := newTalker(ctx, spec, p, launch)
 
 	cmd, s, problem := commandAndServer(ctx, spec, p, launch, runDir, words, version, &net.ListenConfig{})
 	if problem == "" {
@@ -573,13 +573,13 @@ func runCommand(ctx context.Context, spec Spec, cmd *exec.Cmd, start starter, id
 // attend reports the process of a run that started, talks to it and waits for its end. It returns the error of the start or of the wait.
 // The report comes first, so no message counts as given to a process that the caller does not know.
 func attend(ctx context.Context, spec Spec, child *exec.Cmd, startErr error, talk *talker) error {
-	// A child that has ended already is a server of the run that exited before it listened: the run ends with its exit code.
+	// A child that has ended already is a server of the run that exited before it listened: the run ends with its exit code, and the agent got no message.
 	runs := startErr == nil && child.ProcessState == nil
 	if runs {
 		report(spec.OnStart, child, spec.Scope)
 	}
 
-	talk.begin(ctx, startErr == nil)
+	talk.begin(ctx, runs)
 	defer talk.end()
 
 	if !runs {

@@ -319,6 +319,57 @@ func TestTalk_ARunThatEndsBeforeItReadsAMessageTellsNothing(t *testing.T) { //no
 	assert.Empty(t, person.told)
 }
 
+func TestTalk_ALiveRunGetsTheEndOfThePromptOfTheLaunchInItsFirstLine(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, _ := newTalkFixture(t, "1", goodResult)
+	f.spec.Adapter = launchAdapter{Adapter: f.spec.Adapter, launch: promptLaunch(agent.Launch{PromptEnd: "Use the shell."})}
+
+	got := agent.Runner{}.Run(t.Context(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assert.Contains(t, record(t, f.records, "stdin"), `"text":"do the step\nUse the shell."`)
+}
+
+// servedTalk returns a confined step of a CLI with a server and no input during a run, with one message that waits. take names the servers that lose their port.
+func servedTalk(t *testing.T, take func(server int) bool) (*fixture, *startingEnforcer, *follower) {
+	t.Helper()
+
+	f, enforcer := confined(t, "")
+	f.spec.Adapter = deaf{f.spec.Adapter}
+	withServer(t, f, nil)
+
+	person := &follower{}
+	person.send("id-1", "use the blue one")
+	f.spec.Talk, f.spec.Enforcer = person.talk(), taking(t, enforcer, take)
+
+	return f, enforcer, person
+}
+
+func TestTalk_AMessageThatWaitsReachesTheStepOnTheNewServerWhenTheFirstServerLosesItsPort(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, enforcer, person := servedTalk(t, func(server int) bool { return server == 1 })
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(t.Context(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+
+	ports := serverPorts(enforcer)
+	require.GreaterOrEqual(t, len(ports), 2, "control: the first server lost its port")
+	assert.Equal(t, ports[len(ports)-1], attachedPort(t, f), "the step with the message attaches to the server that listens")
+	assert.Equal(t, "do the step\n\n\nuse the blue one", record(t, f.records, "stdin"), "the message is in the prompt once")
+	assert.Equal(t, []string{"id-1"}, person.told)
+	assert.Empty(t, person.held)
+}
+
+func TestTalk_AMessageStaysUntoldWhenNoServerOfTheRunListens(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, _, person := servedTalk(t, func(int) bool { return true })
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(t.Context(), f.spec)
+
+	require.Equal(t, takenExit, got.ExitCode, got.Note)
+	require.NoFileExists(t, filepath.Join(f.records, "args"), "control: the step never ran")
+	assert.Empty(t, person.told, "the message waits for the next step")
+	assert.Empty(t, person.held)
+}
+
 // deaf is an adapter whose CLI takes no input during a run.
 type deaf struct{ agent.Adapter }
 

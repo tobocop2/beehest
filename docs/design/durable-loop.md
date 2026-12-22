@@ -1005,7 +1005,7 @@ A person says something to the agent of an open run in two ways:
 
 **A late turn that fails.** A step whose work ended well stays a success. When the turn for a later message ends with an error, a cap or a time limit, the step keeps its first result and its first text, and the view says that the message has no complete answer. The cost of the turn counts. A `beehest cancel` during that turn still cancels the step.
 
-**Other CLIs.** Codex, Gemini and OpenCode get the prompt once. A message that waits when their step starts goes into that prompt. A later message waits for the next step that can take it, and the view says so.
+**Other CLIs.** Codex, Gemini and OpenCode get the prompt once. A message that waits when their step starts goes into that prompt. If the server of OpenCode does not start, the step does not run, and the message waits for the next step. A later message waits for the next step that can take it, and the view says so.
 
 **A step with `edits = False`** takes no message, so a person cannot sway an independent review. The message waits for the next step that edits.
 
