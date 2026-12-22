@@ -1,22 +1,27 @@
 # GO_TEST_P is the number of test packages that run at once. Empty keeps the Go default (one for each CPU).
 # A small machine passes GO_TEST_P=2.
 GO_TEST_P ?=
+# GO_TEST_RUNS is the number of go test runs of "test" at once. Empty starts all the runs of the job together. A small machine passes
+# GO_TEST_RUNS=2: each run then gets more cores, and "test" as a whole can take longer than one run.
+GO_TEST_RUNS ?=
 # The race detector turns on pointer checks (checkptr) for every package. The SQLite driver is C code that a translator turned into Go,
 # and the workflow store runs it on every query. The pointer checks inside that driver cost a quarter to a third of the CPU of the test
 # run. Upstream tests the driver with the pointer checks on; the main run skips them for speed. The race detector stays on for all packages.
 # GO_TEST_DRIVER_PKGS are the fast packages that use the driver directly. The second run in "test" runs them with the pointer checks
 # on for the driver, so a driver upgrade is still checked for pointer misuse on every gate.
 GO_TEST_DRIVER_PKGS := ./internal/store/local
-# "test" starts one go test run for each flow shard and one for the other packages, all at the same time. With CMD_SHARD_COUNT above 1,
+# "test" starts one go test run for each flow shard and one for the other packages, all at the same time unless GO_TEST_RUNS limits them. With CMD_SHARD_COUNT above 1,
 # cmd/beehest is not one of the other packages: it runs in that number of parts, one go test run each. The CPU work of the runs adds up
 # to more than one 4-core CI runner can do in the CI job limit, so CI runs "make test" in several jobs, and GO_TEST_SLICE=<job>/<jobs> picks
 # the runs of one job: job 1 runs the other packages, and jobs 2 and up share the flow shards (shard S goes to job 2 + (S - 1) mod (jobs - 1)).
 # With C parts of cmd/beehest, each of the jobs 1 to C runs the part of its number, and jobs C + 1 and up share the flow shards.
 # The default 1/1 runs everything. Each flow run gets GO_TEST_PROCS cores as GOMAXPROCS, which also sets the -p and -parallel defaults, so
-# the runs of one job share the cores of the host. The run of the other packages gets the cores that the flow runs leave (at least two).
+# the runs of one job that are on at once share the cores of the host. The run of the other packages gets the cores that the flow runs leave
+# (at least two). When GO_TEST_RUNS limits the runs, it gets the share of one flow run.
 GO_CORES := $(shell nproc 2>/dev/null || sysctl -n hw.ncpu)
-# The CPU work of a run does not change with its share, so a smaller share takes longer. Each run gets GO_TEST_TIMEOUT. All the runs of a job
-# start together, so a run ends at the timeout at the latest: a CI job needs a limit above the build time plus GO_TEST_TIMEOUT.
+# The CPU work of a run does not change with its share, so a smaller share takes longer. Each run gets GO_TEST_TIMEOUT. CI sets no
+# GO_TEST_RUNS, so all the runs of a job start together and a run ends at the timeout at the latest: a CI job needs a limit above the build
+# time plus GO_TEST_TIMEOUT.
 GO_TEST_TIMEOUT ?= 18m
 GO_TEST_FLAGS := -race -gcflags='modernc.org/...=-d=checkptr=0' -count=1 -timeout $(GO_TEST_TIMEOUT) $(if $(GO_TEST_P),-p $(GO_TEST_P))
 # The flow package has about 1500 tests, and under the race detector the run of all of them takes far longer than one run can. "test" lists the tests
@@ -69,8 +74,15 @@ RUN_CMD := $(if $(filter 1,$(SLICE_JOBS)),$(CMD_SHARDS),$(filter $(SLICE_JOB),$(
 RUN_TARGETS := $(if $(RUN_OTHER),test-run-other) $(addprefix test-run-cmd-,$(RUN_CMD)) $(addprefix test-run-flow-,$(RUN_SHARDS))
 FLOW_RUN_TARGETS := $(addprefix test-run-flow-,$(FLOW_SHARDS))
 GO_TEST_UNITS = $(shell echo $$(( $(words $(RUN_SHARDS)) + 2 * $(words $(RUN_CMD)) + $(if $(RUN_OTHER),2,0) )))
-GO_TEST_PROCS ?= $(shell u=$(GO_TEST_UNITS); [ $$u -ge 1 ] || u=1; n=$$(( ($(GO_CORES) + u / 2) / u )); [ $$n -ge 1 ] || n=1; echo $$n)
-GO_TEST_PROCS_HEAVY = $(shell m=$$(( 2 * $(GO_TEST_PROCS) )); n=$$(( $(GO_CORES) - $(words $(RUN_SHARDS)) * $(GO_TEST_PROCS) )); [ $$n -ge $$m ] || n=$$m; echo $$n)
+ifneq ($(GO_TEST_RUNS),)
+ifneq ($(shell printf '%s' '$(GO_TEST_RUNS)' | grep -Ec '^[1-9][0-9]*$$'),1)
+$(error GO_TEST_RUNS must be a whole number of at least 1, not "$(GO_TEST_RUNS)")
+endif
+endif
+# RUNS_LIMITED says that GO_TEST_RUNS is below the number of runs of the job.
+RUNS_LIMITED := $(if $(GO_TEST_RUNS),$(shell [ $(GO_TEST_RUNS) -ge $(words $(RUN_TARGETS)) ] || echo yes))
+GO_TEST_PROCS ?= $(shell u=$(GO_TEST_UNITS); $(if $(RUNS_LIMITED),u=$(GO_TEST_RUNS);)[ $$u -ge 1 ] || u=1; n=$$(( ($(GO_CORES) + u / 2) / u )); [ $$n -ge 1 ] || n=1; echo $$n)
+GO_TEST_PROCS_HEAVY = $(if $(RUNS_LIMITED),$(GO_TEST_PROCS),$(shell m=$$(( 2 * $(GO_TEST_PROCS) )); n=$$(( $(GO_CORES) - $(words $(RUN_SHARDS)) * $(GO_TEST_PROCS) )); [ $$n -ge $$m ] || n=$$m; echo $$n))
 ifneq ($(shell printf '%s' '$(GO_TEST_PROCS)' | grep -Ec '^[1-9][0-9]*$$'),1)
 $(error GO_TEST_PROCS must be a whole number of at least 1, not "$(GO_TEST_PROCS)")
 endif
@@ -202,7 +214,7 @@ test:  ## Run the Go tests with the race detector and write coverage.out, the fl
 	@mkdir -p $(REPORT_DIR); rm -f $(REPORT_DIR)/junit-*.xml $(REPORT_DIR)/json-*.json $(REPORT_DIR)/json-runs.txt coverage.out coverage-flow-*.out coverage-cmd-*.out test-*.log
 	@printf '%s\n' $(if $(RUN_OTHER),$(REPORT_DIR)/json-other.json) $(foreach s,$(RUN_CMD),$(REPORT_DIR)/json-cmd-$(s).json) $(foreach s,$(RUN_SHARDS),$(REPORT_DIR)/json-flow-$(s).json) > $(REPORT_DIR)/json-runs.txt
 	$(if $(RUN_SHARDS),@go test $(GO_TEST_FLAGS) -list '.*' $(FLOW_PKG) | grep -E '^(Test|Example|Fuzz)' > $(FLOW_LIST); [ -s $(FLOW_LIST) ] || { echo "make test: go test listed no flow tests" >&2; $(GOTESTSUM)/junit-flow-build.xml --jsonfile $(REPORT_DIR)/json-flow-build.json -- $(GO_TEST_FLAGS) -run '^$$' $(FLOW_PKG) > test-flow-build.log 2>&1; echo "== test-flow-build.log"; cat test-flow-build.log; }; sh scripts/flow-shards.sh assign $(FLOW_LIST) $(FLOW_TIMES) $(FLOW_SHARD_COUNT) > $(FLOW_SHARD_FILE))
-	@$(MAKE) --no-print-directory -k -j $(if $(RUN_OTHER),test-run-other) $(RUN_TARGETS)
+	@$(MAKE) --no-print-directory -k -j $(GO_TEST_RUNS) $(if $(RUN_OTHER),test-run-other) $(RUN_TARGETS)
 	$(if $(RUN_SHARDS),@sh scripts/flow-shards.sh check $(FLOW_LIST) $(FLOW_TIMES))
 	$(if $(RUN_OTHER),go test -race -count=1 $(GO_TEST_DRIVER_PKGS))
 	$(if $(RUN_OTHER),sh scripts/liter-llm-native-test.sh)
@@ -229,7 +241,7 @@ test-times-new:  ## Run the flow tests with no recorded time and add a line for 
 	sh scripts/flow-shards.sh add $(FLOW_LIST) $(FLOW_TIMES) $$reports
 
 # One run of go test each: the other packages, and the flow tests that FLOW_LIST assigns to the shard. "test" starts the runs of the slice
-# together, and each run prints its own log when it ends. The recipe of "test" has no $(MAKE) in a line that does work, so make -n runs nothing.
+# together, or GO_TEST_RUNS of them at once, and each run prints its own log when it ends. The recipe of "test" has no $(MAKE) in a line that does work, so make -n runs nothing.
 .PHONY: test-run-other $(FLOW_RUN_TARGETS)
 test-run-other: liter-llm-native
 	GOMAXPROCS=$(GO_TEST_PROCS_HEAVY) $(GOTESTSUM)/junit-other.xml --jsonfile $(REPORT_DIR)/json-other.json -- $(GO_TEST_FLAGS) -covermode=atomic -coverprofile=coverage.out $$(go list ./... | grep -v '/internal/flow$$'$(if $(CMD_SHARDS), | grep -v '/cmd/beehest$$')) > test-other.log 2>&1; \
