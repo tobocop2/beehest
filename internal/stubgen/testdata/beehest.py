@@ -19,6 +19,7 @@ class AgentResult:
     skills = None
     commit_subject = None
     commit_body = None
+    uncommitted = None
 
 
 def agent(prompt: str, model: str, runner: str = None, inputs: dict = None, outputs: list = None, pin: str = None, resume: str = None, allow_paths: list = None, output_tries: int = 1, edits: bool = True, label: str = None, timeout: str = None, idle_timeout: str = None, timeout_as_stop: bool = False, max_budget_usd=None, max_context_percent: int = None, sandbox=None, name: str = None, data: dict = None, skill: str = None, subagents: bool = False, at: str = None) -> AgentResult:

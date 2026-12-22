@@ -2628,7 +2628,7 @@ def _lane(item, project, round_settings):
         regressions = plan.regressions,
         basis = "The plan:\n\n" + plan.text,
         implement = implement,
-        starting = struct(session = sweep_step.session, head_sha = sweep_step.head_sha, report = sweep_step.report, rewrote = sweep_step.rewrote, violations = "\n".join([text for text in held_violations + [implement.violations, sweep_step.violations] if text])),
+        starting = struct(session = sweep_step.session, head_sha = sweep_step.head_sha, report = sweep_step.report, rewrote = sweep_step.rewrote, uncommitted = sweep_step.uncommitted, violations = "\n".join([text for text in held_violations + [implement.violations, sweep_step.violations] if text])),
     ))
 
     # The merging stream judges a rise of the regression count from the plan too, and it runs no plan. A round with no streams hands nothing over, so its value stays as it is.
@@ -2769,8 +2769,9 @@ def _reviewed(item, project, round_settings, work):
 
     # After the last round, no fix lane starts. A person rules on each open finding, and the settle step applies the ruling once: it is the only edit after the last round, no review follows it, and nothing merges.
     if loop.exhausted:
+        uncommitted = "\n\nThe item folder still has changes that are not committed. Rule on each path too: commit it, or remove it.\n" + loop.uncommitted if loop.uncommitted != "" else ""
         ruling = wait(
-            "The review loop used all of its rounds. Rule on each open finding: fix it now, or park it with the cost if it is wrong." + wontfix_text(loop.ledger, "\n\nThe fix lane declared these findings wontfix:\n"),
+            "The review loop used all of its rounds. Rule on each open finding: fix it now, or park it with the cost if it is wrong." + uncommitted + wontfix_text(loop.ledger, "\n\nThe fix lane declared these findings wontfix:\n"),
             name = "adjudicate",
         )
 

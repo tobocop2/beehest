@@ -13,6 +13,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/config"
 	forgepkg "github.com/tobocop2/beehest/internal/forge"
+	gatepkg "github.com/tobocop2/beehest/internal/gate"
 	"github.com/tobocop2/beehest/internal/merge"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/review"
@@ -554,21 +555,50 @@ type queuePlan struct {
 }
 
 // planOf reads the pull request of a gate in a recorded step. A merge reads nothing and has the last place (6).
+// The step refuses a folder with changes that are not committed, so such a gate takes no place in a queue, and a resume of the failed step reads the folder again.
 func (e *Engine) planOf(run dbos.Context, in ExclusiveInput) (queuePlan, error) {
 	if in.Kind != kindGate {
 		return queuePlan{Priority: priorityNormal}, nil
 	}
 
 	plan, err := runStep(e, run, gateTipName, func(c context.Context) (queuePlan, error) {
-		standing, read := e.gateStanding(c, in)
-
-		return queuePlan{Tip: tipOf(in, standing, read), Priority: priorityOf(in, standing, read)}, nil
+		return e.readPlan(c, in)
 	})
+	if errors.Is(err, gatepkg.ErrTreeChanged) {
+		return queuePlan{}, err
+	}
+
 	if err != nil {
 		return queuePlan{}, fmt.Errorf("record the head of the pull request of item %s: %w", in.Item, err)
 	}
 
 	return plan, nil
+}
+
+// readPlan is the work of the step of planOf.
+func (e *Engine) readPlan(ctx context.Context, in ExclusiveInput) (queuePlan, error) {
+	if err := e.refuseUncommitted(ctx, in); err != nil {
+		return queuePlan{}, err
+	}
+
+	standing, read := e.gateStanding(ctx, in)
+
+	return queuePlan{Tip: tipOf(in, standing, read), Priority: priorityOf(in, standing, read)}, nil
+}
+
+// refuseUncommitted refuses the gate of an item folder that has changes that are not committed, and names the command that continues the run.
+// It leaves every other problem of the folder to the gate, which reads the folder again and reports it. A gate with an At judges a fresh checkout, which has no changes.
+func (e *Engine) refuseUncommitted(ctx context.Context, in ExclusiveInput) error {
+	if in.Request.At != "" || !e.hasRepository(in.Project) || e.remakeTree(ctx, in.Request) != nil {
+		return nil
+	}
+
+	_, _, err := e.cleanTree(ctx, in.Request)
+	if !errors.Is(err, gatepkg.ErrTreeChanged) {
+		return nil
+	}
+
+	return fmt.Errorf("%w. To run the gate again, run beehest resume %s", err, in.Item)
 }
 
 // stopOlderGates cancels the old gates of a gate that has a tip, in a recorded step: a replay reads the recorded list and cancels nothing again.

@@ -60,6 +60,17 @@ A request with a `Resume` job id reads that job again and submits none. It must 
 
 The engine calls `Submit`, records the `Job`, and then calls `Run` with that `Job` as `Resume` and `ResumeHead`.
 
+### A folder with uncommitted changes
+
+The engine reads the item folder in the recorded step `gate:tip`, before the gate takes a place in a queue. If the folder has changes that are not committed, the step fails and the run fails with it. No build host waits for such a gate. An ignored file is no change.
+
+- The error names the folder and the command `beehest resume <item>`. A resume runs the failed step again, so it reads the folder again.
+- A gate with `at` judges a fresh checkout, and a project with no repository has no commit to compare with. Neither is read here.
+- The gate reads the folder again when it starts, because the folder can change while the gate waits. That refusal is the recorded result of the gate or of its build job. A resume runs such a gate again, because it gave no verdict.
+- A gate that gave a verdict, green or red, keeps its recorded result. A resume does not run it again.
+
+The engine deletes no file and commits none. The library `review_fix.star` sends an agent back with the paths before it starts a gate; see "The `uncommitted` output" in [the durable loop](durable-loop.md).
+
 ### Queues
 
 The exclusive queue runs one gate or merge for each project.

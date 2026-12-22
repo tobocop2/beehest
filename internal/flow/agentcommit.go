@@ -20,6 +20,12 @@ const (
 	commitBodyField    = "commit_body"
 )
 
+// uncommittedField is the output of an agent call that lists the changes that no commit holds when an editing step ends.
+const uncommittedField = "uncommitted"
+
+// uncommittedLimit is the most paths that the output uncommitted lists. One more line gives the number of the others.
+const uncommittedLimit = 20
+
 const (
 	// commitMessageFile and commitPathsFile are the files of the engine in the folder of the output file, never in the worktree.
 	commitMessageFile = "commit-message.txt"
@@ -235,19 +241,60 @@ func (s *script) commit(name string, a agentArgs, outputs map[string]any) (map[s
 }
 
 // commitStep commits the paths that the step changed with the message of the step. It makes no commit when the step wrote no subject or changed no path,
-// so a run of it after a commit that no record followed finds a clean folder and commits nothing again.
+// so a run of it after a commit that no record followed finds a clean folder and commits nothing again. Then it lists the changes that no commit holds.
 func (a agentArgs) commitStep(ctx context.Context, outputs map[string]any) (stepResult, error) {
+	made, err := a.commitOutputs(ctx, outputs)
+	if err != nil {
+		return stepResult{}, err
+	}
+
+	left, err := a.uncommitted(ctx)
+	if err != nil {
+		return stepResult{}, err
+	}
+
+	if left != "" {
+		made[uncommittedField] = left
+	}
+
+	return stepResult{Outputs: made}, nil
+}
+
+// commitOutputs makes the commit of commitStep and returns its outputs. They are empty when it made none.
+func (a agentArgs) commitOutputs(ctx context.Context, outputs map[string]any) (map[string]any, error) {
 	subject, _ := outputs[commitSubjectField].(string) //nolint:errcheck // a call with no subject has none
 	if subject == "" {
-		return stepResult{}, nil
+		return map[string]any{}, nil
 	}
 
 	head, err := a.engineCommit(ctx, outputs, subject)
 	if err != nil || head == "" {
-		return stepResult{}, err
+		return map[string]any{}, err
 	}
 
-	return stepResult{Outputs: map[string]any{"head_sha": head, "committed": true}}, nil
+	return map[string]any{"head_sha": head, "committed": true}, nil
+}
+
+// uncommitted lists the paths of the folder with changes that no commit holds, one on each line, whichever step made them. It is empty for a clean folder.
+// The status has the options of the read of the gate, so the list is empty exactly when the gate accepts the folder: an ignored file is in neither.
+func (a agentArgs) uncommitted(ctx context.Context) (string, error) {
+	out, err := git(ctx, a.git, "status", "--porcelain=v1", "-z")
+	if err != nil {
+		return "", fmt.Errorf("list the changes that are not committed: %w", err)
+	}
+
+	changes := parseStatus(out)
+	lines := make([]string, 0, uncommittedLimit+1)
+
+	for _, one := range changes[:min(len(changes), uncommittedLimit)] {
+		lines = append(lines, one.path)
+	}
+
+	if more := len(changes) - uncommittedLimit; more > 0 {
+		lines = append(lines, fmt.Sprintf("and %d more", more))
+	}
+
+	return strings.Join(lines, "\n"), nil
 }
 
 // engineCommit returns the engine commit of the step: the one that an earlier run made, or the one that it makes now. It returns "" when the step changed nothing.
