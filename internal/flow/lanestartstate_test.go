@@ -154,7 +154,7 @@ func TestLaneStart_ACancelOfAWaitingLaneEndsTheLane(t *testing.T) {
 	item := infoOf(t, client, lane).Item
 	require.NoError(t, client.Cancel(item))
 	// The queue decides which lane waits, and the flow reads the result of one lane only, so the round can pass or fail.
-	_ = receive(t, running)
+	t.Log("the round ended:", receive(t, running))
 
 	assert.Equal(t, runCancelled, infoOf(t, client, lane).State)
 	assert.Empty(t, h.commands.ranBy(item), "the lane ended before its first step")
