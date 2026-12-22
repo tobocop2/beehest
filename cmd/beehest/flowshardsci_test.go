@@ -38,7 +38,7 @@ type ciFlow struct {
 	} `yaml:"jobs"`
 }
 
-func readCIFlow(t *testing.T) (shards int, slices []string) {
+func readCIFlow(t *testing.T) (shards, parts int, slices []string) {
 	t.Helper()
 
 	text, err := os.ReadFile(flowRepoPath(t, ".github", "workflows", "ci.yaml"))
@@ -51,14 +51,17 @@ func readCIFlow(t *testing.T) (shards int, slices []string) {
 	shards, err = strconv.Atoi(workflow.Env["FLOW_SHARD_COUNT"])
 	require.NoError(t, err, "ci.yaml sets FLOW_SHARD_COUNT for all of its jobs")
 
-	return shards, workflow.Jobs.TestShards.Strategy.Matrix.Slice
+	parts, err = strconv.Atoi(workflow.Env["CMD_SHARD_COUNT"])
+	require.NoError(t, err, "ci.yaml sets CMD_SHARD_COUNT for all of its jobs")
+
+	return shards, parts, workflow.Jobs.TestShards.Strategy.Matrix.Slice
 }
 
-// Job 1 runs the other packages, and each other job runs three flow shards.
-func TestCI_TheMatrixGivesEachJobThreeFlowShards(t *testing.T) {
+// Each of the first jobs runs one part of the cmd/beehest tests, and each job after them runs three flow shards.
+func TestCI_TheMatrixGivesEachJobOnePartOfTheCommandTestsOrThreeFlowShards(t *testing.T) {
 	t.Parallel()
 
-	shards, slices := readCIFlow(t)
+	shards, parts, slices := readCIFlow(t)
 	require.NotEmpty(t, slices)
 
 	want := make([]string, len(slices))
@@ -67,14 +70,14 @@ func TestCI_TheMatrixGivesEachJobThreeFlowShards(t *testing.T) {
 	}
 
 	assert.Equal(t, want, slices)
-	assert.Equal(t, flowShardsPerJob*(len(slices)-1), shards)
+	assert.Equal(t, flowShardsPerJob*(len(slices)-parts), shards)
 }
 
 // The check reads the recorded times alone, so it gives the same answer at any load of the host.
 func TestCI_NoFlowShardIsPlannedNearTheGoTestTimeout(t *testing.T) {
 	t.Parallel()
 
-	shards, _ := readCIFlow(t)
+	shards, _, _ := readCIFlow(t)
 	timeout := makeGoTestTimeout(t)
 
 	file, err := os.Open(flowRepoPath(t, "scripts", "flow-test-times.txt"))

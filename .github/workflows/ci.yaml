@@ -14,10 +14,12 @@ concurrency:
 permissions:
   contents: read
 
-# CI runs the flow tests in more shards than a local "make test", which starts all shards at once on one host. The test-shards jobs run
-# the shards, and the test job wants the coverage profile of each. The matrix of test-shards has one job for each three shards, and one more.
+# CI runs the flow tests in more shards than a local "make test", which starts all shards at once on one host, and it divides the tests of
+# cmd/beehest into parts. The test-shards jobs run the parts and the shards, and the test job wants the coverage profile of each. The matrix
+# of test-shards has one job for each part of cmd/beehest and one for each three flow shards. Job 1 also runs the other packages.
 env:
   FLOW_SHARD_COUNT: "21"
+  CMD_SHARD_COUNT: "3"
 
 jobs:
   check:
@@ -76,7 +78,7 @@ jobs:
       - name: Agent rules
         run: make governance-verify
 
-  # The race tests need more CPU time than one 4-core runner gives in the 30 minute limit of a job, so eight jobs run them. The slice of a job
+  # The race tests need more CPU time than one 4-core runner gives in the 30 minute limit of a job, so ten jobs run them. The slice of a job
   # (make GO_TEST_SLICE) is its share of the go test runs. Each run starts when its job starts to test, and it ends at the go test timeout of
   # 18 minutes (GO_TEST_TIMEOUT) at the latest. The job limit of 35 minutes is that timeout plus 17 minutes for the setup and the build, so
   # a hung run is stopped by its own timeout, which prints the goroutines, and not by the job limit.
@@ -87,7 +89,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        slice: ["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"]
+        slice: ["1/10", "2/10", "3/10", "4/10", "5/10", "6/10", "7/10", "8/10", "9/10", "10/10"]
     # The store tests run on SQLite and on Postgres. Each Postgres run makes its own database on this server and drops it at the end.
     services:
       postgres:
@@ -117,9 +119,9 @@ jobs:
         run: make gitleaks-install
 
       # The contract tests against a real bd need dolt and bd 1.3.2. With CI set, they fail when BEEHEST_BD_132 is missing.
-      # They run in slice 1, with the other packages.
+      # They are tests of cmd/beehest, so they run in the slices of its parts: 1 to CMD_SHARD_COUNT.
       - name: Install dolt and bd
-        if: startsWith(matrix.slice, '1/')
+        if: startsWith(matrix.slice, '1/') || startsWith(matrix.slice, '2/') || startsWith(matrix.slice, '3/')
         run: |
           make contract-tools-install CONTRACT_TOOLS_DIR="$RUNNER_TEMP/contract-tools"
           echo "$RUNNER_TEMP/contract-tools" >> "$GITHUB_PATH"
@@ -127,7 +129,7 @@ jobs:
 
       # The tests of the liter-llm package link its native library. The download is checked against its sha256.
       - name: Native library of liter-llm
-        if: startsWith(matrix.slice, '1/')
+        if: startsWith(matrix.slice, '1/') || startsWith(matrix.slice, '2/') || startsWith(matrix.slice, '3/')
         run: make liter-llm-native
 
       - name: Race tests
@@ -145,7 +147,7 @@ jobs:
             reports/junit-*.xml
           if-no-files-found: error
 
-  # The check that the pull request needs. It merges the profiles of the eight jobs and runs the coverage gate and the smoke test.
+  # The check that the pull request needs. It merges the profiles of the ten jobs and runs the coverage gate and the smoke test.
   test:
     needs: [test-shards, casefold]
     if: always()
