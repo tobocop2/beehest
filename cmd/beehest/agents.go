@@ -202,7 +202,7 @@ func reviewsOf(a agents) worktree.Reviews {
 
 // reviewCheckoutOf returns the step of a request that needs a checkout.
 func reviewCheckoutOf(request flow.AgentRequest) worktree.Review {
-	return worktree.Review{Project: request.Project, Item: request.Item, Call: request.Call, NoEdits: request.NoEdits, Sandboxed: request.Sandbox != nil}
+	return worktree.Review{Project: request.Project, Item: request.Item, Call: request.Call, At: request.At, NoEdits: request.NoEdits, Sandboxed: request.Sandbox != nil}
 }
 
 // runIn starts the agent of the runner in the folder of the item. The step does not start when its sandbox or its skills cannot be made, or when the disk is under its floor.

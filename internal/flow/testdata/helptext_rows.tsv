@@ -38,7 +38,7 @@ builtin pr_closing	b5b26043e8f8cccb
 builtin pr_comment	01cb29859f324c66
 builtin pr_edit	d6034f00b664ea0e
 builtin pr_feedback	64b4a01826d0ca7e
-builtin pr_fetch	19f8d6b419d3704b
+builtin pr_fetch	7f469c2e81c5eb35
 builtin pr_history	351e9343d6e6d723
 builtin pr_list	a1effbfe08b2a24e
 builtin pr_merged	616deaa0de7a4781
@@ -68,6 +68,7 @@ builtin struct	a001144d9e89fbe8
 builtin wait	4f7f64cc38093de6
 builtin write	eed2586b05e9ec7c
 keyword agent.allow_paths	2439175c289e81ac
+keyword agent.at	4616f53e9f3b73ff
 keyword agent.data	a6b991f74a94b5e6
 keyword agent.edits	cc84088cd50f4b2d
 keyword agent.idle_timeout	152e0eac7c8893ba

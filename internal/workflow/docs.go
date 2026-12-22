@@ -29,6 +29,7 @@ name: the suffix of the name of the step in the record.
 data: a dict that the engine writes to the data file that the prompt names.
 skill: the name of a skill folder that the agent CLI loads before the first turn.
 subagents = False: true when the agent may start subagents. False takes the subagent tools of the agent CLI away.
+at: the head that a pr_fetch of this run returned. The step runs in a read-only checkout of the pull request at that commit. Any other commit is refused, and so is a step that may edit. After a pr_fetch, a call with edits = False needs at. An empty text reads the item folder.
 `
 	commandDocs = `
 run: the program and its arguments, as a list of text.

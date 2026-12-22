@@ -39,6 +39,8 @@ type AgentRequest struct {
 	MaxContextPercent int
 	// NoEdits starts the agent so that it cannot edit files. Shell commands stay allowed.
 	NoEdits bool
+	// At is the commit that a step with NoEdits reads in its checkout, or empty for the head of the item folder.
+	At string
 	// Subagents leaves the subagent tools of the agent on. The agent of any other request starts with none.
 	Subagents bool
 	// Sandbox is the sandbox the shell of the step runs in, or nil for none.

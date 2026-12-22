@@ -13,7 +13,8 @@ func PullRef(pr int) string {
 }
 
 // FetchPull fetches the head of the pull request pr of the project from the remote that the engine read, into the push repository, which reads no setting of the clone config.
-// It copies the head to PullRef(pr) of the clone and of the lane of the item over the file transport, and checks the head out detached in that lane. Every git call runs with the hooks off.
+// It copies the head to PullRef(pr) of the clone and of the lane of the item over the file transport. Every git call runs with the hooks off.
+// It checks nothing out: the worktree of the item stays as it is, so a later run of the item finds no code of the pull request there. Reviews.Checkout makes a folder at the head.
 // The head of a pull request of a fork is under refs/pull on the remote, so the call reads that ref and no branch. It returns the commit that the head names.
 // The lane of the item must exist. A project with no source and no forge, and a pull request that the remote does not hold, are errors.
 func (p Pusher) FetchPull(ctx context.Context, project, item string, pr int) (string, error) {
@@ -31,7 +32,7 @@ func (p Pusher) FetchPull(ctx context.Context, project, item string, pr int) (st
 			return err
 		}
 
-		return p.checkoutPull(ctx, clone, p.Lane(clone, item), repo.Dir, pr, head)
+		return p.copyPull(ctx, clone, p.Lane(clone, item), repo.Dir, pr)
 	})
 
 	return head, err
@@ -53,8 +54,8 @@ func readPullHead(ctx context.Context, repo Push, remote string, pr int) (string
 	return strings.TrimSpace(tip), nil
 }
 
-// checkoutPull copies PullRef(pr) from the push repository into the clone and the lane, and checks the head out detached in the lane.
-func (p Pusher) checkoutPull(ctx context.Context, clone, lane, from string, pr int, head string) error {
+// copyPull copies PullRef(pr) from the push repository into the clone and the lane.
+func (p Pusher) copyPull(ctx context.Context, clone, lane, from string, pr int) error {
 	ref := PullRef(pr)
 
 	for _, dir := range []string{clone, lane} {
@@ -63,5 +64,5 @@ func (p Pusher) checkoutPull(ctx context.Context, clone, lane, from string, pr i
 		}
 	}
 
-	return p.Clones.Run(ctx, lane, "checkout", "-q", "--detach", head)
+	return nil
 }
