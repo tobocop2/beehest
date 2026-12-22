@@ -15,16 +15,21 @@ Ollama used 20 GB for the model at a context of 32768 tokens. The tests ran on a
 The measurements ran on a Mac with an M3 Pro and 36 GB of memory, with lilbee 0.6.90b694 and OpenCode 2.5.1.
 
 - A task of four tool calls (read a file, edit it, run a command, write a verdict file) passed in 4 of 5 runs. In the failed run the model wrote a tool call as plain text, so no tool ran.
-- One review step of beehest ran under the macOS sandbox and found the planted bug. It took 57 seconds.
-- Free memory stayed at 29% or more during that step, with a test binary running beside it.
-- The plan, implement and fix steps of this workflow did not run on this model.
+- Whole items of this workflow ran with the sandbox on, on a repository with one small bug and the gate `make check`. The fix step did not run, because no review asked for a change.
+- With the files of this folder and a review step that could use the edit tool, 2 of 2 items ended in a draft pull request, and beehest made each commit. Plan took 72 to 80 seconds, implement 76 to 101 seconds and review 76 to 114 seconds.
+- With earlier prompts and the same kind of review step, 2 of 5 items ended in a draft pull request and 3 of 5 passed the gate. In two the model did not commit, and in one the review did not end before the time limit of the test.
+- beehest now takes the edit tool from a review step. With that and the files of this folder, 0 of 3 items passed the review: the model did not write its verdict file with the shell. The example does not finish an item until beehest tells the model to do so.
+- One item read 303,000 to 322,000 input tokens in all its steps, and wrote 5,000 to 5,500.
+- With prompts that tell the model to run `git commit`, 1 of 3 items made a commit. In the others the gate refused the tree.
+- Free memory stayed at 28% or more, with a test binary running beside the model.
 
-On the test machine, Ollama served the model with a context of 32768 tokens. The first request of OpenCode holds about 5,200 tokens. A step that reads many files can fill the rest. The config below tells OpenCode the limit, so that it compacts the session before that. No step that large ran.
+On the test machine, Ollama served the model with a context of 32768 tokens. In traced test runs, no turn of an implement step held more than about 9,100 tokens. A step that reads many files can fill the context. The config below tells OpenCode the limit, so that it compacts the session before that. No step that large ran.
 
 ## What the example holds
 
 - `workflow.star` plans, implements, runs the gate, reviews and fixes (up to three passes), pushes the branch and opens a draft pull request.
-- `project.star` is the project file. The items are GitHub issues, and the sandbox is off.
+- beehest writes the commits of the branch, as `beehest@localhost`. A person merges the pull request: do not add a `merge` step, because the merge and the hand-off of beehest refuse a pull request with such a commit.
+- `project.star` is the project file. The items are GitHub issues. The agent steps and the gate run in the sandbox.
 - `config/runners.star` declares one OpenCode runner named `local`.
 - `prompts/` holds the prompt of each agent step.
 
@@ -36,7 +41,7 @@ Every agent call names `runner = "local"`. OpenCode reports no usage, so the poo
 2. Set the context of Ollama to 32768 tokens. In the Ollama app, use the context length slider in the settings. For a server that you start yourself, run `OLLAMA_CONTEXT_LENGTH=32768 ollama serve`. Without this step, [the default of Ollama](https://docs.ollama.com/context-length) depends on the graphics memory and can be 4096 tokens, which is less than the first request of OpenCode.
 3. Pull and load the model: `ollama pull qwen3-coder:30b`, then `ollama run qwen3-coder:30b hello`. Run `ollama ps` and make sure that the `CONTEXT` column shows 32768.
 4. Start the server and leave it running: `LILBEE_CHAT_MODEL=ollama/qwen3-coder:30b lilbee serve --port 8080`. The server answers a chat request only for the configured chat model.
-5. Run `lilbee token`. Add this block to `~/.config/opencode/opencode.json`, with that token as `apiKey`:
+5. Run `lilbee token`. Add this block to `~/.local/share/opencode/opencode.json`, with that token as `apiKey`. The folder `~/.local/share` is the `config_dir` of the runner, and a confined step reads no other OpenCode config:
 
    ```json
    {
@@ -65,9 +70,11 @@ Pick a model that can call tools, then change these places together:
 
 ## Limits
 
-The project sets `sandbox = "off"`, so the steps run with the rights of your user: use a repository that you trust.
+The agent steps and the gate run in the sandbox. A step reaches the model server on the loopback address, so no agent call names a host in `network`. A gate that downloads modules needs `gate_network` in the project file.
 
-Only one review step ran confined. For a confined step, beehest copies `<config_dir>/opencode/opencode.json` into the run, so put the block in that file under the `config_dir` of the runner. A confined step also needs `user.name` and `user.email` in your git config.
+For a confined step, beehest copies `<config_dir>/opencode/opencode.json` into the run. If you change the `config_dir` of the runner, move the block with it. A confined step also needs `user.name` and `user.email` in your git config.
+
+A confined step cannot run a program in your home folder. Install the tools of your project outside it, or name their folders in `sandbox_read`. On the test Mac, `make` did not run inside an agent step, because the sandbox closed the Xcode folder. The gate ran `make check`.
 
 The token in `opencode.json` is plain text. It is valid for a loopback server and changes when the server starts again. Put the new token in the block after each restart.
 

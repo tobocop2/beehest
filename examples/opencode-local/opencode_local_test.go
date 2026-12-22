@@ -3,6 +3,7 @@ package opencodelocal_test
 import (
 	"bytes"
 	"context"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -37,7 +38,7 @@ func TestLoadFolder_TheOpenCodeLocalConfigFolderLoadsOneProjectAndOneRunner(t *t
 	require.Len(t, cfg.Projects, 1)
 
 	project := cfg.Projects["example"].Project
-	require.Equal(t, model.SandboxOff, project.Sandbox)
+	require.Equal(t, model.SandboxOn, project.Sandbox)
 	require.Equal(t, model.TrackerName("github"), project.Tracker)
 	require.Equal(t, model.ForgeName("github"), project.Forge)
 	require.Equal(t, "reports/*.xml", project.TestReport)
@@ -66,7 +67,7 @@ func TestCheckWorkflowDryRun_ExitsZeroForTheOpenCodeLocalWorkflowWithNoEnvironme
 	require.Contains(t, stdout.String(), "push:push")
 }
 
-func TestWorkflow_EveryAgentCallNamesTheRunnerAndTheModelAndNoCallSetsTheSandbox(t *testing.T) {
+func TestWorkflow_EveryAgentCallNamesTheRunnerTheModelAndTheSandbox(t *testing.T) {
 	t.Parallel()
 
 	text, err := os.ReadFile("workflow.star")
@@ -78,7 +79,20 @@ func TestWorkflow_EveryAgentCallNamesTheRunnerAndTheModelAndNoCallSetsTheSandbox
 	require.Len(t, regexp.MustCompile(`model = MODEL`).FindAll(text, -1), len(calls))
 	require.Regexp(t, `(?m)^MODEL = "lilbee/[^"]+"$`, string(text))
 	require.Regexp(t, `(?m)^RUNNER = "local"$`, string(text))
-	require.NotRegexp(t, `sandbox\s*=`, string(text))
+	require.Len(t, regexp.MustCompile(`sandbox = sandbox\(\)`).FindAll(text, -1), len(calls), "no step calls a host: OpenCode reaches the model on the loopback address")
+}
+
+func TestPrompts_AStepThatEditsLeavesTheCommitToBeehest(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range []string{"implement.md", "fix.md"} {
+		prompt, err := fs.ReadFile(os.DirFS("prompts"), name)
+		require.NoError(t, err)
+
+		require.Contains(t, string(prompt), "Do not run `git commit` or `git push`.", name)
+		require.Contains(t, string(prompt), "Write the commit message to {{ .output_file }} as JSON", name)
+		require.Contains(t, string(prompt), `"commit_subject"`, name)
+	}
 }
 
 func TestGuide_PullsTheModelOfTheWorkflowAndGivesItsProviderBlock(t *testing.T) {
