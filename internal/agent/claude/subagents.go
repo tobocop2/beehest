@@ -89,12 +89,12 @@ func forks(text string) bool {
 // isFork reports whether the fields name the fork context.
 func isFork(fields map[string]yaml.Node) bool { return fields[contextKey].Value == forkContext }
 
-// frontmatter returns the text between the first line of a skill file, when that is ---, and the next --- line, or "" for a file with none.
+// frontmatter returns the text between the first line of a skill file, when that is --- with or without spaces after it, and the next --- line, or "" for a file with none.
 func frontmatter(text string) string {
 	text = strings.ReplaceAll(strings.TrimPrefix(text, "\ufeff"), "\r\n", "\n")
 
-	rest, found := strings.CutPrefix(text, "---\n")
-	if !found {
+	first, rest, _ := strings.Cut(text, "\n")
+	if strings.TrimRight(first, " \t") != "---" {
 		return ""
 	}
 

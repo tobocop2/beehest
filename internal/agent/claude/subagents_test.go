@@ -63,6 +63,8 @@ func TestLaunch_ASkillThatRunsInASubagentIsRefusedUnlessTheStepMayStartOne(t *te
 		"fork":                            {"---\nname: s\ncontext: fork\n---\nDo it.\n", true},
 		"quoted, with a comment":          {"---\ncontext: \"fork\" # alone\n---\n", true},
 		"windows line ends and a mark":    {"\ufeff---\r\nname: s\r\ncontext: fork\r\n---\r\nDo it.\r\n", true},
+		"spaces after the first fence":    {"--- \t\ncontext: fork\n---\n", true},
+		"a longer first line":             {"---- \ncontext: fork\n---\n", false},
 		"a line that is no YAML beside":   {"---\ndescription: Use when: a, b\ncontext: fork\n---\n", true},
 		"no YAML and no fork":             {"---\ndescription: Use when: a, b\ncontext: main\n---\n", false},
 		"another context":                 {"---\ncontext: main\n---\n", false},
