@@ -126,7 +126,7 @@ class CommandResult:
     error = None
 
 
-def command(run: list, host: str = None, stdin: str = None, env: dict = None, timeout: str = None, stop_on_rc: list = None, max_new_processes: int = None, slots: str = None, sandbox=None, name: str = None, retries: int = 0, backoff: str = None, failure: str = "raise") -> CommandResult:
+def command(run: list, host: str = None, stdin: str = None, env: dict = None, timeout: str = None, stop_on_rc: list = None, max_new_processes: int = None, slots: str = None, sandbox=None, at: str = None, name: str = None, retries: int = 0, backoff: str = None, failure: str = "raise") -> CommandResult:
     """Run a program as a recorded step and return its stdout, stderr and rc.
 
     Args:
@@ -139,6 +139,7 @@ def command(run: list, host: str = None, stdin: str = None, env: dict = None, ti
         max_new_processes: the cap of the tasks that the program starts, from 1 to 100000.
         slots: the name of the slot class that limits the host jobs of one kind. It needs host.
         sandbox: the sandbox of the program, as sandbox(network = [...]) or None.
+        at: the head that a pr_fetch of this run returned. The program runs in a checkout of the pull request at that commit. Any other commit is refused, and so is a call with host. After a pr_fetch, a call needs at. An empty text runs the program in the item folder.
         name: the suffix of the name of the step in the record.
         retries: the number of new tries after a failed try, from 0 to 10.
         backoff: the wait before the first retry, as a duration text. It needs retries.
@@ -247,16 +248,17 @@ class GateResult:
     step = None
 
 
-def gate(run: list = None, host: str = None, timeout: str = None, head: str = None, base: str = None, pin_base: str = None, name: str = None) -> GateResult:
+def gate(run: list = None, host: str = None, timeout: str = None, head: str = None, base: str = None, pin_base: str = None, at: str = None, name: str = None) -> GateResult:
     """Run the gate of the project on the pull request of the item, or the program that run names, and return passed, head, tree, report, steps, required, host_loss, host_losses and step. The gate passes when every step passes, or when the program exits with 0.
 
     Args:
         run: the program to run as the gate, as a list of text. The gate passes when the program exits with 0. No value runs the gate of the project.
         host: used with run only. Any text that is not empty runs the program on the build host: the host that host_up chose, or the default host of the project. No value runs the program on this machine. A gate with no run takes its host from the project.
         timeout: a duration text that limits the program that run names. A gate with no run ignores it.
-        head: the commit id of the head that the gate judges. It is the head of the pull request when left out. A gate of a newer head stops this gate.
+        head: the head of the pull request that the gate runs for. It is the head on the forge when left out. A gate of a newer head stops this gate. It does not choose the commit that the gate tests: that is the head of the item folder, or the commit in at.
         base: the base branch of a candidate head. Each step gets the variables BEEHEST_BASE and BEEHEST_BASE_SHA, and the pin file is read from this branch.
         pin_base: the branch that the pin file is read from. It wins over base for the pin file and turns on no check of a candidate.
+        at: the head that a pr_fetch of this run returned. The gate tests that commit and reports it. Any other commit is refused, and so is a call with run and host. After a pr_fetch, a gate needs at. An empty text tests the item folder.
         name: the suffix of the name of the step in the record.
     """
     pass
@@ -810,7 +812,7 @@ class PrFetchResult:
 
 
 def pr_fetch(pr: int, name: str = None) -> PrFetchResult:
-    """Fetch the head of pull request pr from the remote of the project with the hooks off, and return head. The files of the item folder stay as they are. An agent call with edits = False and at = head reads the files of the pull request. A fork head is read from refs/pull. A pull request that the remote lacks gives an error of the step. A run of an own item fetches only a pull request of the owner. A pull request of another account, or one whose author cannot be read, gives an error and is not fetched.
+    """Fetch the head of pull request pr from the remote of the project with the hooks off, and return head. The files of the item folder stay as they are. An agent call with edits = False and at = head reads the files of the pull request. A gate and a command with at = head test it. A fork head is read from refs/pull. A pull request that the remote lacks gives an error of the step. A run of an own item fetches only a pull request of the owner. A pull request of another account, or one whose author cannot be read, gives an error and is not fetched.
 
     Args:
         pr: the number of the pull request whose head the call fetches. It is 1 or more.

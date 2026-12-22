@@ -343,7 +343,7 @@ func agentParams() []Param {
 		ruled("allow_paths", KindList, allowRule), ruled("output_tries", KindInt, triesRule),
 		opt("edits", KindBool), opt(LabelKeyword, KindText), ruled("timeout", KindText, durationRule("timeout")),
 		ruled("idle_timeout", KindText, durationRule("idle_timeout")), opt("timeout_as_stop", KindBool), ruled(budgetKeyword, KindAny, budgetRule(budgetKeyword)), ruled("max_context_percent", KindInt, contextRule), opt(sandboxKeyword, KindAny), opt(nameKeyword, KindText),
-		ruled(dataKeyword, KindDict, dataRule), ruled("skill", KindText, skillRule), opt(subagentsKeyword, KindBool), opt("at", KindText),
+		ruled(dataKeyword, KindDict, dataRule), ruled("skill", KindText, skillRule), opt(subagentsKeyword, KindBool), opt(atKeyword, KindText),
 	}
 }
 
@@ -361,7 +361,7 @@ func commandParams() []Param {
 	return []Param{
 		runParam(),
 		opt("host", KindText), opt("stdin", KindText), ruled(envName, KindDict, envRule),
-		ruled("timeout", KindText, durationRule("timeout")), ruled("stop_on_rc", KindList, stopRule), processCap(), slotClass(), opt(sandboxKeyword, KindAny), opt(nameKeyword, KindText),
+		ruled("timeout", KindText, durationRule("timeout")), ruled("stop_on_rc", KindList, stopRule), processCap(), slotClass(), opt(sandboxKeyword, KindAny), opt(atKeyword, KindText), opt(nameKeyword, KindText),
 		ruled(retriesKeyword, KindInt, retriesRule), ruled(backoffKeyword, KindText, backoffRule), one(failureKeyword, FailureModes()),
 	}
 }
@@ -379,6 +379,9 @@ func writeParams() []Param {
 func runParam() Param {
 	return Param{Name: runWord, Kind: KindList, Required: true, Rule: wordsRule(runWord)}
 }
+
+// atKeyword is the keyword of agent, command and gate that names the head of a fetched pull request.
+const atKeyword = "at"
 
 // runWord is the keyword that names the program of a call.
 const runWord = "run"
@@ -417,7 +420,7 @@ func stepSignatures() map[string][]Param {
 		commandName: commandParams(),
 		writeName:   writeParams(),
 		gateName: {
-			words(runWord), opt("host", KindText), ruled("timeout", KindText, durationRule("timeout")), opt("head", KindText), opt("base", KindText), opt("pin_base", KindText), label,
+			words(runWord), opt("host", KindText), ruled("timeout", KindText, durationRule("timeout")), opt("head", KindText), opt("base", KindText), opt("pin_base", KindText), opt(atKeyword, KindText), label,
 		},
 		waitName:         waitParams(),
 		sleepName:        {{Name: "duration", Kind: KindText, Required: true, Rule: deadlineRule("duration"), Why: "The duration is how long the run sleeps, such as \"90s\" or \"10m\"."}, label},

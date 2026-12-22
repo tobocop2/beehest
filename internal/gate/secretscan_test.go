@@ -134,7 +134,7 @@ func probeJob(t *testing.T, stub scannerStub, project model.Project, repo, head,
 	t.Helper()
 
 	root := t.TempDir()
-	command := hostCommand(project, nil, repo, head, root+"/beehest-gate-demo-"+head, base, baseSHA)
+	command := hostCommand(project, nil, jobSource{from: repo, cloneURL: repo}, head, root+"/beehest-gate-demo-"+head, base, baseSHA)
 	job := exec.CommandContext(t.Context(), "sh", "-c", command) //nolint:gosec // the job text under test
 	job.Env = []string{"PATH=" + stub.bin + ":/usr/bin:/bin", "HOME=" + t.TempDir()}
 

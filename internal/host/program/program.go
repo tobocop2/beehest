@@ -9,9 +9,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
 var (
@@ -51,6 +53,8 @@ type Request struct {
 	Sandbox *model.Sandbox
 	// EmptyFolder is true for a request that runs in a new empty folder, whatever worktree the item has. The folder is removed when the program ends.
 	EmptyFolder bool
+	// At is the commit that the program runs at, in a checkout made from the worktree of the item. It is empty for the worktree itself.
+	At string
 }
 
 // Output is what a program printed and its exit code. A non-zero RC is data, not an error.
@@ -124,12 +128,14 @@ type Programs struct {
 	Declared func(project, cluster string) (string, error)
 	// Here says whether the cluster that a run chose is this machine, and gives the time that a host job may run here. A nil Here means that no cluster is.
 	Here func(project, cluster string) (limit time.Duration, here bool, err error)
-	// JobEnv is the whole environment of a command or a program gate that runs as a host job on this machine.
+	// JobEnv is the whole environment of a command or a program gate that runs as a host job on this machine, and of a gate of a fetched pull request.
 	JobEnv []string
 	// Sandbox runs a gate under the sandbox of its project.
 	Sandbox Sandbox
 	// Disk is the disk floor that a program on this machine meets before it starts. A program on a host meets the floor of the host. A nil Disk is no floor.
 	Disk func(ctx context.Context, project string) error
+	// Checkout makes a checkout of the commit at from the worktree dir of the item, and returns it with the function that discards it. A nil Checkout refuses a request with At.
+	Checkout func(ctx context.Context, project, item, dir, at string) (string, func(), error)
 }
 
 // CheckDisk refuses a start on this machine when the disk is under the floor of the project. It checks nothing when p has no Disk.
@@ -197,6 +203,65 @@ func (p Programs) locally(ctx context.Context, request Request) (Output, error) 
 		return Output{}, fmt.Errorf("find the folder of item %s: %w", request.Item, err)
 	}
 
+	if request.At != "" {
+		return p.atCommit(ctx, request, dir)
+	}
+
+	return p.start(ctx, request, dir)
+}
+
+// errNoCheckout is the error of a request with a commit in a build that makes no checkout, or for an item with no worktree.
+var errNoCheckout = errors.New("beehest cannot make a checkout of the commit")
+
+// errCheckoutChanged is the error of a gate whose program changed the checkout that it judges.
+var errCheckoutChanged = errors.New("the program changed the commit or the files of its checkout")
+
+// atCommit runs the program of the request in a checkout of its commit, made from the worktree dir, and discards the checkout.
+func (p Programs) atCommit(ctx context.Context, request Request, dir string) (Output, error) {
+	if p.Checkout == nil || dir == "" {
+		return Output{}, fmt.Errorf("%w: item %s, commit %s", errNoCheckout, request.Item, request.At)
+	}
+
+	work, discard, err := p.Checkout(ctx, request.Project, request.Item, dir, request.At)
+	if err != nil {
+		return Output{}, err
+	}
+
+	defer discard()
+
+	out, err := p.start(ctx, p.withEnvironment(request), work)
+	if err != nil || !request.Gate {
+		return out, err
+	}
+
+	return out, p.unchanged(ctx, request, work)
+}
+
+// withEnvironment gives the request of a gate the environment of a host job on this machine. A gate request holds none, and a nil one is the environment of the engine, which can hold a token.
+func (p Programs) withEnvironment(request Request) Request {
+	if request.Gate {
+		request.Env = append([]string{}, p.JobEnv...)
+	}
+
+	return request
+}
+
+// unchanged refuses the checkout work after the program of a gate when it is at another commit or has a change that is not committed, as the engine does for the worktree.
+func (p Programs) unchanged(ctx context.Context, request Request, work string) error {
+	state, err := worktree.GateReads{Git: p.Git, Timeout: config.DefaultLocalMaxRun}.Tree(ctx, request.Project, work)
+	if err != nil {
+		return err
+	}
+
+	if state.Head != request.At || !state.Clean {
+		return fmt.Errorf("%w: item %s, commit %s. Run the gate again", errCheckoutChanged, request.Item, request.At)
+	}
+
+	return nil
+}
+
+// start runs the program of the request in dir, or in a new empty folder when dir is empty.
+func (p Programs) start(ctx context.Context, request Request, dir string) (Output, error) {
 	if request.Sandbox != nil || ((request.Gate || request.Host != "") && p.Sandbox.applies(request.Project, true)) {
 		return p.sandboxed(ctx, request, dir)
 	}

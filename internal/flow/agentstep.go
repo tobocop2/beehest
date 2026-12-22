@@ -88,14 +88,14 @@ type agentArgs struct {
 
 // agentCall unpacks the arguments of the agent builtin. The second result is the label of the call.
 func agentCall(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (agentArgs, string, error) {
-	a := agentArgs{tries: 1, edits: true, atGiven: gave(kwargs, "at")}
+	a := agentArgs{tries: 1, edits: true, atGiven: gave(kwargs, atKeyword)}
 	raw := agentRaw{}
 
 	err := unpack(b, args, kwargs, map[string]any{
 		"prompt": &a.prompt, "model": &a.model, "runner": &a.runner, "inputs": &raw.inputs, "outputs": &raw.outputs, "pin": &a.pin,
 		"resume": &a.resume, "skill": &a.skill, "allow_paths": &raw.allow, "output_tries": &a.tries,
 		"edits": &a.edits, "subagents": &a.subagents, workflow.LabelKeyword: &a.label, timeoutKeyword: &raw.timeout, "idle_timeout": &raw.idle, "timeout_as_stop": &a.timeoutAsStop, "max_budget_usd": &raw.budget, "max_context_percent": &a.maxContext, string(sandboxKeyword): &raw.sandbox, nameKeyword: &raw.name,
-		"data": &raw.data, "at": &a.at,
+		"data": &raw.data, atKeyword: &a.at,
 	})
 	if err == nil && a.model == "" {
 		err = errors.New("an agent call needs a model. Add model = \"sonnet\" or the name of another model")
@@ -245,11 +245,18 @@ func (s *script) checkAt(a agentArgs) error {
 		return nil
 	case a.edits:
 		return errors.New("agent keyword at needs edits = False, because the step reads the pull request in a read-only checkout. Add edits = False, or remove at")
-	case !slices.Contains(s.fetched, a.at):
-		return fmt.Errorf("agent keyword at names the commit %s, which no pr_fetch of this run returned. Pass the head of a pr_fetch call, such as at = fetched.head", a.at)
 	default:
+		return s.checkFetched("agent", a.at)
+	}
+}
+
+// checkFetched refuses a commit that no pr_fetch of this run returned, for the at keyword of builtin.
+func (s *script) checkFetched(builtin, at string) error {
+	if slices.Contains(s.fetched, at) {
 		return nil
 	}
+
+	return fmt.Errorf("%s keyword at names the commit %s, which no pr_fetch of this run returned. Pass the head of a pr_fetch call, such as at = fetched.head", builtin, at)
 }
 
 // ready returns the step name, the login and the rendered prompt of an agent call. The login comes first, so a call that waits for a usage cap holds no start mark.

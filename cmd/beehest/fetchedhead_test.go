@@ -13,6 +13,8 @@ import (
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
+	"github.com/tobocop2/beehest/internal/fstree"
+	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
@@ -142,17 +144,120 @@ func TestFetchedHead_ARerunReadsTheFirstHeadAfterThePullRequestMoved(t *testing.
 	assert.Equal(t, "one", r.theirs)
 }
 
-// A gate judges the head of the item folder, which a fetch does not move. The docs of pr_fetch say so.
-func TestFetchedHead_AGateAfterAFetchJudgesTheItemFolderAndNotThePullRequest(t *testing.T) {
-	t.Parallel()
+// deps are the dependencies of the engine over the clone and the worktrees of the rig, for a project whose gate fails when theirFile is there.
+func (r *fetchedRig) deps() flow.Deps { return r.depsFor("test ! -e "+theirFile, model.SandboxOff) }
+
+// depsFor is deps for a project with the gate command and the sandbox mode.
+func (r *fetchedRig) depsFor(gate string, mode model.SandboxMode) flow.Deps {
+	project := r.pulls.projects["p"]
+	project.Gate, project.BuildHost, project.Sandbox = gate, config.LocalHost, mode
+
+	return depsOn(config.Config{Projects: map[string]config.Project{"p": project}}, r.opts, logins{}, newAdapters(nil, nil, nil))
+}
+
+func TestFetchedHead_AGateAtTheFetchedHeadIsRedForAPullRequestThatBreaksItAndTheBaseAloneIsGreen(t *testing.T) { //nolint:paralleltest // t.Setenv changes TMPDIR for the process
+	ownTemp(t)
 
 	r := newFetchedRig(t)
-	pull := r.pushPull(t, "one")
-	require.Equal(t, pull, r.fetch(t))
+	r.pushPull(t, "one")
+	head := r.fetch(t)
+	deps := r.deps()
 
-	key, err := realGate(fetchRig{pushRig: r.pushRig}, "file://"+r.remote).Key(t.Context(), "p", pushItem, "", "main", "")
+	base, err := deps.Gate.Run(t.Context(), "p", pushItem, "", flow.GateJob{})
+	require.NoError(t, err)
+	assert.True(t, base.Passed, base.Report)
+	assert.Equal(t, r.head, base.Head)
+
+	pull, err := deps.GateAt(head).Run(t.Context(), "p", pushItem, "", flow.GateJob{})
+	require.NoError(t, err)
+	assert.False(t, pull.Passed, "the pull request breaks the gate")
+	assert.Equal(t, head, pull.Head, "the gate reports the commit that it tested")
+
+	own, err := deps.Gate.Key(t.Context(), "p", pushItem, "", "", "")
+	require.NoError(t, err)
+	key, err := deps.GateAt(head).Key(t.Context(), "p", pushItem, "", "", "")
+	require.NoError(t, err)
+	assert.Equal(t, head, key.Head)
+	assert.NotEqual(t, own.ID, key.ID, "a green result of the base does not stand for the pull request")
+
+	_, state, err := deps.GateAt(head).State(t.Context(), "p", pushItem)
+	require.NoError(t, err)
+	assert.Equal(t, head, state.Head)
+	assert.True(t, state.Clean)
+
+	assert.Equal(t, r.head, gitOut(t, r.tree, "rev-parse", "HEAD"), "the item folder stays at its commit")
+	assert.NoFileExists(t, filepath.Join(r.tree, theirFile))
+	assert.NotContains(t, gitOut(t, r.tree, "worktree", "list"), "beehest-gate", "each checkout is discarded")
+}
+
+func TestFetchedHead_ACommandAtTheFetchedHeadReadsTheFilesOfThePullRequest(t *testing.T) { //nolint:paralleltest // t.Setenv changes TMPDIR for the process
+	ownTemp(t)
+
+	r := newFetchedRig(t)
+	r.pushPull(t, "one")
+	head := r.fetch(t)
+
+	request := flow.CommandRequest{Project: "p", Item: pushItem, Run: []string{"sh", "-c", "cat " + theirFile + " && touch left.txt && pwd"}, At: head}
+	out, err := r.deps().Commands.Run(t.Context(), request)
 
 	require.NoError(t, err)
-	assert.Equal(t, r.head, key.Head)
-	assert.NotEqual(t, pull, key.Head)
+	require.Zero(t, out.RC, out.Stderr)
+	assert.Contains(t, out.Stdout, "one")
+	assert.NotContains(t, out.Stdout, r.tree, "the program does not run in the item folder")
+	assert.NoFileExists(t, filepath.Join(r.tree, "left.txt"))
+
+	request.Gate = true
+	_, err = r.deps().Commands.Run(t.Context(), request)
+	require.ErrorContains(t, err, "the program changed the commit or the files of its checkout")
+}
+
+func TestFetchedHead_AGateOrACommandAtACommitThatTheCloneLacksIsAnError(t *testing.T) { //nolint:paralleltest // t.Setenv changes TMPDIR for the process
+	ownTemp(t)
+
+	const lost = "0123456789abcdef0123456789abcdef01234567"
+
+	r := newFetchedRig(t)
+	deps := r.deps()
+
+	_, err := deps.GateAt(lost).Run(t.Context(), "p", pushItem, "", flow.GateJob{})
+	require.ErrorContains(t, err, "does not hold the commit "+lost)
+
+	_, _, err = deps.GateAt(lost).State(t.Context(), "p", pushItem)
+	require.ErrorContains(t, err, "does not hold the commit "+lost)
+
+	_, err = deps.Commands.Run(t.Context(), flow.CommandRequest{Project: "p", Item: pushItem, Run: []string{"true"}, At: lost})
+	require.ErrorContains(t, err, "does not hold the commit "+lost)
+}
+
+func TestFetchedHead_TheJobOnTheBuildHostChecksOutTheFetchedHead(t *testing.T) { //nolint:paralleltest // t.Setenv changes TMPDIR for the process
+	ownTemp(t)
+
+	r := newFetchedRig(t)
+	r.pushPull(t, "one")
+	head := r.fetch(t)
+
+	hosted := &fakeHost{state: model.JobSucceeded}
+	built := realGate(fetchRig{pushRig: r.pushRig}, "file://"+r.remote)
+	project := built.projects["p"]
+	project.BuildHost = "cluster"
+	built.projects["p"] = project
+	built.programs.Hosts = func(string, string) (host.Host, error) { return hosted, nil }
+	built.sandbox = newGateSandbox(built.projects, worktree.CloneLock{Repos: r.pulls.trees.repos}, &fstree.Folders{})
+	built.forge = forgeAt("file://" + r.remote)
+
+	job, err := built.atCommit(head).Submit(t.Context(), "p", pushItem, "", "", "", "", model.Slot{})
+
+	require.NoError(t, err)
+	assert.Equal(t, head, job.Head)
+	assert.Contains(t, hosted.spec.Command, "git checkout --detach "+head)
+	assert.Contains(t, hosted.spec.Command, "fetch -q --no-tags -- file://"+r.remote+" "+head, "the clone of the host lacks the head of a fork")
+
+	result, err := built.atCommit(head).Run(t.Context(), "p", pushItem, "", job)
+	require.NoError(t, err)
+	assert.Equal(t, head, result.Head)
+
+	_, err = built.Submit(t.Context(), "p", pushItem, "", "", "", "", model.Slot{})
+	require.NoError(t, err)
+	assert.Contains(t, hosted.spec.Command, "git checkout --detach "+r.head)
+	assert.NotContains(t, hosted.spec.Command, "fetch -q", "control: the gate of the item folder fetches nothing by id")
 }

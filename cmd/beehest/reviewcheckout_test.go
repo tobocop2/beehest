@@ -121,7 +121,7 @@ func TestWorktrees_ReviewCheckoutOfAFolderWithNoCommitStopsTheStep(t *testing.T)
 
 	_, err := r.f.agents.Run(t.Context(), req)
 
-	require.ErrorContains(t, err, "make the checkout of the review")
+	require.ErrorContains(t, err, "make the checkout of the step")
 
 	folder, folderErr := reviewsOf(r.f.agents).Folder(reviewCheckoutOf(req))
 	require.NoError(t, folderErr)

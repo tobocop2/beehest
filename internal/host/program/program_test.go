@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -40,6 +41,151 @@ func TestRun_ALocalProgramRunsInTheWorktreeAndKeepsItsExitCode(t *testing.T) {
 	assert.Equal(t, Output{Stdout: "out", Stderr: "err", RC: 3}, got)
 	assert.Equal(t, proc.ExecRunner{Binary: "make", Dir: "/tree", Timeout: time.Minute, Only: []string{"PATH=/bin"}, Stdin: "the text", Job: true}, spec, "the environment of the request replaces the environment of the process")
 	assert.Equal(t, []string{"check"}, args)
+}
+
+func TestRun_ARequestWithACommitRunsInItsCheckoutAndDiscardsIt(t *testing.T) {
+	t.Parallel()
+
+	var spec proc.ExecRunner
+
+	discarded := 0
+	runs := Programs{
+		Trees: treeAt("/tree"), Exec: execAs(&spec, model.CommandResult{Stdout: "out"}),
+		Checkout: func(_ context.Context, project, item, dir, at string) (string, func(), error) {
+			assert.Equal(t, []string{"p", "1", "/tree", "c0ffee"}, []string{project, item, dir, at})
+
+			return "/checkout", func() { discarded++ }, nil
+		},
+	}
+
+	got, err := runs.Run(t.Context(), Request{Project: "p", Item: "1", Run: []string{"make"}, At: "c0ffee"})
+
+	require.NoError(t, err)
+	assert.Equal(t, "out", got.Stdout)
+	assert.Equal(t, "/checkout", spec.Dir)
+	assert.Equal(t, 1, discarded)
+}
+
+func TestRun_AGateAtACommitGetsTheEnvironmentOfAHostJobAndACommandKeepsItsOwn(t *testing.T) {
+	t.Parallel()
+
+	for name, test := range map[string]struct {
+		gate bool
+		job  []string
+		want []string
+	}{
+		"a gate":                                {gate: true, job: []string{"LANG=C"}, want: []string{"LANG=C"}},
+		"a gate in a build with no environment": {gate: true, want: []string{}},
+		"a command":                             {job: []string{"LANG=C"}, want: []string{"OWN=1"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var spec proc.ExecRunner
+
+			runs := Programs{
+				Trees: treeAt("/tree"), Exec: execAs(&spec, model.CommandResult{}), JobEnv: test.job,
+				Checkout: func(context.Context, string, string, string, string) (string, func(), error) {
+					return "/checkout", func() {}, nil
+				},
+				Local: func(string, string, string, time.Duration) proc.Runner { return gitAnswers{head: "c0ffee"} },
+			}
+
+			request := Request{Project: "p", Item: "1", Run: []string{"make"}, Gate: test.gate, At: "c0ffee"}
+			if !test.gate {
+				request.Env = []string{"OWN=1"}
+			}
+
+			_, err := runs.Run(t.Context(), request)
+
+			require.NoError(t, err)
+			assert.Equal(t, test.want, spec.Only, "a nil environment is the one of the engine")
+		})
+	}
+}
+
+func TestRun_ARequestWithACommitAndNoCheckoutStartsNoProgram(t *testing.T) {
+	t.Parallel()
+
+	fails := func(context.Context, string, string, string, string) (string, func(), error) { return "", nil, errFake }
+
+	for name, test := range map[string]struct {
+		runs Programs
+		want error
+	}{
+		"a build with no checkout":   {Programs{Trees: treeAt("/tree")}, errNoCheckout},
+		"an item with no worktree":   {Programs{Trees: treeAt(""), Checkout: fails}, errNoCheckout},
+		"a checkout that cannot run": {Programs{Trees: treeAt("/tree"), Checkout: fails}, errFake},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			test.runs.Exec = func(proc.ExecRunner) proc.Runner {
+				t.Error("the program started")
+
+				return scripted{}
+			}
+
+			_, err := test.runs.Run(t.Context(), Request{Project: "p", Item: "1", Run: []string{"make"}, At: "c0ffee"})
+
+			require.ErrorIs(t, err, test.want)
+		})
+	}
+}
+
+func TestRun_AGateAtACommitRefusesACheckoutThatItsProgramChanged(t *testing.T) {
+	t.Parallel()
+
+	for name, test := range map[string]struct {
+		head, status string
+		code         int
+		want         string
+	}{
+		"the same commit and no change": {head: "c0ffee"},
+		"another commit":                {head: "beef", want: "the program changed the commit or the files of its checkout"},
+		"a changed file":                {head: "c0ffee", status: " M a.txt", want: "the program changed the commit or the files of its checkout"},
+		"a git that fails":              {head: "c0ffee", code: 1, want: "/checkout"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var spec proc.ExecRunner
+
+			runs := Programs{
+				Trees: treeAt("/tree"), Exec: execAs(&spec, model.CommandResult{}),
+				Checkout: func(context.Context, string, string, string, string) (string, func(), error) {
+					return "/checkout", func() {}, nil
+				},
+				Local: func(string, string, string, time.Duration) proc.Runner {
+					return gitAnswers{head: test.head, status: test.status, code: test.code}
+				},
+			}
+
+			_, err := runs.Run(t.Context(), Request{Project: "p", Item: "1", Run: []string{"make"}, Gate: true, At: "c0ffee"})
+
+			if test.want == "" {
+				require.NoError(t, err)
+
+				return
+			}
+
+			require.ErrorContains(t, err, test.want)
+		})
+	}
+}
+
+// gitAnswers is a git that gives the status text to git status, and the head and a tree to any other call.
+type gitAnswers struct {
+	head, status string
+	code         int
+}
+
+func (g gitAnswers) Run(_ context.Context, args []string) model.CommandResult {
+	if slices.Contains(args, "status") {
+		return model.CommandResult{Stdout: g.status, ExitCode: g.code}
+	}
+
+	return model.CommandResult{Stdout: g.head + "\ntree\n", ExitCode: g.code}
 }
 
 func TestRun_ARequestWhoseContextIsDoneStartsNoProgram(t *testing.T) {
