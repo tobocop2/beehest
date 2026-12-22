@@ -93,6 +93,9 @@ func readPins() []docPin {
 		{"keyword agent.edits", "False makes the step read-only.", []string{
 			"TestAgentStep_EditsFalseGoesToTheAgentRequestAndTheDefaultAllowsEdits", "TestRunner_AStepWithNoEditsStartsWithTheNoEditArgumentsAndLaunch", "TestAgentStep_AReadOnlyCallThatChangedATrackedFileHasAViolation",
 		}},
+		{"keyword agent.subagents", "False takes the subagent tools of the agent CLI away.", []string{
+			"TestAgentStep_OnlySubagentsTrueLetsTheAgentStartSubagents", "TestLaunch_AStepThatMayStartNoSubagentHasOneListOfDeniedTools",
+		}},
 		{"keyword agent.label", "It never changes what the step does.", []string{"TestAgentStep_ALabelChangesNoFieldOfTheRequestOfTheAgent", "TestAgent_AReadOnlyStepRunsOnTheReviewQueue"}},
 		{"keyword agent.max_context_percent", "the share of the context window from 0 to 100 at which the step stops.", []string{
 			"TestRunner_AContextFigureExactlyAtTheLimitStopsTheRun", "TestAgentStep_AContextLimitThatTheRunComputesOutsideZeroToOneHundredIsRefusedBeforeTheAgentStarts",

@@ -138,7 +138,7 @@ func (a agents) specOf(request flow.AgentRequest, runner model.Runner, dir strin
 		Timeout: request.Timeout, IdleTimeout: request.IdleTimeout, Model: request.Model, Resume: request.Resume,
 		MaxTurns: a.maxTurns, MaxBudget: lowerCap(a.maxBudget, request.MaxBudget),
 		MaxContextPercent: request.MaxContextPercent, ContextWindow: a.contextWindow,
-		Log: tap, OnStart: request.Started, NoEdits: request.NoEdits, Write: outputWrites(request),
+		Log: tap, OnStart: request.Started, NoEdits: request.NoEdits, Subagents: request.Subagents, Write: outputWrites(request),
 		Traceparent: a.traceparentOf(request), Scope: request.Scope,
 	}
 }

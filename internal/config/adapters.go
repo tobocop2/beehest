@@ -83,6 +83,8 @@ type Entry struct {
 	Admission bool
 	// LoadsSkills is true for an agent whose CLI has a line that loads a skill before the first turn.
 	LoadsSkills bool
+	// SubagentsEdit is true for an agent whose subagents can edit files in a step with edits = False. A step that sets subagents = True too is refused on it.
+	SubagentsEdit bool
 	// Windows are the usage windows of an agent, from the shortest to the longest, each with the default cap. A pool cap names one of them. An agent that cannot report usage declares none.
 	Windows []model.WindowSpec
 	// NoParents is true for a tracker whose items have no parent link. A workflow that reads a parent on a project with such a tracker is refused.

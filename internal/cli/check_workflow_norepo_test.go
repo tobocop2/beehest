@@ -1,10 +1,17 @@
 package cli_test
 
 import (
+	"bytes"
+	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/agent/opencode"
+	"github.com/tobocop2/beehest/internal/cli"
+	"github.com/tobocop2/beehest/internal/config"
 )
 
 const gateWorkflow = "def main(item):\n    gate(name = \"check\")\n"
@@ -76,6 +83,29 @@ func TestCheckWorkflow_ANamedProjectThatTheConfigLacksIsAnError(t *testing.T) {
 }
 
 const noneSandboxWorkflow = "def main(item):\n    agent(prompt = \"p\", model = \"m\", sandbox = None)\n"
+
+func TestCheckWorkflow_AStepWithNoEditsAndSubagentsIsAProblemOnARunnerWhoseSubagentsCanEdit(t *testing.T) {
+	t.Parallel()
+
+	adapters := registry()
+	adapters.Agents[opencode.Name] = &config.Entry{SubagentsEdit: true}
+
+	for runner, want := range map[string]int{"open": 1, "safe": 0} {
+		dir := t.TempDir()
+		file := filepath.Join(dir, "workflow.star")
+		writeConfig(t, dir, "workflow.star", "def main(item):\n    agent(prompt = \"p\", model = \"m\", runner = \""+runner+"\", edits = False, subagents = True)\n")
+		writeConfig(t, dir, "runners.star", "runner(name = \"open\", agent = \"opencode\")\nrunner(name = \"safe\", agent = \"claude\")\n")
+		writeConfig(t, dir, "projects/desk.star", "project()\n")
+
+		var stdout, stderr bytes.Buffer
+
+		args := []string{"check", "workflow", "--config", dir, "--project", "desk", file}
+		code := cli.Execute(context.Background(), args, cli.BuildInfo{Modules: modules(), Registry: adapters, Version: "x"}, map[string]string{}, &stdout, &stderr)
+
+		require.Equal(t, want, code, stderr.String())
+		require.Equal(t, want == 1, strings.Contains(stderr.String(), "a subagent on runner open can edit files in a step with edits = False"), stderr.String())
+	}
+}
 
 func TestCheckWorkflow_ASandboxNoneStepIsAProblemForAProjectWithTheSandboxOnAndANoteForOff(t *testing.T) {
 	t.Parallel()

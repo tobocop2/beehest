@@ -10,6 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/agent/claude"
+	"github.com/tobocop2/beehest/internal/agent/codex"
+	"github.com/tobocop2/beehest/internal/agent/gemini"
 	"github.com/tobocop2/beehest/internal/agent/opencode"
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
@@ -172,6 +174,17 @@ func TestRegistry_TheAgentEntryHoldsWhetherTheCLIHasALineThatLoadsASkill(t *test
 
 	require.True(t, agents[claude.Name].LoadsSkills, "Claude Code loads a skill from the first line of the prompt")
 	require.False(t, agents[opencode.Name].LoadsSkills, "OpenCode has no such line")
+}
+
+func TestRegistry_TheAgentEntryHoldsWhetherASubagentCanEditInAStepWithNoEdits(t *testing.T) {
+	t.Parallel()
+
+	edits := map[model.Agent]bool{}
+	for name, entry := range newAdapters(nil, nil, nil).registry().Agents {
+		edits[name] = entry.SubagentsEdit
+	}
+
+	require.Equal(t, map[model.Agent]bool{claude.Name: true, opencode.Name: true, codex.Name: false, gemini.Name: false}, edits)
 }
 
 func TestRegistry_TheAgentEntryHoldsTheUsageWindowsOfTheProfile(t *testing.T) {

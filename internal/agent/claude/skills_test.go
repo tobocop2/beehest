@@ -74,7 +74,7 @@ func TestSandbox_ARunWithSkillsPassesAPluginFolderThatHoldsOnlyThoseSkills(t *te
 	launch := claude.New(nil).Sandbox(plan(), agent.LaunchInput{RunDir: "/run", Skills: []string{"/home/o/login/skills/review", "/home/o/login/skills/oracle"}})
 	flags, settings := settingsOf(t, launch.Args)
 
-	assert.Equal(t, []string{"--setting-sources", "", "--strict-mcp-config", "--disallowedTools", "WebFetch", "WebSearch", "--add-dir", "/run/skills-plugin", "--plugin-dir", "/run/skills-plugin"}, flags,
+	assert.Equal(t, []string{"--setting-sources", "", "--strict-mcp-config", "--disallowedTools", "WebFetch", "WebSearch", "Agent", "Task", "Workflow", "--add-dir", "/run/skills-plugin", "--plugin-dir", "/run/skills-plugin"}, flags,
 		"the setting sources stay empty: the plugin folder is the only source of skills, and a working directory, so the Read tool and the shell read its files")
 	assert.Equal(t, map[string]string{
 		"skills-plugin/skills/review": "/home/o/login/skills/review",

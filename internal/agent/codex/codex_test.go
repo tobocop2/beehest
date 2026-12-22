@@ -17,7 +17,7 @@ import (
 func TestAdapter_PassesTheConformanceSuite(t *testing.T) {
 	t.Parallel()
 
-	agenttest.TestAdapter(t, func() agent.Adapter { return codex.New() }, agenttest.WithLaunchArgs())
+	agenttest.TestAdapter(t, func() agent.Adapter { return codex.New() }, agenttest.WithLaunchArgs("-c", "agents.enabled=false", "-c", "features.multi_agent_v2=false"))
 }
 
 func TestProfile_RunsExecJSONWithTheNativeSandboxAndResumesWithASubcommand(t *testing.T) {

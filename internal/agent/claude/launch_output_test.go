@@ -31,18 +31,18 @@ func TestLaunch_AStepWithNoSandboxOpensItsOutputFileToTheFileTools(t *testing.T)
 
 	args := claude.New(nil).Plain(agent.LaunchInput{RunDir: "/run", Write: []string{outputFile}}).Args
 
-	assert.Equal(t, []string{"--add-dir", "/state/outputs/7.review"}, args[2:4], "the folder of the one output file is a working directory")
-	assert.Equal(t, "--settings", args[4])
+	assert.Equal(t, []string{"--add-dir", "/state/outputs/7.review"}, args[6:8], "the folder of the one output file is a working directory")
+	assert.Equal(t, "--settings", args[8])
 	assert.Equal(t, []string{"Read(//state/outputs/7.review/output.json)", "Edit(//state/outputs/7.review/output.json)"}, allowRules(t, args))
 }
 
-func TestLaunch_AStepWithNoOutputFileAddsOnlyTheAttributionSetting(t *testing.T) {
+func TestLaunch_AStepWithNoOutputFileAddsOnlyTheDeniedToolsAndTheAttributionSetting(t *testing.T) {
 	t.Parallel()
 
 	launch := claude.New(nil).Plain(agent.LaunchInput{RunDir: "/run"})
 
-	assert.Equal(t, []string{"--setting-sources", "", "--settings", `{"attribution":{"commit":"","pr":"","sessionUrl":false}}`}, launch.Args)
-	assert.Empty(t, launch.Env)
+	assert.Equal(t, []string{"--setting-sources", "", "--disallowedTools", "Agent", "Task", "Workflow", "--settings", `{"attribution":{"commit":"","pr":"","sessionUrl":false}}`}, launch.Args)
+	assert.Equal(t, map[string]string{"CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1"}, launch.Env)
 	assert.Empty(t, launch.Files)
 }
 

@@ -1,17 +1,31 @@
 package gemini
 
-import "github.com/tobocop2/beehest/internal/agent"
+import (
+	"maps"
+
+	"github.com/tobocop2/beehest/internal/agent"
+)
 
 // Plain returns the launch of a run with no sandbox. Each folder of a file of in.Write is opened to the file tools (--include-directories).
-// The skills list is not used: the profile has no SkillLine.
-func (*Adapter) Plain(in agent.LaunchInput) agent.Launch {
-	return agent.Launch{Args: includeDirs(in.Write)}
+// A run that may start no subagent gets the settings of subagentsOff. The skills list is not used: the profile has no SkillLine.
+func (a *Adapter) Plain(in agent.LaunchInput) agent.Launch {
+	var launch agent.Launch
+
+	if !in.Subagents {
+		launch = subagentsOff(a.settings, in.RunDir)
+	}
+
+	launch.Args = includeDirs(in.Write)
+
+	return launch
 }
 
 // Sandbox returns the launch of Plain with the sandbox of Gemini off and its temporary files in the temporary folder of the plan.
 func (a *Adapter) Sandbox(plan agent.SandboxPlan, in agent.LaunchInput) agent.Launch {
 	box := a.Plain(in)
-	box.Env = map[string]string{"GEMINI_SANDBOX": "false", "TMPDIR": plan.Temp}
+	env := map[string]string{"GEMINI_SANDBOX": "false", "TMPDIR": plan.Temp}
+	maps.Copy(env, box.Env)
+	box.Env = env
 
 	return box
 }

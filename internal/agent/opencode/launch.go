@@ -8,7 +8,7 @@ import (
 )
 
 // Plain returns the launch of a run with no sandbox. The run stays open: the launch only opens each file of in.Write to the file tools, gives the CLI each
-// skill of in.Skills and denies the edits of a run that may not edit (see inlineConfig). It is empty when the run asks for none of them.
+// skill of in.Skills and denies the edits and the subagents of a run that may not use them (see inlineConfig). It is empty when the run asks for none of them.
 func (Adapter) Plain(in agent.LaunchInput) agent.Launch {
 	return inlineConfig(agent.Launch{}, in)
 }
@@ -49,8 +49,8 @@ const deny = "deny"
 
 // runConfig is the inline config of a run. Permission opens folders outside the work folder to the file tools and takes tools away; OPENCODE_PERMISSION is
 // not used, because OpenCode 2.x does not read it. Agent holds the denials again for the agent of the run, whose own permission in a config file wins over
-// Permission. Mode holds them once more, because OpenCode 1.x merges "mode" after "agent". DefaultAgent keeps a config file from naming another agent, which
-// has no denial. Skills names the folders that the CLI loads skills from, over the skill folders of its config.
+// Permission. Mode holds them once more, because OpenCode 1.x merges "mode" after "agent". DefaultAgent, set for a run that may not edit, keeps a config file
+// from naming another agent, which has no denial. Skills names the folders that the CLI loads skills from, over the skill folders of its config.
 type runConfig struct {
 	Permission   permission             `json:"permission,omitzero"`
 	Agent        map[string]agentConfig `json:"agent,omitempty"`
@@ -73,10 +73,10 @@ type permission struct {
 }
 
 // inlineConfig returns the launch with the folder of each file of in.Write allowed for the file tools, as a pattern of the folder with a /* tail, each
-// folder of in.Skills copied into the skills folder of the run folder, which the config names, and the file edits denied for a run that may not edit.
+// folder of in.Skills copied into the skills folder of the run folder, which the config names, and the file edits and the subagents denied for a run that may not use them.
 // The launch is unchanged for a run that asks for none of them.
 func inlineConfig(launch agent.Launch, in agent.LaunchInput) agent.Launch {
-	if len(in.Write) == 0 && len(in.Skills) == 0 && in.Edits {
+	if len(in.Write) == 0 && len(in.Skills) == 0 && in.Edits && in.Subagents {
 		return launch
 	}
 
@@ -100,9 +100,13 @@ func configOf(in agent.LaunchInput) runConfig {
 	config := runConfig{Permission: denials(in)}
 	config.Permission.ExternalDirectory = writeFolders(in.Write)
 
-	if !in.Edits {
+	if !in.Edits || !in.Subagents {
 		denied := map[string]agentConfig{defaultAgent: {Permission: denials(in)}}
-		config.Agent, config.Mode, config.DefaultAgent = denied, denied, defaultAgent
+		config.Agent, config.Mode = denied, denied
+	}
+
+	if !in.Edits {
+		config.DefaultAgent = defaultAgent
 	}
 
 	if len(in.Skills) > 0 {
@@ -112,14 +116,17 @@ func configOf(in agent.LaunchInput) runConfig {
 	return config
 }
 
-// denials returns the permission that takes the file edits away from a run that may not edit. It is empty for a run that may.
-// It takes the subagents away too, because a subagent has the permission of its own config. The tool is "task" in OpenCode 1.x and "subagent" in 2.x.
+// denials returns the permission that takes the file edits and the subagent tool away from a run that may not use them. It is empty for a run that may use both.
+// A run that may not edit gets no subagent, because a subagent has the permission of its own config. The tool is "task" in OpenCode 1.x and "subagent" in 2.x.
 func denials(in agent.LaunchInput) permission {
-	if in.Edits {
+	switch {
+	case !in.Edits:
+		return permission{Edit: deny, Task: deny, Subagent: deny}
+	case !in.Subagents:
+		return permission{Task: deny, Subagent: deny}
+	default:
 		return permission{}
 	}
-
-	return permission{Edit: deny, Task: deny, Subagent: deny}
 }
 
 // writeFolders returns the rules that allow the folder of each file of write for the file tools, or nil with no file.

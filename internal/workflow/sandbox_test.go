@@ -174,6 +174,34 @@ func TestNotes_ASandboxOfNoneGetsANoteAtItsPlaceAndNoProblem(t *testing.T) {
 	assert.Contains(t, notes[0].Text, "sandbox is None, so the shell of this step runs with no sandbox")
 }
 
+func TestNotes_OnlyALiteralSubagentsTrueOfTheBuiltinGetsANoteAndNoProblem(t *testing.T) {
+	t.Parallel()
+
+	const call = `agent(prompt = "p", model = "m", subagents = `
+
+	assert.Empty(t, problemsOf(t, call+`True)`))
+
+	notes := notesOf(t, call+`True)`)
+	require.Len(t, notes, 1)
+	assert.Contains(t, notes[0], "The context cap, the turn cap and the cost cap can miss their work.")
+
+	assert.Empty(t, notesOf(t, call+`False)`))
+	assert.Empty(t, notesOf(t, `agent(prompt = "p", model = "m")`))
+	assert.Empty(t, notesOf(t, `command(run = ["a"])`))
+
+	local := folder(t, map[string]string{"workflow.star": "def agent(subagents):\n    return 1\n\ndef main(item):\n    agent(subagents = True)\n"}, "workflow.star")
+	assert.Empty(t, workflow.FixtureChecker().Notes(local), "a function of the file is not the builtin")
+}
+
+func TestCheck_SubagentsMustBeABool(t *testing.T) {
+	t.Parallel()
+
+	got := problemsOf(t, `agent(prompt = "p", model = "m", subagents = "yes")`)
+
+	require.Len(t, got, 1)
+	assert.Contains(t, got[0], "subagents must be")
+}
+
 func TestNotes_SeveralNotesComeInTheOrderOfTheFile(t *testing.T) {
 	t.Parallel()
 
@@ -243,6 +271,33 @@ func TestCheckSandboxNone_AProjectWithTheSandboxOnGetsOneProblemForEachLiteralNo
 	assert.Equal(t, 3, found[1].Line)
 	assert.Contains(t, found[0].Text, "project desk has the sandbox on")
 	assert.Contains(t, found[0].Text, `sandbox = "off"`)
+}
+
+func TestCheckSubagentEdits_OnlyALiteralCallOnARunnerWhoseSubagentsCanEditIsAProblem(t *testing.T) {
+	t.Parallel()
+
+	check := func(args string) []workflow.Diagnostic {
+		file := folder(t, map[string]string{"workflow.star": sandboxHead + `agent(prompt = "p", model = "m", ` + args + ")\n"}, "workflow.star")
+
+		return workflow.FixtureChecker().CheckSubagentEdits(file, func(runner string) bool { return runner == "a" })
+	}
+
+	found := check(`runner = "a", edits = False, subagents = True`)
+
+	require.Len(t, found, 1)
+	assert.Equal(t, 2, found[0].Line)
+	assert.Contains(t, found[0].Text, "a subagent on runner a can edit files in a step with edits = False")
+
+	for _, args := range []string{
+		`runner = "b", edits = False, subagents = True`,
+		`runner = "a", edits = True, subagents = True`,
+		`runner = "a", subagents = True`,
+		`runner = "a", edits = False, subagents = False`,
+		`runner = item.id, edits = False, subagents = True`,
+		`edits = False, subagents = True`,
+	} {
+		assert.Empty(t, check(args), args)
+	}
 }
 
 func TestCheckSandboxNone_AProjectWithTheSandboxOffOrUnsetGetsNoProblem(t *testing.T) {
