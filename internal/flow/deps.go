@@ -53,6 +53,8 @@ type AgentRequest struct {
 	// DataFile is the file that holds the data of the call, which the engine wrote before the start. The sandbox reads this one path. It is empty for a call with no data.
 	DataFile string
 	Started  func(pid int, scope string)
+	// Replaced receives the pid of each server that Started got and that the run stopped because its port was in use.
+	Replaced func(pid int)
 	// Scope is the name of the systemd user scope for the agent of this request. The caller gives it back through Started, and the engine records it with the process row, so the next start can stop a scope that a crash left.
 	// The engine leaves it empty when agents.reap_leftovers is off. The caller runs the agent in the scope when it is not empty, and gives each server of the CLI a scope of its own.
 	Scope string

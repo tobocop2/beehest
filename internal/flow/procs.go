@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -52,6 +53,16 @@ func (g *groups) add(ctx context.Context, a *attempt, pid int, unit string) erro
 	defer g.mu.Unlock()
 
 	g.rows = append(g.rows, groupRow{pgid: pid, started: started, unit: unit, attempt: a})
+
+	return g.write()
+}
+
+// drop forgets the group of the attempt that pid leads, and kills none: the runner stopped it.
+func (g *groups) drop(a *attempt, pid int) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	g.rows = slices.DeleteFunc(g.rows, func(row groupRow) bool { return row.attempt == a && row.pgid == pid })
 
 	return g.write()
 }
