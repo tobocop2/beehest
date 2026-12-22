@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 const priceFile = `{"models": {
@@ -74,4 +75,19 @@ func TestDefaultPrices_NeverGuessesAPrice(t *testing.T) {
 	_, ok := agent.DefaultPrices().Estimate("a-model-that-is-in-no-table", agent.Tokens{Input: 1})
 
 	assert.False(t, ok, "the table never guesses a price")
+}
+
+func TestPricesWith_ADeclaredRowReplacesTheRowOfTheTableAndTheTableStaysAsItWas(t *testing.T) {
+	t.Parallel()
+
+	table, err := agent.ParsePrices([]byte(priceFile))
+	require.NoError(t, err)
+
+	merged := table.With(map[string]model.Price{"cheap": {}, "local": {Input: 1, Output: 2}})
+
+	assert.Equal(t, model.Price{}, merged.Models["cheap"])
+	assert.Equal(t, model.Price{Input: 1, Output: 2}, merged.Models["local"])
+	assert.Equal(t, table.Models["no-cache"], merged.Models["no-cache"])
+	assert.InDelta(t, 10, table.Models["cheap"].Output, 0)
+	assert.False(t, table.Has("local"))
 }
