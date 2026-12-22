@@ -49,6 +49,10 @@ GRACE_HOURS = "1"
 # The merge adds the pattern of the tracker id of each item (id_patterns); the posting steps use only this list, because their text names the item.
 ATTRIBUTION = ["(?i)noreply@anthropic", "(?i)laude-Session", "(?i)uthored-By: Claude", "(?i)Generated with \\[Claude", "(?i)\\bphase [0-9]+\\b"]
 
+# The owner's answers to an item that asks for a feature for one domain. The last one keeps the item on hold.
+DOMAIN_REFUSED = "Do not build it: keep the item on hold"
+DOMAIN_OPTIONS = ["Build it so that it serves any domain", "Build it for this domain, as the item asks", DOMAIN_REFUSED]
+
 # The five headings of the follow-up issue of a pull request that merged under an open review. Each finding of the review has the field `class`, the text of one heading after "## ". The body of the issue holds the count under each heading.
 FOLLOWUP_HEADINGS = ["## fix not proven", "## claimed clause not pinned", "## dead code", "## wrong output", "## unpinned sibling"]
 
@@ -1640,6 +1644,38 @@ def claim_audit(item, round_settings, comments):
         data = {"comments": numbered},
     ).hold
 
+def domain_audit(item, round_settings):
+    """Returns the one domain that the item asks a feature for, in the words of the agent, or an empty text. The agent reads the title and the body and holds no forge tool."""
+    # Every item gets this step, so a project that names a runner for its lane steps must not need one more setting: with no runner of queue_audit, the step runs as the plan step does.
+    step = "plan" if _runner(round_settings, "queue_audit") == "" and _runner(round_settings, "plan") != "" else "queue_audit"
+    audit = agent(
+        name = "domain-audit",
+        prompt = "prompts/domain.md",
+        model = _model(round_settings, step),
+        runner = _runner(round_settings, step),
+        edits = False,
+        outputs = ["hold"],
+        label = "domain audit",
+        sandbox = sandbox(),
+        inputs = {"item": item},
+    )
+    capped(audit, "domain-audit", item)
+    return audit.hold.strip()
+
+def ask_domain(item, project, foreign, subject):
+    """Asks the owner about an item that asks a feature for one domain, and returns the option that the owner chose. The wait has no deadline, so no default answers it.
+    The comment has its own key: hold_item writes one note for each run, and a later hold of a lane would lose its note."""
+    question = "This item asks for behavior for one domain: %s. The product stays general. Do you want it?" % subject
+    note = "\n".join(["Needs the owner: " + question, "", "Options:"] + ["%d. %s" % (n + 1, option) for n, option in enumerate(DOMAIN_OPTIONS)])
+    item_comment(name = "domain-note", id = item.id, key = "domain-note", text = for_owner(foreign, note, foreign_notes(item, project, 0).hold), forbid_text = ATTRIBUTION)
+    ruling = wait(note, name = "domain-answer", choices = DOMAIN_OPTIONS, holds = item.id)
+    item_status(name = "domain-open", id = item.id, status = "open")
+    return ruling.answer
+
+def answered(data, held):
+    """Adds the question of a hold of a lane and the answer of the owner to the key `owner_answers` of the data of the later reviews and fixes."""
+    data["owner_answers"] = data.get("owner_answers", []) + [{"question": held.note, "answer": held.answer}]
+
 def ready_items(q, round_settings):
     """Returns the ids of the rows of the queue `q` that this pass may start, in the order of the rank rule, up to the free slots and vars.round.lane_cap.
     The queue read applies vars.round.label. The item list vars.round.items is applied here, to the rows."""
@@ -2081,6 +2117,25 @@ def _lane(item, project, round_settings):
             item_status(name = "hold-claimed", id = item.id, status = "hold")
             return item_value(item, "", False, "claimed", 0)
 
+    # An item that asks a feature for one domain waits for the owner, before the plan. An item that only uses a domain as its example goes on.
+    # The answer reaches the plan, the implementer, each fix and each review as `domain_ruling` in their data file.
+    # The audit sits behind patched. An open run that passed this point recorded no audit, so it replays with none.
+    ruled = {}
+    if patched("domain-audit"):
+        subject = domain_audit(item, round_settings)
+        if subject != "":
+            # An answer to build that an earlier run of the item took stands, so a new attempt asks nothing. A refusal asks again: the owner can have lifted the hold.
+            earlier = earlier_reads(kind = "wait", name = "domain-answer").reads
+            answer = earlier[0]["answer"] if earlier and earlier[0]["answer"] != DOMAIN_REFUSED else ask_domain(item, project, foreign, subject)
+            if answer == DOMAIN_REFUSED:
+                item_status(name = "hold-domain", id = item.id, status = "hold")
+                return item_value(item, "", False, "one-domain", 0)
+            ruled = {"domain_ruling": answer}
+
+    # The plan, the implementer, each fix and each review hand off at vars.round.handoff_percent of the window. Their prompts read it from the data file.
+    share = round_settings["handoff_percent"]
+    ruled["handoff_percent"] = share
+
     plan = agent(
         name = "plan",
         prompt = "prompts/plan.md",
@@ -2092,7 +2147,7 @@ def _lane(item, project, round_settings):
         # The plan reads the earlier pull requests of the item from its data file, so its shell reaches no host.
         sandbox = sandbox(),
         inputs = {"item": item, "facts": project, "ledger_dir": round_settings["ledger_dir"]},
-        data = {"pulls": history.pulls},
+        data = dict(ruled, pulls = history.pulls),
     )
 
     capped(plan, "plan", item)
@@ -2101,14 +2156,13 @@ def _lane(item, project, round_settings):
     admit_implement(item, plan, round_settings)
 
     # The implementer, each fix and each review read the known base reds of the round from the data file that the engine writes, not from the record of the owner.
-    lane_data = {"base_reds": round_settings["base_reds"], "base": base}
+    lane_data = dict(ruled, base_reds = round_settings["base_reds"], base = base)
 
     # The implement step and its sweep share one sandbox with no network: the engine pushes their head, and their forge data comes from the data file.
     lane_box = sandbox()
 
     # The implement step, the sweep and each fix hand off at vars.round.handoff_percent of the window. One dict counts the replacements of the whole item.
     left = {"left": HANDOFF_ITEM_LIMIT}
-    share = round_settings["handoff_percent"]
 
     implement = handoff_agent(
         item = item,
@@ -2146,6 +2200,7 @@ def _lane(item, project, round_settings):
         asks += 1
         held = hold_item(name = "hold-implement-%d" % asks, id = item.id, raw = implement.hold, forbid_text = ATTRIBUTION, shown = for_owner(foreign, "", foreign_notes(item, project, 0).hold))
         held_violations.append(implement.violations)
+        answered(lane_data, held)
         implement = answered_implement(round_settings, lane_box, scope, implement, held, asks)
         capped(implement, "implement", item)
         kept_history(implement, "implement", item)
@@ -2230,6 +2285,7 @@ def _lane(item, project, round_settings):
     # A fix lane that wrote a note for the owner is answered here: the item goes on hold, the run waits, and the session of the fix resumes with the answer. The loop reads the resumed fix again.
     def lane_answered(fix, note, number, resume):
         held = hold_item(name = "hold-fix-%d" % number, id = item.id, raw = note, forbid_text = ATTRIBUTION, shown = for_owner(foreign, "", foreign_notes(item, project, draft.number).hold))
+        answered(lane_data, held)
         return agent(name = "fix-answer-%d" % number, prompt = "prompts/answer.md", resume = fix.session, inputs = {"note": held.note, "answer": held.answer}, **resume)
 
     # Each fix hands off through the same `left` as the implement step.

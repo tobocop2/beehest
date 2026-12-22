@@ -74,8 +74,8 @@ secret scan of the project is NOT this: it scans the tree, not the difference th
 ## Your context cap: a trigger, not a hard stop
 
 **Check your context size at every step boundary.** A step boundary is a commit, a job you have read, or a
-finished review sweep. At each one, read your context size. Past 150000 tokens, finish the step you are in,
-write the handoff and stop. Do not start the next step, and do not stop in the middle of one.
+finished review sweep. At each one, read your context size. When the next step can take you past `handoff_percent` percent of your context window, a key of
+the data file {{ .data_file }}, finish the step you are in, write the handoff and stop. Do not start the next step, and do not stop in the middle of one.
 
 ## The gate
 
@@ -87,6 +87,15 @@ never "10 of 10". A run with 0 tests is not a pass.
 **A regeneration is evidence for its own tree only.** Compare the output with a fresh tree of the same commit. A regeneration that wrote nothing looks the same as one that wrote identical bytes.
 
 ## Evidence rules that are not optional
+
+**A mutation arm says how many tests ran.** A build failure, a panic or 0 tests makes the arm VOID, not red.
+Name the head that each arm ran on, and run each arm again at each new head. Change one site at a time.
+**A reproducer goes into a public text only after it ran at the commit that the text names.** Quote its output, and show a control row that changes.
+**A public text holds no text of a private document.**
+**Start the text of each finding with `measured` or `by reading`.** `measured` means that you ran it at this head.
+**The product stays general.** A hunk that holds a value, a word list or a rule for one domain is a blocking finding,
+unless the key `domain_ruling` or the key `owner_answers` of the data file {{ .data_file }} holds an answer of the owner that allows it.
+A test or a document that only uses one domain as its example is not such a hunk.
 
 **Read a log only by its summary lines** (rc, test results, `uniq -c` error sites, arm verdicts); never a whole log or its `tail`.
 
