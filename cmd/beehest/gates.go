@@ -42,6 +42,42 @@ type projectGate struct {
 	// reach the address from the push repository of the project, never from the clone, whose config an agent can write.
 	tip   func(ctx context.Context, project, remote, branch string) (string, error)
 	fetch func(ctx context.Context, project, remote, sha string) error
+	// at is the head of a fetched pull request that the gate judges in a checkout. It is empty for the worktree of the item.
+	at string
+}
+
+// atCommit returns the gate that judges the commit in a checkout of its own.
+func (g projectGate) atCommit(commit string) projectGate {
+	g.at = commit
+
+	return g
+}
+
+// environment is the environment of a gate command under the sandbox. It is nil for the worktree of the item, which stands for the environment of the engine.
+// The code of a fetched pull request gets the short list of a host job, so it reads no token of the engine.
+func (g projectGate) environment() []string {
+	if g.at == "" {
+		return nil
+	}
+
+	return append([]string{}, g.programs.JobEnv...)
+}
+
+// folder returns the folder whose head the gate judges, and the function that discards it when it is a checkout: the worktree of the item, or a checkout of the commit of the gate.
+// The key, the host job, the local run and the record all read the commit from this folder.
+func (g projectGate) folder(ctx context.Context, project, item string) (string, func(), error) {
+	dir, err := g.programs.Trees.Path(ctx, project, item)
+
+	switch {
+	case err != nil:
+		return "", nil, fmt.Errorf("find the folder of item %s: %w", item, err)
+	case dir == "":
+		return "", nil, fmt.Errorf("%w: item %s of project %s", errNoGateFolder, item, project)
+	case g.at != "":
+		return g.sandbox.Checkout(ctx, project, item, dir, g.at)
+	}
+
+	return dir, func() {}, nil
 }
 
 // withTools returns the gate with the tools of the gate_program job found in the folders of path. The engine calls it at its start, before any agent step runs.
@@ -96,18 +132,15 @@ func (g projectGate) anchor(ctx context.Context, project model.Project, dir, bra
 // has a host gate check out the head that it reports, and refuses a tree that changes during the run.
 // A non-empty job is a host job that Submit started: the gate waits for it and submits none.
 func (g projectGate) Run(ctx context.Context, project, item, cluster string, job flow.GateJob) (flow.GateResult, error) {
-	request, err := g.request(ctx, project, item, cluster)
+	request, discard, err := g.request(ctx, project, item, cluster)
 	if err != nil {
 		return flow.GateResult{}, err
 	}
 
-	request.Resume, request.ResumeHead, request.Plan, request.JobKey = model.JobID(job.ID), job.Head, job.Plan, host.JobKey(ctx)
+	defer discard()
 
-	// A plan that holds no pin check was made by no Submit, so this Run reads the pin file and reads the base commit for it. Any other plan holds the commit.
-	if job.Plan.Pins == nil {
-		if request.BaseSHA, err = g.anchor(ctx, request.Project, request.Dir, request.Project.BaseBranch); err != nil {
-			return flow.GateResult{}, fmt.Errorf("run the gate of item %s: %w", item, err)
-		}
+	if err = g.takeJob(ctx, &request, job); err != nil {
+		return flow.GateResult{}, fmt.Errorf("run the gate of item %s: %w", item, err)
 	}
 
 	result, err := g.gate(project).Run(ctx, request)
@@ -118,14 +151,28 @@ func (g projectGate) Run(ctx context.Context, project, item, cluster string, job
 	return flow.GateResult{Passed: result.Passed, Report: result.Report, Head: result.Head, Tree: result.Tree, Steps: gateSteps(result.Steps)}, nil
 }
 
+// takeJob gives the request the job to wait for and its plan.
+// A plan that holds no pin check was made by no Submit, so the Run reads the pin file, and the base commit is read here for it. Any other plan holds the commit.
+func (g projectGate) takeJob(ctx context.Context, request *gate.Request, job flow.GateJob) (err error) {
+	request.Resume, request.ResumeHead, request.Plan, request.JobKey = model.JobID(job.ID), job.Head, job.Plan, host.JobKey(ctx)
+
+	if job.Plan.Pins == nil {
+		request.BaseSHA, err = g.anchor(ctx, request.Project, request.Dir, request.Project.BaseBranch)
+	}
+
+	return err
+}
+
 // Submit starts the host job of the gate of the project and returns at once, so the engine can record the job before it waits.
 // A project that builds here has no host job, and its job is empty.
 // A baseSHA that Key read is the base commit of the job: Submit reads no tip then, so the key and the job of one gate name the same commit.
 func (g projectGate) Submit(ctx context.Context, project, item, cluster, base, pinBase, baseSHA string, slot model.Slot) (flow.GateJob, error) {
-	request, err := g.requestAt(ctx, project, item, cluster, base, pinBase, baseSHA)
+	request, discard, err := g.requestAt(ctx, project, item, cluster, base, pinBase, baseSHA)
 	if err != nil {
 		return flow.GateJob{}, err
 	}
+
+	defer discard()
 
 	request.Slot, request.JobKey = slot, host.JobKey(ctx)
 
@@ -159,7 +206,7 @@ func (g projectGate) programShellFor(project string) gate.ProgramShell {
 			return err.Error() + "\n", 1
 		}
 
-		return g.sandbox.RunJob(ctx, project, from, root, []string{"sh", "-c", command}, g.limit(project))
+		return g.sandbox.RunJob(ctx, project, from, root, []string{"sh", "-c", command}, g.environment(), g.limit(project))
 	}
 }
 
@@ -177,7 +224,7 @@ func (g projectGate) shellFor(project string) func(context.Context, string, stri
 				return err.Error() + "\n", 1
 			}
 
-			return g.sandbox.RunGate(ctx, project, dir, []string{"sh", "-c", command}, nil, g.limit(project))
+			return g.sandbox.RunGate(ctx, project, dir, []string{"sh", "-c", command}, g.environment(), g.limit(project))
 		}
 
 		return g.programs.Shell(ctx, project, dir, command, g.limit(project))
@@ -203,12 +250,14 @@ func gateRefusal(projects map[string]config.Project, refusal cli.GateRefusal) fu
 	}
 }
 
-// Key reads the key of the gate that Run would start on the worktree of the item.
+// Key reads the key of the gate that Run would start on the same folder.
 func (g projectGate) Key(ctx context.Context, project, item, cluster, base, pinBase string) (flow.GateKey, error) {
-	request, err := g.requestAt(ctx, project, item, cluster, base, pinBase, "")
+	request, discard, err := g.requestAt(ctx, project, item, cluster, base, pinBase, "")
 	if err != nil {
 		return flow.GateKey{}, err
 	}
+
+	defer discard()
 
 	key, err := gate.New(g.shellFor(project), g.treeOf(project), nil).Key(ctx, request)
 	if err != nil {
@@ -228,52 +277,51 @@ func gateSteps(steps []gate.Step) []flow.GateStep {
 	return out
 }
 
-// request names the project, the worktree of the item and, for a project with a build host, the URL that the host clones the repository from.
+// request names the project, the folder that the gate judges and, for a project with a build host, the URL that the host clones the repository from.
 // The project in the request has the cluster that the run recorded as its build host, so the gate, its key and its host all use that cluster.
 // An empty cluster is the default build host. A cluster that the project does not declare is refused.
-func (g projectGate) request(ctx context.Context, project, item, cluster string) (gate.Request, error) {
+// The caller calls the returned function when it is done with the folder. It is nil with an error.
+func (g projectGate) request(ctx context.Context, project, item, cluster string) (gate.Request, func(), error) {
 	found, err := g.onCluster(project, cluster)
 	if err != nil {
-		return gate.Request{}, err
-	}
-
-	dir, err := g.programs.Trees.Path(ctx, project, item)
-	if err != nil {
-		return gate.Request{}, fmt.Errorf("find the folder of item %s: %w", item, err)
-	}
-
-	if dir == "" {
-		return gate.Request{}, fmt.Errorf("%w: item %s of project %s", errNoGateFolder, item, project)
+		return gate.Request{}, nil, err
 	}
 
 	url, err := g.cloneURL(found)
 	if err != nil {
-		return gate.Request{}, err
+		return gate.Request{}, nil, err
 	}
 
-	return gate.Request{Project: found.Project, Dir: dir, CloneURL: url}, nil
+	dir, discard, err := g.folder(ctx, project, item)
+	if err != nil {
+		return gate.Request{}, nil, err
+	}
+
+	return gate.Request{Project: found.Project, Dir: dir, CloneURL: url, Fetched: g.at != ""}, discard, nil
 }
 
 // requestAt is request for a gate of a head with a base. It reads the commit of the base branch here, and the request carries it: the gate never
 // reads the base by its name. A known commit (the one that Key read for this gate) is used and no tip is read. The pin file is read from PinBase
 // when it is set, else from Base, else from the base branch of the project.
-func (g projectGate) requestAt(ctx context.Context, project, item, cluster, base, pinBase, known string) (gate.Request, error) {
-	request, err := g.request(ctx, project, item, cluster)
+func (g projectGate) requestAt(ctx context.Context, project, item, cluster, base, pinBase, known string) (gate.Request, func(), error) {
+	request, discard, err := g.request(ctx, project, item, cluster)
 	if err != nil {
-		return gate.Request{}, err
+		return gate.Request{}, nil, err
 	}
 
 	request.Base, request.PinBase, request.BaseSHA = base, pinBase, known
 	if known != "" {
-		return request, nil
+		return request, discard, nil
 	}
 
 	request.BaseSHA, err = g.anchor(ctx, request.Project, request.Dir, cmp.Or(pinBase, base, request.Project.BaseBranch))
 	if err != nil {
-		return gate.Request{}, err
+		discard()
+
+		return gate.Request{}, nil, err
 	}
 
-	return request, nil
+	return request, discard, nil
 }
 
 // onCluster returns the project with the cluster of the run as its build host, and the block of that cluster as its host block.
@@ -324,9 +372,27 @@ func (g projectGate) treeOf(project string) func(context.Context, string) (gate.
 // gateWithState is the project gate with the read of the worktree state that the engine asks of its gate.
 type gateWithState struct{ projectGate }
 
-// State reads the worktree of the item with the reader of the project gate: the folder, the head, the tree of the head and whether it is clean.
+// State reads the folder that the gate judges with the reader of the project gate: the folder, the head, the tree of the head and whether it is clean.
 func (g gateWithState) State(ctx context.Context, project, item string) (string, gate.State, error) {
+	if g.at != "" {
+		return g.stateAt(ctx, project, item)
+	}
+
 	dir, state, err := g.reads().State(ctx, project, item)
 
 	return dir, gate.State(state), err
+}
+
+// stateAt is State for the gate of a commit: it reads a checkout of that commit and discards it.
+func (g gateWithState) stateAt(ctx context.Context, project, item string) (string, gate.State, error) {
+	dir, discard, err := g.folder(ctx, project, item)
+	if err != nil {
+		return "", gate.State{}, err
+	}
+
+	defer discard()
+
+	state, err := g.treeOf(project)(ctx, dir)
+
+	return dir, state, err
 }

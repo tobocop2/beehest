@@ -150,7 +150,7 @@ def _check_gate(loop):
     """Runs the gate of the candidate on the base and reruns it while it is void. Returns the first result that is not void, or stops the item after the bound.
     A void gate with a host cause reruns as candidate-gate-host-<k> and takes no plain attempt. The loop returns it once its host_losses reach HOST_LOSS_LIMIT.
     The highest host_losses of every gate that ran goes to loop.host."""
-    check = gate(name = "candidate-gate", base = loop.base)
+    check = gate(name = "candidate-gate", base = loop.base, at = "")
     _note_losses(loop, check)
     hosts = 0
     attempt = 0
@@ -163,7 +163,7 @@ def _check_gate(loop):
                 return check
 
             hosts += 1
-            check = gate(name = "candidate-gate-host-%d" % hosts, base = loop.base)
+            check = gate(name = "candidate-gate-host-%d" % hosts, base = loop.base, at = "")
             _note_losses(loop, check)
             continue
 
@@ -177,7 +177,7 @@ def _check_gate(loop):
                 name = "gate-void-%d" % attempt,
             )
 
-        check = gate(name = "candidate-gate-void-%d" % attempt, base = loop.base)
+        check = gate(name = "candidate-gate-void-%d" % attempt, base = loop.base, at = "")
         _note_losses(loop, check)
 
     # A gate that is still void after the reruns and the asks gave no verdict about the code. No fix agent reads its report.
@@ -202,7 +202,7 @@ def _step_findings(check):
 
 def _git_step(name, run, ok = [0]):
     """Runs git in the item folder in a command step. An exit code outside ok is an error of git and stops the item, never a finding."""
-    done = command(run = ["git"] + run, name = name)
+    done = command(run = ["git"] + run, name = name, at = "")
     if done.rc not in ok:
         fail("REFUSE: before_review could not run git %s (exit %d): %s" % (" ".join(run), done.rc, done.stderr.strip()))
     return done

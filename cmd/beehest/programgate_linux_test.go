@@ -1,13 +1,8 @@
 package main
 
 import (
-	"fmt"
-	"net"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -54,19 +49,6 @@ func secretInHome(t *testing.T) string {
 	require.NoError(t, os.WriteFile(secret, []byte("hunter2"), 0o600))
 
 	return secret
-}
-
-// pong starts a local server that answers pong and returns its URL, and the same URL with the name localhost, which the gate_network list does not name.
-func pong(t *testing.T) (listed, unlisted string) {
-	t.Helper()
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "pong") }))
-	t.Cleanup(server.Close)
-
-	_, port, err := net.SplitHostPort(strings.TrimPrefix(server.URL, "http://"))
-	require.NoError(t, err)
-
-	return server.URL, "http://localhost:" + port
 }
 
 func gateLine(t *testing.T, runs engineCommands, line string) (string, int) {

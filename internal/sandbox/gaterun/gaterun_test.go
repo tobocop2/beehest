@@ -298,7 +298,7 @@ func TestSandbox_RunJobLetsTheJobReadTheRepositoryItClonesAndTheLocalSourceAndGi
 
 	from, root := t.TempDir(), t.TempDir()
 
-	_, code := box.RunJob(t.Context(), "p", from, root, []string{"sh", "-c", "true"}, 0)
+	_, code := box.RunJob(t.Context(), "p", from, root, []string{"sh", "-c", "true"}, nil, 0)
 
 	require.Zero(t, code)
 	assert.Equal(t, from, closedFor, "the plan closes the paths of the repository that the job reads")
@@ -319,7 +319,7 @@ func TestSandbox_RunJobDoesNotReadASourceThatIsNotAFolder(t *testing.T) {
 	box := boxOver(t, rec)
 	box.Projects = projectOf("https://example.invalid/r.git")
 
-	_, code := box.RunJob(t.Context(), "p", t.TempDir(), t.TempDir(), []string{"true"}, 0)
+	_, code := box.RunJob(t.Context(), "p", t.TempDir(), t.TempDir(), []string{"true"}, nil, 0)
 
 	require.Zero(t, code)
 	assert.NotContains(t, rec.plan.Read, "https://example.invalid/r.git")

@@ -49,6 +49,7 @@ const (
 	headKeyword    = "head"
 	baseKeyword    = "base"
 	pinBaseKeyword = "pin_base"
+	atKeyword      = "at"
 	bodyKeyword    = "body"
 	titleKeyword   = "title"
 	severityField  = "severity"

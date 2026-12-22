@@ -27,7 +27,7 @@ CONFLICT = 1
 
 def _git(st, args, allowed):
     """Runs git in the worktree of the item and returns its result. An exit code that is not 0 and not in allowed ends the call with the output of git."""
-    out = command(name = st["name"] + ".git", run = ["git"] + IDENTITY + args)
+    out = command(name = st["name"] + ".git", run = ["git"] + IDENTITY + args, at = "")
     if out.rc != 0 and out.rc not in allowed:
         fail("batch %s: git %s failed with exit code %d: %s" % (st["name"], args[0], out.rc, out.stderr.strip()))
     return out
@@ -121,9 +121,9 @@ def _gate_once(st, u):
     for _ in range(LOST_JOBS_OF_A_CALL):
         _git(st, ["checkout", "-q", "--detach", u.commit], [])
         if st["gate_run"]:
-            g = gate(name = st["name"] + ".gate", run = st["gate_run"])
+            g = gate(name = st["name"] + ".gate", run = st["gate_run"], at = "")
         else:
-            g = gate(name = st["name"] + ".gate", pin_base = st["base"])
+            g = gate(name = st["name"] + ".gate", pin_base = st["base"], at = "")
         if not g.host_loss:
             return struct(gate = g, void = _void(g))
         st["losses"].append(g.host_loss)

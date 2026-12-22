@@ -55,7 +55,7 @@ func stepsJob(t *testing.T, project model.Project, repo, head, base, baseSHA str
 		path = filepath.Dir(found) + ":/usr/bin:/bin"
 	}
 
-	command := hostCommand(project, nil, repo, head, root+"/beehest-gate-demo-"+head, base, baseSHA)
+	command := hostCommand(project, nil, jobSource{from: repo, cloneURL: repo}, head, root+"/beehest-gate-demo-"+head, base, baseSHA)
 	job := exec.CommandContext(t.Context(), "sh", "-c", command) //nolint:gosec // the job text under test
 	job.Env = []string{"PATH=" + path, "HOME=" + t.TempDir()}
 

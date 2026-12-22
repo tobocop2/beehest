@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -29,10 +30,10 @@ type commandPlan struct {
 
 // commandArgs unpacks the arguments of the command builtin. A keyword that the call leaves out holds its default.
 func commandArgs(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (commandRaw, error) {
-	c := commandRaw{failure: string(workflow.FailureRaise)}
+	c := commandRaw{failure: string(workflow.FailureRaise), atGiven: gave(kwargs, atKeyword)}
 
 	err := unpack(b, args, kwargs, map[string]any{
-		runKeyword: &c.run, hostKeyword: &c.host, "stdin": &c.stdin, "env": &c.own, timeoutKeyword: &c.timeout, maxNewProcessesKeyword: &c.processes, slotsKeyword: &c.slots, "stop_on_rc": &c.codes, string(sandboxKeyword): &c.sandbox, nameKeyword: &c.label,
+		runKeyword: &c.run, hostKeyword: &c.host, "stdin": &c.stdin, "env": &c.own, timeoutKeyword: &c.timeout, maxNewProcessesKeyword: &c.processes, slotsKeyword: &c.slots, "stop_on_rc": &c.codes, string(sandboxKeyword): &c.sandbox, atKeyword: &c.at, nameKeyword: &c.label,
 		retriesKeyword: &c.retries, backoffKeyword: &c.backoff, failureKeyword: &c.failure,
 	})
 
@@ -88,6 +89,9 @@ type commandRaw struct {
 	slots starlark.Value
 	// sandbox is the sandbox keyword as the file wrote it.
 	sandbox starlark.Value
+	// at is the commit of a fetched pull request. atGiven is true when the call has the keyword, also with an empty text.
+	at      string
+	atGiven bool
 }
 
 // commandRequest checks the arguments of a command call and makes its request and its stop codes.
@@ -103,13 +107,33 @@ func (s *script) commandRequest(c commandRaw) (CommandRequest, []int, error) {
 		return request, nil, err
 	}
 
-	if err = s.confine(&request, c); err != nil {
+	if err = errors.Join(s.confine(&request, c), s.setCommit(&request, builtinCommand, c.at, c.atGiven)); err != nil {
 		return request, nil, err
 	}
 
 	stops, err := workflow.StopCodes(c.codes)
 
 	return request, stops, err
+}
+
+// setCommit sets the commit of a gate or a command call from its at keyword, with the rule of checkAt: only a head that a pr_fetch of this run returned, because
+// pr_fetch judges who wrote the pull request. After a pr_fetch it refuses a call with no at, which tests the item folder and not the pull request. An empty at says that this is meant.
+// A program on a host gets no folder, so it takes no commit.
+func (s *script) setCommit(request *CommandRequest, builtin, at string, given bool) error {
+	switch {
+	case !given && len(s.fetched) > 0:
+		return fmt.Errorf("this run fetched a pull request, and a %s call with no at tests the item folder, not the pull request. Pass at = <the result of pr_fetch>.head to test the pull request, or at = \"\" to use the item folder on purpose", builtin)
+	case at == "":
+		return nil
+	case len(request.Run) > 0 && request.Host != "":
+		return fmt.Errorf("%s keyword at cannot be used together with run and host: a program on a host gets no checkout of the pull request. Use gate with at and no run, which tests the pull request with the gate of the project. If the call sets host, you can remove host instead", builtin)
+	case s.e.deps.GateAt == nil:
+		return fmt.Errorf("%s keyword at: this build of beehest has no gate for the head of a fetched pull request. Use a build that has one", builtin)
+	}
+
+	request.At = at
+
+	return s.checkFetched(builtin, at)
 }
 
 // confine sets the environment and the sandbox of the request from the arguments of the call.
@@ -300,13 +324,12 @@ var errStopped = errors.New("a command stopped the item")
 
 // gateCall unpacks the arguments of the gate builtin: the request, the head and the label.
 func (s *script) gateCall(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (request CommandRequest, head, label string, err error) {
-	var (
-		host, timeout, base, pinBase string
-		run                          starlark.Value
-	)
+	var host, timeout, base, pinBase, at string
+
+	var run starlark.Value
 
 	if err = unpack(b, args, kwargs, map[string]any{
-		runKeyword: &run, hostKeyword: &host, timeoutKeyword: &timeout, headKeyword: &head, baseKeyword: &base, pinBaseKeyword: &pinBase, nameKeyword: &label,
+		runKeyword: &run, hostKeyword: &host, timeoutKeyword: &timeout, headKeyword: &head, baseKeyword: &base, pinBaseKeyword: &pinBase, atKeyword: &at, nameKeyword: &label,
 	}); err != nil {
 		return request, head, label, err
 	}
@@ -315,7 +338,24 @@ func (s *script) gateCall(b *starlark.Builtin, args starlark.Tuple, kwargs []sta
 	request, err = s.request(run, host, timeout)
 	request.Base, request.PinBase = base, pinBase
 
+	if err == nil {
+		head, err = s.gateHead(&request, head, at, gave(kwargs, atKeyword))
+	}
+
 	return request, head, label, s.pinRefusal(pinned, err)
+}
+
+// gateHead sets the commit of a gate call and returns the head that the call runs for: the commit in at when the call names one. A head that names another commit is refused.
+func (s *script) gateHead(request *CommandRequest, head, at string, given bool) (string, error) {
+	if err := s.setCommit(request, kindGate, at, given); err != nil {
+		return "", err
+	}
+
+	if head != "" && at != "" && head != at {
+		return "", fmt.Errorf("gate keyword head names the commit %s and at names %s. The gate tests the commit in at. Remove head", head, at)
+	}
+
+	return cmp.Or(at, head), nil
 }
 
 // gate runs the project gate when the call names no program, and the program otherwise. The gate passes when the program exits with zero.
@@ -407,7 +447,7 @@ func (e *Engine) programOnTree(ctx context.Context, request CommandRequest) (gat
 
 // sameTree reads the worktree of the item again after the program and refuses a head or a tree that is not the one before it.
 func (e *Engine) sameTree(ctx context.Context, request CommandRequest, dir string, before gatepkg.State) error {
-	_, after, err := e.deps.Gate.State(ctx, request.Project, request.Item)
+	_, after, err := e.stateOf(ctx, request)
 	if err != nil {
 		return err
 	}
@@ -415,9 +455,40 @@ func (e *Engine) sameTree(ctx context.Context, request CommandRequest, dir strin
 	return gatepkg.RequireSame(dir, before, after)
 }
 
+// errOtherCommit is the error of a gate that did not test the commit that its call names in at.
+var errOtherCommit = errors.New("the gate did not test the commit in at")
+
+// tested refuses a head that a gate reports when it is not the commit that the request names.
+func (r CommandRequest) tested(head string) error {
+	if r.At == "" || head == r.At {
+		return nil
+	}
+
+	return fmt.Errorf("%w: at is %s, and the gate reports %s. Run the gate again", errOtherCommit, r.At, head)
+}
+
+// gateOf is the gate of the request: the gate of the item folder, or the gate of the commit that the request names.
+func (e *Engine) gateOf(request CommandRequest) gate { //nolint:ireturn // the gate contract of the engine
+	if request.At == "" {
+		return e.deps.Gate
+	}
+
+	return e.deps.GateAt(request.At)
+}
+
+// stateOf reads the folder that the gate of the request judges, and refuses one at another commit than the request names.
+func (e *Engine) stateOf(ctx context.Context, request CommandRequest) (string, gatepkg.State, error) {
+	dir, state, err := e.gateOf(request).State(ctx, request.Project, request.Item)
+	if err == nil {
+		err = request.tested(state.Head)
+	}
+
+	return dir, state, err
+}
+
 // cleanTree reads the worktree of the item and refuses one with changes that are not committed.
 func (e *Engine) cleanTree(ctx context.Context, request CommandRequest) (string, gatepkg.State, error) {
-	dir, state, err := e.deps.Gate.State(ctx, request.Project, request.Item)
+	dir, state, err := e.stateOf(ctx, request)
 	if err == nil {
 		err = gatepkg.RequireClean(dir, state)
 	}
@@ -481,7 +552,7 @@ func (e *Engine) startProjectGate(ctx context.Context, request CommandRequest, s
 		return start, err
 	}
 
-	start.Job, err = e.deps.Gate.Submit(ctx, request.Project, request.Item, request.BuildHost, request.Base, request.PinBase, start.Key.BaseSHA, slot)
+	start.Job, err = e.gateOf(request).Submit(ctx, request.Project, request.Item, request.BuildHost, request.Base, request.PinBase, start.Key.BaseSHA, slot)
 	start.Required = e.requiredOf(start.Job, request.Project)
 
 	return start, err
@@ -524,7 +595,12 @@ func (e *Engine) awaitGate(ctx context.Context, in ExclusiveInput, job GateJob) 
 	tracked, forget := e.trackJobs(withPlace(ctx, in.Priority))
 	defer forget()
 
-	return e.deps.Gate.Run(tracked, in.Request.Project, in.Request.Item, in.Request.BuildHost, job)
+	gated, err := e.gateOf(in.Request).Run(tracked, in.Request.Project, in.Request.Item, in.Request.BuildHost, job)
+	if err == nil {
+		err = in.Request.tested(gated.Head)
+	}
+
+	return gated, err
 }
 
 // recordPass gives the outputs of a judged project gate. A gate that passed on the tree of its key carries the digest of the key, and a gate with no base also posts the green status.
@@ -570,8 +646,8 @@ func (e *Engine) remakeTree(ctx context.Context, request CommandRequest) error {
 
 // gateKey reads the key of the project gate. A key that cannot be read is an empty key: the gate then runs and reports the same problem.
 func (e *Engine) gateKey(ctx context.Context, request CommandRequest) GateKey {
-	key, err := e.deps.Gate.Key(ctx, request.Project, request.Item, request.BuildHost, request.Base, request.PinBase)
-	if err != nil {
+	key, err := e.gateOf(request).Key(ctx, request.Project, request.Item, request.BuildHost, request.Base, request.PinBase)
+	if err != nil || request.tested(key.Head) != nil {
 		return GateKey{}
 	}
 

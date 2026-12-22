@@ -46,7 +46,7 @@ func TestGateSandbox_TheJobOfAGateProgramMayReadTheItemRepositoryAndTheSourceAnd
 	box, fake, from := programBox(t, "/srv/source")
 	root := t.TempDir()
 
-	out, code := box.RunJob(t.Context(), "p", from, root, []string{"sh", "-c", "true"}, 0)
+	out, code := box.RunJob(t.Context(), "p", from, root, []string{"sh", "-c", "true"}, nil, 0)
 	require.Zero(t, code, out)
 
 	assert.Contains(t, fake.plan.Read, from)
@@ -61,7 +61,7 @@ func TestGateSandbox_AJobWhoseSourceIsAForgeUrlReadsOnlyTheItemRepository(t *tes
 
 	box, fake, from := programBox(t, "https://example.invalid/r.git")
 
-	out, code := box.RunJob(t.Context(), "p", from, t.TempDir(), []string{"true"}, 0)
+	out, code := box.RunJob(t.Context(), "p", from, t.TempDir(), []string{"true"}, nil, 0)
 	require.Zero(t, code, out)
 
 	assert.Contains(t, fake.plan.Read, from)

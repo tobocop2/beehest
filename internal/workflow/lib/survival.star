@@ -14,7 +14,7 @@ NOT_ANCESTOR = 1
 def _git(name, args, allowed):
     """Runs git in the folder of the item and returns its result and a problem. The problem is the text of a failure, or an empty text when the exit code is 0 or in allowed.
     An error of the step is a result with rc -1, so no failure of git ends the run."""
-    out = command(name = name + ".git", run = ["git", "-c", "core.quotePath=false"] + args, failure = "return")
+    out = command(name = name + ".git", run = ["git", "-c", "core.quotePath=false"] + args, failure = "return", at = "")
     if out.rc == 0 or out.rc in allowed:
         return out, ""
 

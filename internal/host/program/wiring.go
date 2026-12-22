@@ -32,6 +32,8 @@ type Wiring struct {
 	// Disk is the disk floor that a program on this machine meets before it starts.
 	Disk    func(ctx context.Context, project string) error
 	Sandbox Sandbox
+	// Checkout makes the checkout of a request that names a commit (see Programs).
+	Checkout func(ctx context.Context, project, item, dir, at string) (string, func(), error)
 	// JobEnv is the whole environment of a command or a program gate that runs as a host job on this machine.
 	JobEnv []string
 	// Host builds the host that the build host of a project names.
@@ -48,6 +50,8 @@ func New(cfg config.Config, wiring Wiring) Programs {
 		Trees:   wiring.Trees,
 		Disk:    wiring.Disk,
 		Sandbox: wiring.Sandbox,
+
+		Checkout: wiring.Checkout,
 
 		Local: LocalRunner(wiring.Repository, gitexec.NewRepositories(wiring.Repos)),
 

@@ -79,8 +79,8 @@ func (foreignPulls) PullAuthor(context.Context, string, string, int) (model.Auth
 	return model.Authored{Number: testPull, Association: model.AssociationContributor}, nil
 }
 
-// fetchThenBuild fetches pull request 41, then runs a command and the gate, which run the code that the fetch checked out.
-const fetchThenBuild = "pr_fetch(pr = 41, name = \"f\")\ncommand(name = \"build\", run = [\"make\"])\ngate(name = \"check\")\n"
+// fetchThenBuild fetches pull request 41, then runs a command in the item folder and the gate at the head of the pull request.
+const fetchThenBuild = "f = pr_fetch(pr = 41, name = \"f\")\ncommand(name = \"build\", run = [\"make\"], at = \"\")\ngate(name = \"check\", at = f.head)\n"
 
 func TestForeignCode_ARunOfAnOwnItemFetchesOnlyAPullRequestOfTheOwner(t *testing.T) {
 	t.Parallel()
@@ -139,6 +139,7 @@ func TestForeignCode_ARunPinnedToTheCredentialFreeHostStillFetches(t *testing.T)
 
 	h, _ := foreignHarness(t, originOf("issue", "CONTRIBUTOR"))
 	h.preflight = foreignPulls{h.preflight}
+	h.forge.fetchHead = "c0ffee"
 
 	require.NoError(t, runInSandbox(t, h, fetchThenBuild))
 
@@ -147,10 +148,35 @@ func TestForeignCode_ARunPinnedToTheCredentialFreeHostStillFetches(t *testing.T)
 	assert.Equal(t, []string{"box"}, slices.Compact(h.gate.gateHosts()), "and so does the gate")
 }
 
+func TestForeignCode_AProgramOfAPinnedRunNeverRunsAtTheFetchedHeadOnThisMachine(t *testing.T) {
+	t.Parallel()
+
+	for name, call := range map[string]string{
+		"a command":      "command(run = [\"make\"], at = f.head)\n",
+		"a program gate": "gate(run = [\"make\"], at = f.head)\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h, _ := foreignHarness(t, originOf("issue", "CONTRIBUTOR"))
+			h.preflight = foreignPulls{h.preflight}
+			h.forge.fetchHead = "c0ffee"
+
+			err := runInSandbox(t, h, "f = pr_fetch(pr = 41)\n"+call)
+
+			require.ErrorContains(t, err, "at cannot be used together with run and host")
+			require.ErrorContains(t, err, "Use gate with at and no run", "the author set no host, so the text names a call that works here")
+			assert.Len(t, h.forge.fetched, 1, "control: the pinned run fetches the pull request")
+			assert.Empty(t, h.commands.ran(), "the program starts nowhere")
+			assert.Empty(t, h.gate.gateHosts())
+		})
+	}
+}
+
 func TestForeignCode_AReplayKeepsTheFetchThatTheFirstRunJudged(t *testing.T) {
 	t.Parallel()
 
-	file := writeFlow(t, bodyFlow("f = pr_fetch(pr = 41, name = \"f\")\nwait(name = \"ask\", question = \"go?\")\ncommand(name = \"seen\", run = [\"seen\", f.head])"))
+	file := writeFlow(t, bodyFlow("f = pr_fetch(pr = 41, name = \"f\")\nwait(name = \"ask\", question = \"go?\")\ncommand(name = \"seen\", run = [\"seen\", f.head], at = \"\")"))
 	h := newHarness(t)
 	h.forge.fetchHead = "c0ffee"
 	reads := newCodeReads(map[string]string{})

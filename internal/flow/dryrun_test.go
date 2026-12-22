@@ -165,7 +165,7 @@ func TestDryRun_APRFetchIsShownAndReturnsTheHeadOfTheDryForgeWithNoFetch(t *test
 
 	var out bytes.Buffer
 
-	body := "def main(item):\n    fetched = pr_fetch(pr = 1, name = \"f\")\n    if fetched.head == \"\":\n        fail(\"the dry run fetched no head\")\n    command(run = [fetched.head], name = \"seen\")\n"
+	body := "def main(item):\n    fetched = pr_fetch(pr = 1, name = \"f\")\n    if fetched.head == \"\":\n        fail(\"the dry run fetched no head\")\n    command(run = [fetched.head], name = \"seen\", at = \"\")\n"
 	require.NoError(t, DryRun(t.Context(), flowModules(), dryFile(t, body), "12", map[string]string{}, &out), out.String())
 
 	assert.Contains(t, out.String(), "pr_fetch:f#1")

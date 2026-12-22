@@ -56,7 +56,7 @@ func requestOf(request flow.CommandRequest) program.Request {
 		Project: request.Project, Item: request.Item, Run: request.Run, Host: request.Host, BuildHost: request.BuildHost,
 		Timeout: request.Timeout, Gate: request.Gate, MaxNewProcesses: request.MaxNewProcesses,
 		SlotClass: request.SlotClass, SlotCount: request.SlotCount, Place: request.Place, Stdin: request.Stdin, Env: request.Env,
-		TreeStart: request.TreeStart, Sandbox: request.Sandbox, EmptyFolder: request.EmptyFolder,
+		TreeStart: request.TreeStart, Sandbox: request.Sandbox, EmptyFolder: request.EmptyFolder, At: request.At,
 	}
 }
 
@@ -85,7 +85,7 @@ func sandboxOf(box gaterun.Sandbox) program.Sandbox {
 // wiringOf is what the programs need of the engine: the worktrees, the disk floor of the lanes, the gate sandbox and the hosts of the adapters.
 func wiringOf(cfg config.Config, trees worktrees, box gaterun.Sandbox, table adapters) program.Wiring {
 	return program.Wiring{
-		Trees: treesOf(trees), Repos: trees.repos, Repository: repositoryOf(cfg.Projects), Disk: trees.disk.check, Sandbox: sandboxOf(box),
+		Trees: treesOf(trees), Repos: trees.repos, Repository: repositoryOf(cfg.Projects), Disk: trees.disk.check, Sandbox: sandboxOf(box), Checkout: box.Checkout,
 		JobEnv: agent.LoginEnv(config.ProcessEnv(), agent.Profile{}, ""), Host: table.host, Log: table.runLog.logger,
 	}
 }
