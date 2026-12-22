@@ -243,13 +243,14 @@ test-cmd-list: liter-llm-native
 	sh scripts/cmd-shards.sh units $(CMD_LIST) $(CMD_PKG)/testdata/e2e > $(CMD_UNITS)
 	sh scripts/flow-shards.sh assign $(CMD_UNITS) /dev/null $(CMD_SHARD_COUNT) > $(CMD_SHARD_FILE)
 
-# A part gets the cores of GO_TEST_PROCS_HEAVY, because its scripts run in parallel up to that number. The last line fails the run when the
-# report of the part does not hold each of its tests and scripts.
+# A part gets the cores of GO_TEST_PROCS_HEAVY, because its scripts run in parallel up to that number. After a run that passes, "check" fails
+# the part when its report does not hold each of its tests and scripts, and "share" shows how near the part is to GO_TEST_TIMEOUT.
 $(CMD_RUN_TARGETS): test-run-cmd-%: test-cmd-list
 	pattern=$$(sh scripts/cmd-shards.sh pattern $(CMD_SHARD_FILE) $*) || exit 1; \
 	GOMAXPROCS=$(GO_TEST_PROCS_HEAVY) $(GOTESTSUM)/junit-cmd-$*.xml --jsonfile $(REPORT_DIR)/json-cmd-$*.json -- $(GO_TEST_FLAGS) -covermode=atomic -coverprofile=coverage-cmd-$*.out -run "$$pattern" $(CMD_PKG) > test-cmd-$*.log 2>&1; \
 	rc=$$?; echo "== test-cmd-$*.log"; cat test-cmd-$*.log; [ $$rc -eq 0 ] || exit $$rc; \
-	sh scripts/cmd-shards.sh check $(CMD_SHARD_FILE) $* $(REPORT_DIR)/junit-cmd-$*.xml
+	sh scripts/cmd-shards.sh check $(CMD_SHARD_FILE) $* $(REPORT_DIR)/junit-cmd-$*.xml || exit 1; \
+	sh scripts/cmd-shards.sh share $(REPORT_DIR)/junit-cmd-$*.xml $* $(GO_TEST_TIMEOUT)
 
 $(FLOW_RUN_TARGETS): test-run-flow-%:
 	[ -s $(FLOW_LIST) ] || { echo "make test: no list of the flow tests in $(FLOW_LIST)" >&2; exit 1; }; \
