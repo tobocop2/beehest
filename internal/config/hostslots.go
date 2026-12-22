@@ -119,8 +119,10 @@ func (c Config) slotProblems() Problems {
 	for _, name := range slices.Sorted(maps.Keys(c.Projects)) {
 		project := c.Projects[name]
 
-		for _, host := range project.HostedClusters() {
-			problems = append(problems, claimSlots(seen, name, host, SlotCaps(project.HostOf(host)))...)
+		for _, host := range project.DeclaredHosts() {
+			if block := project.HostOf(host); block != nil {
+				problems = append(problems, claimSlots(seen, name, host, SlotCaps(block))...)
+			}
 		}
 	}
 

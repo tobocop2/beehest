@@ -73,7 +73,15 @@ project(
     # }},                                 # optional. Also: owner_email, acceptance, base_result, ledger_dir, base_reds, base_reds_file, issue_headings, allow_paths
     build_host = "local",   # "local", or the name of a build host (a SkyPilot cluster, or the ssh alias of a machine or of the head node of a Slurm cluster; a letter, then letters, digits, dots and hyphens, with no trailing dot, no `..` and no `.-`), or a list of names such as ["gpu", "gpu-b"]
     # The first name of a list is the default. A run chooses another with the host argument of host_up. All the clusters share the host block below.
-    # The host argument is required when build_host is a cluster name, and refused when build_host is "local".
+    # The host argument is required when build_host is a cluster name. For "local" it is optional and takes only the five keys below.
+    # host = host(
+    #     disk_floor_gb = 10,      # a job, a gate or an agent step starts here only with this much free disk; required in the block
+    #     disk_wait_minutes = 10,  # a start under the floor waits this many minutes for space, then is refused (default 0: refused at once)
+    #     max_run = "2h",          # the time limit of a host job and of the gate on this machine (default "1h")
+    #     slots = {"mutation": 1}, # at most this many host jobs of a class at once, for a command call with slots = "<class>" (default: no class)
+    #     gate_slots = 1,          # at most this many gates run here at once, over all projects (default 1)
+    # ),
+    # The block of a build host:
     # host = host(
     #     provider = "skypilot",   # the host adapter
     #     idle_minutes = 60,       # the host is deleted after this many idle minutes (default 60)

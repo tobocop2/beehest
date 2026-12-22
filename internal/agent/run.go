@@ -471,10 +471,10 @@ func launchWords(spec Spec, p Profile, runDir string) (Launch, []string, string)
 	return launch, words, cmp.Or(writeFiles(runDir, launch.Files), copyFolders(runDir, launch.Copies))
 }
 
-// commandOf returns the command of the run with the environment env: the words that start the CLI, then the arguments, with the prompt in the place that the
-// launch names. It returns why it cannot, or "".
+// commandOf returns the command of the run with the environment env: the words that start the CLI, then the arguments, with the prompt and its end
+// (Launch.PromptEnd) in the place that the launch names. It returns why it cannot, or "".
 func commandOf(ctx context.Context, spec Spec, launch Launch, runDir string, words, args, env []string) (*exec.Cmd, string) {
-	stdin, args, problem := placePrompt(spec.Prompt, launch.Prompt, runDir, args)
+	stdin, args, problem := placePrompt(spec.Prompt+launch.PromptEnd, launch.Prompt, runDir, args)
 	if problem != "" {
 		return nil, problem
 	}

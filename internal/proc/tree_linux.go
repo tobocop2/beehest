@@ -66,7 +66,7 @@ type Tree struct {
 // scopedCommand returns a command for binary that runs in its own process group, inside a new systemd user scope named unit. A cap of tree above zero sets TasksMax to the cap plus one.
 // The kernel counts the tasks of that control group alone, so other programs of the user do not use the cap. A canceled context stops the scope, which kills every process in it,
 // also one that left the process group with setsid. If the scope cannot start, the call fails and the command does not run: a cap that counts the wrong thing is refused.
-// The runner uses it for a step that sets a cap or asks to reap. An agent run and the enforcers of the sandbox use Scope, and a host job takes no scope.
+// The runner uses it for a step that sets a cap or asks to reap. An agent run and the enforcers of the sandbox use Scope, and a job on another host takes no scope.
 func (h platformHooks) scopedCommand(ctx context.Context, binary string, args []string, dir string, tree Tree, unit string) (*exec.Cmd, error) {
 	if err := h.probe(ctx, tree.MaxNewProcesses > 0); err != nil {
 		return nil, err

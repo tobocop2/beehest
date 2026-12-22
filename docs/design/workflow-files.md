@@ -83,6 +83,7 @@ Three cases are not safe today, and a later change fixes each of them.
 | `write` undo | The undo is a recorded step named `undo:<write step>`. A crash during the undos runs the one that has no record again with the same key. | The undo must be safe when nothing happened (see `undo`). A repeat after the effect depends on the program. |
 | `command` with no `host`, and `gate` with a program on this machine | Runs again. | By design. Put an outside effect in `write`. |
 | `sandbox` | Safe. | The call builds a setting value and changes nothing outside the run. |
+| `command` or program `gate` with a `host` that is this machine | Runs again, after the next start killed the program of the first run. | The process group and the scope of the program are in `agents.pgid` while it runs. Put an outside effect in `write`. |
 | `gate` with a host job, `command` with `host` or `slots`, and the gate of `merge` | Safe. | The host job is its own recorded step (`gate:job`, and `command:job` for a command with a host and a slot class). A crash during the wait finds the job id on record and waits for the same job. A crash between the submit and its record sends the job again with the same key, and the host starts no second job for a key it holds. A command with a host and retries, or in a build with no slot classes, stays one step. |
 | `host_up` | Not safe today. If the crash came after the launch, the repeat finds the host up and reports `started` false, so `host_teardown` does not stop it. | The step cannot tell its own launch from a host that was up already. A later change adds a start mark. |
 | `host_teardown` on SkyPilot | Not safe today. If the crash came after the delete, the repeat cannot read the work root of the deleted cluster and reports `down` false with a reason. | The step reads the host before it checks that the host exists. A later change makes a missing host count as down. |
@@ -1116,7 +1117,7 @@ A `command` step has six settings besides `run`, `timeout`, `host` and `name`: `
 
 The `env` setting of `command` and `write` refuses the name `SSH_AUTH_SOCK` as a key. The check refuses a literal key. The call refuses every other form: a key that the workflow builds, a dict held in a variable and a `**` spread. This refusal is separate from the `env` builtin, which refuses to read the variable.
 
-A `command` can run twice after a crash that cuts the step before its record. Put a program that changes a system outside the run in `write`. A `command` with `host` and a slot class records its host job as its own step, so the resume waits for the same job.
+A `command` can run twice after a crash that cuts the step before its record. Put a program that changes a system outside the run in `write`. A `command` with `host` and a slot class records its host job as its own step, so the resume waits for the same job. When the build host is this machine, the next start kills the program of the first run, and the step runs again.
 
 #### `slots`
 
@@ -1135,7 +1136,7 @@ A `command` can run twice after a crash that cuts the step before its record. Pu
 
 - A step with no `max_new_processes` has no cap. A step with `host` cannot set it.
 - An agent run and a gate command in the sandbox take no cap. On Linux, with `agents.reap_leftovers` true, an agent run also runs in a scope that has no cap, and the scope stops when the run ends.
-- A command step with no cap, on Linux, with `agents.reap_leftovers` true, also runs in a scope that has no cap. The scope stops when the step ends, so no process of the step outlives it. With the setting false, the step keeps the process group kill only. On a host where no scope starts (no systemd user bus), the step also keeps the process group kill, and the log holds one warning for the process. A command step with `host` or `sandbox` takes no scope.
+- A command step with no cap, on Linux, with `agents.reap_leftovers` true, also runs in a scope that has no cap. The scope stops when the step ends, so no process of the step outlives it. With the setting false, the step keeps the process group kill only. On a host where no scope starts (no systemd user bus), the step also keeps the process group kill, and the log holds one warning for the process. A command step in the sandbox, and one that runs on another host, take no scope.
 - A program that starts a process past the cap fails. When it fails and its output shows a failed start (the text "Resource temporarily unavailable", "Cannot fork" or "fork: retry:"), the output ends with a line that names `max_new_processes`.
 - `beehest check workflow` refuses a literal value that is not a whole number in range.
 
@@ -1214,6 +1215,8 @@ The returned struct also holds `stderr`, the second output stream of the program
 #### The environment of the program
 
 The program of a `command` step gets a small environment: the names that an agent run also takes from the caller (the path, home, locale, proxy and certificate variables, and no `SSH_AUTH_SOCK`), then the variables of `env`. No other variable of the caller reaches it. The `env` builtin refuses the name of a secret, so a workflow cannot read a token from the environment of the engine.
+
+A program `gate` with a `host` that is this machine gets the same names as a `command` step, and no other variable. The rest of this section is about a gate with no `host`.
 
 A `gate` step keeps the environment of the process, except `SSH_AUTH_SOCK`. A gate that runs in the sandbox of the project gets no `SSH_AUTH_SOCK`, and the sandbox refuses a `sandbox_read` or `gate_allow_write` path that holds the socket of the engine. A gate that runs with no sandbox keeps the variable, because it runs as the owner and the socket is a file that it can find. That is a limit. A gate on a build host reaches the host over the ssh of the engine, which the step does not see.
 

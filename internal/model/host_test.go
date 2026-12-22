@@ -37,6 +37,32 @@ func TestHostConfig_RunLimitSecondsRoundsAPartOfASecondUp(t *testing.T) {
 	}
 }
 
+func TestProject_LocalBlockIsTheBlockOfThisMachineAndIsNoHostedCluster(t *testing.T) {
+	t.Parallel()
+
+	here, cluster := &model.HostConfig{Local: true}, &model.HostConfig{Provider: "ssh"}
+
+	tests := map[string]struct {
+		project model.Project
+		block   *model.HostConfig
+		hosted  []string
+	}{
+		"no host block":           {project: model.Project{BuildHost: "local"}},
+		"a block here":            {project: model.Project{BuildHost: "local", Host: here}, block: here},
+		"a block of a cluster":    {project: model.Project{BuildHost: "box", Host: cluster}, hosted: []string{"box"}},
+		"a block for each of two": {project: model.Project{BuildHost: "box", BuildHosts: []string{"box", "local"}, ClusterHosts: map[string]*model.HostConfig{"box": cluster, "local": here}}, block: here, hosted: []string{"box"}},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Same(t, tt.block, tt.project.LocalBlock())
+			assert.ElementsMatch(t, tt.hosted, tt.project.HostedClusters())
+		})
+	}
+}
+
 func TestJobState_Terminal(t *testing.T) {
 	t.Parallel()
 

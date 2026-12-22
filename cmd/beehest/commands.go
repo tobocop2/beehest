@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 
+	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/host/program"
@@ -73,10 +74,18 @@ func sandboxOf(box gaterun.Sandbox) program.Sandbox {
 
 			return program.Box{Run: boxed.Run, RunOwn: boxed.RunOwn}
 		},
+		Job: func(project string) program.Box {
+			boxed := box.Asked(project, &model.Sandbox{Network: box.Projects[project].GateNetwork})
+
+			return program.Box{Run: boxed.Run, RunOwn: boxed.RunOwn}
+		},
 	}
 }
 
 // wiringOf is what the programs need of the engine: the worktrees, the disk floor of the lanes, the gate sandbox and the hosts of the adapters.
 func wiringOf(cfg config.Config, trees worktrees, box gaterun.Sandbox, table adapters) program.Wiring {
-	return program.Wiring{Trees: treesOf(trees), Repos: trees.repos, Repository: repositoryOf(cfg.Projects), Disk: trees.disk.check, Sandbox: sandboxOf(box), Host: table.host, Log: table.runLog.logger}
+	return program.Wiring{
+		Trees: treesOf(trees), Repos: trees.repos, Repository: repositoryOf(cfg.Projects), Disk: trees.disk.check, Sandbox: sandboxOf(box),
+		JobEnv: agent.LoginEnv(config.ProcessEnv(), agent.Profile{}, ""), Host: table.host, Log: table.runLog.logger,
+	}
 }

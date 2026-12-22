@@ -312,8 +312,8 @@ A project selects a host with `build_host` and the `host` block.
 
 #### The host block
 
-- The `host` block is required when `build_host` is a cluster name, and refused when it is `"local"`.
-- `host` is one block that every cluster of `build_host` shares, or a dict from a cluster name to its own block, such as `host = {"box": host(...)}`. Each key of the dict must be a cluster that `build_host` lists, and each listed cluster other than `"local"` must have a key. A key `"local"` is refused.
+- The `host` block is required when `build_host` is a cluster name, and optional when it is `"local"` (see [The host block of this machine](#the-host-block-of-this-machine)).
+- `host` is one block that every cluster of `build_host` shares, or a dict from a cluster name to its own block, such as `host = {"box": host(...)}`. Each key of the dict must be a cluster that `build_host` lists, and each listed cluster other than `"local"` must have a key.
 - `provider` is `skypilot`, `ssh` or `slurm`.
 - Each provider declares its own block, and the config reads no key of it. The `skypilot` provider takes the `skypilot` block, `ssh` takes the `ssh` block, and `slurm` takes the `slurm` block.
 - A block of another provider is refused, and the refusal names the block and the provider.
@@ -334,6 +334,36 @@ A project selects a host with `build_host` and the `host` block.
 - `credentials` is optional, and its only value is `"none"`. It is the statement of the owner that the host gets no credential of the owner: no SSH agent, no key, no X display, no Kerberos credential and no secret variable. Declare it for a host that runs code you do not trust. Any other value is refused, and the refusal names `"none"`. The `ssh` and `slurm` providers accept it. The `skypilot` provider refuses it at load, for `check config`, `run`, `join` and `serve`. The `sky launch` command reads the ssh config of the owner by the address of the cluster, so it can forward the agent of the owner, and it copies the cloud credentials of the owner (for GCP, the files under `~/.config/gcloud`) to every cluster. beehest cannot stop either, so it cannot keep the promise for SkyPilot.
 - For a host declared `credentials = "none"`, `beehest check config` runs `ssh -G` for each cluster that `build_host` names, with the ssh options of the link of that host, and connects to nothing. It refuses the host unless `forwardagent` is `no`: a socket path or `$SSH_AUTH_SOCK` forwards the agent too. It refuses the host unless `forwardx11` is `no`, and when `gssapidelegatecredentials` is `yes`, which gives the host the Kerberos credentials of the owner. It also refuses a `sendenv` other than `LANG` and `LC_*`, and a `setenv` whose name marks a secret, by the rule of the `env` builtin. It refuses a host that ssh reaches through another host, with `ProxyJump` or `ProxyCommand`: beehest cannot check what ssh gives that other host, such as the agent. To use a jump host, remove `credentials = "none"` for that host. The refusal names the host and the setting, and never shows the value of a variable. `Up` runs the same check before its first call to the host. This check covers the `ssh` and `slurm` providers.
 - Every ssh call to a host declared `credentials = "none"` also passes `ForwardAgent=no`, `ClearAllForwardings=yes`, `ForwardX11=no`, `ForwardX11Trusted=no`, `ControlMaster=no`, `ControlPath=none` and `GSSAPIDelegateCredentials=no`. `ControlMaster=no` and `ControlPath=none` make each call its own connection: a call that joins a connection opened earlier, for example by `ssh -A`, keeps the agent of that connection whatever its own options say. The check runs `ssh -G` without these options, so it tests the ssh config of the owner. A host without the key runs no `ssh -G`, and its calls are unchanged.
+
+#### The host block of this machine
+
+A project with `build_host = "local"`, or with `"local"` in its list, can hold a `host` block for this machine. The block takes five keys, and each other key is refused by its name, `provider` and `credentials` included.
+
+| Key | Effect on this machine |
+|---|---|
+| `disk_floor_gb` | The floor of free disk. Required in the block. |
+| `disk_wait_minutes` | The wait for space before a start is refused. |
+| `max_run` | The time limit of a host job and of the gate here. The default is `"1h"`, also with no block. |
+| `slots` | The slot classes and their counts. |
+| `gate_slots` | The gates that run here at once, over all projects of the engine. With no block, a gate here takes no slot. |
+
+`target_load`, `max_memory_pressure` and `slot_memory` are refused because the script of a remote job applies them, and it needs `flock` and `/proc`.
+
+#### A host job on this machine
+
+A `command` step or a program `gate` with a `host` runs as a program on this machine when the build host of the run is `"local"`. It is one recorded step, with no submit and no wait.
+
+- The job holds a slot of its class under the key `host:local`. With no block, the class `default` has one slot and any other class is refused. A command with `retries` takes no slot.
+- The job runs in the worktree of the item. When the sandbox of the project is on, the job runs in it, with the read, write and network lists of the gate. A sandbox that cannot start is an error, and the program does not run outside it.
+- The job gets a small environment: the path, home, locale, proxy and certificate variables of the engine, and no `SSH_AUTH_SOCK`. This holds for a gate too, with the sandbox on or off. No other variable of the engine reaches it.
+- A job that reaches `max_run` is an error, as on a remote host. A shorter `timeout` of the call wins.
+- The process group of the job is a row in `agents.pgid` (see the [durable loop](durable-loop.md)). On Linux, with `agents.reap_leftovers` true, a job outside the sandbox also runs in a systemd user scope, and the row names it. After a crash, the next start stops the scope and kills the group before a run resumes, and then the job runs again.
+- A gate that waits for a slot of another host is refused when the project changes to `"local"` before the gate starts. Start a new run of the item.
+
+Two gaps remain:
+
+- A crash between the start of the process and the write of its row leaves a process that no start finds.
+- A child that left the process group with `setsid` lives on when no scope holds it. This holds after a normal end of the job, a time limit, a cancel and a crash. This is the case on macOS. On Linux it is the case for a job in the sandbox, for the project gate, with `agents.reap_leftovers` false, and on a machine with no systemd user manager.
 
 #### Slot classes
 
@@ -418,7 +448,7 @@ The key `build_host` is the one declaration of the hosts of a project: a name, o
 - The gate, its key, each `command` call with a `host`, and `host_teardown` read that record, so a resume uses the same cluster.
 - A resume reads the cluster from the replayed record of `host_up` for every later step.
 - `"local"` is the only name of a project that builds here. `host_up(host = "local")` starts nothing there and records `local`, and a cluster name is refused.
-- A list may hold `"local"` beside a cluster only when `host` is a dict, as in `build_host = ["local", "box"], host = {"box": host(..., credentials = "none")}`. An own run then builds here, and a run that holds a foreign item builds on `box` (see [trust](trust.md)).
+- A list may hold `"local"` beside a cluster only when `host` is a dict, as in `build_host = ["local", "box"], host = {"box": host(..., credentials = "none")}`. The dict can also hold a block for `"local"`. An own run then builds here, and a run that holds a foreign item builds on `box` (see [trust](trust.md)).
 - When each cluster has its own block, no gate is placed: the gate runs on the cluster of its run, and its key holds that cluster alone, so a pass on one cluster stands for no other.
 - If the project file no longer declares the recorded cluster, the gate, the command and `host_teardown` refuse it with an error that lists the declared hosts.
 - A host that `host_up` recorded never changes for the run. Only a run that recorded none has its gates placed.

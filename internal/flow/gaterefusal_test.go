@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/merge"
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 var errNoGateHere = errors.New("the gate does not run on this machine")
@@ -55,6 +56,7 @@ func TestGateRefusal_AProgramGateOnAHostIsNotRefused(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
+	h.facts = func(project string) model.Project { return model.Project{Name: project, BuildHost: "cluster"} }
 	h.refuseGate = func(string, bool) error { return errNoGateHere }
 
 	_, err := walkBody(t, h, "gate(run = [\"true\"], host = \"cluster\", name = \"links\")\n")

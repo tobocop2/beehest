@@ -3,8 +3,10 @@ package opencode
 import (
 	"encoding/json"
 	"path/filepath"
+	"strings"
 
 	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 // Plain returns the launch of a run with no sandbox. The run stays open: the launch only opens each file of in.Write to the file tools, gives the CLI each
@@ -74,6 +76,7 @@ type permission struct {
 
 // inlineConfig returns the launch with the folder of each file of in.Write allowed for the file tools, as a pattern of the folder with a /* tail, each
 // folder of in.Skills copied into the skills folder of the run folder, which the config names, and the file edits and the subagents denied for a run that may not use them.
+// The denial of the edits takes the write tool away too, so the prompt of such a run ends with the shell command that writes each file of in.Write.
 // The launch is unchanged for a run that asks for none of them.
 func inlineConfig(launch agent.Launch, in agent.LaunchInput) agent.Launch {
 	if len(in.Write) == 0 && len(in.Skills) == 0 && in.Edits && in.Subagents {
@@ -92,7 +95,28 @@ func inlineConfig(launch agent.Launch, in agent.LaunchInput) agent.Launch {
 
 	launch.Env[configContent] = string(raw)
 
+	if !in.Edits {
+		launch.PromptEnd = shellWrites(in.Write)
+	}
+
 	return launch
+}
+
+// shellWrites returns the end of the prompt of a run with no write tool: the shell command that writes each file of write, or "" with no file. A model that
+// gets the path alone looks for a file tool, tries the code tool of OpenCode 2.x, which has no file access, and ends with its answer as text.
+// The command is a printf and no here-document: the shell of macOS keeps a here-document in a temporary file, which the sandbox refuses. It is no echo,
+// because some shells change a backslash in the text of an echo.
+func shellWrites(write []string) string {
+	var text strings.Builder
+
+	for _, file := range write {
+		text.WriteString("\n\nThis step has no tool that edits files. Only the shell tool can write the output file. " +
+			"Before you finish, run this command with the shell tool, with your JSON object in place of {}:\n\n" +
+			`printf '%s\n' '{}' > ` + model.ShellQuote(file) + "\n\n" +
+			`Keep the single quotes around the JSON, and write an apostrophe inside it as \u0027.` + "\n")
+	}
+
+	return text.String()
 }
 
 // configOf returns the inline config of a run.

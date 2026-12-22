@@ -74,7 +74,8 @@ func TestSlotsOf_AClassTheHostBlockListsGetsItsCountAndAClassItLeavesOutIsRefuse
 	require.ErrorIs(t, err, model.ErrUndeclaredHost)
 
 	_, err = grant("local", "", "bench")
-	require.ErrorIs(t, err, errNoHost)
+	require.ErrorIs(t, err, errNoSlotClass)
+	require.ErrorContains(t, err, "host local")
 
 	_, err = grant("zzz", "", "bench")
 	require.ErrorIs(t, err, errUnknownProject)

@@ -90,8 +90,8 @@ func TestLoadFolder_HostTableRefusals(t *testing.T) {
 		words string
 	}{
 		{"table_with_local_build", call(goodProject + `, build_host = "local", host = ` + hostCall("")), "p.star:1:"},
-		{"table_with_local_build_names_the_block", call(goodProject + `, build_host = "local", host = ` + hostCall("")), "the `host` block is not allowed when `build_host` is \"local\""},
-		{"table_with_default_build", call(goodProject + ", host = " + hostCall("")), "the `host` block is not allowed when `build_host` is \"local\""},
+		{"table_with_local_build_names_the_key", call(goodProject + `, build_host = "local", host = ` + hostCall("")), "`host.provider` is not allowed for the build host \"local\""},
+		{"table_with_default_build", call(goodProject + ", host = " + hostCall("")), "`host.provider` is not allowed for the build host \"local\""},
 		{"cluster_without_table", call(clusterProject), "p.star:1:8: the `host` block is required when `build_host` is a cluster name"},
 		{"missing_provider", call(clusterProject + ", host = host(disk_floor_gb = 50)"), "host: missing argument for provider"},
 		{"blank_provider", call(clusterProject + `, host = host(provider = " ", disk_floor_gb = 50)`), "`host.provider` must be a non-empty string"},
