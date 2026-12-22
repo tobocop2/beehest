@@ -12,7 +12,7 @@ import (
 )
 
 // The review of the pull request of another account runs the code of a stranger. Its agent gets a sandbox with no network, and the engine posts the review.
-// The agent holds no credential: the post is a step of the engine, and no command runs.
+// The agent of a sandbox has its credential paths denied (TestSandboxPlan_TheEngineListHoldsTheCredentialPaths...), and the post is a step of the engine, so no command runs.
 
 // reviewSandboxLine is the line of review_foreign that gives the review agent its sandbox.
 const reviewSandboxLine = "        sandbox = sandbox(),\n"
@@ -88,7 +88,7 @@ func TestForeignReviewSandbox_TheReviewAgentGetsASandboxWithNoNetworkAndHoldsNoC
 }
 
 // The controls change the review step as a person would, and the test must see each change. A test that stays green under them reads nothing.
-func TestForeignReviewSandbox_AWidenedNetworkOrNoSandboxOnTheReviewStepIsSeen(t *testing.T) {
+func TestForeignReviewSandbox_AChangeToTheSandboxOfTheReviewStepIsSeen(t *testing.T) {
 	t.Parallel()
 
 	t.Run("a widened network list reaches the agent", func(t *testing.T) {
