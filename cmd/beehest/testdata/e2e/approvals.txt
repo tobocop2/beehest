@@ -55,11 +55,11 @@ stdout '\tsignoff\tlee\tlegal\tapprove\t'
 stdout '\tsignoff\tlou\tlegal\tapprove\t'
 stdout '\trefused\toutsider-mal\t'
 stdout '\tclosed\t.*\tapproved\t'
-exec sqlite3 state/local.db 'SELECT state FROM items WHERE id = "req-1"'
+exec sqlite3 state/local.db 'SELECT state FROM items WHERE id = ''req-1'''
 stdout '^closed$'
 
 # Rows after the close do not hide a cut tail: the head from the close pins it.
-exec sqlite3 home/.approval/ledger.db 'DROP TRIGGER events_no_delete; DELETE FROM events WHERE seq >= (SELECT seq FROM events WHERE type = "closed");'
+exec sqlite3 home/.approval/ledger.db 'DROP TRIGGER events_no_delete; DELETE FROM events WHERE seq >= (SELECT seq FROM events WHERE type = ''closed'');'
 ! exec sh ops/scripts/audit.sh req-1
 stderr 'REFUSE'
 ! exec sh -c 'sh ops/scripts/audit.sh req-1 $(git hash-object home/.approval/docs/contract.md) $(jq -r .head home/.approval/certs/req-1.json)'

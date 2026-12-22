@@ -27,9 +27,9 @@ grep -count=9 '^classify ' calls.log
 grep -count=1 '^classify 2026-01-06$' calls.log
 exec sqlite3 pipe/warehouse.db 'SELECT COUNT(*) FROM manifest'
 stdout '^10$'
-exec sqlite3 pipe/warehouse.db 'SELECT rows FROM manifest WHERE day = "2026-01-04"'
+exec sqlite3 pipe/warehouse.db 'SELECT rows FROM manifest WHERE day = ''2026-01-04'''
 stdout '^0$'
-exec sqlite3 pipe/warehouse.db 'SELECT rows FROM manifest WHERE day = "2026-01-06"'
+exec sqlite3 pipe/warehouse.db 'SELECT rows FROM manifest WHERE day = ''2026-01-06'''
 stdout '^5$'
 exec sqlite3 pipe/warehouse.db 'SELECT COUNT(*) FROM labeled'
 stdout '^29$'

@@ -32,7 +32,7 @@ exec sh -c 'sh ops/scripts/audit.sh req-1 - $(jq -r .head home/.approval/certs/r
 stdout '\tclosed\t.*\texpired\t'
 ! stdout '\textended\t'
 ! stdout '\tapproved\t'
-exec sqlite3 state/local.db 'SELECT state FROM items WHERE id = "req-1"'
+exec sqlite3 state/local.db 'SELECT state FROM items WHERE id = ''req-1'''
 stdout '^hold$'
 
 -- body.txt --
