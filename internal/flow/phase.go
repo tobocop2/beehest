@@ -586,8 +586,17 @@ func phaseEnd(in PhaseInput, out PhaseOutput, now time.Time) error {
 	}
 
 	if out.Outcome != agent.OutcomeExited || out.ExitCode != 0 {
-		return fmt.Errorf("the agent step of item %s ended as %s (exit %d): %s. Fix the cause, then run beehest resume %s", in.Item, out.Outcome, out.ExitCode, out.Note, in.Item)
+		return fmt.Errorf("%s of item %s ended as %s (exit %d): %s. Fix the cause, then run beehest resume %s", failedStep(in, out.Outcome), in.Item, out.Outcome, out.ExitCode, out.Note, in.Item)
 	}
 
 	return nil
+}
+
+// failedStep names the step in the error of a phase. A run that a limit ended has the name of its call too, because the limit of one step is what the owner changes.
+func failedStep(in PhaseInput, outcome agent.Outcome) string {
+	if endedByTimeout(outcome) {
+		return "the agent step " + in.Call
+	}
+
+	return "the agent step"
 }

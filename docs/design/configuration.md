@@ -153,6 +153,7 @@ The engine has no round settings. The remediation example keeps its own under th
 | `design_after` | Optional. A whole number from 1 to 100. The default is 2. |
 | `void_reruns`, `void_asks`, `escalate_after` | Optional. A whole number from 0 to 100. The defaults are 2, 3 and 3. |
 | `handoff_percent` | Optional. A whole number from 1 to 85. The default is 80. The share of the context window at which the implement step, its sweep and each fix hand the item to a fresh agent. The window is the setting `agents.context_window_tokens`, which the engine reads and a workflow cannot. A window of 0, and the OpenCode adapter, report no context, so the share never fires. The example also writes the number to the data file of the plan, the implement step, each fix and each review, and their prompts tell the agent to stop at that share of its window. |
+| `agent_idle_minutes` | Optional. A whole number from 1 to 1440. The default is 60. An agent step that writes no output for this many minutes ends, and its item stops with a reason that names the step. A wait inside one tool call writes no output, so keep the number above the longest command that an agent of the project runs in one call. |
 
 The example refuses any other key under `round`.
 
