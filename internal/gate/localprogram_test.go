@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -187,6 +188,28 @@ func TestRun_ALocalGateWithAGateProgramGivesTheJobTheItemFolderAndAFolderThatItR
 
 	assert.Equal(t, item, from)
 	assert.NoDirExists(t, root)
+}
+
+// The engine ends a gate on this machine at max_run, and some versions of macOS have no `timeout` program.
+func TestRun_ALocalGateWithAGateProgramAndAHostBlockRunsItsStepsWithoutTheTimeoutProgram(t *testing.T) {
+	t.Parallel()
+
+	item, request := localItem(t, programCase{files: map[string]string{"tests_new.txt": "x\n"}})
+	request.Project.Host = &model.HostConfig{Local: true, MaxRun: time.Hour}
+
+	var command string
+
+	g := localProgramGate(t, item).WithProgramShell(func(_ context.Context, _, _, job string) (string, int) {
+		command = job
+
+		return "", 0
+	})
+
+	_, err := g.Run(context.Background(), request)
+	require.NoError(t, err)
+
+	assert.Contains(t, command, "sh -c ")
+	assert.NotContains(t, command, "timeout ")
 }
 
 func TestRun_ALocalGateWithAGateProgramThatCannotMakeItsFolderIsAnError(t *testing.T) {

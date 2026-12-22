@@ -151,7 +151,7 @@ func TestCapStop_ARunWhoseClimbToTheRootFailsCannotSumItsTree(t *testing.T) {
 	engine := deepTree(t, newAgentRig(t))
 	failing := &Engine{ctx: &failingRead{Context: engine.ctx, at: 1}}
 
-	_, err := failing.treeSpend(runID("1", 1))
+	_, _, err := failing.treeSpend(runID("1", 1))
 
 	require.ErrorContains(t, err, "the store failed")
 }

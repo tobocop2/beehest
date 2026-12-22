@@ -117,6 +117,7 @@ func TestChecks_PassForTheOnesAnUnconfinedEnforcerCannotBreakAndFailForTheRest(t
 		{"a plan with no network still connects without a sandbox", noNetwork, true},
 		{"a unix socket outside the plan is reached without a sandbox", unixSocket, true},
 		{"a new top-level file is made without a sandbox", wholeFolder, false},
+		{"the start of the command is not noted without a sandbox", noted, true},
 		{"the stdin reaches the command without a sandbox", stdin, false},
 		{"a file that matches a deny pattern is read and written without a sandbox", denyRead, true},
 	}

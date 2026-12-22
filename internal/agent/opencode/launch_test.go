@@ -64,6 +64,43 @@ func TestLaunch_AStepWithNoEditsDeniesThemInTheInlineConfigInEveryMode(t *testin
 	}
 }
 
+func TestLaunch_AStepWithNoEditsGetsTheShellCommandThatWritesItsOutputFileInEveryMode(t *testing.T) {
+	t.Parallel()
+
+	const command = "with your JSON object in place of {}:\n\n" + `printf '%s\n' '{}' > '/state/it'\''s/output.json'` + "\n\n" +
+		`Keep the single quotes around the JSON, and write an apostrophe inside it as \u0027.` + "\n"
+
+	write := []string{"/state/it's/output.json"}
+	cases := map[string]struct {
+		in    agent.LaunchInput
+		shell bool
+	}{
+		"no edits and an output file": {agent.LaunchInput{RunDir: "/run", Write: write}, true},
+		"no edits and no output file": {agent.LaunchInput{RunDir: "/run"}, false},
+		"edits and an output file":    {agent.LaunchInput{RunDir: "/run", Write: write, Edits: true}, false},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			plain := opencode.New().Plain(tc.in)
+			box := opencode.New().Sandbox(agent.SandboxPlan{Work: "/w", Temp: "/tmp/box"}, tc.in)
+
+			assert.Equal(t, plain.PromptEnd, box.PromptEnd, "a sandbox changes nothing in the text")
+
+			if !tc.shell {
+				assert.Empty(t, plain.PromptEnd)
+
+				return
+			}
+
+			assert.Contains(t, plain.PromptEnd, "Only the shell tool can write the output file.")
+			assert.Contains(t, plain.PromptEnd, command, "the path is one word for the shell")
+		})
+	}
+}
+
 func TestLaunch_AStepThatMayStartNoSubagentDeniesTheToolInTheInlineConfigInEveryMode(t *testing.T) {
 	t.Parallel()
 

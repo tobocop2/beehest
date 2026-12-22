@@ -941,11 +941,11 @@ func globWord(glob string) string {
 // literalRun matches a run of glob text with no wildcard.
 var literalRun = regexp.MustCompile(`[^*?\[\]]+`)
 
-// limited puts command under `timeout` with the run limit of the host, when the project has a host block.
+// limited puts command under `timeout` with the run limit of the host, when the project builds on a cluster. The engine itself ends a gate on this machine.
 // The config load refuses a run limit under one second, so a host block always holds a limit that the wrap can write. The wrap writes whole
 // seconds and rounds a part of a second up, so the limit is never shorter than the host asks.
 func limited(project model.Project, command string) string {
-	if project.Host == nil {
+	if project.Host == nil || project.Host.Local {
 		return command
 	}
 

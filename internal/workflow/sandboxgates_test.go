@@ -45,15 +45,17 @@ func TestCheckSandboxedGates_AcceptsAMergeOfAUnionWhichRunsNoGate(t *testing.T) 
 	assert.Empty(t, workflow.FixtureChecker().CheckSandboxedGates(file, "near", refusal, true))
 }
 
-func TestCheckSandboxedGates_AcceptsAProgramGateThatNamesAHost(t *testing.T) {
+func TestCheckSandboxedGates_AProgramGateThatNamesAHostRunsWhereTheProjectGateRuns(t *testing.T) {
 	t.Parallel()
 
 	file := folder(t, map[string]string{"workflow.star": "def main(item):\n    gate(run = [\"true\"], host = \"cluster\", name = \"a\")\n    gate(run = [\"true\"], host = \"\", name = \"b\")\n"}, "workflow.star")
 
-	found := workflow.FixtureChecker().CheckSandboxedGates(file, "near", refusal, true)
+	found := workflow.FixtureChecker().CheckSandboxedGates(file, "far", refusal, false)
 
 	require.Len(t, found, 1)
 	assert.Equal(t, 3, found[0].Line)
+
+	assert.Len(t, workflow.FixtureChecker().CheckSandboxedGates(file, "near", refusal, true), 2, "the host of a project that builds here is this machine")
 }
 
 func TestCheckSandboxedGates_ListsOnlyProgramGatesWhenTheProjectGateRunsOnAHost(t *testing.T) {

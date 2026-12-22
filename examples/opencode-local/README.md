@@ -25,7 +25,7 @@ On the test machine, Ollama served the model with a context of 32768 tokens. The
 
 - `workflow.star` plans, implements, runs the gate, reviews and fixes (up to three passes), pushes the branch and opens a draft pull request.
 - `project.star` is the project file. The items are GitHub issues, and the sandbox is off.
-- `config/runners.star` declares one OpenCode runner named `local`.
+- `config/runners.star` declares one OpenCode runner named `local`, and a price of 0 for the local model.
 - `prompts/` holds the prompt of each agent step.
 
 Every agent call names `runner = "local"`. OpenCode reports no usage, so the pool never picks it. A call with no runner stops with the pool refusal.
@@ -59,6 +59,7 @@ To free the memory, stop `lilbee serve` and run `ollama stop qwen3-coder:30b`.
 Pick a model that can call tools, then change these places together:
 
 - the `MODEL` line of `workflow.star`, as `lilbee/<model id>`
+- the `price` line of `config/runners.star`, with the same value as `MODEL`; copy the file to your config folder again
 - the `Model:` line of this file
 - the `ollama pull` and `ollama run` commands of step 3, and `LILBEE_CHAT_MODEL` in step 4
 - the two model ids and the `limit` in the block of step 5; set `context` to the value that `ollama ps` shows

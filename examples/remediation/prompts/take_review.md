@@ -11,6 +11,10 @@ Write the output `findings` as a JSON list, for example `{"findings":[]}` when t
 - `text`: what is wrong and why. The text stays in the run record.
 - `class`: exactly one of `fix not proven`, `claimed clause not pinned`, `dead code`, `wrong output` or `unpinned sibling`.
 
+**Start the `text` of each finding with `measured` or `by reading`.** `measured` means that you ran it at this head.
+**The product stays general.** A hunk that holds a value, a word list or a rule for one domain is a `P1` finding.
+A test or a document that only uses one domain as its example is not such a hunk.
+
 **When the author hands the branch over with terms, the terms win.** Read the hand-over message of the author before
 you review. If it sets terms (what to leave alone, what to change, what to ask first), follow them over your own plan.
 Report a term you cannot follow, and do not break it.

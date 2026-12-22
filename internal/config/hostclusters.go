@@ -73,7 +73,7 @@ func hostConfigs(buildHost string, project rawProject, registry Adapters) (hostB
 	return hostBlocks{host: clusters[buildHost], clusters: clusters}, err
 }
 
-// clusterHosts checks a dict of host blocks: each key is a cluster that build_host lists, and each listed cluster other than "local" has a key.
+// clusterHosts checks a dict of host blocks: each key is a build host that build_host lists, and each listed build host other than "local" has a key.
 func clusterHosts(project rawProject, registry Adapters) (map[string]*model.HostConfig, error) {
 	clusters := map[string]*model.HostConfig{}
 
@@ -82,7 +82,7 @@ func clusterHosts(project rawProject, registry Adapters) (map[string]*model.Host
 			return nil, err
 		}
 
-		block, err := buildHostConfig(*project.Host.clusters[name], registry)
+		block, err := blockFor(name, *project.Host.clusters[name], registry)
 		if err != nil {
 			return nil, err
 		}
@@ -104,12 +104,8 @@ func missingCluster(project rawProject, clusters map[string]*model.HostConfig) e
 	return nil
 }
 
-// clusterKey refuses a key of the host dict that is "local" or that build_host does not list.
+// clusterKey refuses a key of the host dict that build_host does not list.
 func clusterKey(project rawProject, name string) error {
-	if name == LocalHost {
-		return refuseAt(project.At, "the `host` dict has a block for %q. A build on this machine takes no host block. Remove the entry.", LocalHost)
-	}
-
 	if !slices.Contains(project.BuildHost, name) {
 		return refuseAt(project.At, "the `host` dict has a block for `%s`, which `build_host` does not list. Remove the entry, or add `%s` to `build_host`.", name, name)
 	}

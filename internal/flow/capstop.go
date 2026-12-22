@@ -4,12 +4,15 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
 	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/ledger"
 )
 
 // The scopes of a cap that stops an agent step.
@@ -101,7 +104,7 @@ func (e *Engine) weekCap() capLimit {
 // checkCaps reads the caps and the sums they count for the item run run. A cap of 0 is not read. The run sum reads the records of the run, so a resume keeps it. The tree and week sums read the ledger.
 func (e *Engine) checkCaps(name, run string) (capCheck, error) {
 	for _, c := range e.capsSet() {
-		if stop, err := underCap(name, c.cap, run, c.sum); err != nil || stop != nil {
+		if stop, err := e.underCap(name, c.cap, run, c.sum); err != nil || stop != nil {
 			return capCheck{Stop: stop}, err
 		}
 	}
@@ -109,10 +112,13 @@ func (e *Engine) checkCaps(name, run string) (capCheck, error) {
 	return capCheck{}, nil
 }
 
+// sumOf reads the sum that a cap counts for a run, and the executions of it that hold no cost in the ledger.
+type sumOf func(id string) (agent.Spend, []ledger.Unpriced, error)
+
 // cappedSum is a cap with the sum it counts.
 type cappedSum struct {
 	cap capLimit
-	sum func(id string) (agent.Spend, error)
+	sum sumOf
 }
 
 // capsSet lists the caps that are set, the run cap first.
@@ -135,19 +141,132 @@ func (e *Engine) capsSet() []cappedSum {
 }
 
 // underCap reads the sum of a cap for the run and returns the stop of the step, or nil when the step may start.
-func underCap(name string, c capLimit, id string, sum func(id string) (agent.Spend, error)) (*CapStop, error) {
-	spent, err := sum(id)
+func (e *Engine) underCap(name string, c capLimit, id string, sum sumOf) (*CapStop, error) {
+	spent, unpriced, err := sum(id)
 	if err != nil {
+		return nil, err
+	}
+
+	if spent, err = e.settleFree(spent, unpriced); err != nil {
 		return nil, err
 	}
 
 	return overCap(name, c, spent)
 }
 
-// ownSpend sums the recorded cost of the item run id, the failed runs that a resume kept included.
-func (e *Engine) ownSpend(id string) (agent.Spend, error) {
+// settleFree clears the unknown mark of the sum of a cap when each of its executions with no cost ran a model that the config declares free.
+// It writes nothing, so a declaration that is removed makes the cost unknown again.
+func (e *Engine) settleFree(spent agent.Spend, unpriced []ledger.Unpriced) (agent.Spend, error) {
+	if spent.Unreadable || len(unpriced) == 0 {
+		return spent, nil
+	}
+
+	free, err := e.allFree(unpriced)
+	spent.Unknown = spent.Unknown && !free
+
+	return spent, err
+}
+
+// allFree says whether each of the executions ran a model that the config declares free. The records of a run are read once, however many of its executions are in the list.
+func (e *Engine) allFree(unpriced []ledger.Unpriced) (bool, error) {
+	read := map[string][]dbos.StepInfo{}
+
+	for _, row := range unpriced {
+		records, held := read[row.Run]
+		if !held {
+			var err error
+
+			if records, err = dbos.GetWorkflowSteps(e.store().flow, row.Run, dbos.WithStepsLoadOutput(true)); err != nil {
+				return false, fmt.Errorf("read the steps of %s: %w", row.Run, err)
+			}
+
+			read[row.Run] = records
+		}
+
+		if !e.ranFree(records, row) {
+			return false, nil
+		}
+	}
+
+	return true, nil
+}
+
+// ranFree says whether the records of the run of an execution prove that it ran a free model: the render step of its call ended before the execution started and names one.
+// A render that ran again after the execution can name another model, a render with no end time has no known place in time, and a run whose records are deleted proves nothing.
+func (e *Engine) ranFree(records []dbos.StepInfo, row ledger.Unpriced) bool {
+	render := strings.TrimSuffix(row.Name, ledger.RerunMark) + renderSub
+
+	return slices.ContainsFunc(records, func(record dbos.StepInfo) bool {
+		return record.StepName == render && !record.CompletedAt.IsZero() && !record.CompletedAt.After(row.At) && e.freeModels[textOf(recordedOutputs(record)[recordedModel])]
+	})
+}
+
+// ownSpend sums the recorded cost of the item run id, the failed runs that a resume kept included, and lists the executions with no cost that can clear it.
+// The list is empty when a call with an unknown cost has no execution in the ledger, so a ledger that lost rows cannot clear the cost.
+func (e *Engine) ownSpend(id string) (agent.Spend, []ledger.Unpriced, error) {
 	// The read goes through the context of the engine, not the one of the run: a library call on the context of a run records a step of its own.
-	return runSpend(e.store(), id)
+	lines, err := spendLines(e.store(), id)
+	if err != nil {
+		return agent.Spend{}, nil, err
+	}
+
+	spent := linesSpend(lines)
+	if !spent.Unknown {
+		return spent, nil, nil
+	}
+
+	unpriced, err := e.unpricedOfChain(id)
+	if !eachUnknownHasRow(lines, unpriced) {
+		unpriced = nil
+	}
+
+	return spent, unpriced, err
+}
+
+// eachUnknownHasRow says whether each call with an unknown cost has an execution with no cost in the list.
+func eachUnknownHasRow(lines []StepLine, unpriced []ledger.Unpriced) bool {
+	held := map[string]bool{}
+	for _, row := range unpriced {
+		held[strings.TrimSuffix(row.Name, ledger.RerunMark)] = true
+	}
+
+	return !slices.ContainsFunc(lines, func(line StepLine) bool { return line.Unknown && !held[line.Name] })
+}
+
+// unpricedOfChain lists the executions with no cost of the run and of each run that it was forked from, up to the first run. A fork copies the records of its origin, and no row of the ledger.
+// The walk ends at a run that the store does not hold. Its executions have no records to prove a model, and the calls copied from it have no execution here, so the unknown cost stays.
+func (e *Engine) unpricedOfChain(id string) ([]ledger.Unpriced, error) {
+	var all []ledger.Unpriced
+
+	for run := id; run != ""; {
+		origin, err := e.originOf(run)
+		if err != nil {
+			return nil, err
+		}
+
+		unpriced, err := e.ledger.UnpricedOfRun(e.ctx, run)
+		if err != nil {
+			return nil, err
+		}
+
+		all, run = append(all, unpriced...), origin
+	}
+
+	return all, nil
+}
+
+// originOf returns the run that the run was forked from, or "" when it is no fork or the store does not hold it.
+func (e *Engine) originOf(run string) (string, error) {
+	rows, err := e.store().List(dbos.WithFilterWorkflowIDs(run))
+	if err != nil {
+		return "", fmt.Errorf("read the run %s: %w", run, err)
+	}
+
+	if len(rows) == 0 {
+		return "", nil
+	}
+
+	return rows[0].ForkedFrom, nil
 }
 
 // overCap is the stop of an agent step that may not start under a cap, or nil when it may. A sum that holds an unknown cost fails the step instead:
@@ -160,7 +279,8 @@ func overCap(name string, c capLimit, spent agent.Spend) (*CapStop, error) {
 	case spent.Unknown:
 		return nil, fmt.Errorf("the agent step %s does not start: the cap for %s is $%s, but the cost is unknown for an earlier agent step "+
 			"(its model has no price), so the cap cannot be checked. "+
-			"Add a price for the model, or set %s (or %s) to 0 for no cap", name, c.subject, dollars(c.limit), c.key, c.env)
+			"Declare the price of the model with price() in runners.star and restart beehest, or set %s (or %s) to 0 for no cap. "+
+			"A price of 0 also covers earlier steps of that model; any other price covers steps that start after the restart", name, c.subject, dollars(c.limit), c.key, c.env)
 	case spent.Cost < c.limit:
 		return nil, nil //nolint:nilnil // no stop is the answer: the step may start
 	}
@@ -171,16 +291,16 @@ func overCap(name string, c capLimit, spent agent.Spend) (*CapStop, error) {
 }
 
 // treeSpend sums the cost of every agent execution of the item tree of the run id. It reads the ledger, which the retention of the runs never touches.
-func (e *Engine) treeSpend(id string) (agent.Spend, error) {
+func (e *Engine) treeSpend(id string) (agent.Spend, []ledger.Unpriced, error) {
 	// The reads go through the context of the engine, not the one of the run: a library call on the context of a run records a step of its own.
 	root, err := rootRun(e.store(), id)
 	if err != nil {
-		return agent.Spend{}, err
+		return agent.Spend{}, nil, err
 	}
 
 	sum, err := e.ledger.TreeSpend(e.ctx, root)
 
-	return ledgerSpend(sum), err
+	return ledgerSpend(sum), sum.Unpriced, err
 }
 
 // treeRoot is the root run of the item tree of the run of ctx.
@@ -240,14 +360,14 @@ func walkBelow(ctx storeView, id string, load dbos.GetWorkflowStepsOption, fold 
 	return nil
 }
 
-// runSpend sums the cost that the step records and the failed runs of one run hold, as the view of the steps reads it.
-func runSpend(ctx storeView, id string) (agent.Spend, error) {
+// spendLines returns the lines of a run, with the cost that its step records and its failed runs hold, as the view of the steps reads it.
+func spendLines(ctx storeView, id string) ([]StepLine, error) {
 	records, err := dbos.GetWorkflowSteps(ctx.flow, id, dbos.WithStepsLoadOutput(true))
 	if err != nil {
-		return agent.Spend{}, fmt.Errorf("read the steps of %s: %w", id, err)
+		return nil, fmt.Errorf("read the steps of %s: %w", id, err)
 	}
 
-	return recordsSpend(ctx, id, records)
+	return runLines(ctx, id, records, "", false, time.Time{})
 }
 
 // recordsSpend sums the cost of the step records of a run and of the failed runs that the run holds.
@@ -257,13 +377,18 @@ func recordsSpend(ctx storeView, id string, records []dbos.StepInfo) (agent.Spen
 		return agent.Spend{}, err
 	}
 
+	return linesSpend(lines), nil
+}
+
+// linesSpend sums the cost of the lines.
+func linesSpend(lines []StepLine) agent.Spend {
 	var spent agent.Spend
 
 	for _, line := range lines {
 		spent = spent.Plus(line.Spend)
 	}
 
-	return spent, nil
+	return spent
 }
 
 // weekWindow is the span that the week cap counts back from the time of the check.
@@ -271,10 +396,10 @@ const weekWindow = 7 * 24 * time.Hour
 
 // weekSpend sums the cost of every agent execution that started inside the last week, for all items. It reads the ledger, which the retention of the runs never touches.
 // The run id is not read: the week cap is one sum for all items.
-func (e *Engine) weekSpend(string) (agent.Spend, error) {
+func (e *Engine) weekSpend(string) (agent.Spend, []ledger.Unpriced, error) {
 	sum, err := e.ledger.SpendSince(e.ctx, e.deps.Clock.wall().Add(-weekWindow))
 
-	return ledgerSpend(sum), err
+	return ledgerSpend(sum), sum.Unpriced, err
 }
 
 // itemRuns lists the item runs that match the filters. With no filter it lists every item run of the store.

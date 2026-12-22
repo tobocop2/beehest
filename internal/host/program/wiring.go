@@ -32,6 +32,8 @@ type Wiring struct {
 	// Disk is the disk floor that a program on this machine meets before it starts.
 	Disk    func(ctx context.Context, project string) error
 	Sandbox Sandbox
+	// JobEnv is the whole environment of a command or a program gate that runs as a host job on this machine.
+	JobEnv []string
 	// Host builds the host that the build host of a project names.
 	Host func(project model.Project) (host.Host, error)
 	// Scope starts a test scope on first use of a command step when agents.reap_leftovers is on. Nil means the probe of the proc package.
@@ -56,6 +58,9 @@ func New(cfg config.Config, wiring Wiring) Programs {
 		},
 
 		Declared: func(project, cluster string) (string, error) { return DeclaredHostOf(cfg, project, cluster) },
+
+		Here:   func(project, cluster string) (time.Duration, bool, error) { return HereOf(cfg, project, cluster) },
+		JobEnv: wiring.JobEnv,
 	}
 }
 
@@ -95,7 +100,7 @@ func LocalRunner(repository func(project string) bool, found gitexec.Repositorie
 			return worktree.GitOf(repository, project, found).Runner(dir, timeout)
 		}
 
-		return proc.ExecRunner{Binary: binary, Dir: dir, Timeout: timeout}
+		return proc.ExecRunner{Binary: binary, Dir: dir, Timeout: timeout, Job: true}
 	}
 }
 
@@ -128,11 +133,22 @@ func OnCluster(project model.Project, cluster string) (model.Project, error) {
 	}
 
 	on := project.On(chosen)
-	if on.Host == nil {
+	if on.Host == nil || on.Host.Local {
 		return model.Project{}, ErrNoHost
 	}
 
 	return on, nil
+}
+
+// HereOf says whether the cluster that a run chose for the project is this machine, and gives the time that a host job may run here.
+// A cluster that the project does not declare is refused.
+func HereOf(cfg config.Config, project, cluster string) (limit time.Duration, here bool, err error) {
+	chosen, err := DeclaredHostOf(cfg, project, cluster)
+	if err != nil || chosen != config.LocalHost {
+		return 0, false, err
+	}
+
+	return cfg.Projects[project].LocalMaxRun(), true, nil
 }
 
 // NoneHostsOf checks that a project declares a cluster whose host block is credentials = "none" and that the clusters of the project pass the credential check.

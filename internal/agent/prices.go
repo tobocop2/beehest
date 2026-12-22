@@ -5,6 +5,9 @@ import (
 	_ "embed" // the price table is a data file in this folder
 	"encoding/json"
 	"fmt"
+	"maps"
+
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 // tokensPerPrice is the number of tokens that a price in the table covers.
@@ -15,17 +18,9 @@ const tokensPerPrice = 1_000_000
 //go:embed prices.json
 var priceData []byte
 
-// Price is the dollars for one million tokens of one model. CachedInput is the price of an input token that the provider served from its cache;
-// 0 means the table has no separate price, and the estimate then charges the input price for those tokens.
-type Price struct {
-	Input       float64 `json:"input"`
-	CachedInput float64 `json:"cached_input"`
-	Output      float64 `json:"output"`
-}
-
 // Prices maps a model name to its price. It estimates the cost of a run of a CLI that reports tokens and no dollars.
 type Prices struct {
-	Models map[string]Price `json:"models"`
+	Models map[string]model.Price `json:"models"`
 }
 
 // ParsePrices reads a price table. It refuses an unknown field, a negative price and a row with no output price, so a typo never turns into a wrong estimate.
@@ -55,17 +50,26 @@ func DefaultPrices() Prices {
 	return prices
 }
 
+// With returns the table with the declared rows on top of its own.
+func (p Prices) With(declared map[string]model.Price) Prices {
+	models := map[string]model.Price{}
+	maps.Copy(models, p.Models)
+	maps.Copy(models, declared)
+
+	return Prices{Models: models}
+}
+
 // Has says whether the table holds a price for the model.
-func (p Prices) Has(model string) bool {
-	_, known := p.Models[model]
+func (p Prices) Has(name string) bool {
+	_, known := p.Models[name]
 
 	return known
 }
 
 // Estimate returns the dollars that the tokens cost for the model, and false when it has no price for the model or the run used no tokens.
 // The estimate never guesses: an unknown model gives no number.
-func (p Prices) Estimate(model string, tokens Tokens) (float64, bool) {
-	price, known := p.Models[model]
+func (p Prices) Estimate(name string, tokens Tokens) (float64, bool) {
+	price, known := p.Models[name]
 	if !known || tokens == (Tokens{}) {
 		return 0, false
 	}

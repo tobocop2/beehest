@@ -20,6 +20,9 @@ Choose one value. These three words judge a whole mechanism.
 - `replace`: a tool or a simpler design does the job. Name it in the reason. The loop ends and a person decides.
 - `delete`: nothing needs the mechanism. The loop ends and a person decides.
 
+**A public text holds no text of a private document.**
+**The product stays general.** Name two unrelated domains that the mechanism serves, with one acceptance row for each. When you cannot, say so in the reason.
+
 ## The item
 
 {{ .item.id }}: {{ .item.title }}

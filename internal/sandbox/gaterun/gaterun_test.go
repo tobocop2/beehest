@@ -211,6 +211,33 @@ func TestSandbox_RunOwnLetsTheCommandWriteTheFolderThatBeehestMadeForIt(t *testi
 	assert.Contains(t, rec.plan.Write, dir)
 }
 
+// The folder that beehest makes for a command is no clone and no worktree, and the git of a project with a repository refuses every other folder.
+func TestSandbox_RunOwnRunsForAProjectWithARepositoryAndProtectsTheClones(t *testing.T) {
+	t.Parallel()
+
+	rec := &recorder{}
+	box := boxOver(t, rec)
+	box.Policy.RepositoryOf = func(map[string]config.Project) func(string) bool { return func(string) bool { return true } }
+	box.Policy.ClosedPaths = worktree.ClosedPaths
+
+	var protected []string
+
+	box.Policy.WritablePaths = func(_ []string, _, _ string, closed []string) ([]string, string) {
+		protected = closed
+
+		return nil, ""
+	}
+
+	dir := t.TempDir()
+
+	out, code := box.RunOwn(t.Context(), "p", dir, []string{"true"}, nil, 0)
+
+	require.Zero(t, code, out)
+	assert.True(t, rec.ran)
+	assert.Contains(t, rec.plan.Write, dir)
+	assert.Contains(t, protected, box.Clones.Repos, "no gate_allow_write path may reach a clone")
+}
+
 func TestSandbox_RunGateAsksTheCarryForTheTestReportOfTheProjectAndRunAsksForNone(t *testing.T) {
 	t.Parallel()
 
