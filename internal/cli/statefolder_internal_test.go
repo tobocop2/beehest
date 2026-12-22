@@ -11,6 +11,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/check/shell"
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -273,8 +274,8 @@ func TestWorkingFolder_AFolderUnderAParentThatCannotBeSearchedIsTaken(t *testing
 	parent := filepath.Join(t.TempDir(), "closed")
 	work := filepath.Join(parent, "work")
 	require.NoError(t, os.MkdirAll(work, 0o700))
-	require.NoError(t, os.Chmod(parent, 0))
-	t.Cleanup(func() { assert.NoError(t, os.Chmod(parent, 0o700)) }) //nolint:gosec // a folder needs the search bit to be removed
+	require.NoError(t, exectest.ChmodFolder(parent, 0))
+	t.Cleanup(func() { assert.NoError(t, exectest.ChmodFolder(parent, 0o700)) })
 
 	got, err := workingFolder(func() (string, error) { return work, nil })
 
