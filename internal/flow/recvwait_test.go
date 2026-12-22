@@ -1,6 +1,8 @@
 package flow
 
 import (
+	"encoding/json"
+	"sync"
 	"testing"
 	"time"
 
@@ -13,11 +15,11 @@ func TestStatus_ARunInRecvShowsTheTopicAndTheDeadlineOfTheWait(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
-	h.flowIs(t, "def main(item):\n    recv(\"findings\", timeout = \"8s\", name = \"findings\")\n")
+	clock := holdClock(h)
+	h.flowIs(t, "def main(item):\n    recv(\"findings\", timeout = \"1h\", name = \"findings\")\n")
 	engine := h.engine(t)
 	client := h.client(t, testVersion)
 
-	before := time.Now()
 	done := runInBackground(engine, testItem)
 	read := newStatusRead(client)
 
@@ -30,7 +32,7 @@ func TestStatus_ARunInRecvShowsTheTopicAndTheDeadlineOfTheWait(t *testing.T) {
 	info := onlyRun(t, client)
 	assert.Equal(t, "findings", info.Receiving)
 	assert.Equal(t, "recv:findings#1", info.Now, "the open step is the recv call, not the record of its deadline")
-	assert.WithinDuration(t, before.Add(8*time.Second), info.Deadline, 3*time.Second)
+	assert.WithinDuration(t, clock.began.Add(time.Hour), info.Deadline, time.Millisecond)
 	assert.Contains(t, info.Notes(), "waits for a message on topic findings until "+info.Deadline.Format(time.RFC3339))
 	assert.Empty(t, info.Question, "a wait for a message asks the owner nothing")
 	assert.False(t, info.Sleeping)
@@ -40,10 +42,12 @@ func TestStatus_ARunInRecvShowsTheTopicAndTheDeadlineOfTheWait(t *testing.T) {
 	assert.Equal(t, "findings", view.Receiving, "the view of the steps of the run shows the wait too")
 	assert.Equal(t, info.Deadline, view.Deadline)
 
+	_, err = client.Send(testItem, Outgoing{Topic: "findings", Value: json.RawMessage(`1`)})
+	require.NoError(t, err)
 	require.NoError(t, receive(t, done).err)
 
 	after := onlyRun(t, client)
-	assert.Empty(t, after.Receiving, "a run that got its timeout waits for nothing")
+	assert.Empty(t, after.Receiving, "a run that got its message waits for nothing")
 	assert.True(t, after.Deadline.IsZero())
 }
 
@@ -118,7 +122,7 @@ func TestStatus_ARecvWhoseNameDiffersFromItsTopicShowsTheTopicAndTheName(t *test
 	t.Parallel()
 
 	h := newHarness(t)
-	h.flowIs(t, "def main(item):\n    recv(\"findings\", timeout = \"8s\", name = \"await\")\n")
+	h.flowIs(t, "def main(item):\n    recv(\"findings\", timeout = \"1h\", name = \"await\")\n")
 	engine := h.engine(t)
 	client := h.client(t, testVersion)
 
@@ -131,6 +135,8 @@ func TestStatus_ARecvWhoseNameDiffersFromItsTopicShowsTheTopicAndTheName(t *test
 	assert.Equal(t, "findings", view.Receiving, "the topic comes from the record, not from the name of the call")
 	assert.Contains(t, view.Notes(), "waits for a message on topic findings until "+view.Deadline.Format(time.RFC3339))
 
+	_, err = client.Send(testItem, Outgoing{Topic: "findings", Value: json.RawMessage(`1`)})
+	require.NoError(t, err)
 	require.NoError(t, receive(t, done).err)
 }
 
@@ -138,7 +144,7 @@ func TestStatus_AFirstOfThatWaitsNamesItsCallAsTheStepThatRuns(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
-	h.flowIs(t, "def main(item):\n    first_of(topics = [\"go\"], timeout = \"8s\", name = \"one\")\n")
+	h.flowIs(t, "def main(item):\n    first_of(topics = [\"go\"], timeout = \"1h\", name = \"one\")\n")
 	engine := h.engine(t)
 	client := h.client(t, testVersion)
 
@@ -150,6 +156,8 @@ func TestStatus_AFirstOfThatWaitsNamesItsCallAsTheStepThatRuns(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, view.Receiving, "a first_of shows no topic: only a recv call does")
 
+	_, err = client.Send(testItem, Outgoing{Topic: "go", Value: json.RawMessage(`1`)})
+	require.NoError(t, err)
 	require.NoError(t, receive(t, done).err)
 }
 
@@ -157,15 +165,16 @@ func TestStatus_AGatherWithATimeoutNamesItsCallAsTheStepThatRuns(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
-	release := holdItems(h, "21")
+	held := holdItems(h, "21")
+	release := sync.OnceFunc(func() { close(held) })
 
-	defer close(release)
+	defer release()
 
 	h.flowIs(t, `def worker(item):
     command(name = "w", run = ["w"])
 
 def main(item):
-    gather(spawn(items = ["21"], entry = "worker", name = "fan"), timeout = "8s", name = "fan")
+    gather(spawn(items = ["21"], entry = "worker", name = "fan"), timeout = "1h", name = "fan")
 `)
 	engine := h.engine(t)
 	client := h.client(t, testVersion)
@@ -174,6 +183,7 @@ def main(item):
 
 	stepNowIs(t, client, "gather:fan#1")
 
+	release()
 	require.NoError(t, receive(t, done).err)
 }
 
@@ -181,7 +191,7 @@ func TestStatus_ARunOfTheCoreModuleBeforeTheTopicIsStrandedOnItsOwnBuild(t *test
 	t.Parallel()
 
 	h := newHarness(t)
-	h.flowIs(t, "def main(item):\n    recv(\"findings\", timeout = \"8s\", name = \"await\")\n")
+	h.flowIs(t, "def main(item):\n    recv(\"findings\", timeout = \"1h\", name = \"await\")\n")
 	engine := h.engine(t)
 	client := h.client(t, testVersion)
 
@@ -198,5 +208,7 @@ func TestStatus_ARunOfTheCoreModuleBeforeTheTopicIsStrandedOnItsOwnBuild(t *test
 	assert.True(t, infos[0].Stranded, "a build of the module before the topic does not own the run")
 	assert.True(t, infos[0].OlderSteps, "the run has the build version of the client and an older step format")
 
+	_, err = client.Send(testItem, Outgoing{Topic: "findings", Value: json.RawMessage(`1`)})
+	require.NoError(t, err)
 	require.NoError(t, receive(t, done).err)
 }
