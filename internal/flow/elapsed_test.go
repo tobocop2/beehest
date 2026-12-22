@@ -27,8 +27,8 @@ type readClass string
 const (
 	// classHang is a bound on a hang: it is at least 20 s, and a passing test never waits for it.
 	classHang readClass = "HANG"
-	// classLower is a lower bound on a wait that a Go timer measures: a slow host only makes the wait longer.
-	// A deadline on the wall clock is not one: compare wall readings, because the monotonic clock stops while the host sleeps.
+	// classLower is a lower bound that a slow or sleeping host cannot break: a wait that a Go timer measures, or a comparison of wall readings.
+	// A deadline that the store holds is on the wall clock: compare wall readings, because the monotonic clock stops while the host sleeps.
 	classLower readClass = "LOWER"
 	// classAbsence is a window in which something must not happen: a slow host only makes the window show less, so load cannot fail the test.
 	classAbsence readClass = "ABSENCE"
@@ -84,9 +84,9 @@ func reviewedElapsedReads() []reviewedRead {
 		{elapsedRead{"requeue_test.go", "requeueRound.finish", "Before"}, 1, classHang, "requeueHang, 2 minutes"},
 		{elapsedRead{"requeue_test.go", "TestRound_TheDeadlineOfTheGatherWaitIsTheRequeueMinutesAfterTheStart", "Sub"}, 1, classFake, "the exact value of the fake clock"},
 		{elapsedRead{"retry_test.go", "TestCommandRetries_TheWaitDoublesPastFiveSeconds", "Sub"}, 1, classLower, "the third wait is at least 5.5 s"},
-		{elapsedRead{"retry_test.go", "TestCommandRetries_ACrashDuringTheWaitResumesTheWaitAndRunsTheNextTryOnce", "Sub"}, 1, classLower, "the resume waits at least the time left"},
+		{elapsedRead{"retry_test.go", "TestCommandRetries_ACrashDuringTheWaitResumesTheWaitAndRunsTheNextTryOnce", "Sub"}, 1, classLower, "the resume waits at least the time left, by readings of the wall clock"},
 		{elapsedRead{"sleepstep_test.go", "TestSleep_ReturnsAfterTheDurationWithTheSecondsSlept", "time.Since"}, 1, classLower, "the run slept at least the duration"},
-		{elapsedRead{"sleepstep_test.go", "TestSleep_AResumeSleepsOnlyTheTimeLeft", "time.Since"}, 1, classLower, "the run does not wake before its recorded time"},
+		{elapsedRead{"sleepstep_test.go", "TestSleep_AResumeSleepsOnlyTheTimeLeft", "Sub"}, 1, classLower, "the run does not wake before its recorded time, by readings of the wall clock"},
 		{elapsedRead{"stream_acceptance_test.go", "TestAcceptance853_ACursorOfTheLastCallGivesNothingNewAndDoesNotWaitForAnEndedChild", "time.Since"}, 1, classHang, "soonBound, 20 s"},
 		{elapsedRead{"swarm_test.go", "waitUntil", "Before"}, 1, classHang, "eventTimeout, 3 minutes"},
 		{elapsedRead{"swarmcancel_test.go", "TestGatherDeadline_ARecoveredGatherKeepsTheDeadlineThatItRecordedFirst", "time.Since"}, 1, classFake, "builds a fake clock reading"},
