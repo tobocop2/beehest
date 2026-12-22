@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,7 +11,7 @@ import (
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/flow"
-	"github.com/tobocop2/beehest/internal/forge"
+	forgegithub "github.com/tobocop2/beehest/internal/forge/github"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/reach"
 )
@@ -20,9 +19,9 @@ import (
 // These tests post a review through the entry that the engine calls (pulls.Review) and the real GitHub forge, with a stand-in for gh that records the credential of each call.
 
 const (
-	ownerLoginToken     = "owner-token-value"
-	ownerLoginDir = "/owner/gh"
-	roleConfigDir  = "/role/gh"
+	ownerLoginToken = "owner-token-value" //nolint:gosec // a fake value for a stand-in gh
+	ownerLoginDir   = "/owner/gh"
+	roleConfigDir   = "/role/gh"
 )
 
 // reviewPullJSON is what the stand-in answers to the read of the pull request: open, at reviewedHead.
@@ -59,14 +58,7 @@ func standInGh(t *testing.T) (ghLog, string) {
 func (g ghLog) calls(t *testing.T) []string {
 	t.Helper()
 
-	text, err := os.ReadFile(g.path) //nolint:gosec // the file the stand-in for gh wrote in the folder of this test
-	if os.IsNotExist(err) {
-		return nil
-	}
-
-	require.NoError(t, err)
-
-	return strings.Split(strings.TrimSpace(string(text)), "\n")
+	return ghCalls(t, g.path)
 }
 
 // posts returns the calls that post a review.
@@ -84,26 +76,30 @@ func (g ghLog) posts(t *testing.T) []string {
 	return posts
 }
 
-// reviewThroughGitHub posts a review on the pull request 5 of the project p, as the engine does: pulls.Review over the forge that newGithubForge builds from the writers.
-func reviewThroughGitHub(t *testing.T, roles *writers, project model.Project) error {
+// reviewThroughGitHub posts a review on the pull request 5 of the project as the engine does: the pulls value of newLife over the adapter table of the engine, whose forge
+// entry and writers the engine builds, with the writers table of the test in the place of the one that the start loads.
+func reviewThroughGitHub(t *testing.T, byProject map[string]writerRole, env map[string]string, project model.Project) error {
 	t.Helper()
 
-	reviews := pulls{
-		projects: map[string]config.Project{project.Name: {Project: project}},
-		forge:    func(found model.Project) (forge.Forge, error) { return newGithubForge(roles, found) },
-	}
+	table := newAdapters(nil, nil, nil)
+	table.writers.byProject = byProject
+	table.writers.env = env
 
-	_, err := reviews.Review(t.Context(), project.Name, "item", 5, flow.ReviewRequest{Head: reviewedHead, Event: model.ReviewEventComment, Key: "run:rv", Text: "the review"})
+	project.Forge = forgegithub.Name
+	life := newLife(config.Config{Projects: map[string]config.Project{project.Name: {Project: project}}}, table, worktrees{})
+
+	_, err := life.Review(t.Context(), project.Name, "item", 5, flow.ReviewRequest{Head: reviewedHead, Event: model.ReviewEventComment, Key: "run:rv", Text: "the review"})
 
 	return err
 }
 
-func TestReviewCredential_AProjectWithAWriterPostsTheReviewWithTheTokenOfTheWriterAndNeverTheLoginOfTheOwner(t *testing.T) {
+func TestReviewCredential_AProjectWithAWriterPostsTheReviewWithTheTokenOfTheWriterAndNeverTheLoginOfTheOwner(t *testing.T) { //nolint:paralleltest // t.Setenv changes the PATH and the login of the owner for the process
 	record, path := standInGh(t)
-	roles := &writers{byProject: map[string]writerRole{"p": {token: writerToken, configDir: roleConfigDir}}, env: map[string]string{"PATH": path, "HOME": "/owner"}}
+	byProject := map[string]writerRole{"p": {token: writerToken, configDir: roleConfigDir}}
+	env := map[string]string{"PATH": path, "HOME": "/owner"}
 	project := model.Project{Name: "p", Repo: "o/r", Credentials: map[model.Role]model.Credential{model.RoleWriter: {}}}
 
-	require.NoError(t, reviewThroughGitHub(t, roles, project))
+	require.NoError(t, reviewThroughGitHub(t, byProject, env, project))
 
 	posts := record.posts(t)
 	require.Len(t, posts, 1, "one review is posted")
@@ -115,12 +111,12 @@ func TestReviewCredential_AProjectWithAWriterPostsTheReviewWithTheTokenOfTheWrit
 	}
 }
 
-func TestReviewCredential_AProjectWithNoWriterPostsTheReviewAsTheOwner(t *testing.T) {
+func TestReviewCredential_AProjectWithNoWriterPostsTheReviewAsTheOwner(t *testing.T) { //nolint:paralleltest // t.Setenv changes the PATH and the login of the owner for the process
 	record, _ := standInGh(t)
-	roles := &writers{env: map[string]string{"HOME": "/owner"}}
+	env := map[string]string{"HOME": "/owner"}
 	project := model.Project{Name: "p", Repo: "o/r"}
 
-	require.NoError(t, reviewThroughGitHub(t, roles, project))
+	require.NoError(t, reviewThroughGitHub(t, nil, env, project))
 
 	posts := record.posts(t)
 	require.Len(t, posts, 1, "one review is posted")
@@ -128,11 +124,11 @@ func TestReviewCredential_AProjectWithNoWriterPostsTheReviewAsTheOwner(t *testin
 	assert.NotContains(t, strings.Join(record.calls(t), "\n"), writerToken, "no writer token exists for the project")
 }
 
-func TestReviewCredential_AWriterThatWasNotLoadedPostsNothingAndRunsNoCall(t *testing.T) {
+func TestReviewCredential_AWriterThatWasNotLoadedPostsNothingAndRunsNoCall(t *testing.T) { //nolint:paralleltest // t.Setenv changes the PATH and the login of the owner for the process
 	record, _ := standInGh(t)
 	project := model.Project{Name: "p", Repo: "o/r", Credentials: map[model.Role]model.Credential{model.RoleWriter: {}}}
 
-	err := reviewThroughGitHub(t, &writers{}, project)
+	err := reviewThroughGitHub(t, nil, nil, project)
 
 	require.ErrorIs(t, err, reach.ErrNotLoaded)
 	assert.Empty(t, record.calls(t), "gh never ran, so the review did not fall back to the login of the owner")
