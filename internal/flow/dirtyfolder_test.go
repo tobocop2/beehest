@@ -443,21 +443,23 @@ func TestDirtyFolder_AGateOfADirtyFolderIsRefusedBeforeAnyQueueAndAResumeRunsItA
 			leave(t, dir)
 
 			engine := launchHostEngine(t, h, gated)
-			_, err := engine.RunFile(testItem, testProject, verdictFlow(t, ""), modeOff())
+			_, refusal := engine.RunFile(testItem, testProject, verdictFlow(t, ""), modeOff())
+			require.ErrorIs(t, refusal, gatepkg.ErrTreeChanged)
 
-			require.ErrorIs(t, err, gatepkg.ErrTreeChanged)
-			require.ErrorContains(t, err, dir+" has changes that are not committed")
-			require.ErrorContains(t, err, "beehest resume "+testItem)
-			assert.NotContains(t, err.Error(), "record the head", "the error starts with the refusal")
-			assert.Empty(t, gateRows(t, engine), "the gate took no place in a queue")
+			queued := gateRows(t, engine)
 
 			tidy(t, dir)
 
-			_, err = resumeAndJoin(t, engine, h.client(t, testVersion))
+			_, err := resumeAndJoin(t, engine, h.client(t, testVersion))
 
 			require.NoError(t, err)
 			assert.EqualValues(t, 1, gated.runs.Load())
 			assert.Equal(t, []string{"after True"}, h.commands.ran())
+
+			assert.Empty(t, queued, "the refused gate took no place in a queue")
+			require.ErrorContains(t, refusal, dir+" has changes that are not committed")
+			require.ErrorContains(t, refusal, "beehest resume "+testItem)
+			assert.NotContains(t, refusal.Error(), "record the head", "the error starts with the refusal")
 		})
 	}
 }
