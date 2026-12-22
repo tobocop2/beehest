@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -18,20 +17,22 @@ import (
 	"github.com/tobocop2/beehest/internal/proc"
 )
 
-// Server is a server of its own that a CLI of the version From or later runs each step through. An empty From means the CLI has none.
-// Serve returns the arguments that start the server on a loopback port, and Attach the arguments that run the step through the server at a URL.
-// Models returns the arguments that ask the server at a URL for its models, and BaseURL reads the base URL of one model from what that call printed; for an
-// answer that does not name the model with a base URL, its error wraps ErrModelNotNamed.
-// Password names the variable that gives the server its password and its clients the same password.
-// Listening reads the URL from the line that the server prints on its stdout once it listens, and reports false for any other line.
-type Server struct {
-	From      string
-	Password  string
-	Serve     func(port int) []string
-	Attach    func(url string) []string
-	Models    func(url string) []string
-	BaseURL   func(printed, model string) (string, error)
-	Listening func(line string) (string, bool)
+// Server is the server of its own that a CLI runs each step through. A nil Server in a Profile means the CLI has none.
+type Server interface {
+	// From is the version of the CLI from which each step runs through the server.
+	From() string
+	// Password names the variable that gives the server and its clients the password of the run.
+	Password() string
+	// Serve returns the arguments that start the server on the loopback port.
+	Serve(port int) []string
+	// Attach returns the arguments that run the step through the server at url.
+	Attach(url string) []string
+	// Models returns the arguments that ask the server at url for its models.
+	Models(url string) []string
+	// BaseURL reads the base URL of model from what the Models call printed. For an answer that does not name the model with a base URL, its error wraps ErrModelNotNamed.
+	BaseURL(printed, model string) (string, error)
+	// Listening reads the URL from the line that the server prints on its stdout once it listens, and reports false for any other line.
+	Listening(line string) (string, bool)
 }
 
 // serverWait bounds the time that a server of a run takes to listen on its port.
@@ -46,15 +47,15 @@ var errServerSilent = errors.New("the server of the CLI did not listen on its po
 // ErrModelNotNamed ends the error of Server.BaseURL for an answer that does not name the model with a base URL: the runner asks again until serverWait.
 var ErrModelNotNamed = errors.New("so the step does not start. Add the host of its provider to sandbox(network = [...]) of the step")
 
-// servedBy returns the server of the profile when the version that the CLI printed reaches it, and false when the run starts with no server.
-func servedBy(p Profile, printed string) (Server, bool) {
-	if p.Server.From == "" {
-		return Server{}, false
+// servedBy reports whether the run goes through the server of the profile: the profile has one, and the version that the CLI printed reaches it.
+func servedBy(p Profile, printed string) bool {
+	if p.Server == nil {
+		return false
 	}
 
-	reaches, _ := VersionReaches(printed, p.Server.From)
+	reaches, _ := VersionReaches(printed, p.Server.From())
 
-	return p.Server, reaches
+	return reaches
 }
 
 // freePort returns a TCP port on the loopback address that no listener holds now, from a listener that lc opens.
@@ -75,7 +76,7 @@ func withPassword(env []string, s serving) []string {
 		return env
 	}
 
-	return append(slices.Clone(env), s.server.Password+"="+rand.Text())
+	return append(slices.Clone(env), s.server.Password()+"="+rand.Text())
 }
 
 // loopbackURL is the URL of a server on the loopback port.
@@ -111,8 +112,8 @@ func (s started) end() {
 	s.stop()
 }
 
-// start starts the server and then the command. A server that exits before it listens is returned as the process of the run, so the run ends with its exit code
-// and its output. A provider host that cannot be learned, or a server that does not listen in time, means the command does not start.
+// start starts the server and then the command. A server that fails before it listens is returned as the process of the run, so the run ends with its exit code
+// and its output. A provider host that cannot be learned, or a server that exits with code 0 or does not listen in time, means the command does not start.
 func (s serving) start(ctx context.Context, cmd *exec.Cmd, stdout, stderr io.Writer) (*exec.Cmd, func(), error) {
 	c, server, ended, err := s.served(ctx, cmd, stdout, stderr)
 	if err != nil || ended != nil {
@@ -169,7 +170,7 @@ func (s serving) listen(ctx context.Context, c confinement, cmd *exec.Cmd, port 
 	c.scope, c.plan.Listen = "", port
 	announced := make(chan string, 1)
 
-	child, stop, err := s.startCommand(ctx, c, serverCmd, &announcer{out: stdout, listening: s.server.Listening, url: announced}, stderr)
+	child, stop, err := s.startCommand(ctx, c, serverCmd, tapListenLine(stdout, s.server.Listening, announced), stderr)
 	if err != nil {
 		return started{}, nil, err
 	}
@@ -187,11 +188,16 @@ func (s serving) listen(ctx context.Context, c confinement, cmd *exec.Cmd, port 
 	return server, nil, nil
 }
 
-// failed ends a server that did not listen. A server that exited is returned with no error, so the run ends with its exit code; any other failure is the error.
+// failed ends a server that did not listen. A server that exited with a failure is returned with no error, so the run ends with its exit code; any other
+// failure is the error.
 func (s started) failed(err error) (*exec.Cmd, error) {
 	s.end()
 
 	if errors.Is(err, errServerExited) {
+		if s.cmd.ProcessState.ExitCode() == 0 {
+			return nil, errServerExitedClean
+		}
+
 		return s.cmd, nil
 	}
 
@@ -201,37 +207,52 @@ func (s started) failed(err error) (*exec.Cmd, error) {
 // errServerExited is the error of a server that exited before it listened.
 var errServerExited = errors.New("the server of the CLI exited before it listened")
 
-// announcer passes every byte that the server prints on its stdout to out, and sends on url the URL of the first line that listening reads.
+// errServerExitedClean is the error of a server that exited with code 0 before it listened. That code would read as a step that ran and succeeded.
+var errServerExitedClean = errors.New("the server of the CLI stopped with exit code 0 before it listened, so the step did not start. " +
+	"The output of the step holds what the server printed")
+
+// tapListenLine returns a writer that passes every byte of the stdout of a server to out, and each line to an announcer until the listen line. A line past
+// maxLineBytes does not reach the announcer.
+func tapListenLine(out io.Writer, listening func(line string) (string, bool), url chan<- string) io.Writer {
+	found := &announcer{listening: listening, url: url}
+
+	return &listenTap{out: out, found: found, lines: &redactWriter{out: found, redactor: newRedactor(), limit: maxLineBytes}}
+}
+
+// listenTap splits the output into lines only while its announcer waits for the listen line.
+type listenTap struct {
+	out   io.Writer
+	found *announcer
+	lines *redactWriter
+}
+
+// Write passes data to out first, so the listen line is in the output before the step starts.
+func (t *listenTap) Write(data []byte) (int, error) {
+	n, err := t.out.Write(data)
+	if err != nil || t.found.url == nil {
+		return n, err
+	}
+
+	return t.lines.Write(data)
+}
+
+// announcer takes one line in each write, and sends on url the URL of the first line that listening reads.
 type announcer struct {
-	out       io.Writer
 	listening func(line string) (string, bool)
-	line      []byte
 	url       chan<- string
 }
 
-func (a *announcer) Write(p []byte) (int, error) {
-	a.read(p)
-
-	return a.out.Write(p)
-}
-
-// read adds p to the line in progress and reads each whole line, until one names the URL of the server.
-func (a *announcer) read(p []byte) {
-	for a.url != nil && len(p) > 0 {
-		head, rest, whole := bytes.Cut(p, []byte("\n"))
-		a.line, p = append(a.line, head...), rest
-
-		if !whole {
-			return
-		}
-
-		if address, ok := a.listening(string(a.line)); ok {
-			a.url <- address
-			a.url = nil
-		}
-
-		a.line = a.line[:0]
+func (a *announcer) Write(line []byte) (int, error) {
+	if a.url == nil {
+		return len(line), nil
 	}
+
+	if address, ok := a.listening(strings.TrimSuffix(string(line), "\n")); ok {
+		a.url <- address
+		a.url = nil
+	}
+
+	return len(line), nil
 }
 
 // awaitListen waits until the server announces on its stdout that it listens on the port, and then until a connect to the port succeeds. A server that

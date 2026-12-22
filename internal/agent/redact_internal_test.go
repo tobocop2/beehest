@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -133,6 +134,50 @@ func TestRedactWriter_WritesFromTwoGoroutinesAtOnceReachTheSinkAsWholeLines(t *t
 	assert.Equal(t, linesEach, strings.Count(out.String(), "server line\n"))
 	assert.Equal(t, linesEach, strings.Count(out.String(), "step line\n"))
 	assert.Len(t, out.String(), linesEach*len("server line\nstep line\n"))
+}
+
+// heldSink keeps each write, and holds the first one until release closes.
+type heldSink struct {
+	mu               sync.Mutex
+	writes           []string
+	entered, release chan struct{}
+}
+
+func (s *heldSink) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	s.writes = append(s.writes, string(p))
+	first := len(s.writes) == 1
+	s.mu.Unlock()
+
+	if first {
+		close(s.entered)
+		<-s.release
+	}
+
+	return len(p), nil
+}
+
+func TestRedactWriter_FlushWaitsForTheWriteInProgress(t *testing.T) {
+	t.Parallel()
+
+	sink := &heldSink{entered: make(chan struct{}), release: make(chan struct{})}
+	writer := &redactWriter{out: sink, redactor: newRedactor(), limit: 100}
+	wrote, flushed := make(chan error, 1), make(chan error, 1)
+
+	go func() {
+		_, err := writer.Write([]byte("first\nrest"))
+		wrote <- err
+	}()
+
+	<-sink.entered
+
+	go func() { flushed <- writer.flush() }()
+
+	assert.Never(t, func() bool { return len(flushed) == 1 }, 200*time.Millisecond, 10*time.Millisecond, "flush waits for the write in progress")
+	close(sink.release)
+	require.NoError(t, <-wrote)
+	require.NoError(t, <-flushed)
+	assert.Equal(t, []string{"first\n", "rest"}, sink.writes)
 }
 
 func TestRedactWriter_FlushWithNothingPendingWritesNothing(t *testing.T) {

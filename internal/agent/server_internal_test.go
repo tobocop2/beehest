@@ -142,7 +142,7 @@ func TestAnnouncer_PassesEveryByteAndSendsTheURLOfTheFirstListenLineOnce(t *test
 	var out strings.Builder
 
 	announced := make(chan string, 1)
-	a := &announcer{out: &out, listening: func(line string) (string, bool) { return strings.CutPrefix(line, "at ") }, url: announced}
+	a := tapListenLine(&out, func(line string) (string, bool) { return strings.CutPrefix(line, "at ") }, announced)
 	printed := []string{"warn", "ing\nat http://127.0.0.1:", "4101\nat http://127.0.0.1:4102\n", "after"}
 
 	for _, part := range printed {
@@ -193,6 +193,62 @@ func TestFailed_AServerThatDidNotListenInTimeIsTheErrorAndAServerThatExitedIsThe
 // errNoPort is the error of a listener that refusing does not open.
 var errNoPort = errors.New("no loopback port is free")
 
+// fromServer is a server from the version from. A test that starts it calls a method of the nil Server that it embeds, and panics.
+type fromServer struct {
+	Server
+	from string
+}
+
+func (s fromServer) From() string { return s.from }
+
+func (fromServer) Password() string { return "CLI_PASSWORD" }
+
+func (fromServer) Attach(string) []string { return nil }
+
+// listenedURL reads the URL that follows "listening on " in the line.
+func listenedURL(line string) (string, bool) {
+	_, address, found := strings.Cut(line, "listening on ")
+
+	return address, found
+}
+
+func TestTapListenLine_ALinePastTheLimitIsNotTheListenLine(t *testing.T) {
+	t.Parallel()
+
+	var out strings.Builder
+
+	url := make(chan string, 1)
+	writer := tapListenLine(&out, listenedURL, url)
+	parts := []string{strings.Repeat("x", maxLineBytes+1), " listening on http://127.0.0.1:1\n", "listening on http://127.0.0.1:2\n", "listening on http://127.0.0.1:3\n"}
+
+	for _, part := range parts {
+		_, err := io.WriteString(writer, part)
+		require.NoError(t, err)
+	}
+
+	require.Len(t, url, 1)
+	assert.Equal(t, "http://127.0.0.1:2", <-url, "the announcer keeps no line past the limit, reads the next one and stops at it")
+	assert.Equal(t, len(strings.Join(parts, "")), out.Len(), "every byte still reaches the output of the run")
+}
+
+func TestTapListenLine_KeepsNoLineAfterTheListenLine(t *testing.T) {
+	t.Parallel()
+
+	var out strings.Builder
+
+	writer := tapListenLine(&out, listenedURL, make(chan string, 1))
+
+	for _, part := range []string{"listening on http://127.0.0.1:2\n", "a later line with no end"} {
+		_, err := io.WriteString(writer, part)
+		require.NoError(t, err)
+	}
+
+	tap, ok := writer.(*listenTap)
+	require.True(t, ok)
+	assert.Empty(t, tap.lines.pending, "no line is split or kept once the URL is read")
+	assert.Contains(t, out.String(), "a later line with no end", "and every byte still reaches the output of the run")
+}
+
 // refusing is a listen config that opens the first opened listeners and refuses every later one with errNoPort.
 func refusing(opened int) *net.ListenConfig {
 	var calls atomic.Int32
@@ -209,7 +265,7 @@ func refusing(opened int) *net.ListenConfig {
 func TestCommandAndServer_ARunWhoseServerGetsNoPortDoesNotStart(t *testing.T) {
 	t.Parallel()
 
-	p := Profile{Binary: "cli", SupportedFrom: "2.0.0", SupportedBefore: "3.0.0", Server: Server{From: "2.0.0", Attach: func(string) []string { return nil }}}
+	p := Profile{Binary: "cli", SupportedFrom: "2.0.0", SupportedBefore: "3.0.0", Server: fromServer{from: "2.0.0"}}
 	version := func(context.Context, []string, []string) (string, error) { return "2.1.0", nil }
 	words := []string{"/bin/cli"}
 
