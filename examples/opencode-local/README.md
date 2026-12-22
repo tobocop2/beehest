@@ -15,8 +15,8 @@ The model file is 18.6 GB. On a Mac with 36 GB, the lowest free memory was 33% i
 The measurements ran on a Mac with an M3 Pro and 36 GB of memory, with lilbee 0.6.90b694 and OpenCode 2.5.1. The model ran on the engine of lilbee, pulled into an empty model folder, with the steps below.
 
 - A task of four tool calls (read a file, edit it, run a command, write a verdict file) passed in 5 of 5 runs.
-- One whole item of this workflow ran with the sandbox on, on a repository with one small bug and the gate `make check`. It ended in a draft pull request, and beehest made the commit. Plan took 36 seconds, implement 62 and review 65.
-- **A person or a stronger model must judge the reviews of this model.** A review-only test with the same weights was right on 5 correct and 5 wrong changes. In 3 whole items with the model served by Ollama, 3 of 5 reviews asked for changes to a correct commit.
+- One whole item of this workflow ran with the sandbox on, on a repository with one small bug and the gate `make check`. It ended in a draft pull request, and beehest made the commit.
+- **A person or a stronger model must judge the reviews of this model.** No review-only test ran with the model file of the steps below. In one with the Ollama `qwen3-coder:30b` file on the engine of lilbee, which is not the same file, all verdicts were right on 5 correct and 5 wrong changes. In 3 whole items with the model served by Ollama, 3 of 5 reviews asked for changes to a correct commit.
 - A review step has no tool that edits files. beehest tells the model to write the verdict file with a shell command.
 
 With the model served by Ollama at a context of 32768 tokens, the tool task passed in 4 of 5 runs, and 2 of 3 whole items ended in a draft pull request. In the third item, the model repeated one command in a review until the time limit of the test stopped the item. No turn of an implement step held more than about 9,100 tokens.
@@ -40,7 +40,7 @@ Every agent call names `runner = "local"`. OpenCode reports no usage, so the poo
    lilbee model pull unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF/Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf
    ```
 
-3. Start the server and leave it running. The first setting gives the context size, the second makes lilbee serve one request at a time, and the third limits the prompt cache in memory:
+3. Start the server and leave it running. `LILBEE_NUM_CTX` gives the context size, `LILBEE_GPU_MEMORY_FRACTION` makes lilbee serve one request at a time, and `LLAMA_ARG_CACHE_RAM` limits the prompt cache in memory:
 
    ```sh
    LILBEE_CHAT_MODEL=unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF/Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf \
