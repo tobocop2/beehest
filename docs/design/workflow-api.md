@@ -65,7 +65,7 @@ The Change column says how the pair differs from the contract that the five piec
 |---|---|---|---|
 | `agent` | `-` | unchanged | 18: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 16 more |
 | `agent` | `allow_paths` | unchanged | 1: `internal/workflow/lib/review_fix.star` |
-| `agent` | `at` | #1805: new, the head that `pr_fetch` returned. The step reads the pull request in a read-only checkout at that commit | 1: `examples/remediation/workflow.star` |
+| `agent` | `at` | #1805: new, the head that `pr_fetch` returned. The step reads the pull request in a read-only checkout at that commit | 3: `examples/remediation/workflow.star`, `internal/workflow/lib/handoff.star` and 1 more |
 | `agent` | `data` | #693: new, a dict that the engine writes to the data file that the prompt names as `data_file` | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/review_fix.star` |
 | `agent` | `edits` | #497: also picks the review queue | 15: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 13 more |
 | `agent` | `idle_timeout` | unchanged | 2: `examples/swarm/workflow.star`, `examples/ticket-pipeline/partition.star` |
