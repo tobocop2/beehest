@@ -17,12 +17,15 @@ import (
 func (s *script) oldIntegration(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 	var req roundintegration.Request
 
-	err := unpack(b, args, kwargs, map[string]any{baseKeyword: &req.Base, "into": &req.Into, prKeyword: &req.PR})
+	var label, failure string
+
+	// The engine wants a destination for each keyword of the signature. The old build ignored none of them but failure, which it did not have.
+	err := unpack(b, args, kwargs, map[string]any{baseKeyword: &req.Base, "into": &req.Into, prKeyword: &req.PR, titleKeyword: &req.Title, failureKeyword: &failure, nameKeyword: &label})
 	if err != nil {
 		return nil, err
 	}
 
-	return s.durable(roundIntegrationKind, "", func(ctx context.Context, name string) (stepResult, error) {
+	return s.durable(roundIntegrationKind, label, func(ctx context.Context, name string) (stepResult, error) {
 		result, err := s.integrate(ctx, req)
 
 		return s.ended(ctx, name, stepResult{Outputs: map[string]any{numberField: result.PR, stateField: result.State}}, err)
