@@ -68,6 +68,8 @@ type Project struct {
 	SandboxEnforcer string
 	// MaxSpawnDepth is the deepest level of spawn below the run a user started. The config fills it, so it is 1 or more for a loaded project.
 	MaxSpawnDepth int
+	// LaneStartGap is the least time between the starts of two lanes of a round of the project. 0 means no limit.
+	LaneStartGap time.Duration
 	// SecurityAlerts is true when a merge must find no open security alert at the gated head. A forge that cannot read alerts refuses the start.
 	SecurityAlerts bool
 	// Credentials says where the engine reads the token of each role. A project with none runs its forge calls with the login of the owner.

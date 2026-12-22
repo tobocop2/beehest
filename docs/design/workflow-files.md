@@ -971,6 +971,20 @@ Nobody merges their own work, and our pull requests merge only on an approval th
 - A child that would run deeper than `max_spawn_depth`. The error names the item, the depth and the cap: `item 24 would run at depth 4, and the project has a cap of 3`.
 - A `base` that differs from the base of the round item that calls `spawn`. The error names both bases. An item that is no round item has no base to compare, so `spawn` cuts each child at the `base` of the call. The gate of the child reads the pin file at the same branch.
 
+#### The start limit of a project
+
+With `lane_start_gap_minutes` in the project file, two lanes of the project start at least that far apart. A lane is a run that the `spawn` of a round item starts. A run that any other workflow spawns, and a run that you start with `beehest run`, has no limit.
+
+A new lane takes one start before its first step. The starts of a project are on one queue of the store, so two rounds or two streams of the project share the limit, and a restart of the engine keeps it.
+
+A new attempt of an item takes a new start, a retry and a review of a foreign pull request included. A `beehest resume` of a lane that already started takes none.
+
+The gap that applies is the one the project file holds now. After you change it and start beehest again, a lane that waits takes the new gap, and it starts at once when you take the key out.
+
+A waiting lane is an open run. It holds a slot of the items queue and its login, and it counts for the lane cap. The wait counts toward the `timeout` of a `gather`, so give the timeout room for the starts of all its lanes.
+
+`beehest status` shows `waits for the start limit of 30m0s, can start at <time>` on the line of the run. The JSON form has `start_wait`, with `gap` and `can_start_at`. `beehest cancel` cancels the queued start with the run, so a canceled lane uses no start.
+
 #### `first_of`
 
 `first_of(runs=None, topics=None, timeout="", name="")` waits for the first of three events and returns `struct(kind, run, outcome, runs, message)`. The call needs at least one of `runs`, `topics` and `timeout`.

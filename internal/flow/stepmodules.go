@@ -387,7 +387,7 @@ const dbosStepPrefix = "DBOS."
 func engineStep(name string) bool {
 	engine := []string{
 		itemName, string(model.StepClaim), string(model.StepReady), string(model.StepRelease), treeStepName, treeMakeStepName, othersStep, originStepName,
-		phaseName, exclusiveName, hostJobName, leaseHoldName,
+		phaseName, exclusiveName, hostJobName, leaseHoldName, laneStartName, laneStartWait,
 	}
 
 	return strings.HasPrefix(name, dbosStepPrefix) || slices.Contains(engine, name)

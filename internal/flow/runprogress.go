@@ -29,6 +29,8 @@ type RunProgress struct {
 	CapStop *CapStop `json:"cap_stop,omitempty"`
 	// LimitWait is the provider limit that an agent step of an open run waits for. It is nil for a run that no limit holds.
 	LimitWait *LimitWait `json:"limit_wait,omitempty"`
+	// StartWait is the start limit of the project that an open lane waits for. It is nil for a run that no start limit holds.
+	StartWait *StartWait `json:"start_wait,omitempty"`
 	// HostLosses counts the host losses that the item runs of the tree of the run recorded, from the root: their steps <call>/host-loss.
 	// Only the view of one run (status <run id>) walks the tree for it; the list of runs leaves it at 0. It is omitted at 0.
 	HostLosses int `json:"host_losses,omitempty"`
@@ -102,6 +104,10 @@ func (p RunProgress) stopNotes() []string {
 
 	if p.LimitWait != nil {
 		notes = append(notes, p.LimitWait.text())
+	}
+
+	if p.StartWait != nil {
+		notes = append(notes, p.StartWait.text())
 	}
 
 	return notes
