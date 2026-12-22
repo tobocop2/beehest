@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.yaml.in/yaml/v3"
 )
 
 func runCmdShards(t *testing.T, args ...string) (string, error) {
@@ -276,7 +277,7 @@ func TestMakefile_ThePartsRunEachTestAndScriptOnceAndShowTheirTime(t *testing.T)
 
 		require.NoError(t, err, out)
 		assert.Equal(t, row.pattern, pattern, part)
-		assert.Contains(t, out, "cmd-shards: part "+part+" ran 540 s, 50% of the 18m limit")
+		assert.Contains(t, out, "flow-shards: cmd part "+part+" ran 540 s, 50% of the 18m limit")
 	}
 }
 
@@ -294,7 +295,7 @@ func TestMakefile_APartFailsWhenItsReportLacksOneOfItsTestsOrScripts(t *testing.
 	}
 }
 
-func TestCmdShards_ShareWarnsAboveTwoThirdsOfTheLimitAndDoesNotFail(t *testing.T) {
+func TestFlowShards_ShareWarnsAboveTwoThirdsOfTheLimitAndDoesNotFail(t *testing.T) {
 	t.Parallel()
 
 	for _, row := range []struct {
@@ -307,7 +308,7 @@ func TestCmdShards_ShareWarnsAboveTwoThirdsOfTheLimitAndDoesNotFail(t *testing.T
 		{seconds: "2100", limit: "1h10m", share: "ran 2100 s, 50% of the 1h10m limit"},
 		{seconds: "5", limit: "soon", share: "cannot read the duration soon"},
 	} {
-		out, err := runCmdShards(t, "share", putText(t, filepath.Join(t.TempDir(), "report"), partReport(row.seconds, "TestA")), "2", row.limit)
+		out, err := runFlowShards(t, "share", putText(t, filepath.Join(t.TempDir(), "report"), partReport(row.seconds, "TestA")), "2", row.limit)
 
 		require.NoError(t, err, out)
 		assert.Contains(t, out, row.share)
@@ -330,4 +331,71 @@ func TestCI_EachSliceWithAPartInstallsTheToolsOfTheCommandTests(t *testing.T) {
 
 		assert.Equal(t, want, strings.Count(text, fmt.Sprintf("startsWith(matrix.slice, '%d/')", job)), "slice %d", job)
 	}
+}
+
+func TestMakefile_AFlowShardThatPassesShowsItsTime(t *testing.T) {
+	t.Parallel()
+
+	dir, tools := t.TempDir(), t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "reports"), e2eFolderMode))
+	putText(t, filepath.Join(dir, "test-flow-list.log"), "TestA\n")
+	putText(t, filepath.Join(dir, "test-flow-shards.log"), "TestA 1\n")
+	writeTool(t, tools, "gotestsum", `#!/bin/sh
+prev=
+for a in "$@"; do
+	case $prev in
+	--junitfile) file=$a ;;
+	esac
+	prev=$a
+done
+cat "`+putText(t, filepath.Join(tools, "report"), partReport("900", "TestA"))+`" > "$file"
+`)
+
+	out, err := flowMake(t, dir, tools, nil, "test-run-flow-1", "GO_TEST_PROCS=1")
+
+	require.NoError(t, err, out)
+	assert.Contains(t, out, "flow-shards: flow shard 1 ran 900 s, 83% of the 18m limit")
+	assert.Contains(t, out, "::warning::flow-shards: flow shard 1 is above two thirds")
+}
+
+// The environment of ci.yaml gives each flow shard two procs and leaves the parts of the command tests their four on a runner with four cores.
+func TestCI_EachFlowShardRunsWithTwoProcsAndEachPartWithFour(t *testing.T) {
+	t.Parallel()
+
+	var workflow ciFlow
+
+	require.NoError(t, yaml.Unmarshal([]byte(mustReadFlow(t, flowRepoPath(t, ".github", "workflows", "ci.yaml"))), &workflow))
+
+	_, _, slices := readCIFlow(t)
+	flowRuns, partRuns := 0, 0
+
+	for job := 1; job <= len(slices); job++ {
+		args := []string{"-n", "-C", filepath.Dir(makefile(t)), "GO_CORES=4", "GO_TEST_SLICE=" + slices[job-1], "test"}
+		for name, value := range workflow.Env {
+			args = append(args, name+"="+value)
+		}
+
+		dry := exec.CommandContext(t.Context(), "make", args...) //nolint:gosec // G204: the arguments come from the workflow of this repository
+		dry.Env = []string{"PATH=/usr/bin:/bin:/usr/local/bin", "HOME=" + t.TempDir()}
+
+		out, err := dry.CombinedOutput()
+		require.NoError(t, err, string(out))
+
+		for line := range strings.Lines(string(out)) {
+			switch {
+			case strings.Contains(line, "--jsonfile reports/json-flow-build") || strings.Contains(line, "--jsonfile reports/json-cmd-build"):
+			case strings.Contains(line, "--jsonfile reports/json-flow-"):
+				flowRuns++
+
+				assert.Contains(t, line, "GOMAXPROCS=2 ", "slice %d", job)
+			case strings.Contains(line, "--jsonfile reports/json-cmd-"):
+				partRuns++
+
+				assert.Contains(t, line, "GOMAXPROCS=4 ", "slice %d", job)
+			}
+		}
+	}
+
+	assert.Positive(t, flowRuns)
+	assert.Positive(t, partRuns)
 }

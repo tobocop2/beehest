@@ -4,7 +4,7 @@
 
 ## The parts of the command tests
 
-CI divides the tests of `cmd/beehest` into parts, one job each: `CMD_SHARD_COUNT` in `ci.yaml` sets the number. A part is a set of the top-level tests and of the scripts of `testdata/e2e`, and `scripts/cmd-shards.sh` lists them. The units go to the parts in turn, by name, so a new test or script needs no recorded time. A run of a part fails when its report does not hold each of its units. Each part prints its time and its share of `GO_TEST_TIMEOUT`, and warns above two thirds: then raise `CMD_SHARD_COUNT` and the matrix. Each part writes `coverage-cmd-<n>.out`, and `make coverage` merges them. A local `make test` has one part: `cmd/beehest` runs with the other packages.
+CI divides the tests of `cmd/beehest` into parts, one job each: `CMD_SHARD_COUNT` in `ci.yaml` sets the number. A part is a set of the top-level tests and of the scripts of `testdata/e2e`, and `scripts/cmd-shards.sh` lists them. The units go to the parts in turn, by name, so a new test or script needs no recorded time. A run of a part fails when its report does not hold each of its units. Each part and each flow shard prints its time and its share of `GO_TEST_TIMEOUT`, and warns above two thirds: then divide the tests further in `ci.yaml`. CI gives each flow shard two procs (`GO_TEST_PROCS`), so a shard runs two tests at one time. Each part writes `coverage-cmd-<n>.out`, and `make coverage` merges them. A local `make test` has one part: `cmd/beehest` runs with the other packages.
 
 ## How the shards are filled
 
