@@ -274,7 +274,7 @@ func TestWorkingFolder_AFolderUnderAParentThatCannotBeSearchedIsTaken(t *testing
 	work := filepath.Join(parent, "work")
 	require.NoError(t, os.MkdirAll(work, 0o700))
 	require.NoError(t, os.Chmod(parent, 0))
-	t.Cleanup(func() { assert.NoError(t, os.Chmod(parent, 0o700)) })
+	t.Cleanup(func() { assert.NoError(t, os.Chmod(parent, 0o700)) }) //nolint:gosec // a folder needs the search bit to be removed
 
 	got, err := workingFolder(func() (string, error) { return work, nil })
 
