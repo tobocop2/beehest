@@ -26,7 +26,7 @@ func tableCall(call string, approved bool) string {
 	case "merge":
 		return "def main(item):\n    merge(name = \"n\", members = [" + member + "], base = \"main\", repo = \"o/r\")\n"
 	case "hand_off":
-		return "def main(item):\n    hand_off(name = \"n\", prs = [" + member + "], base = \"main\", repo = \"o/r\")\n"
+		return "def main(item):\n    hand_off(name = \"n\", " + ownWork + "prs = [" + member + "], base = \"main\", repo = \"o/r\")\n"
 	}
 
 	keyword := ""

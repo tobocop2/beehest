@@ -49,6 +49,8 @@ type shipForge struct {
 	readied bool
 	// refsErr fails the read of the closing references.
 	refsErr error
+	// checks are the checks the forge reports. Nil means one check that passed.
+	checks []model.Check
 }
 
 func (f *shipForge) SetDraft(_ context.Context, pr int, draft bool) error {
@@ -98,7 +100,11 @@ func (f *shipForge) Committers(context.Context, int) ([]model.Committer, error) 
 	return f.committers, nil
 }
 
-func (*shipForge) PRChecks(context.Context, int) ([]model.Check, error) {
+func (f *shipForge) PRChecks(context.Context, int) ([]model.Check, error) {
+	if f.checks != nil {
+		return f.checks, nil
+	}
+
 	return []model.Check{{Name: "ci", Bucket: model.CheckPass}}, nil
 }
 
@@ -615,9 +621,82 @@ func TestMerge_ARepoThatIsNotTheRepositoryOfTheProjectIsRefusedAndNothingIsRead(
 
 	require.NoError(t, err)
 	assert.Equal(t, merge.Refused, result.Stop)
-	assert.Equal(t, []string{"REFUSE: the merge step names the repository someone/else, and the project p uses o/r. Set `repo` to o/r."}, result.Lines)
+	assert.Equal(t, []string{"REFUSE: the step names the repository someone/else, and the project p uses o/r. Set `repo` to o/r."}, result.Lines)
 	assert.Equal(t, result.Lines, result.Refusal, "the whole refusal is the cause")
 	assert.Zero(t, f.views)
+	assert.Empty(t, f.writes)
+}
+
+// shippingDraft is shipping with a draft that reads as ready after the ready mark.
+func shippingDraft(t *testing.T) (pulls, *shipForge, flow.MergeSettings) {
+	t.Helper()
+
+	p, f, settings := shipping(t, map[string]any{"isDraft": true})
+	draft, ready := f.view(1), pullOf(t, nil)
+	f.view = func(int) model.PullRequest {
+		if f.readied {
+			return ready
+		}
+
+		return draft
+	}
+
+	return p, f, settings
+}
+
+func TestHandOver_ACanceledLaneRunIsMarkedReadyOnlyWithCIOnce(t *testing.T) {
+	t.Parallel()
+
+	for _, once := range []bool{true, false} {
+		p, f, settings := shippingDraft(t)
+		f.checks = []model.Check{{Name: "lint", Workflow: "ci", Bucket: "cancel"}}
+		p.projects["p"] = config.Project{Project: model.Project{Repo: "o/r", BaseBranch: "main", Vars: map[string]any{model.CIOnceVar: once}}}
+
+		result, err := p.HandOver(t.Context(), "p", "item", gated, settings)
+
+		require.NoError(t, err)
+
+		if once {
+			assert.Equal(t, merge.Done, result.Stop, strings.Join(result.Lines, "\n"))
+			assert.Equal(t, []string{"SetDraft 5 false"}, f.writes)
+			assert.Empty(t, result.Notes, "a lane whose Actions runs are canceled by design is no warning")
+
+			continue
+		}
+
+		assert.Equal(t, merge.Refused, result.Stop, "control: without the setting a canceled run is a failed check")
+		assert.Empty(t, f.writes)
+	}
+}
+
+func TestHandOver_ADraftThatPassesTheGuardsIsMarkedReadyAndNotMerged(t *testing.T) {
+	t.Parallel()
+
+	p, f, settings := shippingDraft(t)
+
+	result, err := p.HandOver(t.Context(), "p", "item", gated, settings)
+
+	require.NoError(t, err)
+	assert.Equal(t, merge.Done, result.Stop, strings.Join(result.Lines, "\n"))
+	assert.Equal(t, []string{"SetDraft 5 false"}, f.writes)
+}
+
+func TestHandOver_AHeldDraftAndARepoOfAnotherProjectAreRefusedWithNoWrite(t *testing.T) {
+	t.Parallel()
+
+	p, f, settings := shipping(t, map[string]any{"isDraft": true, "labels": []any{map[string]any{"name": "hold"}}})
+
+	result, err := p.HandOver(t.Context(), "p", "item", gated, settings)
+
+	require.NoError(t, err)
+	assert.Equal(t, merge.Refused, result.Stop)
+	assert.Contains(t, strings.Join(result.Refusal, "\n"), "has the label hold")
+
+	settings.Repo = "someone/else"
+	result, err = p.HandOver(t.Context(), "p", "item", gated, settings)
+
+	require.NoError(t, err)
+	assert.Contains(t, strings.Join(result.Refusal, "\n"), "the step names the repository someone/else")
 	assert.Empty(t, f.writes)
 }
 

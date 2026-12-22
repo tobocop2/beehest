@@ -19,7 +19,7 @@ import (
 func vouched() map[string]bool {
 	groups := map[string][]string{
 		"an id of a commit or of a tree, or a value of the forge from a closed set": {
-			"head", "tip", "tree", "state", "mergeable", "got", "stack", "commit.Oid", "again.Head", "a.tip", "a.facts.Head", "a.facts.State",
+			"head", "tip", "tree", "state", "mergeable", "got", "stack", "commit.Oid", "again.Head", "before.Head", "a.tip", "a.facts.Head", "a.facts.State",
 			"a.baseTip()", "a.forge.StackID(a.ctx, a.req.PR)", "a.history.Compare(a.ctx, a.req.Gated, a.req.Base)",
 		},
 		"a value of the request, or a word of the guard": {
@@ -29,7 +29,7 @@ func vouched() map[string]bool {
 			"a.files", "commits", "a.forge.PullCounts(a.ctx, a.req.PR)",
 		},
 		"a name that the owner sets, or that the project holds": {
-			"name", "model.ErrNoCapability", "model.ErrNoCapability.Error()", "found.owned", "model.RequiredContexts()",
+			"name", "missing.Ability", "model.ErrNoCapability", "model.ErrNoCapability.Error()", "found.owned", "model.RequiredContexts()",
 		},
 		"the fixed words of the rules that a base lacks": {
 			"protection.Missing(false)",
@@ -59,7 +59,7 @@ func vouched() map[string]bool {
 // sealed are the helpers whose result holds fixed words, numbers and ids only. The test does not read their bodies.
 func sealed(name string) bool {
 	switch name {
-	case "len", "min", "notGreen", "hashed", "issueRefs", "issueList", "patternWord", "forbiddenLines", "unlinkedCommits", "approvedCommits", "owner":
+	case "len", "min", "notGreen", "hashed", "issueRefs", "issueList", "patternWord", "forbiddenLines", "unlinkedCommits", "strayCommits", "approvedCommits", "owner":
 		return true
 	}
 

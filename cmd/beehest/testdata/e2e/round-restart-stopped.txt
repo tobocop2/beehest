@@ -32,7 +32,8 @@ env SWARM_FORGE=$WORK/forge
 env HOME=$WORK/home
 
 exec git config --file home/.gitconfig user.name e2e
-exec git config --file home/.gitconfig user.email e2e@example.com
+# The address is the owner_email of the round, because the workflow stops an item whose clone commits under another address.
+exec git config --file home/.gitconfig user.email agent@example.com
 cp base forge/base
 cp base forge/open-on-create
 

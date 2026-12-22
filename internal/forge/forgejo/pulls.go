@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strconv"
@@ -115,6 +116,24 @@ type (
 	}
 )
 
+// viewFile, viewAuthor and viewCommit are the changed file and the commit as the view of gh prints them.
+type (
+	viewFile struct {
+		Path string `json:"path"`
+	}
+	viewAuthor struct {
+		Email string `json:"email"`
+		Login string `json:"login"`
+	}
+	viewCommit struct {
+		Oid             string       `json:"oid"`
+		MessageHeadline string       `json:"messageHeadline"`
+		MessageBody     string       `json:"messageBody"`
+		CommittedDate   string       `json:"committedDate"`
+		Authors         []viewAuthor `json:"authors"`
+	}
+)
+
 // viewAnswer is the view of gh in the shape that model.PullRequest decodes. A nil field is one that the caller did not ask for.
 type viewAnswer struct {
 	Number            *int           `json:"number,omitempty"`
@@ -136,6 +155,8 @@ type viewAnswer struct {
 	ReviewRequests    *[]userAnswer  `json:"reviewRequests,omitempty"`
 	Comments          *[]viewComment `json:"comments,omitempty"`
 	Reviews           *[]viewReview  `json:"reviews,omitempty"`
+	Files             *[]viewFile    `json:"files,omitempty"`
+	Commits           *[]viewCommit  `json:"commits,omitempty"`
 }
 
 // setter copies one field of a pull request into the view.
@@ -196,23 +217,27 @@ func ptr[T any](value T) *T { return &value }
 // isDraft is the draft flag, false when the instance sends none. A typed read of one pull request refuses a missing flag; a list does not.
 func (a pullAnswer) isDraft() bool { return a.Draft != nil && *a.Draft }
 
-// extraFields are the fields of the view that need a call of their own.
-func extraFields() []string { return []string{"comments", "reviews"} }
+// extra adds one field that needs a call of its own to the view.
+type extra func(f *Forge, ctx context.Context, view *viewAnswer, pr int) error
 
-// checkFields refuses a field that this forge cannot give. A field in extras needs a call, so a list read refuses it.
+// extraFields are the fields of the view that need a call of their own, each with the method that adds it.
+func extraFields() map[string]extra {
+	return map[string]extra{"comments": (*Forge).addComments, "reviews": (*Forge).addReviews, "files": (*Forge).addFiles, "commits": (*Forge).addCommits}
+}
+
+// checkFields refuses a field that this forge cannot give, with the cause forge.ErrNoCapability. A field that needs a call is refused unless extras is true, so a list read refuses it.
 func checkFields(fields []string, extras bool) error {
-	known := setters()
+	known, more := setters(), extraFields()
 
 	for _, name := range fields {
-		if _, plain := known[name]; plain {
+		_, plain := known[name]
+		_, needsCall := more[name]
+
+		if plain || extras && needsCall {
 			continue
 		}
 
-		if extras && slices.Contains(extraFields(), name) {
-			continue
-		}
-
-		return forge.Refuse("the forgejo forge cannot give the pull request field %q", name)
+		return forge.Refusal(fmt.Sprintf("the forgejo forge cannot give the pull request field %q", name), &model.MissingAbility{Ability: "the pull request field " + name})
 	}
 
 	return nil
@@ -233,28 +258,67 @@ func plainView(a pullAnswer, fields []string) viewAnswer {
 	return view
 }
 
-// addExtras adds the fields that need a call of their own: the conversation comments and the reviews of a pull request.
+// addExtras adds each named field that needs a call of its own.
 func (f *Forge) addExtras(ctx context.Context, view *viewAnswer, pr int, fields []string) error {
-	if slices.Contains(fields, "comments") {
-		comments, err := f.conversation(ctx, pr)
-		if err != nil {
-			return err
+	known := extraFields()
+
+	for _, name := range fields {
+		add, needsCall := known[name]
+		if !needsCall {
+			continue
 		}
 
-		view.Comments = &comments
-	}
-
-	if slices.Contains(fields, "reviews") {
-		reviews, err := f.reviewRows(ctx, pr)
-		if err != nil {
+		if err := add(f, ctx, view, pr); err != nil {
 			return err
 		}
-
-		view.Reviews = &reviews
-		view.ReviewRequests = unanswered(view.ReviewRequests, reviews)
 	}
 
 	return nil
+}
+
+// addComments adds the conversation comments of the pull request.
+func (f *Forge) addComments(ctx context.Context, view *viewAnswer, pr int) error {
+	comments, err := f.conversation(ctx, pr)
+	view.Comments = &comments
+
+	return err
+}
+
+// addReviews adds the reviews of the pull request, and drops the requests that a review answers.
+func (f *Forge) addReviews(ctx context.Context, view *viewAnswer, pr int) error {
+	reviews, err := f.reviewRows(ctx, pr)
+	view.Reviews = &reviews
+	view.ReviewRequests = unanswered(view.ReviewRequests, reviews)
+
+	return err
+}
+
+// addFiles adds the files that the pull request changes.
+func (f *Forge) addFiles(ctx context.Context, view *viewAnswer, pr int) error {
+	names, err := f.pullFiles(ctx, pr)
+
+	files := make([]viewFile, len(names))
+	for i, name := range names {
+		files[i].Path = name
+	}
+
+	view.Files = &files
+
+	return err
+}
+
+// addCommits adds the commits of the pull request, oldest first.
+func (f *Forge) addCommits(ctx context.Context, view *viewAnswer, pr int) error {
+	rows, err := f.commits(ctx, pr)
+
+	commits := make([]viewCommit, len(rows))
+	for i, row := range rows {
+		commits[i] = row.view()
+	}
+
+	view.Commits = &commits
+
+	return err
 }
 
 // unanswered drops the requests for a review that the account already answered with a submitted review, as a review clears its request on GitHub.
@@ -292,7 +356,7 @@ func (f *Forge) readPull(ctx context.Context, pr int) (pullAnswer, error) {
 	return answer, nil
 }
 
-// PRView returns the named fields of one pull request. A field not named is zero. The fields comments and reviews take a call each.
+// PRView returns the named fields of one pull request. A field not named is zero. The fields comments, reviews, files and commits take a call each.
 func (f *Forge) PRView(ctx context.Context, pr int, fields ...string) (model.PullRequest, error) {
 	if err := checkFields(fields, true); err != nil {
 		return model.PullRequest{}, err
@@ -543,19 +607,35 @@ func (a pullAnswer) open() model.OpenPull {
 	return open
 }
 
-// commitRow is one commit of a pull request.
+// signature is the address and the time that git holds for the author or the committer of a commit.
+type signature struct {
+	Email string `json:"email"`
+	Date  string `json:"date"`
+}
+
+// commitRow is one commit of a pull request. Author and Committer are the accounts of the instance, with an empty login when no account has the address.
 type commitRow struct {
+	SHA       string     `json:"sha"`
+	Author    userAnswer `json:"author"`
 	Committer userAnswer `json:"committer"`
 	Parents   []struct {
 		SHA string `json:"sha"`
 	} `json:"parents"`
 	Commit struct {
-		Message   string `json:"message"`
-		Committer struct {
-			Email string `json:"email"`
-			Date  string `json:"date"`
-		} `json:"committer"`
+		Message   string    `json:"message"`
+		Author    signature `json:"author"`
+		Committer signature `json:"committer"`
 	} `json:"commit"`
+}
+
+// view is the commit as the view of gh prints it. The headline is the first line of the message, and the body is the rest.
+func (r commitRow) view() viewCommit {
+	headline, body, _ := strings.Cut(r.Commit.Message, "\n")
+
+	return viewCommit{
+		Oid: r.SHA, MessageHeadline: headline, MessageBody: strings.TrimSpace(body), CommittedDate: r.Commit.Committer.Date,
+		Authors: []viewAuthor{{Email: r.Commit.Author.Email, Login: r.Author.Login}},
+	}
 }
 
 // commits reads every commit of a pull request, oldest first.

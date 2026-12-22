@@ -220,6 +220,7 @@ var rules = map[string]rule{
 	"internal/flow.items.Fields":                  {NotHeld: inAdapter},
 	"internal/flow.waitSource.Wait":               {NotHeld: dryWaitHeld},
 	"internal/flow.waitSource.Recv":               {NotHeld: dryWaitHeld},
+	"internal/flow.merger.HandOver":               {Proof: "TestHandOff_AHandOverThatEndsWithAnErrorEndsTheCallAndNamesTheItem", Needle: "handErr"},
 	"internal/flow.merger.Merge":                  {NotHeld: inAdapter},
 	"internal/flow.merger.Poll":                   {NotHeld: inAdapter},
 	"internal/flow.pollReader.Source":             {NotHeld: inAdapter},

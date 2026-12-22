@@ -295,13 +295,16 @@ class HandOffResult:
     host_losses = None
 
 
-def hand_off(prs: list, base: str, repo: str, name: str) -> HandOffResult:
-    """Mark each pull request ready for the owner and watch it until each one is merged, closed, held back or moved. Return merged, rejected, deferred, tip, tree, gates, findings, note, unproven, moved, host_loss and host_losses. Only merged, rejected and moved hold data. It lands nothing itself.
+def hand_off(prs: list, base: str, repo: str, own: dict, hold: str = None, forbid_text: list = None, *, name: str) -> HandOffResult:
+    """Run the guards of merge on each pull request, mark it ready for the owner and watch it until each one is merged, closed, held back or moved. Return merged, rejected, deferred, tip, tree, gates, findings, note, unproven, moved, host_loss and host_losses. Only merged, rejected, deferred, note and moved hold data. It lands nothing itself.
 
     Args:
         prs: the pull requests to hand over, each as struct(item = ..., head = ..., closes = [...]). The list is not empty, and each member needs closes.
         base: the base branch of the pull requests.
         repo: the repository that holds the pull requests.
+        own: a dict with logins and emails that name the own identity of the run, as {"logins": [...], "emails": [...]}. A commit of a pull request of ours with another address is refused.
+        hold: the label that holds a pull request. A member with this label is refused.
+        forbid_text: the list of RE2 patterns that no line of the body or of a commit message may match.
         name: the name of the call. It makes the step names unique, so each call of a run needs its own.
     """
     pass

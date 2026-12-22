@@ -43,7 +43,8 @@ env HOME=$WORK/home
 
 # The user of a project has a global git identity. The sandbox of an agent step refuses to start without one, and the worktree has no config of its own.
 exec git config --file home/.gitconfig user.name e2e
-exec git config --file home/.gitconfig user.email e2e@example.com
+# The address is the owner_email of the round, because the workflow stops an item whose clone commits under another address.
+exec git config --file home/.gitconfig user.email agent@example.com
 cp base forge/base
 cp base forge/open-on-create
 

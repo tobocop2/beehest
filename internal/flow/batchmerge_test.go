@@ -31,7 +31,7 @@ func newBatchRig(t *testing.T) *batchRig {
 	rig := &batchRig{h: newHarness(t), repo: repo, heads: heads, t: t}
 	rig.host = &repoHost{repo: repo}
 	rig.gate = &treeGate{repo: repo}
-	rig.merger = &landMerger{repo: repo, script: map[string][]merge.Result{}}
+	rig.merger = &landMerger{repo: repo, host: rig.host, script: map[string][]merge.Result{}, verdicts: map[string]merge.Result{}}
 
 	return rig
 }

@@ -22,6 +22,10 @@ var ErrMergeConflict = errors.New("the branches conflict")
 // ErrHeadMoved is the cause of a review that the engine refuses because the head of the pull request is no longer the commit that the review names. A caller tests for it with errors.Is.
 var ErrHeadMoved = errors.New("the head of the pull request moved")
 
+// ErrNoPermission is the cause of a write that the forge refuses because the account may not make it. A caller tests for it with errors.Is.
+// It is the value that the merge tests for, which lives in the model.
+var ErrNoPermission = model.ErrNoPermission
+
 // CodeRefused is the exit code of a refusal: the forge cannot be read, so the caller must not go on.
 const CodeRefused = 2
 

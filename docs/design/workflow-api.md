@@ -146,7 +146,10 @@ The Change column says how the pair differs from the contract that the five piec
 | `gather` | `timeout` | #593: new, the deadline of the group | 1: `examples/planner/workflow.star` |
 | `hand_off` | `-` | #503: new, marks the pull requests ready and waits for the owner to merge them. It is the hand-off of `merge` with its own name | 1: `examples/remediation/workflow.star` |
 | `hand_off` | `base` | #503: new | 1: `examples/remediation/workflow.star` |
+| `hand_off` | `forbid_text` | #1763: new, the patterns that no body and no commit message may match | 1: `examples/remediation/workflow.star` |
+| `hand_off` | `hold` | #1763: new, the label that holds a pull request | 1: `examples/remediation/workflow.star` |
 | `hand_off` | `name` | #503: new | 1: `examples/remediation/workflow.star` |
+| `hand_off` | `own` | #1763: new and required, the logins and the addresses of the owner | 1: `examples/remediation/workflow.star` |
 | `hand_off` | `prs` | #503: new | 1: `examples/remediation/workflow.star` |
 | `hand_off` | `repo` | #503: new | 1: `examples/remediation/workflow.star` |
 | `host_teardown` | `-` | unchanged | 1: `examples/remediation/workflow.star` |

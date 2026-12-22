@@ -334,10 +334,15 @@ func TestHandOff_ACallThatTheBuiltinCannotReadFailsBeforeAnyStep(t *testing.T) {
 	t.Parallel()
 
 	cases := map[string]struct{ body, want string }{
-		"base that is not text": {body: `hand_off(prs = [struct(item = "1", head = "h", closes = [])], base = len("x"), repo = "o/r", name = "h")`, want: "base"},
-		"no name":               {body: `hand_off(prs = [struct(item = "1", head = "h", closes = [])], base = "main", repo = "o/r", name = "")`, want: "needs a `name` that is not empty"},
-		"empty prs":             {body: `hand_off(prs = [] + [], base = "main", repo = "o/r", name = "h")`, want: "`prs` is empty"},
-		"empty base":            {body: `hand_off(prs = [struct(item = "1", head = "h", closes = [])], base = "" + "", repo = "o/r", name = "h")`, want: "base must not be empty"},
+		"base that is not text": {body: `hand_off(prs = [struct(item = "1", head = "h", closes = [])], base = len("x"), repo = "o/r", ` + ownWork + `name = "h")`, want: "base"},
+		"no name":               {body: `hand_off(prs = [struct(item = "1", head = "h", closes = [])], base = "main", repo = "o/r", ` + ownWork + `name = "")`, want: "needs a `name` that is not empty"},
+		"empty prs":             {body: `hand_off(prs = [] + [], base = "main", repo = "o/r", ` + ownWork + `name = "h")`, want: "`prs` is empty"},
+		"empty base":            {body: `hand_off(prs = [struct(item = "1", head = "h", closes = [])], base = "" + "", repo = "o/r", ` + ownWork + `name = "h")`, want: "base must not be empty"},
+		"own that is None":      {body: `hand_off(prs = [struct(item = "1", head = "h", closes = [])], base = "main", repo = "o/r", own = None, name = "h")`, want: "hand_off needs `own`: the logins and the addresses of the owner"},
+		"a pattern that is bad": {body: `hand_off(prs = [struct(item = "1", head = "h", closes = [])], base = "main", repo = "o/r", ` + ownWork + `forbid_text = [1], name = "h")`, want: "forbid_text"},
+		"a kept issue that no owner kept": {
+			body: `hand_off(prs = [struct(item = "1", head = "h", closes = [], kept = ["#13"])], base = "main", repo = "o/r", ` + ownWork + `name = "h")`, want: keptRefusal,
+		},
 	}
 
 	for name, c := range cases {
@@ -409,7 +414,7 @@ func TestMerge_ACallThatTheCheckDoesNotSeeIsRefusedByTheRunWithTheSameForm(t *te
 func TestHandOff_TheBuiltinTakesNoKeywordOfALanding(t *testing.T) {
 	t.Parallel()
 
-	for _, keyword := range []string{`hold = "hold"`, `own = {"logins": ["me"]}`, `forbid_text = ["x"]`, `gate_run = ["check"]`, `integration = 5`, `hand_off = True`, `members = 1`} {
+	for _, keyword := range []string{`gate_run = ["check"]`, `integration = 5`, `hand_off = True`, `members = 1`} {
 		name, _, _ := strings.Cut(keyword, " ")
 
 		t.Run(name, func(t *testing.T) {
@@ -420,7 +425,7 @@ func TestHandOff_TheBuiltinTakesNoKeywordOfALanding(t *testing.T) {
 
 			_, err := rig.walk(t, rig.body("1", keyword+", "))
 
-			require.ErrorContains(t, err, "hand_off takes no argument "+name+". Use one of: prs, base, repo, name.")
+			require.ErrorContains(t, err, "hand_off takes no argument "+name+". Use one of: prs, base, repo, own, hold, forbid_text, name.")
 			assert.Zero(t, rig.host.pr.reads["1"], "a refused call reads nothing")
 		})
 	}

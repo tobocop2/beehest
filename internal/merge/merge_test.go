@@ -364,8 +364,8 @@ func TestRun_AFailedReadyRefuses(t *testing.T) {
 	assert.Equal(t, "REFUSE: #5 is still a draft after it was marked ready", last(w.run(req)))
 
 	w = newWorld(t).set(t, map[string]any{"isDraft": true})
-	open := "OPEN"
-	w.later = &model.PullRequest{State: &open}
+	unknown := pullJSON(t, map[string]any{"isDraft": nil})
+	w.later = &unknown
 	assert.Equal(t, "REFUSE: #5 is still a draft after it was marked ready", last(w.run(req)))
 	assert.Empty(t, merges(w))
 

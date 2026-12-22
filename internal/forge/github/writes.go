@@ -28,7 +28,16 @@ var commitID = regexp.MustCompile(`^[0-9a-f]{40}$`)
 // workflowRefusal is the text of GitHub's refusal of a push that changes a workflow file without the workflow permission.
 const workflowRefusal = "create or update workflow"
 
-// refused returns the refusal of a failed write. It keeps the first line of what gh printed as the detail, and marks a workflow permission refusal.
+// denied reports whether GitHub refused the call because the account may not make it. GitHub also answers 403 for a rate limit, which passes by itself.
+func denied(text string) bool {
+	if strings.Contains(strings.ToLower(text), "rate limit") {
+		return false
+	}
+
+	return strings.Contains(text, forbidden) || strings.Contains(text, "Resource not accessible") || strings.Contains(text, "does not have the correct permissions")
+}
+
+// refused returns the refusal of a failed call. It keeps the first line of what gh printed as the detail, and marks a workflow permission refusal.
 func refused(done model.CommandResult, format string, args ...any) *forge.Error {
 	refusal := forge.Refuse(format, args...)
 	refusal.Detail = firstLine(done.Stderr)

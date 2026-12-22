@@ -65,7 +65,7 @@ func TestCheck_ReadsTheFieldsOfAStructMemberOfPrs(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := checkText(t, "def main(item):\n    name = item.id\n    hand_off(prs = "+tc.prs+", base = \"main\", repo = \"o/r\", name = \"n\")\n")
+			got := checkText(t, "def main(item):\n    name = item.id\n    hand_off(prs = "+tc.prs+", base = \"main\", repo = \"o/r\", "+ownWork+"name = \"n\")\n")
 
 			if tc.want == "" {
 				assert.Empty(t, got)
@@ -82,7 +82,7 @@ func TestCheck_ReadsTheFieldsOfAStructMemberOfPrs(t *testing.T) {
 func TestCheck_ReadsAStructThatTheFileDefinesAsItsOwnName(t *testing.T) {
 	t.Parallel()
 
-	got := checkText(t, "def struct(**fields):\n    return fields\n\ndef main(item):\n    hand_off(prs = [struct(item = 1, head = True)], base = \"main\", repo = \"o/r\", name = \"n\")\n")
+	got := checkText(t, "def struct(**fields):\n    return fields\n\ndef main(item):\n    hand_off(prs = [struct(item = 1, head = True)], base = \"main\", repo = \"o/r\", "+ownWork+"name = \"n\")\n")
 
 	assert.Empty(t, got)
 }

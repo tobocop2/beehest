@@ -427,6 +427,35 @@ type landMerger struct {
 	cancelOn string
 	canceled bool
 	cancel   func()
+	// host serves the pull requests of a hand-off. verdicts[item] is the verdict of the guards on an item, and an item with none passes. handErr fails each call.
+	host     *repoHost
+	verdicts map[string]merge.Result
+	handErr  error
+	handed   []handedMember
+}
+
+// handedMember is one call of HandOver.
+type handedMember struct {
+	item, head string
+	settings   MergeSettings
+}
+
+// HandOver marks the pull request of the item ready in the forge of the host, as the merge package does after its guards. A verdict that stops marks nothing.
+func (m *landMerger) HandOver(_ context.Context, _, item, head string, settings MergeSettings) (merge.Result, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.handed = append(m.handed, handedMember{item: item, head: head, settings: settings})
+	verdict := m.verdicts[item]
+
+	if m.handErr != nil || verdict.Stop != merge.Done {
+		return verdict, m.handErr
+	}
+
+	result := m.host.pr.handOver(item)
+	result.Notes = verdict.Notes
+
+	return result, nil
 }
 
 func (m *landMerger) Poll(context.Context, string, string, string, MergeSettings, bool) (merge.Result, error) {
