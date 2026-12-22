@@ -27,6 +27,7 @@ func TestNewLife_TheMergeRequestCarriesTheAlertKeyAndTheCIFilesOfTheForge(t *tes
 	assert.True(t, request.Alerts, "the key security_alerts of the project turns the check on")
 	assert.Equal(t, []string{forgegithub.WorkflowDir}, request.CIPaths)
 	assert.Equal(t, forgegithub.WorkflowFix, request.CIFix)
+	assert.Equal(t, forgegithub.WebCommitter, request.WebCommitter)
 }
 
 func TestNewLife_TheMergeRequestOfAProjectWithoutTheAlertKeyChecksNoAlerts(t *testing.T) {

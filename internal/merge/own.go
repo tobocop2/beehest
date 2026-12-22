@@ -18,6 +18,7 @@ func fields() []string {
 // ownWork is guard 0. It reads the pull request once and refuses work of ours: the author of the pull request, or any author
 // of any commit, whose login or address is an owner login, an owner address or the login of a runner. Case does not count.
 // Only an approval that the merge reads itself lifts it (see approve), and it runs before any other read, so a refused pull request has had no write.
+// When the owner lands, it makes the same reads for the later guards and refuses no owner.
 func (a *attempt) ownWork() *refusal {
 	if !named(a.req.OwnLogins) || !named(a.req.OwnEmails) {
 		return refuse("REFUSE: the owner logins and the owner addresses must both be set, and none may be empty. They tell beehest which work is its own, and beehest does not merge its own work without an approval.")
@@ -29,6 +30,15 @@ func (a *attempt) ownWork() *refusal {
 
 	a.readWriter()
 
+	if a.lander == ownerLands {
+		return nil
+	}
+
+	return a.unapproved()
+}
+
+// unapproved refuses work of ours that has no approval, and keeps the approval that it finds.
+func (a *attempt) unapproved() *refusal {
 	who, role := owner(a.view, a.committers, ourNames(a.ownLogins(), a.req.OwnEmails, a.req.Runners))
 	if stop := a.approve(who != ""); stop != nil || who == "" || a.approval.Head != "" {
 		return stop
@@ -68,7 +78,7 @@ func (a *attempt) approve(own bool) *refusal {
 			return nil
 		}
 
-		return refuse(fmt.Sprintf("REFUSE: the reviews of #%d could not be read, so an approval of its head cannot be found.", a.req.PR)).detailed(err.Error())
+		return refuse(fmt.Sprintf("REFUSE: the reviews of #%d could not be read, so an approval of its head cannot be found.", a.req.PR)).failedRead(err).detailed(err.Error())
 	}
 
 	excluded := Excluded(a.view, a.committers, slices.Concat(a.ownLogins(), a.req.OwnEmails, a.req.Runners))
@@ -97,7 +107,7 @@ func (a *attempt) read() *refusal {
 
 	commits, files, err := a.forge.PullCounts(a.ctx, a.req.PR)
 	if err != nil {
-		return ownRefusal(fmt.Sprintf("REFUSE: the commits of #%d cannot be counted, so work of ours cannot be ruled out.", a.req.PR))
+		return ownRefusal(fmt.Sprintf("REFUSE: the commits of #%d cannot be counted, so work of ours cannot be ruled out.", a.req.PR)).failedRead(err)
 	}
 
 	if commits > len(view.Commits) {
@@ -114,14 +124,14 @@ func (a *attempt) read() *refusal {
 func (a *attempt) readFirst() *refusal {
 	view, err := a.forge.PRView(a.ctx, a.req.PR, a.asked()...)
 	if err != nil {
-		return transient(fmt.Sprintf("REFUSE: cannot read #%d for its state", a.req.PR))
+		return refuse(fmt.Sprintf("REFUSE: cannot read #%d for its state", a.req.PR)).failedRead(err)
 	}
 
 	a.view = view
 
 	facts, err := pins(a.ctx, a.forge, a.req.PR)
 	if err != nil {
-		return transient(fmt.Sprintf("REFUSE: cannot read #%d for its state", a.req.PR))
+		return refuse(fmt.Sprintf("REFUSE: cannot read #%d for its state", a.req.PR)).failedRead(err)
 	}
 
 	a.facts = facts
@@ -146,7 +156,7 @@ func pins(ctx context.Context, forge Pins, pr int) (model.PullFacts, error) {
 func (a *attempt) readCommitters(commits int) *refusal {
 	committers, err := a.forge.Committers(a.ctx, a.req.PR)
 	if err != nil {
-		return ownRefusal(fmt.Sprintf("REFUSE: the committers of #%d cannot be read, so work of ours cannot be ruled out.", a.req.PR))
+		return ownRefusal(fmt.Sprintf("REFUSE: the committers of #%d cannot be read, so work of ours cannot be ruled out.", a.req.PR)).failedRead(err)
 	}
 
 	if commits > len(committers) {

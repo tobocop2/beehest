@@ -41,6 +41,9 @@ func TestMembers_ReadsTheMembersOfAUnionInOrderAndNamesThePlaceOfABadOne(t *test
 	}
 }
 
+// ownWork is the own argument of the hand_off calls of the tests.
+const ownWork = `own = {"logins": ["me"], "emails": ["me@x"]}, `
+
 func TestCheck_AMergeOrAHandOffCallIsCheckedForItsKeywords(t *testing.T) {
 	t.Parallel()
 
@@ -51,10 +54,12 @@ func TestCheck_AMergeOrAHandOffCallIsCheckedForItsKeywords(t *testing.T) {
 		"merge with gated_tree":     {`merge(members = [` + member + `], base = "b", repo = "r", gate = g, gated_tree = g.tree, name = "n")`, "merge takes no argument gated_tree"},
 		"merge with expect_tree":    {`merge(members = [` + member + `], base = "b", repo = "r", expect_tree = "t", name = "n")`, "merge takes no argument expect_tree"},
 		"merge with retarget":       {`merge(members = [` + member + `], base = "b", repo = "r", gate = g, retarget = True, name = "n")`, "merge takes no argument retarget"},
-		"hand_off with a landing":   {`hand_off(prs = [` + member + `], base = "b", repo = "r", hold = "x", name = "n")`, "hand_off takes no argument hold. Use one of: prs, base, repo, name."},
-		"hand_off with no name":     {`hand_off(prs = [` + member + `], base = "b", repo = "r")`, "hand_off needs the `name` keyword"},
-		"hand_off with empty prs":   {`hand_off(prs = [], base = "b", repo = "r", name = "n")`, "`prs` is empty"},
-		"hand_off result bad field": {`hand_off(prs = [` + member + `], base = "b", repo = "r", name = "n").tree2`, "tree2 is not a field of the result of hand_off"},
+		"hand_off with a landing":   {`hand_off(prs = [` + member + `], base = "b", repo = "r", ` + ownWork + `gate_run = ["x"], name = "n")`, "hand_off takes no argument gate_run. Use one of: prs, base, repo, own, hold, forbid_text, name."},
+		"hand_off with no name":     {`hand_off(prs = [` + member + `], ` + ownWork + `base = "b", repo = "r")`, "hand_off needs the `name` keyword"},
+		"hand_off with no own":      {`hand_off(prs = [` + member + `], base = "b", repo = "r", name = "n")`, "hand_off needs the `own` keyword"},
+		"hand_off with a bad own":   {`hand_off(prs = [` + member + `], base = "b", repo = "r", own = {"emails": "me@x"}, name = "n")`, "hand_off: own.emails must be a list of strings"},
+		"hand_off with empty prs":   {`hand_off(prs = [], base = "b", repo = "r", ` + ownWork + `name = "n")`, "`prs` is empty"},
+		"hand_off result bad field": {`hand_off(prs = [` + member + `], base = "b", repo = "r", ` + ownWork + `name = "n").tree2`, "tree2 is not a field of the result of hand_off"},
 		"merge result bad field":    {`merge(members = [` + member + `], base = "b", repo = "r", gate = g, name = "n").status`, "status is not a field of the result of merge"},
 	}
 
@@ -73,7 +78,7 @@ func TestCheck_AMergeOrAHandOffCallIsCheckedForItsKeywords(t *testing.T) {
 		"a union with a gate":    `print(merge(members = [` + member + `], base = "b", repo = "r", gate = g, name = "n").tip)`,
 		"a union with no gate":   `merge(members = [` + member + `], base = "b", repo = "r", name = "n")`,
 		"a union with gate None": `merge(members = [` + member + `], base = "b", repo = "r", gate = None, name = "n")`,
-		"a hand-off":             `hand_off(prs = [` + member + `], base = "b", repo = "r", name = "n")`,
+		"a hand-off":             `hand_off(prs = [` + member + `], base = "b", repo = "r", ` + ownWork + `hold = "hold", forbid_text = ["x"], name = "n")`,
 	} {
 		assert.Empty(t, checkText(t, "def main(item):\n    g = gate(name = \"g\")\n    "+call+"\n"), name)
 	}

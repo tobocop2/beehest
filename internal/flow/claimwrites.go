@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/tobocop2/beehest/internal/ciruns"
+	"github.com/tobocop2/beehest/internal/merge"
 	trackerstore "github.com/tobocop2/beehest/internal/store"
 )
 
@@ -135,9 +136,15 @@ func (w runWrites) FetchPull(ctx context.Context, project, item string, pr int) 
 	return head, err
 }
 
-// MarkReady marks the pull request of an item ready for review.
-func (w runWrites) MarkReady(ctx context.Context, project, item, repo string) error {
-	return claimedCall(ctx, w.trusted, func(c context.Context) error { return w.e.deps.Batch.SetDraft(c, project, item, repo, false) })
+// HandOver marks the pull request of an item ready for review at head, through the guards of the merge.
+func (w runWrites) HandOver(ctx context.Context, project, item, head string, settings MergeSettings) (result merge.Result, err error) {
+	err = claimedCall(ctx, w.trusted, func(c context.Context) error {
+		result, err = w.e.deps.Merge.HandOver(c, project, item, head, settings)
+
+		return err
+	})
+
+	return result, err
 }
 
 // Create files a tracker item under the key.

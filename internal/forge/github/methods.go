@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -190,7 +191,7 @@ func (f *Forge) ClosePR(ctx context.Context, pr int, comment string) error {
 	return nil
 }
 
-// SetDraft converts a pull request to a draft, or marks it ready for review.
+// SetDraft converts a pull request to a draft, or marks it ready for review. A refusal for a missing permission has the cause forge.ErrNoPermission.
 func (f *Forge) SetDraft(ctx context.Context, pr int, draft bool) error {
 	args := []string{argPR, "ready", strconv.Itoa(pr), argRepo, f.repo}
 	if draft {
@@ -198,13 +199,18 @@ func (f *Forge) SetDraft(ctx context.Context, pr int, draft bool) error {
 	}
 
 	done := f.run.Run(ctx, args)
-	if done.ExitCode != 0 && draft {
-		return refused(done, "cannot convert pull request %d to draft", pr)
+	if done.ExitCode == 0 {
+		return nil
 	}
 
-	if done.ExitCode != 0 {
-		return refused(done, "cannot mark pull request %d ready", pr)
+	refusal := refused(done, "cannot mark pull request %d ready", pr)
+	if draft {
+		refusal = refused(done, "cannot convert pull request %d to draft", pr)
 	}
 
-	return nil
+	if denied(done.Stderr) {
+		refusal.Err = errors.Join(refusal.Err, forge.ErrNoPermission)
+	}
+
+	return refusal
 }

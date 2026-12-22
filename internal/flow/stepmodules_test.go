@@ -75,8 +75,8 @@ func TestStepModuleTable_HoldsTheEightModulesOnceEach(t *testing.T) {
 func TestApplicationVersion_HoldsOneVersionForEachModule(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, "v1+core23.agent19.tracker6.forge22.land16.gate10.host1.round10", applicationVersion("v1"))
-	assert.Equal(t, "v1+core23.agent19.tracker6.forge22.land16.gate7.host1.round10", versionWithModule("v1", moduleGate, 7))
+	assert.Equal(t, "v1+core23.agent19.tracker6.forge22.land17.gate10.host1.round10", applicationVersion("v1"))
+	assert.Equal(t, "v1+core23.agent19.tracker6.forge22.land17.gate7.host1.round10", versionWithModule("v1", moduleGate, 7))
 }
 
 func TestStepModules_TheCoreModuleIsAtVersionTwentyThree(t *testing.T) {
@@ -104,10 +104,10 @@ func TestStepModules_TheAgentModuleIsAtVersionNineteen(t *testing.T) {
 	assert.Contains(t, strings.Split(moduleVersions(), "."), "agent19", "the limit record, the phase output and the recorded lost run hold no thread total since agent19, the result of an agent call holds the token counts since agent17, and the cost of a failed run comes from the record of the failed phase since agent16")
 }
 
-func TestStepModules_TheLandModuleIsAtVersionSixteen(t *testing.T) {
+func TestStepModules_TheLandModuleIsAtVersionSeventeen(t *testing.T) {
 	t.Parallel()
 
-	assert.Contains(t, strings.Split(moduleVersions(), "."), "land16", "merge lands one gated union of members and records the steps of the kind merge, hand_off records the batch steps, "+
+	assert.Contains(t, strings.Split(moduleVersions(), "."), "land17", "merge lands one gated union of members and records the steps of the kind merge, hand_off records the batch steps, "+
 		"each member records its scope check as batch:<call>.scope#<item> before its intent, a hand-off records batch:<call>.ready#<item> and batch:<call>.watch#<item>@<round>, "+
 		"the preflight step records no foreign, pr, head or author field, the merge of a member names its run at land9, "+
 		"an owner line that keeps issues records batch:<call>.kept#<item> at land10, "+
@@ -117,7 +117,8 @@ func TestStepModules_TheLandModuleIsAtVersionSixteen(t *testing.T) {
 		"and a merge of one pull request records batch:<call>.tip after its merge and the moved field of its intent step at land14, "+
 		"and each member records the issues that the owner kept and the closing issues that a check read, and the merge records no scope or kept step, at land15, "+
 		"and a merge of `members` records merge:<call>.plan, then merge:<call>.intent#<item> and merge:<call>.poll#<item> for each member, then merge:<call>.tip, "+
-		"and no batch:<call>.* step of a merge with `prs`, at land16")
+		"and no batch:<call>.* step of a merge with `prs`, at land16, "+
+		"and batch:<call>.ready#<item> records the verdict of the guards, with the state deferred and a note, at land17")
 }
 
 func TestStepModules_TheGateModuleIsAtVersionTen(t *testing.T) {

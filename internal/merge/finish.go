@@ -1,6 +1,7 @@
 package merge
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -214,7 +215,7 @@ func (a *attempt) baseTip() (string, *refusal) {
 func (a *attempt) nativeStack() *refusal {
 	stack, err := a.forge.StackID(a.ctx, a.req.PR)
 	if err != nil {
-		return refuse(fmt.Sprintf("REFUSE: cannot read which stack #%d is in", a.req.PR))
+		return refuse(fmt.Sprintf("REFUSE: cannot read which stack #%d is in", a.req.PR)).failedRead(err)
 	}
 
 	if stack == "" {
@@ -242,17 +243,29 @@ func (a *attempt) ready() *refusal {
 	}
 
 	if err := a.forge.SetDraft(a.ctx, pr, false); err != nil {
-		return refuse(fmt.Sprintf("REFUSE: cannot mark #%d ready", pr)).detailed(err.Error())
+		return unmarked(pr, err)
 	}
 
 	return a.readyNow()
+}
+
+// unmarked is the refusal of a failed ready mark. A missing permission stays until the owner grants it, so that refusal is plain. Any other failure can pass later.
+func unmarked(number int, err error) *refusal {
+	if errors.Is(err, model.ErrNoPermission) {
+		return refuse(
+			fmt.Sprintf("REFUSE: cannot mark #%d ready: the account that writes for beehest has no permission to change the pull request.", number),
+			"        Give the account write access to pull requests in the forge, then run the item again.",
+		).detailed(err.Error())
+	}
+
+	return refuse(fmt.Sprintf("REFUSE: cannot mark #%d ready", number)).failedRead(err).detailed(err.Error())
 }
 
 // readyNow reads the pull request after it was marked ready. A pull request that stays a draft refuses.
 func (a *attempt) readyNow() *refusal {
 	now, err := a.forge.PRView(a.ctx, a.req.PR, "isDraft")
 	if err != nil {
-		return refuse(fmt.Sprintf("REFUSE: cannot read #%d after it was marked ready", a.req.PR))
+		return refuse(fmt.Sprintf("REFUSE: cannot read #%d after it was marked ready", a.req.PR)).failedRead(err)
 	}
 
 	if now.IsDraft == nil || *now.IsDraft {
@@ -262,11 +275,15 @@ func (a *attempt) readyNow() *refusal {
 	return nil
 }
 
-// openBeforeReady reads the state of the pull request again right before it is marked ready.
+// openBeforeReady reads the state and the head of the pull request again right before it is marked ready. The mark has no pin, so a head that no guard judged refuses here.
 func (a *attempt) openBeforeReady() *refusal {
 	before, err := pins(a.ctx, a.forge, a.req.PR)
 	if err != nil {
 		return transient(fmt.Sprintf("REFUSE: cannot read the state of #%d before it is marked ready", a.req.PR))
+	}
+
+	if before.Head != a.req.Gated {
+		return refuse(fmt.Sprintf("REFUSE: head moved to %s before #%d was marked ready. Re-gate.", before.Head, a.req.PR))
 	}
 
 	return a.stillOpen(before.State)

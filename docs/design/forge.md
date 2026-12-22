@@ -86,6 +86,8 @@ The backend holds the abilities statuses, opening pull requests, assignees, asso
 
 How the backend fills the gaps of the instance:
 
+- The view of a pull request gives the changed files and the commits, with a call each. A commit has the address of its author and the login of the account with that address. An address with no account has an empty login, and the guard on linked accounts refuses it. The instance lists one author for each commit, so a co-author is only in the text of the message.
+- A field of the view that the backend cannot give is `ErrNoCapability`, and the refusal names the field.
 - A review thread is a conversation of the instance: the code comments with one review, one path, one side and one line. The side and the line come from `position` (new side) or from `original_position` (old side), because the instance prints one of them. The first comment by time and then by id is the root. The id of the thread is the id of the root. A conversation is resolved when its root has a resolver. A reply never has one. A comment with no resolver field is a refusal, because the instance then does not say which comments are resolved.
 - `pr_thread_resolve` posts to `pulls/comments/{id}/resolve` with the id of the root. The instance answers 200 with the root comment. The backend accepts only an answer whose comment id is the id of the thread and whose resolver is set. Any other answer is a refusal that names the answer.
 - A 403 is a refusal: the account has no permission to resolve the conversation. A 422 is a refusal: the comment is no code comment. Neither is `ErrNoCapability`. A 404 or a 405 is `ErrNoCapability` when the thread still exists, because then the instance lacks the route.

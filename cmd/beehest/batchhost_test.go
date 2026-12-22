@@ -464,20 +464,19 @@ func TestBatchHost_PullOfAProjectThatTheConfigLacksFails(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestBatchHost_SetDraftMarksThePullRequestOfTheItem(t *testing.T) {
+func TestBatchHost_DraftMakesThePullRequestOfTheItemADraft(t *testing.T) {
 	t.Parallel()
 
 	calls := []string{}
 	f := hostForge{listed: []model.PullRequest{{Number: 9}}, drafted: &calls}
 
-	require.NoError(t, hostOver("", f, nil).SetDraft(t.Context(), "p", "item", "o/r", true))
-	require.NoError(t, hostOver("", f, nil).SetDraft(t.Context(), "p", "item", "o/r", false))
-	assert.Equal(t, []string{"9:true", "9:false"}, calls)
+	require.NoError(t, hostOver("", f, nil).Draft(t.Context(), "p", "item", "o/r"))
+	assert.Equal(t, []string{"9:true"}, calls)
 
 	f.setDraftErr = errFake
-	require.ErrorIs(t, hostOver("", f, nil).SetDraft(t.Context(), "p", "item", "o/r", true), errFake)
+	require.ErrorIs(t, hostOver("", f, nil).Draft(t.Context(), "p", "item", "o/r"), errFake)
 
-	require.ErrorIs(t, hostOver("", hostForge{}, nil).SetDraft(t.Context(), "p", "item", "o/r", true), forge.ErrNoPull)
+	require.ErrorIs(t, hostOver("", hostForge{}, nil).Draft(t.Context(), "p", "item", "o/r"), forge.ErrNoPull)
 }
 
 // OpenChangeRequests gives f.changes change requests, or the error of the read.

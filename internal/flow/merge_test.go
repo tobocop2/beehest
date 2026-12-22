@@ -23,6 +23,7 @@ type fakeMerge struct {
 	result merge.Result
 	err    error
 	asked  []string
+	handed []string
 	given  []MergeSettings
 	polls  []merge.Result
 	lasts  []bool
@@ -31,6 +32,16 @@ type fakeMerge struct {
 	disarmErr error
 	// over replaces result and err when set. A test sets it to run the real merge over a forge fake.
 	over func(ctx context.Context, head string, settings MergeSettings) (merge.Result, error)
+}
+
+// HandOver answers as Merge does, and records the item in handed.
+func (f *fakeMerge) HandOver(_ context.Context, _, item, _ string, _ MergeSettings) (merge.Result, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.handed = append(f.handed, item)
+
+	return f.result, f.err
 }
 
 // Poll answers the reads of a queued merge: each read takes the next result of polls, and the last one repeats. lasts records the last flag of each read.

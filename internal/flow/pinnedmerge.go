@@ -411,26 +411,39 @@ const (
 // handOffKeyword is the name of the builtin that hands the landing to the owner.
 const handOffKeyword = "hand_off"
 
-// handOffCall marks the pull requests of `prs` ready and watches them until the owner merges them. It lands nothing.
+// handOffCall marks the pull requests of `prs` ready through the guards of the merge and watches them until the owner merges them. It lands nothing.
 func (s *script) handOffCall(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
-	call := batchCall{handOff: true}
-
-	var prs starlark.Value
-
-	set := &call.settings
-
-	err := unpack(b, args, kwargs, map[string]any{"prs": &prs, baseKeyword: &set.Base, repoKeyword: &set.Repo, nameKeyword: &call.name})
+	call, err := s.handOffArgs(b, args, kwargs)
 	if err != nil {
 		return nil, err
 	}
 
-	if err := s.batchScope(call.name); err != nil {
-		return nil, err
-	}
-
-	if err := call.fillHandOff(prs); err != nil {
+	if err := s.trustKept(call); err != nil {
 		return nil, err
 	}
 
 	return s.handOff(call)
+}
+
+// handOffArgs reads the arguments of hand_off.
+func (s *script) handOffArgs(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (batchCall, error) {
+	call := batchCall{handOff: true}
+
+	var prs, own, forbid starlark.Value
+
+	err := unpack(b, args, kwargs, map[string]any{
+		"prs": &prs, baseKeyword: &call.settings.Base, repoKeyword: &call.settings.Repo, holdKeyword: &call.settings.Hold, ownKeyword: &own,
+		"forbid_text": &forbid, nameKeyword: &call.name,
+	})
+	if err != nil {
+		return batchCall{}, err
+	}
+
+	if err := s.batchScope(call.name); err != nil {
+		return batchCall{}, err
+	}
+
+	err = call.fillHandOff(prs, forbid, own)
+
+	return call, err
 }

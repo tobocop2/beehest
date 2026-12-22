@@ -870,9 +870,27 @@ def closes_of(project, base, id, stacked):
 
     return [number]
 
-def hand_to_owner(prs, base, repo, name):
-    """Marks the pull requests ready and waits until the owner merges them. The round calls it when the owner merges."""
-    return hand_off(prs = prs, base = base, repo = repo, name = name)
+def hand_to_owner(prs, base, repo, name, own, hold, forbid_text):
+    """Marks the pull requests that pass the guards ready and waits until the owner merges them. The round calls it when the owner merges."""
+    return hand_off(prs = prs, base = base, repo = repo, name = name, own = own, hold = hold, forbid_text = forbid_text)
+
+def address_problem(owner_email):
+    """Returns why the commits of this item would carry a wrong address, or "" when they carry the address of the owner. A round with no owner_email checks nothing.
+    Git takes the address from the settings of the clone, so a clone of another account commits as that account."""
+    if owner_email == "":
+        return ""
+
+    got = command(name = "commit-address", run = ["git", "config", "user.email"])
+    address = got.stdout.strip()
+    fix = "Run `git config user.email %s` in the clone, or correct vars.round.owner_email if it is the wrong value. Then run the item again." % owner_email
+    if got.rc != 0:
+        return "REFUSE: git has no commit address in the folder of the item, and vars.round.owner_email is %s. %s" % (owner_email, fix)
+
+    # A dry run runs no command, so it reads no address. Case does not count, as in the guard of the merge.
+    if address != "" and address.lower() != owner_email.lower():
+        return "REFUSE: git commits as %s in the folder of the item, and vars.round.owner_email is %s. %s" % (address, owner_email, fix)
+
+    return ""
 
 def id_patterns(ids):
     """Returns the forbid_text patterns of a merge for the ids of its items, to add to the attribution patterns. No line of a pull request body or of a commit message may match them.
@@ -1035,10 +1053,10 @@ def land(approved, project, round_settings, n, run):
     The setting vars.round.merge, the stops before the work and the guards are those of the pipeline of one item.
     The branch of each pull request has the id of its item. Each item that the batch merged is recorded with record_merge.
     Returns host_losses, the count of the engine for the tree of the run (0 when the pass lands nothing), moved, which is true when an item merged or was put on hold,
-    and landed, which is true when the round itself merged an item. A hand-off round never lands: the owner merges, so its landed is false. It gates the union first and marks only the members that the gate passed ready.
-    A deferred item writes nothing, so a pass that only deferred has moved false and the round waits."""
+    deferred, a list with the item and the reason of each deferred item, and landed, which is true when the round itself merged an item. A hand-off round never lands: the owner merges, so its landed is false. It gates the union first and marks only the members that the gate passed ready.
+    A deferred item writes nothing, so a pass that only deferred has moved false and the round waits. The message of the waiting round names it."""
     if not round_settings["merge"]:
-        return struct(host_losses = 0, moved = False, landed = False)
+        return struct(host_losses = 0, moved = False, landed = False, deferred = [], reran = False)
 
     base = round_settings["base"]
     prs = []
@@ -1065,7 +1083,7 @@ def land(approved, project, round_settings, n, run):
             stopped.append(struct(item = id, reason = missing))
             continue
 
-        # The merge accepts the draft that the run opened, and marks it ready after its guards. The hand-off call reads no draft.
+        # The merge accepts the draft that the run opened, and marks it ready after its guards. The hand-off marks any draft ready after the same guards.
         # The pull request closes the issues that its child returned: the body that pr_open wrote says the same, because the child chose both from the base of the pull request.
         prs.append(struct(item = id, head = head, closes = entry.closes, **own_draft))
 
@@ -1089,27 +1107,36 @@ def land(approved, project, round_settings, n, run):
         item_status(name = "scope-hold-" + refused.item, id = refused.item, status = "hold")
 
     if len(prs) == 0:
-        return struct(host_losses = 0, moved = len(stopped) > 0 or len(held.rejected) > 0, landed = False, reran = False)
+        return struct(host_losses = 0, moved = len(stopped) > 0 or len(held.rejected) > 0, landed = False, deferred = [], reran = False)
 
     if round_settings["hand_off"]:
         # The owner merges, and no pull request is ready before the gate passed on the union of the members. The batch gates the union and splits a red one, and lands nothing: the members that it passed are the ones to mark ready.
+        own = {"logins": [round_settings["owner"]], "emails": [round_settings["owner_email"]]}
+        forbidden = (ATTRIBUTION if base == project.base_branch else ATTRIBUTION + CLOSING_KEYWORDS) + id_patterns([pr.item for pr in prs])
         gated = batch_merge(
             name = "round-gate-%d" % n,
             prs = prs,
             base = base,
             repo = project.repo,
             hold = "hold",
-            own = {"logins": [round_settings["owner"]], "emails": [round_settings["owner_email"]]},
+            own = own,
             gate_run = round_settings["union_gate"],
-            forbid_text = (ATTRIBUTION if base == project.base_branch else ATTRIBUTION + CLOSING_KEYWORDS) + id_patterns([pr.item for pr in prs]),
+            forbid_text = forbidden,
             integration = round_settings["integration_pr"],
             land = False,
         )
+        waiting = gated.deferred
 
-        # The call marks each green pull request ready at its reviewed head, tells the owner, and waits until each one is merged, closed or a draft again.
+        # The call runs the guards of the merge, marks each pull request that passes ready at its reviewed head, tells the owner, and waits until each one is merged, closed or a draft again.
         if len(gated.merged) > 0:
-            handed = hand_to_owner(prs = [pr for pr in prs if pr.item in gated.merged], base = base, repo = project.repo, name = "round-land-%d" % n)
-            out = struct(merged = handed.merged, rejected = gated.rejected + handed.rejected, flaky = gated.flaky, note = handed.note, unproven = handed.unproven, findings = handed.findings, host_losses = gated.host_losses + handed.host_losses)
+            handed = hand_to_owner(prs = [pr for pr in prs if pr.item in gated.merged], base = base, repo = project.repo, name = "round-land-%d" % n, own = own, hold = "hold", forbid_text = forbidden)
+            waiting = waiting + handed.deferred
+
+            # A note of the hand-off tells the owner what to know before the merge. It is no issue check that did not run.
+            if handed.note != "":
+                print(handed.note)
+
+            out = struct(merged = handed.merged, rejected = gated.rejected + handed.rejected, flaky = gated.flaky, note = "", unproven = handed.unproven, findings = handed.findings, host_losses = gated.host_losses + handed.host_losses)
         else:
             out = struct(merged = [], rejected = gated.rejected, flaky = gated.flaky, note = "", unproven = [], findings = [], host_losses = gated.host_losses)
     else:
@@ -1124,6 +1151,11 @@ def land(approved, project, round_settings, n, run):
             forbid_text = (ATTRIBUTION if base == project.base_branch else ATTRIBUTION + CLOSING_KEYWORDS) + id_patterns([pr.item for pr in prs]),
             integration = round_settings["integration_pr"],
         )
+        waiting = out.deferred
+
+    # A deferred item has a cause that can pass, such as a check that still runs. It gets no comment and no hold, so a later pass takes it again.
+    for deferred in waiting:
+        print(deferred_line(deferred))
 
     # A member that failed a gate step once and passed on its confirm run landed. The round prints the step, because a flaky step is not a finding of the batch.
     for line in out.flaky:
@@ -1171,7 +1203,11 @@ def land(approved, project, round_settings, n, run):
         if not accepted.passed:
             fail("REFUSE: the batch landed, but the acceptance script %s failed on %s. Read its output, then fix the round branch by hand:\n%s" % (round_settings["acceptance"], base, accepted.report))
 
-    return struct(host_losses = out.host_losses, moved = len(stopped) > 0 or len(held.rejected) > 0 or len(out.merged) > 0 or len(out.rejected) > 0, landed = len(out.merged) > 0 and not round_settings["hand_off"], reran = reran)
+    return struct(host_losses = out.host_losses, moved = len(stopped) > 0 or len(held.rejected) > 0 or len(out.merged) > 0 or len(out.rejected) > 0, landed = len(out.merged) > 0 and not round_settings["hand_off"], deferred = waiting, reran = reran)
+
+def deferred_line(deferred):
+    """The line that names a deferred item and its reason, in the run record and in the message of the round."""
+    return "item %s is deferred: %s" % (deferred.item, deferred.reason)
 
 def survival_rows(found):
     """The table rows of the merges in `found` (the merges of the result of merge_survival) that lost a line or a whole file. A merge that lost nothing has no row."""
@@ -1540,12 +1576,12 @@ def host_hold(seen, acked):
 
     return ""
 
-def round_message(base, reason, seen, idle, pr):
-    """The text that a waiting pass returns: the reason that held the round when there is one, `seen`, the host losses that the round read, and `idle`, the text that names why no item can move.
+def round_message(base, reason, seen, idle, pr, deferred):
+    """The text that a waiting pass returns: the reason that held the round when there is one, `seen`, the host losses that the round read, `idle`, the text that names why no item can move, and one line for each item in `deferred`.
     `base` is the branch of the round, which the command round continue names. `pr` is the integration pull request of the round. With 0 the text says that the round has no integration pull request."""
     empty = "" if pr != 0 else " The round branch has no commit that the trunk lacks, so there is no integration pull request."
     if reason == "":
-        return "The round has no item it can move. %s%s Then run beehest round continue %s to check the queue again." % (idle, empty, base)
+        return "\n".join(["The round has no item it can move. %s%s Then run beehest round continue %s to check the queue again." % (idle, empty, base)] + [deferred_line(d) for d in deferred])
 
     if reason == "host-loss":
         return "The engine counted %d host losses in this round. %s%s Then run beehest round continue %s to go on. The round holds again after a newer loss." % (seen, SYNC_REASONS[reason], empty, base)
@@ -1836,6 +1872,7 @@ def round_work(item, project, round_settings, p):
         seen = max(seen, p.seen + synced.host_losses)
 
     landed = False
+    deferred = []
     if held == "":
         q = queue(name = "round-queue-%d" % n, hold = "hold", label = round_settings["label"], stream = item.stream)
         q = _own_rows(q, item.stream, project, n)
@@ -1847,6 +1884,7 @@ def round_work(item, project, round_settings, p):
             landing = land(approved, project, round_settings, n, item.id)
             seen = max(seen, p.seen + landing.host_losses)
             landed = landing.moved
+            deferred = landing.deferred
             integration = round_integration(project, round_settings, "round-integration-land-%d" % n)
 
             # With vars.ci_once set, Actions runs once on the integration pull request, so vars.ci_wait waits for it there after a landing of the round.
@@ -1881,7 +1919,7 @@ def round_work(item, project, round_settings, p):
 
     # No ready row can move and no child run of this round is open.
     integration = round_integration(project, round_settings)
-    message = round_message(base, held, seen, idle_reason(q, round_settings) if held == "" else "", integration.pr)
+    message = round_message(base, held, seen, idle_reason(q, round_settings) if held == "" else "", integration.pr, deferred)
     print(message)
 
     return {"state": "waiting", "base": base, "pr": integration.pr, "reason": held, "message": message}
@@ -2116,6 +2154,12 @@ def _lane(item, project, round_settings):
             item_comment(name = "claimed", id = item.id, key = "claimed", text = for_owner(foreign, "Held: " + claim, foreign_notes(item, project, 0).claimed), forbid_text = ATTRIBUTION)
             item_status(name = "hold-claimed", id = item.id, status = "hold")
             return item_value(item, "", False, "claimed", 0)
+
+    # A commit with a wrong address cannot land, and a repair changes every head of the item. So the address is read before the first agent starts.
+    if patched("commit-address"):
+        problem = address_problem(round_settings["owner_email"])
+        if problem != "":
+            fail(problem)
 
     # An item that asks a feature for one domain waits for the owner, before the plan. An item that only uses a domain as its example goes on.
     # The answer reaches the plan, the implementer, each fix and each review as `domain_ruling` in their data file.
