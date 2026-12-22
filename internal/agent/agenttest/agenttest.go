@@ -54,6 +54,8 @@ type options struct {
 type ServerSample struct {
 	// ListenLine is the line that the server prints once it listens, and ListenURL the URL that the line names.
 	ListenLine, ListenURL string
+	// TakenLine is the line that the server prints on its stderr when its port is in use.
+	TakenLine string
 	// Models is an answer of the Models call. It names Model, written as provider/model, with the base URL BaseURL.
 	Models, Model, BaseURL string
 }
@@ -228,7 +230,7 @@ const (
 )
 
 // CheckServer checks the server of a profile that has one: the arguments of each call name the port or the URL they got, Listening reads the URL from the
-// listen line and nothing from an unrelated line, and BaseURL reads the model of the sample from its models answer.
+// listen line and nothing from an unrelated line, PortTaken takes only the line of a port in use, and BaseURL reads the model of the sample from its models answer.
 func CheckServer(r Reporter, adapter agent.Adapter, sample ServerSample) {
 	r.Helper()
 
@@ -241,6 +243,7 @@ func CheckServer(r Reporter, adapter agent.Adapter, sample ServerSample) {
 	checkArgsName(r, "Attach", server.Attach(serverURL), serverURL)
 	checkArgsName(r, "Models", server.Models(serverURL), serverURL)
 	checkListening(r, server, sample.ListenLine, sample.ListenURL)
+	checkPortTaken(r, server, sample.TakenLine)
 	checkBaseURL(r, server, sample)
 }
 
@@ -267,6 +270,20 @@ func checkListening(r Reporter, server agent.Server, line, url string) {
 
 	_, ok = server.Listening(otherLine)
 	expect(r, !ok, "Listening takes a line with no URL for the listen line")
+}
+
+// checkPortTaken checks that PortTaken takes the line of a port that is in use, and no unrelated line.
+func checkPortTaken(r Reporter, server agent.Server, line string) {
+	r.Helper()
+
+	if line == "" {
+		r.Errorf("the profile sets a Server, but the suite has no line of a port in use: pass WithServer")
+
+		return
+	}
+
+	expect(r, server.PortTaken(line), "PortTaken does not take the line %q of a port in use", line)
+	expect(r, !server.PortTaken(otherLine), "PortTaken takes an unrelated line for a port in use")
 }
 
 // checkBaseURL checks that BaseURL reads the model of the sample from its models answer, that a model which the answer does not name is the error that makes

@@ -15,6 +15,9 @@ const modelsCommand = "opencode api GET /api/model"
 // listenText comes before the URL in the line that "opencode serve" prints on its stdout once it listens.
 const listenText = "server listening on "
 
+// portTakenText comes before the port in the line that "opencode serve" prints on its stderr when the port is in use.
+const portTakenText = "Failed to start server. Is port "
+
 // server is the server that OpenCode 2.x runs each step through: "serve" on the loopback port, "run --server" for the step, and the models route that
 // names the base URL of each model.
 type server struct{}
@@ -40,6 +43,9 @@ func (server) Listening(line string) (string, bool) {
 
 	return address, found && address != ""
 }
+
+// PortTaken reports whether the line is the error of a port that is in use.
+func (server) PortTaken(line string) bool { return strings.Contains(line, portTakenText) }
 
 // modelList is the answer of the models route: each model with its provider and, in its settings, the base URL that OpenCode calls for it.
 type modelList struct {

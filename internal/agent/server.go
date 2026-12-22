@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/sandbox"
 )
 
 // Server is the server of its own that a CLI runs each step through. A nil Server in a Profile means the CLI has none.
@@ -33,10 +34,15 @@ type Server interface {
 	BaseURL(printed, model string) (string, error)
 	// Listening reads the URL from the line that the server prints on its stdout once it listens, and reports false for any other line.
 	Listening(line string) (string, bool)
+	// PortTaken reports whether the line is the error that the server prints on its stderr when it cannot listen because its port is in use.
+	PortTaken(line string) bool
 }
 
 // serverWait bounds the time that a server of a run takes to listen on its port.
 const serverWait = time.Minute
+
+// serverTries is the number of ports that a server of a run gets, while each one is in use when the server wants it.
+const serverTries = 3
 
 // serverPoll is the pause between two connects to a server that does not listen yet.
 const serverPoll = 50 * time.Millisecond
@@ -84,8 +90,8 @@ func loopbackURL(port int) string {
 	return "http://127.0.0.1:" + strconv.Itoa(port)
 }
 
-// serving starts the server of a run before the command of the run, and stops it after. words start the CLI, port is the port of the server that the
-// command attaches to, and model is the model of the step. A confined run learns the provider host of the model from the server first (provided).
+// serving starts the server of a run before the command of the run, and stops it after. words start the CLI, port is the port that the arguments of the
+// command name for the server, and model is the model of the step. A confined run learns the provider host of the model from the server first (provided).
 // lc opens the listeners that pick the free ports.
 type serving struct {
 	server     Server
@@ -115,10 +121,12 @@ func (s started) end() {
 // start starts the server and then the command. A server that fails before it listens is returned as the process of the run, so the run ends with its exit code
 // and its output. A provider host that cannot be learned, or a server that exits with code 0 or does not listen in time, means the command does not start.
 func (s serving) start(ctx context.Context, cmd *exec.Cmd, stdout, stderr io.Writer) (*exec.Cmd, func(), error) {
-	c, server, ended, err := s.served(ctx, cmd, stdout, stderr)
+	c, server, port, ended, err := s.served(ctx, cmd, stdout, stderr)
 	if err != nil || ended != nil {
 		return cmdOr(ended, cmd), func() {}, err
 	}
+
+	s.retarget(cmd, port)
 
 	child, stop, err := s.startCommand(ctx, c, cmd, stdout, stderr)
 	if err != nil {
@@ -130,19 +138,30 @@ func (s serving) start(ctx context.Context, cmd *exec.Cmd, stdout, stderr io.Wri
 	return child, func() { stop(); server.end() }, nil
 }
 
-// served learns the provider host of the model, then starts the server of the run on its port and waits until it listens. It returns the confinement of the
-// command with that port and with no login left to fill, the server that runs, or the server that exited before it listened.
-func (s serving) served(ctx context.Context, cmd *exec.Cmd, stdout, stderr io.Writer) (confinement, started, *exec.Cmd, error) {
+// served learns the provider host of the model, then starts the server of the run and waits until it listens. It returns the confinement of the command with
+// the port of that server and with no login left to fill, the server that runs and its port, or the server that exited before it listened.
+func (s serving) served(ctx context.Context, cmd *exec.Cmd, stdout, stderr io.Writer) (confinement, started, int, *exec.Cmd, error) {
 	c, ended, err := s.provided(ctx, cmd, stdout, stderr)
 	if err != nil || ended != nil {
-		return c, started{}, ended, err
+		return c, started{}, 0, ended, err
 	}
 
-	server, ended, err := s.listen(ctx, c, cmd, s.port, stdout, stderr)
-	c.plan.Loopback = append(slices.Clone(c.plan.Loopback), s.port)
+	server, port, ended, err := s.listenFree(ctx, c, cmd, s.port, stdout, stderr)
+	c.plan.Loopback = append(slices.Clone(c.plan.Loopback), port)
 	c.login = loginFill{}
 
-	return c, server, ended, err
+	return c, server, port, ended, err
+}
+
+// retarget changes the arguments of cmd that attach it to the server on the port of the run, so they attach it to the server on port.
+func (s serving) retarget(cmd *exec.Cmd, port int) {
+	old, now := s.server.Attach(loopbackURL(s.port)), s.server.Attach(loopbackURL(port))
+
+	for i, arg := range cmd.Args {
+		if at := slices.Index(old, arg); at >= 0 {
+			cmd.Args[i] = now[at]
+		}
+	}
 }
 
 // cmdOr returns ended when it is set, else cmd.
@@ -163,16 +182,33 @@ func (s serving) startCommand(ctx context.Context, c confinement, cmd *exec.Cmd,
 	return startPlain(c.scope)(ctx, cmd, stdout, stderr)
 }
 
+// listenFree starts the server on port as listen does, and on a new port while the port is in use, on serverTries ports in all. It returns what listen
+// returns for the last one, with its port.
+func (s serving) listenFree(ctx context.Context, c confinement, cmd *exec.Cmd, port int, stdout, stderr io.Writer) (started, int, *exec.Cmd, error) {
+	for try := 1; ; try++ {
+		server, ended, taken, err := s.listen(ctx, c, cmd, port, stdout, stderr)
+		if !taken || try == serverTries {
+			return server, port, ended, err
+		}
+
+		if port, err = freePort(ctx, s.lc); err != nil {
+			return started{}, 0, nil, err
+		}
+	}
+}
+
 // listen starts the server on port, the one port that its plan lets it bind, and waits until it listens. It returns the server that runs, or the server that
-// exited before it listened, or an error.
-func (s serving) listen(ctx context.Context, c confinement, cmd *exec.Cmd, port int, stdout, stderr io.Writer) (started, *exec.Cmd, error) {
+// exited before it listened, or an error. It reports whether the server did not run because its port was in use: the enforcer says so, or the server does
+// before it exits.
+func (s serving) listen(ctx context.Context, c confinement, cmd *exec.Cmd, port int, stdout, stderr io.Writer) (started, *exec.Cmd, bool, error) {
 	serverCmd := sibling(ctx, slices.Concat(s.words, s.server.Serve(port)), cmd)
 	c.scope, c.plan.Listen = "", port
 	announced := make(chan string, 1)
+	errs, refused := s.tapPortTaken(stderr)
 
-	child, stop, err := s.startCommand(ctx, c, serverCmd, tapListenLine(stdout, s.server.Listening, announced), stderr)
+	child, stop, err := s.startCommand(ctx, c, serverCmd, tapLine(stdout, s.server.Listening, announced), errs)
 	if err != nil {
-		return started{}, nil, err
+		return started{}, nil, errors.Is(err, sandbox.ErrPortTaken), err
 	}
 
 	server := started{cmd: child, done: make(chan struct{}), stop: stop}
@@ -182,10 +218,18 @@ func (s serving) listen(ctx context.Context, c confinement, cmd *exec.Cmd, port 
 	if err := awaitListen(ctx, server.done, announced, port); err != nil {
 		ended, err := server.failed(err)
 
-		return started{}, ended, err
+		// failed waited for the server, so every line of its output is read.
+		return started{}, ended, ended != nil && len(refused) > 0, err
 	}
 
-	return server, nil, nil
+	return server, nil, false, nil
+}
+
+// tapPortTaken returns a writer in front of out for the stderr of a server, and the channel that gets the line of a port in use.
+func (s serving) tapPortTaken(out io.Writer) (io.Writer, <-chan string) {
+	found := make(chan string, 1)
+
+	return tapLine(out, func(line string) (string, bool) { return line, s.server.PortTaken(line) }, found), found
 }
 
 // failed ends a server that did not listen. A server that exited with a failure is returned with no error, so the run ends with its exit code; any other
@@ -211,45 +255,45 @@ var errServerExited = errors.New("the server of the CLI exited before it listene
 var errServerExitedClean = errors.New("the server of the CLI stopped with exit code 0 before it listened, so the step did not start. " +
 	"The output of the step holds what the server printed")
 
-// tapListenLine returns a writer that passes every byte of the stdout of a server to out, and each line to an announcer until the listen line. A line past
-// maxLineBytes does not reach the announcer.
-func tapListenLine(out io.Writer, listening func(line string) (string, bool), url chan<- string) io.Writer {
-	found := &announcer{listening: listening, url: url}
+// tapLine returns a writer that passes every byte of an output of a server to out, and each line to an announcer until the line that read takes. It sends
+// what read returns for that line on found. A line past maxLineBytes does not reach the announcer.
+func tapLine(out io.Writer, read func(line string) (string, bool), found chan<- string) io.Writer {
+	first := &announcer{read: read, to: found}
 
-	return &listenTap{out: out, found: found, lines: &redactWriter{out: found, redactor: newRedactor(), limit: maxLineBytes}}
+	return &lineTap{out: out, found: first, lines: &redactWriter{out: first, redactor: newRedactor(), limit: maxLineBytes}}
 }
 
-// listenTap splits the output into lines only while its announcer waits for the listen line.
-type listenTap struct {
+// lineTap splits the output into lines only while its announcer waits for its line.
+type lineTap struct {
 	out   io.Writer
 	found *announcer
 	lines *redactWriter
 }
 
 // Write passes data to out first, so the listen line is in the output before the step starts.
-func (t *listenTap) Write(data []byte) (int, error) {
+func (t *lineTap) Write(data []byte) (int, error) {
 	n, err := t.out.Write(data)
-	if err != nil || t.found.url == nil {
+	if err != nil || t.found.to == nil {
 		return n, err
 	}
 
 	return t.lines.Write(data)
 }
 
-// announcer takes one line in each write, and sends on url the URL of the first line that listening reads.
+// announcer takes one line in each write, and sends on to what read returns for the first line that it takes.
 type announcer struct {
-	listening func(line string) (string, bool)
-	url       chan<- string
+	read func(line string) (string, bool)
+	to   chan<- string
 }
 
 func (a *announcer) Write(line []byte) (int, error) {
-	if a.url == nil {
+	if a.to == nil {
 		return len(line), nil
 	}
 
-	if address, ok := a.listening(strings.TrimSuffix(string(line), "\n")); ok {
-		a.url <- address
-		a.url = nil
+	if value, ok := a.read(strings.TrimSuffix(string(line), "\n")); ok {
+		a.to <- value
+		a.to = nil
 	}
 
 	return len(line), nil
@@ -351,7 +395,7 @@ func (s serving) baseURL(ctx context.Context, cmd *exec.Cmd, stdout, stderr io.W
 		return "", nil, err
 	}
 
-	server, ended, err := s.listen(ctx, s.c, cmd, port, stdout, stderr)
+	server, port, ended, err := s.listenFree(ctx, s.c, cmd, port, stdout, stderr)
 	if err != nil || ended != nil {
 		return "", ended, err
 	}

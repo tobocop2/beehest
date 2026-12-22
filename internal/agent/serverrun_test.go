@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -33,9 +34,26 @@ const listenText = "server listening on "
 // takenExit is the exit code of a fake server that cannot bind its port.
 const takenExit = 4
 
+// takenText comes before the port in the line that the fake server prints, as OpenCode does, when its port is in use.
+const takenText = "Failed to start server. Is port "
+
+// exitWithParent ends the process when its parent dies. A test binary that is killed runs no cleanup, and its fake server would stay.
+func exitWithParent() {
+	parent := os.Getppid()
+
+	go func() {
+		for os.Getppid() == parent {
+			time.Sleep(50 * time.Millisecond)
+		}
+
+		os.Exit(0)
+	}()
+}
+
 // TestMain lets the test binary act as the server of the fake CLI.
 func TestMain(m *testing.M) {
 	if len(os.Args) > 4 && os.Args[1] == serveArg {
+		exitWithParent()
 		os.Exit(serve(os.Args[2], os.Args[3], os.Args[4]))
 	}
 
@@ -63,7 +81,7 @@ func serve(port, mode, folder string) int {
 		time.Sleep(time.Second)
 	}
 
-	_ = os.WriteFile(filepath.Join(folder, "announced"), nil, 0o600) //nolint:errcheck,gosec // G703: a fake server writes into the temporary folder of the test that started it
+	_ = os.WriteFile(filepath.Join(folder, "announced"), []byte(ln.Addr().String()), 0o600) //nolint:errcheck,gosec // G703: a fake server writes into the temporary folder of the test that started it
 
 	_, _ = fmt.Fprintln(os.Stdout, listenText+"http://127.0.0.1:"+port)
 
@@ -97,7 +115,7 @@ func failTaken(port, folder string) int {
 
 // taken prints the error of a server whose port is taken and returns takenExit.
 func taken(port string) int {
-	_, _ = fmt.Fprintln(os.Stderr, "Failed to start server on port "+port)
+	_, _ = fmt.Fprintln(os.Stderr, takenText+port+" in use?")
 
 	return takenExit
 }
@@ -158,6 +176,8 @@ func (cliServer) Listening(line string) (string, bool) {
 
 	return strings.TrimSpace(address), found
 }
+
+func (cliServer) PortTaken(line string) bool { return strings.Contains(line, takenText) }
 
 // BaseURL reads the base URL of the model from the line "<model> <base URL>" of the models answer.
 func (cliServer) BaseURL(printed, model string) (string, error) {
@@ -481,7 +501,7 @@ func TestRunner_AForeignListenerOnTheServerPortIsNeverTakenForTheServerOfTheRun(
 	require.FileExists(t, filepath.Join(f.records, "foreignup"), "control: the foreign listener held the port while the server of the run started")
 	assert.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
 	assert.Equal(t, takenExit, got.ExitCode, "the run ends with the exit code of its own server, which never listened")
-	assert.Contains(t, got.Stderr, "Failed to start server on port", "the error line of the server reaches the run")
+	assert.Contains(t, got.Stderr, takenText, "the error line of the server reaches the run")
 	assert.NoFileExists(t, filepath.Join(f.records, "args"), "the step never ran against the listener of another process")
 }
 
@@ -507,4 +527,168 @@ func TestRunner_AServerThatIsSlowToListenIsAwaitedAndTheStepReachesIt(t *testing
 	assert.Zero(t, got.ExitCode, got.Stderr)
 	assert.FileExists(t, filepath.Join(f.records, "reached"), "the step reaches its server after the wait")
 	assert.NoFileExists(t, filepath.Join(f.records, "early"), "the step does not start before the server listens")
+}
+
+// takingPorts is an enforcer in front of startingEnforcer that acts as another program which takes the port of a server: before the start of each server
+// that take names, by its number from 1, it listens on the port of that server until the test ends.
+type takingPorts struct {
+	*startingEnforcer
+	t     *testing.T
+	take  func(server int) bool
+	start *int
+}
+
+// taking returns takingPorts in front of e.
+func taking(t *testing.T, e *startingEnforcer, take func(server int) bool) takingPorts {
+	t.Helper()
+
+	return takingPorts{startingEnforcer: e, t: t, take: take, start: new(int)}
+}
+
+func (e takingPorts) Start(ctx context.Context, plan sandbox.Plan, port int, cmd sandbox.Command) (*exec.Cmd, error) {
+	if isServe(cmd.Argv) {
+		*e.start++
+
+		if e.take(*e.start) {
+			// A listen that fails means that another program holds the port already, which is what this enforcer is for.
+			if ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:"+cmd.Argv[len(cmd.Argv)-1]); err == nil {
+				e.t.Cleanup(func() { _ = ln.Close() })
+			}
+		}
+	}
+
+	return e.startingEnforcer.Start(ctx, plan, port, cmd)
+}
+
+// passwordOf returns the password variable of the fake server in env.
+func passwordOf(env []string) string {
+	for _, pair := range env {
+		if value, ok := strings.CutPrefix(pair, "FAKE_PASSWORD="); ok {
+			return value
+		}
+	}
+
+	return ""
+}
+
+func TestRunner_AServedStepWhoseServerPortIsInUseRunsThroughAServerOnAnotherPort(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	cases := []struct {
+		name, model    string
+		taken, servers int
+	}{
+		{"the server of the step", "", 1, 2},
+		{"the server of the models ask", "p/m", 1, 3},
+		{"the server of the step after the models ask", "p/m", 2, 3},
+	}
+
+	for _, tc := range cases { //nolint:paralleltest // t.Setenv changes PATH for the process
+		t.Run(tc.name, func(t *testing.T) {
+			f, enforcer := confined(t, "")
+			f.spec.Model = tc.model
+			withServer(t, f, map[string]string{"models": "p/m http://127.0.0.1:9999/v1\n"})
+			f.spec.Enforcer = taking(t, enforcer, func(server int) bool { return server == tc.taken })
+
+			got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+			require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+			assert.Zero(t, got.ExitCode, got.Stderr)
+
+			ports := serverPorts(enforcer)
+			require.GreaterOrEqual(t, len(ports), tc.servers, "one server more, for the port that was in use")
+			assert.NotEqual(t, ports[tc.taken-1], ports[tc.taken], "the new server gets another port")
+			assert.Equal(t, ports[len(ports)-1], attachedPort(t, f), "the step attaches to the server that listens")
+			assert.FileExists(t, filepath.Join(f.records, "reached"), "and reaches it")
+			assert.Contains(t, enforcer.plan.Loopback, ports[len(ports)-1], "the plan of the step opens the port of that server")
+			assert.Contains(t, record(t, f.records, "env"), "FAKE_PASSWORD="+passwordOf(enforcer.calls[len(enforcer.calls)-2].Env)+"\n",
+				"the step and its server have one password")
+		})
+	}
+}
+
+func TestRunner_AServedStepWhoseServerPortsAreAllInUseEndsWithTheExitCodeOfItsServer(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, enforcer := confined(t, "")
+	withServer(t, f, nil)
+	f.spec.Enforcer = taking(t, enforcer, func(int) bool { return true })
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	assert.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assert.Equal(t, takenExit, got.ExitCode)
+	assert.Contains(t, got.Stderr, takenText)
+	assert.Len(t, serverPorts(enforcer), 3, "the runner tries three ports")
+	assert.NoFileExists(t, filepath.Join(f.records, "args"), "the step never ran")
+}
+
+func TestRunner_AServerThatExitsForAnotherReasonGetsNoSecondStart(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, enforcer := confined(t, "")
+	withServer(t, f, map[string]string{"serverexit": ""})
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	assert.Equal(t, 4, got.ExitCode, got.Note)
+	assert.Contains(t, got.Stderr, "the server failed")
+	assert.Len(t, serverPorts(enforcer), 1, "one start and no more")
+}
+
+// refusingPort is an enforcer whose first start of a server fails as the Linux bridge does when the port of the server is in use.
+type refusingPort struct {
+	*startingEnforcer
+	refused *bool
+}
+
+func (e refusingPort) Start(ctx context.Context, plan sandbox.Plan, port int, cmd sandbox.Command) (*exec.Cmd, error) {
+	if isServe(cmd.Argv) && !*e.refused {
+		*e.refused = true
+
+		return nil, fmt.Errorf("the step did not start: %w", sandbox.ErrPortTaken)
+	}
+
+	return e.startingEnforcer.Start(ctx, plan, port, cmd)
+}
+
+func TestRunner_AServedStepWhoseEnforcerSaysThatThePortIsInUseRunsOnAnotherPort(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, enforcer := confined(t, "")
+	withServer(t, f, nil)
+	f.spec.Enforcer = refusingPort{enforcer, new(bool)}
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assert.Zero(t, got.ExitCode, got.Stderr)
+	assert.FileExists(t, filepath.Join(f.records, "reached"))
+	ports := serverPorts(enforcer)
+	assert.Equal(t, ports[len(ports)-1], attachedPort(t, f))
+}
+
+// orphanScript starts the fake server on a port that the server picks ($0 is the test binary, $1 the folder), writes its pid, and ends once the server listens.
+const orphanScript = `"$0" ` + serveArg + ` 0 "" "$1" >/dev/null 2>&1 &
+echo $! > "$1/pid"
+for i in $(seq 200); do [ -s "$1/announced" ] && exit 0; sleep 0.05; done
+exit 1`
+
+func TestFakeServer_EndsWhenTheProcessThatStartedItDies(t *testing.T) {
+	t.Parallel()
+
+	self, err := os.Executable()
+	require.NoError(t, err)
+
+	folder := t.TempDir()
+	out, err := exec.CommandContext(t.Context(), "bash", "-c", orphanScript, self, folder).CombinedOutput() //nolint:gosec // a test runs its own binary
+	require.NoError(t, err, string(out))
+
+	_, port, err := net.SplitHostPort(record(t, folder, "announced"))
+	require.NoError(t, err)
+
+	number, err := strconv.Atoi(port)
+	require.NoError(t, err)
+
+	pid, err := strconv.Atoi(strings.TrimSpace(record(t, folder, "pid")))
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		if listening(t, number) {
+			assert.NoError(t, syscall.Kill(pid, syscall.SIGKILL), "the test stops the server that it started")
+		}
+	})
+
+	assert.Eventually(t, func() bool { return !listening(t, number) }, 10*time.Second, 50*time.Millisecond, "the server ends with its parent")
 }
