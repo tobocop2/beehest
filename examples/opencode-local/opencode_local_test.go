@@ -81,16 +81,20 @@ func TestWorkflow_EveryAgentCallNamesTheRunnerAndTheModelAndNoCallSetsTheSandbox
 	require.NotRegexp(t, `sandbox\s*=`, string(text))
 }
 
-func TestGuide_PullsOneGGUFFileOfARepositoryAndSetsItAsTheChatModel(t *testing.T) {
+func TestGuide_PullsTheModelOfTheWorkflowAndGivesItsProviderBlock(t *testing.T) {
 	t.Parallel()
 
 	guide, err := os.ReadFile("README.md")
 	require.NoError(t, err)
 
-	pulled := regexp.MustCompile("lilbee model pull ([^` ]+)").FindSubmatch(guide)
+	pulled := regexp.MustCompile("ollama pull ([^` ]+)").FindSubmatch(guide)
 	require.NotNil(t, pulled, "the guide holds a pull command")
-	require.Regexp(t, `^[^/]+/[^/]+/[^/]+\.gguf$`, string(pulled[1]), "lilbee refuses a bare name and gives no model id for a repository")
-	require.Contains(t, string(guide), "LILBEE_CHAT_MODEL="+string(pulled[1])+" lilbee serve --port", "the server answers only for the configured chat model")
+	id := "ollama/" + string(pulled[1])
+
+	require.Contains(t, string(guide), "Model: "+id+"\n")
+	require.Contains(t, string(guide), "LILBEE_CHAT_MODEL="+id+" lilbee serve --port", "the server answers only for the configured chat model")
+	require.Contains(t, string(guide), `"models": {"`+id+`": {`, "lilbee agent-config prints another id for this model, so the guide gives the block")
+	require.Contains(t, string(guide), `"limit": {"context": 32768, "output": 8192}`, "Ollama serves 32768 tokens, and OpenCode must compact before that")
 }
 
 func TestGuide_NamesTheModelOfTheWorkflow(t *testing.T) {

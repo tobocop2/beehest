@@ -1,10 +1,19 @@
 # OpenCode on a local model
 
-This example runs beehest on one machine with no hosted model account. Each agent step runs OpenCode, and OpenCode talks to a local model that lilbee serves.
+This example runs beehest on one machine with no hosted model account. Each agent step runs OpenCode, and OpenCode talks to a local model that lilbee serves from Ollama.
 
-Model: Gpt-Oss-20B
+Model: ollama/qwen3-coder:30b
 
-The model was chosen by size, not by a measurement. It has not run this workflow end to end. If it fails a step, change the `MODEL` line of `workflow.star` and this line together.
+## What was measured
+
+The measurements ran on a Mac with an M3 Pro and 36 GB of memory, with lilbee 0.6.90b694 and OpenCode 2.5.1.
+
+- A task of four tool calls (read a file, edit it, run a command, write a verdict file) passed in 4 of 5 runs. In the failed run the model wrote a tool call as plain text, so no tool ran.
+- One review step of beehest ran under the macOS sandbox and found the planted bug. It took 57 seconds.
+- Free memory stayed at 29% or more during that step, with a test binary running beside it.
+- The plan, implement and fix steps of this workflow did not run on this model.
+
+Ollama serves the model with a context of 32768 tokens. The first request of OpenCode holds about 5,200 tokens. A step that reads many files can fill the rest. The config below tells OpenCode the limit, so that it compacts the session before that. No step that large ran.
 
 ## What the example holds
 
@@ -17,19 +26,34 @@ Every agent call names `runner = "local"`. OpenCode reports no usage, so the poo
 
 ## Steps
 
-1. Install lilbee 0.6.90b693 and OpenCode. Other lilbee releases can differ in the commands and the model ids below. The adapter supports OpenCode from 1.19.5 up to but not including 3.0.0.
-2. Pull the model: `lilbee model pull unsloth/gpt-oss-20b-GGUF/gpt-oss-20b-Q4_K_M.gguf`. Name the one file: lilbee refuses a bare model name, and a repository name leaves the model id unknown. Run `lilbee model list` to see the installed model. The agent needs a context window of at least 64K tokens, so use a machine with enough memory or GPU.
-3. Start the server and leave it running: `LILBEE_CHAT_MODEL=unsloth/gpt-oss-20b-GGUF/gpt-oss-20b-Q4_K_M.gguf lilbee serve --port 8080`. The server answers a chat request only for the configured chat model, and a pull does not set it. A request for another installed model gets a refusal.
-4. Run `lilbee agent-config opencode`. Merge the block it prints into `~/.config/opencode/opencode.json`. The model id is the key under `provider.lilbee.models` in that block. `MODEL` in `workflow.star` is `lilbee/` and that key. For this model the key is `Gpt-Oss-20B`. If the block shows another key, change `MODEL` and the `Model:` line together. The block lists every installed chat model: copy the key of the model from step 2.
+1. Install Ollama, lilbee 0.6.90b694 and OpenCode. Other lilbee releases can differ in the commands and the model ids below. The adapter supports OpenCode from 1.19.5 up to but not including 3.0.0.
+2. Pull the model: `ollama pull qwen3-coder:30b`.
+3. Start the server and leave it running: `LILBEE_CHAT_MODEL=ollama/qwen3-coder:30b lilbee serve --port 8080`. The server answers a chat request only for the configured chat model.
+4. Run `lilbee token`. Add this block to `~/.config/opencode/opencode.json`, with that token as `apiKey`:
+
+   ```json
+   {
+     "provider": {"lilbee": {"npm": "@ai-sdk/openai-compatible", "name": "lilbee",
+       "options": {"baseURL": "http://127.0.0.1:8080/v1", "apiKey": "<token>"},
+       "models": {"ollama/qwen3-coder:30b": {"name": "ollama/qwen3-coder:30b", "tool_call": true,
+         "limit": {"context": 32768, "output": 8192}}}}}
+   }
+   ```
+
+   Do not use the block of `lilbee agent-config opencode` for this model: it names the model by another id and sets no context limit.
 5. Make the config folder. Copy `config/runners.star` to `<config folder>/runners.star`, and copy `project.star` to `<config folder>/projects/<name>.star`. Set `repo` in the project. Set `BEEHEST_CONFIG` to the config folder. The pull request targets `main`. If the `base_branch` of the project is another branch, set `BASE` to it.
 6. Check the files: `beehest check workflow workflow.star`, then `beehest check config`.
 7. File an issue in the repository, then run it: `beehest run <item> <name> --workflow workflow.star`.
 
+To free the memory, stop `lilbee serve` and run `ollama stop qwen3-coder:30b`.
+
 ## Limits
 
-The project sets `sandbox = "off"`, so the steps run with the rights of your user: use a repository that you trust. A confined OpenCode step can now reach the provider of its runner, because the runner folder can hold an `opencode/opencode.json` that beehest copies into the run. Turning the sandbox on is therefore possible, but this example has not tried it.
+The project sets `sandbox = "off"`, so the steps run with the rights of your user: use a repository that you trust.
 
-`lilbee agent-config opencode` writes the session token of the server into `opencode.json` as plain text. The token is valid for a loopback server and ends when the server stops. Run `lilbee serve` again and merge the new block after each restart.
+Only one review step ran confined. For a confined step, beehest copies `<config_dir>/opencode/opencode.json` into the run, so put the block in that file under the `config_dir` of the runner. A confined step also needs `user.name` and `user.email` in your git config.
+
+The token in `opencode.json` is plain text. It is valid for a loopback server and changes when the server starts again. Put the new token in the block after each restart.
 
 The guide uses `lilbee serve` and not `lilbee launch opencode`. The launcher starts a server only for its own session, and a beehest step does not get its token.
 
