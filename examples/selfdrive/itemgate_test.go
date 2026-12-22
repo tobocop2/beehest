@@ -43,15 +43,17 @@ for test in $(printf '%s' "$run" | sed 's,TestScripts\$/,,' | tr -d '^()$' | tr 
 done
 `
 
-// fakeMake is logged with the report of one part of cmd/beehest. It holds one test that ran and each test in SKIPPED_CMD as skipped.
+// fakeMake is logged with the reports of the three parts of cmd/beehest. Each holds one test that ran. A word <part>:<test> in SKIPPED_CMD adds a skipped test to a part.
 const fakeMake = logged + `case "$*" in
 *test-run-cmd-2*)
-	{
-		echo '<testcase classname="p" name="TestRan" time="0.1"></testcase>'
-		for test in $SKIPPED_CMD; do
-			printf '<testcase classname="p" name="%s" time="0.1">\n<skipped message="=== RUN"></skipped>\n</testcase>\n' "$test"
+	for part in 1 2 3; do
+		echo '<testcase classname="p" name="TestRan" time="0.1"></testcase>' > reports/junit-cmd-$part.xml
+		for skip in $SKIPPED_CMD; do
+			case $skip in
+			$part:*) printf '<testcase classname="p" name="%s" time="0.1">\n<skipped message="=== RUN"></skipped>\n</testcase>\n' "${skip#*:}" >> reports/junit-cmd-$part.xml ;;
+			esac
 		done
-	} > reports/junit-cmd-2.xml
+	done
 	;;
 esac
 `
@@ -306,21 +308,29 @@ func TestItemGate_RefusesANamedRunThatRanNoTest(t *testing.T) {
 	script := map[string]string{"cmd/beehest/testdata/e2e/serve.txt": "exec beehest serve --help\n"}
 
 	for name, tc := range map[string]struct {
-		change map[string]string
-		absent string
-		code   int
-		out    string
+		change  map[string]string
+		absent  string
+		skipped string
+		code    int
+		out     string
 	}{
 		"every_named_test_is_absent": {change: tests, absent: "TestNew TestNewer", code: 1, out: "item-gate: failed: named-flow-ran-no-test\n"},
 		"one_named_test_is_absent":   {change: tests, absent: "TestNew", out: "note TestNew did not run here. A build tag or a file name can keep it for another system\n"},
 		"the_script_is_absent":       {change: script, absent: "serve", code: 1, out: "item-gate: failed: e2e-ran-no-test\n"},
-		"each_test_ran":              {change: tests, out: "item-gate: passed\n"},
-		"the_script_ran":             {change: script, out: "item-gate: passed\n"},
+		"every_named_test_skipped": {
+			change: tests, skipped: "TestNew TestNewer", code: 1,
+			out: "error no test of named-flow ran, so no test here judges the change. Add a test that runs on this host. Skipped here: TestNew TestNewer\n",
+		},
+		"one_named_test_is_absent_and_one_skipped": {change: tests, absent: "TestNew", skipped: "TestNewer", code: 1, out: "Skipped here: TestNewer\n"},
+		"one_named_test_skipped":                   {change: tests, skipped: "TestNew", out: "item-gate: passed (skipped on this host: 1)\n"},
+		"the_script_skipped":                       {change: script, skipped: "serve", code: 1, out: "Skipped here: TestScripts/serve\nitem-gate: failed: e2e-ran-no-test (skipped on this host: 1)\n"},
+		"each_test_ran":                            {change: tests, out: "item-gate: passed\n"},
+		"the_script_ran":                           {change: script, out: "item-gate: passed\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			run := runItemGate(t, tc.change, "ABSENT="+tc.absent)
+			run := runItemGate(t, tc.change, "ABSENT="+tc.absent, "SKIPPED="+tc.skipped)
 
 			assert.Equal(t, tc.code, run.code, run.out)
 			assert.Contains(t, run.out, tc.out)
@@ -343,11 +353,11 @@ func TestItemGate_NamesAndCountsTheTestsThatSkipped(t *testing.T) {
 		end    string
 	}{
 		"no_test_skipped": {change: command, end: "item-gate: passed\n"},
-		"two_scripts_of_the_command": {
+		"a_script_in_each_part_of_the_command": {
 			change: command,
-			vars:   []string{"SKIPPED_CMD=TestScripts/incident TestScripts/postgres"},
-			notes:  []string{"note TestScripts/incident skipped on this host\n", "note TestScripts/postgres skipped on this host\n"},
-			end:    "item-gate: passed (skipped on this host: 2)\n",
+			vars:   []string{"SKIPPED_CMD=1:TestScripts/incident 2:TestScripts/postgres 3:TestScripts/serve"},
+			notes:  []string{"note TestScripts/incident skipped on this host\n", "note TestScripts/postgres skipped on this host\n", "note TestScripts/serve skipped on this host\n"},
+			end:    "item-gate: passed (skipped on this host: 3)\n",
 		},
 		"a_test_of_the_scan_list": {
 			change: document,

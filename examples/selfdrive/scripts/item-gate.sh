@@ -57,8 +57,9 @@ step() {
 	[ "$rc" -eq 0 ] || failed="$failed $name"
 }
 
-# skips <report>...: name and count each test that the JUnit reports show as skipped.
+# skips <report>...: name and count each test that the JUnit reports show as skipped. absent holds the names of the last report.
 skips() {
+	absent=
 	for report in "$@"; do
 		[ -e "$report" ] || continue
 		absent=$(awk '/<testcase /{ name = $0; sub(/.* name="/, "", name); sub(/".*/, "", name) } /<skipped/{ print name }' "$report")
@@ -78,7 +79,7 @@ tests() {
 	skips "$REPORTS/junit-item-$runs.xml"
 }
 
-# named <name> <tests> <argument>...: run the named tests, and read in the report that they ran. go test passes when -run matches no test.
+# named <name> <tests> <argument>...: run the named tests, and read in the report that they ran. go test passes when -run matches no test, and when each test skips.
 named() {
 	wanted=$2
 	name=$1
@@ -86,14 +87,14 @@ named() {
 	tests "$name" "$@"
 	ran=
 	for test in $wanted; do
-		if grep -qs " name=\"$test\"" "$REPORTS/junit-item-$runs.xml"; then
-			ran=yes
-		else
+		if ! grep -qs " name=\"$test\"" "$REPORTS/junit-item-$runs.xml"; then
 			echo "note $test did not run here. A build tag or a file name can keep it for another system"
+		elif ! printf '%s\n' "$absent" | grep -qxF "$test"; then
+			ran=yes
 		fi
 	done
 	if [ -z "$ran" ]; then
-		echo "error no test of $name ran, so no test here judges the change. Add a test that runs on this host."
+		echo "error no test of $name ran, so no test here judges the change. Add a test that runs on this host.${absent:+ Skipped here: $(printf '%s\n' "$absent" | paste -s -d ' ' -)}"
 		failed="$failed $name-ran-no-test"
 	fi
 }
