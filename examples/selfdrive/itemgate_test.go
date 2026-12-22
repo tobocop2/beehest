@@ -68,6 +68,8 @@ func gateRepo() map[string]string {
 		"scripts/mutation-pr.sh":                        calledScript,
 		"scripts/secret-scan.sh":                        calledScript,
 		"scripts/flow-shards.sh":                        calledScript,
+		"internal/readrules/rules_test.go":              "package readrules\n\nfunc TestRules(t *testing.T) {}\n",
+		"examples/selfdrive/scripts/scan-tests.tsv":     "./cmd/beehest\tTestOther\n./internal/gate\tTestScan\n./internal/readrules\tTestRu.*\n",
 	}
 }
 
@@ -149,21 +151,29 @@ func TestItemGate_RunsTheTestsThatTheChangeReachesAndNoOther(t *testing.T) {
 	}{
 		"a_package_runs_whole": {
 			change: map[string]string{"internal/gate/gate.go": "package gate // new\n"},
-			want:   []string{"-timeout 18m ./internal/gate\n"},
-			never:  []string{"./internal/flow", "./cmd/beehest", "./examples"},
+			want:   []string{"-timeout 18m ./cmd/beehest ./internal/gate\n"},
+			never:  []string{"./internal/flow", "./examples", "TestScan", "TestOther"},
 		},
 		"a_go_file_in_testdata_runs_the_package_above_it": {
 			change: map[string]string{"internal/gate/testdata/fix.go": "package fix // new\n"},
-			want:   []string{"-timeout 18m ./internal/gate\n"},
+			want:   []string{"-timeout 18m ./cmd/beehest ./internal/gate\n"},
 		},
 		"a_heavy_package_runs_the_tests_of_the_changed_test_files": {
 			change: map[string]string{"internal/flow/engine.go": "package flow // new\n", "internal/flow/new_test.go": "package flow\n\nfunc TestNew(t *testing.T) {}\n\nfunc TestNewer(t *testing.T) {}\n\nfunc helper() {}\n"},
-			want:   []string{"-run ^(TestNew|TestNewer)$ ./internal/flow\n", "ran scripts/flow-shards.sh check test-flow-list.log scripts/flow-test-times.txt\n"},
+			want:   []string{"-run ^(TestNew|TestNewer)$ ./internal/flow\n", "-timeout 18m ./cmd/beehest\n", "ran scripts/flow-shards.sh check test-flow-list.log scripts/flow-test-times.txt\n"},
 			never:  []string{"TestEngine", "helper"},
 		},
-		"the_test_of_all_end_to_end_scripts_never_counts_as_one_test": {
-			change: map[string]string{"cmd/beehest/e2e_test.go": "package main\n\nfunc TestScripts(t *testing.T) {}\n\nfunc TestOther(t *testing.T) { t.Log() }\n"},
-			want:   []string{"-run ^(TestOther)$ ./cmd/beehest\n"},
+		"a_module_file_runs_the_command": {
+			change: map[string]string{"go.mod": "module m\n"},
+			want:   []string{"-timeout 18m ./cmd/beehest\n"},
+		},
+		"a_file_of_an_example_runs_the_command": {
+			change: map[string]string{"examples/notes.md": "text\n"},
+			want:   []string{"-timeout 18m ./cmd/beehest ./examples\n"},
+		},
+		"the_whole_command_runs_a_changed_end_to_end_script_once": {
+			change: map[string]string{"cmd/beehest/main.go": "package main // new\n", "cmd/beehest/testdata/e2e/serve.txt": "exec beehest serve --new\n"},
+			want:   []string{"-timeout 18m ./cmd/beehest\n"},
 			never:  []string{"TestScripts"},
 		},
 		"a_changed_end_to_end_script_runs_alone": {
@@ -178,7 +188,7 @@ func TestItemGate_RunsTheTestsThatTheChangeReachesAndNoOther(t *testing.T) {
 		},
 		"a_script_runs_the_tests_that_name_it": {
 			change: map[string]string{"scripts/mutation-pr.sh": calledScript + "# new\n"},
-			want:   []string{"-run ^TestScripts$/^(mutation-results)$ ./cmd/beehest\n", "-timeout 18m ./internal/gate\n"},
+			want:   []string{"-run ^TestScripts$/^(mutation-results)$ ./cmd/beehest\n", "-timeout 18m ./internal/gate\n", "-run ^(TestOther)$ ./cmd/beehest\n"},
 		},
 		"a_script_that_no_test_names_is_noted": {
 			change: map[string]string{"scripts/lonely.sh": calledScript + "# new\n"},
@@ -192,11 +202,11 @@ func TestItemGate_RunsTheTestsThatTheChangeReachesAndNoOther(t *testing.T) {
 		"a_document_runs_the_checks_of_the_examples": {
 			change: map[string]string{"docs/design.md": "new\n"},
 			want:   []string{"-timeout 18m ./examples\n"},
-			never:  []string{"./internal/gate", "./internal/flow"},
+			never:  []string{"-timeout 18m ./internal/gate", "./internal/flow"},
 		},
 		"a_test_helper_of_a_heavy_package_is_noted": {
 			change: map[string]string{"internal/flow/helper_test.go": "package flow\n\nfunc helper() {}\n"},
-			never:  []string{"-run"},
+			never:  []string{"$ ./internal/flow", "-timeout 18m ./internal/flow"},
 			out:    "note internal/flow changes only in files that hold no test, such as a helper or data. The batch gate runs its tests\n",
 		},
 		"a_name_outside_ascii_runs_its_package": {
@@ -205,12 +215,12 @@ func TestItemGate_RunsTheTestsThatTheChangeReachesAndNoOther(t *testing.T) {
 		},
 		"a_data_file_of_a_heavy_package_is_noted": {
 			change: map[string]string{"internal/flow/testdata/golden.txt": "new\n"},
-			never:  []string{"-run"},
+			never:  []string{"$ ./internal/flow", "-timeout 18m ./internal/flow"},
 			out:    "note internal/flow changes only in files that hold no test, such as a helper or data. The batch gate runs its tests\n",
 		},
 		"a_deleted_file_runs_its_package": {
-			change: map[string]string{"internal/gate/scripts_test.go": ""},
-			want:   []string{"-timeout 18m ./internal/gate\n"},
+			change: map[string]string{"internal/readrules/rules.go": ""},
+			want:   []string{"-timeout 18m ./cmd/beehest ./internal/readrules\n"},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -220,7 +230,7 @@ func TestItemGate_RunsTheTestsThatTheChangeReachesAndNoOther(t *testing.T) {
 
 			require.Zero(t, run.code, run.out)
 
-			for _, step := range []string{"make liter-llm-native\n", "go vet ./...\n", "make format-check\n", "make lint\n", "ran scripts/secret-scan.sh \n", "-timeout 18m ./internal/readrules\n"} {
+			for _, step := range []string{"make liter-llm-native\n", "go vet ./...\n", "make format-check\n", "make lint\n", "ran scripts/secret-scan.sh \n", "./internal/readrules\n"} {
 				assert.Contains(t, run.calls, step, "each head gets the checks of the whole module")
 			}
 
@@ -277,6 +287,48 @@ func TestItemGate_RefusesANamedRunThatRanNoTest(t *testing.T) {
 	}
 }
 
+func TestItemGate_TheScanListRunsForEachHead(t *testing.T) {
+	t.Parallel()
+
+	run := runItemGate(t, map[string]string{"docs/design.md": "new\n"})
+
+	assert.Zero(t, run.code, run.out)
+
+	for _, row := range []string{"-run ^(TestOther)$ ./cmd/beehest\n", "-run ^(TestScan)$ ./internal/gate\n", "-run ^(TestRu.*)$ ./internal/readrules\n"} {
+		assert.Contains(t, run.calls, row)
+	}
+
+	assert.Contains(t, run.out, "STEP_RESULT name=scan-internal-gate rc=0\n")
+}
+
+// go test passes when -run matches no test, so a renamed test would leave the gate with no sign.
+func TestScanList_EveryRowNamesATest(t *testing.T) {
+	t.Parallel()
+
+	list, err := os.ReadFile("scripts/scan-tests.tsv")
+	require.NoError(t, err)
+
+	for row := range strings.Lines(string(list)) {
+		folder, patterns, ok := strings.Cut(strings.TrimSuffix(row, "\n"), "\t")
+		require.True(t, ok, "no tab in %q", row)
+
+		files, err := filepath.Glob(filepath.Join("../..", folder, "*_test.go"))
+		require.NoError(t, err)
+
+		var source strings.Builder
+
+		for _, file := range files {
+			text, err := os.ReadFile(file) //nolint:gosec // the test reads the tests of its own repository
+			require.NoError(t, err)
+			source.Write(text)
+		}
+
+		for pattern := range strings.SplitSeq(patterns, "|") {
+			assert.Regexp(t, `(?m)^func `+pattern+`\(`, source.String(), folder)
+		}
+	}
+}
+
 func TestItemGate_ARedStepFailsTheGateAndTheLaterStepsStillRun(t *testing.T) {
 	t.Parallel()
 
@@ -285,7 +337,7 @@ func TestItemGate_ARedStepFailsTheGateAndTheLaterStepsStillRun(t *testing.T) {
 	assert.Equal(t, 1, run.code)
 	assert.Contains(t, run.out, "STEP_RESULT name=lint rc=1\n")
 	assert.Contains(t, run.out, "item-gate: failed: lint\n")
-	assert.Contains(t, run.calls, "./internal/gate\n")
+	assert.Contains(t, run.calls, "-timeout 18m ./cmd/beehest ./internal/gate\n")
 }
 
 func TestItemGate_AHeadWithNoBaseRunsTheFullGate(t *testing.T) {
