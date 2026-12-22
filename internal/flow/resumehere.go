@@ -206,7 +206,7 @@ func (c *Client) beginMove(last run) (*moveSpan, error) {
 	return span, nil
 }
 
-// markMove sets the move mark on each row, with the queue that the cancel takes from the row.
+// markMove sets the move mark on each row, with the queue of the row.
 func (c *Client) markMove(rows []dbos.WorkflowStatus) error {
 	for _, row := range rows {
 		mark := map[string]any{moveAttribute: moveMark{To: c.version, Queue: row.QueueName}}

@@ -529,7 +529,7 @@ func (e *Engine) register(opts Options) error {
 // deepestKept returns the depth of the children of the deepest item run that can run again: one that is open, or canceled or failed and so open to a resume.
 // A project file that lowered max_spawn_depth must not leave such a run on a queue that no worker reads, and the replay of its spawn names the queue of its children.
 func (e *Engine) deepestKept() (int, error) {
-	// The depth comes from the input: a canceled row has lost its queue name.
+	// The depth comes from the input: a row canceled by an older library holds no queue name.
 	states := dbos.WithFilterStatus(dbos.WorkflowStatusPending, dbos.WorkflowStatusEnqueued, dbos.WorkflowStatusCancelled, dbos.WorkflowStatusError)
 
 	rows, err := e.store().List(dbos.WithFilterName(itemName), states, dbos.WithFilterLoadInput(true))
