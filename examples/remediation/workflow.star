@@ -513,6 +513,7 @@ def settings(project, stream = ""):
         _round_selector(block, got)
 
     _method_vars(project.vars)
+    _public_branches(project.vars, got)
     if ci_once(project) and got["base"] == project.base_branch:
         _vars_refuse("ci_once", "is true, and the round lands on the trunk %s. A lane merge there needs the Actions runs that ci_once cancels. Set vars.round.base to an integration branch, or set vars.ci_once to false." % project.base_branch)
 
@@ -568,8 +569,75 @@ def _method_vars(vars):
     if "ci_wait" in vars:
         _method_ci_wait(vars["ci_wait"])
 
+    if "private_names" in vars:
+        _method_private_names(vars["private_names"])
+
     if "ci_once" in vars:
         _method_ci_once(vars["ci_once"])
+
+# The least characters of a private name. A shorter name matches almost every text, and scripts/name-scan.sh has the same limit.
+NAME_LEAST = 4
+
+# The keys of vars.round that name a branch that the round pushes.
+PUBLIC_BRANCH_KEYS = ["base", "next_base"]
+
+def _squashed(text):
+    """Returns the text in lower case with no space and none of the signs that stand for a space in a branch name."""
+    for sign in [" ", "-", "_", ".", "/"]:
+        text = text.replace(sign, "")
+    return text.lower()
+
+def _method_private_names(value):
+    # A refusal of this setting never prints the value, because the value is private.
+    if type(value) != "list":
+        _vars_refuse("private_names", "is of type %s. Write a list of names, for example [\"a customer\"], or leave the key out." % type(value))
+
+    for n, name in enumerate(value):
+        if type(name) != "string" or len(_squashed(name)) < NAME_LEAST or name != name.strip() or "\\" in name or "\n" in name:
+            _vars_refuse("private_names", "holds a wrong entry %d. Write each name as text on one line, with no space at its ends, no backslash and %d characters or more. A space and the signs - _ . / do not count." % (n + 1, NAME_LEAST))
+
+# Reads the private names on stdin, one line for each: the position of the entry, a space and the name. Its arguments select the commits.
+# It prints the position and the commit of the first match, and never a name or a message, because the engine keeps the output of a command step.
+# A git error exits with 3 and a missing list with 4, so an error never reads as no match. A line break in a message counts as a space.
+MESSAGES_SCRIPT = r"""messages=$(git log --no-color --format='%x01%H%n%B' "$@") || exit 3
+{ cat && printf '\001\n%s\n' "$messages"; } | LC_ALL=C awk '
+function check(n) {
+    for (n = 1; n <= count && !found; n++) if (index(text, names[n]) > 0) { print entry[n], commit; found = 1 }
+}
+$0 == "\001" && !reading { reading = 1; next }
+!reading { count++; entry[count] = $1; $1 = ""; names[count] = tolower(substr($0, 2)); next }
+substr($0, 1, 1) == "\001" { check(); commit = substr($0, 2); text = ""; next }
+{ $1 = $1; text = text " " tolower($0) }
+END { if (!reading || count == 0) exit 4; check() }
+'"""
+
+# What to do about a refused message in the folder of an item. The commit is not in the forge, so a new message rewrites nothing that is public.
+REWORD = "Reword the commit in the folder of the item: `git commit --amend` for the last commit, `git rebase -i` for an earlier one."
+
+def public_messages(project, item, step, head, since, advice = REWORD):
+    """Stops the run before the push of `head` when the message of a commit that no ref of `since` holds has a name of vars.private_names. A project with no such name runs no step.
+    A message is public after the push, and the engine pushes no rewritten commit. The refusal gives the position of the entry and the commit, and neither the name nor the message."""
+    names = project.vars.get("private_names", [])
+    if len(names) == 0:
+        return
+
+    # awk folds the case of the letters a to z only, so a name with other letters is also looked for in lower case and in upper case.
+    lines = ["%d %s" % (n + 1, form) for n, name in enumerate(names) for form in [name, name.lower(), name.upper()]]
+    read = command(name = "messages-" + step, run = ["sh", "-c", MESSAGES_SCRIPT, "messages", head, "--not"] + since + ["--"], stdin = "\n".join(lines) + "\n")
+    if read.rc != 0:
+        fail("REFUSE: the step messages-%s could not read the messages of the commits that %s does not hold, so nothing was pushed. Check the folder of the item. %s" % (step, " or ".join(since), restart_steps(item)))
+
+    found = read.stdout.split()
+    if len(found) > 0:
+        fail("REFUSE: the message of the commit %s holds the entry %s of vars.private_names, so nothing was pushed. %s %s" % (found[1], found[0], advice, restart_steps(item)))
+
+def _public_branches(vars, round_settings):
+    """Refuses a round with a private name in a branch that it pushes: the branch is public after its first push. The refusal names the entry by its position.
+    A branch name holds no space, so the check compares the two texts without spaces and without the signs that stand for one."""
+    for key in PUBLIC_BRANCH_KEYS:
+        for n, name in enumerate(vars.get("private_names", [])):
+            if _squashed(name) in _squashed(round_settings[key]):
+                _vars_refuse("private_names", "has the entry %d in the name of the branch vars.round.%s. Give the branch a neutral name before its first push." % (n + 1, key))
 
 def _method_ci_once(value):
     if type(value) != "bool":
@@ -912,6 +980,12 @@ def address_problem(owner_email):
 
     return ""
 
+def public_rules(project, base = ""):
+    """Returns the forbid_text patterns of every public text: the attribution patterns, one pattern for each name of vars.private_names, and the closing keywords when `base` is a branch other than the trunk.
+    A name is text and not a pattern, and its case does not count. A refusal gives the position of the pattern in this list, and never the name."""
+    rules = ATTRIBUTION + ["(?i)\\Q%s\\E" % name for name in project.vars.get("private_names", [])]
+    return rules if base in ["", project.base_branch] else rules + CLOSING_KEYWORDS
+
 def id_patterns(ids):
     """Returns the forbid_text patterns of a merge for the ids of its items, to add to the attribution patterns. No line of a pull request body or of a commit message may match them.
     A text names a change by its problem, fix and result, and never by a tracker id. An id that is only digits is the number of a GitHub issue, which a body may cite as #N, so it adds no pattern."""
@@ -993,7 +1067,7 @@ def uncaused_text(implement, fixes):
 
     return json.encode(joined)
 
-def file_parked(parked, output = "parked", withheld = None, headings = []):
+def file_parked(project, parked, output = "parked", withheld = None, headings = []):
     """Files one issue for each finding that the review loop leaves open. `parked` is the output of the settle step, or the joined outputs `uncaused` of the lanes: a JSON list. `output` names it in a refusal, and a text that is not JSON is refused with that name and the start of the text.
     Each finding has an id (words in lower case joined by hyphens, the same for the same finding), a title, a body in the template of the repository,
     `found` (how the finding was found, with the commit and the exact command), a severity of P0 to P3, and `operator` (true when an operator hits it in normal use).
@@ -1047,7 +1121,7 @@ def file_parked(parked, output = "parked", withheld = None, headings = []):
             body = entry["body"].rstrip() + "\n\n## How it was found\n\n" + entry["found"].strip(),
             severity = entry["severity"],
             operator = entry["operator"] == True,
-            forbid_text = ATTRIBUTION,
+            forbid_text = public_rules(project),
         )
 
 def ask_approval(id, head, pr, round_settings):
@@ -1110,7 +1184,7 @@ def land(approved, project, round_settings, n, run):
         prs.append(struct(item = id, head = head, closes = entry.closes, **own_draft))
 
     for skipped in stopped:
-        item_comment(name = "stop-" + skipped.item, id = skipped.item, key = "rejected", text = skipped.reason, forbid_text = ATTRIBUTION)
+        item_comment(name = "stop-" + skipped.item, id = skipped.item, key = "rejected", text = skipped.reason, forbid_text = public_rules(project))
         item_status(name = "stop-hold-" + skipped.item, id = skipped.item, status = "hold")
 
     # The scope check: a pull request that closes an issue that is new since its first review waits for the owner. The owner answers the run `run` with "keep #N", and any other answer rejects the member here.
@@ -1125,7 +1199,7 @@ def land(approved, project, round_settings, n, run):
             ask_approval(pr.item, pr.head, getattr(pr, "own_draft", 0), round_settings)
 
     for refused in held.rejected:
-        item_comment(name = "scope-no-" + refused.item, id = refused.item, key = "rejected", text = refused.reason, forbid_text = ATTRIBUTION)
+        item_comment(name = "scope-no-" + refused.item, id = refused.item, key = "rejected", text = refused.reason, forbid_text = public_rules(project))
         item_status(name = "scope-hold-" + refused.item, id = refused.item, status = "hold")
 
     if len(prs) == 0:
@@ -1134,7 +1208,7 @@ def land(approved, project, round_settings, n, run):
     if round_settings["hand_off"]:
         # The owner merges, and no pull request is ready before the gate passed on the union of the members. The batch gates the union and splits a red one, and lands nothing: the members that it passed are the ones to mark ready.
         own = {"logins": [round_settings["owner"]], "emails": [round_settings["owner_email"]]}
-        forbidden = (ATTRIBUTION if base == project.base_branch else ATTRIBUTION + CLOSING_KEYWORDS) + id_patterns([pr.item for pr in prs])
+        forbidden = public_rules(project, base) + id_patterns([pr.item for pr in prs])
         gated = batch_merge(
             name = "round-gate-%d" % n,
             prs = prs,
@@ -1170,7 +1244,7 @@ def land(approved, project, round_settings, n, run):
             hold = "hold",
             own = {"logins": [round_settings["owner"]], "emails": [round_settings["owner_email"]]},
             gate_run = round_settings["union_gate"],
-            forbid_text = (ATTRIBUTION if base == project.base_branch else ATTRIBUTION + CLOSING_KEYWORDS) + id_patterns([pr.item for pr in prs]),
+            forbid_text = public_rules(project, base) + id_patterns([pr.item for pr in prs]),
             integration = round_settings["integration_pr"],
         )
         waiting = out.deferred
@@ -1186,12 +1260,12 @@ def land(approved, project, round_settings, n, run):
     # A rejected item gets the reason as a comment and the hold status, so it does not come back until a person reads it.
     # With hand_off, a pull request that is closed, whose head moved after the ready mark, or that has a reason to wait is rejected, and a ready one is a draft again.
     for rejected in out.rejected:
-        item_comment(name = "no-" + rejected.item, id = rejected.item, key = "rejected", text = rejected.reason, forbid_text = ATTRIBUTION)
+        item_comment(name = "no-" + rejected.item, id = rejected.item, key = "rejected", text = rejected.reason, forbid_text = public_rules(project))
         item_status(name = "hold-" + rejected.item, id = rejected.item, status = "hold")
 
     heads = {entry.item: entry.head for entry in approved}
     for landed in out.merged:
-        record_merge(landed, heads[landed], base)
+        record_merge(project, landed, heads[landed], base)
 
     # Every merge is recorded before a sweep, so a sweep that fails leaves no merged item open.
     # With vars.ci_once set, the host gate ran on the union that the batch merged. The gate holds at the new tip when the landing proof leaves no merged member unproven on the base.
@@ -1268,7 +1342,7 @@ def report_survival(project, round_settings, n, pr, posted):
         key = "survival-%d" % n,
         pr = pr,
         text = "After this landing, the tip of %s lacks lines that merges of the round added. There are %d new rows. Read each row. A later commit can rightly change a line, and a file that is gone may be a retirement.\n\n| Merge | Subject | File | Result |\n|---|---|---|---|\n%s%s" % (round_settings["base"], len(rows), "\n".join(shown), more),
-        forbid_text = ATTRIBUTION,
+        forbid_text = public_rules(project),
         failure = "return",
     )
     if posting.error != "":
@@ -1310,7 +1384,7 @@ def review_foreign(item, pr, project, round_settings):
         head = fetched.head,
         event = "request_changes" if len(findings) > 0 else "comment",
         text = foreign_notes(item, project, int(pr), count = len(findings)).reviewed,
-        forbid_text = ATTRIBUTION,
+        forbid_text = public_rules(project),
     )
 
     return findings
@@ -1434,10 +1508,10 @@ def foreign_followup(recorded, project):
         shared = True,
         title = "Open review findings of the merged pull request #%d" % pr,
         body = "Pull request %s#%d merged with open review findings. Open findings: %d. The review posted a count only. Read the findings in the run record of the review.\n" % (project.repo, pr, len(findings)) + followup_sections(findings),
-        forbid_text = ATTRIBUTION,
+        forbid_text = public_rules(project),
     ).id
 
-def record_merge(id, head, base):
+def record_merge(project, id, head, base):
     """Closes the issue of the item `id` that a batch merged into the round branch `base`, with the evidence: a comment, then the status closed. The tracker builtins do both,
     so the close does not depend on an agent, on the gh tool or on an integration pull request that exists (vars.round.integration_pr may be 0).
     The count rows of the integration pull request are written by round_integration, not here."""
@@ -1446,7 +1520,7 @@ def record_merge(id, head, base):
         id = id,
         key = "merged",
         text = "Merged into %s at %s. The gate passed at that head and the review approved it." % (base, head),
-        forbid_text = ATTRIBUTION + id_patterns([id]),
+        forbid_text = public_rules(project) + id_patterns([id]),
     )
     item_status(name = "closed-" + id, id = id, status = "closed")
 
@@ -1579,6 +1653,8 @@ def sync_trunk(item, project, round_settings, n, carried):
         # The agent has no credential, so the engine pushes the merge commit to the sync branch. With no lease, git takes the merge only as a fast forward of the sync branch.
         # A resolve that made no commit ends on the head it started on, which is not a commit of the sync branch, so a push of it would move the branch off its commits.
         if resolve.committed:
+            since = ["origin/" + line["branch"], "origin/" + line["source"]]
+            public_messages(project, item, "sync-%d" % n, resolve.head_sha, since, advice = "A new run makes this merge commit again.")
             push(name = "push-sync-%d" % n, branch = line["branch"], head = resolve.head_sha, expect = "")
         line = sync_check("sync-again-%d" % n, round_settings, project)
 
@@ -1739,7 +1815,7 @@ def ask_domain(item, project, foreign, subject):
     The comment has its own key: hold_item writes one note for each run, and a later hold of a lane would lose its note."""
     question = "This item asks for behavior for one domain: %s. The product stays general. Do you want it?" % subject
     note = "\n".join(["Needs the owner: " + question, "", "Options:"] + ["%d. %s" % (n + 1, option) for n, option in enumerate(DOMAIN_OPTIONS)])
-    item_comment(name = "domain-note", id = item.id, key = "domain-note", text = for_owner(foreign, note, foreign_notes(item, project, 0).hold), forbid_text = ATTRIBUTION)
+    item_comment(name = "domain-note", id = item.id, key = "domain-note", text = for_owner(foreign, note, foreign_notes(item, project, 0).hold), forbid_text = public_rules(project))
     ruling = wait(note, name = "domain-answer", choices = DOMAIN_OPTIONS, holds = item.id)
     item_status(name = "domain-open", id = item.id, status = "open")
     return ruling.answer
@@ -2188,7 +2264,7 @@ def _lane(item, project, round_settings):
     if origin != None and patched("claim-audit"):
         claim = claim_audit(item, round_settings, origin.comments)
         if claim != "":
-            item_comment(name = "claimed", id = item.id, key = "claimed", text = for_owner(foreign, "Held: " + claim, foreign_notes(item, project, 0).claimed), forbid_text = ATTRIBUTION)
+            item_comment(name = "claimed", id = item.id, key = "claimed", text = for_owner(foreign, "Held: " + claim, foreign_notes(item, project, 0).claimed), forbid_text = public_rules(project))
             item_status(name = "hold-claimed", id = item.id, status = "hold")
             return item_value(item, "", False, "claimed", 0)
 
@@ -2283,7 +2359,7 @@ def _lane(item, project, round_settings):
             fail("REFUSE: the implement lane held the item %d times, and the owner answered each time. Check the item. %s" % (HOLD_ASKS, restart_steps(item)))
 
         asks += 1
-        held = hold_item(name = "hold-implement-%d" % asks, id = item.id, raw = implement.hold, forbid_text = ATTRIBUTION, shown = for_owner(foreign, "", foreign_notes(item, project, 0).hold))
+        held = hold_item(name = "hold-implement-%d" % asks, id = item.id, raw = implement.hold, forbid_text = public_rules(project), shown = for_owner(foreign, "", foreign_notes(item, project, 0).hold))
         held_violations.append(implement.violations)
         answered(lane_data, held)
         implement = answered_implement(round_settings, lane_box, scope, implement, held, asks)
@@ -2311,6 +2387,7 @@ def _lane(item, project, round_settings):
     )
 
     capped(sweep_step, "implement-sweep", item)
+    public_messages(project, item, "implement", sweep_step.head_sha, ["origin/" + base])
 
     # The agent of a sandboxed step has no credential, so the engine pushes its head to the branch of the item, the branch of its worktree. This is the first push of the branch in the run:
     # with no lease, git takes only a new branch or a fast forward. Every gate clones the forge, so the push comes before the first gate. The head is the head of the sweep, which holds the commits of the implement step.
@@ -2330,7 +2407,7 @@ def _lane(item, project, round_settings):
         body = with_line(for_owner(foreign, item.body, ""), closing_line(project, base, item.id, stacked)),
         base = base,
         parent = parent.id,
-        forbid_text = ATTRIBUTION if base == project.base_branch else ATTRIBUTION + CLOSING_KEYWORDS,
+        forbid_text = public_rules(project, base),
     )
 
     # The first review fixes the scope: the issues that the pull request closes now. The merge of the round holds a pull request that closes another issue at the landing.
@@ -2368,15 +2445,26 @@ def _lane(item, project, round_settings):
 
     # The loop starts from the sweep as the lane of the implementer. The violations of the implement step go with it, so its first fix still answers them.
     starting = struct(session = sweep_step.session, head_sha = sweep_step.head_sha, report = sweep_step.report, rewrote = sweep_step.rewrote, violations = "\n".join([text for text in held_violations + [implement.violations, sweep_step.violations] if text]))
+
+    # The library pushes the head of a fix after the fix returns, so the messages are read here. One dict holds the last head whose messages were read.
+    # A lane can merge the base, and the commits of the base are public and often of another author, so no range holds them.
+    read_to = {"head": sweep_step.head_sha}
+
+    def read_messages(fix, step):
+        public_messages(project, item, step, fix.head_sha, [read_to["head"], "origin/" + base])
+        read_to["head"] = fix.head_sha
+        return fix
+
     # A fix lane that wrote a note for the owner is answered here: the item goes on hold, the run waits, and the session of the fix resumes with the answer. The loop reads the resumed fix again.
     def lane_answered(fix, note, number, resume):
-        held = hold_item(name = "hold-fix-%d" % number, id = item.id, raw = note, forbid_text = ATTRIBUTION, shown = for_owner(foreign, "", foreign_notes(item, project, draft.number).hold))
+        held = hold_item(name = "hold-fix-%d" % number, id = item.id, raw = note, forbid_text = public_rules(project), shown = for_owner(foreign, "", foreign_notes(item, project, draft.number).hold))
         answered(lane_data, held)
-        return agent(name = "fix-answer-%d" % number, prompt = "prompts/answer.md", resume = fix.session, inputs = {"note": held.note, "answer": held.answer}, **resume)
+        name = "fix-answer-%d" % number
+        return read_messages(agent(name = name, prompt = "prompts/answer.md", resume = fix.session, inputs = {"note": held.note, "answer": held.answer}, **resume), name)
 
     # Each fix hands off through the same `left` as the implement step.
     def fix_handed_off(**call):
-        return handoff_agent(item = item, left = left, limit = HANDOFF_STEP_LIMIT, max_context_percent = share, **call)
+        return read_messages(handoff_agent(item = item, left = left, limit = HANDOFF_STEP_LIMIT, max_context_percent = share, **call), call["name"])
 
     loop = review_fix(item, starting, "prompts/review.md", "prompts/fix.md", base = base, follow_ups = "forbid", design_prompt = "prompts/design.md", guard = guard, allow = scope.get("allow_paths"), rounds = rounds, review_outputs = ["regressions"], fix_outputs = ["report", "uncaused", "hold"], lane_check = lane_report, lane_asks = lane_hold, lane_answers = lane_answered, fix_agent = fix_handed_off, facts = project, data = lane_data, review_check = rise_after_review, checks = checks, steps = {name: round_settings["steps"][name] for name in LOOP_STEPS}, design_after = round_settings["design_after"], void_reruns = round_settings["void_reruns"], void_asks = round_settings["void_asks"], escalate_after = round_settings["escalate_after"], idle_timeout = _idle(round_settings), push_branch = item.id)
 
@@ -2394,16 +2482,16 @@ def _lane(item, project, round_settings):
             return None
 
         def comment(count):
-            item_comment(name = "parked-" + key, id = item.id, key = "parked-" + key, text = foreign_notes(item, project, draft.number, count = count).parked, forbid_text = ATTRIBUTION)
+            item_comment(name = "parked-" + key, id = item.id, key = "parked-" + key, text = foreign_notes(item, project, draft.number, count = count).parked, forbid_text = public_rules(project))
 
         return comment
 
-    file_parked(uncaused_text(implement, loop.lanes), "uncaused", withhold("uncaused"), round_settings["issue_headings"])
+    file_parked(project, uncaused_text(implement, loop.lanes), "uncaused", withhold("uncaused"), round_settings["issue_headings"])
 
     # A reject verdict ends the loop with no fix round. The item gets the text of the review as the reason and the hold status.
     # A scoped review can reject before the first gate, so an item that the loop holds reports loop.head, the commit that the loop judged last.
     if loop.rejected:
-        item_comment(name = "rejected", id = item.id, key = "rejected", text = for_owner(foreign, loop.review.text, foreign_notes(item, project, draft.number).rejected), forbid_text = ATTRIBUTION)
+        item_comment(name = "rejected", id = item.id, key = "rejected", text = for_owner(foreign, loop.review.text, foreign_notes(item, project, draft.number).rejected), forbid_text = public_rules(project))
         item_status(name = "hold-rejected", id = item.id, status = "hold")
         return item_value(item, loop.head, False, "rejected", loop.host_losses)
 
@@ -2411,7 +2499,7 @@ def _lane(item, project, round_settings):
     # The loop stops at the review that shows the rise: a held item gets no more fix lane, no owner ruling and no settle step. Nothing merges.
     # The last gate of an exhausted loop can be red. Then there is no review and no count; the item goes on to the ruling of the owner, and nothing merges after the settle step.
     if loop.held != "":
-        item_comment(name = "regression-rise", id = item.id, key = "regression-rise", text = loop.held, forbid_text = ATTRIBUTION)
+        item_comment(name = "regression-rise", id = item.id, key = "regression-rise", text = loop.held, forbid_text = public_rules(project))
         item_status(name = "hold-regression-rise", id = item.id, status = "hold")
         return item_value(item, loop.head, False, "regression-rise", loop.host_losses)
 
@@ -2423,7 +2511,7 @@ def _lane(item, project, round_settings):
             id = item.id,
             key = "design",
             text = for_owner(foreign, "Design decision for %s: %s. %s" % (loop.design.mechanism, loop.design.decision, loop.design.reason), foreign_notes(item, project, draft.number).design),
-            forbid_text = ATTRIBUTION,
+            forbid_text = public_rules(project),
         )
         item_status(name = "hold-design", id = item.id, status = "hold")
 
@@ -2459,13 +2547,14 @@ def _lane(item, project, round_settings):
         )
 
         capped(settle, "settle", item)
+        public_messages(project, item, "settle", settle.head_sha, [loop.head, "origin/" + base])
 
         # The settle agent commits the changes of the ruling and has no credential, so the engine pushes its head. The lease is the head that the loop pushed last.
         push(name = "push-settle", branch = item.id, head = settle.head_sha, expect = loop.head)
         sweep_lane_runs(project, item, "ci-sweep-settle")
 
         # Each finding that the owner parked stays open after the last round: it gets its own issue, so it is not lost with the pull request.
-        file_parked(settle.parked, "parked of the settle step of item " + item.id, withhold("settled"), round_settings["issue_headings"])
+        file_parked(project, settle.parked, "parked of the settle step of item " + item.id, withhold("settled"), round_settings["issue_headings"])
 
         return item_value(item, settle.head_sha, False, "settled", loop.host_losses)
 
@@ -2486,7 +2575,7 @@ def _lane(item, project, round_settings):
                 "The review approved the head %s.\n\nThe plan:\n\n%s%s" % (loop.gate.head, plan.text, wontfix_text(loop.ledger, "\n\nThe review accepted these findings as wontfix:\n")),
                 foreign_notes(item, project, draft.number, head = loop.gate.head, count = wontfix_count(loop.ledger)).approved,
             ),
-            forbid_text = ATTRIBUTION if base == project.base_branch else ATTRIBUTION + CLOSING_KEYWORDS,
+            forbid_text = public_rules(project, base),
         )
 
         # A foreign pull request also gets a review at the head that the gate ran on, with the fixed sentence and no agent text. The review is a comment: no approval is posted until the reviewer credential exists.
@@ -2499,7 +2588,7 @@ def _lane(item, project, round_settings):
                 head = loop.gate.head,
                 event = "comment",
                 text = foreign_notes(item, project, draft.number, head = loop.gate.head, count = wontfix_count(loop.ledger)).approved,
-                forbid_text = ATTRIBUTION if base == project.base_branch else ATTRIBUTION + CLOSING_KEYWORDS,
+                forbid_text = public_rules(project, base),
                 failure = "return",
             )
 

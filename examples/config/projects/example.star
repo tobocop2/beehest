@@ -44,6 +44,7 @@ project(
     #     "limits": ["Never run rm on a glob"],         # hard limits, commands never run and real user data
     #     "traps": ["The build cache hides a stale tree"],    # measured traps and ownership rules
     #     "token_rules": ["Read a log by its summary lines"],  # token discipline, the dashboard, cross-repository steps and release steps
+    #     "private_names": ["a customer"],              # names that no issue, comment, pull request, commit message or round branch may hold; each is text of 4 characters or more with no space at its ends. Keep a project file with names out of a public repository
     #     "changelog": "CHANGELOG.md",                  # the changelog file; the example workflow refuses a merge that leaves it untouched
     #     "mutation_command": ["sh", "scripts/mutation-pr.sh"],  # required by the example: the command of your mutation tool, a list of words. It runs on the build host in the slot class "mutation" (see the host block below), with the base ref as its last word
     #     "review_skill": "your-review-skill",  # required by the example: the name of the skill that the sweep step loads after the implement step. The engine starts the sweep with this skill loaded

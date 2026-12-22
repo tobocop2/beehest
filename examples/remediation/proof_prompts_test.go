@@ -22,6 +22,8 @@ func proofRules() []rule {
 		{"arm_rules", "Name the head that each arm ran on, and run each arm again at each new head. Change one site at a time.", work},
 		{"public_text_rules", "A reproducer goes into a public text only after it ran at the commit that the text names. Quote its output, and show a control row that changes.", writers},
 		{"public_text_rules", "A public text holds no text of a private document.", append(writers, plan, design)},
+		{"public_text_rules", "No public name or text carries a private name. A branch, a commit, a pull request, a comment, an issue, a test and a file name hold no name of a customer, of a private round or of a private data set.", append(writers, plan, design)},
+		{"base_red_rules", "A step that stops at its first failure hides the reds after it. Name in the report the parts that did not run, and do not call them green.", work},
 		{"mark_rules", "`measured` or `by reading`. `measured` means that you ran it at this head.", []string{review, takeReview, syncReview}},
 		{"context_rules", "`handoff_percent` percent of your context window", everyLane()},
 		{"cache_rules", "Lanes share a compile cache, not a build directory or a target directory.", workLanes()},
