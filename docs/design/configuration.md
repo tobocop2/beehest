@@ -79,7 +79,7 @@ A CLI that reports a positive dollar amount wins over the declared price. A CLI 
 
 A price of 0 for `input`, `cached_input` and `output` means that the model is free. A free price also covers the earlier steps of that model whose cost is unknown: a cap check reads the model that the records of the run hold, and counts those steps as free. The check changes no record, so `status` still shows the cost as unknown, and a removed declaration makes it unknown again. A step stays unknown when the retention deleted the records of its run. Any other price counts for the steps that start after beehest reads it.
 
-```python
+```starlark
 price(model = "myhost/local-coder", input = 0, output = 0)
 price(model = "vendor/big", input = 3, cached_input = 0.3, output = 15)
 ```
