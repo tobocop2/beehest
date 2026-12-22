@@ -88,8 +88,8 @@ func TestExample_TheImplementerTheFixAndTheReviewsGetTheBaseRedsInTheDataFile(t 
 	_, err := runPipeline(rig.h.engine(t), file)
 	require.NoError(t, err)
 
-	record := `{"base":"integration","base_reds":["lint-a","test-b"]}`
-	withHistory := `{"base":"integration","base_reds":["lint-a","test-b"],"pulls":[]}`
+	record := `{"base":"integration","base_reds":["lint-a","test-b"],"handoff_percent":80}`
+	withHistory := `{"base":"integration","base_reds":["lint-a","test-b"],"handoff_percent":80,"pulls":[]}`
 
 	assert.Equal(t, []string{"plan", "implement", "sweep", "review", "fix", "review", "review"}, seen.kinds)
 	// The ledger of the round: the first review raises f-1, the fix and the second review see it open, and the full review sees it fixed.
@@ -100,7 +100,7 @@ func TestExample_TheImplementerTheFixAndTheReviewsGetTheBaseRedsInTheDataFile(t 
 		return record[:len(record)-1] + `,"ledger":[` + entries + `]}`
 	}
 
-	assert.Equal(t, []string{`{"pulls":[]}`, withHistory, "", withLedger(""), withLedger(entry("open")), withLedger(entry("open")), withLedger(entry("fixed"))}, seen.texts,
+	assert.Equal(t, []string{`{"handoff_percent":80,"pulls":[]}`, withHistory, "", withLedger(""), withLedger(entry("open")), withLedger(entry("open")), withLedger(entry("fixed"))}, seen.texts,
 		"the plan gets the pull requests of the item and no base reds, the implementer gets both, the sweep gets no data, and each review and fix lane gets the base reds and the ledger of the round")
 }
 
@@ -125,7 +125,7 @@ func TestExample_ThePlanAndTheImplementerGetThePullRequestsOfTheItemInTheDataFil
 
 	require.GreaterOrEqual(t, len(seen.texts), 2)
 	assert.Equal(t, []string{"plan", "implement"}, seen.kinds[:2])
-	assert.Equal(t, "{"+pulls+"}", seen.texts[0], "the plan reads the earlier pull requests of the item, with the closing comment")
+	assert.Equal(t, `{"handoff_percent":80,`+pulls+"}", seen.texts[0], "the plan reads the earlier pull requests of the item, with the closing comment")
 	assert.Contains(t, seen.texts[1], pulls, "the implementer reads the same pull requests")
 	assert.Len(t, rig.h.forge.historyAsked, 1, "the engine reads the pull requests once, before the plan")
 }

@@ -8,6 +8,9 @@ For each finding that the owner says to fix, fix it in the item worktree and com
 
 ## Filing the parked findings
 
+**A reproducer goes into a public text only after it ran at the commit that the text names.** Quote its output, and show a control row that changes.
+**A public text holds no text of a private document.**
+
 Each finding that stays open after your work is filed as its own issue by the workflow. You write the issue text; you do not file it. A finding that you fixed is not filed.
 
 Write the output `parked` as a text that holds a JSON list, for example `{"parked":"[]"}` when no finding stays open. Each entry of the list is an object with these fields:

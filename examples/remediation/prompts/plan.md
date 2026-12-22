@@ -52,10 +52,15 @@ VERDICT LINE and the six lines. The cap of six lines does not apply to the rows.
 ## Your context cap: a trigger, not a hard stop
 
 **Check your context size at every step boundary.** A step boundary is a commit, a job you have read, or a
-finished review sweep. At each one, read your context size. Past 150000 tokens, finish the step you are in,
-write the handoff and stop. Do not start the next step, and do not stop in the middle of one.
+finished review sweep. At each one, read your context size. When the next step can take you past `handoff_percent` percent of your context window, a key of
+the data file {{ .data_file }}, finish the step you are in, write the handoff and stop. Do not start the next step, and do not stop in the middle of one.
 
 ## Evidence rules that are not optional
+
+**A public text holds no text of a private document.**
+**The product stays general.** For a change of behavior, name two unrelated domains that the change serves, with one acceptance row for each.
+If you cannot, say at the top of the plan that the implement lane writes the output `hold`. The key `domain_ruling` of the data
+file {{ .data_file }}, when it is there, is the ruling of the owner on this point: follow it.
 
 **Read a log only by its summary lines** (rc, test results, `uniq -c` error sites, arm verdicts); never a whole log or its `tail`.
 

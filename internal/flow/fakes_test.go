@@ -86,6 +86,10 @@ type fakeAgents struct {
 	stallFor    time.Duration
 	// talk is how the agent takes the messages of the people who follow the run. It runs while the agent counts as running.
 	talk func(context.Context, AgentRequest)
+	// audits holds the calls of the domain audit of the example. They are not in requests, so a test that counts the agents of a lane counts none of them.
+	audits []AgentRequest
+	// audit answers the domain audit: the output hold, and how the agent ended. A nil audit holds nothing.
+	audit func(AgentRequest) (string, agent.Outcome)
 	// fill stands for the module fill of the real runner: it runs before the agent starts, and before the engine reads the start of the tracked files.
 	fill func()
 }
@@ -129,6 +133,10 @@ func (a *fakeAgents) Run(ctx context.Context, request AgentRequest) (agent.Resul
 		context.AfterFunc(ctx, func() { _ = proc.KillGroupID(a.pid) }) //nolint:errcheck // ESRCH means the group has no member left
 	}
 
+	if isDomainAudit(request) {
+		return a.runAudit(request)
+	}
+
 	a.mu.Lock()
 	if a.named != "" {
 		request.Named(a.named)
@@ -168,6 +176,34 @@ func (a *fakeAgents) Run(ctx context.Context, request AgentRequest) (agent.Resul
 	}
 
 	return agent.Result{Outcome: agent.OutcomeExited}, a.err
+}
+
+// runAudit records the call of the domain audit, writes its output hold and ends it at once.
+func (a *fakeAgents) runAudit(request AgentRequest) (agent.Result, error) {
+	a.mu.Lock()
+	a.audits = append(a.audits, request)
+	audit := a.audit
+	a.mu.Unlock()
+
+	subject, outcome := "", agent.OutcomeExited
+	if audit != nil {
+		subject, outcome = audit(request)
+	}
+
+	outputs, err := json.Marshal(map[string]string{"hold": subject})
+	if err == nil {
+		err = os.WriteFile(request.OutputFile, outputs, 0o600)
+	}
+
+	return agent.Result{Outcome: outcome}, errors.Join(err, a.err)
+}
+
+// audited is the calls of the domain audit so far.
+func (a *fakeAgents) audited() []AgentRequest {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	return slices.Clone(a.audits)
 }
 
 // start does what the real runner does just before the CLI starts: the fill, then the call of Prepared. It then lets the agent take messages.

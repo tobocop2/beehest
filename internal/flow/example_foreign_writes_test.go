@@ -91,6 +91,14 @@ func foreignWriteCases() []foreignWriteCase {
 
 			return foreignWriteRun{rig: rig.agentRig, writer: writer, file: file}
 		}},
+		{"a hold note of the domain audit", "Needs the owner. The question", func(t *testing.T) foreignWriteRun {
+			t.Helper()
+
+			rig, file := exampleRig(t, func(int) string { return "approve" })
+			rig.h.agents.audit = func(AgentRequest) (string, agent.Outcome) { return foreignAgentMarker, agent.OutcomeExited }
+
+			return withWriter(rig, file)
+		}},
 		{"a design decision", "A design step decided on the mechanism", func(t *testing.T) foreignWriteRun {
 			t.Helper()
 
@@ -148,7 +156,12 @@ func runForeignWrite(t *testing.T, test foreignWriteCase, foreign bool) foreignW
 
 	// A hold waits for the owner, so the scenarios of a hold note answer it with the first option of the note. No other scenario waits.
 	if strings.Contains(test.name, "hold note") {
-		_, err = answerHoldsWhileRunning(t, run.rig.h, foreignAgentMarker+" one", func() (ItemResult, error) { return engine.run(in) })
+		answer := foreignAgentMarker + " one"
+		if strings.HasSuffix(test.name, "domain audit") {
+			answer = domainForAny
+		}
+
+		_, err = answerHoldsWhileRunning(t, run.rig.h, answer, func() (ItemResult, error) { return engine.run(in) })
 	} else {
 		_, err = engine.run(in)
 	}
@@ -263,6 +276,7 @@ func auditedWriteSites() []auditedWrite {
 		{"review_foreign.pr_review(take-review-post)", "no agent text: the fixed sentence with the count of the findings (TestForeignRoute_AForeignPullRequestGetsOneReviewAtItsHead)"},
 		{"record_merge.item_comment(merged-)", "no agent text: the base and the head"},
 		{"_lane.hold_item(hold-implement-%d)", "scenario: a hold note of the implement lane"},
+		{"ask_domain.item_comment(domain-note)", "scenario: a hold note of the domain audit"},
 		{"_lane.pr_open(draft)", "scenario: every foreign run opens the draft"},
 		{"_lane.hold_item(hold-fix-%d)", "scenario: a hold note of a fix lane"},
 		{"_lane.item_comment(parked-)", "scenario: an uncaused red"},
