@@ -157,7 +157,7 @@ done
 
 # The check above runs from docker-image.yaml, so a pull request that edits only ci.yaml must start that workflow.
 # The read is structural: a line under push.paths or paths-ignore does not start the workflow for a pull request.
-# The on key is read as a string by yq v4 and as a boolean (key "true") by the Python yq, so the query tries both.
+# The on key is read as a string by yq v4 and as a boolean (key "true") by the older jq-based yq, so the query tries both.
 if ! yq -r '(.on // .["true"]).pull_request.paths[]' "$image_workflow" | grep -Fxq '.github/workflows/ci.yaml'; then
 	echo "FAIL docker-image.yaml: the paths filter does not list .github/workflows/ci.yaml"
 	status=1
