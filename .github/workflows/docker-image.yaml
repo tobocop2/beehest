@@ -12,6 +12,7 @@ on:
       - scripts/release-channel.sh
       - scripts/release-channel-test.sh
       - .github/workflows/docker-image.yaml
+      - .github/workflows/ci.yaml
       - .github/workflows/release.yaml
   workflow_dispatch:
 

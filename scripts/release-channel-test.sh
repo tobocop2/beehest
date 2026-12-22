@@ -155,4 +155,12 @@ for entry in "$ci_workflow|release-snapshot|Test the AUR check|sh scripts/check-
 	fi
 done
 
+# The check above runs from docker-image.yaml, so a pull request that edits only ci.yaml must start that workflow.
+if ! grep -Fxq '      - .github/workflows/ci.yaml' "$image_workflow"; then
+	echo "FAIL docker-image.yaml: the paths filter does not list .github/workflows/ci.yaml"
+	status=1
+else
+	echo "ok   docker-image.yaml runs on a change to ci.yaml"
+fi
+
 exit $status
