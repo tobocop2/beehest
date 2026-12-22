@@ -143,6 +143,13 @@ env GREMLINS_REPORT=$WORK/twoedits.json
 exec /bin/sh repo/scripts/mutation-pr.sh main
 stdout '^mutation-pr: applied=2 killed=2 lived=0 timed_out=0$'
 ! stdout 'does not match'
+# diff.interHunkContext fuses hunks that are close together, with the unchanged lines between them. The script still reads
+# line 4 as unchanged, as gremlins does. That report matches.
+exec git -C repo config diff.interHunkContext 3
+exec /bin/sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: applied=2 killed=2 lived=0 timed_out=0$'
+! stdout 'does not match'
+exec git -C repo config --unset diff.interHunkContext
 
 # gremlins finds renames in its diff. A file that is renamed and edited has only its edited line changed. That report matches.
 exec git -C repo checkout -q -b renamed main
