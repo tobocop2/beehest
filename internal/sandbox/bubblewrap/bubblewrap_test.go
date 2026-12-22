@@ -169,7 +169,10 @@ func TestStart_RunsTheCommandAfterTheOptionsOfThePlanWithItsEnvironmentFolderAnd
 	t.Parallel()
 
 	dir := installed(t, fakeBwrap)
-	work := t.TempDir()
+	// The shell prints the real path of its folder, and the temporary folder of macOS is below a link.
+	work, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+
 	plan := sandbox.Plan{Write: []string{work}}
 
 	var out bytes.Buffer
