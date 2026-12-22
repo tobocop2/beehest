@@ -38,7 +38,7 @@ Every agent call names `runner = "local"`. OpenCode reports no usage, so the poo
 
 ## Steps
 
-1. Install Ollama, lilbee 0.6.90b694 and OpenCode. Other lilbee releases can differ in the commands and the model ids below. The adapter supports OpenCode from 1.19.5 up to but not including 3.0.0.
+1. Install Ollama, lilbee 0.6.90b694 and OpenCode. Other lilbee releases can differ in the commands and the model ids below. This example needs OpenCode 2.x (from 2.0.0 up to but not including 3.0.0), because its steps run in the sandbox. OpenCode 1.x in the sandbox cannot reach a model server on this machine: the step stops with `EPERM: Was there a typo in the url or port?`. Whole items were measured with 2.5.1.
 2. Set the context of Ollama to 32768 tokens. In the Ollama app, use the context length slider in the settings. For a server that you start yourself, run `OLLAMA_CONTEXT_LENGTH=32768 ollama serve`. Without this step, [the default of Ollama](https://docs.ollama.com/context-length) depends on the graphics memory and can be 4096 tokens, which is less than the first request of OpenCode.
 3. Pull and load the model: `ollama pull qwen3-coder:30b`, then `ollama run qwen3-coder:30b hello`. Run `ollama ps` and make sure that the `CONTEXT` column shows 32768.
 4. Start the server and leave it running: `LILBEE_CHAT_MODEL=ollama/qwen3-coder:30b lilbee serve --port 8080`. The server answers a chat request only for the configured chat model.
