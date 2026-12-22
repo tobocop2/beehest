@@ -33,9 +33,9 @@ On the build host:
 On the engine machine:
 
 1. Run `make build remedy`, and put `bin` on the `PATH` of the engine, with `go`, `git`, `gh`, `jq` and the agent CLI.
-2. Log in to the agent CLI and to `gh`. Install the skill that `vars.review_skill` names.
+2. Log in to the agent CLI and to `gh`. Install your review skill.
 3. Copy `config/runners.star` to `<config folder>/runners.star`, and copy `project.star` to `<config folder>/projects/beehest.star`.
-4. In the copy, set `build_host`, the `address` in `ssh(...)`, `_TOOLS`, `owner`, `owner_email`, and `config_dir` of the runner. Set the `ssh` keys `user`, `port` and `identity` if your ssh config does not hold them. Keep these names out of the repository.
+4. In the copy, set `vars.review_skill` to the name of your review skill. Also set `build_host`, the `address` in `ssh(...)`, `_TOOLS`, `owner`, `owner_email`, and `config_dir` of the runner. Set the `ssh` keys `user`, `port` and `identity` if your ssh config does not hold them. Keep these names out of the repository.
 5. Create the branch of `vars.round.base` from a commit that holds this folder. The item gate runs the script from the head of the item.
 
 ## Check, then run
