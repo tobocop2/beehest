@@ -271,7 +271,7 @@ func (s *script) promptOf(a *agentArgs, name, login string) (string, error) {
 	}
 
 	// The sandbox is recorded with the prompt, in the same step, so a replay reads the sandbox of the first run and never the current default of the project.
-	rendered, err := runStep(s.e, s.ctx, name+"/render", s.renderStep(*a, login))
+	rendered, err := runStep(s.e, s.ctx, name+renderSub, s.renderStep(*a, login))
 	if err != nil {
 		return "", err
 	}
@@ -315,6 +315,9 @@ func (a *agentArgs) recallLimits(outputs map[string]any) (err error) {
 
 	return err
 }
+
+// renderSub ends the name of the step that renders the prompt of an agent call and records its model.
+const renderSub = "/render"
 
 // renderStep returns the step that renders the prompt of an agent call, records the sandbox, the lane kind, the login and the model of the call and marks its start commit.
 func (s *script) renderStep(a agentArgs, login string) func(context.Context) (stepResult, error) {

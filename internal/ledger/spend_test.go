@@ -115,7 +115,7 @@ func runTreeSpend_SumsTheCostOfOneTreeAndMarksAnUnknownCost(t *testing.T, databa
 
 	got, err = held.TreeSpend(ctx, "t")
 	require.NoError(t, err)
-	assert.Equal(t, Sum{Dollars: 4, Unknown: true}, got, "a call that ended with no cost is unknown")
+	assert.Equal(t, Sum{Dollars: 4, Unpriced: []Unpriced{{Run: "t", Name: "agent:fix#2", At: epoch}}}, got, "a call that ended with no cost is unknown")
 }
 
 func TestSpendSince_ACallOfAnEarlierProcessWithNoCostIsUnknownAndACallThatRunsAddsZero(t *testing.T) {
@@ -136,7 +136,7 @@ func runSpendSince_ACallOfAnEarlierProcessWithNoCostIsUnknownAndACallThatRunsAdd
 
 	got, err := held.SpendSince(t.Context(), epoch)
 	require.NoError(t, err)
-	assert.Equal(t, Sum{Unknown: true}, got, "the call that this process runs adds 0, and the one that no process runs is unknown")
+	assert.Equal(t, Sum{Unpriced: []Unpriced{{Run: "t", Name: "agent:fix#1", At: epoch}}}, got, "the call that this process runs adds 0, and the one that no process runs is unknown")
 }
 
 func TestSpendSince_EveryCallThatThisProcessRunsIsKnown(t *testing.T) {
@@ -162,7 +162,7 @@ func runSpendSince_EveryCallThatThisProcessRunsIsKnown(t *testing.T, database co
 
 	got, err = held.SpendSince(t.Context(), epoch)
 	require.NoError(t, err)
-	assert.Equal(t, Sum{Unknown: true}, got, "a call that ended with no cost is unknown, beside two that still run")
+	assert.Equal(t, Sum{Unpriced: []Unpriced{{Run: "u", Name: "agent:fix#1", At: epoch}}}, got, "a call that ended with no cost is unknown, beside two that still run")
 }
 
 func TestCountCalls_TheNamePrefixAndTheRerunMarkMatchWithCase(t *testing.T) {
@@ -269,8 +269,56 @@ func runSpend_EveryReadAndWriteNamesItsFailureWhenTheLedgerIsClosed(t *testing.T
 	_, err = held.SpendSince(ctx, epoch)
 	require.ErrorContains(t, err, "sum the spend in the ledger")
 
+	_, err = held.UnpricedOfRun(ctx, "r")
+	require.ErrorContains(t, err, "sum the spend in the ledger")
+
 	_, err = held.CountCalls(ctx, "12", "agent:fix#", nil)
 	require.ErrorContains(t, err, "count the agent calls of item 12 in the ledger")
 
 	require.ErrorContains(t, held.EndCall(ctx, "c1", "s", sql.NullFloat64{}), "set the cost of the agent call c1 in the ledger")
+}
+
+func TestUnpricedOfRun_ListsTheCallsOfOneRunWithNoCostThatNoProcessRuns(t *testing.T) {
+	t.Parallel()
+
+	storetest.OnEachBackend(t, runUnpricedOfRun_ListsTheCallsOfOneRunWithNoCostThatNoProcessRuns)
+}
+
+func runUnpricedOfRun_ListsTheCallsOfOneRunWithNoCostThatNoProcessRuns(t *testing.T, database config.Database) {
+	t.Helper()
+
+	held := openLedgerOn(t, database, t.TempDir())
+	ctx := t.Context()
+
+	for _, call := range []Call{
+		aCall("ended", "r", "12", "agent:fix#1", epoch),
+		aCall("priced", "r", "12", "agent:fix#2", epoch),
+		aCall("running", "r", "12", "agent:fix#3", epoch),
+		aCall("other", "q", "13", "agent:fix#1", epoch),
+	} {
+		require.NoError(t, held.StartCall(ctx, call))
+	}
+
+	require.NoError(t, held.EndCall(ctx, "ended", "s", sql.NullFloat64{}))
+	require.NoError(t, held.EndCall(ctx, "priced", "s", sql.NullFloat64{Float64: 1, Valid: true}))
+	require.NoError(t, held.EndCall(ctx, "other", "s", sql.NullFloat64{}))
+
+	got, err := held.UnpricedOfRun(ctx, "r")
+
+	require.NoError(t, err)
+	assert.Equal(t, []Unpriced{{Run: "r", Name: "agent:fix#1", At: epoch}}, got)
+}
+
+func TestSpendSince_ARowThatCannotBeReadFailsTheSum(t *testing.T) {
+	t.Parallel()
+
+	held := openLedgerOn(t, config.Database{}, t.TempDir())
+	require.NoError(t, held.StartCall(t.Context(), aCall("c1", "t", "12", "agent:fix#1", epoch)))
+
+	_, err := held.DB().ExecContext(t.Context(), `UPDATE spend SET cost = 'x'`)
+	require.NoError(t, err)
+
+	_, err = held.SpendSince(t.Context(), epoch)
+
+	require.ErrorContains(t, err, "sum the spend in the ledger")
 }

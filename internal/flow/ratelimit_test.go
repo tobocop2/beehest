@@ -537,7 +537,7 @@ func TestClient_AStreamOfFailedRunsThatCannotBeReadFailsEveryTotal(t *testing.T)
 	_, err = client.Status()
 	require.ErrorContains(t, err, "read the cost of the failed agent runs of "+testRun, "the list of runs")
 
-	_, err = runSpend(engine.store(), testRun)
+	_, _, err = engine.ownSpend(testRun)
 	require.ErrorContains(t, err, "read the cost of the failed agent runs of "+testRun, "the sum that the caps read")
 
 	_, err = runAndBelowSpend(engine.store(), testRun)
