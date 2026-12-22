@@ -93,6 +93,7 @@ func writeAfter(t *testing.T, w stepWrite, lost bool) ([]string, error) {
 	h := newHarness(t)
 	writer := newFakeWriter()
 	h.writer = writer
+	h.preflight = newCodeReads(nil) // each pull request is of the owner, so pr_fetch may fetch it
 	loser := &claimLoser{}
 	loseWhenAsked(h, loser)
 

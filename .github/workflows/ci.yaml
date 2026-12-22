@@ -177,13 +177,18 @@ jobs:
           GOTELEMETRY: "off"
 
       # make test runs without -v, so its log has no PASS line. This step prints the PASS line of each proof test by name.
-      # A name with no test prints no PASS line, so a missing test never reads as a pass.
+      # go test passes a -run name that matches no test, so the step fails when a named test prints no PASS line.
       - name: Proof tests
         if: always() && needs.test-shards.result == 'success'
         run: |
           status=0
-          go test -run '^TestBeforeReview_ASecretScanFailsAPlantedKeyInTheCandidateDiffAndPassesACleanOne$' -count=1 -v ./internal/gate/ || status=1
-          go test -run '^TestInstall_APartialThreadSyncStopsTheInstallation$' -count=1 -v ./internal/sandbox/landlock/ || status=1
+          proof() {
+            out=$(go test -run "^$1\$" -count=1 -v "$2") || status=1
+            printf '%s\n' "$out"
+            printf '%s\n' "$out" | grep -q -e "^--- PASS: $1 " || { echo "proof tests: $1 did not pass"; status=1; }
+          }
+          proof TestSecretScanScript_FailsAPlantedKeyInTheCandidateDiffAndPassesACleanOne ./internal/gate/
+          proof TestInstall_APartialThreadSyncStopsTheInstallation ./internal/sandbox/landlock/
           exit $status
         env:
           GOTELEMETRY: "off"
