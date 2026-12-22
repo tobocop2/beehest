@@ -6,6 +6,10 @@ agents(
     max_concurrent = 1,
 )
 
+# The local model costs nothing. Without this line beehest does not know its cost, and a cost cap stops the next step.
+# model is the MODEL of workflow.star.
+price(model = "lilbee/ollama/qwen3-coder:30b", input = 0, output = 0)
+
 # config_dir is the folder that beehest gives to OpenCode as XDG_DATA_HOME. It must be a folder that exists.
 runner(
     name = "local",

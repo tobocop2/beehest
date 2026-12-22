@@ -241,8 +241,8 @@ Every agent call returns `cost_usd`: the total cost in dollars that the agent CL
 | Case | Result |
 |---|---|
 | The CLI reports no cost, or a dry run | `cost_usd` is 0. |
-| The CLI reports tokens and no dollars | beehest multiplies the tokens by the price of the model in the table `internal/agent/prices.json`. `cost_estimated` is true. |
-| The model is not in the price table | No estimate. `cost_unknown` is true, which is not the same as a cost of 0. |
+| The CLI reports tokens and no dollars | beehest multiplies the tokens by the price of the model: the `price(...)` of `runners.star` ([configuration](configuration.md#price)), or else the row of the table `internal/agent/prices.json`. `cost_estimated` is true. A CLI that reports 0 dollars reports no dollars. |
+| The model has no declared price and no row in the table | No estimate. `cost_unknown` is true, which is not the same as a cost of 0. |
 
 The three outputs `cost_usd`, `cost_estimated` and `cost_unknown` form one cost. Every place that shows, records or sums a cost carries all three: the step lines, the cost record of a failed run and the sum of the run. A sum that holds an estimate shows `(estimate)`. A sum that holds an unknown cost shows `(some cost unknown)`.
 
@@ -251,6 +251,10 @@ Every agent call also returns `input_tokens`, `cached_input_tokens`, `output_tok
 The stored spend of a run, which is the cost record of a failed run and the sum of the run, carries the four counts beside `cost_usd` and one more field, `tokens_counted`. `tokens_counted` is true when the CLI reported at least one count, even when every count is 0. It is left out when false. A reader tells a run with no report from a run with counts of 0 by this field, or by null counts in the step outputs.
 
 When a run has a cost cap and its CLI does not cap dollars itself, the run does not start if its model has no price. A run cap and a tree cap stop the next step after a cost that is unknown, because the cap cannot be checked. A cost is unknown when its model has no price, or when its recorded cost cannot be read. The stop message names which.
+
+All three caps count an unknown cost as free when the config declares its model free. The check does this only when every execution with no cost in the sum of the cap ran a free model. The model comes from the render step of the call, which must have ended before the execution started. A cost that cannot be read stays unknown. The check writes nothing.
+
+A forked run copies the records of its origin and no ledger row. Its run cap therefore reads the executions of the run and of each run that it was forked from, up to the first run, and every one of them must be free. The cost stays unknown when an origin run cannot be read. It also stays unknown when a step with an unknown cost has no execution in the ledger. An execution of the same call name anywhere in the chain counts, so if the ledger lost the rows of one run only, a paid step with no price can count as free. Nothing in beehest deletes such rows.
 
 The cost is recorded in the phase and in the read step of the agent call, and in the limit step of a run that a provider limit stopped. A replay returns the recorded cost and never asks the CLI again. The agent step of a failed run records its cost in the same record as its error, so a stop after that record loses no cost. A run that fails before its result line leaves no cost.
 
@@ -281,13 +285,13 @@ A CLI with no budget option refuses the run, unless it reports the dollars of ea
 - Each look at the caps is the first recorded step of the phase, `agent/caps`, after the claim and before the start marks. A stop ends the phase with no agent run. The item run records the stop in a step named `budget` and sleeps durably before it queues a new phase, which looks again. A step that started under the cap does not stop on a replay after the cap changes.
 - While a cap holds a step, the item run queues one phase with no agent run for each look: at most one a minute. The phase holds a slot of the agents queue only for the look.
 - The check reads the cap from the config of the engine that runs it. To resume a held round, raise the cap (or set it to 0) and restart the engine.
-- A cost that is unknown for an earlier step still fails the step: the cap cannot be checked against it.
+- A cost that is unknown for an earlier step still fails the step, unless its model is declared free: the cap cannot be checked against it.
 - The sum comes from recorded costs, so a replay gives the same answer. The cost of a failed run goes to the DBOS stream `failed_runs` of the item run. A rewind keeps the entries of a stream, so after `beehest resume` the sum still holds the cost of the failed run. The resume rewinds a failed phase to its look, so the rerun of the agent step looks at the caps first and counts the cost.
 
 **The cap of an item tree: `agents.max_tree_budget_usd`** (or `BEEHEST_AGENTS_MAX_TREE_BUDGET_USD`). It caps the sum for the root run and every run it spawns.
 
 - The sum is read from the ledger: the `spend` rows of the tree, one for each agent execution, with the id of the root run. A restart and the retention of the runs keep it.
-- An execution that started and has not ended has a row with no cost, and an unknown cost fails the check as it does for the run cap.
+- An execution that ended with no cost, or that a stopped engine left, has a row with no cost. An unknown cost fails the check as it does for the run cap. An execution that runs in this engine adds 0 until it ends.
 - A spawned run uses the cap of its root. It does not start a new sum and cannot raise the cap.
 - The rule and the wait are the same as for the run cap. Both caps apply when both are set.
 
@@ -295,7 +299,7 @@ A CLI with no budget option refuses the run, unless it reports the dollars of ea
 
 - The sum reads the `spend` rows of the ledger. No run record is read, so the cost of a check does not grow with the history of the runs.
 - A cost counts when its agent execution started at or after the time of the check minus seven days. An execution that started exactly seven days ago counts.
-- An execution that has not ended has a row with no cost. An unknown cost fails the check.
+- An execution that ended with no cost, or that a stopped engine left, has a row with no cost. An unknown cost fails the check. An execution that runs in this engine adds 0 until it ends.
 - The rule and the wait are the same as for the run cap. The stop has the scope `week`. All set caps apply.
 - A cost is recorded when its step ends, and nothing reserves it before. Two agent steps that start at the same time both read the same sum, so both can start under the cap. The overshoot is at most the cost of the steps that run at once.
 - The retention of the runs (`agents.retention_days`) never changes the sum, because the ledger is a separate file.
