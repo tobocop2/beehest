@@ -69,9 +69,12 @@ func gateRepo() map[string]string {
 		"scripts/secret-scan.sh":                        calledScript,
 		"scripts/flow-shards.sh":                        calledScript,
 		"internal/readrules/rules_test.go":              "package readrules\n\nfunc TestRules(t *testing.T) {}\n",
-		"examples/selfdrive/scripts/scan-tests.tsv":     "./cmd/beehest\tTestOther\n./internal/gate\tTestScan\n./internal/readrules\tTestRu.*\n",
+		scanList:                                        "./cmd/beehest\tTestOther\n./internal/gate\tTestScan\n./internal/readrules\tTestRu.*\n",
 	}
 }
+
+// scanList is the path of the scan list in the repository.
+const scanList = "examples/selfdrive/scripts/scan-tests.tsv"
 
 // wholeCommand is the call that runs all tests of cmd/beehest.
 const wholeCommand = "make -k test-run-cmd-1 test-run-cmd-2 test-run-cmd-3 CMD_SHARD_COUNT=3 GO_TEST_TIMEOUT=18m "
@@ -221,6 +224,19 @@ func TestItemGate_RunsTheTestsThatTheChangeReachesAndNoOther(t *testing.T) {
 			never:  []string{"$ ./internal/flow", "-timeout 18m ./internal/flow"},
 			out:    "note internal/flow changes only in files that hold no test, such as a helper or data. The batch gate runs its tests\n",
 		},
+		"a_file_that_the_program_embeds_runs_the_command": {
+			change: map[string]string{"internal/workflow/lib/loop.star": "def loop():\n    pass\n"},
+			want:   []string{wholeCommand},
+		},
+		"a_data_file_of_a_test_does_not_run_the_command": {
+			change: map[string]string{"internal/gate/testdata/golden.txt": "new\n"},
+			want:   []string{"-timeout 18m ./internal/gate\n"},
+			never:  []string{wholeCommand},
+		},
+		"the_last_row_of_the_scan_list_runs_with_no_newline_after_it": {
+			change: map[string]string{scanList: "./internal/gate\tTestScan\n./internal/readrules\tTestRules"},
+			want:   []string{"-run ^(TestScan)$ ./internal/gate\n", "-run ^(TestRules)$ ./internal/readrules\n"},
+		},
 		"a_deleted_file_runs_its_package": {
 			change: map[string]string{"internal/readrules/rules.go": ""},
 			want:   []string{wholeCommand, "-timeout 18m ./internal/readrules\n"},
@@ -304,12 +320,29 @@ func TestItemGate_TheScanListRunsForEachHead(t *testing.T) {
 	assert.Contains(t, run.out, "STEP_RESULT name=scan-internal-gate rc=0\n")
 }
 
+func TestItemGate_RefusesAScanListWithNoRow(t *testing.T) {
+	t.Parallel()
+
+	for name, list := range map[string]string{"one_empty_line": "\n", "two_empty_lines": "\n\n"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			run := runItemGate(t, map[string]string{scanList: list})
+
+			assert.Equal(t, 1, run.code, run.out)
+			assert.Contains(t, run.out, "error the scan list "+scanList+" holds no row")
+			assert.Contains(t, run.out, "item-gate: failed: scan-list\n")
+		})
+	}
+}
+
 // go test passes when -run matches no test, so a renamed test would leave the gate with no sign.
 func TestScanList_EveryRowNamesATest(t *testing.T) {
 	t.Parallel()
 
 	list, err := os.ReadFile("scripts/scan-tests.tsv")
 	require.NoError(t, err)
+	require.NotEmpty(t, strings.TrimSpace(string(list)), "the scan list holds no row")
 
 	for row := range strings.Lines(string(list)) {
 		folder, patterns, ok := strings.Cut(strings.TrimSuffix(row, "\n"), "\t")
