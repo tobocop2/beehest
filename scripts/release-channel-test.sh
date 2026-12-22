@@ -37,12 +37,16 @@ expect docker v0.1.0 "skip=homebrew,aur skip_release=true latest=false "
 expect docker v0.9.0 "skip=homebrew,aur skip_release=true latest=false "
 expect all v0.11.0-rc.1 "skip= skip_release=false latest=false "
 
-# A channel that does not exist must fail, and must print nothing on stdout.
-if out=$(cd "$repo" && sh "$script" scoop 2>/dev/null); then
+# A channel that does not exist must fail, must print nothing on stdout, and must say which channels exist.
+want_err="release-channel: unknown channel 'scoop'. Use all, github, docker, homebrew or aur."
+if out=$(cd "$repo" && sh "$script" scoop 2>"$repo/err"); then
 	echo "FAIL scoop: the script accepted an unknown channel"
 	status=1
 elif [ -n "$out" ]; then
 	echo "FAIL scoop: the script printed '$out' for an unknown channel"
+	status=1
+elif [ "$(cat "$repo/err")" != "$want_err" ]; then
+	echo "FAIL scoop: the error is '$(cat "$repo/err")', want '$want_err'"
 	status=1
 else
 	echo "ok   scoop refused"
@@ -114,15 +118,40 @@ if [ "$(yq -r '.project_name' "$goreleaser_yaml")" != beehest ]; then
 	echo "FAIL .goreleaser.yaml: yq cannot read project_name"
 	exit 1
 fi
-for key in private_key skip_upload; do
+for key in private_key skip_upload git_url; do
 	want='{{ .Env.AUR_SSH_KEY }}'
 	[ "$key" = skip_upload ] && want=auto
+	[ "$key" = git_url ] && want=ssh://aur@aur.archlinux.org/beehest-bin.git
 	got=$(yq -r ".aurs[] | select(.name == \"beehest-bin\") | .$key" "$goreleaser_yaml")
 	if [ "$got" != "$want" ]; then
 		echo "FAIL .goreleaser.yaml: the aurs stanza has $key '$got', want '$want'"
 		status=1
 	else
 		echo "ok   aurs has $key: $want"
+	fi
+done
+
+# The CI workflows must run the tests of the two check scripts. A workflow that drops the step leaves every script test green.
+# has() sees a key whose value is false, where the // operator reads false as missing.
+ci_workflow=$here/../.github/workflows/ci.yaml
+image_workflow=$here/../.github/workflows/docker-image.yaml
+for entry in "$ci_workflow|release-snapshot|Test the AUR check|sh scripts/check-aur-test.sh" "$image_workflow|image|Test the cask check|sh scripts/check-cask-test.sh"; do
+	file=${entry%%|*}
+	rest=${entry#*|}
+	job=${rest%%|*}
+	rest=${rest#*|}
+	name=${rest%%|*}
+	want=${rest#*|}
+	step=".jobs[\"$job\"].steps[] | select(.name == \"$name\")"
+	got=$(yq -r "$step | .run" "$file")
+	if [ "$got" != "$want" ]; then
+		echo "FAIL $(basename "$file"): the step '$name' runs '$got', want '$want'"
+		status=1
+	elif [ "$(yq -r "$step | has(\"continue-on-error\") or has(\"if\")" "$file")" != false ]; then
+		echo "FAIL $(basename "$file"): the step '$name' has an if or continue-on-error line"
+		status=1
+	else
+		echo "ok   $(basename "$file") runs '$want'"
 	fi
 done
 

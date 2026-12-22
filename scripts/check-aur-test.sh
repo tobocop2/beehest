@@ -66,6 +66,7 @@ expect wrong-name 1 "s/^pkgname='beehest-bin'/pkgname='beehest'/" '' 'not beehes
 expect wrong-version 1 's/^pkgver=.*/pkgver=1.0.1/' '' 'no pkgver=1.0.0_SNAPSHOT_abc'
 expect hyphen-version 1 's/^pkgver=.*/pkgver=1.0.0-SNAPSHOT-abc/' '' 'no pkgver=1.0.0_SNAPSHOT_abc'
 expect wrong-tag 1 "s|download/$tag/|download/v0.8.0/|" '' 'no source_aarch64 line'
+expect tag-dots-changed 1 "s|download/$tag/|download/v0x9x0/|" '' 'no source_aarch64 line'
 expect wrong-archive 1 "s|$amd|beehest_${ver}_linux_amd64.zip|" '' 'no source_x86_64 line'
 expect wrong-x86-sum 1 "s|^sha256sums_x86_64=.*|sha256sums_x86_64=('$sum_arm')|" '' 'no sha256sums_x86_64 line'
 expect wrong-arm-sum 1 "s|^sha256sums_aarch64=.*|sha256sums_aarch64=('$sum_amd')|" '' 'no sha256sums_aarch64 line'
@@ -104,7 +105,8 @@ if [ "$run" != 'sh scripts/check-aur.sh' ]; then
 	echo "FAIL ci.yaml: the step 'Check the AUR package of the snapshot' runs '$run', want 'sh scripts/check-aur.sh'"
 	status=1
 fi
-if [ "$(yq -r '.jobs["release-snapshot"].steps[] | select(.name == "Check the AUR package of the snapshot") | (.["continue-on-error"] // "none") + (.if // "none")' "$workflow")" != nonenone ]; then
+# has() sees a key whose value is false; the // operator reads false as missing, so it would pass "if: false".
+if [ "$(yq -r '.jobs["release-snapshot"].steps[] | select(.name == "Check the AUR package of the snapshot") | has("continue-on-error") or has("if")' "$workflow")" != false ]; then
 	echo "FAIL ci.yaml: the step 'Check the AUR package of the snapshot' has an if or continue-on-error line"
 	status=1
 fi

@@ -34,7 +34,9 @@ for pair in aarch64:arm64 x86_64:amd64; do
 	sum=$(awk -v f="$archive" '$2 == f {print $1}' "$dist/checksums.txt")
 	[ -n "$sum" ] || { fail "$dist/checksums.txt has no line for $archive"; continue; }
 	url=https://github.com/tobocop2/beehest/releases/download/$tag/$archive
-	grep -Eq "^source_$arch=\(\"[^\"]*::$url\"\)\$" "$pkgbuild" || fail "no source_$arch line for $url"
+	# The dots of the URL are literal: an unescaped dot would also match a tag such as v0x1x0.
+	pattern=$(printf '%s' "$url" | sed 's/\./\\./g')
+	grep -Eq "^source_$arch=\(\"[^\"]*::$pattern\"\)\$" "$pkgbuild" || fail "no source_$arch line for $url"
 	grep -Fxq "sha256sums_$arch=('$sum')" "$pkgbuild" || fail "no sha256sums_$arch line with $sum"
 done
 
