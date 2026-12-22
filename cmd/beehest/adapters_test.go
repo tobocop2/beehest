@@ -541,7 +541,7 @@ func TestAdapters_HostBuildsTheProviderTheProjectNames(t *testing.T) {
 	assert.Nil(t, built)
 
 	_, err = table.host(model.Project{Name: "p"})
-	require.EqualError(t, err, "project p: no host block, so no build host")
+	require.EqualError(t, err, "project p: no host block of a cluster, so no build host")
 
 	built, err = table.host(hostProject(skypilot.Name, "-oProxyCommand=x"))
 	require.ErrorIs(t, err, skypilot.ErrConfig)

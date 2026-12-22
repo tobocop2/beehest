@@ -99,8 +99,8 @@ type graph struct {
 	dynamic int
 	// repositoryCalls are the calls of the builtins that need a repository. The text of each is the name of the builtin.
 	repositoryCalls []Diagnostic
-	// gateCalls are the calls that run a gate on this machine. The text of each is the name of the builtin.
-	gateCalls []hereGate
+	// gateCalls are the calls that run a gate. The text of each is the name of the builtin.
+	gateCalls []gateSite
 	// skills are the skills that the files test for in the skills of a step.
 	skills []skillNeed
 	// parentReads are the item_read calls with the literal of = "parent".
@@ -395,7 +395,7 @@ func (c Checker) CheckSandboxedGates(file, project, refusal string, projectGate 
 	var found []Diagnostic
 
 	for _, call := range c.scan(file).gateCalls {
-		if call.program || projectGate {
+		if call.local || projectGate {
 			call.at.Text = fmt.Sprintf("%s runs a gate on this machine, and project %s has the sandbox on: %s", call.at.Text, project, refusal)
 			found = append(found, call.at)
 		}
@@ -404,18 +404,19 @@ func (c Checker) CheckSandboxedGates(file, project, refusal string, projectGate 
 	return found
 }
 
-// hereGate is a call that runs a gate on this machine. program is true when the call names the program of the gate.
-type hereGate struct {
-	at      Diagnostic
-	program bool
+// gateSite is a gate call. local is true for a call that runs on this machine in every project: it names a program and no host.
+// Any other gate runs on the build host of the project.
+type gateSite struct {
+	at    Diagnostic
+	local bool
 }
 
-// gateCalls lists the calls in a parsed file that run a gate on this machine: each gate without a program and each gate with a program and no host.
+// gateCalls lists the gate calls in a parsed file.
 // A name that the file defines is not the builtin.
-func gateCalls(file string, parsed *syntax.File) []hereGate {
+func gateCalls(file string, parsed *syntax.File) []gateSite {
 	shadowed := definedNames(parsed)
 
-	var calls []hereGate
+	var calls []gateSite
 
 	syntax.Walk(parsed, func(n syntax.Node) bool {
 		call, ok := n.(*syntax.CallExpr)
@@ -423,28 +424,16 @@ func gateCalls(file string, parsed *syntax.File) []hereGate {
 			return true
 		}
 
-		if program, here := runsHere(call); here {
+		if callee(call) == gateName {
 			at := placeOf(call.Lparen)
 			at.File, at.Text = file, callee(call)
-			calls = append(calls, hereGate{at: at, program: program})
+			calls = append(calls, gateSite{at: at, local: namesKeyword(call, "run") && !namesHost(call)})
 		}
 
 		return true
 	})
 
 	return calls
-}
-
-// runsHere reports whether the call runs a gate on this machine, and whether that gate is a program that the call names.
-// A gate does unless it names both a program and a host.
-func runsHere(call *syntax.CallExpr) (program, here bool) {
-	if callee(call) != gateName {
-		return false, false
-	}
-
-	program = namesKeyword(call, "run")
-
-	return program, !program || !namesHost(call)
 }
 
 // namesHost reports whether a call passes a host keyword that is not the literal empty text.

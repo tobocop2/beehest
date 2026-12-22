@@ -505,10 +505,7 @@ func (e *Engine) finishProjectGate(ctx context.Context, in ExclusiveInput, start
 		return gateFinish{}, err
 	}
 
-	job := start.Job
-	job.Call = in.Call
-
-	gated, err := e.deps.Gate.Run(withPlace(ctx, in.Priority), request.Project, request.Item, request.BuildHost, job)
+	gated, err := e.awaitGate(ctx, in, start.Job)
 	if errors.Is(err, host.ErrLost) && ctx.Err() == nil {
 		return gateFinish{Lost: lostJobOf(in, start, err)}, nil
 	}
@@ -518,6 +515,16 @@ func (e *Engine) finishProjectGate(ctx context.Context, in ExclusiveInput, start
 	}
 
 	return gateFinish{Outputs: e.recordPass(ctx, request, gated, start)}, nil
+}
+
+// awaitGate waits for the job of the project gate of in and judges it. The programs of a gate that runs on this machine are in the process file until it ends.
+func (e *Engine) awaitGate(ctx context.Context, in ExclusiveInput, job GateJob) (GateResult, error) {
+	job.Call = in.Call
+
+	tracked, forget := e.trackJobs(withPlace(ctx, in.Priority))
+	defer forget()
+
+	return e.deps.Gate.Run(tracked, in.Request.Project, in.Request.Item, in.Request.BuildHost, job)
 }
 
 // recordPass gives the outputs of a judged project gate. A gate that passed on the tree of its key carries the digest of the key, and a gate with no base also posts the green status.

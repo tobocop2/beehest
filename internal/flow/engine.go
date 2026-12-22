@@ -380,15 +380,16 @@ func claimFolder(dir, version string, info EngineInfo) (*flock.Flock, error) {
 // newEngine makes the engine value for an opened store and a held folder lock.
 func newEngine(opts Options, deps Deps, state store, held *flock.Flock, registry step.Registry) *Engine {
 	redact := runRedactor(opts.Env)
-	if deps.Commands != nil {
-		deps.Commands = redactedCommands{inner: deps.Commands, redact: redact}
-	}
 
 	engine := &Engine{
 		registry: registry, checker: workflow.NewChecker(registry.Table()), deps: deps, maxConcurrent: opts.MaxConcurrent, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxRunBudget: opts.MaxRunBudget, maxTreeBudget: opts.MaxTreeBudget, maxWeekBudget: opts.MaxWeekBudget, reviewPoll: opts.ReviewPoll, reviewLookbackDays: cmp.Or(opts.ReviewLookbackDays, config.DefaultReviewLookbackDays), retention: opts.Retention, keepRuns: opts.KeepRuns, concurrency: opts.Concurrency, limited: make(chan limitSignal, limitSignals), overCap: opts.OverCap, serving: opts.Mode == ModeServe, setSchedule: (*Engine).schedulePoll, env: opts.Env, version: applicationVersion(opts.Version), dir: state.dir, database: opts.Database, log: state.log, lock: held, redact: redact, logger: newLogger(state.log, redact),
 		procs: &groups{path: groupsFile(state.dir), stop: proc.StopScope}, scoped: opts.ReapLeftovers, tickEnd: make(chan struct{}), progress: &progress{out: opts.Progress, redact: redact},
 	}
 	warnShortSecrets(engine.logger, opts.Env)
+
+	if deps.Commands != nil {
+		engine.deps.Commands = redactedCommands{inner: deps.Commands, redact: redact, track: engine.trackJobs}
+	}
 
 	return engine
 }

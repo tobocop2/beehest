@@ -216,8 +216,8 @@ func (e *Engine) runCall(ctx dbos.Context, in ExclusiveInput, out *ExclusiveOutp
 func (e *Engine) gateCall(ctx dbos.Context, in ExclusiveInput, out *ExclusiveOutput) (map[string]any, error) {
 	if len(in.Request.Run) > 0 {
 		return runStep(e, ctx, kindGate, func(c context.Context) (map[string]any, error) {
-			// A program gate that names a host runs there, so this machine does not refuse it.
-			if in.Request.Host == "" {
+			// A program gate that names a cluster runs there, so this machine does not refuse it.
+			if in.HostKey == "" || in.HostKey == localKey {
 				if err := e.refuseGate(in.Request.Project, true); err != nil {
 					return nil, err
 				}
@@ -271,7 +271,11 @@ const hostJobName = "host_job"
 // hostKeyPrefix starts the partition key of a host on a slot queue.
 const hostKeyPrefix = "host:"
 
-// gateHost is the build host that the gate of in runs on, or empty when the gate runs on this machine or the run is not a gate.
+// localKey is the partition key of this machine on a slot queue.
+const localKey = hostKeyPrefix + config.LocalHost
+
+// gateHost is the build host whose slots the gate of in takes, or empty when the gate takes none or the run is not a gate.
+// A gate that runs on this machine takes a slot only when the project has a host block for it.
 // A run that never called host_up names none, so the project file gives its default host (Deps.Facts).
 // The engine reads it once, when the gate is queued, and the gate keeps it in HostKey.
 func (e *Engine) gateHost(in ExclusiveInput) string {
@@ -280,11 +284,12 @@ func (e *Engine) gateHost(in ExclusiveInput) string {
 		return ""
 	}
 
+	project := e.facts(in.Project)
 	if host == "" {
-		host = e.facts(in.Project).BuildHost
+		host = project.BuildHost
 	}
 
-	if host == config.LocalHost {
+	if host == config.LocalHost && project.LocalBlock() == nil {
 		return ""
 	}
 
@@ -300,7 +305,7 @@ func (in ExclusiveInput) placed() CommandRequest {
 }
 
 // gateSlot is the limit that the build job of a gate takes on its host: the class gate with the count that the gate recorded when it was queued.
-// A gate that runs on this machine recorded none, and has no limit.
+// A gate that takes no slot recorded none, and has no limit.
 func (in ExclusiveInput) gateSlot() model.Slot {
 	if in.SlotCount < 1 {
 		return model.Slot{}
@@ -456,7 +461,7 @@ func (e *Engine) enqueueExclusive(run dbos.Context, in ExclusiveInput) (dbos.Wor
 	return handle, in, e.stopOlderGates(run, in)
 }
 
-// placeOnHost records the host and the gate slot count in a gate that runs on a build host. A gate on this machine, and a merge, stay as they are.
+// placeOnHost records the host and the gate slot count in a gate that takes a slot of a host (see gateHost). Any other call stays as it is.
 func (e *Engine) placeOnHost(in ExclusiveInput) (ExclusiveInput, error) {
 	host := e.gateHost(in)
 	if host == "" {

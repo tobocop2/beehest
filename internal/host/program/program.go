@@ -23,7 +23,7 @@ var (
 	ErrHostJob = errors.New("the host job did not succeed")
 )
 
-// Request is one program that a command step or a gate step runs. Host is empty for the item folder.
+// Request is one program that a command step or a gate step runs. Host is empty for a program that is no host job.
 type Request struct {
 	Project string
 	Item    string
@@ -58,6 +58,8 @@ type Output struct {
 	Stdout string
 	Stderr string
 	RC     int
+	// TimedOut says that the time limit of the request ended the program.
+	TimedOut bool
 }
 
 // Trees finds the tree of an item, and makes the tree of a round item again at its start commit when it is gone.
@@ -69,7 +71,7 @@ type Trees interface {
 // SandboxRun is one run of a program under the sandbox of a project: it returns what the program printed and its exit code.
 type SandboxRun func(ctx context.Context, project, dir string, argv, env []string, limit time.Duration) (out string, code int)
 
-// Box is the two runs of a sandbox. RunOwn is for a folder that beehest made for the command alone.
+// Box is the runs of a sandbox. RunOwn is for a folder that beehest made for the command alone.
 type Box struct {
 	Run    SandboxRun
 	RunOwn SandboxRun
@@ -81,6 +83,8 @@ type Sandbox struct {
 	Applies func(project string, program bool) bool
 	// Asked returns the box for a command step whose keyword is box. A nil box is a gate, which keeps the lists of the project.
 	Asked func(project string, box *model.Sandbox) Box
+	// Job returns the box for a command step that runs as a host job on this machine. It keeps the lists of the project, as a gate does.
+	Job func(project string) Box
 }
 
 // applies says whether a gate of the project runs under the sandbox.
@@ -88,21 +92,25 @@ func (s Sandbox) applies(project string, program bool) bool {
 	return s.Applies != nil && s.Applies(project, program)
 }
 
-// asked returns the box for a command step whose keyword is box. A build that wires no sandbox gets a box that starts nothing and says so.
-func (s Sandbox) asked(project string, box *model.Sandbox) Box {
-	if s.Asked == nil {
+// boxOf returns the box for a request that runs under the sandbox. A build that wires no sandbox gets a box that starts nothing and says so.
+func (s Sandbox) boxOf(request Request) Box {
+	switch {
+	case s.Asked == nil:
 		refuse := func(context.Context, string, string, []string, []string, time.Duration) (string, int) {
 			return "beehest sandbox: this build has no sandbox for the command\n", model.SandboxFailed
 		}
 
 		return Box{Run: refuse, RunOwn: refuse}
+	case request.Host != "" && !request.Gate:
+		return s.Job(request.Project)
 	}
 
-	return s.Asked(project, box)
+	return s.Asked(request.Project, request.Sandbox)
 }
 
 // Programs runs the programs of command steps. A step with no host runs in the worktree of the item, or in a new empty folder that beehest removes afterwards when the item has none.
-// A step with a host runs as one job on the host of the project. A host job that succeeds has no output to read. A host job that fails has the end of its log as stdout, and its code is 1.
+// A step with a host runs as one job on the host of the project, or as a program here when that host is this machine (see onThisMachine).
+// A job on a remote host that succeeds or fails has the end of its log as stdout, and the code of a failed job is 1.
 type Programs struct {
 	Trees Trees
 	// Local runs a program of a project with the environment of the process. The gate uses it.
@@ -114,6 +122,10 @@ type Programs struct {
 	// Declared resolves the cluster a run chose to a cluster the project declares: an empty choice gives the build host, an undeclared one is refused.
 	// A nil Declared passes the choice through.
 	Declared func(project, cluster string) (string, error)
+	// Here says whether the cluster that a run chose is this machine, and gives the time that a host job may run here. A nil Here means that no cluster is.
+	Here func(project, cluster string) (limit time.Duration, here bool, err error)
+	// JobEnv is the whole environment of a command or a program gate that runs as a host job on this machine.
+	JobEnv []string
 	// Sandbox runs a gate under the sandbox of its project.
 	Sandbox Sandbox
 	// Disk is the disk floor that a program on this machine meets before it starts. A program on a host meets the floor of the host. A nil Disk is no floor.
@@ -172,15 +184,20 @@ func (p Programs) Run(ctx context.Context, request Request) (Output, error) {
 	}
 
 	if request.Host != "" {
-		return p.onHost(ctx, request)
+		return p.hostJob(ctx, request)
 	}
 
+	return p.locally(ctx, request)
+}
+
+// locally runs the program of the request on this machine, under the sandbox for a gate and a host job of a project that has it on, and for a call with the sandbox keyword.
+func (p Programs) locally(ctx context.Context, request Request) (Output, error) {
 	dir, err := p.folder(ctx, request)
 	if err != nil {
 		return Output{}, fmt.Errorf("find the folder of item %s: %w", request.Item, err)
 	}
 
-	if request.Sandbox != nil || (request.Gate && p.Sandbox.applies(request.Project, true)) {
+	if request.Sandbox != nil || ((request.Gate || request.Host != "") && p.Sandbox.applies(request.Project, true)) {
 		return p.sandboxed(ctx, request, dir)
 	}
 
@@ -205,7 +222,7 @@ func (p Programs) folder(ctx context.Context, request Request) (string, error) {
 	return p.Trees.Path(ctx, request.Project, request.Item)
 }
 
-// sandboxed runs the program of a gate, or of a command call with the sandbox keyword, under the sandbox of its project. A command call with the keyword
+// sandboxed runs the program of a gate, of a host job, or of a command call with the sandbox keyword, under the sandbox of its project. A command call with the keyword
 // reaches the domains of its own network list in place of gate_network. Stdin and the process cap of the request do not apply to a sandboxed program.
 // The output is the plan, then what the program printed, with stdout and stderr in one stream.
 func (p Programs) sandboxed(ctx context.Context, request Request, dir string) (Output, error) {
@@ -218,7 +235,7 @@ func (p Programs) sandboxed(ctx context.Context, request Request, dir string) (O
 
 	defer cleanup()
 
-	box := p.Sandbox.asked(request.Project, request.Sandbox)
+	box := p.Sandbox.boxOf(request)
 
 	run := box.Run
 	if own {
@@ -227,7 +244,7 @@ func (p Programs) sandboxed(ctx context.Context, request Request, dir string) (O
 
 	out, code := run(ctx, request.Project, dir, request.Run, request.Env, request.Timeout)
 
-	return Output{Stdout: out, RC: code}, nil
+	return Output{Stdout: out, RC: code, TimedOut: code == model.ExitTimedOut}, nil
 }
 
 // inFolder runs the program of the request in dir, or in a new empty folder when dir is empty.
@@ -239,14 +256,14 @@ func (p Programs) inFolder(ctx context.Context, request Request, dir string) (Ou
 
 	defer cleanup()
 
-	spec := proc.ExecRunner{Binary: request.Run[0], Dir: dir, Timeout: request.Timeout, Only: request.Env, Stdin: request.Stdin, MaxNewProcesses: request.MaxNewProcesses}
+	spec := proc.ExecRunner{Binary: request.Run[0], Dir: dir, Timeout: request.Timeout, Only: request.Env, Stdin: request.Stdin, MaxNewProcesses: request.MaxNewProcesses, Job: true}
 	result := p.Exec(spec).Run(ctx, request.Run[1:])
 
 	if result.SetupErr != nil {
 		return Output{}, result.SetupErr
 	}
 
-	return Output{Stdout: result.Stdout + capNote(request.MaxNewProcesses, result), Stderr: result.Stderr, RC: result.ExitCode}, nil
+	return Output{Stdout: result.Stdout + capNote(request.MaxNewProcesses, result), Stderr: result.Stderr, RC: result.ExitCode, TimedOut: result.TimedOut}, nil
 }
 
 // showsForkFailure reports whether text holds a sign of a failed process start. The texts are the system error for EAGAIN ("Resource temporarily unavailable"), the message of dash ("Cannot fork") and the message of bash ("fork: retry:").

@@ -34,10 +34,10 @@ func (e *Engine) startGateHost(ctx dbos.Context, in ExclusiveInput, heldLock boo
 	return e.recordedStart(ctx, in, host, heldLock)
 }
 
-// hostToStart gives the cluster that the gate may start, or an empty text for a gate with no host. A gate that an older build recorded gives only a host with a size table.
+// hostToStart gives the cluster that the gate may start, or an empty text for a gate with no host or on this machine. A gate that an older build recorded gives only a host with a size table.
 func (e *Engine) hostToStart(ctx dbos.Context, in ExclusiveInput) (string, error) {
 	host := strings.TrimPrefix(in.HostKey, hostKeyPrefix)
-	if e.deps.Hosts == nil || host == "" {
+	if e.deps.Hosts == nil || host == "" || in.HostKey == localKey {
 		return "", nil
 	}
 
