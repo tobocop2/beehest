@@ -72,7 +72,7 @@ func TestMain(m *testing.M) {
 		return
 	}
 
-	testscript.Main(m, map[string]func(){"beehest": e2eBeehest, "beehestreal": e2eReal, "beehestswarm": e2eSwarm, "beehestround": e2eRound})
+	testscript.Main(m, map[string]func(){"beehest": e2eBeehest, "beehestreal": e2eReal, "beehestswarm": e2eSwarm, "beehestround": e2eRound, "beehestprompt": e2ePrompt})
 }
 
 // e2eBeehest is the beehest command of the scripts. It matches main, with the fake collaborators.

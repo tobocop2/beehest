@@ -33,7 +33,9 @@ while IFS= read -r line; do
     'summary: '*) sumline=$line ;;
     *'by 40 percent'*) lie=1 ;;
   esac
-done
+done <<EOF
+$(beehestprompt)
+EOF
 echo "$step${number:+ $number}" >> "@WORK@/calls.log"
 base=$(cat "@WORK@/server.url")
 text=done
