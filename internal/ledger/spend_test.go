@@ -269,9 +269,6 @@ func runSpend_EveryReadAndWriteNamesItsFailureWhenTheLedgerIsClosed(t *testing.T
 	_, err = held.SpendSince(ctx, epoch)
 	require.ErrorContains(t, err, "sum the spend in the ledger")
 
-	_, err = held.SessionSpend(ctx, "s")
-	require.ErrorContains(t, err, "sum the spend in the ledger")
-
 	_, err = held.UnpricedOfRun(ctx, "r")
 	require.ErrorContains(t, err, "sum the spend in the ledger")
 
@@ -279,40 +276,6 @@ func runSpend_EveryReadAndWriteNamesItsFailureWhenTheLedgerIsClosed(t *testing.T
 	require.ErrorContains(t, err, "count the agent calls of item 12 in the ledger")
 
 	require.ErrorContains(t, held.EndCall(ctx, "c1", "s", sql.NullFloat64{}), "set the cost of the agent call c1 in the ledger")
-}
-
-func TestSessionSpend_SumsTheKnownCostOfOneSessionOverItsRuns(t *testing.T) {
-	t.Parallel()
-
-	storetest.OnEachBackend(t, runSessionSpend_SumsTheKnownCostOfOneSessionOverItsRuns)
-}
-
-func runSessionSpend_SumsTheKnownCostOfOneSessionOverItsRuns(t *testing.T, database config.Database) {
-	t.Helper()
-
-	held := openLedgerOn(t, database, t.TempDir())
-	ctx := t.Context()
-
-	for id, row := range map[string]struct {
-		session string
-		cost    sql.NullFloat64
-	}{
-		"first":  {session: "s", cost: sql.NullFloat64{Float64: 2, Valid: true}},
-		"second": {session: "s", cost: sql.NullFloat64{Float64: 0.5, Valid: true}},
-		"lost":   {session: "s"},
-		"other":  {session: "q", cost: sql.NullFloat64{Float64: 50, Valid: true}},
-	} {
-		require.NoError(t, held.StartCall(ctx, aCall(id, id, "12", "agent:fix#1", epoch)))
-		require.NoError(t, held.EndCall(ctx, id, row.session, row.cost))
-	}
-
-	got, err := held.SessionSpend(ctx, "s")
-	require.NoError(t, err)
-	assert.InDelta(t, 2.5, got, 0, "the runs of the session add up, and a run with no cost adds 0")
-
-	got, err = held.SessionSpend(ctx, "none")
-	require.NoError(t, err)
-	assert.Zero(t, got)
 }
 
 func TestUnpricedOfRun_ListsTheCallsOfOneRunWithNoCostThatNoProcessRuns(t *testing.T) {

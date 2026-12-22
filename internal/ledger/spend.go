@@ -80,13 +80,6 @@ func (l *Ledger) SpendSince(ctx context.Context, since time.Time) (Sum, error) {
 	return l.sum(ctx, spendRows+`at >= $1`, since.UnixMilli())
 }
 
-// SessionSpend sums the known cost of the executions of one agent session. An execution with no cost adds 0.
-func (l *Ledger) SessionSpend(ctx context.Context, session string) (float64, error) {
-	sum, err := l.sum(ctx, spendRows+`session = $1`, session)
-
-	return sum.Dollars, err
-}
-
 // UnpricedOfRun lists the executions of one run that have no cost. An execution that runs in this process is not one of them.
 func (l *Ledger) UnpricedOfRun(ctx context.Context, run string) ([]Unpriced, error) {
 	sum, err := l.sum(ctx, spendRows+`run_id = $1`, run)

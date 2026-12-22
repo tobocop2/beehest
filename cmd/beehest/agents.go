@@ -310,7 +310,7 @@ func (a agents) readyOf(ctx context.Context, request flow.AgentRequest, runner m
 
 // tapOf returns the log of a run. It gives each new session id to the request, and each message text and tool call.
 // A run that resumes a session of a CLI that reports the total of the whole session counts from the total that the transcript file of the session holds now,
-// and its cost from the cost that the ledger holds for the session.
+// and its cost from the cost that the item run has on record for the session.
 func (a agents) tapOf(adapter agent.Adapter, request flow.AgentRequest, folder, dir string) *sessionTap {
 	tap := newSessionTap(adapter, a.prices, request.Named)
 	tap.said, tap.redact = request.Said, request.Redact

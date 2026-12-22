@@ -238,7 +238,15 @@ Every agent call returns `committed`. It is true when the commit of the item fol
 
 Every agent call returns `cost_usd`: the cost in dollars that the agent CLI reports on its result line (`total_cost_usd` for `claude`).
 
-When a Claude Code step resumes a session, that total holds the earlier runs of the session too. beehest takes away the cost that the ledger holds for the session, and never counts less than the turns of the run itself (`model_usage_since_last_result`). A run that ended before its result line has no cost in the ledger, so its cost counts in the run that resumes it. A Claude Code that does not report the cost of each turn does not show whether its total holds the earlier runs. Its total counts in full, so a cap can stop early and never late. The same holds when the ledger cannot be read.
+When a Claude Code step resumes a session, that total holds the earlier runs of the session too. beehest takes away the cost that the step records of the item run hold for the session, and never counts less than the turns of the run itself (`model_usage_since_last_result`). The run cap sums the same records, so it counts each cost that is taken away.
+
+The total counts in full, or in a larger part, when a cost of the session is in no such record. A cap can then stop early and never late:
+
+- A run that the engine lost has no step record. Its cost counts in the run that resumes it. When the lost run left a cost in the ledger, the tree cap and the week cap count that cost twice.
+- A session of another item run has no record in this run.
+- A run that left a bad output file has a cost on record and no session.
+- A Claude Code that does not report the cost of each turn does not show whether its total holds the earlier runs.
+- The step records cannot be read.
 
 | Case | Result |
 |---|---|

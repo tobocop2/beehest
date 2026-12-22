@@ -62,15 +62,16 @@ func (e *Engine) endSpend(ctx context.Context, execution string, in PhaseInput, 
 	}
 }
 
-// paid returns the reader of the cost that the ledger holds for a session. A failed read is logged and gives 0, so the run counts the whole cost of the session and a cap stops early, never late.
+// paid returns the reader of the cost that the step records of the item run hold for a session: the records that the run cap sums, so a cost that is taken away from a run is always in that sum.
+// The cost of a lost run is in no step record, whatever the ledger holds, so it stays in the cost of the run that resumes it. A failed read is logged and gives 0, so a cap stops early, never late.
 func (e *Engine) paid(ctx context.Context, in PhaseInput) func(session string) float64 {
 	return func(session string) float64 {
-		dollars, err := e.ledger.SessionSpend(ctx, session)
+		records, err := dbos.GetWorkflowSteps(e.ctx, in.Run, dbos.WithStepsLoadOutput(true))
 		if err != nil {
 			e.logger.WarnContext(ctx, "cannot read the cost of the earlier runs of the session; the cost of this run can hold it too", "item", in.Item, "step", in.Call, "error", err)
 		}
 
-		return dollars
+		return recordedCost(records, session)
 	}
 }
 
