@@ -24,7 +24,12 @@ func TestAdapter_PassesTheConformanceSuite(t *testing.T) {
 
 	costLine := fixtureLines(t, "ok.jsonl")[2]
 
-	agenttest.TestAdapter(t, func() agent.Adapter { return opencode.New() }, agenttest.WithCostLine(costLine))
+	agenttest.TestAdapter(t, func() agent.Adapter { return opencode.New() }, agenttest.WithCostLine(costLine),
+		agenttest.WithServer(agenttest.ServerSample{
+			ListenLine: "server listening on http://127.0.0.1:46149", ListenURL: "http://127.0.0.1:46149",
+			TakenLine: "  [cause]: Error: Failed to start server. Is port 46149 in use?",
+			Models:    modelsAnswer(builtInEntry, stubEntry), Model: "stubprov/m", BaseURL: "http://127.0.0.1:18080/v1",
+		}))
 }
 
 func TestProfile_RunsJSONOutputWithNoPermissionAutoApprove(t *testing.T) {
@@ -85,12 +90,11 @@ func TestAgent_ASandboxedRunWithNoEnforcerEndsItsStepNotStarted(t *testing.T) {
 	assert.NotContains(t, result.Note, "sandbox = None")
 }
 
-func TestProfile_NoEditEnvDeniesTheEditPermission(t *testing.T) {
+func TestProfile_HasNoEditArguments(t *testing.T) {
 	t.Parallel()
 
 	p := opencode.New().Profile()
 
-	assert.JSONEq(t, `{"edit":"deny"}`, p.NoEditEnv["OPENCODE_PERMISSION"])
 	assert.Empty(t, p.NoEditArgs)
 	assert.Empty(t, p.EditArgs)
 }

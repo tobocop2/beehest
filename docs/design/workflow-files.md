@@ -25,7 +25,7 @@ The file can also define `def finish(item):`.
 
 ### Builtins
 
-The engine predeclares `agent`, `base_tip`, `cancel`, `command`, `earlier_calls`, `earlier_reads`, `env`, `facts`, `first_of`, `gate`, `gather`, `hand_off`, `host_teardown`, `host_up`, `integration_pull`, `issue_assignees`, `issue_edit`, `issue_state`, `item_comment`, `item_create`, `item_list`, `item_read`, `item_status`, `item_stop`, `landing_proof`, `lease_release`, `lease_take`, `merge`, `next_pass`, `now`, `patched`, `pr_checks`, `pr_closing`, `pr_comment`, `pr_edit`, `pr_feedback`, `pr_fetch`, `pr_history`, `pr_list`, `pr_merged`, `pr_open`, `pr_read`, `pr_review`, `pr_state`, `pr_take`, `pr_thread_resolve`, `preflight`, `progress`, `publish`, `push`, `push_tag`, `recv`, `round_cut`, `round_land`, `round_pass`, `round_sync`, `run_read`, `sandbox`, `send`, `sleep`, `spawn`, `stream`, `wait`, `write`, `struct` and `json`. These names are the builtins of the step modules that the composition root passes, plus `struct` and `json`. The check, the keyword unpack of the run and the client read that one list. A second step module adds its names to the list and needs no change in the engine.
+The engine predeclares `agent`, `base_tip`, `cancel`, `ci_sweep`, `command`, `earlier_calls`, `earlier_reads`, `env`, `facts`, `first_of`, `gate`, `gather`, `hand_off`, `host_teardown`, `host_up`, `integration_pull`, `issue_assignees`, `issue_edit`, `issue_state`, `item_comment`, `item_create`, `item_list`, `item_read`, `item_status`, `item_stop`, `landing_proof`, `lease_release`, `lease_take`, `merge`, `next_pass`, `now`, `patched`, `pr_checks`, `pr_closing`, `pr_comment`, `pr_edit`, `pr_feedback`, `pr_fetch`, `pr_history`, `pr_list`, `pr_merged`, `pr_open`, `pr_read`, `pr_review`, `pr_state`, `pr_take`, `pr_thread_resolve`, `preflight`, `progress`, `publish`, `push`, `push_tag`, `recv`, `round_cut`, `round_land`, `round_pass`, `round_sync`, `run_read`, `sandbox`, `send`, `sleep`, `spawn`, `stream`, `wait`, `write`, `struct` and `json`. These names are the builtins of the step modules that the composition root passes, plus `struct` and `json`. The check, the keyword unpack of the run and the client read that one list. A second step module adds its names to the list and needs no change in the engine.
 `json` is the `json` module of the Starlark library (`json.decode`, `json.encode`, `json.indent`). It is pure, so it records no step.
 
 #### Recorded steps and replay
@@ -62,6 +62,7 @@ Three cases are not safe today, and a later change fixes each of them.
 | `pr_open` | Safe. It opens no second pull request, and `created` is false. | The forge looks for an open pull request on the branch first. |
 | `push` | Safe. | Git exits 0 when the branch is already at the head, and checks no lease then. A replay of a push that landed passes. |
 | `push_tag` | Safe. | Git exits 0 when the tag is already at the head, and never moves a tag. A replay of a push that landed passes. |
+| `ci_sweep` | Safe. | The step reads the runs again at each call. A run that was cancelled is no longer active, and a run that was started again is no longer cancelled, so a second call writes nothing. |
 | `round_sync` | Safe. | The step reads the trunk, the round branch and the open sync pull request first. A merge that is done shows no new commit, and an open sync pull request is found, not opened again. |
 | `round_land` | Safe. | The merge is pinned to the head that the gate ran on. A pull request that is merged at that head reads as a landing that is done. A pull request that is merged at another head is refused. |
 | `round_cut` | Safe. | The step reads the new branch first and makes it only when it is missing. A pull request that already targets the new branch is not moved again. |
@@ -82,6 +83,7 @@ Three cases are not safe today, and a later change fixes each of them.
 | `write` undo | The undo is a recorded step named `undo:<write step>`. A crash during the undos runs the one that has no record again with the same key. | The undo must be safe when nothing happened (see `undo`). A repeat after the effect depends on the program. |
 | `command` with no `host`, and `gate` with a program on this machine | Runs again. | By design. Put an outside effect in `write`. |
 | `sandbox` | Safe. | The call builds a setting value and changes nothing outside the run. |
+| `command` or program `gate` with a `host` that is this machine | Runs again, after the next start killed the program of the first run. | The process group and the scope of the program are in `agents.pgid` while it runs. Put an outside effect in `write`. |
 | `gate` with a host job, `command` with `host` or `slots`, and the gate of `merge` | Safe. | The host job is its own recorded step (`gate:job`, and `command:job` for a command with a host and a slot class). A crash during the wait finds the job id on record and waits for the same job. A crash between the submit and its record sends the job again with the same key, and the host starts no second job for a key it holds. A command with a host and retries, or in a build with no slot classes, stays one step. |
 | `host_up` | Not safe today. If the crash came after the launch, the repeat finds the host up and reports `started` false, so `host_teardown` does not stop it. | The step cannot tell its own launch from a host that was up already. A later change adds a start mark. |
 | `host_teardown` on SkyPilot | Not safe today. If the crash came after the delete, the repeat cannot read the work root of the deleted cluster and reports `down` false with a reason. | The step reads the host before it checks that the host exists. A later change makes a missing host count as down. |
@@ -156,7 +158,7 @@ The reads (`item_read`, `facts`, `now`, `env`, `item_list`, `pr_list`, `pr_merge
 - A fact that the project file leaves out is empty text, an empty list or an empty dict, never a missing field. A key that `vars` leaves out is missing: read it with `facts().vars.get("key", default)`.
 - The call is a recorded step named `facts#<n>`, so a replay returns the facts the run started with and never reads the config again.
 - A workflow passes the struct in the `inputs` of an agent call, and the prompt reads a field as `{{ .facts.<field> }}` and a setting of `vars` as `{{ index .facts.vars "<key>" }}`. The `index` form gives nothing, and no error, for a key that `vars` leaves out. The agent reads no file for it.
-- A prompt declares a skill with the template function `skill`, as `{{ skill "name" }}` or `{{ skill .facts.vars.review_skill }}`. The function renders the plain name. The step gets the skills that its prompt declares, with a sandbox or without one. The step sees only those skills, with a sandbox or without one (see [the skills of a step](sandbox.md#the-skills-of-a-step)). If the runner lacks a declared skill, the step stops before the agent starts. The dry run renders the prompt, so it refuses a name that is no folder name. `beehest check workflow` without `--dry-run` reads no prompt.
+- A prompt declares a skill with the template function `skill`, as `{{ skill "name" }}` or `{{ skill .facts.vars.review_skill }}`. The function renders the plain name. The step gets the skills that its prompt declares, with a sandbox or without one. The step sees only those skills, with a sandbox or without one (see [the skills of a step](sandbox.md#the-skills-of-a-step)). If the runner lacks a declared skill, the step stops before the agent starts. `beehest check workflow --project <name> --dry-run` checks each runner of the config for each skill that the prompts declare, and exits 1 with one line for each runner and skill that is missing. The dry run renders the prompt, so it refuses a name that is no folder name. `beehest check workflow` without `--dry-run` reads no prompt.
 - In a dry run the facts are empty, except `vars`. `beehest check workflow --project <name> --dry-run` gives `vars` the value of that project. Without `--project`, `vars` is an empty dict.
 - `beehest check workflow` refuses a field that `facts()` does not return.
 
@@ -458,6 +460,28 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 - An empty `branch` or `head` is refused before the push. So is a project with no clone, and a project with no `source` and no forge, which pushes nothing. A project with a `source` and no forge pushes to its `source`.
 - In a dry run the push writes nothing and returns `head` and `branch`.
 
+#### `ci_sweep`
+
+`ci_sweep(branch, kind, tip, gate_green, name)` makes Actions run once for each batch. It returns `cancelled` and `rerun`, the ids of the runs that it cancelled and the ids of the runs that it started again, and `error`. The call does nothing for a project that does not set `vars.ci_once` to true.
+
+- `kind` is `"lane"`, `"integration"` or `"trunk"`. A lane is every head branch that is neither the integration branch nor the trunk. The engine never cancels a run of the trunk.
+- On a lane, each run that is queued or in progress is cancelled.
+- On the integration branch, an active run at another commit than `tip` is cancelled, and an active run at `tip` is cancelled until `gate_green` is true. `tip` is needed.
+- When `gate_green` is true, the newest cancelled run at `tip` of each workflow whose runs at `tip` are all cancelled is started again once. A workflow with another run at `tip` is not started again.
+- A repository with no active workflow has nothing to sweep, and the call reads no run.
+- A run can end before the call cancels it. The call then reads the runs again and goes on.
+- The call reads the runs that have not ended, and on an integration branch also the runs at `tip`. It reads no other ended run, so a long history does not stop it.
+- The call touches only a run that a push or a pull request of this repository started. It leaves a run of a fork and a run of any other event.
+- On an integration branch the call reads the tip again. When the branch moved past `tip`, it cancels only the runs of other commits than the new tip, and it starts no run again.
+- The call refuses the trunk for every `kind`.
+- A failed read or write of the forge does not end the step. The call puts it in `error` and returns what it did. The remediation example prints it and goes on.
+- `error` is never a CI result. After a failed rerun, the canceled run at the tip still ends the wait of `ci_wait` as a red CI. When the sweep did start a run again, the wait reads canceled checks again and takes them as red at its last read only.
+- A red Actions result at the tip still holds the merge of the integration branch into the trunk. Under `ci_once`, the Actions checks do not count in a lane merge into the integration branch. Every other check and commit status counts. The `beehest/gate` and `beehest/review` statuses are the proof.
+- The remediation example refuses `vars.ci_once` true at the start when the round lands on the trunk (`vars.round.base` is the trunk). A lane merge into the trunk needs the Actions runs that `ci_once` cancels. Set `vars.round.base` to an integration branch.
+- The remediation example passes `gate_green` true when the landing proof of the batch leaves no merged member unproven. It sweeps the sync branch of the round as a lane, and each merged lane again after the merge. With `vars.ci_once` true and `vars.ci_wait` set, a lane reads no CI. The round waits for the CI of the integration pull request after a landing, and a red CI ends the run with a REFUSE.
+- A forge that has no workflow runs ability gives an error of the step. A project with `vars.ci_once` true and such a forge is refused at the start.
+- The run must hold a trusted claim on the item, as for `push`. In a dry run the call finds no workflow and writes nothing.
+
 #### `push_tag`
 
 `push_tag(tag, head, name)` pushes a lightweight tag `tag` at the commit `head` of the clone of the project to the remote and returns `tag` and `head`. The tag is a name with no `refs/tags/` prefix. The engine process runs the push by the same path as `push`: the copy of `head` into the push repository, the allow list of that repository, and the credential of the project.
@@ -673,6 +697,7 @@ An empty `own` checks no assignee and no author.
 - The example gives the implement agent and each fix agent the output `hold`. An empty text means no hold. After the answer, the example resumes the session of the lane with the answer (`prompts/answer.md`) before the sweep, the push and the draft. A fix agent is resumed through `lane_answers` of `review_fix`. The loop then reads the resumed fix, not the fix that asked.
 - A run that ended `done` with a hold note before this behavior stays unanswerable. Start it again with `beehest run <n>`.
 - The example also holds an item that a person claimed in a comment. When a comment of another account has a text, the claim audit agent (step `claim-audit`, on the `queue_audit` model and runner) reads the comments from its data file and writes the output `hold`. A non-empty `hold` names the comment. The item gets a comment with it and the hold status, and the lane ends with the reason `claimed` before the plan starts. An empty `hold` lets the lane go on. The engine matches no phrase. A run that may not hold foreign text gets an empty text for a comment of another account, and the audit does not start. This hold does not call `hold_item` and asks no question, so the lane ends and the item waits for a person to lift the hold.
+- The example also holds an item that asks for a feature for one domain: one corpus, test set, customer or question. Before the plan of each item, the domain audit agent (step `domain-audit`, on the `queue_audit` model and runner, or on those of `plan` when only `plan` names a runner) reads the title and the body and writes the output `hold`. An item that only uses a domain as its example gets an empty `hold`. A non-empty `hold` gives the item a comment and the hold status, and the run waits for the owner with three choices: build it for any domain, build it as the item asks, or do not build it. The wait has no deadline, so it takes no default answer, and `beehest status` shows the question. An answer to build reaches the plan, the implementer, each fix and each review as the key `domain_ruling` of their data file. The last choice leaves the item on hold, and the lane ends with the reason `one-domain`. A new attempt of the item takes an earlier answer to build from the record (`earlier_reads`) and asks nothing. An earlier refusal asks again. When the implement lane or a fix lane holds the item, the question and the answer of the owner reach each later fix and review as the key `owner_answers` of their data file.
 
 #### `handoff_agent`
 
@@ -725,7 +750,7 @@ The three builtins match text. They run no command, record no step and need no r
 
 ### The queue library and its reads
 
-`queue(name, hold, label, base, own)` is a function of the embedded library `queue.star`. Load it with `load("@beehest//queue.star", "queue")`. It reads the open work of the project with three builtins, and with `pr_merged` and `claim_stop` in the cases below. It returns `rows`, `free` and `pulls`. The library also exports `rank(rows, me)` and `SEVERITIES`.
+`queue(name, hold, label, base, own, stream)` is a function of the embedded library `queue.star`. Load it with `load("@beehest//queue.star", "queue")`. It reads the open work of the project with three builtins, and with `pr_merged` and `claim_stop` in the cases below. It returns `rows`, `free` and `pulls`. The library also exports `rank(rows, me)` and `SEVERITIES`.
 
 #### `item_list`
 
@@ -763,9 +788,9 @@ The three builtins match text. They run no command, record no step and need no r
 
 #### `queue`
 
-`queue(name, hold, label, base, own)` reads in this order: `item_list`, `pr_list`, `pr_merged` (only with a `base`), `run_read`, `claim_stop` for each stopped claim row, and `pr_state` for each owed foreign row. The steps are named `<name>-items`, `<name>-pulls`, `<name>-merged`, `<name>-runs`, `<name>-stop-<item>` and `<name>-state-<item>`. A call with a `label` makes one more `item_list` read, named `<name>-all`, so that a pull request names its item whatever the label of that item. A call with a `base` makes one more `pr_list` read with no base, named `<name>-all-pulls`, so that a hold label on a pull request of another base still holds its item. Each extra read costs one list of the tracker or the forge on each call, and only when the argument is set.
+`queue(name, hold, label, base, own, stream)` reads in this order: `item_list`, `pr_list`, `pr_merged` (only with a `base`), `run_read`, `claim_stop` for each stopped claim row, and `pr_state` for each owed foreign row. The steps are named `<name>-items`, `<name>-pulls`, `<name>-merged`, `<name>-runs`, `<name>-stop-<item>` and `<name>-state-<item>`. A call with a `label` makes one more `item_list` read, named `<name>-all`, so that a pull request names its item whatever the label of that item. A call with a `base` makes one more `pr_list` read with no base, named `<name>-all-pulls`, so that a hold label on a pull request of another base still holds its item. Each extra read costs one list of the tracker or the forge on each call, and only when the argument is set.
 
-`label` keeps the rows of the items that carry that tracker label. `base` keeps the pull requests on that base in `pulls`, and names the base whose merged pull requests deliver issues. `own` is `{"logins": [...]}`, the dict that `claim_stop` takes. The workflow passes them. The engine reads no project setting for the choice.
+`label` keeps the rows of the items that carry that tracker label. `base` keeps the pull requests on that base in `pulls`, and names the base whose merged pull requests deliver issues. `own` is `{"logins": [...]}`, the dict that `claim_stop` takes. `stream` is the name of the stream of the reader, for a round with streams: a `done` row whose last run value names another stream is `ready`, so the stream that did not run it sees it as work to do, and a held row stays `hold`. The default, an empty `stream`, reads every run as its own. The workflow passes them. The engine reads no project setting for the choice.
 
 Each row has `item`, `state`, `severity`, `pr`, `parent`, `author`, `changes_requested`, `labels`, the tracker labels of the item, `stop_step`, `stop_reason`, `stop_code`, `delivered` and `value`. `stop_code` is the code of the stop of a `stopped` row, else 0. `delivered` is the number of the lowest merged pull request that closes the issue of a `delivered` row, else 0. A `done` row carries in `value` what its last run returned, whoever started that run; it is None on any other row. The round of the remediation example reads it to land an approved run that the owner started with `beehest run`. A `stopped` row names the step that ended its run in `stop_step` and the start of what that step printed in `stop_reason`; both are empty on any other row. The state:
 
@@ -784,6 +809,8 @@ Each row has `item`, `state`, `severity`, `pr`, `parent`, `author`, `changes_req
 - The stop `queue` with the code 9, which a run gets when its item is on hold at the start, clears when no hold is set in the pass.
 - Any other stop stays `stopped`: a command with `stop_on_rc`, a preflight code below 8, and a claim step with another code.
 - An owed foreign review is not `delivered`: the row stays `ready` until the visit is done.
+- A run whose value has a `stream` that is not the `stream` of the reader leaves the row `ready` with no `value`, and a run with no `stream` in its value is the reader's own. The key matches whatever its case.
+- A reader with a `stream` reads a run that stopped at the start of an item on hold (the stop `queue` with code 9) as `hold` while the hold stands. A reader with no `stream` reads it as `stopped`.
 - The rows sort by severity, then by item id as byte strings.
 - `pr` is the number of the lowest open pull request whose head branch is the item id, or 0.
 - A foreign record matches its keys whatever their case: `Reason`, `PR` and `Findings` read as `reason`, `pr` and `findings`.
@@ -805,7 +832,7 @@ A member has no `approved` field. A member that holds it fails the call, and the
 
 `kept` and `closing` are optional lists of issues as text, `#N` or `owner/repo#N`, on each member. `hold_scope` sets them. `kept` holds the issues that the owner allowed: a closing keyword in a commit message of the member may name them. The merge takes a kept issue only when a recorded answer to `wait(name = "keep-<item>")` of this run, or of an earlier run of the run item, keeps it in the form that `keep_issues` reads. A kept issue with no such answer fails the call before any gate or merge, and the error names the item and the issue. `closing` holds the closing issues that the scope check read. The merge refuses the member when the forge lists another set at the merge. A member that leaves `closing` out pins no set. A list that holds a value that is not an issue as text fails the call and the check.
 
-`own_draft` is an optional int of each member: the number of the draft that the run opened for it. The pull request of a member stays a draft until the merge marks it ready, and the guards of the merge run before that step. The draft guard passes only when the pull request has the number `own_draft`, and the ready step then marks it ready after the guards, as it does for any draft. A member that leaves it out, or a draft with another number, is refused as before. `merge` has no `allow_ready` of its own. The value follows the same rule as `own_draft` of `preflight`: the check and the run refuse zero, a negative number and any other type, and the error names the member. `hand_off` reads no `own_draft`: the call marks each pull request ready itself.
+`own_draft` is an optional int of each member: the number of the draft that the run opened for it. The pull request of a member stays a draft until the merge marks it ready, and the guards of the merge run before that step. The draft guard passes only when the pull request has the number `own_draft`, and the ready step then marks it ready after the guards, as it does for any draft. A member that leaves it out, or a draft with another number, is refused as before. `merge` has no `allow_ready` of its own. The value follows the same rule as `own_draft` of `preflight`: the check and the run refuse zero, a negative number and any other type, and the error names the member. `hand_off` needs no `own_draft`: its guards accept any draft, and the call marks it ready after them.
 
 `beehest check workflow` reads each `struct(...)` member of a `members` list, and of the `prs` list of `hand_off`, with the parser that the run uses, so a wrong field is a problem before the run. The error names the member and the field, for example ``members[1]: `item` of a member of `prs` must be text that is not empty``, and is the same text that the run gives. The check reads the first wrong field of a member. A member that is a literal but not a struct, such as `1`, a dict or a list, is refused. A list, a dict or a struct that a field or a member holds counts as that type, whatever it contains. A value that only the run knows, such as a variable or a call, is left to the run: the check skips that field or that member and still reads the other fields. A file that defines its own `struct` is not read as the builtin.
 
@@ -870,9 +897,14 @@ It returns `merged`, `rejected`, `deferred`, `tip`, `tree`, `gates`, `findings`,
 
 #### `hand_off`
 
-`hand_off(prs, base, repo, name)` hands the landing to the owner. The call lands nothing, runs no gate and takes no `hold`, `own`, `forbid_text`, `gate_run` or `integration`. `merge` takes no `hand_off` keyword.
+`hand_off(prs, base, repo, own, hold, forbid_text, name)` hands the landing to the owner. The call lands nothing, runs no gate and takes no `gate_run` or `integration`. `merge` takes no `hand_off` keyword.
 
-- For each member, the step `batch:<name>.ready#<item>` reads the pull request. A draft at the head of the member is marked ready. A resume replays the step and marks nothing ready again.
+- `own` is required. `own`, `hold` and `forbid_text` follow the rules of the same keywords of `merge`.
+- For each member, the step `batch:<name>.ready#<item>` reads the pull request and runs the guards of the merge on it, at the head of the member. A draft that passes is marked ready. A pull request that is ready already passes the same guards and stays ready. A resume replays the step and marks nothing ready again. See "The guards of a hand-off" in [merge.md](merge.md).
+- A member that a guard refuses goes into `rejected`, with every line of the refusal as the reason. The pull request stays a draft, or becomes a draft again. The other members go on.
+- A member with a cause that can pass goes into `deferred`, with the reason: a check that still runs, a merge state that the forge has not computed, a failed read of the forge, or a ready mark that failed with a timeout or a server error. It is a draft after the call, so a later call can take it again. A ready mark that the forge refuses for a missing permission goes into `rejected`.
+- `note` holds what the owner must know before a merge: a pull request with no passed check, and each open pull request on the branch of a member. The notice to the owner has the same lines.
+- The `kept` list of a member follows the rule of `merge`: a kept issue with no recorded answer of the owner fails the call.
 - The call does not mark a draft ready while a review asks for changes, the pull request conflicts with its base branch, or a review thread is unresolved. The member goes into `rejected` with the reasons, and the draft stays a draft. A read of the reviews or the threads that fails fails the call.
 - If a member waits, the run shows the merge state `owner_merge` and runs the `notify` command of the project once for the whole call. See `notify` in [configuration.md](configuration.md).
 - Then the step `batch:<name>.watch#<item>@<round>` reads each member that still waits, and a durable sleep of one hour separates two rounds. A restart resumes the watch.
@@ -916,7 +948,7 @@ Nobody merges their own work, and our pull requests merge only on an approval th
 
 #### `spawn`
 
-`spawn(items, entry="main", base="", retries=0, on_open="join", name="")` starts each item as its own run of the same workflow file, and returns `runs`, a list of structs with the fields `item` and `run`.
+`spawn(items, entry="main", base="", retries=0, on_open="join", again=false, name="")` starts each item as its own run of the same workflow file, and returns `runs`, a list of structs with the fields `item` and `run`.
 
 - With `on_open="replace"`, `spawn` cancels the open run of an item with its children, as `beehest cancel` does, and starts the next attempt. The parent of the canceled run reads its end at once. `spawn` still refuses a failed run, an open run of another project, and an item that a run above the call executes. The default `on_open="join"` refuses an open run, as below. The cancel is part of the recorded plan of the call, so a replay cancels nothing again.
 
@@ -932,7 +964,7 @@ Nobody merges their own work, and our pull requests merge only on an approval th
 - At start, the engine registers one queue for each depth up to the highest `max_spawn_depth` of the projects. If a run that can run again (open, canceled or failed) sits deeper, the engine also registers the queues down to the children of that run, which its replay starts again. A project file that lowers the cap does not strand a run on a queue that no worker reads.
 - The tree cost cap `agents.max_tree_budget_usd` sums every level of the tree. `beehest cancel` of the root cancels every level. A cancel of a run in the middle cancels the runs below it, and its parent sees a child that did not finish.
 - A child of a round item is cut at the base of the round item, `round/<base>`. A workflow that has a round base setting passes it as `base`, and `spawn` checks that it equals the base of the round item.
-- A child run that finished with success is reused and does not run again.
+- A child run that finished with success is reused and does not run again, unless the call has `again=true`: then the item starts its next attempt. A round passes `again=true` for the rows that its queue read as ready, because such a row can have a run that succeeded: a run of another stream, a foreign review that is owed another visit, or a stop that no longer stands.
 - A cancelled run, or no run, starts the next attempt.
 
 `spawn` refuses:
@@ -943,6 +975,20 @@ Nobody merges their own work, and our pull requests merge only on an approval th
 - An item that is in `items` twice.
 - A child that would run deeper than `max_spawn_depth`. The error names the item, the depth and the cap: `item 24 would run at depth 4, and the project has a cap of 3`.
 - A `base` that differs from the base of the round item that calls `spawn`. The error names both bases. An item that is no round item has no base to compare, so `spawn` cuts each child at the `base` of the call. The gate of the child reads the pin file at the same branch.
+
+#### The start limit of a project
+
+With `lane_start_gap_minutes` in the project file, two lanes of the project start at least that far apart. A lane is a run that the `spawn` of a round item starts. A run that any other workflow spawns, and a run that you start with `beehest run`, has no limit.
+
+A new lane takes one start before its first step. The starts of a project are on one queue of the store, so two rounds or two streams of the project share the limit, and a restart of the engine keeps it.
+
+A new attempt of an item takes a new start, a retry and a review of a foreign pull request included. A `beehest resume` of a lane that already started takes none.
+
+The gap that applies is the one the project file holds now. After you change it and start beehest again, a lane that waits takes the new gap, and it starts at once when you take the key out.
+
+A waiting lane is an open run. It holds a slot of the items queue and its login, and it counts for the lane cap. The wait counts toward the `timeout` of a `gather`, so give the timeout room for the starts of all its lanes.
+
+`beehest status` shows `waits for the start limit of 30m0s, can start at <time>` on the line of the run. The JSON form has `start_wait`, with `gap` and `can_start_at`. `beehest cancel` cancels the queued start with the run, so a canceled lane uses no start.
 
 #### `first_of`
 
@@ -1009,7 +1055,7 @@ The deadline is a recorded step, `gather:<name>#<n>.deadline`, before the step o
 
 `stream(run, after="", timeout, name="")` returns the redacted entries of the agent stream of a run that a `spawn` call of this run returned, and the next cursor. It returns `entries`, `next` and `ended`.
 
-- Each entry has `seq`, `attempt`, `kind` and `text`. The kind is `text` or `call`. The entries are those that `beehest status --follow` prints, redacted when the agent wrote them.
+- Each entry has `seq`, `attempt`, `kind` and `text`. The kind is `text` or `call`. The entries are the texts and calls of the agent that `beehest status --follow` prints, redacted when the agent wrote them. A [message of a person](durable-loop.md#talk-to-a-running-agent) is not among them.
 - `after` is empty, or the `next` of an earlier call. The call returns the entries that follow it. `next` is the cursor of the last entry returned, and it is `after` when the call returns no entry. A text that is not a cursor that `stream` returned is refused.
 - `timeout` is required and above zero. The call returns at once when an entry exists. Otherwise it waits up to `timeout`, and returns no entry, `next = after` and `ended = False`.
 - One call returns at most 200 entries and 64 KiB of text, and always at least one entry when one exists. The caller loops until `ended`.
@@ -1082,7 +1128,7 @@ A send to a child goes to its latest attempt: the run that `gather` started agai
 
 #### `beehest send`
 
-`beehest send <item> --topic <topic> <text>` puts a message on the inbox of the open run of the item. `--json <file>` gives the value as a file of JSON in place of the text. The command prints the id of the message. A second send with the same `--key` to the same run inserts nothing, so a repeated send delivers once. The sender of the message is `cli:<user>`.
+`beehest send <item> --topic <topic> <text>` puts a message on the inbox of the open run of the item. `--json <file>` gives the value as a file of JSON in place of the text. The command prints the id of the message. A second send with the same `--key` to the same run inserts nothing, so a repeated send delivers once. The sender of the message is `cli:<user>`. To talk to the agent and not to the workflow, use [`beehest say`](durable-loop.md#talk-to-a-running-agent).
 
 ### `command`
 
@@ -1090,7 +1136,7 @@ A `command` step has six settings besides `run`, `timeout`, `host` and `name`: `
 
 The `env` setting of `command` and `write` refuses the name `SSH_AUTH_SOCK` as a key. The check refuses a literal key. The call refuses every other form: a key that the workflow builds, a dict held in a variable and a `**` spread. This refusal is separate from the `env` builtin, which refuses to read the variable.
 
-A `command` can run twice after a crash that cuts the step before its record. Put a program that changes a system outside the run in `write`. A `command` with `host` and a slot class records its host job as its own step, so the resume waits for the same job.
+A `command` can run twice after a crash that cuts the step before its record. Put a program that changes a system outside the run in `write`. A `command` with `host` and a slot class records its host job as its own step, so the resume waits for the same job. When the build host is this machine, the next start kills the program of the first run, and the step runs again.
 
 #### `slots`
 
@@ -1109,7 +1155,7 @@ A `command` can run twice after a crash that cuts the step before its record. Pu
 
 - A step with no `max_new_processes` has no cap. A step with `host` cannot set it.
 - An agent run and a gate command in the sandbox take no cap. On Linux, with `agents.reap_leftovers` true, an agent run also runs in a scope that has no cap, and the scope stops when the run ends.
-- A command step with no cap, on Linux, with `agents.reap_leftovers` true, also runs in a scope that has no cap. The scope stops when the step ends, so no process of the step outlives it. With the setting false, the step keeps the process group kill only. On a host where no scope starts (no systemd user bus), the step also keeps the process group kill, and the log holds one warning for the process. A command step with `host` or `sandbox` takes no scope.
+- A command step with no cap, on Linux, with `agents.reap_leftovers` true, also runs in a scope that has no cap. The scope stops when the step ends, so no process of the step outlives it. With the setting false, the step keeps the process group kill only. On a host where no scope starts (no systemd user bus), the step also keeps the process group kill, and the log holds one warning for the process. A command step in the sandbox, and one that runs on another host, take no scope.
 - A program that starts a process past the cap fails. When it fails and its output shows a failed start (the text "Resource temporarily unavailable", "Cannot fork" or "fork: retry:"), the output ends with a line that names `max_new_processes`.
 - `beehest check workflow` refuses a literal value that is not a whole number in range.
 
@@ -1189,6 +1235,8 @@ The returned struct also holds `stderr`, the second output stream of the program
 
 The program of a `command` step gets a small environment: the names that an agent run also takes from the caller (the path, home, locale, proxy and certificate variables, and no `SSH_AUTH_SOCK`), then the variables of `env`. No other variable of the caller reaches it. The `env` builtin refuses the name of a secret, so a workflow cannot read a token from the environment of the engine.
 
+A program `gate` with a `host` that is this machine gets the same names as a `command` step, and no other variable. The rest of this section is about a gate with no `host`.
+
 A `gate` step keeps the environment of the process, except `SSH_AUTH_SOCK`. A gate that runs in the sandbox of the project gets no `SSH_AUTH_SOCK`, and the sandbox refuses a `sandbox_read` or `gate_allow_write` path that holds the socket of the engine. A gate that runs with no sandbox keeps the variable, because it runs as the owner and the socket is a file that it can find. That is a limit. A gate on a build host reaches the host over the ssh of the engine, which the step does not see.
 
 ### `write`
@@ -1242,7 +1290,7 @@ No undo runs:
 - `skill` of an `agent` call is the name of a skill folder, such as `"lint-pass"`. The agent CLI loads the skill before the first turn of the model, so the step does not rest on a choice of the model. The adapter puts its own skill-load line first in the prompt: for Claude Code the line is `/beehest-skills:<name>`. The step gets the skill like a skill that its prompt declares. An empty text is no skill. `beehest check workflow` refuses a name that is no folder name. A step with `skill` on a runner whose agent has no skill-load line (Codex and OpenCode) does not start: the message names the runner. The dry run gives every runner a line.
 - The call takes a `pin`, a commit id such as `check.head`, and starts only when the head of the worktree equals it.
 - The call takes one free `label`, a text that shows in `beehest status`. A label never changes what the step does. `edits = False` makes the step read-only and puts it on the review queue.
-- A step with `edits = True` in a project with a repository may write `commit_subject` and `commit_body` in its output file. After the read step, the engine commits in the step `<name>/commit`: it stages by name each path that the step changed and commits as `beehest <beehest@localhost>`, the identity of the engine, never the `user.name` and `user.email` of the clone. The step makes no commit when it wrote no subject or changed no path. `commit_subject` is one line of text that is not empty. The engine refuses a message from which `git interpret-trailers --parse` reads a trailer, such as `Co-Authored-By`, as a bad output file, so `output_tries` runs the step again. Git reads no trailer in a last paragraph that mixes a trailer with prose. The engine takes the start mark for each such step, so an untracked file that was there at the start is not staged, and a tracked file that was already changed at the start is staged only when the step changed it further (its content, its executable bit or its link target). If the step crashed after the commit and before its record, the replay finds the commit by its parent, the head that the agent left, and returns that commit as `head_sha` with `committed` true. A commit that the agent makes itself stays in the history.
+- A step with `edits = True` in a project with a repository may write `commit_subject` and `commit_body` in its output file. After the read step, the engine commits in the step `<name>/commit`: it stages by name each path that the step changed and commits as `beehest <beehest@localhost>`, the identity of the engine, never the `user.name` and `user.email` of the clone. The step makes no commit when it wrote no subject or changed no path. `commit_subject` is one line of text that is not empty. The engine refuses a message from which `git interpret-trailers --parse` reads a trailer, such as `Co-Authored-By`, as a bad output file, so `output_tries` runs the step again. Git reads no trailer in a last paragraph that mixes a trailer with prose. The engine takes the start mark for each such step, so an untracked file that was there at the start is not staged, and a tracked file that was already changed at the start is staged only when the step changed it further (its content, its executable bit or its link target). If the step crashed after the commit and before its record, the replay finds the commit by its parent, the head that the agent left, and returns that commit as `head_sha` with `committed` true. A commit that the agent makes itself stays in the history. The address `beehest@localhost` is no owner address, so the guards of `merge` and of `hand_off` refuse a pull request of ours that holds such a commit. Use `commit_subject` only for work that does not land through them.
 - The call takes no `kind`, `lane`, `rounds`, `follow_ups` or `require_skills`. `beehest check workflow` refuses each one by name, for example "agent takes no argument kind".
 - The result of the call has the field `skills`: the list of the skills that the agent called, in the order of the calls. The list is a record of what the agent did. To make a step use a skill, use the `skill` keyword, which loads the skill before the first turn. A test of the list does not make the agent call the skill.
 - In a dry run, the fake agent reports each skill that the workflow requires. The dry run reads the syntax tree of the workflow file and of the files it loads, and runs no code. It parses these files again for this: it does not reuse the parse of `beehest check workflow`.
@@ -1440,7 +1488,7 @@ A workflow for work that is not code, with no forge and no gate. The environment
 The steps:
 
 1. A `scope` agent writes up to five sub-questions as the output `questions`, one on each line.
-2. One `research` agent for each sub-question writes `notes/<n>.md` in the work folder. Every line of a notes file is a claim, except a blank line and a heading. Each claim ends with one or more `[source: <URL>]` tags.
+2. One `research` agent for each sub-question writes `notes/<n>.md` in the work folder. Every line of a notes file is a claim, except a blank line and a heading. Each claim ends with one or more `[source: <URL>]` tags. The step has `subagents = True`, so the agent can read several sources at the same time. The step itself writes the file. No other step of the workflow starts a subagent.
 3. The `command` step `check` runs `tools/check.sh`.
 4. A `summary` agent writes a short summary of the notes.
 5. A fresh `review` agent, with the outputs `verdict` and `open` and `output_tries = 2`, tries to refute the notes, and checks that the summary states only what the notes state. Any text in `open` keeps the loop going.

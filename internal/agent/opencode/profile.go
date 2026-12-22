@@ -34,7 +34,8 @@ func New() Adapter { return Adapter{} }
 // Profile returns the command line and the login variables of OpenCode.
 // The prompt arrives on stdin and no message argument follows "run". The profile never passes --auto: without it OpenCode rejects a permission request
 // in a run that cannot ask, so a path outside the work folder stays closed to the file tools. "bash" and "edit" need no approval.
-// A step with edits = False sets the permission "edit" to deny in OPENCODE_PERMISSION. The shell stays open, as for Claude; the sandbox confines it.
+// The launch of a step with edits = False sets the permission "edit" to deny in the inline config (see inlineConfig). The shell stays open, as for Claude; the sandbox confines it.
+// A subagent has the permission of its own config, so it can edit files in such a step (SubagentsEdit).
 // OpenCode has no sandbox of its own, and its permission rules do not bind its shell. A step with a sandbox runs the whole CLI under the enforcer of beehest (Confine),
 // so the shell has the limits of the plan.
 // The login and the session store are in the folder that XDG_DATA_HOME names, which is the config_dir of the runner. A confined run neither reads nor writes that folder: the engine copies auth.json
@@ -45,7 +46,6 @@ func (Adapter) Profile() agent.Profile {
 	return agent.Profile{
 		Binary:      binary,
 		Args:        []string{"run", "--format", "json"},
-		NoEditEnv:   map[string]string{"OPENCODE_PERMISSION": `{"edit":"deny"}`},
 		ConfigVars:  []string{"XDG_DATA_HOME"},
 		ModelFlag:   "--model",
 		Resume:      func(id string) []string { return []string{"--session", id} },
@@ -55,11 +55,12 @@ func (Adapter) Profile() agent.Profile {
 		Confine:     true,
 		Seed:        []string{"opencode/auth.json", "opencode/opencode.json"},
 
-		Server:          server(),
+		Server:          server{},
 		SupportedFrom:   pinnedVersion,
 		SupportedBefore: firstUnsupported,
 		DefaultTimeout:  time.Hour,
 		StallNote:       stallNote,
+		SubagentsEdit:   true,
 	}
 }
 

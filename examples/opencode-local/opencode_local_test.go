@@ -3,6 +3,7 @@ package opencodelocal_test
 import (
 	"bytes"
 	"context"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -37,7 +38,7 @@ func TestLoadFolder_TheOpenCodeLocalConfigFolderLoadsOneProjectAndOneRunner(t *t
 	require.Len(t, cfg.Projects, 1)
 
 	project := cfg.Projects["example"].Project
-	require.Equal(t, model.SandboxOff, project.Sandbox)
+	require.Equal(t, model.SandboxOn, project.Sandbox)
 	require.Equal(t, model.TrackerName("github"), project.Tracker)
 	require.Equal(t, model.ForgeName("github"), project.Forge)
 	require.Equal(t, "reports/*.xml", project.TestReport)
@@ -66,7 +67,7 @@ func TestCheckWorkflowDryRun_ExitsZeroForTheOpenCodeLocalWorkflowWithNoEnvironme
 	require.Contains(t, stdout.String(), "push:push")
 }
 
-func TestWorkflow_EveryAgentCallNamesTheRunnerAndTheModelAndNoCallSetsTheSandbox(t *testing.T) {
+func TestWorkflow_EveryAgentCallNamesTheRunnerTheModelAndTheSandbox(t *testing.T) {
 	t.Parallel()
 
 	text, err := os.ReadFile("workflow.star")
@@ -78,19 +79,36 @@ func TestWorkflow_EveryAgentCallNamesTheRunnerAndTheModelAndNoCallSetsTheSandbox
 	require.Len(t, regexp.MustCompile(`model = MODEL`).FindAll(text, -1), len(calls))
 	require.Regexp(t, `(?m)^MODEL = "lilbee/[^"]+"$`, string(text))
 	require.Regexp(t, `(?m)^RUNNER = "local"$`, string(text))
-	require.NotRegexp(t, `sandbox\s*=`, string(text))
+	require.Len(t, regexp.MustCompile(`sandbox = sandbox\(\)`).FindAll(text, -1), len(calls), "no step calls a host: OpenCode reaches the model on the loopback address")
 }
 
-func TestGuide_PullsOneGGUFFileOfARepositoryAndSetsItAsTheChatModel(t *testing.T) {
+func TestPrompts_AStepThatEditsLeavesTheCommitToBeehest(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range []string{"implement.md", "fix.md"} {
+		prompt, err := fs.ReadFile(os.DirFS("prompts"), name)
+		require.NoError(t, err)
+
+		require.Contains(t, string(prompt), "Do not run `git commit` or `git push`.", name)
+		require.Contains(t, string(prompt), "Write the commit message to {{ .output_file }} as JSON", name)
+		require.Contains(t, string(prompt), `"commit_subject"`, name)
+	}
+}
+
+func TestGuide_PullsTheModelOfTheWorkflowAndGivesItsProviderBlock(t *testing.T) {
 	t.Parallel()
 
 	guide, err := os.ReadFile("README.md")
 	require.NoError(t, err)
 
-	pulled := regexp.MustCompile("lilbee model pull ([^` ]+)").FindSubmatch(guide)
+	pulled := regexp.MustCompile("ollama pull ([^` ]+)").FindSubmatch(guide)
 	require.NotNil(t, pulled, "the guide holds a pull command")
-	require.Regexp(t, `^[^/]+/[^/]+/[^/]+\.gguf$`, string(pulled[1]), "lilbee refuses a bare name and gives no model id for a repository")
-	require.Contains(t, string(guide), "LILBEE_CHAT_MODEL="+string(pulled[1])+" lilbee serve --port", "the server answers only for the configured chat model")
+	id := "ollama/" + string(pulled[1])
+
+	require.Contains(t, string(guide), "Model: "+id+"\n")
+	require.Contains(t, string(guide), "LILBEE_CHAT_MODEL="+id+" lilbee serve --port", "the server answers only for the configured chat model")
+	require.Contains(t, string(guide), `"models": {"`+id+`": {`, "lilbee agent-config prints another id for this model, so the guide gives the block")
+	require.Contains(t, string(guide), `"limit": {"context": 32768, "output": 8192}`, "Ollama serves 32768 tokens, and OpenCode must compact before that")
 }
 
 func TestGuide_NamesTheModelOfTheWorkflow(t *testing.T) {
@@ -105,4 +123,18 @@ func TestGuide_NamesTheModelOfTheWorkflow(t *testing.T) {
 	found := regexp.MustCompile(`(?m)^Model: (\S+)$`).FindSubmatch(guide)
 	require.NotNil(t, found, "the guide holds one line: Model: <name>")
 	require.Contains(t, string(workflow), `MODEL = "lilbee/`+string(found[1])+`"`)
+}
+
+func TestConfig_ThePriceLineDeclaresTheModelOfTheWorkflowFree(t *testing.T) {
+	t.Parallel()
+
+	runners, err := os.ReadFile("config/runners.star")
+	require.NoError(t, err)
+
+	workflow, err := os.ReadFile("workflow.star")
+	require.NoError(t, err)
+
+	found := regexp.MustCompile(`(?m)^MODEL = "([^"]+)"$`).FindSubmatch(workflow)
+	require.NotNil(t, found)
+	require.Contains(t, string(runners), `price(model = "`+string(found[1])+`", input = 0, output = 0)`)
 }

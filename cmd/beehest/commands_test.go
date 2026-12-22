@@ -65,7 +65,7 @@ func TestEngineCommands_RunTranslatesTheRequestAndTheOutputAndKeepsTheError(t *t
 
 	require.NoError(t, err)
 	assert.Equal(t, flow.CommandOutput{Stdout: "out", Stderr: "err", RC: 3}, got)
-	assert.Equal(t, proc.ExecRunner{Binary: "make", Dir: "/tree", Timeout: time.Minute, Only: []string{"A=1"}, Stdin: "in"}, spec)
+	assert.Equal(t, proc.ExecRunner{Binary: "make", Dir: "/tree", Timeout: time.Minute, Only: []string{"A=1"}, Stdin: "in", Job: true}, spec)
 
 	_, err = runs.Run(t.Context(), flow.CommandRequest{})
 	require.ErrorIs(t, err, program.ErrEmptyCommand, "the error of the programs reaches the engine as it is")

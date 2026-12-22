@@ -43,8 +43,8 @@ func (openCodeLike) Profile() agent.Profile {
 	return profile
 }
 
-func (openCodeLike) Sandbox(plan agent.SandboxPlan, runDir string, write, skills []string) agent.Launch {
-	return opencode.New().Sandbox(plan, runDir, write, skills)
+func (openCodeLike) Sandbox(plan agent.SandboxPlan, in agent.LaunchInput) agent.Launch {
+	return opencode.New().Sandbox(plan, in)
 }
 
 // startingEnforcer starts the command of the runner as it is, in its own process group, and keeps what the runner asked of it. It confines nothing.
@@ -143,7 +143,7 @@ func TestRunner_AnAdapterWithNoSandboxOfItsOwnRunsTheWholeCliUnderTheEnforcerWit
 
 	var pids []int
 
-	f.spec.OnStart = func(pid int) { pids = append(pids, pid) }
+	f.spec.OnStart = func(pid int, _ string) { pids = append(pids, pid) }
 
 	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
 

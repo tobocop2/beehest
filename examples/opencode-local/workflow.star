@@ -3,8 +3,8 @@
 
 load("@beehest//review_fix.star", "is_void", "void_names")
 
-# The model of every agent step: lilbee/ and the key under provider.lilbee.models in the block of `lilbee agent-config opencode`. The line `Model:` of the README names the same key.
-MODEL = "lilbee/Gpt-Oss-20B"
+# The model of every agent step: lilbee/ and the key under provider.lilbee.models in the OpenCode config. The line `Model:` of the README names the same key.
+MODEL = "lilbee/ollama/qwen3-coder:30b"
 
 # The runner of runners.star. OpenCode reports no usage, so the pool never picks it, and every agent call must name it.
 RUNNER = "local"
@@ -33,11 +33,11 @@ def judged(item):
     fail("REFUSE: the gate gave no verdict %d times in a row. The steps with no result: %s. The code was not judged. Fix the host or the gate command, then run beehest run %s again." % (VOID_LIMIT, void_names(check), item.id))
 
 def main(item):
-    # The project turns the shell guard off, so the steps read and edit the work folder with the rights of your user. Run this workflow only on a repository that you trust.
-    plan = agent(name = "plan", prompt = "prompts/plan.md", runner = RUNNER, model = MODEL, edits = False, inputs = {"item": item})
+    # Every agent step runs in the sandbox with no network list: OpenCode reaches the model server on the loopback address.
+    plan = agent(name = "plan", prompt = "prompts/plan.md", runner = RUNNER, model = MODEL, sandbox = sandbox(), edits = False, inputs = {"item": item})
     capped(plan, "plan", item)
 
-    implement = agent(name = "implement", prompt = "prompts/implement.md", runner = RUNNER, model = MODEL, inputs = {"item": item, "plan": plan.text, "base": facts().base_branch})
+    implement = agent(name = "implement", prompt = "prompts/implement.md", runner = RUNNER, model = MODEL, sandbox = sandbox(), inputs = {"item": item, "plan": plan.text, "base": facts().base_branch})
     capped(implement, "implement", item)
 
     # A pass is one gate, one review and, when the head is not approved, one fix. The loop stops at the first approved head.
@@ -53,6 +53,7 @@ def main(item):
                 prompt = "prompts/review.md",
                 runner = RUNNER,
                 model = MODEL,
+                sandbox = sandbox(),
                 pin = check.head,
                 outputs = ["verdict"],
                 edits = False,
@@ -65,7 +66,7 @@ def main(item):
         if approved:
             break
 
-        fix = agent(name = "fix", prompt = "prompts/fix.md", runner = RUNNER, model = MODEL, inputs = {"item": item, "findings": findings})
+        fix = agent(name = "fix", prompt = "prompts/fix.md", runner = RUNNER, model = MODEL, sandbox = sandbox(), inputs = {"item": item, "findings": findings})
         capped(fix, "fix", item)
 
     # The engine pushes the head that the gate and the review saw, so no step of the item needs a credential, and then opens a draft pull request.

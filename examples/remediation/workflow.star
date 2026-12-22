@@ -49,6 +49,10 @@ GRACE_HOURS = "1"
 # The merge adds the pattern of the tracker id of each item (id_patterns); the posting steps use only this list, because their text names the item.
 ATTRIBUTION = ["(?i)noreply@anthropic", "(?i)laude-Session", "(?i)uthored-By: Claude", "(?i)Generated with \\[Claude", "(?i)\\bphase [0-9]+\\b"]
 
+# The owner's answers to an item that asks for a feature for one domain. The last one keeps the item on hold.
+DOMAIN_REFUSED = "Do not build it: keep the item on hold"
+DOMAIN_OPTIONS = ["Build it so that it serves any domain", "Build it for this domain, as the item asks", DOMAIN_REFUSED]
+
 # The five headings of the follow-up issue of a pull request that merged under an open review. Each finding of the review has the field `class`, the text of one heading after "## ". The body of the issue holds the count under each heading.
 FOLLOWUP_HEADINGS = ["## fix not proven", "## claimed clause not pinned", "## dead code", "## wrong output", "## unpinned sibling"]
 
@@ -426,7 +430,7 @@ def _round_streams(block, got, given, stated):
 
 def _stream_refuse(stream, streams):
     if stream == "":
-        fail("REFUSE: vars.round.streams is set, so name the stream: settings(project, stream). The streams are: %s." % ", ".join(streams))
+        fail("REFUSE: vars.round.streams is set and no stream is named. Put the label of one stream on the item, or add the item to the items of a stream. The streams are: %s." % ", ".join(streams))
 
     fail("REFUSE: stream %r is not in vars.round.streams. The streams are: %s." % (stream, ", ".join(streams) or "none"))
 
@@ -494,6 +498,8 @@ def settings(project, stream = ""):
         _round_selector(block, got)
 
     _method_vars(project.vars)
+    if ci_once(project) and got["base"] == project.base_branch:
+        _vars_refuse("ci_once", "is true, and the round lands on the trunk %s. A lane merge there needs the Actions runs that ci_once cancels. Set vars.round.base to an integration branch, or set vars.ci_once to false." % project.base_branch)
 
     if len(streams) == 0:
         return got
@@ -546,6 +552,29 @@ def _method_vars(vars):
 
     if "ci_wait" in vars:
         _method_ci_wait(vars["ci_wait"])
+
+    if "ci_once" in vars:
+        _method_ci_once(vars["ci_once"])
+
+def _method_ci_once(value):
+    if type(value) != "bool":
+        _vars_refuse("ci_once", "is %r. Write true to run Actions once on the integration pull request, or false or leave the key out to run it on every lane branch." % (value,))
+
+def ci_once(project):
+    """Returns true when the project sets vars.ci_once. The engine then cancels the Actions runs of the lane branches, and ci_sweep runs Actions once on the integration branch after the gate."""
+    return project.vars.get("ci_once") == True
+
+def sweep_runs(name, branch, kind, tip = "", gate_green = False):
+    """Sweeps the Actions runs of the branch, as the step <name>. A sweep that the forge failed breaks nothing, so it prints a line and the run goes on."""
+    swept = ci_sweep(name = name, branch = branch, kind = kind, tip = tip, gate_green = gate_green)
+    if swept.error != "":
+        print("the CI sweep of %s did not finish: %s" % (branch, swept.error))
+    return swept
+
+def sweep_lane_runs(project, item, name):
+    """Cancels the Actions runs of the lane branch of the item, as the step <name>, when the project sets vars.ci_once. The runs of the branch that a push started are not needed: Actions runs on the integration pull request."""
+    if ci_once(project):
+        sweep_runs(name, item.id, "lane")
 
 def _method_ci_wait(value):
     if type(value) != "dict" or sorted(value.keys()) != ["every", "require", "rounds"]:
@@ -742,16 +771,21 @@ def ci_failed(got):
     rows = [row for row in got.checks if row.state not in ["pass", "pending", "skipping"] and not row.engine]
     return "CI failed on the head of the pull request. Each line is one failing check:\n" + "\n".join(["- %s (%s): %s" % (row.name, row.conclusion, row.link) for row in rows])
 
-def wait_for_ci(item, pr, wait):
+def only_canceled(got):
+    """Says whether each failing check of a read of the CI is a canceled one."""
+    return [row for row in got.checks if row.state not in ["pass", "pending", "skipping", "cancel"] and not row.engine] == []
+
+def wait_for_ci(item, pr, wait, reran = False):
     """Reads the CI of pull request `pr` until its state is not pending, at most wait["rounds"] reads, wait["every"] apart, and returns the findings as text.
     A success gives an empty text, and a failure gives the failing checks. A state that is still pending at the last read ends the run with a REFUSE that names the pending and the missing checks.
-    The state is the one that pr_checks judges. The head of a candidate is pushed before its gate runs, so the CI runs during the gate and the wait after it is short."""
+    The state is the one that pr_checks judges. The head of a candidate is pushed before its gate runs, so the CI runs during the gate and the wait after it is short.
+    With `reran` a canceled run was just started again. The forge shows its new checks a short time later, so canceled checks alone are no failure until the last read."""
     for n in range(wait["rounds"]):
         got = pull_checks(name = "ci", pr = pr, require = wait["require"])
         if got.state == "success":
             return ""
 
-        if got.state == "failure":
+        if got.state == "failure" and not (reran and n + 1 < wait["rounds"] and only_canceled(got)):
             return ci_failed(got)
 
         if n + 1 == wait["rounds"]:
@@ -759,6 +793,12 @@ def wait_for_ci(item, pr, wait):
             fail("REFUSE: the CI of pull request %d is still pending after %d %s, %s apart.%s%s %s" % (pr, wait["rounds"], "read" if wait["rounds"] == 1 else "reads", wait["every"], " Pending: %s." % ", ".join(pending) if pending else "", " Missing: %s." % ", ".join(got.missing) if got.missing else "", restart_steps(item)))
 
         sleep(wait["every"], name = "ci-wait")
+
+def wait_integration_ci(item, pr, wait, reran):
+    """Waits for the CI of the integration pull request `pr` as wait_for_ci does, and ends the run with a REFUSE that lists the failing checks when the CI failed."""
+    found = wait_for_ci(item, pr, wait, reran = reran)
+    if found != "":
+        fail("REFUSE: the integration pull request %d has a red CI. %s\nThe batch has landed. Fix each failing check on the round branch by hand, then run the round again." % (pr, found))
 
 def lane_hold(lane):
     """The note for the owner that a fix lane wrote in its output `hold`. An empty text means the lane asks nothing."""
@@ -830,9 +870,27 @@ def closes_of(project, base, id, stacked):
 
     return [number]
 
-def hand_to_owner(prs, base, repo, name):
-    """Marks the pull requests ready and waits until the owner merges them. The round calls it when the owner merges."""
-    return hand_off(prs = prs, base = base, repo = repo, name = name)
+def hand_to_owner(prs, base, repo, name, own, hold, forbid_text):
+    """Marks the pull requests that pass the guards ready and waits until the owner merges them. The round calls it when the owner merges."""
+    return hand_off(prs = prs, base = base, repo = repo, name = name, own = own, hold = hold, forbid_text = forbid_text)
+
+def address_problem(owner_email):
+    """Returns why the commits of this item would carry a wrong address, or "" when they carry the address of the owner. A round with no owner_email checks nothing.
+    Git takes the address from the settings of the clone, so a clone of another account commits as that account."""
+    if owner_email == "":
+        return ""
+
+    got = command(name = "commit-address", run = ["git", "config", "user.email"])
+    address = got.stdout.strip()
+    fix = "Run `git config user.email %s` in the clone, or correct vars.round.owner_email if it is the wrong value. Then run the item again." % owner_email
+    if got.rc != 0:
+        return "REFUSE: git has no commit address in the folder of the item, and vars.round.owner_email is %s. %s" % (owner_email, fix)
+
+    # A dry run runs no command, so it reads no address. Case does not count, as in the guard of the merge.
+    if address != "" and address.lower() != owner_email.lower():
+        return "REFUSE: git commits as %s in the folder of the item, and vars.round.owner_email is %s. %s" % (address, owner_email, fix)
+
+    return ""
 
 def id_patterns(ids):
     """Returns the forbid_text patterns of a merge for the ids of its items, to add to the attribution patterns. No line of a pull request body or of a commit message may match them.
@@ -995,10 +1053,10 @@ def land(approved, project, round_settings, n, run):
     The setting vars.round.merge, the stops before the work and the guards are those of the pipeline of one item.
     The branch of each pull request has the id of its item. Each item that the batch merged is recorded with record_merge.
     Returns host_losses, the count of the engine for the tree of the run (0 when the pass lands nothing), moved, which is true when an item merged or was put on hold,
-    and landed, which is true when the round itself merged an item. A hand-off round never lands: the owner merges, so its landed is false. It gates the union first and marks only the members that the gate passed ready.
-    A deferred item writes nothing, so a pass that only deferred has moved false and the round waits."""
+    deferred, a list with the item and the reason of each deferred item, and landed, which is true when the round itself merged an item. A hand-off round never lands: the owner merges, so its landed is false. It gates the union first and marks only the members that the gate passed ready.
+    A deferred item writes nothing, so a pass that only deferred has moved false and the round waits. The message of the waiting round names it."""
     if not round_settings["merge"]:
-        return struct(host_losses = 0, moved = False, landed = False)
+        return struct(host_losses = 0, moved = False, landed = False, deferred = [], reran = False)
 
     base = round_settings["base"]
     prs = []
@@ -1025,7 +1083,7 @@ def land(approved, project, round_settings, n, run):
             stopped.append(struct(item = id, reason = missing))
             continue
 
-        # The merge accepts the draft that the run opened, and marks it ready after its guards. The hand-off call reads no draft.
+        # The merge accepts the draft that the run opened, and marks it ready after its guards. The hand-off marks any draft ready after the same guards.
         # The pull request closes the issues that its child returned: the body that pr_open wrote says the same, because the child chose both from the base of the pull request.
         prs.append(struct(item = id, head = head, closes = entry.closes, **own_draft))
 
@@ -1049,27 +1107,36 @@ def land(approved, project, round_settings, n, run):
         item_status(name = "scope-hold-" + refused.item, id = refused.item, status = "hold")
 
     if len(prs) == 0:
-        return struct(host_losses = 0, moved = len(stopped) > 0 or len(held.rejected) > 0, landed = False)
+        return struct(host_losses = 0, moved = len(stopped) > 0 or len(held.rejected) > 0, landed = False, deferred = [], reran = False)
 
     if round_settings["hand_off"]:
         # The owner merges, and no pull request is ready before the gate passed on the union of the members. The batch gates the union and splits a red one, and lands nothing: the members that it passed are the ones to mark ready.
+        own = {"logins": [round_settings["owner"]], "emails": [round_settings["owner_email"]]}
+        forbidden = (ATTRIBUTION if base == project.base_branch else ATTRIBUTION + CLOSING_KEYWORDS) + id_patterns([pr.item for pr in prs])
         gated = batch_merge(
             name = "round-gate-%d" % n,
             prs = prs,
             base = base,
             repo = project.repo,
             hold = "hold",
-            own = {"logins": [round_settings["owner"]], "emails": [round_settings["owner_email"]]},
+            own = own,
             gate_run = round_settings["union_gate"],
-            forbid_text = (ATTRIBUTION if base == project.base_branch else ATTRIBUTION + CLOSING_KEYWORDS) + id_patterns([pr.item for pr in prs]),
+            forbid_text = forbidden,
             integration = round_settings["integration_pr"],
             land = False,
         )
+        waiting = gated.deferred
 
-        # The call marks each green pull request ready at its reviewed head, tells the owner, and waits until each one is merged, closed or a draft again.
+        # The call runs the guards of the merge, marks each pull request that passes ready at its reviewed head, tells the owner, and waits until each one is merged, closed or a draft again.
         if len(gated.merged) > 0:
-            handed = hand_to_owner(prs = [pr for pr in prs if pr.item in gated.merged], base = base, repo = project.repo, name = "round-land-%d" % n)
-            out = struct(merged = handed.merged, rejected = gated.rejected + handed.rejected, flaky = gated.flaky, note = handed.note, unproven = handed.unproven, findings = handed.findings, host_losses = gated.host_losses + handed.host_losses)
+            handed = hand_to_owner(prs = [pr for pr in prs if pr.item in gated.merged], base = base, repo = project.repo, name = "round-land-%d" % n, own = own, hold = "hold", forbid_text = forbidden)
+            waiting = waiting + handed.deferred
+
+            # A note of the hand-off tells the owner what to know before the merge. It is no issue check that did not run.
+            if handed.note != "":
+                print(handed.note)
+
+            out = struct(merged = handed.merged, rejected = gated.rejected + handed.rejected, flaky = gated.flaky, note = "", unproven = handed.unproven, findings = handed.findings, host_losses = gated.host_losses + handed.host_losses)
         else:
             out = struct(merged = [], rejected = gated.rejected, flaky = gated.flaky, note = "", unproven = [], findings = [], host_losses = gated.host_losses)
     else:
@@ -1084,6 +1151,11 @@ def land(approved, project, round_settings, n, run):
             forbid_text = (ATTRIBUTION if base == project.base_branch else ATTRIBUTION + CLOSING_KEYWORDS) + id_patterns([pr.item for pr in prs]),
             integration = round_settings["integration_pr"],
         )
+        waiting = out.deferred
+
+    # A deferred item has a cause that can pass, such as a check that still runs. It gets no comment and no hold, so a later pass takes it again.
+    for deferred in waiting:
+        print(deferred_line(deferred))
 
     # A member that failed a gate step once and passed on its confirm run landed. The round prints the step, because a flaky step is not a finding of the batch.
     for line in out.flaky:
@@ -1098,6 +1170,20 @@ def land(approved, project, round_settings, n, run):
     heads = {entry.item: entry.head for entry in approved}
     for landed in out.merged:
         record_merge(landed, heads[landed], base)
+
+    # Every merge is recorded before a sweep, so a sweep that fails leaves no merged item open.
+    # With vars.ci_once set, the host gate ran on the union that the batch merged. The gate holds at the new tip when the landing proof leaves no merged member unproven on the base.
+    # Then the sweep lets the run at the tip finish and starts a cancelled one again. With an unproven member, the sweep keeps the runs at the tip cancelled.
+    # settings() refuses ci_once on a round that lands on the trunk, so the base here is an integration branch. With hand_off the owner merges, and the landing moved no branch.
+    reran = False
+    if ci_once(project) and len(out.merged) > 0 and not round_settings["hand_off"]:
+        swept = sweep_runs("ci-sweep-land-%d" % n, base, "integration", tip = out.tip, gate_green = len(out.unproven) == 0)
+        reran = len(swept.rerun) > 0
+
+    # The forge can make a run after the last sweep of the candidate, so the landing reads the runs of each merged lane again.
+    if ci_once(project):
+        for landed in out.merged:
+            sweep_runs("ci-sweep-merged-%d-%s" % (n, landed), landed, "lane")
 
     # The read of the issues after the batch. A note means the read did not run, which is not a pass: the round prints it in the run record, because the round has no item issue for a comment.
     # A finding stops the run. The batch has landed, so the owner fixes the state of the issues by hand.
@@ -1117,7 +1203,11 @@ def land(approved, project, round_settings, n, run):
         if not accepted.passed:
             fail("REFUSE: the batch landed, but the acceptance script %s failed on %s. Read its output, then fix the round branch by hand:\n%s" % (round_settings["acceptance"], base, accepted.report))
 
-    return struct(host_losses = out.host_losses, moved = len(stopped) > 0 or len(held.rejected) > 0 or len(out.merged) > 0 or len(out.rejected) > 0, landed = len(out.merged) > 0 and not round_settings["hand_off"])
+    return struct(host_losses = out.host_losses, moved = len(stopped) > 0 or len(held.rejected) > 0 or len(out.merged) > 0 or len(out.rejected) > 0, landed = len(out.merged) > 0 and not round_settings["hand_off"], deferred = waiting, reran = reran)
+
+def deferred_line(deferred):
+    """The line that names a deferred item and its reason, in the run record and in the message of the round."""
+    return "item %s is deferred: %s" % (deferred.item, deferred.reason)
 
 def survival_rows(found):
     """The table rows of the merges in `found` (the merges of the result of merge_survival) that lost a line or a whole file. A merge that lost nothing has no row."""
@@ -1463,6 +1553,10 @@ def sync_trunk(item, project, round_settings, n, carried):
             push(name = "push-sync-%d" % n, branch = line["branch"], head = resolve.head_sha, expect = "")
         line = sync_check("sync-again-%d" % n, round_settings, project)
 
+    # The sync branch is a lane branch: with vars.ci_once set, the runs that its commits started are not needed. A line with no branch wrote nothing.
+    if ci_once(project) and line["branch"] != "":
+        sweep_runs("ci-sweep-sync-%d" % n, line["branch"], "lane")
+
     state = line["state"]
     if state == "conflict":
         return sync_end("sync-conflict")
@@ -1482,12 +1576,12 @@ def host_hold(seen, acked):
 
     return ""
 
-def round_message(base, reason, seen, idle, pr):
-    """The text that a waiting pass returns: the reason that held the round when there is one, `seen`, the host losses that the round read, and `idle`, the text that names why no item can move.
+def round_message(base, reason, seen, idle, pr, deferred):
+    """The text that a waiting pass returns: the reason that held the round when there is one, `seen`, the host losses that the round read, `idle`, the text that names why no item can move, and one line for each item in `deferred`.
     `base` is the branch of the round, which the command round continue names. `pr` is the integration pull request of the round. With 0 the text says that the round has no integration pull request."""
     empty = "" if pr != 0 else " The round branch has no commit that the trunk lacks, so there is no integration pull request."
     if reason == "":
-        return "The round has no item it can move. %s%s Then run beehest round continue %s to check the queue again." % (idle, empty, base)
+        return "\n".join(["The round has no item it can move. %s%s Then run beehest round continue %s to check the queue again." % (idle, empty, base)] + [deferred_line(d) for d in deferred])
 
     if reason == "host-loss":
         return "The engine counted %d host losses in this round. %s%s Then run beehest round continue %s to go on. The round holds again after a newer loss." % (seen, SYNC_REASONS[reason], empty, base)
@@ -1586,6 +1680,38 @@ def claim_audit(item, round_settings, comments):
         data = {"comments": numbered},
     ).hold
 
+def domain_audit(item, round_settings):
+    """Returns the one domain that the item asks a feature for, in the words of the agent, or an empty text. The agent reads the title and the body and holds no forge tool."""
+    # Every item gets this step, so a project that names a runner for its lane steps must not need one more setting: with no runner of queue_audit, the step runs as the plan step does.
+    step = "plan" if _runner(round_settings, "queue_audit") == "" and _runner(round_settings, "plan") != "" else "queue_audit"
+    audit = agent(
+        name = "domain-audit",
+        prompt = "prompts/domain.md",
+        model = _model(round_settings, step),
+        runner = _runner(round_settings, step),
+        edits = False,
+        outputs = ["hold"],
+        label = "domain audit",
+        sandbox = sandbox(),
+        inputs = {"item": item},
+    )
+    capped(audit, "domain-audit", item)
+    return audit.hold.strip()
+
+def ask_domain(item, project, foreign, subject):
+    """Asks the owner about an item that asks a feature for one domain, and returns the option that the owner chose. The wait has no deadline, so no default answers it.
+    The comment has its own key: hold_item writes one note for each run, and a later hold of a lane would lose its note."""
+    question = "This item asks for behavior for one domain: %s. The product stays general. Do you want it?" % subject
+    note = "\n".join(["Needs the owner: " + question, "", "Options:"] + ["%d. %s" % (n + 1, option) for n, option in enumerate(DOMAIN_OPTIONS)])
+    item_comment(name = "domain-note", id = item.id, key = "domain-note", text = for_owner(foreign, note, foreign_notes(item, project, 0).hold), forbid_text = ATTRIBUTION)
+    ruling = wait(note, name = "domain-answer", choices = DOMAIN_OPTIONS, holds = item.id)
+    item_status(name = "domain-open", id = item.id, status = "open")
+    return ruling.answer
+
+def answered(data, held):
+    """Adds the question of a hold of a lane and the answer of the owner to the key `owner_answers` of the data of the later reviews and fixes."""
+    data["owner_answers"] = data.get("owner_answers", []) + [{"question": held.note, "answer": held.answer}]
+
 def ready_items(q, round_settings):
     """Returns the ids of the rows of the queue `q` that this pass may start, in the order of the rank rule, up to the free slots and vars.round.lane_cap.
     The queue read applies vars.round.label. The item list vars.round.items is applied here, to the rows."""
@@ -1620,6 +1746,7 @@ ITEM_CLAUSES = {
     "running": "Listed item {item} has an open run outside this round: beehest status shows it.",
     "ready": "Listed item {item} is ready, and the items queue has no free slot.",
     "missing": "Listed item {item} is not in the queue: it is closed, or it does not carry vars.round.label.",
+    "missing_stream": "Listed item {item} is not in the queue of this stream: it is closed, or another stream owns it.",
 }
 
 def idle_reason(q, round_settings):
@@ -1638,10 +1765,11 @@ def idle_reason(q, round_settings):
         return "%s Rows: %d ready, %d failed, %d stopped, %d on hold, %d done, %d running.%s" % (head, counts.get("ready", 0), counts.get("failed", 0), counts.get("stopped", 0), counts.get("hold", 0), counts.get("done", 0), counts.get("running", 0), steps)
 
     rows = {r.item: r for r in q.rows}
+    missing = "missing_stream" if round_settings["streams"] else "missing"
     clauses = []
     for item in listed:
         row = rows.get(item)
-        clauses.append(ITEM_CLAUSES["missing" if row == None else row.state].format(item = item, step = "" if row == None else row.stop_step, reason = "" if row == None else row.stop_reason))
+        clauses.append(ITEM_CLAUSES[missing if row == None else row.state].format(item = item, step = "" if row == None else row.stop_step, reason = "" if row == None else row.stop_reason))
 
     return " ".join(clauses)
 
@@ -1744,8 +1872,10 @@ def round_work(item, project, round_settings, p):
         seen = max(seen, p.seen + synced.host_losses)
 
     landed = False
+    deferred = []
     if held == "":
-        q = queue(name = "round-queue-%d" % n, hold = "hold", label = round_settings["label"])
+        q = queue(name = "round-queue-%d" % n, hold = "hold", label = round_settings["label"], stream = item.stream)
+        q = _own_rows(q, item.stream, project, n)
         queue_audit(item, project, round_settings, n, q)
 
         # The round lands from the queue only: the last run of a done row is the one record, whoever started that run. A child lands in the pass after it ended.
@@ -1754,7 +1884,12 @@ def round_work(item, project, round_settings, p):
             landing = land(approved, project, round_settings, n, item.id)
             seen = max(seen, p.seen + landing.host_losses)
             landed = landing.moved
+            deferred = landing.deferred
             integration = round_integration(project, round_settings, "round-integration-land-%d" % n)
+
+            # With vars.ci_once set, Actions runs once on the integration pull request, so vars.ci_wait waits for it there after a landing of the round.
+            if landing.landed and integration.pr > 0 and ci_once(project) and "ci_wait" in project.vars:
+                wait_integration_ci(item, integration.pr, project.vars["ci_wait"], landing.reran)
 
             # The survival read after each landing of the round itself. It is a signal on the integration pull request and never stops the round.
             if landing.landed:
@@ -1762,7 +1897,7 @@ def round_work(item, project, round_settings, p):
 
         take = ready_items(q, round_settings)
         if len(take) > 0:
-            runs = runs + spawn(items = take, entry = "pipeline", base = base, name = "round-spawn-%d" % n).runs
+            runs = runs + spawn(items = take, entry = "pipeline", base = base, again = True, name = "round-spawn-%d" % n).runs
 
     gathered = len(runs) > 0
     if gathered:
@@ -1784,7 +1919,7 @@ def round_work(item, project, round_settings, p):
 
     # No ready row can move and no child run of this round is open.
     integration = round_integration(project, round_settings)
-    message = round_message(base, held, seen, idle_reason(q, round_settings) if held == "" else "", integration.pr)
+    message = round_message(base, held, seen, idle_reason(q, round_settings) if held == "" else "", integration.pr, deferred)
     print(message)
 
     return {"state": "waiting", "base": base, "pr": integration.pr, "reason": held, "message": message}
@@ -1848,7 +1983,8 @@ def pipeline(item):
     # The facts of the project file (the plumbing fields and the vars that hold the people, rules, limits, traps and the round settings). The step records them, so a resume keeps the facts the run started with.
     # Each agent of the example gets them as the input `facts`; no agent reads a path for them.
     project = facts()
-    round_settings = settings(project)
+    stream = _item_stream(item, project)
+    round_settings = settings(project, stream)
 
     # A pull request of another author never enters the lane: it gets the review, or the follow-up once it merged. Its value has no head, so the round never lands it.
     # The route sits behind patched. An open run of the old file recorded no read of the pull request here, so it replays with no route and goes on to the lane.
@@ -1857,10 +1993,63 @@ def pipeline(item):
         foreign = foreign_route(item, project, round_settings)
 
     if foreign != None:
-        return foreign
+        return _streamed(foreign, stream)
 
     value = _lane(item, project, round_settings)
     value["sweep"] = sweep(project)
+
+    return _streamed(value, stream)
+
+def _stream_order(project):
+    """Returns the (name, block) pairs of vars.round.streams in the order that decides who owns an item: the merging stream first, then the other streams by name. A project with no streams has no pair."""
+    block = project.vars.get("round")
+    streams = block.get("streams") if type(block) == "dict" else None
+    if type(streams) != "dict":
+        return []
+
+    merger = block.get("merge_stream")
+    order = [merger] if type(merger) == "string" and merger in streams else []
+    order += [name for name in sorted(streams) if name != merger]
+
+    return [(name, streams[name]) for name in order if type(streams[name]) == "dict"]
+
+def _stream_items(name, stream, step):
+    """Returns the ids of the items that the stream `name` selects: its items list, and the items that carry its label. The label read is the step <step>-<name>."""
+    listed = stream.get("items", [])
+    found = list(listed) if type(listed) == "list" else []
+    label = stream.get("label", "")
+    if type(label) == "string" and label != "":
+        found += [i["id"] for i in item_list(label = label, name = step + "-" + name).items]
+
+    return found
+
+def _item_stream(item, project):
+    """Returns the name of the stream that owns the item of a child run: the first stream of _stream_order that selects it. The pass of a stream applies the same rule (_own_rows), so no other stream starts the item.
+    It returns "" for a project with no streams, with no read, and for an item that no stream selects, which settings then refuses."""
+    for name, stream in _stream_order(project):
+        if item.id in _stream_items(name, stream, "item-stream"):
+            return name
+
+    return ""
+
+def _own_rows(q, stream, project, n):
+    """Returns the queue `q` with no row of an item that a stream before `stream` in _stream_order selects. An item that two streams select has one owner, so two streams never run it in turn."""
+    taken = []
+    for name, block in _stream_order(project):
+        if name == stream:
+            break
+
+        taken += _stream_items(name, block, "round-owner-%d" % n)
+
+    if len(taken) == 0:
+        return q
+
+    return struct(rows = [r for r in q.rows if r.item not in taken], free = q.free, pulls = q.pulls)
+
+def _streamed(value, stream):
+    """Returns the value of a child run with the stream that ran it in `stream`. A run of a round with no streams has no stream, and its value is as it was."""
+    if stream != "":
+        value["stream"] = stream
 
     return value
 
@@ -1966,8 +2155,35 @@ def _lane(item, project, round_settings):
             item_status(name = "hold-claimed", id = item.id, status = "hold")
             return item_value(item, "", False, "claimed", 0)
 
+    # A commit with a wrong address cannot land, and a repair changes every head of the item. So the address is read before the first agent starts.
+    if patched("commit-address"):
+        problem = address_problem(round_settings["owner_email"])
+        if problem != "":
+            fail(problem)
+
+    # An item that asks a feature for one domain waits for the owner, before the plan. An item that only uses a domain as its example goes on.
+    # The answer reaches the plan, the implementer, each fix and each review as `domain_ruling` in their data file.
+    # The audit sits behind patched. An open run that passed this point recorded no audit, so it replays with none.
+    ruled = {}
+    if patched("domain-audit"):
+        subject = domain_audit(item, round_settings)
+        if subject != "":
+            # An answer to build that an earlier run of the item took stands, so a new attempt asks nothing. A refusal asks again: the owner can have lifted the hold.
+            earlier = earlier_reads(kind = "wait", name = "domain-answer").reads
+            answer = earlier[0]["answer"] if earlier and earlier[0]["answer"] != DOMAIN_REFUSED else ask_domain(item, project, foreign, subject)
+            if answer == DOMAIN_REFUSED:
+                item_status(name = "hold-domain", id = item.id, status = "hold")
+                return item_value(item, "", False, "one-domain", 0)
+            ruled = {"domain_ruling": answer}
+
+    # The plan, the implementer, each fix and each review hand off at vars.round.handoff_percent of the window. Their prompts read it from the data file.
+    share = round_settings["handoff_percent"]
+    ruled["handoff_percent"] = share
+
     plan = agent(
         name = "plan",
+        # The list shows the label of the last step that set one, so the plan names itself after the domain audit.
+        label = "plan",
         prompt = "prompts/plan.md",
         model = _model(round_settings, "plan"),
         runner = _runner(round_settings, "plan"),
@@ -1977,7 +2193,7 @@ def _lane(item, project, round_settings):
         # The plan reads the earlier pull requests of the item from its data file, so its shell reaches no host.
         sandbox = sandbox(),
         inputs = {"item": item, "facts": project, "ledger_dir": round_settings["ledger_dir"]},
-        data = {"pulls": history.pulls},
+        data = dict(ruled, pulls = history.pulls),
     )
 
     capped(plan, "plan", item)
@@ -1986,14 +2202,13 @@ def _lane(item, project, round_settings):
     admit_implement(item, plan, round_settings)
 
     # The implementer, each fix and each review read the known base reds of the round from the data file that the engine writes, not from the record of the owner.
-    lane_data = {"base_reds": round_settings["base_reds"], "base": base}
+    lane_data = dict(ruled, base_reds = round_settings["base_reds"], base = base)
 
     # The implement step and its sweep share one sandbox with no network: the engine pushes their head, and their forge data comes from the data file.
     lane_box = sandbox()
 
     # The implement step, the sweep and each fix hand off at vars.round.handoff_percent of the window. One dict counts the replacements of the whole item.
     left = {"left": HANDOFF_ITEM_LIMIT}
-    share = round_settings["handoff_percent"]
 
     implement = handoff_agent(
         item = item,
@@ -2031,6 +2246,7 @@ def _lane(item, project, round_settings):
         asks += 1
         held = hold_item(name = "hold-implement-%d" % asks, id = item.id, raw = implement.hold, forbid_text = ATTRIBUTION, shown = for_owner(foreign, "", foreign_notes(item, project, 0).hold))
         held_violations.append(implement.violations)
+        answered(lane_data, held)
         implement = answered_implement(round_settings, lane_box, scope, implement, held, asks)
         capped(implement, "implement", item)
         kept_history(implement, "implement", item)
@@ -2059,6 +2275,7 @@ def _lane(item, project, round_settings):
     # The agent of a sandboxed step has no credential, so the engine pushes its head to the branch of the item, the branch of its worktree. This is the first push of the branch in the run:
     # with no lease, git takes only a new branch or a fast forward. Every gate clones the forge, so the push comes before the first gate. The head is the head of the sweep, which holds the commits of the implement step.
     push(name = "push-implement", branch = item.id, head = sweep_step.head_sha, expect = "")
+    sweep_lane_runs(project, item, "ci-sweep-implement")
 
     # The first checkpoint the engine can act on: the plan step makes no commit and one agent step is opaque, so the draft opens after the implement step, on the branch that the engine pushed.
     # The engine opens the draft pull request of the item once (a resume finds the open one) and,
@@ -2099,13 +2316,22 @@ def _lane(item, project, round_settings):
     def ci(gate):
         return wait_for_ci(item, draft.number, project.vars["ci_wait"])
 
-    checks = [ci, mutants] if "ci_wait" in project.vars else [mutants]
+    # With vars.ci_once set, Actions runs once on the integration pull request, so a lane has no CI wait. Each candidate cancels the runs that the pushes of the fixes started.
+    def lane_runs(gate):
+        sweep_lane_runs(project, item, "ci-sweep-candidate")
+
+        return ""
+
+    checks = [ci, mutants] if "ci_wait" in project.vars and not ci_once(project) else [mutants]
+    if ci_once(project):
+        checks = [lane_runs] + checks
 
     # The loop starts from the sweep as the lane of the implementer. The violations of the implement step go with it, so its first fix still answers them.
     starting = struct(session = sweep_step.session, head_sha = sweep_step.head_sha, report = sweep_step.report, rewrote = sweep_step.rewrote, violations = "\n".join([text for text in held_violations + [implement.violations, sweep_step.violations] if text]))
     # A fix lane that wrote a note for the owner is answered here: the item goes on hold, the run waits, and the session of the fix resumes with the answer. The loop reads the resumed fix again.
     def lane_answered(fix, note, number, resume):
         held = hold_item(name = "hold-fix-%d" % number, id = item.id, raw = note, forbid_text = ATTRIBUTION, shown = for_owner(foreign, "", foreign_notes(item, project, draft.number).hold))
+        answered(lane_data, held)
         return agent(name = "fix-answer-%d" % number, prompt = "prompts/answer.md", resume = fix.session, inputs = {"note": held.note, "answer": held.answer}, **resume)
 
     # Each fix hands off through the same `left` as the implement step.
@@ -2195,6 +2421,7 @@ def _lane(item, project, round_settings):
 
         # The settle agent commits the changes of the ruling and has no credential, so the engine pushes its head. The lease is the head that the loop pushed last.
         push(name = "push-settle", branch = item.id, head = settle.head_sha, expect = loop.head)
+        sweep_lane_runs(project, item, "ci-sweep-settle")
 
         # Each finding that the owner parked stays open after the last round: it gets its own issue, so it is not lost with the pull request.
         file_parked(settle.parked, "parked of the settle step of item " + item.id, withhold("settled"), round_settings["issue_headings"])

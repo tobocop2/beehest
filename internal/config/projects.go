@@ -62,13 +62,15 @@ type rawProject struct {
 	PRLabel         text
 	// MaxSpawnDepth is the deepest level below the run a user started at which spawn may start a run.
 	MaxSpawnDepth int
+	// LaneStartGap is lane_start_gap_minutes, the least time between the starts of two lanes of a round. Unset means no limit.
+	LaneStartGap startGap
 	// SecurityAlerts is true when a merge must find no open security alert at the gated head. It defaults to false.
 	SecurityAlerts bool
 
 	// Credentials are the credential blocks of the project, by role.
 	Credentials credentials
 
-	// Vars are the free settings of the workflow. The engine reads no key and no value.
+	// Vars are the free settings of the workflow. The engine reads the key ci_once and no other.
 	Vars vars
 }
 
@@ -93,7 +95,7 @@ func loadProject(path string, registry Adapters) (Project, error) {
 
 // projectSpec is the schema of the project call. The arguments after the fixed ones are the adapter blocks that the registry declares, each optional and named as its block.
 func projectSpec(declared []Block) spec {
-	args := []string{"base_branch?", "gate?", "gate_steps?", "repo?", "source?", "tracker?", "claims?", "forge?", "build_host?", "host?", "test_report?", "notify?", "notify_timeout?", "pin_file?", "gate_program?", "visibility?", "sandbox?", "sandbox_read?", "sandbox_deny?", "gate_network?", "gate_allow_write?", "sandbox_enforcer?", "pr_label?", "max_spawn_depth?", "security_alerts?", "credentials?", "vars?"}
+	args := []string{"base_branch?", "gate?", "gate_steps?", "repo?", "source?", "tracker?", "claims?", "forge?", "build_host?", "host?", "test_report?", "notify?", "notify_timeout?", "pin_file?", "gate_program?", "visibility?", "sandbox?", "sandbox_read?", "sandbox_deny?", "gate_network?", "gate_allow_write?", "sandbox_enforcer?", "pr_label?", "max_spawn_depth?", "lane_start_gap_minutes?", "security_alerts?", "credentials?", "vars?"}
 
 	for _, block := range declared {
 		args = append(args, block.Name+"?")
@@ -161,7 +163,7 @@ func newProject(at syntax.Position, kwargs []starlark.Tuple, declared []Block) (
 	held := holders(declared)
 	dests := []any{
 		&raw.BaseBranch, &raw.Gate, &raw.GateSteps, &raw.Repo, &raw.Source, &raw.Tracker, &raw.Claims, &raw.Forge, &raw.BuildHost, &raw.Host, &raw.TestReport, &raw.Notify, &raw.NotifyTimeout, &raw.PinFile, &raw.GateProgram, &raw.Visibility, &raw.Sandbox, &raw.SandboxRead, &raw.SandboxDeny, &raw.GateNetwork, &raw.GateAllowWrite, &raw.SandboxEnforcer, &raw.PRLabel,
-		&raw.MaxSpawnDepth, &raw.SecurityAlerts, &raw.Credentials, &raw.Vars,
+		&raw.MaxSpawnDepth, &raw.LaneStartGap, &raw.SecurityAlerts, &raw.Credentials, &raw.Vars,
 	}
 
 	err := projectSpec(declared).unpack(at, kwargs, append(dests, blockDests(held)...)...)
@@ -190,7 +192,7 @@ func profileOf(path string, raw rawProject, registry Adapters) (model.Project, e
 	return model.Project{
 		Name: strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)), Repo: raw.Repo.Value, Source: source, Tracker: names.tracker, Claims: names.claims,
 		Forge: names.forge, Blocks: blocksOf(raw, names), Tools: toolsOf(names), BaseBranch: raw.BaseBranch, Gate: raw.Gate, GateSteps: slices.Clone(raw.GateSteps), BuildHost: host, BuildHosts: declaredHosts(raw.BuildHost), Host: hosts.host, ClusterHosts: hosts.clusters, TestReport: raw.TestReport.Value,
-		Notify: slices.Clone(raw.Notify.Words), NotifyTimeout: raw.NotifyTimeout.orDefault(), PinFile: raw.PinFile.Value, GateProgram: effectiveGateProgram(raw), PRLabel: labelOf(raw), Visibility: visibility, Sandbox: sandbox, SandboxRead: slices.Clone(raw.SandboxRead), SandboxDeny: slices.Clone(raw.SandboxDeny), GateNetwork: slices.Clone(raw.GateNetwork), GateAllowWrite: slices.Clone(raw.GateAllowWrite), SandboxEnforcer: raw.SandboxEnforcer.Value, MaxSpawnDepth: raw.MaxSpawnDepth, SecurityAlerts: raw.SecurityAlerts, Credentials: maps.Clone(raw.Credentials), Vars: raw.Vars,
+		Notify: slices.Clone(raw.Notify.Words), NotifyTimeout: raw.NotifyTimeout.orDefault(), PinFile: raw.PinFile.Value, GateProgram: effectiveGateProgram(raw), PRLabel: labelOf(raw), Visibility: visibility, Sandbox: sandbox, SandboxRead: slices.Clone(raw.SandboxRead), SandboxDeny: slices.Clone(raw.SandboxDeny), GateNetwork: slices.Clone(raw.GateNetwork), GateAllowWrite: slices.Clone(raw.GateAllowWrite), SandboxEnforcer: raw.SandboxEnforcer.Value, MaxSpawnDepth: raw.MaxSpawnDepth, LaneStartGap: raw.LaneStartGap.Value, SecurityAlerts: raw.SecurityAlerts, Credentials: maps.Clone(raw.Credentials), Vars: raw.Vars,
 	}, nil
 }
 
@@ -276,6 +278,24 @@ func (n notifyLimit) orDefault() time.Duration {
 	}
 
 	return n.Value
+}
+
+// maxStartGapMinutes is the most that lane_start_gap_minutes takes: one day.
+const maxStartGapMinutes = 24 * 60
+
+// startGap is the lane_start_gap_minutes argument: a whole number of minutes from 1 to maxStartGapMinutes that the file gave, or 0 for none.
+type startGap struct{ Value time.Duration }
+
+// Unpack reads the minutes and refuses a value that is not a whole number from 1 to maxStartGapMinutes.
+func (g *startGap) Unpack(v starlark.Value) error {
+	minutes, err := starlark.AsInt32(v)
+	if err != nil || minutes < 1 || minutes > maxStartGapMinutes {
+		return fmt.Errorf("got `%s`, want a whole number of minutes from 1 to %d, or leave the key out for no limit", v.String(), maxStartGapMinutes)
+	}
+
+	g.Value = time.Duration(minutes) * time.Minute
+
+	return nil
 }
 
 // DefaultMaxSpawnDepth is the max_spawn_depth of a project that sets none: the research desk spawns sources, and each source spawns claims.
@@ -849,8 +869,17 @@ func sourcePath(raw rawProject, host string) (string, error) {
 	return path, nil
 }
 
+// LocalMaxRun is the time that a host job or a gate of the project may run on this machine: max_run of the block of this machine, or DefaultLocalMaxRun.
+func (p Project) LocalMaxRun() time.Duration {
+	if block := p.LocalBlock(); block != nil {
+		return block.MaxRun
+	}
+
+	return DefaultLocalMaxRun
+}
+
 // GateRefused is true when a gate runs on this machine only under a sandbox enforcer: the project has its sandbox on. The gate is refused when no enforcer can run here.
-// A program gate (a gate call with run) always runs here. The project gate runs here when the project builds here.
+// A program gate (a gate call with run) counts as a gate that runs here. The project gate runs here when the project builds here.
 func GateRefused(project model.Project, program bool) bool {
 	return project.SandboxByDefault() && (program || project.BuildHost == LocalHost)
 }

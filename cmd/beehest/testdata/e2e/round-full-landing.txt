@@ -43,7 +43,8 @@ env HOME=$WORK/home
 
 # The user of a project has a global git identity. The sandbox of an agent step refuses to start without one, and the worktree has no config of its own.
 exec git config --file home/.gitconfig user.name e2e
-exec git config --file home/.gitconfig user.email e2e@example.com
+# The address is the owner_email of the round, because the workflow stops an item whose clone commits under another address.
+exec git config --file home/.gitconfig user.email agent@example.com
 cp base forge/base
 cp base forge/open-on-create
 
@@ -161,13 +162,14 @@ step=take_review
 -- fake/claude --
 #!/bin/sh
 if [ "$1" = --version ]; then echo "2.1.290 (Claude Code)"; exit 0; fi
-prompt=$(cat)
+prompt=$(beehestprompt)
 field() { printf '%s\n' "$prompt" | sed -n "s/^$1=//p"; }
 step=$(field step)
 echo "$step" >> @WORK@/calls.log
 echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_skill","name":"Skill","input":{"skill":"the-review-skill"}}]}}'
 echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_skill","content":"Launching skill: the-review-skill"}]}}'
 case $step in
+  domain) printf '{"hold":""}\n' > "$(field write)" ;;
   plan) printf '{"regressions":"0"}\n' > "$(field write)" ;;
   review) printf '{"verdict":"approve","mechanism":"","dependency":"","regressions":"0","open":"","findings":"[]"}\n' > "$(field write)" ;;
   sync_review) printf '{"verdict":"approve"}\n' > "$(field write)" ;;

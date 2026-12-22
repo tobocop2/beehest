@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"maps"
 	"os"
+	"runtime"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -113,10 +114,11 @@ type forgeAdapter struct {
 }
 
 // ciPolicy is what a forge says about its CI files: the paths that need a token that can change CI (a folder ends in a slash), and the command that gives the token that right.
-// An empty fix means the forge has no such command.
+// An empty fix means the forge has no such command. webCommitter is the login that the forge commits with for a change in its web page. Empty means the forge has none.
 type ciPolicy struct {
-	paths []string
-	fix   string
+	paths        []string
+	fix          string
+	webCommitter string
 }
 
 // ciOf returns the CI policy of the forge. A forge with no entry has none.
@@ -178,7 +180,7 @@ func agentEntries(env map[string]string) map[model.Agent]agentAdapter {
 			tokenFix:     claude.TokenFix,
 		},
 		codex.Name:    {build: func() agent.Adapter { return codex.New() }},
-		gemini.Name:   {build: func() agent.Adapter { return gemini.New() }},
+		gemini.Name:   {build: func() agent.Adapter { return gemini.New(gemini.SystemSettings(runtime.GOOS)) }},
 		opencode.Name: {build: func() agent.Adapter { return opencode.New() }},
 	}
 }
@@ -244,7 +246,7 @@ func forgeEntries(roles *writers) map[model.ForgeName]forgeAdapter {
 		forgegithub.Name: {
 			registration: githubRegistration(forgegithub.Tool),
 			build:        func(project model.Project) (forge.Forge, error) { return newGithubForge(roles, project) },
-			ci:           ciPolicy{paths: []string{forgegithub.WorkflowDir}, fix: forgegithub.WorkflowFix},
+			ci:           ciPolicy{paths: []string{forgegithub.WorkflowDir}, fix: forgegithub.WorkflowFix, webCommitter: forgegithub.WebCommitter},
 		},
 		forgejo.Name:      instance,
 		forgejo.GiteaName: instance,
@@ -402,6 +404,7 @@ func (a adapters) registry() config.Adapters {
 		if built := a.agent(name); built != nil {
 			loading := *entry
 			loading.LoadsSkills = built.Profile().SkillLine != nil
+			loading.SubagentsEdit = built.Profile().SubagentsEdit
 			loading.Windows = built.Profile().Windows
 			agents[name] = &loading
 		}
@@ -657,8 +660,8 @@ func (a adapters) host(project model.Project) (host.Host, error) { //nolint:iret
 
 // buildHost builds the host of the adapter that the host block names, with no wrapper.
 func (a adapters) buildHost(project model.Project) (host.Host, error) { //nolint:ireturn // the host block names the adapter to build
-	if project.Host == nil {
-		return nil, fmt.Errorf("project %s: no host block, so no build host", project.Name)
+	if project.Host == nil || project.Host.Local {
+		return nil, fmt.Errorf("project %s: no host block of a cluster, so no build host", project.Name)
 	}
 
 	entry, found := a.hosts[project.Host.Provider]

@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/exectest"
+	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/sandbox"
 	"github.com/tobocop2/beehest/internal/sandbox/bubblewrap"
 )
@@ -169,7 +170,10 @@ func TestStart_RunsTheCommandAfterTheOptionsOfThePlanWithItsEnvironmentFolderAnd
 	t.Parallel()
 
 	dir := installed(t, fakeBwrap)
-	work := t.TempDir()
+	// The shell prints the real path of its folder, and the temporary folder of macOS is below a link.
+	work, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+
 	plan := sandbox.Plan{Write: []string{work}}
 
 	var out bytes.Buffer
@@ -203,6 +207,19 @@ func TestRun_TheExitCodeOfTheCommandPassesThrough(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, 7, code)
+}
+
+func TestRun_TheStartOfTheCommandIsNoted(t *testing.T) {
+	t.Parallel()
+
+	var pids []int
+
+	ctx := proc.WithStarted(t.Context(), func(pid int, _ string) { pids = append(pids, pid) })
+
+	_, err := bubblewrap.New(installed(t, fakeBwrap)).Run(ctx, sandbox.Plan{}, 0, sandbox.Command{Argv: []string{"true"}, Env: shell()})
+
+	require.NoError(t, err)
+	assert.Len(t, pids, 1)
 }
 
 func TestRun_ACommandThatEndsWellGivesZero(t *testing.T) {

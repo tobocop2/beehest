@@ -125,6 +125,8 @@ func (e Enforcer) Run(ctx context.Context, plan sandbox.Plan, proxyPort int, cmd
 		return 0, err
 	}
 
+	proc.NoteStarted(ctx, child, cmd.Scope)
+
 	err = child.Wait()
 	if err == nil {
 		return 0, nil

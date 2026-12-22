@@ -32,7 +32,8 @@ env SWARM_FORGE=$WORK/forge
 env HOME=$WORK/home
 
 exec git config --file home/.gitconfig user.name e2e
-exec git config --file home/.gitconfig user.email e2e@example.com
+# The address is the owner_email of the round, because the workflow stops an item whose clone commits under another address.
+exec git config --file home/.gitconfig user.email agent@example.com
 cp base forge/base
 cp base forge/open-on-create
 
@@ -163,13 +164,14 @@ step=take_review
 -- fake/claude --
 #!/bin/sh
 if [ "$1" = --version ]; then echo "2.1.290 (Claude Code)"; exit 0; fi
-prompt=$(cat)
+prompt=$(beehestprompt)
 field() { printf '%s\n' "$prompt" | sed -n "s/^$1=//p"; }
 step=$(field step)
 echo "$step" >> @WORK@/calls.log
 echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_skill","name":"Skill","input":{"skill":"the-review-skill"}}]}}'
 echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_skill","content":"Launching skill: the-review-skill"}]}}'
 case $step in
+  domain) printf '{"hold":""}\n' > "$(field write)" ;;
   plan)
     git rev-parse HEAD > "@WORK@/plan-head-$(grep -c '^plan$' @WORK@/calls.log)"
     printf '{"regressions":"0"}\n' > "$(field write)"

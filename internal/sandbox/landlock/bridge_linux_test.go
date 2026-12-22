@@ -210,7 +210,19 @@ func TestStartNamespaced_AListenPortThatAnotherProcessHoldsDoesNotStart(t *testi
 
 	_, err := namespaceEnforcer(t).Start(t.Context(), sandbox.Plan{Listen: held}, 0, sandbox.Command{Argv: []string{"true"}, Dir: "/"})
 	require.ErrorContains(t, err, "that port is not free on this machine")
+	require.ErrorIs(t, err, sandbox.ErrPortTaken, "the runner starts the server again on another port")
 	require.ErrorContains(t, err, strconv.Itoa(held), "the note names the port")
+}
+
+func TestStartNamespaced_AListenPortThatCannotBeBoundForAnotherReasonIsNotAPortInUse(t *testing.T) {
+	t.Parallel()
+
+	e := namespaceEnforcer(t)
+	e.bind = func(int) (*net.TCPListener, error) { return nil, syscall.EACCES }
+
+	_, err := e.Start(t.Context(), sandbox.Plan{Listen: 80}, 0, sandbox.Command{Argv: []string{"true"}, Dir: "/"})
+	require.ErrorContains(t, err, "that port is not free on this machine (permission denied)")
+	assert.NotErrorIs(t, err, sandbox.ErrPortTaken, "another port does not help")
 }
 
 func TestStart_APlanWithAPortOutsideTheRangeDoesNotStartAndTheNoteNamesThePort(t *testing.T) {

@@ -171,6 +171,10 @@ type fakeSteering struct {
 	answerErrs map[string]error
 	// resumeErrs makes the resume of one item fail, whatever s.err holds.
 	resumeErrs map[string]error
+	// spoken gets each message of Say when it is set. listeningErr is what Listening returns as its error. during runs in Follow after its entries.
+	spoken       chan string
+	listeningErr error
+	during       func()
 	// forkErr is what Fork returns as its error.
 	forkErr error
 	// failed and failedErr are what FailedRuns returns. filters lists the filter of each call.
@@ -458,6 +462,8 @@ type flowRig struct {
 	useFile bool
 	// cards adds the tracker "cards", which has no parent link, to the registry of the build.
 	cards bool
+	// subagentsEdit makes each agent of the registry one whose subagents can edit files in a step with no edits.
+	subagentsEdit bool
 }
 
 func newRig(t *testing.T) *flowRig {
@@ -527,6 +533,10 @@ func (rig *flowRig) execute(ctx context.Context, args ...string) (int, string, s
 	}
 
 	registered := registry()
+	for _, entry := range registered.Agents {
+		entry.SubagentsEdit = rig.subagentsEdit
+	}
+
 	if rig.cards {
 		registered = cardsRegistry()
 	}
@@ -1027,6 +1037,18 @@ func TestOptions_TheCapsOfTheRunTheTreeAndTheWeekReachTheEngine(t *testing.T) {
 	assert.InDelta(t, 20.0, rig.options.MaxRunBudget, 0)
 	assert.InDelta(t, 60.0, rig.options.MaxTreeBudget, 0)
 	assert.InDelta(t, 250.0, rig.options.MaxWeekBudget, 0)
+}
+
+func TestOptions_OnlyTheModelsWithADeclaredFreePriceReachTheEngineAsFree(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	writeConfig(t, rig.dir, "runners.star", "price(model = \"m/free\", input = 0, output = 0)\nprice(model = \"m/paid\", input = 0, output = 1)\n"+validRunners)
+
+	code, _, stderr := rig.execute(t.Context(), "run", "12")
+
+	require.Equal(t, 0, code, stderr)
+	assert.Equal(t, map[string]bool{"m/free": true}, rig.options.FreeModels)
 }
 
 func TestOptions_TheDatabaseAddressReachesTheEngineAndNoAddressLeavesSQLite(t *testing.T) {

@@ -37,6 +37,22 @@ const rightsBytes = 4
 // listenPoll is the pause between two connects of the namespace helper to a port that the command does not listen on yet.
 const listenPoll = 50 * time.Millisecond
 
+// portNote is the note of a start whose port of Listen is in use.
+type portNote struct{ note }
+
+// Unwrap returns sandbox.ErrPortTaken, so a caller can start the command again on another port.
+func (portNote) Unwrap() error { return sandbox.ErrPortTaken }
+
+// notReserved is the note of a start whose port of Listen beehest could not bind, for the cause err.
+func notReserved(port int, err error) error {
+	refused := note(fmt.Sprintf("The step did not start. Its command listens on the loopback port %d, and that port is not free on this machine (%v). Run the step again.", port, err))
+	if errors.Is(err, syscall.EADDRINUSE) {
+		return portNote{refused}
+	}
+
+	return refused
+}
+
 // namespaced reports whether the plan has a loopback port, so the command runs in a network namespace that holds only the loopback device.
 func namespaced(plan sandbox.Plan) bool {
 	return len(plan.Loopback) > 0 || plan.Listen != 0
@@ -61,7 +77,7 @@ func (e Enforcer) startNamespaced(ctx context.Context, s spec, cmd sandbox.Comma
 
 	bridge := hostBridge{connect: connectPorts(s), listen: s.Plan.Listen}
 	if err := bridge.reserve(e.bind); err != nil {
-		return nil, note(fmt.Sprintf("The step did not start. Its command listens on the loopback port %d, and that port is not free on this machine (%v). Run the step again.", s.Plan.Listen, err))
+		return nil, notReserved(s.Plan.Listen, err)
 	}
 
 	bridge.control, err = e.startBridged(ctx, child, raw, cmd.Scope)

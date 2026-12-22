@@ -1,6 +1,7 @@
 builtin agent	98470bb2496e8bcd
 builtin base_tip	923930d511bfafb7
 builtin cancel	149873a53d71ef8c
+builtin ci_sweep	8e9788a192950d1e
 builtin closing_references	cb4d2374f5c5fc13
 builtin command	a59109e8e64571c7
 builtin earlier_calls	8716bf98b9e93693
@@ -10,7 +11,7 @@ builtin facts	6651c4c038470c1d
 builtin first_of	d815dba9401c3b36
 builtin gate	afec1b91aee52f7b
 builtin gather	ab9e86225ceaeb4d
-builtin hand_off	e543c8794616e58a
+builtin hand_off	f4dd711436f492a8
 builtin host_teardown	1fa1d91c5f1f4aa0
 builtin host_up	a466260c5a11530f
 builtin integration_pull	acc15ce1d6f010d3
@@ -84,12 +85,18 @@ keyword agent.resume	891c5daad503130f
 keyword agent.runner	97758d20570fac98
 keyword agent.sandbox	23d45871ccabc889
 keyword agent.skill	b43966aa2f2dd485
+keyword agent.subagents	80c3f2c624a6b6ff
 keyword agent.timeout	7e876f6e148db5d5
 keyword agent.timeout_as_stop	8b8865218cef1cc2
 keyword base_tip.base	357af17d2fd9f256
 keyword base_tip.name	f5bacb57f71de6ea
 keyword cancel.name	f5bacb57f71de6ea
 keyword cancel.run	f2cef24d7c2beb33
+keyword ci_sweep.branch	8354db6407176716
+keyword ci_sweep.gate_green	6a4defd77e1665ce
+keyword ci_sweep.kind	dc56fa9e00471674
+keyword ci_sweep.name	f5bacb57f71de6ea
+keyword ci_sweep.tip	9d355beb524fa65a
 keyword closing_references.text	28fa05f53d7fc059
 keyword command.backoff	c9a6f8b867ce8d03
 keyword command.env	148214e3d8a8e1ef
@@ -129,7 +136,10 @@ keyword gather.on_timeout	7c1325070a354ee3
 keyword gather.runs	49986f1a0fc067e3
 keyword gather.timeout	8b1c7984c9b3c974
 keyword hand_off.base	f1a3e724f73b1dc9
+keyword hand_off.forbid_text	f76463616d07d6d8
+keyword hand_off.hold	176592a1212ad564
 keyword hand_off.name	2851e6e67464cc0d
+keyword hand_off.own	4ba05b12a457a9d4
 keyword hand_off.prs	ad18e79689d4fc8f
 keyword hand_off.repo	bd1087e201f03803
 keyword host_teardown.host	77e1460a7ed6577b
@@ -311,6 +321,7 @@ keyword send.topic	5d24f70e7d91bd75
 keyword send.value	899cc1fe1f0026cc
 keyword sleep.duration	f0c6c5512fd355cc
 keyword sleep.name	f5bacb57f71de6ea
+keyword spawn.again	3d4733cf8f37e4bb
 keyword spawn.base	5a84a6d0ba8d53c8
 keyword spawn.entry	2dcea7f1f8f3adaf
 keyword spawn.items	691b9ff2e728870e

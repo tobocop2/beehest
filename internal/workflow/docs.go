@@ -28,6 +28,7 @@ sandbox: the sandbox of the step, as sandbox(network = [...]) or None.
 name: the suffix of the name of the step in the record.
 data: a dict that the engine writes to the data file that the prompt names.
 skill: the name of a skill folder that the agent CLI loads before the first turn.
+subagents = False: true when the agent may start subagents. False takes the subagent tools of the agent CLI away.
 `
 	commandDocs = `
 run: the program and its arguments, as a list of text.
@@ -114,6 +115,9 @@ merge.name: the name of the call. It makes the step names unique, so each call o
 hand_off.prs: the pull requests to hand over, each as struct(item = ..., head = ..., closes = [...]). The list is not empty, and each member needs closes.
 hand_off.base: the base branch of the pull requests.
 hand_off.repo: the repository that holds the pull requests.
+hand_off.own: a dict with logins and emails that name the own identity of the run, as {"logins": [...], "emails": [...]}. A commit of a pull request of ours with another address is refused.
+hand_off.hold: the label that holds a pull request. A member with this label is refused.
+hand_off.forbid_text: the list of RE2 patterns that no line of the body or of a commit message may match.
 hand_off.name: the name of the call. It makes the step names unique, so each call of a run needs its own.
 pr_comment.text: the text of the comment. It is not empty.
 pr_comment.key: the key that makes the call safe to repeat. The engine joins it to the id of the run, so the same key adds one comment within one run.
@@ -196,6 +200,11 @@ push.name: the suffix of the name of the step in the record.
 push_tag.tag: the name of the tag to push, with no refs/tags/ prefix. It is not empty. Git refuses a name that is not valid.
 push_tag.head: the full 40-character commit id of the clone that the tag names, in lower-case hexadecimal.
 push_tag.name: the suffix of the name of the step in the record.
+ci_sweep.branch: the name of the branch whose Actions runs the call reads. It is not empty.
+ci_sweep.kind: the kind of the branch: "lane", "integration" or "trunk".
+ci_sweep.tip: the full 40-character commit id at the tip of the branch. An integration branch needs it.
+ci_sweep.gate_green: true when the host gate at the tip is green. It is false when left out.
+ci_sweep.name: the suffix of the name of the step in the record.
 item_comment.id: the id of the item to comment on. It is not empty.
 item_comment.text: the text of the comment. It is not empty.
 item_comment.key: the key that makes the call safe to repeat. The engine joins it to the id of the run. It is not empty.
@@ -263,6 +272,7 @@ spawn.base: the branch at which the worktree of each run is cut. The call uses t
 spawn.name: the suffix of the name of the step in the record.
 spawn.retries: the number of times that gather or first_of starts a run again after it fails, from 0 to 10. A run that was canceled by hand is not started again. The call uses 0 when left out.
 spawn.on_open: what the call does with an item that has an open run. "join" fails the call. "replace" cancels the open run with its children and starts the next attempt. The call uses "join" when left out.
+spawn.again: with true, an item whose last run succeeded starts its next attempt, and with false the call reuses that run and starts nothing. Use true for an item that a queue read as ready. The call uses false when left out.
 round_cut.old: the name of the old round branch. The open pull requests that target it move to the new branch.
 round_cut.new: the name of the new round branch, such as round-ii. The text after its last dash is the number of the round and is not empty.
 round_cut.pr: the number of the integration pull request of the old round. It is above 0, and the cut is refused until it is merged.

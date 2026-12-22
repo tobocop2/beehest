@@ -31,9 +31,9 @@ exec signoff sam security approve req-1 msa
 wait
 stdout 'item req-1 finished'
 
-exec sqlite3 state/local.db 'SELECT state FROM items WHERE id = "req-1"'
+exec sqlite3 state/local.db 'SELECT state FROM items WHERE id = ''req-1'''
 stdout '^hold$'
-exec sqlite3 state/local.db 'SELECT text FROM item_comments WHERE item = "req-1"'
+exec sqlite3 state/local.db 'SELECT text FROM item_comments WHERE item = ''req-1'''
 stdout '^The rounds ran out before the request ended\. Run beehest run req-1 to wait again\.$'
 ! stdout 'beehest resume'
 
@@ -46,7 +46,7 @@ exec signoff pat product approve req-1 msa
 exec beehestreal run req-1 approvals --workflow ops/workflow.star
 stdout 'item req-1 finished'
 stderr 'run item-req-1-r2 '
-exec sqlite3 state/local.db 'SELECT state FROM items WHERE id = "req-1"'
+exec sqlite3 state/local.db 'SELECT state FROM items WHERE id = ''req-1'''
 stdout '^closed$'
 
 -- body.txt --

@@ -25,7 +25,9 @@ env RESEARCH_OUT=$WORK/out
 
 exec beehestreal check workflow research/workflow.star
 ! stdout .
-! stderr .
+# The one line is the note for the research step, the only step that may start subagents.
+stderr -count=1 '^.'
+stderr '^note: .*workflow\.star:[0-9]+:[0-9]+: subagents is True, '
 
 exec beehestreal item add research weigh-ab --title 'Compare A and B' --body-file body.txt
 stdout 'added item weigh-ab to project research'
@@ -38,6 +40,9 @@ stdout 'weigh-ab-r1\tdone'
 
 # The steps ran in order: the scope, one research step for each of the first five sub-questions and none for the sixth, the summary, one review.
 cmp calls.log expected-calls.log
+
+# Only the research steps start with the subagent tool.
+cmp subagents.log expected-subagents.log
 
 # The report starts with the summary, then holds the notes and the list of sources, and no open findings.
 grep '^# Compare A and B$' out/weigh-ab.md
@@ -65,3 +70,9 @@ research 4
 research 5
 summary
 review
+-- expected-subagents.log --
+research 1
+research 2
+research 3
+research 4
+research 5

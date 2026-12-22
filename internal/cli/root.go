@@ -30,6 +30,8 @@ type BuildInfo struct {
 	Modules []step.Module
 	// Adapters builds the tracker, the forge and the claim store of a project and returns why it cannot. A nil value skips the check.
 	Adapters func(context.Context, model.Project) error
+	// RunnerSkills reads the skill folder of a runner for the dry run of a workflow. A nil value skips the check.
+	RunnerSkills RunnerSkills
 	// Registry is the names, blocks and tools of the adapters that the build registered. The config validates a project against it.
 	Registry config.Adapters
 	// Items opens the item list of a project, by the tracker that owns the list. A nil value leaves the item commands out.
@@ -42,7 +44,7 @@ type BuildInfo struct {
 	GateRefusal GateRefusal
 	// OwnProgram builds the effects of the gate command, which judges a pull request with its own gate program. A nil value leaves the command out.
 	OwnProgram OwnProgram
-	// Console gives the input of the gate command and says whether the input and the output are a terminal. A nil value reads the process.
+	// Console gives the input of the gate command and of the follow view, and says whether the input and the output are a terminal. A nil value reads the process.
 	Console Console
 	// GateList derives the gate steps of the CI workflow files of the project's CI system. A nil value leaves the check gate-list command out.
 	GateList ci.Reader
@@ -61,8 +63,8 @@ func newRootCommand(ctx context.Context, info BuildInfo, env map[string]string, 
 	root.SetErr(stderr)
 	root.SetVersionTemplate("{{.Name}} {{.Version}}\n")
 
-	root.AddCommand(newCheckCommand(ctx, env, info.Modules, info.Adapters, info.Registry, info.GateRefusal, info.GateList), newDoctorCommand(ctx, env, info.Doctor, info.Registry), newInitCommand(ctx, env, info.Modules), newWorkflowCommand(info.Modules), newVersionCommand(info.Version))
-	commands := flowCommands{ctx: ctx, env: env, modules: info.Modules, version: info.Version, factory: info.Flow, items: info.Items, registry: info.Registry, ownProgram: info.OwnProgram, console: info.Console}
+	root.AddCommand(newCheckCommand(ctx, env, info.Modules, info.Adapters, info.RunnerSkills, info.Registry, info.GateRefusal, info.GateList), newDoctorCommand(ctx, env, info.Doctor, info.Registry), newInitCommand(ctx, env, info.Modules), newWorkflowCommand(info.Modules), newVersionCommand(info.Version))
+	commands := flowCommands{ctx: ctx, env: env, modules: info.Modules, version: info.Version, factory: info.Flow, items: info.Items, registry: info.Registry, ownProgram: info.OwnProgram, console: info.Console.orProcess()}
 	commands.add(root)
 	commands.addItems(root)
 

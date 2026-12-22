@@ -16,11 +16,13 @@ type Profile struct {
 	Args   []string
 	// EditArgs follow Args unless the spec sets NoEdits. They let the CLI edit files in the work folder.
 	EditArgs []string
-	// NoEditArgs and NoEditEnv are for a CLI that edits files unless told not to. The runner adds NoEditArgs after Args and NoEditEnv after the allow-list
-	// when the spec sets NoEdits, and adds neither otherwise. A launch cannot change a variable of NoEditEnv.
+	// NoEditArgs are for a CLI that edits files unless an argument tells it not to. The runner adds them after Args when the spec sets NoEdits.
+	// A CLI that reads this from its config gets it from the launch (LaunchInput.Edits).
 	NoEditArgs []string
-	NoEditEnv  map[string]string
-	ConfigVars []string
+	// SubagentsEdit is true for a CLI whose subagent takes its permission to edit from its own config, so a subagent can edit files in a run that may not.
+	// The runner refuses a spec with NoEdits and Subagents for such a CLI.
+	SubagentsEdit bool
+	ConfigVars    []string
 	// ConfigHome is the folder under the home folder where the CLI keeps its config when the runner sets no config folder. Empty means the CLI has none.
 	ConfigHome string
 	TokenVar   string
@@ -72,7 +74,7 @@ type Profile struct {
 	// Windows are the usage windows that ReadUsage reports, from the shortest to the longest, each with the default cap of a pool. A reading holds these windows only, in this order.
 	// A profile of a CLI that cannot report usage has none. Two agents that declare one name declare one default.
 	Windows []model.WindowSpec
-	// Server is the server of its own that a CLI of the version Server.From or later runs each step through. The runner picks a free loopback port, starts the
+	// Server is the server of its own that a CLI of the version Server.From() or later runs each step through, or nil. The runner picks a free loopback port, starts the
 	// server on it under the enforcer of the step, adds the arguments of Attach after Args and before the model, and stops the server after the run. A
 	// confined run first learns the provider host of its model from the server (Server.Models). A profile with a Server sets the supported range, so the version is always read.
 	Server Server
@@ -83,6 +85,8 @@ type Profile struct {
 	// limit ended, for a CLI that prints nothing and retries when it cannot work (for example a model over its quota). It names the likely cause.
 	DefaultTimeout time.Duration
 	StallNote      string
+	// Input is how the CLI takes messages on its standard input while it runs. A nil Input means that it takes none: a message then goes into the prompt of a later run.
+	Input *Input
 }
 
 // NoUsage returns the reading of an agent that cannot report usage. The pool never picks a runner with such a reading.
@@ -157,13 +161,32 @@ const (
 // Files maps a path inside the run folder to its content. The runner writes them before the CLI starts, with mode 0600 in a folder of mode 0700.
 // A path must be local: no absolute path and no "..". The runner removes the folder when the run ends.
 // Copies maps a local path inside the run folder to a folder that the runner copies there, with its files, before the CLI starts.
+// PromptEnd is text that the runner puts after the prompt of the step, such as an instruction that only this CLI needs. The recorded prompt does not hold it.
+// Refusal, when set, says why the CLI cannot start with what the step asks. The runner starts nothing and puts it in the note of the result.
 type Launch struct {
-	Args   []string
-	Env    map[string]string
-	Files  map[string]string
-	Copies map[string]string
-	Prompt PromptMode
-	Prefix []string
+	Args      []string
+	Env       map[string]string
+	Files     map[string]string
+	Copies    map[string]string
+	Prompt    PromptMode
+	PromptEnd string
+	Prefix    []string
+	Refusal   string
+}
+
+// LaunchInput is what one step asks of the launch of its CLI.
+// RunDir is the folder of the run: a path in Launch.Files is relative to it, and the arguments or the variables of the launch can name a file in it.
+// Write lists the files that the file tools of the run may read and write, each by its exact path (Spec.Write): the launch opens each one, and in a sandbox to the shell too.
+// OpenCode has no write tool in a run that may not edit, so there the shell writes the file, and the launch says so in PromptEnd.
+// Skills lists the folder of each skill that the run loads (Spec.Skills): the launch copies each one into the run folder and loads it, if the CLI has a way to load it.
+// Edits is true for a run that may edit the files of the work folder with the file tools. The runner sets it from Spec.NoEdits.
+// Subagents is true for a run that may start subagents (Spec.Subagents). For any other run the launch takes the subagent tools of the CLI away, or refuses.
+type LaunchInput struct {
+	RunDir    string
+	Write     []string
+	Skills    []string
+	Edits     bool
+	Subagents bool
 }
 
 // Tokens counts the tokens of a run. Input holds every input token, the cached ones included; Output holds every output token, the reasoning ones included.
@@ -228,6 +251,7 @@ type Denial struct {
 // Context is the tokens in the context window after the turn that the line closes: the input tokens plus the cache read and cache creation tokens of that turn.
 // It is 0 when the line reports none, and for a CLI that cannot report it; the context limit of a step then never fires. A line of a sub-agent reports none.
 // Said is the message texts and the tool calls of an assistant line, for the stream that a reader follows. A tool call reads "<tool>: <target>".
+// Told lists the ids of the messages from the standard input (Input) that the line says are in the session.
 type Seen struct {
 	Cost      float64
 	Spent     float64
@@ -249,6 +273,7 @@ type Seen struct {
 	Limit     *Limit
 	Denied    string
 	Said      []Said
+	Told      []string
 }
 
 // Said is one thing the agent said on an output line: the text of a message, or a tool call with its target. A line lists them in the order of the message.
@@ -268,14 +293,11 @@ type Adapter interface {
 	// ReadUsage returns the usage of one runner of this agent, or a reading that says the agent cannot report it.
 	ReadUsage(ctx context.Context, runner model.Runner) model.Reading
 	// Plain returns the launch of a run with no sandbox.
-	// write lists the files that the file tools of the run may read and write, each by its exact path (Spec.Write): the launch opens each one.
-	// skills lists the folder of each skill that the run loads (Spec.Skills): the launch copies each one into the run folder and loads it as a plugin, if the CLI has such a plugin.
-	// The launch adds nothing for write and skills when they are empty. It can still carry the settings that keep the commits of the run free of an attribution trailer.
-	// runDir is the folder of the run: a path in Files is relative to it, and Args or Env can name a file in it.
-	Plain(runDir string, write, skills []string) Launch
+	// The launch adds nothing for a file or a skill when in lists none. It can still carry the settings that keep the commits of the run free of an attribution trailer.
+	Plain(in LaunchInput) Launch
 	// Sandbox returns the launch that confines the shell of one run to the plan, and nothing else the CLI reads can widen it: no settings file and no MCP server.
-	// Only a profile with Sandbox true is asked. write and skills are the same lists as for Plain, and the shell may write the files of write too.
-	Sandbox(plan SandboxPlan, runDir string, write, skills []string) Launch
+	// Only a profile with Sandbox true is asked. in is the same as for Plain.
+	Sandbox(plan SandboxPlan, in LaunchInput) Launch
 	// Line reads one line of the output of the CLI. It returns the session id and the message text that the line holds, or empty strings.
 	Line(line string) (session, text string)
 	// Calls reads one line of the output of the CLI and returns what it holds. More than one reader asks for the same line (the runner for the turn cap and

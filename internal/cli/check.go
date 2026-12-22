@@ -56,12 +56,12 @@ func (f GateRefusal) reason(project config.Project, program bool) string {
 	return ""
 }
 
-func newCheckCommand(ctx context.Context, env map[string]string, modules []step.Module, adapters func(context.Context, model.Project) error, registry config.Adapters, refusal GateRefusal, gateList ci.Reader) *cobra.Command {
+func newCheckCommand(ctx context.Context, env map[string]string, modules []step.Module, adapters func(context.Context, model.Project) error, runnerSkills RunnerSkills, registry config.Adapters, refusal GateRefusal, gateList ci.Reader) *cobra.Command {
 	check := &cobra.Command{
 		Use:   "check",
 		Short: "Check files and settings before a round uses them",
 	}
-	check.AddCommand(newCheckConfigCommand(ctx, env, adapters, registry, refusal), newCheckWorkflowCommand(ctx, env, modules, registry, refusal))
+	check.AddCommand(newCheckConfigCommand(ctx, env, adapters, registry, refusal), newCheckWorkflowCommand(ctx, env, modules, runnerSkills, registry, refusal))
 
 	if gateList != nil {
 		check.AddCommand(newCheckGateListCommand(gateList))
@@ -103,7 +103,12 @@ const checkWorkflowLong = "Check that a workflow file and the files it loads par
 	"With --" + dryRunPassFlag + " <n>, the dry run walks pass n of a round instead, over a pass that carries no state. The item must be round/<base>, or stream/<name>/<base> in a project with streams, and n must be 0 or more. " +
 	"A pass above 0 of a round whose workflow never calls next_pass walks one run, with no chain state. " +
 	"With --" + projectFlag + ", the dry run reads the vars and the max_spawn_depth of the project, and the runners of the config: " +
-	"a step on a runner whose agent has no skill-load line is refused, as in a real run."
+	"a step on a runner whose agent has no skill-load line is refused, as in a real run. " +
+	"The dry run also lists the skills that the prompts declare, and checks that the config folder of each runner holds each one, as a step of that runner does at its start. " +
+	"A runner that lacks a skill gets one line that starts with runner <name>: and the run exits 1."
+
+// RunnerSkills says why a runner cannot start a step that declares the skills, one line for each skill that its config folder lacks. It returns "" when the runner holds each skill.
+type RunnerSkills func(runner model.Runner, names []string) string
 
 // runCheckedWorkflow refuses the calls that the named project cannot make, then checks the file and runs it as runDryWorkflow does.
 func runCheckedWorkflow(ctx context.Context, cmd *cobra.Command, env map[string]string, named projectCheck, args []string, item string, dry dryFlags) error {
@@ -118,7 +123,7 @@ func runCheckedWorkflow(ctx context.Context, cmd *cobra.Command, env map[string]
 		return err
 	}
 
-	return runDryWorkflow(ctx, cmd, env, named.modules, named.checker, file, item, dry, found.Project)
+	return runDryWorkflow(ctx, cmd, env, named.modules, named.checker, file, item, dry, found)
 }
 
 // admissionText lists the admission keys of the host block of the project. A project with a block per cluster lists the keys of each cluster
@@ -160,13 +165,13 @@ type dryFlags struct {
 
 // runDryWorkflow checks the file, and with the run flag set it then runs the file over fakes and prints the steps. With a fixture file, the file scripts the agent calls and the gate calls.
 // The facts of the run hold the vars and the max_spawn_depth of the named project. They are static config, so the dry run reads them.
-func runDryWorkflow(ctx context.Context, cmd *cobra.Command, env map[string]string, modules []step.Module, checker workflow.Checker, file, item string, dry dryFlags, project model.Project) error {
+func runDryWorkflow(ctx context.Context, cmd *cobra.Command, env map[string]string, modules []step.Module, checker workflow.Checker, file, item string, dry dryFlags, project checkedProject) error {
 	if err := runCheckWorkflow(cmd.ErrOrStderr(), checker, file); err != nil {
 		return err
 	}
 
 	if !dry.run {
-		printAdmissionNote(cmd.ErrOrStderr(), project)
+		printAdmissionNote(cmd.ErrOrStderr(), project.Project)
 
 		return refuseFlagsWithoutDryRun(cmd.ErrOrStderr(), dry)
 	}
@@ -175,7 +180,7 @@ func runDryWorkflow(ctx context.Context, cmd *cobra.Command, env map[string]stri
 }
 
 // walkDryItem refuses an item that is no item id and a pass that the item cannot have, then runs the file over fakes and prints the steps.
-func walkDryItem(ctx context.Context, cmd *cobra.Command, env map[string]string, modules []step.Module, file, item string, dry dryFlags, project model.Project) error {
+func walkDryItem(ctx context.Context, cmd *cobra.Command, env map[string]string, modules []step.Module, file, item string, dry dryFlags, project checkedProject) error {
 	if err := itemID(item); err != nil {
 		return err
 	}
@@ -193,8 +198,8 @@ func walkDryItem(ctx context.Context, cmd *cobra.Command, env map[string]string,
 }
 
 // dryOptions turns the flags and the project of a dry run into its options. A fixture file that cannot be loaded prints its error and exits 2.
-func dryOptions(stderr io.Writer, dry dryFlags, project model.Project) ([]flow.DryOption, error) {
-	options := []flow.DryOption{flow.WithPass(dry.pass), flow.WithVars(project.Vars), flow.WithSpawnDepth(project.MaxSpawnDepth), flow.WithRunnerSkillLoads(project.RunnerSkillLoads), flow.WithSandbox(project.RunSandboxMode()), flow.WithHostAdmission(admissionText(project))}
+func dryOptions(stderr io.Writer, dry dryFlags, project checkedProject) ([]flow.DryOption, error) {
+	options := []flow.DryOption{flow.WithPass(dry.pass), flow.WithVars(project.Vars), flow.WithSpawnDepth(project.MaxSpawnDepth), flow.WithRunnerSkillLoads(project.RunnerSkillLoads), flow.WithSandbox(project.RunSandboxMode()), flow.WithHostAdmission(admissionText(project.Project)), flow.WithSkillCheck(project.skills)}
 	if dry.fixture == "" {
 		return options, nil
 	}
@@ -253,12 +258,12 @@ func dryExit(err error) error {
 	}
 }
 
-func newCheckWorkflowCommand(ctx context.Context, env map[string]string, modules []step.Module, registry config.Adapters, refusal GateRefusal) *cobra.Command {
+func newCheckWorkflowCommand(ctx context.Context, env map[string]string, modules []step.Module, runnerSkills RunnerSkills, registry config.Adapters, refusal GateRefusal) *cobra.Command {
 	var dry dryFlags
 
 	var item string
 
-	named := projectCheck{refusal: refusal, registry: registry, modules: modules}
+	named := projectCheck{refusal: refusal, registry: registry, modules: modules, runnerSkills: runnerSkills}
 
 	command := &cobra.Command{
 		Use:   "workflow [file]",
@@ -287,23 +292,25 @@ type projectCheck struct {
 	folder   string
 	refusal  GateRefusal
 	registry config.Adapters
+	// runnerSkills judges the skills of a runner. A nil value skips the check of the skills.
+	runnerSkills RunnerSkills
 	// modules are the step modules of the binary, and checker checks the file against their builtins. The command builds the checker when it runs.
 	modules []step.Module
 	checker workflow.Checker
 }
 
-// find loads the config folder and returns the named project. An unreadable config or an unknown name prints its problems and exits with code 2.
-func (p projectCheck) find(stderr io.Writer, env map[string]string) (config.Project, error) {
+// find loads the config folder and returns the named project and the runners of the config. An unreadable config or an unknown name prints its problems and exits with code 2.
+func (p projectCheck) find(stderr io.Writer, env map[string]string) (config.Project, []model.Runner, error) {
 	dir, err := config.FolderPath(env, p.folder)
 	if err != nil {
-		return config.Project{}, err
+		return config.Project{}, nil, err
 	}
 
 	cfg, problems := loadTempChecked(dir, env, p.registry)
 	if found, ok := cfg.Projects[p.project]; len(problems) == 0 && ok {
 		found.RunnerSkillLoads = p.runnerSkillLoads(cfg.Runners)
 
-		return found, nil
+		return found, cfg.Runners, nil
 	}
 
 	if len(problems) == 0 {
@@ -312,7 +319,7 @@ func (p projectCheck) find(stderr io.Writer, env map[string]string) (config.Proj
 
 	printLines(stderr, problems)
 
-	return config.Project{}, &ExitError{Code: exitProblems}
+	return config.Project{}, nil, &ExitError{Code: exitProblems}
 }
 
 // runnerSkillLoads says for each runner of the config whether its agent CLI has a line that loads a skill before the first turn, as the facts of a real run say.
@@ -329,7 +336,7 @@ func (p projectCheck) runnerSkillLoads(runners []model.Runner) map[string]bool {
 
 // fileOf returns the workflow file that the arguments name, or the default file. It first refuses the calls that the named project cannot make.
 // It also returns the named project, which is empty when no project is named.
-func (p projectCheck) fileOf(stderr io.Writer, env map[string]string, args []string) (string, config.Project, error) {
+func (p projectCheck) fileOf(stderr io.Writer, env map[string]string, args []string) (string, checkedProject, error) {
 	file := defaultWorkflowFile
 	if len(args) > 0 {
 		file = args[0]
@@ -340,19 +347,48 @@ func (p projectCheck) fileOf(stderr io.Writer, env map[string]string, args []str
 	return file, found, err
 }
 
+// checkedProject is the named project of a check, and the check of the skills that a dry run declares. The check is nil when no project is named or the build has no skill reader.
+type checkedProject struct {
+	model.Project
+
+	skills func(skills []string) string
+}
+
+// skillCheck returns the check of the declared skills of a dry run against each runner of the config. Each runner gives its own lines, in the order of the config.
+// It is nil when the build gives no skill reader, as the adapters check is.
+func (p projectCheck) skillCheck(runners []model.Runner) func([]string) string {
+	if p.runnerSkills == nil {
+		return nil
+	}
+
+	return func(skills []string) string {
+		var lines []string
+
+		for _, runner := range runners {
+			if text := p.runnerSkills(runner, skills); text != "" {
+				lines = append(lines, text)
+			}
+		}
+
+		return strings.Join(lines, "\n")
+	}
+}
+
 // run refuses each call of a builtin that needs a repository when the named project has none. It does nothing when no project is named.
 // It returns the named project.
-func (p projectCheck) run(stderr io.Writer, env map[string]string, file string) (config.Project, error) {
+func (p projectCheck) run(stderr io.Writer, env map[string]string, file string) (checkedProject, error) {
 	if p.project == "" {
-		return config.Project{}, nil
+		return checkedProject{}, nil
 	}
 
-	found, err := p.find(stderr, env)
+	project, runners, err := p.find(stderr, env)
 	if err != nil {
-		return config.Project{}, err
+		return checkedProject{}, err
 	}
 
-	calls := p.refusedCalls(found, file)
+	found := checkedProject{Project: project.Project, skills: p.skillCheck(runners)}
+
+	calls := append(p.refusedCalls(project, file), refusedSubagents(p.checker, p.registry, runners, file)...)
 	if len(calls) == 0 {
 		return found, nil
 	}
@@ -369,6 +405,15 @@ func refusedParentReads(checker workflow.Checker, registry config.Adapters, proj
 	}
 
 	return checker.CheckParentReads(file, project.Name, string(project.Tracker), registry.TrackersWithParents())
+}
+
+// refusedSubagents lists the agent calls that let a subagent edit files in a step with edits = False, on the runners of the config.
+func refusedSubagents(checker workflow.Checker, registry config.Adapters, runners []model.Runner, file string) []workflow.Diagnostic {
+	return checker.CheckSubagentEdits(file, func(name string) bool {
+		return slices.ContainsFunc(runners, func(runner model.Runner) bool {
+			return runner.Name == name && registry.Agents[runner.Agent].SubagentsEdit
+		})
+	})
 }
 
 // refusedCalls lists the calls that the named project cannot make: the git builtins of a project with no repository, a step with sandbox = None in a project with the sandbox on,

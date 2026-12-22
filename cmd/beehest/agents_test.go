@@ -167,13 +167,36 @@ func request() flow.AgentRequest {
 	}
 }
 
+func TestAgents_ALateTurnThatFailedLeavesTheFirstEndOfTheStepAndItsOwnCost(t *testing.T) {
+	t.Parallel()
+
+	for name, bad := range map[string]string{
+		"error": "failed=error_during_execution", "cap": "stop=turns", "limit": "limit=rate/five_hour\nfailed=error_during_execution",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newAgentFixture("session=s1\ntext=done\ncost=0.25\nresult=end\ntext=API error\n"+bad+"\ncost=0.5\n", agent.Result{Outcome: agent.OutcomeExited, KeptFirst: true})
+
+			got, err := f.agents.Run(t.Context(), request())
+
+			require.NoError(t, err, "the work of the step ended well before the message")
+			assert.Equal(t, agent.OutcomeExited, got.Outcome)
+			assert.Equal(t, "done", got.Text)
+			assert.InDelta(t, 0.5, got.Cost, 1e-9, "the turn for the message still costs")
+		})
+	}
+}
+
 func TestAgents_RunTheRunnerOfTheLoginInTheWorktreeAndReadTheSession(t *testing.T) {
 	t.Parallel()
 
 	f := newAgentFixture("noise\nsession=s1\ntext=first\r\nsession=s2\ntext=last\n", agent.Result{Outcome: agent.OutcomeExited})
 	started := 0
 	req := request()
-	req.Started = func(int) { started++ }
+	req.Started = func(int, string) { started++ }
+	replaced := 0
+	req.Replaced = func(pid int) { replaced = pid }
 
 	got, err := f.agents.Run(t.Context(), req)
 
@@ -191,8 +214,11 @@ func TestAgents_RunTheRunnerOfTheLoginInTheWorktreeAndReadTheSession(t *testing.
 	assert.Equal(t, model.Runner{Name: "main", Agent: model.Agent("fake"), ConfigDir: "/login"}, f.spec.Runner)
 	assert.Equal(t, model.Agent("fake"), f.kind, "the adapter is the one the runner names")
 
-	f.spec.OnStart(1)
+	f.spec.OnStart(1, "")
 	assert.Equal(t, 1, started)
+
+	f.spec.OnReplaced(7)
+	assert.Equal(t, 7, replaced)
 }
 
 func TestAgents_TheCapsOfTheConfigGoToTheSpecOfEveryRun(t *testing.T) {
@@ -913,6 +939,16 @@ func TestAgents_TheSpecOfAStepCarriesItsEditsSwitch(t *testing.T) {
 		spec := agents{}.specOf(flow.AgentRequest{NoEdits: noEdits}, model.Runner{}, "", nil, nil, nil, nil)
 
 		assert.Equal(t, noEdits, spec.NoEdits, "a step with edits = False starts without the edit mode")
+	}
+}
+
+func TestAgents_TheSpecOfAStepCarriesItsSubagentsSwitch(t *testing.T) {
+	t.Parallel()
+
+	for _, may := range []bool{false, true} {
+		spec := agents{}.specOf(flow.AgentRequest{Subagents: may}, model.Runner{}, "", nil, nil, nil, nil)
+
+		assert.Equal(t, may, spec.Subagents)
 	}
 }
 

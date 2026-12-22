@@ -10,8 +10,9 @@ An `agent` step starts one AI coding CLI through an adapter, feeds it the prompt
 
 - `agent` holds the runner and the `Adapter` contract.
 - An adapter supplies the profile of one CLI (binary, fixed arguments, login variables) and reads its output stream.
+- The profile also says how the CLI takes a message while it runs, if it can. Only Claude Code does (see [Talk to a running agent](durable-loop.md#talk-to-a-running-agent)).
 - `agent/claude`, `agent/codex`, `agent/gemini` and `agent/opencode` are the adapters. Each other agent is its own package. OpenCode and Gemini have no sandbox form for the plan, so the runner starts the whole process under the enforcer of the project.- `cmd/beehest` holds the table that maps an agent name to the constructor of its adapter. It puts the adapter in the `Spec` of each run. A run with no adapter does not start.
-- `agent/agenttest` is the conformance suite. It starts a fake CLI and checks the profile, the arguments and the call reader of an adapter. Every new adapter calls it from its tests.
+- `agent/agenttest` is the conformance suite. It starts a fake CLI and checks the profile, the arguments and the call reader of an adapter. For an adapter with a server of its own, it also checks each call of the server. Every new adapter calls it from its tests.
 
 ### Time limits of a step
 
@@ -23,14 +24,52 @@ The keys `timeout` and `idle_timeout` of the `agent` call take a duration text, 
 - A run that a limit ends has the outcome `timed-out` or `idle`. The step fails with an error that names the outcome and the item, and the item stops.
 - The key `timeout_as_stop = True` of the `agent` call changes that for one call. A run that a limit ends is then a result with the output `stop` `timeout`, and the step does not fail. The default is false, so a call that does not ask gets the error.
 
+### Subagents of a step
+
+An agent step starts no subagent. The key `subagents = True` of the `agent` call changes that for one step. The default is false, and it holds for each workflow, also for one that was written before the key existed. A child run, a resumed step and a replacement step use the value of their own call.
+
+The switch is a setting of the agent CLI, so each adapter has its own:
+
+- **Claude Code.** `--disallowedTools` removes `Agent`, `Task` and `Workflow`. `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS=1` turns off the skills that ship with Claude Code, because `/code-review` starts a subagent even with those tools removed. A prompt that starts with `/code-review` then reaches the model as plain text. A skill with `context: fork` in its frontmatter runs in a subagent by itself, so a step that loads one does not start. The note names the skill and the key.
+- **Codex.** `-c agents.enabled=false -c features.multi_agent_v2=false` turns both subagent features off. These arguments win over the `config.toml` of the login.
+- **Gemini.** A system settings file in the run folder turns the agents off and excludes the tool `invoke_agent`. `GEMINI_CLI_SYSTEM_SETTINGS_PATH` names the file, and it wins over the settings of the user and of the project. If the machine has its own system settings file with the same two settings, the file of the run is a copy of it, so the policy of the machine stays. If the file of the machine does not hold them, the step does not start, and the note gives the lines to add.
+- **OpenCode.** The config of the run denies the permissions `task` and `subagent`, at the top level and for the agent `build`. The limit that stays: a config that sets `default_agent` to another agent, and allows `task` for that agent, opens the subagents again in a step with no sandbox. OpenCode 2.5.1 also keeps its automation tools, which can send a prompt at a later time: the denial does not take them away.
+
+The switches for Codex and Gemini come from the source of these CLIs. No run of the real CLI proves them (#1790).
+
+A shell command of a step can still start another agent CLI. The switch covers the tools of the agent only.
+
+Some caps do not see the work of a subagent, so a step with `subagents = True` can pass them:
+
+| Agent | Caps that miss the work of a subagent |
+|---|---|
+| Claude Code | the context cap |
+| OpenCode | the turn cap and the cost cap |
+| Codex | not tested |
+| Gemini | not tested |
+
+`beehest check workflow` prints a note for each such step. The token count of a Claude Code step is the sum over all models and all turns of its run, with the subagents. A run has more than one turn when [a message of a person](durable-loop.md#talk-to-a-running-agent) arrives as a turn ends.
+
+#### Subagents of a step with no edits
+
+A step with `edits = False` and `subagents = True` starts on Codex and Gemini only. There a subagent works under the same denial as the step: Codex copies the read-only sandbox of the step to the subagent, and Gemini applies its plan mode to the whole run. This comes from their source too, and no run of the real CLI proves it (#1790).
+
+On Claude Code and OpenCode the step does not start, because a subagent takes its permission to edit from its own config. An agent of the project with `permissionMode: acceptEdits` edited a file in a run of Claude Code 2.1.355 that had no permission to edit. `beehest run` and `beehest check workflow --project` refuse such a call before any step runs, if the call names its runner as a text.
+
 ### The OpenCode adapter and its limits
 
-The adapter starts `opencode run --format json` and reads its event stream. The prompt goes on stdin; no message argument follows `run`. The adapter never passes `--auto`, so a file tool that reaches outside the work folder stays refused, except the folder of the output file of the step: the launch allows it in the config of the run (`OPENCODE_CONFIG_CONTENT`, `external_directory`).
+The adapter starts `opencode run --format json` and reads its event stream. The prompt goes on stdin; no message argument follows `run`. The adapter never passes `--auto`, so a file tool that reaches outside the work folder stays refused, except the folder of the output file of the step: the launch allows it in the config of the run (`OPENCODE_CONFIG_CONTENT`, `external_directory`). OpenCode 2.x does not read the variable `OPENCODE_PERMISSION`.
+
+A step with `edits = False` gets the permissions `edit`, `task` and `subagent` as `deny` in the same config, at the top level and for the agent `build`. The subagents are off because a subagent has the permission of its own config, which can allow the edits. The config also sets `default_agent` to `build`, so such a step does not run another default agent that the project names. The denial removes the edit tools of OpenCode. It does not stop the shell, an MCP tool or a custom tool of the project from writing a file.
+
+The denial takes the write tool away too, so the shell writes the output file of such a step. The launch adds the exact shell command to the end of the prompt, with the path of the file and `{}` in the place of the JSON. The recorded prompt does not hold this text. The config does not allow the edit tool for the output file alone: in OpenCode 1.19.5 such a rule does not open that file, and a pattern in the config of the project then opens other files.
+
+One limit stays for OpenCode 1.x in a step with no sandbox. If the config of the project gives the agent `build` a permission `edit` and, after it, the permission `"*": "allow"`, the edits are open again. OpenCode 2.x keeps the denial.
 
 A step author must know these limits:
 
 - **Supported versions.** The adapter supports OpenCode from 1.19.5 up to but not including 3.0.0. The tests hold a recording of 1.19.5 and one of 2.2.5. The runner reads `opencode --version` before every run. In a step with a sandbox, the version call runs under the enforcer of the step, with no network. A version outside the range, or one that it cannot read, stops the step before it starts, and the note names the range.
-- **OpenCode 2.x runs with a private server.** From 2.0.0 the runner picks a free port P on 127.0.0.1, starts `opencode serve --port P --hostname 127.0.0.1` itself, waits until the server prints its listen line (`server listening on http://127.0.0.1:P`) on its stdout, and runs the step with `--server http://127.0.0.1:P`. The server stops with the step. Without a server of its own, OpenCode 2.x sends the run to a shared background service, and a service that another process holds on its port makes the run fail. In a step with a sandbox, the server runs under the enforcer of the step, and the plan opens bind and connect on port P only (see [sandbox.md](sandbox.md#opencode-and-its-own-server)). A server that exits before it listens ends the step with its exit code, and the note carries its error line. The 2.x line names the shell tool `shell`.
+- **OpenCode 2.x runs with a private server.** From 2.0.0 the runner picks a free port P on 127.0.0.1, starts `opencode serve --port P --hostname 127.0.0.1` itself, waits until the server prints its listen line (`server listening on http://127.0.0.1:P`) on its stdout, and runs the step with `--server http://127.0.0.1:P`. The server stops with the step. Without a server of its own, OpenCode 2.x sends the run to a shared background service, and a service that another process holds on its port makes the run fail. In a step with a sandbox, the server runs under the enforcer of the step, and the plan opens bind and connect on port P only (see [sandbox.md](sandbox.md#opencode-and-its-own-server)). A server that exits before it listens ends the step with its exit code, and the note carries its error line. If that code is 0, the step reads as not started, and the note says why. A server whose port another program took starts again on a new port, on three ports in all. The 2.x line names the shell tool `shell`.
 - **A resumed OpenCode 2.x step names its earlier session.** A step with `resume =` runs with `--server <url> --session <id>`. On 2.2.5, `opencode session list --standalone` and `opencode session export <id> --standalone` returned a session that an earlier run had stored, so the private server reads the stored sessions. No resumed model run was made, so it is not proven that a resumed step sees the earlier messages. The help text of 2.2.5 says that `--session` creates the session when it does not exist, so a wrong id starts a new session with no error.
 - **No skill proof.** OpenCode reports no skill calls, so the result field `skills` of its steps is an empty list. The fact `runners.<name>.loads_skills` of `facts()` is false for such a runner, because OpenCode has no skill-load line. A step with the `skill` keyword does not start on it.
 - **A confined step reads one config file of the runner.** The run copies `opencode/opencode.json` from the `config_dir` of the runner, when the file exists, into its own login folder, and OpenCode reads it as its global config. A provider block in it, such as a local model server, works inside the sandbox. The run reads no other file of `~/.config`, and the config of the project stays closed. `opencode/auth.json` is copied the same way, and a runner with no login (a local model) starts without it.
@@ -50,6 +89,7 @@ A step author must know these limits:
 
 - **Supported versions.** The adapter supports Codex from 0.173.0 up to but not including 0.174.0. The runner reads `codex --version` before every run, and a version outside the range does not start.
 - **The native sandbox always applies.** A step that edits runs with `--sandbox workspace-write`, and a step with `edits = False` runs with `--sandbox read-only`. The sandbox plan of beehest has no form in the Codex sandbox, so a step with a sandbox does not start. Set `sandbox = "off"` in the project to run it.
+- **A step with `edits = False` cannot write an output file.** The read-only sandbox of Codex ignores the folder that `--add-dir` names, so a step that also declares `outputs` ends with no output file. This comes from the source of Codex 0.173.0, and no run of the real CLI proves it.
 - **The sandbox needs bubblewrap on Linux.** Codex needs an unprivileged user and network namespace. On a host with `kernel.apparmor_restrict_unprivileged_userns=1` (Ubuntu 24.04 and later), every shell command of the step exits with code 1 and the message `bwrap: loopback: Failed RTM_NEWADDR`. Set that kernel setting to 0, or add an AppArmor profile for bubblewrap.
 - **A call that the sandbox denies has no record.** The output stream holds an item for a call only when the call starts. The turn cap counts started calls, and the field `refused` of the record stays empty. The model gets the reason of the refusal.
 - **Tokens, no dollars.** Codex reports the tokens of the whole thread, not of one run. A step that starts a new thread counts only that thread. A step that resumes a thread counts the tokens of that run only. When the run starts, beehest reads the last `token_count` total of the rollout file of the thread, and the run counts its total less that one. This holds for a step with the `resume` keyword and for a step that resumes after a lost run, also after an engine restart. A rollout file that is missing, or that holds no total, gives a start of 0, so the run counts what Codex reports. A provider limit never stops a Codex run, because the adapter reports none. A cost cap refuses the run.
@@ -66,6 +106,7 @@ A step author must know these limits:
 
 - **The `config_dir` of a runner is the folder that holds `.gemini`.** beehest sets `GEMINI_CLI_HOME` to it. A runner with no `config_dir` uses the home folder, so the login is in `~/.gemini`. A runner with `config_dir = "~/gemini-work"` has its login in `~/gemini-work/.gemini`.
 - **The enforcer is the sandbox.** A step that edits runs with `--approval-mode yolo`, and a step with `edits = False` runs with `--approval-mode plan`. The sandbox plan of beehest has no form in the Gemini sandbox, which is a container on Linux. A step with a sandbox runs the whole CLI under the enforcer of the project: Landlock on Linux and Seatbelt on macOS. The enforcer closes writes outside the plan, the login folder of the runner, the credential folders of the owner, and the docker socket. Two gaps are open for a Gemini step. It can read a `.env` file in its work folder (#1408), and it can write a hook in the `.git/hooks` folder of its work folder (#1477). The Landlock network limits are as `landlock_linux.go` documents: UDP is not limited, and TCP is limited by port only, so a connect to another address on the port of the proxy goes through. The version call (`gemini --version`) runs before each sandboxed step, under the enforcer of the step, with no network. The launch sets `GEMINI_SANDBOX=false`, so a setting of the checkout cannot start the container inside the enforcer.
+- **A step with `edits = False` cannot write an output file.** The plan mode of Gemini refuses the shell, and its file tools write only Markdown files in the plans folder of Gemini. A step that also declares `outputs` ends with no output file. This comes from the source of Gemini 0.72.0, and no run of the real CLI proves it.
 - **A confined step has its own login folder.** The engine copies `.gemini/oauth_creds.json` and `.gemini/google_accounts.json` from the `config_dir` of the runner into a folder of the run. The settings file of the operator is not copied, and the folder of the runner is closed to the step. The session store lives for the step only, so a later confined step cannot resume it. A step that resumes a Gemini session runs with `sandbox = "off"`, or starts again with the note.
 - **Tokens, no dollars.** Gemini reports the tokens of the process on its result line and no cost, so a cost cap refuses the run. A step that resumes a session counts the tokens of that run only.
 - **The final text is the last whole message.** Gemini sends a message in chunks. The adapter joins the chunks, and a tool call starts a new message.
@@ -79,6 +120,8 @@ The launch of an adapter says how the prompt reaches the CLI. The default is std
 
 - `argument` puts the prompt in one argument, the last one, after every other argument. It shows in the process list of the machine. The argument limit of the operating system bounds it: a prompt over the limit fails to start, so use `file` for a long prompt. A flag that names the prompt goes last in the arguments of the launch.
 - `file` writes the prompt to `beehest-prompt.txt` in the run folder and puts the path in the last argument. The file has mode 0600, the folder has mode 0700, and the runner removes the folder when the run ends.
+
+The launch can also set an end of the prompt: text that the runner puts after the prompt of the step, in each of the three ways.
 
 The launch can also set a prefix: a list of words that the runner puts before the CLI. The first word is a program found on PATH, and each other word is one argument. No shell reads the command line. With a prefix, the runner does not look up the CLI on PATH: the program of the prefix finds it by name. The probe of the version of the CLI runs the prefix, then the CLI, then `--version`. In a step with a sandbox, the probe runs under the enforcer of the step. A run with no prefix looks up the CLI on PATH as before.
 
@@ -94,7 +137,7 @@ The `TRACEPARENT` names the run and the step. The trace id is the first 16 bytes
 
 No other variable of the caller reaches it. `SSH_AUTH_SOCK` is not on the list, for any step, sandboxed or not, and the usage reader and the `command` step use the same list. If the login folder is missing, the run does not start, because the CLI would create an empty profile there.
 
-The CLI runs in its own process group through `proc`. A total timeout, an idle timeout or a cancel of the context kills the group. Each write on stdout or stderr resets the idle timeout. When the CLI exits, the group is killed again, so no child outlives the step. On Linux, with `agents.reap_leftovers` true, the CLI also runs in a systemd user scope, outside the sandbox enforcer, and the scope stops when the CLI exits, so a child that called `setsid` dies too. If the scope cannot start, the run does not start, and the note names the fix: `loginctl enable-linger`, or `agents.reap_leftovers = False`. A scope that does not stop adds a note to the result and does not change the outcome. With the setting false, only the process group dies.
+The CLI runs in its own process group through `proc`. A total timeout, an idle timeout or a cancel of the context kills the group. Each write on stdout or stderr resets the idle timeout. When the CLI exits, the group is killed again, so no child outlives the step. On Linux, with `agents.reap_leftovers` true, the CLI also runs in a systemd user scope, outside the sandbox enforcer, and the scope stops when the CLI exits, so a child that called `setsid` dies too. A server that the run starts for the CLI has a process group and a scope of its own, and both end with the run. If the scope cannot start, the run does not start, and the note names the fix: `loginctl enable-linger`, or `agents.reap_leftovers = False`. A scope that does not stop adds a note to the result and does not change the outcome. With the setting false, only the process group dies.
 
 Stdout is the transcript. A line writer redacts each line before it reaches the log: the token value, the redactor of the engine and anything shaped like an `sk-ant-` key. The redactor of the engine holds the values of the environment variables whose name marks a secret, as the [durable loop](durable-loop.md) describes. A value shorter than 8 bytes is not redacted. A line longer than 16 MiB is dropped, so a secret is never split across two writes. Stderr keeps a redacted tail of 4 KiB for the result.
 

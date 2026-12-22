@@ -330,12 +330,15 @@ func agentParams() []Param {
 		ruled("allow_paths", KindList, allowRule), ruled("output_tries", KindInt, triesRule),
 		opt("edits", KindBool), opt(LabelKeyword, KindText), ruled("timeout", KindText, durationRule("timeout")),
 		ruled("idle_timeout", KindText, durationRule("idle_timeout")), opt("timeout_as_stop", KindBool), ruled(budgetKeyword, KindAny, budgetRule(budgetKeyword)), ruled("max_context_percent", KindInt, contextRule), opt(sandboxKeyword, KindAny), opt(nameKeyword, KindText),
-		ruled(dataKeyword, KindDict, dataRule), ruled("skill", KindText, skillRule),
+		ruled(dataKeyword, KindDict, dataRule), ruled("skill", KindText, skillRule), opt(subagentsKeyword, KindBool),
 	}
 }
 
 // LabelKeyword is the keyword of the agent builtin that names the call in the ledger and the status line. It is free text and never picks behavior.
 const LabelKeyword = "label"
+
+// subagentsKeyword is the keyword of the agent builtin that leaves the subagent tools of the agent CLI on.
+const subagentsKeyword = "subagents"
 
 // dataKeyword is the keyword of the agent builtin whose dict the engine writes to the data file that the prompt names as data_file.
 const dataKeyword = "data"
@@ -441,7 +444,7 @@ func swarmSignatures() map[string][]Param {
 		},
 		firstOfName: {opt("runs", KindAny), ruled(topicsKeyword, KindList, topicsRule), ruled(timeoutKeyword, KindText, deadlineRule(timeoutKeyword)), label},
 		cancelName:  {req("run", KindAny), label},
-		spawnName:   {{Name: ItemsKeyword, Kind: KindList, Required: true, Rule: wordsRule(ItemsKeyword)}, opt(entryKeyword, KindText), opt("base", KindText), label, ruled(retriesKeyword, KindInt, retriesRule), one(OnOpenKeyword, OnOpenModes())},
+		spawnName:   {{Name: ItemsKeyword, Kind: KindList, Required: true, Rule: wordsRule(ItemsKeyword)}, opt(entryKeyword, KindText), opt("base", KindText), label, ruled(retriesKeyword, KindInt, retriesRule), one(OnOpenKeyword, OnOpenModes()), opt(AgainKeyword, KindBool)},
 	}
 }
 
@@ -456,11 +459,13 @@ func mergeParams() []Param {
 	}
 }
 
-// handOffParams are the parameters of hand_off: the keywords of a list of merge that a hand-off reads.
+// handOffParams are the parameters of hand_off: the members, and the keywords of merge that the guards read.
 func handOffParams() []Param {
 	return []Param{
 		{Name: "prs", Kind: KindList, Required: true, Rule: prsRule, Members: true},
 		filled("base"), filled("repo"),
+		{Name: "own", Kind: KindDict, Required: true, Rule: ownRule, Why: "The guards read it before a pull request is marked ready. Add this line: own = {\"logins\": [\"your-login\"], \"emails\": [\"you@example.com\"]}."},
+		opt(holdKeyword, KindText), forbidText(),
 		{Name: nameKeyword, Kind: KindText, Required: true, Why: "The name makes the step names of the call unique, so use one for each call of the run."},
 	}
 }
@@ -519,6 +524,7 @@ func pushSignatures() map[string][]Param {
 	return map[string][]Param{
 		pushName:    {filled("branch"), filled("head"), opt("expect", KindText), label},
 		pushTagName: {filled("tag"), fullCommit("head"), label},
+		ciSweepName: {filled("branch"), {Name: "kind", Kind: KindText, Required: true, Values: CISweepKinds()}, opt("tip", KindText), opt("gate_green", KindBool), label},
 	}
 }
 

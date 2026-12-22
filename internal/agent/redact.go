@@ -164,6 +164,9 @@ func (w *redactWriter) emit(line string) error {
 
 // flush writes the last line when the stream ended without a newline.
 func (w *redactWriter) flush() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
 	rest := string(w.pending)
 	w.pending = nil
 

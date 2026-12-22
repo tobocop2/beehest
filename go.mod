@@ -6,11 +6,12 @@ toolchain go1.27.5
 
 require (
 	github.com/bmatcuk/doublestar/v4 v4.10.4
-	github.com/dbos-inc/dbos-transact-golang v1.10.0
+	github.com/dbos-inc/dbos-transact-golang v1.11.0
 	github.com/elazarl/goproxy v1.9.2
 	github.com/getkin/kin-openapi v0.149.0
 	github.com/gofrs/flock v0.13.1
 	github.com/google/renameio/v2 v2.0.2
+	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/landlock-lsm/go-landlock v0.11.0
 	github.com/mattn/go-isatty v0.0.24
@@ -33,7 +34,6 @@ require (
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/go-openapi/jsonpointer v0.22.5 // indirect
 	github.com/go-openapi/swag/jsonname v0.25.5 // indirect
-	github.com/google/uuid v1.6.0 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
 	github.com/jackc/pgerrcode v0.0.0-20250907135507-afb5586c32a6 // indirect
 	github.com/jackc/pgpassfile v1.0.0 // indirect
@@ -53,8 +53,6 @@ require (
 	modernc.org/memory v1.13.0 // indirect
 )
 
-// The fork is upstream v1.10.0 plus two changes that upstream lacks. Commit ced1a62 adds WithRewindKeepMessages, a rewind that keeps the
-// messages of the run, which beehest resume uses. Commit 25c0840 rounds the wake time of a durable sleep up to a whole millisecond
-// (dbos-inc/dbos-transact-golang#547), so a sleep never ends before the time asked. The tag v1.10.0-beehest.2 is v1.10.0-beehest.1 with the
-// commit that added WithCancelFailed reverted. Drop this line when a DBOS release has both.
-replace github.com/dbos-inc/dbos-transact-golang => github.com/tobocop2/dbos-transact-golang v1.10.0-beehest.2
+// The fork is upstream v1.11.0 plus one change that upstream lacks: WithRewindKeepMessages, a rewind that keeps the messages of the run,
+// which beehest resume uses. Drop this line when a DBOS release has it.
+replace github.com/dbos-inc/dbos-transact-golang => github.com/tobocop2/dbos-transact-golang v1.11.0-beehest.1

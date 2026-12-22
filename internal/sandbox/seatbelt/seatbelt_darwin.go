@@ -117,6 +117,8 @@ func (e Enforcer) Run(ctx context.Context, plan sandbox.Plan, proxyPort int, cmd
 		return 0, err
 	}
 
+	proc.NoteStarted(ctx, child, "")
+
 	return codeOf(child.Wait())
 }
 

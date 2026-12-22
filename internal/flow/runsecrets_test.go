@@ -155,7 +155,7 @@ func TestRunSecrets_TheRequestOfAnAgentPhaseCarriesTheRedactorOfTheEngine(t *tes
 	withRunSecrets(harness)
 	engine := harness.engine(t)
 
-	request := engine.agentRequest(t.Context(), &attempt{}, PhaseInput{}, "", nil, nil, nil)
+	request := engine.agentRequest(t.Context(), &attempt{}, PhaseInput{}, "", nil)
 
 	require.NotNil(t, request.Redact)
 	assert.Equal(t, "key [redacted]", request.Redact("key "+plantedAWS))

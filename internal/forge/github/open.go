@@ -68,7 +68,7 @@ type labelRow struct {
 
 // ensureLabel creates the label when the repository has none of that name. GitHub compares label names without case.
 func (f *Forge) ensureLabel(ctx context.Context, name string) error {
-	done := f.run.Run(ctx, []string{"label", "list", argRepo, f.repo, "--search", name, argJSON, "name", argLimit, strconv.Itoa(labelPage)})
+	done := f.run.Run(ctx, []string{"label", argList, argRepo, f.repo, "--search", name, argJSON, "name", argLimit, strconv.Itoa(labelPage)})
 	if done.ExitCode != 0 {
 		return refused(done, "cannot list the labels of %s", f.repo)
 	}

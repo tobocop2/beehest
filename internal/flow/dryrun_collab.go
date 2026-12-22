@@ -57,13 +57,20 @@ func (dryHosts) Ready(context.Context, string, string) (bool, error) { return tr
 
 func (dryHosts) CheckCredentials(context.Context, string) error { return nil }
 
-// dryMerger merges every pull request: the merge call of a dry run is done and reaches no forge. Its one line says so.
+// dryMerger merges every pull request and hands every one over: each call of a dry run is done and reaches no forge. Its one line says so.
 type dryMerger struct{}
 
-const dryMergeLine = "a dry run merges no pull request on the forge"
+const (
+	dryMergeLine = "a dry run merges no pull request on the forge"
+	dryReadyLine = "a dry run marks no pull request ready on the forge"
+)
 
 func (dryMerger) Merge(context.Context, string, string, string, MergeSettings) (merge.Result, error) {
 	return merge.Result{Stop: merge.Done, Lines: []string{dryMergeLine}}, nil
+}
+
+func (dryMerger) HandOver(context.Context, string, string, string, MergeSettings) (merge.Result, error) {
+	return merge.Result{Stop: merge.Done, Lines: []string{dryReadyLine}}, nil
 }
 
 func (dryMerger) Poll(context.Context, string, string, string, MergeSettings, bool) (merge.Result, error) {
@@ -113,7 +120,7 @@ func (b dryBatch) Pull(context.Context, string, string, string, string) (review.
 	return review.Standing{Number: dryPull, Head: b.head, Merged: true}, nil
 }
 
-func (b dryBatch) SetDraft(context.Context, string, string, string, bool) error { return nil }
+func (b dryBatch) Draft(context.Context, string, string, string) error { return nil }
 
 func (b dryBatch) Post(context.Context, string, string, string, []model.CommitStatus) (skipped string, err error) {
 	return "a dry run posts no status", nil

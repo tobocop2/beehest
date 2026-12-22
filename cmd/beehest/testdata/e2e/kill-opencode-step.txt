@@ -1,0 +1,41 @@
+# The engine dies by SIGKILL in the middle of an OpenCode 2.x step that runs outside the sandbox. The step and its server live on.
+# The next beehest run stops both by the record of the first one, and finishes the item.
+isolate
+# The engine reads the start time of a process from ps, which isolate does not offer. Without ps it records no process.
+env PATH=$PATH${:}/usr/bin${:}/bin
+
+fixture reap/readme.txt origin/readme.txt
+fixture reap/Makefile origin/Makefile
+fixture reap/gitignore origin/.gitignore
+exec git init -q -b main origin
+exec git -C origin add readme.txt Makefile .gitignore
+exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m start
+example local/project.star config/projects/local.star
+replace config/projects/local.star '~/work/your-repo' $WORK/origin
+replace config/projects/local.star 'sandbox = "on",' 'sandbox = "off",'
+fixture oldrun/runners.star config/runners.star
+fixture oldrun/provider.txt login/opencode/opencode.json
+fixture oldrun/opencode fake/opencode
+fixture oldrun/step.star flow/step.star
+subst config/runners.star fake/opencode
+chmod 755 fake/opencode
+cp body.txt fake/hang
+
+exec beehestreal item add local old-server --title 'Old server' --body-file body.txt
+! exec beehestreal run old-server local --workflow flow/step.star &
+waitsession ses_1
+# The server and the step.
+oldrun recorded 2
+kill -KILL
+wait
+oldrun live 1 1
+
+rm fake/hang
+exec beehestreal run old-server local --workflow flow/step.star
+stdout 'item old-server finished'
+oldrun gone
+
+-- body.txt --
+Do the work.
+-- flow/work.md --
+Do the work.

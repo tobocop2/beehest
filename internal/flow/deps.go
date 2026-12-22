@@ -18,7 +18,8 @@ import (
 var errEmptyLogin = errors.New("no agent login for this step: add a runner to runners.star and name it in the step with `runner`")
 
 // AgentRequest asks for one agent run. Prompt is the rendered prompt of the agent step.
-// Started receives the pid of the agent process, which leads its own process group, as soon as it runs.
+// Started receives the pid and the scope of each process that the run of the agent starts and keeps, as soon as it runs: each server of its CLI, then the agent.
+// Each one leads its own process group. The scope is empty for a process that runs in none.
 // Resume is the session to continue, empty for a fresh session. Model, Timeout and IdleTimeout are zero when the step sets none.
 type AgentRequest struct {
 	// Run is the id of the run that queued the step. Call is the name of the agent call, such as agent:fix#1. Both stay the same on a replay.
@@ -38,6 +39,8 @@ type AgentRequest struct {
 	MaxContextPercent int
 	// NoEdits starts the agent so that it cannot edit files. Shell commands stay allowed.
 	NoEdits bool
+	// Subagents leaves the subagent tools of the agent on. The agent of any other request starts with none.
+	Subagents bool
 	// Sandbox is the sandbox the shell of the step runs in, or nil for none.
 	Sandbox *model.Sandbox
 	// Skills are the skills that the prompt of the step declares, each by the name of its folder in the config folder of the runner. The agent gets these, with or without a sandbox.
@@ -49,9 +52,11 @@ type AgentRequest struct {
 	Shapes map[string]json.RawMessage
 	// DataFile is the file that holds the data of the call, which the engine wrote before the start. The sandbox reads this one path. It is empty for a call with no data.
 	DataFile string
-	Started  func(pid int)
-	// Scope is the name of the systemd user scope for the agent of this request. The engine records it with the process row when the agent starts, so the next start can stop a scope that a crash left.
-	// The engine leaves it empty when agents.reap_leftovers is off. The caller runs the agent in the scope when it is not empty.
+	Started  func(pid int, scope string)
+	// Replaced receives the pid of each server that Started got and that the run stopped because its port was in use.
+	Replaced func(pid int)
+	// Scope is the name of the systemd user scope for the agent of this request. The caller gives it back through Started, and the engine records it with the process row, so the next start can stop a scope that a crash left.
+	// The engine leaves it empty when agents.reap_leftovers is off. The caller runs the agent in the scope when it is not empty, and gives each server of the CLI a scope of its own.
 	Scope string
 	// Prepared, when set, is called after every preparation of the step that can change the item folder (the module fill) and just before the agent CLI starts.
 	// A run that does not start never calls it. The engine reads the start of the tracked files there, so a write of the preparation is not a change of the agent.
@@ -61,6 +66,8 @@ type AgentRequest struct {
 	Named func(session string)
 	// Said receives each message text and tool call of the agent at the output line that holds it, in order, while the run goes on. It may be nil.
 	Said func(agent.Said)
+	// Talk gives the agent the messages of the people who follow the run. The runner says through it which ones the agent got.
+	Talk *agent.Talk
 	// Redact is the redactor of the engine. The runner applies it to the output of the agent.
 	Redact func(string) string
 	// Lost is set for a start that follows an earlier run that named a session: a lost start, or a run that a provider limit stopped. It is nil for any other start.

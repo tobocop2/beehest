@@ -21,7 +21,7 @@ class AgentResult:
     commit_body = None
 
 
-def agent(prompt: str, model: str, runner: str = None, inputs: dict = None, outputs: list = None, pin: str = None, resume: str = None, allow_paths: list = None, output_tries: int = 1, edits: bool = True, label: str = None, timeout: str = None, idle_timeout: str = None, timeout_as_stop: bool = False, max_budget_usd=None, max_context_percent: int = None, sandbox=None, name: str = None, data: dict = None, skill: str = None) -> AgentResult:
+def agent(prompt: str, model: str, runner: str = None, inputs: dict = None, outputs: list = None, pin: str = None, resume: str = None, allow_paths: list = None, output_tries: int = 1, edits: bool = True, label: str = None, timeout: str = None, idle_timeout: str = None, timeout_as_stop: bool = False, max_budget_usd=None, max_context_percent: int = None, sandbox=None, name: str = None, data: dict = None, skill: str = None, subagents: bool = False) -> AgentResult:
     """Run one agent step and return its result: the outputs that the agent wrote, its session, the skills it called and the cost of the step.
 
     Args:
@@ -45,6 +45,7 @@ def agent(prompt: str, model: str, runner: str = None, inputs: dict = None, outp
         name: the suffix of the name of the step in the record.
         data: a dict that the engine writes to the data file that the prompt names.
         skill: the name of a skill folder that the agent CLI loads before the first turn.
+        subagents: true when the agent may start subagents. False takes the subagent tools of the agent CLI away.
     """
     pass
 
@@ -77,6 +78,27 @@ def cancel(run, name: str = None) -> CancelResult:
 
     Args:
         run: one run from the result of spawn, or one run that round_pass returned. A run that neither call returned in this run fails the call.
+        name: the suffix of the name of the step in the record.
+    """
+    pass
+
+
+class CiSweepResult:
+    """The fields of the result of ci_sweep."""
+
+    cancelled = None
+    rerun = None
+    error = None
+
+
+def ci_sweep(branch: str, kind: str, tip: str = None, gate_green: bool = None, name: str = None) -> CiSweepResult:
+    """Cancel or rerun the Actions runs of a branch for a project that sets vars.ci_once, and return two lists, the ids of the runs that it canceled and the ids of the runs that it reran, and error, the failed read or write of the forge that ended the call early or the empty text. A lane branch has each run that is queued or in progress canceled. An integration branch has the runs of other commits canceled, and the runs of the tip canceled until gate_green is true. When gate_green is true, the newest canceled run of each workflow at the tip is rerun once. Only a run that a push or a pull request of this repository started is touched. A run of the commit that the branch is at now is not canceled because tip is old. The trunk is refused for every kind. A repository with no active workflow is left as it is. A forge that has no runs ability gives an error of the step.
+
+    Args:
+        branch: the name of the branch whose Actions runs the call reads. It is not empty.
+        kind: the kind of the branch: "lane", "integration" or "trunk".
+        tip: the full 40-character commit id at the tip of the branch. An integration branch needs it.
+        gate_green: true when the host gate at the tip is green. It is false when left out.
         name: the suffix of the name of the step in the record.
     """
     pass
@@ -273,13 +295,16 @@ class HandOffResult:
     host_losses = None
 
 
-def hand_off(prs: list, base: str, repo: str, name: str) -> HandOffResult:
-    """Mark each pull request ready for the owner and watch it until each one is merged, closed, held back or moved. Return merged, rejected, deferred, tip, tree, gates, findings, note, unproven, moved, host_loss and host_losses. Only merged, rejected and moved hold data. It lands nothing itself.
+def hand_off(prs: list, base: str, repo: str, own: dict, hold: str = None, forbid_text: list = None, *, name: str) -> HandOffResult:
+    """Run the guards of merge on each pull request, mark it ready for the owner and watch it until each one is merged, closed, held back or moved. Return merged, rejected, deferred, tip, tree, gates, findings, note, unproven, moved, host_loss and host_losses. Only merged, rejected, deferred, note and moved hold data. It lands nothing itself.
 
     Args:
         prs: the pull requests to hand over, each as struct(item = ..., head = ..., closes = [...]). The list is not empty, and each member needs closes.
         base: the base branch of the pull requests.
         repo: the repository that holds the pull requests.
+        own: a dict with logins and emails that name the own identity of the run, as {"logins": [...], "emails": [...]}. A commit of a pull request of ours with another address is refused.
+        hold: the label that holds a pull request. A member with this label is refused.
+        forbid_text: the list of RE2 patterns that no line of the body or of a commit message may match.
         name: the name of the call. It makes the step names unique, so each call of a run needs its own.
     """
     pass
@@ -1221,7 +1246,7 @@ class SpawnResult:
     runs = None
 
 
-def spawn(items: list, entry: str = None, base: str = None, name: str = None, retries: int = None, on_open: str = None) -> SpawnResult:
+def spawn(items: list, entry: str = None, base: str = None, name: str = None, retries: int = None, on_open: str = None, again: bool = None) -> SpawnResult:
     """Start the items as runs of the same workflow file and return runs, a list of structs with item and run. Each run calls the entry function with its item.
 
     Args:
@@ -1231,6 +1256,7 @@ def spawn(items: list, entry: str = None, base: str = None, name: str = None, re
         name: the suffix of the name of the step in the record.
         retries: the number of times that gather or first_of starts a run again after it fails, from 0 to 10. A run that was canceled by hand is not started again. The call uses 0 when left out.
         on_open: what the call does with an item that has an open run. "join" fails the call. "replace" cancels the open run with its children and starts the next attempt. The call uses "join" when left out.
+        again: with true, an item whose last run succeeded starts its next attempt, and with false the call reuses that run and starts nothing. Use true for an item that a queue read as ready. The call uses false when left out.
     """
     pass
 

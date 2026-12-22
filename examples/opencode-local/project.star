@@ -6,7 +6,7 @@ project(
     tracker = "github",
     forge = "github",
     base_branch = "main",
-    sandbox = "off",  # the agent steps run with no sandbox and with the rights of your user. A confined OpenCode step can reach the provider of its runner now, but this example has not tried it
+    sandbox = "on",  # the agent steps and the gate run confined. A gate that downloads modules needs gate_network
     gate = "make check",
     test_report = "reports/*.xml",  # the JUnit XML files that the gate writes; a gate that exits 0 with no test fails. Ignore this folder in git: a report left untracked makes the tree unclean, and the gate refuses it
 )

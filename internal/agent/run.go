@@ -92,7 +92,8 @@ var (
 )
 
 // Spec describes one agent run. A zero Timeout or IdleTimeout means no limit of that kind.
-// OnStart, when set, receives the pid of the agent process as soon as it runs.
+// OnStart, when set, receives the pid and the scope of each process that the run starts and keeps, as soon as it runs: each server of the CLI, then the agent.
+// Each one leads a process group of its own. The scope is empty for a process that runs in none.
 // A non-empty Model or Resume adds the model flag or the resume flag of the profile; a profile without that flag refuses the run.
 // A nil Adapter means the agent of the runner has no adapter, and the run does not start.
 type Spec struct {
@@ -118,15 +119,20 @@ type Spec struct {
 	MaxContextPercent int
 	ContextWindow     int64
 	Log               io.Writer
-	OnStart           func(pid int)
+	OnStart           func(pid int, scope string)
+	// OnReplaced, when set, receives the pid of each server that OnStart got and that the run stopped because its port was in use.
+	// A server whose scope did not stop is not reported.
+	OnReplaced func(pid int)
 	// BeforeStart, when set, runs after every check that can refuse the run and just before the CLI starts. A refused run never calls it.
 	// The note it returns is added to the result of the run. Its time does not count against Timeout: the total limit starts again after it.
 	BeforeStart func(ctx context.Context) string
 	// Traceparent, when set, is the W3C TRACEPARENT that the CLI gets, with the OpenTelemetry export variables of Env (exportNames). No other trace or telemetry variable reaches the CLI.
 	Traceparent string
 	// NoEdits, when set, leaves out the arguments of the profile that let the CLI edit files (Profile.EditArgs) and adds the ones that turn editing off
-	// (Profile.NoEditArgs and Profile.NoEditEnv).
+	// (Profile.NoEditArgs). The launch gets it too, as LaunchInput.Edits.
 	NoEdits bool
+	// Subagents, when set, leaves the subagent tools of the CLI on. The launch takes them away from every other run (LaunchInput.Subagents).
+	Subagents bool
 	// Sandbox, when set, confines the shell of the run by the plan. The run does not start if the adapter has no sandbox, the system is Windows or the CLI is too old.
 	// The environment of the CLI then holds no proxy variable and no agent socket, and git reads no global or system config.
 	Sandbox *SandboxPlan
@@ -136,6 +142,8 @@ type Spec struct {
 	// Write lists the files outside the work folder that the file tools of the run may read and write, each by its exact path: the output file of the step.
 	// Every launch opens them, with or without a sandbox. In a sandbox the shell may write them too.
 	Write []string
+	// Talk, when set, gives the run the messages of the people who follow it. A nil Talk starts the CLI with the prompt alone.
+	Talk *Talk
 	// Skills lists the folder of each skill that the agent may load, and the name of the folder is the name of the skill. The adapter copies each one into the
 	// run folder, so a run with or without a sandbox loads these skills. A folder here holds no symbolic link: the engine refuses one.
 	Skills []string
@@ -156,6 +164,7 @@ type Spec struct {
 // The runner is the one reader of those dollars; the caller takes Streamed and does not read Seen.Spent itself.
 // Limit is the provider limit of a run that ended as OutcomeLimited, and nil for any other run. The caller fills it from the output lines, as Session.
 // Resumed is true for a run that resumed the session of a lost run. The caller that chose to resume sets it.
+// KeptFirst is true when the work of the run ended well and the turn for a later message did not: the first result line of the output is then the end of the run.
 type Result struct {
 	Spend
 	Streamed   float64
@@ -172,13 +181,20 @@ type Result struct {
 	Denials []Denial
 	Limit   *Limit
 	Resumed bool
+
+	KeptFirst bool
 }
 
-// AddNote returns the result with note joined after its Note by "; ". An empty note on either side adds no separator.
+// AddNote returns the result with note joined after its Note, as joinNotes joins them.
 func (r Result) AddNote(note string) Result {
-	r.Note = strings.Join(slices.DeleteFunc([]string{r.Note, note}, func(s string) bool { return s == "" }), "; ")
+	r.Note = joinNotes(r.Note, note)
 
 	return r
+}
+
+// joinNotes joins the notes by "; ". An empty note adds no separator.
+func joinNotes(notes ...string) string {
+	return strings.Join(slices.DeleteFunc(notes, func(s string) bool { return s == "" }), "; ")
 }
 
 // Timer is the part of time.Timer that the idle limit and the total limit use.
@@ -278,7 +294,16 @@ func optionProblem(spec Spec, p Profile) string {
 		return p.Binary + " has no option to cap the cost, so the run does not start. Set agents.max_budget_usd to 0."
 	}
 
-	return ""
+	return subagentProblem(spec, p)
+}
+
+// subagentProblem says why the spec cannot have subagents, or returns "" when it can: a subagent of the CLI could edit files in a run that may not.
+func subagentProblem(spec Spec, p Profile) string {
+	if !spec.NoEdits || !spec.Subagents || !p.SubagentsEdit {
+		return ""
+	}
+
+	return "a subagent of " + p.Binary + " can edit files in a step with edits = False, so the run does not start. Remove subagents = True or edits = False from the step."
 }
 
 // totalTimer cancels the run when the total limit passes. A run with no limit has no timer.
@@ -367,14 +392,20 @@ func launchRun(ctx context.Context, spec Spec, p Profile, runDir string, clock t
 		return Result{Outcome: OutcomeNotStarted, Note: problem}
 	}
 
+	talk, spec := newTalker(ctx, spec, p, launch)
+
 	cmd, s, problem := commandAndServer(ctx, spec, p, launch, runDir, words, version, &net.ListenConfig{})
+	if problem == "" {
+		problem = talk.attach(cmd, os.Pipe)
+	}
+
 	if problem != "" {
 		return Result{Outcome: OutcomeNotStarted, Note: problem}
 	}
 
 	note := beforeStart(ctx, spec, clock.total)
 
-	return runCommand(ctx, spec, cmd, starterOf(spec, p, cmd, runDir, s), clock.idle).AddNote(note)
+	return runCommand(ctx, spec, cmd, starterOf(spec, p, cmd, runDir, s), clock.idle, talk).AddNote(note)
 }
 
 // commandAndServer reads the version of the CLI, picks the port of its server when the version runs with one, and returns the command of the run with that server.
@@ -400,8 +431,7 @@ func commandAndServer(ctx context.Context, spec Spec, p Profile, launch Launch, 
 // serverPort returns the server of the run with the words that start the CLI and the loopback port that the server listens on, or a zero port when the version
 // of the CLI runs with no server. lc opens the listeners that pick the ports. It returns why no port could be picked, or "".
 func serverPort(ctx context.Context, p Profile, printed string, words []string, lc *net.ListenConfig) (serving, string) {
-	server, served := servedBy(p, printed)
-	if !served {
+	if !servedBy(p, printed) {
 		return serving{}, ""
 	}
 
@@ -410,7 +440,7 @@ func serverPort(ctx context.Context, p Profile, printed string, words []string, 
 		return serving{}, err.Error()
 	}
 
-	return serving{server: server, words: words, port: port, lc: lc}, ""
+	return serving{server: p.Server, words: words, port: port, lc: lc}, ""
 }
 
 // attachArgs returns the arguments that run the step through the server on port, or none when the run has no server.
@@ -429,7 +459,7 @@ func starterOf(spec Spec, p Profile, cmd *exec.Cmd, runDir string, s serving) st
 	}
 
 	s.c, s.confined = confinedBy(spec, p, cmd.Path, runDir)
-	s.c.scope, s.model = spec.Scope, spec.Model
+	s.c.scope, s.model, s.onStart, s.onReplaced = spec.Scope, spec.Model, spec.OnStart, spec.OnReplaced
 
 	if s.confined {
 		s.temp, s.root = spec.Sandbox.Temp, runDir
@@ -448,17 +478,17 @@ func launchWords(spec Spec, p Profile, runDir string) (Launch, []string, string)
 	launch := launchOf(spec, runDir)
 
 	words, problem := commandWords(launch.Prefix, spec.Env["PATH"], p.Binary)
-	if problem != "" {
+	if problem = cmp.Or(launch.Refusal, problem); problem != "" {
 		return Launch{}, nil, problem
 	}
 
 	return launch, words, cmp.Or(writeFiles(runDir, launch.Files), copyFolders(runDir, launch.Copies))
 }
 
-// commandOf returns the command of the run with the environment env: the words that start the CLI, then the arguments, with the prompt in the place that the
-// launch names. It returns why it cannot, or "".
+// commandOf returns the command of the run with the environment env: the words that start the CLI, then the arguments, with the prompt and its end
+// (Launch.PromptEnd) in the place that the launch names. It returns why it cannot, or "".
 func commandOf(ctx context.Context, spec Spec, launch Launch, runDir string, words, args, env []string) (*exec.Cmd, string) {
-	stdin, args, problem := placePrompt(spec.Prompt, launch.Prompt, runDir, args)
+	stdin, args, problem := placePrompt(spec.Prompt+launch.PromptEnd, launch.Prompt, runDir, args)
 	if problem != "" {
 		return nil, problem
 	}
@@ -524,28 +554,45 @@ func beforeStart(ctx context.Context, spec Spec, total *totalTimer) string {
 }
 
 // runCommand starts the command with start, waits for it and returns what it left. A command that did not start leaves the result of a run that was not started.
-func runCommand(ctx context.Context, spec Spec, cmd *exec.Cmd, start starter, idle *idleTimer) Result {
+// talk gives the messages of the followers to the command from its start to its end.
+func runCommand(ctx context.Context, spec Spec, cmd *exec.Cmd, start starter, idle *idleTimer, talk *talker) Result {
 	stdout, stderr, tail, spend := newStreams(spec, idle.cancel)
+	stdout.out = talk.watch(stdout.out)
 
 	idle.start()
 
 	child, stop, runErr := start(ctx, cmd, idle.watch(stdout), idle.watch(stderr))
-	// A child that has ended already is a server of the run that exited before it listened: the run ends with its exit code.
-	if runErr == nil && child.ProcessState == nil {
-		runErr = waitFor(child, spec.OnStart)
-	}
+	runErr = attend(ctx, spec, child, runErr, talk)
 
 	killLeftovers(child)
-	stopNote := stopScope(ctx, child, spec.Scope)
-	stop()
+	stopNote := stop()
 
-	return withSpend(finish(ctx, child, runErr, errors.Join(stdout.flush(), stderr.flush()), tail), spend).AddNote(stopNote)
+	return talk.settle(withSpend(finish(ctx, child, runErr, errors.Join(stdout.flush(), stderr.flush()), tail), spend)).AddNote(stopNote)
 }
 
-// stopScope stops the scope of a command that started and returns the note for a stop that failed, or "". A scope that is not loaded is no failure.
+// attend reports the process of a run that started, talks to it and waits for its end. It returns the error of the start or of the wait.
+// The report comes first, so no message counts as given to a process that the caller does not know.
+func attend(ctx context.Context, spec Spec, child *exec.Cmd, startErr error, talk *talker) error {
+	// A child that has ended already is a server of the run that exited before it listened: the run ends with its exit code, and the agent got no message.
+	runs := startErr == nil && child.ProcessState == nil
+	if runs {
+		report(spec.OnStart, child, spec.Scope)
+	}
+
+	talk.begin(ctx, runs)
+	defer talk.end()
+
+	if !runs {
+		return startErr
+	}
+
+	return child.Wait()
+}
+
+// stopScope stops the scope and returns the note for a stop that failed, or "". An empty scope and a scope that is not loaded are no failure.
 // The stop outlives the cancel of ctx, so a canceled run still ends every process of its scope.
-func stopScope(ctx context.Context, cmd *exec.Cmd, scope string) string {
-	if scope == "" || cmd.Process == nil {
+func stopScope(ctx context.Context, scope string) string {
+	if scope == "" {
 		return ""
 	}
 
@@ -580,9 +627,7 @@ func withSpend(result Result, counter *spendCounter) Result {
 // argsOf returns the arguments of the profile, the arguments that the version reaches (later), then the model, the session to resume, the caps and the arguments of the launch.
 // A resume that opens a subcommand (Profile.ResumeLast) comes after all of them.
 func argsOf(spec Spec, p Profile, launch Launch, later []string) []string {
-	args := slices.Clone(p.Args)
-	args = append(args, later...)
-	args = append(args, editArgs(spec, p)...)
+	args := slices.Concat(p.Args, inputArgs(spec, p, launch.Prompt), later, editArgs(spec, p))
 
 	if spec.Model != "" {
 		args = append(args, p.ModelFlag, spec.Model)
@@ -605,14 +650,13 @@ func argsOf(spec Spec, p Profile, launch Launch, later []string) []string {
 // launchOf returns what the adapter adds to the start: the sandbox of the spec, or the plain launch when the spec has no sandbox.
 // Both carry the files that the spec opens to the file tools and the skills of the spec.
 func launchOf(spec Spec, runDir string) Launch {
+	in := LaunchInput{RunDir: runDir, Write: spec.Write, Skills: spec.Skills, Edits: !spec.NoEdits, Subagents: spec.Subagents}
+
 	if spec.Sandbox == nil {
-		return spec.Adapter.Plain(runDir, spec.Write, spec.Skills)
+		return spec.Adapter.Plain(in)
 	}
 
-	plan := *spec.Sandbox
-	plan.Edits = !spec.NoEdits
-
-	return spec.Adapter.Sandbox(plan, runDir, spec.Write, spec.Skills)
+	return spec.Adapter.Sandbox(*spec.Sandbox, in)
 }
 
 // writeFiles writes the files of a launch into runDir. It returns why it cannot, or "" when every file is written.
@@ -684,13 +728,11 @@ func killLeftovers(cmd *exec.Cmd) {
 	}
 }
 
-// waitFor gives the pid of the started command to onStart when that is set, and waits for the command to end.
-func waitFor(cmd *exec.Cmd, onStart func(pid int)) error {
+// report gives the pid of the started command and its scope to onStart when that is set.
+func report(onStart func(pid int, scope string), cmd *exec.Cmd, scope string) {
 	if onStart != nil {
-		onStart(cmd.Process.Pid)
+		onStart(cmd.Process.Pid, scope)
 	}
-
-	return cmd.Wait()
 }
 
 // newStreams returns the redacting writers for stdout (to the log) and stderr (to a tail buffer).

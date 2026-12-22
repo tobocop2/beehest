@@ -68,12 +68,14 @@ const DefaultPerLogin = 1
 // floatBits is the bit size of a percent that the BEEHEST_* variables give.
 const floatBits = 64
 
-// Config is the config folder: the agent limit, the pool caps of each agent, the runners and the projects.
+// Config is the config folder: the agent limit, the pool caps of each agent, the runners, the declared model prices and the projects.
 type Config struct {
-	Dir      string
-	Agents   agents
-	Pools    map[model.Agent]Pool
-	Runners  []model.Runner
+	Dir     string
+	Agents  agents
+	Pools   map[model.Agent]Pool
+	Runners []model.Runner
+	// Prices maps a model to the price that the runners file declares for it.
+	Prices   map[string]model.Price
 	Projects map[string]Project
 	// Claims maps an item id to the tracker that owns it, for the trackers that the projects name. Load builds it from Projects, so the digest leaves it out.
 	Claims ClaimTable `json:"-"`
@@ -96,6 +98,7 @@ func DefaultConfig() Config {
 	return Config{
 		Agents:   agents{MaxConcurrent: defaultConcurrent, MaxReviewConcurrent: defaultConcurrent, PerLogin: DefaultPerLogin, Concurrency: ConcurrencyStatic, ReviewLookbackDays: DefaultReviewLookbackDays, RetentionDays: defaultRetentionDays, ContextWindowTokens: DefaultContextWindowTokens, ReapLeftovers: true},
 		Pools:    map[model.Agent]Pool{},
+		Prices:   map[string]model.Price{},
 		Projects: map[string]Project{},
 	}
 }
@@ -178,7 +181,7 @@ func (c *Config) loadRunners(adapters Adapters, windows []model.WindowSpec) erro
 	}
 
 	var err error
-	c.Agents, c.Pools, c.Runners, err = loadRunnersFile(path, adapters, windows, c.Pools)
+	c.Agents, c.Pools, c.Runners, c.Prices, err = loadRunnersFile(path, adapters, windows, c.Pools)
 
 	return err
 }

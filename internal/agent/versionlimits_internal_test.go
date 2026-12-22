@@ -9,7 +9,7 @@ import (
 func TestServedBy_AVersionAtOrAboveTheServerRunsThroughIt(t *testing.T) {
 	t.Parallel()
 
-	profile := Profile{Server: Server{From: "2.0.0"}}
+	profile := Profile{Server: fromServer{from: "2.0.0"}}
 
 	cases := []struct {
 		name, out string
@@ -26,11 +26,9 @@ func TestServedBy_AVersionAtOrAboveTheServerRunsThroughIt(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			_, got := servedBy(profile, tc.out)
-			assert.Equal(t, tc.want, got)
+			assert.Equal(t, tc.want, servedBy(profile, tc.out))
 		})
 	}
 
-	_, got := servedBy(Profile{}, "cli 2.0.0")
-	assert.False(t, got, "a profile with no server runs none")
+	assert.False(t, servedBy(Profile{}, "cli 2.0.0"), "a profile with no server runs none")
 }

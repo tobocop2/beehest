@@ -68,12 +68,14 @@ type Project struct {
 	SandboxEnforcer string
 	// MaxSpawnDepth is the deepest level of spawn below the run a user started. The config fills it, so it is 1 or more for a loaded project.
 	MaxSpawnDepth int
+	// LaneStartGap is the least time between the starts of two lanes of a round of the project. 0 means no limit.
+	LaneStartGap time.Duration
 	// SecurityAlerts is true when a merge must find no open security alert at the gated head. A forge that cannot read alerts refuses the start.
 	SecurityAlerts bool
 	// Credentials says where the engine reads the token of each role. A project with none runs its forge calls with the login of the owner.
 	Credentials map[Role]Credential
 
-	// Vars are the free settings of the workflow of the project, as the file wrote them. The engine reads no key and no value. The values are JSON values:
+	// Vars are the free settings of the workflow of the project, as the file wrote them. The engine reads one key, ci_once (CIOnceVar), and no other. The values are JSON values:
 	// nil, bool, string, json.Number, []any and map[string]any. A project that sets none has nil.
 	Vars map[string]any
 	// RunnerSkillLoads maps the name of each runner of the config to whether its agent CLI has a line that loads a skill before the first turn. The engine fills it from the runner profiles.

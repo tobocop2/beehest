@@ -2,10 +2,12 @@ package agenttest_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -46,27 +48,41 @@ type fakeAdapter struct {
 	extra []string
 	// closed makes the plain launch and the sandbox leave each output file closed to the file tools.
 	closed bool
+	// denySubagents makes the plain launch and the sandbox tell the CLI in a variable that the run may start no subagent.
+	denySubagents bool
+	// refusal is the Refusal of the plain launch and of the sandbox.
+	refusal string
+	// denyEdits makes the plain launch and the sandbox tell the CLI in a variable that the run may not edit.
+	denyEdits bool
 	// transcript replaces the transcript path, <configDir>/<session>, when it is set.
 	transcript func(configDir, session string) string
 }
 
 func (a fakeAdapter) Profile() agent.Profile { return a.profile }
 
-func (a fakeAdapter) Plain(_ string, write, _ []string) agent.Launch { return a.launch(write) }
+func (a fakeAdapter) Plain(in agent.LaunchInput) agent.Launch { return a.launch(in) }
 
-func (a fakeAdapter) Sandbox(_ agent.SandboxPlan, _ string, write, _ []string) agent.Launch {
-	return a.launch(write)
+func (a fakeAdapter) Sandbox(_ agent.SandboxPlan, in agent.LaunchInput) agent.Launch {
+	return a.launch(in)
 }
 
-// launch is the plain launch and the sandbox: the files, and a working directory for each file of write unless the adapter leaves them closed.
-func (a fakeAdapter) launch(write []string) agent.Launch {
-	launch := agent.Launch{Files: a.files, Args: slices.Clone(a.extra)}
+// launch is the plain launch and the sandbox: the files, and a working directory for each file of in.Write unless the adapter leaves them closed.
+func (a fakeAdapter) launch(in agent.LaunchInput) agent.Launch {
+	launch := agent.Launch{Files: a.files, Args: slices.Clone(a.extra), Env: map[string]string{}, Refusal: a.refusal}
+
+	if a.denySubagents && !in.Subagents {
+		launch.Env["FAKE_SUBAGENTS"] = "deny"
+	}
+
+	if a.denyEdits && !in.Edits {
+		launch.Env["FAKE_PERMISSION"] = "deny"
+	}
 
 	if a.closed {
 		return launch
 	}
 
-	for _, file := range write {
+	for _, file := range in.Write {
 		launch.Args = append(launch.Args, "--add-dir", filepath.Dir(file))
 	}
 
@@ -113,7 +129,8 @@ func (a fakeAdapter) Calls(line string) agent.Seen {
 
 func good() fakeAdapter {
 	return fakeAdapter{
-		profile: agent.Profile{Binary: "fake-cli", Args: []string{"-p", "--json"}, ConfigVars: []string{"FAKE_CONFIG_DIR"}, TokenVar: "FAKE_TOKEN"},
+		profile:   agent.Profile{Binary: "fake-cli", Args: []string{"-p", "--json"}, ConfigVars: []string{"FAKE_CONFIG_DIR"}, TokenVar: "FAKE_TOKEN"},
+		denyEdits: true, denySubagents: true,
 	}
 }
 
@@ -148,6 +165,183 @@ func TestCheckRun_AnAdapterWhoseRangeTheSuiteVersionMissesDoesNotRun(t *testing.
 	require.NotEmpty(t, r.failures, "a range that holds no version stops every run")
 }
 
+// The listen line of the fake server, the URL that it names, and the models answer of the server with the model and the base URL that it names.
+const (
+	listenLine   = "listening on http://127.0.0.1:46149"
+	listenURL    = "http://127.0.0.1:46149"
+	takenLine    = "port 46149 is in use"
+	modelsAnswer = "provider/model http://127.0.0.1:18080/v1"
+	namedModel   = "provider/model"
+	modelBaseURL = "http://127.0.0.1:18080/v1"
+)
+
+func sample() agenttest.ServerSample {
+	return agenttest.ServerSample{ListenLine: listenLine, ListenURL: listenURL, TakenLine: takenLine, Models: modelsAnswer, Model: namedModel, BaseURL: modelBaseURL}
+}
+
+// fakeServer is a correct server. Each field of a flawed one switches on one wrong behavior.
+type fakeServer struct {
+	from, password                                  string
+	portless, detached, unasked, deaf, greedy, lies bool
+	blind, plain, calm, jumpy                       bool
+	heard                                           *atomic.Int32
+}
+
+func goodServer() fakeServer { return fakeServer{from: "2.0.0", password: "FAKE_PASSWORD"} }
+
+func (s fakeServer) From() string { return s.from }
+
+func (s fakeServer) Password() string { return s.password }
+
+func (s fakeServer) Serve(port int) []string {
+	if s.portless {
+		return []string{"serve"}
+	}
+
+	return []string{"serve", fmt.Sprintf("--port=%d", port)}
+}
+
+func (s fakeServer) Attach(url string) []string {
+	if s.detached {
+		return nil
+	}
+
+	return []string{"--server", url}
+}
+
+func (s fakeServer) PortTaken(line string) bool {
+	return s.jumpy || (!s.calm && line == takenLine)
+}
+
+func (s fakeServer) Models(url string) []string {
+	if s.unasked {
+		return []string{"models"}
+	}
+
+	return []string{"models", url}
+}
+
+// BaseURL reads an answer of the form "<model> <base URL>".
+func (s fakeServer) BaseURL(printed, model string) (string, error) {
+	if s.lies {
+		return listenURL, nil
+	}
+
+	if name, base, ok := strings.Cut(printed, " "); ok && name == model && !s.blind {
+		return base, nil
+	}
+
+	if s.plain {
+		return "", errors.New("no such model")
+	}
+
+	return "", agent.ErrModelNotNamed
+}
+
+func (s fakeServer) Listening(line string) (string, bool) {
+	if s.heard != nil {
+		s.heard.Add(1)
+	}
+
+	if s.greedy {
+		return listenURL, true
+	}
+
+	address, found := strings.CutPrefix(line, "listening on ")
+
+	return address, found && !s.deaf
+}
+
+func TestCheckServer(t *testing.T) {
+	t.Parallel()
+
+	const (
+		address  = "http://127.0.0.1:4101"
+		notRead  = `BaseURL does not read the base URL "` + modelBaseURL + `" of provider/model from the models answer: it returns `
+		notNamed = "for a model that the models answer does not name, BaseURL must return an error that wraps agent.ErrModelNotNamed: it returns "
+		noAnswer = "BaseURL gives no error for a text that is no models answer"
+	)
+
+	whole := func(*agenttest.ServerSample) {}
+	cases := []struct {
+		name   string
+		change func(*fakeServer)
+		cut    func(*agenttest.ServerSample)
+		want   []string
+	}{
+		{"a_correct_server", func(*fakeServer) {}, whole, nil},
+		{"serve_without_the_port", func(s *fakeServer) { s.portless = true }, whole, []string{`the arguments ["serve"] of Serve do not name 4101`}},
+		{"attach_without_the_url", func(s *fakeServer) { s.detached = true }, whole, []string{"the arguments [] of Attach do not name " + address}},
+		{"models_without_the_url", func(s *fakeServer) { s.unasked = true }, whole, []string{`the arguments ["models"] of Models do not name ` + address}},
+		{
+			"a_listen_line_not_read", func(s *fakeServer) { s.deaf = true }, whole,
+			[]string{`Listening does not read the URL "` + listenURL + `" from the listen line "` + listenLine + `": it returns "` + listenURL + `" and false`},
+		},
+		{"every_line_taken_for_the_listen_line", func(s *fakeServer) { s.greedy = true }, whole, []string{"Listening takes a line with no URL for the listen line"}},
+		{"a_port_in_use_not_seen", func(s *fakeServer) { s.calm = true }, whole, []string{`PortTaken does not take the line "` + takenLine + `" of a port in use`}},
+		{"every_line_taken_for_a_port_in_use", func(s *fakeServer) { s.jumpy = true }, whole, []string{"PortTaken takes an unrelated line for a port in use"}},
+		{
+			"no_line_of_a_port_in_use", func(*fakeServer) {}, func(s *agenttest.ServerSample) { s.TakenLine = "" },
+			[]string{"the profile sets a Server, but the suite has no line of a port in use: pass WithServer"},
+		},
+		{
+			"a_base_url_from_anything", func(s *fakeServer) { s.lies = true }, whole,
+			[]string{notRead + `"` + listenURL + `" and <nil>`, notNamed + "<nil>", noAnswer},
+		},
+		{"an_answer_never_read", func(s *fakeServer) { s.blind = true }, whole, []string{notRead + `"" and ` + agent.ErrModelNotNamed.Error()}},
+		{"a_missing_model_with_a_plain_error", func(s *fakeServer) { s.plain = true }, whole, []string{notNamed + "no such model"}},
+		{
+			"no_listen_line", func(*fakeServer) {}, func(s *agenttest.ServerSample) { s.ListenLine = "" },
+			[]string{"the profile sets a Server, but the suite has no listen line: pass WithServer"},
+		},
+		{
+			"no_models_answer", func(*fakeServer) {}, func(s *agenttest.ServerSample) { s.Models = "" },
+			[]string{"the profile sets a Server, but the suite has no answer of the models call: pass WithServer"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			server, given := goodServer(), sample()
+			tc.change(&server)
+			tc.cut(&given)
+
+			adapter := good()
+			adapter.profile.Server = server
+
+			var r recorder
+
+			agenttest.CheckServer(&r, adapter, given)
+			assert.Equal(t, tc.want, r.failures)
+		})
+	}
+
+	var r recorder
+
+	agenttest.CheckServer(&r, good(), agenttest.ServerSample{})
+	assert.Empty(t, r.failures, "a profile with no server is not asked")
+}
+
+func TestTestAdapter_PassesAnAdapterWithAServer(t *testing.T) {
+	t.Parallel()
+
+	heard := &atomic.Int32{}
+
+	t.Cleanup(func() { assert.Positive(t, heard.Load(), "the suite asks the server of the profile") })
+
+	agenttest.TestAdapter(t, func() agent.Adapter {
+		server := goodServer()
+		server.heard = heard
+
+		a := good()
+		a.profile.SupportedFrom, a.profile.SupportedBefore, a.profile.Server = "1.0.0", "3.0.0", server
+
+		return a
+	}, agenttest.WithServer(sample()))
+}
+
 const rangeFailure = "the profile sets one bound of the supported versions: set both SupportedFrom and SupportedBefore, or neither"
 
 func TestCheckProfile(t *testing.T) {
@@ -158,6 +352,14 @@ func TestCheckProfile(t *testing.T) {
 		change(&a.profile)
 
 		return a
+	}
+
+	served := func(change func(*fakeServer)) fakeAdapter {
+		return flawed(func(p *agent.Profile) {
+			server := goodServer()
+			change(&server)
+			p.SupportedFrom, p.SupportedBefore, p.Server = "1.0.0", "3.0.0", server
+		})
 	}
 
 	cases := []struct {
@@ -171,19 +373,25 @@ func TestCheckProfile(t *testing.T) {
 		{"both_bounds_of_a_range", flawed(func(p *agent.Profile) { p.SupportedFrom, p.SupportedBefore = "1.0.0", "2.0.0" }), ""},
 		{"only_the_first_supported_version", flawed(func(p *agent.Profile) { p.SupportedFrom = "1.0.0" }), rangeFailure},
 		{"only_the_first_unsupported_version", flawed(func(p *agent.Profile) { p.SupportedBefore = "2.0.0" }), rangeFailure},
-		{"a_server_with_a_range", flawed(func(p *agent.Profile) {
-			p.SupportedFrom, p.SupportedBefore = "1.0.0", "3.0.0"
-			p.Server = agent.Server{From: "2.0.0", Password: "FAKE_PASSWORD"}
-		}), ""},
+		{"a_server_with_a_range", served(func(*fakeServer) {}), ""},
 		{
-			"a_server_with_no_range", flawed(func(p *agent.Profile) { p.Server = agent.Server{From: "2.0.0", Password: "FAKE_PASSWORD"} }),
+			"a_server_with_no_range", flawed(func(p *agent.Profile) { p.Server = goodServer() }),
 			"the profile sets a Server but no supported versions: the runner reads the version only for a profile with a range",
 		},
 		{
-			"a_server_with_no_password", flawed(func(p *agent.Profile) {
-				p.SupportedFrom, p.SupportedBefore = "1.0.0", "3.0.0"
-				p.Server = agent.Server{From: "2.0.0"}
-			}),
+			"a_server_with_no_first_version", served(func(s *fakeServer) { s.from = "" }),
+			"the profile sets a Server with no first version: no run would know whether to start it",
+		},
+		{
+			"a_server_with_a_v_before_its_first_version", served(func(s *fakeServer) { s.from = "v2.0.0" }),
+			`the first version "v2.0.0" of the Server is not a version: write it as 2.0.0`,
+		},
+		{
+			"a_server_with_a_word_as_its_first_version", served(func(s *fakeServer) { s.from = "two" }),
+			`the first version "two" of the Server is not a version: write it as 2.0.0`,
+		},
+		{
+			"a_server_with_no_password", served(func(s *fakeServer) { s.password = "" }),
 			"the profile sets a Server with no password variable: any process on the loopback address could use the server of the run",
 		},
 		{"no_login_variable", flawed(func(p *agent.Profile) { p.ConfigVars = nil }), "the profile has no login variable: the CLI would use the login of the caller"},
@@ -387,13 +595,13 @@ func TestTestAdapter_PassesAnAdapterThatStreamsItsCostWhenGivenACostLine(t *test
 func TestCheckNoEdits(t *testing.T) {
 	t.Parallel()
 
-	t.Run("a_profile_with_no_edit_arguments_and_variables_passes", func(t *testing.T) {
+	t.Run("a_profile_with_no_edit_arguments_passes", func(t *testing.T) {
 		t.Parallel()
 
 		a := good()
+		a.denyEdits = false
 		a.profile.EditArgs = []string{"--edit"}
 		a.profile.NoEditArgs = []string{"--read-only"}
-		a.profile.NoEditEnv = map[string]string{"FAKE_PERMISSION": "deny"}
 
 		var r recorder
 
@@ -429,18 +637,61 @@ func TestCheckNoEdits(t *testing.T) {
 		assert.Empty(t, r.failures)
 	})
 
-	t.Run("a_no_edit_variable_that_is_a_login_variable_fails", func(t *testing.T) {
+	t.Run("a_launch_that_denies_the_edits_passes", func(t *testing.T) {
 		t.Parallel()
 
 		a := good()
-		a.profile.NoEditEnv = map[string]string{"FAKE_CONFIG_DIR": "deny"}
 
 		var r recorder
 
 		agenttest.CheckNoEdits(&r, a, t.TempDir())
 
-		assert.Contains(t, r.failures, "the no-edit variable FAKE_CONFIG_DIR is a login variable of the profile")
+		assert.Empty(t, r.failures)
 	})
+
+	t.Run("an_adapter_that_starts_every_step_the_same_way_fails", func(t *testing.T) {
+		t.Parallel()
+
+		a := good()
+		a.denyEdits = false
+
+		var r recorder
+
+		agenttest.CheckNoEdits(&r, a, t.TempDir())
+
+		require.Len(t, r.failures, 1)
+		assert.Contains(t, r.failures[0], "nothing tells the CLI that a step may not edit")
+	})
+}
+
+func TestCheckSubagents(t *testing.T) {
+	t.Parallel()
+
+	check := func(change func(*fakeAdapter)) []string {
+		a := good()
+		a.profile.Sandbox = true
+		change(&a)
+
+		var r recorder
+
+		agenttest.CheckSubagents(&r, a)
+
+		return r.failures
+	}
+
+	assert.Empty(t, check(func(*fakeAdapter) {}))
+
+	same := check(func(a *fakeAdapter) { a.denySubagents = false })
+	assert.ElementsMatch(t, []string{
+		"the plain launch does not tell the CLI that a step may start no subagent: read Subagents in the launch",
+		"the sandbox does not tell the CLI that a step may start no subagent: read Subagents in the launch",
+	}, same)
+
+	refused := check(func(a *fakeAdapter) { a.refusal = "no" })
+	require.Len(t, refused, 2)
+	assert.Contains(t, refused[0], "refuses to start")
+
+	assert.Len(t, check(func(a *fakeAdapter) { a.profile.Sandbox, a.denySubagents = false, false }), 1, "an adapter with no sandbox is asked for the plain launch only")
 }
 
 func TestCheckBudget(t *testing.T) {

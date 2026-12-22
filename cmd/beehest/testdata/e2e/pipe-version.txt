@@ -20,7 +20,7 @@ exec beehestreal item add pipeline bf-1 --title 'May at version 1' --body-file b
 waitstatus 'paused: The budget of 3 cents is spent'
 exec beehestreal cancel bf-1
 wait
-exec sqlite3 pipe/warehouse.db 'SELECT COUNT(*) FROM manifest WHERE version = "1"'
+exec sqlite3 pipe/warehouse.db 'SELECT COUNT(*) FROM manifest WHERE version = ''1'''
 stdout '^3$'
 grep -count=3 '^classify ' calls.log
 
@@ -28,9 +28,9 @@ env PIPE_VERSION=2
 exec beehestreal item add pipeline bf-2 --title 'May at version 2' --body-file body2.txt
 exec beehestreal run bf-2 pipeline --workflow pl/backfill.star
 stdout 'item bf-2 finished'
-exec sqlite3 pipe/warehouse.db 'SELECT COUNT(*) FROM manifest WHERE version = "2"'
+exec sqlite3 pipe/warehouse.db 'SELECT COUNT(*) FROM manifest WHERE version = ''2'''
 stdout '^6$'
-exec sqlite3 pipe/warehouse.db 'SELECT COUNT(*) FROM manifest WHERE version = "1"'
+exec sqlite3 pipe/warehouse.db 'SELECT COUNT(*) FROM manifest WHERE version = ''1'''
 stdout '^0$'
 # The three days of version 1 were labeled again, and the other three once. The rows of a day were replaced, not added.
 grep -count=9 '^classify ' calls.log

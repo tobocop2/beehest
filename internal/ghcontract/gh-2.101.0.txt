@@ -26,6 +26,10 @@ stack link | - | --base= -h --help --open --remote=
 stack unstack | - | -h --help --local
 api | - | --allow-escape-sequences --cache= -F= --field= -H= --header= --hostname= -i --include --input= -q= --jq= -X= --method= --paginate -p= --preview= -f= --raw-field= --silent --slurp -t= --template= --verbose --help
 run view | attempt,conclusion,createdAt,databaseId,displayTitle,event,headBranch,headSha,jobs,name,number,startedAt,status,updatedAt,url,workflowDatabaseId,workflowName | -a= --attempt= --exit-status -j= --job= -q= --jq= --json= --log --log-failed -t= --template= -v --verbose -w --web --help -R= --repo=
+run list | attempt,conclusion,createdAt,databaseId,displayTitle,event,headBranch,headSha,name,number,startedAt,status,updatedAt,url,workflowDatabaseId,workflowName | -a --all -b= --branch= -c= --commit= --created= -e= --event= -q= --jq= --json= -L= --limit= -s= --status= -t= --template= -u= --user= -w= --workflow= --help -R= --repo=
+run cancel | - | --force --help -R= --repo=
+run rerun | - | -d --debug --failed -j= --job= --help -R= --repo=
+workflow list | id,name,path,state | -a --all -q= --jq= --json= -L= --limit= -t= --template= --help -R= --repo=
 project view | - | --format= -q= --jq= --owner= -t= --template= -w --web --help
 project item-add | - | --format= -q= --jq= --owner= -t= --template= --url= --help
 project item-list | - | --field= --field-id= --format= -q= --jq= -L= --limit= --owner= --query= -t= --template= --help

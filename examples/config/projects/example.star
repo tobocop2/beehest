@@ -19,6 +19,7 @@ project(
     # visibility = "private",  # optional; "public" or "private". A project that leaves it out counts as public. For a public repository, beehest refuses to copy files from this machine to a build host: the host clones the repository from the forge, and data moves only through a private bucket
     # pr_label = "made-by-beehest",  # optional; the label of every item pull request that the engine opens. The default is "made-by-beehest". An empty value is refused. The forge creates the label when the repository has none.
     # max_spawn_depth = 3,  # optional; the deepest level below the run a user started at which spawn may start a run. The default is 3. Set 1 to let a run spawn but stop its children from spawning. A value below 1 is refused.
+    # lane_start_gap_minutes = 30,  # optional; the least minutes between the starts of two lanes of a round, 1 to 1440. The default is no limit. vars.round.lane_cap limits how many lanes run at once.
     # notify = ["ntfy", "publish", "beehest"],  # optional; the program and its arguments. When a wait for the owner opens, beehest runs it once in a new empty folder and adds the item id and the question as two arguments. There is no shell. A program that fails or hangs gets a log line and never fails the wait. The default is no notice.
     # notify_timeout = "30s",  # optional; how long the notify program may run, from "1s" to "10m". The default is "30s". A project that sets it must also set `notify`.
     # security_alerts = False,  # optional; True makes a merge refuse a pull request with an open security alert at the gated head. The start refuses a forge that cannot read security alerts. The default is False.
@@ -69,11 +70,19 @@ project(
     #     "handoff_percent": 80,            # the share of the context window at which the implement step, its sweep and each fix hand off to a fresh agent, 1 to 85
     #     # "streams": {"land": {"label": "land"}, "build": {"label": "build", "lane_cap": 5}},  # two or more streams on one base, in place of "label" and "items" and "merge"; each block sets "label" or "items" and may override lane_cap, fix_rounds, requeue_minutes, handoff_percent and steps
     #     # "merge_stream": "land",         # with "streams": the one stream that lands the approved items
-    #     # Not runnable yet: every call of settings(facts()) in the workflow passes no stream, so each refuses a project with "streams" until a later change passes one.
+    #     # With "streams", start each stream with `beehest round continue <base> --stream <name>`. No stream hands a pull request to the merging stream yet.
     # }},                                 # optional. Also: owner_email, acceptance, base_result, ledger_dir, base_reds, base_reds_file, issue_headings, allow_paths
     build_host = "local",   # "local", or the name of a build host (a SkyPilot cluster, or the ssh alias of a machine or of the head node of a Slurm cluster; a letter, then letters, digits, dots and hyphens, with no trailing dot, no `..` and no `.-`), or a list of names such as ["gpu", "gpu-b"]
     # The first name of a list is the default. A run chooses another with the host argument of host_up. All the clusters share the host block below.
-    # The host argument is required when build_host is a cluster name, and refused when build_host is "local".
+    # The host argument is required when build_host is a cluster name. For "local" it is optional and takes only the five keys below.
+    # host = host(
+    #     disk_floor_gb = 10,      # a job, a gate or an agent step starts here only with this much free disk; required in the block
+    #     disk_wait_minutes = 10,  # a start under the floor waits this many minutes for space, then is refused (default 0: refused at once)
+    #     max_run = "2h",          # the time limit of a host job and of the gate on this machine (default "1h")
+    #     slots = {"mutation": 1}, # at most this many host jobs of a class at once, for a command call with slots = "<class>" (default: no class)
+    #     gate_slots = 1,          # at most this many gates run here at once, over all projects (default 1)
+    # ),
+    # The block of a build host:
     # host = host(
     #     provider = "skypilot",   # the host adapter
     #     idle_minutes = 60,       # the host is deleted after this many idle minutes (default 60)

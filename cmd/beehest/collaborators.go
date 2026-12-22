@@ -429,6 +429,11 @@ func (p pulls) Merge(ctx context.Context, project, item, head string, settings f
 	return p.judged(ctx, project, item, head, settings, merge.Run)
 }
 
+// HandOver marks the pull request of the item ready at head for the owner to merge, through the guards of the merge package, with the same request as Merge.
+func (p pulls) HandOver(ctx context.Context, project, item, head string, settings flow.MergeSettings) (merge.Result, error) {
+	return p.judged(ctx, project, item, head, settings, merge.HandOver)
+}
+
 // Poll reads the queued merge of the pull request of the item once, with the same request as Merge. Last is true for the final read of the wait.
 func (p pulls) Poll(ctx context.Context, project, item, head string, settings flow.MergeSettings, last bool) (merge.Result, error) {
 	return p.judged(ctx, project, item, head, settings, func(ctx context.Context, f merge.Forge, req merge.Request) merge.Result {
@@ -633,13 +638,16 @@ func newestListed(ctx context.Context, built forge.Forge, item, state string) (i
 // The closing references of the pull request are audited against the issues that the step names for the member. The caller passes the project it has already found,
 // so a project that beehest does not know never gets here.
 func (p pulls) request(project config.Project, number int, head string, settings flow.MergeSettings, rules []*regexp.Regexp) merge.Request {
+	ci := p.ciOf(project.Forge)
+
 	return merge.Request{
 		Names: settings.Closes, Kept: settings.Kept, Pinned: settings.Closing,
 		PR: number, Gated: head, Repo: settings.Repo, Base: settings.Base, Runners: p.runners,
 		OwnLogins: settings.Logins, OwnEmails: settings.Emails, Answered: settings.Answered, OwnDraft: settings.OwnDraft,
 		Hold: settings.Hold, ForbidText: rules, GatedTree: settings.GatedTree, Intent: settings.Intent,
 		Queue: true, Credentialed: project.HasWriter(), ForgeName: string(project.Forge), Alerts: project.SecurityAlerts,
-		CIPaths: p.ciOf(project.Forge).paths, CIFix: p.ciOf(project.Forge).fix,
+		CIPaths: ci.paths, CIFix: ci.fix, WebCommitter: ci.webCommitter,
+		LaneOfCIOnce: project.CIOnce() && settings.Base != project.BaseBranch,
 	}
 }
 
@@ -680,7 +688,7 @@ func repoRefusal(err error) (merge.Result, bool) {
 type repoError struct{ named, project, own string }
 
 func (e *repoError) Error() string {
-	return fmt.Sprintf("REFUSE: the merge step names the repository %s, and the project %s uses %s. Set `repo` to %s.", e.named, e.project, e.own, e.own)
+	return fmt.Sprintf("REFUSE: the step names the repository %s, and the project %s uses %s. Set `repo` to %s.", e.named, e.project, e.own, e.own)
 }
 
 // target returns the forge of the project and the number of the pull request of the item.

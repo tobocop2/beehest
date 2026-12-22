@@ -83,6 +83,8 @@ type spawnedRun struct {
 	// Retries is how many more times gather starts the run of the item again after a failure. The plan of spawn records it, and gather reads it from that plan,
 	// never from the value that the workflow holds.
 	Retries int `json:"retries,omitempty"`
+	// StartLimited says that the run waits for the start limit of its project: a lane of a round whose project sets lane_start_gap_minutes.
+	StartLimited bool `json:"start_limited,omitempty"`
 }
 
 // childOutcome is how one spawned run ended, as the gather step records it. Error is empty for a run that succeeded.
@@ -124,7 +126,7 @@ func (s *script) spawn(b *starlark.Builtin, args starlark.Tuple, kwargs []starla
 	call := spawnCall{entry: defaultEntry}
 
 	if err := unpack(b, args, kwargs, map[string]any{
-		workflow.ItemsKeyword: &call.items, "entry": &call.entry, baseKeyword: &call.base, nameKeyword: &call.label, retriesKeyword: &call.retries, workflow.OnOpenKeyword: &call.onOpen,
+		workflow.ItemsKeyword: &call.items, "entry": &call.entry, baseKeyword: &call.base, nameKeyword: &call.label, retriesKeyword: &call.retries, workflow.OnOpenKeyword: &call.onOpen, workflow.AgainKeyword: &call.again,
 	}); err != nil {
 		return nil, err
 	}
@@ -181,6 +183,8 @@ type spawnCall struct {
 	retries      int
 	// onOpen is the on_open word of the call, as the call wrote it.
 	onOpen string
+	// again is the again word of the call: an item whose last run succeeded starts its next attempt in place of reusing that run.
+	again bool
 }
 
 // checkBase refuses a spawn whose base is not the base of the round item that calls it. The children are cut at the base of the round item, so another base would cut them at one branch and merge them into another.
@@ -222,7 +226,7 @@ func (s *script) planRuns(call spawnCall) ([]spawnedRun, error) {
 		return nil, fmt.Errorf("entry %q is not a function of the workflow file. Add def %s(item)", call.entry, call.entry)
 	}
 
-	return countedStep(s, "spawn", call.label, func(c context.Context) ([]spawnedRun, error) { return s.e.planSpawn(c, s.in, ids, policy) })
+	return countedStep(s, "spawn", call.label, func(c context.Context) ([]spawnedRun, error) { return s.e.planSpawn(c, s.in, ids, policy, call.again) })
 }
 
 // itemsQueueOf is the name of the items queue of the runs at a depth. A run that a user started is at depth 0 and has the queue roots, so no parent shares a queue with its children.
@@ -275,13 +279,13 @@ func (s *script) checkItem(id string, seen map[string]bool) error {
 
 // planSpawn decides, for each item, which run gather waits for. It is one recorded step, so a replay reads the plan, cancels nothing again and picks no login again.
 // With the policy replace, the open run of an item is canceled first, so planOne finds a canceled run and plans the next attempt. A round item also writes its round and the planned runs to the ledger.
-func (e *Engine) planSpawn(ctx context.Context, in ItemInput, ids []string, policy workflow.OnOpen) ([]spawnedRun, error) {
+func (e *Engine) planSpawn(ctx context.Context, in ItemInput, ids []string, policy workflow.OnOpen, again bool) ([]spawnedRun, error) {
 	plan := make([]spawnedRun, 0, len(ids))
 
 	var taken []string
 
 	for _, id := range ids {
-		one, err := e.planReplacing(ctx, in, id, taken, policy)
+		one, err := e.planReplacing(ctx, in, id, taken, policy, again)
 		if err != nil {
 			return nil, err
 		}
@@ -302,9 +306,9 @@ func (e *Engine) spawnCap(project string) int {
 }
 
 // planOne plans one item. An open run is refused, and so is an open pass of the round of a round item, as a joined run has no parent row and a cancel of the parent would not reach it.
-// A failed last attempt is refused until beehest resume continues it. A run that finished with success is reused. A canceled run or no run starts the next attempt.
+// A failed last attempt is refused until beehest resume continues it. A run that finished with success is reused, unless again is true: the caller read the item as ready, so it starts the next attempt. A canceled run or no run starts the next attempt.
 // taken lists the logins of the runs that this plan already starts: no run has them yet, so the pick must be told.
-func (e *Engine) planOne(ctx context.Context, in ItemInput, id string, taken []string) (spawnedRun, error) {
+func (e *Engine) planOne(ctx context.Context, in ItemInput, id string, taken []string, again bool) (spawnedRun, error) {
 	if err := e.refuseOpenPass(id); err != nil {
 		return spawnedRun{}, err
 	}
@@ -318,7 +322,7 @@ func (e *Engine) planOne(ctx context.Context, in ItemInput, id string, taken []s
 		return spawnedRun{}, openRunError(last, id, in.Project)
 	case found && last.failed():
 		return spawnedRun{}, failedError(last, id)
-	case found && last.Status.Status == dbos.WorkflowStatusSuccess:
+	case found && last.Status.Status == dbos.WorkflowStatusSuccess && !again:
 		return spawnedRun{Item: id, Run: last.Status.ID}, nil
 	}
 
@@ -351,7 +355,12 @@ func (e *Engine) startOf(ctx context.Context, in ItemInput, id, run string, take
 		return spawnedRun{}, err
 	}
 
-	return spawnedRun{Item: id, Run: run, Login: login, Start: true, Priority: place}, nil
+	return spawnedRun{Item: id, Run: run, Login: login, Start: true, Priority: place, StartLimited: e.startLimited(in)}, nil
+}
+
+// startLimited reports whether a run that in spawns waits for a start limit. Only the lanes of a round are limited.
+func (e *Engine) startLimited(in ItemInput) bool {
+	return model.IsRoundItem(in.Item) && e.facts(in.Project).LaneStartGap > 0
 }
 
 // itemsPlace is the place of the run of an item in the items queue. It comes from the severity in the item fields, and a round item has no severity: no standing is at hand.
@@ -391,7 +400,7 @@ func (s *script) startRuns(plan []spawnedRun, entry, base string) error {
 			continue
 		}
 
-		in := ItemInput{Item: one.Item, Project: s.in.Project, File: s.in.File, Files: s.in.Files, Login: one.Login, Entry: entry, Base: base, Depth: s.in.Depth + 1, Parent: parent, Sandbox: s.runMode()}
+		in := ItemInput{Item: one.Item, Project: s.in.Project, File: s.in.File, Files: s.in.Files, Login: one.Login, Entry: entry, Base: base, Depth: s.in.Depth + 1, Parent: parent, Sandbox: s.runMode(), StartLimited: one.StartLimited}
 
 		if err := s.startRun(one, in); err != nil {
 			return err

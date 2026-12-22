@@ -5,12 +5,16 @@ package agenttest
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+
+	"golang.org/x/mod/semver"
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/exectest"
@@ -24,6 +28,8 @@ const (
 	// session is the session whose resume option and transcript the suite checks, and other is a second session.
 	session = "suite-session"
 	other   = "suite-other"
+	// runFolder is the run folder of the launches that the suite compares.
+	runFolder = "/run/folder"
 	// fakeCLI prints the arguments, the standard input and the environment of the run, one item for each line.
 	fakeCLI = "#!/bin/sh\necho \"args=$*\"\necho \"stdin=$(cat)\"\nenv\n"
 )
@@ -43,6 +49,17 @@ type Option func(*options)
 type options struct {
 	costLine string
 	launch   []string
+	server   ServerSample
+}
+
+// ServerSample is what the server of the CLI prints, for CheckServer.
+type ServerSample struct {
+	// ListenLine is the line that the server prints once it listens, and ListenURL the URL that the line names.
+	ListenLine, ListenURL string
+	// TakenLine is the line that the server prints on its stderr when its port is in use.
+	TakenLine string
+	// Models is an answer of the Models call. It names Model, written as provider/model, with the base URL BaseURL.
+	Models, Model, BaseURL string
 }
 
 // WithLaunchArgs gives the arguments that the launch of the adapter adds after the arguments of the profile in a plain run. The suite checks the whole
@@ -55,6 +72,12 @@ func WithLaunchArgs(args ...string) Option {
 // Calls reads dollars from it (Seen.Spent above 0) and returns the same other fields for each reader.
 func WithCostLine(line string) Option {
 	return func(o *options) { o.costLine = line }
+}
+
+// WithServer gives what the server of the CLI prints. An adapter whose profile sets a Server must pass one: the suite checks that Listening and BaseURL
+// read it.
+func WithServer(sample ServerSample) Option {
+	return func(o *options) { o.server = sample }
 }
 
 // TestAdapter runs the conformance suite against the adapter that make returns, as testing/fstest.TestFS does for a file system.
@@ -75,8 +98,17 @@ func TestAdapter(t *testing.T, make Factory, opts ...Option) {
 	t.Run("a_launch_keeps_its_files_inside_the_run_folder", func(t *testing.T) {
 		CheckLaunch(t, make())
 	})
+	testServer(t, make, o)
 	testSessions(t, make)
 	testLimits(t, make, o)
+}
+
+// testServer runs the arm for the server of the profile.
+func testServer(t *testing.T, make Factory, o options) {
+	t.Helper()
+	t.Run("a_server_of_the_profile_answers_every_call", func(t *testing.T) {
+		CheckServer(t, make(), o.server)
+	})
 }
 
 // testSessions runs the arms for the output lines and the transcript of a session, and for the way that the prompt reaches the CLI.
@@ -134,6 +166,9 @@ func testLimits(t *testing.T, make Factory, o options) {
 	t.Run("a_step_with_no_edits_follows_the_no_edit_profile", func(t *testing.T) {
 		CheckNoEdits(t, make(), t.TempDir(), o.launch...)
 	})
+	t.Run("a_step_starts_no_subagent_unless_it_may", func(t *testing.T) {
+		CheckSubagents(t, make())
+	})
 	t.Run("a_cost_cap_follows_the_profile", func(t *testing.T) {
 		CheckBudget(t, make(), t.TempDir(), o.costLine)
 	})
@@ -159,10 +194,124 @@ func CheckProfile(r Reporter, adapter agent.Adapter) {
 	expect(r, len(profile.ConfigVars) > 0, "the profile has no login variable: the CLI would use the login of the caller")
 	expect(r, (profile.SupportedFrom == "") == (profile.SupportedBefore == ""),
 		"the profile sets one bound of the supported versions: set both SupportedFrom and SupportedBefore, or neither")
-	expect(r, profile.Server.From == "" || profile.SupportedFrom != "",
+	checkServerProfile(r, profile)
+}
+
+// checkServerProfile checks the version and the password variable of the server of a profile that has one.
+func checkServerProfile(r Reporter, profile agent.Profile) {
+	r.Helper()
+
+	if profile.Server == nil {
+		return
+	}
+
+	checkServerFrom(r, profile.Server.From())
+	expect(r, profile.SupportedFrom != "",
 		"the profile sets a Server but no supported versions: the runner reads the version only for a profile with a range")
-	expect(r, profile.Server.From == "" || profile.Server.Password != "",
+	expect(r, profile.Server.Password() != "",
 		"the profile sets a Server with no password variable: any process on the loopback address could use the server of the run")
+}
+
+// checkServerFrom checks that the first version of a server is a version. A run compares the version of the CLI with it, and a text that is no version is
+// below every version, so each CLI would go through the server.
+func checkServerFrom(r Reporter, from string) {
+	r.Helper()
+
+	if from == "" {
+		r.Errorf("the profile sets a Server with no first version: no run would know whether to start it")
+
+		return
+	}
+
+	expect(r, semver.IsValid("v"+from), "the first version %q of the Server is not a version: write it as 2.0.0", from)
+}
+
+// The port, the URL, the model that no answer names and the unrelated line that CheckServer gives to a server.
+const (
+	serverPort   = 4101
+	serverURL    = "http://127.0.0.1:4101"
+	unnamedModel = "provider/a-model-that-no-answer-names"
+	otherLine    = "not a line of the output"
+)
+
+// CheckServer checks the server of a profile that has one: the arguments of each call name the port or the URL they got, Listening reads the URL from the
+// listen line and nothing from an unrelated line, PortTaken takes only the line of a port in use, and BaseURL reads the model of the sample from its models answer.
+func CheckServer(r Reporter, adapter agent.Adapter, sample ServerSample) {
+	r.Helper()
+
+	server := adapter.Profile().Server
+	if server == nil {
+		return
+	}
+
+	checkArgsName(r, "Serve", server.Serve(serverPort), strconv.Itoa(serverPort))
+	checkArgsName(r, "Attach", server.Attach(serverURL), serverURL)
+	checkArgsName(r, "Models", server.Models(serverURL), serverURL)
+	checkListening(r, server, sample.ListenLine, sample.ListenURL)
+	checkPortTaken(r, server, sample.TakenLine)
+	checkBaseURL(r, server, sample)
+}
+
+// checkArgsName checks that one of the arguments of the call holds the value that the call got.
+func checkArgsName(r Reporter, call string, args []string, value string) {
+	r.Helper()
+
+	named := slices.ContainsFunc(args, func(arg string) bool { return strings.Contains(arg, value) })
+	expect(r, named, "the arguments %q of %s do not name %s", args, call, value)
+}
+
+// checkListening checks that Listening reads url from the listen line, and no URL from an unrelated line.
+func checkListening(r Reporter, server agent.Server, line, url string) {
+	r.Helper()
+
+	if line == "" {
+		r.Errorf("the profile sets a Server, but the suite has no listen line: pass WithServer")
+
+		return
+	}
+
+	got, ok := server.Listening(line)
+	expect(r, ok && got == url, "Listening does not read the URL %q from the listen line %q: it returns %q and %t", url, line, got, ok)
+
+	_, ok = server.Listening(otherLine)
+	expect(r, !ok, "Listening takes a line with no URL for the listen line")
+}
+
+// checkPortTaken checks that PortTaken takes the line of a port that is in use, and no unrelated line.
+func checkPortTaken(r Reporter, server agent.Server, line string) {
+	r.Helper()
+
+	if line == "" {
+		r.Errorf("the profile sets a Server, but the suite has no line of a port in use: pass WithServer")
+
+		return
+	}
+
+	expect(r, server.PortTaken(line), "PortTaken does not take the line %q of a port in use", line)
+	expect(r, !server.PortTaken(otherLine), "PortTaken takes an unrelated line for a port in use")
+}
+
+// checkBaseURL checks that BaseURL reads the model of the sample from its models answer, that a model which the answer does not name is the error that makes
+// the runner ask again, and that a text which is no answer is an error.
+func checkBaseURL(r Reporter, server agent.Server, sample ServerSample) {
+	r.Helper()
+
+	if sample.Models == "" {
+		r.Errorf("the profile sets a Server, but the suite has no answer of the models call: pass WithServer")
+
+		return
+	}
+
+	got, err := server.BaseURL(sample.Models, sample.Model)
+	expect(r, err == nil && got == sample.BaseURL, "BaseURL does not read the base URL %q of %s from the models answer: it returns %q and %v",
+		sample.BaseURL, sample.Model, got, err)
+
+	_, err = server.BaseURL(sample.Models, unnamedModel)
+	expect(r, errors.Is(err, agent.ErrModelNotNamed),
+		"for a model that the models answer does not name, BaseURL must return an error that wraps agent.ErrModelNotNamed: it returns %v", err)
+
+	_, err = server.BaseURL(otherLine, sample.Model)
+	expect(r, err != nil, "BaseURL gives no error for a text that is no models answer")
 }
 
 // CheckRun starts a fake CLI named by the profile, in dir, and checks what it saw: the arguments of the profile, the prompt on stdin,
@@ -209,8 +358,9 @@ func runFake(adapter agent.Adapter, dir string, out io.Writer, change ...func(*a
 	return agent.Runner{Version: version}.Run(context.Background(), spec)
 }
 
-// CheckNoEdits starts the fake CLI with NoEdits set, and checks that it got the arguments of the profile followed by NoEditArgs, with no EditArgs, and every
-// variable of NoEditEnv. A run that may edit must get none of them. The argument list is exact, and launch is what the launch of the adapter adds after it.
+// CheckNoEdits starts the fake CLI with NoEdits set, and checks that it got the arguments of the profile followed by NoEditArgs, with no EditArgs.
+// The argument list is exact, and launch is what the launch of the adapter adds after it. It also checks that the adapter tells the CLI in some way that the
+// run may not edit: with an argument of the profile, or with a launch that differs from the one of a run that may edit.
 func CheckNoEdits(r Reporter, adapter agent.Adapter, dir string, launch ...string) {
 	r.Helper()
 
@@ -220,26 +370,42 @@ func CheckNoEdits(r Reporter, adapter agent.Adapter, dir string, launch ...strin
 		return
 	}
 
-	var noEdits, edits bytes.Buffer
+	var out bytes.Buffer
 
-	runFake(adapter, dir, &noEdits, func(s *agent.Spec) { s.NoEdits = true })
-	runFake(adapter, dir, &edits)
-
-	checkNoEditSeen(r, profile, strings.Split(noEdits.String(), "\n"), strings.Split(edits.String(), "\n"), launch)
-}
-
-// checkNoEditSeen checks the lines that the fake CLI printed for a step with no edits (seen) and for a step that may edit (mayEdit).
-func checkNoEditSeen(r Reporter, profile agent.Profile, seen, mayEdit, launch []string) {
-	r.Helper()
+	runFake(adapter, dir, &out, func(s *agent.Spec) { s.NoEdits = true })
 
 	args := slices.Concat(profile.Args, profile.NoEditArgs, launch)
-	expect(r, slices.Contains(seen, "args="+strings.Join(args, " ")), "the CLI of a step with no edits did not get the arguments %q", args)
+	expect(r, slices.Contains(strings.Split(out.String(), "\n"), "args="+strings.Join(args, " ")), "the CLI of a step with no edits did not get the arguments %q", args)
 
-	for name, value := range profile.NoEditEnv {
-		expect(r, name != profile.TokenVar && !slices.Contains(profile.ConfigVars, name), "the no-edit variable %s is a login variable of the profile", name)
-		expect(r, slices.Contains(seen, name+"="+value), "the CLI of a step with no edits did not get the variable %s", name)
-		expect(r, !hasPrefix(mayEdit, name+"="), "the CLI of a step that may edit got the no-edit variable %s", name)
+	may, none := adapter.Plain(agent.LaunchInput{RunDir: runFolder, Edits: true}), adapter.Plain(agent.LaunchInput{RunDir: runFolder})
+	expect(r, len(profile.EditArgs)+len(profile.NoEditArgs) > 0 || !sameLaunch(may, none),
+		"nothing tells the CLI that a step may not edit: set EditArgs or NoEditArgs in the profile, or read Edits in the launch")
+}
+
+// CheckSubagents checks that the plain launch and the sandbox of a run that may start no subagent differ from the ones of a run that may, with everything
+// else the same. The difference is the switch of the CLI, whose effect only a run of the real CLI shows. Neither launch may refuse to start.
+func CheckSubagents(r Reporter, adapter agent.Adapter) {
+	r.Helper()
+
+	launches := map[string]func(agent.LaunchInput) agent.Launch{"plain launch": adapter.Plain}
+	if adapter.Profile().Sandbox {
+		launches["sandbox"] = func(in agent.LaunchInput) agent.Launch {
+			return adapter.Sandbox(agent.SandboxPlan{Work: "/work"}, in)
+		}
 	}
+
+	for name, launch := range launches {
+		none := launch(agent.LaunchInput{RunDir: runFolder, Edits: true})
+		may := launch(agent.LaunchInput{RunDir: runFolder, Edits: true, Subagents: true})
+
+		expect(r, !sameLaunch(none, may), "the %s does not tell the CLI that a step may start no subagent: read Subagents in the launch", name)
+		expect(r, none.Refusal == "" && may.Refusal == "", "the %s refuses to start: %s%s", name, none.Refusal, may.Refusal)
+	}
+}
+
+// sameLaunch reports whether two launches start the CLI in the same way. The text form of a launch lists its maps in the order of their keys.
+func sameLaunch(a, b agent.Launch) bool {
+	return fmt.Sprintf("%+v", a) == fmt.Sprintf("%+v", b)
 }
 
 // CheckBudget starts the fake CLI with a cost cap of one dollar and checks that the profile keeps its word. A profile with BudgetFlag must pass the flag and the
@@ -331,19 +497,17 @@ func checkSeen(r Reporter, profile agent.Profile, dir string, seen, launch []str
 func CheckLaunch(r Reporter, adapter agent.Adapter) {
 	r.Helper()
 
-	const runDir = "/run/folder"
-
-	write, skills := []string{outputFile}, []string{skillFolder}
-	plain := adapter.Plain(runDir, write, skills)
+	in := agent.LaunchInput{RunDir: runFolder, Write: []string{outputFile}, Skills: []string{skillFolder}, Edits: true}
+	plain := adapter.Plain(in)
 
 	checkLaunchFiles(r, "plain launch", plain)
-	checkOpens(r, "plain launch", plain, write)
+	checkOpens(r, "plain launch", plain, in.Write)
 
 	if adapter.Profile().Sandbox {
-		box := adapter.Sandbox(agent.SandboxPlan{Work: "/work"}, runDir, write, skills)
+		box := adapter.Sandbox(agent.SandboxPlan{Work: "/work"}, in)
 
 		checkLaunchFiles(r, "sandbox", box)
-		checkOpens(r, "sandbox", box, write)
+		checkOpens(r, "sandbox", box, in.Write)
 	}
 }
 

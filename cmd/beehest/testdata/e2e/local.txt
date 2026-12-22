@@ -90,7 +90,9 @@ while IFS= read -r line; do
     'Fix each problem'*) step=fix ;;
     'Write the verdict to '*) write=${line#Write the verdict to }; write=${write%% as JSON*} ;;
   esac
-done
+done <<EOF
+$(beehestprompt)
+EOF
 echo "$step" >> "@WORK@/calls.log"
 commit() { git add "$1" && git -c user.name=agent -c user.email=agent@example.com commit -q -m "$step"; }
 case $step in

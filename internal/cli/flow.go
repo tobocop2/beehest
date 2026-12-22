@@ -124,12 +124,16 @@ type Forking interface {
 	Fork(req flow.ForkRequest) (string, error)
 }
 
-// Messaging delivers to the open run of an item: an answer to a wait, or a message to a recv.
+// Messaging delivers to the open run of an item: an answer to a wait, a message to a recv, or a message to the agent.
 type Messaging interface {
 	// Reply sends an answer to the open wait of an item. A wait that names people needs the name of the person in From.
 	Reply(item string, reply flow.Reply) error
 	// Send puts a message on the inbox of the open run of an item and returns its id.
 	Send(item string, msg flow.Outgoing) (string, error)
+	// Say stores a message for the agent of the open run of a run id or an item id, and returns the id of the message.
+	Say(target string, msg flow.TalkMessage) (string, error)
+	// Listening returns the open run that takes the messages for a run id or an item id, or why none does.
+	Listening(target string) (flow.TalkRun, error)
 }
 
 // Canceling stops runs, holds the gate of an item, and closes a round.
@@ -160,7 +164,7 @@ type flowCommands struct {
 	registry config.Adapters
 	// ownProgram builds the effects of the gate command. A nil value leaves the command out.
 	ownProgram OwnProgram
-	// console gives the input of the gate command and says whether the input and the output are a terminal. A nil value reads the process.
+	// console gives the input of the gate command and of the follow view, and says whether the input and the output are a terminal.
 	console Console
 }
 
@@ -169,7 +173,7 @@ func (f flowCommands) add(root *cobra.Command) {
 		return
 	}
 
-	root.AddCommand(f.statusCommand(), f.answerCommand(), f.sendCommand(), f.resumeCommand(), f.forkCommand(), f.cancelCommand(), f.gateGroup(), f.roundGroup())
+	root.AddCommand(f.statusCommand(), f.answerCommand(), f.sendCommand(), f.sayCommand(), f.resumeCommand(), f.forkCommand(), f.cancelCommand(), f.gateGroup(), f.roundGroup())
 
 	if f.factory.Engine != nil {
 		root.AddCommand(f.runCommand(), f.serveCommand())
@@ -281,7 +285,21 @@ func (f flowCommands) engineOptions(cfg config.Config, state string) flow.Option
 		Retention:          time.Duration(cfg.Agents.RetentionDays) * 24 * time.Hour,
 		KeepRuns:           cfg.Agents.RetentionDays == 0,
 		ReapLeftovers:      cfg.Agents.ReapLeftovers,
+		FreeModels:         freeModels(cfg.Prices),
 	}
+}
+
+// freeModels is the set of the models that the config declares free.
+func freeModels(prices map[string]model.Price) map[string]bool {
+	free := map[string]bool{}
+
+	for name, price := range prices {
+		if price.Free() {
+			free[name] = true
+		}
+	}
+
+	return free
 }
 
 // deepestSpawn is the highest max_spawn_depth of the projects: the engine registers an items queue for each depth up to it. A config with no project gives 0, the default.
@@ -405,7 +423,7 @@ func (f flowCommands) run(cmd *cobra.Command, args []string, flag, workflowFile 
 		return err
 	}
 
-	file, err := f.checkedWorkflow(cmd, workflowFile, cfg.Projects[project])
+	file, err := f.checkedWorkflow(cmd, workflowFile, cfg.Projects[project], cfg.Runners)
 	if err != nil && !errors.Is(err, errNoWorkflow) {
 		return err
 	}
@@ -433,8 +451,8 @@ func sayOffLine(stderr io.Writer, open flow.OpenRun, project config.Project, ite
 
 // refuseNoRepositoryCalls refuses the file before any step runs when the project has no repository and the file calls a builtin that needs one,
 // or when the project has the sandbox on and a step sets sandbox = None, or when its tracker has no parent link and the file reads a parent.
-// The engine refuses the second and third case at the call too.
-func refuseNoRepositoryCalls(stderr io.Writer, checker workflow.Checker, registry config.Adapters, project config.Project, file string) error {
+// It also refuses a step that lets a subagent edit files with edits = False. The engine refuses each case but the first at the call or at the start of the step too.
+func refuseNoRepositoryCalls(stderr io.Writer, checker workflow.Checker, registry config.Adapters, project config.Project, runners []model.Runner, file string) error {
 	var calls []workflow.Diagnostic
 
 	if !project.HasRepository() {
@@ -442,7 +460,7 @@ func refuseNoRepositoryCalls(stderr io.Writer, checker workflow.Checker, registr
 	}
 
 	calls = append(calls, checker.CheckSandboxNone(file, project.Name, project.RunSandboxMode())...)
-	calls = append(calls, refusedParentReads(checker, registry, project, file)...)
+	calls = slices.Concat(calls, refusedParentReads(checker, registry, project, file), refusedSubagents(checker, registry, runners, file))
 
 	if project.Forge == "" {
 		calls = append(calls, checker.CheckWaitNeedsForge(file, project.Name)...)
@@ -468,7 +486,7 @@ func (f flowCommands) target(cfg config.Config, args []string) (string, error) {
 }
 
 // checkedWorkflow returns the workflow file that run uses after it passes the check, and the check of the calls that the project cannot make.
-func (f flowCommands) checkedWorkflow(cmd *cobra.Command, named string, project config.Project) (string, error) {
+func (f flowCommands) checkedWorkflow(cmd *cobra.Command, named string, project config.Project, runners []model.Runner) (string, error) {
 	file, err := chooseWorkflow(named)
 	if err != nil {
 		return "", err
@@ -483,7 +501,7 @@ func (f flowCommands) checkedWorkflow(cmd *cobra.Command, named string, project 
 		return file, err
 	}
 
-	return file, refuseNoRepositoryCalls(cmd.ErrOrStderr(), checker, f.registry, project, file)
+	return file, refuseNoRepositoryCalls(cmd.ErrOrStderr(), checker, f.registry, project, runners, file)
 }
 
 // missingWorkflow is the refusal of a run that has no workflow file to start with.
@@ -897,7 +915,9 @@ const statusHelp = "List the runs, the questions that wait for you and the runs 
 	"A tool call reads as the name of the tool and its target. Before a line is stored, beehest removes a token shaped like an Anthropic key and the value of each environment variable that is a secret, in plain, JSON-escaped and URL-escaped form. " +
 	"A variable is a secret when its name ends in _KEY, _PAT, _DSN or _AUTH, is PAT, AUTH or DSN, holds _PAT_, or holds TOKEN, SECRET, PASSWORD or CREDENTIAL, or when its value holds scheme://user:password@ with a password. " +
 	"A value shorter than 8 bytes stays in the output, and beehest logs a warning at start that names its variable. A secret in any other variable stays, and so do the tokens of the forge and agent logins, which beehest does not pass to this check yet. " +
-	"A run that waits for an answer keeps the command open. It prints one line with the question."
+	"A run that waits for an answer keeps the command open. It prints one line with the question.\n\n" +
+	"On a terminal, type a line and press Enter to send it to the agent of an open run, as beehest say does. The view shows when the agent has it. Ctrl-C leaves the view, and the run goes on. " +
+	"A typed line never answers a question: run beehest answer for that."
 
 // errFollowAlone is returned when --follow comes with --json, --item, or no run: it reads the output of one run.
 var errFollowAlone = errors.New("give one run id or item id with --" + followFlag + ", and no --" + jsonFlag + " or --" + itemFlag)

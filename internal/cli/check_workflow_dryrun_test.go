@@ -13,6 +13,7 @@ import (
 	"github.com/tobocop2/beehest/internal/agent/claude"
 	"github.com/tobocop2/beehest/internal/cli"
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 func runDry(t *testing.T, env map[string]string, args ...string) (int, string, string) {
@@ -142,7 +143,7 @@ func TestCheckWorkflowDryRun_TheRemediationExampleWithALedgerFolderRunsTheAdmitS
 	t.Parallel()
 
 	stdout := pipelineStdout(t, `, "ledger_dir": "/ledger", "acceptance": "accept.sh", "base_result": "base.out"`)
-	admit := strings.Index(stdout, " command:admit-implement#1")
+	admit := strings.Index(stdout, " command:admit-implement#")
 
 	assert.Positive(t, admit, stdout)
 	assert.Less(t, admit, strings.Index(stdout, " agent:implement#"), "the admission check runs before the implement agent")
@@ -269,6 +270,19 @@ func TestCheckWorkflowDryRun_TheHelpTextNamesTheWaitAndRecvKeysAndTheTimeOfADryR
 	for _, want := range []string{"wait:<label>", "recv:<label>", `"answer"`, `"value"`, "takes no real time"} {
 		assert.Contains(t, strings.Join(strings.Fields(stdout.String()), " "), want)
 	}
+}
+
+func TestCheckWorkflowDryRun_TheHelpTextNamesTheSkillCheckOfEachRunner(t *testing.T) {
+	t.Parallel()
+
+	var stdout, stderr bytes.Buffer
+
+	cli.Execute(context.Background(), []string{"check", "workflow", "--help"}, cli.BuildInfo{Modules: modules(), Registry: registry(), Version: "x"}, map[string]string{}, &stdout, &stderr)
+
+	text := strings.Join(strings.Fields(stdout.String()), " ")
+
+	assert.Contains(t, text, "lists the skills that the prompts declare")
+	assert.Contains(t, text, "A runner that lacks a skill gets one line that starts with runner <name>: and the run exits 1.")
 }
 
 func TestCheckWorkflowDryRun_AFileWithProblemsStopsBeforeTheRun(t *testing.T) {
@@ -456,4 +470,104 @@ func TestCheckWorkflowDryRun_AFirstOfOverASpawnedRunReturnsTheRunThatEnded(t *te
 	code, stdout, _ := runDry(t, map[string]string{}, filepath.Join(dir, "workflow.star"))
 
 	require.Equal(t, 0, code, stdout)
+}
+
+// skillConfig writes a config folder with two runners, a project and a workflow with one agent step whose prompt declares the skill s1.
+func skillConfig(t *testing.T) string {
+	t.Helper()
+
+	dir := t.TempDir()
+	writeConfig(t, dir, "workflow.star", "def main(item):\n    agent(name = \"a\", prompt = \"p.md\", model = \"m\")\n")
+	writeConfig(t, dir, "p.md", "Run {{ skill \"s1\" }}.\n")
+	writeConfig(t, dir, "runners.star", "runner(name = \"a\", agent = \"claude\")\nrunner(name = \"b\", agent = \"claude\")\n")
+	writeConfig(t, dir, "projects/code.star", "project(source = \"/srv/repo\", base_branch = \"main\", gate = \"g\", test_report = \"r.xml\")\n")
+
+	return dir
+}
+
+// skillRun runs the dry run of skillConfig with the reader, and returns the code, the output and the reads: each runner name with the skills that the reader got.
+func skillRun(t *testing.T, reader cli.RunnerSkills, args ...string) (int, string, []string) {
+	t.Helper()
+
+	dir := skillConfig(t)
+	adapters := registry()
+	adapters.Agents[claude.Name] = &config.Entry{LoadsSkills: true}
+
+	var stdout, stderr bytes.Buffer
+
+	var reads []string
+
+	if reader != nil {
+		inner := reader
+		reader = func(runner model.Runner, names []string) string {
+			reads = append(reads, runner.Name+":"+strings.Join(names, ","))
+
+			return inner(runner, names)
+		}
+	}
+
+	full := append([]string{"check", "workflow", "--dry-run", "--config", dir, filepath.Join(dir, "workflow.star")}, args...)
+	code := cli.Execute(context.Background(), full, cli.BuildInfo{Modules: modules(), Registry: adapters, RunnerSkills: reader, Version: "x"}, map[string]string{}, &stdout, &stderr)
+
+	return code, stdout.String() + stderr.String(), reads
+}
+
+func TestCheckWorkflowDryRun_ARunnerThatLacksADeclaredSkillEndsWithExitOneAndNamesTheRunner(t *testing.T) {
+	t.Parallel()
+
+	lacking := func(runner model.Runner, _ []string) string {
+		if runner.Name == "b" {
+			return "runner b: the step names the skill s1, and /x/skills/s1 holds no SKILL.md."
+		}
+
+		return ""
+	}
+
+	code, out, reads := skillRun(t, lacking, "--project", "code")
+
+	assert.Equal(t, 1, code, out)
+	assert.Contains(t, out, "runner b: the step names the skill s1")
+	assert.NotContains(t, out, "runner a:")
+	assert.Equal(t, []string{"a:s1", "b:s1"}, reads, "each runner of the config is read, in the order of the file, with the declared skills")
+}
+
+func TestCheckWorkflowDryRun_TwoRunnersThatLackASkillGiveBothLines(t *testing.T) {
+	t.Parallel()
+
+	lacking := func(runner model.Runner, _ []string) string {
+		return "runner " + runner.Name + ": the step names the skill s1, and /x/skills/s1 holds no SKILL.md."
+	}
+
+	code, out, _ := skillRun(t, lacking, "--project", "code")
+
+	assert.Equal(t, 1, code, out)
+	assert.Contains(t, out, "runner a: the step names the skill s1")
+	assert.Contains(t, out, "runner b: the step names the skill s1")
+	assert.Less(t, strings.Index(out, "runner a:"), strings.Index(out, "runner b:"), "the lines follow the order of the config")
+}
+
+func TestCheckWorkflowDryRun_NoProjectChecksNoRunner(t *testing.T) {
+	t.Parallel()
+
+	code, out, reads := skillRun(t, func(model.Runner, []string) string { return "runner a: refused" })
+
+	assert.Equal(t, 0, code, out)
+	assert.Empty(t, reads, "with no project the check reads no config and no runner")
+}
+
+func TestCheckWorkflowDryRun_ANilRunnerSkillsReaderSkipsTheCheck(t *testing.T) {
+	t.Parallel()
+
+	code, out, _ := skillRun(t, nil, "--project", "code")
+
+	assert.Equal(t, 0, code, out)
+}
+
+func TestCheckWorkflowDryRun_EachRunnerIsReadWithTheDeclaredSkillsAndRunnersThatHoldThemPassWithExitZero(t *testing.T) {
+	t.Parallel()
+
+	code, out, reads := skillRun(t, func(model.Runner, []string) string { return "" }, "--project", "code")
+
+	assert.Equal(t, 0, code, out)
+	assert.Equal(t, []string{"a:s1", "b:s1"}, reads, "each runner of the config is read with the declared skills")
 }

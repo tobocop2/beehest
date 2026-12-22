@@ -94,32 +94,53 @@ func TestExecRunner_ACancelEndsAChildThatLeftTheProcessGroup(t *testing.T) {
 		"a child in its own session is still alive after the cancel")
 }
 
-// countScript starts 12 sleeps and prints the number of tasks in the control group of the script when the shell ends.
-// A shell that cannot fork ends with an error, and the exit trap still runs. A read of the file with the builtin read starts no process.
-const countScript = `read line < /proc/self/cgroup
-trap 'read tasks < "/sys/fs/cgroup${line#0::}/pids.current"; echo tasks=$tasks' EXIT
+// limitScript starts $0 sleeps and prints what the kernel counted in the control group of the script: the highest number of tasks and the number of refused starts.
+// Its exit code proves nothing. After a refused start dash ends with an error, but bash waits and tries again, so it can also end with zero.
+// The exit trap reads the files with the builtin read, which starts no process.
+const limitScript = `read line < /proc/self/cgroup
+group="/sys/fs/cgroup${line#0::}"
+pids=
+trap 'read peak < "$group/pids.peak"; read word refused < "$group/pids.events"; echo "peak=$peak refused=$refused"; kill $pids 2>/dev/null' EXIT
 i=0
-while [ $i -lt 12 ]; do
+while [ $i -lt $0 ]; do
   sleep 3 >/dev/null 2>&1 &
+  pids="$pids $!"
   i=$((i + 1))
 done`
 
+// startsUnderCap runs limitScript with a cap and returns the highest number of tasks in its scope and the number of starts that the kernel refused.
+func startsUnderCap(t *testing.T, limit, starts int) (peak, refused int) {
+	t.Helper()
+	requireCap(t)
+
+	done := proc.ExecRunner{Binary: "sh", Dir: t.TempDir(), Timeout: time.Minute, MaxNewProcesses: limit}.Run(t.Context(), []string{"-c", limitScript, strconv.Itoa(starts)})
+	require.NoError(t, done.SetupErr)
+
+	_, err := fmt.Sscanf(strings.TrimSpace(done.Stdout), "peak=%d refused=%d", &peak, &refused)
+	require.NoError(t, err, "stdout %q, stderr %q", done.Stdout, done.Stderr)
+
+	return peak, refused
+}
+
 func TestExecRunner_ACapKeepsTheTreeToTheCapPlusTheCommand(t *testing.T) {
 	t.Parallel()
-	requireCap(t)
 
 	const limit = 5
 
-	done := proc.ExecRunner{Binary: "sh", Dir: t.TempDir(), Timeout: time.Minute, MaxNewProcesses: limit}.Run(t.Context(), []string{"-c", countScript})
+	peak, _ := startsUnderCap(t, limit, limit+3)
+	assert.Equal(t, limit+1, peak, "the tree holds the command and %d more tasks at most", limit)
+}
 
-	assert.NotZero(t, done.ExitCode, "a start past the cap ends the shell")
+func TestExecRunner_AProcessCapStopsAStartPastIt(t *testing.T) {
+	t.Parallel()
 
-	var tasks int
+	const limit = 3
 
-	_, err := fmt.Sscanf(strings.TrimSpace(done.Stdout), "tasks=%d", &tasks)
-	require.NoError(t, err, done.Stdout)
-	assert.LessOrEqual(t, tasks, limit+1, "the tree holds the command and at most %d more tasks", limit)
-	assert.Greater(t, tasks, 1, "the script started some of its sleeps")
+	_, refused := startsUnderCap(t, limit, limit)
+	assert.Zero(t, refused, "each start up to the cap is allowed")
+
+	_, refused = startsUnderCap(t, limit, limit+1)
+	assert.Positive(t, refused, "the start past the cap is refused")
 }
 
 func TestProbeScope_AFolderWithNoUserBusFailsWithTheFix(t *testing.T) {

@@ -145,14 +145,14 @@ func (h batchHost) Pull(ctx context.Context, project, item, repo, reviewed strin
 // stateOpen is the state of a pull request that is open.
 const stateOpen = "OPEN"
 
-// SetDraft marks the pull request of the item a draft, or ready for review when draft is false.
-func (h batchHost) SetDraft(ctx context.Context, project, item, repo string, draft bool) error {
+// Draft makes the pull request of the item a draft.
+func (h batchHost) Draft(ctx context.Context, project, item, repo string) error {
 	built, number, err := h.pulls.target(ctx, project, item, repo)
 	if err != nil {
 		return err
 	}
 
-	return built.SetDraft(ctx, number, draft)
+	return built.SetDraft(ctx, number, true)
 }
 
 // Post posts the statuses on the pull request of the item as the writer role, with the status poster of the merge.

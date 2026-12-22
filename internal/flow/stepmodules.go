@@ -110,7 +110,8 @@ const agentVersion = 19
 // merge:<call>.intent#<item> and merge:<call>.poll#<item> for each member, and merge:<call>.tip after the call. The intent step no longer reads the tree that the merge makes.
 // It also removes the call of merge with `prs`, its batch:<call>.* steps and the batch_gate run: the library function batch_merge gates and splits the batch.
 // The kind merge is live again, so a run with the single merge of land 4 or older is refused by the version of the module.
-const landVersion = 16
+// Version 17 marks a member of a hand-off ready through the guards of the merge: the record of batch:<call>.ready#<item> gains the state deferred and the note field.
+const landVersion = 17
 
 // trackerVersion is the version of the tracker module. Version 2 retires the kind item_assign, which version 1 recorded. item_create takes an assignee.
 // Version 3 adds the item_stop step. Version 4 adds the item_list step.
@@ -217,7 +218,7 @@ func trackerModule() stepModule {
 // forgeModule is the forge row of moduleTable.
 func forgeModule() stepModule {
 	return stepModule{
-		name: moduleForge, version: forgeVersion, kinds: []string{baseTipKind, issueAssigneesKind, issueStateKind, landingProofKind, prClosingKind, kindPRComment, kindPRReview, prChecksKind, prEditKind, issueEditKind, prFeedbackKind, prThreadResolveKind, prHistoryKind, prListKind, prMergedKind, kindPROpen, prReadKind, prStateKind, prFetchKind, prTakeKind, pushKind, pushTagKind, roundCutKind, roundIntegrationKind, roundLandKind, roundSyncKind}, retired: []string{"board_card", "board_sync", "pr_assign"},
+		name: moduleForge, version: forgeVersion, kinds: []string{baseTipKind, issueAssigneesKind, issueStateKind, landingProofKind, prClosingKind, kindPRComment, kindPRReview, prChecksKind, prEditKind, issueEditKind, prFeedbackKind, prThreadResolveKind, prHistoryKind, prListKind, prMergedKind, kindPROpen, prReadKind, prStateKind, prFetchKind, prTakeKind, pushKind, pushTagKind, ciSweepKind, roundCutKind, roundIntegrationKind, roundLandKind, roundSyncKind}, retired: []string{"board_card", "board_sync", "pr_assign"},
 	}
 }
 
@@ -387,7 +388,7 @@ const dbosStepPrefix = "DBOS."
 func engineStep(name string) bool {
 	engine := []string{
 		itemName, string(model.StepClaim), string(model.StepReady), string(model.StepRelease), treeStepName, treeMakeStepName, othersStep, originStepName,
-		phaseName, exclusiveName, hostJobName, leaseHoldName,
+		phaseName, exclusiveName, hostJobName, leaseHoldName, laneStartName, laneStartWait,
 	}
 
 	return strings.HasPrefix(name, dbosStepPrefix) || slices.Contains(engine, name)

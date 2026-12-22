@@ -213,18 +213,20 @@ func TestSplitsHostJob_OnlyACallWithAHostAndACommandsRunnerSplits(t *testing.T) 
 		name string
 		jobs HostJobRunner
 		host string
+		key  string
 		want bool
 	}{
-		{"a runner and a host", &fakeHostJobs{}, "build", true},
-		{"a runner and no host", &fakeHostJobs{}, "", false},
-		{"no runner and a host", nil, "build", false},
+		{"a runner and a host", &fakeHostJobs{}, "build", "host:box", true},
+		{"a runner and no host", &fakeHostJobs{}, "", "", false},
+		{"no runner and a host", nil, "build", "host:box", false},
+		{"a runner and this machine", &fakeHostJobs{}, "build", "host:local", false},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, test.want, splitsHostJob(test.jobs, CommandRequest{Host: test.host}))
+			assert.Equal(t, test.want, splitsHostJob(test.jobs, ExclusiveInput{HostKey: test.key, Request: CommandRequest{Host: test.host}}))
 		})
 	}
 }

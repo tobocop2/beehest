@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -16,6 +17,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/exectest"
 
 	"github.com/tobocop2/beehest/internal/sandbox"
 )
@@ -75,15 +78,18 @@ func TestAwaitListen_AServerThatExitsFirstIsReportedAndAListenerIsReached(t *tes
 	require.NoError(t, awaitListen(t.Context(), make(chan struct{}), announcing(loopbackURL(addr.Port)), addr.Port))
 	require.NoError(t, ln.Close())
 
+	// Another program can take the closed port at once. No program listens on port 0, so the cases below never reach a listener.
+	const unheard = 0
+
 	done := make(chan struct{})
 	close(done)
-	require.ErrorIs(t, awaitLine(t.Context(), done, make(chan string), nil, addr.Port), errServerExited, "a server that exits before its line")
-	require.ErrorIs(t, awaitConnect(t.Context(), done, nil, addr.Port), errServerExited, "a server that exits after its line, before a connect")
+	require.ErrorIs(t, awaitLine(t.Context(), done, make(chan string), nil, unheard), errServerExited, "a server that exits before its line")
+	require.ErrorIs(t, awaitConnect(t.Context(), done, nil, unheard), errServerExited, "a server that exits after its line, before a connect")
 
 	ctx, cancel := context.WithCancelCause(t.Context())
 	cancel(context.DeadlineExceeded)
-	require.ErrorIs(t, awaitLine(ctx, make(chan struct{}), make(chan string), nil, addr.Port), context.DeadlineExceeded)
-	require.ErrorIs(t, awaitConnect(ctx, make(chan struct{}), nil, addr.Port), context.DeadlineExceeded)
+	require.ErrorIs(t, awaitLine(ctx, make(chan struct{}), make(chan string), nil, unheard), context.DeadlineExceeded)
+	require.ErrorIs(t, awaitConnect(ctx, make(chan struct{}), nil, unheard), context.DeadlineExceeded)
 }
 
 // announcing returns a channel that holds the URL that a server announced.
@@ -142,7 +148,7 @@ func TestAnnouncer_PassesEveryByteAndSendsTheURLOfTheFirstListenLineOnce(t *test
 	var out strings.Builder
 
 	announced := make(chan string, 1)
-	a := &announcer{out: &out, listening: func(line string) (string, bool) { return strings.CutPrefix(line, "at ") }, url: announced}
+	a := tapLine(&out, func(line string) (string, bool) { return strings.CutPrefix(line, "at ") }, announced)
 	printed := []string{"warn", "ing\nat http://127.0.0.1:", "4101\nat http://127.0.0.1:4102\n", "after"}
 
 	for _, part := range printed {
@@ -154,6 +160,20 @@ func TestAnnouncer_PassesEveryByteAndSendsTheURLOfTheFirstListenLineOnce(t *test
 	assert.Equal(t, strings.Join(printed, ""), out.String(), "every byte reaches the output of the run, the listen line included")
 	require.Len(t, announced, 1, "one URL is sent")
 	assert.Equal(t, "http://127.0.0.1:4101", <-announced, "the URL of the first whole listen line, written in parts")
+}
+
+func TestFailed_TheNoteOfAScopeThatDidNotStopJoinsTheError(t *testing.T) {
+	t.Parallel()
+
+	done := make(chan struct{})
+	close(done)
+
+	server := started{cmd: &exec.Cmd{}, done: done, stop: func() string { return "the scope did not stop" }}
+
+	_, err := server.failed(errServerSilent)
+
+	require.ErrorIs(t, err, errServerSilent)
+	assert.ErrorContains(t, err, "; the scope did not stop")
 }
 
 func TestFailed_AServerThatDidNotListenInTimeIsTheErrorAndAServerThatExitedIsTheProcessOfTheRun(t *testing.T) {
@@ -174,12 +194,12 @@ func TestFailed_AServerThatDidNotListenInTimeIsTheErrorAndAServerThatExitedIsThe
 			stopped := false
 			done := make(chan struct{})
 			close(done)
-			server := started{cmd: &exec.Cmd{}, done: done, stop: func() { stopped = true }}
+			server := started{cmd: &exec.Cmd{}, done: done, stop: func() string { stopped = true; return "" }}
 
 			ended, err := server.failed(tc.cause)
 
-			assert.True(t, stopped, "the server is stopped in both cases")
-			assert.Equal(t, tc.wantCmd, ended == server.cmd, "only a server that exited is the process of the run")
+			assert.Equal(t, tc.wantCmd, !stopped, "the run stops a server that is its process, and failed stops any other")
+			assert.Equal(t, tc.wantCmd, ended != nil && ended.cmd == server.cmd, "only a server that exited is the process of the run")
 			if tc.wantErr == nil {
 				require.NoError(t, err, "a server that exited ends the run with its exit code, not an error")
 			} else {
@@ -192,6 +212,68 @@ func TestFailed_AServerThatDidNotListenInTimeIsTheErrorAndAServerThatExitedIsThe
 
 // errNoPort is the error of a listener that refusing does not open.
 var errNoPort = errors.New("no loopback port is free")
+
+// fromServer is a server from the version from. A call of a method that it does not have goes to the nil Server that it embeds, and panics.
+type fromServer struct {
+	Server
+	from string
+}
+
+func (s fromServer) From() string { return s.from }
+
+func (fromServer) Password() string { return "CLI_PASSWORD" }
+
+func (fromServer) Attach(string) []string { return nil }
+
+func (fromServer) Serve(int) []string { return []string{"serve"} }
+
+func (fromServer) Listening(line string) (string, bool) { return listenedURL(line) }
+
+func (fromServer) PortTaken(line string) bool { return line == "port in use" }
+
+// listenedURL reads the URL that follows "listening on " in the line.
+func listenedURL(line string) (string, bool) {
+	_, address, found := strings.Cut(line, "listening on ")
+
+	return address, found
+}
+
+func TestTapLine_ALinePastTheLimitIsNotTheListenLine(t *testing.T) {
+	t.Parallel()
+
+	var out strings.Builder
+
+	url := make(chan string, 1)
+	writer := tapLine(&out, listenedURL, url)
+	parts := []string{strings.Repeat("x", maxLineBytes+1), " listening on http://127.0.0.1:1\n", "listening on http://127.0.0.1:2\n", "listening on http://127.0.0.1:3\n"}
+
+	for _, part := range parts {
+		_, err := io.WriteString(writer, part)
+		require.NoError(t, err)
+	}
+
+	require.Len(t, url, 1)
+	assert.Equal(t, "http://127.0.0.1:2", <-url, "the announcer keeps no line past the limit, reads the next one and stops at it")
+	assert.Equal(t, len(strings.Join(parts, "")), out.Len(), "every byte still reaches the output of the run")
+}
+
+func TestTapLine_KeepsNoLineAfterTheListenLine(t *testing.T) {
+	t.Parallel()
+
+	var out strings.Builder
+
+	writer := tapLine(&out, listenedURL, make(chan string, 1))
+
+	for _, part := range []string{"listening on http://127.0.0.1:2\n", "a later line with no end"} {
+		_, err := io.WriteString(writer, part)
+		require.NoError(t, err)
+	}
+
+	tap, ok := writer.(*lineTap)
+	require.True(t, ok)
+	assert.Empty(t, tap.lines.pending, "no line is split or kept once the URL is read")
+	assert.Contains(t, out.String(), "a later line with no end", "and every byte still reaches the output of the run")
+}
 
 // refusing is a listen config that opens the first opened listeners and refuses every later one with errNoPort.
 func refusing(opened int) *net.ListenConfig {
@@ -209,7 +291,7 @@ func refusing(opened int) *net.ListenConfig {
 func TestCommandAndServer_ARunWhoseServerGetsNoPortDoesNotStart(t *testing.T) {
 	t.Parallel()
 
-	p := Profile{Binary: "cli", SupportedFrom: "2.0.0", SupportedBefore: "3.0.0", Server: Server{From: "2.0.0", Attach: func(string) []string { return nil }}}
+	p := Profile{Binary: "cli", SupportedFrom: "2.0.0", SupportedBefore: "3.0.0", Server: fromServer{from: "2.0.0"}}
 	version := func(context.Context, []string, []string) (string, error) { return "2.1.0", nil }
 	words := []string{"/bin/cli"}
 
@@ -312,4 +394,17 @@ func TestConfinePlan_ThePlanOfAStepOpensNoLoopbackPortBeforeTheRunnerPicksOne(t 
 
 	kept := closedPlan(sandbox.Plan{Loopback: []int{4101}}, "/r")
 	assert.Equal(t, []int{4101}, kept.Loopback, "the closed plan keeps a loopback port that the runner added, which the models ask needs")
+}
+
+func TestListenFree_AServerWhosePortIsInUseAndThatGetsNoNewPortIsTheError(t *testing.T) {
+	t.Parallel()
+
+	script := filepath.Join(t.TempDir(), "cli")
+	require.NoError(t, exectest.Write(script, "#!/bin/sh\necho 'port in use' >&2\nexit 1\n"))
+
+	s := serving{server: fromServer{from: "2.0.0"}, words: []string{script}, lc: refusing(0)}
+
+	_, _, ended, err := s.listenFree(t.Context(), confinement{}, exec.CommandContext(t.Context(), script), 4101, io.Discard, io.Discard) //nolint:gosec // G204: a test runs the script that it wrote
+	require.ErrorIs(t, err, errNoPort)
+	assert.Nil(t, ended)
 }

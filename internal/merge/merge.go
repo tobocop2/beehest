@@ -1,9 +1,10 @@
-// Package merge merges one reviewed pull request into the base, pinned to the commit that a reviewer gated.
-// Every guard refuses before the merge call. A pull request of ours merges only when the merge reads an approval itself: a person's answer or a trusted review.
+// Package merge merges one reviewed pull request into the base, pinned to the commit that a reviewer gated, or marks it ready for the owner to merge.
+// Every guard refuses before the merge call or the ready mark. A pull request of ours merges only when the merge reads an approval itself: a person's answer or a trusted review.
 package merge
 
 import (
 	"context"
+	"errors"
 	"regexp"
 	"slices"
 	"time"
@@ -152,6 +153,9 @@ type Request struct {
 	Dir           string
 	AllowNoChecks bool
 	AllowReady    bool
+	// LaneOfCIOnce is true when the project sets ci_once and the pull request merges into a branch that is not the trunk: a lane of the batch. Its Actions runs were canceled
+	// on purpose, so its Actions checks do not count. Every other check and commit status does, and the statuses of the gate and the review are the proof.
+	LaneOfCIOnce bool
 	// OwnDraft is the number of the draft that the caller opened. The draft guard accepts that pull request, and the ready step marks it ready after the guards.
 	OwnDraft int
 	// Names are the issues that the caller says the pull request closes: it must close exactly those, and an empty list means none.
@@ -170,6 +174,8 @@ type Request struct {
 	// CIFix is the command that gives the token the right to change CI. Empty means the forge has none, and the refusal shows no command.
 	CIPaths []string
 	CIFix   string
+	// WebCommitter is the login that the forge itself commits with, for example for an edit in its web page. It may be the committer of a commit of ours. Empty means the forge has none.
+	WebCommitter string
 	// Post posts the commit statuses of the pull request after every guard passed and right before the merge call. Nil posts nothing.
 	Post Poster
 	// Pause waits between the reads of the children after the merge, while the forge may still be moving them. Nil waits on the clock. A test sets it to wait for nothing.
@@ -183,15 +189,17 @@ type Poster interface {
 	Post(ctx context.Context, found Approval) (skipped string, err error)
 }
 
-// Result is the verdict. A Done result merged the pull request. Lines are the lines to show, a refusal last.
+// Result is the verdict. A Done result merged the pull request, or marked it ready when HandOver built it. Lines are the lines to show, a refusal last.
 // Refusal holds the lines of the guard that stopped the run, and it is empty for a Done result. Lines end with Refusal.
-// In a Result that Run, Poll or Disarm builds, no line of Lines or Refusal matches a pattern of the ForbidText of the request, with each line split at its newlines.
+// Notes are what the owner must know before a merge by hand. Only HandOver sets them, and they are in Lines too.
+// In a Result that this package builds, no line of Lines, Refusal or Notes matches a pattern of the ForbidText of the request, with each line split at its newlines.
 // This holds only for patterns that do not match the words of beehest itself, such as "left out" in the replacement line or the fixed header of a refusal.
 type Result struct {
 	Stop    Stop
 	Reason  Reason
 	Lines   []string
 	Refusal []string
+	Notes   []string
 }
 
 // Reason is why a refusal happened, for a caller that acts on the cause and not on the text of a line.
@@ -226,6 +234,21 @@ func (r *refusal) detailed(texts ...string) *refusal {
 	return r
 }
 
+// failedRead makes the refusal transient, because a read of the forge that failed can pass later. A forge that lacks the read answers the same every time,
+// so that refusal stays plain and names the missing ability.
+func (r *refusal) failedRead(err error) *refusal {
+	if !errors.Is(err, model.ErrNoCapability) {
+		r.reason = Transient
+	}
+
+	var missing *model.MissingAbility
+	if errors.As(err, &missing) {
+		r.lines = append(r.lines, "        The forge cannot give what this guard needs: "+missing.Ability+".")
+	}
+
+	return r
+}
+
 func refuse(lines ...string) *refusal {
 	return &refusal{stop: Refused, lines: lines}
 }
@@ -235,12 +258,22 @@ func transient(lines ...string) *refusal {
 	return &refusal{stop: Refused, reason: Transient, lines: lines}
 }
 
+// lander says who lands the pull request after the guards.
+type lander uint8
+
+// The closed set of landers: this package merges, or the owner merges a pull request that this package marks ready.
+const (
+	engineLands lander = iota
+	ownerLands
+)
+
 // attempt is one run: the request, the first read and the lines said so far.
 type attempt struct {
-	ctx   context.Context //nolint:containedctx // one run lives inside one call of Run
-	forge Forge
-	req   Request
-	view  model.PullRequest
+	ctx    context.Context //nolint:containedctx // one run lives inside one call of Run or HandOver
+	forge  Forge
+	req    Request
+	lander lander
+	view   model.PullRequest
 	// facts are the state, head and base from the typed read, made with the first read. The state guard decides on them.
 	facts model.PullFacts
 	files int // the forge's count of changed files, read with the first read
@@ -261,31 +294,111 @@ type attempt struct {
 	// kids are the open children outside the native stack, read before the merge. The merge call that deletes the branch moves them.
 	kids  []int
 	lines []string
+	// notes are what the owner must know before a merge by hand.
+	notes []string
 }
 
 func (a *attempt) say(lines ...string) {
 	a.lines = append(a.lines, lines...)
 }
 
-// guards lists the guards in the order they run. The own-work guard reads the pull request, so it comes first.
-func guards() []func(*attempt) *refusal {
-	return []func(*attempt) *refusal{
-		(*attempt).ownWork, (*attempt).settings, (*attempt).pin, (*attempt).protected, (*attempt).alerts, (*attempt).start, (*attempt).intended, (*attempt).state, (*attempt).held, (*attempt).closing, (*attempt).orphans, (*attempt).checks,
-		(*attempt).wholeFileList, (*attempt).workflowScope, (*attempt).reviews, (*attempt).reviewed, (*attempt).provable, (*attempt).attribution, (*attempt).authors, (*attempt).draft,
+// note keeps a line for the owner, who merges by hand.
+func (a *attempt) note(line string) {
+	a.notes = append(a.notes, line)
+	a.say("note: " + line)
+}
+
+// scope says for which lander a guard runs.
+type scope uint8
+
+// The closed set of scopes. A guard with no scope runs for both landers.
+const (
+	unstated scope = iota
+	// bothLanders is a guard on the pull request itself.
+	bothLanders
+	// engineOnly is a guard on the merge call of this package, which a merge by the owner does not make.
+	engineOnly
+)
+
+// guard is one row of the table of guards.
+type guard struct {
+	name  string
+	check func(*attempt) *refusal
+	scope scope
+}
+
+// runsFor says if the guard runs for the lander.
+func (g guard) runsFor(who lander) bool {
+	return g.scope != engineOnly || who == engineLands
+}
+
+// guards is the one table of the guards, in the order they run. Run and HandOver both read it. The own-work guard reads the pull request, so it comes first.
+func guards() []guard {
+	return append(stateGuards(), contentGuards()...)
+}
+
+// stateGuards are the first guards: whose work it is, the settings, the base and the state of the pull request in the forge.
+func stateGuards() []guard {
+	return []guard{
+		{"own work", (*attempt).ownWork, bothLanders},
+		{"settings", (*attempt).settings, bothLanders},
+		{"pin", (*attempt).pin, bothLanders},
+		{"base protection", (*attempt).protected, engineOnly},
+		{"alerts", (*attempt).alerts, bothLanders},
+		{"base tip", (*attempt).start, engineOnly},
+		{"intent", (*attempt).intended, engineOnly},
+		{"state", (*attempt).state, bothLanders},
+		{"hold label", (*attempt).held, bothLanders},
+		{"closing issues", (*attempt).closing, bothLanders},
+		{"children", (*attempt).orphans, bothLanders},
+	}
+}
+
+// contentGuards run after stateGuards: the checks, the files, the reviews and the commits of the head.
+func contentGuards() []guard {
+	return []guard{
+		{"checks", (*attempt).checks, bothLanders},
+		{"file list", (*attempt).wholeFileList, engineOnly},
+		{"CI files", (*attempt).workflowScope, engineOnly},
+		{"reviews", (*attempt).reviews, bothLanders},
+		{"reviewed commit", (*attempt).reviewed, bothLanders},
+		{"proof of landing", (*attempt).provable, engineOnly},
+		{"forbidden text", (*attempt).attribution, bothLanders},
+		{"linked authors", (*attempt).authors, bothLanders},
+		{"commit addresses", (*attempt).identity, bothLanders},
+		{"draft", (*attempt).draft, engineOnly},
 	}
 }
 
 // Run runs every guard, then merges. A refusal stops before the merge call, and one of ours stops before any write.
 func Run(ctx context.Context, forge Forge, req Request) Result {
-	run := &attempt{ctx: ctx, forge: forge, req: req}
+	run := &attempt{ctx: ctx, forge: forge, req: req, lander: engineLands}
 
-	for _, guard := range guards() {
-		if stop := guard(run); stop != nil {
-			return run.result(stop)
+	return run.guarded(run.conclude)
+}
+
+// HandOver runs the guards of Run that judge the pull request, then marks a draft ready for the owner to merge. It is the one way to hand a pull request over.
+// A guard on the merge call itself does not run, and work of ours needs no approval, because the owner makes the merge.
+// A Done result left the pull request ready for review. Any other result marked nothing ready, except when the read after the mark failed.
+func HandOver(ctx context.Context, forge Forge, req Request) Result {
+	run := &attempt{ctx: ctx, forge: forge, req: req, lander: ownerLands}
+
+	return run.guarded(run.ready)
+}
+
+// guarded runs each guard of the table that applies to the lander, then the last step.
+func (a *attempt) guarded(last func() *refusal) Result {
+	for _, row := range guards() {
+		if !row.runsFor(a.lander) {
+			continue
+		}
+
+		if stop := row.check(a); stop != nil {
+			return a.result(stop)
 		}
 	}
 
-	return run.result(run.conclude())
+	return a.result(last())
 }
 
 // result is the one place that builds a Result: the lines said so far, then the lines of the stop. A nil stop is Done.
@@ -297,7 +410,7 @@ func (a *attempt) result(stop *refusal) Result {
 
 	last := withheld(a.req.ForbidText, stop.lines)
 	said := append(withheld(a.req.ForbidText, a.lines), withheld(a.req.ForbidText, stop.detail)...)
-	out := Result{Stop: stop.stop, Reason: stop.reason, Lines: append(said, last...)}
+	out := Result{Stop: stop.stop, Reason: stop.reason, Lines: append(said, last...), Notes: withheld(a.req.ForbidText, a.notes)}
 
 	if stop.stop != Done {
 		out.Refusal = last

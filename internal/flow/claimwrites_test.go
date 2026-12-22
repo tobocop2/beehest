@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -14,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/ciruns"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/roundcut"
 	trackerstore "github.com/tobocop2/beehest/internal/store"
@@ -582,23 +582,6 @@ func TestClaimWrites_APushAfterTheLossPushesNothing(t *testing.T) {
 	assert.Len(t, written, 1, "control: with the claim kept, the same push reaches the forge")
 }
 
-// draftMarks is a batch host that records each change of the draft flag as item:draft.
-type draftMarks struct {
-	batchHost
-
-	mu    sync.Mutex
-	marks []string
-}
-
-func (d *draftMarks) SetDraft(_ context.Context, _, item, _ string, draft bool) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-
-	d.marks = append(d.marks, item+":"+strconv.FormatBool(draft))
-
-	return nil
-}
-
 // handleWrite is one method of the write handle, and the count of the writes that the fakes recorded for it.
 type handleWrite struct {
 	name    string
@@ -606,7 +589,7 @@ type handleWrite struct {
 	written func() int
 }
 
-func handleWrites(h *harness, writer *fakeWriter, marks *draftMarks) []handleWrite {
+func handleWrites(h *harness, writer *fakeWriter, merger *fakeMerge) []handleWrite {
 	count := func(mu *sync.Mutex, records *[]string) func() int {
 		return func() int {
 			mu.Lock()
@@ -659,7 +642,16 @@ func handleWrites(h *harness, writer *fakeWriter, marks *draftMarks) []handleWri
 		{"push_tag", func(ctx context.Context, w runWrites) error {
 			return w.PushTag(ctx, testProject, testItem, "v1", "aaa")
 		}, forgeCount(&h.forge.pushedTags)},
-		{"ready", func(ctx context.Context, w runWrites) error { return w.MarkReady(ctx, testProject, testItem, "") }, count(&marks.mu, &marks.marks)},
+		{"ready", func(ctx context.Context, w runWrites) error {
+			_, err := w.HandOver(ctx, testProject, testItem, "aaa", MergeSettings{})
+
+			return err
+		}, count(&merger.mu, &merger.handed)},
+		{"ci_sweep", func(ctx context.Context, w runWrites) error {
+			_, err := w.SweepRuns(ctx, testProject, ciruns.Request{Branch: "fix-7", Kind: ciruns.Lane})
+
+			return err
+		}, forgeCount(&h.forge.runsAsked)},
 		{"item_create", func(ctx context.Context, w runWrites) error {
 			_, _, err := w.Create(ctx, testProject, "k", trackerstore.NewItem{Title: "t"})
 
@@ -695,11 +687,11 @@ func lapsedWrites(t *testing.T, lapsed bool) {
 	h := newHarness(t)
 	writer := newFakeWriter()
 	h.writer = writer
-	marks := &draftMarks{}
+	merger := &fakeMerge{}
 	clk := &leaseClock{now: time.Unix(1_000_000, 0)}
 	engine := launchedWith(t, h, func(deps *Deps) {
 		clk.install(&deps.Clock)
-		deps.Batch = marks
+		deps.Merge = merger
 	})
 
 	// A run that holds a trusted claim. No tick runs in the test, so nothing calls lose and the context of the claim stays live.
@@ -715,7 +707,7 @@ func lapsedWrites(t *testing.T, lapsed bool) {
 		clk.advance(trustLimit)
 	}
 
-	for _, write := range handleWrites(h, writer, marks) {
+	for _, write := range handleWrites(h, writer, merger) {
 		err := write.write(t.Context(), runWrites{e: engine, run: run, item: testItem})
 
 		if !lapsed {

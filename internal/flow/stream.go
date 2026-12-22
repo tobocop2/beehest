@@ -164,11 +164,11 @@ func fillPage(c storeView, page *streamRead, phases []string, from workflow.Stre
 	return false, nil
 }
 
-// take adds the entries of one phase that follow the cursor, and reports whether it met an entry that the page has no room for.
+// take adds the entries of one phase that follow the cursor, without the entries about the message of a person, and reports whether it met an entry that the page has no room for.
 func (r *streamRead) take(phase string, entries []AgentEntry, from workflow.StreamCursor, size *int) bool {
 	for _, entry := range entries {
 		switch {
-		case phase == from.Phase && entry.Seq <= from.Seq:
+		case phase == from.Phase && entry.Seq <= from.Seq, entry.Message != nil:
 		case !r.fits(*size, entry):
 			return true
 		default:

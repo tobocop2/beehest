@@ -3,7 +3,6 @@ package forge
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	"github.com/tobocop2/beehest/internal/model"
 )
@@ -31,13 +30,14 @@ const (
 
 	AbilityThreadResolve Ability = "resolving review threads"
 	AbilityTags          Ability = "labels and milestones"
+	AbilityRuns          Ability = "workflow runs"
 )
 
 // Abilities returns every ability, in the order of the list above.
 func Abilities() []Ability {
 	return []Ability{
 		AbilityStatuses, AbilityOpener, AbilityStacks, AbilitySyncer, AbilityAssignees, AbilityAssociation, AbilityReadyMarks,
-		AbilityQueue, AbilityAncestry, AbilityTrees, AbilityLogs, AbilityAlerts, AbilityReviews, AbilityMerged, AbilityThreadResolve, AbilityTags,
+		AbilityQueue, AbilityAncestry, AbilityTrees, AbilityLogs, AbilityAlerts, AbilityReviews, AbilityMerged, AbilityThreadResolve, AbilityTags, AbilityRuns,
 	}
 }
 
@@ -47,7 +47,7 @@ var ErrNoCapability = model.ErrNoCapability
 
 // NoCapability returns an error with the cause ErrNoCapability. It names the ability and the reason.
 func NoCapability(a Ability, reason string) error {
-	return fmt.Errorf("%w: %s: %s", ErrNoCapability, a, reason)
+	return &model.MissingAbility{Ability: string(a), Reason: reason}
 }
 
 // Queuer is the optional side of a forge that queues a merge. A forge that lacks it cannot merge a pull request in a native stack.
@@ -75,6 +75,18 @@ type Trees interface {
 // Logs is the optional side of a forge that reads the log of a check. FailedLog returns the log of the failed steps of the check run at link.
 type Logs interface {
 	FailedLog(ctx context.Context, link string) (string, error)
+}
+
+// Runs is the optional side of a forge that lists, cancels and reruns the workflow runs of its CI.
+// WorkflowRuns lists the runs that a push or a pull request of the branch of this repository started: each run that has not ended, and with a tip also each run at that commit.
+// BranchTip is the commit at the tip of a branch. CancelRun asks the forge to stop one run, and RerunRun starts one run again.
+// ActiveWorkflows counts the workflows of the repository that are not disabled.
+type Runs interface {
+	WorkflowRuns(ctx context.Context, branch, tip string) ([]model.WorkflowRun, error)
+	BranchTip(ctx context.Context, branch string) (string, error)
+	CancelRun(ctx context.Context, id int64) error
+	RerunRun(ctx context.Context, id int64) error
+	ActiveWorkflows(ctx context.Context) (int, error)
 }
 
 // Prober is the optional side of a forge whose ability depends on the instance, such as a plan tier or a feature that the owner switched off.
@@ -111,6 +123,7 @@ func holders() map[Ability]func(any) bool {
 
 		AbilityThreadResolve: implements[ThreadResolver],
 		AbilityTags:          implements[Tagger],
+		AbilityRuns:          implements[Runs],
 	}
 }
 

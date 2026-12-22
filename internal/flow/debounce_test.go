@@ -47,6 +47,18 @@ func debouncedRunIs(t *testing.T, c *Client, status dbos.WorkflowStatusType, id,
 	return len(runs) == 1 && runs[0].Status.Status == status && runs[0].Status.ID == id && debounceFileOf(t, runs[0]) == file
 }
 
+// wallNow is a reading of the wall clock with no monotonic reading, so a comparison with it uses the wall clock.
+// The store holds a debounce deadline on the wall clock. The monotonic clock stops while the host sleeps, so it reads a right start as early.
+func wallNow() time.Time { return time.Now().Round(0) }
+
+// assertStartedNoEarlierThan checks the start that the store records for the run of the item.
+func assertStartedNoEarlierThan(t *testing.T, c *Client, earliest time.Time) {
+	t.Helper()
+
+	started := replaceRuns(t, c, testItem)[0].Status.StartedAt
+	assert.False(t, started.Before(earliest.Add(-storeResolution)), "the run started at %s, before its window ended at %s", started, earliest)
+}
+
 func TestDebounce_AStartWaitsForTheWindowAndThenRunsOnceUnderTheFirstAttemptId(t *testing.T) {
 	t.Parallel()
 
@@ -55,14 +67,14 @@ func TestDebounce_AStartWaitsForTheWindowAndThenRunsOnceUnderTheFirstAttemptId(t
 	client := h.client(t, testVersion)
 	files := debounceFiles(t, "only")
 
-	began := time.Now()
+	began := wallNow()
 
 	startFile(engine, testItem, testProject, files[0], RunDebounce(debounceWindow))
 
 	soon(t, func() bool { return debouncedRunIs(t, client, dbos.WorkflowStatusDelayed, "item-12-r1", files[0]) }, "the start stores a delayed run under the id of attempt 1")
 
 	soon(t, func() bool { return debouncedRunIs(t, client, dbos.WorkflowStatusPending, "item-12-r1", files[0]) }, "the run starts when the window ends")
-	assert.GreaterOrEqual(t, time.Since(began), debounceWindow, "the run started before the window ended")
+	assertStartedNoEarlierThan(t, client, began.Add(debounceWindow))
 
 	in, err := replaceRuns(t, client, testItem)[0].input()
 	require.NoError(t, err)
@@ -308,7 +320,7 @@ func TestDebounce_AStreamOfStartsCannotHoldTheRunBackBeyondTenWindows(t *testing
 
 	in.Debounce = window
 	began := time.Now()
-	last, prior := began, began
+	last, prior := wallNow(), wallNow()
 	sent := ""
 
 	var (
@@ -320,13 +332,13 @@ func TestDebounce_AStreamOfStartsCannotHoldTheRunBackBeyondTenWindows(t *testing
 	// The pass reads the store, so the stream needs no pause. The run must start although the stream goes on.
 	for pass := 0; ; pass++ {
 		runs := replaceRuns(t, client, testItem)
-		seen = time.Now()
+		seen = wallNow()
 
 		if len(runs) == 1 && !runs[0].delayed() {
 			break
 		}
 
-		require.Less(t, seen.Sub(began), eventTimeout, "the stream of starts held the run back past the cap")
+		require.Less(t, time.Since(began), eventTimeout, "the stream of starts held the run back past the cap")
 
 		if sent != "" {
 			require.Len(t, runs, 1, replaceStates(runs))
@@ -336,10 +348,10 @@ func TestDebounce_AStreamOfStartsCannotHoldTheRunBackBeyondTenWindows(t *testing
 
 		sent = files[pass%len(files)]
 		in.File = sent
-		prior, last = last, time.Now()
+		prior, last = last, wallNow()
 
 		_, err := client.debounce(in, 1)
-		call = bracket{before: last, after: time.Now()}
+		call = bracket{before: last, after: wallNow()}
 
 		require.NoError(t, err)
 
@@ -360,9 +372,9 @@ func TestDebounce_AStreamOfStartsCannotHoldTheRunBackBeyondTenWindows(t *testing
 	}
 
 	// The run started before the read that found it. It started by its window only if the window of the latest start that took had ended by that read, and by its cap only if the cap had.
-	byCap := seen.Sub(began)+storeResolution >= debounceHold*window
+	byCap := seen.Sub(first.before)+storeResolution >= debounceHold*window
 	byWindow := seen.Sub(took)+storeResolution >= window
-	assert.True(t, byCap || byWindow, "the run started %s after the latest start that took and %s after the first: before its window and before its cap, so the bounces did not push it back", seen.Sub(took), seen.Sub(began))
+	assert.True(t, byCap || byWindow, "the run started %s after the latest start that took and %s after the first: before its window and before its cap, so the bounces did not push it back", seen.Sub(took), seen.Sub(first.before))
 
 	require.NoError(t, client.Cancel(testItem))
 }
@@ -470,7 +482,7 @@ func TestDebounce_ARunHeldInItsWindowStartsOnceWithTheLastInputWhenANewEngineTak
 	t.Cleanup(func() { require.NoError(t, first.Shutdown(t.Context())) })
 
 	client := h.client(t, testVersion)
-	began := time.Now()
+	began := wallNow()
 	starts := make([]<-chan runOutcome, 0, len(files))
 
 	for _, file := range files {
@@ -491,7 +503,7 @@ func TestDebounce_ARunHeldInItsWindowStartsOnceWithTheLastInputWhenANewEngineTak
 	engineOn(t, h, deps)
 
 	soon(t, func() bool { return debouncedRunIs(t, client, dbos.WorkflowStatusPending, "item-12-r1", files[1]) }, "the new engine starts the delayed run once, with the input of the last start")
-	assert.GreaterOrEqual(t, time.Since(began), window, "the run started before the window ended")
+	assertStartedNoEarlierThan(t, client, began.Add(window))
 	assert.Len(t, replaceRuns(t, client, testItem), 1)
 
 	require.NoError(t, client.Cancel(testItem))

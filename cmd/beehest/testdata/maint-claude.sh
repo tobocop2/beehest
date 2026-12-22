@@ -2,7 +2,7 @@
 # The fake claude of the maintenance example. It logs the step to calls.log in the work folder and saves the prompt to prompt-<step>.txt.
 # update: runs the command of the prompt in the worktree and writes the verdict for its exit code: 0 updated, 11 unchanged, else failed.
 # fix: writes the first line of the file fix-verdicts (fixed or gave-up); the file is read once for each call. With no file the verdict is fixed.
-prompt=$(cat)
+prompt=$(beehestprompt)
 write=$(printf '%s\n' "$prompt" | sed -n 's/.* to \(\/[^ ]*\) as JSON.*/\1/p' | head -n 1)
 case $prompt in
   'You update the dependencies'*) step=update ;;

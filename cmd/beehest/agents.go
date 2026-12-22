@@ -115,7 +115,7 @@ func newAgents(cfg config.Config, opts flow.Options, goos string, trees treeFind
 		enforcer: gitreads.ChooseEnforcer, outer: bubblewrap.New(opts.Env["PATH"]), goos: goos,
 		maxTurns: cfg.Agents.MaxTurns, maxBudget: cfg.Agents.MaxBudgetUSD, maxRunBudget: cfg.Agents.MaxRunBudgetUSD, maxTreeBudget: cfg.Agents.MaxTreeBudgetUSD, maxWeekBudget: cfg.Agents.MaxWeekBudgetUSD,
 		traceParent: cfg.Agents.TraceParent, contextWindow: int64(cfg.Agents.ContextWindowTokens),
-		prices: agent.DefaultPrices(),
+		prices: agent.DefaultPrices().With(cfg.Prices),
 	}
 }
 
@@ -138,7 +138,7 @@ func (a agents) specOf(request flow.AgentRequest, runner model.Runner, dir strin
 		Timeout: request.Timeout, IdleTimeout: request.IdleTimeout, Model: request.Model, Resume: request.Resume,
 		MaxTurns: a.maxTurns, MaxBudget: lowerCap(a.maxBudget, request.MaxBudget),
 		MaxContextPercent: request.MaxContextPercent, ContextWindow: a.contextWindow,
-		Log: tap, OnStart: request.Started, NoEdits: request.NoEdits, Write: outputWrites(request),
+		Log: tap, OnStart: request.Started, OnReplaced: request.Replaced, Talk: request.Talk, NoEdits: request.NoEdits, Subagents: request.Subagents, Write: outputWrites(request),
 		Traceparent: a.traceparentOf(request), Scope: request.Scope,
 	}
 }
@@ -365,6 +365,10 @@ func holdsSession(ctx context.Context, ask agent.Asker, env map[string]string, a
 // runCosted runs the spec and gives the result its cost: the one the CLI reported, or an estimate from the tokens of the run for the model.
 func (a agents) runCosted(ctx context.Context, tap *sessionTap, spec agent.Spec, modelName string) agent.Result {
 	result := a.run(ctx, spec)
+	if result.KeptFirst {
+		tap.keepFirst()
+	}
+
 	result.Spend = tap.spent(modelName, result.Streamed)
 
 	return result
@@ -383,13 +387,23 @@ func (a agents) unpricedCapNote(adapter agent.Adapter, request flow.AgentRequest
 		return ""
 	}
 
-	name := "the default model"
-	if request.Model != "" {
-		name = "the model " + request.Model
+	name := modelPhrase(request.Model)
+	if lowerCap(a.maxBudget, request.MaxBudget) > 0 {
+		return fmt.Sprintf("The step has a cost cap for one run, but the agent CLI has no option to cap the cost, and %s has no price in the price table. "+
+			"The step did not start. Set agents.max_budget_usd to 0 and remove max_budget from the step.", name)
 	}
 
 	return fmt.Sprintf("The run has a cost cap, but the agent CLI cannot cap dollars itself and %s has no price in the price table, so beehest cannot check the cap. "+
-		"The step did not start. Add a price for the model, or set agents.max_run_budget_usd, agents.max_tree_budget_usd, agents.max_week_budget_usd and agents.max_budget_usd to 0.", name)
+		"The step did not start. Declare the price of the model with price() in runners.star, or set agents.max_run_budget_usd, agents.max_tree_budget_usd and agents.max_week_budget_usd to 0.", name)
+}
+
+// modelPhrase names the model of a step in a message.
+func modelPhrase(model string) string {
+	if model == "" {
+		return "the default model"
+	}
+
+	return "the model " + model
 }
 
 // boxOf returns the sandbox plan of a step, or nil when the step has no sandbox. A step that cannot start, for want of its sandbox or a price to check its cost cap, returns the reason.
@@ -682,6 +696,8 @@ type sessionTap struct {
 	ended  bool
 	stop   agent.Stop
 	failed string
+	// first is the last message at the first result line.
+	first string
 	// limit is the first provider limit that a line reported.
 	limit *agent.Limit
 	// denied is the first reason that a line gave for a refusal that no wait cures.
@@ -789,7 +805,10 @@ func mark(set map[string]bool, ids []string) {
 // addEnd records how one line says the run ended: the result line, its cap, its error, the tool calls that the permission check refused, the first
 // provider limit, and the first refusal that no wait cures. The caller holds the lock.
 func (t *sessionTap) addEnd(seen agent.Seen) {
-	t.ended = t.ended || seen.Result
+	if seen.Result && !t.ended {
+		t.ended, t.first = true, t.text
+	}
+
 	for _, denial := range seen.Denials {
 		denial.Target = t.clean(denial.Target)
 		t.denials = append(t.denials, denial)
@@ -801,6 +820,14 @@ func (t *sessionTap) addEnd(seen agent.Seen) {
 	if t.limit == nil {
 		t.limit = seen.Limit
 	}
+}
+
+// keepFirst puts back the end that the first result line reported, a good one: its message, with no cap and no error. The cost of the later turns stays.
+func (t *sessionTap) keepFirst() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	t.text, t.stop, t.failed = t.first, "", ""
 }
 
 // addCost records the dollars and the tokens that one line holds. The caller holds the lock.

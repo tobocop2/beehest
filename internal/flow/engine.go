@@ -75,6 +75,8 @@ type Options struct {
 	MaxTreeBudget float64
 	// MaxWeekBudget is agents.max_week_budget_usd: the dollars that the agent steps of all items may spend in any seven days. 0 means no cap.
 	MaxWeekBudget float64
+	// FreeModels holds the models that the config declares free. An earlier unknown cost of such a model does not stop a capped step. Nil means none.
+	FreeModels map[string]bool
 	// MaxSpawnDepth is the depth of the deepest items queue: the highest max_spawn_depth of the projects. 0 means config.DefaultMaxSpawnDepth.
 	MaxSpawnDepth int
 	// ReviewPoll is the time between two review polls. 0 means no poll.
@@ -245,6 +247,8 @@ type Engine struct {
 	maxTreeBudget float64
 	// maxWeekBudget is Options.MaxWeekBudget.
 	maxWeekBudget float64
+	// freeModels is Options.FreeModels.
+	freeModels map[string]bool
 	// reviewPoll is the time between two review polls. 0 means no poll.
 	reviewPoll time.Duration
 	// reviewLookbackDays is the days that the review poll looks back for replies: Options.ReviewLookbackDays, or the default of the config.
@@ -380,15 +384,16 @@ func claimFolder(dir, version string, info EngineInfo) (*flock.Flock, error) {
 // newEngine makes the engine value for an opened store and a held folder lock.
 func newEngine(opts Options, deps Deps, state store, held *flock.Flock, registry step.Registry) *Engine {
 	redact := runRedactor(opts.Env)
-	if deps.Commands != nil {
-		deps.Commands = redactedCommands{inner: deps.Commands, redact: redact}
-	}
 
 	engine := &Engine{
-		registry: registry, checker: workflow.NewChecker(registry.Table()), deps: deps, maxConcurrent: opts.MaxConcurrent, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxRunBudget: opts.MaxRunBudget, maxTreeBudget: opts.MaxTreeBudget, maxWeekBudget: opts.MaxWeekBudget, reviewPoll: opts.ReviewPoll, reviewLookbackDays: cmp.Or(opts.ReviewLookbackDays, config.DefaultReviewLookbackDays), retention: opts.Retention, keepRuns: opts.KeepRuns, concurrency: opts.Concurrency, limited: make(chan limitSignal, limitSignals), overCap: opts.OverCap, serving: opts.Mode == ModeServe, setSchedule: (*Engine).schedulePoll, env: opts.Env, version: applicationVersion(opts.Version), dir: state.dir, database: opts.Database, log: state.log, lock: held, redact: redact, logger: newLogger(state.log, redact),
+		registry: registry, checker: workflow.NewChecker(registry.Table()), deps: deps, maxConcurrent: opts.MaxConcurrent, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxRunBudget: opts.MaxRunBudget, maxTreeBudget: opts.MaxTreeBudget, maxWeekBudget: opts.MaxWeekBudget, freeModels: opts.FreeModels, reviewPoll: opts.ReviewPoll, reviewLookbackDays: cmp.Or(opts.ReviewLookbackDays, config.DefaultReviewLookbackDays), retention: opts.Retention, keepRuns: opts.KeepRuns, concurrency: opts.Concurrency, limited: make(chan limitSignal, limitSignals), overCap: opts.OverCap, serving: opts.Mode == ModeServe, setSchedule: (*Engine).schedulePoll, env: opts.Env, version: applicationVersion(opts.Version), dir: state.dir, database: opts.Database, log: state.log, lock: held, redact: redact, logger: newLogger(state.log, redact),
 		procs: &groups{path: groupsFile(state.dir), stop: proc.StopScope}, scoped: opts.ReapLeftovers, tickEnd: make(chan struct{}), progress: &progress{out: opts.Progress, redact: redact},
 	}
 	warnShortSecrets(engine.logger, opts.Env)
+
+	if deps.Commands != nil {
+		engine.deps.Commands = redactedCommands{inner: deps.Commands, redact: redact, track: engine.trackJobs}
+	}
 
 	return engine
 }
@@ -513,6 +518,7 @@ func (e *Engine) register(opts Options) error {
 	dbos.RegisterWorkflow(e.ctx, e.hostJob, dbos.WithWorkflowName(hostJobName))
 	dbos.RegisterWorkflow(e.ctx, e.poll, dbos.WithWorkflowName(pollName))
 	dbos.RegisterWorkflow(e.ctx, e.leaseHold, dbos.WithWorkflowName(leaseHoldName))
+	dbos.RegisterWorkflow(e.ctx, e.laneStart, dbos.WithWorkflowName(laneStartName))
 
 	// An adaptive engine registers the agents queue at the floor, so no burst runs before the controller writes the floor at Launch.
 	agentsLimit := maxConcurrent
@@ -529,7 +535,7 @@ func (e *Engine) register(opts Options) error {
 // deepestKept returns the depth of the children of the deepest item run that can run again: one that is open, or canceled or failed and so open to a resume.
 // A project file that lowered max_spawn_depth must not leave such a run on a queue that no worker reads, and the replay of its spawn names the queue of its children.
 func (e *Engine) deepestKept() (int, error) {
-	// The depth comes from the input: a canceled row has lost its queue name.
+	// The depth comes from the input: a row canceled by an older library holds no queue name.
 	states := dbos.WithFilterStatus(dbos.WorkflowStatusPending, dbos.WorkflowStatusEnqueued, dbos.WorkflowStatusCancelled, dbos.WorkflowStatusError)
 
 	rows, err := e.store().List(dbos.WithFilterName(itemName), states, dbos.WithFilterLoadInput(true))
@@ -670,6 +676,10 @@ func (e *Engine) reapLeft() error {
 
 	if done.killed > 0 {
 		e.logger.Warn("stopped agent processes that a crashed worker left", "groups", done.killed)
+	}
+
+	if len(done.left) > 0 {
+		e.logger.Warn("left process groups of a crashed worker alone, because nothing proves that they are still its own: look at each one, and stop it yourself if it is", "groups", done.left)
 	}
 
 	return nil

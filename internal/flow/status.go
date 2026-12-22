@@ -257,13 +257,26 @@ func (c *Client) info(row dbos.WorkflowStatus) (RunInfo, error) {
 	info.OlderSteps = info.Stranded && info.Version == buildVersion(c.version)
 
 	// A row whose input does not read has no item and no project.
-	if in, err := (run{Status: row}).input(); err == nil {
+	in, inputErr := (run{Status: row}).input()
+	if inputErr == nil {
 		info.Item, info.Project = in.Item, in.Project
 	}
 
-	err := c.details(row, &info)
+	err := errors.Join(c.details(row, &info), c.addProgress(row, &info))
 
-	return info, errors.Join(err, c.addProgress(row, &info))
+	return info, errors.Join(err, c.addStartWait(row, in, &info))
+}
+
+// addStartWait fills the start limit that holds an open lane back.
+func (c *Client) addStartWait(row dbos.WorkflowStatus, in ItemInput, info *RunInfo) error {
+	if !in.StartLimited || (run{Status: row}).terminal() {
+		return nil
+	}
+
+	wait, err := c.startWait(row.ID, in, time.Now())
+	info.StartWait = wait
+
+	return err
 }
 
 // addProgress reads the progress of a run from its step records. A run that asks a question waits on it, and the question is what it shows in place of a step.

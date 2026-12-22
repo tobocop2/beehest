@@ -31,6 +31,9 @@ type platformHooks struct {
 // scoped reports whether the command runs under the cap helper. This system has no scope, so Reap does nothing here.
 func (r ExecRunner) scoped() bool { return r.MaxNewProcesses > 0 }
 
+// unitOfCall returns an empty name: this system has no scope.
+func (ExecRunner) unitOfCall() string { return "" }
+
 // cappedCommand returns the helper of the cap for a binary that is found, and a stop that does nothing: the helper has no scope to stop.
 // It returns no command and no error for a binary that is not found, so that the plain command reports it.
 func (r ExecRunner) cappedCommand(ctx context.Context, args, env []string) (*exec.Cmd, func() error, error) {
@@ -68,7 +71,7 @@ func (r ExecRunner) capHelper(ctx context.Context, found string, args []string) 
 // Text on that pipe means the helper did not set the limit: the result then holds it in SetupErr, and nothing else.
 func (r ExecRunner) run(ctx context.Context, cmd *exec.Cmd, stdout, stderr *bytes.Buffer) model.CommandResult {
 	if cmd.Args[0] != capArg0 {
-		return r.result(ctx, cmd.Run(), stdout, stderr)
+		return r.result(ctx, r.runNoted(ctx, cmd), stdout, stderr)
 	}
 
 	read, write, err := r.setupPipe()
@@ -77,7 +80,7 @@ func (r ExecRunner) run(ctx context.Context, cmd *exec.Cmd, stdout, stderr *byte
 	}
 
 	cmd.ExtraFiles = []*os.File{write}
-	runErr := cmd.Run()
+	runErr := r.runNoted(ctx, cmd)
 	_ = write.Close()
 
 	if cause := r.setupFailure(read); cause != nil {

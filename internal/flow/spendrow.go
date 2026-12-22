@@ -64,5 +64,5 @@ func (e *Engine) endSpend(ctx context.Context, execution string, in PhaseInput, 
 
 // ledgerSpend turns a sum of the ledger into the spend of a cap check.
 func ledgerSpend(sum ledger.Sum) agent.Spend {
-	return agent.Spend{Cost: sum.Dollars, Unknown: sum.Unknown}
+	return agent.Spend{Cost: sum.Dollars, Unknown: len(sum.Unpriced) > 0}
 }

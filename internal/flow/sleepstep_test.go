@@ -82,11 +82,11 @@ func TestSleep_AResumeSleepsOnlyTheTimeLeft(t *testing.T) {
 
 	const left = 2 * time.Second
 
-	began := time.Now()
+	began := wallNow()
 	err := resumedFlowWithDeadlineAt(t, newHarness(t), "def main(item):\n    sleep(\"1h\", name = \"nap\")\n    fail(\"WOKE\")\n", left)
 
 	require.ErrorContains(t, err, "WOKE")
-	assert.GreaterOrEqual(t, time.Since(began), left, "the run did not wake before its recorded time")
+	assert.GreaterOrEqual(t, wallNow().Sub(began), left, "the run did not wake before its recorded time")
 }
 
 func TestStatus_ARunInASleepShowsWhenItWakes(t *testing.T) {

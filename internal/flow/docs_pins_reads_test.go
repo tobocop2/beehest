@@ -10,11 +10,16 @@ func readPins() []docPin {
 		engineRow    = "TestPRChecks_ACheckRunWithAnEngineNameIsNeverTheEnginesOwnWhateverTheWriterPosted"
 		moved        = "TestPullsEdit_ATextThatMovedIsRefusedBeforeAnyWrite"
 		raised       = "TestPREdit_AForgeThatRefusesTheAuthorStopsTheStepAndRecordsNoOldText"
+		handSettings = "TestHandOff_TheGuardsGetTheSettingsOfTheCallAndTheFactsOfTheMember"
 	)
 
 	return []docPin{
 		{"builtin base_tip", "A tip with no commit ends the step.", []string{"TestBaseTip_ATipWithNoCommitIsAFailedRead"}},
-		{"builtin hand_off", "Only merged, rejected and moved hold data.", []string{"TestHandOff_OnlyMergedRejectedAndMovedHoldDataAndEveryOtherFieldIsEmpty"}},
+		{"builtin hand_off", "Only merged, rejected, deferred, note and moved hold data.", []string{
+			"TestHandOff_AHandOffThatNoGuardStopsHoldsOnlyTheMergedItem", "TestHandOff_AGuardThatDefersPutsTheMemberIntoDeferred", "TestHandOff_TheNotesOfTheGuardsReachTheNoticeAndTheResult",
+		}},
+		{"keyword hand_off.hold", "A member with this label is refused.", []string{"TestHandOver_AHeldDraftAndARepoOfAnotherProjectAreRefusedWithNoWrite", handSettings}},
+		{"keyword hand_off.own", "A commit of a pull request of ours with another address is refused.", []string{"TestIdentity_ACommitOfOursWithAnotherAddressIsNotHandedOver", handSettings}},
 		{"builtin issue_assignees", "An issue that nobody holds gives an empty list, and a read that fails ends the run.", []string{
 			"TestIssueAssignees_ReturnsTheLoginsThatHoldTheIssue", "TestIssueAssignees_AFailedReadNamesTheIssueAndAnIssueBelowOneIsRefused",
 		}},
@@ -91,7 +96,10 @@ func readPins() []docPin {
 		{"keyword item_list.label", "the label that an item must carry.", []string{"TestItemList_ReturnsTheItemsOfTheLabelAsOneRecordedStep"}},
 		{"keyword agent.pin", "The step starts only when the head of the work tree equals it.", []string{"TestAgentStep_APinThatIsNotTheFolderHeadIsRefusedWithBothCommits"}},
 		{"keyword agent.edits", "False makes the step read-only.", []string{
-			"TestAgentStep_EditsFalseGoesToTheAgentRequestAndTheDefaultAllowsEdits", "TestRunner_AStepWithNoEditsStartsWithTheNoEditArgumentsAndVariables", "TestAgentStep_AReadOnlyCallThatChangedATrackedFileHasAViolation",
+			"TestAgentStep_EditsFalseGoesToTheAgentRequestAndTheDefaultAllowsEdits", "TestRunner_AStepWithNoEditsStartsWithTheNoEditArgumentsAndLaunch", "TestAgentStep_AReadOnlyCallThatChangedATrackedFileHasAViolation",
+		}},
+		{"keyword agent.subagents", "False takes the subagent tools of the agent CLI away.", []string{
+			"TestAgentStep_OnlySubagentsTrueLetsTheAgentStartSubagents", "TestLaunch_AStepThatMayStartNoSubagentHasOneListOfDeniedTools",
 		}},
 		{"keyword agent.label", "It never changes what the step does.", []string{"TestAgentStep_ALabelChangesNoFieldOfTheRequestOfTheAgent", "TestAgent_AReadOnlyStepRunsOnTheReviewQueue"}},
 		{"keyword agent.max_context_percent", "the share of the context window from 0 to 100 at which the step stops.", []string{

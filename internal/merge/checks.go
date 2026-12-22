@@ -8,15 +8,28 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 )
 
-// checks refuses a head whose checks are not a pass. A skipped check is not a pass. Zero passes refuse unless the owner allowed it.
+// checks refuses a head whose checks are not a pass. A skipped check is not a pass. Zero passes refuse unless the owner allowed it, or the owner lands: then they are a note.
 func (a *attempt) checks() *refusal {
 	rows, err := a.forge.PRChecks(a.ctx, a.req.PR)
 	if err != nil {
 		return transient(fmt.Sprintf("REFUSE: cannot read the checks for #%d", a.req.PR)).detailed(err.Error())
 	}
 
+	if a.req.LaneOfCIOnce {
+		a.say("checks: the Actions checks do not count, because Actions runs once on the integration pull request.")
+		rows = slices.DeleteFunc(rows, fromActions)
+	}
+
 	a.saveLogs(rows)
 
+	return a.judged(rows)
+}
+
+// fromActions says whether a check is a job of a workflow. A commit status and the check of another app name no workflow.
+func fromActions(check model.Check) bool { return check.Workflow != "" }
+
+// judged says the outcome of the checks, or returns the refusal of the checks that are not a pass.
+func (a *attempt) judged(rows []model.Check) *refusal {
 	lines, stop := a.judge(rows)
 	if stop != nil {
 		stop.lines = append(stop.lines, fmt.Sprintf("       (above refers to #%d)", a.req.PR))
@@ -55,13 +68,17 @@ func checkOutcomes(checks []model.Check, owned bool) []string {
 // judge applies the rules of the checks. It returns the lines of a pass, or the refusal.
 func (a *attempt) judge(rows []model.Check) ([]string, *refusal) {
 	found := model.TallyChecks(rows, nil)
+	// A lane of ci_once may have no other check: the merge posts the statuses of the gate and of the review after this read.
+	none := found.Passed == 0 && !a.req.LaneOfCIOnce
 
 	switch {
 	case len(found.Failed) > 0:
 		return nil, refuse(notGreen(found)).detailed("REFUSE: checks are not green: " + strings.Join(checkOutcomes(found.Failed, false), ","))
 	case len(found.Pending) > 0:
 		return nil, transient(fmt.Sprintf("REFUSE: checks still running: %d. Wait for them.", len(found.Pending))).detailed("checks running: " + strings.Join(namesOf(found.Pending), ","))
-	case found.Passed == 0 && !a.req.AllowNoChecks:
+	case none && a.lander == ownerLands:
+		a.note(fmt.Sprintf("no check passed on #%d (%d reported). CI did not run on this head.", a.req.PR, len(rows)))
+	case none && !a.req.AllowNoChecks:
 		return nil, refuse(
 			fmt.Sprintf("REFUSE: no check passed (%d reported, 0 passed). CI did not run on this head.", len(rows)),
 			"        If every workflow skipped for a legitimate reason, run the merge again with --allow-no-checks",
@@ -108,7 +125,7 @@ func (a *attempt) workflowScope() *refusal {
 
 	answer, err := a.forge.CanWriteCI(a.ctx)
 	if err != nil {
-		return refuse("REFUSE: cannot read whether the token can change workflow files, so a workflow change cannot be merged")
+		return refuse("REFUSE: cannot read whether the token can change workflow files, so a workflow change cannot be merged").failedRead(err)
 	}
 
 	return a.ciRefusal(answer, path)
@@ -169,7 +186,7 @@ func (a *attempt) reviews() *refusal {
 
 	open, err := a.forge.UnresolvedThreads(a.ctx, a.req.PR)
 	if err != nil {
-		return refuse(fmt.Sprintf("REFUSE: the review threads of #%d could not all be read, so an unresolved one cannot be ruled out.", a.req.PR)).detailed(err.Error())
+		return refuse(fmt.Sprintf("REFUSE: the review threads of #%d could not all be read, so an unresolved one cannot be ruled out.", a.req.PR)).failedRead(err).detailed(err.Error())
 	}
 
 	return a.unresolved(open)
@@ -196,7 +213,7 @@ func (a *attempt) unresolved(open []model.ReviewThread) *refusal {
 func (a *attempt) reviewed() *refusal {
 	all, err := a.forge.Reviews(a.ctx, a.req.PR)
 	if err != nil {
-		return refuse(fmt.Sprintf("REFUSE: the reviews of #%d could not be read, so the commit that was approved cannot be checked.", a.req.PR)).detailed(err.Error())
+		return refuse(fmt.Sprintf("REFUSE: the reviews of #%d could not be read, so the commit that was approved cannot be checked.", a.req.PR)).failedRead(err).detailed(err.Error())
 	}
 
 	seen, onHead := approvedCommits(all, a.req.Gated)
@@ -227,7 +244,7 @@ func approvedCommits(all []model.Review, head string) (seen []string, onHead boo
 func (a *attempt) requests() *refusal {
 	standing, err := a.forge.OpenChangeRequests(a.ctx, a.req.PR)
 	if err != nil {
-		return refuse(fmt.Sprintf("REFUSE: the reviews of #%d could not be read, so a standing change request cannot be ruled out.", a.req.PR)).detailed(err.Error())
+		return refuse(fmt.Sprintf("REFUSE: the reviews of #%d could not be read, so a standing change request cannot be ruled out.", a.req.PR)).failedRead(err).detailed(err.Error())
 	}
 
 	if len(standing) == 0 {

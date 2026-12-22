@@ -10,7 +10,7 @@ import (
 	"github.com/tobocop2/beehest/internal/takeover"
 )
 
-func TestHandOff_OnlyMergedRejectedAndMovedHoldDataAndEveryOtherFieldIsEmpty(t *testing.T) {
+func TestHandOff_AHandOffThatNoGuardStopsHoldsOnlyTheMergedItem(t *testing.T) {
 	t.Parallel()
 
 	rig := newHandRig(t)

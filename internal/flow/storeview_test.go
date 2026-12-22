@@ -262,7 +262,7 @@ func TestStoreView_OpenAddsTheMovingRunsOfTheQueueOnce(t *testing.T) {
 	client := h.client(t, otherBuild)
 
 	markedMove(t, client)
-	// A canceled run has lost its queue, so the mark names the queue that the run left.
+	// The mark names the queue that the run left.
 	require.NoError(t, dbos.SetWorkflowAttributes(client.flow, testRun, map[string]any{moveAttribute: moveMark{To: client.version, Queue: itemsQueueName}}, dbos.WithMergeAttributes()))
 	holdMoveLock(t, client)
 

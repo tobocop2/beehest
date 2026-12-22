@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -16,26 +15,34 @@ import (
 	"time"
 
 	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/sandbox"
 )
 
-// Server is a server of its own that a CLI of the version From or later runs each step through. An empty From means the CLI has none.
-// Serve returns the arguments that start the server on a loopback port, and Attach the arguments that run the step through the server at a URL.
-// Models returns the arguments that ask the server at a URL for its models, and BaseURL reads the base URL of one model from what that call printed; for an
-// answer that does not name the model with a base URL, its error wraps ErrModelNotNamed.
-// Password names the variable that gives the server its password and its clients the same password.
-// Listening reads the URL from the line that the server prints on its stdout once it listens, and reports false for any other line.
-type Server struct {
-	From      string
-	Password  string
-	Serve     func(port int) []string
-	Attach    func(url string) []string
-	Models    func(url string) []string
-	BaseURL   func(printed, model string) (string, error)
-	Listening func(line string) (string, bool)
+// Server is the server of its own that a CLI runs each step through. A nil Server in a Profile means the CLI has none.
+type Server interface {
+	// From is the version of the CLI from which each step runs through the server.
+	From() string
+	// Password names the variable that gives the server and its clients the password of the run.
+	Password() string
+	// Serve returns the arguments that start the server on the loopback port.
+	Serve(port int) []string
+	// Attach returns the arguments that run the step through the server at url.
+	Attach(url string) []string
+	// Models returns the arguments that ask the server at url for its models.
+	Models(url string) []string
+	// BaseURL reads the base URL of model from what the Models call printed. For an answer that does not name the model with a base URL, its error wraps ErrModelNotNamed.
+	BaseURL(printed, model string) (string, error)
+	// Listening reads the URL from the line that the server prints on its stdout once it listens, and reports false for any other line.
+	Listening(line string) (string, bool)
+	// PortTaken reports whether the line is the error that the server prints on its stderr when it cannot listen because its port is in use.
+	PortTaken(line string) bool
 }
 
 // serverWait bounds the time that a server of a run takes to listen on its port.
 const serverWait = time.Minute
+
+// serverTries is the number of ports that a server of a run gets, while each one is in use when the server wants it.
+const serverTries = 3
 
 // serverPoll is the pause between two connects to a server that does not listen yet.
 const serverPoll = 50 * time.Millisecond
@@ -46,15 +53,15 @@ var errServerSilent = errors.New("the server of the CLI did not listen on its po
 // ErrModelNotNamed ends the error of Server.BaseURL for an answer that does not name the model with a base URL: the runner asks again until serverWait.
 var ErrModelNotNamed = errors.New("so the step does not start. Add the host of its provider to sandbox(network = [...]) of the step")
 
-// servedBy returns the server of the profile when the version that the CLI printed reaches it, and false when the run starts with no server.
-func servedBy(p Profile, printed string) (Server, bool) {
-	if p.Server.From == "" {
-		return Server{}, false
+// servedBy reports whether the run goes through the server of the profile: the profile has one, and the version that the CLI printed reaches it.
+func servedBy(p Profile, printed string) bool {
+	if p.Server == nil {
+		return false
 	}
 
-	reaches, _ := VersionReaches(printed, p.Server.From)
+	reaches, _ := VersionReaches(printed, p.Server.From())
 
-	return p.Server, reaches
+	return reaches
 }
 
 // freePort returns a TCP port on the loopback address that no listener holds now, from a listener that lc opens.
@@ -75,7 +82,7 @@ func withPassword(env []string, s serving) []string {
 		return env
 	}
 
-	return append(slices.Clone(env), s.server.Password+"="+rand.Text())
+	return append(slices.Clone(env), s.server.Password()+"="+rand.Text())
 }
 
 // loopbackURL is the URL of a server on the loopback port.
@@ -83,9 +90,10 @@ func loopbackURL(port int) string {
 	return "http://127.0.0.1:" + strconv.Itoa(port)
 }
 
-// serving starts the server of a run before the command of the run, and stops it after. words start the CLI, port is the port of the server that the
-// command attaches to, and model is the model of the step. A confined run learns the provider host of the model from the server first (provided).
-// lc opens the listeners that pick the free ports.
+// serving starts the server of a run before the command of the run, and stops it after. words start the CLI, port is the port that the arguments of the
+// command name for the server, and model is the model of the step. A confined run learns the provider host of the model from the server first (provided).
+// lc opens the listeners that pick the free ports. onStart gets the pid and the scope of each server as soon as it runs, and onReplaced the pid of each
+// server that the run stopped because its port was in use.
 type serving struct {
 	server     Server
 	words      []string
@@ -95,66 +103,93 @@ type serving struct {
 	confined   bool
 	c          confinement
 	temp, root string
+	onStart    func(pid int, scope string)
+	onReplaced func(pid int)
 }
 
-// started is a process of a run that a goroutine waits for: done closes when it ended, and stop stops what its start made.
+// started is a process of a run that a goroutine waits for: done closes when it ended, and stop is the stop of its starter.
 type started struct {
 	cmd  *exec.Cmd
 	done chan struct{}
-	stop func()
+	stop func() string
 }
 
-// end kills what is left of the process, waits for it and stops what its start made.
-func (s started) end() {
+// waited returns the process that cmd started, with a goroutine that waits for it.
+func waited(cmd *exec.Cmd, stop func() string) started {
+	s := started{cmd: cmd, done: make(chan struct{}), stop: stop}
+
+	go func() { _ = cmd.Wait(); close(s.done) }() //nolint:errcheck // the exit code is read from the process state
+
+	return s
+}
+
+// end kills what is left of the process, waits for it, stops what its start made and returns the note of that stop.
+func (s started) end() string {
 	killLeftovers(s.cmd)
 	<-s.done
-	s.stop()
+
+	return s.stop()
 }
 
-// start starts the server and then the command. A server that exits before it listens is returned as the process of the run, so the run ends with its exit code
-// and its output. A provider host that cannot be learned, or a server that does not listen in time, means the command does not start.
-func (s serving) start(ctx context.Context, cmd *exec.Cmd, stdout, stderr io.Writer) (*exec.Cmd, func(), error) {
-	c, server, ended, err := s.served(ctx, cmd, stdout, stderr)
-	if err != nil || ended != nil {
-		return cmdOr(ended, cmd), func() {}, err
+// start starts the server and then the command. A server that fails before it listens is returned as the process of the run, so the run ends with its exit code
+// and its output. A provider host that cannot be learned, or a server that exits with code 0 or does not listen in time, means the command does not start.
+func (s serving) start(ctx context.Context, cmd *exec.Cmd, stdout, stderr io.Writer) (*exec.Cmd, func() string, error) {
+	c, server, port, ended, err := s.served(ctx, cmd, stdout, stderr)
+	if err != nil {
+		return cmd, noStop, err
 	}
+
+	if ended != nil {
+		return ended.cmd, ended.stop, nil
+	}
+
+	s.retarget(cmd, port)
 
 	child, stop, err := s.startCommand(ctx, c, cmd, stdout, stderr)
 	if err != nil {
-		server.end()
-
-		return cmd, func() {}, err
+		return cmd, noStop, withNote(err, server.end())
 	}
 
-	return child, func() { stop(); server.end() }, nil
+	return child, func() string { return joinNotes(stop(), server.end()) }, nil
 }
 
-// served learns the provider host of the model, then starts the server of the run on its port and waits until it listens. It returns the confinement of the
-// command with that port and with no login left to fill, the server that runs, or the server that exited before it listened.
-func (s serving) served(ctx context.Context, cmd *exec.Cmd, stdout, stderr io.Writer) (confinement, started, *exec.Cmd, error) {
+// withNote adds the note to the text of the error. An empty note adds nothing.
+func withNote(err error, note string) error {
+	if note == "" {
+		return err
+	}
+
+	return fmt.Errorf("%w; %s", err, note)
+}
+
+// served learns the provider host of the model, then starts the server of the run and waits until it listens. It returns the confinement of the command with
+// the port of that server and with no login left to fill, the server that runs and its port, or the server that exited before it listened.
+func (s serving) served(ctx context.Context, cmd *exec.Cmd, stdout, stderr io.Writer) (confinement, started, int, *started, error) {
 	c, ended, err := s.provided(ctx, cmd, stdout, stderr)
 	if err != nil || ended != nil {
-		return c, started{}, ended, err
+		return c, started{}, 0, ended, err
 	}
 
-	server, ended, err := s.listen(ctx, c, cmd, s.port, stdout, stderr)
-	c.plan.Loopback = append(slices.Clone(c.plan.Loopback), s.port)
+	server, port, ended, err := s.listenFree(ctx, c, cmd, s.port, stdout, stderr)
+	c.plan.Loopback = append(slices.Clone(c.plan.Loopback), port)
 	c.login = loginFill{}
 
-	return c, server, ended, err
+	return c, server, port, ended, err
 }
 
-// cmdOr returns ended when it is set, else cmd.
-func cmdOr(ended, cmd *exec.Cmd) *exec.Cmd {
-	if ended != nil {
-		return ended
-	}
+// retarget changes the arguments of cmd that attach it to the server on the port of the run, so they attach it to the server on port.
+func (s serving) retarget(cmd *exec.Cmd, port int) {
+	old, now := s.server.Attach(loopbackURL(s.port)), s.server.Attach(loopbackURL(port))
 
-	return cmd
+	for i, arg := range cmd.Args {
+		if at := slices.Index(old, arg); at >= 0 {
+			cmd.Args[i] = now[at]
+		}
+	}
 }
 
 // startCommand starts the command of the run under c when the run is confined, else as it is.
-func (s serving) startCommand(ctx context.Context, c confinement, cmd *exec.Cmd, stdout, stderr io.Writer) (*exec.Cmd, func(), error) {
+func (s serving) startCommand(ctx context.Context, c confinement, cmd *exec.Cmd, stdout, stderr io.Writer) (*exec.Cmd, func() string, error) {
 	if s.confined {
 		return c.start(ctx, cmd, stdout, stderr)
 	}
@@ -162,76 +197,175 @@ func (s serving) startCommand(ctx context.Context, c confinement, cmd *exec.Cmd,
 	return startPlain(c.scope)(ctx, cmd, stdout, stderr)
 }
 
-// listen starts the server on port, the one port that its plan lets it bind, and waits until it listens. It returns the server that runs, or the server that
-// exited before it listened, or an error.
-func (s serving) listen(ctx context.Context, c confinement, cmd *exec.Cmd, port int, stdout, stderr io.Writer) (started, *exec.Cmd, error) {
-	serverCmd := sibling(ctx, slices.Concat(s.words, s.server.Serve(port)), cmd)
-	c.scope, c.plan.Listen = "", port
-	announced := make(chan string, 1)
+// listenFree starts the server on port as listen does, and on a new port while the port is in use, on serverTries ports in all. A server that lost its port
+// is ended and reported to onReplaced before the next start. It returns what listen returns for the last one, with its port, and the notes of the stops.
+func (s serving) listenFree(ctx context.Context, c confinement, cmd *exec.Cmd, port int, stdout, stderr io.Writer) (started, int, *started, error) {
+	notes := ""
 
-	child, stop, err := s.startCommand(ctx, c, serverCmd, &announcer{out: stdout, listening: s.server.Listening, url: announced}, stderr)
-	if err != nil {
-		return started{}, nil, err
+	for try := 1; ; try++ {
+		server, ended, taken, err := s.listen(ctx, c, cmd, port, stdout, stderr)
+		if !taken || try == serverTries {
+			server, ended, err = carry(notes, server, ended, err)
+
+			return server, port, ended, err
+		}
+
+		notes = joinNotes(notes, s.replace(ended))
+
+		if port, err = freePort(ctx, s.lc); err != nil {
+			return started{}, 0, nil, withNote(err, notes)
+		}
+	}
+}
+
+// replace ends a server whose port was in use and returns the note of its stop. It reports the server to onReplaced when the stop worked, so the record of
+// a server that may still run stays. A server that the enforcer did not start is nil.
+func (s serving) replace(server *started) string {
+	if server == nil {
+		return ""
 	}
 
-	server := started{cmd: child, done: make(chan struct{}), stop: stop}
+	note := server.end()
 
-	go func() { _ = child.Wait(); close(server.done) }() //nolint:errcheck // the exit code is read from the process state
+	if note == "" && s.onReplaced != nil {
+		s.onReplaced(server.cmd.Process.Pid)
+	}
+
+	return note
+}
+
+// carry adds the notes of the replaced servers to what the last start returned: to the stop of its server, or to the text of its error.
+func carry(notes string, server started, ended *started, err error) (started, *started, error) {
+	if ended != nil {
+		last := ended.after(notes)
+		ended = &last
+	}
+
+	if err != nil {
+		err = withNote(err, notes)
+	}
+
+	return server.after(notes), ended, err
+}
+
+// after returns s with a stop that gives note before its own.
+func (s started) after(note string) started {
+	stop := s.stop
+	s.stop = func() string { return joinNotes(note, stop()) }
+
+	return s
+}
+
+// serve starts the server on port, the one port that its plan lets it bind, and reports it to onStart. The server runs the tools of the step, so it gets a
+// scope when the step has one. The scope is a new one, because systemd refuses a second scope with the same name.
+func (s serving) serve(ctx context.Context, c confinement, cmd *exec.Cmd, port int, stdout, stderr io.Writer) (started, error) {
+	c.plan.Listen = port
+
+	if c.scope != "" {
+		c.scope = proc.NewUnit()
+	}
+
+	child, stop, err := s.startCommand(ctx, c, sibling(ctx, slices.Concat(s.words, s.server.Serve(port)), cmd), stdout, stderr)
+	if err != nil {
+		return started{}, err
+	}
+
+	report(s.onStart, child, c.scope)
+
+	return waited(child, stop), nil
+}
+
+// listen starts the server on port and waits until it listens. It returns the server that runs, or the server that exited before it listened, or an error. It
+// reports whether the server did not run because its port was in use: the enforcer says so, or the server does before it exits.
+func (s serving) listen(ctx context.Context, c confinement, cmd *exec.Cmd, port int, stdout, stderr io.Writer) (started, *started, bool, error) {
+	announced := make(chan string, 1)
+	errs, refused := s.tapPortTaken(stderr)
+
+	server, err := s.serve(ctx, c, cmd, port, tapLine(stdout, s.server.Listening, announced), errs)
+	if err != nil {
+		return started{}, nil, errors.Is(err, sandbox.ErrPortTaken), err
+	}
 
 	if err := awaitListen(ctx, server.done, announced, port); err != nil {
 		ended, err := server.failed(err)
 
-		return started{}, ended, err
+		// failed waited for the server, so every line of its output is read.
+		return started{}, ended, ended != nil && len(refused) > 0, err
 	}
 
-	return server, nil, nil
+	return server, nil, false, nil
 }
 
-// failed ends a server that did not listen. A server that exited is returned with no error, so the run ends with its exit code; any other failure is the error.
-func (s started) failed(err error) (*exec.Cmd, error) {
-	s.end()
+// tapPortTaken returns a writer in front of out for the stderr of a server, and the channel that gets the line of a port in use.
+func (s serving) tapPortTaken(out io.Writer) (io.Writer, <-chan string) {
+	found := make(chan string, 1)
 
+	return tapLine(out, func(line string) (string, bool) { return line, s.server.PortTaken(line) }, found), found
+}
+
+// failed returns a server that exited with a failure before it listened with no error: the run ends with its exit code, and stops what is left of it. For any
+// other failure it ends the server and returns the error.
+func (s started) failed(err error) (*started, error) {
 	if errors.Is(err, errServerExited) {
-		return s.cmd, nil
+		if s.cmd.ProcessState.ExitCode() != 0 {
+			return &s, nil
+		}
+
+		err = errServerExitedClean
 	}
 
-	return nil, err
+	return nil, withNote(err, s.end())
 }
 
 // errServerExited is the error of a server that exited before it listened.
 var errServerExited = errors.New("the server of the CLI exited before it listened")
 
-// announcer passes every byte that the server prints on its stdout to out, and sends on url the URL of the first line that listening reads.
-type announcer struct {
-	out       io.Writer
-	listening func(line string) (string, bool)
-	line      []byte
-	url       chan<- string
+// errServerExitedClean is the error of a server that exited with code 0 before it listened. That code would read as a step that ran and succeeded.
+var errServerExitedClean = errors.New("the server of the CLI stopped with exit code 0 before it listened, so the step did not start. " +
+	"The output of the step holds what the server printed")
+
+// tapLine returns a writer that passes every byte of an output of a server to out, and each line to an announcer until the line that read takes. It sends
+// what read returns for that line on found. A line past maxLineBytes does not reach the announcer.
+func tapLine(out io.Writer, read func(line string) (string, bool), found chan<- string) io.Writer {
+	first := &announcer{read: read, to: found}
+
+	return &lineTap{out: out, found: first, lines: &redactWriter{out: first, redactor: newRedactor(), limit: maxLineBytes}}
 }
 
-func (a *announcer) Write(p []byte) (int, error) {
-	a.read(p)
-
-	return a.out.Write(p)
+// lineTap splits the output into lines only while its announcer waits for its line.
+type lineTap struct {
+	out   io.Writer
+	found *announcer
+	lines *redactWriter
 }
 
-// read adds p to the line in progress and reads each whole line, until one names the URL of the server.
-func (a *announcer) read(p []byte) {
-	for a.url != nil && len(p) > 0 {
-		head, rest, whole := bytes.Cut(p, []byte("\n"))
-		a.line, p = append(a.line, head...), rest
-
-		if !whole {
-			return
-		}
-
-		if address, ok := a.listening(string(a.line)); ok {
-			a.url <- address
-			a.url = nil
-		}
-
-		a.line = a.line[:0]
+// Write passes data to out first, so the listen line is in the output before the step starts.
+func (t *lineTap) Write(data []byte) (int, error) {
+	n, err := t.out.Write(data)
+	if err != nil || t.found.to == nil {
+		return n, err
 	}
+
+	return t.lines.Write(data)
+}
+
+// announcer takes one line in each write, and sends on to what read returns for the first line that it takes.
+type announcer struct {
+	read func(line string) (string, bool)
+	to   chan<- string
+}
+
+func (a *announcer) Write(line []byte) (int, error) {
+	if a.to == nil {
+		return len(line), nil
+	}
+
+	if value, ok := a.read(strings.TrimSuffix(string(line), "\n")); ok {
+		a.to <- value
+		a.to = nil
+	}
+
+	return len(line), nil
 }
 
 // awaitListen waits until the server announces on its stdout that it listens on the port, and then until a connect to the port succeeds. A server that
@@ -308,7 +442,7 @@ func sibling(ctx context.Context, argv []string, cmd *exec.Cmd) *exec.Cmd {
 
 // provided returns the confinement of the run with the provider host of the model added: a loopback host as a loopback port, any other host as a domain
 // of the proxy. A run that is not confined, or that names no model, keeps its confinement. It also returns a server that exited before it listened.
-func (s serving) provided(ctx context.Context, cmd *exec.Cmd, stdout, stderr io.Writer) (confinement, *exec.Cmd, error) {
+func (s serving) provided(ctx context.Context, cmd *exec.Cmd, stdout, stderr io.Writer) (confinement, *started, error) {
 	if !s.confined || s.model == "" {
 		return s.c, nil, nil
 	}
@@ -323,23 +457,26 @@ func (s serving) provided(ctx context.Context, cmd *exec.Cmd, stdout, stderr io.
 	return c, nil, err
 }
 
-// baseURL starts the server on a port of its own, asks it for the base URL of the model under the closed plan with that port, and stops it.
-func (s serving) baseURL(ctx context.Context, cmd *exec.Cmd, stdout, stderr io.Writer) (string, *exec.Cmd, error) {
+// baseURL starts the server on a port of its own, asks it for the base URL of the model under the closed plan with that port, and stops it. A server whose
+// scope does not stop is an error, because it would run beside the step.
+func (s serving) baseURL(ctx context.Context, cmd *exec.Cmd, stdout, stderr io.Writer) (string, *started, error) {
 	port, err := freePort(ctx, s.lc)
 	if err != nil {
 		return "", nil, err
 	}
 
-	server, ended, err := s.listen(ctx, s.c, cmd, port, stdout, stderr)
+	server, port, ended, err := s.listenFree(ctx, s.c, cmd, port, stdout, stderr)
 	if err != nil || ended != nil {
 		return "", ended, err
 	}
-	defer server.end()
 
 	c := s.c
 	c.plan.Loopback = append(slices.Clone(c.plan.Loopback), port)
 
 	base, err := s.ask(ctx, c, cmd, port)
+	if note := server.end(); note != "" {
+		err = errors.Join(err, errors.New(note))
+	}
 
 	return base, nil, err
 }

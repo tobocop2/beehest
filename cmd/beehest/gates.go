@@ -21,9 +21,6 @@ import (
 	"github.com/tobocop2/beehest/internal/sandbox/gaterun"
 )
 
-// gateTimeout is the time that the gate command of a project may run on this machine.
-const gateTimeout = time.Hour
-
 var errGateSandbox = errors.New("the gate did not run")
 
 var errNoGateFolder = errors.New("the item has no worktree for the gate of the project to judge. Make the worktree of the item first, or give the gate call a program")
@@ -35,7 +32,7 @@ type projectGate struct {
 	// sandbox runs a gate under the sandbox of its project.
 	sandbox gaterun.Sandbox
 	forge   func(model.Project) (forge.Forge, error)
-	// timeout is the time that a local gate command may run. Zero means gateTimeout.
+	// timeout is the time that a local gate command may run. Zero means the time of the project (see config.Project.LocalMaxRun).
 	timeout time.Duration
 	// tools are the programs that the job of a gate_program uses, resolved when the engine starts. toolsErr is the reason when one is missing:
 	// a local gate_program job then does not start.
@@ -155,15 +152,20 @@ func (g projectGate) programShellFor(project string) gate.ProgramShell {
 		}
 
 		if !g.sandbox.Applies(project, false) {
-			return g.programs.Shell(ctx, project, root, command, cmp.Or(g.timeout, gateTimeout))
+			return g.programs.Shell(ctx, project, root, command, g.limit(project))
 		}
 
 		if err := g.programs.CheckDisk(ctx, project); err != nil {
 			return err.Error() + "\n", 1
 		}
 
-		return g.sandbox.RunJob(ctx, project, from, root, []string{"sh", "-c", command}, cmp.Or(g.timeout, gateTimeout))
+		return g.sandbox.RunJob(ctx, project, from, root, []string{"sh", "-c", command}, g.limit(project))
 	}
+}
+
+// limit is the time that a gate command of the project may run on this machine.
+func (g projectGate) limit(project string) time.Duration {
+	return cmp.Or(g.timeout, g.projects[project].LocalMaxRun())
 }
 
 // shellFor returns the function that runs the gate command of the project: under the sandbox when the project has it on and builds here, else as before.
@@ -175,10 +177,10 @@ func (g projectGate) shellFor(project string) func(context.Context, string, stri
 				return err.Error() + "\n", 1
 			}
 
-			return g.sandbox.RunGate(ctx, project, dir, []string{"sh", "-c", command}, nil, cmp.Or(g.timeout, gateTimeout))
+			return g.sandbox.RunGate(ctx, project, dir, []string{"sh", "-c", command}, nil, g.limit(project))
 		}
 
-		return g.programs.Shell(ctx, project, dir, command, cmp.Or(g.timeout, gateTimeout))
+		return g.programs.Shell(ctx, project, dir, command, g.limit(project))
 	}
 }
 
@@ -307,7 +309,7 @@ func (g projectGate) cloneURL(project config.Project) (string, error) {
 
 // reads returns the git reads of the gate, over the git of the project programs and the clone that fetch fills.
 func (g projectGate) reads() worktree.GateReads {
-	return worktree.GateReads{Git: g.programs.Git, Fetch: g.fetch, Timeout: gateTimeout, Trees: g.programs.Trees}
+	return worktree.GateReads{Git: g.programs.Git, Fetch: g.fetch, Timeout: config.DefaultLocalMaxRun, Trees: g.programs.Trees}
 }
 
 // treeOf returns the reader of the worktree of an item of the project, which runs the git of the project.

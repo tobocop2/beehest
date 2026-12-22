@@ -33,6 +33,13 @@ def _foreign(value):
         return 0
     return folded["pr"]
 
+def _stream_of(value):
+    """The name of the stream that a run recorded in its value, or "" when the value has none. The key matches whatever its case, as the record of a run decodes."""
+    if type(value) != "dict":
+        return ""
+    stream = {k.lower(): v for k, v in value.items()}.get("stream", "")
+    return stream if type(stream) == "string" else ""
+
 def _again(run, item, held, name, hold, own):
     """The state of a stopped row when its stop is read again, with the reason and the code of the stop that stands.
     The stop of a run that began on a held item is clear when no hold is set now. The stop of a claim_stop step with a code from 8 to 11 is read by claim_stop, which judges the cause.
@@ -50,8 +57,9 @@ def _again(run, item, held, name, hold, own):
         return struct(state = _idle(held), reason = "", code = 0)
     return struct(state = "stopped", reason = again.reason, code = again.code)
 
-def _settle(run, item, held, name, hold, own, delivered):
-    """The state of a row from the last run of its item. A run that succeeded is done, unless its foreign review is owed another visit or the item is held.
+def _settle(run, item, held, name, hold, own, delivered, stream):
+    """The state of a row from the last run of its item. A run that succeeded is done, unless its foreign review is owed another visit, the run is of another stream than `stream`, or the item is held.
+    A run is of another stream when its value names a stream that is not `stream`. Such a row is ready for the reader, which has not run it. A reader with no stream reads every run as its own.
     An item that a merged pull request delivered is delivered, unless it has an open run, or a done run that is not held. A stopped row is read again by _again."""
     state = run["state"]
     stopped = state == "stopped"
@@ -66,11 +74,16 @@ def _settle(run, item, held, name, hold, own, delivered):
         elif held:
             # A held item is not done: a landing that the round rejected puts the item on hold, and the next pass must not offer it again.
             state = "hold"
+        elif stream != "" and _stream_of(run["value"]) not in ["", stream]:
+            state = "ready"
         else:
             value = run["value"]
     elif stopped:
         again = _again(run, item, held, name, hold, own)
         state, reason, code = again.state, again.reason, again.code
+        if stream != "" and step == HELD_STEP and code == HELD_CODE:
+            # A stream reader reads an item held when its run began as hold: the item is on hold now, and a handed item that the owner holds stays out of the ready rows.
+            state, reason, code = "hold", "", 0
         if state != "stopped":
             step = ""
     elif state not in ["running", "failed"]:
@@ -103,8 +116,9 @@ def _joined(pulls, hold):
         joined[p["branch"]] = struct(number = number, author = author, changes_requested = changes_requested, held = held)
     return joined
 
-def queue(name, hold = "", label = "", base = "", own = {}):
+def queue(name, hold = "", label = "", base = "", own = {}, stream = ""):
     """Reads the open items, the open pull requests and the last run of each item. Returns rows, free and pulls.
+    A `stream` other than "" names the stream of the reader: a done row whose last run value names another stream is ready, not done, and has no value. A held row stays hold, and so does a row whose run stopped at the start on a hold that still stands. The default reads every run as its own.
     A `label` other than "" keeps only the rows of the items that carry that tracker label. A `base` other than "" keeps only the pull requests on that base in `pulls`.
     A `base` other than "" also reads the pull requests merged into it: a row whose issue one of them closes by a closing keyword has the state delivered and the field delivered, the number of that pull request, else 0.
     A delivered row replaces a ready, hold, failed or stopped row. It does not replace a running row, a done row, or a row whose foreign review is owed another visit.
@@ -129,7 +143,7 @@ def queue(name, hold = "", label = "", base = "", own = {}):
     for item, run in zip(items, read.runs):
         pull = joined.get(item["id"], struct(number = 0, author = "", changes_requested = False, held = False))
         number = delivered.get("#" + item["id"], 0)
-        settled = _settle(run, item["id"], item["hold"] or pull.held, name, hold, own, number)
+        settled = _settle(run, item["id"], item["hold"] or pull.held, name, hold, own, number, stream)
         rows.append(struct(
             item = item["id"],
             state = settled.state,

@@ -6,7 +6,7 @@
 #   "decline" declines the request.
 #   "GARBLE" proposes an intent that is not JSON, and "BLANK" proposes an empty intent.
 # The judge grades the reply good, unless the reply holds the word POORREPLY.
-prompt=$(cat)
+prompt=$(beehestprompt)
 printf '%s\n' "$prompt" > "@WORK@/last-prompt.txt"
 write=$(printf '%s\n' "$prompt" | sed -n 's/.* to \(\/[^ ]*\) as JSON.*/\1/p' | head -n 1)
 case $prompt in

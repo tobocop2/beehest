@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/ciruns"
 	"github.com/tobocop2/beehest/internal/config"
 	gatepkg "github.com/tobocop2/beehest/internal/gate"
 	"github.com/tobocop2/beehest/internal/model"
@@ -83,6 +84,12 @@ type fakeAgents struct {
 	stall       string
 	stallStarts int
 	stallFor    time.Duration
+	// talk is how the agent takes the messages of the people who follow the run. It runs while the agent counts as running.
+	talk func(context.Context, AgentRequest)
+	// audits holds the calls of the domain audit of the example. They are not in requests, so a test that counts the agents of a lane counts none of them.
+	audits []AgentRequest
+	// audit answers the domain audit: the output hold, and how the agent ended. A nil audit holds nothing.
+	audit func(AgentRequest) (string, agent.Outcome)
 	// fill stands for the module fill of the real runner: it runs before the agent starts, and before the engine reads the start of the tracked files.
 	fill func()
 }
@@ -118,12 +125,16 @@ func (a *fakeAgents) Run(ctx context.Context, request AgentRequest) (agent.Resul
 	}
 
 	if a.pid != 0 {
-		request.Started(a.pid)
+		request.Started(a.pid, request.Scope)
 
 		// The kill is never stopped: a stop that wins the race against the start of the function would leave the group alive, as no release kills it now.
 		// It stands in for the end of the agent: the real runner kills the group when the context ends (the cancel function of the command) and again
 		// after every wait, so a phase end that leaves no group is proved here through the context only.
 		context.AfterFunc(ctx, func() { _ = proc.KillGroupID(a.pid) }) //nolint:errcheck // ESRCH means the group has no member left
+	}
+
+	if isDomainAudit(request) {
+		return a.runAudit(request)
 	}
 
 	a.mu.Lock()
@@ -167,7 +178,35 @@ func (a *fakeAgents) Run(ctx context.Context, request AgentRequest) (agent.Resul
 	return agent.Result{Outcome: agent.OutcomeExited}, a.err
 }
 
-// start does what the real runner does just before the CLI starts: the fill, then the call of Prepared.
+// runAudit records the call of the domain audit, writes its output hold and ends it at once.
+func (a *fakeAgents) runAudit(request AgentRequest) (agent.Result, error) {
+	a.mu.Lock()
+	a.audits = append(a.audits, request)
+	audit := a.audit
+	a.mu.Unlock()
+
+	subject, outcome := "", agent.OutcomeExited
+	if audit != nil {
+		subject, outcome = audit(request)
+	}
+
+	outputs, err := json.Marshal(map[string]string{"hold": subject})
+	if err == nil {
+		err = os.WriteFile(request.OutputFile, outputs, 0o600)
+	}
+
+	return agent.Result{Outcome: outcome}, errors.Join(err, a.err)
+}
+
+// audited is the calls of the domain audit so far.
+func (a *fakeAgents) audited() []AgentRequest {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	return slices.Clone(a.audits)
+}
+
+// start does what the real runner does just before the CLI starts: the fill, then the call of Prepared. It then lets the agent take messages.
 func (a *fakeAgents) start(ctx context.Context, request AgentRequest) {
 	if a.fill != nil {
 		a.fill()
@@ -175,6 +214,10 @@ func (a *fakeAgents) start(ctx context.Context, request AgentRequest) {
 
 	if request.Prepared != nil {
 		request.Prepared(ctx)
+	}
+
+	if a.talk != nil {
+		a.talk(ctx, request)
 	}
 }
 
@@ -1684,6 +1727,21 @@ type fakeForge struct {
 	// pushed holds each Push call as project|item|branch|head|expect. pushErr fails it.
 	pushed  []string
 	pushErr error
+	// workflows is the count of active workflows. runsOf is the runs of each branch. runsErr fails Runs. runsAsked holds the project of each call of Runs.
+	// runsRead, runsCancelled and runsRerun hold each branch that was read and each run that was canceled or rerun.
+	workflows     int
+	runsOf        map[string][]model.WorkflowRun
+	runsAt        func(branch string) []model.WorkflowRun // when set, answers the runs of a branch at the time of the read, in place of runsOf
+	runsErr       error
+	rerunErr      error // fails each rerun
+	runsAsked     []string
+	runsFail      string            // the branch whose run list fails
+	onRunsFail    func()            // when set, runs as the run list fails
+	tipsNow       map[string]string // the commit at the tip of a branch. A branch that is not named is at the tip that the last run list asked for.
+	tipsAsked     map[string]string
+	runsRead      []string
+	runsCancelled []int64
+	runsRerun     []int64
 	// pushedTags holds each PushTag call as project|item|tag|head. pushTagErr fails it.
 	pushedTags []string
 	pushTagErr error
@@ -2320,4 +2378,86 @@ func sendEnvelope(ctx dbos.Client, run string, env envelope) error {
 // waiter is a script of the engine that waits as the item workflow does.
 func waiter(engine *Engine) *script {
 	return &script{e: engine, ctx: engine.ctx, in: ItemInput{Project: testProject, Item: testItem}}
+}
+
+// fakeRuns is the Actions side of a fakeForge: it answers the active workflow count and the runs of each branch, and it records each cancel and rerun as the id of the run.
+type fakeRuns struct {
+	f *fakeForge
+}
+
+// Runs answers with the workflows and the runs of the fake, or with runsErr.
+func (f *fakeForge) Runs(_ context.Context, project string) (ciruns.Runs, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.runsAsked = append(f.runsAsked, project)
+
+	return fakeRuns{f}, f.runsErr
+}
+
+func (r fakeRuns) WorkflowRuns(_ context.Context, branch, tip string) ([]model.WorkflowRun, error) {
+	r.f.mu.Lock()
+	defer r.f.mu.Unlock()
+
+	r.f.runsRead = append(r.f.runsRead, branch)
+
+	if r.f.tipsAsked == nil {
+		r.f.tipsAsked = map[string]string{}
+	}
+
+	r.f.tipsAsked[branch] = tip
+
+	if branch == r.f.runsFail {
+		if r.f.onRunsFail != nil {
+			r.f.onRunsFail()
+		}
+
+		return nil, errFake
+	}
+
+	if r.f.runsAt != nil {
+		return r.f.runsAt(branch), nil
+	}
+
+	return r.f.runsOf[branch], nil
+}
+
+func (r fakeRuns) BranchTip(_ context.Context, branch string) (string, error) {
+	r.f.mu.Lock()
+	defer r.f.mu.Unlock()
+
+	if tip, ok := r.f.tipsNow[branch]; ok {
+		return tip, nil
+	}
+
+	return r.f.tipsAsked[branch], nil
+}
+
+func (r fakeRuns) CancelRun(_ context.Context, id int64) error {
+	r.f.mu.Lock()
+	defer r.f.mu.Unlock()
+
+	r.f.runsCancelled = append(r.f.runsCancelled, id)
+
+	return nil
+}
+
+func (r fakeRuns) RerunRun(_ context.Context, id int64) error {
+	r.f.mu.Lock()
+	defer r.f.mu.Unlock()
+
+	if r.f.rerunErr != nil {
+		return r.f.rerunErr
+	}
+
+	r.f.runsRerun = append(r.f.runsRerun, id)
+
+	return nil
+}
+
+func (r fakeRuns) ActiveWorkflows(context.Context) (int, error) {
+	r.f.mu.Lock()
+	defer r.f.mu.Unlock()
+
+	return r.f.workflows, nil
 }

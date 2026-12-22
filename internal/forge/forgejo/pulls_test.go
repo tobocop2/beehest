@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -115,6 +116,38 @@ func TestPRView_TheOwnerIsToldApartByLoginNotByCase(t *testing.T) {
 	assert.Nil(t, got.State, "an empty state is no state")
 }
 
+func TestPRView_GivesTheChangedFilesAndTheCommitsWithTheAddressAndTheLoginOfEachAuthor(t *testing.T) {
+	t.Parallel()
+
+	routes := map[string]http.HandlerFunc{}
+	routes["GET "+apiRoot+"pulls/3"] = jsonOf(mergedObj())
+	routes["GET "+apiRoot+"pulls/3/files"] = jsonOf([]obj{{"filename": "b.go"}, {"filename": ".forgejo/workflows/ci.yml"}})
+	routes["GET "+apiRoot+"pulls/3/commits"] = jsonOf([]obj{
+		{
+			"sha": testTip, "author": obj{"login": "ann"}, "committer": obj{"login": "bot"},
+			"commit": obj{"message": "fix: one\n\nThe body.\n", "author": obj{"email": "ann@x"}, "committer": obj{"email": "bot@x", "date": "2026-01-01T00:00:00Z"}},
+		},
+		{"sha": testOther, "author": nil, "commit": obj{"message": "two", "author": obj{"email": "gone@x"}, "committer": obj{"email": "gone@x"}}},
+	})
+
+	_, f := serve(t, routes)
+
+	got, err := f.PRView(t.Context(), 3, "files", "commits")
+	require.NoError(t, err)
+
+	require.Len(t, got.Files, 2)
+	assert.Equal(t, []string{".forgejo/workflows/ci.yml", "b.go"}, []string{got.Files[0].Path, got.Files[1].Path})
+
+	require.Len(t, got.Commits, 2)
+	first, second := got.Commits[0], got.Commits[1]
+	assert.Equal(t, []string{testTip, "fix: one", "The body.", "2026-01-01T00:00:00Z"}, []string{first.Oid, first.MessageHeadline, first.MessageBody, first.CommittedDate})
+	require.Len(t, first.Authors, 1)
+	assert.Equal(t, []string{"ann@x", "ann"}, []string{first.Authors[0].Email, first.Authors[0].Login})
+	assert.Equal(t, []string{testOther, "two", ""}, []string{second.Oid, second.MessageHeadline, second.MessageBody})
+	require.Len(t, second.Authors, 1)
+	assert.Equal(t, []string{"gone@x", ""}, []string{second.Authors[0].Email, second.Authors[0].Login}, "an address with no account has no login")
+}
+
 func TestPRView_RefusesAnUnknownFieldAndFailedReads(t *testing.T) {
 	t.Parallel()
 
@@ -122,7 +155,18 @@ func TestPRView_RefusesAnUnknownFieldAndFailedReads(t *testing.T) {
 
 	_, err := f.PRView(t.Context(), 3, "number", "statusCheckRollup")
 	require.ErrorContains(t, err, `cannot give the pull request field "statusCheckRollup"`)
+	require.ErrorIs(t, err, forge.ErrNoCapability, "the same read fails every time")
 	assert.Empty(t, inst.requests(), "no call goes out for a field that cannot be given")
+
+	_, err = f.PRView(t.Context(), 3, "files")
+	require.ErrorContains(t, err, "files of pull request 3")
+
+	_, err = f.PRView(t.Context(), 3, "commits")
+	require.ErrorContains(t, err, "commits of pull request 3")
+	require.NotErrorIs(t, err, forge.ErrNoCapability, "a failed call can pass later")
+
+	_, err = f.PRList(t.Context(), 10, "--json", "number,files")
+	require.ErrorIs(t, err, forge.ErrNoCapability, "a list read gives no field that needs a call of its own")
 
 	_, err = f.PRView(t.Context(), 3, "comments")
 	require.ErrorContains(t, err, "comments of #3")

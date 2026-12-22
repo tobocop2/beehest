@@ -166,7 +166,7 @@ func (e *Engine) planRestarts(ctx context.Context, in ItemInput, refs []spawnedR
 	return plans, nil
 }
 
-// planRestart plans the next attempt of one failed run. The new attempt keeps the input of the failed one, with the new login.
+// planRestart plans the next attempt of one failed run. The new attempt keeps the input of the failed one, with the new login and the start limit of now.
 func (e *Engine) planRestart(ctx context.Context, in ItemInput, failed spawnedRun, taken []string) (restartPlan, error) {
 	input, err := e.latestInput(failed.Item)
 	if err != nil {
@@ -184,7 +184,7 @@ func (e *Engine) planRestart(ctx context.Context, in ItemInput, failed spawnedRu
 	}
 
 	next.Retries = failed.Retries - 1
-	input.Login = next.Login
+	input.Login, input.StartLimited = next.Login, next.StartLimited
 
 	return restartPlan{Run: next, Input: input}, nil
 }

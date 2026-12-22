@@ -65,8 +65,10 @@ type agentArgs struct {
 	skillLine string
 	// edits is the edits argument: false starts the step so that Claude Code refuses each file edit.
 	edits bool
-	tries int
-	dir   string
+	// subagents is the subagents argument: false starts the step with no tool that starts a subagent.
+	subagents bool
+	tries     int
+	dir       string
 	// git is the runner of the engine for git in dir.
 	git  proc.Runner
 	file string
@@ -88,7 +90,7 @@ func agentCall(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple
 	err := unpack(b, args, kwargs, map[string]any{
 		"prompt": &a.prompt, "model": &a.model, "runner": &a.runner, "inputs": &raw.inputs, "outputs": &raw.outputs, "pin": &a.pin,
 		"resume": &a.resume, "skill": &a.skill, "allow_paths": &raw.allow, "output_tries": &a.tries,
-		"edits": &a.edits, workflow.LabelKeyword: &a.label, timeoutKeyword: &raw.timeout, "idle_timeout": &raw.idle, "timeout_as_stop": &a.timeoutAsStop, "max_budget_usd": &raw.budget, "max_context_percent": &a.maxContext, string(sandboxKeyword): &raw.sandbox, nameKeyword: &raw.name,
+		"edits": &a.edits, "subagents": &a.subagents, workflow.LabelKeyword: &a.label, timeoutKeyword: &raw.timeout, "idle_timeout": &raw.idle, "timeout_as_stop": &a.timeoutAsStop, "max_budget_usd": &raw.budget, "max_context_percent": &a.maxContext, string(sandboxKeyword): &raw.sandbox, nameKeyword: &raw.name,
 		"data": &raw.data,
 	})
 	if err == nil && a.model == "" {
@@ -269,7 +271,7 @@ func (s *script) promptOf(a *agentArgs, name, login string) (string, error) {
 	}
 
 	// The sandbox is recorded with the prompt, in the same step, so a replay reads the sandbox of the first run and never the current default of the project.
-	rendered, err := runStep(s.e, s.ctx, name+"/render", s.renderStep(*a, login))
+	rendered, err := runStep(s.e, s.ctx, name+renderSub, s.renderStep(*a, login))
 	if err != nil {
 		return "", err
 	}
@@ -313,6 +315,9 @@ func (a *agentArgs) recallLimits(outputs map[string]any) (err error) {
 
 	return err
 }
+
+// renderSub ends the name of the step that renders the prompt of an agent call and records its model.
+const renderSub = "/render"
 
 // renderStep returns the step that renders the prompt of an agent call, records the sandbox, the lane kind, the login and the model of the call and marks its start commit.
 func (s *script) renderStep(a agentArgs, login string) func(context.Context) (stepResult, error) {
@@ -405,7 +410,7 @@ func (a agentArgs) phase(in ItemInput, login, prompt, treeStart string) PhaseInp
 	return PhaseInput{
 		Item: in.Item, Project: in.Project, Login: login, Prompt: prompt,
 		Resume: a.resume, Model: a.model, Timeout: a.timeout, IdleTimeout: a.idleTimeout, MaxBudget: a.maxBudget, MaxContextPercent: a.maxContext,
-		TimeoutAsStop: a.timeoutAsStop, NoEdits: !a.edits, OutputFile: a.file, Outputs: a.wanted(), Shapes: a.shapes(), Sandbox: a.box, Skills: a.skills, StartHead: a.startHead, TreeStart: treeStart, Base: in.Base,
+		TimeoutAsStop: a.timeoutAsStop, NoEdits: !a.edits, Subagents: a.subagents, OutputFile: a.file, Outputs: a.wanted(), Shapes: a.shapes(), Sandbox: a.box, Skills: a.skills, StartHead: a.startHead, TreeStart: treeStart, Base: in.Base,
 		Data: a.record,
 	}
 }
