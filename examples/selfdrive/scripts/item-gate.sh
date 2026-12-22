@@ -1,0 +1,229 @@
+#!/bin/sh
+# usage: sh examples/selfdrive/scripts/item-gate.sh
+# The gate of one item of beehest's own repository. It runs in the clone of the candidate head, and it judges only what the head changes:
+#   - make liter-llm-native, go vet, make format-check, make lint and the secret scan, for the whole module;
+#   - the tests of ./internal/readrules, always, so each run reports at least one test;
+#   - the tests of each package that holds a changed file. A changed .star file or a changed file in docs/ adds ./examples;
+#   - for a package of HEAVY, only the tests that the changed test files name, and the end-to-end scripts that changed;
+#   - for a changed file in scripts/ or .github/workflows/, the script <name>-test.sh, and the tests and end-to-end scripts that name the file.
+# The full suite and the coverage gate run once for the batch: vars.round.union_gate of the project file.
+#
+# A head that changes a non-test Go file of a HEAVY package and no test file of it fails: the script cannot name the tests that judge it.
+# Every step runs, also after a red one. Each step prints the line "STEP_RESULT name=<step> rc=<code>". A line that starts with "note " names a test that did not run here.
+#
+# Environment:
+#   BEEHEST_BASE_SHA   the base commit. Empty for a head with no single base, such as a sync with the trunk: the script then runs make check.
+#   GO_TEST_TIMEOUT    the time limit of a test run of make check. Empty keeps the value of the Makefile.
+#   GO_TEST_P          the number of test packages that run at once. Empty keeps the Go default.
+#
+# Exit code: 0 when every step passed, else 1.
+# shellcheck disable=SC2086 # the lists of packages, scripts and names are words with no space
+set -eu
+export LC_ALL=C
+
+# HEAVY are the packages whose whole test run takes too long for one item.
+HEAVY='internal/flow cmd/beehest'
+E2E=cmd/beehest/testdata/e2e
+REPORTS=reports
+
+cd "$(git rev-parse --show-toplevel)"
+
+if [ -z "${BEEHEST_BASE_SHA:-}" ]; then
+	echo "note the gate has no base commit, so it runs the full gate"
+	exec make check
+fi
+
+merge_base=$(git merge-base HEAD "$BEEHEST_BASE_SHA") || { echo "error the head shares no history with the base commit $BEEHEST_BASE_SHA"; exit 1; }
+
+mkdir -p "$REPORTS"
+failed=
+runs=0
+
+# step <name> <command>...: run the command and record its result.
+step() {
+	name=$1
+	shift
+	echo "== $name: $*"
+	rc=0
+	"$@" || rc=$?
+	echo "STEP_RESULT name=$name rc=$rc"
+	[ "$rc" -eq 0 ] || failed="$failed $name"
+}
+
+# tests <name> <argument>...: run go test with one JUnit report and the flags of make test.
+tests() {
+	name=$1
+	shift
+	runs=$((runs + 1))
+	step "$name" gotestsum --format standard-quiet --junitfile "$REPORTS/junit-item-$runs.xml" -- -race -gcflags='modernc.org/...=-d=checkptr=0' -count=1 -timeout 18m ${GO_TEST_P:+-p "$GO_TEST_P"} "$@"
+}
+
+# named <name> <tests> <argument>...: run the named tests, and read in the report that they ran. go test passes when -run matches no test.
+named() {
+	wanted=$2
+	name=$1
+	shift 2
+	tests "$name" "$@"
+	ran=
+	for test in $wanted; do
+		if grep -qs " name=\"$test\"" "$REPORTS/junit-item-$runs.xml"; then
+			ran=yes
+		else
+			echo "note $test did not run here. A build tag or a file name can keep it for another system"
+		fi
+	done
+	if [ -z "$ran" ]; then
+		echo "error no test of $name ran, so no test here judges the change. Add a test that runs on this host."
+		failed="$failed $name-ran-no-test"
+	fi
+}
+
+# lines <text>...: print each word on its own line, sorted, with no repeat.
+lines() { printf '%s\n' "$@" | sed '/^$/d' | sort -u; }
+
+# joined: read lines and print them as one alternation for -run.
+joined() { paste -s -d '|' -; }
+
+# package_of <file>: print the nearest folder above the file that is a Go package. A testdata folder is no package. A file with no package prints nothing.
+package_of() {
+	dir=$(dirname "$1")
+	while [ "$dir" != . ]; do
+		case /$dir/ in
+		*/testdata/*) ;;
+		*)
+			for file in "$dir"/*.go; do
+				if [ -e "$file" ]; then
+					echo "$dir"
+					return
+				fi
+			done
+			;;
+		esac
+		dir=$(dirname "$dir")
+	done
+}
+
+# is_heavy <package>
+is_heavy() {
+	case " $HEAVY " in
+	*" $1 "*) return 0 ;;
+	esac
+	return 1
+}
+
+# test_names: read test files and print the names of their top-level tests. TestScripts runs every end-to-end script, so it never counts as one test.
+test_names() {
+	while read -r file; do
+		sed -nE 's/^func ((Test|Example|Fuzz)[A-Za-z0-9_]*)\(.*/\1/p' "$file"
+	done | grep -vx -e TestScripts -e TestMain | sort -u || true
+}
+
+# core.quotePath=false keeps a name with a letter outside ASCII as it is.
+changed=$(git -c core.quotePath=false diff --name-only --no-renames "$merge_base" HEAD)
+kept=$(git -c core.quotePath=false diff --name-only --no-renames --diff-filter=d "$merge_base" HEAD)
+
+packages=
+scripts=
+e2e=
+
+while read -r file; do
+	case $file in
+	'') continue ;;
+	"$E2E"/*.txt)
+		[ ! -e "$file" ] || e2e="$e2e $(basename "$file" .txt)"
+		continue
+		;;
+	scripts/* | .github/workflows/*)
+		base=$(basename "$file")
+		stem=scripts/$(basename "$file" .sh)
+		found=
+		case $file in
+		*-test.sh) own=$file ;;
+		*) own=$stem-test.sh ;;
+		esac
+		if [ -e "$own" ]; then
+			scripts="$scripts $own"
+			found=yes
+		fi
+		for script in $(grep -lF "$file" "$E2E"/*.txt || true); do
+			e2e="$e2e $(basename "$script" .txt)"
+			found=yes
+		done
+		for test in $(git grep -lF "$base" -- '*_test.go' || true); do
+			package=$(package_of "$test")
+			if is_heavy "$package"; then
+				echo "note $test names $file. The batch gate runs it"
+			else
+				packages="$packages $package"
+				found=yes
+			fi
+		done
+		[ -n "$found" ] || echo "note no test names $file"
+		;;
+	*)
+		packages="$packages $(package_of "$file")"
+		;;
+	esac
+	case $file in
+	docs/* | *.star) packages="$packages examples" ;;
+	esac
+done <<EOF
+$changed
+EOF
+
+step native make liter-llm-native
+step vet go vet ./...
+step format make format-check
+step lint make lint
+step secrets sh scripts/secret-scan.sh
+tests rules ./internal/readrules
+
+light=
+for package in $(lines $packages); do
+	if ! is_heavy "$package"; then
+		[ "$package" = internal/readrules ] || light="$light ./$package"
+		continue
+	fi
+
+	source=$(printf '%s\n' "$changed" | grep "^$package/[^/]*\.go$" | grep -v '_test\.go$' || true)
+	names=$(printf '%s\n' "$kept" | grep "^$package/[^/]*_test\.go$" | test_names)
+	if [ -n "$names" ]; then
+		named "named-$(basename "$package")" "$names" -run "^($(printf '%s\n' "$names" | joined))\$" "./$package"
+	elif [ -n "$source" ]; then
+		echo "error $package changes and no test file of it changes, so no test here judges the change. Add or change a test in $package that fails at the base."
+		failed="$failed named-$(basename "$package")"
+	else
+		echo "note $package changes only in files that hold no test, such as a helper or data. The batch gate runs its tests"
+	fi
+done
+
+if [ -n "$light" ]; then
+	tests packages $light
+fi
+
+if [ -n "$e2e" ]; then
+	named e2e "$(lines $e2e | sed 's,^,TestScripts/,')" -run "^TestScripts\$/^($(lines $e2e | joined))\$" ./cmd/beehest
+fi
+
+case " $(lines $packages | tr '\n' ' ') " in
+*' internal/flow '*)
+	# A new flow test needs its recorded time, or make test of the batch fails.
+	step flow-list sh -c 'go test -race -list ".*" ./internal/flow | grep -E "^(Test|Example|Fuzz)" > test-flow-list.log'
+	step flow-times sh scripts/flow-shards.sh check test-flow-list.log scripts/flow-test-times.txt
+	;;
+esac
+
+for script in $(lines $scripts); do
+	if [ "$script" = scripts/casefold-test.sh ]; then
+		echo "note $script needs root. CI runs it"
+		continue
+	fi
+	step "$(basename "$script" .sh)" sh "$script"
+done
+
+if [ -n "$failed" ]; then
+	echo "item-gate: failed:$failed"
+	exit 1
+fi
+
+echo "item-gate: passed"

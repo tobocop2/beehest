@@ -157,6 +157,7 @@ A workflow needs an adapter when it names one. Each adapter uses its own tool or
 |---|---|
 | [`local`](examples/local) | One item to a reviewed branch. No tracker, no forge. |
 | [`remediation`](examples/remediation) | Turns issues from GitHub or beads into reviewed pull requests, with the merge guards. |
+| [`selfdrive`](examples/selfdrive) | Runs the remediation workflow on the issues of beehest itself. A tmux view of the runs is optional. |
 | [`queue`](examples/queue) | Works the open items of a project until no work remains. |
 | [`swarm`](examples/swarm) | Splits a job into tasks, one agent each, and lands them with one merge per priority. |
 | [`maintenance`](examples/maintenance) | Bumps the dependencies of many repositories once a week. |
