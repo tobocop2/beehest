@@ -3,8 +3,9 @@ package ledger
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
-	"strconv"
+	"maps"
 	"time"
 
 	"github.com/tobocop2/beehest/internal/store"
@@ -25,10 +26,16 @@ type Call struct {
 	At          time.Time
 }
 
-// Sum is the cost of a set of spend rows. Unknown is true when a row of the set has no cost.
+// Sum is the cost of a set of spend rows: the dollars of the rows that have a cost, and the rows that have none.
 type Sum struct {
-	Dollars float64
-	Unknown bool
+	Dollars  float64
+	Unpriced []Unpriced
+}
+
+// Unpriced is an execution with no cost that this process does not run: its run, the name of its call and the time it started.
+type Unpriced struct {
+	Run, Name string
+	At        time.Time
 }
 
 // StartCall inserts the row of an agent execution that starts now. Its cost is unknown until EndCall sets it.
@@ -65,44 +72,75 @@ func (l *Ledger) EndCall(ctx context.Context, id, session string, cost sql.NullF
 // TreeSpend sums the cost of every execution of one item tree. The tree is the id of its root run.
 // An execution that runs in this process adds 0 until it ends. A row of another process with no cost is unknown.
 func (l *Ledger) TreeSpend(ctx context.Context, tree string) (Sum, error) {
-	return l.sum(ctx, `tree =`, tree)
+	return l.sum(ctx, spendRows+`tree = $1`, tree)
 }
 
 // SpendSince sums the cost of every execution that started at since or later. An execution that runs in this process adds 0 until it ends.
 func (l *Ledger) SpendSince(ctx context.Context, since time.Time) (Sum, error) {
-	return l.sum(ctx, `at >=`, since.UnixMilli())
+	return l.sum(ctx, spendRows+`at >= $1`, since.UnixMilli())
 }
 
-// sum sums the cost of the spend rows whose column compares with arg as test says, for example `tree =`. A row with no cost is unknown unless this process runs its execution.
-func (l *Ledger) sum(ctx context.Context, test string, arg any) (Sum, error) {
-	var (
-		sum     Sum
-		unknown int
-	)
+// UnpricedOfRun lists the executions of one run that have no cost. An execution that runs in this process is not one of them.
+func (l *Ledger) UnpricedOfRun(ctx context.Context, run string) ([]Unpriced, error) {
+	sum, err := l.sum(ctx, spendRows+`run_id = $1`, run)
 
-	running, args := notIn(1, l.runningIDs())
-	query := `SELECT COALESCE(SUM(cost), 0), COALESCE(SUM(CASE WHEN cost IS NULL` + running + ` THEN 1 ELSE 0 END), 0) FROM spend WHERE ` + test + ` $` + strconv.Itoa(len(args)+1)
+	return sum.Unpriced, err
+}
 
-	if err := l.db.QueryRowContext(ctx, query, append(args, arg)...).Scan(&sum.Dollars, &unknown); err != nil {
-		return Sum{}, fmt.Errorf("sum the spend in the ledger: %w", err)
+// spendRows selects the columns that a sum reads. A sum adds the comparison that picks its rows.
+const spendRows = `SELECT call, run_id, call_name, at, cost FROM spend WHERE `
+
+// sum sums the cost of the spend rows that query selects with arg. The query is spendRows and one comparison. A row with no cost is unpriced unless this process runs its execution.
+func (l *Ledger) sum(ctx context.Context, query string, arg any) (Sum, error) {
+	const failure = "sum the spend in the ledger: %w"
+
+	running := l.runningCalls()
+
+	rows, err := l.db.QueryContext(ctx, query, arg)
+	if err != nil {
+		return Sum{}, fmt.Errorf(failure, err)
 	}
 
-	sum.Unknown = unknown > 0
+	var sum Sum
 
-	return sum, nil
+	for rows.Next() {
+		if err := sum.add(rows, running); err != nil {
+			return Sum{}, errors.Join(fmt.Errorf(failure, err), rows.Close())
+		}
+	}
+
+	return sum, errors.Join(rows.Err(), rows.Close())
 }
 
-// runningIDs returns the ids of the executions that this process runs.
-func (l *Ledger) runningIDs() []string {
+// add counts the row that rows stands on: its cost, or the row itself when it has no cost and its execution is not in running.
+func (s *Sum) add(rows *sql.Rows, running map[string]struct{}) error {
+	var (
+		call string
+		row  Unpriced
+		at   int64
+		cost sql.NullFloat64
+	)
+
+	if err := rows.Scan(&call, &row.Run, &row.Name, &at, &cost); err != nil {
+		return err //nolint:wrapcheck // the caller names the read
+	}
+
+	if _, runs := running[call]; !cost.Valid && !runs {
+		row.At = time.UnixMilli(at)
+		s.Unpriced = append(s.Unpriced, row)
+	}
+
+	s.Dollars += cost.Float64
+
+	return nil
+}
+
+// runningCalls returns the ids of the executions that this process runs.
+func (l *Ledger) runningCalls() map[string]struct{} {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	running := make([]string, 0, len(l.running))
-	for id := range l.running {
-		running = append(running, id)
-	}
-
-	return running
+	return maps.Clone(l.running)
 }
 
 // notIn returns the condition that leaves out the executions whose id is in ids, and the ids as its parameters, numbered from $first. No id gives no condition.

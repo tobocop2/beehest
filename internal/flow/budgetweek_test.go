@@ -137,7 +137,7 @@ func TestWeekCap_ALedgerWithNoRowReadsNoSpend(t *testing.T) {
 
 	engine := newAgentRig(t).h.opened(t)
 
-	spent, err := engine.weekSpend("any")
+	spent, _, err := engine.weekSpend("any")
 
 	require.NoError(t, err)
 	assert.InDelta(t, 0.0, spent.Cost, 0)

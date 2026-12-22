@@ -194,7 +194,7 @@ func TestAgents_RunTheRunnerOfTheLoginInTheWorktreeAndReadTheSession(t *testing.
 	f := newAgentFixture("noise\nsession=s1\ntext=first\r\nsession=s2\ntext=last\n", agent.Result{Outcome: agent.OutcomeExited})
 	started := 0
 	req := request()
-	req.Started = func(int) { started++ }
+	req.Started = func(int, string) { started++ }
 
 	got, err := f.agents.Run(t.Context(), req)
 
@@ -212,7 +212,7 @@ func TestAgents_RunTheRunnerOfTheLoginInTheWorktreeAndReadTheSession(t *testing.
 	assert.Equal(t, model.Runner{Name: "main", Agent: model.Agent("fake"), ConfigDir: "/login"}, f.spec.Runner)
 	assert.Equal(t, model.Agent("fake"), f.kind, "the adapter is the one the runner names")
 
-	f.spec.OnStart(1)
+	f.spec.OnStart(1, "")
 	assert.Equal(t, 1, started)
 }
 

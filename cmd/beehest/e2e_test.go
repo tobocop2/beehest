@@ -72,6 +72,10 @@ func TestMain(m *testing.M) {
 		return
 	}
 
+	if len(os.Args) > 2 && os.Args[1] == fakeHoldArg {
+		fakeHold()
+	}
+
 	testscript.Main(m, map[string]func(){"beehest": e2eBeehest, "beehestreal": e2eReal, "beehestswarm": e2eSwarm, "beehestround": e2eRound, "beehestprompt": e2ePrompt})
 }
 
@@ -1033,6 +1037,7 @@ func TestScripts(t *testing.T) {
 			"pipeinit": cmdPipelineInit, "pipefakes": cmdPipelineFakes,
 			"approvalsfakes": cmdApprovalsFakes, "forgefake": cmdForgeFake, "approvalsinit": cmdApprovalsInit, "approvalskeys": cmdApprovalsKeys,
 			"reviewfakes": cmdReviewLoopFakes, "claudemodel": cmdClaudeModel, "pgdatabase": cmdPgDatabase, "dbquery": cmdDBQuery,
+			"oldrun": cmdOldRun,
 		},
 		Condition: e2eCondition,
 	})

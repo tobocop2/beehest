@@ -1,0 +1,70 @@
+# The engine dies by SIGKILL while a Claude step that got one message waits for the next one. The step lives on.
+# The next beehest run stops it by the record of the first one and resumes its session. The agent gets the message that a person sent in between, and gets no
+# message twice.
+isolate
+# The engine reads the start time of a process from ps, which isolate does not offer. Without ps it records no process.
+env PATH=$PATH${:}/usr/bin${:}/bin
+
+exec git init -q -b main origin
+exec git -C origin add readme.txt
+exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m start
+example local/project.star config/projects/local.star
+replace config/projects/local.star '~/work/your-repo' $WORK/origin
+replace config/projects/local.star 'sandbox = "on",' 'sandbox = "off",'
+subst fake/claude
+chmod 755 fake/claude
+cp body.txt fake/hang
+
+exec beehestreal item add local paint-door --title 'Paint the door' --body-file body.txt
+! exec beehestreal run paint-door local --workflow flow/wf.star &
+waitsession s1
+exec beehestreal say paint-door use the blue one
+# The view prints the line from the stored record, so the kill comes after the store.
+! exec sh -c 'exec beehestreal status paint-door --follow > view' &
+waitline view 'the agent has the message of'
+oldrun recorded 1
+kill -KILL
+wait
+oldrun live 0 1
+
+exec beehestreal say paint-door then the red one
+rm fake/hang
+exec beehestreal run paint-door local --workflow flow/wf.star
+stdout 'item paint-door finished'
+oldrun gone
+
+# The second start resumed the session, which holds the first message.
+grep -count=1 'resume s1' starts
+grep -count=2 '' starts
+grep -count=1 'use the blue one' heard
+grep -count=1 'then the red one' heard
+exec beehestreal status paint-door --follow
+stdout -count=1 '^-- the agent has the message of cli:.*: use the blue one$'
+stdout -count=1 '^-- the agent has the message of cli:.*: then the red one$'
+
+-- origin/readme.txt --
+The source repository.
+-- body.txt --
+Paint the door.
+-- flow/wf.star --
+def main(item):
+    agent(name = "paint", prompt = "prompts/paint.md", model = "m")
+-- flow/prompts/paint.md --
+Paint the door.
+-- fake/claude --
+#!/bin/sh
+# It keeps a transcript where Claude Code does, so the engine can resume the session. With the file hang, the step does not end after its first message.
+if [ "$1" = --version ]; then echo '2.9.9 (Claude Code)'; exit 0; fi
+echo "start: $*" >> "@WORK@/starts"
+IFS= read -r prompt
+transcripts="$CLAUDE_CONFIG_DIR/projects/$(pwd | tr -c 'a-zA-Z0-9\n' '-')"
+mkdir -p "$transcripts"
+echo '{}' >> "$transcripts/s1.jsonl"
+echo '{"type":"system","subtype":"init","session_id":"s1"}'
+IFS= read -r message
+printf '%s\n' "$message" >> "@WORK@/heard"
+uuid=${message#*'"uuid":"'}
+echo '{"type":"user","isReplay":true,"session_id":"s1","uuid":"'"${uuid%%\"*}"'"}'
+if [ -e "@WORK@/fake/hang" ]; then exec beehestreal --fake-opencode-hold "@WORK@" > /dev/null 2>&1; fi
+echo '{"type":"result","session_id":"s1","result":"done"}'
+while IFS= read -r message; do printf '%s\n' "$message" >> "@WORK@/heard"; done

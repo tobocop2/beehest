@@ -121,7 +121,7 @@ func TestTalk_ARunThatNobodyTalksToEndsByItself(t *testing.T) { //nolint:paralle
 
 func TestTalk_AMessageDuringTheRunReachesTheAgentOnceAndTheEchoTellsTheFollower(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
 	f, person := newTalkFixture(t, "2", goodResult)
-	f.spec.OnStart = func(int) { person.send("id-1", "use the blue one") }
+	f.spec.OnStart = func(int, string) { person.send("id-1", "use the blue one") }
 
 	got := agent.Runner{}.Run(t.Context(), f.spec)
 
@@ -211,7 +211,7 @@ func TestTalk_AFirstTurnThatFailsStillFailsTheRun(t *testing.T) { //nolint:paral
 	f, person := newTalkFixture(t, "2", badResult)
 	require.NoError(t, os.WriteFile(filepath.Join(f.records, "exit"), []byte("1"), 0o600))
 
-	f.spec.OnStart = func(int) { person.send("id-1", "use the blue one") }
+	f.spec.OnStart = func(int, string) { person.send("id-1", "use the blue one") }
 
 	got := agent.Runner{}.Run(t.Context(), f.spec)
 
@@ -226,7 +226,7 @@ func TestTalk_AStepThatDoesNotEditHoldsTheMessageAndKeepsAPlainPrompt(t *testing
 	person.send("id-1", "approve it")
 
 	f.spec.Talk, f.spec.NoEdits = person.talk(), true
-	f.spec.OnStart = func(int) {
+	f.spec.OnStart = func(int, string) {
 		require.Eventually(t, func() bool {
 			person.mu.Lock()
 			defer person.mu.Unlock()
@@ -252,7 +252,7 @@ func TestTalk_ACLIWithNoInputDuringARunGetsTheWaitingMessagesInItsPrompt(t *test
 	person := &follower{}
 	person.send("id-1", "use the blue one")
 	f.spec.Talk = person.talk()
-	f.spec.OnStart = func(int) {
+	f.spec.OnStart = func(int, string) {
 		person.send("id-2", "and the red one")
 		require.Eventually(t, func() bool {
 			person.mu.Lock()
@@ -269,6 +269,21 @@ func TestTalk_ACLIWithNoInputDuringARunGetsTheWaitingMessagesInItsPrompt(t *test
 	assert.Equal(t, []string{"id-1"}, person.told)
 	assert.Equal(t, []string{"id-2: claude takes no message while it runs"}, person.held)
 	assert.Equal(t, "sess-1", person.sessions[0], "the follower learns which session the run resumes")
+}
+
+func TestTalk_TheProcessIsReportedBeforeAMessageCountsAsGiven(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f := newFixture(t, "claude", claude.Name, "chatter")
+	f.spec.Adapter = deaf{f.spec.Adapter}
+
+	person := &follower{}
+	person.send("id-1", "use the blue one")
+	f.spec.Talk = person.talk()
+	f.spec.OnStart = func(int, string) { person.note(&person.told, "the process") }
+
+	got := agent.Runner{}.Run(t.Context(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assert.Equal(t, []string{"the process", "id-1"}, person.told)
 }
 
 func TestTalk_ARunThatDoesNotStartTellsNothing(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
@@ -298,7 +313,7 @@ func TestTalk_ARunThatEndsBeforeItReadsAMessageTellsNothing(t *testing.T) { //no
 	f, person := newTalkFixture(t, "1", goodResult)
 	require.NoError(t, exectest.Write(filepath.Join(f.records, "claude"), hangingUpScript))
 
-	f.spec.OnStart = func(int) {
+	f.spec.OnStart = func(int, string) {
 		require.Eventually(t, func() bool {
 			_, err := os.Stat(filepath.Join(f.records, "hungup"))
 

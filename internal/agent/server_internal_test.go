@@ -156,6 +156,20 @@ func TestAnnouncer_PassesEveryByteAndSendsTheURLOfTheFirstListenLineOnce(t *test
 	assert.Equal(t, "http://127.0.0.1:4101", <-announced, "the URL of the first whole listen line, written in parts")
 }
 
+func TestFailed_TheNoteOfAScopeThatDidNotStopJoinsTheError(t *testing.T) {
+	t.Parallel()
+
+	done := make(chan struct{})
+	close(done)
+
+	server := started{cmd: &exec.Cmd{}, done: done, stop: func() string { return "the scope did not stop" }}
+
+	_, err := server.failed(errServerSilent)
+
+	require.ErrorIs(t, err, errServerSilent)
+	assert.ErrorContains(t, err, "; the scope did not stop")
+}
+
 func TestFailed_AServerThatDidNotListenInTimeIsTheErrorAndAServerThatExitedIsTheProcessOfTheRun(t *testing.T) {
 	t.Parallel()
 
@@ -174,12 +188,12 @@ func TestFailed_AServerThatDidNotListenInTimeIsTheErrorAndAServerThatExitedIsThe
 			stopped := false
 			done := make(chan struct{})
 			close(done)
-			server := started{cmd: &exec.Cmd{}, done: done, stop: func() { stopped = true }}
+			server := started{cmd: &exec.Cmd{}, done: done, stop: func() string { stopped = true; return "" }}
 
 			ended, err := server.failed(tc.cause)
 
-			assert.True(t, stopped, "the server is stopped in both cases")
-			assert.Equal(t, tc.wantCmd, ended == server.cmd, "only a server that exited is the process of the run")
+			assert.Equal(t, tc.wantCmd, !stopped, "the run stops a server that is its process, and failed stops any other")
+			assert.Equal(t, tc.wantCmd, ended != nil && ended.cmd == server.cmd, "only a server that exited is the process of the run")
 			if tc.wantErr == nil {
 				require.NoError(t, err, "a server that exited ends the run with its exit code, not an error")
 			} else {

@@ -1039,6 +1039,18 @@ func TestOptions_TheCapsOfTheRunTheTreeAndTheWeekReachTheEngine(t *testing.T) {
 	assert.InDelta(t, 250.0, rig.options.MaxWeekBudget, 0)
 }
 
+func TestOptions_OnlyTheModelsWithADeclaredFreePriceReachTheEngineAsFree(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	writeConfig(t, rig.dir, "runners.star", "price(model = \"m/free\", input = 0, output = 0)\nprice(model = \"m/paid\", input = 0, output = 1)\n"+validRunners)
+
+	code, _, stderr := rig.execute(t.Context(), "run", "12")
+
+	require.Equal(t, 0, code, stderr)
+	assert.Equal(t, map[string]bool{"m/free": true}, rig.options.FreeModels)
+}
+
 func TestOptions_TheDatabaseAddressReachesTheEngineAndNoAddressLeavesSQLite(t *testing.T) {
 	t.Parallel()
 

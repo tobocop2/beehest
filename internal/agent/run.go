@@ -92,7 +92,8 @@ var (
 )
 
 // Spec describes one agent run. A zero Timeout or IdleTimeout means no limit of that kind.
-// OnStart, when set, receives the pid of the agent process as soon as it runs.
+// OnStart, when set, receives the pid and the scope of each process that the run starts and keeps, as soon as it runs: each server of the CLI, then the agent.
+// Each one leads a process group of its own. The scope is empty for a process that runs in none.
 // A non-empty Model or Resume adds the model flag or the resume flag of the profile; a profile without that flag refuses the run.
 // A nil Adapter means the agent of the runner has no adapter, and the run does not start.
 type Spec struct {
@@ -118,7 +119,7 @@ type Spec struct {
 	MaxContextPercent int
 	ContextWindow     int64
 	Log               io.Writer
-	OnStart           func(pid int)
+	OnStart           func(pid int, scope string)
 	// BeforeStart, when set, runs after every check that can refuse the run and just before the CLI starts. A refused run never calls it.
 	// The note it returns is added to the result of the run. Its time does not count against Timeout: the total limit starts again after it.
 	BeforeStart func(ctx context.Context) string
@@ -181,11 +182,16 @@ type Result struct {
 	KeptFirst bool
 }
 
-// AddNote returns the result with note joined after its Note by "; ". An empty note on either side adds no separator.
+// AddNote returns the result with note joined after its Note, as joinNotes joins them.
 func (r Result) AddNote(note string) Result {
-	r.Note = strings.Join(slices.DeleteFunc([]string{r.Note, note}, func(s string) bool { return s == "" }), "; ")
+	r.Note = joinNotes(r.Note, note)
 
 	return r
+}
+
+// joinNotes joins the notes by "; ". An empty note adds no separator.
+func joinNotes(notes ...string) string {
+	return strings.Join(slices.DeleteFunc(notes, func(s string) bool { return s == "" }), "; ")
 }
 
 // Timer is the part of time.Timer that the idle limit and the total limit use.
@@ -450,7 +456,7 @@ func starterOf(spec Spec, p Profile, cmd *exec.Cmd, runDir string, s serving) st
 	}
 
 	s.c, s.confined = confinedBy(spec, p, cmd.Path, runDir)
-	s.c.scope, s.model = spec.Scope, spec.Model
+	s.c.scope, s.model, s.onStart = spec.Scope, spec.Model, spec.OnStart
 
 	if s.confined {
 		s.temp, s.root = spec.Sandbox.Temp, runDir
@@ -553,25 +559,37 @@ func runCommand(ctx context.Context, spec Spec, cmd *exec.Cmd, start starter, id
 	idle.start()
 
 	child, stop, runErr := start(ctx, cmd, idle.watch(stdout), idle.watch(stderr))
-	talk.begin(ctx, runErr == nil)
+	runErr = attend(ctx, spec, child, runErr, talk)
 
-	// A child that has ended already is a server of the run that exited before it listened: the run ends with its exit code.
-	if runErr == nil && child.ProcessState == nil {
-		runErr = waitFor(child, spec.OnStart)
-	}
-
-	talk.end()
 	killLeftovers(child)
-	stopNote := stopScope(ctx, child, spec.Scope)
-	stop()
+	stopNote := stop()
 
 	return talk.settle(withSpend(finish(ctx, child, runErr, errors.Join(stdout.flush(), stderr.flush()), tail), spend)).AddNote(stopNote)
 }
 
-// stopScope stops the scope of a command that started and returns the note for a stop that failed, or "". A scope that is not loaded is no failure.
+// attend reports the process of a run that started, talks to it and waits for its end. It returns the error of the start or of the wait.
+// The report comes first, so no message counts as given to a process that the caller does not know.
+func attend(ctx context.Context, spec Spec, child *exec.Cmd, startErr error, talk *talker) error {
+	// A child that has ended already is a server of the run that exited before it listened: the run ends with its exit code.
+	runs := startErr == nil && child.ProcessState == nil
+	if runs {
+		report(spec.OnStart, child, spec.Scope)
+	}
+
+	talk.begin(ctx, startErr == nil)
+	defer talk.end()
+
+	if !runs {
+		return startErr
+	}
+
+	return child.Wait()
+}
+
+// stopScope stops the scope and returns the note for a stop that failed, or "". An empty scope and a scope that is not loaded are no failure.
 // The stop outlives the cancel of ctx, so a canceled run still ends every process of its scope.
-func stopScope(ctx context.Context, cmd *exec.Cmd, scope string) string {
-	if scope == "" || cmd.Process == nil {
+func stopScope(ctx context.Context, scope string) string {
+	if scope == "" {
 		return ""
 	}
 
@@ -707,13 +725,11 @@ func killLeftovers(cmd *exec.Cmd) {
 	}
 }
 
-// waitFor gives the pid of the started command to onStart when that is set, and waits for the command to end.
-func waitFor(cmd *exec.Cmd, onStart func(pid int)) error {
+// report gives the pid of the started command and its scope to onStart when that is set.
+func report(onStart func(pid int, scope string), cmd *exec.Cmd, scope string) {
 	if onStart != nil {
-		onStart(cmd.Process.Pid)
+		onStart(cmd.Process.Pid, scope)
 	}
-
-	return cmd.Wait()
 }
 
 // newStreams returns the redacting writers for stdout (to the log) and stderr (to a tail buffer).

@@ -285,7 +285,21 @@ func (f flowCommands) engineOptions(cfg config.Config, state string) flow.Option
 		Retention:          time.Duration(cfg.Agents.RetentionDays) * 24 * time.Hour,
 		KeepRuns:           cfg.Agents.RetentionDays == 0,
 		ReapLeftovers:      cfg.Agents.ReapLeftovers,
+		FreeModels:         freeModels(cfg.Prices),
 	}
+}
+
+// freeModels is the set of the models that the config declares free.
+func freeModels(prices map[string]model.Price) map[string]bool {
+	free := map[string]bool{}
+
+	for name, price := range prices {
+		if price.Free() {
+			free[name] = true
+		}
+	}
+
+	return free
 }
 
 // deepestSpawn is the highest max_spawn_depth of the projects: the engine registers an items queue for each depth up to it. A config with no project gives 0, the default.

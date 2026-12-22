@@ -157,7 +157,12 @@ func TestAgents_ACostCapOnACLIThatDoesNotCapDollarsIsRefusedWhenTheModelHasNoPri
 		require.NoError(t, err, name)
 		assert.Equal(t, agent.OutcomeNotStarted, got.Outcome, name)
 		assert.Contains(t, got.Note, "has no price", name)
-		assert.Contains(t, got.Note, "agents.max_run_budget_usd", name)
+		key := "agents.max_run_budget_usd"
+		if name == "the_global_step_cap" || name == "the_cap_of_the_step" {
+			key = "agents.max_budget_usd to 0"
+		}
+
+		assert.Contains(t, got.Note, key, name)
 		assert.Empty(t, f.spec.Dir, "%s: the run did not start", name)
 	}
 }

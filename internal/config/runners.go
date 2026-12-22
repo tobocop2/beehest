@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 
@@ -111,6 +112,7 @@ type runnersFile struct {
 	pools    map[model.Agent]Pool
 	windows  []model.WindowSpec
 	runners  []model.Runner
+	prices   map[string]model.Price
 	adapters Adapters
 }
 
@@ -131,24 +133,28 @@ func poolSpec(windows []model.WindowSpec) spec {
 
 func runnerSpec() spec { return spec{"runner", []string{"name", "agent", "config_dir?", "keychain?"}} }
 
+// priceSpec declares the price of one model, in dollars for one million tokens.
+func priceSpec() spec { return spec{"price", []string{"model", "input", "output", "cached_input?"}} }
+
 func runnersSpecs(windows []model.WindowSpec) []spec {
-	return []spec{agentsSpec(), poolSpec(windows), runnerSpec()}
+	return []spec{agentsSpec(), poolSpec(windows), runnerSpec(), priceSpec()}
 }
 
 // loadRunnersFile evaluates runners.star. The pools hold the default caps of each agent; the pool call changes them.
-func loadRunnersFile(path string, adapters Adapters, windows []model.WindowSpec, pools map[model.Agent]Pool) (agents, map[model.Agent]Pool, []model.Runner, error) {
-	file := &runnersFile{loader: newLoader(path, runnersSpecs(windows)), agents: DefaultConfig().Agents, pools: pools, windows: windows, adapters: adapters}
+func loadRunnersFile(path string, adapters Adapters, windows []model.WindowSpec, pools map[model.Agent]Pool) (agents, map[model.Agent]Pool, []model.Runner, map[string]model.Price, error) {
+	file := &runnersFile{loader: newLoader(path, runnersSpecs(windows)), agents: DefaultConfig().Agents, pools: pools, windows: windows, adapters: adapters, prices: map[string]model.Price{}}
 
 	err := file.run(
 		file.constructor(agentsSpec(), true, file.addAgents),
 		file.constructor(poolSpec(windows), true, file.addPool),
 		file.constructor(runnerSpec(), false, file.addRunner),
+		file.constructor(priceSpec(), false, file.addPrice),
 	)
 	if err != nil {
-		return agents{}, nil, nil, err
+		return agents{}, nil, nil, nil, err
 	}
 
-	return file.agents, file.pools, file.runners, nil
+	return file.agents, file.pools, file.runners, file.prices, nil
 }
 
 func (f *runnersFile) addAgents(at syntax.Position, kwargs []starlark.Tuple) error {
@@ -295,4 +301,66 @@ func optionalText(at syntax.Position, key string, value text, convert func(strin
 	}
 
 	return convert(value.Value)
+}
+
+// addPrice keeps the price of one call. A model has one price call.
+func (f *runnersFile) addPrice(at syntax.Position, kwargs []starlark.Tuple) error {
+	name, price, err := readPrice(at, kwargs)
+	if err != nil {
+		return err
+	}
+
+	if _, declared := f.prices[name]; declared {
+		return refuseAt(at, "the model `%s` has two price calls. Keep one.", name)
+	}
+
+	f.prices[name] = price
+
+	return nil
+}
+
+// readPrice reads one price call. A refusal names the model of the call, when the call gives one, and the argument.
+func readPrice(at syntax.Position, kwargs []starlark.Tuple) (string, model.Price, error) {
+	var (
+		name                  string
+		input, output, cached number
+	)
+
+	if err := priceSpec().unpack(at, kwargs, &name, &input, &output, &cached); err != nil {
+		return "", model.Price{}, refuse("%w%s", err, calledFor(kwargs))
+	}
+
+	if err := requireText(at, "model", name); err != nil {
+		return "", model.Price{}, err
+	}
+
+	price := model.Price{Input: float64(input), CachedInput: float64(cached), Output: float64(output)}
+
+	return name, price, checkPrice(at, name, price)
+}
+
+// calledFor is the sentence that names the model of a call, or "" for a call that gives no model text.
+func calledFor(kwargs []starlark.Tuple) string {
+	for _, pair := range kwargs {
+		key, _ := starlark.AsString(pair[0])
+		if name, ok := starlark.AsString(pair[1]); ok && key == "model" {
+			return " The call is for the model `" + name + "`."
+		}
+	}
+
+	return ""
+}
+
+// checkPrice refuses a price that is negative, infinite or not a number. The negated form also refuses NaN, which fails every comparison.
+func checkPrice(at syntax.Position, name string, price model.Price) error {
+	for _, given := range []struct {
+		key     string
+		dollars float64
+	}{{"input", price.Input}, {"cached_input", price.CachedInput}, {"output", price.Output}} {
+		if !(given.dollars >= 0) || math.IsInf(given.dollars, 0) {
+			return refuseAt(at, "the price of the model `%s`: `%s` is %g. Write the dollars for one million tokens: a finite number, 0 or more.", name, given.key, given.dollars)
+		}
+	}
+
+	return nil
 }

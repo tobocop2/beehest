@@ -1,0 +1,1 @@
+{"provider":{"stubprov":{"options":{"baseURL":"https://provider.test/v1"}}}}

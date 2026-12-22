@@ -16,20 +16,27 @@ import (
 )
 
 // starter starts the command of a run with its output going to stdout and stderr. It returns the process that runs, which is the command or the process
-// of an enforcer that runs it, and the function to call after the run: it stops what the start made. A start that fails returns the command as it was and an
-// error, and a function that does nothing.
-type starter func(ctx context.Context, cmd *exec.Cmd, stdout, stderr io.Writer) (*exec.Cmd, func(), error)
+// of an enforcer that runs it, and the function to call after the run: it stops what the start made, the scope included, and returns the note for a scope
+// that did not stop, or "". A start that fails returns the command as it was and an error, and a function that does nothing.
+type starter func(ctx context.Context, cmd *exec.Cmd, stdout, stderr io.Writer) (*exec.Cmd, func() string, error)
+
+// noStop is the stop of a start that made nothing.
+func noStop() string { return "" }
 
 // startPlain returns the starter of a command that no enforcer confines. It starts the command in the scope when scope names one, else as it is.
 func startPlain(scope string) starter {
-	return func(ctx context.Context, cmd *exec.Cmd, stdout, stderr io.Writer) (*exec.Cmd, func(), error) {
+	return func(ctx context.Context, cmd *exec.Cmd, stdout, stderr io.Writer) (*exec.Cmd, func() string, error) {
 		cmd.Stdout, cmd.Stderr = stdout, stderr
 
 		if err := proc.Scope(ctx, cmd, scope); err != nil {
-			return cmd, func() {}, err
+			return cmd, noStop, err
 		}
 
-		return cmd, func() {}, cmd.Start()
+		if err := cmd.Start(); err != nil {
+			return cmd, noStop, err
+		}
+
+		return cmd, func() string { return stopScope(ctx, scope) }, nil
 	}
 }
 
@@ -129,20 +136,25 @@ type confinement struct {
 	scope string
 }
 
-// start starts the command under the enforcer, with the allow-list proxy of the plan when the plan has network.
-func (c confinement) start(ctx context.Context, cmd *exec.Cmd, stdout, stderr io.Writer) (*exec.Cmd, func(), error) {
+// start starts the command under the enforcer, with the allow-list proxy of the plan when the plan has network. It is a starter.
+func (c confinement) start(ctx context.Context, cmd *exec.Cmd, stdout, stderr io.Writer) (*exec.Cmd, func() string, error) {
 	argv := append([]string{cmd.Path}, cmd.Args[1:]...)
 
 	if err := c.login.fill(); err != nil {
-		return cmd, func() {}, err
+		return cmd, noStop, err
 	}
 
 	child, stop, err := sandbox.Launch(ctx, c.enforcer, c.plan, sandbox.Command{Argv: argv, Dir: cmd.Dir, Env: cmd.Env, Stdin: cmd.Stdin, Stdout: stdout, Stderr: stderr, Scope: c.scope})
 	if err != nil {
-		return cmd, func() {}, err
+		return cmd, noStop, err
 	}
 
-	return child, stop, nil
+	return child, func() string {
+		note := stopScope(ctx, c.scope)
+		stop()
+
+		return note
+	}, nil
 }
 
 // confinePlan maps the sandbox plan of a run to the plan of the enforcer that confines the whole CLI. The CLI and its shell may read the system folders, the work folder,

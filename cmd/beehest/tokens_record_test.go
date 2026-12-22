@@ -14,10 +14,11 @@ import (
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/agent/claude"
 	"github.com/tobocop2/beehest/internal/agent/opencode"
+	"github.com/tobocop2/beehest/internal/model"
 )
 
-// recordedFrom reads a recorded output stream of a CLI from a fixture folder, feeds it through the tap and returns the JSON of the spend that the phase record stores.
-func recordedFrom(t *testing.T, adapter agent.Adapter, dir, name string) string {
+// recordedLines reads a recorded output stream of a CLI from a fixture folder. The text ends with one line break.
+func recordedLines(t *testing.T, dir, name string) string {
 	t.Helper()
 
 	fixtures, err := os.OpenRoot(dir)
@@ -28,8 +29,15 @@ func recordedFrom(t *testing.T, adapter agent.Adapter, dir, name string) string 
 	raw, err := fs.ReadFile(fixtures.FS(), name)
 	require.NoError(t, err)
 
+	return strings.TrimSpace(string(raw)) + "\n"
+}
+
+// recordedFrom feeds a recorded output stream of a CLI through the tap and returns the JSON of the spend that the phase record stores.
+func recordedFrom(t *testing.T, adapter agent.Adapter, dir, name string) string {
+	t.Helper()
+
 	tap := newSessionTap(adapter, agent.Prices{}, nil)
-	_, err = tap.Write([]byte(strings.TrimSpace(string(raw)) + "\n"))
+	_, err := tap.Write([]byte(recordedLines(t, dir, name)))
 	require.NoError(t, err)
 
 	stored, err := json.Marshal(tap.spent("m", 0))
@@ -68,6 +76,27 @@ func TestSessionTap_TheRecordedTurnsOfOneRunCountEachTokenOnce(t *testing.T) {
 	got := recordedFrom(t, claude.New(nil), filepath.Join("..", "..", "internal", "agent", "claude", "testdata"), "talk-turns.jsonl")
 
 	assert.JSONEq(t, `{"cost_usd":0.00345457,"input_tokens":39672,"cached_input_tokens":24817,"output_tokens":472,"tokens_counted":true}`, got, "the counts of the modelUsage of the last line")
+}
+
+func TestSessionTap_TheRecordedTurnsOfOneRunAreEstimatedOnceAtADeclaredPrice(t *testing.T) {
+	t.Parallel()
+
+	// Without the dollars of the CLI, the declared price gives the cost.
+	recorded := recordedLines(t, filepath.Join("..", "..", "internal", "agent", "claude", "testdata"), "talk-turns.jsonl")
+	lines := strings.ReplaceAll(recorded, `"total_cost_usd"`, `"no_cost"`)
+	prices := agent.Prices{}.With(map[string]model.Price{"paid": {Input: 3, CachedInput: 0.3, Output: 15}, "free": {}})
+
+	for name, want := range map[string]float64{"paid": 0.0590901, "free": 0} {
+		tap := newSessionTap(claude.New(nil), prices, nil)
+		_, err := tap.Write([]byte(lines))
+		require.NoError(t, err, name)
+
+		spend := tap.spent(name, 0)
+
+		assert.InDelta(t, want, spend.Cost, 1e-12, name)
+		assert.True(t, spend.Estimated, name)
+		assert.False(t, spend.Unknown, name)
+	}
 }
 
 func TestSessionTap_TheModelTotalsOfAnOlderCLIAreNotAdded(t *testing.T) {
