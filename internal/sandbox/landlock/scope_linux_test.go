@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/exectest"
+	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/sandbox"
 )
 
@@ -64,6 +65,21 @@ func TestEnforcer_StartPutsTheChildInTheScopeOfTheCommand(t *testing.T) { //noli
 	require.Len(t, calls, 2, "a probe, then the scope of the helper")
 	assert.Contains(t, calls[1], "--unit=p2e-landlock ")
 	assert.Contains(t, calls[1], "-- /usr/bin/env -i "+stub+" "+helperArg, "the scope is the outermost process: it holds the helper, and the helper becomes the command")
+}
+
+func TestEnforcer_TheStartOfACommandInAScopeIsNotedWithTheScope(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	scopeTools(t, fakeSystemdRun)
+
+	var (
+		noted []string
+		out   bytes.Buffer
+	)
+
+	ctx := proc.WithStarted(t.Context(), func(_ int, scope string) { noted = append(noted, scope) })
+	_, err := asHelper(New(), specStub(t)).Run(ctx, sandbox.Plan{Read: sandbox.SystemRead()}, 0, sandbox.Command{Argv: []string{"true"}, Stdout: &out, Scope: "p2e-landlock-noted"})
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"p2e-landlock-noted"}, noted)
 }
 
 func TestEnforcer_StartWithNoScopeStartsNoScope(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process

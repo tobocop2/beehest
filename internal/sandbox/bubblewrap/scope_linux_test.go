@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/exectest"
+	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/sandbox"
 	"github.com/tobocop2/beehest/internal/sandbox/bubblewrap"
 )
@@ -58,6 +59,18 @@ func TestEnforcer_StartPutsTheChildInTheScopeOfTheCommand(t *testing.T) { //noli
 	assert.Contains(t, calls[1], "--unit=p2e-bwrap ")
 	assert.Contains(t, calls[1], "-- /usr/bin/env -i PATH=/usr/bin:/bin MARK=kept "+filepath.Join(dir, bubblewrap.Program)+" --ro-bind / / ",
 		"the scope is the outermost process: it holds bubblewrap, and bubblewrap holds the command")
+}
+
+func TestEnforcer_TheStartOfACommandInAScopeIsNotedWithTheScope(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	scopeTools(t, fakeSystemdRun)
+
+	var noted []string
+
+	ctx := proc.WithStarted(t.Context(), func(_ int, scope string) { noted = append(noted, scope) })
+	_, err := bubblewrap.New(installed(t, fakeBwrap)).Run(ctx, sandbox.Plan{}, 0, sandbox.Command{Argv: []string{"true"}, Env: shell(), Scope: "p2e-bwrap-noted"})
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"p2e-bwrap-noted"}, noted)
 }
 
 func TestEnforcer_StartWithNoScopeStartsNoScope(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
