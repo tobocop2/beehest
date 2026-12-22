@@ -39,21 +39,24 @@ func SystemSettings(goos string) string {
 }
 
 // subagentsOff returns the launch that turns subagents off with a system settings file in runDir. machine is the system settings file of the machine.
-// When that file exists, the launch adds nothing if the file holds the switch already, and refuses if not: a file of the run would drop the policy of the machine.
+// When that file exists and holds the switch, the file of the run is a copy of it: the policy of the machine stays, and a sandboxed Gemini, which cannot
+// read the file of the machine on macOS, can read the copy. When it does not hold the switch, the launch refuses, because a file of the run would drop the policy.
 func subagentsOff(machine, runDir string) agent.Launch {
+	settings := switchLines + "\n"
 	raw, err := os.ReadFile(machine) //nolint:gosec // the settings file that Gemini itself reads on this machine
 
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return agent.Launch{
-			Env:   map[string]string{settingsVar: filepath.Join(runDir, runSettings), defaultsVar: filepath.Join(filepath.Dir(machine), defaultsFile)},
-			Files: map[string]string{runSettings: switchLines + "\n"},
-		}
 	case err == nil && holdsSwitch(raw):
-		return agent.Launch{}
+		settings = string(raw)
 	default:
 		return agent.Launch{Refusal: "this step may start no subagent, and the Gemini settings file of this machine, " + machine +
 			", does not turn subagents off in a form that beehest can read. The step did not start. Merge " + switchLines + " into that file, which must be JSON with no comments, or set subagents = True on the step."}
+	}
+
+	return agent.Launch{
+		Env:   map[string]string{settingsVar: filepath.Join(runDir, runSettings), defaultsVar: filepath.Join(filepath.Dir(machine), defaultsFile)},
+		Files: map[string]string{runSettings: settings},
 	}
 }
 

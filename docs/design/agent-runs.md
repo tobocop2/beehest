@@ -31,8 +31,10 @@ The switch is a setting of the agent CLI, so each adapter has its own:
 
 - **Claude Code.** `--disallowedTools` removes `Agent`, `Task` and `Workflow`. `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS=1` turns off the skills that ship with Claude Code, because `/code-review` starts a subagent even with those tools removed. A prompt that starts with `/code-review` then reaches the model as plain text. A skill with `context: fork` in its frontmatter runs in a subagent by itself, so a step that loads one does not start. The note names the skill and the key.
 - **Codex.** `-c agents.enabled=false -c features.multi_agent_v2=false` turns both subagent features off. These arguments win over the `config.toml` of the login.
-- **Gemini.** A system settings file in the run folder turns the agents off and excludes the tool `invoke_agent`. `GEMINI_CLI_SYSTEM_SETTINGS_PATH` names the file, and it wins over the settings of the user and of the project. If the machine has its own system settings file, beehest does not replace it. The step starts only when that file holds the same two settings. Otherwise it does not start, and the note gives the lines to add.
+- **Gemini.** A system settings file in the run folder turns the agents off and excludes the tool `invoke_agent`. `GEMINI_CLI_SYSTEM_SETTINGS_PATH` names the file, and it wins over the settings of the user and of the project. If the machine has its own system settings file with the same two settings, the file of the run is a copy of it, so the policy of the machine stays. If the file of the machine does not hold them, the step does not start, and the note gives the lines to add.
 - **OpenCode.** The config of the run denies the permissions `task` and `subagent`, at the top level and for the agent `build`. The limit that stays: a config that sets `default_agent` to another agent, and allows `task` for that agent, opens the subagents again in a step with no sandbox. OpenCode 2.5.1 also keeps its automation tools, which can send a prompt at a later time: the denial does not take them away.
+
+The switches for Codex and Gemini come from the source of these CLIs. No run of the real CLI proves them (#1790).
 
 A shell command of a step can still start another agent CLI. The switch covers the tools of the agent only.
 
@@ -49,7 +51,7 @@ Some caps do not see the work of a subagent, so a step with `subagents = True` c
 
 #### Subagents of a step with no edits
 
-A step with `edits = False` and `subagents = True` starts on Codex and Gemini only. There a subagent works under the same denial as the step: Codex copies the read-only sandbox of the step to the subagent, and Gemini applies its plan mode to the whole run.
+A step with `edits = False` and `subagents = True` starts on Codex and Gemini only. There a subagent works under the same denial as the step: Codex copies the read-only sandbox of the step to the subagent, and Gemini applies its plan mode to the whole run. This comes from their source too, and no run of the real CLI proves it (#1790).
 
 On Claude Code and OpenCode the step does not start, because a subagent takes its permission to edit from its own config. An agent of the project with `permissionMode: acceptEdits` edited a file in a run of Claude Code 2.1.355 that had no permission to edit. `beehest run` and `beehest check workflow --project` refuse such a call before any step runs, if the call names its runner as a text.
 

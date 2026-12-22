@@ -47,7 +47,7 @@ func TestSandbox_ARunThatMayStartNoSubagentKeepsTheVariablesOfTheSandbox(t *test
 	assert.Contains(t, launch.Files, "gemini-system-settings.json")
 }
 
-func TestPlain_TheSettingsFileOfTheMachineIsNeverReplaced(t *testing.T) {
+func TestPlain_TheRunGetsACopyOfTheSettingsFileOfTheMachineOrIsRefused(t *testing.T) {
 	t.Parallel()
 
 	const on = `{"experimental":{"enableAgents":false},"tools":{"exclude":["web_fetch","invoke_agent"]},"other":1}`
@@ -74,11 +74,17 @@ func TestPlain_TheSettingsFileOfTheMachineIsNeverReplaced(t *testing.T) {
 
 			launch := gemini.New(machine).Plain(agent.LaunchInput{RunDir: "/run"})
 
-			assert.Empty(t, launch.Files, "a file of the run would drop the policy of the machine")
-			assert.Empty(t, launch.Env)
-			assert.Equal(t, tc.starts, launch.Refusal == "", launch.Refusal)
-
-			if !tc.starts {
+			if tc.starts {
+				assert.Equal(t, agent.Launch{
+					Env: map[string]string{
+						"GEMINI_CLI_SYSTEM_SETTINGS_PATH": "/run/gemini-system-settings.json",
+						"GEMINI_CLI_SYSTEM_DEFAULTS_PATH": filepath.Join(filepath.Dir(machine), "system-defaults.json"),
+					},
+					Files: map[string]string{"gemini-system-settings.json": tc.text},
+				}, launch, "the run reads a copy that keeps the policy of the machine")
+			} else {
+				assert.Empty(t, launch.Files, "a file of the run would drop the policy of the machine")
+				assert.Empty(t, launch.Env)
 				assert.Contains(t, launch.Refusal, machine)
 				assert.Contains(t, launch.Refusal, `"exclude":["invoke_agent"]`)
 				assert.Contains(t, launch.Refusal, "subagents = True")
