@@ -1209,13 +1209,8 @@ def land(approved, project, round_settings, n, run):
         if not accepted.passed:
             stop = "REFUSE: the batch landed, but the acceptance script %s failed on %s. Read its output, then fix the round branch by hand:\n%s" % (round_settings["acceptance"], base, accepted.report)
 
-    # The body lists each merged member, so it is written before the run stops. A failed write of the body ends the run too, so the stop is in the run record first.
-    if stop != "":
-        print(stop)
-
-    integration = round_integration(project, round_settings, "round-integration-land-%d" % n)
-    if stop != "":
-        fail(stop)
+    # The body lists each merged member, so it is written before the run stops.
+    integration = round_integration(project, round_settings, "round-integration-land-%d" % n, stop = stop)
 
     return struct(host_losses = out.host_losses, moved = len(stopped) > 0 or len(held.rejected) > 0 or len(out.merged) > 0 or len(out.rejected) > 0, landed = len(out.merged) > 0 and not round_settings["hand_off"], deferred = waiting, reran = reran, integration = integration, tip = "" if round_settings["hand_off"] else out.tip)
 
@@ -1602,14 +1597,18 @@ def round_message(base, reason, seen, idle, pr, deferred):
 
     return "The round did not merge the trunk into the round branch: %s. %s%s Then run beehest round continue %s to check the trunk again." % (reason, SYNC_REASONS[reason], empty, base)
 
-def round_integration(project, round_settings, name = "round-integration"):
+def round_integration(project, round_settings, name = "round-integration", stop = ""):
     """Finds or creates the integration pull request from the round branch into the trunk, and returns its number and whether it merged. `name` is the name of the step.
     A round branch with no commit that the trunk lacks opens no pull request: the step answers the state EMPTY with number 0, and this function returns pr 0.
     The engine step integration_pull, run as the writer, uses vars.round.integration_pr when it is not 0, and returns `number` and `state`. The step makes the whole body again from the pull requests merged into the round branch, so a merge of an item or of a sync is never missing from it.
     The step writes the title from the text `title` on each run, with {count} replaced by the number of item pull requests merged into the round branch, as the table heading counts them. A sync adds none.
-    The round runs it after each landing of items (round-integration-land-<n>), after each landing of a sync (round-integration-sync-<n>) and when the round has nothing to move."""
+    The round runs it after each landing of items (round-integration-land-<n>), after each landing of a sync (round-integration-sync-<n>) and when the round has nothing to move.
+    With `stop`, the reason that the run must end with, the step returns a failed write as a value, and the run ends with `stop` and then that cause."""
     title = "Integration round %s: {count} merged pull requests" % round_settings["base"].split("/")[-1]
-    out = integration_pull(name = name, base = round_settings["base"], into = project.base_branch, pr = int(round_settings["integration_pr"]), title = title)
+    out = integration_pull(name = name, base = round_settings["base"], into = project.base_branch, pr = int(round_settings["integration_pr"]), title = title, failure = "return" if stop != "" else "raise")
+    if stop != "":
+        fail(stop + ("\nThe body of the integration pull request was not written: " + out.error if out.error != "" else ""))
+
     if out.number == 0 and out.state == "EMPTY":
         return struct(pr = 0, merged = False)
 

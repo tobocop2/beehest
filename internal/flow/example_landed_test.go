@@ -2,7 +2,6 @@ package flow
 
 import (
 	"errors"
-	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -75,19 +74,32 @@ func TestExampleLanded_AFailedWriteOfTheBodyDoesNotHideTheFindingOfTheLanding(t 
 
 		return previous(request)
 	}
-	engine := rig.engine(t)
-	rig.last = engine
 
-	var printed lockedBuffer
+	_, err := rig.run(t)
 
-	engine.logger = slog.New(slog.NewTextHandler(&printed, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	require.Error(t, err)
 
-	result, err := rig.runOn(t, engine)
-
+	// The text is the one that `beehest status <run id>` prints for the run.
+	client := rig.h.client(t, testVersion)
+	infos, err := client.Status()
 	require.NoError(t, err)
-	require.NotNil(t, result.Stopped, "the failed write of the body stops the run")
-	assert.Contains(t, result.Stopped.Output, "the forge is down")
-	assert.Contains(t, printed.String(), "item 1: its branch holds another commit now", "the run record names the member that is not proven")
+
+	var shown []string
+
+	for _, info := range infos {
+		steps, err := client.Steps(info.ID)
+		require.NoError(t, err)
+
+		if steps.Error != "" {
+			shown = append(shown, steps.Error)
+		}
+	}
+
+	all := strings.Join(shown, "\n")
+	assert.Contains(t, all, "item 1: its branch holds another commit now", "status names the member that is not proven")
+	assert.Contains(t, all, "The body of the integration pull request was not written: ")
+	assert.Contains(t, all, "the forge is down")
+	assert.Less(t, strings.Index(all, "not proven on the base"), strings.Index(all, "was not written"), "the finding of the check comes first")
 }
 
 // ciOfHead is one read of the CI of the integration pull request with one check, at head. An empty head is the tip of the integration branch.

@@ -64,7 +64,7 @@ var goldenShapes = map[string][]string{
 		"hand_off: deferred,findings,gates,host_loss,host_losses,merged,moved,note,rejected,tip,tree,unproven",
 		"host_teardown: down,reason",
 		"host_up: deferred,host,started",
-		"integration_pull: number,state",
+		"integration_pull: error,number,state",
 		"issue_assignees: assignees",
 		"issue_edit: added,changed,error,labels,milestone,number,old_milestone,removed",
 		"issue_state: error,found,state",

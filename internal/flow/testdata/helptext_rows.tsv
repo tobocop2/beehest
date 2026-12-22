@@ -14,7 +14,7 @@ builtin gather	ab9e86225ceaeb4d
 builtin hand_off	f4dd711436f492a8
 builtin host_teardown	1fa1d91c5f1f4aa0
 builtin host_up	a466260c5a11530f
-builtin integration_pull	acc15ce1d6f010d3
+builtin integration_pull	cca34682c03d432c
 builtin issue_assignees	21f4971f4d0a5b38
 builtin issue_edit	f158879af9df3faf
 builtin issue_state	5a18a3cfa7e6a0dd
@@ -147,6 +147,7 @@ keyword host_teardown.name	f5bacb57f71de6ea
 keyword host_up.host	7a7dc45d1a0596c2
 keyword host_up.name	f5bacb57f71de6ea
 keyword integration_pull.base	7a2fecb16dd66250
+keyword integration_pull.failure	762ec58a6da63535
 keyword integration_pull.into	36221403cb687641
 keyword integration_pull.name	f5bacb57f71de6ea
 keyword integration_pull.pr	cfee47bb0e48fc4a

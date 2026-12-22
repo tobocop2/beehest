@@ -99,6 +99,11 @@ func prCommentOutputs(number int, failure string) map[string]any {
 	return map[string]any{numberField: number, errorField: failure}
 }
 
+// integrationOutputs are the fields of integration_pull: the number and the state of the integration pull request, and the cause of a call that failed with failure "return".
+func integrationOutputs(number int, state, failure string) map[string]any {
+	return map[string]any{numberField: number, stateField: state, errorField: failure}
+}
+
 // prReviewOutputs are the fields of pr_review: the number of the pull request that was reviewed, and the cause of a post that failed with failure "return".
 func prReviewOutputs(number int, failure string) map[string]any {
 	return map[string]any{numberField: number, errorField: failure}

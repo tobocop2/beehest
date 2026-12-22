@@ -290,6 +290,7 @@ integration_pull.base: the name of the round branch.
 integration_pull.into: the name of the trunk branch that the integration pull request targets.
 integration_pull.pr: the number of the integration pull request. No value finds it, and a round item uses the number that its round recorded.
 integration_pull.title: the title text, where {count} stands for the number of item pull requests merged into the round branch. No value leaves the title as it is.
+integration_pull.failure: "raise" stops the item when the forge refuses a write. "return" gives the cause in the field error.
 integration_pull.name: the suffix of the name of the step in the record.
 pr_take.pr: the number of the pull request, above 0.
 pr_take.me: the login that takes the pull request. The take adds it as assignee.

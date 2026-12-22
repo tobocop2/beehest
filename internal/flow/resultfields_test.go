@@ -66,6 +66,7 @@ func TestResultFields_TheOutputsOfEachBuiltinAreTheFieldsOfTheTable(t *testing.T
 		"host_teardown":   keysOf(teardownOutputs(true, "")),
 		"host_up":         keysOf(deferredOutputs("")),
 		"pr_comment":      keysOf(prCommentOutputs(0, "")),
+		"integration_pull": keysOf(integrationOutputs(0, "", "")),
 		"pr_open":         keysOf(openOutputs(OpenResult{})),
 		"pr_review":       keysOf(prReviewOutputs(0, "")),
 		"pr_state":        keysOf(prStateOutputs("")),
