@@ -2138,6 +2138,8 @@ def _lane(item, project, round_settings):
 
     plan = agent(
         name = "plan",
+        # The list shows the label of the last step that set one, so the plan names itself after the domain audit.
+        label = "plan",
         prompt = "prompts/plan.md",
         model = _model(round_settings, "plan"),
         runner = _runner(round_settings, "plan"),
