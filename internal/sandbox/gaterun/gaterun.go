@@ -139,6 +139,15 @@ func (at folder) readable(project config.Project, git worktree.ProjectGit, share
 	return paths
 }
 
+// gitOf returns the git that reads the folder. An empty folder that beehest made, with no repository to read, is in no clone, so its git is plain.
+func (at folder) gitOf(git worktree.ProjectGit) worktree.ProjectGit {
+	if at.own && at.readFrom == "" {
+		git.Plain = true
+	}
+
+	return git
+}
+
 // RunOwn is Run for a folder that beehest made for the command alone.
 func (g Sandbox) RunOwn(ctx context.Context, project, dir string, argv, env []string, limit time.Duration) (out string, code int) {
 	return g.runAt(ctx, project, folder{path: dir, own: true}, argv, env, limit)

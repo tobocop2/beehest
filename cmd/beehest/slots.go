@@ -22,7 +22,11 @@ func slotsOf(projects map[string]config.Project) func(project, cluster, class st
 			return flow.SlotGrant{}, err
 		}
 
-		count, _ := config.SlotCount(projects, host, class)
+		count, named := config.SlotCount(projects, host, class)
+		if !named {
+			// This machine needs no host block, and then runs one job of the class at once.
+			count = model.DefaultSlots
+		}
 
 		return flow.SlotGrant{Host: host, Count: count}, nil
 	}
@@ -35,14 +39,23 @@ func slotHost(projects map[string]config.Project, project, cluster, class string
 		return "", fmt.Errorf("%w: %q", errUnknownProject, project)
 	}
 
-	on, err := program.OnCluster(found.Project, cluster)
+	on, err := buildsOn(found.Project, cluster)
 	if err != nil {
 		return "", err
 	}
 
-	if class != model.GateClass && class != model.DefaultClass && on.Host.Slots[class] < 1 {
+	if class != model.GateClass && class != model.DefaultClass && (on.Host == nil || on.Host.Slots[class] < 1) {
 		return "", fmt.Errorf("%w: the class %q is not in `slots` of the `host` block of project %s, which runs the call on host %s. Add the class to `slots`, or remove `slots` from the call", errNoSlotClass, class, project, on.BuildHost)
 	}
 
 	return on.BuildHost, nil
+}
+
+// buildsOn is the project as a run on the cluster sees it. This machine counts as a build host with or without a host block.
+func buildsOn(project model.Project, cluster string) (model.Project, error) {
+	if chosen, err := project.HostFor(cluster); err == nil && chosen == config.LocalHost {
+		return project.On(chosen), nil
+	}
+
+	return program.OnCluster(project, cluster)
 }

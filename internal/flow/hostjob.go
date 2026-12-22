@@ -21,10 +21,10 @@ type HostJobRunner interface {
 
 // commandCall runs the host job of a command call as recorded steps. A call with a host is two steps: command:job submits the job and records its id, and
 // command waits for that job. A crash between the two leaves the id on record, so the replay waits for the same job and starts no second one.
-// A call with no host, or commands with no host job runner, is one step.
+// A call with no host, a call whose host is this machine, or commands with no host job runner, is one step.
 func (e *Engine) commandCall(ctx dbos.Context, in ExclusiveInput) (CommandOutput, error) {
 	jobs := e.deps.Commands.HostJobs()
-	if !splitsHostJob(jobs, in.Request) {
+	if !splitsHostJob(jobs, in) {
 		return runStep(e, ctx, kindCommand, func(c context.Context) (CommandOutput, error) { return e.claimedCommand(c, in) })
 	}
 
@@ -36,9 +36,10 @@ func (e *Engine) commandCall(ctx dbos.Context, in ExclusiveInput) (CommandOutput
 	return runStep(e, ctx, kindCommand, func(c context.Context) (CommandOutput, error) { return e.claimedAwait(c, jobs, in, job) })
 }
 
-// splitsHostJob says whether a command call runs as a submit and a wait: the commands have a host job runner and the call names a host.
-func splitsHostJob(jobs HostJobRunner, request CommandRequest) bool {
-	return jobs != nil && request.Host != ""
+// splitsHostJob says whether a command call runs as a submit and a wait: the commands have a host job runner and the call runs on another machine.
+// It reads the host that the call recorded when it was queued, so a replay runs the same steps.
+func splitsHostJob(jobs HostJobRunner, in ExclusiveInput) bool {
+	return jobs != nil && in.Request.Host != "" && in.HostKey != localKey
 }
 
 // claimedSubmit submits the host job of a command call under the claim of the run that queued it.

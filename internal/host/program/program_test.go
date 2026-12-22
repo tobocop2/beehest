@@ -38,7 +38,7 @@ func TestRun_ALocalProgramRunsInTheWorktreeAndKeepsItsExitCode(t *testing.T) {
 	got, err := runs.Run(t.Context(), request)
 	require.NoError(t, err)
 	assert.Equal(t, Output{Stdout: "out", Stderr: "err", RC: 3}, got)
-	assert.Equal(t, proc.ExecRunner{Binary: "make", Dir: "/tree", Timeout: time.Minute, Only: []string{"PATH=/bin"}, Stdin: "the text"}, spec, "the environment of the request replaces the environment of the process")
+	assert.Equal(t, proc.ExecRunner{Binary: "make", Dir: "/tree", Timeout: time.Minute, Only: []string{"PATH=/bin"}, Stdin: "the text", Job: true}, spec, "the environment of the request replaces the environment of the process")
 	assert.Equal(t, []string{"check"}, args)
 }
 

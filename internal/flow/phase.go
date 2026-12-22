@@ -427,7 +427,19 @@ func (e *Engine) recordGroup(ctx context.Context, a *attempt, in PhaseInput) fun
 	}
 }
 
-// endGroups forgets the agent groups of one attempt in the process file.
+// trackJobs returns a context that writes the process group and the scope of each program that starts under it on this machine to the process file, and the
+// function that forgets those rows. The next worker stops what a crash left before it runs a call again, so no program of a call runs twice at once.
+func (e *Engine) trackJobs(ctx context.Context) (context.Context, func()) {
+	holder := &attempt{}
+
+	return proc.WithStarted(ctx, func(pid int, scope string) {
+		if err := e.procs.add(ctx, holder, pid, scope); err != nil {
+			e.logger.WarnContext(ctx, "cannot record the process of a command", "error", err)
+		}
+	}), func() { e.endGroups(holder) }
+}
+
+// endGroups forgets the process groups of one attempt in the process file.
 func (e *Engine) endGroups(a *attempt) {
 	if err := e.procs.release(a); err != nil {
 		e.logger.Warn("cannot update the agent process file", "error", err)

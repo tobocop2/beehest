@@ -51,12 +51,17 @@ type ExecRunner struct {
 	Stdin           string
 	MaxNewProcesses int
 	Reap            bool
+	// Job is true for the program of a job, whose start is given to the function that WithStarted put in the context of the call.
+	Job bool
 
 	// abs makes a path absolute. Nil means filepath.Abs. Tests set it with WithAbs.
 	abs func(string) (string, error)
 
 	// hooks holds the system reads that tests replace.
 	hooks platformHooks
+
+	// unit is the scope of the running call, or empty when the call has none. The call sets it on its own copy of the runner.
+	unit string
 }
 
 // ExitCapFailed is the exit code of a call whose process cap could not be set. The command did not start.
@@ -121,6 +126,8 @@ func KillGroup(cmd *exec.Cmd) error {
 }
 
 func (r ExecRunner) execute(ctx context.Context, args []string) (done model.CommandResult) {
+	r.unit = r.unitOfCall()
+
 	cmd, stop, err := r.command(ctx, args)
 	if err != nil {
 		if code, note := interrupted(ctx); note != "" {

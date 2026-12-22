@@ -26,6 +26,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/sandbox"
 )
 
@@ -52,7 +53,7 @@ type reporter interface {
 // Run proves the contract of one enforcer: a read under home is refused, a write outside the allowed paths is refused, an unlisted domain is refused,
 // a listed domain works, a direct connection that skips the proxy is refused, a connection to a unix socket outside the plan is refused (a pathname socket,
 // and on Linux an abstract socket), a write folder is writable whole (a new top-level file and folder can be made and removed), the exit code passes through,
-// the command reads its stdin, and a file of a write folder that matches a deny pattern is closed for read and write, or the enforcer refuses to start the command.
+// the start of the command is noted once with the id of its process, the command reads its stdin, and a file of a write folder that matches a deny pattern is closed for read and write, or the enforcer refuses to start the command.
 func Run(t *testing.T, e sandbox.Enforcer) {
 	t.Helper()
 
@@ -62,6 +63,7 @@ func Run(t *testing.T, e sandbox.Enforcer) {
 	t.Run("a write outside the allowed paths is refused", func(t *testing.T) { writeOutside(t, e) })
 	t.Run("a plan with Keychain still refuses a write outside the plan", func(t *testing.T) { keychain(t, e) })
 	t.Run("the exit code passes through", func(t *testing.T) { exitCode(t, e) })
+	t.Run("the start of the command is noted", func(t *testing.T) { noted(t, e) })
 	t.Run("the command reads its stdin", func(t *testing.T) { stdin(t, e) })
 	t.Run("a listed domain works and an unlisted domain is refused", func(t *testing.T) { domains(t, e) })
 	t.Run("a connection that skips the proxy is refused", func(t *testing.T) { direct(t, e) })
@@ -102,6 +104,17 @@ func must(r reporter, err error) {
 	if err != nil {
 		r.Fatal(err)
 	}
+}
+
+func noted(r reporter, e sandbox.Enforcer) {
+	r.Helper()
+
+	var pids []int
+
+	ctx := proc.WithStarted(context.Background(), func(pid int, _ string) { pids = append(pids, pid) })
+	_, err := e.Run(ctx, base(r), 0, sandbox.Command{Argv: []string{"sh", "-c", "exit 0"}, Dir: r.TempDir(), Env: []string{"PATH=" + commandPath}})
+	must(r, err)
+	expect(r, len(pids) == 1 && pids[0] > 0, "the start of one command noted the processes %v, want one", pids)
 }
 
 func run(r reporter, e sandbox.Enforcer, plan sandbox.Plan, line string) result {

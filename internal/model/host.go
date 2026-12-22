@@ -39,7 +39,7 @@ func (p Project) HostFor(cluster string) (string, error) {
 }
 
 // HostOf is the host block of a cluster: its own block when the project gives each cluster one, else the block that every cluster shares.
-// With blocks per cluster it is nil for "local" and for a cluster that the project does not declare. A shared block is given for any name,
+// With blocks per cluster it is nil for a cluster that has no block, as "local" may, and for one that the project does not declare. A shared block is given for any name,
 // so a caller checks the name first (HostFor).
 func (p Project) HostOf(cluster string) *HostConfig {
 	if p.ClusterHosts != nil {
@@ -56,9 +56,24 @@ func (p Project) On(cluster string) Project {
 	return p
 }
 
-// HostedClusters is every declared cluster that has a host block, in the order of build_host.
+// HostedClusters is every declared cluster that a provider serves, in the order of build_host. This machine is not one of them, with or without a host block.
 func (p Project) HostedClusters() []string {
-	return slices.DeleteFunc(slices.Clone(p.DeclaredHosts()), func(cluster string) bool { return p.HostOf(cluster) == nil })
+	return slices.DeleteFunc(slices.Clone(p.DeclaredHosts()), func(cluster string) bool {
+		block := p.HostOf(cluster)
+
+		return block == nil || block.Local
+	})
+}
+
+// LocalBlock is the host block of this machine, or nil when the project declares none.
+func (p Project) LocalBlock() *HostConfig {
+	for _, cluster := range p.DeclaredHosts() {
+		if block := p.HostOf(cluster); block != nil && block.Local {
+			return block
+		}
+	}
+
+	return nil
 }
 
 // FreeHost is the first declared cluster whose host block is credentials = "none", or empty when the project declares none.
@@ -109,6 +124,8 @@ const MaxTargetLoad = 1000
 
 // HostConfig is the [host] table of a project: the keys every provider shares, and the block of the chosen provider.
 type HostConfig struct {
+	// Local is true for the block of this machine. It has no Provider, and no adapter serves it.
+	Local        bool
 	Provider     HostProvider
 	IdleMinutes  int
 	StaleMinutes int // zero means the default of the provider

@@ -54,7 +54,7 @@ The engine calls `Submit`, records the `Job`, and then calls `Run` with that `Jo
 
 The exclusive queue runs one gate or merge for each project.
 
-A gate on a build host also runs its build job as a child run on the slot queue of the class `gate`, named `slots:gate:<count>`, under the key `host:` and the host name. The count is `host.gate_slots`, with the default 1. Each key runs at most that many jobs at once. So the gates of all projects on one host share its gate slots, and the gates of two hosts run together.
+A gate on a build host also runs its build job as a child run on the slot queue of the class `gate`, named `slots:gate:<count>`, under the key `host:` and the host name. The count is `host.gate_slots`, with the default 1. A gate on this machine does the same under `host:local` when the project has a `host` block for `"local"`, and takes no slot when it has none. Each key runs at most that many jobs at once. So the gates of all projects on one host share its gate slots, and the gates of two hosts run together.
 
 - The gate keeps its slot in the exclusive queue while the job waits, so a merge of the project still waits for the gate.
 - The queues cannot deadlock. A job queues nothing, so no job on the slot queue waits for a slot of the exclusive queue.
@@ -237,7 +237,7 @@ The step prints its own lines and never the output of gitleaks. A name in a line
 ### Non-zero exits and kills
 
 - A gate that exits non-zero fails, and the report is not read. The step is `fail` with its exit code, and its report is not read. The later steps still run.
-- A local gate that the gate time limit (one hour) kills, or that a signal kills, has no result. Every step is `unknown`, and the report says what killed the command. The review loop reads it as a void gate.
+- A local gate that the gate time limit (`host.max_run` of the block for `"local"`, one hour by default) kills, or that a signal kills, has no result. Every step is `unknown`, and the report says what killed the command. The review loop reads it as a void gate.
 - A gate command that exits 124 on its own is a failure.
 
 ### Void gates

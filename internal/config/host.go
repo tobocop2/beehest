@@ -18,6 +18,8 @@ const (
 	defaultStaleMins  = 20
 	maxCount          = model.MaxDiskFloorGB
 	defaultMaxRun     = "24h"
+	providerKey       = "provider"
+	maxRunKey         = "max_run"
 	minMaxRun         = time.Second
 	defaultBankBudget = "20s"
 	// DefaultLostJobWait is the default of host.lost_job_wait. The engine also waits this long for a project with no host block.
@@ -33,9 +35,14 @@ const (
 	hostSpecName     = "host"
 )
 
-// rawHost is a host block as written. At is the position of its call. Blocks holds the provider blocks that the call holds, by block name.
+// DefaultLocalMaxRun is the time that a host job or a gate may run on this machine when no host block of this machine sets max_run.
+const DefaultLocalMaxRun = time.Hour
+
+// rawHost is a host block as written. At is the position of its call. Written holds the names of the arguments that the call gave, in its order.
+// Blocks holds the provider blocks that the call holds, by block name.
 type rawHost struct {
 	At            syntax.Position
+	Written       []string
 	Provider      string
 	IdleMinutes   int
 	StaleMinutes  int
@@ -59,8 +66,10 @@ type rawHost struct {
 }
 
 // hostSpec is the schema of the host constructor: the keys every provider shares, and one optional argument for each provider block that the registry declares.
+// The provider is optional here, because the block of this machine has none. providerOf requires it for a cluster.
+// The required argument stands first: UnpackArgs takes every argument after an optional one as optional.
 func hostSpec(declared []Block) spec {
-	args := []string{"provider", "disk_floor_gb", "idle_minutes?", "stale_minutes?", "max_run?", "disk_wait_minutes?", "bank_budget?", "lost_job_wait?", "slots?", "gate_slots?", "private_remote?", "lost_after?", "stop_limit?", "credentials?", "setup_command?", "max_memory_pressure?", "target_load?", "slot_memory?"}
+	args := []string{"disk_floor_gb", "provider?", "idle_minutes?", "stale_minutes?", "max_run?", "disk_wait_minutes?", "bank_budget?", "lost_job_wait?", "slots?", "gate_slots?", "private_remote?", "lost_after?", "stop_limit?", "credentials?", "setup_command?", "max_memory_pressure?", "target_load?", "slot_memory?"}
 
 	return spec{hostSpecName, append(args, blockArgs(declared)...)}
 }
@@ -71,15 +80,28 @@ const idleUnset = -1 << 31
 // newHost returns the constructor of the host block. A key that the call leaves out keeps its default.
 func newHost(declared []Block) func(at syntax.Position, kwargs []starlark.Tuple) (*rawHost, error) {
 	return func(at syntax.Position, kwargs []starlark.Tuple) (*rawHost, error) {
-		raw := &rawHost{At: at, GateSlots: 1, IdleMinutes: idleUnset, StaleMinutes: defaultStaleMins, MaxRun: defaultMaxRun, BankBudget: defaultBankBudget, LostJobWait: defaultLostJobWaitText(), LostAfter: minutesText(DefaultLostAfter), StopLimit: minutesText(DefaultStopLimit)}
+		raw := &rawHost{At: at, Written: writtenKeys(kwargs), GateSlots: 1, IdleMinutes: idleUnset, StaleMinutes: defaultStaleMins, MaxRun: defaultMaxRun, BankBudget: defaultBankBudget, LostJobWait: defaultLostJobWaitText(), LostAfter: minutesText(DefaultLostAfter), StopLimit: minutesText(DefaultStopLimit)}
 		held := holders(declared)
-		dests := []any{&raw.Provider, &raw.DiskFloorGB, &raw.IdleMinutes, &raw.StaleMinutes, &raw.MaxRun, &raw.DiskWaitMins, &raw.BankBudget, &raw.LostJobWait, &raw.Slots, &raw.GateSlots, &raw.PrivateRemote, &raw.LostAfter, &raw.StopLimit, &raw.Credentials, &raw.SetupCommand, &raw.MaxMemoryPressure, &raw.TargetLoad, &raw.SlotMemory}
+		dests := []any{&raw.DiskFloorGB, &raw.Provider, &raw.IdleMinutes, &raw.StaleMinutes, &raw.MaxRun, &raw.DiskWaitMins, &raw.BankBudget, &raw.LostJobWait, &raw.Slots, &raw.GateSlots, &raw.PrivateRemote, &raw.LostAfter, &raw.StopLimit, &raw.Credentials, &raw.SetupCommand, &raw.MaxMemoryPressure, &raw.TargetLoad, &raw.SlotMemory}
 
 		err := hostSpec(declared).unpack(at, kwargs, append(dests, blockDests(held)...)...)
 		raw.Blocks = heldBlocks(declared, held)
 
 		return raw, err
 	}
+}
+
+// writtenKeys returns the names of the keyword arguments of a call, in the order of the call.
+func writtenKeys(kwargs []starlark.Tuple) []string {
+	names := make([]string, 0, len(kwargs))
+
+	for _, pair := range kwargs {
+		// The name of a keyword argument is always a text.
+		name, _ := starlark.AsString(pair[0])
+		names = append(names, name)
+	}
+
+	return names
 }
 
 // holders returns one empty holder for each declared block, to receive the block of a call.
@@ -117,25 +139,67 @@ func heldBlocks(declared []Block, held []nested[model.Block]) map[string]*model.
 	return given
 }
 
-// hostConfig checks the host block against build_host and returns it. A project that builds locally has none.
-// A block that must go points at itself. A block that is missing points at the project call.
+// hostConfig checks the host block against build_host and returns it. A project that builds locally needs none.
+// A block that is missing points at the project call.
 func hostConfig(buildHost string, project rawProject, registry Adapters) (*model.HostConfig, error) {
 	raw := project.Host.shared
 
 	switch {
 	case buildHost == LocalHost && raw == nil:
-		return nil, nil //nolint:nilnil // a local build has no host table
-	case buildHost == LocalHost:
-		return nil, refuseAt(raw.At, hostTableMessage, "is not allowed when `build_host` is \"local\"", "Remove the block, or set `build_host` to a cluster name.")
+		return nil, nil //nolint:nilnil // a local build needs no host table
 	case raw == nil:
 		return nil, refuseAt(project.At, hostTableMessage, "is required when `build_host` is a cluster name", "Add a `host` block with `provider` and `disk_floor_gb`.")
 	}
 
-	return buildHostConfig(*raw, registry)
+	return blockFor(buildHost, *raw, registry)
+}
+
+// blockFor checks the host block of one build host and returns it: the block of this machine, or the block of a cluster that a provider serves.
+func blockFor(buildHost string, raw rawHost, registry Adapters) (*model.HostConfig, error) {
+	if buildHost == LocalHost {
+		return localHostConfig(raw)
+	}
+
+	return buildHostConfig(raw, registry)
+}
+
+// localKeys are the keys that the host block of this machine takes. Every other key describes a machine that a provider reaches, so it is refused.
+func localKeys() []string {
+	return []string{"disk_floor_gb", "disk_wait_minutes", maxRunKey, "slots", "gate_slots"}
+}
+
+// localHostConfig checks the host block of this machine and returns it. A block that sets no max_run gets DefaultLocalMaxRun.
+func localHostConfig(raw rawHost) (*model.HostConfig, error) {
+	for _, key := range raw.Written {
+		if !slices.Contains(localKeys(), key) {
+			return nil, refuseAt(raw.At, "`host.%s` is not allowed for the build host %q, because beehest cannot apply it on this machine. The block of %q takes %s. Remove the key.",
+				key, LocalHost, LocalHost, strings.Join(localKeys(), ", "))
+		}
+	}
+
+	if !slices.Contains(raw.Written, maxRunKey) {
+		raw.MaxRun = DefaultLocalMaxRun.String()
+	}
+
+	host := model.HostConfig{Local: true}
+	if err := fillKeys(raw, &host); err != nil {
+		return nil, err
+	}
+
+	return &host, nil
+}
+
+// providerOf returns the provider of the host block of a cluster, which must name one that the registry holds.
+func providerOf(raw rawHost, registry Adapters) (model.HostProvider, error) {
+	if !slices.Contains(raw.Written, providerKey) {
+		return "", refuseAt(raw.At, "%s: missing argument for %s. Fix the call.", hostSpecName, providerKey)
+	}
+
+	return parseKey(raw.At, "host.provider", raw.Provider, registry.parseHostProvider)
 }
 
 func buildHostConfig(raw rawHost, registry Adapters) (*model.HostConfig, error) {
-	provider, err := parseKey(raw.At, "host.provider", raw.Provider, registry.parseHostProvider)
+	provider, err := providerOf(raw, registry)
 	if err != nil {
 		return nil, err
 	}

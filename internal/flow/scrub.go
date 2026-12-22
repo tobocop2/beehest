@@ -51,16 +51,21 @@ func warnShortSecrets(logger *slog.Logger, env map[string]string) {
 }
 
 // redactedCommands runs the programs of command calls and removes the secrets of the run from what they print.
+// track gives the context that records the programs that start on this machine, and the function that forgets them.
 type redactedCommands struct {
 	inner  commands
 	redact func(string) string
+	track  func(ctx context.Context) (context.Context, func())
 }
 
 // HostJobs passes the host job runner of the inner commands on. The engine removes the secrets from the output of a host job in claimedAwait.
 func (c redactedCommands) HostJobs() HostJobRunner { return c.inner.HostJobs() } //nolint:ireturn // the commands contract of the engine returns the interface
 
 func (c redactedCommands) Run(ctx context.Context, request CommandRequest) (CommandOutput, error) {
-	out, err := c.inner.Run(ctx, request)
+	tracked, forget := c.track(ctx)
+	defer forget()
+
+	out, err := c.inner.Run(tracked, request)
 	out.Stdout, out.Stderr = c.redact(out.Stdout), c.redact(out.Stderr)
 
 	return out, err
