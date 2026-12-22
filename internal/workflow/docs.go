@@ -180,6 +180,7 @@ issue_edit.name: the suffix of the name of the step in the record.
 issue_state.number: the number of the issue. It is 1 or more.
 issue_state.name: the suffix of the name of the step in the record.
 base_tip.base: the name of the base branch to read.
+base_tip.members: the item ids of the pull requests that the run folds onto the tip, or an empty list when it folds none. A call with no members is refused. A member whose pull request another account wrote, that has no pull request, or whose author cannot be read is refused. A run pinned to a build host with credentials = "none" refuses none.
 base_tip.name: the suffix of the name of the step in the record.
 landing_proof.base: the base branch that the members landed on.
 landing_proof.start: the tip of the base before the landing, as a struct with commit and tree, such as the result of base_tip.

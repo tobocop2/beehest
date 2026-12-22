@@ -14,7 +14,19 @@ func readPins() []docPin {
 	)
 
 	return []docPin{
+		{"builtin base_tip", "Fetch the base branch and return commit, tree and refused: the tip commit of the base on the forge, its tree, and the members that a run of an own item may not build, each with item and reason.", []string{
+			"TestBaseTip_ReturnsTheCommitAndTheTreeOfTheBase", "TestForeignCode_AForeignMemberOfABatchIsRejectedBeforeAnyGateAndTheOthersLand", "TestForeignCode_AReplayKeepsTheMembersThatTheFirstRunRefused",
+		}},
 		{"builtin base_tip", "A tip with no commit ends the step.", []string{"TestBaseTip_ATipWithNoCommitIsAFailedRead"}},
+		{"builtin pr_fetch", "A run of an own item fetches only a pull request of the owner.", []string{"TestForeignCode_ARunOfAnOwnItemFetchesOnlyAPullRequestOfTheOwner"}},
+		{"builtin pr_fetch", "A pull request of another account, or one whose author cannot be read, gives an error and is not fetched.", []string{
+			"TestForeignCode_ARunOfAnOwnItemFetchesOnlyAPullRequestOfTheOwner", "TestForeignCode_ABuildThatCannotReadTheAuthorFetchesNothing",
+		}},
+		{"keyword base_tip.members", "A call with no members is refused.", []string{"TestBaseTip_ACallThatDoesNotNameItsMembersIsRefusedBeforeAnyRead"}},
+		{"keyword base_tip.members", "A member whose pull request another account wrote, that has no pull request, or whose author cannot be read is refused.", []string{
+			"TestForeignCode_AForeignMemberOfABatchIsRejectedBeforeAnyGateAndTheOthersLand",
+		}},
+		{"keyword base_tip.members", `A run pinned to a build host with credentials = "none" refuses none.`, []string{"TestBaseTip_APinnedRunRefusesNoMember"}},
 		{"builtin hand_off", "Only merged, rejected, deferred, note and moved hold data.", []string{
 			"TestHandOff_AHandOffThatNoGuardStopsHoldsOnlyTheMergedItem", "TestHandOff_AGuardThatDefersPutsTheMemberIntoDeferred", "TestHandOff_TheNotesOfTheGuardsReachTheNoticeAndTheResult",
 		}},

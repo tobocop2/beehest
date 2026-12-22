@@ -242,6 +242,11 @@ func (preflightOver) IssueAuthor(context.Context, string, string) (model.Authore
 	return model.Authored{}, nil
 }
 
+// PullAuthor finds a pull request of the owner.
+func (preflightOver) PullAuthor(context.Context, string, string, int) (model.Authored, error) {
+	return model.Authored{Number: 1, Association: model.AssociationOwner}, nil
+}
+
 // SameItem keys items as their text.
 func (preflightOver) SameItem(_, a, b string) (bool, error) { return a == b, nil }
 
@@ -258,6 +263,11 @@ func (noReads) IssueAssignees(context.Context, string, string, int) ([]string, e
 
 func (noReads) IssueAuthor(context.Context, string, string) (model.Authored, error) {
 	return model.Authored{}, nil
+}
+
+// PullAuthor finds a pull request of the owner.
+func (noReads) PullAuthor(context.Context, string, string, int) (model.Authored, error) {
+	return model.Authored{Number: 1, Association: model.AssociationOwner}, nil
 }
 
 // SameItem keys items as their text, as the local store does.

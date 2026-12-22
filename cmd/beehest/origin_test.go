@@ -591,3 +591,32 @@ func TestClaims_TheLifeOfTheEngineReadsTheClaimTableOfTheConfig(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, same, "a config that holds no claim table names no issue number")
 }
+
+func TestPullAuthor_ReadsWhoWroteThePullRequestWithTheNumber(t *testing.T) {
+	t.Parallel()
+
+	f := &authorForge{authors: map[int]model.Association{41: model.AssociationContributor}, failing: 42}
+	p := f.on(storegithub.Tracker)
+
+	pull, err := p.PullAuthor(t.Context(), "p", "7", 41)
+
+	require.NoError(t, err)
+	assert.Equal(t, model.Authored{Number: 41, Association: model.AssociationContributor}, pull)
+	assert.Equal(t, []int{41}, f.asked, "the number is read once, and the pull request of the item is not looked up")
+
+	_, err = p.PullAuthor(t.Context(), "p", "7", 42)
+	require.ErrorIs(t, err, errFake)
+
+	_, err = p.PullAuthor(t.Context(), "nowhere", "7", 41)
+	require.ErrorIs(t, err, errUnknownProject)
+}
+
+func TestPullAuthor_WithNoNumberReadsWhoWroteThePullRequestOfTheItem(t *testing.T) {
+	t.Parallel()
+
+	f := &turningForge{opens: []int{31}, authors: map[int]model.Association{31: model.AssociationContributor}}
+
+	pull, err := f.over().PullAuthor(t.Context(), "p", "7", 0)
+	require.NoError(t, err)
+	assert.Equal(t, model.Authored{Number: 31, Association: model.AssociationContributor}, pull)
+}

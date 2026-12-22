@@ -23,7 +23,7 @@ import (
 )
 
 // The batch scripts run batch_merge of the workflow library in a real beehest process over a real git repository (the folder "tree" of the work folder) and a forge that lives in files.
-// The pull request of the item mN is number N, on the branch mN. A merge on this forge makes a real merge commit on the branch main of the repository,
+// The pull request of the item m-N is number N, on the branch m-N. A merge on this forge makes a real merge commit on the branch main of the repository,
 // writes the file forge/merged-N, and adds a line to forge/calls.log. When the file forge/crash-after holds a number, the process exits right after the merge with that count,
 // once: the file forge/crashed stops the second exit. The exit comes before the engine records the merge step, as a power loss does.
 
@@ -103,9 +103,9 @@ func (f fileForge) git(ctx context.Context, args ...string) (string, error) {
 
 func (f fileForge) path(name string) string { return filepath.Join(f.dir, e2eForgeFolder, name) }
 
-// branchNumber reads N from the branch mN.
+// branchNumber reads N from the branch m-N.
 func branchNumber(branch string) int {
-	n, err := strconv.Atoi(strings.TrimPrefix(branch, "m"))
+	n, err := strconv.Atoi(strings.TrimPrefix(branch, "m-"))
 	if err != nil {
 		return 0
 	}
@@ -149,13 +149,13 @@ func (f fileForge) PullRead(ctx context.Context, pr int) (model.PullFacts, error
 }
 
 func (f fileForge) PRView(ctx context.Context, pr int, _ ...string) (model.PullRequest, error) {
-	head, err := f.git(ctx, "rev-parse", "refs/heads/m"+strconv.Itoa(pr))
+	head, err := f.git(ctx, "rev-parse", "refs/heads/m-"+strconv.Itoa(pr))
 	if err != nil {
 		return model.PullRequest{}, err
 	}
 
 	row := map[string]any{
-		"number": pr, "state": "OPEN", "isDraft": f.isDraft(pr), "baseRefName": "main", "headRefName": "m" + strconv.Itoa(pr),
+		"number": pr, "state": "OPEN", "isDraft": f.isDraft(pr), "baseRefName": "main", "headRefName": "m-" + strconv.Itoa(pr),
 		"headRefOid": head, "mergeable": "MERGEABLE", "body": "text", "author": map[string]any{"login": "dev"},
 		"files":   []any{map[string]any{"path": "f" + strconv.Itoa(pr) + ".txt"}},
 		"commits": []any{map[string]any{"oid": head, "messageHeadline": "add", "messageBody": "", "authors": []any{f.author(pr)}}},
@@ -338,7 +338,7 @@ func (f fileForge) crashAfter() {
 	os.Exit(e2eCrashCode)
 }
 
-// batchStar is the workflow of the batch scripts. The heads are the commits of the branches m1 to m3 of the repository.
+// batchStar is the workflow of the batch scripts. The heads are the commits of the branches m-1 to m-3 of the repository.
 const batchStar = `load("@beehest//batch.star", "batch_merge")
 
 def main(item):
@@ -351,23 +351,23 @@ def main(item):
         prs = [
 %s        ],
     )
-    if done.merged != ["m1", "m2", "m3"] or done.rejected or done.deferred:
+    if done.merged != ["m-1", "m-2", "m-3"] or done.rejected or done.deferred:
         fail("the batch did not land all three: merged=%%s rejected=%%s deferred=%%s" %% (done.merged, done.rejected, done.deferred))
 `
 
-// handStar is the workflow of the hand-off script: the owner lands the pull request of the branch m1, whose head is the one given.
+// handStar is the workflow of the hand-off script: the owner lands the pull request of the branch m-1, whose head is the one given.
 const handStar = `def main(item):
     out = hand_off(
         name = "ask",
         base = "main",
         repo = "example/shop",
-        prs =[struct(item = "m1", head = %q, closes = [])],
+        prs =[struct(item = "m-1", head = %q, closes = [])],
     )
-    if out.merged != ["m1"] or out.rejected or out.moved:
-        fail("the owner did not land m1: merged=%%s rejected=%%s moved=%%s" %% (out.merged, out.rejected, out.moved))
+    if out.merged != ["m-1"] or out.rejected or out.moved:
+        fail("the owner did not land m-1: merged=%%s rejected=%%s moved=%%s" %% (out.merged, out.rejected, out.moved))
 `
 
-// cmdBatchSetup is "batchsetup": it makes the repository with the branches m1 to m3, the forge folder, and the workflow files flow/batch.star and flow/handoff.star.
+// cmdBatchSetup is "batchsetup": it makes the repository with the branches m-1 to m-3, the forge folder, and the workflow files flow/batch.star and flow/handoff.star.
 func cmdBatchSetup(ts *testscript.TestScript, _ bool, _ []string) {
 	work := ts.Getenv(e2eDirVariable)
 	run := func(args ...string) string {
@@ -387,7 +387,7 @@ func cmdBatchSetup(ts *testscript.TestScript, _ bool, _ []string) {
 	first := ""
 
 	for i := 1; i <= e2eMembers; i++ {
-		name := "m" + strconv.Itoa(i)
+		name := "m-" + strconv.Itoa(i)
 		file := "f" + strconv.Itoa(i) + ".txt"
 
 		run("checkout", "-q", "-b", name, "main")

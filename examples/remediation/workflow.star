@@ -1227,7 +1227,7 @@ def report_survival(project, round_settings, n, pr, posted):
     """Reads which lines of each merge of the round the tip of the round branch still has, and posts the rows that an earlier landing of the run did not post as one comment on the integration pull request `pr`.
     `posted` is the list of the rows that the run posted already: the call adds each row that it posts, so the comment of a landing holds the new rows only. The range is the merges that the round branch has and the trunk lacks.
     The comment shows SURVIVAL_ROWS rows at most and says how many more there are. The read is a signal and never fails the round: a failed git call or a failed post is a line in the run record."""
-    tip = base_tip(base = round_settings["base"], name = "survival-tip-%d" % n).commit
+    tip = base_tip(base = round_settings["base"], members = [], name = "survival-tip-%d" % n).commit
     found = merge_survival(name = "round-survival-%d" % n, base = "origin/" + project.base_branch, tip = tip)
     if found.error != "":
         print("the survival read did not run: " + found.error)

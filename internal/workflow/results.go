@@ -159,7 +159,7 @@ func factsResultFields() map[string][]string {
 // trackerResultFields holds the fields of the builtins that write the tracker, the pull request or its branch, and of pr_state and pr_history, which read pull requests.
 func trackerResultFields() map[string][]string {
 	return map[string][]string{
-		baseTipName:        {"commit", treeKeyword},
+		baseTipName:        {"commit", "refused", treeKeyword},
 		landingProofName:   {"unproven"},
 		issueStateName:     {stateField, foundField, errorField},
 		itemCommentName:    {"id"},

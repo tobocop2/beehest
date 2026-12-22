@@ -83,6 +83,19 @@ func opt(name string, kind Kind) Param { return Param{Name: name, Kind: kind} }
 // words is an optional list keyword whose elements must be text.
 func words(name string) Param { return Param{Name: name, Kind: KindList, Rule: wordsRule(name)} }
 
+// tipMembers is the members keyword of base_tip. It is required, so a copy of a batch library that names no member stops at the check of the file.
+func tipMembers() Param {
+	return Param{Name: "members", Kind: KindList, Required: true, Rule: tipMembersRule, Why: "The members are the item ids of the pull requests that the run folds onto the tip, such as [m.item for m in members], " +
+		"so that the call can refuse the code of another account. Give members = [] when the run folds none."}
+}
+
+// tipMembersRule is the rule of the members keyword of base_tip.
+func tipMembersRule(v starlark.Value) error {
+	_, err := TipMembers(v)
+
+	return err
+}
+
 // forbidText is the forbid_text keyword of a step: a list of RE2 patterns that the text of the step may not match.
 func forbidText() Param { return Param{Name: "forbid_text", Kind: KindList, Rule: forbidRule} }
 
@@ -477,7 +490,7 @@ func readSignatures() map[string][]Param {
 		prStateName:        {req("pr", KindInt), opt(nameKeyword, KindText)},
 		prFetchName:        {req("pr", KindInt), opt(nameKeyword, KindText)},
 		prClosingName:      {opt(itemKeyword, KindText), opt("pr", KindInt), opt(nameKeyword, KindText)},
-		baseTipName:        {filled("base"), opt(nameKeyword, KindText)},
+		baseTipName:        {filled("base"), tipMembers(), opt(nameKeyword, KindText)},
 		landingProofName:   {filled("base"), req("start", KindAny), req("end", KindAny), req("landed", KindList), opt(nameKeyword, KindText)},
 		issueStateName:     {req("number", KindInt), opt(nameKeyword, KindText)},
 		prHistoryName:      {opt(itemKeyword, KindText), opt(nameKeyword, KindText)},
