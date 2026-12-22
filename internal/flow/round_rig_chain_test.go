@@ -76,7 +76,15 @@ func (r *roundRig) followRoundItem(t *testing.T, engine *Engine) roundChain {
 func (r *roundRig) followBase(t *testing.T, engine *Engine, base string) roundChain {
 	t.Helper()
 
-	r.item = model.RoundItem(base)
+	return r.followKey(t, engine, model.RoundItem(base), base)
+}
+
+// followKey is followBase for the round item `item`, whose passes carry the key `key`: the base of a round, or the stream and the base of a stream.
+func (r *roundRig) followKey(t *testing.T, engine *Engine, item, key string) roundChain {
+	t.Helper()
+
+	base := key
+	r.item = item
 	client := r.h.client(t, testVersion)
 	known := passRunsOf(t, client, base)
 

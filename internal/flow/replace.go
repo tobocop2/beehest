@@ -41,7 +41,7 @@ func (c *Client) moveInStart(ctx context.Context, plan attemptPlan, in ItemInput
 }
 
 // planReplacing plans one spawned item after the replace that the spawn call asks for.
-func (e *Engine) planReplacing(ctx context.Context, in ItemInput, id string, taken []string, policy workflow.OnOpen) (spawnedRun, error) {
+func (e *Engine) planReplacing(ctx context.Context, in ItemInput, id string, taken []string, policy workflow.OnOpen, again bool) (spawnedRun, error) {
 	if policy == workflow.OnOpenReplace {
 		if err := refuseAncestor(in, id, e.parentOf); err != nil {
 			return spawnedRun{}, err
@@ -52,7 +52,7 @@ func (e *Engine) planReplacing(ctx context.Context, in ItemInput, id string, tak
 		return spawnedRun{}, err
 	}
 
-	return e.planOne(ctx, in, id, taken)
+	return e.planOne(ctx, in, id, taken, again)
 }
 
 // refuseAncestor refuses a replace of the item of the spawning run, or of an item that a run above it executes: the cancel would stop the run that spawns it.

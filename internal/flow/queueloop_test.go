@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -195,6 +196,31 @@ func TestQueueLoop_APullRequestOpenedSinceTheLastPassStopsTheItemThatThePassRead
 	assert.Equal(t, []string{"21"}, r.agents.started())
 	assert.Contains(t, pf.askedItems(), "30", "the child of the new pass reads the forge before its agent")
 	assert.Zero(t, r.agents.callsOf("30"))
+}
+
+// liftedClaim is a claim on the item 22 that stands for one read of its pull request, the read of the child run, and is gone at each later one.
+type liftedClaim struct {
+	loopPreflight
+
+	reads atomic.Int32
+}
+
+func (p *liftedClaim) ReadPull(_ context.Context, _, item string, _ bool) (model.PullFacts, error) {
+	if item == "22" && p.reads.Add(1) == 1 {
+		return otherLogin(5), nil
+	}
+
+	return model.PullFacts{}, nil
+}
+
+func TestQueueLoop_AnItemWhoseClaimIsGoneStartsItsNextAttempt(t *testing.T) {
+	t.Parallel()
+
+	r := newLoopRig(t, queueItem("21", model.SeverityP0), queueItem("22", model.SeverityP1))
+	r.h.preflight = &liftedClaim{}
+
+	require.NoError(t, r.run(t))
+	assert.Equal(t, 1, r.agents.callsOf("22"), "the queue reads the item as ready again, so the loop starts a new run and does not reuse the stopped one")
 }
 
 // loopAgents is an agent runner whose behavior is set for each item. The default is an agent that ends at once.

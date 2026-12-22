@@ -250,7 +250,7 @@ func TestSettings_AnUnknownStreamIsRefused(t *testing.T) {
 	assert.Contains(t, got, `REFUSE: stream "nope" is not in vars.round.streams. The streams are: build, land.`)
 
 	got = streamRefusal(t, streamsRound(nil), "")
-	assert.Contains(t, got, "REFUSE: vars.round.streams is set, so name the stream")
+	assert.Contains(t, got, "REFUSE: vars.round.streams is set and no stream is named. Put the label of one stream on the item")
 	assert.Contains(t, got, "The streams are: build, land.")
 
 	got = streamRefusal(t, roundSettings(), "build")

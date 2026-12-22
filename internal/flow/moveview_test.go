@@ -168,7 +168,7 @@ func TestStoreView_TheEnginePlanRefusesARunUnderAMove(t *testing.T) {
 	t.Parallel()
 
 	inTheGap(t, func(g theGap) {
-		spawned, planErr := g.engine.planOne(context.Background(), ItemInput{Item: testItem, Project: testProject}, testItem, nil)
+		spawned, planErr := g.engine.planOne(context.Background(), ItemInput{Item: testItem, Project: testProject}, testItem, nil, false)
 		view, viewErr := g.engine.runOf(testItem, "")
 
 		require.NoError(t, viewErr)

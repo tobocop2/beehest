@@ -725,7 +725,7 @@ The three builtins match text. They run no command, record no step and need no r
 
 ### The queue library and its reads
 
-`queue(name, hold, label, base, own)` is a function of the embedded library `queue.star`. Load it with `load("@beehest//queue.star", "queue")`. It reads the open work of the project with three builtins, and with `pr_merged` and `claim_stop` in the cases below. It returns `rows`, `free` and `pulls`. The library also exports `rank(rows, me)` and `SEVERITIES`.
+`queue(name, hold, label, base, own, stream)` is a function of the embedded library `queue.star`. Load it with `load("@beehest//queue.star", "queue")`. It reads the open work of the project with three builtins, and with `pr_merged` and `claim_stop` in the cases below. It returns `rows`, `free` and `pulls`. The library also exports `rank(rows, me)` and `SEVERITIES`.
 
 #### `item_list`
 
@@ -763,9 +763,9 @@ The three builtins match text. They run no command, record no step and need no r
 
 #### `queue`
 
-`queue(name, hold, label, base, own)` reads in this order: `item_list`, `pr_list`, `pr_merged` (only with a `base`), `run_read`, `claim_stop` for each stopped claim row, and `pr_state` for each owed foreign row. The steps are named `<name>-items`, `<name>-pulls`, `<name>-merged`, `<name>-runs`, `<name>-stop-<item>` and `<name>-state-<item>`. A call with a `label` makes one more `item_list` read, named `<name>-all`, so that a pull request names its item whatever the label of that item. A call with a `base` makes one more `pr_list` read with no base, named `<name>-all-pulls`, so that a hold label on a pull request of another base still holds its item. Each extra read costs one list of the tracker or the forge on each call, and only when the argument is set.
+`queue(name, hold, label, base, own, stream)` reads in this order: `item_list`, `pr_list`, `pr_merged` (only with a `base`), `run_read`, `claim_stop` for each stopped claim row, and `pr_state` for each owed foreign row. The steps are named `<name>-items`, `<name>-pulls`, `<name>-merged`, `<name>-runs`, `<name>-stop-<item>` and `<name>-state-<item>`. A call with a `label` makes one more `item_list` read, named `<name>-all`, so that a pull request names its item whatever the label of that item. A call with a `base` makes one more `pr_list` read with no base, named `<name>-all-pulls`, so that a hold label on a pull request of another base still holds its item. Each extra read costs one list of the tracker or the forge on each call, and only when the argument is set.
 
-`label` keeps the rows of the items that carry that tracker label. `base` keeps the pull requests on that base in `pulls`, and names the base whose merged pull requests deliver issues. `own` is `{"logins": [...]}`, the dict that `claim_stop` takes. The workflow passes them. The engine reads no project setting for the choice.
+`label` keeps the rows of the items that carry that tracker label. `base` keeps the pull requests on that base in `pulls`, and names the base whose merged pull requests deliver issues. `own` is `{"logins": [...]}`, the dict that `claim_stop` takes. `stream` is the name of the stream of the reader, for a round with streams: a `done` row whose last run value names another stream is `ready`, so the stream that did not run it sees it as work to do, and a held row stays `hold`. The default, an empty `stream`, reads every run as its own. The workflow passes them. The engine reads no project setting for the choice.
 
 Each row has `item`, `state`, `severity`, `pr`, `parent`, `author`, `changes_requested`, `labels`, the tracker labels of the item, `stop_step`, `stop_reason`, `stop_code`, `delivered` and `value`. `stop_code` is the code of the stop of a `stopped` row, else 0. `delivered` is the number of the lowest merged pull request that closes the issue of a `delivered` row, else 0. A `done` row carries in `value` what its last run returned, whoever started that run; it is None on any other row. The round of the remediation example reads it to land an approved run that the owner started with `beehest run`. A `stopped` row names the step that ended its run in `stop_step` and the start of what that step printed in `stop_reason`; both are empty on any other row. The state:
 
@@ -784,6 +784,8 @@ Each row has `item`, `state`, `severity`, `pr`, `parent`, `author`, `changes_req
 - The stop `queue` with the code 9, which a run gets when its item is on hold at the start, clears when no hold is set in the pass.
 - Any other stop stays `stopped`: a command with `stop_on_rc`, a preflight code below 8, and a claim step with another code.
 - An owed foreign review is not `delivered`: the row stays `ready` until the visit is done.
+- A run whose value has a `stream` that is not the `stream` of the reader leaves the row `ready` with no `value`, and a run with no `stream` in its value is the reader's own. The key matches whatever its case.
+- A reader with a `stream` reads a run that stopped at the start of an item on hold (the stop `queue` with code 9) as `hold` while the hold stands. A reader with no `stream` reads it as `stopped`.
 - The rows sort by severity, then by item id as byte strings.
 - `pr` is the number of the lowest open pull request whose head branch is the item id, or 0.
 - A foreign record matches its keys whatever their case: `Reason`, `PR` and `Findings` read as `reason`, `pr` and `findings`.
@@ -916,7 +918,7 @@ Nobody merges their own work, and our pull requests merge only on an approval th
 
 #### `spawn`
 
-`spawn(items, entry="main", base="", retries=0, on_open="join", name="")` starts each item as its own run of the same workflow file, and returns `runs`, a list of structs with the fields `item` and `run`.
+`spawn(items, entry="main", base="", retries=0, on_open="join", again=false, name="")` starts each item as its own run of the same workflow file, and returns `runs`, a list of structs with the fields `item` and `run`.
 
 - With `on_open="replace"`, `spawn` cancels the open run of an item with its children, as `beehest cancel` does, and starts the next attempt. The parent of the canceled run reads its end at once. `spawn` still refuses a failed run, an open run of another project, and an item that a run above the call executes. The default `on_open="join"` refuses an open run, as below. The cancel is part of the recorded plan of the call, so a replay cancels nothing again.
 
@@ -932,7 +934,7 @@ Nobody merges their own work, and our pull requests merge only on an approval th
 - At start, the engine registers one queue for each depth up to the highest `max_spawn_depth` of the projects. If a run that can run again (open, canceled or failed) sits deeper, the engine also registers the queues down to the children of that run, which its replay starts again. A project file that lowers the cap does not strand a run on a queue that no worker reads.
 - The tree cost cap `agents.max_tree_budget_usd` sums every level of the tree. `beehest cancel` of the root cancels every level. A cancel of a run in the middle cancels the runs below it, and its parent sees a child that did not finish.
 - A child of a round item is cut at the base of the round item, `round/<base>`. A workflow that has a round base setting passes it as `base`, and `spawn` checks that it equals the base of the round item.
-- A child run that finished with success is reused and does not run again.
+- A child run that finished with success is reused and does not run again, unless the call has `again=true`: then the item starts its next attempt. A round passes `again=true` for the rows that its queue read as ready, because such a row can have a run that succeeded: a run of another stream, a foreign review that is owed another visit, or a stop that no longer stands.
 - A cancelled run, or no run, starts the next attempt.
 
 `spawn` refuses:

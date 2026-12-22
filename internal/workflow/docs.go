@@ -263,6 +263,7 @@ spawn.base: the branch at which the worktree of each run is cut. The call uses t
 spawn.name: the suffix of the name of the step in the record.
 spawn.retries: the number of times that gather or first_of starts a run again after it fails, from 0 to 10. A run that was canceled by hand is not started again. The call uses 0 when left out.
 spawn.on_open: what the call does with an item that has an open run. "join" fails the call. "replace" cancels the open run with its children and starts the next attempt. The call uses "join" when left out.
+spawn.again: with true, an item whose last run succeeded starts its next attempt, and with false the call reuses that run and starts nothing. Use true for an item that a queue read as ready. The call uses false when left out.
 round_cut.old: the name of the old round branch. The open pull requests that target it move to the new branch.
 round_cut.new: the name of the new round branch, such as round-ii. The text after its last dash is the number of the round and is not empty.
 round_cut.pr: the number of the integration pull request of the old round. It is above 0, and the cut is refused until it is merged.

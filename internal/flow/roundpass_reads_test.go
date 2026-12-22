@@ -55,7 +55,7 @@ func spawnOfRoundItem(t *testing.T, engine *Engine) ([]spawnedRun, error) {
 	policy, err := workflow.OpenPolicy("")
 	require.NoError(t, err)
 
-	return engine.planSpawn(t.Context(), ItemInput{Item: "7", Project: testProject}, []string{testRound}, policy)
+	return engine.planSpawn(t.Context(), ItemInput{Item: "7", Project: testProject}, []string{testRound}, policy, false)
 }
 
 func TestSpawn_AnOpenPassOfTheRoundItemIsRefusedAndNamed(t *testing.T) {

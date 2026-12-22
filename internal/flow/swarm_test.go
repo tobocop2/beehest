@@ -521,6 +521,28 @@ func TestSpawnGather_SpawnReusesAChildThatFinishedAndStartsNoSecondAttempt(t *te
 	assert.Equal(t, 1, last.Attempt, "no second attempt")
 }
 
+func TestSpawnGather_SpawnWithAgainStartsTheNextAttemptOfAChildThatFinished(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.commands.reply = ownOutput
+
+	engine := h.engine(t)
+
+	_, err := engine.RunFile("21", testProject, writeFlow(t, "def main(item):\n    command(name = \"w\", run = [\"w\"], stop_on_rc = [2])\n"), modeOff())
+	require.NoError(t, err)
+
+	again := "def worker(item):\n    command(name = \"w\", run = [\"w\"], stop_on_rc = [2])\n\ndef main(item):\n    runs = spawn(items = [\"21\"], entry = \"worker\", again = True, name = \"fan\")\n    gather(runs, name = \"fan\")\n"
+	_, err = engine.RunFile(testItem, testProject, writeFlow(t, again), modeOff())
+
+	require.NoError(t, err)
+	assert.Len(t, h.commands.ranBy("21"), 2, "the finished child ran its command again")
+
+	last, _, err := latestRun(viewOf(engine.ctx, engine.dir), "21")
+	require.NoError(t, err)
+	assert.Equal(t, 2, last.Attempt, "the call started the second attempt")
+}
+
 func TestSpawnGather_ARefusedCallNamesTheProblemAndTheFix(t *testing.T) {
 	t.Parallel()
 
@@ -831,7 +853,7 @@ func TestSpawnGather_TheReadsOfAStoppedEngineReportTheError(t *testing.T) {
 
 	require.NoError(t, engine.Shutdown(t.Context()))
 
-	_, err := engine.planOne(t.Context(), ItemInput{Item: testItem, Project: testProject}, "21", nil)
+	_, err := engine.planOne(t.Context(), ItemInput{Item: testItem, Project: testProject}, "21", nil, false)
 	require.Error(t, err, "the plan reads the latest run")
 
 	_, err = engine.readRuns([]spawnedRun{{Item: "21", Run: "item-21-r1"}})
