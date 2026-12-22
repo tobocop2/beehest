@@ -340,7 +340,12 @@ func (s *script) roundIntegration(b *starlark.Builtin, args starlark.Tuple, kwar
 		return nil, err
 	}
 
-	return s.durableWith(roundIntegrationKind, label, map[string]any{errorField: ""}, func(ctx context.Context, name string) (stepResult, error) {
+	return s.durableWith(roundIntegrationKind, label, map[string]any{errorField: ""}, s.integrationStep(req, failure))
+}
+
+// integrationStep is the body of an integration_pull step. With failure "return", a write that the forge refuses is the field error of the result and stops nothing.
+func (s *script) integrationStep(req roundintegration.Request, failure string) func(context.Context, string) (stepResult, error) {
+	return func(ctx context.Context, name string) (stepResult, error) {
 		result, err := s.integrate(ctx, req)
 
 		recorded, err := s.ended(ctx, name, stepResult{Outputs: integrationOutputs(result.PR, result.State, "")}, err)
@@ -349,7 +354,7 @@ func (s *script) roundIntegration(b *starlark.Builtin, args starlark.Tuple, kwar
 		}
 
 		return recorded, err
-	})
+	}
 }
 
 // integrate finds or opens the integration pull request. In a round item, a request with no number takes the one that the round recorded,
