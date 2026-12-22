@@ -280,7 +280,16 @@ func optionProblem(spec Spec, p Profile) string {
 		return p.Binary + " has no option to cap the cost, so the run does not start. Set agents.max_budget_usd to 0."
 	}
 
-	return ""
+	return subagentProblem(spec, p)
+}
+
+// subagentProblem says why the spec cannot have subagents, or returns "" when it can: a subagent of the CLI could edit files in a run that may not.
+func subagentProblem(spec Spec, p Profile) string {
+	if !spec.NoEdits || !spec.Subagents || !p.SubagentsEdit {
+		return ""
+	}
+
+	return "a subagent of " + p.Binary + " can edit files in a step with edits = False, so the run does not start. Remove subagents = True or edits = False from the step."
 }
 
 // totalTimer cancels the run when the total limit passes. A run with no limit has no timer.

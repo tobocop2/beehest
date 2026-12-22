@@ -47,6 +47,12 @@ Some caps do not see the work of a subagent, so a step with `subagents = True` c
 
 `beehest check workflow` prints a note for each such step. The token count of a Claude Code step is the sum over all models that its result line lists, with the subagents.
 
+#### Subagents of a step with no edits
+
+A step with `edits = False` and `subagents = True` starts on Codex and Gemini only. There a subagent works under the same denial as the step: Codex copies the read-only sandbox of the step to the subagent, and Gemini applies its plan mode to the whole run.
+
+On Claude Code and OpenCode the step does not start, because a subagent takes its permission to edit from its own config. An agent of the project with `permissionMode: acceptEdits` edited a file in a run of Claude Code 2.1.355 that had no permission to edit. `beehest run` and `beehest check workflow --project` refuse such a call before any step runs, if the call names its runner as a text.
+
 ### The OpenCode adapter and its limits
 
 The adapter starts `opencode run --format json` and reads its event stream. The prompt goes on stdin; no message argument follows `run`. The adapter never passes `--auto`, so a file tool that reaches outside the work folder stays refused, except the folder of the output file of the step: the launch allows it in the config of the run (`OPENCODE_CONFIG_CONTENT`, `external_directory`). OpenCode 2.x does not read the variable `OPENCODE_PERMISSION`.

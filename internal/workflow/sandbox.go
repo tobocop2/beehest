@@ -88,9 +88,43 @@ func (g *graph) subagentsCall(call *syntax.CallExpr, shadowed []string) {
 	}
 
 	value, isName := argument(call, subagentsKeyword, len(call.Args)).(*syntax.Ident)
-	if isName && value.Name == "True" {
-		g.note(placeOf(syntax.Start(value)), "subagents is True, so the agent of this step can start subagents. The context cap, the turn cap and the cost cap can miss their work. docs/design/agent-runs.md names the caps that miss it for each agent CLI.")
+	if !isName || value.Name != "True" {
+		return
 	}
+
+	at := placeOf(syntax.Start(value))
+	g.note(at, "subagents is True, so the agent of this step can start subagents. The context cap, the turn cap and the cost cap can miss their work. docs/design/agent-runs.md names the caps that miss it for each agent CLI.")
+
+	edits, isName := argument(call, "edits", len(call.Args)).(*syntax.Ident)
+	runner, isText := literal(argument(call, "runner", len(call.Args)))
+
+	if isName && edits.Name == "False" && isText {
+		g.editingSubagents = append(g.editingSubagents, runnerCall{runner: runner, at: at})
+	}
+}
+
+// runnerCall is an agent call that names its runner with a literal.
+type runnerCall struct {
+	runner string
+	at     Diagnostic
+}
+
+// CheckSubagentEdits returns one diagnostic for each agent call with the literals subagents = True and edits = False on a runner whose subagents can edit
+// files, in the workflow file and the files it loads. canEdit answers for a runner by name. The engine refuses such a step at its start, so a call whose
+// runner is not a literal is left to the engine. It runs no workflow code.
+func (c Checker) CheckSubagentEdits(file string, canEdit func(runner string) bool) []Diagnostic {
+	var found []Diagnostic
+
+	for _, call := range c.scan(file).editingSubagents {
+		if canEdit(call.runner) {
+			call.at.Text = "a subagent on runner " + call.runner + " can edit files in a step with edits = False, so the run refuses this step. Remove subagents = True or edits = False from the step."
+			found = append(found, call.at)
+		}
+	}
+
+	slices.SortStableFunc(found, byPlace)
+
+	return found
 }
 
 // sandboxValue checks the value of the sandbox keyword of one agent or command call.

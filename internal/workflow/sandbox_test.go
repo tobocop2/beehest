@@ -273,6 +273,33 @@ func TestCheckSandboxNone_AProjectWithTheSandboxOnGetsOneProblemForEachLiteralNo
 	assert.Contains(t, found[0].Text, `sandbox = "off"`)
 }
 
+func TestCheckSubagentEdits_OnlyALiteralCallOnARunnerWhoseSubagentsCanEditIsAProblem(t *testing.T) {
+	t.Parallel()
+
+	check := func(args string) []workflow.Diagnostic {
+		file := folder(t, map[string]string{"workflow.star": sandboxHead + `agent(prompt = "p", model = "m", ` + args + ")\n"}, "workflow.star")
+
+		return workflow.FixtureChecker().CheckSubagentEdits(file, func(runner string) bool { return runner == "a" })
+	}
+
+	found := check(`runner = "a", edits = False, subagents = True`)
+
+	require.Len(t, found, 1)
+	assert.Equal(t, 2, found[0].Line)
+	assert.Contains(t, found[0].Text, "a subagent on runner a can edit files in a step with edits = False")
+
+	for _, args := range []string{
+		`runner = "b", edits = False, subagents = True`,
+		`runner = "a", edits = True, subagents = True`,
+		`runner = "a", subagents = True`,
+		`runner = "a", edits = False, subagents = False`,
+		`runner = item.id, edits = False, subagents = True`,
+		`edits = False, subagents = True`,
+	} {
+		assert.Empty(t, check(args), args)
+	}
+}
+
 func TestCheckSandboxNone_AProjectWithTheSandboxOffOrUnsetGetsNoProblem(t *testing.T) {
 	t.Parallel()
 

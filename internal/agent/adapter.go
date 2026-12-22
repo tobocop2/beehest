@@ -19,7 +19,10 @@ type Profile struct {
 	// NoEditArgs are for a CLI that edits files unless an argument tells it not to. The runner adds them after Args when the spec sets NoEdits.
 	// A CLI that reads this from its config gets it from the launch (LaunchInput.Edits).
 	NoEditArgs []string
-	ConfigVars []string
+	// SubagentsEdit is true for a CLI whose subagent takes its permission to edit from its own config, so a subagent can edit files in a run that may not.
+	// The runner refuses a spec with NoEdits and Subagents for such a CLI.
+	SubagentsEdit bool
+	ConfigVars    []string
 	// ConfigHome is the folder under the home folder where the CLI keeps its config when the runner sets no config folder. Empty means the CLI has none.
 	ConfigHome string
 	TokenVar   string

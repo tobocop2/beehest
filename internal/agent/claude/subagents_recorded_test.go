@@ -81,6 +81,22 @@ func TestRecorded_ASkillStartsASubagentWithTheToolsDeniedUnlessTheSkillsOfTheCLI
 	assert.NotContains(t, off.skills, "code-review")
 }
 
+func TestRecorded_ASubagentEditsAFileInARunThatMayNotSoTheProfileSaysIt(t *testing.T) {
+	t.Parallel()
+
+	raw, err := os.ReadFile("testdata/subagents-edit.jsonl")
+	require.NoError(t, err)
+
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	edit := slices.IndexFunc(lines, func(line string) bool { return strings.Contains(line, `"name":"Edit"`) })
+
+	assert.Contains(t, lines[0], `"permissionMode":"default"`, "the mode of a run without the edit arguments")
+	require.Positive(t, edit)
+	assert.Contains(t, lines[edit], `"parent_tool_use_id":"toolu_subagent"`)
+	assert.Contains(t, lines[edit+1], `"permission_decision":{"decision":"accept","source":"config","reason_type":"mode"}`)
+	assert.True(t, claude.New(nil).Profile().SubagentsEdit)
+}
+
 func TestRecorded_TheTokenCountHoldsTheWorkOfTheSubagents(t *testing.T) {
 	t.Parallel()
 

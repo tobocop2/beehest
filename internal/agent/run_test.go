@@ -590,6 +590,17 @@ func TestRunner_DoesNotStart(t *testing.T) { //nolint:paralleltest // t.Setenv c
 		assert.NoFileExists(t, filepath.Join(f.records, "args"))
 	})
 
+	t.Run("no_edits_with_subagents_that_can_edit", func(t *testing.T) { //nolint:paralleltest // the parent test sets PATH
+		f := newFixture(t, "claude", claude.Name, "")
+		f.spec.NoEdits, f.spec.Subagents = true, true
+
+		got := agent.Runner{}.Run(context.Background(), f.spec)
+
+		assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
+		assert.Contains(t, got.Note, "a subagent of claude can edit files in a step with edits = False")
+		assert.NoFileExists(t, filepath.Join(f.records, "args"))
+	})
+
 	t.Run("missing_login_folder_is_not_created", func(t *testing.T) { //nolint:paralleltest // the parent test sets PATH
 		f := newFixture(t, "claude", claude.Name, "")
 		gone := filepath.Join(t.TempDir(), "no-login")
