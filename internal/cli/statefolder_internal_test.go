@@ -263,6 +263,25 @@ func TestWorkingFolder_ANameThatNoFolderHasIsRefused(t *testing.T) {
 	require.ErrorIs(t, err, fs.ErrNotExist)
 }
 
+func TestWorkingFolder_AFolderUnderAParentThatCannotBeSearchedIsTaken(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() == 0 {
+		t.Skip("root searches a folder of any mode")
+	}
+
+	parent := filepath.Join(t.TempDir(), "closed")
+	work := filepath.Join(parent, "work")
+	require.NoError(t, os.MkdirAll(work, 0o700))
+	require.NoError(t, os.Chmod(parent, 0))
+	t.Cleanup(func() { assert.NoError(t, os.Chmod(parent, 0o700)) })
+
+	got, err := workingFolder(func() (string, error) { return work, nil })
+
+	require.NoError(t, err)
+	assert.Equal(t, work, got)
+}
+
 func TestWorkingFolder_AFailedReadIsReported(t *testing.T) {
 	t.Parallel()
 

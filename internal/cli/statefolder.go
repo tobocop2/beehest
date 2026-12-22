@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -63,14 +65,15 @@ func tempFolder(env map[string]string) (string, error) {
 	return work + string(filepath.Separator) + dir, nil
 }
 
-// workingFolder is the folder that getwd names, when that folder exists: macOS still names a working folder that was removed.
+// workingFolder is the folder that getwd names, unless no such folder exists: macOS still names a working folder that was removed.
+// Any other error of the read of the folder passes: a parent that cannot be searched does not stop the use of a relative path.
 func workingFolder(getwd func() (string, error)) (string, error) {
 	work, err := getwd()
 	if err != nil {
 		return "", err
 	}
 
-	if _, err := os.Stat(work); err != nil {
+	if _, err := os.Stat(work); errors.Is(err, fs.ErrNotExist) {
 		return "", err
 	}
 
