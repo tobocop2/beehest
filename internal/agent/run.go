@@ -605,14 +605,13 @@ func argsOf(spec Spec, p Profile, launch Launch, later []string) []string {
 // launchOf returns what the adapter adds to the start: the sandbox of the spec, or the plain launch when the spec has no sandbox.
 // Both carry the files that the spec opens to the file tools and the skills of the spec.
 func launchOf(spec Spec, runDir string) Launch {
+	in := LaunchInput{RunDir: runDir, Write: spec.Write, Skills: spec.Skills, Edits: !spec.NoEdits}
+
 	if spec.Sandbox == nil {
-		return spec.Adapter.Plain(runDir, spec.Write, spec.Skills)
+		return spec.Adapter.Plain(in)
 	}
 
-	plan := *spec.Sandbox
-	plan.Edits = !spec.NoEdits
-
-	return spec.Adapter.Sandbox(plan, runDir, spec.Write, spec.Skills)
+	return spec.Adapter.Sandbox(*spec.Sandbox, in)
 }
 
 // writeFiles writes the files of a launch into runDir. It returns why it cannot, or "" when every file is written.

@@ -331,19 +331,17 @@ func checkSeen(r Reporter, profile agent.Profile, dir string, seen, launch []str
 func CheckLaunch(r Reporter, adapter agent.Adapter) {
 	r.Helper()
 
-	const runDir = "/run/folder"
-
-	write, skills := []string{outputFile}, []string{skillFolder}
-	plain := adapter.Plain(runDir, write, skills)
+	in := agent.LaunchInput{RunDir: "/run/folder", Write: []string{outputFile}, Skills: []string{skillFolder}, Edits: true}
+	plain := adapter.Plain(in)
 
 	checkLaunchFiles(r, "plain launch", plain)
-	checkOpens(r, "plain launch", plain, write)
+	checkOpens(r, "plain launch", plain, in.Write)
 
 	if adapter.Profile().Sandbox {
-		box := adapter.Sandbox(agent.SandboxPlan{Work: "/work"}, runDir, write, skills)
+		box := adapter.Sandbox(agent.SandboxPlan{Work: "/work"}, in)
 
 		checkLaunchFiles(r, "sandbox", box)
-		checkOpens(r, "sandbox", box, write)
+		checkOpens(r, "sandbox", box, in.Write)
 	}
 }
 

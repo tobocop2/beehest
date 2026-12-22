@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/agent/claude"
 )
 
@@ -28,7 +29,7 @@ func allowRules(t *testing.T, args []string) []string {
 func TestLaunch_AStepWithNoSandboxOpensItsOutputFileToTheFileTools(t *testing.T) {
 	t.Parallel()
 
-	args := claude.New(nil).Plain("/run", []string{outputFile}, nil).Args
+	args := claude.New(nil).Plain(agent.LaunchInput{RunDir: "/run", Write: []string{outputFile}}).Args
 
 	assert.Equal(t, []string{"--add-dir", "/state/outputs/7.review"}, args[2:4], "the folder of the one output file is a working directory")
 	assert.Equal(t, "--settings", args[4])
@@ -38,7 +39,7 @@ func TestLaunch_AStepWithNoSandboxOpensItsOutputFileToTheFileTools(t *testing.T)
 func TestLaunch_AStepWithNoOutputFileAddsOnlyTheAttributionSetting(t *testing.T) {
 	t.Parallel()
 
-	launch := claude.New(nil).Plain("/run", nil, nil)
+	launch := claude.New(nil).Plain(agent.LaunchInput{RunDir: "/run"})
 
 	assert.Equal(t, []string{"--setting-sources", "", "--settings", `{"attribution":{"commit":"","pr":"","sessionUrl":false}}`}, launch.Args)
 	assert.Empty(t, launch.Env)
@@ -49,8 +50,8 @@ func TestLaunch_ThePlainLaunchAndTheSandboxOpenTheOutputFileByTheSameRules(t *te
 	t.Parallel()
 
 	adapter := claude.New(nil)
-	plain := allowRules(t, adapter.Plain("/run", []string{outputFile}, nil).Args)
-	boxed := allowRules(t, adapter.Sandbox(plan(), "/run", []string{outputFile}, nil).Args)
+	plain := allowRules(t, adapter.Plain(agent.LaunchInput{RunDir: "/run", Write: []string{outputFile}}).Args)
+	boxed := allowRules(t, adapter.Sandbox(plan(), agent.LaunchInput{RunDir: "/run", Write: []string{outputFile}}).Args)
 
 	assert.Equal(t, plain, boxed[:len(plain)], "one function writes the rules for every mode")
 }

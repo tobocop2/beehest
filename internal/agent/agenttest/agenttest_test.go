@@ -52,21 +52,21 @@ type fakeAdapter struct {
 
 func (a fakeAdapter) Profile() agent.Profile { return a.profile }
 
-func (a fakeAdapter) Plain(_ string, write, _ []string) agent.Launch { return a.launch(write) }
+func (a fakeAdapter) Plain(in agent.LaunchInput) agent.Launch { return a.launch(in) }
 
-func (a fakeAdapter) Sandbox(_ agent.SandboxPlan, _ string, write, _ []string) agent.Launch {
-	return a.launch(write)
+func (a fakeAdapter) Sandbox(_ agent.SandboxPlan, in agent.LaunchInput) agent.Launch {
+	return a.launch(in)
 }
 
-// launch is the plain launch and the sandbox: the files, and a working directory for each file of write unless the adapter leaves them closed.
-func (a fakeAdapter) launch(write []string) agent.Launch {
+// launch is the plain launch and the sandbox: the files, and a working directory for each file of in.Write unless the adapter leaves them closed.
+func (a fakeAdapter) launch(in agent.LaunchInput) agent.Launch {
 	launch := agent.Launch{Files: a.files, Args: slices.Clone(a.extra)}
 
 	if a.closed {
 		return launch
 	}
 
-	for _, file := range write {
+	for _, file := range in.Write {
 		launch.Args = append(launch.Args, "--add-dir", filepath.Dir(file))
 	}
 

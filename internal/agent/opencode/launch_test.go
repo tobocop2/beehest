@@ -25,13 +25,13 @@ func closedEnv() map[string]string {
 func TestPlain_WithNoOutputFileAddsNothing(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, agent.Launch{}, opencode.New().Plain("/run", nil, nil))
+	assert.Equal(t, agent.Launch{}, opencode.New().Plain(agent.LaunchInput{RunDir: "/run"}))
 }
 
 func TestSandbox_ClosesTheRunAndMovesTheCacheAndStateIntoTheTemporaryFolder(t *testing.T) {
 	t.Parallel()
 
-	launch := opencode.New().Sandbox(agent.SandboxPlan{Work: "/w", Temp: "/tmp/box"}, "/run", nil, nil)
+	launch := opencode.New().Sandbox(agent.SandboxPlan{Work: "/w", Temp: "/tmp/box"}, agent.LaunchInput{RunDir: "/run"})
 
 	env := closedEnv()
 	env["XDG_CONFIG_HOME"] = filepath.Join("/tmp/box", "login")
@@ -51,7 +51,7 @@ func TestSandbox_NamesTheFolderOfTheSeededConfigAsTheConfigFolder(t *testing.T) 
 
 	adapter := opencode.New()
 	plan := agent.SandboxPlan{Work: "/w", Temp: "/tmp/box"}
-	launch := adapter.Sandbox(plan, "/run", nil, nil)
+	launch := adapter.Sandbox(plan, agent.LaunchInput{RunDir: "/run"})
 
 	assert.Contains(t, adapter.Profile().Seed, "opencode/opencode.json")
 	assert.Equal(t, filepath.Join(plan.LoginFolder(), "opencode"), launch.Env["OPENCODE_CONFIG_DIR"],
@@ -66,9 +66,9 @@ func TestLaunch_OpensTheFolderOfEachOutputFileThroughTheInlineConfigInEveryMode(
 	adapter := opencode.New()
 	write := []string{"/state/outputs/7.review/output.json"}
 
-	assert.JSONEq(t, want, adapter.Sandbox(agent.SandboxPlan{Work: "/w"}, "/run", write, nil).Env["OPENCODE_CONFIG_CONTENT"], "sandbox")
+	assert.JSONEq(t, want, adapter.Sandbox(agent.SandboxPlan{Work: "/w"}, agent.LaunchInput{RunDir: "/run", Write: write}).Env["OPENCODE_CONFIG_CONTENT"], "sandbox")
 
-	open := adapter.Plain("/run", write, nil)
+	open := adapter.Plain(agent.LaunchInput{RunDir: "/run", Write: write})
 	assert.JSONEq(t, want, open.Env["OPENCODE_CONFIG_CONTENT"], "no sandbox")
 	assert.NotContains(t, open.Env, "OPENCODE_CONFIG_DIR", "a run with no sandbox stays open: only the output folder is added")
 	assert.Empty(t, open.Files)
@@ -78,7 +78,7 @@ func TestLaunch_OpensTheFolderOfEachOutputFileThroughTheInlineConfigInEveryMode(
 func TestSandbox_AStepThatDeclaresASkillGetsItInAFolderThatOpenCodeLists(t *testing.T) {
 	t.Parallel()
 
-	launch := opencode.New().Sandbox(agent.SandboxPlan{Work: "/w", Temp: "/tmp/box"}, "/run", nil, []string{"/home/o/login/skills/review"})
+	launch := opencode.New().Sandbox(agent.SandboxPlan{Work: "/w", Temp: "/tmp/box"}, agent.LaunchInput{RunDir: "/run", Skills: []string{"/home/o/login/skills/review"}})
 
 	assert.Equal(t, map[string]string{"skills/review": "/home/o/login/skills/review"}, launch.Copies, "the runner copies the skill into the run folder, which the plan opens")
 	assert.JSONEq(t, `{"skills":["/run/skills"]}`, launch.Env["OPENCODE_CONFIG_CONTENT"], "the inline config names the folder of the copy, the placement that OpenCode 2.5.1 lists")
@@ -89,7 +89,7 @@ func TestPlain_AStepThatDeclaresASkillGetsItInAFolderThatOpenCodeLists(t *testin
 	t.Parallel()
 
 	write := []string{"/state/outputs/7.review/output.json"}
-	launch := opencode.New().Plain("/run", write, []string{"/home/o/login/skills/review", "/home/o/login/skills/fix"})
+	launch := opencode.New().Plain(agent.LaunchInput{RunDir: "/run", Write: write, Skills: []string{"/home/o/login/skills/review", "/home/o/login/skills/fix"}})
 
 	assert.Equal(t, map[string]string{"skills/review": "/home/o/login/skills/review", "skills/fix": "/home/o/login/skills/fix"}, launch.Copies)
 	assert.JSONEq(t, `{"permission":{"external_directory":{"/state/outputs/7.review/*":"allow"}},"skills":["/run/skills"]}`, launch.Env["OPENCODE_CONFIG_CONTENT"],

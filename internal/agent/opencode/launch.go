@@ -7,10 +7,10 @@ import (
 	"github.com/tobocop2/beehest/internal/agent"
 )
 
-// Plain returns the launch of a run with no sandbox. The run stays open: the launch only opens each file of write to the file tools and gives the CLI each
-// skill of skills (see inlineConfig). With no file and no skill it is empty.
-func (Adapter) Plain(runDir string, write, skills []string) agent.Launch {
-	return inlineConfig(agent.Launch{}, runDir, write, skills)
+// Plain returns the launch of a run with no sandbox. The run stays open: the launch only opens each file of in.Write to the file tools and gives the CLI each
+// skill of in.Skills (see inlineConfig). With no file and no skill it is empty.
+func (Adapter) Plain(in agent.LaunchInput) agent.Launch {
+	return inlineConfig(agent.Launch{}, in)
 }
 
 // Sandbox returns the closed-run launch and the variables that OpenCode needs inside the confinement that the runner gives it. OpenCode has no sandbox setting: the runner starts
@@ -19,9 +19,9 @@ func (Adapter) Plain(runDir string, write, skills []string) agent.Launch {
 // XDG_CONFIG_HOME names the login folder of the run, and OPENCODE_CONFIG_DIR its opencode folder, so OpenCode reads the opencode.json that the runner seeds
 // there from the runner folder (see Profile), and no other file of the owner.
 // The launch closes the run: the project config, the Claude Code files and the external skills are off, and no update or download runs. The CLI still
-// loads each skill of skills, from its copy in the run folder, which the plan opens with the rest of the run folder.
-func (Adapter) Sandbox(plan agent.SandboxPlan, runDir string, write, skills []string) agent.Launch {
-	box := inlineConfig(closedRun(), runDir, write, skills)
+// loads each skill of in.Skills, from its copy in the run folder, which the plan opens with the rest of the run folder.
+func (Adapter) Sandbox(plan agent.SandboxPlan, in agent.LaunchInput) agent.Launch {
+	box := inlineConfig(closedRun(), in)
 
 	box.Env["XDG_CONFIG_HOME"] = plan.LoginFolder()
 	box.Env["OPENCODE_CONFIG_DIR"] = filepath.Join(plan.LoginFolder(), seededConfig)
@@ -53,18 +53,18 @@ type permission struct {
 	ExternalDirectory map[string]string `json:"external_directory"`
 }
 
-// inlineConfig returns the launch with the folder of each file of write allowed for the file tools, as a pattern of the folder with a /* tail, and each
-// folder of skills copied into the skills folder of runDir, which the config names. With no file and no skill the launch is unchanged.
-func inlineConfig(launch agent.Launch, runDir string, write, skills []string) agent.Launch {
-	if len(write) == 0 && len(skills) == 0 {
+// inlineConfig returns the launch with the folder of each file of in.Write allowed for the file tools, as a pattern of the folder with a /* tail, and each
+// folder of in.Skills copied into the skills folder of the run folder, which the config names. With no file and no skill the launch is unchanged.
+func inlineConfig(launch agent.Launch, in agent.LaunchInput) agent.Launch {
+	if len(in.Write) == 0 && len(in.Skills) == 0 {
 		return launch
 	}
 
-	config := runConfig{Permission: writePermission(write)}
+	config := runConfig{Permission: writePermission(in.Write)}
 
-	if len(skills) > 0 {
-		config.Skills = []string{filepath.Join(runDir, skillsFolder)}
-		launch.Copies = skillCopies(skills)
+	if len(in.Skills) > 0 {
+		config.Skills = []string{filepath.Join(in.RunDir, skillsFolder)}
+		launch.Copies = skillCopies(in.Skills)
 	}
 
 	raw, _ := json.Marshal(config) //nolint:errcheck,errchkjson // a struct of strings always encodes

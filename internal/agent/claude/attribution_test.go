@@ -23,10 +23,10 @@ func TestAttribution_EveryLaunchTurnsOffTheCommitTrailerInItsSettings(t *testing
 
 	adapter := claude.New(nil)
 	launches := map[string]agent.Launch{
-		"plain":                       adapter.Plain("/run", nil, nil),
-		"plain with an output file":   adapter.Plain("/run", []string{outputFile}, nil),
-		"sandbox":                     adapter.Sandbox(plan(), "/run", nil, nil),
-		"sandbox with an output file": adapter.Sandbox(plan(), "/run", []string{outputFile}, nil),
+		"plain":                       adapter.Plain(agent.LaunchInput{RunDir: "/run"}),
+		"plain with an output file":   adapter.Plain(agent.LaunchInput{RunDir: "/run", Write: []string{outputFile}}),
+		"sandbox":                     adapter.Sandbox(plan(), agent.LaunchInput{RunDir: "/run"}),
+		"sandbox with an output file": adapter.Sandbox(plan(), agent.LaunchInput{RunDir: "/run", Write: []string{outputFile}}),
 	}
 
 	for name, launch := range launches {
