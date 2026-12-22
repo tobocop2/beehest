@@ -1003,7 +1003,7 @@ A person says something to the agent of an open run in two ways:
 
 **The end of the step.** Claude Code waits for more input after its result. So the engine looks once more for messages at the first result line, and then closes the input. A message that it writes there gets one more turn. After a result that reports an error or a cap the engine closes the input at once, and the messages wait.
 
-**A late turn that fails.** A step whose work ended well stays a success. When the turn for a later message ends with an error, a cap or a time limit, the step keeps its first result and its first text, and the view says that the message has no complete answer. The cost of the turn counts. A `beehest cancel` during that turn still cancels the step.
+**A late turn that fails.** A step whose work ended well stays a success. When the turn for a later message ends with an error, a cap or a time limit, the step keeps its first result and its first text, and the view says that the message has no complete answer. The cost of the turn counts. A cap or a time limit can stop the turn in the middle of an edit, so the work folder and the output file can hold a part of its work. The gate after the step checks the files. A `beehest cancel` during that turn still cancels the step.
 
 **Other CLIs.** Codex, Gemini and OpenCode get the prompt once. A message that waits when their step starts goes into that prompt. If the server of OpenCode does not start, the step does not run, and the message waits for the next step. A later message waits for the next step that can take it, and the view says so.
 
