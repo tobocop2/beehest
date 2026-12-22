@@ -257,7 +257,7 @@ func TestRemoveTree_TheRemovalOutlivesTheCancelAndKeepsTheDeadlineOfTheBoundedCo
 		removal, hasDeadline = c.Deadline()
 	}}}
 
-	kept, err := ReleaseDeps{Trees: trees}.removeTree(ctx, testProject, testItem)
+	kept, err := ReleaseDeps{Trees: trees}.removeTree(ctx, testProject, testItem, noOtherRun)
 
 	require.NoError(t, err)
 	assert.Empty(t, kept)

@@ -189,14 +189,17 @@ func TestReplace_ARunThatSpawnsItsOwnItemOrAnAncestorItemIsRefused(t *testing.T)
 func TestReplace_AGiveBackThatCannotReadTheRunsOfTheItemReleasesNothing(t *testing.T) {
 	t.Parallel()
 
+	r := newRepos(t)
 	h := newHarness(t)
-	closed, err := OpenClient(t.Context(), h.opts, ReleaseDeps{})
+	closed, err := OpenClient(t.Context(), h.opts, ReleaseDeps{Lifecycle: h.life, Trees: fakeTrees{dir: r.tree}})
 	require.NoError(t, err)
 	require.NoError(t, closed.Close())
 
 	a := &attempt{id: runID(testItem, 1), in: ItemInput{Item: testItem, Project: testProject}}
 
 	require.ErrorContains(t, closed.giveOwned(t.Context(), a, "tok"), "list the runs of item 12")
+	assert.DirExists(t, r.tree, "the worktree stays when nobody can tell who uses it")
+	assert.Empty(t, h.life.seen(), "the claim stays, so the next give-back tries again")
 }
 
 func TestReplace_TheParentOfARunIsReadFromTheStoreAndAnUnknownRunHasNone(t *testing.T) {

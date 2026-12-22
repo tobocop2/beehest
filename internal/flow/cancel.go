@@ -31,6 +31,16 @@ type attempt struct {
 	owner string
 }
 
+// running reports whether the workflow function of the attempt still runs. An attempt made from a cancel mark has none.
+func (a *attempt) running() bool {
+	select {
+	case <-a.ended:
+		return false
+	default:
+		return a.ended != nil
+	}
+}
+
 // cancels holds the attempts this process executes, by run id.
 type cancels struct {
 	mu   sync.Mutex
