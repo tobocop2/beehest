@@ -1469,7 +1469,7 @@ A workflow for work that is not code, with no forge and no gate. The environment
 The steps:
 
 1. A `scope` agent writes up to five sub-questions as the output `questions`, one on each line.
-2. One `research` agent for each sub-question writes `notes/<n>.md` in the work folder. Every line of a notes file is a claim, except a blank line and a heading. Each claim ends with one or more `[source: <URL>]` tags.
+2. One `research` agent for each sub-question writes `notes/<n>.md` in the work folder. Every line of a notes file is a claim, except a blank line and a heading. Each claim ends with one or more `[source: <URL>]` tags. The step has `subagents = True`, so the agent can read several sources at the same time. The step itself writes the file. No other step of the workflow starts a subagent.
 3. The `command` step `check` runs `tools/check.sh`.
 4. A `summary` agent writes a short summary of the notes.
 5. A fresh `review` agent, with the outputs `verdict` and `open` and `output_tries = 2`, tries to refute the notes, and checks that the summary states only what the notes state. Any text in `open` keeps the loop going.

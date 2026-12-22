@@ -12,6 +12,9 @@
 # When the file bad-summary exists, a summary step with no problem to fix writes "by 40 percent", a claim that the notes never state.
 # A summary step that gets the problems of the review in its prompt writes the clean summary, and logs the finding line to found-summary.log.
 # When the file revise-extra exists, each revise step writes notes/6.md.
+# A call whose arguments do not deny the tool Agent adds its step to subagents.log.
+subagents=1
+case " $* " in *' --disallowedTools'*' Agent '*) subagents= ;; esac
 step=
 write=
 number=
@@ -35,6 +38,7 @@ while IFS= read -r line; do
   esac
 done
 echo "$step${number:+ $number}" >> "@WORK@/calls.log"
+[ -z "$subagents" ] || echo "$step${number:+ $number}" >> "@WORK@/subagents.log"
 base=$(cat "@WORK@/server.url")
 text=done
 bad=0; [ -e "@WORK@/bad" ] && bad=$(cat "@WORK@/bad")
