@@ -35,12 +35,12 @@ echo closed > "$here/end"
 if [ -e "$here/exit" ]; then exit "$(cat "$here/exit")"; fi
 `
 
-// hangingUpScript is a CLI that closes its input after the prompt and works on for a moment.
+// hangingUpScript is a CLI that closes its input after the prompt, says so and works on for a moment.
 const hangingUpScript = `#!/bin/bash
 if [ "$1" = "--version" ]; then echo "2.9.9 (Claude Code)"; exit 0; fi
 IFS= read -r prompt
 exec 0<&-
-: > "$(dirname "$0")/hungup"
+echo hungup
 sleep 1
 `
 
@@ -90,6 +90,18 @@ func (f *follower) send(id, text string) {
 	defer f.mu.Unlock()
 
 	f.waiting = append(f.waiting, agent.Message{ID: id, Text: text})
+}
+
+// releaseAtHold makes the fake agent of the mode released end when the run holds a message of the person.
+func releaseAtHold(t *testing.T, f *fixture, person *follower) {
+	t.Helper()
+
+	talk := person.talk()
+	talk.Held = func(id, reason string) {
+		person.note(&person.held, id+": "+reason)
+		assert.NoError(t, os.WriteFile(filepath.Join(f.records, "release"), nil, 0o600))
+	}
+	f.spec.Talk, f.spec.Timeout = talk, 30*time.Second
 }
 
 // newTalkFixture installs a Claude that takes messages and gives the result after that number of input lines.
@@ -221,19 +233,12 @@ func TestTalk_AFirstTurnThatFailsStillFailsTheRun(t *testing.T) { //nolint:paral
 }
 
 func TestTalk_AStepThatDoesNotEditHoldsTheMessageAndKeepsAPlainPrompt(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
-	f := newFixture(t, "claude", claude.Name, "chatter")
+	f := newFixture(t, "claude", claude.Name, "released")
 	person := &follower{}
 	person.send("id-1", "approve it")
+	releaseAtHold(t, f, person)
 
-	f.spec.Talk, f.spec.NoEdits = person.talk(), true
-	f.spec.OnStart = func(int, string) {
-		require.Eventually(t, func() bool {
-			person.mu.Lock()
-			defer person.mu.Unlock()
-
-			return len(person.sessions) > 0
-		}, 10*time.Second, time.Millisecond)
-	}
+	f.spec.NoEdits = true
 
 	got := agent.Runner{}.Run(t.Context(), f.spec)
 
@@ -245,22 +250,15 @@ func TestTalk_AStepThatDoesNotEditHoldsTheMessageAndKeepsAPlainPrompt(t *testing
 }
 
 func TestTalk_ACLIWithNoInputDuringARunGetsTheWaitingMessagesInItsPrompt(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
-	f := newFixture(t, "claude", claude.Name, "chatter")
+	f := newFixture(t, "claude", claude.Name, "released")
 	f.spec.Adapter = deaf{f.spec.Adapter}
 	f.spec.Resume = "sess-1"
 
 	person := &follower{}
 	person.send("id-1", "use the blue one")
-	f.spec.Talk = person.talk()
-	f.spec.OnStart = func(int, string) {
-		person.send("id-2", "and the red one")
-		require.Eventually(t, func() bool {
-			person.mu.Lock()
-			defer person.mu.Unlock()
+	releaseAtHold(t, f, person)
 
-			return len(person.held) > 0
-		}, 10*time.Second, time.Millisecond)
-	}
+	f.spec.OnStart = func(int, string) { person.send("id-2", "and the red one") }
 
 	got := agent.Runner{}.Run(t.Context(), f.spec)
 
@@ -313,14 +311,7 @@ func TestTalk_ARunThatEndsBeforeItReadsAMessageTellsNothing(t *testing.T) { //no
 	f, person := newTalkFixture(t, "1", goodResult)
 	require.NoError(t, exectest.Write(filepath.Join(f.records, "claude"), hangingUpScript))
 
-	f.spec.OnStart = func(int, string) {
-		require.Eventually(t, func() bool {
-			_, err := os.Stat(filepath.Join(f.records, "hungup"))
-
-			return err == nil
-		}, 10*time.Second, time.Millisecond)
-		person.send("id-1", "hello")
-	}
+	f.spec.Log = writerFunc(func(string) { person.send("id-1", "hello") })
 
 	got := agent.Runner{}.Run(t.Context(), f.spec)
 

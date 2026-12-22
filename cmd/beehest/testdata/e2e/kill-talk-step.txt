@@ -35,7 +35,7 @@ oldrun gone
 
 # The second start resumed the session, which holds the first message.
 grep -count=1 'resume s1' starts
-grep -count=2 '' starts
+grep -count=2 '^start: ' starts
 grep -count=1 'use the blue one' heard
 grep -count=1 'then the red one' heard
 exec beehestreal status paint-door --follow
