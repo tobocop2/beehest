@@ -156,13 +156,15 @@ const (
 // Files maps a path inside the run folder to its content. The runner writes them before the CLI starts, with mode 0600 in a folder of mode 0700.
 // A path must be local: no absolute path and no "..". The runner removes the folder when the run ends.
 // Copies maps a local path inside the run folder to a folder that the runner copies there, with its files, before the CLI starts.
+// Refusal, when set, says why the CLI cannot start with what the step asks. The runner starts nothing and puts it in the note of the result.
 type Launch struct {
-	Args   []string
-	Env    map[string]string
-	Files  map[string]string
-	Copies map[string]string
-	Prompt PromptMode
-	Prefix []string
+	Args    []string
+	Env     map[string]string
+	Files   map[string]string
+	Copies  map[string]string
+	Prompt  PromptMode
+	Prefix  []string
+	Refusal string
 }
 
 // LaunchInput is what one step asks of the launch of its CLI.
@@ -171,11 +173,13 @@ type Launch struct {
 // OpenCode has no write tool in a run that may not edit, so there the shell writes the file.
 // Skills lists the folder of each skill that the run loads (Spec.Skills): the launch copies each one into the run folder and loads it, if the CLI has a way to load it.
 // Edits is true for a run that may edit the files of the work folder with the file tools. The runner sets it from Spec.NoEdits.
+// Subagents is true for a run that may start subagents (Spec.Subagents). For any other run the launch takes the subagent tools of the CLI away, or refuses.
 type LaunchInput struct {
-	RunDir string
-	Write  []string
-	Skills []string
-	Edits  bool
+	RunDir    string
+	Write     []string
+	Skills    []string
+	Edits     bool
+	Subagents bool
 }
 
 // Tokens counts the tokens of a run. Input holds every input token, the cached ones included; Output holds every output token, the reasoning ones included.

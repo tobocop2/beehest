@@ -28,6 +28,7 @@ sandbox: the sandbox of the step, as sandbox(network = [...]) or None.
 name: the suffix of the name of the step in the record.
 data: a dict that the engine writes to the data file that the prompt names.
 skill: the name of a skill folder that the agent CLI loads before the first turn.
+subagents = False: true when the agent may start subagents. False takes the subagent tools of the agent CLI away.
 `
 	commandDocs = `
 run: the program and its arguments, as a list of text.

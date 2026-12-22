@@ -84,6 +84,7 @@ keyword agent.resume	891c5daad503130f
 keyword agent.runner	97758d20570fac98
 keyword agent.sandbox	23d45871ccabc889
 keyword agent.skill	b43966aa2f2dd485
+keyword agent.subagents	80c3f2c624a6b6ff
 keyword agent.timeout	7e876f6e148db5d5
 keyword agent.timeout_as_stop	8b8865218cef1cc2
 keyword base_tip.base	357af17d2fd9f256

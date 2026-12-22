@@ -17,7 +17,7 @@ const (
 )
 
 // Notes returns the notes of the workflow file: facts that the author may want to see, which are no problem and change no exit code.
-// A step with sandbox = None gets a note. It reads the file the way Check does and runs no workflow code.
+// A step with sandbox = None gets a note, and so does a step with subagents = True. It reads the file the way Check does and runs no workflow code.
 func (c Checker) Notes(file string) []Diagnostic {
 	g := c.scan(file)
 	slices.SortStableFunc(g.notes, byPlace)
@@ -56,7 +56,7 @@ func (g *graph) note(at Diagnostic, text string) {
 	g.notes = append(g.notes, at)
 }
 
-// sandboxes checks the sandbox keyword of each agent and command call in a parsed file. The value is sandbox(...), which the signature of sandbox checks,
+// sandboxes checks the sandbox keyword of each agent and command call in a parsed file, and notes each agent call that may start subagents. The value is sandbox(...), which the signature of sandbox checks,
 // or None, which turns the sandbox off and gets a note. A literal of any other kind is a problem. A value that is not a literal is left to the run.
 func (g *graph) sandboxes(parsed *syntax.File) {
 	shadowed := definedNames(parsed)
@@ -68,6 +68,7 @@ func (g *graph) sandboxes(parsed *syntax.File) {
 		}
 
 		g.sandboxCall(call, shadowed)
+		g.subagentsCall(call, shadowed)
 
 		return true
 	})
@@ -77,6 +78,18 @@ func (g *graph) sandboxes(parsed *syntax.File) {
 func (g *graph) sandboxCall(call *syntax.CallExpr, shadowed []string) {
 	if name := callee(call); (name == agentName || name == commandName) && !slices.Contains(shadowed, name) {
 		g.sandboxValue(call)
+	}
+}
+
+// subagentsCall notes an agent call with the literal subagents = True, because some limits of the step miss the work of a subagent.
+func (g *graph) subagentsCall(call *syntax.CallExpr, shadowed []string) {
+	if callee(call) != agentName || slices.Contains(shadowed, agentName) {
+		return
+	}
+
+	value, isName := argument(call, subagentsKeyword, len(call.Args)).(*syntax.Ident)
+	if isName && value.Name == "True" {
+		g.note(placeOf(syntax.Start(value)), "subagents is True, so the agent of this step can start subagents. The context cap, the turn cap and the cost cap can miss their work. docs/design/agent-runs.md names the caps that miss it for each agent CLI.")
 	}
 }
 

@@ -81,7 +81,7 @@ func launchFlags() []string {
 	profile := claude.Adapter{}.Profile()
 
 	flags := slices.Concat(profile.Args, profile.EditArgs, profile.Resume("id"), []string{profile.ModelFlag, profile.BudgetFlag})
-	flags = append(flags, "--input-format", "--setting-sources", "--settings", "--add-dir", "--plugin-dir")
+	flags = append(flags, "--input-format", "--setting-sources", "--settings", "--add-dir", "--plugin-dir", "--disallowedTools")
 
 	flags = slices.DeleteFunc(flags, func(arg string) bool { return !strings.HasPrefix(arg, "-") })
 

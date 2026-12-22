@@ -104,6 +104,8 @@ type allowOnly struct {
 // Plain returns `--settings` with inline JSON for a run with no sandbox.
 // The empty setting sources load no settings file of the runner, so no skill, hook or plugin of the runner loads; the --settings JSON is the whole
 // settings of the run. The model, the permission mode and the allowed tools reach the CLI as flags, and the login as the variables of the profile.
+// A run that may start no subagent has the subagent tools removed (denyTools) and the skills of the CLI itself turned off (subagentEnv), and does not start
+// with a skill that starts one by itself (forkRefusal).
 // Each file of in.Write is opened to the file tools by the same rules and working directory as in the sandbox.
 // The skills reach the CLI as the plugin folder of the sandbox does, so a run with no sandbox loads them too. Every launch carries noAttribution in the same settings.
 func (Adapter) Plain(in agent.LaunchInput) agent.Launch {
@@ -114,12 +116,12 @@ func (Adapter) Plain(in agent.LaunchInput) agent.Launch {
 	}
 
 	plugin := skillsPlugin(in.Skills, in.RunDir)
-	args := slices.Concat(noSettingSources(), addDirs(slices.Concat(outputDirs(in.Write), plugin.readDirs())), plugin.args)
+	args := slices.Concat(noSettingSources(), denyTools(subagentTools(in)), addDirs(slices.Concat(outputDirs(in.Write), plugin.readDirs())), plugin.args)
 
 	raw, _ := json.Marshal(settings) //nolint:errcheck,errchkjson // a struct of strings always encodes
 	args = append(args, "--settings", string(raw))
 
-	return agent.Launch{Args: args, Files: plugin.files, Copies: plugin.copies}
+	return agent.Launch{Args: args, Env: subagentEnv(in), Files: plugin.files, Copies: plugin.copies, Refusal: forkRefusal(in)}
 }
 
 // streamLine is the part of a stream-json line that names the session and holds the last message.

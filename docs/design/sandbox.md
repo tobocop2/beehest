@@ -83,7 +83,7 @@ The adapter passes three flags, and `--add-dir <data folder>` for a step with a 
 |---|---|
 | `--setting-sources ""` | Loads no user, project or local settings file, so a planted `excludedCommands`, allow rule or hook has no effect. |
 | `--strict-mcp-config` | Loads no MCP server, because a local server runs with the access of the owner. |
-| `--disallowedTools WebFetch WebSearch` | Removes the two tools that ignore the domain list. |
+| `--disallowedTools WebFetch WebSearch Agent Task Workflow` | Removes the two tools that ignore the domain list, and the tools that start a subagent. A step with `subagents = True` keeps the last three (see [Subagents of a step](agent-runs.md#subagents-of-a-step)). |
 | `--add-dir <folder>` | Makes the folder of the data file a working directory, so the file tools and the shell read it. The CLI reference says the flag adds "additional working directories for Claude to read and edit files". |
 
 It passes one `--settings` JSON that holds the sandbox object, and the permission rules.

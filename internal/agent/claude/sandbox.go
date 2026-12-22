@@ -94,7 +94,8 @@ type permissions struct {
 //
 // Three flags close the files and servers that the sandbox does not cover. --setting-sources with an empty value loads no user, project or local
 // settings file, so an excludedCommands entry or an allow rule in one of them has no effect. --strict-mcp-config with no --mcp-config loads no MCP
-// server, and a local one runs with the access of the owner. --disallowedTools removes WebFetch and WebSearch, which ignore the domain list.
+// server, and a local one runs with the access of the owner. --disallowedTools removes WebFetch and WebSearch, which ignore the domain list,
+// and the subagent tools of a run that may start no subagent.
 //
 // One --settings JSON holds the rest. The base denies the home folder: in it, only the work folder, the shared git directories and the extra read
 // paths are readable. The sandbox reads every path outside the home folder by default; there, the settings deny only the credential paths. The
@@ -116,14 +117,18 @@ func (Adapter) Sandbox(plan agent.SandboxPlan, in agent.LaunchInput) agent.Launc
 	settings := settingsOf(plan, envPath, in)
 	raw, _ := json.Marshal(settings) //nolint:errcheck,errchkjson // a struct of strings and booleans always encodes
 
+	env := map[string]string{subprocessScrub: "1", envFileVar: envPath, tempVar: plan.Temp}
+	maps.Copy(env, subagentEnv(in))
+
 	return agent.Launch{
 		Args: slices.Concat(
-			noSettingSources(), []string{"--strict-mcp-config", "--disallowedTools", "WebFetch", "WebSearch"},
+			noSettingSources(), []string{"--strict-mcp-config"}, denyTools(slices.Concat(webTools(), subagentTools(in))),
 			addDirs(plan.ReadDirs), skills.args, []string{"--settings", string(raw)},
 		),
-		Env:    map[string]string{subprocessScrub: "1", envFileVar: envPath, tempVar: plan.Temp},
-		Files:  skills.withFiles(map[string]string{envFile: exports(plan.GitEnv()) + homeLines(in.RunDir) + exports(goEnv(plan.ModuleCache))}),
-		Copies: skills.copies,
+		Env:     env,
+		Files:   skills.withFiles(map[string]string{envFile: exports(plan.GitEnv()) + homeLines(in.RunDir) + exports(goEnv(plan.ModuleCache))}),
+		Copies:  skills.copies,
+		Refusal: forkRefusal(in),
 	}
 }
 

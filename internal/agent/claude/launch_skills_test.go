@@ -17,7 +17,7 @@ func TestLaunch_AStepWithNoSandboxGetsThePluginFolderOfItsSkills(t *testing.T) {
 
 	launch := claude.New(nil).Plain(agent.LaunchInput{RunDir: "/run", Skills: []string{reviewSkillFolder}})
 
-	assert.Equal(t, []string{"--setting-sources", "", "--add-dir", "/run/skills-plugin", "--plugin-dir", "/run/skills-plugin", "--settings", attributionSettings}, launch.Args, "the plugin folder is a working directory, so the Read tool reads the files of a skill")
+	assert.Equal(t, []string{"--setting-sources", "", "--disallowedTools", "Agent", "Task", "Workflow", "--add-dir", "/run/skills-plugin", "--plugin-dir", "/run/skills-plugin", "--settings", attributionSettings}, launch.Args, "the plugin folder is a working directory, so the Read tool reads the files of a skill")
 	assert.Equal(t, map[string]string{"skills-plugin/skills/review": reviewSkillFolder}, launch.Copies)
 	assert.Contains(t, launch.Files["skills-plugin/.claude-plugin/plugin.json"], `"name":"beehest-skills"`)
 }
@@ -28,7 +28,7 @@ func TestLaunch_AStepWithOutputFileAndSkillsKeepsTheRulesAndThePlugin(t *testing
 	launch := claude.New(nil).Plain(agent.LaunchInput{RunDir: "/run", Write: []string{outputFile}, Skills: []string{reviewSkillFolder}})
 	flags, settings := settingsOf(t, launch.Args)
 
-	assert.Equal(t, []string{"--setting-sources", "", "--add-dir", "/state/outputs/7.review", "/run/skills-plugin", "--plugin-dir", "/run/skills-plugin"}, flags)
+	assert.Equal(t, []string{"--setting-sources", "", "--disallowedTools", "Agent", "Task", "Workflow", "--add-dir", "/state/outputs/7.review", "/run/skills-plugin", "--plugin-dir", "/run/skills-plugin"}, flags)
 	assert.Contains(t, settings, "permissions")
 	assert.Len(t, launch.Copies, 1)
 }

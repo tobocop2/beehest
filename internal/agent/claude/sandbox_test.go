@@ -40,7 +40,7 @@ func TestSandbox_IsolatesTheSettingSourcesAndTheMCPServersAndRemovesTheWebTools(
 
 	flags, _ := settingsOf(t, claude.New(nil).Sandbox(plan(), agent.LaunchInput{RunDir: "/run"}).Args)
 
-	assert.Equal(t, []string{"--setting-sources", "", "--strict-mcp-config", "--disallowedTools", "WebFetch", "WebSearch"}, flags)
+	assert.Equal(t, []string{"--setting-sources", "", "--strict-mcp-config", "--disallowedTools", "WebFetch", "WebSearch", "Agent", "Task", "Workflow"}, flags)
 }
 
 func TestSandbox_AsksTheCLIToScrubCredentialsFromTheEnvironmentOfItsSubprocesses(t *testing.T) {
@@ -50,6 +50,7 @@ func TestSandbox_AsksTheCLIToScrubCredentialsFromTheEnvironmentOfItsSubprocesses
 
 	assert.Equal(t, map[string]string{
 		"CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1", "CLAUDE_ENV_FILE": "/run/sandbox-env.sh", "CLAUDE_CODE_TMPDIR": "/tmp/bh-1",
+		"CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1",
 	}, launch.Env, "the CLI keeps its temporary files, and the TMPDIR of the shell, in the temporary folder of the run")
 }
 
@@ -402,7 +403,7 @@ func TestSandbox_PassesEachReadFolderAsAWorkingDirectoryByTheAddDirFlag(t *testi
 	args := claude.New(nil).Sandbox(p, agent.LaunchInput{RunDir: "/run"}).Args
 
 	flags, parsed := settingsOf(t, args)
-	assert.Equal(t, []string{"--setting-sources", "", "--strict-mcp-config", "--disallowedTools", "WebFetch", "WebSearch", "--add-dir", "/state/inputs/1.plan"}, flags,
+	assert.Equal(t, []string{"--setting-sources", "", "--strict-mcp-config", "--disallowedTools", "WebFetch", "WebSearch", "Agent", "Task", "Workflow", "--add-dir", "/state/inputs/1.plan"}, flags,
 		"an allow rule does not lift blockReadsOutsideWorkingDirectories, a working directory does")
 	assert.NotContains(t, parsed["permissions"], "additionalDirectories", "one mechanism: the flag, not the settings key")
 	assert.NotContains(t, parsed["permissions"], "allow", "no Read allow rule: the docs say no allow rule lets the file tools through the block")

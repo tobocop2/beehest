@@ -174,6 +174,34 @@ func TestNotes_ASandboxOfNoneGetsANoteAtItsPlaceAndNoProblem(t *testing.T) {
 	assert.Contains(t, notes[0].Text, "sandbox is None, so the shell of this step runs with no sandbox")
 }
 
+func TestNotes_OnlyALiteralSubagentsTrueOfTheBuiltinGetsANoteAndNoProblem(t *testing.T) {
+	t.Parallel()
+
+	const call = `agent(prompt = "p", model = "m", subagents = `
+
+	assert.Empty(t, problemsOf(t, call+`True)`))
+
+	notes := notesOf(t, call+`True)`)
+	require.Len(t, notes, 1)
+	assert.Contains(t, notes[0], "The context cap, the turn cap and the cost cap can miss their work.")
+
+	assert.Empty(t, notesOf(t, call+`False)`))
+	assert.Empty(t, notesOf(t, `agent(prompt = "p", model = "m")`))
+	assert.Empty(t, notesOf(t, `command(run = ["a"])`))
+
+	local := folder(t, map[string]string{"workflow.star": "def agent(subagents):\n    return 1\n\ndef main(item):\n    agent(subagents = True)\n"}, "workflow.star")
+	assert.Empty(t, workflow.FixtureChecker().Notes(local), "a function of the file is not the builtin")
+}
+
+func TestCheck_SubagentsMustBeABool(t *testing.T) {
+	t.Parallel()
+
+	got := problemsOf(t, `agent(prompt = "p", model = "m", subagents = "yes")`)
+
+	require.Len(t, got, 1)
+	assert.Contains(t, got[0], "subagents must be")
+}
+
 func TestNotes_SeveralNotesComeInTheOrderOfTheFile(t *testing.T) {
 	t.Parallel()
 

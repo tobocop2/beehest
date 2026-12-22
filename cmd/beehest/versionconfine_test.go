@@ -54,7 +54,7 @@ func versionAdapters() []struct {
 		kind    model.Agent
 		adapter agent.Adapter
 	}{
-		{"gemini", gemini.Name, gemini.New()},
+		{"gemini", gemini.Name, gemini.New("/no/system/settings.json")},
 		{"opencode", opencode.Name, opencode.New()},
 	}
 }

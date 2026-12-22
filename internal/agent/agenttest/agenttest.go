@@ -164,6 +164,9 @@ func testLimits(t *testing.T, make Factory, o options) {
 	t.Run("a_step_with_no_edits_follows_the_no_edit_profile", func(t *testing.T) {
 		CheckNoEdits(t, make(), t.TempDir(), o.launch...)
 	})
+	t.Run("a_step_starts_no_subagent_unless_it_may", func(t *testing.T) {
+		CheckSubagents(t, make())
+	})
 	t.Run("a_cost_cap_follows_the_profile", func(t *testing.T) {
 		CheckBudget(t, make(), t.TempDir(), o.costLine)
 	})
@@ -360,6 +363,27 @@ func CheckNoEdits(r Reporter, adapter agent.Adapter, dir string, launch ...strin
 	may, none := adapter.Plain(agent.LaunchInput{RunDir: runFolder, Edits: true}), adapter.Plain(agent.LaunchInput{RunDir: runFolder})
 	expect(r, len(profile.EditArgs)+len(profile.NoEditArgs) > 0 || !sameLaunch(may, none),
 		"nothing tells the CLI that a step may not edit: set EditArgs or NoEditArgs in the profile, or read Edits in the launch")
+}
+
+// CheckSubagents checks that the plain launch and the sandbox of a run that may start no subagent differ from the ones of a run that may, with everything
+// else the same. The difference is the switch of the CLI, whose effect only a run of the real CLI shows. Neither launch may refuse to start.
+func CheckSubagents(r Reporter, adapter agent.Adapter) {
+	r.Helper()
+
+	launches := map[string]func(agent.LaunchInput) agent.Launch{"plain launch": adapter.Plain}
+	if adapter.Profile().Sandbox {
+		launches["sandbox"] = func(in agent.LaunchInput) agent.Launch {
+			return adapter.Sandbox(agent.SandboxPlan{Work: "/work"}, in)
+		}
+	}
+
+	for name, launch := range launches {
+		none := launch(agent.LaunchInput{RunDir: runFolder, Edits: true})
+		may := launch(agent.LaunchInput{RunDir: runFolder, Edits: true, Subagents: true})
+
+		expect(r, !sameLaunch(none, may), "the %s does not tell the CLI that a step may start no subagent: read Subagents in the launch", name)
+		expect(r, none.Refusal == "" && may.Refusal == "", "the %s refuses to start: %s%s", name, none.Refusal, may.Refusal)
+	}
 }
 
 // sameLaunch reports whether two launches start the CLI in the same way. The text form of a launch lists its maps in the order of their keys.
