@@ -1,5 +1,5 @@
 # One item of examples/opencode-local runs through the real composition root with a fake opencode on PATH. The workflow, its prompts, its project file and its runner file
-# are the files that the example ships. Only the source of the project differs: it names the repository of the script, so the push needs no network. Items are local here.
+# are the files that the example ships. The source of the project differs: it names the repository of the script, so the push needs no network. Items are local here.
 # The fake opencode logs the model that it got and the folder of XDG_DATA_HOME that it read. It also records whether the provider block in that folder names the model.
 # The fake gh opens the pull request. The item ends in the draft pull request step.
 isolate
@@ -19,6 +19,12 @@ example opencode-local/prompts/fix.md
 example opencode-local/project.star config/projects/local.star
 example opencode-local/config/runners.star config/runners.star
 replace config/projects/local.star 'tracker = "github",' 'source = "'$WORK'/origin",'
+# The script tests the flow and what each step gets, not the sandbox: the fake opencode writes its log outside the work folder, and a Linux host needs bubblewrap. So the sandbox goes off.
+replace config/projects/local.star 'sandbox = "on",' 'sandbox = "off",'
+replace opencode-local/workflow.star 'model = MODEL, sandbox = sandbox()' 'model = MODEL'
+replace opencode-local/workflow.star 'model = MODEL, sandbox = sandbox()' 'model = MODEL'
+replace opencode-local/workflow.star 'model = MODEL, sandbox = sandbox()' 'model = MODEL'
+replace opencode-local/workflow.star 'sandbox = sandbox(),' ''
 # The provider block of the runner folder is made from the MODEL line of the copied workflow, as the block of lilbee agent-config names the model that the example uses.
 exec sed -n 's/^MODEL = "lilbee\/\([^"]*\)".*/{"provider":{"lilbee":{"models":{"\1":{}}}}}/p' opencode-local/workflow.star
 stdout '"models"'
@@ -59,12 +65,12 @@ grep -count=3 ' block=found$' calls.log
 # OpenCode got the prompt on stdin and the arguments of the adapter. The model is the last argument.
 grep -count=3 ' args=run --format json --model lilbee/ollama/qwen3-coder:30b model=lilbee/ollama/qwen3-coder:30b ' calls.log
 
-# The branch of the item holds the commit that the implement step made, and the engine then opened a draft pull request.
+# The implement step made no commit: it wrote a commit message, and the engine committed the file as its own identity. Then the engine opened a draft pull request.
 # The base main is the BASE default of the example workflow, which equals the base_branch of its project file.
 exec git -C origin show 7:greeting.txt
 stdout 'hello'
-exec git -C origin rev-parse 7
-cmp stdout implemented.sha
+exec git -C origin log -1 --format=%an:%s 7
+stdout '^beehest:add a greeting$'
 grep -count=1 '^pr create --draft --repo your-org/your-repo --head 7 --base main --title An item ' gh.log
 
 -- origin/readme.txt --
@@ -105,6 +111,7 @@ while IFS= read -r line; do
     'Review the last commit'*) step=review ;;
     'Fix each problem'*) step=fix ;;
     'Write the verdict to '*) write=${line#Write the verdict to }; write=${write%% as JSON*} ;;
+    'Write the commit message to '*) write=${line#Write the commit message to }; write=${write%% as JSON*} ;;
   esac
 done
 model=
@@ -118,7 +125,7 @@ block=missing
 if grep -q "\"${model#lilbee/}\"" "$XDG_DATA_HOME/opencode/opencode.json" 2>/dev/null; then block=found; fi
 echo "$step args=$* model=$model xdg=$XDG_DATA_HOME block=$block" >> "@WORK@/calls.log"
 case $step in
-  implement) echo hello > greeting.txt && git add greeting.txt && git -c user.name=agent -c user.email=agent@example.com commit -q -m implement && git rev-parse HEAD > "@WORK@/implemented.sha" ;;
+  implement) echo hello > greeting.txt && printf '{"commit_subject":"add a greeting"}\n' > "$write" ;;
   review) printf '{"verdict":"approve"}\n' > "$write" ;;
 esac
 echo '{"type":"text","sessionID":"s1","part":{"type":"text","text":"done"}}'
