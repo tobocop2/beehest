@@ -35,7 +35,8 @@ FLOW_PKG := ./internal/flow
 FLOW_LIST := test-flow-list.log
 FLOW_SHARD_FILE := test-flow-shards.log
 FLOW_TIMES := scripts/flow-test-times.txt
-FLOW_SHARD_COUNT := 15
+# The number of flow shards of a local run, which starts all of them at once. .github/workflows/ci.yaml sets a larger number for CI.
+FLOW_SHARD_COUNT ?= 15
 # test-times-new gives each go test run a -run list of at most this many bytes, so that no argument reaches the limit of one argument (131072 bytes on Linux).
 FLOW_RUN_BYTES := 50000
 FLOW_SHARDS := $(shell seq 1 $(FLOW_SHARD_COUNT))
