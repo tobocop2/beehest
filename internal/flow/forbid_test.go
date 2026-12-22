@@ -45,8 +45,8 @@ func TestForbidText_AMatchRefusesTheStepBeforeThePostAndNamesThePatternNotTheTex
 		h.writer = w
 
 		_, err := walkBody(t, h, call.dirty+"\n")
-		require.ErrorContains(t, err, `matches the forbidden pattern "acme-[a-z]+"`, name)
-		assert.NotContains(t, err.Error(), "acme-secret", name)
+		require.ErrorContains(t, err, "matches the forbidden pattern 1 of the list", name)
+		assert.NotContains(t, err.Error(), "acme", "%s: neither the pattern nor the text is in the error", name)
 		assert.Empty(t, w.created, name)
 		assert.Empty(t, w.notes, name)
 		assert.Empty(t, f.notes, name)

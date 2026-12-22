@@ -6,7 +6,7 @@ This folder runs one batch of beehest's own issues with `examples/remediation/wo
 
 - `project.star`: the gates, the build host, the rules for the agents and the items of the round.
 - `config/runners.star`: the agent login and the limits.
-- `scripts/item-gate.sh`: the gate of one item. It runs the checks of the whole module, the tests that the change reaches and the tests of the scan list. A change of Go code, of a file that the program embeds or of an example runs all tests of `cmd/beehest`.
+- `scripts/item-gate.sh`: the gate of one item. It runs the checks of the whole module, the tests that the change reaches and the tests of the scan list. A change of Go code, of a file that the program embeds or of an example runs all tests of `cmd/beehest`. A test skips when the build host has no tool for it. The gate names each skipped test, and its last line counts them. When it runs tests by name for a change and all of them skip, the gate is red.
 - `scripts/scan-tests.tsv`: the scan list. Its tests read the source, the documents or a golden list, so a change in one package can make a test of another package red.
 - `scripts/tmux-view.sh`: optional. A tmux session with one window for each open item run. Nothing in the round uses it.
 

@@ -4,7 +4,7 @@
 #   - make liter-llm-native, go vet, make format-check, make lint and the secret scan, for the whole module;
 #   - the tests of scan-tests.tsv, always. They read the source, the documents or a golden list, so a change in one package can make a test of another red;
 #   - the tests of each package that holds a changed file. A changed .star file or a changed file in docs/ adds ./examples.
-#     A changed Go file, module file, file in examples/ or file in internal/ or cmd/ outside testdata adds ./cmd/beehest, whose end-to-end scripts run the built program.
+#     A changed Go file, module file, file in examples/, recording of an agent or file in internal/ or cmd/ outside testdata adds ./cmd/beehest, whose end-to-end scripts run the built program.
 #     Its tests run in three parts, one after the other, because one run of all of them passes the time limit of a run on a small host;
 #   - for a package of HEAVY, only the tests that the changed test files name;
 #   - the end-to-end scripts that changed, when ./cmd/beehest does not run;
@@ -13,6 +13,7 @@
 #
 # A head that changes a non-test Go file of a HEAVY package and no test file of it fails: the script cannot name the tests that judge it.
 # Every step runs, also after a red one. Each step prints the line "STEP_RESULT name=<step> rc=<code>". A line that starts with "note " names a test that did not run here.
+# go test passes a test that skips, so the last line also counts the skipped tests.
 #
 # Environment:
 #   BEEHEST_BASE_SHA   the base commit. Empty for a head with no single base, such as a sync with the trunk: the script then runs make check.
@@ -43,6 +44,7 @@ merge_base=$(git merge-base HEAD "$BEEHEST_BASE_SHA") || { echo "error the head 
 mkdir -p "$REPORTS"
 failed=
 runs=0
+skipped=0
 
 # step <name> <command>...: run the command and record its result.
 step() {
@@ -55,15 +57,29 @@ step() {
 	[ "$rc" -eq 0 ] || failed="$failed $name"
 }
 
+# skips <report>...: name and count each test that the JUnit reports show as skipped. absent holds the names of the last report.
+skips() {
+	absent=
+	for report in "$@"; do
+		[ -e "$report" ] || continue
+		absent=$(awk '/<testcase /{ name = $0; sub(/.* name="/, "", name); sub(/".*/, "", name) } /<skipped/{ print name }' "$report")
+		for test in $absent; do
+			echo "note $test skipped on this host"
+			skipped=$((skipped + 1))
+		done
+	done
+}
+
 # tests <name> <argument>...: run go test with one JUnit report and the flags of make test.
 tests() {
 	name=$1
 	shift
 	runs=$((runs + 1))
 	step "$name" gotestsum --format standard-quiet --junitfile "$REPORTS/junit-item-$runs.xml" -- -race -gcflags='modernc.org/...=-d=checkptr=0' -count=1 -timeout 18m ${GO_TEST_P:+-p "$GO_TEST_P"} "$@"
+	skips "$REPORTS/junit-item-$runs.xml"
 }
 
-# named <name> <tests> <argument>...: run the named tests, and read in the report that they ran. go test passes when -run matches no test.
+# named <name> <tests> <argument>...: run the named tests, and read in the report that they ran. go test passes when -run matches no test, and when each test skips.
 named() {
 	wanted=$2
 	name=$1
@@ -71,14 +87,14 @@ named() {
 	tests "$name" "$@"
 	ran=
 	for test in $wanted; do
-		if grep -qs " name=\"$test\"" "$REPORTS/junit-item-$runs.xml"; then
-			ran=yes
-		else
+		if ! grep -qs " name=\"$test\"" "$REPORTS/junit-item-$runs.xml"; then
 			echo "note $test did not run here. A build tag or a file name can keep it for another system"
+		elif ! printf '%s\n' "$absent" | grep -qxF "$test"; then
+			ran=yes
 		fi
 	done
 	if [ -z "$ran" ]; then
-		echo "error no test of $name ran, so no test here judges the change. Add a test that runs on this host."
+		echo "error no test of $name ran, so no test here judges the change. Add a test that runs on this host.${absent:+ Skipped here: $(printf '%s\n' "$absent" | paste -s -d ' ' -)}"
 		failed="$failed $name-ran-no-test"
 	fi
 }
@@ -174,6 +190,8 @@ while read -r file; do
 	esac
 	case $file in
 	*.go | go.mod | go.sum | examples/*) packages="$packages cmd/beehest" ;;
+	# Tests of cmd/beehest read the recordings of the agents.
+	internal/agent/*/testdata/*) packages="$packages cmd/beehest" ;;
 	*/testdata/*) ;;
 	# The program embeds texts, templates and library files of these folders.
 	internal/* | cmd/*) packages="$packages cmd/beehest" ;;
@@ -236,6 +254,7 @@ fi
 if [ -n "$command" ]; then
 	e2e=
 	step command make -k test-run-cmd-1 test-run-cmd-2 test-run-cmd-3 CMD_SHARD_COUNT=3 GO_TEST_TIMEOUT=18m GO_TEST_PROCS_HEAVY="$(getconf _NPROCESSORS_ONLN)"
+	skips "$REPORTS/junit-cmd-1.xml" "$REPORTS/junit-cmd-2.xml" "$REPORTS/junit-cmd-3.xml"
 fi
 
 if [ -n "$e2e" ]; then
@@ -258,9 +277,12 @@ for script in $(lines $scripts); do
 	step "$(basename "$script" .sh)" sh "$script"
 done
 
+count=
+[ "$skipped" -eq 0 ] || count=" (skipped on this host: $skipped)"
+
 if [ -n "$failed" ]; then
-	echo "item-gate: failed:$failed"
+	echo "item-gate: failed:$failed$count"
 	exit 1
 fi
 
-echo "item-gate: passed"
+echo "item-gate: passed$count"

@@ -89,6 +89,7 @@ never "10 of 10". A run with 0 tests is not a pass.
 Name the head that each arm ran on, and run each arm again at each new head. Change one site at a time.
 **A reproducer goes into a public text only after it ran at the commit that the text names.** Quote its output, and show a control row that changes.
 **A public text holds no text of a private document.**
+**No public name or text carries a private name.** A branch, a commit, a pull request, a comment, an issue, a test and a file name hold no name of a customer, of a private round or of a private data set.
 
 **Read a log only by its summary lines** (rc, test results, `uniq -c` error sites, arm verdicts); never a whole log or its `tail`.
 
@@ -174,6 +175,7 @@ silently discards other uncommitted edits.
 **Never use the merge queue of GitHub.** The orchestrator merges a pinned head with `gh pr merge`. Never run `gh pr merge --auto` and never add a pull request to a queue.
 **Known base reds are in one file.** The known base reds are the list `base_reds` in the data file {{ .data_file }}, which the engine wrote for this step. Read it with the shell (`cat` or `jq`), and re-derive each red at the tip you branch from. Never copy the list into a report or a brief. If the data file is missing or cannot be read, stop and refuse: say so, and do not guess the base reds.
 **A base-red entry names the command that CI runs, not the test target.** The same target under another runner is another measurement. Follow the CI task to its command before you record a red.
+**A step that stops at its first failure hides the reds after it.** Name in the report the parts that did not run, and do not call them green.
 **The exclusion list of a guard is a decision that expires.** State what a guard covers, not only that it passed. When the defect recurs inside an exclusion, justify the exclusion again before you add a case.
 **Do not edit a branch that a pending merge depends on.** File the finding that survives as an issue first.
 

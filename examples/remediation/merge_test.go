@@ -58,6 +58,30 @@ func TestAttribution_TheExampleForbidsTheFourAttributionMarksAndAPhaseNumber(t *
 		patterns)
 }
 
+// Each call that writes public text passes the list of public_rules, which holds the names of vars.private_names.
+func TestPublicRules_EveryForbidTextOfTheExampleHoldsThePrivateNames(t *testing.T) {
+	t.Parallel()
+
+	text, err := os.ReadFile("workflow.star")
+	require.NoError(t, err)
+
+	calls, err := workflowtest.CallsTo("workflow.star", text, "item_create", "item_comment", "pr_comment", "pr_review", "pr_open", "hold_item", "batch_merge", "hand_off", "hand_to_owner")
+	require.NoError(t, err)
+	require.NotEmpty(t, calls)
+
+	for i, call := range calls {
+		assert.Contains(t, call.Args, "forbid_text", "call %d in the order of the file", i+1)
+	}
+
+	given := regexp.MustCompile(`(?:forbid_text|forbidden) = (\w+)`).FindAllStringSubmatch(string(text), -1)
+	require.GreaterOrEqual(t, len(given), len(calls))
+
+	for _, one := range given {
+		// `forbidden` holds the list of the hand-off, and `forbid_text` is the parameter that hand_to_owner passes on.
+		assert.Contains(t, []string{"public_rules", "forbidden", "forbid_text"}, one[1], one[0])
+	}
+}
+
 // The pattern reads one space and digits. The forms that pass do so by choice, and the row S1-F-08 says that the ban reads no other form.
 func TestAttribution_ThePhasePatternReadsOneSpaceAndDigitsAndNoOtherForm(t *testing.T) {
 	t.Parallel()

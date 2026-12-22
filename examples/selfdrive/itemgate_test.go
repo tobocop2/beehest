@@ -21,6 +21,7 @@ case " $RED " in *" $(basename "$0"):$1 "*) exit 1 ;; esac
 `
 
 // fakeGotestsum is logged with a JUnit report that holds each test that -run names. A test in ABSENT gets no line, as a test with the build tag of another system.
+// A test in SKIPPED gets the lines that gotestsum writes for a skip.
 const fakeGotestsum = logged + `run= prefix= last=
 for word in "$@"; do
 	case $last in
@@ -32,10 +33,29 @@ done
 case $run in *TestScripts*) prefix=TestScripts/ ;; esac
 for test in $(printf '%s' "$run" | sed 's,TestScripts\$/,,' | tr -d '^()$' | tr '|' ' '); do
 	case " $ABSENT " in
-	*" $test "*) ;;
-	*) echo "<testcase classname=\"p\" name=\"$prefix$test\"></testcase>" >> "$report" ;;
+	*" $test "*) continue ;;
 	esac
+	echo "<testcase classname=\"p\" name=\"$prefix$test\" time=\"0.1\">" >> "$report"
+	case " $SKIPPED " in
+	*" $test "*) echo "<skipped message=\"=== RUN   $test\"></skipped>" >> "$report" ;;
+	esac
+	echo "</testcase>" >> "$report"
 done
+`
+
+// fakeMake is logged with the reports of the three parts of cmd/beehest. Each holds one test that ran. A word <part>:<test> in SKIPPED_CMD adds a skipped test to a part.
+const fakeMake = logged + `case "$*" in
+*test-run-cmd-2*)
+	for part in 1 2 3; do
+		echo '<testcase classname="p" name="TestRan" time="0.1"></testcase>' > reports/junit-cmd-$part.xml
+		for skip in $SKIPPED_CMD; do
+			case $skip in
+			$part:*) printf '<testcase classname="p" name="%s" time="0.1">\n<skipped message="=== RUN"></skipped>\n</testcase>\n' "${skip#*:}" >> reports/junit-cmd-$part.xml ;;
+			esac
+		done
+	done
+	;;
+esac
 `
 
 // fakeGo is logged with an answer to go test -list.
@@ -96,7 +116,7 @@ func runItemGate(t *testing.T, change map[string]string, vars ...string) gateRun
 	calls := filepath.Join(t.TempDir(), "calls")
 
 	require.NoError(t, os.WriteFile(calls, nil, 0o600))
-	require.NoError(t, exectest.Write(filepath.Join(bin, "make"), logged))
+	require.NoError(t, exectest.Write(filepath.Join(bin, "make"), fakeMake))
 	require.NoError(t, exectest.Write(filepath.Join(bin, "gotestsum"), fakeGotestsum))
 	require.NoError(t, exectest.Write(filepath.Join(bin, "go"), fakeGo))
 
@@ -130,7 +150,7 @@ func runItemGate(t *testing.T, change map[string]string, vars ...string) gateRun
 
 	cmd := exec.CommandContext(t.Context(), "sh", script) //nolint:gosec // the script under test
 	cmd.Dir = repo
-	cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "CALLS="+calls, "RED=", "ABSENT=", "GO_TEST_P=", "BEEHEST_BASE_SHA="+base) //nolint:forbidigo // the script needs the tools of the environment of the test
+	cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "CALLS="+calls, "RED=", "ABSENT=", "SKIPPED=", "SKIPPED_CMD=", "GO_TEST_P=", "BEEHEST_BASE_SHA="+base) //nolint:forbidigo // the script needs the tools of the environment of the test
 	cmd.Env = append(cmd.Env, vars...)
 
 	out, err := cmd.CombinedOutput()
@@ -228,6 +248,10 @@ func TestItemGate_RunsTheTestsThatTheChangeReachesAndNoOther(t *testing.T) {
 			change: map[string]string{"internal/workflow/lib/loop.star": "def loop():\n    pass\n"},
 			want:   []string{wholeCommand},
 		},
+		"a_recording_of_an_agent_runs_the_command": {
+			change: map[string]string{"internal/agent/claude/testdata/talk.jsonl": "{}\n"},
+			want:   []string{wholeCommand},
+		},
 		"a_data_file_of_a_test_does_not_run_the_command": {
 			change: map[string]string{"internal/gate/testdata/golden.txt": "new\n"},
 			want:   []string{"-timeout 18m ./internal/gate\n"},
@@ -284,24 +308,83 @@ func TestItemGate_RefusesANamedRunThatRanNoTest(t *testing.T) {
 	script := map[string]string{"cmd/beehest/testdata/e2e/serve.txt": "exec beehest serve --help\n"}
 
 	for name, tc := range map[string]struct {
-		change map[string]string
-		absent string
-		code   int
-		out    string
+		change  map[string]string
+		absent  string
+		skipped string
+		code    int
+		out     string
 	}{
 		"every_named_test_is_absent": {change: tests, absent: "TestNew TestNewer", code: 1, out: "item-gate: failed: named-flow-ran-no-test\n"},
 		"one_named_test_is_absent":   {change: tests, absent: "TestNew", out: "note TestNew did not run here. A build tag or a file name can keep it for another system\n"},
 		"the_script_is_absent":       {change: script, absent: "serve", code: 1, out: "item-gate: failed: e2e-ran-no-test\n"},
-		"each_test_ran":              {change: tests, out: "item-gate: passed\n"},
-		"the_script_ran":             {change: script, out: "item-gate: passed\n"},
+		"every_named_test_skipped": {
+			change: tests, skipped: "TestNew TestNewer", code: 1,
+			out: "error no test of named-flow ran, so no test here judges the change. Add a test that runs on this host. Skipped here: TestNew TestNewer\n",
+		},
+		"one_named_test_is_absent_and_one_skipped": {change: tests, absent: "TestNew", skipped: "TestNewer", code: 1, out: "Skipped here: TestNewer\n"},
+		"one_named_test_skipped":                   {change: tests, skipped: "TestNew", out: "item-gate: passed (skipped on this host: 1)\n"},
+		"the_script_skipped":                       {change: script, skipped: "serve", code: 1, out: "Skipped here: TestScripts/serve\nitem-gate: failed: e2e-ran-no-test (skipped on this host: 1)\n"},
+		"each_test_ran":                            {change: tests, out: "item-gate: passed\n"},
+		"the_script_ran":                           {change: script, out: "item-gate: passed\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			run := runItemGate(t, tc.change, "ABSENT="+tc.absent)
+			run := runItemGate(t, tc.change, "ABSENT="+tc.absent, "SKIPPED="+tc.skipped)
 
 			assert.Equal(t, tc.code, run.code, run.out)
 			assert.Contains(t, run.out, tc.out)
+		})
+	}
+}
+
+// A test that skips passes its run, so the gate names it.
+func TestItemGate_NamesAndCountsTheTestsThatSkipped(t *testing.T) {
+	t.Parallel()
+
+	command := map[string]string{"cmd/beehest/main.go": "package main // new\n"}
+	document := map[string]string{"docs/design.md": "new\n"}
+
+	for name, tc := range map[string]struct {
+		change map[string]string
+		vars   []string
+		notes  []string
+		code   int
+		end    string
+	}{
+		"no_test_skipped": {change: command, end: "item-gate: passed\n"},
+		"a_script_in_each_part_of_the_command": {
+			change: command,
+			vars:   []string{"SKIPPED_CMD=1:TestScripts/incident 2:TestScripts/postgres 3:TestScripts/serve"},
+			notes:  []string{"note TestScripts/incident skipped on this host\n", "note TestScripts/postgres skipped on this host\n", "note TestScripts/serve skipped on this host\n"},
+			end:    "item-gate: passed (skipped on this host: 3)\n",
+		},
+		"a_test_of_the_scan_list": {
+			change: document,
+			vars:   []string{"SKIPPED=TestScan"},
+			notes:  []string{"note TestScan skipped on this host\n"},
+			end:    "item-gate: passed (skipped on this host: 1)\n",
+		},
+		"the_gate_is_red": {
+			change: document,
+			vars:   []string{"SKIPPED=TestScan", "RED=make:lint"},
+			notes:  []string{"note TestScan skipped on this host\n"},
+			code:   1,
+			end:    "item-gate: failed: lint (skipped on this host: 1)\n",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			run := runItemGate(t, tc.change, tc.vars...)
+
+			assert.Equal(t, tc.code, run.code, run.out)
+			assert.True(t, strings.HasSuffix(run.out, tc.end), run.out)
+			assert.Equal(t, len(tc.notes), strings.Count(run.out, " skipped on this host\n"), run.out)
+
+			for _, note := range tc.notes {
+				assert.Contains(t, run.out, note)
+			}
 		})
 	}
 }

@@ -23,19 +23,28 @@ func parkedRig(t *testing.T, parked string) (*agentRig, *fakeWriter, runOutcome)
 func parkedRigSeeded(t *testing.T, parked string, seed map[string]string) (*agentRig, *fakeWriter, runOutcome) {
 	t.Helper()
 
-	return parkedRigSet(t, parked, seed, nil)
+	return parkedRigWith(t, parked, seed, func(*agentRig) {})
 }
 
 // parkedRigSet is parkedRigSeeded with round settings added to the round of the rig.
 func parkedRigSet(t *testing.T, parked string, seed map[string]string, round map[string]any) (*agentRig, *fakeWriter, runOutcome) {
 	t.Helper()
 
+	return parkedRigWith(t, parked, seed, func(rig *agentRig) {
+		for key, value := range round {
+			rig.setRound(key, value)
+		}
+	})
+}
+
+// parkedRigWith is parkedRigSeeded with a function that changes the rig before the run.
+func parkedRigWith(t *testing.T, parked string, seed map[string]string, change func(*agentRig)) (*agentRig, *fakeWriter, runOutcome) {
+	t.Helper()
+
 	rig, file := exampleRig(t, func(int) string { return "changes" })
 	rig.setRound("fix_rounds", oneFixRound)
 
-	for key, value := range round {
-		rig.setRound(key, value)
-	}
+	change(rig)
 
 	writer := newFakeWriter()
 	maps.Copy(writer.keys, seed)
@@ -144,7 +153,7 @@ func TestExampleChangelog_TheMergeRefusesAChangeThatLeavesTheDeclaredChangelogAl
 	}
 }
 
-// The ban on "Phase N" is a pattern of the attribution list, so the step that files an issue refuses it before the post and names the pattern, never the text.
+// The ban on "Phase N" is a pattern of the attribution list, so the step that files an issue refuses it before the post and gives the position of the pattern, never the text.
 // Each field of the posted text has its own test with one run of the example. The forms that the pattern refuses or lets pass are in
 // TestAttribution_ThePhasePatternReadsOneSpaceAndDigitsAndNoOtherForm, which runs no example.
 func TestExampleFiling_APhaseNumberInTheBodyRefusesTheStepBeforeThePost(t *testing.T) {
@@ -170,8 +179,8 @@ func refusesPhase(t *testing.T, parked string) {
 
 	_, writer, outcome := parkedRig(t, parked)
 
-	require.ErrorContains(t, outcome.err, `matches the forbidden pattern "(?i)\\bphase [0-9]+\\b"`)
-	assert.NotContains(t, outcome.err.Error(), "Phase", "the refusal names the pattern and never quotes the text")
+	require.ErrorContains(t, outcome.err, "matches the forbidden pattern 5 of the list")
+	assert.NotContains(t, outcome.err.Error(), "Phase", "the refusal gives the position of the pattern and never quotes the text")
 	assert.Empty(t, writer.created, "the issue is not filed")
 }
 
