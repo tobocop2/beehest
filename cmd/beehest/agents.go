@@ -138,7 +138,7 @@ func (a agents) specOf(request flow.AgentRequest, runner model.Runner, dir strin
 		Timeout: request.Timeout, IdleTimeout: request.IdleTimeout, Model: request.Model, Resume: request.Resume,
 		MaxTurns: a.maxTurns, MaxBudget: lowerCap(a.maxBudget, request.MaxBudget),
 		MaxContextPercent: request.MaxContextPercent, ContextWindow: a.contextWindow,
-		Log: tap, OnStart: request.Started, NoEdits: request.NoEdits, Write: outputWrites(request),
+		Log: tap, OnStart: request.Started, Talk: request.Talk, NoEdits: request.NoEdits, Write: outputWrites(request),
 		Traceparent: a.traceparentOf(request), Scope: request.Scope,
 	}
 }
@@ -365,6 +365,10 @@ func holdsSession(ctx context.Context, ask agent.Asker, env map[string]string, a
 // runCosted runs the spec and gives the result its cost: the one the CLI reported, or an estimate from the tokens of the run for the model.
 func (a agents) runCosted(ctx context.Context, tap *sessionTap, spec agent.Spec, modelName string) agent.Result {
 	result := a.run(ctx, spec)
+	if result.KeptFirst {
+		tap.keepFirst()
+	}
+
 	result.Spend = tap.spent(modelName, result.Streamed)
 
 	return result
@@ -682,6 +686,8 @@ type sessionTap struct {
 	ended  bool
 	stop   agent.Stop
 	failed string
+	// first is the last message at the first result line.
+	first string
 	// limit is the first provider limit that a line reported.
 	limit *agent.Limit
 	// denied is the first reason that a line gave for a refusal that no wait cures.
@@ -789,7 +795,10 @@ func mark(set map[string]bool, ids []string) {
 // addEnd records how one line says the run ended: the result line, its cap, its error, the tool calls that the permission check refused, the first
 // provider limit, and the first refusal that no wait cures. The caller holds the lock.
 func (t *sessionTap) addEnd(seen agent.Seen) {
-	t.ended = t.ended || seen.Result
+	if seen.Result && !t.ended {
+		t.ended, t.first = true, t.text
+	}
+
 	for _, denial := range seen.Denials {
 		denial.Target = t.clean(denial.Target)
 		t.denials = append(t.denials, denial)
@@ -801,6 +810,14 @@ func (t *sessionTap) addEnd(seen agent.Seen) {
 	if t.limit == nil {
 		t.limit = seen.Limit
 	}
+}
+
+// keepFirst puts back the end that the first result line reported, a good one: its message, with no cap and no error. The cost of the later turns stays.
+func (t *sessionTap) keepFirst() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	t.text, t.stop, t.failed = t.first, "", ""
 }
 
 // addCost records the dollars and the tokens that one line holds. The caller holds the lock.

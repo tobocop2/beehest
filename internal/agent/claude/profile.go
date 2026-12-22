@@ -73,6 +73,7 @@ func (Adapter) Profile() agent.Profile {
 		MinVersion: minSandboxVersion,
 		Binds:      []string{".git", ".git/hooks", ".claude", ".claude/hooks", ".claude/settings.json", ".claude/settings.local.json"},
 		OuterOS:    scrubOpensWritesOn,
+		Input:      messageInput(),
 	}
 }
 

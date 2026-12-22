@@ -136,6 +136,8 @@ type Spec struct {
 	// Write lists the files outside the work folder that the file tools of the run may read and write, each by its exact path: the output file of the step.
 	// Every launch opens them, with or without a sandbox. In a sandbox the shell may write them too.
 	Write []string
+	// Talk, when set, gives the run the messages of the people who follow it. A nil Talk starts the CLI with the prompt alone.
+	Talk *Talk
 	// Skills lists the folder of each skill that the agent may load, and the name of the folder is the name of the skill. The adapter copies each one into the
 	// run folder, so a run with or without a sandbox loads these skills. A folder here holds no symbolic link: the engine refuses one.
 	Skills []string
@@ -156,6 +158,7 @@ type Spec struct {
 // The runner is the one reader of those dollars; the caller takes Streamed and does not read Seen.Spent itself.
 // Limit is the provider limit of a run that ended as OutcomeLimited, and nil for any other run. The caller fills it from the output lines, as Session.
 // Resumed is true for a run that resumed the session of a lost run. The caller that chose to resume sets it.
+// KeptFirst is true when the work of the run ended well and the turn for a later message did not: the first result line of the output is then the end of the run.
 type Result struct {
 	Spend
 	Streamed   float64
@@ -172,6 +175,8 @@ type Result struct {
 	Denials []Denial
 	Limit   *Limit
 	Resumed bool
+
+	KeptFirst bool
 }
 
 // AddNote returns the result with note joined after its Note by "; ". An empty note on either side adds no separator.
@@ -367,14 +372,20 @@ func launchRun(ctx context.Context, spec Spec, p Profile, runDir string, clock t
 		return Result{Outcome: OutcomeNotStarted, Note: problem}
 	}
 
+	talk, spec := newTalker(ctx, spec, p, launch.Prompt)
+
 	cmd, s, problem := commandAndServer(ctx, spec, p, launch, runDir, words, version, &net.ListenConfig{})
+	if problem == "" {
+		problem = talk.attach(cmd, os.Pipe)
+	}
+
 	if problem != "" {
 		return Result{Outcome: OutcomeNotStarted, Note: problem}
 	}
 
 	note := beforeStart(ctx, spec, clock.total)
 
-	return runCommand(ctx, spec, cmd, starterOf(spec, p, cmd, runDir, s), clock.idle).AddNote(note)
+	return runCommand(ctx, spec, cmd, starterOf(spec, p, cmd, runDir, s), clock.idle, talk).AddNote(note)
 }
 
 // commandAndServer reads the version of the CLI, picks the port of its server when the version runs with one, and returns the command of the run with that server.
@@ -523,22 +534,27 @@ func beforeStart(ctx context.Context, spec Spec, total *totalTimer) string {
 }
 
 // runCommand starts the command with start, waits for it and returns what it left. A command that did not start leaves the result of a run that was not started.
-func runCommand(ctx context.Context, spec Spec, cmd *exec.Cmd, start starter, idle *idleTimer) Result {
+// talk gives the messages of the followers to the command from its start to its end.
+func runCommand(ctx context.Context, spec Spec, cmd *exec.Cmd, start starter, idle *idleTimer, talk *talker) Result {
 	stdout, stderr, tail, spend := newStreams(spec, idle.cancel)
+	stdout.out = talk.watch(stdout.out)
 
 	idle.start()
 
 	child, stop, runErr := start(ctx, cmd, idle.watch(stdout), idle.watch(stderr))
+	talk.begin(ctx, runErr == nil)
+
 	// A child that has ended already is a server of the run that exited before it listened: the run ends with its exit code.
 	if runErr == nil && child.ProcessState == nil {
 		runErr = waitFor(child, spec.OnStart)
 	}
 
+	talk.end()
 	killLeftovers(child)
 	stopNote := stopScope(ctx, child, spec.Scope)
 	stop()
 
-	return withSpend(finish(ctx, child, runErr, errors.Join(stdout.flush(), stderr.flush()), tail), spend).AddNote(stopNote)
+	return talk.settle(withSpend(finish(ctx, child, runErr, errors.Join(stdout.flush(), stderr.flush()), tail), spend)).AddNote(stopNote)
 }
 
 // stopScope stops the scope of a command that started and returns the note for a stop that failed, or "". A scope that is not loaded is no failure.
@@ -579,9 +595,7 @@ func withSpend(result Result, counter *spendCounter) Result {
 // argsOf returns the arguments of the profile, the arguments that the version reaches (later), then the model, the session to resume, the caps and the arguments of the launch.
 // A resume that opens a subcommand (Profile.ResumeLast) comes after all of them.
 func argsOf(spec Spec, p Profile, launch Launch, later []string) []string {
-	args := slices.Clone(p.Args)
-	args = append(args, later...)
-	args = append(args, editArgs(spec, p)...)
+	args := slices.Concat(p.Args, inputArgs(spec, p, launch.Prompt), later, editArgs(spec, p))
 
 	if spec.Model != "" {
 		args = append(args, p.ModelFlag, spec.Model)

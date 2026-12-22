@@ -83,6 +83,8 @@ type Profile struct {
 	// limit ended, for a CLI that prints nothing and retries when it cannot work (for example a model over its quota). It names the likely cause.
 	DefaultTimeout time.Duration
 	StallNote      string
+	// Input is how the CLI takes messages on its standard input while it runs. A nil Input means that it takes none: a message then goes into the prompt of a later run.
+	Input *Input
 }
 
 // NoUsage returns the reading of an agent that cannot report usage. The pool never picks a runner with such a reading.
@@ -228,6 +230,7 @@ type Denial struct {
 // Context is the tokens in the context window after the turn that the line closes: the input tokens plus the cache read and cache creation tokens of that turn.
 // It is 0 when the line reports none, and for a CLI that cannot report it; the context limit of a step then never fires. A line of a sub-agent reports none.
 // Said is the message texts and the tool calls of an assistant line, for the stream that a reader follows. A tool call reads "<tool>: <target>".
+// Told lists the ids of the messages from the standard input (Input) that the line says are in the session.
 type Seen struct {
 	Cost      float64
 	Spent     float64
@@ -249,6 +252,7 @@ type Seen struct {
 	Limit     *Limit
 	Denied    string
 	Said      []Said
+	Told      []string
 }
 
 // Said is one thing the agent said on an output line: the text of a message, or a tool call with its target. A line lists them in the order of the message.

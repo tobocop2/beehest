@@ -44,7 +44,7 @@ type BuildInfo struct {
 	GateRefusal GateRefusal
 	// OwnProgram builds the effects of the gate command, which judges a pull request with its own gate program. A nil value leaves the command out.
 	OwnProgram OwnProgram
-	// Console gives the input of the gate command and says whether the input and the output are a terminal. A nil value reads the process.
+	// Console gives the input of the gate command and of the follow view, and says whether the input and the output are a terminal. A nil value reads the process.
 	Console Console
 	// GateList derives the gate steps of the CI workflow files of the project's CI system. A nil value leaves the check gate-list command out.
 	GateList ci.Reader
@@ -64,7 +64,7 @@ func newRootCommand(ctx context.Context, info BuildInfo, env map[string]string, 
 	root.SetVersionTemplate("{{.Name}} {{.Version}}\n")
 
 	root.AddCommand(newCheckCommand(ctx, env, info.Modules, info.Adapters, info.RunnerSkills, info.Registry, info.GateRefusal, info.GateList), newDoctorCommand(ctx, env, info.Doctor, info.Registry), newInitCommand(ctx, env, info.Modules), newWorkflowCommand(info.Modules), newVersionCommand(info.Version))
-	commands := flowCommands{ctx: ctx, env: env, modules: info.Modules, version: info.Version, factory: info.Flow, items: info.Items, registry: info.Registry, ownProgram: info.OwnProgram, console: info.Console}
+	commands := flowCommands{ctx: ctx, env: env, modules: info.Modules, version: info.Version, factory: info.Flow, items: info.Items, registry: info.Registry, ownProgram: info.OwnProgram, console: info.Console.orProcess()}
 	commands.add(root)
 	commands.addItems(root)
 

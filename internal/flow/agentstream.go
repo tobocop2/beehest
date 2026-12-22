@@ -29,15 +29,24 @@ const (
 	EntryCall EntryKind = "call"
 	// EntryWait is not in a stream. The follow gives it once when the run waits for an answer, and its text is the question.
 	EntryWait EntryKind = "wait"
+	// EntryTold says that the agent got the message of a person, and EntryHeld that this agent does not take it.
+	EntryTold EntryKind = "told"
+	EntryHeld EntryKind = "held"
+	// EntryCut says that the agent got the message after its work ended well, and that the turn for the message did not end well.
+	EntryCut EntryKind = "cut"
+	// EntryUnread is not in a stream. The follow gives it at the end of the run for each message that no agent got.
+	EntryUnread EntryKind = "unread"
 )
 
 // AgentEntry is one entry of the stream of an agent phase. Seq counts the entries of the phase from 1. Try counts the starts of the agent in the phase from 1:
-// a phase that a lost run started again appends its entries under the next try.
+// a phase that a lost run started again appends its entries under the next try. Message is set for an entry about the message of a person, and Text is then its text.
 type AgentEntry struct {
 	Seq  int       `json:"seq"`
 	Try  int       `json:"try"`
 	Kind EntryKind `json:"kind"`
 	Text string    `json:"text"`
+
+	Message *TalkNote `json:"message,omitempty"`
 }
 
 // streamer writes the entries of one start of an agent from a goroutine of its own, so a write that waits for the store never stops the reading of the output.
@@ -129,7 +138,25 @@ func (s *streamer) say(said agent.Said) {
 	}
 
 	s.seq++
-	s.pending = append(s.pending, s.entryOf(said))
+	s.queue(s.entryOf(said))
+}
+
+// note queues an entry about the message of a person. It counts against the cap of the phase and is written even when the stream is cut,
+// because a later start of the agent reads from it which messages the agent has.
+func (s *streamer) note(kind EntryKind, text string, message TalkNote) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	// The client that stored the text knows its own secrets, and the engine knows others.
+	text = s.redact(text)
+	s.seq++
+	s.size += len(text)
+	s.queue(AgentEntry{Seq: s.seq, Try: s.try, Kind: kind, Text: text, Message: &message})
+}
+
+// queue adds an entry to the ones that wait, and wakes the writer. The caller holds the lock.
+func (s *streamer) queue(entry AgentEntry) {
+	s.pending = append(s.pending, entry)
 
 	select {
 	case s.wake <- struct{}{}:
@@ -196,9 +223,10 @@ func (s *streamer) take() []AgentEntry {
 	return entries
 }
 
-// send writes one entry. After a failed write it writes no more and logs once: the agent goes on, and the stream holds what came before the failure.
+// send writes one entry. After a failed write it writes no more output and logs once: the agent goes on, and the stream holds what came before the failure.
+// It still writes each entry about a message, because a later start of an agent reads from it which messages an agent has. It logs each one that fails.
 func (s *streamer) send(entry AgentEntry) {
-	if s.failed {
+	if s.failed && entry.Message == nil {
 		return
 	}
 

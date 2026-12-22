@@ -1034,7 +1034,7 @@ The deadline is a recorded step, `gather:<name>#<n>.deadline`, before the step o
 
 `stream(run, after="", timeout, name="")` returns the redacted entries of the agent stream of a run that a `spawn` call of this run returned, and the next cursor. It returns `entries`, `next` and `ended`.
 
-- Each entry has `seq`, `attempt`, `kind` and `text`. The kind is `text` or `call`. The entries are those that `beehest status --follow` prints, redacted when the agent wrote them.
+- Each entry has `seq`, `attempt`, `kind` and `text`. The kind is `text` or `call`. The entries are the texts and calls of the agent that `beehest status --follow` prints, redacted when the agent wrote them. A [message of a person](durable-loop.md#talk-to-a-running-agent) is not among them.
 - `after` is empty, or the `next` of an earlier call. The call returns the entries that follow it. `next` is the cursor of the last entry returned, and it is `after` when the call returns no entry. A text that is not a cursor that `stream` returned is refused.
 - `timeout` is required and above zero. The call returns at once when an entry exists. Otherwise it waits up to `timeout`, and returns no entry, `next = after` and `ended = False`.
 - One call returns at most 200 entries and 64 KiB of text, and always at least one entry when one exists. The caller loops until `ended`.
@@ -1107,7 +1107,7 @@ A send to a child goes to its latest attempt: the run that `gather` started agai
 
 #### `beehest send`
 
-`beehest send <item> --topic <topic> <text>` puts a message on the inbox of the open run of the item. `--json <file>` gives the value as a file of JSON in place of the text. The command prints the id of the message. A second send with the same `--key` to the same run inserts nothing, so a repeated send delivers once. The sender of the message is `cli:<user>`.
+`beehest send <item> --topic <topic> <text>` puts a message on the inbox of the open run of the item. `--json <file>` gives the value as a file of JSON in place of the text. The command prints the id of the message. A second send with the same `--key` to the same run inserts nothing, so a repeated send delivers once. The sender of the message is `cli:<user>`. To talk to the agent and not to the workflow, use [`beehest say`](durable-loop.md#talk-to-a-running-agent).
 
 ### `command`
 

@@ -47,7 +47,7 @@ beehest serve
 beehest run round/integration/self-1 beehest --workflow examples/remediation/workflow.star
 ```
 
-To watch an agent, run `beehest status <run> --follow`. It shows the text and the tool calls of each step.
+To watch an agent, run `beehest status <run> --follow`. It shows the text and the tool calls of each step. To talk to the agent, type a line there and press Enter, or run `beehest say <item> <text>` in another terminal. A review step takes no message. A message answers no question: `beehest answer` does that.
 
 To stop, end `beehest serve`. To give the items back, run `beehest round close integration/self-1`.
 
@@ -79,7 +79,6 @@ From another machine, run `ssh -t <engine machine> tmux attach -t beehest`.
 ## What it cannot do yet
 
 - **A review has no run of its own.** It is a step in the run of its item, so it shares the window of the item.
-- **You cannot type to an agent in the middle of a step.** You can answer a question, hold an item or cancel a run.
 - **The engine machine cannot build when it is a Mac.** An `ssh` build host needs Linux with systemd, and a project with `build_host = "local"` cannot run the mutation step.
 - **All hosts of one round are alike.** The hosts in `build_host` share one architecture. No key gives a host a priority, sets a floor on free memory, or puts jobs in a systemd slice.
 - **The batch gate runs whole on one host.** It cannot run in parts on several hosts.

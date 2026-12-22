@@ -167,6 +167,27 @@ func request() flow.AgentRequest {
 	}
 }
 
+func TestAgents_ALateTurnThatFailedLeavesTheFirstEndOfTheStepAndItsOwnCost(t *testing.T) {
+	t.Parallel()
+
+	for name, bad := range map[string]string{
+		"error": "failed=error_during_execution", "cap": "stop=turns", "limit": "limit=rate/five_hour\nfailed=error_during_execution",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newAgentFixture("session=s1\ntext=done\ncost=0.25\nresult=end\ntext=API error\n"+bad+"\ncost=0.5\n", agent.Result{Outcome: agent.OutcomeExited, KeptFirst: true})
+
+			got, err := f.agents.Run(t.Context(), request())
+
+			require.NoError(t, err, "the work of the step ended well before the message")
+			assert.Equal(t, agent.OutcomeExited, got.Outcome)
+			assert.Equal(t, "done", got.Text)
+			assert.InDelta(t, 0.5, got.Cost, 1e-9, "the turn for the message still costs")
+		})
+	}
+}
+
 func TestAgents_RunTheRunnerOfTheLoginInTheWorktreeAndReadTheSession(t *testing.T) {
 	t.Parallel()
 

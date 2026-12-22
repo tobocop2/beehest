@@ -63,7 +63,7 @@ func TestCalls_AResultLineSaysWhetherItCarriesATokenCount(t *testing.T) {
 
 			assert.Equal(t, tc.want, seen.Usage)
 			assert.Equal(t, tc.counted, seen.Counted)
-			assert.Equal(t, tc.counted, seen.Total, "a result line that carries usage is the total of the run")
+			assert.False(t, seen.Total, "a result line carries the usage of its own turn, so the caller adds the lines")
 		})
 	}
 }

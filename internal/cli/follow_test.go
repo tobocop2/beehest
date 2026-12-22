@@ -18,6 +18,10 @@ func (s *fakeSteering) Follow(_ context.Context, target string, emit func(flow.F
 		emit(entry)
 	}
 
+	if s.during != nil {
+		s.during()
+	}
+
 	return s.followErr
 }
 

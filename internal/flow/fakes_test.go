@@ -84,6 +84,8 @@ type fakeAgents struct {
 	stall       string
 	stallStarts int
 	stallFor    time.Duration
+	// talk is how the agent takes the messages of the people who follow the run. It runs while the agent counts as running.
+	talk func(context.Context, AgentRequest)
 	// fill stands for the module fill of the real runner: it runs before the agent starts, and before the engine reads the start of the tracked files.
 	fill func()
 }
@@ -168,7 +170,7 @@ func (a *fakeAgents) Run(ctx context.Context, request AgentRequest) (agent.Resul
 	return agent.Result{Outcome: agent.OutcomeExited}, a.err
 }
 
-// start does what the real runner does just before the CLI starts: the fill, then the call of Prepared.
+// start does what the real runner does just before the CLI starts: the fill, then the call of Prepared. It then lets the agent take messages.
 func (a *fakeAgents) start(ctx context.Context, request AgentRequest) {
 	if a.fill != nil {
 		a.fill()
@@ -176,6 +178,10 @@ func (a *fakeAgents) start(ctx context.Context, request AgentRequest) {
 
 	if request.Prepared != nil {
 		request.Prepared(ctx)
+	}
+
+	if a.talk != nil {
+		a.talk(ctx, request)
 	}
 }
 

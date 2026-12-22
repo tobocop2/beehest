@@ -60,9 +60,9 @@ func (Adapter) Calls(line string) agent.Seen {
 	limit, denied := refusalOf(value)
 
 	return agent.Seen{
-		Cost: costOf(value), Usage: runTokens(value), Counted: hasUsage(value), Total: hasUsage(value), Context: contextOf(value), Stop: stopOf(value), Failed: failedOf(value), Result: lineType(value) == resultType,
+		Cost: costOf(value), Usage: runTokens(value), Counted: hasUsage(value), Context: contextOf(value), Stop: stopOf(value), Failed: failedOf(value), Result: lineType(value) == resultType,
 		Shell: toolCalls(value, bashTool, bashKey, false), Skills: skillCalls(value), Succeeded: succeededIDs(value), Refused: refusedIDs(value), Denials: denialsOf(value),
-		Limit: limit, Denied: denied, Said: saidOf(value),
+		Limit: limit, Denied: denied, Said: saidOf(value), Told: toldOf(value),
 	}
 }
 
@@ -279,9 +279,9 @@ func costOf(value any) float64 {
 	return cost
 }
 
-// runTokens returns the tokens of a whole run from the usage object of a result line: input_tokens, cache_read_input_tokens and cache_creation_input_tokens
+// runTokens returns the tokens of one turn of the agent from the usage object of a result line: input_tokens, cache_read_input_tokens and cache_creation_input_tokens
 // are the input, cache_read_input_tokens is the cached part of it, and output_tokens is the output. The CLI reports no reasoning count. Any other line gives zero,
-// because the assistant lines hold the usage of one turn and the result line holds the total. A count that is no number or is below 0 reads as 0.
+// because the assistant lines hold the usage of one request and the result line holds the total of its turn. A run that takes messages has one result line for each turn, so the caller adds them. A count that is no number or is below 0 reads as 0.
 func runTokens(value any) agent.Tokens {
 	if lineType(value) != resultType {
 		return agent.Tokens{}

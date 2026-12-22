@@ -62,11 +62,11 @@ func TestSessionTap_AnOutputWithNoTokenCountGivesARecordWithNoCountsAtAll(t *tes
 	assert.JSONEq(t, `{}`, got)
 }
 
-func TestSessionTap_TwoResultLinesGiveTheCountsAndTheCostOfTheLastOne(t *testing.T) {
+func TestSessionTap_TwoResultLinesGiveTheSumOfTheirCountsAndTheCostOfTheLastOne(t *testing.T) {
 	t.Parallel()
 
-	first := `{"type":"result","total_cost_usd":0.01,"usage":{"input_tokens":100,"cache_read_input_tokens":50,"output_tokens":10}}`
-	last := `{"type":"result","total_cost_usd":0.03,"usage":{"input_tokens":300,"cache_read_input_tokens":150,"output_tokens":30}}`
+	first := `{"type":"result","total_cost_usd":0.00021698,"usage":{"input_tokens":2,"cache_read_input_tokens":21478,"output_tokens":4}}`
+	last := `{"type":"result","total_cost_usd":0.00051805,"usage":{"input_tokens":2,"cache_read_input_tokens":21477,"cache_creation_input_tokens":183,"output_tokens":99}}`
 
 	tap := newSessionTap(claude.New(nil), agent.Prices{}, nil)
 	_, err := tap.Write([]byte(first + "\n" + last + "\n"))
@@ -74,7 +74,7 @@ func TestSessionTap_TwoResultLinesGiveTheCountsAndTheCostOfTheLastOne(t *testing
 
 	spend := tap.spent("m", 0)
 
-	assert.InDelta(t, 0.03, spend.Cost, 1e-9, "the cost is the total of the last result line")
-	assert.Equal(t, agent.Tokens{Input: 450, CachedInput: 150, Output: 30}, spend.Tokens, "the counts are the total of the last result line, not the sum of both")
+	assert.InDelta(t, 0.00051805, spend.Cost, 1e-12, "the cost is the total of the last result line")
+	assert.Equal(t, agent.Tokens{Input: 43142, CachedInput: 42955, Output: 103}, spend.Tokens, "each result line of Claude Code 2.1.354 counts its own turn")
 	assert.True(t, spend.Counted)
 }

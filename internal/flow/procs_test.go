@@ -755,8 +755,8 @@ func TestRunAgent_EachRequestGetsAScopeNameOfItsOwn(t *testing.T) {
 	engine := newProcEngine(t, nil)
 	engine.scoped = true
 
-	first := engine.agentRequest(t.Context(), &attempt{}, PhaseInput{}, "", nil, nil, nil)
-	second := engine.agentRequest(t.Context(), &attempt{}, PhaseInput{}, "", nil, nil, nil)
+	first := engine.agentRequest(t.Context(), &attempt{}, PhaseInput{}, "", nil)
+	second := engine.agentRequest(t.Context(), &attempt{}, PhaseInput{}, "", nil)
 
 	assert.NotEmpty(t, first.Scope)
 	assert.NotEqual(t, first.Scope, second.Scope)
@@ -793,7 +793,7 @@ func TestNewEngine_AnAgentRequestHasAScopeOnlyWhenTheOptionIsOn(t *testing.T) {
 		harness.opts.ReapLeftovers = on
 		engine := idleEngine(t, harness)
 
-		request := engine.agentRequest(t.Context(), &attempt{}, PhaseInput{}, "", nil, nil, nil)
+		request := engine.agentRequest(t.Context(), &attempt{}, PhaseInput{}, "", nil)
 
 		if on {
 			assert.True(t, strings.HasPrefix(request.Scope, "beehest-"), "%s: the request names a scope: %q", name, request.Scope)
