@@ -3,6 +3,7 @@ package flow
 import (
 	"fmt"
 	"regexp"
+	"slices"
 
 	"go.starlark.net/starlark"
 
@@ -42,11 +43,11 @@ func readForbidden(v starlark.Value) (textRules, error) {
 // postedText is one piece of text that a step posts, with the name of its argument.
 type postedText struct{ name, text string }
 
-// refuse returns an error, before the post, for the first piece of text that a pattern matches. The error names the pattern and the argument, never the text.
+// refuse returns an error, before the post, for the first piece of text that a pattern matches. The error names the argument and the position of the pattern, never the pattern or the text, because a pattern can be a private name.
 func (f textRules) refuse(posted ...postedText) error {
 	for _, one := range posted {
 		if rule, found := merge.ForbiddenBy(f, one.text); found {
-			return fmt.Errorf("%s: a line of the %s matches the forbidden pattern %q. Remove that text and post again", forbidKeyword, one.name, rule.String())
+			return fmt.Errorf("%s: a line of the %s matches the forbidden pattern %d of the list, counted from 1. Remove that text and post again", forbidKeyword, one.name, slices.Index(f, rule)+1)
 		}
 	}
 

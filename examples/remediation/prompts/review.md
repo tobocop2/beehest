@@ -92,6 +92,7 @@ never "10 of 10". A run with 0 tests is not a pass.
 Name the head that each arm ran on, and run each arm again at each new head. Change one site at a time.
 **A reproducer goes into a public text only after it ran at the commit that the text names.** Quote its output, and show a control row that changes.
 **A public text holds no text of a private document.**
+**No public name or text carries a private name.** A branch, a commit, a pull request, a comment, an issue, a test and a file name hold no name of a customer, of a private round or of a private data set.
 **Start the text of each finding with `measured` or `by reading`.** `measured` means that you ran it at this head.
 **The product stays general.** A hunk that holds a value, a word list or a rule for one domain is a blocking finding,
 unless the key `domain_ruling` or the key `owner_answers` of the data file {{ .data_file }} holds an answer of the owner that allows it.
@@ -175,6 +176,7 @@ silently discards other uncommitted edits.
 **A finding that survives the review is filed before the merge.** Name each surviving finding in the report so that an issue is filed for it. A finding that only lives in the review thread is lost when the pull request merges.
 **Known base reds are in one file.** The known base reds are the list `base_reds` in the data file {{ .data_file }}, which the engine wrote for this step. Read it with the shell (`cat` or `jq`). A red that the list holds is not a finding of this change: re-derive it at the tip, and cite its entry in the list. If the data file is missing or cannot be read, stop and refuse: say so, and do not guess the base reds.
 **A base-red entry names the command that CI runs, not the test target.** The same target under another runner is another measurement. Follow the CI task to its command before you accept or record a red.
+**A step that stops at its first failure hides the reds after it.** Name in the report the parts that did not run, and do not call them green.
 **The exclusion list of a guard is a decision that expires.** State what a guard covers, not only that it passed. When the defect recurs inside an exclusion, justify the exclusion again before you add a case.
 
 ## Skills

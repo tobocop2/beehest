@@ -58,6 +58,7 @@ the data file {{ .data_file }}, finish the step you are in, write the handoff an
 ## Evidence rules that are not optional
 
 **A public text holds no text of a private document.**
+**No public name or text carries a private name.** A branch, a commit, a pull request, a comment, an issue, a test and a file name hold no name of a customer, of a private round or of a private data set.
 **The product stays general.** For a change of behavior, name two unrelated domains that the change serves, with one acceptance row for each.
 If you cannot, say at the top of the plan that the implement lane writes the output `hold`. The key `domain_ruling` of the data
 file {{ .data_file }}, when it is there, is the ruling of the owner on this point: follow it.

@@ -21,6 +21,7 @@ Choose one value. These three words judge a whole mechanism.
 - `delete`: nothing needs the mechanism. The loop ends and a person decides.
 
 **A public text holds no text of a private document.**
+**No public name or text carries a private name.** A branch, a commit, a pull request, a comment, an issue, a test and a file name hold no name of a customer, of a private round or of a private data set.
 **The product stays general.** Name two unrelated domains that the mechanism serves, with one acceptance row for each. When you cannot, say so in the reason.
 
 ## The item

@@ -226,7 +226,7 @@ The version of gitleaks is `GITLEAKS_VERSION` in the `Makefile`. `make setup` an
 
 ### The name scan
 
-The engine has no step for private names. A project that must keep names out of a public repository (the names of storage buckets, of clients, of datasets) adds one step that calls `scripts/name-scan.sh <list>`, for example `"name-scan": {"command": "sh scripts/name-scan.sh /home/jobs/private/names.txt", "timeout": "5m"}`. The step holds no name. The list is a text file on the build host, outside every clone, and the project file holds only its path. The step refuses a list that lies inside the work tree.
+The engine has no step for private names. The remediation example keeps them out of issues, comments, commit messages and pull requests with `vars.private_names` (see [workflow-files.md](workflow-files.md)); this step reads the diff. A project that must keep names out of a public repository (the names of storage buckets, of clients, of datasets) adds one step that calls `scripts/name-scan.sh <list>`, for example `"name-scan": {"command": "sh scripts/name-scan.sh /home/jobs/private/names.txt", "timeout": "5m"}`. The step holds no name. The list is a text file on the build host, outside every clone, and the project file holds only its path. The step refuses a list that lies inside the work tree.
 
 The list has one name on each line. Blank lines and lines that start with `#` are skipped, and a CR at a line end is removed. A name is text, not a pattern. The step refuses a name of fewer than 4 bytes, because it matches almost every diff, and names the line of the list, never its text.
 

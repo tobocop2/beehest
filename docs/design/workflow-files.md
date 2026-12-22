@@ -598,7 +598,7 @@ The four steps that post public text (`item_create`, `item_comment`, `pr_comment
 
 - The call tests each line of the text it posts with the matcher of the merge: the title and the body of `item_create` and `pr_open`, and the text of a comment. A line that matches refuses the step before the post.
 - The match is per line, as in `merge`, so a pattern such as `^$` matches any blank line.
-- The refusal names the pattern and the argument, never the text. The pattern lands in the run error and in local logs, so a pattern must not be a secret.
+- The refusal names the argument and the position of the pattern in the list, counted from 1. It holds neither the pattern nor the text, because a pattern can be a private name.
 - Each call sets its own patterns, so core holds no word list. A call that leaves `forbid_text` out posts without a scan.
 - `beehest check workflow` refuses a `forbid_text` literal that is not a list of RE2 strings, on these four steps and on `merge`.
 - The setting changes no recorded output, so the version of the step records stays the same.
@@ -1391,6 +1391,23 @@ The workflow names no skill. The project names it.
 - A sweep on a runner with no skill-load line does not start. The message names the runner.
 - The example refuses at the start of the lane, before the plan agent, when the runner that vars.round.steps.implement names has no skill-load line. It reads the fact `runners.<name>.loads_skills`. A step on the pool, with no runner name, is refused at the sweep step, because the pool picks the runner at run time. The dry run with `--project` reads the runners of the config and refuses the same way. `beehest check workflow` without `--dry-run` runs no facts step, so it cannot check a runner. Neither can resolve a runner that the pool picks at run time.
 
+#### Private names in the public text of `examples/remediation/`
+
+The project file can set `vars.private_names`: a list of names that no public text may hold, such as the name of a customer. The default is no name.
+
+- Each name is text, not a pattern, and its case does not count. A name has 4 characters or more, not counting a space, `-`, `_`, `.` and `/`. It has no space at its ends, no backslash and no line break.
+- A text matches a name only as you write it. If people also write `Acme Bank` as `acme-bank`, list both.
+- The workflow adds the names to `forbid_text` of each issue, comment, review, pull request, hand-off and merge. The merge also reads the commit messages and the pull request body.
+- A commit message is public after a push. So before the push of the implement step, of each fix, of the settle step and of a resolved sync, a `messages-<step>` step reads the messages of the commits that the push adds. A message with a name stops the run, and nothing is pushed. A line break in a message counts as a space.
+- The refusal gives the commit and the position of the entry. Reword the commit in the folder of the item, which stays, and start the item again as the refusal says. A git error in this step also stops the run.
+- The step does not read the commits of the base. If you add a name to the list after a commit with that name was pushed, the next run of the item stops at that commit. The commit is public already, and the engine pushes no rewritten commit, so a person must rewrite the branch by hand.
+- The merge does not read the title of a pull request again.
+- The engine keeps the output of a `messages-<step>` step, which holds the position and the commit and no name and no message.
+- A round is refused before any step when `vars.round.base` or `vars.round.next_base` holds a name, because the branch is public after its first push. This check leaves out each space, `-`, `_`, `.` and `/`, so `Acme Bank` matches `integration/acme-bank-1`.
+- No refusal holds the name. The refusal of a branch gives the position of the entry in `vars.private_names`. The refusal of a text gives the position of the pattern in `forbid_text`, where the names follow the patterns of `ATTRIBUTION`: with five of those, the first name is pattern 6.
+- A run reads the list when it starts. A name that you add later counts from the next run.
+- The project file holds the names, so do not put that file in a public repository. The names of files and the text of a diff are the work of `scripts/name-scan.sh` (see [gate.md](gate.md)).
+
 #### The sweep step of `examples/remediation/`
 
 The engine has no cleanup builtin. The project owns the clean command and the workflow runs it as a host command.
@@ -1478,7 +1495,7 @@ A project with another mutation tool sets another command. This repository uses 
 - With no `MUTATION_TIMEOUT`, the limit is 3600 seconds when the diff changes a non-test Go file in `internal/flow` or below it, and 1200 seconds otherwise. A flow run with 4 workers took 2478 seconds for 21 mutants.
 - The file `.gremlins.yaml` at the module root sets 4 gremlins workers for `make mutation`, `make mutation-pr` and a direct run. Gremlins starts one worker for each core by default, and each worker runs a test binary that runs tests in parallel. On a 16-core host that load made the mutants of `internal/flow` time out. To change the count, edit that file.
 
-`examples/remediation/CONFORMANCE.md` has one row for each rule of the method, with its home (`core`, `file`, `skill` or `drop`) and its status (`gap`, `expressed`, `proven` or `n/a`). A row moves to `proven` when a behavior test runs it. A test in the `workflow` package fails when:
+`examples/remediation/CONFORMANCE.md` has one row for each rule of the method, with its home (`core`, `file`, `skill` or `drop`) and its status (`gap`, `expressed`, `partly`, `proven` or `n/a`). A row moves to `proven` when a behavior test runs it. A test in `examples/remediation` fails when:
 
 - an ID repeats;
 - a home or status is not one of the allowed words;
