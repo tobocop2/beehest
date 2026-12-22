@@ -29,6 +29,7 @@ name: the suffix of the name of the step in the record.
 data: a dict that the engine writes to the data file that the prompt names.
 skill: the name of a skill folder that the agent CLI loads before the first turn.
 subagents = False: true when the agent may start subagents. False takes the subagent tools of the agent CLI away.
+at: the head that a pr_fetch of this run returned. The step runs in a read-only checkout of the pull request at that commit. Any other commit is refused, and so is a step that may edit. After a pr_fetch, a call with edits = False needs at. An empty text reads the item folder.
 `
 	commandDocs = `
 run: the program and its arguments, as a list of text.
@@ -180,6 +181,7 @@ issue_edit.name: the suffix of the name of the step in the record.
 issue_state.number: the number of the issue. It is 1 or more.
 issue_state.name: the suffix of the name of the step in the record.
 base_tip.base: the name of the base branch to read.
+base_tip.members: the item ids of the pull requests that the run folds onto the tip, or an empty list when it folds none. A call with no members is refused. A member whose pull request another account wrote, that has no pull request, or whose author cannot be read is refused. A run pinned to a build host with credentials = "none" refuses none.
 base_tip.name: the suffix of the name of the step in the record.
 landing_proof.base: the base branch that the members landed on.
 landing_proof.start: the tip of the base before the landing, as a struct with commit and tree, such as the result of base_tip.
@@ -290,6 +292,7 @@ integration_pull.base: the name of the round branch.
 integration_pull.into: the name of the trunk branch that the integration pull request targets.
 integration_pull.pr: the number of the integration pull request. No value finds it, and a round item uses the number that its round recorded.
 integration_pull.title: the title text, where {count} stands for the number of item pull requests merged into the round branch. No value leaves the title as it is.
+integration_pull.failure: "raise" stops the item when the forge refuses a write. "return" gives the cause in the field error.
 integration_pull.name: the suffix of the name of the step in the record.
 pr_take.pr: the number of the pull request, above 0.
 pr_take.me: the login that takes the pull request. The take adds it as assignee.

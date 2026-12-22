@@ -39,6 +39,8 @@ type AgentRequest struct {
 	MaxContextPercent int
 	// NoEdits starts the agent so that it cannot edit files. Shell commands stay allowed.
 	NoEdits bool
+	// At is the commit that a step with NoEdits reads in its checkout, or empty for the head of the item folder.
+	At string
 	// Subagents leaves the subagent tools of the agent on. The agent of any other request starts with none.
 	Subagents bool
 	// Sandbox is the sandbox the shell of the step runs in, or nil for none.
@@ -70,6 +72,8 @@ type AgentRequest struct {
 	Talk *agent.Talk
 	// Redact is the redactor of the engine. The runner applies it to the output of the agent.
 	Redact func(string) string
+	// Paid returns the dollars that the step records of the item run hold for a session, so a run that resumes the session does not count them again. It may be nil.
+	Paid func(session string) float64
 	// Lost is set for a start that follows an earlier run that named a session: a lost start, or a run that a provider limit stopped. It is nil for any other start.
 	Lost *LostRun
 }

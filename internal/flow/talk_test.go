@@ -541,7 +541,7 @@ func TestSay_ARunWithNoAgentOfItsOwnNamesItsOpenChildrenAndStoresNothing(t *test
 			_, err := client.Say(testItem, TalkMessage{Text: "hi"})
 			if test.stored == 0 {
 				require.ErrorIs(t, err, errNoOwnAgent)
-				require.EqualError(t, err, "the text was not sent: run "+runID(testItem, 1)+" has no agent step of its own. Its agents work in the runs that it started. Send the text to one of these open runs: "+runID("21", 1))
+				require.EqualError(t, err, "the text was not sent: run "+runID(testItem, 1)+" has started no agent step of its own. Its agents work in the runs that it started. Send the text to one of these open runs: "+runID("21", 1))
 			} else {
 				require.NoError(t, err)
 			}

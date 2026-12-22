@@ -14,7 +14,21 @@ func readPins() []docPin {
 	)
 
 	return []docPin{
+		{"builtin base_tip", "Fetch the base branch and return commit, tree and refused: the tip commit of the base on the forge, its tree, and the members that a run of an own item may not build, each with item and reason.", []string{
+			"TestBaseTip_ReturnsTheCommitAndTheTreeOfTheBase", "TestForeignCode_AForeignMemberOfABatchIsRejectedBeforeAnyGateAndTheOthersLand", "TestForeignCode_AReplayKeepsTheMembersThatTheFirstRunRefused",
+		}},
 		{"builtin base_tip", "A tip with no commit ends the step.", []string{"TestBaseTip_ATipWithNoCommitIsAFailedRead"}},
+		{"builtin pr_fetch", "The files of the item folder stay as they are.", []string{"TestFetchedHead_TheReadOnlyAgentOpensTheFilesOfThePullRequestAndTheItemFolderStays"}},
+		{"builtin pr_fetch", "An agent call with edits = False and at = head reads the files of the pull request.", []string{"TestFetchedHead_TheReadOnlyAgentOpensTheFilesOfThePullRequestAndTheItemFolderStays", "TestFetchedHead_TheAgentGetsTheHeadThatTheFetchReturned"}},
+		{"builtin pr_fetch", "A run of an own item fetches only a pull request of the owner.", []string{"TestForeignCode_ARunOfAnOwnItemFetchesOnlyAPullRequestOfTheOwner"}},
+		{"builtin pr_fetch", "A pull request of another account, or one whose author cannot be read, gives an error and is not fetched.", []string{
+			"TestForeignCode_ARunOfAnOwnItemFetchesOnlyAPullRequestOfTheOwner", "TestForeignCode_ABuildThatCannotReadTheAuthorFetchesNothing",
+		}},
+		{"keyword base_tip.members", "A call with no members is refused.", []string{"TestBaseTip_ACallThatDoesNotNameItsMembersIsRefusedBeforeAnyRead"}},
+		{"keyword base_tip.members", "A member whose pull request another account wrote, that has no pull request, or whose author cannot be read is refused.", []string{
+			"TestForeignCode_AForeignMemberOfABatchIsRejectedBeforeAnyGateAndTheOthersLand",
+		}},
+		{"keyword base_tip.members", `A run pinned to a build host with credentials = "none" refuses none.`, []string{"TestBaseTip_APinnedRunRefusesNoMember"}},
 		{"builtin hand_off", "Only merged, rejected, deferred, note and moved hold data.", []string{
 			"TestHandOff_AHandOffThatNoGuardStopsHoldsOnlyTheMergedItem", "TestHandOff_AGuardThatDefersPutsTheMemberIntoDeferred", "TestHandOff_TheNotesOfTheGuardsReachTheNoticeAndTheResult",
 		}},
@@ -58,6 +72,7 @@ func readPins() []docPin {
 		{"builtin pr_take", "Return code, lines and pr, and a refusal ends the item.", []string{
 			"TestPRTakeStep_TheStepPicksTheModeAndTheHoursBecomeDurations", "TestPRTakeStep_TheResultHoldsTheLinesAndThePullRequestOfTheCall", "TestPRTakeStep_ARefusalOfTheTakeEndsTheItemWithItsLines",
 		}},
+		{"keyword integration_pull.failure", `"raise" stops the item when the forge refuses a write.`, []string{"TestRoundIntegration_AFailedForgeCallInARoundItemStopsTheItemAndRecordsNoPullRequest"}},
 		{"keyword pr_comment.failure", `"raise" ends the run when the post fails.`, []string{"TestPRWrite_ACommentThatFailsWithTheDefaultFailureEndsTheRun"}},
 		{"keyword pr_review.failure", `"raise" ends the run when the post fails.`, []string{"TestPRReview_ARefusedReviewWithTheDefaultFailureEndsTheRun"}},
 		{"keyword pr_thread_resolve.failure", `"raise" ends the run when the resolve fails.`, []string{"TestPRThreadResolve_AFailedResolveStopsTheStep"}},
@@ -95,6 +110,10 @@ func readPins() []docPin {
 		{"keyword item_create.shared", "true uses the key as it is, so every run of this engine that gives the same key gets the same item.", []string{"TestItemWrite_ASharedKeyIsTheKeyOfTheCallInEveryRun"}},
 		{"keyword item_list.label", "the label that an item must carry.", []string{"TestItemList_ReturnsTheItemsOfTheLabelAsOneRecordedStep"}},
 		{"keyword agent.pin", "The step starts only when the head of the work tree equals it.", []string{"TestAgentStep_APinThatIsNotTheFolderHeadIsRefusedWithBothCommits"}},
+		{"keyword agent.at", "The step runs in a read-only checkout of the pull request at that commit.", []string{"TestFetchedHead_TheReadOnlyAgentOpensTheFilesOfThePullRequestAndTheItemFolderStays"}},
+		{"keyword agent.at", "Any other commit is refused, and so is a step that may edit.", []string{"TestFetchedHead_AnyOtherCommitOrAStepThatMayEditIsRefusedBeforeTheAgent"}},
+		{"keyword agent.at", "After a pr_fetch, a call with edits = False needs at.", []string{"TestFetchedHead_AReadOnlyCallAfterAFetchThatDoesNotSayWhatItReadsIsRefused", "TestFetchedHead_TheDryRunRefusesAReadOnlyCallThatDoesNotSayWhatItReads"}},
+		{"keyword agent.at", "An empty text reads the item folder.", []string{"TestFetchedHead_TheAgentGetsTheHeadThatTheFetchReturned"}},
 		{"keyword agent.edits", "False makes the step read-only.", []string{
 			"TestAgentStep_EditsFalseGoesToTheAgentRequestAndTheDefaultAllowsEdits", "TestRunner_AStepWithNoEditsStartsWithTheNoEditArgumentsAndLaunch", "TestAgentStep_AReadOnlyCallThatChangedATrackedFileHasAViolation",
 		}},

@@ -7,9 +7,11 @@ GO_TEST_P ?=
 # GO_TEST_DRIVER_PKGS are the fast packages that use the driver directly. The second run in "test" runs them with the pointer checks
 # on for the driver, so a driver upgrade is still checked for pointer misuse on every gate.
 GO_TEST_DRIVER_PKGS := ./internal/store/local
-# "test" starts one go test run for each flow shard and one for the other packages, all at the same time. The CPU work of the runs adds up
+# "test" starts one go test run for each flow shard and one for the other packages, all at the same time. With CMD_SHARD_COUNT above 1,
+# cmd/beehest is not one of the other packages: it runs in that number of parts, one go test run each. The CPU work of the runs adds up
 # to more than one 4-core CI runner can do in the CI job limit, so CI runs "make test" in several jobs, and GO_TEST_SLICE=<job>/<jobs> picks
 # the runs of one job: job 1 runs the other packages, and jobs 2 and up share the flow shards (shard S goes to job 2 + (S - 1) mod (jobs - 1)).
+# With C parts of cmd/beehest, each of the jobs 1 to C runs the part of its number, and jobs C + 1 and up share the flow shards.
 # The default 1/1 runs everything. Each flow run gets GO_TEST_PROCS cores as GOMAXPROCS, which also sets the -p and -parallel defaults, so
 # the runs of one job share the cores of the host. The run of the other packages gets the cores that the flow runs leave (at least two).
 GO_CORES := $(shell nproc 2>/dev/null || sysctl -n hw.ncpu)
@@ -35,25 +37,38 @@ FLOW_PKG := ./internal/flow
 FLOW_LIST := test-flow-list.log
 FLOW_SHARD_FILE := test-flow-shards.log
 FLOW_TIMES := scripts/flow-test-times.txt
-FLOW_SHARD_COUNT := 15
+# The number of flow shards of a local run, which starts all of them at once. .github/workflows/ci.yaml sets a larger number for CI.
+FLOW_SHARD_COUNT ?= 15
 # test-times-new gives each go test run a -run list of at most this many bytes, so that no argument reaches the limit of one argument (131072 bytes on Linux).
 FLOW_RUN_BYTES := 50000
 FLOW_SHARDS := $(shell seq 1 $(FLOW_SHARD_COUNT))
-FLOW_PROFILES := $(subst $(space),,coverage.out$(foreach s,$(FLOW_SHARDS),$(comma)coverage-flow-$(s).out))
+# A part of cmd/beehest is a set of its tests and of the scripts of its testdata/e2e, which are subtests of TestScripts. A script takes most of
+# its time in waits, so the parts need no recorded times: the units go to the parts in turn, by name. .github/workflows/ci.yaml sets the number.
+CMD_PKG := ./cmd/beehest
+CMD_SHARD_COUNT ?= 1
+CMD_LIST := test-cmd-list.log
+CMD_UNITS := test-cmd-units.log
+CMD_SHARD_FILE := test-cmd-shards.log
+CMD_SHARDS := $(if $(filter 1,$(CMD_SHARD_COUNT)),,$(shell seq 1 $(CMD_SHARD_COUNT)))
+CMD_RUN_TARGETS := $(addprefix test-run-cmd-,$(CMD_SHARDS))
+FLOW_PROFILES := $(subst $(space),,coverage.out$(foreach s,$(FLOW_SHARDS),$(comma)coverage-flow-$(s).out)$(foreach s,$(CMD_SHARDS),$(comma)coverage-cmd-$(s).out))
 GO_TEST_SLICE ?= 1/1
 ifneq ($(shell printf '%s' '$(GO_TEST_SLICE)' | grep -Ec '^[1-9][0-9]*/[1-9][0-9]*$$'),1)
 $(error GO_TEST_SLICE must be <job>/<jobs>, such as 2/4, not "$(GO_TEST_SLICE)")
 endif
 SLICE_JOB := $(word 1,$(subst /, ,$(GO_TEST_SLICE)))
 SLICE_JOBS := $(word 2,$(subst /, ,$(GO_TEST_SLICE)))
-ifneq ($(shell [ $(SLICE_JOB) -le $(SLICE_JOBS) ] && [ $(SLICE_JOBS) -le $(FLOW_SHARD_COUNT) ] && echo ok),ok)
-$(error GO_TEST_SLICE must name a job up to the number of jobs, and at most $(FLOW_SHARD_COUNT) jobs, not "$(GO_TEST_SLICE)")
+# FIRST_JOBS is the number of jobs before the first job that runs flow shards.
+FIRST_JOBS := $(if $(CMD_SHARDS),$(CMD_SHARD_COUNT),1)
+ifneq ($(shell [ $(SLICE_JOB) -le $(SLICE_JOBS) ] && [ $$(( $(SLICE_JOBS) - $(FIRST_JOBS) + 1 )) -le $(FLOW_SHARD_COUNT) ] && { [ $(SLICE_JOBS) -eq 1 ] || [ $(SLICE_JOBS) -gt $(FIRST_JOBS) ] || [ $(FIRST_JOBS) -eq 1 ]; } && echo ok),ok)
+$(error GO_TEST_SLICE must name a job up to the number of jobs, and a number of jobs that fits $(FLOW_SHARD_COUNT) flow shards and $(CMD_SHARD_COUNT) parts of cmd/beehest, not "$(GO_TEST_SLICE)")
 endif
-RUN_SHARDS := $(if $(filter 1,$(SLICE_JOBS)),$(FLOW_SHARDS),$(if $(filter 1,$(SLICE_JOB)),,$(shell seq $$(( $(SLICE_JOB) - 1 )) $$(( $(SLICE_JOBS) - 1 )) $(FLOW_SHARD_COUNT))))
+RUN_SHARDS := $(if $(filter 1,$(SLICE_JOBS)),$(FLOW_SHARDS),$(shell [ $(SLICE_JOB) -le $(FIRST_JOBS) ] || seq $$(( $(SLICE_JOB) - $(FIRST_JOBS) )) $$(( $(SLICE_JOBS) - $(FIRST_JOBS) )) $(FLOW_SHARD_COUNT)))
 RUN_OTHER := $(if $(filter 1,$(SLICE_JOBS) $(SLICE_JOB)),yes)
-RUN_TARGETS := $(if $(RUN_OTHER),test-run-other) $(addprefix test-run-flow-,$(RUN_SHARDS))
+RUN_CMD := $(if $(filter 1,$(SLICE_JOBS)),$(CMD_SHARDS),$(filter $(SLICE_JOB),$(CMD_SHARDS)))
+RUN_TARGETS := $(if $(RUN_OTHER),test-run-other) $(addprefix test-run-cmd-,$(RUN_CMD)) $(addprefix test-run-flow-,$(RUN_SHARDS))
 FLOW_RUN_TARGETS := $(addprefix test-run-flow-,$(FLOW_SHARDS))
-GO_TEST_UNITS = $(shell echo $$(( $(words $(RUN_SHARDS)) + $(if $(RUN_OTHER),2,0) )))
+GO_TEST_UNITS = $(shell echo $$(( $(words $(RUN_SHARDS)) + 2 * $(words $(RUN_CMD)) + $(if $(RUN_OTHER),2,0) )))
 GO_TEST_PROCS ?= $(shell u=$(GO_TEST_UNITS); [ $$u -ge 1 ] || u=1; n=$$(( ($(GO_CORES) + u / 2) / u )); [ $$n -ge 1 ] || n=1; echo $$n)
 GO_TEST_PROCS_HEAVY = $(shell m=$$(( 2 * $(GO_TEST_PROCS) )); n=$$(( $(GO_CORES) - $(words $(RUN_SHARDS)) * $(GO_TEST_PROCS) )); [ $$n -ge $$m ] || n=$$m; echo $$n)
 ifneq ($(shell printf '%s' '$(GO_TEST_PROCS)' | grep -Ec '^[1-9][0-9]*$$'),1)
@@ -184,8 +199,8 @@ vuln:  ## Fail on a known vulnerability the code can reach
 	GOTELEMETRY=off govulncheck ./...
 
 test:  ## Run the Go tests with the race detector and write coverage.out, the flow profiles and the JUnit reports in reports/
-	@mkdir -p $(REPORT_DIR); rm -f $(REPORT_DIR)/junit-*.xml $(REPORT_DIR)/json-*.json $(REPORT_DIR)/json-runs.txt coverage.out coverage-flow-*.out test-*.log
-	@printf '%s\n' $(if $(RUN_OTHER),$(REPORT_DIR)/json-other.json) $(foreach s,$(RUN_SHARDS),$(REPORT_DIR)/json-flow-$(s).json) > $(REPORT_DIR)/json-runs.txt
+	@mkdir -p $(REPORT_DIR); rm -f $(REPORT_DIR)/junit-*.xml $(REPORT_DIR)/json-*.json $(REPORT_DIR)/json-runs.txt coverage.out coverage-flow-*.out coverage-cmd-*.out test-*.log
+	@printf '%s\n' $(if $(RUN_OTHER),$(REPORT_DIR)/json-other.json) $(foreach s,$(RUN_CMD),$(REPORT_DIR)/json-cmd-$(s).json) $(foreach s,$(RUN_SHARDS),$(REPORT_DIR)/json-flow-$(s).json) > $(REPORT_DIR)/json-runs.txt
 	$(if $(RUN_SHARDS),@go test $(GO_TEST_FLAGS) -list '.*' $(FLOW_PKG) | grep -E '^(Test|Example|Fuzz)' > $(FLOW_LIST); [ -s $(FLOW_LIST) ] || { echo "make test: go test listed no flow tests" >&2; $(GOTESTSUM)/junit-flow-build.xml --jsonfile $(REPORT_DIR)/json-flow-build.json -- $(GO_TEST_FLAGS) -run '^$$' $(FLOW_PKG) > test-flow-build.log 2>&1; echo "== test-flow-build.log"; cat test-flow-build.log; }; sh scripts/flow-shards.sh assign $(FLOW_LIST) $(FLOW_TIMES) $(FLOW_SHARD_COUNT) > $(FLOW_SHARD_FILE))
 	@$(MAKE) --no-print-directory -k -j $(if $(RUN_OTHER),test-run-other) $(RUN_TARGETS)
 	$(if $(RUN_SHARDS),@sh scripts/flow-shards.sh check $(FLOW_LIST) $(FLOW_TIMES))
@@ -217,8 +232,25 @@ test-times-new:  ## Run the flow tests with no recorded time and add a line for 
 # together, and each run prints its own log when it ends. The recipe of "test" has no $(MAKE) in a line that does work, so make -n runs nothing.
 .PHONY: test-run-other $(FLOW_RUN_TARGETS)
 test-run-other: liter-llm-native
-	GOMAXPROCS=$(GO_TEST_PROCS_HEAVY) $(GOTESTSUM)/junit-other.xml --jsonfile $(REPORT_DIR)/json-other.json -- $(GO_TEST_FLAGS) -covermode=atomic -coverprofile=coverage.out $$(go list ./... | grep -v '/internal/flow$$') > test-other.log 2>&1; \
+	GOMAXPROCS=$(GO_TEST_PROCS_HEAVY) $(GOTESTSUM)/junit-other.xml --jsonfile $(REPORT_DIR)/json-other.json -- $(GO_TEST_FLAGS) -covermode=atomic -coverprofile=coverage.out $$(go list ./... | grep -v '/internal/flow$$'$(if $(CMD_SHARDS), | grep -v '/cmd/beehest$$')) > test-other.log 2>&1; \
 	rc=$$?; echo "== test-other.log"; cat test-other.log; exit $$rc
+
+# The list of the units of cmd/beehest and their parts. A package that does not build lists no test: the run of no test then puts the build
+# failure in a report, and the parts find no list and fail.
+.PHONY: test-cmd-list $(CMD_RUN_TARGETS)
+test-cmd-list: liter-llm-native
+	@go test $(GO_TEST_FLAGS) -list '.*' $(CMD_PKG) | grep -E '^(Test|Example|Fuzz)' > $(CMD_LIST); [ -s $(CMD_LIST) ] || { echo "make test: go test listed no tests of cmd/beehest" >&2; $(GOTESTSUM)/junit-cmd-build.xml --jsonfile $(REPORT_DIR)/json-cmd-build.json -- $(GO_TEST_FLAGS) -run '^$$' $(CMD_PKG) > test-cmd-build.log 2>&1; echo "== test-cmd-build.log"; cat test-cmd-build.log; exit 1; }
+	sh scripts/cmd-shards.sh units $(CMD_LIST) $(CMD_PKG)/testdata/e2e > $(CMD_UNITS)
+	sh scripts/flow-shards.sh assign $(CMD_UNITS) /dev/null $(CMD_SHARD_COUNT) > $(CMD_SHARD_FILE)
+
+# A part gets the cores of GO_TEST_PROCS_HEAVY, because its scripts run in parallel up to that number. After a run that passes, "check" fails
+# the part when its report does not hold each of its tests and scripts, and "share" shows how near the part is to GO_TEST_TIMEOUT.
+$(CMD_RUN_TARGETS): test-run-cmd-%: test-cmd-list
+	pattern=$$(sh scripts/cmd-shards.sh pattern $(CMD_SHARD_FILE) $*) || exit 1; \
+	GOMAXPROCS=$(GO_TEST_PROCS_HEAVY) $(GOTESTSUM)/junit-cmd-$*.xml --jsonfile $(REPORT_DIR)/json-cmd-$*.json -- $(GO_TEST_FLAGS) -covermode=atomic -coverprofile=coverage-cmd-$*.out -run "$$pattern" $(CMD_PKG) > test-cmd-$*.log 2>&1; \
+	rc=$$?; echo "== test-cmd-$*.log"; cat test-cmd-$*.log; [ $$rc -eq 0 ] || exit $$rc; \
+	sh scripts/cmd-shards.sh check $(CMD_SHARD_FILE) $* $(REPORT_DIR)/junit-cmd-$*.xml || exit 1; \
+	sh scripts/cmd-shards.sh share $(REPORT_DIR)/junit-cmd-$*.xml $* $(GO_TEST_TIMEOUT)
 
 $(FLOW_RUN_TARGETS): test-run-flow-%:
 	[ -s $(FLOW_LIST) ] || { echo "make test: no list of the flow tests in $(FLOW_LIST)" >&2; exit 1; }; \
@@ -229,8 +261,8 @@ $(FLOW_RUN_TARGETS): test-run-flow-%:
 test-examples:  ## Run the tests of the examples folder alone (a local loop; make test runs them too)
 	go test -race -count=1 -timeout 120s ./examples/...
 
-coverage:  ## Enforce the coverage gate on coverage.out and the flow profiles (run make test first)
-	@bad=0; for s in $(FLOW_SHARDS); do [ -s coverage-flow-$$s.out ] || { echo "make coverage: coverage-flow-$$s.out is missing or empty, so shard $$s of make test did not finish (a timeout or a build failure). Run make test again." >&2; bad=1; }; done; [ $$bad -eq 0 ]
+coverage:  ## Enforce the coverage gate on coverage.out, the flow profiles and the cmd profiles (run make test first)
+	@bad=0; for s in $(FLOW_SHARDS); do [ -s coverage-flow-$$s.out ] || { echo "make coverage: coverage-flow-$$s.out is missing or empty, so shard $$s of make test did not finish (a timeout or a build failure). Run make test again." >&2; bad=1; }; done; for s in $(CMD_SHARDS); do [ -s coverage-cmd-$$s.out ] || { echo "make coverage: coverage-cmd-$$s.out is missing or empty, so part $$s of the cmd/beehest tests did not finish. Run make test again." >&2; bad=1; }; done; [ $$bad -eq 0 ]
 	go-test-coverage --config=.go-test-coverage.yml --profile=$(FLOW_PROFILES)
 
 smoke: build remedy  ## Run the built binary: --version prints and exits 0, the version command prints the same line and a build in a git checkout does not print dev, the upload-pack helper of the push answers, and the sandbox smoke gives the right verdict on generated transcripts

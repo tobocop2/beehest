@@ -21,7 +21,7 @@ class AgentResult:
     commit_body = None
 
 
-def agent(prompt: str, model: str, runner: str = None, inputs: dict = None, outputs: list = None, pin: str = None, resume: str = None, allow_paths: list = None, output_tries: int = 1, edits: bool = True, label: str = None, timeout: str = None, idle_timeout: str = None, timeout_as_stop: bool = False, max_budget_usd=None, max_context_percent: int = None, sandbox=None, name: str = None, data: dict = None, skill: str = None, subagents: bool = False) -> AgentResult:
+def agent(prompt: str, model: str, runner: str = None, inputs: dict = None, outputs: list = None, pin: str = None, resume: str = None, allow_paths: list = None, output_tries: int = 1, edits: bool = True, label: str = None, timeout: str = None, idle_timeout: str = None, timeout_as_stop: bool = False, max_budget_usd=None, max_context_percent: int = None, sandbox=None, name: str = None, data: dict = None, skill: str = None, subagents: bool = False, at: str = None) -> AgentResult:
     """Run one agent step and return its result: the outputs that the agent wrote, its session, the skills it called and the cost of the step.
 
     Args:
@@ -46,6 +46,7 @@ def agent(prompt: str, model: str, runner: str = None, inputs: dict = None, outp
         data: a dict that the engine writes to the data file that the prompt names.
         skill: the name of a skill folder that the agent CLI loads before the first turn.
         subagents: true when the agent may start subagents. False takes the subagent tools of the agent CLI away.
+        at: the head that a pr_fetch of this run returned. The step runs in a read-only checkout of the pull request at that commit. Any other commit is refused, and so is a step that may edit. After a pr_fetch, a call with edits = False needs at. An empty text reads the item folder.
     """
     pass
 
@@ -54,14 +55,16 @@ class BaseTipResult:
     """The fields of the result of base_tip."""
 
     commit = None
+    refused = None
     tree = None
 
 
-def base_tip(base: str, name: str = None) -> BaseTipResult:
-    """Fetch the base branch and return commit and tree, the tip commit of the base on the forge and its tree. A tip with no commit ends the step.
+def base_tip(base: str, members: list, name: str = None) -> BaseTipResult:
+    """Fetch the base branch and return commit, tree and refused: the tip commit of the base on the forge, its tree, and the members that a run of an own item may not build, each with item and reason. A tip with no commit ends the step.
 
     Args:
         base: the name of the base branch to read.
+        members: the item ids of the pull requests that the run folds onto the tip, or an empty list when it folds none. A call with no members is refused. A member whose pull request another account wrote, that has no pull request, or whose author cannot be read is refused. A run pinned to a build host with credentials = "none" refuses none.
         name: the suffix of the name of the step in the record.
     """
     pass
@@ -350,16 +353,18 @@ class IntegrationPullResult:
 
     number = None
     state = None
+    error = None
 
 
-def integration_pull(base: str, into: str, pr: int = None, title: str = None, name: str = None) -> IntegrationPullResult:
-    """Find or open the integration pull request of a round, and write its body from the pull requests merged into the round branch. Return number and state.
+def integration_pull(base: str, into: str, pr: int = None, title: str = None, failure: str = None, name: str = None) -> IntegrationPullResult:
+    """Find or open the integration pull request of a round, and write its body from the pull requests merged into the round branch. Return number, state and error.
 
     Args:
         base: the name of the round branch.
         into: the name of the trunk branch that the integration pull request targets.
         pr: the number of the integration pull request. No value finds it, and a round item uses the number that its round recorded.
         title: the title text, where {count} stands for the number of item pull requests merged into the round branch. No value leaves the title as it is.
+        failure: "raise" stops the item when the forge refuses a write. "return" gives the cause in the field error.
         name: the suffix of the name of the step in the record.
     """
     pass
@@ -805,7 +810,7 @@ class PrFetchResult:
 
 
 def pr_fetch(pr: int, name: str = None) -> PrFetchResult:
-    """Fetch the head of pull request pr from the remote of the project into the item folder of the run, check it out detached with the hooks off, and return head. A fork head is read from refs/pull. A pull request that the remote lacks gives an error of the step.
+    """Fetch the head of pull request pr from the remote of the project with the hooks off, and return head. The files of the item folder stay as they are. An agent call with edits = False and at = head reads the files of the pull request. A fork head is read from refs/pull. A pull request that the remote lacks gives an error of the step. A run of an own item fetches only a pull request of the owner. A pull request of another account, or one whose author cannot be read, gives an error and is not fetched.
 
     Args:
         pr: the number of the pull request whose head the call fetches. It is 1 or more.

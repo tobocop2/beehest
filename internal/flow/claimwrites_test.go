@@ -93,6 +93,7 @@ func writeAfter(t *testing.T, w stepWrite, lost bool) ([]string, error) {
 	h := newHarness(t)
 	writer := newFakeWriter()
 	h.writer = writer
+	h.preflight = newCodeReads(nil) // each pull request is of the owner, so pr_fetch may fetch it
 	loser := &claimLoser{}
 	loseWhenAsked(h, loser)
 
@@ -635,7 +636,7 @@ func handleWrites(h *harness, writer *fakeWriter, merger *fakeMerge) []handleWri
 			return w.Push(ctx, testProject, testItem, "fix-7", "aaa", "")
 		}, forgeCount(&h.forge.pushed)},
 		{"pr_fetch", func(ctx context.Context, w runWrites) error {
-			_, err := w.FetchPull(ctx, testProject, testItem, 7)
+			_, err := w.FetchPull(ctx, testProject, testItem, admittedPull{number: 7})
 
 			return err
 		}, forgeCount(&h.forge.fetched)},

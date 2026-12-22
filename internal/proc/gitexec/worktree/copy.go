@@ -101,13 +101,21 @@ const forgetLimit = 30 * time.Second
 // cannot plant a hook or an agent setting that runs later as the owner. A folder with no .git holds no hooks and is the work folder itself. The repository
 // that it returns names the work folder in WorkTree, and the git folders of the copy when there is one.
 func DisposableTree(ctx context.Context, dir, tmp string, clone Source) (gitexec.Repository, func(), error) {
+	return disposableTreeAt(ctx, dir, tmp, headRevision, clone)
+}
+
+// headRevision is the revision of the head of a work tree.
+const headRevision = "HEAD"
+
+// disposableTreeAt is DisposableTree at the revision at of the repository of dir.
+func disposableTreeAt(ctx context.Context, dir, tmp, at string, clone Source) (gitexec.Repository, func(), error) {
 	if !isRepository(dir) {
 		return gitexec.Repository{WorkTree: dir}, func() {}, nil
 	}
 
 	work := filepath.Join(tmp, "work")
 
-	if err := clone.Hold(ctx, func() error { return addCopy(ctx, clone, dir, tmp, work) }); err != nil {
+	if err := clone.Hold(ctx, func() error { return addCopy(ctx, clone, dir, tmp, work, at) }); err != nil {
 		return gitexec.Repository{}, nil, err
 	}
 
@@ -126,11 +134,11 @@ func DisposableTree(ctx context.Context, dir, tmp string, clone Source) (gitexec
 	}, nil
 }
 
-// addCopy adds the worktree work for a gate in the repository of dir. Records of copies that an earlier gate left, because it was killed, go first.
-func addCopy(ctx context.Context, clone Source, dir, tmp, work string) error {
+// addCopy adds the worktree work at the revision at in the repository of dir. Records of copies that an earlier gate left, because it was killed, go first.
+func addCopy(ctx context.Context, clone Source, dir, tmp, work, at string) error {
 	forgetCopies(ctx, clone.Git.Runner(dir, 0), filepath.Dir(tmp), clone.Paths)
 
-	if out, err := gitIn(ctx, clone.Git.Runner(dir, 0), "worktree", "add", "--detach", "--quiet", work, "HEAD"); err != nil {
+	if out, err := gitIn(ctx, clone.Git.Runner(dir, 0), "worktree", "add", "--detach", "--quiet", work, at); err != nil {
 		return fmt.Errorf("make the worktree for the gate: %w: %s", err, out)
 	}
 

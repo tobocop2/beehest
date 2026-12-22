@@ -51,7 +51,7 @@ func resultShape(t *testing.T) []string {
 var goldenShapes = map[string][]string{
 	"star30": {
 		"agent: cached_input_tokens,commit_body,commit_subject,committed,cost_estimated,cost_unknown,cost_usd,head_sha,input_tokens,output_tokens,reasoning_tokens,rewrote,session,skills,stop,text,transcript,violations",
-		"base_tip: commit,tree",
+		"base_tip: commit,refused,tree",
 		"cancel: " + workflow.CancelledField,
 		"ci_sweep: cancelled,error,rerun", //nolint:misspell // the field name that the workflows read
 		"command: attempts,error,rc,stderr,stdout",
@@ -64,7 +64,7 @@ var goldenShapes = map[string][]string{
 		"hand_off: deferred,findings,gates,host_loss,host_losses,merged,moved,note,rejected,tip,tree,unproven",
 		"host_teardown: down,reason",
 		"host_up: deferred,host,started",
-		"integration_pull: number,state",
+		"integration_pull: error,number,state",
 		"issue_assignees: assignees",
 		"issue_edit: added,changed,error,labels,milestone,number,old_milestone,removed",
 		"issue_state: error,found,state",
