@@ -163,7 +163,7 @@ func playFolder(t *testing.T, rig *agentRig, play folderPlay) (*folderLoop, Item
 		return exited
 	}
 
-	implementer := `struct(session = impl.session, head_sha = impl.head_sha, uncommitted = getattr(impl, "uncommitted", ""), violations = "` + play.violations + `")`
+	implementer := `struct(session = impl.session, head_sha = impl.head_sha, rewrote = impl.rewrote, uncommitted = getattr(impl, "uncommitted", ""), violations = "` + play.violations + `")`
 	file := writeFlow(t, strings.NewReplacer("%s", "", "(item, impl,", "(item, "+implementer+",",
 		`"head": loop.head`, `"uncommitted": getattr(loop, "uncommitted", "")`).Replace(refusalFlow))
 	for name, body := range map[string]string{"impl": "IMPL\n", "review": "REVIEW since={{ .since }}\nWrite to {{ .output_file }}\n", "fix": "FIX\n{{ .findings }}\n"} {
