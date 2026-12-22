@@ -70,6 +70,7 @@ func TestCheck_ReportsEachBuiltinCallThatBreaksItsSignature(t *testing.T) {
 		{"base_tip missing base", `base_tip(members = [], name = "t")`, "base_tip needs the `base` keyword"},
 		{"base_tip empty base", `base_tip(base = "", members = [])`, "base_tip"},
 		{"base_tip missing members", `base_tip(base = "main")`, "base_tip needs the `members` keyword. Add members = ... to the call. The members are the item ids of the pull requests that the run folds onto the tip, such as [m.item for m in members], so that the call can refuse the code of another account. Give members = [] when the run folds none."},
+		{"base_tip members None", `base_tip(base = "main", members = None)`, "members must be a list of item ids, not None. Give members = [] when the run folds no pull request"},
 		{"base_tip members of numbers", `base_tip(base = "main", members = [1])`, "members"},
 		{"base_tip unknown keyword", `base_tip(base = "main", members = [], repo = "o/r")`, "base_tip takes no argument repo"},
 		{"landing_proof missing landed", `landing_proof(base = "main", start = None, end = None)`, "landing_proof needs the `landed` keyword"},
