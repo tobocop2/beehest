@@ -36,7 +36,7 @@ stdout '\tsignoff\tsam\tsecurity\treject\t'
 stdout '\tclosed\t.*\trejected\t'
 ! stdout '\tapproved\t'
 grep -count=1 '^outcome-req-1 ann' notices.log
-exec sqlite3 state/local.db 'SELECT state FROM items WHERE id = "req-1"'
+exec sqlite3 state/local.db 'SELECT state FROM items WHERE id = ''req-1'''
 stdout '^hold$'
 
 -- body.txt --

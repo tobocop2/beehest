@@ -53,7 +53,7 @@ grep -count=1 '^escalate-req-1 rita' notices.log
 exec sh -c 'sh ops/scripts/audit.sh req-1 - $(jq -r .head home/.approval/certs/req-1.json)'
 stdout -count=1 '\textended\traj-rita\t'
 stdout '\tclosed\t.*\tapproved\t'
-exec sqlite3 state/local.db 'SELECT state FROM items WHERE id = "req-1"'
+exec sqlite3 state/local.db 'SELECT state FROM items WHERE id = ''req-1'''
 stdout '^closed$'
 
 -- ignored.json --

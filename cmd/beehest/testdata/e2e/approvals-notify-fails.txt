@@ -27,10 +27,10 @@ exec beehestreal run req-1 approvals --workflow ops/workflow.star
 stdout 'item req-1 finished'
 
 ! exists notices.log
-exec sh -c 'sh ops/scripts/audit.sh req-1 - $(sqlite3 home/.approval/ledger.db "SELECT seq || \":\" || row_hash FROM events ORDER BY seq DESC LIMIT 1")'
+exec sh -c 'sh ops/scripts/audit.sh req-1 - $(sqlite3 home/.approval/ledger.db "SELECT seq || '':'' || row_hash FROM events ORDER BY seq DESC LIMIT 1")'
 stdout '\tnotify-failed\t'
 ! stdout '\tclosed\t'
-exec sqlite3 state/local.db 'SELECT state FROM items WHERE id = "req-1"'
+exec sqlite3 state/local.db 'SELECT state FROM items WHERE id = ''req-1'''
 stdout '^hold$'
 
 -- body.txt --

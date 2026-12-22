@@ -50,7 +50,7 @@ waitstatus 'paused: The budget of 2 cents is spent'
 exec beehestreal answer bf-2 stop
 wait
 stdout 'item bf-2 finished'
-exec sqlite3 pipe/warehouse.db 'SELECT COUNT(*) FROM manifest WHERE day LIKE "2026-03-%"'
+exec sqlite3 pipe/warehouse.db 'SELECT COUNT(*) FROM manifest WHERE day LIKE ''2026-03-%'''
 stdout '^2$'
 
 -- body.txt --
