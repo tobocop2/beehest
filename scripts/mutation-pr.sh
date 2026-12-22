@@ -41,7 +41,7 @@
 # A diff whose changed non-test lines hold no operator that gremlins mutates prints "no candidate: <reason>" and
 # exits 0, with no counts line. The script reads that from a report whose mutants are all skipped, and only after it
 # proves that the report matches the diff: each file of the report exists, and the mutants that the report does not
-# skip are exactly the mutants on the changed lines of the diff, built the way gremlins builds them. An empty report,
+# skip are exactly the mutants on the changed lines of the diff. An empty report,
 # or one that does not match, fails.
 set -eu
 
@@ -221,13 +221,13 @@ if [ -n "$unknown" ]; then
 	exit 1
 fi
 
-# The changed lines of each file, one "path start count" line for each hunk, built the way gremlins builds them
-# from its own diff ("git diff --merge-base BASE", with context lines). For each hunk, the range starts at the
-# first line after the leading context lines, and it holds one line for each added line. Each header gives the
-# number of old and new lines that follow it, so the loop reads those lines as the hunk and never as a header.
+# The changed lines of each file, one "path start count" line for each hunk. gremlins v0.8.0 marks each added line of its
+# own diff by itself, so a line between two edits is not changed. With zero lines of context, each hunk holds only
+# changed lines, and its header "+start,count" is the range. A pure deletion has count 0 and adds no line. Each header
+# gives the number of old and new lines that follow it, so the loop reads those lines as the hunk and never as a header.
 # A "\ No newline" line is not counted in a header. Like the diff of gremlins, this diff finds renames and covers
 # every file. The fixed prefixes keep the "+++ b/" line when diff.noprefix or diff.mnemonicPrefix is set.
-diff=$(git diff --merge-base "$base" --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/) || { echo "mutation-pr: git diff against $base failed"; exit 1; }
+diff=$(git diff -U0 --merge-base "$base" --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/) || { echo "mutation-pr: git diff against $base failed"; exit 1; }
 ranges=$(printf '%s\n' "$diff" | {
 	file=
 	oldleft=0
@@ -237,16 +237,10 @@ ranges=$(printf '%s\n' "$diff" | {
 		case $line in ('\'*) continue ;; esac
 		if [ "$oldleft" -gt 0 ] || [ "$newleft" -gt 0 ]; then
 			case $line in
-			('+'*) newleft=$((newleft - 1)) added=$((added + 1)) seen=1 ;;
-			('-'*) oldleft=$((oldleft - 1)) seen=1 ;;
-			(*)
-				oldleft=$((oldleft - 1)) newleft=$((newleft - 1))
-				[ "$seen" -eq 1 ] || lead=$((lead + 1))
-				;;
+			('+'*) newleft=$((newleft - 1)) ;;
+			('-'*) oldleft=$((oldleft - 1)) ;;
+			(*) oldleft=$((oldleft - 1)) newleft=$((newleft - 1)) ;;
 			esac
-			if [ "$oldleft" -le 0 ] && [ "$newleft" -le 0 ] && [ -n "$file" ] && [ "$added" -gt 0 ]; then
-				printf '%s %s %s\n' "$file" $((start + lead)) "$added"
-			fi
 			continue
 		fi
 		case $line in
@@ -259,7 +253,9 @@ ranges=$(printf '%s\n' "$diff" | {
 			new=${new%% *}
 			case $old in (*,*) oldleft=${old#*,} ;; (*) oldleft=1 ;; esac
 			case $new in (*,*) newleft=${new#*,} start=${new%,*} ;; (*) newleft=1 start=$new ;; esac
-			lead=0 added=0 seen=0
+			if [ -n "$file" ] && [ "$newleft" -gt 0 ]; then
+				printf '%s %s %s\n' "$file" "$start" "$newleft"
+			fi
 			;;
 		esac
 	done

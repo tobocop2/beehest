@@ -133,9 +133,8 @@ stdout '^mutation-pr: run error a\.go:3 CONDITIONALS_BOUNDARY: the test run of t
 ! stdout '^mutation-pr: lived '
 stdout '^mutation-pr: end count=0 printed=0$'
 
-# The changed lines are the lines that gremlins reads from its own diff, which has context lines. For each hunk,
-# gremlins starts at the first line after the leading context and counts one line for each added line.
-# Edits on lines 3 and 7 of c.go form one hunk, so gremlins keeps lines 3 and 4 and skips line 7. That report matches.
+# gremlins v0.8.0 marks each added line of its diff by itself. Edits on lines 3 and 7 of c.go form one hunk with
+# an unchanged line 4 between them, so gremlins keeps lines 3 and 7 and skips line 4. That report matches.
 exec git -C repo checkout -q -b twoedits main
 cp c-twoedits.go repo/c.go
 exec git -C repo add c.go
@@ -392,7 +391,7 @@ exec dirname "$@"
 -- skippedchanged.json --
 {"files":[{"file_name":"a.go","mutations":[{"line":3,"type":"CONDITIONALS_NEGATION","status":"SKIPPED"}]},{"file_name":"b.go","mutations":[{"line":3,"type":"CONDITIONALS_NEGATION","status":"SKIPPED"}]}]}
 -- twoedits.json --
-{"files":[{"file_name":"b.go","mutations":[{"line":3,"type":"CONDITIONALS_NEGATION","status":"SKIPPED"}]},{"file_name":"c.go","mutations":[{"line":3,"type":"ARITHMETIC_BASE","status":"KILLED"},{"line":4,"type":"ARITHMETIC_BASE","status":"KILLED"},{"line":7,"type":"ARITHMETIC_BASE","status":"SKIPPED"}]}]}
+{"files":[{"file_name":"b.go","mutations":[{"line":3,"type":"CONDITIONALS_NEGATION","status":"SKIPPED"}]},{"file_name":"c.go","mutations":[{"line":3,"type":"ARITHMETIC_BASE","status":"KILLED"},{"line":4,"type":"ARITHMETIC_BASE","status":"SKIPPED"},{"line":7,"type":"ARITHMETIC_BASE","status":"KILLED"}]}]}
 -- renamed.json --
 {"files":[{"file_name":"b.go","mutations":[{"line":3,"type":"CONDITIONALS_NEGATION","status":"SKIPPED"}]},{"file_name":"d.go","mutations":[{"line":3,"type":"ARITHMETIC_BASE","status":"KILLED"},{"line":4,"type":"ARITHMETIC_BASE","status":"SKIPPED"},{"line":7,"type":"ARITHMETIC_BASE","status":"SKIPPED"}]}]}
 -- lived-errored.json --
