@@ -131,6 +131,7 @@ ROUND_KEYS = {
     "escalate_after": ("int", "the last fix round that resumes the implementer, 0 to 100"),
     "handoff_percent": ("int", "the share of the context window, in percent, at which the implement, sweep and fix steps hand the item to a fresh agent, 1 to 85. The window is the setting agents.context_window_tokens"),
     "review_family_waiver": ("string", "the reason that the review step may run on the model family of the implement, fix or fix_late step, or an empty text for no waiver"),
+    "agent_idle_minutes": ("int", "the minutes with no output after which an agent step ends and its item stops, 1 to 1440"),
     "streams": ("dict", "a dict from a stream name to {\"label\": text, ...}, for two or more streams that share the repository, or an empty dict for none"),
     "merge_stream": ("string", "the name of the one stream that lands the approved items, a key of vars.round.streams"),
 }
@@ -140,6 +141,9 @@ STREAM_KEYS = ["label", "items", "lane_cap", "fix_rounds", "requeue_minutes", "h
 
 # The most characters in a stream name.
 STREAM_NAME_MOST = 32
+
+# The default of agent_idle_minutes. A wait in one tool call writes no output, and the longest tool call of an agent in the records of a round was 26 minutes.
+AGENT_IDLE_MINUTES = 60
 
 # The keys that a round cannot go without, and the value of each other key that the file leaves out.
 ROUND_REQUIRED = ["base", "owner", "lane_cap", "fix_rounds"]
@@ -168,6 +172,7 @@ ROUND_DEFAULTS = {
     "void_asks": VOID_ASKS,
     "escalate_after": FIX_ESCALATE_AFTER,
     "handoff_percent": 80,
+    "agent_idle_minutes": AGENT_IDLE_MINUTES,
     "review_family_waiver": "",
     "streams": {},
     "merge_stream": "",
@@ -175,6 +180,9 @@ ROUND_DEFAULTS = {
 
 # The most that a limit takes.
 LIMIT_MOST = 100
+
+# The most that agent_idle_minutes takes: one day.
+AGENT_IDLE_MOST = 1440
 
 # The most that requeue_minutes takes: one day.
 REQUEUE_MOST = 1440
@@ -250,6 +258,9 @@ def _round_numbers(got, at = ""):
         if got[key] < least or got[key] > LIMIT_MOST:
             _round_refuse(at + key, "is %d. Write %s." % (got[key], ROUND_KEYS[key][1]))
 
+    if got["agent_idle_minutes"] < 1 or got["agent_idle_minutes"] > AGENT_IDLE_MOST:
+        _round_refuse(at + "agent_idle_minutes", "is %d. Write %s." % (got["agent_idle_minutes"], ROUND_KEYS["agent_idle_minutes"][1]))
+
     if got["handoff_percent"] < 1 or got["handoff_percent"] > HANDOFF_CAP:
         _round_refuse(at + "handoff_percent", "is %d. Write %s." % (got["handoff_percent"], ROUND_KEYS["handoff_percent"][1]))
 
@@ -312,6 +323,10 @@ def _review_family(steps, given, waiver, stated, at = "", against = None):
         used = True
 
     return used
+
+def _idle(round_settings):
+    """The idle_timeout of each agent step: vars.round.agent_idle_minutes as a duration text."""
+    return "%dm" % round_settings["agent_idle_minutes"]
 
 def _model(round_settings, name):
     return round_settings["steps"][name]["model"]
@@ -775,28 +790,33 @@ def only_canceled(got):
     """Says whether each failing check of a read of the CI is a canceled one."""
     return [row for row in got.checks if row.state not in ["pass", "pending", "skipping", "cancel"] and not row.engine] == []
 
-def wait_for_ci(item, pr, wait, reran = False):
+def wait_for_ci(item, pr, wait, reran = False, head = ""):
     """Reads the CI of pull request `pr` until its state is not pending, at most wait["rounds"] reads, wait["every"] apart, and returns the findings as text.
     A success gives an empty text, and a failure gives the failing checks. A state that is still pending at the last read ends the run with a REFUSE that names the pending and the missing checks.
     The state is the one that pr_checks judges. The head of a candidate is pushed before its gate runs, so the CI runs during the gate and the wait after it is short.
-    With `reran` a canceled run was just started again. The forge shows its new checks a short time later, so canceled checks alone are no failure until the last read."""
+    With `reran` a canceled run was just started again. The forge shows its new checks a short time later, so canceled checks alone are no failure until the last read.
+    With `head`, only the checks of that commit count. The forge moves the head of a pull request a short time after its branch, so a read of another head is no result."""
     for n in range(wait["rounds"]):
         got = pull_checks(name = "ci", pr = pr, require = wait["require"])
-        if got.state == "success":
+        stale = head != "" and got.head != head
+        if got.state == "success" and not stale:
             return ""
 
-        if got.state == "failure" and not (reran and n + 1 < wait["rounds"] and only_canceled(got)):
+        if got.state == "failure" and not stale and not (reran and n + 1 < wait["rounds"] and only_canceled(got)):
             return ci_failed(got)
 
         if n + 1 == wait["rounds"]:
+            if stale:
+                fail("REFUSE: pull request %d still shows the head %s after %d %s, %s apart, and not the commit %s. %s" % (pr, got.head, wait["rounds"], "read" if wait["rounds"] == 1 else "reads", wait["every"], head, restart_steps(item)))
+
             pending = [row.name for row in got.checks if row.state == "pending" and not row.engine]
             fail("REFUSE: the CI of pull request %d is still pending after %d %s, %s apart.%s%s %s" % (pr, wait["rounds"], "read" if wait["rounds"] == 1 else "reads", wait["every"], " Pending: %s." % ", ".join(pending) if pending else "", " Missing: %s." % ", ".join(got.missing) if got.missing else "", restart_steps(item)))
 
         sleep(wait["every"], name = "ci-wait")
 
-def wait_integration_ci(item, pr, wait, reran):
-    """Waits for the CI of the integration pull request `pr` as wait_for_ci does, and ends the run with a REFUSE that lists the failing checks when the CI failed."""
-    found = wait_for_ci(item, pr, wait, reran = reran)
+def wait_integration_ci(item, pr, wait, reran, head):
+    """Waits for the CI of the integration pull request `pr` at the landed commit `head` as wait_for_ci does, and ends the run with a REFUSE that lists the failing checks when the CI failed."""
+    found = wait_for_ci(item, pr, wait, reran = reran, head = head)
     if found != "":
         fail("REFUSE: the integration pull request %d has a red CI. %s\nThe batch has landed. Fix each failing check on the round branch by hand, then run the round again." % (pr, found))
 
@@ -1054,9 +1074,11 @@ def land(approved, project, round_settings, n, run):
     The branch of each pull request has the id of its item. Each item that the batch merged is recorded with record_merge.
     Returns host_losses, the count of the engine for the tree of the run (0 when the pass lands nothing), moved, which is true when an item merged or was put on hold,
     deferred, a list with the item and the reason of each deferred item, and landed, which is true when the round itself merged an item. A hand-off round never lands: the owner merges, so its landed is false. It gates the union first and marks only the members that the gate passed ready.
-    A deferred item writes nothing, so a pass that only deferred has moved false and the round waits. The message of the waiting round names it."""
+    A deferred item writes nothing, so a pass that only deferred has moved false and the round waits. The message of the waiting round names it.
+    After a batch, the step round-integration-land-<n> writes the body of the integration pull request before a check stops the run, and `integration` is its result. It is None when no batch ran.
+    tip is the commit of the base after the batch, empty when the round itself merged nothing."""
     if not round_settings["merge"]:
-        return struct(host_losses = 0, moved = False, landed = False, deferred = [], reran = False)
+        return struct(host_losses = 0, moved = False, landed = False, deferred = [], reran = False, integration = None, tip = "")
 
     base = round_settings["base"]
     prs = []
@@ -1107,7 +1129,7 @@ def land(approved, project, round_settings, n, run):
         item_status(name = "scope-hold-" + refused.item, id = refused.item, status = "hold")
 
     if len(prs) == 0:
-        return struct(host_losses = 0, moved = len(stopped) > 0 or len(held.rejected) > 0, landed = False, deferred = [], reran = False)
+        return struct(host_losses = 0, moved = len(stopped) > 0 or len(held.rejected) > 0, landed = False, deferred = [], reran = False, integration = None, tip = "")
 
     if round_settings["hand_off"]:
         # The owner merges, and no pull request is ready before the gate passed on the union of the members. The batch gates the union and splits a red one, and lands nothing: the members that it passed are the ones to mark ready.
@@ -1191,19 +1213,21 @@ def land(approved, project, round_settings, n, run):
         print("the issue check did not run: " + out.note)
 
     # A merged item named in unproven is not on the base, and not on the vehicle commit. The owner reads the lines before any issue closes.
+    stop = ""
     if len(out.unproven) > 0:
-        fail("REFUSE: the batch merged, but a member is not proven on the base. Check each one by hand:\n" + "\n".join(["item %s: %s" % (u.item, u.reason) for u in out.unproven]))
-
-    if len(out.findings) > 0:
-        fail("REFUSE: the batch landed, but the issues are not as they must be. Fix the state of each issue by hand:\n" + "\n".join(out.findings))
-
-    # The acceptance script runs on the build host against the round branch after each batch that landed something. A red script stops the run, as a finding does.
-    if round_settings["acceptance"] != "" and len(out.merged) > 0:
+        stop = "REFUSE: the batch merged, but a member is not proven on the base. Check each one by hand:\n" + "\n".join(["item %s: %s" % (u.item, u.reason) for u in out.unproven])
+    elif len(out.findings) > 0:
+        stop = "REFUSE: the batch landed, but the issues are not as they must be. Fix the state of each issue by hand:\n" + "\n".join(out.findings)
+    elif round_settings["acceptance"] != "" and len(out.merged) > 0:
+        # The acceptance script runs on the build host against the round branch after each batch that landed something. A red script stops the run, as a finding does.
         accepted = gate(name = "round-acceptance-%d" % n, run = ["sh", round_settings["acceptance"]], host = "build", timeout = ACCEPTANCE_TIMEOUT)
         if not accepted.passed:
-            fail("REFUSE: the batch landed, but the acceptance script %s failed on %s. Read its output, then fix the round branch by hand:\n%s" % (round_settings["acceptance"], base, accepted.report))
+            stop = "REFUSE: the batch landed, but the acceptance script %s failed on %s. Read its output, then fix the round branch by hand:\n%s" % (round_settings["acceptance"], base, accepted.report)
 
-    return struct(host_losses = out.host_losses, moved = len(stopped) > 0 or len(held.rejected) > 0 or len(out.merged) > 0 or len(out.rejected) > 0, landed = len(out.merged) > 0 and not round_settings["hand_off"], deferred = waiting, reran = reran)
+    # The body lists each merged member, so it is written before the run stops.
+    integration = round_integration(project, round_settings, "round-integration-land-%d" % n, stop = stop)
+
+    return struct(host_losses = out.host_losses, moved = len(stopped) > 0 or len(held.rejected) > 0 or len(out.merged) > 0 or len(out.rejected) > 0, landed = len(out.merged) > 0 and not round_settings["hand_off"], deferred = waiting, reran = reran, integration = integration, tip = "" if round_settings["hand_off"] else out.tip)
 
 def deferred_line(deferred):
     """The line that names a deferred item and its reason, in the run record and in the message of the round."""
@@ -1227,7 +1251,7 @@ def report_survival(project, round_settings, n, pr, posted):
     """Reads which lines of each merge of the round the tip of the round branch still has, and posts the rows that an earlier landing of the run did not post as one comment on the integration pull request `pr`.
     `posted` is the list of the rows that the run posted already: the call adds each row that it posts, so the comment of a landing holds the new rows only. The range is the merges that the round branch has and the trunk lacks.
     The comment shows SURVIVAL_ROWS rows at most and says how many more there are. The read is a signal and never fails the round: a failed git call or a failed post is a line in the run record."""
-    tip = base_tip(base = round_settings["base"], name = "survival-tip-%d" % n).commit
+    tip = base_tip(base = round_settings["base"], members = [], name = "survival-tip-%d" % n).commit
     found = merge_survival(name = "round-survival-%d" % n, base = "origin/" + project.base_branch, tip = tip)
     if found.error != "":
         print("the survival read did not run: " + found.error)
@@ -1258,7 +1282,8 @@ def review_foreign(item, pr, project, round_settings):
     The engine starts a foreign item only in the sandbox on a build host declared credentials = "none".
     A review agent writes the findings as the output `findings`, which the engine checks against FINDINGS_SCHEMA. The step pr_review posts one review at the head that pr_fetch returned, the head that the agent read, with a fixed sentence and the count of the findings, and never the text of the agent. The review requests changes when there is a finding."""
 
-    # The engine fetches the head of the pull request into the folder and checks it out with the hooks off, so the review agent reads it there and reaches no host.
+    # The engine fetches the head of the pull request with the hooks off. The review agent reads it in a read-only checkout at that head (at) and reaches no host.
+    # The item folder stays as it is, so a later run of the item finds no code of somebody else there.
     # A command step would run on the credential-free host of a foreign run, which holds no item folder. GitHub keeps the head under refs/pull for a fork too.
     fetched = pr_fetch(name = "take-fetch", pr = int(pr))
 
@@ -1268,8 +1293,10 @@ def review_foreign(item, pr, project, round_settings):
         model = _model(round_settings, "take_review"),
         runner = _runner(round_settings, "take_review"),
         edits = False,
+        at = fetched.head,
         label = "take review",
         outputs = {"findings": FINDINGS_SCHEMA},
+        idle_timeout = _idle(round_settings),
         sandbox = sandbox(),
         inputs = {"item": item, "pr": pr, "facts": project},
     )
@@ -1498,6 +1525,7 @@ def sync_land(item, project, round_settings, line, n, carried):
         outputs = ["verdict"],
         output_tries = 2,
         # The folder is at the head of the sync, so the review reads local commits and reaches no host.
+        idle_timeout = _idle(round_settings),
         sandbox = sandbox(),
         inputs = {"pr": line["pr"], "branch": line["branch"], "head": head, "base": round_settings["base"], "facts": project},
     )
@@ -1542,6 +1570,7 @@ def sync_trunk(item, project, round_settings, n, carried):
             prompt = "prompts/sync.md",
             model = _model(round_settings, "sync_resolve"),
             runner = _runner(round_settings, "sync_resolve"),
+            idle_timeout = _idle(round_settings),
             sandbox = sandbox(),
             inputs = {"branch": line["branch"], "source": line["source"], "base": round_settings["base"], "facts": project},
         )
@@ -1588,14 +1617,18 @@ def round_message(base, reason, seen, idle, pr, deferred):
 
     return "The round did not merge the trunk into the round branch: %s. %s%s Then run beehest round continue %s to check the trunk again." % (reason, SYNC_REASONS[reason], empty, base)
 
-def round_integration(project, round_settings, name = "round-integration"):
+def round_integration(project, round_settings, name = "round-integration", stop = ""):
     """Finds or creates the integration pull request from the round branch into the trunk, and returns its number and whether it merged. `name` is the name of the step.
     A round branch with no commit that the trunk lacks opens no pull request: the step answers the state EMPTY with number 0, and this function returns pr 0.
     The engine step integration_pull, run as the writer, uses vars.round.integration_pr when it is not 0, and returns `number` and `state`. The step makes the whole body again from the pull requests merged into the round branch, so a merge of an item or of a sync is never missing from it.
     The step writes the title from the text `title` on each run, with {count} replaced by the number of item pull requests merged into the round branch, as the table heading counts them. A sync adds none.
-    The round runs it after each landing of items (round-integration-land-<n>), after each landing of a sync (round-integration-sync-<n>) and when the round has nothing to move."""
+    The round runs it after each landing of items (round-integration-land-<n>), after each landing of a sync (round-integration-sync-<n>) and when the round has nothing to move.
+    With `stop`, the reason that the run must end with, the step returns a failed write as a value, and the run ends with `stop` and then that cause."""
     title = "Integration round %s: {count} merged pull requests" % round_settings["base"].split("/")[-1]
-    out = integration_pull(name = name, base = round_settings["base"], into = project.base_branch, pr = int(round_settings["integration_pr"]), title = title)
+    out = integration_pull(name = name, base = round_settings["base"], into = project.base_branch, pr = int(round_settings["integration_pr"]), title = title, failure = "return" if stop != "" else "raise")
+    if stop != "":
+        fail(stop + ("\nThe body of the integration pull request was not written: " + out.error if out.error != "" else ""))
+
     if out.number == 0 and out.state == "EMPTY":
         return struct(pr = 0, merged = False)
 
@@ -1655,6 +1688,7 @@ def queue_audit(item, project, round_settings, n, q):
         runner = _runner(round_settings, "queue_audit"),
         edits = False,
         label = "queue audit",
+        idle_timeout = _idle(round_settings),
         sandbox = sandbox(),
         inputs = {"item": item, "pass": n, "base": round_settings["base"], "facts": project},
         data = {"rows": q.rows, "pulls": q.pulls},
@@ -1675,6 +1709,7 @@ def claim_audit(item, round_settings, comments):
         edits = False,
         outputs = ["hold"],
         label = "claim audit",
+        idle_timeout = _idle(round_settings),
         sandbox = sandbox(),
         inputs = {"item": item},
         data = {"comments": numbered},
@@ -1694,6 +1729,7 @@ def domain_audit(item, round_settings):
         label = "domain audit",
         sandbox = sandbox(),
         inputs = {"item": item},
+        idle_timeout = _idle(round_settings),
     )
     capped(audit, "domain-audit", item)
     return audit.hold.strip()
@@ -1885,11 +1921,11 @@ def round_work(item, project, round_settings, p):
             seen = max(seen, p.seen + landing.host_losses)
             landed = landing.moved
             deferred = landing.deferred
-            integration = round_integration(project, round_settings, "round-integration-land-%d" % n)
+            integration = landing.integration or round_integration(project, round_settings, "round-integration-land-%d" % n)
 
             # With vars.ci_once set, Actions runs once on the integration pull request, so vars.ci_wait waits for it there after a landing of the round.
             if landing.landed and integration.pr > 0 and ci_once(project) and "ci_wait" in project.vars:
-                wait_integration_ci(item, integration.pr, project.vars["ci_wait"], landing.reran)
+                wait_integration_ci(item, integration.pr, project.vars["ci_wait"], landing.reran, landing.tip)
 
             # The survival read after each landing of the round itself. It is a signal on the integration pull request and never stops the round.
             if landing.landed:
@@ -2097,6 +2133,7 @@ def answered_implement(round_settings, lane_box, scope, implement, held, number)
         resume = implement.session,
         label = "implement",
         outputs = ["report", "uncaused", "hold"],
+        idle_timeout = _idle(round_settings),
         sandbox = lane_box,
         inputs = {"note": held.note, "answer": held.answer},
         **scope
@@ -2191,6 +2228,7 @@ def _lane(item, project, round_settings):
         # The plan says whether the item adds new behavior only when the round keeps a ledger: the admission check below reads it.
         outputs = ["regressions"] + (["new_behavior"] if round_settings["ledger_dir"] != "" else []),
         # The plan reads the earlier pull requests of the item from its data file, so its shell reaches no host.
+        idle_timeout = _idle(round_settings),
         sandbox = sandbox(),
         inputs = {"item": item, "facts": project, "ledger_dir": round_settings["ledger_dir"]},
         data = dict(ruled, pulls = history.pulls),
@@ -2221,6 +2259,7 @@ def _lane(item, project, round_settings):
         runner = _runner(round_settings, "implement"),
         label = "implement",
         outputs = ["report", "uncaused", "hold"],
+        idle_timeout = _idle(round_settings),
         sandbox = lane_box,
         inputs = {"item": item, "plan": plan.text, "facts": project, "base": base, "acceptance": round_settings["acceptance"], "base_result": round_settings["base_result"]},
         data = dict(lane_data, pulls = history.pulls),
@@ -2266,6 +2305,7 @@ def _lane(item, project, round_settings):
         skill = project.vars["review_skill"],
         label = "implement-sweep",
         outputs = ["report"],
+        idle_timeout = _idle(round_settings),
         sandbox = lane_box,
         **scope
     )
@@ -2338,7 +2378,7 @@ def _lane(item, project, round_settings):
     def fix_handed_off(**call):
         return handoff_agent(item = item, left = left, limit = HANDOFF_STEP_LIMIT, max_context_percent = share, **call)
 
-    loop = review_fix(item, starting, "prompts/review.md", "prompts/fix.md", base = base, follow_ups = "forbid", design_prompt = "prompts/design.md", guard = guard, allow = scope.get("allow_paths"), rounds = rounds, review_outputs = ["regressions"], fix_outputs = ["report", "uncaused", "hold"], lane_check = lane_report, lane_asks = lane_hold, lane_answers = lane_answered, fix_agent = fix_handed_off, facts = project, data = lane_data, review_check = rise_after_review, checks = checks, steps = {name: round_settings["steps"][name] for name in LOOP_STEPS}, design_after = round_settings["design_after"], void_reruns = round_settings["void_reruns"], void_asks = round_settings["void_asks"], escalate_after = round_settings["escalate_after"], push_branch = item.id)
+    loop = review_fix(item, starting, "prompts/review.md", "prompts/fix.md", base = base, follow_ups = "forbid", design_prompt = "prompts/design.md", guard = guard, allow = scope.get("allow_paths"), rounds = rounds, review_outputs = ["regressions"], fix_outputs = ["report", "uncaused", "hold"], lane_check = lane_report, lane_asks = lane_hold, lane_answers = lane_answered, fix_agent = fix_handed_off, facts = project, data = lane_data, review_check = rise_after_review, checks = checks, steps = {name: round_settings["steps"][name] for name in LOOP_STEPS}, design_after = round_settings["design_after"], void_reruns = round_settings["void_reruns"], void_asks = round_settings["void_asks"], escalate_after = round_settings["escalate_after"], idle_timeout = _idle(round_settings), push_branch = item.id)
 
     if loop.stopped:
         return item_value(item, "", False, "stopped", loop.host_losses)
@@ -2412,6 +2452,7 @@ def _lane(item, project, round_settings):
             runner = _runner(round_settings, "settle"),
             outputs = ["parked"],
             # The settle step edits the item worktree and calls no host: the engine pushes its head.
+            idle_timeout = _idle(round_settings),
             sandbox = sandbox(),
             inputs = {"ruling": ruling.answer, "facts": project},
             **scope

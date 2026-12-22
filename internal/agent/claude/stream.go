@@ -59,9 +59,10 @@ func (Adapter) Calls(line string) agent.Seen {
 
 	limit, denied := refusalOf(value)
 	usage, total := runTokens(value)
+	turn, turnPriced := turnCost(value)
 
 	return agent.Seen{
-		Cost: costOf(value), Usage: usage, Total: total, Counted: hasUsage(value), Context: contextOf(value), Stop: stopOf(value), Failed: failedOf(value), Result: lineType(value) == resultType,
+		Cost: costOf(value), Turn: turn, TurnPriced: turnPriced, Usage: usage, Total: total, Counted: hasUsage(value), Context: contextOf(value), Stop: stopOf(value), Failed: failedOf(value), Result: lineType(value) == resultType,
 		Shell: toolCalls(value, bashTool, bashKey, false), Skills: skillCalls(value), Succeeded: succeededIDs(value), Refused: refusedIDs(value), Denials: denialsOf(value),
 		Limit: limit, Denied: denied, Said: saidOf(value), Told: toldOf(value),
 	}
@@ -270,14 +271,43 @@ func costOf(value any) float64 {
 		return 0
 	}
 
-	line, _ := value.(map[string]any)           //nolint:errcheck // lineType found an object
-	cost, _ := line["total_cost_usd"].(float64) //nolint:errcheck // a missing or ill-typed cost reads as 0
-
-	if !(cost >= 0) || math.IsInf(cost, 0) { // the negated form also refuses NaN
-		return 0
-	}
+	line, _ := value.(map[string]any) //nolint:errcheck // lineType found an object
+	cost, _ := dollars(line, "total_cost_usd")
 
 	return cost
+}
+
+// turnCost returns the dollars of the turn that a result line closes: the sum of the costUSD of each model of turnModels. priced is false for any other line,
+// for a CLI that does not report the models of a turn, and for a model with no cost.
+func turnCost(value any) (cost float64, priced bool) {
+	if lineType(value) != resultType {
+		return 0, false
+	}
+
+	line, _ := value.(map[string]any) //nolint:errcheck // lineType found an object
+
+	turn := object(line, turnModels)
+	for name := range turn {
+		part, known := dollars(object(turn, name), "costUSD")
+		if !known {
+			return 0, false
+		}
+
+		cost += part
+	}
+
+	return cost, turn != nil
+}
+
+// dollars returns the cost at a key of an object. known is false, and the cost 0, for a value that is no number of 0 or more.
+func dollars(parent map[string]any, key string) (cost float64, known bool) {
+	cost, known = parent[key].(float64) // the JSON shape is untyped
+
+	if !(cost >= 0) || math.IsInf(cost, 0) { // the negated form also refuses NaN
+		return 0, false
+	}
+
+	return cost, known
 }
 
 // The two objects of a result line that hold the counts of each model, with the subagents. The first one holds the turn that the line closes. The second one holds

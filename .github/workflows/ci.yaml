@@ -20,6 +20,9 @@ permissions:
 env:
   FLOW_SHARD_COUNT: "21"
   CMD_SHARD_COUNT: "3"
+  # A flow shard runs as many tests at one time as it has procs. With one proc each, the three shards of a job left a 4-core runner idle and
+  # each shard took almost twice the time. The runs of the parts of cmd/beehest keep their four procs.
+  GO_TEST_PROCS: "2"
 
 jobs:
   check:

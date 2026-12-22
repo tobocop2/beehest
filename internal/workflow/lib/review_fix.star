@@ -287,8 +287,10 @@ def _review_args(loop, head, violations, scope, outputs, since):
         outputs = (["verdict", "mechanism", "dependency"] if loop.design_prompt != "" else ["verdict"]) + (["open"] if loop.follow_ups == "forbid" else []) + outputs + [LEDGER_REVIEW_OUTPUT],
         output_tries = 2,
         edits = False,
+        at = "",
         inputs = {"item": loop.item, "violations": violations, "facts": loop.facts, "scope": scope, "since": since, "head": head},
         data = _data_of(loop, False),
+        idle_timeout = loop.idle_timeout,
     )
 
 # The outputs that the ledger adds to a review and to a fix, and the keys of a finding in the output findings.
@@ -439,7 +441,9 @@ def _design_round(loop, pending, fixes, decided, outer, lane):
         outputs = ["decision", "reason"],
         output_tries = 2,
         edits = False,
+        at = "",
         inputs = {"item": loop.item, "mechanism": mechanism, "fixes": fixes.get(mechanism, 0), "dependency": pending.blamed, "findings": pending.findings, "facts": loop.facts},
+        idle_timeout = loop.idle_timeout,
     )
     capped(design, "design", loop.item)
 
@@ -489,6 +493,7 @@ def _scoped_fix(loop, pending, fixes, decided, outer, inner, lane):
         outputs = loop.fix_outputs + LEDGER_FIX_OUTPUTS,
         inputs = {"item": loop.item, "round": round, "findings": pending.findings, "facts": loop.facts},
         data = _data_of(loop, True),
+        idle_timeout = loop.idle_timeout,
         **loop.scope
     )
     capped(fix, "fix", loop.item)
@@ -514,7 +519,7 @@ def _scoped_fix(loop, pending, fixes, decided, outer, inner, lane):
         asks += 1
         held_violations.append(fix.violations)
         loop.calls["answer"] += 1
-        resume = dict(loop.scope, model = chosen["model"], runner = chosen["runner"], outputs = loop.fix_outputs + LEDGER_FIX_OUTPUTS, label = "fix %d/%d" % (loop.calls["fix"], loop.fix_cap))
+        resume = dict(loop.scope, idle_timeout = loop.idle_timeout, model = chosen["model"], runner = chosen["runner"], outputs = loop.fix_outputs + LEDGER_FIX_OUTPUTS, label = "fix %d/%d" % (loop.calls["fix"], loop.fix_cap))
         fix = loop.lane_answers(fix, asked, loop.calls["answer"], resume)
         capped(fix, "fix", loop.item)
         kept_history(fix, "fix", loop.item)
@@ -568,7 +573,7 @@ def _fix_until_candidate(loop, pending, fixes, decided, outer, lane):
     # The last scoped review asked for changes. Its findings go to the full checks, and its violations keep the full review from a clean approve.
     return struct(end = None, lane = lane, open = pending.findings, breach = review.violations)
 
-def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, follow_ups = "allow", design_prompt = "", guard = {}, allow = None, review_outputs = [], fix_outputs = [], lane_check = None, lane_asks = None, lane_answers = None, fix_agent = None, facts = {}, data = None, review_check = None, checks = [], design_after = DESIGN_AFTER, void_reruns = VOID_RERUNS, void_asks = VOID_ASKS, escalate_after = FIX_ESCALATE_AFTER, push_branch = ""):
+def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, follow_ups = "allow", design_prompt = "", guard = {}, allow = None, review_outputs = [], fix_outputs = [], lane_check = None, lane_asks = None, lane_answers = None, fix_agent = None, facts = {}, data = None, review_check = None, checks = [], design_after = DESIGN_AFTER, void_reruns = VOID_RERUNS, void_asks = VOID_ASKS, escalate_after = FIX_ESCALATE_AFTER, push_branch = "", idle_timeout = ""):
     """Runs the loop and returns a struct with head, stopped, exhausted, rejected, design, held, gate, review, verdict, host_losses, host_lost, lanes and ledger. docs/design/durable-loop.md describes the loop.
 
     steps is a dict from a step name to {"model": text, "runner": text}. The entries implement, review and fix are required, design is required with a design_prompt, and fix_late is optional.
@@ -583,12 +588,13 @@ def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, f
     lane_check is a function of one argument, the lane (the result of the implement or fix agent) that made the candidate head. It runs after the checks before review and before checks.
     It returns an empty text for a clean lane, or the findings as text, which send the candidate back to a fix. lanes in the result lists the fix agents of the loop, so the caller can read their outputs.
     lane_asks is a function of one argument, each fix agent right after it ran. It returns the note for the owner that the fix wrote, or an empty text. A note ends the loop with asked set, before the ledger and the push of that fix, unless lane_answers is set.
-    lane_answers is a function of four arguments: the fix agent that asked, its note, the number of the answer in the run (from 1, for unique step names) and a dict of the keywords that resume the fix agent (model, runner, outputs, label and the allow_paths scope).
+    lane_answers is a function of four arguments: the fix agent that asked, its note, the number of the answer in the run (from 1, for unique step names) and a dict of the keywords that resume the fix agent (model, runner, outputs, label, idle_timeout and the allow_paths scope).
     It holds the item, waits for the owner and returns the fix agent that it resumed with the answer. That result replaces the fix, and lane_asks reads it again: a note asks again, up to HOLD_ASKS times in one fix, and then the loop refuses. The violations of each fix that asked go in front of the violations of the resumed fix.
     fix_agent is a function that starts each fix agent in place of the agent builtin, and takes the same keywords. None starts each fix with agent. A project hands a fix off at its context cap with it.
     push_branch is the branch that the caller pushed the head of impl to. Each fix then pushes its head there, with the head before the fix as the lease. Empty pushes nothing.
     facts is the value of the facts() builtin, passed to each agent.
     data is the data keyword of each review and each fix: a dict that the engine writes to the data file that the prompt names. None gives no data file.
+    idle_timeout is the idle_timeout of each agent of the loop, a duration text. An empty text sets no limit.
     follow_ups is "allow" or "forbid". With "forbid", each review writes the output `open`, one text with a line for each open finding and an empty text for none,
     and a review with an open finding has the verdict changes unless its verdict is reject. The result field verdict holds the verdict of the last full review with that rule applied.
     Each review writes the output findings, a JSON list of objects with the text keys id, severity, path and text, and an empty id for a new finding.
@@ -637,6 +643,7 @@ def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, f
         lanes = [],
         facts = facts,
         data = data,
+        idle_timeout = idle_timeout,
         review_check = review_check,
         checks = checks,
         push_branch = push_branch,

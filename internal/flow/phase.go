@@ -53,6 +53,9 @@ type PhaseInput struct {
 	// NoEdits is true for a step with edits = False. Such a step runs on the review queue. It is left out of a recorded phase for a step that may edit, so a stored phase keeps its form.
 	NoEdits bool `json:"no_edits,omitempty"`
 
+	// At is the fetched head that a step with edits = False reads in its checkout. It is left out of a recorded phase for a step that reads the head of the item.
+	At string `json:"at,omitempty"`
+
 	// Subagents is true for a step with subagents = True. It is left out of a recorded phase for any other step, so a stored phase keeps its form and starts no subagent.
 	Subagents bool `json:"subagents,omitempty"`
 
@@ -244,8 +247,8 @@ func (e *Engine) agentRequest(ctx context.Context, holder *attempt, in PhaseInpu
 	return AgentRequest{
 		Run: in.Run, Call: in.Call, Item: in.Item, Project: in.Project, Login: in.Login, Started: e.recordGroup(ctx, holder, in), Replaced: e.dropGroup(ctx, holder, in), Scope: unit, Redact: e.redact, Lost: lost,
 		Prompt: in.Prompt, Resume: in.Resume, Model: in.Model, Timeout: in.Timeout, IdleTimeout: in.IdleTimeout,
-		MaxBudget: in.MaxBudget, MaxContextPercent: in.MaxContextPercent, NoEdits: in.NoEdits, Subagents: in.Subagents, Sandbox: in.Sandbox, Skills: in.Skills, OutputFile: in.OutputFile, Outputs: in.Outputs, Shapes: in.Shapes,
-		DataFile: data,
+		MaxBudget: in.MaxBudget, MaxContextPercent: in.MaxContextPercent, NoEdits: in.NoEdits, At: in.At, Subagents: in.Subagents, Sandbox: in.Sandbox, Skills: in.Skills, OutputFile: in.OutputFile, Outputs: in.Outputs, Shapes: in.Shapes,
+		DataFile: data, Paid: e.paid(ctx, in),
 	}
 }
 
@@ -586,8 +589,17 @@ func phaseEnd(in PhaseInput, out PhaseOutput, now time.Time) error {
 	}
 
 	if out.Outcome != agent.OutcomeExited || out.ExitCode != 0 {
-		return fmt.Errorf("the agent step of item %s ended as %s (exit %d): %s. Fix the cause, then run beehest resume %s", in.Item, out.Outcome, out.ExitCode, out.Note, in.Item)
+		return fmt.Errorf("%s of item %s ended as %s (exit %d): %s. Fix the cause, then run beehest resume %s", failedStep(in, out.Outcome), in.Item, out.Outcome, out.ExitCode, out.Note, in.Item)
 	}
 
 	return nil
+}
+
+// failedStep names the step in the error of a phase. A run that a limit ended has the name of its call too, because the limit of one step is what the owner changes.
+func failedStep(in PhaseInput, outcome agent.Outcome) string {
+	if endedByTimeout(outcome) {
+		return "the agent step " + in.Call
+	}
+
+	return "the agent step"
 }

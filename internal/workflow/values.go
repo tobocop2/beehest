@@ -61,6 +61,18 @@ func Words(name string, v starlark.Value) ([]string, error) {
 	}, fmt.Errorf("%s must be a list of strings", name))
 }
 
+// errNoTipMembers refuses a base_tip call whose members are None.
+var errNoTipMembers = errors.New("members must be a list of item ids, not None. Give members = [] when the run folds no pull request")
+
+// TipMembers reads the members of a base_tip call. None is refused, because a call that folds no pull request says so with an empty list.
+func TipMembers(v starlark.Value) ([]string, error) {
+	if v == nil || v == starlark.None {
+		return nil, errNoTipMembers
+	}
+
+	return Words("members", v)
+}
+
 // ListOfEach reads an argument that is a list and converts each member with one. None and an absent argument give an empty list.
 // A value that is not a list gives notList.
 func ListOfEach[T any](v starlark.Value, one func(starlark.Value) (T, error), notList error) ([]T, error) {

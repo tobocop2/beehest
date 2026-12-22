@@ -67,6 +67,11 @@ func (p *turningPreflight) IssueAuthor(context.Context, string, string) (model.A
 	return model.Authored{}, nil
 }
 
+// PullAuthor finds a pull request of the owner.
+func (p *turningPreflight) PullAuthor(context.Context, string, string, int) (model.Authored, error) {
+	return model.Authored{Number: 1, Association: model.AssociationOwner}, nil
+}
+
 // SameItem keys items as their text.
 func (p *turningPreflight) SameItem(_, a, b string) (bool, error) { return a == b, nil }
 

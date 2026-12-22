@@ -1,5 +1,6 @@
 # The way back after a wait timeout. The review wait ends as a failed run. A second beehest run is refused. beehest resume reopens the run, and beehest run then continues it
 # at the review with the plan and the finished sections kept: the planner does not run again.
+# The run keeps the REVIEW_TIMEOUT that it read first, so the reopened review also lasts 2s. The answer goes out before the engine opens the review again, so no step has to be faster than the 2s.
 [!exec:jq] skip
 isolate
 ! exec bd version
@@ -22,17 +23,17 @@ stderr 'REFUSE: no answer to the review of the draft within 2s'
 grep -count=1 '^plan$' calls.log
 
 # A second run of the failed item is refused.
-env REVIEW_TIMEOUT=72h
 ! exec beehestreal run warm-cost research-desk --workflow rd/workflow.star
 stderr .
 
 # The documented way back: resume reopens the failed run, then run continues it.
 exec beehestreal resume warm-cost
-exec beehestreal run warm-cost research-desk --workflow rd/workflow.star &
-waitstatus 'paused: Review the draft report of warm-cost, round 1'
+exec beehestreal status
+stdout 'paused: Review the draft report of warm-cost, round 1'
 exec beehestreal answer warm-cost approve
-wait
+exec beehestreal run warm-cost research-desk --workflow rd/workflow.star
 stdout 'item warm-cost finished'
+stderr 'step wait:review done'
 grep -count=1 '^warm-cost-' wiki.log
 grep -count=1 '^plan$' calls.log
 

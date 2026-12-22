@@ -1,30 +1,26 @@
 # OpenCode on a local model
 
-This example runs beehest on one machine with no hosted model account. Each agent step runs OpenCode, and OpenCode talks to a local model that lilbee serves from Ollama.
+This example runs beehest on one machine with no hosted model account. Each agent step runs OpenCode, and OpenCode talks to a local model that lilbee runs on its own engine. Ollama is not needed; the section "Serve the model from Ollama" shows how to use it.
 
-Model: ollama/qwen3-coder:30b
+Model: unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF/Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf
 
 The model is an example. The section "Use another model" lists what to change.
 
 ## Memory
 
-Ollama used 20 GB for the model at a context of 32768 tokens. The tests ran on a Mac with 36 GB, where the lowest free memory was 21% in the five-run task. A machine with less memory is not tested.
+The model file is 18.6 GB. On a Mac with 36 GB, the lowest free memory was 33% in the five-run task and a whole item. The memory with a large job beside the model, such as a test suite, is not measured. A machine with less memory is not tested.
 
 ## What was measured
 
-The measurements ran on a Mac with an M3 Pro and 36 GB of memory, with lilbee 0.6.90b694 and OpenCode 2.5.1.
+The measurements ran on a Mac with an M3 Pro and 36 GB of memory, with lilbee 0.6.90b694 and OpenCode 2.5.1. The model ran on the engine of lilbee, pulled into an empty model folder, with the steps below.
 
-- A task of four tool calls (read a file, edit it, run a command, write a verdict file) passed in 4 of 5 runs. In the failed run the model wrote a tool call as plain text, so no tool ran.
-- Whole items of this workflow ran with the sandbox on, on a repository with one small bug and the gate `make check`.
-- With the files of this folder, 2 of 3 items ended in a draft pull request, and beehest made each commit. In the third item, the model repeated one command in a review until the time limit of the test stopped the item.
-- **A person or a stronger model must judge the reviews of this model.** In the same 3 items, 3 of 5 reviews asked for changes to a correct commit.
-- In those items, plan took 44 to 77 seconds, implement 64 to 76 seconds, review 87 to 137 seconds and fix 87 to 92 seconds.
+- A task of four tool calls (read a file, edit it, run a command, write a verdict file) passed in 5 of 5 runs.
+- One whole item of this workflow ran with the sandbox on, on a repository with one small bug and the gate `make check`. It ended in a draft pull request, and beehest made the commit.
+- **A person or a stronger model must judge the reviews of this model.** In a review-only test with the Ollama `qwen3-coder:30b` file on the engine of lilbee, which is not the model file of the steps below, all verdicts were right on 5 correct and 5 wrong changes. In 3 whole items with the model served by Ollama, 3 of 5 reviews asked for changes to a correct commit.
+- The model file of the steps below did 2 reviews of a real change of about 170 lines, with a prompt that says "Review the last commit against the task below" and does not name the diff. In both, the model did not read the diff. It asked for changes to the correct commit. For the same commit with one planted mistake, it also asked for changes, but it did not name the mistake.
 - A review step has no tool that edits files. beehest tells the model to write the verdict file with a shell command.
-- In earlier runs, with a review step that could use the edit tool, one item read 303,000 to 322,000 input tokens in all its steps, and wrote 5,000 to 5,500.
-- With prompts that tell the model to run `git commit`, 1 of 3 items made a commit. In the others the gate refused the tree.
-- Free memory stayed at 28% or more, with a test binary running beside the model.
 
-On the test machine, Ollama served the model with a context of 32768 tokens. In traced test runs, no turn of an implement step held more than about 9,100 tokens. A step that reads many files can fill the context. The config below tells OpenCode the limit, so that it compacts the session before that. No step that large ran.
+With the model served by Ollama at a context of 32768 tokens, the tool task passed in 4 of 5 runs, and 2 of 3 whole items ended in a draft pull request. In the third item, the model repeated one command in a review until the time limit of the test stopped the item. No turn of an implement step held more than about 9,100 tokens.
 
 ## What the example holds
 
@@ -38,27 +34,39 @@ Every agent call names `runner = "local"`. OpenCode reports no usage, so the poo
 
 ## Steps
 
-1. Install Ollama, lilbee 0.6.90b694 and OpenCode. Other lilbee releases can differ in the commands and the model ids below. This example needs OpenCode 2.x (from 2.0.0 up to but not including 3.0.0), because its steps run in the sandbox. OpenCode 1.x in the sandbox cannot reach a model server on this machine: the step stops with `EPERM: Was there a typo in the url or port?`. Whole items were measured with 2.5.1.
-2. Set the context of Ollama to 32768 tokens. In the Ollama app, use the context length slider in the settings. For a server that you start yourself, run `OLLAMA_CONTEXT_LENGTH=32768 ollama serve`. Without this step, [the default of Ollama](https://docs.ollama.com/context-length) depends on the graphics memory and can be 4096 tokens, which is less than the first request of OpenCode.
-3. Pull and load the model: `ollama pull qwen3-coder:30b`, then `ollama run qwen3-coder:30b hello`. Run `ollama ps` and make sure that the `CONTEXT` column shows 32768.
-4. Start the server and leave it running: `LILBEE_CHAT_MODEL=ollama/qwen3-coder:30b lilbee serve --port 8080`. The server answers a chat request only for the configured chat model.
+1. Install lilbee 0.6.90b694 and OpenCode. Other lilbee releases can differ in the commands and the model ids below. This example needs OpenCode 2.x (from 2.0.0 up to but not including 3.0.0), because its steps run in the sandbox. OpenCode 1.x in the sandbox cannot reach a model server on this machine: the step stops with `EPERM: Was there a typo in the url or port?`. Whole items were measured with 2.5.1.
+2. Pull the model. The download is 18.6 GB:
+
+   ```sh
+   lilbee model pull unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF/Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf
+   ```
+
+3. Start the server and leave it running. `LILBEE_NUM_CTX` gives the context size, `LILBEE_GPU_MEMORY_FRACTION` makes lilbee serve one request at a time, and `LLAMA_ARG_CACHE_RAM` limits the prompt cache in memory:
+
+   ```sh
+   LILBEE_CHAT_MODEL=unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF/Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf \
+   LILBEE_NUM_CTX=65536 LILBEE_GPU_MEMORY_FRACTION=0.1 LLAMA_ARG_CACHE_RAM=1024 \
+   lilbee serve --port 8080
+   ```
+
+4. The engine runs one request slot with the whole context. After the first request, `ps -axo command | grep llama-server` must show `--parallel 1` and `--ctx-size 65536`. The server answers a chat request only for the configured chat model.
 5. Run `lilbee token`. Add this block to `~/.local/share/opencode/opencode.json`, with that token as `apiKey`. The folder `~/.local/share` is the `config_dir` of the runner, and a confined step reads no other OpenCode config:
 
    ```json
    {
      "provider": {"lilbee": {"npm": "@ai-sdk/openai-compatible", "name": "lilbee",
        "options": {"baseURL": "http://127.0.0.1:8080/v1", "apiKey": "<token>"},
-       "models": {"ollama/qwen3-coder:30b": {"name": "ollama/qwen3-coder:30b", "tool_call": true,
-         "limit": {"context": 32768, "output": 8192}}}}}
+       "models": {"unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF/Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf": {"name": "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF/Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf", "tool_call": true,
+         "limit": {"context": 65536, "output": 8192}}}}}
    }
    ```
 
-   Do not use the block of `lilbee agent-config opencode` for this model: it names the model by another id and sets no context limit.
+   Do not use the block of `lilbee agent-config opencode` for this model: it names the model by another id than the workflow.
 6. Make the config folder. Copy `config/runners.star` to `<config folder>/runners.star`, and copy `project.star` to `<config folder>/projects/<name>.star`. Set `repo` in the project. Set `BEEHEST_CONFIG` to the config folder. The pull request targets `main`. If the `base_branch` of the project is another branch, set `BASE` to it.
 7. Check the files: `beehest check workflow workflow.star`, then `beehest check config`.
 8. File an issue in the repository, then run it: `beehest run <item> <name> --workflow workflow.star`.
 
-To free the memory, stop `lilbee serve` and run `ollama stop qwen3-coder:30b`.
+To free the memory, stop `lilbee serve` and run `lilbee engine stop`.
 
 ## Use another model
 
@@ -67,10 +75,18 @@ Pick a model that can call tools, then change these places together:
 - the `MODEL` line of `workflow.star`, as `lilbee/<model id>`
 - the `price` line of `config/runners.star`, with the same value as `MODEL`; copy the file to your config folder again
 - the `Model:` line of this file
-- the `ollama pull` and `ollama run` commands of step 3, and `LILBEE_CHAT_MODEL` in step 4
-- the two model ids and the `limit` in the block of step 5; set `context` to the value that `ollama ps` shows
+- the `lilbee model pull` command of step 2, and `LILBEE_CHAT_MODEL` in step 3
+- the two model ids and the `limit` in the block of step 5; set `context` to the size that the engine uses
+
+## Serve the model from Ollama
+
+lilbee can also serve a model that Ollama runs. Set the context of Ollama to 32768 tokens: in the Ollama app use the context length slider, or run `OLLAMA_CONTEXT_LENGTH=32768 ollama serve`. Without this, [the default of Ollama](https://docs.ollama.com/context-length) can be 4096 tokens, which is less than the first request of OpenCode. Then run `ollama pull qwen3-coder:30b` and `ollama run qwen3-coder:30b hello`, and make sure that `ollama ps` shows 32768.
+
+Start the server with `LILBEE_CHAT_MODEL=ollama/qwen3-coder:30b lilbee serve --port 8080`. In the places of "Use another model", use the id `ollama/qwen3-coder:30b` and a context of 32768. To free the memory, also run `ollama stop qwen3-coder:30b`.
 
 ## Limits
+
+**Do not let a review of this model decide a merge.** Its 2 reviews of a real change with a short prompt were not usable (see "What was measured"). Read the diff yourself before you merge.
 
 The agent steps and the gate run in the sandbox. A step reaches the model server on the loopback address, so no agent call names a host in `network`. A gate that downloads modules needs `gate_network` in the project file.
 

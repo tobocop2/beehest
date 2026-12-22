@@ -1761,7 +1761,8 @@ type fakeForge struct {
 	feedbackAsked []string
 	// checks is what Checks answers; checksErr fails it. checksAsked holds each Checks call as project|item|pr.
 	checks      PullChecks
-	checksSeq   []PullChecks // the answers of the next calls, in order, before checks answers
+	checksSeq   []PullChecks  // the answers of the next calls, in order, before checks answers
+	checksHead  func() string // when set, the head of an answer that has none
 	checksErr   error
 	checksAsked []string
 	// resolved holds each ResolveThread call as project|item|pr|thread. resolveErr fails it. resolveChanged is what it answers as changed, and resolveNumber as the number.
@@ -1992,14 +1993,16 @@ func (f *fakeForge) Checks(_ context.Context, project, item string, pr int) (Pul
 
 	f.checksAsked = append(f.checksAsked, fmt.Sprintf("%s|%s|%d", project, item, pr))
 
+	answer := f.checks
 	if len(f.checksSeq) > 0 {
-		next := f.checksSeq[0]
-		f.checksSeq = f.checksSeq[1:]
-
-		return next, f.checksErr
+		answer, f.checksSeq = f.checksSeq[0], f.checksSeq[1:]
 	}
 
-	return f.checks, f.checksErr
+	if answer.Head == "" && f.checksHead != nil {
+		answer.Head = f.checksHead()
+	}
+
+	return answer, f.checksErr
 }
 
 // ResolveThread records the call as project|item|pr|thread and answers with resolveNumber and resolveChanged.

@@ -130,7 +130,7 @@ func (c *Client) checkOwnAgent(id string) error {
 		return err
 	}
 
-	return fmt.Errorf("%w: run %s has no agent step of its own. Its agents work in the runs that it started. Send the text to one of these open runs: %s", errNoOwnAgent, id, strings.Join(children, ", "))
+	return fmt.Errorf("%w: run %s has started no agent step of its own. Its agents work in the runs that it started. Send the text to one of these open runs: %s", errNoOwnAgent, id, strings.Join(children, ", "))
 }
 
 // openBelow lists the ids of the open runs that a run started. For the run of a round it lists the open runs that any pass of the round started, because a pass waits for them too.

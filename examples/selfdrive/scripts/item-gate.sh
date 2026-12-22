@@ -2,9 +2,12 @@
 # usage: sh examples/selfdrive/scripts/item-gate.sh
 # The gate of one item of beehest's own repository. It runs in the clone of the candidate head, and it judges only what the head changes:
 #   - make liter-llm-native, go vet, make format-check, make lint and the secret scan, for the whole module;
-#   - the tests of ./internal/readrules, always, so each run reports at least one test;
-#   - the tests of each package that holds a changed file. A changed .star file or a changed file in docs/ adds ./examples;
-#   - for a package of HEAVY, only the tests that the changed test files name, and the end-to-end scripts that changed;
+#   - the tests of scan-tests.tsv, always. They read the source, the documents or a golden list, so a change in one package can make a test of another red;
+#   - the tests of each package that holds a changed file. A changed .star file or a changed file in docs/ adds ./examples.
+#     A changed Go file, module file, file in examples/ or file in internal/ or cmd/ outside testdata adds ./cmd/beehest, whose end-to-end scripts run the built program.
+#     Its tests run in three parts, one after the other, because one run of all of them passes the time limit of a run on a small host;
+#   - for a package of HEAVY, only the tests that the changed test files name;
+#   - the end-to-end scripts that changed, when ./cmd/beehest does not run;
 #   - for a changed file in scripts/ or .github/workflows/, the script <name>-test.sh, and the tests and end-to-end scripts that name the file.
 # The full suite and the coverage gate run once for the batch: vars.round.union_gate of the project file.
 #
@@ -22,7 +25,9 @@ set -eu
 export LC_ALL=C
 
 # HEAVY are the packages whose whole test run takes too long for one item.
-HEAVY='internal/flow cmd/beehest'
+HEAVY='internal/flow'
+# SCANS has one line for each package: the package, a tab and the tests, as names or patterns with | between them.
+SCANS=examples/selfdrive/scripts/scan-tests.tsv
 E2E=cmd/beehest/testdata/e2e
 REPORTS=reports
 
@@ -167,6 +172,12 @@ while read -r file; do
 	case $file in
 	docs/* | *.star) packages="$packages examples" ;;
 	esac
+	case $file in
+	*.go | go.mod | go.sum | examples/*) packages="$packages cmd/beehest" ;;
+	*/testdata/*) ;;
+	# The program embeds texts, templates and library files of these folders.
+	internal/* | cmd/*) packages="$packages cmd/beehest" ;;
+	esac
 done <<EOF
 $changed
 EOF
@@ -176,12 +187,17 @@ step vet go vet ./...
 step format make format-check
 step lint make lint
 step secrets sh scripts/secret-scan.sh
-tests rules ./internal/readrules
 
 light=
+command=
 for package in $(lines $packages); do
+	if [ "$package" = cmd/beehest ]; then
+		command=' ./cmd/beehest'
+		continue
+	fi
+
 	if ! is_heavy "$package"; then
-		[ "$package" = internal/readrules ] || light="$light ./$package"
+		light="$light ./$package"
 		continue
 	fi
 
@@ -197,8 +213,29 @@ for package in $(lines $packages); do
 	fi
 done
 
+tab=$(printf '\t')
+rows=0
+# The last line counts also when no newline ends it.
+while IFS=$tab read -r package patterns <&3 || [ -n "$package" ]; do
+	[ -n "$package" ] || continue
+	rows=$((rows + 1))
+	case "$light$command " in
+	*" $package "*) ;;
+	*) tests "scan-$(printf '%s' "${package#./}" | tr / -)" -run "^($patterns)\$" "$package" ;;
+	esac
+done 3<"$SCANS"
+if [ "$rows" -eq 0 ]; then
+	echo "error the scan list $SCANS holds no row, so no scan test ran"
+	failed="$failed scan-list"
+fi
+
 if [ -n "$light" ]; then
 	tests packages $light
+fi
+
+if [ -n "$command" ]; then
+	e2e=
+	step command make -k test-run-cmd-1 test-run-cmd-2 test-run-cmd-3 CMD_SHARD_COUNT=3 GO_TEST_TIMEOUT=18m GO_TEST_PROCS_HEAVY="$(getconf _NPROCESSORS_ONLN)"
 fi
 
 if [ -n "$e2e" ]; then

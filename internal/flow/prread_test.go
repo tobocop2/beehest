@@ -55,6 +55,11 @@ func (f *readsFake) IssueAuthor(context.Context, string, string) (model.Authored
 	return model.Authored{}, nil
 }
 
+// PullAuthor finds a pull request of the owner.
+func (f *readsFake) PullAuthor(context.Context, string, string, int) (model.Authored, error) {
+	return model.Authored{Number: 1, Association: model.AssociationOwner}, nil
+}
+
 // SameItem keys items as their text.
 func (f *readsFake) SameItem(_, a, b string) (bool, error) { return a == b, nil }
 

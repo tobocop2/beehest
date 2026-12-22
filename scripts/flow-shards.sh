@@ -18,6 +18,9 @@
 #       Fail when a test of <list> has no line in <times>, whatever its time. The check reads no time of a run, so it gives the same answer
 #       at any load of the host. It compares no shard time with a plan: the go test timeout of the Makefile is the one limit on the time
 #       of a shard.
+#   flow-shards.sh share <report> <label> <timeout>
+#       Print the time of the package in the JUnit report of one run, named <label>, and its share of <timeout>, a go test duration such
+#       as 18m. Above two thirds of <timeout>, print a warning too. It never fails on the time.
 #
 # The cost of a top-level test is the larger of its own time and the sum of its direct subtests: a parent whose subtests call
 # t.Parallel reports no time of its own. All sums run in whole hundredths of a second, so every machine computes the same shards.
@@ -159,8 +162,26 @@ cmd_check() {
 	fi
 }
 
+cmd_share() {
+	readable "$1"
+	awk -v label="$2" -v limit="$3" '
+		/^[ \t]*<testsuite / && match($0, / time="[0-9.]+"/) { seconds += substr($0, RSTART + 7, RLENGTH - 8) }
+		END {
+			rest = limit
+			while (match(rest, /^[0-9]+[hms]/)) {
+				n = substr(rest, 1, RLENGTH - 1); u = substr(rest, RLENGTH, 1)
+				all += n * (u == "h" ? 3600 : u == "m" ? 60 : 1)
+				rest = substr(rest, RLENGTH + 1)
+			}
+			if (all == 0 || rest != "") { print "flow-shards: cannot read the duration " limit; exit 0 }
+			printf "flow-shards: %s ran %d s, %d%% of the %s limit\n", label, seconds, seconds * 100 / all, limit
+			if (seconds * 3 > all * 2) printf "::warning::flow-shards: %s is above two thirds of the %s limit. Divide the tests further in ci.yaml.\n", label, limit
+		}
+	' "$1"
+}
+
 usage() {
-	echo "usage: flow-shards.sh assign <list> <times> <count> | times <list> <times> <report>... | add <list> <times> <report>... | check <list> <times>" >&2
+	echo "usage: flow-shards.sh assign <list> <times> <count> | times <list> <times> <report>... | add <list> <times> <report>... | check <list> <times> | share <report> <label> <timeout>" >&2
 	exit 2
 }
 
@@ -171,5 +192,6 @@ assign) [ "$#" -eq 3 ] || usage; cmd_assign "$@" ;;
 times) [ "$#" -ge 3 ] || usage; cmd_times "$@" ;;
 add) [ "$#" -ge 3 ] || usage; cmd_add "$@" ;;
 check) [ "$#" -eq 2 ] || usage; cmd_check "$@" ;;
+share) [ "$#" -eq 3 ] || usage; cmd_share "$@" ;;
 *) usage ;;
 esac

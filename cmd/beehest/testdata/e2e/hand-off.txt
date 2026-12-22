@@ -1,5 +1,5 @@
 # hand_off marks the draft pull request ready, runs the notify command once, and watches the pull request until the owner merges it.
-# The notify command of this script is the owner: it merges the pull request of m1 when it runs. The watch then reads MERGED and the call ends.
+# The notify command of this script is the owner: it merges the pull request of m-1 when it runs. The watch then reads MERGED and the call ends.
 # The check refuses a merge call that names hand_off: only the hand_off builtin hands a pull request to the owner. It refuses a hand_off call with no own, because the guards read it.
 batchsetup
 replace config/projects/shop.star '    gate = "true",' '    gate = "true", notify = ["sh", "OWNER_SCRIPT"],'
@@ -32,4 +32,4 @@ echo "$@" >> "$folder/notice.log"
 date > "$folder/merged-1"
 -- flow/landing.star --
 def main(item):
-    merge(name = "ask", base = "main", repo = "example/shop", hand_off = True, members = [struct(item = "m1", head = "abc", closes = [])])
+    merge(name = "ask", base = "main", repo = "example/shop", hand_off = True, members = [struct(item = "m-1", head = "abc", closes = [])])

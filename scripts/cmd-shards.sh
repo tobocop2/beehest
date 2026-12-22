@@ -8,9 +8,6 @@
 #       Print the -run pattern of the units that <assignment> gives to <part>.
 #   cmd-shards.sh check <assignment> <part> <report>
 #       Fail when the JUnit report of the run of <part> does not hold each unit of <part>, or holds a test or a script of no unit of <part>.
-#   cmd-shards.sh share <report> <part> <timeout>
-#       Print the time of the package in the report and its share of <timeout>, a go test duration such as 18m. Above two thirds of
-#       <timeout>, print a warning too. It never fails on the time.
 set -eu
 export LC_ALL=C
 
@@ -75,26 +72,8 @@ cmd_check() {
 	[ -z "$differ" ] || { echo "cmd-shards: the run of part $2 and its assignment differ:" >&2; echo "$differ" >&2; exit 1; }
 }
 
-cmd_share() {
-	readable "$1"
-	awk -v part="$2" -v limit="$3" '
-		/^[ \t]*<testsuite / && match($0, / time="[0-9.]+"/) { seconds += substr($0, RSTART + 7, RLENGTH - 8) }
-		END {
-			rest = limit
-			while (match(rest, /^[0-9]+[hms]/)) {
-				n = substr(rest, 1, RLENGTH - 1); u = substr(rest, RLENGTH, 1)
-				all += n * (u == "h" ? 3600 : u == "m" ? 60 : 1)
-				rest = substr(rest, RLENGTH + 1)
-			}
-			if (all == 0 || rest != "") { print "cmd-shards: cannot read the duration " limit; exit 0 }
-			printf "cmd-shards: part %s ran %d s, %d%% of the %s limit\n", part, seconds, seconds * 100 / all, limit
-			if (seconds * 3 > all * 2) printf "::warning::cmd-shards: part %s is above two thirds of the %s limit. Raise CMD_SHARD_COUNT and the matrix in ci.yaml.\n", part, limit
-		}
-	' "$1"
-}
-
 usage() {
-	echo "usage: cmd-shards.sh units <list> <dir> | pattern <assignment> <part> | check <assignment> <part> <report> | share <report> <part> <timeout>" >&2
+	echo "usage: cmd-shards.sh units <list> <dir> | pattern <assignment> <part> | check <assignment> <part> <report>" >&2
 	exit 2
 }
 
@@ -104,6 +83,5 @@ case $cmd in
 units) [ "$#" -eq 2 ] || usage; cmd_units "$@" ;;
 pattern) [ "$#" -eq 2 ] || usage; cmd_pattern "$@" ;;
 check) [ "$#" -eq 3 ] || usage; cmd_check "$@" ;;
-share) [ "$#" -eq 3 ] || usage; cmd_share "$@" ;;
 *) usage ;;
 esac

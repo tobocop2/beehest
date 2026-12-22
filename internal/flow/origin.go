@@ -8,6 +8,7 @@ import (
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
+	"github.com/tobocop2/beehest/internal/landing"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -108,6 +109,82 @@ func (e *Engine) mayHoldForeign(ctx context.Context, in ItemInput) (string, bool
 	}
 
 	return "", true
+}
+
+// admittedPull is the number of a pull request whose code may enter the worktree of the run. Only admitPull makes one, and the fetch of a pull request
+// takes one, so no step fetches the code of a pull request with no check of its author.
+type admittedPull struct{ number int }
+
+// codeRefusal says why the code of a pull request may not enter the worktree of the run: the account that wrote it, or the cause of a failed read of it.
+type codeRefusal struct {
+	author model.Authored
+	cause  error
+}
+
+// admitPull is the one check of every step that brings the code of a pull request into a worktree: the pull request pr, or that of the item when pr is 0.
+// A run that is pinned to a build host with credentials = "none" may hold any code. Every other run can build on this machine, now or in a later run of
+// the item in the same worktree, so it takes only a pull request of the owner. A pull request that is not there and a failed read are refused.
+func (s *script) admitPull(ctx context.Context, item string, pr int) (admittedPull, *codeRefusal) {
+	if s.foreignHost != "" {
+		return admittedPull{number: pr}, nil
+	}
+
+	if s.e.deps.Preflight == nil {
+		return admittedPull{}, &codeRefusal{cause: errNoPreflight}
+	}
+
+	author, err := s.e.deps.Preflight.PullAuthor(ctx, s.in.Project, item, pr)
+	if err != nil || author.Number == 0 || author.Foreign() {
+		return admittedPull{}, &codeRefusal{author: author, cause: err}
+	}
+
+	return admittedPull{number: pr}, nil
+}
+
+// ofFetch is the error of a fetch of the pull request pr that the run refuses.
+func (r *codeRefusal) ofFetch(pr int) error {
+	const fix = `This run holds an item of the owner, so its commands can run on this machine. Review it in a run of its own item, on a build host with credentials = "none": beehest run <item>`
+
+	switch {
+	case r.cause != nil:
+		return fmt.Errorf("pull request #%d was not fetched: beehest cannot read who wrote it (%w). %s", pr, r.cause, fix)
+	case r.author.Number == 0:
+		return fmt.Errorf("pull request #%d was not fetched: beehest found no such pull request. %s", pr, fix)
+	}
+
+	return fmt.Errorf("pull request #%d was not fetched: it comes from another account (%s). %s", pr, r.author.Association, fix)
+}
+
+// ofMember is the reason that a batch refuses a member. A workflow can post it under the credential of the owner, so it holds no text of a failed read.
+func (r *codeRefusal) ofMember() string {
+	switch {
+	case r.cause != nil:
+		return "beehest cannot read who wrote its pull request. The log of the engine has the cause. Run the batch again"
+	case r.author.Number == 0:
+		return "it has no pull request, so nothing says who wrote its code"
+	}
+
+	return fmt.Sprintf("its pull request comes from another account (%s), and a batch builds only pull requests of the owner", r.author.Association)
+}
+
+// refusedMembers lists the members of a batch whose code the run may not hold, each with the reason. The cause of a failed read goes to the log.
+func (s *script) refusedMembers(ctx context.Context, members []string) []landing.Outcome {
+	refused := []landing.Outcome{}
+
+	for _, member := range members {
+		_, refusal := s.admitPull(ctx, member, 0)
+		if refusal == nil {
+			continue
+		}
+
+		if refusal.cause != nil {
+			s.e.logger.WarnContext(ctx, "cannot read who wrote the pull request of a member; the batch refuses it", "item", s.in.Item, "member", member, "error", refusal.cause)
+		}
+
+		refused = append(refused, landing.Outcome{Item: member, Reason: refusal.ofMember()})
+	}
+
+	return refused
 }
 
 // itemOf is the item that a later read with the id reads: the id, or the item of the run when the id is empty. An id that the run refuses as an item is refused.

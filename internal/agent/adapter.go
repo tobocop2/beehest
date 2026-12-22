@@ -233,6 +233,8 @@ type Denial struct {
 // Stop is the cap that the CLI reports on its result line: StopTurns, StopBudget, or empty when the line reports no cap.
 // Failed is the error subtype of a result line that reports an error and no cap, or empty when the line reports none.
 // Cost is the total cost in dollars that the CLI reports on its result line, or 0 when the line reports none.
+// Turn is the part of Cost that the turn which the line closes cost, and TurnPriced is true when the line reports it, even when it is 0. The Cost of a CLI that
+// resumes a session can hold the earlier runs of the session too. A caller takes the recorded cost of those runs away only when each line with a Cost has TurnPriced true.
 // Spent is the dollars that the line reports for the part of the run that it closes, or 0 when it reports none; the runner adds the Spent of all lines
 // (Result.Streamed), and it is the only reader of Spent. A value that is not above 0 adds nothing. A line past the length limit of the runner is dropped
 // before any reader sees it, so its dollars are lost.
@@ -253,27 +255,29 @@ type Denial struct {
 // Said is the message texts and the tool calls of an assistant line, for the stream that a reader follows. A tool call reads "<tool>: <target>".
 // Told lists the ids of the messages from the standard input (Input) that the line says are in the session.
 type Seen struct {
-	Cost      float64
-	Spent     float64
-	Usage     Tokens
-	Counted   bool
-	Total     bool
-	Thread    bool
-	Context   int64
-	Stop      Stop
-	Failed    string
-	Shell     []Call
-	Skills    []Call
-	Succeeded []string
-	Refused   []string
-	Denials   []Denial
-	Result    bool
-	Invalid   bool
-	Priced    bool
-	Limit     *Limit
-	Denied    string
-	Said      []Said
-	Told      []string
+	Cost       float64
+	Turn       float64
+	TurnPriced bool
+	Spent      float64
+	Usage      Tokens
+	Counted    bool
+	Total      bool
+	Thread     bool
+	Context    int64
+	Stop       Stop
+	Failed     string
+	Shell      []Call
+	Skills     []Call
+	Succeeded  []string
+	Refused    []string
+	Denials    []Denial
+	Result     bool
+	Invalid    bool
+	Priced     bool
+	Limit      *Limit
+	Denied     string
+	Said       []Said
+	Told       []string
 }
 
 // Said is one thing the agent said on an output line: the text of a message, or a tool call with its target. A line lists them in the order of the message.

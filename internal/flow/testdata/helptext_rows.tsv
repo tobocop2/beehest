@@ -1,5 +1,5 @@
 builtin agent	98470bb2496e8bcd
-builtin base_tip	923930d511bfafb7
+builtin base_tip	600104516c55a59e
 builtin cancel	149873a53d71ef8c
 builtin ci_sweep	8e9788a192950d1e
 builtin closing_references	cb4d2374f5c5fc13
@@ -14,7 +14,7 @@ builtin gather	ab9e86225ceaeb4d
 builtin hand_off	f4dd711436f492a8
 builtin host_teardown	1fa1d91c5f1f4aa0
 builtin host_up	a466260c5a11530f
-builtin integration_pull	acc15ce1d6f010d3
+builtin integration_pull	cca34682c03d432c
 builtin issue_assignees	21f4971f4d0a5b38
 builtin issue_edit	f158879af9df3faf
 builtin issue_state	5a18a3cfa7e6a0dd
@@ -38,7 +38,7 @@ builtin pr_closing	b5b26043e8f8cccb
 builtin pr_comment	01cb29859f324c66
 builtin pr_edit	d6034f00b664ea0e
 builtin pr_feedback	64b4a01826d0ca7e
-builtin pr_fetch	8c954b84bb9d7382
+builtin pr_fetch	7f469c2e81c5eb35
 builtin pr_history	351e9343d6e6d723
 builtin pr_list	a1effbfe08b2a24e
 builtin pr_merged	616deaa0de7a4781
@@ -68,6 +68,7 @@ builtin struct	a001144d9e89fbe8
 builtin wait	4f7f64cc38093de6
 builtin write	eed2586b05e9ec7c
 keyword agent.allow_paths	2439175c289e81ac
+keyword agent.at	4616f53e9f3b73ff
 keyword agent.data	a6b991f74a94b5e6
 keyword agent.edits	cc84088cd50f4b2d
 keyword agent.idle_timeout	152e0eac7c8893ba
@@ -89,6 +90,7 @@ keyword agent.subagents	80c3f2c624a6b6ff
 keyword agent.timeout	7e876f6e148db5d5
 keyword agent.timeout_as_stop	8b8865218cef1cc2
 keyword base_tip.base	357af17d2fd9f256
+keyword base_tip.members	929e4bedf84b0539
 keyword base_tip.name	f5bacb57f71de6ea
 keyword cancel.name	f5bacb57f71de6ea
 keyword cancel.run	f2cef24d7c2beb33
@@ -147,6 +149,7 @@ keyword host_teardown.name	f5bacb57f71de6ea
 keyword host_up.host	7a7dc45d1a0596c2
 keyword host_up.name	f5bacb57f71de6ea
 keyword integration_pull.base	7a2fecb16dd66250
+keyword integration_pull.failure	762ec58a6da63535
 keyword integration_pull.into	36221403cb687641
 keyword integration_pull.name	f5bacb57f71de6ea
 keyword integration_pull.pr	cfee47bb0e48fc4a

@@ -236,7 +236,17 @@ Every agent call returns `committed`. It is true when the commit of the item fol
 
 #### The cost of an agent call
 
-Every agent call returns `cost_usd`: the total cost in dollars that the agent CLI reports on its result line (`total_cost_usd` for `claude`).
+Every agent call returns `cost_usd`: the cost in dollars that the agent CLI reports on its result line (`total_cost_usd` for `claude`).
+
+When a Claude Code step resumes a session, that total holds the earlier runs of the session too. beehest takes away the cost that the step records of the item run hold for the session, and never counts less than the turns of the run itself (`model_usage_since_last_result`). The run cap sums the same records, so it counts each cost that is taken away.
+
+The total counts in full, or in a larger part, when a cost of the session is in no such record. A cap can then stop early and never late:
+
+- A run that the engine lost has no step record. Its cost counts in the run that resumes it. When the lost run left a cost in the ledger, the tree cap and the week cap count that cost twice.
+- A session of another item run has no record in this run.
+- A run that left a bad output file has a cost on record and no session.
+- A Claude Code that does not report the cost of each turn does not show whether its total holds the earlier runs.
+- The step records cannot be read.
 
 | Case | Result |
 |---|---|
@@ -246,7 +256,7 @@ Every agent call returns `cost_usd`: the total cost in dollars that the agent CL
 
 The three outputs `cost_usd`, `cost_estimated` and `cost_unknown` form one cost. Every place that shows, records or sums a cost carries all three: the step lines, the cost record of a failed run and the sum of the run. A sum that holds an estimate shows `(estimate)`. A sum that holds an unknown cost shows `(some cost unknown)`.
 
-Every agent call also returns `input_tokens`, `cached_input_tokens`, `output_tokens` and `reasoning_tokens`: the token counts that the agent CLI reported for the run. `input_tokens` holds the cached tokens and `output_tokens` holds the reasoning tokens. Claude Code reports the counts of one turn on its result line, with no reasoning count, so `reasoning_tokens` is 0 for it. A run has one turn for the prompt, and one more for a message that arrives as the turn ends. A usage object with none of the four counts is a shape that beehest does not know, so it gives null counts. beehest adds the counts of the result lines of a Claude Code run (`model_usage_since_last_result`), and takes the cost of the last line, because that cost covers the whole run. A Claude Code that does not report the counts of each turn reports a total (`modelUsage`), and beehest takes the last one. Codex reports the counts of the whole thread on its result line. A step that starts a new thread reports only that thread. A step that resumes a Codex thread, with the `resume` keyword or after a lost run, reports only its own run: beehest takes away the last `token_count` total that the rollout file of the thread holds when the run starts. A rollout file that is missing, or that holds no total, takes away nothing. OpenCode reports the counts of each step, and beehest adds them. A CLI that reports no counts, a dry run and a step record made before version 17 of the agent module give null for each count, which is not the same as a count of 0. A count that a record holds below 0 reads as 0.
+Every agent call also returns `input_tokens`, `cached_input_tokens`, `output_tokens` and `reasoning_tokens`: the token counts that the agent CLI reported for the run. `input_tokens` holds the cached tokens and `output_tokens` holds the reasoning tokens. Claude Code reports the counts of one turn on its result line, with no reasoning count, so `reasoning_tokens` is 0 for it. A run has one turn for the prompt, and one more for a message that arrives as the turn ends. A usage object with none of the four counts is a shape that beehest does not know, so it gives null counts. beehest adds the counts of the result lines of a Claude Code run (`model_usage_since_last_result`), and takes the cost from the last line, because that cost covers the whole run. A Claude Code that does not report the counts of each turn reports a total (`modelUsage`), and beehest takes the last one. Codex reports the counts of the whole thread on its result line. A step that starts a new thread reports only that thread. A step that resumes a Codex thread, with the `resume` keyword or after a lost run, reports only its own run: beehest takes away the last `token_count` total that the rollout file of the thread holds when the run starts. A rollout file that is missing, or that holds no total, takes away nothing. OpenCode reports the counts of each step, and beehest adds them. A CLI that reports no counts, a dry run and a step record made before version 17 of the agent module give null for each count, which is not the same as a count of 0. A count that a record holds below 0 reads as 0.
 
 The stored spend of a run, which is the cost record of a failed run and the sum of the run, carries the four counts beside `cost_usd` and one more field, `tokens_counted`. `tokens_counted` is true when the CLI reported at least one count, even when every count is 0. It is left out when false. A reader tells a run with no report from a run with counts of 0 by this field, or by null counts in the step outputs.
 
@@ -691,6 +701,7 @@ The release runs beside the tick, so a slow tracker delays no renewal and no sca
 - A mark on a run that is no longer cancelled, or whose item has a newer run, is dropped. On a tick, the mark of a run that is still open stays, because the cancel may still come.
 - SQLite cannot filter runs by attribute. Postgres can, but beehest does not use the filter, so both stores give the same answer. A tick lists the cancelled runs and reads the attribute of each row. A start also lists the open runs, to drop the marks of resumed runs.
 - A mark that cannot be read is logged and skipped. The other marks still give back.
+- The list of a tick only names the runs to look at. A give-back first takes its place for the run, so no other give-back of the run is under way, and then reads the run again. It does nothing when the mark is gone or is the mark of a later cancel. A give-back clears its mark before it leaves its place, so one cancel gives a run back once.
 - All the marks of one start share one release timeout.
 
 ### Lost steps
@@ -1003,7 +1014,7 @@ A person says something to the agent of an open run in two ways:
 
 **The end of the step.** Claude Code waits for more input after its result. So the engine looks once more for messages at the first result line, and then closes the input. A message that it writes there gets one more turn. After a result that reports an error or a cap the engine closes the input at once, and the messages wait.
 
-**A late turn that fails.** A step whose work ended well stays a success. When the turn for a later message ends with an error, a cap or a time limit, the step keeps its first result and its first text, and the view says that the message has no complete answer. The cost of the turn counts. A `beehest cancel` during that turn still cancels the step.
+**A late turn that fails.** A step whose work ended well stays a success. When the turn for a later message ends with an error, a cap or a time limit, the step keeps its first result and its first text, and the view says that the message has no complete answer. The cost of the turn counts. A cap or a time limit can stop the turn in the middle of an edit, so the work folder and the output file can hold a part of its work. The gate after the step checks the files. A `beehest cancel` during that turn still cancels the step.
 
 **Other CLIs.** Codex, Gemini and OpenCode get the prompt once. A message that waits when their step starts goes into that prompt. If the server of OpenCode does not start, the step does not run, and the message waits for the next step. A later message waits for the next step that can take it, and the view says so.
 
