@@ -79,6 +79,44 @@ func TestRun_AConfinedTwoXStepWithAStubServerOnLoopbackFinishes(t *testing.T) {
 	assert.Contains(t, result.Stderr, "reached\n", "the confined step reaches the server that the runner started on the loopback port of the plan")
 }
 
+func TestRun_AConfinedStepWithNoEditsWritesItsOutputFileWithTheCommandOfItsPrompt(t *testing.T) {
+	t.Parallel()
+
+	enforcer := machineEnforcer(t)
+	// The engine gives the run real paths, and the enforcer compares them.
+	state, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+
+	folder := filepath.Join(state, "it's a step")
+	output := filepath.Join(folder, "output.json")
+
+	require.NoError(t, os.Mkdir(folder, 0o700))
+	require.NoError(t, os.WriteFile(output, nil, 0o600))
+
+	// The text of a review holds each character that a shell or a printf can change.
+	const verdict = "{\n  \"verdict\": \"it\\u0027s \\\"100%\\\" of C:\\\\new\\nthe %s line\"\n}"
+
+	mine := filepath.Join(t.TempDir(), "mine.json")
+	require.NoError(t, os.WriteFile(mine, []byte(verdict), 0o600))
+
+	answer := absolute(t, "testdata/ok.jsonl")
+	// The fake CLI is a model that does what its prompt says: it runs the command of the prompt with its own JSON in place of {}.
+	script := "#!/bin/sh\n" + answersVersion("1.19.5") +
+		"command=$(grep '^printf ')\njson=$(cat '" + mine + "')\n" +
+		`printf '%s%s%s\n' "${command%%\{\}*}" "$json" "${command#*\{\}}" > "$TMPDIR/command"` + "\nsh \"$TMPDIR/command\"\ncat '" + answer + "'\n"
+	result := scriptedRun(t, script, func(s *agent.Spec) {
+		s.Sandbox = &agent.SandboxPlan{Work: s.Dir, Temp: t.TempDir(), Read: []string{answer, mine}}
+		s.Enforcer, s.NoEdits, s.Write = enforcer, true, []string{output}
+		ownLogin(t, s)
+	})
+
+	require.Equal(t, agent.OutcomeExited, result.Outcome, result.Note)
+
+	written, err := os.ReadFile(output) //nolint:gosec // a path inside the test folder
+	require.NoError(t, err)
+	assert.JSONEq(t, verdict, string(written), result.Stderr)
+}
+
 // passEnforcer runs each command as it is and records the plan and the arguments of each call by its first argument after the program.
 type passEnforcer struct {
 	mu    sync.Mutex
