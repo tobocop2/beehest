@@ -849,8 +849,17 @@ func sourcePath(raw rawProject, host string) (string, error) {
 	return path, nil
 }
 
+// LocalMaxRun is the time that a host job or a gate of the project may run on this machine: max_run of the block of this machine, or DefaultLocalMaxRun.
+func (p Project) LocalMaxRun() time.Duration {
+	if block := p.LocalBlock(); block != nil {
+		return block.MaxRun
+	}
+
+	return DefaultLocalMaxRun
+}
+
 // GateRefused is true when a gate runs on this machine only under a sandbox enforcer: the project has its sandbox on. The gate is refused when no enforcer can run here.
-// A program gate (a gate call with run) always runs here. The project gate runs here when the project builds here.
+// A program gate (a gate call with run) counts as a gate that runs here. The project gate runs here when the project builds here.
 func GateRefused(project model.Project, program bool) bool {
 	return project.SandboxByDefault() && (program || project.BuildHost == LocalHost)
 }
