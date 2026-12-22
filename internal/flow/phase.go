@@ -245,7 +245,7 @@ func (e *Engine) agentRequest(ctx context.Context, holder *attempt, in PhaseInpu
 		Run: in.Run, Call: in.Call, Item: in.Item, Project: in.Project, Login: in.Login, Started: e.recordGroup(ctx, holder, in), Replaced: e.dropGroup(ctx, holder, in), Scope: unit, Redact: e.redact, Lost: lost,
 		Prompt: in.Prompt, Resume: in.Resume, Model: in.Model, Timeout: in.Timeout, IdleTimeout: in.IdleTimeout,
 		MaxBudget: in.MaxBudget, MaxContextPercent: in.MaxContextPercent, NoEdits: in.NoEdits, Subagents: in.Subagents, Sandbox: in.Sandbox, Skills: in.Skills, OutputFile: in.OutputFile, Outputs: in.Outputs, Shapes: in.Shapes,
-		DataFile: data,
+		DataFile: data, Paid: e.paid(ctx, in),
 	}
 }
 

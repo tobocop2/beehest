@@ -309,13 +309,18 @@ func (a agents) readyOf(ctx context.Context, request flow.AgentRequest, runner m
 }
 
 // tapOf returns the log of a run. It gives each new session id to the request, and each message text and tool call.
-// A run that resumes a session of a CLI that reports the total of the whole session counts from the total that the transcript file of the session holds now.
+// A run that resumes a session of a CLI that reports the total of the whole session counts from the total that the transcript file of the session holds now,
+// and its cost from the cost that the ledger holds for the session.
 func (a agents) tapOf(adapter agent.Adapter, request flow.AgentRequest, folder, dir string) *sessionTap {
 	tap := newSessionTap(adapter, a.prices, request.Named)
 	tap.said, tap.redact = request.Said, request.Redact
 
 	if adapter == nil || request.Resume == "" {
 		return tap
+	}
+
+	if request.Paid != nil {
+		tap.paid = request.Paid(request.Resume)
 	}
 
 	if total := adapter.Profile().SessionTotal; total != nil {
@@ -704,6 +709,11 @@ type sessionTap struct {
 	denied string
 	// cost is the total cost in dollars of the last result line that reported one.
 	cost float64
+	// turns is the sum of the dollars that the result lines reported for their own turn. unsplit is true when a line reported a total and not the part of its turn.
+	turns   float64
+	unsplit bool
+	// paid is the cost that is on record for the earlier runs of a resumed session.
+	paid float64
 	// usage is the sum of the tokens that the lines reported, in which a line with Total replaces what the earlier lines gave.
 	usage agent.Tokens
 	// counted is true when a line carried a token count, even 0.
@@ -833,6 +843,8 @@ func (t *sessionTap) keepFirst() {
 // addCost records the dollars and the tokens that one line holds. The caller holds the lock.
 func (t *sessionTap) addCost(seen agent.Seen) {
 	t.cost = cmp.Or(seen.Cost, t.cost)
+	t.turns += seen.Turn
+	t.unsplit = t.unsplit || (seen.Cost > 0 && !seen.TurnPriced)
 
 	switch {
 	case seen.Thread:
@@ -877,11 +889,22 @@ func (t *sessionTap) spent(modelName string, streamed float64) agent.Spend {
 	return spend
 }
 
+// charge returns the reported cost less the cost that is on record for the earlier runs of the session, and at least the cost of the turns of this run.
+// What an earlier run spent with no record, such as a lost run, stays in the charge. A CLI that does not report the cost of each turn does not show whether its
+// total holds the earlier runs, so its total counts in full. The caller holds the lock.
+func (t *sessionTap) charge() float64 {
+	if t.unsplit || t.paid == 0 {
+		return t.cost
+	}
+
+	return max(t.turns, t.cost-t.paid)
+}
+
 // priced returns the dollars and the marks of the run. The caller holds the lock.
 func (t *sessionTap) priced(modelName string, streamed float64) agent.Spend {
 	switch dollars, estimated := t.prices.Estimate(modelName, t.usage); {
 	case t.cost > 0:
-		return agent.Spend{Cost: t.cost}
+		return agent.Spend{Cost: t.charge()}
 	case streamed > 0:
 		return agent.Spend{Cost: streamed}
 	case estimated:

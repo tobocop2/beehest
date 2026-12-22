@@ -62,6 +62,18 @@ func (e *Engine) endSpend(ctx context.Context, execution string, in PhaseInput, 
 	}
 }
 
+// paid returns the reader of the cost that the ledger holds for a session. A failed read is logged and gives 0, so the run counts the whole cost of the session and a cap stops early, never late.
+func (e *Engine) paid(ctx context.Context, in PhaseInput) func(session string) float64 {
+	return func(session string) float64 {
+		dollars, err := e.ledger.SessionSpend(ctx, session)
+		if err != nil {
+			e.logger.WarnContext(ctx, "cannot read the cost of the earlier runs of the session; the cost of this run can hold it too", "item", in.Item, "step", in.Call, "error", err)
+		}
+
+		return dollars
+	}
+}
+
 // ledgerSpend turns a sum of the ledger into the spend of a cap check.
 func ledgerSpend(sum ledger.Sum) agent.Spend {
 	return agent.Spend{Cost: sum.Dollars, Unknown: len(sum.Unpriced) > 0}
