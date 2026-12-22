@@ -18,6 +18,8 @@ func readPins() []docPin {
 			"TestBaseTip_ReturnsTheCommitAndTheTreeOfTheBase", "TestForeignCode_AForeignMemberOfABatchIsRejectedBeforeAnyGateAndTheOthersLand", "TestForeignCode_AReplayKeepsTheMembersThatTheFirstRunRefused",
 		}},
 		{"builtin base_tip", "A tip with no commit ends the step.", []string{"TestBaseTip_ATipWithNoCommitIsAFailedRead"}},
+		{"builtin pr_fetch", "The files of the item folder stay as they are.", []string{"TestFetchedHead_TheReadOnlyAgentOpensTheFilesOfThePullRequestAndTheItemFolderStays"}},
+		{"builtin pr_fetch", "An agent call with edits = False and at = head reads the files of the pull request.", []string{"TestFetchedHead_TheReadOnlyAgentOpensTheFilesOfThePullRequestAndTheItemFolderStays", "TestFetchedHead_TheAgentGetsTheHeadThatTheFetchReturned"}},
 		{"builtin pr_fetch", "A run of an own item fetches only a pull request of the owner.", []string{"TestForeignCode_ARunOfAnOwnItemFetchesOnlyAPullRequestOfTheOwner"}},
 		{"builtin pr_fetch", "A pull request of another account, or one whose author cannot be read, gives an error and is not fetched.", []string{
 			"TestForeignCode_ARunOfAnOwnItemFetchesOnlyAPullRequestOfTheOwner", "TestForeignCode_ABuildThatCannotReadTheAuthorFetchesNothing",
@@ -107,6 +109,10 @@ func readPins() []docPin {
 		{"keyword item_create.shared", "true uses the key as it is, so every run of this engine that gives the same key gets the same item.", []string{"TestItemWrite_ASharedKeyIsTheKeyOfTheCallInEveryRun"}},
 		{"keyword item_list.label", "the label that an item must carry.", []string{"TestItemList_ReturnsTheItemsOfTheLabelAsOneRecordedStep"}},
 		{"keyword agent.pin", "The step starts only when the head of the work tree equals it.", []string{"TestAgentStep_APinThatIsNotTheFolderHeadIsRefusedWithBothCommits"}},
+		{"keyword agent.at", "The step runs in a read-only checkout of the pull request at that commit.", []string{"TestFetchedHead_TheReadOnlyAgentOpensTheFilesOfThePullRequestAndTheItemFolderStays"}},
+		{"keyword agent.at", "Any other commit is refused, and so is a step that may edit.", []string{"TestFetchedHead_AnyOtherCommitOrAStepThatMayEditIsRefusedBeforeTheAgent"}},
+		{"keyword agent.at", "After a pr_fetch, a call with edits = False needs at.", []string{"TestFetchedHead_AReadOnlyCallAfterAFetchThatDoesNotSayWhatItReadsIsRefused", "TestFetchedHead_TheDryRunRefusesAReadOnlyCallThatDoesNotSayWhatItReads"}},
+		{"keyword agent.at", "An empty text reads the item folder.", []string{"TestFetchedHead_TheAgentGetsTheHeadThatTheFetchReturned"}},
 		{"keyword agent.edits", "False makes the step read-only.", []string{
 			"TestAgentStep_EditsFalseGoesToTheAgentRequestAndTheDefaultAllowsEdits", "TestRunner_AStepWithNoEditsStartsWithTheNoEditArgumentsAndLaunch", "TestAgentStep_AReadOnlyCallThatChangedATrackedFileHasAViolation",
 		}},

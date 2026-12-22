@@ -287,6 +287,7 @@ def _review_args(loop, head, violations, scope, outputs, since):
         outputs = (["verdict", "mechanism", "dependency"] if loop.design_prompt != "" else ["verdict"]) + (["open"] if loop.follow_ups == "forbid" else []) + outputs + [LEDGER_REVIEW_OUTPUT],
         output_tries = 2,
         edits = False,
+        at = "",
         inputs = {"item": loop.item, "violations": violations, "facts": loop.facts, "scope": scope, "since": since, "head": head},
         data = _data_of(loop, False),
     )
@@ -439,6 +440,7 @@ def _design_round(loop, pending, fixes, decided, outer, lane):
         outputs = ["decision", "reason"],
         output_tries = 2,
         edits = False,
+        at = "",
         inputs = {"item": loop.item, "mechanism": mechanism, "fixes": fixes.get(mechanism, 0), "dependency": pending.blamed, "findings": pending.findings, "facts": loop.facts},
     )
     capped(design, "design", loop.item)

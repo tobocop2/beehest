@@ -15,8 +15,10 @@ import (
 )
 
 // Review is the step of an item that needs a checkout. NoEdits is true for a step that edits nothing, and Sandboxed for a step that runs in a sandbox.
+// At is the commit of the checkout. It is empty for the head of the item.
 type Review struct {
 	Project, Item, Call string
+	At                  string
 	NoEdits, Sandboxed  bool
 }
 
@@ -26,7 +28,7 @@ type Reviews struct {
 	Source func(project string) Source
 }
 
-// Checkout returns the folder that a step with no edits works in: a fresh detached worktree at the head of the item, made with the code of the gate copy,
+// Checkout returns the folder that a step with no edits works in: a fresh detached worktree at the commit At, or at the head of the item, made with the code of the gate copy,
 // and the function that discards it. The step cannot move a branch or leave a file in the worktree of the item. Any other step, and a project with no repository, works in dir.
 func (r Reviews) Checkout(ctx context.Context, request Review, dir string) (string, func(), error) {
 	if !request.NoEdits || !isRepository(dir) {
@@ -35,18 +37,35 @@ func (r Reviews) Checkout(ctx context.Context, request Review, dir string) (stri
 
 	clone := r.Source(request.Project)
 
+	if err := request.held(ctx, dir, clone); err != nil {
+		return "", nil, err
+	}
+
 	tmp, err := r.emptyFolder(ctx, request, dir, clone)
 	if err != nil {
 		return "", nil, err
 	}
 
-	return copyForReview(ctx, dir, tmp, clone, !request.Sandboxed)
+	return copyForReview(ctx, dir, tmp, cmp.Or(request.At, headRevision), clone, !request.Sandboxed)
 }
 
-// copyForReview adds the detached worktree of the review in tmp and returns its folder and the function that discards it. A copy that fails leaves nothing in tmp.
+// held fails when the clone of the item does not hold the commit At. A review with no commit reads the head of the item, which the clone holds.
+func (r Review) held(ctx context.Context, dir string, clone Source) error {
+	if r.At == "" {
+		return nil
+	}
+
+	if _, err := gitIn(ctx, clone.Git.Runner(dir, 0), "cat-file", "-e", r.At+"^{commit}"); err != nil {
+		return fmt.Errorf("the clone of item %s does not hold the commit %s that the step reads. Start the item again: beehest run %s: %w", r.Item, r.At, r.Item, err)
+	}
+
+	return nil
+}
+
+// copyForReview adds the detached worktree of the review at the revision at in tmp and returns its folder and the function that discards it. A copy that fails leaves nothing in tmp.
 // A step with no sandbox gets a checkout with no write bit (readOnly), because only the sandbox can deny the write.
-func copyForReview(ctx context.Context, dir, tmp string, clone Source, readOnly bool) (string, func(), error) {
-	copied, release, err := DisposableTree(ctx, dir, tmp, clone)
+func copyForReview(ctx context.Context, dir, tmp, at string, clone Source, readOnly bool) (string, func(), error) {
+	copied, release, err := disposableTreeAt(ctx, dir, tmp, at, clone)
 	leave := func() {
 		if release != nil {
 			release()

@@ -145,7 +145,7 @@ func openOutputs(r OpenResult) map[string]any {
 // prStateOutputs are the fields of pr_state: the state of the pull request, OPEN, CLOSED or MERGED.
 func prStateOutputs(state string) map[string]any { return map[string]any{stateField: state} }
 
-// prFetchOutputs are the fields of pr_fetch: the head commit of the pull request, which is checked out in the item folder.
+// prFetchOutputs are the fields of pr_fetch: the head commit of the pull request.
 func prFetchOutputs(head string) map[string]any { return map[string]any{headField: head} }
 
 // baseTipOutputs are the fields of base_tip: the tip commit of the base, its tree, and the members of the batch that the run refuses.

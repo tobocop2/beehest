@@ -139,7 +139,7 @@ func earlierResultFields() map[string][]string {
 	return map[string][]string{earlierReadsName: {"reads"}}
 }
 
-// fetchResultFields holds the fields of pr_fetch, which puts the head of a pull request in the item folder.
+// fetchResultFields holds the fields of pr_fetch, which fetches the head of a pull request.
 func fetchResultFields() map[string][]string {
 	return map[string][]string{prFetchName: {headField}}
 }
