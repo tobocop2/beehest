@@ -15,7 +15,9 @@ while IFS= read -r line; do
     1) if [ -n "$line" ]; then id=${line%%:*}; state=2; fi ;;
     2) if [ -n "$line" ]; then body=$line; state=3; fi ;;
   esac
-done
+done <<EOF
+$(beehestprompt)
+EOF
 work=@WORK@
 cost=0.50
 [ -f "$work/cost" ] && cost=$(cat "$work/cost")

@@ -48,6 +48,6 @@ def main(item):
 Probe the folder.
 -- fake/claude --
 #!/bin/sh
-cat > /dev/null
+beehestprompt > /dev/null
 git rev-parse HEAD > "@WORK@/agent.head"
 echo '{"type":"result","session_id":"s1","result":"done"}'

@@ -171,10 +171,10 @@ func (e *Engine) runAgent(ctx, claim context.Context, holder *attempt, in PhaseI
 		return PhaseOutput{}, err
 	}
 
-	named, said, finish := e.watch(ctx, in)
-	defer finish()
+	request := e.agentRequest(ctx, holder, in, data, lost)
+	defer e.watch(ctx, in, &request)()
 
-	return e.runRequest(ctx, agentCtx, in, execution, lost, e.agentRequest(ctx, holder, in, data, lost, named, said))
+	return e.runRequest(ctx, agentCtx, in, execution, lost, request)
 }
 
 // runRequest runs the agent for a request and judges the end of the phase. A call with edits = False also gets the start of the tracked files in its output.
@@ -233,17 +233,16 @@ func (e *Engine) judgePhase(ctx context.Context, in PhaseInput, result agent.Res
 	return out, phaseEnd(in, out, e.deps.Clock.wall())
 }
 
-// agentRequest is the request for the agent of a phase. Its process groups are rows of the attempt holder. data is the data file of the phase,
-// and named receives each new session id that the agent names. said receives each message text and tool call.
+// agentRequest is the request for the agent of a phase. Its process groups are rows of the attempt holder. data is the data file of the phase.
 // Each request gets its own scope name, which the process row records with the group, when agents.reap_leftovers is on. Otherwise the name and the unit of the row stay empty.
-func (e *Engine) agentRequest(ctx context.Context, holder *attempt, in PhaseInput, data string, lost *LostRun, named func(session string), said func(agent.Said)) AgentRequest {
+func (e *Engine) agentRequest(ctx context.Context, holder *attempt, in PhaseInput, data string, lost *LostRun) AgentRequest {
 	unit := ""
 	if e.scoped {
 		unit = proc.NewUnit()
 	}
 
 	return AgentRequest{
-		Run: in.Run, Call: in.Call, Item: in.Item, Project: in.Project, Login: in.Login, Started: e.recordGroup(ctx, holder, in), Replaced: e.dropGroup(ctx, holder, in), Scope: unit, Named: named, Said: said, Redact: e.redact, Lost: lost,
+		Run: in.Run, Call: in.Call, Item: in.Item, Project: in.Project, Login: in.Login, Started: e.recordGroup(ctx, holder, in), Replaced: e.dropGroup(ctx, holder, in), Scope: unit, Redact: e.redact, Lost: lost,
 		Prompt: in.Prompt, Resume: in.Resume, Model: in.Model, Timeout: in.Timeout, IdleTimeout: in.IdleTimeout,
 		MaxBudget: in.MaxBudget, MaxContextPercent: in.MaxContextPercent, NoEdits: in.NoEdits, Subagents: in.Subagents, Sandbox: in.Sandbox, Skills: in.Skills, OutputFile: in.OutputFile, Outputs: in.Outputs, Shapes: in.Shapes,
 		DataFile: data,
@@ -312,12 +311,20 @@ func phaseOutput(result agent.Result) PhaseOutput {
 // and the event outlives the loss. A rewind of the phase drops the event with the agent step that wrote it.
 const sessionEvent = "session"
 
-// watch starts what keeps the output of the agent while it runs: the saver of its session ids and the writer of its stream. named and said give them
-// the ids and the texts, and finish writes what waits and ends both. The caller must call finish once.
-func (e *Engine) watch(ctx context.Context, in PhaseInput) (named func(session string), said func(agent.Said), finish func()) {
+// watch starts what goes with the agent while it runs, and connects the request to it: the saver of its session ids, the writer of its stream,
+// and the messages of the people who follow the run. The function it returns writes what waits and ends all of them. The caller must call it once.
+func (e *Engine) watch(ctx context.Context, in PhaseInput, request *AgentRequest) func() {
 	saver, stream := e.saveSession(ctx, in), e.openStream(ctx, in)
+	people := e.listen(ctx, in, stream)
 
-	return saver.name, stream.say, func() {
+	request.Said, request.Talk = stream.say, people.talk(cmp.Or(e.deps.Clock.Poll, followPoll))
+	request.Named = func(session string) {
+		saver.name(session)
+		people.named(session)
+	}
+
+	return func() {
+		people.finish()
 		stream.finish()
 		saver.finish()
 	}

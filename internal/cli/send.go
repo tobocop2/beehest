@@ -51,7 +51,7 @@ func (f flowCommands) send(cmd *cobra.Command, flags sendFlags, args []string) e
 		return err
 	}
 
-	msg := flow.Outgoing{Topic: flags.topic, Key: flags.key, Sender: "cli:" + f.env["USER"], Value: value}
+	msg := flow.Outgoing{Topic: flags.topic, Key: flags.key, Sender: f.person(), Value: value}
 
 	return f.withClient(cmd, flags.config, func(client Steering) error {
 		id, err := client.Send(args[0], msg)

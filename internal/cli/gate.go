@@ -29,8 +29,17 @@ const maxGateArgs = 2
 // A nil value leaves the gate command out.
 type OwnProgram func(ctx context.Context, cfg config.Config, opts flow.Options, project string) (ownprogram.Deps, error)
 
-// Console gives the input of the gate command and says whether that input and the output are a terminal.
+// Console gives the input of the gate command and of the follow view, and says whether that input and the output are a terminal.
 type Console func() (io.Reader, bool)
+
+// orProcess returns the console, or the console of the process when there is none.
+func (c Console) orProcess() Console {
+	if c == nil {
+		return processConsole
+	}
+
+	return c
+}
 
 // processConsole is the console of the process: its standard input, and whether the standard input and the standard output are a terminal.
 func processConsole() (io.Reader, bool) {
@@ -125,12 +134,7 @@ func (f flowCommands) judgeNamed(cmd *cobra.Command, flag string, named []string
 
 // terminal returns the input of the command, or the refusal when the input and the output are not a terminal. A script cannot confirm a diff.
 func (f flowCommands) terminal() (io.Reader, error) {
-	console := f.console
-	if console == nil {
-		console = processConsole
-	}
-
-	in, ok := console()
+	in, ok := f.console()
 	if !ok {
 		return nil, errors.New("the gate command runs only on a terminal: the owner reads the diff and types the number of the pull request")
 	}
@@ -176,14 +180,19 @@ func (o owner) confirm(_ context.Context, pr int, head, diff string) error {
 	return nil
 }
 
-// plain writes each hidden character of text as a visible escape such as <U+202E>: the control characters except the line break and the tab, the format
-// characters (bidi overrides, zero-width characters) and the line and paragraph separators. So the diff cannot move the cursor, hide a line or show its
+// hidden reports whether a terminal acts on r and does not show it: the control characters except the line break and the tab, the format characters
+// (bidi overrides, zero-width characters) and the line and paragraph separators.
+func hidden(r rune) bool {
+	return r != '\n' && r != '\t' && unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp)
+}
+
+// plain writes each hidden character of text as a visible escape such as <U+202E>. So the diff cannot move the cursor, hide a line or show its
 // text in another order on the terminal.
 func plain(text string) string {
 	var out strings.Builder
 
 	for _, r := range text {
-		if r != '\n' && r != '\t' && unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) {
+		if hidden(r) {
 			// A write to a strings.Builder never fails.
 			_, _ = fmt.Fprintf(&out, "<U+%04X>", r)
 

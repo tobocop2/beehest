@@ -171,6 +171,10 @@ type fakeSteering struct {
 	answerErrs map[string]error
 	// resumeErrs makes the resume of one item fail, whatever s.err holds.
 	resumeErrs map[string]error
+	// spoken gets each message of Say when it is set. listeningErr is what Listening returns as its error. during runs in Follow after its entries.
+	spoken       chan string
+	listeningErr error
+	during       func()
 	// forkErr is what Fork returns as its error.
 	forkErr error
 	// failed and failedErr are what FailedRuns returns. filters lists the filter of each call.

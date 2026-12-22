@@ -58,11 +58,12 @@ func (Adapter) Calls(line string) agent.Seen {
 	}
 
 	limit, denied := refusalOf(value)
+	usage, total := runTokens(value)
 
 	return agent.Seen{
-		Cost: costOf(value), Usage: runTokens(value), Counted: hasUsage(value), Total: hasUsage(value), Context: contextOf(value), Stop: stopOf(value), Failed: failedOf(value), Result: lineType(value) == resultType,
+		Cost: costOf(value), Usage: usage, Total: total, Counted: hasUsage(value), Context: contextOf(value), Stop: stopOf(value), Failed: failedOf(value), Result: lineType(value) == resultType,
 		Shell: toolCalls(value, bashTool, bashKey, false), Skills: skillCalls(value), Succeeded: succeededIDs(value), Refused: refusedIDs(value), Denials: denialsOf(value),
-		Limit: limit, Denied: denied, Said: saidOf(value),
+		Limit: limit, Denied: denied, Said: saidOf(value), Told: toldOf(value),
 	}
 }
 
@@ -279,18 +280,26 @@ func costOf(value any) float64 {
 	return cost
 }
 
-// runTokens returns the tokens of a whole run from a result line: the sum over its modelUsage object, which holds each model of the run and the subagents too
-// (modelTokens), or else its usage object: input_tokens, cache_read_input_tokens and cache_creation_input_tokens
-// are the input, cache_read_input_tokens is the cached part of it, and output_tokens is the output. The CLI reports no reasoning count. Any other line gives zero,
-// because the assistant lines hold the usage of one turn and the result line holds the total. A count that is no number or is below 0 reads as 0.
-func runTokens(value any) agent.Tokens {
+// The two objects of a result line that hold the counts of each model, with the subagents. The first one holds the turn that the line closes. The second one holds
+// all turns so far, and after a resume the earlier runs of the session too (testdata/talk-turns.jsonl and talk-resumed.jsonl).
+const (
+	turnModels = "model_usage_since_last_result"
+	allModels  = "modelUsage"
+)
+
+// runTokens returns the tokens of a result line, and whether they are the total of the run so far. A run that takes messages has one result line for each turn, so the
+// caller adds the counts of the turns. They come from turnModels. An older CLI has only allModels, which is a total. A line with neither has the usage object of
+// its turn: input_tokens, cache_read_input_tokens and cache_creation_input_tokens are the input, cache_read_input_tokens is the cached part of it, and
+// output_tokens is the output. The CLI reports no reasoning count. Any other line gives zero, because the assistant lines hold the usage of one request.
+// A count that is no number or is below 0 reads as 0.
+func runTokens(value any) (agent.Tokens, bool) {
 	if lineType(value) != resultType {
-		return agent.Tokens{}
+		return agent.Tokens{}, false
 	}
 
 	line, _ := value.(map[string]any) //nolint:errcheck // lineType found an object
-	if total, found := modelTokens(line); found {
-		return total
+	if counts, total, found := modelTokens(line); found {
+		return counts, total
 	}
 
 	usage := object(line, "usage")
@@ -300,29 +309,42 @@ func runTokens(value any) agent.Tokens {
 		Input:       usageCount(usage, "input_tokens") + cached + usageCount(usage, "cache_creation_input_tokens"),
 		CachedInput: cached,
 		Output:      usageCount(usage, "output_tokens"),
-	}
+	}, false
 }
 
-// modelTokens returns the sum of the counts of each model in the modelUsage object of a result line. It returns false when no model has a count above 0.
-func modelTokens(line map[string]any) (agent.Tokens, bool) {
-	var total agent.Tokens
+// modelTokens returns the counts of the models of a result line, and whether they are the total of the run so far. found is false when no model has a count above 0.
+// A line that names the models of its turn never gives the total, even when the turn used no model.
+func modelTokens(line map[string]any) (counts agent.Tokens, total, found bool) {
+	if turn := object(line, turnModels); turn != nil {
+		counts = sumModels(turn)
 
-	models := object(line, "modelUsage")
+		return counts, false, counts != agent.Tokens{}
+	}
+
+	counts = sumModels(object(line, allModels))
+
+	return counts, true, counts != agent.Tokens{}
+}
+
+// sumModels returns the sum of the counts of each model.
+func sumModels(models map[string]any) agent.Tokens {
+	var sum agent.Tokens
+
 	for name := range models {
 		usage := object(models, name)
 		cached := usageCount(usage, "cacheReadInputTokens")
 
-		total = total.Add(agent.Tokens{
+		sum = sum.Add(agent.Tokens{
 			Input:       usageCount(usage, "inputTokens") + cached + usageCount(usage, "cacheCreationInputTokens"),
 			CachedInput: cached,
 			Output:      usageCount(usage, "outputTokens"),
 		})
 	}
 
-	return total, total != agent.Tokens{}
+	return sum
 }
 
-// hasUsage is true for a result line with a count in modelUsage, or whose usage object holds at least one of the four counts, even when every count in it is 0. A usage object with none of them
+// hasUsage is true for a result line with a count of a model, or whose usage object holds at least one of the four counts, even when every count in it is 0. A usage object with none of them
 // has a shape that this reader does not know, so it reports no counts and not counts of 0.
 func hasUsage(value any) bool {
 	if lineType(value) != resultType {
@@ -330,7 +352,7 @@ func hasUsage(value any) bool {
 	}
 
 	line, _ := value.(map[string]any) //nolint:errcheck // lineType found an object
-	if _, found := modelTokens(line); found {
+	if _, _, found := modelTokens(line); found {
 		return true
 	}
 

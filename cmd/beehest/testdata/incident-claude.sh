@@ -7,7 +7,7 @@
 #   HUMAN asks for a person. BADKIND proposes a kind that the runbook does not hold. BADARGS proposes a rollback with no version.
 #   PROCNOTE adds a procedure note to a rollback proposal.
 # The postmortem writes a draft that holds the first line of the timeline it was given.
-prompt=$(cat)
+prompt=$(beehestprompt)
 write=$(printf '%s\n' "$prompt" | sed -n 's/.* to \(\/[^ ]*\) as JSON.*/\1/p' | head -n 1)
 case $prompt in
   'You are the analyst'*) step=analyst ;;

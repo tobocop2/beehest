@@ -67,7 +67,34 @@ func TestCalls_AResultLineSaysWhetherItCarriesATokenCount(t *testing.T) {
 
 			assert.Equal(t, tc.want, seen.Usage)
 			assert.Equal(t, tc.counted, seen.Counted)
-			assert.Equal(t, tc.counted, seen.Total, "a result line that carries usage is the total of the run")
+			assert.False(t, seen.Total && !strings.Contains(tc.line, `"modelUsage"`), "a line with no model total carries its own turn, so the caller adds the lines")
+		})
+	}
+}
+
+func TestCalls_OnlyTheModelTotalOfAnOlderCLIReplacesTheEarlierCounts(t *testing.T) {
+	t.Parallel()
+
+	const usage, all = `"usage":{"output_tokens":1}`, `"modelUsage":{"a":{"outputTokens":9}}`
+
+	for name, test := range map[string]struct {
+		line  string
+		want  agent.Tokens
+		total bool
+	}{
+		"turn_wins":             {line: usage + `,` + all + `,"model_usage_since_last_result":{"a":{"outputTokens":2},"b":{"outputTokens":3}}`, want: agent.Tokens{Output: 5}},
+		"turn_without_a_model":  {line: usage + `,` + all + `,"model_usage_since_last_result":{}`, want: agent.Tokens{Output: 1}},
+		"older_cli":             {line: usage + `,` + all, want: agent.Tokens{Output: 9}, total: true},
+		"no_model_in_the_total": {line: usage + `,"modelUsage":{}`, want: agent.Tokens{Output: 1}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			seen := claude.New(nil).Calls(`{"type":"result",` + test.line + `}`)
+
+			assert.Equal(t, test.want, seen.Usage)
+			assert.Equal(t, test.total, seen.Total)
+			assert.True(t, seen.Counted)
 		})
 	}
 }

@@ -323,6 +323,14 @@ The `bd` lease stays for hand-run lanes as the `claims = "beads"` adapter. It is
 
 The engine has no text check of shell commands. An agent that runs `gh pr merge` has no credential, and the forge refuses a merge without the required statuses.
 
+## Who talks to a running agent
+
+`beehest say` and the keyboard of `beehest status --follow` give text to an agent that works. Only a person or a program that can write the store of the run can do this, which is the trust of `beehest answer`. The sender is a label and no proof.
+
+- No workflow builtin writes to that topic, so the text of an issue, a pull request or another agent has no path into it.
+- A sandboxed agent cannot write the state folder. An agent with the sandbox off runs as the user, so it could run `beehest say`, as it could run `beehest answer`.
+- A message never approves and never answers. A step with `edits = False` takes none.
+
 ## Who answered a wait
 
 A wait with `to` and no `via` takes its answers from the inbox of the run. The engine does not prove the name: anyone who can run `beehest answer` on the run can give any listed name.

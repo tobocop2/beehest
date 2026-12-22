@@ -84,6 +84,8 @@ type fakeAgents struct {
 	stall       string
 	stallStarts int
 	stallFor    time.Duration
+	// talk is how the agent takes the messages of the people who follow the run. It runs while the agent counts as running.
+	talk func(context.Context, AgentRequest)
 	// audits holds the calls of the domain audit of the example. They are not in requests, so a test that counts the agents of a lane counts none of them.
 	audits []AgentRequest
 	// audit answers the domain audit: the output hold, and how the agent ended. A nil audit holds nothing.
@@ -204,7 +206,7 @@ func (a *fakeAgents) audited() []AgentRequest {
 	return slices.Clone(a.audits)
 }
 
-// start does what the real runner does just before the CLI starts: the fill, then the call of Prepared.
+// start does what the real runner does just before the CLI starts: the fill, then the call of Prepared. It then lets the agent take messages.
 func (a *fakeAgents) start(ctx context.Context, request AgentRequest) {
 	if a.fill != nil {
 		a.fill()
@@ -212,6 +214,10 @@ func (a *fakeAgents) start(ctx context.Context, request AgentRequest) {
 
 	if request.Prepared != nil {
 		request.Prepared(ctx)
+	}
+
+	if a.talk != nil {
+		a.talk(ctx, request)
 	}
 }
 

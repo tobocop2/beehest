@@ -196,6 +196,8 @@ var rules = map[string]rule{
 	"internal/cli.Holding.EngineRuns":             {Proof: "TestRun_AFailureToTellWhetherAnEngineRunsStopsTheCommand", Needle: "runningErr"},
 	"internal/cli.Holding.Engine":                 {Proof: "TestStatus_AnEngineThatCannotBeReadFailsTheListInTextAndJSON", Needle: "engineErr"},
 	"internal/cli.Messaging.Send":                 {Proof: "TestSend_ReportsTheRefusalOfTheRunAndPrintsNoID", Needle: "err"},
+	"internal/cli.Messaging.Say":                  {Proof: "TestSay_ReportsTheRefusalOfTheRunAndPrintsNoID", Needle: "err"},
+	"internal/cli.Messaging.Listening":            {Proof: "TestStatusFollow_ARunThatTakesNoMessageIsFollowedReadOnly", Needle: "listeningErr"},
 	"internal/cli.Reading.Status":                 {NotHeld: noEngine},
 	"internal/cli.Reading.Steps":                  {NotHeld: noEngine},
 	"internal/cli.Reading.Lanes":                  {NotHeld: noEngine},

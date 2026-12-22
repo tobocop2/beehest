@@ -40,6 +40,6 @@ case "$*" in
 esac
 -- fake/claude --
 #!/bin/sh
-cat > /dev/null
+beehestprompt > /dev/null
 echo agent >> "@WORK@/calls.log"
 exit 1

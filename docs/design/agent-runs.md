@@ -10,6 +10,7 @@ An `agent` step starts one AI coding CLI through an adapter, feeds it the prompt
 
 - `agent` holds the runner and the `Adapter` contract.
 - An adapter supplies the profile of one CLI (binary, fixed arguments, login variables) and reads its output stream.
+- The profile also says how the CLI takes a message while it runs, if it can. Only Claude Code does (see [Talk to a running agent](durable-loop.md#talk-to-a-running-agent)).
 - `agent/claude`, `agent/codex`, `agent/gemini` and `agent/opencode` are the adapters. Each other agent is its own package. OpenCode and Gemini have no sandbox form for the plan, so the runner starts the whole process under the enforcer of the project.- `cmd/beehest` holds the table that maps an agent name to the constructor of its adapter. It puts the adapter in the `Spec` of each run. A run with no adapter does not start.
 - `agent/agenttest` is the conformance suite. It starts a fake CLI and checks the profile, the arguments and the call reader of an adapter. For an adapter with a server of its own, it also checks each call of the server. Every new adapter calls it from its tests.
 
@@ -47,7 +48,7 @@ Some caps do not see the work of a subagent, so a step with `subagents = True` c
 | Codex | not tested |
 | Gemini | not tested |
 
-`beehest check workflow` prints a note for each such step. The token count of a Claude Code step is the sum over all models that its result line lists, with the subagents.
+`beehest check workflow` prints a note for each such step. The token count of a Claude Code step is the sum over all models and all turns of its run, with the subagents. A run has more than one turn when [a message of a person](durable-loop.md#talk-to-a-running-agent) arrives as a turn ends.
 
 #### Subagents of a step with no edits
 

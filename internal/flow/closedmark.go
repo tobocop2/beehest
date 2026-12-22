@@ -81,7 +81,7 @@ func (p *placeStore) handle(ctx context.Context) (*sql.DB, error) {
 
 	db, err := openPlaceStore(context.WithoutCancel(ctx), p.database, p.dir)
 	if err != nil {
-		return nil, failed("open the store to read the closed runs", err)
+		return nil, err
 	}
 
 	p.db = db
@@ -116,7 +116,7 @@ func (p *placeStore) closedIDs(ctx context.Context) ([]string, error) {
 
 	db, err := p.handle(ctx)
 	if err != nil {
-		return nil, err
+		return nil, failed("open the store to read the closed runs", err)
 	}
 
 	rows, err := db.QueryContext(ctx, fmt.Sprintf(closedIDsQuery, workflowTable(p.database)))

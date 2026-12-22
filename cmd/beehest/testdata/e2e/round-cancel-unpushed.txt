@@ -60,7 +60,7 @@ if [ "${1:-}" = "--version" ]; then echo 1.0.0; exit 0; fi
 n=$(cat "@WORK@/starts" 2>/dev/null || echo 0)
 n=$((n + 1))
 echo "$n" > "@WORK@/starts"
-cat > "@WORK@/prompt.$n"
+beehestprompt > "@WORK@/prompt.$n"
 if [ "$n" -eq 1 ]; then
 	git -c user.name=e2e -c user.email=e2e@example.com commit -q --allow-empty -m "agent work"
 	echo x > "@WORK@/started"

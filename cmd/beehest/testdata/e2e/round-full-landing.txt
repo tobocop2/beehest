@@ -162,7 +162,7 @@ step=take_review
 -- fake/claude --
 #!/bin/sh
 if [ "$1" = --version ]; then echo "2.1.290 (Claude Code)"; exit 0; fi
-prompt=$(cat)
+prompt=$(beehestprompt)
 field() { printf '%s\n' "$prompt" | sed -n "s/^$1=//p"; }
 step=$(field step)
 echo "$step" >> @WORK@/calls.log
