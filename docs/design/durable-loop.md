@@ -663,6 +663,8 @@ A write that the engine makes for an item happens only while the run that ordere
 
 Each agent process group is a row in the file `agents.pgid` in the state folder (mode 0600). A row holds the group ID, the start time of its leader and the name of the systemd user scope that holds the agent. The name is empty when the agent runs in no scope.
 
+The process group of a command and of a gate that run on this machine has a row too. The row names the scope of a command or a program gate that runs in one. The name is empty for a project gate, for a program in the sandbox and on macOS. The row leaves the file when the program ends.
+
 A group dies when its phase ends, times out or is canceled, when its run loses the claim, and when `beehest run` shuts down. The file does not carry the kill of a lost claim: the context of the claim does. The file serves the end of a phase, the cancel of a run, and the next start after a crash.
 
 At shutdown, `beehest run` stops the scope of each recorded row, then kills its group, then empties the file. A scope that cannot stop is logged, and the shutdown goes on. The row of that scope stays in the file, so the next start tries the stop again.

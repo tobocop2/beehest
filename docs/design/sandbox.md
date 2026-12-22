@@ -458,7 +458,9 @@ The same holds, even in a project that builds on a host, for:
 - a `gate` call that names `run` and has no `host`;
 - the gate of `merge`.
 
-A program gate runs on this machine.
+A program gate with no `host` runs on this machine. So does one with a `host` in a project that builds here.
+
+A `command` with a `host` in a project that builds here also runs under the enforcer, with the same lists. A command whose sandbox cannot start fails with an error.
 
 Each of these refuses in the step that starts the gate, with a note that says so. The refusal comes before the gate key, before any earlier pass is reused and before any gate program runs. The refusal is neither a pass nor a fail.
 
