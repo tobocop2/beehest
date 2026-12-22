@@ -701,6 +701,7 @@ The release runs beside the tick, so a slow tracker delays no renewal and no sca
 - A mark on a run that is no longer cancelled, or whose item has a newer run, is dropped. On a tick, the mark of a run that is still open stays, because the cancel may still come.
 - SQLite cannot filter runs by attribute. Postgres can, but beehest does not use the filter, so both stores give the same answer. A tick lists the cancelled runs and reads the attribute of each row. A start also lists the open runs, to drop the marks of resumed runs.
 - A mark that cannot be read is logged and skipped. The other marks still give back.
+- The list of a tick only names the runs to look at. A give-back first takes its place for the run, so no other give-back of the run is under way, and then reads the run again. It does nothing when the mark is gone or is the mark of a later cancel. A give-back clears its mark before it leaves its place, so one cancel gives a run back once.
 - All the marks of one start share one release timeout.
 
 ### Lost steps

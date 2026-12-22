@@ -209,8 +209,10 @@ func (e *Engine) sweepCancels() {
 
 // sweepOne gives back the run of one mark, or drops the mark. A mark on a run that is not canceled belongs to a resumed run.
 // At the start the mark goes. While the engine runs, it stays only for a run that is still open, because the cancel may still come.
+// The mark that a was made from comes from an earlier list, so sweepOne decides from the row that it reads now. A tick calls it while cancels.begin holds the run, and a give-back clears
+// its mark before it lets the run go. So a run that an earlier give-back released has no mark here, and nothing gives it back again.
 func (e *Engine) sweepOne(ctx context.Context, a *attempt, atStart bool) {
-	state, err := e.markState(a.id, a.in.Item)
+	state, err := e.markState(a)
 
 	switch {
 	case err != nil:
@@ -219,6 +221,8 @@ func (e *Engine) sweepOne(ctx context.Context, a *attempt, atStart bool) {
 		e.warnOn(underOwners(e.dir, func() error { return removeOwnedMark(viewOf(dbos.WithoutCancel(e.ctx), e.dir), a.id, a.owner) }), a.id)
 	case !state.canceled:
 		// beehest cancel sets the mark before it cancels the run, so the cancel may still come.
+	case !state.marked:
+		// An earlier give-back released the run, or a later cancel marked it again. The next tick reads the mark of a later cancel.
 	default:
 		// The engine stopped after the cancel and before the run woke, so no live wait turned off the queued merge.
 		if err := disarmCanceled(ctx, e.store().List, e.deps.Merge, a.id); err != nil {
@@ -236,23 +240,30 @@ func attemptOf(id, prefix string) (attempt int, ok bool) {
 	return attempt, err == nil
 }
 
-// markState reads the runs of the item that a cancel mark names, with the passes of a round item. canceled is true when the store marks that run as canceled.
-// superseded is true when the item has a newer run.
-func (e *Engine) markState(id, item string) (state markRun, err error) {
-	rows, err := e.store().List(dbos.WithFilterWorkflowIDPrefix(runPrefixes(item)...), dbos.WithFilterName(itemName))
+// markState reads the runs of the item that the cancel mark of a names, with the passes of a round item.
+func (e *Engine) markState(a *attempt) (state markRun, err error) {
+	rows, err := e.store().List(dbos.WithFilterWorkflowIDPrefix(runPrefixes(a.in.Item)...), dbos.WithFilterName(itemName))
 	if err != nil {
 		return markRun{}, err
 	}
 
-	newer := newerThan(id, item, rows)
+	newer := newerThan(a.id, a.in.Item, rows)
 
 	for _, row := range rows {
-		state.canceled = state.canceled || (row.ID == id && row.Status == dbos.WorkflowStatusCancelled)
-		state.open = state.open || (row.ID == id && !run{Status: row}.terminal())
+		state.canceled = state.canceled || (row.ID == a.id && row.Status == dbos.WorkflowStatusCancelled)
+		state.marked = state.marked || (row.ID == a.id && holdsMark(row, a.owner))
+		state.open = state.open || (row.ID == a.id && !run{Status: row}.terminal())
 		state.superseded = state.superseded || newer(row)
 	}
 
 	return state, nil
+}
+
+// holdsMark reports whether the row holds a cancel mark with the claim token owner. A mark that cannot be read is none.
+func holdsMark(row dbos.WorkflowStatus, owner string) bool {
+	mark, set, err := cancelMarkOf(row)
+
+	return err == nil && set && mark.Owner == owner
 }
 
 // newerThan returns the test of a newer run of the item than the run with the id. For an attempt it is an attempt with a higher number; a name with no number counts as attempt 0.
@@ -299,6 +310,8 @@ func startOf(rows []dbos.WorkflowStatus, id string) time.Time {
 type markRun struct {
 	// canceled is true when the store marks the run as canceled.
 	canceled bool
+	// marked is true when the run still holds the cancel mark that the give-back was made from.
+	marked bool
 	// open is true when the run has not ended.
 	open bool
 	// superseded is true when the item has a newer run: a higher attempt, or a run of the round that started after a pass.
