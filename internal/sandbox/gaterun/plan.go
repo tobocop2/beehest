@@ -41,23 +41,23 @@ func (g Sandbox) runIn(ctx context.Context, enforcer sandbox.Enforcer, project c
 func (g Sandbox) runCopied(ctx context.Context, enforcer sandbox.Enforcer, project config.Project, tmp string, at folder, copied gitexec.Repository, clone worktree.Source,
 	argv, env []string, limit time.Duration,
 ) (string, int) {
-	dir := at.path
+	dir, git := at.path, at.gitOf(clone.Git)
 
 	// A folder with no .git has no copy. The plan then never grants it for writing, unless beehest made it for the command: a write there would change the
 	// real folder, where a planted hook folder or agent setting runs later as the owner. A project with no repository still writes through gate_allow_write.
-	plan, note := g.plan(ctx, project, cmp.Or(at.readFrom, dir), copied, tmp, clone.Git, copied.WorkTree == dir && !at.own)
+	plan, note := g.plan(ctx, project, cmp.Or(at.readFrom, dir), copied, tmp, git, copied.WorkTree == dir && !at.own)
 	if note != "" {
 		return notStarted(note)
 	}
 
-	plan.Read = append(plan.Read, at.readable(project, clone.Git, g.Policy.SharedGitDirs)...)
+	plan.Read = append(plan.Read, at.readable(project, git, g.Policy.SharedGitDirs)...)
 
 	settle, err := g.Policy.StartCarry(at.reports, copied.WorkTree, dir)
 	if err != nil {
 		return notStarted(err.Error() + ". The gate did not run.")
 	}
 
-	command := sandbox.Command{Argv: argv, Dir: copied.WorkTree, Env: g.commandEnv(ctx, env, tmp, clone.Git.Runner(dir, proc.DefaultTimeout))}
+	command := sandbox.Command{Argv: argv, Dir: copied.WorkTree, Env: g.commandEnv(ctx, env, tmp, git.Runner(dir, proc.DefaultTimeout))}
 
 	// The gate reads the test report in the real work folder, and the command wrote it in the copy that beehest throws away.
 	return settle(execute(ctx, enforcer, plan, command, limit))
@@ -157,7 +157,7 @@ func (g Sandbox) plan(ctx context.Context, project config.Project, dir string, c
 		return sandbox.Plan{}, note
 	}
 
-	closed, refused := g.protected(ctx, git, dir, home, deny)
+	closed, refused := g.protected(ctx, project.Name, git, dir, home, deny)
 	write, note := g.Policy.WritablePaths(project.GateAllowWrite, home, copied.WorkTree, closed)
 
 	if note = cmp.Or(refused, note); note != "" {
@@ -168,11 +168,16 @@ func (g Sandbox) plan(ctx context.Context, project config.Project, dir string, c
 }
 
 // protected returns the paths that no gate_allow_write path may reach: the credential paths deny, the closed paths of dir and its shared git folders.
+// In a project with a repository, a folder that plain git reads is in no clone. It then names no clone to protect, so the folder of all clones is protected.
 // It returns the reason instead when the clone of dir is refused, so no plan leaves out the hooks folder of the clone.
-func (g Sandbox) protected(ctx context.Context, git worktree.ProjectGit, dir, home string, deny []string) ([]string, string) {
+func (g Sandbox) protected(ctx context.Context, project string, git worktree.ProjectGit, dir, home string, deny []string) ([]string, string) {
 	closed, err := g.Policy.ClosedPaths(ctx, git.Runner(dir, proc.DefaultTimeout), dir, home)
 	if err != nil {
 		return nil, err.Error()
+	}
+
+	if git.Plain && g.Policy.RepositoryOf(g.Projects)(project) {
+		closed = append(closed, g.Clones.Repos)
 	}
 
 	return slices.Concat(deny, closed, g.Policy.SharedGitDirs(git.Clones, dir)), ""
