@@ -12,7 +12,7 @@ import (
 func TestPlain_WithNoOutputFileAddsNothing(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, agent.Launch{}, gemini.New().Plain(t.TempDir(), nil, nil))
+	assert.Equal(t, agent.Launch{}, gemini.New(noFile).Plain(agent.LaunchInput{RunDir: t.TempDir(), Subagents: true}))
 }
 
 func TestPlain_OpensTheFolderOfEachOutputFileOnce(t *testing.T) {
@@ -21,7 +21,7 @@ func TestPlain_OpensTheFolderOfEachOutputFileOnce(t *testing.T) {
 	write := []string{"/out/b/one.json", "/out/a/two.json", "/out/b/three.json"}
 	want := []string{"--include-directories", "/out/a", "--include-directories", "/out/b"}
 
-	assert.Equal(t, want, gemini.New().Plain(t.TempDir(), write, nil).Args)
+	assert.Equal(t, want, gemini.New(noFile).Plain(agent.LaunchInput{RunDir: t.TempDir(), Write: write}).Args)
 }
 
 func TestSandbox_TurnsTheNativeSandboxOffAndKeepsTheTemporaryFilesInTheTemporaryFolderOfThePlan(t *testing.T) {
@@ -30,7 +30,7 @@ func TestSandbox_TurnsTheNativeSandboxOffAndKeepsTheTemporaryFilesInTheTemporary
 	runDir := t.TempDir()
 	plan := agent.SandboxPlan{Work: "/work", Temp: "/state/temp"}
 
-	got := gemini.New().Sandbox(plan, runDir, nil, nil)
+	got := gemini.New(noFile).Sandbox(plan, agent.LaunchInput{RunDir: runDir, Subagents: true})
 
 	assert.Equal(t, map[string]string{"GEMINI_SANDBOX": "false", "TMPDIR": "/state/temp"}, got.Env)
 	assert.Empty(t, got.Args)
@@ -40,9 +40,9 @@ func TestSandbox_OpensTheFolderOfEachOutputFileLikeThePlainLaunch(t *testing.T) 
 	t.Parallel()
 
 	runDir := t.TempDir()
-	adapter := gemini.New()
+	adapter := gemini.New(noFile)
 	write := []string{"/out/b/one.json", "/out/a/two.json"}
 
-	assert.Equal(t, []string{"--include-directories", "/out/a", "--include-directories", "/out/b"}, adapter.Sandbox(agent.SandboxPlan{Temp: "/state/temp"}, runDir, write, nil).Args)
-	assert.Empty(t, adapter.Plain(runDir, write, nil).Env, "a run with no sandbox sets no variable")
+	assert.Equal(t, []string{"--include-directories", "/out/a", "--include-directories", "/out/b"}, adapter.Sandbox(agent.SandboxPlan{Temp: "/state/temp"}, agent.LaunchInput{RunDir: runDir, Write: write}).Args)
+	assert.Empty(t, adapter.Plain(agent.LaunchInput{RunDir: runDir, Write: write, Subagents: true}).Env, "a run with no sandbox sets no variable")
 }

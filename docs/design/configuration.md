@@ -10,7 +10,7 @@ The config folder holds Starlark files that declare the agent limits, the runner
 
 | File | Calls |
 | --- | --- |
-| `runners.star` | `agents(...)`, `pool(...)` and one `runner(...)` for each login |
+| `runners.star` | `agents(...)`, `pool(...)`, one `runner(...)` for each login and one `price(...)` for each model with a declared price |
 | `projects/<name>.star` | `project(...)` once, and a `host(...)` value for a project with a build host |
 | `stubs/` | The generated editor stubs of the builtins. It holds no setting, and the loader does not read it. |
 
@@ -61,6 +61,28 @@ The override of a window is `BEEHEST_POOL_<NAME>_MAX`, with the name of the wind
 | `agent` | Required. The agent CLI: `claude`, `codex`, `gemini` or `opencode`. |
 | `config_dir` | Optional. The config folder of the login. beehest sets `CLAUDE_CONFIG_DIR` to it for a Claude run. `~/` is the home folder. An empty `config_dir` means the default folder of the CLI under the home folder (`~/.claude` for Claude, `~/.codex` for Codex). beehest sets `CODEX_HOME` to it for a Codex run. For Gemini, `config_dir` is the folder that holds `.gemini` (the home folder when it is empty), and beehest sets `GEMINI_CLI_HOME` to it. OpenCode has no default folder: set `config_dir` to its data folder, which beehest passes as `XDG_DATA_HOME` (usually `~/.local/share`). The transcript of a session and the skills of a step come from that folder. `beehest check workflow --dry-run --project <name>` checks that the folder of each runner holds the skills that the prompts declare (see [the skills of a step](sandbox.md#the-skills-of-a-step)). A runner with no `config_dir` and no default folder, or whose folder does not exist, does not start. |
 | `keychain` | Optional. The name of the macOS Keychain entry that holds the login token, for a machine with no logged-in profile. |
+
+### `price(...)`
+
+`price(...)` declares the price of one model. Call it once for each model. Only `runners.star` takes it.
+
+| Key | Meaning |
+| --- | --- |
+| `model` | Required. The exact text of the `model` keyword of the `agent` call. |
+| `input` | Required. The dollars for one million input tokens. |
+| `output` | Required. The dollars for one million output tokens. |
+| `cached_input` | Optional. The dollars for one million input tokens that the provider served from its cache. 0 or absent charges them at the `input` price. |
+
+A price is a finite number, 0 or more. The loader refuses an empty model, a second call for one model, a missing required key and an unknown key. A declared price replaces the row of the same model in the table that ships with beehest. No environment variable overrides it. beehest reads it when it starts.
+
+A CLI that reports a positive dollar amount wins over the declared price. A CLI that reports 0 gives no price: OpenCode reports 0 for every model that it has no price for.
+
+A price of 0 for `input`, `cached_input` and `output` means that the model is free. A free price also covers the earlier steps of that model whose cost is unknown: a cap check reads the model that the records of the run hold, and counts those steps as free. The check changes no record, so `status` still shows the cost as unknown, and a removed declaration makes it unknown again. A step stays unknown when the retention deleted the records of its run. Any other price counts for the steps that start after beehest reads it.
+
+```python
+price(model = "myhost/local-coder", input = 0, output = 0)
+price(model = "vendor/big", input = 3, cached_input = 0.3, output = 15)
+```
 
 ### `project(...)`
 
@@ -123,11 +145,11 @@ The engine has no round settings. The remediation example keeps its own under th
 | `base_reds`, `allow_paths` | Optional lists. The globs of `allow_paths` follow [the setting `allow_paths`](agent-runs.md#the-setting-allow_paths) of an `agent` step, which lists the patterns that it refuses. |
 | `base_reds_file` | Optional. A path from the folder of the round. The default is `../base-reds-<base>.md`, with each `/` of `base` written as `_2F`. It lies in the folder of the project and outside every item folder, and each round has its own file. A file in the folder of the round is a change that is not committed, and the gate refuses the folder. A relative path that leaves the folder of the project, such as `../../reds.md`, is refused. The file is the record for the owner: the lanes get the same list in the data file of their step. |
 | `lane_kind` | Optional: `impl` (the default), `papers` or `design`. A `papers` or `design` round needs a non-empty `allow_paths`. |
-| `steps` | Optional dict from a step name to `{"model": text, "runner": text, "family": text}`. A step that sets a model or a runner must set its `family`, the name of the model family, as non-blank text. The product keeps no table from a model name to a family. Families compare after trimming spaces and folding case, so " Claude" and "claude" are one family. A step that sets neither has the family `claude`. The steps are `plan`, `implement`, `review`, `fix`, `fix_late`, `design`, `take_review`, `sync_review`, `sync_resolve`, `queue_audit` and `settle`. The claim audit of the example, which reads the comments of an item before the plan, uses the model and the runner of `queue_audit`. A step that the dict leaves out keeps its default model and the pool pick. A review step of the same family as the `implement`, `fix` or `fix_late` step is refused, and the error names both steps, unless `review_family_waiver` holds a reason. See "The steps and the limits" in `durable-loop.md`. |
+| `steps` | Optional dict from a step name to `{"model": text, "runner": text, "family": text}`. A step that sets a model or a runner must set its `family`, the name of the model family, as non-blank text. The product keeps no table from a model name to a family. Families compare after trimming spaces and folding case, so " Claude" and "claude" are one family. A step that sets neither has the family `claude`. The steps are `plan`, `implement`, `review`, `fix`, `fix_late`, `design`, `take_review`, `sync_review`, `sync_resolve`, `queue_audit` and `settle`. The claim audit and the domain audit of the example, which read an item before the plan, use the model and the runner of `queue_audit`. When `queue_audit` names no runner and `plan` names one, the domain audit uses the model and the runner of `plan`. A step that the dict leaves out keeps its default model and the pool pick. A review step of the same family as the `implement`, `fix` or `fix_late` step is refused, and the error names both steps, unless `review_family_waiver` holds a reason. See "The steps and the limits" in `durable-loop.md`. |
 | `review_family_waiver` | Optional text. The reason that the review step may run on the family of the implement, fix or fix_late step. An empty or blank text is no waiver. Two steps that both name no `family` are the default tiers, which are one family. For that pair a project with no waiver gets "Claude Code tiers: one family by design". A pair in which a step names its `family` needs the waiver of the project. A waiver that the project states and that lets a review pass is published to the run under the key `review_family_waiver`, and `beehest status --events` shows it. |
 | `design_after` | Optional. A whole number from 1 to 100. The default is 2. |
 | `void_reruns`, `void_asks`, `escalate_after` | Optional. A whole number from 0 to 100. The defaults are 2, 3 and 3. |
-| `handoff_percent` | Optional. A whole number from 1 to 85. The default is 80. The share of the context window at which the implement step, its sweep and each fix hand the item to a fresh agent. The window is the setting `agents.context_window_tokens`, which the engine reads and a workflow cannot. A window of 0, and the OpenCode adapter, report no context, so the share never fires. |
+| `handoff_percent` | Optional. A whole number from 1 to 85. The default is 80. The share of the context window at which the implement step, its sweep and each fix hand the item to a fresh agent. The window is the setting `agents.context_window_tokens`, which the engine reads and a workflow cannot. A window of 0, and the OpenCode adapter, report no context, so the share never fires. The example also writes the number to the data file of the plan, the implement step, each fix and each review, and their prompts tell the agent to stop at that share of its window. |
 
 The example refuses any other key under `round`.
 

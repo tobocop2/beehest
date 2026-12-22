@@ -94,7 +94,8 @@ type permissions struct {
 //
 // Three flags close the files and servers that the sandbox does not cover. --setting-sources with an empty value loads no user, project or local
 // settings file, so an excludedCommands entry or an allow rule in one of them has no effect. --strict-mcp-config with no --mcp-config loads no MCP
-// server, and a local one runs with the access of the owner. --disallowedTools removes WebFetch and WebSearch, which ignore the domain list.
+// server, and a local one runs with the access of the owner. --disallowedTools removes WebFetch and WebSearch, which ignore the domain list,
+// and the subagent tools of a run that may start no subagent.
 //
 // One --settings JSON holds the rest. The base denies the home folder: in it, only the work folder, the shared git directories and the extra read
 // paths are readable. The sandbox reads every path outside the home folder by default; there, the settings deny only the credential paths. The
@@ -103,27 +104,31 @@ type permissions struct {
 // A permission path is written as //absolute. The settings never set excludedCommands, allowLocalBinding, allowAllUnixSockets or allowAppleEvents,
 // and never put the shared git directory in allowWrite: a linked work tree gets it, and an explicit entry could open hooks and config.
 // The settings set no allowWrite list. Each output file of the run gets the allow rules of outputRules, and Claude Code merges the Edit path into the
-// write paths of the sandbox too, so the rules open the file to the shell and to the file tools. A plan that may edit gets one more Edit allow
+// write paths of the sandbox too, so the rules open the file to the shell and to the file tools. A run that may edit gets one more Edit allow
 // rule, of the work folder with a /** tail; the deny rules still win over it.
 // The git variables of the plan reach the shell through the env file, the only file in the run folder. Its allowRead entry keeps it readable when the
 // run folder is under the home folder.
 // The skills of the run reach the CLI as one plugin folder in the run folder (--plugin-dir), since the empty setting sources load no skill of the runner.
 // The plugin folder is also a working directory (--add-dir), so the agent reads the files of a skill; the settings deny its write.
-func (Adapter) Sandbox(plan agent.SandboxPlan, runDir string, write, skillFolders []string) agent.Launch {
-	skills := skillsPlugin(skillFolders, runDir)
-	plan = skills.confine(readOnlyCache(readOutput(plan, write)))
-	envPath := filepath.Join(runDir, envFile)
-	settings := settingsOf(plan, envPath, write)
+func (Adapter) Sandbox(plan agent.SandboxPlan, in agent.LaunchInput) agent.Launch {
+	skills := skillsPlugin(in.Skills, in.RunDir)
+	plan = skills.confine(readOnlyCache(readOutput(plan, in.Write)))
+	envPath := filepath.Join(in.RunDir, envFile)
+	settings := settingsOf(plan, envPath, in)
 	raw, _ := json.Marshal(settings) //nolint:errcheck,errchkjson // a struct of strings and booleans always encodes
+
+	env := map[string]string{subprocessScrub: "1", envFileVar: envPath, tempVar: plan.Temp}
+	maps.Copy(env, subagentEnv(in))
 
 	return agent.Launch{
 		Args: slices.Concat(
-			noSettingSources(), []string{"--strict-mcp-config", "--disallowedTools", "WebFetch", "WebSearch"},
+			noSettingSources(), []string{"--strict-mcp-config"}, denyTools(slices.Concat(webTools(), subagentTools(in))),
 			addDirs(plan.ReadDirs), skills.args, []string{"--settings", string(raw)},
 		),
-		Env:    map[string]string{subprocessScrub: "1", envFileVar: envPath, tempVar: plan.Temp},
-		Files:  skills.withFiles(map[string]string{envFile: exports(plan.GitEnv()) + homeLines(runDir) + exports(goEnv(plan.ModuleCache))}),
-		Copies: skills.copies,
+		Env:     env,
+		Files:   skills.withFiles(map[string]string{envFile: exports(plan.GitEnv()) + homeLines(in.RunDir) + exports(goEnv(plan.ModuleCache))}),
+		Copies:  skills.copies,
+		Refusal: forkRefusal(in),
 	}
 }
 
@@ -177,7 +182,7 @@ func exports(env map[string]string) string {
 
 // settingsOf returns the settings of the sandbox and of the permission rules for a plan. envPath is the env file. The settings allow reading it, and not the
 // run folder, so a run folder under the home folder stays denied except for that file.
-func settingsOf(plan agent.SandboxPlan, envPath string, write []string) sandboxSettings {
+func settingsOf(plan agent.SandboxPlan, envPath string, in agent.LaunchInput) sandboxSettings {
 	return sandboxSettings{
 		Attribution: noAttribution(),
 		Sandbox: sandboxBlock{
@@ -191,7 +196,7 @@ func settingsOf(plan agent.SandboxPlan, envPath string, write []string) sandboxS
 			Network: network{AllowedDomains: join(plan.Network), StrictAllowlist: true},
 		},
 		Permissions: permissions{
-			BlockReadsOutsideWorkingDirectories: true, Allow: slices.Concat(outputRules(write), workEditRule(plan)),
+			BlockReadsOutsideWorkingDirectories: true, Allow: slices.Concat(outputRules(in.Write), workEditRule(plan, in)),
 			Deny: slices.Concat(webTools(), fileRules(plan.Deny, plan.DenyPatterns), editRules(plan.DenyWrite), patternEditRules(plan.DenyWritePatterns)),
 		},
 	}
@@ -258,10 +263,10 @@ func outputDirs(files []string) []string {
 	return dirs
 }
 
-// workEditRule returns the Edit allow rule of the work folder, as //absolute with a /** tail, for a plan that may edit, or none.
+// workEditRule returns the Edit allow rule of the work folder, as //absolute with a /** tail, for a run that may edit, or none.
 // The CLI forces the permission mode default while the subprocess scrub is on, so this rule and not --permission-mode opens the file tools.
-func workEditRule(plan agent.SandboxPlan) []string {
-	if !plan.Edits {
+func workEditRule(plan agent.SandboxPlan, in agent.LaunchInput) []string {
+	if !in.Edits {
 		return nil
 	}
 

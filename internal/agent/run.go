@@ -92,7 +92,8 @@ var (
 )
 
 // Spec describes one agent run. A zero Timeout or IdleTimeout means no limit of that kind.
-// OnStart, when set, receives the pid of the agent process as soon as it runs.
+// OnStart, when set, receives the pid and the scope of each process that the run starts and keeps, as soon as it runs: each server of the CLI, then the agent.
+// Each one leads a process group of its own. The scope is empty for a process that runs in none.
 // A non-empty Model or Resume adds the model flag or the resume flag of the profile; a profile without that flag refuses the run.
 // A nil Adapter means the agent of the runner has no adapter, and the run does not start.
 type Spec struct {
@@ -118,15 +119,17 @@ type Spec struct {
 	MaxContextPercent int
 	ContextWindow     int64
 	Log               io.Writer
-	OnStart           func(pid int)
+	OnStart           func(pid int, scope string)
 	// BeforeStart, when set, runs after every check that can refuse the run and just before the CLI starts. A refused run never calls it.
 	// The note it returns is added to the result of the run. Its time does not count against Timeout: the total limit starts again after it.
 	BeforeStart func(ctx context.Context) string
 	// Traceparent, when set, is the W3C TRACEPARENT that the CLI gets, with the OpenTelemetry export variables of Env (exportNames). No other trace or telemetry variable reaches the CLI.
 	Traceparent string
 	// NoEdits, when set, leaves out the arguments of the profile that let the CLI edit files (Profile.EditArgs) and adds the ones that turn editing off
-	// (Profile.NoEditArgs and Profile.NoEditEnv).
+	// (Profile.NoEditArgs). The launch gets it too, as LaunchInput.Edits.
 	NoEdits bool
+	// Subagents, when set, leaves the subagent tools of the CLI on. The launch takes them away from every other run (LaunchInput.Subagents).
+	Subagents bool
 	// Sandbox, when set, confines the shell of the run by the plan. The run does not start if the adapter has no sandbox, the system is Windows or the CLI is too old.
 	// The environment of the CLI then holds no proxy variable and no agent socket, and git reads no global or system config.
 	Sandbox *SandboxPlan
@@ -174,11 +177,16 @@ type Result struct {
 	Resumed bool
 }
 
-// AddNote returns the result with note joined after its Note by "; ". An empty note on either side adds no separator.
+// AddNote returns the result with note joined after its Note, as joinNotes joins them.
 func (r Result) AddNote(note string) Result {
-	r.Note = strings.Join(slices.DeleteFunc([]string{r.Note, note}, func(s string) bool { return s == "" }), "; ")
+	r.Note = joinNotes(r.Note, note)
 
 	return r
+}
+
+// joinNotes joins the notes by "; ". An empty note adds no separator.
+func joinNotes(notes ...string) string {
+	return strings.Join(slices.DeleteFunc(notes, func(s string) bool { return s == "" }), "; ")
 }
 
 // Timer is the part of time.Timer that the idle limit and the total limit use.
@@ -278,7 +286,16 @@ func optionProblem(spec Spec, p Profile) string {
 		return p.Binary + " has no option to cap the cost, so the run does not start. Set agents.max_budget_usd to 0."
 	}
 
-	return ""
+	return subagentProblem(spec, p)
+}
+
+// subagentProblem says why the spec cannot have subagents, or returns "" when it can: a subagent of the CLI could edit files in a run that may not.
+func subagentProblem(spec Spec, p Profile) string {
+	if !spec.NoEdits || !spec.Subagents || !p.SubagentsEdit {
+		return ""
+	}
+
+	return "a subagent of " + p.Binary + " can edit files in a step with edits = False, so the run does not start. Remove subagents = True or edits = False from the step."
 }
 
 // totalTimer cancels the run when the total limit passes. A run with no limit has no timer.
@@ -428,7 +445,7 @@ func starterOf(spec Spec, p Profile, cmd *exec.Cmd, runDir string, s serving) st
 	}
 
 	s.c, s.confined = confinedBy(spec, p, cmd.Path, runDir)
-	s.c.scope, s.model = spec.Scope, spec.Model
+	s.c.scope, s.model, s.onStart = spec.Scope, spec.Model, spec.OnStart
 
 	if s.confined {
 		s.temp, s.root = spec.Sandbox.Temp, runDir
@@ -447,7 +464,7 @@ func launchWords(spec Spec, p Profile, runDir string) (Launch, []string, string)
 	launch := launchOf(spec, runDir)
 
 	words, problem := commandWords(launch.Prefix, spec.Env["PATH"], p.Binary)
-	if problem != "" {
+	if problem = cmp.Or(launch.Refusal, problem); problem != "" {
 		return Launch{}, nil, problem
 	}
 
@@ -531,20 +548,20 @@ func runCommand(ctx context.Context, spec Spec, cmd *exec.Cmd, start starter, id
 	child, stop, runErr := start(ctx, cmd, idle.watch(stdout), idle.watch(stderr))
 	// A child that has ended already is a server of the run that exited before it listened: the run ends with its exit code.
 	if runErr == nil && child.ProcessState == nil {
-		runErr = waitFor(child, spec.OnStart)
+		report(spec.OnStart, child, spec.Scope)
+		runErr = child.Wait()
 	}
 
 	killLeftovers(child)
-	stopNote := stopScope(ctx, child, spec.Scope)
-	stop()
+	stopNote := stop()
 
 	return withSpend(finish(ctx, child, runErr, errors.Join(stdout.flush(), stderr.flush()), tail), spend).AddNote(stopNote)
 }
 
-// stopScope stops the scope of a command that started and returns the note for a stop that failed, or "". A scope that is not loaded is no failure.
+// stopScope stops the scope and returns the note for a stop that failed, or "". An empty scope and a scope that is not loaded are no failure.
 // The stop outlives the cancel of ctx, so a canceled run still ends every process of its scope.
-func stopScope(ctx context.Context, cmd *exec.Cmd, scope string) string {
-	if scope == "" || cmd.Process == nil {
+func stopScope(ctx context.Context, scope string) string {
+	if scope == "" {
 		return ""
 	}
 
@@ -604,14 +621,13 @@ func argsOf(spec Spec, p Profile, launch Launch, later []string) []string {
 // launchOf returns what the adapter adds to the start: the sandbox of the spec, or the plain launch when the spec has no sandbox.
 // Both carry the files that the spec opens to the file tools and the skills of the spec.
 func launchOf(spec Spec, runDir string) Launch {
+	in := LaunchInput{RunDir: runDir, Write: spec.Write, Skills: spec.Skills, Edits: !spec.NoEdits, Subagents: spec.Subagents}
+
 	if spec.Sandbox == nil {
-		return spec.Adapter.Plain(runDir, spec.Write, spec.Skills)
+		return spec.Adapter.Plain(in)
 	}
 
-	plan := *spec.Sandbox
-	plan.Edits = !spec.NoEdits
-
-	return spec.Adapter.Sandbox(plan, runDir, spec.Write, spec.Skills)
+	return spec.Adapter.Sandbox(*spec.Sandbox, in)
 }
 
 // writeFiles writes the files of a launch into runDir. It returns why it cannot, or "" when every file is written.
@@ -683,13 +699,11 @@ func killLeftovers(cmd *exec.Cmd) {
 	}
 }
 
-// waitFor gives the pid of the started command to onStart when that is set, and waits for the command to end.
-func waitFor(cmd *exec.Cmd, onStart func(pid int)) error {
+// report gives the pid of the started command and its scope to onStart when that is set.
+func report(onStart func(pid int, scope string), cmd *exec.Cmd, scope string) {
 	if onStart != nil {
-		onStart(cmd.Process.Pid)
+		onStart(cmd.Process.Pid, scope)
 	}
-
-	return cmd.Wait()
 }
 
 // newStreams returns the redacting writers for stdout (to the log) and stderr (to a tail buffer).

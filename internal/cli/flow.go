@@ -281,7 +281,21 @@ func (f flowCommands) engineOptions(cfg config.Config, state string) flow.Option
 		Retention:          time.Duration(cfg.Agents.RetentionDays) * 24 * time.Hour,
 		KeepRuns:           cfg.Agents.RetentionDays == 0,
 		ReapLeftovers:      cfg.Agents.ReapLeftovers,
+		FreeModels:         freeModels(cfg.Prices),
 	}
+}
+
+// freeModels is the set of the models that the config declares free.
+func freeModels(prices map[string]model.Price) map[string]bool {
+	free := map[string]bool{}
+
+	for name, price := range prices {
+		if price.Free() {
+			free[name] = true
+		}
+	}
+
+	return free
 }
 
 // deepestSpawn is the highest max_spawn_depth of the projects: the engine registers an items queue for each depth up to it. A config with no project gives 0, the default.
@@ -405,7 +419,7 @@ func (f flowCommands) run(cmd *cobra.Command, args []string, flag, workflowFile 
 		return err
 	}
 
-	file, err := f.checkedWorkflow(cmd, workflowFile, cfg.Projects[project])
+	file, err := f.checkedWorkflow(cmd, workflowFile, cfg.Projects[project], cfg.Runners)
 	if err != nil && !errors.Is(err, errNoWorkflow) {
 		return err
 	}
@@ -433,8 +447,8 @@ func sayOffLine(stderr io.Writer, open flow.OpenRun, project config.Project, ite
 
 // refuseNoRepositoryCalls refuses the file before any step runs when the project has no repository and the file calls a builtin that needs one,
 // or when the project has the sandbox on and a step sets sandbox = None, or when its tracker has no parent link and the file reads a parent.
-// The engine refuses the second and third case at the call too.
-func refuseNoRepositoryCalls(stderr io.Writer, checker workflow.Checker, registry config.Adapters, project config.Project, file string) error {
+// It also refuses a step that lets a subagent edit files with edits = False. The engine refuses each case but the first at the call or at the start of the step too.
+func refuseNoRepositoryCalls(stderr io.Writer, checker workflow.Checker, registry config.Adapters, project config.Project, runners []model.Runner, file string) error {
 	var calls []workflow.Diagnostic
 
 	if !project.HasRepository() {
@@ -442,7 +456,7 @@ func refuseNoRepositoryCalls(stderr io.Writer, checker workflow.Checker, registr
 	}
 
 	calls = append(calls, checker.CheckSandboxNone(file, project.Name, project.RunSandboxMode())...)
-	calls = append(calls, refusedParentReads(checker, registry, project, file)...)
+	calls = slices.Concat(calls, refusedParentReads(checker, registry, project, file), refusedSubagents(checker, registry, runners, file))
 
 	if project.Forge == "" {
 		calls = append(calls, checker.CheckWaitNeedsForge(file, project.Name)...)
@@ -468,7 +482,7 @@ func (f flowCommands) target(cfg config.Config, args []string) (string, error) {
 }
 
 // checkedWorkflow returns the workflow file that run uses after it passes the check, and the check of the calls that the project cannot make.
-func (f flowCommands) checkedWorkflow(cmd *cobra.Command, named string, project config.Project) (string, error) {
+func (f flowCommands) checkedWorkflow(cmd *cobra.Command, named string, project config.Project, runners []model.Runner) (string, error) {
 	file, err := chooseWorkflow(named)
 	if err != nil {
 		return "", err
@@ -483,7 +497,7 @@ func (f flowCommands) checkedWorkflow(cmd *cobra.Command, named string, project 
 		return file, err
 	}
 
-	return file, refuseNoRepositoryCalls(cmd.ErrOrStderr(), checker, f.registry, project, file)
+	return file, refuseNoRepositoryCalls(cmd.ErrOrStderr(), checker, f.registry, project, runners, file)
 }
 
 // missingWorkflow is the refusal of a run that has no workflow file to start with.

@@ -68,6 +68,7 @@ func reviewedElapsedReads() []reviewedRead {
 		{elapsedRead{"fork_test.go", "forkWorld.recorded", "Eventually"}, 1, classHang, "forkSettle, 20 s"},
 		{elapsedRead{"fork_test.go", "TestFork_AnOpenRunOfTheItemRefusesTheForkOfItselfAndOfAnEarlierRun", "Eventually"}, 1, classHang, "forkSettle, 20 s"},
 		{elapsedRead{"forktree_test.go", "forkWorld.failed", "Eventually"}, 1, classHang, "forkSettle, 20 s"},
+		{elapsedRead{"freecost_test.go", "forked", "Eventually"}, 1, classHang, "forkSettle, 20 s"},
 		{elapsedRead{"freelogin_test.go", "overlap.act", "Before"}, 1, classAbsence, "the window is the event timeout when two steps must overlap, and 1 s when none may: a slow host only shows less of the window"},
 		{elapsedRead{"handoff_test.go", "TestHandOff_AWatchSleepsForTheTimeOfTheClockBetweenTwoReads", "Sub"}, 1, classHang, "the recorded wake time is within 30 s of the time of the clock"},
 		{elapsedRead{"hold_test.go", "runHoldItemWith", "After"}, 1, classHang, "eventTimeout, 3 minutes"},

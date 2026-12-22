@@ -124,3 +124,17 @@ func TestGuide_NamesTheModelOfTheWorkflow(t *testing.T) {
 	require.NotNil(t, found, "the guide holds one line: Model: <name>")
 	require.Contains(t, string(workflow), `MODEL = "lilbee/`+string(found[1])+`"`)
 }
+
+func TestConfig_ThePriceLineDeclaresTheModelOfTheWorkflowFree(t *testing.T) {
+	t.Parallel()
+
+	runners, err := os.ReadFile("config/runners.star")
+	require.NoError(t, err)
+
+	workflow, err := os.ReadFile("workflow.star")
+	require.NoError(t, err)
+
+	found := regexp.MustCompile(`(?m)^MODEL = "([^"]+)"$`).FindSubmatch(workflow)
+	require.NotNil(t, found)
+	require.Contains(t, string(runners), `price(model = "`+string(found[1])+`", input = 0, output = 0)`)
+}

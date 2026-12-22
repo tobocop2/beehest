@@ -115,7 +115,7 @@ func newAgents(cfg config.Config, opts flow.Options, goos string, trees treeFind
 		enforcer: gitreads.ChooseEnforcer, outer: bubblewrap.New(opts.Env["PATH"]), goos: goos,
 		maxTurns: cfg.Agents.MaxTurns, maxBudget: cfg.Agents.MaxBudgetUSD, maxRunBudget: cfg.Agents.MaxRunBudgetUSD, maxTreeBudget: cfg.Agents.MaxTreeBudgetUSD, maxWeekBudget: cfg.Agents.MaxWeekBudgetUSD,
 		traceParent: cfg.Agents.TraceParent, contextWindow: int64(cfg.Agents.ContextWindowTokens),
-		prices: agent.DefaultPrices(),
+		prices: agent.DefaultPrices().With(cfg.Prices),
 	}
 }
 
@@ -138,7 +138,7 @@ func (a agents) specOf(request flow.AgentRequest, runner model.Runner, dir strin
 		Timeout: request.Timeout, IdleTimeout: request.IdleTimeout, Model: request.Model, Resume: request.Resume,
 		MaxTurns: a.maxTurns, MaxBudget: lowerCap(a.maxBudget, request.MaxBudget),
 		MaxContextPercent: request.MaxContextPercent, ContextWindow: a.contextWindow,
-		Log: tap, OnStart: request.Started, NoEdits: request.NoEdits, Write: outputWrites(request),
+		Log: tap, OnStart: request.Started, NoEdits: request.NoEdits, Subagents: request.Subagents, Write: outputWrites(request),
 		Traceparent: a.traceparentOf(request), Scope: request.Scope,
 	}
 }
@@ -383,13 +383,23 @@ func (a agents) unpricedCapNote(adapter agent.Adapter, request flow.AgentRequest
 		return ""
 	}
 
-	name := "the default model"
-	if request.Model != "" {
-		name = "the model " + request.Model
+	name := modelPhrase(request.Model)
+	if lowerCap(a.maxBudget, request.MaxBudget) > 0 {
+		return fmt.Sprintf("The step has a cost cap for one run, but the agent CLI has no option to cap the cost, and %s has no price in the price table. "+
+			"The step did not start. Set agents.max_budget_usd to 0 and remove max_budget from the step.", name)
 	}
 
 	return fmt.Sprintf("The run has a cost cap, but the agent CLI cannot cap dollars itself and %s has no price in the price table, so beehest cannot check the cap. "+
-		"The step did not start. Add a price for the model, or set agents.max_run_budget_usd, agents.max_tree_budget_usd, agents.max_week_budget_usd and agents.max_budget_usd to 0.", name)
+		"The step did not start. Declare the price of the model with price() in runners.star, or set agents.max_run_budget_usd, agents.max_tree_budget_usd and agents.max_week_budget_usd to 0.", name)
+}
+
+// modelPhrase names the model of a step in a message.
+func modelPhrase(model string) string {
+	if model == "" {
+		return "the default model"
+	}
+
+	return "the model " + model
 }
 
 // boxOf returns the sandbox plan of a step, or nil when the step has no sandbox. A step that cannot start, for want of its sandbox or a price to check its cost cap, returns the reason.

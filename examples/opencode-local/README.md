@@ -15,11 +15,12 @@ Ollama used 20 GB for the model at a context of 32768 tokens. The tests ran on a
 The measurements ran on a Mac with an M3 Pro and 36 GB of memory, with lilbee 0.6.90b694 and OpenCode 2.5.1.
 
 - A task of four tool calls (read a file, edit it, run a command, write a verdict file) passed in 4 of 5 runs. In the failed run the model wrote a tool call as plain text, so no tool ran.
-- Whole items of this workflow ran with the sandbox on, on a repository with one small bug and the gate `make check`. The fix step did not run, because no review asked for a change.
-- With the files of this folder and a review step that could use the edit tool, 2 of 2 items ended in a draft pull request, and beehest made each commit. Plan took 72 to 80 seconds, implement 76 to 101 seconds and review 76 to 114 seconds.
-- With earlier prompts and the same kind of review step, 2 of 5 items ended in a draft pull request and 3 of 5 passed the gate. In two the model did not commit, and in one the review did not end before the time limit of the test.
-- beehest now takes the edit tool from a review step. With that and the files of this folder, 0 of 3 items passed the review: the model did not write its verdict file with the shell. The example does not finish an item until beehest tells the model to do so.
-- One item read 303,000 to 322,000 input tokens in all its steps, and wrote 5,000 to 5,500.
+- Whole items of this workflow ran with the sandbox on, on a repository with one small bug and the gate `make check`.
+- With the files of this folder, 2 of 3 items ended in a draft pull request, and beehest made each commit. In the third item, the model repeated one command in a review until the time limit of the test stopped the item.
+- **A person or a stronger model must judge the reviews of this model.** In the same 3 items, 3 of 5 reviews asked for changes to a correct commit.
+- In those items, plan took 44 to 77 seconds, implement 64 to 76 seconds, review 87 to 137 seconds and fix 87 to 92 seconds.
+- A review step has no tool that edits files. beehest tells the model to write the verdict file with a shell command.
+- In earlier runs, with a review step that could use the edit tool, one item read 303,000 to 322,000 input tokens in all its steps, and wrote 5,000 to 5,500.
 - With prompts that tell the model to run `git commit`, 1 of 3 items made a commit. In the others the gate refused the tree.
 - Free memory stayed at 28% or more, with a test binary running beside the model.
 
@@ -30,7 +31,7 @@ On the test machine, Ollama served the model with a context of 32768 tokens. In 
 - `workflow.star` plans, implements, runs the gate, reviews and fixes (up to three passes), pushes the branch and opens a draft pull request.
 - beehest writes the commits of the branch, as `beehest@localhost`. A person merges the pull request: do not add a `merge` step, because the merge and the hand-off of beehest refuse a pull request with such a commit.
 - `project.star` is the project file. The items are GitHub issues. The agent steps and the gate run in the sandbox.
-- `config/runners.star` declares one OpenCode runner named `local`.
+- `config/runners.star` declares one OpenCode runner named `local`, and a price of 0 for the local model.
 - `prompts/` holds the prompt of each agent step.
 
 Every agent call names `runner = "local"`. OpenCode reports no usage, so the pool never picks it. A call with no runner stops with the pool refusal.
@@ -64,6 +65,7 @@ To free the memory, stop `lilbee serve` and run `ollama stop qwen3-coder:30b`.
 Pick a model that can call tools, then change these places together:
 
 - the `MODEL` line of `workflow.star`, as `lilbee/<model id>`
+- the `price` line of `config/runners.star`, with the same value as `MODEL`; copy the file to your config folder again
 - the `Model:` line of this file
 - the `ollama pull` and `ollama run` commands of step 3, and `LILBEE_CHAT_MODEL` in step 4
 - the two model ids and the `limit` in the block of step 5; set `context` to the value that `ollama ps` shows

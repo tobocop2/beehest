@@ -73,8 +73,14 @@ func TestRunUploadPack_AnswersUploadPackOnTheFolderUnderTheEnforcer(t *testing.T
 	t.Parallel()
 
 	folder := evaluated(t, t.TempDir())
-	out, err := exec.CommandContext(t.Context(), "git", "init", "--bare", "--quiet", folder).CombinedOutput() //nolint:gosec // a test runs git on its own temporary folder
-	require.NoError(t, err, string(out))
+	// The repository holds a commit: an older git, such as 2.39 of Apple, names no setting in the advertisement of an empty repository.
+	for _, args := range [][]string{
+		{"init", "--quiet"},
+		{"-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit", "--quiet", "--allow-empty", "-m", "one"},
+	} {
+		out, err := exec.CommandContext(t.Context(), "git", append([]string{"-C", folder}, args...)...).CombinedOutput() //nolint:gosec // a test runs git on its own temporary folder
+		require.NoError(t, err, string(out))
+	}
 
 	enforcer := &passThrough{}
 	tools := MachineTools()

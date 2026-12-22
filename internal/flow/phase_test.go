@@ -125,6 +125,21 @@ func TestAwaitPhase_AFailedPhaseOnACanceledRunEndsTheWaitAsAStopEveryTime(t *tes
 	}
 }
 
+func TestPhaseInput_AStepStoredWithNoSubagentsKeyStartsNoneAndTheDefaultAddsNoKey(t *testing.T) {
+	t.Parallel()
+
+	raw, err := json.Marshal(PhaseInput{Run: "r1"})
+	require.NoError(t, err)
+	assert.NotContains(t, string(raw), "subagents", "the default keeps the form of a stored phase")
+
+	raw, err = json.Marshal(PhaseInput{Run: "r1", Subagents: true})
+	require.NoError(t, err)
+
+	var replayed PhaseInput
+	require.NoError(t, json.Unmarshal(raw, &replayed))
+	assert.True(t, replayed.Subagents, "a replayed step keeps its opt-in")
+}
+
 func TestPhaseInput_AStoredStepWithoutTheEditsKeyKeepsEditsAndANoEditsStepStaysWithout(t *testing.T) {
 	t.Parallel()
 

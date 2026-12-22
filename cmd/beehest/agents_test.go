@@ -173,7 +173,7 @@ func TestAgents_RunTheRunnerOfTheLoginInTheWorktreeAndReadTheSession(t *testing.
 	f := newAgentFixture("noise\nsession=s1\ntext=first\r\nsession=s2\ntext=last\n", agent.Result{Outcome: agent.OutcomeExited})
 	started := 0
 	req := request()
-	req.Started = func(int) { started++ }
+	req.Started = func(int, string) { started++ }
 
 	got, err := f.agents.Run(t.Context(), req)
 
@@ -191,7 +191,7 @@ func TestAgents_RunTheRunnerOfTheLoginInTheWorktreeAndReadTheSession(t *testing.
 	assert.Equal(t, model.Runner{Name: "main", Agent: model.Agent("fake"), ConfigDir: "/login"}, f.spec.Runner)
 	assert.Equal(t, model.Agent("fake"), f.kind, "the adapter is the one the runner names")
 
-	f.spec.OnStart(1)
+	f.spec.OnStart(1, "")
 	assert.Equal(t, 1, started)
 }
 
@@ -913,6 +913,16 @@ func TestAgents_TheSpecOfAStepCarriesItsEditsSwitch(t *testing.T) {
 		spec := agents{}.specOf(flow.AgentRequest{NoEdits: noEdits}, model.Runner{}, "", nil, nil, nil, nil)
 
 		assert.Equal(t, noEdits, spec.NoEdits, "a step with edits = False starts without the edit mode")
+	}
+}
+
+func TestAgents_TheSpecOfAStepCarriesItsSubagentsSwitch(t *testing.T) {
+	t.Parallel()
+
+	for _, may := range []bool{false, true} {
+		spec := agents{}.specOf(flow.AgentRequest{Subagents: may}, model.Runner{}, "", nil, nil, nil, nil)
+
+		assert.Equal(t, may, spec.Subagents)
 	}
 }
 

@@ -72,6 +72,10 @@ func TestMain(m *testing.M) {
 		return
 	}
 
+	if len(os.Args) > 2 && os.Args[1] == fakeHoldArg {
+		fakeHold()
+	}
+
 	testscript.Main(m, map[string]func(){"beehest": e2eBeehest, "beehestreal": e2eReal, "beehestswarm": e2eSwarm, "beehestround": e2eRound})
 }
 
@@ -526,7 +530,7 @@ func (a e2eAgents) Run(ctx context.Context, request flow.AgentRequest) (agent.Re
 
 	result := agent.Runner{}.Run(ctx, agent.Spec{
 		Adapter: adapter, Runner: runner, ConfigFolder: a.dir,
-		Dir: a.dir, Prompt: prompt, Env: env, Log: tap, OnStart: request.Started, NoEdits: request.NoEdits, Resume: request.Resume,
+		Dir: a.dir, Prompt: prompt, Env: env, Log: tap, OnStart: request.Started, NoEdits: request.NoEdits, Subagents: request.Subagents, Resume: request.Resume,
 	})
 
 	result, err := endOf(adapter, runner.ConfigDir, a.dir, tap, result)
@@ -1033,6 +1037,7 @@ func TestScripts(t *testing.T) {
 			"pipeinit": cmdPipelineInit, "pipefakes": cmdPipelineFakes,
 			"approvalsfakes": cmdApprovalsFakes, "forgefake": cmdForgeFake, "approvalsinit": cmdApprovalsInit, "approvalskeys": cmdApprovalsKeys,
 			"reviewfakes": cmdReviewLoopFakes, "claudemodel": cmdClaudeModel, "pgdatabase": cmdPgDatabase, "dbquery": cmdDBQuery,
+			"oldrun": cmdOldRun,
 		},
 		Condition: e2eCondition,
 	})

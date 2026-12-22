@@ -23,9 +23,45 @@ The keys `timeout` and `idle_timeout` of the `agent` call take a duration text, 
 - A run that a limit ends has the outcome `timed-out` or `idle`. The step fails with an error that names the outcome and the item, and the item stops.
 - The key `timeout_as_stop = True` of the `agent` call changes that for one call. A run that a limit ends is then a result with the output `stop` `timeout`, and the step does not fail. The default is false, so a call that does not ask gets the error.
 
+### Subagents of a step
+
+An agent step starts no subagent. The key `subagents = True` of the `agent` call changes that for one step. The default is false, and it holds for each workflow, also for one that was written before the key existed. A child run, a resumed step and a replacement step use the value of their own call.
+
+The switch is a setting of the agent CLI, so each adapter has its own:
+
+- **Claude Code.** `--disallowedTools` removes `Agent`, `Task` and `Workflow`. `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS=1` turns off the skills that ship with Claude Code, because `/code-review` starts a subagent even with those tools removed. A prompt that starts with `/code-review` then reaches the model as plain text. A skill with `context: fork` in its frontmatter runs in a subagent by itself, so a step that loads one does not start. The note names the skill and the key.
+- **Codex.** `-c agents.enabled=false -c features.multi_agent_v2=false` turns both subagent features off. These arguments win over the `config.toml` of the login.
+- **Gemini.** A system settings file in the run folder turns the agents off and excludes the tool `invoke_agent`. `GEMINI_CLI_SYSTEM_SETTINGS_PATH` names the file, and it wins over the settings of the user and of the project. If the machine has its own system settings file with the same two settings, the file of the run is a copy of it, so the policy of the machine stays. If the file of the machine does not hold them, the step does not start, and the note gives the lines to add.
+- **OpenCode.** The config of the run denies the permissions `task` and `subagent`, at the top level and for the agent `build`. The limit that stays: a config that sets `default_agent` to another agent, and allows `task` for that agent, opens the subagents again in a step with no sandbox. OpenCode 2.5.1 also keeps its automation tools, which can send a prompt at a later time: the denial does not take them away.
+
+The switches for Codex and Gemini come from the source of these CLIs. No run of the real CLI proves them (#1790).
+
+A shell command of a step can still start another agent CLI. The switch covers the tools of the agent only.
+
+Some caps do not see the work of a subagent, so a step with `subagents = True` can pass them:
+
+| Agent | Caps that miss the work of a subagent |
+|---|---|
+| Claude Code | the context cap |
+| OpenCode | the turn cap and the cost cap |
+| Codex | not tested |
+| Gemini | not tested |
+
+`beehest check workflow` prints a note for each such step. The token count of a Claude Code step is the sum over all models that its result line lists, with the subagents.
+
+#### Subagents of a step with no edits
+
+A step with `edits = False` and `subagents = True` starts on Codex and Gemini only. There a subagent works under the same denial as the step: Codex copies the read-only sandbox of the step to the subagent, and Gemini applies its plan mode to the whole run. This comes from their source too, and no run of the real CLI proves it (#1790).
+
+On Claude Code and OpenCode the step does not start, because a subagent takes its permission to edit from its own config. An agent of the project with `permissionMode: acceptEdits` edited a file in a run of Claude Code 2.1.355 that had no permission to edit. `beehest run` and `beehest check workflow --project` refuse such a call before any step runs, if the call names its runner as a text.
+
 ### The OpenCode adapter and its limits
 
-The adapter starts `opencode run --format json` and reads its event stream. The prompt goes on stdin; no message argument follows `run`. The adapter never passes `--auto`, so a file tool that reaches outside the work folder stays refused, except the folder of the output file of the step: the launch allows it in the config of the run (`OPENCODE_CONFIG_CONTENT`, `external_directory`).
+The adapter starts `opencode run --format json` and reads its event stream. The prompt goes on stdin; no message argument follows `run`. The adapter never passes `--auto`, so a file tool that reaches outside the work folder stays refused, except the folder of the output file of the step: the launch allows it in the config of the run (`OPENCODE_CONFIG_CONTENT`, `external_directory`). OpenCode 2.x does not read the variable `OPENCODE_PERMISSION`.
+
+A step with `edits = False` gets the permissions `edit`, `task` and `subagent` as `deny` in the same config, at the top level and for the agent `build`. The subagents are off because a subagent has the permission of its own config, which can allow the edits. The config also sets `default_agent` to `build`, so such a step does not run another default agent that the project names. The denial removes the edit tools of OpenCode. It does not stop the shell, an MCP tool or a custom tool of the project from writing a file.
+
+One limit stays for OpenCode 1.x in a step with no sandbox. If the config of the project gives the agent `build` a permission `edit` and, after it, the permission `"*": "allow"`, the edits are open again. OpenCode 2.x keeps the denial.
 
 A step author must know these limits:
 
@@ -94,7 +130,7 @@ The `TRACEPARENT` names the run and the step. The trace id is the first 16 bytes
 
 No other variable of the caller reaches it. `SSH_AUTH_SOCK` is not on the list, for any step, sandboxed or not, and the usage reader and the `command` step use the same list. If the login folder is missing, the run does not start, because the CLI would create an empty profile there.
 
-The CLI runs in its own process group through `proc`. A total timeout, an idle timeout or a cancel of the context kills the group. Each write on stdout or stderr resets the idle timeout. When the CLI exits, the group is killed again, so no child outlives the step. On Linux, with `agents.reap_leftovers` true, the CLI also runs in a systemd user scope, outside the sandbox enforcer, and the scope stops when the CLI exits, so a child that called `setsid` dies too. If the scope cannot start, the run does not start, and the note names the fix: `loginctl enable-linger`, or `agents.reap_leftovers = False`. A scope that does not stop adds a note to the result and does not change the outcome. With the setting false, only the process group dies.
+The CLI runs in its own process group through `proc`. A total timeout, an idle timeout or a cancel of the context kills the group. Each write on stdout or stderr resets the idle timeout. When the CLI exits, the group is killed again, so no child outlives the step. On Linux, with `agents.reap_leftovers` true, the CLI also runs in a systemd user scope, outside the sandbox enforcer, and the scope stops when the CLI exits, so a child that called `setsid` dies too. A server that the run starts for the CLI has a process group and a scope of its own, and both end with the run. If the scope cannot start, the run does not start, and the note names the fix: `loginctl enable-linger`, or `agents.reap_leftovers = False`. A scope that does not stop adds a note to the result and does not change the outcome. With the setting false, only the process group dies.
 
 Stdout is the transcript. A line writer redacts each line before it reaches the log: the token value, the redactor of the engine and anything shaped like an `sk-ant-` key. The redactor of the engine holds the values of the environment variables whose name marks a secret, as the [durable loop](durable-loop.md) describes. A value shorter than 8 bytes is not redacted. A line longer than 16 MiB is dropped, so a secret is never split across two writes. Stderr keeps a redacted tail of 4 KiB for the result.
 

@@ -10,6 +10,8 @@ The trunk commits are already reviewed. Review what the merge adds on top of the
 
 Approve when you find none of these. Write `changes` with the findings in your reply text when you find one. The round then waits for the owner with the reason `sync-review`, and nothing lands.
 
+**Start each finding with `measured` or `by reading`.** `measured` means that you ran it at this head.
+
 Write it to {{ .output_file }} as JSON, for example `{"verdict":"approve"}`. The verdict is `approve` or `changes`.
 
 ## Facts of the project

@@ -82,6 +82,7 @@ The Change column says how the pair differs from the contract that the five piec
 | `agent` | `runner` | unchanged | 3: `examples/opencode-local/workflow.star`, `examples/remediation/workflow.star` and 1 more |
 | `agent` | `sandbox` | unchanged | 13: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 11 more |
 | `agent` | `skill` | #787: new, the skill that the agent CLI loads before the first turn of the model | 1: `examples/remediation/workflow.star` |
+| `agent` | `subagents` | #1762: new, true lets the agent start subagents, which no step may do by default | 0 |
 | `agent` | `timeout` | unchanged | 6: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 4 more |
 | `agent` | `timeout_as_stop` | #1440: new, true gives a run that `timeout` or `idle_timeout` ended as a result with the stop `timeout` | 1: `internal/workflow/lib/handoff.star` |
 | `base_tip` | `-` | #503: new, reads the tip commit of a base on the forge and its tree | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/batch.star` |
@@ -115,10 +116,10 @@ The Change column says how the pair differs from the contract that the five piec
 | `earlier_calls` | `-` | unchanged | 1: `internal/workflow/lib/review_fix.star` |
 | `earlier_calls` | `call` | unchanged | 1: `internal/workflow/lib/review_fix.star` |
 | `earlier_calls` | `name` | unchanged | 1: `internal/workflow/lib/review_fix.star` |
-| `earlier_reads` | `-` | #500: new, returns the recorded results of the earlier steps of one kind and name, newest run first | 1: `internal/workflow/lib/scope.star` |
+| `earlier_reads` | `-` | #500: new, returns the recorded results of the earlier steps of one kind and name, newest run first | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/scope.star` |
 | `earlier_reads` | `item` | #500: new | 1: `internal/workflow/lib/scope.star` |
-| `earlier_reads` | `kind` | #500: new | 1: `internal/workflow/lib/scope.star` |
-| `earlier_reads` | `name` | #500: new | 1: `internal/workflow/lib/scope.star` |
+| `earlier_reads` | `kind` | #500: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/scope.star` |
+| `earlier_reads` | `name` | #500: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/scope.star` |
 | `earlier_reads` | `own_run` | #500: new | 1: `internal/workflow/lib/scope.star` |
 | `env` | `-` | unchanged | 21: `examples/approvals/audit.star`, `examples/approvals/policy.star` and 19 more |
 | `env` | `default` | unchanged | 14: `examples/approvals/policy.star`, `examples/desk/eval.star` and 12 more |
@@ -394,9 +395,9 @@ The Change column says how the pair differs from the contract that the five piec
 | `struct` | `-` | unchanged | 21: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 19 more |
 | `wait` | `-` | unchanged | 14: `examples/approvals/workflow.star`, `examples/desk/eval.star` and 12 more |
 | `wait` | `choices` | unchanged | 5: `examples/approvals/workflow.star`, `examples/maintenance/bump.star` and 3 more |
-| `wait` | `holds` | #1369: new | 1: `internal/workflow/lib/hold.star` |
+| `wait` | `holds` | #1369: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/hold.star` |
 | `wait` | `name` | unchanged | 14: `examples/approvals/workflow.star`, `examples/desk/eval.star` and 12 more |
-| `wait` | `question` | unchanged | 9: `examples/approvals/workflow.star`, `examples/desk/eval.star` and 7 more |
+| `wait` | `question` | unchanged | 10: `examples/approvals/workflow.star`, `examples/desk/eval.star` and 8 more |
 | `wait` | `quorum` | unchanged | 1: `examples/approvals/workflow.star` |
 | `wait` | `remind` | unchanged | 1: `examples/approvals/workflow.star` |
 | `wait` | `schema` | #439: new | 1: `examples/research-desk/workflow.star` |
