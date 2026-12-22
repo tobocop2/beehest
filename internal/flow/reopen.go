@@ -252,7 +252,7 @@ func reopensOnResume(row dbos.WorkflowStatus, canceled map[string]bool, move boo
 		return true
 	case state != runCancelled:
 		return false
-	case row.Name == leaseHoldName:
+	case row.Name == leaseHoldName, row.Name == laneStartName:
 		return true
 	}
 
@@ -329,7 +329,7 @@ func (c *Client) reopenClaimed(row dbos.WorkflowStatus, opts ...dbos.RewindWorkf
 // reopenAgain puts one child back to work. DBOS resumes a canceled run, on queue, the items queue of its depth, so that the parent can start it again by the same id, and rewinds a failed one.
 // A move to this build (opts holds the restamp) rewinds a canceled run too, because only a rewind restamps a run.
 func (c *Client) reopenAgain(row dbos.WorkflowStatus, queue string, opts ...dbos.RewindWorkflowOption) error {
-	if row.Status != dbos.WorkflowStatusCancelled || row.Name == leaseHoldName {
+	if row.Status != dbos.WorkflowStatusCancelled || row.Name == leaseHoldName || row.Name == laneStartName {
 		return c.reopen(row.ID, opts...)
 	}
 

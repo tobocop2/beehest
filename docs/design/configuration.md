@@ -64,11 +64,13 @@ The override of a window is `BEEHEST_POOL_<NAME>_MAX`, with the name of the wind
 
 ### `project(...)`
 
-The project arguments are `repo`, `source`, `tracker`, `claims`, `forge`, `base_branch`, `gate`, `gate_steps`, `test_report`, `notify`, `notify_timeout`, `pin_file`, `gate_program`, `visibility`, `sandbox`, `sandbox_read`, `sandbox_deny`, `sandbox_enforcer`, `gate_network`, `gate_allow_write`, `pr_label`, `max_spawn_depth`, `security_alerts` and `build_host`.
+The project arguments are `repo`, `source`, `tracker`, `claims`, `forge`, `base_branch`, `gate`, `gate_steps`, `test_report`, `notify`, `notify_timeout`, `pin_file`, `gate_program`, `visibility`, `sandbox`, `sandbox_read`, `sandbox_deny`, `sandbox_enforcer`, `gate_network`, `gate_allow_write`, `pr_label`, `max_spawn_depth`, `lane_start_gap_minutes`, `security_alerts` and `build_host`.
 
 `security_alerts` is `True` or `False`. It defaults to `False`. When it is `True`, a merge reads the open security alerts of the pull request at the gated head, and refuses before any write when one is open. A read that fails also refuses. The start refuses a project whose forge cannot read security alerts, or whose code scanning is off. See [the forge abilities](forge.md).
 
 `max_spawn_depth` is the deepest level below the run a user started at which `spawn` may start a run. It defaults to 3, so a research desk can spawn sources and each source can spawn claims. A project that must not fan out further than one level sets 1. A value below 1 is refused. `beehest check workflow --project <name> --dry-run` uses the cap of the named project.
+
+`lane_start_gap_minutes` is the least number of minutes between the starts of two lanes. A lane is a run that the `spawn` of a round starts. The key limits how often a lane starts, and `vars.round.lane_cap` limits how many run at once. It takes a whole number from 1 to 1440. A project with no key has no limit, and any other value is refused. See [the start limit of a project](workflow-files.md#the-start-limit-of-a-project).
 
 `pr_label` is the label of every item pull request that the `pr_open` step opens. It defaults to `made-by-beehest`, and an empty value is refused. The forge creates the label first when the repository has none. The sync and integration pull requests of the remediation example carry the same label, because the steps `round_sync` and `integration_pull` read the `pr_label` of the project.
 
