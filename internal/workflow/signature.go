@@ -472,11 +472,13 @@ func mergeParams() []Param {
 	}
 }
 
-// handOffParams are the parameters of hand_off: the keywords of a list of merge that a hand-off reads.
+// handOffParams are the parameters of hand_off: the members, and the keywords of merge that the guards read.
 func handOffParams() []Param {
 	return []Param{
 		{Name: "prs", Kind: KindList, Required: true, Rule: prsRule, Members: true},
 		filled("base"), filled("repo"),
+		{Name: "own", Kind: KindDict, Required: true, Rule: ownRule, Why: "The guards read it before a pull request is marked ready. Add this line: own = {\"logins\": [\"your-login\"], \"emails\": [\"you@example.com\"]}."},
+		opt(holdKeyword, KindText), forbidText(),
 		{Name: nameKeyword, Kind: KindText, Required: true, Why: "The name makes the step names of the call unique, so use one for each call of the run."},
 	}
 }

@@ -68,21 +68,26 @@ func (a *attempt) authors() *refusal {
 
 // unlinkedCommits returns, for each commit whose first author has no login, the short id and a detail line `<sha9> <address> ?`.
 func unlinkedCommits(view model.PullRequest) (shas, authors []string) {
-	for _, commit := range view.Commits {
-		email, login := noLogin, noLogin
-
-		if len(commit.Authors) > 0 {
-			email, login = orUnknown(commit.Authors[0].Email), orUnknown(commit.Authors[0].Login)
-		}
-
-		if login == noLogin {
+	for i, commit := range view.Commits {
+		email, login := firstAuthor(view, i)
+		if login == "" {
 			sha := model.FirstRunes(commit.Oid, shaWidth)
 			shas = append(shas, "  "+sha)
-			authors = append(authors, fmt.Sprintf("  %s %s %s", sha, email, login))
+			authors = append(authors, fmt.Sprintf("  %s %s %s", sha, orUnknown(email), noLogin))
 		}
 	}
 
 	return shas, authors
+}
+
+// firstAuthor returns the address and the login of the first author of the commit at the index. Both are empty when the forge names no author.
+func firstAuthor(view model.PullRequest, i int) (email, login string) {
+	authors := view.Commits[i].Authors
+	if len(authors) == 0 {
+		return "", ""
+	}
+
+	return authors[0].Email, authors[0].Login
 }
 
 func orUnknown(value string) string {

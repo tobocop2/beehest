@@ -6,7 +6,7 @@
 #   judge: grades every claim supported, except a claim that says "opposite". The file credulous in the work folder makes it grade that claim supported too.
 #   writer: one paragraph for each claim line, with its marker. The file bad-prose makes the first paragraph state a number that no quote holds.
 #   abstract: one line. The file drift makes it change the page /page/a, so that the quote of the first section left its page.
-prompt=$(cat)
+prompt=$(beehestprompt)
 printf '%s\n' "$prompt" > "@WORK@/last-prompt.txt"
 write=$(printf '%s\n' "$prompt" | sed -n 's/.* to \(\/[^ ]*\) as JSON.*/\1/p' | head -n 1)
 case $prompt in

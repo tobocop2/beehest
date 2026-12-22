@@ -2,7 +2,7 @@
 # The fake claude of the ticket pipeline scripts. It is the classify agent. It reads the records file that the prompt names and logs "classify <day>" to calls.log in the work folder.
 # The program holds the work folder in place of @WORK@. The file mode-<day> in the work folder changes the labels of that day:
 #   unsure labels every ticket unsure. short drops the last ticket. spam labels the first ticket with a label that is not allowed.
-prompt=$(cat)
+prompt=$(beehestprompt)
 write=$(printf '%s\n' "$prompt" | sed -n 's/.* to \(\/[^ ]*\) as JSON.*/\1/p' | head -n 1)
 day=$(printf '%s\n' "$prompt" | sed -n 's/^Read the tickets of \([0-9-]*\) in .*/\1/p' | head -n 1)
 records=$(printf '%s\n' "$prompt" | sed -n 's/^Read the tickets of [0-9-]* in `\([^`]*\)`.*/\1/p' | head -n 1)

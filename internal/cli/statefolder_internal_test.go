@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -250,6 +251,43 @@ func TestTempFolder_ARelativeTMPDIRFailsWhenTheWorkingFolderIsGone(t *testing.T)
 
 	require.Error(t, err)
 	require.Error(t, checkTempOutsideSource(projectsAt(t.TempDir()), tempEnv("rel")))
+}
+
+func TestWorkingFolder_ANameThatNoFolderHasIsRefused(t *testing.T) {
+	t.Parallel()
+
+	removed := filepath.Join(t.TempDir(), "removed")
+
+	_, err := workingFolder(func() (string, error) { return removed, nil })
+
+	require.ErrorIs(t, err, fs.ErrNotExist)
+}
+
+func TestWorkingFolder_AFolderUnderAParentThatCannotBeSearchedIsTaken(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() == 0 {
+		t.Skip("root searches a folder of any mode")
+	}
+
+	parent := filepath.Join(t.TempDir(), "closed")
+	work := filepath.Join(parent, "work")
+	require.NoError(t, os.MkdirAll(work, 0o700))
+	require.NoError(t, os.Chmod(parent, 0))
+	t.Cleanup(func() { assert.NoError(t, os.Chmod(parent, 0o700)) }) //nolint:gosec // a folder needs the search bit to be removed
+
+	got, err := workingFolder(func() (string, error) { return work, nil })
+
+	require.NoError(t, err)
+	assert.Equal(t, work, got)
+}
+
+func TestWorkingFolder_AFailedReadIsReported(t *testing.T) {
+	t.Parallel()
+
+	_, err := workingFolder(func() (string, error) { return "", fs.ErrPermission })
+
+	require.ErrorIs(t, err, fs.ErrPermission)
 }
 
 func TestRefuseTempInside_ACaseFoldingFileSystemMakesTheSameFolderInWhateverCase(t *testing.T) {

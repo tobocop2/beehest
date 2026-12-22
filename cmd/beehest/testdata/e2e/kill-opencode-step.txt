@@ -28,7 +28,7 @@ waitsession ses_1
 oldrun recorded 2
 kill -KILL
 wait
-oldrun live 1
+oldrun live 1 1
 
 rm fake/hang
 exec beehestreal run old-server local --workflow flow/step.star

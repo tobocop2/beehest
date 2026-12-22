@@ -28,6 +28,10 @@ func (a *attempt) orphans() *refusal {
 	kids, stop := a.children()
 	a.kids = kids
 
+	if stop == nil && len(kids) > 0 && a.lander == ownerLands {
+		a.note(fmt.Sprintf("open pull requests on the branch of #%d: %s. After the merge, check that the forge moved each one onto %s, or retarget it.", a.req.PR, strings.Join(hashed(kids), " "), a.req.Base))
+	}
+
 	return stop
 }
 
@@ -51,7 +55,7 @@ func (a *attempt) children() ([]int, *refusal) {
 
 	kids, err := a.openOn(branch)
 	if err != nil {
-		return nil, refuse("REFUSE: cannot read the open pull requests to check for stacked children").detailed(err.Error())
+		return nil, refuse("REFUSE: cannot read the open pull requests to check for stacked children").failedRead(err).detailed(err.Error())
 	}
 
 	if len(kids) > 0 {
@@ -149,7 +153,7 @@ func onBranch(rows []model.PullRequest, branch string) []int {
 func (a *attempt) unstacked(kids []int) ([]int, *refusal) {
 	mine, err := a.forge.StackID(a.ctx, a.req.PR)
 	if err != nil {
-		return nil, refuse(fmt.Sprintf("REFUSE: cannot read which stack #%d is in", a.req.PR))
+		return nil, refuse(fmt.Sprintf("REFUSE: cannot read which stack #%d is in", a.req.PR)).failedRead(err)
 	}
 
 	var loose []int
@@ -176,7 +180,7 @@ func (a *attempt) sameStack(mine string, kid int) (bool, *refusal) {
 
 	theirs, err := a.forge.StackID(a.ctx, kid)
 	if err != nil {
-		return false, refuse(fmt.Sprintf("REFUSE: cannot read which stack #%d is in", kid))
+		return false, refuse(fmt.Sprintf("REFUSE: cannot read which stack #%d is in", kid)).failedRead(err)
 	}
 
 	if theirs == mine {

@@ -2,6 +2,7 @@ package forgejo
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -59,10 +60,14 @@ func (f *Forge) merge(ctx context.Context, pr int, body mergeBody) error {
 	return refuseWrite(err, "cannot merge pull request "+strconv.Itoa(pr))
 }
 
-// refuseWrite wraps the failure of a write as a refusal. A write that worked is nil.
+// refuseWrite wraps the failure of a write as a refusal. A write that worked is nil. An answer 403 also has the cause forge.ErrNoPermission.
 func refuseWrite(err error, message string) error {
 	if err == nil {
 		return nil
+	}
+
+	if answered(err, statusForbidden) {
+		err = errors.Join(forge.ErrNoPermission, err)
 	}
 
 	return forge.Refusal(message, err)

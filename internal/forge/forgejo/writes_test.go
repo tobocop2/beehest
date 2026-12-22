@@ -1,12 +1,14 @@
 package forgejo
 
 import (
+	"errors"
 	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -137,6 +139,23 @@ func TestSetDraft_AFailedReadOrEditIsAnError(t *testing.T) {
 	_, f = serve(t, map[string]http.HandlerFunc{"GET " + apiRoot + "pulls/5": jsonOf(pullObj(5, "a", "", "ann", "h", "main"))})
 
 	require.ErrorContains(t, f.SetDraft(t.Context(), 5, true), "cannot change the draft state of pull request 5")
+}
+
+func TestSetDraft_OnlyAForbiddenAnswerIsAMissingPermission(t *testing.T) {
+	t.Parallel()
+
+	for status, denied := range map[int]bool{http.StatusForbidden: true, http.StatusInternalServerError: false, http.StatusTooManyRequests: false} {
+		routes := map[string]http.HandlerFunc{}
+		routes["GET "+apiRoot+"pulls/5"] = jsonOf(pullObj(5, "WIP: a", "", "ann", "h", "main"))
+		routes["PATCH "+apiRoot+"pulls/5"] = answer(status, `{"message": "no"}`)
+
+		_, f := serve(t, routes)
+		err := f.SetDraft(t.Context(), 5, false)
+
+		require.ErrorContains(t, err, "cannot change the draft state of pull request 5")
+		assert.Equal(t, denied, errors.Is(err, forge.ErrNoPermission), "status %d", status)
+		assert.True(t, answered(err, status), "the answer stays in the error")
+	}
 }
 
 func TestSetBase_RetargetsAndFails(t *testing.T) {

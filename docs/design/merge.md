@@ -109,7 +109,36 @@ After guard 0, the guards refuse in this order:
 14. open threads,
 15. the forbidden text of `forbid_text`,
 16. commits with no linked account,
-17. the draft rule.
+17. commits of ours with another address,
+18. the draft rule.
+
+#### The address of a commit of ours
+
+A clone with a wrong `user.email` makes commits that the forge shows under another account. So a pull request whose author is an own login may hold only commits of the owner.
+
+- The first author and the committer of each commit must have an address of `own.emails`. Case does not count.
+- The committer may be the account of the forge itself, for example `web-flow` of GitHub for an edit in the web page.
+- A private address of the forge, such as `<id>+<login>@users.noreply.github.com`, is refused unless `own.emails` lists it.
+- A pull request of another account is not judged here.
+
+The refusal names the short id of each commit and the owner addresses. The wrong address is only in the detail of the run record.
+
+#### The guards of a hand-off
+
+`hand_off` marks a pull request ready, and the owner merges it. `HandOver` and `Run` read one table of guards, and each row says if it runs for a hand-off. Nothing else in a batch can mark a pull request ready.
+
+| Guard | Hand-off |
+|---|---|
+| Own work | Reads the same facts and needs no approval, because the merge of the owner is the approval. An incomplete list, or an owner login or address that is not set, still refuses |
+| Request, gated commit id, state, base, head, mergeable flag, hold label, closing references, security alerts | Same as the merge |
+| Children | Pass. A note names each open pull request on the branch |
+| Checks | A failed check refuses, and a check that runs defers. A head with no passed check is a note. With `vars.ci_once` true, the Actions checks of a lane do not count, as in a merge, and a lane with no other check gets no note |
+| Change requests, open threads, the reviewed commit, `forbid_text`, linked accounts, commit addresses | Same as the merge |
+| Protection of the base, tip of the base, intent, CI files, proof of the landing, draft rule | Not run. They guard the merge call of the engine |
+
+The ready step reads the state and the head again right before the mark, and a head that moved refuses. A mark that the forge refuses for a missing permission is a plain refusal, and it names the permission. A timeout or a server error defers.
+
+The guards read the same facts on every forge. When a forge cannot give a fact, the guard that needs it refuses and names the missing ability. That refusal is plain and does not defer, because the same read fails every time.
 
 #### Protection of the base
 
@@ -152,7 +181,7 @@ A child is an open pull request whose base is the branch of the pull request. Af
 
 #### Checks
 
-A check that skipped is not a pass. With no pass, the merge refuses unless `AllowNoChecks` is set.
+A check that skipped is not a pass. With no pass, the merge refuses unless `AllowNoChecks` is set. A hand-off passes with a note.
 
 #### Queued merge of a native stack
 
@@ -239,7 +268,7 @@ The batch lands a set of reviewed pull requests with one gate run for the whole 
 
 ### The union merge
 
-`merge(members, base, repo, gate, hold, own, forbid_text, name)` lands one gated union. The step `merge:<name>.plan` reads the base tip and folds the member heads onto it in order with git, without a working copy. A conflict, or a fold whose last tree is not the tree of the gate, merges nothing and returns `moved`. Each member then merges through `Run` of this package, pinned to its head and to the tree of its prefix. The engine trusts only a gate that this run recorded and that passed. `hand_off` is its own builtin and lands nothing.
+`merge(members, base, repo, gate, hold, own, forbid_text, name)` lands one gated union. The step `merge:<name>.plan` reads the base tip and folds the member heads onto it in order with git, without a working copy. A conflict, or a fold whose last tree is not the tree of the gate, merges nothing and returns `moved`. Each member then merges through `Run` of this package, pinned to its head and to the tree of its prefix. The engine trusts only a gate that this run recorded and that passed. `hand_off` is its own builtin and lands nothing (see The guards of a hand-off).
 
 ### Git version
 

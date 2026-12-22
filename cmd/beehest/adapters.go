@@ -114,10 +114,11 @@ type forgeAdapter struct {
 }
 
 // ciPolicy is what a forge says about its CI files: the paths that need a token that can change CI (a folder ends in a slash), and the command that gives the token that right.
-// An empty fix means the forge has no such command.
+// An empty fix means the forge has no such command. webCommitter is the login that the forge commits with for a change in its web page. Empty means the forge has none.
 type ciPolicy struct {
-	paths []string
-	fix   string
+	paths        []string
+	fix          string
+	webCommitter string
 }
 
 // ciOf returns the CI policy of the forge. A forge with no entry has none.
@@ -245,7 +246,7 @@ func forgeEntries(roles *writers) map[model.ForgeName]forgeAdapter {
 		forgegithub.Name: {
 			registration: githubRegistration(forgegithub.Tool),
 			build:        func(project model.Project) (forge.Forge, error) { return newGithubForge(roles, project) },
-			ci:           ciPolicy{paths: []string{forgegithub.WorkflowDir}, fix: forgegithub.WorkflowFix},
+			ci:           ciPolicy{paths: []string{forgegithub.WorkflowDir}, fix: forgegithub.WorkflowFix, webCommitter: forgegithub.WebCommitter},
 		},
 		forgejo.Name:      instance,
 		forgejo.GiteaName: instance,

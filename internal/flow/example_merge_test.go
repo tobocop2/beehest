@@ -318,12 +318,21 @@ type forgeMerger struct {
 }
 
 func (m *forgeMerger) Merge(ctx context.Context, _, item, head string, settings MergeSettings) (merge.Result, error) {
+	return m.judged(ctx, item, head, settings, merge.Run)
+}
+
+func (m *forgeMerger) HandOver(ctx context.Context, _, item, head string, settings MergeSettings) (merge.Result, error) {
+	return m.judged(ctx, item, head, settings, merge.HandOver)
+}
+
+// judged runs one entry of the merge package over the forge fake of the item, and records the lines and the closes.
+func (m *forgeMerger) judged(ctx context.Context, item, head string, settings MergeSettings, land func(context.Context, merge.Forge, merge.Request) merge.Result) (merge.Result, error) {
 	rules, err := merge.Compile(settings.ForbidText)
 	if err != nil {
 		return merge.Result{}, err
 	}
 
-	got := merge.Run(ctx, m.worlds[item], merge.Request{
+	got := land(ctx, m.worlds[item], merge.Request{
 		Names: settings.Closes, Kept: settings.Kept, Pinned: settings.Closing, PR: testPull, Gated: head, Repo: settings.Repo, Base: settings.Base, Runners: []string{"bee-1"},
 		OwnLogins: settings.Logins, OwnEmails: settings.Emails, Answered: settings.Answered, OwnDraft: settings.OwnDraft,
 		Hold: settings.Hold, ForbidText: rules, GatedTree: settings.GatedTree, Intent: settings.Intent,
@@ -399,8 +408,16 @@ func TestExampleMerge_TheRoundLandsThroughTheBatchMergerAndTheGuardsOfTheForgeFa
 	}{
 		"two clean heads land at their pins": {},
 		"own work lands, because a member of the repository approved its head in the forge": {
+			over: map[string]any{"author": map[string]any{"login": shipOwner}, "commits": []any{map[string]any{
+				"oid": strings.Repeat("b", 40), "messageHeadline": "fix", "authors": []any{map[string]any{"email": shipMail, "login": shipOwner}},
+			}}},
+			setup:   func(w *landWorld) { w.committer = model.Committer{Login: shipOwner, Email: shipMail} },
+			approve: true,
+		},
+		"own work with the address of another account is refused, although a member approved its head": {
 			over:    map[string]any{"author": map[string]any{"login": shipOwner}},
 			approve: true,
+			refusal: "these commits of ours carry an address other than " + shipMail,
 		},
 		"own work that nobody approved is refused with no write": {
 			over:    map[string]any{"author": map[string]any{"login": shipOwner}},

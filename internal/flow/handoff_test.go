@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/merge"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/review"
 )
@@ -90,6 +91,24 @@ func (f *handForge) setDraft(item string, draft bool) error {
 	return nil
 }
 
+// handOver marks the pull request of the item ready when the last read served a draft. A mark that fails is a refusal whose cause can pass.
+func (f *handForge) handOver(item string) merge.Result {
+	f.mu.Lock()
+	script := f.views[item]
+	view := script[min(f.reads[item], len(script))-1]
+	f.mu.Unlock()
+
+	if !view.Draft {
+		return merge.Result{Stop: merge.Done}
+	}
+
+	if err := f.setDraft(item, false); err != nil {
+		return merge.Result{Stop: merge.Refused, Reason: merge.Transient, Refusal: []string{"REFUSE: cannot mark the pull request ready"}}
+	}
+
+	return merge.Result{Stop: merge.Done}
+}
+
 func (f *handForge) marked() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -130,8 +149,8 @@ func (h *repoHost) Pull(ctx context.Context, _, item, _, reviewed string) (revie
 	return standing, nil
 }
 
-func (h *repoHost) SetDraft(_ context.Context, _, item, _ string, draft bool) error {
-	return h.pr.setDraft(item, draft)
+func (h *repoHost) Draft(_ context.Context, _, item, _ string) error {
+	return h.pr.setDraft(item, true)
 }
 
 // handRig is a batch rig whose host serves the pull requests of a hand-off. Each view is written as state, draft flag and head.
@@ -170,6 +189,9 @@ func (r *handRig) view(item, state string, draft bool, head ...string) fakePull 
 	return fakePull{State: state, Draft: draft, Head: at}
 }
 
+// ownWork is the own argument of the hand-off calls of the tests.
+const ownWork = `own = {"logins": ["me"], "emails": ["me@x"]}, `
+
 // body writes a hand-off call over the listed items and a command that reports the result.
 func (r *handRig) body(items, extra string) string {
 	var prs []string
@@ -178,7 +200,7 @@ func (r *handRig) body(items, extra string) string {
 		prs = append(prs, `struct(item = "`+item+`", head = "`+r.heads[item]+`", closes = [])`)
 	}
 
-	return `out = hand_off(prs = [` + strings.Join(prs, ", ") + `], base = "main", repo = "o/r", ` + extra + `name = "b")
+	return `out = hand_off(prs = [` + strings.Join(prs, ", ") + `], base = "main", repo = "o/r", ` + ownWork + extra + `name = "b")
 command(name = "report", run = ["report", ",".join(out.merged), ",".join([m.item + "@" + m.head for m in out.moved]), ",".join([r.item + ":" + r.reason for r in out.rejected]), str(out.gates)])
 `
 }
@@ -297,16 +319,16 @@ func TestHandOff_AReadThatFailsEndsTheCallAndNamesTheItem(t *testing.T) {
 	require.ErrorContains(t, err, "read the pull request of item 1: forge is down")
 }
 
-func TestHandOff_AReadyMarkThatFailsEndsTheCallAndNamesTheItem(t *testing.T) {
+func TestHandOff_AHandOverThatEndsWithAnErrorEndsTheCallAndNamesTheItem(t *testing.T) {
 	t.Parallel()
 
 	rig := newHandRig(t)
 	rig.script("1", rig.view("1", "OPEN", true))
-	rig.host.pr.draftErr[false] = errors.New("no permission")
+	rig.merger.handErr = errors.New("no project")
 
 	_, err := rig.walk(t, rig.body("1", ""))
 
-	require.ErrorContains(t, err, "mark the pull request of item 1 ready: no permission")
+	require.ErrorContains(t, err, "mark the pull request of item 1 ready: no project")
 }
 
 func TestHandOff_ADraftCallThatFailsAfterAMovedHeadTellsTheOwnerToConvertByHand(t *testing.T) {
@@ -734,8 +756,11 @@ func TestHandOff_ACancelDraftsOnlyTheMembersThatHaveNotEnded(t *testing.T) {
 	rig.script("1", rig.view("1", "OPEN", true), rig.view("1", "MERGED", false))
 	rig.script("2", rig.view("2", "OPEN", true), rig.view("2", "OPEN", false))
 	rig.script("3", rig.standing("3", true, func(v *fakePull) { v.Conflicting = true }))
+	rig.heads["4"] = strings.Repeat("4", 40)
+	rig.script("4", rig.view("4", "OPEN", true), rig.view("4", "OPEN", true), rig.view("4", "OPEN", false))
+	rig.merger.verdicts["4"] = refusedAs(merge.Transient, "REFUSE: a check still runs")
 	engine := rig.engine(t)
-	file := writeFlow(t, bodyFlow(rig.body("1 2 3", "")))
+	file := writeFlow(t, bodyFlow(rig.body("1 2 3 4", "")))
 	ended := make(chan error, 1)
 
 	go func() {
@@ -748,5 +773,5 @@ func TestHandOff_ACancelDraftsOnlyTheMembersThatHaveNotEnded(t *testing.T) {
 	rig.h.tick(t)
 
 	require.Error(t, receive(t, ended))
-	assert.Equal(t, []string{"1:false", "2:false", "2:true"}, rig.host.pr.marked(), "the merged member needs no draft call and the other one gets it")
+	assert.Equal(t, []string{"1:false", "2:false", "2:true"}, rig.host.pr.marked(), "the merged member and the deferred one, which the owner marked ready by hand, need no draft call, and the other one gets it")
 }

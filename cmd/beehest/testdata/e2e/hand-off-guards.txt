@@ -1,0 +1,21 @@
+# A hand-off runs the guards of the merge before it marks a pull request ready. The commit of the pull request of m1 has no linked account, so the draft stays a draft.
+# The owner gets no notice, and the call rejects the member with the reason of the guard. The workflow always stops and prints the result of the call.
+batchsetup
+replace config/projects/shop.star '    gate = "true",' '    gate = "true", notify = ["sh", "OWNER_SCRIPT"],'
+replace config/projects/shop.star OWNER_SCRIPT $WORK/forge/owner.sh
+replace flow/handoff.star 'name = "ask",' 'name = "ask", own = {"logins": ["dev"], "emails": ["dev@x"]},'
+replace flow/handoff.star 'if out.merged != ["m1"] or out.rejected or out.moved:' 'if True:'
+
+! exec beehest run 7 --workflow flow/handoff.star
+! grep '^SetDraft 1 false' forge/calls.log
+exists forge/draft-1
+! exists forge/notice.log
+stderr 'merged=\[\] rejected=.*no linked account'
+
+-- forge/calls.log --
+-- forge/draft-1 --
+-- forge/unlinked-1 --
+-- forge/owner.sh --
+folder=$(dirname "$0")
+echo "$@" >> "$folder/notice.log"
+date > "$folder/merged-1"

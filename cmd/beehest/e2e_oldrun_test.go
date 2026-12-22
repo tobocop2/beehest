@@ -35,9 +35,9 @@ type oldProcess struct{ pid, started, port string }
 // oldRunFile holds one line for each process that "oldrun live" found.
 const oldRunFile = "oldrun.tsv"
 
-// cmdOldRun is "oldrun recorded <n>", "oldrun live <n>" and "oldrun gone". "recorded" waits until the process file of the engine holds n rows, because
+// cmdOldRun is "oldrun recorded <n>", "oldrun live <servers> <n>" and "oldrun gone". "recorded" waits until the process file of the engine holds n rows, because
 // the engine writes the row of a process just after its start, and a kill between the two leaves a process that no record names.
-// It also kills what is left of the script when the script ends. "live" fails unless one fake server and n held processes of the script run, and records
+// It also kills what is left of the script when the script ends. "live" fails unless that many fake servers and n held processes of the script run, and records
 // every process whose command line names the work folder. "gone" waits until no recorded process runs, no recorded port takes a connection and no other
 // fake process of the script is left.
 func cmdOldRun(ts *testscript.TestScript, neg bool, args []string) {
@@ -46,12 +46,12 @@ func cmdOldRun(ts *testscript.TestScript, neg bool, args []string) {
 		ts.Fatalf("oldrun takes no !")
 	case len(args) == 2 && args[0] == "recorded":
 		oldRunRecorded(ts, args[1])
-	case len(args) == 2 && args[0] == "live":
-		oldRunLive(ts, args[1])
+	case len(args) == 3 && args[0] == "live":
+		oldRunLive(ts, args[1], args[2])
 	case len(args) == 1 && args[0] == "gone":
 		oldRunGone(ts)
 	default:
-		ts.Fatalf("usage: oldrun recorded <n> | oldrun live <n> | oldrun gone")
+		ts.Fatalf("usage: oldrun recorded <n> | oldrun live <servers> <n> | oldrun gone")
 	}
 }
 
@@ -67,10 +67,10 @@ func oldRunRecorded(ts *testscript.TestScript, rows string) {
 	}))
 }
 
-func oldRunLive(ts *testscript.TestScript, held string) {
+func oldRunLive(ts *testscript.TestScript, serving, held string) {
 	lines := scriptProcesses(ts)
-	if servers, holds := countOf(lines, fakeServeArg), countOf(lines, fakeHoldArg); servers != 1 || strconv.Itoa(holds) != held {
-		ts.Fatalf("oldrun: %d servers and %d held processes run, want 1 and %s:\n%s", servers, holds, held, strings.Join(lines, "\n"))
+	if servers, holds := strconv.Itoa(countOf(lines, fakeServeArg)), strconv.Itoa(countOf(lines, fakeHoldArg)); servers != serving || holds != held {
+		ts.Fatalf("oldrun: %s servers and %s held processes run, want %s and %s:\n%s", servers, holds, serving, held, strings.Join(lines, "\n"))
 	}
 
 	var text strings.Builder

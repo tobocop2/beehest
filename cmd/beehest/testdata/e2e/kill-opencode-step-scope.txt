@@ -42,7 +42,7 @@ oldrun recorded 3
 kill -KILL
 wait
 # The step and the tool of its server. The tool of the server that answered the models question is gone with that server.
-oldrun live 2
+oldrun live 1 2
 
 rm fake/hang
 exec beehestreal run old-server local --workflow flow/step.star

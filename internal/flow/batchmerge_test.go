@@ -32,7 +32,7 @@ func newBatchRig(t *testing.T) *batchRig {
 	rig.h.preflight = &fakePreflight{}
 	rig.host = &repoHost{repo: repo}
 	rig.gate = &treeGate{repo: repo}
-	rig.merger = &landMerger{repo: repo, script: map[string][]merge.Result{}}
+	rig.merger = &landMerger{repo: repo, host: rig.host, script: map[string][]merge.Result{}, verdicts: map[string]merge.Result{}}
 
 	return rig
 }

@@ -10,6 +10,7 @@ func readPins() []docPin {
 		engineRow    = "TestPRChecks_ACheckRunWithAnEngineNameIsNeverTheEnginesOwnWhateverTheWriterPosted"
 		moved        = "TestPullsEdit_ATextThatMovedIsRefusedBeforeAnyWrite"
 		raised       = "TestPREdit_AForgeThatRefusesTheAuthorStopsTheStepAndRecordsNoOldText"
+		handSettings = "TestHandOff_TheGuardsGetTheSettingsOfTheCallAndTheFactsOfTheMember"
 	)
 
 	return []docPin{
@@ -26,7 +27,11 @@ func readPins() []docPin {
 			"TestForeignCode_AForeignMemberOfABatchIsRejectedBeforeAnyGateAndTheOthersLand",
 		}},
 		{"keyword base_tip.members", `A run pinned to a build host with credentials = "none" refuses none.`, []string{"TestBaseTip_APinnedRunRefusesNoMember"}},
-		{"builtin hand_off", "Only merged, rejected and moved hold data.", []string{"TestHandOff_OnlyMergedRejectedAndMovedHoldDataAndEveryOtherFieldIsEmpty"}},
+		{"builtin hand_off", "Only merged, rejected, deferred, note and moved hold data.", []string{
+			"TestHandOff_AHandOffThatNoGuardStopsHoldsOnlyTheMergedItem", "TestHandOff_AGuardThatDefersPutsTheMemberIntoDeferred", "TestHandOff_TheNotesOfTheGuardsReachTheNoticeAndTheResult",
+		}},
+		{"keyword hand_off.hold", "A member with this label is refused.", []string{"TestHandOver_AHeldDraftAndARepoOfAnotherProjectAreRefusedWithNoWrite", handSettings}},
+		{"keyword hand_off.own", "A commit of a pull request of ours with another address is refused.", []string{"TestIdentity_ACommitOfOursWithAnotherAddressIsNotHandedOver", handSettings}},
 		{"builtin issue_assignees", "An issue that nobody holds gives an empty list, and a read that fails ends the run.", []string{
 			"TestIssueAssignees_ReturnsTheLoginsThatHoldTheIssue", "TestIssueAssignees_AFailedReadNamesTheIssueAndAnIssueBelowOneIsRefused",
 		}},

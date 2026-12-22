@@ -68,6 +68,38 @@ func TestRecorded_TheDeniedToolsAreTheOnesThatTheCLIOffersForASubagent(t *testin
 	assert.Zero(t, off.started)
 }
 
+func TestRecorded_EachTurnOfARunThatTakesMessagesHasNoSubagentTool(t *testing.T) {
+	t.Parallel()
+
+	denied := deniedTools(t, claude.New(nil).Plain(agent.LaunchInput{RunDir: "/run"}).Args)
+
+	raw, err := os.ReadFile("testdata/talk-turns.jsonl")
+	require.NoError(t, err)
+
+	turns := 0
+
+	for line := range strings.Lines(string(raw)) {
+		var parsed struct {
+			Subtype string   `json:"subtype"`
+			Tools   []string `json:"tools"`
+		}
+
+		require.NoError(t, json.Unmarshal([]byte(line), &parsed))
+		assert.NotEqual(t, "task_started", parsed.Subtype)
+
+		if parsed.Subtype != "init" {
+			continue
+		}
+
+		turns++
+
+		assert.Contains(t, parsed.Tools, "Bash")
+		assert.False(t, slices.ContainsFunc(parsed.Tools, func(tool string) bool { return slices.Contains(denied, tool) }), "turn %d", turns)
+	}
+
+	assert.Equal(t, 3, turns, "the CLI names its tools again for each message")
+}
+
 func TestRecorded_ASkillStartsASubagentWithTheToolsDeniedUnlessTheSkillsOfTheCLIAreOff(t *testing.T) {
 	t.Parallel()
 
@@ -102,4 +134,10 @@ func TestRecorded_TheTokenCountHoldsTheWorkOfTheSubagents(t *testing.T) {
 
 	assert.Equal(t, agent.Tokens{Input: 71555, CachedInput: 54134, Output: 487}, readRecorded(t, "subagents-on.jsonl").tokens)
 	assert.Equal(t, agent.Tokens{Input: 22506, CachedInput: 10707, Output: 243}, readRecorded(t, "subagents-fork.jsonl").tokens, "the usage object of this run is all zeros")
+}
+
+func TestRecorded_ARunThatResumesASessionCountsItsOwnTokensOnly(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, agent.Tokens{Input: 15534, CachedInput: 14848, Output: 3}, readRecorded(t, "talk-resumed.jsonl").tokens, "the modelUsage of this run holds the tokens of the run before it")
 }

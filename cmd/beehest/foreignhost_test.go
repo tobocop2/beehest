@@ -163,6 +163,45 @@ func TestForeignHost_RowsThatMustNotMove(t *testing.T) {
 	})
 }
 
+func TestForeignHost_ThisMachineNeverAdmitsAForeignItem(t *testing.T) {
+	t.Parallel()
+
+	const hereBlock = `host(disk_floor_gb = 1, slots = {"mutation": 1})`
+
+	for name, hosts := range map[string]string{
+		"no host block":                             `build_host = "local"`,
+		"a block of this machine":                   `build_host = "local", host = ` + hereBlock,
+		"a block of this machine beside own":        `build_host = ["local", "own"], host = {"local": ` + hereBlock + `, "own": ` + ownBox + `}`,
+		"no block of this machine, and one for own": `build_host = ["local", "own"], host = {"own": ` + ownBox + `}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			project, problems := loadHostProject(t, foreignTail+", "+hosts)
+			require.Empty(t, problems)
+
+			checked, err := admitForeign(t, project, "")
+
+			require.ErrorIs(t, err, program.ErrNoNoneHost, "host jobs of an own item run here, and a foreign item is refused")
+			assert.Empty(t, checked, "the refusal needs no check of a host")
+			assert.Empty(t, project.FreeHost(), "a foreign run has no host to be pinned to")
+		})
+	}
+
+	t.Run("beside box, a foreign item goes to box", func(t *testing.T) {
+		t.Parallel()
+
+		project, problems := loadHostProject(t, foreignTail+`, build_host = ["local", "box"], host = {"local": `+hereBlock+`, "box": `+foreignBox+`}`)
+		require.Empty(t, problems)
+
+		_, err := admitForeign(t, project, "")
+
+		require.NoError(t, err)
+		assert.Equal(t, "box", project.FreeHost(), "the run is pinned to box and not to the default, local")
+		assert.False(t, project.IsFree(config.LocalHost), "a step of the run that names local is refused")
+	})
+}
+
 func TestForeignHost_TheHostCheckBuildsEachClusterWithItsOwnBlock(t *testing.T) {
 	t.Parallel()
 
@@ -195,8 +234,12 @@ func TestForeignHost_EachClusterIsReadWithItsOwnBlock(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "box", on, "a call on the box takes a slot of the box")
 
-	_, err = slotHost(projects, "p", "", model.DefaultClass)
-	require.ErrorIs(t, err, errNoHost, "the default, local, has no host slot")
+	on, err = slotHost(projects, "p", "", model.DefaultClass)
+	require.NoError(t, err)
+	assert.Equal(t, config.LocalHost, on, "a call on the default, local, takes a slot of this machine")
+
+	_, err = slotHost(map[string]config.Project{"p": {Project: model.Project{Name: "p", BuildHost: "box"}}}, "p", "", model.DefaultClass)
+	require.ErrorIs(t, err, errNoHost, "a cluster with no host block has no slot")
 
 	table := newAdapters(nil, nil, nil)
 	table.hosts = map[model.HostProvider]hostAdapter{"ssh": {build: func(model.Project) (host.Host, error) { return plainHost{}, nil }}}

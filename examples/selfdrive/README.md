@@ -33,9 +33,9 @@ On the build host:
 On the engine machine:
 
 1. Run `make build remedy`, and put `bin` on the `PATH` of the engine, with `go`, `git`, `gh`, `jq` and the agent CLI.
-2. Log in to the agent CLI and to `gh`. Install the skill that `vars.review_skill` names.
+2. Log in to the agent CLI and to `gh`. Install your review skill.
 3. Copy `config/runners.star` to `<config folder>/runners.star`, and copy `project.star` to `<config folder>/projects/beehest.star`.
-4. In the copy, set `build_host`, the `address` in `ssh(...)`, `_TOOLS`, `owner`, `owner_email`, and `config_dir` of the runner. Set the `ssh` keys `user`, `port` and `identity` if your ssh config does not hold them. Keep these names out of the repository.
+4. In the copy, set `vars.review_skill` to the name of your review skill. Also set `build_host`, the `address` in `ssh(...)`, `_TOOLS`, `owner`, `owner_email`, and `config_dir` of the runner. Set the `ssh` keys `user`, `port` and `identity` if your ssh config does not hold them. Keep these names out of the repository.
 5. Create the branch of `vars.round.base` from a commit that holds this folder. The item gate runs the script from the head of the item.
 
 ## Check, then run
@@ -47,7 +47,7 @@ beehest serve
 beehest run round/integration/self-1 beehest --workflow examples/remediation/workflow.star
 ```
 
-To watch an agent, run `beehest status <run> --follow`. It shows the text and the tool calls of each step.
+To watch an agent, run `beehest status <run> --follow`. It shows the text and the tool calls of each step. To talk to the agent, type a line there and press Enter, or run `beehest say <item> <text>` in another terminal. A review step takes no message. A message answers no question: `beehest answer` does that.
 
 To stop, end `beehest serve`. To give the items back, run `beehest round close integration/self-1`.
 
@@ -79,7 +79,6 @@ From another machine, run `ssh -t <engine machine> tmux attach -t beehest`.
 ## What it cannot do yet
 
 - **A review has no run of its own.** It is a step in the run of its item, so it shares the window of the item.
-- **You cannot type to an agent in the middle of a step.** You can answer a question, hold an item or cancel a run.
 - **The engine machine cannot build when it is a Mac.** An `ssh` build host needs Linux with systemd, and a project with `build_host = "local"` cannot run the mutation step.
 - **All hosts of one round are alike.** The hosts in `build_host` share one architecture. No key gives a host a priority, sets a floor on free memory, or puts jobs in a systemd slice.
 - **The batch gate runs whole on one host.** It cannot run in parts on several hosts.

@@ -20,19 +20,35 @@ type FollowedEntry struct {
 
 // Follow gives to emit each entry of the agent streams of a run, in the order of its phases, as the entries arrive. target is a run id or an item id,
 // and an item id names its newest run. The follow ends when the run has ended and every phase stream is read, or when ctx ends. An ended run gives its streams again.
+// The last entries are the messages of the people who follow the run that no agent got.
 func (c *Client) Follow(ctx context.Context, target string, emit func(FollowedEntry)) error {
 	id, err := c.followedRun(target)
 	if err != nil {
 		return err
 	}
 
-	read, asked := map[string]bool{}, ""
+	read, told, asked := map[string]bool{}, map[string]bool{}, ""
 
 	for done := false; !done && err == nil; {
-		done, err = c.followStep(ctx, id, read, &asked, emit)
+		done, err = c.followStep(ctx, id, read, &asked, noteTold(told, emit))
 	}
 
-	return err
+	if err != nil {
+		return err
+	}
+
+	return c.unread(ctx, id, told, emit)
+}
+
+// noteTold returns emit that also adds to told the id of each message that an agent got.
+func noteTold(told map[string]bool, emit func(FollowedEntry)) func(FollowedEntry) {
+	return func(entry FollowedEntry) {
+		if entry.Kind == EntryTold {
+			told[entry.Message.ID] = true
+		}
+
+		emit(entry)
+	}
 }
 
 // followStep looks once at the run. A look that does not end the follow says once that the run waits for an answer, and then waits for the next look.

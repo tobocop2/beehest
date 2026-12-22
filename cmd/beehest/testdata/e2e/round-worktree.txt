@@ -54,7 +54,7 @@ def main(item):
 Probe the folder.
 -- fake/claude --
 #!/bin/sh
-cat > /dev/null
+beehestprompt > /dev/null
 echo probe >> "@WORK@/calls.log"
 pwd > "@WORK@/agent.pwd"
 git rev-parse --show-toplevel > "@WORK@/agent.top"

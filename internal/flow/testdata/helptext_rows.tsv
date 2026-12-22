@@ -11,7 +11,7 @@ builtin facts	6651c4c038470c1d
 builtin first_of	d815dba9401c3b36
 builtin gate	afec1b91aee52f7b
 builtin gather	ab9e86225ceaeb4d
-builtin hand_off	e543c8794616e58a
+builtin hand_off	f4dd711436f492a8
 builtin host_teardown	1fa1d91c5f1f4aa0
 builtin host_up	a466260c5a11530f
 builtin integration_pull	acc15ce1d6f010d3
@@ -137,7 +137,10 @@ keyword gather.on_timeout	7c1325070a354ee3
 keyword gather.runs	49986f1a0fc067e3
 keyword gather.timeout	8b1c7984c9b3c974
 keyword hand_off.base	f1a3e724f73b1dc9
+keyword hand_off.forbid_text	f76463616d07d6d8
+keyword hand_off.hold	176592a1212ad564
 keyword hand_off.name	2851e6e67464cc0d
+keyword hand_off.own	4ba05b12a457a9d4
 keyword hand_off.prs	ad18e79689d4fc8f
 keyword hand_off.repo	bd1087e201f03803
 keyword host_teardown.host	77e1460a7ed6577b

@@ -143,7 +143,7 @@ func TestCheckWorkflowDryRun_TheRemediationExampleWithALedgerFolderRunsTheAdmitS
 	t.Parallel()
 
 	stdout := pipelineStdout(t, `, "ledger_dir": "/ledger", "acceptance": "accept.sh", "base_result": "base.out"`)
-	admit := strings.Index(stdout, " command:admit-implement#1")
+	admit := strings.Index(stdout, " command:admit-implement#")
 
 	assert.Positive(t, admit, stdout)
 	assert.Less(t, admit, strings.Index(stdout, " agent:implement#"), "the admission check runs before the implement agent")

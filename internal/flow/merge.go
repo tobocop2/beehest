@@ -30,6 +30,8 @@ var errMergeRefused = errors.New("the merge was refused")
 // A pull request in a native stack gets a merge.Queued result: the forge holds the merge, and Poll reads it. Last is true for the final read of the wait.
 type merger interface {
 	Merge(ctx context.Context, project, item, head string, settings MergeSettings) (merge.Result, error)
+	// HandOver runs the guards of the merge that judge the pull request, then marks it ready for the owner to merge. It merges nothing.
+	HandOver(ctx context.Context, project, item, head string, settings MergeSettings) (merge.Result, error)
 	Poll(ctx context.Context, project, item, head string, settings MergeSettings, last bool) (merge.Result, error)
 	// Disarm turns off the queued merge of the pull request of an item, for a wait that ends with no verdict. It returns an error when the merge may still be armed.
 	Disarm(ctx context.Context, project, item, head string, settings MergeSettings) error
