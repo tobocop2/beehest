@@ -4,7 +4,7 @@
 # beehest sets CLAUDE_CONFIG_DIR to the config_dir of the chosen runner in the run environment.
 # The Claude CLI then uses the login stored for that folder. Log in once with:
 #   CLAUDE_CONFIG_DIR=<config_dir> claude
-# This file calls three constructors: pool(), agents() and runner(). Each takes keyword arguments only.
+# This file calls four constructors: pool(), agents(), runner() and price(). Each takes keyword arguments only.
 # Arguments of runner(): name (once each), agent (claude, codex, gemini or opencode), config_dir, keychain.
 # keychain is optional. It names the macOS Keychain entry that holds a login token, for a machine
 # with no logged-in profile. Make the token with `CLAUDE_CONFIG_DIR=<config_dir> claude setup-token`
@@ -88,3 +88,7 @@ runner(
 #     agent = "opencode",
 #     config_dir = "~/.local/share",
 # )
+
+# price() declares the dollars for one million tokens of one model, for a CLI that reports tokens and no dollars. model is the model keyword of the step.
+# A price of 0 means the model is free, and it also covers earlier steps of that model whose cost is unknown.
+# price(model = "opencode/big-pickle", input = 0, output = 0)
