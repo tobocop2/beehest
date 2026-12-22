@@ -78,15 +78,18 @@ func TestAwaitListen_AServerThatExitsFirstIsReportedAndAListenerIsReached(t *tes
 	require.NoError(t, awaitListen(t.Context(), make(chan struct{}), announcing(loopbackURL(addr.Port)), addr.Port))
 	require.NoError(t, ln.Close())
 
+	// Another program can take the closed port at once. No program listens on port 0, so the cases below never reach a listener.
+	const unheard = 0
+
 	done := make(chan struct{})
 	close(done)
-	require.ErrorIs(t, awaitLine(t.Context(), done, make(chan string), nil, addr.Port), errServerExited, "a server that exits before its line")
-	require.ErrorIs(t, awaitConnect(t.Context(), done, nil, addr.Port), errServerExited, "a server that exits after its line, before a connect")
+	require.ErrorIs(t, awaitLine(t.Context(), done, make(chan string), nil, unheard), errServerExited, "a server that exits before its line")
+	require.ErrorIs(t, awaitConnect(t.Context(), done, nil, unheard), errServerExited, "a server that exits after its line, before a connect")
 
 	ctx, cancel := context.WithCancelCause(t.Context())
 	cancel(context.DeadlineExceeded)
-	require.ErrorIs(t, awaitLine(ctx, make(chan struct{}), make(chan string), nil, addr.Port), context.DeadlineExceeded)
-	require.ErrorIs(t, awaitConnect(ctx, make(chan struct{}), nil, addr.Port), context.DeadlineExceeded)
+	require.ErrorIs(t, awaitLine(ctx, make(chan struct{}), make(chan string), nil, unheard), context.DeadlineExceeded)
+	require.ErrorIs(t, awaitConnect(ctx, make(chan struct{}), nil, unheard), context.DeadlineExceeded)
 }
 
 // announcing returns a channel that holds the URL that a server announced.
