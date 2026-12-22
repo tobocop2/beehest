@@ -16,10 +16,9 @@ type Profile struct {
 	Args   []string
 	// EditArgs follow Args unless the spec sets NoEdits. They let the CLI edit files in the work folder.
 	EditArgs []string
-	// NoEditArgs and NoEditEnv are for a CLI that edits files unless told not to. The runner adds NoEditArgs after Args and NoEditEnv after the allow-list
-	// when the spec sets NoEdits, and adds neither otherwise. A launch cannot change a variable of NoEditEnv.
+	// NoEditArgs are for a CLI that edits files unless an argument tells it not to. The runner adds them after Args when the spec sets NoEdits.
+	// A CLI that reads this from its config gets it from the launch (LaunchInput.Edits).
 	NoEditArgs []string
-	NoEditEnv  map[string]string
 	ConfigVars []string
 	// ConfigHome is the folder under the home folder where the CLI keeps its config when the runner sets no config folder. Empty means the CLI has none.
 	ConfigHome string
@@ -166,6 +165,19 @@ type Launch struct {
 	Prefix []string
 }
 
+// LaunchInput is what one step asks of the launch of its CLI.
+// RunDir is the folder of the run: a path in Launch.Files is relative to it, and the arguments or the variables of the launch can name a file in it.
+// Write lists the files that the file tools of the run may read and write, each by its exact path (Spec.Write): the launch opens each one, and in a sandbox to the shell too.
+// OpenCode has no write tool in a run that may not edit, so there the shell writes the file.
+// Skills lists the folder of each skill that the run loads (Spec.Skills): the launch copies each one into the run folder and loads it, if the CLI has a way to load it.
+// Edits is true for a run that may edit the files of the work folder with the file tools. The runner sets it from Spec.NoEdits.
+type LaunchInput struct {
+	RunDir string
+	Write  []string
+	Skills []string
+	Edits  bool
+}
+
 // Tokens counts the tokens of a run. Input holds every input token, the cached ones included; Output holds every output token, the reasoning ones included.
 // CachedInput and Reasoning say how much of Input and Output they are.
 type Tokens struct {
@@ -268,14 +280,11 @@ type Adapter interface {
 	// ReadUsage returns the usage of one runner of this agent, or a reading that says the agent cannot report it.
 	ReadUsage(ctx context.Context, runner model.Runner) model.Reading
 	// Plain returns the launch of a run with no sandbox.
-	// write lists the files that the file tools of the run may read and write, each by its exact path (Spec.Write): the launch opens each one.
-	// skills lists the folder of each skill that the run loads (Spec.Skills): the launch copies each one into the run folder and loads it as a plugin, if the CLI has such a plugin.
-	// The launch adds nothing for write and skills when they are empty. It can still carry the settings that keep the commits of the run free of an attribution trailer.
-	// runDir is the folder of the run: a path in Files is relative to it, and Args or Env can name a file in it.
-	Plain(runDir string, write, skills []string) Launch
+	// The launch adds nothing for a file or a skill when in lists none. It can still carry the settings that keep the commits of the run free of an attribution trailer.
+	Plain(in LaunchInput) Launch
 	// Sandbox returns the launch that confines the shell of one run to the plan, and nothing else the CLI reads can widen it: no settings file and no MCP server.
-	// Only a profile with Sandbox true is asked. write and skills are the same lists as for Plain, and the shell may write the files of write too.
-	Sandbox(plan SandboxPlan, runDir string, write, skills []string) Launch
+	// Only a profile with Sandbox true is asked. in is the same as for Plain.
+	Sandbox(plan SandboxPlan, in LaunchInput) Launch
 	// Line reads one line of the output of the CLI. It returns the session id and the message text that the line holds, or empty strings.
 	Line(line string) (session, text string)
 	// Calls reads one line of the output of the CLI and returns what it holds. More than one reader asks for the same line (the runner for the turn cap and

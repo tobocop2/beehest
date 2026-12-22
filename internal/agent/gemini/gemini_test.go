@@ -50,7 +50,7 @@ func TestProfile_AStepWithASandboxPlanStartsAndTheWholeCliRunsUnderTheEnforcer(t
 	assert.True(t, p.Sandbox, "a step with a sandbox plan starts")
 	assert.True(t, p.Confine, "the runner starts the whole CLI under the enforcer, as for OpenCode")
 	assert.Equal(t, []string{".gemini/oauth_creds.json", ".gemini/google_accounts.json"}, p.Seed, "the two login files only: the settings file of the operator can hold a hook")
-	assert.Equal(t, "false", gemini.New().Sandbox(agent.SandboxPlan{Work: "/work", Temp: "/tmp/plan"}, t.TempDir(), nil, nil).Env["GEMINI_SANDBOX"], "the native sandbox stays off")
+	assert.Equal(t, "false", gemini.New().Sandbox(agent.SandboxPlan{Work: "/work", Temp: "/tmp/plan"}, agent.LaunchInput{RunDir: t.TempDir()}).Env["GEMINI_SANDBOX"], "the native sandbox stays off")
 }
 
 func TestProfile_HasNoCostCapNoSessionTotalAndNoUsageWindow(t *testing.T) {

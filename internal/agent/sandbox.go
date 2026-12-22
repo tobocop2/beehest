@@ -28,11 +28,9 @@ import (
 // ReadDirs lists the folders outside the work folder that the run may read, as working directories that the adapter passes to the CLI. An allow rule does not open a path to the file tools when
 // the CLI blocks reads outside the working directories, so each folder here holds only the files that the run may read.
 // Identity is the git identity of the engine at the work folder, which the commits of the shell carry.
-// Edits is true for a run that may edit the files of the work folder with the file tools. The runner sets it from Spec.NoEdits.
 // Temp is the short temporary folder of the run, which the runner makes before the launch and removes after it.
 // ModuleCache is the Go module cache that the engine filled for the project, which the shell reads with no network and never writes, or "" for none.
 type SandboxPlan struct {
-	Edits              bool
 	Temp               string
 	Work               string
 	ModuleCache        string

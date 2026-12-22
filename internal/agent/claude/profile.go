@@ -104,17 +104,17 @@ type allowOnly struct {
 // Plain returns `--settings` with inline JSON for a run with no sandbox.
 // The empty setting sources load no settings file of the runner, so no skill, hook or plugin of the runner loads; the --settings JSON is the whole
 // settings of the run. The model, the permission mode and the allowed tools reach the CLI as flags, and the login as the variables of the profile.
-// Each file of write is opened to the file tools by the same rules and working directory as in the sandbox.
+// Each file of in.Write is opened to the file tools by the same rules and working directory as in the sandbox.
 // The skills reach the CLI as the plugin folder of the sandbox does, so a run with no sandbox loads them too. Every launch carries noAttribution in the same settings.
-func (Adapter) Plain(runDir string, write, skills []string) agent.Launch {
+func (Adapter) Plain(in agent.LaunchInput) agent.Launch {
 	settings := plainSettings{Attribution: noAttribution()}
 
-	if len(write) > 0 {
-		settings.Permissions = &allowOnly{Allow: outputRules(write)}
+	if len(in.Write) > 0 {
+		settings.Permissions = &allowOnly{Allow: outputRules(in.Write)}
 	}
 
-	plugin := skillsPlugin(skills, runDir)
-	args := slices.Concat(noSettingSources(), addDirs(slices.Concat(outputDirs(write), plugin.readDirs())), plugin.args)
+	plugin := skillsPlugin(in.Skills, in.RunDir)
+	args := slices.Concat(noSettingSources(), addDirs(slices.Concat(outputDirs(in.Write), plugin.readDirs())), plugin.args)
 
 	raw, _ := json.Marshal(settings) //nolint:errcheck,errchkjson // a struct of strings always encodes
 	args = append(args, "--settings", string(raw))

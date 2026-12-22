@@ -44,10 +44,10 @@ func (a launchAdapter) Profile() agent.Profile {
 	return p
 }
 
-func (a launchAdapter) Plain(runDir string, _, _ []string) agent.Launch { return a.launch(runDir) }
+func (a launchAdapter) Plain(in agent.LaunchInput) agent.Launch { return a.launch(in.RunDir) }
 
-func (a launchAdapter) Sandbox(_ agent.SandboxPlan, runDir string, _, _ []string) agent.Launch {
-	return a.launch(runDir)
+func (a launchAdapter) Sandbox(_ agent.SandboxPlan, in agent.LaunchInput) agent.Launch {
+	return a.launch(in.RunDir)
 }
 
 func stubLaunch(runDir string) agent.Launch {
