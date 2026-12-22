@@ -501,6 +501,8 @@ A step with `edits = False` runs in a fresh checkout of the head of the item, ma
 
 A step with `edits = False` and no sandbox runs in the same checkout with the write bits removed from every file and folder. The shell can change the mode back, so the mode keeps out a careless write and does not isolate. The result of the step carries a note that says so: isolation needs the sandbox.
 
+A `gate` or a local `command` with `at` runs in a detached checkout of the head that `pr_fetch` returned, in a new folder under `<temp>/beehest-gate-<uid>`. The program may write there. The engine discards the checkout when the step ends, and the sandbox settings of the project apply as they do in the item folder. A sandboxed gate gets the short environment of a `command` step there, not the one of the engine. After a hard stop of the engine, the next gate removes the checkout.
+
 ### The history of the work folder
 
 The history of the work folder is not in the threat model of the sandbox. The deny of `.env*` covers the files of the tree. It does not cover the content of a file that a commit stores.

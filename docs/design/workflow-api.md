@@ -102,6 +102,7 @@ The Change column says how the pair differs from the contract that the five piec
 | `closing_references` | `-` | #586: new, reads the issues that the pull request of the item closes | 1: `internal/workflow/lib/review_fix.star` |
 | `closing_references` | `text` | #586: new | 1: `internal/workflow/lib/review_fix.star` |
 | `command` | `-` | unchanged | 22: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 20 more |
+| `command` | `at` | #1814: new, the head that `pr_fetch` returned. The program runs in a checkout of the pull request at that commit | 3: `internal/workflow/lib/batch.star`, `internal/workflow/lib/review_fix.star` and 1 more |
 | `command` | `backoff` | #594: new, the wait before the first retry, which doubles before each later retry | 1: `examples/research-desk/workflow.star` |
 | `command` | `env` | unchanged | 4: `examples/research-desk/workflow.star`, `examples/research/workflow.star` and 2 more |
 | `command` | `failure` | #753: new, `"return"` gives an error of the step as the field `error` of the result, with `rc` -1 | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/survival.star` |
@@ -133,6 +134,7 @@ The Change column says how the pair differs from the contract that the five piec
 | `first_of` | `timeout` | #591: new | 2: `examples/planner/workflow.star`, `examples/remediation/workflow.star` |
 | `first_of` | `topics` | #591: new | 1: `examples/planner/workflow.star` |
 | `gate` | `-` | unchanged | 8: `examples/local/workflow.star`, `examples/maintenance/bump.star` and 6 more |
+| `gate` | `at` | #1814: new, the head that `pr_fetch` returned. The gate tests that commit and reports it | 2: `internal/workflow/lib/batch.star`, `internal/workflow/lib/review_fix.star` |
 | `gate` | `base` | unchanged | 1: `internal/workflow/lib/review_fix.star` |
 | `gate` | `head` | unchanged | 1: `examples/remediation/workflow.star` |
 | `gate` | `host` | unchanged | 1: `examples/remediation/workflow.star` |
@@ -210,12 +212,12 @@ The Change column says how the pair differs from the contract that the five piec
 | `item_status` | `id` | unchanged | 14: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 12 more |
 | `item_status` | `name` | unchanged | 14: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 12 more |
 | `item_status` | `status` | unchanged | 14: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 12 more |
-| `item_stop` | `-` | #499: new, records a stop of the item in the result of the run | 1: `internal/workflow/lib/claims.star` |
-| `item_stop` | `code` | #499: new | 1: `internal/workflow/lib/claims.star` |
+| `item_stop` | `-` | #499: new, records a stop of the item in the result of the run | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/claims.star` |
+| `item_stop` | `code` | #499: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/claims.star` |
 | `item_stop` | `id` | #499: new | 1: `internal/workflow/lib/claims.star` |
-| `item_stop` | `name` | #499: new | 1: `internal/workflow/lib/claims.star` |
-| `item_stop` | `reason` | #499: new | 1: `internal/workflow/lib/claims.star` |
-| `item_stop` | `step` | #499: new | 1: `internal/workflow/lib/claims.star` |
+| `item_stop` | `name` | #499: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/claims.star` |
+| `item_stop` | `reason` | #499: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/claims.star` |
+| `item_stop` | `step` | #499: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/claims.star` |
 | `json` | `-` | unchanged | 16: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 14 more |
 | `keep_issues` | `-` | #500: new, reads the issues of an owner line in the form `keep #N[, owner/repo#N ...]`, the form that the merge reads to trust `kept` | 1: `internal/workflow/lib/scope.star` |
 | `keep_issues` | `text` | #500: new | 1: `internal/workflow/lib/scope.star` |

@@ -283,7 +283,7 @@ func TestRemoveTree_ReadsTheBranchesOfTheRemoteFromTheTreesAndNotFromTheRemoteTh
 	gitIn(t, decoy, "init", "--bare", "-b", "main")
 	gitIn(t, r.main, "remote", "set-url", "origin", decoy)
 
-	kept, err := ReleaseDeps{Trees: addressTrees{dir: r.tree, address: r.remote}}.removeTree(t.Context(), testProject, testItem)
+	kept, err := ReleaseDeps{Trees: addressTrees{dir: r.tree, address: r.remote}}.removeTree(t.Context(), testProject, testItem, noOtherRun)
 
 	require.NoError(t, err)
 	assert.Empty(t, kept, "the release reads the remote at the address of the trees, which holds the head of the item")
@@ -296,7 +296,7 @@ func TestRemoveTree_RemovesTheWorktreeBeforeItGivesTheLockOfTheCloneBack(t *test
 	r := newRepos(t)
 	stayed, unlocks := true, 0
 
-	kept, err := ReleaseDeps{Trees: lockedTrees{dir: r.tree, stayed: &stayed, unlocks: &unlocks}}.removeTree(t.Context(), testProject, testItem)
+	kept, err := ReleaseDeps{Trees: lockedTrees{dir: r.tree, stayed: &stayed, unlocks: &unlocks}}.removeTree(t.Context(), testProject, testItem, noOtherRun)
 
 	require.NoError(t, err)
 	assert.Empty(t, kept)
@@ -316,4 +316,15 @@ func TestRun_AnApprovedItemLosesItsPushedWorktree(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.NoDirExists(t, r.tree)
+}
+
+func TestUserOf_ARunThatTheStoreDoesNotHoldUsesNoWorktree(t *testing.T) {
+	t.Parallel()
+
+	client := newHarness(t).client(t, testVersion)
+
+	used, err := userOf(client.store(), &attempt{id: testRun, in: ItemInput{Item: testItem, Project: testProject}}, "tok")
+
+	require.NoError(t, err)
+	assert.Empty(t, used)
 }

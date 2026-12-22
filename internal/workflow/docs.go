@@ -41,6 +41,7 @@ stop_on_rc: the list of exit codes, from 1 to 255, that end the item.
 max_new_processes: the cap of the tasks that the program starts, from 1 to 100000.
 slots: the name of the slot class that limits the host jobs of one kind. It needs host.
 sandbox: the sandbox of the program, as sandbox(network = [...]) or None.
+at: the head that a pr_fetch of this run returned. The program runs in a checkout of the pull request at that commit. Any other commit is refused, and so is a call with host. After a pr_fetch, a call needs at. An empty text runs the program in the item folder.
 name: the suffix of the name of the step in the record.
 retries = 0: the number of new tries after a failed try, from 0 to 10.
 backoff: the wait before the first retry, as a duration text. It needs retries.
@@ -101,9 +102,10 @@ sandbox.network: the list of hosts that the program may reach.
 gate.run: the program to run as the gate, as a list of text. The gate passes when the program exits with 0. No value runs the gate of the project.
 gate.host: used with run only. Any text that is not empty runs the program on the build host: the host that host_up chose, or the default host of the project. No value runs the program on this machine. A gate with no run takes its host from the project.
 gate.timeout: a duration text that limits the program that run names. A gate with no run ignores it.
-gate.head: the commit id of the head that the gate judges. It is the head of the pull request when left out. A gate of a newer head stops this gate.
+gate.head: the head of the pull request that the gate runs for. It is the head on the forge when left out. A gate of a newer head stops this gate. It does not choose the commit that the gate tests: that is the head of the item folder, or the commit in at.
 gate.base: the base branch of a candidate head. Each step gets the variables BEEHEST_BASE and BEEHEST_BASE_SHA, and the pin file is read from this branch.
 gate.pin_base: the branch that the pin file is read from. It wins over base for the pin file and turns on no check of a candidate.
+gate.at: the head that a pr_fetch of this run returned. The gate tests that commit and reports it. Any other commit is refused, and so is a call with run and host. After a pr_fetch, a gate needs at. An empty text tests the item folder.
 gate.name: the suffix of the name of the step in the record.
 merge.members: the members of the union in landing order, each as struct(item = ..., head = ...) with the required field closes, a list of issue numbers (closes = [] for none), and the optional fields kept, closing and own_draft. No item appears twice.
 merge.base: the base branch that the members merge into.

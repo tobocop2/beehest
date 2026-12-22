@@ -161,6 +161,9 @@ type gate interface {
 	State(ctx context.Context, project, item string) (dir string, state gatepkg.State, err error)
 }
 
+// Gate is the gate contract of the engine, for a build that gives one through Deps.GateAt.
+type Gate = gate
+
 // logins picks the agent login for an item of a project and returns its runner name.
 // A pick with overCap set takes the runner with the lowest use even when every runner is over a cap.
 // When no runner has room, the error is one with a ResetAt method, and the engine waits for that time.
@@ -354,6 +357,8 @@ type CommandRequest struct {
 	Sandbox *model.Sandbox
 	// EmptyFolder is true for a request that runs in a new empty folder, whatever worktree the item has. The folder is removed when the program ends.
 	EmptyFolder bool
+	// At is the head of a fetched pull request that a gate or a command call names. The program or the gate runs in a checkout at that commit. It is empty for the item folder.
+	At string
 }
 
 // CommandOutput is what a program printed and its exit code. A non-zero RC is data, not an error.
@@ -399,9 +404,11 @@ func (e *absentError) Error() string { return e.message }
 
 // Deps holds the collaborators of the workflows. A nil Merge means the build cannot merge: a merge step with `merge = true` fails.
 type Deps struct {
-	Clock     clock
-	Agents    agents
-	Gate      gate
+	Clock  clock
+	Agents agents
+	Gate   gate
+	// GateAt returns the gate that tests the commit in a checkout of its own, and not the item folder. A nil GateAt means the build has none: a gate or a command call that names a commit in at is refused.
+	GateAt    func(commit string) Gate
 	Logins    logins
 	Lifecycle lifecycle
 	Forge     forge

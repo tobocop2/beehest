@@ -33,6 +33,9 @@ func (m cancelMark) attempt(id string) *attempt {
 	return &attempt{id: id, in: m.ItemInput, owner: m.Owner}
 }
 
+// ofOther reports whether the mark names a claim token other than owner. A mark with no token is of any owner.
+func (m cancelMark) ofOther(owner string) bool { return m.Owner != "" && m.Owner != owner }
+
 // cancelMarkOf decodes the cancel attribute of a row. A row with no mark, or a cleared one, returns false.
 func cancelMarkOf(row dbos.WorkflowStatus) (cancelMark, bool, error) {
 	var mark cancelMark
@@ -143,7 +146,7 @@ func forgetAttempt(client dbos.Client, dir, id, owner string) error {
 // removeOwnedMark clears the cancel mark of a run unless it names a token other than owner. The caller holds the owners lock.
 func removeOwnedMark(view storeView, id, owner string) error {
 	mark, set, err := readCancel(view, id)
-	if err != nil || !set || (mark.Owner != "" && mark.Owner != owner) {
+	if err != nil || !set || mark.ofOther(owner) {
 		return err
 	}
 
@@ -264,6 +267,13 @@ func holdsMark(row dbos.WorkflowStatus, owner string) bool {
 	mark, set, err := cancelMarkOf(row)
 
 	return err == nil && set && mark.Owner == owner
+}
+
+// markedForOther reports whether the row holds a cancel mark that names a claim token other than owner. A mark that cannot be read is none.
+func markedForOther(row dbos.WorkflowStatus, owner string) bool {
+	mark, set, err := cancelMarkOf(row)
+
+	return err == nil && set && mark.ofOther(owner)
 }
 
 // newerThan returns the test of a newer run of the item than the run with the id. For an attempt it is an attempt with a higher number; a name with no number counts as attempt 0.

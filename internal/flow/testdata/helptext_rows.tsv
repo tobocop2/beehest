@@ -38,7 +38,7 @@ builtin pr_closing	b5b26043e8f8cccb
 builtin pr_comment	01cb29859f324c66
 builtin pr_edit	d6034f00b664ea0e
 builtin pr_feedback	64b4a01826d0ca7e
-builtin pr_fetch	7f469c2e81c5eb35
+builtin pr_fetch	b3e84001c8fe7e70
 builtin pr_history	351e9343d6e6d723
 builtin pr_list	a1effbfe08b2a24e
 builtin pr_merged	616deaa0de7a4781
@@ -100,6 +100,7 @@ keyword ci_sweep.kind	dc56fa9e00471674
 keyword ci_sweep.name	f5bacb57f71de6ea
 keyword ci_sweep.tip	9d355beb524fa65a
 keyword closing_references.text	28fa05f53d7fc059
+keyword command.at	e11b430a778c3db5
 keyword command.backoff	c9a6f8b867ce8d03
 keyword command.env	148214e3d8a8e1ef
 keyword command.failure	31b760ab87dcb8fe
@@ -125,8 +126,9 @@ keyword first_of.name	f5bacb57f71de6ea
 keyword first_of.runs	65352e0a5a44c80c
 keyword first_of.timeout	871eaf013a1fd7da
 keyword first_of.topics	16f4bf3f31993bc0
+keyword gate.at	28bfd7f42c7430e4
 keyword gate.base	6ad2dc15d2a9ee61
-keyword gate.head	6c5fac1b17455539
+keyword gate.head	11fafc536c81510d
 keyword gate.host	d1af2af87478ec05
 keyword gate.name	f5bacb57f71de6ea
 keyword gate.pin_base	e0c25795af250f08

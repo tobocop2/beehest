@@ -3,6 +3,7 @@ package gaterun
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -298,7 +299,7 @@ func TestSandbox_RunJobLetsTheJobReadTheRepositoryItClonesAndTheLocalSourceAndGi
 
 	from, root := t.TempDir(), t.TempDir()
 
-	_, code := box.RunJob(t.Context(), "p", from, root, []string{"sh", "-c", "true"}, 0)
+	_, code := box.RunJob(t.Context(), "p", from, root, []string{"sh", "-c", "true"}, nil, 0)
 
 	require.Zero(t, code)
 	assert.Equal(t, from, closedFor, "the plan closes the paths of the repository that the job reads")
@@ -319,7 +320,7 @@ func TestSandbox_RunJobDoesNotReadASourceThatIsNotAFolder(t *testing.T) {
 	box := boxOver(t, rec)
 	box.Projects = projectOf("https://example.invalid/r.git")
 
-	_, code := box.RunJob(t.Context(), "p", t.TempDir(), t.TempDir(), []string{"true"}, 0)
+	_, code := box.RunJob(t.Context(), "p", t.TempDir(), t.TempDir(), []string{"true"}, nil, 0)
 
 	require.Zero(t, code)
 	assert.NotContains(t, rec.plan.Read, "https://example.invalid/r.git")
@@ -502,6 +503,49 @@ func TestSandbox_ARepositoryRunsInADetachedCopyThatIsGoneAndForgottenWhenTheComm
 	assert.NotContains(t, rec.plan.Write, repo)
 	assert.NoDirExists(t, copied)
 	assert.NotContains(t, gitIn(t, repo, "worktree", "list", "--porcelain"), named, "the record of the copy is forgotten")
+}
+
+func TestSandbox_CheckoutHoldsTheAskedCommitNotTheHeadAndTheDiscardRemovesItsFolder(t *testing.T) {
+	t.Parallel()
+
+	repo := repoWithCommit(t)
+	asked := strings.TrimSpace(gitIn(t, repo, "rev-parse", "HEAD"))
+	require.NoError(t, os.WriteFile(filepath.Join(repo, "tracked.txt"), []byte("two\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(repo, "later.txt"), []byte("later\n"), 0o600))
+	gitIn(t, repo, "add", "tracked.txt", "later.txt")
+	gitIn(t, repo, "commit", "-q", "-m", "two")
+	head := strings.TrimSpace(gitIn(t, repo, "rev-parse", "HEAD"))
+
+	copied, discard, err := boxOver(t, &recorder{}).Checkout(t.Context(), "p", "item-1", repo, asked)
+	require.NoError(t, err)
+	t.Cleanup(discard)
+
+	named := realName(copied)
+	content, err := fs.ReadFile(os.DirFS(copied), "tracked.txt")
+	require.NoError(t, err)
+
+	assert.Equal(t, asked, strings.TrimSpace(gitIn(t, copied, "rev-parse", "HEAD")))
+	assert.Equal(t, "one\n", string(content))
+	assert.NoFileExists(t, filepath.Join(copied, "later.txt"), "a file of the head is not in the checkout")
+	assert.Equal(t, head, strings.TrimSpace(gitIn(t, repo, "rev-parse", "HEAD")), "the item folder stays at its head")
+	assert.Contains(t, gitIn(t, repo, "worktree", "list", "--porcelain"), named)
+
+	discard()
+
+	assert.NoDirExists(t, copied)
+	assert.NotContains(t, gitIn(t, repo, "worktree", "list", "--porcelain"), named, "the record of the checkout is forgotten")
+}
+
+func TestSandbox_CheckoutRefusesACommitThatTheCloneDoesNotHold(t *testing.T) {
+	t.Parallel()
+
+	repo := repoWithCommit(t)
+	missing := strings.Repeat("1", 40)
+
+	copied, _, err := boxOver(t, &recorder{}).Checkout(t.Context(), "p", "item-1", repo, missing)
+
+	require.ErrorContains(t, err, "the clone of item item-1 does not hold the commit "+missing)
+	assert.Empty(t, copied)
 }
 
 func TestSandbox_NoWritePathMayReachTheCredentialPathsTheClosedPathsOrTheSharedGitFolders(t *testing.T) {

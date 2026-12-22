@@ -2,6 +2,8 @@
 
 `make test` runs the tests of `internal/flow` in shards, one `go test` run for each shard, and the other packages in one more run. A local run has 15 shards and starts them all at once. CI has 21 shards: `.github/workflows/ci.yaml` sets `FLOW_SHARD_COUNT`. CI runs the same target in several jobs, and `GO_TEST_SLICE=<job>/<jobs>` picks the runs of one job.
 
+A small machine limits the number of runs at once: `make test GO_TEST_RUNS=2`. Each run then gets the cores of the machine divided by that number. A run that fails does not stop the others, and `make test` fails at the end.
+
 ## The parts of the command tests
 
 CI divides the tests of `cmd/beehest` into parts, one job each: `CMD_SHARD_COUNT` in `ci.yaml` sets the number. A part is a set of the top-level tests and of the scripts of `testdata/e2e`, and `scripts/cmd-shards.sh` lists them. The units go to the parts in turn, by name, so a new test or script needs no recorded time. A run of a part fails when its report does not hold each of its units. Each part and each flow shard prints its time and its share of `GO_TEST_TIMEOUT`, and warns above two thirds: then divide the tests further in `ci.yaml`. CI gives each flow shard two procs (`GO_TEST_PROCS`), so a shard runs two tests at one time. Each part writes `coverage-cmd-<n>.out`, and `make coverage` merges them. A local `make test` has one part: `cmd/beehest` runs with the other packages.

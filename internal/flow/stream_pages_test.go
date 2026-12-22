@@ -47,10 +47,10 @@ func TestStatus_ARunThatWaitsInStreamShowsTheChildAndTheDeadlineOfTheWait(t *tes
 	rig.reply("", exited)
 	rig.h.agents.gate = make(chan struct{})
 
+	clock := holdClock(rig.h)
 	engine := rig.h.engine(t)
 	client := rig.h.client(t, testVersion)
-	before := time.Now()
-	done := runInBackground2(engine, flowFile(t, a853Parent(`stream(w, timeout = "8s", name = "peek")`), "Work.\n"))
+	done := runInBackground2(engine, flowFile(t, a853Parent(`stream(w, timeout = "1h", name = "peek")`), "Work.\n"))
 
 	var view RunSteps
 
@@ -64,7 +64,7 @@ func TestStatus_ARunThatWaitsInStreamShowsTheChildAndTheDeadlineOfTheWait(t *tes
 
 	assert.Equal(t, "item-21-r1", view.Streaming)
 	assert.Equal(t, "stream:peek#1", view.Now, "the open step is the stream call, not the record of its deadline")
-	assert.WithinDuration(t, before.Add(8*time.Second), view.Deadline, 3*time.Second)
+	assert.WithinDuration(t, clock.began.Add(time.Hour), view.Deadline, time.Millisecond)
 	assert.Contains(t, view.Notes(), "waits for the agent output of run item-21-r1 until "+view.Deadline.Format(time.RFC3339))
 	assert.Empty(t, view.Receiving, "a stream shows no topic: only a recv call does")
 

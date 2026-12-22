@@ -52,6 +52,34 @@ func TestReviews_CheckoutOfAStepWithEditsOrAFolderWithNoRepositoryIsTheFolderIts
 	}
 }
 
+func TestCheckoutAt_IsAWorktreeAtTheCommitThatTheProgramMayWriteAndThatGoesAway(t *testing.T) {
+	t.Parallel()
+
+	repo := repoWithCommit(t)
+	head := gitText(t, repo, "rev-parse", "HEAD")
+	runGit(t, repo, "commit", "-q", "--allow-empty", "-m", "later")
+
+	source := sourceFor(repo, free)
+	folder := func() (string, error) { return os.MkdirTemp(t.TempDir(), "at") }
+
+	got, done, err := CheckoutAt(t.Context(), Review{Project: "p", Item: "i", At: head}, repo, source, folder)
+	require.NoError(t, err)
+
+	assert.Equal(t, head, gitText(t, got, "rev-parse", "HEAD"))
+	assert.False(t, noteditable(got))
+	assert.Equal(t, 1, worktreeRecords(t, repo))
+
+	done()
+	assert.NoDirExists(t, got)
+	assert.Zero(t, worktreeRecords(t, repo))
+
+	_, _, err = CheckoutAt(t.Context(), Review{Project: "p", Item: "i", At: "0123456789abcdef0123456789abcdef01234567"}, repo, source, folder)
+	require.ErrorContains(t, err, "does not hold the commit")
+
+	_, _, err = CheckoutAt(t.Context(), Review{Project: "p", Item: "i", At: head}, repo, source, func() (string, error) { return "", os.ErrPermission })
+	require.ErrorIs(t, err, os.ErrPermission)
+}
+
 func TestReviews_CheckoutIsAFreshWorktreeAtTheHeadWithNoWriteBitForAStepWithNoSandbox(t *testing.T) {
 	t.Parallel()
 
@@ -176,7 +204,7 @@ func TestReviews_CheckoutOfARepositoryWithNoCommitStopsTheStepAndLeavesNothing(t
 
 	_, done, err := reviewsIn(root, sourceFor(repo, free)).Checkout(t.Context(), request, repo)
 
-	require.ErrorContains(t, err, "make the checkout of the review: make the worktree for the gate")
+	require.ErrorContains(t, err, "make the checkout of the step: make the worktree for the gate")
 	assert.Nil(t, done)
 	assert.NoDirExists(t, filepath.Join(root, "p", "i", "step"))
 }
@@ -197,7 +225,7 @@ func TestReviews_CheckoutThatCannotTakeTheWriteBitDiscardsTheCopyAndStopsTheStep
 
 	_, done, err := reviewsIn(root, plainSource()).Checkout(t.Context(), request, repo)
 
-	require.ErrorContains(t, err, "make the checkout of the review")
+	require.ErrorContains(t, err, "make the checkout of the step")
 	require.ErrorIs(t, err, fs.ErrPermission, "the step stops at the change of the mode, after the record was read")
 	assert.Nil(t, done)
 	assert.NoDirExists(t, filepath.Join(root, "p", "i", "step"), "a copy that fails leaves nothing in the folder of the step")

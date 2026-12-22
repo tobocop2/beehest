@@ -161,11 +161,20 @@ func programRepo(t *testing.T, c programCase) (repo, head, tip string) {
 func runProgramJob(t *testing.T, project model.Project, repo, head, tip, base string) (int, string) {
 	t.Helper()
 
+	return runJobText(t, func(root string) string {
+		return hostCommand(project, nil, jobSource{from: repo, cloneURL: repo}, head, root+"/beehest-gate-demo-"+head, base, tip)
+	})
+}
+
+// runJobText runs the job text that text makes for a work root in a real shell and returns the exit status and the log.
+func runJobText(t *testing.T, text func(root string) string) (int, string) {
+	t.Helper()
+
 	root := t.TempDir()
 	bin := filepath.Join(root, "bin")
 	require.NoError(t, os.MkdirAll(bin, 0o750))
 
-	command := hostCommand(project, nil, repo, head, root+"/beehest-gate-demo-"+head, base, tip)
+	command := text(root)
 	job := exec.CommandContext(t.Context(), "sh", "-c", command) //nolint:gosec // the job text under test
 	job.Env = []string{"PATH=" + bin + ":/usr/bin:/bin:/opt/homebrew/bin", "HOME=" + t.TempDir()}
 	out, err := job.CombinedOutput()
@@ -179,6 +188,37 @@ func runProgramJob(t *testing.T, project model.Project, repo, head, tip, base st
 	require.ErrorAs(t, err, &exit, string(out))
 
 	return exit.ExitCode(), string(out)
+}
+
+// The head is only at refs/pull/7/head, as the head of a fork is, so the clone of the job lacks it.
+func TestHostCommand_TheJobOfAFetchedHeadFetchesTheCommitThatTheCloneLacks(t *testing.T) {
+	t.Parallel()
+
+	for name, project := range map[string]model.Project{
+		"a plain gate":   {Name: "demo", Gate: "grep -q GOOD code.txt"},
+		"a gate program": programProjectOf(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			repo, head, tip := programRepo(t, programCase{files: map[string]string{"new.txt": "x\n"}})
+			shIn(t, repo, "git update-ref refs/pull/7/head "+head+" && git branch -D feature")
+
+			run := func(fetched bool) (int, string) {
+				src := jobSource{from: "file://" + repo, cloneURL: "file://" + repo, fetched: fetched}
+
+				return runJobText(t, func(root string) string {
+					return hostCommand(project, nil, src, head, root+"/beehest-gate-demo-"+head, "", tip)
+				})
+			}
+
+			code, out := run(true)
+			require.Zero(t, code, out)
+
+			code, out = run(false)
+			require.NotZero(t, code, "control: the clone lacks the head: %s", out)
+		})
+	}
 }
 
 func TestProgram_TheHostJobJudgesTheHeadWithTheGateProgramOfTheBase(t *testing.T) {

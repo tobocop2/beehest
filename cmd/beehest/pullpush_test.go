@@ -30,13 +30,18 @@ type pushRig struct {
 	config string
 }
 
+// pushProjects is the project of the push rig, whose source is remote.
+func pushProjects(remote string) map[string]config.Project {
+	return map[string]config.Project{"p": {Project: model.Project{Name: "p", Source: remote, BaseBranch: "main", Forge: forgegithub.Name}}}
+}
+
 func newPushRig(t *testing.T) pushRig {
 	t.Helper()
 
 	remote := filepath.Join(evaluated(t, t.TempDir()), "remote.git")
 	runGit(t, repoWithCommit(t), "clone", "-q", "--bare", ".", remote)
 
-	projects := map[string]config.Project{"p": {Project: model.Project{Name: "p", Source: remote, BaseBranch: "main", Forge: forgegithub.Name}}}
+	projects := pushProjects(remote)
 	opts := flow.Options{StateDir: evaluated(t, t.TempDir())}
 	trees := newWorktrees(projects, opts, nil, nil)
 

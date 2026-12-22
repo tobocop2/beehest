@@ -119,6 +119,22 @@ func shownOfQueue(t *testing.T, vars map[string]any, call, item string, queue *f
 	return shown, nil
 }
 
+// exampleWithMain writes a copy of the example file whose main function is the text, and returns its path. The copy has no finish, which stops the build host of a round.
+func exampleWithMain(t *testing.T, main string) string {
+	t.Helper()
+
+	text, err := os.ReadFile(filepath.Join("..", "..", "examples", "remediation", "workflow.star"))
+	require.NoError(t, err)
+
+	renamed := strings.Replace(string(text), "def main(item):", "def _unused_main(item):", 1)
+	require.NotEqual(t, string(text), renamed)
+
+	bare := strings.Replace(renamed, "def finish(item):", "def _unused_finish(item):", 1)
+	require.NotEqual(t, renamed, bare)
+
+	return writeFlow(t, bare+"\n"+main)
+}
+
 // refusalOf returns the refusal that the settings function gives, and fails the test when it gives none.
 func refusalOf(t *testing.T, vars map[string]any) string {
 	t.Helper()

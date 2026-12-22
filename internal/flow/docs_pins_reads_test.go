@@ -20,6 +20,7 @@ func readPins() []docPin {
 		{"builtin base_tip", "A tip with no commit ends the step.", []string{"TestBaseTip_ATipWithNoCommitIsAFailedRead"}},
 		{"builtin pr_fetch", "The files of the item folder stay as they are.", []string{"TestFetchedHead_TheReadOnlyAgentOpensTheFilesOfThePullRequestAndTheItemFolderStays"}},
 		{"builtin pr_fetch", "An agent call with edits = False and at = head reads the files of the pull request.", []string{"TestFetchedHead_TheReadOnlyAgentOpensTheFilesOfThePullRequestAndTheItemFolderStays", "TestFetchedHead_TheAgentGetsTheHeadThatTheFetchReturned"}},
+		{"builtin pr_fetch", "A gate and a command with at = head test it.", []string{"TestFetchedHead_AGateAtTheFetchedHeadIsRedForAPullRequestThatBreaksItAndTheBaseAloneIsGreen", "TestFetchedHead_ACommandAtTheFetchedHeadReadsTheFilesOfThePullRequest"}},
 		{"builtin pr_fetch", "A run of an own item fetches only a pull request of the owner.", []string{"TestForeignCode_ARunOfAnOwnItemFetchesOnlyAPullRequestOfTheOwner"}},
 		{"builtin pr_fetch", "A pull request of another account, or one whose author cannot be read, gives an error and is not fetched.", []string{
 			"TestForeignCode_ARunOfAnOwnItemFetchesOnlyAPullRequestOfTheOwner", "TestForeignCode_ABuildThatCannotReadTheAuthorFetchesNothing",
@@ -92,6 +93,17 @@ func readPins() []docPin {
 		{"keyword gate.head", "A gate of a newer head stops this gate.", []string{
 			"TestSuperseded_AGateThatRunsForAnOldHeadStopsWhenTheGateOfTheNewHeadIsQueued", "TestSuperseded_AGateThatWaitsInTheQueueForAnOldHeadNeverStarts",
 		}},
+		{"keyword gate.head", "It does not choose the commit that the gate tests: that is the head of the item folder, or the commit in at.", []string{
+			"TestGateAt_TheGateReportsTheFetchedHeadAndAnEmptyAtTheItemFolder", "TestGateAt_ACallThatDoesNotSayWhatItTestsOrNamesAnotherCommitIsRefused",
+		}},
+		{"keyword gate.at", "The gate tests that commit and reports it.", []string{"TestFetchedHead_AGateAtTheFetchedHeadIsRedForAPullRequestThatBreaksItAndTheBaseAloneIsGreen"}},
+		{"keyword gate.at", "Any other commit is refused, and so is a call with run and host.", []string{"TestGateAt_ACallThatDoesNotSayWhatItTestsOrNamesAnotherCommitIsRefused"}},
+		{"keyword gate.at", "After a pr_fetch, a gate needs at.", []string{"TestGateAt_ACallThatDoesNotSayWhatItTestsOrNamesAnotherCommitIsRefused", "TestGateAt_TheDryRunRefusesTheSameCalls"}},
+		{"keyword gate.at", "An empty text tests the item folder.", []string{"TestGateAt_TheGateReportsTheFetchedHeadAndAnEmptyAtTheItemFolder"}},
+		{"keyword command.at", "The program runs in a checkout of the pull request at that commit.", []string{"TestFetchedHead_ACommandAtTheFetchedHeadReadsTheFilesOfThePullRequest"}},
+		{"keyword command.at", "Any other commit is refused, and so is a call with host.", []string{"TestGateAt_ACallThatDoesNotSayWhatItTestsOrNamesAnotherCommitIsRefused"}},
+		{"keyword command.at", "After a pr_fetch, a call needs at.", []string{"TestGateAt_ACallThatDoesNotSayWhatItTestsOrNamesAnotherCommitIsRefused", "TestGateAt_TheDryRunRefusesTheSameCalls"}},
+		{"keyword command.at", "An empty text runs the program in the item folder.", []string{"TestGateAt_TheGateReportsTheFetchedHeadAndAnEmptyAtTheItemFolder"}},
 		{"builtin round_cut", "Return lines, and a refusal ends the item.", []string{
 			"TestRoundCutStep_TakesTheRomanNumeralOfTheNewBaseAfterItsLastDash", "TestRoundCutStep_ARefusedCutEndsTheItemWithTheLinesOfTheRefusal",
 		}},

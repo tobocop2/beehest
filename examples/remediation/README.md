@@ -23,6 +23,10 @@ A `command` step finds `remedy` on the `PATH` of the beehest process. Start the 
 
 `<base>` is the base branch of the round, and `<project>` is the project file of the round. Its `vars.round` entry sets the round (see `docs/examples.md`). The item `round/<base>` must exist: add it with `beehest item add <project> round/<base> --title "The round" --body-file <file>`.
 
+## Run two streams with one merger
+
+To share one base between streams, set `vars.round.streams` and `vars.round.merge_stream` in place of `label` and `merge`. Start each stream as the item `stream/<name>/<base>`. A stream that does not merge hands each approved pull request to the merging stream. The merging stream reviews and gates it again, then lands it. `docs/design/configuration.md` lists the settings.
+
 ## Credentials and the round branch
 
 The round calls `merge` for the batch. A project file with no `credentials` key keeps the guards of a project with no writer. If the round branch requires `beehest/gate` or `beehest/review`, `merge` refuses and says that the project needs credentials. With a `writer` entry in `credentials`, `merge` refuses unless the round branch requires a pull request and both statuses (docs/design/trust.md, section "The ruleset"). The `writer` names a keychain entry. The project file never holds the token. Add the entry before you post the ruleset on `integration/**`.

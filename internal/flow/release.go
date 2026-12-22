@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
+
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 )
@@ -51,6 +53,17 @@ type placer interface {
 	Place(ctx context.Context, project, item, head, branch string) error
 }
 
+// errRunsUnread is returned when a give-back cannot read which run uses the worktree. It keeps the worktree and the claim, and the cancel mark stays for the next give-back.
+var errRunsUnread = errors.New("cannot read which run uses the worktree")
+
+// treeUser returns why another run uses the worktree of an item, or an empty text when none does. removeTree asks it after the git checks and before the removal,
+// under the lock of the clone. A run that starts or resumes is open in the store before it takes that lock to find or make its worktree, so the answer holds until
+// the removal ends. A fork places its worktree before its run is in the store, so the answer does not cover a fork.
+type treeUser func() (string, error)
+
+// noOtherRun is the treeUser of a run that releases its own item: it holds the claim, so no other run uses the worktree.
+func noOtherRun() (string, error) { return "", nil }
+
 // read is one git call that only reads, with the words that name it in a reason to keep the tree.
 type read struct {
 	doing string
@@ -61,7 +74,7 @@ type read struct {
 // It keeps the tree on any doubt: a git error, a timeout, a dirty tree, or a HEAD that no remote branch tip shows.
 // One timeout covers every git call.
 func (e *Engine) removeTree(ctx context.Context, project, item string) (string, error) {
-	return ReleaseDeps{Trees: e.deps.Trees, Clock: e.deps.Clock, Repository: e.deps.Repository}.removeTree(ctx, project, item)
+	return ReleaseDeps{Trees: e.deps.Trees, Clock: e.deps.Clock, Repository: e.deps.Repository}.removeTree(ctx, project, item, noOtherRun)
 }
 
 // ReleaseDeps holds what gives an item back outside its workflow: the worktree and the claim.
@@ -81,12 +94,12 @@ type ReleaseDeps struct {
 	Merge merger
 }
 
-func (d ReleaseDeps) removeTree(ctx context.Context, project, item string) (string, error) {
+func (d ReleaseDeps) removeTree(ctx context.Context, project, item string, user treeUser) (string, error) {
 	if d.Repository != nil && !d.Repository(project) {
 		return "the project has no repository, so its folder holds work that no remote shows", nil
 	}
 
-	kept := "item has no worktree"
+	kept, unread := "item has no worktree", error(nil)
 
 	if err := d.Trees.WithTree(ctx, project, item, func(dir string) {
 		if dir == "" {
@@ -96,12 +109,12 @@ func (d ReleaseDeps) removeTree(ctx context.Context, project, item string) (stri
 		bounded, cancel := d.limit(ctx)
 		defer cancel()
 
-		kept = tryRemove(bounded, d.Trees, dir, func(ctx context.Context) (string, error) { return d.Trees.Heads(ctx, project) })
+		kept, unread = tryRemove(bounded, d.Trees, dir, func(ctx context.Context) (string, error) { return d.Trees.Heads(ctx, project) }, user)
 	}); err != nil {
 		return "", fmt.Errorf("find the worktree of item %s: %w", item, err)
 	}
 
-	return kept, nil
+	return kept, unread
 }
 
 // limit bounds one release call: the git calls of a worktree, or the call to the tracker that gives the claim back.
@@ -109,17 +122,38 @@ func (d ReleaseDeps) limit(ctx context.Context) (context.Context, context.Cancel
 	return context.WithTimeout(ctx, cmp.Or(d.Clock.Release, releaseTimeout))
 }
 
-// newerRunExists reports whether a newer run of the item than the attempt exists. The worktree is the folder of the item, so it belongs to that newer run.
-func newerRunExists(view storeView, a *attempt) (bool, error) {
+// userOf reads which run uses the worktree of the item of a canceled attempt. The worktree is the folder of the item, so it belongs to a newer run of the item,
+// and to the run itself once beehest resume opened it again: a resumed run keeps its run id. The mark of another claim has a give-back of its own.
+// An attempt whose workflow function still runs gives back its own item, so its open run is no other user.
+func userOf(view storeView, a *attempt, owner string) (string, error) {
 	last, found, err := latestRun(view, a.in.Item)
+	own, ownErr := view.List(dbos.WithFilterWorkflowIDs(a.id))
 
-	return found && last.Status.ID != a.id, err
+	if err := errors.Join(err, ownErr); err != nil {
+		return "", fmt.Errorf("%w: %w", errRunsUnread, err)
+	}
+
+	switch {
+	case found && last.Status.ID != a.id:
+		return "a newer run of the item uses the worktree", nil
+	case len(own) == 0 || a.running():
+		return "", nil
+	case own[0].Status != dbos.WorkflowStatusCancelled:
+		return "the run was resumed after its cancel and uses the worktree", nil
+	case markedForOther(own[0], owner):
+		return "the run holds the cancel mark of another claim, and the give-back of that mark removes the worktree", nil
+	}
+
+	return "", nil
 }
 
 // giveBack ends an item with no workflow step: first the worktree, then the claim.
-// A worktree that stays is not a failure; the log says why. With newer true a newer run of the item uses the worktree, so the give-back keeps it and releases the claim only.
-func (d ReleaseDeps) giveBack(ctx context.Context, logger *slog.Logger, project, item, owner string, newer bool) error {
-	treeErr := d.giveTree(ctx, logger, project, item, newer)
+// A worktree that stays is not a failure; the log says why. When user names another run, the give-back keeps the worktree and releases the claim only.
+func (d ReleaseDeps) giveBack(ctx context.Context, logger *slog.Logger, project, item, owner string, user treeUser) error {
+	treeErr := d.giveTree(ctx, logger, project, item, user)
+	if errors.Is(treeErr, errRunsUnread) {
+		return treeErr
+	}
 
 	bounded, cancel := d.limit(ctx)
 	defer cancel()
@@ -131,13 +165,9 @@ func (d ReleaseDeps) giveBack(ctx context.Context, logger *slog.Logger, project,
 	return treeErr
 }
 
-// giveTree removes the worktree of the item, unless newer says that a newer run uses it. A worktree that stays is logged with the reason.
-func (d ReleaseDeps) giveTree(ctx context.Context, logger *slog.Logger, project, item string, newer bool) error {
-	kept, err := "a newer run of the item uses the worktree", error(nil)
-	if !newer {
-		kept, err = d.removeTree(ctx, project, item)
-	}
-
+// giveTree removes the worktree of the item, unless user names another run. A worktree that stays is logged with the reason.
+func (d ReleaseDeps) giveTree(ctx context.Context, logger *slog.Logger, project, item string, user treeUser) error {
+	kept, err := d.removeTree(ctx, project, item, user)
 	if kept != "" {
 		logger.InfoContext(ctx, "kept the worktree", "item", item, "reason", kept)
 	}
@@ -150,20 +180,25 @@ func (d ReleaseDeps) giveTree(ctx context.Context, logger *slog.Logger, project,
 }
 
 // tryRemove removes the worktree from the clone that owns it, or returns the reason it stays. heads reads the branches of the remote.
-func tryRemove(ctx context.Context, found trees, dir string, heads func(context.Context) (string, error)) string {
+// It asks for the user last: a person can resume the run during the git checks.
+func tryRemove(ctx context.Context, found trees, dir string, heads func(context.Context) (string, error), user treeUser) (string, error) {
 	common, reason := keepReason(ctx, found.Git(dir), heads)
 	if reason != "" {
-		return reason
+		return reason, nil
+	}
+
+	if used, err := user(); used != "" || err != nil {
+		return used, err
 	}
 
 	removal, cancel := withoutCancel(ctx)
 	defer cancel()
 
 	if _, err := git(removal, found.Git(filepath.Dir(common)), "worktree", "remove", dir); err != nil {
-		return explain(removal, "remove the worktree", err)
+		return explain(removal, "remove the worktree", err), nil
 	}
 
-	return ""
+	return "", nil
 }
 
 // withoutCancel returns a context that ignores the cancel of ctx and ends at the deadline of ctx. ctx must carry a deadline.

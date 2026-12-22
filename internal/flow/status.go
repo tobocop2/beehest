@@ -841,14 +841,9 @@ func (c *Client) giveBack(ctx context.Context, a *attempt) error {
 	return forgetAttempt(c.flow, c.dir, a.id, owner)
 }
 
-// giveOwned releases the claim of the attempt with its token, and removes the worktree unless a newer run of the item uses it.
+// giveOwned releases the claim of the attempt with its token, and removes the worktree unless another run uses it.
 func (c *Client) giveOwned(ctx context.Context, a *attempt, owner string) error {
-	newer, err := newerRunExists(c.store(), a)
-	if err != nil {
-		return err
-	}
-
-	return c.give.giveBack(ctx, c.logger, a.in.Project, a.in.Item, owner, newer)
+	return c.give.giveBack(ctx, c.logger, a.in.Project, a.in.Item, owner, func() (string, error) { return userOf(c.store(), a, owner) })
 }
 
 // OpenRun is what the store holds about the open run of an item: its pinned workflow file and the sandbox mode that it uses.

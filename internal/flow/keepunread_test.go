@@ -16,10 +16,10 @@ const unreadFlow = `def main(item):
     command(name = "got", run = ["got", str(a.timed_out), str(a.value)])
 `
 
-// takenFlow waits for an answer for 3 s, then takes the message of the topic chat twice. The wait takes a message of another topic and then times out.
+// takenFlow waits for an answer for 1 h, then takes the message of the topic chat twice. The wait takes a message of another topic and then times out.
 const takenFlow = `def main(item):
     agent(name = "work", prompt = "prompts/work.md", model = "m")
-    r = wait(name = "ask", question = "What now?", timeout = "3s")
+    r = wait(name = "ask", question = "What now?", timeout = "1h")
     if r.timed_out:
         fail("TIMED OUT")
     a = recv("chat", timeout = "1s", name = "first")
@@ -37,7 +37,7 @@ const belowTheCutFlow = `def main(item):
 
 // answeredFlow asks one question, runs a command with the answer, then runs an agent step that fails once.
 const answeredFlow = `def main(item):
-    r = wait(name = "ask", question = "What now?", timeout = "20s")
+    r = wait(name = "ask", question = "What now?", timeout = "1h")
     command(name = "got", run = ["got", str(r.timed_out)])
     agent(name = "work", prompt = "prompts/work.md", model = "m")
 `
@@ -52,7 +52,7 @@ func TestResume_AWaitThatTheRewindReplaysTakesItsOldAnswerAndDoesNotAskAgain(t *
 	client := h.client(t, testVersion)
 	done := runInBackground(engine, testItem)
 
-	waitOn(t, questionIs(t, h, "What now?"))
+	waitOn(t, questionIs(t, client, "What now?"))
 	require.NoError(t, client.Reply(testItem, Reply{Text: "go on"}))
 	require.ErrorContains(t, receive(t, done).err, "fake failure", "the agent step fails after the wait took its answer")
 
@@ -76,12 +76,15 @@ func TestResume_AMessageThatATimedOutWaitTookForAnotherTopicReachesALaterRecvOnc
 	t.Parallel()
 
 	h := newHarness(t)
+	clock := holdClock(h)
 	h.flowIs(t, takenFlow)
 	engine := h.engine(t)
 	client := h.client(t, testVersion)
 	done := runInBackground(engine, testItem)
 
-	waitOn(t, questionIs(t, h, "What now?"))
+	waitOn(t, questionIs(t, client, "What now?"))
+	clock.expire(t, 2)
+
 	_, err := client.Send(testItem, Outgoing{Topic: "chat", Value: json.RawMessage(`7`)})
 	require.NoError(t, err)
 	require.ErrorContains(t, receive(t, done).err, "TIMED OUT", "the wait took the message of another topic and then timed out")

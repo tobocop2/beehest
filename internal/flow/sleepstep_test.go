@@ -93,7 +93,7 @@ func TestStatus_ARunInASleepShowsWhenItWakes(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
-	h.flowIs(t, "def main(item):\n    sleep(\"8s\", name = \"nap\")\n")
+	h.flowIs(t, "def main(item):\n    sleep(\"1h\", name = \"nap\")\n")
 	engine := h.engine(t)
 	client := h.client(t, testVersion)
 
@@ -108,7 +108,8 @@ func TestStatus_ARunInASleepShowsWhenItWakes(t *testing.T) {
 	}})
 
 	info := onlyRun(t, client)
-	assert.WithinDuration(t, before.Add(8*time.Second), info.Deadline, 3*time.Second)
+	// The record of the wake holds milliseconds.
+	assert.WithinRange(t, info.Deadline, before.Add(time.Hour).Truncate(time.Millisecond), time.Now().Add(time.Hour))
 	assert.Contains(t, info.Notes(), "sleeps until "+info.Deadline.Format(time.RFC3339))
 	assert.NotContains(t, info.Notes(), "answer by "+info.Deadline.Format(time.RFC3339))
 
@@ -116,7 +117,9 @@ func TestStatus_ARunInASleepShowsWhenItWakes(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, view.Sleeping, "the view of the steps of the run shows the sleep too")
 
-	require.NoError(t, receive(t, done).err)
+	require.NoError(t, client.Cancel(testItem))
+	h.tick(t)
+	require.Error(t, receive(t, done).err, "the sleep of an hour ends at the cancel")
 }
 
 func TestSleepDeadline_ReadsTheWakeRecordOfTheSleepThatIsLast(t *testing.T) {

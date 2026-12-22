@@ -27,7 +27,7 @@ func TestCheck_ReportsEachBuiltinCallThatBreaksItsSignature(t *testing.T) {
 		{"agent number for the skill", `agent(prompt = "p", model = "m", skill = 3)`, "skill must be a text, not an int."},
 		{"merge unknown keyword", `merge(members = item.id, base = "b", repo = "r", name = "n", limit = 2)`, "merge takes no argument limit"},
 		{"merge missing base", `merge(members = item.id, repo = "r", name = "n")`, "merge needs the `base` keyword"},
-		{"command unknown keyword", `command(run = ["a"], stop_on_code = [1])`, "command takes no argument stop_on_code. Use one of: run, host, stdin, env, timeout, stop_on_rc, max_new_processes, slots, sandbox, name, retries, backoff, failure."},
+		{"command unknown keyword", `command(run = ["a"], stop_on_code = [1])`, "command takes no argument stop_on_code. Use one of: run, host, stdin, env, timeout, stop_on_rc, max_new_processes, slots, sandbox, at, name, retries, backoff, failure."},
 		{"command cap as text", `command(run = ["a"], max_new_processes = "5")`, "max_new_processes must be an int, not a text."},
 		{"command cap of zero", `command(run = ["a"], max_new_processes = 0)`, "command: max_new_processes must be a whole number from 1 to 100000."},
 		{"command cap below zero", `command(run = ["a"], max_new_processes = -3)`, "command: max_new_processes must be a whole number from 1 to 100000."},
@@ -37,6 +37,8 @@ func TestCheck_ReportsEachBuiltinCallThatBreaksItsSignature(t *testing.T) {
 		{"command list for a dict", `command(run = ["a"], env = ["A=b"])`, "env must be a dict, not a list."},
 		{"env unknown keyword", `env(name = "A", value = "b")`, "env takes no argument value"},
 		{"env missing name", `env()`, "env needs the `name` keyword"},
+		{"gate commit as a number", `gate(at = 7)`, "at must be a text, not an int."},
+		{"command commit as a number", `command(run = ["a"], at = 7)`, "at must be a text, not an int."},
 		{"gate unknown keyword", `gate(runs = ["a"])`, "gate takes no argument runs"},
 		{"gate text for a list", `gate(run = "make check")`, "run must be a list, not a text."},
 		{"item_list unknown keyword", `item_list(name = "n", limit = 2)`, "item_list takes no argument limit. Use one of: label, name."},
@@ -202,11 +204,11 @@ func TestUnpack_ReadsTheKeywordsOfTheSignature(t *testing.T) {
 		timeout, host, stdin, label string
 		slots, sandbox              starlark.Value
 		retries                     int
-		backoff, failure            string
+		backoff, failure, at        string
 	)
 
 	into := map[string]any{
-		"run": &run, "host": &host, "stdin": &stdin, "env": &env, "timeout": &timeout, "stop_on_rc": &codes, "max_new_processes": &processes, "slots": &slots, "sandbox": &sandbox, "name": &label,
+		"run": &run, "host": &host, "stdin": &stdin, "env": &env, "timeout": &timeout, "stop_on_rc": &codes, "max_new_processes": &processes, "slots": &slots, "sandbox": &sandbox, "at": &at, "name": &label,
 		"retries": &retries, "backoff": &backoff, "failure": &failure,
 	}
 
@@ -226,8 +228,8 @@ func TestUnpack_BindsEachDestinationByItsKeywordNotByItsPlace(t *testing.T) {
 	t.Parallel()
 
 	var (
-		run                                   starlark.Value
-		host, timeout, head, base, pinBase, n string
+		run                                       starlark.Value
+		host, timeout, head, base, pinBase, at, n string
 	)
 
 	kwargs := []starlark.Tuple{
@@ -235,14 +237,16 @@ func TestUnpack_BindsEachDestinationByItsKeywordNotByItsPlace(t *testing.T) {
 		{starlark.String("head"), starlark.String("abc")},
 		{starlark.String("base"), starlark.String("main")},
 		{starlark.String("pin_base"), starlark.String("integration")},
+		{starlark.String("at"), starlark.String("def")},
 	}
-	err := unpackOf("gate", nil, kwargs, map[string]any{"head": &head, "base": &base, "pin_base": &pinBase, "name": &n, "timeout": &timeout, "host": &host, "run": &run})
+	err := unpackOf("gate", nil, kwargs, map[string]any{"head": &head, "base": &base, "pin_base": &pinBase, "at": &at, "name": &n, "timeout": &timeout, "host": &host, "run": &run})
 
 	require.NoError(t, err)
 	assert.Equal(t, "5m", timeout)
 	assert.Equal(t, "abc", head)
 	assert.Equal(t, "main", base)
 	assert.Equal(t, "integration", pinBase, "the pin base binds by its keyword and not into the base next to it")
+	assert.Equal(t, "def", at)
 }
 
 func TestUnpack_RefusesDestinationsThatDifferFromTheSignature(t *testing.T) {

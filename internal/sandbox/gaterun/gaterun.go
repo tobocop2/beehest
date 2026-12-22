@@ -109,10 +109,10 @@ func (g Sandbox) RunGate(ctx context.Context, project, dir string, argv, env []s
 
 // RunJob is Run for the job of a gate_program in the empty folder root that beehest made. The job clones the head from the repository at from, so the plan
 // also lets it read that repository, its shared git folders and the source of the project when that is a folder.
-func (g Sandbox) RunJob(ctx context.Context, project, from, root string, argv []string, limit time.Duration) (out string, code int) {
+func (g Sandbox) RunJob(ctx context.Context, project, from, root string, argv, env []string, limit time.Duration) (out string, code int) {
 	g.ownGit = true
 
-	return g.runAt(ctx, project, folder{path: root, own: true, readFrom: from}, argv, nil, limit)
+	return g.runAt(ctx, project, folder{path: root, own: true, readFrom: from}, argv, env, limit)
 }
 
 // folder is the folder that a gate command works in. own is true for an empty folder that beehest made for the command: the command may write it. A folder
@@ -168,11 +168,22 @@ func (g Sandbox) runAt(ctx context.Context, project string, at folder, argv, env
 		return notStarted(fmt.Sprintf("make the temporary folder: %v", err))
 	}
 
-	clone := g.Policy.Source(g.Clones.Of(project), worktree.GitOf(g.Policy.RepositoryOf(g.Projects), project, gitexec.NewRepositories(g.Clones.Repos)))
+	clone := g.source(project)
 
 	defer func() { out += worktree.Discard(context.WithoutCancel(ctx), tmp, dir, clone) }()
 
 	return g.runIn(ctx, enforcer, found, tmp, at, clone, argv, env, limit)
+}
+
+// source is the clone of the project that a copy is made from.
+func (g Sandbox) source(project string) worktree.Source {
+	return g.Policy.Source(g.Clones.Of(project), worktree.GitOf(g.Policy.RepositoryOf(g.Projects), project, gitexec.NewRepositories(g.Clones.Repos)))
+}
+
+// Checkout returns a new checkout of the commit at, made from the repository of the item folder dir, and the function that discards it. A gate that judges a
+// fetched pull request gets it as its folder, whether or not the project has the sandbox on.
+func (g Sandbox) Checkout(ctx context.Context, project, item, dir, at string) (string, func(), error) {
+	return worktree.CheckoutAt(ctx, worktree.Review{Project: project, Item: item, At: at}, dir, g.source(project), g.gateTemp)
 }
 
 // gateTemp makes the temporary folder of one gate under the one folder that beehest owns for them.

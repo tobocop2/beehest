@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -751,6 +752,140 @@ func TestMakefile_TestPassesALoadedRunWhoseShardsAllRunAtTheSameFactorOverTheirT
 
 	require.NoError(t, err, out)
 	assert.NotContains(t, out, "make test-times")
+}
+
+// flowRuns runs "make test" for the 15 flow shards on a host of 8 cores. The fake gotestsum logs the start and the end of each run and the
+// GOMAXPROCS of the run, holds the run open for a moment, and fails the run of shard 3 when <env> sets FAIL_SHARD_3. It returns the most
+// runs that were open at once, the number of runs, the GOMAXPROCS values, the output and the error.
+func flowRuns(t *testing.T, env []string, args ...string) (most, ran int, procs []string, out string, err error) {
+	t.Helper()
+
+	dir, tools := t.TempDir(), t.TempDir()
+	log := filepath.Join(t.TempDir(), "runs")
+	writeTool(t, tools, "nproc", "#!/bin/sh\necho 8\n")
+	writeTool(t, tools, "go", "#!/bin/sh\nfor a in \"$@\"; do [ \"$a\" = -list ] && printf 'TestA\\n'; done\nexit 0\n")
+	writeTool(t, tools, "gotestsum", `#!/bin/sh
+echo "start $GOMAXPROCS" >> "$RUN_LOG"
+sleep 0.3
+echo end >> "$RUN_LOG"
+case "$*" in
+*junit-flow-3.xml*) [ -z "$FAIL_SHARD_3" ] || exit 1 ;;
+esac
+`)
+
+	times := putText(t, filepath.Join(t.TempDir(), "times"), "1.00 TestA\n")
+	out, err = flowMake(t, dir, tools, append([]string{"RUN_LOG=" + log}, env...), append([]string{"test", "GO_TEST_SLICE=2/2", "FLOW_TIMES=" + times}, args...)...)
+
+	text, readErr := os.ReadFile(log) //nolint:gosec // G304: the path is in the temporary folder of this test
+	if readErr != nil {
+		return 0, 0, nil, out, err
+	}
+
+	open := 0
+
+	for _, line := range strings.Split(strings.TrimSpace(string(text)), "\n") {
+		if line == "end" {
+			open--
+
+			continue
+		}
+
+		open++
+		ran++
+		most = max(most, open)
+		procs = append(procs, strings.TrimPrefix(line, "start "))
+	}
+
+	return most, ran, slices.Compact(slices.Sorted(slices.Values(procs))), out, err
+}
+
+func TestMakefile_TestStartsNoMoreRunsAtOnceThanGoTestRunsSaysAndGivesEachItsShareOfTheCores(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		env, args []string
+		most      int
+		procs     string
+	}{
+		"one":            {args: []string{"GO_TEST_RUNS=1"}, most: 1, procs: "8"},
+		"two":            {args: []string{"GO_TEST_RUNS=2"}, most: 2, procs: "4"},
+		"from_the_shell": {env: []string{"GO_TEST_RUNS=2"}, most: 2, procs: "4"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			most, ran, procs, out, err := flowRuns(t, tc.env, tc.args...)
+
+			require.NoError(t, err, out)
+			assert.Equal(t, 15, ran, "every run starts")
+			assert.LessOrEqual(t, most, tc.most)
+			assert.Equal(t, []string{tc.procs}, procs, "the cores of the host divided by the runs at once")
+		})
+	}
+}
+
+func TestMakefile_TestWithGoTestRunsGivesTheRunOfTheOtherPackagesTheShareOfOneRun(t *testing.T) {
+	t.Parallel()
+
+	// The job has the run of the other packages and 15 flow shards. With no limit, that run gets the cores that the shards leave, and at least two.
+	for name, tc := range map[string]struct{ runs, procs string }{
+		"limited": {runs: "GO_TEST_RUNS=2", procs: "GOMAXPROCS=4 "},
+		"unset":   {runs: "GO_TEST_RUNS=", procs: "GOMAXPROCS=2 "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			tools := t.TempDir()
+			writeTool(t, tools, "nproc", "#!/bin/sh\necho 8\n")
+
+			out, err := flowMake(t, t.TempDir(), tools, nil, "-n", "-o", "liter-llm-native", "test-run-other", "GO_TEST_SLICE=1/1", tc.runs)
+
+			require.NoError(t, err, out)
+			assert.Contains(t, out, tc.procs)
+		})
+	}
+}
+
+func TestMakefile_TestWithNoGoTestRunsStartsTheRunsTogether(t *testing.T) {
+	t.Parallel()
+
+	for name, args := range map[string][]string{"unset": nil, "empty": {"GO_TEST_RUNS="}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			most, ran, procs, out, err := flowRuns(t, nil, args...)
+
+			require.NoError(t, err, out)
+			assert.Equal(t, 15, ran)
+			assert.Greater(t, most, 2)
+			assert.Equal(t, []string{"1"}, procs, "8 cores divided by 15 runs, and at least one")
+		})
+	}
+}
+
+func TestMakefile_TestWithGoTestRunsRunsEveryPartAndFailsWhenOneFails(t *testing.T) {
+	t.Parallel()
+
+	_, ran, _, out, err := flowRuns(t, []string{"FAIL_SHARD_3=1"}, "GO_TEST_RUNS=2")
+
+	require.Error(t, err, out)
+	assert.Equal(t, 15, ran, "a failed run stops no other run")
+}
+
+func TestMakefile_AGoTestRunsThatIsNotAWholeNumberOfAtLeastOneIsRefusedByName(t *testing.T) {
+	t.Parallel()
+
+	for name, value := range map[string]string{"zero": "0", "negative": "-1", "a_word": "two", "a_fraction": "1.5", "two_numbers": "2 3"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, ran, _, out, err := flowRuns(t, nil, "GO_TEST_RUNS="+value)
+
+			require.Error(t, err, out)
+			assert.Contains(t, out, `GO_TEST_RUNS must be a whole number of at least 1, not "`+value+`"`)
+			assert.Zero(t, ran)
+		})
+	}
 }
 
 // flowReports writes the reports of flow shards 1 to <shards> in a run folder: shard 1 holds TestA and shard 2 holds TestB.

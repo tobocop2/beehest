@@ -43,7 +43,7 @@ func realProgramGate(t *testing.T, repo, head string) (gate.Gate, gate.Request) 
 		return gate.State{Head: head, Tree: "tree", Clean: true}, nil
 	}
 	program := func(ctx context.Context, from, root, command string) (string, int) {
-		return box.RunJob(ctx, "p", from, root, []string{"sh", "-c", command}, 2*time.Minute)
+		return box.RunJob(ctx, "p", from, root, []string{"sh", "-c", command}, nil, 2*time.Minute)
 	}
 
 	project := box.Projects["p"].Project

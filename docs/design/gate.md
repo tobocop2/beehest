@@ -24,18 +24,28 @@ The gate must judge the commit that beehest sends on, so it refuses a tree with 
 |---|---|
 | The tree has uncommitted changes | Refused |
 | The head or the tree changes during the run | Refused |
+| A call names a commit in `at`, and the gate reports another head | An error of the step |
 | A host job died, went stale, ran past `host.max_run`, or was stopped because the host ran under `host.disk_floor_gb` | Void: every step is `unknown`, and the report says why. A disk stop is a problem of the host, not a failed gate |
 | A host job in any state other than succeeded or failed | `ErrNoVerdict`; it never counts as a pass |
 | A clone or checkout on the host fails (for example, a head that is not pushed) | A failed gate, never a pass |
 | A host request without a `CloneURL` | Refused |
 | A `Resume` request without `ResumeHead` | Refused |
 
+### The commit that a gate tests
+
+A gate tests the head of the folder that it gets. Its key, its host job, a reused green result and its record all read the commit from that folder.
+
+- With no `at`, the folder is the worktree of the item.
+- With `at`, the folder is a detached checkout of that commit. The engine makes one for each read of the key, for the start of the host job and for the run, and it discards each one at the end. The item folder does not move.
+
+`at` takes only the head that a `pr_fetch` of the same run returned. See `pr_fetch` in [workflow files](workflow-files.md).
+
 ### The host command line
 
 A gate on a build host sends one command line that makes the host judge the sent commit. The line does these steps:
 
 1. Make a fresh folder under the login folder. An `EXIT` trap removes it without a change to the exit status.
-2. Clone the repository from the `CloneURL` of the request.
+2. Clone the repository from the `CloneURL` of the request. For a gate with `at`, fetch the commit by its id when the clone lacks it, as it does for a pull request from a fork.
 3. Do a detached checkout of the head.
 4. Check that the checkout is that head.
 5. Run the gate command.

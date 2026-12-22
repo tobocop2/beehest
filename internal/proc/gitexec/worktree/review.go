@@ -49,6 +49,21 @@ func (r Reviews) Checkout(ctx context.Context, request Review, dir string) (stri
 	return copyForReview(ctx, dir, tmp, cmp.Or(request.At, headRevision), clone, !request.Sandboxed)
 }
 
+// CheckoutAt returns a detached worktree of the repository of dir at the commit At of the request, and the function that discards it. folder makes the empty folder that holds it.
+// The command that runs there may write it.
+func CheckoutAt(ctx context.Context, request Review, dir string, clone Source, folder func() (string, error)) (string, func(), error) {
+	if err := request.held(ctx, dir, clone); err != nil {
+		return "", nil, err
+	}
+
+	tmp, err := folder()
+	if err != nil {
+		return "", nil, fmt.Errorf("make the folder for the checkout: %w", err)
+	}
+
+	return copyForReview(ctx, dir, tmp, request.At, clone, false)
+}
+
 // held fails when the clone of the item does not hold the commit At. A review with no commit reads the head of the item, which the clone holds.
 func (r Review) held(ctx context.Context, dir string, clone Source) error {
 	if r.At == "" {
@@ -81,7 +96,7 @@ func copyForReview(ctx context.Context, dir, tmp, at string, clone Source, readO
 	if err != nil {
 		leave()
 
-		return "", nil, fmt.Errorf("make the checkout of the review: %w", err)
+		return "", nil, fmt.Errorf("make the checkout of the step: %w", err)
 	}
 
 	return copied.WorkTree, leave, nil

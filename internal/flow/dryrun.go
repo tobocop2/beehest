@@ -409,7 +409,7 @@ func dryDeps(tree, head, item string, chosen dryChoice) Deps {
 
 	return Deps{
 		Waits:  dryWaits{script: chosen.script},
-		Agents: agents, Gate: gate, Logins: dryLogins{}, Lifecycle: dryLifecycle{}, Beats: dryBeats{},
+		Agents: agents, Gate: gate, GateAt: func(string) Gate { return gate }, Logins: dryLogins{}, Lifecycle: dryLifecycle{}, Beats: dryBeats{},
 		Forge: dryForge{head: head}, Rounds: dryRounds{}, Trees: dryTrees{dir: tree}, Commands: dryCommands{registry: chosen.registry}, Items: dryItems{item: item},
 		Writer: dryWriter{}, Reader: dryReader{}, Merge: dryMerger{}, Batch: dryBatch{tree: tree, head: head}, Queue: dryQueue{}, Hosts: dryHosts{}, Preflight: dryPreflight{}, Slots: drySlots, SkillLine: drySkillLine,
 		Facts: func(string) model.Project {

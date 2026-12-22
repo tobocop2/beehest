@@ -9,7 +9,7 @@ import (
 
 // prFetchFlow is a workflow file whose main passes the head that the call `call` returns to the command seen.
 func prFetchFlow(call string) string {
-	return "def main(item):\n    command(name = \"seen\", run = [\"seen\", " + call + ".head])\n"
+	return "def main(item):\n    command(name = \"seen\", at = \"\", run = [\"seen\", " + call + ".head])\n"
 }
 
 // fetchHarness is a harness whose forge says that the owner wrote every pull request.

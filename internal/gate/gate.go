@@ -124,6 +124,8 @@ type Request struct {
 	Slot model.Slot
 	// JobKey names the call that submits the host job. The same key finds the job that an earlier Submit started on the host. Empty means a new job at each Submit.
 	JobKey string
+	// Fetched is true for the head of a fetched pull request. A clone of the repository can lack that commit, as it does for a fork, so the host job then fetches it by its id.
+	Fetched bool
 
 	// pins are the pinned tools that the probe in front of each gate command checks. Run and Submit read them from the pin file at the base commit.
 	pins []Pin
@@ -676,7 +678,9 @@ func submit(ctx context.Context, host Remote, request Request, head string) (mod
 		return "", err
 	}
 
-	id, err := host.Submit(ctx, model.JobSpec{Name: "gate-" + project.Name, Command: hostCommand(project, request.pins, request.CloneURL, head, clone, request.Base, request.anchor()), Folder: clone, Slot: request.Slot, Key: request.JobKey})
+	src := jobSource{from: request.CloneURL, cloneURL: request.CloneURL, fetched: request.Fetched}
+
+	id, err := host.Submit(ctx, model.JobSpec{Name: "gate-" + project.Name, Command: hostCommand(project, request.pins, src, head, clone, request.Base, request.anchor()), Folder: clone, Slot: request.Slot, Key: request.JobKey})
 	if err != nil {
 		return "", fmt.Errorf("start the gate on %s: %w", project.BuildHost, err)
 	}
@@ -719,7 +723,7 @@ func plainWord(word string) bool {
 }
 
 // hostCommand is the command line that makes the host gate the commit that beehest sends: a clone folder at the literal path clone,
-// a clone of the repository at cloneURL, a detached checkout of head, a check that the checkout is head, and then the gate command.
+// a clone of the repository of src, a detached checkout of head, a check that the checkout is head, and then the gate command.
 // A trap on exit, hang-up, interrupt and terminate writes the marker line and then deletes the folder by its literal path, so the result
 // is written first and the folder goes whether the gate passes, fails or is stopped. The exit status of the gate is kept.
 // When the project has a host block, the gate command runs under `timeout` with the run limit of the host (`host.max_run`), so a hung step
@@ -729,8 +733,8 @@ func plainWord(word string) bool {
 // the refusal of a changed path and the overlay, and last the final compare (see program.go).
 // A host job first removes the clone folders of dead jobs (see sweepWord) and locks its own folder, so a job that SIGKILL ended leaves no clone for long.
 // A clone or checkout that fails, as it does for a commit that is not pushed, ends the command with a failure before the gate runs.
-func hostCommand(project model.Project, pins []Pin, cloneURL, head, clone, base, baseSHA string) string {
-	return jobCommand(project, pins, jobSource{from: cloneURL, cloneURL: cloneURL}, head, clone, base, baseSHA)
+func hostCommand(project model.Project, pins []Pin, src jobSource, head, clone, base, baseSHA string) string {
+	return jobCommand(project, pins, src, head, clone, base, baseSHA)
 }
 
 // jobSource says where a job reads the head. from is the repository that the job clones, and the fallback fetch of the base commit reads cloneURL.
@@ -739,6 +743,8 @@ type jobSource struct {
 	from, cloneURL string
 	tools          Tools
 	local          bool
+	// fetched is true for a head that the clone can lack: the job fetches it by its id from cloneURL.
+	fetched bool
 }
 
 // jobCommand is hostCommand for a job that reads the head from the repository of src.
@@ -782,7 +788,21 @@ func cloneWords(src jobSource, head, clone string, program bool) []string {
 		words = append(words, gitWord(program, "remote remove origin"))
 	}
 
+	if src.fetched {
+		words = append(words, fetchWord(src, head, program))
+	}
+
 	return append(words, gitWord(program, "checkout --detach "+model.ShellQuote(head)), `[ "$(`+gitWord(program, "rev-parse HEAD")+`)" = `+model.ShellQuote(head)+` ]`)
+}
+
+// fetchWord fetches the commit head by its id when the clone lacks it. A clone holds the branches and the tags, and not the head of a pull request from a fork.
+func fetchWord(src jobSource, head string, program bool) string {
+	fetch := "git "
+	if program {
+		fetch = "gpsrc "
+	}
+
+	return "{ " + gitWord(program, "cat-file -e "+model.ShellQuote(head+"^{commit}")) + " 2>/dev/null || " + fetch + "fetch -q --no-tags -- " + model.ShellQuote(src.cloneURL) + " " + model.ShellQuote(head) + "; }"
 }
 
 // jobMarker is the file that a host job writes in its clone folder after it holds the lock of the folder.
