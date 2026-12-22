@@ -6,7 +6,7 @@ exec beehest cancel 7
 wait
 
 exec beehest status
-stdout '^item-7-r1\tcancelled\titem 7 of [a-z]+$'
+stdout '^item-7-r1\tcancelled\tplan\titem 7 of [a-z]+$'
 
 # A second cancel has nothing to stop.
 ! exec beehest cancel 7

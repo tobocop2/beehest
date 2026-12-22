@@ -36,7 +36,8 @@ env HOME=$WORK/home
 
 # The user of a project has a global git identity. The sandbox of an agent step refuses to start without one, and the worktree has no config of its own.
 exec git config --file home/.gitconfig user.name e2e
-exec git config --file home/.gitconfig user.email e2e@example.com
+# The address is the owner_email of the round, because the workflow stops an item whose clone commits under another address.
+exec git config --file home/.gitconfig user.email agent@example.com
 cp base forge/base
 cp base forge/open-on-create
 
@@ -159,6 +160,7 @@ else
   echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_skill","is_error":true,"content":"<tool_use_error>Unknown skill: the-review-skill</tool_use_error>"}]}}'
 fi
 case $step in
+  domain) printf '{"hold":""}\n' > "$(field write)" ;;
   plan) printf '{"regressions":"0"}\n' > "$(field write)" ;;
   review) printf '{"verdict":"approve","mechanism":"","dependency":"","regressions":"0","open":"","findings":"[]"}\n' > "$(field write)" ;;
   sync_review) printf '{"verdict":"approve"}\n' > "$(field write)" ;;

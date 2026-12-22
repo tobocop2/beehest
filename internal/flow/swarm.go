@@ -83,6 +83,8 @@ type spawnedRun struct {
 	// Retries is how many more times gather starts the run of the item again after a failure. The plan of spawn records it, and gather reads it from that plan,
 	// never from the value that the workflow holds.
 	Retries int `json:"retries,omitempty"`
+	// StartLimited says that the run waits for the start limit of its project: a lane of a round whose project sets lane_start_gap_minutes.
+	StartLimited bool `json:"start_limited,omitempty"`
 }
 
 // childOutcome is how one spawned run ended, as the gather step records it. Error is empty for a run that succeeded.
@@ -353,7 +355,12 @@ func (e *Engine) startOf(ctx context.Context, in ItemInput, id, run string, take
 		return spawnedRun{}, err
 	}
 
-	return spawnedRun{Item: id, Run: run, Login: login, Start: true, Priority: place}, nil
+	return spawnedRun{Item: id, Run: run, Login: login, Start: true, Priority: place, StartLimited: e.startLimited(in)}, nil
+}
+
+// startLimited reports whether a run that in spawns waits for a start limit. Only the lanes of a round are limited.
+func (e *Engine) startLimited(in ItemInput) bool {
+	return model.IsRoundItem(in.Item) && e.facts(in.Project).LaneStartGap > 0
 }
 
 // itemsPlace is the place of the run of an item in the items queue. It comes from the severity in the item fields, and a round item has no severity: no standing is at hand.
@@ -393,7 +400,7 @@ func (s *script) startRuns(plan []spawnedRun, entry, base string) error {
 			continue
 		}
 
-		in := ItemInput{Item: one.Item, Project: s.in.Project, File: s.in.File, Files: s.in.Files, Login: one.Login, Entry: entry, Base: base, Depth: s.in.Depth + 1, Parent: parent, Sandbox: s.runMode()}
+		in := ItemInput{Item: one.Item, Project: s.in.Project, File: s.in.File, Files: s.in.Files, Login: one.Login, Entry: entry, Base: base, Depth: s.in.Depth + 1, Parent: parent, Sandbox: s.runMode(), StartLimited: one.StartLimited}
 
 		if err := s.startRun(one, in); err != nil {
 			return err

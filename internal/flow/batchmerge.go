@@ -47,10 +47,10 @@ type batchHost interface {
 	Tip(ctx context.Context, project, item, base string) (landing.Tip, error)
 	Intent(ctx context.Context, project, item, repo, base, tipTree string, now time.Time) (merge.Intent, error)
 	// Pull reads the standing of the pull request of an item: its state, draft flag, head, conflict, change requests and unresolved threads. A read that fails goes into Unread.
-	// A non-empty reviewed is the commit that was marked ready: a head with the tree of that commit is a rewrite. SetDraft marks it a draft, or ready for review when draft is false.
-	// Both serve a hand-off and write nothing else.
+	// A non-empty reviewed is the commit that was marked ready: a head with the tree of that commit is a rewrite. Draft makes it a draft again.
+	// Both serve a hand-off and write nothing else. The host cannot mark a pull request ready: only the merger does that, after its guards.
 	Pull(ctx context.Context, project, item, repo, reviewed string) (review.Standing, error)
-	SetDraft(ctx context.Context, project, item, repo string, draft bool) error
+	Draft(ctx context.Context, project, item, repo string) error
 	// Post posts the statuses on the pull request of an item through the status poster of the merge, and returns why it posted none, for example a project with no writer.
 	Post(ctx context.Context, project, item, repo string, statuses []model.CommitStatus) (skipped string, err error)
 }
@@ -155,8 +155,11 @@ func (c *batchCall) fillUnion(members, forbid, own starlark.Value) (err error) {
 	return c.settings.read(forbid, own)
 }
 
+// errNoOwn refuses a hand_off call that does not say which work is its own. The guards of the hand-off read it.
+var errNoOwn = errors.New("hand_off needs `own`: the logins and the addresses of the owner. Add own = {\"logins\": [\"your-login\"], \"emails\": [\"you@example.com\"]} to the call")
+
 // fillHandOff checks the settings of a hand_off call and reads its pull requests.
-func (c *batchCall) fillHandOff(prs starlark.Value) (err error) {
+func (c *batchCall) fillHandOff(prs, forbid, own starlark.Value) (err error) {
 	if err = errors.Join(workflow.NotEmpty("base", c.settings.Base), workflow.NotEmpty("repo", c.settings.Repo)); err != nil {
 		return err
 	}
@@ -165,7 +168,19 @@ func (c *batchCall) fillHandOff(prs starlark.Value) (err error) {
 		return err
 	}
 
-	return c.settings.read(nil, nil)
+	if !given(own) {
+		return errNoOwn
+	}
+
+	return c.settings.read(forbid, own)
+}
+
+// memberSettings are the settings of the call with the facts of one member that a guard reads. The call settings never carry them.
+func (c *batchCall) memberSettings(m workflow.PullRequest) MergeSettings {
+	settings := c.settings
+	settings.Closes, settings.Kept, settings.Closing, settings.OwnDraft = m.Closes, m.Kept, m.Closing, m.OwnDraft
+
+	return settings
 }
 
 // batchScope refuses a call outside a workflow run, a call with no name, a name that an earlier call of the run used, and a build with no batch host or merger.
@@ -286,12 +301,10 @@ func (b *batchBase) recordedIntent(m workflow.PullRequest, expect string) (inten
 	}, dbos.WithStepMaxRetries(stepRetries))
 }
 
-// memberSettings are the settings of the merge of one member. The answers, the tree, the intent, the kept issues, the closed issues and the statuses are facts about this
-// member only, so the call settings never carry them.
+// memberSettings are the settings of the merge of one member. The answers, the tree, the intent and the statuses are facts about this member only too.
 func (b *batchBase) memberSettings(m workflow.PullRequest, prefixTree string, intent *merge.Intent, statuses []model.CommitStatus, answered []string) MergeSettings {
-	settings := b.call.settings
-	settings.GatedTree, settings.Intent, settings.Answered, settings.Kept, settings.Closing = prefixTree, intent, answered, m.Kept, m.Closing
-	settings.OwnDraft, settings.Statuses, settings.Closes = m.OwnDraft, statuses, m.Closes
+	settings := b.call.memberSettings(m)
+	settings.GatedTree, settings.Intent, settings.Answered, settings.Statuses = prefixTree, intent, answered, statuses
 
 	return settings
 }

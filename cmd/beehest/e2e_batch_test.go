@@ -59,7 +59,7 @@ func e2eBatch(dir string, cfg config.Config) (pulls, batchHost, program.Programs
 		return pulls{}, batchHost{}, program.Programs{}, false
 	}
 
-	p := pulls{projects: cfg.Projects, forge: func(model.Project) (forge.Forge, error) { return fileForge{dir: dir}, nil }}
+	p := pulls{projects: cfg.Projects, ci: newAdapters(nil, nil, nil).ciOf, forge: func(model.Project) (forge.Forge, error) { return fileForge{dir: dir}, nil }}
 	commands := program.Programs{
 		Trees: workTree{dir: dir},
 		Local: func(_, binary, folder string, timeout time.Duration) proc.Runner {
@@ -158,7 +158,7 @@ func (f fileForge) PRView(ctx context.Context, pr int, _ ...string) (model.PullR
 		"number": pr, "state": "OPEN", "isDraft": f.isDraft(pr), "baseRefName": "main", "headRefName": "m" + strconv.Itoa(pr),
 		"headRefOid": head, "mergeable": "MERGEABLE", "body": "text", "author": map[string]any{"login": "dev"},
 		"files":   []any{map[string]any{"path": "f" + strconv.Itoa(pr) + ".txt"}},
-		"commits": []any{map[string]any{"oid": head, "messageHeadline": "add", "messageBody": "", "authors": []any{map[string]any{"email": "dev@x", "login": "dev"}}}},
+		"commits": []any{map[string]any{"oid": head, "messageHeadline": "add", "messageBody": "", "authors": []any{f.author(pr)}}},
 	}
 
 	if at, merged := f.mergedAt(pr); merged {
@@ -173,10 +173,19 @@ func (f fileForge) PRView(ctx context.Context, pr int, _ ...string) (model.PullR
 	return model.Decode[model.PullRequest]("fake", string(text))
 }
 
+// author is the author of the commit of the pull request. The file unlinked-N makes it an address with no linked account.
+func (f fileForge) author(pr int) map[string]any {
+	if _, err := os.Stat(f.path("unlinked-" + strconv.Itoa(pr))); err == nil {
+		return map[string]any{"email": "dev@x"}
+	}
+
+	return map[string]any{"email": "dev@x", "login": "dev"}
+}
+
 func (fileForge) PullCounts(context.Context, int) (commits, files int, err error) { return 1, 1, nil }
 
 func (fileForge) Committers(context.Context, int) ([]model.Committer, error) {
-	return []model.Committer{{}}, nil
+	return []model.Committer{{Login: "dev", Email: "dev@x"}}, nil
 }
 
 func (fileForge) PRChecks(context.Context, int) ([]model.Check, error) {

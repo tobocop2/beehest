@@ -1116,6 +1116,29 @@ func TestLoadFolder_TheMaxSpawnDepthKeyDefaultsToThreeAndOneBelowOneIsRefused(t 
 	require.Contains(t, problems[0].Error(), "max_spawn_depth is 0: set it to 1 or more")
 }
 
+func TestLoadFolder_TheLaneStartGapKeyIsAWholeNumberOfMinutesAndUnsetMeansNoLimit(t *testing.T) {
+	t.Parallel()
+
+	project, problems := loadProjectText(t, call(goodProject))
+	require.Empty(t, problems)
+	require.Zero(t, project.LaneStartGap)
+
+	project, problems = loadProjectText(t, call(goodProject+`, lane_start_gap_minutes = 30`))
+	require.Empty(t, problems)
+	require.Equal(t, 30*time.Minute, project.LaneStartGap)
+
+	project, problems = loadProjectText(t, call(goodProject+`, lane_start_gap_minutes = 1440`))
+	require.Empty(t, problems)
+	require.Equal(t, 24*time.Hour, project.LaneStartGap)
+
+	for _, value := range []string{"0", "-1", "1441", `"30m"`, "1.5", "99999999999"} {
+		_, problems = loadProjectText(t, call(goodProject+", lane_start_gap_minutes = "+value))
+		require.Len(t, problems, 1, value)
+		require.ErrorContains(t, problems[0], "lane_start_gap_minutes", value)
+		require.ErrorContains(t, problems[0], "want a whole number of minutes from 1 to 1440, or leave the key out for no limit", value)
+	}
+}
+
 func TestProject_SecurityAlertsKey_ParsesABool(t *testing.T) {
 	t.Parallel()
 

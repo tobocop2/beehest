@@ -2,11 +2,13 @@ package github_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/proctest"
 )
@@ -226,4 +228,27 @@ func TestSetDraft_MarksReadyOrConvertsToDraft(t *testing.T) {
 	assert.Contains(t, err.Error(), "cannot convert pull request 4 to draft")
 	err = down.SetDraft(context.Background(), 4, false)
 	assert.Contains(t, err.Error(), "cannot mark pull request 4 ready")
+}
+
+func TestSetDraft_OnlyARefusalForTheRightsOfTheAccountIsAMissingPermission(t *testing.T) {
+	t.Parallel()
+
+	for text, denied := range map[string]bool{
+		"GraphQL: Resource not accessible by personal access token (markPullRequestReadyForReview)":            true,
+		"GraphQL: bee does not have the correct permissions to execute `MarkPullRequestReadyForReview` (node)": true,
+		"HTTP 403: Forbidden":                                true,
+		"HTTP 403: You have exceeded a secondary rate limit": false,
+		"GraphQL: API rate limit exceeded":                   false,
+		"HTTP 502: Bad Gateway":                              false,
+		"dial tcp: i/o timeout":                              false,
+	} {
+		down, _ := failing(t, text)
+
+		for _, draft := range []bool{false, true} {
+			err := down.SetDraft(context.Background(), 4, draft)
+
+			require.Error(t, err, text)
+			assert.Equal(t, denied, errors.Is(err, forge.ErrNoPermission), "%s, draft %t", text, draft)
+		}
+	}
 }

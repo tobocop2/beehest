@@ -8,7 +8,7 @@ The `subagents-*.jsonl` files come from `claude -p --output-format stream-json` 
 - `subagents-on.jsonl`: the same prompt with no denied tool. The run starts a subagent.
 - `subagents-fork.jsonl`: the denied tools and a skill with `context: fork`. The skill still runs in a subagent.
 - `subagents-code-review.jsonl`: the denied tools and the prompt `/code-review low`. The skill ships with the CLI, and it still runs in a subagent.
-- `subagents-code-review-off.jsonl`: the same with `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS=1`, on Claude Code 2.1.355. No subagent starts.
+- `subagents-code-review-off.jsonl`: the same with `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS=1`, on Claude Code 2.1.355. No subagent starts. Both runs review a change of one line in a small Go file, `total.go`.
 - `subagents-edit.jsonl`: Claude Code 2.1.355 with no permission mode, as for a step with `edits = False`, and a project agent with `permissionMode: acceptEdits`. The subagent edits a file. In the same folder, the run itself could not edit a file. This file keeps only the permission mode, the tool calls and the permission decisions.
 
 ## Messages during a run

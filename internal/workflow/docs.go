@@ -115,6 +115,9 @@ merge.name: the name of the call. It makes the step names unique, so each call o
 hand_off.prs: the pull requests to hand over, each as struct(item = ..., head = ..., closes = [...]). The list is not empty, and each member needs closes.
 hand_off.base: the base branch of the pull requests.
 hand_off.repo: the repository that holds the pull requests.
+hand_off.own: a dict with logins and emails that name the own identity of the run, as {"logins": [...], "emails": [...]}. A commit of a pull request of ours with another address is refused.
+hand_off.hold: the label that holds a pull request. A member with this label is refused.
+hand_off.forbid_text: the list of RE2 patterns that no line of the body or of a commit message may match.
 hand_off.name: the name of the call. It makes the step names unique, so each call of a run needs its own.
 pr_comment.text: the text of the comment. It is not empty.
 pr_comment.key: the key that makes the call safe to repeat. The engine joins it to the id of the run, so the same key adds one comment within one run.

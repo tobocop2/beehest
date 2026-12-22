@@ -59,6 +59,9 @@ const WorkflowDir = ".github/workflows/"
 // WorkflowFix is the command that gives the token of gh the right to change workflow files.
 const WorkflowFix = "gh auth refresh -h github.com -s workflow"
 
+// WebCommitter is the account that GitHub commits with for a merge or an edit in the web page.
+const WebCommitter = "web-flow"
+
 // New returns the forge of repo, written owner/name. Any other spelling is refused.
 func New(repo string, run proc.Runner) (*Forge, error) {
 	owner, name, ok := model.SplitRepo(repo)

@@ -3,7 +3,6 @@ package forge
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	"github.com/tobocop2/beehest/internal/model"
 )
@@ -48,7 +47,7 @@ var ErrNoCapability = model.ErrNoCapability
 
 // NoCapability returns an error with the cause ErrNoCapability. It names the ability and the reason.
 func NoCapability(a Ability, reason string) error {
-	return fmt.Errorf("%w: %s: %s", ErrNoCapability, a, reason)
+	return &model.MissingAbility{Ability: string(a), Reason: reason}
 }
 
 // Queuer is the optional side of a forge that queues a merge. A forge that lacks it cannot merge a pull request in a native stack.

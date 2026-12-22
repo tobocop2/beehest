@@ -31,7 +31,7 @@ project(
         ssh = ssh(address = "build-host.example"),
     ),
     vars = {
-        "review_skill": "blast-radius-review",
+        "review_skill": "your-review-skill",  # put the name of your own review skill here
         # The workflow adds the base ref as the last word, which is $0 of the shell.
         "mutation_command": ["sh", "-c", _TOOLS + "exec sh scripts/mutation-pr.sh \"$0\""],
         "conventions": [".ai-rulez/rules/"],

@@ -15,8 +15,8 @@ import (
 const (
 	// planMarker is a phrase of the prompt of the plan step of the example.
 	planMarker = "This is a DESIGN lane"
-	// admitStep is the record name of the admission check of the example.
-	admitStep = "command:admit-implement#1"
+	// admitStep is the record name of the admission check of the example. The read of the commit address is the first command.
+	admitStep = "command:admit-implement#2"
 	// ledgerFolder is the ledger_dir of the rigs below.
 	ledgerFolder = "/var/ledger"
 )

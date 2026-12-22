@@ -1,5 +1,7 @@
 Research the sub-question below and write your notes to the file `notes/{{ .number }}.md`. Make the folder `notes` if it does not exist. Change no other file.
 
+If you have a tool that starts subagents, you can give each subagent one source to read, and run them at the same time. Ask each one for the claims that its source states and the URL. A subagent writes no file: you write the notes.
+
 ## The format of the notes
 
 - The first line is `# ` followed by the sub-question.
