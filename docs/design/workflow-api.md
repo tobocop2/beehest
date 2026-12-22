@@ -212,12 +212,12 @@ The Change column says how the pair differs from the contract that the five piec
 | `item_status` | `id` | unchanged | 14: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 12 more |
 | `item_status` | `name` | unchanged | 14: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 12 more |
 | `item_status` | `status` | unchanged | 14: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 12 more |
-| `item_stop` | `-` | #499: new, records a stop of the item in the result of the run | 1: `internal/workflow/lib/claims.star` |
-| `item_stop` | `code` | #499: new | 1: `internal/workflow/lib/claims.star` |
+| `item_stop` | `-` | #499: new, records a stop of the item in the result of the run | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/claims.star` |
+| `item_stop` | `code` | #499: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/claims.star` |
 | `item_stop` | `id` | #499: new | 1: `internal/workflow/lib/claims.star` |
-| `item_stop` | `name` | #499: new | 1: `internal/workflow/lib/claims.star` |
-| `item_stop` | `reason` | #499: new | 1: `internal/workflow/lib/claims.star` |
-| `item_stop` | `step` | #499: new | 1: `internal/workflow/lib/claims.star` |
+| `item_stop` | `name` | #499: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/claims.star` |
+| `item_stop` | `reason` | #499: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/claims.star` |
+| `item_stop` | `step` | #499: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/claims.star` |
 | `json` | `-` | unchanged | 16: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 14 more |
 | `keep_issues` | `-` | #500: new, reads the issues of an owner line in the form `keep #N[, owner/repo#N ...]`, the form that the merge reads to trust `kept` | 1: `internal/workflow/lib/scope.star` |
 | `keep_issues` | `text` | #500: new | 1: `internal/workflow/lib/scope.star` |

@@ -476,15 +476,27 @@ func TestRoundSync_AnOpenRoundStoppedInTheResolveAgentOfTheOldFileReplaysWithNoF
 	t.Parallel()
 
 	rig := newRoundRig(t, "")
-	roundItem := model.RoundItem(rig.roundBaseOf(t))
-	pass := passID(rig.roundBaseOf(t), 1, 1)
+	base := rig.roundBaseOf(t)
+
+	names := resumedSyncPass(t, rig, model.RoundItem(base), passID(base, 1, 1), "if patched(fetch) and command(", "if False and command(")
+
+	assert.NotContains(t, names, "command:sync-resolve-fetch-1#", "a run that recorded the old resolve runs no fetch")
+	assert.NotContains(t, names, "DBOS.patch-sync-resolve-fetch-1", "a run that passed the call records no marker")
+	assert.Contains(t, names, "round_sync:sync-again-1#", "the round went on past the resolve")
+}
+
+// resumedSyncPass starts the round item on the example file with the text `guard` replaced by `earlier`, stops the engine while the resolve agent of a sync conflict holds, and resumes the pass on the file as it is.
+// It returns the names of the steps of the pass, joined with spaces, and fails the test on a step that the record does not expect.
+func resumedSyncPass(t *testing.T, rig *roundRig, roundItem, pass, guard, earlier string) string {
+	t.Helper()
+
 	withSync(t, rig, &syncScript{lines: []string{"state=conflict branch=" + syncBranch + " source=main base_tip=abc", "synced", "state=current"}})
 
 	current, err := os.ReadFile(rig.file)
 	require.NoError(t, err)
 
-	old := strings.Replace(string(current), "if patched(fetch) and command(", "if False and command(", 1)
-	require.NotEqual(t, string(current), old, "the example holds the patched fetch")
+	old := strings.Replace(string(current), guard, earlier, 1)
+	require.NotEqual(t, string(current), old, "the example holds the patched call")
 	require.NoError(t, os.WriteFile(rig.file, []byte(old), 0o600)) //nolint:gosec // the example copy of this test
 
 	rig.h.agents.hangAt = 1 // the resolve agent is the first agent of the round, and it holds, so the round is open after it recorded the start of that agent
@@ -543,10 +555,7 @@ func TestRoundSync_AnOpenRoundStoppedInTheResolveAgentOfTheOldFileReplaysWithNoF
 		assert.NotContains(t, runErr.Error(), "UnexpectedStep", "the replay of the recorded steps meets no other step")
 	}
 
-	names := strings.Join(stepNamesOf(t, engine, pass), " ")
-	assert.NotContains(t, names, "command:sync-resolve-fetch-1#", "a run that recorded the old resolve runs no fetch")
-	assert.NotContains(t, names, "DBOS.patch-sync-resolve-fetch-1", "a run that passed the call records no marker")
-	assert.Contains(t, names, "round_sync:sync-again-1#", "the round went on past the resolve")
+	return strings.Join(stepNamesOf(t, engine, pass), " ")
 }
 
 // A write of the sync that the forge refuses ends the item with the error of the forge as its lines. The run does not fail.

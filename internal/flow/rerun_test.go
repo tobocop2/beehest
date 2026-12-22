@@ -32,12 +32,19 @@ func newCrash(t *testing.T, h *harness) *crashOnce {
 func crashAndResume(t *testing.T, h *harness, deps Deps, body string) ItemResult {
 	t.Helper()
 
+	return crashFileAndResume(t, h, deps, writeFlow(t, bodyFlow(body)))
+}
+
+// crashFileAndResume is crashAndResume for a workflow file.
+func crashFileAndResume(t *testing.T, h *harness, deps Deps, file string) ItemResult {
+	t.Helper()
+
 	engine, err := NewEngine(t.Context(), h.opts, deps)
 	require.NoError(t, err)
 	require.NoError(t, engine.Launch())
 	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
-	_, err = engine.RunFile(testItem, testProject, writeFlow(t, bodyFlow(body)), modeOff())
+	_, err = engine.RunFile(testItem, testProject, file, modeOff())
 	require.Error(t, err, "the crash ends the first run")
 
 	result, err := resumeAndJoin(t, engine, h.client(t, testVersion))
@@ -143,6 +150,13 @@ type crashForge struct {
 func (f *crashForge) Comment(ctx context.Context, project, item string, pr int, key, text string) (int, error) {
 	number, err := f.forge.Comment(ctx, project, item, pr, key, text)
 	f.stop("comment")
+
+	return number, err
+}
+
+func (f *crashForge) Review(ctx context.Context, project, item string, pr int, req ReviewRequest) (int, error) {
+	number, err := f.forge.Review(ctx, project, item, pr, req)
+	f.stop("review")
 
 	return number, err
 }

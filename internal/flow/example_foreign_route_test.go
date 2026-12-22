@@ -347,15 +347,28 @@ func resumedRouteRun(t *testing.T, before bool) []string {
 	t.Helper()
 
 	rig, _, file := routeRig(t, "owner", "OPEN", "[]")
+
+	guard := ""
+	if before {
+		guard = `if patched("foreign-route"):`
+	}
+
+	return resumedPipelineRun(t, rig, file, guard, "if False:")
+}
+
+// resumedPipelineRun is resumedRouteRun for any patched call of the entry pipeline: the first start runs the example file with the text `guard` replaced by `old`. An empty guard starts the file as it is.
+func resumedPipelineRun(t *testing.T, rig *agentRig, file, guard, old string) []string {
+	t.Helper()
+
 	h := rig.h
 
 	current, err := os.ReadFile(filepath.Clean(file))
 	require.NoError(t, err)
 
-	if before {
-		old := strings.Replace(string(current), `if patched("foreign-route"):`, "if False:", 1)
-		require.NotEqual(t, string(current), old, "the example holds the patched route")
-		require.NoError(t, os.WriteFile(file, []byte(old), 0o600)) //nolint:gosec // the example copy of this test
+	if guard != "" {
+		earlier := strings.Replace(string(current), guard, old, 1)
+		require.NotEqual(t, string(current), earlier, "the example holds the patched call")
+		require.NoError(t, os.WriteFile(file, []byte(earlier), 0o600)) //nolint:gosec // the example copy of this test
 	}
 
 	h.agents.hangAt = 1 // the plan agent is the first agent of the lane, and it holds, so the run is open after the route
