@@ -99,6 +99,9 @@ func TestNoneHostsOf_PassesOnlyAProjectThatDeclaresItsHostWithNoCredentials(t *t
 		"an unknown project":           {Projects: map[string]config.Project{}},
 		"a project with no host block": {Projects: map[string]config.Project{"h": {Project: model.Project{Name: "h"}}}},
 		"a host with no key":           {Projects: map[string]config.Project{"h": clusterProject("")}},
+		"a host block of this machine": {Projects: map[string]config.Project{"h": {Project: model.Project{
+			Name: "h", BuildHost: config.LocalHost, Host: &model.HostConfig{Local: true},
+		}}}},
 	}
 
 	for name, cfg := range refusals {
@@ -118,6 +121,7 @@ func TestNoneHostsOf_PassesOnlyAProjectThatDeclaresItsHostWithNoCredentials(t *t
 	require.ErrorIs(t, NoneHostsOf(refusals["an unknown project"], nil)(t.Context(), "h"), ErrUnknownProject)
 	require.ErrorIs(t, NoneHostsOf(refusals["a host with no key"], nil)(t.Context(), "h"), ErrNoNoneHost)
 	require.ErrorIs(t, NoneHostsOf(refusals["a project with no host block"], nil)(t.Context(), "h"), ErrNoNoneHost)
+	require.ErrorIs(t, NoneHostsOf(refusals["a host block of this machine"], nil)(t.Context(), "h"), ErrNoNoneHost)
 }
 
 func TestNoneHostsOf_RunsTheCredentialCheckOfTheProjectAndReturnsItsAnswer(t *testing.T) {
@@ -147,7 +151,7 @@ func TestLocalRunner_RunsAProgramWithTheEnvironmentOfTheProcessAndGitWithTheHook
 
 	runner := LocalRunner(func(string) bool { return true }, gitexec.NewRepositories(t.TempDir()))
 
-	assert.Equal(t, proc.ExecRunner{Binary: "sh", Dir: "/tree", Timeout: time.Second}, runner("p", "sh", "/tree", time.Second), "a program that is not git runs as it is")
+	assert.Equal(t, proc.ExecRunner{Binary: "sh", Dir: "/tree", Timeout: time.Second, Job: true}, runner("p", "sh", "/tree", time.Second), "a program that is not git runs as it is")
 
 	pinned := runner("p", "git", repo, 0).Run(t.Context(), []string{"rev-parse", "HEAD"})
 	require.ErrorIs(t, pinned.SetupErr, gitexec.ErrUnknownRepository, "a project with a repository runs git only in a clone of its repositories")

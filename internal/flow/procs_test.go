@@ -943,3 +943,80 @@ func TestRunAgent_WithReapLeftoversOffTheRequestHasNoScopeAndACrashRowCallsNoSto
 	assert.Equal(t, 1, done.killed, "the group of the row still dies")
 	requireDies(t, pid)
 }
+
+func TestGroups_DropForgetsOnlyTheRowOfThatProcessAndAttempt(t *testing.T) {
+	t.Parallel()
+
+	g := newGroups(t)
+	a, other := &attempt{id: "12/implement/0"}, &attempt{id: "13/implement/0"}
+	lost, listening := startSleeper(t), startSleeper(t)
+
+	require.NoError(t, g.add(t.Context(), a, lost, ""))
+	require.NoError(t, g.add(t.Context(), a, listening, ""))
+	require.NoError(t, g.drop(other, lost))
+	require.Len(t, g.rows, 2, "a row of another attempt stays")
+
+	require.NoError(t, g.drop(a, lost))
+
+	require.Len(t, g.rows, 1)
+	assert.Equal(t, listening, g.rows[0].pgid)
+
+	data, err := os.ReadFile(g.path)
+	require.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(string(data), "\n"), "the file holds one record")
+	assert.True(t, alive(lost), "drop kills nothing")
+}
+
+func TestRunAgent_AServerThatIsReplacedLeavesNoRecordForTheNextStart(t *testing.T) {
+	t.Parallel()
+
+	lost, listening := startSleeper(t), startSleeper(t)
+
+	var (
+		engine                    *Engine
+		betweenTries, afterSecond string
+	)
+
+	read := func() string {
+		data, err := os.ReadFile(engine.procs.path)
+		require.NoError(t, err)
+
+		return string(data)
+	}
+
+	engine = newProcEngine(t, agentFunc(func(_ context.Context, request AgentRequest) (agent.Result, error) {
+		request.Started(lost, "")
+		require.NoError(t, proc.KillGroupID(lost))
+		requireDies(t, lost)
+		request.Replaced(lost)
+
+		betweenTries = read()
+
+		request.Started(listening, "")
+		afterSecond = read()
+
+		return agent.Result{Outcome: agent.OutcomeExited}, nil
+	}))
+
+	_, err := runAgentOf(t.Context(), engine, PhaseInput{Run: procRun, Item: testItem})
+
+	require.NoError(t, err)
+	assert.Empty(t, betweenTries, "a hard stop between the two tries leaves no record, so a restart reaps nothing")
+	assert.Equal(t, 1, strings.Count(afterSecond, "\n"), "the second try has the only record")
+	assert.True(t, strings.HasPrefix(afterSecond, strconv.Itoa(listening)+rowSeparator), afterSecond)
+}
+
+func TestDropGroup_LogsAFileThatCannotBeWritten(t *testing.T) {
+	t.Parallel()
+
+	engine := newProcEngine(t, nil)
+	engine.procs.path = filepath.Join(t.TempDir(), "missing", pgidFileName)
+
+	var logged bytes.Buffer
+
+	engine.logger = newLogger(&logged, runRedactor(nil))
+
+	engine.dropGroup(t.Context(), &attempt{id: "x"}, PhaseInput{Item: testItem})(1)
+
+	assert.Contains(t, logged.String(), "cannot remove the agent process")
+}

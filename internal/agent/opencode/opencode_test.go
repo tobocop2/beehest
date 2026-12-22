@@ -27,7 +27,8 @@ func TestAdapter_PassesTheConformanceSuite(t *testing.T) {
 	agenttest.TestAdapter(t, func() agent.Adapter { return opencode.New() }, agenttest.WithCostLine(costLine),
 		agenttest.WithServer(agenttest.ServerSample{
 			ListenLine: "server listening on http://127.0.0.1:46149", ListenURL: "http://127.0.0.1:46149",
-			Models: modelsAnswer(builtInEntry, stubEntry), Model: "stubprov/m", BaseURL: "http://127.0.0.1:18080/v1",
+			TakenLine: "  [cause]: Error: Failed to start server. Is port 46149 in use?",
+			Models:    modelsAnswer(builtInEntry, stubEntry), Model: "stubprov/m", BaseURL: "http://127.0.0.1:18080/v1",
 		}))
 }
 

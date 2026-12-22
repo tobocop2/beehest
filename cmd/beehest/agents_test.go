@@ -195,6 +195,8 @@ func TestAgents_RunTheRunnerOfTheLoginInTheWorktreeAndReadTheSession(t *testing.
 	started := 0
 	req := request()
 	req.Started = func(int, string) { started++ }
+	replaced := 0
+	req.Replaced = func(pid int) { replaced = pid }
 
 	got, err := f.agents.Run(t.Context(), req)
 
@@ -214,6 +216,9 @@ func TestAgents_RunTheRunnerOfTheLoginInTheWorktreeAndReadTheSession(t *testing.
 
 	f.spec.OnStart(1, "")
 	assert.Equal(t, 1, started)
+
+	f.spec.OnReplaced(7)
+	assert.Equal(t, 7, replaced)
 }
 
 func TestAgents_TheCapsOfTheConfigGoToTheSpecOfEveryRun(t *testing.T) {

@@ -49,7 +49,8 @@ func TestLoadFolder_HostDictRefusals(t *testing.T) {
 		name, text, words string
 	}{
 		{"a_key_build_host_does_not_list", call(goodProject + `, build_host = ["local", "box"], host = {"other": ` + boxCall + `}`), "the `host` dict has a block for `other`, which `build_host` does not list"},
-		{"a_key_for_local", call(goodProject + `, build_host = ["local", "box"], host = {"local": ` + boxCall + `, "box": ` + boxCall + `}`), `the ` + "`host`" + ` dict has a block for "local"`},
+		{"a_key_for_local", call(goodProject + `, build_host = ["local", "box"], host = {"local": ` + boxCall + `, "box": ` + boxCall + `}`), "`host.provider` is not allowed for the build host \"local\""},
+		{"a_key_for_local_that_build_host_does_not_list", call(goodProject + `, build_host = ["box"], host = {"local": host(disk_floor_gb = 1), "box": ` + boxCall + `}`), "the `host` dict has a block for `local`, which `build_host` does not list"},
 		{"a_cluster_with_no_key", call(goodProject + `, build_host = ["own", "box"], host = {"box": ` + boxCall + `}`), "`build_host` lists `own`, and the `host` dict has no block for it"},
 		{"a_key_that_is_no_text", call(goodProject + `, build_host = ["box"], host = {1: ` + boxCall + `}`), "got a key of type int, want the name of a cluster"},
 		{"a_value_that_is_no_block", call(goodProject + `, build_host = ["box"], host = {"box": 3}`), `cluster "box": got int, want host(...)`},

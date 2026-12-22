@@ -191,6 +191,13 @@ func TestExecRunner_ACapOnAProgramPathRelativeToDirIsApplied(t *testing.T) { //n
 // requireCap does nothing here: the per-user limit needs no scope.
 func requireCap(*testing.T) {}
 
+func TestExecRunner_AProcessCapStopsAStartPastIt(t *testing.T) { //nolint:paralleltest // on macOS the cap counts every process of the user, so a fork test runs alone
+	done := proc.ExecRunner{Binary: "sh", Dir: t.TempDir(), Timeout: 30 * time.Second, MaxNewProcesses: 3}.Run(context.Background(), []string{"-c", forkScript})
+
+	assert.NotZero(t, done.ExitCode, "a start past the cap fails the shell")
+	assert.NotContains(t, done.Stdout, "started 40")
+}
+
 func TestExecRunner_AProgramThatPrintsTheOldSentinelKeepsItsResult(t *testing.T) { //nolint:paralleltest // see above
 	done := proc.ExecRunner{Binary: "sh", Dir: t.TempDir(), Timeout: 30 * time.Second, MaxNewProcesses: 1000}.Run(context.Background(), []string{"-c", `echo beehest-cap-not-set >&2; echo out; exit 125`})
 

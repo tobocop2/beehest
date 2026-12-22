@@ -200,6 +200,9 @@ var ErrDenyPattern = errors.New("a deny pattern must start with /, must write ea
 // ErrLoopbackPort is the error for a loopback port of a plan that is not a TCP port.
 var ErrLoopbackPort = errors.New("a loopback port must be in the range 1 to 65535")
 
+// ErrPortTaken is in the error of a start that did not happen because the port of Listen is in use.
+var ErrPortTaken = errors.New("the loopback port is in use")
+
 // maxPort is the highest TCP port.
 const maxPort = 65535
 

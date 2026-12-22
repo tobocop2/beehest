@@ -242,7 +242,7 @@ func (e *Engine) agentRequest(ctx context.Context, holder *attempt, in PhaseInpu
 	}
 
 	return AgentRequest{
-		Run: in.Run, Call: in.Call, Item: in.Item, Project: in.Project, Login: in.Login, Started: e.recordGroup(ctx, holder, in), Scope: unit, Redact: e.redact, Lost: lost,
+		Run: in.Run, Call: in.Call, Item: in.Item, Project: in.Project, Login: in.Login, Started: e.recordGroup(ctx, holder, in), Replaced: e.dropGroup(ctx, holder, in), Scope: unit, Redact: e.redact, Lost: lost,
 		Prompt: in.Prompt, Resume: in.Resume, Model: in.Model, Timeout: in.Timeout, IdleTimeout: in.IdleTimeout,
 		MaxBudget: in.MaxBudget, MaxContextPercent: in.MaxContextPercent, NoEdits: in.NoEdits, Subagents: in.Subagents, Sandbox: in.Sandbox, Skills: in.Skills, OutputFile: in.OutputFile, Outputs: in.Outputs, Shapes: in.Shapes,
 		DataFile: data,
@@ -434,7 +434,28 @@ func (e *Engine) recordGroup(ctx context.Context, a *attempt, in PhaseInput) fun
 	}
 }
 
-// endGroups forgets the agent groups of one attempt in the process file.
+// dropGroup returns the function that removes the row of a server which the run stopped before the attempt ended. A failed write is logged.
+func (e *Engine) dropGroup(ctx context.Context, a *attempt, in PhaseInput) func(pid int) {
+	return func(pid int) {
+		if err := e.procs.drop(a, pid); err != nil {
+			e.logger.WarnContext(ctx, "cannot remove the agent process", "item", in.Item, "error", err)
+		}
+	}
+}
+
+// trackJobs returns a context that writes the process group and the scope of each program that starts under it on this machine to the process file, and the
+// function that forgets those rows. The next worker stops what a crash left before it runs a call again, so no program of a call runs twice at once.
+func (e *Engine) trackJobs(ctx context.Context) (context.Context, func()) {
+	holder := &attempt{}
+
+	return proc.WithStarted(ctx, func(pid int, scope string) {
+		if err := e.procs.add(ctx, holder, pid, scope); err != nil {
+			e.logger.WarnContext(ctx, "cannot record the process of a command", "error", err)
+		}
+	}), func() { e.endGroups(holder) }
+}
+
+// endGroups forgets the process groups of one attempt in the process file.
 func (e *Engine) endGroups(a *attempt) {
 	if err := e.procs.release(a); err != nil {
 		e.logger.Warn("cannot update the agent process file", "error", err)

@@ -120,6 +120,9 @@ type Spec struct {
 	ContextWindow     int64
 	Log               io.Writer
 	OnStart           func(pid int, scope string)
+	// OnReplaced, when set, receives the pid of each server that OnStart got and that the run stopped because its port was in use.
+	// A server whose scope did not stop is not reported.
+	OnReplaced func(pid int)
 	// BeforeStart, when set, runs after every check that can refuse the run and just before the CLI starts. A refused run never calls it.
 	// The note it returns is added to the result of the run. Its time does not count against Timeout: the total limit starts again after it.
 	BeforeStart func(ctx context.Context) string
@@ -456,7 +459,7 @@ func starterOf(spec Spec, p Profile, cmd *exec.Cmd, runDir string, s serving) st
 	}
 
 	s.c, s.confined = confinedBy(spec, p, cmd.Path, runDir)
-	s.c.scope, s.model, s.onStart = spec.Scope, spec.Model, spec.OnStart
+	s.c.scope, s.model, s.onStart, s.onReplaced = spec.Scope, spec.Model, spec.OnStart, spec.OnReplaced
 
 	if s.confined {
 		s.temp, s.root = spec.Sandbox.Temp, runDir
@@ -482,10 +485,10 @@ func launchWords(spec Spec, p Profile, runDir string) (Launch, []string, string)
 	return launch, words, cmp.Or(writeFiles(runDir, launch.Files), copyFolders(runDir, launch.Copies))
 }
 
-// commandOf returns the command of the run with the environment env: the words that start the CLI, then the arguments, with the prompt in the place that the
-// launch names. It returns why it cannot, or "".
+// commandOf returns the command of the run with the environment env: the words that start the CLI, then the arguments, with the prompt and its end
+// (Launch.PromptEnd) in the place that the launch names. It returns why it cannot, or "".
 func commandOf(ctx context.Context, spec Spec, launch Launch, runDir string, words, args, env []string) (*exec.Cmd, string) {
-	stdin, args, problem := placePrompt(spec.Prompt, launch.Prompt, runDir, args)
+	stdin, args, problem := placePrompt(spec.Prompt+launch.PromptEnd, launch.Prompt, runDir, args)
 	if problem != "" {
 		return nil, problem
 	}

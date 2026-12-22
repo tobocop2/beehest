@@ -659,8 +659,8 @@ func (a adapters) host(project model.Project) (host.Host, error) { //nolint:iret
 
 // buildHost builds the host of the adapter that the host block names, with no wrapper.
 func (a adapters) buildHost(project model.Project) (host.Host, error) { //nolint:ireturn // the host block names the adapter to build
-	if project.Host == nil {
-		return nil, fmt.Errorf("project %s: no host block, so no build host", project.Name)
+	if project.Host == nil || project.Host.Local {
+		return nil, fmt.Errorf("project %s: no host block of a cluster, so no build host", project.Name)
 	}
 
 	entry, found := a.hosts[project.Host.Provider]

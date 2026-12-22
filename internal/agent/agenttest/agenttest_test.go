@@ -169,20 +169,21 @@ func TestCheckRun_AnAdapterWhoseRangeTheSuiteVersionMissesDoesNotRun(t *testing.
 const (
 	listenLine   = "listening on http://127.0.0.1:46149"
 	listenURL    = "http://127.0.0.1:46149"
+	takenLine    = "port 46149 is in use"
 	modelsAnswer = "provider/model http://127.0.0.1:18080/v1"
 	namedModel   = "provider/model"
 	modelBaseURL = "http://127.0.0.1:18080/v1"
 )
 
 func sample() agenttest.ServerSample {
-	return agenttest.ServerSample{ListenLine: listenLine, ListenURL: listenURL, Models: modelsAnswer, Model: namedModel, BaseURL: modelBaseURL}
+	return agenttest.ServerSample{ListenLine: listenLine, ListenURL: listenURL, TakenLine: takenLine, Models: modelsAnswer, Model: namedModel, BaseURL: modelBaseURL}
 }
 
 // fakeServer is a correct server. Each field of a flawed one switches on one wrong behavior.
 type fakeServer struct {
 	from, password                                  string
 	portless, detached, unasked, deaf, greedy, lies bool
-	blind, plain                                    bool
+	blind, plain, calm, jumpy                       bool
 	heard                                           *atomic.Int32
 }
 
@@ -206,6 +207,10 @@ func (s fakeServer) Attach(url string) []string {
 	}
 
 	return []string{"--server", url}
+}
+
+func (s fakeServer) PortTaken(line string) bool {
+	return s.jumpy || (!s.calm && line == takenLine)
 }
 
 func (s fakeServer) Models(url string) []string {
@@ -273,6 +278,12 @@ func TestCheckServer(t *testing.T) {
 			[]string{`Listening does not read the URL "` + listenURL + `" from the listen line "` + listenLine + `": it returns "` + listenURL + `" and false`},
 		},
 		{"every_line_taken_for_the_listen_line", func(s *fakeServer) { s.greedy = true }, whole, []string{"Listening takes a line with no URL for the listen line"}},
+		{"a_port_in_use_not_seen", func(s *fakeServer) { s.calm = true }, whole, []string{`PortTaken does not take the line "` + takenLine + `" of a port in use`}},
+		{"every_line_taken_for_a_port_in_use", func(s *fakeServer) { s.jumpy = true }, whole, []string{"PortTaken takes an unrelated line for a port in use"}},
+		{
+			"no_line_of_a_port_in_use", func(*fakeServer) {}, func(s *agenttest.ServerSample) { s.TakenLine = "" },
+			[]string{"the profile sets a Server, but the suite has no line of a port in use: pass WithServer"},
+		},
 		{
 			"a_base_url_from_anything", func(s *fakeServer) { s.lies = true }, whole,
 			[]string{notRead + `"` + listenURL + `" and <nil>`, notNamed + "<nil>", noAnswer},

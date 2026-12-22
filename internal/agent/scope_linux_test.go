@@ -229,3 +229,36 @@ func TestRun_AConfinedRunGivesTheEnforcerItsScope(t *testing.T) { //nolint:paral
 	assert.Equal(t, []string{stopCall(scopeUnit)}, callsOf(t, f.records, "ctl.log"), "the run stops the scope after the CLI exits")
 	assert.NoFileExists(t, filepath.Join(f.records, "run.log"), "the starter of the run did not scope the command itself: the enforcer does")
 }
+
+func TestRun_AServerThatLosesItsPortHasItsScopeStoppedBeforeTheNextServer(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, enforcer := confined(t, "")
+	installScope(t, f.records)
+	f.spec.Scope = scopeUnit
+	withServer(t, f, nil)
+	reported, replaced := reportsOf(f), replacedOf(f)
+	f.spec.Enforcer = taking(t, enforcer, func(server int) bool { return server == 1 })
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	require.NotEmpty(t, *replaced)
+
+	lost := (*reported)[0].scope
+	require.NotEmpty(t, lost)
+	assert.Equal(t, stopCall(lost), callsOf(t, f.records, "ctl.log")[0], "the scope of the replaced server stops first")
+}
+
+func TestRun_AReplacedServerWhoseScopeDoesNotStopIsNotReportedAsReplaced(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, enforcer := confined(t, "")
+	installScope(t, f.records)
+	f.spec.Scope = scopeUnit
+	withServer(t, f, nil)
+	require.NoError(t, exectest.Write(filepath.Join(f.records, "systemctl"), "#!/bin/sh\necho 'Access denied' >&2\nexit 1\n"))
+	replaced := replacedOf(f)
+	f.spec.Enforcer = taking(t, enforcer, func(server int) bool { return server == 1 })
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	assert.Empty(t, *replaced, "a server that may still run keeps its record")
+	assert.Contains(t, got.Note, "Access denied")
+}

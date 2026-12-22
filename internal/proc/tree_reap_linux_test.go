@@ -120,6 +120,21 @@ func TestExecRunner_AReapedStepStopsItsScopeWhenItExits(t *testing.T) {
 	}
 }
 
+func TestExecRunner_TheStartOfAReapedJobIsNotedWithTheNameOfItsScope(t *testing.T) {
+	t.Parallel()
+
+	fakes := newScopeFakes(t)
+
+	var noted []string
+
+	ctx := proc.WithStarted(t.Context(), func(_ int, scope string) { noted = append(noted, scope) })
+	done := fakes.runner(proc.ExecRunner{Binary: "true", Reap: true, Job: true}).Run(ctx, nil)
+
+	require.NoError(t, done.SetupErr)
+	require.Zero(t, done.ExitCode, done.Stderr)
+	assert.Equal(t, []string{fakes.scopeUnit(t)}, noted)
+}
+
 // lateDeadline is a context that reports an exceeded deadline once its parent is canceled, so a test picks the moment of the deadline.
 type lateDeadline struct{ context.Context }
 

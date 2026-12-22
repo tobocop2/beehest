@@ -45,7 +45,7 @@ func TestRunner_ALaunchWithAPrefixThatIsNotInstalledDoesNotStartAndNeverCallsBef
 	assert.NoFileExists(t, filepath.Join(records, "args"))
 }
 
-// fileScript keeps the prompt file of the run: its content, its path and its mode, and what came on stdin.
+// fileScript keeps the last argument of the run, which is the path of a prompt in a file, the content and the mode of that file, and what came on stdin.
 const fileScript = `#!/bin/sh
 here=$(dirname "$0")
 for last; do :; done
@@ -114,6 +114,25 @@ func TestRunner_APrefixThatSuppliesTheCLIPassesTheLookupAndTheVersionProbeThroug
 	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
 	assert.Equal(t, []string{filepath.Join(supplier, "supply"), "tag", "claude"}, probed)
 	assert.Contains(t, record(t, records, "args"), "-p --output-format")
+}
+
+func TestRunner_TheEndOfThePromptOfTheLaunchFollowsThePromptInEveryMode(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	const end = "\n\nUse the shell."
+
+	for name, tc := range map[string]struct { //nolint:paralleltest // t.Setenv changes PATH for the process
+		mode agent.PromptMode
+		read string
+	}{"stdin": {agent.PromptStdin, "stdin"}, "argument": {agent.PromptArgument, "promptpath"}, "file": {agent.PromptFile, "promptfile"}} {
+		t.Run(name, func(t *testing.T) {
+			f, records := launchFixture(t, launchAdapter{Adapter: claude.New(nil), launch: promptLaunch(agent.Launch{Prompt: tc.mode, PromptEnd: end})})
+			require.NoError(t, exectest.Write(filepath.Join(records, "claude"), fileScript))
+
+			got := agent.Runner{}.Run(context.Background(), f.spec)
+
+			require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+			assert.Equal(t, f.spec.Prompt+end, record(t, records, tc.read))
+		})
+	}
 }
 
 func TestRunner_APromptInAnArgumentIsTheLastArgumentAfterTheArgumentsOfTheLaunch(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process

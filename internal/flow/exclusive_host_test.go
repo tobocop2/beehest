@@ -2,6 +2,7 @@ package flow
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -12,7 +13,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/merge"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/review"
@@ -537,7 +537,7 @@ func TestExclusiveHost_AReplayRunsOnTheHostTheFirstRunChoseWhenTheProjectNamesAn
 	gated := newSupersedeGate("")
 	h := newHarness(t)
 	h.forge.state = review.Standing{Number: testPull, Head: "A"}
-	h.facts = func(string) model.Project { return model.Project{BuildHost: config.LocalHost} }
+	h.facts = func(string) model.Project { return model.Project{BuildHost: "other"} }
 	engine := launchHostEngine(t, h, gated)
 
 	close(gated.release)
@@ -557,6 +557,64 @@ func TestExclusiveHost_AReplayRunsOnTheHostTheFirstRunChoseWhenTheProjectNamesAn
 	job, ok := gateInputOf(jobs[0].Input)
 	require.True(t, ok)
 	assert.Equal(t, hostKeyPrefix+"box", job.HostKey)
+}
+
+func TestExclusiveHost_AQueuedGateIsRefusedWhenTheProjectBuildsOnThisMachineNow(t *testing.T) {
+	t.Parallel()
+
+	for name, request := range map[string]CommandRequest{
+		"a project gate": {Project: testProject, Item: "1"},
+		"a program gate": {Project: testProject, Item: "1", Run: []string{"true"}, Host: "build"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			gated := newSupersedeGate("")
+			h := newHarness(t)
+			h.forge.state = review.Standing{Number: testPull, Head: "A"}
+			h.facts = buildsHere(nil)
+			engine := launchHostEngine(t, h, gated)
+
+			close(gated.release)
+
+			in := ExclusiveInput{Kind: kindGate, Project: testProject, Item: "1", Head: "A", HostKey: hostKeyPrefix + "box", Request: request}
+			handle, err := dbos.RunWorkflow(engine.ctx, engine.exclusive, in, dbos.WithQueue(engine.exclusiveQueue), dbos.WithQueuePartitionKey(testProject))
+			require.NoError(t, err)
+
+			out, err := handle.GetResult()
+			require.NoError(t, err)
+
+			require.NotNil(t, out.Failure, "the refusal is the saved failure of the gate")
+			assert.Contains(t, out.Failure.Text, errGateMoved.Error()+", and this gate was queued for the host box")
+			assert.Zero(t, gated.started.Load(), "no project gate ran here")
+			assert.Empty(t, h.commands.ran(), "no program ran here")
+		})
+	}
+}
+
+func TestRefuseMoved_RefusesOnlyAGateThatWouldLeaveItsHostForThisMachine(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		key, chosen string
+		refused     bool
+	}{
+		"queued for another host":        {hostKeyPrefix + "box", "", true},
+		"queued for the host of the run": {hostKeyPrefix + "box", "box", false},
+		"queued for this machine":        {localKey, "", false},
+		"queued for no host":             {"", "", false},
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			engine := &Engine{deps: Deps{Facts: buildsHere(nil)}}
+			err := engine.refuseMoved(ExclusiveInput{Project: testProject, HostKey: test.key, Request: CommandRequest{BuildHost: test.chosen}})
+
+			assert.Equal(t, test.refused, errors.Is(err, errGateMoved))
+		})
+	}
 }
 
 // waitsOnHost is true when the gate slot queue holds want build jobs that wait for the job that runs.
