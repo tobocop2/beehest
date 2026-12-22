@@ -244,19 +244,20 @@ test-cmd-list: liter-llm-native
 	sh scripts/flow-shards.sh assign $(CMD_UNITS) /dev/null $(CMD_SHARD_COUNT) > $(CMD_SHARD_FILE)
 
 # A part gets the cores of GO_TEST_PROCS_HEAVY, because its scripts run in parallel up to that number. After a run that passes, "check" fails
-# the part when its report does not hold each of its tests and scripts, and "share" shows how near the part is to GO_TEST_TIMEOUT.
+# the part when its report does not hold each of its tests and scripts. "share" then shows how near the part, or a flow shard, is to GO_TEST_TIMEOUT.
 $(CMD_RUN_TARGETS): test-run-cmd-%: test-cmd-list
 	pattern=$$(sh scripts/cmd-shards.sh pattern $(CMD_SHARD_FILE) $*) || exit 1; \
 	GOMAXPROCS=$(GO_TEST_PROCS_HEAVY) $(GOTESTSUM)/junit-cmd-$*.xml --jsonfile $(REPORT_DIR)/json-cmd-$*.json -- $(GO_TEST_FLAGS) -covermode=atomic -coverprofile=coverage-cmd-$*.out -run "$$pattern" $(CMD_PKG) > test-cmd-$*.log 2>&1; \
 	rc=$$?; echo "== test-cmd-$*.log"; cat test-cmd-$*.log; [ $$rc -eq 0 ] || exit $$rc; \
 	sh scripts/cmd-shards.sh check $(CMD_SHARD_FILE) $* $(REPORT_DIR)/junit-cmd-$*.xml || exit 1; \
-	sh scripts/cmd-shards.sh share $(REPORT_DIR)/junit-cmd-$*.xml $* $(GO_TEST_TIMEOUT)
+	sh scripts/flow-shards.sh share $(REPORT_DIR)/junit-cmd-$*.xml "cmd part $*" $(GO_TEST_TIMEOUT)
 
 $(FLOW_RUN_TARGETS): test-run-flow-%:
 	[ -s $(FLOW_LIST) ] || { echo "make test: no list of the flow tests in $(FLOW_LIST)" >&2; exit 1; }; \
 	names=$$(awk -v i=$* '$$2 == i { printf "%s%s", sep, $$1; sep = "|" }' $(FLOW_SHARD_FILE)); \
 	GOMAXPROCS=$(GO_TEST_PROCS) $(GOTESTSUM)/junit-flow-$*.xml --jsonfile $(REPORT_DIR)/json-flow-$*.json -- $(GO_TEST_FLAGS) -covermode=atomic -coverprofile=coverage-flow-$*.out -run "^($$names)\$$" $(FLOW_PKG) > test-flow-$*.log 2>&1; \
-	rc=$$?; echo "== test-flow-$*.log"; cat test-flow-$*.log; exit $$rc
+	rc=$$?; echo "== test-flow-$*.log"; cat test-flow-$*.log; [ $$rc -eq 0 ] || exit $$rc; \
+	[ ! -r $(REPORT_DIR)/junit-flow-$*.xml ] || sh scripts/flow-shards.sh share $(REPORT_DIR)/junit-flow-$*.xml "flow shard $*" $(GO_TEST_TIMEOUT)
 
 test-examples:  ## Run the tests of the examples folder alone (a local loop; make test runs them too)
 	go test -race -count=1 -timeout 120s ./examples/...
