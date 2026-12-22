@@ -204,6 +204,22 @@ func TestRun_ASandboxNoneStepInAProjectWithTheSandboxOnIsRefusedBeforeTheEngineO
 	assert.Empty(t, rig.runner.files)
 }
 
+func TestRun_AStepWithNoEditsAndSubagentsThatCanEditIsRefusedBeforeTheEngineOpens(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	rig.subagentsEdit = true
+	writeConfig(t, rig.dir, "runners.star", "runner(name = \"open\", agent = \"opencode\")\n")
+	dir := t.TempDir()
+	writeConfig(t, dir, "both.star", "def main(item):\n    agent(prompt = \"p\", model = \"m\", runner = \"open\", edits = False, subagents = True)\n")
+
+	code, _, stderr := rig.execute(t.Context(), "run", "12", "--workflow", filepath.Join(dir, "both.star"))
+
+	require.Equal(t, 1, code, stderr)
+	assert.Contains(t, stderr, "a subagent on runner open can edit files in a step with edits = False")
+	assert.Zero(t, rig.engines)
+}
+
 func TestRun_AProjectWithTheSandboxOffPrintsTheOffLineAtTheStartAndOtherProjectsPrintNone(t *testing.T) {
 	t.Parallel()
 

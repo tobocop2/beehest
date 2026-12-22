@@ -44,10 +44,10 @@ func (a launchAdapter) Profile() agent.Profile {
 	return p
 }
 
-func (a launchAdapter) Plain(runDir string, _, _ []string) agent.Launch { return a.launch(runDir) }
+func (a launchAdapter) Plain(in agent.LaunchInput) agent.Launch { return a.launch(in.RunDir) }
 
-func (a launchAdapter) Sandbox(_ agent.SandboxPlan, runDir string, _, _ []string) agent.Launch {
-	return a.launch(runDir)
+func (a launchAdapter) Sandbox(_ agent.SandboxPlan, in agent.LaunchInput) agent.Launch {
+	return a.launch(in.RunDir)
 }
 
 func stubLaunch(runDir string) agent.Launch {
@@ -148,6 +148,17 @@ func TestRunner_ALaunchEnvIsAddedButNeverReplacesTheLogin(t *testing.T) { //noli
 
 	assert.Equal(t, "from-launch", record(t, records, "value"))
 	assert.Equal(t, f.config, record(t, records, "login"), "a launch cannot point the CLI at another login")
+}
+
+func TestRunner_ALaunchThatRefusesStartsNothingAndItsReasonIsTheNote(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	refuse := func(string) agent.Launch { return agent.Launch{Refusal: "the skill forks"} }
+	f, records := launchFixture(t, launchAdapter{Adapter: claude.New(nil), launch: refuse})
+
+	got := agent.Runner{}.Run(context.Background(), f.spec)
+
+	assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
+	assert.Equal(t, "the skill forks", got.Note)
+	assert.NoFileExists(t, filepath.Join(records, "args"))
 }
 
 func TestRunner_AResumeSubcommandComesAfterEveryOtherArgument(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process

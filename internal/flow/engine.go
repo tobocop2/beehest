@@ -672,6 +672,10 @@ func (e *Engine) reapLeft() error {
 		e.logger.Warn("stopped agent processes that a crashed worker left", "groups", done.killed)
 	}
 
+	if len(done.left) > 0 {
+		e.logger.Warn("left process groups of a crashed worker alone, because nothing proves that they are still its own: look at each one, and stop it yourself if it is", "groups", done.left)
+	}
+
 	return nil
 }
 

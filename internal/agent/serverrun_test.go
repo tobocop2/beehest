@@ -240,6 +240,53 @@ func (e refusingStarts) Start(ctx context.Context, plan sandbox.Plan, port int, 
 	return e.startingEnforcer.Start(ctx, plan, port, cmd)
 }
 
+// reportedProcess is one call of OnStart. listening is true when the fake server had announced itself before the call.
+type reportedProcess struct {
+	pid       int
+	scope     string
+	listening bool
+}
+
+// reportsOf records each call of OnStart of the run of the fixture.
+func reportsOf(f *fixture) *[]reportedProcess {
+	reported := &[]reportedProcess{}
+	f.spec.OnStart = func(pid int, scope string) {
+		*reported = append(*reported, reportedProcess{pid: pid, scope: scope, listening: fileExists(filepath.Join(f.records, "announced"))})
+	}
+
+	return reported
+}
+
+func TestRunner_AServerIsReportedToOnStartBeforeItListensAndTheStepAfterIt(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f := newFixture(t, "claude", claude.Name, "")
+	withServer(t, f, map[string]string{"mode": "slow"})
+	reported := reportsOf(f)
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	require.Len(t, *reported, 2)
+
+	server, step := (*reported)[0], (*reported)[1]
+	assert.False(t, server.listening, "a stop of the engine while the server starts still leaves its record")
+	assert.True(t, step.listening, "the step starts once its server listens")
+	assert.Positive(t, server.pid)
+	assert.NotEqual(t, server.pid, step.pid)
+	assert.Empty(t, server.scope+step.scope, "a run with no scope gives its server none")
+}
+
+func TestRunner_AConfinedRunReportsBothOfItsServersAndTheStep(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, _ := confined(t, "")
+	f.spec.Model = "p/m"
+	withServer(t, f, map[string]string{"models": "p/m http://127.0.0.1:9999/v1\n"})
+	reported := reportsOf(f)
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assert.Len(t, *reported, 3, "the server that answers the models, the server of the step, and the step")
+}
+
 // isServe reports whether the arguments start the server of the fake CLI.
 func isServe(argv []string) bool { return len(argv) > 1 && argv[1] == "serve" }
 
@@ -277,14 +324,12 @@ func TestRunner_AServerThatExitsBeforeItListensEndsTheRunWithItsExitCodeAndTheSt
 	f := newFixture(t, "claude", claude.Name, "")
 	withServer(t, f, map[string]string{"serverexit": ""})
 
-	var pids []int
-
-	f.spec.OnStart = func(pid int) { pids = append(pids, pid) }
+	reported := reportsOf(f)
 
 	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
 
 	assert.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
-	assert.Empty(t, pids, "OnStart gets no pid: the step never ran, and the server has ended")
+	assert.Len(t, *reported, 1, "OnStart gets the server only: the step never ran")
 	assert.Equal(t, 4, got.ExitCode, "the run ends with the exit code of the server")
 	assert.Contains(t, got.Stderr, "the server failed", "the output of the server reaches the run")
 	assert.NoFileExists(t, filepath.Join(f.records, "args"), "the step never ran")
@@ -691,4 +736,36 @@ func TestFakeServer_EndsWhenTheProcessThatStartedItDies(t *testing.T) {
 	})
 
 	assert.Eventually(t, func() bool { return !listening(t, number) }, 10*time.Second, 50*time.Millisecond, "the server ends with its parent")
+}
+
+// replacedOf records each call of OnReplaced of the run of the fixture.
+func replacedOf(f *fixture) *[]int {
+	replaced := &[]int{}
+	f.spec.OnReplaced = func(pid int) { *replaced = append(*replaced, pid) }
+
+	return replaced
+}
+
+// kept returns the reported processes that no call of OnReplaced names.
+func kept(reported []reportedProcess, replaced []int) []reportedProcess {
+	return slices.DeleteFunc(slices.Clone(reported), func(p reportedProcess) bool { return slices.Contains(replaced, p.pid) })
+}
+
+func TestRunner_AStartThatTriesASecondPortLeavesOneServerReportedAndNoOtherProcess(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, enforcer := confined(t, "")
+	withServer(t, f, nil)
+	reported, replaced := reportsOf(f), replacedOf(f)
+	f.spec.Enforcer = taking(t, enforcer, func(server int) bool { return server == 1 })
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	require.GreaterOrEqual(t, len(*reported), 3, "the server that lost its port, the server that listens, and the step")
+	require.NotEmpty(t, *replaced)
+	assert.Equal(t, (*reported)[0].pid, (*replaced)[0], "the server that lost its port is reported as replaced")
+	assert.Len(t, kept(*reported, *replaced), 2, "one server and the step stay on record")
+
+	for _, pid := range *replaced {
+		assert.ErrorIs(t, syscall.Kill(pid, 0), syscall.ESRCH, "a replaced server runs no more")
+	}
 }

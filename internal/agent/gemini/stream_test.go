@@ -28,7 +28,7 @@ const sessionID = "7c1d3f0e-52a4-4b7e-9a31-0f6f0d1c2b44"
 func TestLine_ReadsTheSessionFromInitAndTheWholeLastMessage(t *testing.T) {
 	t.Parallel()
 
-	adapter := gemini.New()
+	adapter := gemini.New(noFile)
 
 	var session, text string
 
@@ -50,7 +50,7 @@ func TestLine_ReadsTheSessionFromInitAndTheWholeLastMessage(t *testing.T) {
 func TestLine_TheTextGrowsWithEachChunkOfAMessage(t *testing.T) {
 	t.Parallel()
 
-	adapter := gemini.New()
+	adapter := gemini.New(noFile)
 	lines := fixtureLines(t, "ok.jsonl")
 
 	_, first := adapter.Line(lines[2])
@@ -63,7 +63,7 @@ func TestLine_TheTextGrowsWithEachChunkOfAMessage(t *testing.T) {
 func TestLine_ALineThatIsNotAChunkReplacesTheTextAndAnInitLineStartsANewMessage(t *testing.T) {
 	t.Parallel()
 
-	adapter := gemini.New()
+	adapter := gemini.New(noFile)
 	_, _ = adapter.Line(`{"type":"message","role":"assistant","content":"one","delta":true}`)
 
 	_, whole := adapter.Line(`{"type":"message","role":"assistant","content":"two"}`)
@@ -78,7 +78,7 @@ func TestLine_ALineThatIsNotAChunkReplacesTheTextAndAnInitLineStartsANewMessage(
 func TestLine_AToolCallStartsANewMessage(t *testing.T) {
 	t.Parallel()
 
-	adapter := gemini.New()
+	adapter := gemini.New(noFile)
 	_, _ = adapter.Line(`{"type":"message","role":"assistant","content":"before","delta":true}`)
 
 	session, text := adapter.Line(`{"type":"tool_use","tool_name":"run_shell_command","tool_id":"a","parameters":{"command":"ls"}}`)
@@ -100,7 +100,7 @@ func TestLine_IgnoresTheMessageOfTheUserAnOtherLineAndTextThatIsNotJSON(t *testi
 		"unknown_type":   `{"type":"other"}`,
 		"warning_report": `{"type":"error","severity":"warning","message":"x"}`,
 	} {
-		session, text := gemini.New().Line(line)
+		session, text := gemini.New(noFile).Line(line)
 
 		assert.Empty(t, session, name)
 		assert.Empty(t, text, name)
@@ -110,7 +110,7 @@ func TestLine_IgnoresTheMessageOfTheUserAnOtherLineAndTextThatIsNotJSON(t *testi
 func TestLine_TwoAdaptersShareNoText(t *testing.T) {
 	t.Parallel()
 
-	first, second := gemini.New(), gemini.New()
+	first, second := gemini.New(noFile), gemini.New(noFile)
 	_, _ = first.Line(`{"type":"message","role":"assistant","content":"first","delta":true}`)
 
 	_, text := second.Line(`{"type":"message","role":"assistant","content":"second","delta":true}`)
@@ -121,7 +121,7 @@ func TestLine_TwoAdaptersShareNoText(t *testing.T) {
 func TestCalls_ReadTheShellCallTheTokensAndTheResultLine(t *testing.T) {
 	t.Parallel()
 
-	adapter := gemini.New()
+	adapter := gemini.New(noFile)
 	lines := fixtureLines(t, "ok.jsonl")
 
 	use := adapter.Calls(lines[4])
@@ -151,7 +151,7 @@ func TestCalls_AToolOtherThanTheShellIsNoShellCallAndHasACallLine(t *testing.T) 
 		"file_tool": {`{"type":"tool_use","tool_name":"write_file","tool_id":"w","parameters":{"file_path":"a.txt"}}`, "write_file: a.txt"},
 		"no_target": {`{"type":"tool_use","tool_name":"list","tool_id":"l","parameters":{}}`, "list: "},
 	} {
-		seen := gemini.New().Calls(tc.line)
+		seen := gemini.New(noFile).Calls(tc.line)
 
 		assert.Empty(t, seen.Shell, name)
 		assert.Equal(t, []agent.Said{{Call: true, Text: tc.said}}, seen.Said, name)
@@ -161,7 +161,7 @@ func TestCalls_AToolOtherThanTheShellIsNoShellCallAndHasACallLine(t *testing.T) 
 func TestCalls_ARefusedCallIsInRefusedAndStillCounts(t *testing.T) {
 	t.Parallel()
 
-	adapter := gemini.New()
+	adapter := gemini.New(noFile)
 	lines := fixtureLines(t, "refused.jsonl")
 
 	assert.Len(t, adapter.Calls(lines[1]).Shell, 1, "the call that a hook refused is a shell call")
@@ -174,7 +174,7 @@ func TestCalls_ARefusedCallIsInRefusedAndStillCounts(t *testing.T) {
 func TestCalls_AnErrorOfAnotherTypeIsNeitherRefusedNorSucceeded(t *testing.T) {
 	t.Parallel()
 
-	seen := gemini.New().Calls(`{"type":"tool_result","tool_id":"a","status":"error","error":{"type":"execution_failed","message":"x"}}`)
+	seen := gemini.New(noFile).Calls(`{"type":"tool_result","tool_id":"a","status":"error","error":{"type":"execution_failed","message":"x"}}`)
 
 	assert.Empty(t, seen.Refused)
 	assert.Empty(t, seen.Succeeded)
@@ -185,15 +185,15 @@ func TestCalls_AResultWithStatusErrorIsAFailedResult(t *testing.T) {
 
 	lines := fixtureLines(t, "failed.jsonl")
 
-	failed := gemini.New().Calls(lines[2])
+	failed := gemini.New(noFile).Calls(lines[2])
 	assert.True(t, failed.Result)
 	assert.Equal(t, "quota exhausted", failed.Failed)
 
-	warning := gemini.New().Calls(lines[1])
+	warning := gemini.New(noFile).Calls(lines[1])
 	assert.False(t, warning.Result, "an error line of severity warning does not end the run")
 	assert.False(t, warning.Invalid)
 
-	bare := gemini.New().Calls(`{"type":"result","status":"error"}`)
+	bare := gemini.New(noFile).Calls(`{"type":"result","status":"error"}`)
 	assert.True(t, bare.Result)
 	assert.Equal(t, "the run failed", bare.Failed)
 }
@@ -201,7 +201,7 @@ func TestCalls_AResultWithStatusErrorIsAFailedResult(t *testing.T) {
 func TestCalls_AResultWithNoStatsCountsNoTokens(t *testing.T) {
 	t.Parallel()
 
-	seen := gemini.New().Calls(`{"type":"result","status":"success"}`)
+	seen := gemini.New(noFile).Calls(`{"type":"result","status":"success"}`)
 
 	assert.True(t, seen.Result)
 	assert.False(t, seen.Counted)
@@ -211,7 +211,7 @@ func TestCalls_AResultWithNoStatsCountsNoTokens(t *testing.T) {
 func TestCalls_ANegativeTokenCountIsZero(t *testing.T) {
 	t.Parallel()
 
-	seen := gemini.New().Calls(`{"type":"result","status":"success","stats":{"input_tokens":-1,"cached":-2,"output_tokens":-3}}`)
+	seen := gemini.New(noFile).Calls(`{"type":"result","status":"success","stats":{"input_tokens":-1,"cached":-2,"output_tokens":-3}}`)
 
 	assert.True(t, seen.Counted)
 	assert.Zero(t, seen.Usage)
@@ -220,8 +220,8 @@ func TestCalls_ANegativeTokenCountIsZero(t *testing.T) {
 func TestCalls_ALineThatIsNotJSONIsInvalidAndABlankLineIsNot(t *testing.T) {
 	t.Parallel()
 
-	assert.True(t, gemini.New().Calls("not json").Invalid)
-	assert.False(t, gemini.New().Calls("").Invalid)
-	assert.False(t, gemini.New().Calls("   ").Invalid)
-	assert.Equal(t, agent.Seen{}, gemini.New().Calls(`{"type":"init","session_id":"s"}`))
+	assert.True(t, gemini.New(noFile).Calls("not json").Invalid)
+	assert.False(t, gemini.New(noFile).Calls("").Invalid)
+	assert.False(t, gemini.New(noFile).Calls("   ").Invalid)
+	assert.Equal(t, agent.Seen{}, gemini.New(noFile).Calls(`{"type":"init","session_id":"s"}`))
 }

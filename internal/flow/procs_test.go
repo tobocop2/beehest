@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -29,11 +30,11 @@ const (
 	groupStay = 500 * time.Millisecond
 )
 
-// startSleeper starts a real sleep in its own process group and reaps it when it dies.
+// startSleeper starts a real sleep in its own process group and reaps it when it dies. The sleep is longer than any wait of a test, so its own end is not read as a kill.
 func startSleeper(t *testing.T) int {
 	t.Helper()
 
-	cmd := proc.GroupCommand(context.Background(), "sleep", []string{"60"}, t.TempDir())
+	cmd := proc.GroupCommand(context.Background(), "sleep", []string{"600"}, t.TempDir())
 	require.NoError(t, cmd.Start())
 
 	go func() { _ = cmd.Wait() }() //nolint:errcheck // the exit status of the killed sleeper is not read
@@ -92,6 +93,7 @@ func TestGroups_ReapKillsTheGroupAnEarlierWorkerLeft(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, 1, done.killed)
+	assert.Empty(t, done.left)
 	requireDies(t, pid)
 
 	data, err := os.ReadFile(g.path)
@@ -110,7 +112,88 @@ func TestGroups_ReapSparesAProcessThatReusedTheIdWithAnotherStartTime(t *testing
 
 	require.NoError(t, err)
 	assert.Zero(t, done.killed)
+	assert.Equal(t, []int{pid}, done.left)
 	assert.True(t, alive(pid), "the unrelated process must live")
+}
+
+// startOrphan starts a group whose leader ends at once and leaves a sleeper in it. It returns the id of the group, the start time of its leader and the sleeper.
+func startOrphan(t *testing.T) (int, string, int) {
+	t.Helper()
+
+	release := filepath.Join(t.TempDir(), "release")
+	cmd := proc.GroupCommand(context.Background(), "sh", []string{"-c", "sleep 60 > /dev/null & echo $!; while [ ! -e \"$0\" ]; do sleep 0.05; done", release}, "")
+	out, err := cmd.StdoutPipe()
+	require.NoError(t, err)
+	require.NoError(t, cmd.Start())
+	t.Cleanup(func() { _ = proc.KillGroupID(cmd.Process.Pid) }) //nolint:errcheck // ESRCH means the group has no member left
+
+	var sleeper int
+
+	_, err = fmt.Fscan(out, &sleeper)
+	require.NoError(t, err)
+
+	started, err := proc.StartTime(t.Context(), cmd.Process.Pid)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(release, nil, 0o600))
+	require.NoError(t, cmd.Wait())
+
+	return cmd.Process.Pid, started, sleeper
+}
+
+func TestGroups_AGroupWhoseLeaderIsGoneStaysBecauseNothingProvesIt(t *testing.T) {
+	t.Parallel()
+
+	g := newGroups(t)
+	pgid, started, sleeper := startOrphan(t)
+	writeRow(t, g, pgid, started)
+
+	done, err := g.reap(t.Context())
+	require.NoError(t, err)
+	assert.Zero(t, done.killed)
+	assert.Equal(t, []int{pgid}, done.left)
+
+	g.stop = (&stopping{err: errors.New("Access denied")}).stop
+	writeUnitRow(t, g, pgid, started, "beehest-denied")
+
+	done, err = g.reap(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []int{pgid}, done.left, "a scope that did not stop can still hold the group")
+
+	g.rows = []groupRow{{pgid: pgid, started: started}}
+	_, err = g.killAll(t.Context())
+	require.NoError(t, err)
+
+	requireStayAlive(t, "a restart or a shutdown killed a group by its id alone", sleeper)
+}
+
+func TestGroups_KillAllSparesAProcessThatReusedTheIdWithAnotherStartTime(t *testing.T) {
+	t.Parallel()
+
+	g := newGroups(t)
+	pid := startSleeper(t)
+	g.rows = []groupRow{{pgid: pid, started: "Thu Jan  1 00:00:00 1970"}}
+
+	_, err := g.killAll(t.Context())
+
+	require.NoError(t, err)
+	requireStayAlive(t, "the unrelated process must live", pid)
+}
+
+func TestGroups_EndKillsAProvenGroupAfterTheContextEnded(t *testing.T) {
+	t.Parallel()
+
+	g := newGroups(t)
+	pid := startSleeper(t)
+	require.NoError(t, g.add(t.Context(), &attempt{id: "a"}, pid, ""))
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	killed, err := g.end(ctx, g.rows[0])
+
+	require.NoError(t, err)
+	require.True(t, killed, "a shutdown whose context ended still reads the start time and kills")
+	requireDies(t, pid)
 }
 
 func TestGroups_ReapSkipsLinesThatDoNotParseAndAMissingFile(t *testing.T) {
@@ -229,6 +312,7 @@ func TestGroups_ReapStopsTheUnitOfARowWhoseLeaderIsGoneOrWasReused(t *testing.T)
 
 	require.NoError(t, err)
 	assert.Zero(t, done.killed, "the group of the reused id stays")
+	assert.Empty(t, done.left, "the scope held every process of the row, so the group is of another program")
 	assert.True(t, alive(pid), "the unrelated process lives")
 	assert.Equal(t, []string{"beehest-reused"}, stops.units, "a unit has a name that no other process has, so its stop needs no start time")
 }
@@ -495,7 +579,7 @@ func (b blockingAgents) Run(ctx context.Context, request AgentRequest) (agent.Re
 
 	go func() { _ = cmd.Wait() }() //nolint:errcheck // the exit status of the killed sleeper is not read
 
-	request.Started(cmd.Process.Pid)
+	request.Started(cmd.Process.Pid, request.Scope)
 	b.pid <- cmd.Process.Pid
 	hang(b.proceed)
 
@@ -593,7 +677,7 @@ func TestRunAgent_LogsAnAgentThatCannotBeRecorded(t *testing.T) {
 	t.Parallel()
 
 	engine := newProcEngine(t, agentFunc(func(_ context.Context, request AgentRequest) (agent.Result, error) {
-		request.Started(1 << 22)
+		request.Started(1<<22, request.Scope)
 
 		return agent.Result{Outcome: agent.OutcomeExited}, nil
 	}))
@@ -732,7 +816,7 @@ func TestRunAgent_TheRowOfTheAgentHoldsTheScopeNameOfItsRequest(t *testing.T) {
 	engine.scoped = true
 	pid := startSleeper(t)
 	engine.deps.Agents = agentFunc(func(_ context.Context, request AgentRequest) (agent.Result, error) {
-		request.Started(pid)
+		request.Started(pid, request.Scope)
 
 		data, err := os.ReadFile(engine.procs.path)
 		require.NoError(t, err)
@@ -785,6 +869,24 @@ func TestReapLeft_AScopeThatCannotStopIsLoggedAndTheStartGoesOn(t *testing.T) {
 	requireDies(t, pid)
 }
 
+func TestReapLeft_AGroupThatStaysIsNamedInTheLogOnce(t *testing.T) {
+	t.Parallel()
+
+	engine := idleEngine(t, newHarness(t))
+	pgid, started, _ := startOrphan(t)
+	writeRow(t, engine.procs, pgid, started)
+
+	var logged bytes.Buffer
+
+	engine.logger = newLogger(&logged, runRedactor(nil))
+
+	require.NoError(t, engine.reapLeft())
+	require.NoError(t, engine.reapLeft(), "the next start")
+
+	assert.Equal(t, 1, strings.Count(logged.String(), "left process groups of a crashed worker alone"), logged.String())
+	assert.Contains(t, logged.String(), strconv.Itoa(pgid))
+}
+
 func TestNewEngine_AnAgentRequestHasAScopeOnlyWhenTheOptionIsOn(t *testing.T) {
 	t.Parallel()
 
@@ -813,7 +915,7 @@ func TestRunAgent_WithReapLeftoversOffTheRequestHasNoScopeAndACrashRowCallsNoSto
 	engine := newProcEngine(t, nil)
 	pid := startSleeper(t)
 	engine.deps.Agents = agentFunc(func(_ context.Context, request AgentRequest) (agent.Result, error) {
-		request.Started(pid)
+		request.Started(pid, request.Scope)
 
 		data, err := os.ReadFile(engine.procs.path)
 		require.NoError(t, err)
@@ -840,4 +942,81 @@ func TestRunAgent_WithReapLeftoversOffTheRequestHasNoScopeAndACrashRowCallsNoSto
 	require.NoError(t, done.failed)
 	assert.Equal(t, 1, done.killed, "the group of the row still dies")
 	requireDies(t, pid)
+}
+
+func TestGroups_DropForgetsOnlyTheRowOfThatProcessAndAttempt(t *testing.T) {
+	t.Parallel()
+
+	g := newGroups(t)
+	a, other := &attempt{id: "12/implement/0"}, &attempt{id: "13/implement/0"}
+	lost, listening := startSleeper(t), startSleeper(t)
+
+	require.NoError(t, g.add(t.Context(), a, lost, ""))
+	require.NoError(t, g.add(t.Context(), a, listening, ""))
+	require.NoError(t, g.drop(other, lost))
+	require.Len(t, g.rows, 2, "a row of another attempt stays")
+
+	require.NoError(t, g.drop(a, lost))
+
+	require.Len(t, g.rows, 1)
+	assert.Equal(t, listening, g.rows[0].pgid)
+
+	data, err := os.ReadFile(g.path)
+	require.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(string(data), "\n"), "the file holds one record")
+	assert.True(t, alive(lost), "drop kills nothing")
+}
+
+func TestRunAgent_AServerThatIsReplacedLeavesNoRecordForTheNextStart(t *testing.T) {
+	t.Parallel()
+
+	lost, listening := startSleeper(t), startSleeper(t)
+
+	var (
+		engine                    *Engine
+		betweenTries, afterSecond string
+	)
+
+	read := func() string {
+		data, err := os.ReadFile(engine.procs.path)
+		require.NoError(t, err)
+
+		return string(data)
+	}
+
+	engine = newProcEngine(t, agentFunc(func(_ context.Context, request AgentRequest) (agent.Result, error) {
+		request.Started(lost, "")
+		require.NoError(t, proc.KillGroupID(lost))
+		requireDies(t, lost)
+		request.Replaced(lost)
+
+		betweenTries = read()
+
+		request.Started(listening, "")
+		afterSecond = read()
+
+		return agent.Result{Outcome: agent.OutcomeExited}, nil
+	}))
+
+	_, err := runAgentOf(t.Context(), engine, PhaseInput{Run: procRun, Item: testItem})
+
+	require.NoError(t, err)
+	assert.Empty(t, betweenTries, "a hard stop between the two tries leaves no record, so a restart reaps nothing")
+	assert.Equal(t, 1, strings.Count(afterSecond, "\n"), "the second try has the only record")
+	assert.True(t, strings.HasPrefix(afterSecond, strconv.Itoa(listening)+rowSeparator), afterSecond)
+}
+
+func TestDropGroup_LogsAFileThatCannotBeWritten(t *testing.T) {
+	t.Parallel()
+
+	engine := newProcEngine(t, nil)
+	engine.procs.path = filepath.Join(t.TempDir(), "missing", pgidFileName)
+
+	var logged bytes.Buffer
+
+	engine.logger = newLogger(&logged, runRedactor(nil))
+
+	engine.dropGroup(t.Context(), &attempt{id: "x"}, PhaseInput{Item: testItem})(1)
+
+	assert.Contains(t, logged.String(), "cannot remove the agent process")
 }

@@ -48,27 +48,41 @@ type fakeAdapter struct {
 	extra []string
 	// closed makes the plain launch and the sandbox leave each output file closed to the file tools.
 	closed bool
+	// denySubagents makes the plain launch and the sandbox tell the CLI in a variable that the run may start no subagent.
+	denySubagents bool
+	// refusal is the Refusal of the plain launch and of the sandbox.
+	refusal string
+	// denyEdits makes the plain launch and the sandbox tell the CLI in a variable that the run may not edit.
+	denyEdits bool
 	// transcript replaces the transcript path, <configDir>/<session>, when it is set.
 	transcript func(configDir, session string) string
 }
 
 func (a fakeAdapter) Profile() agent.Profile { return a.profile }
 
-func (a fakeAdapter) Plain(_ string, write, _ []string) agent.Launch { return a.launch(write) }
+func (a fakeAdapter) Plain(in agent.LaunchInput) agent.Launch { return a.launch(in) }
 
-func (a fakeAdapter) Sandbox(_ agent.SandboxPlan, _ string, write, _ []string) agent.Launch {
-	return a.launch(write)
+func (a fakeAdapter) Sandbox(_ agent.SandboxPlan, in agent.LaunchInput) agent.Launch {
+	return a.launch(in)
 }
 
-// launch is the plain launch and the sandbox: the files, and a working directory for each file of write unless the adapter leaves them closed.
-func (a fakeAdapter) launch(write []string) agent.Launch {
-	launch := agent.Launch{Files: a.files, Args: slices.Clone(a.extra)}
+// launch is the plain launch and the sandbox: the files, and a working directory for each file of in.Write unless the adapter leaves them closed.
+func (a fakeAdapter) launch(in agent.LaunchInput) agent.Launch {
+	launch := agent.Launch{Files: a.files, Args: slices.Clone(a.extra), Env: map[string]string{}, Refusal: a.refusal}
+
+	if a.denySubagents && !in.Subagents {
+		launch.Env["FAKE_SUBAGENTS"] = "deny"
+	}
+
+	if a.denyEdits && !in.Edits {
+		launch.Env["FAKE_PERMISSION"] = "deny"
+	}
 
 	if a.closed {
 		return launch
 	}
 
-	for _, file := range write {
+	for _, file := range in.Write {
 		launch.Args = append(launch.Args, "--add-dir", filepath.Dir(file))
 	}
 
@@ -115,7 +129,8 @@ func (a fakeAdapter) Calls(line string) agent.Seen {
 
 func good() fakeAdapter {
 	return fakeAdapter{
-		profile: agent.Profile{Binary: "fake-cli", Args: []string{"-p", "--json"}, ConfigVars: []string{"FAKE_CONFIG_DIR"}, TokenVar: "FAKE_TOKEN"},
+		profile:   agent.Profile{Binary: "fake-cli", Args: []string{"-p", "--json"}, ConfigVars: []string{"FAKE_CONFIG_DIR"}, TokenVar: "FAKE_TOKEN"},
+		denyEdits: true, denySubagents: true,
 	}
 }
 
@@ -580,13 +595,13 @@ func TestTestAdapter_PassesAnAdapterThatStreamsItsCostWhenGivenACostLine(t *test
 func TestCheckNoEdits(t *testing.T) {
 	t.Parallel()
 
-	t.Run("a_profile_with_no_edit_arguments_and_variables_passes", func(t *testing.T) {
+	t.Run("a_profile_with_no_edit_arguments_passes", func(t *testing.T) {
 		t.Parallel()
 
 		a := good()
+		a.denyEdits = false
 		a.profile.EditArgs = []string{"--edit"}
 		a.profile.NoEditArgs = []string{"--read-only"}
-		a.profile.NoEditEnv = map[string]string{"FAKE_PERMISSION": "deny"}
 
 		var r recorder
 
@@ -622,18 +637,61 @@ func TestCheckNoEdits(t *testing.T) {
 		assert.Empty(t, r.failures)
 	})
 
-	t.Run("a_no_edit_variable_that_is_a_login_variable_fails", func(t *testing.T) {
+	t.Run("a_launch_that_denies_the_edits_passes", func(t *testing.T) {
 		t.Parallel()
 
 		a := good()
-		a.profile.NoEditEnv = map[string]string{"FAKE_CONFIG_DIR": "deny"}
 
 		var r recorder
 
 		agenttest.CheckNoEdits(&r, a, t.TempDir())
 
-		assert.Contains(t, r.failures, "the no-edit variable FAKE_CONFIG_DIR is a login variable of the profile")
+		assert.Empty(t, r.failures)
 	})
+
+	t.Run("an_adapter_that_starts_every_step_the_same_way_fails", func(t *testing.T) {
+		t.Parallel()
+
+		a := good()
+		a.denyEdits = false
+
+		var r recorder
+
+		agenttest.CheckNoEdits(&r, a, t.TempDir())
+
+		require.Len(t, r.failures, 1)
+		assert.Contains(t, r.failures[0], "nothing tells the CLI that a step may not edit")
+	})
+}
+
+func TestCheckSubagents(t *testing.T) {
+	t.Parallel()
+
+	check := func(change func(*fakeAdapter)) []string {
+		a := good()
+		a.profile.Sandbox = true
+		change(&a)
+
+		var r recorder
+
+		agenttest.CheckSubagents(&r, a)
+
+		return r.failures
+	}
+
+	assert.Empty(t, check(func(*fakeAdapter) {}))
+
+	same := check(func(a *fakeAdapter) { a.denySubagents = false })
+	assert.ElementsMatch(t, []string{
+		"the plain launch does not tell the CLI that a step may start no subagent: read Subagents in the launch",
+		"the sandbox does not tell the CLI that a step may start no subagent: read Subagents in the launch",
+	}, same)
+
+	refused := check(func(a *fakeAdapter) { a.refusal = "no" })
+	require.Len(t, refused, 2)
+	assert.Contains(t, refused[0], "refuses to start")
+
+	assert.Len(t, check(func(a *fakeAdapter) { a.profile.Sandbox, a.denySubagents = false, false }), 1, "an adapter with no sandbox is asked for the plain launch only")
 }
 
 func TestCheckBudget(t *testing.T) {

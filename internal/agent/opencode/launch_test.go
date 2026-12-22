@@ -25,13 +25,80 @@ func closedEnv() map[string]string {
 func TestPlain_WithNoOutputFileAddsNothing(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, agent.Launch{}, opencode.New().Plain("/run", nil, nil))
+	assert.Equal(t, agent.Launch{}, opencode.New().Plain(agent.LaunchInput{RunDir: "/run", Edits: true, Subagents: true}))
+}
+
+func TestLaunch_AStepWithNoEditsDeniesThemInTheInlineConfigInEveryMode(t *testing.T) {
+	t.Parallel()
+
+	const (
+		rules  = `"edit":"deny","task":"deny","subagent":"deny"`
+		denied = `"agent":{"build":{"permission":{` + rules + `}}},"mode":{"build":{"permission":{` + rules + `}}},"default_agent":"build"`
+	)
+
+	write := []string{"/state/outputs/7.review/output.json"}
+	skills := []string{"/home/o/login/skills/review"}
+	cases := map[string]struct {
+		in   agent.LaunchInput
+		want string
+	}{
+		"no file and no skill": {agent.LaunchInput{RunDir: "/run"}, `{"permission":{` + rules + `},` + denied + `}`},
+		"an output file": {
+			agent.LaunchInput{RunDir: "/run", Write: write},
+			`{"permission":{` + rules + `,"external_directory":{"/state/outputs/7.review/*":"allow"}},` + denied + `}`,
+		},
+		"a skill": {agent.LaunchInput{RunDir: "/run", Skills: skills}, `{"permission":{` + rules + `},` + denied + `,"skills":["/run/skills"]}`},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			plain := opencode.New().Plain(tc.in)
+			box := opencode.New().Sandbox(agent.SandboxPlan{Work: "/w", Temp: "/tmp/box"}, tc.in)
+
+			assert.JSONEq(t, tc.want, plain.Env["OPENCODE_CONFIG_CONTENT"], "no sandbox")
+			assert.JSONEq(t, tc.want, box.Env["OPENCODE_CONFIG_CONTENT"], "sandbox")
+			assert.NotContains(t, plain.Env, "OPENCODE_PERMISSION", "OpenCode 2.x does not read this variable")
+		})
+	}
+}
+
+func TestLaunch_AStepThatMayStartNoSubagentDeniesTheToolInTheInlineConfigInEveryMode(t *testing.T) {
+	t.Parallel()
+
+	const (
+		rules  = `"task":"deny","subagent":"deny"`
+		denied = `"agent":{"build":{"permission":{` + rules + `}}},"mode":{"build":{"permission":{` + rules + `}}}`
+	)
+
+	cases := map[string]struct {
+		in   agent.LaunchInput
+		want string
+	}{
+		"no file and no skill": {agent.LaunchInput{RunDir: "/run", Edits: true}, `{"permission":{` + rules + `},` + denied + `}`},
+		"an output file": {
+			agent.LaunchInput{RunDir: "/run", Write: []string{"/state/outputs/7.review/output.json"}, Edits: true},
+			`{"permission":{` + rules + `,"external_directory":{"/state/outputs/7.review/*":"allow"}},` + denied + `}`,
+		},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			box := opencode.New().Sandbox(agent.SandboxPlan{Work: "/w", Temp: "/tmp/box"}, tc.in)
+
+			assert.JSONEq(t, tc.want, opencode.New().Plain(tc.in).Env["OPENCODE_CONFIG_CONTENT"], "no sandbox")
+			assert.JSONEq(t, tc.want, box.Env["OPENCODE_CONFIG_CONTENT"], "sandbox")
+		})
+	}
 }
 
 func TestSandbox_ClosesTheRunAndMovesTheCacheAndStateIntoTheTemporaryFolder(t *testing.T) {
 	t.Parallel()
 
-	launch := opencode.New().Sandbox(agent.SandboxPlan{Work: "/w", Temp: "/tmp/box"}, "/run", nil, nil)
+	launch := opencode.New().Sandbox(agent.SandboxPlan{Work: "/w", Temp: "/tmp/box"}, agent.LaunchInput{RunDir: "/run", Edits: true, Subagents: true})
 
 	env := closedEnv()
 	env["XDG_CONFIG_HOME"] = filepath.Join("/tmp/box", "login")
@@ -51,7 +118,7 @@ func TestSandbox_NamesTheFolderOfTheSeededConfigAsTheConfigFolder(t *testing.T) 
 
 	adapter := opencode.New()
 	plan := agent.SandboxPlan{Work: "/w", Temp: "/tmp/box"}
-	launch := adapter.Sandbox(plan, "/run", nil, nil)
+	launch := adapter.Sandbox(plan, agent.LaunchInput{RunDir: "/run"})
 
 	assert.Contains(t, adapter.Profile().Seed, "opencode/opencode.json")
 	assert.Equal(t, filepath.Join(plan.LoginFolder(), "opencode"), launch.Env["OPENCODE_CONFIG_DIR"],
@@ -66,19 +133,18 @@ func TestLaunch_OpensTheFolderOfEachOutputFileThroughTheInlineConfigInEveryMode(
 	adapter := opencode.New()
 	write := []string{"/state/outputs/7.review/output.json"}
 
-	assert.JSONEq(t, want, adapter.Sandbox(agent.SandboxPlan{Work: "/w"}, "/run", write, nil).Env["OPENCODE_CONFIG_CONTENT"], "sandbox")
+	assert.JSONEq(t, want, adapter.Sandbox(agent.SandboxPlan{Work: "/w"}, agent.LaunchInput{RunDir: "/run", Write: write, Edits: true, Subagents: true}).Env["OPENCODE_CONFIG_CONTENT"], "sandbox")
 
-	open := adapter.Plain("/run", write, nil)
+	open := adapter.Plain(agent.LaunchInput{RunDir: "/run", Write: write, Edits: true, Subagents: true})
 	assert.JSONEq(t, want, open.Env["OPENCODE_CONFIG_CONTENT"], "no sandbox")
 	assert.NotContains(t, open.Env, "OPENCODE_CONFIG_DIR", "a run with no sandbox stays open: only the output folder is added")
 	assert.Empty(t, open.Files)
-	assert.NotContains(t, open.Env, "OPENCODE_PERMISSION", "the variable of a step with no edits is not replaced")
 }
 
 func TestSandbox_AStepThatDeclaresASkillGetsItInAFolderThatOpenCodeLists(t *testing.T) {
 	t.Parallel()
 
-	launch := opencode.New().Sandbox(agent.SandboxPlan{Work: "/w", Temp: "/tmp/box"}, "/run", nil, []string{"/home/o/login/skills/review"})
+	launch := opencode.New().Sandbox(agent.SandboxPlan{Work: "/w", Temp: "/tmp/box"}, agent.LaunchInput{RunDir: "/run", Skills: []string{"/home/o/login/skills/review"}, Edits: true, Subagents: true})
 
 	assert.Equal(t, map[string]string{"skills/review": "/home/o/login/skills/review"}, launch.Copies, "the runner copies the skill into the run folder, which the plan opens")
 	assert.JSONEq(t, `{"skills":["/run/skills"]}`, launch.Env["OPENCODE_CONFIG_CONTENT"], "the inline config names the folder of the copy, the placement that OpenCode 2.5.1 lists")
@@ -89,7 +155,7 @@ func TestPlain_AStepThatDeclaresASkillGetsItInAFolderThatOpenCodeLists(t *testin
 	t.Parallel()
 
 	write := []string{"/state/outputs/7.review/output.json"}
-	launch := opencode.New().Plain("/run", write, []string{"/home/o/login/skills/review", "/home/o/login/skills/fix"})
+	launch := opencode.New().Plain(agent.LaunchInput{RunDir: "/run", Write: write, Skills: []string{"/home/o/login/skills/review", "/home/o/login/skills/fix"}, Edits: true, Subagents: true})
 
 	assert.Equal(t, map[string]string{"skills/review": "/home/o/login/skills/review", "skills/fix": "/home/o/login/skills/fix"}, launch.Copies)
 	assert.JSONEq(t, `{"permission":{"external_directory":{"/state/outputs/7.review/*":"allow"}},"skills":["/run/skills"]}`, launch.Env["OPENCODE_CONFIG_CONTENT"],

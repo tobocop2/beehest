@@ -17,4 +17,17 @@ The timestamps are the clock of that host. The session ids are random.
 - `ok-2x.jsonl`: one shell call, then the answer. The tool is named `shell`, the call id is the `id` of the part, and the steps end with `tool-calls` and `stop`.
 - `error-2x.jsonl`: the output of the same command line with no `--standalone`, on a machine where another process held the port of the background service. The error has `type` and `message`, and the run exits with code 1.
 
+## The tools of a step
+
+`tools.jsonl` holds one line for each `beehest run` of a workflow with one agent step, on OpenCode 1.19.5, 2.2.5, 2.5.1 and 2.6.6 for macOS, with `sandbox = "off"`.
+The model is a scripted endpoint on the loopback address. It asks for the edit tool or the subagent tool when the request offers it, and it keeps the names of the tools of each request.
+
+- `version`: the version of OpenCode.
+- `edits` and `subagents`: the keywords of the step.
+- `config`: the value of `OPENCODE_CONFIG_CONTENT` that beehest gave the CLI, byte for byte. It is empty when beehest set none.
+- `tools`: the tools that OpenCode offered the model.
+- `called` and `answer`: the tool that the model asked for, and what OpenCode answered. Both are `null` when the model found no tool to ask for. A session id is replaced, and the answer of 2.5.1 and 2.6.6 to a subagent call is cut after its first sentence.
+
+The test compares `config` with the config of the present launch. Record again when it changes.
+
 The constant `pinnedVersion` in `profile.go` names the version of the recording. Record again with a newer OpenCode before you raise it.

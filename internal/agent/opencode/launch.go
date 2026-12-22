@@ -7,10 +7,10 @@ import (
 	"github.com/tobocop2/beehest/internal/agent"
 )
 
-// Plain returns the launch of a run with no sandbox. The run stays open: the launch only opens each file of write to the file tools and gives the CLI each
-// skill of skills (see inlineConfig). With no file and no skill it is empty.
-func (Adapter) Plain(runDir string, write, skills []string) agent.Launch {
-	return inlineConfig(agent.Launch{}, runDir, write, skills)
+// Plain returns the launch of a run with no sandbox. The run stays open: the launch only opens each file of in.Write to the file tools, gives the CLI each
+// skill of in.Skills and denies the edits and the subagents of a run that may not use them (see inlineConfig). It is empty when the run asks for none of them.
+func (Adapter) Plain(in agent.LaunchInput) agent.Launch {
+	return inlineConfig(agent.Launch{}, in)
 }
 
 // Sandbox returns the closed-run launch and the variables that OpenCode needs inside the confinement that the runner gives it. OpenCode has no sandbox setting: the runner starts
@@ -19,9 +19,9 @@ func (Adapter) Plain(runDir string, write, skills []string) agent.Launch {
 // XDG_CONFIG_HOME names the login folder of the run, and OPENCODE_CONFIG_DIR its opencode folder, so OpenCode reads the opencode.json that the runner seeds
 // there from the runner folder (see Profile), and no other file of the owner.
 // The launch closes the run: the project config, the Claude Code files and the external skills are off, and no update or download runs. The CLI still
-// loads each skill of skills, from its copy in the run folder, which the plan opens with the rest of the run folder.
-func (Adapter) Sandbox(plan agent.SandboxPlan, runDir string, write, skills []string) agent.Launch {
-	box := inlineConfig(closedRun(), runDir, write, skills)
+// loads each skill of in.Skills, from its copy in the run folder, which the plan opens with the rest of the run folder.
+func (Adapter) Sandbox(plan agent.SandboxPlan, in agent.LaunchInput) agent.Launch {
+	box := inlineConfig(closedRun(), in)
 
 	box.Env["XDG_CONFIG_HOME"] = plan.LoginFolder()
 	box.Env["OPENCODE_CONFIG_DIR"] = filepath.Join(plan.LoginFolder(), seededConfig)
@@ -41,33 +41,50 @@ const seededConfig = "opencode"
 // skillsFolder is the folder of the run folder that holds the copy of each skill of the run, one folder per skill.
 const skillsFolder = "skills"
 
-// runConfig is the inline config of a run. Permission opens folders outside the work folder to the file tools; OPENCODE_PERMISSION is not used, because the
-// profile sets it for a step with no edits. Skills names the folders that the CLI loads skills from, over the skill folders of its config.
+// defaultAgent is the agent of OpenCode that runs a prompt when no config names another one. A run with a denied tool names it itself.
+const defaultAgent = "build"
+
+// deny is the permission value that takes a tool away from the run.
+const deny = "deny"
+
+// runConfig is the inline config of a run. Permission opens folders outside the work folder to the file tools and takes tools away; OPENCODE_PERMISSION is
+// not used, because OpenCode 2.x does not read it. Agent holds the denials again for the agent of the run, whose own permission in a config file wins over
+// Permission. Mode holds them once more, because OpenCode 1.x merges "mode" after "agent". DefaultAgent, set for a run that may not edit, keeps a config file
+// from naming another agent, which has no denial. Skills names the folders that the CLI loads skills from, over the skill folders of its config.
 type runConfig struct {
-	Permission *permission `json:"permission,omitempty"`
-	Skills     []string    `json:"skills,omitempty"`
+	Permission   permission             `json:"permission,omitzero"`
+	Agent        map[string]agentConfig `json:"agent,omitempty"`
+	Mode         map[string]agentConfig `json:"mode,omitempty"`
+	DefaultAgent string                 `json:"default_agent,omitempty"`
+	Skills       []string               `json:"skills,omitempty"`
+}
+
+// agentConfig is the part of runConfig for one agent of OpenCode.
+type agentConfig struct {
+	Permission permission `json:"permission"`
 }
 
 // permission is the permission part of runConfig.
 type permission struct {
-	ExternalDirectory map[string]string `json:"external_directory"`
+	ExternalDirectory map[string]string `json:"external_directory,omitempty"`
+	Edit              string            `json:"edit,omitempty"`
+	Task              string            `json:"task,omitempty"`
+	Subagent          string            `json:"subagent,omitempty"`
 }
 
-// inlineConfig returns the launch with the folder of each file of write allowed for the file tools, as a pattern of the folder with a /* tail, and each
-// folder of skills copied into the skills folder of runDir, which the config names. With no file and no skill the launch is unchanged.
-func inlineConfig(launch agent.Launch, runDir string, write, skills []string) agent.Launch {
-	if len(write) == 0 && len(skills) == 0 {
+// inlineConfig returns the launch with the folder of each file of in.Write allowed for the file tools, as a pattern of the folder with a /* tail, each
+// folder of in.Skills copied into the skills folder of the run folder, which the config names, and the file edits and the subagents denied for a run that may not use them.
+// The launch is unchanged for a run that asks for none of them.
+func inlineConfig(launch agent.Launch, in agent.LaunchInput) agent.Launch {
+	if len(in.Write) == 0 && len(in.Skills) == 0 && in.Edits && in.Subagents {
 		return launch
 	}
 
-	config := runConfig{Permission: writePermission(write)}
-
-	if len(skills) > 0 {
-		config.Skills = []string{filepath.Join(runDir, skillsFolder)}
-		launch.Copies = skillCopies(skills)
+	if len(in.Skills) > 0 {
+		launch.Copies = skillCopies(in.Skills)
 	}
 
-	raw, _ := json.Marshal(config) //nolint:errcheck,errchkjson // a struct of strings always encodes
+	raw, _ := json.Marshal(configOf(in)) //nolint:errcheck,errchkjson // a struct of strings always encodes
 
 	if launch.Env == nil {
 		launch.Env = map[string]string{}
@@ -78,18 +95,52 @@ func inlineConfig(launch agent.Launch, runDir string, write, skills []string) ag
 	return launch
 }
 
-// writePermission returns the permission that allows the folder of each file of write for the file tools, or nil with no file.
-func writePermission(write []string) *permission {
+// configOf returns the inline config of a run.
+func configOf(in agent.LaunchInput) runConfig {
+	config := runConfig{Permission: denials(in)}
+	config.Permission.ExternalDirectory = writeFolders(in.Write)
+
+	if !in.Edits || !in.Subagents {
+		denied := map[string]agentConfig{defaultAgent: {Permission: denials(in)}}
+		config.Agent, config.Mode = denied, denied
+	}
+
+	if !in.Edits {
+		config.DefaultAgent = defaultAgent
+	}
+
+	if len(in.Skills) > 0 {
+		config.Skills = []string{filepath.Join(in.RunDir, skillsFolder)}
+	}
+
+	return config
+}
+
+// denials returns the permission that takes the file edits and the subagent tool away from a run that may not use them. It is empty for a run that may use both.
+// A run that may not edit gets no subagent, because a subagent has the permission of its own config. The tool is "task" in OpenCode 1.x and "subagent" in 2.x.
+func denials(in agent.LaunchInput) permission {
+	switch {
+	case !in.Edits:
+		return permission{Edit: deny, Task: deny, Subagent: deny}
+	case !in.Subagents:
+		return permission{Task: deny, Subagent: deny}
+	default:
+		return permission{}
+	}
+}
+
+// writeFolders returns the rules that allow the folder of each file of write for the file tools, or nil with no file.
+func writeFolders(write []string) map[string]string {
 	if len(write) == 0 {
 		return nil
 	}
 
-	allowed := permission{ExternalDirectory: make(map[string]string, len(write))}
+	allowed := make(map[string]string, len(write))
 	for _, file := range write {
-		allowed.ExternalDirectory[filepath.Dir(file)+"/*"] = "allow"
+		allowed[filepath.Dir(file)+"/*"] = "allow"
 	}
 
-	return &allowed
+	return allowed
 }
 
 // skillCopies maps the folder of each skill in the skills folder of the run, named as its source folder, to the source folder.

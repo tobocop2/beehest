@@ -90,12 +90,11 @@ func TestAgent_ASandboxedRunWithNoEnforcerEndsItsStepNotStarted(t *testing.T) {
 	assert.NotContains(t, result.Note, "sandbox = None")
 }
 
-func TestProfile_NoEditEnvDeniesTheEditPermission(t *testing.T) {
+func TestProfile_HasNoEditArguments(t *testing.T) {
 	t.Parallel()
 
 	p := opencode.New().Profile()
 
-	assert.JSONEq(t, `{"edit":"deny"}`, p.NoEditEnv["OPENCODE_PERMISSION"])
 	assert.Empty(t, p.NoEditArgs)
 	assert.Empty(t, p.EditArgs)
 }

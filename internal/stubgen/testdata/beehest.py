@@ -21,7 +21,7 @@ class AgentResult:
     commit_body = None
 
 
-def agent(prompt: str, model: str, runner: str = None, inputs: dict = None, outputs: list = None, pin: str = None, resume: str = None, allow_paths: list = None, output_tries: int = 1, edits: bool = True, label: str = None, timeout: str = None, idle_timeout: str = None, timeout_as_stop: bool = False, max_budget_usd=None, max_context_percent: int = None, sandbox=None, name: str = None, data: dict = None, skill: str = None) -> AgentResult:
+def agent(prompt: str, model: str, runner: str = None, inputs: dict = None, outputs: list = None, pin: str = None, resume: str = None, allow_paths: list = None, output_tries: int = 1, edits: bool = True, label: str = None, timeout: str = None, idle_timeout: str = None, timeout_as_stop: bool = False, max_budget_usd=None, max_context_percent: int = None, sandbox=None, name: str = None, data: dict = None, skill: str = None, subagents: bool = False) -> AgentResult:
     """Run one agent step and return its result: the outputs that the agent wrote, its session, the skills it called and the cost of the step.
 
     Args:
@@ -45,6 +45,7 @@ def agent(prompt: str, model: str, runner: str = None, inputs: dict = None, outp
         name: the suffix of the name of the step in the record.
         data: a dict that the engine writes to the data file that the prompt names.
         skill: the name of a skill folder that the agent CLI loads before the first turn.
+        subagents: true when the agent may start subagents. False takes the subagent tools of the agent CLI away.
     """
     pass
 

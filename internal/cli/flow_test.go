@@ -458,6 +458,8 @@ type flowRig struct {
 	useFile bool
 	// cards adds the tracker "cards", which has no parent link, to the registry of the build.
 	cards bool
+	// subagentsEdit makes each agent of the registry one whose subagents can edit files in a step with no edits.
+	subagentsEdit bool
 }
 
 func newRig(t *testing.T) *flowRig {
@@ -527,6 +529,10 @@ func (rig *flowRig) execute(ctx context.Context, args ...string) (int, string, s
 	}
 
 	registered := registry()
+	for _, entry := range registered.Agents {
+		entry.SubagentsEdit = rig.subagentsEdit
+	}
+
 	if rig.cards {
 		registered = cardsRegistry()
 	}

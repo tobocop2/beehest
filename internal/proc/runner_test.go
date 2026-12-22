@@ -292,6 +292,18 @@ func TestStartTime_ReadsALiveProcessAndRefusesAMissingOne(t *testing.T) {
 	require.ErrorIs(t, err, proc.ErrNoProcess)
 }
 
+func TestGroupLives_IsTrueUntilTheLastProcessOfTheGroupEnds(t *testing.T) {
+	t.Parallel()
+
+	cmd := proc.GroupCommand(t.Context(), "sleep", []string{"600"}, t.TempDir())
+	require.NoError(t, cmd.Start())
+	assert.True(t, proc.GroupLives(cmd.Process.Pid))
+
+	require.NoError(t, proc.KillGroupID(cmd.Process.Pid))
+	require.Error(t, cmd.Wait())
+	assert.False(t, proc.GroupLives(cmd.Process.Pid))
+}
+
 func TestKillGroupID_KillsTheGroupOfAStartedCommand(t *testing.T) {
 	t.Parallel()
 

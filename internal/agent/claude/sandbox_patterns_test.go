@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/agent/claude"
 )
 
@@ -16,7 +17,7 @@ func TestSandbox_DenyWritePatternsAreDeniedForWriteAndEditAndStayReadable(t *tes
 	p := plan()
 	p.DenyWritePatterns = []string{"/work/tree/**/.husky", "/work/tree/**/.claude/settings*.json"}
 
-	args := claude.New(nil).Sandbox(p, "/run", nil, nil).Args
+	args := claude.New(nil).Sandbox(p, agent.LaunchInput{RunDir: "/run"}).Args
 
 	var parsed struct {
 		Sandbox struct {

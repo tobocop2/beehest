@@ -279,7 +279,8 @@ func costOf(value any) float64 {
 	return cost
 }
 
-// runTokens returns the tokens of a whole run from the usage object of a result line: input_tokens, cache_read_input_tokens and cache_creation_input_tokens
+// runTokens returns the tokens of a whole run from a result line: the sum over its modelUsage object, which holds each model of the run and the subagents too
+// (modelTokens), or else its usage object: input_tokens, cache_read_input_tokens and cache_creation_input_tokens
 // are the input, cache_read_input_tokens is the cached part of it, and output_tokens is the output. The CLI reports no reasoning count. Any other line gives zero,
 // because the assistant lines hold the usage of one turn and the result line holds the total. A count that is no number or is below 0 reads as 0.
 func runTokens(value any) agent.Tokens {
@@ -288,6 +289,10 @@ func runTokens(value any) agent.Tokens {
 	}
 
 	line, _ := value.(map[string]any) //nolint:errcheck // lineType found an object
+	if total, found := modelTokens(line); found {
+		return total
+	}
+
 	usage := object(line, "usage")
 	cached := usageCount(usage, "cache_read_input_tokens")
 
@@ -298,7 +303,26 @@ func runTokens(value any) agent.Tokens {
 	}
 }
 
-// hasUsage is true for a result line whose usage object holds at least one of the four counts, even when every count in it is 0. A usage object with none of them
+// modelTokens returns the sum of the counts of each model in the modelUsage object of a result line. It returns false when no model has a count above 0.
+func modelTokens(line map[string]any) (agent.Tokens, bool) {
+	var total agent.Tokens
+
+	models := object(line, "modelUsage")
+	for name := range models {
+		usage := object(models, name)
+		cached := usageCount(usage, "cacheReadInputTokens")
+
+		total = total.Add(agent.Tokens{
+			Input:       usageCount(usage, "inputTokens") + cached + usageCount(usage, "cacheCreationInputTokens"),
+			CachedInput: cached,
+			Output:      usageCount(usage, "outputTokens"),
+		})
+	}
+
+	return total, total != agent.Tokens{}
+}
+
+// hasUsage is true for a result line with a count in modelUsage, or whose usage object holds at least one of the four counts, even when every count in it is 0. A usage object with none of them
 // has a shape that this reader does not know, so it reports no counts and not counts of 0.
 func hasUsage(value any) bool {
 	if lineType(value) != resultType {
@@ -306,6 +330,10 @@ func hasUsage(value any) bool {
 	}
 
 	line, _ := value.(map[string]any) //nolint:errcheck // lineType found an object
+	if _, found := modelTokens(line); found {
+		return true
+	}
+
 	usage, ok := line["usage"].(map[string]any)
 	if !ok {
 		return false

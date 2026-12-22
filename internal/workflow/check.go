@@ -87,6 +87,8 @@ type graph struct {
 	notes []Diagnostic
 	// noneSandboxes are the agent calls with the literal sandbox = None, at the keyword value.
 	noneSandboxes []Diagnostic
+	// editingSubagents are the agent calls with the literals subagents = True and edits = False and a literal runner, at the value of subagents.
+	editingSubagents []runnerCall
 	// entries are the literal entries of the spawn calls, and mainNames the functions that the workflow file binds at the top level.
 	entries   []entryRef
 	mainNames []string
