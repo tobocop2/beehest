@@ -74,7 +74,7 @@ func reviewedElapsedReads() []reviewedRead {
 		{elapsedRead{"hold_test.go", "runHoldItemWith", "After"}, 1, classHang, "eventTimeout, 3 minutes"},
 		{elapsedRead{"lanestart_test.go", "TestLaneStart_TheSecondLaneStartsOneGapAfterTheFirst", "Sub"}, 1, classLower, "the second start is at least one gap after the first, by the start times that the store holds"},
 		{elapsedRead{"lanestart_test.go", "TestLaneStart_ARetryOfALaneTakesAStartOfItsOwn", "Sub"}, 1, classLower, "the start of the retry is at least one gap after the first, by the start times that the store holds"},
-		{elapsedRead{"ledgerspend_rewind_test.go","TestSpend_AForkFromBeforeTheAgentStepWritesARowAndAForkFromAfterWritesNone", "Eventually"}, 1, classHang, "forkSettle, 20 s"},
+		{elapsedRead{"ledgerspend_rewind_test.go", "TestSpend_AForkFromBeforeTheAgentStepWritesARowAndAForkFromAfterWritesNone", "Eventually"}, 1, classHang, "forkSettle, 20 s"},
 		{elapsedRead{"queueloop_test.go", "holdsItem21", "Before"}, 1, classHang, "30 s"},
 		{elapsedRead{"queueloop_test.go", "TestQueueLoop_AnEngineStoppedInTheSleepAfterAFailureWakesTheResumedRunAtTheFirstWakeTimeAndStartsEachItemOnce", "Before"}, 1, classLower, "no engine runs before half the pause is left: a slow host reaches that time later"},
 		{elapsedRead{"ratelimit_test.go", "TestRateLimit_TheSleepLastsUntilTheRecordedReset", "Sub"}, 1, classHang, "the recorded sleep is within 1 minute of 1 hour"},
