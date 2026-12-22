@@ -100,8 +100,9 @@ func readPins() []docPin {
 		{"keyword gate.at", "Any other commit is refused, and so is a call with run and host.", []string{"TestGateAt_ACallThatDoesNotSayWhatItTestsOrNamesAnotherCommitIsRefused"}},
 		{"keyword gate.at", "After a pr_fetch, a gate needs at.", []string{"TestGateAt_ACallThatDoesNotSayWhatItTestsOrNamesAnotherCommitIsRefused", "TestGateAt_TheDryRunRefusesTheSameCalls"}},
 		{"keyword gate.at", "An empty text tests the item folder.", []string{"TestGateAt_TheGateReportsTheFetchedHeadAndAnEmptyAtTheItemFolder"}},
-		{"keyword command.at", "The program runs in a checkout of the pull request at that commit.", []string{"TestFetchedHead_ACommandAtTheFetchedHeadReadsTheFilesOfThePullRequest"}},
-		{"keyword command.at", "Any other commit is refused, and so is a call with host.", []string{"TestGateAt_ACallThatDoesNotSayWhatItTestsOrNamesAnotherCommitIsRefused"}},
+		{"keyword command.at", "The program runs in a checkout at that commit, and with host in a clone on the build host.", []string{"TestFetchedHead_ACommandAtTheFetchedHeadReadsTheFilesOfThePullRequest", "TestGateAt_ACommandOnAHostRunsAtTheHeadOfAGateAndItsRecordNamesTheCommit"}},
+		{"builtin command", "With host, the program gets files of the repository only with at.", []string{"TestDryRun_ACommandThatNeedsAFileOfTheRepositoryIsRefusedOnARemoteBuildHostBeforeAnAgentStarts"}},
+		{"keyword command.at", "Any other commit is refused.", []string{"TestGateAt_ACallThatDoesNotSayWhatItTestsOrNamesAnotherCommitIsRefused"}},
 		{"keyword command.at", "After a pr_fetch, a call needs at.", []string{"TestGateAt_ACallThatDoesNotSayWhatItTestsOrNamesAnotherCommitIsRefused", "TestGateAt_TheDryRunRefusesTheSameCalls"}},
 		{"keyword command.at", "An empty text runs the program in the item folder.", []string{"TestGateAt_TheGateReportsTheFetchedHeadAndAnEmptyAtTheItemFolder"}},
 		{"builtin round_cut", "Return lines, and a refusal ends the item.", []string{

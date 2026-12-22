@@ -227,6 +227,8 @@ Each repository gets one time budget, shared by all its git calls and all its pu
 - A scan that fails, including one that cannot read a directory, refuses.
 - A scan that finds no repository refuses.
 
+A job with a folder of its own, such as a gate or a `command` with `at`, banks that folder only. A job with no folder reads the whole work root. So a clone below the work root with work that no remote holds ends the run, also when it has nothing to do with the run. Keep other clones out of the work root. The error names the path of each repository that it found.
+
 #### 3. Disk floor
 
 `DiskFloor` refuses a new job when the free space is under `host.disk_floor_gb` or the reading is not readable.

@@ -41,7 +41,7 @@ stop_on_rc: the list of exit codes, from 1 to 255, that end the item.
 max_new_processes: the cap of the tasks that the program starts, from 1 to 100000.
 slots: the name of the slot class that limits the host jobs of one kind. It needs host.
 sandbox: the sandbox of the program, as sandbox(network = [...]) or None.
-at: the head that a pr_fetch of this run returned. The program runs in a checkout of the pull request at that commit. Any other commit is refused, and so is a call with host. After a pr_fetch, a call needs at. An empty text runs the program in the item folder.
+at: the head that a gate or a pr_fetch of this run returned. The program runs in a checkout at that commit, and with host in a clone on the build host. Any other commit is refused. After a pr_fetch, a call needs at. An empty text runs the program in the item folder.
 name: the suffix of the name of the step in the record.
 retries = 0: the number of new tries after a failed try, from 0 to 10.
 backoff: the wait before the first retry, as a duration text. It needs retries.

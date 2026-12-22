@@ -199,7 +199,7 @@ func walkDryItem(ctx context.Context, cmd *cobra.Command, env map[string]string,
 
 // dryOptions turns the flags and the project of a dry run into its options. A fixture file that cannot be loaded prints its error and exits 2.
 func dryOptions(stderr io.Writer, dry dryFlags, project checkedProject) ([]flow.DryOption, error) {
-	options := []flow.DryOption{flow.WithPass(dry.pass), flow.WithVars(project.Vars), flow.WithSpawnDepth(project.MaxSpawnDepth), flow.WithRunnerSkillLoads(project.RunnerSkillLoads), flow.WithSandbox(project.RunSandboxMode()), flow.WithHostAdmission(admissionText(project.Project)), flow.WithSkillCheck(project.skills)}
+	options := []flow.DryOption{flow.WithPass(dry.pass), flow.WithVars(project.Vars), flow.WithSpawnDepth(project.MaxSpawnDepth), flow.WithRunnerSkillLoads(project.RunnerSkillLoads), flow.WithSandbox(project.RunSandboxMode()), flow.WithRemoteBuildHost(len(project.HostedClusters()) > 0), flow.WithHostAdmission(admissionText(project.Project)), flow.WithSkillCheck(project.skills)}
 	if dry.fixture == "" {
 		return options, nil
 	}

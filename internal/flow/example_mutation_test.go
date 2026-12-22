@@ -158,6 +158,7 @@ func TestReviewFix_ALivedMutantOnAChangedLineIsAFinding(t *testing.T) {
 	require.Len(t, runs, 2, "the mutation run follows each green gate")
 	assert.Equal(t, append(slices.Clone(exampleMutationCommand), "origin/integration"), runs[0].Run, "the command of the project, then the base the change is judged against")
 	assert.NotEmpty(t, runs[0].Host, "a slot class needs a host")
+	assert.Equal(t, []string{rig.head, rig.head}, []string{runs[0].At, runs[1].At}, "each run is at the commit that its gate tested")
 
 	fixes := fixPrompts(rig)
 	require.Len(t, fixes, 1, "the lived mutants send the lane back once")

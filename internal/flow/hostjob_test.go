@@ -2,6 +2,7 @@ package flow
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sync"
 	"testing"
@@ -101,6 +102,40 @@ func TestHostJob_ACrashDuringTheWaitWaitsForTheRecordedJobAndSubmitsNothingAgain
 
 	assert.Equal(t, []string{"x"}, jobs.submits, "the submit has its record, so the resume submits no second job")
 	assert.Equal(t, []model.JobID{"job-1", "job-1"}, jobs.awaits, "both waits read the same job")
+}
+
+func TestHostJob_ACommandAtTheHeadOfAGateResumesAfterACrashWithTheSameCommit(t *testing.T) {
+	t.Parallel()
+
+	h := pullHarness(t)
+	h.slots = func(string, string, string) (SlotGrant, error) { return SlotGrant{Host: "box", Count: 1}, nil }
+	crash := newCrash(t, h)
+	jobs := &fakeHostJobs{onAwait: func(call int) {
+		if call == 1 {
+			crash.after()
+		}
+	}}
+	deps := h.deps()
+	h.commands.jobs = jobs
+
+	crashAndResume(t, h, deps, "g = gate()\ncommand(name = \"mutate\", run = [\"x\"], host = \"build\", slots = \"mutation\", at = g.head)\n")
+
+	assert.Equal(t, []string{"x"}, jobs.submits, "the resume waits for the clone of the first run")
+	require.Len(t, jobs.awaitRequests, 2)
+	assert.Equal(t, []string{gatedHead, gatedHead}, []string{jobs.awaitRequests[0].At, jobs.awaitRequests[1].At}, "the recorded gate still allows its head")
+}
+
+func TestCommandRecord_ACallWithNoCommitWritesTheRecordOfAnOlderBuildAndReadsIt(t *testing.T) {
+	t.Parallel()
+
+	raw, err := json.Marshal(commandRecord("x", CommandOutput{Stdout: "out"}, commandPlan{}, 1))
+	require.NoError(t, err)
+	assert.NotContains(t, string(raw), `"at"`)
+
+	var read stepResult
+
+	require.NoError(t, json.Unmarshal(raw, &read))
+	assert.Empty(t, read.At)
 }
 
 func TestHostJob_ASubmitThatFailsFailsTheCommandAndNothingWaits(t *testing.T) {

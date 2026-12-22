@@ -53,7 +53,8 @@ type Request struct {
 	Sandbox *model.Sandbox
 	// EmptyFolder is true for a request that runs in a new empty folder, whatever worktree the item has. The folder is removed when the program ends.
 	EmptyFolder bool
-	// At is the commit that the program runs at, in a checkout made from the worktree of the item. It is empty for the worktree itself.
+	// At is the commit that the program runs at: in a checkout made from the worktree of the item, or in a clone that the job on a remote host makes.
+	// It is empty for the worktree itself, and for a job that gets no code.
 	At string
 }
 
@@ -136,6 +137,9 @@ type Programs struct {
 	Disk func(ctx context.Context, project string) error
 	// Checkout makes a checkout of the commit at from the worktree dir of the item, and returns it with the function that discards it. A nil Checkout refuses a request with At.
 	Checkout func(ctx context.Context, project, item, dir, at string) (string, func(), error)
+	// Clone returns the folder and the command line of a job on the host h that runs line at the commit at, in a clone of the project that the job makes itself.
+	// A nil Clone refuses a request with At on a remote host.
+	Clone func(ctx context.Context, h host.Host, project, cluster, at, line string) (folder, command string, err error)
 }
 
 // CheckDisk refuses a start on this machine when the disk is under the floor of the project. It checks nothing when p has no Disk.

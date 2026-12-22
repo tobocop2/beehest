@@ -679,7 +679,7 @@ def _method_ci_wait(value):
 
 def _method_words(key, value):
     if type(value) != "list" or len(value) == 0 or [word for word in value if not _is_text(word)] != []:
-        _vars_refuse(key, "is %r. Write the command as a list of words that are not blank, for example [\"sh\", \"scripts/clean-lane.sh\"], or leave the key out." % (value,))
+        _vars_refuse(key, "is %r. Write the command as a list of words that are not blank, for example [\"sh\", \"/opt/clean-lane.sh\"], or leave the key out." % (value,))
 
 def _method_list(key, value):
     if type(value) != "list":
@@ -820,16 +820,16 @@ def mutation_lived(lines):
 
     return "The mutation command reported a lived mutant and exited with code 0. A lived mutant must give an exit code other than 0, so the log is not trusted. Read the lived mutants in the log, then add tests that kill them. If the command hides the exit code of the tool, fix the command."
 
-def check_mutation(words, base):
+def check_mutation(words, base, head):
     """Runs the mutation command of the project on the build host, in the slot class mutation, and returns the findings as text. An empty text means the head is clean.
-    `base` is vars.round.base: the last word of the command is origin/<base>.
+    `base` is vars.round.base: the last word of the command is origin/<base>. `head` is the commit that the gate tested, and the command runs in a checkout or a clone at that commit.
     The command prints one finding per line, such as finding: path/file.go:12: a mutant lived: ARITHMETIC_BASE, and exits with a code other than 0 when the run fails.
     A run that applied no mutant is a failed run: the command says so itself. A diff that holds nothing to mutate exits with 0, as "not applicable" or "no candidate".
     Exit code 0 with a text on stderr means that the log of the host job could not be read: the finding says so and does not blame the command.
     Exit code 0 is a pass only when the log is whole (see mutation_cut) and reports no lived mutant (see mutation_lived). A cut log, or a log with no result line, gives one finding that names the missing end marker. A whole log with a lived mutant gives one finding that names the contract. A run that exits with another code than 0 is refused whether its log is whole or cut: its lines are the findings.
     The output of a failed host job is the end of its log, so it holds the noise of the tool too. A failed run gives each line that starts with "finding: " as one finding, without the prefix.
     A failed run with no such line gives each non-blank line, the last 20 at most, as one finding. A failed run that printed no line gives one finding with its exit code."""
-    run = command(name = "mutation", run = words + ["origin/" + base], host = "build", slots = "mutation")
+    run = command(name = "mutation", run = words + ["origin/" + base], host = "build", at = head, slots = "mutation")
     lines = [line.strip() for line in run.stdout.split("\n") if line.strip() != ""]
     if run.rc == 0 and run.stderr.strip() != "":
         return "The mutation run failed. Each line is one finding:\n- The log of the mutation job could not be read, so its result is not known: " + run.stderr.strip() + ". The command may be correct. Run it again. If the log stays unreadable, check the build host."
@@ -2672,7 +2672,7 @@ def _reviewed(item, project, round_settings, work):
 
     # The mutation run follows the checks before review of each candidate and comes before the full review: a lived mutant is a finding for the fix lane, and the review never judges a head that has one.
     def mutants(gate):
-        return check_mutation(mutation, base)
+        return check_mutation(mutation, base, gate.head)
 
     # With vars.ci_wait set, the CI of the pull request is read after the gate and before the mutation run: a head with a red CI needs no mutation run. A project with no CI leaves the key out.
     def ci(gate):

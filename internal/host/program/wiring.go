@@ -34,6 +34,8 @@ type Wiring struct {
 	Sandbox Sandbox
 	// Checkout makes the checkout of a request that names a commit (see Programs).
 	Checkout func(ctx context.Context, project, item, dir, at string) (string, func(), error)
+	// Clone returns the folder and the command line of a host job that runs line at the commit at. The project has the cluster of the job as its build host (see Programs).
+	Clone func(ctx context.Context, h host.Host, project model.Project, at, line string) (folder, command string, err error)
 	// JobEnv is the whole environment of a command or a program gate that runs as a host job on this machine.
 	JobEnv []string
 	// Host builds the host that the build host of a project names.
@@ -52,8 +54,8 @@ func New(cfg config.Config, wiring Wiring) Programs {
 		Sandbox: wiring.Sandbox,
 
 		Checkout: wiring.Checkout,
-
-		Local: LocalRunner(wiring.Repository, gitexec.NewRepositories(wiring.Repos)),
+		Clone:    cloneOf(cfg, wiring),
+		Local:    LocalRunner(wiring.Repository, gitexec.NewRepositories(wiring.Repos)),
 
 		Exec: reaperOf(cfg.Agents.ReapLeftovers, wiring),
 
@@ -65,6 +67,22 @@ func New(cfg config.Config, wiring Wiring) Programs {
 
 		Here:   func(project, cluster string) (time.Duration, bool, error) { return HereOf(cfg, project, cluster) },
 		JobEnv: wiring.JobEnv,
+	}
+}
+
+// cloneOf returns the Clone function of the programs: it gives the wiring the project as a run on the cluster sees it. It is nil for a wiring with no Clone.
+func cloneOf(cfg config.Config, wiring Wiring) func(ctx context.Context, h host.Host, project, cluster, at, line string) (string, string, error) {
+	if wiring.Clone == nil {
+		return nil
+	}
+
+	return func(ctx context.Context, h host.Host, project, cluster, at, line string) (folder, command string, err error) {
+		on, err := OnCluster(cfg.Projects[project].Project, cluster)
+		if err != nil {
+			return "", "", err
+		}
+
+		return wiring.Clone(ctx, h, on, at, line)
 	}
 }
 
