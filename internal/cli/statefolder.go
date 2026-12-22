@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -54,12 +55,26 @@ func tempFolder(env map[string]string) (string, error) {
 		return dir, nil
 	}
 
-	work, err := os.Getwd()
+	work, err := workingFolder(os.Getwd)
+	if err != nil {
+		return "", fmt.Errorf("find the working folder for the relative TMPDIR %s: %w", dir, err)
+	}
+
+	return work + string(filepath.Separator) + dir, nil
+}
+
+// workingFolder is the folder that getwd names, when that folder exists: macOS still names a working folder that was removed.
+func workingFolder(getwd func() (string, error)) (string, error) {
+	work, err := getwd()
 	if err != nil {
 		return "", err
 	}
 
-	return work + string(filepath.Separator) + dir, nil
+	if _, err := os.Stat(work); err != nil {
+		return "", err
+	}
+
+	return work, nil
 }
 
 // refuseInside returns the refusal of the first project, in name order, whose source folder holds folder after both paths resolve their links.

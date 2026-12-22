@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -250,6 +251,24 @@ func TestTempFolder_ARelativeTMPDIRFailsWhenTheWorkingFolderIsGone(t *testing.T)
 
 	require.Error(t, err)
 	require.Error(t, checkTempOutsideSource(projectsAt(t.TempDir()), tempEnv("rel")))
+}
+
+func TestWorkingFolder_ANameThatNoFolderHasIsRefused(t *testing.T) {
+	t.Parallel()
+
+	removed := filepath.Join(t.TempDir(), "removed")
+
+	_, err := workingFolder(func() (string, error) { return removed, nil })
+
+	require.ErrorIs(t, err, fs.ErrNotExist)
+}
+
+func TestWorkingFolder_AFailedReadIsReported(t *testing.T) {
+	t.Parallel()
+
+	_, err := workingFolder(func() (string, error) { return "", fs.ErrPermission })
+
+	require.ErrorIs(t, err, fs.ErrPermission)
 }
 
 func TestRefuseTempInside_ACaseFoldingFileSystemMakesTheSameFolderInWhateverCase(t *testing.T) {
