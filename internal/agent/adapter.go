@@ -168,6 +168,7 @@ type Launch struct {
 // LaunchInput is what one step asks of the launch of its CLI.
 // RunDir is the folder of the run: a path in Launch.Files is relative to it, and the arguments or the variables of the launch can name a file in it.
 // Write lists the files that the file tools of the run may read and write, each by its exact path (Spec.Write): the launch opens each one, and in a sandbox to the shell too.
+// OpenCode has no write tool in a run that may not edit, so there the shell writes the file.
 // Skills lists the folder of each skill that the run loads (Spec.Skills): the launch copies each one into the run folder and loads it, if the CLI has a way to load it.
 // Edits is true for a run that may edit the files of the work folder with the file tools. The runner sets it from Spec.NoEdits.
 type LaunchInput struct {

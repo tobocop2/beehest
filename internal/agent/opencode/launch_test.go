@@ -31,7 +31,10 @@ func TestPlain_WithNoOutputFileAddsNothing(t *testing.T) {
 func TestLaunch_AStepWithNoEditsDeniesThemInTheInlineConfigInEveryMode(t *testing.T) {
 	t.Parallel()
 
-	const denied = `"agent":{"build":{"permission":{"edit":"deny"}}}`
+	const (
+		rules  = `"edit":"deny","task":"deny","subagent":"deny"`
+		denied = `"agent":{"build":{"permission":{` + rules + `}}},"mode":{"build":{"permission":{` + rules + `}}},"default_agent":"build"`
+	)
 
 	write := []string{"/state/outputs/7.review/output.json"}
 	skills := []string{"/home/o/login/skills/review"}
@@ -39,12 +42,12 @@ func TestLaunch_AStepWithNoEditsDeniesThemInTheInlineConfigInEveryMode(t *testin
 		in   agent.LaunchInput
 		want string
 	}{
-		"no file and no skill": {agent.LaunchInput{RunDir: "/run"}, `{"permission":{"edit":"deny"},` + denied + `}`},
+		"no file and no skill": {agent.LaunchInput{RunDir: "/run"}, `{"permission":{` + rules + `},` + denied + `}`},
 		"an output file": {
 			agent.LaunchInput{RunDir: "/run", Write: write},
-			`{"permission":{"edit":"deny","external_directory":{"/state/outputs/7.review/*":"allow"}},` + denied + `}`,
+			`{"permission":{` + rules + `,"external_directory":{"/state/outputs/7.review/*":"allow"}},` + denied + `}`,
 		},
-		"a skill": {agent.LaunchInput{RunDir: "/run", Skills: skills}, `{"permission":{"edit":"deny"},` + denied + `,"skills":["/run/skills"]}`},
+		"a skill": {agent.LaunchInput{RunDir: "/run", Skills: skills}, `{"permission":{` + rules + `},` + denied + `,"skills":["/run/skills"]}`},
 	}
 
 	for name, tc := range cases {

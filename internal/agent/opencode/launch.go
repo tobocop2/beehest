@@ -41,19 +41,22 @@ const seededConfig = "opencode"
 // skillsFolder is the folder of the run folder that holds the copy of each skill of the run, one folder per skill.
 const skillsFolder = "skills"
 
-// defaultAgent is the agent of OpenCode that runs a prompt when no config names another one.
+// defaultAgent is the agent of OpenCode that runs a prompt when no config names another one. A run with a denied tool names it itself.
 const defaultAgent = "build"
 
 // deny is the permission value that takes a tool away from the run.
 const deny = "deny"
 
 // runConfig is the inline config of a run. Permission opens folders outside the work folder to the file tools and takes tools away; OPENCODE_PERMISSION is
-// not used, because OpenCode 2.x does not read it. Agent holds the denials again for the default agent, whose own permission in a config file wins over
-// Permission. Skills names the folders that the CLI loads skills from, over the skill folders of its config.
+// not used, because OpenCode 2.x does not read it. Agent holds the denials again for the agent of the run, whose own permission in a config file wins over
+// Permission. Mode holds them once more, because OpenCode 1.x merges "mode" after "agent". DefaultAgent keeps a config file from naming another agent, which
+// has no denial. Skills names the folders that the CLI loads skills from, over the skill folders of its config.
 type runConfig struct {
-	Permission permission             `json:"permission,omitzero"`
-	Agent      map[string]agentConfig `json:"agent,omitempty"`
-	Skills     []string               `json:"skills,omitempty"`
+	Permission   permission             `json:"permission,omitzero"`
+	Agent        map[string]agentConfig `json:"agent,omitempty"`
+	Mode         map[string]agentConfig `json:"mode,omitempty"`
+	DefaultAgent string                 `json:"default_agent,omitempty"`
+	Skills       []string               `json:"skills,omitempty"`
 }
 
 // agentConfig is the part of runConfig for one agent of OpenCode.
@@ -65,6 +68,8 @@ type agentConfig struct {
 type permission struct {
 	ExternalDirectory map[string]string `json:"external_directory,omitempty"`
 	Edit              string            `json:"edit,omitempty"`
+	Task              string            `json:"task,omitempty"`
+	Subagent          string            `json:"subagent,omitempty"`
 }
 
 // inlineConfig returns the launch with the folder of each file of in.Write allowed for the file tools, as a pattern of the folder with a /* tail, each
@@ -96,7 +101,8 @@ func configOf(in agent.LaunchInput) runConfig {
 	config.Permission.ExternalDirectory = writeFolders(in.Write)
 
 	if !in.Edits {
-		config.Agent = map[string]agentConfig{defaultAgent: {Permission: denials(in)}}
+		denied := map[string]agentConfig{defaultAgent: {Permission: denials(in)}}
+		config.Agent, config.Mode, config.DefaultAgent = denied, denied, defaultAgent
 	}
 
 	if len(in.Skills) > 0 {
@@ -107,14 +113,13 @@ func configOf(in agent.LaunchInput) runConfig {
 }
 
 // denials returns the permission that takes the file edits away from a run that may not edit. It is empty for a run that may.
+// It takes the subagents away too, because a subagent has the permission of its own config. The tool is "task" in OpenCode 1.x and "subagent" in 2.x.
 func denials(in agent.LaunchInput) permission {
-	var denied permission
-
-	if !in.Edits {
-		denied.Edit = deny
+	if in.Edits {
+		return permission{}
 	}
 
-	return denied
+	return permission{Edit: deny, Task: deny, Subagent: deny}
 }
 
 // writeFolders returns the rules that allow the folder of each file of write for the file tools, or nil with no file.
