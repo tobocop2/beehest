@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -545,6 +546,7 @@ const e2eClaude = `#!/bin/sh
 # The fake claude: one line in calls.log for each call. Fields: step round login ruling.
 # A prompt that carries a seen value adds it as a line of seen.log.
 # A prompt that carries a found value adds its first line to found.log, with the step in front.
+# The domain audit holds no item.
 # A review writes the next line of the file verdicts to the output file that its prompt names, with no open finding, and the same line of the file mechanisms (empty when the file has none) as its mechanism.
 # The plan writes the output new_behavior when the file new-behavior exists, with its first line as the answer. The design step writes the first line of the file decision.
 # The implement step also makes one Bash call for each line of the file cmds, when it exists.
@@ -602,6 +604,9 @@ fi
 if [ "$step" = review ]; then
   n=$(grep -c '^review ' calls.log)
   printf '{"verdict":"%s","mechanism":"%s","dependency":"","regressions":"0","open":"","findings":"[]"}\n' "$(sed -n "${n}p" verdicts)" "$(sed -n "${n}p" mechanisms 2>/dev/null)" > "$(field write)"
+fi
+if [ "$step" = domain ]; then
+  printf '{"hold":""}\n' > "$(field write)"
 fi
 if [ "$step" = plan ]; then
   if [ -e new-behavior ]; then
@@ -668,7 +673,7 @@ func (e2eLogins) Reset(context.Context, string, string) (time.Time, bool, error)
 
 func (e2eLogins) Headroom(context.Context) bool { return false }
 
-// e2ePrompts replace the prompts of the example in the work folder. The workflow file is the example itself.
+// e2ePrompts are the stubs that say more than their step. examplePrompts gives the stub of each other prompt.
 var e2ePrompts = map[string]string{
 	"plan":      "step=plan\nwrite={{ .output_file }}\n",
 	"implement": "step=implement\nwrite={{ .output_file }}\n",
@@ -678,6 +683,25 @@ var e2ePrompts = map[string]string{
 	"settle":    "step=settle\nwrite={{ .output_file }}\nruling={{ .ruling }}\n",
 	"design":    "step=design\nwrite={{ .output_file }}\n",
 	"audit":     "step=audit\nseen={{ .seen }}\n",
+}
+
+// examplePrompts gives a stub for each prompt of the example, so a new prompt of the example stops no script.
+func examplePrompts() (map[string]string, error) {
+	files, err := filepath.Glob(filepath.Join("..", "..", "examples", "remediation", "prompts", "*.md"))
+	if err != nil {
+		return nil, err
+	}
+
+	prompts := map[string]string{}
+
+	for _, file := range files {
+		step := strings.TrimSuffix(filepath.Base(file), ".md")
+		prompts[step] = "step=" + step + "\nwrite={{ .output_file }}\n"
+	}
+
+	maps.Copy(prompts, e2ePrompts)
+
+	return prompts, nil
 }
 
 const e2eRunners = `agents(max_concurrent = 2)
@@ -780,7 +804,12 @@ func e2eSetup(env *testscript.Env) error {
 
 	files["flow/workflow.star"] = e2eFile{copied, false}
 
-	for name, text := range e2ePrompts {
+	prompts, err := examplePrompts()
+	if err != nil {
+		return err
+	}
+
+	for name, text := range prompts {
 		files["flow/prompts/"+name+".md"] = e2eFile{text, false}
 	}
 
