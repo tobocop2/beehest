@@ -12,6 +12,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.starlark.net/resolve"
+	"go.starlark.net/starlark"
 	"go.starlark.net/syntax"
 
 	"github.com/tobocop2/beehest/internal/agent"
@@ -253,8 +255,66 @@ func openedTitles(run foreignWriteRun) []string {
 	return titles
 }
 
-// writerCalls are the builtins and the library function that write under the credential of the owner.
-var writerCalls = []string{"item_comment", "pr_comment", "pr_review", "item_create", "pr_open", "hold_item", "pr_thread_resolve", "pr_edit", "issue_edit"}
+// writerBuiltins are the builtins that write to the tracker or the forge under the credential of the owner, and write, which changes a system outside the run.
+// command and gate run a program of the workflow and are not listed: docs/design/trust.md states that a forge write is no command step.
+var writerBuiltins = []string{
+	"item_comment", "item_create", "item_status", "pr_comment", "pr_review", "pr_open", "pr_edit", "pr_thread_resolve", "pr_take", "issue_edit",
+	"push", "push_tag", "merge", "hand_off", "round_sync", "round_land", "round_cut", "integration_pull", "ci_sweep", "write",
+}
+
+// libraryFiles are the files of the library.
+func libraryFiles(t *testing.T) []string {
+	t.Helper()
+
+	files, err := filepath.Glob(filepath.Join("..", "workflow", "lib", "*.star"))
+	require.NoError(t, err)
+	require.NotEmpty(t, files)
+
+	return files
+}
+
+// writerCalls are the writer builtins and each public function of the library that ends in a call of one, directly or through other functions.
+func writerCalls(t *testing.T) []string {
+	t.Helper()
+
+	writers := slices.Clone(writerBuiltins)
+	private := map[string][]string{}
+
+	for grown := true; grown; {
+		grown = false
+
+		for _, path := range libraryFiles(t) {
+			for _, name := range newWriterDefs(t, path, slices.Concat(writers, private[path])) {
+				grown = true
+
+				if strings.HasPrefix(name, "_") {
+					private[path] = append(private[path], name)
+				} else {
+					writers = append(writers, name)
+				}
+			}
+		}
+	}
+
+	return writers
+}
+
+// newWriterDefs are the functions of the file that are not in writers yet and that call one of them.
+func newWriterDefs(t *testing.T, path string, writers []string) []string {
+	t.Helper()
+
+	file := parsedFlow(t, path)
+	aliases := loadedWriters(file, writers)
+	found := []string{}
+
+	for _, stmt := range file.Stmts {
+		if def, isDef := stmt.(*syntax.DefStmt); isDef && !slices.Contains(writers, def.Name.Name) && len(statementSites(def, writers, aliases)) > 0 {
+			found = append(found, def.Name.Name)
+		}
+	}
+
+	return found
+}
 
 // auditedWrite is one call of a writer in the example or in the library, with the reason that it is safe for a foreign item.
 // The site is the function that holds the call, the writer, and the start of the name of the step.
@@ -267,26 +327,70 @@ type auditedWrite struct {
 // agent text, and either adds a scenario to foreignWriteCases or states the reason that the text is the engine's own.
 func auditedWriteSites() []auditedWrite {
 	return []auditedWrite{
+		{"sweep_runs.ci_sweep()", "no text: it cancels and reruns Actions runs"},
+		{"hand_to_owner.hand_off()", "no text: the guards of merge mark the pull request ready"},
 		{"file_parked.item_create(file-)", "scenario: an uncaused red, and the parked findings of the settle step"},
 		{"land.item_comment(stop-)", "no agent text: the reason of the engine for a skipped item"},
+		{"land.item_status(stop-hold-)", "no text: a status of the item"},
 		{"land.item_comment(scope-no-)", "no agent text: the reason of the scope check"},
+		{"land.item_status(scope-hold-)", "no text: a status of the item"},
+		{"land.batch_merge(round-gate-%d)", "no text: the call has land False, so it gates the union and merges nothing"},
+		{"land.batch_merge(round-land-%d)", "no agent text: a merge posts no comment, a red member gets the failed status of the gate only, and the draft of a foreign item has a fixed title and body"},
 		{"land.item_comment(no-)", "no agent text: the reason of the merge check"},
+		{"land.item_status(hold-)", "no text: a status of the item"},
 		{"report_survival.pr_comment(round-survival-%d)", "no agent text: counts and the merge lines of the forge"},
-		{"foreign_followup.item_create(foreign-followup)", "no agent text: a count"},
 		{"review_foreign.pr_review(take-review-post)", "no agent text: the fixed sentence with the count of the findings (TestForeignRoute_AForeignPullRequestGetsOneReviewAtItsHead)"},
+		{"take_over.pr_take(take-notice)", "no agent text: the fixed notice of the engine with its hours"},
+		{"take_over.pr_take(take-claim)", "no agent text: the take of the engine"},
+		{"answer_threads.resolve_answered(threads)", "no text: it resolves the threads that the owner named by id"},
+		{"foreign_followup.item_create(foreign-followup)", "no agent text: a count"},
 		{"record_merge.item_comment(merged-)", "no agent text: the base and the head"},
+		{"record_merge.item_status(closed-)", "no text: a status of the item"},
+		{"sync_check.round_sync()", "no agent text: a fixed title and body with the names of the trunk and the round branch, and a fixed comment on each sync pull request that it replaces"},
+		{"sync_land.round_land(sync-land-%d)", "no text: it merges the sync pull request"},
+		{"sync_trunk.push(push-sync-%d)", "a round item has no author and is never foreign: the agent's merge commit of the trunk into the round branch"},
+		{"round_integration.integration_pull()", "no agent text of a foreign item: the numbers and titles of the pull requests merged into the round branch, and the draft of a foreign item has a fixed title"},
+		{"next_round.round_cut(round-cut)", "no text: it makes a branch and moves the base of pull requests"},
+		{"record_base_reds.write(base-reds)", "no agent text: the reds of the project file, the time and the tip, and a foreign run refuses a write"},
 		{"_hand_row.pr_review(handed-note-%s-%d)", "no agent text: the names of two streams of the project file and the approved head"},
+		{"_hand_row.tag_pull(handed-label-%s-%d)", "no agent text: the labels of two streams of the project file"},
+		{"_lane.handoff_agent(implement)", "no agent text: the hold at the context cap writes a fixed note with the name of the step"},
+		{"_lane.handoff_agent(implement-sweep)", "no agent text: the hold at the context cap writes a fixed note with the name of the step"},
 		{"_lane.hold_item(hold-implement-%d)", "scenario: a hold note of the implement lane"},
+		{"_lane.item_status(hold-domain)", "no text: a status of the item"},
 		{"ask_domain.item_comment(domain-note)", "scenario: a hold note of the domain audit"},
+		{"ask_domain.item_status(domain-open)", "no text: a status of the item"},
+		{"_lane.push(push-implement)", "the commit messages of the agent reach the branch, also for a foreign item: docs/design/trust.md states that the push of the lane is not covered"},
 		{"_lane.pr_open(draft)", "scenario: every foreign run opens the draft"},
+		{"_reviewed.handoff_agent()", "no agent text: the hold at the context cap writes a fixed note with the name of the step"},
+		{"_reviewed.review_fix()", "its writes are the pushes of the fix lane: docs/design/trust.md states that the push of the lane is not covered"},
 		{"_reviewed.hold_item(hold-fix-%d)", "scenario: a hold note of a fix lane"},
 		{"_reviewed.item_comment(parked-)", "scenario: an uncaused red"},
 		{"_reviewed.item_comment(rejected)", "scenario: a rejected review"},
+		{"_reviewed.item_status(hold-rejected)", "no text: a status of the item"},
 		{"_reviewed.item_comment(regression-rise)", "no agent text: counts of the regression rise"},
+		{"_reviewed.item_status(hold-regression-rise)", "no text: a status of the item"},
 		{"_reviewed.item_comment(design)", "scenario: a design decision"},
+		{"_reviewed.item_status(hold-design)", "no text: a status of the item"},
+		{"_reviewed.push(push-settle)", "the commit messages of the settle agent reach the branch, also for a foreign item: docs/design/trust.md states that the push of the lane is not covered"},
 		{"hold_claimed.item_comment(claimed)", "scenario: a foreign item gets a fixed sentence and no agent text (TestExampleClaimComment_AForeignItemGetsAFixedSentenceAndNoTextOfTheAgent)"},
+		{"hold_claimed.item_status(hold-claimed)", "no text: a status of the item"},
 		{"_reviewed.pr_comment(approved)", "scenario: an approval with the plan, and with wontfix findings"},
 		{"_reviewed.pr_review(approved-review)", "scenario: a foreign approval posts the fixed sentence only, and an owner item posts no review"},
+	}
+}
+
+// auditedLibrarySites lists every call of a writer in the files of the library, by the same rule.
+func auditedLibrarySites() []auditedWrite {
+	return []auditedWrite{
+		{"_merge.merge()", "no text of its own: it merges the union or posts the failed status of a red member, and posts no comment"},
+		{"_held.hold_item()", "no agent text: a fixed note with the name of the step and the count of the hand-offs"},
+		{"hold_item.item_comment()", "the note for the owner: the scenarios of the hold notes run it"},
+		{"hold_item.item_status()", "no text: a status of the item"},
+		{"edit_pull.pr_edit()", "the title and the body of the pull request of the item: the forge refuses a pull request of another author, and forbid_text refuses a text with a pattern. The example does not call it"},
+		{"tag_pull.issue_edit()", "labels and a milestone that the repository has already: no text reaches the forge as text, and forbid_text refuses a pattern"},
+		{"_scoped_fix.push(push-fix-%d)", "the commit messages of the fix agent reach the branch: docs/design/trust.md states that the push of the lane is not covered"},
+		{"resolve_answered.pr_thread_resolve()", "no text: it resolves a thread"},
 	}
 }
 
@@ -295,26 +399,36 @@ func auditedWriteSites() []auditedWrite {
 func writeSites(t *testing.T, path string) []string {
 	t.Helper()
 
-	text, err := os.ReadFile(filepath.Clean(path))
-	require.NoError(t, err)
-
-	parsed, err := model.StarlarkFileOptions().Parse(path, text, 0)
-	require.NoError(t, err)
-
+	parsed := parsedFlow(t, path)
+	writers := writerCalls(t)
 	sites := []string{}
-	aliases := loadedWriters(parsed)
+	aliases := loadedWriters(parsed, writers)
 
 	for _, stmt := range parsed.Stmts {
 		if _, isLoad := stmt.(*syntax.LoadStmt); !isLoad {
-			sites = append(sites, statementSites(stmt, aliases)...)
+			sites = append(sites, statementSites(stmt, writers, aliases)...)
 		}
 	}
 
 	return sites
 }
 
+// parsedFlow is the syntax of a Starlark file, with each name resolved to its binding.
+func parsedFlow(t *testing.T, path string) *syntax.File {
+	t.Helper()
+
+	text, err := os.ReadFile(filepath.Clean(path))
+	require.NoError(t, err)
+
+	parsed, err := model.StarlarkFileOptions().Parse(path, text, 0)
+	require.NoError(t, err)
+	require.NoError(t, resolve.File(parsed, func(string) bool { return true }, starlark.Universe.Has))
+
+	return parsed
+}
+
 // loadedWriters maps each local name that a top-level load binds to a writer onto the name of that writer in its module. A load of a name that is no writer binds nothing here.
-func loadedWriters(file *syntax.File) map[string]string {
+func loadedWriters(file *syntax.File, writers []string) map[string]string {
 	aliases := map[string]string{}
 
 	for _, stmt := range file.Stmts {
@@ -324,7 +438,7 @@ func loadedWriters(file *syntax.File) map[string]string {
 		}
 
 		for i, from := range load.From {
-			if slices.Contains(writerCalls, from.Name) {
+			if slices.Contains(writers, from.Name) {
 				aliases[load.To[i].Name] = from.Name
 			}
 		}
@@ -334,16 +448,21 @@ func loadedWriters(file *syntax.File) map[string]string {
 }
 
 // writerNamed is the writer that a name stands for in the file: a load alias of a writer, or the name of a writer.
-func writerNamed(name string, aliases map[string]string) (string, bool) {
+func writerNamed(ident *syntax.Ident, stmt syntax.Stmt, writers []string, aliases map[string]string) (string, bool) {
+	if isOwnName(ident, stmt) {
+		return "", false
+	}
+
+	name := ident.Name
 	if writer, isAlias := aliases[name]; isAlias {
 		return writer, true
 	}
 
-	return name, slices.Contains(writerCalls, name)
+	return name, slices.Contains(writers, name)
 }
 
 // statementSites lists the writers of one top-level statement, with the load aliases of the file counted as their writers. The name of a function is no use of its own writer, so the def of hold_item lists nothing for its name.
-func statementSites(stmt syntax.Stmt, aliases map[string]string) []string {
+func statementSites(stmt syntax.Stmt, writers []string, aliases map[string]string) []string {
 	owner, skip := "top level", (*syntax.Ident)(nil)
 	if def, isDef := stmt.(*syntax.DefStmt); isDef {
 		owner, skip = def.Name.Name, def.Name
@@ -359,7 +478,7 @@ func statementSites(stmt syntax.Stmt, aliases map[string]string) []string {
 		}
 
 		if fn, isName := call.Fn.(*syntax.Ident); isName {
-			if writer, isWriter := writerNamed(fn.Name, aliases); isWriter {
+			if writer, isWriter := writerNamed(fn, stmt, writers, aliases); isWriter {
 				called[fn] = true
 				sites = append(sites, owner+"."+writer+"("+stepNameOf(call)+")")
 			}
@@ -370,7 +489,7 @@ func statementSites(stmt syntax.Stmt, aliases map[string]string) []string {
 
 	syntax.Walk(stmt, func(node syntax.Node) bool {
 		if name, isName := node.(*syntax.Ident); isName && name != skip && !called[name] {
-			if writer, isWriter := writerNamed(name.Name, aliases); isWriter {
+			if writer, isWriter := writerNamed(name, stmt, writers, aliases); isWriter {
 				sites = append(sites, owner+".alias "+writer)
 			}
 		}
@@ -379,6 +498,23 @@ func statementSites(stmt syntax.Stmt, aliases map[string]string) []string {
 	})
 
 	return sites
+}
+
+// isOwnName reports a name that cannot stand for a writer: the key of a keyword argument or the name of a field, which has no binding, and a variable that the statement binds itself.
+// A name that a load binds is bound outside the statement, so it still counts.
+func isOwnName(name *syntax.Ident, stmt syntax.Stmt) bool {
+	binding, bound := name.Binding.(*resolve.Binding)
+	if !bound {
+		return true
+	}
+
+	if binding.Scope != resolve.Local && binding.Scope != resolve.Cell && binding.Scope != resolve.Free {
+		return false
+	}
+
+	start, end := stmt.Span()
+
+	return binding.First.NamePos.Line >= start.Line && binding.First.NamePos.Line <= end.Line
 }
 
 // stepNameOf is the literal start of the argument name of a call: `"stop-" + id` gives `stop-`, and a name with no literal start gives the empty text.
@@ -416,26 +552,15 @@ func TestExampleForeign_EveryWriteCallOfTheExampleIsOneThatWasAudited(t *testing
 	_, example := exampleRig(t, func(int) string { return "approve" })
 
 	want := []string{}
-	for _, audited := range auditedWriteSites() {
+	for _, audited := range slices.Concat(auditedWriteSites(), auditedLibrarySites()) {
 		assert.NotEmpty(t, audited.why, "%s needs the reason that it is safe", audited.site)
 		want = append(want, audited.site)
 	}
 
-	// The library function hold_item writes the note for the owner. Its one comment is the one that the scenarios of the hold notes run.
-	want = append(want, "hold_item.item_comment()")
-
-	// The library function resolve_answered resolves a thread. The call writes no text, so nothing of an agent or of a foreign account reaches the forge.
-	want = append(want, "resolve_answered.pr_thread_resolve()")
-
-	// The library function edit_pull edits the title and the body of the pull request of the item. The forge refuses a pull request of another author, and forbid_text refuses a text with a pattern.
-	want = append(want, "edit_pull.pr_edit()")
-
-	// The library function tag_pull writes labels and a milestone of an issue or a pull request. Both are names that the repository has already, and no text of an agent or of a foreign account reaches the forge as text, because forbid_text refuses a pattern.
-	want = append(want, "tag_pull.issue_edit()")
-
-	got := append(writeSites(t, example), writeSites(t, filepath.Join("..", "workflow", "lib", "hold.star"))...)
-	got = append(got, writeSites(t, filepath.Join("..", "workflow", "lib", "pull.star"))...)
-	got = append(got, writeSites(t, filepath.Join("..", "workflow", "lib", "threads.star"))...)
+	got := writeSites(t, example)
+	for _, path := range libraryFiles(t) {
+		got = append(got, writeSites(t, path)...)
+	}
 
 	assert.ElementsMatch(t, want, got, "a call of a writer that is not in auditedWriteSites has not been judged for a foreign item, and a writer that the file names with no call hides its calls")
 }
@@ -457,7 +582,7 @@ var loadAliasForms = map[string]string{
 func TestExampleForeign_ACallThroughALoadAliasListsTheSitesOfTheDirectCall(t *testing.T) {
 	t.Parallel()
 
-	for _, writer := range writerCalls {
+	for _, writer := range writerCalls(t) {
 		for formName, form := range loadAliasForms {
 			t.Run(writer+"/"+formName, func(t *testing.T) {
 				t.Parallel()
@@ -487,6 +612,14 @@ func TestExampleForeign_ALoadAliasInAListIsListedAsAnAliasOfTheWriter(t *testing
 	file := writeFlow(t, "load(\"@beehest//w.star\", hold = \"hold_item\")\ndef main(item):\n    for w in [hold]:\n        w(name = \"x\", id = item.id, text = \"t\")\n")
 
 	assert.Equal(t, []string{"main.alias hold_item"}, writeSites(t, file))
+}
+
+func TestExampleForeign_AVariableAKeywordAndAFieldSpelledAsAWriterListNothing(t *testing.T) {
+	t.Parallel()
+
+	file := writeFlow(t, "def main(item, push):\n    merge = push\n    struct(write = merge)\n    item.hand_off(merge)\n")
+
+	assert.Empty(t, writeSites(t, file), "none of the names is the builtin")
 }
 
 func TestExampleForeign_ALoadAliasCallAddedToTheExampleAddsOneSite(t *testing.T) {
@@ -523,7 +656,7 @@ func TestExampleForeign_ALoadAliasSpelledAsAnotherWriterIsListedAsTheWriterItBin
 func TestExampleForeign_OneLoadThatBindsSeveralNamesListsTheCallOfEachWriter(t *testing.T) {
 	t.Parallel()
 
-	file := writeFlow(t, "load(\"@beehest//w.star\", other = \"batch_merge\", second = \"hold_item\", third = \"pr_open\")\ndef main(item):\n    other(name = \"o\")\n    second(name = \"s\", id = item.id, text = \"t\")\n    third(name = \"t\", id = item.id, text = \"t\")\n")
+	file := writeFlow(t, "load(\"@beehest//w.star\", other = \"claim_stop\", second = \"hold_item\", third = \"pr_open\")\ndef main(item):\n    other(name = \"o\")\n    second(name = \"s\", id = item.id, text = \"t\")\n    third(name = \"t\", id = item.id, text = \"t\")\n")
 
 	assert.ElementsMatch(t, []string{"main.hold_item(s)", "main.pr_open(t)"}, writeSites(t, file), "each name of the load maps to its own writer, and a non-writer in the first place binds nothing")
 }
@@ -539,7 +672,7 @@ func TestExampleForeign_ALoadAliasThatNoCodeUsesListsNothing(t *testing.T) {
 func TestExampleForeign_ALoadAliasOfANameThatIsNoWriterListsNothing(t *testing.T) {
 	t.Parallel()
 
-	file := writeFlow(t, "load(\"@beehest//w.star\", other = \"batch_merge\")\ndef main(item):\n    other(name = \"x\")\n")
+	file := writeFlow(t, "load(\"@beehest//w.star\", other = \"claim_stop\")\ndef main(item):\n    other(name = \"x\")\n")
 
 	assert.Empty(t, writeSites(t, file))
 }
