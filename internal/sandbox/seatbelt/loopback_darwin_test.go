@@ -4,6 +4,8 @@ package seatbelt
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -11,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -23,11 +26,58 @@ import (
 // TestMain lets the test binary act as the network probe of the loopback test.
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == contract.ProbeArg {
-		contract.Probe(os.Args[2:], os.Stdout, contract.NoMoreVerbs)
+		contract.Probe(os.Args[2:], os.Stdout, shareVerb)
 		os.Exit(0)
 	}
 
 	os.Exit(m.Run())
+}
+
+// reusePort lets a socket bind a port that another socket with the same option holds.
+func reusePort(fd uintptr) error {
+	return syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_REUSEPORT, 1)
+}
+
+// shareVerb answers the probe verb "share": it listens on a port that the test holds, and connects to the listener.
+func shareVerb(verb, address string) string {
+	if verb != "share" {
+		return contract.NoMoreVerbs(verb, address)
+	}
+
+	config := net.ListenConfig{Control: func(_, _ string, raw syscall.RawConn) error {
+		var option error
+
+		err := raw.Control(func(fd uintptr) { option = reusePort(fd) })
+
+		return errors.Join(err, option)
+	}}
+
+	ln, err := config.Listen(context.Background(), "tcp", address)
+	if err != nil {
+		return contract.Verdict(err)
+	}
+
+	return contract.Verdict(errors.Join(contract.Dial(ln.Addr().String()), ln.Close()))
+}
+
+// heldPort binds a socket with no listener to a free port of 127.0.0.1, holds it until the test ends and returns the port. Only a socket that shares it
+// can bind it, so no other process takes it before the command does.
+func heldPort(t *testing.T) int {
+	t.Helper()
+
+	fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM, 0)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = syscall.Close(fd) })
+	require.NoError(t, reusePort(uintptr(fd)))
+	require.NoError(t, syscall.Bind(fd, &syscall.SockaddrInet4{Addr: [4]byte{127, 0, 0, 1}}))
+
+	name, err := syscall.Getsockname(fd)
+	require.NoError(t, err)
+
+	bound, ok := name.(*syscall.SockaddrInet4)
+	require.True(t, ok, "an IPv4 socket has an IPv4 name")
+
+	return bound.Port
 }
 
 // remoteHost is an address on the public internet that takes connections on port 443, and remotePort is that port.
@@ -79,8 +129,12 @@ func TestEnforcer_APlanWithLoopbackPortsLetsTheCommandListenOnThatPortAndNoOther
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = other.Close() })
 
-	port := contract.FreePort(t)
-	steps := []string{"serve:127.0.0.1:" + strconv.Itoa(port), "bind:127.0.0.1:0", "bind:0.0.0.0:0", "dial:" + other.Addr().String(), "dial:192.0.2.1:80"}
+	port := heldPort(t)
+	address := "127.0.0.1:" + strconv.Itoa(port)
+	_, taken := (&net.ListenConfig{}).Listen(t.Context(), "tcp", address)
+	require.Error(t, taken, "the test holds the port, so no other process takes it before the command does")
+
+	steps := []string{"share:" + address, "bind:127.0.0.1:0", "bind:0.0.0.0:0", "dial:" + other.Addr().String(), "dial:192.0.2.1:80"}
 	plan := sandbox.Plan{Read: append(sandbox.SystemRead(), filepath.Dir(self)), Write: sandbox.SystemWrite(), Listen: port}
 
 	var out, errOut bytes.Buffer
