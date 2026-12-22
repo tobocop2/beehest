@@ -61,6 +61,20 @@ func TestExampleLanded_ALandingThatFailsAfterItsMergesStillRefreshesTheIntegrati
 	}
 }
 
+func TestExampleLanded_ALandingWritesTheIntegrationBodyOnce(t *testing.T) {
+	t.Parallel()
+
+	rig := newRoundRig(t, "1")
+
+	_, err := rig.run(t)
+
+	require.NoError(t, err)
+	require.Equal(t, []string{"1"}, rig.merger.landed())
+
+	writes := slices.DeleteFunc(stepNames(t, rig.last), func(name string) bool { return !strings.HasPrefix(name, refreshAfterLanding) })
+	assert.Len(t, writes, 1, "the round keeps the result of the write that the landing made")
+}
+
 func TestExampleLanded_AFailedWriteOfTheBodyDoesNotHideTheFindingOfTheLanding(t *testing.T) {
 	t.Parallel()
 
