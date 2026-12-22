@@ -76,7 +76,8 @@ func (w *writers) loadWriters(ctx context.Context, cfg config.Config, opts flow.
 	return nil
 }
 
-// forgeNeeds lists the abilities that the project needs from its forge: commit statuses for a project with a writer, and security alerts when the project sets the key.
+// forgeNeeds lists the abilities that the project needs from its forge: commit statuses for a project with a writer, security alerts when the project sets the key,
+// and workflow runs when the project sets the var ci_once.
 func forgeNeeds(project config.Project) []forge.Ability {
 	var needs []forge.Ability
 
@@ -86,6 +87,10 @@ func forgeNeeds(project config.Project) []forge.Ability {
 
 	if project.SecurityAlerts {
 		needs = append(needs, forge.AbilityAlerts)
+	}
+
+	if project.CIOnce() {
+		needs = append(needs, forge.AbilityRuns)
 	}
 
 	return needs

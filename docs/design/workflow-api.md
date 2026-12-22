@@ -90,6 +90,12 @@ The Change column says how the pair differs from the contract that the five piec
 | `cancel` | `-` | #593: new, cancels one run that spawn returned, with its children | 2: `examples/planner/workflow.star`, `examples/supervisor/workflow.star` |
 | `cancel` | `name` | #593: new | 2: `examples/planner/workflow.star`, `examples/supervisor/workflow.star` |
 | `cancel` | `run` | #593: new | 2: `examples/planner/workflow.star`, `examples/supervisor/workflow.star` |
+| `ci_sweep` | `-` | #1712: new, cancels the Actions runs of a lane branch and runs Actions once on the integration branch, for a project that sets `vars.ci_once` | 1: `examples/remediation/workflow.star` |
+| `ci_sweep` | `branch` | #1712: new | 1: `examples/remediation/workflow.star` |
+| `ci_sweep` | `gate_green` | #1712: new | 1: `examples/remediation/workflow.star` |
+| `ci_sweep` | `kind` | #1712: new | 1: `examples/remediation/workflow.star` |
+| `ci_sweep` | `name` | #1712: new | 1: `examples/remediation/workflow.star` |
+| `ci_sweep` | `tip` | #1712: new | 1: `examples/remediation/workflow.star` |
 | `closing_references` | `-` | #586: new, reads the issues that the pull request of the item closes | 1: `internal/workflow/lib/review_fix.star` |
 | `closing_references` | `text` | #586: new | 1: `internal/workflow/lib/review_fix.star` |
 | `command` | `-` | unchanged | 22: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 20 more |

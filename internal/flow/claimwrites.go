@@ -3,6 +3,7 @@ package flow
 import (
 	"context"
 
+	"github.com/tobocop2/beehest/internal/ciruns"
 	trackerstore "github.com/tobocop2/beehest/internal/store"
 )
 
@@ -169,4 +170,23 @@ func (w runWrites) Run(ctx context.Context, request CommandRequest) (out Command
 	})
 
 	return out, err
+}
+
+// SweepRuns cancels and reruns the Actions runs of a branch of the project, as a run that holds a trusted claim.
+func (w runWrites) SweepRuns(ctx context.Context, project string, req ciruns.Request) (done ciruns.Result, err error) {
+	err = claimedCall(ctx, w.trusted, func(c context.Context) error {
+		runs, err := w.e.deps.Forge.Runs(c, project)
+		if err != nil {
+			return err
+		}
+
+		done, err = ciruns.Sweep(c, runs, req)
+		if err != nil && c.Err() == nil { // a sweep that the forge failed is told in the result, and a lost claim or a canceled run still ends the step
+			done.Failure, err = err.Error(), nil
+		}
+
+		return err
+	})
+
+	return done, err
 }

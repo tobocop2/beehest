@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/tobocop2/beehest/internal/ciruns"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/review"
 )
@@ -97,10 +98,6 @@ type OpenResult struct {
 
 // forge reads and writes the pull request of an item. A failed read is an error, never an empty standing.
 type forge interface {
-	Pull(ctx context.Context, project, item string) (review.Standing, error)
-	// ClosingIssues reads the issues that merging the pull request of the item closes, as the forge lists them: "#N" for an issue of the repository of the pull request,
-	// "owner/repo#N" for an issue of another repository. Found is false when the item has no pull request yet. A project with no forge is an error that matches forge.ErrNoForge.
-	ClosingIssues(ctx context.Context, project, item string) (issues []model.IssueRef, found bool, err error)
 	// Comment adds a comment to the pull request pr of the project, or to the pull request of the item when pr is 0, and returns its number. The same key on the same pull request adds one comment.
 	// An item with no pull request is an error when pr is 0. So is a project with no forge.
 	Comment(ctx context.Context, project, item string, pr int, key, text string) (number int, err error)
@@ -110,12 +107,28 @@ type forge interface {
 	// Open finds the open pull request on the branch of the item, or opens a draft one, and makes its body and stack right. The same call again opens no second pull request.
 	// A project with no forge, and a forge that cannot open pull requests, are errors.
 	Open(ctx context.Context, project, item string, req OpenRequest) (OpenResult, error)
-	// History lists the pull requests of the item in every state, each closed or merged one with its closing comment. A project with no forge has none.
-	History(ctx context.Context, project, item string) ([]model.PriorPull, error)
+	pullReads
 	conversation
 	reviewThreads
 	pullEdits
 	pushes
+	actionRuns
+}
+
+// pullReads reads the standing, the closing issues and the history of the pull requests of an item.
+type pullReads interface {
+	Pull(ctx context.Context, project, item string) (review.Standing, error)
+	// ClosingIssues reads the issues that merging the pull request of the item closes, as the forge lists them: "#N" for an issue of the repository of the pull request,
+	// "owner/repo#N" for an issue of another repository. Found is false when the item has no pull request yet. A project with no forge is an error that matches forge.ErrNoForge.
+	ClosingIssues(ctx context.Context, project, item string) (issues []model.IssueRef, found bool, err error)
+	// History lists the pull requests of the item in every state, each closed or merged one with its closing comment. A project with no forge has none.
+	History(ctx context.Context, project, item string) ([]model.PriorPull, error)
+}
+
+// actionRuns reaches the Actions runs of a project, for the ci_sweep step.
+type actionRuns interface {
+	// Runs returns the reads and the writes of the Actions runs of the repository of the project. A project with no forge, and a forge with no workflow runs ability, are errors.
+	Runs(ctx context.Context, project string) (ciruns.Runs, error)
 }
 
 // pushes pushes a head of the clone of a project to a branch or to a tag of the remote that the engine read.

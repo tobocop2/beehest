@@ -519,6 +519,7 @@ func pushSignatures() map[string][]Param {
 	return map[string][]Param{
 		pushName:    {filled("branch"), filled("head"), opt("expect", KindText), label},
 		pushTagName: {filled("tag"), fullCommit("head"), label},
+		ciSweepName: {filled("branch"), {Name: "kind", Kind: KindText, Required: true, Values: CISweepKinds()}, opt("tip", KindText), opt("gate_green", KindBool), label},
 	}
 }
 
