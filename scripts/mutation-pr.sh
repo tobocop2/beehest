@@ -224,11 +224,12 @@ fi
 # The changed lines of each file, one "path start count" line for each hunk. gremlins v0.8.0 marks each added line of its
 # own diff by itself, so a line between two edits is not changed. With zero lines of context, each hunk holds only
 # changed lines, and its header "+start,count" is the range. The option --inter-hunk-context=0 keeps a diff.interHunkContext
-# setting from fusing close hunks with the unchanged lines between them. A pure deletion has count 0 and adds no line. Each header
+# setting from fusing close hunks with the unchanged lines between them. The option --find-renames finds renames
+# when diff.renames is off. A pure deletion has count 0 and adds no line. Each header
 # gives the number of old and new lines that follow it, so the loop reads those lines as the hunk and never as a header.
 # A "\ No newline" line is not counted in a header. Like the diff of gremlins, this diff finds renames and covers
 # every file. The fixed prefixes keep the "+++ b/" line when diff.noprefix or diff.mnemonicPrefix is set.
-diff=$(git diff -U0 --inter-hunk-context=0 --merge-base "$base" --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/) || { echo "mutation-pr: git diff against $base failed"; exit 1; }
+diff=$(git diff -U0 --inter-hunk-context=0 --find-renames --merge-base "$base" --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/) || { echo "mutation-pr: git diff against $base failed"; exit 1; }
 ranges=$(printf '%s\n' "$diff" | {
 	file=
 	oldleft=0

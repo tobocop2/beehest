@@ -167,6 +167,12 @@ exec /bin/sh repo/scripts/mutation-pr.sh main
 stdout '^mutation-pr: applied=1 killed=1 lived=0 timed_out=0$'
 ! stdout 'does not match'
 exec git -C repo config --unset diff.noprefix
+# diff.renames=false reads a renamed file as a whole new file. The script still finds the rename, as gremlins does.
+exec git -C repo config diff.renames false
+exec /bin/sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: applied=1 killed=1 lived=0 timed_out=0$'
+! stdout 'does not match'
+exec git -C repo config --unset diff.renames
 
 # With diff.noprefix, gremlins reads a file in a subfolder without its first folder, and skips its mutants. So the script
 # gives the git of gremlins a config that keeps the prefixes, after the config that the environment already holds.
