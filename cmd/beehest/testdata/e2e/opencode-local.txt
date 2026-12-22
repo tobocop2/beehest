@@ -49,7 +49,7 @@ grep -count=1 '^review ' calls.log
 ! grep '^ ' calls.log
 
 # Every step got the model of the example, and the config_dir of the runner as XDG_DATA_HOME, and not the ambient folder.
-grep -count=3 ' model=lilbee/Gpt-Oss-20B xdg=' calls.log
+grep -count=3 ' model=lilbee/ollama/qwen3-coder:30b xdg=' calls.log
 grep -count=3 ' xdg='$WORK'/home/\.local/share block=' calls.log
 ! grep 'ambient' calls.log
 
@@ -57,7 +57,7 @@ grep -count=3 ' xdg='$WORK'/home/\.local/share block=' calls.log
 grep -count=3 ' block=found$' calls.log
 
 # OpenCode got the prompt on stdin and the arguments of the adapter. The model is the last argument.
-grep -count=3 ' args=run --format json --model lilbee/Gpt-Oss-20B model=lilbee/Gpt-Oss-20B ' calls.log
+grep -count=3 ' args=run --format json --model lilbee/ollama/qwen3-coder:30b model=lilbee/ollama/qwen3-coder:30b ' calls.log
 
 # The branch of the item holds the commit that the implement step made, and the engine then opened a draft pull request.
 # The base main is the BASE default of the example workflow, which equals the base_branch of its project file.
