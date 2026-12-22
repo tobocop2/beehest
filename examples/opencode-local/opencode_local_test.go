@@ -95,20 +95,21 @@ func TestPrompts_AStepThatEditsLeavesTheCommitToBeehest(t *testing.T) {
 	}
 }
 
-func TestGuide_PullsTheModelOfTheWorkflowAndGivesItsProviderBlock(t *testing.T) {
+func TestGuide_PullsTheModelWithLilbeeAndGivesItsProviderBlock(t *testing.T) {
 	t.Parallel()
 
 	guide, err := os.ReadFile("README.md")
 	require.NoError(t, err)
 
-	pulled := regexp.MustCompile("ollama pull ([^` ]+)").FindSubmatch(guide)
-	require.NotNil(t, pulled, "the guide holds a pull command")
-	id := "ollama/" + string(pulled[1])
+	pulled := regexp.MustCompile("lilbee model pull ([^` \n]+)").FindSubmatch(guide)
+	require.NotNil(t, pulled, "the guide holds a pull command of lilbee")
+	id := string(pulled[1])
 
 	require.Contains(t, string(guide), "Model: "+id+"\n")
-	require.Contains(t, string(guide), "LILBEE_CHAT_MODEL="+id+" lilbee serve --port", "the server answers only for the configured chat model")
+	require.Contains(t, string(guide), "LILBEE_CHAT_MODEL="+id+" ", "the server answers only for the configured chat model")
+	require.Contains(t, string(guide), "LILBEE_NUM_CTX=65536 ", "the measured context size")
 	require.Contains(t, string(guide), `"models": {"`+id+`": {`, "lilbee agent-config prints another id for this model, so the guide gives the block")
-	require.Contains(t, string(guide), `"limit": {"context": 32768, "output": 8192}`, "Ollama serves 32768 tokens, and OpenCode must compact before that")
+	require.Contains(t, string(guide), `"limit": {"context": 65536, "output": 8192}`, "OpenCode must compact before the context of the engine is full")
 }
 
 func TestGuide_NamesTheModelOfTheWorkflow(t *testing.T) {
