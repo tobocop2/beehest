@@ -22,11 +22,20 @@ func (editAdapter) Profile() agent.Profile {
 	return agent.Profile{
 		Binary: "claude", Args: []string{"-p"}, ConfigVars: []string{"CLAUDE_CONFIG_DIR"},
 		NoEditArgs: []string{"--tools", "read,bash"},
-		NoEditEnv:  map[string]string{"AGENT_PERMISSION": `{"edit":"deny"}`},
 	}
 }
 
-func TestRunner_AStepWithNoEditsStartsWithTheNoEditArgumentsAndVariables(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+// Plain adds the variable of a run that may not edit to the launch of the adapter under it.
+func (a editAdapter) Plain(in agent.LaunchInput) agent.Launch {
+	launch := a.Adapter.Plain(in)
+	if !in.Edits {
+		launch.Env = map[string]string{"AGENT_PERMISSION": `{"edit":"deny"}`}
+	}
+
+	return launch
+}
+
+func TestRunner_AStepWithNoEditsStartsWithTheNoEditArgumentsAndLaunch(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
 	f := newFixture(t, "claude", claude.Name, "")
 	f.spec.Adapter = editAdapter{claude.New(nil)}
 	f.spec.NoEdits = true
@@ -34,11 +43,11 @@ func TestRunner_AStepWithNoEditsStartsWithTheNoEditArgumentsAndVariables(t *test
 	got := agent.Runner{}.Run(context.Background(), f.spec)
 
 	assert.Equal(t, agent.OutcomeExited, got.Outcome)
-	assert.Equal(t, `-p --tools read,bash --setting-sources  --settings {"attribution":{"commit":"","pr":"","sessionUrl":false}}`, record(t, f.records, "args"))
+	assert.Equal(t, `-p --tools read,bash --setting-sources  --disallowedTools Agent Task Workflow --settings {"attribution":{"commit":"","pr":"","sessionUrl":false}}`, record(t, f.records, "args"))
 	assert.Contains(t, record(t, f.records, "env"), `AGENT_PERMISSION={"edit":"deny"}`)
 }
 
-func TestRunner_AStepThatMayEditStartsWithNoNoEditArgumentsAndNoNoEditVariables(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+func TestRunner_AStepThatMayEditStartsWithNoNoEditArgumentsAndTheLaunchOfAnEdit(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
 	f := newFixture(t, "claude", claude.Name, "")
 	f.spec.Adapter = editAdapter{claude.New(nil)}
 
@@ -47,20 +56,6 @@ func TestRunner_AStepThatMayEditStartsWithNoNoEditArgumentsAndNoNoEditVariables(
 	assert.Equal(t, agent.OutcomeExited, got.Outcome)
 	assert.Equal(t, "-p"+attributionArgs, record(t, f.records, "args"))
 	assert.NotContains(t, record(t, f.records, "env"), "AGENT_PERMISSION")
-}
-
-func TestRunner_ALaunchCannotUndoTheNoEditVariables(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
-	launch := func(string) agent.Launch {
-		return agent.Launch{Env: map[string]string{"AGENT_PERMISSION": `{"edit":"allow"}`}}
-	}
-	f := newFixture(t, "claude", claude.Name, "")
-	f.spec.Adapter = launchAdapter{Adapter: editAdapter{claude.New(nil)}, launch: launch}
-	f.spec.NoEdits = true
-
-	agent.Runner{}.Run(context.Background(), f.spec)
-
-	assert.Contains(t, record(t, f.records, "env"), `AGENT_PERMISSION={"edit":"deny"}`)
-	assert.NotContains(t, record(t, f.records, "env"), `"edit":"allow"`)
 }
 
 // streamAdapter is a CLI with no cost flag that reports "spent <n>" dollars on a line, and shell calls on lines "tool <n>".

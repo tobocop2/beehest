@@ -57,7 +57,7 @@ func TestRunner_ASandboxedRunGetsTheSandboxArgumentsInOneSettingsObject(t *testi
 	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
 
 	args := record(t, f.records, "args")
-	assert.Contains(t, args, "--setting-sources  --strict-mcp-config --disallowedTools WebFetch WebSearch --settings {")
+	assert.Contains(t, args, "--setting-sources  --strict-mcp-config --disallowedTools WebFetch WebSearch Agent Task Workflow --settings {")
 	assert.Contains(t, args, `"allowedDomains":["api.example.org"]`)
 	assert.Equal(t, 1, countWord(args, "--settings"))
 }
@@ -125,7 +125,7 @@ func TestRunner_ARunWithNoSandboxGetsNoSandboxArguments(t *testing.T) { //nolint
 	got := agent.Runner{}.Run(context.Background(), f.spec)
 
 	require.Equal(t, agent.OutcomeExited, got.Outcome)
-	assert.Contains(t, record(t, f.records, "args"), "--setting-sources  --settings", "the settings of the runner load no skill")
+	assert.Contains(t, record(t, f.records, "args"), "--setting-sources  --disallowedTools Agent Task Workflow --settings", "the settings of the runner load no skill")
 	assert.NotContains(t, record(t, f.records, "args"), "--strict-mcp-config")
 }
 
@@ -139,7 +139,7 @@ func TestRunner_ARunWithNoSandboxLoadsTheSkillsOfItsSpec(t *testing.T) { //nolin
 
 	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
 	assert.Contains(t, record(t, f.records, "args"), "--plugin-dir ")
-	assert.Contains(t, record(t, f.records, "args"), "--setting-sources  --add-dir", "the run has no sandbox, and the runner's own skills stay unloaded")
+	assert.Contains(t, record(t, f.records, "args"), "--setting-sources  --disallowedTools Agent Task Workflow --add-dir", "the run has no sandbox, and the runner's own skills stay unloaded")
 }
 
 func TestRunner_ASandboxedRunLoadsTheSkillsOfItsSpec(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process

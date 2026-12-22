@@ -388,7 +388,7 @@ func (p projectCheck) run(stderr io.Writer, env map[string]string, file string) 
 
 	found := checkedProject{Project: project.Project, skills: p.skillCheck(runners)}
 
-	calls := p.refusedCalls(project, file)
+	calls := append(p.refusedCalls(project, file), refusedSubagents(p.checker, p.registry, runners, file)...)
 	if len(calls) == 0 {
 		return found, nil
 	}
@@ -405,6 +405,15 @@ func refusedParentReads(checker workflow.Checker, registry config.Adapters, proj
 	}
 
 	return checker.CheckParentReads(file, project.Name, string(project.Tracker), registry.TrackersWithParents())
+}
+
+// refusedSubagents lists the agent calls that let a subagent edit files in a step with edits = False, on the runners of the config.
+func refusedSubagents(checker workflow.Checker, registry config.Adapters, runners []model.Runner, file string) []workflow.Diagnostic {
+	return checker.CheckSubagentEdits(file, func(name string) bool {
+		return slices.ContainsFunc(runners, func(runner model.Runner) bool {
+			return runner.Name == name && registry.Agents[runner.Agent].SubagentsEdit
+		})
+	})
 }
 
 // refusedCalls lists the calls that the named project cannot make: the git builtins of a project with no repository, a step with sandbox = None in a project with the sandbox on,

@@ -38,18 +38,19 @@ func settingsOf(t *testing.T, args []string) ([]string, map[string]any) {
 func TestSandbox_IsolatesTheSettingSourcesAndTheMCPServersAndRemovesTheWebTools(t *testing.T) {
 	t.Parallel()
 
-	flags, _ := settingsOf(t, claude.New(nil).Sandbox(plan(), "/run", nil, nil).Args)
+	flags, _ := settingsOf(t, claude.New(nil).Sandbox(plan(), agent.LaunchInput{RunDir: "/run"}).Args)
 
-	assert.Equal(t, []string{"--setting-sources", "", "--strict-mcp-config", "--disallowedTools", "WebFetch", "WebSearch"}, flags)
+	assert.Equal(t, []string{"--setting-sources", "", "--strict-mcp-config", "--disallowedTools", "WebFetch", "WebSearch", "Agent", "Task", "Workflow"}, flags)
 }
 
 func TestSandbox_AsksTheCLIToScrubCredentialsFromTheEnvironmentOfItsSubprocesses(t *testing.T) {
 	t.Parallel()
 
-	launch := claude.New(nil).Sandbox(plan(), "/run", nil, nil)
+	launch := claude.New(nil).Sandbox(plan(), agent.LaunchInput{RunDir: "/run"})
 
 	assert.Equal(t, map[string]string{
 		"CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1", "CLAUDE_ENV_FILE": "/run/sandbox-env.sh", "CLAUDE_CODE_TMPDIR": "/tmp/bh-1",
+		"CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1",
 	}, launch.Env, "the CLI keeps its temporary files, and the TMPDIR of the shell, in the temporary folder of the run")
 }
 
@@ -60,7 +61,7 @@ func TestSandbox_TheShellReadsTheGitVariablesOfTheEngineFromAnEnvFile(t *testing
 	p.Identity = agent.GitIdentity{Name: "Ann O'Brien $HOME", Email: "ann@example.com"}
 	runDir := t.TempDir()
 
-	launch := claude.New(nil).Sandbox(p, runDir, nil, nil)
+	launch := claude.New(nil).Sandbox(p, agent.LaunchInput{RunDir: runDir})
 
 	envFile := filepath.Join(runDir, "sandbox-env.sh")
 	require.Equal(t, envFile, launch.Env["CLAUDE_ENV_FILE"], "the CLI sources the file in its shell")
@@ -89,7 +90,7 @@ func TestSandbox_TheEnvFileExportsTheSixGitVariablesAndTheHomeFolderAndNothingEl
 	p := plan()
 	p.Identity = agent.GitIdentity{Name: "Ann", Email: "ann@example.com"}
 
-	launch := claude.New(nil).Sandbox(p, "/run", nil, nil)
+	launch := claude.New(nil).Sandbox(p, agent.LaunchInput{RunDir: "/run"})
 
 	assert.Equal(t, map[string]string{"sandbox-env.sh": "export GIT_AUTHOR_EMAIL=ann@example.com\n" +
 		"export GIT_AUTHOR_NAME=Ann\n" +
@@ -111,7 +112,7 @@ func shellHome(t *testing.T, runDir, tmp string) string {
 	t.Helper()
 
 	envFile := filepath.Join(runDir, "sandbox-env.sh")
-	launch := claude.New(nil).Sandbox(plan(), runDir, nil, nil)
+	launch := claude.New(nil).Sandbox(plan(), agent.LaunchInput{RunDir: runDir})
 	require.NoError(t, os.MkdirAll(runDir, 0o700))
 	require.NoError(t, os.WriteFile(envFile, []byte(launch.Files["sandbox-env.sh"]), 0o600))
 
@@ -147,7 +148,7 @@ func TestSandbox_TheShellGetsANewEmptyHomeFolderOfItsOwnNotTheHomeOfTheOwner(t *
 func TestSandbox_TheEnvFileFallsBackToSlashTmpWhenTheShellHasNoTemporaryFolder(t *testing.T) {
 	t.Parallel()
 
-	file := claude.New(nil).Sandbox(plan(), "/run", nil, nil).Files["sandbox-env.sh"]
+	file := claude.New(nil).Sandbox(plan(), agent.LaunchInput{RunDir: "/run"}).Files["sandbox-env.sh"]
 
 	assert.Contains(t, file, "export HOME=\"${TMPDIR:-/tmp}\"/beehest-home-run\n", "the fallback text is exactly ${TMPDIR:-/tmp}")
 }
@@ -155,7 +156,7 @@ func TestSandbox_TheEnvFileFallsBackToSlashTmpWhenTheShellHasNoTemporaryFolder(t
 func TestSandbox_TheCLIKeepsTheHomeOfTheOwnerForItsLogin(t *testing.T) {
 	t.Parallel()
 
-	launch := claude.New(nil).Sandbox(plan(), "/run", nil, nil)
+	launch := claude.New(nil).Sandbox(plan(), agent.LaunchInput{RunDir: "/run"})
 
 	assert.NotContains(t, launch.Env, "HOME", "only the shell gets another HOME, through the env file")
 }
@@ -163,7 +164,7 @@ func TestSandbox_TheCLIKeepsTheHomeOfTheOwnerForItsLogin(t *testing.T) {
 func TestPlain_ARunWithNoSandboxGetsNoEnvFileAndNoHomeFolder(t *testing.T) {
 	t.Parallel()
 
-	launch := claude.New(nil).Plain("/run", nil, nil)
+	launch := claude.New(nil).Plain(agent.LaunchInput{RunDir: "/run"})
 
 	assert.NotContains(t, launch.Files, "sandbox-env.sh")
 	assert.NotContains(t, launch.Env, "CLAUDE_ENV_FILE")
@@ -174,7 +175,7 @@ func TestPlain_ARunWithNoSandboxGetsNoEnvFileAndNoHomeFolder(t *testing.T) {
 func TestSandbox_TheSettingsAllowReadingTheEnvFileAndNotTheRunFolder(t *testing.T) {
 	t.Parallel()
 
-	args := claude.New(nil).Sandbox(plan(), "/run/folder", nil, nil).Args
+	args := claude.New(nil).Sandbox(plan(), agent.LaunchInput{RunDir: "/run/folder"}).Args
 
 	assert.Equal(t, 1, strings.Count(args[len(args)-1], "/run/folder"), "the settings name the run folder once")
 
@@ -191,7 +192,7 @@ func TestSandbox_TheSettingsAllowReadingTheEnvFileAndNotTheRunFolder(t *testing.
 func TestSandbox_WritesTheDenyByDefaultBaseTheCredentialLayerAndTheNetworkList(t *testing.T) {
 	t.Parallel()
 
-	_, settings := settingsOf(t, claude.New(nil).Sandbox(plan(), "/run", nil, nil).Args)
+	_, settings := settingsOf(t, claude.New(nil).Sandbox(plan(), agent.LaunchInput{RunDir: "/run"}).Args)
 
 	want := `{
 	  "attribution": {"commit": "", "pr": "", "sessionUrl": false},
@@ -218,7 +219,7 @@ func TestSandbox_WritesTheDenyByDefaultBaseTheCredentialLayerAndTheNetworkList(t
 	require.NoError(t, err)
 	assert.JSONEq(t, want, string(got))
 
-	_, bare := settingsOf(t, claude.New(nil).Sandbox(agent.SandboxPlan{Work: "/work/tree"}, "/run", nil, nil).Args)
+	_, bare := settingsOf(t, claude.New(nil).Sandbox(agent.SandboxPlan{Work: "/work/tree"}, agent.LaunchInput{RunDir: "/run"}).Args)
 	bareText, err := json.Marshal(bare)
 	require.NoError(t, err)
 	assert.Contains(t, string(bareText), `"denyRead":["~/"]`, "a plan with no credential paths still denies the home folder, and nothing else")
@@ -230,7 +231,7 @@ func TestSandbox_DeniesThePatternsInTheSandboxAndInTheRulesOfTheFileTools(t *tes
 	p := plan()
 	p.DenyPatterns = []string{"/work/tree/.env*", "/work/tree/**/.env*"}
 
-	args := claude.New(nil).Sandbox(p, "/run", nil, nil).Args
+	args := claude.New(nil).Sandbox(p, agent.LaunchInput{RunDir: "/run"}).Args
 
 	var parsed struct {
 		Sandbox struct {
@@ -257,7 +258,7 @@ func TestSandbox_DeniesWritesToTheClosedPathsInTheSandboxAndTheEditRules(t *test
 	p := plan()
 	p.DenyWrite = []string{"/work/tree/.husky", "/work/tree/.git"}
 
-	args := claude.New(nil).Sandbox(p, "/run", nil, nil).Args
+	args := claude.New(nil).Sandbox(p, agent.LaunchInput{RunDir: "/run"}).Args
 
 	var parsed struct {
 		Sandbox struct {
@@ -279,7 +280,7 @@ func TestSandbox_DeniesWritesToTheClosedPathsInTheSandboxAndTheEditRules(t *test
 func TestSandbox_OpensEachWriteFileByAReadAndAnEditAllowRuleOfItsExactPath(t *testing.T) {
 	t.Parallel()
 
-	args := claude.New(nil).Sandbox(plan(), "/run", []string{"/state/outputs/1.review.json"}, nil).Args
+	args := claude.New(nil).Sandbox(plan(), agent.LaunchInput{RunDir: "/run", Write: []string{"/state/outputs/1.review.json"}}).Args
 
 	var parsed struct {
 		Permissions struct{ Allow, Deny []string }
@@ -297,10 +298,7 @@ func TestSandbox_AnEditPlanAllowsTheFileToolsInTheWorkFolderByOneRule(t *testing
 	t.Parallel()
 
 	for name, edits := range map[string]bool{"edits": true, "no_edits": false} {
-		p := plan()
-		p.Edits = edits
-
-		args := claude.New(nil).Sandbox(p, "/run", []string{"/state/outputs/1.review.json"}, nil).Args
+		args := claude.New(nil).Sandbox(plan(), agent.LaunchInput{RunDir: "/run", Write: []string{"/state/outputs/1.review.json"}, Edits: edits}).Args
 
 		var parsed struct {
 			Permissions struct{ Allow, Deny []string }
@@ -321,7 +319,7 @@ func TestSandbox_AnEditPlanAllowsTheFileToolsInTheWorkFolderByOneRule(t *testing
 func TestSandbox_AnEmptyPlanWritesEmptyListsAndNeverNull(t *testing.T) {
 	t.Parallel()
 
-	args := claude.New(nil).Sandbox(agent.SandboxPlan{Work: "/w"}, "/run", nil, nil).Args
+	args := claude.New(nil).Sandbox(agent.SandboxPlan{Work: "/w"}, agent.LaunchInput{RunDir: "/run"}).Args
 	text := args[len(args)-1]
 
 	assert.Contains(t, text, `"allowedDomains":[]`)
@@ -332,7 +330,7 @@ func TestSandbox_AnEmptyPlanWritesEmptyListsAndNeverNull(t *testing.T) {
 func TestSandbox_NeverSetsTheKeysThatWidenTheSandbox(t *testing.T) {
 	t.Parallel()
 
-	args := claude.New(nil).Sandbox(plan(), "/run", nil, nil).Args
+	args := claude.New(nil).Sandbox(plan(), agent.LaunchInput{RunDir: "/run"}).Args
 	text := args[len(args)-1]
 
 	for _, key := range []string{"excludedCommands", "allowLocalBinding", "allowAllUnixSockets", "allowAppleEvents"} {
@@ -357,7 +355,7 @@ func TestSandbox_NeverSetsTheKeysThatWidenTheSandbox(t *testing.T) {
 func TestSandbox_CarriesTheSandboxInOneSettingsObject(t *testing.T) {
 	t.Parallel()
 
-	args := claude.New(nil).Sandbox(plan(), "/run", nil, nil).Args
+	args := claude.New(nil).Sandbox(plan(), agent.LaunchInput{RunDir: "/run"}).Args
 
 	assert.Equal(t, 1, countOf(args, "--settings"), "one settings object holds the sandbox")
 
@@ -368,7 +366,7 @@ func TestSandbox_CarriesTheSandboxInOneSettingsObject(t *testing.T) {
 func TestSandbox_WritesNoHook(t *testing.T) {
 	t.Parallel()
 
-	_, settings := settingsOf(t, claude.New(nil).Sandbox(plan(), "/run", nil, nil).Args)
+	_, settings := settingsOf(t, claude.New(nil).Sandbox(plan(), agent.LaunchInput{RunDir: "/run"}).Args)
 
 	assert.NotContains(t, settings, "hooks")
 }
@@ -402,15 +400,15 @@ func TestSandbox_PassesEachReadFolderAsAWorkingDirectoryByTheAddDirFlag(t *testi
 	p := plan()
 	p.ReadDirs = []string{"/state/inputs/1.plan"}
 
-	args := claude.New(nil).Sandbox(p, "/run", nil, nil).Args
+	args := claude.New(nil).Sandbox(p, agent.LaunchInput{RunDir: "/run"}).Args
 
 	flags, parsed := settingsOf(t, args)
-	assert.Equal(t, []string{"--setting-sources", "", "--strict-mcp-config", "--disallowedTools", "WebFetch", "WebSearch", "--add-dir", "/state/inputs/1.plan"}, flags,
+	assert.Equal(t, []string{"--setting-sources", "", "--strict-mcp-config", "--disallowedTools", "WebFetch", "WebSearch", "Agent", "Task", "Workflow", "--add-dir", "/state/inputs/1.plan"}, flags,
 		"an allow rule does not lift blockReadsOutsideWorkingDirectories, a working directory does")
 	assert.NotContains(t, parsed["permissions"], "additionalDirectories", "one mechanism: the flag, not the settings key")
 	assert.NotContains(t, parsed["permissions"], "allow", "no Read allow rule: the docs say no allow rule lets the file tools through the block")
 
-	none, _ := settingsOf(t, claude.New(nil).Sandbox(plan(), "/run", nil, nil).Args)
+	none, _ := settingsOf(t, claude.New(nil).Sandbox(plan(), agent.LaunchInput{RunDir: "/run"}).Args)
 	assert.NotContains(t, none, "--add-dir", "a plan with no read folder passes no flag")
 }
 
@@ -421,7 +419,7 @@ func TestSettingsOf_ClaudeKeepsDenyingTheExampleFiles(t *testing.T) {
 	p.DenyPatterns = []string{"/work/tree/.env*", "/work/tree/**/.env*"}
 	p.DenyPatternsExcept = []string{".env.example", ".env.dist"}
 
-	args := claude.New(nil).Sandbox(p, "/run", nil, nil).Args
+	args := claude.New(nil).Sandbox(p, agent.LaunchInput{RunDir: "/run"}).Args
 	raw := args[len(args)-1]
 
 	var settings struct {

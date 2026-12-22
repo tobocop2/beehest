@@ -24,8 +24,8 @@ import (
 
 const token = "tok-secret-value"
 
-// attributionArgs is the settings argument that every Claude Code launch ends with.
-const attributionArgs = ` --setting-sources  --settings {"attribution":{"commit":"","pr":"","sessionUrl":false}}`
+// attributionArgs is the end of every Claude Code launch of a run that may start no subagent: the denied tools and the settings.
+const attributionArgs = ` --setting-sources  --disallowedTools Agent Task Workflow --settings {"attribution":{"commit":"","pr":"","sessionUrl":false}}`
 
 type fixture struct {
 	records string
@@ -108,7 +108,7 @@ func TestLaunch_AStepWithNoSandboxStillOpensItsOutputFile(t *testing.T) { //noli
 	got := agent.Runner{}.Run(context.Background(), f.spec)
 
 	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
-	assert.Contains(t, record(t, f.records, "args"), "--setting-sources  --add-dir /state/outputs/7.review --settings ")
+	assert.Contains(t, record(t, f.records, "args"), "--setting-sources  --disallowedTools Agent Task Workflow --add-dir /state/outputs/7.review --settings ")
 	assert.Contains(t, record(t, f.records, "args"), "Edit(//state/outputs/7.review/output.json)")
 	assert.Nil(t, f.spec.Sandbox)
 }
@@ -128,7 +128,7 @@ func TestRunner_AResumedStepThatDeclaresASkillGetsThePluginFolderOfAFirstLaunch(
 	require.Equal(t, agent.OutcomeExited, agent.Runner{}.Run(context.Background(), resumed.spec).Outcome)
 
 	for name, args := range map[string]string{"first": record(t, first.records, "args"), "resumed": record(t, resumed.records, "args")} {
-		assert.Contains(t, args, "--setting-sources  --add-dir ", name)
+		assert.Contains(t, args, "--setting-sources  --disallowedTools Agent Task Workflow --add-dir ", name)
 		assert.Contains(t, args, "--plugin-dir ", name)
 	}
 
@@ -168,6 +168,17 @@ func TestRunner_PassesTheTurnAndBudgetCapsAsFlagsAndNoCapAddsNone(t *testing.T) 
 	assert.Equal(t, "-p --output-format stream-json --verbose --allowedTools Bash --permission-mode acceptEdits"+attributionArgs, record(t, f.records, "args"))
 }
 
+func TestRunner_AStepThatMayStartSubagentsHasNoDeniedTools(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f := newFixture(t, "claude", claude.Name, "")
+	f.spec.Subagents = true
+
+	agent.Runner{}.Run(context.Background(), f.spec)
+
+	args := record(t, f.records, "args")
+	assert.Contains(t, args, "--settings")
+	assert.NotContains(t, args, "--disallowedTools")
+}
+
 func TestRunner_AStepWithNoEditsStartsWithoutThePermissionMode(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
 	f := newFixture(t, "claude", claude.Name, "")
 	f.spec.NoEdits = true
@@ -175,7 +186,7 @@ func TestRunner_AStepWithNoEditsStartsWithoutThePermissionMode(t *testing.T) { /
 	got := agent.Runner{}.Run(context.Background(), f.spec)
 
 	assert.Equal(t, agent.OutcomeExited, got.Outcome)
-	assert.Equal(t, `-p --output-format stream-json --verbose --allowedTools Bash --setting-sources  --settings {"attribution":{"commit":"","pr":"","sessionUrl":false}}`, record(t, f.records, "args"))
+	assert.Equal(t, `-p --output-format stream-json --verbose --allowedTools Bash --setting-sources  --disallowedTools Agent Task Workflow --settings {"attribution":{"commit":"","pr":"","sessionUrl":false}}`, record(t, f.records, "args"))
 	assert.NotContains(t, record(t, f.records, "args"), "--permission-mode")
 }
 
@@ -576,6 +587,17 @@ func TestRunner_DoesNotStart(t *testing.T) { //nolint:paralleltest // t.Setenv c
 
 		assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
 		assert.Contains(t, got.Note, `agent "opencode" cannot be started yet`)
+		assert.NoFileExists(t, filepath.Join(f.records, "args"))
+	})
+
+	t.Run("no_edits_with_subagents_that_can_edit", func(t *testing.T) { //nolint:paralleltest // the parent test sets PATH
+		f := newFixture(t, "claude", claude.Name, "")
+		f.spec.NoEdits, f.spec.Subagents = true, true
+
+		got := agent.Runner{}.Run(context.Background(), f.spec)
+
+		assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
+		assert.Contains(t, got.Note, "a subagent of claude can edit files in a step with edits = False")
 		assert.NoFileExists(t, filepath.Join(f.records, "args"))
 	})
 

@@ -52,6 +52,10 @@ func TestCalls_AResultLineSaysWhetherItCarriesATokenCount(t *testing.T) {
 		{"a negative count reads as zero", `{"type":"result","usage":{"input_tokens":-5,"cache_read_input_tokens":7,"output_tokens":-1}}`, agent.Tokens{Input: 7, CachedInput: 7}, true},
 		{"a count that is no number reads as zero", `{"type":"result","usage":{"input_tokens":"many","output_tokens":4}}`, agent.Tokens{Output: 4}, true},
 		{"a count above the limit reads as the limit", `{"type":"result","usage":{"output_tokens":1e30}}`, agent.Tokens{Output: 1 << 53}, true},
+		{"two models add up, and win over the usage object", `{"type":"result","usage":{"input_tokens":1,"output_tokens":1},"modelUsage":{"a":{"inputTokens":10,"cacheReadInputTokens":20,"cacheCreationInputTokens":30,"outputTokens":4},"b":{"inputTokens":100,"outputTokens":5}}}`, agent.Tokens{Input: 160, CachedInput: 20, Output: 9}, true},
+		{"a model usage with no usage object", `{"type":"result","modelUsage":{"a":{"inputTokens":3}}}`, agent.Tokens{Input: 3}, true},
+		{"a model usage with no count reads the usage object", `{"type":"result","usage":{"output_tokens":4},"modelUsage":{"a":{"in":3},"b":"x"}}`, agent.Tokens{Output: 4}, true},
+		{"a model usage on a line that is not a result", `{"type":"assistant","modelUsage":{"a":{"inputTokens":3}}}`, agent.Tokens{}, false},
 		{"a usage on a line that is not a result", `{"type":"assistant","usage":{"input_tokens":9}}`, agent.Tokens{}, false},
 	}
 
@@ -63,7 +67,34 @@ func TestCalls_AResultLineSaysWhetherItCarriesATokenCount(t *testing.T) {
 
 			assert.Equal(t, tc.want, seen.Usage)
 			assert.Equal(t, tc.counted, seen.Counted)
-			assert.False(t, seen.Total, "a result line carries the usage of its own turn, so the caller adds the lines")
+			assert.False(t, seen.Total && !strings.Contains(tc.line, `"modelUsage"`), "a line with no model total carries its own turn, so the caller adds the lines")
+		})
+	}
+}
+
+func TestCalls_OnlyTheModelTotalOfAnOlderCLIReplacesTheEarlierCounts(t *testing.T) {
+	t.Parallel()
+
+	const usage, all = `"usage":{"output_tokens":1}`, `"modelUsage":{"a":{"outputTokens":9}}`
+
+	for name, test := range map[string]struct {
+		line  string
+		want  agent.Tokens
+		total bool
+	}{
+		"turn_wins":             {line: usage + `,` + all + `,"model_usage_since_last_result":{"a":{"outputTokens":2},"b":{"outputTokens":3}}`, want: agent.Tokens{Output: 5}},
+		"turn_without_a_model":  {line: usage + `,` + all + `,"model_usage_since_last_result":{}`, want: agent.Tokens{Output: 1}},
+		"older_cli":             {line: usage + `,` + all, want: agent.Tokens{Output: 9}, total: true},
+		"no_model_in_the_total": {line: usage + `,"modelUsage":{}`, want: agent.Tokens{Output: 1}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			seen := claude.New(nil).Calls(`{"type":"result",` + test.line + `}`)
+
+			assert.Equal(t, test.want, seen.Usage)
+			assert.Equal(t, test.total, seen.Total)
+			assert.True(t, seen.Counted)
 		})
 	}
 }

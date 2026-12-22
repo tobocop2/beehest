@@ -330,12 +330,15 @@ func agentParams() []Param {
 		ruled("allow_paths", KindList, allowRule), ruled("output_tries", KindInt, triesRule),
 		opt("edits", KindBool), opt(LabelKeyword, KindText), ruled("timeout", KindText, durationRule("timeout")),
 		ruled("idle_timeout", KindText, durationRule("idle_timeout")), opt("timeout_as_stop", KindBool), ruled(budgetKeyword, KindAny, budgetRule(budgetKeyword)), ruled("max_context_percent", KindInt, contextRule), opt(sandboxKeyword, KindAny), opt(nameKeyword, KindText),
-		ruled(dataKeyword, KindDict, dataRule), ruled("skill", KindText, skillRule),
+		ruled(dataKeyword, KindDict, dataRule), ruled("skill", KindText, skillRule), opt(subagentsKeyword, KindBool),
 	}
 }
 
 // LabelKeyword is the keyword of the agent builtin that names the call in the ledger and the status line. It is free text and never picks behavior.
 const LabelKeyword = "label"
+
+// subagentsKeyword is the keyword of the agent builtin that leaves the subagent tools of the agent CLI on.
+const subagentsKeyword = "subagents"
 
 // dataKeyword is the keyword of the agent builtin whose dict the engine writes to the data file that the prompt names as data_file.
 const dataKeyword = "data"

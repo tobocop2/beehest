@@ -53,6 +53,9 @@ type PhaseInput struct {
 	// NoEdits is true for a step with edits = False. Such a step runs on the review queue. It is left out of a recorded phase for a step that may edit, so a stored phase keeps its form.
 	NoEdits bool `json:"no_edits,omitempty"`
 
+	// Subagents is true for a step with subagents = True. It is left out of a recorded phase for any other step, so a stored phase keeps its form and starts no subagent.
+	Subagents bool `json:"subagents,omitempty"`
+
 	// Sandbox is the sandbox of the step. It is left out of a recorded phase for a step with no sandbox, and a phase without it runs with no sandbox,
 	// so a stored phase keeps its form and a replay never reads the current default of the project.
 	Sandbox *model.Sandbox `json:"sandbox,omitempty"`
@@ -241,7 +244,7 @@ func (e *Engine) agentRequest(ctx context.Context, holder *attempt, in PhaseInpu
 	return AgentRequest{
 		Run: in.Run, Call: in.Call, Item: in.Item, Project: in.Project, Login: in.Login, Started: e.recordGroup(ctx, holder, in, unit), Scope: unit, Redact: e.redact, Lost: lost,
 		Prompt: in.Prompt, Resume: in.Resume, Model: in.Model, Timeout: in.Timeout, IdleTimeout: in.IdleTimeout,
-		MaxBudget: in.MaxBudget, MaxContextPercent: in.MaxContextPercent, NoEdits: in.NoEdits, Sandbox: in.Sandbox, Skills: in.Skills, OutputFile: in.OutputFile, Outputs: in.Outputs, Shapes: in.Shapes,
+		MaxBudget: in.MaxBudget, MaxContextPercent: in.MaxContextPercent, NoEdits: in.NoEdits, Subagents: in.Subagents, Sandbox: in.Sandbox, Skills: in.Skills, OutputFile: in.OutputFile, Outputs: in.Outputs, Shapes: in.Shapes,
 		DataFile: data,
 	}
 }

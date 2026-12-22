@@ -937,6 +937,16 @@ func TestAgents_TheSpecOfAStepCarriesItsEditsSwitch(t *testing.T) {
 	}
 }
 
+func TestAgents_TheSpecOfAStepCarriesItsSubagentsSwitch(t *testing.T) {
+	t.Parallel()
+
+	for _, may := range []bool{false, true} {
+		spec := agents{}.specOf(flow.AgentRequest{Subagents: may}, model.Runner{}, "", nil, nil, nil, nil)
+
+		assert.Equal(t, may, spec.Subagents)
+	}
+}
+
 func TestAgents_TheSpecOfAStepCarriesTheRedactorOfTheEngine(t *testing.T) {
 	t.Parallel()
 

@@ -217,14 +217,14 @@ const fakeClaudeSandbox = `sandbox_model() {
     case $1 in
       --setting-sources) sources=x$2 ;;
       --strict-mcp-config) mcp=yes ;;
-      --disallowedTools) tools="$2 $3" ;;
+      --disallowedTools) tools="$2 $3 $4 $5 $6" ;;
       --settings) settings=$2 ;;
     esac
     shift
   done
   case $settings in *'"sandbox":'*) ;; *) echo open >> @WORK@/sandbox.log; return ;; esac
   block='"sandbox":\{"enabled":true,"failIfUnavailable":true,"allowUnsandboxedCommands":false,"filesystem":\{"denyRead":\["~/"[^]]*\],"allowRead":\[[^]]*\],"denyWrite":\[[^]]*\]\},"network":\{"allowedDomains":\[[^]]*\],"strictAllowlist":true\}\},"permissions":\{"blockReadsOutsideWorkingDirectories":true,.*"deny":\["WebFetch","WebSearch"'
-  if [ "$sources" = x ] && [ "$mcp" = yes ] && [ "$tools" = "WebFetch WebSearch" ] && printf '%s' "$settings" | grep -Eq "$block"; then
+  if [ "$sources" = x ] && [ "$mcp" = yes ] && [ "$tools" = "WebFetch WebSearch Agent Task Workflow" ] && printf '%s' "$settings" | grep -Eq "$block"; then
     echo "sandboxed domains=$(printf '%s' "$settings" | sed -n 's/.*"allowedDomains":\[\([^]]*\)\].*/\1/p')" >> @WORK@/sandbox.log
     return
   fi

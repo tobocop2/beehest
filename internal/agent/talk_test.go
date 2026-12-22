@@ -129,6 +129,7 @@ func TestTalk_AMessageDuringTheRunReachesTheAgentOnceAndTheEchoTellsTheFollower(
 
 	lines := strings.Split(record(t, f.records, "stdin"), "\n")
 	require.Len(t, lines, 2, "the prompt and one message, however often the run looks")
+	assert.Contains(t, record(t, f.records, "args"), "--disallowedTools Agent Task Workflow", "the one start of the CLI denies the subagent tools for each turn")
 	assert.Contains(t, lines[1], `"uuid":"id-1"`)
 	assert.Contains(t, lines[1], "use the blue one")
 	assert.Equal(t, []string{"id-1"}, person.told)

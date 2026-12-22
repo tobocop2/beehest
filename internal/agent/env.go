@@ -75,7 +75,7 @@ func LoginEnv(base map[string]string, p Profile, dir string) []string {
 
 // envFor returns the environment of one run: the allowlisted names, the login folder (login, from loginOf) and the token.
 // A sandboxed run gets no proxy variable, and sets the git variables of its plan: no config file of the owner, and the commit identity.
-// The variables of the launch come after the allow-list, and the trace parent of the spec and the export variables that go with it after those, so a launch cannot change them. The variables that turn editing off (NoEditEnv) come after those. The git variables of a sandboxed run, the login folder and the token come after them, so a launch cannot change those.
+// The variables of the launch come after the allow-list, and the trace parent of the spec and the export variables that go with it after those, so a launch cannot change them. The git variables of a sandboxed run, the login folder and the token come after them, so a launch cannot change those.
 func envFor(spec Spec, p Profile, launch map[string]string, login string) []string {
 	env := allowed(spec.Env)
 
@@ -87,10 +87,6 @@ func envFor(spec Spec, p Profile, launch map[string]string, login string) []stri
 
 	maps.Copy(env, launch)
 	setTrace(env, spec.Env, spec.Traceparent)
-
-	if spec.NoEdits {
-		maps.Copy(env, p.NoEditEnv)
-	}
 
 	if spec.Sandbox != nil {
 		maps.Copy(env, spec.Sandbox.GitEnv())

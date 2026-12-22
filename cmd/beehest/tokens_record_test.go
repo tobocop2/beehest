@@ -62,6 +62,24 @@ func TestSessionTap_AnOutputWithNoTokenCountGivesARecordWithNoCountsAtAll(t *tes
 	assert.JSONEq(t, `{}`, got)
 }
 
+func TestSessionTap_TheRecordedTurnsOfOneRunCountEachTokenOnce(t *testing.T) {
+	t.Parallel()
+
+	got := recordedFrom(t, claude.New(nil), filepath.Join("..", "..", "internal", "agent", "claude", "testdata"), "talk-turns.jsonl")
+
+	assert.JSONEq(t, `{"cost_usd":0.00345457,"input_tokens":39672,"cached_input_tokens":24817,"output_tokens":472,"tokens_counted":true}`, got, "the counts of the modelUsage of the last line")
+}
+
+func TestSessionTap_TheModelTotalsOfAnOlderCLIAreNotAdded(t *testing.T) {
+	t.Parallel()
+
+	tap := newSessionTap(claude.New(nil), agent.Prices{}, nil)
+	_, err := tap.Write([]byte(`{"type":"result","modelUsage":{"a":{"inputTokens":5,"outputTokens":4}}}` + "\n" + `{"type":"result","modelUsage":{"a":{"inputTokens":7,"outputTokens":9}}}` + "\n"))
+	require.NoError(t, err)
+
+	assert.Equal(t, agent.Tokens{Input: 7, Output: 9}, tap.spent("m", 0).Tokens)
+}
+
 func TestSessionTap_TwoResultLinesGiveTheSumOfTheirCountsAndTheCostOfTheLastOne(t *testing.T) {
 	t.Parallel()
 

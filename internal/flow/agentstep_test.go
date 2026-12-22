@@ -1045,6 +1045,45 @@ func TestAgentStep_EditsFalseGoesToTheAgentRequestAndTheDefaultAllowsEdits(t *te
 	assert.False(t, rig.h.agents.seen()[0].NoEdits)
 }
 
+func TestAgentStep_OnlySubagentsTrueLetsTheAgentStartSubagents(t *testing.T) {
+	t.Parallel()
+
+	for keyword, want := range map[string]bool{"": false, "subagents = False, ": false, "subagents = True, ": true} {
+		rig := newAgentRig(t)
+		rig.reply("", exited)
+
+		_, err := rig.run(t, agentFlow(keyword), "x")
+
+		require.NoError(t, err)
+		require.Len(t, rig.h.agents.seen(), 1)
+		assert.Equal(t, want, rig.h.agents.seen()[0].Subagents, "keyword %q", keyword)
+	}
+}
+
+func TestAgentStep_AChildRunDoesNotInheritTheSubagentsOfItsParent(t *testing.T) {
+	t.Parallel()
+
+	const flow = `def worker(item):
+    agent(model = "m", prompt = "prompts/a.md", name = "child")
+
+def main(item):
+    agent(model = "m", prompt = "prompts/a.md", name = "parent", subagents = True)
+    gather(spawn(items = ["21"], entry = "worker", name = "fan"), name = "fan")
+`
+
+	rig := newAgentRig(t)
+	rig.reply("", exited)
+
+	_, err := rig.run(t, flow, "x")
+
+	require.NoError(t, err)
+
+	seen := rig.h.agents.seen()
+	require.Len(t, seen, 2)
+	assert.True(t, seen[0].Subagents, "the step of the parent opts in")
+	assert.False(t, seen[1].Subagents, "the step of the child has its own value")
+}
+
 func TestAgentStep_ANonBoolEditsFailsTheStepAndNamesTheKey(t *testing.T) {
 	t.Parallel()
 

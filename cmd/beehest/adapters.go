@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"maps"
 	"os"
+	"runtime"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -178,7 +179,7 @@ func agentEntries(env map[string]string) map[model.Agent]agentAdapter {
 			tokenFix:     claude.TokenFix,
 		},
 		codex.Name:    {build: func() agent.Adapter { return codex.New() }},
-		gemini.Name:   {build: func() agent.Adapter { return gemini.New() }},
+		gemini.Name:   {build: func() agent.Adapter { return gemini.New(gemini.SystemSettings(runtime.GOOS)) }},
 		opencode.Name: {build: func() agent.Adapter { return opencode.New() }},
 	}
 }
@@ -402,6 +403,7 @@ func (a adapters) registry() config.Adapters {
 		if built := a.agent(name); built != nil {
 			loading := *entry
 			loading.LoadsSkills = built.Profile().SkillLine != nil
+			loading.SubagentsEdit = built.Profile().SubagentsEdit
 			loading.Windows = built.Profile().Windows
 			agents[name] = &loading
 		}

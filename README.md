@@ -69,7 +69,7 @@ def main(item):
                 name = "review",
                 prompt = "prompts/review.md",
                 pin = check.head,                     # review the exact commit that passed
-                edits = False,                        # the reviewer cannot change the code
+                edits = False,                        # the reviewer has no edit tools
                 outputs = ["verdict"],
                 inputs = {"item": item},
             )
@@ -99,10 +99,10 @@ beehest run fix-login myrepo --workflow workflow.star
 
 What each part does:
 
-- `agent(...)` runs one agent step with the prompt of that step. The plan step has `edits = False`, so the agent cannot change files. The implement step gets the plan as input.
+- `agent(...)` runs one agent step with the prompt of that step. The plan step has `edits = False`, which removes the edit tools of the agent. It does not stop a shell command that writes a file. The implement step gets the plan as input.
 - `for _ in range(3)` sets the most rounds of test, review and fix. The number is in the file, not in a prompt.
 - `gate(...)` runs the test command of your project. The engine reads the exit code and the test report. An agent does not say whether the tests passed.
-- `pin = check.head` makes the reviewer read the exact commit that passed. `edits = False` stops the reviewer from changing the code. The verdict `approve` or not comes back as an output.
+- `pin = check.head` makes the reviewer read the exact commit that passed. `edits = False` removes the edit tools of the reviewer. The verdict `approve` or not comes back as an output.
 - `push(...)` lets the engine push the approved commit, so no agent holds a credential.
 - If the review does not approve, the `fix` step gets the findings, and the loop runs again.
 

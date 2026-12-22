@@ -15,7 +15,7 @@ import (
 func TestAdapter_PassesTheConformanceSuite(t *testing.T) {
 	t.Parallel()
 
-	agenttest.TestAdapter(t, func() agent.Adapter { return gemini.New() }, agenttest.WithLaunchArgs())
+	agenttest.TestAdapter(t, func() agent.Adapter { return gemini.New(noFile) }, agenttest.WithLaunchArgs())
 }
 
 func TestName_IsTheNameThatAStepChoosesTheAgentBy(t *testing.T) {
@@ -27,7 +27,7 @@ func TestName_IsTheNameThatAStepChoosesTheAgentBy(t *testing.T) {
 func TestProfile_RunsStreamJSONResumesWithTheFlagAndHasNoWindows(t *testing.T) {
 	t.Parallel()
 
-	p := gemini.New().Profile()
+	p := gemini.New(noFile).Profile()
 
 	assert.Equal(t, "gemini", p.Binary)
 	assert.Equal(t, []string{"--output-format", "stream-json"}, p.Args)
@@ -45,18 +45,18 @@ func TestProfile_RunsStreamJSONResumesWithTheFlagAndHasNoWindows(t *testing.T) {
 func TestProfile_AStepWithASandboxPlanStartsAndTheWholeCliRunsUnderTheEnforcer(t *testing.T) {
 	t.Parallel()
 
-	p := gemini.New().Profile()
+	p := gemini.New(noFile).Profile()
 
 	assert.True(t, p.Sandbox, "a step with a sandbox plan starts")
 	assert.True(t, p.Confine, "the runner starts the whole CLI under the enforcer, as for OpenCode")
 	assert.Equal(t, []string{".gemini/oauth_creds.json", ".gemini/google_accounts.json"}, p.Seed, "the two login files only: the settings file of the operator can hold a hook")
-	assert.Equal(t, "false", gemini.New().Sandbox(agent.SandboxPlan{Work: "/work", Temp: "/tmp/plan"}, t.TempDir(), nil, nil).Env["GEMINI_SANDBOX"], "the native sandbox stays off")
+	assert.Equal(t, "false", gemini.New(noFile).Sandbox(agent.SandboxPlan{Work: "/work", Temp: "/tmp/plan"}, agent.LaunchInput{RunDir: t.TempDir()}).Env["GEMINI_SANDBOX"], "the native sandbox stays off")
 }
 
 func TestProfile_HasNoCostCapNoSessionTotalAndNoUsageWindow(t *testing.T) {
 	t.Parallel()
 
-	p := gemini.New().Profile()
+	p := gemini.New(noFile).Profile()
 
 	assert.Empty(t, p.BudgetFlag)
 	assert.False(t, p.StreamsCost)
@@ -69,13 +69,13 @@ func TestProfile_HasNoCostCapNoSessionTotalAndNoUsageWindow(t *testing.T) {
 func TestTranscriptPath_IsAPathInsideTheLoginFolderThatNoFileHolds(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, filepath.Join("/cfg", ".gemini", "tmp", "sid"), gemini.New().TranscriptPath("/cfg", "/work", "sid"))
+	assert.Equal(t, filepath.Join("/cfg", ".gemini", "tmp", "sid"), gemini.New(noFile).TranscriptPath("/cfg", "/work", "sid"))
 }
 
 func TestReadUsage_IsUnknownBecauseTheAdapterReadsNoWindow(t *testing.T) {
 	t.Parallel()
 
-	reading := gemini.New().ReadUsage(t.Context(), model.Runner{})
+	reading := gemini.New(noFile).ReadUsage(t.Context(), model.Runner{})
 
 	assert.Equal(t, agent.NoUsage(gemini.Name), reading)
 }
