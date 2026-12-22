@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -112,12 +113,17 @@ func TestCmdShards_CheckWantsEachUnitOfThePartInItsReportAndNoOther(t *testing.T
 	t.Parallel()
 
 	testcase := func(names ...string) string {
-		text := "<testsuites>\n"
+		var text strings.Builder
+
+		text.WriteString("<testsuites>\n")
+
 		for _, name := range names {
-			text += "\t\t<testcase classname=\"p\" name=\"" + name + "\" time=\"0.1\"></testcase>\n"
+			fmt.Fprintf(&text, "\t\t<testcase classname=\"p\" name=\"%s\" time=\"0.1\"></testcase>\n", name)
 		}
 
-		return text + "</testsuites>\n"
+		text.WriteString("</testsuites>\n")
+
+		return text.String()
 	}
 	assigned := putText(t, filepath.Join(t.TempDir(), "assigned"), "TestA 1\nTestScripts/a 1\nTestB 2\n")
 	all := []string{"TestA", "TestA/sub", "TestScripts", "TestScripts/a", "TestScripts/a/deeper"}
