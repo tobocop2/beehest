@@ -180,8 +180,8 @@ func TestServer_StartsServeOnThePortAndRunsTheStepAndTheModelsCallThroughIt(t *t
 
 	server := opencode.New().Profile().Server
 
-	assert.Equal(t, "2.0.0", server.From)
-	assert.Equal(t, "OPENCODE_PASSWORD", server.Password, "serve and its clients read the password of the server from this variable")
+	assert.Equal(t, "2.0.0", server.From())
+	assert.Equal(t, "OPENCODE_PASSWORD", server.Password(), "serve and its clients read the password of the server from this variable")
 	assert.Equal(t, []string{"serve", "--port", "4101", "--hostname", "127.0.0.1"}, server.Serve(4101))
 	assert.Equal(t, []string{"--server", "http://127.0.0.1:4101"}, server.Attach("http://127.0.0.1:4101"))
 	assert.Equal(t, []string{"api", "GET", "/api/model", "--server", "http://127.0.0.1:4101"}, server.Models("http://127.0.0.1:4101"))

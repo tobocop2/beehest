@@ -5,12 +5,16 @@ package agenttest
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+
+	"golang.org/x/mod/semver"
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/exectest"
@@ -43,6 +47,15 @@ type Option func(*options)
 type options struct {
 	costLine string
 	launch   []string
+	server   ServerSample
+}
+
+// ServerSample is what the server of the CLI prints, for CheckServer.
+type ServerSample struct {
+	// ListenLine is the line that the server prints once it listens, and ListenURL the URL that the line names.
+	ListenLine, ListenURL string
+	// Models is an answer of the Models call. It names Model, written as provider/model, with the base URL BaseURL.
+	Models, Model, BaseURL string
 }
 
 // WithLaunchArgs gives the arguments that the launch of the adapter adds after the arguments of the profile in a plain run. The suite checks the whole
@@ -55,6 +68,12 @@ func WithLaunchArgs(args ...string) Option {
 // Calls reads dollars from it (Seen.Spent above 0) and returns the same other fields for each reader.
 func WithCostLine(line string) Option {
 	return func(o *options) { o.costLine = line }
+}
+
+// WithServer gives what the server of the CLI prints. An adapter whose profile sets a Server must pass one: the suite checks that Listening and BaseURL
+// read it.
+func WithServer(sample ServerSample) Option {
+	return func(o *options) { o.server = sample }
 }
 
 // TestAdapter runs the conformance suite against the adapter that make returns, as testing/fstest.TestFS does for a file system.
@@ -75,8 +94,17 @@ func TestAdapter(t *testing.T, make Factory, opts ...Option) {
 	t.Run("a_launch_keeps_its_files_inside_the_run_folder", func(t *testing.T) {
 		CheckLaunch(t, make())
 	})
+	testServer(t, make, o)
 	testSessions(t, make)
 	testLimits(t, make, o)
+}
+
+// testServer runs the arm for the server of the profile.
+func testServer(t *testing.T, make Factory, o options) {
+	t.Helper()
+	t.Run("a_server_of_the_profile_answers_every_call", func(t *testing.T) {
+		CheckServer(t, make(), o.server)
+	})
 }
 
 // testSessions runs the arms for the output lines and the transcript of a session, and for the way that the prompt reaches the CLI.
@@ -159,10 +187,109 @@ func CheckProfile(r Reporter, adapter agent.Adapter) {
 	expect(r, len(profile.ConfigVars) > 0, "the profile has no login variable: the CLI would use the login of the caller")
 	expect(r, (profile.SupportedFrom == "") == (profile.SupportedBefore == ""),
 		"the profile sets one bound of the supported versions: set both SupportedFrom and SupportedBefore, or neither")
-	expect(r, profile.Server.From == "" || profile.SupportedFrom != "",
+	checkServerProfile(r, profile)
+}
+
+// checkServerProfile checks the version and the password variable of the server of a profile that has one.
+func checkServerProfile(r Reporter, profile agent.Profile) {
+	r.Helper()
+
+	if profile.Server == nil {
+		return
+	}
+
+	checkServerFrom(r, profile.Server.From())
+	expect(r, profile.SupportedFrom != "",
 		"the profile sets a Server but no supported versions: the runner reads the version only for a profile with a range")
-	expect(r, profile.Server.From == "" || profile.Server.Password != "",
+	expect(r, profile.Server.Password() != "",
 		"the profile sets a Server with no password variable: any process on the loopback address could use the server of the run")
+}
+
+// checkServerFrom checks that the first version of a server is a version. A run compares the version of the CLI with it, and a text that is no version is
+// below every version, so each CLI would go through the server.
+func checkServerFrom(r Reporter, from string) {
+	r.Helper()
+
+	if from == "" {
+		r.Errorf("the profile sets a Server with no first version: no run would know whether to start it")
+
+		return
+	}
+
+	expect(r, semver.IsValid("v"+from), "the first version %q of the Server is not a version: write it as 2.0.0", from)
+}
+
+// The port, the URL, the model that no answer names and the unrelated line that CheckServer gives to a server.
+const (
+	serverPort   = 4101
+	serverURL    = "http://127.0.0.1:4101"
+	unnamedModel = "provider/a-model-that-no-answer-names"
+	otherLine    = "not a line of the output"
+)
+
+// CheckServer checks the server of a profile that has one: the arguments of each call name the port or the URL they got, Listening reads the URL from the
+// listen line and nothing from an unrelated line, and BaseURL reads the model of the sample from its models answer.
+func CheckServer(r Reporter, adapter agent.Adapter, sample ServerSample) {
+	r.Helper()
+
+	server := adapter.Profile().Server
+	if server == nil {
+		return
+	}
+
+	checkArgsName(r, "Serve", server.Serve(serverPort), strconv.Itoa(serverPort))
+	checkArgsName(r, "Attach", server.Attach(serverURL), serverURL)
+	checkArgsName(r, "Models", server.Models(serverURL), serverURL)
+	checkListening(r, server, sample.ListenLine, sample.ListenURL)
+	checkBaseURL(r, server, sample)
+}
+
+// checkArgsName checks that one of the arguments of the call holds the value that the call got.
+func checkArgsName(r Reporter, call string, args []string, value string) {
+	r.Helper()
+
+	named := slices.ContainsFunc(args, func(arg string) bool { return strings.Contains(arg, value) })
+	expect(r, named, "the arguments %q of %s do not name %s", args, call, value)
+}
+
+// checkListening checks that Listening reads url from the listen line, and no URL from an unrelated line.
+func checkListening(r Reporter, server agent.Server, line, url string) {
+	r.Helper()
+
+	if line == "" {
+		r.Errorf("the profile sets a Server, but the suite has no listen line: pass WithServer")
+
+		return
+	}
+
+	got, ok := server.Listening(line)
+	expect(r, ok && got == url, "Listening does not read the URL %q from the listen line %q: it returns %q and %t", url, line, got, ok)
+
+	_, ok = server.Listening(otherLine)
+	expect(r, !ok, "Listening takes a line with no URL for the listen line")
+}
+
+// checkBaseURL checks that BaseURL reads the model of the sample from its models answer, that a model which the answer does not name is the error that makes
+// the runner ask again, and that a text which is no answer is an error.
+func checkBaseURL(r Reporter, server agent.Server, sample ServerSample) {
+	r.Helper()
+
+	if sample.Models == "" {
+		r.Errorf("the profile sets a Server, but the suite has no answer of the models call: pass WithServer")
+
+		return
+	}
+
+	got, err := server.BaseURL(sample.Models, sample.Model)
+	expect(r, err == nil && got == sample.BaseURL, "BaseURL does not read the base URL %q of %s from the models answer: it returns %q and %v",
+		sample.BaseURL, sample.Model, got, err)
+
+	_, err = server.BaseURL(sample.Models, unnamedModel)
+	expect(r, errors.Is(err, agent.ErrModelNotNamed),
+		"for a model that the models answer does not name, BaseURL must return an error that wraps agent.ErrModelNotNamed: it returns %v", err)
+
+	_, err = server.BaseURL(otherLine, sample.Model)
+	expect(r, err != nil, "BaseURL gives no error for a text that is no models answer")
 }
 
 // CheckRun starts a fake CLI named by the profile, in dir, and checks what it saw: the arguments of the profile, the prompt on stdin,

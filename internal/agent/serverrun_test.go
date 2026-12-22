@@ -110,7 +110,7 @@ const servedScript = `#!/bin/bash
 here=$(dirname "$0")
 case "$1" in
 serve)
-  if [ -e "$here/serverexit" ]; then echo "the server failed" >&2; exit 4; fi
+  if [ -e "$here/serverexit" ]; then echo "the server failed" >&2; code=$(cat "$here/serverexit"); exit "${code:-4}"; fi
   exec "$(cat "$here/server")" ` + serveArg + ` "$2" "$(cat "$here/mode" 2>/dev/null)" "$here" ;;
 models)
   echo "$*" >> "$here/asks"
@@ -131,28 +131,40 @@ type served struct{ agent.Adapter }
 func (a served) Profile() agent.Profile {
 	profile := a.Adapter.Profile()
 	profile.SupportedFrom, profile.SupportedBefore = "2.0.0", "3.0.0"
-	profile.Server = agent.Server{
-		From:      "2.0.0",
-		Password:  "FAKE_PASSWORD",
-		Serve:     func(port int) []string { return []string{"serve", strconv.Itoa(port)} },
-		Attach:    func(url string) []string { return []string{"--server", url} },
-		Models:    func(url string) []string { return []string{"models", url} },
-		BaseURL:   modelBase,
-		Listening: listenURL,
-	}
+	profile.Server = cliServer{}
 
 	return profile
 }
 
-// listenURL reads the URL that follows listenText in the line.
-func listenURL(line string) (string, bool) {
+// unreadableAnswer starts a models answer that the fake server cannot read.
+const unreadableAnswer = "unreadable"
+
+// cliServer is the server of the fake CLI.
+type cliServer struct{}
+
+func (cliServer) From() string { return "2.0.0" }
+
+func (cliServer) Password() string { return "FAKE_PASSWORD" }
+
+func (cliServer) Serve(port int) []string { return []string{"serve", strconv.Itoa(port)} }
+
+func (cliServer) Attach(url string) []string { return []string{"--server", url} }
+
+func (cliServer) Models(url string) []string { return []string{"models", url} }
+
+// Listening reads the URL that follows listenText in the line.
+func (cliServer) Listening(line string) (string, bool) {
 	_, address, found := strings.Cut(line, listenText)
 
 	return strings.TrimSpace(address), found
 }
 
-// modelBase reads the base URL of the model from the line "<model> <base URL>" of the models answer.
-func modelBase(printed, model string) (string, error) {
+// BaseURL reads the base URL of the model from the line "<model> <base URL>" of the models answer.
+func (cliServer) BaseURL(printed, model string) (string, error) {
+	if strings.HasPrefix(printed, unreadableAnswer) {
+		return "", errors.New("the models answer cannot be read")
+	}
+
 	for line := range strings.Lines(printed) {
 		if base, ok := strings.CutPrefix(strings.TrimSpace(line), model+" "); ok {
 			return base, nil
@@ -238,6 +250,7 @@ func TestRunner_AServedCliRunsTheStepThroughItsServerAndStopsTheServerAfterTheRu
 	assert.FileExists(t, filepath.Join(f.records, "reached"), "the server listens on the port of the step while the step runs")
 	assert.Regexp(t, `(?m)^FAKE_PASSWORD=\S+$`, record(t, f.records, "env"), "the step gets the password of its server")
 	assert.False(t, listening(t, attachedPort(t, f)), "the server of the run stops when the run ends")
+	assert.Contains(t, f.log.String(), listenText, "the output of the server reaches the log of the run")
 }
 
 func TestRunner_AServerThatExitsBeforeItListensEndsTheRunWithItsExitCodeAndTheStepDoesNotStart(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
@@ -253,6 +266,18 @@ func TestRunner_AServerThatExitsBeforeItListensEndsTheRunWithItsExitCodeAndTheSt
 	assert.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
 	assert.Empty(t, pids, "OnStart gets no pid: the step never ran, and the server has ended")
 	assert.Equal(t, 4, got.ExitCode, "the run ends with the exit code of the server")
+	assert.Contains(t, got.Stderr, "the server failed", "the output of the server reaches the run")
+	assert.NoFileExists(t, filepath.Join(f.records, "args"), "the step never ran")
+}
+
+func TestRunner_AServerThatExitsWithCodeZeroBeforeItListensIsAStepThatDidNotStart(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f := newFixture(t, "claude", claude.Name, "")
+	withServer(t, f, map[string]string{"serverexit": "0"})
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
+	assert.Contains(t, got.Note, "stopped with exit code 0 before it listened, so the step did not start")
 	assert.Contains(t, got.Stderr, "the server failed", "the output of the server reaches the run")
 	assert.NoFileExists(t, filepath.Join(f.records, "args"), "the step never ran")
 }
@@ -347,6 +372,18 @@ func TestRunner_AConfinedServedStepWhoseModelsAskFailsDoesNotStart(t *testing.T)
 
 	assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
 	assert.Contains(t, got.Note, "ask the server of the CLI for the models: exit status 3")
+	assert.NoFileExists(t, filepath.Join(f.records, "args"), "the step never ran")
+}
+
+func TestRunner_AConfinedServedStepWhoseModelsAnswerCannotBeReadDoesNotStart(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, _ := confined(t, "")
+	f.spec.Model = "p/m"
+	withServer(t, f, map[string]string{"models": unreadableAnswer})
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
+	assert.Contains(t, got.Note, "the models answer cannot be read")
 	assert.NoFileExists(t, filepath.Join(f.records, "args"), "the step never ran")
 }
 

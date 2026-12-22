@@ -73,17 +73,3 @@ func Verdict(err error) string {
 
 	return "ok"
 }
-
-// FreePort returns a port of 127.0.0.1 that no listener holds now.
-func FreePort(r reporter) int {
-	r.Helper()
-
-	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
-	must(r, err)
-
-	addr, ok := ln.Addr().(*net.TCPAddr)
-	expect(r, ok, "a tcp listener has a tcp address")
-	must(r, ln.Close())
-
-	return addr.Port
-}

@@ -36,14 +36,6 @@ func TestProbe_AnswersOkOrRefusedForItsVerbsAndAsksMoreForAnyOther(t *testing.T)
 	}
 }
 
-func TestFreePort_GivesATCPPort(t *testing.T) {
-	t.Parallel()
-
-	if port := FreePort(t); port < 1 || port > 65535 {
-		t.Errorf("the port is %d, want one in 1 to 65535", port)
-	}
-}
-
 func TestProbe_AProbeWithNoMoreVerbsRefusesAnyOtherVerb(t *testing.T) {
 	t.Parallel()
 
