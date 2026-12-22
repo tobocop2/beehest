@@ -236,7 +236,7 @@ func TestRunner_ReportsThePidOfTheAgentToOnStartBeforeItEnds(t *testing.T) { //n
 
 	var pids []int
 
-	f.spec.OnStart = func(pid int) { pids = append(pids, pid) }
+	f.spec.OnStart = func(pid int, _ string) { pids = append(pids, pid) }
 
 	got := agent.Runner{}.Run(context.Background(), f.spec)
 
@@ -496,7 +496,7 @@ func TestRunner_ACancelInsideOnStartKillsTheGroupBeforeTheWaitDelay(t *testing.T
 
 	started := 0
 	goneAfter := make(chan time.Duration, 1)
-	f.spec.OnStart = func(pid int) {
+	f.spec.OnStart = func(pid int, _ string) {
 		started = pid
 
 		for !fileExists(filepath.Join(f.records, "grandchild")) {

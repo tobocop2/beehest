@@ -262,7 +262,7 @@ func runConfined(ctx context.Context, c confinement, dir string, argv, env []str
 
 	child, stop, err := c.start(ctx, cmd, &out, &errs)
 	if err == nil {
-		err = waitFor(child, nil)
+		err = child.Wait()
 	}
 
 	killLeftovers(child)

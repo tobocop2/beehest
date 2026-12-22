@@ -121,7 +121,7 @@ func TestRun_AScopeThatCannotStartDoesNotStartTheRun(t *testing.T) { //nolint:pa
 
 	var pids []int
 
-	f.spec.OnStart = func(pid int) { pids = append(pids, pid) }
+	f.spec.OnStart = func(pid int, _ string) { pids = append(pids, pid) }
 
 	got := agent.Runner{}.Run(context.Background(), f.spec)
 
@@ -155,6 +155,56 @@ func TestRun_AFailedScopeStopIsNamedInTheNote(t *testing.T) { //nolint:parallelt
 	assert.Equal(t, 7, got.ExitCode, "or the exit code of the CLI")
 	assert.Contains(t, got.Note, "the scope of the run did not stop, so a process of the run may still run")
 	assert.Contains(t, got.Note, "Access denied")
+}
+
+func TestRun_AServedRunGivesItsServerAScopeOfItsOwnAndStopsBothScopes(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f := scoped(t, "")
+	withServer(t, f, nil)
+	reported := reportsOf(f)
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assert.Empty(t, got.Note)
+	require.Len(t, *reported, 2, "the server, then the step")
+
+	server, step := (*reported)[0], (*reported)[1]
+	assert.True(t, strings.HasPrefix(server.scope, "beehest-"), "the server has a scope with a new name: %q", server.scope)
+	assert.Equal(t, scopeUnit, step.scope, "the step has the scope of the run")
+	assert.Equal(t, []string{stopCall(scopeUnit), stopCall(server.scope)}, callsOf(t, f.records, "ctl.log"), "the end of the run stops the step, then its server")
+
+	started := strings.Join(callsOf(t, f.records, "run.log"), "\n")
+	assert.Regexp(t, "--unit="+server.scope+" .* serve [0-9]+", started, "the server started in the scope that the run reported")
+}
+
+func TestRun_AServedRunNamesEachScopeThatDoesNotStop(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f := scoped(t, "")
+	withServer(t, f, nil)
+	require.NoError(t, exectest.Write(filepath.Join(f.records, "systemctl"), "#!/bin/sh\necho \"denied $5\" >&2\nexit 1\n"))
+
+	reported := reportsOf(f)
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	assert.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	require.Len(t, *reported, 2)
+
+	for _, process := range *reported {
+		assert.Contains(t, got.Note, "denied "+process.scope+".scope")
+	}
+}
+
+func TestRun_AModelsServerWhoseScopeDoesNotStopKeepsTheStepFromStarting(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, _ := confined(t, "")
+	installScope(t, f.records)
+	f.spec.Scope, f.spec.Model = scopeUnit, "p/m"
+	withServer(t, f, map[string]string{"models": "p/m http://127.0.0.1:9999/v1\n"})
+	require.NoError(t, exectest.Write(filepath.Join(f.records, "systemctl"), "#!/bin/sh\necho 'Access denied' >&2\nexit 1\n"))
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
+	assert.Contains(t, got.Note, "Access denied")
+	assert.NoFileExists(t, filepath.Join(f.records, "args"), "the step never ran beside a server that may still run")
 }
 
 func TestRun_AScopeThatIsNotLoadedAfterTheRunIsNoFailure(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process

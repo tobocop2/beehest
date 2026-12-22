@@ -119,7 +119,7 @@ func (a *fakeAgents) Run(ctx context.Context, request AgentRequest) (agent.Resul
 	}
 
 	if a.pid != 0 {
-		request.Started(a.pid)
+		request.Started(a.pid, request.Scope)
 
 		// The kill is never stopped: a stop that wins the race against the start of the function would leave the group alive, as no release kills it now.
 		// It stands in for the end of the agent: the real runner kills the group when the context ends (the cancel function of the command) and again

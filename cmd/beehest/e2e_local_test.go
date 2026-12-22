@@ -348,6 +348,7 @@ func wrapperText(found string) string {
 
 // cmdIsolate sets PATH to the fake claude of the script (the folder fake), the beehest commands and the wrappers in tools, and TOOLS to the folder of the wrappers.
 // A script that turns the sandbox on lists $TOOLS in the sandbox_read of its project file, so that the sandbox can start the wrappers.
+// COMMANDS is the folder of the beehest commands, for a script whose fake CLI starts one of them in the sandbox.
 // A wrapper runs the program of the machine by its full path, so the script sees git and sh and no other tool of the machine.
 // The folder fake also gets fakeBwrap: on Linux a sandboxed Claude step starts its CLI under bwrap, and the isolated PATH has no real one.
 func cmdIsolate(ts *testscript.TestScript, tools string) {
@@ -371,6 +372,7 @@ func cmdIsolate(ts *testscript.TestScript, tools string) {
 	writeFakeBwrap(ts, fake)
 	ts.Setenv("PATH", strings.Join([]string{fake, commands, tools}, string(os.PathListSeparator)))
 	ts.Setenv("TOOLS", tools)
+	ts.Setenv("COMMANDS", commands)
 }
 
 // cmdExitCode is "exitcode <code> <command> [args...]": it runs the command and fails unless it exits with the code.

@@ -240,7 +240,7 @@ func (e *Engine) agentRequest(ctx context.Context, holder *attempt, in PhaseInpu
 	}
 
 	return AgentRequest{
-		Run: in.Run, Call: in.Call, Item: in.Item, Project: in.Project, Login: in.Login, Started: e.recordGroup(ctx, holder, in, unit), Scope: unit, Named: named, Said: said, Redact: e.redact, Lost: lost,
+		Run: in.Run, Call: in.Call, Item: in.Item, Project: in.Project, Login: in.Login, Started: e.recordGroup(ctx, holder, in), Scope: unit, Named: named, Said: said, Redact: e.redact, Lost: lost,
 		Prompt: in.Prompt, Resume: in.Resume, Model: in.Model, Timeout: in.Timeout, IdleTimeout: in.IdleTimeout,
 		MaxBudget: in.MaxBudget, MaxContextPercent: in.MaxContextPercent, NoEdits: in.NoEdits, Sandbox: in.Sandbox, Skills: in.Skills, OutputFile: in.OutputFile, Outputs: in.Outputs, Shapes: in.Shapes,
 		DataFile: data,
@@ -413,10 +413,11 @@ func (s *sessionSaver) finish() {
 	<-s.done
 }
 
-// recordGroup returns the function that writes the process group of an agent to the process file, under the attempt whose claim the agent runs under.
+// recordGroup returns the function that writes the process group of an agent, or of a server of its CLI, to the process file with its scope, under the attempt
+// whose claim the agent runs under.
 // A failed write is logged. The file serves the next start of beehest run: the next worker kills the groups that a crash left.
-func (e *Engine) recordGroup(ctx context.Context, a *attempt, in PhaseInput, unit string) func(pid int) {
-	return func(pid int) {
+func (e *Engine) recordGroup(ctx context.Context, a *attempt, in PhaseInput) func(pid int, unit string) {
+	return func(pid int, unit string) {
 		if err := e.procs.add(ctx, a, pid, unit); err != nil {
 			e.logger.WarnContext(ctx, "cannot record the agent process", "item", in.Item, "error", err)
 		}

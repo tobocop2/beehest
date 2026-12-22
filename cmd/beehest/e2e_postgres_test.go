@@ -15,6 +15,7 @@ import (
 	"github.com/rogpeppe/go-internal/testscript"
 
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/sandbox/gitreads"
 	"github.com/tobocop2/beehest/internal/store/storetest"
 )
 
@@ -29,6 +30,7 @@ const (
 
 const (
 	e2eUserManagerCondition = "usermanager"
+	e2eSandboxCondition     = "sandbox"
 	e2eHostRuntimeVariable  = "HOST_XDG_RUNTIME_DIR"
 	e2eHostSystemdRunDir    = "HOST_SYSTEMD_RUN_DIR"
 )
@@ -66,6 +68,10 @@ func e2eCondition(name string) (bool, error) {
 		info, err := os.Stat(filepath.Join(hostRuntimeDir(), "bus"))
 
 		return err == nil && info.Mode().Type() == os.ModeSocket, nil
+	case e2eSandboxCondition:
+		_, err := gitreads.ChooseEnforcer("")
+
+		return err == nil, nil
 	default:
 		return false, &unknownCondition{name}
 	}

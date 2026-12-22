@@ -1,0 +1,16 @@
+#!/bin/sh
+# The fake OpenCode 2.x of the scripts that kill the engine. Its server and its step are the test binary, and their arguments name the work folder.
+# With the file detach beside it, the server starts a child that leaves its session, as a tool of the real one can. With the file hang, the step does not end.
+case "$1" in
+  --version) echo 2.5.1; exit 0 ;;
+  api) echo '{"data":[{"id":"m","providerID":"stubprov","settings":{"baseURL":"https://provider.test/v1"}}]}'; exit 0 ;;
+  session) exit 1 ;;
+  serve)
+    if [ -e "@WORK@/fake/detach" ]; then /usr/bin/setsid beehestreal --fake-opencode-hold "@WORK@" < /dev/null > /dev/null 2>&1 & fi
+    exec beehestreal --fake-opencode-serve serve "@WORK@" "$@" ;;
+esac
+cat > /dev/null
+echo '{"type":"step_start","sessionID":"ses_1","part":{"type":"step-start"}}'
+if [ -e "@WORK@/fake/hang" ]; then exec beehestreal --fake-opencode-hold "@WORK@" > /dev/null 2>&1; fi
+echo '{"type":"text","sessionID":"ses_1","part":{"type":"text","text":"done"}}'
+echo '{"type":"step_finish","sessionID":"ses_1","part":{"type":"step-finish","reason":"stop","tokens":{"total":2,"input":1,"output":1,"reasoning":0,"cache":{"write":0,"read":0}},"cost":0}}'
