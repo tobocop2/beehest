@@ -4,7 +4,8 @@
 #   - make liter-llm-native, go vet, make format-check, make lint and the secret scan, for the whole module;
 #   - the tests of scan-tests.tsv, always. They read the source, the documents or a golden list, so a change in one package can make a test of another red;
 #   - the tests of each package that holds a changed file. A changed .star file or a changed file in docs/ adds ./examples.
-#     A changed Go file, module file or file in examples/ adds ./cmd/beehest, whose end-to-end scripts run the built program;
+#     A changed Go file, module file or file in examples/ adds ./cmd/beehest, whose end-to-end scripts run the built program.
+#     Its tests run in three parts, one after the other, because one run of all of them passes the time limit of a run on a small host;
 #   - for a package of HEAVY, only the tests that the changed test files name;
 #   - the end-to-end scripts that changed, when ./cmd/beehest does not run;
 #   - for a changed file in scripts/ or .github/workflows/, the script <name>-test.sh, and the tests and end-to-end scripts that name the file.
@@ -185,7 +186,13 @@ step lint make lint
 step secrets sh scripts/secret-scan.sh
 
 light=
+command=
 for package in $(lines $packages); do
+	if [ "$package" = cmd/beehest ]; then
+		command=' ./cmd/beehest'
+		continue
+	fi
+
 	if ! is_heavy "$package"; then
 		light="$light ./$package"
 		continue
@@ -205,7 +212,7 @@ done
 
 tab=$(printf '\t')
 while IFS=$tab read -r package patterns <&3; do
-	case "$light " in
+	case "$light$command " in
 	*" $package "*) ;;
 	*) tests "scan-$(printf '%s' "${package#./}" | tr / -)" -run "^($patterns)\$" "$package" ;;
 	esac
@@ -215,9 +222,10 @@ if [ -n "$light" ]; then
 	tests packages $light
 fi
 
-case "$light " in
-*' ./cmd/beehest '*) e2e= ;;
-esac
+if [ -n "$command" ]; then
+	e2e=
+	step command make -k test-run-cmd-1 test-run-cmd-2 test-run-cmd-3 CMD_SHARD_COUNT=3 GO_TEST_TIMEOUT=18m GO_TEST_PROCS_HEAVY="$(getconf _NPROCESSORS_ONLN)"
+fi
 
 if [ -n "$e2e" ]; then
 	named e2e "$(lines $e2e | sed 's,^,TestScripts/,')" -run "^TestScripts\$/^($(lines $e2e | joined))\$" ./cmd/beehest

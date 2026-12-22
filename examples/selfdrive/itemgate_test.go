@@ -73,6 +73,9 @@ func gateRepo() map[string]string {
 	}
 }
 
+// wholeCommand is the call that runs all tests of cmd/beehest.
+const wholeCommand = "make -k test-run-cmd-1 test-run-cmd-2 test-run-cmd-3 CMD_SHARD_COUNT=3 GO_TEST_TIMEOUT=18m "
+
 // gateRun is one run of the item gate in a clone whose head changes the given files.
 type gateRun struct {
 	out   string
@@ -151,40 +154,40 @@ func TestItemGate_RunsTheTestsThatTheChangeReachesAndNoOther(t *testing.T) {
 	}{
 		"a_package_runs_whole": {
 			change: map[string]string{"internal/gate/gate.go": "package gate // new\n"},
-			want:   []string{"-timeout 18m ./cmd/beehest ./internal/gate\n"},
+			want:   []string{wholeCommand, "-timeout 18m ./internal/gate\n"},
 			never:  []string{"./internal/flow", "./examples", "TestScan", "TestOther"},
 		},
 		"a_go_file_in_testdata_runs_the_package_above_it": {
 			change: map[string]string{"internal/gate/testdata/fix.go": "package fix // new\n"},
-			want:   []string{"-timeout 18m ./cmd/beehest ./internal/gate\n"},
+			want:   []string{wholeCommand, "-timeout 18m ./internal/gate\n"},
 		},
 		"a_heavy_package_runs_the_tests_of_the_changed_test_files": {
 			change: map[string]string{"internal/flow/engine.go": "package flow // new\n", "internal/flow/new_test.go": "package flow\n\nfunc TestNew(t *testing.T) {}\n\nfunc TestNewer(t *testing.T) {}\n\nfunc helper() {}\n"},
-			want:   []string{"-run ^(TestNew|TestNewer)$ ./internal/flow\n", "-timeout 18m ./cmd/beehest\n", "ran scripts/flow-shards.sh check test-flow-list.log scripts/flow-test-times.txt\n"},
+			want:   []string{"-run ^(TestNew|TestNewer)$ ./internal/flow\n", wholeCommand, "ran scripts/flow-shards.sh check test-flow-list.log scripts/flow-test-times.txt\n"},
 			never:  []string{"TestEngine", "helper"},
 		},
 		"a_module_file_runs_the_command": {
 			change: map[string]string{"go.mod": "module m\n"},
-			want:   []string{"-timeout 18m ./cmd/beehest\n"},
+			want:   []string{wholeCommand},
 		},
 		"a_file_of_an_example_runs_the_command": {
 			change: map[string]string{"examples/notes.md": "text\n"},
-			want:   []string{"-timeout 18m ./cmd/beehest ./examples\n"},
+			want:   []string{wholeCommand, "-timeout 18m ./examples\n"},
 		},
 		"the_whole_command_runs_a_changed_end_to_end_script_once": {
 			change: map[string]string{"cmd/beehest/main.go": "package main // new\n", "cmd/beehest/testdata/e2e/serve.txt": "exec beehest serve --new\n"},
-			want:   []string{"-timeout 18m ./cmd/beehest\n"},
+			want:   []string{wholeCommand},
 			never:  []string{"TestScripts"},
 		},
 		"a_changed_end_to_end_script_runs_alone": {
 			change: map[string]string{"cmd/beehest/testdata/e2e/serve.txt": "exec beehest serve --new\n"},
 			want:   []string{"-run ^TestScripts$/^(serve)$ ./cmd/beehest\n"},
-			never:  []string{"mutation-results"},
+			never:  []string{"mutation-results", wholeCommand},
 		},
 		"a_script_runs_its_test_script": {
 			change: map[string]string{"scripts/check-aur.sh": calledScript + "# new\n"},
 			want:   []string{"ran scripts/check-aur-test.sh \n"},
-			never:  []string{"TestScripts", "./internal/gate"},
+			never:  []string{"TestScripts", "-timeout 18m ./internal/gate", wholeCommand},
 		},
 		"a_script_runs_the_tests_that_name_it": {
 			change: map[string]string{"scripts/mutation-pr.sh": calledScript + "# new\n"},
@@ -220,7 +223,7 @@ func TestItemGate_RunsTheTestsThatTheChangeReachesAndNoOther(t *testing.T) {
 		},
 		"a_deleted_file_runs_its_package": {
 			change: map[string]string{"internal/readrules/rules.go": ""},
-			want:   []string{"-timeout 18m ./cmd/beehest ./internal/readrules\n"},
+			want:   []string{wholeCommand, "-timeout 18m ./internal/readrules\n"},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -261,25 +264,25 @@ func TestItemGate_RefusesAHeavyPackageThatChangesWithNoTest(t *testing.T) {
 func TestItemGate_RefusesANamedRunThatRanNoTest(t *testing.T) {
 	t.Parallel()
 
-	change := map[string]string{
-		"internal/flow/new_test.go":          "package flow\n\nfunc TestNew(t *testing.T) {}\n\nfunc TestNewer(t *testing.T) {}\n",
-		"cmd/beehest/testdata/e2e/serve.txt": "exec beehest serve --help\n",
-	}
+	tests := map[string]string{"internal/flow/new_test.go": "package flow\n\nfunc TestNew(t *testing.T) {}\n\nfunc TestNewer(t *testing.T) {}\n"}
+	script := map[string]string{"cmd/beehest/testdata/e2e/serve.txt": "exec beehest serve --help\n"}
 
 	for name, tc := range map[string]struct {
+		change map[string]string
 		absent string
 		code   int
 		out    string
 	}{
-		"every_named_test_is_absent": {absent: "TestNew TestNewer", code: 1, out: "item-gate: failed: named-flow-ran-no-test\n"},
-		"one_named_test_is_absent":   {absent: "TestNew", out: "note TestNew did not run here. A build tag or a file name can keep it for another system\n"},
-		"the_script_is_absent":       {absent: "serve", code: 1, out: "item-gate: failed: e2e-ran-no-test\n"},
-		"each_one_ran":               {out: "item-gate: passed\n"},
+		"every_named_test_is_absent": {change: tests, absent: "TestNew TestNewer", code: 1, out: "item-gate: failed: named-flow-ran-no-test\n"},
+		"one_named_test_is_absent":   {change: tests, absent: "TestNew", out: "note TestNew did not run here. A build tag or a file name can keep it for another system\n"},
+		"the_script_is_absent":       {change: script, absent: "serve", code: 1, out: "item-gate: failed: e2e-ran-no-test\n"},
+		"each_test_ran":              {change: tests, out: "item-gate: passed\n"},
+		"the_script_ran":             {change: script, out: "item-gate: passed\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			run := runItemGate(t, change, "ABSENT="+tc.absent)
+			run := runItemGate(t, tc.change, "ABSENT="+tc.absent)
 
 			assert.Equal(t, tc.code, run.code, run.out)
 			assert.Contains(t, run.out, tc.out)
@@ -337,7 +340,8 @@ func TestItemGate_ARedStepFailsTheGateAndTheLaterStepsStillRun(t *testing.T) {
 	assert.Equal(t, 1, run.code)
 	assert.Contains(t, run.out, "STEP_RESULT name=lint rc=1\n")
 	assert.Contains(t, run.out, "item-gate: failed: lint\n")
-	assert.Contains(t, run.calls, "-timeout 18m ./cmd/beehest ./internal/gate\n")
+	assert.Contains(t, run.calls, "-timeout 18m ./internal/gate\n")
+	assert.Contains(t, run.calls, wholeCommand)
 }
 
 func TestItemGate_AHeadWithNoBaseRunsTheFullGate(t *testing.T) {
