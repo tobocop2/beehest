@@ -16,10 +16,9 @@ type Profile struct {
 	Args   []string
 	// EditArgs follow Args unless the spec sets NoEdits. They let the CLI edit files in the work folder.
 	EditArgs []string
-	// NoEditArgs and NoEditEnv are for a CLI that edits files unless told not to. The runner adds NoEditArgs after Args and NoEditEnv after the allow-list
-	// when the spec sets NoEdits, and adds neither otherwise. A launch cannot change a variable of NoEditEnv.
+	// NoEditArgs are for a CLI that edits files unless an argument tells it not to. The runner adds them after Args when the spec sets NoEdits.
+	// A CLI that reads this from its config gets it from the launch (LaunchInput.Edits).
 	NoEditArgs []string
-	NoEditEnv  map[string]string
 	ConfigVars []string
 	// ConfigHome is the folder under the home folder where the CLI keeps its config when the runner sets no config folder. Empty means the CLI has none.
 	ConfigHome string

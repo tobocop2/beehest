@@ -125,7 +125,7 @@ type Spec struct {
 	// Traceparent, when set, is the W3C TRACEPARENT that the CLI gets, with the OpenTelemetry export variables of Env (exportNames). No other trace or telemetry variable reaches the CLI.
 	Traceparent string
 	// NoEdits, when set, leaves out the arguments of the profile that let the CLI edit files (Profile.EditArgs) and adds the ones that turn editing off
-	// (Profile.NoEditArgs and Profile.NoEditEnv).
+	// (Profile.NoEditArgs). The launch gets it too, as LaunchInput.Edits.
 	NoEdits bool
 	// Sandbox, when set, confines the shell of the run by the plan. The run does not start if the adapter has no sandbox, the system is Windows or the CLI is too old.
 	// The environment of the CLI then holds no proxy variable and no agent socket, and git reads no global or system config.

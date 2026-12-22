@@ -25,7 +25,7 @@ The keys `timeout` and `idle_timeout` of the `agent` call take a duration text, 
 
 ### The OpenCode adapter and its limits
 
-The adapter starts `opencode run --format json` and reads its event stream. The prompt goes on stdin; no message argument follows `run`. The adapter never passes `--auto`, so a file tool that reaches outside the work folder stays refused, except the folder of the output file of the step: the launch allows it in the config of the run (`OPENCODE_CONFIG_CONTENT`, `external_directory`).
+The adapter starts `opencode run --format json` and reads its event stream. The prompt goes on stdin; no message argument follows `run`. The adapter never passes `--auto`, so a file tool that reaches outside the work folder stays refused, except the folder of the output file of the step: the launch allows it in the config of the run (`OPENCODE_CONFIG_CONTENT`, `external_directory`). A step with `edits = False` gets the permission `edit` as `deny` in the same config, at the top level and for the agent `build`, so a permission in the config of the project does not open the edits again. OpenCode 2.x does not read the variable `OPENCODE_PERMISSION`. The shell of such a step can still write a file. The limit that stays: a config that sets `default_agent` to another agent, and allows `edit` for that agent, opens the edits in a step with no sandbox.
 
 A step author must know these limits:
 

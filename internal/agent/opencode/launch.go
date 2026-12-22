@@ -7,8 +7,8 @@ import (
 	"github.com/tobocop2/beehest/internal/agent"
 )
 
-// Plain returns the launch of a run with no sandbox. The run stays open: the launch only opens each file of in.Write to the file tools and gives the CLI each
-// skill of in.Skills (see inlineConfig). With no file and no skill it is empty.
+// Plain returns the launch of a run with no sandbox. The run stays open: the launch only opens each file of in.Write to the file tools, gives the CLI each
+// skill of in.Skills and denies the edits of a run that may not edit (see inlineConfig). It is empty when the run asks for none of them.
 func (Adapter) Plain(in agent.LaunchInput) agent.Launch {
 	return inlineConfig(agent.Launch{}, in)
 }
@@ -41,33 +41,45 @@ const seededConfig = "opencode"
 // skillsFolder is the folder of the run folder that holds the copy of each skill of the run, one folder per skill.
 const skillsFolder = "skills"
 
-// runConfig is the inline config of a run. Permission opens folders outside the work folder to the file tools; OPENCODE_PERMISSION is not used, because the
-// profile sets it for a step with no edits. Skills names the folders that the CLI loads skills from, over the skill folders of its config.
+// defaultAgent is the agent of OpenCode that runs a prompt when no config names another one.
+const defaultAgent = "build"
+
+// deny is the permission value that takes a tool away from the run.
+const deny = "deny"
+
+// runConfig is the inline config of a run. Permission opens folders outside the work folder to the file tools and takes tools away; OPENCODE_PERMISSION is
+// not used, because OpenCode 2.x does not read it. Agent holds the denials again for the default agent, whose own permission in a config file wins over
+// Permission. Skills names the folders that the CLI loads skills from, over the skill folders of its config.
 type runConfig struct {
-	Permission *permission `json:"permission,omitempty"`
-	Skills     []string    `json:"skills,omitempty"`
+	Permission permission             `json:"permission,omitzero"`
+	Agent      map[string]agentConfig `json:"agent,omitempty"`
+	Skills     []string               `json:"skills,omitempty"`
+}
+
+// agentConfig is the part of runConfig for one agent of OpenCode.
+type agentConfig struct {
+	Permission permission `json:"permission"`
 }
 
 // permission is the permission part of runConfig.
 type permission struct {
-	ExternalDirectory map[string]string `json:"external_directory"`
+	ExternalDirectory map[string]string `json:"external_directory,omitempty"`
+	Edit              string            `json:"edit,omitempty"`
 }
 
-// inlineConfig returns the launch with the folder of each file of in.Write allowed for the file tools, as a pattern of the folder with a /* tail, and each
-// folder of in.Skills copied into the skills folder of the run folder, which the config names. With no file and no skill the launch is unchanged.
+// inlineConfig returns the launch with the folder of each file of in.Write allowed for the file tools, as a pattern of the folder with a /* tail, each
+// folder of in.Skills copied into the skills folder of the run folder, which the config names, and the file edits denied for a run that may not edit.
+// The launch is unchanged for a run that asks for none of them.
 func inlineConfig(launch agent.Launch, in agent.LaunchInput) agent.Launch {
-	if len(in.Write) == 0 && len(in.Skills) == 0 {
+	if len(in.Write) == 0 && len(in.Skills) == 0 && in.Edits {
 		return launch
 	}
 
-	config := runConfig{Permission: writePermission(in.Write)}
-
 	if len(in.Skills) > 0 {
-		config.Skills = []string{filepath.Join(in.RunDir, skillsFolder)}
 		launch.Copies = skillCopies(in.Skills)
 	}
 
-	raw, _ := json.Marshal(config) //nolint:errcheck,errchkjson // a struct of strings always encodes
+	raw, _ := json.Marshal(configOf(in)) //nolint:errcheck,errchkjson // a struct of strings always encodes
 
 	if launch.Env == nil {
 		launch.Env = map[string]string{}
@@ -78,18 +90,45 @@ func inlineConfig(launch agent.Launch, in agent.LaunchInput) agent.Launch {
 	return launch
 }
 
-// writePermission returns the permission that allows the folder of each file of write for the file tools, or nil with no file.
-func writePermission(write []string) *permission {
+// configOf returns the inline config of a run.
+func configOf(in agent.LaunchInput) runConfig {
+	config := runConfig{Permission: denials(in)}
+	config.Permission.ExternalDirectory = writeFolders(in.Write)
+
+	if !in.Edits {
+		config.Agent = map[string]agentConfig{defaultAgent: {Permission: denials(in)}}
+	}
+
+	if len(in.Skills) > 0 {
+		config.Skills = []string{filepath.Join(in.RunDir, skillsFolder)}
+	}
+
+	return config
+}
+
+// denials returns the permission that takes the file edits away from a run that may not edit. It is empty for a run that may.
+func denials(in agent.LaunchInput) permission {
+	var denied permission
+
+	if !in.Edits {
+		denied.Edit = deny
+	}
+
+	return denied
+}
+
+// writeFolders returns the rules that allow the folder of each file of write for the file tools, or nil with no file.
+func writeFolders(write []string) map[string]string {
 	if len(write) == 0 {
 		return nil
 	}
 
-	allowed := permission{ExternalDirectory: make(map[string]string, len(write))}
+	allowed := make(map[string]string, len(write))
 	for _, file := range write {
-		allowed.ExternalDirectory[filepath.Dir(file)+"/*"] = "allow"
+		allowed[filepath.Dir(file)+"/*"] = "allow"
 	}
 
-	return &allowed
+	return allowed
 }
 
 // skillCopies maps the folder of each skill in the skills folder of the run, named as its source folder, to the source folder.

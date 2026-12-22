@@ -24,6 +24,8 @@ const (
 	// session is the session whose resume option and transcript the suite checks, and other is a second session.
 	session = "suite-session"
 	other   = "suite-other"
+	// runFolder is the run folder of the launches that the suite compares.
+	runFolder = "/run/folder"
 	// fakeCLI prints the arguments, the standard input and the environment of the run, one item for each line.
 	fakeCLI = "#!/bin/sh\necho \"args=$*\"\necho \"stdin=$(cat)\"\nenv\n"
 )
@@ -209,8 +211,9 @@ func runFake(adapter agent.Adapter, dir string, out io.Writer, change ...func(*a
 	return agent.Runner{Version: version}.Run(context.Background(), spec)
 }
 
-// CheckNoEdits starts the fake CLI with NoEdits set, and checks that it got the arguments of the profile followed by NoEditArgs, with no EditArgs, and every
-// variable of NoEditEnv. A run that may edit must get none of them. The argument list is exact, and launch is what the launch of the adapter adds after it.
+// CheckNoEdits starts the fake CLI with NoEdits set, and checks that it got the arguments of the profile followed by NoEditArgs, with no EditArgs.
+// The argument list is exact, and launch is what the launch of the adapter adds after it. It also checks that the adapter tells the CLI in some way that the
+// run may not edit: with an argument of the profile, or with a launch that differs from the one of a run that may edit.
 func CheckNoEdits(r Reporter, adapter agent.Adapter, dir string, launch ...string) {
 	r.Helper()
 
@@ -220,26 +223,21 @@ func CheckNoEdits(r Reporter, adapter agent.Adapter, dir string, launch ...strin
 		return
 	}
 
-	var noEdits, edits bytes.Buffer
+	var out bytes.Buffer
 
-	runFake(adapter, dir, &noEdits, func(s *agent.Spec) { s.NoEdits = true })
-	runFake(adapter, dir, &edits)
-
-	checkNoEditSeen(r, profile, strings.Split(noEdits.String(), "\n"), strings.Split(edits.String(), "\n"), launch)
-}
-
-// checkNoEditSeen checks the lines that the fake CLI printed for a step with no edits (seen) and for a step that may edit (mayEdit).
-func checkNoEditSeen(r Reporter, profile agent.Profile, seen, mayEdit, launch []string) {
-	r.Helper()
+	runFake(adapter, dir, &out, func(s *agent.Spec) { s.NoEdits = true })
 
 	args := slices.Concat(profile.Args, profile.NoEditArgs, launch)
-	expect(r, slices.Contains(seen, "args="+strings.Join(args, " ")), "the CLI of a step with no edits did not get the arguments %q", args)
+	expect(r, slices.Contains(strings.Split(out.String(), "\n"), "args="+strings.Join(args, " ")), "the CLI of a step with no edits did not get the arguments %q", args)
 
-	for name, value := range profile.NoEditEnv {
-		expect(r, name != profile.TokenVar && !slices.Contains(profile.ConfigVars, name), "the no-edit variable %s is a login variable of the profile", name)
-		expect(r, slices.Contains(seen, name+"="+value), "the CLI of a step with no edits did not get the variable %s", name)
-		expect(r, !hasPrefix(mayEdit, name+"="), "the CLI of a step that may edit got the no-edit variable %s", name)
-	}
+	may, none := adapter.Plain(agent.LaunchInput{RunDir: runFolder, Edits: true}), adapter.Plain(agent.LaunchInput{RunDir: runFolder})
+	expect(r, len(profile.EditArgs)+len(profile.NoEditArgs) > 0 || !sameLaunch(may, none),
+		"nothing tells the CLI that a step may not edit: set EditArgs or NoEditArgs in the profile, or read Edits in the launch")
+}
+
+// sameLaunch reports whether two launches start the CLI in the same way. The text form of a launch lists its maps in the order of their keys.
+func sameLaunch(a, b agent.Launch) bool {
+	return fmt.Sprintf("%+v", a) == fmt.Sprintf("%+v", b)
 }
 
 // CheckBudget starts the fake CLI with a cost cap of one dollar and checks that the profile keeps its word. A profile with BudgetFlag must pass the flag and the
@@ -331,7 +329,7 @@ func checkSeen(r Reporter, profile agent.Profile, dir string, seen, launch []str
 func CheckLaunch(r Reporter, adapter agent.Adapter) {
 	r.Helper()
 
-	in := agent.LaunchInput{RunDir: "/run/folder", Write: []string{outputFile}, Skills: []string{skillFolder}, Edits: true}
+	in := agent.LaunchInput{RunDir: runFolder, Write: []string{outputFile}, Skills: []string{skillFolder}, Edits: true}
 	plain := adapter.Plain(in)
 
 	checkLaunchFiles(r, "plain launch", plain)
