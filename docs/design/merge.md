@@ -276,6 +276,10 @@ The union merge needs git 2.38 or newer on the gate host, for `git merge-tree --
 
 No maintained Go library does this fold: go-git has no three-way tree merge, and libgit2 bindings need cgo.
 
+### Author check
+
+In a run of an own item, the gate of a batch can run on the machine of the owner. So the library passes the items of the batch to `base_tip`, and it rejects each member that the call refuses: the pull request of another account, an item with no pull request, and a read of the author that failed. The rejected member is in no fold and in no gate, and the other members go on. A copy of the library must pass `members` to `base_tip` and reject what `refused` lists. A copy with no `members` stops with an error. See [trust](trust.md).
+
 ### Head check
 
 Before the fold, the library checks that the head of each member is in the repository (`git cat-file -e <head>^{commit}`). A member with a missing head is rejected with "head X of M is not in the repository; fetch it". The check exists because `git merge-tree` exits with the conflict code for an unknown commit.

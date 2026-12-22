@@ -137,7 +137,8 @@ const trackerVersion = 6
 // Version 21 adds the pr_merged step: the pull requests merged into a base with the issues that each one closes.
 // Version 22 records in the step of the engine that reads who wrote the item (originStepName) the cluster that a foreign item pins the run to, in place of an empty record,
 // and adds the foreign_host field to the records of pr_read and preflight.
-const forgeVersion = 22
+// Version 23 judges the author in the pr_fetch step and in the base_tip step, which adds its refused field. A record of version 22 holds no judgement.
+const forgeVersion = 23
 
 // gateVersion is the version of the gate module. Version 3 records a lost host job in the gate step, then the wait for its proof (gate:lost-start, gate:lost-look.<k>
 // with a wait field), and in the item run the read of the proof after each answer of the owner (<call>/lost-ask.<n>).

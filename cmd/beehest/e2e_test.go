@@ -159,6 +159,11 @@ func (e2eFiles) IssueAuthor(context.Context, string, string) (model.Authored, er
 	return model.Authored{}, nil
 }
 
+// PullAuthor finds a pull request of the owner.
+func (e2eFiles) PullAuthor(context.Context, string, string, int) (model.Authored, error) {
+	return model.Authored{Number: 1, Association: model.AssociationOwner}, nil
+}
+
 // SameItem keys items as their text, as the local store does.
 func (e2eFiles) SameItem(_, a, b string) (bool, error) { return a == b, nil }
 

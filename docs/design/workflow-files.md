@@ -391,12 +391,15 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 
 #### `pr_fetch`
 
-`pr_fetch(pr, name)` fetches the head of the pull request with the number `pr` into the item folder of the run and returns `head`, the commit that it checked out.
+`pr_fetch(pr, name)` fetches the head of the pull request with the number `pr` and returns `head`, its commit. The files of the item folder stay as they are.
 
 - The engine runs the fetch. It reads `refs/pull/<pr>/head` from the remote of the project, so a fork head comes too. No workflow command runs it, and a command of a foreign run has no item folder.
-- The fetch and the detached checkout run with the git hooks off. The head is also the ref `refs/remotes/origin/pr-<pr>` of the clone and of the item folder.
+- To read the files of the pull request, pass the head to an agent: `agent(edits = False, at = fetched.head, ...)`. After a `pr_fetch`, the engine refuses an agent call with `edits = False` and no `at`, in a dry run too. To read the item folder on purpose, pass `at = ""`.
+- A `gate` and a `command` after the fetch do not test the pull request. A `gate` judges the head of the item folder. A `command` runs in the item folder, or on a remote build host with no item folder.
+- The fetch runs with the git hooks off. The head is also the ref `refs/remotes/origin/pr-<pr>` of the clone and of the item folder.
 - A `pr` below 1 is refused before any fetch.
-- The fetch is a recorded step, so a resumed run replays the first head.
+- In a run that is not pinned to a build host with `credentials = "none"`, the call reads who wrote the pull request before the fetch. It fetches only a pull request of the owner. A pull request of another account and a failed read end the step with an error, and nothing is fetched. See [trust](trust.md).
+- The fetch is a recorded step, so a resumed run replays the first head and does not judge the author again.
 - A pull request that the remote lacks ends the step with an error.
 
 #### `pr_state`
@@ -422,11 +425,13 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 
 #### `base_tip`
 
-`base_tip(base, name)` reads the tip commit of the branch `base` on the forge and returns `commit` and `tree`, the tree of that commit.
+`base_tip(base, members, name)` reads the tip commit of the branch `base` on the forge and returns `commit`, `tree`, the tree of that commit, and `refused`.
 
 - The call makes the worktree of the item when it has none, then fetches the branches of the remote into it before it reads the tree. A worktree that cannot be made ends the step with an error.
 - An empty `base` is refused before any read.
-- The read is a recorded step named `base_tip:<name>#<n>`, so a resumed run replays the first tip.
+- `members` lists the item ids of the pull requests that the run folds onto the tip. A call with no `members` or with None is refused. A run that folds no pull request passes `members = []`. The call reads who wrote the pull request of each one before it fetches the branches. `refused` lists, as `struct(item, reason)`, each member whose pull request another account wrote, that has no pull request, or whose author cannot be read. A run that is pinned to a build host with `credentials = "none"` refuses no member. See [trust](trust.md).
+- The call does not keep a refused member out of the worktree by itself: the workflow leaves it out of the union, as `batch_merge` does.
+- The read is a recorded step named `base_tip:<name>#<n>`, so a resumed run replays the first tip and the first judgement.
 - A read that fails ends the step with an error. A branch that is not there is a failed read, and so is a tip with no commit. The call never gives an empty tip.
 - A build with no batch host fails the call. A dry run answers from a fixed value and writes nothing.
 
@@ -863,6 +868,7 @@ With no `gate`, each member merges in order with no status and no tree proof, an
 `batch_merge(name, prs, base, repo, hold = "", own = {}, forbid_text = [], gate_run = [], integration = 0)` lands the pull requests of `prs` with one gate run for the whole set:
 
 - It reads the base tip with `base_tip`, which makes the worktree of the item. Every git command of the batch runs in that worktree. A member whose head is not in the repository is rejected.
+- A member that `base_tip` refuses, because the pull request is not one of the owner, is rejected with the reason before any git command folds it. The other members go on. The `item` of a member must be an item id, such as `12` or `fix-login`, and a member whose item has no pull request is rejected. To gate branches before their pull requests exist, open them as drafts first.
 - It folds the members in item order onto the tip with `git merge-tree` and `git commit-tree`, run by `command`. A member that conflicts with the tip alone is rejected as `conflict`. A member that conflicts only with an earlier member is held, and gated again once on the new tip; a second conflict rejects it and names the earlier member.
 - It checks the union out and gates it with `gate`: the project gate, or the program of `gate_run`. The gate must report the tree of the union. A green union lands with one `merge` call. A red union splits in halves, and a single red member is rejected as `red`, or `red on top of the merged members` after an earlier part landed. A union with the tree of an earlier red union is not gated again.
 - A gate with no result about the code ends the call with "the gate gave no result", and blames no member. A lost gate job with a proof gates the same union again, and the second loss in one call ends the call with the host and both proofs.
@@ -1288,6 +1294,7 @@ No undo runs:
 - An `agent` call must name a `model`. A call without it fails at its line.
 - `resume` of an `agent` call is the session of an earlier agent, such as `impl.session`.
 - `skill` of an `agent` call is the name of a skill folder, such as `"lint-pass"`. The agent CLI loads the skill before the first turn of the model, so the step does not rest on a choice of the model. The adapter puts its own skill-load line first in the prompt: for Claude Code the line is `/beehest-skills:<name>`. The step gets the skill like a skill that its prompt declares. An empty text is no skill. `beehest check workflow` refuses a name that is no folder name. A step with `skill` on a runner whose agent has no skill-load line (Codex and OpenCode) does not start: the message names the runner. The dry run gives every runner a line.
+- `at` of an `agent` call is the `head` that a `pr_fetch` of the same run returned. The step works in a fresh read-only checkout at that commit, and the engine discards the checkout when the step ends. The call needs `edits = False`. The engine refuses any other commit, so a run cannot read a head that an earlier run fetched. A replay makes the checkout at the same commit, also when the pull request moved.
 - The call takes a `pin`, a commit id such as `check.head`, and starts only when the head of the worktree equals it.
 - The call takes one free `label`, a text that shows in `beehest status`. A label never changes what the step does. `edits = False` makes the step read-only and puts it on the review queue.
 - A step with `edits = True` in a project with a repository may write `commit_subject` and `commit_body` in its output file. After the read step, the engine commits in the step `<name>/commit`: it stages by name each path that the step changed and commits as `beehest <beehest@localhost>`, the identity of the engine, never the `user.name` and `user.email` of the clone. The step makes no commit when it wrote no subject or changed no path. `commit_subject` is one line of text that is not empty. The engine refuses a message from which `git interpret-trailers --parse` reads a trailer, such as `Co-Authored-By`, as a bad output file, so `output_tries` runs the step again. Git reads no trailer in a last paragraph that mixes a trailer with prose. The engine takes the start mark for each such step, so an untracked file that was there at the start is not staged, and a tracked file that was already changed at the start is staged only when the step changed it further (its content, its executable bit or its link target). If the step crashed after the commit and before its record, the replay finds the commit by its parent, the head that the agent left, and returns that commit as `head_sha` with `committed` true. A commit that the agent makes itself stays in the history. The address `beehest@localhost` is no owner address, so the guards of `merge` and of `hand_off` refuse a pull request of ours that holds such a commit. Use `commit_subject` only for work that does not land through them.
