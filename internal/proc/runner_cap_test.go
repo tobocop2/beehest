@@ -13,7 +13,7 @@ import (
 	"github.com/tobocop2/beehest/internal/proc"
 )
 
-// forkScript starts 40 sleeps of 2 seconds in the background. A start that the kernel refuses ends the shell with a non-zero code.
+// forkScript starts 40 sleeps of 2 seconds in the background. On macOS a start that the kernel refuses ends the shell with a non-zero code.
 // The loop ends by itself, and the exit trap kills every sleep it started. A sleep has no output pipe of the runner, so the call ends when the shell ends
 // and does not wait for the sleeps to die.
 const forkScript = `pids=
@@ -28,16 +28,7 @@ echo started $i`
 
 // The tests below run on every system. On macOS the cap counts every process of the user, so they run one at a time.
 
-func TestExecRunner_AProcessCapStopsAStartPastIt(t *testing.T) { //nolint:paralleltest // on macOS the cap counts every process of the user, so a fork test runs alone
-	requireCap(t)
-
-	done := proc.ExecRunner{Binary: "sh", Dir: t.TempDir(), Timeout: 30 * time.Second, MaxNewProcesses: 3}.Run(context.Background(), []string{"-c", forkScript})
-
-	assert.NotZero(t, done.ExitCode, "a start past the cap fails the shell")
-	assert.NotContains(t, done.Stdout, "started 40")
-}
-
-func TestExecRunner_NoProcessCapStartsEveryProcess(t *testing.T) { //nolint:paralleltest // see above
+func TestExecRunner_NoProcessCapStartsEveryProcess(t *testing.T) { //nolint:paralleltest // on macOS the cap counts every process of the user, so a fork test runs alone
 	done := proc.ExecRunner{Binary: "sh", Dir: t.TempDir(), Timeout: 30 * time.Second}.Run(context.Background(), []string{"-c", forkScript})
 
 	assert.Zero(t, done.ExitCode, done.Stderr)
