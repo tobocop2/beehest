@@ -775,28 +775,33 @@ def only_canceled(got):
     """Says whether each failing check of a read of the CI is a canceled one."""
     return [row for row in got.checks if row.state not in ["pass", "pending", "skipping", "cancel"] and not row.engine] == []
 
-def wait_for_ci(item, pr, wait, reran = False):
+def wait_for_ci(item, pr, wait, reran = False, head = ""):
     """Reads the CI of pull request `pr` until its state is not pending, at most wait["rounds"] reads, wait["every"] apart, and returns the findings as text.
     A success gives an empty text, and a failure gives the failing checks. A state that is still pending at the last read ends the run with a REFUSE that names the pending and the missing checks.
     The state is the one that pr_checks judges. The head of a candidate is pushed before its gate runs, so the CI runs during the gate and the wait after it is short.
-    With `reran` a canceled run was just started again. The forge shows its new checks a short time later, so canceled checks alone are no failure until the last read."""
+    With `reran` a canceled run was just started again. The forge shows its new checks a short time later, so canceled checks alone are no failure until the last read.
+    With `head`, only the checks of that commit count. The forge moves the head of a pull request a short time after its branch, so a read of another head is no result."""
     for n in range(wait["rounds"]):
         got = pull_checks(name = "ci", pr = pr, require = wait["require"])
-        if got.state == "success":
+        stale = head != "" and got.head != head
+        if got.state == "success" and not stale:
             return ""
 
-        if got.state == "failure" and not (reran and n + 1 < wait["rounds"] and only_canceled(got)):
+        if got.state == "failure" and not stale and not (reran and n + 1 < wait["rounds"] and only_canceled(got)):
             return ci_failed(got)
 
         if n + 1 == wait["rounds"]:
+            if stale:
+                fail("REFUSE: pull request %d still shows the head %s after %d %s, %s apart, and not the commit %s. %s" % (pr, got.head, wait["rounds"], "read" if wait["rounds"] == 1 else "reads", wait["every"], head, restart_steps(item)))
+
             pending = [row.name for row in got.checks if row.state == "pending" and not row.engine]
             fail("REFUSE: the CI of pull request %d is still pending after %d %s, %s apart.%s%s %s" % (pr, wait["rounds"], "read" if wait["rounds"] == 1 else "reads", wait["every"], " Pending: %s." % ", ".join(pending) if pending else "", " Missing: %s." % ", ".join(got.missing) if got.missing else "", restart_steps(item)))
 
         sleep(wait["every"], name = "ci-wait")
 
-def wait_integration_ci(item, pr, wait, reran):
-    """Waits for the CI of the integration pull request `pr` as wait_for_ci does, and ends the run with a REFUSE that lists the failing checks when the CI failed."""
-    found = wait_for_ci(item, pr, wait, reran = reran)
+def wait_integration_ci(item, pr, wait, reran, head):
+    """Waits for the CI of the integration pull request `pr` at the landed commit `head` as wait_for_ci does, and ends the run with a REFUSE that lists the failing checks when the CI failed."""
+    found = wait_for_ci(item, pr, wait, reran = reran, head = head)
     if found != "":
         fail("REFUSE: the integration pull request %d has a red CI. %s\nThe batch has landed. Fix each failing check on the round branch by hand, then run the round again." % (pr, found))
 
@@ -1054,9 +1059,11 @@ def land(approved, project, round_settings, n, run):
     The branch of each pull request has the id of its item. Each item that the batch merged is recorded with record_merge.
     Returns host_losses, the count of the engine for the tree of the run (0 when the pass lands nothing), moved, which is true when an item merged or was put on hold,
     deferred, a list with the item and the reason of each deferred item, and landed, which is true when the round itself merged an item. A hand-off round never lands: the owner merges, so its landed is false. It gates the union first and marks only the members that the gate passed ready.
-    A deferred item writes nothing, so a pass that only deferred has moved false and the round waits. The message of the waiting round names it."""
+    A deferred item writes nothing, so a pass that only deferred has moved false and the round waits. The message of the waiting round names it.
+    After a batch, the step round-integration-land-<n> writes the body of the integration pull request before a check stops the run, and `integration` is its result. It is None when no batch ran.
+    tip is the commit of the base after the batch, empty when the round itself merged nothing."""
     if not round_settings["merge"]:
-        return struct(host_losses = 0, moved = False, landed = False, deferred = [], reran = False)
+        return struct(host_losses = 0, moved = False, landed = False, deferred = [], reran = False, integration = None, tip = "")
 
     base = round_settings["base"]
     prs = []
@@ -1107,7 +1114,7 @@ def land(approved, project, round_settings, n, run):
         item_status(name = "scope-hold-" + refused.item, id = refused.item, status = "hold")
 
     if len(prs) == 0:
-        return struct(host_losses = 0, moved = len(stopped) > 0 or len(held.rejected) > 0, landed = False, deferred = [], reran = False)
+        return struct(host_losses = 0, moved = len(stopped) > 0 or len(held.rejected) > 0, landed = False, deferred = [], reran = False, integration = None, tip = "")
 
     if round_settings["hand_off"]:
         # The owner merges, and no pull request is ready before the gate passed on the union of the members. The batch gates the union and splits a red one, and lands nothing: the members that it passed are the ones to mark ready.
@@ -1191,19 +1198,26 @@ def land(approved, project, round_settings, n, run):
         print("the issue check did not run: " + out.note)
 
     # A merged item named in unproven is not on the base, and not on the vehicle commit. The owner reads the lines before any issue closes.
+    stop = ""
     if len(out.unproven) > 0:
-        fail("REFUSE: the batch merged, but a member is not proven on the base. Check each one by hand:\n" + "\n".join(["item %s: %s" % (u.item, u.reason) for u in out.unproven]))
-
-    if len(out.findings) > 0:
-        fail("REFUSE: the batch landed, but the issues are not as they must be. Fix the state of each issue by hand:\n" + "\n".join(out.findings))
-
-    # The acceptance script runs on the build host against the round branch after each batch that landed something. A red script stops the run, as a finding does.
-    if round_settings["acceptance"] != "" and len(out.merged) > 0:
+        stop = "REFUSE: the batch merged, but a member is not proven on the base. Check each one by hand:\n" + "\n".join(["item %s: %s" % (u.item, u.reason) for u in out.unproven])
+    elif len(out.findings) > 0:
+        stop = "REFUSE: the batch landed, but the issues are not as they must be. Fix the state of each issue by hand:\n" + "\n".join(out.findings)
+    elif round_settings["acceptance"] != "" and len(out.merged) > 0:
+        # The acceptance script runs on the build host against the round branch after each batch that landed something. A red script stops the run, as a finding does.
         accepted = gate(name = "round-acceptance-%d" % n, run = ["sh", round_settings["acceptance"]], host = "build", timeout = ACCEPTANCE_TIMEOUT)
         if not accepted.passed:
-            fail("REFUSE: the batch landed, but the acceptance script %s failed on %s. Read its output, then fix the round branch by hand:\n%s" % (round_settings["acceptance"], base, accepted.report))
+            stop = "REFUSE: the batch landed, but the acceptance script %s failed on %s. Read its output, then fix the round branch by hand:\n%s" % (round_settings["acceptance"], base, accepted.report)
 
-    return struct(host_losses = out.host_losses, moved = len(stopped) > 0 or len(held.rejected) > 0 or len(out.merged) > 0 or len(out.rejected) > 0, landed = len(out.merged) > 0 and not round_settings["hand_off"], deferred = waiting, reran = reran)
+    # The body lists each merged member, so it is written before the run stops. A failed write of the body ends the run too, so the stop is in the run record first.
+    if stop != "":
+        print(stop)
+
+    integration = round_integration(project, round_settings, "round-integration-land-%d" % n)
+    if stop != "":
+        fail(stop)
+
+    return struct(host_losses = out.host_losses, moved = len(stopped) > 0 or len(held.rejected) > 0 or len(out.merged) > 0 or len(out.rejected) > 0, landed = len(out.merged) > 0 and not round_settings["hand_off"], deferred = waiting, reran = reran, integration = integration, tip = "" if round_settings["hand_off"] else out.tip)
 
 def deferred_line(deferred):
     """The line that names a deferred item and its reason, in the run record and in the message of the round."""
@@ -1885,11 +1899,11 @@ def round_work(item, project, round_settings, p):
             seen = max(seen, p.seen + landing.host_losses)
             landed = landing.moved
             deferred = landing.deferred
-            integration = round_integration(project, round_settings, "round-integration-land-%d" % n)
+            integration = landing.integration or round_integration(project, round_settings, "round-integration-land-%d" % n)
 
             # With vars.ci_once set, Actions runs once on the integration pull request, so vars.ci_wait waits for it there after a landing of the round.
             if landing.landed and integration.pr > 0 and ci_once(project) and "ci_wait" in project.vars:
-                wait_integration_ci(item, integration.pr, project.vars["ci_wait"], landing.reran)
+                wait_integration_ci(item, integration.pr, project.vars["ci_wait"], landing.reran, landing.tip)
 
             # The survival read after each landing of the round itself. It is a signal on the integration pull request and never stops the round.
             if landing.landed:
