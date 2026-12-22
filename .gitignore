@@ -21,6 +21,7 @@ bin/
 /internal/agent/literllm/liter-llm_cgo_link.go
 coverage.out
 coverage-flow-*.out
+coverage-cmd-*.out
 test-*.log
 reports/
 scripts/real-tools/node_modules/

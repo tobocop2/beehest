@@ -2,6 +2,10 @@
 
 `make test` runs the tests of `internal/flow` in shards, one `go test` run for each shard, and the other packages in one more run. A local run has 15 shards and starts them all at once. CI has 21 shards: `.github/workflows/ci.yaml` sets `FLOW_SHARD_COUNT`. CI runs the same target in several jobs, and `GO_TEST_SLICE=<job>/<jobs>` picks the runs of one job.
 
+## The parts of the command tests
+
+CI divides the tests of `cmd/beehest` into parts, one job each: `CMD_SHARD_COUNT` in `ci.yaml` sets the number. A part is a set of the top-level tests and of the scripts of `testdata/e2e`, and `scripts/cmd-shards.sh` lists them. The units go to the parts in turn, by name, so a new test or script needs no recorded time. A run of a part fails when its report does not hold each of its units. Each part prints its time and its share of `GO_TEST_TIMEOUT`, and warns above two thirds: then raise `CMD_SHARD_COUNT` and the matrix. Each part writes `coverage-cmd-<n>.out`, and `make coverage` merges them. A local `make test` has one part: `cmd/beehest` runs with the other packages.
+
 ## How the shards are filled
 
 The file `scripts/flow-test-times.txt` holds the recorded time of each top-level flow test: one line of seconds and name, sorted by name. `scripts/flow-shards.sh` reads the list of tests and this file. It gives each test to the shard with the least planned time, the longest test first.
