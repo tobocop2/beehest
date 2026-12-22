@@ -210,8 +210,8 @@ func TestMakefile_CoverageWantsAProfileOfEachPartOfTheCommandTests(t *testing.T)
 	}
 }
 
-// junitReport is a JUnit report of a package that ran for the seconds, with a test case of each name.
-func junitReport(seconds string, names ...string) string {
+// partReport is a JUnit report of a package that ran for the seconds, with a test case of each name.
+func partReport(seconds string, names ...string) string {
 	var text strings.Builder
 
 	fmt.Fprintf(&text, "<testsuites time=\"1\">\n\t<testsuite tests=\"%d\" time=\"%s\" name=\"p\">\n", len(names), seconds)
@@ -272,7 +272,7 @@ func TestMakefile_ThePartsRunEachTestAndScriptOnceAndShowTheirTime(t *testing.T)
 		"1": {pattern: "^(TestA)$|^TestScripts$/^(a)$", test: "TestA", script: "a"},
 		"2": {pattern: "^(TestB)$|^TestScripts$/^(b)$", test: "TestB", script: "b"},
 	} {
-		pattern, out, err := runPart(t, part, junitReport("540", row.test, "TestScripts", "TestScripts/"+row.script))
+		pattern, out, err := runPart(t, part, partReport("540", row.test, "TestScripts", "TestScripts/"+row.script))
 
 		require.NoError(t, err, out)
 		assert.Equal(t, row.pattern, pattern, part)
@@ -287,7 +287,7 @@ func TestMakefile_APartFailsWhenItsReportLacksOneOfItsTestsOrScripts(t *testing.
 		"TestA":         {"TestScripts", "TestScripts/a"},
 		"TestScripts/a": {"TestA", "TestScripts"},
 	} {
-		_, out, err := runPart(t, "1", junitReport("1", ran...))
+		_, out, err := runPart(t, "1", partReport("1", ran...))
 
 		require.Error(t, err, missing)
 		assert.Contains(t, out, "did not run: "+missing)
@@ -307,7 +307,7 @@ func TestCmdShards_ShareWarnsAboveTwoThirdsOfTheLimitAndDoesNotFail(t *testing.T
 		{seconds: "2100", limit: "1h10m", share: "ran 2100 s, 50% of the 1h10m limit"},
 		{seconds: "5", limit: "soon", share: "cannot read the duration soon"},
 	} {
-		out, err := runCmdShards(t, "share", putText(t, filepath.Join(t.TempDir(), "report"), junitReport(row.seconds, "TestA")), "2", row.limit)
+		out, err := runCmdShards(t, "share", putText(t, filepath.Join(t.TempDir(), "report"), partReport(row.seconds, "TestA")), "2", row.limit)
 
 		require.NoError(t, err, out)
 		assert.Contains(t, out, row.share)
