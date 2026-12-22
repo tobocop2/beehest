@@ -2,10 +2,12 @@ package agenttest_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -155,6 +157,172 @@ func TestCheckRun_AnAdapterWhoseRangeTheSuiteVersionMissesDoesNotRun(t *testing.
 	require.NotEmpty(t, r.failures, "a range that holds no version stops every run")
 }
 
+// The listen line of the fake server, the URL that it names, and the models answer of the server with the model and the base URL that it names.
+const (
+	listenLine   = "listening on http://127.0.0.1:46149"
+	listenURL    = "http://127.0.0.1:46149"
+	modelsAnswer = "provider/model http://127.0.0.1:18080/v1"
+	namedModel   = "provider/model"
+	modelBaseURL = "http://127.0.0.1:18080/v1"
+)
+
+func sample() agenttest.ServerSample {
+	return agenttest.ServerSample{ListenLine: listenLine, ListenURL: listenURL, Models: modelsAnswer, Model: namedModel, BaseURL: modelBaseURL}
+}
+
+// fakeServer is a correct server. Each field of a flawed one switches on one wrong behavior.
+type fakeServer struct {
+	from, password                                  string
+	portless, detached, unasked, deaf, greedy, lies bool
+	blind, plain                                    bool
+	heard                                           *atomic.Int32
+}
+
+func goodServer() fakeServer { return fakeServer{from: "2.0.0", password: "FAKE_PASSWORD"} }
+
+func (s fakeServer) From() string { return s.from }
+
+func (s fakeServer) Password() string { return s.password }
+
+func (s fakeServer) Serve(port int) []string {
+	if s.portless {
+		return []string{"serve"}
+	}
+
+	return []string{"serve", fmt.Sprintf("--port=%d", port)}
+}
+
+func (s fakeServer) Attach(url string) []string {
+	if s.detached {
+		return nil
+	}
+
+	return []string{"--server", url}
+}
+
+func (s fakeServer) Models(url string) []string {
+	if s.unasked {
+		return []string{"models"}
+	}
+
+	return []string{"models", url}
+}
+
+// BaseURL reads an answer of the form "<model> <base URL>".
+func (s fakeServer) BaseURL(printed, model string) (string, error) {
+	if s.lies {
+		return listenURL, nil
+	}
+
+	if name, base, ok := strings.Cut(printed, " "); ok && name == model && !s.blind {
+		return base, nil
+	}
+
+	if s.plain {
+		return "", errors.New("no such model")
+	}
+
+	return "", agent.ErrModelNotNamed
+}
+
+func (s fakeServer) Listening(line string) (string, bool) {
+	if s.heard != nil {
+		s.heard.Add(1)
+	}
+
+	if s.greedy {
+		return listenURL, true
+	}
+
+	address, found := strings.CutPrefix(line, "listening on ")
+
+	return address, found && !s.deaf
+}
+
+func TestCheckServer(t *testing.T) {
+	t.Parallel()
+
+	const (
+		address  = "http://127.0.0.1:4101"
+		notRead  = `BaseURL does not read the base URL "` + modelBaseURL + `" of provider/model from the models answer: it returns `
+		notNamed = "for a model that the models answer does not name, BaseURL must return an error that wraps agent.ErrModelNotNamed: it returns "
+		noAnswer = "BaseURL gives no error for a text that is no models answer"
+	)
+
+	whole := func(*agenttest.ServerSample) {}
+	cases := []struct {
+		name   string
+		change func(*fakeServer)
+		cut    func(*agenttest.ServerSample)
+		want   []string
+	}{
+		{"a_correct_server", func(*fakeServer) {}, whole, nil},
+		{"serve_without_the_port", func(s *fakeServer) { s.portless = true }, whole, []string{`the arguments ["serve"] of Serve do not name 4101`}},
+		{"attach_without_the_url", func(s *fakeServer) { s.detached = true }, whole, []string{"the arguments [] of Attach do not name " + address}},
+		{"models_without_the_url", func(s *fakeServer) { s.unasked = true }, whole, []string{`the arguments ["models"] of Models do not name ` + address}},
+		{
+			"a_listen_line_not_read", func(s *fakeServer) { s.deaf = true }, whole,
+			[]string{`Listening does not read the URL "` + listenURL + `" from the listen line "` + listenLine + `": it returns "` + listenURL + `" and false`},
+		},
+		{"every_line_taken_for_the_listen_line", func(s *fakeServer) { s.greedy = true }, whole, []string{"Listening takes a line with no URL for the listen line"}},
+		{
+			"a_base_url_from_anything", func(s *fakeServer) { s.lies = true }, whole,
+			[]string{notRead + `"` + listenURL + `" and <nil>`, notNamed + "<nil>", noAnswer},
+		},
+		{"an_answer_never_read", func(s *fakeServer) { s.blind = true }, whole, []string{notRead + `"" and ` + agent.ErrModelNotNamed.Error()}},
+		{"a_missing_model_with_a_plain_error", func(s *fakeServer) { s.plain = true }, whole, []string{notNamed + "no such model"}},
+		{
+			"no_listen_line", func(*fakeServer) {}, func(s *agenttest.ServerSample) { s.ListenLine = "" },
+			[]string{"the profile sets a Server, but the suite has no listen line: pass WithServer"},
+		},
+		{
+			"no_models_answer", func(*fakeServer) {}, func(s *agenttest.ServerSample) { s.Models = "" },
+			[]string{"the profile sets a Server, but the suite has no answer of the models call: pass WithServer"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			server, given := goodServer(), sample()
+			tc.change(&server)
+			tc.cut(&given)
+
+			adapter := good()
+			adapter.profile.Server = server
+
+			var r recorder
+
+			agenttest.CheckServer(&r, adapter, given)
+			assert.Equal(t, tc.want, r.failures)
+		})
+	}
+
+	var r recorder
+
+	agenttest.CheckServer(&r, good(), agenttest.ServerSample{})
+	assert.Empty(t, r.failures, "a profile with no server is not asked")
+}
+
+func TestTestAdapter_PassesAnAdapterWithAServer(t *testing.T) {
+	t.Parallel()
+
+	heard := &atomic.Int32{}
+
+	t.Cleanup(func() { assert.Positive(t, heard.Load(), "the suite asks the server of the profile") })
+
+	agenttest.TestAdapter(t, func() agent.Adapter {
+		server := goodServer()
+		server.heard = heard
+
+		a := good()
+		a.profile.SupportedFrom, a.profile.SupportedBefore, a.profile.Server = "1.0.0", "3.0.0", server
+
+		return a
+	}, agenttest.WithServer(sample()))
+}
+
 const rangeFailure = "the profile sets one bound of the supported versions: set both SupportedFrom and SupportedBefore, or neither"
 
 func TestCheckProfile(t *testing.T) {
@@ -165,6 +333,14 @@ func TestCheckProfile(t *testing.T) {
 		change(&a.profile)
 
 		return a
+	}
+
+	served := func(change func(*fakeServer)) fakeAdapter {
+		return flawed(func(p *agent.Profile) {
+			server := goodServer()
+			change(&server)
+			p.SupportedFrom, p.SupportedBefore, p.Server = "1.0.0", "3.0.0", server
+		})
 	}
 
 	cases := []struct {
@@ -178,19 +354,25 @@ func TestCheckProfile(t *testing.T) {
 		{"both_bounds_of_a_range", flawed(func(p *agent.Profile) { p.SupportedFrom, p.SupportedBefore = "1.0.0", "2.0.0" }), ""},
 		{"only_the_first_supported_version", flawed(func(p *agent.Profile) { p.SupportedFrom = "1.0.0" }), rangeFailure},
 		{"only_the_first_unsupported_version", flawed(func(p *agent.Profile) { p.SupportedBefore = "2.0.0" }), rangeFailure},
-		{"a_server_with_a_range", flawed(func(p *agent.Profile) {
-			p.SupportedFrom, p.SupportedBefore = "1.0.0", "3.0.0"
-			p.Server = agent.Server{From: "2.0.0", Password: "FAKE_PASSWORD"}
-		}), ""},
+		{"a_server_with_a_range", served(func(*fakeServer) {}), ""},
 		{
-			"a_server_with_no_range", flawed(func(p *agent.Profile) { p.Server = agent.Server{From: "2.0.0", Password: "FAKE_PASSWORD"} }),
+			"a_server_with_no_range", flawed(func(p *agent.Profile) { p.Server = goodServer() }),
 			"the profile sets a Server but no supported versions: the runner reads the version only for a profile with a range",
 		},
 		{
-			"a_server_with_no_password", flawed(func(p *agent.Profile) {
-				p.SupportedFrom, p.SupportedBefore = "1.0.0", "3.0.0"
-				p.Server = agent.Server{From: "2.0.0"}
-			}),
+			"a_server_with_no_first_version", served(func(s *fakeServer) { s.from = "" }),
+			"the profile sets a Server with no first version: no run would know whether to start it",
+		},
+		{
+			"a_server_with_a_v_before_its_first_version", served(func(s *fakeServer) { s.from = "v2.0.0" }),
+			`the first version "v2.0.0" of the Server is not a version: write it as 2.0.0`,
+		},
+		{
+			"a_server_with_a_word_as_its_first_version", served(func(s *fakeServer) { s.from = "two" }),
+			`the first version "two" of the Server is not a version: write it as 2.0.0`,
+		},
+		{
+			"a_server_with_no_password", served(func(s *fakeServer) { s.password = "" }),
 			"the profile sets a Server with no password variable: any process on the loopback address could use the server of the run",
 		},
 		{"no_login_variable", flawed(func(p *agent.Profile) { p.ConfigVars = nil }), "the profile has no login variable: the CLI would use the login of the caller"},

@@ -28,7 +28,7 @@ rm src/fail-2026-04-03
 exec beehestreal item add pipeline day-3 --title 'Retry April 3' --body-file day3.json
 exec beehestreal run day-3 pipeline --workflow pl/partition.star
 stdout 'item day-3 finished'
-exec sqlite3 pipe/warehouse.db 'SELECT version FROM manifest WHERE day = "2026-04-03"'
+exec sqlite3 pipe/warehouse.db 'SELECT version FROM manifest WHERE day = ''2026-04-03'''
 stdout '^2$'
 grep -count=1 '^classify 2026-04-03$' calls.log
 
@@ -45,7 +45,7 @@ waitstatus 'paused: Day 2026-04-05'
 exec beehestreal answer day-5 load
 wait
 stdout 'item day-5 finished'
-exec sqlite3 pipe/warehouse.db 'SELECT COUNT(*) FROM labeled WHERE day = "2026-04-05" AND label = "unsure"'
+exec sqlite3 pipe/warehouse.db 'SELECT COUNT(*) FROM labeled WHERE day = ''2026-04-05'' AND label = ''unsure'''
 stdout '^3$'
 exec sqlite3 pipe/warehouse.db 'SELECT COUNT(*) FROM manifest'
 stdout '^6$'
@@ -60,7 +60,7 @@ cp dup.jsonl pipe/stage/2026-04-02/labels.jsonl
 env PIPE_VERSION=3
 ! exec sh pl/scripts/load.sh 2026-04-02
 stderr 'rolled back'
-exec sqlite3 pipe/warehouse.db 'SELECT COUNT(*) || " " || (SELECT version FROM manifest WHERE day = "2026-04-02") FROM labeled WHERE day = "2026-04-02"'
+exec sqlite3 pipe/warehouse.db 'SELECT COUNT(*) || '' '' || (SELECT version FROM manifest WHERE day = ''2026-04-02'') FROM labeled WHERE day = ''2026-04-02'''
 stdout '^3 2$'
 
 -- body.txt --

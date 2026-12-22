@@ -19,7 +19,7 @@ const (
 	moveAttribute = "move"
 )
 
-// moveMark is the value of the move attribute: where the run goes, and the queue that the cancel takes from it.
+// moveMark is the value of the move attribute: where the run goes, and the queue that it ran on.
 type moveMark struct {
 	To    string `json:"to"`
 	Queue string `json:"queue,omitempty"`
@@ -106,7 +106,7 @@ func (v storeView) Exact(opts ...dbos.ListWorkflowsOption) ([]dbos.WorkflowStatu
 }
 
 // Open lists the open runs that match opts: the pending and the enqueued ones, in queue when queue is not empty, and the runs that a live mover has canceled and not yet rewound.
-// The status filter of the store cannot see the mark, so a second read asks for the canceled runs that match opts and keeps the moving ones. A canceled run has lost its queue, so the mark holds it.
+// The status filter of the store cannot see the mark, so a second read asks for the canceled runs that match opts and keeps the moving ones. A run canceled by an older library holds no queue, so the mark holds it.
 func (v storeView) Open(ctx context.Context, queue string, opts ...dbos.ListWorkflowsOption) ([]dbos.WorkflowStatus, error) {
 	first := append(slices.Clone(opts), dbos.WithFilterStatus(dbos.WorkflowStatusPending, dbos.WorkflowStatusEnqueued))
 	if queue != "" {

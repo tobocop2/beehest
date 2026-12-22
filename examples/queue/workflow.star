@@ -6,7 +6,7 @@
 #
 # Each pass does four things:
 #   1. queue() of the library reads the items and the pull requests on BASE again. A merge in an earlier pass shows here, so an item that the merge unblocked is ready now.
-#   2. spawn starts the ready items that fit in the free slots. A held item is never ready, and a failed item is never ready.
+#   2. spawn starts the ready items that fit in the free slots. A held item is never ready, and a failed item is never ready. A ready item can have a run that stopped on a claim that is gone, so spawn starts its next attempt (again = True).
 #   3. first_of(runs = live) waits until an open run ends, and its field `runs` lists every run that ended in the same read. The other runs keep their slots, so one item that loops does not stop the rest.
 #   4. The loop removes the ended runs from its list, holds each failed item with a comment, and sleeps before it starts runs after a pass that saw a failure.
 # The loop ends when no item is ready and no run is open. After MAX_HOLDS failure holds it starts no run, and it ends with a failure that names the held items.
@@ -89,7 +89,7 @@ def main(item):
             sleep(env("PAUSE_AFTER_FAILURE", default = "30s"), name = "pause-%d" % n)
 
         if len(take) > 0:
-            live = live + spawn(items = take, entry = "work", name = "s-%d" % n).runs
+            live = live + spawn(items = take, entry = "work", again = True, name = "s-%d" % n).runs
 
         # With no free slot and no new run, the wait still ends when a run ends, so the next pass starts the next item.
         ended = [e.outcome for e in first_of(runs = live, name = "g-%d" % n).runs]

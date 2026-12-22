@@ -400,8 +400,7 @@ func commandAndServer(ctx context.Context, spec Spec, p Profile, launch Launch, 
 // serverPort returns the server of the run with the words that start the CLI and the loopback port that the server listens on, or a zero port when the version
 // of the CLI runs with no server. lc opens the listeners that pick the ports. It returns why no port could be picked, or "".
 func serverPort(ctx context.Context, p Profile, printed string, words []string, lc *net.ListenConfig) (serving, string) {
-	server, served := servedBy(p, printed)
-	if !served {
+	if !servedBy(p, printed) {
 		return serving{}, ""
 	}
 
@@ -410,7 +409,7 @@ func serverPort(ctx context.Context, p Profile, printed string, words []string, 
 		return serving{}, err.Error()
 	}
 
-	return serving{server: server, words: words, port: port, lc: lc}, ""
+	return serving{server: p.Server, words: words, port: port, lc: lc}, ""
 }
 
 // attachArgs returns the arguments that run the step through the server on port, or none when the run has no server.

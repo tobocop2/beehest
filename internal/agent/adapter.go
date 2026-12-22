@@ -71,7 +71,7 @@ type Profile struct {
 	// Windows are the usage windows that ReadUsage reports, from the shortest to the longest, each with the default cap of a pool. A reading holds these windows only, in this order.
 	// A profile of a CLI that cannot report usage has none. Two agents that declare one name declare one default.
 	Windows []model.WindowSpec
-	// Server is the server of its own that a CLI of the version Server.From or later runs each step through. The runner picks a free loopback port, starts the
+	// Server is the server of its own that a CLI of the version Server.From() or later runs each step through, or nil. The runner picks a free loopback port, starts the
 	// server on it under the enforcer of the step, adds the arguments of Attach after Args and before the model, and stops the server after the run. A
 	// confined run first learns the provider host of its model from the server (Server.Models). A profile with a Server sets the supported range, so the version is always read.
 	Server Server

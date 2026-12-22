@@ -327,7 +327,7 @@ func TestCommandRetries_ACrashDuringTheWaitResumesTheWaitAndRunsTheNextTryOnce(t
 		}
 
 		mu.Lock()
-		starts = append(starts, time.Now())
+		starts = append(starts, wallNow())
 		mu.Unlock()
 
 		return out, err

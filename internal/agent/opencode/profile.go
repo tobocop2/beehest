@@ -54,7 +54,7 @@ func (Adapter) Profile() agent.Profile {
 		Confine:     true,
 		Seed:        []string{"opencode/auth.json", "opencode/opencode.json"},
 
-		Server:          server(),
+		Server:          server{},
 		SupportedFrom:   pinnedVersion,
 		SupportedBefore: firstUnsupported,
 		DefaultTimeout:  time.Hour,

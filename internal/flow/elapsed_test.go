@@ -27,7 +27,8 @@ type readClass string
 const (
 	// classHang is a bound on a hang: it is at least 20 s, and a passing test never waits for it.
 	classHang readClass = "HANG"
-	// classLower is a lower bound on a real wait: a slow host only makes the wait longer.
+	// classLower is a lower bound that a slow or sleeping host cannot break: a wait that a Go timer measures, or a comparison of wall readings.
+	// A deadline that the store holds is on the wall clock: compare wall readings, because the monotonic clock stops while the host sleeps.
 	classLower readClass = "LOWER"
 	// classAbsence is a window in which something must not happen: a slow host only makes the window show less, so load cannot fail the test.
 	classAbsence readClass = "ABSENCE"
@@ -54,9 +55,8 @@ func reviewedElapsedReads() []reviewedRead {
 		{elapsedRead{"claim_attempt_test.go", "TestBeat_ARenewalOfTheEarlierAttemptThatSaysTheClaimIsGoneLeavesTheResumedRunRunning", "Eventually"}, 1, classHang, "soonBound"},
 		{elapsedRead{"claimlost_test.go", "TestTrust_AHangingRenewalCannotHoldTheCancelPastTheDeadline", "time.Until"}, 1, classLower, "the time left to the deadline is at most 1 s: a slow host leaves less time"},
 		{elapsedRead{"claimlost_test.go", "blockingBeats.Beat", "time.Until"}, 1, classFake, "records the time left for the test"},
-		{elapsedRead{"debounce_test.go", "TestDebounce_AStartWaitsForTheWindowAndThenRunsOnceUnderTheFirstAttemptId", "time.Since"}, 1, classLower, "the run starts no earlier than the window"},
-		{elapsedRead{"debounce_test.go", "TestDebounce_ARunHeldInItsWindowStartsOnceWithTheLastInputWhenANewEngineTakesTheStateFolder", "time.Since"}, 1, classLower, "the run starts no earlier than the window"},
-		{elapsedRead{"debounce_test.go", "TestDebounce_AStreamOfStartsCannotHoldTheRunBackBeyondTenWindows", "Sub"}, 5, classLower, "the run starts at or after the cap or the window; one call bounds the start under eventTimeout"},
+		{elapsedRead{"debounce_test.go", "TestDebounce_AStreamOfStartsCannotHoldTheRunBackBeyondTenWindows", "Sub"}, 4, classLower, "the run starts at or after the cap or the window, by readings of the wall clock"},
+		{elapsedRead{"debounce_test.go", "TestDebounce_AStreamOfStartsCannotHoldTheRunBackBeyondTenWindows", "time.Since"}, 1, classHang, "eventTimeout, 3 minutes"},
 		{elapsedRead{"dryrun_wait_test.go", "TestDryRun_ATimedWaitWithNoAnswerEndsOnItsDeadline", "time.Since"}, 1, classHang, "under eventTimeout"},
 		{elapsedRead{"example_planner_test.go", "TestExamplePlanner_TheDeadlineCancelsANewWorkerThatIsStillOpen", "time.Since"}, 1, classFake, "builds a fake clock reading"},
 		{elapsedRead{"example_hold_test.go", "answerHoldsWhileRunning", "After"}, 1, classHang, "eventTimeout, 3 minutes"},
@@ -84,9 +84,9 @@ func reviewedElapsedReads() []reviewedRead {
 		{elapsedRead{"requeue_test.go", "requeueRound.finish", "Before"}, 1, classHang, "requeueHang, 2 minutes"},
 		{elapsedRead{"requeue_test.go", "TestRound_TheDeadlineOfTheGatherWaitIsTheRequeueMinutesAfterTheStart", "Sub"}, 1, classFake, "the exact value of the fake clock"},
 		{elapsedRead{"retry_test.go", "TestCommandRetries_TheWaitDoublesPastFiveSeconds", "Sub"}, 1, classLower, "the third wait is at least 5.5 s"},
-		{elapsedRead{"retry_test.go", "TestCommandRetries_ACrashDuringTheWaitResumesTheWaitAndRunsTheNextTryOnce", "Sub"}, 1, classLower, "the resume waits at least the time left"},
+		{elapsedRead{"retry_test.go", "TestCommandRetries_ACrashDuringTheWaitResumesTheWaitAndRunsTheNextTryOnce", "Sub"}, 1, classLower, "the resume waits at least the time left, by readings of the wall clock"},
 		{elapsedRead{"sleepstep_test.go", "TestSleep_ReturnsAfterTheDurationWithTheSecondsSlept", "time.Since"}, 1, classLower, "the run slept at least the duration"},
-		{elapsedRead{"sleepstep_test.go", "TestSleep_AResumeSleepsOnlyTheTimeLeft", "time.Since"}, 1, classLower, "the run does not wake before its recorded time"},
+		{elapsedRead{"sleepstep_test.go", "TestSleep_AResumeSleepsOnlyTheTimeLeft", "Sub"}, 1, classLower, "the run does not wake before its recorded time, by readings of the wall clock"},
 		{elapsedRead{"stream_acceptance_test.go", "TestAcceptance853_ACursorOfTheLastCallGivesNothingNewAndDoesNotWaitForAnEndedChild", "time.Since"}, 1, classHang, "soonBound, 20 s"},
 		{elapsedRead{"swarm_test.go", "waitUntil", "Before"}, 1, classHang, "eventTimeout, 3 minutes"},
 		{elapsedRead{"swarmcancel_test.go", "TestGatherDeadline_ARecoveredGatherKeepsTheDeadlineThatItRecordedFirst", "time.Since"}, 1, classFake, "builds a fake clock reading"},

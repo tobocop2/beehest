@@ -24,7 +24,11 @@ func TestAdapter_PassesTheConformanceSuite(t *testing.T) {
 
 	costLine := fixtureLines(t, "ok.jsonl")[2]
 
-	agenttest.TestAdapter(t, func() agent.Adapter { return opencode.New() }, agenttest.WithCostLine(costLine))
+	agenttest.TestAdapter(t, func() agent.Adapter { return opencode.New() }, agenttest.WithCostLine(costLine),
+		agenttest.WithServer(agenttest.ServerSample{
+			ListenLine: "server listening on http://127.0.0.1:46149", ListenURL: "http://127.0.0.1:46149",
+			Models: modelsAnswer(builtInEntry, stubEntry), Model: "stubprov/m", BaseURL: "http://127.0.0.1:18080/v1",
+		}))
 }
 
 func TestProfile_RunsJSONOutputWithNoPermissionAutoApprove(t *testing.T) {
