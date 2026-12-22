@@ -215,19 +215,38 @@ func (e *Engine) runCall(ctx dbos.Context, in ExclusiveInput, out *ExclusiveOutp
 // The key is set only when the step runs here: a replay reads the recorded outputs and sets no key, so it can only reuse less.
 func (e *Engine) gateCall(ctx dbos.Context, in ExclusiveInput, out *ExclusiveOutput) (map[string]any, error) {
 	if len(in.Request.Run) > 0 {
-		return runStep(e, ctx, kindGate, func(c context.Context) (map[string]any, error) {
-			// A program gate that names a cluster runs there, so this machine does not refuse it.
-			if in.HostKey == "" || in.HostKey == localKey {
-				if err := e.refuseGate(in.Request.Project, true); err != nil {
-					return nil, err
-				}
-			}
-
-			return e.programGateOutputs(c, in.placed(), in.gateSlot())
-		})
+		return runStep(e, ctx, kindGate, func(c context.Context) (map[string]any, error) { return e.runProgramGate(c, in) })
 	}
 
 	return e.projectGateCall(ctx, in, out)
+}
+
+// runProgramGate is the one step of a program gate, see gateCall. A program gate that names a cluster runs there, so this machine does not refuse it.
+func (e *Engine) runProgramGate(ctx context.Context, in ExclusiveInput) (map[string]any, error) {
+	if err := e.refuseMoved(in); err != nil {
+		return nil, err
+	}
+
+	if in.HostKey == "" || in.HostKey == localKey {
+		if err := e.refuseGate(in.Request.Project, true); err != nil {
+			return nil, err
+		}
+	}
+
+	return e.programGateOutputs(ctx, in.placed(), in.gateSlot())
+}
+
+// errGateMoved is the refusal of a gate that was queued for another host, in a project that builds on this machine now.
+var errGateMoved = errors.New("the project now builds on this machine")
+
+// refuseMoved refuses a gate that waited for a slot of another host and would start on this machine, because the project file changed while it waited.
+// It runs inside the recorded step that starts the gate, so a replay of a started gate is never refused.
+func (e *Engine) refuseMoved(in ExclusiveInput) error {
+	if in.HostKey == "" || in.HostKey == localKey || cmp.Or(in.Request.BuildHost, e.facts(in.Project).BuildHost) != config.LocalHost {
+		return nil
+	}
+
+	return fmt.Errorf("%w, and this gate was queued for the host %s: start a new run of the item", errGateMoved, strings.TrimPrefix(in.HostKey, hostKeyPrefix))
 }
 
 // refuseGate asks Deps.RefuseGate whether a gate may run on this machine. It runs inside the recorded step that starts the gate, before the gate key,
@@ -261,6 +280,10 @@ func (e *Engine) projectGateCall(ctx dbos.Context, in ExclusiveInput, out *Exclu
 // gateJobStep is the first step of a project gate (gate:job): it reuses a green beehest/gate status of the head, or submits the host job.
 func (e *Engine) gateJobStep(ctx dbos.Context, in ExclusiveInput) (gateStart, error) {
 	return runStep(e, ctx, gateJobName, func(c context.Context) (gateStart, error) {
+		if err := e.refuseMoved(in); err != nil {
+			return gateStart{}, err
+		}
+
 		return e.startProjectGate(c, in.Request, in.gateSlot())
 	})
 }
