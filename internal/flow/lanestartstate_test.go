@@ -151,7 +151,7 @@ func TestLaneStart_ACancelOfAWaitingLaneEndsTheLane(t *testing.T) {
 	client := h.client(t, testVersion)
 	item := infoOf(t, client, waitingLane(t, engine)).Item
 	require.NoError(t, client.Cancel(item))
-	receive(t, running)
+	require.Error(t, receive(t, running), "the round fails on its canceled lane")
 
 	assert.Empty(t, h.commands.ranBy(item), "the lane ended before its first step")
 }
