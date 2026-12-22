@@ -67,8 +67,9 @@ var goldenRecorded = map[string]string{
 	"core22.agent19.tracker6.forge22.land16.gate10.host1.round10": "85ac77b2a7049492861fb50aed1789ce3d4f74cd312ebe3f1fb8c33527dd893a",
 	// The ci_sweep step is a new kind and no old run records it, so the entry is rewritten again and the forge version stays.
 	"core23.agent19.tracker6.forge22.land16.gate10.host1.round10": "1071f0832ded89fab91d7336202e5cf344bb1b79430b80b1068614f7ef598504",
+	"core23.agent19.tracker6.forge22.land17.gate10.host1.round10": "1071f0832ded89fab91d7336202e5cf344bb1b79430b80b1068614f7ef598504",
 	// The integration_pull result gained the field `error`. An older record reads it empty, so the entry is rewritten and the forge version stays.
-	"core23.agent19.tracker6.forge22.land17.gate10.host1.round10": "777117f83419182ddafc622d917b8c053010a68ea8ad5a5dec0d9bb9e273aedb",
+	"core23.agent19.tracker6.forge23.land17.gate10.host1.round10": "0c283fae019af30aa5913098fc0f69fe2c52467b87af6ad2ff22694808cbbfc5",
 }
 
 // goldenDigest is the digest of the base lists, the shapes and the kinds. It covers each golden list of the step tests, not only the lists of goldenFlow.

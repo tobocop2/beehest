@@ -138,6 +138,22 @@ func atoiIssue(item string) (int, error) {
 	return number, nil
 }
 
+// PullAuthor reads who wrote the pull request with the number pr, or, when pr is 0, the pull request of the item, found as Preflight finds it.
+func (p pulls) PullAuthor(ctx context.Context, project, item string, pr int) (model.Authored, error) {
+	if pr == 0 {
+		_, pull, err := p.authoredPull(ctx, project, item, "", true)
+
+		return pull, err
+	}
+
+	built, err := p.forgeOf(project)
+	if err != nil {
+		return model.Authored{}, err
+	}
+
+	return authored(ctx, built, pr)
+}
+
 // SameItem reports whether two item ids name one item: the same text, or, when the tracker keeps GitHub issues, two numbers of one issue, as 0412 and 412.
 // An id that is the number of no issue, such as one past the range of an issue, names only itself.
 func (p pulls) SameItem(project, a, b string) (bool, error) {

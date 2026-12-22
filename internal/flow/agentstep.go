@@ -51,8 +51,12 @@ type agentArgs struct {
 	// timeoutAsStop is the timeout_as_stop of the step: true gives a run that a timeout ended as a result with the stop timeout, and false fails the step.
 	timeoutAsStop bool
 	pin           string
-	scope         scope
-	start         startMark
+	// at is the fetched head that a step with no edits reads in its checkout. It is empty for the head of the item.
+	at string
+	// atGiven is true for a call that writes the at keyword, also as an empty text.
+	atGiven bool
+	scope   scope
+	start   startMark
 	// plain is true when the project has no repository: the item folder is a plain folder, and no step reads git there.
 	plain bool
 	// startHead is the commit of the item folder when the render step ran, which is before the agent starts. It is the baseline of the whole call, not of one try. It is empty for a record made before the render step kept it.
@@ -84,14 +88,14 @@ type agentArgs struct {
 
 // agentCall unpacks the arguments of the agent builtin. The second result is the label of the call.
 func agentCall(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (agentArgs, string, error) {
-	a := agentArgs{tries: 1, edits: true}
+	a := agentArgs{tries: 1, edits: true, atGiven: gave(kwargs, "at")}
 	raw := agentRaw{}
 
 	err := unpack(b, args, kwargs, map[string]any{
 		"prompt": &a.prompt, "model": &a.model, "runner": &a.runner, "inputs": &raw.inputs, "outputs": &raw.outputs, "pin": &a.pin,
 		"resume": &a.resume, "skill": &a.skill, "allow_paths": &raw.allow, "output_tries": &a.tries,
 		"edits": &a.edits, "subagents": &a.subagents, workflow.LabelKeyword: &a.label, timeoutKeyword: &raw.timeout, "idle_timeout": &raw.idle, "timeout_as_stop": &a.timeoutAsStop, "max_budget_usd": &raw.budget, "max_context_percent": &a.maxContext, string(sandboxKeyword): &raw.sandbox, nameKeyword: &raw.name,
-		"data": &raw.data,
+		"data": &raw.data, "at": &a.at,
 	})
 	if err == nil && a.model == "" {
 		err = errors.New("an agent call needs a model. Add model = \"sonnet\" or the name of another model")
@@ -213,6 +217,10 @@ func (s *script) agent(b *starlark.Builtin, args starlark.Tuple, kwargs []starla
 		return nil, err
 	}
 
+	if err = s.checkAt(a); err != nil {
+		return nil, err
+	}
+
 	name, login, prompt, err := s.ready(&a, label)
 	if err != nil {
 		return nil, err
@@ -224,6 +232,24 @@ func (s *script) agent(b *starlark.Builtin, args starlark.Tuple, kwargs []starla
 	}
 
 	return result(outputs)
+}
+
+// checkAt refuses the at keyword on a step that may edit, which works in the item folder, and with a commit that no pr_fetch of this run returned.
+// After a pr_fetch it also refuses a step with no edits and no at, because that step reads the item folder and not the pull request. An empty at says that this is meant.
+// pr_fetch judges who wrote the pull request, so a run gets a checkout of no code that it was not allowed to fetch.
+func (s *script) checkAt(a agentArgs) error {
+	switch {
+	case !a.atGiven && !a.edits && len(s.fetched) > 0:
+		return errors.New("this run fetched a pull request, and an agent call with edits = False and no at reads the item folder, not the pull request. Pass at = <the result of pr_fetch>.head to read the pull request, or at = \"\" to read the item folder on purpose")
+	case a.at == "":
+		return nil
+	case a.edits:
+		return errors.New("agent keyword at needs edits = False, because the step reads the pull request in a read-only checkout. Add edits = False, or remove at")
+	case !slices.Contains(s.fetched, a.at):
+		return fmt.Errorf("agent keyword at names the commit %s, which no pr_fetch of this run returned. Pass the head of a pr_fetch call, such as at = fetched.head", a.at)
+	default:
+		return nil
+	}
 }
 
 // ready returns the step name, the login and the rendered prompt of an agent call. The login comes first, so a call that waits for a usage cap holds no start mark.
@@ -410,7 +436,7 @@ func (a agentArgs) phase(in ItemInput, login, prompt, treeStart string) PhaseInp
 	return PhaseInput{
 		Item: in.Item, Project: in.Project, Login: login, Prompt: prompt,
 		Resume: a.resume, Model: a.model, Timeout: a.timeout, IdleTimeout: a.idleTimeout, MaxBudget: a.maxBudget, MaxContextPercent: a.maxContext,
-		TimeoutAsStop: a.timeoutAsStop, NoEdits: !a.edits, Subagents: a.subagents, OutputFile: a.file, Outputs: a.wanted(), Shapes: a.shapes(), Sandbox: a.box, Skills: a.skills, StartHead: a.startHead, TreeStart: treeStart, Base: in.Base,
+		TimeoutAsStop: a.timeoutAsStop, NoEdits: !a.edits, At: a.at, Subagents: a.subagents, OutputFile: a.file, Outputs: a.wanted(), Shapes: a.shapes(), Sandbox: a.box, Skills: a.skills, StartHead: a.startHead, TreeStart: treeStart, Base: in.Base,
 		Data: a.record,
 	}
 }

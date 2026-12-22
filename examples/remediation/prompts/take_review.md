@@ -1,7 +1,7 @@
 ## What the take-over review must do
 
 The pull request {{ .pr }} belongs to somebody else. Review it with one complete sweep. You do not fix, commit or push.
-The round fetched the head of the pull request into your folder as `origin/pr-{{ .pr }}` before this step, and your shell reaches no host.
+Your folder is a read-only checkout of the head of the pull request, which is also the ref `origin/pr-{{ .pr }}`. Your shell reaches no host.
 You post nothing: the workflow posts one review at the head of the pull request, with the count of your findings and no text of yours.
 Write the output `findings` as a JSON list, for example `{"findings":[]}` when the review has no finding. The engine refuses a list with another shape and runs this step again. Each entry of the list is an object with these fields, all of them text:
 

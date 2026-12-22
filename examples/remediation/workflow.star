@@ -1236,7 +1236,7 @@ def report_survival(project, round_settings, n, pr, posted):
     """Reads which lines of each merge of the round the tip of the round branch still has, and posts the rows that an earlier landing of the run did not post as one comment on the integration pull request `pr`.
     `posted` is the list of the rows that the run posted already: the call adds each row that it posts, so the comment of a landing holds the new rows only. The range is the merges that the round branch has and the trunk lacks.
     The comment shows SURVIVAL_ROWS rows at most and says how many more there are. The read is a signal and never fails the round: a failed git call or a failed post is a line in the run record."""
-    tip = base_tip(base = round_settings["base"], name = "survival-tip-%d" % n).commit
+    tip = base_tip(base = round_settings["base"], members = [], name = "survival-tip-%d" % n).commit
     found = merge_survival(name = "round-survival-%d" % n, base = "origin/" + project.base_branch, tip = tip)
     if found.error != "":
         print("the survival read did not run: " + found.error)
@@ -1267,7 +1267,8 @@ def review_foreign(item, pr, project, round_settings):
     The engine starts a foreign item only in the sandbox on a build host declared credentials = "none".
     A review agent writes the findings as the output `findings`, which the engine checks against FINDINGS_SCHEMA. The step pr_review posts one review at the head that pr_fetch returned, the head that the agent read, with a fixed sentence and the count of the findings, and never the text of the agent. The review requests changes when there is a finding."""
 
-    # The engine fetches the head of the pull request into the folder and checks it out with the hooks off, so the review agent reads it there and reaches no host.
+    # The engine fetches the head of the pull request with the hooks off. The review agent reads it in a read-only checkout at that head (at) and reaches no host.
+    # The item folder stays as it is, so a later run of the item finds no code of somebody else there.
     # A command step would run on the credential-free host of a foreign run, which holds no item folder. GitHub keeps the head under refs/pull for a fork too.
     fetched = pr_fetch(name = "take-fetch", pr = int(pr))
 
@@ -1277,6 +1278,7 @@ def review_foreign(item, pr, project, round_settings):
         model = _model(round_settings, "take_review"),
         runner = _runner(round_settings, "take_review"),
         edits = False,
+        at = fetched.head,
         label = "take review",
         outputs = {"findings": FINDINGS_SCHEMA},
         sandbox = sandbox(),

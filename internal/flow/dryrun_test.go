@@ -1016,7 +1016,7 @@ var dryWalked = map[string]dryBody{
 	"write the forge for a round":                 {`round_sync(base = "round-i", trunk = "main", name = "rs")`, "round_sync:rs"},
 	"stop the build host":                         {"host_up(name = \"up\")\nhost_teardown(name = \"stop\")", "host_teardown:stop"},
 	"read the issues that a pull request closes":  {`pr_closing(pr = 41, name = "c")`, "pr_closing:c"},
-	"read the tip of a base":                      {`base_tip(base = "main", name = "t")`, "base_tip:t"},
+	"read the tip of a base":                      {`base_tip(base = "main", members = [], name = "t")`, "base_tip:t"},
 	"read the open items of the project":          {`item_list(name = "q")`, "item_list:q"},
 	"read the open pull requests of the project":  {`pr_list(name = "q")`, "pr_list:q"},
 	"read the merged pull requests":               {`pr_merged(base = "main", name = "q")`, "pr_merged:q"},

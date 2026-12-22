@@ -71,7 +71,8 @@ func TestForeignRoute_AForeignPullRequestGetsOneReviewAtItsHead(t *testing.T) {
 	rig, _ := routeRun(t, "dev", foreignFindings)
 
 	assert.Equal(t, 1, reviewAgents(rig), "the foreign review agent starts once")
-	assert.Len(t, rig.h.agents.seen(), 1, "no other agent starts: the pull request does not enter the lane")
+	require.Len(t, rig.h.agents.seen(), 1, "no other agent starts: the pull request does not enter the lane")
+	assert.Equal(t, rig.head, rig.h.agents.seen()[0].At, "the review agent opens the files of the pull request")
 	require.Len(t, rig.h.forge.reviewed, 1, "one review is posted on the foreign pull request")
 	assert.Contains(t, rig.h.forge.reviewed[0], "|"+rig.head+"|request_changes|", "the review stands at the head of the pull request and requests changes for a finding")
 	assert.Contains(t, rig.h.forge.reviewed[0], "found 2 findings", "the review holds the count of the findings")

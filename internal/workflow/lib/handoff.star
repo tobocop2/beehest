@@ -59,6 +59,7 @@ def _note(step, name, count, limit, percent, call):
         prompt = HANDOFF_PROMPT,
         resume = step.session,
         edits = False,
+        at = call.get("at", ""),
         timeout_as_stop = True,
         inputs = {"count": count, "limit": limit},
         **kept

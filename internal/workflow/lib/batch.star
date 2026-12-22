@@ -335,9 +335,12 @@ def batch_merge(name, prs, base, repo, hold = "", own = {}, forbid_text = [], ga
         "host_losses": 0,
     }
     # base_tip makes the worktree of the item, where every git command of the batch runs, so it comes first.
-    start = base_tip(base = base, name = name + ".tip")
+    # It also refuses a member whose code the run may not hold, so no git command folds that member and no gate builds it.
+    start = base_tip(base = base, members = [m.item for m in members], name = name + ".tip")
     st["tip"] = struct(commit = start.commit, tree = start.tree)
-    present = _present(st, members)
+    for refused in start.refused:
+        _reject(st, refused.item, refused.reason)
+    present = _present(st, [m for m in members if m.item not in st["decided"]])
     _land(st, present)
     if not st["stopped"] and len(st["held"]) > 0:
         st["retry"] = True

@@ -935,6 +935,11 @@ func (dryPreflight) IssueAuthor(context.Context, string, string) (model.Authored
 	return model.Authored{}, nil
 }
 
+// PullAuthor finds a pull request of the owner, so a dry run shows each fetch and each batch and reads no forge.
+func (dryPreflight) PullAuthor(_ context.Context, _, _ string, pr int) (model.Authored, error) {
+	return model.Authored{Number: max(pr, 1), Association: model.AssociationOwner}, nil
+}
+
 // SameItem keys items as their text: the dry run reads no tracker.
 func (dryPreflight) SameItem(_, a, b string) (bool, error) { return a == b, nil }
 

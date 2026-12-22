@@ -15,6 +15,9 @@ const commitField = "commit"
 // unprovenField is the result field of landing_proof: each landed member that the forge cannot show on the base, with the reason.
 const unprovenField = "unproven"
 
+// refusedField is the result field of base_tip: each member of the batch whose code the run may not hold, with the reason.
+const refusedField = "refused"
+
 // The outputs of each builtin that records a step, one function each. The fields of a function are the fields in workflow.ResultFields,
 // and a test compares them, so the check of a workflow file and the run read the same names.
 
@@ -147,12 +150,12 @@ func openOutputs(r OpenResult) map[string]any {
 // prStateOutputs are the fields of pr_state: the state of the pull request, OPEN, CLOSED or MERGED.
 func prStateOutputs(state string) map[string]any { return map[string]any{stateField: state} }
 
-// prFetchOutputs are the fields of pr_fetch: the head commit of the pull request, which is checked out in the item folder.
+// prFetchOutputs are the fields of pr_fetch: the head commit of the pull request.
 func prFetchOutputs(head string) map[string]any { return map[string]any{headField: head} }
 
-// baseTipOutputs are the fields of base_tip: the tip commit of the base and its tree.
-func baseTipOutputs(commit, tree string) map[string]any {
-	return map[string]any{commitField: commit, treeName: tree}
+// baseTipOutputs are the fields of base_tip: the tip commit of the base, its tree, and the members of the batch that the run refuses.
+func baseTipOutputs(commit, tree string, refused []landing.Outcome) map[string]any {
+	return map[string]any{commitField: commit, treeName: tree, refusedField: refused}
 }
 
 // landingProofOutputs are the fields of landing_proof: each landed member that the forge cannot show on the base, with the reason.

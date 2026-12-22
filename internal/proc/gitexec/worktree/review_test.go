@@ -4,12 +4,14 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/exectest"
+	"github.com/tobocop2/beehest/internal/proc/gitexec"
 )
 
 // reviewsIn returns the checkouts under a new folder root, made from the clone source for every project.
@@ -199,4 +201,44 @@ func TestReviews_CheckoutThatCannotTakeTheWriteBitDiscardsTheCopyAndStopsTheStep
 	require.ErrorIs(t, err, fs.ErrPermission, "the step stops at the change of the mode, after the record was read")
 	assert.Nil(t, done)
 	assert.NoDirExists(t, filepath.Join(root, "p", "i", "step"), "a copy that fails leaves nothing in the folder of the step")
+}
+
+// gitText returns what git prints for args in dir.
+func gitText(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+
+	got, err := gitIn(t.Context(), gitexec.New(dir, 0), args...)
+	require.NoError(t, err)
+
+	return strings.TrimSpace(got)
+}
+
+func TestReviews_CheckoutAtACommitHoldsThatCommitAndLeavesTheFolderOfTheItem(t *testing.T) {
+	t.Parallel()
+
+	repo := repoWithCommit(t)
+	first := gitText(t, repo, "rev-parse", "HEAD")
+	runGit(t, repo, "commit", "-q", "--allow-empty", "-m", "later")
+	later := gitText(t, repo, "rev-parse", "HEAD")
+	reviews := reviewsIn(filepath.Join(t.TempDir(), "checkouts"), sourceFor(repo, free))
+
+	got, done, err := reviews.Checkout(t.Context(), Review{Project: "p", Item: "i", Call: "c", At: first, NoEdits: true, Sandboxed: true}, repo)
+	require.NoError(t, err)
+
+	defer done()
+
+	assert.Equal(t, first, gitText(t, got, "rev-parse", "HEAD"))
+	assert.Equal(t, later, gitText(t, repo, "rev-parse", "HEAD"))
+}
+
+func TestReviews_CheckoutAtACommitThatTheCloneLacksSaysToStartTheItemAgain(t *testing.T) {
+	t.Parallel()
+
+	repo := repoWithCommit(t)
+	root := filepath.Join(t.TempDir(), "checkouts")
+
+	_, _, err := reviewsIn(root, sourceFor(repo, free)).Checkout(t.Context(), Review{Project: "p", Item: "i", At: "c0ffee", NoEdits: true}, repo)
+
+	require.ErrorContains(t, err, "the clone of item i does not hold the commit c0ffee that the step reads. Start the item again: beehest run i")
+	assert.NoDirExists(t, root, "no checkout is left")
 }

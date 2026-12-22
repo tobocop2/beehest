@@ -133,6 +133,9 @@ type script struct {
 	// The origin step and the reads that found the item foreign record it, so a replay rebuilds it.
 	foreignHost string
 
+	// fetched are the heads that the pr_fetch calls of this run returned. An agent call reads only one of these with at. The calls are recorded steps, so a replay rebuilds it.
+	fetched []string
+
 	// nextRun is the id of the pass that next_pass recorded. The engine starts it when the run ends with no error.
 	nextRun string
 }
