@@ -54,14 +54,16 @@ class BaseTipResult:
     """The fields of the result of base_tip."""
 
     commit = None
+    refused = None
     tree = None
 
 
-def base_tip(base: str, name: str = None) -> BaseTipResult:
-    """Fetch the base branch and return commit and tree, the tip commit of the base on the forge and its tree. A tip with no commit ends the step.
+def base_tip(base: str, members: list, name: str = None) -> BaseTipResult:
+    """Fetch the base branch and return commit, tree and refused: the tip commit of the base on the forge, its tree, and the members that a run of an own item may not build, each with item and reason. A tip with no commit ends the step.
 
     Args:
         base: the name of the base branch to read.
+        members: the item ids of the pull requests that the run folds onto the tip, or an empty list when it folds none. A call with no members is refused. A member whose pull request another account wrote, that has no pull request, or whose author cannot be read is refused. A run pinned to a build host with credentials = "none" refuses none.
         name: the suffix of the name of the step in the record.
     """
     pass
@@ -802,7 +804,7 @@ class PrFetchResult:
 
 
 def pr_fetch(pr: int, name: str = None) -> PrFetchResult:
-    """Fetch the head of pull request pr from the remote of the project into the item folder of the run, check it out detached with the hooks off, and return head. A fork head is read from refs/pull. A pull request that the remote lacks gives an error of the step.
+    """Fetch the head of pull request pr from the remote of the project into the item folder of the run, check it out detached with the hooks off, and return head. A fork head is read from refs/pull. A pull request that the remote lacks gives an error of the step. A run of an own item fetches only a pull request of the owner. A pull request of another account, or one whose author cannot be read, gives an error and is not fetched.
 
     Args:
         pr: the number of the pull request whose head the call fetches. It is 1 or more.

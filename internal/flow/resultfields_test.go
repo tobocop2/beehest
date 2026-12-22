@@ -48,7 +48,7 @@ func TestResultFields_TheOutputsOfEachBuiltinAreTheFieldsOfTheTable(t *testing.T
 		"earlier_calls":   keysOf(earlierOutputs(0)),
 		"earlier_reads":   keysOf(earlierReadsOutputs(nil)),
 		"pr_closing":      keysOf(prClosingOutputs(closingRead{})),
-		"base_tip":        keysOf(baseTipOutputs("", "")),
+		"base_tip":        keysOf(baseTipOutputs("", "", nil)),
 		"landing_proof":   keysOf(landingProofOutputs(nil)),
 		"lease_release":   keysOf(leaseReleaseOutputs()),
 		"lease_take":      keysOf(leaseTakeOutputs(false)),

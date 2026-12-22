@@ -396,7 +396,8 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 - The engine runs the fetch. It reads `refs/pull/<pr>/head` from the remote of the project, so a fork head comes too. No workflow command runs it, and a command of a foreign run has no item folder.
 - The fetch and the detached checkout run with the git hooks off. The head is also the ref `refs/remotes/origin/pr-<pr>` of the clone and of the item folder.
 - A `pr` below 1 is refused before any fetch.
-- The fetch is a recorded step, so a resumed run replays the first head.
+- In a run that is not pinned to a build host with `credentials = "none"`, the call reads who wrote the pull request before the fetch. It fetches only a pull request of the owner. A pull request of another account and a failed read end the step with an error, and nothing is fetched. See [trust](trust.md).
+- The fetch is a recorded step, so a resumed run replays the first head and does not judge the author again.
 - A pull request that the remote lacks ends the step with an error.
 
 #### `pr_state`
@@ -422,11 +423,13 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 
 #### `base_tip`
 
-`base_tip(base, name)` reads the tip commit of the branch `base` on the forge and returns `commit` and `tree`, the tree of that commit.
+`base_tip(base, members, name)` reads the tip commit of the branch `base` on the forge and returns `commit`, `tree`, the tree of that commit, and `refused`.
 
 - The call makes the worktree of the item when it has none, then fetches the branches of the remote into it before it reads the tree. A worktree that cannot be made ends the step with an error.
 - An empty `base` is refused before any read.
-- The read is a recorded step named `base_tip:<name>#<n>`, so a resumed run replays the first tip.
+- `members` lists the item ids of the pull requests that the run folds onto the tip. A call with no `members` or with None is refused. A run that folds no pull request passes `members = []`. The call reads who wrote the pull request of each one before it fetches the branches. `refused` lists, as `struct(item, reason)`, each member whose pull request another account wrote, that has no pull request, or whose author cannot be read. A run that is pinned to a build host with `credentials = "none"` refuses no member. See [trust](trust.md).
+- The call does not keep a refused member out of the worktree by itself: the workflow leaves it out of the union, as `batch_merge` does.
+- The read is a recorded step named `base_tip:<name>#<n>`, so a resumed run replays the first tip and the first judgement.
 - A read that fails ends the step with an error. A branch that is not there is a failed read, and so is a tip with no commit. The call never gives an empty tip.
 - A build with no batch host fails the call. A dry run answers from a fixed value and writes nothing.
 
@@ -863,6 +866,7 @@ With no `gate`, each member merges in order with no status and no tree proof, an
 `batch_merge(name, prs, base, repo, hold = "", own = {}, forbid_text = [], gate_run = [], integration = 0)` lands the pull requests of `prs` with one gate run for the whole set:
 
 - It reads the base tip with `base_tip`, which makes the worktree of the item. Every git command of the batch runs in that worktree. A member whose head is not in the repository is rejected.
+- A member that `base_tip` refuses, because the pull request is not one of the owner, is rejected with the reason before any git command folds it. The other members go on.
 - It folds the members in item order onto the tip with `git merge-tree` and `git commit-tree`, run by `command`. A member that conflicts with the tip alone is rejected as `conflict`. A member that conflicts only with an earlier member is held, and gated again once on the new tip; a second conflict rejects it and names the earlier member.
 - It checks the union out and gates it with `gate`: the project gate, or the program of `gate_run`. The gate must report the tree of the union. A green union lands with one `merge` call. A red union splits in halves, and a single red member is rejected as `red`, or `red on top of the merged members` after an earlier part landed. A union with the tree of an earlier red union is not gated again.
 - A gate with no result about the code ends the call with "the gate gave no result", and blames no member. A lost gate job with a proof gates the same union again, and the second loss in one call ends the call with the host and both proofs.

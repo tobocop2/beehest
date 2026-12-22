@@ -653,7 +653,7 @@ func handleWrites(h *harness, writer *fakeWriter, marks *draftMarks) []handleWri
 			return w.Push(ctx, testProject, testItem, "fix-7", "aaa", "")
 		}, forgeCount(&h.forge.pushed)},
 		{"pr_fetch", func(ctx context.Context, w runWrites) error {
-			_, err := w.FetchPull(ctx, testProject, testItem, 7)
+			_, err := w.FetchPull(ctx, testProject, testItem, admittedPull{number: 7})
 
 			return err
 		}, forgeCount(&h.forge.fetched)},

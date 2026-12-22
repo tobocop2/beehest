@@ -556,34 +556,34 @@ func TestRequireSameStartModules_AForgeRunRecordedBeforeTheTwoBuiltinsStillMoves
 	assert.Equal(t, other.version, row.ApplicationVersion)
 }
 
-func TestStepsGolden_TheForgeModuleAtVersionTwentyTwoRecordsThePRChecksStep(t *testing.T) {
+func TestStepsGolden_TheForgeModuleAtVersionTwentyThreeRecordsThePRChecksStep(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, 22, forgeVersion, "pr_checks is a new kind: no old run records it, so it moved no version; version 22 changed the record of who wrote the item")
+	assert.Equal(t, 23, forgeVersion, "pr_checks is a new kind: no old run records it, so it moved no version; version 22 changed the record of who wrote the item, and version 23 judges the author of fetched code")
 	assert.Subset(t, forgeModule().kinds, []string{prChecksKind})
 	assert.Subset(t, goldenKinds[stepsVersion], []string{prChecksKind})
 }
 
-func TestStepsGolden_TheForgeModuleAtVersionTwentyTwoRecordsThePRFetchStep(t *testing.T) {
+func TestStepsGolden_TheForgeModuleAtVersionTwentyThreeRecordsThePRFetchStep(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, 22, forgeVersion, "pr_fetch is a new kind: no old run records it, so it moved no version; version 22 changed the record of who wrote the item")
+	assert.Equal(t, 23, forgeVersion, "pr_fetch is a new kind: no old run records it, so it moved no version; version 22 changed the record of who wrote the item, and version 23 judges the author of fetched code")
 	assert.Subset(t, forgeModule().kinds, []string{prFetchKind})
 	assert.Subset(t, goldenKinds[stepsVersion], []string{prFetchKind})
 }
 
-func TestStepsGolden_TheForgeModuleAtVersionTwentyTwoRecordsThePRFeedbackAndPRThreadResolveSteps(t *testing.T) {
+func TestStepsGolden_TheForgeModuleAtVersionTwentyThreeRecordsThePRFeedbackAndPRThreadResolveSteps(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, 22, forgeVersion, "the two builtins are new kinds: no old run records them, so they moved no version; version 22 changed the record of who wrote the item")
+	assert.Equal(t, 23, forgeVersion, "the two builtins are new kinds: no old run records them, so they moved no version; version 22 changed the record of who wrote the item, and version 23 judges the author of fetched code")
 	assert.Subset(t, forgeModule().kinds, []string{prFeedbackKind, prThreadResolveKind})
 	assert.Subset(t, goldenKinds[stepsVersion], []string{prFeedbackKind, prThreadResolveKind})
 }
 
-func TestStepsGolden_TheForgeModuleAtVersionTwentyTwoRecordsTheCISweepStep(t *testing.T) {
+func TestStepsGolden_TheForgeModuleAtVersionTwentyThreeRecordsTheCISweepStep(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, 22, forgeVersion, "ci_sweep is a new kind: no old run records it, so it moved no version; version 22 changed the record of who wrote the item")
+	assert.Equal(t, 23, forgeVersion, "ci_sweep is a new kind: no old run records it, so it moved no version; version 22 changed the record of who wrote the item, and version 23 judges the author of fetched code")
 	assert.Subset(t, forgeModule().kinds, []string{ciSweepKind})
 	assert.Subset(t, goldenKinds[stepsVersion], []string{ciSweepKind})
 }

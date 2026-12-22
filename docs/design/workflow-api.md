@@ -87,6 +87,7 @@ The Change column says how the pair differs from the contract that the five piec
 | `agent` | `timeout_as_stop` | #1440: new, true gives a run that `timeout` or `idle_timeout` ended as a result with the stop `timeout` | 1: `internal/workflow/lib/handoff.star` |
 | `base_tip` | `-` | #503: new, reads the tip commit of a base on the forge and its tree | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/batch.star` |
 | `base_tip` | `base` | #503: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/batch.star` |
+| `base_tip` | `members` | #1800: new, the items of a batch. The call returns in `refused` each one that another account wrote | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/batch.star` |
 | `base_tip` | `name` | #503: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/batch.star` |
 | `cancel` | `-` | #593: new, cancels one run that spawn returned, with its children | 2: `examples/planner/workflow.star`, `examples/supervisor/workflow.star` |
 | `cancel` | `name` | #593: new | 2: `examples/planner/workflow.star`, `examples/supervisor/workflow.star` |

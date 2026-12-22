@@ -12,10 +12,20 @@ func prFetchFlow(call string) string {
 	return "def main(item):\n    command(name = \"seen\", run = [\"seen\", " + call + ".head])\n"
 }
 
+// fetchHarness is a harness whose forge says that the owner wrote every pull request.
+func fetchHarness(t *testing.T) *harness {
+	t.Helper()
+
+	h := newHarness(t)
+	h.preflight = &fakePreflight{}
+
+	return h
+}
+
 func TestPRFetch_FetchesTheHeadOfTheNumberItNamesAndRecordsTheStep(t *testing.T) {
 	t.Parallel()
 
-	h := newHarness(t)
+	h := fetchHarness(t)
 	h.forge.fetchHead = "c0ffee"
 	engine := h.engine(t)
 
@@ -30,7 +40,7 @@ func TestPRFetch_FetchesTheHeadOfTheNumberItNamesAndRecordsTheStep(t *testing.T)
 func TestPRFetch_MakesTheWorktreeOfTheItemBeforeTheFetch(t *testing.T) {
 	t.Parallel()
 
-	h := newHarness(t)
+	h := fetchHarness(t)
 	made := &ensureLog{}
 	h.trees = &fakeTrees{dir: t.TempDir(), ensured: made}
 
@@ -43,7 +53,7 @@ func TestPRFetch_MakesTheWorktreeOfTheItemBeforeTheFetch(t *testing.T) {
 func TestPRFetch_TheNumberOneIsTheLowestNumberThatIsFetched(t *testing.T) {
 	t.Parallel()
 
-	h := newHarness(t)
+	h := fetchHarness(t)
 	h.forge.fetchHead = "c0ffee"
 
 	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, prFetchFlow(`pr_fetch(pr = 1)`)), modeOff())
@@ -55,7 +65,7 @@ func TestPRFetch_TheNumberOneIsTheLowestNumberThatIsFetched(t *testing.T) {
 func TestPRFetch_ANumberBelowOneIsRefusedBeforeAnyFetch(t *testing.T) {
 	t.Parallel()
 
-	h := newHarness(t)
+	h := fetchHarness(t)
 
 	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, prFetchFlow(`pr_fetch(pr = 0)`)), modeOff())
 
@@ -66,7 +76,7 @@ func TestPRFetch_ANumberBelowOneIsRefusedBeforeAnyFetch(t *testing.T) {
 func TestPRFetch_ANumberThatIsNotAnIntegerIsRefusedBeforeAnyFetch(t *testing.T) {
 	t.Parallel()
 
-	h := newHarness(t)
+	h := fetchHarness(t)
 
 	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, "def main(item):\n    number = \"41\"\n    pr_fetch(pr = number)\n"), modeOff())
 
@@ -77,7 +87,7 @@ func TestPRFetch_ANumberThatIsNotAnIntegerIsRefusedBeforeAnyFetch(t *testing.T) 
 func TestPRFetch_AFetchThatFailsEndsTheStepWithAnErrorAndRunsNoCommand(t *testing.T) {
 	t.Parallel()
 
-	h := newHarness(t)
+	h := fetchHarness(t)
 	h.forge.fetchErr = errFake
 
 	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, prFetchFlow(`pr_fetch(pr = 41)`)), modeOff())
@@ -90,7 +100,7 @@ func TestPRFetch_AFetchThatFailsEndsTheStepWithAnErrorAndRunsNoCommand(t *testin
 func TestPRFetch_AWorktreeThatCannotBeMadeEndsTheStepBeforeTheFetch(t *testing.T) {
 	t.Parallel()
 
-	h := newHarness(t)
+	h := fetchHarness(t)
 	h.trees = &fakeTrees{ensureErr: errFake}
 
 	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, prFetchFlow(`pr_fetch(pr = 41)`)), modeOff())

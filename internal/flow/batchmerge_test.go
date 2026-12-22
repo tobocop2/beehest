@@ -29,6 +29,7 @@ func newBatchRig(t *testing.T) *batchRig {
 
 	repo, heads := newBatchRepo(t)
 	rig := &batchRig{h: newHarness(t), repo: repo, heads: heads, t: t}
+	rig.h.preflight = &fakePreflight{}
 	rig.host = &repoHost{repo: repo}
 	rig.gate = &treeGate{repo: repo}
 	rig.merger = &landMerger{repo: repo, script: map[string][]merge.Result{}}

@@ -80,16 +80,25 @@ func proofResult(outputs map[string]any) (starlark.Value, error) { //nolint:iret
 		Unproven []landing.Outcome `json:"unproven"`
 	}
 
-	data, err := json.Marshal(outputs)
-	if err == nil {
-		err = json.Unmarshal(data, &proof)
-	}
-
-	if err != nil {
-		return nil, fmt.Errorf("read the record of landing_proof: %w", err)
+	if err := readRecord(landingProofKind, outputs, &proof); err != nil {
+		return nil, err
 	}
 
 	return starlarkstruct.FromStringDict(starlarkstruct.Default, starlark.StringDict{unprovenField: outcomes(proof.Unproven)}), nil
+}
+
+// readRecord decodes the recorded outputs of a step of the builtin into the fields of `into`.
+func readRecord(builtin string, outputs map[string]any, into any) error {
+	data, err := json.Marshal(outputs)
+	if err == nil {
+		err = json.Unmarshal(data, into)
+	}
+
+	if err != nil {
+		return fmt.Errorf("read the record of %s: %w", builtin, err)
+	}
+
+	return nil
 }
 
 // read reads the tips and the landed members of the call.

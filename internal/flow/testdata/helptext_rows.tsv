@@ -1,5 +1,5 @@
 builtin agent	98470bb2496e8bcd
-builtin base_tip	923930d511bfafb7
+builtin base_tip	600104516c55a59e
 builtin cancel	149873a53d71ef8c
 builtin ci_sweep	8e9788a192950d1e
 builtin closing_references	cb4d2374f5c5fc13
@@ -38,7 +38,7 @@ builtin pr_closing	b5b26043e8f8cccb
 builtin pr_comment	01cb29859f324c66
 builtin pr_edit	d6034f00b664ea0e
 builtin pr_feedback	64b4a01826d0ca7e
-builtin pr_fetch	8c954b84bb9d7382
+builtin pr_fetch	19f8d6b419d3704b
 builtin pr_history	351e9343d6e6d723
 builtin pr_list	a1effbfe08b2a24e
 builtin pr_merged	616deaa0de7a4781
@@ -89,6 +89,7 @@ keyword agent.subagents	80c3f2c624a6b6ff
 keyword agent.timeout	7e876f6e148db5d5
 keyword agent.timeout_as_stop	8b8865218cef1cc2
 keyword base_tip.base	357af17d2fd9f256
+keyword base_tip.members	929e4bedf84b0539
 keyword base_tip.name	f5bacb57f71de6ea
 keyword cancel.name	f5bacb57f71de6ea
 keyword cancel.run	f2cef24d7c2beb33
