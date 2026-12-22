@@ -338,14 +338,14 @@ func (c *Client) reopenAgain(row dbos.WorkflowStatus, queue string, opts ...dbos
 	}
 
 	if len(opts) > 0 {
-		// A canceled row has lost its queue name, so the rewind names the items queue itself.
+		// A row canceled by an older library holds no queue name, so the rewind names the items queue itself.
 		return c.reopen(row.ID, append([]dbos.RewindWorkflowOption{dbos.WithRewindQueue(queue)}, opts...)...)
 	}
 
 	return c.resumeCanceled(row.ID, queue)
 }
 
-// resumeCanceled resumes a canceled run, on queue, or on the internal queue of DBOS when queue is empty. A run that lost a lease goes back to its take by a rewind instead: a plain resume would run its next step with no lease.
+// resumeCanceled resumes a canceled run on queue. When queue is empty, the run goes back to the queue of its row, or to the internal queue of DBOS when the row holds none. A run that lost a lease goes back to its take by a rewind instead: a plain resume would run its next step with no lease.
 func (c *Client) resumeCanceled(id, queue string) error {
 	cut, err := c.leaseCut(id)
 	if err != nil {
@@ -368,7 +368,7 @@ func (c *Client) resumeCanceled(id, queue string) error {
 	return c.resumeOnQueue(id, queue)
 }
 
-// resumeOnQueue resumes a canceled run on queue, or on the internal queue of DBOS when queue is empty.
+// resumeOnQueue resumes a canceled run on queue. When queue is empty, the run goes back to the queue of its row, or to the internal queue of DBOS when the row holds none.
 func (c *Client) resumeOnQueue(id, queue string) error {
 	var opts []dbos.ResumeWorkflowOption
 	if queue != "" {
@@ -391,7 +391,7 @@ func (c *Client) holdsClosedMark(id string) (bool, error) {
 }
 
 // replayClosed puts a closed run back to work. The store holds it as failed and DBOS resumes only a canceled run, so it is rewound past its last recorded step: it replays its history as the resume of a canceled run does.
-// The run goes to queue, or to the internal queue of DBOS when queue is empty, as that resume does. The rewind names no queue of the kind of the run.
+// The run goes to queue. When queue is empty, it goes where that resume sends it: the queue of its row, or the internal queue of DBOS. The rewind names no queue of the kind of the run.
 func (c *Client) replayClosed(id, queue string) error {
 	steps, err := dbos.GetWorkflowSteps(c.flow, id)
 	if err != nil {
@@ -491,7 +491,7 @@ func (c *Client) rewind(id string, from int, opts ...dbos.RewindWorkflowOption) 
 }
 
 // rewindQueue names the queue that a rewound run goes back to. A phase goes to the queue of its kind, in the partition of its login.
-// A run that spawn started goes back to the items queue it ran on, the queue of its depth: the parent starts it again by the same id, and the library refuses an id that moved to another queue.
+// A run that spawn started goes back to the items queue it ran on, the queue of its depth: the parent starts it again by the same id.
 func rewindQueue(row dbos.WorkflowStatus) ([]dbos.RewindWorkflowOption, error) {
 	itemQueue, err := itemRewindQueue(row)
 	if err != nil {
@@ -516,7 +516,7 @@ func rewindQueue(row dbos.WorkflowStatus) ([]dbos.RewindWorkflowOption, error) {
 }
 
 // itemRewindQueue returns the items queue that a rewound item run goes back to, or "" for a row that is not an item run with a queue.
-// A canceled item run has lost its queue name: it goes back to the items queue of its depth.
+// A row canceled by an older library holds no queue name: the run goes back to the items queue of its depth.
 func itemRewindQueue(row dbos.WorkflowStatus) (string, error) {
 	switch {
 	case row.Name != itemName:
@@ -573,7 +573,7 @@ func gateRewindTarget(row dbos.WorkflowStatus) (queue, partition string, err err
 	return exclusiveQueueName, in.Project, nil
 }
 
-// heldBeforeMove reports whether a gate that a person held was canceled by a move. The cancel clears the queue of the row, and the mark of the move keeps the queue that it had.
+// heldBeforeMove reports whether a gate that a person held was canceled by a move. The mark of the move holds the queue that the gate had, and a row canceled by an older library holds none.
 func heldBeforeMove(row dbos.WorkflowStatus) bool {
 	mark, marked := moveMarkOf(row)
 
