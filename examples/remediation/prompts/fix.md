@@ -61,8 +61,8 @@ In each line, quote the last line of each command that you ran. The run sends th
 ## Your context cap: a trigger, not a hard stop
 
 **Check your context size at every step boundary.** A step boundary is a commit, a job you have read, or a
-finished review sweep. At each one, read your context size. Past 150000 tokens, finish the step you are in,
-write the handoff and stop. Do not start the next step, and do not stop in the middle of one.
+finished review sweep. At each one, read your context size. When the next step can take you past `handoff_percent` percent of your context window, a key of
+the data file {{ .data_file }}, finish the step you are in, write the handoff and stop. Do not start the next step, and do not stop in the middle of one.
 
 ## The gate
 
@@ -75,6 +75,11 @@ never "10 of 10". A run with 0 tests is not a pass.
 **A regeneration is evidence for its own tree only.** Compare the output with a fresh tree of the same commit. A regeneration that wrote nothing looks the same as one that wrote identical bytes.
 
 ## Evidence rules that are not optional
+
+**A mutation arm says how many tests ran.** A build failure, a panic or 0 tests makes the arm VOID, not red.
+Name the head that each arm ran on, and run each arm again at each new head. Change one site at a time.
+**A reproducer goes into a public text only after it ran at the commit that the text names.** Quote its output, and show a control row that changes.
+**A public text holds no text of a private document.**
 
 **Read a log only by its summary lines** (rc, test results, `uniq -c` error sites, arm verdicts); never a whole log or its `tail`.
 
@@ -111,6 +116,8 @@ A loop that needs POSIX word splitting goes in a `#!/bin/sh` file, because the i
 Wait loops have a timeout. Test commands read `</dev/null`. Report no background commands left.
 
 ## Compiled code
+
+**Lanes share a compile cache, not a build directory or a target directory.**
 
 **A BINARY FIXTURE MUST BE ASSERTED INVALID UTF-8 *AND* ASSERTED TO TAKE THE REFUSAL IT WAS WRITTEN FOR.**
 Assert the bytes are what you think (`from_utf8` errors) and that the path you are testing actually rejects
