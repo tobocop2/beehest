@@ -131,6 +131,7 @@ ROUND_KEYS = {
     "escalate_after": ("int", "the last fix round that resumes the implementer, 0 to 100"),
     "handoff_percent": ("int", "the share of the context window, in percent, at which the implement, sweep and fix steps hand the item to a fresh agent, 1 to 85. The window is the setting agents.context_window_tokens"),
     "review_family_waiver": ("string", "the reason that the review step may run on the model family of the implement, fix or fix_late step, or an empty text for no waiver"),
+    "agent_idle_minutes": ("int", "the minutes with no output after which an agent step ends and its item stops, 1 to 1440"),
     "streams": ("dict", "a dict from a stream name to {\"label\": text, ...}, for two or more streams that share the repository, or an empty dict for none"),
     "merge_stream": ("string", "the name of the one stream that lands the approved items, a key of vars.round.streams"),
 }
@@ -140,6 +141,9 @@ STREAM_KEYS = ["label", "items", "lane_cap", "fix_rounds", "requeue_minutes", "h
 
 # The most characters in a stream name.
 STREAM_NAME_MOST = 32
+
+# The default of agent_idle_minutes. A wait in one tool call writes no output, and the longest tool call of an agent in the records of a round was 26 minutes.
+AGENT_IDLE_MINUTES = 60
 
 # The keys that a round cannot go without, and the value of each other key that the file leaves out.
 ROUND_REQUIRED = ["base", "owner", "lane_cap", "fix_rounds"]
@@ -168,6 +172,7 @@ ROUND_DEFAULTS = {
     "void_asks": VOID_ASKS,
     "escalate_after": FIX_ESCALATE_AFTER,
     "handoff_percent": 80,
+    "agent_idle_minutes": AGENT_IDLE_MINUTES,
     "review_family_waiver": "",
     "streams": {},
     "merge_stream": "",
@@ -175,6 +180,9 @@ ROUND_DEFAULTS = {
 
 # The most that a limit takes.
 LIMIT_MOST = 100
+
+# The most that agent_idle_minutes takes: one day.
+AGENT_IDLE_MOST = 1440
 
 # The most that requeue_minutes takes: one day.
 REQUEUE_MOST = 1440
@@ -250,6 +258,9 @@ def _round_numbers(got, at = ""):
         if got[key] < least or got[key] > LIMIT_MOST:
             _round_refuse(at + key, "is %d. Write %s." % (got[key], ROUND_KEYS[key][1]))
 
+    if got["agent_idle_minutes"] < 1 or got["agent_idle_minutes"] > AGENT_IDLE_MOST:
+        _round_refuse(at + "agent_idle_minutes", "is %d. Write %s." % (got["agent_idle_minutes"], ROUND_KEYS["agent_idle_minutes"][1]))
+
     if got["handoff_percent"] < 1 or got["handoff_percent"] > HANDOFF_CAP:
         _round_refuse(at + "handoff_percent", "is %d. Write %s." % (got["handoff_percent"], ROUND_KEYS["handoff_percent"][1]))
 
@@ -312,6 +323,10 @@ def _review_family(steps, given, waiver, stated, at = "", against = None):
         used = True
 
     return used
+
+def _idle(round_settings):
+    """The idle_timeout of each agent step: vars.round.agent_idle_minutes as a duration text."""
+    return "%dm" % round_settings["agent_idle_minutes"]
 
 def _model(round_settings, name):
     return round_settings["steps"][name]["model"]
@@ -1281,6 +1296,7 @@ def review_foreign(item, pr, project, round_settings):
         at = fetched.head,
         label = "take review",
         outputs = {"findings": FINDINGS_SCHEMA},
+        idle_timeout = _idle(round_settings),
         sandbox = sandbox(),
         inputs = {"item": item, "pr": pr, "facts": project},
     )
@@ -1509,6 +1525,7 @@ def sync_land(item, project, round_settings, line, n, carried):
         outputs = ["verdict"],
         output_tries = 2,
         # The folder is at the head of the sync, so the review reads local commits and reaches no host.
+        idle_timeout = _idle(round_settings),
         sandbox = sandbox(),
         inputs = {"pr": line["pr"], "branch": line["branch"], "head": head, "base": round_settings["base"], "facts": project},
     )
@@ -1553,6 +1570,7 @@ def sync_trunk(item, project, round_settings, n, carried):
             prompt = "prompts/sync.md",
             model = _model(round_settings, "sync_resolve"),
             runner = _runner(round_settings, "sync_resolve"),
+            idle_timeout = _idle(round_settings),
             sandbox = sandbox(),
             inputs = {"branch": line["branch"], "source": line["source"], "base": round_settings["base"], "facts": project},
         )
@@ -1670,6 +1688,7 @@ def queue_audit(item, project, round_settings, n, q):
         runner = _runner(round_settings, "queue_audit"),
         edits = False,
         label = "queue audit",
+        idle_timeout = _idle(round_settings),
         sandbox = sandbox(),
         inputs = {"item": item, "pass": n, "base": round_settings["base"], "facts": project},
         data = {"rows": q.rows, "pulls": q.pulls},
@@ -1690,6 +1709,7 @@ def claim_audit(item, round_settings, comments):
         edits = False,
         outputs = ["hold"],
         label = "claim audit",
+        idle_timeout = _idle(round_settings),
         sandbox = sandbox(),
         inputs = {"item": item},
         data = {"comments": numbered},
@@ -1709,6 +1729,7 @@ def domain_audit(item, round_settings):
         label = "domain audit",
         sandbox = sandbox(),
         inputs = {"item": item},
+        idle_timeout = _idle(round_settings),
     )
     capped(audit, "domain-audit", item)
     return audit.hold.strip()
@@ -2112,6 +2133,7 @@ def answered_implement(round_settings, lane_box, scope, implement, held, number)
         resume = implement.session,
         label = "implement",
         outputs = ["report", "uncaused", "hold"],
+        idle_timeout = _idle(round_settings),
         sandbox = lane_box,
         inputs = {"note": held.note, "answer": held.answer},
         **scope
@@ -2206,6 +2228,7 @@ def _lane(item, project, round_settings):
         # The plan says whether the item adds new behavior only when the round keeps a ledger: the admission check below reads it.
         outputs = ["regressions"] + (["new_behavior"] if round_settings["ledger_dir"] != "" else []),
         # The plan reads the earlier pull requests of the item from its data file, so its shell reaches no host.
+        idle_timeout = _idle(round_settings),
         sandbox = sandbox(),
         inputs = {"item": item, "facts": project, "ledger_dir": round_settings["ledger_dir"]},
         data = dict(ruled, pulls = history.pulls),
@@ -2236,6 +2259,7 @@ def _lane(item, project, round_settings):
         runner = _runner(round_settings, "implement"),
         label = "implement",
         outputs = ["report", "uncaused", "hold"],
+        idle_timeout = _idle(round_settings),
         sandbox = lane_box,
         inputs = {"item": item, "plan": plan.text, "facts": project, "base": base, "acceptance": round_settings["acceptance"], "base_result": round_settings["base_result"]},
         data = dict(lane_data, pulls = history.pulls),
@@ -2281,6 +2305,7 @@ def _lane(item, project, round_settings):
         skill = project.vars["review_skill"],
         label = "implement-sweep",
         outputs = ["report"],
+        idle_timeout = _idle(round_settings),
         sandbox = lane_box,
         **scope
     )
@@ -2353,7 +2378,7 @@ def _lane(item, project, round_settings):
     def fix_handed_off(**call):
         return handoff_agent(item = item, left = left, limit = HANDOFF_STEP_LIMIT, max_context_percent = share, **call)
 
-    loop = review_fix(item, starting, "prompts/review.md", "prompts/fix.md", base = base, follow_ups = "forbid", design_prompt = "prompts/design.md", guard = guard, allow = scope.get("allow_paths"), rounds = rounds, review_outputs = ["regressions"], fix_outputs = ["report", "uncaused", "hold"], lane_check = lane_report, lane_asks = lane_hold, lane_answers = lane_answered, fix_agent = fix_handed_off, facts = project, data = lane_data, review_check = rise_after_review, checks = checks, steps = {name: round_settings["steps"][name] for name in LOOP_STEPS}, design_after = round_settings["design_after"], void_reruns = round_settings["void_reruns"], void_asks = round_settings["void_asks"], escalate_after = round_settings["escalate_after"], push_branch = item.id)
+    loop = review_fix(item, starting, "prompts/review.md", "prompts/fix.md", base = base, follow_ups = "forbid", design_prompt = "prompts/design.md", guard = guard, allow = scope.get("allow_paths"), rounds = rounds, review_outputs = ["regressions"], fix_outputs = ["report", "uncaused", "hold"], lane_check = lane_report, lane_asks = lane_hold, lane_answers = lane_answered, fix_agent = fix_handed_off, facts = project, data = lane_data, review_check = rise_after_review, checks = checks, steps = {name: round_settings["steps"][name] for name in LOOP_STEPS}, design_after = round_settings["design_after"], void_reruns = round_settings["void_reruns"], void_asks = round_settings["void_asks"], escalate_after = round_settings["escalate_after"], idle_timeout = _idle(round_settings), push_branch = item.id)
 
     if loop.stopped:
         return item_value(item, "", False, "stopped", loop.host_losses)
@@ -2427,6 +2452,7 @@ def _lane(item, project, round_settings):
             runner = _runner(round_settings, "settle"),
             outputs = ["parked"],
             # The settle step edits the item worktree and calls no host: the engine pushes its head.
+            idle_timeout = _idle(round_settings),
             sandbox = sandbox(),
             inputs = {"ruling": ruling.answer, "facts": project},
             **scope
