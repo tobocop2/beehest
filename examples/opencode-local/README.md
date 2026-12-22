@@ -8,7 +8,7 @@ The model is an example. The section "Use another model" lists what to change.
 
 ## Memory
 
-The model file is 18.6 GB. On a Mac with 36 GB, the lowest free memory was 33% in the five-run task and a whole item, with a test job running beside the model. A machine with less memory is not tested.
+The model file is 18.6 GB. On a Mac with 36 GB, the lowest free memory was 33% in the five-run task and a whole item. The memory with a large job beside the model, such as a test suite, is not measured. A machine with less memory is not tested.
 
 ## What was measured
 
@@ -17,6 +17,7 @@ The measurements ran on a Mac with an M3 Pro and 36 GB of memory, with lilbee 0.
 - A task of four tool calls (read a file, edit it, run a command, write a verdict file) passed in 5 of 5 runs.
 - One whole item of this workflow ran with the sandbox on, on a repository with one small bug and the gate `make check`. It ended in a draft pull request, and beehest made the commit.
 - **A person or a stronger model must judge the reviews of this model.** No review-only test ran with the model file of the steps below. In one with the Ollama `qwen3-coder:30b` file on the engine of lilbee, which is not the same file, all verdicts were right on 5 correct and 5 wrong changes. In 3 whole items with the model served by Ollama, 3 of 5 reviews asked for changes to a correct commit.
+- In 2 reviews of a real change of about 170 lines, with the review prompt of this example, the model did not read the diff. It asked for changes to the correct commit. For the same commit with one planted mistake, it also asked for changes, but it did not name the mistake.
 - A review step has no tool that edits files. beehest tells the model to write the verdict file with a shell command.
 
 With the model served by Ollama at a context of 32768 tokens, the tool task passed in 4 of 5 runs, and 2 of 3 whole items ended in a draft pull request. In the third item, the model repeated one command in a review until the time limit of the test stopped the item. No turn of an implement step held more than about 9,100 tokens.
@@ -84,6 +85,8 @@ lilbee can also serve a model that Ollama runs. Set the context of Ollama to 327
 Start the server with `LILBEE_CHAT_MODEL=ollama/qwen3-coder:30b lilbee serve --port 8080`. In the places of "Use another model", use the id `ollama/qwen3-coder:30b` and a context of 32768. To free the memory, also run `ollama stop qwen3-coder:30b`.
 
 ## Limits
+
+**Do not let a review of this model decide a merge.** It gave no usable review of a real change (see "What was measured"). Read the diff yourself before you merge.
 
 The agent steps and the gate run in the sandbox. A step reaches the model server on the loopback address, so no agent call names a host in `network`. A gate that downloads modules needs `gate_network` in the project file.
 
