@@ -353,16 +353,18 @@ class IntegrationPullResult:
 
     number = None
     state = None
+    error = None
 
 
-def integration_pull(base: str, into: str, pr: int = None, title: str = None, name: str = None) -> IntegrationPullResult:
-    """Find or open the integration pull request of a round, and write its body from the pull requests merged into the round branch. Return number and state.
+def integration_pull(base: str, into: str, pr: int = None, title: str = None, failure: str = None, name: str = None) -> IntegrationPullResult:
+    """Find or open the integration pull request of a round, and write its body from the pull requests merged into the round branch. Return number, state and error.
 
     Args:
         base: the name of the round branch.
         into: the name of the trunk branch that the integration pull request targets.
         pr: the number of the integration pull request. No value finds it, and a round item uses the number that its round recorded.
         title: the title text, where {count} stands for the number of item pull requests merged into the round branch. No value leaves the title as it is.
+        failure: "raise" stops the item when the forge refuses a write. "return" gives the cause in the field error.
         name: the suffix of the name of the step in the record.
     """
     pass

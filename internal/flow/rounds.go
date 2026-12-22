@@ -329,9 +329,9 @@ func nonNil(lines []string) []string {
 func (s *script) roundIntegration(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
 	var req roundintegration.Request
 
-	var label string
+	var label, failure string
 
-	err := unpack(b, args, kwargs, map[string]any{baseKeyword: &req.Base, "into": &req.Into, prKeyword: &req.PR, titleKeyword: &req.Title, nameKeyword: &label})
+	err := unpack(b, args, kwargs, map[string]any{baseKeyword: &req.Base, "into": &req.Into, prKeyword: &req.PR, titleKeyword: &req.Title, failureKeyword: &failure, nameKeyword: &label})
 	if err != nil {
 		return nil, err
 	}
@@ -340,11 +340,21 @@ func (s *script) roundIntegration(b *starlark.Builtin, args starlark.Tuple, kwar
 		return nil, err
 	}
 
-	return s.durable(roundIntegrationKind, label, func(ctx context.Context, name string) (stepResult, error) {
+	return s.durableWith(roundIntegrationKind, label, map[string]any{errorField: ""}, s.integrationStep(req, failure))
+}
+
+// integrationStep is the body of an integration_pull step. With failure "return", a write that the forge refuses is the field error of the result and stops nothing.
+func (s *script) integrationStep(req roundintegration.Request, failure string) func(context.Context, string) (stepResult, error) {
+	return func(ctx context.Context, name string) (stepResult, error) {
 		result, err := s.integrate(ctx, req)
 
-		return s.ended(ctx, name, stepResult{Outputs: map[string]any{numberField: result.PR, stateField: result.State}}, err)
-	})
+		recorded, err := s.ended(ctx, name, stepResult{Outputs: integrationOutputs(result.PR, result.State, "")}, err)
+		if recorded.Stopped != nil && failure == string(workflow.FailureReturn) {
+			return stepResult{Outputs: integrationOutputs(0, "", recorded.Stopped.Output)}, nil
+		}
+
+		return recorded, err
+	}
 }
 
 // integrate finds or opens the integration pull request. In a round item, a request with no number takes the one that the round recorded,

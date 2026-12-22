@@ -72,6 +72,7 @@ func readPins() []docPin {
 		{"builtin pr_take", "Return code, lines and pr, and a refusal ends the item.", []string{
 			"TestPRTakeStep_TheStepPicksTheModeAndTheHoursBecomeDurations", "TestPRTakeStep_TheResultHoldsTheLinesAndThePullRequestOfTheCall", "TestPRTakeStep_ARefusalOfTheTakeEndsTheItemWithItsLines",
 		}},
+		{"keyword integration_pull.failure", `"raise" stops the item when the forge refuses a write.`, []string{"TestRoundIntegration_AFailedForgeCallInARoundItemStopsTheItemAndRecordsNoPullRequest"}},
 		{"keyword pr_comment.failure", `"raise" ends the run when the post fails.`, []string{"TestPRWrite_ACommentThatFailsWithTheDefaultFailureEndsTheRun"}},
 		{"keyword pr_review.failure", `"raise" ends the run when the post fails.`, []string{"TestPRReview_ARefusedReviewWithTheDefaultFailureEndsTheRun"}},
 		{"keyword pr_thread_resolve.failure", `"raise" ends the run when the resolve fails.`, []string{"TestPRThreadResolve_AFailedResolveStopsTheStep"}},

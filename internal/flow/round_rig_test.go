@@ -563,6 +563,10 @@ func newRoundRigOf(t *testing.T, items string) *roundRig {
 	rig.h.trees = &fakeTrees{per: trees.tree, repos: filepath.Dir(rig.repo.dir)}
 	rig.h.forge.state = review.Standing{Number: testPull, Head: kids.base}
 	rig.h.forge.heads = rig.heads
+	// A read of checks with no head shows the tip that the integration branch has at the read.
+	rig.h.forge.checksHead = func() string {
+		return strings.TrimSpace(rig.repo.Run(context.Background(), []string{"rev-parse", "main"}).Stdout)
+	}
 
 	agents := &agentRig{h: rig.h}
 	agents.answerLikeTheExample(exampleSkill, func(int) string { return "approve" }, func(int) string { return "[]" }, func(int) string { return "" }, "", designReviewLimit)
