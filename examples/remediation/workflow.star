@@ -426,7 +426,7 @@ def _round_streams(block, got, given, stated):
 
 def _stream_refuse(stream, streams):
     if stream == "":
-        fail("REFUSE: vars.round.streams is set, so name the stream: settings(project, stream). The streams are: %s." % ", ".join(streams))
+        fail("REFUSE: vars.round.streams is set and no stream is named. Put the label of one stream on the item, or add the item to the items of a stream. The streams are: %s." % ", ".join(streams))
 
     fail("REFUSE: stream %r is not in vars.round.streams. The streams are: %s." % (stream, ", ".join(streams) or "none"))
 
@@ -1620,6 +1620,7 @@ ITEM_CLAUSES = {
     "running": "Listed item {item} has an open run outside this round: beehest status shows it.",
     "ready": "Listed item {item} is ready, and the items queue has no free slot.",
     "missing": "Listed item {item} is not in the queue: it is closed, or it does not carry vars.round.label.",
+    "missing_stream": "Listed item {item} is not in the queue of this stream: it is closed, or another stream owns it.",
 }
 
 def idle_reason(q, round_settings):
@@ -1638,10 +1639,11 @@ def idle_reason(q, round_settings):
         return "%s Rows: %d ready, %d failed, %d stopped, %d on hold, %d done, %d running.%s" % (head, counts.get("ready", 0), counts.get("failed", 0), counts.get("stopped", 0), counts.get("hold", 0), counts.get("done", 0), counts.get("running", 0), steps)
 
     rows = {r.item: r for r in q.rows}
+    missing = "missing_stream" if round_settings["streams"] else "missing"
     clauses = []
     for item in listed:
         row = rows.get(item)
-        clauses.append(ITEM_CLAUSES["missing" if row == None else row.state].format(item = item, step = "" if row == None else row.stop_step, reason = "" if row == None else row.stop_reason))
+        clauses.append(ITEM_CLAUSES[missing if row == None else row.state].format(item = item, step = "" if row == None else row.stop_step, reason = "" if row == None else row.stop_reason))
 
     return " ".join(clauses)
 
@@ -1745,7 +1747,8 @@ def round_work(item, project, round_settings, p):
 
     landed = False
     if held == "":
-        q = queue(name = "round-queue-%d" % n, hold = "hold", label = round_settings["label"])
+        q = queue(name = "round-queue-%d" % n, hold = "hold", label = round_settings["label"], stream = item.stream)
+        q = _own_rows(q, item.stream, project, n)
         queue_audit(item, project, round_settings, n, q)
 
         # The round lands from the queue only: the last run of a done row is the one record, whoever started that run. A child lands in the pass after it ended.
@@ -1762,7 +1765,7 @@ def round_work(item, project, round_settings, p):
 
         take = ready_items(q, round_settings)
         if len(take) > 0:
-            runs = runs + spawn(items = take, entry = "pipeline", base = base, name = "round-spawn-%d" % n).runs
+            runs = runs + spawn(items = take, entry = "pipeline", base = base, again = True, name = "round-spawn-%d" % n).runs
 
     gathered = len(runs) > 0
     if gathered:
@@ -1848,7 +1851,8 @@ def pipeline(item):
     # The facts of the project file (the plumbing fields and the vars that hold the people, rules, limits, traps and the round settings). The step records them, so a resume keeps the facts the run started with.
     # Each agent of the example gets them as the input `facts`; no agent reads a path for them.
     project = facts()
-    round_settings = settings(project)
+    stream = _item_stream(item, project)
+    round_settings = settings(project, stream)
 
     # A pull request of another author never enters the lane: it gets the review, or the follow-up once it merged. Its value has no head, so the round never lands it.
     # The route sits behind patched. An open run of the old file recorded no read of the pull request here, so it replays with no route and goes on to the lane.
@@ -1857,10 +1861,63 @@ def pipeline(item):
         foreign = foreign_route(item, project, round_settings)
 
     if foreign != None:
-        return foreign
+        return _streamed(foreign, stream)
 
     value = _lane(item, project, round_settings)
     value["sweep"] = sweep(project)
+
+    return _streamed(value, stream)
+
+def _stream_order(project):
+    """Returns the (name, block) pairs of vars.round.streams in the order that decides who owns an item: the merging stream first, then the other streams by name. A project with no streams has no pair."""
+    block = project.vars.get("round")
+    streams = block.get("streams") if type(block) == "dict" else None
+    if type(streams) != "dict":
+        return []
+
+    merger = block.get("merge_stream")
+    order = [merger] if type(merger) == "string" and merger in streams else []
+    order += [name for name in sorted(streams) if name != merger]
+
+    return [(name, streams[name]) for name in order if type(streams[name]) == "dict"]
+
+def _stream_items(name, stream, step):
+    """Returns the ids of the items that the stream `name` selects: its items list, and the items that carry its label. The label read is the step <step>-<name>."""
+    listed = stream.get("items", [])
+    found = list(listed) if type(listed) == "list" else []
+    label = stream.get("label", "")
+    if type(label) == "string" and label != "":
+        found += [i["id"] for i in item_list(label = label, name = step + "-" + name).items]
+
+    return found
+
+def _item_stream(item, project):
+    """Returns the name of the stream that owns the item of a child run: the first stream of _stream_order that selects it. The pass of a stream applies the same rule (_own_rows), so no other stream starts the item.
+    It returns "" for a project with no streams, with no read, and for an item that no stream selects, which settings then refuses."""
+    for name, stream in _stream_order(project):
+        if item.id in _stream_items(name, stream, "item-stream"):
+            return name
+
+    return ""
+
+def _own_rows(q, stream, project, n):
+    """Returns the queue `q` with no row of an item that a stream before `stream` in _stream_order selects. An item that two streams select has one owner, so two streams never run it in turn."""
+    taken = []
+    for name, block in _stream_order(project):
+        if name == stream:
+            break
+
+        taken += _stream_items(name, block, "round-owner-%d" % n)
+
+    if len(taken) == 0:
+        return q
+
+    return struct(rows = [r for r in q.rows if r.item not in taken], free = q.free, pulls = q.pulls)
+
+def _streamed(value, stream):
+    """Returns the value of a child run with the stream that ran it in `stream`. A run of a round with no streams has no stream, and its value is as it was."""
+    if stream != "":
+        value["stream"] = stream
 
     return value
 

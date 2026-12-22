@@ -187,9 +187,9 @@ The Change column says how the pair differs from the contract that the five piec
 | `item_create` | `severity` | unchanged | 1: `examples/remediation/workflow.star` |
 | `item_create` | `shared` | unchanged | 1: `examples/remediation/workflow.star` |
 | `item_create` | `title` | unchanged | 8: `examples/desk/eval.star`, `examples/desk/workflow.star` and 6 more |
-| `item_list` | `-` | #498: new, reads the open items of the project, with one tracker label | 1: `internal/workflow/lib/queue.star` |
-| `item_list` | `label` | #498: new | 1: `internal/workflow/lib/queue.star` |
-| `item_list` | `name` | #498: new | 1: `internal/workflow/lib/queue.star` |
+| `item_list` | `-` | #498: new, reads the open items of the project, with one tracker label | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/queue.star` |
+| `item_list` | `label` | #498: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/queue.star` |
+| `item_list` | `name` | #498: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/queue.star` |
 | `item_read` | `-` | unchanged | 1: `examples/remediation/workflow.star` |
 | `item_read` | `name` | unchanged | 1: `examples/remediation/workflow.star` |
 | `item_read` | `of` | unchanged | 1: `examples/remediation/workflow.star` |
@@ -373,6 +373,7 @@ The Change column says how the pair differs from the contract that the five piec
 | `sleep` | `duration` | #590: new | 2: `examples/queue/workflow.star`, `examples/remediation/workflow.star` |
 | `sleep` | `name` | #590: new | 2: `examples/queue/workflow.star`, `examples/remediation/workflow.star` |
 | `spawn` | `-` | unchanged | 11: `examples/desk/eval.star`, `examples/desk/workflow.star` and 9 more |
+| `spawn` | `again` | #1713: new, `true` starts the next attempt of an item whose last run succeeded, in place of reusing that run | 2: `examples/queue/workflow.star`, `examples/remediation/workflow.star` |
 | `spawn` | `base` | unchanged | 1: `examples/remediation/workflow.star` |
 | `spawn` | `entry` | unchanged | 11: `examples/desk/eval.star`, `examples/desk/workflow.star` and 9 more |
 | `spawn` | `items` | unchanged | 11: `examples/desk/eval.star`, `examples/desk/workflow.star` and 9 more |
@@ -453,7 +454,7 @@ The second table lists the public functions. Parameters is the signature as the 
 | `pull.star` | `edit_pull` | `name, title = "", body = "", expect_title = "", expect_body = "", forbid_text = []` | The result of `pr_edit`. An edit that a forge refuses is its field `error`. | `pr_edit` |
 | `pull.star` | `tag_pull` | `name, number = 0, add = [], remove = [], milestone = "", copy_from = 0, forbid_text = []` | The result of `issue_edit`. A label or a milestone that the repository lacks is its field `error`. | `issue_edit` |
 | `pull.star` | `pull_checks` | `name, pr = 0, require = []` | The result of `pr_checks`. | `pr_checks` |
-| `queue.star` | `queue` | `name, hold = "", label = "", base = "", own = {}` | A struct with `rows`, `free` and `pulls`. | `item_list`, `pr_list`, `pr_merged`, `pr_state`, `run_read`, `struct` |
+| `queue.star` | `queue` | `name, hold = "", label = "", base = "", own = {}, stream = ""` | A struct with `rows`, `free` and `pulls`. | `item_list`, `pr_list`, `pr_merged`, `pr_state`, `run_read`, `struct` |
 | `queue.star` | `rank` | `rows, me` | The ready rows in the order of work, as a list. | `-` |
 | `review_fix.star` | `candidates_spent` | `-` | The number of candidates that the other runs of the item started. | `earlier_calls` |
 | `review_fix.star` | `restart_steps` | `item` | The sentence that tells how to start the item again. | `-` |

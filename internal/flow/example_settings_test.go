@@ -85,7 +85,18 @@ func shownOf(t *testing.T, vars map[string]any, call string) (string, error) {
 func shownOfItem(t *testing.T, vars map[string]any, call, item string) (string, error) {
 	t.Helper()
 
+	return shownOfQueue(t, vars, call, item, nil)
+}
+
+// shownOfQueue is shownOfItem over the open work of the queue, for a call that reads the tracker. A nil queue reads nothing.
+func shownOfQueue(t *testing.T, vars map[string]any, call, item string, queue *fakeQueue) (string, error) {
+	t.Helper()
+
 	h := newHarness(t)
+	if queue != nil {
+		h.queue = queue
+	}
+
 	h.facts = func(project string) model.Project { return model.Project{Name: project, Vars: vars} }
 
 	text, err := os.ReadFile(filepath.Join("..", "..", "examples", "remediation", "workflow.star"))
