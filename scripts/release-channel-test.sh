@@ -132,7 +132,7 @@ for key in private_key skip_upload git_url; do
 done
 
 # The CI workflows must run the tests of the two check scripts. A workflow that drops the step leaves every script test green.
-# has() sees a key whose value is false, where the // operator reads false as missing.
+# A != null test sees a key whose value is false, where the // operator reads false as missing.
 ci_workflow=$here/../.github/workflows/ci.yaml
 image_workflow=$here/../.github/workflows/docker-image.yaml
 for entry in "$ci_workflow|release-snapshot|Test the AUR check|sh scripts/check-aur-test.sh" "$image_workflow|image|Test the cask check|sh scripts/check-cask-test.sh"; do
@@ -147,7 +147,7 @@ for entry in "$ci_workflow|release-snapshot|Test the AUR check|sh scripts/check-
 	if [ "$got" != "$want" ]; then
 		echo "FAIL $(basename "$file"): the step '$name' runs '$got', want '$want'"
 		status=1
-	elif [ "$(yq -r "$step | has(\"continue-on-error\") or has(\"if\")" "$file")" != false ]; then
+	elif [ "$(yq -r "$step | (.[\"continue-on-error\"] != null) or (.[\"if\"] != null)" "$file")" != false ]; then
 		echo "FAIL $(basename "$file"): the step '$name' has an if or continue-on-error line"
 		status=1
 	else

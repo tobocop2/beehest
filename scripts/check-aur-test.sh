@@ -105,8 +105,8 @@ if [ "$run" != 'sh scripts/check-aur.sh' ]; then
 	echo "FAIL ci.yaml: the step 'Check the AUR package of the snapshot' runs '$run', want 'sh scripts/check-aur.sh'"
 	status=1
 fi
-# has() sees a key whose value is false; the // operator reads false as missing, so it would pass "if: false".
-if [ "$(yq -r '.jobs["release-snapshot"].steps[] | select(.name == "Check the AUR package of the snapshot") | has("continue-on-error") or has("if")' "$workflow")" != false ]; then
+# A != null test sees a key whose value is false; the // operator reads false as missing, so it would pass "if: false".
+if [ "$(yq -r '.jobs["release-snapshot"].steps[] | select(.name == "Check the AUR package of the snapshot") | (.["continue-on-error"] != null) or (.["if"] != null)' "$workflow")" != false ]; then
 	echo "FAIL ci.yaml: the step 'Check the AUR package of the snapshot' has an if or continue-on-error line"
 	status=1
 fi
