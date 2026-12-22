@@ -111,6 +111,57 @@ func TestForeignHost_AForeignRunThatNamesACredentialedClusterIsRefused(t *testin
 	assert.Empty(t, hosts.asked, "no host starts")
 }
 
+func TestForeignHost_AForeignRunNeverBuildsOnThisMachine(t *testing.T) {
+	t.Parallel()
+
+	const job = "command(name = \"job\", run = [\"x\"], host = \"build\")\n"
+
+	alone := model.Project{Forge: "github", BuildHost: "local"}
+	besideBox := model.Project{
+		Forge: "github", BuildHost: "local", BuildHosts: []string{"local", "box"},
+		ClusterHosts: map[string]*model.HostConfig{"local": {Local: true}, "box": {Credentials: model.HostCredentialsNone}},
+	}
+
+	for name, test := range map[string]struct {
+		project model.Project
+		check   error
+		answers []originAnswer
+		body    string
+		refusal string
+		ran     []string
+	}{
+		"an own item builds here": {project: alone, check: errUndeclared, answers: []originAnswer{originOf("issue", "OWNER")}, body: job, ran: []string{""}},
+		"a foreign item of a project with no cluster does not start": {
+			project: alone, check: errUndeclared, answers: []originAnswer{originOf("issue", "CONTRIBUTOR")}, body: job, refusal: "was not started",
+		},
+		"a pull request that turns foreign stops the run before its job": {
+			project: alone, check: errUndeclared, answers: []originAnswer{originOf("pull", "OWNER"), originOf("pull", "CONTRIBUTOR")}, body: "pr_read()\n" + job, refusal: "stopped",
+		},
+		"a foreign item goes to box and not to the default": {project: besideBox, answers: []originAnswer{originOf("issue", "CONTRIBUTOR")}, body: job, ran: []string{"box"}},
+		"a foreign item cannot choose this machine": {
+			project: besideBox, answers: []originAnswer{originOf("issue", "CONTRIBUTOR")}, body: "host_up(name = \"up\", host = \"local\")\n" + job, refusal: "the build host local is not declared credentials = \"none\"",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h, _ := foreignHarness(t, test.answers...)
+			h.facts = func(string) model.Project { return test.project }
+			h.hosts = checkedHosts{check: test.check}
+
+			err := runInSandbox(t, h, test.body)
+
+			if test.refusal == "" {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, test.refusal)
+			}
+
+			assert.Equal(t, test.ran, buildHosts(h), "the build host of each program that started")
+		})
+	}
+}
+
 func TestForeignHost_AForeignCommandWithNoHostRunsOnTheCredentialFreeCluster(t *testing.T) {
 	t.Parallel()
 
