@@ -449,6 +449,61 @@ func TestCancel_TheEngineReleasesWhatAClosedFailedRunHeld(t *testing.T) {
 	assert.Equal(t, released+1, countOf(harness.life.seen(), "release"), "the claim of the closed run is released once")
 }
 
+// staleGiveBack runs the parts of a tick in the order that gives a run back twice: the tick cuts the closed run and lists the cancel marks, the give-back of the cut run ends,
+// between runs, and only then the give-back that the list asks for starts.
+func staleGiveBack(t *testing.T, engine *Engine, between func()) {
+	t.Helper()
+
+	cut := engine.cancels.cancel(engine.cancels.attempts())
+	require.Len(t, cut, 1)
+
+	listed, err := engine.pendingCancels(dbos.WorkflowStatusCancelled)
+	require.NoError(t, err)
+	require.Contains(t, listed, testRun, "the list holds the run while its first give-back is under way")
+
+	engine.giveBackWhenEnded(cut[0], nil)
+	between()
+
+	stale := listed[testRun].attempt(testRun)
+	require.True(t, engine.cancels.begin(stale), "the first give-back ended, so nothing holds the run")
+	engine.giveBackStray(stale)
+}
+
+func TestCancel_AGiveBackFromAnOldListDoesNotReleaseTheRunAgain(t *testing.T) {
+	t.Parallel()
+
+	harness, engine, other := failedOnOtherBuild(t)
+	released := countOf(harness.life.seen(), "release")
+
+	require.NoError(t, other.Cancel(testItem))
+	staleGiveBack(t, engine, func() {
+		require.Equal(t, released+1, countOf(harness.life.seen(), "release"), "the first give-back releases the claim")
+		require.False(t, markedOn(t, engine.ctx, testRun), "the first give-back clears the mark")
+	})
+
+	assert.Equal(t, released+1, countOf(harness.life.seen(), "release"), "the claim of the closed run is released once")
+}
+
+func TestCancel_AGiveBackFromAnOldListLeavesTheMarkOfALaterCancel(t *testing.T) {
+	t.Parallel()
+
+	harness, engine, other := failedOnOtherBuild(t)
+	released := countOf(harness.life.seen(), "release")
+	later := cancelMark{ItemInput: ItemInput{Item: testItem, Project: testProject}, Owner: "later"}
+
+	require.NoError(t, other.Cancel(testItem))
+	staleGiveBack(t, engine, func() { require.NoError(t, markCancel(engine.ctx, testRun, later)) })
+
+	assert.Equal(t, released+1, countOf(harness.life.seen(), "release"), "the old list releases nothing for the later cancel")
+	assert.True(t, markedOn(t, engine.ctx, testRun), "the mark of the later cancel stays for the next tick")
+
+	harness.tick(t)
+	waitOn(t, condition(func() bool { return !markedOn(t, engine.ctx, testRun) }))
+
+	assert.Equal(t, released+2, countOf(harness.life.seen(), "release"), "the next tick gives back the later cancel once")
+	assert.Contains(t, harness.life.releasedBy(), "later", "the next tick releases the claim of the later cancel")
+}
+
 func TestFailedRuns_LeavesOutAFailedRunThatACancelEnded(t *testing.T) {
 	t.Parallel()
 
