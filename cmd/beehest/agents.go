@@ -88,6 +88,8 @@ type agents struct {
 	// outer is the enforcer of the outer layer around a CLI whose own sandbox needs one on the system goos (Profile.OuterOS).
 	outer sandbox.Enforcer
 	goos  string
+	// before finds what the run needs before a step: the programs of the gate and a git that starts in the sandbox.
+	before *readinessChecks
 }
 
 // moduleFill names the Go module cache of a project in a worktree, or "" for a worktree that needs none, and fills it.
@@ -286,11 +288,30 @@ type stepReady struct {
 	skills   []string
 }
 
+// startNote gives the first reason why the step cannot start before its folder, sandbox and skills are made. The checks on the programs run last, because they cost the most.
+func (a agents) startNote(ctx context.Context, request flow.AgentRequest, runner model.Runner, adapter agent.Adapter, folder string) string {
+	note := cmp.Or(a.diskNote(ctx, request.Project), confinedFolderNote(request, runner, adapter, folder))
+	if note != "" {
+		return note
+	}
+
+	return a.readinessNote(ctx, request)
+}
+
+// readinessNote runs the checks before an agent step. A nil before checks nothing.
+func (a agents) readinessNote(ctx context.Context, request flow.AgentRequest) string {
+	if a.before == nil {
+		return ""
+	}
+
+	return a.before.note(ctx, request.Run, request.Project, request.Sandbox != nil)
+}
+
 // readyOf returns what the step needs before it starts, or the reason why it cannot start: its config folder, its sandbox or its skills cannot be made.
 // The sandbox plan of a step that can start names the Go module cache of its project.
 func (a agents) readyOf(ctx context.Context, request flow.AgentRequest, runner model.Runner, dir string, adapter agent.Adapter) (stepReady, string) {
 	folder, unknown := a.configFolder(runner, adapter)
-	if note := cmp.Or(a.diskNote(ctx, request.Project), confinedFolderNote(request, runner, adapter, folder)); note != "" {
+	if note := a.startNote(ctx, request, runner, adapter, folder); note != "" {
 		return stepReady{}, note
 	}
 

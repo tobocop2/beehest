@@ -160,15 +160,40 @@ The checks run in this order:
    - the folder exists,
    - the usage read shows plan limits (a runner with no login fails with the login command),
    - its token is readable, when it has a Keychain entry.
+6. The [readiness checks](#readiness) of each project. A program check runs for each host that the project declares.
 
 ### Wiring
 
-The doctor command lives in `cli`. `cli` does not import a backend. `BuildInfo.Doctor` holds two function values that `cmd/beehest` fills:
+The doctor command lives in `cli`. `cli` does not import a backend. `BuildInfo.Doctor` holds function values that `cmd/beehest` fills, among them:
 
 - the Keychain reader, which runs `security` and never returns the token. A call of `security` stops after 10 seconds.
-- the bd version check of the beads adapter.
+- the bd version check of the beads adapter,
+- the readiness checks.
 
-Both are required. The command refuses a `Doctor` with a nil value and runs no check.
+Each is required. The command refuses a `Doctor` with a nil value and runs no check.
+
+## Readiness
+
+`beehest doctor` and a run look for two faults before an agent step: a program of the gate that the gate host does not have, and a git that the sandbox cannot start.
+
+### The programs of the gate
+
+This check runs for a project with `needs`. One `sh -c` script runs `needs.setup`, then `command -v` for each program.
+
+- On a build host over ssh, the script runs as a unit of the systemd user manager that beehest waits for. It gets the `PATH` and the shell of a job. It is no job: it takes no slot and leaves nothing on the host.
+- On this machine, the script runs the way the gate runs: in the gate sandbox of the project when that applies, else in a plain shell.
+- A script that does not reach its end line gives `not checked`, never a missing program and never a pass. This covers a host that does not answer and a `setup` that fails.
+- A Slurm or SkyPilot host prints `skip`: beehest runs no script there outside a job.
+
+### Git in the sandbox
+
+This check runs for a project with the sandbox on. beehest runs the shell of `SHELL`, else `sh`, under its own enforcer, with the environment of an agent step, so git reads no config file of the owner, with the home folder closed except for `sandbox_read`, as in an agent step. Outside the home folder it can read the system folders, the folders of the `PATH` and the folder above the git. It starts the first git on the `PATH` by its path, then `git`, then `git` at the start of a pipe. Each call must print a git version, and the last two must print the same one. A shell that cannot read the folder of a git can start another git in its place, or cannot start git at the start of a pipe. A machine where no enforcer runs prints `skip`.
+
+The check starts no agent CLI. An agent CLI can read more or fewer paths outside the home folder than this, so the check finds a git in the home folder for certain, and other faults only in part.
+
+### In a run
+
+A run does both checks before the CLI of an agent step starts. A check that fails ends the step as not started, and the note names the program or the git and the setting to change. A run looks at the first host of `build_host` only. A pass is kept for the run. `skip` does not stop a step.
 
 ## Preflight
 

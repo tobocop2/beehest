@@ -405,6 +405,7 @@ linters:
             - "**/internal/review/**"
             - "**/internal/pool/**"
             - "**/internal/preflight/**"
+            - "**/internal/readiness/**"
             - "**/internal/workflow/**"
           deny:
             - pkg: github.com/tobocop2/beehest/internal
@@ -431,6 +432,7 @@ linters:
             - github.com/tobocop2/beehest/internal/review
             - github.com/tobocop2/beehest/internal/pool
             - github.com/tobocop2/beehest/internal/preflight
+            - github.com/tobocop2/beehest/internal/readiness
             - github.com/tobocop2/beehest/internal/workflow
         # The CI reader is an adapter: it imports the shared CI types and the shell reader, and no engine package.
         # Only cmd/beehest imports it (backends-only-in-main).
@@ -477,6 +479,7 @@ linters:
             - github.com/tobocop2/beehest/internal/review
             - github.com/tobocop2/beehest/internal/pool
             - github.com/tobocop2/beehest/internal/preflight
+            - github.com/tobocop2/beehest/internal/readiness
             - github.com/tobocop2/beehest/internal/workflow
             - github.com/tobocop2/beehest/internal/step
         layer-3:
@@ -512,6 +515,7 @@ linters:
             - github.com/tobocop2/beehest/internal/review
             - github.com/tobocop2/beehest/internal/pool
             - github.com/tobocop2/beehest/internal/preflight
+            - github.com/tobocop2/beehest/internal/readiness
             - github.com/tobocop2/beehest/internal/workflow
             - github.com/tobocop2/beehest/internal/step
             - github.com/tobocop2/beehest/internal/mutation
@@ -566,6 +570,7 @@ linters:
             - "!**/internal/review/**"
             - "!**/internal/pool/**"
             - "!**/internal/preflight/**"
+            - "!**/internal/readiness/**"
             - "!**/internal/workflow/**"
             - "!**/internal/step/**"
             - "!**/internal/mutation/**"
