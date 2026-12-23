@@ -227,7 +227,7 @@ func TestBudget_TheStopForAnUnreadableRecordNamesTheRecordNotThePriceOfTheModel(
 	assert.Contains(t, err.Error(), "cannot be read")
 	assert.NotContains(t, err.Error(), "no price")
 
-	_, err = overCap("q", engine.treeCap(), agent.Spend{Unknown: true})
+	err = unknownCost("q", []capLimit{engine.treeCap()}, nil)
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no price", "an unpriced model keeps its own cause")

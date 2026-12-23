@@ -97,8 +97,14 @@ func (m sweepMachine) runToEnd(name string) int {
 	return 0
 }
 
+// clone is the clone folder of the job of the project name, or the pattern of its name when there is none.
 func (m sweepMachine) clone(name string) string {
-	return filepath.Join(m.home, "beehest-gate-"+name+"-"+headA)
+	pattern := filepath.Join(m.home, "beehest-gate-"+name+"-"+headA+"-*")
+
+	found, err := filepath.Glob(pattern)
+	require.NoError(m.t, err)
+
+	return append(found, pattern)[0]
 }
 
 func exists(path string) bool {

@@ -36,3 +36,21 @@ func TestPrices_HasSaysWhetherTheTableHoldsTheModel(t *testing.T) {
 	assert.False(t, prices.Has("other"))
 	assert.False(t, prices.Has(""))
 }
+
+func TestLowerCap_IsTheLowerCapAndZeroIsNoCap(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct{ global, step, want float64 }{
+		"no cap":             {0, 0, 0},
+		"only the global":    {5, 0, 5},
+		"only the step":      {0, 2, 2},
+		"the step is lower":  {5, 2, 2},
+		"the step is higher": {2, 5, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.InDelta(t, tc.want, agent.LowerCap(tc.global, tc.step), 0)
+		})
+	}
+}

@@ -24,7 +24,7 @@ func keyedGate(hosted *fakeHost) projectGate {
 	}
 }
 
-func TestProjectGate_SubmitGivesTheHostJobTheKeyOfTheStepThatSubmitsIt(t *testing.T) {
+func TestProjectGate_SubmitGivesTheHostJobTheKeyOfTheStepTheHeadAndTheGate(t *testing.T) {
 	t.Parallel()
 
 	hosted := &fakeHost{state: model.JobSucceeded}
@@ -32,10 +32,10 @@ func TestProjectGate_SubmitGivesTheHostJobTheKeyOfTheStepThatSubmitsIt(t *testin
 	_, err := keyedGate(hosted).Submit(host.WithJobKey(t.Context(), "run-1:4"), "p", "1", "", "", "", "", model.Slot{})
 
 	require.NoError(t, err)
-	assert.Equal(t, "run-1:4", hosted.spec.Key)
+	assert.Regexp(t, "^run-1:4@abc123:[0-9a-f]{64}$", hosted.spec.Key)
 }
 
-func TestProjectGate_ARunThatSubmitsTheJobItselfGivesItTheKeyOfTheStep(t *testing.T) {
+func TestProjectGate_ARunThatSubmitsTheJobItselfGivesItTheKeyOfTheStepTheHeadAndTheGate(t *testing.T) {
 	t.Parallel()
 
 	hosted := &fakeHost{state: model.JobSucceeded}
@@ -43,7 +43,7 @@ func TestProjectGate_ARunThatSubmitsTheJobItselfGivesItTheKeyOfTheStep(t *testin
 	_, err := keyedGate(hosted).Run(host.WithJobKey(t.Context(), "run-1:5"), "p", "1", "", flow.GateJob{})
 
 	require.NoError(t, err)
-	assert.Equal(t, "run-1:5", hosted.spec.Key)
+	assert.Regexp(t, "^run-1:5@abc123:[0-9a-f]{64}$", hosted.spec.Key)
 }
 
 func TestPrograms_AHostProgramGivesTheJobTheKeyOfTheStep(t *testing.T) {

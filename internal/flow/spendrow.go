@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"fmt"
+	"slices"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
@@ -12,7 +13,7 @@ import (
 	"github.com/tobocop2/beehest/internal/ledger"
 )
 
-// startSpend writes the spend row of an agent execution that starts now, with an unknown cost, and returns the id of the execution.
+// startSpend writes the spend row of an agent execution that starts now, with the most that it can spend as its cost, and returns the id of the execution.
 // The id is random, so the run id and the step number of a rewind or of a reused run give no row its identity. A failed write stops the phase before the agent starts.
 func (e *Engine) startSpend(ctx context.Context, in PhaseInput) (string, error) {
 	number, err := recordedStepID(ctx, in)
@@ -20,7 +21,7 @@ func (e *Engine) startSpend(ctx context.Context, in PhaseInput) (string, error) 
 		return "", err
 	}
 
-	call := ledger.Call{ID: rand.Text(), Tree: in.Tree, Run: in.Run, Step: number, Item: in.Item, Name: in.ledgerName(), At: e.deps.Clock.wall()}
+	call := ledger.Call{ID: rand.Text(), Tree: in.Tree, Run: in.Run, Step: number, Item: in.Item, Name: in.ledgerName(), At: e.deps.Clock.wall(), Bound: e.bound(in)}
 	if err = e.ledger.StartCall(ctx, call); err != nil {
 		return "", fmt.Errorf("the agent step %s of item %s does not start: %w", in.Call, in.Item, err)
 	}
@@ -52,30 +53,105 @@ func (in PhaseInput) ledgerName() string {
 	return in.Call
 }
 
-// endSpend sets the cost and the session of the execution when the agent exits. A cost that is unknown stays NULL. A failed write is logged and the row keeps its unknown cost,
-// so the budget checks refuse the next step until the owner repairs the row. The write does not end with the step: a stopped step still spent its money.
+// bound is the most dollars that the agent run of a phase can spend: the lower of the cap of the step and the cap of the config, or 0 for a model that the config declares free.
+// It is not valid for a run with no cap.
+func (e *Engine) bound(in PhaseInput) sql.NullFloat64 {
+	if e.freeModels[in.Model] {
+		return sql.NullFloat64{Valid: true}
+	}
+
+	limit := agent.LowerCap(e.maxBudget, in.MaxBudget)
+
+	return sql.NullFloat64{Float64: limit, Valid: limit > 0}
+}
+
+// settleSpend returns the output with the cost that the caps count. A run that reported dollars keeps them. A run that a timeout, a cancel or a stop of the engine
+// ended with no report counts at its bound. With no bound, a stop of the engine leaves the cost unknown.
+func (e *Engine) settleSpend(in PhaseInput, out PhaseOutput) PhaseOutput {
+	stopped := e.ctx.Err() != nil
+	reported := out.Cost > 0 || out.Estimated
+
+	if reported || !stopped && !slices.Contains([]agent.Outcome{agent.OutcomeTimedOut, agent.OutcomeIdle, agent.OutcomeCancelled}, out.Outcome) {
+		return out
+	}
+
+	switch bound := e.bound(in); {
+	case bound.Valid:
+		out.Cost, out.Estimated, out.Unknown = bound.Float64, true, false
+	case stopped:
+		out.Unknown = true
+	}
+
+	if stopped {
+		// The row of a lost execution names no session.
+		out.Session = ""
+	}
+
+	return out
+}
+
+// withLost adds the cost of the lost executions of the call to the output of its phase, and names them, so the run cap and the status count them.
+// The output of a stopped engine is not on record and stays as it is. No sum reads the cost of a phase that a cap stopped, so its lost executions stay in the ledger sum.
+// A read that fails makes the cost unknown.
+func (e *Engine) withLost(in PhaseInput, out PhaseOutput) PhaseOutput {
+	if e.ctx.Err() != nil || out.CapStop != nil {
+		return out
+	}
+
+	lost, err := e.lostOfCall(in, out.Execution)
+	if err != nil {
+		e.logger.WarnContext(e.ctx, "cannot read the cost of the lost runs of the agent step; its cost is unknown", "item", in.Item, "step", in.Call, "error", err)
+
+		out.Unknown = true
+
+		return out
+	}
+
+	out.Spend = out.Plus(ledgerSpend(ledger.SumOf(lost)))
+	for _, execution := range lost {
+		out.Lost = append(out.Lost, execution.ID)
+	}
+
+	return out
+}
+
+// lostOfCall lists the lost executions of the call of the phase, without the execution that the phase ran.
+func (e *Engine) lostOfCall(in PhaseInput, ran string) ([]ledger.Execution, error) {
+	_, lost, err := e.readSpend(in.Run)
+
+	return slices.DeleteFunc(lost, func(execution ledger.Execution) bool {
+		return execution.ID == ran || executedCall(execution) != in.Call
+	}), err
+}
+
+// endSpend sets the cost and the session of the execution when the agent exits. A cost that is unknown is NULL. A failed write is logged and the row keeps the cost of its start,
+// which is its bound. The write does not end with the step: a stopped step still spent its money.
 func (e *Engine) endSpend(ctx context.Context, execution string, in PhaseInput, out PhaseOutput) {
 	cost := sql.NullFloat64{Float64: out.Cost, Valid: !out.Unknown}
 
 	if err := e.ledger.EndCall(context.WithoutCancel(ctx), execution, out.Session, cost); err != nil {
-		e.logger.WarnContext(ctx, "cannot set the cost of the agent call; the ledger holds it as unknown", "item", in.Item, "step", in.Call, "error", err)
+		e.logger.WarnContext(ctx, "cannot set the cost of the agent call; the ledger holds its cost cap, or no cost for a call with no cap", "item", in.Item, "step", in.Call, "error", err)
 	}
 }
 
-// paid returns the reader of the cost that the step records of the item run hold for a session: the records that the run cap sums, so a cost that is taken away from a run is always in that sum.
-// The cost of a lost run is in no step record, whatever the ledger holds, so it stays in the cost of the run that resumes it. A failed read is logged and gives 0, so a cap stops early, never late.
+// paid returns the reader of the cost that the item run holds for a session: its step records and its lost executions, which the run cap sums, so a cost that is taken away from a run is always in that sum.
+// A failed read is logged and gives 0, so a cap stops early, never late.
 func (e *Engine) paid(ctx context.Context, in PhaseInput) func(session string) float64 {
 	return func(session string) float64 {
-		records, err := dbos.GetWorkflowSteps(e.ctx, in.Run, dbos.WithStepsLoadOutput(true))
+		held, lost, err := e.readSpend(in.Run) //nolint:contextcheck // the read must not record a step of the run, so it takes the context of the engine
 		if err != nil {
 			e.logger.WarnContext(ctx, "cannot read the cost of the earlier runs of the session; the cost of this run can hold it too", "item", in.Item, "step", in.Call, "error", err)
+
+			return 0
 		}
 
-		return recordedCost(records, session)
+		lost = slices.DeleteFunc(lost, func(execution ledger.Execution) bool { return execution.Session != session })
+
+		return recordedCost(held.steps, session) + ledger.SumOf(lost).Dollars
 	}
 }
 
 // ledgerSpend turns a sum of the ledger into the spend of a cap check.
 func ledgerSpend(sum ledger.Sum) agent.Spend {
-	return agent.Spend{Cost: sum.Dollars, Unknown: len(sum.Unpriced) > 0}
+	return agent.Spend{Cost: sum.Dollars, Estimated: sum.Estimated, Unknown: len(sum.Unpriced) > 0}
 }

@@ -23,7 +23,7 @@ const (
 // schema creates the tables of schemaVersion. Each statement may run again on a file that has them. Version 2 adds the index rounds_one_open, so a file of version 1 is refused.
 // Version 3 keeps the tables of version 2 and holds its version in the table beehest_schema, so a file of version 2 needs no upgrade statement.
 // A spend row is one agent execution. call is the id of that execution, so no workflow id or step number gives a row its identity.
-// A NULL cost means the cost is unknown. The index rounds_one_open lets a base hold at most one open round.
+// A NULL cost means the cost is unknown. A row with an empty session is an execution that has not ended or that was lost, and its cost is the most that it can have spent. The index rounds_one_open lets a base hold at most one open round.
 // A pass row is one pass workflow of a round, with the loop state that the pass before it carried.
 const schema = `
 CREATE TABLE IF NOT EXISTS rounds (

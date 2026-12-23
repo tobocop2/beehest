@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"time"
 
 	"github.com/tobocop2/beehest/internal/store"
@@ -24,25 +25,51 @@ type Call struct {
 	PullRequest int
 	Name        string
 	At          time.Time
+	// Bound is the most dollars that the execution can spend. It is not valid for an execution with no such limit.
+	Bound sql.NullFloat64
 }
 
 // Sum is the cost of a set of spend rows: the dollars of the rows that have a cost, and the rows that have none.
+// Estimated is true when some of the dollars are the bound of an execution that was lost.
 type Sum struct {
-	Dollars  float64
-	Unpriced []Unpriced
+	Dollars   float64
+	Estimated bool
+	Unpriced  []Unpriced
 }
 
 // Unpriced is an execution with no cost that this process does not run: its run, the name of its call and the time it started.
+// Lost is true for an execution that named no session at its end: a stop or a crash ended it before it reported a cost.
 type Unpriced struct {
 	Run, Name string
 	At        time.Time
+	Lost      bool
 }
 
-// StartCall inserts the row of an agent execution that starts now. Its cost is unknown until EndCall sets it.
+// Execution is one agent execution as the ledger holds it: its id, its run, the name of its call, the time it started, the session that it named at its end and its cost.
+// A cost that is not valid is unknown.
+type Execution struct {
+	ID, Run, Name string
+	At            time.Time
+	Session       string
+	Cost          sql.NullFloat64
+}
+
+// SumOf sums the cost of the executions.
+func SumOf(executions []Execution) Sum {
+	var sum Sum
+
+	for _, execution := range executions {
+		sum.count(execution)
+	}
+
+	return sum
+}
+
+// StartCall inserts the row of an agent execution that starts now. Its cost is the bound of the execution until EndCall sets it, so a crash leaves the bound on record.
 func (l *Ledger) StartCall(ctx context.Context, call Call) error {
 	_, err := l.db.ExecContext(ctx,
-		`INSERT INTO spend (call, tree, run_id, step, session, item, pull_request, call_name, cost, at) VALUES ($1, $2, $3, $4, '', $5, $6, $7, NULL, $8)`,
-		call.ID, call.Tree, call.Run, call.Step, call.Item, call.PullRequest, call.Name, call.At.UnixMilli())
+		`INSERT INTO spend (call, tree, run_id, step, session, item, pull_request, call_name, cost, at) VALUES ($1, $2, $3, $4, '', $5, $6, $7, $8, $9)`,
+		call.ID, call.Tree, call.Run, call.Step, call.Item, call.PullRequest, call.Name, call.Bound, call.At.UnixMilli())
 	if err != nil {
 		return fmt.Errorf("record the agent call %s in the ledger: %w", call.ID, err)
 	}
@@ -54,8 +81,8 @@ func (l *Ledger) StartCall(ctx context.Context, call Call) error {
 	return nil
 }
 
-// EndCall sets the session and the cost of the execution id. A cost that is not valid leaves the cost unknown.
-// The execution is no longer running, whether or not the write works: a row that keeps no cost is unknown.
+// EndCall sets the session and the cost of the execution id. A cost that is not valid makes the cost unknown. An empty session marks an execution that was lost.
+// The execution is no longer running, whether or not the write works: a row that the write did not reach keeps its bound.
 func (l *Ledger) EndCall(ctx context.Context, id, session string, cost sql.NullFloat64) error {
 	l.mu.Lock()
 	delete(l.running, id)
@@ -87,52 +114,81 @@ func (l *Ledger) UnpricedOfRun(ctx context.Context, run string) ([]Unpriced, err
 	return sum.Unpriced, err
 }
 
-// spendRows selects the columns that a sum reads. A sum adds the comparison that picks its rows.
-const spendRows = `SELECT call, run_id, call_name, at, cost FROM spend WHERE `
-
-// sum sums the cost of the spend rows that query selects with arg. The query is spendRows and one comparison. A row with no cost is unpriced unless this process runs its execution.
-func (l *Ledger) sum(ctx context.Context, query string, arg any) (Sum, error) {
-	const failure = "sum the spend in the ledger: %w"
-
-	running := l.runningCalls()
-
-	rows, err := l.db.QueryContext(ctx, query, arg)
-	if err != nil {
-		return Sum{}, fmt.Errorf(failure, err)
-	}
-
-	var sum Sum
-
-	for rows.Next() {
-		if err := sum.add(rows, running); err != nil {
-			return Sum{}, errors.Join(fmt.Errorf(failure, err), rows.Close())
-		}
-	}
-
-	return sum, errors.Join(rows.Err(), rows.Close())
+// RunExecutions lists the executions of one run in the order that they started. An execution that runs in this process is not one of them.
+func (l *Ledger) RunExecutions(ctx context.Context, run string) ([]Execution, error) {
+	return l.executions(ctx, spendRows+`run_id = $1 ORDER BY at, call`, run)
 }
 
-// add counts the row that rows stands on: its cost, or the row itself when it has no cost and its execution is not in running.
-func (s *Sum) add(rows *sql.Rows, running map[string]struct{}) error {
+// spendRows selects the columns that a sum reads. A sum adds the condition that picks its rows.
+const spendRows = `SELECT call, run_id, call_name, at, session, cost FROM spend WHERE `
+
+// spendFailure is the error of a read of the spend rows.
+const spendFailure = "sum the spend in the ledger: %w"
+
+// sum sums the cost of the spend rows that query selects with args.
+func (l *Ledger) sum(ctx context.Context, query string, args ...any) (Sum, error) {
+	executions, err := l.executions(ctx, query, args...)
+
+	return SumOf(executions), err
+}
+
+// executions reads the spend rows that query selects with args. The query is spendRows and a condition. The row of an execution that this process runs is left out.
+func (l *Ledger) executions(ctx context.Context, query string, args ...any) ([]Execution, error) {
+	running := l.runningCalls()
+
+	rows, err := l.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf(spendFailure, err)
+	}
+
+	var executions []Execution
+
+	for rows.Next() {
+		execution, err := scanExecution(rows)
+		if err != nil {
+			return nil, errors.Join(fmt.Errorf(spendFailure, err), rows.Close())
+		}
+
+		executions = append(executions, execution)
+	}
+
+	return withoutRunning(executions, running), errors.Join(rows.Err(), rows.Close())
+}
+
+// withoutRunning leaves out the executions whose id is in running.
+func withoutRunning(executions []Execution, running map[string]struct{}) []Execution {
+	return slices.DeleteFunc(executions, func(execution Execution) bool {
+		_, runs := running[execution.ID]
+
+		return runs
+	})
+}
+
+// scanExecution reads the row that rows stands on.
+func scanExecution(rows *sql.Rows) (Execution, error) {
 	var (
-		call string
-		row  Unpriced
-		at   int64
-		cost sql.NullFloat64
+		execution Execution
+		at        int64
 	)
 
-	if err := rows.Scan(&call, &row.Run, &row.Name, &at, &cost); err != nil {
-		return err //nolint:wrapcheck // the caller names the read
+	err := rows.Scan(&execution.ID, &execution.Run, &execution.Name, &at, &execution.Session, &execution.Cost)
+	execution.At = time.UnixMilli(at)
+
+	return execution, err //nolint:wrapcheck // the caller names the read
+}
+
+// count adds the cost of an execution, or the execution itself when it has no cost.
+func (s *Sum) count(execution Execution) {
+	lost := execution.Session == ""
+
+	if !execution.Cost.Valid {
+		s.Unpriced = append(s.Unpriced, Unpriced{Run: execution.Run, Name: execution.Name, At: execution.At, Lost: lost})
+
+		return
 	}
 
-	if _, runs := running[call]; !cost.Valid && !runs {
-		row.At = time.UnixMilli(at)
-		s.Unpriced = append(s.Unpriced, row)
-	}
-
-	s.Dollars += cost.Float64
-
-	return nil
+	s.Dollars += execution.Cost.Float64
+	s.Estimated = s.Estimated || (lost && execution.Cost.Float64 > 0)
 }
 
 // runningCalls returns the ids of the executions that this process runs.

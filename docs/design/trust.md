@@ -296,7 +296,7 @@ The package `internal/ledger` owns `<state folder>/ledger.db`, a SQLite file wit
 - `round_items`: one row per item with its attempt, run id, branch, pull request, the head that the engine last pushed (the fence) and its state.
 - `spend`: one row per agent execution, keyed by an execution id that the agent step makes. It holds the tree, run, step, session, item, pull request, call name and cost. A `NULL` cost means unknown.
 
-An agent step inserts its `spend` row with plain SQL when the agent starts, with a `NULL` cost. It sets the cost when the agent exits. A run id and a step number repeat across a rewind, so only the execution id gives a row its identity. The fix cap counts the `fix` rows of a pull request. The tree budget sums the cost by tree, and an unknown cost fails the check unless the config declares its model free.
+An agent step inserts its `spend` row with plain SQL when the agent starts, with the cost cap of the run as its cost, or with a `NULL` cost for a run that has no cap. It sets the reported cost when the agent exits. A run id and a step number repeat across a rewind, so only the execution id gives a row its identity. The fix cap counts the `fix` rows of a pull request. The tree budget sums the cost by tree, and an unknown cost fails the check unless the config declares its model free.
 
 ### The round record and the round commands
 

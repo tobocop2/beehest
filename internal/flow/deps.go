@@ -74,7 +74,7 @@ type AgentRequest struct {
 	Redact func(string) string
 	// Warn shows the user one line about the step that does not stop it. The engine redacts the line, prints it and logs it.
 	Warn func(ctx context.Context, text string)
-	// Paid returns the dollars that the step records of the item run hold for a session, so a run that resumes the session does not count them again. It may be nil.
+	// Paid returns the dollars that the item run holds for a session, so a run that resumes the session does not count them again. It may be nil.
 	Paid func(session string) float64
 	// Lost is set for a start that follows an earlier run that named a session: a lost start, or a run that a provider limit stopped. It is nil for any other start.
 	Lost *LostRun

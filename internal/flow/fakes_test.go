@@ -842,6 +842,8 @@ type harness struct {
 	draft time.Duration
 	// wall replaces the wall clock of the engine when a test sets it.
 	wall func() time.Time
+	// later is how far the wall clock of limitedHarness moved, in nanoseconds.
+	later atomic.Int64
 	// reading replaces the reading of the clock that the now builtin and the wait for a lost job read, when a test sets it.
 	reading func() time.Time
 	capWait time.Duration
