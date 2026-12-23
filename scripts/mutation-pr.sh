@@ -45,8 +45,8 @@
 # or one that does not match, fails.
 #
 # dash 0.5.13 to 0.5.13.5 adds bytes to a value with non-ASCII bytes in each expansion that is not an argument of a command:
-# x=$y, x=$(command) and a redirect target. So a name or a ref reaches a variable only with "read" or as the argument
-# export "x=$y", and the lists of names go through pipes and files.
+# x=$y, x=$(command) and a redirect target. So a name or a ref reaches a variable only with "read", with a trim such as
+# x=${y#z}, or as the argument export "x=$y", and the lists of names go through pipes and files.
 set -eu
 
 if [ $# -ne 1 ] || [ -z "$1" ]; then
@@ -155,7 +155,8 @@ export GIT_CONFIG_COUNT=$((git_config_count + 2))
 # Start gremlins on one folder, for the time that is left. A folder other than "." gets diff.relative=true, so that the
 # paths of the diff of gremlins are relative to the folder, like its mutants.
 start_gremlins() {
-	export "folder=$1" "left=$2" "out=$3" "path=."
+	export "folder=$1"
+	left=$2 out=$3 path=.
 	if [ "$folder" != . ]; then
 		export "path=$PWD/$folder"
 		export "GIT_CONFIG_KEY_$GIT_CONFIG_COUNT=diff.relative" "GIT_CONFIG_VALUE_$GIT_CONFIG_COUNT=true"
@@ -172,7 +173,7 @@ start_gremlins() {
 # loop reads those lines as the hunk and never as a header. A "\ No newline" line is not counted in a header. The fixed
 # prefixes keep the "+++ b/" line when diff.noprefix or diff.mnemonicPrefix is set.
 changed_lines() {
-	export "prefix="
+	prefix=
 	[ "$1" = . ] || export "prefix=$1/"
 	# core.quotePath=false keeps a name with non-ASCII characters as it is, as gremlins reads it.
 	git -C "$1" -c core.quotePath=false diff --relative --merge-base "$base" --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ >"$exitdir/diff" || return 1
@@ -180,7 +181,7 @@ changed_lines() {
 	# git ends the "+++ " line of a name that holds a space with a tab.
 	tab=$(printf '\t')
 	{
-		export "file="
+		file=
 		oldleft=0
 		newleft=0
 		number=0
@@ -198,8 +199,8 @@ changed_lines() {
 				continue
 			fi
 			case $line in
-			('+++ b/'*) export "file=${line#'+++ b/'}" && export "file=${file%"$tab"}" ;;
-			('+++ '*) export "file=" ;;
+			('+++ b/'*) file=${line#'+++ b/'} file=${file%"$tab"} ;;
+			('+++ '*) file= ;;
 			('@@ '*)
 				old=${line#'@@ -'}
 				old=${old%% *}

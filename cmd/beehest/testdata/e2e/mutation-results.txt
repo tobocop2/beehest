@@ -275,6 +275,12 @@ stdout '^mutation-pr: applied=2 killed=2 lived=0 timed_out=0$'
 [dashfault] exec dash ü-repo/scripts/mutation-pr.sh basü
 [dashfault] stdout '^mutation-pr: applied=3 killed=3 lived=0 timed_out=0$'
 [dashfault] ! stdout 'does not match'
+[dashfault] env GREMLINS_REPORT=$WORK/empty.json
+[dashfault] ! exec dash ü-repo/scripts/mutation-pr.sh basü
+[dashfault] stdout '^mutation-pr: gremlins wrote no report: it found no mutant in ü$'
+[dashfault] env GREMLINS_REPORT=unwalked
+[dashfault] exec dash ü-repo/scripts/mutation-pr.sh basü
+[dashfault] stdout '^mutation-pr: no candidate: gremlins walked none of the changed Go files in ü$'
 [dashfault] rm repo/ü/ü.go ü-repo
 
 # The paths of gremlins and git match only at the top folder of the repository, in the module root. Each other place fails before gremlins starts.
@@ -430,6 +436,8 @@ if [ "$GREMLINS_REPORT" = many ]; then
 	} > "$5"
 	exit 0
 fi
+# Status 20 of gremlins: it walked none of the changed files.
+[ "$GREMLINS_REPORT" != unwalked ] || exit 20
 if [ "$GREMLINS_REPORT" = owndiff ]; then
 	[ "$(git config --get e2e.kept)" = yes ] || { echo "the fake gremlins lost the git config of the environment"; exit 98; }
 	state=SKIPPED
@@ -447,6 +455,7 @@ if [ "$GREMLINS_REPORT" = likegremlins ]; then
 		hunk && /^ / { line++ }')"
 	export "untracked=$(git -c core.quotePath=false ls-files --others --exclude-standard)"
 	export "files="
+	[ -d "$6" ] || { echo "the fake gremlins got a folder that does not exist: $6"; exit 97; }
 	for mutant in $GREMLINS_MUTANTS; do
 		# A "%" in GREMLINS_MUTANTS stands for a space of a file name.
 		export "mutant=$(printf '%s' "$mutant" | tr % ' ')"
