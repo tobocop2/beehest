@@ -14,6 +14,7 @@
 # A head that changes a non-test Go file of a HEAVY package and no test file of it fails: the script cannot name the tests that judge it.
 # Every step runs, also after a red one. Each step prints the line "STEP_RESULT name=<step> rc=<code>". A line that starts with "note " names a test that did not run here.
 # go test passes a test that skips, so the last line also counts the skipped tests.
+# The output of a red run ends with the last bytes of each failed step again: beehest keeps only the end of a long output, and the fix agent reads that.
 #
 # Environment:
 #   BEEHEST_BASE_SHA   the base commit. Empty for a head with no single base, such as a sync with the trunk: the script then runs make check.
@@ -31,6 +32,8 @@ HEAVY='internal/flow'
 SCANS=examples/selfdrive/scripts/scan-tests.tsv
 E2E=cmd/beehest/testdata/e2e
 REPORTS=reports
+# FAILED_BYTES is the output of the failed steps that a red run prints again, shared between them. It stays under the bytes that beehest keeps of a step.
+FAILED_BYTES=12000
 
 cd "$(git rev-parse --show-toplevel)"
 
@@ -46,15 +49,39 @@ failed=
 runs=0
 skipped=0
 
-# step <name> <command>...: run the command and record its result.
+# step <name> <command>...: run the command, keep a copy of its output, and record its result. A pipe has the exit code of tee, so the code goes through a file.
+# The file starts as a failure: a shell that is killed before it writes the code leaves no code of an earlier step.
 step() {
 	name=$1
 	shift
 	echo "== $name: $*"
-	rc=0
-	"$@" || rc=$?
+	echo 1 >"$REPORTS/step.rc"
+	{
+		rc=0
+		"$@" 2>&1 || rc=$?
+		echo "$rc" >"$REPORTS/step.rc"
+	} | tee "$REPORTS/step-$name.log"
+	rc=$(cat "$REPORTS/step.rc")
 	echo "STEP_RESULT name=$name rc=$rc"
 	[ "$rc" -eq 0 ] || failed="$failed $name"
+}
+
+# refuse <name> <reason>: record a check of this script that failed.
+refuse() {
+	echo "error $2" | tee "$REPORTS/step-$1.log"
+	failed="$failed $1"
+}
+
+# print_failed <name>...: print the end of the output of each failed step, and say when the start is cut. The awk program removes the rest of a character that the cut went through.
+print_failed() {
+	room=$((FAILED_BYTES / $#))
+	for name in "$@"; do
+		log=$REPORTS/step-$name.log
+		echo "== failed: $name =="
+		[ "$(wc -c <"$log")" -le "$room" ] || echo "The start of this output is cut. The last $room bytes are:"
+		tail -c "$room" "$log" | awk 'NR == 1 { sub(/^[\200-\277]+/, "") } { print }'
+		echo
+	done
 }
 
 # skips <report>...: name and count each test that the JUnit reports show as skipped. absent holds the names of the last report.
@@ -94,8 +121,7 @@ named() {
 		fi
 	done
 	if [ -z "$ran" ]; then
-		echo "error no test of $name ran, so no test here judges the change. Add a test that runs on this host.${absent:+ Skipped here: $(printf '%s\n' "$absent" | paste -s -d ' ' -)}"
-		failed="$failed $name-ran-no-test"
+		refuse "$name-ran-no-test" "no test of $name ran, so no test here judges the change. Add a test that runs on this host.${absent:+ Skipped here: $(printf '%s\n' "$absent" | paste -s -d ' ' -)}"
 	fi
 }
 
@@ -224,8 +250,7 @@ for package in $(lines $packages); do
 	if [ -n "$names" ]; then
 		named "named-$(basename "$package")" "$names" -run "^($(printf '%s\n' "$names" | joined))\$" "./$package"
 	elif [ -n "$source" ]; then
-		echo "error $package changes and no test file of it changes, so no test here judges the change. Add or change a test in $package that fails at the base."
-		failed="$failed named-$(basename "$package")"
+		refuse "named-$(basename "$package")" "$package changes and no test file of it changes, so no test here judges the change. Add or change a test in $package that fails at the base."
 	else
 		echo "note $package changes only in files that hold no test, such as a helper or data. The batch gate runs its tests"
 	fi
@@ -243,8 +268,7 @@ while IFS=$tab read -r package patterns <&3 || [ -n "$package" ]; do
 	esac
 done 3<"$SCANS"
 if [ "$rows" -eq 0 ]; then
-	echo "error the scan list $SCANS holds no row, so no scan test ran"
-	failed="$failed scan-list"
+	refuse scan-list "the scan list $SCANS holds no row, so no scan test ran"
 fi
 
 if [ -n "$light" ]; then
@@ -281,6 +305,7 @@ count=
 [ "$skipped" -eq 0 ] || count=" (skipped on this host: $skipped)"
 
 if [ -n "$failed" ]; then
+	print_failed $failed
 	echo "item-gate: failed:$failed$count"
 	exit 1
 fi

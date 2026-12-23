@@ -1,6 +1,8 @@
 package flow
 
 import (
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -198,4 +200,64 @@ func TestExampleHandoff_AFixThatFillsAFreshSessionPutsTheItemOnHoldAndRecommends
 	require.Len(t, writer.notes, 1)
 	assert.Contains(t, writer.notes[0], "stopped at the context cap and each of its 3 hand-offs did the same.")
 	assert.Contains(t, writer.notes[0], "Recommendation: Split the item: a fresh session of this step filled its window")
+}
+
+// unmovedHandoff hands off each fix of the loop of unmovedFlow.
+func unmovedHandoff(t *testing.T, file string) {
+	t.Helper()
+
+	text := string(mustRead(t, file))
+
+	for old, now := range map[string]string{
+		"def main(item):\n": "load(\"@beehest//handoff.star\", \"HANDOFF_ITEM_LIMIT\", \"HANDOFF_STEP_LIMIT\", \"handoff_agent\")\n\ndef main(item):\n",
+		"    impl = agent(": "    left = {\"left\": HANDOFF_ITEM_LIMIT}\n    impl = agent(",
+		", rounds = 3":      ", rounds = 3, fix_agent = lambda **call: handoff_agent(item, left, HANDOFF_STEP_LIMIT, **call)",
+	} {
+		require.Equal(t, 1, strings.Count(text, old), old)
+		text = strings.Replace(text, old, now, 1)
+	}
+
+	require.NoError(t, os.WriteFile(file, []byte(text), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(file), "prompts", "handoff.md"), []byte(handoffNotePrompt), 0o600))
+}
+
+// The implement session is full, so the first fix is handed off, and its replacement makes no commit. Whatever the owner answers, the next fix goes on in the session of the replacement.
+func TestHandoff_AFixAfterAQuestionGoesOnInTheSessionOfTheFixThatAsked(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]unmovedCase{
+		"the answer for the agent": {red: 1, answers: []string{tellAgent, "THE-ANSWER"}},
+		"the gate again":           {red: 2, answers: []string{gateAgain}},
+		"the review again":         {findings: oneFinding, findingsIn: []int{1, 2}, answers: []string{reviewAgain}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			c.fixes = []unmovedFix{{}, {}, {commits: true}}
+			rig := newUnmovedRig(t, c)
+			unmovedHandoff(t, rig.file)
+
+			sessions := growSessions(rig.agentRig, func(call string) int {
+				if call == "agent:implement" {
+					return 150
+				}
+
+				return growth(0, 30)(call)
+			})
+			engine := rig.h.engine(t)
+			_, questions, err := answerInOrder(t, rig.h, c.answers, func() (ItemResult, error) { return runPipelineOf(engine, testItem, rig.file) })
+
+			require.NoError(t, err)
+			assert.Len(t, questions, len(c.answers))
+			assert.Contains(t, questions[0], "REPORT-OF-THE-AGENT 2", "the question shows the report of the replacement")
+
+			fixes := sessions.fixes()
+			require.Len(t, fixes, 3, "the full session, its replacement and the fix after the answer")
+			assert.True(t, fixes[0].capped)
+			assert.False(t, fixes[1].resumed)
+			assert.False(t, fixes[1].capped)
+			assert.Equal(t, fixes[1].session, fixes[2].session)
+			assert.False(t, fixes[2].capped)
+		})
+	}
 }

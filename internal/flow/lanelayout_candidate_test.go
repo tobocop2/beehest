@@ -62,10 +62,10 @@ func TestLaneLayout_TheInnerLoopIsScopedAndTheFullGateRunsOncePerCandidate(t *te
 		}},
 		"the_first_gate_is_red": {nil, `{
   "gate:candidate-gate": [{"passed": false}, {"passed": true}],
-  "agent:implement": {}, "agent:scoped-review-implement": {}, "agent:fix-scoped-1": {}, "agent:scoped-review-1": {}, "agent:candidate-review": {}
+  "agent:implement": {}, "agent:scoped-review-implement": {}, "agent:fix-scoped-1": {}, "wait:unmoved-fix-1-answer": {"answer": "run the gate again"}, "agent:candidate-review": {}
 }`, []string{
 			"agent implement", "agent scoped-review-implement", "gate candidate-gate",
-			"agent fix-scoped-1", "agent scoped-review-1",
+			"agent fix-scoped-1",
 			"gate candidate-gate", "command candidate-before-review-ancestor", "command candidate-before-review-keywords", "agent candidate-review",
 		}},
 	}

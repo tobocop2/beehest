@@ -217,12 +217,12 @@ The Change column says how the pair differs from the contract that the five piec
 | `item_status` | `id` | unchanged | 14: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 12 more |
 | `item_status` | `name` | unchanged | 14: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 12 more |
 | `item_status` | `status` | unchanged | 14: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 12 more |
-| `item_stop` | `-` | #499: new, records a stop of the item in the result of the run | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/claims.star` |
-| `item_stop` | `code` | #499: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/claims.star` |
+| `item_stop` | `-` | #499: new, records a stop of the item in the result of the run | 3: `examples/remediation/workflow.star`, `internal/workflow/lib/claims.star` and 1 more |
+| `item_stop` | `code` | #499: new | 3: `examples/remediation/workflow.star`, `internal/workflow/lib/claims.star` and 1 more |
 | `item_stop` | `id` | #499: new | 1: `internal/workflow/lib/claims.star` |
-| `item_stop` | `name` | #499: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/claims.star` |
-| `item_stop` | `reason` | #499: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/claims.star` |
-| `item_stop` | `step` | #499: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/claims.star` |
+| `item_stop` | `name` | #499: new | 3: `examples/remediation/workflow.star`, `internal/workflow/lib/claims.star` and 1 more |
+| `item_stop` | `reason` | #499: new | 3: `examples/remediation/workflow.star`, `internal/workflow/lib/claims.star` and 1 more |
+| `item_stop` | `step` | #499: new | 3: `examples/remediation/workflow.star`, `internal/workflow/lib/claims.star` and 1 more |
 | `json` | `-` | unchanged | 16: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 14 more |
 | `keep_issues` | `-` | #500: new, reads the issues of an owner line in the form `keep #N[, owner/repo#N ...]`, the form that the merge reads to trust `kept` | 1: `internal/workflow/lib/scope.star` |
 | `keep_issues` | `text` | #500: new | 1: `internal/workflow/lib/scope.star` |
@@ -258,8 +258,8 @@ The Change column says how the pair differs from the contract that the five piec
 | `paths_outside` | `-` | #586: new, lists the changed paths outside an allowed set | 1: `internal/workflow/lib/review_fix.star` |
 | `paths_outside` | `allow` | #586: new | 1: `internal/workflow/lib/review_fix.star` |
 | `paths_outside` | `paths` | #586: new | 1: `internal/workflow/lib/review_fix.star` |
-| `patched` | `-` | #933: new, true for a run that has not passed the call and false for a run that has, so a change before the reached step of an open run replays | 3: `examples/local/workflow.star`, `examples/remediation/workflow.star`, `internal/workflow/lib/handoff.star` |
-| `patched` | `name` | #933: new | 3: `examples/local/workflow.star`, `examples/remediation/workflow.star`, `internal/workflow/lib/handoff.star` |
+| `patched` | `-` | #933: new, true for a run that has not passed the call and false for a run that has, so a change before the reached step of an open run replays | 6: `examples/local/workflow.star`, `examples/maintenance/bump.star` and 4 more |
+| `patched` | `name` | #933: new | 2: `examples/local/workflow.star`, `examples/remediation/workflow.star` |
 | `pr_closing` | `-` | #500: new, reads the issues that the pull request of an item closes | 2: `internal/workflow/lib/batch.star`, `internal/workflow/lib/scope.star` |
 | `pr_closing` | `item` | #500: new | 1: `internal/workflow/lib/scope.star` |
 | `pr_closing` | `name` | #500: new | 2: `internal/workflow/lib/batch.star`, `internal/workflow/lib/scope.star` |
@@ -413,7 +413,7 @@ The Change column says how the pair differs from the contract that the five piec
 | `wait` | `question` | unchanged | 10: `examples/approvals/workflow.star`, `examples/desk/eval.star` and 8 more |
 | `wait` | `quorum` | unchanged | 1: `examples/approvals/workflow.star` |
 | `wait` | `remind` | unchanged | 1: `examples/approvals/workflow.star` |
-| `wait` | `schema` | #439: new | 1: `examples/research-desk/workflow.star` |
+| `wait` | `schema` | #439: new | 2: `examples/research-desk/workflow.star`, `internal/workflow/lib/hold.star` |
 | `wait` | `timeout` | unchanged | 7: `examples/approvals/workflow.star`, `examples/incident/workflow.star` and 5 more |
 | `wait` | `to` | #1520: needs `via`, and answers are read from the forge | 3: `examples/approvals/workflow.star`, `examples/remediation/workflow.star` and 1 more |
 | `wait` | `via` | #1520: new | 3: `examples/approvals/workflow.star`, `examples/remediation/workflow.star` and 1 more |
@@ -452,7 +452,7 @@ The first table lists the prose of each library. The cell `-` means that the lib
 | `batch.star` | [The batch library](workflow-files.md#the-batch-library) |
 | `claims.star` | [`claim_stop`](workflow-files.md#claim_stop) |
 | `handoff.star` | [`handoff_agent`](workflow-files.md#handoff_agent) |
-| `hold.star` | [`hold_item`](workflow-files.md#hold_item) |
+| `hold.star` | [`hold_item`](workflow-files.md#hold_item), [`hold_unmoved`](workflow-files.md#hold_unmoved) |
 | `pull.star` | [`pr_edit`](workflow-files.md#pr_edit), [`issue_edit`](workflow-files.md#issue_edit) |
 | `queue.star` | [The queue library and its reads](workflow-files.md#the-queue-library-and-its-reads) |
 | `review_fix.star` | [Loading files and pinning](workflow-files.md#loading-files-and-pinning), [`before_review`](workflow-files.md#before_review) |
@@ -472,6 +472,7 @@ The second table lists the public functions. Parameters is the signature as the 
 | `handoff.star` | `handoff_agent` | `item, left, limit, name, **call` | The step that ended the work: the first run, or the last replacement. When the item is held, the call waits for an answer, and `left["held"]` holds the result of `hold_item`. The key `people` of `left` is optional: it is the `people` of that hold. | `agent`, `json`, `patched` |
 | `hold.star` | `asked_people` | `people, id` | A dict with the keywords `to` and `via` of a `wait` that only `people` can answer on the issue `id`. An empty list gives an empty dict. | `-` |
 | `hold.star` | `hold_item` | `name, id, raw, forbid_text = [], shown = "", people = []` | A struct with `note` (the text of the note that the call put on the item), `answer` (the option that a person chose) and `by` (the names that the forge proved, or an empty text). The call waits for the answer. | `item_comment`, `item_status`, `json`, `struct`, `wait` |
+| `hold.star` | `hold_unmoved` | `name, id, fix, check, again` | A struct with `stop` (True when a person stopped the run, and the item stays on hold) and `text` (the answer for the fix agent, or an empty text). The call waits for the answer. | `item_comment`, `item_status`, `json`, `struct`, `wait` |
 | `pull.star` | `edit_pull` | `name, title = "", body = "", expect_title = "", expect_body = "", forbid_text = []` | The result of `pr_edit`. An edit that a forge refuses is its field `error`. | `pr_edit` |
 | `pull.star` | `tag_pull` | `name, number = 0, add = [], remove = [], milestone = "", copy_from = 0, forbid_text = []` | The result of `issue_edit`. A label or a milestone that the repository lacks is its field `error`. | `issue_edit` |
 | `pull.star` | `pull_checks` | `name, pr = 0, require = []` | The result of `pr_checks`. | `pr_checks` |
@@ -486,7 +487,7 @@ The second table lists the public functions. Parameters is the signature as the 
 | `review_fix.star` | `void_names` | `check` | The names of the unknown steps, joined with commas, or the text unknown. | `-` |
 | `review_fix.star` | `is_host_void` | `check` | True for a void gate that lost a job on the build host. | `-` |
 | `review_fix.star` | `before_review` | `check, base, allow = None, name = "before-review"` | A struct with `ok`, `findings` and `unrepairable`. | `closing_references`, `command`, `facts`, `paths_outside`, `struct` |
-| `review_fix.star` | `review_fix` | `item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, follow_ups = "allow", design_prompt = "", guard = {}, allow = None, review_outputs = [], fix_outputs = [], lane_check = None, lane_check_first = False, gate_when_ready = False, lane_asks = None, lane_answers = None, fix_agent = None, facts = {}, data = None, review_check = None, checks = [], design_after = DESIGN_AFTER, void_reruns = VOID_RERUNS, void_asks = VOID_ASKS, escalate_after = FIX_ESCALATE_AFTER, push_branch = "", idle_timeout = ""` | A struct with head, stopped, exhausted, rejected, design, held, uncommitted, gate, review, verdict, host_losses, host_lost, lanes and ledger. | `agent`, `closing_references`, `command`, `facts`, `gate`, `json`, `paths_outside`, `preflight`, `push`, `struct`, `wait` |
+| `review_fix.star` | `review_fix` | `item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, follow_ups = "allow", design_prompt = "", guard = {}, allow = None, review_outputs = [], fix_outputs = [], lane_check = None, lane_check_first = False, gate_when_ready = False, lane_asks = None, lane_answers = None, fix_agent = None, facts = {}, data = None, review_check = None, checks = [], design_after = DESIGN_AFTER, void_reruns = VOID_RERUNS, void_asks = VOID_ASKS, escalate_after = FIX_ESCALATE_AFTER, push_branch = "", idle_timeout = ""` | A struct with head, stopped, exhausted, rejected, design, held, uncommitted, gate, review, verdict, host_losses, host_lost, lanes and ledger. | `agent`, `closing_references`, `command`, `facts`, `gate`, `item_stop`, `json`, `patched`, `paths_outside`, `preflight`, `push`, `struct`, `wait` |
 | `scope.star` | `fix_scope` | `name, item = ""` | A struct with `found`, `issues` and `off`. | `earlier_reads`, `pr_closing`, `struct` |
 | `scope.star` | `hold_scope` | `name, prs, run = "", own = None` | A struct with `prs`, the members that may land, and `rejected`. | `earlier_reads`, `keep_issues`, `pr_closing`, `struct`, `wait` |
 | `survival.star` | `merge_survival` | `name, base, tip` | A struct with `merges`, a list of entries, and `error`, a text. | `command`, `struct` |

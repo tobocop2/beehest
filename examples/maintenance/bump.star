@@ -50,16 +50,20 @@ def update_deps(job):
         return stop(OUTCOME.ERROR, "the update command failed", STATUS.HOLD)
     return None
 
-def fix_attempt(tag, attempt, table, report):
+def fix_attempt(tag, attempt, table, check):
+    """Returns False when the agent gave up. A fix that made no commit gave up too: the tests would fail again at the same commit."""
     fix = agent(
         name = "fix-%s-%d" % (tag, attempt),
         prompt = "prompts/fix.md",
         model = "sonnet",
-        inputs = {"updates": table, "report": report, "round": str(attempt)},
+        inputs = {"updates": table, "report": check.report, "round": str(attempt)},
         outputs = ["verdict"],
         timeout = TIMEOUT.FIX,
     )
-    return fix.stop == "" and fix.verdict != VERDICT.GAVE_UP
+    if fix.stop != "" or fix.verdict == VERDICT.GAVE_UP:
+        return False
+    # An open run that is past this fix goes on as it was recorded.
+    return fix.head_sha != check.head or not patched("unmoved-%s-%d" % (tag, attempt))
 
 def fix_until_green(tag, table):
     check = gate(name = "check-%s-0" % tag)
@@ -68,7 +72,7 @@ def fix_until_green(tag, table):
         if check.passed:
             break
         attempts = attempt
-        if not fix_attempt(tag, attempt, table, check.report):
+        if not fix_attempt(tag, attempt, table, check):
             break
         check = gate(name = "check-%s-%d" % (tag, attempt))
     return struct(check = check, attempts = attempts)

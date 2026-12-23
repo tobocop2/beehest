@@ -16,28 +16,19 @@ import (
 // These tests move an open run of the example from the library files before the change onto the files as they are now. alpha.11 and the batch base before the change hold the same two files.
 // The library is part of the binary, so the example loads copies of the two files from its own folder, and the test swaps the copies.
 
-// lastLaneResume is the line of review_fix.star that resumes the session of the last lane, and startResume is the line that it replaced.
-const (
-	lastLaneResume = `resume = lane.session if goes_on else "",`
-	startResume    = `resume = loop.impl.session if goes_on else "",`
-)
-
 // installHandoffLibrary writes handoff.star and review_fix.star into the folder of the workflow file: the texts before the change, or the texts as they are now.
 func installHandoffLibrary(t *testing.T, folder string, before bool) {
 	t.Helper()
 
 	library := filepath.Join("..", "workflow", "lib")
-	handoff, loop := filepath.Join(library, "handoff.star"), string(mustRead(t, filepath.Join(library, "review_fix.star")))
+	handoff, loop := filepath.Join(library, "handoff.star"), filepath.Join(library, "review_fix.star")
 
 	if before {
-		handoff = filepath.Join("testdata", "handoff_before_resumed.star")
-
-		require.Equal(t, 1, strings.Count(loop, lastLaneResume))
-		loop = strings.Replace(loop, lastLaneResume, startResume, 1)
+		handoff, loop = filepath.Join("testdata", "handoff_before_resumed.star"), filepath.Join("testdata", "review_fix_before_unmoved.star")
 	}
 
 	require.NoError(t, os.WriteFile(filepath.Join(folder, "handoff.star"), mustRead(t, handoff), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(folder, "review_fix.star"), []byte(loop), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "review_fix.star"), mustRead(t, loop), 0o600))
 }
 
 // loadHandoffLibrary makes the workflow file load the two library files from its own folder.
