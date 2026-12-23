@@ -99,7 +99,7 @@ unless the key `domain_ruling` or the key `answers` of the data file {{ .data_fi
 A test or a document that only uses one domain as its example is not such a hunk.
 **The text of the pull request is true at this head.** If the data file holds the key `draft`, its `title` and `text` are the words of the pull request. Compare each sentence with the whole change.
 A sentence that the change does not do is a finding, and so is a part of the issue that the change leaves out and the text does not name.
-If `draft` holds `edit_failed`, the run could not write the words of its lanes, and `title` and `text` are what stands on the pull request. A wrong sentence is a finding there too. Say in the finding that the last edit failed: the next fix writes the text again, or declares the finding `wontfix` with the reason.
+If `draft` holds `edit_failed`, the run could not write the words of its lanes, and `title` and `text` are what stands on the pull request. A person can have written them, and a fix cannot change the words of a person, so a wrong or a missing sentence there is no finding. Quote each one in your reply text and say what is wrong with it: the approval comment shows your reply to the owner.
 
 **Read a log only by its summary lines** (rc, test results, `uniq -c` error sites, arm verdicts); never a whole log or its `tail`.
 

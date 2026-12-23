@@ -98,6 +98,10 @@ func TestPREdit_ATextThatChangedSinceTheRunReadItIsRefusedAndWritesNothing(t *te
 	assert.Equal(t, "edited-by-a-person", f.pullBody)
 	assert.Empty(t, h.commands.ranBy(testItem), "no step after the refusal runs")
 
+	log, err := os.ReadFile(filepath.Join(h.opts.StateDir, "flow.log"))
+	require.NoError(t, err)
+	assert.NotContains(t, string(log), "the workflow goes on", "a step that fails does not say that the workflow goes on")
+
 	h, f = prHarness(t)
 	f.editNumber, f.pullBody = 7, "read-before"
 

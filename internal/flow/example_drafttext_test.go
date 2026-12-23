@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -222,6 +223,72 @@ func TestExampleDraft_TheTextThatAPersonWroteOnTheForgeStays(t *testing.T) {
 	assert.Contains(t, data, `"draft":{"edit_failed":true,"text":"words of a person","title":"Change the key"}`, "the full review reads the words on the forge")
 	assert.NotContains(t, data, "words of fix")
 	assert.Contains(t, noteWith(rig.agentRig, "approved the head"), editFailedText)
+}
+
+// A person owns the text of the draft, so each edit of the run is refused. The review follows the rule of its prompt: a prompt that asks for a finding gets one, three times at most.
+// The run then has the one fix that the scoped review asked for, and the approval names the wrong sentence to the owner.
+func TestExampleDraft_ATextThatAPersonOwnsCostsNoFixAndTheApprovalNamesTheWrongSentence(t *testing.T) {
+	t.Parallel()
+
+	const (
+		noFindingRule = "a wrong or a missing sentence there is no finding"
+		wrongSentence = "Approve. The text says \"It retries twice.\", and the change retries once."
+	)
+
+	for name, tc := range map[string]struct{ reply, says, not string }{
+		"the reply of the review":   {wrongSentence, wrongSentence, "only in the run record"},
+		"a reply with a bad word":   {wrongSentence + " " + privateText, "only in the run record, because it matches the forbidden pattern", wrongSentence},
+		"a review without any word": {" ", editFailedText, "The reply of the last review"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rig, file := fixedDraftRig(t, func(kind string) (string, string) { return "Change the key", "words of " + kind })
+			rig.project.Vars["private_names"] = []any{privateName}
+			rig.h.forge.onCreate = func(string) {
+				rig.h.forge.pullTitle, rig.h.forge.pullBody = "Change the key", "It retries twice.\n\nAddresses #12"
+			}
+			rig.h.forge.editNumber = 7
+
+			var listed atomic.Int64
+
+			answer := rig.h.agents.result
+			rig.h.agents.result = func(request AgentRequest) agent.Result {
+				result := answer(request)
+				if !strings.Contains(request.Prompt, reviewMarker) {
+					return result
+				}
+
+				data, err := os.ReadFile(filepath.Clean(request.DataFile))
+				if err != nil || !strings.Contains(string(data), `"edit_failed":true`) {
+					return result
+				}
+
+				result.Text = tc.reply
+
+				if !strings.Contains(request.Prompt, noFindingRule) && listed.Add(1) <= 3 {
+					rig.putOutputs(promptOutput(request.Prompt), map[string]string{
+						"verdict": "changes", "regressions": "0", "open": "a wrong sentence", "mechanism": "", "dependency": "",
+						"findings": `[{"id":"","severity":"blocking","path":"the text of the pull request","text":"a wrong sentence"}]`,
+					})
+				}
+
+				return result
+			}
+
+			_, err := runPipeline(rig.h.engine(t), file)
+
+			require.NoError(t, err)
+			assert.Len(t, requestsWith(rig.agentRig, fixMarker), 1, "the text of the person starts no fix")
+			assert.Empty(t, rig.h.forge.editWrites)
+			assert.Equal(t, "It retries twice.\n\nAddresses #12", rig.h.forge.pullBody)
+
+			note := noteWith(rig.agentRig, "approved the head")
+			assert.Contains(t, note, editFailedText)
+			assert.Contains(t, note, tc.says)
+			assert.NotContains(t, note, tc.not)
+		})
+	}
 }
 
 // The forge failed the edit and gave no text, so the full review gets no words, and the approval says that the edit failed without the cause.

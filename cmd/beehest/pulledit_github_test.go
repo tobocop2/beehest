@@ -104,6 +104,18 @@ func TestPullsEdit_OnGitHubABodyThatIsThereAlreadyIsNotWritten(t *testing.T) {
 	assert.Empty(t, gh.writes)
 }
 
+// alpha.11 read a title with no extra line break, so an expected title with one is another title.
+func TestPullsEdit_OnGitHubAnExpectedTitleWithOneMoreLineBreakIsRefused(t *testing.T) {
+	t.Parallel()
+
+	gh := &ghPull{title: "The change", body: "old"}
+
+	_, err := editOnGitHub(t, gh, flow.EditRequest{Title: "Other", ExpectTitle: "The change\n"})
+
+	require.ErrorIs(t, err, errTextMoved)
+	assert.Empty(t, gh.writes)
+}
+
 func TestPullsEdit_OnGitHubTheWordsOfAPersonStay(t *testing.T) {
 	t.Parallel()
 
