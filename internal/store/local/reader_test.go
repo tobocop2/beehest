@@ -38,7 +38,7 @@ func runComments_ReturnsTheCommentsOfTheItemInTheOrderTheyWereAdded(t *testing.T
 
 	got, err := s.Comments(t.Context(), id)
 	require.NoError(t, err)
-	assert.Equal(t, []model.ItemComment{{Text: "one", Association: model.AssociationOwner}, {Text: "two", Association: model.AssociationOwner}}, got, "the local store has no author, so each comment is the owner")
+	assert.Equal(t, []model.ItemComment{{Text: "one", Association: model.AssociationOwner, Engine: true}, {Text: "two", Association: model.AssociationOwner, Engine: true}}, got, "the local store has no author, so each comment is the owner")
 }
 
 func TestComments_AnItemWithNoCommentsGivesAnEmptyList(t *testing.T) {

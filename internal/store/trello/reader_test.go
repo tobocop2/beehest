@@ -52,17 +52,18 @@ func TestComments_ReadsEveryPageOldestFirstWithoutMarkers(t *testing.T) {
 	fake.AddComment("abc12345", trellotest.Comment{ID: "a-1", Date: "2026-01-01T00:00:00.000Z", Creator: trellotest.Other, Text: "first\n\n" + store.Marker("run-1:x")})
 	fake.AddComment("abc12345", trellotest.Comment{ID: "a-2b", Date: "2026-02-01T00:00:00.000Z", Text: "second b"})
 	fake.AddComment("abc12345", trellotest.Comment{ID: "a-2a", Date: "2026-02-01T00:00:00.000Z", Text: "second a"})
-	fake.AddComment("abc12345", trellotest.Comment{ID: "a-4", Date: "2026-04-01T00:00:00.000Z", Text: "fourth"})
+	fake.AddComment("abc12345", trellotest.Comment{ID: "a-4", Date: "2026-04-01T00:00:00.000Z", Text: "fourth\n\n" + store.Marker("run-1:y")})
 
 	got, err := open(t, fake).Comments(t.Context(), first)
 	require.NoError(t, err)
 
-	texts := make([]string, len(got))
+	texts, engine := make([]string, len(got)), make([]bool, len(got))
 	for index, one := range got {
-		texts[index] = one.Text
+		texts[index], engine[index] = one.Text, one.Engine
 	}
 
 	assert.Equal(t, []string{"first", "second a", "second b", "third", "fourth"}, texts, "oldest first, ties by id, no marker line")
+	assert.Equal(t, []bool{false, false, false, false, true}, engine, "the marker of another member makes no comment of the engine")
 	assert.Equal(t, model.AssociationMember, got[0].Association, "written by another member")
 	assert.Equal(t, model.AssociationOwner, got[1].Association, "written by the account of the token")
 

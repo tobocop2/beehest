@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"strings"
+
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 // Status is the state that a workflow sets on an item. In progress is not a status: it is the claim.
@@ -67,6 +69,15 @@ func Visible(text string) string {
 	}
 
 	return strings.TrimRight(strings.Join(kept, "\n"), "\n")
+}
+
+// CommentOf returns the comment that a tracker holds as raw, written by an account that stands to the repository as by.
+// The writers put the marker at the end, so the comment is of the engine when its last line is a marker line. Any account can type that line, so a comment that counts as foreign is never of the engine.
+func CommentOf(raw string, by model.Association) model.ItemComment {
+	end := strings.TrimSpace(raw)
+	last := strings.TrimSpace(end[strings.LastIndex(end, "\n")+1:])
+
+	return model.ItemComment{Text: Visible(raw), Association: by, Engine: !by.Foreign() && strings.HasPrefix(last, KeyPrefix)}
 }
 
 // HasMarker reports whether a line of text is exactly the marker of key.

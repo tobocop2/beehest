@@ -66,6 +66,9 @@ DRAFT_EDIT_FAILED = "The last edit of the title and the text of the pull request
 CHANGED_LINES = 6
 CHANGED_LINE_LIMIT = 160
 
+# The most characters of the comments of the owner that the data file of a lane step holds.
+COMMENT_LIMIT = 20000
+
 # The five headings of the follow-up issue of a pull request that merged under an open review. Each finding of the review has the field `class`, the text of one heading after "## ". The body of the issue holds the count under each heading.
 FOLLOWUP_HEADINGS = ["## fix not proven", "## claimed clause not pinned", "## dead code", "## wrong output", "## unpinned sibling"]
 
@@ -1914,6 +1917,38 @@ def claim_audit(item, round_settings, comments):
         data = {"comments": numbered},
     ).hold
 
+def comment_data(comments):
+    """The comments of the item as keys of the data of the plan, the implementer, each fix and each review. `comments` are the rows of item_read.
+    A comment of the owner is a part of the item. The text of any other account never goes into the data, also when the run may hold it: `comments_withheld` counts those comments.
+    A comment that the engine wrote is left out, because it can hold the words of an agent. An answer to the domain question is left out, because it has its own key.
+    The text is at most COMMENT_LIMIT characters, and the newest comments stay. `comments_cut` holds the numbers of the comments that are not whole.
+    A row with no `engine` comes from a read of an older build. Nobody can tell who wrote its words, so the data gets no key and the run goes on as it began."""
+    if len([c for c in comments if "engine" not in c]) > 0:
+        return {}
+
+    given, cut, room = [], [], COMMENT_LIMIT
+    for number, comment in reversed(list(enumerate(comments, 1))):
+        text = comment["text"].strip()
+        if comment["foreign"] or comment["engine"] or text in DOMAIN_OPTIONS:
+            continue
+
+        letters = list(text.codepoints())
+        if len(letters) > room:
+            cut.append(number)
+            text = "".join(letters[:room]) if len(given) == 0 else ""
+        room = max(room - len(letters), 0)
+        if text != "":
+            given.append({"number": number, "text": text})
+
+    return {"comments": list(reversed(given)), "comments_withheld": len([c for c in comments if c["foreign"]]), "comments_cut": list(reversed(cut))}
+
+def comments_read(data, comments):
+    """The sentence of the approval comment that says which comments the change answers. It holds a count and no text of a comment. It is empty when the data has no comments."""
+    if "comments" not in data:
+        return ""
+
+    return "The run read the comments of the item once, before the change: %d. A later comment is not part of this change.\n\n" % len(comments)
+
 def domain_audit(item, round_settings):
     """Returns the one domain that the item asks a feature for, in the words of the agent, or an empty text. The agent reads the title and the body and holds no forge tool."""
     # Every item gets this step, so a project that names a runner for its lane steps must not need one more setting: with no runner of queue_audit, the step runs as the plan step does.
@@ -2602,7 +2637,7 @@ def handed_route(item, project, round_settings, handed):
 
     people = hold_people(item, round_settings)
     share = round_settings["handoff_percent"]
-    lane_data = {"handoff_percent": share, "base_reds": round_settings["base_reds"], "base": base}
+    lane_data = dict(comment_data(origin.comments), handoff_percent = share, base_reds = round_settings["base_reds"], base = base)
 
     # The owner answered the question of the domain audit in a run of the other stream. The reviews and the fixes read the answer, as they do there. This route asks nothing, so an answer that does not stand reaches no agent.
     ruling = earlier_ruling(item)
@@ -2623,7 +2658,7 @@ def handed_route(item, project, round_settings, handed):
         words = None,
         closes = handed["closes"],
         regressions = handed["regressions"],
-        basis = "The stream %s built the change." % handed["stream"],
+        basis = comments_read(lane_data, origin.comments) + "The stream %s built the change." % handed["stream"],
         implement = struct(uncaused = "[]"),
         starting = struct(session = "", head_sha = handed["head"], report = "", rewrote = False, violations = "", handed = True),
     ))
@@ -2731,6 +2766,11 @@ def _lane(item, project, round_settings):
     # The plan, the implementer, each fix and each review hand off at vars.round.handoff_percent of the window. Their prompts read it from the data file.
     share = round_settings["handoff_percent"]
     ruled["handoff_percent"] = share
+
+    # The comments of the owner are a part of the item, so the same steps read them there. A run that has no read of the origin has no comments.
+    comments = origin.comments if origin != None else []
+    if origin != None:
+        ruled.update(comment_data(comments))
 
     plan = agent(
         name = "plan",
@@ -2877,7 +2917,7 @@ def _lane(item, project, round_settings):
         words = words,
         closes = closes_of(project, base, item.id, stacked),
         regressions = plan.regressions,
-        basis = "The plan:\n\n" + plan.text,
+        basis = comments_read(ruled, comments) + "The plan:\n\n" + plan.text,
         implement = implement,
         starting = struct(session = sweep_step.session, head_sha = sweep_step.head_sha, report = sweep_step.report, rewrote = sweep_step.rewrote, uncommitted = sweep_step.uncommitted, violations = "\n".join([text for text in held_violations + [implement.violations, sweep_step.violations] if text])),
     ))
