@@ -9,6 +9,9 @@ chmod 755 fake/gremlins
 chmod 755 fake/timeout
 chmod 755 bare/git
 chmod 755 bare/dirname
+chmod 755 failgit/git
+chmod 755 failawk/awk
+chmod 755 failsort/sort
 env SAVED_PATH=$PATH
 env PATH=$WORK/fake:$PATH
 
@@ -265,7 +268,54 @@ exec /bin/sh repo/scripts/mutation-pr.sh main
 stdout '^mutation-pr: applied=2 killed=2 lived=0 timed_out=0$'
 ! stdout 'no candidate'
 
-# dash 0.5.13 to 0.5.13.5 adds a byte to the name "ü" in x=$y and x=$(command). The script keeps a name out of such a place.
+# The script reads the changed names once, so a later git that fails changes nothing. A read that fails stops the run.
+env GREMLINS_REPORT=likegremlins
+env 'GREMLINS_MUTANTS=e.go:3 fü.go:3'
+env PATH=$WORK/failgit:$PATH
+env FAIL_COUNT=$WORK/failcount
+cp zero.txt failcount
+env FAIL_FROM=3
+exec /bin/sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: applied=2 killed=2 lived=0 timed_out=0$'
+cp zero.txt failcount
+env FAIL_FROM=2
+! exec /bin/sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: git diff against main failed$'
+! stdout 'no candidate'
+env PATH=$WORK/fake:$SAVED_PATH
+# So does a list of folders that cannot be built.
+env PATH=$WORK/failawk:$PATH
+! exec /bin/sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: the list of changed folders cannot be built$'
+! stdout 'no candidate'
+env PATH=$WORK/failsort:$WORK/fake:$SAVED_PATH
+! exec /bin/sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: the list of changed folders cannot be built$'
+! stdout 'no candidate'
+env PATH=$WORK/fake:$SAVED_PATH
+
+# With CDPATH set, the script still judges its own repository.
+mkdir other/repo/scripts
+env CDPATH=$WORK/other
+exec /bin/sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: applied=2 killed=2 lived=0 timed_out=0$'
+env CDPATH=
+
+# git quotes a name with a quote even with core.quotePath=false. The run stops and names the file.
+exec git -C repo checkout -q -b quoted main
+mkdir repo/q
+cp cand.go repo/q/ok.go
+cp cand.go 'repo/q/a"b.go'
+exec git -C repo add q
+exec git -C repo -c user.name=e2e -c user.email=e2e@example.com commit -q -m quoted
+! exec /bin/sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: git quotes a changed name, so its folder cannot be found: "q/a\\"b\.go"\. Rename the file\.$'
+! stdout 'no candidate'
+! stdout '^mutation-pr: applied='
+exec git -C repo checkout -q folder
+
+# The dash of some Arch Linux packages adds a byte to the name "ü" in x=$y and x=$(command). The script keeps a name out of
+# such a place.
 # Here the folder of the repository, the base ref, the changed folder, a changed file and an untracked file hold "ü".
 [!dashfault] exec echo 'no dash on this machine changes the name: the lines for such a dash do not run'
 [dashfault] exec git -C repo branch basü main
@@ -446,7 +496,7 @@ if [ "$GREMLINS_REPORT" = owndiff ]; then
 	exit 0
 fi
 if [ "$GREMLINS_REPORT" = likegremlins ]; then
-	# export "x=$y" keeps a non-ASCII name as it is in each shell. dash 0.5.13 changes it in x=$y.
+	# export "x=$y" keeps a non-ASCII name as it is in each shell. The dash of some Arch Linux packages changes it in x=$y.
 	export "changed=$(git -c core.quotePath=false diff --relative --merge-base "$3" | awk '
 		/^diff --git / { hunk = 0; next }
 		!hunk && /^[+][+][+] b\// { file = substr($0, 7); sub(/\t$/, "", file); next }
@@ -469,6 +519,26 @@ if [ "$GREMLINS_REPORT" = likegremlins ]; then
 	exit 0
 fi
 cp "$GREMLINS_REPORT" "$5"
+-- zero.txt --
+0
+-- failgit/git --
+#!/bin/sh
+# A git that fails each read of the changed names from the call number FAIL_FROM on.
+for arg in "$@"; do
+	[ "$arg" = --name-only ] || continue
+	n=$(($(cat "$FAIL_COUNT") + 1))
+	echo "$n" >"$FAIL_COUNT"
+	[ "$n" -lt "$FAIL_FROM" ] || exit 128
+done
+PATH=$SAVED_PATH
+export PATH
+exec git "$@"
+-- failawk/awk --
+#!/bin/sh
+exit 1
+-- failsort/sort --
+#!/bin/sh
+exit 1
 -- fake/timeout --
 #!/bin/sh
 shift 3

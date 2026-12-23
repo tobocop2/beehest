@@ -38,15 +38,18 @@
 # line ("not applicable", "no candidate" or the counts line). N is the number of lived mutants, and P is the number of
 # marker lines. A run that stops before its result line is a tool error and prints no end marker.
 # A diff with no Go source change prints "not applicable" and exits 0. A git diff that fails is an error.
+# So is a list of changed folders that cannot be built, and a changed name that git quotes: a name with a quote, a
+# backslash, a tab or a newline.
 # A diff whose changed non-test lines hold no operator that gremlins mutates prints "no candidate: <reason>" and
 # exits 0, with no counts line. The script reads that from a report whose mutants are all skipped, and only after it
 # proves that the report matches the diff: each file of the report exists, and the mutants that the report does not
 # skip are exactly the mutants on the changed lines of the diff that gremlins runs. An empty report,
 # or one that does not match, fails.
 #
-# dash 0.5.13 to 0.5.13.5 adds bytes to a value with non-ASCII bytes in each expansion that is not an argument of a command:
-# x=$y, x=$(command) and a redirect target. So a name or a ref reaches a variable only with "read", with a trim such as
-# x=${y#z}, or as the argument export "x=$y", and the lists of names go through pipes and files.
+# The dash of the Arch Linux packages 0.5.13.4-1 and 0.5.13.5-1 adds bytes to a value with non-ASCII bytes in x=$y and
+# x=$(command), in the C locale. So a changed name or a ref reaches a variable only with "read", with a trim such as
+# x=${y#z}, or as the argument export "x=$y", and the lists of names go through pipes and files. The paths of the temporary
+# files are assignments: with such a dash, a TMPDIR with non-ASCII characters stops the script.
 set -eu
 
 if [ $# -ne 1 ] || [ -z "$1" ]; then
@@ -67,6 +70,8 @@ esac
 # The end marker of a run with no lived mutant. A reader of the job log takes a log with no end marker as cut.
 none_lived='mutation-pr: end count=0 printed=0'
 
+# With CDPATH set, cd looks for a relative folder in other places first.
+unset CDPATH
 cd "$(dirname "$0")/.."
 
 git rev-parse --verify --quiet "$base^{commit}" >/dev/null || { echo "mutation-pr: $base is not a commit or branch"; exit 1; }
@@ -74,11 +79,6 @@ git merge-base "$base" HEAD >/dev/null 2>&1 || { echo "mutation-pr: no merge bas
 
 # An empty diff makes gremlins treat every line as changed and mutate the whole tree. Stop before that.
 # The checks up to "not applicable" need git only, so a change with no Go source change needs no other tool.
-# core.quotePath=false keeps a name with non-ASCII characters as it is. Without it git quotes the name, and its folder is
-# then no folder of the tree.
-changed_names() {
-	git -c core.quotePath=false diff --merge-base "$base" --name-only -- '*.go' ':!*_test.go'
-}
 differs=0
 git diff --merge-base "$base" --exit-code --name-only -- '*.go' ':!*_test.go' >/dev/null || differs=$?
 [ "$differs" -le 1 ] || { echo "mutation-pr: git diff against $base failed"; exit 1; }
@@ -88,11 +88,26 @@ if [ "$differs" -eq 0 ]; then
 	exit 0
 fi
 
+report=$(mktemp "${TMPDIR:-/tmp}/mutation-pr.XXXXXX")
+exitdir=$(mktemp -d "${TMPDIR:-/tmp}/mutation-pr-work.XXXXXX")
+trap 'rm -f "$report"; rm -rf "$exitdir"' EXIT INT TERM
+
+# The names of the changed files, read once: each later step reads this file. core.quotePath=false keeps a name with
+# non-ASCII characters as it is. git still quotes some names, and the folder of a quoted name is no folder of the tree.
+git -c core.quotePath=false diff --merge-base "$base" --name-only -- '*.go' ':!*_test.go' >"$exitdir/gofiles" || { echo "mutation-pr: git diff against $base failed"; exit 1; }
+quoted=0
+grep '^"' "$exitdir/gofiles" >"$exitdir/quoted" || quoted=$?
+[ "$quoted" -le 1 ] || { echo "mutation-pr: the list of changed names cannot be read"; exit 1; }
+if [ "$quoted" -eq 0 ]; then
+	printf '%s\n' "mutation-pr: git quotes a changed name, so its folder cannot be found: $(paste -sd ' ' "$exitdir/quoted"). Rename the file."
+	exit 1
+fi
+
 # A run that mutates internal/flow takes about 2500 s with 4 workers (21 mutants, 2478 s measured), so its default
 # limit is 3600. Every other run keeps 1200.
 if [ -z "$limit" ]; then
 	limit=1200
-	if changed_names | grep -q '^internal/flow/'; then
+	if grep -q '^internal/flow/' "$exitdir/gofiles"; then
 		limit=3600
 	fi
 fi
@@ -102,13 +117,10 @@ fi
 [ -z "$(git rev-parse --show-prefix)" ] || { echo "mutation-pr: $PWD is not the top folder of its git repository"; exit 1; }
 [ -f go.mod ] || { echo "mutation-pr: $PWD has no go.mod, so it is not the module root"; exit 1; }
 
-report=$(mktemp "${TMPDIR:-/tmp}/mutation-pr.XXXXXX")
-exitdir=$(mktemp -d "${TMPDIR:-/tmp}/mutation-pr-work.XXXXXX")
-trap 'rm -f "$report"; rm -rf "$exitdir"' EXIT INT TERM
-
 # The folders of the starts: the folder of each changed file, with each folder below another changed folder dropped, and
 # only ".", when a changed file is in the module root. A folder that the diff deleted is dropped.
-changed_names | awk '
+unbuilt='mutation-pr: the list of changed folders cannot be built'
+awk '
 	{ d = "."; if (match($0, /\/[^\/]*$/) > 0) d = substr($0, 1, RSTART - 1); set[d] = 1 }
 	END {
 		if ("." in set) { print "."; exit }
@@ -117,11 +129,13 @@ changed_names | awk '
 			for (e in set) if (e != d && index(d, e "/") == 1) keep = 0
 			if (keep) print d
 		}
-	}' | sort | while IFS= read -r folder; do
+	}' "$exitdir/gofiles" >"$exitdir/alldirs" || { echo "$unbuilt"; exit 1; }
+sort "$exitdir/alldirs" >"$exitdir/dirs" || { echo "$unbuilt"; exit 1; }
+while IFS= read -r folder; do
 	if [ -d "$folder" ]; then printf '%s\n' "$folder"; fi
-done >"$exitdir/folders"
+done <"$exitdir/dirs" >"$exitdir/folders"
 if [ ! -s "$exitdir/folders" ]; then
-	echo "mutation-pr: no candidate: the folder of each changed file is gone: $(changed_names | paste -sd ' ' -)"
+	echo "mutation-pr: no candidate: the folder of each changed file is gone: $(paste -sd ' ' "$exitdir/gofiles")"
 	echo "$none_lived"
 	exit 0
 fi
@@ -307,7 +321,7 @@ applied=$((killed + lived + timed))
 # "No candidate" is the only result line of its run. A reader of the job log takes a counts line with applied=0 as a
 # failed run, so this path prints no counts line.
 if [ "$total" -gt 0 ] && [ "$candidates" -eq 0 ]; then
-	echo "mutation-pr: no candidate: no changed line of $(changed_names | paste -sd ' ' -) holds an operator that gremlins mutates; the report marks all $total mutant(s) of the changed folders skipped"
+	echo "mutation-pr: no candidate: no changed line of $(paste -sd ' ' "$exitdir/gofiles") holds an operator that gremlins mutates; the report marks all $total mutant(s) of the changed folders skipped"
 	echo "$none_lived"
 	exit 0
 fi
