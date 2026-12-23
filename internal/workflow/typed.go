@@ -2,17 +2,20 @@ package workflow
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
 
 	"go.starlark.net/starlark"
 
 	"github.com/tobocop2/beehest/internal/schema"
 )
 
-// outputsKeyword is the keyword of agent that declares the outputs of the call. schemaKeyword is the keyword of wait that holds the schema of the answer.
+// outputsKeyword is the keyword of agent that declares the outputs of the call, and soleOutputKeyword the one that names the output that may stand alone. schemaKeyword is the keyword of wait that holds the schema of the answer.
 const (
-	outputsKeyword = "outputs"
-	schemaKeyword  = "schema"
+	outputsKeyword    = "outputs"
+	soleOutputKeyword = "sole_output"
+	schemaKeyword     = "schema"
 )
 
 // Output is one declared output of an agent call. Schema is nil for a name of the list form, whose value is text.
@@ -39,6 +42,23 @@ func Outputs(v starlark.Value) ([]Output, error) {
 	}
 
 	return declared, nil
+}
+
+// SoleOutput refuses a sole_output that the call does not declare in outputs as a name of the list form. An empty name is no sole output.
+func SoleOutput(name string, declared []Output) error {
+	if name == "" {
+		return nil
+	}
+
+	if slices.ContainsFunc(declared, func(output Output) bool { return output.Schema != nil }) {
+		return errors.New("sole_output needs outputs as a list of names, because an output with a schema has no empty value. Write outputs as a list, or remove sole_output")
+	}
+
+	if !slices.Contains(declared, Output{Name: name}) {
+		return fmt.Errorf("sole_output names %q, which is not in outputs. Add it to outputs, or remove sole_output", name)
+	}
+
+	return nil
 }
 
 // typedOutputs reads a dict of outputs. A name must be text, and its value a JSON Schema that compiles.

@@ -51,9 +51,9 @@ no background commands left
 - Use the term `end to end` only with a line that names the real server and a line that names the real model.
 
 Write the output `uncaused` as before. Write the outputs `resolved` and `wontfix` as before if your task has them.
-Write the output `hold` as an empty text. Write a new note in the same form only when the answer leaves a question that you cannot decide: the run asks again, at most three times.
+Write the output `hold` as an empty text. Write a new note in the same form only when the answer leaves a question that you cannot decide: the run asks again, at most three times. The output file needs only `hold` when you write a new note.
 {{ if .draft_text }}Write the outputs `pr_title` and `pr_text` again: the title and the text of the pull request at your new head. If the answer took a part out of the work, say in the text what the change leaves out. Write no closing keyword such as `Closes #1`: the run adds the closing line.
 {{ end }}
-Write the outputs to {{ .output_file }} as JSON, as text values, for example `{"report":"# Report\n...","uncaused":"[]","hold":""}`.
+Write the outputs to {{ .output_file }} as JSON, as text values, for example `{"report":"# Report\n...","uncaused":"[]","hold":""{{ if .draft_text }},"pr_title":"...","pr_text":"..."{{ end }}}`. Add `resolved` and `wontfix` to it if your task has them.
 
 Send no separate message with the report: the end-of-turn text goes to the orchestrator already.

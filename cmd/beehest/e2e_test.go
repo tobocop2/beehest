@@ -279,7 +279,12 @@ func (e2eFiles) Review(context.Context, string, string, int, flow.ReviewRequest)
 	return 0, nil
 }
 
-func (e2eFiles) Open(context.Context, string, string, flow.OpenRequest) (flow.OpenResult, error) {
+// Open writes the title and the text of the draft to opened.log.
+func (f e2eFiles) Open(_ context.Context, _, _ string, request flow.OpenRequest) (flow.OpenResult, error) {
+	if err := os.WriteFile(filepath.Join(f.dir, "opened.log"), []byte(request.Title+"\n"+request.Body+"\n"), e2eFileMode); err != nil {
+		return flow.OpenResult{}, err
+	}
+
 	// The real forge opens a pull request with a number of 1 or more, and the workflow passes it as own_draft. Standing reads the same pull request.
 	return flow.OpenResult{Number: 1, Created: true}, nil
 }
@@ -634,6 +639,13 @@ fi
 # A fix also answers the two outputs of the review ledger: it resolved no id and declares no finding wontfix.
 if [ "$step" = implement ]; then
   printf '{"report":"# Report\\n","uncaused":"[]","hold":"","pr_title":"The change","pr_text":"It does the change."}\n' > "$(field write)"
+fi
+# When the file only-hold.json exists, the implement step writes that file as its whole output file. The step that the answer resumes writes every output, with a title of its own.
+if [ "$step" = implement ] && [ -e only-hold.json ]; then
+  cat only-hold.json > "$(field write)"
+fi
+if [ "$step" = answer ]; then
+  printf '{"report":"# Report\\n","uncaused":"[]","hold":"","pr_title":"The change after the answer","pr_text":"It does what the owner chose."}\n' > "$(field write)"
 fi
 if [ "$step" = fix ]; then
   printf '{"report":"# Report\\n","uncaused":"[]","hold":"","resolved":"[]","wontfix":"[]","pr_title":"The change","pr_text":"It does the change."}\n' > "$(field write)"
