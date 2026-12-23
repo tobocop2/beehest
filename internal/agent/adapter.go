@@ -25,8 +25,11 @@ type Profile struct {
 	ConfigVars    []string
 	// ConfigHome is the folder under the home folder where the CLI keeps its config when the runner sets no config folder. Empty means the CLI has none.
 	ConfigHome string
-	TokenVar   string
-	ModelFlag  string
+	// LoginDir is the folder below the config folder that holds the login, for a CLI whose config folder holds other files of the owner too. Empty means the whole config folder.
+	// A sandboxed step denies that folder as a credential path.
+	LoginDir  string
+	TokenVar  string
+	ModelFlag string
 	// Resume returns the arguments that resume the session with the given id. A nil Resume means the CLI has no such option.
 	// ResumeLast is true when those arguments open a subcommand, so the runner puts them after every other argument.
 	Resume     func(id string) []string

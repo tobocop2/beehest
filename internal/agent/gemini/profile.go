@@ -30,6 +30,7 @@ func (*Adapter) Profile() agent.Profile {
 		NoEditArgs: []string{"--approval-mode", "plan"},
 		ConfigVars: []string{"GEMINI_CLI_HOME"},
 		ConfigHome: ".",
+		LoginDir:   settingsFolder,
 		ModelFlag:  "--model",
 		Resume:     func(id string) []string { return []string{"--resume", id} },
 		Sandbox:    true,
