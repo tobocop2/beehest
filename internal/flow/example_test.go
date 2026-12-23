@@ -617,7 +617,9 @@ func capModels(candidates int) []string {
 func TestExample_SixCandidatesAreTheCapAndTheSixthFullReviewIsTheLast(t *testing.T) {
 	t.Parallel()
 
-	rig, file := exampleRig(t, func(int) string { return "changes" })
+	base, file := exampleRig(t, func(int) string { return "changes" })
+	// The implement prompt and the fix prompt hold the marker, so each candidate has a commit of its own.
+	rig := newCommittingRig(t, base, implementMarker)
 	engine := rig.h.engine(t)
 	done := pipelineInBackground(engine, file)
 
@@ -628,7 +630,7 @@ func TestExample_SixCandidatesAreTheCapAndTheSixthFullReviewIsTheLast(t *testing
 
 	// plan, implement, the six candidates, and the settle agent.
 	assert.Equal(t, slices.Concat([]string{"opus", "sonnet"}, capModels(6), []string{"sonnet"}), rig.models())
-	assert.Equal(t, 6, rig.h.gate.calls, "one gate for each candidate")
+	assert.Equal(t, 6, rig.h.gate.calls, "one gate for each candidate, because each one has a new head")
 }
 
 func TestExample_AGateThatCannotRunEndsTheRunBeforeTheFullReviewOrAnyFix(t *testing.T) {

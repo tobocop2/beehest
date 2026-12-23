@@ -357,7 +357,8 @@ type CommandRequest struct {
 	Sandbox *model.Sandbox
 	// EmptyFolder is true for a request that runs in a new empty folder, whatever worktree the item has. The folder is removed when the program ends.
 	EmptyFolder bool
-	// At is the head of a fetched pull request that a gate or a command call names. The program or the gate runs in a checkout at that commit. It is empty for the item folder.
+	// At is the commit that a gate or a command call names: the head of a fetched pull request, or for a command also the head of a gate of the run.
+	// The program or the gate runs in a checkout at that commit, and a command on a host runs in a clone there. It is empty for the item folder.
 	At string
 }
 

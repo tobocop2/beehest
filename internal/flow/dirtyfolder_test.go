@@ -26,8 +26,8 @@ import (
 // strayFile is the file that an agent or a person leaves in the item folder with no commit.
 const strayFile = "stray"
 
-// folderGate is a gate over a real git folder. It refuses a folder with changes that are not committed, when it starts and when it runs, as the real gate does.
-type folderGate struct {
+// dirtyGate is a gate over a real git folder. It refuses a folder with changes that are not committed, when it starts and when it runs, as the real gate does.
+type dirtyGate struct {
 	dir    string
 	failed bool
 	// afterFirstRead, when set, runs once, after the first read of the folder.
@@ -39,11 +39,11 @@ type folderGate struct {
 	submits, runs atomic.Int32
 }
 
-func (*folderGate) Key(context.Context, string, string, string, string, string) (GateKey, error) {
+func (*dirtyGate) Key(context.Context, string, string, string, string, string) (GateKey, error) {
 	return GateKey{}, nil
 }
 
-func (g *folderGate) State(ctx context.Context, _, _ string) (string, gatepkg.State, error) {
+func (g *dirtyGate) State(ctx context.Context, _, _ string) (string, gatepkg.State, error) {
 	state, err := g.read(ctx)
 
 	if g.afterFirstRead != nil {
@@ -53,7 +53,7 @@ func (g *folderGate) State(ctx context.Context, _, _ string) (string, gatepkg.St
 	return g.dir, state, err
 }
 
-func (g *folderGate) read(ctx context.Context) (gatepkg.State, error) {
+func (g *dirtyGate) read(ctx context.Context) (gatepkg.State, error) {
 	changes, err := proc.GroupCommand(ctx, "git", []string{"status", "--porcelain"}, g.dir).Output()
 	if err != nil {
 		return gatepkg.State{}, err
@@ -64,7 +64,7 @@ func (g *folderGate) read(ctx context.Context) (gatepkg.State, error) {
 	return gatepkg.State{Head: strings.TrimSpace(string(head)), Tree: "tree", Clean: len(changes) == 0, Changes: strings.TrimSpace(string(changes))}, err
 }
 
-func (g *folderGate) clean(ctx context.Context) (gatepkg.State, error) {
+func (g *dirtyGate) clean(ctx context.Context) (gatepkg.State, error) {
 	state, err := g.read(ctx)
 	if err != nil {
 		return state, err
@@ -73,7 +73,7 @@ func (g *folderGate) clean(ctx context.Context) (gatepkg.State, error) {
 	return state, gatepkg.RequireClean(g.dir, state)
 }
 
-func (g *folderGate) Submit(ctx context.Context, _, _, _, _, _, _ string, _ model.Slot) (GateJob, error) {
+func (g *dirtyGate) Submit(ctx context.Context, _, _, _, _, _, _ string, _ model.Slot) (GateJob, error) {
 	state, err := g.clean(ctx)
 	if err != nil {
 		return GateJob{}, err
@@ -82,7 +82,7 @@ func (g *folderGate) Submit(ctx context.Context, _, _, _, _, _, _ string, _ mode
 	return GateJob{ID: fmt.Sprintf("job-%d", g.submits.Add(1)), Head: state.Head}, nil
 }
 
-func (g *folderGate) Run(ctx context.Context, _, _, _ string, _ GateJob) (GateResult, error) {
+func (g *dirtyGate) Run(ctx context.Context, _, _, _ string, _ GateJob) (GateResult, error) {
 	state, err := g.clean(ctx)
 	if err != nil {
 		return GateResult{}, err
@@ -104,15 +104,15 @@ func (g *folderGate) Run(ctx context.Context, _, _, _ string, _ GateJob) (GateRe
 	return GateResult{Passed: settled.Passed, Report: settled.Report, Head: state.Head, Tree: state.Tree, Steps: commandStep(!g.failed)}, err
 }
 
-// leave puts the stray file in dir. It runs in the goroutines of the engine, so a failure is an assertion that does not stop the test.
-func leave(t *testing.T, dir string) {
+// leaveStray puts the stray file in dir. It runs in the goroutines of the engine, so a failure is an assertion that does not stop the test.
+func leaveStray(t *testing.T, dir string) {
 	t.Helper()
 
 	assert.NoError(t, os.WriteFile(filepath.Join(dir, strayFile), []byte("built\n"), 0o600))
 }
 
-// tidy removes the stray file from dir, as a person or an agent does.
-func tidy(t *testing.T, dir string) {
+// tidyStray removes the stray file from dir, as a person or an agent does.
+func tidyStray(t *testing.T, dir string) {
 	t.Helper()
 
 	assert.NoError(t, os.Remove(filepath.Join(dir, strayFile)))
@@ -134,7 +134,7 @@ type folderPlay struct {
 // folderLoop is a review loop that ran over a real folder: the engine and the gate, the prompts of the fix and the review agents, and the heads that the reviews read.
 type folderLoop struct {
 	engine  *Engine
-	gate    *folderGate
+	gate    *dirtyGate
 	fixes   []string
 	reviews []string
 	heads   []string
@@ -145,13 +145,15 @@ type folderValue struct {
 	Approved    bool   `json:"approved"`
 	Exhausted   bool   `json:"exhausted"`
 	Uncommitted string `json:"uncommitted"`
+	// Gated is true when the loop ends with the result of a gate.
+	Gated bool `json:"gated"`
 }
 
 // playFolder runs the review loop of the library with two rounds over the folder of the rig.
 func playFolder(t *testing.T, rig *agentRig, play folderPlay) (*folderLoop, ItemResult, error) {
 	t.Helper()
 
-	loop := &folderLoop{gate: &folderGate{dir: rig.dir, afterFirstRead: play.afterFirstRead}}
+	loop := &folderLoop{gate: &dirtyGate{dir: rig.dir, afterFirstRead: play.afterFirstRead}}
 	rig.h.facts = func(string) model.Project { return model.Project{Source: rig.dir} }
 	rig.h.commands.reply = gitReply(t, rig.dir)
 
@@ -179,7 +181,7 @@ func playFolder(t *testing.T, rig *agentRig, play folderPlay) (*folderLoop, Item
 
 	implementer := `struct(session = impl.session, head_sha = impl.head_sha, rewrote = impl.rewrote, uncommitted = getattr(impl, "uncommitted", ""), violations = "` + play.violations + `")`
 	file := writeFlow(t, strings.NewReplacer("%s", "", "(item, impl,", "(item, "+implementer+",",
-		`"head": loop.head`, `"uncommitted": getattr(loop, "uncommitted", "")`).Replace(refusalFlow))
+		`"head": loop.head`, `"uncommitted": getattr(loop, "uncommitted", ""), "gated": loop.gate != None`).Replace(refusalFlow))
 	for name, body := range map[string]string{"impl": "IMPL\n", "review": "REVIEW since={{ .since }}\nWrite to {{ .output_file }}\n", "fix": "FIX\n{{ .findings }}\n"} {
 		require.NoError(t, os.MkdirAll(filepath.Join(filepath.Dir(file), "prompts"), 0o750))
 		require.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(file), "prompts", name+".md"), []byte(body), 0o600))
@@ -209,7 +211,7 @@ func TestDirtyFolder_AFixThatLeavesAnUntrackedFileGetsItBackAndOneGateJudgesTheC
 
 	loop, result, err := playFolder(t, rig, folderPlay{changes: 1, fix: func(n int) {
 		if n > 1 {
-			tidy(t, rig.dir)
+			tidyStray(t, rig.dir)
 
 			return
 		}
@@ -217,7 +219,7 @@ func TestDirtyFolder_AFixThatLeavesAnUntrackedFileGetsItBackAndOneGateJudgesTheC
 		putUnder(t, rig.dir, "src/b.go", "x\n")
 		gitIn(t, rig.dir, "add", "src/b.go")
 		gitIn(t, rig.dir, "commit", "-q", "-m", "fix the name")
-		leave(t, rig.dir)
+		leaveStray(t, rig.dir)
 	}})
 
 	require.NoError(t, err)
@@ -239,9 +241,9 @@ func TestDirtyFolder_AnImplementerThatLeavesAnUntrackedFileGetsItBackBeforeAnyRe
 	rig := workRig(t, "src/a.go")
 
 	loop, result, err := playFolder(t, rig, folderPlay{
-		implement:  func() { leave(t, rig.dir) },
+		implement:  func() { leaveStray(t, rig.dir) },
 		violations: "changed a read-only path",
-		fix:        func(int) { tidy(t, rig.dir) },
+		fix:        func(int) { tidyStray(t, rig.dir) },
 	})
 
 	require.NoError(t, err)
@@ -280,9 +282,9 @@ func TestDirtyFolder_TheFirstReviewOfTheNextCandidateReadsTheDiffSinceTheLastRev
 			gitIn(t, rig.dir, "commit", "-q", "--allow-empty", "-m", "fix 1")
 		case 2:
 			gitIn(t, rig.dir, "commit", "-q", "--allow-empty", "-m", "fix 2")
-			leave(t, rig.dir)
+			leaveStray(t, rig.dir)
 		default:
-			tidy(t, rig.dir)
+			tidyStray(t, rig.dir)
 		}
 	}})
 
@@ -297,13 +299,103 @@ func TestDirtyFolder_AnAgentThatNeverCleansTheFolderEndsTheRoundsWithTheFileAndN
 
 	rig := workRig(t, "src/a.go")
 
-	loop, result, err := playFolder(t, rig, folderPlay{changes: 1, fix: func(int) { leave(t, rig.dir) }})
+	loop, result, err := playFolder(t, rig, folderPlay{changes: 1, fix: func(int) { leaveStray(t, rig.dir) }})
 
 	require.NoError(t, err)
 	assert.Equal(t, folderValue{Exhausted: true, Uncommitted: `"` + strayFile + `"`}, folderValueOf(t, result))
 	assert.Len(t, loop.fixes, 5, "the first review and five fixes are the six turns of two rounds")
 	assert.Len(t, loop.reviews, 1)
 	assert.Zero(t, loop.gate.submits.Load())
+}
+
+// The scoped reviews of the first candidate ask for changes, its gate passes, and its full review asks for changes too. Every fix after that leaves the file.
+func TestDirtyFolder_ALoopThatEndsWithTheFileKeepsTheResultOfItsLastGate(t *testing.T) {
+	t.Parallel()
+
+	rig := workRig(t, "src/a.go")
+
+	loop, result, err := playFolder(t, rig, folderPlay{changes: 4, fix: func(n int) {
+		if n > 2 {
+			leaveStray(t, rig.dir)
+		}
+	}})
+
+	require.NoError(t, err)
+	assert.Equal(t, folderValue{Exhausted: true, Uncommitted: `"` + strayFile + `"`, Gated: true}, folderValueOf(t, result))
+	assert.Len(t, loop.reviews, 4, "three scoped reviews and the full review of the first candidate")
+	assert.EqualValues(t, 1, loop.gate.runs.Load())
+}
+
+// The first candidate passes its gate, and its full review asks for changes. The fixes then leave a file and make no commit, until one removes the file.
+// The head and the folder are as the gate judged them, so its result stays.
+func TestDirtyFolder_AFileThatALaterFixOnlyRemovesNeedsNoSecondGate(t *testing.T) {
+	t.Parallel()
+
+	for name, leaves := range map[string]int{"the next fix removes the file": 1, "a fix of the next candidate removes the file": 3} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rig, file := folderRig(t)
+			inner, fixes := rig.h.agents.result, 0
+
+			rig.h.agents.result = func(request AgentRequest) agent.Result {
+				if strings.Contains(request.Prompt, fixMarker) {
+					fixes++
+
+					switch {
+					case fixes <= leaves:
+						leaveStray(t, rig.dir)
+					case fixes == leaves+1:
+						tidyStray(t, rig.dir)
+					}
+				}
+
+				return inner(request)
+			}
+
+			result, err := runPipeline(rig.h.engine(t), file)
+			require.NoError(t, err)
+			assert.True(t, childOf(t, result).Approved)
+
+			prompts := fixPrompts(rig.agentRig)
+			require.Len(t, prompts, leaves+1)
+			assert.Contains(t, prompts[leaves], "not an instruction:\n\""+strayFile+"\"\n", "the last fix gets the file")
+			assert.Equal(t, 1, gatesOfRig(rig.agentRig))
+		})
+	}
+}
+
+// The fix asks the owner, and the call that gets the answer leaves the file. The loop reads the files of that call.
+func TestDirtyFolder_AFileThatAnAnsweredFixLeavesGoesToTheNextFix(t *testing.T) {
+	t.Parallel()
+
+	rig, _, file := holdingRigAnswered(t, "fix", holdNote, changesThrough(1), designReviewLimit, "[]", false)
+	inner := rig.h.agents.result
+
+	var answers atomic.Int32
+
+	rig.h.agents.result = func(request AgentRequest) agent.Result {
+		// Each fix of the rig asks. Only the first answered call leaves the file.
+		switch {
+		case strings.Contains(request.Prompt, answerMarker):
+			if answers.Add(1) == 1 {
+				leaveStray(t, rig.dir)
+			}
+		case strings.Contains(request.Prompt, "not an instruction:"):
+			tidyStray(t, rig.dir)
+		}
+
+		return inner(request)
+	}
+
+	engine := rig.h.engine(t)
+
+	_, err := answerHoldsWhileRunning(t, rig.h, holdAnswer, func() (ItemResult, error) { return runPipeline(engine, file) })
+	require.NoError(t, err)
+
+	fixes := requestsWith(rig.agentRig, fixMarker)
+	require.Len(t, fixes, 2)
+	assert.Contains(t, fixes[1].Prompt, "not an instruction:\n\""+strayFile+"\"\n")
 }
 
 func TestDirtyFolder_TheExampleAsksTheOwnerWithTheFileThatNoFixCommitted(t *testing.T) {
@@ -315,7 +407,7 @@ func TestDirtyFolder_TheExampleAsksTheOwnerWithTheFileThatNoFixCommitted(t *test
 	plain := rig.h.agents.result
 	rig.h.agents.result = func(request AgentRequest) agent.Result {
 		if strings.Contains(request.Prompt, fixMarker) {
-			leave(t, rig.dir)
+			leaveStray(t, rig.dir)
 		}
 
 		return plain(request)
@@ -339,9 +431,9 @@ func TestDirtyFolder_TheExampleSendsAFileThatTheSweepLeftToAFixBeforeAnyReview(t
 	rig.h.agents.result = func(request AgentRequest) agent.Result {
 		switch {
 		case isSweep(request):
-			leave(t, rig.dir)
+			leaveStray(t, rig.dir)
 		case strings.Contains(request.Prompt, fixMarker):
-			tidy(t, rig.dir)
+			tidyStray(t, rig.dir)
 		}
 
 		return plain(request)
@@ -396,11 +488,11 @@ func TestDirtyFolder_ARunOfTheBuildBeforeTheFieldReplaysItsAgentsAndRunsTheRefus
 	t.Parallel()
 
 	rig := workRig(t, "src/a.go")
-	loop, _, err := playFolder(t, rig, folderPlay{changes: 1, fix: func(int) {}, afterFirstRead: func() { leave(t, rig.dir) }})
+	loop, _, err := playFolder(t, rig, folderPlay{changes: 1, fix: func(int) {}, afterFirstRead: func() { leaveStray(t, rig.dir) }})
 
 	require.ErrorIs(t, err, gatepkg.ErrTreeChanged)
 	require.Positive(t, stripUncommitted(t, rig.h))
-	tidy(t, rig.dir)
+	tidyStray(t, rig.dir)
 
 	result, err := resumeAndJoin(t, loop.engine, rig.h.client(t, testVersion))
 
@@ -476,9 +568,9 @@ func TestDirtyFolder_AGateOfADirtyFolderIsRefusedBeforeAnyQueueAndAResumeRunsItA
 			t.Parallel()
 
 			dir, _ := gitTree(t)
-			h, gated := newHarness(t), &folderGate{dir: dir}
+			h, gated := newHarness(t), &dirtyGate{dir: dir}
 			onBuildHost(h, host)
-			leave(t, dir)
+			leaveStray(t, dir)
 
 			engine := launchHostEngine(t, h, gated)
 			_, refusal := engine.RunFile(testItem, testProject, verdictFlow(t, ""), modeOff())
@@ -486,7 +578,7 @@ func TestDirtyFolder_AGateOfADirtyFolderIsRefusedBeforeAnyQueueAndAResumeRunsItA
 
 			queued := gateRows(t, engine)
 
-			tidy(t, dir)
+			tidyStray(t, dir)
 
 			_, err := resumeAndJoin(t, engine, h.client(t, testVersion))
 
@@ -521,12 +613,12 @@ func TestDirtyFolder_AResumeRunsAGateWhoseRecordedResultIsTheRefusalOfTheFolder(
 			t.Parallel()
 
 			dir, _ := gitTree(t)
-			h, gated := newHarness(t), &folderGate{dir: dir}
+			h, gated := newHarness(t), &dirtyGate{dir: dir}
 			onBuildHost(h, test.host)
 
 			var once sync.Once
 
-			leaveOnce := func() { once.Do(func() { leave(t, dir) }) }
+			leaveOnce := func() { once.Do(func() { leaveStray(t, dir) }) }
 			if test.ranFirst {
 				gated.whileItRuns = leaveOnce
 			} else {
@@ -553,7 +645,7 @@ func TestDirtyFolder_AResumeRunsAGateWhoseRecordedResultIsTheRefusalOfTheFolder(
 				require.Equal(t, dbos.WorkflowStatusSuccess, row.Status, "the store holds the refusal as a finished result")
 			}
 
-			tidy(t, dir)
+			tidyStray(t, dir)
 
 			_, err = resumeAndJoin(t, engine, h.client(t, testVersion))
 
@@ -599,7 +691,7 @@ func TestDirtyFolder_ARedGateThatChangesTheFolderRecordsItsRedResultOnce(t *test
 			t.Parallel()
 
 			dir, _ := gitTree(t)
-			h, gated := newHarness(t), &folderGate{dir: dir, failed: true}
+			h, gated := newHarness(t), &dirtyGate{dir: dir, failed: true}
 			onBuildHost(h, test.host)
 
 			var (
@@ -613,7 +705,7 @@ func TestDirtyFolder_ARedGateThatChangesTheFolderRecordsItsRedResultOnce(t *test
 				checks.Add(1)
 
 				if test.file != "" {
-					leave(t, dir)
+					leaveStray(t, dir)
 				}
 			}
 			h.commands.reply = redThenBroken(gated.whileItRuns, &broken)
@@ -648,7 +740,7 @@ func TestDirtyFolder_AResumeKeepsTheVerdictOfAGateThatRan(t *testing.T) {
 			t.Parallel()
 
 			dir, _ := gitTree(t)
-			h, gated := newHarness(t), &folderGate{dir: dir, failed: failed}
+			h, gated := newHarness(t), &dirtyGate{dir: dir, failed: failed}
 			onBuildHost(h, "box")
 
 			var broken atomic.Bool

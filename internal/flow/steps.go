@@ -60,6 +60,8 @@ type StepLine struct {
 	Fields step.Fields `json:"fields,omitempty"`
 	// read holds the class and the output of a command call in a slot class, until the registry reads the fields of the line.
 	read *classRead
+	// gateRun is the child workflow that runs the gate of the line. It is empty for a step with none, and before the gate is queued.
+	gateRun string
 	// Label is the label keyword of an agent step: a free text. It is empty for a step that is not an agent and for an agent call that sets none.
 	Label string `json:"label,omitempty"`
 	// Login is the runner that an agent step ran on: the pool pick, or the runner that the call named. An agent that an older version recorded has none.
@@ -277,7 +279,34 @@ func (c *Client) runView(id string, state RunState, open bool) ([]dbos.StepInfo,
 
 	lines, err := runLines(c.store(), id, records, state, open, time.Now())
 
-	return records, lines, err
+	return records, lines, errors.Join(err, c.markQueuedGate(lines))
+}
+
+// markQueuedGate gives the state queued to an open gate that waits for its turn: its run or its build job is still on a queue. Only the last line can be open.
+func (c *Client) markQueuedGate(lines []StepLine) error {
+	if len(lines) == 0 || !lines[len(lines)-1].openGate() || lines[len(lines)-1].gateRun == "" {
+		return nil
+	}
+
+	last := &lines[len(lines)-1]
+
+	runs, err := c.store().List(dbos.WithFilterWorkflowIDs(last.gateRun))
+	jobs, jobsErr := c.store().List(dbos.WithFilterName(hostJobName), dbos.WithFilterParentWorkflowID(last.gateRun))
+
+	if err = errors.Join(err, jobsErr); err != nil {
+		return fmt.Errorf("read the queue of the gate %s: %w", last.gateRun, err)
+	}
+
+	if slices.ContainsFunc(append(runs, jobs...), func(row dbos.WorkflowStatus) bool { return stateOf(row.Status) == runQueued }) {
+		last.State = string(runQueued)
+	}
+
+	return nil
+}
+
+// openGate reports whether the line is a gate of an open run that has no result yet.
+func (l *StepLine) openGate() bool {
+	return builtinOf(l.Name) == kindGate && l.Passed == nil && (l.State == stepRunning || l.State == string(runQueued))
 }
 
 // runLines makes the step lines of a run from its records and adds the cost of each failed agent run from its stream. Every total of a cost reads
@@ -411,12 +440,17 @@ func (l *StepLine) absorb(record dbos.StepInfo) {
 		l.LimitWait = nil
 	}
 
+	if record.StepName == exclusiveName {
+		l.gateRun = record.ChildWorkflowID
+	}
+
 	if record.Output != nil && !l.decode(record) {
 		l.OutputUnreadable = true
 	}
 }
 
 // decode takes the fields of the output of one record. A call of a child workflow decodes as the phase output of the child; any other record is picked by its name.
+// Only the record of the call itself, <builtin>[:label]#<n>, holds a result. A record that the engine writes inside the call, such as gate:tip, has no number and holds none.
 // It reports false for an output of a kind the view decodes that is not in the shape the engine wrote. A kind the view does not decode is not an error.
 func (l *StepLine) decode(record dbos.StepInfo) bool {
 	base, sub, split := strings.Cut(record.StepName, "/")
@@ -426,11 +460,13 @@ func (l *StepLine) decode(record dbos.StepInfo) bool {
 		return decodeThen(record.Output, l.fromPhase)
 	case split && builtinOf(base) == builtinAgent:
 		return l.decodeAgentSub(sub, record.Output)
-	case !split && builtinOf(base) == prClosingKind:
+	case split || !callName.MatchString(record.StepName):
+		return true
+	case builtinOf(base) == prClosingKind:
 		return decodeThen(record.Output, func(read recorded[closingRead]) { l.ScopeOff = !read.Outputs.Forge })
-	case !split && builtinOf(base) == kindGate:
+	case builtinOf(base) == kindGate:
 		return decodeThen(record.Output, func(gate recorded[GateResult]) { l.fromGate(gate.Outputs) })
-	case !split && builtinOf(base) == builtinCommand:
+	case builtinOf(base) == builtinCommand:
 		return decodeThen(record.Output, l.fromCommand)
 	}
 

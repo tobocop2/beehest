@@ -380,7 +380,7 @@ func runParam() Param {
 	return Param{Name: runWord, Kind: KindList, Required: true, Rule: wordsRule(runWord)}
 }
 
-// atKeyword is the keyword of agent, command and gate that names the head of a fetched pull request.
+// atKeyword is the keyword of agent, command and gate that names the head of a fetched pull request. For command it also names the head of a gate of the run.
 const atKeyword = "at"
 
 // runWord is the keyword that names the program of a call.

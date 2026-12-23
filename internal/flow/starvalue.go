@@ -30,6 +30,9 @@ type stepResult struct {
 	// Class is the slot class of a command call that names one. The step view finds the module that reads the fields of the line by it.
 	Class string `json:"class,omitempty"`
 
+	// At is the commit that the program of a command call ran at. It is empty for a call that names none.
+	At string `json:"at,omitempty"`
+
 	// ForeignHost is the cluster that a read which found the item foreign pinned the run to. The run builds only there and on other credential-free clusters.
 	ForeignHost string `json:"foreign_host,omitempty"`
 }

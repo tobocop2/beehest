@@ -128,7 +128,7 @@ class CommandResult:
 
 
 def command(run: list, host: str = None, stdin: str = None, env: dict = None, timeout: str = None, stop_on_rc: list = None, max_new_processes: int = None, slots: str = None, sandbox=None, at: str = None, name: str = None, retries: int = 0, backoff: str = None, failure: str = "raise") -> CommandResult:
-    """Run a program as a recorded step and return its stdout, stderr and rc.
+    """Run a program as a recorded step and return its stdout, stderr and rc. With host, the program gets files of the repository only with at.
 
     Args:
         run: the program and its arguments, as a list of text.
@@ -140,7 +140,7 @@ def command(run: list, host: str = None, stdin: str = None, env: dict = None, ti
         max_new_processes: the cap of the tasks that the program starts, from 1 to 100000.
         slots: the name of the slot class that limits the host jobs of one kind. It needs host.
         sandbox: the sandbox of the program, as sandbox(network = [...]) or None.
-        at: the head that a pr_fetch of this run returned. The program runs in a checkout of the pull request at that commit. Any other commit is refused, and so is a call with host. After a pr_fetch, a call needs at. An empty text runs the program in the item folder.
+        at: the head that a gate or a pr_fetch of this run returned. The program runs in a checkout at that commit, and with host in a clone on the build host. Any other commit is refused. After a pr_fetch, a call needs at. An empty text runs the program in the item folder.
         name: the suffix of the name of the step in the record.
         retries: the number of new tries after a failed try, from 0 to 10.
         backoff: the wait before the first retry, as a duration text. It needs retries.

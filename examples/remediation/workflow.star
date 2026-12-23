@@ -679,7 +679,7 @@ def _method_ci_wait(value):
 
 def _method_words(key, value):
     if type(value) != "list" or len(value) == 0 or [word for word in value if not _is_text(word)] != []:
-        _vars_refuse(key, "is %r. Write the command as a list of words that are not blank, for example [\"sh\", \"scripts/clean-lane.sh\"], or leave the key out." % (value,))
+        _vars_refuse(key, "is %r. Write the command as a list of words that are not blank, for example [\"sh\", \"/opt/clean-lane.sh\"], or leave the key out." % (value,))
 
 def _method_list(key, value):
     if type(value) != "list":
@@ -820,16 +820,16 @@ def mutation_lived(lines):
 
     return "The mutation command reported a lived mutant and exited with code 0. A lived mutant must give an exit code other than 0, so the log is not trusted. Read the lived mutants in the log, then add tests that kill them. If the command hides the exit code of the tool, fix the command."
 
-def check_mutation(words, base):
+def check_mutation(words, base, head):
     """Runs the mutation command of the project on the build host, in the slot class mutation, and returns the findings as text. An empty text means the head is clean.
-    `base` is vars.round.base: the last word of the command is origin/<base>.
+    `base` is vars.round.base: the last word of the command is origin/<base>. `head` is the commit that the gate tested, and the command runs in a checkout or a clone at that commit.
     The command prints one finding per line, such as finding: path/file.go:12: a mutant lived: ARITHMETIC_BASE, and exits with a code other than 0 when the run fails.
     A run that applied no mutant is a failed run: the command says so itself. A diff that holds nothing to mutate exits with 0, as "not applicable" or "no candidate".
     Exit code 0 with a text on stderr means that the log of the host job could not be read: the finding says so and does not blame the command.
     Exit code 0 is a pass only when the log is whole (see mutation_cut) and reports no lived mutant (see mutation_lived). A cut log, or a log with no result line, gives one finding that names the missing end marker. A whole log with a lived mutant gives one finding that names the contract. A run that exits with another code than 0 is refused whether its log is whole or cut: its lines are the findings.
     The output of a failed host job is the end of its log, so it holds the noise of the tool too. A failed run gives each line that starts with "finding: " as one finding, without the prefix.
     A failed run with no such line gives each non-blank line, the last 20 at most, as one finding. A failed run that printed no line gives one finding with its exit code."""
-    run = command(name = "mutation", run = words + ["origin/" + base], host = "build", slots = "mutation")
+    run = command(name = "mutation", run = words + ["origin/" + base], host = "build", at = head, slots = "mutation")
     lines = [line.strip() for line in run.stdout.split("\n") if line.strip() != ""]
     if run.rc == 0 and run.stderr.strip() != "":
         return "The mutation run failed. Each line is one finding:\n- The log of the mutation job could not be read, so its result is not known: " + run.stderr.strip() + ". The command may be correct. Run it again. If the log stays unreadable, check the build host."
@@ -1310,41 +1310,53 @@ def deferred_line(deferred):
     """The line that names a deferred item and its reason, in the run record and in the message of the round."""
     return "item %s is deferred: %s" % (deferred.item, deferred.reason)
 
-def survival_rows(found):
-    """The table rows of the merges in `found` (the merges of the result of merge_survival) that lost a line or a whole file. A merge that lost nothing has no row."""
-    rows = []
+def survival_rows(found, posted, numbers):
+    """The merges of `found` (the merges of the result of merge_survival) that have a row that `posted` lacks. A row is one file of a merge that lost lines or is gone.
+    Each one is a struct of `record`, its new rows as `posted` keeps them, and `line`, its row in the comment:
+    the short commit id, the pull request and two counts. `numbers` maps the approved head of a member to the number of its pull request: a merge of another commit shows none."""
+    merges = []
     for entry in found:
         subject = entry.subject.replace("|", "/")
         if len(subject) > SURVIVAL_SUBJECT:
             subject = subject[:SURVIVAL_SUBJECT] + "..."
 
-        for lost in entry.lost:
-            rows.append("| %s | %s | %s | %d lines gone |" % (entry.merge[:12], subject, lost.file, lost.count))
-        for file in entry.deleted:
-            rows.append("| %s | %s | %s | file gone |" % (entry.merge[:12], subject, file))
-    return rows
+        rows = [struct(text = "| %s | %s | %s | %d lines gone |" % (entry.merge[:12], subject, lost.file, lost.count), lines = lost.count, files = 0) for lost in entry.lost]
+        rows += [struct(text = "| %s | %s | %s | file gone |" % (entry.merge[:12], subject, file), lines = 0, files = 1) for file in entry.deleted]
+        new = [row for row in rows if row.text not in posted]
+        if len(new) == 0:
+            continue
 
-def report_survival(project, round_settings, n, pr, posted):
-    """Reads which lines of each merge of the round the tip of the round branch still has, and posts the rows that an earlier landing of the run did not post as one comment on the integration pull request `pr`.
-    `posted` is the list of the rows that the run posted already: the call adds each row that it posts, so the comment of a landing holds the new rows only. The range is the merges that the round branch has and the trunk lacks.
-    The comment shows SURVIVAL_ROWS rows at most and says how many more there are. The read is a signal and never fails the round: a failed git call or a failed post is a line in the run record."""
+        found_numbers = ["#%d" % numbers[parent] for parent in entry.parents[1:] if parent in numbers]
+        lines, files = 0, 0
+        for row in new:
+            lines, files = lines + row.lines, files + row.files
+
+        merges.append(struct(record = [row.text for row in new], line = "| %s | %s | %d | %d |" % (entry.merge[:12], (found_numbers + ["-"])[0], lines, files)))
+
+    return merges
+
+def report_survival(project, round_settings, n, pr, posted, approved):
+    """Reads which lines of each merge of the round the tip of the round branch still has, and posts the merges with a loss that an earlier landing of the run did not post as one comment on the integration pull request `pr`.
+    `posted` is the list of the rows that the run posted already, as `survival_rows` returns them: the call adds each new row, so the comment of a landing holds the new losses only. The range is the merges that the round branch has and the trunk lacks.
+    The comment shows the commit, the pull request of a member of `approved` and counts, and the git commands that show the rest of a merge. It shows SURVIVAL_ROWS merges at most and says how many more there are.
+    The read is a signal and never fails the round: a failed git call or a failed post is a line in the run record."""
     tip = base_tip(base = round_settings["base"], members = [], name = "survival-tip-%d" % n).commit
     found = merge_survival(name = "round-survival-%d" % n, base = "origin/" + project.base_branch, tip = tip)
     if found.error != "":
         print("the survival read did not run: " + found.error)
         return
 
-    rows = [row for row in survival_rows(found.merges) if row not in posted]
-    if len(rows) == 0:
+    merges = survival_rows(found.merges, posted, {entry.head: entry.pr for entry in approved if entry.pr})
+    if len(merges) == 0:
         return
 
-    shown = rows[:SURVIVAL_ROWS]
-    more = "" if len(rows) == len(shown) else "\n\n%d more rows are not shown. The lost lines of each file are the counts of the rows above and the diff of the merge." % (len(rows) - len(shown))
+    shown = merges[:SURVIVAL_ROWS]
+    more = "" if len(merges) == len(shown) else "\n\n%d more merges are not shown." % (len(merges) - len(shown))
     posting = pr_comment(
         name = "round-survival-%d" % n,
         key = "survival-%d" % n,
         pr = pr,
-        text = "After this landing, the tip of %s lacks lines that merges of the round added. There are %d new rows. Read each row. A later commit can rightly change a line, and a file that is gone may be a retirement.\n\n| Merge | Subject | File | Result |\n|---|---|---|---|\n%s%s" % (round_settings["base"], len(rows), "\n".join(shown), more),
+        text = "After this landing, the tip of %s lacks lines that merges of the round added. Merges with a new loss: %d. Read each one. A later commit can rightly change a line, and a file that is gone may be a retirement. A pull request of `-` is a merge of no member of this landing. To see the files of a merge, run `git show -m --first-parent --stat <commit>`. To see all that changed since that merge, fetch and run `git diff <commit> origin/%s`.\n\n| Commit | Pull request | Lines gone | Files gone |\n|---|---|---|---|\n%s%s" % (round_settings["base"], len(merges), round_settings["base"], "\n".join([merge.line for merge in shown]), more),
         forbid_text = public_rules(project),
         failure = "return",
     )
@@ -1352,7 +1364,8 @@ def report_survival(project, round_settings, n, pr, posted):
         print("the survival comment was not posted: " + posting.error)
         return
 
-    posted.extend(rows)
+    for merge in merges:
+        posted.extend(merge.record)
 
 def review_foreign(item, pr, project, round_settings):
     """Reviews the pull request `pr` of somebody else and returns the findings of the review, a list.
@@ -2097,7 +2110,7 @@ def round_work(item, project, round_settings, p):
 
             # The survival read after each landing of the round itself. It is a signal on the integration pull request and never stops the round.
             if landing.landed:
-                report_survival(project, round_settings, n, integration.pr, posted)
+                report_survival(project, round_settings, n, integration.pr, posted, approved)
 
         if not merges:
             over = hand_over(q, item.stream, project, round_settings, n)
@@ -2672,7 +2685,7 @@ def _reviewed(item, project, round_settings, work):
 
     # The mutation run follows the checks before review of each candidate and comes before the full review: a lived mutant is a finding for the fix lane, and the review never judges a head that has one.
     def mutants(gate):
-        return check_mutation(mutation, base)
+        return check_mutation(mutation, base, gate.head)
 
     # With vars.ci_wait set, the CI of the pull request is read after the gate and before the mutation run: a head with a red CI needs no mutation run. A project with no CI leaves the key out.
     def ci(gate):
@@ -2689,6 +2702,7 @@ def _reviewed(item, project, round_settings, work):
         checks = [lane_runs] + checks
 
     # A handed head has no report of this run, so the report check starts with the first fix.
+    # The check reads the text of the report only, so it runs before the gate. An open run that is past this point keeps the check after the gate.
     def report_of(lane):
         return "" if getattr(lane, "handed", False) else lane_report(lane)
 
@@ -2712,7 +2726,7 @@ def _reviewed(item, project, round_settings, work):
     def fix_handed_off(**call):
         return read_messages(handoff_agent(item = item, left = left, limit = HANDOFF_STEP_LIMIT, max_context_percent = share, **call), call["name"])
 
-    loop = review_fix(item, starting, "prompts/review.md", "prompts/fix.md", base = base, follow_ups = "forbid", design_prompt = "prompts/design.md", guard = guard, allow = scope.get("allow_paths"), rounds = rounds, review_outputs = ["regressions"], fix_outputs = ["report", "uncaused", "hold"], lane_check = report_of, lane_asks = lane_hold, lane_answers = lane_answered, fix_agent = fix_handed_off, facts = project, data = lane_data, review_check = rise_after_review, checks = checks, steps = {name: round_settings["steps"][name] for name in LOOP_STEPS}, design_after = round_settings["design_after"], void_reruns = round_settings["void_reruns"], void_asks = round_settings["void_asks"], escalate_after = round_settings["escalate_after"], idle_timeout = _idle(round_settings), push_branch = item.id)
+    loop = review_fix(item, starting, "prompts/review.md", "prompts/fix.md", base = base, follow_ups = "forbid", design_prompt = "prompts/design.md", guard = guard, allow = scope.get("allow_paths"), rounds = rounds, review_outputs = ["regressions"], fix_outputs = ["report", "uncaused", "hold"], lane_check = report_of, lane_check_first = patched("report-before-gate"), lane_asks = lane_hold, lane_answers = lane_answered, fix_agent = fix_handed_off, facts = project, data = lane_data, review_check = rise_after_review, checks = checks, steps = {name: round_settings["steps"][name] for name in LOOP_STEPS}, design_after = round_settings["design_after"], void_reruns = round_settings["void_reruns"], void_asks = round_settings["void_asks"], escalate_after = round_settings["escalate_after"], idle_timeout = _idle(round_settings), push_branch = item.id)
 
     if loop.stopped:
         return item_value(item, "", False, "stopped", loop.host_losses)

@@ -2,12 +2,17 @@ package main
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
+	"github.com/tobocop2/beehest/internal/forge"
+	"github.com/tobocop2/beehest/internal/gate"
+	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/sandbox/gaterun"
 )
 
@@ -82,10 +87,22 @@ func sandboxOf(box gaterun.Sandbox) program.Sandbox {
 	}
 }
 
+// cloneJobOf returns the job of a command that runs at a commit on a remote host: the clone of a host gate, from the same address, with the command in place of the gate.
+func cloneJobOf(forges func(model.Project) (forge.Forge, error)) func(ctx context.Context, h host.Host, project model.Project, at, line string) (string, string, error) {
+	return func(ctx context.Context, h host.Host, project model.Project, at, line string) (folder, command string, err error) {
+		url, err := worktree.CloneSource(project, forges)
+		if err != nil {
+			return "", "", fmt.Errorf("find the repository of project %s: %w", project.Name, err)
+		}
+
+		return gate.CloneJob(ctx, h, project, url, at, host.JobKey(ctx), line)
+	}
+}
+
 // wiringOf is what the programs need of the engine: the worktrees, the disk floor of the lanes, the gate sandbox and the hosts of the adapters.
 func wiringOf(cfg config.Config, trees worktrees, box gaterun.Sandbox, table adapters) program.Wiring {
 	return program.Wiring{
-		Trees: treesOf(trees), Repos: trees.repos, Repository: repositoryOf(cfg.Projects), Disk: trees.disk.check, Sandbox: sandboxOf(box), Checkout: box.Checkout,
+		Trees: treesOf(trees), Repos: trees.repos, Repository: repositoryOf(cfg.Projects), Disk: trees.disk.check, Sandbox: sandboxOf(box), Checkout: box.Checkout, Clone: cloneJobOf(table.forge),
 		JobEnv: agent.LoginEnv(config.ProcessEnv(), agent.Profile{}, ""), Host: table.host, Log: table.runLog.logger,
 	}
 }

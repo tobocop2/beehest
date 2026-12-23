@@ -364,11 +364,15 @@ Each candidate then gets the full checks once, in this order. The first entry wi
 
 1. The gate `candidate-gate` on the base. A void result reruns as `candidate-gate-void-<n>`. A void result with a host cause reruns as `candidate-gate-host-<k>`; see "The host loss limit".
 2. The checks before review `candidate-before-review`, which compare the head with `origin/<base>`. Their `command` steps are `candidate-before-review-ancestor`, `-paths` and `-keywords`. A closing keyword in a commit message is a refusal that no new commit repairs, because a fix adds commits and never rewrites history. The loop then stops the item at once with a stop text that names the commit, the issue and the repair (rebuild the branch without the keyword), lists every other finding of the same check so that one rebuild repairs all, and spends no fix round.
-3. The function `lane_check` of the caller, called with the lane that made the head. The example checks the report of the lane (`candidate-lane-report`).
+3. The function `lane_check` of the caller, called with the lane that made the head. The example checks the report of the lane (`candidate-lane-report`). With `lane_check_first`, as in the example, this check runs before the gate, as the first of the full checks.
 4. Each function in the list `checks` of the caller. The example passes its mutation run.
 5. The fresh agent `candidate-review` reads the whole pull request at the head that the gate passed (`pin` is that head).
 
 The loop ends when the full review approves and no lane run left a violation. If `rounds` candidates did not end it, the loop is exhausted.
+
+With `lane_check_first`, a candidate whose head passed the last gate of the loop keeps that result and starts no gate, if the item folder is clean. This happens when a fix makes no commit, for example a fix that only writes its report again, or one that only removes the files that the fix before it left. The step `candidate-folder` reads the folder and uses no global ignore file, as the gate does. If the folder has a change with no commit or an untracked file, or if git cannot read it, the gate runs and refuses the folder as before. A gate that failed runs again. The other checks run again too. The engine does not reuse a candidate gate by itself (see [gate.md](gate.md)).
+
+A kept result is for the base that its gate read. The loop does not compare the base again, so a base that moved after that gate is judged at the landing only.
 
 - A gate that ran and failed gives its report as the findings for the next scoped fix.
 - A gate that could not run stops the item with an error.
@@ -493,7 +497,7 @@ The argument `review_outputs` of `review_fix` (default: an empty list) names mor
 
 The argument `fix_outputs` of `review_fix` (default: an empty list) names more outputs for each fix agent to write. The caller declares the outputs of the implement agent on its own `agent` call. The fix prompt must ask for each one, and a fix that leaves one out fails like a review that leaves out the verdict.
 
-The argument `lane_check` (default: none) is a function of one argument, the lane that made the candidate head: the result of the implement agent, or of the last fix agent. It runs for each candidate after the checks before review and before the list `checks`. It returns an empty text for a clean lane, or the findings as text, which send the candidate back to a fix. The example reads the output `report` of the lane and checks it with `remedy report --before-review`, which also needs a `## Before review` section.
+The argument `lane_check` (default: none) is a function of one argument, the lane that made the candidate head: the result of the implement agent, or of the last fix agent. It runs for each candidate after the checks before review and before the list `checks`. With `lane_check_first = True` (default: `False`) it runs before the gate, so a finding costs no gate. A workflow that turns it on while runs are open passes `lane_check_first = patched("<name>")`: a run that is past the call keeps the check after the gate and a gate for each candidate, and replays. The example does this. It returns an empty text for a clean lane, or the findings as text, which send the candidate back to a fix. The example reads the output `report` of the lane and checks it with `remedy report --before-review`, which also needs a `## Before review` section.
 
 The argument `lane_asks` (default: none) is a function of one argument, each fix agent right after it ran. It returns the note for the owner that the fix wrote, or an empty text. A note ends the loop with the result field `asked` set, before the ledger and the push of that fix, and no more agent starts, unless `lane_answers` is set. The loop does not push that fix and does not read its violations, and `head` of the result is the head of that fix. The caller holds the item with the note (the library function `hold_item`). The example reads the output `hold` of the fix.
 
@@ -875,7 +879,8 @@ A line of the list also shows these facts when the run has them. Each is a tab-s
 | `now <step>` | The step that an open run is in. A run that asks a question shows the question in place of the step and, when the `wait` has a `timeout`, `answer by <time>`. |
 | `waits for a message on topic <topic> until <time>` | The open run is in a `recv` call. The time is the end of the wait, with the time left, as for `answer by`. |
 | `waits for the agent output of run <run> until <time>` | The open run is in a `stream` call that reads that child run. The time is the end of the wait, with the time left. |
-| `gate pass at <head>` or `gate fail at <head>` | The newest gate result and the head it judged. |
+| `gate pass at <head>` or `gate fail at <head>` | The result of the newest gate that gave one, and the head it judged. A gate that ended with an error gives no result, so the result of an earlier gate stays. The step list shows that gate as `failed`. |
+| `gate running` or `gate queued` | The newest gate has no result yet. It runs, or it waits for its turn on a queue. The result of an earlier gate does not show then. |
 | `scope check off: the project has no forge` | The run could not fix a scope because its project has no forge, so no merge of the run checks for a new closing issue. |
 | The latest label, such as `review 3/24` | The `label` of the latest agent call that has one. The review loop of the library labels its reviews with the count against `rounds * (MAX_INNER + 1)` and its fixes with the count against `rounds * MAX_INNER`. |
 
@@ -890,7 +895,7 @@ Every value is read from the step records, the events and the options of the cli
 - `deadline`
 - `receiving`: the topic that an open run waits on in a `recv` call. It is left out for a run that waits in no `recv`.
 - `streaming`: the id of the child run that an open run waits on in a `stream` call. It is left out for a run that waits in no `stream`.
-- `gate` (`passed`, `head`)
+- `gate` (`passed`, `head`), or `gate` (`state`) with `running` or `queued` while the newest gate has no result. `passed` is left out then.
 - `label`: the latest label of the run
 - `cost_usd` on each agent step
 - `host_losses`, the number of `<call>/host-loss` steps in the item runs of the tree of the run, from its root. Only the view of one run reads the tree for it, and it is left out at 0. See "The host loss fields" in [workflow-files.md](workflow-files.md).
@@ -951,7 +956,7 @@ The figures come from the run records that DBOS keeps (the creation time, the co
 
 `beehest status <run id>` lists the steps of one run, one line each, in the order the run recorded them. The command reads the step listing of the workflow library from the state folder, decodes the stored outputs, and copies nothing. A builtin call is one line, however many records it left.
 
-A line shows the step name, the start time, the duration and the outcome: done, failed or running. A step that the run did not finish takes the state of the run, so it can also show cancelled or stopped.
+A line shows the step name, the start time, the duration and the outcome: done, failed or running. A gate that waits for its turn shows queued. A step that the run did not finish takes the state of the run, so it can also show cancelled or stopped.
 
 The line then shows the fields that decide the flow, when the step has them:
 
@@ -964,7 +969,7 @@ The line then shows the fields that decide the flow, when the step has them:
 - `stop`
 - `verdict`
 - `head`
-- for a gate, `gate=pass` or `gate=fail` with the status of each gate step
+- for a gate with a result, `gate=pass` or `gate=fail` with the status of each gate step
 
 Each field is decoded into the type that the engine records for the step: the gate result, the command output, the phase output of an agent and the read of its outputs. The phase output is the output of the child workflow of the phase, found through the child id of the step record. A step whose recorded output does not decode keeps its state and shows `output_unreadable` (`"output_unreadable":true` in JSON).
 

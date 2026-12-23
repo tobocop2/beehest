@@ -89,20 +89,20 @@ func TestRefuseUncommitted_LeavesEveryOtherFolderToTheGate(t *testing.T) {
 	t.Parallel()
 
 	for name, test := range map[string]struct {
-		change  func(h *harness, gated *folderGate, in *ExclusiveInput)
+		change  func(h *harness, gated *dirtyGate, in *ExclusiveInput)
 		refused bool
 	}{
-		"a folder with a change": {func(*harness, *folderGate, *ExclusiveInput) {}, true},
-		"a gate of a commit": {func(h *harness, gated *folderGate, in *ExclusiveInput) {
+		"a folder with a change": {func(*harness, *dirtyGate, *ExclusiveInput) {}, true},
+		"a gate of a commit": {func(h *harness, gated *dirtyGate, in *ExclusiveInput) {
 			h.gate.via, in.Request.At = gated, gatedHead
 		}, false},
-		"a project with no repository": {func(h *harness, _ *folderGate, _ *ExclusiveInput) {
+		"a project with no repository": {func(h *harness, _ *dirtyGate, _ *ExclusiveInput) {
 			h.repository = func(string) bool { return false }
 		}, false},
-		"a folder that cannot be made": {func(h *harness, gated *folderGate, in *ExclusiveInput) {
+		"a folder that cannot be made": {func(h *harness, gated *dirtyGate, in *ExclusiveInput) {
 			h.trees, in.Request.TreeStart = &fakeTrees{dir: gated.dir, ensureErr: errFake}, gatedHead
 		}, false},
-		"a folder that cannot be read": {func(_ *harness, gated *folderGate, _ *ExclusiveInput) {
+		"a folder that cannot be read": {func(_ *harness, gated *dirtyGate, _ *ExclusiveInput) {
 			gated.dir = filepath.Join(gated.dir, "none")
 		}, false},
 	} {
@@ -110,10 +110,10 @@ func TestRefuseUncommitted_LeavesEveryOtherFolderToTheGate(t *testing.T) {
 			t.Parallel()
 
 			dir, _ := gitTree(t)
-			h, gated := newHarness(t), &folderGate{dir: dir}
+			h, gated := newHarness(t), &dirtyGate{dir: dir}
 			in := ExclusiveInput{Kind: kindGate, Project: testProject, Item: testItem, Request: CommandRequest{Project: testProject, Item: testItem}}
 
-			leave(t, dir)
+			leaveStray(t, dir)
 			test.change(h, gated, &in)
 
 			err := launchHostEngine(t, h, gated).refuseUncommitted(t.Context(), in)

@@ -11,6 +11,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
+	"github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/host/skypilot"
@@ -176,4 +177,13 @@ func batchForgeFolder(t *testing.T) string {
 	require.NoError(t, os.Mkdir(filepath.Join(dir, "tree"), 0o750))
 
 	return dir
+}
+
+func TestCloneJobOf_AProjectWithNoRepositoryIsRefusedWithItsName(t *testing.T) {
+	t.Parallel()
+
+	_, _, err := cloneJobOf(adapters{}.forge)(t.Context(), nil, model.Project{Name: "p"}, "abc", "true")
+
+	require.ErrorIs(t, err, forge.ErrNoForge)
+	assert.ErrorContains(t, err, "find the repository of project p")
 }

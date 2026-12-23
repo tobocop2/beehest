@@ -794,6 +794,8 @@ type jobSource struct {
 	local          bool
 	// fetched is true for a head that the clone can lack: the job fetches it by its id from cloneURL.
 	fetched bool
+	// quiet is true for a job that is no gate: its log is the output of its program, so git writes no progress and the end writes no marker line.
+	quiet bool
 }
 
 // jobCommand is hostCommand for a job that reads the head from the repository of src.
@@ -823,8 +825,8 @@ func jobCommand(project model.Project, pins []Pin, src jobSource, head, clone, b
 // template folder reaches the copy, and runs every other git call with gitWord (see programGit).
 // A local job copies the objects (--no-local) and drops the address of the clone, so head code finds no path of the repository that it was cloned from.
 func cloneWords(src jobSource, head, clone string, program bool) []string {
-	words := cloneFolder(clone, !src.local)
-	from := "git clone "
+	words := cloneFolder(clone, !src.local, src.doneWord())
+	from := "git clone " + src.quietFlag()
 
 	if program {
 		from = `gpsrc clone --template="$gpempty" `
@@ -841,7 +843,7 @@ func cloneWords(src jobSource, head, clone string, program bool) []string {
 		words = append(words, fetchWord(src, head, program))
 	}
 
-	return append(words, gitWord(program, "checkout --detach "+model.ShellQuote(head)), `[ "$(`+gitWord(program, "rev-parse HEAD")+`)" = `+model.ShellQuote(head)+` ]`)
+	return append(words, gitWord(program, "checkout "+src.quietFlag()+"--detach "+model.ShellQuote(head)), `[ "$(`+gitWord(program, "rev-parse HEAD")+`)" = `+model.ShellQuote(head)+` ]`)
 }
 
 // fetchWord fetches the commit head by its id when the clone lacks it. A clone holds the branches and the tags, and not the head of a pull request from a fork.
@@ -864,13 +866,13 @@ const jobMarker = ".beehest-job"
 const sweepWord = `( for bh_d in %s/%s*/; do bh_d=${bh_d%%/}; [ -d "$bh_d" ] && [ ! -L "$bh_d" ] && [ -f "$bh_d/` + jobMarker + `" ] || continue; ` +
 	`( flock -n 8 && rm -rf -- "$bh_d" ) 8<"$bh_d"; done; : )`
 
-// cloneFolder are the words that make the clone folder, enter it, and delete it on exit with the marker line.
+// cloneFolder are the words that make the clone folder, enter it, and delete it on exit. end is the word before the delete (see doneWord).
 // A host job first sweeps the folders of dead jobs, and takes the lock of its own folder before it writes the job marker.
-func cloneFolder(clone string, host bool) []string {
+func cloneFolder(clone string, host bool, end string) []string {
 	quoted := model.ShellQuote(clone)
 
 	words := []string{
-		"trap " + model.ShellQuote("echo "+cloneMarker+"; rm -rf "+quoted) + " EXIT",
+		"trap " + model.ShellQuote(end+"rm -rf "+quoted) + " EXIT",
 		"trap 'exit 143' HUP INT TERM",
 		"rm -rf " + quoted,
 		"mkdir " + quoted,
@@ -882,6 +884,24 @@ func cloneFolder(clone string, host bool) []string {
 	}
 
 	return append(words, "cd "+quoted)
+}
+
+// doneWord is what a job runs when it ends, before it deletes the clone: a gate writes the marker line, and a quiet job writes nothing.
+func (s jobSource) doneWord() string {
+	if s.quiet {
+		return ""
+	}
+
+	return "echo " + cloneMarker + "; "
+}
+
+// quietFlag is the flag that keeps the progress of git out of the log of a quiet job. An error of git is still written.
+func (s jobSource) quietFlag() string {
+	if s.quiet {
+		return "-q "
+	}
+
+	return ""
 }
 
 // copyFlag is the flag that makes git copy the objects of a local source instead of linking them. A source that is a URL needs none.

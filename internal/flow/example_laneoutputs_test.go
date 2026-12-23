@@ -17,7 +17,7 @@ import (
 // These tests run the review loop of the example and read what it does with the outputs that a lane writes.
 
 // laneReportCheck is the step that checks the report of a lane.
-const laneReportCheck = "command:candidate-lane-report#4"
+const laneReportCheck = "command:candidate-lane-report#2"
 
 // reportRuns returns the requests of the example rig that ran `remedy report`.
 func reportRuns(rig *agentRig) []CommandRequest {

@@ -2,6 +2,9 @@ package flow
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -51,8 +54,9 @@ func TestExampleRound_ALandingThatLostALineLaterCommentsItOnTheIntegrationPullRe
 	assert.Contains(t, notes[0], testProject+"|round/"+rig.roundBaseOf(t)+"#pr9|", "the comment goes to pull request 9, which the round integration step returned")
 	assert.Contains(t, notes[0], "After this landing, the tip of main lacks lines that merges of the round added")
 
-	assert.Contains(t, notes[0], "| "+sha[:12]+" | land-lost | p.txt | 2 lines gone |", "the row names the merge by its first 12 characters, with the subject, the file and the count")
-	assert.NotContains(t, notes[0], "land-kept", "a merge that lost nothing has no row")
+	assert.Contains(t, notes[0], "| "+sha[:12]+" | - | 2 | 0 |", "the row names the merge by its first 12 characters, with the two counts, and no pull request for a commit that is no approved head")
+	assert.Equal(t, 1, strings.Count(notes[0], "\n| "+sha[:4]), "one row for the merge with a loss")
+	assert.Equal(t, 1, survivalMergeRows(notes[0]), "a merge that lost nothing has no row")
 }
 
 func TestExampleRound_ALandingThatLostAWholeFileListsTheFileApartAndTheRoundGoesOn(t *testing.T) {
@@ -61,6 +65,9 @@ func TestExampleRound_ALandingThatLostAWholeFileListsTheFileApartAndTheRoundGoes
 	rig := newRoundRig(t, "3")
 	g := survivalOver(t, rig.batchRig)
 	g.merge(t, "land-gone", "d.txt", "d1")
+
+	sha := rig.repo.must(t, "rev-parse", "HEAD")
+
 	g.remove(t, "d.txt")
 
 	_, err := rig.run(t)
@@ -69,7 +76,7 @@ func TestExampleRound_ALandingThatLostAWholeFileListsTheFileApartAndTheRoundGoes
 
 	notes := integrationComments(rig)
 	require.Len(t, notes, 1)
-	assert.Contains(t, notes[0], "| land-gone | d.txt | file gone |")
+	assert.Contains(t, notes[0], "| "+sha[:12]+" | - | 0 | 1 |")
 }
 
 func TestExampleRound_ALandingThatLostNothingPostsNoCommentOnTheIntegrationPullRequest(t *testing.T) {
@@ -128,11 +135,16 @@ func TestExampleRound_ALossThatTheFirstLandingPostedIsNotPostedAgainAtTheNextLan
 	rig := newRoundRig(t, "1 3")
 	g := survivalOver(t, rig.batchRig)
 	g.merge(t, "land-lost", "p.txt", "p1", "p2")
+
+	first := rig.repo.must(t, "rev-parse", "HEAD")[:12]
+
 	g.drop(t, "p.txt", "p1")
 
 	// Item 1 lands first. The round updates the integration pull request after each landing, and the first of those updates after the landing of item 3 adds a merge that lost a line.
 	// The survival read of that landing follows, so only the second landing sees the loss.
 	var once sync.Once
+
+	late := ""
 
 	orig := rig.h.commands.reply
 	rig.h.commands.reply = func(request CommandRequest) (CommandOutput, error) {
@@ -141,6 +153,7 @@ func TestExampleRound_ALossThatTheFirstLandingPostedIsNotPostedAgainAtTheNextLan
 				// The landing moved main with plumbing, so the folder of the repository still holds the old tree.
 				rig.repo.must(t, "checkout", "-q", "-f", "main")
 				g.merge(t, "land-late", "q.txt", "q1", "q2")
+				late = rig.repo.must(t, "rev-parse", "HEAD")[:12]
 				g.drop(t, "q.txt", "q1")
 			})
 		}
@@ -155,16 +168,17 @@ func TestExampleRound_ALossThatTheFirstLandingPostedIsNotPostedAgainAtTheNextLan
 
 	notes := integrationComments(rig)
 	require.Len(t, notes, 2, "one comment for each landing")
-	assert.Contains(t, notes[0], "land-lost")
-	assert.NotContains(t, notes[0], "land-late")
-	assert.Contains(t, notes[1], "land-late", "the second landing posts the loss that is new")
-	assert.NotContains(t, notes[1], "land-lost", "and not the loss that the first landing posted")
+	require.NotEmpty(t, late, "control: the later merge was made")
+	assert.Contains(t, notes[0], first)
+	assert.NotContains(t, notes[0], late)
+	assert.Contains(t, notes[1], late, "the second landing posts the loss that is new")
+	assert.NotContains(t, notes[1], first, "and not the loss that the first landing posted")
 
 	keyOf := func(note string) string { return strings.Split(note, "|")[2] }
 	assert.NotEqual(t, keyOf(notes[0]), keyOf(notes[1]), "each landing has its own key, so the forge does not take the second comment for the first")
 }
 
-func TestExampleRound_ACommentShowsAtMostTheRowCapWithTheWholeCountAndAShortSubject(t *testing.T) {
+func TestExampleRound_ACommentShowsAtMostTheRowCapWithTheWholeCount(t *testing.T) {
 	t.Parallel()
 
 	rig := newRoundRig(t, "3")
@@ -172,14 +186,12 @@ func TestExampleRound_ACommentShowsAtMostTheRowCapWithTheWholeCountAndAShortSubj
 
 	const merges = 45
 
-	for i := range merges {
-		subject := fmt.Sprintf("land-%02d", i)
-		if i == 0 {
-			subject = strings.Repeat("x", 100)
-		}
+	shas := []string{}
 
+	for i := range merges {
 		file := fmt.Sprintf("f%02d.txt", i)
-		g.merge(t, subject, file, "keep", "gone")
+		g.merge(t, fmt.Sprintf("land-%02d", i), file, "keep", "gone")
+		shas = append(shas, rig.repo.must(t, "rev-parse", "HEAD")[:12])
 		g.drop(t, file, "gone")
 	}
 
@@ -189,13 +201,73 @@ func TestExampleRound_ACommentShowsAtMostTheRowCapWithTheWholeCountAndAShortSubj
 
 	notes := integrationComments(rig)
 	require.Len(t, notes, 1)
-	assert.Equal(t, 40, strings.Count(notes[0], " lines gone |"), "the comment holds the first 40 rows")
-	assert.Contains(t, notes[0], "There are 45 new rows", "the count is the whole number")
-	assert.Contains(t, notes[0], "5 more rows are not shown")
-	assert.Contains(t, notes[0], "land-39")
-	assert.NotContains(t, notes[0], "land-40", "a row after the cap is left out")
-	assert.Contains(t, notes[0], strings.Repeat("x", 72)+"...", "a long subject is cut")
-	assert.NotContains(t, notes[0], strings.Repeat("x", 73))
+	assert.Equal(t, 40, survivalMergeRows(notes[0]), "the comment holds the first 40 merges")
+	assert.Contains(t, notes[0], "Merges with a new loss: 45.", "the count is the whole number")
+	assert.Contains(t, notes[0], "5 more merges are not shown")
+	assert.Contains(t, notes[0], shas[39])
+	assert.NotContains(t, notes[0], shas[40], "a merge after the cap is left out")
+}
+
+// survivalMergeRows counts the rows of the table of a survival comment: each row ends in two counts.
+func survivalMergeRows(note string) int {
+	return len(regexp.MustCompile(`(?m)^\| [0-9a-f]{12} \| (-|#\d+) \| \d+ \| \d+ \|`).FindAllString(note, -1))
+}
+
+// A member brings a merge of its own. The comment lists it by id.
+func TestExampleRound_TheSurvivalCommentOfAMemberMergeShowsIdsAndCounts(t *testing.T) {
+	t.Parallel()
+
+	const file, subject = "member-side.txt", "member-merge"
+
+	rig := newRoundRig(t, "3")
+	repo := rig.repo
+
+	repo.must(t, "switch", "-q", "-c", "member-side", "m3")
+	require.NoError(t, os.WriteFile(filepath.Join(repo.dir, file), []byte("one\ntwo\n"), 0o600))
+	repo.must(t, "add", file)
+	repo.must(t, "commit", "-q", "-m", "side work")
+	repo.must(t, "switch", "-q", "m3")
+	repo.must(t, "merge", "-q", "--no-ff", "-m", subject, "member-side")
+
+	head := repo.must(t, "rev-parse", "HEAD")
+
+	repo.must(t, "switch", "-q", "main")
+
+	rig.heads["3"], rig.remote.heads["3"] = head, head
+
+	rig.merger.after = func(string) {
+		tree := repo.must(t, "rev-parse", "main^{tree}")
+		land := repo.must(t, "commit-tree", tree, "-p", repo.must(t, "rev-parse", "main^"), "-p", head, "-m", "Merge the pull request")
+		repo.must(t, "update-ref", "refs/heads/main", land)
+		repo.must(t, "checkout", "-q", "-f", "main")
+		repo.must(t, "rm", "-q", file)
+		repo.must(t, "commit", "-q", "-m", "remove the file")
+	}
+
+	_, err := rig.run(t)
+
+	require.NoError(t, err)
+
+	notes := integrationComments(rig)
+	require.Len(t, notes, 1, "control: the landing lost a file, so the round posts the comment")
+	assert.NotContains(t, notes[0], subject, "ids and counts only")
+	assert.NotContains(t, notes[0], file, "ids and counts only")
+	assert.Contains(t, notes[0], "| "+head[:12]+" | - | 0 | 1 |")
+	assert.Contains(t, notes[0], "A pull request of `-` is a merge of no member of this landing.")
+	assert.Regexp(t, `\| [0-9a-f]{12} \| #\d+ \| 0 \| 1 \|`, notes[0], "the merge that the forge made names the pull request of the member")
+
+	// The commands of the comment, as printed, show the lost file and its lines in a clone that fetched.
+	repo.must(t, "update-ref", "refs/remotes/origin/main", "main")
+
+	commands := regexp.MustCompile("`(git [^`]+)`").FindAllStringSubmatch(notes[0], -1)
+	require.Len(t, commands, 2)
+
+	printed := func(command string) string {
+		return repo.must(t, strings.Fields(strings.ReplaceAll(command, "<commit>", head[:12]))[1:]...)
+	}
+
+	assert.Contains(t, printed(commands[0][1]), file)
+	assert.Contains(t, printed(commands[1][1]), "-one\n-two")
 }
 
 func TestExampleRound_AFailedGitCallOfTheSurvivalReadDoesNotFailTheRound(t *testing.T) {
