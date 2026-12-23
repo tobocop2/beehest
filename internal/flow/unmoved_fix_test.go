@@ -11,7 +11,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -238,31 +237,41 @@ func oneReview(asks bool, findings string) map[string]string {
 func answerInOrder(t *testing.T, h *harness, answers []string, run func() (ItemResult, error)) (ItemResult, []string, error) {
 	t.Helper()
 
+	// turn is what the run does next: it asks a question that takes the next answer, or it ends.
+	type turn struct {
+		asked string
+		ended *runOutcome
+	}
+
 	client := h.client(t, testVersion)
-	done := make(chan runOutcome, 1)
+	done := make(chan turn, 1)
 	questions := []string{}
-	deadline := time.Now().Add(eventTimeout)
 
 	go func() {
 		result, err := run()
-		done <- runOutcome{result: result, err: err}
+		done <- turn{ended: &runOutcome{result: result, err: err}}
 	}()
 
-	for {
-		select {
-		case outcome := <-done:
-			return outcome.result, questions, outcome.err
-		default:
-		}
-
-		if question := openQuestion(t, client); question != "" && len(questions) < len(answers) && (len(questions) == 0 || question != questions[len(questions)-1]) {
-			if client.Reply(testItem, Reply{Text: answers[len(questions)]}) == nil {
-				questions = append(questions, question)
+	next := waiting[turn]{
+		what: "the run to end or to ask", run: runOfClient(t, client), ch: done,
+		last: func() string { return fmt.Sprintf("questions so far: %q", questions) },
+		read: func() (turn, bool, error) {
+			question := openQuestion(t, client)
+			if question == "" || len(questions) == len(answers) || len(questions) > 0 && question == questions[len(questions)-1] {
+				return turn{}, false, nil
 			}
+
+			return turn{asked: question}, client.Reply(testItem, Reply{Text: answers[len(questions)]}) == nil, nil
+		},
+	}
+
+	for {
+		got := waitOn(t, next)
+		if got.ended != nil {
+			return got.ended.result, questions, got.ended.err
 		}
 
-		require.False(t, time.Now().After(deadline), "the run neither ended nor asked. Questions so far: %q", questions)
-		time.Sleep(20 * time.Millisecond)
+		questions = append(questions, got.asked)
 	}
 }
 
