@@ -1,0 +1,37 @@
+# A workflow whose first call is the project gate runs it on the item: the gate call makes the worktree. No agent step runs.
+isolate
+env HOME=$WORK/home
+
+exec git init -q -b main origin
+exec git -C origin add Makefile .gitignore
+exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m start
+
+example local/project.star config/projects/local.star
+replace config/projects/local.star '~/work/your-repo' $WORK/origin
+replace config/projects/local.star 'sandbox = "on",' 'sandbox = "off",'
+
+exec beehestreal item add local a-1 --title 'The item' --body-file body.txt
+
+exec beehestreal run a-1 local --workflow workflow.star
+stdout 'item a-1 finished'
+
+-- origin/Makefile --
+check:
+	mkdir -p reports
+	printf '<testsuite tests="1"><testcase name="one"/></testsuite>' > reports/one.xml
+-- origin/.gitignore --
+reports/
+-- body.txt --
+Add a file.
+-- home/.gitconfig --
+[user]
+	name = e2e
+	email = e2e@example.com
+-- config/runners.star --
+agents(reap_leftovers = False)
+runner(name = "one", agent = "opencode", config_dir = "~/.local/share")
+-- workflow.star --
+def main(item):
+    start = gate(name = "start")
+    if not start.passed:
+        fail(start.report)

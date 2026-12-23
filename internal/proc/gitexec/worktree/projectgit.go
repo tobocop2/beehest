@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
 )
 
@@ -38,7 +39,7 @@ func (g ProjectGit) CopyRecord(ctx context.Context, work string) (gitexec.Reposi
 		return g.Clones.Of(work)
 	}
 
-	result := g.Runner(work, 0).Run(ctx, []string{gitRevParse, "--path-format=absolute", "--git-dir", "--git-common-dir"})
+	result := g.Runner(work, 0).Run(proc.WithReadOnly(ctx), []string{gitRevParse, "--path-format=absolute", "--git-dir", "--git-common-dir"})
 	if result.ExitCode != 0 {
 		return gitexec.Repository{}, fmt.Errorf("git rev-parse in %s: %s", work, strings.TrimSpace(result.Stderr))
 	}

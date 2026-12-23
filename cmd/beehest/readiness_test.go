@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"os"
@@ -24,6 +25,7 @@ import (
 	"github.com/tobocop2/beehest/internal/readiness"
 	"github.com/tobocop2/beehest/internal/sandbox"
 	"github.com/tobocop2/beehest/internal/sandbox/gitreads"
+	"github.com/tobocop2/beehest/internal/sandbox/seatbelt"
 )
 
 // plainEnforcer runs the command as it is, so a test reads what the check does with the output of a real shell. It counts the runs.
@@ -446,4 +448,42 @@ func TestReadiness_ACheckWithNoTemporaryFolderIsNotAPass(t *testing.T) {
 	err := inEmptyFolder(func(string) error { return nil })
 
 	require.ErrorIs(t, err, readiness.ErrNotChecked)
+}
+
+// The enforcer of a Mac refuses the git of Apple when the engine found no developer folder. The check names the fix and starts nothing.
+func TestReadiness_TheGitOfAppleWithNoDeveloperFolderStopsTheStepAndNamesTheFix(t *testing.T) {
+	t.Parallel()
+
+	require.FileExists(t, "/usr/bin/git", "the test needs the program that stands for the git of Apple")
+
+	enforcer := &namedEnforcer{name: seatbelt.Name}
+	spec := confinedStep(t, enforcer)
+
+	err := gitOf(t.Context(), "/home/me", spec)
+	require.ErrorIs(t, err, readiness.ErrSandboxGit)
+	require.ErrorContains(t, err, "xcode-select --install")
+	assert.Zero(t, enforcer.starts, "the check starts nothing")
+
+	// The git of a Mac runs only with a folder that is there. The git of another system does not read the name.
+	spec.Sandbox.Developer = cmp.Or(gitreads.DeveloperFolder(model.EnvPairs(config.ProcessEnv())), "/dev-tools")
+	require.NoError(t, gitOf(t.Context(), "/home/me", spec), "with a developer folder the check starts git")
+	assert.Positive(t, enforcer.starts)
+
+	spec.Sandbox.Developer, enforcer.name = "", "landlock"
+	require.NoError(t, gitOf(t.Context(), "/home/me", spec), "the git in /usr/bin of a system that is no Mac needs no folder")
+}
+
+// namedEnforcer starts the command as it is, under the name of a real enforcer, and counts the starts.
+type namedEnforcer struct {
+	startsPlain
+	name   string
+	starts int
+}
+
+func (e *namedEnforcer) Name() string { return e.name }
+
+func (e *namedEnforcer) Start(ctx context.Context, plan sandbox.Plan, port int, cmd sandbox.Command) (*exec.Cmd, error) {
+	e.starts++
+
+	return e.startsPlain.Start(ctx, plan, port, cmd)
 }

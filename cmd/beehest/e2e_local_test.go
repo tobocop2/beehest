@@ -72,8 +72,8 @@ func e2eReal() {
 // newEngineQuickPoll is newEngineReading with a short gap between two reads of the comments of a wait, so a script that answers by comment needs no minute of waiting.
 // The real binary has no such setting, because the gap is a schedule of the design and not a key of the configuration.
 func newEngineQuickPoll(ctx context.Context, cfg config.Config, opts flow.Options, read pool.Reader) (*flow.Engine, error) {
-	table := engineAdapters(opts)
-	if err := table.writers.start(ctx, cfg, opts); err != nil {
+	table, err := engineAdapters(opts).started(ctx, cfg, opts)
+	if err != nil {
 		return nil, err
 	}
 

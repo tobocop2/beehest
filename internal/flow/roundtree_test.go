@@ -290,20 +290,39 @@ func TestRoundTree_ARoundItemOfAProjectWithNoRepositoryMakesNoWorktreeAndItsComm
 	assert.Empty(t, harness.commands.requests[0].TreeStart, "the command runs in an empty folder that beehest removes, as at the base")
 }
 
-func TestRoundTree_TheProjectGateMakesARemovedWorktreeAgainAtItsTreeStartAndARequestWithNoneMakesNothing(t *testing.T) {
+func TestRoundTree_TheProjectGateMakesTheWorktreeOfTheItemAtItsStartAndBase(t *testing.T) {
+	t.Parallel()
+
+	made, starts, bases := &ensureLog{}, &ensureLog{}, &ensureLog{}
+	engine := &Engine{deps: Deps{Trees: fakeTrees{ensured: made, starts: starts, bases: bases}}}
+
+	require.NoError(t, engine.ensureGateTree(t.Context(), CommandRequest{Item: "7", TreeBase: "release"}))
+	require.NoError(t, engine.ensureGateTree(t.Context(), CommandRequest{Item: testRound, TreeStart: "abc123"}))
+
+	assert.Equal(t, []string{"7", testRound}, made.all())
+	assert.Equal(t, []string{"", "abc123"}, starts.all())
+	assert.Equal(t, []string{"release", ""}, bases.all())
+}
+
+func TestRoundTree_TheProjectGateOfAProjectWithNoRepositoryMakesNoWorktree(t *testing.T) {
 	t.Parallel()
 
 	made := &ensureLog{}
-	engine := &Engine{deps: Deps{Trees: fakeTrees{ensured: made, ensureErr: errFake}}}
+	engine := &Engine{deps: Deps{Trees: fakeTrees{ensured: made}, Repository: func(string) bool { return false }}}
 
-	require.NoError(t, engine.remakeTree(t.Context(), CommandRequest{Item: "7"}))
-	assert.Empty(t, made.all(), "a request with no tree start asks for no tree")
+	require.NoError(t, engine.ensureGateTree(t.Context(), CommandRequest{Item: "7"}))
+	assert.Empty(t, made.all())
+}
 
-	err := engine.remakeTree(t.Context(), CommandRequest{Item: testRound, TreeStart: "abc123"})
+func TestRoundTree_AWorktreeThatCannotBeMadeNamesTheItem(t *testing.T) {
+	t.Parallel()
+
+	engine := &Engine{deps: Deps{Trees: fakeTrees{ensureErr: errFake}}}
+
+	err := engine.ensureGateTree(t.Context(), CommandRequest{Item: testRound, TreeStart: "abc123"})
 
 	require.ErrorIs(t, err, errFake)
 	require.ErrorContains(t, err, "find the folder of item "+testRound)
-	assert.Equal(t, []string{testRound}, made.all())
 }
 
 func TestRoundTree_AProjectGateWhoseRemovedWorktreeCannotBeMadeAgainStopsBeforeTheGateReadsTheFolder(t *testing.T) {
@@ -396,6 +415,25 @@ func TestRoundTree_ASpawnWhoseBaseIsTheBaseOfTheRoundItemStartsItsChild(t *testi
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"", "integration/s1", "integration/s1"}, bases.all())
+}
+
+func TestRoundTree_AChildWhoseFirstStepIsTheProjectGateMakesItsWorktreeAtItsBase(t *testing.T) {
+	t.Parallel()
+
+	rig := newAgentRig(t)
+	rig.h.gate.results = []GateResult{{Passed: true, Head: rig.head}}
+	bases := &ensureLog{}
+	rig.h.trees = &fakeTrees{dir: rig.dir, bases: bases}
+	script := "def worker(item):\n    gate(name = \"start\")\n\ndef main(item):\n    gather(spawn(items = [\"21\"], entry = \"worker\", base = \"integration/s1\", name = \"fan\"), name = \"fan\")\n"
+
+	_, err := rig.h.engine(t).RunFile(testItem, testProject, flowFile(t, script, "Probe.\n"), modeOff())
+
+	require.NoError(t, err)
+	require.NotEmpty(t, bases.all())
+
+	for _, base := range bases.all() {
+		assert.Equal(t, "integration/s1", base, "the gate makes the worktree at the base of the child, not at the default branch")
+	}
 }
 
 func TestRoundTree_ASpawnWhoseBaseDiffersFromTheBaseOfTheRoundItemStartsNoChildAndNamesBothBases(t *testing.T) {

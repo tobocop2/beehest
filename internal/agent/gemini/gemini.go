@@ -23,7 +23,7 @@ type Adapter struct {
 // New returns the Gemini adapter, with no message text. settings is the system settings file of the machine (SystemSettings).
 func New(settings string) *Adapter { return &Adapter{settings: settings} }
 
-// ReadUsage returns an unknown reading, because the adapter reads no usage window of Gemini. The pool never picks a runner whose usage is unknown.
+// ReadUsage returns an unknown reading, because the adapter reads no usage window of Gemini. The pool picks such a runner only when no runner of the config reports usage.
 func (*Adapter) ReadUsage(context.Context, model.Runner) model.Reading {
 	return agent.NoUsage(Name)
 }

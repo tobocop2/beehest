@@ -300,6 +300,22 @@ func SelectOverCap(ctx context.Context, runners []model.Runner, caps config.Pool
 	return picked, nil
 }
 
+// FirstFree returns the first runner of the agent that busy does not name, else its first runner, and false when the config has none. It reads no usage.
+func FirstFree(runners []model.Runner, agent model.Agent, busy ...string) (model.Runner, bool) {
+	mine := ofAgent(runners, agent)
+	for _, runner := range mine {
+		if !slices.Contains(busy, runner.Name) {
+			return runner, true
+		}
+	}
+
+	if len(mine) == 0 {
+		return model.Runner{}, false
+	}
+
+	return mine[0], true
+}
+
 // HasRoom reports whether the readings are not empty, every one of them is known, and no window of any is at or over its cap.
 // A login with an unknown reading is no room: the engine adds no agent while it cannot see the usage.
 func HasRoom(readings map[string]model.Reading, caps config.Pool) bool {

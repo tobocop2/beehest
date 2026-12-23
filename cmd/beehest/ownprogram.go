@@ -22,8 +22,8 @@ const ownTreeLength = 12
 
 // ownProgramFor wires the owner command of one project over the real adapters.
 func ownProgramFor(ctx context.Context, cfg config.Config, opts flow.Options, project string) (ownprogram.Deps, error) {
-	table := engineAdapters(opts)
-	if err := table.writers.start(ctx, cfg, opts); err != nil {
+	table, err := engineAdapters(opts).started(ctx, cfg, opts)
+	if err != nil {
 		return ownprogram.Deps{}, err
 	}
 

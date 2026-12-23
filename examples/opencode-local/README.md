@@ -30,7 +30,7 @@ With the model served by Ollama at a context of 32768 tokens, the tool task pass
 - `config/runners.star` declares one OpenCode runner named `local`, and a price of 0 for the local model.
 - `prompts/` holds the prompt of each agent step.
 
-Every agent call names `runner = "local"`. OpenCode reports no usage, so the pool never picks it. A call with no runner stops with the pool refusal.
+Every agent call names `runner = "local"`, so the steps run on OpenCode also when `runners.star` holds a runner of another agent.
 
 ## Steps
 

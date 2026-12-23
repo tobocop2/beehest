@@ -48,6 +48,8 @@ type BuildInfo struct {
 	Console Console
 	// GateList derives the gate steps of the CI workflow files of the project's CI system. A nil value leaves the check gate-list command out.
 	GateList ci.Reader
+	// Agents are the agents that init can set up.
+	Agents InitAgents
 }
 
 // newRootCommand builds the command tree. ctx is the context of the commands that call out. env is the process environment, read once by the caller.
@@ -63,7 +65,7 @@ func newRootCommand(ctx context.Context, info BuildInfo, env map[string]string, 
 	root.SetErr(stderr)
 	root.SetVersionTemplate("{{.Name}} {{.Version}}\n")
 
-	root.AddCommand(newCheckCommand(ctx, env, info.Modules, info.Adapters, info.RunnerSkills, info.Registry, info.GateRefusal, info.GateList), newDoctorCommand(ctx, env, info.Doctor, info.Registry), newInitCommand(ctx, env, info.Modules), newWorkflowCommand(info.Modules), newVersionCommand(info.Version))
+	root.AddCommand(newCheckCommand(ctx, env, info.Modules, info.Adapters, info.RunnerSkills, info.Registry, info.GateRefusal, info.GateList), newDoctorCommand(ctx, env, info.Doctor, info.Registry), newInitCommand(ctx, env, info), newWorkflowCommand(info.Modules), newVersionCommand(info.Version))
 	commands := flowCommands{ctx: ctx, env: env, modules: info.Modules, version: info.Version, factory: info.Flow, items: info.Items, registry: info.Registry, ownProgram: info.OwnProgram, console: info.Console.orProcess()}
 	commands.add(root)
 	commands.addItems(root)

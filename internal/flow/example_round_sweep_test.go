@@ -315,6 +315,7 @@ func TestRound_TheSweepOfAFailedChildReachesTheBuildTreeOfItsLane(t *testing.T) 
 
 	lane.Item, round.Item = "", ""
 	lane.TreeStart, round.TreeStart = "", ""
+	lane.TreeBase, round.TreeBase = "", ""
 	lane.BuildHost, round.BuildHost = "", ""
 	lane.Place, round.Place = 0, 0
 

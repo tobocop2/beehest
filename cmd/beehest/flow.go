@@ -49,7 +49,33 @@ func newLogins(cfg config.Config, opts flow.Options) logins {
 
 // loginsReading is newLogins with the reader of the usage given. A test of the whole command gives a reader that needs no login.
 func loginsReading(cfg config.Config, read pool.Reader) logins {
-	return logins{projects: cfg.Projects, pool: poolPick(cfg, stepAgent, read, pool.Select), overCap: poolPick(cfg, stepAgent, read, pool.SelectOverCap), reset: poolReset(cfg, read), room: poolRoom(cfg, stepAgent, read)}
+	kind, reports := defaultAgent(cfg.Runners, agentEntries(nil))
+	made := logins{projects: cfg.Projects, reset: poolReset(cfg, read)}
+
+	// An agent with no usage report has no cap to compare and no room to tell, so its pick reads nothing.
+	if !reports {
+		made.pool = firstFreePick(cfg.Runners, kind)
+		made.overCap = made.pool
+
+		return made
+	}
+
+	made.pool, made.overCap = poolPick(cfg, kind, read, pool.Select), poolPick(cfg, kind, read, pool.SelectOverCap)
+	made.room = poolRoom(cfg, kind, read)
+
+	return made
+}
+
+// firstFreePick returns the pick of an agent with no usage report: the first of its runners that is not busy, else its first.
+func firstFreePick(runners []model.Runner, kind model.Agent) func(ctx context.Context, busy []string) (string, error) {
+	return func(_ context.Context, busy []string) (string, error) {
+		runner, found := pool.FirstFree(runners, kind, busy...)
+		if !found {
+			return "", fmt.Errorf("pick a runner from the pool: %w", errEmptyRunners)
+		}
+
+		return runner.Name, nil
+	}
 }
 
 // poolRoom returns the function that reads the usage of the runners of the agent kind and says whether each one is known and under both usage caps.
@@ -180,7 +206,8 @@ func newEngine(ctx context.Context, cfg config.Config, opts flow.Options) (*flow
 
 // newEngineWith builds the engine of the run command over a table of adapters. A test passes a table with one adapter replaced.
 func newEngineWith(ctx context.Context, cfg config.Config, opts flow.Options, table adapters) (*flow.Engine, error) {
-	if err := table.writers.start(ctx, cfg, opts); err != nil {
+	table, err := table.started(ctx, cfg, opts)
+	if err != nil {
 		return nil, err
 	}
 
@@ -216,7 +243,8 @@ func engineAdapters(opts flow.Options) adapters {
 
 // newEngineOn builds the engine over a table of adapters. A test passes a table with one adapter replaced.
 func newEngineOn(ctx context.Context, cfg config.Config, opts flow.Options, read pool.Reader, table adapters) (*flow.Engine, error) {
-	if err := table.writers.start(ctx, cfg, opts); err != nil {
+	table, err := table.started(ctx, cfg, opts)
+	if err != nil {
 		return nil, err
 	}
 
@@ -227,6 +255,7 @@ func newEngineOn(ctx context.Context, cfg config.Config, opts flow.Options, read
 // The agent steps get the same function, so one test scope decides for both kinds of step and one warning names them.
 func commandsOf(cfg config.Config, trees worktrees, folders *fstree.Folders, table adapters) (box gaterun.Sandbox, programs program.Programs, scoped func() bool) {
 	box = newGateSandbox(cfg.Projects, worktree.CloneLock{Repos: trees.repos}, folders)
+	box.Developer = table.developer
 	scoped = proc.ScopesStart(cfg.Agents.ReapLeftovers, proc.ProbeScope, table.runLog.logger)
 	wiring := wiringOf(cfg, trees, box, table)
 	wiring.Scoped = scoped
@@ -265,9 +294,9 @@ func depsOn(cfg config.Config, opts flow.Options, picks logins, table adapters) 
 	}
 }
 
-// checkedAgents returns steps with the checks that each agent step passes before its CLI starts.
+// checkedAgents returns steps with the checks that each agent step passes before its CLI starts, and with the developer folder that the gate sandbox has.
 func checkedAgents(steps agents, table adapters, box gaterun.Sandbox) agents {
-	steps.before = newReadiness(table, box)
+	steps.before, steps.developer = newReadiness(table, box), box.Developer
 
 	return steps
 }

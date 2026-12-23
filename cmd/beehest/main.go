@@ -59,6 +59,7 @@ func buildInfo(env map[string]string, version string, flow cli.Flow) cli.BuildIn
 		Items:        table.itemOpener(),
 		Doctor:       newDoctor(table, newSecurityRunner()),
 		Flow:         flow,
+		Agents:       initAgents(agentEntries(nil)),
 
 		GateRefusal: enforcers.Refusal,
 		OwnProgram:  ownProgramFor,

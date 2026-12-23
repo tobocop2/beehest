@@ -195,7 +195,7 @@ func OpenPushRepository(ctx context.Context, git proc.Runner, root, dir string) 
 
 // readPushRepository reads the existing push repository dir through git, which refuses a folder with no HEAD or no objects, and returns that refusal as a damaged repository.
 func readPushRepository(ctx context.Context, git proc.Runner, dir string) error {
-	out := git.Run(ctx, []string{"--git-dir=" + dir, gitRevParse, "--git-dir"})
+	out := git.Run(proc.WithReadOnly(ctx), []string{"--git-dir=" + dir, gitRevParse, "--git-dir"})
 	if out.SetupErr == nil && out.ExitCode != 0 {
 		return fmt.Errorf("the push repository %s is damaged: git %s exited with code %d: %s. Remove the folder %s, and the next open creates it again",
 			dir, gitRevParse, out.ExitCode, strings.TrimSpace(out.Stderr), dir)

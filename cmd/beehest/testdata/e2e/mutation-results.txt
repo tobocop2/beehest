@@ -133,28 +133,41 @@ stdout '^mutation-pr: run error a\.go:3 CONDITIONALS_BOUNDARY: the test run of t
 ! stdout '^mutation-pr: lived '
 stdout '^mutation-pr: end count=0 printed=0$'
 
-# The changed lines are the lines that gremlins reads from its own diff, which has context lines. For each hunk,
-# gremlins starts at the first line after the leading context and counts one line for each added line.
-# Edits on lines 3 and 7 of c.go form one hunk, so gremlins keeps lines 3 and 4 and skips line 7. That report matches.
+# The changed lines are the lines that gremlins reads from its own diff. In these cases the fake gremlins does as gremlins
+# v0.8.0: it runs "git diff --relative --merge-base" in the folder of the start, and keeps each mutant of GREMLINS_MUTANTS
+# that stands on an added line of that diff, or in a file that git does not track.
+env GREMLINS_REPORT=likegremlins
+# Edits on lines 3 and 7 of c.go form one hunk with unchanged lines between them. Lines 3 and 7 are changed, and line 4 is not.
 exec git -C repo checkout -q -b twoedits main
 cp c-twoedits.go repo/c.go
 exec git -C repo add c.go
 exec git -C repo -c user.name=e2e -c user.email=e2e@example.com commit -q -m twoedits
-env GREMLINS_REPORT=$WORK/twoedits.json
+env 'GREMLINS_MUTANTS=b.go:3 c.go:3 c.go:4 c.go:7'
 exec /bin/sh repo/scripts/mutation-pr.sh main
 stdout '^mutation-pr: applied=2 killed=2 lived=0 timed_out=0$'
 ! stdout 'does not match'
+# A report that keeps a mutant on the unchanged line 4 does not match.
+env GREMLINS_REPORT=$WORK/keptbetween.json
+! exec /bin/sh repo/scripts/mutation-pr.sh main
+stdout 'does not match the diff against main: .*, at c\.go:4$'
+env GREMLINS_REPORT=likegremlins
 
-# gremlins finds renames in its diff. A file that is renamed and edited has only its edited line changed. That report matches.
+# A file that is renamed and edited has only its edited line changed.
 exec git -C repo checkout -q -b renamed main
 exec git -C repo mv c.go d.go
 cp d-renamed.go repo/d.go
 exec git -C repo add d.go
 exec git -C repo -c user.name=e2e -c user.email=e2e@example.com commit -q -m renamed
-env GREMLINS_REPORT=$WORK/renamed.json
+env 'GREMLINS_MUTANTS=b.go:3 d.go:3 d.go:4 d.go:7'
 exec /bin/sh repo/scripts/mutation-pr.sh main
 stdout '^mutation-pr: applied=1 killed=1 lived=0 timed_out=0$'
 ! stdout 'does not match'
+# With diff.renames=false, gremlins reads the renamed file as a new file, so all its lines are changed. So does the script.
+exec git -C repo config diff.renames false
+exec /bin/sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: applied=3 killed=3 lived=0 timed_out=0$'
+! stdout 'does not match'
+exec git -C repo config --unset diff.renames
 # diff.noprefix removes the "b/" of the diff. gremlins still reads a file at the top folder by its name, and so does the script.
 exec git -C repo config diff.noprefix true
 exec /bin/sh repo/scripts/mutation-pr.sh main
@@ -186,6 +199,40 @@ stdout '^mutation-pr: applied=1 killed=1 lived=0 timed_out=0$'
 ! stdout 'does not match'
 env GIT_CONFIG_COUNT=0
 exec git -C repo config --unset diff.mnemonicPrefix
+
+# A file that moved into the folder of a start from outside it is a new file in the diff of that folder, so all its lines are changed.
+env GREMLINS_REPORT=likegremlins
+exec git -C repo checkout -q -b movedin main
+mkdir repo/sub
+exec git -C repo mv c.go sub/d.go
+cp d-renamed.go repo/sub/d.go
+exec git -C repo add sub/d.go
+exec git -C repo -c user.name=e2e -c user.email=e2e@example.com commit -q -m movedin
+env 'GREMLINS_MUTANTS=d.go:3 d.go:4 d.go:7'
+exec /bin/sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: applied=3 killed=3 lived=0 timed_out=0$'
+! stdout 'does not match'
+
+# gremlins takes every line of a file that git does not track as changed.
+exec git -C repo checkout -q cand
+cp cand.go repo/untracked.go
+cp cand.go repo/ü.go
+env 'GREMLINS_MUTANTS=a.go:3 untracked.go:3 ü.go:3'
+exec /bin/sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: applied=3 killed=3 lived=0 timed_out=0$'
+! stdout 'does not match'
+rm repo/untracked.go repo/ü.go
+
+# git writes a tab after a name that holds a space, and it quotes a name with non-ASCII characters. The script reads both names as they are.
+exec git -C repo checkout -q -b names main
+cp cand.go 'repo/my file.go'
+cp cand.go repo/é.go
+exec git -C repo add 'my file.go' é.go
+exec git -C repo -c user.name=e2e -c user.email=e2e@example.com commit -q -m names
+env 'GREMLINS_MUTANTS=my%file.go:3 é.go:3'
+exec /bin/sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: applied=2 killed=2 lived=0 timed_out=0$'
+! stdout 'does not match'
 
 # More than 50 lived mutants on changed lines: 50 finding lines and 50 marker lines; the summary line and the end marker hold the full count.
 exec git -C repo checkout -q -b many main
@@ -365,6 +412,27 @@ if [ "$GREMLINS_REPORT" = owndiff ]; then
 	printf '{"files":[{"file_name":"e.go","mutations":[{"line":3,"type":"CONDITIONALS_NEGATION","status":"%s"}]}]}' "$state" > "$5"
 	exit 0
 fi
+if [ "$GREMLINS_REPORT" = likegremlins ]; then
+	changed=$(git -c core.quotePath=false diff --relative --merge-base "$3" | awk '
+		/^diff --git / { hunk = 0; next }
+		!hunk && /^[+][+][+] b\// { file = substr($0, 7); sub(/\t$/, "", file); next }
+		/^@@ / { split($3, at, "[+,]"); line = at[2]; hunk = 1; next }
+		hunk && /^[+]/ { print file ":" line; line++; next }
+		hunk && /^ / { line++ }')
+	untracked=$(git -c core.quotePath=false ls-files --others --exclude-standard)
+	files=
+	for mutant in $GREMLINS_MUTANTS; do
+		# A "%" in GREMLINS_MUTANTS stands for a space of a file name.
+		mutant=$(printf '%s' "$mutant" | tr % ' ')
+		name=${mutant%:*}
+		[ -f "$name" ] || continue
+		state=SKIPPED
+		if printf '%s\n' "$changed" | grep -qx "$mutant" || printf '%s\n' "$untracked" | grep -qx "$name"; then state=KILLED; fi
+		files="$files${files:+,}{\"file_name\":\"$name\",\"mutations\":[{\"line\":${mutant#*:},\"type\":\"ARITHMETIC_BASE\",\"status\":\"$state\"}]}"
+	done
+	printf '{"files":[%s]}' "$files" > "$5"
+	exit 0
+fi
 cp "$GREMLINS_REPORT" "$5"
 -- fake/timeout --
 #!/bin/sh
@@ -391,10 +459,8 @@ exec dirname "$@"
 {"files":[{"file_name":"a.go","mutations":[{"line":3,"type":"CONDITIONALS_NEGATION","status":"NOT COVERED"},{"line":3,"type":"CONDITIONALS_BOUNDARY","status":"NOT COVERED"}]},{"file_name":"b.go","mutations":[{"line":3,"type":"CONDITIONALS_NEGATION","status":"SKIPPED"}]}]}
 -- skippedchanged.json --
 {"files":[{"file_name":"a.go","mutations":[{"line":3,"type":"CONDITIONALS_NEGATION","status":"SKIPPED"}]},{"file_name":"b.go","mutations":[{"line":3,"type":"CONDITIONALS_NEGATION","status":"SKIPPED"}]}]}
--- twoedits.json --
-{"files":[{"file_name":"b.go","mutations":[{"line":3,"type":"CONDITIONALS_NEGATION","status":"SKIPPED"}]},{"file_name":"c.go","mutations":[{"line":3,"type":"ARITHMETIC_BASE","status":"KILLED"},{"line":4,"type":"ARITHMETIC_BASE","status":"KILLED"},{"line":7,"type":"ARITHMETIC_BASE","status":"SKIPPED"}]}]}
--- renamed.json --
-{"files":[{"file_name":"b.go","mutations":[{"line":3,"type":"CONDITIONALS_NEGATION","status":"SKIPPED"}]},{"file_name":"d.go","mutations":[{"line":3,"type":"ARITHMETIC_BASE","status":"KILLED"},{"line":4,"type":"ARITHMETIC_BASE","status":"SKIPPED"},{"line":7,"type":"ARITHMETIC_BASE","status":"SKIPPED"}]}]}
+-- keptbetween.json --
+{"files":[{"file_name":"c.go","mutations":[{"line":3,"type":"ARITHMETIC_BASE","status":"KILLED"},{"line":4,"type":"ARITHMETIC_BASE","status":"KILLED"},{"line":7,"type":"ARITHMETIC_BASE","status":"KILLED"}]}]}
 -- lived-errored.json --
 {"files":[{"file_name":"a.go","mutations":[{"line":3,"type":"CONDITIONALS_NEGATION","status":"LIVED"},{"line":3,"type":"CONDITIONALS_BOUNDARY","status":"ERRORED"},{"line":3,"type":"ARITHMETIC_BASE","status":"KILLED"}]}]}
 -- errored.json --

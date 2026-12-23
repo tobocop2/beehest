@@ -109,7 +109,7 @@ func HooksOff(args []string) []string {
 }
 
 // Run runs git with the hooks off. A pinned runner runs no git when its folder is unknown, or the config of its clone cannot be listed or holds a
-// setting outside the allow list.
+// setting outside the allow list. A call that proc.WithReadOnly marked runs once more when git ended with no error and its output stayed open.
 func (r Runner) Run(ctx context.Context, args []string) model.CommandResult {
 	return r.run(ctx, gitbin.Args(args), false)
 }
@@ -118,7 +118,7 @@ func (r Runner) Run(ctx context.Context, args []string) model.CommandResult {
 // the config of the user, for the identity and the hooks folder: git config prints a value and starts no program, so a command in that config never runs.
 // The hooks setting must not reach it, so it does not use Args.
 func (r Runner) ReadConfig(ctx context.Context, key string) model.CommandResult {
-	return r.run(ctx, []string{configCommand, "--get", key}, true)
+	return r.run(proc.WithReadOnly(ctx), []string{configCommand, "--get", key}, true)
 }
 
 // run runs git with args in the repository of the runner. userConfig keeps the config of the user for the call (see local).
@@ -128,7 +128,7 @@ func (r Runner) run(ctx context.Context, args []string, userConfig bool) model.C
 		return refused(err)
 	}
 
-	return start(r.ExecRunner, userConfig, pin...).Run(ctx, args)
+	return gitbin.Run(ctx, start(r.ExecRunner, userConfig, pin...), args)
 }
 
 // pinned returns the variables that name the repository of a pinned runner, or the reason it runs no git. A runner from New names none.

@@ -10,8 +10,6 @@ env SHELL=/bin/bash
 exec git config --file home/.gitconfig user.name e2e
 exec git config --file home/.gitconfig user.email e2e@example.com
 exec sh wrap.sh $TOOLS
-# No agent step can start the git of Apple in /usr/bin, open folder or not. On a Mac with no other git, the git of the script gives its version itself.
-[darwin] exec sh apple.sh $TOOLS
 chmod 755 home/hidden/git
 
 fixture reap/readme.txt origin/readme.txt
@@ -47,9 +45,6 @@ stdout 'ok   git in the sandbox of local for the agent opencode'
 
 -- wrap.sh --
 printf '#!/bin/sh\nexec %s/git "$@"\n' "$1" > home/hidden/git
--- apple.sh --
-grep -q '"/usr/bin/git"' "$1/git" || exit 0
-printf '#!/bin/sh\n[ "$1" != --version ] || { echo "git version 2.50.0"; exit 0; }\nexec %s/git "$@"\n' "$1" > home/hidden/git
 -- body.txt --
 Do the work.
 -- flow/work.md --

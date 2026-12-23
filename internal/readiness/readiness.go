@@ -23,7 +23,7 @@ var (
 	ErrUnsupported = errors.New("beehest cannot check this here")
 	// ErrMissing is the cause when the gate would not find a program. A run stops.
 	ErrMissing = errors.New("the gate would not find a program")
-	// ErrSandboxGit is the cause when git does not start in an agent step because the sandbox closes its folder. A run stops.
+	// ErrSandboxGit is the cause when git does not start in an agent step because the sandbox closes its folder or a Mac has no developer folder. A run stops.
 	ErrSandboxGit = errors.New("git does not start in the sandbox of an agent step")
 	// ErrGitDoubt is the cause when git can fail in an agent step and the check cannot tell for certain. A run goes on.
 	ErrGitDoubt = errors.New("git can fail in an agent step")
