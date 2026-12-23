@@ -28,9 +28,7 @@ func AskShell(ctx context.Context, spec Spec, script string, limit time.Duration
 
 	defer os.RemoveAll(runDir)
 
-	box := *spec.Sandbox
-	box.Temp = runDir
-	spec.Sandbox, spec.Token = &box, ""
+	spec = askedIn(spec, runDir)
 	launch := launchOf(spec, runDir)
 
 	words, problem := commandWords(launch.Prefix, spec.Env["PATH"], p.Binary)
@@ -42,6 +40,15 @@ func AskShell(ctx context.Context, spec Spec, script string, limit time.Duration
 	env := envFor(spec, p, launch.Env, loginOf(spec, p))
 
 	return askConfined(ctx, c, runDir, Question{Program: shellOf(p, spec.Env["SHELL"]), Args: []string{"-c", script}, Dir: spec.Dir, Env: env, Timeout: limit})
+}
+
+// askedIn returns the spec for a question in the run folder runDir: its plan has that folder as the temporary one, and it has no token.
+func askedIn(spec Spec, runDir string) Spec {
+	box := *spec.Sandbox
+	box.Temp = runDir
+	spec.Sandbox, spec.Token = &box, ""
+
+	return spec
 }
 
 func unstarted(err error) model.CommandResult {

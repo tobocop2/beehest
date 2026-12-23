@@ -110,8 +110,13 @@ func Git(ctx context.Context, path string, run Shell) error {
 		return err
 	}
 
-	saw := fmt.Sprintf("`%s` printed %q, and `%s` printed %q", plainGit, strings.TrimSpace(printed[0]), pipedGit, strings.TrimSpace(printed[1]))
-	if slices.Contains(strings.Split(opened[0], "\n"), closedMark) {
+	return gitFault(path, slices.Contains(strings.Split(opened[0], "\n"), closedMark),
+		fmt.Sprintf("`%s` printed %q, and `%s` printed %q", plainGit, strings.TrimSpace(printed[0]), pipedGit, strings.TrimSpace(printed[1])))
+}
+
+// gitFault is the fault of a git that does not start the same way in each call. saw tells what the calls printed.
+func gitFault(path string, closed bool, saw string) error {
+	if closed {
 		return fmt.Errorf("%w: the sandbox closes %s, the first git on the PATH. Add %s to sandbox_read in the project file, or put another git first on the PATH. %s",
 			ErrSandboxGit, path, filepath.Dir(path), saw)
 	}

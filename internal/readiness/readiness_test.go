@@ -100,7 +100,7 @@ func TestPrograms_AScriptThatDoesNotReachItsEndIsNotChecked(t *testing.T) {
 	t.Parallel()
 
 	for name, run := range map[string]readiness.Shell{
-		"the setup fails":     func(ctx context.Context, script string) (string, error) { return sh(ctx, script) },
+		"the setup fails":     sh,
 		"the host is silent":  func(context.Context, string) (string, error) { return "", errors.New("connection refused") },
 		"the output is empty": func(context.Context, string) (string, error) { return "", nil },
 	} {
