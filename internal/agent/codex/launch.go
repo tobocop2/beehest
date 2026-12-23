@@ -7,9 +7,9 @@ import (
 )
 
 // Plain returns the launch of a run with no sandbox. Each folder of a file of in.Write is added as a writable root (--add-dir).
-// The skills list is not used: the profile has no SkillLine.
+// The read-only sandbox of a run that may not edit ignores that root, so the answer of such a run carries the outputs. The skills list is not used: the profile has no SkillLine.
 func (Adapter) Plain(in agent.LaunchInput) agent.Launch {
-	return agent.Launch{Args: slices.Concat(subagentsOff(in), addDirs(in.Write))}
+	return agent.Launch{Args: slices.Concat(subagentsOff(in), addDirs(in.Write))}.WithAnswer(in)
 }
 
 // subagentsOff returns the overrides that turn both subagent features off, or none for a run that may start subagents. An override wins over the config.toml

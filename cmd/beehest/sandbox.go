@@ -25,15 +25,15 @@ import (
 // The shell may read the work folder, the shared git directories of a linked work tree, the read paths of the project, the data file and the output file of the step, and nothing else under the home folder.
 // Outside the work folder, the agent may write only the output file of a step that declares outputs. The run spec carries that file, so every launch opens it, and the adapter adds it to the sandbox.
 // The folder of the data file is a working directory.
-// The credential paths come from the engine list, the project file and the config folder of the runner. The .env files of the work folder, at any depth
+// The credential paths come from the engine list, the project file and the login folder of the runner (loginDir). The .env files of the work folder, at any depth
 // and whether or not they exist yet, are denied by a pattern that the CLI matches when the file is used. The commits carry the git identity of the engine at the work folder.
-func (a agents) sandboxPlan(ctx context.Context, request flow.AgentRequest, folder, dir string) (agent.SandboxPlan, string) {
+func (a agents) sandboxPlan(ctx context.Context, request flow.AgentRequest, login, dir string) (agent.SandboxPlan, string) {
 	home, err := a.home()
 	if err != nil {
 		return agent.SandboxPlan{}, noHomeNote
 	}
 
-	plan := a.readPlan(request.Project, home, folder, dir)
+	plan := a.readPlan(request.Project, home, login, dir)
 	git := worktree.GitOf(repositoryOf(a.projects), request.Project, a.repos).Runner(dir, proc.DefaultTimeout)
 	closed, err := worktree.ClosedPaths(ctx, git, dir, home)
 	identity := a.identity(ctx, git)
@@ -53,11 +53,11 @@ func (a agents) sandboxPlan(ctx context.Context, request flow.AgentRequest, fold
 const noHomeNote = "beehest cannot find the home folder, so the sandbox cannot deny it. The step did not start."
 
 // readPlan is the part of a sandbox plan that the project and the runner give, for any step: what the shell reads and what it never reads.
-func (a agents) readPlan(name, home, folder, dir string) agent.SandboxPlan {
+func (a agents) readPlan(name, home, login, dir string) agent.SandboxPlan {
 	project := a.projects[name]
 
 	return agent.SandboxPlan{
-		Work: dir, Read: expandAll(project.SandboxRead, home), Deny: withSocket(credentialPaths(home, folder, project.SandboxDeny), a.env[model.SSHAgentVar]),
+		Work: dir, Read: expandAll(project.SandboxRead, home), Deny: withSocket(credentialPaths(home, login, project.SandboxDeny), a.env[model.SSHAgentVar]),
 		DenyPatterns: envPatterns(dir), DenyPatternsExcept: model.EnvOpenNames(), Developer: a.developer,
 	}
 }
@@ -117,7 +117,7 @@ func linkIn(folder string) string {
 // glob check runs for every step, with or without a sandbox. The credential check runs for a sandboxed step only: there the rule would open a path the
 // sandbox denies. A step with no sandbox can already read every path, and its rule names the one file. Without a home folder the credential paths
 // are not known, and only the glob check runs; a sandboxed step then stops in the plan for want of the home folder.
-func (a agents) outputNote(request flow.AgentRequest, folder string) string {
+func (a agents) outputNote(request flow.AgentRequest, login string) string {
 	write := outputWrites(request)
 	if len(write) == 0 {
 		return ""
@@ -126,7 +126,7 @@ func (a agents) outputNote(request flow.AgentRequest, folder string) string {
 	var deny []string
 
 	if home, err := a.home(); err == nil && request.Sandbox != nil {
-		deny = credentialPaths(home, folder, a.projects[request.Project].SandboxDeny)
+		deny = credentialPaths(home, login, a.projects[request.Project].SandboxDeny)
 	}
 
 	return stateNote(deny, write...)
@@ -362,13 +362,22 @@ func deniesWrite(plan agent.SandboxPlan, path string) bool {
 	return slices.ContainsFunc(slices.Concat(plan.Deny, plan.DenyWrite, plan.DenyPatterns, plan.DenyWritePatterns), func(rule string) bool { return within(rule, path) })
 }
 
-// credentialPaths returns the absolute credential paths: the engine list expanded under home, the config folder of the runner and the project additions.
+// loginDir returns the folder that holds the login of a runner with the config folder folder: that folder, or the one below it that the profile names.
+func loginDir(adapter agent.Adapter, folder string) string {
+	if adapter == nil || folder == "" || adapter.Profile().LoginDir == "" {
+		return folder
+	}
+
+	return filepath.Join(folder, adapter.Profile().LoginDir)
+}
+
+// credentialPaths returns the absolute credential paths: the engine list expanded under home, the login folder of the runner and the project additions.
 // A path appears once.
-func credentialPaths(home, configDir string, extra []string) []string {
+func credentialPaths(home, login string, extra []string) []string {
 	paths := homeCredentials(home)
 
-	if configDir != "" {
-		paths = append(paths, model.ExpandHome(configDir, home))
+	if login != "" {
+		paths = append(paths, model.ExpandHome(login, home))
 	}
 
 	paths = append(paths, expandAll(extra, home)...)

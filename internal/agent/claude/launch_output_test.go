@@ -36,6 +36,18 @@ func TestLaunch_AStepWithNoSandboxOpensItsOutputFileToTheFileTools(t *testing.T)
 	assert.Equal(t, []string{"Read(//state/outputs/7.review/output.json)", "Edit(//state/outputs/7.review/output.json)"}, allowRules(t, args))
 }
 
+func TestLaunch_AStepWithNoEditsWritesItsOutputFileItselfSoThePromptAndTheAnswerDoNotChange(t *testing.T) {
+	t.Parallel()
+
+	in := agent.LaunchInput{RunDir: t.TempDir(), Write: []string{outputFile}}
+	plan := agent.SandboxPlan{Work: "/work", Temp: "/tmp/box"}
+
+	for name, launch := range map[string]agent.Launch{"plain": claude.New(nil).Plain(in), "sandbox": claude.New(nil).Sandbox(plan, in)} {
+		assert.Empty(t, launch.PromptEnd, name)
+		assert.Empty(t, launch.AnswerFile, name)
+	}
+}
+
 func TestLaunch_AStepWithNoOutputFileAddsOnlyTheDeniedToolsAndTheAttributionSetting(t *testing.T) {
 	t.Parallel()
 

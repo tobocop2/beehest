@@ -31,6 +31,15 @@ def commits(name, since):
     """Returns the number of commits that the second end of the range has and the first end does not, as text. It is empty when git cannot read the range."""
     return command(name = name, run = ["git", "rev-list", "--count", since]).stdout.strip()
 
+def on_old_base(base, check):
+    """Returns True when the head of the item is a commit that the base branch had before its history changed. Git finds it in the log of the fetched branch."""
+    fork = command(name = "fork", run = ["git", "merge-base", "--fork-point", "origin/" + base, "HEAD"]).stdout.strip()
+    return fork != "" and fork == check.head
+
+def made_commits():
+    """Returns True when the log of the item branch shows a commit that the item made. The log stays when beehest removes the worktree, and it is empty after git expired it."""
+    return command(name = "made", run = ["git", "log", "-g", "-E", "--grep-reflog=^(commit|cherry-pick|revert|am)", "--format=%H", "@{0}"]).stdout.strip() != ""
+
 def start_gate(item):
     """Stops the item when the gate does not pass before any change, so no agent starts on a repository that the gate cannot judge.
     An item with no commit of its own first moves forward to the present base, so a repair on the base counts. An item with commits of its own is never moved,
@@ -46,6 +55,10 @@ def start_gate(item):
         check = gate(name = "start")
         if check.passed:
             return
+    # The check of a changed base sits behind patched: an open run that already went past its start gate replays with none.
+    if own != "0" and patched("changed-base") and on_old_base(base, check) and not made_commits():
+        folder = command(name = "folder", run = ["git", "rev-parse", "--show-toplevel"]).stdout.strip()
+        fail("REFUSE: the gate does not pass, and the history of %s changed after item %s started. Git shows no commit that the item made, and the item cannot move to the new history. No agent started. %s\nCorrect the gate on %s if it still fails there. Then add a new item with beehest item add, and run that item. If this item had work of its own, that work is at commit %s in %s." % (base, item.id, check.report, base, check.head, folder))
     if own != "0" and not is_void(check):
         return
     fail("REFUSE: the gate does not pass on %s, before any change. No agent started. %s\nCorrect `gate` and `test_report` in the project file, or commit the files that the gate needs. %s\nIf this item must repair the gate itself, remove the start gate from workflow.star." % (base, check.report, again(item)))

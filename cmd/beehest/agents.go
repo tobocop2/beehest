@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/atomicfile"
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/fstree"
@@ -227,8 +228,26 @@ func (a agents) runIn(ctx context.Context, request flow.AgentRequest, runner mod
 	result, err := endOf(adapter, ready.folder, dir, tap, a.runCosted(ctx, tap, spec, request.Model))
 	result.Resumed, result.Denials = resumed, markClosed(result.Denials, ready.box)
 
-	return result, err
+	return withAnswer(result, err)
 }
+
+// withAnswer writes the output file of a run whose answer carries the outputs. A run that ended with an error keeps that error and writes nothing.
+// It replaces the file by a rename: the folder of the file is open to the run, which could leave a link in its place.
+func withAnswer(result agent.Result, err error) (agent.Result, error) {
+	answer := result.Answer()
+	if err != nil || answer == "" {
+		return result, err
+	}
+
+	if err := atomicfile.Write(result.AnswerFile, []byte(answer+"\n"), answerFileMode); err != nil {
+		return result, fmt.Errorf("write the output file %s: %w", result.AnswerFile, err)
+	}
+
+	return result, nil
+}
+
+// answerFileMode is the mode of an output file that beehest writes: the owner reads and writes it.
+const answerFileMode = 0o600
 
 // askerOf returns the Asker for the calls that the engine makes to the CLI of a step outside the run: under the enforcer of the step when it has one, as it is when it has none.
 func askerOf(adapter agent.Adapter, ready stepReady) agent.Asker {
@@ -436,7 +455,8 @@ func modelPhrase(model string) string {
 
 // boxOf returns the sandbox plan of a step, or nil when the step has no sandbox. A step that cannot start, for want of its sandbox or a price to check its cost cap, returns the reason.
 func (a agents) boxOf(ctx context.Context, request flow.AgentRequest, folder, dir string, adapter agent.Adapter) (*agent.SandboxPlan, string) {
-	note := cmp.Or(a.unpricedCapNote(adapter, request), a.outputNote(request, folder))
+	login := loginDir(adapter, folder)
+	note := cmp.Or(a.unpricedCapNote(adapter, request), a.outputNote(request, login))
 	if note != "" {
 		return nil, note
 	}
@@ -449,7 +469,7 @@ func (a agents) boxOf(ctx context.Context, request flow.AgentRequest, folder, di
 		return nil, note
 	}
 
-	plan, note := a.sandboxPlan(ctx, request, folder, dir)
+	plan, note := a.sandboxPlan(ctx, request, login, dir)
 	if note = cmp.Or(note, planLinkNote(plan)); note != "" {
 		return nil, note
 	}
