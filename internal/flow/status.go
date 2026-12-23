@@ -858,6 +858,8 @@ type OpenRun struct {
 	Sandbox model.SandboxMode
 	// Delayed is true when the run waits in a debounce window and has not started.
 	Delayed bool
+	// Pass is true when the run is a pass of a round. A replace does not end a pass: a start that replaces joins it.
+	Pass bool
 }
 
 // OpenRun returns the open run of the item. It reads the store and launches nothing.
@@ -878,7 +880,9 @@ func (c *Client) OpenRun(item string) (OpenRun, error) {
 
 	in, err := last.input()
 
-	return OpenRun{Open: true, Run: last.Status.ID, File: in.File, Sandbox: in.UsedSandbox(), Delayed: last.delayed()}, err
+	_, _, isPass := passOfRun(last.Status.ID)
+
+	return OpenRun{Open: true, Run: last.Status.ID, File: in.File, Sandbox: in.UsedSandbox(), Delayed: last.delayed(), Pass: isPass}, err
 }
 
 // latest returns the newest run of an item, and refuses a run that another version of beehest started.

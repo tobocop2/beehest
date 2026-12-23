@@ -51,6 +51,7 @@ func TestOpenRun_TheOpenPassOfARoundIsTheOpenRunOfTheRoundItem(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, open.Open, "the attempt of the item ended, the pass did not")
 	assert.Equal(t, testPassID, open.Run)
+	assert.True(t, open.Pass, "the CLI needs to know that a replace does not end this run")
 }
 
 func TestOpenRun_ARoundWhoseEveryRunEndedHasNoOpenRun(t *testing.T) {
@@ -158,4 +159,19 @@ func TestRunContinues_AStartThatReadTheOpenPassGivesItsEndWhenTheRoundEndsFirst(
 
 	require.Error(t, err, "the pass was cancelled, and the start gives that end")
 	assert.Equal(t, before, len(rowsOf(t, client, testRound)), "the start planned no new attempt")
+}
+
+func TestRunContinues_AnOpenPassOfAnotherBuildAndAnotherProjectGetsTheRoundRestartTextNotTheProjectConflict(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	leaveOpenPass(t, h)
+
+	h.opts.Version = otherBuild
+	engine := h.engine(t)
+
+	_, err := engine.RunFile(testRound, "another-project", flowFileOf(h), modeOff(), RunContinues(testPassID))
+
+	require.ErrorIs(t, err, errStranded)
+	assert.Contains(t, err.Error(), "beehest round restart", "the build check of the pass comes before the project check")
 }

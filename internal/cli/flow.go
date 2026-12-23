@@ -774,7 +774,8 @@ func (f flowCommands) openRun(stdout io.Writer, client Steering, opts flow.Optio
 		return open, nil
 	}
 
-	if opts.OnOpen == workflow.OnOpenReplace {
+	// A replace ends the run of an item, not a pass of its round: the start joins the pass, so the line says that it continues.
+	if opts.OnOpen == workflow.OnOpenReplace && !open.Pass {
 		_, _ = fmt.Fprintf(stdout, "item %s replaces its open run, which pinned %s\n", item, open.File)
 
 		return open, nil
