@@ -37,16 +37,16 @@
 # The end marker "mutation-pr: end count=N printed=P" is the last "mutation-pr:" line of every run that prints a result
 # line ("not applicable", "no candidate" or the counts line). N is the number of lived mutants, and P is the number of
 # marker lines. A run that stops before its result line is a tool error and prints no end marker.
-#
-# dash 0.5.13 to 0.5.13.5 adds bytes to a value with non-ASCII bytes in each expansion that is not an argument of a command:
-# x=$y, x=$(command) and a redirect target. So a name or a ref reaches a variable only with "read" or as the argument
-# export "x=$y", and the lists of names go through pipes and files.
 # A diff with no Go source change prints "not applicable" and exits 0. A git diff that fails is an error.
 # A diff whose changed non-test lines hold no operator that gremlins mutates prints "no candidate: <reason>" and
 # exits 0, with no counts line. The script reads that from a report whose mutants are all skipped, and only after it
 # proves that the report matches the diff: each file of the report exists, and the mutants that the report does not
 # skip are exactly the mutants on the changed lines of the diff that gremlins runs. An empty report,
 # or one that does not match, fails.
+#
+# dash 0.5.13 to 0.5.13.5 adds bytes to a value with non-ASCII bytes in each expansion that is not an argument of a command:
+# x=$y, x=$(command) and a redirect target. So a name or a ref reaches a variable only with "read" or as the argument
+# export "x=$y", and the lists of names go through pipes and files.
 set -eu
 
 if [ $# -ne 1 ] || [ -z "$1" ]; then

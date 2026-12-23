@@ -31,6 +31,7 @@ const (
 const (
 	e2eUserManagerCondition = "usermanager"
 	e2eSandboxCondition     = "sandbox"
+	e2eDashFaultCondition   = "dashfault"
 	e2eHostRuntimeVariable  = "HOST_XDG_RUNTIME_DIR"
 	e2eHostSystemdRunDir    = "HOST_SYSTEMD_RUN_DIR"
 )
@@ -79,9 +80,6 @@ func e2eCondition(name string) (bool, error) {
 		return false, &unknownCondition{name}
 	}
 }
-
-// e2eDashFaultCondition is true when the dash on the path changes a non-ASCII name that it assigns, as 0.5.13 to 0.5.13.5 do.
-const e2eDashFaultCondition = "dashfault"
 
 // dashChangesNames assigns "\u00fc" in dash, in the locale of a script, and reports whether the bytes come back changed.
 func dashChangesNames() bool {
