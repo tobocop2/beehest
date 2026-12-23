@@ -71,7 +71,9 @@ func TestRefuseUncommitted_LeavesEveryOtherFolderToTheGate(t *testing.T) {
 		refused bool
 	}{
 		"a folder with a change": {func(*harness, *folderGate, *ExclusiveInput) {}, true},
-		"a gate of a commit":     {func(_ *harness, _ *folderGate, in *ExclusiveInput) { in.Request.At = gatedHead }, false},
+		"a gate of a commit": {func(h *harness, gated *folderGate, in *ExclusiveInput) {
+			h.gate.via, in.Request.At = gated, gatedHead
+		}, false},
 		"a project with no repository": {func(h *harness, _ *folderGate, _ *ExclusiveInput) {
 			h.repository = func(string) bool { return false }
 		}, false},
