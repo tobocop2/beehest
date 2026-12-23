@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 // leaveOpenPass runs the round item under the build of the harness, starts a pass of the round, ends the attempt of the item as a hand-off does, and stops the engine.
@@ -174,4 +176,23 @@ func TestRunContinues_AnOpenPassOfAnotherBuildAndAnotherProjectGetsTheRoundResta
 
 	require.ErrorIs(t, err, errStranded)
 	assert.Contains(t, err.Error(), "beehest round restart", "the build check of the pass comes before the project check")
+}
+
+func TestClientJoin_AReplaceOfARoundItemWithAnOpenPassJoinsThePassAndPlansNoAttempt(t *testing.T) {
+	t.Parallel()
+
+	w := openWaitingPass(t)
+	file := writeFlow(t, updateFlow)
+
+	in, err := pinnedInput(w.engine.checker, testRound, testProject, file, modeOff(), RunOnOpen(workflow.OnOpenReplace))
+	require.NoError(t, err)
+
+	handle, err := w.client.planAndHandle(t.Context(), in)
+
+	require.NoError(t, err)
+	assert.Equal(t, w.pass, handle.GetWorkflowID(), "a replace does not end the open pass of a round: the start joins it")
+
+	newest, err := newestOf(w.client.store(), testRound)
+	require.NoError(t, err)
+	assert.Equal(t, 1, newest.Attempt, "no new attempt of the round item exists")
 }
