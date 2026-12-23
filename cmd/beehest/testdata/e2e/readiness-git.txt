@@ -1,5 +1,6 @@
-# The first git on the PATH lies in a folder that the sandbox of an agent step cannot read, as a personal bin folder before the system one does.
-# The run stops before the CLI of the first step starts, and the message names the git and the setting.
+# The first git on the PATH lies in the home folder, which the sandbox of a Claude step closes, as a personal bin folder before the system one does.
+# The CLI of the step makes the sandbox and the PATH of its shell, so the fault is not certain: the run says so in one line that names the git and the
+# setting, and goes on to its end.
 [!linux] [!darwin] skip 'no sandbox enforcer'
 isolate
 
@@ -25,12 +26,12 @@ env HOME=$WORK/home
 env PATH=$WORK/home/hidden${:}$PATH
 
 exec beehestreal item add local add-greeting --title 'Add a greeting' --body-file body.txt
-! exec beehestreal run add-greeting local --workflow local/workflow.star
-stderr 'git in the sandbox of local'
-stderr 'hidden/git --version. does not run'
+exec beehestreal run add-greeting local --workflow local/workflow.star
+stderr -count=1 'git in the sandbox of local for the agent claude'
+stderr 'closes .*hidden, where the first git on the PATH is'
 stderr 'to sandbox_read in the project file'
-stderr 'The step did not start'
-! exists calls.log
+! stderr 'The step did not start'
+cmp calls.log expected-calls.log
 
 -- wrap.sh --
 printf '#!/bin/sh\nexec %s/git "$@"\n' "$1" > home/hidden/git

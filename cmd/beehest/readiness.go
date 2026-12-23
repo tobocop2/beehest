@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -16,15 +15,14 @@ import (
 	"time"
 
 	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/check/shell"
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/fstree"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/readiness"
-	"github.com/tobocop2/beehest/internal/sandbox"
 	"github.com/tobocop2/beehest/internal/sandbox/gaterun"
-	"github.com/tobocop2/beehest/internal/sandbox/gitreads"
 )
 
 // readinessLimit is the longest one script of a check may run on this machine.
@@ -39,24 +37,24 @@ type prober interface {
 type readinessChecks struct {
 	table adapters
 	box   gaterun.Sandbox
-	env   map[string]string
-	// passed holds each run and project whose checks passed in this process.
+	// passed holds each run, project and runner whose checks need no second look in this process.
 	passed *sync.Map
 }
 
 func newReadiness(table adapters, box gaterun.Sandbox) *readinessChecks {
-	return &readinessChecks{table: table, box: box, env: config.ProcessEnv(), passed: &sync.Map{}}
+	return &readinessChecks{table: table, box: box, passed: &sync.Map{}}
 }
 
-// doctorReadiness checks every project of the config, each on each host that it declares.
-func doctorReadiness(table adapters) func(context.Context, map[string]config.Project) []readiness.Finding {
-	return func(ctx context.Context, projects map[string]config.Project) []readiness.Finding {
-		checks := newReadiness(table, newGateSandbox(projects, worktree.CloneLock{}, &fstree.Folders{}))
+// doctorReadiness checks every project of the config: its programs on each host that it declares, and git in the sandbox of each kind of runner of the config.
+func doctorReadiness(table adapters) func(context.Context, config.Config) []readiness.Finding {
+	return func(ctx context.Context, cfg config.Config) []readiness.Finding {
+		checks := newReadiness(table, newGateSandbox(cfg.Projects, worktree.CloneLock{}, &fstree.Folders{}))
+		steps := agents{projects: cfg.Projects, adapter: table.agent, env: config.ProcessEnv(), home: checks.box.Home, enforcer: checks.box.Enforcer}
 
 		var found []readiness.Finding
 
-		for _, name := range slices.Sorted(maps.Keys(projects)) {
-			project := projects[name].Project
+		for _, name := range slices.Sorted(maps.Keys(cfg.Projects)) {
+			project := cfg.Projects[name].Project
 			if len(project.Needs.Programs) > 0 {
 				for _, cluster := range project.DeclaredHosts() {
 					found = append(found, checks.programs(ctx, name, project, cluster))
@@ -64,7 +62,9 @@ func doctorReadiness(table adapters) func(context.Context, map[string]config.Pro
 			}
 
 			if project.SandboxByDefault() {
-				found = append(found, checks.git(ctx, name, project))
+				for _, runner := range oneOfEachAgent(cfg.Runners) {
+					found = append(found, steps.doctorGit(ctx, name, runner))
+				}
 			}
 		}
 
@@ -72,25 +72,81 @@ func doctorReadiness(table adapters) func(context.Context, map[string]config.Pro
 	}
 }
 
-// note says why an agent step of the run does not start, or "". It checks the programs on the build host of the project, and the git of a step with a sandbox.
-// A check that beehest cannot run here does not stop the step. A pass is kept for the run, and a failure is checked again.
-func (p *readinessChecks) note(ctx context.Context, run, name string, sandboxed bool) string {
-	key := run + "\x00" + name + "\x00" + strconv.FormatBool(sandboxed)
+// oneOfEachAgent returns the first runner of each agent. Two runners of one agent start the same CLI with the same sandbox.
+func oneOfEachAgent(runners []model.Runner) []model.Runner {
+	var first []model.Runner
+
+	for _, runner := range runners {
+		if !slices.ContainsFunc(first, func(kept model.Runner) bool { return kept.Agent == runner.Agent }) {
+			first = append(first, runner)
+		}
+	}
+
+	return first
+}
+
+// doctorGit checks git for a step of the runner in an empty folder, with the read plan and the enforcer that a real step gets.
+func (a agents) doctorGit(ctx context.Context, name string, runner model.Runner) readiness.Finding {
+	finding := gitFinding(name, runner)
+	finding.Err = inEmptyFolder(func(dir string) error {
+		home, err := a.home()
+		if err != nil {
+			return fmt.Errorf("%w: find the home folder: %w", readiness.ErrNotChecked, err)
+		}
+
+		adapter := a.adapter(runner.Agent)
+		folder, unknown := a.configFolder(runner, adapter)
+		box := a.readPlan(name, home, folder, dir)
+		enforcer, unconfined := a.enforcerOf(name, adapter, &box)
+
+		if note := cmp.Or(unknown, readNote(box.Read, home, box.Deny), unconfined); note != "" {
+			return fmt.Errorf("%w: %s", readiness.ErrNotChecked, note)
+		}
+
+		return gitOf(ctx, home, agent.Spec{Adapter: adapter, Runner: runner, Dir: dir, Env: a.env, ConfigFolder: folder, Sandbox: &box, Enforcer: enforcer})
+	})
+
+	return finding
+}
+
+// note says why an agent step of the run does not start, or "". It checks the programs on the build host of the project, and git for the step of spec when
+// the step has a sandbox. Only a fault that the check saw stops the step. Any other finding is one line of the log, and a check that did not run is made
+// again before the next step.
+func (p *readinessChecks) note(ctx context.Context, run, name string, spec agent.Spec) string {
+	key := strings.Join([]string{run, name, spec.Runner.Name, strconv.FormatBool(spec.Sandbox != nil)}, "\x00")
 	if _, done := p.passed.Load(key); done {
 		return ""
 	}
 
-	if failed := failedChecks(p.ofStep(ctx, name, sandboxed)); len(failed) > 0 {
+	var failed []string
+
+	again := false
+
+	for _, finding := range p.ofStep(ctx, name, spec) {
+		switch {
+		case finding.Err == nil || errors.Is(finding.Err, readiness.ErrUnsupported):
+		case finding.Stops():
+			failed = append(failed, finding.Name+": "+finding.Err.Error())
+		default:
+			again = again || errors.Is(finding.Err, readiness.ErrNotChecked)
+
+			p.table.runLog.logger().Warn(finding.Name+": "+finding.Err.Error(), "run", run)
+		}
+	}
+
+	if len(failed) > 0 {
 		return "the checks before the step failed. " + strings.Join(failed, ". ") + ". The step did not start."
 	}
 
-	p.passed.Store(key, true)
+	if !again {
+		p.passed.Store(key, true)
+	}
 
 	return ""
 }
 
 // ofStep runs the checks that an agent step of the project needs.
-func (p *readinessChecks) ofStep(ctx context.Context, name string, sandboxed bool) []readiness.Finding {
+func (p *readinessChecks) ofStep(ctx context.Context, name string, spec agent.Spec) []readiness.Finding {
 	var found []readiness.Finding
 
 	project := p.box.Projects[name].Project
@@ -98,24 +154,20 @@ func (p *readinessChecks) ofStep(ctx context.Context, name string, sandboxed boo
 		found = append(found, p.programs(ctx, name, project, project.BuildHost))
 	}
 
-	if sandboxed {
-		found = append(found, p.git(ctx, name, project))
+	if spec.Sandbox != nil && spec.Adapter != nil {
+		finding := gitFinding(name, spec.Runner)
+
+		home, err := p.box.Home()
+		if err != nil {
+			finding.Err = fmt.Errorf("%w: find the home folder: %w", readiness.ErrNotChecked, err)
+		} else {
+			finding.Err = gitOf(ctx, home, spec)
+		}
+
+		found = append(found, finding)
 	}
 
 	return found
-}
-
-// failedChecks names each check that did not pass. A check that beehest cannot run here is not one.
-func failedChecks(found []readiness.Finding) []string {
-	var failed []string
-
-	for _, finding := range found {
-		if finding.Err != nil && !errors.Is(finding.Err, readiness.ErrUnsupported) {
-			failed = append(failed, finding.Name+": "+finding.Err.Error())
-		}
-	}
-
-	return failed
 }
 
 // programs looks for the programs of the project on one of its hosts.
@@ -157,9 +209,9 @@ func (p *readinessChecks) hostShell(project model.Project) (readiness.Shell, err
 func (p *readinessChecks) programsHere(ctx context.Context, name string, project model.Project) readiness.Finding {
 	finding := readiness.Finding{Name: "programs of the gate of " + name + " on this machine"}
 	finding.Err = inEmptyFolder(func(dir string) error {
-		run := plainShell(dir)
+		run := plainShell(dir, readinessLimit)
 		if p.box.Applies(name, false) {
-			run = p.gateShell(name, dir)
+			run = p.gateShell(name, dir, readinessLimit)
 		}
 
 		return readiness.Programs(ctx, project.Needs, "this machine", run)
@@ -168,112 +220,91 @@ func (p *readinessChecks) programsHere(ctx context.Context, name string, project
 	return finding
 }
 
-// git starts git in the sandbox of an agent step of the project, with the shell of the person who runs beehest.
-func (p *readinessChecks) git(ctx context.Context, name string, project model.Project) readiness.Finding {
-	finding := readiness.Finding{Name: "git in the sandbox of " + name}
-
-	enforcer, err := p.box.Enforcer(project.SandboxEnforcer)
-	if err != nil {
-		finding.Err = fmt.Errorf("%w: %w", readiness.ErrUnsupported, err)
-
-		return finding
-	}
-
-	path, err := proc.LookPath("git", p.env["PATH"])
-	if err != nil {
-		finding.Err = fmt.Errorf("%w: %w", readiness.ErrSandboxGit, err)
-
-		return finding
-	}
-
-	finding.Err = p.startGit(ctx, enforcer, project, path)
-
-	return finding
+// gitFinding is the finding of the git check for a step of the project on the runner, with no result yet.
+func gitFinding(name string, runner model.Runner) readiness.Finding {
+	return readiness.Finding{Name: fmt.Sprintf("git in the sandbox of %s for the agent %s", name, runner.Agent)}
 }
 
-// startGit runs the calls of the check in an empty folder under the read rule of an agent step.
-func (p *readinessChecks) startGit(ctx context.Context, enforcer sandbox.Enforcer, project model.Project, path string) error {
-	return inEmptyFolder(func(dir string) error {
-		plan, err := p.agentReads(project, dir, path)
-		if err != nil {
-			return fmt.Errorf("%w: %w", readiness.ErrNotChecked, err)
+// gitOf looks at the first git on the PATH in the sandbox of the step of spec. For a CLI that beehest confines, it starts git under the plan, the enforcer and
+// the environment of the step. A CLI with a sandbox of its own makes a part of its plan and the PATH of its shell itself, so there the check starts nothing.
+func gitOf(ctx context.Context, home string, spec agent.Spec) error {
+	profile := spec.Adapter.Profile()
+	if !profile.Sandbox {
+		return fmt.Errorf("%w: %s has no sandbox", readiness.ErrUnsupported, profile.Binary)
+	}
+
+	path, err := proc.LookPath(model.ToolGit, spec.Env["PATH"])
+	if err != nil {
+		return fmt.Errorf("%w: git is not on the PATH: %w", readiness.ErrGitDoubt, err)
+	}
+
+	if profile.Confine {
+		return readiness.Git(ctx, shell.RealPath(path), stepShell(spec, readinessLimit))
+	}
+
+	return homeGit(home, path, spec)
+}
+
+// homeGit is in doubt about a git in the home folder that the plan of the step does not open, by the name on the PATH or by the file that the name links to.
+// The CLI closes that folder: its shell can start another git, or none at the start of a pipe. The shell of the CLI can also have another PATH than beehest,
+// so this is never known for certain.
+func homeGit(home, path string, spec agent.Spec) error {
+	for _, file := range []string{path, shell.RealPath(path)} {
+		folder := filepath.Dir(file)
+		opened := func(open string) bool { return open == file || within(open, folder) }
+
+		if within(home, folder) && !slices.ContainsFunc(spec.Sandbox.Opened(), opened) {
+			return fmt.Errorf("%w: the sandbox of %s closes %s, where the first git on the PATH is, so a step can start another git, or none at the start of a pipe. "+
+				"Add %s to sandbox_read in the project file, or put another git first on the PATH", readiness.ErrGitDoubt, spec.Adapter.Profile().Binary, folder, folder)
 		}
-
-		return readiness.Git(ctx, path, p.agentShell(enforcer, plan, dir))
-	})
-}
-
-// agentReads is what the check lets git read: the system folders, each folder of the PATH and the folder above the git outside the home folder,
-// sandbox_read and the folder dir of the step. Nothing else of the home folder is open, as in an agent step.
-func (p *readinessChecks) agentReads(project model.Project, dir, git string) (sandbox.Plan, error) {
-	home, err := p.box.Home()
-	if err != nil {
-		return sandbox.Plan{}, fmt.Errorf("find the home folder: %w", err)
 	}
 
-	folders := filepath.SplitList(p.env["PATH"])
-	if real, err := filepath.EvalSymlinks(git); err == nil {
-		folders = append(folders, filepath.Dir(filepath.Dir(real)))
-	}
-
-	read := slices.Concat(sandbox.SystemRead(), gitreads.DeveloperReads(p.box.Developer), readiness.OutsideHome(home, folders),
-		[]string{dir}, p.box.Policy.ExpandAll(project.SandboxRead, home))
-
-	return sandbox.Plan{Read: read, Write: append(sandbox.SystemWrite(), dir), Developer: p.box.Developer}, nil
+	return nil
 }
 
-// agentShell runs a script in the folder dir under plan, with the SHELL of the person who runs beehest and the environment of an agent step.
-func (p *readinessChecks) agentShell(enforcer sandbox.Enforcer, plan sandbox.Plan, dir string) readiness.Shell {
+// stepShell runs a script the way the CLI of the step of spec starts a command.
+func stepShell(spec agent.Spec, limit time.Duration) readiness.Shell {
 	return func(ctx context.Context, script string) (string, error) {
-		ctx, cancel := context.WithTimeout(ctx, readinessLimit)
-		defer cancel()
-
-		var out bytes.Buffer
-
-		command := sandbox.Command{Argv: []string{cmp.Or(p.env["SHELL"], "sh"), "-c", script}, Dir: dir, Env: p.agentEnv(dir), Stdout: &out, Stderr: &out}
-		if _, err := sandbox.Execute(ctx, enforcer, plan, command); err != nil {
-			return out.String(), fmt.Errorf("start the sandbox: %w", err)
-		}
-
-		return out.String(), nil
+		return printedBy(ctx, agent.AskShell(ctx, spec, script, limit), limit)
 	}
-}
-
-// agentEnv is the environment of the check: that of the shell of an agent step, with its temporary folder at dir. git reads no config file of the owner.
-func (p *readinessChecks) agentEnv(dir string) []string {
-	shell := agent.ShellEnv(p.env, agent.SandboxPlan{})
-	shell["TMPDIR"] = dir
-
-	var env []string
-
-	for _, name := range slices.Sorted(maps.Keys(shell)) {
-		env = append(env, name+"="+shell[name])
-	}
-
-	return append(env, gitreads.DeveloperEnv(p.box.Developer, dir)...)
 }
 
 // gateShell runs a script with sh in the folder dir under the gate sandbox of the project.
-func (p *readinessChecks) gateShell(name, dir string) readiness.Shell {
+func (p *readinessChecks) gateShell(name, dir string, limit time.Duration) readiness.Shell {
 	return func(ctx context.Context, script string) (string, error) {
-		out, code := p.box.RunOwn(ctx, name, dir, []string{"sh", "-c", script}, nil, readinessLimit)
+		out, code := p.box.RunOwn(ctx, name, dir, []string{"sh", "-c", script}, nil, limit)
+		done := model.CommandResult{Stdout: out, TimedOut: code == model.ExitTimedOut}
+
 		if code == model.SandboxFailed && strings.Contains(out, "beehest sandbox: ") {
-			return out, errors.New(strings.TrimSpace(out))
+			done.SetupErr = errors.New(strings.TrimSpace(out))
 		}
 
-		return out, nil
+		return printedBy(ctx, done, limit)
 	}
 }
 
 // plainShell runs a script with sh in dir. A script that fails prints no end line, so its exit code is not read.
-func plainShell(dir string) readiness.Shell {
+func plainShell(dir string, limit time.Duration) readiness.Shell {
 	return func(ctx context.Context, script string) (string, error) {
 		runner := proc.NewExecRunner("sh", dir)
-		runner.Timeout = readinessLimit
-		done := runner.Run(ctx, []string{"-c", script})
+		runner.Timeout = limit
 
-		return done.Stdout + done.Stderr, nil
+		return printedBy(ctx, runner.Run(ctx, []string{"-c", script}), limit)
 	}
+}
+
+// printedBy returns what a script printed, each stream from the start of a line, or why the script did not run to its own end.
+func printedBy(ctx context.Context, done model.CommandResult, limit time.Duration) (string, error) {
+	out := done.Stdout + "\n" + done.Stderr
+
+	switch {
+	case ctx.Err() != nil:
+		return out, fmt.Errorf("the check was stopped: %w", ctx.Err())
+	case done.TimedOut:
+		return out, fmt.Errorf("the time limit of %s ended the check: %w", limit, context.DeadlineExceeded)
+	}
+
+	return out, done.SetupErr
 }
 
 // inEmptyFolder calls check with a new folder that it removes after.

@@ -54,21 +54,6 @@ func (p SandboxPlan) GitEnv() map[string]string {
 	}
 }
 
-func dropProxies(env map[string]string) {
-	for _, name := range sandboxDropped() {
-		delete(env, name)
-	}
-}
-
-// ShellEnv returns the variables that the shell of a sandboxed agent step takes from base, with the git variables of its plan.
-func ShellEnv(base map[string]string, plan SandboxPlan) map[string]string {
-	env := allowed(base)
-	dropProxies(env)
-	maps.Copy(env, plan.GitEnv())
-
-	return env
-}
-
 // allowed returns the variables of base that an agent may inherit.
 func allowed(base map[string]string) map[string]string {
 	names := inheritedNames()
@@ -95,7 +80,9 @@ func envFor(spec Spec, p Profile, launch map[string]string, login string) []stri
 	env := allowed(spec.Env)
 
 	if spec.Sandbox != nil {
-		dropProxies(env)
+		for _, name := range sandboxDropped() {
+			delete(env, name)
+		}
 	}
 
 	maps.Copy(env, launch)

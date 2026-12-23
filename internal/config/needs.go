@@ -16,7 +16,8 @@ const needsShape = `want a dict such as {"programs": ["yq"], "setup": "export PA
 // needs is the needs argument of the project call: the programs that the gate calls, and the shell text that the gate puts before its command.
 type needs model.Needs
 
-// Unpack stores the dict. It refuses any other value, a key other than programs and setup, a list with no program and a name that is not one word.
+// Unpack stores the dict. It refuses any other value, a key other than programs and setup, a list with no program, and a name that is not one word or that
+// starts with a dash, which the shell would read as an option.
 func (n *needs) Unpack(v starlark.Value) error {
 	dict, ok := v.(*starlark.Dict)
 	if !ok {
@@ -78,7 +79,7 @@ func (n *needs) setPrograms(value starlark.Value) error {
 
 func programName(value starlark.Value) (string, error) {
 	name, ok := starlark.AsString(value)
-	if !ok || name == "" || strings.ContainsFunc(name, unicode.IsSpace) {
+	if !ok || name == "" || strings.HasPrefix(name, "-") || strings.ContainsFunc(name, unicode.IsSpace) {
 		return "", errors.New("`programs` holds " + value.String() + ", want the name of one program")
 	}
 

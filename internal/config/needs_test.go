@@ -31,6 +31,8 @@ func TestLoad_NeedsRefusesAValueThatNamesNoProgram(t *testing.T) {
 		`{"programs": "yq"}`:                   "want a list of program names",
 		`{"programs": [""]}`:                   "want the name of one program",
 		`{"programs": ["yq jq"]}`:              "want the name of one program",
+		`{"programs": ["-v"]}`:                 "want the name of one program",
+		`{"programs": ["--"]}`:                 "want the name of one program",
 		`{"programs": [1]}`:                    "want the name of one program",
 		`{"programs": ["yq"], "setup": 1}`:     "`setup` got int",
 		`{"programs": ["yq"], "path": "/bin"}`: `unknown key "path"`,

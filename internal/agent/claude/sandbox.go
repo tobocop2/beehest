@@ -190,7 +190,7 @@ func settingsOf(plan agent.SandboxPlan, envPath string, in agent.LaunchInput) sa
 			FailIfUnavailable: true,
 			Filesystem: filesystem{
 				DenyRead:  join([]string{homeFolder}, plan.Deny, plan.DenyPatterns),
-				AllowRead: join([]string{plan.Work}, plan.GitDirs, plan.Read, []string{envPath}),
+				AllowRead: join(plan.Opened(), []string{envPath}),
 				DenyWrite: join(plan.Deny, plan.DenyPatterns, plan.DenyWrite, plan.DenyWritePatterns),
 			},
 			Network: network{AllowedDomains: join(plan.Network), StrictAllowlist: true},

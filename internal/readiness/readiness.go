@@ -3,6 +3,7 @@ package readiness
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -12,18 +13,20 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 )
 
-// Shell runs a script on one machine and returns what it printed.
+// Shell runs a script on one machine and returns what it printed. A script that a time limit or a cancel ended is an error.
 type Shell func(ctx context.Context, script string) (string, error)
 
 var (
-	// ErrNotChecked is the cause when a check did not run, such as on a host that does not answer.
+	// ErrNotChecked is the cause when a check did not run, such as on a host that does not answer. A run goes on and checks again.
 	ErrNotChecked = errors.New("not checked")
 	// ErrUnsupported is the cause when beehest has no way to run a check. A run goes on.
 	ErrUnsupported = errors.New("beehest cannot check this here")
-	// ErrMissing is the cause when the gate would not find a program.
+	// ErrMissing is the cause when the gate would not find a program. A run stops.
 	ErrMissing = errors.New("the gate would not find a program")
-	// ErrSandboxGit is the cause when git does not start in the sandbox of an agent step.
+	// ErrSandboxGit is the cause when git does not start in an agent step because the sandbox closes its folder. A run stops.
 	ErrSandboxGit = errors.New("git does not start in the sandbox of an agent step")
+	// ErrGitDoubt is the cause when git can fail in an agent step and the check cannot tell for certain. A run goes on.
+	ErrGitDoubt = errors.New("git can fail in an agent step")
 )
 
 // Finding is the result of one check. A nil Err is a pass.
@@ -32,25 +35,32 @@ type Finding struct {
 	Err  error
 }
 
+// Stops says whether the finding ends a run: the check saw the fault. A check that did not run, or that is in doubt, ends none.
+func (f Finding) Stops() bool {
+	return errors.Is(f.Err, ErrMissing) || errors.Is(f.Err, ErrSandboxGit)
+}
+
 const (
-	missingMark = "beehest-missing "
-	checkedMark = "beehest-checked"
-	gitVersion  = "git version "
+	gitVersion = "git version "
+	closedMark = "beehest-closed"
+	plainGit   = "git --version"
+	pipedGit   = "git --version | head -n 1"
 )
 
 // Programs looks for each program that the project needs, in one script that starts with the setup text of the project. place names the machine.
 func Programs(ctx context.Context, needs model.Needs, place string, run Shell) error {
-	out, err := run(ctx, programScript(needs))
+	mark := "beehest-" + rand.Text()
+
+	out, err := run(ctx, programScript(needs, mark))
 	if err != nil {
 		return fmt.Errorf("%w: the programs on %s: %w", ErrNotChecked, place, err)
 	}
 
-	lines := strings.Split(out, "\n")
-	if !slices.Contains(lines, checkedMark) {
+	missing, ended := missingOf(out, mark)
+	if !ended {
 		return fmt.Errorf("%w: the programs on %s: the check did not run to its end. Look at needs.setup in the project file. It printed: %s", ErrNotChecked, place, strings.TrimSpace(out))
 	}
 
-	missing := missingOf(lines)
 	if len(missing) == 0 {
 		return nil
 	}
@@ -58,79 +68,56 @@ func Programs(ctx context.Context, needs model.Needs, place string, run Shell) e
 	return fmt.Errorf("%w: %s not on the PATH of the gate on %s. Install it there, or change needs.programs or needs.setup in the project file", ErrMissing, strings.Join(missing, ", "), place)
 }
 
-// missingOf returns the names that the lines of the script report as missing.
-func missingOf(lines []string) []string {
-	var missing []string
-
-	for _, line := range lines {
-		if name, found := strings.CutPrefix(line, missingMark); found {
-			missing = append(missing, name)
+// missingOf returns the names on the line of out that starts with the mark, and whether out has that line.
+func missingOf(out, mark string) ([]string, bool) {
+	for line := range strings.SplitSeq(out, "\n") {
+		if words := strings.Fields(line); len(words) > 0 && words[0] == mark {
+			return words[1:], true
 		}
 	}
 
-	return missing
+	return nil, false
 }
 
-// programScript is the setup text of the project, then one `command -v` for each program. The braces keep the end line behind a setup that fails.
-func programScript(needs model.Needs) string {
+// programScript is the setup text of the project, then one `command -v` for each program, then one line with the mark and each missing name. The line is one
+// write with a line break on each side, and the mark is new in each script, so no text of the setup can join the line or stand in for it.
+// The braces keep the line behind a setup that fails. A program name is one word (the config refuses any other).
+func programScript(needs model.Needs, mark string) string {
 	words := make([]string, len(needs.Programs))
 	for i, name := range needs.Programs {
 		words[i] = model.ShellQuote(name)
 	}
 
-	return needs.Setup + "\n{ for p in " + strings.Join(words, " ") + `; do command -v "$p" >/dev/null 2>&1 || printf '` + missingMark + `%s\n' "$p"; done; echo ` + checkedMark + "; }"
+	return needs.Setup + "\n{ beehest_missing=; for beehest_program in " + strings.Join(words, " ") +
+		`; do command -v "$beehest_program" >/dev/null 2>&1 || beehest_missing="$beehest_missing $beehest_program"; done; printf '\n%s%s\n' ` + mark + ` "$beehest_missing"; }`
 }
 
-// Git starts git in the sandbox three times: by path, which is the first git on the PATH, by name, and by name at the start of a pipe. Each start prints a
-// git version, and the two starts by name print the same one. The start by path can differ from them: a startup file of the shell can put another git first.
+// Git starts git in the sandbox by name, alone and at the start of a pipe. Both print the same git version when the shell starts one git for both.
+// path is the first git on the PATH. When the two differ or one fails, the check reads path in the sandbox: a closed path is the cause for certain
+// (ErrSandboxGit), and an open one leaves the cause unknown (ErrGitDoubt).
 func Git(ctx context.Context, path string, run Shell) error {
-	plain, piped := "git --version", "git --version | head -n 1"
-	printed := map[string]string{}
+	var printed []string
 
-	for _, call := range []string{model.ShellQuote(path) + " --version", plain, piped} {
-		out, err := run(ctx, call)
+	for _, script := range []string{plainGit, pipedGit, "(: < " + model.ShellQuote(path) + ") 2>/dev/null || echo " + closedMark} {
+		out, err := run(ctx, "echo; "+script)
 		if err != nil {
 			return fmt.Errorf("%w: git in the sandbox of an agent step: %w", ErrNotChecked, err)
 		}
 
-		if printed[call] = versionLine(out); printed[call] == "" {
-			return fmt.Errorf("%w: `%s` does not run %s there. Add %s to sandbox_read in the project file, or put another git first on the PATH. It printed: %s", ErrSandboxGit, call, path, filepath.Dir(path), strings.TrimSpace(out))
+		printed = append(printed, out)
+
+		if len(printed) == 2 && versionLine(printed[0]) != "" && versionLine(printed[0]) == versionLine(printed[1]) {
+			return nil
 		}
 	}
 
-	if printed[plain] != printed[piped] {
-		return fmt.Errorf("%w: `%s` and `%s` run different programs there. Add %s to sandbox_read in the project file, or put another git first on the PATH. They printed: %s, and %s", ErrSandboxGit, plain, piped, filepath.Dir(path), printed[plain], printed[piped])
+	saw := fmt.Sprintf("`%s` printed %q, and `%s` printed %q", plainGit, strings.TrimSpace(printed[0]), pipedGit, strings.TrimSpace(printed[1]))
+	if slices.Contains(strings.Split(printed[2], "\n"), closedMark) {
+		return fmt.Errorf("%w: the sandbox closes %s, the first git on the PATH. Add %s to sandbox_read in the project file, or put another git first on the PATH. %s",
+			ErrSandboxGit, path, filepath.Dir(path), saw)
 	}
 
-	return nil
-}
-
-// OutsideHome returns each absolute folder of folders that is there and does not open the home folder or a part of it, with the folder that it links to.
-func OutsideHome(home string, folders []string) []string {
-	if resolved, err := filepath.EvalSymlinks(home); err == nil {
-		home = resolved
-	}
-
-	var open []string
-
-	for _, folder := range folders {
-		resolved, err := filepath.EvalSymlinks(folder)
-		if err == nil && filepath.IsAbs(folder) && !within(resolved, home) && !within(home, resolved) {
-			open = append(open, folder)
-			if resolved != folder {
-				open = append(open, resolved)
-			}
-		}
-	}
-
-	return open
-}
-
-// within says whether path is folder or lies in it.
-func within(path, folder string) bool {
-	rest, err := filepath.Rel(folder, path)
-
-	return err == nil && filepath.IsLocal(rest)
+	return fmt.Errorf("%w: the sandbox opens %s, the first git on the PATH, and git does not start the same way in each call. %s", ErrGitDoubt, path, saw)
 }
 
 // versionLine is the line of out that `git --version` prints, or "" when out has none.

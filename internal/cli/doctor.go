@@ -35,7 +35,7 @@ type Doctor struct {
 	// TokenFixes gives the text that tells a person to store the token, for an agent whose Keychain entry is missing, by agent.
 	TokenFixes map[model.Agent]func(entry string) string
 	// Readiness finds what each project needs before a run: the programs of its gate on each of its hosts, and a git that starts in the sandbox.
-	Readiness func(ctx context.Context, projects map[string]config.Project) []readiness.Finding
+	Readiness func(ctx context.Context, cfg config.Config) []readiness.Finding
 }
 
 // complete returns an error that names each field that has no value.
@@ -142,7 +142,7 @@ func doctorChecks(ctx context.Context, env map[string]string, doctor Doctor, reg
 		checks = append(checks, runnerChecks(ctx, doctor, runner)...)
 	}
 
-	for _, finding := range doctor.Readiness(ctx, cfg.Projects) {
+	for _, finding := range doctor.Readiness(ctx, cfg) {
 		checks = append(checks, check{finding.Name, func() error { return finding.Err }})
 	}
 

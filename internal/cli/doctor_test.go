@@ -69,7 +69,7 @@ func declaresNone(token func(context.Context, string) bool) cli.Doctor {
 	}
 }
 
-func noFindings(context.Context, map[string]config.Project) []readiness.Finding { return nil }
+func noFindings(context.Context, config.Config) []readiness.Finding { return nil }
 
 // runDoctor runs the command with a complete Doctor: a reader that the test leaves nil is a passing reader.
 func runDoctor(t *testing.T, m machine, doctor cli.Doctor, env map[string]string) (int, string) {
@@ -123,8 +123,8 @@ func TestDoctor_PrintsEachFindingAndFailsOnlyForACheckThatFailed(t *testing.T) {
 	m := newMachine(t)
 	skipped := readiness.Finding{Name: "programs of the gate of p on b", Err: fmt.Errorf("%w: no way", readiness.ErrUnsupported)}
 	finds := func(findings ...readiness.Finding) cli.Doctor {
-		return cli.Doctor{Readiness: func(_ context.Context, projects map[string]config.Project) []readiness.Finding {
-			assert.Contains(t, projects, "p")
+		return cli.Doctor{Readiness: func(_ context.Context, cfg config.Config) []readiness.Finding {
+			assert.Contains(t, cfg.Projects, "p")
 
 			return findings
 		}}

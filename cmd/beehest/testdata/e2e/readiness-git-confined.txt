@@ -1,0 +1,54 @@
+# beehest confines the whole CLI of an OpenCode step, so it can start git the way the step does, under the real enforcer of this machine.
+# The first git on the PATH lies in a folder that the plan of the step closes. The run stops before the CLI starts, and the message names the setting.
+# With the folder in sandbox_read, the same check passes.
+[!sandbox] skip 'no sandbox enforcer can run on this machine'
+isolate
+mkdir home/hidden
+env HOME=$WORK/home
+exec git config --file home/.gitconfig user.name e2e
+exec git config --file home/.gitconfig user.email e2e@example.com
+exec sh wrap.sh $TOOLS
+chmod 755 home/hidden/git
+
+fixture reap/readme.txt origin/readme.txt
+fixture reap/Makefile origin/Makefile
+fixture reap/gitignore origin/.gitignore
+exec git init -q -b main origin
+exec git -C origin add readme.txt Makefile .gitignore
+exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m start
+example local/project.star config/projects/local.star
+replace config/projects/local.star '~/work/your-repo' $WORK/origin
+replace config/projects/local.star 'sandbox = "on",' 'sandbox = "on", sandbox_read = ["'$TOOLS'"],'
+fixture oldrun/runners.star config/runners.star
+fixture oldrun/provider.txt login/opencode/opencode.json
+fixture oldrun/step.star flow/step.star
+subst config/runners.star fake/opencode
+chmod 755 fake/opencode
+env PATH=$WORK/home/hidden${:}$PATH
+
+exec beehestreal item add local closed-git --title 'Closed git' --body-file body.txt
+! exec beehestreal run closed-git local --workflow flow/step.star
+stderr 'git in the sandbox of local for the agent opencode'
+stderr 'the sandbox closes .*hidden/git'
+stderr 'to sandbox_read in the project file'
+stderr 'The step did not start'
+! exists calls.log
+
+exec sh -c 'beehestreal doctor || true'
+stdout 'FAIL git in the sandbox of local for the agent opencode'
+
+replace config/projects/local.star 'sandbox_read = [' 'sandbox_read = ["'$WORK'/home/hidden", '
+exec sh -c 'beehestreal doctor || true'
+stdout 'ok   git in the sandbox of local for the agent opencode'
+
+-- wrap.sh --
+printf '#!/bin/sh\nexec %s/git "$@"\n' "$1" > home/hidden/git
+-- body.txt --
+Do the work.
+-- flow/work.md --
+Do the work.
+-- fake/opencode --
+#!/bin/sh
+# The fake OpenCode. A step that starts leaves calls.log.
+if [ "$1" = "--version" ]; then echo 1.19.5; exit 0; fi
+echo "$*" >> "@WORK@/calls.log"
