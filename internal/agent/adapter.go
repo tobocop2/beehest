@@ -62,6 +62,8 @@ type Profile struct {
 	// outer layer. When the spec of a run with a sandbox of such a CLI names an enforcer, the runner starts the whole CLI under it with the write paths of the
 	// plan and the config folder of the runner, and the sandbox of the CLI still runs inside.
 	OuterOS string
+	// Shell is the shell that the CLI starts every command with, or "" for a CLI that takes the SHELL of the owner.
+	Shell string
 	// Seed lists the files of the login folder, by path inside it, that a confined run copies when the runner holds them. The shared login folder is read only to a confined run. The runner makes a folder
 	// for the run (loginFolder), copies each file of Seed that exists into it, and gives that folder to the CLI as its config folder, so the CLI keeps its session state there.
 	// A file the runner does not hold is skipped; a file that exists and cannot be read ends the start.

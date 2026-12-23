@@ -15,6 +15,7 @@ import (
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/readiness"
 )
 
 // ErrDoctorIncomplete is the cause when the Doctor has no value for a field. Every field is required.
@@ -33,15 +34,17 @@ type Doctor struct {
 	ConfigDirFixes map[model.Agent]func(dir string) string
 	// TokenFixes gives the text that tells a person to store the token, for an agent whose Keychain entry is missing, by agent.
 	TokenFixes map[model.Agent]func(entry string) string
+	// Readiness finds what each project needs before a run: the programs of its gate on each of its hosts, and a git that starts in the sandbox.
+	Readiness func(ctx context.Context, cfg config.Config) []readiness.Finding
 }
 
 // complete returns an error that names each field that has no value.
 func (d Doctor) complete() error {
-	given := []bool{d.TokenReadable != nil, d.ToolVersions != nil, d.Logins != nil, d.ConfigDirFixes != nil, d.TokenFixes != nil}
+	given := []bool{d.TokenReadable != nil, d.ToolVersions != nil, d.Logins != nil, d.ConfigDirFixes != nil, d.TokenFixes != nil, d.Readiness != nil}
 
 	var missing []string
 
-	for i, name := range []string{"TokenReadable", "ToolVersions", "Logins", "ConfigDirFixes", "TokenFixes"} {
+	for i, name := range []string{"TokenReadable", "ToolVersions", "Logins", "ConfigDirFixes", "TokenFixes", "Readiness"} {
 		if !given[i] {
 			missing = append(missing, name)
 		}
@@ -71,7 +74,7 @@ func newDoctorCommand(ctx context.Context, env map[string]string, doctor Doctor,
 	command := &cobra.Command{
 		Use:   "doctor",
 		Short: "Check that this machine can run beehest, and name the fix for each failure",
-		Long:  "Check the config folder, the login folder and the token of each runner, and the programs that the projects need: git always, bd for a project with beads, gh for a project with GitHub. Exit 0 when every check passes, 1 when one fails.",
+		Long:  "Check the config folder, the login folder and the token of each runner, and the programs that the projects need: git always, bd for a project with beads, gh for a project with GitHub. Check also the programs that a project names in needs, on each of its hosts, and that git starts in the sandbox of each project that has it on. Exit 0 when every check passes, 1 when one fails.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runDoctor(ctx, cmd.OutOrStdout(), env, doctor, registry, flag)
@@ -116,6 +119,12 @@ func report(stdout io.Writer, item check) bool {
 		return false
 	}
 
+	if errors.Is(err, readiness.ErrUnsupported) {
+		_, _ = fmt.Fprintf(stdout, "skip %s\n     %s\n", item.name, err)
+
+		return false
+	}
+
 	_, _ = fmt.Fprintf(stdout, "FAIL %s\n     fix: %s\n", item.name, strings.TrimSpace(err.Error()))
 
 	return true
@@ -131,6 +140,10 @@ func doctorChecks(ctx context.Context, env map[string]string, doctor Doctor, reg
 
 	for _, runner := range cfg.Runners {
 		checks = append(checks, runnerChecks(ctx, doctor, runner)...)
+	}
+
+	for _, finding := range doctor.Readiness(ctx, cfg) {
+		checks = append(checks, check{finding.Name, func() error { return finding.Err }})
 	}
 
 	return checks

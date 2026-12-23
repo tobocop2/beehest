@@ -160,15 +160,54 @@ The checks run in this order:
    - the folder exists,
    - the usage read shows plan limits (a runner with no login fails with the login command),
    - its token is readable, when it has a Keychain entry.
+6. The [readiness checks](#readiness) of each project. A program check runs for each host that the project declares.
 
 ### Wiring
 
-The doctor command lives in `cli`. `cli` does not import a backend. `BuildInfo.Doctor` holds two function values that `cmd/beehest` fills:
+The doctor command lives in `cli`. `cli` does not import a backend. `BuildInfo.Doctor` holds function values that `cmd/beehest` fills, among them:
 
 - the Keychain reader, which runs `security` and never returns the token. A call of `security` stops after 10 seconds.
-- the bd version check of the beads adapter.
+- the bd version check of the beads adapter,
+- the readiness checks.
 
-Both are required. The command refuses a `Doctor` with a nil value and runs no check.
+Each is required. The command refuses a `Doctor` with a nil value and runs no check.
+
+## Readiness
+
+`beehest doctor` and a run look for two faults before an agent step: a program of the gate that the gate host does not have, and a git that the sandbox cannot start.
+
+### The programs of the gate
+
+This check runs for a project with `needs`. One `sh -c` script runs `needs.setup`, then `command -v` for each program.
+
+- On a build host over ssh, the script runs as a unit of the systemd user manager that beehest waits for. It gets the `PATH` and the shell of a job. It is no job: it takes no slot and leaves nothing on the host.
+- On this machine, the script runs the way the gate runs: in the gate sandbox of the project when that applies, else in a plain shell.
+- The result is one line that starts with a random mark, so no text that `setup` prints changes it.
+- A script that does not reach that line gives `not checked`, never a missing program and never a pass. This covers a host that does not answer, a time limit and a `setup` that fails.
+- A Slurm or SkyPilot host prints `skip`: beehest runs no script there outside a job.
+- `command -v` finds a file that cannot run, such as a program for another processor, and also a shell builtin or function with that name.
+- `setup` runs in the work root of the host, or in an empty folder on this machine, not in the clone. A `setup` such as `. ./env.sh` works in the gate and fails in the check.
+
+### Git in the sandbox
+
+This check runs for a project with the sandbox on. It takes the sandbox plan from the code that makes the plan of the step, for the runner of the step. `beehest doctor` has no step, so it checks each agent that the runners name.
+
+- **OpenCode and Gemini.** beehest confines the whole CLI. The check starts the shell of the CLI under the enforcer, the read paths and the environment of the step. It runs `git --version` alone and at the start of a pipe, and both must print the same version. If they do not, and the sandbox closes the first git on the `PATH`, the check fails and names the folder for `sandbox_read`. If the sandbox opens that git, the check gives a warning, because the cause is not certain.
+- **Claude.** The CLI makes its own sandbox and the `PATH` of its shell, so beehest cannot start git the way a step does. The check starts nothing. It gives a warning when the first git on the `PATH` is in the home folder and neither the work folder nor `sandbox_read` opens it.
+- **Codex.** It has no sandbox in beehest, so the check prints `skip`.
+
+The shell is `SHELL` when that is `bash`, `zsh` or `sh`, else `sh`. Gemini always starts `bash`.
+
+### In a run
+
+A run does both checks before the CLI of an agent step starts. It looks at the first host of `build_host` only.
+
+- A missing program, or a git that the sandbox closes, ends the step as not started. The note names the program or the git and the setting to change.
+- A check that did not run, such as on a host that does not answer, gives one line on the terminal and in the log that says `not checked`. The step starts, and the check runs again before the next agent step.
+- A warning about git gives one line, and the step starts.
+- `skip` prints nothing. A pass or a warning is kept for the run and the runner.
+
+`beehest doctor` prints `FAIL` for a fault, for a warning and for `not checked`.
 
 ## Preflight
 

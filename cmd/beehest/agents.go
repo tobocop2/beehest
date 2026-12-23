@@ -88,6 +88,8 @@ type agents struct {
 	// outer is the enforcer of the outer layer around a CLI whose own sandbox needs one on the system goos (Profile.OuterOS).
 	outer sandbox.Enforcer
 	goos  string
+	// before finds what the run needs before a step: the programs of the gate and a git that starts in the sandbox.
+	before *readinessChecks
 }
 
 // moduleFill names the Go module cache of a project in a worktree, or "" for a worktree that needs none, and fills it.
@@ -286,11 +288,28 @@ type stepReady struct {
 	skills   []string
 }
 
-// readyOf returns what the step needs before it starts, or the reason why it cannot start: its config folder, its sandbox or its skills cannot be made.
+// startNote gives the first reason why the step cannot start before its folder, sandbox and skills are made.
+func (a agents) startNote(ctx context.Context, request flow.AgentRequest, runner model.Runner, adapter agent.Adapter, folder string) string {
+	return cmp.Or(a.diskNote(ctx, request.Project), confinedFolderNote(request, runner, adapter, folder))
+}
+
+// readinessNote runs the checks before an agent step that is ready to start, with the sandbox and the enforcer of the step. A nil before checks nothing.
+func (a agents) readinessNote(ctx context.Context, request flow.AgentRequest, runner model.Runner, dir string, adapter agent.Adapter, ready stepReady) string {
+	if a.before == nil {
+		return ""
+	}
+
+	return a.before.note(ctx, request, agent.Spec{
+		Adapter: adapter, Runner: runner, Dir: dir, Env: a.env, ConfigFolder: ready.folder, Sandbox: ready.box, Enforcer: ready.enforcer,
+	})
+}
+
+// readyOf returns what the step needs before it starts, or the reason why it cannot start: its config folder, its sandbox or its skills cannot be made, or
+// a check before the step failed. The checks run last, because they cost the most.
 // The sandbox plan of a step that can start names the Go module cache of its project.
 func (a agents) readyOf(ctx context.Context, request flow.AgentRequest, runner model.Runner, dir string, adapter agent.Adapter) (stepReady, string) {
 	folder, unknown := a.configFolder(runner, adapter)
-	if note := cmp.Or(a.diskNote(ctx, request.Project), confinedFolderNote(request, runner, adapter, folder)); note != "" {
+	if note := a.startNote(ctx, request, runner, adapter, folder); note != "" {
 		return stepReady{}, note
 	}
 
@@ -299,13 +318,15 @@ func (a agents) readyOf(ctx context.Context, request flow.AgentRequest, runner m
 	enforcer, unconfined := a.enforcerOf(request.Project, adapter, box)
 
 	ready := stepReady{folder: folder, box: box, enforcer: enforcer, skills: skills}
-	if note = cmp.Or(note, unknown, missing, unconfined); note != "" || box == nil {
+	if note = cmp.Or(note, unknown, missing, unconfined); note != "" {
 		return ready, note
 	}
 
-	box.ModuleCache = a.modules.Cache(request.Project, dir)
+	if box != nil {
+		box.ModuleCache = a.modules.Cache(request.Project, dir)
+	}
 
-	return ready, ""
+	return ready, a.readinessNote(ctx, request, runner, dir, adapter, ready)
 }
 
 // tapOf returns the log of a run. It gives each new session id to the request, and each message text and tool call.

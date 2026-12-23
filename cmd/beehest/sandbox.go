@@ -30,24 +30,36 @@ import (
 func (a agents) sandboxPlan(ctx context.Context, request flow.AgentRequest, folder, dir string) (agent.SandboxPlan, string) {
 	home, err := a.home()
 	if err != nil {
-		return agent.SandboxPlan{}, "beehest cannot find the home folder, so the sandbox cannot deny it. The step did not start."
+		return agent.SandboxPlan{}, noHomeNote
 	}
 
-	project := a.projects[request.Project]
-	deny, read := withSocket(credentialPaths(home, folder, project.SandboxDeny), a.env[model.SSHAgentVar]), expandAll(project.SandboxRead, home)
+	plan := a.readPlan(request.Project, home, folder, dir)
 	git := worktree.GitOf(repositoryOf(a.projects), request.Project, a.repos).Runner(dir, proc.DefaultTimeout)
 	closed, err := worktree.ClosedPaths(ctx, git, dir, home)
 	identity := a.identity(ctx, git)
 
-	if note := cmp.Or(refusedNote(err), readNote(read, home, deny), stateNote(deny, request.DataFile), workNote(dir, request.NoEdits), identityNote(identity, dir)); note != "" {
+	if note := cmp.Or(refusedNote(err), readNote(plan.Read, home, plan.Deny), stateNote(plan.Deny, request.DataFile), workNote(dir, request.NoEdits), identityNote(identity, dir)); note != "" {
 		return agent.SandboxPlan{}, note
 	}
 
-	denyWrite, denyWritePatterns := writeLists(dir, closed, request.DataFile, request.NoEdits, a.repos)
+	plan.GitDirs, plan.Read, plan.ReadDirs = sharedGitDirs(a.repos, dir), withData(plan.Read, request.DataFile), dataFolder(request.DataFile)
+	plan.DenyWrite, plan.DenyWritePatterns = writeLists(dir, closed, request.DataFile, request.NoEdits, a.repos)
+	plan.Network, plan.Identity = request.Sandbox.Network, identity
+
+	return plan, ""
+}
+
+// noHomeNote is the reason of a step whose sandbox cannot be made for want of the home folder.
+const noHomeNote = "beehest cannot find the home folder, so the sandbox cannot deny it. The step did not start."
+
+// readPlan is the part of a sandbox plan that the project and the runner give, for any step: what the shell reads and what it never reads.
+func (a agents) readPlan(name, home, folder, dir string) agent.SandboxPlan {
+	project := a.projects[name]
 
 	return agent.SandboxPlan{
-		Work: dir, GitDirs: sharedGitDirs(a.repos, dir), Read: withData(read, request.DataFile), ReadDirs: dataFolder(request.DataFile), Deny: deny, DenyPatterns: envPatterns(dir), DenyPatternsExcept: model.EnvOpenNames(), DenyWrite: denyWrite, DenyWritePatterns: denyWritePatterns, Network: request.Sandbox.Network, Identity: identity,
-	}, ""
+		Work: dir, Read: expandAll(project.SandboxRead, home), Deny: withSocket(credentialPaths(home, folder, project.SandboxDeny), a.env[model.SSHAgentVar]),
+		DenyPatterns: envPatterns(dir), DenyPatternsExcept: model.EnvOpenNames(),
+	}
 }
 
 // writeLists returns the exact write deny paths and the write deny patterns of a plan. Each place that exists is in a list, a link included.

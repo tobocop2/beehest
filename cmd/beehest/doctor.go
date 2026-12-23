@@ -33,5 +33,6 @@ func newDoctor(table adapters, security proc.Runner) cli.Doctor {
 		Logins:         table.logins(),
 		ConfigDirFixes: table.configFixes(),
 		TokenFixes:     table.tokenFixes(),
+		Readiness:      doctorReadiness(table),
 	}
 }

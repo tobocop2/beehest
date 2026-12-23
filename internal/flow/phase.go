@@ -245,10 +245,18 @@ func (e *Engine) agentRequest(ctx context.Context, holder *attempt, in PhaseInpu
 	}
 
 	return AgentRequest{
-		Run: in.Run, Call: in.Call, Item: in.Item, Project: in.Project, Login: in.Login, Started: e.recordGroup(ctx, holder, in), Replaced: e.dropGroup(ctx, holder, in), Scope: unit, Redact: e.redact, Lost: lost,
+		Run: in.Run, Call: in.Call, Item: in.Item, Project: in.Project, Login: in.Login, Started: e.recordGroup(ctx, holder, in), Replaced: e.dropGroup(ctx, holder, in), Scope: unit, Redact: e.redact, Warn: e.warnOf(in.Run), Lost: lost,
 		Prompt: in.Prompt, Resume: in.Resume, Model: in.Model, Timeout: in.Timeout, IdleTimeout: in.IdleTimeout,
 		MaxBudget: in.MaxBudget, MaxContextPercent: in.MaxContextPercent, NoEdits: in.NoEdits, At: in.At, Subagents: in.Subagents, Sandbox: in.Sandbox, Skills: in.Skills, OutputFile: in.OutputFile, Outputs: in.Outputs, Shapes: in.Shapes,
 		DataFile: data, Paid: e.paid(ctx, in),
+	}
+}
+
+// warnOf returns the function that shows one line about a step of the run on the terminal and writes it to the log.
+func (e *Engine) warnOf(run string) func(context.Context, string) {
+	return func(ctx context.Context, text string) {
+		e.progress.say("%s warning: %s", run, model.OneLine(e.redact(text)))
+		e.logger.WarnContext(ctx, text, "run", run)
 	}
 }
 
