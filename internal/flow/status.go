@@ -868,11 +868,11 @@ func (c *Client) OpenRun(item string) (OpenRun, error) {
 	}
 
 	last, err := c.newest(item)
-	if errors.Is(err, errNoRun) || err == nil && last.terminal() {
+	if errors.Is(err, errNoRun) {
 		return OpenRun{}, nil
 	}
 
-	if err != nil {
+	if err != nil || last.terminal() {
 		return OpenRun{}, err
 	}
 
