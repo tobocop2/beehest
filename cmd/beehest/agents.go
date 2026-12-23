@@ -455,7 +455,7 @@ func modelPhrase(model string) string {
 
 // boxOf returns the sandbox plan of a step, or nil when the step has no sandbox. A step that cannot start, for want of its sandbox or a price to check its cost cap, returns the reason.
 func (a agents) boxOf(ctx context.Context, request flow.AgentRequest, folder, dir string, adapter agent.Adapter) (*agent.SandboxPlan, string) {
-	login := loginPlacesOf(adapter, folder)
+	login := a.loginsOf(request.Login, adapter, folder)
 	note := cmp.Or(a.unpricedCapNote(adapter, request), a.outputNote(request, login))
 	if note != "" {
 		return nil, note

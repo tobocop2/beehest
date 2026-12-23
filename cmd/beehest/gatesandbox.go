@@ -84,7 +84,7 @@ func (a adapters) closedFolders(cfg config.Config, home string) []string {
 func gatePolicy() gaterun.Policy {
 	return gaterun.Policy{
 		Source: sourceOf, RepositoryOf: repositoryOf, SharedGitDirs: sharedGitDirs, CredentialPaths: credentialPaths, WithSocket: withSocket, SocketOf: socketOf,
-		ExpandAll: expandAll, ReadNote: readNote, WritablePaths: writablePaths, CommonOf: commonOf, ClosedPaths: worktree.ClosedPaths, WithoutSocket: withoutSocket,
+		ExpandAll: expandAll, ReadNote: loginPlaces{}.readNote, WritablePaths: writablePaths, CommonOf: commonOf, ClosedPaths: worktree.ClosedPaths, WithoutSocket: withoutSocket,
 		GitIdentity: worktree.GitIdentity, StartCarry: carryOf,
 	}
 }
