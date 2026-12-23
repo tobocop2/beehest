@@ -241,7 +241,8 @@ func TestRun_ALocalGateWithAGateProgramReadsItsJobResultFromTheExitCodeAndTheLog
 		{name: "a_marker_inside_a_word_is_no_refusal", project: programProjectOf(), code: 1, out: "x" + programMarker + " the head changed the gate program, paths Makefile\n", report: "xbeehest-gate-program", steps: []Step{{Name: StepCommand, Status: StatusUnknown}}},
 		{name: "the_first_of_two_refusal_lines_gives_the_reason", project: programProjectOf(), code: 1, out: programMarker + " first reason\n" + programMarker + " second reason\n", report: "first reason", steps: []Step{{Name: StepCommand, Status: StatusUnknown}, {Name: model.StepGateProgram, Status: StatusFail}}},
 		{name: "a_failed_gate_string_fails_with_its_output", project: programProjectOf(), code: 2, out: "boom\n" + stepMarker + " command rc=2\n", report: "boom", steps: []Step{{Name: StepCommand, Status: StatusFail}}},
-		{name: "a_failed_list_reads_the_step_lines", project: steps, code: 1, out: stepMarker + " lint rc=0\n" + stepMarker + " unit rc=2\n", report: stepMarker, steps: []Step{{Name: "lint", Status: StatusPass}, {Name: "unit", Status: StatusFail}}},
+		{name: "a_failed_job_with_no_failed_step_gives_the_end_of_its_output", project: steps, code: 1, out: stepMarker + " lint rc=0\n" + stepMarker + " unit rc=0\nno space left on device\n", report: "no space left on device", steps: []Step{{Name: "lint", Status: StatusPass}, {Name: "unit", Status: StatusPass}}},
+		{name: "a_failed_list_reads_the_step_lines", project: steps, code: 1, out: stepMarker + " lint rc=0\n" + stepMarker + " unit rc=2\n", report: "== unit (exit code 2) ==", steps: []Step{{Name: "lint", Status: StatusPass}, {Name: "unit", Status: StatusFail}}},
 	}
 
 	for _, c := range cases {

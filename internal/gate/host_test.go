@@ -27,8 +27,9 @@ const (
 		` && exec 8<` + clone + ` && flock -n 8 && : > ` + clone + `/.beehest-job && cd ` + clone +
 		` && git clone -- https://github.com/owner/name.git tree && cd tree && ` +
 		`git checkout --detach a1b2c3 && [ "$(git rev-parse HEAD)" = a1b2c3 ] && ` +
-		`{ { sh -c 'make check'; } > ../step.1.out 2>&1; bhrc1=$?; cat ../step.1.out; bhout1=$(tail -c 16036 ../step.1.out); [ "$bhrc1" = 0 ] || stepfail=1; } && ` +
-		`{ chk=0; echo; echo beehest-gate-outputs; echo; printf '%s\n' "$bhout1"; echo "beehest-gate-step command rc=$bhrc1"; [ -z "$stepfail" ] && [ "$chk" -eq 0 ]; }`
+		`{ { sh -c 'make check'; } > ../step.1.out 2>&1; bhrc1=$?; cat ../step.1.out; bhout1=$(tail -c 16032 ../step.1.out); ` +
+		`bhcut1=; [ "$(tail -c +16033 ../step.1.out | tail -c 1; echo .)" = . ] || bhcut1=" cut"; [ "$bhrc1" = 0 ] || stepfail=1; } && ` +
+		`{ chk=0; echo; echo beehest-gate-outputs; echo; printf '%s\n' "$bhout1"; echo "beehest-gate-step command rc=$bhrc1$bhcut1"; [ -z "$stepfail" ] && [ "$chk" -eq 0 ]; }`
 )
 
 func hostProject() model.Project {

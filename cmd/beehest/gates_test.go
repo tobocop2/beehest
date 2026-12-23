@@ -285,7 +285,7 @@ func TestProjectGate_AHostGateChecksOutTheHeadItReportsAndRunsNothingHere(t *tes
 		report string
 	}{
 		{"succeeded", model.JobSucceeded, true, ""},
-		{"failed", model.JobFailed, false, "the gate job failed on cluster. Read its log on the host."},
+		{"failed", model.JobFailed, false, "the gate job failed on cluster. A person can read its full log on cluster."},
 	}
 
 	for _, test := range tests {

@@ -154,7 +154,10 @@ A job on a build host runs each command in the same way and writes the line `bee
 
 - A step with no line is `unknown`.
 - A step line that the log holds twice makes the step `unknown`.
+- A step line that ends with ` cut` says that the start of the output of the step is missing.
 - A host that cannot give the log gives every step `unknown`, never a pass.
+
+The report of a red gate list holds the output of each failed step, under its name and its exit code, wherever the step stands in the log. This holds for a gate on this machine and for a gate on a build host. When the limit cuts an output, its first line says so. A gate with one command on this machine, and a log whose step lines name no failed step, give the end of the output.
 
 The step commands also write to the log, so a step line is a reading and not proof.
 
@@ -217,9 +220,9 @@ A `gate` call with `base` submits the job of a candidate head. A `gate` call wit
 
 The job of a candidate runs its steps apart, each in its own subshell, and a failed step never stops a later one. Each step writes the line `beehest-gate-step <name> rc=<code>`. Each step gets the variables `BEEHEST_BASE_SHA` (the base commit that the engine read for the gate) and `BEEHEST_BASE` (the name of the base branch). Both are empty for a sync head and a landing gate. The job writes one more marker line for itself: `head-gate` (the verdict of the steps). The engine runs no secret scan: a project that wants one lists a step for it (see the secret scan below). The job exits with a failure when a step failed, or when the final check of the gate program failed.
 
-The output of each step goes to a file while the step runs. When the step ends, and before the next step starts, the job shell keeps the exit code and the last bytes of the output in two of its own variables. A step runs as a child process, and a child cannot set a variable of its parent, so a later step cannot change the code or the output of an earlier one. The job writes these variables after the line `beehest-gate-outputs`, each output with the marker line of its step, and reads no file there.
+The output of each step goes to a file while the step runs. When the step ends, and before the next step starts, the job shell keeps the exit code, the last bytes of the output and the word ` cut` for a longer output in three of its own variables. A step runs as a child process, and a child cannot set a variable of its parent, so a later step cannot change the code or the output of an earlier one. The job writes these variables after the line `beehest-gate-outputs`, each output with the marker line of its step, and reads no file there.
 
-A step keeps the last `(16384 - 256) / <step count> - 92` bytes of its output. The 256 bytes hold the lines of the job that belong to no step. The 92 bytes of each step hold its marker line with a name of 64 characters, a code of three digits and two line ends. A name holds at most 64 characters, and a list holds at most 96 steps, so every step keeps its code and its output inside the last 16384 bytes of the log that a host adapter reads. At 96 steps a step keeps 76 bytes; a single step keeps 16036. The result of `gate` holds the step name, `rc` and `output` for each step.
+A step keeps the last `(16384 - 256) / <step count> - 96` bytes of its output. The 256 bytes hold the lines of the job that belong to no step. The 96 bytes of each step hold its marker line with a name of 64 characters, a code of three digits, the word ` cut` and two line ends. A name holds at most 64 characters, and a list holds at most 96 steps, so every step keeps its code and its output inside the last 16384 bytes of the log that a host adapter reads. At 96 steps a step keeps 72 bytes; a single step keeps 16032. The result of `gate` holds the step name, `rc` and `output` for each step.
 
 ### The new-tests check
 

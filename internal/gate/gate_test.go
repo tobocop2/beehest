@@ -230,13 +230,14 @@ func TestRun_ARedGateKeepsItsResultAndItsReportSaysWhatChanged(t *testing.T) {
 	}
 }
 
-func TestSettle_ALongReportKeepsTheNoteOfTheChange(t *testing.T) {
+func TestSettle_ALongReportKeepsTheNoteOfTheChangeAndSaysThatItIsCut(t *testing.T) {
 	t.Parallel()
 
 	got, err := gate.Settle("/w", gate.Result{Report: strings.Repeat("a", 16384)}, clean(headA), clean(headB))
 
 	require.NoError(t, err)
 	assert.Len(t, got.Report, 16384)
+	assert.True(t, strings.HasPrefix(got.Report, "Only the last 16384 bytes of the output are kept.\n"))
 	assert.True(t, strings.HasSuffix(got.Report, "is "+headB+"."))
 }
 

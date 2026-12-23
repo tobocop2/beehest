@@ -224,8 +224,8 @@ func TestOutputLimit_EveryStepKeepsItsMarkerRoomAndAListOfAnyLengthGetsNoLimitBe
 		count int
 		want  int
 	}{
-		{name: "one_step_keeps_the_tail_less_the_fixed_room_and_its_marker", count: 1, want: 16036},
-		{name: "the_longest_list_keeps_76_bytes_for_each_step", count: 96, want: 76},
+		{name: "one_step_keeps_the_tail_less_the_fixed_room_and_its_marker", count: 1, want: 16032},
+		{name: "the_longest_list_keeps_72_bytes_for_each_step", count: 96, want: 72},
 		{name: "a_recorded_list_past_the_cap_keeps_no_output", count: 1000, want: 0},
 	}
 
@@ -234,6 +234,55 @@ func TestOutputLimit_EveryStepKeepsItsMarkerRoomAndAListOfAnyLengthGetsNoLimitBe
 			t.Parallel()
 
 			require.Equal(t, c.want, OutputLimit(c.count))
+		})
+	}
+}
+
+func TestStepOutput_TheJobSaysWhenTheOutputOfAStepIsLongerThanTheLimit(t *testing.T) {
+	t.Parallel()
+
+	repo, head, tip := stepsRepo(t)
+	limit := OutputLimit(1)
+
+	for name, c := range map[string]struct {
+		command string
+		cut     bool
+	}{
+		"no output":                              {command: "exit 1"},
+		"as long as the limit":                   {command: fmt.Sprintf("head -c %d /dev/zero | tr '\\0' x; exit 1", limit)},
+		"one byte longer":                        {command: fmt.Sprintf("head -c %d /dev/zero | tr '\\0' x; exit 1", limit+1), cut: true},
+		"longer by the line end that closes it":  {command: fmt.Sprintf("head -c %d /dev/zero | tr '\\0' x; echo; exit 1", limit), cut: true},
+		"a longer output that ends in the cause": {command: fmt.Sprintf("head -c %d /dev/zero | tr '\\0' x; echo; echo THE-CAUSE; exit 1", 2*limit), cut: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			project := stepList(model.GateSpec{Name: "one", Command: c.command})
+			log := stepsJob(t, project, repo, head, "main", tip)
+			steps := stepMarkerResults(log[max(0, len(log)-logTailSize):], project)
+
+			require.Len(t, steps, 1)
+			require.Equal(t, StatusFail, steps[0].Status)
+			require.Equal(t, 1, steps[0].RC)
+			require.Equal(t, c.cut, strings.HasPrefix(steps[0].Output, cutNote))
+			require.LessOrEqual(t, len(steps[0].Output), limit+len(cutNote))
+		})
+	}
+}
+
+func TestJobReport_ALogWithNoMarkerLineGivesTheEndOfTheLogAndAMarkerWithNoOutputGivesItsCode(t *testing.T) {
+	t.Parallel()
+
+	project := stepList(model.GateSpec{Name: "one", Command: "false"}, model.GateSpec{Name: "two", Command: "true"})
+
+	for name, c := range map[string]struct{ log, want string }{
+		"no marker line":        {log: "fatal: the disk is full\n", want: "\nfatal: the disk is full\n"},
+		"a step with no output": {log: outputsMarker + "\n\n\n" + stepMarker + " one rc=7\n", want: "\n== one (exit code 7) ==\n\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			require.Equal(t, c.want, jobReport(c.log, project, stepMarkerResults(c.log, project)))
 		})
 	}
 }
