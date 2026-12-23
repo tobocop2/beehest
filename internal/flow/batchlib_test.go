@@ -188,7 +188,8 @@ func TestBatchLibrary_AMemberThatConflictsWithTheBaseIsRejected(t *testing.T) {
 	rig := libRig(t)
 	rig.heads["4"] = rig.branchOn(t, "m4", map[string]string{"README": "other\n"})
 	readme := rig.branchOn(t, "readme", map[string]string{"README": "main\n"})
-	rig.repo.must(t, "update-ref", "refs/heads/main", readme)
+	// The merge moves main and the files of the folder. A move of the ref alone leaves changes with no commit, and a gate refuses such a folder.
+	rig.repo.must(t, "merge", "-q", "--ff-only", readme)
 
 	require.NoError(t, rig.libWalk(t, rig.libCall("1 4", "")))
 

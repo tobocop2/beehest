@@ -259,7 +259,7 @@ func TestRoundTree_EveryLaterStepAsksForTheWorktreeAtTheCommitThatTheRecordedSte
 	_, err := harness.engine(t).RunFile(testRound, testProject, file, modeOff())
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{"", head, head, head, head}, starts.all(), "the recorded step made the tree at the tip; the two steps of the gate, the agent and its phase ask for it at the commit it read")
+	assert.Equal(t, []string{"", head, head, head, head, head}, starts.all(), "the recorded step made the tree at the tip; the read of the folder before the queue, the two steps of the gate, the agent and its phase ask for it at the commit it read")
 
 	harness.commands.mu.Lock()
 	defer harness.commands.mu.Unlock()
