@@ -96,7 +96,7 @@ func TestReplayCut_ARunStoppedAtAStepFinishesOnTheChangedFileInBothOrdersOfTheCo
 				require.Equal(t, runFailed, stateOf(refused.Status.Status))
 				require.ErrorContains(t, refused.Status.Error, "changed since the run started")
 				require.ErrorContains(t, refused.Status.Error, "beehest resume "+testItem+" --on-this-file")
-				assert.NotContains(t, acc933Err(refused), "was recorded when", "the error shows the cause and the command, and no internal step")
+				assert.NotContains(t, acc933Err(refused), "does not fit the finished steps", "the error shows the cause and the command, and no internal step")
 				require.Equal(t, []string{"owner-12", "owner-12#2"}, rig.h.life.releasedBy(), "the refused run gave the claim of its resume back")
 			}
 
@@ -156,7 +156,7 @@ func TestReplayCut_AnAdoptedFileThatEndsBeforeTheRecordedStepsGivesTheClaimBackA
 			short := rig.after(t, rig.client.ResumeOnThisFile)
 			require.Equal(t, runFailed, stateOf(short.Status.Status))
 			require.ErrorContains(t, short.Status.Error, tt.want)
-			assert.NotContains(t, acc933Err(short), "was recorded when")
+			assert.NotContains(t, acc933Err(short), "does not fit the finished steps")
 			require.Equal(t, []string{"owner-12", "owner-12#2"}, rig.h.life.releasedBy())
 
 			acc933Write(t, rig.file, cutFlow)

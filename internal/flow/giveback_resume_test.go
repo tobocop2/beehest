@@ -280,6 +280,6 @@ func TestGiveBack_ARunThatEndsOnAReplayMismatchGivesItsOwnWorktreeBack(t *testin
 
 	last := acc933Last(t, h.engine(t), func(r run) bool { return r.terminal() })
 
-	require.ErrorContains(t, last.Status.Error, "was recorded when", "control: the run ended on the mismatch")
+	require.ErrorContains(t, last.Status.Error, "does not fit the finished steps", "control: the run ended on the mismatch")
 	assert.NoDirExists(t, r.tree, "the run is open while it gives its own worktree back, and it is no other user of it")
 }

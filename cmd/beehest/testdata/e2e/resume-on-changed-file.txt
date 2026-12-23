@@ -30,7 +30,7 @@ exec beehestreal resume fix-stuck
 ! exec beehestreal run fix-stuck local --workflow flow/stuck.star
 stderr 'changed since the run started'
 stderr 'beehest resume fix-stuck --on-this-file'
-! stderr 'was recorded when'
+! stderr 'does not fit the finished steps'
 ! stderr 'UnexpectedStep'
 
 exec beehestreal resume fix-stuck --on-this-file
