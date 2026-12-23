@@ -61,7 +61,7 @@ func joined(parts []part, room int) string {
 	return report.String()
 }
 
-// shareOf is the limit of each output that puts outputs of these sizes in the room. Every output fits when the limit is room.
+// shareOf is the limit of each output, so that outputs of these sizes fit in the room together. It is reportLimit when every output fits whole.
 func shareOf(sizes []int, room int) int {
 	slices.Sort(sizes)
 
