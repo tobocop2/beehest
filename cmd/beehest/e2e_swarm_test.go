@@ -67,6 +67,11 @@ func e2eStandIn(build func(config.Config) config.Config, adjust func(config.Conf
 		}
 		table.forges[forgegithub.Name] = swarmForge
 
+		var err error
+		if table.developer, err = table.developerFolder(cfg); err != nil {
+			return nil, err
+		}
+
 		deps := depsOn(build(cfg), opts, loginsReading(cfg, idle), table)
 		deps.Clock.Poll = swarmPoll
 

@@ -23,7 +23,9 @@ import (
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/readiness"
+	"github.com/tobocop2/beehest/internal/sandbox"
 	"github.com/tobocop2/beehest/internal/sandbox/gaterun"
+	"github.com/tobocop2/beehest/internal/sandbox/seatbelt"
 )
 
 // readinessLimit is the longest one script of a check may run on this machine.
@@ -49,23 +51,42 @@ func newReadiness(table adapters, box gaterun.Sandbox) *readinessChecks {
 // doctorReadiness checks every project of the config: its programs on each host that it declares, and git in the sandbox of each kind of runner of the config.
 func doctorReadiness(table adapters) func(context.Context, config.Config) []readiness.Finding {
 	return func(ctx context.Context, cfg config.Config) []readiness.Finding {
-		checks := newReadiness(table, newGateSandbox(cfg.Projects, worktree.CloneLock{}, &fstree.Folders{}))
-		steps := agents{projects: cfg.Projects, adapter: table.agent, env: config.ProcessEnv(), home: checks.box.Home, enforcer: checks.box.Enforcer}
+		developer, err := table.developerFolder(cfg)
 
-		var found []readiness.Finding
+		return doctorFindings(ctx, cfg, table, developer, err)
+	}
+}
 
-		for _, name := range slices.Sorted(maps.Keys(cfg.Projects)) {
-			found = append(found, checks.onEachHost(ctx, name, cfg.Projects[name].Project)...)
+// doctorFindings makes the checks of doctorReadiness with the developer folder that the lookup returned. A folder that the lookup refused is the one finding, because no run starts.
+func doctorFindings(ctx context.Context, cfg config.Config, table adapters, developer string, refused error) []readiness.Finding {
+	if refused != nil {
+		return []readiness.Finding{{Name: "developer folder of the Apple tools", Err: refused}}
+	}
 
-			if cfg.Projects[name].SandboxByDefault() {
-				for _, runner := range oneOfEachAgent(cfg.Runners) {
-					found = append(found, steps.doctorGit(ctx, name, runner))
-				}
+	box := newGateSandbox(cfg.Projects, worktree.CloneLock{}, &fstree.Folders{})
+	box.Developer = developer
+
+	return projectFindings(ctx, cfg, table, box)
+}
+
+// projectFindings checks the programs and the git of every project of the config with the gate sandbox box.
+func projectFindings(ctx context.Context, cfg config.Config, table adapters, box gaterun.Sandbox) []readiness.Finding {
+	checks := newReadiness(table, box)
+	steps := agents{projects: cfg.Projects, adapter: table.agent, env: config.ProcessEnv(), home: box.Home, enforcer: box.Enforcer, developer: box.Developer}
+
+	var found []readiness.Finding
+
+	for _, name := range slices.Sorted(maps.Keys(cfg.Projects)) {
+		found = append(found, checks.onEachHost(ctx, name, cfg.Projects[name].Project)...)
+
+		if cfg.Projects[name].SandboxByDefault() {
+			for _, runner := range oneOfEachAgent(cfg.Runners) {
+				found = append(found, steps.doctorGit(ctx, name, runner))
 			}
 		}
-
-		return found
 	}
+
+	return found
 }
 
 // onEachHost looks for the programs of the project on each host that it declares.
@@ -265,10 +286,22 @@ func gitOf(ctx context.Context, home string, spec agent.Spec) error {
 	}
 
 	if profile.Confine {
-		return readiness.Git(ctx, shell.RealPath(path), stepShell(spec, readinessLimit))
+		return confinedGit(ctx, shell.RealPath(path), spec)
 	}
 
 	return homeGit(home, path, spec)
+}
+
+// confinedGit starts the git at path in the sandbox of the step of spec. The git of Apple in /usr/bin runs only with a developer folder: with none, the check
+// names the fix and starts nothing.
+func confinedGit(ctx context.Context, path string, spec agent.Spec) error {
+	if spec.Enforcer.Name() == seatbelt.Name {
+		if err := seatbelt.RefuseShim(path, sandbox.Plan{Developer: spec.Sandbox.Developer}); err != nil {
+			return fmt.Errorf("%w: %w", readiness.ErrSandboxGit, err)
+		}
+	}
+
+	return readiness.Git(ctx, path, stepShell(spec, readinessLimit))
 }
 
 // homeGit is in doubt about a git in the home folder that the plan of the step does not open, by the name on the PATH or by the file that the name links to.

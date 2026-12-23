@@ -572,30 +572,23 @@ func TestSandbox_NoWritePathMayReachTheCredentialPathsTheClosedPathsOrTheSharedG
 func TestPlanOf_AReadOnlyWorkFolderIsReadAndNotWritten(t *testing.T) {
 	t.Parallel()
 
-	writable := planOf(nil, "/w", "/t", nil, nil, false, "")
+	writable := planOf(nil, "/w", "/t", nil, nil, false)
 	assert.Contains(t, writable.Read, "/w")
 	assert.Contains(t, writable.Write, "/w")
 
-	readOnly := planOf(nil, "/w", "/t", nil, nil, true, "")
+	readOnly := planOf(nil, "/w", "/t", nil, nil, true)
 	assert.Contains(t, readOnly.Read, "/w")
 	assert.NotContains(t, readOnly.Write, "/w")
 	assert.Contains(t, readOnly.Write, "/t", "the temporary folder is written in both")
 }
 
-func TestPlanOf_RecordsTheDeveloperFolder(t *testing.T) {
-	t.Parallel()
-
-	assert.Equal(t, "/d", planOf(nil, "/w", "/t", nil, nil, false, "/d").Developer)
-	assert.Empty(t, planOf(nil, "/w", "/t", nil, nil, false, "").Developer)
-}
-
 func TestPlanOf_ANetworkListOpensTheNetworkAndAnEmptyListClosesIt(t *testing.T) {
 	t.Parallel()
 
-	open := planOf([]string{"example.org"}, "/w", "/t", nil, nil, false, "")
+	open := planOf([]string{"example.org"}, "/w", "/t", nil, nil, false)
 	assert.True(t, open.Network)
 	assert.Equal(t, []string{"example.org"}, open.Domains)
-	assert.False(t, planOf(nil, "/w", "/t", nil, nil, false, "").Network)
+	assert.False(t, planOf(nil, "/w", "/t", nil, nil, false).Network)
 }
 
 func TestGitVariables_CarryTheIdentityAsConfigValuesAndLeaveOutAnEmptyOne(t *testing.T) {

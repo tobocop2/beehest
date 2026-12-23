@@ -62,6 +62,21 @@ type adapters struct {
 	fleets *hostFleets
 	// runLog is the logger of the engine for the hosts that log. The engine start binds it.
 	runLog *runLog
+	// developer is the developer folder of Apple for the gates and the agent steps, or "" for none. The engine start checks it and fills it.
+	developer string
+}
+
+// started returns the table that an engine starts with: the writer credentials are read, and the developer folder is found and checked.
+func (a adapters) started(ctx context.Context, cfg config.Config, opts flow.Options) (adapters, error) {
+	if err := a.writers.start(ctx, cfg, opts); err != nil {
+		return a, err
+	}
+
+	var err error
+
+	a.developer, err = a.developerFolder(cfg)
+
+	return a, err
 }
 
 // hostFleets is the fleet of each build host, by provider and cluster name.
