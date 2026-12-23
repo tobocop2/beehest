@@ -1,7 +1,6 @@
 package flow
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -11,7 +10,7 @@ import (
 	"github.com/tobocop2/beehest/internal/agent"
 )
 
-// laneRig is the example rig with a lane kind and its globs. The step named by writer also writes the given files in the worktree.
+// laneRig is the example rig with a lane kind and its globs. The step named by writer also writes the given files in the worktree and commits them, because a lane that leaves files with no commit goes back to a fix.
 func laneRig(t *testing.T, kind, globs string, verdicts func(int) string, writer string, files ...string) (*agentRig, string) {
 	t.Helper()
 
@@ -19,12 +18,11 @@ func laneRig(t *testing.T, kind, globs string, verdicts func(int) string, writer
 	rig.setRound("lane_kind", kind)
 	rig.setRound("allow_paths", listOf(globs))
 
+	lane := newCommittingRig(t, rig)
 	inner := rig.h.agents.result
 	rig.h.agents.result = func(request AgentRequest) agent.Result {
 		if strings.Contains(request.Prompt, writer) {
-			for _, name := range files {
-				rig.put(filepath.Join(rig.dir, name), "x")
-			}
+			lane.commit(t, files...)
 		}
 
 		return inner(request)
