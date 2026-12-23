@@ -1,4 +1,4 @@
-# A user with only Codex gets from beehest init to the review. The review needs an output file that Codex cannot write in its read-only sandbox.
+# A user with only Codex gets from beehest init to a pushed branch. The review cannot write its output file in the read-only sandbox of Codex, so its answer carries the verdict.
 isolate
 env HOME=$WORK/home
 # A new config folder: init finds no runners.star and no project.
@@ -19,8 +19,22 @@ exec beehestreal check config
 exec beehestreal check workflow --dry-run
 
 exec beehestreal item add origin add-greeting --title 'Add a greeting' --body-file ../body.txt
-! exec beehestreal run add-greeting origin
+exec beehestreal run add-greeting origin
+stdout 'item add-greeting finished'
 cmp ../calls.log ../expected-calls.log
+
+# The branch is in the source repository, with the commit that beehest made. The review answered with its verdict and wrote no file.
+exec git -C ../origin show add-greeting:greeting.txt
+stdout 'hello'
+exec git -C ../origin log -1 --format=%an:%s add-greeting
+stdout '^beehest:add a greeting$'
+
+# An answer with no JSON object in its last line gives no verdict, so the item stops and no branch is pushed.
+cp ../bad-answer.txt ../answer.txt
+exec beehestreal item add origin add-greeting-2 --title 'Add a greeting' --body-file ../body.txt
+! exec beehestreal run add-greeting-2 origin
+stderr 'the agent wrote no output file at '
+! exec git -C ../origin rev-parse --verify --quiet add-greeting-2
 
 -- origin/readme.txt --
 The source repository.
@@ -34,16 +48,23 @@ Add a file with a greeting.
 [user]
 	name = e2e
 	email = e2e@example.com
+-- answer.txt --
+{"verdict":"approve","mechanism":"","dependency":""}
+-- bad-answer.txt --
+The change is good.
 -- expected-calls.log --
 plan
 implement
 review
 -- fake/codex --
 #!/bin/sh
-# The fake codex. It names the step from the first words of the shipped prompt on stdin. It writes no file in a read-only step, as the real CLI cannot.
+# The fake codex. It names the step from the first words of the shipped prompt on stdin. It writes no file in a read-only step, as the real CLI cannot:
+# it ends its answer with the object only when the prompt asks for that.
 if [ "$1" = "--version" ]; then echo codex-cli 0.173.0; exit 0; fi
+case " $* " in *" --sandbox read-only "*) reads=yes ;; *) reads= ;; esac
 step=
 write=
+answer=
 while IFS= read -r line; do
   case $line in
     'Read the task below'*) step=plan ;;
@@ -52,13 +73,16 @@ while IFS= read -r line; do
     'Fix each problem'*) step=fix ;;
     'Write the verdict to '*) write=${line#Write the verdict to }; write=${write%% as JSON*} ;;
     'Write the commit message to '*) write=${line#Write the commit message to }; write=${write%% as JSON*} ;;
+    'This step cannot write files'*'alone on the last line'*) answer=yes ;;
   esac
 done
 echo "$step" >> "@WORK@/calls.log"
-if [ "$step" = implement ]; then
+if [ "$step" = implement ] && [ -z "$reads" ]; then
   echo hello > greeting.txt && printf '{"commit_subject":"add a greeting"}\n' > "$write"
 fi
 echo '{"type":"thread.started","thread_id":"t1"}'
 echo '{"type":"turn.started"}'
-echo '{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"done"}}'
+text=done
+if [ -n "$answer" ]; then text="Read it.\\n$(sed 's/"/\\"/g' "@WORK@/answer.txt")"; fi
+printf '%s\n' '{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"'"$text"'"}}'
 echo '{"type":"turn.completed","usage":{"input_tokens":1,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":1,"reasoning_output_tokens":0}}'
