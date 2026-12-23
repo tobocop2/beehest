@@ -58,15 +58,15 @@ func unpack(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple, i
 }
 
 // recordsCountedStep is false for the builtins that record no counted step. merge names its steps merge:<name>.<step> and hand_off batch:<name>.<step>#<item>, and sandbox, struct,
-// paths_outside, closing_references and keep_issues record no step: the last three match text, so a replay computes the same answer from the same input.
+// paths_outside, closing_references, keep_issues and forbidden_patterns record no step: the last four match text, so a replay computes the same answer from the same input.
 // patched records the marker DBOS.patch-<name>, a step of DBOS and no counted step of a module.
 func recordsCountedStep(builtin string) bool {
-	return !slices.Contains([]string{mergeKey, handOffKeyword, recordedSandbox, "struct", "paths_outside", "closing_references", keepIssuesKey, "patched"}, builtin)
+	return !slices.Contains([]string{mergeKey, handOffKeyword, recordedSandbox, "struct", "paths_outside", "closing_references", keepIssuesKey, forbiddenPatternsKey, "patched"}, builtin)
 }
 
 // stepDefs lists the builtins of this package.
 func stepDefs() []builtinDef {
-	return slices.Concat(repositoryDefs(), itemDefs(), eventDefs(), runDefs(), leaseDefs(), inboxDefs(), swarmDefs(), roundDefs(), listDefs(), passDefs())
+	return slices.Concat(repositoryDefs(), itemDefs(), eventDefs(), runDefs(), textDefs(), leaseDefs(), inboxDefs(), swarmDefs(), roundDefs(), listDefs(), passDefs())
 }
 
 // repositoryDefs lists the builtins that read git or a forge. The engine refuses a call of one of them in a project with no repository.
@@ -130,8 +130,6 @@ func eventDefs() []builtinDef {
 func runDefs() []builtinDef {
 	return []builtinDef{
 		{name: "agent", call: (*script).agent},
-		{name: "closing_references", call: closingReferences},
-		{name: keepIssuesKey, call: keepIssues},
 		{name: kindCommand, call: (*script).command},
 		{name: kindEarlierCalls, call: (*script).earlierCalls},
 		{name: earlierReadsKind, call: (*script).earlierReads},
@@ -140,13 +138,22 @@ func runDefs() []builtinDef {
 		{name: kindHostTeardown, call: (*script).hostTeardown},
 		{name: kindHostUp, call: (*script).hostUp},
 		{name: kindNow, call: (*script).now},
-		{name: "paths_outside", call: pathsOutside},
 		{name: "patched", call: (*script).patched},
 		{name: "sandbox", call: (*script).sandbox},
 		{name: "sleep", call: (*script).sleep},
 		{name: "struct", call: structCall},
 		{name: waitStepKind, call: (*script).wait},
 		{name: builtinWrite, call: (*script).writeOutside},
+	}
+}
+
+// textDefs lists the builtins that match text. They record no step.
+func textDefs() []builtinDef {
+	return []builtinDef{
+		{name: "closing_references", call: closingReferences},
+		{name: forbiddenPatternsKey, call: forbiddenPatterns},
+		{name: keepIssuesKey, call: keepIssues},
+		{name: "paths_outside", call: pathsOutside},
 	}
 }
 

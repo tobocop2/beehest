@@ -117,6 +117,13 @@ func foreignWriteCases() []foreignWriteCase {
 
 			return foreignWriteRun{rig: rig.agentRig, writer: writer.fakeWriter, file: file}
 		}},
+		{"an older fault", "The review found 1 faults that the base has too", func(t *testing.T) foreignWriteRun {
+			t.Helper()
+
+			rig, file := exampleRigWithFindings(t, changesThrough(1), findingsOf(map[int]string{1: severityFinding("", "pre-existing", foreignAgentMarker)}))
+
+			return withWriter(rig, file)
+		}},
 	}
 }
 
@@ -274,7 +281,7 @@ var programRunners = []string{"agent", "command"}
 
 // nonWriters are the builtins that write nothing to the tracker or the forge. spawn and cancel post no text there: the child run takes and frees the claim of its item.
 var nonWriters = []string{
-	"base_tip", "cancel", "closing_references", "earlier_calls", "earlier_reads", "env", "facts", "first_of", "gather", "host_teardown", "host_up",
+	"base_tip", "cancel", "closing_references", "earlier_calls", "earlier_reads", "env", "facts", "first_of", "forbidden_patterns", "gather", "host_teardown", "host_up",
 	"issue_assignees", "issue_state", "item_list", "item_read", "item_stop", "keep_issues", "landing_proof", "lease_release", "lease_take", "next_pass", "now",
 	"paths_outside", "patched", "pr_checks", "pr_closing", "pr_feedback", "pr_fetch", "pr_history", "pr_list", "pr_merged", "pr_read", "pr_state", "preflight",
 	"progress", "publish", "recv", "round_pass", "run_read", "sandbox", "send", "sleep", "spawn", "stream", "struct",
@@ -356,6 +363,8 @@ func auditedWriteSites() []auditedWrite {
 		{"sweep_runs.ci_sweep()", "no text: it cancels and reruns Actions runs"},
 		{"hand_to_owner.hand_off()", "no text: the guards of merge mark the pull request ready"},
 		{"file_parked.item_create(file-)", "scenario: an uncaused red, and the parked findings of the settle step"},
+		{"file_older.item_create(older-)", "scenario: an older fault. A foreign item files none"},
+		{"file_older.pr_comment(older-faults)", "scenario: an older fault. A foreign item gets the fixed sentence with the count"},
 		{"land.item_comment(stop-)", "no agent text: the reason of the engine for a skipped item"},
 		{"land.item_status(stop-hold-)", "no text: a status of the item"},
 		{"land.item_comment(scope-no-)", "no agent text: the reason of the scope check"},

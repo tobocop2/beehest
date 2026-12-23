@@ -69,7 +69,7 @@ var goldenShapes = map[string][]string{
 		"issue_edit: added,changed,error,labels,milestone,number,old_milestone,removed",
 		"issue_state: error,found,state",
 		"item_comment: id",
-		"item_create: created,id",
+		"item_create: created,error,id",
 		"item_list: items",
 		"item_read: comments,fields,foreign,found,id,parent",
 		"item_status: id,status",

@@ -87,9 +87,13 @@ func answerOutputs(answer string, answers map[string]string, verified map[string
 	return map[string]any{"answer": answer, "answers": answers, "verified": verified, "timed_out": timedOut}
 }
 
-func createOutputs(id string, created bool) map[string]any {
-	return map[string]any{"id": id, "created": created}
+// createOutputs are the fields of item_create: the id of the item, whether this call filed it, and the cause of a write that failed with failure "return".
+func createOutputs(id string, created bool, failure string) map[string]any {
+	return map[string]any{"id": id, "created": created, errorField: failure}
 }
+
+// createZeros are the fields that the result of item_create gained after the first records: no write failed.
+func createZeros() map[string]any { return map[string]any{errorField: ""} }
 
 func statusOutputs(id, status string) map[string]any {
 	return map[string]any{"id": id, statusKeyword: status}

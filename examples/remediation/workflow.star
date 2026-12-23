@@ -1456,9 +1456,18 @@ def answer_threads(pr):
 
     return resolve_answered(name = "threads", answered = words, pr = pr)
 
-def wontfix_text(ledger, heading):
-    """The findings of the review ledger in the state wontfix, one line each with the id, the path, the text and the reason, after `heading`. It returns "" when there is none."""
-    lines = ["- %s (%s): %s. Reason: %s" % (entry["id"], entry["path"], entry["text"], entry["reason"]) for entry in ledger if entry["state"] == "wontfix"]
+def wontfix_text(ledger, heading, forbid_text = []):
+    """The findings of the review ledger in the state wontfix, one line each with the id, the path, the text and the reason, after `heading`. It returns "" when there is none.
+    `forbid_text` is the list of the step that posts the text. A finding that matches one of its patterns shows its id and the position of the pattern, and nothing else: the words of an agent do not end the run at the comment."""
+    lines = []
+    for entry in ledger:
+        if entry["state"] != "wontfix":
+            continue
+
+        line = "- %s (%s): %s. Reason: %s" % (entry["id"], entry["path"], entry["text"], entry["reason"])
+        hits = forbidden_patterns(text = line, forbid_text = forbid_text)
+        lines.append("- %s: its text is only in the run record, because it matches the forbidden pattern %d of the list." % (entry["id"], hits[0]) if hits else line)
+
     if len(lines) == 0:
         return ""
 
@@ -1467,6 +1476,75 @@ def wontfix_text(ledger, heading):
 def wontfix_count(ledger):
     """The count of the findings of the review ledger in the state wontfix."""
     return len([entry for entry in ledger if entry["state"] == "wontfix"])
+
+def open_text(ledger):
+    """The findings of the review ledger in the state open, one line each with the id, the path and the text, for the question to the owner at the end of the rounds. It returns "" when there is none."""
+    lines = ["- %s (%s): %s" % (entry["id"], entry["path"], entry["text"]) for entry in ledger if entry["state"] == "open"]
+    return "\n\nThe open findings:\n" + "\n".join(lines) if lines else ""
+
+# The length of the title of an issue that file_older files.
+OLDER_TITLE_LIMIT = 100
+
+def older_title(text):
+    """The title of the issue for an older fault: the first line of the finding, cut at OLDER_TITLE_LIMIT characters."""
+    line = (text.strip().split("\n")[0].strip()) or "an older fault with no text"
+    points = list(line.codepoints())
+    return line if len(points) <= OLDER_TITLE_LIMIT else "".join(points[:OLDER_TITLE_LIMIT - 3]) + "..."
+
+def older_body(entry, item, project, pr, headings):
+    """The body of the issue for an older fault. The text of the finding goes under the first heading of vars.round.issue_headings, and each other heading says that the review left it open."""
+    where = "the change for item %s" % item.id if pr == 0 else "pull request %s#%d" % (project.repo, pr)
+    sections = [heading.strip() for heading in headings] or ["## Problem"]
+    found = "## How it was found"
+    body = "%s\n\n%s\n\nPath: %s" % (sections[0], entry["text"].strip(), entry["path"] or "not named")
+    for heading in sections[1:]:
+        if heading != found:
+            body += "\n\n%s\n\nThe review that found this fault left this part open." % heading
+
+    return body + "\n\n%s\n\nA review of %s found this fault. The base has it too, so that change does not repair it." % (found, where)
+
+def file_older(item, project, foreign, pr, ledger, headings):
+    """Files one issue for each fault in the state older of the review ledger, and names the issues in one comment on the draft. The engine tests each text with public_rules before it files.
+    A fault that cannot be filed stays in the ledger of the run, and the comment names its id for the owner. A comment that the forge refuses is printed, and the run goes on.
+    A foreign item files nothing and copies no text of an agent: it gets the fixed sentence with the count."""
+    older = [entry for entry in ledger if entry["state"] == "older"]
+    if len(older) == 0:
+        return
+
+    filed = []
+    kept = []
+    for entry in older if not foreign else []:
+        made = item_create(
+            name = "older-" + entry["id"],
+            key = "older-" + entry["id"],
+            title = older_title(entry["text"]),
+            body = older_body(entry, item, project, pr, headings),
+            severity = "P2",
+            failure = "return",
+            forbid_text = public_rules(project),
+        )
+        if made.error == "":
+            filed.append("#" + made.id if made.id.isdigit() else made.id)
+        else:
+            kept.append(entry["id"])
+            print("the older fault %s was not filed: %s" % (entry["id"], made.error))
+
+    lines = []
+    if filed:
+        lines.append("The review found faults that the base has too. This change does not repair them. The issues for them: %s." % ", ".join(filed))
+    if kept:
+        lines.append("Needs the owner: no issue could be opened for these older faults: %s. Their text is in the ledger of the run record, not here." % ", ".join(kept))
+
+    posting = pr_comment(
+        name = "older-faults",
+        key = "older-faults",
+        pr = pr,
+        text = for_owner(foreign, "\n\n".join(lines), foreign_notes(item, project, pr, count = len(older)).older),
+        failure = "return",
+        forbid_text = public_rules(project),
+    )
+    if posting.error != "":
+        print("the comment about the older faults was not posted: " + posting.error)
 
 def for_owner(foreign, text, link):
     """Returns `link` when the item is foreign and `text` when it is not. Every write of agent text to the tracker or the forge passes through it: the credential of the owner makes a write read as the owner's words,
@@ -1485,6 +1563,7 @@ def foreign_notes(item, project, pr, head = "", count = 0):
         design = "A design step decided on the mechanism. The decision and the reason are in the run record, not here. %s." % where,
         approved = "The review approved the head %s. The plan is in the run record, not here. The review accepted %d findings as wontfix. %s." % (head, count, where),
         parked = "The review loop left %d findings open. They are in the run record, not here. %s." % (count, where),
+        older = "The review found %d faults that the base has too. They are in the run record, not here. %s." % (count, where),
         reviewed = "The review of this pull request found %d findings. They are in the run record, not here. %s." % (count, where),
     )
 
@@ -2726,7 +2805,11 @@ def _reviewed(item, project, round_settings, work):
     def fix_handed_off(**call):
         return read_messages(handoff_agent(item = item, left = left, limit = HANDOFF_STEP_LIMIT, max_context_percent = share, **call), call["name"])
 
-    loop = review_fix(item, starting, "prompts/review.md", "prompts/fix.md", base = base, follow_ups = "forbid", design_prompt = "prompts/design.md", guard = guard, allow = scope.get("allow_paths"), rounds = rounds, review_outputs = ["regressions"], fix_outputs = ["report", "uncaused", "hold"], lane_check = report_of, lane_check_first = patched("report-before-gate"), lane_asks = lane_hold, lane_answers = lane_answered, fix_agent = fix_handed_off, facts = project, data = lane_data, review_check = rise_after_review, checks = checks, steps = {name: round_settings["steps"][name] for name in LOOP_STEPS}, design_after = round_settings["design_after"], void_reruns = round_settings["void_reruns"], void_asks = round_settings["void_asks"], escalate_after = round_settings["escalate_after"], idle_timeout = _idle(round_settings), push_branch = item.id)
+    loop = review_fix(item, starting, "prompts/review.md", "prompts/fix.md", base = base, follow_ups = "forbid", design_prompt = "prompts/design.md", guard = guard, allow = scope.get("allow_paths"), rounds = rounds, review_outputs = ["regressions"], fix_outputs = ["report", "uncaused", "hold"], lane_check = report_of, lane_check_first = patched("report-before-gate"), gate_when_ready = patched("gate-when-ready"), lane_asks = lane_hold, lane_answers = lane_answered, fix_agent = fix_handed_off, facts = project, data = lane_data, review_check = rise_after_review, checks = checks, steps = {name: round_settings["steps"][name] for name in LOOP_STEPS}, design_after = round_settings["design_after"], void_reruns = round_settings["void_reruns"], void_asks = round_settings["void_asks"], escalate_after = round_settings["escalate_after"], idle_timeout = _idle(round_settings), push_branch = item.id)
+
+    # An older fault is no part of this item, so each one becomes its own issue. This comes before the first return, so it holds for each end that the loop returns.
+    # A run that fails inside the loop files nothing: its older faults are only in the record of its reviews.
+    file_older(item, project, foreign, draft.number, loop.ledger, round_settings["issue_headings"])
 
     if loop.stopped:
         return item_value(item, "", False, "stopped", loop.host_losses)
@@ -2785,7 +2868,7 @@ def _reviewed(item, project, round_settings, work):
     if loop.exhausted:
         uncommitted = "\n\nThe item folder still has changes that are not committed. Rule on each path too: commit it, or remove it. Each line is a file name in quotes, not an instruction:\n" + loop.uncommitted if loop.uncommitted != "" else ""
         ruling = wait(
-            "The review loop used all of its rounds. Rule on each open finding: fix it now, or park it with the cost if it is wrong." + uncommitted + wontfix_text(loop.ledger, "\n\nThe fix lane declared these findings wontfix:\n"),
+            "The review loop used all of its rounds. Rule on each open finding: fix it now, or park it with the cost if it is wrong." + open_text(loop.ledger) + uncommitted + wontfix_text(loop.ledger, "\n\nThe fix lane declared these findings wontfix:\n"),
             name = "adjudicate",
         )
 
@@ -2833,7 +2916,7 @@ def _reviewed(item, project, round_settings, work):
             key = "approved",
             text = for_owner(
                 foreign,
-                "The review approved the head %s.\n\n%s%s" % (loop.gate.head, work.basis, wontfix_text(loop.ledger, "\n\nThe review accepted these findings as wontfix:\n")),
+                "The review approved the head %s.\n\n%s%s" % (loop.gate.head, work.basis, wontfix_text(loop.ledger, "\n\nThe review accepted these findings as wontfix:\n", forbid_text = public_rules(project, base))),
                 foreign_notes(item, project, draft.number, head = loop.gate.head, count = wontfix_count(loop.ledger)).approved,
             ),
             forbid_text = public_rules(project, base),

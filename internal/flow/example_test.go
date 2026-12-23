@@ -300,9 +300,10 @@ func (rig *agentRig) putOutputs(path string, outputs map[string]string) {
 // exampleSkill is the skill that the project of the example rig names in vars.review_skill, and that the fake agent reports.
 const exampleSkill = "the-review-skill"
 
-// openOf is the output open that a review writes for a list of findings: empty for none, else a line.
+// openOf is the output open that a review writes for a list of findings: empty for none and for older faults only, as the review prompt asks, else a line.
 func openOf(findings string) string {
-	if findings == "[]" {
+	older := strings.Count(findings, `"severity":"pre-existing"`)
+	if findings == "[]" || older > 0 && older == strings.Count(findings, `"severity":`) {
 		return ""
 	}
 

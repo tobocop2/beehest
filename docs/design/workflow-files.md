@@ -2,7 +2,7 @@
 
 Part of the [beehest architecture](../architecture.md).
 
-A workflow is one Starlark file. The engine calls its `main` function with the work item, and each builtin call except `struct`, `json`, `paths_outside`, `closing_references` and `keep_issues` runs as a recorded DBOS step, so a restart replays the file and never runs a finished step again. This part lists the builtins, their arguments and results, the pinning of files, the static check and the examples.
+A workflow is one Starlark file. The engine calls its `main` function with the work item, and each builtin call except `struct`, `json`, `paths_outside`, `closing_references`, `keep_issues` and `forbidden_patterns` runs as a recorded DBOS step, so a restart replays the file and never runs a finished step again. This part lists the builtins, their arguments and results, the pinning of files, the static check and the examples.
 
 ## Workflow files
 
@@ -220,7 +220,7 @@ The `item_` builtins change or read the tracker of the project.
 
 | Call | Returns |
 | --- | --- |
-| `item_create(title, key, body, parent, assignee, severity, operator, forbid_text, shared, name)` | `id`, `created` |
+| `item_create(title, key, body, parent, assignee, severity, operator, failure, forbid_text, shared, name)` | `id`, `created`, `error` |
 | `item_status(id, status, name)` | `id`, `status` |
 | `item_comment(id, text, key, forbid_text, name)` | `id` |
 | `item_read(of, name)` | `found`, `id`, `fields`, `comments`, `parent`, `foreign` |
@@ -236,6 +236,7 @@ The `key` is required, and the engine joins it to the run id. `item_create` with
 - `assignee` is optional. The default is no assignee. The `local` tracker keeps no assignee and refuses the keyword. GitHub files the issue with that assignee. beads files the item with that assignee.
 - `severity` is optional, one of `P0` to `P3`. The call refuses any other text before it writes.
 - `operator` is an optional bool.
+- `failure` is `"raise"` (the default) or `"return"`. With `"return"`, a write that the tracker refuses and a text that `forbid_text` refuses give the cause in the field `error`, with an empty `id`, and the run goes on. The cause names the position of a pattern and never the text. A bad argument ends the run in both modes.
 - `shared` is an optional bool. The default is false: the engine joins the `key` to the run id, so two runs never share an item. With `shared = True` the engine uses the `key` as it is, and it holds a file lock of the key in the state folder around the lookup and the create, so two runs of the project on this host that give the same key at the same time get one item. The lock does not reach another host: two hosts that share one tracker can still file two items for one key. Put in the key what makes the item unique in the project, such as the repository and a pull request number.
 
 | Tracker | `severity` | `operator` |
@@ -745,7 +746,7 @@ A finding is a result, not an error. `ok` is true when `findings` is empty. The 
 
 The steps are `command` steps, so a replay reads their records and runs no git again. A run recorded with the builtin step `before_review` does not move to this build with `resume --on-this-build`: the gate module is at version 6, and the refusal names it.
 
-#### `paths_outside`, `closing_references` and `keep_issues`
+#### `paths_outside`, `closing_references`, `keep_issues` and `forbidden_patterns`
 
 `paths_outside(allow, paths)` returns the sorted paths in `paths` that no glob of `allow` matches. It reads `allow` with the same code as `allow_paths` of `agent`, so the two judge a path alike. Unlike `allow_paths`, `allow` must be a list: `None` is refused, because a check with no scope has nothing to compare.
 
@@ -753,7 +754,9 @@ The steps are `command` steps, so a replay reads their records and runs no git a
 
 `keep_issues(text)` returns the issues of an owner line in the form `keep #N[, owner/repo#N ...]`, each as `#N` or `owner/repo#N` with the repository in lower case. The word `keep` takes any case. Any other text gives an empty list. The merge reads the recorded owner answers with the same parser.
 
-The three builtins match text. They run no command, record no step and need no repository.
+`forbidden_patterns(text, forbid_text)` returns the positions of the patterns in `forbid_text` that a line of `text` matches, counted from 1, and an empty list when none matches. It tests the lines as `forbid_text` of a posting step does, so a workflow can send a text back to an agent before a step refuses it. It never returns a pattern, because a pattern can be a private name.
+
+The four builtins match text. They run no command, record no step and need no repository.
 
 ### The queue library and its reads
 

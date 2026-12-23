@@ -80,9 +80,15 @@ A review has no per-finding value, so a finding gets new words in each fix round
 - Each review writes the output `findings`: a JSON list of objects with the text keys `id`, `severity`, `path` and `text`. The reviewer reads the ledger in its data file and reuses the `id` of an earlier finding, also when the line moved, the words changed or the file was renamed. The `id` of a new finding is empty, and the loop gives it `f-<n>`.
 - Each fix writes the outputs `resolved`, a JSON list of ids, and `wontfix`, a JSON list of objects with the keys `id` and `reason`.
 - The data file of a review holds the key `ledger` with every entry, whatever its state. The data file of a fix holds the open entries. The data dict of the caller stays in the file beside the key `ledger`.
-- The result field `ledger` lists the entries with `id`, `path`, `severity`, `text`, `state` (`open`, `fixed` or `wontfix`), `reason`, `raised_in` and `last_raised`. The last two are the numbers of review calls, and the first review call is 1.
+- The result field `ledger` lists the entries with `id`, `path`, `severity`, `text`, `state` (`open`, `fixed`, `wontfix` or `older`), `reason`, `raised_in` and `last_raised`. The last two are the numbers of review calls, and the first review call is 1.
 
 The reviews decide the state of an entry. A listed id goes to `open` and takes the new `path`, `severity` and `text`, also when it was `fixed` or `wontfix`. An `open` entry that a review omits goes to `fixed`. A `wontfix` entry that a review omits stays `wontfix`. A `wontfix` of a fix sets the state and the reason, and the reason stays when a review lists the id again. A `resolved` id is only checked against the ledger. It moves no state, and the next review decides.
+
+With `gate_when_ready`, a listed finding with the severity `pre-existing` goes to `older` in place of `open`. It is a fault that the base has too, that the change does not make worse, and that the change does not need to be correct. An `older` entry stays `older` when a review omits it, and it goes to `open` when a review lists it with another severity. No fix gets it as work, and a `wontfix` of a fix does not move it. A review whose findings are all `pre-existing` has the verdict `approve`. With `follow_ups = "forbid"` this holds only when the output `open` of the review is empty: a reviewer leaves an older fault out of `open`, so any text there is a finding of the change.
+
+The example files each `older` entry after the loop as an issue with the severity P2 (step `older-<id>`) and names the issues in one comment on the draft (step `older-faults`). The title and the body pass `forbid_text`, as each other text of the example does. An issue that the check or the tracker refuses does not stop the run: the entry stays in the ledger, and the comment names its id for the owner and holds no text of it. A foreign item files no issue and gets a fixed sentence with the count. A new run of the item starts with an empty ledger, so it can file the same fault again. A run that fails inside the loop files none.
+
+The approval comment of the example lists the `wontfix` findings with the reasons. If a finding or its reason matches a pattern of `forbid_text`, the comment shows its id and the position of the pattern, and the text stays in the run record.
 
 The loop stops the item with a refusal that names the bad value when:
 
@@ -367,6 +373,13 @@ Each candidate then gets the full checks once, in this order. The first entry wi
 3. The function `lane_check` of the caller, called with the lane that made the head. The example checks the report of the lane (`candidate-lane-report`). With `lane_check_first`, as in the example, this check runs before the gate, as the first of the full checks.
 4. Each function in the list `checks` of the caller. The example passes its mutation run.
 5. The fresh agent `candidate-review` reads the whole pull request at the head that the gate passed (`pin` is that head).
+
+With `gate_when_ready`, as in the example, two rules keep work out of the loop that cannot be the last:
+
+- If the third scoped review left a finding with the severity `blocking` open, one more fix is certain. The candidate gets no check and no gate, and it goes back to the inner level with that finding. It uses up one of the `rounds`, so the cap stays the same. Another severity does not stop the gate.
+- If a scoped review approved the head and only `lane_check` sent it back, and the fix made no commit, no second scoped review reads the same head.
+
+Neither rule lets a head skip the full checks: the loop ends only with a head that has a green gate and an approve of the full review.
 
 The loop ends when the full review approves and no lane run left a violation. If `rounds` candidates did not end it, the loop is exhausted.
 

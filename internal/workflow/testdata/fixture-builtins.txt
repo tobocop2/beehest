@@ -9,6 +9,7 @@ earlier_reads
 env
 facts
 first_of
+forbidden_patterns
 gate repository run
 gather
 hand_off repository
