@@ -45,7 +45,7 @@ func TestSandboxPlan_EachAgentDeniesItsLoginFolderAndNothingElseOfItsConfigFolde
 			folder, note := r.f.agents.configFolder(model.Runner{Name: "main", ConfigDir: tc.configDir}, tc.adapter)
 			require.Empty(t, note)
 
-			plan := r.f.agents.readPlan("p", r.home, loginDir(tc.adapter, folder), r.work)
+			plan := r.f.agents.readPlan("p", r.home, loginPlacesOf(tc.adapter, folder), r.work)
 
 			want := slices.Sorted(slices.Values(append(homeCredentials(r.home), filepath.Join(r.home, tc.denied))))
 			assert.Equal(t, slices.Compact(want), plan.Deny)
@@ -85,11 +85,14 @@ func TestSandboxPlan_AGeminiStepWithItsLoginInTheHomeFolderStartsWithAnOutputFil
 	assert.Contains(t, got.Note, "overlaps the credential path "+filepath.Join(r.home, ".gemini"))
 }
 
-func TestReadiness_DoctorRefusesToReadTheLoginOfGeminiAndAcceptsAFolderBesideIt(t *testing.T) {
+func TestReadiness_DoctorRefusesToReadTheLoginOfGeminiAlsoAtItsRealPlaceAndAcceptsAFolderBesideIt(t *testing.T) {
 	t.Parallel()
 
 	home, bin := t.TempDir(), t.TempDir()
 	require.NoError(t, exectest.Write(filepath.Join(bin, "gemini"), "#!/bin/sh\n"))
+
+	put(t, filepath.Join(home, "dots", "login.json"), plantedLogin)
+	linkTo(t, filepath.Join(home, "dots", "login.json"), filepath.Join(home, ".gemini", "oauth_creds.json"))
 
 	env := confinedStep(t, nil).Env
 	env["PATH"] = bin + string(os.PathListSeparator) + env["PATH"]
@@ -108,6 +111,7 @@ func TestReadiness_DoctorRefusesToReadTheLoginOfGeminiAndAcceptsAFolderBesideIt(
 	}
 
 	require.ErrorContains(t, check(filepath.Join(home, ".gemini")), "overlaps the credential path "+filepath.Join(home, ".gemini"))
+	require.ErrorContains(t, check(filepath.Join(home, "dots")), "overlaps the credential path ")
 	require.NoError(t, check(filepath.Join(home, "notes")))
 }
 

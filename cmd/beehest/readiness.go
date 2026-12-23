@@ -128,7 +128,7 @@ func (a agents) doctorGit(ctx context.Context, name string, runner model.Runner)
 
 		adapter := a.adapter(runner.Agent)
 		folder, unknown := a.configFolder(runner, adapter)
-		box := a.readPlan(name, home, loginDir(adapter, folder), dir)
+		box := a.readPlan(name, home, loginPlacesOf(adapter, folder), dir)
 		enforcer, unconfined := a.enforcerOf(name, adapter, &box)
 
 		if note := cmp.Or(unknown, readNote(box.Read, home, box.Deny), unconfined); note != "" {

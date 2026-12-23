@@ -25,9 +25,9 @@ import (
 // The shell may read the work folder, the shared git directories of a linked work tree, the read paths of the project, the data file and the output file of the step, and nothing else under the home folder.
 // Outside the work folder, the agent may write only the output file of a step that declares outputs. The run spec carries that file, so every launch opens it, and the adapter adds it to the sandbox.
 // The folder of the data file is a working directory.
-// The credential paths come from the engine list, the project file and the login folder of the runner (loginDir). The .env files of the work folder, at any depth
+// The credential paths come from the engine list, the project file and the login places of the runner (loginPlaces). The .env files of the work folder, at any depth
 // and whether or not they exist yet, are denied by a pattern that the CLI matches when the file is used. The commits carry the git identity of the engine at the work folder.
-func (a agents) sandboxPlan(ctx context.Context, request flow.AgentRequest, login, dir string) (agent.SandboxPlan, string) {
+func (a agents) sandboxPlan(ctx context.Context, request flow.AgentRequest, login loginPlaces, dir string) (agent.SandboxPlan, string) {
 	home, err := a.home()
 	if err != nil {
 		return agent.SandboxPlan{}, noHomeNote
@@ -38,7 +38,7 @@ func (a agents) sandboxPlan(ctx context.Context, request flow.AgentRequest, logi
 	closed, err := worktree.ClosedPaths(ctx, git, dir, home)
 	identity := a.identity(ctx, git)
 
-	if note := cmp.Or(refusedNote(err), readNote(plan.Read, home, plan.Deny), stateNote(plan.Deny, request.DataFile), workNote(dir, request.NoEdits), identityNote(identity, dir)); note != "" {
+	if note := cmp.Or(refusedNote(err), readNote(plan.Read, home, plan.Deny), stateNote(plan.Deny, request.DataFile), workNote(dir, request.NoEdits), login.workNote(home, dir), identityNote(identity, dir)); note != "" {
 		return agent.SandboxPlan{}, note
 	}
 
@@ -53,11 +53,11 @@ func (a agents) sandboxPlan(ctx context.Context, request flow.AgentRequest, logi
 const noHomeNote = "beehest cannot find the home folder, so the sandbox cannot deny it. The step did not start."
 
 // readPlan is the part of a sandbox plan that the project and the runner give, for any step: what the shell reads and what it never reads.
-func (a agents) readPlan(name, home, login, dir string) agent.SandboxPlan {
+func (a agents) readPlan(name, home string, login loginPlaces, dir string) agent.SandboxPlan {
 	project := a.projects[name]
 
 	return agent.SandboxPlan{
-		Work: dir, Read: expandAll(project.SandboxRead, home), Deny: withSocket(credentialPaths(home, login, project.SandboxDeny), a.env[model.SSHAgentVar]),
+		Work: dir, Read: expandAll(project.SandboxRead, home), Deny: withSocket(login.closed(home, project.SandboxDeny), a.env[model.SSHAgentVar]),
 		DenyPatterns: envPatterns(dir), DenyPatternsExcept: model.EnvOpenNames(), Developer: a.developer,
 	}
 }
@@ -117,7 +117,7 @@ func linkIn(folder string) string {
 // glob check runs for every step, with or without a sandbox. The credential check runs for a sandboxed step only: there the rule would open a path the
 // sandbox denies. A step with no sandbox can already read every path, and its rule names the one file. Without a home folder the credential paths
 // are not known, and only the glob check runs; a sandboxed step then stops in the plan for want of the home folder.
-func (a agents) outputNote(request flow.AgentRequest, login string) string {
+func (a agents) outputNote(request flow.AgentRequest, login loginPlaces) string {
 	write := outputWrites(request)
 	if len(write) == 0 {
 		return ""
@@ -126,7 +126,7 @@ func (a agents) outputNote(request flow.AgentRequest, login string) string {
 	var deny []string
 
 	if home, err := a.home(); err == nil && request.Sandbox != nil {
-		deny = credentialPaths(home, login, a.projects[request.Project].SandboxDeny)
+		deny = login.closed(home, a.projects[request.Project].SandboxDeny)
 	}
 
 	return stateNote(deny, write...)
