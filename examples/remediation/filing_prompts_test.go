@@ -77,7 +77,10 @@ var laneHeadings = []string{
 	"## Before you report: run the call-site arm on your OWN tests", "## Before review", "## Your context cap: a trigger, not a hard stop", "## The gate",
 	"## Evidence rules that are not optional", "## Precedence and duplicates", "## Shell commands and background jobs", "## Compiled code",
 	"## Merging two branches", "## Brief rules", "## Merge rules", "## Lane boundaries", "## Skills", "## Project rules", "## Facts of the project",
-	"## Report", "## Lane layout", "## The item",
+	"## Report",
+	// The format of the lane report, in a fence.
+	"## Claims", "## Hunks", "## Inputs", "## Siblings", "## Before review",
+	"## Lane layout", "## The item",
 }
 
 // ownBareHeadings pins the bare headings of each prompt. A bare heading outside the pin is written into the prompt, so no round setting can own it.

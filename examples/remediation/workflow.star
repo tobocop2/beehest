@@ -2702,6 +2702,7 @@ def _reviewed(item, project, round_settings, work):
         checks = [lane_runs] + checks
 
     # A handed head has no report of this run, so the report check starts with the first fix.
+    # The check reads the text of the report only, so it runs before the gate. An open run that is past this point keeps the check after the gate.
     def report_of(lane):
         return "" if getattr(lane, "handed", False) else lane_report(lane)
 
@@ -2725,7 +2726,7 @@ def _reviewed(item, project, round_settings, work):
     def fix_handed_off(**call):
         return read_messages(handoff_agent(item = item, left = left, limit = HANDOFF_STEP_LIMIT, max_context_percent = share, **call), call["name"])
 
-    loop = review_fix(item, starting, "prompts/review.md", "prompts/fix.md", base = base, follow_ups = "forbid", design_prompt = "prompts/design.md", guard = guard, allow = scope.get("allow_paths"), rounds = rounds, review_outputs = ["regressions"], fix_outputs = ["report", "uncaused", "hold"], lane_check = report_of, lane_asks = lane_hold, lane_answers = lane_answered, fix_agent = fix_handed_off, facts = project, data = lane_data, review_check = rise_after_review, checks = checks, steps = {name: round_settings["steps"][name] for name in LOOP_STEPS}, design_after = round_settings["design_after"], void_reruns = round_settings["void_reruns"], void_asks = round_settings["void_asks"], escalate_after = round_settings["escalate_after"], idle_timeout = _idle(round_settings), push_branch = item.id)
+    loop = review_fix(item, starting, "prompts/review.md", "prompts/fix.md", base = base, follow_ups = "forbid", design_prompt = "prompts/design.md", guard = guard, allow = scope.get("allow_paths"), rounds = rounds, review_outputs = ["regressions"], fix_outputs = ["report", "uncaused", "hold"], lane_check = report_of, lane_check_first = patched("report-before-gate"), lane_asks = lane_hold, lane_answers = lane_answered, fix_agent = fix_handed_off, facts = project, data = lane_data, review_check = rise_after_review, checks = checks, steps = {name: round_settings["steps"][name] for name in LOOP_STEPS}, design_after = round_settings["design_after"], void_reruns = round_settings["void_reruns"], void_asks = round_settings["void_asks"], escalate_after = round_settings["escalate_after"], idle_timeout = _idle(round_settings), push_branch = item.id)
 
     if loop.stopped:
         return item_value(item, "", False, "stopped", loop.host_losses)

@@ -11,10 +11,13 @@ import (
 	"github.com/tobocop2/beehest/internal/agent"
 )
 
-// GateSeen is the last gate result of a run and the head that the gate judged.
+// GateSeen is the newest gate of a run: its result and the head that it judged, or its state while it has no result.
 type GateSeen struct {
-	Passed bool   `json:"passed"`
-	Head   string `json:"head,omitempty"`
+	// Passed is the result. It is nil while the gate has none.
+	Passed *bool `json:"passed,omitempty"`
+	// State is running or queued while the gate has no result. It is empty for a gate with a result.
+	State string `json:"state,omitempty"`
+	Head  string `json:"head,omitempty"`
 }
 
 // RunProgress is what the status of a run shows besides its state. Every value comes from what the workflow library records for the run:
@@ -44,7 +47,7 @@ type RunProgress struct {
 	Receiving string `json:"receiving,omitempty"`
 	// Streaming is the id of the child run that an open run waits on in a stream call. The deadline is the end of that wait. It is empty for a run that waits in no stream call.
 	Streaming string `json:"streaming,omitempty"`
-	// Gate is the last gate result. It is nil for a run that ran no gate.
+	// Gate is the newest gate. It is nil for a run that ran no gate.
 	Gate *GateSeen `json:"gate,omitempty"`
 	// Label is the label of the latest agent step that has one, as the workflow wrote it. It is empty for a run with no labeled agent step.
 	Label string `json:"label,omitempty"`
@@ -191,8 +194,12 @@ func spendMarks(s agent.Spend) string {
 }
 
 func (g GateSeen) text() string {
+	if g.Passed == nil {
+		return "gate " + g.State
+	}
+
 	result := "fail"
-	if g.Passed {
+	if *g.Passed {
 		result = "pass"
 	}
 
@@ -215,6 +222,16 @@ func progressOf(lines []StepLine, limit float64, open bool) RunProgress {
 	return progress
 }
 
+// takeGate takes the gate of the line: its result, or its state while it has none.
+func (p *RunProgress) takeGate(line StepLine, inGate bool) {
+	switch {
+	case line.Passed != nil:
+		p.Gate = &GateSeen{Passed: line.Passed, Head: line.Head}
+	case inGate:
+		p.Gate = &GateSeen{State: line.State}
+	}
+}
+
 // take adds one step line to the progress.
 func (p *RunProgress) take(line StepLine, open bool) {
 	p.Spent = p.Spent.Plus(line.Spend)
@@ -223,9 +240,8 @@ func (p *RunProgress) take(line StepLine, open bool) {
 		p.takeHolds(line)
 	}
 
-	if line.Passed != nil {
-		p.Gate = &GateSeen{Passed: *line.Passed, Head: line.Head}
-	}
+	inGate := open && line.openGate()
+	p.takeGate(line, inGate)
 
 	if line.Label != "" {
 		p.Label = line.Label
@@ -233,7 +249,7 @@ func (p *RunProgress) take(line StepLine, open bool) {
 
 	p.ScopeOff = p.ScopeOff || line.ScopeOff
 
-	if open && (line.State == stepRunning || line.State == string(runRunning)) {
+	if inGate || open && line.State == stepRunning {
 		p.Now = line.Name
 	}
 }

@@ -394,10 +394,32 @@ def _check_review(loop, check, inner, outer):
 
     return _sent_back_by(loop, review, _with_violations(review.text, inner.breach, review.violations, lane.violations), check)
 
+def _folder_is_clean():
+    """True when git lists no change without a commit in the item folder, an untracked file included. A status that git cannot read is not clean.
+    The command step reads the git config of the owner, and the gate does not. So no global ignore file counts here, or it would hide a file that the gate refuses."""
+    status = command(run = ["git", "-c", "core.excludesFile=/dev/null", "status", "--porcelain", "--untracked-files=normal"], name = "candidate-folder", at = "")
+    return status.rc == 0 and status.stdout == ""
+
+def _candidate_gate(loop, head):
+    """The gate of the candidate. With lane_check_first a head that passed the last gate of the loop keeps that result, so a fix that made no commit starts no gate.
+    The folder must be clean too: the gate refuses changes with no commit, and a kept result would hide them."""
+    last = loop.last["gate"]
+    if loop.lane_check_first and last != None and last.passed and last.head == head and _folder_is_clean():
+        return last
+
+    loop.last["gate"] = _check_gate(loop)
+    return loop.last["gate"]
+
 def _check_candidate(loop, inner, outer):
     """Runs the full checks of the candidate once, in order: the gate on the base, the checks before review, the check of the lane, each check of the caller, then the full review.
+    With lane_check_first the check of the lane comes before the gate, so a finding of it costs no gate.
     The first entry with findings sends the candidate back, and the entries after it do not run. Findings that the last scoped review left open go with them."""
-    check = _check_gate(loop)
+    if loop.lane_check != None and loop.lane_check_first:
+        findings = loop.lane_check(inner.lane)
+        if findings != "":
+            return _sent_back(_with_violations(findings, inner.open), gate = loop.last["gate"])
+
+    check = _candidate_gate(loop, inner.lane.head_sha)
 
     # A host report is no finding of the code: a fix agent never reads it. The item stops, and the caller decides what the loss costs.
     if is_host_void(check):
@@ -411,7 +433,7 @@ def _check_candidate(loop, inner, outer):
     if findings != "":
         return _sent_back(_with_violations(findings, inner.open), gate = check)
 
-    if loop.lane_check != None:
+    if loop.lane_check != None and not loop.lane_check_first:
         findings = loop.lane_check(inner.lane)
         if findings != "":
             return _sent_back(_with_violations(findings, inner.open), gate = check)
@@ -573,7 +595,7 @@ def _fix_until_candidate(loop, pending, fixes, decided, outer, lane):
     # The last scoped review asked for changes. Its findings go to the full checks, and its violations keep the full review from a clean approve.
     return struct(end = None, lane = lane, open = pending.findings, breach = review.violations)
 
-def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, follow_ups = "allow", design_prompt = "", guard = {}, allow = None, review_outputs = [], fix_outputs = [], lane_check = None, lane_asks = None, lane_answers = None, fix_agent = None, facts = {}, data = None, review_check = None, checks = [], design_after = DESIGN_AFTER, void_reruns = VOID_RERUNS, void_asks = VOID_ASKS, escalate_after = FIX_ESCALATE_AFTER, push_branch = "", idle_timeout = ""):
+def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, follow_ups = "allow", design_prompt = "", guard = {}, allow = None, review_outputs = [], fix_outputs = [], lane_check = None, lane_check_first = False, lane_asks = None, lane_answers = None, fix_agent = None, facts = {}, data = None, review_check = None, checks = [], design_after = DESIGN_AFTER, void_reruns = VOID_RERUNS, void_asks = VOID_ASKS, escalate_after = FIX_ESCALATE_AFTER, push_branch = "", idle_timeout = ""):
     """Runs the loop and returns a struct with head, stopped, exhausted, rejected, design, held, gate, review, verdict, host_losses, host_lost, lanes and ledger. docs/design/durable-loop.md describes the loop.
 
     steps is a dict from a step name to {"model": text, "runner": text}. The entries implement, review and fix are required, design is required with a design_prompt, and fix_late is optional.
@@ -586,6 +608,7 @@ def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, f
     allow lists the globs that a fix may change, and None is no scope. A list that before_review refuses stops the item before the first step of the loop.
     design_prompt turns on the design round: each review then writes the outputs `mechanism` and `dependency`. A review that names a dependency sends its findings to the design step before the next fix, whatever the fixes on the mechanism. review_outputs lists more outputs of the full review, and fix_outputs lists more outputs of each fix.
     lane_check is a function of one argument, the lane (the result of the implement or fix agent) that made the candidate head. It runs after the checks before review and before checks.
+    With lane_check_first = True it runs before the gate, so a finding of it costs no gate, and a head that passed its gate keeps the result for the next candidate. A workflow with open runs passes patched("<name>") there, and a run that is past that call keeps its order.
     It returns an empty text for a clean lane, or the findings as text, which send the candidate back to a fix. lanes in the result lists the fix agents of the loop, so the caller can read their outputs.
     lane_asks is a function of one argument, each fix agent right after it ran. It returns the note for the owner that the fix wrote, or an empty text. A note ends the loop with asked set, before the ledger and the push of that fix, unless lane_answers is set.
     lane_answers is a function of four arguments: the fix agent that asked, its note, the number of the answer in the run (from 1, for unique step names) and a dict of the keywords that resume the fix agent (model, runner, outputs, label, idle_timeout and the allow_paths scope).
@@ -637,6 +660,7 @@ def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, f
         review_outputs = review_outputs,
         fix_outputs = fix_outputs,
         lane_check = lane_check,
+        lane_check_first = lane_check_first,
         lane_asks = lane_asks,
         lane_answers = lane_answers,
         fix_agent = fix_agent,
@@ -648,6 +672,7 @@ def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, f
         checks = checks,
         push_branch = push_branch,
         host = {"losses": 0, "lost": False},
+        last = {"gate": None},
         calls = {"fix": 0, "review": 0, "answer": 0},
         book = {"entries": [], "count": 0},
         review_cap = rounds * (MAX_INNER + 1),

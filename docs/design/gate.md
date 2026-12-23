@@ -181,7 +181,7 @@ beehest reads no clock. So a file with a future timestamp, a coarse timestamp or
 
 ### The candidate gate
 
-A `gate` call with `base` submits the job of a candidate head. A `gate` call without `base` is a sync head or a landing gate: it runs the steps of the project only, with no base commit. A candidate gate never reuses a status.
+A `gate` call with `base` submits the job of a candidate head. A `gate` call without `base` is a sync head or a landing gate: it runs the steps of the project only, with no base commit. A candidate gate never reuses a status, because a status does not record the base commit. With `lane_check_first`, the review loop keeps the result of a gate that passed for a later candidate with the same head and a clean folder (see [durable-loop.md](durable-loop.md)).
 
 The job of a candidate runs its steps apart, each in its own subshell, and a failed step never stops a later one. Each step writes the line `beehest-gate-step <name> rc=<code>`. Each step gets the variables `BEEHEST_BASE_SHA` (the base commit that the engine read for the gate) and `BEEHEST_BASE` (the name of the base branch). Both are empty for a sync head and a landing gate. The job writes one more marker line for itself: `head-gate` (the verdict of the steps). The engine runs no secret scan: a project that wants one lists a step for it (see the secret scan below). The job exits with a failure when a step failed, or when the final check of the gate program failed.
 
