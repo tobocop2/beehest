@@ -29,7 +29,7 @@ table must change, write the output `hold` and stop: a wider rule is the owner's
 **Write the output `hold` when the item needs the owner.** Write one JSON object with the keys `question`, `options` and `recommendation`.
 `options` is a list of at least two different texts, and `recommendation` names the option that you choose and why.
 A note with no recommendation, or with fewer than two options, fails the run. Every run writes the output `hold`: an empty text when you need no decision.
-After you write `hold`, make no more edits and stop: the item goes on hold with your note, and the run waits for the owner. The owner answers with one of your options, and the run resumes this session with the answer.
+After you write `hold`, make no more edits and stop: the item goes on hold with your note, and the run waits for an answer. A person answers with one of your options, and the run resumes this session with the answer.
 
 ## Before you write
 
@@ -237,7 +237,10 @@ Write it to {{ .output_file }} as JSON, as a text, for example `{"report":"# Rep
 **Write the output `uncaused` as a text that holds a JSON list.** Each gate red that your change did not cause is one entry: a red that the base has too and that no hunk of yours touches. Write `[]` when there is none.
 The run files one item for each id before the merge. An entry has the fields `id` (words in lower case joined by hyphens, the same for the same red), `title`, `body`, `found` (the commit and the exact command), `severity` (`P0` to `P3`) and `operator` (`true` when an operator hits it in normal use).
 The run refuses the whole list when one entry is bad, and it never files the same id twice.
-{{ with index .facts.vars "round" }}{{ with index . "issue_headings" }}The round sets `issue_headings`: write each of these headings as a whole line of the `body`, spelled as listed:{{ range . }} `{{ . }}`{{ end }}. An entry whose `body` lacks one is a bad entry.
+{{ if .draft_text }}
+**Write the outputs `pr_title` and `pr_text`: the title and the text of the pull request.** Say what the change at your final head does: the problem and each part of the fix, in plain words. Do not copy the issue: it says what was asked.
+If the change leaves out a part of the issue, name that part. Write no closing keyword such as `Closes #1`: the run adds the closing line. Both texts are public.
+{{ end }}{{ with index .facts.vars "round" }}{{ with index . "issue_headings" }}The round sets `issue_headings`: write each of these headings as a whole line of the `body`, spelled as listed:{{ range . }} `{{ . }}`{{ end }}. An entry whose `body` lacks one is a bad entry.
 {{ end }}{{ end }}
 **The report carries four tables.** A report that lacks one goes back to you unread.
 

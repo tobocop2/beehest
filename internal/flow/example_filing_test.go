@@ -1,7 +1,6 @@
 package flow
 
 import (
-	"encoding/json"
 	"maps"
 	"strings"
 	"testing"
@@ -55,9 +54,7 @@ func parkedRigWith(t *testing.T, parked string, seed map[string]string, change f
 		done := plain(request)
 
 		if strings.Contains(request.Prompt, settleMarker) {
-			text, err := json.Marshal(map[string]string{"parked": parked})
-			require.NoError(t, err)
-			rig.put(request.OutputFile, string(text))
+			rig.putOutputs(request.OutputFile, map[string]string{"parked": parked, "pr_title": "a title", "pr_text": "a body"})
 		}
 
 		return done

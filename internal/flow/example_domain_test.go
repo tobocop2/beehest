@@ -228,7 +228,7 @@ func TestExampleDomain_AnAnswerToAHoldOfALaneReachesTheLaterReviews(t *testing.T
 			require.NoError(t, err)
 
 			data := dataOf(t, rig.agentRig, reviewMarker)
-			assert.Contains(t, data, `"owner_answers":[{`)
+			assert.Contains(t, data, `"answers":[{`)
 			assert.Contains(t, data, `"answer":"Drop after a day"`)
 			assert.Contains(t, data, "Should the cache drop old entries?")
 		})

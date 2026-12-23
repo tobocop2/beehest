@@ -99,8 +99,8 @@ The Change column says how the pair differs from the contract that the five piec
 | `ci_sweep` | `kind` | #1712: new | 1: `examples/remediation/workflow.star` |
 | `ci_sweep` | `name` | #1712: new | 1: `examples/remediation/workflow.star` |
 | `ci_sweep` | `tip` | #1712: new | 1: `examples/remediation/workflow.star` |
-| `closing_references` | `-` | #586: new, reads the issues that the pull request of the item closes | 1: `internal/workflow/lib/review_fix.star` |
-| `closing_references` | `text` | #586: new | 1: `internal/workflow/lib/review_fix.star` |
+| `closing_references` | `-` | #586: new, reads the issues that the pull request of the item closes | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/review_fix.star` |
+| `closing_references` | `text` | #586: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/review_fix.star` |
 | `command` | `-` | unchanged | 22: `examples/approvals/audit.star`, `examples/approvals/workflow.star` and 20 more |
 | `command` | `at` | #1814: new, the head that `pr_fetch` returned. The program runs in a checkout of the pull request at that commit | 4: `examples/remediation/workflow.star`, `internal/workflow/lib/batch.star` and 2 more |
 | `command` | `backoff` | #594: new, the wait before the first retry, which doubles before each later retry | 1: `examples/research-desk/workflow.star` |
@@ -274,14 +274,14 @@ The Change column says how the pair differs from the contract that the five piec
 | `pr_checks` | `name` | #1526: new | 1: `internal/workflow/lib/pull.star` |
 | `pr_checks` | `pr` | #1526: new, reads the pull request with this number in place of the pull request of the item | 1: `internal/workflow/lib/pull.star` |
 | `pr_checks` | `require` | #1526: new, the check names that must be present | 1: `internal/workflow/lib/pull.star` |
-| `pr_edit` | `-` | #1517: new, replaces the title and the body of the open pull request of the item | 1: `internal/workflow/lib/pull.star` |
-| `pr_edit` | `body` | #1517: new, the new body, written as given | 1: `internal/workflow/lib/pull.star` |
-| `pr_edit` | `expect_body` | #1517: new, the body that the workflow read, refused when the forge has another body | 1: `internal/workflow/lib/pull.star` |
-| `pr_edit` | `expect_title` | #1517: new, the title that the workflow read, refused when the forge has another title | 1: `internal/workflow/lib/pull.star` |
-| `pr_edit` | `failure` | #1517: new, `"return"` gives an edit that fails as the field `error` of the result | 1: `internal/workflow/lib/pull.star` |
-| `pr_edit` | `forbid_text` | #1517: new | 1: `internal/workflow/lib/pull.star` |
-| `pr_edit` | `name` | #1517: new | 1: `internal/workflow/lib/pull.star` |
-| `pr_edit` | `title` | #1517: new, the new title | 1: `internal/workflow/lib/pull.star` |
+| `pr_edit` | `-` | #1517: new, replaces the title and the body of the open pull request of the item | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/pull.star` |
+| `pr_edit` | `body` | #1517: new, the new body, written as given | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/pull.star` |
+| `pr_edit` | `expect_body` | #1517: new, the body that the workflow read, refused when the forge has another body | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/pull.star` |
+| `pr_edit` | `expect_title` | #1517: new, the title that the workflow read, refused when the forge has another title | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/pull.star` |
+| `pr_edit` | `failure` | #1517: new, `"return"` gives an edit that fails as the field `error` of the result | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/pull.star` |
+| `pr_edit` | `forbid_text` | #1517: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/pull.star` |
+| `pr_edit` | `name` | #1517: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/pull.star` |
+| `pr_edit` | `title` | #1517: new, the new title | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/pull.star` |
 | `pr_feedback` | `-` | #1518: new, reads the review threads of a pull request with every comment, and its reviews | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/threads.star` |
 | `pr_feedback` | `authors` | #1518: new, keeps the threads whose first comment a listed login wrote | 1: `internal/workflow/lib/threads.star` |
 | `pr_feedback` | `bots` | #1518: new, false drops the threads that a bot began | 1: `internal/workflow/lib/threads.star` |
@@ -414,8 +414,8 @@ The Change column says how the pair differs from the contract that the five piec
 | `wait` | `remind` | unchanged | 1: `examples/approvals/workflow.star` |
 | `wait` | `schema` | #439: new | 1: `examples/research-desk/workflow.star` |
 | `wait` | `timeout` | unchanged | 7: `examples/approvals/workflow.star`, `examples/incident/workflow.star` and 5 more |
-| `wait` | `to` | #1520: needs `via`, and answers are read from the forge | 2: `examples/approvals/workflow.star`, `examples/remediation/workflow.star` |
-| `wait` | `via` | #1520: new | 2: `examples/approvals/workflow.star`, `examples/remediation/workflow.star` |
+| `wait` | `to` | #1520: needs `via`, and answers are read from the forge | 3: `examples/approvals/workflow.star`, `examples/remediation/workflow.star` and 1 more |
+| `wait` | `via` | #1520: new | 3: `examples/approvals/workflow.star`, `examples/remediation/workflow.star` and 1 more |
 | `write` | `-` | unchanged | 2: `examples/desk/workflow.star`, `examples/remediation/workflow.star` |
 | `write` | `backoff` | #594: new, as on `command` | 1: `examples/desk/workflow.star` |
 | `write` | `env` | unchanged | 1: `examples/remediation/workflow.star` |
@@ -468,8 +468,9 @@ The second table lists the public functions. Parameters is the signature as the 
 | `batch.star` | `issue_audit` | `landed, integration = 0, name = ""` | A struct with `findings`, a list of texts, and `note`, a text. | `facts`, `issue_state`, `pr_closing`, `struct` |
 | `batch.star` | `batch_merge` | `name, prs, base, repo, hold = "", own = {}, forbid_text = [], gate_run = [], integration = 0, land = True` | A struct with the fields merged, rejected, deferred, tip, tree, gates, findings, flaky, note, unproven, moved, host_loss and host_losses. | `base_tip`, `command`, `facts`, `gate`, `issue_state`, `landing_proof`, `merge`, `pr_closing`, `struct` |
 | `claims.star` | `claim_stop` | `name, id = "", hold = "", own = {}, own_draft = 0` | The result of the checks of `preflight`: ok, stop, code and reason. A clear result has ok true. | `issue_assignees`, `item_stop`, `pr_read`, `struct` |
-| `handoff.star` | `handoff_agent` | `item, left, limit, name, **call` | The step that ended the work: the first run, or the last replacement. When the item is held, the call waits for the owner, and `left["held"]` holds the result of `hold_item`: the note and the answer. | `agent`, `json` |
-| `hold.star` | `hold_item` | `name, id, raw, forbid_text = [], shown = ""` | A struct with `note` (the text of the note that the call put on the item) and `answer` (the option that the owner chose). The call waits for the answer. | `item_comment`, `item_status`, `json`, `struct`, `wait` |
+| `handoff.star` | `handoff_agent` | `item, left, limit, name, **call` | The step that ended the work: the first run, or the last replacement. When the item is held, the call waits for an answer, and `left["held"]` holds the result of `hold_item`. The key `people` of `left` is optional: it is the `people` of that hold. | `agent`, `json` |
+| `hold.star` | `asked_people` | `people, id` | A dict with the keywords `to` and `via` of a `wait` that only `people` can answer on the issue `id`. An empty list gives an empty dict. | `-` |
+| `hold.star` | `hold_item` | `name, id, raw, forbid_text = [], shown = "", people = []` | A struct with `note` (the text of the note that the call put on the item), `answer` (the option that a person chose) and `by` (the names that the forge proved, or an empty text). The call waits for the answer. | `item_comment`, `item_status`, `json`, `struct`, `wait` |
 | `pull.star` | `edit_pull` | `name, title = "", body = "", expect_title = "", expect_body = "", forbid_text = []` | The result of `pr_edit`. An edit that a forge refuses is its field `error`. | `pr_edit` |
 | `pull.star` | `tag_pull` | `name, number = 0, add = [], remove = [], milestone = "", copy_from = 0, forbid_text = []` | The result of `issue_edit`. A label or a milestone that the repository lacks is its field `error`. | `issue_edit` |
 | `pull.star` | `pull_checks` | `name, pr = 0, require = []` | The result of `pr_checks`. | `pr_checks` |

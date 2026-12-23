@@ -159,6 +159,19 @@ func TestPREdit_FailureReturnKeepsTheRedactedCauseInTheErrorField(t *testing.T) 
 	assert.Equal(t, []string{"0", "False", "[]", "[]", "[]", "[]", "[refused:REDACTED]"}, seenBy(t, h), "the number is 0, no text is shown, and the cause is the text that the redactor returned")
 }
 
+func TestPREdit_FailureReturnShowsTheTextsThatStandWhenTheTextMoved(t *testing.T) {
+	t.Parallel()
+
+	h, f := prHarness(t)
+	f.editNumber, f.pullTitle, f.pullBody = 7, "old-title", "edited-by-a-person"
+
+	_, err := walkText(t, h, strings.Replace(prEditFlow, `failure =`, `expect_body = "read-before", failure =`, 1))
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"7", "False", "[old-title]", "[edited-by-a-person]", "[]", "[]", "[" + errEditMoved.Error() + "]"}, strings.SplitN(strings.Join(seenBy(t, h), " "), " ", 7))
+	assert.Empty(t, f.editWrites)
+}
+
 func TestPREdit_ForbidTextRefusesBeforeAnyWrite(t *testing.T) {
 	t.Parallel()
 

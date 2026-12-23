@@ -46,7 +46,7 @@ func findingsOf(byReview map[int]string) func(int) string {
 func requestsWith(rig *agentRig, marker string) []AgentRequest {
 	var found []AgentRequest
 
-	for _, request := range rig.h.agents.requests {
+	for _, request := range rig.h.agents.seen() {
 		if strings.Contains(request.Prompt, marker) {
 			found = append(found, request)
 		}
@@ -65,7 +65,7 @@ func wontfixOnTheFirstFix(rig *agentRig, wontfix string) {
 		result := inner(request)
 
 		if strings.Contains(request.Prompt, fixMarker) && fixes.Add(1) == 1 {
-			rig.putOutputs(request.OutputFile, map[string]string{"report": cleanLaneReport("fix"), "uncaused": "[]", "hold": "", "resolved": "[]", "wontfix": wontfix})
+			rig.putOutputs(request.OutputFile, map[string]string{"report": cleanLaneReport("fix"), "uncaused": "[]", "hold": "", "resolved": "[]", "wontfix": wontfix, "pr_title": "", "pr_text": ""})
 		}
 
 		return result

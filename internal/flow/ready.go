@@ -58,6 +58,7 @@ type EditRequest struct {
 
 // EditResult is what Edit did. Number is the pull request. Title and Body are the text on the pull request after the call, empty for a part that the request left alone.
 // OldTitle and OldBody are the text that this call replaced, empty for a part that it did not write.
+// Next to an error, a Title or a Body that is not empty is the text that stands on the pull request.
 type EditResult struct {
 	Number            int
 	Changed           bool

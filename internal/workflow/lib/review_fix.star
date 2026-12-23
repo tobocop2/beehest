@@ -584,7 +584,7 @@ def _scoped_fix(loop, pending, fixes, decided, outer, inner, lane):
             return struct(end = _ended(loop, fix.head_sha, asked = asked, gate = pending.gate, review = pending.review))
 
         if asks == HOLD_ASKS:
-            fail("REFUSE: the fix lane held the item %d times in one fix, and the owner answered each time. Check the item. %s" % (HOLD_ASKS, restart_steps(loop.item)))
+            fail("REFUSE: the fix lane held the item %d times in one fix, and each hold got an answer. Check the item. %s" % (HOLD_ASKS, restart_steps(loop.item)))
 
         asks += 1
         held_violations.append(fix.violations)
@@ -679,7 +679,7 @@ def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, f
     A head that a scoped review approved and that only lane_check sent back gets no second scoped review when the fix made no commit. It still gets its gate and its full review.
     lane_asks is a function of one argument, each fix agent right after it ran. It returns the note for the owner that the fix wrote, or an empty text. A note ends the loop with asked set, before the ledger and the push of that fix, unless lane_answers is set.
     lane_answers is a function of four arguments: the fix agent that asked, its note, the number of the answer in the run (from 1, for unique step names) and a dict of the keywords that resume the fix agent (model, runner, outputs, label, idle_timeout and the allow_paths scope).
-    It holds the item, waits for the owner and returns the fix agent that it resumed with the answer. That result replaces the fix, and lane_asks reads it again: a note asks again, up to HOLD_ASKS times in one fix, and then the loop refuses. The violations of each fix that asked go in front of the violations of the resumed fix.
+    It holds the item, waits for an answer and returns the fix agent that it resumed with it. That result replaces the fix, and lane_asks reads it again: a note asks again, up to HOLD_ASKS times in one fix, and then the loop refuses. The violations of each fix that asked go in front of the violations of the resumed fix.
     fix_agent is a function that starts each fix agent in place of the agent builtin, and takes the same keywords. None starts each fix with agent. A project hands a fix off at its context cap with it.
     push_branch is the branch that the caller pushed the head of impl to. Each fix then pushes its head there, with the head before the fix as the lease. Empty pushes nothing.
     facts is the value of the facts() builtin, passed to each agent.

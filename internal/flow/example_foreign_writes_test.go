@@ -2,7 +2,6 @@ package flow
 
 import (
 	"context"
-	"encoding/json"
 	"maps"
 	"os"
 	"path/filepath"
@@ -240,16 +239,16 @@ func TestExampleForeign_AnOwnerItemKeepsTheAgentTextInItsWrites(t *testing.T) {
 	}
 }
 
-func TestExampleForeign_AForeignItemOpensTheDraftWithItsIdAndTheOwnersItemKeepsItsText(t *testing.T) {
+func TestExampleForeign_AForeignItemOpensTheDraftWithItsIdAndTheOwnersItemWithTheWordsOfTheLane(t *testing.T) {
 	t.Parallel()
 
 	foreign := runForeignWrite(t, foreignWriteCases()[1], true)
 	owner := runForeignWrite(t, foreignWriteCases()[1], false)
 
 	assert.Equal(t, []string{"Work on o/r#" + testItem}, openedTitles(foreign), "a foreign item opens the draft with its id as the title")
-	assert.Equal(t, []string{"a title " + foreignItemMarker}, openedTitles(owner), "an owner item opens the draft with its own title")
+	assert.Equal(t, []string{"a title"}, openedTitles(owner), "an owner item opens the draft with the title of the implement lane")
 	assert.Zero(t, foreignHits(foreign.rig.h.forge.opened, foreignItemMarker), "no part of the draft of a foreign item is the text of the issue")
-	assert.Positive(t, foreignHits(owner.rig.h.forge.opened, foreignItemMarker), "the draft of an owner item holds the body of the issue")
+	assert.Zero(t, foreignHits(owner.rig.h.forge.opened, foreignItemMarker), "the draft of an owner item copies no text of the issue")
 }
 
 // openedTitles is the title of each pull request that the run opened. A record of the forge fake is project|item|title|body|base|parent.
@@ -397,6 +396,7 @@ func auditedWriteSites() []auditedWrite {
 		{"ask_domain.item_status(domain-open)", "no text: a status of the item"},
 		{"_lane.push(push-implement)", "the commit messages of the agent reach the branch, also for a foreign item: docs/design/trust.md states that the push of the lane is not covered"},
 		{"_lane.pr_open(draft)", "scenario: every foreign run opens the draft"},
+		{"write_words.pr_edit(draft-text-%d)", "a foreign item has no words of a lane: draft_text of _lane is False for it, and a test asserts that no edit is asked"},
 		{"_reviewed.handoff_agent()", "no agent text: the hold at the context cap writes a fixed note with the name of the step"},
 		{"_reviewed.review_fix()", "its writes are the pushes of the fix lane: docs/design/trust.md states that the push of the lane is not covered"},
 		{"_reviewed.hold_item(hold-fix-%d)", "scenario: a hold note of a fix lane"},
@@ -867,9 +867,7 @@ func settledForeignOrOwner(t *testing.T, foreign bool) *fakeWriter {
 		done := plain(request)
 
 		if strings.Contains(request.Prompt, settleMarker) {
-			text, err := json.Marshal(map[string]string{"parked": strings.ReplaceAll(parkedOne, "The retry loop never stops", foreignAgentMarker)})
-			require.NoError(t, err)
-			rig.put(request.OutputFile, string(text))
+			rig.putOutputs(request.OutputFile, map[string]string{"parked": strings.ReplaceAll(parkedOne, "The retry loop never stops", foreignAgentMarker), "pr_title": "a title", "pr_text": "a body"})
 		}
 
 		return done

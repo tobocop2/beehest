@@ -4,7 +4,7 @@
 load("@beehest//batch.star", "batch_merge")
 load("@beehest//claims.star", "claim_stop")
 load("@beehest//handoff.star", "HANDOFF_CAP", "HANDOFF_ITEM_LIMIT", "HANDOFF_STEP_LIMIT", "handoff_agent")
-load("@beehest//hold.star", "HOLD_ASKS", "hold_item")
+load("@beehest//hold.star", "HOLD_ASKS", "asked_people", "hold_item")
 load("@beehest//pull.star", "pull_checks", "tag_pull")
 load("@beehest//queue.star", "SEVERITIES", "queue", "rank")
 load("@beehest//scope.star", "fix_scope", "hold_scope")
@@ -52,6 +52,12 @@ ATTRIBUTION = ["(?i)noreply@anthropic", "(?i)laude-Session", "(?i)uthored-By: Cl
 # The owner's answers to an item that asks for a feature for one domain. The last one keeps the item on hold.
 DOMAIN_REFUSED = "Do not build it: keep the item on hold"
 DOMAIN_OPTIONS = ["Build it so that it serves any domain", "Build it for this domain, as the item asks", DOMAIN_REFUSED]
+
+# The outputs of a lane that hold the title and the text of the draft pull request.
+DRAFT_OUTPUTS = ["pr_title", "pr_text"]
+
+# What a public text says about a draft whose last edit failed. It holds no words of the cause.
+DRAFT_EDIT_FAILED = "The last edit of the title and the text of the pull request failed, so they can be words that no lane of this run wrote."
 
 # The question about an item that changed after its answer quotes at most this many removed and this many added lines, each cut at this many characters.
 CHANGED_LINES = 6
@@ -125,6 +131,7 @@ ROUND_KEYS = {
     "base_reds": ("list", "the known base reds"),
     "base_reds_file": ("string", "the file of the known base reds"),
     "issue_headings": ("list", "the headings that the body of each filed issue holds, for example [\"## Problem\", \"## Solution\"], or an empty list for no check"),
+    "hold_people": ("list", "the logins that may answer a hold of an item, each with a comment on its issue, or an empty list for an answer with no name"),
     "lane_kind": ("string", "impl, papers or design"),
     "allow_paths": ("list", "the paths that a papers or design lane may change"),
     "requeue_minutes": ("int", "the minutes after which the round reads the queue again while children run, 1 to 1440, or 0 to read it only when a child ends. Each timer pass runs the queue audit agent and the trunk sync"),
@@ -167,6 +174,7 @@ ROUND_DEFAULTS = {
     "base_reds": [],
     "base_reds_file": "",
     "issue_headings": [],
+    "hold_people": [],
     "lane_kind": "impl",
     "allow_paths": [],
     "requeue_minutes": 10,
@@ -245,7 +253,7 @@ def _round_value(block, key, at = ""):
     return value
 
 def _round_lists(got):
-    for key in ["base_reds", "allow_paths", "issue_headings", "approvers"]:
+    for key in ["base_reds", "allow_paths", "issue_headings", "hold_people", "approvers"]:
         for entry in got[key]:
             if type(entry) != "string" or entry.strip() == "":
                 _round_refuse(key, "lists a blank string. Write the entry or remove it.")
@@ -1957,9 +1965,9 @@ def earlier_ruling(item):
 
     return struct(answer = "", reason = "Since an earlier answer, %s of the item changed, so that answer does not stand." % " and ".join(changed), lines = changed_lines(title + "\n" + body, item.title + "\n" + item.body))
 
-def ask_domain(item, project, foreign, subject, earlier):
+def ask_domain(item, project, foreign, subject, earlier, people):
     """Asks the owner about an item that asks a feature for one domain, and returns the option that the owner chose. The wait has no deadline, so no default answers it.
-    `earlier` is the earlier_ruling of the item: the question says why an earlier answer does not stand.
+    `earlier` is the earlier_ruling of the item: the question says why an earlier answer does not stand. `people` is hold_people of the item.
     The comment has its own key: hold_item writes one note for each run, and a later hold of a lane would lose its note."""
     question = "This item asks for behavior for one domain: %s. The product stays general. Do you want it?" % subject
     if earlier.reason != "":
@@ -1968,13 +1976,95 @@ def ask_domain(item, project, foreign, subject, earlier):
     item_comment(name = "domain-note", id = item.id, key = "domain-note", text = for_owner(foreign, note, foreign_notes(item, project, 0).hold), forbid_text = public_rules(project))
     if earlier.lines != "":
         note += "\n\n" + earlier.lines
-    ruling = wait(note, name = "domain-answer", choices = DOMAIN_OPTIONS, holds = item.id)
+    ruling = wait(note, name = "domain-answer", choices = DOMAIN_OPTIONS, holds = item.id, **asked_people(people, item.id))
     item_status(name = "domain-open", id = item.id, status = "open")
     return ruling.answer
 
 def answered(data, held):
-    """Adds the question of a hold of a lane and the answer of the owner to the key `owner_answers` of the data of the later reviews and fixes."""
-    data["owner_answers"] = data.get("owner_answers", []) + [{"question": held.note, "answer": held.answer}]
+    """Adds the question of a hold of a lane, the answer and who gave it to the key `answers` of the data of the later reviews and fixes. `by` is empty when the record names nobody."""
+    data["answers"] = data.get("answers", []) + [{"question": held.note, "answer": held.answer, "by": held.by}]
+
+def hold_people(item, round_settings):
+    """The logins of vars.round.hold_people, who alone may answer a hold of the item. Each one answers with a comment on the issue of the item, so an item that is no issue is refused here, before any agent starts."""
+    people = round_settings["hold_people"]
+    if people and issue_number(item.id) == 0:
+        _round_refuse("hold_people", "is set, and the item %s is no issue number, so nobody can answer a hold with a comment on it. Remove the key, or run an item that is an issue." % item.id)
+
+    return people
+
+def draft_said(lane, last):
+    """The title and the text of the draft that the lane wrote. An empty one keeps the one of `last`, and a title is one line."""
+    title = getattr(lane, "pr_title", "").strip().split("\n")[0].strip()
+    text = getattr(lane, "pr_text", "").strip()
+    return {"title": title or last["title"], "text": text or last["text"]}
+
+def draft_closes(said):
+    """The issues that the title or the text of the draft closes with a keyword. Only the closing line of the run may close an issue."""
+    return closing_references(text = said["title"] + "\n" + said["text"])
+
+def draft_problem(project, base, said):
+    """The finding about the words of a lane that the draft may not hold, or an empty text. It names the positions of the forbidden patterns and never the text that matched."""
+    refs = draft_closes(said)
+    if refs:
+        return "The text of the pull request closes %s with a closing keyword. The run writes the closing line itself. Write the outputs `pr_title` and `pr_text` again without the keyword." % ", ".join(refs)
+
+    hits = forbidden_patterns(text = said["title"] + "\n" + said["text"], forbid_text = public_rules(project, base))
+    if hits:
+        return "The text of the pull request matches these forbidden patterns of the list, counted from 1: %s. The list holds the %d attribution patterns, then the names of vars.private_names, then the closing keywords. Write the outputs `pr_title` and `pr_text` again without that text." % (", ".join([str(hit) for hit in hits]), len(ATTRIBUTION))
+
+    return ""
+
+def draft_words(project, base, item, implement, line):
+    """The words of the draft of the item as a dict: `said`, the last title and text that a lane wrote, `written`, the ones that the run knows on the forge or None, `shown`, the ones that a full review reads or None, `failed`, whether the last edit failed, `line`, the closing line, and `edits`, the number of the edits.
+    A lane that wrote none gets a neutral sentence, never the text of the issue: that text says what was asked, not what the change does. Words with a draft_problem open as the neutral ones, and the check of the lane report sends them back."""
+    neutral = {"title": "Work on %s#%s" % (project.repo, item.id), "text": "The implement step wrote no description of this change. The commits and the review say what it does."}
+    said = draft_said(implement, neutral)
+    written = neutral if draft_problem(project, base, said) != "" else said
+    return {"said": said, "written": written, "shown": written, "failed": False, "line": line, "edits": 0}
+
+def text_above(body, line):
+    """The body of a pull request without the closing line at its end."""
+    body = body.replace("\r\n", "\n").strip()
+    return body[:-len(line)].strip() if line != "" and body.endswith(line) else body
+
+def write_words(project, base, words):
+    """Writes the last words of the lanes to the draft when they changed or the last edit failed, and returns the finding that sends the lane back, or an empty text.
+    The edit names the words that the run wrote last, so the words that a person wrote on the forge since then stay. An edit that the forge refuses is printed, and the next check tries again.
+    After a failed edit, `shown` holds the words that stand on the forge, or None when the forge did not give them."""
+    said = words["said"]
+    problem = draft_problem(project, base, said)
+    if problem != "":
+        return problem
+
+    written = words["written"]
+    if said == written and not words["failed"]:
+        return ""
+
+    words["edits"] += 1
+    expected = {"expect_title": written["title"], "expect_body": with_line(written["text"], words["line"])} if written != None else {}
+    edit = pr_edit(name = "draft-text-%d" % words["edits"], title = said["title"], body = with_line(said["text"], words["line"]), failure = "return", forbid_text = public_rules(project, base), **expected)
+    words["failed"] = edit.error != ""
+    if not words["failed"]:
+        words["written"] = said
+        words["shown"] = said
+        return ""
+
+    print("the edit of the draft failed: " + edit.error)
+    stands = {"title": edit.title, "text": text_above(edit.body, words["line"])} if edit.number != 0 else None
+    words["shown"] = dict(stands, edit_failed = True) if stands != None else None
+
+    # The body can be written and the title not. The next edit then expects the body of this one.
+    if edit.changed:
+        words["written"] = stands
+
+    return ""
+
+def show_draft(data, words):
+    """Puts the words that stand on the forge into the data of the reviews. When the run does not know them, the data holds none."""
+    if words["shown"] != None:
+        data["draft"] = words["shown"]
+    else:
+        data.pop("draft", None)
 
 def ready_items(q, round_settings):
     """Returns the ids of the rows of the queue `q` that this pass may start, in the order of the rank rule, up to the free slots and vars.round.lane_cap.
@@ -2507,6 +2597,7 @@ def handed_route(item, project, round_settings, handed):
     if problem != "":
         fail(problem)
 
+    people = hold_people(item, round_settings)
     share = round_settings["handoff_percent"]
     lane_data = {"handoff_percent": share, "base_reds": round_settings["base_reds"], "base": base}
 
@@ -2521,9 +2612,12 @@ def handed_route(item, project, round_settings, handed):
         rounds = max(round_settings["fix_rounds"] + 1 - max(candidates_spent() - handed["spent"], 0), 0),
         mutation = mutation,
         lane_data = lane_data,
-        left = {"left": HANDOFF_ITEM_LIMIT},
+        left = {"left": HANDOFF_ITEM_LIMIT, "people": people},
         share = share,
+        people = people,
         draft = struct(number = handed["pr"]),
+        # The words of the draft belong to the stream that opened it: this run has no record of them.
+        words = None,
         closes = handed["closes"],
         regressions = handed["regressions"],
         basis = "The stream %s built the change." % handed["stream"],
@@ -2543,8 +2637,8 @@ def hold_claimed(item, project, round_settings, foreign, comments):
     item_status(name = "hold-claimed", id = item.id, status = "hold")
     return True
 
-def answered_implement(round_settings, lane_box, scope, implement, held, number):
-    """The implement session, resumed with the answer of the owner to its hold note. It has the model, the runner, the sandbox and the limits of the implement step."""
+def answered_implement(round_settings, lane_box, scope, implement, held, number, outputs, draft_text):
+    """The implement session, resumed with the answer to its hold note. It has the model, the runner, the sandbox, the outputs and the limits of the implement step."""
     return agent(
         name = "implement-answer-%d" % number,
         prompt = "prompts/answer.md",
@@ -2552,16 +2646,17 @@ def answered_implement(round_settings, lane_box, scope, implement, held, number)
         runner = _runner(round_settings, "implement"),
         resume = implement.session,
         label = "implement",
-        outputs = ["report", "uncaused", "hold"],
+        outputs = outputs,
         idle_timeout = _idle(round_settings),
         sandbox = lane_box,
-        inputs = {"note": held.note, "answer": held.answer},
+        inputs = {"note": held.note, "answer": held.answer, "by": held.by, "draft_text": draft_text},
         **scope
     )
 
 def _lane(item, project, round_settings):
     """The steps of one lane, from the intake to the verdict of the review. It returns item_value."""
     base = round_settings["base"]
+    people = hold_people(item, round_settings)
 
     # Before any agent starts, the pull request of the item must be as the owner left it: not merged, not closed, its branch still on the remote,
     # no hold label, not a draft, and the base vars.round.base.
@@ -2623,7 +2718,7 @@ def _lane(item, project, round_settings):
         if subject != "":
             # An answer to build that an earlier run of the item took stands while the item has the same text, so a new attempt asks nothing. A refusal asks again: the owner can have lifted the hold.
             earlier = earlier_ruling(item)
-            answer = earlier.answer or ask_domain(item, project, foreign, subject, earlier)
+            answer = earlier.answer or ask_domain(item, project, foreign, subject, earlier, people)
             if answer == DOMAIN_REFUSED:
                 item_status(name = "hold-domain", id = item.id, status = "hold")
                 return item_value(item, "", False, "one-domain", 0)
@@ -2662,7 +2757,12 @@ def _lane(item, project, round_settings):
     lane_box = sandbox()
 
     # The implement step, the sweep and each fix hand off at vars.round.handoff_percent of the window. One dict counts the replacements of the whole item.
-    left = {"left": HANDOFF_ITEM_LIMIT}
+    left = {"left": HANDOFF_ITEM_LIMIT, "people": people}
+
+    # The lanes write the title and the text of the draft, so the pull request says what the change does. The draft of a foreign item has a fixed sentence and never the text of an agent.
+    # A run that is past this point opens its draft with the text of the issue, as its record says.
+    draft_text = patched("draft-text") and not foreign
+    outputs = ["report", "uncaused", "hold"] + (DRAFT_OUTPUTS if draft_text else [])
 
     implement = handoff_agent(
         item = item,
@@ -2674,10 +2774,10 @@ def _lane(item, project, round_settings):
         model = _model(round_settings, "implement"),
         runner = _runner(round_settings, "implement"),
         label = "implement",
-        outputs = ["report", "uncaused", "hold"],
+        outputs = outputs,
         idle_timeout = _idle(round_settings),
         sandbox = lane_box,
-        inputs = {"item": item, "plan": plan.text, "facts": project, "base": base, "acceptance": round_settings["acceptance"], "base_result": round_settings["base_result"]},
+        inputs = {"item": item, "plan": plan.text, "facts": project, "base": base, "acceptance": round_settings["acceptance"], "base_result": round_settings["base_result"], "draft_text": draft_text},
         data = dict(lane_data, pulls = history.pulls),
         **scope
     )
@@ -2696,13 +2796,13 @@ def _lane(item, project, round_settings):
             break
 
         if asks == HOLD_ASKS:
-            fail("REFUSE: the implement lane held the item %d times, and the owner answered each time. Check the item. %s" % (HOLD_ASKS, restart_steps(item)))
+            fail("REFUSE: the implement lane held the item %d times, and each hold got an answer. Check the item. %s" % (HOLD_ASKS, restart_steps(item)))
 
         asks += 1
-        held = hold_item(name = "hold-implement-%d" % asks, id = item.id, raw = implement.hold, forbid_text = public_rules(project), shown = for_owner(foreign, "", foreign_notes(item, project, 0).hold))
+        held = hold_item(name = "hold-implement-%d" % asks, id = item.id, raw = implement.hold, forbid_text = public_rules(project), shown = for_owner(foreign, "", foreign_notes(item, project, 0).hold), people = people)
         held_violations.append(implement.violations)
         answered(lane_data, held)
-        implement = answered_implement(round_settings, lane_box, scope, implement, held, asks)
+        implement = answered_implement(round_settings, lane_box, scope, implement, held, asks, outputs, draft_text)
         capped(implement, "implement", item)
         kept_history(implement, "implement", item)
 
@@ -2737,18 +2837,26 @@ def _lane(item, project, round_settings):
     # The first checkpoint the engine can act on: the plan step makes no commit and one agent step is opaque, so the draft opens after the implement step, on the branch that the engine pushed.
     # The engine opens the draft pull request of the item once (a resume finds the open one) and,
     # when the item has a parent, links it into the native stack of the pull request of that item. The call writes the body as given, and a pull request that exists is kept.
-    # The body is the text of the item and its closing line: `Closes #N` when the pull request goes into the trunk and `Addresses #N` on any other branch, the branch of an open parent included.
+    # The body is the text that the implement step wrote and its closing line: `Closes #N` when the pull request goes into the trunk and `Addresses #N` on any other branch, the branch of an open parent included.
     # The call writes the body once, so the child returns the issues it closes, and the round audits the merge against that list. An item id that is not an issue number gets no line.
     # Only the pull request into the trunk may close an issue, so forbid_text holds the closing keywords for any other base.
     stacked = stacked_on_open_parent(parent)
+    line = closing_line(project, base, item.id, stacked)
+    words = draft_words(project, base, item, implement, line) if draft_text else None
     draft = pr_open(
         name = "draft",
-        title = for_owner(foreign, item.title, "Work on %s#%s" % (project.repo, item.id)),
-        body = with_line(for_owner(foreign, item.body, ""), closing_line(project, base, item.id, stacked)),
+        title = words["written"]["title"] if words != None else for_owner(foreign, item.title, "Work on %s#%s" % (project.repo, item.id)),
+        body = with_line(words["written"]["text"] if words != None else for_owner(foreign, item.body, ""), line),
         base = base,
         parent = parent.id,
         forbid_text = public_rules(project, base),
     )
+
+    if words != None:
+        # The reviews compare the words with the change. The call keeps the text of a draft that was open before this run, so the first check writes the words of this run.
+        lane_data["draft"] = words["said"]
+        if not draft.created:
+            words["written"] = None
 
     # The loop starts from the sweep as the lane of the implementer. The violations of the implement step go with it, so its first fix still answers them.
     value = _reviewed(item, project, round_settings, struct(
@@ -2759,7 +2867,9 @@ def _lane(item, project, round_settings):
         lane_data = lane_data,
         left = left,
         share = share,
+        people = people,
         draft = draft,
+        words = words,
         closes = closes_of(project, base, item.id, stacked),
         regressions = plan.regressions,
         basis = "The plan:\n\n" + plan.text,
@@ -2776,7 +2886,7 @@ def _lane(item, project, round_settings):
 def _reviewed(item, project, round_settings, work):
     """The review loop of a lane and what follows its verdict. It returns item_value. _lane calls it after the implement step, and handed_route calls it for a pull request that another stream built.
     `work` holds the start of the loop: `starting`, the lane whose head the first review judges (it has the field `handed` when no agent of this run made it), `draft`, the pull request with its `number`, the issues that it `closes`, `regressions`, the count that no review may exceed,
-    `basis`, the text of the approval comment about what the review judged, `implement`, the lane whose output `uncaused` is filed, and the scope, the candidates (`rounds`), the mutation command and the data of the lane."""
+    `words`, the draft_words of the pull request or None when no lane of this run writes them, `people`, the logins that may answer a hold, `basis`, the text of the approval comment about what the review judged, `implement`, the lane whose output `uncaused` is filed, and the scope, the candidates (`rounds`), the mutation command and the data of the lane."""
     base = round_settings["base"]
     foreign = work.foreign
     scope = work.scope
@@ -2788,6 +2898,7 @@ def _reviewed(item, project, round_settings, work):
     rounds = work.rounds
     left = work.left
     share = work.share
+    words = work.words
 
     # The first review fixes the scope: the issues that the pull request closes now. The merge of the round holds a pull request that closes another issue at the landing.
     # A run of the item that follows an earlier run keeps the scope of the first one. A project with no forge has no scope, and the check is off.
@@ -2826,8 +2937,17 @@ def _reviewed(item, project, round_settings, work):
 
     # A handed head has no report of this run, so the report check starts with the first fix.
     # The check reads the text of the report only, so it runs before the gate. An open run that is past this point keeps the check after the gate.
+    # The words of the draft are written here too, so the full review of a head judges the text that the draft has, also when the edit failed.
     def report_of(lane):
-        return "" if getattr(lane, "handed", False) else lane_report(lane)
+        findings = "" if getattr(lane, "handed", False) else lane_report(lane)
+        if findings != "" or words == None:
+            return findings
+
+        problem = write_words(project, base, words)
+        if problem == "":
+            show_draft(lane_data, words)
+
+        return problem
 
     # The library pushes the head of a fix after the fix returns, so the messages are read here. One dict holds the last head whose messages were read.
     # A lane can merge the base, and the commits of the base are public and often of another author, so no range holds them.
@@ -2836,20 +2956,24 @@ def _reviewed(item, project, round_settings, work):
     def read_messages(fix, step):
         public_messages(project, item, step, fix.head_sha, [read_to["head"], "origin/" + base])
         read_to["head"] = fix.head_sha
+        if words != None:
+            words["said"] = draft_said(fix, words["said"])
+            lane_data["draft"] = words["said"]
+
         return fix
 
     # A fix lane that wrote a note for the owner is answered here: the item goes on hold, the run waits, and the session of the fix resumes with the answer. The loop reads the resumed fix again.
     def lane_answered(fix, note, number, resume):
-        held = hold_item(name = "hold-fix-%d" % number, id = item.id, raw = note, forbid_text = public_rules(project), shown = for_owner(foreign, "", foreign_notes(item, project, draft.number).hold))
+        held = hold_item(name = "hold-fix-%d" % number, id = item.id, raw = note, forbid_text = public_rules(project), shown = for_owner(foreign, "", foreign_notes(item, project, draft.number).hold), people = work.people)
         answered(lane_data, held)
         name = "fix-answer-%d" % number
-        return read_messages(agent(name = name, prompt = "prompts/answer.md", resume = fix.session, inputs = {"note": held.note, "answer": held.answer}, **resume), name)
+        return read_messages(agent(name = name, prompt = "prompts/answer.md", resume = fix.session, inputs = {"note": held.note, "answer": held.answer, "by": held.by, "draft_text": words != None}, **resume), name)
 
     # Each fix hands off through the same `left` as the implement step.
     def fix_handed_off(**call):
         return read_messages(handoff_agent(item = item, left = left, limit = HANDOFF_STEP_LIMIT, max_context_percent = share, **call), call["name"])
 
-    loop = review_fix(item, starting, "prompts/review.md", "prompts/fix.md", base = base, follow_ups = "forbid", design_prompt = "prompts/design.md", guard = guard, allow = scope.get("allow_paths"), rounds = rounds, review_outputs = ["regressions"], fix_outputs = ["report", "uncaused", "hold"], lane_check = report_of, lane_check_first = patched("report-before-gate"), gate_when_ready = patched("gate-when-ready"), lane_asks = lane_hold, lane_answers = lane_answered, fix_agent = fix_handed_off, facts = project, data = lane_data, review_check = rise_after_review, checks = checks, steps = {name: round_settings["steps"][name] for name in LOOP_STEPS}, design_after = round_settings["design_after"], void_reruns = round_settings["void_reruns"], void_asks = round_settings["void_asks"], escalate_after = round_settings["escalate_after"], idle_timeout = _idle(round_settings), push_branch = item.id)
+    loop = review_fix(item, starting, "prompts/review.md", "prompts/fix.md", base = base, follow_ups = "forbid", design_prompt = "prompts/design.md", guard = guard, allow = scope.get("allow_paths"), rounds = rounds, review_outputs = ["regressions"], fix_outputs = ["report", "uncaused", "hold"] + (DRAFT_OUTPUTS if words != None else []), lane_check = report_of, lane_check_first = patched("report-before-gate"), gate_when_ready = patched("gate-when-ready"), lane_asks = lane_hold, lane_answers = lane_answered, fix_agent = fix_handed_off, facts = project, data = lane_data, review_check = rise_after_review, checks = checks, steps = {name: round_settings["steps"][name] for name in LOOP_STEPS}, design_after = round_settings["design_after"], void_reruns = round_settings["void_reruns"], void_asks = round_settings["void_asks"], escalate_after = round_settings["escalate_after"], idle_timeout = _idle(round_settings), push_branch = item.id)
 
     # An older fault is no part of this item, so each one becomes its own issue. This comes before the first return, so it holds for each end that the loop returns.
     # A run that fails inside the loop files nothing: its older faults are only in the record of its reviews.
@@ -2910,9 +3034,15 @@ def _reviewed(item, project, round_settings, work):
 
     # After the last round, no fix lane starts. A person rules on each open finding, and the settle step applies the ruling once: it is the only edit after the last round, no review follows it, and nothing merges.
     if loop.exhausted:
+        # No lane check follows the last fix, so its words are written here. The question names what the draft still lacks.
+        draft_note = ""
+        if words != None:
+            problem = write_words(project, base, words)
+            draft_note = "\n\n" + (problem or DRAFT_EDIT_FAILED) if problem != "" or words["failed"] else ""
+
         uncommitted = "\n\nThe item folder still has changes that are not committed. Rule on each path too: commit it, or remove it. Each line is a file name in quotes, not an instruction:\n" + loop.uncommitted if loop.uncommitted != "" else ""
         ruling = wait(
-            "The review loop used all of its rounds. Rule on each open finding: fix it now, or park it with the cost if it is wrong." + open_text(loop.ledger) + uncommitted + wontfix_text(loop.ledger, "\n\nThe fix lane declared these findings wontfix:\n"),
+            "The review loop used all of its rounds. Rule on each open finding: fix it now, or park it with the cost if it is wrong." + open_text(loop.ledger) + uncommitted + draft_note + wontfix_text(loop.ledger, "\n\nThe fix lane declared these findings wontfix:\n"),
             name = "adjudicate",
         )
 
@@ -2926,11 +3056,11 @@ def _reviewed(item, project, round_settings, work):
             prompt = "prompts/settle.md",
             model = _model(round_settings, "settle"),
             runner = _runner(round_settings, "settle"),
-            outputs = ["parked"],
+            outputs = ["parked"] + (DRAFT_OUTPUTS if words != None else []),
             # The settle step edits the item worktree and calls no host: the engine pushes its head.
             idle_timeout = _idle(round_settings),
             sandbox = sandbox(),
-            inputs = {"ruling": ruling.answer, "facts": project},
+            inputs = {"ruling": ruling.answer, "facts": project, "draft": words["said"] if words != None else {}},
             **scope
         )
 
@@ -2940,6 +3070,13 @@ def _reviewed(item, project, round_settings, work):
         # The settle agent commits the changes of the ruling and has no credential, so the engine pushes its head. The lease is the head that the loop pushed last.
         push(name = "push-settle", branch = item.id, head = settle.head_sha, expect = loop.head)
         sweep_lane_runs(project, item, "ci-sweep-settle")
+
+        # The commits of the ruling can make the words of the draft false. No lane follows, so words that the draft may not hold are printed and the draft keeps the last ones.
+        if words != None:
+            words["said"] = draft_said(settle, words["said"])
+            problem = write_words(project, base, words)
+            if problem != "":
+                print("the text of the draft was not changed: " + problem)
 
         # Each finding that the owner parked stays open after the last round: it gets its own issue, so it is not lost with the pull request.
         file_parked(project, settle.parked, "parked of the settle step of item " + item.id, withhold("settled"), round_settings["issue_headings"])
@@ -2960,7 +3097,7 @@ def _reviewed(item, project, round_settings, work):
             key = "approved",
             text = for_owner(
                 foreign,
-                "The review approved the head %s.\n\n%s%s" % (loop.gate.head, work.basis, wontfix_text(loop.ledger, "\n\nThe review accepted these findings as wontfix:\n", forbid_text = public_rules(project, base))),
+                "The review approved the head %s.%s\n\n%s%s" % (loop.gate.head, "\n\n" + DRAFT_EDIT_FAILED if words != None and words["failed"] else "", work.basis, wontfix_text(loop.ledger, "\n\nThe review accepted these findings as wontfix:\n", forbid_text = public_rules(project, base))),
                 foreign_notes(item, project, draft.number, head = loop.gate.head, count = wontfix_count(loop.ledger)).approved,
             ),
             forbid_text = public_rules(project, base),

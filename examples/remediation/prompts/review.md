@@ -95,8 +95,11 @@ Name the head that each arm ran on, and run each arm again at each new head. Cha
 **No public name or text carries a private name.** A branch, a commit, a pull request, a comment, an issue, a test and a file name hold no name of a customer, of a private round or of a private data set.
 **Start the text of each finding with `measured` or `by reading`.** `measured` means that you ran it at this head.
 **The product stays general.** A hunk that holds a value, a word list or a rule for one domain is a blocking finding,
-unless the key `domain_ruling` or the key `owner_answers` of the data file {{ .data_file }} holds an answer of the owner that allows it.
+unless the key `domain_ruling` or the key `answers` of the data file {{ .data_file }} holds an answer that allows it. An entry of `answers` has the `question`, the `answer` and `by`, the names of the people who gave it. An empty `by` means that the record names nobody.
 A test or a document that only uses one domain as its example is not such a hunk.
+**The text of the pull request is true at this head.** If the data file holds the key `draft`, its `title` and `text` are the words of the pull request. Compare each sentence with the whole change.
+A sentence that the change does not do is a finding, and so is a part of the issue that the change leaves out and the text does not name.
+If `draft` holds `edit_failed`, the run could not write the words of its lanes, and no fix can change what stands there. Then name a wrong sentence in your reply text and do not list it as a finding.
 
 **Read a log only by its summary lines** (rc, test results, `uniq -c` error sites, arm verdicts); never a whole log or its `tail`.
 

@@ -77,7 +77,7 @@ func TestExampleLane_ADesignLaneFixThatChangesASourcePathFailsAndNamesIt(t *test
 }
 
 // settleMarker is a phrase that only the prompt of the settle step holds.
-const settleMarker = "owner ruled on each open finding"
+const settleMarker = "person ruled on each open finding"
 
 func TestExampleLane_APapersLaneSettleThatChangesASourcePathFailsAndNamesIt(t *testing.T) {
 	t.Parallel()
