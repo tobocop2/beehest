@@ -170,6 +170,7 @@ func TestClient_ResumeOnThisFileRefusesARunWhoseHolderStillRuns(t *testing.T) {
 	require.ErrorIs(t, err, errStranded)
 	require.ErrorContains(t, err, "claim lease")
 	require.ErrorContains(t, err, "beehest resume "+testItem+" again with the same flags")
+	assert.Empty(t, h.life.releasedBy(), "the run that still works keeps its claim")
 
 	_, found := pinAttributeOf(t, client, testRun)
 	assert.False(t, found, "a refused adoption writes no pin")

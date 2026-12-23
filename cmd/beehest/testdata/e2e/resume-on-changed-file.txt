@@ -1,0 +1,64 @@
+# The script of an item fails after its first step, and the author repairs the workflow file. beehest resume --on-this-file finishes the item with its old steps, in both orders of the commands:
+# at once, and after a plain resume and run that refuse the changed file. The build command makes a tag, so a second run of it stops the item.
+isolate
+
+exec git init -q -b main origin
+exec git -C origin add readme.txt
+exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m start
+
+subst config/projects/local.star
+subst flow/direct.star
+subst flow/stuck.star
+
+exec beehestreal item add local fix-direct --title 'Direct' --body-file body.txt
+exec beehestreal item add local fix-stuck --title 'Stuck' --body-file body.txt
+
+# The direct order.
+! exec beehestreal run fix-direct local --workflow flow/direct.star
+stderr 'the check is missing'
+replace flow/direct.star 'fail("the check is missing")' 'command(name = "check", run = ["git", "--version"])'
+exec beehestreal resume fix-direct --on-this-file
+exec beehestreal run fix-direct local --workflow flow/direct.star
+stdout 'item fix-direct finished'
+! stdout 'item fix-direct stopped'
+
+# A plain resume and run come first. The run refuses the changed file, names the command to run, and shows no internal step.
+! exec beehestreal run fix-stuck local --workflow flow/stuck.star
+stderr 'the check is missing'
+replace flow/stuck.star 'fail("the check is missing")' 'command(name = "check", run = ["git", "--version"])'
+exec beehestreal resume fix-stuck
+! exec beehestreal run fix-stuck local --workflow flow/stuck.star
+stderr 'changed since the run started'
+stderr 'beehest resume fix-stuck --on-this-file'
+! stderr 'was recorded when'
+! stderr 'UnexpectedStep'
+
+exec beehestreal resume fix-stuck --on-this-file
+exec beehestreal run fix-stuck local --workflow flow/stuck.star
+stdout 'item fix-stuck finished'
+! stdout 'item fix-stuck stopped'
+
+exec beehestreal status
+stdout 'fix-direct-r1\tdone'
+stdout 'fix-stuck-r1\tdone'
+! stdout '-r2'
+
+-- origin/readme.txt --
+The source repository.
+-- body.txt --
+Build, then check.
+-- config/projects/local.star --
+project(
+    source      = "@WORK@/origin",
+    base_branch = "main",
+    gate        = "true",
+    test_report = "r.xml",
+)
+-- flow/direct.star --
+def main(item):
+    command(name = "build", run = ["git", "-C", "@WORK@/origin", "tag", "direct-built"], stop_on_rc = [128])
+    fail("the check is missing")
+-- flow/stuck.star --
+def main(item):
+    command(name = "build", run = ["git", "-C", "@WORK@/origin", "tag", "stuck-built"], stop_on_rc = [128])
+    fail("the check is missing")
