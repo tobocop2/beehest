@@ -138,11 +138,16 @@ func (e *editPart) look(ctx context.Context, number int) error {
 
 // moved refuses a text that is neither the expected text nor the new text, when the call expects one.
 func (e *editPart) moved(number int) error {
-	if e.want != "" && e.expect != "" && !flow.SameText(e.current, e.want) && !flow.SameText(e.current, e.expect) {
+	if e.want != "" && e.expect != "" && !flow.SameText(e.current, e.want) && !e.expected() {
 		return fmt.Errorf("%w: the %s of pull request %d is not the text that the call expects", errTextMoved, e.name, number)
 	}
 
 	return nil
+}
+
+// expected is true when the pull request has the text that the call expects. A run that v0.1.0-alpha.11 started can expect a body with one more line break at its end, because that build recorded the body of GitHub so.
+func (e *editPart) expected() bool {
+	return flow.SameText(e.current, e.expect) || flow.SameText(e.current+"\n", e.expect)
 }
 
 // put writes the new text unless the pull request has it already. The text is written as given.

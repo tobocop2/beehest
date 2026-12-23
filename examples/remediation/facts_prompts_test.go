@@ -98,6 +98,17 @@ func facts() map[string]any {
 	}
 }
 
+func TestPrompts_AFalseSentenceInTheTextOfThePullRequestIsAFindingAlsoAfterAFailedEdit(t *testing.T) {
+	t.Parallel()
+
+	text := squash(renderWithRound(t, review, nil))
+
+	assert.Contains(t, text, "If `draft` holds `edit_failed`")
+	assert.Contains(t, text, "A wrong sentence is a finding there too.")
+	assert.Contains(t, text, "the next fix writes the text again, or declares the finding `wontfix` with the reason")
+	assert.NotContains(t, text, "do not list it as a finding")
+}
+
 // TestPrompts_TheFactsOfTheProjectReachTheText renders each prompt with facts and checks that every fact is in the text the agent reads.
 func TestPrompts_TheFactsOfTheProjectReachTheText(t *testing.T) {
 	t.Parallel()
