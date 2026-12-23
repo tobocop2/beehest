@@ -1,7 +1,10 @@
 package flow
 
 import (
+	"context"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -80,6 +83,19 @@ func (r *batchRig) membersCall(members, extra string) string {
 	return `g = gate(name = "g")
 out = merge(members = ` + members + `, base = "main", repo = "o/r", gate = g, ` + extra + `name = "b")
 `
+}
+
+// afterGate runs change in a command between the gate call and the merge call of the body, so the change meets the merge and not the gate.
+func (r *batchRig) afterGate(body string, change func()) string {
+	r.h.commands.before = func(_ context.Context, request CommandRequest) error {
+		if slices.Equal(request.Run, []string{"change"}) {
+			change()
+		}
+
+		return nil
+	}
+
+	return strings.Replace(body, "out = merge(", "command(name = \"change\", run = [\"change\"])\nout = merge(", 1)
 }
 
 func (r *batchRig) walk(t *testing.T, body string) (ItemResult, error) {
@@ -399,27 +415,48 @@ func TestMerge_TheItemGetsItsWorktreeBeforeTheFirstGitCall(t *testing.T) {
 	rig.h.trees.late = &lateFolder{dir: t.TempDir()}
 	rig.host.trees = rig.h.trees
 
-	_, err := rig.walk(t, rig.call("1 3", ""))
+	_, err := rig.walk(t, rig.afterGate(rig.call("1 3", ""), rig.h.trees.late.drop))
 
 	require.NoError(t, err)
-	assert.NotEmpty(t, rig.host.folderAtGit, "Ensure made the worktree before the host used it")
+	assert.NotEmpty(t, rig.host.folderAtGit, "the merge made the worktree that was removed after the gate, before the host used it")
 }
 
-func TestMerge_AnItemWithoutAFolderFailsBeforeAnyGitCallWithAFix(t *testing.T) {
+func TestMerge_AnItemWithoutAFolderFailsBeforeAnyGitCall(t *testing.T) {
 	t.Parallel()
 
-	empty := newBatchRig(t)
-	empty.h.trees.dir = ""
-	broken := newBatchRig(t)
-	broken.h.trees.err = errFake
+	rig := newBatchRig(t)
+	rig.h.trees.dir = ""
+	rig.host.gitErr = assert.AnError
 
-	_, err := empty.walk(t, empty.call("1", ""))
+	_, err := rig.walk(t, rig.call("1", ""))
+
+	require.ErrorContains(t, err, `merge "b"`)
 	require.ErrorContains(t, err, "item "+testItem+" of project "+testProject+" has no folder for the union")
+	assert.Empty(t, rig.merger.landed())
+}
 
-	_, err = broken.walk(t, broken.call("1", ""))
+func TestMerge_AWorktreeThatCannotBeMadeAfterTheGateFailsTheMergeBeforeAnyGitCall(t *testing.T) {
+	t.Parallel()
+
+	var removed atomic.Bool
+
+	rig := newBatchRig(t)
+	rig.host.gitErr = assert.AnError
+	rig.h.trees.ensureHook = func(context.Context) error {
+		if removed.Load() {
+			return errFake
+		}
+
+		return nil
+	}
+
+	_, err := rig.walk(t, rig.afterGate(rig.call("1", ""), func() { removed.Store(true) }))
+
 	require.ErrorIs(t, err, errFake)
-	assert.Empty(t, empty.merger.landed())
-	assert.Empty(t, broken.merger.landed())
+	require.ErrorContains(t, err, `merge "b"`)
+	require.ErrorContains(t, err, "find the folder of item "+testItem)
+	assert.Len(t, rig.gate.ran(), 1, "the gate judged the union before the worktree was gone")
+	assert.Empty(t, rig.merger.landed())
 }
 
 func TestMerge_AMemberWhosePullRequestIsNotOpenIsRejectedAndTheRestAreNotMerged(t *testing.T) {
