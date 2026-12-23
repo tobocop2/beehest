@@ -103,6 +103,10 @@ The engine owns the credential list:
 
 `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.config/gcloud`, `~/.azure`, `~/.gnupg`, `~/.netrc`, `~/.npmrc`, `~/.pypirc`, `~/.git-credentials`, `~/.docker`, `~/.kube`, `~/.cargo/credentials*`, `~/.terraform.d`, `~/.config/op`, `~/.config/beehest`, `~/.claude*`, `~/Library/Keychains`, `~/.local/share/keyrings`, and the login folder of the runner. The login folder is the `config_dir` of the runner. For Gemini it is the folder `.gemini` in the `config_dir`.
 
+The login folder of the runner can be a link, or hold links. The place that a link leads to is then a credential path too, also at the end of a chain of links and when it is a folder. So a `sandbox_read` path that names that place, a folder above it or a path in it stops the step. This holds for each link that lies directly in the login folder, or directly in the folder of a login file that beehest copies for a run, such as `opencode/auth.json`. A link with no target and a loop of links add nothing. A place that is or holds the home folder adds nothing, because the home folder has its own rule. When the place overlaps the work folder, the step does not start.
+
+beehest reads the links once, before the step starts. A link that is made after that adds nothing to the plan of the running step. The next step reads the links again.
+
 A step cannot remove an entry. `sandbox_deny` adds to the list.
 
 Every file whose name starts with `.env` is denied, at any depth of the work folder and whether or not it exists when the step starts. The deny covers the files of the tree. It does not cover the content of a file that a commit stores (see [The history of the work folder](#the-history-of-the-work-folder)). The patterns are `<work>/.env*` and `<work>/**/.env*`. The sandbox and the file-tool rules both take the patterns. The CLI matches them when a file is used, so the plan does not walk the tree.

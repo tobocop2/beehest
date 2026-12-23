@@ -85,18 +85,18 @@ func TestSandboxPlan_NamesTheDeveloperFolderOfTheGateSandbox(t *testing.T) {
 
 	steps := checkedAgents(r.f.agents, adapters{}, gaterun.Sandbox{Developer: "/dev-tools"})
 
-	plan, note := steps.sandboxPlan(t.Context(), req, "", r.work)
+	plan, note := steps.sandboxPlan(t.Context(), req, loginPlaces{}, r.work)
 
 	require.Empty(t, note)
 	assert.Equal(t, "/dev-tools", plan.Developer)
 
-	without, note := r.f.agents.sandboxPlan(t.Context(), req, "", r.work)
+	without, note := r.f.agents.sandboxPlan(t.Context(), req, loginPlaces{}, r.work)
 
 	require.Empty(t, note)
 
 	plan.Developer = ""
 	assert.Equal(t, without, plan, "the folder changes no other field of the plan")
-	assert.Equal(t, "/dev-tools", steps.readPlan("p", r.home, "", r.work).Developer, "the check of doctor reads the same plan")
+	assert.Equal(t, "/dev-tools", steps.readPlan("p", r.home, loginPlaces{}, r.work).Developer, "the check of doctor reads the same plan")
 }
 
 // homeAt returns the function that finds the home folder at path.
