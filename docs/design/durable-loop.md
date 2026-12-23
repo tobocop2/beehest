@@ -292,7 +292,7 @@ An agent step that a stop or a crash of the engine ends cannot report its cost. 
 
 - The `spend` row of the execution starts with the cost cap of the run as its cost, and with no session. A model that the config declares free starts with 0. A run with no cap starts with no cost.
 - A row with a cost and no session is an estimate. A row with no cost and no session is an unknown cost.
-- When the next engine finishes the phase, the output of the phase holds the cost of the run and of each lost run before it. So `beehest status` shows the sum with `(estimate)`.
+- When the next engine finishes the phase, the output of the phase holds the cost of the run and of each lost run before it. So `beehest status` shows the sum with `(estimate)`. While a cap holds the step back, no agent runs, and the output of the phase holds no cost.
 - The tree cap and the week cap sum the `spend` rows. The run cap sums the step records and adds each row of the run that no step record and no failed run counts. So the three caps count the same lost runs, also after a cancel and a resume.
 - A cap can stop early after a restart, because a lost run seldom spent its whole cap. It never stops late.
 - An agent that never started, because the engine stopped just before, also counts at its cap.
@@ -903,7 +903,7 @@ A line of the list also shows these facts when the run has them. Each is a tab-s
 
 | Note | Meaning |
 |---|---|
-| `spent $S of $C` | The cost so far against `agents.max_run_budget_usd`: the sum of the `cost_usd` of the read steps, of the limited runs, and of the failed runs in the stream `failed_runs`, which a resume keeps. It is the same sum that the run cap checks. `spent $S` when no cap is set. |
+| `spent $S of $C` | The cost so far against `agents.max_run_budget_usd`: the sum of the `cost_usd` of the read steps, of the limited runs, and of the failed runs in the stream `failed_runs`, which a resume keeps. The run cap checks the same sum plus the cost of each step that a stop or a crash ended and that has not ended since; the note `stopped at the run cap` shows that full sum. `spent $S` when no cap is set. |
 | `stopped at the <scope> cap $C, spent $S` | A cap holds an agent step of the open run back. The scope is `run`, `tree` or `week`. The step waits until the cap is raised and beehest restarts. |
 | `waits for the <kind> limit <window> of login <login> until <time>` | A provider limit holds an agent step of the open run. The step runs again after that time. |
 | `now <step>` | The step that an open run is in. A run that asks a question shows the question in place of the step and, when the `wait` has a `timeout`, `answer by <time>`. |

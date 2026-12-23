@@ -91,9 +91,10 @@ func (e *Engine) settleSpend(in PhaseInput, out PhaseOutput) PhaseOutput {
 }
 
 // withLost adds the cost of the lost executions of the call to the output of its phase, and names them, so the run cap and the status count them.
-// The output of a stopped engine is not on record and stays as it is. A read that fails makes the cost unknown.
+// The output of a stopped engine is not on record and stays as it is. No sum reads the cost of a phase that a cap stopped, so its lost executions stay in the ledger sum.
+// A read that fails makes the cost unknown.
 func (e *Engine) withLost(in PhaseInput, out PhaseOutput) PhaseOutput {
-	if e.ctx.Err() != nil {
+	if e.ctx.Err() != nil || out.CapStop != nil {
 		return out
 	}
 
