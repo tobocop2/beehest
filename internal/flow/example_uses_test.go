@@ -54,32 +54,27 @@ func TestExample_TheClosingLineFollowsTheBaseAndTheClosingKeywordsAreForbiddenOf
 	}
 }
 
-func TestExampleUses_AnItemWhoseBodyClosesAnIssueIsRefusedWhenTheBaseIsNotTheTrunk(t *testing.T) {
+// The draft holds the words of the implement step, so a closing keyword in the text of the item closes no issue, on the trunk or off it.
+func TestExampleUses_AClosingKeywordInTheBodyOfTheItemReachesNoPullRequest(t *testing.T) {
 	t.Parallel()
 
-	rig, file := exampleRig(t, func(int) string { return "approve" })
-	rig.h.items = &fakeItems{fields: map[string]string{"id": testItem, "title": "a title", "body": "Closes #9"}}
+	for base, want := range map[string]string{"main": "Closes #12", "integration": "Addresses #12"} {
+		t.Run(base, func(t *testing.T) {
+			t.Parallel()
 
-	_, err := runPipeline(rig.h.engine(t), file)
+			rig, file := exampleRig(t, func(int) string { return "approve" })
+			rig.h.items = &fakeItems{fields: map[string]string{"id": testItem, "title": "a title", "body": "Closes #9"}}
+			setRoundOf(&rig.project, "base", base)
+			rig.baseAt(t, base)
 
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "forbid_text", "only the pull request into the trunk may close an issue")
-	assert.Empty(t, rig.h.forge.opened)
-}
+			_, err := runPipeline(rig.h.engine(t), file)
 
-func TestExampleUses_AnItemWhoseBodyClosesAnIssueOpensItsPullRequestWhenTheBaseIsTheTrunk(t *testing.T) {
-	t.Parallel()
-
-	rig, file := exampleRig(t, func(int) string { return "approve" })
-	rig.h.items = &fakeItems{fields: map[string]string{"id": testItem, "title": "a title", "body": "Closes #9"}}
-	setRoundOf(&rig.project, "base", "main")
-	rig.baseAt(t, "main")
-
-	_, err := runPipeline(rig.h.engine(t), file)
-
-	require.NoError(t, err)
-	require.Len(t, rig.h.forge.opened, 1)
-	assert.Contains(t, rig.h.forge.opened[0], "|Closes #9\n\nCloses #12|")
+			require.NoError(t, err)
+			require.Len(t, rig.h.forge.opened, 1)
+			assert.Contains(t, rig.h.forge.opened[0], "|a title|a body\n\n"+want+"|"+base+"|")
+			assert.NotContains(t, rig.h.forge.opened[0], "#9")
+		})
+	}
 }
 
 func TestExampleUses_AnApprovedItemGetsTheApprovalAndThePlanAsOneKeyedCommentOnItsPullRequest(t *testing.T) {

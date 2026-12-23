@@ -339,7 +339,25 @@ func (f swarmForgeAt) CreatePR(ctx context.Context, req model.NewPull) (int, err
 		return 0, fmt.Errorf("no branch %s", req.Head)
 	}
 
-	return number + 1, os.WriteFile(f.path("opened-"+strconv.Itoa(number+1)), []byte(req.Base+"\n"), e2eFileMode)
+	if err = os.WriteFile(f.path("opened-"+strconv.Itoa(number+1)), []byte(req.Base+"\n"), e2eFileMode); err != nil {
+		return 0, err
+	}
+
+	return number + 1, errors.Join(f.setText("title", number+1, req.Title), f.setText("body", number+1, req.Body))
+}
+
+// text is the title or the body of a pull request: the file <name>-<number> of the forge folder, or a fixed text for a pull request that no call wrote.
+func (f swarmForgeAt) text(name string, pr int) (string, error) {
+	text, err := os.ReadFile(f.path(name + "-" + strconv.Itoa(pr)))
+	if errors.Is(err, os.ErrNotExist) {
+		return "text", nil
+	}
+
+	return string(text), err
+}
+
+func (f swarmForgeAt) setText(name string, pr int, text string) error {
+	return os.WriteFile(f.path(name+"-"+strconv.Itoa(pr)), []byte(text), e2eFileMode)
 }
 
 // Comments reads the comments of a pull request from the files <number>-<n> of the folder comments in the forge folder, in the order of n.
@@ -387,11 +405,17 @@ func (swarmForgeAt) LinkStack(context.Context, int, int, string) error { return 
 
 func (swarmForgeAt) Unstack(context.Context, int) error { return nil }
 
-func (swarmForgeAt) PRBody(context.Context, int) (string, error) { return "text", nil }
+func (f swarmForgeAt) PRBody(_ context.Context, pr int) (string, error) { return f.text("body", pr) }
 
-func (swarmForgeAt) SetBody(context.Context, int, string) error { return nil }
+func (f swarmForgeAt) SetBody(_ context.Context, pr int, body string) error {
+	return f.setText("body", pr, body)
+}
 
-func (swarmForgeAt) SetTitle(context.Context, int, string) error { return nil }
+func (f swarmForgeAt) Title(_ context.Context, pr int) (string, error) { return f.text("title", pr) }
+
+func (f swarmForgeAt) SetTitle(_ context.Context, pr int, title string) error {
+	return f.setText("title", pr, title)
+}
 
 func (swarmForgeAt) StackID(context.Context, int) (string, error) { return "", nil }
 

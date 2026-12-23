@@ -15,6 +15,7 @@ earlier_reads: Return the recorded results of the earlier steps of one kind and 
 env: Read a variable of the engine environment. The value is recorded, so a replay sees the first value.
 facts: Return the facts of the project of the run as a struct.
 first_of: Wait for the first of an ended run, a message on a listed topic, or the timeout. Return kind, run, outcome, runs and message.
+forbidden_patterns: Return the positions of the forbid_text patterns that a line of the text matches, counted from 1.
 gate: Run the gate of the project on the pull request of the item, or the program that run names, and return passed, head, tree, report, steps, required, host_loss, host_losses and step. The gate passes when every step passes, or when the program exits with 0.
 gather: Wait for the runs that spawn or round_pass returned and return results, one outcome for each run in call order. With fail "raise", the call fails after the first failed run.
 hand_off: Run the guards of merge on each pull request, mark it ready for the owner and watch it until each one is merged, closed, held back or moved. Return merged, rejected, deferred, tip, tree, gates, findings, note, unproven, moved, host_loss and host_losses. Only merged, rejected, deferred, note and moved hold data. It lands nothing itself.
@@ -25,7 +26,7 @@ issue_assignees: Return assignees, the logins that hold an issue. An issue that 
 issue_edit: Add labels, remove labels and set the milestone of an issue or a pull request by its forge number, or of the open pull request of the item, and return number, changed, labels, milestone, added, removed, old_milestone and error. A label or a milestone that is set already writes nothing. A label or a milestone that the repository lacks is refused, and no label is made.
 issue_state: Read the state of an issue and return state, found and error. State is OPEN or CLOSED. A read that fails gives found false and the cause in error.
 item_comment: Add a comment to an item of the tracker and return the id of the item. In one run, a call with the same key on the same item adds one comment.
-item_create: File an item in the tracker and return its id and created. In one run, a repeat call with the same key returns the same item with created false. With shared true, the key counts across runs.
+item_create: File an item in the tracker and return its id, created and error. In one run, a repeat call with the same key returns the same item with created false. With shared true, the key counts across runs.
 item_list: Return the open items of the project in items, in the order of the tracker. Each item has id, severity, hold, parent, assignee, title, labels and foreign.
 item_read: Return the fields, the comments and the parent of the item of the run, or of its parent. The result has found, id, fields, comments, parent and foreign.
 item_status: Set the status of an item to open, closed or hold, and return its id and status. A call with the status that the item has changes nothing.

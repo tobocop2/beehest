@@ -66,6 +66,8 @@ type agentRig struct {
 	sandbox model.SandboxMode
 	// dependencies is the output dependency that the review of the given number writes. A nil value writes an empty text beside each mechanism.
 	dependencies func(review int) string
+	// words is the title and the text of the draft that a lane of the example writes. A nil value writes "a title" and "a body".
+	words func(AgentRequest) (title, text string)
 
 	mu     sync.Mutex
 	failed []error

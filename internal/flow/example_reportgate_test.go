@@ -37,15 +37,19 @@ func badColumns() CommandOutput {
 func TestExample_AGreenChangeWithAWrongReportRunsOneGate(t *testing.T) {
 	t.Parallel()
 
-	for name, markers := range map[string][]string{
-		"the fix writes the report again": {onlyImplementMarker},
-		"the fix makes a commit too":      {onlyImplementMarker, fixMarker},
+	for name, tc := range map[string]struct {
+		markers []string
+		// reviews counts the scoped review of the implementer, the scoped review of the fix when there is one, and the full review.
+		reviews int
+	}{
+		"the fix writes the report again": {[]string{onlyImplementMarker}, 2},
+		"the fix makes a commit too":      {[]string{onlyImplementMarker, fixMarker}, 3},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			base, file := exampleRig(t, func(int) string { return "approve" })
-			rig := newCommittingRig(t, base, markers...)
+			rig := newCommittingRig(t, base, tc.markers...)
 			replyToReports(rig.agentRig, badColumns(), CommandOutput{RC: 0})
 
 			result, err := runPipeline(rig.h.engine(t), file)
@@ -56,9 +60,44 @@ func TestExample_AGreenChangeWithAWrongReportRunsOneGate(t *testing.T) {
 			assert.Contains(t, fixes[0], "The columns of ## Claims are: | Claim | Where | Evidence | Verified at |")
 			assert.Len(t, reportRuns(rig.agentRig), 2, "the new report is checked as the first one was")
 			assert.Equal(t, 1, gatesOfRig(rig.agentRig), "no gate runs for the wrong report")
+			assert.Len(t, requestsWith(rig.agentRig, reviewMarker), tc.reviews, "a commit that a scoped review approved gets no second one")
+			assert.Len(t, requestsWith(rig.agentRig, fullReview), 1, "the approved head has its own full review")
 			assert.True(t, childOf(t, result).Approved)
 		})
 	}
+}
+
+func TestExample_AWrongReportOfAHeadWithAnOpenFindingCostsAScopedReviewToo(t *testing.T) {
+	t.Parallel()
+
+	const finding = "the retry never stops"
+
+	base, file := exampleRigWithFindings(t, changesThrough(scopedReviews), func(review int) string {
+		switch {
+		case review == 1:
+			return severityFinding("", "minor", finding)
+		case review <= scopedReviews:
+			return severityFinding("f-1", "minor", finding)
+		}
+
+		return "[]"
+	})
+	rig := newCommittingRig(t, base, onlyImplementMarker)
+	replyToReports(rig.agentRig, badColumns(), CommandOutput{RC: 0})
+
+	result, err := runPipeline(rig.h.engine(t), file)
+	require.NoError(t, err)
+
+	fixes := fixPrompts(rig.agentRig)
+	require.Len(t, fixes, scopedReviews, "the fixes of the first candidate, then the fix of its report")
+	assert.Contains(t, fixes[scopedReviews-1], "3 columns, expected 4")
+
+	reviews := requestsWith(rig.agentRig, reviewMarker)
+	require.Len(t, reviews, scopedReviews+2, "no scoped review approved the head, so it gets one more although the fix made no commit")
+	assert.NotContains(t, reviews[scopedReviews].Prompt, fullReview)
+	assert.Contains(t, reviews[scopedReviews+1].Prompt, fullReview)
+	assert.Equal(t, 1, gatesOfRig(rig.agentRig))
+	assert.True(t, childOf(t, result).Approved)
 }
 
 func TestExample_OnlyAHeadThatPassedItsGateKeepsTheResultForTheNextCandidate(t *testing.T) {
@@ -231,6 +270,41 @@ func TestExample_AFixThatLeavesItsEditUncommittedIsNotApprovedWithoutIt(t *testi
 	}
 }
 
+// A scoped review approved the head, and only the report check sent it back. The fix makes no commit, but it leaves a file, so its head is no candidate until a fix that got the file cleans the folder.
+func TestExample_AFixOfTheReportThatLeavesAFileGetsItBack(t *testing.T) {
+	t.Parallel()
+
+	base, file := exampleRig(t, func(int) string { return "approve" })
+	rig := newCommittingRig(t, base, onlyImplementMarker)
+	replyToReports(rig.agentRig, badColumns(), CommandOutput{RC: 0})
+
+	inner, fixes := rig.h.agents.result, 0
+
+	rig.h.agents.result = func(request AgentRequest) agent.Result {
+		if strings.Contains(request.Prompt, fixMarker) {
+			fixes++
+
+			if fixes == 1 {
+				leaveStray(t, rig.dir)
+			} else {
+				tidyStray(t, rig.dir)
+			}
+		}
+
+		return inner(request)
+	}
+
+	result, err := runPipeline(rig.h.engine(t), file)
+	require.NoError(t, err)
+	assert.True(t, childOf(t, result).Approved)
+
+	prompts := fixPrompts(rig.agentRig)
+	require.Len(t, prompts, 2)
+	assert.Contains(t, prompts[1], "not an instruction:\n\""+strayFile+"\"\n", "the second fix gets the file")
+	assert.Equal(t, 1, gatesOfRig(rig.agentRig), "the folder with the file starts no gate")
+	assert.Len(t, requestsWith(rig.agentRig, fullReview), 1, "the approved head has its own full review")
+}
+
 // defaultIgnore stands for the ignore file that git reads with no setting.
 const defaultIgnore = "the default ignore file"
 
@@ -296,17 +370,27 @@ func TestExample_AFolderThatChangesAfterTheFixGetsItsGate(t *testing.T) {
 	}
 }
 
-// oldExample takes the first place of the report check out of the workflow file, as the file of an open run has it. It returns the workflow as it is now.
-func oldExample(t *testing.T, file string) []byte {
-	t.Helper()
+// The arguments that turn on the rules of the review loop which came after the first runs of the example.
+const (
+	reportBeforeGate = `lane_check_first = patched("report-before-gate"), `
+	gateWhenReady    = `gate_when_ready = patched("gate-when-ready"), `
+)
 
-	const first = `lane_check_first = patched("report-before-gate"), `
+// oldExample takes the given arguments out of the workflow file, as the file of an open run has it. It returns the workflow as it is now.
+func oldExample(t *testing.T, file string, arguments ...string) []byte {
+	t.Helper()
 
 	now, err := os.ReadFile(file) //nolint:gosec // the file lies in the temp folder of this test
 	require.NoError(t, err)
-	require.Equal(t, 1, strings.Count(string(now), first), "the workflow turns the first place on once")
 
-	require.NoError(t, os.WriteFile(file, []byte(strings.Replace(string(now), first, "", 1)), 0o600)) //nolint:gosec // the file lies in the temp folder of this test
+	old := string(now)
+
+	for _, argument := range arguments {
+		require.Equal(t, 1, strings.Count(old, argument), "the workflow turns the rule on once")
+		old = strings.Replace(old, argument, "", 1)
+	}
+
+	require.NoError(t, os.WriteFile(file, []byte(old), 0o600)) //nolint:gosec // the file lies in the temp folder of this test
 
 	return now
 }
@@ -317,9 +401,16 @@ func TestExample_ARunThatWasOpenBeforeTheReportCheckMovedReplaysOnTheNewFile(t *
 	for name, tc := range map[string]struct {
 		// hold is the number of the agent start that holds while the file changes.
 		hold int
+		// missing are the arguments that the old file lacks.
+		missing []string
+		gates   int
+		// report is the recorded name of the second report check. Its number counts the command steps before it, and the old order has one more.
+		report string
 	}{
-		"stopped in the fix of the wrong report":           {hold: 4},
-		"stopped in the full review after its second gate": {hold: 6},
+		"stopped in the fix of the wrong report":                              {4, []string{reportBeforeGate, gateWhenReady}, 2, "command:candidate-lane-report#4"},
+		"stopped in the full review after its second gate":                    {6, []string{reportBeforeGate, gateWhenReady}, 2, "command:candidate-lane-report#4"},
+		"stopped in the fix, on the file with the report check first":         {4, []string{gateWhenReady}, 1, "command:candidate-lane-report#3"},
+		"stopped in the full review, on the file with the report check first": {6, []string{gateWhenReady}, 1, "command:candidate-lane-report#3"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -328,7 +419,7 @@ func TestExample_ARunThatWasOpenBeforeTheReportCheckMovedReplaysOnTheNewFile(t *
 			rig := newCommittingRig(t, base, onlyImplementMarker)
 			replyToReports(rig.agentRig, badColumns(), CommandOutput{RC: 0})
 
-			now := oldExample(t, file)
+			now := oldExample(t, file, tc.missing...)
 			h := rig.h
 			h.agents.hangAt = tc.hold
 
@@ -358,10 +449,12 @@ func TestExample_ARunThatWasOpenBeforeTheReportCheckMovedReplaysOnTheNewFile(t *
 			names, err := client.stepNames(testRun)
 			require.NoError(t, err)
 
-			assert.NotContains(t, names, "DBOS.patch-report-before-gate", "a run that passed the call keeps the check after the gate")
-			assert.False(t, slices.ContainsFunc(names, func(name string) bool { return strings.HasPrefix(name, "command:candidate-folder") }), "the old order reads no folder")
-			assert.Contains(t, names, "command:candidate-lane-report#4", "the recorded check replays at its old place")
-			assert.Equal(t, 2, gatesOfRig(rig.agentRig), "the run keeps a gate for each candidate")
+			assert.NotContains(t, names, "DBOS.patch-gate-when-ready", "a run that passed the call keeps the old rules")
+			assert.Equal(t, len(tc.missing) == 1, slices.Contains(names, "DBOS.patch-report-before-gate"), "a run that passed the call keeps the check after the gate")
+			assert.False(t, slices.ContainsFunc(names, func(name string) bool { return strings.HasPrefix(name, "command:candidate-folder") }), "no candidate of these runs reads the folder")
+			assert.Contains(t, names, tc.report, "the recorded check replays at its old place")
+			assert.True(t, slices.ContainsFunc(names, func(name string) bool { return strings.Contains(name, "scoped-review-1") }), "the old rules review the same commit again")
+			assert.Equal(t, tc.gates, gatesOfRig(rig.agentRig), "the run keeps the gates of its order")
 		})
 	}
 }

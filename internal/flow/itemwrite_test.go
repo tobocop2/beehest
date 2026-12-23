@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -290,6 +291,92 @@ func TestItemWrite_ABuildWithNoWriterFailsAndNamesTheFix(t *testing.T) {
 		_, err := walkBody(t, newHarness(t), call+"\n")
 		require.ErrorContains(t, err, "this build cannot write to a tracker", call)
 	}
+}
+
+func TestItemWrite_ACreateWithFailureReturnRedactsTheCauseOfTheTracker(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	w := newFakeWriter()
+	w.err = errors.New("refused:SECRET-VALUE")
+	h.writer = w
+
+	_, err := h.engineWith(t, func(e *Engine) {
+		e.redact = func(text string) string { return strings.ReplaceAll(text, "SECRET-VALUE", "REDACTED") }
+	}).RunFile(testItem, testProject, writeFlow(t, bodyFlow("made = item_create(title = \"t\", key = \"k\", failure = \"return\")\ncommand(run = [\"after\", made.error])\n")), modeOff())
+
+	require.NoError(t, err, "the run goes on")
+
+	ran := h.commands.ran()
+	require.Len(t, ran, 1)
+	assert.Contains(t, ran[0], "refused:REDACTED", "the cause is the text that the redactor returned")
+	assert.NotContains(t, ran[0], "SECRET-VALUE")
+}
+
+func TestItemWrite_ACreateWithFailureReturnGivesTheCauseAndTheRunGoesOn(t *testing.T) {
+	t.Parallel()
+
+	const secret = "acme-corp"
+
+	tests := map[string]struct{ call, tracker, want string }{
+		"the tracker refuses the write": {`item_create(title = "t", key = "k", failure = "return")`, "the tracker cannot write: boom", "the tracker cannot write: boom"},
+		"a pattern matches the body":    {`item_create(title = "t", key = "k", body = "for ` + secret + `", forbid_text = ["` + secret + `"], failure = "return")`, "", "a line of the body matches the forbidden pattern 1"},
+		"a pattern matches the title":   {`item_create(title = "` + secret + `", key = "k", forbid_text = ["` + secret + `"], failure = "return")`, "", "a line of the title matches the forbidden pattern 1"},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newHarness(t)
+			w := newFakeWriter()
+			h.writer = w
+
+			if tt.tracker != "" {
+				w.err = errors.New(tt.tracker)
+			}
+
+			_, err := walkBody(t, h, "made = "+tt.call+"\ncommand(run = [\"after\", made.id, str(made.created), made.error])\n")
+			require.NoError(t, err)
+
+			ran := h.commands.ran()
+			require.Len(t, ran, 1, "the run goes on after the refused create")
+			assert.Contains(t, ran[0], "after  False")
+			assert.Contains(t, ran[0], tt.want)
+			assert.NotContains(t, ran[0], secret, "the cause names the position of the pattern and never the text")
+			assert.Empty(t, w.created)
+		})
+	}
+}
+
+func TestItemWrite_ACreateThatWorksGivesAnEmptyErrorAndFailureReturnKeepsABadCallAnError(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.writer = newFakeWriter()
+
+	_, err := walkBody(t, h, "made = item_create(title = \"t\", key = \"k\", failure = \"return\")\ncommand(run = [made.id, str(made.error == \"\")])\n")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"n-1 True"}, h.commands.ran())
+
+	for _, call := range []string{`item_create(title = "", key = "k", failure = "return")`, `item_create(title = "t", key = "k", severity = "P9", failure = "return")`} {
+		h := newHarness(t)
+		h.writer = newFakeWriter()
+
+		_, err := walkBody(t, h, call+"\n")
+		require.Error(t, err, call)
+	}
+}
+
+func TestItemWrite_ACreateRecordFromBeforeTheErrorFieldReadsAnEmptyError(t *testing.T) {
+	t.Parallel()
+
+	got, err := result(withZeros(map[string]any{"id": "n-1", "created": true}, createZeros()))
+	require.NoError(t, err)
+
+	failure, err := got.Attr("error")
+	require.NoError(t, err)
+	assert.Equal(t, `""`, failure.String())
 }
 
 func TestItemWrite_AWriterErrorFailsTheCallAndPassesTheRedactor(t *testing.T) {

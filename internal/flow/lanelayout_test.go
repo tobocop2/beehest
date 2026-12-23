@@ -263,7 +263,7 @@ func TestLaneLayout_TheSettleLaneIsTheOnlyEditAfterTheLastReviewAndRunsOnce(t *t
 
 	require.Positive(t, lastReview)
 	require.Len(t, requests, lastReview+2, "after the last review only the settle lane starts")
-	assert.Contains(t, requests[lastReview+1].Prompt, "The owner's ruling")
+	assert.Contains(t, requests[lastReview+1].Prompt, settleMarker)
 	assert.NotContains(t, requests[lastReview+1].Prompt, "This is round")
 }
 

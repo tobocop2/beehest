@@ -1,6 +1,6 @@
 # The hold of an item that needs the owner: a question, the options and a recommendation, on the item and with the status hold.
-# The helper waits for the owner. A run that holds an item does not end: it waits with the options of the note as choices, and the answer lifts the hold.
-# A held run keeps its lane until the owner answers.
+# The helper waits for an answer. A run that holds an item does not end: it waits with the options of the note as choices, and the answer lifts the hold.
+# A held run keeps its lane until a person answers.
 
 # The most times that one lane may hold an item and be answered, before the run refuses. VOID_ASKS in review_fix.star is a different bound: it counts the owner questions about a void gate.
 HOLD_ASKS = 3
@@ -31,8 +31,15 @@ def _options(note):
             fail("REFUSE: the hold note repeats option %d as option %d. Write options that differ." % (texts.index(text) + 1, n + 1))
     return texts
 
-def hold_item(name, id, raw, forbid_text = [], shown = ""):
-    """Puts the item on hold with the note that an agent wrote, waits for the owner, and returns a struct with note (the text of the note) and answer (the option that the owner chose).
+def asked_people(people, id):
+    """The keywords of a wait that only `people` can answer, each with a comment on the issue `id`. One answer is enough. An empty list gives no keyword, so the wait takes an answer with no name."""
+    return {"to": people, "via": int(id)} if people else {}
+
+def hold_item(name, id, raw, forbid_text = [], shown = "", people = []):
+    """Puts the item on hold with the note that an agent wrote, waits for an answer, and returns a struct with note (the text of the note), answer (the option that a person chose) and by (who chose it).
+
+    by holds the names whose answer the forge proved, joined with commas. It is empty when the record names nobody, and then a caller must not say who answered.
+    people lists the logins that may answer, each with a comment on the issue id. It is empty for a wait that takes an answer from `beehest answer`, which records no name.
 
     raw is the JSON text of one object with the keys question, options (a list of at least two different texts) and recommendation. A note that lacks one of them is refused
     with an error that names the field, and then the call writes no comment and no status. A good note is written with item_comment under the key hold-note.
@@ -51,6 +58,6 @@ def hold_item(name, id, raw, forbid_text = [], shown = ""):
     text = "\n".join(lines)
 
     item_comment(name = name + "-note", id = id, key = "hold-note", text = shown if shown != "" else text, forbid_text = forbid_text)
-    ruling = wait(text, name = name + "-answer", choices = options, holds = id)
+    ruling = wait(text, name = name + "-answer", choices = options, holds = id, **asked_people(people, id))
     item_status(name = name + "-open", id = id, status = "open")
-    return struct(note = text, answer = ruling.answer)
+    return struct(note = text, answer = ruling.answer, by = ", ".join(sorted(ruling.verified or {})))

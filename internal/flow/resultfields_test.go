@@ -56,7 +56,7 @@ func TestResultFields_TheOutputsOfEachBuiltinAreTheFieldsOfTheTable(t *testing.T
 		"gate":             keysOf(gateOutputs(true, "", "", "", nil, nil)),
 		"facts":            keysOf(factsOutputs(model.Project{})),
 		"item_comment":     keysOf(commentOutputs("")),
-		"item_create":      keysOf(createOutputs("", true)),
+		"item_create":      keysOf(createOutputs("", true, "")),
 		"item_list":        keysOf(itemListOutputs(nil, false)),
 		"pr_list":          keysOf(prListOutputs(nil, false)),
 		"pr_merged":        keysOf(prMergedOutputs(nil)),
@@ -147,7 +147,7 @@ func TestResultFields_TheStructsOfTheSwarmBuiltinsAreTheFieldsOfTheTable(t *test
 func TestResultFields_TheTableHasEveryBuiltinThatReturnsAStruct(t *testing.T) {
 	t.Parallel()
 
-	noStruct := []string{"env", "json", "now", "struct", "sandbox", "paths_outside", "closing_references", "keep_issues", "publish", "progress", "patched"}
+	noStruct := []string{"env", "json", "now", "struct", "sandbox", "paths_outside", "closing_references", "keep_issues", "forbidden_patterns", "publish", "progress", "patched"}
 	for _, name := range append(moduleRegistry(t).Names(), "json") {
 		_, has := workflow.ResultFields(name)
 		assert.Equal(t, !slices.Contains(noStruct, name), has, name)

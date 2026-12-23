@@ -7,6 +7,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/forge"
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 // errTextMoved is the error of an edit whose expected text is not the text on the pull request.
@@ -17,6 +18,7 @@ var errTextMoved = errors.New("the text changed since the workflow read it")
 // It then writes the body and the title, each only when its text differs. The writes refuse a pull request of another author, so the old text is in the result only after that check passed.
 // The read and the write are two calls to the forge, so a change in between is not seen.
 // When a write fails after another write went through, the result still shows the write that went through with its old text, next to the error.
+// When the call wrote nothing because a text moved or a write failed, the result shows the texts on a pull request of the owner next to the error, so the caller knows what stands there. On any other pull request the result is empty.
 func (p pulls) Edit(ctx context.Context, project, item string, req flow.EditRequest) (flow.EditResult, error) {
 	built, err := p.forgeOf(project)
 	if err != nil {
@@ -28,14 +30,33 @@ func (p pulls) Edit(ctx context.Context, project, item string, req flow.EditRequ
 		return flow.EditResult{}, err
 	}
 
-	parts := newEditParts(built, req)
+	return editNumber(ctx, built, number, newEditParts(built, req))
+}
 
-	err = parts.run(ctx, number)
-	if err != nil && !parts.wrote() {
+// editNumber reads and writes the parts of the pull request with the number, and gives the result that Edit describes.
+func editNumber(ctx context.Context, built opened, number int, parts editParts) (flow.EditResult, error) {
+	if err := parts.look(ctx, number); err != nil {
+		return flow.EditResult{}, err
+	}
+
+	err := parts.put(ctx, number)
+	if err != nil && !parts.wrote() && !shown(ctx, built, number, err) {
 		return flow.EditResult{}, err
 	}
 
 	return parts.result(number), err
+}
+
+// shown is true when the result of a call that wrote nothing may hold the texts that it read: no author check refused the pull request, and the owner wrote it. A failed read of the author shows nothing.
+func shown(ctx context.Context, built opened, number int, cause error) bool {
+	var refused *model.NotAuthorError
+	if errors.As(cause, &refused) {
+		return false
+	}
+
+	author, err := authored(ctx, built, number)
+
+	return err == nil && !author.Foreign()
 }
 
 // newEditParts builds the two parts of a call with the reads and the writes of the forge.
@@ -63,23 +84,22 @@ func openPull(ctx context.Context, built opened, item string) (int, error) {
 // editParts is the two texts of a pull request that pr_edit may replace.
 type editParts struct{ body, title *editPart }
 
-// run reads both parts and refuses the call if one text moved, and only then writes the body and the title.
-func (e editParts) run(ctx context.Context, number int) error {
-	parts := []*editPart{e.body, e.title}
+// look reads both parts, so a refusal of one of them can still show both texts.
+func (e editParts) look(ctx context.Context, number int) error {
+	return errors.Join(e.body.look(ctx, number), e.title.look(ctx, number))
+}
 
-	for _, part := range parts {
-		if err := part.look(ctx, number); err != nil {
-			return err
-		}
+// put refuses the call if one text moved, and only then writes the body and the title.
+func (e editParts) put(ctx context.Context, number int) error {
+	if err := errors.Join(e.body.moved(number), e.title.moved(number)); err != nil {
+		return err
 	}
 
-	for _, part := range parts {
-		if err := part.put(ctx, number); err != nil {
-			return err
-		}
+	if err := e.body.put(ctx, number); err != nil {
+		return err
 	}
 
-	return nil
+	return e.title.put(ctx, number)
 }
 
 // wrote is true when a part was written, so a call that failed later still changed the pull request.
@@ -100,7 +120,7 @@ type editPart struct {
 	wrote                       bool
 }
 
-// look reads the current text. It refuses a text that is neither the expected text nor the new text, when the call expects one.
+// look reads the current text of a part that the call gives.
 func (e *editPart) look(ctx context.Context, number int) error {
 	if e.want == "" {
 		return nil
@@ -112,7 +132,13 @@ func (e *editPart) look(ctx context.Context, number int) error {
 	}
 
 	e.current = current
-	if e.expect != "" && !flow.SameText(current, e.want) && !flow.SameText(current, e.expect) {
+
+	return nil
+}
+
+// moved refuses a text that is neither the expected text nor the new text, when the call expects one.
+func (e *editPart) moved(number int) error {
+	if e.want != "" && e.expect != "" && !flow.SameText(e.current, e.want) && !flow.SameText(e.current, e.expect) {
 		return fmt.Errorf("%w: the %s of pull request %d is not the text that the call expects", errTextMoved, e.name, number)
 	}
 

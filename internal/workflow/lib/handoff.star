@@ -78,16 +78,16 @@ def _held(item, left, name, why):
         ],
         "recommendation": "Split the item: a step that fills its window again and again has more work than one lane can hold.",
     }
-    left["held"] = hold_item(name = name + "-hold", id = item.id, raw = json.encode(note))
+    left["held"] = hold_item(name = name + "-hold", id = item.id, raw = json.encode(note), people = left.get("people", []))
 
 def handoff_agent(item, left, limit, name, **call):
     """Runs an agent step. A run that stops at the context cap is followed by a note step and a replacement step that starts from the note.
 
-    left is one dict for the item, such as {"left": HANDOFF_ITEM_LIMIT}, which all calls of the item share. limit is the most replacements of this step. name is the name of the step.
+    left is one dict for the item, such as {"left": HANDOFF_ITEM_LIMIT}, which all calls of the item share. Its key people is optional: the logins that may answer the hold (see hold_item). limit is the most replacements of this step. name is the name of the step.
     The cap is max_context_percent, from 1 to 85, and 85 when the call gives none. A cap that is 0 or above 85 is refused before an agent starts.
     The replacement is the same call with the input handoff, and it starts a fresh session. The input is empty on the first run.
     A stop that is not context is returned as it is, and the caller handles it. When the last run still stops at the cap, or the item has no replacement left, the item goes on hold,
-    the call waits until the owner answers, left["held"] holds the result of hold_item (the note and the answer), and the step is returned with its stop. A limit of 0 runs the step once and holds nothing.
+    the call waits until a person answers, left["held"] holds the result of hold_item (the note, the answer and who gave it), and the step is returned with its stop. A limit of 0 runs the step once and holds nothing.
     """
     percent = call.pop("max_context_percent", HANDOFF_CAP)
     if type(percent) != "int" or percent < 1 or percent > HANDOFF_CAP:

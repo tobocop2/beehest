@@ -77,7 +77,7 @@ env.name: the name of the environment variable to read.
 env.default: the text to return when the variable is not set.
 earlier_calls.call: the name of the call to count.
 earlier_calls.name: the suffix of the name of the step in the record.
-earlier_reads.kind: the kind of step to read, pr_closing or wait.
+earlier_reads.kind: the kind of step to read, pr_closing or wait. A read of wait also has the title and the body of the item that its run read.
 earlier_reads.name: the name of the steps to read.
 earlier_reads.item: the item whose runs are read. It is the item of the run when left out.
 earlier_reads.own_run = False: true when the steps of the calling run come first.
@@ -94,6 +94,8 @@ paths_outside.allow: the list of globs that the paths may match.
 paths_outside.paths: the list of paths to compare with allow.
 closing_references.text: the text to read for closing keywords.
 keep_issues.text: the owner line that keeps issues, as keep #N.
+forbidden_patterns.text: the text to test, line by line.
+forbidden_patterns.forbid_text: the list of RE2 patterns to test the text with.
 patched.name: the name of the patch, such as "plan-first".
 sandbox.network: the list of hosts that the program may reach.
 `
@@ -221,6 +223,7 @@ item_create.parent: the id of the parent item.
 item_create.assignee: the login of the person that the item goes to.
 item_create.severity: the severity label, one of P0, P1, P2 and P3. No value files the item with no severity.
 item_create.operator: true marks the item as one that only the operator resolves. A tracker with no labels refuses it.
+item_create.failure: "raise" ends the run when the tracker or forbid_text refuses the item. "return" gives the cause in the field error.
 item_create.forbid_text: a list of RE2 patterns. The call fails before it files the item when one matches a line of the title or of the body.
 item_create.shared: true uses the key as it is, so every run of this engine that gives the same key gets the same item.
 item_create.name: the suffix of the name of the step in the record.

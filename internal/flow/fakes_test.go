@@ -1900,7 +1900,7 @@ func (f *fakeForge) Edit(_ context.Context, _, _ string, req EditRequest) (EditR
 	}
 
 	if editMoved(f.pullBody, req.Body, req.ExpectBody) || editMoved(f.pullTitle, req.Title, req.ExpectTitle) {
-		return EditResult{}, errEditMoved
+		return EditResult{Number: f.editNumber, Title: f.pullTitle, Body: f.pullBody}, errEditMoved
 	}
 
 	before := len(f.editWrites)

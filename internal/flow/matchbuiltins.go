@@ -6,6 +6,7 @@ import (
 	"go.starlark.net/starlark"
 
 	"github.com/tobocop2/beehest/internal/closing"
+	"github.com/tobocop2/beehest/internal/merge"
 	"github.com/tobocop2/beehest/internal/workflow"
 )
 
@@ -44,6 +45,42 @@ func closingReferences(_ *script, b *starlark.Builtin, args starlark.Tuple, kwar
 	}
 
 	return textList(closing.References(text)), nil
+}
+
+// forbiddenPatternsKey is the name of the builtin forbidden_patterns.
+const forbiddenPatternsKey = "forbidden_patterns"
+
+// forbiddenPatterns returns the positions, counted from 1, of the patterns of forbid_text that a line of the text matches.
+// It tests a text as the posting steps do, so a workflow can send a text back before a step refuses it. It never returns a pattern, because a pattern can be a private name. It records no step: it matches text.
+func forbiddenPatterns(_ *script, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
+	var (
+		text     string
+		patterns starlark.Value
+	)
+
+	if err := unpack(b, args, kwargs, map[string]any{textKeyword: &text, forbidKeyword: &patterns}); err != nil {
+		return nil, err
+	}
+
+	rules, err := readForbidden(patterns)
+	if err != nil {
+		return nil, err
+	}
+
+	return starlark.NewList(matchedPositions(rules, text)), nil
+}
+
+// matchedPositions is the position, counted from 1, of each rule that a line of the text matches.
+func matchedPositions(rules textRules, text string) []starlark.Value {
+	positions := []starlark.Value{}
+
+	for i := range rules {
+		if _, found := merge.ForbiddenBy(rules[i:i+1], text); found {
+			positions = append(positions, starlark.MakeInt(i+1))
+		}
+	}
+
+	return positions
 }
 
 // keepIssuesKey is the name of the builtin keep_issues.

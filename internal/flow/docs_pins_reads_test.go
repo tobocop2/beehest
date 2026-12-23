@@ -119,6 +119,9 @@ func readPins() []docPin {
 		{"keyword item_create.operator", "true marks the item as one that only the operator resolves.", []string{
 			"TestExampleFiling_AParkedFindingIsFiledOnceWithTheKeyOfItsIdTheTemplateHowItWasFoundAndNoAssignee", "TestCreate_FilesTheOperatorFlagAsTheOperatorLabelBesideTheSeverity",
 		}},
+		{"keyword item_create.failure", `"raise" ends the run when the tracker or forbid_text refuses the item.`, []string{
+			"TestItemWrite_AWriterErrorFailsTheCallAndPassesTheRedactor", "TestForbidText_AMatchRefusesTheStepBeforeThePostAndNamesThePatternNotTheText",
+		}},
 		{"keyword item_create.operator", "A tracker with no labels refuses it.", []string{"TestOperator_TheLocalStoreRefusesItPlainly"}},
 		{"keyword item_create.shared", "true uses the key as it is, so every run of this engine that gives the same key gets the same item.", []string{"TestItemWrite_ASharedKeyIsTheKeyOfTheCallInEveryRun"}},
 		{"keyword item_list.label", "the label that an item must carry.", []string{"TestItemList_ReturnsTheItemsOfTheLabelAsOneRecordedStep"}},

@@ -46,7 +46,7 @@ func findingsOf(byReview map[int]string) func(int) string {
 func requestsWith(rig *agentRig, marker string) []AgentRequest {
 	var found []AgentRequest
 
-	for _, request := range rig.h.agents.requests {
+	for _, request := range rig.h.agents.seen() {
 		if strings.Contains(request.Prompt, marker) {
 			found = append(found, request)
 		}
@@ -65,7 +65,7 @@ func wontfixOnTheFirstFix(rig *agentRig, wontfix string) {
 		result := inner(request)
 
 		if strings.Contains(request.Prompt, fixMarker) && fixes.Add(1) == 1 {
-			rig.putOutputs(request.OutputFile, map[string]string{"report": cleanLaneReport("fix"), "uncaused": "[]", "hold": "", "resolved": "[]", "wontfix": wontfix})
+			rig.putOutputs(request.OutputFile, map[string]string{"report": cleanLaneReport("fix"), "uncaused": "[]", "hold": "", "resolved": "[]", "wontfix": wontfix, "pr_title": "", "pr_text": ""})
 		}
 
 		return result
@@ -179,6 +179,33 @@ func TestExample_AnApprovedItemGetsTheWontfixFindingsOfTheLedgerInItsApprovalCom
 	require.Len(t, rig.h.forge.notes, 1)
 	assert.Contains(t, rig.h.forge.notes[0], "f-1", "the comment names the finding that the review accepted as wontfix")
 	assert.Contains(t, rig.h.forge.notes[0], "the cost is higher than the gain")
+}
+
+func TestExample_AWontfixThatHoldsAPrivateNameShowsItsIdInTheApprovalCommentAndTheRunGoesOn(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct{ text, reason string }{
+		"the text of the finding": {privateText, "the cost is higher than the gain"},
+		"the reason of the fix":   {"the retry never stops", privateText},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rig, file := exampleRigWithFindings(t, changesThrough(1), findingsOf(map[int]string{1: severityFinding("", "minor", tc.text)}))
+			rig.project.Vars["private_names"] = []any{privateName}
+			wontfixOnTheFirstFix(rig, ledgerList(jsonText(map[string]string{"id": "f-1", "reason": tc.reason})))
+
+			result, err := runPipeline(rig.h.engine(t), file)
+
+			require.NoError(t, err)
+			assert.True(t, childOf(t, result).Approved)
+			require.Len(t, rig.h.forge.notes, 1)
+
+			note := rig.h.forge.notes[0]
+			assert.Contains(t, note, "- f-1: its text is only in the run record, because it matches the forbidden pattern 6 of the list.")
+			assert.NotContains(t, strings.ToLower(note), "acme")
+		})
+	}
 }
 
 func TestExample_AnApprovedItemWithNoWontfixFindingGetsNoWontfixListInItsApprovalComment(t *testing.T) {

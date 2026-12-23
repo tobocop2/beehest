@@ -29,6 +29,16 @@ type editForge struct {
 	fail map[string]bool
 	// refuse makes SetBody and SetTitle refuse as a pull request of another author.
 	refuse bool
+	// author is how the author of each pull request stands to the repository. Empty is another account.
+	author model.Association
+}
+
+func (f *editForge) Association(context.Context, int) (model.Association, error) {
+	if f.fail["Association"] {
+		return "", errFake
+	}
+
+	return f.author, nil
 }
 
 func newEditForge() *editForge {
@@ -264,6 +274,48 @@ func TestPullsEdit_ATextThatMovedIsRefusedBeforeAnyWrite(t *testing.T) {
 
 	require.ErrorIs(t, err, errTextMoved, "the title moved")
 	assert.Empty(t, f.writes)
+}
+
+func TestPullsEdit_ACallThatWritesNothingShowsTheTextsOfAPullRequestOfTheOwnerOnly(t *testing.T) {
+	t.Parallel()
+
+	stands := flow.EditResult{Number: 9, Title: "old-title", Body: "edited-by-a-person"}
+
+	for name, tc := range map[string]struct {
+		expect string
+		fail   []string
+		author model.Association
+		refuse bool
+		want   flow.EditResult
+	}{
+		"the text moved":                             {expect: "read-before", author: model.AssociationOwner, want: stands},
+		"the write failed":                           {fail: []string{"SetBody"}, author: model.AssociationOwner, want: stands},
+		"the text moved on a foreign pull request":   {expect: "read-before", author: model.AssociationContributor},
+		"the write failed on a foreign pull request": {fail: []string{"SetBody"}, author: model.AssociationContributor},
+		"the author is not known":                    {expect: "read-before", fail: []string{"Association"}, author: model.AssociationOwner},
+		"the write refused the author":               {refuse: true, author: model.AssociationOwner},
+		"one read failed":                            {fail: []string{"Title"}, author: model.AssociationOwner},
+		"one read failed and the other text moved":   {expect: "read-before", fail: []string{"Title"}, author: model.AssociationOwner},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newEditForge()
+			f.open["bb-1"] = 9
+			f.bodies[9], f.titles[9] = "edited-by-a-person", "old-title"
+			f.author, f.refuse = tc.author, tc.refuse
+
+			for _, method := range tc.fail {
+				f.fail[method] = true
+			}
+
+			got, err := openOver(f).Edit(t.Context(), "p", "bb-1", flow.EditRequest{Title: "new-title", Body: "new-body", ExpectBody: tc.expect})
+
+			require.Error(t, err)
+			assert.Equal(t, tc.want, got)
+			assert.Empty(t, f.writes)
+		})
+	}
 }
 
 func TestPullsEdit_AFailedReadOrListWritesNothing(t *testing.T) {

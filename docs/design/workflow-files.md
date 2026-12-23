@@ -2,7 +2,7 @@
 
 Part of the [beehest architecture](../architecture.md).
 
-A workflow is one Starlark file. The engine calls its `main` function with the work item, and each builtin call except `struct`, `json`, `paths_outside`, `closing_references` and `keep_issues` runs as a recorded DBOS step, so a restart replays the file and never runs a finished step again. This part lists the builtins, their arguments and results, the pinning of files, the static check and the examples.
+A workflow is one Starlark file. The engine calls its `main` function with the work item, and each builtin call except `struct`, `json`, `paths_outside`, `closing_references`, `keep_issues` and `forbidden_patterns` runs as a recorded DBOS step, so a restart replays the file and never runs a finished step again. This part lists the builtins, their arguments and results, the pinning of files, the static check and the examples.
 
 ## Workflow files
 
@@ -220,7 +220,7 @@ The `item_` builtins change or read the tracker of the project.
 
 | Call | Returns |
 | --- | --- |
-| `item_create(title, key, body, parent, assignee, severity, operator, forbid_text, shared, name)` | `id`, `created` |
+| `item_create(title, key, body, parent, assignee, severity, operator, failure, forbid_text, shared, name)` | `id`, `created`, `error` |
 | `item_status(id, status, name)` | `id`, `status` |
 | `item_comment(id, text, key, forbid_text, name)` | `id` |
 | `item_read(of, name)` | `found`, `id`, `fields`, `comments`, `parent`, `foreign` |
@@ -236,6 +236,7 @@ The `key` is required, and the engine joins it to the run id. `item_create` with
 - `assignee` is optional. The default is no assignee. The `local` tracker keeps no assignee and refuses the keyword. GitHub files the issue with that assignee. beads files the item with that assignee.
 - `severity` is optional, one of `P0` to `P3`. The call refuses any other text before it writes.
 - `operator` is an optional bool.
+- `failure` is `"raise"` (the default) or `"return"`. With `"return"`, a write that the tracker refuses and a text that `forbid_text` refuses give the cause in the field `error`, with an empty `id`, and the run goes on. The cause names the position of a pattern and never the text. A bad argument ends the run in both modes.
 - `shared` is an optional bool. The default is false: the engine joins the `key` to the run id, so two runs never share an item. With `shared = True` the engine uses the `key` as it is, and it holds a file lock of the key in the state folder around the lookup and the create, so two runs of the project on this host that give the same key at the same time get one item. The lock does not reach another host: two hosts that share one tracker can still file two items for one key. Put in the key what makes the item unique in the project, such as the repository and a pull request number.
 
 | Tracker | `severity` | `operator` |
@@ -294,11 +295,12 @@ A forge without the ability `posting reviews` fails the step with `ErrNoCapabili
 - The step reads each part that the call gives. A part whose text on the forge equals the new text is not written. A part with `expect_title` or `expect_body` set, whose text on the forge is neither the expected text nor the new text, is refused, and the step writes neither part.
 - A line ending of CRLF reads as LF in the compare. The text is written as given.
 - The step writes the body, then the title. If the title write fails after the body write went through, the result still shows the body with its old text. With `failure = "return"` the result holds `changed` true, the old body and the error. Otherwise the step fails and the error holds the old text, because a failed step records no result. The repeat skips the body and writes the title.
+- With `failure = "return"`, a call that wrote nothing because a text moved or a write failed returns `number`, and the texts that stand on the pull request as `title` and `body`, next to `error`. A pull request that another account wrote, or whose author the forge did not name, gives `number` 0 and no text.
 - `title` and `body` are the text on the pull request after the call, and are empty for a part that the call did not give. `changed` is true when this call wrote a part. `old_title` and `old_body` are the text that the call replaced. They are set only for a part that the call wrote, and only after the author check of the write passed.
 - After a crash between the write and the record of the step, the repeat reads the new text, gives `changed` false and records no old text: the step cannot tell its write from the write of a person. Use `title` and `body` as the truth.
 - The read and the write are two calls, so a person can change the text between them. `expect_title` and `expect_body` narrow this window and do not close it. The forge has no write that tests the old text.
 - A pull request that is merged or closed is refused. An item with no open pull request is refused. A pull request that another account wrote is refused by the write, and the old text is not recorded.
-- `forbid_text` tests each line of the title and of the body, as for `pr_open`. With `failure = "return"` the redacted cause is the field `error`, and `number` is 0.
+- `forbid_text` tests each line of the title and of the body, as for `pr_open`. With `failure = "return"` the redacted cause is the field `error`. `number` is 0 when the result holds no text.
 - `load("@beehest//pull.star", "edit_pull")` loads `edit_pull(name, title, body, expect_title, expect_body, forbid_text)` from the library `lib/pull.star`. It calls `pr_edit` with `failure = "return"`, so a refused edit is the field `error` of the result.
 - A run with no trusted claim writes nothing. A dry run shows the edit as done on the dry-run pull request and writes nothing. The step writes under the credential of the runner, and a token that cannot read its own login refuses the write.
 
@@ -373,7 +375,7 @@ The `parent` argument:
 
 `earlier_reads(kind, name, item, own_run)` returns `reads`, the recorded results of the earlier steps of one kind and name. The runs come newest first, and the steps of one run come newest first.
 
-- `kind` is `pr_closing` or `wait`. Any other kind is refused with the list of the kinds. A read of `wait` has the field `answer`.
+- `kind` is `pr_closing` or `wait`. Any other kind is refused with the list of the kinds. A read of `wait` has the fields `answer`, `answers`, `verified` and `timed_out` of the wait, and `title` and `body`: the text of the item that the run of the wait read at its start. Both are empty for a run that recorded no text. An issue can change after an answer, so compare them with `item.title` and `item.body` before you use the answer again.
 - `item` is the item of the run when it is empty. The runs of that item are read, except the run that calls.
 - With `own_run = True`, the earlier steps of the calling run come first.
 - A step that failed is left out. A store that cannot be read ends the step with an error.
@@ -693,18 +695,20 @@ An empty `own` checks no assignee and no author.
 
 #### `hold_item`
 
-`hold_item` is a function of the library: `load("@beehest//hold.star", "hold_item")`. `hold_item(name, id, raw, forbid_text, shown)` puts an item on hold with a note for the owner, waits for the answer, and returns a struct with the fields `note` (the text of the note) and `answer` (the option that the owner chose).
+`hold_item` is a function of the library: `load("@beehest//hold.star", "hold_item")`. `hold_item(name, id, raw, forbid_text, shown, people)` puts an item on hold with a note, waits for the answer, and returns a struct with the fields `note` (the text of the note), `answer` (the option that a person chose) and `by` (who chose it).
 
+- `people` is a list of the logins that can answer (default: none). Each one answers with a comment on the issue `id`, so `id` is an issue number then, and one answer is enough. `by` holds the name. With no `people`, `beehest answer` takes the answer and records no name, so `by` is empty. Do not say who answered then.
 - `raw` is the JSON text of one object with the keys `question`, `options` and `recommendation`. `options` is a list of at least two different texts.
 - The call refuses a note with a blank question, a blank recommendation, fewer than two options, a blank option or an option that repeats an earlier one. It refuses text that is not a JSON object, and shows the first 200 characters. Each refusal starts with `REFUSE:` and names the field. A refused note writes no comment and no status.
 - A good note is one `item_comment` under the key `hold-note`, with the question, the numbered options and the recommendation. Then one `wait` with the options as choices and `holds` set to the id of the item. The wait sets the status `hold` once it is open and takes an answer, so a reader that sees the status `hold` sees the question and the choices too. One `item_status` with the status `open` follows the answer. The steps are `<name>-note`, `<name>-answer`, `<name>-answer-hold` and `<name>-open`. An answer that is none of the options is refused, and the run keeps waiting.
 - `shown` is the text of the comment when it is not empty. The call checks the note as before, but the comment holds `shown` and not the note. The example passes a fixed sentence for a foreign item.
-- A held run does not end. It waits for the owner, so a run in the state `done` never holds a question, and `beehest answer` takes the answer as for any wait. A held run keeps its lane until the owner answers. A cancel during the wait leaves the status `hold`, and `beehest resume` reopens the run at the wait.
+- A held run does not end. It waits for an answer, so a run in the state `done` never holds a question, and `beehest answer` takes the answer as for any wait. A held run keeps its lane until a person answers. A cancel during the wait leaves the status `hold`, and `beehest resume` reopens the run at the wait.
 - `HOLD_ASKS` of the library (3) is the most times that one lane may hold an item and be answered. After that, the run refuses with `REFUSE:`.
 - The example gives the implement agent and each fix agent the output `hold`. An empty text means no hold. After the answer, the example resumes the session of the lane with the answer (`prompts/answer.md`) before the sweep, the push and the draft. A fix agent is resumed through `lane_answers` of `review_fix`. The loop then reads the resumed fix, not the fix that asked.
 - A run that ended `done` with a hold note before this behavior stays unanswerable. Start it again with `beehest run <n>`.
 - The example also holds an item that a person claimed in a comment. When a comment of another account has a text, the claim audit agent (step `claim-audit`, on the `queue_audit` model and runner) reads the comments from its data file and writes the output `hold`. A non-empty `hold` names the comment. The item gets a comment with it and the hold status, and the lane ends with the reason `claimed` before the plan starts. An empty `hold` lets the lane go on. The engine matches no phrase. A run that may not hold foreign text gets an empty text for a comment of another account, and the audit does not start. This hold does not call `hold_item` and asks no question, so the lane ends and the item waits for a person to lift the hold.
-- The example also holds an item that asks for a feature for one domain: one corpus, test set, customer or question. Before the plan of each item, the domain audit agent (step `domain-audit`, on the `queue_audit` model and runner, or on those of `plan` when only `plan` names a runner) reads the title and the body and writes the output `hold`. An item that only uses a domain as its example gets an empty `hold`. A non-empty `hold` gives the item a comment and the hold status, and the run waits for the owner with three choices: build it for any domain, build it as the item asks, or do not build it. The wait has no deadline, so it takes no default answer, and `beehest status` shows the question. An answer to build reaches the plan, the implementer, each fix and each review as the key `domain_ruling` of their data file. The last choice leaves the item on hold, and the lane ends with the reason `one-domain`. A new attempt of the item takes an earlier answer to build from the record (`earlier_reads`) and asks nothing. An earlier refusal asks again. When the implement lane or a fix lane holds the item, the question and the answer of the owner reach each later fix and review as the key `owner_answers` of their data file.
+- The example also holds an item that asks for a feature for one domain: one corpus, test set, customer or question. Before the plan of each item, the domain audit agent (step `domain-audit`, on the `queue_audit` model and runner, or on those of `plan` when only `plan` names a runner) reads the title and the body and writes the output `hold`. An item that only uses a domain as its example gets an empty `hold`. A non-empty `hold` gives the item a comment and the hold status, and the run waits for the owner with three choices: build it for any domain, build it as the item asks, or do not build it. The wait has no deadline, so it takes no default answer, and `beehest status` shows the question. An answer to build reaches the plan, the implementer, each fix and each review as the key `domain_ruling` of their data file. The last choice leaves the item on hold, and the lane ends with the reason `one-domain`. A new attempt of the item takes an earlier answer to build from the record (`earlier_reads`) and asks nothing, if the title and the body of the item are the same as in the run that asked. If one of them changed, or if the record has no text of the item, the run asks again. The question then says what changed, and in `beehest status` it quotes the changed lines, or says that only blank lines, the order or repeated lines changed. An earlier refusal always asks again. The merging stream asks no question about a pull request that another stream handed to it, so after a change of the text its reviews get no `domain_ruling`. When the implement lane or a fix lane holds the item, the question, the answer and the names of the people who gave it (`by`) reach each later fix and review as the key `answers` of their data file. An answer from `beehest answer` has no name, so `by` is empty and no prompt says who decided. With `vars.round.hold_people`, only the people in that list can answer a hold of the example, each with a comment on the issue of the item, and `by` holds the name.
+- The draft of the example says what the change does. The implement step, its answer step and each fix write the outputs `pr_title` and `pr_text`. The draft opens with them and the closing line. The check of the lane report writes a changed text with `pr_edit` (step `draft-text-<n>`), before the gate and the full review, and the reviews read the words as the key `draft` of their data file. A closing keyword in the words, or a match of a forbidden pattern, goes back to a fix as a finding, and the draft shows a neutral text until then. The finding gives the position of the pattern and never the text. If a person edits the draft on the forge during the run, the text of the person stays. After an edit that failed, the full review reads the words that stand on the forge, or no words when the forge did not give them, and the approval comment says that the edit failed. After the last round, the run writes the words of the last fix before it asks the owner, and the settle step can write new ones. The words of a draft that an earlier run opened are replaced by the words of this run, also words that a person wrote between the two runs. The draft of a foreign item keeps its fixed sentence. The merging stream does not edit a draft that another stream handed to it.
 
 #### `handoff_agent`
 
@@ -745,7 +749,7 @@ A finding is a result, not an error. `ok` is true when `findings` is empty. The 
 
 The steps are `command` steps, so a replay reads their records and runs no git again. A run recorded with the builtin step `before_review` does not move to this build with `resume --on-this-build`: the gate module is at version 6, and the refusal names it.
 
-#### `paths_outside`, `closing_references` and `keep_issues`
+#### `paths_outside`, `closing_references`, `keep_issues` and `forbidden_patterns`
 
 `paths_outside(allow, paths)` returns the sorted paths in `paths` that no glob of `allow` matches. It reads `allow` with the same code as `allow_paths` of `agent`, so the two judge a path alike. Unlike `allow_paths`, `allow` must be a list: `None` is refused, because a check with no scope has nothing to compare.
 
@@ -753,7 +757,9 @@ The steps are `command` steps, so a replay reads their records and runs no git a
 
 `keep_issues(text)` returns the issues of an owner line in the form `keep #N[, owner/repo#N ...]`, each as `#N` or `owner/repo#N` with the repository in lower case. The word `keep` takes any case. Any other text gives an empty list. The merge reads the recorded owner answers with the same parser.
 
-The three builtins match text. They run no command, record no step and need no repository.
+`forbidden_patterns(text, forbid_text)` returns the positions of the patterns in `forbid_text` that a line of `text` matches, counted from 1, and an empty list when none matches. It tests the lines as `forbid_text` of a posting step does, so a workflow can send a text back to an agent before a step refuses it. It never returns a pattern, because a pattern can be a private name.
+
+The four builtins match text. They run no command, record no step and need no repository.
 
 ### The queue library and its reads
 

@@ -87,29 +87,63 @@ func (s *script) write(builtin, label string, fn func(ctx context.Context) (map[
 	})
 }
 
-// itemCreate files an item in the tracker of the project. The key makes the call safe to repeat: the same key gives the same item and created = False.
-// The engine joins the key to the run id. With shared = True it does not, so every run of this engine that gives the same key gets the same item (see create).
-func (s *script) itemCreate(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
-	var title, key, body, parent, assignee, severity, label string
+// createCall holds the arguments of an item_create call. With returns, the step records the cause of a refused write, and refused is the text that forbid_text refuses.
+type createCall struct {
+	key, label      string
+	item            trackerstore.NewItem
+	shared, returns bool
+	refused         error
+}
 
-	var operator, shared bool
+// createCallOf unpacks and checks the arguments of the item_create builtin.
+func (s *script) createCallOf(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (createCall, error) {
+	call, failure := createCall{}, string(workflow.FailureRaise)
 
 	rules, err := unpackPosting(b, args, kwargs, map[string]any{
-		titleKeyword: &title, keyKeyword: &key, bodyKeyword: &body, parentKeyword: &parent, assigneeKeyword: &assignee, severityField: &severity, "operator": &operator, "shared": &shared, nameKeyword: &label,
+		titleKeyword: &call.item.Title, keyKeyword: &call.key, bodyKeyword: &call.item.Body, parentKeyword: &call.item.Parent, assigneeKeyword: &call.item.Assignee,
+		severityField: &call.item.Severity, "operator": &call.item.Operator, "shared": &call.shared, failureKeyword: &failure, nameKeyword: &call.label,
 	})
+	if err != nil {
+		return createCall{}, err
+	}
+
+	call.returns = failure == string(workflow.FailureReturn)
+	call.refused = rules.refuse(postedText{titleKeyword, call.item.Title}, postedText{bodyKeyword, call.item.Body})
+
+	problems := []error{workflow.NotEmpty("title", call.item.Title), workflow.NotEmpty(keyKeyword, call.key), checkSeverity(call.item.Severity)}
+	if !call.returns {
+		problems = append(problems, call.refused)
+	}
+
+	return call, s.check(problems...)
+}
+
+// itemCreate files an item in the tracker of the project. The key makes the call safe to repeat: the same key gives the same item and created = False.
+// The engine joins the key to the run id. With shared = True it does not, so every run of this engine that gives the same key gets the same item (see create).
+// With failure "return" the cause of a refused write is the field error, a text that forbid_text refuses included. A call with a bad argument is an error in both modes.
+func (s *script) itemCreate(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
+	call, err := s.createCallOf(b, args, kwargs)
 	if err != nil {
 		return nil, err
 	}
 
-	if err = s.check(workflow.NotEmpty("title", title), workflow.NotEmpty(keyKeyword, key), checkSeverity(severity), rules.refuse(postedText{titleKeyword, title}, postedText{bodyKeyword, body})); err != nil {
-		return nil, err
+	return s.durableWith("item_create", call.label, createZeros(), func(ctx context.Context, _ string) (stepResult, error) {
+		return s.createItem(ctx, call)
+	})
+}
+
+// createItem files the item of the call, and with returns it gives the cause of a refusal as the output error.
+func (s *script) createItem(ctx context.Context, call createCall) (stepResult, error) {
+	if call.refused != nil {
+		return stepResult{Outputs: createOutputs("", false, call.refused.Error())}, nil
 	}
 
-	return s.write("item_create", label, func(ctx context.Context) (map[string]any, error) {
-		id, created, err := s.create(ctx, key, shared, trackerstore.NewItem{Title: title, Body: body, Parent: parent, Assignee: assignee, Severity: severity, Operator: operator})
+	id, created, err := s.create(ctx, call.key, call.shared, call.item)
+	if err != nil && call.returns {
+		return stepResult{Outputs: createOutputs("", false, s.e.redact(err.Error()))}, nil
+	}
 
-		return createOutputs(id, created), err
-	})
+	return stepResult{Outputs: createOutputs(id, created, "")}, err
 }
 
 // itemStatus sets the status of an item to open, closed or hold. The same status again changes nothing.

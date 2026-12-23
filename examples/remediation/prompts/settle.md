@@ -1,12 +1,22 @@
-The review loop used all of its rounds, and the owner ruled on each open finding.
+The review loop used all of its rounds, and a person ruled on each open finding.
 
-The owner's ruling:
+The ruling:
 
 {{ .ruling }}
 
-For each finding that the owner says to fix, fix it in the item worktree and commit. For each finding that the owner says to park, write down the cost and do not change the code. Do not start a new review.
+For each finding that the ruling says to fix, fix it in the item worktree and commit. For each finding that the ruling says to park, write down the cost and do not change the code. Do not start a new review.
 
-## Filing the parked findings
+{{ if .draft }}## The text of the pull request
+
+The last title of the lanes is: {{ .draft.title }}
+
+The last text of the lanes is:
+
+{{ .draft.text }}
+
+Write the outputs `pr_title` and `pr_text`. If your commits make a sentence of these words false, write the whole new title and the whole new text. If they still hold, write both outputs as empty texts. Write no closing keyword such as `Closes #1`: the run adds the closing line. Both texts are public.
+
+{{ end }}## Filing the parked findings
 
 **A reproducer goes into a public text only after it ran at the commit that the text names.** Quote its output, and show a control row that changes.
 **A public text holds no text of a private document.**

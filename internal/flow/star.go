@@ -36,7 +36,7 @@ func (e *Engine) runStar(ctx dbos.Context, in ItemInput, opened opening, treeSta
 
 	e.progress.say("run %s workflow %s item %s", workflowID(ctx), in.File, in.Item)
 
-	fields, err := runStep(e, ctx, "item", func(c context.Context) (map[string]string, error) {
+	fields, err := runStep(e, ctx, itemName, func(c context.Context) (map[string]string, error) {
 		return e.itemFields(c, in.Project, in.Item)
 	})
 	if err != nil {
