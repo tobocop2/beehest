@@ -4,8 +4,10 @@ package agent_test
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -228,6 +230,33 @@ func TestRun_AConfinedRunGivesTheEnforcerItsScope(t *testing.T) { //nolint:paral
 	assert.Equal(t, scopeUnit, enforcer.calls[0].Scope, "the enforcer of the step starts its child in the scope of the run")
 	assert.Equal(t, []string{stopCall(scopeUnit)}, callsOf(t, f.records, "ctl.log"), "the run stops the scope after the CLI exits")
 	assert.NoFileExists(t, filepath.Join(f.records, "run.log"), "the starter of the run did not scope the command itself: the enforcer does")
+}
+
+func TestRun_AConfinedRunWithNoScopeHasTheSandboxOfARunWithOne(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, enforcer := confined(t, "chatter")
+	installScope(t, f.records)
+
+	var plans []string
+
+	runFolder := regexp.MustCompile(`beehest-run-\d+`)
+
+	for _, scope := range []string{scopeUnit, ""} {
+		f.spec.Scope = scope
+
+		got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+		require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+		require.Equal(t, scope, enforcer.cmd.Scope)
+
+		plan := fmt.Sprintf("a proxy port: %t, %+v", enforcer.port > 0, enforcer.plan)
+		require.Contains(t, plan, f.work)
+
+		plan = strings.ReplaceAll(plan, filepath.Dir(enforcer.login), "the login folder of the run")
+		plans = append(plans, runFolder.ReplaceAllString(plan, "the folder of the run"))
+	}
+
+	assert.Len(t, enforcer.calls, 2, "the enforcer started both runs")
+	assert.Equal(t, plans[0], plans[1], "the reads, the writes and the network of the step do not depend on the scope")
 }
 
 func TestRun_AServerThatLosesItsPortHasItsScopeStoppedBeforeTheNextServer(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process

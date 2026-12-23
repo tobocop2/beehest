@@ -813,7 +813,7 @@ func TestRunAgent_TheRowOfTheAgentHoldsTheScopeNameOfItsRequest(t *testing.T) {
 	var scope, row string
 
 	engine := newProcEngine(t, nil)
-	engine.scoped = true
+	engine.deps.Scoped = func() bool { return true }
 	pid := startSleeper(t)
 	engine.deps.Agents = agentFunc(func(_ context.Context, request AgentRequest) (agent.Result, error) {
 		request.Started(pid, request.Scope)
@@ -837,7 +837,7 @@ func TestRunAgent_EachRequestGetsAScopeNameOfItsOwn(t *testing.T) {
 	t.Parallel()
 
 	engine := newProcEngine(t, nil)
-	engine.scoped = true
+	engine.deps.Scoped = func() bool { return true }
 
 	first := engine.agentRequest(t.Context(), &attempt{}, PhaseInput{}, "", nil)
 	second := engine.agentRequest(t.Context(), &attempt{}, PhaseInput{}, "", nil)
@@ -887,25 +887,31 @@ func TestReapLeft_AGroupThatStaysIsNamedInTheLogOnce(t *testing.T) {
 	assert.Contains(t, logged.String(), strconv.Itoa(pgid))
 }
 
-func TestNewEngine_AnAgentRequestHasAScopeOnlyWhenTheOptionIsOn(t *testing.T) {
+func TestNewEngine_AnAgentRequestHasAScopeOnlyWhenScopesStart(t *testing.T) {
 	t.Parallel()
 
-	for name, on := range map[string]bool{"on": true, "off": false} {
-		harness := newHarness(t)
-		harness.opts.ReapLeftovers = on
-		engine := idleEngine(t, harness)
+	engine := idleEngine(t, newHarness(t))
 
-		request := engine.agentRequest(t.Context(), &attempt{}, PhaseInput{}, "", nil)
+	for name, tc := range map[string]struct {
+		scoped func() bool
+		want   bool
+	}{
+		"a scope starts":  {func() bool { return true }, true},
+		"no scope starts": {func() bool { return false }, false},
+		"none is given":   {nil, false},
+	} {
+		engine.deps.Scoped = tc.scoped
 
-		if on {
-			assert.True(t, strings.HasPrefix(request.Scope, "beehest-"), "%s: the request names a scope: %q", name, request.Scope)
-		} else {
-			assert.Empty(t, request.Scope, "%s: the request has no scope", name)
+		for _, in := range []PhaseInput{{Call: "implement"}, {Call: "review", NoEdits: true}, {Call: "fix", Resume: "s1"}} {
+			request := engine.agentRequest(t.Context(), &attempt{}, in, "", nil)
+
+			assert.Equal(t, tc.want, strings.HasPrefix(request.Scope, "beehest-"), "%s, %s: %q", name, in.Call, request.Scope)
+			assert.Equal(t, tc.want, request.Scope != "", "%s, %s: %q", name, in.Call, request.Scope)
 		}
 	}
 }
 
-func TestRunAgent_WithReapLeftoversOffTheRequestHasNoScopeAndACrashRowCallsNoStop(t *testing.T) {
+func TestRunAgent_WhenNoScopeStartsTheRequestHasNoScopeAndACrashRowCallsNoStop(t *testing.T) {
 	t.Parallel()
 
 	var scope string
@@ -913,6 +919,7 @@ func TestRunAgent_WithReapLeftoversOffTheRequestHasNoScopeAndACrashRowCallsNoSto
 	var row []byte
 
 	engine := newProcEngine(t, nil)
+	engine.deps.Scoped = func() bool { return false }
 	pid := startSleeper(t)
 	engine.deps.Agents = agentFunc(func(_ context.Context, request AgentRequest) (agent.Result, error) {
 		request.Started(pid, request.Scope)
@@ -927,7 +934,7 @@ func TestRunAgent_WithReapLeftoversOffTheRequestHasNoScopeAndACrashRowCallsNoSto
 
 	_, err := runAgentOf(t.Context(), engine, PhaseInput{Run: procRun, Item: testItem})
 	require.NoError(t, err)
-	require.Empty(t, scope, "the request has no scope when the setting is off")
+	require.Empty(t, scope, "the request names no scope")
 	require.NotEmpty(t, row, "the row of the agent was written")
 
 	stops := &stopping{}

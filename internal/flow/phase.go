@@ -237,10 +237,10 @@ func (e *Engine) judgePhase(ctx context.Context, in PhaseInput, result agent.Res
 }
 
 // agentRequest is the request for the agent of a phase. Its process groups are rows of the attempt holder. data is the data file of the phase.
-// Each request gets its own scope name, which the process row records with the group, when agents.reap_leftovers is on. Otherwise the name and the unit of the row stay empty.
+// Each request gets its own scope name, which the process row records with the group, when agents run in a scope (see Deps.Scoped). Otherwise the name and the unit of the row stay empty.
 func (e *Engine) agentRequest(ctx context.Context, holder *attempt, in PhaseInput, data string, lost *LostRun) AgentRequest {
 	unit := ""
-	if e.scoped {
+	if e.deps.Scoped != nil && e.deps.Scoped() {
 		unit = proc.NewUnit()
 	}
 

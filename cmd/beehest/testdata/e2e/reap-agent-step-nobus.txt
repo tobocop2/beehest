@@ -1,0 +1,64 @@
+# An agent step with agents.reap_leftovers on and no systemd user bus still runs, and so does the command step after it. Both keep the process group kill only,
+# and the log of the engine holds one warning for the two of them. A child of the agent that left the group with setsid lives on, and the script kills it.
+# The script needs no user manager: a host without one is the case under test.
+[!linux] skip 'only Linux has a systemd user scope'
+[!exec:/usr/bin/setsid] skip 'the script needs /usr/bin/setsid'
+isolate
+env PATH=$PATH${:}/usr/bin${:}/bin
+env XDG_RUNTIME_DIR=$WORK/nobus
+env DBUS_SESSION_BUS_ADDRESS=
+env BEEHEST_AGENTS_REAP_LEFTOVERS=true
+fixture reap/readme.txt origin/readme.txt
+fixture reap/Makefile origin/Makefile
+fixture reap/gitignore origin/.gitignore
+exec git init -q -b main origin
+exec git -C origin add readme.txt Makefile .gitignore
+exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m start
+example local/project.star config/projects/local.star
+replace config/projects/local.star '~/work/your-repo' $WORK/origin
+replace config/projects/local.star 'sandbox = "on",' 'sandbox = "off",'
+fixture reap/body.txt body.txt
+fixture reap/child.sh child.sh
+fixture reap/check.sh check.sh
+subst fake/claude
+chmod 755 fake/claude
+
+exec beehestreal item add local fix-leftover --title 'Leftover child' --body-file body.txt
+exec beehestreal run fix-leftover local --workflow flow/step.star
+stdout 'item fix-leftover finished'
+exec sh check.sh agent.pid 4230 nobus
+stdout 'child=alive'
+exec sh check.sh agent.pid 4230 kill
+grep -count=1 'no systemd user scope starts' state/flow.log
+grep 'agent steps and command steps keep the kill of the process group only' state/flow.log
+
+# The doctor names the missing session and its effect as a warning, and prints no failure for it. The rest of its report depends on the machine.
+# The login check of the doctor waits 30 seconds for an answer of the CLI, so the fake CLI ends at once here.
+cp fake/ended fake/claude
+chmod 755 fake/claude
+exec sh -c 'beehestreal doctor || true'
+stdout '^WARN systemd user session: no scope starts$'
+stdout 'A process that leaves the process group of its step with setsid can live on'
+! stdout '^FAIL systemd'
+
+# With the setting off nothing is tested, so there is nothing to warn of.
+env BEEHEST_AGENTS_REAP_LEFTOVERS=false
+exec sh -c 'beehestreal doctor || true'
+! stdout 'systemd user session'
+
+-- flow/step.star --
+def main(item):
+    agent(name = "work", prompt = "work.md", model = "m")
+    command(name = "after", run = ["true"])
+-- flow/work.md --
+Do the work.
+-- fake/ended --
+#!/bin/sh
+exit 1
+-- fake/claude --
+#!/bin/sh
+beehestprompt > /dev/null
+/usr/bin/setsid sh @WORK@/child.sh @WORK@/agent.pid 4230 < /dev/null > /dev/null 2>&1 &
+i=0
+while [ ! -s @WORK@/agent.pid ] && [ $i -lt 50 ]; do /bin/sleep 0.1; i=$((i + 1)); done
+echo '{"type":"result","session_id":"s1","result":"done"}'

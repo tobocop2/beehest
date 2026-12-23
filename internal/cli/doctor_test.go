@@ -66,8 +66,11 @@ func declaresNone(token func(context.Context, string) bool) cli.Doctor {
 		ConfigDirFixes: map[model.Agent]func(string) string{},
 		TokenFixes:     map[model.Agent]func(string) string{},
 		Readiness:      noFindings,
+		UserScope:      scopeStarts,
 	}
 }
+
+func scopeStarts() error { return nil }
 
 func noFindings(context.Context, config.Config) []readiness.Finding { return nil }
 
@@ -97,6 +100,10 @@ func runDoctor(t *testing.T, m machine, doctor cli.Doctor, env map[string]string
 
 	if doctor.Readiness == nil {
 		doctor.Readiness = noFindings
+	}
+
+	if doctor.UserScope == nil {
+		doctor.UserScope = scopeStarts
 	}
 
 	if doctor.Logins == nil {
@@ -151,6 +158,27 @@ func TestDoctor_EveryCheckPassesOnAGoodMachine(t *testing.T) {
 
 	require.Equal(t, 0, code)
 	require.Equal(t, "ok   config readable\nok   temporary folder outside the sources\nok   git on the path\nok   bd on the path\nok   gh on the path\nok   bd version\nok   config_dir of a exists\nok   login of a has plan limits\nok   token of a readable\n", out)
+}
+
+func TestDoctor_NoUserScopeIsAWarningWithItsEffectAndNotAFailure(t *testing.T) {
+	t.Parallel()
+
+	m := newMachine(t)
+	noScope := cli.Doctor{UserScope: func() error { return errors.New("no user bus. Run `loginctl enable-linger`") }}
+
+	code, out := runDoctor(t, m, noScope, m.env())
+
+	require.Equal(t, 0, code, out)
+	require.Contains(t, out, "\nWARN systemd user session: no scope starts\n     Agent steps and command steps still run")
+	require.Contains(t, out, "can live on. A command step with max_new_processes does not start. Cause: no user bus. Run `loginctl enable-linger`\n")
+	require.NotContains(t, out, "FAIL")
+
+	off := m.env()
+	off["BEEHEST_AGENTS_REAP_LEFTOVERS"] = "false"
+	code, out = runDoctor(t, m, noScope, off)
+
+	require.Equal(t, 0, code, out)
+	require.NotContains(t, out, "systemd", "with the setting off no step asks for a scope")
 }
 
 const localProjectFile = "project(source = \"/srv/repo\", base_branch = \"main\", gate = \"make check\", test_report = \"r.xml\")\n"
@@ -368,6 +396,7 @@ func TestDoctor_ADoctorWithoutAReaderIsRefusedByNameAndNoCheckRuns(t *testing.T)
 			ConfigDirFixes: map[model.Agent]func(string) string{},
 			TokenFixes:     map[model.Agent]func(string) string{},
 			Readiness:      noFindings,
+			UserScope:      scopeStarts,
 		}
 	}
 
@@ -381,6 +410,7 @@ func TestDoctor_ADoctorWithoutAReaderIsRefusedByNameAndNoCheckRuns(t *testing.T)
 		"config fixes":  {func(d *cli.Doctor) { d.ConfigDirFixes = nil }, "ConfigDirFixes"},
 		"token fixes":   {func(d *cli.Doctor) { d.TokenFixes = nil }, "TokenFixes"},
 		"readiness":     {func(d *cli.Doctor) { d.Readiness = nil }, "Readiness"},
+		"user scope":    {func(d *cli.Doctor) { d.UserScope = nil }, "UserScope"},
 	}
 
 	for name, tc := range cases {
@@ -404,7 +434,7 @@ func TestDoctor_ADoctorWithoutAReaderIsRefusedByNameAndNoCheckRuns(t *testing.T)
 
 	require.Equal(t, 1, code)
 	require.Empty(t, out)
-	require.Contains(t, errText, "TokenReadable, ToolVersions, Logins, ConfigDirFixes, TokenFixes, Readiness")
+	require.Contains(t, errText, "TokenReadable, ToolVersions, Logins, ConfigDirFixes, TokenFixes, Readiness, UserScope")
 }
 
 func TestDoctor_AToolWithNoVersionCheckAndAnAgentWithNoLoginReaderNeedOnlyTheirPresence(t *testing.T) {

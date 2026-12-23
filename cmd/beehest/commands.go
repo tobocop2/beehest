@@ -103,6 +103,6 @@ func cloneJobOf(forges func(model.Project) (forge.Forge, error)) func(ctx contex
 func wiringOf(cfg config.Config, trees worktrees, box gaterun.Sandbox, table adapters) program.Wiring {
 	return program.Wiring{
 		Trees: treesOf(trees), Repos: trees.repos, Repository: repositoryOf(cfg.Projects), Disk: trees.disk.check, Sandbox: sandboxOf(box), Checkout: box.Checkout, Clone: cloneJobOf(table.forge),
-		JobEnv: agent.LoginEnv(config.ProcessEnv(), agent.Profile{}, ""), Host: table.host, Log: table.runLog.logger,
+		JobEnv: agent.LoginEnv(config.ProcessEnv(), agent.Profile{}, ""), Host: table.host,
 	}
 }
