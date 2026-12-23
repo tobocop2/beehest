@@ -1,10 +1,13 @@
 package flow
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -60,25 +63,25 @@ const unmovedFlow = "load(\"@beehest//review_fix.star\", \"review_fix\")\n\n" +
 	"    return {\"approved\": loop.review != None and loop.review.verdict == \"approve\", \"stopped\": loop.stopped, \"fixes\": len(loop.lanes)}\n"
 
 // unmovedCase is one run of the loop: the first runs of the gate that are red, the findings of the first scoped review, the outputs of each fix with whether it commits, and the answers in order.
-// findingsIn is the scoped review that gives the findings, and 0 is the first one. args are more arguments of review_fix.
+// findingsIn lists the reviews that give the findings, and none is the first one. args replace the rounds of the loop.
 type unmovedCase struct {
 	red        int32
 	quiet      bool
 	findings   string
-	findingsIn int
+	findingsIn []int
 	args       string
 	fixes      []unmovedFix
 	answers    []string
 }
 
-// unmovedFix is what one fix agent does. badReport writes a report that the check of the lane in laneFirst refuses.
+// unmovedFix is what one fix agent does. badReport writes a report that the check of the lane in laneFirst refuses, and breaksRule is a run with a violation.
 type unmovedFix struct {
-	commits, leaves, removes, badReport bool
-	resolved, wontfix                   string
+	commits, leaves, removes, badReport, breaksRule bool
+	resolved, wontfix                               string
 }
 
 // laneFirst puts a check of the report of the lane before the gate, as the remediation example does.
-const laneFirst = `, lane_check_first = True, gate_when_ready = True, lane_check = lambda lane: "WRONG-REPORT" if getattr(lane, "report", "") == "BAD" else ""`
+const laneFirst = `, rounds = 4, lane_check_first = True, gate_when_ready = True, lane_check = lambda lane: "WRONG-REPORT" if getattr(lane, "report", "") == "BAD" else ""`
 
 // unmovedRun is what the run did: its value, the prompts of the fixes, the count of the reviews and of the gates, the questions that a person read, and the step names.
 type unmovedRun struct {
@@ -119,7 +122,7 @@ func newUnmovedRig(t *testing.T, c unmovedCase) unmovedRig {
 	run := &unmovedRun{writer: writer}
 	rig.h.agents.result = unmovedAgents(t, rig, c, run)
 
-	file := writeFlow(t, strings.Replace(unmovedFlow, ", rounds = 3", ", rounds = 3"+c.args, 1))
+	file := writeFlow(t, strings.Replace(unmovedFlow, ", rounds = 3", cmp.Or(c.args, ", rounds = 3"), 1))
 	require.NoError(t, os.MkdirAll(filepath.Join(filepath.Dir(file), "prompts"), 0o750))
 
 	for name, body := range map[string]string{"impl": "IMPL\n", "review": "REVIEW\nWrite to {{ .output_file }}\nsince {{ .since }}\n", "fix": "FIX\n{{ .findings }}\n"} {
@@ -139,6 +142,8 @@ func unmovedAgents(t *testing.T, rig *agentRig, c unmovedCase, run *unmovedRun) 
 		mu.Lock()
 		defer mu.Unlock()
 
+		result := exited
+
 		switch {
 		case strings.HasPrefix(request.Prompt, "FIX"):
 			fix := c.fixes[min(len(run.prompts), len(c.fixes)-1)]
@@ -153,10 +158,15 @@ func unmovedAgents(t *testing.T, rig *agentRig, c unmovedCase, run *unmovedRun) 
 			}
 
 			if fix.removes {
-				assert.NoError(t, os.Remove(filepath.Join(rig.dir, strayFile)))
+				tidyStray(t, rig.dir)
 			}
 
-			report := "REPORT-OF-THE-AGENT"
+			if fix.breaksRule {
+				result.Violations = []string{"A-BROKEN-RULE"}
+			}
+
+			// The number tells the question about one fix from the question about the next one.
+			report := fmt.Sprintf("REPORT-OF-THE-AGENT %d", len(run.prompts))
 			if fix.badReport {
 				report = "BAD"
 			}
@@ -164,10 +174,10 @@ func unmovedAgents(t *testing.T, rig *agentRig, c unmovedCase, run *unmovedRun) 
 			rig.putOutputs(request.OutputFile, map[string]string{"report": report, "resolved": orEmptyList(fix.resolved), "wontfix": orEmptyList(fix.wontfix)})
 		case strings.HasPrefix(request.Prompt, "REVIEW"):
 			run.reviews = append(run.reviews, request.Prompt)
-			rig.putOutputs(outputPath(request.Prompt), oneReview(len(run.reviews) == max(c.findingsIn, 1), c.findings))
+			rig.putOutputs(outputPath(request.Prompt), oneReview(slices.Contains(c.findingsIn, len(run.reviews)) || c.findingsIn == nil && len(run.reviews) == 1, c.findings))
 		}
 
-		return exited
+		return result
 	}
 }
 
@@ -294,6 +304,46 @@ func TestUnmovedFix_AGateThatIsRedAgainAsksAgain(t *testing.T) {
 	assert.EqualValues(t, 2, run.gates)
 }
 
+func TestUnmovedFix_TheOpenFindingsStayWithARedGateAndAWrongReport(t *testing.T) {
+	t.Parallel()
+
+	run := runUnmoved(t, unmovedCase{
+		red: 2, args: laneFirst, findings: oneFinding, findingsIn: []int{1, 2, 3}, answers: []string{gateAgain, stopTheRun},
+		fixes: []unmovedFix{{commits: true}, {commits: true}, {badReport: true}, {}, {commits: true}},
+	})
+
+	require.NoError(t, run.err)
+	assert.Len(t, run.questions, 1)
+	require.Len(t, run.prompts, 5)
+
+	for i, cause := range map[int]string{2: "THE-CAUSE", 3: "WRONG-REPORT", 4: "THE-CAUSE"} {
+		assert.Contains(t, run.prompts[i], cause)
+		assert.Contains(t, run.prompts[i], "a fault", "the finding that the last scoped review left open, in fix %d", i+1)
+	}
+}
+
+func TestUnmovedFix_AFixThatBrokeARuleGoesToTheNextReviewWithNoQuestion(t *testing.T) {
+	t.Parallel()
+
+	run := runUnmoved(t, unmovedCase{findings: oneFinding, fixes: []unmovedFix{{breaksRule: true}, {commits: true}}, answers: []string{stopTheRun}})
+
+	require.NoError(t, run.err)
+	assert.Empty(t, run.questions)
+	assert.True(t, run.value.Approved)
+	require.Len(t, run.prompts, 2)
+	assert.Contains(t, run.prompts[1], "A-BROKEN-RULE")
+}
+
+func TestUnmovedFix_ABrokenRuleStaysOpenAfterTheAnswerOfTheOwner(t *testing.T) {
+	t.Parallel()
+
+	run := runUnmoved(t, unmovedCase{red: 1, fixes: []unmovedFix{{breaksRule: true}, {commits: true}}, answers: []string{tellAgent, "THE-ANSWER"}})
+
+	require.NoError(t, run.err)
+	require.Len(t, run.prompts, 3)
+	assert.Contains(t, run.prompts[2], "A-BROKEN-RULE", "the review approves the next fix, and the rule that the fix before it broke still sends it back")
+}
+
 func TestUnmovedFix_AFixAfterALeftFileStillGetsTheReportOfTheRedGate(t *testing.T) {
 	t.Parallel()
 
@@ -315,7 +365,7 @@ func TestUnmovedFix_TheQuestionSaysThatTheGateFailedOnlyForAGateThatFailedAtThis
 	require.Len(t, quiet.questions, 1)
 	assert.Contains(t, quiet.questions[0], "The gate failed at this commit and named no failed step.")
 
-	moved := runUnmoved(t, unmovedCase{red: 1, findings: oneFinding, findingsIn: 2, fixes: []unmovedFix{{commits: true}, {}}, answers: []string{stopTheRun}})
+	moved := runUnmoved(t, unmovedCase{red: 1, findings: oneFinding, findingsIn: []int{2}, fixes: []unmovedFix{{commits: true}, {}}, answers: []string{stopTheRun}})
 	require.NoError(t, moved.err)
 	require.Len(t, moved.questions, 1)
 	assert.NotContains(t, moved.questions[0], "The gate failed", "the red gate read the commit before the fix")

@@ -553,7 +553,7 @@ def _red_at(check, head):
 def _unanswered(loop, pending, fix, reviewed):
     """True when a review sent the findings, and the fix left them open with no word: it claims no id as resolved and declares none wontfix.
     A claim goes to the next review, which judges it. So do a fix that broke a rule and a commit after reviewed, the head of the last review. A head that only the check of the lane sent back needs no commit."""
-    if pending.judged or fix.head_sha != reviewed or fix.violations != "" or (pending.review == None and pending.open == ""):
+    if fix.head_sha != reviewed or fix.violations != "" or (pending.review == None and pending.open == ""):
         return False
 
     claims = _ledger_list(fix.resolved, "resolved") + _ledger_list(fix.wontfix, "wontfix")
