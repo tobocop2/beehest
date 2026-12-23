@@ -1045,6 +1045,14 @@ func TestAgentStep_EditsFalseGoesToTheAgentRequestAndTheDefaultAllowsEdits(t *te
 
 	require.NoError(t, err)
 	assert.False(t, rig.h.agents.seen()[0].NoEdits)
+
+	rig = newAgentRig(t)
+	rig.reply("", exited)
+
+	_, err = rig.run(t, bodyFlow(`agent("prompts/a.md", "m", "", {}, [], "", "", ["**"], 1, False, name = "a")`+"\n"), "x")
+
+	require.NoError(t, err)
+	assert.True(t, rig.h.agents.seen()[0].NoEdits, "edits is the tenth argument of a call without names")
 }
 
 func TestAgentStep_OnlySubagentsTrueLetsTheAgentStartSubagents(t *testing.T) {

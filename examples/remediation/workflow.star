@@ -56,6 +56,9 @@ DOMAIN_OPTIONS = ["Build it so that it serves any domain", "Build it for this do
 # The outputs of a lane that hold the title and the text of the draft pull request.
 DRAFT_OUTPUTS = ["pr_title", "pr_text"]
 
+# The output that holds the question of a lane for the owner. A lane that asks stops there, so it may leave out every other output.
+HOLD_OUTPUT = "hold"
+
 # What a public text says about a draft whose last edit failed. It holds no words of the cause.
 DRAFT_EDIT_FAILED = "The last edit of the title and the text of the pull request failed, so they can be words that no lane of this run wrote."
 
@@ -2647,6 +2650,7 @@ def answered_implement(round_settings, lane_box, scope, implement, held, number,
         resume = implement.session,
         label = "implement",
         outputs = outputs,
+        sole_output = HOLD_OUTPUT,
         idle_timeout = _idle(round_settings),
         sandbox = lane_box,
         inputs = {"note": held.note, "answer": held.answer, "by": held.by, "draft_text": draft_text},
@@ -2775,6 +2779,7 @@ def _lane(item, project, round_settings):
         runner = _runner(round_settings, "implement"),
         label = "implement",
         outputs = outputs,
+        sole_output = HOLD_OUTPUT,
         idle_timeout = _idle(round_settings),
         sandbox = lane_box,
         inputs = {"item": item, "plan": plan.text, "facts": project, "base": base, "acceptance": round_settings["acceptance"], "base_result": round_settings["base_result"], "draft_text": draft_text},
@@ -2967,11 +2972,11 @@ def _reviewed(item, project, round_settings, work):
         held = hold_item(name = "hold-fix-%d" % number, id = item.id, raw = note, forbid_text = public_rules(project), shown = for_owner(foreign, "", foreign_notes(item, project, draft.number).hold), people = work.people)
         answered(lane_data, held)
         name = "fix-answer-%d" % number
-        return read_messages(agent(name = name, prompt = "prompts/answer.md", resume = fix.session, inputs = {"note": held.note, "answer": held.answer, "by": held.by, "draft_text": words != None}, **resume), name)
+        return read_messages(agent(name = name, prompt = "prompts/answer.md", resume = fix.session, sole_output = HOLD_OUTPUT, inputs = {"note": held.note, "answer": held.answer, "by": held.by, "draft_text": words != None}, **resume), name)
 
     # Each fix hands off through the same `left` as the implement step.
     def fix_handed_off(**call):
-        return read_messages(handoff_agent(item = item, left = left, limit = HANDOFF_STEP_LIMIT, max_context_percent = share, **call), call["name"])
+        return read_messages(handoff_agent(item = item, left = left, limit = HANDOFF_STEP_LIMIT, max_context_percent = share, sole_output = HOLD_OUTPUT, **call), call["name"])
 
     loop = review_fix(item, starting, "prompts/review.md", "prompts/fix.md", base = base, follow_ups = "forbid", design_prompt = "prompts/design.md", guard = guard, allow = scope.get("allow_paths"), rounds = rounds, review_outputs = ["regressions"], fix_outputs = ["report", "uncaused", "hold"] + (DRAFT_OUTPUTS if words != None else []), lane_check = report_of, lane_check_first = patched("report-before-gate"), gate_when_ready = patched("gate-when-ready"), lane_asks = lane_hold, lane_answers = lane_answered, fix_agent = fix_handed_off, facts = project, data = lane_data, review_check = rise_after_review, checks = checks, steps = {name: round_settings["steps"][name] for name in LOOP_STEPS}, design_after = round_settings["design_after"], void_reruns = round_settings["void_reruns"], void_asks = round_settings["void_asks"], escalate_after = round_settings["escalate_after"], idle_timeout = _idle(round_settings), push_branch = item.id)
 

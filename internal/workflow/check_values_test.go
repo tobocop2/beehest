@@ -68,6 +68,9 @@ func TestCheck_RefusesTheLiteralValuesThatTheRunRefuses(t *testing.T) {
 		{"paths_outside allow empty", `paths_outside(allow = [], paths = [])`, "paths_outside: allow is an empty list"},
 		{"paths_outside allow none", `paths_outside(allow = None, paths = [])`, "paths_outside: allow is None, which names no scope. To check no scope, leave out the call of paths_outside"},
 		{"outputs element", `agent("p", "m", outputs = [1])`, "agent: outputs must hold strings only"},
+		{"sole_output not declared", `agent("p", "m", outputs = ["a"], sole_output = "b")`, `agent: sole_output names "b", which is not in outputs`},
+		{"sole_output of no outputs", `agent("p", "m", sole_output = "b")`, `agent: sole_output names "b", which is not in outputs`},
+		{"sole_output of typed outputs", `agent("p", "m", outputs = {"b": {"type": "string"}}, sole_output = "b")`, "agent: sole_output needs outputs as a list of names"},
 		{"inputs key", `agent("p", "m", inputs = {1: "a"})`, "agent: a value cannot go into a prompt or a request"},
 		{"data list", `agent("p", "m", data = ["a"])`, "data must be a dict, not a list"},
 		{"data key", `agent("p", "m", data = {1: "a"})`, "agent: a value cannot go into a prompt or a request"},
@@ -138,6 +141,11 @@ func TestCheck_AcceptsTheLiteralValuesThatTheRunAccepts(t *testing.T) {
 	got := checkText(t, "D = \"5s\"\nwho = [\"a\"]\n\ndef main(item):\n"+
 		"    agent(\"p\", \"m\", output_tries = 3, timeout = \"90s\", idle_timeout = \"10m\", allow_paths = [\"a/**\", \"./b\"], outputs = [\"o\"], inputs = {\"k\": [1, 2.5, None]})\n"+
 		"    agent(\"p\", \"m\", output_tries = 1, timeout = D, allow_paths = [D])\n"+
+		"    agent(\"p\", \"m\", \"claude\", {}, [\"a\"], \"\", \"\", [\"a/**\"], 1, True, \"label\")\n"+
+		"    agent(\"p\", \"m\", outputs = [\"a\", \"b\"], sole_output = \"b\")\n"+
+		"    agent(\"p\", \"m\", outputs = [\"a\"], sole_output = \"\")\n"+
+		"    agent(\"p\", \"m\", outputs = [D], sole_output = \"b\")\n"+
+		"    agent(\"p\", \"m\", outputs = [\"a\"], sole_output = D)\n"+
 		"    agent(\"p\", \"m\", max_budget_usd = 2.5)\n"+
 		"    agent(\"p\", \"m\", max_budget_usd = 0)\n"+
 		"    agent(\"p\", \"m\", timeout_as_stop = True)\n"+

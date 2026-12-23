@@ -39,6 +39,7 @@ shell (`cat` or `jq`). If the data file is missing or cannot be read, stop and r
 the CLOSING comment (`closing_comment`) rather than the commits. A closed pull request is not a record of work that landed.
 A pull request with `foreign` true comes from another account: its title and its branch are withheld, and so is any closing comment that another account wrote. An empty text then means withheld, not absent.
 **Re-derive every cited site at the tip you branch from.** Line numbers move.
+**In a Go project, read the source of a dependency in the module cache.** `go list -m -f '{{ "{{.Dir}}" }}' <module>` prints its folder. In a Claude step, your file tools and your shell can read it. Do not write there.
 **Build-versus-buy search.** Before you write a new mechanism, search the project, its dependencies and the standard
 library for one that already does the job. Name what you found, or write that you found none.
 **Build-versus-buy rows.** For each component the plan adds, write one row: the component, the existing feature that already does
