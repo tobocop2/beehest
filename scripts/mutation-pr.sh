@@ -41,7 +41,7 @@
 # A diff whose changed non-test lines hold no operator that gremlins mutates prints "no candidate: <reason>" and
 # exits 0, with no counts line. The script reads that from a report whose mutants are all skipped, and only after it
 # proves that the report matches the diff: each file of the report exists, and the mutants that the report does not
-# skip are exactly the mutants on the changed lines of the diff, built the way gremlins builds them. An empty report,
+# skip are exactly the mutants on the changed lines of the diff that gremlins runs. An empty report,
 # or one that does not match, fails.
 set -eu
 
@@ -155,6 +155,58 @@ start_gremlins() {
 	cd "$folder" && "$limiter" -k 30 "$left" gremlins unleash --diff "$base" --output "$out" "$path" </dev/null
 }
 
+# One "path line" for each line that gremlins reads as changed for the start on a folder. gremlins v0.8.0 runs
+# "git diff --relative --merge-base BASE" in that folder, so this runs the same diff there, and a git setting of the repository,
+# such as diff.renames or diff.context, acts on both alike. In that diff, a file that moved into the folder is a new file.
+# gremlins takes each added line by itself, so a line between two edits is not changed, and it takes every line of a file that
+# git does not track: that file gives "path *". Each hunk header gives the number of old and new lines that follow it, so the
+# loop reads those lines as the hunk and never as a header. A "\ No newline" line is not counted in a header. The fixed
+# prefixes keep the "+++ b/" line when diff.noprefix or diff.mnemonicPrefix is set.
+changed_lines() {
+	prefix=
+	[ "$1" = . ] || prefix=$1/
+	# core.quotePath=false keeps a name with non-ASCII characters as it is, as gremlins reads it.
+	diff=$(git -C "$1" -c core.quotePath=false diff --relative --merge-base "$base" --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/) || return 1
+	untracked=$(git -C "$1" -c core.quotePath=false ls-files --others --exclude-standard) || return 1
+	# git ends the "+++ " line of a name that holds a space with a tab.
+	tab=$(printf '\t')
+	printf '%s\n' "$diff" | {
+		file=
+		oldleft=0
+		newleft=0
+		number=0
+		while IFS= read -r line; do
+			case $line in ('\'*) continue ;; esac
+			if [ "$oldleft" -gt 0 ] || [ "$newleft" -gt 0 ]; then
+				case $line in
+				('+'*)
+					[ -z "$file" ] || printf '%s %s\n' "$prefix$file" "$number"
+					newleft=$((newleft - 1)) number=$((number + 1))
+					;;
+				('-'*) oldleft=$((oldleft - 1)) ;;
+				(*) oldleft=$((oldleft - 1)) newleft=$((newleft - 1)) number=$((number + 1)) ;;
+				esac
+				continue
+			fi
+			case $line in
+			('+++ b/'*) file=${line#'+++ b/'} file=${file%"$tab"} ;;
+			('+++ '*) file= ;;
+			('@@ '*)
+				old=${line#'@@ -'}
+				old=${old%% *}
+				new=${line#'@@ -'*' +'}
+				new=${new%% *}
+				case $old in (*,*) oldleft=${old#*,} ;; (*) oldleft=1 ;; esac
+				case $new in (*,*) newleft=${new#*,} number=${new%,*} ;; (*) newleft=1 number=$new ;; esac
+				;;
+			esac
+		done
+	}
+	printf '%s\n' "$untracked" | while IFS= read -r name; do
+		[ -z "$name" ] || printf '%s *\n' "$prefix$name"
+	done
+}
+
 # One start for each folder. The deadline of the run starts at the first start. The report of a start names files relative
 # to its folder, so each report gets the folder as a prefix, and the reports merge into one. A start with no report found
 # no mutant in its folder.
@@ -171,6 +223,7 @@ while IFS= read -r folder; do
 		echo "mutation-pr: the run exceeded MUTATION_TIMEOUT=${limit}s before the start on $folder"
 		exit 1
 	fi
+	changed_lines "$folder" >>"$exitdir/changed" || { echo "mutation-pr: git diff against $base failed"; exit 1; }
 	code=0
 	(start_gremlins "$folder" "$left" "$exitdir/report") || code=$?
 	if [ "$code" -eq 124 ] || [ "$code" -eq 137 ]; then
@@ -221,55 +274,11 @@ if [ -n "$unknown" ]; then
 	exit 1
 fi
 
-# The changed lines of each file, one "path start count" line for each hunk, built the way gremlins builds them
-# from its own diff ("git diff --merge-base BASE", with context lines). For each hunk, the range starts at the
-# first line after the leading context lines, and it holds one line for each added line. Each header gives the
-# number of old and new lines that follow it, so the loop reads those lines as the hunk and never as a header.
-# A "\ No newline" line is not counted in a header. Like the diff of gremlins, this diff finds renames and covers
-# every file. The fixed prefixes keep the "+++ b/" line when diff.noprefix or diff.mnemonicPrefix is set.
-diff=$(git diff --merge-base "$base" --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/) || { echo "mutation-pr: git diff against $base failed"; exit 1; }
-ranges=$(printf '%s\n' "$diff" | {
-	file=
-	oldleft=0
-	newleft=0
-	while IFS= read -r line; do
-		# Each case pattern starts with "(": a command substitution ends at a bare ")" in the sh of macOS.
-		case $line in ('\'*) continue ;; esac
-		if [ "$oldleft" -gt 0 ] || [ "$newleft" -gt 0 ]; then
-			case $line in
-			('+'*) newleft=$((newleft - 1)) added=$((added + 1)) seen=1 ;;
-			('-'*) oldleft=$((oldleft - 1)) seen=1 ;;
-			(*)
-				oldleft=$((oldleft - 1)) newleft=$((newleft - 1))
-				[ "$seen" -eq 1 ] || lead=$((lead + 1))
-				;;
-			esac
-			if [ "$oldleft" -le 0 ] && [ "$newleft" -le 0 ] && [ -n "$file" ] && [ "$added" -gt 0 ]; then
-				printf '%s %s %s\n' "$file" $((start + lead)) "$added"
-			fi
-			continue
-		fi
-		case $line in
-		('+++ b/'*) file=${line#'+++ b/'} ;;
-		('+++ '*) file= ;;
-		('@@ '*)
-			old=${line#'@@ -'}
-			old=${old%% *}
-			new=${line#'@@ -'*' +'}
-			new=${new%% *}
-			case $old in (*,*) oldleft=${old#*,} ;; (*) oldleft=1 ;; esac
-			case $new in (*,*) newleft=${new#*,} start=${new%,*} ;; (*) newleft=1 start=$new ;; esac
-			lead=0 added=0 seen=0
-			;;
-		esac
-	done
-})
-
 # gremlins skips each mutant that is not on a changed line of its own diff. A skipped mutant on a changed line
 # of this diff, or a mutant off those lines that gremlins did not skip, means that the report does not match the diff.
-mismatch=$(jq -r --arg ranges "$ranges" '
-	($ranges | split("\n") | map(select(. != "") | split(" ") | {file: .[0], start: (.[1] | tonumber), count: (.[2] | tonumber)})) as $hunks
-	| [.files[]? | .file_name as $file | .mutations[]? | (.line as $line | any($hunks[]; .file == $file and $line >= .start and $line < .start + .count)) as $changed
+mismatch=$(jq -r --rawfile changed "$exitdir/changed" '
+	($changed | split("\n") | map(select(. != "") | {(.): true}) | add // {}) as $lines
+	| [.files[]? | .file_name as $file | .mutations[]? | ($lines["\($file) \(.line)"] == true or $lines["\($file) *"] == true) as $changed
 		| select(($changed and .status == "SKIPPED") or ((($changed) | not) and .status != "SKIPPED")) | "\($file):\(.line)"]
 	| unique | join(" ")' "$report") || { echo "mutation-pr: the gremlins report is not readable"; exit 1; }
 if [ -n "$mismatch" ]; then
