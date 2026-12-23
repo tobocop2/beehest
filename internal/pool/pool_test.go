@@ -513,3 +513,27 @@ func TestSelect_PrefersARunnerThatIsNotBusy(t *testing.T) {
 		t.Fatalf("Select = %v, %v", got, err)
 	}
 }
+
+func TestFirstFree_TakesTheFirstRunnerOfTheAgentThatIsNotBusyElseItsFirst(t *testing.T) {
+	t.Parallel()
+
+	list := append([]model.Runner{{Name: "o", Agent: "opencode"}}, runners("a", "b")...)
+
+	for _, test := range []struct {
+		busy []string
+		want string
+	}{{nil, "a"}, {[]string{"a"}, "b"}, {[]string{"a", "b"}, "a"}} {
+		got, found := pool.FirstFree(list, "claude", test.busy...)
+		if !found || got.Name != test.want {
+			t.Fatalf("busy %v: %v, %v", test.busy, got, found)
+		}
+	}
+}
+
+func TestFirstFree_HasNoRunnerForAnAgentTheConfigLacks(t *testing.T) {
+	t.Parallel()
+
+	if got, found := pool.FirstFree(runners("a"), "codex"); found {
+		t.Fatalf("got %v", got)
+	}
+}

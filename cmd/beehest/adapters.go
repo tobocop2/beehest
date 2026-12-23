@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -181,8 +182,26 @@ func (c claimStore) Close() error {
 // skyTimeout is the longest one sky call may run. A launch creates a machine, which takes minutes.
 const skyTimeout = 30 * time.Minute
 
-// stepAgent is the agent kind of every agent step. A step names no agent yet, so the pool pick takes runners of this kind only.
-const stepAgent = claude.Name
+// exampleRunner is the line that the pick shows for a config with no runner.
+const exampleRunner = `runner(name = "claude", agent = "claude", config_dir = "~/.claude")`
+
+var errEmptyRunners = errors.New("runners.star has no runner. Add one, for example " + exampleRunner)
+
+// defaultAgent returns the agent of a step that names no runner, and whether it reports usage: the agent of the first runner whose agent reports
+// usage, else of the first runner. It returns "" for no runner.
+func defaultAgent(runners []model.Runner, agents map[model.Agent]agentAdapter) (model.Agent, bool) {
+	for _, runner := range runners {
+		if agents[runner.Agent].reportsUsage {
+			return runner.Agent, true
+		}
+	}
+
+	if len(runners) == 0 {
+		return "", false
+	}
+
+	return runners[0].Agent, false
+}
 
 // agentEntries returns the agent entries. env is the environment of the caller, which the usage read of an agent passes to its CLI.
 // The codex, gemini and opencode entries have no doctor fix text.
