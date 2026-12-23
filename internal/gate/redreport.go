@@ -2,6 +2,7 @@ package gate
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -20,21 +21,64 @@ func stepOutputOf(output string, limit int, cut bool) string {
 	return output
 }
 
+// part is one output of a report under its heading.
+type part struct {
+	heading, output string
+}
+
 // failedOutputs is the output of each step that is not a pass, under the name of the step and its exit code, so the report of a failed gate says what each step printed
 // wherever its lines stand in the log. A step with no exit code did not run and has no output.
-func failedOutputs(steps []Step) string {
-	var report strings.Builder
+func failedOutputs(steps []Step) []part {
+	var parts []part
 
 	for _, step := range steps {
 		if step.Status != StatusPass && step.RC != NoCode {
-			fmt.Fprintf(&report, "\n== %s (exit code %d) ==\n%s\n", step.Name, step.RC, step.Output)
+			parts = append(parts, part{heading: fmt.Sprintf("\n== %s (exit code %d) ==\n", step.Name, step.RC), output: step.Output})
 		}
+	}
+
+	return parts
+}
+
+// joined writes the parts within room bytes. The outputs share the room: an output that is shorter than its share leaves the rest to the longer ones.
+func joined(parts []part, room int) string {
+	sizes := make([]int, 0, len(parts))
+
+	for _, p := range parts {
+		room -= len(p.heading) + len(cutNote) + len("\n")
+		sizes = append(sizes, len(strings.TrimPrefix(p.output, cutNote)))
+	}
+
+	limit := shareOf(sizes, max(room, 0))
+
+	var report strings.Builder
+
+	for _, p := range parts {
+		output, cut := strings.CutPrefix(p.output, cutNote)
+		report.WriteString(p.heading + stepOutputOf(output, limit, cut) + "\n")
 	}
 
 	return report.String()
 }
 
+// shareOf is the limit of each output that puts outputs of these sizes in the room. Every output fits when the limit is room.
+func shareOf(sizes []int, room int) int {
+	slices.Sort(sizes)
+
+	for i, size := range sizes {
+		share := room / (len(sizes) - i)
+		if size > share {
+			return share
+		}
+
+		room -= size
+	}
+
+	return reportLimit
+}
+
 // localReport is the report of a local gate that ran every step. A red list gives the outputs of its failed steps. A gate string gives the end of its output, and so does a list that passed.
+// The outputs of a red list are whole here: only the failed steps share the limit of the report, and not every step of the list as in Step.Output.
 func localReport(ran specRun) string {
 	if allPass(ran.steps) {
 		return tail(ran.output)
@@ -44,17 +88,50 @@ func localReport(ran specRun) string {
 		return endOf(ran.output)
 	}
 
-	return strings.TrimPrefix(failedOutputs(ran.steps), "\n")
-}
-
-// jobReport is what the log of a failed job says about its steps: the output of each failed step, and the steps that ran past their timeout.
-// A log that names no such step, such as one with no marker line, gives the end of the log.
-func jobReport(log string, project model.Project, steps []Step) string {
-	if report := failedOutputs(steps) + timedOutReport(log, project); report != "" {
-		return report
+	steps := slices.Clone(ran.steps)
+	for i := range steps {
+		steps[i].Output = ran.outputs[i]
 	}
 
-	return "\n" + endOf(log)
+	return strings.TrimPrefix(joined(failedOutputs(steps), reportLimit), "\n")
+}
+
+// headRoom is the part of reportLimit for the sentence about the failed job, which comes before jobReport.
+const headRoom = 512
+
+// jobReport is what the log of a failed job says about its steps: the output of each failed step, the steps that ran past their timeout, and the names of the steps with no result.
+// A log that names no failed step and no such timeout, such as one with no marker line, gives the end of the log. So does a failed step with no output:
+// a step that prints a marker line itself loses its output, and the log still holds it.
+func jobReport(log string, project model.Project, steps []Step) string {
+	parts, timedOut := failedOutputs(steps), timedOutReport(log, project)
+	if len(parts) == 0 && timedOut == "" {
+		return "\n" + endOf(log)
+	}
+
+	if slices.ContainsFunc(steps, func(s Step) bool { return s.Status == StatusFail && s.Output == "" }) {
+		parts = append(parts, part{heading: "\n== the end of the log ==\n", output: log})
+	}
+
+	notes := timedOut + noResult(steps)
+
+	return joined(parts, reportLimit-headRoom-len(notes)) + notes
+}
+
+// noResult names the steps that gave no result, so a report about a failed step does not hide them.
+func noResult(steps []Step) string {
+	var names []string
+
+	for _, step := range steps {
+		if step.Status == StatusUnknown && step.RC == NoCode {
+			names = append(names, step.Name)
+		}
+	}
+
+	if len(names) == 0 {
+		return ""
+	}
+
+	return "\nThese steps gave no result: " + strings.Join(names, ", ") + ".\n"
 }
 
 // endOf returns the last bytes of the output within reportLimit. A shell that beehest runs keeps no more than reportLimit bytes, less a cut character at the start,

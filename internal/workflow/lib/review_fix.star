@@ -443,6 +443,7 @@ def _candidate_gate(loop, head):
     if loop.lane_check_first and last != None and last.passed and last.head == head and _folder_is_clean():
         return last
 
+    loop.last["again"] = ""
     loop.last["gate"] = _check_gate(loop)
     return loop.last["gate"]
 
@@ -465,7 +466,9 @@ def _check_candidate(loop, inner, outer):
     if loop.lane_check != None and loop.lane_check_first:
         findings = loop.lane_check(inner.lane)
         if findings != "":
-            return _sent_back(_with_violations(findings, inner.open), gate = loop.last["gate"], judged = judged)
+            # The gate that the owner asked for is still due, and it keeps the findings that were open before it.
+            due = loop.last["again"] == inner.lane.head_sha
+            return _sent_back(_with_violations(findings, inner.open), gate = loop.last["gate"], judged = judged, open = inner.open if due else "")
 
     check = _candidate_gate(loop, inner.lane.head_sha)
 
@@ -557,12 +560,18 @@ def _unanswered(loop, pending, fix, reviewed):
     return claims == [] and any([entry["state"] == "open" for entry in loop.book["entries"]])
 
 def _ask_about(loop, pending, fix, reviewed):
-    """Holds the item when the fix made no commit and the next check would judge the same commit for the same reason. Returns the answer of hold_unmoved with again, the choice of the owner, or None when there is no question."""
+    """Holds the item when the fix made no commit and the next check would judge the same commit for the same reason. Returns the answer of hold_unmoved with again, the choice of the owner, or None when there is no question.
+    The answer GATE_AGAIN holds until that gate runs: a head that the check of the lane sent back before it gets no second question."""
     again = GATE_AGAIN if _red_at(pending.gate, fix.head_sha) else REVIEW_AGAIN
     if _uncommitted(fix) != "" or (again == REVIEW_AGAIN and not _unanswered(loop, pending, fix, reviewed)):
         return None
 
+    if again == GATE_AGAIN and loop.last["again"] == fix.head_sha:
+        return struct(stop = False, text = "", again = again)
+
     asked = hold_unmoved("unmoved-fix-%d" % loop.calls["unmoved"], loop.item.id, fix, pending.gate, again)
+    if again == GATE_AGAIN and asked.text == "" and not asked.stop:
+        loop.last["again"] = fix.head_sha
     return struct(stop = asked.stop, text = asked.text, again = again if asked.text == "" else "")
 
 def _scoped_fix(loop, pending, fixes, decided, outer, inner, lane, reviewed):
@@ -696,7 +705,9 @@ def _fix_until_candidate(loop, pending, fixes, decided, outer, lane, before):
             return struct(end = None, lane = lane, open = pending.open, breach = "", before = before if before != lane.head_sha else "")
 
         if _uncommitted(lane) != "":
-            pending = _sent_back(_left_files(lane), gate = pending.gate, review = pending.review, open = pending.open)
+            # The report of a gate that failed at this head stays behind the paths: no gate runs again before the owner asks for it.
+            findings = _with_violations(pending.gate.report, _left_files(lane)) if _red_at(pending.gate, lane.head_sha) else _left_files(lane)
+            pending = _sent_back(findings, gate = pending.gate, review = pending.review, open = pending.open)
             continue
 
         if pending.judged and lane.head_sha == before and lane.violations == "":
@@ -812,7 +823,7 @@ def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, f
         checks = checks,
         push_branch = push_branch,
         host = {"losses": 0, "lost": False},
-        last = {"gate": None},
+        last = {"gate": None, "again": ""},
         calls = {"fix": 0, "review": 0, "answer": 0, "unmoved": 0},
         book = {"entries": [], "count": 0},
         review_cap = rounds * (MAX_INNER + 1),

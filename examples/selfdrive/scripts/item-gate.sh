@@ -50,10 +50,12 @@ runs=0
 skipped=0
 
 # step <name> <command>...: run the command, keep a copy of its output, and record its result. A pipe has the exit code of tee, so the code goes through a file.
+# The file starts as a failure: a shell that is killed before it writes the code leaves no code of an earlier step.
 step() {
 	name=$1
 	shift
 	echo "== $name: $*"
+	echo 1 >"$REPORTS/step.rc"
 	{
 		rc=0
 		"$@" 2>&1 || rc=$?
@@ -70,14 +72,14 @@ refuse() {
 	failed="$failed $1"
 }
 
-# print_failed <name>...: print the end of the output of each failed step, and say when the start is cut.
+# print_failed <name>...: print the end of the output of each failed step, and say when the start is cut. The awk program removes the rest of a character that the cut went through.
 print_failed() {
 	room=$((FAILED_BYTES / $#))
 	for name in "$@"; do
 		log=$REPORTS/step-$name.log
 		echo "== failed: $name =="
 		[ "$(wc -c <"$log")" -le "$room" ] || echo "The start of this output is cut. The last $room bytes are:"
-		tail -c "$room" "$log"
+		tail -c "$room" "$log" | awk 'NR == 1 { sub(/^[\200-\277]+/, "") } { print }'
 		echo
 	done
 }

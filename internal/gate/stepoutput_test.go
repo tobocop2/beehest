@@ -277,7 +277,8 @@ func TestJobReport_ALogWithNoMarkerLineGivesTheEndOfTheLogAndAMarkerWithNoOutput
 
 	for name, c := range map[string]struct{ log, want string }{
 		"no marker line":        {log: "fatal: the disk is full\n", want: "\nfatal: the disk is full\n"},
-		"a step with no output": {log: outputsMarker + "\n\n\n" + stepMarker + " one rc=7\n", want: "\n== one (exit code 7) ==\n\n"},
+		"a step with no output": {log: outputsMarker + "\n\n\n" + stepMarker + " one rc=7\n", want: "\n== one (exit code 7) ==\n\n\n== the end of the log ==\n" + outputsMarker + "\n\n\n" + stepMarker + " one rc=7\n\n\nThese steps gave no result: two.\n"},
+		"a failed step beside a step that is marked twice": {log: "THE-CAUSE\n" + stepMarker + " one rc=7\n" + stepMarker + " two rc=0\n" + stepMarker + " two rc=1\n", want: "\n== one (exit code 7) ==\nTHE-CAUSE\n\nThese steps gave no result: two.\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -285,6 +286,28 @@ func TestJobReport_ALogWithNoMarkerLineGivesTheEndOfTheLogAndAMarkerWithNoOutput
 			require.Equal(t, c.want, jobReport(c.log, project, stepMarkerResults(c.log, project)))
 		})
 	}
+}
+
+func TestJobReport_NinetySixFailedStepsWithLongNamesStayWithinTheLimitOfAReport(t *testing.T) {
+	t.Parallel()
+
+	project := model.Project{Name: "demo"}
+
+	var log strings.Builder
+
+	log.WriteString(outputsMarker + "\n")
+
+	for i := range 96 {
+		name := fmt.Sprintf("%064d", i)
+		project.GateSteps = append(project.GateSteps, model.GateSpec{Name: name, Command: "false"})
+		log.WriteString("\n" + strings.Repeat("x", OutputLimit(96)) + "\n" + stepMarker + " " + name + " rc=1 cut\n")
+	}
+
+	steps := stepMarkerResults(log.String(), project)
+	report := jobReport(log.String(), project, steps)
+
+	require.Equal(t, 96, strings.Count(report, "(exit code 1)"))
+	require.LessOrEqual(t, len(report), reportLimit)
 }
 
 func TestStepOutput_ALaterStepThatWritesTheFilesAboveTheCloneChangesNoCodeAndNoOutputOfAnEarlierStep(t *testing.T) {

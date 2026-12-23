@@ -53,6 +53,30 @@ func TestReport_ARedLocalListHoldsTheLinesOfTheFailedStepBeforeALongLaterStep(t 
 	assert.NotContains(t, result.Report, "is cut", "nothing of the step is cut")
 }
 
+func TestReport_TheFailedStepsOfALocalListShareTheRoomOfTheWholeReport(t *testing.T) {
+	t.Parallel()
+
+	long := func(bytes int) string { return lintLine + "\n" + strings.Repeat("x", bytes) + "\n" }
+
+	for name, shell := range map[string]listShell{
+		"only the last step fails":            {"make fmt": {}, "make lint": {}, "make test": {output: long(8300), code: 1}},
+		"a short failed step leaves its room": {"make fmt": {output: "badly formatted\n", code: 1}, "make lint": {}, "make test": {output: long(14000), code: 1}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			g := gate.New(shell.run, (&fakeTree{states: []gate.State{clean(headA)}}).read, func(model.Project) (gate.Remote, error) { return &fakeRemote{}, nil })
+
+			result, err := g.Run(context.Background(), gate.Request{Project: listProject("local"), Dir: "/w"})
+			require.NoError(t, err)
+
+			assert.Contains(t, result.Report, lintLine, "the cause at the start of the step is there, as it was in the end of the whole output")
+			assert.NotContains(t, result.Report, "is cut")
+			assert.LessOrEqual(t, len(result.Report), 16*1024)
+		})
+	}
+}
+
 func TestReport_AGreenLocalListKeepsTheLastBytesOfItsOutput(t *testing.T) {
 	t.Parallel()
 

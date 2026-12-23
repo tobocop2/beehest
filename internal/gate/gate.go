@@ -434,6 +434,8 @@ func stoppedGate(ctx context.Context, request Request, head string, ran specRun,
 type specRun struct {
 	steps  []Step
 	output string
+	// outputs holds the whole output of each step, in the order of steps.
+	outputs []string
 	// void is the reason when the probe of a pinned tool stopped the step, else empty.
 	void string
 }
@@ -523,6 +525,7 @@ func (r *specRun) add(spec model.GateSpec, count int, out string, code int, stat
 		code = stepTimeoutCode
 	}
 
+	r.outputs = append(r.outputs, out)
 	r.steps = append(r.steps, Step{Name: spec.Name, Status: status, RC: code, Output: stepOutputOf(out, OutputLimit(count), false)})
 
 	return false

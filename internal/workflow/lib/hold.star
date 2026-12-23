@@ -72,10 +72,16 @@ UNMOVED_COMMENT = "The fix agent made no commit, so nothing changed since the la
 # The most characters of the report of the agent that the question shows: the last ones.
 UNMOVED_REPORT = 2000
 
-def _failed_steps(check):
-    """The sentence that names the failed steps of a gate with their exit codes. It is empty with no gate and with a gate that failed no step."""
-    names = ["%s (exit code %d)" % (step["name"], step["rc"]) for step in check.steps if step["status"] == "fail"] if check != None else []
-    return " The gate failed at this commit: %s." % ", ".join(names) if names else ""
+def _failed_steps(check, head):
+    """The sentence that names the failed steps of a gate at the head with their exit codes. It is empty with no gate, and with a gate that passed, that read another commit or that gave no verdict."""
+    if check == None or check.passed or check.head != head:
+        return ""
+
+    names = ["%s (exit code %d)" % (step["name"], step["rc"]) for step in check.steps if step["status"] == "fail"]
+    if names:
+        return " The gate failed at this commit: %s." % ", ".join(names)
+
+    return "" if any([step["status"] == "unknown" for step in check.steps]) else " The gate failed at this commit and named no failed step."
 
 def hold_unmoved(name, id, fix, check, again):
     """Holds the item because the agent step `fix` made no commit, so the same check of the same commit gives the same result. Waits for an answer and returns a struct with stop and text.
@@ -87,7 +93,7 @@ def hold_unmoved(name, id, fix, check, again):
     name makes the step names of the call unique."""
     points = list((getattr(fix, "report", "") or fix.text).codepoints())
     report = "".join(points[-UNMOVED_REPORT:]).strip() or "nothing"
-    question = "The fix agent made no commit, so the commit %s did not change.%s The report of the agent:\n%s" % (fix.head_sha, _failed_steps(check), report)
+    question = "The fix agent made no commit, so the commit %s did not change.%s The report of the agent:\n%s" % (fix.head_sha, _failed_steps(check, fix.head_sha), report)
     note = {
         "question": question,
         "options": [again, ANSWER_AGENT, STOP_RUN],

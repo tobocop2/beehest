@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -494,6 +495,26 @@ func TestItemGate_ARedRunEndsWithTheOutputOfEachFailedStep(t *testing.T) {
 	assert.Contains(t, end, "== failed: lint ==\nCAUSE-OF-lint\n")
 	assert.NotContains(t, end, "is cut")
 	assert.True(t, strings.HasSuffix(run.out, "item-gate: failed: vet lint\n"), end)
+}
+
+func TestItemGate_AStepWhoseShellIsKilledIsRed(t *testing.T) {
+	t.Parallel()
+
+	run := runItemGate(t, map[string]string{"scripts/check-aur-test.sh": "kill -9 $PPID\nsleep 1\n"})
+
+	assert.Equal(t, 1, run.code, run.out)
+	assert.Contains(t, run.out, "STEP_RESULT name=secrets rc=0\n", "the step before it passed")
+	assert.True(t, strings.HasSuffix(run.out, "item-gate: failed: check-aur-test\n"), run.out)
+}
+
+func TestItemGate_ACutOutputStartsWithAWholeCharacter(t *testing.T) {
+	t.Parallel()
+
+	run := runItemGate(t, map[string]string{"scripts/check-aur-test.sh": "yes \u00e9 | tr -d '\\n' | head -c 40000\necho\nexit 1\n"})
+
+	require.Equal(t, 1, run.code)
+	assert.Contains(t, run.out, "The start of this output is cut.")
+	assert.True(t, utf8.ValidString(run.out), "the cut went through a character")
 }
 
 func TestItemGate_ARedRunSaysWhenTheOutputOfAFailedStepIsCut(t *testing.T) {
