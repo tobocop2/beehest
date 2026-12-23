@@ -142,43 +142,58 @@ func unmovedAgents(t *testing.T, rig *agentRig, c unmovedCase, run *unmovedRun) 
 		mu.Lock()
 		defer mu.Unlock()
 
+		if strings.HasPrefix(request.Prompt, "FIX") {
+			run.prompts = append(run.prompts, request.Prompt)
+			n := len(run.prompts)
+
+			return c.fixes[min(n, len(c.fixes))-1].work(t, rig, request.OutputFile, n)
+		}
+
 		result := exited
 
-		switch {
-		case strings.HasPrefix(request.Prompt, "FIX"):
-			fix := c.fixes[min(len(run.prompts), len(c.fixes)-1)]
-			run.prompts = append(run.prompts, request.Prompt)
-
-			if fix.commits {
-				gitIn(t, rig.dir, "commit", "-q", "--allow-empty", "-m", "a fix")
-			}
-
-			if fix.leaves {
-				leaveStray(t, rig.dir)
-			}
-
-			if fix.removes {
-				tidyStray(t, rig.dir)
-			}
-
-			if fix.breaksRule {
-				result.Violations = []string{"A-BROKEN-RULE"}
-			}
-
-			// The number tells the question about one fix from the question about the next one.
-			report := fmt.Sprintf("REPORT-OF-THE-AGENT %d", len(run.prompts))
-			if fix.badReport {
-				report = "BAD"
-			}
-
-			rig.putOutputs(request.OutputFile, map[string]string{"report": report, "resolved": orEmptyList(fix.resolved), "wontfix": orEmptyList(fix.wontfix)})
-		case strings.HasPrefix(request.Prompt, "REVIEW"):
+		if strings.HasPrefix(request.Prompt, "REVIEW") {
 			run.reviews = append(run.reviews, request.Prompt)
-			rig.putOutputs(outputPath(request.Prompt), oneReview(slices.Contains(c.findingsIn, len(run.reviews)) || c.findingsIn == nil && len(run.reviews) == 1, c.findings))
+			n := len(run.reviews)
+			asks := slices.Contains(c.findingsIn, n) || c.findingsIn == nil && n == 1
+			rig.putOutputs(outputPath(request.Prompt), oneReview(asks, c.findings))
+			result.Text = "TEXT-OF-THE-REVIEW"
 		}
 
 		return result
 	}
+}
+
+// work does what the fix agent with the number n does, and returns how it ended.
+func (f unmovedFix) work(t *testing.T, rig *agentRig, output string, n int) agent.Result {
+	t.Helper()
+
+	result := exited
+
+	if f.commits {
+		gitIn(t, rig.dir, "commit", "-q", "--allow-empty", "-m", "a fix")
+	}
+
+	if f.leaves {
+		leaveStray(t, rig.dir)
+	}
+
+	if f.removes {
+		tidyStray(t, rig.dir)
+	}
+
+	if f.breaksRule {
+		result.Violations = []string{"A-BROKEN-RULE"}
+	}
+
+	// The number tells the question about one fix from the question about the next one.
+	report := fmt.Sprintf("REPORT-OF-THE-AGENT %d", n)
+	if f.badReport {
+		report = "BAD"
+	}
+
+	rig.putOutputs(output, map[string]string{"report": report, "resolved": orEmptyList(f.resolved), "wontfix": orEmptyList(f.wontfix)})
+
+	return result
 }
 
 // runUnmoved runs the loop of the case to its end and gives the answers in order.
@@ -318,7 +333,7 @@ func TestUnmovedFix_TheOpenFindingsStayWithARedGateAndAWrongReport(t *testing.T)
 
 	for i, cause := range map[int]string{2: "THE-CAUSE", 3: "WRONG-REPORT", 4: "THE-CAUSE"} {
 		assert.Contains(t, run.prompts[i], cause)
-		assert.Contains(t, run.prompts[i], "a fault", "the finding that the last scoped review left open, in fix %d", i+1)
+		assert.Contains(t, run.prompts[i], "TEXT-OF-THE-REVIEW", "the finding that the last scoped review left open, in fix %d", i+1)
 	}
 }
 
