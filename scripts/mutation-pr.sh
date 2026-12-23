@@ -8,7 +8,8 @@
 #   the diff changes a non-test Go file in internal/flow or below it, otherwise 1200.
 #   The number of gremlins workers comes from .gremlins.yaml at the module root.
 #   A run that exceeds the limit has no verdict: it prints "mutation-pr: no verdict: <reason>" as its last "mutation-pr:" line
-#   and exits 1. The reason names the limit, the folder and the step that used the time.
+#   and exits 1. The reason names the limit, the folder and the step that used the time. A run in internal/flow has no verdict
+#   either when tests that fail with a mutant pass with it without the tests beside them. The reason then says so.
 #   The script needs git, go, gremlins, jq and timeout (or gtimeout) on the path.
 #   The "not applicable" result needs git only.
 #
@@ -32,9 +33,13 @@
 #
 # The suite of internal/flow alone can take longer than the limit, and gremlins runs it once for the coverage and once for
 # each mutant. So a start on that folder, or on one below it, has two parts. First gremlins runs with the tests of the test
-# files that the diff changes. A mutant that a part of the suite kills is killed. Then each mutant that is left runs alone
-# against every test of its package. Such a run has no coverage run before it, so a test that fails can also fail without the
-# mutant. The tests that failed therefore run once more on the clean code. If one fails there too, the run fails.
+# files that the diff changes. A mutant that a part of the suite kills is killed. A mutant that timed out runs once more, alone,
+# against the same tests, with a limit of 10 minutes. If it times out again, and these tests pass on the clean code in half of that
+# time, it is TIMED OUT. Then each mutant that is left runs alone against every test of its package.
+# Each verdict compares two runs that differ in the mutant only. So the tests that failed in the run of every test run again
+# without the others: once with the mutant, and once on the clean code. The mutant is killed when they fail with it and pass without it.
+# If they pass with it, they failed because of the tests beside them, and the mutant is "not judged". If they fail on the clean
+# code, the run fails.
 # A mutant with no time left is "not judged", by name, and the run has no verdict.
 #
 # "Applied" means killed + lived + timed out, counted from the JSON report of gremlins.
@@ -195,8 +200,12 @@ print_lived_so_far() {
 # A mutant that lived before the time ended is a finding all the same.
 no_verdict() {
 	print_lived_so_far
-	printf '%s\n' "mutation-pr: no verdict: the run exceeded MUTATION_TIMEOUT=${limit}s $1"
+	printf '%s\n' "mutation-pr: no verdict: $1"
 	exit 1
+}
+
+over_limit() {
+	no_verdict "the run exceeded MUTATION_TIMEOUT=${limit}s $1"
 }
 
 # The tests of the test files that the diff changes in a folder or below it, one name on each line.
@@ -227,18 +236,28 @@ start_gremlins() {
 	fi
 }
 
-# Run one mutant, by its id, against every test of the folder. gremlins makes no coverage run for --mutant, and its status says
-# how the mutant ended. The tests of the folder wait more than they compute, and go test runs one for each core at once by
-# default. On 4 cores the suite then takes about 4300 s, more than the limit. With 16 at once it took 1474 s.
-# gremlins does not show the output of the tests, so a "go" that comes first on the path keeps it in a file.
+# Run a command for the time that is left, which it reads from "left". With no time left it does not start, and the status is that
+# of timeout: 0 seconds would mean no limit.
+within() {
+	left=$((limit - ($(date +%s) - started)))
+	[ "$left" -gt 0 ] || return 124
+	"$@"
+}
+
+# Run one mutant of a folder, by its id, against the tests of a -run pattern, or against every test with an empty pattern. The
+# fourth argument is the time limit of the mutant in seconds, and all of the time that is left when it is empty. gremlins makes no
+# coverage run for --mutant, and its status says how the mutant ended. The tests of internal/flow wait more than they compute, and
+# go test runs one for each core at once by default. On 4 cores the suite then takes about 4300 s, more than the limit. With 16 at
+# once it took 1474 s. gremlins does not show the output of the tests, so a "go" that comes first on the path keeps it in a file.
 judge_mutant() {
 	: >"$exitdir/tests-output"
-	export "GOFLAGS=$GOFLAGS -parallel=16" "MUTATION_GO=$(command -v go)" "MUTATION_TESTS_OUTPUT=$exitdir/tests-output"
+	export "GOFLAGS=$GOFLAGS${3:+ -run=$3} -parallel=16" "MUTATION_GO=$(command -v go)" "MUTATION_TESTS_OUTPUT=$exitdir/tests-output"
 	export "PATH=$exitdir/bin:$PATH"
-	cd "$1" && "$limiter" -k 30 "$2" gremlins unleash --mutant "$3" --timeout-min "${2}s" "$PWD" </dev/null
+	cd "$1" && "$limiter" -k 30 "$left" gremlins unleash --mutant "$2" --timeout-min "${4:-$left}s" "$PWD" </dev/null
 }
 
 # The "go" of judge_mutant: it keeps the output of "go test" and gives it on, with the same status.
+: >"$exitdir/beside"
 mkdir "$exitdir/bin"
 cat >"$exitdir/bin/go" <<'EOF'
 #!/bin/sh
@@ -255,37 +274,66 @@ failed_tests() {
 	sed -nE 's/^--- FAIL: ([^ /]+) .*/\1/p' "$1" | sort -u | paste -sd '|' -
 }
 
-# Run the tests that failed with a mutant on the clean code, in the package of the mutant and with the same -parallel. An
-# output that names no test, such as that of a crash, gives a run of every test of the package. A run of no test is no proof.
+# Run the tests of a -run pattern on the clean code, in the package of a mutant and with the same -parallel, and every test of the
+# package with an empty pattern. A third argument is a time limit in seconds. A run of no test is no proof.
 check_clean() {
-	export "names=$(failed_tests "$exitdir/tests-output")" "package=$(dirname "${1%%:*}")"
-	[ -z "$names" ] || export "names=^($names)\$"
-	export "GOFLAGS=$GOFLAGS -parallel=16"
+	export "package=$(dirname "${1%%:*}")" "GOFLAGS=$GOFLAGS -parallel=16"
+	[ "$left" -le "${3:-$left}" ] || left=$3
 	code=0
-	"$limiter" -k 30 "$2" go test -count=1 -run "${names:-.}" "./$package" </dev/null >"$exitdir/clean" 2>&1 || code=$?
+	"$limiter" -k 30 "$left" go test -count=1 -run "${2:-.}" "./$package" </dev/null >"$exitdir/clean" 2>&1 || code=$?
 	! grep -q 'no tests to run' "$exitdir/clean" || code=1
 	return "$code"
 }
 
+# Write how a mutant ended into the report.
+set_state() {
+	jq --arg id "$1" --arg state "$2" '(.files[]?.mutations[]? | select(.id == $id) | .status) = $state' "$exitdir/report" >"$exitdir/judged" || return 1
+	cat "$exitdir/judged" >"$exitdir/report"
+}
+
+# Run each mutant that timed out under the changed tests once more, alone, against the same tests, with a longer limit: gremlins
+# derives the first limit from a short coverage run, and mutants that run side by side slow each other down. A mutant that
+# is killed or times out again keeps that status only when the same tests pass on the clean code in half of the longer limit.
+# Any other end leaves the mutant for the run of every test.
+judge_timed_out() {
+	jq -r '.files[]?.mutations[]? | select(.status == "TIMED OUT") | .id' "$exitdir/report" >"$exitdir/again" || return 1
+	while IFS= read -r id; do
+		code=0
+		(within judge_mutant "$1" "$id" "$2" 600) || code=$?
+		case $code in
+		(0) state=KILLED ;;
+		(15) state='TIMED OUT' ;;
+		(*) state=LEFT ;;
+		esac
+		[ "$state" = LEFT ] || (within check_clean "$id" "$2" 300) || state=LEFT
+		set_state "$id" "$state" || return 1
+	done <"$exitdir/again"
+}
+
 # Judge the mutants of a report that the tests of the changed test files did not kill, one after the other, and write how each
-# one ended into the report. A TIMED OUT mutant is one of them: its limit came from a part of the suite.
+# one ended into the report. When the output of the failed run names no test, as in a crash, the clean run has every test, so the
+# two runs differ in the mutant only and no other run is needed.
 # A mutant that the time limit stops, and each one after it, is "NOT JUDGED". So is each one from a red clean run on.
 judge_left() {
-	jq -r '.files[]?.mutations[]? | select(.status == "LIVED" or .status == "NOT COVERED" or .status == "TIMED OUT") | .id' "$exitdir/report" >"$exitdir/left" || return 1
+	jq -r '.files[]?.mutations[]? | select(.status == "LIVED" or .status == "NOT COVERED" or .status == "LEFT") | .id' "$exitdir/report" >"$exitdir/left" || return 1
 	echo "mutation-pr: $1: every test of the folder judges the $(grep -c . "$exitdir/left" || :) mutant(s) that the tests of the changed test files did not kill"
 	while IFS= read -r id; do
 		code=15
-		left=$((limit - ($(date +%s) - started)))
-		if [ "$left" -gt 0 ] && [ ! -s "$exitdir/red" ]; then
+		if [ ! -s "$exitdir/red" ]; then
 			code=0
-			(judge_mutant "$1" "$left" "$id") || code=$?
-			if [ "$code" -eq 0 ]; then
-				code=124
-				left=$((limit - ($(date +%s) - started)))
-				if [ "$left" -gt 0 ]; then
-					code=0
-					(check_clean "$id" "$left") || code=$?
+			(within judge_mutant "$1" "$id" "" "") || code=$?
+			export "names=$(failed_tests "$exitdir/tests-output")"
+			[ -z "$names" ] || export "names=^($names)\$"
+			if [ "$code" -eq 0 ] && [ -n "$names" ]; then
+				(within judge_mutant "$1" "$id" "$names" "") || code=$?
+				if [ "$code" -eq 13 ]; then
+					echo "mutation-pr: $id: tests failed with this mutant, but they pass with it when they run without the other tests: $names"
+					echo "$id" >>"$exitdir/beside"
+					code=15
 				fi
+			fi
+			if [ "$code" -eq 0 ]; then
+				(within check_clean "$id" "$names") || code=$?
 				case $code in
 				(0 | 124 | 137) ;;
 				(*)
@@ -307,8 +355,7 @@ judge_left() {
 			exit "$code"
 			;;
 		esac
-		jq --arg id "$id" --arg state "$state" '(.files[]?.mutations[]? | select(.id == $id) | .status) = $state' "$exitdir/report" >"$exitdir/judged" || return 1
-		cat "$exitdir/judged" >"$exitdir/report"
+		set_state "$id" "$state" || return 1
 	done <"$exitdir/left"
 }
 
@@ -375,7 +422,7 @@ while IFS= read -r folder; do
 	now=$(date +%s)
 	[ -n "$started" ] || started=$now
 	left=$((limit - (now - started)))
-	[ "$left" -gt 0 ] || no_verdict "before the start on $folder"
+	[ "$left" -gt 0 ] || over_limit "before the start on $folder"
 	pattern=
 	case $folder in
 	(internal/flow | internal/flow/*)
@@ -392,9 +439,9 @@ while IFS= read -r folder; do
 	if [ "$code" -eq 124 ] || [ "$code" -eq 137 ]; then
 		# gremlins ends this line when its coverage run ends.
 		if grep -q '^Gathering coverage\.\.\. done' "$exitdir/output"; then
-			no_verdict "in the test runs of the mutants of $folder"
+			over_limit "in the test runs of the mutants of $folder"
 		fi
-		no_verdict "in the coverage run of $folder, before the first mutant"
+		over_limit "in the coverage run of $folder, before the first mutant"
 	fi
 	# Status 20 of gremlins v0.8.0 means that --diff changed Go files, but none of them is a file the run walked, for
 	# example a file under testdata (docs/docs/usage/commands/unleash/index.md, exit codes; DiffMatchedNoFile in
@@ -410,7 +457,7 @@ while IFS= read -r folder; do
 		exit "$code"
 	fi
 	if [ -s "$exitdir/report" ]; then
-		[ -z "$pattern" ] || judge_left "$folder" || { echo "mutation-pr: the gremlins report is not readable"; exit 1; }
+		[ -z "$pattern" ] || { judge_timed_out "$folder" "$pattern" && judge_left "$folder"; } || { echo "mutation-pr: the gremlins report is not readable"; exit 1; }
 		reports=$((reports + 1))
 		jq --arg folder "$folder" '.files = ((.files // []) | map(.file_name |= (if $folder == "." then . else $folder + "/" + . end)))' "$exitdir/report" >"$exitdir/prefixed.$reports" || { echo "mutation-pr: the gremlins report is not readable"; exit 1; }
 		: >"$exitdir/report"
@@ -482,11 +529,15 @@ print_run_errors() {
 	jq -r '[.files[]? | .file_name as $file | .mutations[]? | select(.status == "ERRORED") | "\($file):\(.line) \(.type)"] | .[:50] | .[] | "mutation-pr: run error " + . + ": the test run of this mutant reached no verdict"' "$report" || { echo "mutation-pr: the gremlins report is not readable"; exit 1; }
 }
 
-# The time ended before every mutant was judged: name each one that is left.
+# Name each mutant that is not judged. The reason is the time limit, or that each of them has failed tests that pass without the others.
 jq -r '.files[]? | .file_name as $file | .mutations[]? | select(.status == "NOT JUDGED") | "mutation-pr: not judged \($file):\(.line) \(.type)"' "$report" >"$exitdir/unjudged" || { echo "mutation-pr: the gremlins report is not readable"; exit 1; }
 if [ -s "$exitdir/unjudged" ]; then
 	cat "$exitdir/unjudged"
-	no_verdict "in the runs of every test of internal/flow, with $(grep -c . "$exitdir/unjudged") of $candidates mutant(s) not judged"
+	export "unjudged=$(grep -c . "$exitdir/unjudged") of $candidates mutant(s) not judged"
+	if [ "$(grep -c . "$exitdir/beside")" = "$(grep -c . "$exitdir/unjudged")" ]; then
+		no_verdict "tests of internal/flow fail beside other tests and pass without them, with $unjudged"
+	fi
+	over_limit "in the runs of every test of internal/flow, with $unjudged"
 fi
 
 if [ "$total" -eq 0 ]; then
