@@ -69,7 +69,7 @@ func ownGateOf(cfg config.Config, opts flow.Options, table adapters, project str
 	}
 
 	trees := newWorktrees(cfg.Projects, opts, table.forge, table.writers)
-	box, commands := commandsOf(cfg, trees, &fstree.Folders{}, table)
+	box, commands, _ := commandsOf(cfg, trees, &fstree.Folders{}, table)
 
 	programless := maps.Clone(cfg.Projects)
 	off := found

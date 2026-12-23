@@ -140,7 +140,7 @@ A success reply with `rate_limits_available` false has no Claude plan limits: th
 
 ## Doctor
 
-`beehest doctor` checks that the machine can run beehest. It prints one line for each check: `ok`, or `FAIL` with the fix. It exits 1 when any check fails.
+`beehest doctor` checks that the machine can run beehest. It prints one line for each check: `ok`, or `FAIL` with the fix. A `WARN` line names an effect that stops no run. It exits 1 when any check fails.
 
 ### Checks
 
@@ -156,19 +156,21 @@ The checks run in this order:
 2. The temporary folder (`TMPDIR`, else `/tmp`) lies outside the `source` folder of every project. The check adds one line and stops no other check.
 3. `git`, `bd` and `gh` are on the path.
 4. The bd version is new enough. This check runs only when `bd` is on the path. A version error with no text is still a failure.
-5. For each Claude runner with a `config_dir`:
+5. On Linux with `agents.reap_leftovers` true, a systemd user scope starts. If none starts, one `WARN` line names the missing session, its effect on the steps and the cause. The exit code does not change. If one starts, the check prints nothing.
+6. For each Claude runner with a `config_dir`:
    - the folder exists,
    - the usage read shows plan limits (a runner with no login fails with the login command),
    - its token is readable, when it has a Keychain entry.
 
 ### Wiring
 
-The doctor command lives in `cli`. `cli` does not import a backend. `BuildInfo.Doctor` holds two function values that `cmd/beehest` fills:
+The doctor command lives in `cli`. `cli` does not import a backend. `BuildInfo.Doctor` holds function values that `cmd/beehest` fills, among them:
 
 - the Keychain reader, which runs `security` and never returns the token. A call of `security` stops after 10 seconds.
-- the bd version check of the beads adapter.
+- the bd version check of the beads adapter,
+- the start of a test scope.
 
-Both are required. The command refuses a `Doctor` with a nil value and runs no check.
+Each is required. The command refuses a `Doctor` with a nil value and runs no check.
 
 ## Preflight
 

@@ -20,7 +20,7 @@ func newSecurityRunner() proc.ExecRunner {
 	return runner
 }
 
-// newDoctor composes the doctor from the adapter table: the Keychain through `security`, and the tool versions, the logins and the fix texts that the table declares.
+// newDoctor composes the doctor from the adapter table: the Keychain through `security`, the tool versions, the logins and the fix texts that the table declares, and the test scope of the steps.
 func newDoctor(table adapters, security proc.Runner) cli.Doctor {
 	return cli.Doctor{
 		TokenReadable: func(ctx context.Context, entry string) bool {
@@ -33,5 +33,6 @@ func newDoctor(table adapters, security proc.Runner) cli.Doctor {
 		Logins:         table.logins(),
 		ConfigDirFixes: table.configFixes(),
 		TokenFixes:     table.tokenFixes(),
+		UserScope:      proc.ProbeScope,
 	}
 }

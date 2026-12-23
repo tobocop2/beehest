@@ -58,7 +58,7 @@ type AgentRequest struct {
 	// Replaced receives the pid of each server that Started got and that the run stopped because its port was in use.
 	Replaced func(pid int)
 	// Scope is the name of the systemd user scope for the agent of this request. The caller gives it back through Started, and the engine records it with the process row, so the next start can stop a scope that a crash left.
-	// The engine leaves it empty when agents.reap_leftovers is off. The caller runs the agent in the scope when it is not empty, and gives each server of the CLI a scope of its own.
+	// The engine leaves it empty when agents.reap_leftovers is off and on a host where no scope starts. The caller runs the agent in the scope when it is not empty, and gives each server of the CLI a scope of its own.
 	Scope string
 	// Prepared, when set, is called after every preparation of the step that can change the item folder (the module fill) and just before the agent CLI starts.
 	// A run that does not start never calls it. The engine reads the start of the tracked files there, so a write of the preparation is not a change of the agent.
@@ -462,4 +462,7 @@ type Deps struct {
 	// Kept lists errors, besides the errors of the gate and the host, that a gate or a merge keeps for errors.Is when it fails. A call that runs in
 	// a child run returns its error as text, and the parent finds each listed error again from that text.
 	Kept []error
+	// Scoped says whether an agent runs in a systemd user scope. The engine asks before it names the scope of a request, so neither the request nor the process row names a scope on a host where none starts.
+	// The answer never changes while the engine runs. A nil Scoped means no agent has a scope.
+	Scoped func() bool
 }
