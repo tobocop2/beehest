@@ -128,10 +128,11 @@ func (a agents) doctorGit(ctx context.Context, name string, runner model.Runner)
 
 		adapter := a.adapter(runner.Agent)
 		folder, unknown := a.configFolder(runner, adapter)
-		box := a.readPlan(name, home, loginPlacesOf(adapter, folder), dir)
+		login := a.loginsOf(adapter, folder)
+		box := a.readPlan(name, home, login, dir)
 		enforcer, unconfined := a.enforcerOf(name, adapter, &box)
 
-		if note := cmp.Or(unknown, readNote(box.Read, home, box.Deny), unconfined); note != "" {
+		if note := cmp.Or(unknown, login.readNote(box.Read, home, box.Deny), unconfined); note != "" {
 			return fmt.Errorf("%w: %s", readiness.ErrNotChecked, note)
 		}
 

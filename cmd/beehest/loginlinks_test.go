@@ -68,17 +68,28 @@ func confinedAgents() map[string]string {
 	return map[string]string{string(gemini.Name): "0.72.0", string(opencode.Name): "1.19.5"}
 }
 
+// everyRunner gives the agents of the rig one runner for each agent with a login, the one of the agent name first and with the login that request names.
+func everyRunner(r *sandboxRig, name string) {
+	r.f.agents.adapter = func(kind model.Agent) agent.Adapter { return loginAgents()[string(kind)].adapter }
+	r.f.agents.runners = []model.Runner{{Name: "main", Agent: model.Agent(name), ConfigDir: filepath.Join(r.home, loginAgents()[name].config)}}
+
+	for other, tc := range loginAgents() {
+		if other != name {
+			r.f.agents.runners = append(r.f.agents.runners, model.Runner{Name: other, Agent: model.Agent(other), ConfigDir: filepath.Join(r.home, tc.config)})
+		}
+	}
+}
+
 // readStep runs a sandboxed step of the agent name with the sandbox_read path open, below the home folder. The stand-in reads each path of paths, below the home folder.
 func readStep(t *testing.T, r *sandboxRig, name, open string, paths ...string) agent.Result {
 	t.Helper()
 
-	bin, version, tc := t.TempDir(), confinedAgents()[name], loginAgents()[name]
+	bin, version := t.TempDir(), confinedAgents()[name]
 	program := "#!/bin/sh\nVERSION_TEXT=" + version + readingAgent[len("#!/bin/sh"):]
 	require.NoError(t, exectest.Write(filepath.Join(bin, name), program))
 
 	agents := &r.f.agents
-	agents.adapter = func(model.Agent) agent.Adapter { return tc.adapter }
-	agents.runners = []model.Runner{{Name: "main", Agent: model.Agent(name), ConfigDir: filepath.Join(r.home, tc.config)}}
+	everyRunner(r, name)
 	agents.env = map[string]string{"PATH": bin + ":/usr/bin:/bin", "HOME": r.home, "SHELL": "/bin/bash"}
 	agents.run = agent.Runner{}.Run
 	agents.enforcer = gitreads.ChooseEnforcer
@@ -157,5 +168,100 @@ func TestAgentRun_AStepWithALinkedLoginReadsItsOpenFolderAndNotTheLogin(t *testi
 				assert.NotContains(t, got.Stderr, plantedLogin)
 			})
 		}
+	}
+}
+
+// The step of one agent has the folder open that the login of another agent links to.
+func TestAgentRun_AStepNeverReadsTheLinkedLoginOfAnotherAgent(t *testing.T) {
+	t.Parallel()
+
+	if _, err := gitreads.ChooseEnforcer(""); err != nil {
+		t.Skip("no enforcer runs on this machine: " + err.Error())
+	}
+
+	for name := range confinedAgents() {
+		for other, tc := range loginAgents() {
+			if other == name {
+				continue
+			}
+
+			t.Run(name+"/"+other, func(t *testing.T) {
+				t.Parallel()
+
+				r := newSandboxRig(t)
+				put(t, filepath.Join(r.home, "dots", "login.json"), plantedLogin)
+				put(t, filepath.Join(r.home, loginAgents()[name].file), "own-login")
+				linkTo(t, filepath.Join(r.home, "dots", "login.json"), filepath.Join(r.home, tc.file))
+
+				got := readStep(t, r, name, "dots", "dots/login.json")
+
+				assert.NotContains(t, got.Stderr, plantedLogin)
+				assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
+				assert.Contains(t, got.Note, "because a link of a login leads there: "+filepath.Join(r.home, tc.file)+". The step did not start.")
+			})
+		}
+	}
+}
+
+// boxOfStep returns the sandbox plan of a step of the agent name, with a runner for each agent.
+func boxOfStep(t *testing.T, r *sandboxRig, name string) *agent.SandboxPlan {
+	t.Helper()
+	everyRunner(r, name)
+
+	req := request()
+	req.Sandbox = &model.Sandbox{}
+
+	tc := loginAgents()[name]
+	box, note := r.f.agents.boxOf(t.Context(), req, filepath.Join(r.home, tc.config), r.work, tc.adapter)
+	require.Empty(t, note)
+
+	return box
+}
+
+func TestSandboxPlan_TheDenyListHoldsTheRealPlaceOfTheLoginOfEachRunner(t *testing.T) {
+	t.Parallel()
+
+	for name := range loginAgents() {
+		for other, tc := range loginAgents() {
+			t.Run(name+"/"+other, func(t *testing.T) {
+				t.Parallel()
+
+				r := newSandboxRig(t)
+				put(t, filepath.Join(r.home, "vault", "login.json"), plantedLogin)
+				linkTo(t, filepath.Join(r.home, "vault", "login.json"), filepath.Join(r.home, tc.file))
+
+				real, err := filepath.EvalSymlinks(filepath.Join(r.home, "vault", "login.json"))
+				require.NoError(t, err)
+
+				assert.Contains(t, boxOfStep(t, r, name).Deny, real)
+			})
+		}
+	}
+}
+
+func TestSandboxPlan_ALoginOfAnotherRunnerWithNoLinkAddsNothing(t *testing.T) {
+	t.Parallel()
+
+	for name, own := range loginAgents() {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			r := newSandboxRig(t)
+			want := credentialPaths(r.home, loginDir(own.adapter, filepath.Join(r.home, own.config)), nil)
+			assert.Equal(t, want, boxOfStep(t, r, name).Deny, "no login exists")
+
+			for _, tc := range loginAgents() {
+				put(t, filepath.Join(r.home, tc.file), plantedLogin)
+			}
+
+			assert.Equal(t, want, boxOfStep(t, r, name).Deny, "each login is a file")
+
+			for _, tc := range loginAgents() {
+				linkTo(t, filepath.Join(r.home, "gone"), filepath.Join(r.home, tc.file+".gone"))
+				linkTo(t, filepath.Join(r.home, tc.file+".loop"), filepath.Join(r.home, tc.file+".loop"))
+			}
+
+			assert.Equal(t, want, boxOfStep(t, r, name).Deny, "a link with no target and a loop")
+		})
 	}
 }

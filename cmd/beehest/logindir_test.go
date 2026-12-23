@@ -111,7 +111,7 @@ func TestReadiness_DoctorRefusesToReadTheLoginOfGeminiAlsoAtItsRealPlaceAndAccep
 	}
 
 	require.ErrorContains(t, check(filepath.Join(home, ".gemini")), "overlaps the credential path "+filepath.Join(home, ".gemini"))
-	require.ErrorContains(t, check(filepath.Join(home, "dots")), "overlaps the credential path ")
+	require.ErrorContains(t, check(filepath.Join(home, "dots")), "because a link of a login leads there: "+filepath.Join(home, ".gemini", "oauth_creds.json")+". The step did not start.")
 	require.NoError(t, check(filepath.Join(home, "notes")))
 }
 

@@ -111,7 +111,8 @@ func TestLoginPlaces_ALinkAboveTheLoginFolderAddsItsRealPlace(t *testing.T) {
 	real, err := filepath.EvalSymlinks(home)
 	require.NoError(t, err)
 
-	assert.Equal(t, []string{filepath.Join(real, "disk", "share"), filepath.Join(real, "disk", "share", "opencode")},
+	share := filepath.Join(home, ".local", "share")
+	assert.Equal(t, []loginLink{{share, filepath.Join(real, "disk", "share")}, {filepath.Join(share, "opencode"), filepath.Join(real, "disk", "share", "opencode")}},
 		loginPlacesOf(opencode.New(), "~/.local/share").linked(home))
 }
 
@@ -129,7 +130,7 @@ func TestLoginPlaces_ALoginFolderOutsideTheHomeFolderAddsTheTargetsOfItsLinks(t 
 
 	real, err := filepath.EvalSymlinks(filepath.Join(other, "vault", "login.json"))
 	require.NoError(t, err)
-	assert.Equal(t, []string{real}, login.linked(home))
+	assert.Equal(t, []loginLink{{filepath.Join(other, "login", "auth.json"), real}}, login.linked(home))
 }
 
 func TestSandboxPlan_AStepWhoseLoginLinksIntoItsWorkFolderDoesNotStart(t *testing.T) {
@@ -147,6 +148,7 @@ func TestSandboxPlan_AStepWhoseLoginLinksIntoItsWorkFolderDoesNotStart(t *testin
 
 	require.NoError(t, err)
 	assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
+	assert.Contains(t, got.Note, "A link of a login, "+filepath.Join(r.home, "login", "auth.json")+", leads to ")
 	assert.Contains(t, got.Note, "which overlaps the work folder "+r.work)
 }
 
@@ -162,7 +164,7 @@ func TestSandboxPlan_AnOutputFileInTheFolderThatALinkOfTheLoginNamesIsRefused(t 
 	login := loginPlacesOf(claude.New(nil), filepath.Join(r.home, "login"))
 
 	req.OutputFile = filepath.Join(r.home, "vault", "output.json")
-	assert.Contains(t, r.f.agents.outputNote(req, login), "overlaps the credential path ")
+	assert.Contains(t, r.f.agents.outputNote(req, login), "because a link of a login leads there: "+filepath.Join(r.home, "login", "more")+". The step did not start.")
 
 	req.OutputFile = filepath.Join(r.home, "state", "output.json")
 	assert.Empty(t, r.f.agents.outputNote(req, login))
