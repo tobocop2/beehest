@@ -24,11 +24,12 @@ func projectScript(t *testing.T, name string) string {
 	return script
 }
 
-// scriptEnv is the environment of a step script: a fixed path, a home of its own, and the given variables.
+// scriptEnv is the environment of a step script: a fixed path, a home of its own, the temporary folder of the test run, and the given variables. A gate under
+// the sandbox can write its own temporary folder and not /tmp, so the script must get TMPDIR.
 func scriptEnv(t *testing.T, vars ...string) []string {
 	t.Helper()
 
-	return append([]string{"PATH=/usr/bin:/bin:/usr/local/bin", "HOME=" + t.TempDir()}, vars...)
+	return append([]string{"PATH=/usr/bin:/bin:/usr/local/bin", "HOME=" + t.TempDir(), "TMPDIR=" + os.TempDir()}, vars...)
 }
 
 // suiteScript is a suite that writes a JUnit report. Each file below tests/ is a test case. It passes when the code holds the word fixed or the file holds the word always.
@@ -164,6 +165,30 @@ func runStepScript(t *testing.T, repo string, vars ...string) (string, int) {
 	require.ErrorAs(t, err, &exit, string(out))
 
 	return string(out), exit.ExitCode()
+}
+
+// The step script makes its work folder in TMPDIR. The suite runs below that folder, so its working folder shows where the script made it.
+func TestNewTestsStep_TheWorkFolderIsMadeInTheTMPDIRThatTheStepGets(t *testing.T) {
+	own, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	t.Setenv("TMPDIR", own)
+
+	repo, tip := scriptRepo(t, "fixed", map[string]string{"TestNew": "check"})
+	writeHeadReport(t, repo)
+
+	seen := filepath.Join(t.TempDir(), "seen")
+	out, code := runStepScript(t, repo, stepVars(tip, "pwd -P >> "+seen+"; sh suite.sh", "reports/*.xml", "tests/*", t.TempDir())...)
+	require.Zero(t, code, out)
+
+	folders, err := os.ReadFile(seen) //nolint:gosec // a file of the test
+	require.NoError(t, err)
+
+	ran := strings.Fields(string(folders))
+	require.Len(t, ran, 2, "the suite ran on the merge base and in the revert run")
+
+	for _, folder := range ran {
+		require.True(t, strings.HasPrefix(folder, filepath.Join(own, "gate-new-tests.")), "the suite ran in %s, outside %s", folder, own)
+	}
 }
 
 func TestNewTestsStep_ANewTestThatFailsOnTheBaseAndPassesOnTheHeadPasses(t *testing.T) {

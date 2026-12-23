@@ -357,6 +357,7 @@ A `command` step or a program `gate` with a `host` runs as a program on this mac
 
 - The job holds a slot of its class under the key `host:local`. With no block, the class `default` has one slot and any other class is refused. A command with `retries` takes no slot.
 - The job runs in the worktree of the item. When the sandbox of the project is on, the job runs in it, with the read, write and network lists of the gate. A sandbox that cannot start is an error, and the program does not run outside it.
+- On Linux, a gate in that sandbox cannot listen on a port and cannot start `bwrap` (see [The plan](sandbox.md#the-plan)). If the tests of the project need one of these, run the gate on a build host that has `credentials = "none"`. That does not work for a private repository, because such a host holds no forge credential to clone it with.
 - The job gets a small environment: the path, home, locale, proxy and certificate variables of the engine, and no `SSH_AUTH_SOCK`. This holds for a gate too, with the sandbox on or off. No other variable of the engine reaches it.
 - A job that reaches `max_run` is an error, as on a remote host. A shorter `timeout` of the call wins.
 - The process group of the job is a row in `agents.pgid` (see the [durable loop](durable-loop.md)). On Linux, with `agents.reap_leftovers` true, a job outside the sandbox also runs in a systemd user scope, and the row names it. After a crash, the next start stops the scope and kills the group before a run resumes, and then the job runs again.

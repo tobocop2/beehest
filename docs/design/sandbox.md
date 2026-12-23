@@ -305,6 +305,8 @@ If the gate starts a tool that is installed under the home folder, such as a mis
 
 The kernel limits a TCP connection by port only. The enforcer lets the command connect to the port of the proxy, on any address, and to no other port. The command can connect to no unix socket outside its plan. The enforcer does not limit UDP.
 
+On Linux, the plan of a gate names no port that the command can listen on, and no project key adds one. A test that listens on a free port of `127.0.0.1` fails with `bind: permission denied`. A gate also cannot start `bwrap`, which fails with `setting up uid map: Permission denied`. A project whose tests do one of these gets no green local gate with the sandbox on. Run that gate on a build host that has `credentials = "none"` in its host block (see [A gate on a build host](#a-gate-on-a-build-host)). The gate runs outside the sandbox there. This does not work for a private repository: the host job clones it with the config of the host, and a host with `credentials = "none"` holds no forge credential.
+
 The first line of the output of the gate is the plan. The report of the gate step records it, and a replay reads the recorded result.
 
 ### The test report
