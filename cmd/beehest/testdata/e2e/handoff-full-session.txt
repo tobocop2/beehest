@@ -34,7 +34,16 @@ env BEEHEST_AGENTS_MAX_BUDGET_USD=0
 exec beehestreal item add local paint-wall --title 'Paint the wall' --body-file body.txt
 ! exec beehestreal run paint-wall local --workflow flow/wf.star
 stderr 'the agent step agent:fix-1-note-1.* does not start'
-stderr 'stopped at its context cap with no cost cap'
+stderr 'unknown for the earlier agent step agent:fix-1#2 of run item-paint-wall-r1. That step stopped at its context cap, and the step had no cost cap'
+stderr 'To go on past this step, set agents.max_run_budget_usd \(or BEEHEST_AGENTS_MAX_RUN_BUDGET_USD\) to 0 for no cap, restart beehest and run beehest resume for the item'
+stderr 'set max_budget_usd in agents\(\) of runners.star'
+! stderr 'price'
+
+# The script does what the message says, and the item ends.
+env BEEHEST_AGENTS_MAX_RUN_BUDGET_USD=0
+exec beehestreal resume paint-wall
+exec beehestreal run paint-wall local --workflow flow/wf.star
+stdout 'item paint-wall finished'
 
 -- origin/readme.txt --
 The source repository.

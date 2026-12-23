@@ -732,7 +732,7 @@ An empty `own` checks no assignee and no author.
 - If the note step stops at a cap or says no text, the note holds the stop, the commit of the capped step and its last 1500 characters. The note is cut at 2400 characters.
 - `limit` is the most replacements of the step, and the library gives `HANDOFF_STEP_LIMIT` (2). `left` is one dict for the item, `{"left": HANDOFF_ITEM_LIMIT}` (3), that all calls of the item share.
 - A session that the call resumes can be full before the step starts. If that first run stops at the cap, the step gets a note step and a fresh session, and the stop counts for neither limit. So such a step has up to 3 replacements, and only a fresh session that stops puts the item on hold. After the note step, no call resumes the full session again.
-- The library asks `patched("handoff-resumed-<n>")` at each such stop, and `<n>` counts them in `left`. An open run that is past a stop keeps the count that it had for that step.
+- The library asks `patched("handoff-resumed-<n>")` at each such stop, and `<n>` counts them in `left`. An open run that is past a stop keeps the count that it had for that step. Use one `left` in a run: a second dict counts from 1 again, and its first such stop fails the run, because a run can use the name of a patch once.
 - A stop that is not `context` is returned as it is. When the last run still stops at the cap, or `left["left"]` is 0, the call holds the item with `hold_item` and sets `left["held"]` to the note. The caller ends the item. A `limit` of 0 runs the step once and holds nothing.
 - An adapter that reports no context figure never reaches the cap, so for it the call runs the step once.
 - The remediation example calls `handoff_agent` for the implement step, its sweep and each fix, with the cap `vars.round.handoff_percent` (default 80). The three kinds of step share one `left` for the item, so an item has 3 replacements in all, and a stop of a resumed session uses none of them. Each fix is started through the argument `fix_agent` of `review_fix`. The prompts `implement.md`, `fix.md` and `sweep.md` show the note in the input `handoff`, and show nothing when it is empty. The design, review and answer steps hand off nothing. An item that has no hand-off left goes on hold, and the answer of the owner ends the item with the REFUSE that names the cap.
@@ -1581,7 +1581,7 @@ The report:
 
 The library `review_fix.star` does not fit this workflow:
 
-- Its fix step needs an implementer agent and resumes that session.
+- Its fix step needs an implementer agent and goes on in the session of the last lane.
 - It needs a model for each of its steps, and it sets its own forbidden commands for code.
 - Its loop goes back to one fix step, while the notes come from one agent for each sub-question, and a failed check goes back to the research step of each file that failed.
 

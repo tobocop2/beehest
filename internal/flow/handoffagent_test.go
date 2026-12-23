@@ -454,6 +454,19 @@ func TestHandoff_AStopOfAResumedSessionUsesNoReplacementOfTheItem(t *testing.T) 
 	assert.Empty(t, writer.notes, "no hold")
 }
 
+func TestHandoff_AStopOfAResumedSessionWithNoReplacementLeftGetsAFreshSession(t *testing.T) {
+	t.Parallel()
+
+	rig, writer := holdingHandoffRig(t)
+	rig.script(handoffScript{ends: map[string]agent.Outcome{"agent:a": agent.OutcomeContextCap}, note: "the note"})
+
+	_, err := rig.runHandoffAnswered(t, handoffFlow("left[\"left\"] = 0\n"+resumingCall("a")))
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"agent:a", "agent:a-note-1", "agent:a-1"}, rig.calls())
+	assert.Empty(t, writer.notes, "no hold")
+}
+
 func TestHandoff_AStepThatResumesAFullSessionHoldsTheItemOnlyAfterItsFreshSessionsStop(t *testing.T) {
 	t.Parallel()
 

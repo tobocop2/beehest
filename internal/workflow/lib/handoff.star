@@ -81,7 +81,7 @@ def _held(item, left, name, why):
     left["held"] = hold_item(name = name + "-hold", id = item.id, raw = json.encode(note), people = left.get("people", []))
 
 def _free_stop(step, left, limit, call):
-    """Says whether the stop of the first run uses no replacement: the call resumed a session, and that session was full before the step did its work.
+    """Says whether the stop of the first run uses no replacement: the call resumed a session, and that session can be full before the step does its work.
     left counts these stops, because a run may use the name of a patch once. An open run that recorded what follows such a stop keeps the count that it had."""
     if limit <= 0 or step.stop != "context" or call.get("resume", "") == "":
         return False

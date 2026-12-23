@@ -1288,7 +1288,7 @@ sequenceDiagram
     loop until the full review approved, at most 6 candidates for the pull request
         loop up to 3 times, until a scoped review approves
             opt findings are due
-                F->>A: run a scoped fix with the findings (resumes the implement session in fix rounds up to escalate_after, when both steps use one runner)
+                F->>A: run a scoped fix with the findings (goes on in the session of the last lane in fix rounds up to escalate_after, when both steps use one runner)
             end
             F->>A: run a scoped review of the diff, pinned to the head of the worktree
             A-->>F: verdict

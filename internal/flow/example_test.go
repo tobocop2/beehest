@@ -421,7 +421,7 @@ func libraryLoop(head, extra string) string {
 		"    review_fix(item, impl, \"prompts/review.md\", \"prompts/fix.md\", base = \"integration\", facts = facts(), steps = facts().vars[\"round\"][\"steps\"]" + extra + ")\n"
 }
 
-// The fixes after candidate k are fix round k, as the fix after review k was before the scoped loop. Rounds 1 to 3 resume the implementer on sonnet;
+// The fixes after candidate k are fix round k, as the fix after review k was before the scoped loop. Rounds 1 to 3 go on in the session of the last lane on sonnet;
 // round 4 starts fresh on opus. Candidate 1 has two scoped fixes after a clean implementer, and they are round 1 too.
 func TestReviewFix_FixRoundThreeResumesTheImplementerOnSonnetAndRoundFourStartsFreshOnOpus(t *testing.T) {
 	t.Parallel()

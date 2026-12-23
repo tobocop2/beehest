@@ -13,7 +13,7 @@ import (
 	"github.com/tobocop2/beehest/internal/agent"
 )
 
-// These tests move an open run of the example from the library files before the change onto the files as they are now. alpha.11 and the batch base before the change hold the same two files.
+// These tests move an open run of the example from the library files before the change onto the files as they are now. The two old files are the ones of alpha.11.
 // The library is part of the binary, so the example loads copies of the two files from its own folder, and the test swaps the copies.
 
 // installHandoffLibrary writes handoff.star and review_fix.star into the folder of the workflow file: the texts before the change, or the texts as they are now.
