@@ -93,3 +93,23 @@ func TestLogins_AnAgentWithNoUsageReportHasNoHeadroom(t *testing.T) {
 
 	assert.False(t, loginsReading(cfg, nil).Headroom(t.Context()))
 }
+
+func TestInitAgents_OnlyAnAgentThatReportsNoDollarsNeedsAPrice(t *testing.T) {
+	t.Parallel()
+
+	needs := map[model.Agent]bool{}
+	for _, agent := range initAgents(agentEntries(nil)).List {
+		needs[agent.Name] = agent.NeedsPrice
+	}
+
+	assert.Equal(t, map[model.Agent]bool{claude.Name: false, codex.Name: true, gemini.Name: true, opencode.Name: false}, needs)
+}
+
+func TestInitAgents_TheDefaultAgentIsTheOneOfTheRunnersAndNoneForNoRunner(t *testing.T) {
+	t.Parallel()
+
+	agents := initAgents(agentEntries(nil))
+
+	assert.Empty(t, agents.Default(nil))
+	assert.Equal(t, opencode.Name, agents.Default([]model.Runner{{Name: "o", Agent: opencode.Name}}))
+}

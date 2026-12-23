@@ -1,0 +1,76 @@
+# A user with only OpenCode gets from beehest init to a pushed branch. init needs the name of the model.
+isolate
+env HOME=$WORK/home
+# A new config folder: init finds no runners.star and no project.
+env BEEHEST_CONFIG=$WORK/conf
+
+exec git init -q -b main origin
+exec git -C origin add readme.txt Makefile .gitignore
+exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m start
+subst fake/opencode
+chmod 755 fake/opencode
+mkdir home/.local/share/opencode
+
+cd origin
+! exec beehestreal init
+stderr 'opencode needs a model name'
+! exists ../conf
+exec beehestreal init --model local/coder
+stdout 'Agent: opencode, model local/coder\.'
+cd $WORK
+# The script tests the flow, not the sandbox: the fake opencode writes its log outside the work folder, and a Linux host needs bubblewrap.
+replace conf/projects/origin.star 'sandbox = "on",' 'sandbox = "off",'
+cd origin
+
+exec beehestreal check config
+exec beehestreal check workflow --dry-run
+exec beehestreal item add origin add-greeting --title 'Add a greeting' --body-file ../body.txt
+exec beehestreal run add-greeting origin
+stdout 'item add-greeting finished'
+cmp ../calls.log ../expected-calls.log
+
+# The branch is in the source repository, with the commit that beehest made.
+exec git -C ../origin show add-greeting:greeting.txt
+stdout 'hello'
+exec git -C ../origin log -1 --format=%an:%s add-greeting
+stdout '^beehest:add a greeting$'
+
+-- origin/readme.txt --
+The source repository.
+-- origin/Makefile --
+check: ; @mkdir -p reports && echo '<testsuite tests="1"/>' > reports/r.xml
+-- origin/.gitignore --
+reports/
+-- body.txt --
+Add a file with a greeting.
+-- home/.gitconfig --
+[user]
+	name = e2e
+	email = e2e@example.com
+-- expected-calls.log --
+plan
+implement
+review
+-- fake/opencode --
+#!/bin/sh
+# The fake opencode. It names the step from the first words of the shipped prompt on stdin, and leaves its work as files.
+if [ "$1" = "--version" ]; then echo 1.19.5; exit 0; fi
+step=
+write=
+while IFS= read -r line; do
+  case $line in
+    'Read the task below'*) step=plan ;;
+    'Make the change that'*) step=implement ;;
+    'Review the whole change'*) step=review ;;
+    'Fix each problem'*) step=fix ;;
+    'Write the verdict to '*) write=${line#Write the verdict to }; write=${write%% as JSON*} ;;
+    'Write the commit message to '*) write=${line#Write the commit message to }; write=${write%% as JSON*} ;;
+  esac
+done
+echo "$step" >> "@WORK@/calls.log"
+case $step in
+  implement) echo hello > greeting.txt && printf '{"commit_subject":"add a greeting"}\n' > "$write" ;;
+  review) printf '{"verdict":"approve","mechanism":"","dependency":""}\n' > "$write" ;;
+esac
+echo '{"type":"text","sessionID":"s1","part":{"type":"text","text":"done"}}'
+echo '{"type":"step_finish","sessionID":"s1","part":{"type":"step-finish","reason":"stop","tokens":{"total":2,"input":1,"output":1,"reasoning":0,"cache":{"write":0,"read":0}},"cost":0}}'

@@ -151,6 +151,13 @@ type agentAdapter struct {
 	reportsUsage bool
 	configFix    func(string) string
 	tokenFix     func(string) string
+	setup        initSetup
+}
+
+// initSetup is what beehest init writes and says for an agent: the product name, the login folder of the runner, the model, and for an agent with no
+// model the way to see the names.
+type initSetup struct {
+	title, dir, model, listModels string
 }
 
 // hostAdapter is the registration of a host provider: the constructor and the sentinel errors of a failed run.
@@ -212,10 +219,11 @@ func agentEntries(env map[string]string) map[model.Agent]agentAdapter {
 			reportsUsage: true,
 			configFix:    claude.ConfigFix,
 			tokenFix:     claude.TokenFix,
+			setup:        initSetup{title: "Claude Code", dir: "~/.claude", model: "sonnet"},
 		},
-		codex.Name:    {build: func() agent.Adapter { return codex.New() }},
-		gemini.Name:   {build: func() agent.Adapter { return gemini.New(gemini.SystemSettings(runtime.GOOS)) }},
-		opencode.Name: {build: func() agent.Adapter { return opencode.New() }},
+		codex.Name:    {build: func() agent.Adapter { return codex.New() }, setup: initSetup{title: "Codex", dir: "~/.codex", listModels: "Open codex and type /model to see the names"}},
+		gemini.Name:   {build: func() agent.Adapter { return gemini.New(gemini.SystemSettings(runtime.GOOS)) }, setup: initSetup{title: "the Gemini CLI", dir: "~", listModels: "Open gemini and type /model to see the names"}},
+		opencode.Name: {build: func() agent.Adapter { return opencode.New() }, setup: initSetup{title: "OpenCode", dir: "~/.local/share", listModels: "List the names with `opencode models`"}},
 	}
 }
 
@@ -938,4 +946,24 @@ func (a adapters) checkTools(ctx context.Context, project model.Project) error {
 	}
 
 	return nil
+}
+
+// initAgents gives beehest init the agents of the table.
+func initAgents(agents map[model.Agent]agentAdapter) cli.InitAgents {
+	made := cli.InitAgents{Default: func(runners []model.Runner) model.Agent {
+		kind, _ := defaultAgent(runners, agents)
+
+		return kind
+	}}
+
+	for _, name := range slices.Sorted(maps.Keys(agents)) {
+		entry := agents[name]
+		profile := entry.build().Profile()
+		made.List = append(made.List, cli.InitAgent{
+			Name: name, Title: entry.setup.title, Binary: profile.Binary, ConfigDir: entry.setup.dir, Model: entry.setup.model, ListModels: entry.setup.listModels,
+			OwnSandbox: !profile.Sandbox && !profile.Confine, NeedsPrice: profile.BudgetFlag == "" && !profile.StreamsCost,
+		})
+	}
+
+	return made
 }

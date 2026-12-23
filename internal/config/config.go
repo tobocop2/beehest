@@ -128,6 +128,20 @@ func LoadFolder(dir string, env map[string]string, adapters Adapters) (Config, P
 	return cfg, problems
 }
 
+// LoadRunners returns the runners of runners.star in dir, in file order, and none for a folder with no such file. It reads no project file.
+func LoadRunners(dir string, adapters Adapters) ([]model.Runner, error) {
+	windows, err := declaredRegistry(adapters)
+	if err != nil {
+		return nil, err
+	}
+
+	cfg := DefaultConfig()
+	cfg.Dir, cfg.Pools = dir, defaultPools(adapters)
+	err = cfg.loadRunners(adapters, windows)
+
+	return cfg.Runners, err
+}
+
 // loadFiles reads the runners file and the project files. Two agents that declare one usage window with two defaults refuse the registry, and no file is read.
 func (c *Config) loadFiles(adapters Adapters) Problems {
 	windows, err := declaredRegistry(adapters)
@@ -172,10 +186,10 @@ func (c *Config) claimProblems(adapters Adapters) Problems {
 
 func (c *Config) loadRunners(adapters Adapters, windows []model.WindowSpec) error {
 	if old := filepath.Join(c.Dir, oldRunnersFileName); isFile(old) {
-		return refuseOld(old, runnersFileName)
+		return refuseOld(old, RunnersFileName)
 	}
 
-	path := filepath.Join(c.Dir, runnersFileName)
+	path := filepath.Join(c.Dir, RunnersFileName)
 	if !isFile(path) {
 		return nil
 	}
@@ -406,7 +420,7 @@ func (c Config) concurrencyProblems(runnersPath string) Problems {
 func (c Config) Validate() Problems {
 	var problems Problems
 
-	runnersPath := filepath.Join(c.Dir, runnersFileName)
+	runnersPath := filepath.Join(c.Dir, RunnersFileName)
 
 	problems = append(problems, c.limitProblems(runnersPath)...)
 

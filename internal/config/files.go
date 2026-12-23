@@ -12,8 +12,8 @@ import (
 )
 
 const (
-	// runnersFileName is the file with the agent logins, the agent limit and the pool caps.
-	runnersFileName = "runners.star"
+	// RunnersFileName is the file with the agent logins, the agent limit and the pool caps.
+	RunnersFileName = "runners.star"
 	// oldRunnersFileName is the name that the runners file had before the config files became Starlark.
 	oldRunnersFileName = "runners.hcl"
 	// projectsDirName is the folder with one Starlark file for each project.
