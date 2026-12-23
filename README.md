@@ -117,22 +117,21 @@ You need [Claude Code](https://claude.ai/code), [Codex](https://github.com/opena
 ```bash
 brew install --cask tobocop2/tap/beehest   # macOS
 # or, on macOS and Linux: curl -fsSL https://tobocop2.github.io/beehest/install.sh | sh
-# or, on Arch Linux: yay -S beehest-bin
+# on Arch Linux, use the line above: the AUR package beehest-bin comes with the first stable release
 # or, with Docker or Nix: see docs/getting-started.md
 
 cd ~/work/myrepo                  # the top folder of your git repository
-beehest init                      # writes the project file, workflow.star and prompts/
-
-CONFIG="${BEEHEST_CONFIG:-$HOME/.config/beehest}"   # the folder that init wrote the project file into
-echo 'runner(name = "claude", agent = "claude", config_dir = "~/.claude")' > "$CONFIG/runners.star"   # one Claude runner
-# for Codex, Gemini or OpenCode, use the runner line in docs/getting-started.md
+beehest init --agent claude       # writes runners.star, the project file, workflow.star and prompts/
+beehest doctor                    # checks the tools and the login
 
 beehest check workflow --dry-run  # walk the workflow, no agent calls
 beehest item add myrepo fix-login --title "Fix the login" --body-file task.md
 beehest run fix-login             # no --workflow: run reads workflow.star in this folder
 ```
 
-The result is a branch named `fix-login` in your repository. If the run stops, run the same command again. `beehest status` lists the runs and the questions that wait for you.
+The result is a branch named `fix-login` in your repository. If the run is interrupted, run the same command again. If it fails, run `beehest resume fix-login`, then `beehest cancel fix-login`, then `beehest run fix-login` to start it again. `beehest status` lists the runs and the questions that wait for you.
+
+With OpenCode, run `beehest init --agent opencode --model <name>`. The command `opencode models` lists the names. `beehest init` sets no dollar cap: set `max_run_budget_usd` in `runners.star` to limit the cost of a run.
 
 [Getting started](docs/getting-started.md) explains what `beehest init` writes, the runner for each agent, and the `repo` setting that a project with a GitHub, Forgejo or Gitea forge needs.
 

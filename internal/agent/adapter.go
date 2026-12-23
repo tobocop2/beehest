@@ -91,7 +91,7 @@ type Profile struct {
 	Input *Input
 }
 
-// NoUsage returns the reading of an agent that cannot report usage. The pool never picks a runner with such a reading.
+// NoUsage returns the reading of an agent that cannot report usage. The pool picks such a runner only when no runner of the config reports usage.
 func NoUsage(name model.Agent) model.Reading {
 	return model.Unknown("the " + string(name) + " agent cannot report usage")
 }

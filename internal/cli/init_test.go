@@ -3,9 +3,11 @@ package cli_test
 import (
 	"bytes"
 	"context"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -55,12 +57,28 @@ func initRepo(t *testing.T, branch string, initArgs ...string) string {
 	return repo
 }
 
+// runInit runs init with claude on PATH and "make check" as the named gate, unless the call gives a PATH or a gate.
 func runInit(t *testing.T, env map[string]string, args ...string) (int, string, string) {
+	t.Helper()
+
+	if !slices.Contains(args, "--gate") {
+		args = append(slices.Clone(args), "--gate", "make check")
+	}
+
+	env = maps.Clone(env)
+	if env["PATH"] == "" {
+		env["PATH"] = agentPath(t, "claude")
+	}
+
+	return runInitRaw(t, env, args...)
+}
+
+func runInitRaw(t *testing.T, env map[string]string, args ...string) (int, string, string) {
 	t.Helper()
 
 	var stdout, stderr bytes.Buffer
 
-	code := cli.Execute(context.Background(), append([]string{"init"}, args...), cli.BuildInfo{Modules: modules(), Registry: registry(), Version: "x"}, env, &stdout, &stderr)
+	code := cli.Execute(context.Background(), append([]string{"init"}, args...), cli.BuildInfo{Modules: modules(), Registry: registry(), Version: "x", Agents: testAgents()}, env, &stdout, &stderr)
 
 	return code, stdout.String(), stderr.String()
 }
@@ -147,7 +165,7 @@ func TestInit_WritesTheWorkflowAndPromptsIntoTheRepository(t *testing.T) { //nol
 		assert.Contains(t, stdout, file)
 	}
 
-	assert.Contains(t, stdout, "--gate", "the output tells the user to set the gate")
+	assert.Contains(t, stdout, `The gate is "make check"`, "the output names the gate")
 }
 
 func TestInit_TheFilesAndFoldersAreOnlyForTheUser(t *testing.T) { //nolint:paralleltest // the test changes the folder of the process
@@ -568,7 +586,7 @@ func TestInit_AFailedWriteToTheOutputIsReported(t *testing.T) { //nolint:paralle
 
 			var stderr bytes.Buffer
 
-			code := cli.Execute(context.Background(), []string{"init", "--config", t.TempDir()}, cli.BuildInfo{Registry: registry(), Version: "x"}, map[string]string{}, &failAfter{n: writes}, &stderr)
+			code := cli.Execute(context.Background(), []string{"init", "--config", t.TempDir(), "--gate", "make check"}, cli.BuildInfo{Registry: registry(), Version: "x", Agents: testAgents()}, map[string]string{"PATH": agentPath(t, "claude")}, &failAfter{n: writes}, &stderr)
 
 			require.NotEqual(t, 0, code)
 			assert.Contains(t, stderr.String(), errFake.Error())
@@ -598,9 +616,9 @@ func stubFiles() []string {
 	return []string{filepath.Join(stubgen.FolderName, stubgen.BuiltinsFile), filepath.Join(stubgen.FolderName, filepath.FromSlash(stubgen.JSONFile))}
 }
 
-// configFiles lists the files that init writes into the config folder: the project file and the stubs.
+// configFiles lists the files that init writes into a new config folder: the project file, runners.star and the stubs.
 func configFiles() []string {
-	files := append([]string{initProject}, stubFiles()...)
+	files := append([]string{initProject, "runners.star"}, stubFiles()...)
 	sort.Strings(files)
 
 	return files

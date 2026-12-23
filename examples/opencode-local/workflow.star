@@ -6,7 +6,7 @@ load("@beehest//review_fix.star", "is_void", "void_names")
 # The model of every agent step: lilbee/ and the key under provider.lilbee.models in the OpenCode config. The line `Model:` of the README names the same key.
 MODEL = "lilbee/unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF/Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf"
 
-# The runner of runners.star. OpenCode reports no usage, so the pool never picks it, and every agent call must name it.
+# The runner of runners.star. Every agent call names it, so a runner of another agent in that file takes no step.
 RUNNER = "local"
 
 # The branch that the pull request targets. Set BASE when the base_branch of the project is not main.

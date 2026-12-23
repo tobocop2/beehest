@@ -9,10 +9,11 @@ Pick one way.
 ```bash
 brew install --cask tobocop2/tap/beehest   # macOS
 curl -fsSL https://tobocop2.github.io/beehest/install.sh | sh   # macOS and Linux, no package manager
-yay -S beehest-bin   # Arch Linux, from the AUR
 docker run --rm ghcr.io/tobocop2/beehest:0.1.0-alpha.10 --version   # any platform with Docker
 nix profile install github:tobocop2/beehest   # Linux and macOS with Nix
 ```
+
+On Arch Linux, use the install script. The AUR package `beehest-bin` comes with the first stable release. The Homebrew cask is for macOS only.
 
 The image tag `latest` exists only from the first stable release. Run `beehest version` to see the version of your build.
 
@@ -24,19 +25,23 @@ The state is in SQLite by default. To keep it in Postgres, set `BEEHEST_DATABASE
 
 ## What `beehest init` writes
 
-`beehest init` writes the project file `projects/<name>.star` into the config folder (`$BEEHEST_CONFIG`, else `~/.config/beehest`). It writes `workflow.star` and `prompts/` into the repository.
+`beehest init` writes the project file `projects/<name>.star` into the config folder (`$BEEHEST_CONFIG`, else `~/.config/beehest`). It writes `workflow.star` and `prompts/` into the repository. A config folder with no `runners.star` gets one with a runner of your agent.
 
-Each review of that workflow reads the whole change of the item: the diff from the base branch to the head that passed the gate. A review after a fix reads the same range, not only the fix. If you made your files with an earlier version, copy `workflow.star` and `prompts/review.md` from [`examples/local`](../examples/local).
+Each review of that workflow reads the whole change of the item: the diff from the base branch to the head that passed the gate. A review after a fix starts at the same commit, not at the fix, and the head moves with the fix. If you made your files with an earlier version, copy `workflow.star` and `prompts/` from [`examples/local`](../examples/local). If an item is running, let it end or cancel it before you copy the files. A run that stopped on the new prompt continues with `beehest resume <item> --on-this-file`.
 
 `beehest init` never replaces a file. If one of them exists, it names the file and writes nothing.
 
-Set the gate to the test command of your repository with `--gate`, or edit the project file. Run `beehest init --help` for the other flags.
+The gate is `make check`, and it must write JUnit XML to `reports/*.xml`. A repository with no `make check` needs `--gate` and `--test-report`, or `beehest init` writes nothing. Run `beehest init --help` for the other flags.
+
+The workflow runs the gate before the first agent step. If the gate cannot run, or if it fails on the base branch, the run stops and starts no agent. After you repair the base branch, start the item again with the commands in the error. An item with no commit of its own moves to the new base.
+
+`beehest init` sets no dollar cap. Set `max_run_budget_usd` in `runners.star` to limit the cost of a run.
 
 `beehest init` also writes the editor stubs of the builtins into `stubs/` of the config folder. The stubs are generated. `beehest run`, `beehest round continue`, `beehest round restart` and `beehest serve` replace them when the binary changes.
 
 ## Pick your agent
 
-The runner names the agent and the folder that holds its login. Write the one line for your agent into `runners.star` in the config folder. The four lines below are alternatives, not a set.
+The runner names the agent and the folder that holds its login. `beehest init` takes the agent of `--agent`, else the default agent of `runners.star`, else the one agent CLI on `PATH`. It writes the runner line into a new `runners.star`. The lines below are a reference for a second login or another agent.
 
 ```starlark
 runner(name = "claude", agent = "claude", config_dir = "~/.claude")

@@ -10,7 +10,7 @@ import (
 // Name is the name the OpenCode agent is chosen by.
 const Name model.Agent = "opencode"
 
-// ReadUsage returns an unknown reading, because OpenCode has no usage report. The pool never picks a runner whose usage is unknown.
+// ReadUsage returns an unknown reading, because OpenCode has no usage report. The pool picks such a runner only when no runner of the config reports usage.
 func (Adapter) ReadUsage(context.Context, model.Runner) model.Reading {
 	return agent.NoUsage(Name)
 }

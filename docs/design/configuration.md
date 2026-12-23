@@ -40,6 +40,8 @@ Each `.star` file is Starlark with the step limit of the workflow files. The lim
 
 `pool(...)` sets the usage caps of the runners, in percent. Call it once. Each key is the name of a usage window that an agent reports, and each key is optional. `beehest run` picks the runner that is under every cap of its agent.
 
+A step that names no runner uses the default agent. That is the agent of the first runner whose agent reports usage, else the agent of the first runner. For an agent with no usage report, `beehest run` picks its first runner that is not busy, else its first runner. No usage cap applies to it. The pick never moves to another agent.
+
 Each agent declares its windows and the default cap of each. A cap applies to every agent that declares its window. A cap on a window that the agent of a runner does not report does not apply to that runner. Two agents that declare one window name declare one default.
 
 A key that no agent declares is refused, and the message lists the names. A key that ends in `_max` after the name of a declared window, such as `five_hour_max`, is refused too, and the message names the form `five_hour = N`.
@@ -170,13 +172,19 @@ The example refuses any other key under `round`.
 
 ### `beehest init`
 
-`beehest init` runs in the top folder of a git repository. Git decides: a subfolder, a folder with an empty `.git` folder inside a repository, a bare repository and the inside of a `.git` folder are refused. If git is not on PATH, init says so. It writes `projects/<name>.star` into the config folder, and `workflow.star` and `prompts/` (`plan.md`, `implement.md`, `review.md`, `fix.md`) into the repository. The workflow and the prompts are the files of `examples/local`.
+`beehest init` runs in the top folder of a git repository. Git decides: a subfolder, a folder with an empty `.git` folder inside a repository, a bare repository and the inside of a `.git` folder are refused. If git is not on PATH, init says so. It writes `projects/<name>.star` into the config folder, and `workflow.star` and `prompts/` (`plan.md`, `implement.md`, `review.md`, `fix.md`) into the repository. The workflow and the prompts are the files of `examples/local`, with the model in the line `MODEL` of the workflow. A config folder with no `runners.star` gets one with a runner of the agent.
 
-The project file holds `source` (the absolute path of the repository), `base_branch`, `sandbox = "on"`, `gate` and `test_report`. The flags set the values:
+The agent is `--agent`, else the default agent of `runners.star`, else the one agent CLI on `PATH`. With no agent on `PATH`, or with more than one, init writes nothing. A `runners.star` with no runner of the agent also makes init write nothing, and init names the line to add. If the default agent of `runners.star` is another agent, the line `RUNNER` of the workflow names the first runner of the chosen agent.
+
+With no `--gate`, init runs `make -n check`. If that fails, init writes nothing.
+
+The project file holds `source` (the absolute path of the repository), `base_branch`, `sandbox`, `gate` and `test_report`. `sandbox` is `"on"`, or `"off"` for an agent that runs in its own sandbox only. The flags set the values:
 
 | Flag | Default |
 |---|---|
 | `--config` | `$BEEHEST_CONFIG`, then `~/.config/beehest` |
+| `--agent` | The default agent of `runners.star`, else the one agent CLI on `PATH`. |
+| `--model` | `sonnet` for Claude Code. Another agent needs the flag. |
 | `--name` | The folder name of the repository. A name uses letters, digits, `-`, `_` and `.`, with no leading dot. |
 | `--base-branch` | The local branch that `git symbolic-ref HEAD` names, so a branch with no commit yet counts. A detached HEAD, or a HEAD that names a remote ref, needs the flag. |
 | `--gate` | `make check` |
@@ -184,7 +192,7 @@ The project file holds `source` (the absolute path of the repository), `base_bra
 
 `init` also writes the editor stubs of the builtins into `stubs/` of the config folder. They are generated: `init` and each start of `beehest run`, `beehest round continue`, `beehest round restart` or `beehest serve` replace a stub that differs from the stubs of the binary, and a hand edit is lost. A `stubs/` folder of an earlier `init` never makes `init` refuse. If the folder cannot be written, `init` exits non-zero and names the files that it already wrote. At an engine start the same failure prints one line to stderr and the run goes on. A config folder under version control shows a diff after an upgrade. `beehest workflow stubs --out <folder>` writes the stubs elsewhere.
 
-`init` checks every target before it writes. If any target exists, it names each one, exits non-zero and writes nothing. It has no flag to replace a file, and a symbolic link at a target counts as a file. A `prompts` folder or a `projects` folder that is a symbolic link is followed, because the user made the link. If a write fails, it names the files that it already wrote and does not remove them. It writes no `runners.star`, makes no commit and stages nothing.
+`init` checks every target before it writes. If any target exists, it names each one, exits non-zero and writes nothing. It has no flag to replace a file, and a symbolic link at a target counts as a file. A `prompts` folder or a `projects` folder that is a symbolic link is followed, because the user made the link. If a write fails, it names the files that it already wrote and does not remove them. It never changes an existing `runners.star`, makes no commit and stages nothing.
 
 ### `beehest check config`
 

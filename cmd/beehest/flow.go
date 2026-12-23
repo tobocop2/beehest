@@ -49,7 +49,33 @@ func newLogins(cfg config.Config, opts flow.Options) logins {
 
 // loginsReading is newLogins with the reader of the usage given. A test of the whole command gives a reader that needs no login.
 func loginsReading(cfg config.Config, read pool.Reader) logins {
-	return logins{projects: cfg.Projects, pool: poolPick(cfg, stepAgent, read, pool.Select), overCap: poolPick(cfg, stepAgent, read, pool.SelectOverCap), reset: poolReset(cfg, read), room: poolRoom(cfg, stepAgent, read)}
+	kind, reports := defaultAgent(cfg.Runners, agentEntries(nil))
+	made := logins{projects: cfg.Projects, reset: poolReset(cfg, read)}
+
+	// An agent with no usage report has no cap to compare and no room to tell, so its pick reads nothing.
+	if !reports {
+		made.pool = firstFreePick(cfg.Runners, kind)
+		made.overCap = made.pool
+
+		return made
+	}
+
+	made.pool, made.overCap = poolPick(cfg, kind, read, pool.Select), poolPick(cfg, kind, read, pool.SelectOverCap)
+	made.room = poolRoom(cfg, kind, read)
+
+	return made
+}
+
+// firstFreePick returns the pick of an agent with no usage report: the first of its runners that is not busy, else its first.
+func firstFreePick(runners []model.Runner, kind model.Agent) func(ctx context.Context, busy []string) (string, error) {
+	return func(_ context.Context, busy []string) (string, error) {
+		runner, found := pool.FirstFree(runners, kind, busy...)
+		if !found {
+			return "", fmt.Errorf("pick a runner from the pool: %w", errEmptyRunners)
+		}
+
+		return runner.Name, nil
+	}
 }
 
 // poolRoom returns the function that reads the usage of the runners of the agent kind and says whether each one is known and under both usage caps.

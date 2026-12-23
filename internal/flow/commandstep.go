@@ -191,7 +191,7 @@ func limitsOf(c commandRaw) (processes int, class string, err error) {
 
 // request makes the request of a call from its program, host and timeout. The caller adds stdin and the environment.
 func (s *script) request(run starlark.Value, host, timeout string) (CommandRequest, error) {
-	request := CommandRequest{Project: s.in.Project, Item: s.in.Item, Host: host, TreeStart: s.treeStart}
+	request := CommandRequest{Project: s.in.Project, Item: s.in.Item, Host: host, TreeStart: s.treeStart, TreeBase: s.in.Base}
 
 	var err error
 	if request.BuildHost, err = s.buildCluster(); err != nil {
@@ -536,7 +536,7 @@ func (e *Engine) reuseProjectGate(ctx context.Context, request CommandRequest) (
 		return gateStart{}, err
 	}
 
-	if err := e.remakeTree(ctx, request); err != nil {
+	if err := e.ensureGateTree(ctx, request); err != nil {
 		return gateStart{}, err
 	}
 
@@ -595,7 +595,7 @@ func (e *Engine) requiredOf(job GateJob, project string) []string {
 // A wait that ended as lost while the run still runs gives the lost job and no outputs. A wait that a cancel stopped stays an error.
 func (e *Engine) finishProjectGate(ctx context.Context, in ExclusiveInput, start gateStart) (gateFinish, error) {
 	request := in.Request
-	if err := e.remakeTree(ctx, request); err != nil {
+	if err := e.ensureGateTree(ctx, request); err != nil {
 		return gateFinish{}, err
 	}
 
@@ -653,14 +653,14 @@ func recordedKey(gated GateResult, key GateKey) string {
 	return ""
 }
 
-// remakeTree makes the worktree of a round item again at its tree start when someone removed it, so the project gate, which reads the folder by its path, finds it.
-// A request with no tree start makes nothing.
-func (e *Engine) remakeTree(ctx context.Context, request CommandRequest) error {
-	if request.TreeStart == "" {
+// ensureGateTree makes the worktree of the item when it has none, so the project gate, which reads the folder by its path, finds it. A round item gets
+// it at its tree start. A project with no repository has no worktree to make.
+func (e *Engine) ensureGateTree(ctx context.Context, request CommandRequest) error {
+	if !e.hasRepository(request.Project) {
 		return nil
 	}
 
-	if _, err := e.deps.Trees.Ensure(ctx, request.Project, request.Item, request.TreeStart, ""); err != nil {
+	if _, err := e.deps.Trees.Ensure(ctx, request.Project, request.Item, request.TreeStart, request.TreeBase); err != nil {
 		return fmt.Errorf("find the folder of item %s: %w", request.Item, err)
 	}
 

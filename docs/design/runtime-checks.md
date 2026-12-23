@@ -77,7 +77,7 @@ An agent lists its windows from the shortest to the longest. The pick compares t
 
 The refusal lists the caps of the agent in the sorted order of the window names.
 
-A runner whose usage is unknown is never picked.
+For an agent that reports usage, a runner whose usage is unknown is never picked.
 
 ### Busy logins
 
