@@ -1125,9 +1125,5 @@ func hostSteps(project model.Project, status Status) []Step {
 
 // tail returns the last reportLimit bytes of the output, without a cut character at the start.
 func tail(output string) string {
-	if len(output) <= reportLimit {
-		return output
-	}
-
-	return strings.ToValidUTF8(output[len(output)-reportLimit:], "")
+	return lastBytes(output, reportLimit)
 }

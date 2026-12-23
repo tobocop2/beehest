@@ -60,7 +60,7 @@ func localVerdict(ctx context.Context, request Request, head, out string, code i
 func failedJob(project model.Project, head, out string) Result {
 	if marked, found := markedResult(out, project); found {
 		marked.Head = head
-		marked.Report = tail(marked.Report + "\nthe log of the gate job:\n" + out)
+		marked.Report = endOf(marked.Report + "\nthe log of the gate job:\n" + out)
 
 		return marked
 	}

@@ -53,6 +53,21 @@ func TestReport_ARedLocalListHoldsTheLinesOfTheFailedStepBeforeALongLaterStep(t 
 	assert.NotContains(t, result.Report, "is cut", "nothing of the step is cut")
 }
 
+func TestReport_AGreenLocalListKeepsTheLastBytesOfItsOutput(t *testing.T) {
+	t.Parallel()
+
+	shell := listShell{"make fmt": {output: lintLine}, "make lint": {}, "make test": {output: noisy + "THE-END"}}
+	g := gate.New(shell.run, (&fakeTree{states: []gate.State{clean(headA)}}).read, func(model.Project) (gate.Remote, error) { return &fakeRemote{}, nil })
+
+	result, err := g.Run(context.Background(), gate.Request{Project: listProject("local"), Dir: "/w"})
+	require.NoError(t, err)
+
+	assert.True(t, result.Passed)
+	assert.Contains(t, result.Report, "THE-END")
+	assert.NotContains(t, result.Report, lintLine, "the start of the output is over the limit")
+	assert.LessOrEqual(t, len(result.Report), 16*1024)
+}
+
 func TestReport_ALocalStepWithMoreOutputThanTheLimitSaysThatItIsCut(t *testing.T) {
 	t.Parallel()
 
