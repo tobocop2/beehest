@@ -232,6 +232,16 @@ Every agent call returns `committed`. It is true when the commit of the item fol
 - The push of the sync branch in the example workflow reads it: a resolve that made no commit ends on the head it started on, which is not a commit of the sync branch, so the workflow pushes nothing.
 - A record made before the render step kept the commit gives false.
 
+### The `uncommitted` output
+
+Every agent call returns `uncommitted`: the paths in the item folder with changes that no commit holds when the step ends. Each path is one line in quotes, with escapes, so a file name cannot add a line to a prompt. The step `<name>/commit` records it after the commit of the engine.
+
+- It lists the changes that make the gate refuse the folder, whichever step made them. An ignored file is in neither.
+- The output holds at most 20 paths. Then one line gives the number left out. A path longer than 200 bytes is cut and has the mark `(cut)`.
+- It is empty for a clean folder, for a step with `edits = False` and for a project with no repository.
+- The engine deletes no file and commits none. A path in the list does not fail the step: the workflow decides.
+- A record made before the field existed gives an empty text, and a replay reads the recorded list.
+
 ### Cost budgets
 
 #### The cost of an agent call
@@ -348,6 +358,8 @@ The inner level runs in this order:
 2. The fresh agent `scoped-review-<n>` reads the head with the scope "the diff of the last fix". It writes only a verdict. When no findings were due, no fix ran: that first review of candidate 1 is `scoped-review-implement`, with the scope "the diff of the implementer".
 3. An approve with no violations ends the inner level. A `changes` gives the findings of the next scoped fix. After the third scoped review, the head is the candidate, whatever the verdict. The findings of that review go with any findings of the full checks to the next fix, and its violations keep the full review from a clean approve.
 
+A fix that leaves changes with no commit (`uncommitted`) gets no scoped review. The next scoped fix gets the paths, and that turn counts in `MAX_INNER`. The next scoped review reads the diff since the last review, also when that review belongs to the candidate before it. The same rule sends an implementer back that left changes. If the last scoped fix of a candidate leaves changes, the candidate gets no gate and no other check, and its paths go to the next candidate. When the rounds end, the result field `uncommitted` lists the paths that are still there, and the question of the example to the owner names them.
+
 Each candidate then gets the full checks once, in this order. The first entry with findings sends the candidate back to the inner level, and the entries after it do not run.
 
 1. The gate `candidate-gate` on the base. A void result reruns as `candidate-gate-void-<n>`. A void result with a host cause reruns as `candidate-gate-host-<k>`; see "The host loss limit".
@@ -358,7 +370,7 @@ Each candidate then gets the full checks once, in this order. The first entry wi
 
 The loop ends when the full review approves and no lane run left a violation. If `rounds` candidates did not end it, the loop is exhausted.
 
-With `lane_check_first`, a candidate whose head passed the last gate of the loop keeps that result and starts no gate, if the item folder is clean. This happens when a fix makes no commit, for example a fix that only writes its report again. The step `candidate-folder` reads the folder and uses no global ignore file, as the gate does. If the folder has a change with no commit or an untracked file, or if git cannot read it, the gate runs and refuses the folder as before. A gate that failed runs again. The other checks run again too. The engine does not reuse a candidate gate by itself (see [gate.md](gate.md)).
+With `lane_check_first`, a candidate whose head passed the last gate of the loop keeps that result and starts no gate, if the item folder is clean. This happens when a fix makes no commit, for example a fix that only writes its report again, or one that only removes the files that the fix before it left. The step `candidate-folder` reads the folder and uses no global ignore file, as the gate does. If the folder has a change with no commit or an untracked file, or if git cannot read it, the gate runs and refuses the folder as before. A gate that failed runs again. The other checks run again too. The engine does not reuse a candidate gate by itself (see [gate.md](gate.md)).
 
 A kept result is for the base that its gate read. The loop does not compare the base again, so a base that moved after that gate is judged at the landing only.
 

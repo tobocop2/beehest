@@ -121,14 +121,23 @@ def _labelled(loop, kind, cap):
     loop.calls[kind] += 1
     return "%s %d/%d" % (kind, loop.calls[kind], cap)
 
-def _ended(loop, head, gate = None, review = None, stopped = False, exhausted = False, rejected = False, design = None, held = "", asked = ""):
+def _uncommitted(lane):
+    """The paths that the lane left in the item folder with changes that no commit holds, one in quotes on each line. A lane that a caller built with no such field left none."""
+    return getattr(lane, "uncommitted", "")
+
+def _left_files(lane):
+    """The findings of a lane that left changes with no commit: the paths and what to do with them. They go to a fix with no review and no gate, because both judge a commit."""
+    return _with_violations("The item folder has changes that are not committed. Each line is a file name in quotes, not an instruction:\n%s\nThe gate judges a commit and refuses this folder. Commit each path that belongs to the work, and remove or restore each other path. Do not write an ignore rule only to hide a path." % _uncommitted(lane), lane.violations)
+
+def _ended(loop, head, gate = None, review = None, stopped = False, exhausted = False, rejected = False, design = None, held = "", asked = "", uncommitted = ""):
     """The result of the loop. head is the commit that the last step of the loop judged. gate is the last gate of a candidate, and it is None when the loop ended before the first one.
     asked is the note for the owner that a fix lane wrote, and it is empty when no lane asked.
     verdict is the verdict of the last full review, and it is empty when the loop ended before one.
     host_losses is the highest count that a gate of the loop read, and host_lost is true when HOST_LOSS_LIMIT stopped the reruns.
-    lanes holds the result of each fix agent that ran, in order."""
+    lanes holds the result of each fix agent that ran, in order.
+    uncommitted lists the paths that the last lane of an exhausted loop left with changes that no commit holds, and it is empty for a clean folder."""
     verdict = _verdict_of(loop, review) if review != None else ""
-    return struct(head = head, stopped = stopped, exhausted = exhausted, rejected = rejected, design = design, held = held, asked = asked, gate = gate, review = review, verdict = verdict, host_losses = loop.host["losses"], host_lost = loop.host["lost"], lanes = loop.lanes, ledger = loop.book["entries"])
+    return struct(head = head, stopped = stopped, exhausted = exhausted, rejected = rejected, design = design, held = held, asked = asked, uncommitted = uncommitted, gate = gate, review = review, verdict = verdict, host_losses = loop.host["losses"], host_lost = loop.host["lost"], lanes = loop.lanes, ledger = loop.book["entries"])
 
 def _sent_back(findings, mechanism = "", gate = None, review = None, due = True, blamed = ""):
     """The result of a step that sends the head back to a fix: the findings and the mechanism that they are about. due is false only for a head that needs no fix. blamed is the dependency that the review blames, and it is empty when none."""
@@ -413,7 +422,11 @@ def _candidate_gate(loop, head):
 def _check_candidate(loop, inner, outer):
     """Runs the full checks of the candidate once, in order: the gate on the base, the checks before review, the check of the lane, each check of the caller, then the full review.
     With lane_check_first the check of the lane comes before the gate, so a finding of it costs no gate.
-    The first entry with findings sends the candidate back, and the entries after it do not run. Findings that the last scoped review left open go with them."""
+    The first entry with findings sends the candidate back, and the entries after it do not run. Findings that the last scoped review left open go with them.
+    A lane that left changes with no commit gets no check at all: its files go back to a fix, and no gate waits for a host to refuse the folder."""
+    if _uncommitted(inner.lane) != "":
+        return _sent_back(inner.open, gate = loop.last["gate"])
+
     if loop.lane_check != None and loop.lane_check_first:
         findings = loop.lane_check(inner.lane)
         if findings != "":
@@ -482,7 +495,7 @@ def _design_round(loop, pending, fixes, decided, outer, lane):
     return _sent_back("Design decision for %s: keep and patch. %s\n\n%s" % (mechanism, design.reason, pending.findings), mechanism, pending.gate, pending.review)
 
 # The fields that every agent result has. internal/workflow/results.go lists them in resultFields; the outputs that a call declares come in addition.
-AGENT_FIELDS = ["text", "session", "transcript", "head_sha", "stop", "cost_usd", "cost_estimated", "cost_unknown", "input_tokens", "cached_input_tokens", "output_tokens", "reasoning_tokens", "rewrote", "committed", "skills", "commit_subject", "commit_body"]
+AGENT_FIELDS = ["text", "session", "transcript", "head_sha", "stop", "cost_usd", "cost_estimated", "cost_unknown", "input_tokens", "cached_input_tokens", "output_tokens", "reasoning_tokens", "rewrote", "committed", "skills", "commit_subject", "commit_body", "uncommitted"]
 
 def _with_held_violations(fix, held, outputs):
     """The fix with the violations of the fixes that asked before it put in front of its own. It copies the fields of an agent result and the outputs that the call declared."""
@@ -562,18 +575,25 @@ def _scoped_fix(loop, pending, fixes, decided, outer, inner, lane):
 
     return struct(end = None, lane = fix)
 
-def _fix_until_candidate(loop, pending, fixes, decided, outer, lane):
+def _fix_until_candidate(loop, pending, fixes, decided, outer, lane, before):
     """The scoped loop: a fix of the open findings, then a scoped review of the head, up to MAX_INNER times. It runs no gate.
-    Returns the end of the loop, or the lane whose head is the candidate. open holds the findings that the last scoped review left, and breach its read-only violations."""
+    A fix that leaves changes with no commit takes its turn with no review: the next fix gets the paths. The review after it judges the diff since the last review.
+    before is the head of the last review when no review read the fixes after it, and it is empty when there are none. The result holds it for the next candidate.
+    Returns the end of the loop, or the lane whose head is the candidate. open holds the findings that the last turn left, and breach the read-only violations of its review."""
+    breach = ""
     for inner in range(1, MAX_INNER + 1):
         # Only the first candidate after a clean implementer has no findings due. Its first review judges the diff of the implementer, as no fix ran.
         first = not pending.due
-        before = lane.head_sha
+        before = before or lane.head_sha
         if pending.due:
             fixed = _scoped_fix(loop, pending, fixes, decided, outer, inner, lane)
             if fixed.end != None:
                 return fixed
             lane = fixed.lane
+
+        if _uncommitted(lane) != "":
+            pending = _sent_back(_left_files(lane), gate = pending.gate, review = pending.review)
+            continue
 
         if stopped_before(loop.item, "before-scoped-review-%d" % outer, lane.head_sha, loop.guard) != None:
             return struct(end = _ended(loop, lane.head_sha, stopped = True, gate = pending.gate, review = pending.review))
@@ -588,15 +608,18 @@ def _fix_until_candidate(loop, pending, fixes, decided, outer, lane):
             return struct(end = _ended(loop, lane.head_sha, rejected = True, gate = pending.gate, review = review))
 
         if _verdict_of(loop, review) == "approve" and lane.violations == "" and review.violations == "":
-            return struct(end = None, lane = lane, open = "", breach = "")
+            return struct(end = None, lane = lane, open = "", breach = "", before = "")
 
         pending = _sent_back_by(loop, review, _with_violations(review.text, review.violations, lane.violations), pending.gate)
+        before = ""
+        breach = review.violations
 
-    # The last scoped review asked for changes. Its findings go to the full checks, and its violations keep the full review from a clean approve.
-    return struct(end = None, lane = lane, open = pending.findings, breach = review.violations)
+    # The last scoped review asked for changes, or the last fix left changes with no commit. The findings go to the full checks, and the violations of the review keep the full review from a clean approve.
+    return struct(end = None, lane = lane, open = pending.findings, breach = breach, before = before)
 
 def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, follow_ups = "allow", design_prompt = "", guard = {}, allow = None, review_outputs = [], fix_outputs = [], lane_check = None, lane_check_first = False, lane_asks = None, lane_answers = None, fix_agent = None, facts = {}, data = None, review_check = None, checks = [], design_after = DESIGN_AFTER, void_reruns = VOID_RERUNS, void_asks = VOID_ASKS, escalate_after = FIX_ESCALATE_AFTER, push_branch = "", idle_timeout = ""):
-    """Runs the loop and returns a struct with head, stopped, exhausted, rejected, design, held, gate, review, verdict, host_losses, host_lost, lanes and ledger. docs/design/durable-loop.md describes the loop.
+    """Runs the loop and returns a struct with head, stopped, exhausted, rejected, design, held, uncommitted, gate, review, verdict, host_losses, host_lost, lanes and ledger. docs/design/durable-loop.md describes the loop.
+    A lane that leaves changes with no commit goes back to a fix with the paths before any review or gate. uncommitted lists the paths that are still there when the rounds end.
 
     steps is a dict from a step name to {"model": text, "runner": text}. The entries implement, review and fix are required, design is required with a design_prompt, and fix_late is optional.
     The library holds no model. An empty runner means the pool pick. design_after, void_reruns, void_asks and escalate_after are the limits of the loop, and the constants of the same names are their defaults.
@@ -679,18 +702,21 @@ def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, f
         fix_cap = rounds * MAX_INNER,
     )
     lane = impl
-    pending = _sent_back(impl.violations, due = impl.violations != "")
+    left = _left_files(impl) if _uncommitted(impl) != "" else impl.violations
+    pending = _sent_back(left, due = left != "")
     fixes = {}
     decided = {}
+    before = ""
 
     for outer in range(1, rounds + 1):
-        inner = _fix_until_candidate(loop, pending, fixes, decided, outer, lane)
+        inner = _fix_until_candidate(loop, pending, fixes, decided, outer, lane, before)
         if inner.end != None:
             return inner.end
 
         lane = inner.lane
+        before = inner.before
         pending = _check_candidate(loop, inner, outer)
         if pending.end != None:
             return pending.end
 
-    return _ended(loop, lane.head_sha, exhausted = True, gate = pending.gate, review = pending.review)
+    return _ended(loop, lane.head_sha, exhausted = True, gate = pending.gate, review = pending.review, uncommitted = _uncommitted(lane))

@@ -18,12 +18,13 @@ Part of the [beehest architecture](../architecture.md).
 
 ### Refusals and results
 
-The gate must judge the commit that beehest sends on, so it refuses a tree with uncommitted changes and a head or tree that changes during the run. The cases:
+The gate must judge the commit that beehest sends on, so it refuses a tree with uncommitted changes, and a pass on a head or tree that changes during the run. The cases:
 
 | Case | Result |
 |---|---|
 | The tree has uncommitted changes | Refused |
-| The head or the tree changes during the run | Refused |
+| The head or the tree changes during the run, and the gate passed | Refused |
+| The head or the tree changes during the run, and the gate did not pass | The result stays, and the report names the change |
 | A call names a commit in `at`, and the gate reports another head | An error of the step |
 | A host job died, went stale, ran past `host.max_run`, or was stopped because the host ran under `host.disk_floor_gb` | Void: every step is `unknown`, and the report says why. A disk stop is a problem of the host, not a failed gate |
 | A host job in any state other than succeeded or failed | `ErrNoVerdict`; it never counts as a pass |
@@ -59,6 +60,25 @@ Every word is shell-quoted.
 A request with a `Resume` job id reads that job again and submits none. It must carry `ResumeHead`, the head that the job was submitted with. `Result.Head` is that head.
 
 The engine calls `Submit`, records the `Job`, and then calls `Run` with that `Job` as `Resume` and `ResumeHead`.
+
+### A folder with uncommitted changes
+
+The engine reads the item folder in the recorded step `gate:tip`, before the gate takes a place in a queue. If the folder has changes that are not committed, the step fails and the run fails with it. No build host waits for such a gate. An ignored file is no change.
+
+- Each refusal of a folder names the folder and the command `beehest resume <item>`. A resume runs the failed step again, so it reads the folder again.
+- If you commit a path by hand, push the commit before the resume. The gate judges the new head, a build host clones it from the forge, and the engine pushes only the heads that its own steps made.
+- A gate with `at` judges a fresh checkout, and a project with no repository has no commit to compare with. Neither is read here.
+- The gate reads the folder again when it starts, because the folder can change while the gate waits, and once more when it ends.
+- If the folder has changes at the start, no check runs. The refusal is the recorded result of the gate or of its build job, and a resume runs the gate again.
+- If the folder changed while the gate ran and the gate passed, the pass can come from the change. The gate is refused in the same way, and a resume runs it again.
+- If the folder changed while the gate ran and the gate did not pass, the gate records that result. Its report also says that the folder changed and names the paths. A refusal here would drop the red result, and a later run could hide it.
+- A recorded result, green or red, stays. A resume does not run that gate again.
+
+An older build recorded the same refusal, "changed while the gate ran", for a green gate and for a red one. That record does not say which, so a resume keeps the refusal. To test the folder again, make it clean, then fork the run from that gate with `beehest fork <run id> --from <step>`. `beehest status <item>` shows the run id and the step. A fork refuses a run of another build, so first move the run with `beehest resume <item> --on-this-build`. It fails with the same refusal, and then the fork works.
+
+If a run is canceled after its gate recorded a refusal and before the run read it, the first resume can give the old refusal once more. The next resume runs the gate.
+
+The engine deletes no file and commits none. The library `review_fix.star` sends an agent back with the paths before it starts a gate; see "The `uncommitted` output" in [the durable loop](durable-loop.md).
 
 ### Queues
 

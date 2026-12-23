@@ -2,6 +2,8 @@ package flow
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -41,13 +43,25 @@ func newCommittingRig(t *testing.T, rig *agentRig, markers ...string) *committin
 	return c
 }
 
-func (c *committingRig) commit(t *testing.T) {
+// commit writes the files into the worktree and commits them as one commit. With no name, it writes a new file with the number of the commit.
+func (c *committingRig) commit(t *testing.T, files ...string) {
 	t.Helper()
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	commitIn(t, c.dir, fmt.Sprintf("change-%d.txt", len(c.heads)+1))
+	if len(files) == 0 {
+		files = []string{fmt.Sprintf("change-%d.txt", len(c.heads)+1)}
+	}
+
+	for _, name := range files {
+		path := filepath.Join(c.dir, name)
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
+		require.NoError(t, os.WriteFile(path, []byte(name), 0o600))
+		gitIn(t, c.dir, "add", name)
+	}
+
+	gitIn(t, c.dir, "commit", "-q", "--allow-empty", "-m", strings.Join(files, " "))
 	head := strings.TrimSpace(gitIn(t, c.dir, "rev-parse", "HEAD"))
 	c.heads = append(c.heads, head)
 

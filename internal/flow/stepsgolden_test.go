@@ -50,7 +50,7 @@ func resultShape(t *testing.T) []string {
 // (stepmodules.go) and update the shape. A later change re-keys these goldens for each module; until then the key stays star30.
 var goldenShapes = map[string][]string{
 	"star30": {
-		"agent: cached_input_tokens,commit_body,commit_subject,committed,cost_estimated,cost_unknown,cost_usd,head_sha,input_tokens,output_tokens,reasoning_tokens,rewrote,session,skills,stop,text,transcript,violations",
+		"agent: cached_input_tokens,commit_body,commit_subject,committed,cost_estimated,cost_unknown,cost_usd,head_sha,input_tokens,output_tokens,reasoning_tokens,rewrote,session,skills,stop,text,transcript,uncommitted,violations",
 		"base_tip: commit,refused,tree",
 		"cancel: " + workflow.CancelledField,
 		"ci_sweep: cancelled,error,rerun", //nolint:misspell // the field name that the workflows read

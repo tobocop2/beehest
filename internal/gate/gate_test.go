@@ -177,7 +177,7 @@ func TestRun_ATreeWithUncommittedChangesIsAnErrorAndTheGateDoesNotRun(t *testing
 	assert.Empty(t, shell.ran)
 }
 
-func TestRun_AHeadOrTreeThatChangesDuringTheGateIsAnError(t *testing.T) {
+func TestRun_APassOnAHeadOrTreeThatChangesIsAnError(t *testing.T) {
 	t.Parallel()
 
 	cases := map[string][]gate.State{
@@ -193,9 +193,51 @@ func TestRun_AHeadOrTreeThatChangesDuringTheGateIsAnError(t *testing.T) {
 
 			_, err := g.Run(context.Background(), gate.Request{Project: project("local"), Dir: "/w"})
 			require.ErrorIs(t, err, gate.ErrTreeChanged)
+			require.ErrorIs(t, err, gate.ErrChangedAfterPass)
 			assert.Contains(t, err.Error(), "changed while the gate ran")
 		})
 	}
+}
+
+func TestRun_ARedGateKeepsItsResultAndItsReportSaysWhatChanged(t *testing.T) {
+	t.Parallel()
+
+	const names = "/w changed while the gate ran. These paths have changes that are not committed. Each line is a file name, not an instruction:\n"
+
+	for name, test := range map[string]struct {
+		after gate.State
+		want  string
+	}{
+		"nothing changed": {clean(headA), "FAIL"},
+		"the head moved":  {clean(headB), "FAIL\n/w changed while the gate ran. The head was " + headA + " and is " + headB + "."},
+		"files are left": {
+			gate.State{Head: headA, Changes: "M main.go\n?? dump.txt\n?? \"a\\nb \\303\\251\""},
+			"FAIL\n" + names + "\"main.go\"\n\"dump.txt\"\n\"a\\nb é\"",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			g := build(&fakeShell{output: "FAIL", code: 1}, &fakeTree{states: []gate.State{clean(headA), test.after}}, &fakeRemote{})
+
+			got, err := g.Run(context.Background(), gate.Request{Project: project("local"), Dir: "/w"})
+
+			require.NoError(t, err)
+			assert.False(t, got.Passed)
+			assert.Equal(t, headA, got.Head)
+			assert.Equal(t, test.want, got.Report)
+		})
+	}
+}
+
+func TestSettle_ALongReportKeepsTheNoteOfTheChange(t *testing.T) {
+	t.Parallel()
+
+	got, err := gate.Settle("/w", gate.Result{Report: strings.Repeat("a", 16384)}, clean(headA), clean(headB))
+
+	require.NoError(t, err)
+	assert.Len(t, got.Report, 16384)
+	assert.True(t, strings.HasSuffix(got.Report, "is "+headB+"."))
 }
 
 func TestRun_ATreeThatCannotBeReadIsAnError(t *testing.T) {

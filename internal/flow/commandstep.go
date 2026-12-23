@@ -411,7 +411,7 @@ func (s *script) exclusiveGate(request CommandRequest, head, label string) (map[
 	s.noteGateHost(ran)
 
 	if err != nil {
-		return nil, fmt.Errorf("gate %q could not run: %w", label, err)
+		return nil, fmt.Errorf("gate %q could not run: %w%s", label, err, folderAdvice(err, in.Item))
 	}
 
 	// A lost job with no proof at the limit asks the owner here, in the item run, under the name of the gate call that comes next.
@@ -443,7 +443,7 @@ func (e *Engine) programGateOutputs(ctx context.Context, request CommandRequest,
 }
 
 // programOnTree reads the worktree of the item before and after the program, as the project gate does. A worktree with changes that are not committed
-// is refused before the program, and a head or a tree that changes while the program runs is refused after it. A project with no repository has no
+// is refused before the program. A program that passes while the head or the tree changes is refused after it, and a red one keeps its result (see gate.Settle). A project with no repository has no
 // worktree: the program runs, and the state it returns has no head and no tree.
 func (e *Engine) programOnTree(ctx context.Context, request CommandRequest) (gatepkg.State, CommandOutput, error) {
 	if !e.hasRepository(request.Project) {
@@ -462,17 +462,20 @@ func (e *Engine) programOnTree(ctx context.Context, request CommandRequest) (gat
 		return gatepkg.State{}, out, err
 	}
 
-	return before, out, e.sameTree(ctx, request, dir, before)
+	return e.settleProgram(ctx, request, dir, before, out)
 }
 
-// sameTree reads the worktree of the item again after the program and refuses a head or a tree that is not the one before it.
-func (e *Engine) sameTree(ctx context.Context, request CommandRequest, dir string, before gatepkg.State) error {
+// settleProgram reads the worktree again after the program and returns the state and the output to record.
+func (e *Engine) settleProgram(ctx context.Context, request CommandRequest, dir string, before gatepkg.State, out CommandOutput) (gatepkg.State, CommandOutput, error) {
 	_, after, err := e.stateOf(ctx, request)
 	if err != nil {
-		return err
+		return before, out, err
 	}
 
-	return gatepkg.RequireSame(dir, before, after)
+	settled, err := gatepkg.Settle(dir, gatepkg.Result{Passed: out.RC == 0, Report: out.Stdout}, before, after)
+	out.Stdout = settled.Report
+
+	return before, out, err
 }
 
 // errOtherCommit is the error of a gate that did not test the commit that its call names in at.
