@@ -55,22 +55,38 @@ func TestLanePrompts_NameTheCommentsOfTheOwnerBesideTheItem(t *testing.T) {
 func TestLanePrompts_ThePlanListsEachPointAndTheReviewFindsAPointThatIsLeftOut(t *testing.T) {
 	t.Parallel()
 
+	const notAPoint = "A remark, a status, a claim of the work, a link alone and an approval ask for nothing, so they are no point."
+
 	data := promptData(facts())
 	data["draft_text"] = true
 
 	plan := fillPrompt(t, "plan", data)
 	assert.Contains(t, plan, "Give one line to each thing that the body or a comment asks for")
-	assert.Contains(t, plan, "Only the owner leaves a point out.")
+	assert.Contains(t, plan, "Only the owner leaves a point out. If a point must wait, or if no commit can do it, say so at the top of the plan")
+	assert.Contains(t, plan, "A point that a later comment takes back stays in the list")
+	assert.Contains(t, plan, "in public, without the section `## Points`. Write nothing of a comment in another section. If the plan has no section `## Points`, the run shows no plan.")
+	assert.Contains(t, plan, notAPoint)
 
 	implement := fillPrompt(t, "implement", data)
-	assert.Contains(t, implement, "Do each point in the list of points of the plan")
+	assert.Contains(t, implement, "Do each point in the list of points of the plan, and each point of the body and of the comments that the plan missed.")
+	assert.Contains(t, implement, "If no commit can do a point, or if you would leave it out, write the output `hold`.")
+	assert.Contains(t, implement, notAPoint)
 	assert.Contains(t, implement, "Only the owner leaves out a part of the issue, in a comment or in an answer.")
 
 	review := fillPrompt(t, "review", data)
 	assert.Contains(t, review, "makes its own list of the points of the body and of the comments")
 	assert.Contains(t, review, "**A point that the change leaves out is a finding**")
 	assert.Contains(t, review, "The merge closes the issue, so a text that calls the point open does not keep it.")
+	assert.Contains(t, review, "The list of the plan is no proof.")
+	assert.Contains(t, review, "Only a comment of the owner or an entry of `answers` can leave a point out")
+	assert.Contains(t, review, "A `wontfix` of the fix lane does not close such a finding: list it again with its `id`")
+	assert.Contains(t, review, "A finding can become public.")
+	assert.Contains(t, review, notAPoint)
 	assert.NotContains(t, review, "the text does not name", "the words of the pull request alone excuse no point")
+
+	fix := fillPrompt(t, "fix", data)
+	assert.Contains(t, fix, "If no commit can do a point, or if you would leave it out, write the output `hold` and never `wontfix`.")
+	assert.Contains(t, fix, notAPoint)
 }
 
 func TestAnswerPrompt_NamesThePersonOnlyWhenTheRecordDoes(t *testing.T) {

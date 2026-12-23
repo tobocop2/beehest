@@ -1942,12 +1942,39 @@ def comment_data(comments):
 
     return {"comments": list(reversed(given)), "comments_withheld": len([c for c in comments if c["foreign"]]), "comments_cut": list(reversed(cut))}
 
-def comments_read(data, comments):
-    """The sentence of the approval comment that says which comments the change answers. It holds a count and no text of a comment. It is empty when the data has no comments."""
+def comments_read(data):
+    """The sentences of the approval comment that say which comments the change answers. They hold numbers and no text of a comment. The text is empty when the data has no comments."""
     if "comments" not in data:
         return ""
 
-    return "The run read the comments of the item once, before the change: %d. A later comment is not part of this change.\n\n" % len(comments)
+    cut = data["comments_cut"]
+    whole = len([c for c in data["comments"] if c["number"] not in cut])
+    text = "The run read the comments of the item once, before the change: %d of the owner in full, %d of other accounts left out." % (whole, data["comments_withheld"])
+    if len(cut) > 0:
+        text += " These comments of the owner were too long to give in full: %s." % ", ".join([str(number) for number in cut])
+
+    return text + " A later comment is not part of this change, unless it answers a question of the run.\n\n"
+
+def public_plan(data, text):
+    """The plan as the approval comment shows it. Its section Points can hold the words of a comment, so it stays out, up to the next heading of the same level. A plan with no such section is not shown, because nobody can tell where it holds those words.
+    A run whose data has no comments shows the plan as it is."""
+    if "comments" not in data:
+        return "The plan:\n\n" + text
+
+    kept, section, found = [], 0, False
+    for line in text.split("\n"):
+        level = len(line) - len(line.lstrip("#"))
+        if level > 0 and (section == 0 or level == section):
+            section = level if line.strip("# ").lower() == "points" else 0
+        if section == 0:
+            kept.append(line)
+        else:
+            found = True
+
+    if not found:
+        return "The plan is not shown here, because it has no section `## Points` that the run can leave out."
+
+    return "The plan, without its section `## Points`:\n\n" + "\n".join(kept)
 
 def domain_audit(item, round_settings):
     """Returns the one domain that the item asks a feature for, in the words of the agent, or an empty text. The agent reads the title and the body and holds no forge tool."""
@@ -2658,7 +2685,7 @@ def handed_route(item, project, round_settings, handed):
         words = None,
         closes = handed["closes"],
         regressions = handed["regressions"],
-        basis = comments_read(lane_data, origin.comments) + "The stream %s built the change." % handed["stream"],
+        basis = comments_read(lane_data) + "The stream %s built the change." % handed["stream"],
         implement = struct(uncaused = "[]"),
         starting = struct(session = "", head_sha = handed["head"], report = "", rewrote = False, violations = "", handed = True),
     ))
@@ -2768,9 +2795,8 @@ def _lane(item, project, round_settings):
     ruled["handoff_percent"] = share
 
     # The comments of the owner are a part of the item, so the same steps read them there. A run that has no read of the origin has no comments.
-    comments = origin.comments if origin != None else []
     if origin != None:
-        ruled.update(comment_data(comments))
+        ruled.update(comment_data(origin.comments))
 
     plan = agent(
         name = "plan",
@@ -2917,7 +2943,7 @@ def _lane(item, project, round_settings):
         words = words,
         closes = closes_of(project, base, item.id, stacked),
         regressions = plan.regressions,
-        basis = comments_read(ruled, comments) + "The plan:\n\n" + plan.text,
+        basis = comments_read(ruled) + public_plan(ruled, plan.text),
         implement = implement,
         starting = struct(session = sweep_step.session, head_sha = sweep_step.head_sha, report = sweep_step.report, rewrote = sweep_step.rewrote, uncommitted = sweep_step.uncommitted, violations = "\n".join([text for text in held_violations + [implement.violations, sweep_step.violations] if text])),
     ))

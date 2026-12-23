@@ -318,6 +318,8 @@ When two texts disagree, the later one holds: a comment holds over the body, and
 `comments_withheld` counts the comments of other accounts. Their text is not here and is no part of the item: do not look for it. `comments_cut` lists the numbers of the comments of the owner that did not fit: name them in your report, and do not guess what they say.
 Copy no comment into a public text. Say what the change does in your own words.
 Do each point in the list of points of the plan, and each point of the body and of the comments that the plan missed.
+Only the owner leaves a point of the item out. If no commit can do a point, or if you would leave it out, write the output `hold`.
+A remark, a status, a claim of the work, a link alone and an approval ask for nothing, so they are no point.
 
 The plan:
 

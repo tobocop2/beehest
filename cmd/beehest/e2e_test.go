@@ -773,7 +773,7 @@ func (e2eLogins) Headroom(context.Context) bool { return false }
 // e2ePrompts are the stubs that say more than their step. examplePrompts gives the stub of each other prompt.
 var e2ePrompts = map[string]string{
 	"plan":      "step=plan\nwrite={{ .output_file }}\ndata={{ .data_file }}\nbody={{ .item.body }}\n",
-	"implement": "step=implement\nwrite={{ .output_file }}\ndata={{ .data_file }}\nbody={{ .item.body }}\n",
+	"implement": "step=implement\nwrite={{ .output_file }}\ndata={{ .data_file }}\n{{ with index . \"item\" }}body={{ .body }}\n{{ end }}",
 	"sweep":     "step=sweep\nwrite={{ .output_file }}\n",
 	"review":    "step=review\nwrite={{ .output_file }}\ndata={{ .data_file }}\nbody={{ .item.body }}\nseen={{ .violations }}\n",
 	"fix":       "step=fix\nround={{ .round }}\nwrite={{ .output_file }}\ndata={{ .data_file }}\nbody={{ .item.body }}\nfound={{ .findings }}\n",

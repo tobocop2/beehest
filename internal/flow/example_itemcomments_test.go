@@ -74,6 +74,7 @@ func TestExampleItemComments_EachStepOfTheLaneReadsTheCommentsOfTheOwnerAndNoTex
 	t.Parallel()
 
 	rig, file := fixedOnceRig(t, ownComments(secondPoint)[0], engineSays("Held: "+foreignWords), aMemberSays(foreignWords))
+	withPlanText(rig, "Start here.\n\n## Points\n\n- comment 1: "+secondPoint+"\n\n# print it\n\n### More\n\n- "+secondPoint+"\n\n## Acceptance\n\nIt prints both.")
 
 	value := runClaimed(t, rig, file, RunSandbox(model.SandboxOn))
 
@@ -96,9 +97,44 @@ func TestExampleItemComments_EachStepOfTheLaneReadsTheCommentsOfTheOwnerAndNoTex
 	}
 
 	public := strings.Join(rig.h.forge.notes, "\n")
-	assert.Contains(t, public, commentsReadWords+"3. A later comment is not part of this change.\n\nThe plan:\n\n")
-	assert.NotContains(t, public, secondPoint, "no comment goes into a public text")
+	assert.Contains(t, public, commentsReadWords+"1 of the owner in full, 1 of other accounts left out. A later comment is not part of this change, unless it answers a question of the run.\n\nThe plan, without its section `## Points`:\n\nStart here.\n\n## Acceptance\n\nIt prints both.")
+	assert.NotContains(t, public, secondPoint, "the plan repeats a comment only in the section that stays out")
 	assert.NotContains(t, public, foreignWords)
+}
+
+func TestExampleItemComments_TheApprovalCommentNamesTheCommentsThatTheLaneDidNotGetInFull(t *testing.T) {
+	t.Parallel()
+
+	rig, _, file := claimedRig(t, ownComments("first", strings.Repeat("x", commentLimit+1))...)
+	withPlanText(rig, "# Plan\n\nStart here.\n\n### POINTS\n\n- "+secondPoint)
+
+	rig.h.hosts = failingHosts{}
+	value := runClaimed(t, rig, file, RunSandbox(model.SandboxOn))
+
+	require.True(t, value.Approved)
+
+	public := strings.Join(rig.h.forge.notes, "\n")
+	assert.Contains(t, public, commentsReadWords+"0 of the owner in full, 0 of other accounts left out. These comments of the owner were too long to give in full: 1, 2. A later comment ")
+	assert.Contains(t, public, "The plan, without its section `## Points`:\n\n# Plan\n\nStart here.")
+	assert.NotContains(t, public, secondPoint)
+}
+
+func TestExampleItemComments_APlanWithNoListOfPointsIsNotPosted(t *testing.T) {
+	t.Parallel()
+
+	rig, _, file := claimedRig(t, ownComments(secondPoint)...)
+	withPlanText(rig, "Start here. The owner says: "+secondPoint)
+
+	rig.h.hosts = failingHosts{}
+	value := runClaimed(t, rig, file, RunSandbox(model.SandboxOn))
+
+	require.True(t, value.Approved)
+
+	public := strings.Join(rig.h.forge.notes, "\n")
+	assert.Contains(t, public, "The plan is not shown here, because it has no section `## Points` that the run can leave out.")
+	assert.NotContains(t, public, "Start here.")
+	assert.NotContains(t, public, secondPoint)
+	assert.Contains(t, requestsWith(rig, onlyImplementMarker)[0].Prompt, "The owner says: "+secondPoint, "the implement step gets the whole plan")
 }
 
 // planKeysOf runs the item up to its plan, whose cap ends the run, and returns the comment keys and the text of the data file of the plan.
@@ -202,7 +238,7 @@ func TestStreams_TheHandedRouteReadsTheCommentsOfTheOwner(t *testing.T) {
 		}
 	}
 
-	assert.Contains(t, strings.Join(rig.h.forge.notes[notes:], "\n"), commentsReadWords+"2. A later comment is not part of this change.\n\nThe stream ")
+	assert.Contains(t, strings.Join(rig.h.forge.notes[notes:], "\n"), commentsReadWords+"1 of the owner in full, 1 of other accounts left out. A later comment is not part of this change, unless it answers a question of the run.\n\nThe stream ")
 }
 
 // noCommentData makes comment_data of the example give no key, as a file from before the change does.
@@ -263,6 +299,7 @@ func TestExampleItemComments_AnOpenRunThatReadItsCommentsWithNoMarkGoesOnWithNoC
 
 	rig, file := exampleRig(t, func(int) string { return "approve" })
 	rig.h.reader = &fakeReader{comments: map[string][]model.ItemComment{testItem: ownComments(secondPoint)}}
+	withPlanText(rig, "Start here.\n\n## Points\n\n- the point of the body")
 
 	raw, err := os.ReadFile(filepath.Clean(file))
 	require.NoError(t, err)
@@ -279,6 +316,6 @@ func TestExampleItemComments_AnOpenRunThatReadItsCommentsWithNoMarkGoesOnWithNoC
 	}
 
 	public := strings.Join(rig.h.forge.notes, "\n")
-	assert.Contains(t, public, "The plan:\n\n", "control: the approval comment is there")
+	assert.Contains(t, public, "The plan:\n\nStart here.\n\n## Points\n\n- the point of the body", "the run shows its plan as the old file does")
 	assert.NotContains(t, public, commentsReadWords)
 }

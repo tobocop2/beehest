@@ -48,7 +48,7 @@ func TestExamplePrivateNames_APostThatHoldsANameIsRefusedAndTheRefusalHoldsNoNam
 
 		rig, file := exampleRig(t, func(int) string { return "approve" })
 		rig.project.Vars["private_names"] = names
-		withPlanText(rig, "Fix the retry.\n\n"+privateText)
+		withPlanText(rig, planPoints+"Fix the retry.\n\n"+privateText)
 
 		_, err := runPipeline(rig.h.engine(t), file)
 

@@ -81,6 +81,7 @@ func TestExampleUses_AnApprovedItemGetsTheApprovalAndThePlanAsOneKeyedCommentOnI
 	t.Parallel()
 
 	rig, file := exampleRig(t, func(int) string { return "approve" })
+	withPlanText(rig, planPoints+"Fix the retry.")
 
 	result, err := runPipeline(rig.h.engine(t), file)
 
@@ -89,7 +90,7 @@ func TestExampleUses_AnApprovedItemGetsTheApprovalAndThePlanAsOneKeyedCommentOnI
 	require.Len(t, rig.h.forge.notes, 1)
 	assert.True(t, strings.HasPrefix(rig.h.forge.notes[0], testProject+"|12|"), rig.h.forge.notes[0])
 	assert.Contains(t, rig.h.forge.notes[0], ":approved|The review approved the head ")
-	assert.Contains(t, rig.h.forge.notes[0], "\n\nThe plan:\n\n")
+	assert.Contains(t, rig.h.forge.notes[0], "\n\nThe plan, without its section `## Points`:\n\n## Steps\n\nFix the retry.")
 }
 
 func TestExampleUses_AnItemThatTheReviewDoesNotApproveGetsNoApprovalComment(t *testing.T) {
@@ -185,6 +186,9 @@ func TestExampleUses_ARoundWithNoAcceptanceScriptRunsNone(t *testing.T) {
 	assert.Empty(t, commandsWith(rig, func(request CommandRequest) bool { return request.Host == "build" && request.Gate }))
 }
 
+// planPoints is the start of a plan with the section that the approval comment leaves out. The heading after it starts the part that is public.
+const planPoints = "## Points\n\n- the body: one point\n\n## Steps\n\n"
+
 // withPlanText makes the plan step of the example rig answer with the text.
 func withPlanText(rig *agentRig, text string) {
 	answer := rig.h.agents.result
@@ -203,7 +207,7 @@ func TestExampleUses_ThePlanThatClosesAnIssueIsRefusedInTheApprovalCommentWhenTh
 	t.Parallel()
 
 	rig, file := exampleRig(t, func(int) string { return "approve" })
-	withPlanText(rig, "Fix the retry.\n\nCloses #9")
+	withPlanText(rig, planPoints+"Fix the retry.\n\nCloses #9")
 
 	_, err := runPipeline(rig.h.engine(t), file)
 
@@ -215,7 +219,7 @@ func TestExampleUses_ThePlanThatClosesAnIssueIsPostedInTheApprovalCommentWhenThe
 	t.Parallel()
 
 	rig, file := exampleRig(t, func(int) string { return "approve" })
-	withPlanText(rig, "Fix the retry.\n\nCloses #9")
+	withPlanText(rig, planPoints+"Fix the retry.\n\nCloses #9")
 	setRoundOf(&rig.project, "base", "main")
 	rig.baseAt(t, "main")
 
@@ -230,7 +234,7 @@ func TestExampleUses_ThePlanWithAPhaseNumberIsRefusedInTheApprovalComment(t *tes
 	t.Parallel()
 
 	rig, file := exampleRig(t, func(int) string { return "approve" })
-	withPlanText(rig, "Fix the retry.\n\nThis is Phase 2 of the plan.")
+	withPlanText(rig, planPoints+"Fix the retry.\n\nThis is Phase 2 of the plan.")
 	setRoundOf(&rig.project, "base", "main")
 	rig.baseAt(t, "main")
 
@@ -245,7 +249,7 @@ func TestExampleUses_ThePlanWithAnAttributionLineIsRefusedInTheApprovalComment(t
 	t.Parallel()
 
 	rig, file := exampleRig(t, func(int) string { return "approve" })
-	withPlanText(rig, "Fix the retry.\n\nGenerated with [Claude Code](https://claude.com/claude-code)")
+	withPlanText(rig, planPoints+"Fix the retry.\n\nGenerated with [Claude Code](https://claude.com/claude-code)")
 	setRoundOf(&rig.project, "base", "main")
 	rig.baseAt(t, "main")
 

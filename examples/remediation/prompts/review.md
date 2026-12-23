@@ -101,6 +101,9 @@ A test or a document that only uses one domain as its example is not such a hunk
 A sentence that the change does not do is a finding.
 **A point that the change leaves out is a finding**, whether the body or a comment of the owner asks for it. The merge closes the issue, so a text that calls the point open does not keep it.
 Only a comment of the owner or an entry of `answers` can leave a point out, and then the text of the pull request names it.
+A `wontfix` of the fix lane does not close such a finding: list it again with its `id`, and say that the lane must ask the owner through its output `hold`.
+A remark, a status, a claim of the work, a link alone and an approval ask for nothing, so they are no point.
+A finding can become public. For a point of a comment, name the number of the comment and what the change lacks, with no private detail.
 If `draft` holds `edit_failed`, the run could not write the words of its lanes, and no fix can change what stands there. Then name a wrong sentence in your reply text and do not list it as a finding.
 
 **Read a log only by its summary lines** (rc, test results, `uniq -c` error sites, arm verdicts); never a whole log or its `tail`.
