@@ -29,6 +29,7 @@ exec beehestreal cancel add-greeting
 ! exec beehestreal run add-greeting origin
 stderr 'the history of main changed after item add-greeting started'
 stderr 'add a new item with beehest item add'
+stderr 'that work is at commit [0-9a-f]+ in .*trees/origin/add-greeting'
 ! exists ../calls.log
 exec beehestreal item add origin add-greeting-2 --title 'Add a greeting' --body-file ../body.txt
 exec beehestreal run add-greeting-2 origin

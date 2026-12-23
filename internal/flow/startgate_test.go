@@ -14,9 +14,9 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 )
 
-// gitCounts are the answers of the fake git command: the commits that the item has and the base lacks, the commits that the base has and the item lacks, and the commit where
-// the item left the base, which is empty when git finds none.
-type gitCounts struct{ own, behind, fork string }
+// gitCounts are the answers of the fake git command: the commits that the item has and the base lacks, the commits that the base has and the item lacks, the commit where
+// the item left the base, which is empty when git finds none, and the commits that the log of the item branch shows.
+type gitCounts struct{ own, behind, fork, made string }
 
 // noOwnCommit is an item with no commit of its own, on the present base.
 var noOwnCommit = gitCounts{own: "0", behind: "0"}
@@ -56,6 +56,10 @@ func startGateRig(t *testing.T, verdict string, counts gitCounts, gates ...GateR
 			}
 
 			return CommandOutput{Stdout: counts.fork + "\n"}, nil
+		case "@{0}":
+			return CommandOutput{Stdout: counts.made + "\n"}, nil
+		case "--show-toplevel":
+			return CommandOutput{Stdout: "/trees/item\n"}, nil
 		default:
 			return CommandOutput{Stdout: "1\n"}, nil
 		}
@@ -161,8 +165,9 @@ func TestStartGate_AnItemOnAnOldTipOfAChangedBaseStopsBeforeAnyAgentAndNamesANew
 			err := runLocalExample(t, rig)
 
 			require.ErrorContains(t, err, "REFUSE: the gate does not pass, and the history of main changed after item "+testItem+" started. "+
-				"The item has no commit of its own, and it cannot move to the new history. No agent started. still broken\n"+
-				"Correct the gate on main if it still fails there. Then add a new item with beehest item add, and run that item.")
+				"Git shows no commit that the item made, and the item cannot move to the new history. No agent started. still broken\n"+
+				"Correct the gate on main if it still fails there. Then add a new item with beehest item add, and run that item. "+
+				"If this item had work of its own, that work is at commit aaa in /trees/item.")
 			assert.Empty(t, rig.h.agents.seen())
 			assert.NotContains(t, commandsRun(rig), "origin/main", "the item is not moved")
 		})
@@ -194,12 +199,16 @@ func TestStartGate_AGateStillRedOnThePresentBaseStopsBeforeAnyAgent(t *testing.T
 func TestStartGate_ARedGateOnAnItemWithACommitOfItsOwnGoesOn(t *testing.T) {
 	t.Parallel()
 
-	for name, fork := range map[string]string{"on the present history": "aaa", "with no fork point": ""} {
+	for name, counts := range map[string]gitCounts{
+		"on the present history":   {own: "1", behind: "1", fork: "start"},
+		"with no fork point":       {own: "1", behind: "1"},
+		"once the tip of the base": {own: "1", behind: "1", fork: "tip", made: "tip"},
+	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			rig := startGateRig(t, "approve", gitCounts{own: "1", behind: "1", fork: fork})
-			rig.h.gate.results = []GateResult{redGate(rig.head, "red"), {Passed: true, Head: rig.head}}
+			rig := startGateRig(t, "approve", counts)
+			rig.h.gate.results = []GateResult{redGate("tip", "red"), {Passed: true, Head: rig.head}}
 
 			require.NoError(t, runLocalExample(t, rig))
 
@@ -210,7 +219,7 @@ func TestStartGate_ARedGateOnAnItemWithACommitOfItsOwnGoesOn(t *testing.T) {
 }
 
 // changedBaseCheck is the part of the local workflow that a run of the start gate with no check of a changed base does not have.
-const changedBaseCheck = "    if own != \"0\" and patched(\"changed-base\") and on_old_base(base, check):\n"
+const changedBaseCheck = "    if own != \"0\" and patched(\"changed-base\") and on_old_base(base, check) and not made_commits():\n"
 
 func TestPatched_AnOpenRunThatWentPastItsStartGateReplaysWithNoCheckOfAChangedBase(t *testing.T) {
 	t.Parallel()
