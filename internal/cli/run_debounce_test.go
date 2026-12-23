@@ -85,7 +85,7 @@ func TestRun_ATakeoverAfterTheEngineStoppedContinuesTheDelayedRunAndDoesNotHoldI
 
 	rig := newRig(t)
 	rig.steering.running = true
-	rig.steering.joinErr = flow.ErrEngineGone
+	rig.steering.joinErr = flow.EngineGoneError{}
 
 	code, _, stderr := rig.execute(t.Context(), "run", "12", "--debounce", "30s")
 

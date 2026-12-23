@@ -25,8 +25,13 @@ var errOtherBuild = errors.New("the engine that runs is another build")
 // errOtherConfig is returned when the engine that runs loaded another config than the client.
 var errOtherConfig = errors.New("the engine that runs holds another config")
 
-// ErrEngineGone is returned when the engine that held the state folder stops while a joined run waits. The run stays open, and the next engine of the same build recovers it: beehest run takes over at once.
-var ErrEngineGone = errors.New("the engine stopped before the run ended")
+// EngineGoneError is returned when the engine that held the state folder stops while a joined run waits. The run stays open, and the next engine of the same build recovers it: beehest run takes over at once.
+type EngineGoneError struct {
+	// Run is the id of the run that the call waited for. A start with RunContinues waits for that run again.
+	Run string
+}
+
+func (EngineGoneError) Error() string { return "the engine stopped before the run ended" }
 
 // attemptPlan says what a run call does for an item: join the run with the id Join, or start attempt Attempt.
 // Move is true when the run to join is stored under another build, and the caller moves it to this build first.
@@ -67,6 +72,19 @@ func bouncePlan(delayed run, in ItemInput, version string) (attemptPlan, error) 
 	}
 
 	return attemptPlan{Attempt: delayed.Attempt}, nil
+}
+
+// continuedPlan joins the run that the start continues, open or ended. It never plans an attempt, so a run that ends at any moment before the join gives its result and does not run again.
+func (c *Client) continuedPlan(in ItemInput) (attemptPlan, error) {
+	awaited, err := c.runWithID(in.Continues)
+	if err != nil {
+		return attemptPlan{}, err
+	}
+
+	plan, err := joinPlan(awaited, in, c.version)
+	plan.Move = plan.Move && !awaited.terminal()
+
+	return plan, err
 }
 
 // joinPlan joins an open run. It refuses a run of another project. A run stored under another version joins after a move, which decides by the module versions.
@@ -148,7 +166,7 @@ func (c *Client) Engine() (EngineInfo, bool, error) {
 
 // JoinRun gives the item to the engine that holds the state folder and waits for its result.
 // The run enters the items queue with the id of its attempt, so two joins of one item make one run. The engine dequeues it, and agents.max_concurrent applies.
-// The run picks its login at its first agent step, as a run that beehest run starts does. When no engine holds the state folder for a while, the call returns ErrEngineGone and the run stays open.
+// The run picks its login at its first agent step, as a run that beehest run starts does. When no engine holds the state folder for a while, the call returns an EngineGoneError with the id of the run, and the run stays open.
 func (c *Client) JoinRun(ctx context.Context, item, project, file string, options ...RunOption) (ItemResult, error) {
 	in, err := c.joinInput(item, project, file, options)
 	if err != nil {
@@ -178,7 +196,19 @@ func (c *Client) joinInput(item, project, file string, options []RunOption) (Ite
 		return ItemInput{}, err
 	}
 
-	return in, c.sameBuildAsEngine()
+	return in, c.engineServes(in)
+}
+
+// engineServes refuses an engine of another build, which cannot run the item. A start that continues an ended run needs no engine: the store holds the result.
+func (c *Client) engineServes(in ItemInput) error {
+	if in.Continues != "" {
+		awaited, err := c.runWithID(in.Continues)
+		if err != nil || awaited.terminal() {
+			return err
+		}
+	}
+
+	return c.sameBuildAsEngine()
 }
 
 // planAndHandle plans the attempt for the item and returns the run to wait for.
@@ -310,7 +340,7 @@ func (c *Client) startAttempt(plan attemptPlan, in ItemInput) (dbos.WorkflowHand
 // The loop runs in the caller, so it ends with ctx and leaves no poller behind.
 func (c *Client) await(ctx context.Context, handle dbos.WorkflowHandle[ItemResult], item string) (ItemResult, error) {
 	poll := cmp.Or(c.give.Clock.Poll, joinPoll)
-	watch := engineWatch{dir: c.dir, view: c.store(), grace: cmp.Or(c.give.Clock.Gone, engineGone), item: item, build: c.sameBuildAsEngine}
+	watch := engineWatch{dir: c.dir, view: c.store(), grace: cmp.Or(c.give.Clock.Gone, engineGone), item: item, run: handle.GetWorkflowID(), build: c.sameBuildAsEngine}
 	ticker := time.NewTicker(poll)
 
 	defer ticker.Stop()
@@ -366,12 +396,13 @@ type engineWatch struct {
 	dir   string
 	view  storeView
 	item  string
+	run   string
 	grace time.Duration
 	since time.Time
 	build func() error
 }
 
-// check returns ErrEngineGone when no engine has held the state folder for the whole grace time, and the error of build when the engine that holds it runs another build.
+// check returns an EngineGoneError when no engine has held the state folder for the whole grace time, and the error of build when the engine that holds it runs another build.
 func (w *engineWatch) check() error {
 	running, err := engineRuns(w.dir)
 	if err != nil {
@@ -389,7 +420,7 @@ func (w *engineWatch) check() error {
 	}
 
 	if time.Since(w.since) >= w.grace {
-		return ErrEngineGone
+		return EngineGoneError{Run: w.run}
 	}
 
 	return nil
