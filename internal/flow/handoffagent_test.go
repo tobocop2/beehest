@@ -421,3 +421,91 @@ func TestHandoff_AReplayStartsNoSecondReplacement(t *testing.T) {
 	assert.Equal(t, []string{"agent:a", "agent:a-note-1", "agent:a-1"}, rig.calls(), "the run that starts again reads the recorded steps and starts no agent")
 	assert.Equal(t, []string{"show stop="}, rig.h.commands.ran(), "the item ends once")
 }
+
+// resumingCall is a call of handoff_agent that resumes the session "full".
+func resumingCall(name string) string {
+	return handoffCall(name, `, resume = "full"`)
+}
+
+func TestHandoff_AStopOfAResumedSessionUsesNoReplacementOfTheItem(t *testing.T) {
+	t.Parallel()
+
+	rig, writer := holdingHandoffRig(t)
+
+	var steps strings.Builder
+
+	ends, want := map[string]agent.Outcome{}, []string{}
+
+	for _, step := range []string{"a", "b", "c", "d"} {
+		ends["agent:"+step] = agent.OutcomeContextCap
+
+		steps.WriteString(resumingCall(step))
+
+		want = append(want, "agent:"+step, "agent:"+step+"-note-1", "agent:"+step+"-1")
+	}
+
+	rig.script(handoffScript{ends: ends, note: "the note"})
+
+	_, err := rig.runHandoffAnswered(t, handoffFlow(steps.String()+"command(run = [\"show\", \"left=%d\" % left[\"left\"]])\n"))
+
+	require.NoError(t, err)
+	assert.Equal(t, want, rig.calls(), "each step gets its note and one fresh session")
+	assert.Equal(t, []string{"show left=3"}, rig.h.commands.ran(), "four stops of resumed sessions leave the count of the item as it was")
+	assert.Empty(t, writer.notes, "no hold")
+}
+
+func TestHandoff_AStepThatResumesAFullSessionHoldsTheItemOnlyAfterItsFreshSessionsStop(t *testing.T) {
+	t.Parallel()
+
+	rig, writer := holdingHandoffRig(t)
+	rig.script(handoffScript{ends: map[string]agent.Outcome{
+		"agent:a": agent.OutcomeContextCap, "agent:a-1": agent.OutcomeContextCap, "agent:a-2": agent.OutcomeContextCap, "agent:a-3": agent.OutcomeContextCap,
+	}})
+
+	_, err := rig.runHandoffAnswered(t, handoffFlow(resumingCall("a")))
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"agent:a", "agent:a-note-1", "agent:a-1", "agent:a-note-2", "agent:a-2", "agent:a-note-3", "agent:a-3"}, rig.calls(), "the resumed session, then a fresh one and its two replacements")
+	assert.Contains(t, rig.h.agents.seen()[2].Prompt, "Hand-off 1 of 3")
+	require.Len(t, writer.notes, 1)
+	assert.Contains(t, writer.notes[0], "The a step stopped at the context cap and each of its 3 hand-offs did the same.")
+	assert.Contains(t, writer.notes[0], "Recommendation: Split the item: a fresh session of this step filled its window")
+}
+
+func TestHandoff_AResumedSessionThatStopsAtALimitOfZeroStartsNoNoteStep(t *testing.T) {
+	t.Parallel()
+
+	rig, writer := holdingHandoffRig(t)
+	rig.script(handoffScript{ends: map[string]agent.Outcome{"agent:a": agent.OutcomeContextCap}})
+
+	call := strings.Replace(resumingCall("a"), "limit = HANDOFF_STEP_LIMIT", "limit = 0", 1)
+	_, err := rig.runHandoff(t, handoffFlow(call+"command(run = [\"show\", \"stop=\" + a.stop])\n"))
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"agent:a"}, rig.calls())
+	assert.Equal(t, []string{"show stop=context"}, rig.h.commands.ran())
+	assert.Empty(t, writer.notes)
+}
+
+// The caps of a run read the cost of a step from its record, so a stop at the context cap is there at the cost cap of the step, and unknown when the step has none.
+func TestHandoff_AStopAtTheContextCapRecordsTheCostCapAsAnEstimateAndNoCapAsUnknown(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct{ extra, want string }{
+		"a_cost_cap":  {", max_budget_usd = 3", "show 3.0 estimated=True unknown=False"},
+		"no_cost_cap": {"", "show 0.0 estimated=False unknown=True"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newAgentRig(t)
+			rig.script(handoffScript{ends: map[string]agent.Outcome{"agent:a": agent.OutcomeContextCap}})
+
+			call := strings.Replace(handoffCall("a", tc.extra), "limit = HANDOFF_STEP_LIMIT", "limit = 0", 1)
+			_, err := rig.runHandoff(t, handoffFlow(call+"command(run = [\"show\", str(float(a.cost_usd)), \"estimated=%s\" % a.cost_estimated, \"unknown=%s\" % a.cost_unknown])\n"))
+
+			require.NoError(t, err)
+			assert.Equal(t, []string{tc.want}, rig.h.commands.ran())
+		})
+	}
+}

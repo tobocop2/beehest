@@ -316,9 +316,10 @@ func unknownCost(name string, held []capLimit, unpriced []ledger.Unpriced) error
 	}
 
 	return fmt.Errorf("the agent step %s does not start: %s, but the cost is unknown for an earlier agent step "+
-		"(its model has no price), so the cap cannot be checked. "+
+		"(its model has no price, or it stopped at its context cap with no cost cap), so the cap cannot be checked. "+
 		"Declare the price of the model with price() in runners.star and restart beehest, or set %s to 0 for no cap. "+
-		"A price of 0 also covers earlier steps of that model; any other price covers steps that start after the restart", name, limits, settings)
+		"A price of 0 also covers earlier steps of that model; any other price covers steps that start after the restart. "+
+		"Also set max_budget_usd in agents() of runners.star or in the agent() call: a step that stops at its context cap after that counts at that cap", name, limits, settings)
 }
 
 // capWords returns the limits of the caps and their settings, each as one list for a message.

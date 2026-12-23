@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -205,7 +206,8 @@ func (rig *agentRig) answerLikeTheExample(skill string, verdicts, findings, mech
 			rig.put(promptOutput(request.Prompt), design)
 		}
 
-		return agent.Result{Outcome: agent.OutcomeExited, Session: "sess-1", Transcript: "/t.jsonl", Text: "all done", Skills: []string{skill}}
+		// A resumed run goes on in its session, as the agent CLI does.
+		return agent.Result{Outcome: agent.OutcomeExited, Session: cmp.Or(request.Resume, "sess-1"), Transcript: "/t.jsonl", Text: "all done", Skills: []string{skill}}
 	}
 }
 
