@@ -203,7 +203,7 @@ The shell is `SHELL` when that is `bash`, `zsh` or `sh`, else `sh`. Gemini alway
 A run does both checks before the CLI of an agent step starts. It looks at the first host of `build_host` only.
 
 - A missing program, or a git that the sandbox closes, ends the step as not started. The note names the program or the git and the setting to change.
-- A check that did not run, such as on a host that does not answer, gives one line that says `not checked`. The step starts, and the check runs again before the next agent step.
+- A check that did not run, such as on a host that does not answer, gives one line on the terminal and in the log that says `not checked`. The step starts, and the check runs again before the next agent step.
 - A warning about git gives one line, and the step starts.
 - `skip` prints nothing. A pass or a warning is kept for the run and the runner.
 

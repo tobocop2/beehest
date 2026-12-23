@@ -96,28 +96,43 @@ func programScript(needs model.Needs, mark string) string {
 // path is the first git on the PATH. When the two differ or one fails, the check reads path in the sandbox: a closed path is the cause for certain
 // (ErrSandboxGit), and an open one leaves the cause unknown (ErrGitDoubt).
 func Git(ctx context.Context, path string, run Shell) error {
-	var printed []string
+	printed, err := each(ctx, run, plainGit, pipedGit)
+	if err != nil {
+		return err
+	}
 
-	for _, script := range []string{plainGit, pipedGit, "(: < " + model.ShellQuote(path) + ") 2>/dev/null || echo " + closedMark} {
-		out, err := run(ctx, "echo; "+script)
-		if err != nil {
-			return fmt.Errorf("%w: git in the sandbox of an agent step: %w", ErrNotChecked, err)
-		}
+	if version := versionLine(printed[0]); version != "" && version == versionLine(printed[1]) {
+		return nil
+	}
 
-		printed = append(printed, out)
-
-		if len(printed) == 2 && versionLine(printed[0]) != "" && versionLine(printed[0]) == versionLine(printed[1]) {
-			return nil
-		}
+	opened, err := each(ctx, run, "(: < "+model.ShellQuote(path)+") 2>/dev/null || echo "+closedMark)
+	if err != nil {
+		return err
 	}
 
 	saw := fmt.Sprintf("`%s` printed %q, and `%s` printed %q", plainGit, strings.TrimSpace(printed[0]), pipedGit, strings.TrimSpace(printed[1]))
-	if slices.Contains(strings.Split(printed[2], "\n"), closedMark) {
+	if slices.Contains(strings.Split(opened[0], "\n"), closedMark) {
 		return fmt.Errorf("%w: the sandbox closes %s, the first git on the PATH. Add %s to sandbox_read in the project file, or put another git first on the PATH. %s",
 			ErrSandboxGit, path, filepath.Dir(path), saw)
 	}
 
 	return fmt.Errorf("%w: the sandbox opens %s, the first git on the PATH, and git does not start the same way in each call. %s", ErrGitDoubt, path, saw)
+}
+
+// each runs every script and returns what each printed. The line break before a script keeps its text apart from what the start files of the shell print.
+func each(ctx context.Context, run Shell, scripts ...string) ([]string, error) {
+	printed := make([]string, len(scripts))
+
+	for i, script := range scripts {
+		out, err := run(ctx, "echo; "+script)
+		if err != nil {
+			return nil, fmt.Errorf("%w: git in the sandbox of an agent step: %w", ErrNotChecked, err)
+		}
+
+		printed[i] = out
+	}
+
+	return printed, nil
 }
 
 // versionLine is the line of out that `git --version` prints, or "" when out has none.

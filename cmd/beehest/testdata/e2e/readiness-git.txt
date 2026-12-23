@@ -27,7 +27,7 @@ env PATH=$WORK/home/hidden${:}$PATH
 
 exec beehestreal item add local add-greeting --title 'Add a greeting' --body-file body.txt
 exec beehestreal run add-greeting local --workflow local/workflow.star
-stderr -count=1 'git in the sandbox of local for the agent claude'
+stderr -count=1 'warning: git in the sandbox of local for the agent claude'
 stderr 'closes .*hidden, where the first git on the PATH is'
 stderr 'to sandbox_read in the project file'
 ! stderr 'The step did not start'

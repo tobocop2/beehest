@@ -100,11 +100,11 @@ func TestPrograms_AScriptThatDoesNotReachItsEndIsNotChecked(t *testing.T) {
 	t.Parallel()
 
 	for name, run := range map[string]readiness.Shell{
-		"the setup fails":     func(ctx context.Context, script string) (string, error) { out, _ := sh(ctx, script); return out, nil }, //nolint:nlreturn // one line for each case
+		"the setup fails":     func(ctx context.Context, script string) (string, error) { return sh(ctx, script) },
 		"the host is silent":  func(context.Context, string) (string, error) { return "", errors.New("connection refused") },
 		"the output is empty": func(context.Context, string) (string, error) { return "", nil },
 	} {
-		err := readiness.Programs(t.Context(), model.Needs{Programs: []string{"sh"}, Setup: "false && "}, "p", run)
+		err := readiness.Programs(t.Context(), model.Needs{Programs: []string{"sh"}, Setup: "exit 0; "}, "p", run)
 
 		require.ErrorIs(t, err, readiness.ErrNotChecked, name)
 		require.NotErrorIs(t, err, readiness.ErrMissing, name)

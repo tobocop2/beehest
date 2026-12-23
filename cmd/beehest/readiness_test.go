@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -19,6 +18,7 @@ import (
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/exectest"
+	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/readiness"
@@ -74,20 +74,15 @@ func remoteProject(needs ...string) config.Project {
 }
 
 func tableWith(built host.Host, err error) adapters {
-	return adapters{
-		hosts:  map[model.HostProvider]hostAdapter{"fake": {build: func(model.Project) (host.Host, error) { return built, err }}},
-		runLog: &runLog{out: &bytes.Buffer{}},
-	}
+	return adapters{hosts: map[model.HostProvider]hostAdapter{"fake": {build: func(model.Project) (host.Host, error) { return built, err }}}}
 }
 
-// logOf is what the checks over the table wrote to the log.
-func logOf(t *testing.T, table adapters) string {
-	t.Helper()
+// warnings collects the lines that the steps of a test show the user.
+type warnings struct{ lines []string }
 
-	out, ok := table.runLog.out.(*bytes.Buffer)
-	require.True(t, ok)
-
-	return out.String()
+// step is a request for a step of the run in the project p, whose warnings go to w.
+func (w *warnings) step(run string) flow.AgentRequest {
+	return flow.AgentRequest{Run: run, Project: "p", Warn: func(_ context.Context, text string) { w.lines = append(w.lines, text) }}
 }
 
 // checksOf returns the checks over the project p, whose gate sandbox runs under e.
@@ -163,41 +158,43 @@ func TestReadiness_AGateSandboxThatDoesNotStartNamesNoMissingProgram(t *testing.
 func TestReadiness_AMissingProgramStopsTheStepAndAPassIsKeptForTheRun(t *testing.T) {
 	t.Parallel()
 
+	var shown warnings
+
 	remote := &proberHost{missing: "yq"}
 	checks := checksOf(t, tableWith(remote, nil), remoteProject("yq"), nil)
 
-	note := checks.note(t.Context(), "r1", "p", agent.Spec{})
+	note := checks.note(t.Context(), shown.step("r1"), agent.Spec{})
 	assert.Contains(t, note, "programs of the gate of p")
 	assert.Contains(t, note, "yq not on the PATH")
 	assert.Contains(t, note, "The step did not start.")
 
 	remote.missing = ""
 
-	require.Empty(t, checks.note(t.Context(), "r1", "p", agent.Spec{}), "a failure is checked again")
-	require.Empty(t, checks.note(t.Context(), "r1", "p", agent.Spec{}))
+	require.Empty(t, checks.note(t.Context(), shown.step("r1"), agent.Spec{}), "a failure is checked again")
+	require.Empty(t, checks.note(t.Context(), shown.step("r1"), agent.Spec{}))
 	assert.Equal(t, 2, remote.probes, "a pass is kept for the run")
 
-	require.Empty(t, checks.note(t.Context(), "r2", "p", agent.Spec{}))
+	require.Empty(t, checks.note(t.Context(), shown.step("r2"), agent.Spec{}))
 	assert.Equal(t, 3, remote.probes)
 }
 
 func TestReadiness_AHostThatDoesNotAnswerIsOneLineAndIsCheckedAgainAtTheNextStep(t *testing.T) {
 	t.Parallel()
 
+	var shown warnings
+
 	remote := &proberHost{err: errors.New("the ssh link dropped")}
-	table := tableWith(remote, nil)
-	checks := checksOf(t, table, remoteProject("yq"), nil)
+	checks := checksOf(t, tableWith(remote, nil), remoteProject("yq"), nil)
 
-	require.Empty(t, checks.note(t.Context(), "r1", "p", agent.Spec{}), "the step does not need the host yet")
+	require.Empty(t, checks.note(t.Context(), shown.step("r1"), agent.Spec{}), "the step does not need the host yet")
 
-	said := logOf(t, table)
-	assert.Equal(t, 1, strings.Count(said, "\n"))
-	assert.Contains(t, said, "not checked")
-	assert.Contains(t, said, "the ssh link dropped")
+	require.Len(t, shown.lines, 1)
+	assert.Contains(t, shown.lines[0], "not checked")
+	assert.Contains(t, shown.lines[0], "the ssh link dropped")
 
 	remote.err, remote.missing = nil, "yq"
 
-	assert.Contains(t, checks.note(t.Context(), "r1", "p", agent.Spec{}), "yq not on the PATH", "the next step checks again and stops")
+	assert.Contains(t, checks.note(t.Context(), shown.step("r1"), agent.Spec{}), "yq not on the PATH", "the next step checks again and stops")
 }
 
 func TestReadiness_AStepOfAProjectThatNamesNoProgramAndRunsNoSandboxIsNotChecked(t *testing.T) {
@@ -216,7 +213,7 @@ func TestReadiness_ATimeLimitOrACancelIsNamedAsTheCause(t *testing.T) {
 
 	project := sandboxedProject(model.SandboxOn, config.LocalHost)["p"]
 	checks := checksOf(t, adapters{}, project, &plainEnforcer{})
-	cancelled, cancel := context.WithCancel(t.Context())
+	stopped, cancel := context.WithCancel(t.Context())
 	cancel()
 
 	spec := confinedStep(t, startsPlain{})
@@ -227,7 +224,7 @@ func TestReadiness_ATimeLimitOrACancelIsNamedAsTheCause(t *testing.T) {
 		require.ErrorIs(t, err, context.DeadlineExceeded, name)
 		require.ErrorContains(t, err, "the time limit of 50ms", name)
 
-		_, err = run(cancelled, "true")
+		_, err = run(stopped, "true")
 		require.ErrorIs(t, err, context.Canceled, name)
 	}
 }
@@ -265,7 +262,9 @@ func confinedStep(t *testing.T, e sandbox.Enforcer) agent.Spec {
 // launchingAdapter is a confiningAdapter with a launch that adds nothing.
 type launchingAdapter struct{ confiningAdapter }
 
-func (launchingAdapter) Sandbox(agent.SandboxPlan, agent.LaunchInput) agent.Launch { return agent.Launch{} }
+func (launchingAdapter) Sandbox(agent.SandboxPlan, agent.LaunchInput) agent.Launch {
+	return agent.Launch{}
+}
 
 // withFirstGit puts a git that starts the one of the machine in the folder dir, and dir first on the PATH of the step.
 func withFirstGit(t *testing.T, spec agent.Spec, dir string) {
@@ -287,24 +286,26 @@ func TestReadiness_AConfinedStepWithAGitThatItsPlanClosesDoesNotStart(t *testing
 	spec.Sandbox.Work = spec.Dir
 	withFirstGit(t, spec, dir)
 
-	table := tableWith(nil, nil)
-	checks := checksOf(t, table, remoteProject(), nil)
+	var shown warnings
 
-	note := checks.note(t.Context(), "r1", "p", spec)
+	checks := checksOf(t, tableWith(nil, nil), remoteProject(), nil)
+
+	note := checks.note(t.Context(), shown.step("r1"), spec)
 	assert.Contains(t, note, "git in the sandbox of p for the agent fake")
 	assert.Contains(t, note, "to sandbox_read in the project file")
 	assert.Contains(t, note, "The step did not start.")
 
 	spec.Sandbox.Read = []string{dir}
 
-	assert.Empty(t, checks.note(t.Context(), "r1", "p", spec), "the plan of the step opens the folder")
+	assert.Empty(t, checks.note(t.Context(), shown.step("r1"), spec), "the plan of the step opens the folder")
 }
 
 func TestReadiness_AClaudeStepIsNeverStoppedForAGitAndSaysOnceThatOneInTheHomeFolderIsClosed(t *testing.T) {
 	t.Parallel()
 
-	table := tableWith(nil, nil)
-	checks := checksOf(t, table, remoteProject(), nil)
+	var shown warnings
+
+	checks := checksOf(t, tableWith(nil, nil), remoteProject(), nil)
 	home, err := checks.box.Home()
 	require.NoError(t, err)
 
@@ -319,9 +320,9 @@ func TestReadiness_AClaudeStepIsNeverStoppedForAGitAndSaysOnceThatOneInTheHomeFo
 		return spec
 	}
 
-	require.Empty(t, checks.note(t.Context(), "outside", "p", step(outside)))
-	require.Empty(t, checks.note(t.Context(), "opened", "p", step(inHome, inHome)))
-	require.Empty(t, logOf(t, table), "the sandbox of the CLI reads both")
+	require.Empty(t, checks.note(t.Context(), shown.step("outside"), step(outside)))
+	require.Empty(t, checks.note(t.Context(), shown.step("opened"), step(inHome, inHome)))
+	require.Empty(t, shown.lines, "the sandbox of the CLI reads both")
 
 	linked := step(outside)
 	require.NoError(t, os.Symlink(filepath.Join(outside, "git"), filepath.Join(home, "git")))
@@ -332,13 +333,12 @@ func TestReadiness_AClaudeStepIsNeverStoppedForAGitAndSaysOnceThatOneInTheHomeFo
 	require.NoError(t, gitOf(t.Context(), home, linked), "sandbox_read can name the file")
 
 	for range 2 {
-		require.Empty(t, checks.note(t.Context(), "closed", "p", step(inHome)))
+		require.Empty(t, checks.note(t.Context(), shown.step("closed"), step(inHome)))
 	}
 
-	said := logOf(t, table)
-	assert.Equal(t, 1, strings.Count(said, "\n"), "one line for the run")
-	assert.Contains(t, said, "git can fail in an agent step")
-	assert.Contains(t, said, "to sandbox_read in the project file")
+	require.Len(t, shown.lines, 1, "one line for the run")
+	assert.Contains(t, shown.lines[0], "git can fail in an agent step")
+	assert.Contains(t, shown.lines[0], "to sandbox_read in the project file")
 }
 
 func TestReadiness_AGitCheckThatCannotBeMadeStopsNoStep(t *testing.T) {
@@ -352,12 +352,14 @@ func TestReadiness_AGitCheckThatCannotBeMadeStopsNoStep(t *testing.T) {
 	noGit.Env["PATH"] = t.TempDir()
 	require.ErrorIs(t, gitOf(t.Context(), "/home/me", noGit), readiness.ErrGitDoubt)
 
-	table := tableWith(nil, nil)
-	checks := checksOf(t, table, remoteProject(), nil)
+	var shown warnings
+
+	checks := checksOf(t, tableWith(nil, nil), remoteProject(), nil)
 	checks.box.Home = func() (string, error) { return "", errors.New("no HOME") }
 
-	require.Empty(t, checks.note(t.Context(), "r", "p", confinedStep(t, nil)))
-	assert.Contains(t, logOf(t, table), "no HOME")
+	require.Empty(t, checks.note(t.Context(), shown.step("r"), confinedStep(t, nil)))
+	require.Len(t, shown.lines, 1)
+	assert.Contains(t, shown.lines[0], "no HOME")
 }
 
 func TestReadiness_TheStepIsCheckedWithItsOwnPlanAndEnforcer(t *testing.T) {
@@ -365,14 +367,15 @@ func TestReadiness_TheStepIsCheckedWithItsOwnPlanAndEnforcer(t *testing.T) {
 
 	r := confiningRig(t, "")
 	r.f.agents.enforcer = func(string) (sandbox.Enforcer, error) { return startsPlain{}, nil }
-	table := tableWith(nil, nil)
-	r.f.agents.before = checksOf(t, table, remoteProject(), nil)
+	r.f.agents.before = checksOf(t, tableWith(nil, nil), remoteProject(), nil)
+
+	var shown warnings
 
 	ready := stepReady{box: &agent.SandboxPlan{Read: []string{"/srv"}}, enforcer: startsPlain{}, folder: "/login"}
 	r.f.agents.env = confinedStep(t, nil).Env
 
-	require.Empty(t, r.f.agents.readinessNote(t.Context(), request(), model.Runner{Name: "main", Agent: "fake"}, t.TempDir(), launchingAdapter{}, ready))
-	assert.Empty(t, logOf(t, table), "git starts under the enforcer of the step")
+	require.Empty(t, r.f.agents.readinessNote(t.Context(), shown.step("r1"), model.Runner{Name: "main", Agent: "fake"}, t.TempDir(), launchingAdapter{}, ready))
+	assert.Empty(t, shown.lines, "git starts under the enforcer of the step")
 }
 
 func TestReadiness_DoctorChecksEveryHostOfEveryProject(t *testing.T) {

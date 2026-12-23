@@ -299,7 +299,7 @@ func (a agents) readinessNote(ctx context.Context, request flow.AgentRequest, ru
 		return ""
 	}
 
-	return a.before.note(ctx, request.Run, request.Project, agent.Spec{
+	return a.before.note(ctx, request, agent.Spec{
 		Adapter: adapter, Runner: runner, Dir: dir, Env: a.env, ConfigFolder: ready.folder, Sandbox: ready.box, Enforcer: ready.enforcer,
 	})
 }

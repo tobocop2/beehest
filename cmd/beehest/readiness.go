@@ -17,6 +17,7 @@ import (
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/check/shell"
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/fstree"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
@@ -54,14 +55,9 @@ func doctorReadiness(table adapters) func(context.Context, config.Config) []read
 		var found []readiness.Finding
 
 		for _, name := range slices.Sorted(maps.Keys(cfg.Projects)) {
-			project := cfg.Projects[name].Project
-			if len(project.Needs.Programs) > 0 {
-				for _, cluster := range project.DeclaredHosts() {
-					found = append(found, checks.programs(ctx, name, project, cluster))
-				}
-			}
+			found = append(found, checks.onEachHost(ctx, name, cfg.Projects[name].Project)...)
 
-			if project.SandboxByDefault() {
+			if cfg.Projects[name].SandboxByDefault() {
 				for _, runner := range oneOfEachAgent(cfg.Runners) {
 					found = append(found, steps.doctorGit(ctx, name, runner))
 				}
@@ -70,6 +66,21 @@ func doctorReadiness(table adapters) func(context.Context, config.Config) []read
 
 		return found
 	}
+}
+
+// onEachHost looks for the programs of the project on each host that it declares.
+func (p *readinessChecks) onEachHost(ctx context.Context, name string, project model.Project) []readiness.Finding {
+	if len(project.Needs.Programs) == 0 {
+		return nil
+	}
+
+	var found []readiness.Finding
+
+	for _, cluster := range project.DeclaredHosts() {
+		found = append(found, p.programs(ctx, name, project, cluster))
+	}
+
+	return found
 }
 
 // oneOfEachAgent returns the first runner of each agent. Two runners of one agent start the same CLI with the same sandbox.
@@ -91,7 +102,7 @@ func (a agents) doctorGit(ctx context.Context, name string, runner model.Runner)
 	finding.Err = inEmptyFolder(func(dir string) error {
 		home, err := a.home()
 		if err != nil {
-			return fmt.Errorf("%w: find the home folder: %w", readiness.ErrNotChecked, err)
+			return homeUnknown(err)
 		}
 
 		adapter := a.adapter(runner.Agent)
@@ -110,30 +121,15 @@ func (a agents) doctorGit(ctx context.Context, name string, runner model.Runner)
 }
 
 // note says why an agent step of the run does not start, or "". It checks the programs on the build host of the project, and git for the step of spec when
-// the step has a sandbox. Only a fault that the check saw stops the step. Any other finding is one line of the log, and a check that did not run is made
-// again before the next step.
-func (p *readinessChecks) note(ctx context.Context, run, name string, spec agent.Spec) string {
-	key := strings.Join([]string{run, name, spec.Runner.Name, strconv.FormatBool(spec.Sandbox != nil)}, "\x00")
+// the step has a sandbox. Only a fault that the check saw stops the step. Any other finding is one warning of the request, and a check that did not run is
+// made again before the next step.
+func (p *readinessChecks) note(ctx context.Context, request flow.AgentRequest, spec agent.Spec) string {
+	key := strings.Join([]string{request.Run, request.Project, spec.Runner.Name, strconv.FormatBool(spec.Sandbox != nil)}, "\x00")
 	if _, done := p.passed.Load(key); done {
 		return ""
 	}
 
-	var failed []string
-
-	again := false
-
-	for _, finding := range p.ofStep(ctx, name, spec) {
-		switch {
-		case finding.Err == nil || errors.Is(finding.Err, readiness.ErrUnsupported):
-		case finding.Stops():
-			failed = append(failed, finding.Name+": "+finding.Err.Error())
-		default:
-			again = again || errors.Is(finding.Err, readiness.ErrNotChecked)
-
-			p.table.runLog.logger().Warn(finding.Name+": "+finding.Err.Error(), "run", run)
-		}
-	}
-
+	failed, again := sorted(p.ofStep(ctx, request.Project, spec), func(text string) { request.Warn(ctx, text) })
 	if len(failed) > 0 {
 		return "the checks before the step failed. " + strings.Join(failed, ". ") + ". The step did not start."
 	}
@@ -143,6 +139,27 @@ func (p *readinessChecks) note(ctx context.Context, run, name string, spec agent
 	}
 
 	return ""
+}
+
+// sorted returns the text of each finding that stops the step, and whether a check did not run. It gives each finding that stops nothing to warn.
+func sorted(findings []readiness.Finding, warn func(text string)) ([]string, bool) {
+	var failed []string
+
+	again := false
+
+	for _, finding := range findings {
+		switch {
+		case finding.Err == nil || errors.Is(finding.Err, readiness.ErrUnsupported):
+		case finding.Stops():
+			failed = append(failed, finding.Name+": "+finding.Err.Error())
+		default:
+			again = again || errors.Is(finding.Err, readiness.ErrNotChecked)
+
+			warn(finding.Name + ": " + finding.Err.Error())
+		}
+	}
+
+	return failed, again
 }
 
 // ofStep runs the checks that an agent step of the project needs.
@@ -155,19 +172,28 @@ func (p *readinessChecks) ofStep(ctx context.Context, name string, spec agent.Sp
 	}
 
 	if spec.Sandbox != nil && spec.Adapter != nil {
-		finding := gitFinding(name, spec.Runner)
-
-		home, err := p.box.Home()
-		if err != nil {
-			finding.Err = fmt.Errorf("%w: find the home folder: %w", readiness.ErrNotChecked, err)
-		} else {
-			finding.Err = gitOf(ctx, home, spec)
-		}
-
-		found = append(found, finding)
+		found = append(found, p.gitOfStep(ctx, name, spec))
 	}
 
 	return found
+}
+
+// gitOfStep checks git for the step of spec.
+func (p *readinessChecks) gitOfStep(ctx context.Context, name string, spec agent.Spec) readiness.Finding {
+	finding := gitFinding(name, spec.Runner)
+
+	home, err := p.box.Home()
+	if err != nil {
+		finding.Err = homeUnknown(err)
+	} else {
+		finding.Err = gitOf(ctx, home, spec)
+	}
+
+	return finding
+}
+
+func homeUnknown(err error) error {
+	return fmt.Errorf("%w: find the home folder: %w", readiness.ErrNotChecked, err)
 }
 
 // programs looks for the programs of the project on one of its hosts.

@@ -75,7 +75,7 @@ func TestAskShell_StartsTheShellThatTheCliStarts(t *testing.T) { //nolint:parall
 	}
 }
 
-func TestAskShell_AScriptThatCannotStartSaysWhy(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+func TestAskShell_AScriptThatCannotStartSaysWhy(t *testing.T) {
 	f, _ := confined(t, "")
 	f.spec.Env["PATH"] = t.TempDir()
 

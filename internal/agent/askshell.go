@@ -23,7 +23,7 @@ func AskShell(ctx context.Context, spec Spec, script string, limit time.Duration
 
 	runDir, err := os.MkdirTemp("", queryDirPrefix) // mode 0700
 	if err != nil {
-		return model.CommandResult{ExitCode: proc.ExitCapFailed, SetupErr: err}
+		return unstarted(err)
 	}
 
 	defer os.RemoveAll(runDir)
@@ -35,14 +35,17 @@ func AskShell(ctx context.Context, spec Spec, script string, limit time.Duration
 
 	words, problem := commandWords(launch.Prefix, spec.Env["PATH"], p.Binary)
 	if problem != "" {
-		return model.CommandResult{ExitCode: proc.ExitCapFailed, SetupErr: errors.New(problem)}
+		return unstarted(errors.New(problem))
 	}
 
 	c, _ := confinedBy(spec, p, words[0], runDir)
+	env := envFor(spec, p, launch.Env, loginOf(spec, p))
 
-	return askConfined(ctx, c, runDir, Question{
-		Program: shellOf(p, spec.Env["SHELL"]), Args: []string{"-c", script}, Dir: spec.Dir, Env: envFor(spec, p, launch.Env, loginOf(spec, p)), Timeout: limit,
-	})
+	return askConfined(ctx, c, runDir, Question{Program: shellOf(p, spec.Env["SHELL"]), Args: []string{"-c", script}, Dir: spec.Dir, Env: env, Timeout: limit})
+}
+
+func unstarted(err error) model.CommandResult {
+	return model.CommandResult{ExitCode: proc.ExitCapFailed, SetupErr: err}
 }
 
 // shellOf returns the shell that the CLI starts commands with: the one of the profile, else the SHELL of the owner when a CLI starts it.
