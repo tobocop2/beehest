@@ -1,5 +1,6 @@
 # The script of an item fails after its first step, and the author repairs the workflow file. beehest resume --on-this-file finishes the item with its old steps, in both orders of the commands:
 # at once, and after a plain resume and run that refuse the changed file. The build command makes a tag, so a second run of it stops the item.
+# A file that changes a finished step does not fit the run. The error names the step, and the commands of its text finish the run.
 isolate
 
 exec git init -q -b main origin
@@ -9,9 +10,11 @@ exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m s
 subst config/projects/local.star
 subst flow/direct.star
 subst flow/stuck.star
+subst flow/moved.star
 
 exec beehestreal item add local fix-direct --title 'Direct' --body-file body.txt
 exec beehestreal item add local fix-stuck --title 'Stuck' --body-file body.txt
+exec beehestreal item add local fix-moved --title 'Moved' --body-file body.txt
 
 # The direct order.
 ! exec beehestreal run fix-direct local --workflow flow/direct.star
@@ -38,9 +41,25 @@ exec beehestreal run fix-stuck local --workflow flow/stuck.star
 stdout 'item fix-stuck finished'
 ! stdout 'item fix-stuck stopped'
 
+# The changed file has another first step than the run recorded. The restored file finishes the run.
+! exec beehestreal run fix-moved local --workflow flow/moved.star
+stderr 'the check is missing'
+replace flow/moved.star 'name = "build"' 'name = "compile"'
+exec beehestreal resume fix-moved --on-this-file
+! exec beehestreal run fix-moved local --workflow flow/moved.star
+stderr 'does not fit the finished steps of item fix-moved: the run recorded the step command:build#1 at this point'
+stderr 'restore the file and run beehest resume fix-moved --on-this-file'
+! stderr 'UnexpectedStep'
+replace flow/moved.star 'name = "compile"' 'name = "build"'
+replace flow/moved.star 'fail("the check is missing")' 'command(name = "check", run = ["git", "--version"])'
+exec beehestreal resume fix-moved --on-this-file
+exec beehestreal run fix-moved local --workflow flow/moved.star
+stdout 'item fix-moved finished'
+
 exec beehestreal status
 stdout 'fix-direct-r1\tdone'
 stdout 'fix-stuck-r1\tdone'
+stdout 'fix-moved-r1\tdone'
 ! stdout '-r2'
 
 -- origin/readme.txt --
@@ -61,4 +80,8 @@ def main(item):
 -- flow/stuck.star --
 def main(item):
     command(name = "build", run = ["git", "-C", "@WORK@/origin", "tag", "stuck-built"], stop_on_rc = [128])
+    fail("the check is missing")
+-- flow/moved.star --
+def main(item):
+    command(name = "build", run = ["git", "-C", "@WORK@/origin", "tag", "moved-built"], stop_on_rc = [128])
     fail("the check is missing")

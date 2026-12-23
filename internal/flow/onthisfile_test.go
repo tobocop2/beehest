@@ -530,6 +530,8 @@ func TestAsMisfit_NamesTheRecordedStepOnceAndKeepsEveryOtherError(t *testing.T) 
 		assert.True(t, replayMismatch(got), "the engine still knows the mismatch: %s", name)
 	}
 
+	placed := wrapped(asMisfit("12", named))
+	assert.Equal(t, placed, asMisfit("12", placed), "an error with the text keeps what was put around it, as the line of the file")
 	assert.Equal(t, errFake, asMisfit("12", errFake))
 	require.NoError(t, asMisfit("12", nil))
 }
