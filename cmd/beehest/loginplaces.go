@@ -16,40 +16,46 @@ import (
 // loginPlaces is where the agents of a step and of the other runners keep their logins: the login folder of the runner of the step, and each folder that holds a login file of any of them.
 type loginPlaces struct {
 	folder  string
-	holders []string
+	holders []loginHolder
 }
 
-// loginLink is a link of a login: its name, which is the login folder itself when the link is that folder or lies above it, and the place where it leads.
+// loginHolder is a folder that holds a login file of the runner with the name runner.
+type loginHolder struct {
+	runner, folder string
+}
+
+// loginLink is a link of the login of a runner: its name, which is the login folder itself when the link is that folder or lies above it, and the place where it leads.
 type loginLink struct {
-	name, place string
+	runner, name, place string
 }
 
-// loginsOf returns the login places of a step whose runner has the config folder folder, with the ones of each other runner. A runner with no config folder adds none.
-func (a agents) loginsOf(adapter agent.Adapter, folder string) loginPlaces {
-	login := loginPlacesOf(adapter, folder)
+// loginsOf returns the login places of a step of the runner name with the config folder folder, and after them the ones of each other runner. A runner with no config folder adds none.
+func (a agents) loginsOf(name string, adapter agent.Adapter, folder string) loginPlaces {
+	login := loginPlacesOf(name, adapter, folder)
 
 	for _, runner := range a.runners {
+		if runner.Name == name {
+			continue
+		}
+
 		other := a.adapter(runner.Agent)
 		at, _ := a.configFolder(runner, other)
-		login.holders = append(login.holders, loginPlacesOf(other, at).holders...)
+		login.holders = append(login.holders, loginPlacesOf(runner.Name, other, at).holders...)
 	}
-
-	slices.Sort(login.holders)
-	login.holders = slices.Compact(login.holders)
 
 	return login
 }
 
-// loginPlacesOf returns the login places of a runner with the config folder folder. The profile names the login files that lie deeper (Seed).
-func loginPlacesOf(adapter agent.Adapter, folder string) loginPlaces {
+// loginPlacesOf returns the login places of the runner name with the config folder folder. The profile names the login files that lie deeper (Seed).
+func loginPlacesOf(name string, adapter agent.Adapter, folder string) loginPlaces {
 	login := loginDir(adapter, folder)
 	if adapter == nil || login == "" {
 		return loginPlaces{folder: login}
 	}
 
-	holders := []string{login}
+	holders := []loginHolder{{runner: name, folder: login}}
 	for _, file := range adapter.Profile().Seed {
-		holders = append(holders, filepath.Dir(filepath.Join(folder, file)))
+		holders = append(holders, loginHolder{runner: name, folder: filepath.Dir(filepath.Join(folder, file))})
 	}
 
 	return loginPlaces{folder: login, holders: slices.Compact(holders)}
@@ -71,15 +77,15 @@ func (l loginPlaces) linked(home string) []loginLink {
 	var links []loginLink
 
 	for _, holder := range l.holders {
-		folder := filepath.Clean(model.ExpandHome(holder, home))
-		links = append(append(links, movedFolder(folder, home)...), linkTargets(folder)...)
+		folder := filepath.Clean(model.ExpandHome(holder.folder, home))
+		links = append(append(links, movedFolder(holder.runner, folder, home)...), linkTargets(holder.runner, folder)...)
 	}
 
 	return slices.DeleteFunc(links, func(link loginLink) bool { return within(link.place, home) })
 }
 
 // movedFolder returns the real place of folder when folder or a folder between it and the home folder is a link, or none.
-func movedFolder(folder, home string) []loginLink {
+func movedFolder(runner, folder, home string) []loginLink {
 	above := filepath.Dir(folder)
 	if nameInside(home, folder) {
 		above = home
@@ -90,11 +96,11 @@ func movedFolder(folder, home string) []loginLink {
 		return nil
 	}
 
-	return []loginLink{{name: folder, place: real}}
+	return []loginLink{{runner: runner, name: folder, place: real}}
 }
 
 // linkTargets returns the real place of each link that lies directly in folder. A folder that cannot be read gives the links that were read.
-func linkTargets(folder string) []loginLink {
+func linkTargets(runner, folder string) []loginLink {
 	entries, _ := os.ReadDir(folder) //nolint:errcheck // a login folder that does not exist yet has no link
 
 	var targets []loginLink
@@ -106,18 +112,18 @@ func linkTargets(folder string) []loginLink {
 
 		name := filepath.Join(folder, entry.Name())
 		if target, err := filepath.EvalSymlinks(name); err == nil {
-			targets = append(targets, loginLink{name: name, place: target})
+			targets = append(targets, loginLink{runner: runner, name: name, place: target})
 		}
 	}
 
 	return targets
 }
 
-// cause names the link of a login that makes secret a credential path, as the end of a sentence, or returns "" when no link leads there.
+// cause names the runner and the link of its login that makes secret a credential path, as the end of a sentence, or returns "" when no link leads there.
 func (l loginPlaces) cause(home, secret string) string {
 	for _, link := range l.linked(home) {
 		if link.place == secret {
-			return ", because a link of a login leads there: " + link.name
+			return fmt.Sprintf(", because a link of the login of runner %s leads there: %s", link.runner, link.name)
 		}
 	}
 
@@ -128,7 +134,7 @@ func (l loginPlaces) cause(home, secret string) string {
 func (l loginPlaces) workNote(home, dir string) string {
 	for _, link := range l.linked(home) {
 		if overlap(dir, []string{link.place}) != "" {
-			return fmt.Sprintf("A link of a login, %s, leads to %s, which overlaps the work folder %s. The step did not start. Move the target of the link out of that place.", link.name, link.place, dir)
+			return fmt.Sprintf("A link of the login of runner %s, %s, leads to %s, which overlaps the work folder %s. The step did not start. Move the target of the link out of that place.", link.runner, link.name, link.place, dir)
 		}
 	}
 

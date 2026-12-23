@@ -197,7 +197,7 @@ func TestAgentRun_AStepNeverReadsTheLinkedLoginOfAnotherAgent(t *testing.T) {
 
 				assert.NotContains(t, got.Stderr, plantedLogin)
 				assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
-				assert.Contains(t, got.Note, "because a link of a login leads there: "+filepath.Join(r.home, tc.file)+". The step did not start.")
+				assert.Contains(t, got.Note, "because a link of the login of runner "+other+" leads there: "+filepath.Join(r.home, tc.file)+". The step did not start.")
 			})
 		}
 	}

@@ -84,7 +84,7 @@ func TestLoginPlaces_TheDenyListHoldsTheRealPlaceOfEachLinkOfTheLogin(t *testing
 			t.Run(name+"/"+row, func(t *testing.T) {
 				t.Parallel()
 
-				home, login := t.TempDir(), loginPlacesOf(tc.adapter, "~/"+tc.config)
+				home, login := t.TempDir(), loginPlacesOf("main", tc.adapter, "~/"+tc.config)
 				extra := []string{"~/more"}
 				real, err := filepath.EvalSymlinks(home)
 				require.NoError(t, err)
@@ -112,8 +112,8 @@ func TestLoginPlaces_ALinkAboveTheLoginFolderAddsItsRealPlace(t *testing.T) {
 	require.NoError(t, err)
 
 	share := filepath.Join(home, ".local", "share")
-	assert.Equal(t, []loginLink{{share, filepath.Join(real, "disk", "share")}, {filepath.Join(share, "opencode"), filepath.Join(real, "disk", "share", "opencode")}},
-		loginPlacesOf(opencode.New(), "~/.local/share").linked(home))
+	assert.Equal(t, []loginLink{{"main", share, filepath.Join(real, "disk", "share")}, {"main", filepath.Join(share, "opencode"), filepath.Join(real, "disk", "share", "opencode")}},
+		loginPlacesOf("main", opencode.New(), "~/.local/share").linked(home))
 }
 
 func TestLoginPlaces_ALoginFolderOutsideTheHomeFolderAddsTheTargetsOfItsLinks(t *testing.T) {
@@ -123,14 +123,14 @@ func TestLoginPlaces_ALoginFolderOutsideTheHomeFolderAddsTheTargetsOfItsLinks(t 
 	put(t, filepath.Join(other, "vault", "login.json"), plantedLogin)
 	require.NoError(t, os.Mkdir(filepath.Join(other, "login"), 0o700))
 
-	login := loginPlacesOf(codex.New(), filepath.Join(other, "login")+"/")
+	login := loginPlacesOf("main", codex.New(), filepath.Join(other, "login")+"/")
 	assert.Empty(t, login.linked(home), "a folder with no link adds nothing, also below a folder of the system that is a link")
 
 	linkTo(t, filepath.Join(other, "vault", "login.json"), filepath.Join(other, "login", "auth.json"))
 
 	real, err := filepath.EvalSymlinks(filepath.Join(other, "vault", "login.json"))
 	require.NoError(t, err)
-	assert.Equal(t, []loginLink{{filepath.Join(other, "login", "auth.json"), real}}, login.linked(home))
+	assert.Equal(t, []loginLink{{"main", filepath.Join(other, "login", "auth.json"), real}}, login.linked(home))
 }
 
 func TestSandboxPlan_AStepWhoseLoginLinksIntoItsWorkFolderDoesNotStart(t *testing.T) {
@@ -148,7 +148,7 @@ func TestSandboxPlan_AStepWhoseLoginLinksIntoItsWorkFolderDoesNotStart(t *testin
 
 	require.NoError(t, err)
 	assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
-	assert.Contains(t, got.Note, "A link of a login, "+filepath.Join(r.home, "login", "auth.json")+", leads to ")
+	assert.Contains(t, got.Note, "A link of the login of runner main, "+filepath.Join(r.home, "login", "auth.json")+", leads to ")
 	assert.Contains(t, got.Note, "which overlaps the work folder "+r.work)
 }
 
@@ -161,10 +161,10 @@ func TestSandboxPlan_AnOutputFileInTheFolderThatALinkOfTheLoginNamesIsRefused(t 
 
 	req := request()
 	req.Sandbox, req.Outputs = &model.Sandbox{}, []string{"verdict"}
-	login := loginPlacesOf(claude.New(nil), filepath.Join(r.home, "login"))
+	login := loginPlacesOf("main", claude.New(nil), filepath.Join(r.home, "login"))
 
 	req.OutputFile = filepath.Join(r.home, "vault", "output.json")
-	assert.Contains(t, r.f.agents.outputNote(req, login), "because a link of a login leads there: "+filepath.Join(r.home, "login", "more")+". The step did not start.")
+	assert.Contains(t, r.f.agents.outputNote(req, login), "because a link of the login of runner main leads there: "+filepath.Join(r.home, "login", "more")+". The step did not start.")
 
 	req.OutputFile = filepath.Join(r.home, "state", "output.json")
 	assert.Empty(t, r.f.agents.outputNote(req, login))

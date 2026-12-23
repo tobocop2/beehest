@@ -45,7 +45,7 @@ func TestSandboxPlan_EachAgentDeniesItsLoginFolderAndNothingElseOfItsConfigFolde
 			folder, note := r.f.agents.configFolder(model.Runner{Name: "main", ConfigDir: tc.configDir}, tc.adapter)
 			require.Empty(t, note)
 
-			plan := r.f.agents.readPlan("p", r.home, loginPlacesOf(tc.adapter, folder), r.work)
+			plan := r.f.agents.readPlan("p", r.home, loginPlacesOf("main", tc.adapter, folder), r.work)
 
 			want := slices.Sorted(slices.Values(append(homeCredentials(r.home), filepath.Join(r.home, tc.denied))))
 			assert.Equal(t, slices.Compact(want), plan.Deny)
@@ -85,7 +85,7 @@ func TestSandboxPlan_AGeminiStepWithItsLoginInTheHomeFolderStartsWithAnOutputFil
 	assert.Contains(t, got.Note, "overlaps the credential path "+filepath.Join(r.home, ".gemini"))
 }
 
-func TestReadiness_DoctorRefusesToReadTheLoginOfGeminiAlsoAtItsRealPlaceAndAcceptsAFolderBesideIt(t *testing.T) {
+func TestReadiness_DoctorRefusesToReadTheLinkedLoginOfEachRunnerAndAcceptsAFolderBesideIt(t *testing.T) {
 	t.Parallel()
 
 	home, bin := t.TempDir(), t.TempDir()
@@ -93,6 +93,10 @@ func TestReadiness_DoctorRefusesToReadTheLoginOfGeminiAlsoAtItsRealPlaceAndAccep
 
 	put(t, filepath.Join(home, "dots", "login.json"), plantedLogin)
 	linkTo(t, filepath.Join(home, "dots", "login.json"), filepath.Join(home, ".gemini", "oauth_creds.json"))
+	put(t, filepath.Join(home, "vault", "login.json"), plantedLogin)
+	linkTo(t, filepath.Join(home, "vault", "login.json"), filepath.Join(home, ".codex", "auth.json"))
+
+	runner := model.Runner{Name: "main", Agent: gemini.Name, ConfigDir: "~"}
 
 	env := confinedStep(t, nil).Env
 	env["PATH"] = bin + string(os.PathListSeparator) + env["PATH"]
@@ -101,17 +105,19 @@ func TestReadiness_DoctorRefusesToReadTheLoginOfGeminiAlsoAtItsRealPlaceAndAccep
 		project.SandboxRead = []string{read}
 		steps := agents{
 			projects: map[string]config.Project{"p": project},
-			adapter:  func(model.Agent) agent.Adapter { return gemini.New("") },
+			runners:  []model.Runner{runner, {Name: "second", Agent: codex.Name, ConfigDir: "~/.codex"}},
+			adapter:  func(kind model.Agent) agent.Adapter { return loginAgents()[string(kind)].adapter },
 			env:      env,
 			home:     func() (string, error) { return home, nil },
 			enforcer: func(string) (sandbox.Enforcer, error) { return startsPlain{}, nil },
 		}
 
-		return steps.doctorGit(t.Context(), "p", model.Runner{Name: "main", Agent: gemini.Name, ConfigDir: "~"}).Err
+		return steps.doctorGit(t.Context(), "p", runner).Err
 	}
 
 	require.ErrorContains(t, check(filepath.Join(home, ".gemini")), "overlaps the credential path "+filepath.Join(home, ".gemini"))
-	require.ErrorContains(t, check(filepath.Join(home, "dots")), "because a link of a login leads there: "+filepath.Join(home, ".gemini", "oauth_creds.json")+". The step did not start.")
+	require.ErrorContains(t, check(filepath.Join(home, "dots")), "because a link of the login of runner main leads there: "+filepath.Join(home, ".gemini", "oauth_creds.json")+". The step did not start.")
+	require.ErrorContains(t, check(filepath.Join(home, "vault")), "because a link of the login of runner second leads there: "+filepath.Join(home, ".codex", "auth.json")+". The step did not start.")
 	require.NoError(t, check(filepath.Join(home, "notes")))
 }
 
