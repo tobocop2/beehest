@@ -397,7 +397,7 @@ func (g e2eGate) Key(context.Context, string, string, string, string, string) (f
 
 // e2eCommands answers the command calls of the example: the git steps of the checks before review and the mutation job on the host of the project.
 // Each call adds its command line to mutation.log. A line of the file mutations is "<command> => <answer>", where the command is the words of the step.
-// The Nth call of a command, on any host and slot class, takes the Nth line that names it: "lived" is a failed job that printed one finding, "silent" is a failed job that printed nothing, "clean" is a clean run.
+// The Nth call of a command, on any host and slot class, takes the Nth line that names it: "lived" is a failed job that printed one finding, "silent" is a failed job that printed nothing, "no-verdict" is a job that passed its time limit, "crash" is a failed job that printed no finding, "clean" is a clean run.
 // A call with no line for its command is a clean run, so a new step in the workflow moves no answer. A line with no " => " or an unknown answer fails the call.
 type e2eCommands struct{ dir string }
 
@@ -450,8 +450,10 @@ func (c e2eCommands) Run(ctx context.Context, request flow.CommandRequest) (flow
 // so the log of a job that succeeded reaches the step as the wrapper gives it. A command with no host gets the output that the job would print.
 func (c e2eCommands) answered(ctx context.Context, request flow.CommandRequest, answer string) (flow.CommandOutput, error) {
 	const (
-		clean = "mutation-pr: applied=1 killed=1 lived=0 timed_out=0\nmutation-pr: end count=0 printed=0\n"
-		lived = "      KILLED CONDITIONALS_NEGATION at internal/a.go:30:4\nfinding: internal/a.go:12: a mutant lived: CONDITIONALS_NEGATION\n"
+		clean     = "mutation-pr: applied=1 killed=1 lived=0 timed_out=0\nmutation-pr: end count=0 printed=0\n"
+		lived     = "      KILLED CONDITIONALS_NEGATION at internal/a.go:30:4\nfinding: internal/a.go:12: a mutant lived: CONDITIONALS_NEGATION\n"
+		noVerdict = "Gathering coverage\nmutation-pr: no verdict: the time limit of 60s ended in the coverage run of internal/a\n"
+		crash     = "Starting the tool\npanic: the tool stopped\ngoroutine 1\n"
 	)
 
 	hosted := &fakeHost{state: model.JobSucceeded}
@@ -461,6 +463,10 @@ func (c e2eCommands) answered(ctx context.Context, request flow.CommandRequest, 
 		hosted = &fakeHost{state: model.JobFailed, log: lived}
 	case answer == "silent":
 		hosted = &fakeHost{state: model.JobFailed}
+	case answer == "no-verdict":
+		hosted = &fakeHost{state: model.JobFailed, log: noVerdict}
+	case answer == "crash":
+		hosted = &fakeHost{state: model.JobFailed, log: crash}
 	case answer == "clean" || request.SlotClass == "mutation":
 		hosted.log = clean
 	}
@@ -497,7 +503,7 @@ func callsOf(log, words string) int {
 }
 
 // e2eAnswers are the answers that a line of the file mutations may give.
-var e2eAnswers = []string{"clean", "lived", "silent"}
+var e2eAnswers = []string{"clean", "lived", "silent", "no-verdict", "crash"}
 
 // keyedAnswer returns the answer of the nth call of a command: the nth line of the answers whose key is exactly the words. It is empty when no such line exists.
 // A non-blank line with no " => ", or with an answer that is not in e2eAnswers, is an error that names the line.
