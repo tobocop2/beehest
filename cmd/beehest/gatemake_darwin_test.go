@@ -56,11 +56,12 @@ func TestGateSandbox_MakeRunsUnderTheRealEnforcer(t *testing.T) {
 }
 
 // The cache of xcrun is a new file in the temporary folder of the command, which is a cold cache: make runs, and the file xcrun_db names exists, has
-// content and lies below TMPDIR. Without the env pair xcrun_db is unset, and the check of the file fails.
+// content and lies below TMPDIR. Without the env pair xcrun_db is unset, and the check of the file fails. The command names /usr/bin/make, because only the
+// shim of Apple asks xcrun. The make of Xcode can be first on PATH, and it writes no cache.
 func TestGateSandbox_MakeKeepsTheXcrunCacheInTheTemporaryFolderOfTheCommand(t *testing.T) {
 	t.Parallel()
 
-	out, code := makeGate(t, `make check && test -s "$xcrun_db" && case "$xcrun_db" in "$TMPDIR"/*) ;; *) exit 9 ;; esac`)
+	out, code := makeGate(t, `/usr/bin/make check && test -s "$xcrun_db" && case "$xcrun_db" in "$TMPDIR"/*) ;; *) exit 9 ;; esac`)
 
 	assert.Zero(t, code, out)
 	assert.Contains(t, out, "make-ran")
