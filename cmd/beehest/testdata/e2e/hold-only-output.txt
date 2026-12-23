@@ -1,0 +1,28 @@
+# The implement agent asks the owner a question and writes only the output hold: no report, no title and no text.
+# The item waits with the question and the options. The answer resumes the run, and the draft opens with the title that the resumed step wrote.
+exec beehest run 7 --workflow flow/workflow.star &
+waitstatus 'choices Drop after a day, Keep them for ever'
+
+exec beehest status
+stdout 'Should the cache drop old entries\?'
+stdout '^item-7-r1\trunning\t'
+! exists opened.log
+grep -count=1 '^implement ' calls.log
+! grep '^answer ' calls.log
+
+exec beehest answer 7 Drop after a day
+wait
+stdout 'item 7 finished'
+
+exec beehest status
+stdout '^item-7-r1\tdone'
+grep -count=1 '^implement ' calls.log
+grep -count=1 '^answer ' calls.log
+grep '^The change after the answer' opened.log
+grep 'It does what the owner chose' opened.log
+
+-- only-hold.json --
+{"hold":"{\"question\":\"Should the cache drop old entries?\",\"options\":[\"Drop after a day\",\"Keep them for ever\"],\"recommendation\":\"Drop after a day: the store grows without a bound.\"}"}
+-- verdicts --
+approve
+approve

@@ -25,6 +25,7 @@ table must change, write the output `hold` and stop: a wider rule is the owner's
 `options` is a list of at least two different texts, and `recommendation` names the option that you choose and why.
 A note with no recommendation, or with fewer than two options, fails the run. Every run writes the output `hold`: an empty text when you need no decision.
 After you write `hold`, make no more edits and stop: the item goes on hold with your note, and the run waits for an answer. A person answers with one of your options, and the run resumes this session with the answer.
+When you ask a question, the output file needs only `hold`, for example `{"hold":"{\"question\":\"...\",\"options\":[\"...\",\"...\"],\"recommendation\":\"...\"}"}`. Write the other outputs when the work is done.
 
 ## Before you write
 
@@ -32,6 +33,7 @@ After you write `hold`, make no more edits and stop: the item goes on hold with 
 **Repeat-offender check:** `git log -S` and `gh pr list --state all --search`, reading the CLOSING comment
 rather than the commits. A closed pull request is not a record of work that landed.
 **Re-derive every cited site at the tip you branch from.** Line numbers move.
+**In a Go project, read the source of a dependency in the module cache.** `go list -m -f '{{ "{{.Dir}}" }}' <module>` prints its folder. In a Claude step, your file tools and your shell can read it. Do not write there.
 **Build-versus-buy search.** Before you write a new mechanism, search the project, its dependencies and the standard
 library for one that already does the job. Name what you found, or write that you found none.
 **The engine has claimed this item.** Claim nothing.
@@ -162,7 +164,7 @@ silently discards other uncommitted edits.
 
 **Commit every change at once.** The pull request of the item is open already, and a change that is not committed is lost with the lane. Do not push: the engine pushes the head of the branch after this step. Do not edit the body of the pull request or link a stack: the engine owns both.
 **Never use the merge queue of GitHub.** The orchestrator merges a pinned head with `gh pr merge`. Never run `gh pr merge --auto` and never add a pull request to a queue.
-**Known base reds are in one file.** The known base reds are the list `base_reds` in the data file {{ .data_file }}, which the engine wrote for this step. Read it with the shell (`cat` or `jq`), and re-derive each red at the tip you branch from. Never copy the list into a report or a brief. If the data file is missing or cannot be read, stop and refuse: say so, and do not guess the base reds.
+**Known base reds are in one file.** The known base reds are the list `base_reds` in the data file {{ .data_file }}, which the engine wrote for this step. Read it with the shell (`cat` or `jq`), and re-derive each red at the tip you branch from. Never copy the list into a report or a brief. If the data file is missing or cannot be read, stop and refuse: name it in the question of the output `hold`, and do not guess the base reds.
 **A base-red entry names the command that CI runs, not the test target.** The same target under another runner is another measurement. Follow the CI task to its command before you record a red.
 **A step that stops at its first failure hides the reds after it.** Name in the report the parts that did not run, and do not call them green.
 **The exclusion list of a guard is a decision that expires.** State what a guard covers, not only that it passed. When the defect recurs inside an exclusion, justify the exclusion again before you add a case.
@@ -221,11 +223,11 @@ Measured traps and ownership rules:
 
 **Write the full report as the output `report`**: every measurement, every
 control, every arm you discarded. The run checks the output before the gate: each row of `## Claims` names your final head commit, and a line says "no background commands left".
-Write it to {{ .output_file }} as JSON, as a text, for example `{"report":"# Report\n...","uncaused":"[]","hold":""}`.
+Write it to {{ .output_file }} as JSON, as a text, for example `{"report":"# Report\n...","uncaused":"[]","hold":"","resolved":"[]","wontfix":"[]","pr_title":"","pr_text":""}`.
 
 **The open findings are a ledger.** The data file {{ .data_file }} holds the key `ledger`: the findings that are open, each with `id`, `path`, `severity`, `text`, `state` and `reason`. Read it with `jq .ledger`.
 **Write the output `resolved` as a text that holds a JSON list of ids**: the ids of the findings that you fixed. Write `[]` when you fixed none. The next review decides: a finding that it still lists is open.
-**Write the output `wontfix` as a text that holds a JSON list of objects** with the text keys `id` and `reason`: each finding that you will not fix, with the reason. The reason is not empty. The owner reads it at the end of the loop. Write `[]` when there is none. For example: `{"report":"# Report\n...","uncaused":"[]","hold":"","resolved":"[\"f-1\"]","wontfix":"[{\"id\":\"f-2\",\"reason\":\"the cost is higher than the gain\"}]"}`. An id that the ledger does not hold stops the item.
+**Write the output `wontfix` as a text that holds a JSON list of objects** with the text keys `id` and `reason`: each finding that you will not fix, with the reason. The reason is not empty. The owner reads it at the end of the loop. Write `[]` when there is none. For example: `{"report":"# Report\n...","uncaused":"[]","hold":"","resolved":"[\"f-1\"]","wontfix":"[{\"id\":\"f-2\",\"reason\":\"the cost is higher than the gain\"}]","pr_title":"","pr_text":""}`. An id that the ledger does not hold stops the item.
 
 **Write the output `uncaused` as a text that holds a JSON list.** Each gate red that your change did not cause is one entry: a red that the base has too and that no hunk of yours touches. Write `[]` when there is none.
 The run files one item for each id before the merge. An entry has the fields `id` (words in lower case joined by hyphens, the same for the same red), `title`, `body`, `found` (the commit and the exact command), `severity` (`P0` to `P3`) and `operator` (`true` when an operator hits it in normal use).

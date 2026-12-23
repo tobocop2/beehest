@@ -501,15 +501,25 @@ func TestPrompts_HoldTheOvertakenJudgment(t *testing.T) {
 func TestPrompts_HoldTheNeedsUserRule(t *testing.T) {
 	t.Parallel()
 
-	texts := loadPrompts(t, everyLane()...)
+	const answer = "answer"
+
+	texts := loadPrompts(t, append(everyLane(), answer)...)
 	group := []rule{
 		{"needs_user_rules", "Write the output `hold` when the item needs the owner", workLanes()},
 		{"needs_user_rules", "the keys `question`, `options` and `recommendation`", workLanes()},
 		{"needs_user_rules", "a list of at least two different texts", workLanes()},
 		{"needs_user_rules", "A note with no recommendation, or with fewer than two options, fails the run", workLanes()},
 		{"needs_user_rules", `"uncaused":"[]","hold":""`, workLanes()},
-		// The example line of the output file: its closing brace follows the hold, so the second example of the prompt, which goes on with resolved, does not match it.
-		{"needs_user_rules", `as a text, for example ` + "`" + `{"report":"# Report\n...","uncaused":"[]","hold":""}` + "`", workLanes()},
+		// The example line of the output file names every output that the step declares.
+		{"needs_user_rules", `as a text, for example ` + "`" + `{"report":"# Report\n...","uncaused":"[]","hold":""{{ if .draft_text }},"pr_title":"...","pr_text":"..."{{ end }}}` + "`", []string{implement}},
+		{"needs_user_rules", `as a text, for example ` + "`" + `{"report":"# Report\n...","uncaused":"[]","hold":"","resolved":"[]","wontfix":"[]","pr_title":"","pr_text":""}` + "`", []string{fix}},
+		{"needs_user_rules", "When you ask a question, the output file needs only `hold`", workLanes()},
+		{"needs_user_rules", "read the source of a dependency in the module cache", append(workLanes(), plan)},
+		{"needs_user_rules", "In a Claude step, your file tools and your shell can read it.", append(workLanes(), plan)},
+		{"needs_user_rules", "The output file needs only `hold` when you write a new note", []string{answer}},
+		{"needs_user_rules", "stop and refuse: name it in the question of the output `hold`, and do not guess the base reds.", workLanes()},
+		{"needs_user_rules", "stop and refuse: name it in the question of the output `hold`, and do not guess the pull requests.", []string{implement}},
+		{"needs_user_rules", `"hold":""{{ if .draft_text }},"pr_title":"...","pr_text":"..."{{ end }}}` + "`. Add `resolved` and `wontfix` to it if your task has them", []string{answer}},
 		{"needs_user_rules", "write the output `hold` and stop: a wider rule is the owner's decision", workLanes()},
 		{"needs_user_rules", "write the output `hold` with your evidence and stop", workLanes()},
 		{"needs_user_rules", "name the conflict and your evidence at the top of the plan, so that the implement lane writes the output `hold`", []string{plan}},

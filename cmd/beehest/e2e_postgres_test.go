@@ -31,6 +31,7 @@ const (
 const (
 	e2eUserManagerCondition = "usermanager"
 	e2eSandboxCondition     = "sandbox"
+	e2eDashFaultCondition   = "dashfault"
 	e2eHostRuntimeVariable  = "HOST_XDG_RUNTIME_DIR"
 	e2eHostSystemdRunDir    = "HOST_SYSTEMD_RUN_DIR"
 )
@@ -55,6 +56,7 @@ func hostRuntimeDir() string {
 }
 
 // e2eCondition answers the conditions of a script that testscript does not know.
+// "dashfault" is true under a dash that changes non-ASCII names.
 // "postgres" is true when BEEHEST_TEST_POSTGRES names a server. "usermanager" is true when systemd-run and the user bus of the test user exist.
 func e2eCondition(name string) (bool, error) {
 	switch name {
@@ -72,9 +74,22 @@ func e2eCondition(name string) (bool, error) {
 		_, err := gitreads.ChooseEnforcer("")
 
 		return err == nil, nil
+	case e2eDashFaultCondition:
+		return dashChangesNames(), nil
 	default:
 		return false, &unknownCondition{name}
 	}
+}
+
+// dashChangesNames assigns "\u00fc" in dash, in the locale of a script, and reports whether the bytes come back changed.
+func dashChangesNames() bool {
+	const name = "\u00fc"
+
+	cmd := exec.CommandContext(context.Background(), "dash", "-c", `x=$1; printf %s "$x"`, "dash", name)
+	cmd.Env = []string{"LC_ALL=C"}
+	out, err := cmd.Output()
+
+	return err == nil && string(out) != name
 }
 
 // unknownCondition is the refusal of a condition that no script may use.

@@ -63,7 +63,9 @@ type agentArgs struct {
 	startHead string
 	// declared are the outputs of the call, each with the schema of its value when the call gave one.
 	declared []workflow.Output
-	resume   string
+	// soleOutput is the declared output that may stand alone: when it holds a text, the agent may leave out the others. Empty means that every declared output is required.
+	soleOutput string
+	resume     string
 	// skill is the skill keyword: the skill that the CLI loads before the first turn. Empty means none. skillLine is the line of the CLI that loads it, which the call reads before the render step.
 	skill     string
 	skillLine string
@@ -93,7 +95,7 @@ func agentCall(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple
 
 	err := unpack(b, args, kwargs, map[string]any{
 		"prompt": &a.prompt, "model": &a.model, "runner": &a.runner, "inputs": &raw.inputs, "outputs": &raw.outputs, "pin": &a.pin,
-		"resume": &a.resume, "skill": &a.skill, "allow_paths": &raw.allow, "output_tries": &a.tries,
+		"resume": &a.resume, "skill": &a.skill, "allow_paths": &raw.allow, "output_tries": &a.tries, "sole_output": &a.soleOutput,
 		"edits": &a.edits, "subagents": &a.subagents, workflow.LabelKeyword: &a.label, timeoutKeyword: &raw.timeout, "idle_timeout": &raw.idle, "timeout_as_stop": &a.timeoutAsStop, "max_budget_usd": &raw.budget, "max_context_percent": &a.maxContext, string(sandboxKeyword): &raw.sandbox, nameKeyword: &raw.name,
 		"data": &raw.data, atKeyword: &a.at,
 	})
@@ -174,6 +176,10 @@ func (a *agentArgs) limits(raw agentRaw) (err error) {
 // lists reads the list arguments of an agent call.
 func (a *agentArgs) lists(raw agentRaw) (err error) {
 	if a.declared, err = workflow.Outputs(raw.outputs); err != nil {
+		return err
+	}
+
+	if err = workflow.SoleOutput(a.soleOutput, a.declared); err != nil {
 		return err
 	}
 
@@ -772,6 +778,10 @@ func (a agentArgs) readOutputs(outputs map[string]any, denials []agent.Denial) s
 
 // addDeclared adds each declared output from the JSON object the agent wrote to outputs. It returns what is wrong with the object, or an empty text.
 func (a agentArgs) addDeclared(outputs map[string]any, written map[string]json.RawMessage) string {
+	if problem := a.fillLeftOut(written); problem != "" {
+		return problem
+	}
+
 	for _, declared := range a.declared {
 		value, problem := declaredValue(written, declared)
 		if problem != "" {
@@ -782,6 +792,34 @@ func (a agentArgs) addDeclared(outputs map[string]any, written map[string]json.R
 	}
 
 	return ""
+}
+
+// fillLeftOut writes an empty text for each declared output that the agent left out, when the sole output of the call holds a text that is not blank.
+// It returns what is wrong with the sole output, or an empty text, so a bad one is named before an output that it would have made optional.
+func (a agentArgs) fillLeftOut(written map[string]json.RawMessage) string {
+	if a.soleOutput == "" {
+		return ""
+	}
+
+	value, problem := declaredValue(written, workflow.Output{Name: a.soleOutput})
+	if text, isText := value.(string); !isText || strings.TrimSpace(text) == "" {
+		return problem
+	}
+
+	for _, declared := range a.declared {
+		if leftOut(written, declared) {
+			written[declared.Name] = json.RawMessage(`""`)
+		}
+	}
+
+	return ""
+}
+
+// leftOut says whether the output file has no value for a declared output. A null is no value for an output of the list form.
+func leftOut(written map[string]json.RawMessage, declared workflow.Output) bool {
+	raw, found := written[declared.Name]
+
+	return !found || (declared.Schema == nil && string(raw) == "null")
 }
 
 // writtenObject reads the JSON object in the output file. The second result says what is wrong with the file. A missing or empty file names the tools whose
@@ -918,10 +956,11 @@ func samePath(a, b string) bool {
 // A typed output must fit its schema, null included, and keeps its JSON text, so the workflow reads it with its JSON type. An output of the list form is text,
 // and a null is missing.
 func declaredValue(written map[string]json.RawMessage, declared workflow.Output) (any, string) {
-	raw, found := written[declared.Name]
-	if !found || (declared.Schema == nil && string(raw) == "null") {
+	if leftOut(written, declared) {
 		return nil, fmt.Sprintf("the agent did not write the output %q", declared.Name)
 	}
+
+	raw := written[declared.Name]
 
 	if declared.Schema != nil {
 		if err := declared.Schema.Check(raw); err != nil {

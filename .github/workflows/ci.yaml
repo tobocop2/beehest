@@ -150,7 +150,7 @@ jobs:
             reports/junit-*.xml
           if-no-files-found: error
 
-  # The check that the pull request needs. It merges the profiles of the ten jobs and runs the coverage gate and the smoke test.
+  # The check that the pull request needs. It merges the profiles of the eleven jobs and runs the coverage gate and the smoke test.
   test:
     needs: [test-shards, casefold]
     if: always()

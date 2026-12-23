@@ -120,25 +120,29 @@ func oneOfEachAgent(runners []model.Runner) []model.Runner {
 // doctorGit checks git for a step of the runner in an empty folder, with the read plan and the enforcer that a real step gets.
 func (a agents) doctorGit(ctx context.Context, name string, runner model.Runner) readiness.Finding {
 	finding := gitFinding(name, runner)
-	finding.Err = inEmptyFolder(func(dir string) error {
-		home, err := a.home()
-		if err != nil {
-			return homeUnknown(err)
-		}
-
-		adapter := a.adapter(runner.Agent)
-		folder, unknown := a.configFolder(runner, adapter)
-		box := a.readPlan(name, home, loginPlacesOf(adapter, folder), dir)
-		enforcer, unconfined := a.enforcerOf(name, adapter, &box)
-
-		if note := cmp.Or(unknown, readNote(box.Read, home, box.Deny), unconfined); note != "" {
-			return fmt.Errorf("%w: %s", readiness.ErrNotChecked, note)
-		}
-
-		return gitOf(ctx, home, agent.Spec{Adapter: adapter, Runner: runner, Dir: dir, Env: a.env, ConfigFolder: folder, Sandbox: &box, Enforcer: enforcer})
-	})
+	finding.Err = inEmptyFolder(func(dir string) error { return a.gitIn(ctx, name, runner, dir) })
 
 	return finding
+}
+
+// gitIn checks git for a step of the runner in the folder dir.
+func (a agents) gitIn(ctx context.Context, name string, runner model.Runner, dir string) error {
+	home, err := a.home()
+	if err != nil {
+		return homeUnknown(err)
+	}
+
+	adapter := a.adapter(runner.Agent)
+	folder, unknown := a.configFolder(runner, adapter)
+	login := a.loginsOf(runner.Name, adapter, folder)
+	box := a.readPlan(name, home, login, dir)
+	enforcer, unconfined := a.enforcerOf(name, adapter, &box)
+
+	if note := cmp.Or(unknown, login.readNote(box.Read, home, box.Deny), unconfined); note != "" {
+		return fmt.Errorf("%w: %s", readiness.ErrNotChecked, note)
+	}
+
+	return gitOf(ctx, home, agent.Spec{Adapter: adapter, Runner: runner, Dir: dir, Env: a.env, ConfigFolder: folder, Sandbox: &box, Enforcer: enforcer})
 }
 
 // note says why an agent step of the run does not start, or "". It checks the programs on the build host of the project, and git for the step of spec when

@@ -344,7 +344,7 @@ func agentParams() []Param {
 		ruled("allow_paths", KindList, allowRule), ruled("output_tries", KindInt, triesRule),
 		opt("edits", KindBool), opt(LabelKeyword, KindText), ruled("timeout", KindText, durationRule("timeout")),
 		ruled("idle_timeout", KindText, durationRule("idle_timeout")), opt("timeout_as_stop", KindBool), ruled(budgetKeyword, KindAny, budgetRule(budgetKeyword)), ruled("max_context_percent", KindInt, contextRule), opt(sandboxKeyword, KindAny), opt(nameKeyword, KindText),
-		ruled(dataKeyword, KindDict, dataRule), ruled("skill", KindText, skillRule), opt(subagentsKeyword, KindBool), opt(atKeyword, KindText),
+		ruled(dataKeyword, KindDict, dataRule), ruled("skill", KindText, skillRule), opt(subagentsKeyword, KindBool), opt(atKeyword, KindText), opt(soleOutputKeyword, KindText),
 	}
 }
 
@@ -720,6 +720,8 @@ func (g *graph) signature(call *syntax.CallExpr, builtin string, params []Param)
 // pairs checks the rules of a call that tie two keywords together.
 func (g *graph) pairs(call *syntax.CallExpr, builtin string, params []Param) {
 	switch builtin {
+	case agentName:
+		g.soleOutput(call, params)
 	case commandName:
 		g.commandPairs(call, params)
 	case writeName:
@@ -728,6 +730,14 @@ func (g *graph) pairs(call *syntax.CallExpr, builtin string, params []Param) {
 		g.asking(call, params)
 	case gatherName:
 		g.deadlineMode(call, params)
+	case prEditName, issueEditName, firstOfName:
+		g.presence(call, builtin, params)
+	}
+}
+
+// presence checks the rules of a call that read only which keywords are there.
+func (g *graph) presence(call *syntax.CallExpr, builtin string, params []Param) {
+	switch builtin {
 	case prEditName:
 		g.reportRule(call, EditText(paramArg(call, params, "title") != nil, paramArg(call, params, "body") != nil, paramArg(call, params, "expect_title") != nil, paramArg(call, params, "expect_body") != nil))
 	case issueEditName:
@@ -735,6 +745,37 @@ func (g *graph) pairs(call *syntax.CallExpr, builtin string, params []Param) {
 	case firstOfName:
 		g.reportRule(call, FirstOfSources(paramArg(call, params, "runs") != nil, paramArg(call, params, topicsKeyword) != nil, paramArg(call, params, timeoutKeyword) != nil))
 	}
+}
+
+// soleOutput checks sole_output of an agent call against its outputs with the rule of the run. A value that is not a literal is left to the run.
+func (g *graph) soleOutput(call *syntax.CallExpr, params []Param) {
+	sole := paramArg(call, params, soleOutputKeyword)
+	name, isText := literal(sole)
+	declared, known := literalOutputs(paramArg(call, params, outputsKeyword))
+
+	if !isText || !known {
+		return
+	}
+
+	if err := SoleOutput(name, declared); err != nil {
+		g.report(placeOf(syntax.Start(sole)), agentName+": "+err.Error()+".")
+	}
+}
+
+// literalOutputs reads an outputs argument: none when the call leaves it out. known is false for a value that is not a literal and for one that its own rule refuses.
+func literalOutputs(arg syntax.Expr) (declared []Output, known bool) {
+	if arg == nil {
+		return nil, true
+	}
+
+	value, isLiteral := literalValue(arg)
+	if !isLiteral {
+		return nil, false
+	}
+
+	declared, err := Outputs(value)
+
+	return declared, err == nil
 }
 
 // commandPairs checks the rules of a command call that tie two keywords together.

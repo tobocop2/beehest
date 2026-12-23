@@ -83,6 +83,7 @@ The Change column says how the pair differs from the contract that the five piec
 | `agent` | `runner` | unchanged | 4: `examples/local/workflow.star`, `examples/opencode-local/workflow.star` and 2 more |
 | `agent` | `sandbox` | unchanged | 12: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 10 more |
 | `agent` | `skill` | #787: new, the skill that the agent CLI loads before the first turn of the model | 1: `examples/remediation/workflow.star` |
+| `agent` | `sole_output` | #1895: new, the declared output that may stand alone: when it holds a text, the agent may leave out the others | 1: `examples/remediation/workflow.star` |
 | `agent` | `subagents` | #1762: new, true lets the agent start subagents, which no step may do by default | 1: `examples/research/workflow.star` |
 | `agent` | `timeout` | unchanged | 6: `examples/approvals/workflow.star`, `examples/desk/clerk.star` and 4 more |
 | `agent` | `timeout_as_stop` | #1440: new, true gives a run that `timeout` or `idle_timeout` ended as a result with the stop `timeout` | 1: `internal/workflow/lib/handoff.star` |

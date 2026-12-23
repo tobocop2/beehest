@@ -46,7 +46,38 @@ func TestSandbox_TheModuleCacheIsReadableAndNeverWritable(t *testing.T) {
 	assert.Contains(t, got.Permissions.Deny, "Edit(//state/gomodcache/proj/**)")
 	assert.NotContains(t, got.Sandbox.Filesystem.DenyRead, "/state/gomodcache/proj")
 	assert.Empty(t, got.Permissions.Allow, "no allow rule opens the cache to a write")
-	assert.NotContains(t, launch.Args, "/state/gomodcache/proj", "the cache is no working directory of the file tools")
+	assert.Equal(t, []string{"--add-dir", "/state/gomodcache/proj"}, launch.Args[len(launch.Args)-4:len(launch.Args)-2], "the cache is a working directory, so the file tools read it")
+}
+
+// The credential paths of the plan are closed in the same words with and without a cache, so a working directory that holds one, or a link to one, opens nothing.
+func TestSandbox_ACredentialPathInTheModuleCacheStaysClosed(t *testing.T) {
+	t.Parallel()
+
+	const inside = "/state/gomodcache/proj/login"
+
+	p := plan()
+	p.Deny = append(p.Deny, inside)
+	without := cacheSettingsOf(t, claude.New(nil).Sandbox(p, agent.LaunchInput{RunDir: "/run"}).Args)
+
+	p.ModuleCache = "/state/gomodcache/proj"
+	with := cacheSettingsOf(t, claude.New(nil).Sandbox(p, agent.LaunchInput{RunDir: "/run"}).Args)
+
+	assert.Equal(t, without.Sandbox.Filesystem.DenyRead, with.Sandbox.Filesystem.DenyRead)
+	assert.Contains(t, with.Sandbox.Filesystem.DenyRead, inside)
+	assert.Subset(t, with.Permissions.Deny, without.Permissions.Deny)
+	assert.Subset(t, with.Permissions.Deny, []string{"Read(/" + inside + "/**)", "Edit(/" + inside + "/**)", "Read(//home/o/.ssh/**)", "Edit(//home/o/.ssh/**)"})
+}
+
+func TestSandbox_AStepThatMayNotEditReadsTheModuleCacheTheSameWay(t *testing.T) {
+	t.Parallel()
+
+	p := plan()
+	p.ModuleCache = "/state/gomodcache/proj"
+
+	launch := claude.New(nil).Sandbox(p, agent.LaunchInput{RunDir: "/run", Edits: false})
+
+	assert.Contains(t, launch.Args, "/state/gomodcache/proj")
+	assert.Contains(t, cacheSettingsOf(t, launch.Args).Permissions.Deny, "Edit(//state/gomodcache/proj/**)")
 }
 
 func TestSandbox_TheEnvFileSetsTheGoVariablesForAPlanWithAModuleCache(t *testing.T) {
@@ -88,6 +119,7 @@ func TestSandbox_APlanWithNoModuleCacheKeepsTheBaseSettingsAndEnvFile(t *testing
 	assert.Equal(t, []string{"/work/tree", "/repo/.git", "/opt/tools", "/run/sandbox-env.sh"}, got.Sandbox.Filesystem.AllowRead)
 	assert.Equal(t, []string{"/home/o/.ssh", "/home/o/.aws"}, got.Sandbox.Filesystem.DenyWrite)
 	assert.NotContains(t, launch.Files["sandbox-env.sh"], "GO", "the env file names no Go variable")
+	assert.NotContains(t, launch.Args, "--add-dir", "the step has no working directory besides the work folder")
 }
 
 func TestSandbox_TheModuleCacheLeavesTheNetworkListAsItIs(t *testing.T) {
