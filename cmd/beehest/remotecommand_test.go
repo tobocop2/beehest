@@ -65,15 +65,18 @@ esac
 func newShellHost(t *testing.T) shellHost {
 	t.Helper()
 
-	if _, err := exec.LookPath("flock"); err != nil {
+	flock, err := exec.LookPath("flock")
+	if err != nil {
 		t.Skip("a build host needs flock")
 	}
 
 	git, err := exec.LookPath("git")
 	require.NoError(t, err)
 
+	// A Mac has no flock in a system folder, and the slot loop of a job waits without end when the PATH of the host has none. The folder of flock is last, so
+	// its other programs do not take the place of the ones before it.
 	bin := t.TempDir()
-	h := shellHost{home: realTemp(t), path: strings.Join([]string{bin, filepath.Dir(git), "/usr/bin", "/bin"}, ":")}
+	h := shellHost{home: realTemp(t), path: strings.Join([]string{bin, filepath.Dir(git), "/usr/bin", "/bin", filepath.Dir(flock)}, ":")}
 	require.NoError(t, os.Mkdir(h.root(), 0o700))
 	require.NoError(t, exectest.Write(filepath.Join(bin, "systemd-run"), fakeSystemdRun))
 	require.NoError(t, exectest.Write(filepath.Join(bin, "systemctl"), fakeSystemctl))

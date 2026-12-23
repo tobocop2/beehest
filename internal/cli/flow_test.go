@@ -50,6 +50,8 @@ type fakeRunner struct {
 	onOpens []string
 	// debounces lists the debounce window that each RunFile call recorded.
 	debounces []time.Duration
+	// continues lists the run id that each RunFile call waited for.
+	continues []string
 	shutdowns int
 	// shutdownCtx is the context of the last Shutdown call.
 	shutdownCtx context.Context //nolint:containedctx // the test reads which context the command passed
@@ -83,6 +85,7 @@ func (r *fakeRunner) RunFile(item, project, file string, options ...flow.RunOpti
 	r.sandboxes = append(r.sandboxes, in.Sandbox)
 	r.onOpens = append(r.onOpens, string(in.OnOpen))
 	r.debounces = append(r.debounces, in.Debounce)
+	r.continues = append(r.continues, in.Continues)
 	r.items = append(r.items, item+"@"+project)
 	r.files = append(r.files, item+"@"+project+" "+file)
 	r.mu.Unlock()
@@ -165,8 +168,10 @@ type fakeSteering struct {
 	openErr  error
 	// openDelayed makes the open run one that waits in a debounce window.
 	openDelayed bool
-	calls       []string
-	closeOK     bool
+	// openID is the id of the open run.
+	openID  string
+	calls   []string
+	closeOK bool
 	// answerErrs makes the answer of one item fail, whatever s.err holds.
 	answerErrs map[string]error
 	// resumeErrs makes the resume of one item fail, whatever s.err holds.
@@ -200,6 +205,8 @@ type fakeSteering struct {
 	joinedOnOpens []string
 	// joinedDebounces lists the debounce window that each JoinRun call recorded.
 	joinedDebounces []time.Duration
+	// joinedContinues lists the run id that each JoinRun call waited for.
+	joinedContinues []string
 	// joinRefusal is what JoinRun returns when the engine refuses the start: before the call says that it joined.
 	joinRefusal error
 	// joinErrs are the errors of the first calls of JoinRun, one for each call, before joinErr applies.
@@ -235,6 +242,7 @@ func (s *fakeSteering) JoinRun(ctx context.Context, item, project, file string, 
 	s.joinedSandboxes = append(s.joinedSandboxes, in.Sandbox)
 	s.joinedOnOpens = append(s.joinedOnOpens, string(in.OnOpen))
 	s.joinedDebounces = append(s.joinedDebounces, in.Debounce)
+	s.joinedContinues = append(s.joinedContinues, in.Continues)
 	s.joined = append(s.joined, item+"@"+project+" "+file)
 
 	if s.joinRefusal != nil {
@@ -274,7 +282,7 @@ func (s *fakeSteering) OpenRun(_ string) (flow.OpenRun, error) {
 		return flow.OpenRun{}, nil
 	}
 
-	return flow.OpenRun{Open: true, File: s.pinned, Sandbox: flow.ItemInput{Project: "p", Sandbox: s.openMode}.UsedSandbox(), Delayed: s.openDelayed}, nil
+	return flow.OpenRun{Open: true, Run: s.openID, File: s.pinned, Sandbox: flow.ItemInput{Project: "p", Sandbox: s.openMode}.UsedSandbox(), Delayed: s.openDelayed}, nil
 }
 
 func (s *fakeSteering) Status() ([]flow.RunInfo, error) { return s.infos, s.err }

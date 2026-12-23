@@ -620,7 +620,7 @@ func TestOpenRun_ReadsTheModeAndFileOfTheOpenRunOnly(t *testing.T) {
 
 	open, err = client.OpenRun(testItem)
 	require.NoError(t, err)
-	assert.Equal(t, OpenRun{Open: true, File: file, Sandbox: model.SandboxOn}, open, "the open run gives its stored mode")
+	assert.Equal(t, OpenRun{Open: true, Run: testRun, File: file, Sandbox: model.SandboxOn}, open, "the open run gives its stored mode")
 
 	require.NoError(t, client.Cancel(testItem))
 

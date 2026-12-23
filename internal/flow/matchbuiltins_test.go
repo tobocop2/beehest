@@ -80,12 +80,39 @@ func TestMatchBuiltins_RecordNoStep(t *testing.T) {
 
 	h := newHarness(t)
 	engine := h.engine(t)
-	_, err := engine.RunFile(testItem, testProject, writeFlow(t, bodyFlow("paths_outside(allow = [\"a\"], paths = [\"b\"])\nclosing_references(text = \"fixes #1\")\nkeep_issues(text = \"keep #1\")\n")), modeOff())
+	_, err := engine.RunFile(testItem, testProject, writeFlow(t, bodyFlow("paths_outside(allow = [\"a\"], paths = [\"b\"])\nclosing_references(text = \"fixes #1\")\nkeep_issues(text = \"keep #1\")\nforbidden_patterns(text = \"a\", forbid_text = [\"a\"])\n")), modeOff())
 
 	require.NoError(t, err)
 	assert.False(t, slices.ContainsFunc(stepNames(t, engine), func(name string) bool {
-		return strings.HasPrefix(name, "paths_outside") || strings.HasPrefix(name, "closing_references") || strings.HasPrefix(name, keepIssuesKey)
+		return strings.HasPrefix(name, "paths_outside") || strings.HasPrefix(name, "closing_references") || strings.HasPrefix(name, keepIssuesKey) || strings.HasPrefix(name, forbiddenPatternsKey)
 	}), "a matcher judges text and a replay computes the same answer")
+}
+
+func TestMatchBuiltins_ForbiddenPatternsGivesThePositionsOfThePatternsThatALineMatches(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct{ text, patterns, want string }{
+		"two patterns, each named once":       {`"a\nb x\na"`, `["^a$", "c", "^b"]`, "[1, 3]"},
+		"no pattern matches":                  {`"a b"`, `["^b"]`, "[]"},
+		"a pattern sees one line and no more": {`"a\nb"`, `["a\\nb"]`, "[]"},
+		"no pattern":                          {`"a"`, `[]`, "[]"},
+	} {
+		shown, err := matched(t, `command(run = ["show", str(forbidden_patterns(text = `+tc.text+`, forbid_text = `+tc.patterns+`))])`)
+
+		require.NoError(t, err, name)
+		assert.Equal(t, tc.want, shown, name)
+	}
+
+	for name, tc := range map[string]struct{ call, want string }{
+		"a missing keyword":        {`forbidden_patterns(text = "a")`, "forbidden_patterns needs the `forbid_text` keyword"},
+		"a splat that misses one":  {`forbidden_patterns(**{"text": "a"})`, "forbidden_patterns: missing argument for forbid_text"},
+		"a bad list in a variable": {"bad = [\"(\"]\nforbidden_patterns(text = \"a\", forbid_text = bad)", "is not valid"},
+		"a bad list":               {`forbidden_patterns(text = "a", forbid_text = ["("])`, "is not valid"},
+	} {
+		_, err := matched(t, tc.call)
+
+		require.ErrorContains(t, err, tc.want, name)
+	}
 }
 
 func TestMatchBuiltins_KeepIssuesGivesTheIssuesOfAnOwnerLineInTheFormThatTheMergeReads(t *testing.T) {

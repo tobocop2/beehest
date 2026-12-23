@@ -143,7 +143,7 @@ func TestRun_AJoinWhoseEngineStoppedTakesOverTheItemOnItsOwnEngine(t *testing.T)
 
 	rig := newRig(t)
 	rig.steering.running = true
-	rig.steering.joinErr = flow.ErrEngineGone
+	rig.steering.joinErr = flow.EngineGoneError{}
 
 	code, stdout, stderr := rig.execute(t.Context(), "run", "12")
 
@@ -160,7 +160,7 @@ func TestRun_ATakeoverThatLosesTheStateFolderJoinsTheEngineThatWonIt(t *testing.
 
 	rig := newRig(t)
 	rig.steering.running = true
-	rig.steering.joinErrs = []error{flow.ErrEngineGone}
+	rig.steering.joinErrs = []error{flow.EngineGoneError{Run: "item-12-r4"}}
 	rig.engineOf = func() error { return flow.ErrStateBusy }
 
 	code, stdout, stderr := rig.execute(t.Context(), "run", "12")
@@ -170,7 +170,66 @@ func TestRun_ATakeoverThatLosesTheStateFolderJoinsTheEngineThatWonIt(t *testing.
 	assert.Equal(t, 1, strings.Count(stderr, "this command continues the run"))
 	assert.Equal(t, 1, rig.engines, "the takeover tried its own engine once")
 	assert.Len(t, rig.steering.joined, 2, "the first join saw the engine gone, the second joined the engine that won")
+	assert.Equal(t, []string{"", "item-12-r4"}, rig.steering.joinedContinues, "the second join names the run that the first one waited for")
 	assert.Empty(t, rig.runner.items)
+}
+
+func TestRun_ATakeoverOnItsOwnEngineNamesTheRunThatTheJoinWaitedFor(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	rig.steering.running = true
+	rig.steering.joinErr = flow.EngineGoneError{Run: "item-12-r4"}
+
+	code, _, stderr := rig.execute(t.Context(), "run", "12")
+
+	require.Equal(t, 0, code, stderr)
+	assert.Equal(t, []string{"item-12-r4"}, rig.runner.continues)
+}
+
+// openRunStarts holds the arguments of a start while run item-12-r4 is open, and the run that the start names.
+var openRunStarts = map[string]struct {
+	args    []string
+	delayed bool
+	want    string
+}{
+	"a plain start":                      {nil, false, "item-12-r4"},
+	"a plain start of a delayed run":     {nil, true, "item-12-r4"},
+	"a replace":                          {[]string{"--on-open", "replace"}, false, ""},
+	"a debounce of a run that started":   {[]string{"--debounce", "30s"}, false, "item-12-r4"},
+	"a debounce that extends the window": {[]string{"--debounce", "30s"}, true, ""},
+}
+
+func TestRun_AStartThatContinuesAnOpenRunNamesItAndAnyOtherStartNamesNone(t *testing.T) {
+	t.Parallel()
+
+	for name, test := range openRunStarts {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for _, running := range []bool{true, false} {
+				rig := newRig(t)
+				rig.steering.running = running
+				rig.steering.pinned, rig.steering.openID, rig.steering.openDelayed = rig.file, "item-12-r4", test.delayed
+
+				code, _, stderr := rig.execute(t.Context(), append([]string{"run", "12"}, test.args...)...)
+
+				require.Equal(t, 0, code, stderr)
+				assert.Equal(t, []string{test.want}, append(rig.steering.joinedContinues, rig.runner.continues...), "an engine runs: %t", running)
+			}
+		})
+	}
+}
+
+func TestRun_AStartOfAnItemWithNoOpenRunNamesNone(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+
+	code, _, stderr := rig.execute(t.Context(), "run", "12")
+
+	require.Equal(t, 0, code, stderr)
+	assert.Equal(t, []string{""}, rig.runner.continues, "the newest run of the item decides, as for any typed start")
 }
 
 func TestRun_AJoinWhoseEngineStoppedAndWhoseUserStoppedTheCommandDoesNotTakeOver(t *testing.T) {
@@ -178,7 +237,7 @@ func TestRun_AJoinWhoseEngineStoppedAndWhoseUserStoppedTheCommandDoesNotTakeOver
 
 	rig := newRig(t)
 	rig.steering.running = true
-	rig.steering.joinErr = flow.ErrEngineGone
+	rig.steering.joinErr = flow.EngineGoneError{}
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()

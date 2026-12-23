@@ -35,7 +35,7 @@ When an engine already holds the state folder (`beehest serve` or another `beehe
 - The join refuses a build that differs from the version the live engine wrote into the file `engine.version` of the state folder.
 - The joined run gets the default place, because the client sets no severity.
 - Progress lines print in the log of the engine, not in the terminal of the joiner.
-- If the engine stops before the run ends, the run stays open in the store. After the grace time of 10 seconds, the joined `beehest run` starts its own engine for the item, and the launch of that engine recovers the run. When two joined commands do this at once, one takes the state folder and the other joins it.
+- If the engine stops before the run ends, the run stays open in the store. After the grace time of 10 seconds, the joined `beehest run` starts its own engine for the item, and the launch of that engine recovers the run. When two joined commands do this at once, one takes the state folder and the other joins it. The command keeps the id of the run that it waits for, and each later start of the command names that id. Such a start joins that run, open or ended, and never plans an attempt. A run that the other engine ends first gives its result, its failure or its cancel, and does not run again. A `beehest run` that finds an open run of its item at its start keeps the id in the same way. The id is an instruction of the start, so the store never holds it.
 
 #### The steps of the item workflow
 
@@ -80,9 +80,15 @@ A review has no per-finding value, so a finding gets new words in each fix round
 - Each review writes the output `findings`: a JSON list of objects with the text keys `id`, `severity`, `path` and `text`. The reviewer reads the ledger in its data file and reuses the `id` of an earlier finding, also when the line moved, the words changed or the file was renamed. The `id` of a new finding is empty, and the loop gives it `f-<n>`.
 - Each fix writes the outputs `resolved`, a JSON list of ids, and `wontfix`, a JSON list of objects with the keys `id` and `reason`.
 - The data file of a review holds the key `ledger` with every entry, whatever its state. The data file of a fix holds the open entries. The data dict of the caller stays in the file beside the key `ledger`.
-- The result field `ledger` lists the entries with `id`, `path`, `severity`, `text`, `state` (`open`, `fixed` or `wontfix`), `reason`, `raised_in` and `last_raised`. The last two are the numbers of review calls, and the first review call is 1.
+- The result field `ledger` lists the entries with `id`, `path`, `severity`, `text`, `state` (`open`, `fixed`, `wontfix` or `older`), `reason`, `raised_in` and `last_raised`. The last two are the numbers of review calls, and the first review call is 1.
 
 The reviews decide the state of an entry. A listed id goes to `open` and takes the new `path`, `severity` and `text`, also when it was `fixed` or `wontfix`. An `open` entry that a review omits goes to `fixed`. A `wontfix` entry that a review omits stays `wontfix`. A `wontfix` of a fix sets the state and the reason, and the reason stays when a review lists the id again. A `resolved` id is only checked against the ledger. It moves no state, and the next review decides.
+
+With `gate_when_ready`, a listed finding with the severity `pre-existing` goes to `older` in place of `open`. It is a fault that the base has too, that the change does not make worse, and that the change does not need to be correct. An `older` entry stays `older` when a review omits it, and it goes to `open` when a review lists it with another severity. No fix gets it as work, and a `wontfix` of a fix does not move it. A review whose findings are all `pre-existing` has the verdict `approve`. With `follow_ups = "forbid"` this holds only when the output `open` of the review is empty: a reviewer leaves an older fault out of `open`, so any text there is a finding of the change.
+
+The example files each `older` entry after the loop as an issue with the severity P2 (step `older-<id>`) and names the issues in one comment on the draft (step `older-faults`). The title and the body pass `forbid_text`, as each other text of the example does. An issue that the check or the tracker refuses does not stop the run: the entry stays in the ledger, and the comment names its id for the owner and holds no text of it. A foreign item files no issue and gets a fixed sentence with the count. A new run of the item starts with an empty ledger, so it can file the same fault again. A run that fails inside the loop files none.
+
+The approval comment of the example lists the `wontfix` findings with the reasons. If a finding or its reason matches a pattern of `forbid_text`, the comment shows its id and the position of the pattern, and the text stays in the run record.
 
 The loop stops the item with a refusal that names the bad value when:
 
@@ -368,6 +374,13 @@ Each candidate then gets the full checks once, in this order. The first entry wi
 4. Each function in the list `checks` of the caller. The example passes its mutation run.
 5. The fresh agent `candidate-review` reads the whole pull request at the head that the gate passed (`pin` is that head).
 
+With `gate_when_ready`, as in the example, two rules keep work out of the loop that cannot be the last:
+
+- If the third scoped review left a finding with the severity `blocking` open, one more fix is certain. The candidate gets no check and no gate, and it goes back to the inner level with that finding. It uses up one of the `rounds`, so the cap stays the same. Another severity does not stop the gate.
+- If a scoped review approved the head and only `lane_check` sent it back, and the fix made no commit, no second scoped review reads the same head.
+
+Neither rule lets a head skip the full checks: the loop ends only with a head that has a green gate and an approve of the full review.
+
 The loop ends when the full review approves and no lane run left a violation. If `rounds` candidates did not end it, the loop is exhausted.
 
 With `lane_check_first`, a candidate whose head passed the last gate of the loop keeps that result and starts no gate, if the item folder is clean. This happens when a fix makes no commit, for example a fix that only writes its report again, or one that only removes the files that the fix before it left. The step `candidate-folder` reads the folder and uses no global ignore file, as the gate does. If the folder has a change with no commit or an untracked file, or if git cannot read it, the gate runs and refuses the folder as before. A gate that failed runs again. The other checks run again too. The engine does not reuse a candidate gate by itself (see [gate.md](gate.md)).
@@ -501,7 +514,7 @@ The argument `lane_check` (default: none) is a function of one argument, the lan
 
 The argument `lane_asks` (default: none) is a function of one argument, each fix agent right after it ran. It returns the note for the owner that the fix wrote, or an empty text. A note ends the loop with the result field `asked` set, before the ledger and the push of that fix, and no more agent starts, unless `lane_answers` is set. The loop does not push that fix and does not read its violations, and `head` of the result is the head of that fix. The caller holds the item with the note (the library function `hold_item`). The example reads the output `hold` of the fix.
 
-The argument `lane_answers` (default: none) is a function of four arguments: the fix agent that asked, its note, the number of the answer in the run, and a dict of the keywords that resume the fix agent (model, runner, outputs, label and the scope). It holds the item, waits for the owner, and returns the fix agent that it resumed with the answer. That result replaces the fix: the loop reads `lane_asks` of it again, and goes on with the ledger and the push. The wait changes no counter of the loop. A fix that asks `HOLD_ASKS` times and is answered each time, and then asks again, ends the run with `REFUSE:`. The violations of each fix that asked go in front of the violations of the resumed fix, so the reviews still see them.
+The argument `lane_answers` (default: none) is a function of four arguments: the fix agent that asked, its note, the number of the answer in the run, and a dict of the keywords that resume the fix agent (model, runner, outputs, label and the scope). It holds the item, waits for an answer, and returns the fix agent that it resumed with it. That result replaces the fix: the loop reads `lane_asks` of it again, and goes on with the ledger and the push. The wait changes no counter of the loop. A fix that asks `HOLD_ASKS` times and is answered each time, and then asks again, ends the run with `REFUSE:`. The violations of each fix that asked go in front of the violations of the resumed fix, so the reviews still see them.
 
 The argument `fix_agent` (default: none) is a function that starts each fix agent in place of the `agent` builtin, with the same keywords. None starts each fix with `agent`. The example passes a function that calls `handoff_agent`, so a fix that stops at its context cap is followed by a note step and a replacement (`fix-scoped-<n>-note-<m>`, `fix-scoped-<n>-<m>`), and all fixes of the item share one count of replacements with the implement step.
 
@@ -851,6 +864,8 @@ A run replays the files that it pinned when it started. This command puts the ru
 - DBOS checks the name of each recorded step at replay. A replay that meets another name raises `UnexpectedStep` before the step body runs, so no step runs on a history that does not fit the file. The engine does not write a replay check of its own.
 - A change after the step that the run reached finds no recorded step to differ from, so the run goes on.
 - A replay mismatch ends the run as failed with the error of DBOS. The run runs no undo of its recorded writes, no `finish` function and no release step. A step recorded after the mismatch would stand in the way of the next replay. The claim and the worktree go back without a step, as a cancel gives them back.
+- A replay can also end before it reaches the last recorded step. A plain `beehest resume` over a changed file does this: the hash check refuses the file before the first recorded step of the script replays. At the end of a replayed run, the engine reads the recorded steps. If a step other than the removal of the worktree follows the step that the replay reached, the run ends as failed with no release step, and only its claim goes back. The worktree stays, because the next resume of the run goes on in it. So `--on-this-file` can take the claim after a `resume` and a `run` that failed.
+- A run can also fail outside a step, such as at a `fail` of the script. Then its last records are the removal of the worktree and the release of the claim. A resume of a failed run drops them, also after a `beehest cancel` of that run, because the resume holds a claim of its own: the release runs again for that claim, and a changed file can add steps in their place.
 - A run of another build is refused with the text of `--on-this-build`. With both flags, one cancel and one rewind do both. A file that did not change is no error: a run that ended resumes as `beehest resume` does, and an open run is reopened with no pin written.
 - The refusals are those of `--on-this-build`, except that the pin check is replaced by a read of the file now: a file that cannot be read stops the command before the cancel.
 

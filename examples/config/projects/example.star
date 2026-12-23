@@ -73,7 +73,7 @@ project(
     #     # "streams": {"land": {"label": "land"}, "build": {"label": "build", "lane_cap": 5}},  # two or more streams on one base, in place of "label" and "items" and "merge"; each block sets "label" or "items" and may override lane_cap, fix_rounds, requeue_minutes, handoff_percent and steps
     #     # "merge_stream": "land",         # with "streams": the one stream that lands the approved items
     #     # With "streams", start each stream with `beehest round continue <base> --stream <name>`. The other streams hand each approved pull request to the merging stream by its label, which reviews and gates it again.
-    # }},                                 # optional. Also: owner_email, acceptance, base_result, ledger_dir, base_reds, base_reds_file, issue_headings, allow_paths
+    # }},                                 # optional. Also: owner_email, acceptance, base_result, ledger_dir, base_reds, base_reds_file, issue_headings, hold_people, allow_paths
     build_host = "local",   # "local", or the name of a build host (a SkyPilot cluster, or the ssh alias of a machine or of the head node of a Slurm cluster; a letter, then letters, digits, dots and hyphens, with no trailing dot, no `..` and no `.-`), or a list of names such as ["gpu", "gpu-b"]
     # The first name of a list is the default. A run chooses another with the host argument of host_up. All the clusters share the host block below.
     # The host argument is required when build_host is a cluster name. For "local" it is optional and takes only the five keys below.

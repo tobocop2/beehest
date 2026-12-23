@@ -175,7 +175,7 @@ def earlier_reads(kind: str, name: str, item: str = None, own_run: bool = False)
     """Return the recorded results of the earlier steps of one kind and name, newest first.
 
     Args:
-        kind: the kind of step to read, pr_closing or wait.
+        kind: the kind of step to read, pr_closing or wait. A read of wait also has the title and the body of the item that its run read.
         name: the name of the steps to read.
         item: the item whose runs are read. It is the item of the run when left out.
         own_run: true when the steps of the calling run come first.
@@ -231,6 +231,16 @@ def first_of(runs=None, topics: list = None, timeout: str = None, name: str = No
         topics: the topics of the messages to wait for. A message on one of them ends the call with kind "message".
         timeout: a duration text above zero. The call returns kind "timer" at this time. No value waits with no deadline.
         name: the suffix of the name of the step in the record.
+    """
+    pass
+
+
+def forbidden_patterns(text: str, forbid_text: list) -> dict:
+    """Return the positions of the forbid_text patterns that a line of the text matches, counted from 1.
+
+    Args:
+        text: the text to test, line by line.
+        forbid_text: the list of RE2 patterns to test the text with.
     """
     pass
 
@@ -461,10 +471,11 @@ class ItemCreateResult:
 
     id = None
     created = None
+    error = None
 
 
-def item_create(title: str, key: str, body: str = None, parent: str = None, assignee: str = None, severity: str = None, operator: bool = None, forbid_text: list = None, shared: bool = None, name: str = None) -> ItemCreateResult:
-    """File an item in the tracker and return its id and created. In one run, a repeat call with the same key returns the same item with created false. With shared true, the key counts across runs.
+def item_create(title: str, key: str, body: str = None, parent: str = None, assignee: str = None, severity: str = None, operator: bool = None, failure: str = None, forbid_text: list = None, shared: bool = None, name: str = None) -> ItemCreateResult:
+    """File an item in the tracker and return its id, created and error. In one run, a repeat call with the same key returns the same item with created false. With shared true, the key counts across runs.
 
     Args:
         title: the title of the item. It is not empty.
@@ -474,6 +485,7 @@ def item_create(title: str, key: str, body: str = None, parent: str = None, assi
         assignee: the login of the person that the item goes to.
         severity: the severity label, one of P0, P1, P2 and P3. No value files the item with no severity.
         operator: true marks the item as one that only the operator resolves. A tracker with no labels refuses it.
+        failure: "raise" ends the run when the tracker or forbid_text refuses the item. "return" gives the cause in the field error.
         forbid_text: a list of RE2 patterns. The call fails before it files the item when one matches a line of the title or of the body.
         shared: true uses the key as it is, so every run of this engine that gives the same key gets the same item.
         name: the suffix of the name of the step in the record.

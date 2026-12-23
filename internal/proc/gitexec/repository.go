@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/internal/gitbin"
 )
 
 // exitRefused is the exit code of a pinned call that git did not run: the folder is unknown, the clone config cannot be read, or it holds a setting
@@ -75,8 +77,8 @@ func CheckBare(ctx context.Context, dir string, timeout time.Duration) error {
 
 // checkConfig lists the keys of the config file in the folder from and refuses the ones outside the allow list. name is the repository in the messages.
 func checkConfig(ctx context.Context, config, from, name string, timeout time.Duration) error {
-	listing := start(New(from, timeout).ExecRunner, false).
-		Run(ctx, []string{configCommand, "--file", config, "--list", "--null", "--no-includes"})
+	listing := gitbin.Run(proc.WithReadOnly(ctx), start(New(from, timeout).ExecRunner, false),
+		[]string{configCommand, "--file", config, "--list", "--null", "--no-includes"})
 
 	if listing.ExitCode != 0 {
 		return fmt.Errorf("read the git settings of %s: %s", name, strings.TrimSpace(listing.Stderr))

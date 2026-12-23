@@ -37,7 +37,7 @@ func generalRules() []rule {
 		{"general_rules", "say at the top of the plan that the implement lane writes the output `hold`", []string{plan}},
 		{"general_rules", "Name two unrelated domains that the mechanism serves, with one acceptance row for each", []string{design}},
 		{"general_rules", "A test or a document that only uses one domain as its example is not such a hunk", []string{review, takeReview}},
-		{"general_rules", "`owner_answers`", []string{review}},
+		{"general_rules", "the key `answers`", []string{review}},
 		{"general_rules", "A hunk that holds a value, a word list or a rule for one domain is a blocking finding", []string{review}},
 		{"general_rules", "A hunk that holds a value, a word list or a rule for one domain is a `P1` finding", []string{takeReview}},
 		{"general_rules", "`domain_ruling`", []string{plan, review}},

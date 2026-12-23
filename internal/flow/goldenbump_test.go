@@ -70,7 +70,8 @@ var goldenRecorded = map[string]string{
 	"core23.agent19.tracker6.forge22.land17.gate10.host1.round10": "1071f0832ded89fab91d7336202e5cf344bb1b79430b80b1068614f7ef598504",
 	// The integration_pull result gained the field `error`. An older record reads it empty, so the entry is rewritten and the forge version stays.
 	// The agent result gained the field `uncommitted`. An older record reads it empty, so the entry is rewritten and the agent version stays.
-	"core23.agent19.tracker6.forge23.land17.gate10.host1.round10": "179b3a7f881d9b75484d30dddd99c77fc6d8cfdc2394060ff32bee525eecbd7a",
+	// The item_create result gained the field `error` too. An older record reads it empty through createZeros, so the entry is rewritten and the tracker version stays.
+	"core23.agent19.tracker6.forge23.land17.gate10.host1.round10": "2a86ccc179e66652bf82bab40b892cdb11301631d016d31a43eaf5ef8642715f",
 }
 
 // goldenDigest is the digest of the base lists, the shapes and the kinds. It covers each golden list of the step tests, not only the lists of goldenFlow.

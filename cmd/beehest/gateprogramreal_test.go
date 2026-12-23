@@ -32,6 +32,8 @@ func realProgramGate(t *testing.T, repo, head string) (gate.Gate, gate.Request) 
 	box := sandboxFor(t, enforcer, nil)
 	box.Enforcer = gitreads.ChooseEnforcer
 	box.Environ = model.EnvPairs(config.ProcessEnv())
+	// The engine finds the developer folder of Apple at its start. Without it, the git of Apple does not start in the job.
+	box.Developer = gitreads.DeveloperFolder(box.Environ)
 	box.Projects = programGateProject("", []string{"scripts/"})
 	box.Clones = worktree.CloneLock{Repos: filepath.Dir(repo)}
 

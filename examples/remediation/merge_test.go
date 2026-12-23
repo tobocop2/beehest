@@ -65,7 +65,7 @@ func TestPublicRules_EveryForbidTextOfTheExampleHoldsThePrivateNames(t *testing.
 	text, err := os.ReadFile("workflow.star")
 	require.NoError(t, err)
 
-	calls, err := workflowtest.CallsTo("workflow.star", text, "item_create", "item_comment", "pr_comment", "pr_review", "pr_open", "hold_item", "batch_merge", "hand_off", "hand_to_owner")
+	calls, err := workflowtest.CallsTo("workflow.star", text, "item_create", "item_comment", "pr_comment", "pr_review", "pr_open", "pr_edit", "hold_item", "batch_merge", "hand_off", "hand_to_owner")
 	require.NoError(t, err)
 	require.NotEmpty(t, calls)
 

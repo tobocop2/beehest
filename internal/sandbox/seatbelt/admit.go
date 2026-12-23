@@ -33,7 +33,7 @@ func admit(plan sandbox.Plan, cmd sandbox.Command) (string, error) {
 		return "", missingProgram{err}
 	}
 
-	return program, refuseShim(program, plan)
+	return program, RefuseShim(program, plan)
 }
 
 // shimFolder is the folder of the Apple shims, and shimExample is one of them. Every shim in the folder is the same file, so a program is a shim when it is
@@ -55,8 +55,8 @@ func isShim(program string) bool {
 	return errA == nil && errB == nil && os.SameFile(a, b)
 }
 
-// refuseShim returns an error that tells the user what to do when program is a shim and the plan holds no developer folder, and nil otherwise.
-func refuseShim(program string, plan sandbox.Plan) error {
+// RefuseShim returns an error that tells the user what to do when program is a shim and the plan holds no developer folder, and nil otherwise.
+func RefuseShim(program string, plan sandbox.Plan) error {
 	if plan.Developer != "" || !isShim(program) {
 		return nil
 	}

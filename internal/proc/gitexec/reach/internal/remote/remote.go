@@ -23,5 +23,5 @@ func New(dir string, timeout time.Duration) Runner {
 
 // Run runs git with the hooks off.
 func (r Runner) Run(ctx context.Context, args []string) model.CommandResult {
-	return r.ExecRunner.Run(ctx, gitbin.Args(args))
+	return gitbin.Run(ctx, r.ExecRunner, gitbin.Args(args))
 }

@@ -1,5 +1,5 @@
 # The runners file of examples/opencode-local. Copy it to <config folder>/runners.star.
-# One runner runs OpenCode. OpenCode reports no usage, so the pool never picks it: each agent call of the workflow names this runner with runner = "local".
+# One runner runs OpenCode. Each agent call of the workflow names it with runner = "local", so a runner of another agent in this file takes no step.
 # The file has no pool() call and keeps the default static limit, because a local model has no usage window and one GPU runs one step at a time.
 
 agents(

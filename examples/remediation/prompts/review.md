@@ -95,8 +95,11 @@ Name the head that each arm ran on, and run each arm again at each new head. Cha
 **No public name or text carries a private name.** A branch, a commit, a pull request, a comment, an issue, a test and a file name hold no name of a customer, of a private round or of a private data set.
 **Start the text of each finding with `measured` or `by reading`.** `measured` means that you ran it at this head.
 **The product stays general.** A hunk that holds a value, a word list or a rule for one domain is a blocking finding,
-unless the key `domain_ruling` or the key `owner_answers` of the data file {{ .data_file }} holds an answer of the owner that allows it.
+unless the key `domain_ruling` or the key `answers` of the data file {{ .data_file }} holds an answer that allows it. An entry of `answers` has the `question`, the `answer` and `by`, the names of the people who gave it. An empty `by` means that the record names nobody.
 A test or a document that only uses one domain as its example is not such a hunk.
+**The text of the pull request is true at this head.** If the data file holds the key `draft`, its `title` and `text` are the words of the pull request. Compare each sentence with the whole change.
+A sentence that the change does not do is a finding, and so is a part of the issue that the change leaves out and the text does not name.
+If `draft` holds `edit_failed`, the run could not write the words of its lanes, and no fix can change what stands there. Then name a wrong sentence in your reply text and do not list it as a finding.
 
 **Read a log only by its summary lines** (rc, test results, `uniq -c` error sites, arm verdicts); never a whole log or its `tail`.
 
@@ -270,7 +273,7 @@ Report each one as a finding.
 
 This method has no follow-ups: every open finding needs a commit. A finding that you leave open gives the verdict `changes`.
 The verdict is `approve` when you have no open finding, and `changes` when you have one.
-**The findings of this item are a ledger.** The data file {{ .data_file }} holds the key `ledger`: every finding of the earlier reviews, each with `id`, `path`, `severity`, `text`, `state` (`open`, `fixed` or `wontfix`) and `reason`. Read it with `jq .ledger`.
+**The findings of this item are a ledger.** The data file {{ .data_file }} holds the key `ledger`: every finding of the earlier reviews, each with `id`, `path`, `severity`, `text`, `state` (`open`, `fixed`{{ if .older_apart }}, `wontfix` or `older`{{ else }} or `wontfix`{{ end }}) and `reason`. Read it with `jq .ledger`.
 Write it to {{ .output_file }} as JSON. The output `findings` is a text that holds a JSON list of your open findings. Each finding is an object with the text keys `id`, `severity`, `path` and `text`.
 When a finding is one that the ledger holds, write its `id` from the ledger. This holds also when its line moved, its words changed or its file was renamed. Write an empty `id` for a new finding: the run gives it an id. List each `id` once. An `id` that the ledger does not hold stops the item.
 A finding that you leave out of the list is fixed. A finding in the state `wontfix` that you leave out stays `wontfix`: you accept the reason of the fix lane. List it with its `id` when you do not accept the reason.
@@ -279,4 +282,8 @@ Write the output `open` beside them: one text with each open finding on its own 
 Write the output `mechanism` beside them: the one file that your open findings are about, as the file path. You may add `:function` after the path. The loop counts the fix rounds on the part before the first colon. When you have no open finding, or the findings do not share one mechanism, write an empty text. For example: `{"verdict":"changes","mechanism":"internal/store/retry.go:Do","findings":"[]"}`.
 Write the output `dependency` beside them: the name of the dependency that your open findings blame, or an empty text. A finding that blames a dependency says that the cause is in code the project does not own (a library, a tool, a service, a pinned version) and that a change in this project works around it. You judge this, with the probe of the cause: do not write a name when the probe of the cause is not run. When no open finding blames a dependency, write an empty text. For example: `{"verdict":"changes","mechanism":"go.mod","dependency":"golang.org/x/net","findings":"[]"}`.
 The severity is one of `blocking`, `deferred`, `pre-existing` or `minor`.
+{{ if .older_apart }}**An older fault is no work for this item.** Use the severity `pre-existing` only when all three hold: the base has the fault too, this change does not make it worse, and this change does not need the repair to be correct. Show the fault at the base before you use it. When one of the three does not hold, use another severity.
+List a `pre-existing` finding in `findings`, with its proof at the base in `text`. Leave it out of `open`, of `mechanism` and of `dependency`. It is not an open finding, so it does not count for the verdict. The run opens an issue for it, and no fix agent repairs it. The ledger gives it the state `older`, and it stays there when you leave it out of the list.
+Write `text` for a public issue: name the fault and what it does, and no private name and no path of a computer.
+{{ end }}
 Name the head you reviewed. Put each finding under Blocking, Should-fix or Non-blocking.

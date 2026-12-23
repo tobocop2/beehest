@@ -12,6 +12,7 @@ import (
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/fstree"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc"
 )
 
 // Review is the step of an item that needs a checkout. NoEdits is true for a step that edits nothing, and Sandboxed for a step that runs in a sandbox.
@@ -70,7 +71,7 @@ func (r Review) held(ctx context.Context, dir string, clone Source) error {
 		return nil
 	}
 
-	if _, err := gitIn(ctx, clone.Git.Runner(dir, 0), "cat-file", "-e", r.At+"^{commit}"); err != nil {
+	if _, err := gitIn(proc.WithReadOnly(ctx), clone.Git.Runner(dir, 0), "cat-file", "-e", r.At+"^{commit}"); err != nil {
 		return fmt.Errorf("the clone of item %s does not hold the commit %s that the step reads. Start the item again: beehest run %s: %w", r.Item, r.At, r.Item, err)
 	}
 

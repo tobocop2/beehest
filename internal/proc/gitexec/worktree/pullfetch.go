@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/tobocop2/beehest/internal/proc"
 )
 
 // PullRef returns the ref of the clone and of each lane that holds the head of the pull request pr.
@@ -46,7 +48,7 @@ func readPullHead(ctx context.Context, repo Push, remote string, pr int) (string
 		return "", fmt.Errorf("fetch the head of pull request %d: %w", pr, err)
 	}
 
-	tip, err := repo.Run(ctx, "rev-parse", "--verify", PullRef(pr)+"^{commit}")
+	tip, err := repo.Run(proc.WithReadOnly(ctx), "rev-parse", "--verify", PullRef(pr)+"^{commit}")
 	if err != nil {
 		return "", fmt.Errorf("read the head of pull request %d: %w", pr, err)
 	}

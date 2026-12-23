@@ -43,15 +43,22 @@ func startPlain(scope string) starter {
 // confinedBy returns the confinement under which the whole CLI of the run starts, and false when the CLI starts as it is. The CLI runs under the enforcer of the spec
 // when the spec has a sandbox and the profile has no sandbox of its own, or has one that needs an outer layer and the spec names the enforcer of that layer.
 // The step and the read of the version of the CLI both start through it, so the two cannot run under different enforcers.
+// Every start of the CLI goes through it, so each one can run the git of Apple when the plan names a developer folder. The cache of xcrun lies in runDir, which each plan writes.
 func confinedBy(spec Spec, p Profile, program, runDir string) (confinement, bool) {
+	var plan sandbox.Plan
+
 	switch {
 	case spec.Sandbox != nil && p.Confine:
-		return confinement{enforcer: spec.Enforcer, plan: confinePlan(spec, program, runDir)}, true
+		plan = confinePlan(spec, program, runDir)
 	case spec.Sandbox != nil && p.OuterOS != "" && spec.Enforcer != nil:
-		return confinement{enforcer: spec.Enforcer, plan: outerPlan(spec, program, runDir)}, true
+		plan = outerPlan(spec, program, runDir)
+	default:
+		return confinement{}, false
 	}
 
-	return confinement{}, false
+	plan, developer := plan.WithDeveloper(spec.Sandbox.Developer, runDir)
+
+	return confinement{enforcer: spec.Enforcer, plan: plan, developer: developer}, true
 }
 
 // startOf returns the function that starts the command of the run: under the confinement of confinedBy when the run has one, else as it is.
@@ -130,6 +137,8 @@ func copyLogin(login, shared string, names []string) error {
 type confinement struct {
 	enforcer sandbox.Enforcer
 	plan     sandbox.Plan
+	// developer holds the variables of the developer folder of the plan. They come after the environment of the command, so no other value wins.
+	developer []string
 	// login is the private login folder that the run fills before the start. The zero value fills nothing.
 	login loginFill
 	// scope is the systemd user scope that the enforcer and the command run in. The zero value means none.
@@ -144,7 +153,7 @@ func (c confinement) start(ctx context.Context, cmd *exec.Cmd, stdout, stderr io
 		return cmd, noStop, err
 	}
 
-	child, stop, err := sandbox.Launch(ctx, c.enforcer, c.plan, sandbox.Command{Argv: argv, Dir: cmd.Dir, Env: cmd.Env, Stdin: cmd.Stdin, Stdout: stdout, Stderr: stderr, Scope: c.scope})
+	child, stop, err := sandbox.Launch(ctx, c.enforcer, c.plan, sandbox.Command{Argv: argv, Dir: cmd.Dir, Env: append(slices.Clip(cmd.Env), c.developer...), Stdin: cmd.Stdin, Stdout: stdout, Stderr: stderr, Scope: c.scope})
 	if err != nil {
 		return cmd, noStop, err
 	}

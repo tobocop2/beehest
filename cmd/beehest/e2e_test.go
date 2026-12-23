@@ -628,15 +628,15 @@ if [ "$step" = design ]; then
   printf '{"decision":"%s","reason":"the retry is the smallest part"}\n' "$(sed -n 1p decision)" > "$(field write)"
 fi
 if [ "$step" = settle ]; then
-  printf '{"parked":"[]"}\n' > "$(field write)"
+  printf '{"parked":"[]","pr_title":"The change","pr_text":"It does the change."}\n' > "$(field write)"
 fi
-# A lane answers the three outputs the example declares for it: its report, the reds it did not cause and its note for the owner (empty: it asks nothing). The report check of the scripts is answered by e2eCommands.
+# A lane answers the outputs the example declares for it: its report, the reds it did not cause, its note for the owner (empty: it asks nothing) and the title and the text of the draft. The report check of the scripts is answered by e2eCommands.
 # A fix also answers the two outputs of the review ledger: it resolved no id and declares no finding wontfix.
 if [ "$step" = implement ]; then
-  printf '{"report":"# Report\\n","uncaused":"[]","hold":""}\n' > "$(field write)"
+  printf '{"report":"# Report\\n","uncaused":"[]","hold":"","pr_title":"The change","pr_text":"It does the change."}\n' > "$(field write)"
 fi
 if [ "$step" = fix ]; then
-  printf '{"report":"# Report\\n","uncaused":"[]","hold":"","resolved":"[]","wontfix":"[]"}\n' > "$(field write)"
+  printf '{"report":"# Report\\n","uncaused":"[]","hold":"","resolved":"[]","wontfix":"[]","pr_title":"The change","pr_text":"It does the change."}\n' > "$(field write)"
 fi
 # The sweep step answers its report output and records the first line of the prompt of the example, the line that loads the skill. The line before it is the login line of this harness.
 if [ "$step" = sweep ]; then

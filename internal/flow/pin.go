@@ -68,6 +68,12 @@ func (c *Client) setPin(last run, pin []workflow.PinnedFile) error {
 	return nil
 }
 
+// fileRefusal is the error of a run whose workflow file, or a file that it pins, is not the pinned one. The script of the run did not start.
+type fileRefusal struct{ error }
+
+// Unwrap returns the cause of the refusal.
+func (r fileRefusal) Unwrap() error { return r.error }
+
 // replayMismatch reports whether err says that a replay met a step that the file no longer makes: a recorded step of another name, or a step id recorded twice.
 // The store raises it before the body of the step runs, so no step ran on the new file.
 func replayMismatch(err error) bool {

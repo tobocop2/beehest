@@ -264,6 +264,11 @@ func (rig *agentRig) putDeclared(request AgentRequest) {
 	clean := map[string]string{"regressions": "0", "parked": "[]", "uncaused": "[]", "hold": "", "findings": "[]", "resolved": "[]", "wontfix": "[]", "new_behavior": "no", "report": cleanLaneReport(laneKind(request))}
 	answer := map[string]string{}
 
+	clean["pr_title"], clean["pr_text"] = "a title", "a body"
+	if rig.words != nil {
+		clean["pr_title"], clean["pr_text"] = rig.words(request)
+	}
+
 	// The review of a foreign pull request declares findings with a schema: its value is a JSON list and not text, and a clean review is the empty list.
 	if _, typed := request.Shapes["findings"]; typed {
 		rig.put(request.OutputFile, `{"findings":[]}`)
@@ -300,9 +305,10 @@ func (rig *agentRig) putOutputs(path string, outputs map[string]string) {
 // exampleSkill is the skill that the project of the example rig names in vars.review_skill, and that the fake agent reports.
 const exampleSkill = "the-review-skill"
 
-// openOf is the output open that a review writes for a list of findings: empty for none, else a line.
+// openOf is the output open that a review writes for a list of findings: empty for none and for older faults only, as the review prompt asks, else a line.
 func openOf(findings string) string {
-	if findings == "[]" {
+	older := strings.Count(findings, `"severity":"pre-existing"`)
+	if findings == "[]" || older > 0 && older == strings.Count(findings, `"severity":`) {
 		return ""
 	}
 

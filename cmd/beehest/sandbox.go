@@ -58,7 +58,7 @@ func (a agents) readPlan(name, home, folder, dir string) agent.SandboxPlan {
 
 	return agent.SandboxPlan{
 		Work: dir, Read: expandAll(project.SandboxRead, home), Deny: withSocket(credentialPaths(home, folder, project.SandboxDeny), a.env[model.SSHAgentVar]),
-		DenyPatterns: envPatterns(dir), DenyPatternsExcept: model.EnvOpenNames(),
+		DenyPatterns: envPatterns(dir), DenyPatternsExcept: model.EnvOpenNames(), Developer: a.developer,
 	}
 }
 
@@ -226,14 +226,23 @@ func envPatterns(dir string) []string {
 // would put the credentials back in the read base; a .env file is refused for the same reason.
 func readNote(read []string, home string, deny []string) string {
 	for _, path := range read {
-		switch {
-		case within(path, home):
-			return fmt.Sprintf("The project lists the sandbox_read path %s, which is or holds the home folder. The step did not start. Remove the path.", path)
-		case overlap(path, deny) != "":
-			return fmt.Sprintf("The project lists the sandbox_read path %s, which overlaps the credential path %s. The step did not start. Remove the path.", path, overlap(path, deny))
-		case model.EnvPart(path) != "":
-			return fmt.Sprintf("The project lists the sandbox_read path %s, which reaches %s. The step did not start. Remove the path.", path, model.EnvPart(path))
+		if fault := readFault(path, home, deny); fault != "" {
+			return fmt.Sprintf("The project lists the sandbox_read path %s, which %s. The step did not start. Remove the path.", path, fault)
 		}
+	}
+
+	return ""
+}
+
+// readFault says why no sandbox may read path, or returns "" when one may. It is the one rule for the sandbox_read paths and for the developer folder.
+func readFault(path, home string, deny []string) string {
+	switch {
+	case within(path, home):
+		return "is or holds the home folder"
+	case overlap(path, deny) != "":
+		return "overlaps the credential path " + overlap(path, deny)
+	case model.EnvPart(path) != "":
+		return "reaches " + model.EnvPart(path)
 	}
 
 	return ""

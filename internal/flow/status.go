@@ -846,10 +846,12 @@ func (c *Client) giveOwned(ctx context.Context, a *attempt, owner string) error 
 	return c.give.giveBack(ctx, c.logger, a.in.Project, a.in.Item, owner, func() (string, error) { return userOf(c.store(), a, owner) })
 }
 
-// OpenRun is what the store holds about the open run of an item: its pinned workflow file and the sandbox mode that it uses.
+// OpenRun is what the store holds about the open run of an item: its id, its pinned workflow file and the sandbox mode that it uses.
 type OpenRun struct {
-	// Open is false when the item has no open run. File and Sandbox are then empty.
+	// Open is false when the item has no open run. Run, File and Sandbox are then empty.
 	Open bool
+	// Run is the id of the run.
+	Run string
 	// File is the workflow file that the run pinned. It is empty when the run uses no file.
 	File string
 	// Sandbox is the mode that the run uses, as ItemInput.UsedSandbox says.
@@ -871,7 +873,7 @@ func (c *Client) OpenRun(item string) (OpenRun, error) {
 
 	in, err := last.input()
 
-	return OpenRun{Open: true, File: in.File, Sandbox: in.UsedSandbox(), Delayed: last.delayed()}, err
+	return OpenRun{Open: true, Run: last.Status.ID, File: in.File, Sandbox: in.UsedSandbox(), Delayed: last.delayed()}, err
 }
 
 // latest returns the newest run of an item, and refuses a run that another version of beehest started.

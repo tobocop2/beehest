@@ -135,7 +135,7 @@ func TestRun_ALaunchAgentAndAScriptingBridgeLeaveNoFileOutsideThePlan(t *testing
 func TestRefuseShim_AShimRunsWhenThePlanHoldsADeveloperFolder(t *testing.T) {
 	t.Parallel()
 
-	require.Error(t, refuseShim("/usr/bin/git", sandbox.Plan{}))
-	assert.NoError(t, refuseShim("/usr/bin/git", sandbox.Plan{Developer: "/d"}))
-	assert.NoError(t, refuseShim("/bin/sh", sandbox.Plan{}), "a program that is not a shim is never refused")
+	require.Error(t, RefuseShim("/usr/bin/git", sandbox.Plan{}))
+	assert.NoError(t, RefuseShim("/usr/bin/git", sandbox.Plan{Developer: "/d"}))
+	assert.NoError(t, RefuseShim("/bin/sh", sandbox.Plan{}), "a program that is not a shim is never refused")
 }

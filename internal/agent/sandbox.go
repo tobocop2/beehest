@@ -30,10 +30,12 @@ import (
 // Identity is the git identity of the engine at the work folder, which the commits of the shell carry.
 // Temp is the short temporary folder of the run, which the runner makes before the launch and removes after it.
 // ModuleCache is the Go module cache that the engine filled for the project, which the shell reads with no network and never writes, or "" for none.
+// Developer is the developer folder of Xcode or the Command Line Tools, which the git of Apple in /usr/bin needs, or "" for none. Only a run that the runner confines reads the field.
 type SandboxPlan struct {
 	Temp               string
 	Work               string
 	ModuleCache        string
+	Developer          string
 	GitDirs            []string
 	Read               []string
 	ReadDirs           []string

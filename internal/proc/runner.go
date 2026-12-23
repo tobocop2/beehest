@@ -163,7 +163,11 @@ func (r ExecRunner) result(ctx context.Context, err error, stdout, stderr *bytes
 	code, note := exitCodeOf(ctx, err)
 	addNote(stderr, r.Binary, note)
 
-	return model.CommandResult{ExitCode: code, Stdout: stdout.String(), Stderr: stderr.String(), TimedOut: err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded)}
+	return model.CommandResult{
+		ExitCode: code, Stdout: stdout.String(), Stderr: stderr.String(),
+		TimedOut:   err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded),
+		OutputOpen: code == exitNotFound && errors.Is(err, exec.ErrWaitDelay),
+	}
 }
 
 // addNote ends stderr with a line that names the binary and the note, when there is a note.

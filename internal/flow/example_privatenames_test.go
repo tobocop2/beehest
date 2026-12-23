@@ -28,12 +28,14 @@ func TestExamplePrivateNames_APostThatHoldsANameIsRefusedAndTheRefusalHoldsNoNam
 
 	names := []any{privateName}
 
+	// The words of a lane go back to a fix. This is the draft of a run that took none, so its title is the title of the issue.
 	t.Run("the pull request", func(t *testing.T) {
 		t.Parallel()
 
 		rig, file := exampleRig(t, func(int) string { return "approve" })
 		rig.project.Vars["private_names"] = names
-		rig.h.items = &fakeItems{fields: map[string]string{"id": testItem, "title": privateText, "body": "a body"}}
+		oldExample(t, file, `patched("draft-text") and not `)
+		rig.h.items.fields["title"] = privateText
 
 		_, err := runPipeline(rig.h.engine(t), file)
 

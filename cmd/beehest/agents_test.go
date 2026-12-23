@@ -793,7 +793,7 @@ func TestPoolPick_AKindWithNoRunnerIsAnError(t *testing.T) {
 	require.ErrorIs(t, err, pool.ErrNoRunner)
 }
 
-func TestReadUsage_ARunnerOfAnAgentWithNoEntryIsUnknownSoThePoolNeverPicksIt(t *testing.T) {
+func TestReadUsage_ARunnerOfAnAgentWithNoEntryIsUnknown(t *testing.T) {
 	t.Parallel()
 
 	reading := readUsage(agentEntries(nil))(t.Context(), model.Runner{Name: "o", Agent: model.Agent("none")})
@@ -888,7 +888,7 @@ func TestNewLogins_AConfigWithNoRunnerHasNoPick(t *testing.T) {
 
 	_, err := newLogins(config.Config{}, flow.Options{}).pool(t.Context(), nil)
 
-	require.ErrorIs(t, err, pool.ErrNoRunner)
+	require.EqualError(t, err, `pick a runner from the pool: runners.star has no runner. Add one, for example runner(name = "claude", agent = "claude", config_dir = "~/.claude")`)
 }
 
 // usageFixture is a config of one claude runner and options whose PATH holds a fake claude that exits 7 and says so. The reading of the runner

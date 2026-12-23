@@ -549,22 +549,26 @@ func TestResume_AClosedRunReplaysItsRecordedHistoryLikeTheCanceledRunOfTheBase(t
 
 	after, err := dbos.GetWorkflowSteps(engine.ctx, testRun)
 	require.NoError(t, err)
-	requireSameSteps(t, before, after)
+	requireSameWork(t, before, after)
 }
 
 // internalQueue is the queue of DBOS that a resume of a canceled run uses.
 const internalQueue = "_dbos_internal_queue"
 
-// requireSameSteps asserts that every recorded step is kept as it was: the same id, name and time. A step that ran again has a new time.
-func requireSameSteps(t *testing.T, before, after []dbos.StepInfo) {
+// requireSameWork asserts that the history has the same steps, that no step of the work ran again, and that each step of the release did: it frees the claim of the resume.
+// A step that ran again has a new time.
+func requireSameWork(t *testing.T, before, after []dbos.StepInfo) {
 	t.Helper()
 
 	require.Len(t, after, len(before), "the replay keeps every recorded step")
 
+	release := releaseIndex(before)
+	require.Positive(t, release, "control: the failed run recorded its release")
+
 	for i, step := range before {
 		assert.Equal(t, step.StepID, after[i].StepID)
 		assert.Equal(t, step.StepName, after[i].StepName)
-		assert.True(t, step.StartedAt.Equal(after[i].StartedAt), "step %d (%s) was not run again", step.StepID, step.StepName)
+		assert.Equal(t, i >= release, !step.StartedAt.Equal(after[i].StartedAt), "step %d (%s) ran again only when it belongs to the release", step.StepID, step.StepName)
 	}
 }
 
@@ -590,7 +594,7 @@ func TestReplayClosed_AClosedRunGoesToTheQueueItIsGiven(t *testing.T) {
 
 	after, err := dbos.GetWorkflowSteps(engine.ctx, testRun)
 	require.NoError(t, err)
-	requireSameSteps(t, before, after)
+	requireSameWork(t, before, after)
 }
 
 func TestResumeOnThisBuild_AClosedRunMovesLikeTheCanceledRunOfTheBase(t *testing.T) {

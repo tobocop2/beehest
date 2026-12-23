@@ -61,7 +61,7 @@ func (o OwnReads) Read(ctx context.Context, tip, head string) (proc.Runner, erro
 
 // Contains says whether head contains tip. A head behind the base was never gated over the code that the base has now.
 func (o OwnReads) Contains(ctx context.Context, git proc.Runner, tip, head string) (bool, error) {
-	out := git.Run(ctx, []string{"merge-base", "--is-ancestor", tip, head})
+	out := git.Run(proc.WithReadOnly(ctx), []string{"merge-base", "--is-ancestor", tip, head})
 	if out.ExitCode == 1 {
 		return false, nil
 	}
@@ -72,14 +72,14 @@ func (o OwnReads) Contains(ctx context.Context, git proc.Runner, tip, head strin
 // RawChange is the output of git diff --raw -z of head against tip, the tip of the base branch, with the error of a git call that failed.
 // A rename shows as a delete of the old path and an add of the new path, so no path hides in it.
 func (o OwnReads) RawChange(ctx context.Context, git proc.Runner, tip, head string) (string, error) {
-	raw := git.Run(ctx, []string{"diff", "--no-renames", "--raw", "-z", tip + "..." + head})
+	raw := git.Run(proc.WithReadOnly(ctx), []string{"diff", "--no-renames", "--raw", "-z", tip + "..." + head})
 
 	return raw.Stdout, GitExit("diff", o.Project.Name, raw)
 }
 
 // TextChange is the text of the change of head against tip, the tip of the base branch.
 func (o OwnReads) TextChange(ctx context.Context, git proc.Runner, tip, head string) (string, error) {
-	text := git.Run(ctx, []string{"diff", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv", tip + "..." + head})
+	text := git.Run(proc.WithReadOnly(ctx), []string{"diff", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv", tip + "..." + head})
 
 	return text.Stdout, GitExit("diff", o.Project.Name, text)
 }

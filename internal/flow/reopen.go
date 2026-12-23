@@ -13,7 +13,7 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 )
 
-// reopen puts a failed run back in the queue at its first failed step. The steps before it keep their results.
+// reopen puts a failed run back in the queue at its first failed step, or at its release when no step failed. The steps before it keep their results.
 // A phase that failed is reopened first, so the rerun of the item joins it instead of reading its old error.
 func (c *Client) reopen(id string, opts ...dbos.RewindWorkflowOption) error {
 	steps, err := dbos.GetWorkflowSteps(c.flow, id, dbos.WithStepsLoadOutput(true)) // the output of the gather step names the runs that its raise canceled
@@ -26,7 +26,23 @@ func (c *Client) reopen(id string, opts ...dbos.RewindWorkflowOption) error {
 		return err
 	}
 
-	return c.rewind(id, min(from, openStart(steps), firstGap(steps)), opts...)
+	return c.rewind(id, min(from, openStart(steps), firstGap(steps), releaseStart(steps, len(steps))), opts...)
+}
+
+// releaseStart returns the step that removes the worktree, the first step of the release of an item, or limit when there is none.
+// A resume takes a claim of its own. A replay of the recorded release would free only the claim of the attempt before it, and a changed file could make no new step after it.
+func releaseStart(steps []dbos.StepInfo, limit int) int {
+	at := releaseIndex(steps)
+	if at < 0 {
+		return limit
+	}
+
+	return steps[at].StepID
+}
+
+// releaseIndex returns the place in steps of the step that removes the worktree, or -1 when the run began no release. A place is not a step id: a refused step leaves ids with no record.
+func releaseIndex(steps []dbos.StepInfo) int {
+	return slices.IndexFunc(steps, func(step dbos.StepInfo) bool { return step.StepName == treeStepName })
 }
 
 // refusedRun is the number of step ids in a row with no record that a refused step leaves: its own record and its failure record.
@@ -422,7 +438,7 @@ func (c *Client) holdsClosedMark(id string) (bool, error) {
 	return hasClosedMark(row), nil
 }
 
-// replayClosed puts a closed run back to work. The store holds it as failed and DBOS resumes only a canceled run, so it is rewound past its last recorded step: it replays its history as the resume of a canceled run does.
+// replayClosed puts a closed run back to work. The store holds it as failed and DBOS resumes only a canceled run, so it is rewound to its release, or past its last recorded step when it began none: it replays its work as the resume of a canceled run does, and releases the claim of the resume.
 // The run goes to queue. When queue is empty, it goes where that resume sends it: the queue of its row, or the internal queue of DBOS. The rewind names no queue of the kind of the run.
 func (c *Client) replayClosed(id, queue string) error {
 	steps, err := dbos.GetWorkflowSteps(c.flow, id)
@@ -435,7 +451,7 @@ func (c *Client) replayClosed(id, queue string) error {
 		next = max(next, step.StepID+1)
 	}
 
-	opts := []dbos.RewindWorkflowOption{dbos.WithRewindStartStep(uint(next)), dbos.WithRewindKeepMessages()}
+	opts := []dbos.RewindWorkflowOption{dbos.WithRewindStartStep(uint(releaseStart(steps, next))), dbos.WithRewindKeepMessages()}
 	if queue != "" {
 		opts = append(opts, dbos.WithRewindQueue(queue))
 	}

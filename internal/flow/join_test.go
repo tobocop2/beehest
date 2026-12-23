@@ -318,7 +318,7 @@ func TestJoinRun_AnEngineThatStopsLeavesTheRunQueuedAndTheJoinReturnsEngineGone(
 
 	_, err := client.JoinRun(t.Context(), testItem, testProject, writeFlow(t, bodyFlow(joinFlow)), modeOff())
 
-	require.ErrorIs(t, err, ErrEngineGone)
+	require.ErrorIs(t, err, EngineGoneError{Run: testRun})
 
 	rows := rowsOf(t, client, testItem)
 	require.Len(t, rows, 1)

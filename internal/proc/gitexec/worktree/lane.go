@@ -10,6 +10,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc"
 )
 
 // ErrSharedLayout is the error of a worktree that git lists under the clone of the project, with no lane of its own.
@@ -136,7 +137,7 @@ func (c Clones) refresh(ctx context.Context, project config.Project, clone, item
 // holds checks that the clone has the commit that the worktree of a round item was first made at. A clone that was made again, or a commit that git pruned
 // after a push rewrote the base, gives an error that says so and how to go on.
 func (c Clones) holds(ctx context.Context, project config.Project, clone, item, start string) error {
-	if err := c.Run(ctx, clone, "cat-file", "-e", start+"^{commit}"); err != nil {
+	if err := c.Run(proc.WithReadOnly(ctx), clone, "cat-file", "-e", start+"^{commit}"); err != nil {
 		return fmt.Errorf("the clone of project %s does not hold the commit %s that the worktree of item %s was made at, so the worktree cannot be made again. "+
 			"End the failed run first: beehest cancel %s. Start the item again: beehest run %s: %w", project.Name, start, item, item, item, err)
 	}

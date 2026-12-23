@@ -589,7 +589,7 @@ func (e *Engine) readPlan(ctx context.Context, in ExclusiveInput) (queuePlan, er
 // refuseUncommitted refuses the gate of an item folder that has changes that are not committed.
 // It leaves every other problem of the folder to the gate, which reads the folder again and reports it. A gate with an At judges a fresh checkout, which has no changes.
 func (e *Engine) refuseUncommitted(ctx context.Context, in ExclusiveInput) error {
-	if in.Request.At != "" || !e.hasRepository(in.Project) || e.remakeTree(ctx, in.Request) != nil {
+	if in.Request.At != "" || !e.hasRepository(in.Project) || e.ensureGateTree(ctx, in.Request) != nil {
 		return nil
 	}
 

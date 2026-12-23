@@ -11,7 +11,8 @@ An `agent` step starts one AI coding CLI through an adapter, feeds it the prompt
 - `agent` holds the runner and the `Adapter` contract.
 - An adapter supplies the profile of one CLI (binary, fixed arguments, login variables) and reads its output stream.
 - The profile also says how the CLI takes a message while it runs, if it can. Only Claude Code does (see [Talk to a running agent](durable-loop.md#talk-to-a-running-agent)).
-- `agent/claude`, `agent/codex`, `agent/gemini` and `agent/opencode` are the adapters. Each other agent is its own package. OpenCode and Gemini have no sandbox form for the plan, so the runner starts the whole process under the enforcer of the project.- `cmd/beehest` holds the table that maps an agent name to the constructor of its adapter. It puts the adapter in the `Spec` of each run. A run with no adapter does not start.
+- `agent/claude`, `agent/codex`, `agent/gemini` and `agent/opencode` are the adapters. Each other agent is its own package. OpenCode and Gemini have no sandbox form for the plan, so the runner starts the whole process under the enforcer of the project.
+- `cmd/beehest` holds the table that maps an agent name to the constructor of its adapter. It puts the adapter in the `Spec` of each run. A run with no adapter does not start.
 - `agent/agenttest` is the conformance suite. It starts a fake CLI and checks the profile, the arguments and the call reader of an adapter. For an adapter with a server of its own, it also checks each call of the server. Every new adapter calls it from its tests.
 
 ### Time limits of a step
@@ -78,7 +79,7 @@ A step author must know these limits:
 - **The turn cap is one call late.** OpenCode shows a tool call on its output when the call ends, so the runner counts a shell call after it ran.
 - **The cost cap is checked on finished steps.** A run can pass the cap by the cost of one step.
 - **A run with no timeout ends after one hour.** A model over its usage quota prints nothing and retries. The note of the timed-out run names that cause.
-- **The pool never picks OpenCode.** OpenCode has no usage report, so the pool reads an unknown usage for it and skips it, and the doctor makes no login check for it. A step runs on OpenCode only when it names the runner with `runner = "<name>"`.
+- **No usage report.** OpenCode reports no usage, so no usage cap applies to its runners, and the doctor makes no login check for them.
 - **The record names the runner and the model.** The render record of an agent step holds `label` (the free label of the call, left out when empty), `login` (the named runner, or the login that the pool picked) and `model` (the model that the step sets). The engine writes it before the agent starts, so `beehest status <run id>` and `beehest status <run id> --json` show all three on the step line while the step runs and after it fails, and `beehest status --item <item>` lists a running or failed lane with them. The dry run prints them in the render record. The engine reads both fields for display only, so a record without them replays as before.
 
 ### The Codex adapter and its limits
@@ -95,7 +96,7 @@ A step author must know these limits:
 - **Tokens, no dollars.** Codex reports the tokens of the whole thread, not of one run. A step that starts a new thread counts only that thread. A step that resumes a thread counts the tokens of that run only. When the run starts, beehest reads the last `token_count` total of the rollout file of the thread, and the run counts its total less that one. This holds for a step with the `resume` keyword and for a step that resumes after a lost run, also after an engine restart. A rollout file that is missing, or that holds no total, gives a start of 0, so the run counts what Codex reports. A provider limit never stops a Codex run, because the adapter reports none. A cost cap refuses the run.
 - **No skill proof.** The profile has no skill line, so a step with the `skill` keyword does not start on Codex.
 - **A lost run resumes when the session file exists.** The transcript path of a session is its rollout file, which Codex writes in a folder by date under `sessions` in the login folder. Beehest finds the file by the session id. If no file has that id (a cleaned login folder, another login), the run starts again with the note. A step with the `resume` keyword still resumes the session that the keyword names.
-- **The pool never picks Codex.** The adapter reads no usage window. A step runs on Codex only when it names the runner with `runner =`. A run with no `timeout` ends after one hour.
+- **A run with no timeout ends after one hour.**
 - **Not proven with a hosted model.** The recorded output comes from the real binary against a scripted endpoint. A run with a hosted model is owed until a login exists.
 
 ### The Gemini adapter and its limits
@@ -111,7 +112,7 @@ A step author must know these limits:
 - **Tokens, no dollars.** Gemini reports the tokens of the process on its result line and no cost, so a cost cap refuses the run. A step that resumes a session counts the tokens of that run only.
 - **The final text is the last whole message.** Gemini sends a message in chunks. The adapter joins the chunks, and a tool call starts a new message.
 - **No skill proof.** The profile has no skill line, so a step with the `skill` keyword does not start on Gemini.
-- **A lost run starts again.** The adapter returns a transcript path that no file holds, so a step after a lost run starts again with the note.- **The pool never picks Gemini.** The adapter reads no usage window. A step runs on Gemini only when it names the runner with `runner =`.
+- **A lost run starts again.** The adapter returns a transcript path that no file holds, so a step after a lost run starts again with the note.
 - **Not proven with a hosted model, and not recorded on a real install.** The sandbox tests run a stand-in program under the enforcer, not the Gemini binary. The tests use streams that follow the output types of Gemini 0.72.0. A recording of a real run, and a run with a hosted model, are owed.
 
 ### The process of the CLI

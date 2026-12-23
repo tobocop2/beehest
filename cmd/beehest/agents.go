@@ -90,6 +90,8 @@ type agents struct {
 	goos  string
 	// before finds what the run needs before a step: the programs of the gate and a git that starts in the sandbox.
 	before *readinessChecks
+	// developer is the developer folder of Apple that the engine found at start, which a step that beehest confines reads, or "" for none.
+	developer string
 }
 
 // moduleFill names the Go module cache of a project in a worktree, or "" for a worktree that needs none, and fills it.

@@ -142,8 +142,8 @@ func TestPrompts_ThePlanAndTheQueueAuditRunInASandboxWithNoNetwork(t *testing.T)
 func TestPrompts_NoSandboxOfTheExamplesReachesAHostBecauseTheEngineDoesEveryForgeCall(t *testing.T) {
 	t.Parallel()
 
-	// The least count of sandbox calls in each file, so a walk that finds none fails.
-	files := map[string]int{"workflow.star": 6, "../queue/workflow.star": 1, "../local/workflow.star": 5}
+	// The least count of sandbox calls in each file, so a walk that finds none fails. The local example has none: its project file turns the sandbox on.
+	files := map[string]int{"workflow.star": 6, "../queue/workflow.star": 1, "../local/workflow.star": 0}
 
 	for path, least := range files {
 		t.Run(path, func(t *testing.T) {

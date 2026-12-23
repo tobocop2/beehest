@@ -245,8 +245,12 @@ func roundRunOf(client storeView, base string) (run, error) {
 	return last, nil
 }
 
-// startPlan is the plan of a start of the item. For a round item it also reads the run of the round as round close and round restart do, so a start joins the open pass of this build.
+// startPlan is the plan of a start of the item. A start that continues a run joins that run and reads no other. For a round item it also reads the run of the round as round close and round restart do, so a start joins the open pass of this build.
 func (c *Client) startPlan(last run, found bool, in ItemInput, resumed bool) (attemptPlan, error) {
+	if in.Continues != "" {
+		return c.continuedPlan(in)
+	}
+
 	plan, err := planOf(last, found, in, c.version, resumed)
 	if err != nil {
 		return plan, err
