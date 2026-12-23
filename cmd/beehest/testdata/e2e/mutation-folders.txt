@@ -110,6 +110,13 @@ env MUTATION_TIMEOUT=1
 stdout '^mutation-pr: no verdict: the run exceeded MUTATION_TIMEOUT=1s before the start on internal/store$'
 ! stdout '^mutation-pr: applied='
 grep -count=1 '^START;' starts-late
+
+# A mutant that lived in the first folder is a finding, also when the time ends before the second folder.
+env GREMLINS_CASE=latelived
+! exec sh repo/scripts/mutation-pr.sh main
+stdout -count=1 '^finding: '
+stdout '^finding: internal/config/host\.go:3: a mutant lived: CONDITIONALS_NEGATION$'
+stdout '(?s)^mutation-pr: lived internal/config/host\.go:3 CONDITIONALS_NEGATION$.*^mutation-pr: no verdict: the run exceeded MUTATION_TIMEOUT=1s before the start on internal/store$'
 env GREMLINS_SLEEP=
 env MUTATION_TIMEOUT=
 
@@ -184,5 +191,7 @@ exec "$@"
 {"files":[{"file_name":"d.go","mutations":[{"line":3,"column":5,"type":"CONDITIONALS_NEGATION","status":"KILLED"}]}]}
 -- r-half-internal_config.json --
 {"files":[{"file_name":"host.go","mutations":[{"line":3,"column":5,"type":"CONDITIONALS_NEGATION","status":"KILLED"}]},{"file_name":"sub/b.go","mutations":[]}]}
+-- r-latelived-internal_config.json --
+{"files":[{"file_name":"host.go","mutations":[{"line":3,"column":5,"type":"CONDITIONALS_NEGATION","status":"LIVED"}]},{"file_name":"sub/b.go","mutations":[{"line":3,"column":5,"type":"CONDITIONALS_NEGATION","status":"KILLED"}]}]}
 -- r-bad-internal_config.json --
 not json

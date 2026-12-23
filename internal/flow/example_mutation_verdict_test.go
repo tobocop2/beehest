@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -57,7 +56,7 @@ func TestMutationVerdict_ARunThatPassedItsTimeLimitRunsAgainAndStartsNoFixAgent(
 	replyInOrder(rig, noVerdict(), CommandOutput{Stdout: wholeCleanLog})
 
 	engine := rig.h.engine(t)
-	result, err := runPipeline(engine, file)
+	result, err := runPipelineWithin(t, engine, file, stopLoopBound)
 
 	require.NoError(t, err)
 	assert.True(t, childOf(t, result).Approved, "the second run is green, so the review approves the head")
@@ -99,6 +98,27 @@ func TestMutationVerdict_AfterTheRerunsAPersonIsAskedAndEachAnswerRunsTheCommand
 	assert.Contains(t, asked[1], "in 3 runs")
 	assert.Len(t, mutationRuns(rig), 4)
 	assert.Empty(t, fixPrompts(rig))
+}
+
+func TestMutationVerdict_OnlyThePeopleOfTheRoundMayAnswerTheQuestion(t *testing.T) {
+	t.Parallel()
+
+	rig, file := exampleRig(t, func(int) string { return "approve" })
+	setVoidLimits(rig, "0", "1")
+	rig.setRound("hold_people", []any{"ann"})
+	replyInOrder(rig, noVerdict(), CommandOutput{Stdout: wholeCleanLog})
+
+	engine := rig.h.engine(t)
+	client := rig.h.client(t, testVersion)
+	done := pipelineInBackground(engine, file)
+
+	waitOn(t, conditionOf(runOfEngine(t, engine), func() bool { return askedOf(t, client) != nil }))
+	require.Error(t, client.Reply(testItem, Reply{Text: "run it again"}), "an answer with no name does not count")
+	assert.Len(t, mutationRuns(rig), 1)
+
+	rig.h.forge.say(12, "ann", "run it again")
+	require.NoError(t, receive(t, done).err)
+	assert.Len(t, mutationRuns(rig), 2)
 }
 
 func TestMutationVerdict_ARunThatNeverReachesAVerdictStopsTheItemAtTheLimit(t *testing.T) {
@@ -150,11 +170,8 @@ func TestMutationVerdict_ARunThatHasAVerdictIsJudgedAndDoesNotRunAgain(t *testin
 	}
 }
 
-// oldRemediations are the workflow files of the example that open runs can hold: the one of the release v0.1.0-alpha.11 and the last one before a run with no verdict had its own path.
-var oldRemediations = map[string]string{
-	"v0.1.0-alpha.11":            "remediation_alpha11.star",
-	"before the no verdict path": "remediation_before_no_verdict.star",
-}
+// alpha11Remediation is the workflow file of the release v0.1.0-alpha.11. Its mutation step is the last one before a run with no verdict had its own path, so it stands for each older open run.
+const alpha11Remediation = "testdata/remediation_alpha11.star"
 
 // replayOnTheNewExample starts the run on the old workflow file, stops the engine while the agent start number hang holds, installs the example as it is now over the open run,
 // and lets another engine finish the run. It returns the names of the recorded steps.
@@ -216,19 +233,17 @@ func TestMutationVerdict_AnOpenRunOfAnOldWorkflowGoesOnOnTheNewOne(t *testing.T)
 		"before its mutation run":                {logs: []CommandOutput{noVerdict(), {Stdout: wholeCleanLog}}, hang: 4, fixes: 0, runs: 2, markers: []string{"DBOS.patch-mutation-no-verdict-1"}},
 		"in the review after a green run":        {logs: []CommandOutput{{Stdout: wholeCleanLog}}, hang: 5, fixes: 0, runs: 1},
 	} {
-		for version, old := range oldRemediations {
-			t.Run(name+", "+version, func(t *testing.T) {
-				t.Parallel()
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-				rig, file := exampleRig(t, func(int) string { return "approve" })
-				replyInOrder(rig, tc.logs...)
+			rig, file := exampleRig(t, func(int) string { return "approve" })
+			replyInOrder(rig, tc.logs...)
 
-				names := replayOnTheNewExample(t, rig, file, filepath.Join("testdata", old), tc.hang)
+			names := replayOnTheNewExample(t, rig, file, alpha11Remediation, tc.hang)
 
-				assert.Equal(t, tc.markers, stepsWithPrefix(names, "DBOS.patch-mutation-no-verdict-"))
-				assert.Len(t, mutationRuns(rig), tc.runs)
-				assert.Len(t, slices.DeleteFunc(stepsWithPrefix(names, "agent:fix"), func(name string) bool { return !strings.HasSuffix(name, "/clear1") }), tc.fixes, "%v", names)
-			})
-		}
+			assert.Equal(t, tc.markers, stepsWithPrefix(names, "DBOS.patch-mutation-no-verdict-"))
+			assert.Len(t, mutationRuns(rig), tc.runs)
+			assert.Len(t, slices.DeleteFunc(stepsWithPrefix(names, "agent:fix"), func(name string) bool { return !strings.HasSuffix(name, "/clear1") }), tc.fixes, "%v", names)
+		})
 	}
 }

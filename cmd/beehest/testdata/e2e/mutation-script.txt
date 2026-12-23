@@ -103,6 +103,11 @@ env GREMLINS_STATUS=124
 stdout '^mutation-pr: no verdict: the run exceeded MUTATION_TIMEOUT=1200s in the coverage run of \., before the first mutant$'
 ! stdout '^finding: '
 
+# Status 137 is a gremlins that did not stop at the limit and got a kill signal: the same result.
+env GREMLINS_STATUS=137
+! exec sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: no verdict: the run exceeded MUTATION_TIMEOUT=1200s in the coverage run of \., before the first mutant$'
+
 # The line of gremlins that ends its coverage run says that the mutants used the time.
 env GREMLINS_SAYS='Gathering coverage... done in 40s'
 ! exec sh repo/scripts/mutation-pr.sh main
