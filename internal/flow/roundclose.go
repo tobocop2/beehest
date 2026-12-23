@@ -271,11 +271,20 @@ func (c *Client) passPlan(item string, plan attemptPlan) (attemptPlan, error) {
 		return plan, err
 	}
 
-	if open.Status.ApplicationVersion != c.version {
-		return attemptPlan{}, namedVersions(fmt.Errorf("%w: pass %s of %s is open under the build that started it. Run beehest round restart %s, then start again", errStranded, open.Status.ID, item, model.KeyArgs(key)), open, c.version)
+	if err := c.passServes(open, item, key); err != nil {
+		return attemptPlan{}, err
 	}
 
 	return attemptPlan{Join: open.Status.ID}, nil
+}
+
+// passServes refuses an open pass that another build started: no engine of this build can finish it, so the start names round restart.
+func (c *Client) passServes(open run, item, key string) error {
+	if open.Status.ApplicationVersion == c.version {
+		return nil
+	}
+
+	return namedVersions(fmt.Errorf("%w: pass %s of %s is open under the build that started it. Run beehest round restart %s, then start again", errStranded, open.Status.ID, item, model.KeyArgs(key)), open, c.version)
 }
 
 // openPass returns the run of the round of the base when it is a pass that has not ended.

@@ -861,13 +861,18 @@ type OpenRun struct {
 }
 
 // OpenRun returns the open run of the item. It reads the store and launches nothing.
+// For a round item the open run is the run of the round, which is an open pass while one is open: the attempt of the item itself ended when it handed off to that pass.
 func (c *Client) OpenRun(item string) (OpenRun, error) {
 	if err := checkItemID(item); err != nil {
 		return OpenRun{}, err
 	}
 
-	last, found, err := latestRun(c.store(), item)
-	if err != nil || !found || last.terminal() {
+	last, err := c.newest(item)
+	if errors.Is(err, errNoRun) || err == nil && last.terminal() {
+		return OpenRun{}, nil
+	}
+
+	if err != nil {
 		return OpenRun{}, err
 	}
 

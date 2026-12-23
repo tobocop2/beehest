@@ -9,6 +9,7 @@ import (
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
+	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/workflow"
 )
 
@@ -79,6 +80,14 @@ func (c *Client) continuedPlan(in ItemInput) (attemptPlan, error) {
 	awaited, err := c.runWithID(in.Continues)
 	if err != nil {
 		return attemptPlan{}, err
+	}
+
+	if _, _, isPass := passOfRun(awaited.Status.ID); isPass && !awaited.terminal() {
+		if key, isRound := model.RoundKey(in.Item); isRound {
+			if err := c.passServes(awaited, in.Item, key); err != nil {
+				return attemptPlan{}, err
+			}
+		}
 	}
 
 	plan, err := joinPlan(awaited, in, c.version)
