@@ -159,8 +159,8 @@ func TestRunContinues_AStartThatReadTheOpenPassGivesItsEndWhenTheRoundEndsFirst(
 	before := len(rowsOf(t, client, testRound))
 	_, err = client.JoinRun(t.Context(), testRound, testProject, flowFileOf(h), modeOff(), RunContinues(open.Run))
 
-	require.Error(t, err, "the pass was cancelled, and the start gives that end")
-	assert.Equal(t, before, len(rowsOf(t, client, testRound)), "the start planned no new attempt")
+	require.Error(t, err, "the pass was canceled, and the start gives that end")
+	assert.Len(t, rowsOf(t, client, testRound), before, "the start planned no new attempt")
 }
 
 func TestRunContinues_AnOpenPassOfAnotherBuildAndAnotherProjectGetsTheRoundRestartTextNotTheProjectConflict(t *testing.T) {

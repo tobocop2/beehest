@@ -1,7 +1,6 @@
 package cli_test
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -38,7 +37,7 @@ func TestRun_AReplaceOfARoundItemWithAnOpenPassSaysThatItContinuesThePass(t *tes
 	code, stdout, stderr := rig.execute(t.Context(), "run", passItem, "--on-open", "replace")
 
 	require.Equal(t, 0, code, stderr)
-	assert.True(t, strings.Contains(stdout, "continues its open run"), stdout)
+	assert.Contains(t, stdout, "continues its open run")
 	assert.NotContains(t, stdout, "replaces its open run", "a replace does not end a pass, so the start joins it")
 }
 
