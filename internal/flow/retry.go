@@ -49,9 +49,9 @@ func (t tries) again(ctx context.Context, n int, err error, retryable func(error
 }
 
 // returned reports whether the error of try n becomes the result of the call: failure is "return", the run is not canceled,
-// and no other try comes (the last try, or an error that is not retried).
+// and no other try comes (the last try, or an error that is not retried). The refusal of a program that gets no code always ends the dry run.
 func (t tries) returned(ctx context.Context, n int, err error, retryable func(error) bool) bool {
-	return t.failure == workflow.FailureReturn && !canceled(ctx, err) && (t.last(n) || !retryable(err))
+	return t.failure == workflow.FailureReturn && !canceled(ctx, err) && !errors.Is(err, errNoCode) && (t.last(n) || !retryable(err))
 }
 
 // canceled reports whether the context of the try ended or the error is a cancel.

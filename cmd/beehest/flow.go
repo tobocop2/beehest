@@ -223,11 +223,15 @@ func newEngineOn(ctx context.Context, cfg config.Config, opts flow.Options, read
 	return table.bindRunLog(flow.NewEngine(ctx, withModules(opts), depsOn(cfg, opts, loginsReading(cfg, read), table)))
 }
 
-// commandsOf returns the sandbox of the gates and the programs of the command steps over the worktrees.
-func commandsOf(cfg config.Config, trees worktrees, folders *fstree.Folders, table adapters) (gaterun.Sandbox, program.Programs) {
-	box := newGateSandbox(cfg.Projects, worktree.CloneLock{Repos: trees.repos}, folders)
+// commandsOf returns the sandbox of the gates and the programs of the command steps over the worktrees. scoped says whether the steps of the engine run in a systemd user scope.
+// The agent steps get the same function, so one test scope decides for both kinds of step and one warning names them.
+func commandsOf(cfg config.Config, trees worktrees, folders *fstree.Folders, table adapters) (box gaterun.Sandbox, programs program.Programs, scoped func() bool) {
+	box = newGateSandbox(cfg.Projects, worktree.CloneLock{Repos: trees.repos}, folders)
+	scoped = proc.ScopesStart(cfg.Agents.ReapLeftovers, proc.ProbeScope, table.runLog.logger)
+	wiring := wiringOf(cfg, trees, box, table)
+	wiring.Scoped = scoped
 
-	return box, program.New(cfg, wiringOf(cfg, trees, box, table))
+	return box, program.New(cfg, wiring), scoped
 }
 
 // trackerReaderOf builds the reader of the item reads. Its refusals offer the trackers of the table that can read and the trackers that have a parent link.
@@ -242,23 +246,30 @@ func depsOn(cfg config.Config, opts flow.Options, picks logins, table adapters) 
 	trees := newWorktrees(cfg.Projects, opts, table.forge, table.writers)
 	life := newLife(cfg, table, trees)
 	folders := &fstree.Folders{}
-	box, commands := commandsOf(cfg, trees, folders, table)
+	box, commands, scoped := commandsOf(cfg, trees, folders, table)
 	gates := projectGate{projects: cfg.Projects, programs: commands, sandbox: box, forge: table.forge, tip: clonesOf(trees).BaseTip, fetch: clonesOf(trees).FetchCommit}.withTools(config.ProcessEnv()["PATH"])
 
 	return flow.Deps{
-		Agents: newAgents(cfg, opts, runtime.GOOS, trees, table, folders), Gate: gateWithState{gates}, GateAt: func(commit string) flow.Gate { return gateWithState{gates.atCommit(commit)} }, Logins: picks, Lifecycle: life, Forge: life, Merge: life, Preflight: life, Trees: treesOf(trees), KeptTrees: treesOf(trees), Beats: life, Others: life,
+		Agents: checkedAgents(newAgents(cfg, opts, runtime.GOOS, trees, table, folders), table, box), Gate: gateWithState{gates}, GateAt: func(commit string) flow.Gate { return gateWithState{gates.atCommit(commit)} }, Logins: picks, Lifecycle: life, Forge: life, Merge: life, Preflight: life, Trees: treesOf(trees), KeptTrees: treesOf(trees), Beats: life, Others: life,
 		Commands: engineCommands{run: commands}, Items: trackerItems{projects: cfg.Projects, tracker: table.tracker}, Rounds: roundWrites{pulls: life.pulls},
 		Writer: trackerWriter{projects: cfg.Projects, tracker: table.tracker}, Reader: trackerReaderOf(cfg, table), ReaderTrackers: table.registry().TrackersWithReaders(),
 		Batch: batchHost{pulls: life.pulls, programs: commands, base: clonesOf(trees)}, Hosts: hostStop{programs: commands, credentials: program.NoneHostsOf(cfg, table.checkHosts)},
 		Queue: queueReads{items: trackerItems{projects: cfg.Projects, tracker: table.tracker}, pulls: life.pulls},
 		Poll:  pollReads{projects: cfg.Projects, pulls: life.pulls},
-		Kept:  table.hostErrors(),
+		Kept:  table.hostErrors(), Scoped: scoped,
 
 		RefuseGate: gateRefusal(cfg.Projects, enforcers.Refusal),
 		GateStatus: gateStatusReads{pulls: life.pulls},
 		Repository: repositoryOf(cfg.Projects),
 		Facts:      factsOf(cfg, table), Slots: slotsOf(cfg.Projects), SkillLine: skillLineOf(cfg.Runners, table),
 	}
+}
+
+// checkedAgents returns steps with the checks that each agent step passes before its CLI starts.
+func checkedAgents(steps agents, table adapters, box gaterun.Sandbox) agents {
+	steps.before = newReadiness(table, box)
+
+	return steps
 }
 
 // skillLineOf returns the line that makes the agent CLI of a runner load a skill before its first turn. It is empty for a runner that the config lacks,

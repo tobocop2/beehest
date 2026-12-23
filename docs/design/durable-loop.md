@@ -232,6 +232,16 @@ Every agent call returns `committed`. It is true when the commit of the item fol
 - The push of the sync branch in the example workflow reads it: a resolve that made no commit ends on the head it started on, which is not a commit of the sync branch, so the workflow pushes nothing.
 - A record made before the render step kept the commit gives false.
 
+### The `uncommitted` output
+
+Every agent call returns `uncommitted`: the paths in the item folder with changes that no commit holds when the step ends. Each path is one line in quotes, with escapes, so a file name cannot add a line to a prompt. The step `<name>/commit` records it after the commit of the engine.
+
+- It lists the changes that make the gate refuse the folder, whichever step made them. An ignored file is in neither.
+- The output holds at most 20 paths. Then one line gives the number left out. A path longer than 200 bytes is cut and has the mark `(cut)`.
+- It is empty for a clean folder, for a step with `edits = False` and for a project with no repository.
+- The engine deletes no file and commits none. A path in the list does not fail the step: the workflow decides.
+- A record made before the field existed gives an empty text, and a replay reads the recorded list.
+
 ### Cost budgets
 
 #### The cost of an agent call
@@ -348,15 +358,21 @@ The inner level runs in this order:
 2. The fresh agent `scoped-review-<n>` reads the head with the scope "the diff of the last fix". It writes only a verdict. When no findings were due, no fix ran: that first review of candidate 1 is `scoped-review-implement`, with the scope "the diff of the implementer".
 3. An approve with no violations ends the inner level. A `changes` gives the findings of the next scoped fix. After the third scoped review, the head is the candidate, whatever the verdict. The findings of that review go with any findings of the full checks to the next fix, and its violations keep the full review from a clean approve.
 
+A fix that leaves changes with no commit (`uncommitted`) gets no scoped review. The next scoped fix gets the paths, and that turn counts in `MAX_INNER`. The next scoped review reads the diff since the last review, also when that review belongs to the candidate before it. The same rule sends an implementer back that left changes. If the last scoped fix of a candidate leaves changes, the candidate gets no gate and no other check, and its paths go to the next candidate. When the rounds end, the result field `uncommitted` lists the paths that are still there, and the question of the example to the owner names them.
+
 Each candidate then gets the full checks once, in this order. The first entry with findings sends the candidate back to the inner level, and the entries after it do not run.
 
 1. The gate `candidate-gate` on the base. A void result reruns as `candidate-gate-void-<n>`. A void result with a host cause reruns as `candidate-gate-host-<k>`; see "The host loss limit".
 2. The checks before review `candidate-before-review`, which compare the head with `origin/<base>`. Their `command` steps are `candidate-before-review-ancestor`, `-paths` and `-keywords`. A closing keyword in a commit message is a refusal that no new commit repairs, because a fix adds commits and never rewrites history. The loop then stops the item at once with a stop text that names the commit, the issue and the repair (rebuild the branch without the keyword), lists every other finding of the same check so that one rebuild repairs all, and spends no fix round.
-3. The function `lane_check` of the caller, called with the lane that made the head. The example checks the report of the lane (`candidate-lane-report`).
+3. The function `lane_check` of the caller, called with the lane that made the head. The example checks the report of the lane (`candidate-lane-report`). With `lane_check_first`, as in the example, this check runs before the gate, as the first of the full checks.
 4. Each function in the list `checks` of the caller. The example passes its mutation run.
 5. The fresh agent `candidate-review` reads the whole pull request at the head that the gate passed (`pin` is that head).
 
 The loop ends when the full review approves and no lane run left a violation. If `rounds` candidates did not end it, the loop is exhausted.
+
+With `lane_check_first`, a candidate whose head passed the last gate of the loop keeps that result and starts no gate, if the item folder is clean. This happens when a fix makes no commit, for example a fix that only writes its report again, or one that only removes the files that the fix before it left. The step `candidate-folder` reads the folder and uses no global ignore file, as the gate does. If the folder has a change with no commit or an untracked file, or if git cannot read it, the gate runs and refuses the folder as before. A gate that failed runs again. The other checks run again too. The engine does not reuse a candidate gate by itself (see [gate.md](gate.md)).
+
+A kept result is for the base that its gate read. The loop does not compare the base again, so a base that moved after that gate is judged at the landing only.
 
 - A gate that ran and failed gives its report as the findings for the next scoped fix.
 - A gate that could not run stops the item with an error.
@@ -481,7 +497,7 @@ The argument `review_outputs` of `review_fix` (default: an empty list) names mor
 
 The argument `fix_outputs` of `review_fix` (default: an empty list) names more outputs for each fix agent to write. The caller declares the outputs of the implement agent on its own `agent` call. The fix prompt must ask for each one, and a fix that leaves one out fails like a review that leaves out the verdict.
 
-The argument `lane_check` (default: none) is a function of one argument, the lane that made the candidate head: the result of the implement agent, or of the last fix agent. It runs for each candidate after the checks before review and before the list `checks`. It returns an empty text for a clean lane, or the findings as text, which send the candidate back to a fix. The example reads the output `report` of the lane and checks it with `remedy report --before-review`, which also needs a `## Before review` section.
+The argument `lane_check` (default: none) is a function of one argument, the lane that made the candidate head: the result of the implement agent, or of the last fix agent. It runs for each candidate after the checks before review and before the list `checks`. With `lane_check_first = True` (default: `False`) it runs before the gate, so a finding costs no gate. A workflow that turns it on while runs are open passes `lane_check_first = patched("<name>")`: a run that is past the call keeps the check after the gate and a gate for each candidate, and replays. The example does this. It returns an empty text for a clean lane, or the findings as text, which send the candidate back to a fix. The example reads the output `report` of the lane and checks it with `remedy report --before-review`, which also needs a `## Before review` section.
 
 The argument `lane_asks` (default: none) is a function of one argument, each fix agent right after it ran. It returns the note for the owner that the fix wrote, or an empty text. A note ends the loop with the result field `asked` set, before the ledger and the push of that fix, and no more agent starts, unless `lane_answers` is set. The loop does not push that fix and does not read its violations, and `head` of the result is the head of that fix. The caller holds the item with the note (the library function `hold_item`). The example reads the output `hold` of the fix.
 
@@ -658,7 +674,7 @@ Each claim a run holds has one context, and every agent of that run starts under
 
 No check sits between the claim and the start, so no loss can fall between them. The context belongs to one run, so the loss of a run never touches the agent of another run of the same item.
 
-With `agents.reap_leftovers` true, the agent also runs in its own systemd user scope on Linux, and the scope dies with the end of the run, so a process that left the process group with `setsid` dies too. With the setting false, only the process group dies.
+With `agents.reap_leftovers` true, the agent also runs in its own systemd user scope on Linux, and the scope dies with the end of the run, so a process that left the process group with `setsid` dies too. With the setting false, and on a host where no scope starts, only the process group dies.
 
 #### The check in the phase
 
@@ -676,7 +692,7 @@ A write that the engine makes for an item happens only while the run that ordere
 
 #### The file `agents.pgid`
 
-Each process group of an agent run is a row in the file `agents.pgid` in the state folder (mode 0600). The agent leads one group, and each server that the run starts for its CLI leads one of its own. The runner reports each of them as soon as it runs, before a server listens. A row holds the group ID, the start time of its leader and the name of the systemd user scope that holds the leader. The name is empty when the leader runs in no scope.
+Each process group of an agent run is a row in the file `agents.pgid` in the state folder (mode 0600). The agent leads one group, and each server that the run starts for its CLI leads one of its own. The runner reports each of them as soon as it runs, before a server listens. A row holds the group ID, the start time of its leader and the name of the systemd user scope that holds the leader. The name is empty when the leader runs in no scope. The engine tests whether a scope starts before it names one, so a row names no scope on a Linux host where none starts.
 
 The process group of a command and of a gate that run on this machine has a row too. The row names the scope of a command or a program gate that runs in one. The name is empty for a project gate, for a program in the sandbox and on macOS. The row leaves the file when the program ends.
 
@@ -686,7 +702,7 @@ At shutdown, `beehest run` stops the scope of each recorded row, then kills its 
 
 #### After a crash
 
-DBOS does not kill child processes, so a crash leaves them. At the next start, `beehest run` stops the scope of each recorded row, then kills each recorded group whose start time still matches the live process. A scope has a name that no other process has, so the stop needs no start time. A scope that is not loaded is no failure. A scope that cannot stop is logged, and the start goes on. A reused process ID has a different start time, and the check leaves it alone. A group whose leader is gone stays too, because its ID alone does not prove it, and its row leaves the file. So on macOS, and on Linux with `agents.reap_leftovers` false, a tool keeps running, with its port, when its CLI or its server ended between the crash and the next start. The log names each group that stays and still has a process, so you can look at it and stop it. A row with no scope name gets the group kill only. The row of a process follows its start by some milliseconds, so a crash between the two leaves a process that no row names.
+DBOS does not kill child processes, so a crash leaves them. At the next start, `beehest run` stops the scope of each recorded row, then kills each recorded group whose start time still matches the live process. A scope has a name that no other process has, so the stop needs no start time. A scope that is not loaded is no failure. A scope that cannot stop is logged, and the start goes on. A reused process ID has a different start time, and the check leaves it alone. A group whose leader is gone stays too, because its ID alone does not prove it, and its row leaves the file. So on macOS, and on Linux with `agents.reap_leftovers` false or with no systemd user session, a tool keeps running, with its port, when its CLI or its server ended between the crash and the next start. The log names each group that stays and still has a process, so you can look at it and stop it. A row with no scope name gets the group kill only. The row of a process follows its start by some milliseconds, so a crash between the two leaves a process that no row names.
 
 #### Cancel from another process
 
@@ -863,7 +879,8 @@ A line of the list also shows these facts when the run has them. Each is a tab-s
 | `now <step>` | The step that an open run is in. A run that asks a question shows the question in place of the step and, when the `wait` has a `timeout`, `answer by <time>`. |
 | `waits for a message on topic <topic> until <time>` | The open run is in a `recv` call. The time is the end of the wait, with the time left, as for `answer by`. |
 | `waits for the agent output of run <run> until <time>` | The open run is in a `stream` call that reads that child run. The time is the end of the wait, with the time left. |
-| `gate pass at <head>` or `gate fail at <head>` | The newest gate result and the head it judged. |
+| `gate pass at <head>` or `gate fail at <head>` | The result of the newest gate that gave one, and the head it judged. A gate that ended with an error gives no result, so the result of an earlier gate stays. The step list shows that gate as `failed`. |
+| `gate running` or `gate queued` | The newest gate has no result yet. It runs, or it waits for its turn on a queue. The result of an earlier gate does not show then. |
 | `scope check off: the project has no forge` | The run could not fix a scope because its project has no forge, so no merge of the run checks for a new closing issue. |
 | The latest label, such as `review 3/24` | The `label` of the latest agent call that has one. The review loop of the library labels its reviews with the count against `rounds * (MAX_INNER + 1)` and its fixes with the count against `rounds * MAX_INNER`. |
 
@@ -878,7 +895,7 @@ Every value is read from the step records, the events and the options of the cli
 - `deadline`
 - `receiving`: the topic that an open run waits on in a `recv` call. It is left out for a run that waits in no `recv`.
 - `streaming`: the id of the child run that an open run waits on in a `stream` call. It is left out for a run that waits in no `stream`.
-- `gate` (`passed`, `head`)
+- `gate` (`passed`, `head`), or `gate` (`state`) with `running` or `queued` while the newest gate has no result. `passed` is left out then.
 - `label`: the latest label of the run
 - `cost_usd` on each agent step
 - `host_losses`, the number of `<call>/host-loss` steps in the item runs of the tree of the run, from its root. Only the view of one run reads the tree for it, and it is left out at 0. See "The host loss fields" in [workflow-files.md](workflow-files.md).
@@ -939,7 +956,7 @@ The figures come from the run records that DBOS keeps (the creation time, the co
 
 `beehest status <run id>` lists the steps of one run, one line each, in the order the run recorded them. The command reads the step listing of the workflow library from the state folder, decodes the stored outputs, and copies nothing. A builtin call is one line, however many records it left.
 
-A line shows the step name, the start time, the duration and the outcome: done, failed or running. A step that the run did not finish takes the state of the run, so it can also show cancelled or stopped.
+A line shows the step name, the start time, the duration and the outcome: done, failed or running. A gate that waits for its turn shows queued. A step that the run did not finish takes the state of the run, so it can also show cancelled or stopped.
 
 The line then shows the fields that decide the flow, when the step has them:
 
@@ -952,7 +969,7 @@ The line then shows the fields that decide the flow, when the step has them:
 - `stop`
 - `verdict`
 - `head`
-- for a gate, `gate=pass` or `gate=fail` with the status of each gate step
+- for a gate with a result, `gate=pass` or `gate=fail` with the status of each gate step
 
 Each field is decoded into the type that the engine records for the step: the gate result, the command output, the phase output of an agent and the read of its outputs. The phase output is the output of the child workflow of the phase, found through the child id of the step record. A step whose recorded output does not decode keeps its state and shows `output_unreadable` (`"output_unreadable":true` in JSON).
 

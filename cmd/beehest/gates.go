@@ -129,7 +129,7 @@ func (g projectGate) anchor(ctx context.Context, project model.Project, dir, bra
 }
 
 // Run runs the gate of the project on the worktree of the item. internal/gate refuses a tree with uncommitted changes,
-// has a host gate check out the head that it reports, and refuses a tree that changes during the run.
+// has a host gate check out the head that it reports, and refuses a pass on a tree that changes during the run.
 // A non-empty job is a host job that Submit started: the gate waits for it and submits none.
 func (g projectGate) Run(ctx context.Context, project, item, cluster string, job flow.GateJob) (flow.GateResult, error) {
 	request, discard, err := g.request(ctx, project, item, cluster)

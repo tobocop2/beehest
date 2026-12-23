@@ -48,6 +48,36 @@ func TestCheckWorkflowDryRun_TheRemediationExampleIsARoundThatReadsTheEmptyDryQu
 	assert.NotContains(t, stdout, "env:")
 }
 
+func TestCheckWorkflowDryRun_AHostCommandThatNeedsAScriptOfTheRepositoryIsRefusedOnlyForAProjectWithARemoteBuildHost(t *testing.T) {
+	t.Parallel()
+
+	const remote = `build_host = "box", host = host(provider = "ssh", disk_floor_gb = 50), `
+
+	project := strings.Replace(roundProject, "/srv/repo", "https://example.test/o/r.git", 1)
+
+	for name, test := range map[string]struct {
+		host, at string
+		code     int
+	}{
+		"a remote build host and no commit":     {remote, "", 1},
+		"a remote build host and a gated head":  {remote, ", at = tested.head", 0},
+		"a project that builds on this machine": {"", "", 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			writeConfig(t, dir, "projects/code.star", strings.Replace(project, "sandbox = ", test.host+"sandbox = ", 1))
+			writeConfig(t, dir, "w.star", "def main(item):\n    tested = gate()\n    command(name = \"mutation\", run = [\"sh\", \"scripts/m.sh\"], host = \"build\""+test.at+")\n")
+
+			code, stdout, stderr := runDry(t, map[string]string{}, "--config", dir, "--project", "code", filepath.Join(dir, "w.star"))
+
+			assert.Equal(t, test.code, code, stdout+stderr)
+			assert.Equal(t, test.code == 1, strings.Contains(stdout+stderr, "it needs the file scripts/m.sh"), stdout+stderr)
+		})
+	}
+}
+
 func TestCheckWorkflowDryRun_PassZeroOfTheRemediationExampleEndsWithNextPass(t *testing.T) {
 	t.Parallel()
 

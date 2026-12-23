@@ -479,20 +479,21 @@ func TestReviewFix_AViolationOfTheLastScopedReviewKeepsTheFullReviewFromACleanAp
 	rig.h.agents.result = func(request AgentRequest) agent.Result {
 		result := inner(request)
 
-		if !strings.Contains(request.Prompt, reviewMarker) {
+		// The last scoped review writes a tracked file. The full review leaves the file as it is, so only the violation of the scoped review is open.
+		// The fix after the full review removes the file.
+		switch {
+		case !strings.Contains(request.Prompt, reviewMarker):
+			if reviews > MaxInnerReviews {
+				gitIn(t, rig.dir, "rm", "-qf", "edited.txt")
+			}
+
 			return result
+		case reviews == MaxInnerReviews-1:
+			rig.put(filepath.Join(rig.dir, "edited.txt"), "a shell write of the last scoped review")
+			gitIn(t, rig.dir, "add", "edited.txt")
 		}
 
 		reviews++
-
-		// The last scoped review writes a tracked file. The full review leaves the folder clean again, so only the violation of the scoped review is open.
-		switch reviews {
-		case MaxInnerReviews:
-			rig.put(filepath.Join(rig.dir, "edited.txt"), "a shell write of the last scoped review")
-			gitIn(t, rig.dir, "add", "edited.txt")
-		case MaxInnerReviews + 1:
-			gitIn(t, rig.dir, "rm", "-qf", "edited.txt")
-		}
 
 		return result
 	}
@@ -616,7 +617,9 @@ func capModels(candidates int) []string {
 func TestExample_SixCandidatesAreTheCapAndTheSixthFullReviewIsTheLast(t *testing.T) {
 	t.Parallel()
 
-	rig, file := exampleRig(t, func(int) string { return "changes" })
+	base, file := exampleRig(t, func(int) string { return "changes" })
+	// The implement prompt and the fix prompt hold the marker, so each candidate has a commit of its own.
+	rig := newCommittingRig(t, base, implementMarker)
 	engine := rig.h.engine(t)
 	done := pipelineInBackground(engine, file)
 
@@ -627,7 +630,7 @@ func TestExample_SixCandidatesAreTheCapAndTheSixthFullReviewIsTheLast(t *testing
 
 	// plan, implement, the six candidates, and the settle agent.
 	assert.Equal(t, slices.Concat([]string{"opus", "sonnet"}, capModels(6), []string{"sonnet"}), rig.models())
-	assert.Equal(t, 6, rig.h.gate.calls, "one gate for each candidate")
+	assert.Equal(t, 6, rig.h.gate.calls, "one gate for each candidate, because each one has a new head")
 }
 
 func TestExample_AGateThatCannotRunEndsTheRunBeforeTheFullReviewOrAnyFix(t *testing.T) {

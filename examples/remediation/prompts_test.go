@@ -12,6 +12,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/examples/remediation/tools/gate"
 )
 
 // rule is one rule of the brief text that the engine once built from embedded files. The phrase is a short distinctive piece of the rule, and each prompt in `prompts` must hold it.
@@ -906,5 +908,16 @@ func TestPrompts_EveryPromptThatReadsALogNamesItsSummaryCommand(t *testing.T) {
 		stripped := maps.Clone(texts)
 		stripped[name] = strings.ReplaceAll(texts[name], summaryPhrase, "Read the log")
 		assert.Equal(t, []string{name}, promptsWithNoSummaryRule(stripped, logReaders()), "a %s prompt with no summary rule fails the check", name)
+	}
+}
+
+// The check of the lane report and the prompts share one text: a change of the check or of a prompt alone breaks this test.
+func TestPrompts_EachPromptThatAsksForALaneReportHoldsTheFormatOfTheCheck(t *testing.T) {
+	t.Parallel()
+
+	texts := readPromptTexts(t)
+
+	for _, name := range []string{implement, fix, "sweep", "answer"} {
+		assert.Contains(t, texts[name], "\n"+gate.ReportFormat()+"\n", "prompts/%s.md must hold the text of gate.ReportFormat as it is", name)
 	}
 }

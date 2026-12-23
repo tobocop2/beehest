@@ -58,7 +58,7 @@ type AgentRequest struct {
 	// Replaced receives the pid of each server that Started got and that the run stopped because its port was in use.
 	Replaced func(pid int)
 	// Scope is the name of the systemd user scope for the agent of this request. The caller gives it back through Started, and the engine records it with the process row, so the next start can stop a scope that a crash left.
-	// The engine leaves it empty when agents.reap_leftovers is off. The caller runs the agent in the scope when it is not empty, and gives each server of the CLI a scope of its own.
+	// The engine leaves it empty when agents.reap_leftovers is off and on a host where no scope starts. The caller runs the agent in the scope when it is not empty, and gives each server of the CLI a scope of its own.
 	Scope string
 	// Prepared, when set, is called after every preparation of the step that can change the item folder (the module fill) and just before the agent CLI starts.
 	// A run that does not start never calls it. The engine reads the start of the tracked files there, so a write of the preparation is not a change of the agent.
@@ -72,6 +72,8 @@ type AgentRequest struct {
 	Talk *agent.Talk
 	// Redact is the redactor of the engine. The runner applies it to the output of the agent.
 	Redact func(string) string
+	// Warn shows the user one line about the step that does not stop it. The engine redacts the line, prints it and logs it.
+	Warn func(ctx context.Context, text string)
 	// Paid returns the dollars that the step records of the item run hold for a session, so a run that resumes the session does not count them again. It may be nil.
 	Paid func(session string) float64
 	// Lost is set for a start that follows an earlier run that named a session: a lost start, or a run that a provider limit stopped. It is nil for any other start.
@@ -357,7 +359,8 @@ type CommandRequest struct {
 	Sandbox *model.Sandbox
 	// EmptyFolder is true for a request that runs in a new empty folder, whatever worktree the item has. The folder is removed when the program ends.
 	EmptyFolder bool
-	// At is the head of a fetched pull request that a gate or a command call names. The program or the gate runs in a checkout at that commit. It is empty for the item folder.
+	// At is the commit that a gate or a command call names: the head of a fetched pull request, or for a command also the head of a gate of the run.
+	// The program or the gate runs in a checkout at that commit, and a command on a host runs in a clone there. It is empty for the item folder.
 	At string
 }
 
@@ -461,4 +464,7 @@ type Deps struct {
 	// Kept lists errors, besides the errors of the gate and the host, that a gate or a merge keeps for errors.Is when it fails. A call that runs in
 	// a child run returns its error as text, and the parent finds each listed error again from that text.
 	Kept []error
+	// Scoped says whether an agent runs in a systemd user scope. The engine asks before it names the scope of a request, so neither the request nor the process row names a scope on a host where none starts.
+	// The answer never changes while the engine runs. A nil Scoped means no agent has a scope.
+	Scoped func() bool
 }

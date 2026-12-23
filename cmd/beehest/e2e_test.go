@@ -116,7 +116,7 @@ func e2eFlow(dir, path string) cli.Flow {
 			files := e2eFiles{dir: dir}
 
 			deps := flow.Deps{
-				Agents: e2eAgents{dir: dir, path: path}, Gate: e2eGate{dir: dir}, Logins: e2eLogins{}, Commands: e2eCommands{dir: dir}, Slots: slotsOf(cfg.Projects), Facts: factsOf(cfg, newAdapters(nil, nil, nil)), SkillLine: skillLineOf(cfg.Runners, newAdapters(nil, nil, nil)),
+				Agents: e2eAgents{dir: dir, path: path}, Gate: e2eGate{dir: dir}, GateAt: func(string) flow.Gate { return e2eGate{dir: dir} }, Logins: e2eLogins{}, Commands: e2eCommands{dir: dir}, Slots: slotsOf(cfg.Projects), Facts: factsOf(cfg, newAdapters(nil, nil, nil)), SkillLine: skillLineOf(cfg.Runners, newAdapters(nil, nil, nil)),
 				Lifecycle: files, Forge: e2eForge{files}, Trees: files, Beats: files, Items: files, Preflight: files, Reader: files, Hosts: e2eHosts{files}, Writer: e2eWriter{files},
 			}
 			deps.Clock.CommentsFirst, deps.Clock.CommentsCap = e2eCommentsGap, e2eCommentsGap
@@ -461,7 +461,11 @@ func (c e2eCommands) answered(ctx context.Context, request flow.CommandRequest, 
 	}
 
 	if request.Host != "" {
-		runs := engineCommands{run: program.Programs{Hosts: func(string, string) (host.Host, error) { return hosted, nil }}}
+		// The fake host runs nothing, so a command at a commit needs no clone here.
+		clone := func(_ context.Context, _ host.Host, _, _, at, line string) (string, string, error) {
+			return "/work/" + at, line, nil
+		}
+		runs := engineCommands{run: program.Programs{Hosts: func(string, string) (host.Host, error) { return hosted, nil }, Clone: clone}}
 
 		return runs.Run(ctx, request)
 	}
@@ -842,7 +846,7 @@ func e2eSetup(env *testscript.Env) error {
 	env.Setenv("BEEHEST_CONFIG", filepath.Join(work, "config"))
 	env.Setenv("BEEHEST_STATE_DIR", filepath.Join(work, "state"))
 	env.Setenv(e2eDirVariable, work)
-	// The harness has no systemd user manager on its isolated PATH, and a command step in a scope would not start. A script that tests the scope turns the setting on and uses HOST_XDG_RUNTIME_DIR.
+	// The harness has no systemd user manager on its isolated PATH, so the engine would warn in every script that no scope starts. A script that tests the scope turns the setting on and uses HOST_XDG_RUNTIME_DIR.
 	env.Setenv("BEEHEST_AGENTS_REAP_LEFTOVERS", "false")
 	env.Setenv(e2eHostRuntimeVariable, hostRuntimeDir())
 	env.Setenv(e2eHostSystemdRunDir, systemdRunDir())

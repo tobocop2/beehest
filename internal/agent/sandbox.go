@@ -46,6 +46,12 @@ type SandboxPlan struct {
 	Identity           GitIdentity
 }
 
+// Opened returns the paths that the plan opens to the shell inside the closed home folder: the work folder, the shared git folders and the read paths.
+// Every sandbox of a run starts from this list, the one that the runner makes and the one that a CLI makes itself.
+func (p SandboxPlan) Opened() []string {
+	return slices.Concat([]string{p.Work}, p.GitDirs, p.Read)
+}
+
 // LoginFolder returns the login folder of a confined run: a folder in the temporary folder of the plan, where the runner copies the login files of the profile.
 func (p SandboxPlan) LoginFolder() string {
 	return filepath.Join(p.Temp, "login")

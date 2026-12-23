@@ -21,7 +21,7 @@ func TestProjectGate_StateReadsTheHeadTheTreeAndTheChangesOfTheWorktreeOfTheItem
 
 	require.NoError(t, err)
 	assert.Equal(t, "/tree", dir)
-	assert.Equal(t, igate.State{Head: "abc123", Tree: "tree-of-abc123"}, state, "a worktree with a change is not clean")
+	assert.Equal(t, igate.State{Head: "abc123", Tree: "tree-of-abc123", Changes: "M README"}, state, "a worktree with a change is not clean")
 	assert.Equal(t, []string{"/tree", "/tree"}, calls.dirs, "both reads run in the worktree of the item")
 }
 

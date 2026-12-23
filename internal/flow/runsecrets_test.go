@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -159,6 +160,26 @@ func TestRunSecrets_TheRequestOfAnAgentPhaseCarriesTheRedactorOfTheEngine(t *tes
 
 	require.NotNil(t, request.Redact)
 	assert.Equal(t, "key [redacted]", request.Redact("key "+plantedAWS))
+}
+
+func TestRunSecrets_AWarningOfAnAgentPhaseIsOneRedactedLineOnTheTerminalAndInTheLog(t *testing.T) {
+	t.Parallel()
+
+	var shown bytes.Buffer
+
+	harness := newHarness(t)
+	withRunSecrets(harness)
+	harness.opts.Progress = &shown
+	engine := harness.engine(t)
+
+	engine.agentRequest(t.Context(), &attempt{}, PhaseInput{Run: "r1"}, "", nil).Warn(t.Context(), "not checked:\nkey "+plantedAWS)
+
+	assert.Equal(t, "r1 warning: not checked: key [redacted]\n", shown.String())
+
+	log, err := os.ReadFile(filepath.Join(harness.opts.StateDir, logFileName))
+	require.NoError(t, err)
+	assert.Contains(t, string(log), "not checked")
+	assertNoPlanted(t, string(log), "the log file")
 }
 
 func TestRunSecrets_PersonalTokenConnectionStringAuthAndUrlPasswordAreRemoved(t *testing.T) {

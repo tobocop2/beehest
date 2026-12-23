@@ -94,6 +94,8 @@ type dryChoice struct {
 	spawnDepth int
 	// sandbox is the sandbox mode that the run stores: off unless WithSandbox gives the mode of a project.
 	sandbox model.SandboxMode
+	// remote is true for a project that has a build host on another machine.
+	remote bool
 	// admission is the text of the admission keys of the host of the project. It is empty for a host with no key.
 	admission string
 }
@@ -133,6 +135,10 @@ func WithSandbox(mode model.SandboxMode) DryOption { return func(c *dryChoice) {
 // WithHostAdmission gives the dry run the admission keys of the host of a project, as the text that model.HostConfig.AdmissionText returns. The dry run prints the text before its first step.
 // The dry run calls no host, so the keys change no step.
 func WithHostAdmission(text string) DryOption { return func(c *dryChoice) { c.admission = text } }
+
+// WithRemoteBuildHost says whether the project has a build host on another machine. The dry run then refuses a call with host and no at that names a file
+// of the repository, because the job gets no code (see needsCode).
+func WithRemoteBuildHost(remote bool) DryOption { return func(c *dryChoice) { c.remote = remote } }
 
 // WithEntry starts the dry run at the named entry of the file, as a run of the engine does, so that a test walks the file it tests.
 // An entry run skips the finish function. The command beehest check has no flag for it: the option is for tests of the library.
@@ -410,12 +416,13 @@ func dryDeps(tree, head, item string, chosen dryChoice) Deps {
 	return Deps{
 		Waits:  dryWaits{script: chosen.script},
 		Agents: agents, Gate: gate, GateAt: func(string) Gate { return gate }, Logins: dryLogins{}, Lifecycle: dryLifecycle{}, Beats: dryBeats{},
-		Forge: dryForge{head: head}, Rounds: dryRounds{}, Trees: dryTrees{dir: tree}, Commands: dryCommands{registry: chosen.registry}, Items: dryItems{item: item},
+		Forge: dryForge{head: head}, Rounds: dryRounds{}, Trees: dryTrees{dir: tree}, Commands: dryCommands{registry: chosen.registry, remote: chosen.remote}, Items: dryItems{item: item},
 		Writer: dryWriter{}, Reader: dryReader{}, Merge: dryMerger{}, Batch: dryBatch{tree: tree, head: head}, Queue: dryQueue{}, Hosts: dryHosts{}, Preflight: dryPreflight{}, Slots: drySlots, SkillLine: drySkillLine,
 		Facts: func(string) model.Project {
 			return model.Project{Source: tree, Vars: chosen.vars, MaxSpawnDepth: chosen.spawnDepth, RunnerSkillLoads: chosen.runnerSkillLoads}
 		},
 		Clock: clock{Poll: dryPoll, Settle: dryWait, Watch: dryWait, Reading: dryReading()},
+		Kept:  []error{errNoCode},
 	}
 }
 
@@ -866,9 +873,19 @@ func dryRunner(dir string) gitexec.Runner {
 }
 
 // dryCommands runs no program: a command call gives the dry answer that the module of its slot class declares, and exits with code 0 and prints nothing when no module owns the class.
-type dryCommands struct{ registry step.Registry }
+// With remote set, a call with a host is refused when its program needs code that the job does not get.
+type dryCommands struct {
+	registry step.Registry
+	remote   bool
+}
 
 func (c dryCommands) Run(_ context.Context, request CommandRequest) (CommandOutput, error) {
+	if c.remote && request.Host != "" && request.At == "" {
+		if err := needsCode(request.Run); err != nil {
+			return CommandOutput{}, err
+		}
+	}
+
 	answer, _ := c.registry.DryAnswer(request.SlotClass)
 
 	return CommandOutput{Stdout: answer.Stdout, Stderr: answer.Stderr, RC: answer.RC}, nil

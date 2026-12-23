@@ -51,6 +51,8 @@ stdout 'item-7-r1\tdone'
 grep -count=1 '^plan ' calls.log
 grep -count=1 '^implement ' calls.log
 grep -count=1 '^review ' calls.log
+# The review prompt named the range from the base branch to a head.
+grep -count=1 '^range$' range.log
 ! grep '^fix ' calls.log
 ! grep '^ ' calls.log
 
@@ -108,7 +110,8 @@ while IFS= read -r line; do
   case $line in
     'Read the task below'*) step=plan ;;
     'Make the change that'*) step=implement ;;
-    'Review the last commit'*) step=review ;;
+    'Review the whole change'*) step=review ;;
+    'Read the diff with `git diff origin/main...'????????*) echo range >> "@WORK@/range.log" ;;
     'Fix each problem'*) step=fix ;;
     'Write the verdict to '*) write=${line#Write the verdict to }; write=${write%% as JSON*} ;;
     'Write the commit message to '*) write=${line#Write the commit message to }; write=${write%% as JSON*} ;;

@@ -1,0 +1,69 @@
+# A project names a program that the gate calls and that the machine does not have. The run stops before the CLI of the first step starts,
+# and the message names the program, the place and the setting.
+isolate
+
+exec git init -q -b main origin
+exec git -C origin add readme.txt Makefile .gitignore
+exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m start
+
+example local/workflow.star
+example local/prompts/plan.md
+example local/prompts/implement.md
+example local/prompts/review.md
+example local/prompts/fix.md
+example local/project.star config/projects/local.star
+replace config/projects/local.star '~/work/your-repo' $WORK/origin
+claudemodel fake/claude
+subst fake/claude
+chmod 755 fake/claude
+replace config/projects/local.star 'sandbox = "on",' 'needs = {"programs": ["git", "beehest-no-such-program"]}, sandbox = "on", sandbox_read = ["'$TOOLS'"],'
+
+exec beehestreal item add local add-greeting --title 'Add a greeting' --body-file body.txt
+! exec beehestreal run add-greeting local --workflow local/workflow.star
+stderr 'beehest-no-such-program not on the PATH of the gate on this machine'
+stderr 'change needs.programs or needs.setup'
+stderr 'The step did not start'
+! exists calls.log
+
+-- origin/readme.txt --
+The source repository.
+-- body.txt --
+Add a file with a greeting.
+-- origin/Makefile --
+check: ; @mkdir -p reports && echo '<testsuite tests="1"/>' > reports/r.xml
+-- origin/.gitignore --
+reports/
+-- expected-calls.log --
+plan
+implement
+review
+fix
+review
+-- fake/claude --
+#!/bin/sh
+# The fake claude. It names the step from the first words of the shipped prompt, and a review prompt holds the file for the verdict.
+# Each call adds the step to calls.log. A call leaves its work as a commit in the folder where it runs.
+step=
+write=
+while IFS= read -r line; do
+  case $line in
+    'Read the task below'*) step=plan ;;
+    'Make the change that'*) step=implement ;;
+    'Review the whole change'*) step=review ;;
+    'Fix each problem'*) step=fix ;;
+    'Write the verdict to '*) write=${line#Write the verdict to }; write=${write%% as JSON*} ;;
+  esac
+done <<EOF
+$(beehestprompt)
+EOF
+echo "$step" >> "@WORK@/calls.log"
+commit() { git add "$1" && git -c user.name=agent -c user.email=agent@example.com commit -q -m "$step"; }
+case $step in
+  implement) echo hello > greeting.txt && commit greeting.txt ;;
+  fix) echo fixed > fixed.txt && commit fixed.txt ;;
+  review)
+    if [ -e "@WORK@/reviewed" ]; then verdict=approve; else verdict=changes; : > "@WORK@/reviewed"; fi
+    printf '{"verdict":"%s","mechanism":"","dependency":""}\n' "$verdict" > "$write"
+    ;;
+esac
+echo '{"type":"result","session_id":"s1","result":"done"}'

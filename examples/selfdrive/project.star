@@ -17,6 +17,11 @@ project(
     # The key gate_program is not set, because the first items change files in scripts/, and a gate program refuses such a head.
     # The review of each head and the person who merges are the guard. Set gate_program = ["scripts/", "examples/selfdrive/scripts/", ".go-test-coverage.yml"] for a round with no such item.
     gate = _TOOLS + _FULL_GATE + "sh examples/selfdrive/scripts/item-gate.sh",
+    # The programs that the two gates and the mutation command call. beehest looks for them on the build host before the first agent step.
+    needs = {
+        "programs": ["git", "make", "go", "golangci-lint", "gotestsum", "go-test-coverage", "deadcode", "govulncheck", "gremlins", "gitleaks", "ai-rulez", "yq", "jq", "curl", "sha256sum"],
+        "setup": _TOOLS,
+    },
     test_report = "reports/*.xml",
     build_host = "build-host",  # the alias of a Linux machine in your ssh config
     host = host(

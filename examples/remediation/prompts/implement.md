@@ -231,7 +231,7 @@ Measured traps and ownership rules:
 ## Report
 
 **Write the full report as the output `report`**: every measurement, every
-control, every arm you discarded. The run checks the output before any full review: each row of `## Claims` names your final head commit, and a line says "no background commands left".
+control, every arm you discarded. The run checks the output before the gate: each row of `## Claims` names your final head commit, and a line says "no background commands left".
 Write it to {{ .output_file }} as JSON, as a text, for example `{"report":"# Report\n...","uncaused":"[]","hold":""}`.
 
 **Write the output `uncaused` as a text that holds a JSON list.** Each gate red that your change did not cause is one entry: a red that the base has too and that no hunk of yours touches. Write `[]` when there is none.
@@ -248,6 +248,41 @@ The run refuses the whole list when one entry is bad, and it never files the sam
 - `## Inputs`: every input class the changed code accepts or refuses, what the base does, what the head does,
   and the test.
 - `## Siblings`: every other site with the same behavior, and whether it changed.
+
+**The check before the gate reads the report by this format.** Keep each heading, each column and their order:
+
+```
+## Claims
+| Claim | Where | Evidence | Verified at |
+|---|---|---|---|
+
+## Hunks
+| Hunk | Arm | Red test line |
+|---|---|---|
+
+## Inputs
+| Input class | Base | Head | Test |
+|---|---|---|---|
+
+## Siblings
+| Site | Same behavior | Updated |
+|---|---|---|
+
+## Before review
+- <one line for each check>
+
+no background commands left
+```
+
+- Each row has every column of its table. No cell is empty, and no cell holds `TODO`, `TBD` or `??`.
+- A table with nothing to list has one row, and its first cell is `none: <reason>`. For example: `| none: <reason> | - | - |`.
+- `Verified at` holds your final head commit and no other word, with at least 7 characters.
+- `Red test line` holds the line that a failed test printed. The words `uncovered`, `not run` and `green` are refused there, except inside backticks or quotes.
+- A hunk that no test can fail for, such as a text, has `none: <reason>` as its `Red test line`.
+- `Updated` holds `yes` or `no: <reason>`.
+- Write a pipe inside a cell as `\|`, inside backticks too.
+- The sentence `no background commands left` stands on a line of its own.
+- Use the term `end to end` only with a line that names the real server and a line that names the real model.
 
 Then end your turn with a VERDICT LINE plus at most six lines: the verdict shape and the item-specific
 numbers that the run names for this lane, compressed to the one or two that decide it, the tip you measured at,

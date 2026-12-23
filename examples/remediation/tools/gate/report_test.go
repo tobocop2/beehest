@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/examples/remediation/tools/gate"
 )
@@ -27,6 +28,14 @@ var goodReport = "# Report\n\n## Claims\n| Claim | Where | Evidence | Verified a
 	"| src/b.rs:40 create route | validates the same name | yes |\n" +
 	"| src/c.rs:9 import | names come from a trusted file | no: not user input |\n\n" +
 	noBackground + "\n"
+
+// The end of a finding about each table: the columns that the check wants.
+const (
+	claimsColumns   = ". The columns of ## Claims are: | Claim | Where | Evidence | Verified at |"
+	hunksColumns    = ". The columns of ## Hunks are: | Hunk | Arm | Red test line |"
+	inputsColumns   = ". The columns of ## Inputs are: | Input class | Base | Head | Test |"
+	siblingsColumns = ". The columns of ## Siblings are: | Site | Same behavior | Updated |"
+)
 
 const (
 	siblingB = "| src/b.rs:40 create route | validates the same name | yes |"
@@ -94,22 +103,22 @@ func TestReport_Failures(t *testing.T) {
 		name, text string
 		want       []string
 	}{
-		{"missing_section", beforeSiblings + noBackground, []string{"no ## Siblings section"}},
-		{"stale_claim", strings.Replace(goodReport, "| "+reportHead+" |", "| 0123456789ab |", 1), []string{`Claims row 2: verified at 0123456789ab, not at the head abcdef123456 ("closes #12")`}},
-		{"six_characters_stale", strings.Replace(goodReport, "| "+reportHead+" |", "| "+reportHead[:6]+" |", 1), []string{`Claims row 2: verified at abcdef, not at the head abcdef123456 ("closes #12")`}},
-		{"uncovered", strings.Replace(goodReport, redLine, "UNCOVERED: suite stayed green", 1), []string{"Hunks row 1: src/a.rs:10-14 has no red test (UNCOVERED: suite stayed green)"}},
-		{"bare_uncovered", strings.Replace(goodReport, redLine, "UNCOVERED", 1), []string{"Hunks row 1: src/a.rs:10-14 has no red test (UNCOVERED)"}},
-		{"not_run", strings.Replace(goodReport, redLine, "not run: cargo-mutants missing", 1), []string{"Hunks row 1: src/a.rs:10-14 has no red test (not run: cargo-mutants missing)"}},
-		{"green_in_capitals", strings.Replace(goodReport, redLine, "GREEN: the arm passed", 1), []string{"Hunks row 1: src/a.rs:10-14 has no red test (GREEN: the arm passed)"}},
-		{"unquoted_not_run_beside_quoted", strings.Replace(goodReport, redLine, "not run: `cargo mutants` was missing", 1), []string{"Hunks row 1: src/a.rs:10-14 has no red test (not run: `cargo mutants` was missing)"}},
-		{"empty_cell", strings.Replace(goodReport, "| accepted | refused 400 |", "|  | refused 400 |", 1), []string{"Inputs row 1: empty cell in column 2"}},
-		{"placeholder", strings.Replace(goodReport, "names come from a trusted file", "TODO", 1), []string{"Siblings row 2: placeholder in column 2: TODO"}},
-		{"sibling_needs_reason", strings.Replace(goodReport, "| no: not user input |", "| no |", 1), []string{`Siblings row 2: Updated must be "yes" or "no: <reason>", got "no"`}},
-		{"none_beside_rows", strings.Replace(goodReport, siblingB, "| none: nothing | - | - |\n"+siblingB, 1), []string{`## Siblings mixes a "none:" row with other rows`}},
-		{"wrong_column_count", strings.Replace(goodReport, siblingB, "| src/b.rs:40 | yes |", 1), []string{"Siblings row 1: 2 columns, expected 3"}},
-		{"bare_pipe_row", strings.Replace(goodReport, siblingB, "|", 1), []string{"Siblings row 1: 0 columns, expected 3"}},
-		{"empty_verified_cell", strings.Replace(goodReport, "red at base | "+reportHead[:12]+" |", "red at base |  |", 1), []string{"Claims row 1: empty cell in column 4"}},
-		{"empty_table", dropLines(goodReport, "src/b.rs:40", "src/c.rs:9"), []string{`## Siblings has no rows. A table with nothing to list has one "none: <reason>" row`}},
+		{"missing_section", beforeSiblings + noBackground, []string{"no ## Siblings section" + siblingsColumns}},
+		{"stale_claim", strings.Replace(goodReport, "| "+reportHead+" |", "| 0123456789ab |", 1), []string{`Claims row 2: verified at 0123456789ab, not at the head abcdef123456 ("closes #12")` + claimsColumns}},
+		{"six_characters_stale", strings.Replace(goodReport, "| "+reportHead+" |", "| "+reportHead[:6]+" |", 1), []string{`Claims row 2: verified at abcdef, not at the head abcdef123456 ("closes #12")` + claimsColumns}},
+		{"uncovered", strings.Replace(goodReport, redLine, "UNCOVERED: suite stayed green", 1), []string{"Hunks row 1: src/a.rs:10-14 has no red test (UNCOVERED: suite stayed green)" + hunksColumns}},
+		{"bare_uncovered", strings.Replace(goodReport, redLine, "UNCOVERED", 1), []string{"Hunks row 1: src/a.rs:10-14 has no red test (UNCOVERED)" + hunksColumns}},
+		{"not_run", strings.Replace(goodReport, redLine, "not run: cargo-mutants missing", 1), []string{"Hunks row 1: src/a.rs:10-14 has no red test (not run: cargo-mutants missing)" + hunksColumns}},
+		{"green_in_capitals", strings.Replace(goodReport, redLine, "GREEN: the arm passed", 1), []string{"Hunks row 1: src/a.rs:10-14 has no red test (GREEN: the arm passed)" + hunksColumns}},
+		{"unquoted_not_run_beside_quoted", strings.Replace(goodReport, redLine, "not run: `cargo mutants` was missing", 1), []string{"Hunks row 1: src/a.rs:10-14 has no red test (not run: `cargo mutants` was missing)" + hunksColumns}},
+		{"empty_cell", strings.Replace(goodReport, "| accepted | refused 400 |", "|  | refused 400 |", 1), []string{"Inputs row 1: empty cell in column 2" + inputsColumns}},
+		{"placeholder", strings.Replace(goodReport, "names come from a trusted file", "TODO", 1), []string{"Siblings row 2: placeholder in column 2: TODO" + siblingsColumns}},
+		{"sibling_needs_reason", strings.Replace(goodReport, "| no: not user input |", "| no |", 1), []string{`Siblings row 2: Updated must be "yes" or "no: <reason>", got "no"` + siblingsColumns}},
+		{"none_beside_rows", strings.Replace(goodReport, siblingB, "| none: nothing | - | - |\n"+siblingB, 1), []string{`## Siblings mixes a "none:" row with other rows` + siblingsColumns}},
+		{"wrong_column_count", strings.Replace(goodReport, siblingB, "| src/b.rs:40 | yes |", 1), []string{"Siblings row 1: 2 columns, expected 3" + siblingsColumns}},
+		{"bare_pipe_row", strings.Replace(goodReport, siblingB, "|", 1), []string{"Siblings row 1: 0 columns, expected 3" + siblingsColumns}},
+		{"empty_verified_cell", strings.Replace(goodReport, "red at base | "+reportHead[:12]+" |", "red at base |  |", 1), []string{"Claims row 1: empty cell in column 4" + claimsColumns}},
+		{"empty_table", dropLines(goodReport, "src/b.rs:40", "src/c.rs:9"), []string{`## Siblings has no rows. A table with nothing to list has one "none: <reason>" row` + siblingsColumns}},
 		{"table_outside_sections_ignored", strings.Replace(goodReport, "# Report\n", "# Report\n\n## Notes\n| a | b |\n|--|--|\n| TODO | x |\n", 1), nil},
 		{"one_none_row_passes", oneNone, nil},
 		{"quoted_output_is_evidence", strings.Replace(goodReport, redLine, redLine+": `child test did not run exactly one passing test`", 1), nil},
@@ -125,17 +134,28 @@ func TestReport_Failures(t *testing.T) {
 	}
 }
 
+func TestReport_AHunkWithNoFailedTestPassesWithAReason(t *testing.T) {
+	t.Parallel()
+
+	assert.Contains(t, gate.ReportFormat(), "has `none: <reason>` as its `Red test line`")
+
+	report := func(cell string) string { return strings.Replace(goodReport, redLine, cell, 1) }
+
+	assert.Empty(t, gate.Report(report("none: a text only"), reportHead).Failures)
+	assert.Len(t, gate.Report(report("not run"), reportHead).Failures, 1)
+}
+
 func TestReport_CarriageReturnsStayInTheText(t *testing.T) {
 	t.Parallel()
 
 	got := gate.Report(strings.ReplaceAll(goodReport, "\n", "\r\n"), reportHead)
 
 	assert.Equal(t, []string{
-		"no ## Claims section",
-		"no ## Hunks section",
-		"no ## Inputs section",
-		"no ## Siblings section",
-		`no line says "no background commands left". Stop every background command you started, by task id, then say so`,
+		"no ## Claims section" + claimsColumns,
+		"no ## Hunks section" + hunksColumns,
+		"no ## Inputs section" + inputsColumns,
+		"no ## Siblings section" + siblingsColumns,
+		`no line says "no background commands left" and nothing else. Stop every background command you started, by task id, then say so on a line of its own`,
 	}, got.Failures)
 }
 
@@ -261,8 +281,8 @@ func TestReport_TheBeforeReviewFlagKeepsEveryOtherFailureAndTheSummary(t *testin
 
 	noHunks := strings.Replace(goodReport, "## Hunks", "## Notes", 1)
 
-	assert.Equal(t, []string{"no ## Hunks section"}, gate.ReportBeforeReview(noHunks+"\n## Before review\n"+probesLine, reportHead).Failures, "a missing table is reported with the section filled")
-	assert.Equal(t, []string{"no ## Hunks section", "no ## Before review section"}, gate.ReportBeforeReview(noHunks, reportHead).Failures, "both failures are reported, the tables first")
+	assert.Equal(t, []string{"no ## Hunks section" + hunksColumns}, gate.ReportBeforeReview(noHunks+"\n## Before review\n"+probesLine, reportHead).Failures, "a missing table is reported with the section filled")
+	assert.Equal(t, []string{"no ## Hunks section" + hunksColumns, "no ## Before review section"}, gate.ReportBeforeReview(noHunks, reportHead).Failures, "both failures are reported, the tables first")
 }
 
 func TestReport_WithoutTheFlagAMissingBeforeReviewSectionPasses(t *testing.T) {
@@ -276,4 +296,41 @@ func TestReport_WithoutTheFlagAMissingBeforeReviewSectionPasses(t *testing.T) {
 	} {
 		assert.Empty(t, gate.Report(text, reportHead).Failures, name)
 	}
+}
+
+// template returns the fenced report of the format text, with the row under the ruler of each table that fill gives for the header.
+func template(t *testing.T, fill func(header string) string) string {
+	t.Helper()
+
+	parts := strings.Split(gate.ReportFormat(), "```")
+	require.Len(t, parts, 3, "the format holds one fenced report")
+
+	lines := strings.Split(parts[1], "\n")
+
+	var out []string
+
+	for i, line := range lines {
+		out = append(out, line)
+
+		if strings.HasPrefix(line, "|---") {
+			out = append(out, fill(lines[i-1]))
+		}
+	}
+
+	return strings.Join(out, "\n")
+}
+
+func TestReportFormat_TheReportOfTheFormatPassesTheCheckWithOneNoneRowInEachTable(t *testing.T) {
+	t.Parallel()
+
+	noneRow := func(header string) string {
+		return "| none: nothing to list |" + strings.Repeat(" - |", strings.Count(header, "|")-2)
+	}
+
+	assert.Empty(t, gate.ReportBeforeReview(template(t, noneRow), reportHead).Failures, "an agent that copies the format and fills it passes")
+	assert.Len(t, gate.ReportBeforeReview(template(t, func(string) string { return "" }), reportHead).Failures, 4, "a table with no row fails in each section")
+
+	short := func(header string) string { return "| x |" + strings.Repeat(" - |", strings.Count(header, "|")-3) }
+
+	assert.Len(t, gate.ReportBeforeReview(template(t, short), reportHead).Failures, 4, "a row with one cell less than the header fails in each table")
 }

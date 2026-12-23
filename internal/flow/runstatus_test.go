@@ -75,11 +75,12 @@ func TestRunProgress_NotesAtAddsTheTimeLeftToTheDeadlineAndNotesLeavesItOut(t *t
 func TestRunProgress_NotesNameTheGateWithNoHeadAndTheLabel(t *testing.T) {
 	t.Parallel()
 
-	progress := RunProgress{Gate: &GateSeen{Passed: true}, Label: "review 1/3"}
+	progress := RunProgress{Gate: &GateSeen{Passed: new(true)}, Label: "review 1/3"}
 
 	assert.Equal(t, []string{"gate pass", "review 1/3"}, progress.Notes())
 	assert.Equal(t, []string{"spent $1.5"}, RunProgress{Spent: agent.Spend{Cost: 1.5}}.Notes())
-	assert.Equal(t, []string{"gate fail at abc"}, RunProgress{Gate: &GateSeen{Head: "abc"}}.Notes())
+	assert.Equal(t, []string{"gate fail at abc"}, RunProgress{Gate: &GateSeen{Passed: new(false), Head: "abc"}}.Notes())
+	assert.Equal(t, []string{"gate queued"}, RunProgress{Gate: &GateSeen{State: "queued"}}.Notes())
 }
 
 const twoAgentsFlow = "def main(item):\n" +
@@ -262,7 +263,7 @@ func TestStatus_ARunShowsTheLastGateResultAndTheHeadItJudged(t *testing.T) {
 	info := onlyRun(t, rig.h.client(t, testVersion))
 
 	require.NotNil(t, info.Gate)
-	assert.True(t, info.Gate.Passed)
+	assert.Equal(t, new(true), info.Gate.Passed)
 	assert.Equal(t, "abc1234", info.Gate.Head)
 	assert.Contains(t, info.Notes(), "gate pass at abc1234")
 }

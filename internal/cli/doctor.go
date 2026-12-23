@@ -15,6 +15,7 @@ import (
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/readiness"
 )
 
 // ErrDoctorIncomplete is the cause when the Doctor has no value for a field. Every field is required.
@@ -33,15 +34,19 @@ type Doctor struct {
 	ConfigDirFixes map[model.Agent]func(dir string) string
 	// TokenFixes gives the text that tells a person to store the token, for an agent whose Keychain entry is missing, by agent.
 	TokenFixes map[model.Agent]func(entry string) string
+	// Readiness finds what each project needs before a run: the programs of its gate on each of its hosts, and a git that starts in the sandbox.
+	Readiness func(ctx context.Context, cfg config.Config) []readiness.Finding
+	// UserScope starts a test scope of the systemd user session and returns why none starts. It returns nil on a system with no such scope.
+	UserScope func() error
 }
 
 // complete returns an error that names each field that has no value.
 func (d Doctor) complete() error {
-	given := []bool{d.TokenReadable != nil, d.ToolVersions != nil, d.Logins != nil, d.ConfigDirFixes != nil, d.TokenFixes != nil}
+	given := []bool{d.TokenReadable != nil, d.ToolVersions != nil, d.Logins != nil, d.ConfigDirFixes != nil, d.TokenFixes != nil, d.Readiness != nil, d.UserScope != nil}
 
 	var missing []string
 
-	for i, name := range []string{"TokenReadable", "ToolVersions", "Logins", "ConfigDirFixes", "TokenFixes"} {
+	for i, name := range []string{"TokenReadable", "ToolVersions", "Logins", "ConfigDirFixes", "TokenFixes", "Readiness", "UserScope"} {
 		if !given[i] {
 			missing = append(missing, name)
 		}
@@ -59,6 +64,11 @@ type fix string
 
 func (f fix) Error() string { return string(f) }
 
+// warning is the error of a check that found an effect to know of, and nothing that stops a run. The report prints it, and the exit code stays.
+type warning string
+
+func (w warning) Error() string { return string(w) }
+
 // check is one line of the report: a name and a run that returns nil when the check passes, and the fix when it fails.
 type check struct {
 	name string
@@ -71,7 +81,7 @@ func newDoctorCommand(ctx context.Context, env map[string]string, doctor Doctor,
 	command := &cobra.Command{
 		Use:   "doctor",
 		Short: "Check that this machine can run beehest, and name the fix for each failure",
-		Long:  "Check the config folder, the login folder and the token of each runner, and the programs that the projects need: git always, bd for a project with beads, gh for a project with GitHub. Exit 0 when every check passes, 1 when one fails.",
+		Long:  "Check the config folder, the login folder and the token of each runner, and the programs that the projects need: git always, bd for a project with beads, gh for a project with GitHub. Check also the programs that a project names in needs, on each of its hosts, and that git starts in the sandbox of each project that has it on. Warn when no systemd user scope starts for the steps. Exit 0 when no check fails, 1 when one fails.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runDoctor(ctx, cmd.OutOrStdout(), env, doctor, registry, flag)
@@ -109,16 +119,23 @@ func runDoctor(ctx context.Context, stdout io.Writer, env map[string]string, doc
 func report(stdout io.Writer, item check) bool {
 	err := item.run()
 
-	// A failed write to stdout has no recovery.
-	if err == nil {
-		_, _ = fmt.Fprintf(stdout, "ok   %s\n", item.name)
+	var known warning
 
-		return false
+	// A failed write to stdout has no recovery.
+	switch {
+	case err == nil:
+		_, _ = fmt.Fprintf(stdout, "ok   %s\n", item.name)
+	case errors.As(err, &known):
+		_, _ = fmt.Fprintf(stdout, "WARN %s\n     %s\n", item.name, known)
+	case errors.Is(err, readiness.ErrUnsupported):
+		_, _ = fmt.Fprintf(stdout, "skip %s\n     %s\n", item.name, err)
+	default:
+		_, _ = fmt.Fprintf(stdout, "FAIL %s\n     fix: %s\n", item.name, strings.TrimSpace(err.Error()))
+
+		return true
 	}
 
-	_, _ = fmt.Fprintf(stdout, "FAIL %s\n     fix: %s\n", item.name, strings.TrimSpace(err.Error()))
-
-	return true
+	return false
 }
 
 // doctorChecks returns the checks in the order of the report: the config, the programs, then the runners.
@@ -128,9 +145,14 @@ func doctorChecks(ctx context.Context, env map[string]string, doctor Doctor, reg
 
 	checks := configChecks(cfg, problems, env)
 	checks = append(checks, toolChecks(ctx, env, doctor, requiredTools(cfg))...)
+	checks = append(checks, scopeChecks(cfg, doctor.UserScope)...)
 
 	for _, runner := range cfg.Runners {
 		checks = append(checks, runnerChecks(ctx, doctor, runner)...)
+	}
+
+	for _, finding := range doctor.Readiness(ctx, cfg) {
+		checks = append(checks, check{finding.Name, func() error { return finding.Err }})
 	}
 
 	return checks
@@ -150,6 +172,23 @@ func configChecks(cfg config.Config, problems config.Problems, env map[string]st
 			return checkTempOutsideSource(cfg.Projects, env)
 		}},
 	}
+}
+
+// scopeChecks returns one warning when agents.reap_leftovers is on and no systemd user scope starts, and nothing otherwise: a system with no such scope has no line to print.
+func scopeChecks(cfg config.Config, start func() error) []check {
+	if !cfg.Agents.ReapLeftovers {
+		return nil
+	}
+
+	err := start()
+	if err == nil {
+		return nil
+	}
+
+	return []check{{"systemd user session: no scope starts", func() error {
+		return warning("Agent steps and command steps still run, but beehest stops only the process group of a step. A process that leaves the process group of its step with setsid can live on. " +
+			"A command step with max_new_processes does not start. Cause: " + strings.TrimSpace(err.Error()))
+	}}}
 }
 
 // runnerChecks returns the checks of the login of one runner.

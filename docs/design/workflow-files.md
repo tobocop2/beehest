@@ -94,7 +94,7 @@ The reads (`item_read`, `facts`, `now`, `env`, `item_list`, `pr_list`, `pr_merge
 
 #### The folder of a program
 
-- A `command` call, and a `gate` call that names a program, run in the worktree of the item. With `at`, they run in a checkout of a fetched pull request (see `pr_fetch`).
+- A `command` call, and a `gate` call that names a program, run in the worktree of the item. With `at`, they run in a checkout of a fetched pull request (see `pr_fetch`). A `command` with `host` gets files of the repository only with `at` (see `host` and `at` of `command`).
 - A round item (`round/<base>`, or `stream/<name>/<base>` for a stream of a round with streams) always has a worktree. The engine makes it after the claim and before `main` runs. The worktree is detached at the tip of `origin/<base>`, and every step of the item uses this one folder. If the remote has no branch `<base>`, the item stops and the error names the base. The worktree is made in a recorded step, which stores the commit that the worktree starts at. A resumed run does not make it again and keeps that commit, even when the base moved. A fresh run that finds the worktree that an earlier run kept moves it to the tip of `origin/<base>` when it is clean. If the kept worktree has tracked or untracked changes, or commits that no remote branch holds, the fresh run moves the whole worktree with `git worktree move` to `<state>/kept/<project>/<item>/<n>`, where `n` is the first number with no folder. Git still lists the moved worktree, with its changes, its untracked and ignored files and its commits. The fresh run then adds a clean worktree, detached at the tip of `origin/<base>`, in the folder of the item. `beehest status` names the kept folder on the line of the run (`kept worktree: <folder>`, the field `kept` in the JSON output), also when the clean worktree cannot be added after the move. Nothing removes a kept folder. If git cannot move the worktree (a locked worktree, for example), the fresh run stops, and the error names the worktree, what it holds and the `git worktree remove --force` command that removes it. A resume keeps the worktree in place with its changes. The commit that the engine placed the worktree at, and its history, are not work of the item: a force-push of the base alone does not make the fresh run move the worktree. Nothing else moves the worktree. If someone removed the worktree, the next step of the item that uses the folder makes it again, detached at the stored commit, never at the newer tip of the base. The commits of earlier steps went with the removed worktree. If the clone no longer holds the stored commit, the step stops with an error that says to start the item again. Two steps that find it removed at the same time make it once. A worktree made again holds no start mark of a lost agent step, so the note to the agent says that the worktree is not the one that the step started in, and claims no change: the work of the step went with the removed worktree. A run of a round item that an older build started does not move to this build with `resume --on-this-build`. A step that needs the newest tip of the base runs `git fetch` itself. A round item of a project with no repository gets no worktree: its programs run in a new empty folder, as below.
 - An item with no worktree, such as the parent of the swarm example, gets a new empty folder in the temporary folder of the system. Beehest removes it when the program ends, so the program never reads or writes the folder where `beehest` started. Such a program reads a repository by its address (`git ls-remote <url>`) or through `gh`.
 - A `gate` call with no program, and an `agent` call, need a worktree and refuse an item that has none.
@@ -396,8 +396,8 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 - The engine runs the fetch. It reads `refs/pull/<pr>/head` from the remote of the project, so a fork head comes too. No workflow command runs it, and a command of a foreign run has no item folder.
 - To read the files of the pull request, pass the head to an agent: `agent(edits = False, at = fetched.head, ...)`. After a `pr_fetch`, the engine refuses an agent call with `edits = False` and no `at`, in a dry run too. To read the item folder on purpose, pass `at = ""`.
 - To test the pull request, pass the head to a gate: `gate(at = fetched.head)`. The engine makes a detached checkout at that commit. The key of the gate, the job on the build host, a reused green result and the result of the call all name that commit. If the clone on the build host lacks the commit, as it does for a fork, the job fetches it by its id. A `gate` that names another commit than the one it tested is an error.
-- `command(at = fetched.head, ...)` runs a program in such a checkout, and so does a `gate` with `run`. The engine discards the checkout when the call ends, with every file that the program wrote there. A call with a host is refused, because a program on a host gets no checkout. In a run that is pinned to a cluster with `credentials = "none"`, each program goes to a host, so only a `gate` with no `run` tests the pull request there.
-- `at` of a `gate` and a `command` has the rule of `at` of an `agent`: only a `head` that a `pr_fetch` of the same run returned. After a `pr_fetch`, the engine refuses a `gate` and a `command` with no `at`, in a dry run too. To use the item folder on purpose, pass `at = ""`.
+- `command(at = fetched.head, ...)` runs a program in such a checkout, and so does a `gate` with `run`. The engine discards the checkout when the call ends, with every file that the program wrote there. A `command` with a host runs in a clone on that host. A `gate` with `run` and a host is refused, because its program gets no checkout. In a run that is pinned to a cluster with `credentials = "none"`, each program goes to a host, so a `gate` with no `run` or a `command` tests the pull request there.
+- `at` of a `gate` has the rule of `at` of an `agent`: only a `head` that a `pr_fetch` of the same run returned. A `command` also takes the `head` of a `gate` of the same run. After a `pr_fetch`, the engine refuses a `gate` and a `command` with no `at`, in a dry run too. To use the item folder on purpose, pass `at = ""`.
 - The fetch runs with the git hooks off. The head is also the ref `refs/remotes/origin/pr-<pr>` of the clone and of the item folder.
 - A `pr` below 1 is refused before any fetch.
 - In a run that is not pinned to a build host with `credentials = "none"`, the call reads who wrote the pull request before the fetch. It fetches only a pull request of the owner. A pull request of another account and a failed read end the step with an error, and nothing is fetched. See [trust](trust.md).
@@ -889,7 +889,7 @@ It returns `merged`, `rejected`, `deferred`, `tip`, `tree`, `gates`, `findings`,
 
 #### The survival library
 
-`load("@beehest//survival.star", "merge_survival")` loads the survival read from the library `lib/survival.star`. `merge_survival(name, base, tip)` runs git in the folder of the item with `command` and returns a struct with `merges` and `error`. `merges` has one struct for each merge commit of `base..tip`, oldest first: `merge`, `subject`, `lost` and `deleted`.
+`load("@beehest//survival.star", "merge_survival")` loads the survival read from the library `lib/survival.star`. `merge_survival(name, base, tip)` runs git in the folder of the item with `command` and returns a struct with `merges` and `error`. `merges` has one struct for each merge commit of `base..tip`, oldest first: `merge`, `parents`, `subject`, `lost` and `deleted`.
 
 - It reads every merge commit, not only the merge of a pull request, because a read of the pull request merges alone gives a confident zero. A commit that is no merge is not read, so a change that landed as a squash or a rebase has no entry.
 - A merge that brings the base into the branch (each parent after the first is on the base) is not read. The base rewrites its own lines, and a loss of the base is no loss of the round.
@@ -900,7 +900,7 @@ It returns `merged`, `rejected`, `deferred`, `tip`, `tree`, `gates`, `findings`,
 - A merge whose lines all survive is listed with empty `lost` and `deleted`. A range with no merge commit gives an empty list.
 - A git command that fails gives the output of git as `error` and an empty `merges`. The call does not end the run. An empty `error` means that the read ran.
 - `examples/remediation/workflow.star` calls it after each landing of the round itself, with the trunk as `base` and the tip of the round branch as `tip`. A hand-off round lands nothing, so it reads nothing, even after the owner merged.
-- The example posts the rows that no earlier landing of the run posted as one `pr_comment` on the integration pull request, and posts nothing when there is no new row. A comment shows 40 rows at most and says how many more there are. A failed git command or a failed post is a line of the run record, and the round goes on.
+- The example posts one `pr_comment` on the integration pull request for the losses that no earlier landing of the run posted, and posts nothing when there is none. The comment has one row for each merge with a new loss: the short commit id, the number of the pull request of a member of this landing or `-`, the count of new lines gone and the count of new files gone. It prints the git commands that show the files and the changes. A comment shows 40 merges at most and says how many more there are. A failed git command or a failed post is a line of the run record, and the round goes on.
 - The result is a signal for a person to read. A later commit can rightly change a line, so the call never fails the run because of a lost line.
 
 #### `hand_off`
@@ -1146,6 +1146,19 @@ The `env` setting of `command` and `write` refuses the name `SSH_AUTH_SOCK` as a
 
 A `command` can run twice after a crash that cuts the step before its record. Put a program that changes a system outside the run in `write`. A `command` with `host` and a slot class records its host job as its own step, so the resume waits for the same job. When the build host is this machine, the next start kills the program of the first run, and the step runs again.
 
+#### `host` and `at`
+
+A `command` with `host` and no `at` starts in the work root of the build host. It gets no files of the repository.
+
+With `at = tested.head`, where `tested` is the result of a `gate` of the same run, the build host makes a new clone at that commit and the program starts in the clone.
+
+- `at` takes the `head` of a `gate` or of a `pr_fetch` that the same run recorded. The engine refuses any other commit.
+- The clone has the branches of the remote, so `origin/<base>` names the base of the round.
+- The program gets the rights of a gate on that host. The engine passes it no token, no login, no ssh key and no variable of its own. What the user of the host has in its own session, such as an ssh agent, the program has too.
+- The clone is deleted when the program ends. Work that must stay needs a push.
+- The record of the step holds the commit in `at`.
+- `beehest check workflow --dry-run` refuses a program on another machine that needs a file of the repository and has no `at`. It reads three forms: a program with a relative path, a word that starts with `./` or `../`, and the script of a shell, such as `["sh", "scripts/m.sh"]`. An absolute path passes. `failure = "return"` does not cover this refusal. The dry run sees only the calls that its walk reaches.
+
 #### `slots`
 
 `slots` is the name of a slot class, such as `slots = "mutation"`. It limits the host jobs of one kind.
@@ -1162,8 +1175,8 @@ A `command` can run twice after a crash that cuts the step before its record. Pu
 `max_new_processes` is a whole number from 1 to 100000. It caps the tasks of the program and of everything it starts at `max_new_processes` besides the program itself. A thread counts as a task, so a program with many threads reaches a small cap early.
 
 - A step with no `max_new_processes` has no cap. A step with `host` cannot set it.
-- An agent run and a gate command in the sandbox take no cap. On Linux, with `agents.reap_leftovers` true, an agent run also runs in a scope that has no cap, and the scope stops when the run ends.
-- A command step with no cap, on Linux, with `agents.reap_leftovers` true, also runs in a scope that has no cap. The scope stops when the step ends, so no process of the step outlives it. With the setting false, the step keeps the process group kill only. On a host where no scope starts (no systemd user bus), the step also keeps the process group kill, and the log holds one warning for the process. A command step in the sandbox, and one that runs on another host, take no scope.
+- An agent run and a gate command in the sandbox take no cap. On Linux, with `agents.reap_leftovers` true, an agent run also runs in a scope that has no cap, and the scope stops when the run ends. On a host where no scope starts, it keeps the process group kill only.
+- A command step with no cap, on Linux, with `agents.reap_leftovers` true, also runs in a scope that has no cap. The scope stops when the step ends, so no process of the step outlives it. With the setting false, the step keeps the process group kill only. On a host where no scope starts (no systemd user bus), the step also keeps the process group kill, and the log holds one warning for both kinds of step. A step with `max_new_processes` fails there. A command step in the sandbox, and one that runs on another host, take no scope.
 - A program that starts a process past the cap fails. When it fails and its output shows a failed start (the text "Resource temporarily unavailable", "Cannot fork" or "fork: retry:"), the output ends with a line that names `max_new_processes`.
 - `beehest check workflow` refuses a literal value that is not a whole number in range.
 
@@ -1416,7 +1429,7 @@ The project file can set `vars.private_names`: a list of names that no public te
 
 The engine has no cleanup builtin. The project owns the clean command and the workflow runs it as a host command.
 
-- The project file can set `vars.clean_command`: a list of words, such as `["sh", "scripts/clean-lane.sh"]`. A value that is not a list of words that are not blank is refused before the first agent starts. The message names the key.
+- The project file can set `vars.clean_command`: a list of words, such as `["sh", "/opt/clean-lane.sh"]`. When the build host is another machine, use the absolute path of a script on it: the step gets no files of the repository. A value that is not a list of words that are not blank is refused before the first agent starts. The message names the key.
 - When a lane ends, the child run calls `sweep`. It runs `vars.clean_command` as the step `sweep-clean`. The step runs with `host`, so it runs on the build host. The sweep runs no other command: a cleanup of docker volumes belongs in `vars.clean_command`.
 - The sweep runs for each end of the lane that returns a value: an approval, a rejection, a hold and a ruling of the owner. It also runs before the `fail` call of the lane for a missing changelog entry.
 - The sweep step uses `failure = "return"`. A sweep step that cannot run, such as a step on a host that is gone, puts its error in the `sweep` field as `clean: rc=-1 error: <text>` and does not fail the lane.
@@ -1447,6 +1460,7 @@ The engine has no mutation builtin. The project owns the tool and the workflow r
 
 - The project file sets `vars.mutation_command`: a list of words, such as `["sh", "scripts/mutation-pr.sh"]`. A run with no such key, or a value that is not a list of words, is refused before the first agent starts. The message names the key.
 - After the gate and the checks before review of each candidate pass, `check_mutation` runs the command with `host` and `slots = "mutation"`. It adds one word at the end: the base ref, `origin/` and the base of the round (`vars.round.base`). The command mutates only the lines that differ from that ref.
+- When `host` is another machine, the command runs in a new clone at the commit that the gate tested, so it can be a script of the repository. The record of the step names the commit.
 - The `host` block of the project lists the class: `slots = {"mutation": 1}`.
 - The command exits with code 0 when the head is clean, and with another code when the run fails. A run that applied no mutant is a failed run, and the command says so.
 - A failed run prints one finding per line on its standard output, as `finding: path:line: text`, for example `finding: internal/cli/check.go:112: a mutant lived: CONDITIONALS_NEGATION`. The output of a failed host job is the end of its log, so it can hold other lines of the tool, such as the `KILLED <TYPE> at file:line:col` lines of gremlins. Only a line that starts with the literal prefix `finding: ` is a finding, and the finding is the text after the prefix. A failed run with no such line gives each non-blank line, the last 20 at most.

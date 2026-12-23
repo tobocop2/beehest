@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
-	"sync"
 	"time"
 
 	"github.com/tobocop2/beehest/internal/config"
@@ -34,14 +32,14 @@ type Wiring struct {
 	Sandbox Sandbox
 	// Checkout makes the checkout of a request that names a commit (see Programs).
 	Checkout func(ctx context.Context, project, item, dir, at string) (string, func(), error)
+	// Clone returns the folder and the command line of a host job that runs line at the commit at. The project has the cluster of the job as its build host (see Programs).
+	Clone func(ctx context.Context, h host.Host, project model.Project, at, line string) (folder, command string, err error)
 	// JobEnv is the whole environment of a command or a program gate that runs as a host job on this machine.
 	JobEnv []string
 	// Host builds the host that the build host of a project names.
 	Host func(project model.Project) (host.Host, error)
-	// Scope starts a test scope on first use of a command step when agents.reap_leftovers is on. Nil means the probe of the proc package.
-	Scope func() error
-	// Log returns the logger for the warning of a host with no user scope. Nil means no warning is written.
-	Log func() *slog.Logger
+	// Scoped says whether a command step runs in a systemd user scope, which stops the processes that the step leaves behind. Nil means that no step does.
+	Scoped func() bool
 }
 
 // New runs command steps in the worktree of the item, or on the host of the project.
@@ -52,10 +50,10 @@ func New(cfg config.Config, wiring Wiring) Programs {
 		Sandbox: wiring.Sandbox,
 
 		Checkout: wiring.Checkout,
+		Clone:    cloneOf(cfg, wiring),
+		Local:    LocalRunner(wiring.Repository, gitexec.NewRepositories(wiring.Repos)),
 
-		Local: LocalRunner(wiring.Repository, gitexec.NewRepositories(wiring.Repos)),
-
-		Exec: reaperOf(cfg.Agents.ReapLeftovers, wiring),
+		Exec: reaperOf(wiring.Scoped),
 
 		Hosts: func(project, cluster string) (host.Host, error) {
 			return BuildHostOf(cfg, wiring.Host, project, cluster)
@@ -68,32 +66,29 @@ func New(cfg config.Config, wiring Wiring) Programs {
 	}
 }
 
-// reaperOf returns the Exec function of the programs: a command step stops its leftovers when the setting is on and a systemd user scope starts.
-// A host where no scope starts keeps the kill of the process group and logs one warning, so that an upgrade does not stop a step that ran before.
-// The first step tests the scope, and the answer holds for the process.
-func reaperOf(enabled bool, wiring Wiring) func(proc.ExecRunner) proc.Runner {
-	reaping := sync.OnceValue(func() bool { return enabled && scopeStarts(wiring) })
+// cloneOf returns the Clone function of the programs: it gives the wiring the project as a run on the cluster sees it. It is nil for a wiring with no Clone.
+func cloneOf(cfg config.Config, wiring Wiring) func(ctx context.Context, h host.Host, project, cluster, at, line string) (string, string, error) {
+	if wiring.Clone == nil {
+		return nil
+	}
 
-	return func(spec proc.ExecRunner) proc.Runner {
-		spec.Reap = reaping()
+	return func(ctx context.Context, h host.Host, project, cluster, at, line string) (folder, command string, err error) {
+		on, err := OnCluster(cfg.Projects[project].Project, cluster)
+		if err != nil {
+			return "", "", err
+		}
 
-		return spec
+		return wiring.Clone(ctx, h, on, at, line)
 	}
 }
 
-// scopeStarts tells whether a systemd user scope starts, and logs the warning when it does not.
-func scopeStarts(wiring Wiring) bool {
-	probe := wiring.Scope
-	if probe == nil {
-		probe = proc.ProbeScope
-	}
+// reaperOf returns the Exec function of the programs: a command step stops its leftovers when it runs in a systemd user scope.
+func reaperOf(scoped func() bool) func(proc.ExecRunner) proc.Runner {
+	return func(spec proc.ExecRunner) proc.Runner {
+		spec.Reap = scoped != nil && scoped()
 
-	err := probe()
-	if err != nil && wiring.Log != nil {
-		wiring.Log().Warn("agents.reap_leftovers is on, but no systemd user scope starts, so command steps keep the kill of the process group only", "cause", err)
+		return spec
 	}
-
-	return err == nil
 }
 
 // LocalRunner returns the runner of a program of a project with the environment of the process. A git call runs with the hooks of the repository off,

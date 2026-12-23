@@ -41,7 +41,7 @@ A package imports its own layer and lower layers. `depguard` in `.golangci.yml` 
 | [Agent runs](design/agent-runs.md) | Agent runs, the scope check of a step and the lane papers. |
 | [Sandbox](design/sandbox.md) | The sandbox of an agent step and of the gate. |
 | [Gate](design/gate.md) | The gate command, its steps and their three states. |
-| [Runtime checks](design/runtime-checks.md) | The ledger, the runner pool, `beehest doctor`, preflight and the review poll. |
+| [Runtime checks](design/runtime-checks.md) | The ledger, the runner pool, `beehest doctor`, the readiness checks, preflight and the review poll. |
 | [Merge](design/merge.md) | The merge guards, the batch merge and the remediation tools. |
 | [The trust boundary](design/trust.md) | The threat model, the credential roles, the ruleset and its two required statuses, the sandbox default, the ledger and the claim fence. |
 

@@ -73,6 +73,11 @@ func askUnder(ctx context.Context, spec Spec, p Profile, q Question) model.Comma
 		return PlainAsker(ctx, q)
 	}
 
+	return askConfined(ctx, c, runDir, q)
+}
+
+// askConfined asks the question under the confinement c with a closed plan, whose one write path besides the system ones is runDir.
+func askConfined(ctx context.Context, c confinement, runDir string, q Question) model.CommandResult {
 	c.plan = closedPlan(c.plan, runDir)
 
 	ctx, cancel := limited(ctx, q.Timeout)

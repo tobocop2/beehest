@@ -58,7 +58,7 @@ def _tip_lines(name, tip, file, seen):
 
     return seen[file], ""
 
-def _read_merge(name, m, tip, seen):
+def _read_merge(name, m, parents, tip, seen):
     """The entry of one merge, and a problem."""
     named, problem = _git(name, ["log", "-1", "--format=%s", m], [])
     if problem != "":
@@ -84,13 +84,13 @@ def _read_merge(name, m, tip, seen):
         if len(gone) > 0:
             lost.append(struct(file = file, count = len(gone), lines = gone[:LINES_SHOWN]))
 
-    return struct(merge = m, subject = named.stdout.strip(), lost = lost, deleted = deleted), ""
+    return struct(merge = m, parents = parents, subject = named.stdout.strip(), lost = lost, deleted = deleted), ""
 
 def merge_survival(name, base, tip):
     """Reads each merge commit of base..tip, oldest first, and returns a struct with `merges` and `error`. A merge counts whatever its subject says, because a sweep of the pull request merges alone gives a confident zero.
     A commit that is no merge is not read, so a change that landed as a squash or a rebase has no entry. A merge that brings the base into the branch (each parent after the first is on the base) is not read either, because the base rewrites its own lines.
     For a merge, the lines that it added against its first parent are checked, one by one and exactly, against the file at the tip. `merges` is a list with one struct for each merge:
-    `merge` (the commit), `subject`, `lost` (a list of structs with `file`, `count` and `lines`, the first LINES_SHOWN lines) and `deleted` (the files that the merge added and that the tip does not hold).
+    `merge` (the commit), `parents` (its parent commits, the first parent first), `subject`, `lost` (a list of structs with `file`, `count` and `lines`, the first LINES_SHOWN lines) and `deleted` (the files that the merge added and that the tip does not hold).
     A file is checked by membership: a line that the tip holds anywhere in the file counts as kept, even when only a copy of it is left, so a lost line that an equal line hides is not listed.
     A file that is gone whole is listed in `deleted` and apart from `lost`, because it is a retirement for a person to check. A file renamed after the merge shows as deleted.
     A git call that fails gives `error`, the text of the failure, and no merges. The failure never ends the run, because the entries are a signal. `error` is an empty text when the read ran.
@@ -116,7 +116,7 @@ def merge_survival(name, base, tip):
         if synced:
             continue
 
-        entry, problem = _read_merge(name, ids[0], tip, seen)
+        entry, problem = _read_merge(name, ids[0], ids[1:], tip, seen)
         if problem != "":
             return struct(merges = [], error = problem)
 

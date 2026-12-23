@@ -11,6 +11,12 @@ def capped(step, name, item):
     if step.stop != "":
         fail("REFUSE: the %s step stopped at the %s cap before it finished. Raise the cap or split the item. A plain beehest resume replays this stop. To start the item again, run beehest resume %s, then beehest cancel %s, then beehest run %s." % (name, step.stop, item.id, item.id, item.id))
 
+def range_head(since, check, item):
+    """Returns the head of the range that the review reads. A prompt with an empty end of the range names no diff."""
+    if since == "" or check.head == "":
+        fail("REFUSE: the review has no range to read, because the run has no start commit or the gate gave no head. Check `base_branch` and `source` in the project file. A plain beehest resume replays this stop. To start the item again, run beehest resume %s, then beehest cancel %s, then beehest run %s." % (item.id, item.id, item.id))
+    return check.head
+
 def judged(item, rerun_void):
     """Runs the gate and returns the first result that judged the code. A gate that failed a step is red and judged the code.
     A gate with an unknown step and no failed step is void: the host killed it, or it did not run. It gave no verdict, so the gate runs again.
@@ -28,12 +34,16 @@ def main(item):
     plan = agent(name = "plan", prompt = "prompts/plan.md", model = "sonnet", edits = False, sandbox = sandbox(), inputs = {"item": item})
     capped(plan, "plan", item)
 
+    # since is where the range of each review starts. The base branch gives every commit of the item, also those of an earlier run of the item.
     # The implement step sits behind patched. The true branch is the new code: it reads the facts and gives the implement step the base branch as the input base.
     # A new run, and an open run that did not reach this call, take it. The false branch is the old code, unchanged: a run that already recorded the implement step replays it.
     if patched("implement-base"):
-        implement = agent(name = "implement", prompt = "prompts/implement.md", model = "sonnet", sandbox = sandbox(), inputs = {"item": item, "plan": plan.text, "base": facts().base_branch})
+        base = facts().base_branch
+        since = "origin/" + base if base else plan.head_sha
+        implement = agent(name = "implement", prompt = "prompts/implement.md", model = "sonnet", sandbox = sandbox(), inputs = {"item": item, "plan": plan.text, "base": base})
     else:
         implement = agent(name = "implement", prompt = "prompts/implement.md", model = "sonnet", sandbox = sandbox(), inputs = {"item": item, "plan": plan.text})
+        since = plan.head_sha  # this run recorded no facts, and a new facts step would not fit its record
     capped(implement, "implement", item)
 
     # The rerun of a void gate sits behind patched. A run that already recorded a void gate and the fix step after it replays them as they were.
@@ -55,7 +65,7 @@ def main(item):
                 outputs = ["verdict"],
                 edits = False,
                 sandbox = sandbox(),
-                inputs = {"item": item},
+                inputs = {"item": item, "since": since, "head": range_head(since, check, item)},
             )
             capped(review, "review", item)
             approved = review.verdict == "approve"

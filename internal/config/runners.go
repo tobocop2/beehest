@@ -100,7 +100,7 @@ type agents struct {
 	// 0 means the window is unknown, and no context limit fires.
 	ContextWindowTokens int
 	// ReapLeftovers stops the processes that an agent step or a command step leaves behind when the step ends, also those that left the process group with setsid. The default is true.
-	// False keeps the kill of the process group only. A command step on a host with no systemd user manager keeps it too, with one warning.
+	// False keeps the kill of the process group only. On a host where no systemd user scope starts, both kinds of step keep it too, with one warning.
 	ReapLeftovers bool
 }
 

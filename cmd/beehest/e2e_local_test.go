@@ -46,8 +46,9 @@ func e2eTools() []string {
 // starts with the condition [!exec:name] skip. The desk example needs jq for its gateway and eval scripts, and a SHA-256 tool for its mask:
 // sha256sum on Linux and shasum on macOS. The approvals example also needs ssh-keygen for the signatures, sqlite3 for the ledger and flock for its lock.
 // The maintenance tick takes its lock through perl, which macOS and Linux both have.
+// On macOS the engine finds the developer folder through xcode-select, and make of Apple does not start in the sandbox of a gate without that folder.
 func e2eOptionalTools() []string {
-	return []string{"jq", "sha256sum", "shasum", "ssh-keygen", "sqlite3", "flock", "perl"}
+	return []string{"jq", "sha256sum", "shasum", "ssh-keygen", "sqlite3", "flock", "perl", "xcode-select"}
 }
 
 // e2eReal is the beehestreal command of the scripts.

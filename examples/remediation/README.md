@@ -12,6 +12,8 @@ Edit the project file. Set `base_branch`, `tracker`, `test_report` and `gate`. I
 
 Add the host keys: `build_host`, and a `host(...)` block with `provider = "skypilot"`, `disk_floor_gb`, `setup_command` and `skypilot = skypilot(cloud, region, instance_type, disk_size_gb, spot)`.
 
+Name the programs that your `gate` and your `mutation_command` call in the key `needs`, such as `needs = {"programs": ["git", "gremlins", "jq"]}`. If the gate command sets its own `PATH`, give the same text as `setup`. `beehest doctor` and the run then report a program that the gate host does not have, before the first agent step.
+
 Add the label of the round to an issue by its number.
 
 ## Run the round
