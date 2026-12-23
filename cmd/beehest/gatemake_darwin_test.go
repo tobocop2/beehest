@@ -31,6 +31,10 @@ func makeGate(t *testing.T, command string) (string, int) {
 	}
 
 	box := newGateSandbox(sandboxedProject(model.SandboxOn, config.LocalHost), worktree.CloneLock{Repos: t.TempDir()}, nil)
+	folder, err := adapters{}.developerFolder(config.Config{})
+	require.NoError(t, err)
+
+	box.Developer = folder
 	box.Enforcer = func(string) (sandbox.Enforcer, error) { return enforcer, nil }
 	box.Home = func() (string, error) { return t.TempDir(), nil }
 

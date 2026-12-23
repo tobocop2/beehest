@@ -180,7 +180,8 @@ func newEngine(ctx context.Context, cfg config.Config, opts flow.Options) (*flow
 
 // newEngineWith builds the engine of the run command over a table of adapters. A test passes a table with one adapter replaced.
 func newEngineWith(ctx context.Context, cfg config.Config, opts flow.Options, table adapters) (*flow.Engine, error) {
-	if err := table.writers.start(ctx, cfg, opts); err != nil {
+	table, err := table.started(ctx, cfg, opts)
+	if err != nil {
 		return nil, err
 	}
 
@@ -216,7 +217,8 @@ func engineAdapters(opts flow.Options) adapters {
 
 // newEngineOn builds the engine over a table of adapters. A test passes a table with one adapter replaced.
 func newEngineOn(ctx context.Context, cfg config.Config, opts flow.Options, read pool.Reader, table adapters) (*flow.Engine, error) {
-	if err := table.writers.start(ctx, cfg, opts); err != nil {
+	table, err := table.started(ctx, cfg, opts)
+	if err != nil {
 		return nil, err
 	}
 
@@ -227,6 +229,7 @@ func newEngineOn(ctx context.Context, cfg config.Config, opts flow.Options, read
 // The agent steps get the same function, so one test scope decides for both kinds of step and one warning names them.
 func commandsOf(cfg config.Config, trees worktrees, folders *fstree.Folders, table adapters) (box gaterun.Sandbox, programs program.Programs, scoped func() bool) {
 	box = newGateSandbox(cfg.Projects, worktree.CloneLock{Repos: trees.repos}, folders)
+	box.Developer = table.developer
 	scoped = proc.ScopesStart(cfg.Agents.ReapLeftovers, proc.ProbeScope, table.runLog.logger)
 	wiring := wiringOf(cfg, trees, box, table)
 	wiring.Scoped = scoped
