@@ -49,7 +49,7 @@ while IFS= read -r line; do
   case $line in
     'Read the task below'*) step=plan ;;
     'Make the change that'*) step=implement ;;
-    'Review the last commit'*) step=review ;;
+    'Review the whole change'*) step=review ;;
     'Fix each problem'*) step=fix ;;
     'Write the verdict to '*) write=${line#Write the verdict to }; write=${write%% as JSON*} ;;
   esac
