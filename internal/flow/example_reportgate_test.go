@@ -70,7 +70,10 @@ func TestExample_AGreenChangeWithAWrongReportRunsOneGate(t *testing.T) {
 func TestExample_AWrongReportOfAHeadWithAnOpenFindingCostsAScopedReviewToo(t *testing.T) {
 	t.Parallel()
 
-	const finding = "the retry never stops"
+	const (
+		finding      = "the retry never stops"
+		wrongColumns = "3 columns, expected 4"
+	)
 
 	base, file := exampleRigWithFindings(t, changesThrough(scopedReviews), func(review int) string {
 		switch {
@@ -85,15 +88,24 @@ func TestExample_AWrongReportOfAHeadWithAnOpenFindingCostsAScopedReviewToo(t *te
 	rig := newCommittingRig(t, base, onlyImplementMarker)
 	replyToReports(rig.agentRig, badColumns(), CommandOutput{RC: 0})
 
+	inner := rig.h.agents.result
+	rig.h.agents.result = func(request AgentRequest) agent.Result {
+		if strings.Contains(request.Prompt, fixMarker) && !strings.Contains(request.Prompt, wrongColumns) {
+			rig.commit(t)
+		}
+
+		return inner(request)
+	}
+
 	result, err := runPipeline(rig.h.engine(t), file)
 	require.NoError(t, err)
 
 	fixes := fixPrompts(rig.agentRig)
 	require.Len(t, fixes, scopedReviews, "the fixes of the first candidate, then the fix of its report")
-	assert.Contains(t, fixes[scopedReviews-1], "3 columns, expected 4")
+	assert.Contains(t, fixes[scopedReviews-1], wrongColumns)
 
 	reviews := requestsWith(rig.agentRig, reviewMarker)
-	require.Len(t, reviews, scopedReviews+2, "no scoped review approved the head, so it gets one more although the fix made no commit")
+	require.Len(t, reviews, scopedReviews+2, "no scoped review approved the head, so it gets one more although the fix of the report made no commit")
 	assert.NotContains(t, reviews[scopedReviews].Prompt, fullReview)
 	assert.Contains(t, reviews[scopedReviews+1].Prompt, fullReview)
 	assert.Equal(t, 1, gatesOfRig(rig.agentRig))
@@ -113,11 +125,13 @@ func TestExample_OnlyAHeadThatPassedItsGateKeepsTheResultForTheNextCandidate(t *
 		// unread makes the read of the folder fail.
 		unread bool
 		gates  int
+		// answers go to the questions of the run.
+		answers []string
 	}{
-		"a fix with no commit after a passed gate": {[]string{onlyImplementMarker}, []GateResult{green}, 2, false, 1},
-		"a fix with a commit after a passed gate":  {[]string{onlyImplementMarker, fixMarker}, []GateResult{green}, 2, false, 2},
-		"a fix with no commit after a failed gate": {[]string{onlyImplementMarker}, []GateResult{red, green}, 0, false, 2},
-		"a folder that git cannot read":            {[]string{onlyImplementMarker}, []GateResult{green}, 2, true, 2},
+		"a fix with no commit after a passed gate": {[]string{onlyImplementMarker}, []GateResult{green}, 2, false, 1, nil},
+		"a fix with a commit after a passed gate":  {[]string{onlyImplementMarker, fixMarker}, []GateResult{green}, 2, false, 2, nil},
+		"a fix with no commit after a failed gate": {[]string{onlyImplementMarker}, []GateResult{red, green}, 0, false, 2, []string{gateAgain}},
+		"a folder that git cannot read":            {[]string{onlyImplementMarker}, []GateResult{green}, 2, true, 2, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -139,9 +153,13 @@ func TestExample_OnlyAHeadThatPassedItsGateKeepsTheResultForTheNextCandidate(t *
 				}
 			}
 
-			result, err := runPipeline(rig.h.engine(t), file)
+			rig.h.writer = newFakeWriter()
+			engine := rig.h.engine(t)
+
+			result, questions, err := answerInOrder(t, rig.h, tc.answers, func() (ItemResult, error) { return runPipeline(engine, file) })
 			require.NoError(t, err)
 
+			require.Len(t, questions, len(tc.answers))
 			require.Len(t, fixPrompts(rig.agentRig), 1, "the first candidate goes back once")
 			require.Len(t, rig.heads, len(tc.markers), "one commit for each marker")
 			assert.Equal(t, tc.gates, gatesOfRig(rig.agentRig))

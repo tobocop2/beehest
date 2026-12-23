@@ -53,6 +53,8 @@ func TestExample_AFailingGateRunsNoFullReviewAndARejectAfterItsFixEndsTheLoop(t 
 		return "reject"
 	}, func(int) string { return "[]" })
 	rig.h.gate.results = []GateResult{{Passed: false, Head: rig.head, Report: "lint: unused variable x"}, {Passed: true, Head: rig.head, Tree: exampleTree}}
+	newCommittingRig(t, rig, fixMarker)
+
 	writer := newFakeWriter()
 	rig.h.writer = writer
 

@@ -381,6 +381,13 @@ The inner level runs in this order:
 
 A fix that leaves changes with no commit (`uncommitted`) gets no scoped review. The next scoped fix gets the paths, and that turn counts in `MAX_INNER`. The next scoped review reads the diff since the last review, also when that review belongs to the candidate before it. The same rule sends an implementer back that left changes. If the last scoped fix of a candidate leaves changes, the candidate gets no gate and no other check, and its paths go to the next candidate. When the rounds end, the result field `uncommitted` lists the paths that are still there, and the question of the example to the owner names them.
 
+A fix that makes no commit leaves the commit that was judged already. The loop never pushes that commit again. The item goes on hold with `hold_unmoved` (see [workflow-files.md](workflow-files.md#hold_unmoved)) in two cases:
+
+- The gate failed at this commit. The answer `run the gate again` makes the commit the candidate at once, with no scoped review.
+- The last review read this commit and sent the findings, one of them is still open, and the fix claims none as `resolved` or `wontfix`. The answer `review the commit again` starts a scoped review of the whole change, because the diff since the last review is empty.
+
+An answer for the agent starts another fix in the same turn, up to `HOLD_ASKS` times, and then the loop refuses. The answer `stop the run` records the stop `fix` with the code 9 and ends the loop with `stopped`. A claim and a commit that no review read go to the next review, and changes with no commit go to the next fix, so none of them asks. A void gate keeps its reruns. The question sits behind `patched("unmoved-fix-<n>-<commit>")`, so an open run that is past the fix goes on as it was recorded.
+
 Each candidate then gets the full checks once, in this order. The first entry with findings sends the candidate back to the inner level, and the entries after it do not run.
 
 1. The gate `candidate-gate` on the base. A void result reruns as `candidate-gate-void-<n>`. A void result with a host cause reruns as `candidate-gate-host-<k>`; see "The host loss limit".
@@ -398,7 +405,7 @@ Neither rule lets a head skip the full checks: the loop ends only with a head th
 
 The loop ends when the full review approves and no lane run left a violation. If `rounds` candidates did not end it, the loop is exhausted.
 
-With `lane_check_first`, a candidate whose head passed the last gate of the loop keeps that result and starts no gate, if the item folder is clean. This happens when a fix makes no commit, for example a fix that only writes its report again, or one that only removes the files that the fix before it left. The step `candidate-folder` reads the folder and uses no global ignore file, as the gate does. If the folder has a change with no commit or an untracked file, or if git cannot read it, the gate runs and refuses the folder as before. A gate that failed runs again. The other checks run again too. The engine does not reuse a candidate gate by itself (see [gate.md](gate.md)).
+With `lane_check_first`, a candidate whose head passed the last gate of the loop keeps that result and starts no gate, if the item folder is clean. This happens when a fix makes no commit, for example a fix that only writes its report again, or one that only removes the files that the fix before it left. The step `candidate-folder` reads the folder and uses no global ignore file, as the gate does. If the folder has a change with no commit or an untracked file, or if git cannot read it, the gate runs and refuses the folder as before. A gate that failed runs again at the same commit only when a person asks for it, and a void gate runs again by itself. The answer of the person holds until that gate runs, also when `lane_check` sends the candidate back before it. The other checks run again too. The engine does not reuse a candidate gate by itself (see [gate.md](gate.md)).
 
 A kept result is for the base that its gate read. The loop does not compare the base again, so a base that moved after that gate is judged at the landing only.
 

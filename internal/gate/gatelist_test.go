@@ -48,7 +48,7 @@ func TestSteps_AGateListGivesOneStepForEachSpecAndAFailedStepDoesNotStopTheLater
 	assert.Equal(t, []string{"make fmt", "make lint", "make test"}, ran)
 	assert.Equal(t, []gate.Step{step("fmt", gate.StatusPass), step("lint", gate.StatusFail), step("test", gate.StatusPass)}, brief(result.Steps))
 	assert.False(t, result.Passed)
-	assert.Contains(t, result.Report, "== lint ==")
+	assert.Contains(t, result.Report, "== lint (exit code 1) ==")
 }
 
 func TestSteps_AGateListThatPassesEveryStepPasses(t *testing.T) {

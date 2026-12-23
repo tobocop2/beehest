@@ -360,7 +360,8 @@ func e2eRevParse(ctx context.Context, dir, revision string) (string, error) {
 	return strings.TrimSpace(result.Stdout), nil
 }
 
-// e2eGate passes every item.
+// e2eGate passes every item, but for the runs that the file red-gates counts: the first gates of the script fail their step lint, one for each line of the file.
+// Each run of the gate adds a line to gates.log.
 type e2eGate struct{ dir string }
 
 // e2eGated reads the commit and the tree of the git folder that e2eSetup makes: the code that the gate ran on.
@@ -388,7 +389,36 @@ func (e2eGate) Submit(_ context.Context, _, _, _, base, _, _ string, _ model.Slo
 
 func (g e2eGate) Run(ctx context.Context, _, _, _ string, _ flow.GateJob) (flow.GateResult, error) {
 	head, tree, err := e2eGated(ctx, g.dir)
-	return flow.GateResult{Passed: true, Head: head, Tree: tree}, err
+	if err != nil {
+		return flow.GateResult{}, err
+	}
+
+	runs, err := e2eAppend(filepath.Join(g.dir, "gates.log"), head)
+	if err != nil {
+		return flow.GateResult{}, err
+	}
+
+	reds, err := os.ReadFile(filepath.Join(g.dir, "red-gates"))
+	if errors.Is(err, os.ErrNotExist) || err == nil && runs > strings.Count(string(reds), "\n") {
+		return flow.GateResult{Passed: true, Head: head, Tree: tree}, nil
+	}
+
+	return flow.GateResult{
+		Head: head, Tree: tree, Report: "== lint (exit code 2) ==\nTHE-CAUSE\n",
+		Steps: []flow.GateStep{{Name: "lint", Status: string(gate.StatusFail), RC: 2, Output: "THE-CAUSE"}},
+	}, err
+}
+
+// e2eAppend adds a line to the file and returns the count of its lines.
+func e2eAppend(file, line string) (int, error) {
+	before, err := os.ReadFile(file) //nolint:gosec // a file of the script
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return 0, err
+	}
+
+	text := string(before) + line + "\n"
+
+	return strings.Count(text, "\n"), os.WriteFile(file, []byte(text), e2eFileMode) //nolint:gosec // a file of the script
 }
 
 func (g e2eGate) Key(context.Context, string, string, string, string, string) (flow.GateKey, error) {
@@ -653,9 +683,16 @@ fi
 if [ "$step" = answer ]; then
   printf '{"report":"# Report\\n","uncaused":"[]","hold":"","pr_title":"The change after the answer","pr_text":"It does what the owner chose."}\n' > "$(field write)"
 fi
-if [ "$step" = fix ]; then
+# When the file fix-commits exists, each fix adds a commit to the folder of the item. When the file fix-hold.json exists, the first fix writes that file as its whole output file,
+# and the step that the answer resumes makes the commit and writes the outputs of a fix.
+work=$step
+if [ "$step" = answer ] && [ -e fix-hold.json ]; then work=fix; fi
+if [ "$step" = fix ] && [ -e fix-hold.json ]; then work=ask; fi
+if [ "$work" = fix ] && [ -e fix-commits ]; then git -C tree -c user.name=e2e -c user.email=e2e@example.com commit -q --allow-empty -m fix; fi
+if [ "$work" = fix ]; then
   printf '{"report":"# Report\\n","uncaused":"[]","hold":"","resolved":"[]","wontfix":"[]","pr_title":"The change","pr_text":"It does the change."}\n' > "$(field write)"
 fi
+if [ "$work" = ask ]; then cat fix-hold.json > "$(field write)"; fi
 # The sweep step answers its report output and records the first line of the prompt of the example, the line that loads the skill. The line before it is the login line of this harness.
 if [ "$step" = sweep ]; then
   printf '{"report":"# Report\\n"}\n' > "$(field write)"

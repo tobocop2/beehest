@@ -317,7 +317,11 @@ func TestDirtyFolder_ALoopThatEndsWithTheFileKeepsTheResultOfItsLastGate(t *test
 	loop, result, err := playFolder(t, rig, folderPlay{changes: 4, fix: func(n int) {
 		if n > 2 {
 			leaveStray(t, rig.dir)
+
+			return
 		}
+
+		gitIn(t, rig.dir, "commit", "-q", "--allow-empty", "-m", fmt.Sprintf("fix %d", n))
 	}})
 
 	require.NoError(t, err)
@@ -488,7 +492,8 @@ func TestDirtyFolder_ARunOfTheBuildBeforeTheFieldReplaysItsAgentsAndRunsTheRefus
 	t.Parallel()
 
 	rig := workRig(t, "src/a.go")
-	loop, _, err := playFolder(t, rig, folderPlay{changes: 1, fix: func(int) {}, afterFirstRead: func() { leaveStray(t, rig.dir) }})
+	commits := func(int) { gitIn(t, rig.dir, "commit", "-q", "--allow-empty", "-m", "fix the name") }
+	loop, _, err := playFolder(t, rig, folderPlay{changes: 1, fix: commits, afterFirstRead: func() { leaveStray(t, rig.dir) }})
 
 	require.ErrorIs(t, err, gatepkg.ErrTreeChanged)
 	require.Positive(t, stripUncommitted(t, rig.h))

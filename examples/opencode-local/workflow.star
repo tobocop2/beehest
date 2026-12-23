@@ -1,6 +1,7 @@
 # A workflow whose agent steps run OpenCode on a local model that lilbee serves. No hosted model account is needed.
 # The items are GitHub issues, and the result is a draft pull request. Run an item with `beehest run <item> <project> --workflow workflow.star`.
 
+load("@beehest//hold.star", "HOLD_ASKS", "hold_unmoved")
 load("@beehest//review_fix.star", "is_void", "void_names")
 
 # The model of every agent step: lilbee/ and the key under provider.lilbee.models in the OpenCode config. The line `Model:` of the README names the same key.
@@ -14,6 +15,9 @@ BASE = env("BASE", default = "main")
 
 # The gates in a row that may give no verdict before the item stops.
 VOID_LIMIT = 3
+
+# The most passes of an item: a gate, a review and a fix.
+PASSES = 3
 
 def capped(step, name, item):
     """Stops the item when a cap ended the agent step. The output `stop` is "turns", "budget" or "context", and the work of a capped run may be half done."""
@@ -38,6 +42,26 @@ def judged(item):
 
     fail("REFUSE: the gate gave no verdict %d times in a row. The steps with no result: %s. The code was not judged. Fix the host or the gate command, then run beehest run %s again." % (VOID_LIMIT, void_names(check), item.id))
 
+# The first answer to a fix that made no commit.
+AGAIN = "check the commit again"
+
+def fixed(item, check, findings, attempt):
+    """Runs the fix agent of the pass `attempt`. A fix that made no commit leaves the commit that was judged already, so the owner chooses: check the commit again, answer the agent, or stop.
+    An answer starts another fix, up to HOLD_ASKS times. No check follows the last pass, so there is no question then.
+    The question sits behind patched: a run that is past the fix goes on as it was recorded."""
+    for asks in range(HOLD_ASKS + 1):
+        fix = agent(name = "fix", prompt = "prompts/fix.md", runner = RUNNER, model = MODEL, sandbox = sandbox(), inputs = {"item": item, "findings": findings})
+        capped(fix, "fix", item)
+        if attempt == PASSES - 1 or fix.head_sha != check.head or fix.uncommitted != "" or not patched("unmoved-%d-%d" % (attempt, asks)):
+            return
+        asked = hold_unmoved("unmoved-%d-%d" % (attempt, asks), item.id, fix, check, AGAIN)
+        if asked.stop:
+            fail("REFUSE: the fix step made no commit for item %s, and the owner stopped the run. A plain beehest resume replays this stop. To start the item again, run beehest resume %s, then beehest cancel %s, then beehest run %s." % (item.id, item.id, item.id, item.id))
+        if asked.text == "":
+            return
+        findings = asked.text + "\n\n" + findings
+    fail("REFUSE: the fix step made no commit for item %s, also after %d answers. A plain beehest resume replays this stop. To start the item again, run beehest resume %s, then beehest cancel %s, then beehest run %s." % (item.id, HOLD_ASKS, item.id, item.id, item.id))
+
 def main(item):
     # Every agent step runs in the sandbox with no network list: OpenCode reaches the model server on the loopback address.
     plan = agent(name = "plan", prompt = "prompts/plan.md", runner = RUNNER, model = MODEL, sandbox = sandbox(), edits = False, inputs = {"item": item})
@@ -52,7 +76,7 @@ def main(item):
     # A pass is one gate, one review and, when the head is not approved, one fix. The loop stops at the first approved head.
     approved = False
 
-    for _ in range(3):
+    for attempt in range(PASSES):
         check = judged(item)
         findings = check.report
 
@@ -75,8 +99,7 @@ def main(item):
         if approved:
             break
 
-        fix = agent(name = "fix", prompt = "prompts/fix.md", runner = RUNNER, model = MODEL, sandbox = sandbox(), inputs = {"item": item, "findings": findings})
-        capped(fix, "fix", item)
+        fixed(item, check, findings, attempt)
 
     # The engine pushes the head that the gate and the review saw, so no step of the item needs a credential, and then opens a draft pull request.
     # An item that used all of its passes is not pushed.

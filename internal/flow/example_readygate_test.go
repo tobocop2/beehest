@@ -99,6 +99,7 @@ func TestExample_ABlockingFindingAtTheCapHoldsTheItemWithNoGateAndShowsTheFindin
 		return movedFinding
 	})
 	rig.setRound("fix_rounds", oneFixRound)
+	newCommittingRig(t, rig, fixMarker)
 
 	done := pipelineInBackground(rig.h.engine(t), file)
 	waitOn(t, ownerAsks(t, rig.h))

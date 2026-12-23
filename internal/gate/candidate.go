@@ -13,11 +13,16 @@ const (
 
 	// stepHeadGate is the name of the marker line that the job of a candidate head writes for itself.
 	stepHeadGate = model.StepHeadGate
+
+	// cutWord ends the marker line of a step whose output is longer than OutputLimit.
+	cutWord = " cut"
 )
 
 // marker is one marker line of a job log: the code that it gives, and the output of the step, which the job wrote just above the line.
+// cut is true when the job says that the start of the output did not fit.
 type marker struct {
 	code, output string
+	cut          bool
 }
 
 // readMarkers lists the marker lines of the log for each step name, in log order. The output of a marker is the text between the line of the closing block
@@ -34,8 +39,8 @@ func readMarkers(log string) map[string][]marker {
 			continue
 		}
 
-		if name, code, ok := markerLine(line); ok {
-			found[name] = append(found[name], marker{code: code, output: strings.Trim(strings.Join(lines[start:i], "\n"), "\n")})
+		if name, code, cut, ok := markerLine(line); ok {
+			found[name] = append(found[name], marker{code: code, cut: cut, output: strings.Trim(strings.Join(lines[start:i], "\n"), "\n")})
 			start = i + 1
 		}
 	}
@@ -43,12 +48,13 @@ func readMarkers(log string) map[string][]marker {
 	return found
 }
 
-// markerLine reads the step name and the code of a marker line. False means that the line is not a marker line.
-func markerLine(line string) (name, code string, ok bool) {
+// markerLine reads the step name and the code of a marker line, and whether the line ends with cutWord. A false ok means that the line is not a marker line.
+func markerLine(line string) (name, code string, cut, ok bool) {
 	rest, isMarker := strings.CutPrefix(line, stepMarker+" ")
-	name, code, cut := strings.Cut(rest, " rc=")
+	name, code, hasCode := strings.Cut(rest, " rc=")
+	code, cut = strings.CutSuffix(strings.TrimSpace(code), cutWord)
 
-	return name, strings.TrimSpace(code), isMarker && cut
+	return name, code, cut, isMarker && hasCode
 }
 
 // baseWord is the word that gives each step of a candidate head the base: the commit that the engine read and the name of the base branch.
@@ -85,17 +91,25 @@ func stepWord(project model.Project, pins []Pin, n int, spec model.GateSpec) str
 	command := limited(project, stepLimited(spec, "sh -c "+model.ShellQuote(probed(pins, spec.Command))))
 	run := strings.Join(append(append(before, command), after...), " && ")
 	file := "../step." + strconv.Itoa(n+1) + ".out"
-	code, output := resultVarNames(n)
-	limit := strconv.Itoa(OutputLimit(len(Specs(project))))
+	code, output, cut := resultVarNames(n)
+	limit := OutputLimit(len(Specs(project)))
+	tool := tailTool(program)
 
-	return "{ { " + run + "; } > " + file + " 2>&1; " + code + "=$?; " + catTool(program) + " " + file + "; " + output + "=$(" + tailTool(program) + " -c " + limit + " " + file + `); [ "$` + code + `" = 0 ] || stepfail=1; }`
+	return "{ { " + run + "; } > " + file + " 2>&1; " + code + "=$?; " + catTool(program) + " " + file + "; " + output + "=$(" + tool + " -c " + strconv.Itoa(limit) + " " + file + "); " +
+		cutProbe(cut, tool, file, limit) + `; [ "$` + code + `" = 0 ] || stepfail=1; }`
 }
 
-// resultVarNames are the names of the two job-shell variables that hold the result of step n: its exit code and the last bytes of its output.
-func resultVarNames(n int) (code, output string) {
+// cutProbe is the word that sets the variable cut to cutWord when the file is longer than limit bytes. It reads the file from the byte after the limit and keeps one byte of it.
+// The dot keeps a line end from the shell, which strips each one at the end of a command substitution.
+func cutProbe(cut, tool, file string, limit int) string {
+	return cut + `=; [ "$(` + tool + " -c +" + strconv.Itoa(limit+1) + " " + file + " | " + tool + ` -c 1; echo .)" = . ] || ` + cut + `="` + cutWord + `"`
+}
+
+// resultVarNames are the names of the three job-shell variables that hold the result of step n: its exit code, the last bytes of its output, and cutWord when the output is longer.
+func resultVarNames(n int) (code, output, cut string) {
 	number := strconv.Itoa(n + 1)
 
-	return "bhrc" + number, "bhout" + number
+	return "bhrc" + number, "bhout" + number, "bhcut" + number
 }
 
 // stepWords are the words that run each step of the gate, in order.
@@ -127,9 +141,9 @@ func closingWord(project model.Project, extra ...string) string {
 	words := []string{"echo", "echo " + outputsMarker}
 
 	for n, spec := range Specs(project) {
-		code, output := resultVarNames(n)
+		code, output, cut := resultVarNames(n)
 
-		words = append(words, "echo", `printf '%s\n' "$`+output+`"`, `echo "`+stepMarker+" "+spec.Name+" rc=$"+code+`"`)
+		words = append(words, "echo", `printf '%s\n' "$`+output+`"`, `echo "`+stepMarker+" "+spec.Name+" rc=$"+code+"$"+cut+`"`)
 	}
 
 	return strings.Join(append(words, extra...), "; ")

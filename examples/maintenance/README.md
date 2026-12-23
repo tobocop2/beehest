@@ -36,7 +36,7 @@ A skip costs no worktree, no agent and no run. The tick writes one row to `runs.
 
 ## When the tests stay red
 
-The gate runs after the update. If it fails, a fix agent runs for at most two rounds. If the tests are still red, the run waits with `wait(choices = ["retry", "hold"])`. Answer `retry` for two more fix rounds, or `hold`. With no answer before `RED_TIMEOUT`, the item holds. Nothing is pushed while the tests fail. A restart of beehest keeps the question and the deadline.
+The gate runs after the update. If it fails, a fix agent runs for at most two rounds. A fix that makes no commit ends the rounds, because the tests would fail again at the same commit. If the tests are still red, the run waits with `wait(choices = ["retry", "hold"])`. Answer `retry` for two more fix rounds, or `hold`. With no answer before `RED_TIMEOUT`, the item holds. Nothing is pushed while the tests fail. A restart of beehest keeps the question and the deadline.
 
 ## Tests
 

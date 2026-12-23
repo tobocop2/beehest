@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/tobocop2/beehest/internal/model"
 )
@@ -55,14 +56,16 @@ func localVerdict(ctx context.Context, request Request, head, out string, code i
 	return failedJob(project, head, out), nil
 }
 
-// failedJob is the result of a gate_program job that exited with a code other than 0: the first marker line of its log, else the output and the step lines.
+// failedJob is the result of a gate_program job that exited with a code other than 0: the first marker line of its log, else the report of its failed steps.
 func failedJob(project model.Project, head, out string) Result {
 	if marked, found := markedResult(out, project); found {
 		marked.Head = head
-		marked.Report = tail(marked.Report + "\nthe log of the gate job:\n" + out)
+		marked.Report = endOf(marked.Report + "\nthe log of the gate job:\n" + out)
 
 		return marked
 	}
 
-	return Result{Report: tail(out), Head: head, Steps: stepMarkerResults(out, project)}
+	steps := stepMarkerResults(out, project)
+
+	return Result{Report: strings.TrimPrefix(jobReport(out, project, steps), "\n"), Head: head, Steps: steps}
 }
