@@ -889,7 +889,7 @@ It returns `merged`, `rejected`, `deferred`, `tip`, `tree`, `gates`, `findings`,
 
 #### The survival library
 
-`load("@beehest//survival.star", "merge_survival")` loads the survival read from the library `lib/survival.star`. `merge_survival(name, base, tip)` runs git in the folder of the item with `command` and returns a struct with `merges` and `error`. `merges` has one struct for each merge commit of `base..tip`, oldest first: `merge`, `subject`, `lost` and `deleted`.
+`load("@beehest//survival.star", "merge_survival")` loads the survival read from the library `lib/survival.star`. `merge_survival(name, base, tip)` runs git in the folder of the item with `command` and returns a struct with `merges` and `error`. `merges` has one struct for each merge commit of `base..tip`, oldest first: `merge`, `parents`, `subject`, `lost` and `deleted`.
 
 - It reads every merge commit, not only the merge of a pull request, because a read of the pull request merges alone gives a confident zero. A commit that is no merge is not read, so a change that landed as a squash or a rebase has no entry.
 - A merge that brings the base into the branch (each parent after the first is on the base) is not read. The base rewrites its own lines, and a loss of the base is no loss of the round.
@@ -900,7 +900,7 @@ It returns `merged`, `rejected`, `deferred`, `tip`, `tree`, `gates`, `findings`,
 - A merge whose lines all survive is listed with empty `lost` and `deleted`. A range with no merge commit gives an empty list.
 - A git command that fails gives the output of git as `error` and an empty `merges`. The call does not end the run. An empty `error` means that the read ran.
 - `examples/remediation/workflow.star` calls it after each landing of the round itself, with the trunk as `base` and the tip of the round branch as `tip`. A hand-off round lands nothing, so it reads nothing, even after the owner merged.
-- The example posts the rows that no earlier landing of the run posted as one `pr_comment` on the integration pull request, and posts nothing when there is no new row. A comment shows 40 rows at most and says how many more there are. A failed git command or a failed post is a line of the run record, and the round goes on.
+- The example posts one `pr_comment` on the integration pull request for the losses that no earlier landing of the run posted, and posts nothing when there is none. The comment has one row for each merge with a new loss: the short commit id, the number of the pull request of a member of this landing or `-`, the count of new lines gone and the count of new files gone. It prints the git commands that show the files and the changes. A comment shows 40 merges at most and says how many more there are. A failed git command or a failed post is a line of the run record, and the round goes on.
 - The result is a signal for a person to read. A later commit can rightly change a line, so the call never fails the run because of a lost line.
 
 #### `hand_off`

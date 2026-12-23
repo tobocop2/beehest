@@ -1310,41 +1310,53 @@ def deferred_line(deferred):
     """The line that names a deferred item and its reason, in the run record and in the message of the round."""
     return "item %s is deferred: %s" % (deferred.item, deferred.reason)
 
-def survival_rows(found):
-    """The table rows of the merges in `found` (the merges of the result of merge_survival) that lost a line or a whole file. A merge that lost nothing has no row."""
-    rows = []
+def survival_rows(found, posted, numbers):
+    """The merges of `found` (the merges of the result of merge_survival) that have a row that `posted` lacks. A row is one file of a merge that lost lines or is gone.
+    Each one is a struct of `record`, its new rows as `posted` keeps them, and `line`, its row in the comment:
+    the short commit id, the pull request and two counts. `numbers` maps the approved head of a member to the number of its pull request: a merge of another commit shows none."""
+    merges = []
     for entry in found:
         subject = entry.subject.replace("|", "/")
         if len(subject) > SURVIVAL_SUBJECT:
             subject = subject[:SURVIVAL_SUBJECT] + "..."
 
-        for lost in entry.lost:
-            rows.append("| %s | %s | %s | %d lines gone |" % (entry.merge[:12], subject, lost.file, lost.count))
-        for file in entry.deleted:
-            rows.append("| %s | %s | %s | file gone |" % (entry.merge[:12], subject, file))
-    return rows
+        rows = [struct(text = "| %s | %s | %s | %d lines gone |" % (entry.merge[:12], subject, lost.file, lost.count), lines = lost.count, files = 0) for lost in entry.lost]
+        rows += [struct(text = "| %s | %s | %s | file gone |" % (entry.merge[:12], subject, file), lines = 0, files = 1) for file in entry.deleted]
+        new = [row for row in rows if row.text not in posted]
+        if len(new) == 0:
+            continue
 
-def report_survival(project, round_settings, n, pr, posted):
-    """Reads which lines of each merge of the round the tip of the round branch still has, and posts the rows that an earlier landing of the run did not post as one comment on the integration pull request `pr`.
-    `posted` is the list of the rows that the run posted already: the call adds each row that it posts, so the comment of a landing holds the new rows only. The range is the merges that the round branch has and the trunk lacks.
-    The comment shows SURVIVAL_ROWS rows at most and says how many more there are. The read is a signal and never fails the round: a failed git call or a failed post is a line in the run record."""
+        found_numbers = ["#%d" % numbers[parent] for parent in entry.parents[1:] if parent in numbers]
+        lines, files = 0, 0
+        for row in new:
+            lines, files = lines + row.lines, files + row.files
+
+        merges.append(struct(record = [row.text for row in new], line = "| %s | %s | %d | %d |" % (entry.merge[:12], (found_numbers + ["-"])[0], lines, files)))
+
+    return merges
+
+def report_survival(project, round_settings, n, pr, posted, approved):
+    """Reads which lines of each merge of the round the tip of the round branch still has, and posts the merges with a loss that an earlier landing of the run did not post as one comment on the integration pull request `pr`.
+    `posted` is the list of the rows that the run posted already, as `survival_rows` returns them: the call adds each new row, so the comment of a landing holds the new losses only. The range is the merges that the round branch has and the trunk lacks.
+    The comment shows the commit, the pull request of a member of `approved` and counts, and the git commands that show the rest of a merge. It shows SURVIVAL_ROWS merges at most and says how many more there are.
+    The read is a signal and never fails the round: a failed git call or a failed post is a line in the run record."""
     tip = base_tip(base = round_settings["base"], members = [], name = "survival-tip-%d" % n).commit
     found = merge_survival(name = "round-survival-%d" % n, base = "origin/" + project.base_branch, tip = tip)
     if found.error != "":
         print("the survival read did not run: " + found.error)
         return
 
-    rows = [row for row in survival_rows(found.merges) if row not in posted]
-    if len(rows) == 0:
+    merges = survival_rows(found.merges, posted, {entry.head: entry.pr for entry in approved if entry.pr})
+    if len(merges) == 0:
         return
 
-    shown = rows[:SURVIVAL_ROWS]
-    more = "" if len(rows) == len(shown) else "\n\n%d more rows are not shown. The lost lines of each file are the counts of the rows above and the diff of the merge." % (len(rows) - len(shown))
+    shown = merges[:SURVIVAL_ROWS]
+    more = "" if len(merges) == len(shown) else "\n\n%d more merges are not shown." % (len(merges) - len(shown))
     posting = pr_comment(
         name = "round-survival-%d" % n,
         key = "survival-%d" % n,
         pr = pr,
-        text = "After this landing, the tip of %s lacks lines that merges of the round added. There are %d new rows. Read each row. A later commit can rightly change a line, and a file that is gone may be a retirement.\n\n| Merge | Subject | File | Result |\n|---|---|---|---|\n%s%s" % (round_settings["base"], len(rows), "\n".join(shown), more),
+        text = "After this landing, the tip of %s lacks lines that merges of the round added. Merges with a new loss: %d. Read each one. A later commit can rightly change a line, and a file that is gone may be a retirement. A pull request of `-` is a merge of no member of this landing. To see the files of a merge, run `git show -m --first-parent --stat <commit>`. To see all that changed since that merge, fetch and run `git diff <commit> origin/%s`.\n\n| Commit | Pull request | Lines gone | Files gone |\n|---|---|---|---|\n%s%s" % (round_settings["base"], len(merges), round_settings["base"], "\n".join([merge.line for merge in shown]), more),
         forbid_text = public_rules(project),
         failure = "return",
     )
@@ -1352,7 +1364,8 @@ def report_survival(project, round_settings, n, pr, posted):
         print("the survival comment was not posted: " + posting.error)
         return
 
-    posted.extend(rows)
+    for merge in merges:
+        posted.extend(merge.record)
 
 def review_foreign(item, pr, project, round_settings):
     """Reviews the pull request `pr` of somebody else and returns the findings of the review, a list.
@@ -2097,7 +2110,7 @@ def round_work(item, project, round_settings, p):
 
             # The survival read after each landing of the round itself. It is a signal on the integration pull request and never stops the round.
             if landing.landed:
-                report_survival(project, round_settings, n, integration.pr, posted)
+                report_survival(project, round_settings, n, integration.pr, posted, approved)
 
         if not merges:
             over = hand_over(q, item.stream, project, round_settings, n)
