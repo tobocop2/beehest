@@ -141,7 +141,7 @@ func (a agents) specOf(request flow.AgentRequest, runner model.Runner, dir strin
 		Sandbox: box, Skills: skills,
 		Adapter: adapter, Runner: runner, Dir: dir, Prompt: request.Prompt, Env: a.env, Redact: request.Redact,
 		Timeout: request.Timeout, IdleTimeout: request.IdleTimeout, Model: request.Model, Resume: request.Resume,
-		MaxTurns: a.maxTurns, MaxBudget: lowerCap(a.maxBudget, request.MaxBudget),
+		MaxTurns: a.maxTurns, MaxBudget: agent.LowerCap(a.maxBudget, request.MaxBudget),
 		MaxContextPercent: request.MaxContextPercent, ContextWindow: a.contextWindow,
 		Log: tap, OnStart: request.Started, OnReplaced: request.Replaced, Talk: request.Talk, NoEdits: request.NoEdits, Subagents: request.Subagents, Write: outputWrites(request),
 		Traceparent: a.traceparentOf(request), Scope: request.Scope,
@@ -158,19 +158,6 @@ func (a agents) traceparentOf(request flow.AgentRequest) string {
 	span := sha256.Sum256([]byte(spanSalt + request.Run + "/" + request.Call))
 
 	return "00-" + hex.EncodeToString(trace[:traceIDBytes]) + "-" + hex.EncodeToString(span[:spanIDBytes]) + "-01"
-}
-
-// lowerCap returns the lower of two caps in dollars, where 0 means no cap. The cap of a step can lower the global cap and never raise it.
-func lowerCap(global, step float64) float64 {
-	if global <= 0 {
-		return step
-	}
-
-	if step <= 0 {
-		return global
-	}
-
-	return min(global, step)
 }
 
 // Run starts the agent of the login in the worktree of the item and returns what it left: its session, its last message and the skills it called.
@@ -425,7 +412,7 @@ func (a agents) runCosted(ctx context.Context, tap *sessionTap, spec agent.Spec,
 // cost that beehest adds up after each run, and a model with no price gives no cost to add: the cap could not be checked, so the run does not start.
 // A CLI that reports the dollars of each step (Profile.StreamsCost) needs no price: the runner caps the sum of those dollars.
 func (a agents) unpricedCapNote(adapter agent.Adapter, request flow.AgentRequest) string {
-	capped := a.maxRunBudget > 0 || a.maxTreeBudget > 0 || a.maxWeekBudget > 0 || lowerCap(a.maxBudget, request.MaxBudget) > 0
+	capped := a.maxRunBudget > 0 || a.maxTreeBudget > 0 || a.maxWeekBudget > 0 || agent.LowerCap(a.maxBudget, request.MaxBudget) > 0
 	if !capped || a.prices.Has(request.Model) {
 		return ""
 	}
@@ -435,7 +422,7 @@ func (a agents) unpricedCapNote(adapter agent.Adapter, request flow.AgentRequest
 	}
 
 	name := modelPhrase(request.Model)
-	if lowerCap(a.maxBudget, request.MaxBudget) > 0 {
+	if agent.LowerCap(a.maxBudget, request.MaxBudget) > 0 {
 		return fmt.Sprintf("The step has a cost cap for one run, but the agent CLI has no option to cap the cost, and %s has no price in the price table. "+
 			"The step did not start. Set agents.max_budget_usd to 0 and remove max_budget from the step.", name)
 	}

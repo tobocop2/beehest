@@ -56,6 +56,7 @@ To stop, end `beehest serve`. To give the items back, run `beehest round close i
 
 - **`GO_TEST_TIMEOUT` is 180 minutes for `make check`,** and `stale_minutes` is 200. Both are estimates for a host with four cores. Time `make check` once on your host, then set both. Keep `stale_minutes` above `GO_TEST_TIMEOUT`: a test run prints its log when it ends, and the host stops a job whose log does not grow.
 - **One agent step has at most 1000 turns.** A step that reaches the cap stops its item. The other items go on.
+- **One agent step spends at most 50 dollars.** A step that reaches the cap stops its item. A step that a crash or a stop of beehest ends counts at 50 dollars, because its real cost is not known. Raise `max_budget_usd` to change it.
 - **One item spends at most 200 dollars,** counted at the prices of the API, also with a subscription. At the cap the item waits. To go on, raise `max_run_budget_usd` and start `beehest serve` again.
 - **The round reads the queue again after four hours,** or when a run ends.
 - **A step that hangs has no time limit.** Its output does not grow in `beehest status <run> --follow`. Run `beehest cancel <item>`.

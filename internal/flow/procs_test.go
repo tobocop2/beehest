@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -589,6 +590,15 @@ func (b blockingAgents) Run(ctx context.Context, request AgentRequest) (agent.Re
 // procRun is the run that holds a trusted claim in an engine from newProcEngine: the phases of these tests belong to it.
 const procRun = "run-proc"
 
+// runningEngine is the context of an engine that nothing stopped, for an engine with no store.
+type runningEngine struct{ dbos.Context }
+
+func (runningEngine) Err() error { return nil }
+
+func (runningEngine) GetWorkflowSteps(dbos.Client, string, ...dbos.GetWorkflowStepsOption) ([]dbos.StepInfo, error) {
+	return nil, errors.New("the engine of this test has no store")
+}
+
 func newProcEngine(t *testing.T, agents agents) *Engine {
 	t.Helper()
 
@@ -596,7 +606,7 @@ func newProcEngine(t *testing.T, agents agents) *Engine {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, held.Close()) })
 
-	engine := &Engine{deps: Deps{Agents: agents, Trees: fakeTrees{}}, procs: newGroups(t), logger: newLogger(io.Discard, runRedactor(nil)), ledger: held}
+	engine := &Engine{ctx: runningEngine{}, deps: Deps{Agents: agents, Trees: fakeTrees{}}, procs: newGroups(t), logger: newLogger(io.Discard, runRedactor(nil)), ledger: held}
 	holdClaim(engine, procRun, claimHold{renewed: time.Now()})
 
 	return engine

@@ -264,10 +264,12 @@ func (c *Client) outputOf(row dbos.WorkflowStatus) (any, error) {
 // so beehest resume keeps the cost of the failed run that it runs again.
 const failedRunsStream = "failed_runs"
 
-// failedRun is one entry of the stream of failed runs: the agent call and the cost of the run.
+// failedRun is one entry of the stream of failed runs: the agent call, the cost of the run and the ids of the executions that the cost holds.
 type failedRun struct {
 	Call string `json:"call"`
 	agent.Spend
+	// Executions is left out of an entry of a run that ran no agent, and of an entry that an earlier build wrote.
+	Executions []string `json:"executions,omitempty"`
 }
 
 // runView reads the step records of a run and makes its step lines with runLines. Each view of the client reads a run here.
@@ -310,14 +312,21 @@ func (l *StepLine) openGate() bool {
 }
 
 // runLines makes the step lines of a run from its records and adds the cost of each failed agent run from its stream. Every total of a cost reads
-// its lines here. The read of the stream is a snapshot, because a plain read waits until the run ends. The lines come back with an error of the read too.
+// its lines here. The lines come back with an error of the read too.
 func runLines(ctx storeView, id string, records []dbos.StepInfo, state RunState, open bool, now time.Time) ([]StepLine, error) {
-	runs, _, err := dbos.ReadStream[failedRun](ctx.flow, id, failedRunsStream, dbos.WithReadStreamSnapshot())
-	if err != nil {
-		err = fmt.Errorf("read the cost of the failed agent runs of %s: %w", id, err)
-	}
+	runs, err := readFailedRuns(ctx, id)
 
 	return withFailedRuns(stepLines(ctx.registry, records, state, open, now), runs), err
+}
+
+// readFailedRuns reads the stream of failed runs of a run. The read is a snapshot, because a plain read waits until the run ends.
+func readFailedRuns(ctx storeView, id string) ([]failedRun, error) {
+	runs, _, err := dbos.ReadStream[failedRun](ctx.flow, id, failedRunsStream, dbos.WithReadStreamSnapshot())
+	if err != nil {
+		return nil, fmt.Errorf("read the cost of the failed agent runs of %s: %w", id, err)
+	}
+
+	return runs, nil
 }
 
 // withFailedRuns adds the cost of each failed run to the line of its call. A call that the run has not reached again since a resume gets a line of its own.

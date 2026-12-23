@@ -318,8 +318,8 @@ func TestFreeModel_ARunCapCheckThatCannotReadTheChainReturnsTheError(t *testing.
 	engine, client := forkOfModels(t, freeModel, freeModel)
 	run := forked(t, client, atSecondStep(testRun))
 
-	// The run sum reads the records of the run first, so the second read of the store is the one for the run itself.
-	for _, at := range []int{2, 3} {
+	// The run sum reads the records of the run and its start first, so the third read of the store is the one for the run itself.
+	for _, at := range []int{2, 3, 4} {
 		failing := &Engine{ctx: &failingRead{Context: engine.ctx, at: at}, ledger: engine.ledger, registry: engine.registry, maxRunBudget: 100}
 
 		_, err := failing.checkCaps("q", run)

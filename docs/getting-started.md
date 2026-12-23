@@ -35,7 +35,7 @@ The gate is `make check`, and it must write JUnit XML to `reports/*.xml`. The re
 
 The workflow runs the gate before the first agent step. If the gate cannot run, or if it fails on the base branch, the run stops and starts no agent. After you repair the base branch, start the item again with the commands in the error. An item with no commit of its own moves to the new base. If you amended or rebased the base branch, the item cannot move: add a new item with `beehest item add`, and run that item.
 
-`beehest init` sets no dollar cap. Set `max_run_budget_usd` in `runners.star` to limit the cost of a run.
+`beehest init` sets no dollar cap. Set `max_budget_usd` and `max_run_budget_usd` in `runners.star` to limit the cost of a step and of a run.
 
 `beehest init` also writes the editor stubs of the builtins into `stubs/` of the config folder. The stubs are generated. `beehest run`, `beehest round continue`, `beehest round restart` and `beehest serve` replace them when the binary changes.
 

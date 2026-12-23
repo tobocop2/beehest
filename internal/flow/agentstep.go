@@ -625,7 +625,7 @@ func (s *script) runOnce(name string, in PhaseInput) (PhaseOutput, error) {
 		return ended, err
 	}
 
-	if writeErr := dbos.WriteStream(s.ctx, failedRunsStream, failedRun{Call: name, Spend: ended.Spend}); writeErr != nil {
+	if writeErr := dbos.WriteStream(s.ctx, failedRunsStream, failedRun{Call: name, Spend: ended.Spend, Executions: ended.executions()}); writeErr != nil {
 		s.e.logger.Warn("cannot keep the cost of the failed agent run; the totals leave it out", "item", s.in.Item, "step", name, "error", writeErr)
 	}
 

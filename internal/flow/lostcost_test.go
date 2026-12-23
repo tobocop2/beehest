@@ -57,4 +57,5 @@ func TestLostCost_TheRunCapCountsTheCostOfALostRunThatOnlyTheLedgerHolds(t *test
 	assert.Equal(t, scopeRun, stop.Scope)
 	assert.InDelta(t, sessionTotal, stop.Spent, 0, "the sum holds the lost run and the run that resumed it, each once")
 	assert.Len(t, h.agents.seen(), 2, "the second step does not start past the cap")
+	assertCapsRead(t, engine, sessionTotal)
 }

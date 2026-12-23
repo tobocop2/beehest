@@ -18,7 +18,7 @@ permissions:
 # cmd/beehest into parts. The test-shards jobs run the parts and the shards, and the test job wants the coverage profile of each. The matrix
 # of test-shards has one job for each part of cmd/beehest and one for each three flow shards. Job 1 also runs the other packages.
 env:
-  FLOW_SHARD_COUNT: "21"
+  FLOW_SHARD_COUNT: "24"
   CMD_SHARD_COUNT: "3"
   # A flow shard runs as many tests at one time as it has procs. With one proc each, the three shards of a job left a 4-core runner idle and
   # each shard took almost twice the time. The runs of the parts of cmd/beehest keep their four procs.
@@ -81,7 +81,7 @@ jobs:
       - name: Agent rules
         run: make governance-verify
 
-  # The race tests need more CPU time than one 4-core runner gives in the 30 minute limit of a job, so ten jobs run them. The slice of a job
+  # The race tests need more CPU time than one 4-core runner gives in the 30 minute limit of a job, so eleven jobs run them. The slice of a job
   # (make GO_TEST_SLICE) is its share of the go test runs. Each run starts when its job starts to test, and it ends at the go test timeout of
   # 18 minutes (GO_TEST_TIMEOUT) at the latest. The job limit of 35 minutes is that timeout plus 17 minutes for the setup and the build, so
   # a hung run is stopped by its own timeout, which prints the goroutines, and not by the job limit.
@@ -92,7 +92,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        slice: ["1/10", "2/10", "3/10", "4/10", "5/10", "6/10", "7/10", "8/10", "9/10", "10/10"]
+        slice: ["1/11", "2/11", "3/11", "4/11", "5/11", "6/11", "7/11", "8/11", "9/11", "10/11", "11/11"]
     # The store tests run on SQLite and on Postgres. Each Postgres run makes its own database on this server and drops it at the end.
     services:
       postgres:

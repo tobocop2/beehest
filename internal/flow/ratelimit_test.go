@@ -45,9 +45,18 @@ func limitedHarness(t *testing.T, wall time.Time) *harness {
 
 	h := newHarness(t)
 	h.flowIs(t, fixFlow)
-	h.wall = func() time.Time { return wall }
+	h.wall = func() time.Time { return wall.Add(time.Duration(h.later.Load())) }
 
 	return h
+}
+
+// resumeLater resumes the failed run one second later on the wall clock of the harness: a resume never starts in the millisecond of the run that failed.
+func resumeLater(t *testing.T, h *harness, engine *Engine, client *Client) (ItemResult, error) {
+	t.Helper()
+
+	h.later.Add(int64(time.Second))
+
+	return resumeAndJoin(t, engine, client)
 }
 
 // recordsOfTestRun reads the step records of the test run with their outputs.
@@ -412,7 +421,7 @@ func TestRateLimit_AResumeKeepsTheCostOfTheFailedRunInEveryTotal(t *testing.T) {
 	require.ErrorContains(t, err, "neither the agent nor the usage read gives a reset time")
 
 	client := h.client(t, testVersion)
-	_, err = resumeAndJoin(t, engine, client)
+	_, err = resumeLater(t, h, engine, client)
 	require.NoError(t, err, "the rerun of the resume ends well")
 
 	assertTotals(t, engine, client, 1.0)
@@ -453,7 +462,7 @@ func TestRateLimit_AResumeKeepsTheLimitRecordOfAnEarlierRun(t *testing.T) {
 	require.ErrorContains(t, err, "neither the agent nor the usage read gives a reset time")
 
 	client := h.client(t, testVersion)
-	_, err = resumeAndJoin(t, engine, client)
+	_, err = resumeLater(t, h, engine, client)
 	require.NoError(t, err, "the rerun of the resume ends well")
 
 	assertTotals(t, engine, client, 1.2)
@@ -471,10 +480,10 @@ func TestRateLimit_TwoResumesKeepTheCostOfBothFailedRuns(t *testing.T) {
 	require.ErrorContains(t, err, "neither the agent nor the usage read gives a reset time")
 
 	client := h.client(t, testVersion)
-	_, err = resumeAndJoin(t, engine, client)
+	_, err = resumeLater(t, h, engine, client)
 	require.ErrorContains(t, err, "neither the agent nor the usage read gives a reset time", "the rerun of the first resume fails at the limit again")
 
-	_, err = resumeAndJoin(t, engine, client)
+	_, err = resumeLater(t, h, engine, client)
 	require.NoError(t, err, "the rerun of the second resume ends well")
 
 	assertTotals(t, engine, client, 1.4)
@@ -655,7 +664,7 @@ func TestRateLimit_AResumeAfterTheStoreRefusedTheLimitRecordOfASecondRunCountsEa
 	require.ErrorContains(t, err, refusedText)
 	liftRefusal(t, h)
 
-	_, err = resumeAndJoin(t, engine, h.client(t, testVersion))
+	_, err = resumeLater(t, h, engine, h.client(t, testVersion))
 
 	require.NoError(t, err, "the resume runs the second limited run again, and the limit is gone")
 	assert.Len(t, h.agents.seen(), 3, "two limited runs, then the run of the resume")

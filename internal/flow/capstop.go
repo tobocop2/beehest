@@ -101,15 +101,29 @@ func (e *Engine) weekCap() capLimit {
 	return capLimit{scopeWeek, "the last seven days", "agents.max_week_budget_usd", "BEEHEST_AGENTS_MAX_WEEK_BUDGET_USD", e.maxWeekBudget, "all items"}
 }
 
-// checkCaps reads the caps and the sums they count for the item run run. A cap of 0 is not read. The run sum reads the records of the run, so a resume keeps it. The tree and week sums read the ledger.
+// checkCaps reads the caps and the sums they count for the item run run. A cap of 0 is not read. The run sum reads the records of the run and its lost executions in the ledger, so a resume keeps it.
+// The tree and week sums read the ledger. An unknown cost can be in more than one sum, so the refusal names each cap that holds it.
 func (e *Engine) checkCaps(name, run string) (capCheck, error) {
+	var held []capLimit
+
+	var unpriced []ledger.Unpriced
+
 	for _, c := range e.capsSet() {
-		if stop, err := e.underCap(name, c.cap, run, c.sum); err != nil || stop != nil {
-			return capCheck{Stop: stop}, err
+		spent, rows, err := e.settledSum(c, run)
+
+		switch {
+		case err != nil:
+			return capCheck{}, err
+		case spent.Unknown && !spent.Unreadable:
+			held, unpriced = append(held, c.cap), append(unpriced, rows...)
+		default:
+			if stop, err := overCap(name, c.cap, spent); err != nil || stop != nil && len(held) == 0 {
+				return capCheck{Stop: stop}, err
+			}
 		}
 	}
 
-	return capCheck{}, nil
+	return capCheck{}, unknownCost(name, held, unpriced)
 }
 
 // sumOf reads the sum that a cap counts for a run, and the executions of it that hold no cost in the ledger.
@@ -140,18 +154,16 @@ func (e *Engine) capsSet() []cappedSum {
 	return set
 }
 
-// underCap reads the sum of a cap for the run and returns the stop of the step, or nil when the step may start.
-func (e *Engine) underCap(name string, c capLimit, id string, sum sumOf) (*CapStop, error) {
-	spent, unpriced, err := sum(id)
+// settledSum reads the sum of a cap for the run, with the cost of the free models settled, and the executions of it that hold no cost in the ledger.
+func (e *Engine) settledSum(c cappedSum, run string) (agent.Spend, []ledger.Unpriced, error) {
+	spent, unpriced, err := c.sum(run)
 	if err != nil {
-		return nil, err
+		return agent.Spend{}, nil, err
 	}
 
-	if spent, err = e.settleFree(spent, unpriced); err != nil {
-		return nil, err
-	}
+	spent, err = e.settleFree(spent, unpriced)
 
-	return overCap(name, c, spent)
+	return spent, unpriced, err
 }
 
 // settleFree clears the unknown mark of the sum of a cap when each of its executions with no cost ran a model that the config declares free.
@@ -201,16 +213,17 @@ func (e *Engine) ranFree(records []dbos.StepInfo, row ledger.Unpriced) bool {
 	})
 }
 
-// ownSpend sums the recorded cost of the item run id, the failed runs that a resume kept included, and lists the executions with no cost that can clear it.
+// ownSpend sums the recorded cost of the item run id, the failed runs that a resume kept and the executions that no record counts included, and lists the executions with no cost that can clear it.
 // The list is empty when a call with an unknown cost has no execution in the ledger, so a ledger that lost rows cannot clear the cost.
 func (e *Engine) ownSpend(id string) (agent.Spend, []ledger.Unpriced, error) {
-	// The read goes through the context of the engine, not the one of the run: a library call on the context of a run records a step of its own.
-	lines, err := spendLines(e.store(), id)
+	held, lost, err := e.readSpend(id)
 	if err != nil {
 		return agent.Spend{}, nil, err
 	}
 
-	spent := linesSpend(lines)
+	lines := withFailedRuns(stepLines(e.store().registry, held.steps, "", false, time.Time{}), held.failed)
+
+	spent := linesSpend(lines).Plus(ledgerSpend(ledger.SumOf(lost)))
 	if !spent.Unknown {
 		return spent, nil, nil
 	}
@@ -269,25 +282,54 @@ func (e *Engine) originOf(run string) (string, error) {
 	return rows[0].ForkedFrom, nil
 }
 
-// overCap is the stop of an agent step that may not start under a cap, or nil when it may. A sum that holds an unknown cost fails the step instead:
-// the cap cannot be checked against a cost that is not known.
+// overCap is the stop of an agent step that may not start under a cap, or nil when it may. A sum that holds a cost that cannot be read fails the step instead:
+// the cap cannot be checked against it.
 func overCap(name string, c capLimit, spent agent.Spend) (*CapStop, error) {
 	switch {
 	case spent.Unreadable:
 		return nil, fmt.Errorf("the agent step %s does not start: the cap for %s is $%s, but a recorded cost of an earlier agent step cannot be read, "+
 			"so the cap cannot be checked. Repair or remove that record, or set %s (or %s) to 0 for no cap", name, c.subject, dollars(c.limit), c.key, c.env)
-	case spent.Unknown:
-		return nil, fmt.Errorf("the agent step %s does not start: the cap for %s is $%s, but the cost is unknown for an earlier agent step "+
-			"(its model has no price), so the cap cannot be checked. "+
-			"Declare the price of the model with price() in runners.star and restart beehest, or set %s (or %s) to 0 for no cap. "+
-			"A price of 0 also covers earlier steps of that model; any other price covers steps that start after the restart", name, c.subject, dollars(c.limit), c.key, c.env)
 	case spent.Cost < c.limit:
 		return nil, nil //nolint:nilnil // no stop is the answer: the step may start
 	}
 
 	return &CapStop{Scope: c.scope, Cap: c.limit, Spent: spent.Cost, Note: fmt.Sprintf("the agent step %s waits: the cap for %s is $%s and the agent steps of %s spent $%s. "+
 		"The cap is checked when a step starts, so the last step can pass it by its own cost. "+
-		"Raise %s (or %s) and restart beehest, or set it to 0 for no cap", name, c.subject, dollars(c.limit), c.spenders, dollars(spent.Cost), c.key, c.env)}, nil
+		"Raise %s (or %s) and restart beehest, or set it to 0 for no cap", name, c.subject, dollars(c.limit), c.spenders, dollars(spent.Cost)+spendMarks(spent), c.key, c.env)}, nil
+}
+
+// unknownCost is the refusal of an agent step under the caps whose sums hold an unknown cost, or nil for no cap. It names each cap, because a cap that stays set refuses the step again,
+// and the first step that a stop or a crash of the engine ended, or else the price of the model.
+func unknownCost(name string, held []capLimit, unpriced []ledger.Unpriced) error {
+	if len(held) == 0 {
+		return nil
+	}
+
+	limits, settings := capWords(held)
+
+	if at := slices.IndexFunc(unpriced, func(row ledger.Unpriced) bool { return row.Lost }); at >= 0 {
+		return fmt.Errorf("the agent step %s does not start: %s, but the cost is unknown for the earlier agent step %s of run %s. "+
+			"beehest stopped while that step ran, and the step had no cost cap, so the cap cannot be checked. "+
+			"To go on past this step, set %s to 0 for no cap, restart beehest and run beehest resume for the item. "+
+			"Also set max_budget_usd in agents() of runners.star or in the agent() call: a step that stops after that counts at that cap",
+			name, limits, strings.TrimSuffix(unpriced[at].Name, ledger.RerunMark), unpriced[at].Run, settings)
+	}
+
+	return fmt.Errorf("the agent step %s does not start: %s, but the cost is unknown for an earlier agent step "+
+		"(its model has no price), so the cap cannot be checked. "+
+		"Declare the price of the model with price() in runners.star and restart beehest, or set %s to 0 for no cap. "+
+		"A price of 0 also covers earlier steps of that model; any other price covers steps that start after the restart", name, limits, settings)
+}
+
+// capWords returns the limits of the caps and their settings, each as one list for a message.
+func capWords(held []capLimit) (limits, settings string) {
+	caps, keys := make([]string, 0, len(held)), make([]string, 0, len(held))
+	for _, c := range held {
+		caps = append(caps, "the cap for "+c.subject+" is $"+dollars(c.limit))
+		keys = append(keys, c.key+" (or "+c.env+")")
+	}
+
+	return strings.Join(caps, " and "), strings.Join(keys, " and ")
 }
 
 // treeSpend sums the cost of every agent execution of the item tree of the run id. It reads the ledger, which the retention of the runs never touches.
@@ -358,16 +400,6 @@ func walkBelow(ctx storeView, id string, load dbos.GetWorkflowStepsOption, fold 
 	}
 
 	return nil
-}
-
-// spendLines returns the lines of a run, with the cost that its step records and its failed runs hold, as the view of the steps reads it.
-func spendLines(ctx storeView, id string) ([]StepLine, error) {
-	records, err := dbos.GetWorkflowSteps(ctx.flow, id, dbos.WithStepsLoadOutput(true))
-	if err != nil {
-		return nil, fmt.Errorf("read the steps of %s: %w", id, err)
-	}
-
-	return runLines(ctx, id, records, "", false, time.Time{})
 }
 
 // recordsSpend sums the cost of the step records of a run and of the failed runs that the run holds.
