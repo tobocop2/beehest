@@ -253,6 +253,7 @@ stdout '^mutation-pr: end count=51 printed=50$'
 ! stdout '(?s)^mutation-pr: end .*^mutation-pr: '
 
 # A changed folder with a non-ASCII name gets its start. git quotes such a name unless core.quotePath is false.
+env GREMLINS_REPORT=likegremlins
 exec git -C repo checkout -q -b folder main
 mkdir repo/ü
 cp cand.go repo/ü/e.go
