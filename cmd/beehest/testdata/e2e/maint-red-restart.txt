@@ -34,7 +34,7 @@ grep -count=4 '^go test' tools.log
 grep -count=1 'gh pr create --draft --head upkeep/api-2026-W44' gh.log
 grep '^2026-W44\tapi\topened\thttps://github.example/acme/pull/1\tdraft pull request\t' home/.upkeep/runs.tsv
 grep '^last_pr=https://github.example/acme/pull/1$' home/.upkeep/state/api.env
-exec git -C remotes/acme/api show --stat upkeep/api-2026-W44
+exec git -C remotes/acme/api log --stat main..upkeep/api-2026-W44
 stdout 'go.sum'
 exec beehestreal status
 stdout 'item-bump-api-2026-W44-r1\tdone'

@@ -79,7 +79,7 @@ func TestDryRun_ALocalExampleRedGateWithEveryStepKnownStillGoesToTheFixAgent(t *
 
 	var out bytes.Buffer
 
-	require.NoError(t, DryRun(t.Context(), flowModules(), dryLocalFile, "12", nil, &out, WithFixture(fixtureOf(t, `{"gate:start": {"passed": true}, "gate:check": [{"passed": false}, {"passed": true}], "agent:plan": {}, "agent:implement": {}, "agent:fix": {}, "agent:review": {}}`))), out.String())
+	require.NoError(t, DryRun(t.Context(), flowModules(), dryLocalFile, "12", nil, &out, WithFixture(fixtureOf(t, `{"gate:start": {"passed": true}, "gate:check": [{"passed": false}, {"passed": true}], "agent:plan": {}, "agent:implement": {}, "agent:fix": {}, "wait:unmoved-0-0-answer": {"answer": "check the commit again"}, "agent:review": {}}`))), out.String())
 
 	assert.Contains(t, out.String(), "agent:fix", "a red gate is judged, so the fix agent runs")
 	assert.Equal(t, 2, strings.Count(out.String(), " gate:check#"), "the gate ran once more after the fix: %s", out.String())

@@ -1,0 +1,29 @@
+# The gate fails, and the fix agent asks the owner a question with no commit. The run shows the question of the agent, and not the question about a fix with no commit.
+# The answer resumes the fix. Its commit goes through a scoped review, the gate and the full review.
+exec beehest run 7 --workflow flow/workflow.star &
+waitstatus 'Which rule holds?'
+
+exec beehest status
+! stdout 'The fix agent made no commit'
+grep -count=1 '^[0-9a-f]+$' gates.log
+
+exec beehest answer 7 The old one
+wait
+stdout 'item 7 finished'
+
+exec beehest status
+stdout '^item-7-r1\tdone\tgate pass at '
+grep -count=2 '^[0-9a-f]+$' gates.log
+grep -count=1 '^fix 1 ' calls.log
+grep -count=1 '^answer ' calls.log
+grep -count=3 '^review ' calls.log
+
+-- red-gates --
+red
+-- fix-commits --
+-- fix-hold.json --
+{"hold":"{\"question\":\"Which rule holds?\",\"options\":[\"The old one\",\"The new one\"],\"recommendation\":\"The old one: the callers use it.\"}"}
+-- verdicts --
+approve
+approve
+approve

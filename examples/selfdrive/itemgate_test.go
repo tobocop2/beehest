@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -15,9 +16,11 @@ import (
 )
 
 // logged is a fake tool: it writes its name and its arguments to the log and fails when RED holds its name and first argument.
+// When NOISY holds them, it prints 40000 bytes.
 const logged = `#!/bin/sh
 echo "$(basename "$0") $*" >> "$CALLS"
-case " $RED " in *" $(basename "$0"):$1 "*) exit 1 ;; esac
+case " $RED " in *" $(basename "$0"):$1 "*) echo "CAUSE-OF-$1" >&2; exit 1 ;; esac
+case " $NOISY " in *" $(basename "$0"):$1 "*) yes "a line of a step that passed" | head -c 40000 ;; esac
 `
 
 // fakeGotestsum is logged with a JUnit report that holds each test that -run names. A test in ABSENT gets no line, as a test with the build tag of another system.
@@ -150,7 +153,7 @@ func runItemGate(t *testing.T, change map[string]string, vars ...string) gateRun
 
 	cmd := exec.CommandContext(t.Context(), "sh", script) //nolint:gosec // the script under test
 	cmd.Dir = repo
-	cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "CALLS="+calls, "RED=", "ABSENT=", "SKIPPED=", "SKIPPED_CMD=", "GO_TEST_P=", "BEEHEST_BASE_SHA="+base) //nolint:forbidigo // the script needs the tools of the environment of the test
+	cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "CALLS="+calls, "RED=", "NOISY=", "ABSENT=", "SKIPPED=", "SKIPPED_CMD=", "GO_TEST_P=", "BEEHEST_BASE_SHA="+base) //nolint:forbidigo // the script needs the tools of the environment of the test
 	cmd.Env = append(cmd.Env, vars...)
 
 	out, err := cmd.CombinedOutput()
@@ -323,7 +326,7 @@ func TestItemGate_RefusesANamedRunThatRanNoTest(t *testing.T) {
 		},
 		"one_named_test_is_absent_and_one_skipped": {change: tests, absent: "TestNew", skipped: "TestNewer", code: 1, out: "Skipped here: TestNewer\n"},
 		"one_named_test_skipped":                   {change: tests, skipped: "TestNew", out: "item-gate: passed (skipped on this host: 1)\n"},
-		"the_script_skipped":                       {change: script, skipped: "serve", code: 1, out: "Skipped here: TestScripts/serve\nitem-gate: failed: e2e-ran-no-test (skipped on this host: 1)\n"},
+		"the_script_skipped":                       {change: script, skipped: "serve", code: 1, out: "Skipped here: TestScripts/serve\n\nitem-gate: failed: e2e-ran-no-test (skipped on this host: 1)\n"},
 		"each_test_ran":                            {change: tests, out: "item-gate: passed\n"},
 		"the_script_ran":                           {change: script, out: "item-gate: passed\n"},
 	} {
@@ -476,4 +479,55 @@ func TestItemGate_PassesTheNumberOfPackagesThatRunAtOnce(t *testing.T) {
 
 	assert.Zero(t, run.code, run.out)
 	assert.Contains(t, run.calls, "-timeout 18m -p 2 ./examples\n")
+}
+
+func TestItemGate_ARedRunEndsWithTheOutputOfEachFailedStep(t *testing.T) {
+	t.Parallel()
+
+	change := map[string]string{"internal/gate/gate.go": "package gate // new\n"}
+	run := runItemGate(t, change, "RED=make:lint go:vet", "NOISY=make:-k gotestsum:--format")
+
+	require.Equal(t, 1, run.code, run.out)
+
+	// The engine keeps the last bytes of a step only.
+	end := run.out[max(0, len(run.out)-16000):]
+	assert.Contains(t, end, "== failed: vet ==\nCAUSE-OF-vet\n")
+	assert.Contains(t, end, "== failed: lint ==\nCAUSE-OF-lint\n")
+	assert.NotContains(t, end, "is cut")
+	assert.True(t, strings.HasSuffix(run.out, "item-gate: failed: vet lint\n"), end)
+}
+
+func TestItemGate_AStepWhoseShellIsKilledIsRed(t *testing.T) {
+	t.Parallel()
+
+	run := runItemGate(t, map[string]string{"scripts/check-aur-test.sh": "kill -9 $PPID\nsleep 1\n"})
+
+	assert.Equal(t, 1, run.code, run.out)
+	assert.Contains(t, run.out, "STEP_RESULT name=secrets rc=0\n", "the step before it passed")
+	assert.True(t, strings.HasSuffix(run.out, "item-gate: failed: check-aur-test\n"), run.out)
+}
+
+func TestItemGate_ACutOutputStartsWithAWholeCharacter(t *testing.T) {
+	t.Parallel()
+
+	run := runItemGate(t, map[string]string{"scripts/check-aur-test.sh": "yes \u00e9 | tr -d '\\n' | head -c 40000\necho\nexit 1\n"})
+
+	require.Equal(t, 1, run.code)
+	assert.Contains(t, run.out, "The start of this output is cut.")
+	assert.True(t, utf8.ValidString(run.out), "the cut went through a character")
+}
+
+func TestItemGate_ARedRunSaysWhenTheOutputOfAFailedStepIsCut(t *testing.T) {
+	t.Parallel()
+
+	change := map[string]string{"internal/flow/engine.go": "package flow // new\n", "internal/gate/gate.go": "package gate // new\n"}
+	run := runItemGate(t, change, "RED=make:-k", "NOISY=make:lint")
+
+	require.Equal(t, 1, run.code, run.out)
+	assert.Contains(t, run.out, "== failed: named-flow ==\nerror internal/flow changes and no test file of it changes", "a check of the script itself is printed again too")
+	assert.NotContains(t, run.out, "is cut")
+
+	long := runItemGate(t, map[string]string{"scripts/check-aur-test.sh": "yes line | head -c 40000\nexit 1\n"})
+	require.Equal(t, 1, long.code, long.out)
+	assert.Contains(t, long.out, "== failed: check-aur-test ==\nThe start of this output is cut. The last 12000 bytes are:\n")
 }

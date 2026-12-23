@@ -13,6 +13,7 @@ import (
 	"go/types"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -361,6 +362,9 @@ func TestDryGate_AnObjectGateResultWithNoFieldPassesEveryCall(t *testing.T) {
 	}
 }
 
+// unmovedMarker is the name of the marker that the loop records at a fix with no commit.
+var unmovedMarker = regexp.MustCompile(`^(DBOS\.patch-unmoved-fix-\d+)-[0-9a-f]{12}$`)
+
 // remediationStepNames dry-runs the pipeline of the remediation example with the round settings of the example project, and returns the names of its steps in order.
 func remediationStepNames(t *testing.T, options ...DryOption) []string {
 	t.Helper()
@@ -376,7 +380,8 @@ func remediationStepNames(t *testing.T, options ...DryOption) []string {
 		require.GreaterOrEqual(t, len(fields), 3, line)
 		assert.Equal(t, strconv.Itoa(len(names)+1), fields[1], line)
 
-		names = append(names, strings.TrimSuffix(fields[2], ":"))
+		// The marker of a fix with no commit ends with the commit of the dry repository, which differs between runs.
+		names = append(names, unmovedMarker.ReplaceAllString(strings.TrimSuffix(fields[2], ":"), "$1"))
 	}
 
 	return names
@@ -426,7 +431,7 @@ func TestDryRun_TheStepListOfThePipelineOfTheExampleWithACIWaitHoldsTheReadBefor
 const remediationRedGate = `{
   "gate:candidate-gate": [{"passed": false}, {"passed": true}],
   "agent:domain-audit": {}, "agent:plan": {}, "agent:implement": {}, "agent:implement-sweep": {}, "agent:scoped-review-implement": {},
-  "agent:fix-scoped-1": {}, "agent:scoped-review-1": {}, "agent:candidate-review": {}
+  "agent:fix-scoped-1": {}, "wait:unmoved-fix-1-answer": {"answer": "run the gate again"}, "agent:candidate-review": {}
 }`
 
 // A round that sets ledger_dir adds the step admit-implement between the plan and the implement agent. The commands after it count one more.
@@ -461,12 +466,11 @@ func TestDryRun_TheStepListOfThePipelineOfTheExampleWithARedGateHoldsTheFixRound
 		"preflight:before-scoped-review-1#2", "pr_read:before-scoped-review-1#3",
 		"agent:scoped-review-implement#5/render", "agent:scoped-review-implement#5/clear1", "phase", "DBOS.getResult", "agent:scoped-review-implement#5/read1",
 		"command:candidate-lane-report#2", "pr_edit:draft-text-1#1", "gate:tip", "exclusive", "gate:stop", "DBOS.getResult", "gate:candidate-gate#1", "preflight:before-fix-2#3", "pr_read:before-fix-2#4",
-		"agent:fix-scoped-1#6/start", "agent:fix-scoped-1#6/render", "agent:fix-scoped-1#6/clear1", "phase", "DBOS.getResult", "agent:fix-scoped-1#6/read1", "agent:fix-scoped-1#6/commit", "push:push-fix-1#2",
-		"preflight:before-scoped-review-2#4", "pr_read:before-scoped-review-2#5",
-		"agent:scoped-review-1#7/render", "agent:scoped-review-1#7/clear1", "phase", "DBOS.getResult", "agent:scoped-review-1#7/read1",
+		"agent:fix-scoped-1#6/start", "agent:fix-scoped-1#6/render", "agent:fix-scoped-1#6/clear1", "phase", "DBOS.getResult", "agent:fix-scoped-1#6/read1", "agent:fix-scoped-1#6/commit",
+		"DBOS.patch-unmoved-fix-1", "item_comment:unmoved-fix-1-note#1", "item_status:unmoved-fix-1-answer-hold#1", "wait:unmoved-fix-1-answer#1", "item_status:unmoved-fix-1-open#2",
 		"command:candidate-lane-report#3", "gate:tip", "exclusive", "gate:stop", "DBOS.getResult", "gate:candidate-gate#2", "facts#2", "command:candidate-before-review-ancestor#4", "command:candidate-before-review-keywords#5",
-		"host_job", "DBOS.getResult", "command:mutation#6", "preflight:before-review-2#5", "pr_read:before-review-2#6",
-		"agent:candidate-review#8/render", "agent:candidate-review#8/clear1", "phase", "DBOS.getResult", "agent:candidate-review#8/read1", "pr_comment:approved#1", "DBOS.patch-answer-threads", "pr_feedback:threads-list#1",
+		"host_job", "DBOS.getResult", "command:mutation#6", "preflight:before-review-2#4", "pr_read:before-review-2#5",
+		"agent:candidate-review#7/render", "agent:candidate-review#7/clear1", "phase", "DBOS.getResult", "agent:candidate-review#7/read1", "pr_comment:approved#1", "DBOS.patch-answer-threads", "pr_feedback:threads-list#1",
 		"worktree", "release",
 	}, remediationStepNames(t, WithFixture(fixtureOf(t, remediationRedGate))))
 }

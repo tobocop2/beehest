@@ -1,0 +1,18 @@
+# The gate fails, and the fix agent makes a commit. The run goes on with no question: a scoped review, the gate at the new commit and the full review.
+exec beehest run 7 --workflow flow/workflow.star
+stdout 'item 7 finished'
+
+exec beehest status
+stdout '^item-7-r1\tdone\tgate pass at '
+grep -count=2 '^[0-9a-f]+$' gates.log
+grep -count=1 '^fix 1 ' calls.log
+grep -count=3 '^review ' calls.log
+grep 'THE-CAUSE' findings.log
+
+-- red-gates --
+red
+-- fix-commits --
+-- verdicts --
+approve
+approve
+approve

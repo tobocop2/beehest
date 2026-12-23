@@ -317,6 +317,8 @@ func TestStartGate_ThreePassesWithNoApprovalFailTheRunAndNameTheFindings(t *test
 	rig := startGateRig(t, "changes", noOwnCommit)
 	rig.h.gate.results = []GateResult{{Passed: true, Head: rig.head}}
 
+	newCommittingRig(t, rig, "Fix each problem")
+
 	err := runLocalExample(t, rig)
 
 	require.ErrorContains(t, err, "REFUSE: the gate or the review did not accept item "+testItem+" after 3 passes, so no branch was pushed. The findings of the last pass:\ngreeting.txt:1 says nothing\n"+

@@ -77,6 +77,8 @@ func TestExample_TheImplementerTheFixAndTheReviewsGetTheBaseRedsInTheDataFile(t 
 
 	round["base_reds"] = []any{"lint-a", "test-b"}
 
+	newCommittingRig(t, rig, fixMarker)
+
 	seen := &laneData{}
 	inner := rig.h.agents.result
 	rig.h.agents.result = func(request AgentRequest) agent.Result {

@@ -152,6 +152,14 @@ func (g *machineGate) finish(n int) {
 	g.machine.Units[g.units[n]].Live = 1
 }
 
+// fail ends job n on the machine with a red exit.
+func (g *machineGate) fail(n int) {
+	g.machine.Mu.Lock()
+	defer g.machine.Mu.Unlock()
+
+	g.machine.Units[g.units[n]].Raw = []string{sshtest.Failed}
+}
+
 // stopped tells whether the first job was stopped on the machine.
 func (g *machineGate) stopped() bool {
 	g.machine.Mu.Lock()
@@ -332,6 +340,30 @@ func TestGateStop_ANewStateFolderNeverTakesTheVerdictOfAnotherHead(t *testing.T)
 
 	require.NoError(t, receive(t, run).err)
 	assert.Equal(t, 2, gate.jobs(), "the run has the same id and the same step, and its head gets a job of its own")
+}
+
+// secondGateBody runs the same gate again after a red one, as the review loop does when the owner answers "run the gate again".
+const secondGateBody = `host_up(name = "start", host = "gpu-b")
+red = gate(name = "check")
+g = gate(name = "check")
+if red.passed or not g.passed or red.head != g.head:
+    fail("GATE first=%s second=%s" % (red.passed, g.passed))
+`
+
+func TestGateStop_ASecondGateAtTheCommitOfARedJobGetsAJobOfItsOwn(t *testing.T) {
+	t.Parallel()
+
+	gate := newMachineGate(t)
+	_, engine := stopHarness(t, gate)
+
+	run := runInBackground2(engine, writeFlow(t, bodyFlow(secondGateBody)))
+	gate.awaitPoll(t, run, 0)
+	gate.fail(0)
+	gate.awaitPoll(t, run, 1)
+	gate.finish(1)
+
+	require.NoError(t, receive(t, run).err, "the second gate takes the verdict of its own job, not the red one on record")
+	assert.Equal(t, 2, gate.jobs())
 }
 
 func TestGateStop_ACancelJustBeforeTheStopOfTheEngineStopsTheHostJob(t *testing.T) {

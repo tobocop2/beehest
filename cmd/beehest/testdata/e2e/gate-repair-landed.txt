@@ -18,10 +18,10 @@ cd $WORK
 replace conf/projects/origin.star 'sandbox = "on",' 'sandbox = "on", sandbox_read = ["'$TOOLS'"],'
 cd origin
 exec beehestreal item add origin add-greeting --title 'Add a greeting' --body-file ../body.txt
-# The item breaks the check, so its commit stays in its folder and no branch is pushed.
+# The item breaks the check and no fix repairs it, so its commits stay in its folder and no branch is pushed.
 ! exec beehestreal run add-greeting origin
 stderr 'did not accept item add-greeting after 3 passes'
-# The base takes the commit, and one run reads that base.
+# The base takes the commits, and one run reads that base.
 exec git fetch -q ../state/trees/origin/add-greeting HEAD
 exec git merge -q --ff-only FETCH_HEAD
 exec beehestreal resume add-greeting
@@ -31,8 +31,8 @@ exec beehestreal cancel add-greeting
 stderr 'No agent started'
 exec beehestreal resume add-greeting
 exec beehestreal cancel add-greeting
-# The base drops the commit.
-exec git reset -q --hard HEAD~1
+# The base drops the commits.
+exec git reset -q --hard HEAD~4
 cp ../good.mk ../next.mk
 exec beehestreal run add-greeting origin
 stdout 'item add-greeting finished'
@@ -54,6 +54,9 @@ Repair the check.
 	email = e2e@example.com
 -- expected-commits --
 change the check
+write a note
+write a note
+write a note
 change the check
 -- expected-calls.log --
 plan
@@ -84,6 +87,7 @@ EOF
 echo "$step" >> "@WORK@/calls.log"
 case $step in
   implement) cp "@WORK@/next.mk" Makefile && printf '{"commit_subject":"change the check"}\n' > "$write" ;;
+  fix) wc -l < "@WORK@/calls.log" > note.txt && printf '{"commit_subject":"write a note"}\n' > "$write" ;;
   review) printf '{"verdict":"approve","mechanism":"","dependency":""}\n' > "$write" ;;
 esac
 echo '{"type":"result","session_id":"s1","result":"done"}'

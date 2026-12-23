@@ -322,7 +322,7 @@ func Settle(dir string, result Result, before, after State) (Result, error) {
 		return Result{}, fmt.Errorf("%w: %w: %s changed while the gate ran. Run the gate again", ErrTreeChanged, ErrChangedAfterPass, dir)
 	}
 
-	result.Report = tail(result.Report + "\n" + changeNote(dir, before, after))
+	result.Report = endOf(result.Report + "\n" + changeNote(dir, before, after))
 
 	return result, nil
 }
@@ -407,7 +407,7 @@ func (g Gate) local(ctx context.Context, request Request, head string) (Result, 
 		return result, err
 	}
 
-	result := Result{Report: tail(ran.output), Head: head, Steps: ran.steps}
+	result := Result{Report: localReport(ran), Head: head, Steps: ran.steps}
 	result.Passed = allPass(result.Steps)
 
 	return result, nil
@@ -434,6 +434,8 @@ func stoppedGate(ctx context.Context, request Request, head string, ran specRun,
 type specRun struct {
 	steps  []Step
 	output string
+	// outputs holds the whole output of each step, in the order of steps.
+	outputs []string
 	// void is the reason when the probe of a pinned tool stopped the step, else empty.
 	void string
 }
@@ -523,7 +525,8 @@ func (r *specRun) add(spec model.GateSpec, count int, out string, code int, stat
 		code = stepTimeoutCode
 	}
 
-	r.steps = append(r.steps, Step{Name: spec.Name, Status: status, RC: code, Output: lastBytes(out, OutputLimit(count))})
+	r.outputs = append(r.outputs, out)
+	r.steps = append(r.steps, Step{Name: spec.Name, Status: status, RC: code, Output: stepOutputOf(out, OutputLimit(count), false)})
 
 	return false
 }
@@ -668,22 +671,9 @@ func explainFailure(ctx context.Context, host Remote, project model.Project, id 
 	}
 
 	result.Steps = stepMarkerResults(log, project)
-	result.Report += failedOutputs(result.Steps) + timedOutReport(log, project)
+	result.Report += jobReport(log, project, result.Steps)
 
 	return result
-}
-
-// failedOutputs is the output of each step that is not a pass, under the name of the step, so the report of a failed host gate says what each step printed.
-func failedOutputs(steps []Step) string {
-	var report strings.Builder
-
-	for _, step := range steps {
-		if step.Status != StatusPass && step.Output != "" {
-			report.WriteString("\n== " + step.Name + " ==\n" + step.Output + "\n")
-		}
-	}
-
-	return report.String()
 }
 
 // markedResult is the result that the first marker line in the log gives, and whether the log holds one.
@@ -965,7 +955,7 @@ func stepMarkerResults(log string, project model.Project) []Step {
 			continue
 		}
 
-		steps[i].RC, steps[i].Output = atoiOr(got[0].code, 1), lastBytes(got[0].output, limit)
+		steps[i].RC, steps[i].Output = atoiOr(got[0].code, 1), stepOutputOf(got[0].output, limit, got[0].cut)
 
 		if !hostStepTimedOut(spec, got[0].code) {
 			steps[i].Status = exitStatus(steps[i].RC)
@@ -1094,7 +1084,7 @@ func verdict(ctx context.Context, project model.Project, head string, state mode
 	case model.JobSucceeded:
 		return Result{Passed: true, Steps: hostSteps(project, StatusPass)}, nil
 	case model.JobFailed:
-		return Result{Report: "the gate job failed on " + cluster + ". Read its log on the host.", Steps: hostSteps(project, StatusUnknown)}, nil
+		return Result{Report: "the gate job failed on " + cluster + ". A person can read its full log on " + cluster + ".", Steps: hostSteps(project, StatusUnknown)}, nil
 	case model.JobDied, model.JobStale, model.JobTimedOut, model.JobDiskFull:
 		return aborted(project, head, abortNote(cluster, state)), nil
 	case model.JobPending, model.JobRunning, model.JobCanceled, model.JobUnknown, model.JobLost:
@@ -1138,9 +1128,5 @@ func hostSteps(project model.Project, status Status) []Step {
 
 // tail returns the last reportLimit bytes of the output, without a cut character at the start.
 func tail(output string) string {
-	if len(output) <= reportLimit {
-		return output
-	}
-
-	return strings.ToValidUTF8(output[len(output)-reportLimit:], "")
+	return lastBytes(output, reportLimit)
 }
