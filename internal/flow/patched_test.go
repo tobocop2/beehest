@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 // The flows of the patched() tests. A change to the step after the question sits behind patched("greeting"): the new code reads the facts, the old code reads the clock.
@@ -106,8 +107,8 @@ func TestPatched_ARunThatStartsOnTheFileTakesTheNewBranch(t *testing.T) {
 	assert.NotContains(t, names, "now#1")
 }
 
-// localExampleFile copies examples/local beside a fresh folder and returns the path of its workflow file. The file holds the text of before when before is set,
-// the workflow of the example before it used patched, as the committed fixture keeps it.
+// localExampleFile copies examples/local beside a fresh folder and returns the path of its workflow file. The folder holds the texts of before when before is set:
+// the workflow of the example before it used patched and the review prompt of that time, as the committed fixtures keep them.
 func localExampleFile(t *testing.T, before bool) string {
 	t.Helper()
 
@@ -117,12 +118,42 @@ func localExampleFile(t *testing.T, before bool) string {
 	file := filepath.Join(folder, "workflow.star")
 
 	if before {
-		old, err := os.ReadFile(filepath.Join("testdata", "local_before_patched.star"))
-		require.NoError(t, err)
-		require.NoError(t, os.WriteFile(file, old, 0o600)) //nolint:gosec // the file lies in the temp folder of this test
+		installLocalExample(t, file, filepath.Join("testdata", "local_before_patched.star"), filepath.Join("testdata", "local_before_review_range.md"))
 	}
 
 	return file
+}
+
+// installLocalExample writes the workflow and the review prompt over the copy of the example whose workflow file is file.
+func installLocalExample(t *testing.T, file, workflow, review string) {
+	t.Helper()
+
+	for target, source := range map[string]string{file: workflow, filepath.Join(filepath.Dir(file), "prompts", "review.md"): review} {
+		text, err := os.ReadFile(source) //nolint:gosec // a test reads files of the repository
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(target, text, 0o600)) //nolint:gosec // the file lies in the temp folder of this test
+	}
+}
+
+// adoptLocalExample installs the example as it is now over an open run.
+func adoptLocalExample(t *testing.T, file string) {
+	t.Helper()
+
+	example := filepath.Join("..", "..", "examples", "local")
+	installLocalExample(t, file, filepath.Join(example, "workflow.star"), filepath.Join(example, "prompts", "review.md"))
+}
+
+// reviewPrompts are the prompts of the review calls that the fake agent got, in order.
+func reviewPrompts(agents *fakeAgents) []string {
+	prompts := []string{}
+
+	for _, request := range agents.seen() {
+		if strings.HasPrefix(request.Prompt, "Review the ") {
+			prompts = append(prompts, request.Prompt)
+		}
+	}
+
+	return prompts
 }
 
 func TestPatched_AnOpenRunOfTheOldLocalExampleReplaysAfterAdoptionWithNoUnexpectedStep(t *testing.T) {
@@ -131,6 +162,7 @@ func TestPatched_AnOpenRunOfTheOldLocalExampleReplaysAfterAdoptionWithNoUnexpect
 	rig := newAgentRig(t)
 	rig.reply("", costing(1))
 	h := rig.h
+	h.gate.results = []GateResult{{Passed: true, Head: rig.head}}
 	h.agents.hangAt = 3 // the review agent holds, so the run is open after it recorded the plan and implement steps
 	file := localExampleFile(t, true)
 
@@ -147,9 +179,7 @@ func TestPatched_AnOpenRunOfTheOldLocalExampleReplaysAfterAdoptionWithNoUnexpect
 	expireLease(h)
 
 	// The author installs the example as it is now over the open run.
-	current, err := os.ReadFile(localExampleFile(t, false))
-	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(file, current, 0o600)) //nolint:gosec // the file lies in the temp folder of this test
+	adoptLocalExample(t, file)
 
 	h.agents.hangAt = 0
 	client := h.client(t, testVersion)
@@ -183,7 +213,7 @@ func TestPatched_AnOpenRunOfTheOldLocalExampleThatRecordedAVoidGateReplaysAfterA
 	rig := newAgentRig(t)
 	rig.reply("", costing(1))
 	h := rig.h
-	h.gate.results = []GateResult{{Passed: false, Steps: []GateStep{{Name: "command", Status: "unknown"}}}, {Passed: true}}
+	h.gate.results = []GateResult{{Passed: false, Steps: []GateStep{{Name: "command", Status: "unknown"}}}, {Passed: true, Head: rig.head}}
 	h.agents.hangAt = 3 // the old example sends the void gate to the fix agent, which holds, so the run is open after it recorded the gate
 	file := localExampleFile(t, true)
 
@@ -199,9 +229,7 @@ func TestPatched_AnOpenRunOfTheOldLocalExampleThatRecordedAVoidGateReplaysAfterA
 	require.NoError(t, first.Shutdown(t.Context()))
 	expireLease(h)
 
-	current, err := os.ReadFile(localExampleFile(t, false))
-	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(file, current, 0o600)) //nolint:gosec // the file lies in the temp folder of this test
+	adoptLocalExample(t, file)
 
 	h.agents.hangAt = 0
 	client := h.client(t, testVersion)
@@ -225,6 +253,105 @@ func TestPatched_AnOpenRunOfTheOldLocalExampleThatRecordedAVoidGateReplaysAfterA
 	require.NoError(t, err)
 	assert.Equal(t, 1, stepCount(names, "gate:check#1"), "the recorded void gate replays and does not run again: %v", names)
 	assert.NotContains(t, names, "DBOS.patch-void-gate", "a run that passed the call recorded no marker")
+
+	prompts := reviewPrompts(h.agents)
+	require.NotEmpty(t, prompts)
+	assert.Contains(t, prompts[0], "`git diff "+rig.head+"..."+rig.head+"`", "a run that recorded no facts reads from the head of its plan step")
+}
+
+func TestPatched_AnOpenRunThatReviewedTheLastCommitReplaysAndItsNextReviewReadsTheWholeRange(t *testing.T) {
+	t.Parallel()
+
+	rig := newAgentRig(t)
+	h := rig.h
+	h.agents.result = func(request AgentRequest) agent.Result {
+		if path := verdictPath(request.Prompt); path != "" {
+			verdict := `{"verdict":"approve"}`
+			if strings.HasPrefix(request.Prompt, "Review the last commit ") {
+				verdict = `{"verdict":"changes"}`
+			}
+
+			rig.put(path, verdict)
+		}
+
+		return costing(1)
+	}
+	h.gate.results = []GateResult{{Passed: true, Head: rig.head}}
+	h.facts = func(string) model.Project { return model.Project{Name: testProject, BaseBranch: "main"} }
+	h.agents.hangAt = 4 // the fix agent holds, so the run is open after it recorded the refused review
+	file := localExampleFile(t, false)
+	installLocalExample(t, file, filepath.Join("testdata", "local_before_review_range.star"), filepath.Join("testdata", "local_before_review_range.md"))
+
+	stopCtx, stop := context.WithCancel(t.Context())
+	first, err := NewEngine(stopCtx, h.opts, h.deps())
+	require.NoError(t, err)
+	require.NoError(t, first.Launch())
+
+	go func() { _, _ = first.RunFile(testItem, testProject, file, modeOff()) }() //nolint:errcheck // the stop of the engine ends the run, and the test reads the store
+
+	waitOn(t, conditionOf(runOfEngine(t, first), func() bool { return len(h.agents.seen()) >= 4 }))
+	stop()
+	require.NoError(t, first.Shutdown(t.Context()))
+	expireLease(h)
+
+	before := h.client(t, testVersion)
+	recorded, err := before.stepNames(testRun)
+	require.NoError(t, err)
+
+	adoptLocalExample(t, file)
+
+	h.agents.hangAt = 0
+	client := h.client(t, testVersion)
+	require.NoError(t, client.ResumeOnThisFile(testItem))
+
+	engine := h.engine(t)
+
+	waitOn(t, conditionOf(runOfEngine(t, engine), func() bool {
+		last, found, readErr := latestRun(engine.store(), testItem)
+
+		return readErr == nil && found && last.terminal()
+	}))
+
+	last, found, err := latestRun(engine.store(), testItem)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.NoError(t, last.Status.Error, "the replay meets no unexpected step")
+
+	names, err := client.stepNames(testRun)
+	require.NoError(t, err)
+	assert.Subset(t, names, recorded)
+	assert.Equal(t, 1, stepCount(names, "facts#1"), "the review reads the base branch that the run already read: %v", names)
+	assert.NotContains(t, names, "facts#2")
+
+	prompts := reviewPrompts(h.agents)
+	require.GreaterOrEqual(t, len(prompts), 2)
+	assert.True(t, strings.HasPrefix(prompts[0], "Review the last commit "), "the recorded review ran with the old prompt: %s", prompts[0])
+	assert.Contains(t, prompts[1], "`git diff origin/main..."+rig.head+"`", "the next review reads the whole range")
+}
+
+// verdictPath is the file that a review prompt of the local example names for the verdict.
+func verdictPath(prompt string) string {
+	_, rest, found := strings.Cut(prompt, "Write the verdict to ")
+	if !found {
+		return ""
+	}
+
+	path, _, _ := strings.Cut(rest, " as JSON")
+
+	return path
+}
+
+func TestPatched_AReviewWithNoHeadIsRefusedBeforeTheReviewAgentStarts(t *testing.T) {
+	t.Parallel()
+
+	rig := newAgentRig(t)
+	rig.reply("", costing(1))
+	h := rig.h // the gate of the harness gives no head
+
+	_, err := h.engine(t).RunFile(testItem, testProject, localExampleFile(t, false), modeOff())
+
+	require.ErrorContains(t, err, "REFUSE: the review has no range to read")
+	assert.Empty(t, reviewPrompts(h.agents))
 }
 
 // stepCount counts the entries of names that equal want.

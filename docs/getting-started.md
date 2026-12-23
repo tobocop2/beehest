@@ -26,6 +26,8 @@ The state is in SQLite by default. To keep it in Postgres, set `BEEHEST_DATABASE
 
 `beehest init` writes the project file `projects/<name>.star` into the config folder (`$BEEHEST_CONFIG`, else `~/.config/beehest`). It writes `workflow.star` and `prompts/` into the repository.
 
+Each review of that workflow reads the whole change of the item: the diff from the base branch to the head that passed the gate. A review after a fix reads the same range, not only the fix. If you made your files with an earlier version, copy `workflow.star` and `prompts/review.md` from [`examples/local`](../examples/local).
+
 `beehest init` never replaces a file. If one of them exists, it names the file and writes nothing.
 
 Set the gate to the test command of your repository with `--gate`, or edit the project file. Run `beehest init --help` for the other flags.

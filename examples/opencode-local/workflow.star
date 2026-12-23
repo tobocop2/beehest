@@ -20,6 +20,12 @@ def capped(step, name, item):
     if step.stop != "":
         fail("REFUSE: the %s step stopped at the %s cap before it finished. Raise the cap or split the item. A plain beehest resume replays this stop. To start the item again, run beehest resume %s, then beehest cancel %s, then beehest run %s." % (name, step.stop, item.id, item.id, item.id))
 
+def range_head(since, check, item):
+    """Returns the head of the range that the review reads. A prompt with an empty end of the range names no diff."""
+    if since == "" or check.head == "":
+        fail("REFUSE: the review has no range to read, because the run has no start commit or the gate gave no head. Check `base_branch` and `source` in the project file. A plain beehest resume replays this stop. To start the item again, run beehest resume %s, then beehest cancel %s, then beehest run %s." % (item.id, item.id, item.id))
+    return check.head
+
 def judged(item):
     """Runs the gate and returns the first result that judged the code. A gate that failed a step is red and judged the code.
     A gate with an unknown step and no failed step is void: the host killed it, or it did not run. It gave no verdict, so the gate runs again.
@@ -37,7 +43,10 @@ def main(item):
     plan = agent(name = "plan", prompt = "prompts/plan.md", runner = RUNNER, model = MODEL, sandbox = sandbox(), edits = False, inputs = {"item": item})
     capped(plan, "plan", item)
 
-    implement = agent(name = "implement", prompt = "prompts/implement.md", runner = RUNNER, model = MODEL, sandbox = sandbox(), inputs = {"item": item, "plan": plan.text, "base": facts().base_branch})
+    base = facts().base_branch
+    # The range of each review starts at the base branch, so it holds every commit of the item, also those of an earlier run of the item.
+    since = "origin/" + base if base else plan.head_sha
+    implement = agent(name = "implement", prompt = "prompts/implement.md", runner = RUNNER, model = MODEL, sandbox = sandbox(), inputs = {"item": item, "plan": plan.text, "base": base})
     capped(implement, "implement", item)
 
     # A pass is one gate, one review and, when the head is not approved, one fix. The loop stops at the first approved head.
@@ -57,7 +66,7 @@ def main(item):
                 pin = check.head,
                 outputs = ["verdict"],
                 edits = False,
-                inputs = {"item": item},
+                inputs = {"item": item, "since": since, "head": range_head(since, check, item)},
             )
             capped(review, "review", item)
             approved = review.verdict == "approve"
