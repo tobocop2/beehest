@@ -123,7 +123,7 @@ func (e *Engine) checkCaps(name, run string) (capCheck, error) {
 		}
 	}
 
-	return capCheck{}, unknownCost(name, held, unpriced)
+	return capCheck{}, unknownCost(name, held, e.firstUnreported(unpriced))
 }
 
 // sumOf reads the sum that a cap counts for a run, and the executions of it that hold no cost in the ledger.
@@ -179,20 +179,34 @@ func (e *Engine) settleFree(spent agent.Spend, unpriced []ledger.Unpriced) (agen
 	return spent, err
 }
 
-// allFree says whether each of the executions ran a model that the config declares free. The records of a run are read once, however many of its executions are in the list.
-func (e *Engine) allFree(unpriced []ledger.Unpriced) (bool, error) {
+// recordsByRun returns the reader of the step records of a run. It reads each run once, however often it is asked for it.
+func (e *Engine) recordsByRun() func(run string) ([]dbos.StepInfo, error) {
 	read := map[string][]dbos.StepInfo{}
 
+	return func(run string) ([]dbos.StepInfo, error) {
+		if records, held := read[run]; held {
+			return records, nil
+		}
+
+		records, err := dbos.GetWorkflowSteps(e.store().flow, run, dbos.WithStepsLoadOutput(true))
+		if err != nil {
+			return nil, fmt.Errorf("read the steps of %s: %w", run, err)
+		}
+
+		read[run] = records
+
+		return records, nil
+	}
+}
+
+// allFree says whether each of the executions ran a model that the config declares free.
+func (e *Engine) allFree(unpriced []ledger.Unpriced) (bool, error) {
+	recordsOf := e.recordsByRun()
+
 	for _, row := range unpriced {
-		records, held := read[row.Run]
-		if !held {
-			var err error
-
-			if records, err = dbos.GetWorkflowSteps(e.store().flow, row.Run, dbos.WithStepsLoadOutput(true)); err != nil {
-				return false, fmt.Errorf("read the steps of %s: %w", row.Run, err)
-			}
-
-			read[row.Run] = records
+		records, err := recordsOf(row.Run)
+		if err != nil {
+			return false, err
 		}
 
 		if !e.ranFree(records, row) {
@@ -298,21 +312,49 @@ func overCap(name string, c capLimit, spent agent.Spend) (*CapStop, error) {
 		"Raise %s (or %s) and restart beehest, or set it to 0 for no cap", name, c.subject, dollars(c.limit), c.spenders, dollars(spent.Cost)+spendMarks(spent), c.key, c.env)}, nil
 }
 
+// unreported is an earlier agent step that ended before it reported its cost, with the reason in words. The reason is empty when no step ended so.
+type unreported struct {
+	ledger.Unpriced
+
+	why string
+}
+
+// firstUnreported returns the first of the executions that a stop or a crash of the engine ended, or else the first one that stopped at its context cap.
+// Only the records of a run prove a stop at the context cap, so a run whose records are deleted or cannot be read proves none.
+func (e *Engine) firstUnreported(unpriced []ledger.Unpriced) unreported {
+	if at := slices.IndexFunc(unpriced, func(row ledger.Unpriced) bool { return row.Lost }); at >= 0 {
+		return unreported{unpriced[at], "beehest stopped while that step ran"}
+	}
+
+	recordsOf := e.recordsByRun()
+
+	for _, row := range unpriced {
+		records, err := recordsOf(row.Run)
+		if err == nil && slices.ContainsFunc(stepLines(e.store().registry, records, "", false, time.Time{}), func(line StepLine) bool {
+			return line.Name == strings.TrimSuffix(row.Name, ledger.RerunMark) && line.Unknown && line.Stop == string(agent.StopContext)
+		}) {
+			return unreported{row, "That step stopped at its context cap"}
+		}
+	}
+
+	return unreported{}
+}
+
 // unknownCost is the refusal of an agent step under the caps whose sums hold an unknown cost, or nil for no cap. It names each cap, because a cap that stays set refuses the step again,
-// and the first step that a stop or a crash of the engine ended, or else the price of the model.
-func unknownCost(name string, held []capLimit, unpriced []ledger.Unpriced) error {
+// and the step that ended before it reported its cost, or else the price of the model. A price does not help after such a step, because beehest does not price a run that it ended.
+func unknownCost(name string, held []capLimit, ended unreported) error {
 	if len(held) == 0 {
 		return nil
 	}
 
 	limits, settings := capWords(held)
 
-	if at := slices.IndexFunc(unpriced, func(row ledger.Unpriced) bool { return row.Lost }); at >= 0 {
+	if ended.why != "" {
 		return fmt.Errorf("the agent step %s does not start: %s, but the cost is unknown for the earlier agent step %s of run %s. "+
-			"beehest stopped while that step ran, and the step had no cost cap, so the cap cannot be checked. "+
+			"%s, and the step had no cost cap, so the cap cannot be checked. "+
 			"To go on past this step, set %s to 0 for no cap, restart beehest and run beehest resume for the item. "+
 			"Also set max_budget_usd in agents() of runners.star or in the agent() call: a step that stops after that counts at that cap",
-			name, limits, strings.TrimSuffix(unpriced[at].Name, ledger.RerunMark), unpriced[at].Run, settings)
+			name, limits, strings.TrimSuffix(ended.Name, ledger.RerunMark), ended.Run, ended.why, settings)
 	}
 
 	return fmt.Errorf("the agent step %s does not start: %s, but the cost is unknown for an earlier agent step "+

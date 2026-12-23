@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -205,7 +206,8 @@ func (rig *agentRig) answerLikeTheExample(skill string, verdicts, findings, mech
 			rig.put(promptOutput(request.Prompt), design)
 		}
 
-		return agent.Result{Outcome: agent.OutcomeExited, Session: "sess-1", Transcript: "/t.jsonl", Text: "all done", Skills: []string{skill}}
+		// A resumed run goes on in its session, as the agent CLI does.
+		return agent.Result{Outcome: agent.OutcomeExited, Session: cmp.Or(request.Resume, "sess-1"), Transcript: "/t.jsonl", Text: "all done", Skills: []string{skill}}
 	}
 }
 
@@ -419,7 +421,7 @@ func libraryLoop(head, extra string) string {
 		"    review_fix(item, impl, \"prompts/review.md\", \"prompts/fix.md\", base = \"integration\", facts = facts(), steps = facts().vars[\"round\"][\"steps\"]" + extra + ")\n"
 }
 
-// The fixes after candidate k are fix round k, as the fix after review k was before the scoped loop. Rounds 1 to 3 resume the implementer on sonnet;
+// The fixes after candidate k are fix round k, as the fix after review k was before the scoped loop. Rounds 1 to 3 go on in the session of the last lane on sonnet;
 // round 4 starts fresh on opus. Candidate 1 has two scoped fixes after a clean implementer, and they are round 1 too.
 func TestReviewFix_FixRoundThreeResumesTheImplementerOnSonnetAndRoundFourStartsFreshOnOpus(t *testing.T) {
 	t.Parallel()

@@ -222,8 +222,8 @@ func itemStopOutputs(recorded bool) map[string]any { return map[string]any{"reco
 // agentOutputs are the fields that every agent call returns. The outputs that the call declares come in addition.
 // stop is "turns", "budget" or "context" when a cap ended the run, "timeout" when a timeout ended a call that sets timeout_as_stop, and empty otherwise.
 // cost_usd is the total cost in dollars that the agent CLI reported for the run, or 0 when it reported none.
-// cost_estimated is true when cost_usd is an estimate that beehest made from the tokens of the run, and false when the agent CLI reported the cost.
-// cost_unknown is true when the run used tokens of a model that has no price, so cost_usd holds no dollars for it.
+// cost_estimated is true when cost_usd is an estimate that beehest made from the tokens of the run, or the cost cap of a run that ended with no report, and false when the agent CLI reported the cost.
+// cost_unknown is true when the run used tokens of a model that has no price, or ended with no report and had no cost cap, so cost_usd holds no dollars for it.
 // input_tokens, cached_input_tokens, output_tokens and reasoning_tokens are the token counts that the agent CLI reported for the run, or null for each when it reported none.
 // rewrote is true when the commit the run started on is not in the history of the commit it ended on.
 // skills lists the skills that the agent called, in the order of the calls. It is an empty list, never null, for a run that called none.

@@ -170,6 +170,61 @@ func TestMutationVerdict_ARunThatHasAVerdictIsJudgedAndDoesNotRunAgain(t *testin
 	}
 }
 
+// The implement session is full when the mutation run finds the first lived mutant. The fix of it ends in a fresh session that gets the finding, and the fix of the next lived mutant goes on in that session.
+func TestMutationVerdict_AFixAfterAMutationRunWithAFullSessionEndsInAFreshOne(t *testing.T) {
+	t.Parallel()
+
+	lived := func(line string) CommandOutput {
+		return CommandOutput{RC: 1, Stdout: "finding: internal/a/a.go:" + line + ": a mutant lived: ARITHMETIC_BASE\n"}
+	}
+
+	for name, tc := range map[string]struct {
+		logs    []CommandOutput
+		markers []string
+	}{
+		"each run has a verdict":          {logs: []CommandOutput{lived("12"), lived("34"), {Stdout: wholeCleanLog}}},
+		"each verdict comes from a rerun": {logs: []CommandOutput{noVerdict(), lived("12"), noVerdict(), lived("34"), {Stdout: wholeCleanLog}}, markers: []string{"DBOS.patch-mutation-no-verdict-1", "DBOS.patch-mutation-no-verdict-2"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rig, file := exampleRig(t, func(int) string { return "approve" })
+			writer := newFakeWriter()
+			rig.h.writer = writer
+			sessions := growSessions(rig, growth(150, 30))
+			replyInOrder(rig, tc.logs...)
+
+			engine := rig.h.engine(t)
+			result, err := runPipelineWithin(t, engine, file, stopLoopBound)
+
+			require.NoError(t, err)
+			assert.True(t, childOf(t, result).Approved)
+			assert.Empty(t, writer.notes, "the item does not go on hold")
+			assert.Len(t, mutationRuns(rig), len(tc.logs))
+
+			fixes := sessions.fixes()
+			require.Len(t, fixes, 3, "the full session, its replacement and the fix of the second mutant")
+			assert.True(t, fixes[0].resumed)
+			assert.True(t, fixes[0].capped)
+			assert.False(t, fixes[1].resumed)
+			assert.False(t, fixes[1].capped)
+			assert.True(t, fixes[2].resumed)
+			assert.False(t, fixes[2].capped)
+			assert.Equal(t, fixes[1].session, fixes[2].session, "the full session is not resumed again")
+
+			prompts := fixPrompts(rig)
+			require.Len(t, prompts, 3)
+			assert.Contains(t, prompts[1], "internal/a/a.go:12: a mutant lived", "the fresh session gets the finding of the mutation run")
+			assert.Contains(t, prompts[1], "## Hand-off from the agent before you")
+			assert.Contains(t, prompts[2], "internal/a/a.go:34: a mutant lived")
+
+			names := stepNamesOf(t, engine, testRun)
+			assert.Equal(t, tc.markers, stepsWithPrefix(names, "DBOS.patch-mutation-no-verdict-"))
+			assert.Equal(t, []string{"DBOS.patch-handoff-resumed-1"}, stepsWithPrefix(names, "DBOS.patch-handoff-resumed-"))
+		})
+	}
+}
+
 // alpha11Remediation is the workflow file of the release v0.1.0-alpha.11. Its mutation step is the last one before a run with no verdict had its own path, so it stands for each older open run.
 const alpha11Remediation = "testdata/remediation_alpha11.star"
 

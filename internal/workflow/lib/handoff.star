@@ -6,7 +6,7 @@ load("@beehest//hold.star", "hold_item")
 # The most percent of the window that a cap may name. The note step runs in the session of the capped step and needs the rest of the window.
 HANDOFF_CAP = 85
 
-# The most replacements of one step, and of all steps of one item. A step may run once more than its limit.
+# The most replacements of one step, and of all steps of one item. A step may run once more than its limit, and a stop of a session that the call resumed is on top of both.
 HANDOFF_STEP_LIMIT = 2
 HANDOFF_ITEM_LIMIT = 3
 
@@ -76,14 +76,23 @@ def _held(item, left, name, why):
             "Raise the window with the setting agents.context_window_tokens, if the model has a larger one.",
             "Finish the item by hand in its folder.",
         ],
-        "recommendation": "Split the item: a step that fills its window again and again has more work than one lane can hold.",
+        "recommendation": "Split the item: a fresh session of this step filled its window, so the step has more work than one lane can hold.",
     }
     left["held"] = hold_item(name = name + "-hold", id = item.id, raw = json.encode(note), people = left.get("people", []))
+
+def _free_stop(step, left, limit, call):
+    """Says whether the stop of the first run uses no replacement: the call resumed a session, and that session can be full before the step does its work.
+    left counts these stops, because a run may use the name of a patch once. An open run that recorded what follows such a stop keeps the count that it had."""
+    if limit <= 0 or step.stop != "context" or call.get("resume", "") == "":
+        return False
+    left["resumed"] = left.get("resumed", 0) + 1
+    return patched("handoff-resumed-%d" % left["resumed"])
 
 def handoff_agent(item, left, limit, name, **call):
     """Runs an agent step. A run that stops at the context cap is followed by a note step and a replacement step that starts from the note.
 
     left is one dict for the item, such as {"left": HANDOFF_ITEM_LIMIT}, which all calls of the item share. Its key people is optional: the logins that may answer the hold (see hold_item). limit is the most replacements of this step. name is the name of the step.
+    A session that the call resumes can be full before the step starts. A stop of that first run gives a note step and a fresh session, and it counts for no limit. Only a fresh session that stops uses a replacement, so only a fresh session puts the item on hold.
     The cap is max_context_percent, from 1 to 85, and 85 when the call gives none. A cap that is 0 or above 85 is refused before an agent starts.
     The replacement is the same call with the input handoff, and it starts a fresh session. The input is empty on the first run.
     A stop that is not context is returned as it is, and the caller handles it. When the last run still stops at the cap, or the item has no replacement left, the item goes on hold,
@@ -94,13 +103,16 @@ def handoff_agent(item, left, limit, name, **call):
         fail("REFUSE: the cap of the %s step is %r. A step that may hand off needs a cap from 1 to %d percent, so that the note step has room in the window. Set a cap of %d or less." % (name, percent, HANDOFF_CAP, HANDOFF_CAP))
 
     step = _started(name, percent, call, "", False)
+    free = 1 if _free_stop(step, left, limit, call) else 0
+    limit += free
     for count in range(1, limit + 1):
         if step.stop != "context":
             return step
-        if left["left"] <= 0:
-            _held(item, left, name, "the item has no hand-off left")
-            return step
-        left["left"] -= 1
+        if count > free:
+            if left["left"] <= 0:
+                _held(item, left, name, "the item has no hand-off left")
+                return step
+            left["left"] -= 1
         handoff = _note(step, name, count, limit, percent, call)
         step = _started("%s-%d" % (name, count), percent, call, handoff, True)
 

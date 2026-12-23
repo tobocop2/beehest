@@ -145,7 +145,7 @@ ROUND_KEYS = {
     "design_after": ("int", "the fixes on one mechanism before the design step, 1 to 100"),
     "void_reruns": ("int", "the reruns of a void gate, or of a mutation run with no verdict, before the loop asks the owner, 0 to 100"),
     "void_asks": ("int", "the questions to the owner about a void gate, or about a mutation run with no verdict, 0 to 100"),
-    "escalate_after": ("int", "the last fix round that resumes the implementer, 0 to 100"),
+    "escalate_after": ("int", "the last fix round that goes on in the session of the last lane, 0 to 100"),
     "handoff_percent": ("int", "the share of the context window, in percent, at which the implement, sweep and fix steps hand the item to a fresh agent, 1 to 85. The window is the setting agents.context_window_tokens"),
     "review_family_waiver": ("string", "the reason that the review step may run on the model family of the implement, fix or fix_late step, or an empty text for no waiver"),
     "agent_idle_minutes": ("int", "the minutes with no output after which an agent step ends and its item stops, 1 to 1440"),
@@ -2957,7 +2957,7 @@ def _reviewed(item, project, round_settings, work):
 
     # Five fix rounds need six candidates: the sixth checks the fifth fix. A candidate gets the gate on the base, the checks before review, the mutation run and a full review once.
     # Between candidates, scoped fixes and scoped reviews run with no gate. Each reviewer starts fresh and judges the commit it is pinned to.
-    # The fixes after candidate k are fix round k. The rounds up to vars.round.escalate_after run on the step fix and resume the implementer when both steps use the same runner; later rounds start fresh on the step fix_late.
+    # The fixes after candidate k are fix round k. The rounds up to vars.round.escalate_after run on the step fix and go on in the session of the last lane when both steps use the same runner; later rounds start fresh on the step fix_late.
     # This method has no follow-ups: a review that leaves any finding open gets the verdict "changes", and the loop runs a fix.
     # Before each review, design and fix agent, the loop reads the pull request again, with the head of the worktree, the base, the hold label and the own logins.
     # A stop in the loop ends the run as the stop at the intake does: no more agents start, and the result holds the step, the exit code and the reason.
