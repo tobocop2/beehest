@@ -61,6 +61,7 @@ This workflow takes one item to a reviewed branch. It reads in under a minute. b
 def main(item):
     plan = agent(name = "plan", prompt = "prompts/plan.md", edits = False, inputs = {"item": item})
     agent(name = "implement", prompt = "prompts/implement.md", inputs = {"item": item, "plan": plan.text})
+    since = "origin/" + facts().base_branch           # each review reads every commit of the item
 
     for _ in range(3):                                # at most three rounds of test, review and fix
         check = gate(name = "check")                  # your own test command
@@ -71,7 +72,7 @@ def main(item):
                 pin = check.head,                     # review the exact commit that passed
                 edits = False,                        # the reviewer has no edit tools
                 outputs = ["verdict"],
-                inputs = {"item": item},
+                inputs = {"item": item, "since": since, "head": check.head},
             )
             if review.verdict == "approve":
                 push(name = "push", branch = item.id, head = check.head, expect = "")   # the engine pushes; no agent holds a credential
@@ -103,6 +104,7 @@ What each part does:
 - `for _ in range(3)` sets the most rounds of test, review and fix. The number is in the file, not in a prompt.
 - `gate(...)` runs the test command of your project. The engine reads the exit code and the test report. An agent does not say whether the tests passed.
 - `pin = check.head` makes the reviewer read the exact commit that passed. `edits = False` removes the edit tools of the reviewer. The verdict `approve` or not comes back as an output.
+- `since` and `head` name the range that `prompts/review.md` tells the reviewer to read. A review after a fix reads the whole change again, not only the fix.
 - `push(...)` lets the engine push the approved commit, so no agent holds a credential.
 - If the review does not approve, the `fix` step gets the findings, and the loop runs again.
 
