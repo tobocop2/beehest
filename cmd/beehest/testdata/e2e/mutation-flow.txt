@@ -1,0 +1,148 @@
+# scripts/mutation-pr.sh on internal/flow: gremlins runs with the tests of the changed test files first, and each mutant
+# that they do not kill then runs alone against every test of the folder.
+# Only gremlins and timeout are stubs. The stub gremlins writes one line for each start to starts: the -run pattern of GOFLAGS
+# for a run on the diff, and the id and the last word of GOFLAGS for a run on one mutant. It ends a run on one mutant with the status that ENDS names for it.
+[!exec:jq] skip
+[!exec:git] skip
+env HOME=$WORK/home
+env GIT_CONFIG_GLOBAL=/dev/null
+env GIT_CONFIG_NOSYSTEM=1
+chmod 755 fake/gremlins
+chmod 755 fake/timeout
+env PATH=$WORK/fake:$PATH
+
+exec git init -q -b main repo
+mkdir repo/internal/flow
+cp base.go repo/internal/flow/f.go
+cp old_test.go repo/internal/flow/old_test.go
+cp old_test.go repo/internal/flow/gone_test.go
+cp gomod repo/go.mod
+script mutation-pr.sh repo/scripts/mutation-pr.sh
+exec git -C repo add internal go.mod scripts
+exec git -C repo -c user.name=e2e -c user.email=e2e@example.com commit -q -m base
+exec git -C repo checkout -q -b change
+cp chg.go repo/internal/flow/f.go
+cp new_test.go repo/internal/flow/new_test.go
+exec git -C repo rm -q internal/flow/gone_test.go
+exec git -C repo add internal
+exec git -C repo -c user.name=e2e -c user.email=e2e@example.com commit -q -m change
+
+# The changed tests kill one mutant of three. The other two run alone, and every test of the folder kills both.
+env ENDS='m2=0 m3=0'
+exec sh repo/scripts/mutation-pr.sh main
+cmp starts expected-starts
+stdout '^mutation-pr: internal/flow: every test of the folder judges the 2 mutant\(s\) that the tests of the changed test files did not kill$'
+stdout '^mutation-pr: applied=3 killed=3 lived=0 timed_out=0$'
+stdout '^mutation-pr: end count=0 printed=0$'
+
+# A mutant that lives in the run of every test is a finding.
+env ENDS='m2=0 m3=13'
+! exec sh repo/scripts/mutation-pr.sh main
+stdout '^finding: internal/flow/f\.go:5: a mutant lived: CONDITIONALS_BOUNDARY$'
+stdout '^mutation-pr: applied=3 killed=2 lived=1 timed_out=0$'
+stdout '^mutation-pr: end count=1 printed=1$'
+
+# A run of one mutant that ends with an error of the tool or with a mutant that does not build keeps that status.
+env ENDS='m2=17 m3=16'
+! exec sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: applied=1 killed=1 lived=0 timed_out=0$'
+stdout '^mutation-pr: run error internal/flow/f\.go:4 CONDITIONALS_NEGATION: '
+! stdout '^finding: '
+
+# The time limit stops the run of the last mutant: it is named, and the run has no verdict. A time limit is never a kill or a pass.
+env ENDS='m2=0 m3=124'
+! exec sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: not judged internal/flow/f\.go:5 CONDITIONALS_BOUNDARY$'
+stdout '^mutation-pr: no verdict: the run exceeded MUTATION_TIMEOUT=3600s in the runs of every test of internal/flow, with 1 of 3 mutant\(s\) not judged$'
+! stdout '^mutation-pr: end '
+! stdout '^finding: '
+env ENDS='m2=0 m3=15'
+! exec sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: not judged internal/flow/f\.go:5 CONDITIONALS_BOUNDARY$'
+
+# A mutant that lived before the time ended is a finding all the same.
+env ENDS='m2=13 m3=124'
+! exec sh repo/scripts/mutation-pr.sh main
+stdout '^finding: internal/flow/f\.go:4: a mutant lived: CONDITIONALS_NEGATION$'
+stdout '^mutation-pr: not judged internal/flow/f\.go:5 CONDITIONALS_BOUNDARY$'
+
+# With no time left, the mutants that are left do not start.
+rm starts
+env ENDS='m2=0 m3=0'
+env MUTATION_TIMEOUT=1
+env GREMLINS_SLEEP=2
+! exec sh repo/scripts/mutation-pr.sh main
+grep -count=1 '^diff ' starts
+! grep '^mutant ' starts
+stdout 'with 2 of 3 mutant\(s\) not judged$'
+env MUTATION_TIMEOUT=
+env GREMLINS_SLEEP=
+
+# Another status of the tool stops the run.
+env ENDS='m2=1'
+! exec sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: gremlins exited with status 1$'
+
+# A change with no changed test file: the first part runs no test, so the second part judges each mutant that it left.
+exec git -C repo checkout -q -b untested main
+cp chg.go repo/internal/flow/f.go
+exec git -C repo add internal
+exec git -C repo -c user.name=e2e -c user.email=e2e@example.com commit -q -m untested
+rm starts
+env ENDS='m2=0 m3=0'
+exec sh repo/scripts/mutation-pr.sh main
+grep '^diff \^\(\)\$ --timeout-min 2m$' starts
+grep -count=2 '^mutant ' starts
+
+-- gomod --
+module example.com/r
+
+go 1.27
+-- base.go --
+package flow
+-- chg.go --
+package flow
+
+func F(x int) bool { return x > 0 }
+func G(x int) bool { return x > 1 }
+func H(x int) bool { return x > 2 }
+-- old_test.go --
+package flow
+
+import "testing"
+
+func TestOld(t *testing.T) {}
+-- new_test.go --
+package flow
+
+import "testing"
+
+func helper(t *testing.T) {}
+
+func TestNew_One(t *testing.T) { helper(t) }
+
+func (s suite) TestMethod(t *testing.T) {}
+
+func TestNew_Two(t *testing.T) { helper(t) }
+-- expected-starts --
+diff ^(TestNew_One|TestNew_Two)$ --timeout-min 2m
+mutant m2 -parallel=16
+mutant m3 -parallel=16
+-- fake/gremlins --
+#!/bin/sh
+[ -z "${GREMLINS_SLEEP:-}" ] || sleep "$GREMLINS_SLEEP"
+if [ "$2" = --mutant ]; then
+	echo "mutant $3 ${GOFLAGS##* }" >>"$WORK/starts"
+	for end in $ENDS; do
+		[ "${end%=*}" != "$3" ] || exit "${end#*=}"
+	done
+	exit 99
+fi
+echo "diff ${GOFLAGS##*-run=} $7 $8" >>"$WORK/starts"
+cp "$WORK/report.json" "$5"
+-- fake/timeout --
+#!/bin/sh
+shift 3
+exec "$@"
+-- report.json --
+{"files":[{"file_name":"f.go","mutations":[{"id":"m1","line":3,"type":"CONDITIONALS_BOUNDARY","status":"KILLED"},{"id":"m2","line":4,"type":"CONDITIONALS_NEGATION","status":"LIVED"},{"id":"m3","line":5,"type":"CONDITIONALS_BOUNDARY","status":"NOT COVERED"}]}]}

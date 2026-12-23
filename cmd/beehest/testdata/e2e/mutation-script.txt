@@ -100,8 +100,15 @@ env GREMLINS_REPORT=$WORK/lived.json
 # A run that passes its time limit leaves no report.
 env GREMLINS_STATUS=124
 ! exec sh repo/scripts/mutation-pr.sh main
-stdout '^mutation-pr: the run exceeded MUTATION_TIMEOUT=1200s$'
+stdout '^mutation-pr: no verdict: the run exceeded MUTATION_TIMEOUT=1200s in the coverage run of \., before the first mutant$'
 ! stdout '^finding: '
+
+# The line of gremlins that ends its coverage run says that the mutants used the time.
+env GREMLINS_SAYS='Gathering coverage... done in 40s'
+! exec sh repo/scripts/mutation-pr.sh main
+stdout '^Gathering coverage\.\.\. done in 40s$'
+stdout '^mutation-pr: no verdict: the run exceeded MUTATION_TIMEOUT=1200s in the test runs of the mutants of \.$'
+env GREMLINS_SAYS=
 env GREMLINS_STATUS=
 
 # Every "go test" of gremlins reads GOFLAGS: the script adds the limit as -timeout after the GOFLAGS of the environment.
@@ -144,6 +151,7 @@ func I(x int)      { x++ }
 #!/bin/sh
 cp "$GREMLINS_REPORT" "$5"
 echo "fake gremlins GOFLAGS=$GOFLAGS"
+[ -z "${GREMLINS_SAYS:-}" ] || echo "$GREMLINS_SAYS"
 echo "      KILLED CONDITIONALS_NEGATION at a.go:30:4"
 exit "${GREMLINS_STATUS:-0}"
 -- fake/timeout --

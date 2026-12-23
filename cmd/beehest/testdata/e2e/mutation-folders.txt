@@ -107,7 +107,7 @@ env GREMLINS_CASE=late
 env GREMLINS_SLEEP=2
 env MUTATION_TIMEOUT=1
 ! exec sh repo/scripts/mutation-pr.sh main
-stdout '^mutation-pr: the run exceeded MUTATION_TIMEOUT=1s before the start on internal/store$'
+stdout '^mutation-pr: no verdict: the run exceeded MUTATION_TIMEOUT=1s before the start on internal/store$'
 ! stdout '^mutation-pr: applied='
 grep -count=1 '^START;' starts-late
 env GREMLINS_SLEEP=

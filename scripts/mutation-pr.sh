@@ -7,7 +7,9 @@
 #   MUTATION_TIMEOUT is the time limit for the gremlins run, a positive whole number of seconds. The default is 3600 when
 #   the diff changes a non-test Go file in internal/flow or below it, otherwise 1200.
 #   The number of gremlins workers comes from .gremlins.yaml at the module root.
-#   A run that exceeds the limit fails. The script needs git, go, gremlins, jq and timeout (or gtimeout) on the path.
+#   A run that exceeds the limit has no verdict: it prints "mutation-pr: no verdict: <reason>" as its last "mutation-pr:" line
+#   and exits 1. The reason names the limit, the folder and the step that used the time.
+#   The script needs git, go, gremlins, jq and timeout (or gtimeout) on the path.
 #   The "not applicable" result needs git only.
 #
 # Gremlins reports LIVED only for a test run that exited 0. A test run that gremlins could not judge (a kill by a signal, a
@@ -27,6 +29,11 @@
 # MUTATION_TIMEOUT is one deadline for the whole run. Each start gets the time that is left, and a start with no time left
 # fails the run. The script also appends -timeout=<limit>s to GOFLAGS: the coverage run of gremlins sets no -timeout, so go
 # test would stop it at 10 minutes. The test run of each mutant sets its own -timeout, which wins over GOFLAGS.
+#
+# The suite of internal/flow alone can take longer than the limit, and gremlins runs it once for the coverage and once for
+# each mutant. So a start on that folder, or on one below it, has two parts. First gremlins runs with the tests of the test
+# files that the diff changes. A mutant that a part of the suite kills is killed. Then each mutant that is left runs alone
+# against every test of the folder. A mutant with no time left is "not judged", by name, and the run has no verdict.
 #
 # "Applied" means killed + lived + timed out, counted from the JSON report of gremlins.
 # The run fails when gremlins exits with a non-zero status, when applied is 0 with a mutant on a changed line,
@@ -103,8 +110,8 @@ if [ "$quoted" -eq 0 ]; then
 	exit 1
 fi
 
-# A run that mutates internal/flow takes about 2500 s with 4 workers (21 mutants, 2478 s measured), so its default
-# limit is 3600. Every other run keeps 1200.
+# In internal/flow, a mutant that the changed tests do not kill runs against the whole suite, which takes many minutes, so
+# the default limit is 3600 there. Every other run keeps 1200.
 if [ -z "$limit" ]; then
 	limit=1200
 	if grep -q '^internal/flow/' "$exitdir/gofiles"; then
@@ -166,8 +173,24 @@ export "GIT_CONFIG_KEY_$git_config_count=diff.noprefix" "GIT_CONFIG_VALUE_$git_c
 export "GIT_CONFIG_KEY_$((git_config_count + 1))=diff.mnemonicPrefix" "GIT_CONFIG_VALUE_$((git_config_count + 1))=false"
 export GIT_CONFIG_COUNT=$((git_config_count + 2))
 
+# Print that the run reached no verdict, and why, and stop. The remediation workflow runs such a run again and starts no fix.
+no_verdict() {
+	printf '%s\n' "mutation-pr: no verdict: the run exceeded MUTATION_TIMEOUT=${limit}s $1"
+	exit 1
+}
+
+# The tests of the test files that the diff changes in a folder or below it, one name on each line.
+changed_tests() {
+	git -c core.quotePath=false diff --merge-base "$base" --name-only --diff-filter=d -- "$1/*_test.go" >"$exitdir/testfiles" || return 1
+	while IFS= read -r name; do
+		sed -nE 's/^func ((Test|Example|Fuzz)[A-Za-z0-9_]*)\(.*/\1/p' "$name" || return 1
+	done <"$exitdir/testfiles"
+}
+
 # Start gremlins on one folder, for the time that is left. A folder other than "." gets diff.relative=true, so that the
 # paths of the diff of gremlins are relative to the folder, like its mutants.
+# A fourth argument is a -run pattern: only those tests run. Their coverage run can be so short that the time limit that gremlins
+# derives from it stops a slow test, so each mutant gets 2 minutes or more.
 start_gremlins() {
 	export "folder=$1"
 	left=$2 out=$3 path=.
@@ -176,7 +199,48 @@ start_gremlins() {
 		export "GIT_CONFIG_KEY_$GIT_CONFIG_COUNT=diff.relative" "GIT_CONFIG_VALUE_$GIT_CONFIG_COUNT=true"
 		export GIT_CONFIG_COUNT=$((GIT_CONFIG_COUNT + 1))
 	fi
-	cd "$folder" && "$limiter" -k 30 "$left" gremlins unleash --diff "$base" --output "$out" "$path" </dev/null
+	if [ -z "$4" ]; then
+		cd "$folder" && "$limiter" -k 30 "$left" gremlins unleash --diff "$base" --output "$out" "$path" </dev/null
+	else
+		export "GOFLAGS=$GOFLAGS -run=$4"
+		cd "$folder" && "$limiter" -k 30 "$left" gremlins unleash --diff "$base" --output "$out" "$path" --timeout-min 2m </dev/null
+	fi
+}
+
+# Run one mutant, by its id, against every test of the folder. gremlins makes no coverage run for --mutant, and its status says
+# how the mutant ended. The tests of the folder wait more than they compute, and go test runs one for each core at once by
+# default. On 4 cores the suite then takes about 4300 s, more than the limit. With 16 at once it took 1474 s.
+judge_mutant() {
+	export "GOFLAGS=$GOFLAGS -parallel=16"
+	cd "$1" && "$limiter" -k 30 "$2" gremlins unleash --mutant "$3" --timeout-min "${2}s" "$PWD" </dev/null
+}
+
+# Judge the mutants of a report that the tests of the changed test files did not kill, one after the other, and write how each
+# one ended into the report. A mutant that the time limit stops, and each one after it, is "NOT JUDGED".
+judge_left() {
+	jq -r '.files[]?.mutations[]? | select(.status == "LIVED" or .status == "NOT COVERED") | .id' "$exitdir/report" >"$exitdir/left" || return 1
+	echo "mutation-pr: $1: every test of the folder judges the $(grep -c . "$exitdir/left" || :) mutant(s) that the tests of the changed test files did not kill"
+	while IFS= read -r id; do
+		code=15
+		left=$((limit - ($(date +%s) - started)))
+		if [ "$left" -gt 0 ]; then
+			code=0
+			(judge_mutant "$1" "$left" "$id") || code=$?
+		fi
+		case $code in
+		(0) state=KILLED ;;
+		(13) state=LIVED ;;
+		(15 | 124 | 137) state='NOT JUDGED' ;;
+		(16) state='NOT VIABLE' ;;
+		(17) state=ERRORED ;;
+		(*)
+			echo "mutation-pr: gremlins exited with status $code"
+			exit "$code"
+			;;
+		esac
+		jq --arg id "$id" --arg state "$state" '(.files[]?.mutations[]? | select(.id == $id) | .status) = $state' "$exitdir/report" >"$exitdir/judged" || return 1
+		cat "$exitdir/judged" >"$exitdir/report"
+	done <"$exitdir/left"
 }
 
 # One "path line" for each line that gremlins reads as changed for the start on a folder. gremlins v0.8.0 runs
@@ -242,16 +306,26 @@ while IFS= read -r folder; do
 	now=$(date +%s)
 	[ -n "$started" ] || started=$now
 	left=$((limit - (now - started)))
-	if [ "$left" -le 0 ]; then
-		echo "mutation-pr: the run exceeded MUTATION_TIMEOUT=${limit}s before the start on $folder"
-		exit 1
-	fi
+	[ "$left" -gt 0 ] || no_verdict "before the start on $folder"
+	pattern=
+	case $folder in
+	(internal/flow | internal/flow/*)
+		changed_tests "$folder" >"$exitdir/tests" || { echo "mutation-pr: the changed tests of $folder cannot be read"; exit 1; }
+		# With no changed test the pattern matches no test, and every mutant is left for the second part.
+		pattern="^($(paste -sd '|' "$exitdir/tests"))\$"
+		;;
+	esac
 	changed_lines "$folder" >>"$exitdir/changed" || { echo "mutation-pr: git diff against $base failed"; exit 1; }
 	code=0
-	(start_gremlins "$folder" "$left" "$exitdir/report") || code=$?
+	# The output goes to a file and not through a pipe: a test program that outlives gremlins would hold a pipe open.
+	(start_gremlins "$folder" "$left" "$exitdir/report" "$pattern") >"$exitdir/output" 2>&1 || code=$?
+	cat "$exitdir/output"
 	if [ "$code" -eq 124 ] || [ "$code" -eq 137 ]; then
-		echo "mutation-pr: the run exceeded MUTATION_TIMEOUT=${limit}s"
-		exit 1
+		# gremlins ends this line when its coverage run ends.
+		if grep -q '^Gathering coverage\.\.\. done' "$exitdir/output"; then
+			no_verdict "in the test runs of the mutants of $folder"
+		fi
+		no_verdict "in the coverage run of $folder, before the first mutant"
 	fi
 	# Status 20 of gremlins v0.8.0 means that --diff changed Go files, but none of them is a file the run walked, for
 	# example a file under testdata (docs/docs/usage/commands/unleash/index.md, exit codes; DiffMatchedNoFile in
@@ -267,6 +341,7 @@ while IFS= read -r folder; do
 		exit "$code"
 	fi
 	if [ -s "$exitdir/report" ]; then
+		[ -z "$pattern" ] || judge_left "$folder" || { echo "mutation-pr: the gremlins report is not readable"; exit 1; }
 		reports=$((reports + 1))
 		jq --arg folder "$folder" '.files = ((.files // []) | map(.file_name |= (if $folder == "." then . else $folder + "/" + . end)))' "$exitdir/report" >"$exitdir/prefixed.$reports" || { echo "mutation-pr: the gremlins report is not readable"; exit 1; }
 		: >"$exitdir/report"
@@ -332,6 +407,19 @@ print_run_errors() {
 	jq -r '[.files[]? | .file_name as $file | .mutations[]? | select(.status == "ERRORED") | "\($file):\(.line) \(.type)"] | .[:50] | .[] | "mutation-pr: run error " + . + ": the test run of this mutant reached no verdict"' "$report" || { echo "mutation-pr: the gremlins report is not readable"; exit 1; }
 }
 
+# Two lines for each lived mutant, at most 50 mutants.
+print_lived() {
+	jq -r '[.files[]? | .file_name as $file | .mutations[]? | select(.status == "LIVED") | "\($file):\(.line) \(.type)"] | .[:50] | (.[] | "finding: " + sub(" "; ": a mutant lived: ")), (.[] | "mutation-pr: lived " + .)' "$report" || { echo "mutation-pr: the gremlins report is not readable"; exit 1; }
+}
+
+# The time ended before every mutant was judged. A mutant that lived is a finding all the same, and the others are named.
+jq -r '.files[]? | .file_name as $file | .mutations[]? | select(.status == "NOT JUDGED") | "mutation-pr: not judged \($file):\(.line) \(.type)"' "$report" >"$exitdir/unjudged" || { echo "mutation-pr: the gremlins report is not readable"; exit 1; }
+if [ -s "$exitdir/unjudged" ]; then
+	print_lived
+	cat "$exitdir/unjudged"
+	no_verdict "in the runs of every test of internal/flow, with $(grep -c . "$exitdir/unjudged") of $candidates mutant(s) not judged"
+fi
+
 if [ "$total" -eq 0 ]; then
 	echo "mutation-pr: the gremlins report holds no mutant"
 	echo "$none_lived"
@@ -349,13 +437,13 @@ if [ "$lived" -eq 0 ] && [ "$errored" -eq 0 ]; then
 	exit 0
 fi
 
-# Each lived mutant, at most 50, gives two lines. The remediation workflow keeps the lines with the prefix "finding: ",
+# print_lived gives two lines for each lived mutant. The remediation workflow keeps the lines with the prefix "finding: ",
 # as "finding: path:line: text". The workflow checks the marker lines "mutation-pr: lived path:line TYPE" against the end
 # marker, so a cut log is refused. A lived mutant gives a non-zero exit code, and the workflow refuses a lived mutant at exit code 0.
 # The check above proved that every mutant that gremlins did not skip is on a changed line, so each lived mutant is in the diff.
 #
 # An ERRORED mutant reached no verdict, so it is an error of the run and no weak test.
-jq -r '[.files[]? | .file_name as $file | .mutations[]? | select(.status == "LIVED") | "\($file):\(.line) \(.type)"] | .[:50] | (.[] | "finding: " + sub(" "; ": a mutant lived: ")), (.[] | "mutation-pr: lived " + .)' "$report" || { echo "mutation-pr: the gremlins report is not readable"; exit 1; }
+print_lived
 print_run_errors
 printed=$lived
 [ "$printed" -le 50 ] || printed=50
