@@ -1,0 +1,22 @@
+# The owner adds a second point to the item in a comment, and the implement step does the first point only.
+# Each step of the lane gets both points. A review finds the second one left out, a fix does it, and the full review judges both.
+exec beehest run 7 --workflow flow/workflow.star
+stdout 'item 7 finished'
+
+# The plan, the implement step, the fix and each review read the point of the comment.
+grep -count=1 '^plan: ' told.log
+grep -count=1 '^implement: ' told.log
+grep -count=1 '^fix: ' told.log
+grep -count=3 '^review: ' told.log
+grep -count=3 '^body of 7$' checked.log
+grep -count=3 '^also print the total$' checked.log
+
+# The implement step did the first point, and the fix did the second.
+cmp done.log points
+
+-- item-comments.json --
+[{"Text": "also print the total", "Association": "OWNER"}]
+-- points --
+body of 7
+also print the total
+-- fix-commits --

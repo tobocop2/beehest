@@ -170,9 +170,20 @@ func (e2eFiles) SameItem(_, a, b string) (bool, error) { return a == b, nil }
 // CheckCredentials refuses every project: the project of the scripts has no build host.
 func (e2eFiles) CheckCredentials(context.Context, string) error { return program.ErrNoNoneHost }
 
-// Comments gives an item no comments: the pipeline of the example reads the parent of its item.
-func (e2eFiles) Comments(context.Context, string, string) ([]model.ItemComment, error) {
-	return nil, nil
+// Comments gives the list in item-comments.json, with the field names of model.ItemComment, or none while the file is not there.
+func (f e2eFiles) Comments(context.Context, string, string) ([]model.ItemComment, error) {
+	text, err := os.ReadFile(filepath.Join(f.dir, "item-comments.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	var rows []model.ItemComment
+
+	return rows, json.Unmarshal(text, &rows)
 }
 
 // Parent gives an item no parent.
@@ -600,6 +611,9 @@ const e2eClaude = `#!/bin/sh
 # the prompt, under the transcript folder of the login. A call with --resume <id> adds its prompt to resumed.log.
 # A resumed call whose prompt names no step (the continue prompt) reads the prompt of the session from its transcript, as the real claude continues a session that holds its brief.
 # Each resumed call then adds "<step> --resume <id>" to resumes.log, with the flag and the id as it got them.
+# When the file points exists, each of its lines is a point that the item can ask for, and each call adds its prompt and its data file to told.log.
+# The implement step does the first point only: it adds the line to done.log. A review looks for each point in its prompt and its data file, and adds each one that it finds to checked.log.
+# It gives the verdict changes, with a finding, when done.log lacks a point that it found. A fix does each point that a finding of its data file names.
 mode=
 resume=
 resumed=
@@ -635,6 +649,17 @@ found=$(field found)
 if [ -n "$found" ]; then echo "$step: $found" >> found.log; fi
 # A prompt that carries a found value also adds all its lines, from that value to the end, to findings.log.
 if [ -n "$found" ]; then printf '%s\n' "$prompt" | sed -n '/^found=/,$p' >> findings.log; fi
+if [ -e points ]; then
+  data=$(field data)
+  told=$(printf '%s\n' "$prompt"; if [ -n "$data" ]; then cat "$data"; fi)
+  printf '%s: %s\n' "$step" "$told" >> told.log
+  if [ "$step" = implement ]; then sed -n 1p points >> done.log; fi
+  if [ "$step" = fix ]; then
+    while IFS= read -r point; do
+      case "$told" in *"left out: $point"*) echo "$point" >> done.log ;; esac
+    done < points
+  fi
+fi
 if [ -e hang ] && [ "$step" = "$(cat hang)" ] && [ ! -e started ]; then
   if [ -e hang-session ]; then
     session=$(cat hang-session)
@@ -645,7 +670,21 @@ if [ -e hang ] && [ "$step" = "$(cat hang)" ] && [ ! -e started ]; then
   : > started
   exec sleep 300
 fi
-if [ "$step" = review ]; then
+if [ "$step" = review ] && [ -e points ]; then
+  verdict=approve
+  lost=
+  findings='[]'
+  while IFS= read -r point; do
+    case "$told" in *"$point"*) ;; *) continue ;; esac
+    echo "$point" >> checked.log
+    if ! grep -qxF "$point" done.log; then
+      verdict=changes
+      lost="left out: $point"
+      findings='[{\"id\":\"\",\"severity\":\"blocking\",\"path\":\"a.go\",\"text\":\"'"$lost"'\"}]'
+    fi
+  done < points
+  printf '{"verdict":"%s","mechanism":"","dependency":"","regressions":"0","open":"%s","findings":"%s"}\n' "$verdict" "$lost" "$findings" > "$(field write)"
+elif [ "$step" = review ]; then
   n=$(grep -c '^review ' calls.log)
   printf '{"verdict":"%s","mechanism":"%s","dependency":"","regressions":"0","open":"","findings":"[]"}\n' "$(sed -n "${n}p" verdicts)" "$(sed -n "${n}p" mechanisms 2>/dev/null)" > "$(field write)"
 fi
@@ -733,11 +772,11 @@ func (e2eLogins) Headroom(context.Context) bool { return false }
 
 // e2ePrompts are the stubs that say more than their step. examplePrompts gives the stub of each other prompt.
 var e2ePrompts = map[string]string{
-	"plan":      "step=plan\nwrite={{ .output_file }}\n",
-	"implement": "step=implement\nwrite={{ .output_file }}\n",
+	"plan":      "step=plan\nwrite={{ .output_file }}\ndata={{ .data_file }}\nbody={{ .item.body }}\n",
+	"implement": "step=implement\nwrite={{ .output_file }}\ndata={{ .data_file }}\nbody={{ .item.body }}\n",
 	"sweep":     "step=sweep\nwrite={{ .output_file }}\n",
-	"review":    "step=review\nwrite={{ .output_file }}\nseen={{ .violations }}\n",
-	"fix":       "step=fix\nround={{ .round }}\nwrite={{ .output_file }}\nfound={{ .findings }}\n",
+	"review":    "step=review\nwrite={{ .output_file }}\ndata={{ .data_file }}\nbody={{ .item.body }}\nseen={{ .violations }}\n",
+	"fix":       "step=fix\nround={{ .round }}\nwrite={{ .output_file }}\ndata={{ .data_file }}\nbody={{ .item.body }}\nfound={{ .findings }}\n",
 	"settle":    "step=settle\nwrite={{ .output_file }}\nruling={{ .ruling }}\n",
 	"design":    "step=design\nwrite={{ .output_file }}\n",
 	"audit":     "step=audit\nseen={{ .seen }}\n",
