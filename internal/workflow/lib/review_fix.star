@@ -702,7 +702,7 @@ def _fix_until_candidate(loop, pending, fixes, decided, outer, lane, before):
             again = fixed.again
 
         if again == GATE_AGAIN:
-            return struct(end = None, lane = lane, open = pending.open, breach = "", before = before if before != lane.head_sha else "")
+            return struct(end = None, lane = lane, open = pending.open, breach = "", before = "")
 
         if _uncommitted(lane) != "":
             # The report of a gate that failed at this head stays behind the paths: no gate runs again before the owner asks for it.

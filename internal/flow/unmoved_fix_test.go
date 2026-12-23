@@ -74,10 +74,10 @@ type unmovedCase struct {
 	answers    []string
 }
 
-// unmovedFix is what one fix agent does. badReport writes a report that the check of the lane in laneFirst refuses, and breaksRule is a run with a violation.
+// unmovedFix is what one fix agent does. longReport puts more text in front of the report than a question shows. badReport writes a report that the check of the lane in laneFirst refuses, and breaksRule is a run with a violation.
 type unmovedFix struct {
-	commits, leaves, removes, badReport, breaksRule bool
-	resolved, wontfix                               string
+	commits, leaves, removes, badReport, longReport, breaksRule bool
+	resolved, wontfix                                           string
 }
 
 // laneFirst puts a check of the report of the lane before the gate, as the remediation example does.
@@ -189,6 +189,10 @@ func (f unmovedFix) work(t *testing.T, rig *agentRig, output string, n int) agen
 	report := fmt.Sprintf("REPORT-OF-THE-AGENT %d", n)
 	if f.badReport {
 		report = "BAD"
+	}
+
+	if f.longReport {
+		report = "START-OF-THE-REPORT" + strings.Repeat("x", 2000) + report
 	}
 
 	rig.putOutputs(output, map[string]string{"report": report, "resolved": orEmptyList(f.resolved), "wontfix": orEmptyList(f.wontfix)})
@@ -384,6 +388,29 @@ func TestUnmovedFix_TheQuestionSaysThatTheGateFailedOnlyForAGateThatFailedAtThis
 	require.NoError(t, moved.err)
 	require.Len(t, moved.questions, 1)
 	assert.NotContains(t, moved.questions[0], "The gate failed", "the red gate read the commit before the fix")
+	assert.Contains(t, moved.questions[0], "review the commit again")
+	assert.NotContains(t, moved.questions[0], gateAgain)
+}
+
+func TestUnmovedFix_AClaimAtACommitAfterTheRedGateGetsNoQuestion(t *testing.T) {
+	t.Parallel()
+
+	run := runUnmoved(t, unmovedCase{red: 1, findings: oneFinding, findingsIn: []int{2}, fixes: []unmovedFix{{commits: true}, {resolved: `["f-1"]`}}, answers: []string{stopTheRun}})
+
+	require.NoError(t, run.err)
+	assert.Empty(t, run.questions, "the review judges the claim, and the red gate read another commit")
+	assert.True(t, run.value.Approved)
+}
+
+func TestUnmovedFix_TheQuestionShowsTheEndOfALongReport(t *testing.T) {
+	t.Parallel()
+
+	run := runUnmoved(t, unmovedCase{red: 1, fixes: []unmovedFix{{longReport: true}}, answers: []string{stopTheRun}})
+
+	require.NoError(t, run.err)
+	require.Len(t, run.questions, 1)
+	assert.Contains(t, run.questions[0], "REPORT-OF-THE-AGENT")
+	assert.NotContains(t, run.questions[0], "START-OF-THE-REPORT")
 }
 
 func TestUnmovedFix_TheAnswerOfTheOwnerReachesTheNextFixInFrontOfTheReport(t *testing.T) {
@@ -397,6 +424,9 @@ func TestUnmovedFix_TheAnswerOfTheOwnerReachesTheNextFixInFrontOfTheReport(t *te
 	assert.Contains(t, run.prompts[1], "THE-ANSWER")
 	assert.Contains(t, run.prompts[1], "THE-CAUSE", "the next fix still gets the lines of the failed step")
 	assert.Len(t, namesWith(run.names, "push:push-fix"), 1, "the fix with a commit is pushed")
+	statuses := holdStatuses(run.writer)
+	require.NotEmpty(t, statuses)
+	assert.Contains(t, statuses[len(statuses)-1], "open", "the answer for the agent takes the item off hold")
 }
 
 func TestUnmovedFix_AfterThreeAnswersTheRunRefuses(t *testing.T) {

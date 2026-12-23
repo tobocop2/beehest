@@ -1037,12 +1037,19 @@ func newSmallExample(t *testing.T, name string) smallExample {
 
 	rig.h.facts = func(string) model.Project { return model.Project{Name: testProject, BaseBranch: "main"} }
 	rig.h.writer = newFakeWriter()
+
+	var calls atomic.Int32
+
 	rig.h.agents.result = func(request AgentRequest) agent.Result {
 		if path := verdictPath(request.Prompt); path != "" {
 			rig.put(path, `{"verdict":"approve"}`)
 		}
 
-		return costing(1)
+		// The number tells the question about one fix from the question about the next one.
+		result := costing(1)
+		result.Text = fmt.Sprintf("done in call %d", calls.Add(1))
+
+		return result
 	}
 
 	passed := GateResult{Passed: true, Head: rig.head}
@@ -1113,6 +1120,32 @@ func TestUnmovedFix_ASmallExampleAsksBeforeItChecksTheSameCommitAgain(t *testing
 				assert.Contains(t, prompts[len(prompts)-1], "THE-CAUSE", "each fix gets the lines of the failed step")
 			})
 		}
+	}
+}
+
+// No check follows the fix of the last pass, so an answer would change nothing.
+func TestUnmovedFix_TheLastPassOfASmallExampleAsksNothing(t *testing.T) {
+	t.Parallel()
+
+	for example := range smallExamples() {
+		t.Run(example, func(t *testing.T) {
+			t.Parallel()
+
+			s := newSmallExample(t, example)
+			last := len(s.h.gate.results) - 1
+			s.h.gate.results = slices.Insert(s.h.gate.results, last, redLint(s.head), redLint(s.head))
+			engine := s.h.engine(t)
+
+			_, questions, err := answerInOrder(t, s.h, []string{checkAgain, checkAgain, stopTheRun}, func() (ItemResult, error) { return s.start(engine) })
+			if err != nil {
+				// The local example refuses an item that used all of its passes, and the other one ends with no push.
+				require.ErrorContains(t, err, "after 3 passes")
+			}
+
+			assert.Len(t, questions, 2)
+			assert.Len(t, s.fixPrompts(), 3)
+			assert.Empty(t, namesWith(stepNamesOf(t, engine, testRun), "push:"))
+		})
 	}
 }
 
