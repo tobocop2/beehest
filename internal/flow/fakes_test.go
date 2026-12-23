@@ -1191,7 +1191,7 @@ func (r *runRef) stalledHeld(bound time.Time) string {
 	}
 
 	if slices.Contains(endedStatuses, rows[0].Status) {
-		return fmt.Sprintf("the run %s ended with status %s", r.id, rows[0].Status)
+		return howItEnded(rows[0])
 	}
 
 	if rows[0].ApplicationVersion != r.version {
@@ -1199,6 +1199,16 @@ func (r *runRef) stalledHeld(bound time.Time) string {
 	}
 
 	return r.parked(bound)
+}
+
+// howItEnded says how the run of the row ended: its status, and its recorded error when it has one. The store of a test goes away with the test, so the error is lost if no one prints it.
+func howItEnded(row dbos.WorkflowStatus) string {
+	end := fmt.Sprintf("the run %s ended with status %s", row.ID, row.Status)
+	if row.Error == nil {
+		return end
+	}
+
+	return fmt.Sprintf("%s and the error %q", end, row.Error)
 }
 
 // endedStatuses are the statuses of a run that has ended.

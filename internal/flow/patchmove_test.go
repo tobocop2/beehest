@@ -134,6 +134,19 @@ func TestPatch_AWaitDoesNotTakeTheCancelOfAMoveForTheEndOfTheRun(t *testing.T) {
 	assert.Contains(t, run.stalled(time.Now()), "ended with status "+string(dbos.WorkflowStatusCancelled), "a cancel that no move follows is the end of the run")
 }
 
+func TestPatch_AWaitOnARunThatFailedNamesTheErrorOfTheRun(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+
+	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, "def main(item):\n    fail(\"the cause of the end\")\n"), modeOff())
+	require.Error(t, err)
+
+	why := runOfClient(t, h.client(t, testVersion)).stalled(time.Now())
+	assert.Contains(t, why, "ended with status "+string(dbos.WorkflowStatusError))
+	assert.Contains(t, why, "the cause of the end")
+}
+
 func TestPatch_AWaitDoesNotTakeTheOpenRunOfAnotherBuildForOneThatParks(t *testing.T) {
 	t.Parallel()
 
