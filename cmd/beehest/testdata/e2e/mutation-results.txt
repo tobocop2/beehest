@@ -252,6 +252,29 @@ stdout '^mutation-pr: lived a\.go:51 '
 stdout '^mutation-pr: end count=51 printed=50$'
 ! stdout '(?s)^mutation-pr: end .*^mutation-pr: '
 
+# A changed folder with a non-ASCII name gets its start. git quotes such a name unless core.quotePath is false.
+exec git -C repo checkout -q -b folder main
+mkdir repo/ü
+cp cand.go repo/ü/e.go
+exec git -C repo add ü
+exec git -C repo -c user.name=e2e -c user.email=e2e@example.com commit -q -m folder
+env 'GREMLINS_MUTANTS=e.go:3'
+exec /bin/sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: applied=1 killed=1 lived=0 timed_out=0$'
+! stdout 'no candidate'
+
+# dash 0.5.13 to 0.5.13.5 adds a byte to the name "ü" in x=$y and x=$(command). The script keeps a name out of such a place.
+# Here the folder of the repository, the base ref, the changed folder and an untracked file all hold "ü".
+[!dashfault] exec echo 'no dash on this machine changes the name: the lines for such a dash do not run'
+[dashfault] exec git -C repo branch basü main
+[dashfault] cp cand.go repo/ü/ü.go
+[dashfault] exec cp -R repo ü-repo
+[dashfault] env 'GREMLINS_MUTANTS=e.go:3 ü.go:3'
+[dashfault] exec dash ü-repo/scripts/mutation-pr.sh basü
+[dashfault] stdout '^mutation-pr: applied=2 killed=2 lived=0 timed_out=0$'
+[dashfault] ! stdout 'does not match'
+[dashfault] rm repo/ü/ü.go ü-repo
+
 # The paths of gremlins and git match only at the top folder of the repository, in the module root. Each other place fails before gremlins starts.
 env GREMLINS_REPORT=
 exec git init -q -b main nested
@@ -413,22 +436,23 @@ if [ "$GREMLINS_REPORT" = owndiff ]; then
 	exit 0
 fi
 if [ "$GREMLINS_REPORT" = likegremlins ]; then
-	changed=$(git -c core.quotePath=false diff --relative --merge-base "$3" | awk '
+	# export "x=$y" keeps a non-ASCII name as it is in each shell. dash 0.5.13 changes it in x=$y.
+	export "changed=$(git -c core.quotePath=false diff --relative --merge-base "$3" | awk '
 		/^diff --git / { hunk = 0; next }
 		!hunk && /^[+][+][+] b\// { file = substr($0, 7); sub(/\t$/, "", file); next }
 		/^@@ / { split($3, at, "[+,]"); line = at[2]; hunk = 1; next }
 		hunk && /^[+]/ { print file ":" line; line++; next }
-		hunk && /^ / { line++ }')
-	untracked=$(git -c core.quotePath=false ls-files --others --exclude-standard)
-	files=
+		hunk && /^ / { line++ }')"
+	export "untracked=$(git -c core.quotePath=false ls-files --others --exclude-standard)"
+	export "files="
 	for mutant in $GREMLINS_MUTANTS; do
 		# A "%" in GREMLINS_MUTANTS stands for a space of a file name.
-		mutant=$(printf '%s' "$mutant" | tr % ' ')
-		name=${mutant%:*}
+		export "mutant=$(printf '%s' "$mutant" | tr % ' ')"
+		export "name=${mutant%:*}"
 		[ -f "$name" ] || continue
 		state=SKIPPED
 		if printf '%s\n' "$changed" | grep -qx "$mutant" || printf '%s\n' "$untracked" | grep -qx "$name"; then state=KILLED; fi
-		files="$files${files:+,}{\"file_name\":\"$name\",\"mutations\":[{\"line\":${mutant#*:},\"type\":\"ARITHMETIC_BASE\",\"status\":\"$state\"}]}"
+		export "files=$files${files:+,}{\"file_name\":\"$name\",\"mutations\":[{\"line\":${mutant#*:},\"type\":\"ARITHMETIC_BASE\",\"status\":\"$state\"}]}"
 	done
 	printf '{"files":[%s]}' "$files" > "$5"
 	exit 0
