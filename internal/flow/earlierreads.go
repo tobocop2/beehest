@@ -32,17 +32,60 @@ type waitRead struct {
 	TimedOut bool                  `json:"timed_out"`
 }
 
+// askedRead is a wait as earlier_reads gives it back: what the wait recorded, and the title and the body of the item that its run read before the question.
+// The text is empty for a run that recorded none. A caller compares it with the item of today before it takes the answer again.
+type askedRead struct {
+	waitRead
+
+	Title string `json:"title"`
+	Body  string `json:"body"`
+}
+
 // stepReader collects the reads of one step kind from the recorded steps of the runs with the ids. It gives a list of the typed reads of that kind.
 type stepReader func(ctx dbos.Context, ids []string, prefix string) (any, error)
 
 // earlierReaders maps each step kind that earlier_reads reads to the function that reads it.
 func earlierReaders() map[string]stepReader {
-	return map[string]stepReader{prClosingKind: readerOf[closingRead], waitStepKind: readerOf[waitRead]}
+	return map[string]stepReader{prClosingKind: readerOf[closingRead], waitStepKind: askedReads}
 }
 
 // readerOf is the stepReader of the reads of type T.
 func readerOf[T any](ctx dbos.Context, ids []string, prefix string) (any, error) {
 	return collect[T](ctx, ids, prefix)
+}
+
+// askedReads is the stepReader of wait. It adds the title and the body from the step item, which each run records before its first call.
+func askedReads(ctx dbos.Context, ids []string, prefix string) (any, error) {
+	return collectRuns(ctx, ids, func(steps []dbos.StepInfo) []askedRead {
+		reads := readsOf[askedRead](steps, prefix)
+		title, body := askedText(steps)
+
+		for i := range reads {
+			reads[i].Title, reads[i].Body = title, body
+		}
+
+		return reads
+	})
+}
+
+// askedText is the title and the body of the item in the recorded steps of a run, or two empty texts when the run recorded no item.
+func askedText(steps []dbos.StepInfo) (title, body string) {
+	at := slices.IndexFunc(steps, func(step dbos.StepInfo) bool { return step.StepName == itemName })
+	if at < 0 {
+		return "", ""
+	}
+
+	var item struct {
+		Title string `json:"title"`
+		Body  string `json:"body"`
+	}
+
+	text, isText := steps[at].Output.(string)
+	if !isText || json.Unmarshal([]byte(text), &item) != nil {
+		return "", ""
+	}
+
+	return item.Title, item.Body
 }
 
 // earlierReadsArgs are the arguments of an earlier_reads call. A keyword that the call leaves out holds its default.
@@ -124,6 +167,11 @@ func (s *script) earlierRuns(item string) ([]string, error) {
 
 // collect reads the typed reads of the steps whose name starts with the prefix, run after run in the order of the ids, the newest step of a run first.
 func collect[T any](ctx dbos.Context, ids []string, prefix string) ([]T, error) {
+	return collectRuns(ctx, ids, func(steps []dbos.StepInfo) []T { return readsOf[T](steps, prefix) })
+}
+
+// collectRuns joins what readsOfRun gives for the recorded steps of each run, in the order of the ids.
+func collectRuns[T any](ctx dbos.Context, ids []string, readsOfRun func(steps []dbos.StepInfo) []T) ([]T, error) {
 	reads := []T{}
 
 	for _, id := range ids {
@@ -132,17 +180,26 @@ func collect[T any](ctx dbos.Context, ids []string, prefix string) ([]T, error) 
 			return nil, fmt.Errorf("read the steps of %s: %w", id, err)
 		}
 
-		slices.SortFunc(steps, func(a, b dbos.StepInfo) int { return stepNumber(b.StepName, prefix) - stepNumber(a.StepName, prefix) })
-
-		for _, step := range steps {
-			var read T
-			if recordedRead(step, prefix, &read) {
-				reads = append(reads, read)
-			}
-		}
+		reads = append(reads, readsOfRun(steps)...)
 	}
 
 	return reads, nil
+}
+
+// readsOf decodes the reads of the steps of one run whose name starts with the prefix, the newest step first.
+func readsOf[T any](steps []dbos.StepInfo, prefix string) []T {
+	reads := []T{}
+
+	slices.SortFunc(steps, func(a, b dbos.StepInfo) int { return stepNumber(b.StepName, prefix) - stepNumber(a.StepName, prefix) })
+
+	for _, step := range steps {
+		var read T
+		if recordedRead(step, prefix, &read) {
+			reads = append(reads, read)
+		}
+	}
+
+	return reads
 }
 
 // stepNumber is the number of the call that a step name ends with, `<prefix><n>`. A name of another step has none and gives 0, which sorts last.

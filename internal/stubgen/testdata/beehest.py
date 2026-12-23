@@ -175,7 +175,7 @@ def earlier_reads(kind: str, name: str, item: str = None, own_run: bool = False)
     """Return the recorded results of the earlier steps of one kind and name, newest first.
 
     Args:
-        kind: the kind of step to read, pr_closing or wait.
+        kind: the kind of step to read, pr_closing or wait. A read of wait also has the title and the body of the item that its run read.
         name: the name of the steps to read.
         item: the item whose runs are read. It is the item of the run when left out.
         own_run: true when the steps of the calling run come first.

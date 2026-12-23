@@ -53,6 +53,10 @@ ATTRIBUTION = ["(?i)noreply@anthropic", "(?i)laude-Session", "(?i)uthored-By: Cl
 DOMAIN_REFUSED = "Do not build it: keep the item on hold"
 DOMAIN_OPTIONS = ["Build it so that it serves any domain", "Build it for this domain, as the item asks", DOMAIN_REFUSED]
 
+# The question about an item that changed after its answer quotes at most this many removed and this many added lines, each cut at this many characters.
+CHANGED_LINES = 6
+CHANGED_LINE_LIMIT = 160
+
 # The five headings of the follow-up issue of a pull request that merged under an open review. Each finding of the review has the field `class`, the text of one heading after "## ". The body of the issue holds the count under each heading.
 FOLLOWUP_HEADINGS = ["## fix not proven", "## claimed clause not pinned", "## dead code", "## wrong output", "## unpinned sibling"]
 
@@ -1918,12 +1922,52 @@ def domain_audit(item, round_settings):
     capped(audit, "domain-audit", item)
     return audit.hold.strip()
 
-def ask_domain(item, project, foreign, subject):
+def changed_lines(old, new):
+    """What changed between the two texts, for the owner: the lines that only one of them has, as quoted data, at most CHANGED_LINES of each text, each cut at CHANGED_LINE_LIMIT characters.
+    When no line shows the change, a sentence says so."""
+    shown = []
+    for word, lines, others in [("Removed", old.splitlines(), new.splitlines()), ("Added", new.splitlines(), old.splitlines())]:
+        only = [line for line in lines if line.strip() != "" and line not in others]
+        shown += ["%s: %s" % (word, json.encode("".join(list(line.codepoints())[:CHANGED_LINE_LIMIT]))) for line in only[:CHANGED_LINES]]
+        if len(only) > CHANGED_LINES:
+            shown.append("%s: %d more lines" % (word, len(only) - CHANGED_LINES))
+
+    if len(shown) == 0:
+        return "Only blank lines, the order of the lines or repeated lines changed."
+
+    return "The changed lines, quoted from the item:\n" + "\n".join(shown)
+
+def earlier_ruling(item):
+    """The answer to build that an earlier run of the item took from the owner, as a struct. `answer` is empty when the owner has to answer again: no run asked, the owner refused, or the item has another title or body than the one that the owner answered for.
+    `reason` says why an answer to build does not stand, with no text of the item. `lines` is changed_lines of the two texts, and it goes to the owner only."""
+    earlier = earlier_reads(kind = "wait", name = "domain-answer").reads
+    if not earlier or earlier[0]["answer"] == DOMAIN_REFUSED:
+        return struct(answer = "", reason = "", lines = "")
+
+    read = earlier[0]
+    title, body = read.get("title", ""), read.get("body", "")
+    changed = [part for part, same in [("the title", title == item.title), ("the body", body == item.body)] if not same]
+
+    # A run that took an earlier answer by the old rule keeps it, and so does each step that follows.
+    if not patched("domain-answer-text") or not changed:
+        return struct(answer = read["answer"], reason = "", lines = "")
+
+    if title == "":
+        return struct(answer = "", reason = "An earlier answer has no record of the text that it was for, so it does not stand.", lines = "")
+
+    return struct(answer = "", reason = "Since an earlier answer, %s of the item changed, so that answer does not stand." % " and ".join(changed), lines = changed_lines(title + "\n" + body, item.title + "\n" + item.body))
+
+def ask_domain(item, project, foreign, subject, earlier):
     """Asks the owner about an item that asks a feature for one domain, and returns the option that the owner chose. The wait has no deadline, so no default answers it.
+    `earlier` is the earlier_ruling of the item: the question says why an earlier answer does not stand.
     The comment has its own key: hold_item writes one note for each run, and a later hold of a lane would lose its note."""
     question = "This item asks for behavior for one domain: %s. The product stays general. Do you want it?" % subject
+    if earlier.reason != "":
+        question += " " + earlier.reason
     note = "\n".join(["Needs the owner: " + question, "", "Options:"] + ["%d. %s" % (n + 1, option) for n, option in enumerate(DOMAIN_OPTIONS)])
     item_comment(name = "domain-note", id = item.id, key = "domain-note", text = for_owner(foreign, note, foreign_notes(item, project, 0).hold), forbid_text = public_rules(project))
+    if earlier.lines != "":
+        note += "\n\n" + earlier.lines
     ruling = wait(note, name = "domain-answer", choices = DOMAIN_OPTIONS, holds = item.id)
     item_status(name = "domain-open", id = item.id, status = "open")
     return ruling.answer
@@ -2466,10 +2510,10 @@ def handed_route(item, project, round_settings, handed):
     share = round_settings["handoff_percent"]
     lane_data = {"handoff_percent": share, "base_reds": round_settings["base_reds"], "base": base}
 
-    # The owner answered the question of the domain audit in a run of the other stream. The reviews and the fixes read the answer, as they do there.
-    answers = earlier_reads(kind = "wait", name = "domain-answer").reads
-    if answers and answers[0]["answer"] != DOMAIN_REFUSED:
-        lane_data["domain_ruling"] = answers[0]["answer"]
+    # The owner answered the question of the domain audit in a run of the other stream. The reviews and the fixes read the answer, as they do there. This route asks nothing, so an answer that does not stand reaches no agent.
+    ruling = earlier_ruling(item)
+    if ruling.answer != "":
+        lane_data["domain_ruling"] = ruling.answer
 
     value = _reviewed(item, project, round_settings, struct(
         foreign = origin.foreign,
@@ -2577,9 +2621,9 @@ def _lane(item, project, round_settings):
     if patched("domain-audit"):
         subject = domain_audit(item, round_settings)
         if subject != "":
-            # An answer to build that an earlier run of the item took stands, so a new attempt asks nothing. A refusal asks again: the owner can have lifted the hold.
-            earlier = earlier_reads(kind = "wait", name = "domain-answer").reads
-            answer = earlier[0]["answer"] if earlier and earlier[0]["answer"] != DOMAIN_REFUSED else ask_domain(item, project, foreign, subject)
+            # An answer to build that an earlier run of the item took stands while the item has the same text, so a new attempt asks nothing. A refusal asks again: the owner can have lifted the hold.
+            earlier = earlier_ruling(item)
+            answer = earlier.answer or ask_domain(item, project, foreign, subject, earlier)
             if answer == DOMAIN_REFUSED:
                 item_status(name = "hold-domain", id = item.id, status = "hold")
                 return item_value(item, "", False, "one-domain", 0)

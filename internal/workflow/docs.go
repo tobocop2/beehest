@@ -77,7 +77,7 @@ env.name: the name of the environment variable to read.
 env.default: the text to return when the variable is not set.
 earlier_calls.call: the name of the call to count.
 earlier_calls.name: the suffix of the name of the step in the record.
-earlier_reads.kind: the kind of step to read, pr_closing or wait.
+earlier_reads.kind: the kind of step to read, pr_closing or wait. A read of wait also has the title and the body of the item that its run read.
 earlier_reads.name: the name of the steps to read.
 earlier_reads.item: the item whose runs are read. It is the item of the run when left out.
 earlier_reads.own_run = False: true when the steps of the calling run come first.

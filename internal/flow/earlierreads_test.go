@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.starlark.net/starlark"
@@ -150,6 +151,48 @@ func TestEarlierReads_GivesTheAnswersOfEarlierWaits(t *testing.T) {
 	require.NoError(t, runAs(t, engine, testItem, read))
 
 	assert.Equal(t, []string{"keep_#13."}, seenBy(t, h))
+}
+
+func TestEarlierReads_GivesTheTitleAndTheBodyThatTheRunOfAWaitRead(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.items.fields["title"] = "old-title"
+	h.items.fields["body"] = "old-body"
+	h.flowIs(t, "def main(item):\n    wait(name = \"ask\", question = \"go?\")\n")
+	engine := h.engine(t)
+
+	first := runInBackground(engine, testItem)
+	waitOn(t, ownerAsks(t, h))
+	require.NoError(t, h.client(t, testVersion).Reply(testItem, Reply{Text: "yes"}))
+	require.NoError(t, receive(t, first).err)
+
+	h.items.fields["title"] = "new-title"
+	h.items.fields["body"] = "new-body"
+
+	read := "def main(item):\n    r = earlier_reads(kind = \"wait\", name = \"ask\").reads[0]\n    command(name = \"seen\", run = [\"seen\", r[\"title\"] + \"|\" + r[\"body\"] + \"|\" + r[\"answer\"] + \"|\" + item.title])\n"
+	require.NoError(t, runAs(t, engine, testItem, read))
+
+	assert.Equal(t, []string{"old-title|old-body|yes|new-title"}, seenBy(t, h), "the text that the first run read, not the text of today")
+}
+
+func TestAskedText_ARunWithNoReadableItemGivesTwoEmptyTexts(t *testing.T) {
+	t.Parallel()
+
+	for name, steps := range map[string][]dbos.StepInfo{
+		"no step item":   {{StepName: "wait:ask#1", Output: `{"title":"t"}`}},
+		"no text output": {{StepName: "item", Output: 7}},
+		"no JSON":        {{StepName: "item", Output: "x"}},
+		"a round item":   {{StepName: "item", Output: `{"id":"round","stream":""}`}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			title, body := askedText(steps)
+			assert.Empty(t, title)
+			assert.Empty(t, body)
+		})
+	}
 }
 
 func TestEarlierReads_AnItemWithNoEarlierRunHasNoReads(t *testing.T) {
