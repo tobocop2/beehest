@@ -1,0 +1,35 @@
+# The fix agent says fixed and makes no commit. The tests would fail again at the same commit, so no second fix round and no second gate run: the run waits for a person.
+[!exec:jq] skip
+[!exec:perl] skip
+[!exec:sha256sum] [!exec:shasum] skip
+isolate
+maintinit
+maintfakes
+env HOME=$WORK/home
+env GIT_BASE=file://$WORK/remotes
+env UPKEEP_WEEK=2026-W44
+# A failed script leaves its run in the wait for an answer. The short deadline ends that run, so no process outlives the script.
+env RED_TIMEOUT=90s
+cp repos-api.tsv home/.upkeep/repos.tsv
+
+exec sh home/.upkeep/scripts/tick.sh &
+waitstatus 'The tests of api fail after the bump'
+exec beehest answer bump-api-2026-W44 hold
+wait
+stdout 'item bump-api-2026-W44 finished'
+
+grep -count=1 '^fix$' calls.log
+grep -count=1 '^go test' tools.log
+grep '^2026-W44\tapi\tred\t\tthe tests fail after the bump\t' home/.upkeep/runs.tsv
+! grep 'gh pr create' gh.log
+
+-- fix-no-commit --
+-- repos-api.tsv --
+api	acme/api	main	gotestsum --junitfile reports/junit.xml -- ./...
+-- gate-results --
+red
+red
+red
+-- fixtures/go-api.json --
+{"Path":"acme/api","Main":true}
+{"Path":"example.com/lib","Version":"v1.2.0","Update":{"Path":"example.com/lib","Version":"v1.3.0"}}

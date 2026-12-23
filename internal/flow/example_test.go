@@ -402,6 +402,8 @@ func TestExample_AnApproveWithAnOpenFindingIsAChangesVerdictAndSendsTheRunToAFix
 		return "[]"
 	})
 
+	newCommittingRig(t, rig, fixMarker)
+
 	result, err := runPipeline(rig.h.engine(t), file)
 
 	require.NoError(t, err)
@@ -528,6 +530,8 @@ func TestReviewFix_TheFindingsThatTheLastScopedReviewLeftOpenGoToTheFixAfterARed
 	rig.h.gate.results = []GateResult{{Passed: false, Head: rig.head, Report: "lint: unused variable x"}, {Passed: true, Head: rig.head, Tree: exampleTree}}
 	require.NoError(t, os.WriteFile(file, []byte(libraryLoop(rig.head, ", rounds = 2")), 0o600))
 
+	newCommittingRig(t, rig, fixMarker)
+
 	inner := rig.h.agents.result
 	reviews := 0
 
@@ -573,6 +577,8 @@ func TestReviewFix_TheFollowUpsArgumentReachesTheReviewAndTheDefaultAllowsThem(t
 		})
 		require.NoError(t, os.WriteFile(file, []byte(libraryLoop(rig.head, extra)), 0o600))
 
+		newCommittingRig(t, rig, fixMarker)
+
 		loopEngine := rig.h.engine(t)
 		_, err := loopEngine.RunFile(testItem, testProject, file, modeOff())
 
@@ -592,6 +598,8 @@ func TestReviewFix_TheStatusShowsTheLabelOfTheLastReviewWithItsRoundAgainstTheCa
 		return "[]"
 	})
 	require.NoError(t, os.WriteFile(file, []byte(libraryLoop(rig.head, `, follow_ups = "forbid", rounds = 4`)), 0o600))
+
+	newCommittingRig(t, rig, fixMarker)
 
 	loopEngine := rig.h.engine(t)
 	_, err := loopEngine.RunFile(testItem, testProject, file, modeOff())
@@ -748,8 +756,9 @@ func (g hostDiedGate) Run(ctx context.Context, _, _, _ string, _ GateJob) (GateR
 type zeroTestGate struct {
 	cleanTree
 
-	head, tree, dir string
-	runs            *int
+	head      func() string
+	tree, dir string
+	runs      *int
 }
 
 func (zeroTestGate) Submit(context.Context, string, string, string, string, string, string, model.Slot) (GateJob, error) {
@@ -773,7 +782,7 @@ func (g zeroTestGate) Run(ctx context.Context, _, _, _ string, _ GateJob) (GateR
 		return "ok", 0
 	}
 	tree := func(context.Context, string) (gatepkg.State, error) {
-		return gatepkg.State{Head: g.head, Tree: g.tree, Clean: true}, nil
+		return gatepkg.State{Head: g.head(), Tree: g.tree, Clean: true}, nil
 	}
 	project := model.Project{Name: "demo", Gate: "go test ./nothing", TestReport: "report.xml", BuildHost: config.LocalHost}
 
@@ -790,7 +799,10 @@ func TestExample_AGateThatExitsZeroWithZeroTestsDoesNotPassAndTheFixGetsTheReaso
 
 	rig, file := exampleRig(t, func(int) string { return "approve" })
 	runs := 0
-	rig.h.gate.via = zeroTestGate{head: rig.head, tree: exampleTree, dir: t.TempDir(), runs: &runs}
+	newCommittingRig(t, rig, fixMarker)
+
+	head := func() string { return strings.TrimSpace(gitIn(t, rig.dir, "rev-parse", "HEAD")) }
+	rig.h.gate.via = zeroTestGate{head: head, tree: exampleTree, dir: t.TempDir(), runs: &runs}
 
 	_, err := runPipeline(rig.h.engine(t), file)
 
@@ -903,6 +915,8 @@ func TestExample_AGateWithAFailedStepAndAnUnknownStepIsRedAndStillGetsAFixRound(
 	steps := []GateStep{{Name: "command", Status: "fail"}, {Name: "tests", Status: "unknown"}}
 	rig.h.gate.results = []GateResult{{Passed: false, Head: rig.head, Tree: exampleTree, Report: "red", Steps: steps}}
 
+	newCommittingRig(t, rig, fixMarker)
+
 	client := rig.h.client(t, testVersion)
 	engine := rig.h.engine(t)
 	done := make(chan runOutcome, 1)
@@ -966,6 +980,8 @@ func TestExample_AFailedGateSkipsTheReviewAndSendsItsReportToTheFix(t *testing.T
 
 	rig, file := exampleRig(t, func(int) string { return "approve" })
 	rig.h.gate.results = []GateResult{{Passed: false, Head: rig.head, Report: "lint: unused variable x"}, {Passed: true, Head: rig.head, Tree: exampleTree}}
+
+	newCommittingRig(t, rig, fixMarker)
 
 	_, err := runPipeline(rig.h.engine(t), file)
 

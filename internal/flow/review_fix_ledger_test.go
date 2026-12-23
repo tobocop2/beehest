@@ -136,6 +136,8 @@ func runLedgerLoop(t *testing.T, script ledgerScript, extra string) ledgerRun {
 		return exited
 	}
 
+	newCommittingRig(t, rig, "FIX")
+
 	flow := "load(\"@beehest//review_fix.star\", \"review_fix\")\n\n" +
 		"def main(item):\n    return pipeline(item)\n\n" +
 		"def pipeline(item):\n" +

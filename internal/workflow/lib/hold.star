@@ -61,3 +61,47 @@ def hold_item(name, id, raw, forbid_text = [], shown = "", people = []):
     ruling = wait(text, name = name + "-answer", choices = options, holds = id, **asked_people(people, id))
     item_status(name = name + "-open", id = id, status = "open")
     return struct(note = text, answer = ruling.answer, by = ", ".join(sorted(ruling.verified or {})))
+
+# The answers about a fix with no commit that every caller gives. The first answer of the question, a run of the same check again, is the text of the caller.
+ANSWER_AGENT = "answer the agent"
+STOP_RUN = "stop the run"
+
+# The comment on the item. It holds no text of the agent and no step name, so nothing private reaches the tracker.
+UNMOVED_COMMENT = "The fix agent made no commit, so nothing changed since the last check. The run waits for an answer. beehest status shows the question, and beehest answer takes the answer."
+
+# The most characters of the report of the agent that the question shows: the last ones.
+UNMOVED_REPORT = 2000
+
+def _failed_steps(check):
+    """The sentence that names the failed steps of a gate with their exit codes. It is empty with no gate and with a gate that failed no step."""
+    names = ["%s (exit code %d)" % (step["name"], step["rc"]) for step in check.steps if step["status"] == "fail"] if check != None else []
+    return " The gate failed at this commit: %s." % ", ".join(names) if names else ""
+
+def hold_unmoved(name, id, fix, check, again):
+    """Holds the item because the agent step `fix` made no commit, so the same check of the same commit gives the same result. Waits for an answer and returns a struct with stop and text.
+
+    check is the last gate of the item, or None. The question names the commit, the failed steps of check and the end of the report of the agent.
+    again is the first answer, which runs the check again, such as "run the gate again". It gives an empty text and stop = False.
+    The answer ANSWER_AGENT opens a second question. text holds its answer, and the caller starts another fix with it.
+    The answer STOP_RUN gives stop = True and leaves the item on hold. The caller ends the run.
+    name makes the step names of the call unique."""
+    points = list((getattr(fix, "report", "") or fix.text).codepoints())
+    report = "".join(points[-UNMOVED_REPORT:]).strip() or "nothing"
+    question = "The fix agent made no commit, so the commit %s did not change.%s The report of the agent:\n%s" % (fix.head_sha, _failed_steps(check), report)
+    note = {
+        "question": question,
+        "options": [again, ANSWER_AGENT, STOP_RUN],
+        "recommendation": "Answer the agent when its report asks for something. Choose \"%s\" only when the cause was outside the commit." % again,
+    }
+    held = hold_item(name = name, id = id, raw = json.encode(note), shown = UNMOVED_COMMENT)
+
+    if held.answer == STOP_RUN:
+        item_status(name = name + "-stop", id = id, status = "hold")
+        return struct(stop = True, text = "")
+
+    if held.answer != ANSWER_AGENT:
+        return struct(stop = False, text = "")
+
+    told = wait("Write the answer for the fix agent. It gets the text in front of the findings.", name = name + "-text", schema = {"type": "string", "pattern": "\\S"}, holds = id)
+    item_status(name = name + "-text-open", id = id, status = "open")
+    return struct(stop = False, text = "The owner answered your last report, which came with no commit:\n" + told.answer)
