@@ -4,8 +4,8 @@ package agent
 // a Spend, so no place can drop a mark. The JSON keys are the output names of an agent call.
 //
 // Cost is the dollars. Estimated is true when some of them are an estimate and not a cost that the CLI reported: from the tokens and the price table, or the cost cap of a run that ended with no report.
-// Unknown is true when some run used tokens of a model that has no price: Cost then holds no dollars for that run, and is not the cost of it. A run that
-// cost nothing has neither mark.
+// Unknown is true when some run used tokens of a model that has no price, or ended with no report and had no cost cap: Cost then holds no dollars for that run, and is not
+// the cost of it. A run that cost nothing has neither mark.
 //
 // Tokens is the token count of the run or the sum. Its JSON keys are the output names of an agent call too.
 // Counted is true when the CLI reported a token count, so a run that reported none differs from a run that reported 0. A sum is counted when any run is.

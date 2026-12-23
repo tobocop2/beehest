@@ -47,9 +47,9 @@ func handoffVerdicts(review int) string {
 	return "approve"
 }
 
-// handoffNames lists the call names of a step and its replacements: name, name-1, name-2.
+// handoffNames lists the call names of a step and its replacements: name, name-1, name-2, name-3. Only a step that resumes a session has the last one.
 func handoffNames(name string) []string {
-	return []string{"agent:" + name, "agent:" + name + "-1", "agent:" + name + "-2"}
+	return []string{"agent:" + name, "agent:" + name + "-1", "agent:" + name + "-2", "agent:" + name + "-3"}
 }
 
 // handoffInserts lists the calls that r hand-offs add after the call of a step: a note step and a replacement for each.
@@ -64,11 +64,13 @@ func handoffInserts(name string, r int) []string {
 }
 
 // handoffExpected builds the calls of a run with kImpl context stops of the implement step and kFix of the first fix from the calls of a run with none.
+// The fix resumes a session, so its first stop uses no replacement. The implement step starts fresh, so each of its stops does.
 // It returns the name of the held step and the reason that its note gives, both empty when no step is held.
 func handoffExpected(control []string, kImpl, kFix int) (calls []string, held, why string) {
 	rImpl := min(kImpl, handoffStepLimit, handoffItemLimit)
 	left := handoffItemLimit - rImpl
-	rFix := min(kFix, handoffStepLimit, left)
+	free := min(kFix, 1)
+	rFix := free + min(kFix-free, handoffStepLimit, left)
 	iImpl := slices.Index(control, "agent:implement")
 	iFix := slices.Index(control, "agent:fix-scoped-2")
 
@@ -81,7 +83,7 @@ func handoffExpected(control []string, kImpl, kFix int) (calls []string, held, w
 	head = append(head, handoffInserts("fix-scoped-2", rFix)...)
 
 	if kFix > rFix {
-		why = "each of its 2 hand-offs did the same"
+		why = "each of its 3 hand-offs did the same"
 		if left < handoffStepLimit {
 			why = "the item has no hand-off left"
 		}
@@ -142,7 +144,7 @@ func handoffStops(kImpl, kFix int) map[string]bool {
 		ends[handoffNames("implement")[j]] = true
 	}
 
-	for j := 0; j < kFix && j < 3; j++ {
+	for j := range kFix {
 		ends[handoffNames("fix-scoped-2")[j]] = true
 	}
 
@@ -173,7 +175,7 @@ func handoffCheckRequests(t *testing.T, requests []AgentRequest, want int) {
 	}
 }
 
-// Every pair of context-stop counts of the implement step and the first fix, under one share, with 13 pairs for each share. A test of its own for each share lets the
+// Every pair of context-stop counts of the implement step and the first fix, under one share, with 16 pairs for each share. A test of its own for each share lets the
 // shard tool of make test place the three runs apart. The expected calls are arithmetic on the calls of a run with no stop.
 func TestExampleHandoff_TheImplementAndFixLanesHandOffAtTheDefaultShareUnderEachPairOfStopCounts(t *testing.T) {
 	t.Parallel()
@@ -190,7 +192,7 @@ func TestExampleHandoff_TheImplementAndFixLanesHandOffAtEightyFivePercentUnderEa
 	handoffMatrix(t, "85")
 }
 
-// handoffMatrix runs the 13 pairs of stop counts under the share, "" for the default, and checks each run.
+// handoffMatrix runs the 16 pairs of stop counts under the share, "" for the default, and checks each run.
 func handoffMatrix(t *testing.T, percent string) {
 	t.Helper()
 
@@ -205,7 +207,7 @@ func handoffMatrix(t *testing.T, percent string) {
 	count := 0
 
 	for kImpl := 0; kImpl <= 3; kImpl++ {
-		for kFix := 0; kFix <= 3; kFix++ {
+		for kFix := 0; kFix <= 4; kFix++ {
 			if kImpl == 3 && kFix > 0 {
 				continue
 			}
@@ -219,20 +221,20 @@ func handoffMatrix(t *testing.T, percent string) {
 		}
 	}
 
-	assert.Equal(t, 13, count, "the generator makes 13 pairs of stop counts")
+	assert.Equal(t, 16, count, "the generator makes 16 pairs of stop counts")
 }
 
-// The sweep takes its replacements from the count of the item, so implement stops that used two of the three leave one for the sweep. The second stop of the sweep
-// finds none left, and the item goes on hold.
+// The sweep takes its replacements from the count of the item, so implement stops that used two of the three leave one for the sweep. The first stop of the sweep is a stop
+// of the resumed session and uses none, the second uses the last one, and the third finds none left, so the item goes on hold.
 func TestExampleHandoff_ASweepThatStopsAfterTwoReplacementsOfTheImplementStepFindsNoneLeftOfTheItem(t *testing.T) {
 	t.Parallel()
-	handoffCheckSweepHold(t, 2, 2, 1, "the item has no hand-off left")
+	handoffCheckSweepHold(t, 2, 3, 2, "the item has no hand-off left")
 }
 
-// The sweep that stops three times has used its two replacements, and the third stop puts the item on hold. The answer of the owner ends the item with the REFUSE.
-func TestExampleHandoff_ASweepThatStopsThreeTimesGoesOnHoldAndTheAnswerOfTheOwnerEndsItWithARefuse(t *testing.T) {
+// A sweep whose resumed session and three fresh sessions stop puts the item on hold. The answer of the owner ends the item with the REFUSE.
+func TestExampleHandoff_ASweepThatStopsInThreeFreshSessionsGoesOnHoldAndTheAnswerOfTheOwnerEndsItWithARefuse(t *testing.T) {
 	t.Parallel()
-	handoffCheckSweepHold(t, 0, 3, 2, "each of its 2 hand-offs did the same")
+	handoffCheckSweepHold(t, 0, 4, 3, "each of its 3 hand-offs did the same")
 }
 
 // handoffCheckSweepHold stops the implement step kImpl times and the sweep kSweep times, and checks that the sweep gets rSweep replacements, then holds the item with
@@ -336,7 +338,7 @@ func TestExampleHandoff_ASweepThatStopsAtTheShareGetsANoteStepAndAFreshReplaceme
 	for _, request := range got.rig.h.agents.seen() {
 		if withoutStepNumber(request.Call) == "agent:implement-sweep-1" {
 			assert.Empty(t, request.Resume, "the replacement of the sweep starts a fresh session")
-			assert.Contains(t, request.Prompt, "Hand-off 1 of 2", "the prompt of the replacement of the sweep shows the note")
+			assert.Contains(t, request.Prompt, "Hand-off 1 of 3", "the prompt of the replacement of the sweep shows the note")
 		}
 	}
 }

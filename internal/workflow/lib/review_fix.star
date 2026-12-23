@@ -42,7 +42,7 @@ DECISIONS = ["keep", "replace", "delete"]
 # The fixes on one mechanism after which the next fix of it is a design step that decides whether the mechanism should exist.
 DESIGN_AFTER = 2
 
-# The last fix round that resumes the session of the implementer. Later rounds start a fresh agent on the step fix_late, or on fix when there is no fix_late.
+# The last fix round that goes on in the session of the last lane. Later rounds start a fresh agent on the step fix_late, or on fix when there is no fix_late.
 FIX_ESCALATE_AFTER = 3
 
 # The steps of the loop that need a model, and the optional steps. design is needed only when the loop has a design prompt.
@@ -609,6 +609,8 @@ def _scoped_fix(loop, pending, fixes, decided, outer, inner, lane, reviewed):
         if asks == HOLD_ASKS:
             fail("REFUSE: the fix agent made no commit, also after %d answers. Check the item. %s" % (HOLD_ASKS, restart_steps(loop.item)))
 
+        # The answer goes to the agent that asked. Its head is the head of the lane before it, and its session is a fresh one after a hand-off.
+        lane = fix
         held_violations = [fix.violations]
         pending = _sent_back(_with_violations(pending.findings, asked.text), pending.mechanism, pending.gate, pending.review, blamed = pending.blamed, judged = pending.judged, open = pending.open)
 
@@ -626,10 +628,12 @@ def _one_fix(loop, pending, outer, inner, lane):
     if stopped_before(loop.item, "before-fix-%d" % outer, lane.head_sha, loop.guard) != None:
         return struct(end = _ended(loop, lane.head_sha, stopped = True, gate = pending.gate, review = pending.review))
 
-    # The fixes after candidate k are fix round k, and the fixes inside candidate 1 are round 1. The rounds up to escalate_after run on the step fix, and they resume the session of the implementer
-    # when both steps name the same runner: a session belongs to one login. Later rounds start a fresh agent on the step fix_late, or on fix when the project names no fix_late.
+    # The fixes after candidate k are fix round k, and the fixes inside candidate 1 are round 1. The rounds up to escalate_after run on the step fix, and they go on in the session of the last lane
+    # when fix and implement name the same runner: a session belongs to one login. A fix that was handed off ended in a fresh session, so the full session before it is not resumed again.
+    # Later rounds start a fresh agent on the step fix_late, or on fix when the project names no fix_late.
     round = max(outer - 1, 1)
     early = round <= loop.escalate_after
+    goes_on = early and loop.impl.session != "" and loop.steps["fix"]["runner"] == loop.steps["implement"]["runner"]
     chosen = loop.steps["fix"] if early else loop.steps.get("fix_late", loop.steps["fix"])
     fix = (loop.fix_agent or agent)(
         name = "fix-scoped-%d" % inner,
@@ -637,7 +641,7 @@ def _one_fix(loop, pending, outer, inner, lane):
         prompt = loop.fix_prompt,
         model = chosen["model"],
         runner = chosen["runner"],
-        resume = loop.impl.session if early and loop.steps["fix"]["runner"] == loop.steps["implement"]["runner"] else "",
+        resume = lane.session if goes_on else "",
         outputs = loop.fix_outputs + LEDGER_FIX_OUTPUTS,
         inputs = {"item": loop.item, "round": round, "findings": pending.findings, "facts": loop.facts},
         data = _data_of(loop, True),
