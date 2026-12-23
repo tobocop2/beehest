@@ -12,7 +12,7 @@ agents(
     max_review_concurrent = 3,
     per_login = 3,
     max_turns = 1000,  # for one agent step. The longest of 1364 agent runs on this repository took 504 turns
-    max_budget_usd = 50,  # for one agent step. A step that a crash or a stop of beehest ends counts at this cap. An estimate
+    max_budget_usd = 50,  # for one agent step. A step that a crash or a stop of beehest or the context cap ends counts at this cap. An estimate
     max_run_budget_usd = 200,  # for all steps of one item, at the prices of the API, also with a subscription. An estimate
 )
 
