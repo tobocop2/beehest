@@ -487,6 +487,28 @@ func TestHandoff_AResumedSessionThatStopsAtALimitOfZeroStartsNoNoteStep(t *testi
 	assert.Empty(t, writer.notes)
 }
 
+// A step that a run records at every call would change each open run, so the count is on record only for a stop at the context cap.
+func TestHandoff_AResumedSessionThatDoesNotFillItsWindowRecordsNoCountOfItsStop(t *testing.T) {
+	t.Parallel()
+
+	for name, ends := range map[string]map[string]agent.Outcome{"it_ends": {}, "a_turn_cap": {"agent:a": agent.OutcomeTurnCap}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newAgentRig(t)
+			rig.script(handoffScript{ends: ends})
+
+			_, err := rig.runHandoff(t, handoffFlow(resumingCall("a")))
+			require.NoError(t, err)
+
+			names, err := rig.h.client(t, testVersion).stepNames(testRun)
+			require.NoError(t, err)
+			assert.Contains(t, strings.Join(names, " "), "agent:a")
+			assert.NotContains(t, strings.Join(names, " "), "handoff-resumed")
+		})
+	}
+}
+
 // The caps of a run read the cost of a step from its record, so a stop at the context cap is there at the cost cap of the step, and unknown when the step has none.
 func TestHandoff_AStopAtTheContextCapRecordsTheCostCapAsAnEstimateAndNoCapAsUnknown(t *testing.T) {
 	t.Parallel()
