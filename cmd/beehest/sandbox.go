@@ -58,7 +58,7 @@ func (a agents) readPlan(name, home, folder, dir string) agent.SandboxPlan {
 
 	return agent.SandboxPlan{
 		Work: dir, Read: expandAll(project.SandboxRead, home), Deny: withSocket(credentialPaths(home, folder, project.SandboxDeny), a.env[model.SSHAgentVar]),
-		DenyPatterns: envPatterns(dir), DenyPatternsExcept: model.EnvOpenNames(),
+		DenyPatterns: envPatterns(dir), DenyPatternsExcept: model.EnvOpenNames(), Developer: a.developer,
 	}
 }
 

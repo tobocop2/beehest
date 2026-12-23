@@ -195,6 +195,7 @@ This check runs for a project with `needs`. One `sh -c` script runs `needs.setup
 This check runs for a project with the sandbox on. It takes the sandbox plan from the code that makes the plan of the step, for the runner of the step. `beehest doctor` has no step, so it checks each agent that the runners name.
 
 - **OpenCode and Gemini.** beehest confines the whole CLI. The check starts the shell of the CLI under the enforcer, the read paths and the environment of the step. It runs `git --version` alone and at the start of a pipe, and both must print the same version. If they do not, and the sandbox closes the first git on the `PATH`, the check fails and names the folder for `sandbox_read`. If the sandbox opens that git, the check gives a warning, because the cause is not certain.
+  On a Mac, the git of Apple in `/usr/bin` needs the folder of Xcode or the Command Line Tools. If `xcode-select` names none, the check fails, starts nothing and says to run `xcode-select --install` or to use another git.
 - **Claude.** The CLI makes its own sandbox and the `PATH` of its shell, so beehest cannot start git the way a step does. The check starts nothing. It gives a warning when the first git on the `PATH` is in the home folder and neither the work folder nor `sandbox_read` opens it.
 - **Codex.** It has no sandbox in beehest, so the check prints `skip`.
 
@@ -204,7 +205,7 @@ The shell is `SHELL` when that is `bash`, `zsh` or `sh`, else `sh`. Gemini alway
 
 A run does both checks before the CLI of an agent step starts. It looks at the first host of `build_host` only.
 
-- A missing program, or a git that the sandbox closes, ends the step as not started. The note names the program or the git and the setting to change.
+- A missing program, a git that the sandbox closes, or a git of Apple with no developer folder ends the step as not started. The note names the program or the git and the setting to change.
 - A check that did not run, such as on a host that does not answer, gives one line on the terminal and in the log that says `not checked`. The step starts, and the check runs again before the next agent step.
 - A warning about git gives one line, and the step starts.
 - `skip` prints nothing. A pass or a warning is kept for the run and the runner.

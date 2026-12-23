@@ -18,7 +18,6 @@ import (
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/sandbox"
-	"github.com/tobocop2/beehest/internal/sandbox/gitreads"
 )
 
 // runIn makes the disposable work folder of dir under the temporary folder tmp, makes the plan for it and runs the command there.
@@ -51,13 +50,14 @@ func (g Sandbox) runCopied(ctx context.Context, enforcer sandbox.Enforcer, proje
 	}
 
 	plan.Read = append(plan.Read, at.readable(project, git, g.Policy.SharedGitDirs)...)
+	plan, developer := plan.WithDeveloper(g.Developer, tmp)
 
 	settle, err := g.Policy.StartCarry(at.reports, copied.WorkTree, dir)
 	if err != nil {
 		return notStarted(err.Error() + ". The gate did not run.")
 	}
 
-	command := sandbox.Command{Argv: argv, Dir: copied.WorkTree, Env: g.commandEnv(ctx, env, tmp, git.Runner(dir, proc.DefaultTimeout))}
+	command := sandbox.Command{Argv: argv, Dir: copied.WorkTree, Env: append(g.commandEnv(ctx, env, tmp, git.Runner(dir, proc.DefaultTimeout)), developer...)}
 
 	// The gate reads the test report in the real work folder, and the command wrote it in the copy that beehest throws away.
 	return settle(execute(ctx, enforcer, plan, command, limit))
@@ -70,7 +70,7 @@ func (g Sandbox) commandEnv(ctx context.Context, env []string, tmp string, git g
 		run = append(run, gitVariables(g.Policy.GitIdentity(ctx, git))...)
 	}
 
-	return append(run, gitreads.DeveloperEnv(g.Developer, tmp)...)
+	return run
 }
 
 // gitVariables returns the variables that give git the identity of the engine and no config file of the owner: the plan closes ~/.gitconfig, so git would fail
@@ -164,7 +164,7 @@ func (g Sandbox) plan(ctx context.Context, project config.Project, dir string, c
 		return sandbox.Plan{}, strings.Replace(note, " The step did not start.", "", 1) + " The gate did not run."
 	}
 
-	return planOf(project.GateNetwork, copied.WorkTree, tmp, slices.Concat(g.Policy.CommonOf(copied), read, gitreads.DeveloperReads(g.Developer)), write, readOnly, g.Developer), ""
+	return planOf(project.GateNetwork, copied.WorkTree, tmp, slices.Concat(g.Policy.CommonOf(copied), read), write, readOnly), ""
 }
 
 // protected returns the paths that no gate_allow_write path may reach: the credential paths deny, the closed paths of dir and its shared git folders.
@@ -184,7 +184,7 @@ func (g Sandbox) protected(ctx context.Context, project string, git worktree.Pro
 }
 
 // planOf joins the system paths, the work folder, the temporary folder and the lists of the project into one plan. The work folder is read-only when readOnly is true.
-func planOf(network []string, work, tmp string, read, write []string, readOnly bool, developer string) sandbox.Plan {
+func planOf(network []string, work, tmp string, read, write []string, readOnly bool) sandbox.Plan {
 	own := []string{work, tmp}
 	if readOnly {
 		own = []string{tmp}
@@ -195,7 +195,5 @@ func planOf(network []string, work, tmp string, read, write []string, readOnly b
 		Write:   slices.Concat(sandbox.SystemWrite(), own, write),
 		Network: len(network) > 0,
 		Domains: slices.Clone(network),
-		// The read list holds the developer folder, and the enforcer lets the shims of Apple run when this is set.
-		Developer: developer,
 	}
 }

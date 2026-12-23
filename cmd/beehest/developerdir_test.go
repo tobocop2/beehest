@@ -8,7 +8,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tobocop2/beehest/internal/sandbox/gitreads"
+	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/sandbox/gaterun"
 )
 
 // A gate plan reads the developer folder, its bundle and the preferences file, and the command env wins over the request env.
@@ -24,7 +25,7 @@ func TestGateSandbox_ADeveloperFolderIsReadOnlyInThePlanAndAnEnvInTheRequestCann
 	require.Zero(t, code)
 
 	assert.Equal(t, box.Developer, fake.plan.Developer)
-	assert.Subset(t, fake.plan.Read, gitreads.DeveloperReads(box.Developer))
+	assert.Subset(t, fake.plan.Read, []string{box.Developer, "/Applications/Xcode.app", "/Library/Preferences/com.apple.dt.Xcode.plist"})
 	assert.NotContains(t, fake.plan.Write, box.Developer)
 	assert.NotContains(t, fake.plan.Write, "/Applications/Xcode.app")
 
@@ -65,4 +66,28 @@ func TestGateSandbox_NoDeveloperFolderAddsNothingToThePlanOrTheEnv(t *testing.T)
 		assert.NotContains(t, pair, "DEVELOPER_DIR")
 		assert.NotContains(t, pair, "xcrun_db")
 	}
+}
+
+// The plan of a step names the folder that the gate sandbox has, so one lookup at start serves both.
+func TestSandboxPlan_NamesTheDeveloperFolderOfTheGateSandbox(t *testing.T) {
+	t.Parallel()
+
+	r := newSandboxRig(t)
+	req := request()
+	req.Sandbox = &model.Sandbox{}
+
+	steps := checkedAgents(r.f.agents, adapters{}, gaterun.Sandbox{Developer: "/dev-tools"})
+
+	plan, note := steps.sandboxPlan(t.Context(), req, "", r.work)
+
+	require.Empty(t, note)
+	assert.Equal(t, "/dev-tools", plan.Developer)
+
+	without, note := r.f.agents.sandboxPlan(t.Context(), req, "", r.work)
+
+	require.Empty(t, note)
+
+	plan.Developer = ""
+	assert.Equal(t, without, plan, "the folder changes no other field of the plan")
+	assert.Equal(t, "/dev-tools", steps.readPlan("p", r.home, "", r.work).Developer, "the check of doctor reads the same plan")
 }

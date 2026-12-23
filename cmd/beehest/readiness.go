@@ -23,7 +23,9 @@ import (
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/readiness"
+	"github.com/tobocop2/beehest/internal/sandbox"
 	"github.com/tobocop2/beehest/internal/sandbox/gaterun"
+	"github.com/tobocop2/beehest/internal/sandbox/seatbelt"
 )
 
 // readinessLimit is the longest one script of a check may run on this machine.
@@ -50,7 +52,7 @@ func newReadiness(table adapters, box gaterun.Sandbox) *readinessChecks {
 func doctorReadiness(table adapters) func(context.Context, config.Config) []readiness.Finding {
 	return func(ctx context.Context, cfg config.Config) []readiness.Finding {
 		checks := newReadiness(table, newGateSandbox(cfg.Projects, worktree.CloneLock{}, &fstree.Folders{}))
-		steps := agents{projects: cfg.Projects, adapter: table.agent, env: config.ProcessEnv(), home: checks.box.Home, enforcer: checks.box.Enforcer}
+		steps := agents{projects: cfg.Projects, adapter: table.agent, env: config.ProcessEnv(), home: checks.box.Home, enforcer: checks.box.Enforcer, developer: checks.box.Developer}
 
 		var found []readiness.Finding
 
@@ -265,10 +267,22 @@ func gitOf(ctx context.Context, home string, spec agent.Spec) error {
 	}
 
 	if profile.Confine {
-		return readiness.Git(ctx, shell.RealPath(path), stepShell(spec, readinessLimit))
+		return confinedGit(ctx, shell.RealPath(path), spec)
 	}
 
 	return homeGit(home, path, spec)
+}
+
+// confinedGit starts the git at path in the sandbox of the step of spec. The git of Apple in /usr/bin runs only with a developer folder: with none, the check
+// names the fix and starts nothing.
+func confinedGit(ctx context.Context, path string, spec agent.Spec) error {
+	if spec.Enforcer.Name() == seatbelt.Name {
+		if err := seatbelt.RefuseShim(path, sandbox.Plan{Developer: spec.Sandbox.Developer}); err != nil {
+			return fmt.Errorf("%w: %w", readiness.ErrSandboxGit, err)
+		}
+	}
+
+	return readiness.Git(ctx, path, stepShell(spec, readinessLimit))
 }
 
 // homeGit is in doubt about a git in the home folder that the plan of the step does not open, by the name on the PATH or by the file that the name links to.

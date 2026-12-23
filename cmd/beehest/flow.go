@@ -265,9 +265,9 @@ func depsOn(cfg config.Config, opts flow.Options, picks logins, table adapters) 
 	}
 }
 
-// checkedAgents returns steps with the checks that each agent step passes before its CLI starts.
+// checkedAgents returns steps with the checks that each agent step passes before its CLI starts, and with the developer folder that the gate sandbox has.
 func checkedAgents(steps agents, table adapters, box gaterun.Sandbox) agents {
-	steps.before = newReadiness(table, box)
+	steps.before, steps.developer = newReadiness(table, box), box.Developer
 
 	return steps
 }
