@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -13,6 +14,8 @@ import (
 	"github.com/tobocop2/beehest/internal/agent/codex"
 	"github.com/tobocop2/beehest/internal/agent/gemini"
 	"github.com/tobocop2/beehest/internal/agent/opencode"
+	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/sandbox"
 )
@@ -80,6 +83,32 @@ func TestSandboxPlan_AGeminiStepWithItsLoginInTheHomeFolderStartsWithAnOutputFil
 	require.NoError(t, err)
 	assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
 	assert.Contains(t, got.Note, "overlaps the credential path "+filepath.Join(r.home, ".gemini"))
+}
+
+func TestReadiness_DoctorRefusesToReadTheLoginOfGeminiAndAcceptsAFolderBesideIt(t *testing.T) {
+	t.Parallel()
+
+	home, bin := t.TempDir(), t.TempDir()
+	require.NoError(t, exectest.Write(filepath.Join(bin, "gemini"), "#!/bin/sh\n"))
+
+	env := confinedStep(t, nil).Env
+	env["PATH"] = bin + string(os.PathListSeparator) + env["PATH"]
+	check := func(read string) error {
+		project := sandboxedProject(model.SandboxOn, config.LocalHost)["p"]
+		project.SandboxRead = []string{read}
+		steps := agents{
+			projects: map[string]config.Project{"p": project},
+			adapter:  func(model.Agent) agent.Adapter { return gemini.New("") },
+			env:      env,
+			home:     func() (string, error) { return home, nil },
+			enforcer: func(string) (sandbox.Enforcer, error) { return startsPlain{}, nil },
+		}
+
+		return steps.doctorGit(t.Context(), "p", model.Runner{Name: "main", Agent: gemini.Name, ConfigDir: "~"}).Err
+	}
+
+	require.ErrorContains(t, check(filepath.Join(home, ".gemini")), "overlaps the credential path "+filepath.Join(home, ".gemini"))
+	require.NoError(t, check(filepath.Join(home, "notes")))
 }
 
 func TestLoginDir_AnAgentWithNoAdapterAndARunnerWithNoFolderKeepTheFolderAsItIs(t *testing.T) {
