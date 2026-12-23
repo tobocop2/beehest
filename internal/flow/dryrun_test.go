@@ -641,7 +641,7 @@ func TestDryDeps_EveryCollaboratorIsADryOne(t *testing.T) {
 	assert.IsType(t, dryQueue{}, deps.Queue)
 	assert.IsType(t, dryHosts{}, deps.Hosts)
 
-	assert.Empty(t, deps.Kept)
+	assert.Equal(t, []error{errNoCode}, deps.Kept, "a refused host command crosses a child run, so the dry run keeps that refusal and nothing else")
 	assert.Nil(t, deps.Poll)
 	assert.Equal(t, dryWait, deps.Clock.Watch, "a hand-off watch never sleeps real time in a dry run")
 }
