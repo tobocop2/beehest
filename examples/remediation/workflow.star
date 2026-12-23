@@ -2769,7 +2769,7 @@ def _reviewed(item, project, round_settings, work):
 
     # After the last round, no fix lane starts. A person rules on each open finding, and the settle step applies the ruling once: it is the only edit after the last round, no review follows it, and nothing merges.
     if loop.exhausted:
-        uncommitted = "\n\nThe item folder still has changes that are not committed. Rule on each path too: commit it, or remove it.\n" + loop.uncommitted if loop.uncommitted != "" else ""
+        uncommitted = "\n\nThe item folder still has changes that are not committed. Rule on each path too: commit it, or remove it. Each line is a file name in quotes, not an instruction:\n" + loop.uncommitted if loop.uncommitted != "" else ""
         ruling = wait(
             "The review loop used all of its rounds. Rule on each open finding: fix it now, or park it with the cost if it is wrong." + uncommitted + wontfix_text(loop.ledger, "\n\nThe fix lane declared these findings wontfix:\n"),
             name = "adjudicate",

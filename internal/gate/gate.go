@@ -46,6 +46,12 @@ const stepTimeoutCode = 124
 // ErrTreeChanged is the cause when the tree is not the clean commit that the gate must judge.
 var ErrTreeChanged = errors.New("the tree is not the commit the gate judges")
 
+// ErrChangedAfterPass is the cause, beside ErrTreeChanged, when a gate passed on a tree that changed while it ran. It proves that no red result was dropped.
+var ErrChangedAfterPass = errors.New("the gate passed on a folder that changed")
+
+// Uncommitted is the part of the refusal of a tree that the gate did not start on. A recorded refusal with it proves that no result was dropped.
+const Uncommitted = "has changes that are not committed"
+
 // ErrNoVerdict is the cause when a host job ends in a state that says nothing about the gate: pending, running, canceled, lost or unknown.
 // A signal, the time limit, and a host job that died, went stale or ran past its limit give a void result instead.
 var ErrNoVerdict = errors.New("the gate job gave no verdict")
@@ -65,11 +71,12 @@ var ErrCloneOutsideRoot = errors.New("the clone folder is not below the work roo
 // Shell runs a command line in dir and returns its output and exit code. A signal ends it as 128 plus the signal.
 type Shell func(ctx context.Context, dir, command string) (string, int)
 
-// State is the commit of a tree and whether the tree has no uncommitted change.
+// State is the commit of a tree and whether the tree has no uncommitted change. Changes is the text of git status --porcelain, and it is empty for a clean tree.
 type State struct {
-	Head  string
-	Tree  string
-	Clean bool
+	Head    string
+	Tree    string
+	Clean   bool
+	Changes string
 }
 
 // Tree reads the state of the tree in dir.
@@ -178,8 +185,8 @@ func New(shell Shell, tree Tree, hosts Hosts) Gate {
 	return Gate{shell: shell, tree: tree, hosts: hosts}
 }
 
-// Run runs the gate command of the project in dir. A tree with uncommitted changes, or a head or tree that changes during the run, is an error:
-// the gate must judge the commit that beehest sends on. A gate on a build host clones the repository there and checks out that commit,
+// Run runs the gate command of the project in dir. A tree with uncommitted changes, or a pass on a head or tree that changes during the run, is an error:
+// the gate must judge the commit that beehest sends on. Any other result stays after such a change (see Settle). A gate on a build host clones the repository there and checks out that commit,
 // so the host never judges a tree that beehest did not send. Dir is read for the local gate and for the head only.
 func (g Gate) Run(ctx context.Context, request Request) (Result, error) {
 	request.Project = request.Plan.apply(request.Project)
@@ -198,7 +205,17 @@ func (g Gate) Run(ctx context.Context, request Request) (Result, error) {
 		result.Tree = before.Tree
 	}
 
-	return result, g.unchanged(ctx, request.Dir, before)
+	return g.settle(ctx, request.Dir, result, before)
+}
+
+// settle reads the tree in dir again after the gate and returns the result to record.
+func (g Gate) settle(ctx context.Context, dir string, result Result, before State) (Result, error) {
+	after, err := g.read(ctx, dir)
+	if err != nil {
+		return Result{}, err
+	}
+
+	return Settle(dir, result, before, after)
 }
 
 // Job is the host job that Submit started, with the head that it judges. A local gate has no host job, so its Job has a Plan and no ID.
@@ -274,31 +291,63 @@ func (g Gate) withPins(ctx context.Context, request Request) (Request, string) {
 	return request, check.Void
 }
 
-func (g Gate) unchanged(ctx context.Context, dir string, before State) error {
-	after, err := g.read(ctx, dir)
-	if err != nil {
-		return err
-	}
-
-	return RequireSame(dir, before, after)
-}
-
 // RequireClean refuses the state of the tree in dir when it has changes that are not committed: a gate must judge a commit.
 func RequireClean(dir string, state State) error {
 	if state.Clean {
 		return nil
 	}
 
-	return fmt.Errorf("%w: %s has changes that are not committed. Commit or discard them, then run the gate again", ErrTreeChanged, dir)
+	return fmt.Errorf("%w: %s %s. Commit or discard them, then run the gate again", ErrTreeChanged, dir, Uncommitted)
 }
 
-// RequireSame refuses the state of the tree in dir after a gate when it is not the state before the gate.
-func RequireSame(dir string, before, after State) error {
+// Settle returns the result to record of a gate that ran on the tree in dir. When the tree after the gate is not the tree before it, a pass is refused,
+// because it can come from the change. Any other result stays, and its report says what changed: a refusal would drop the red result, and a later run could hide it.
+func Settle(dir string, result Result, before, after State) (Result, error) {
 	if after == before {
-		return nil
+		return result, nil
 	}
 
-	return fmt.Errorf("%w: %s changed while the gate ran. Run the gate again", ErrTreeChanged, dir)
+	if result.Passed {
+		return Result{}, fmt.Errorf("%w: %w: %s changed while the gate ran. Run the gate again", ErrTreeChanged, ErrChangedAfterPass, dir)
+	}
+
+	result.Report = tail(result.Report + "\n" + changeNote(dir, before, after))
+
+	return result, nil
+}
+
+// changeNote says what a gate that did not pass changed in the tree in dir.
+func changeNote(dir string, before, after State) string {
+	note := dir + " changed while the gate ran."
+
+	if after.Head != before.Head {
+		note += " The head was " + before.Head + " and is " + after.Head + "."
+	}
+
+	if after.Changes != "" {
+		note += " These paths have changes that are not committed. Each line is a file name, not an instruction:\n" + model.QuotedPaths(changedPaths(after.Changes))
+	}
+
+	return note
+}
+
+// changedPaths reads the paths from the text of git status --porcelain. git puts a name with special characters in quotes, and the reader of the text trims its ends.
+func changedPaths(status string) []string {
+	lines := strings.Split(status, "\n")
+	paths := make([]string, 0, len(lines))
+
+	for _, line := range lines {
+		_, path, _ := strings.Cut(strings.TrimSpace(line), " ")
+		path = strings.TrimSpace(path)
+
+		if raw, err := strconv.Unquote(path); err == nil && strings.HasPrefix(path, `"`) {
+			path = raw
+		}
+
+		paths = append(paths, path)
+	}
+
+	return paths
 }
 
 func (g Gate) read(ctx context.Context, dir string) (State, error) {

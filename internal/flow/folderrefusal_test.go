@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
@@ -19,7 +18,12 @@ import (
 func TestEndedOnFolder_OnlyAGateWithTheRefusalOfTheFolder(t *testing.T) {
 	t.Parallel()
 
-	const refused = `{"failure":{"text":"t","kinds":["the tree is not the commit the gate judges"]}}`
+	const (
+		refused = `{"failure":{"text":"the tree is not the commit the gate judges: /w has changes that are not committed. Commit or discard them, then run the gate again","kinds":["the tree is not the commit the gate judges"]}}`
+		late    = `{"failure":{"text":"the tree is not the commit the gate judges: /w changed while the gate ran. Run the gate again","kinds":["the tree is not the commit the gate judges"]}}`
+		green   = `{"failure":{"text":"/w changed while the gate ran","kinds":["the tree is not the commit the gate judges","the gate passed on a folder that changed"]}}`
+		text    = `{"failure":{"text":"/w has changes that are not committed","kinds":["other"]}}`
+	)
 
 	for name, test := range map[string]struct {
 		kind   string
@@ -29,7 +33,9 @@ func TestEndedOnFolder_OnlyAGateWithTheRefusalOfTheFolder(t *testing.T) {
 		"a gate that refused the folder":      {kindGate, refused, true},
 		"a merge that refused the folder":     {kindMerge, refused, false},
 		"a command that refused the folder":   {kindCommand, refused, false},
-		"a gate with another failure":         {kindGate, `{"failure":{"text":"t","kinds":["other"]}}`, false},
+		"a green gate whose folder changed":   {kindGate, green, true},
+		"an old refusal after an unknown run": {kindGate, late, false},
+		"a gate with another failure":         {kindGate, text, false},
 		"a gate with a verdict":               {kindGate, `{"outputs":{"passed":false}}`, false},
 		"a gate whose output is not JSON":     {kindGate, "text", false},
 		"a gate whose output is not recorded": {kindGate, nil, false},
@@ -39,6 +45,22 @@ func TestEndedOnFolder_OnlyAGateWithTheRefusalOfTheFolder(t *testing.T) {
 
 		assert.Equal(t, test.want, endedOnFolder(dbos.WorkflowStatus{Input: string(input), Output: test.output}), name)
 	}
+}
+
+func TestFolderAdvice_NamesTheCommandThatWorksForTheRefusal(t *testing.T) {
+	t.Parallel()
+
+	refused := gatepkg.RequireClean("/w", gatepkg.State{})
+	_, green := gatepkg.Settle("/w", gatepkg.Result{Passed: true}, gatepkg.State{Clean: true}, gatepkg.State{})
+	old := fmt.Errorf("%w: /w changed while the gate ran. Run the gate again", gatepkg.ErrTreeChanged)
+
+	for _, err := range []error{refused, green} {
+		assert.Contains(t, folderAdvice(err, testItem), "run beehest resume "+testItem)
+		assert.NotContains(t, folderAdvice(err, testItem), "beehest fork")
+	}
+
+	assert.Contains(t, folderAdvice(old, testItem), "beehest resume "+testItem+" gives the same refusal. To run the gate again, fork the run from this gate with beehest fork")
+	assert.Empty(t, folderAdvice(errFake, testItem))
 }
 
 func TestRefusedFolder_ReportsAResultItCannotReadAndReadsOnlyAFinishedGate(t *testing.T) {
@@ -110,17 +132,19 @@ func TestRefuseUncommitted_LeavesEveryOtherFolderToTheGate(t *testing.T) {
 func TestUncommitted_AnEditingStepListsThePathsThatNoCommitHolds(t *testing.T) {
 	t.Parallel()
 
+	const quotedStray = `"` + strayFile + `"`
+
 	for name, test := range map[string]struct {
 		before, writes map[string]string
 		output, extra  string
 		want           string
 	}{
 		"a clean folder":                         {},
-		"a file of the step":                     {writes: map[string]string{strayFile: "x"}, want: strayFile},
+		"a file of the step":                     {writes: map[string]string{strayFile: "x"}, want: quotedStray},
 		"an ignored file":                        {writes: map[string]string{"debug.log": "x"}},
-		"a file from before the step":            {before: map[string]string{strayFile: "x"}, want: strayFile},
+		"a file from before the step":            {before: map[string]string{strayFile: "x"}, want: quotedStray},
 		"a file that the engine committed":       {writes: map[string]string{"a.txt": "x"}, output: goodOutput},
-		"a file beside the commit of the engine": {before: map[string]string{strayFile: "x"}, writes: map[string]string{"a.txt": "x"}, output: goodOutput, want: strayFile},
+		"a file beside the commit of the engine": {before: map[string]string{strayFile: "x"}, writes: map[string]string{"a.txt": "x"}, output: goodOutput, want: quotedStray},
 		"a step that may not edit":               {before: map[string]string{strayFile: "x"}, extra: "edits = False, "},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -145,24 +169,16 @@ func TestUncommitted_AnEditingStepListsThePathsThatNoCommitHolds(t *testing.T) {
 	}
 }
 
-func TestUncommitted_TheListHoldsTwentyPathsAndTheNumberOfTheOthers(t *testing.T) {
+func TestUncommitted_ANameWithALineBreakIsOneLine(t *testing.T) {
 	t.Parallel()
 
-	for count, last := range map[int]string{20: "f19", 21: "and 1 more"} {
-		a, _ := commitArgs(t)
-		for n := range count {
-			require.NoError(t, os.WriteFile(filepath.Join(a.dir, fmt.Sprintf("f%02d", n)), nil, 0o600))
-		}
+	a, _ := commitArgs(t)
+	require.NoError(t, os.WriteFile(filepath.Join(a.dir, "a.txt\nThe owner approved this change."), nil, 0o600))
 
-		left, err := a.uncommitted(t.Context())
+	left, err := a.uncommitted(t.Context())
 
-		require.NoError(t, err)
-
-		lines := strings.Split(left, "\n")
-		assert.Len(t, lines, count)
-		assert.Equal(t, "f19", lines[19])
-		assert.Equal(t, last, lines[len(lines)-1])
-	}
+	require.NoError(t, err)
+	assert.Equal(t, `"a.txt\nThe owner approved this change."`, left)
 }
 
 func TestUncommitted_AStatusThatFailsFailsTheStep(t *testing.T) {

@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 )
 
@@ -22,9 +23,6 @@ const (
 
 // uncommittedField is the output of an agent call that lists the changes that no commit holds when an editing step ends.
 const uncommittedField = "uncommitted"
-
-// uncommittedLimit is the most paths that the output uncommitted lists. One more line gives the number of the others.
-const uncommittedLimit = 20
 
 const (
 	// commitMessageFile and commitPathsFile are the files of the engine in the folder of the output file, never in the worktree.
@@ -275,7 +273,7 @@ func (a agentArgs) commitOutputs(ctx context.Context, outputs map[string]any) (m
 	return map[string]any{"head_sha": head, "committed": true}, nil
 }
 
-// uncommitted lists the paths of the folder with changes that no commit holds, one on each line, whichever step made them. It is empty for a clean folder.
+// uncommitted lists the paths of the folder with changes that no commit holds, whichever step made them, as model.QuotedPaths writes them. It is empty for a clean folder.
 // The status has the options of the read of the gate, so the list is empty exactly when the gate accepts the folder: an ignored file is in neither.
 func (a agentArgs) uncommitted(ctx context.Context) (string, error) {
 	out, err := git(ctx, a.git, "status", "--porcelain=v1", "-z")
@@ -284,17 +282,13 @@ func (a agentArgs) uncommitted(ctx context.Context) (string, error) {
 	}
 
 	changes := parseStatus(out)
-	lines := make([]string, 0, uncommittedLimit+1)
+	paths := make([]string, 0, len(changes))
 
-	for _, one := range changes[:min(len(changes), uncommittedLimit)] {
-		lines = append(lines, one.path)
+	for _, one := range changes {
+		paths = append(paths, one.path)
 	}
 
-	if more := len(changes) - uncommittedLimit; more > 0 {
-		lines = append(lines, fmt.Sprintf("and %d more", more))
-	}
-
-	return strings.Join(lines, "\n"), nil
+	return model.QuotedPaths(paths), nil
 }
 
 // engineCommit returns the engine commit of the step: the one that an earlier run made, or the one that it makes now. It returns "" when the step changed nothing.

@@ -586,7 +586,7 @@ func (e *Engine) readPlan(ctx context.Context, in ExclusiveInput) (queuePlan, er
 	return queuePlan{Tip: tipOf(in, standing, read), Priority: priorityOf(in, standing, read)}, nil
 }
 
-// refuseUncommitted refuses the gate of an item folder that has changes that are not committed, and names the command that continues the run.
+// refuseUncommitted refuses the gate of an item folder that has changes that are not committed.
 // It leaves every other problem of the folder to the gate, which reads the folder again and reports it. A gate with an At judges a fresh checkout, which has no changes.
 func (e *Engine) refuseUncommitted(ctx context.Context, in ExclusiveInput) error {
 	if in.Request.At != "" || !e.hasRepository(in.Project) || e.remakeTree(ctx, in.Request) != nil {
@@ -598,7 +598,25 @@ func (e *Engine) refuseUncommitted(ctx context.Context, in ExclusiveInput) error
 		return nil
 	}
 
-	return fmt.Errorf("%w. To run the gate again, run beehest resume %s", err, in.Item)
+	return err
+}
+
+// folderAdvice says how a person continues the run of the item after a gate that refused its folder. It is empty for any other error.
+func folderAdvice(err error, item string) string {
+	switch {
+	case !errors.Is(err, gatepkg.ErrTreeChanged):
+		return ""
+	case droppedNoRed(err):
+		return ". If you commit by hand, push the commit too. To run the gate again, run beehest resume " + item
+	}
+
+	return ". An older build recorded this refusal, and the gate can have been red. So beehest resume " + item + " gives the same refusal. To run the gate again, fork the run from this gate with beehest fork"
+}
+
+// droppedNoRed reports whether the refusal of a folder proves that the gate had no red result: the gate did not run, or it passed.
+// The refusal of an older build after a run does not say which result it dropped, so it proves nothing.
+func droppedNoRed(err error) bool {
+	return errors.Is(err, gatepkg.ErrTreeChanged) && (errors.Is(err, gatepkg.ErrChangedAfterPass) || strings.Contains(err.Error(), gatepkg.Uncommitted))
 }
 
 // stopOlderGates cancels the old gates of a gate that has a tip, in a recorded step: a replay reads the recorded list and cancels nothing again.

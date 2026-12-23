@@ -62,6 +62,7 @@ func TestGate_AProgramGateReadsTheWorktreeBeforeAndAfterTheProgram(t *testing.T)
 		"a_failed_read_after_ends_the_gate": {&scriptedTree{states: []gatepkg.State{clean}, err: errFake}, &countedRun{}, true, errFake.Error(), 1, "h1"},
 		"a_dirty_worktree_runs_no_program":  {&scriptedTree{states: []gatepkg.State{{Head: "h1", Tree: "t1"}}}, &countedRun{}, true, "not committed", 0, ""},
 		"a_changed_tree_is_refused":         {&scriptedTree{states: []gatepkg.State{clean, {Head: "h2", Tree: "t2", Clean: true}}}, &countedRun{}, true, "changed", 1, "h1"},
+		"a_red_program_keeps_its_result":    {&scriptedTree{states: []gatepkg.State{clean, {Head: "h2", Tree: "t2", Clean: true}}}, &countedRun{out: CommandOutput{RC: 1}}, true, "", 1, "h1"},
 	}
 
 	for name, c := range cases {

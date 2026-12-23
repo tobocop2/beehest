@@ -20,10 +20,12 @@ type ItemFolders interface {
 const headAndTree = 2
 
 // TreeState is the head of a worktree, the tree of that head and whether the worktree has no uncommitted change.
+// Changes is the text of git status --porcelain, and it is empty for a clean worktree.
 type TreeState struct {
-	Head  string
-	Tree  string
-	Clean bool
+	Head    string
+	Tree    string
+	Clean   bool
+	Changes string
 }
 
 // GateReads is what a gate reads of git: the commits that its clone holds, and the head and the tree of the worktree of an item.
@@ -92,5 +94,5 @@ func (g GateReads) Tree(ctx context.Context, project, dir string) (TreeState, er
 		return TreeState{}, err
 	}
 
-	return TreeState{Head: head, Tree: tree, Clean: changes == ""}, nil
+	return TreeState{Head: head, Tree: tree, Clean: changes == "", Changes: changes}, nil
 }

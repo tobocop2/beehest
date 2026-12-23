@@ -10,7 +10,6 @@ import (
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
-	gatepkg "github.com/tobocop2/beehest/internal/gate"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -251,8 +250,8 @@ func (c *Client) reopenChild(id string, canceled map[string]bool, opts ...dbos.R
 	return true, c.reopenClaimed(row, opts...)
 }
 
-// refusedFolder reports whether the row is a gate, or the build job of a gate, that ended because the folder was not the commit to judge.
-// Such a gate gave no verdict and a person can repair the folder, so a resume runs it again. A gate that gave a verdict holds no failure and keeps its result.
+// refusedFolder reports whether the row is a gate, or the build job of a gate, that ended because the folder was not the commit to judge and that dropped no red result.
+// A person can repair the folder, so a resume runs such a gate again. A gate that gave a verdict holds no failure and keeps its result.
 func (c *Client) refusedFolder(row dbos.WorkflowStatus) (bool, error) {
 	if (row.Name != exclusiveName && row.Name != hostJobName) || stateOf(row.Status) != runDone {
 		return false, nil
@@ -266,15 +265,16 @@ func (c *Client) refusedFolder(row dbos.WorkflowStatus) (bool, error) {
 	return slices.ContainsFunc(rows, endedOnFolder), nil
 }
 
-// endedOnFolder reports whether the row holds a gate whose recorded failure is ErrTreeChanged. A row whose record cannot be read holds none.
+// endedOnFolder reports whether the row holds a gate whose recorded failure is a refusal of the folder that proves that no red result was dropped.
+// A row whose record cannot be read holds none.
 func endedOnFolder(row dbos.WorkflowStatus) bool {
 	var out ExclusiveOutput
 
-	if _, judges := gateInputOf(row.Input); !judges || json.Unmarshal([]byte(fmt.Sprint(row.Output)), &out) != nil || out.Failure == nil {
+	if _, judges := gateInputOf(row.Input); !judges || json.Unmarshal([]byte(fmt.Sprint(row.Output)), &out) != nil {
 		return false
 	}
 
-	return slices.Contains(out.Failure.Kinds, gatepkg.ErrTreeChanged.Error())
+	return droppedNoRed(out.Failure.err(productionKnown()))
 }
 
 // reopensOnResume reports whether a resume of the parent reopens the child: a failed child, a holder of a lease that a cancel ended, and an item run that a gather raise or a move canceled.
