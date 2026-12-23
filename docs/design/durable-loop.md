@@ -35,7 +35,7 @@ When an engine already holds the state folder (`beehest serve` or another `beehe
 - The join refuses a build that differs from the version the live engine wrote into the file `engine.version` of the state folder.
 - The joined run gets the default place, because the client sets no severity.
 - Progress lines print in the log of the engine, not in the terminal of the joiner.
-- If the engine stops before the run ends, the run stays open in the store. After the grace time of 10 seconds, the joined `beehest run` starts its own engine for the item, and the launch of that engine recovers the run. When two joined commands do this at once, one takes the state folder and the other joins it.
+- If the engine stops before the run ends, the run stays open in the store. After the grace time of 10 seconds, the joined `beehest run` starts its own engine for the item, and the launch of that engine recovers the run. When two joined commands do this at once, one takes the state folder and the other joins it. The command keeps the id of the run that it waits for, and each later start of the command names that id. Such a start joins that run, open or ended, and never plans an attempt. A run that the other engine ends first gives its result, its failure or its cancel, and does not run again. A `beehest run` that finds an open run of its item at its start keeps the id in the same way. The id is an instruction of the start, so the store never holds it.
 
 #### The steps of the item workflow
 

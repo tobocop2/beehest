@@ -55,7 +55,7 @@ func TestRun_ATakeoverAfterTheEngineStoppedJoinsTheRunItReplacedAndDoesNotReplac
 
 	rig := newRig(t)
 	rig.steering.running = true
-	rig.steering.joinErr = flow.ErrEngineGone
+	rig.steering.joinErr = flow.EngineGoneError{}
 
 	code, _, stderr := rig.execute(t.Context(), "run", "12", "--on-open", "replace")
 

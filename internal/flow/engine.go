@@ -97,6 +97,8 @@ type Options struct {
 	OnOpen workflow.OnOpen
 	// Debounce is the window that holds the start of the command line back. The command reads it for its own start and takes the window of its first start only, as it does OnOpen.
 	Debounce time.Duration
+	// Continues is the id of the run that the start of the command line waits for. The command sets it once it has seen an open run of its item, so the start gives the result of that run and never starts another. Empty means that the newest run of the item decides.
+	Continues string
 	// Progress receives one line when a run starts and one when each top-level step of a run starts and ends.
 	// A client writes there the runs that a cancel of a canceled run stopped. A nil Progress prints nothing.
 	Progress io.Writer
@@ -858,7 +860,7 @@ func (e *Engine) result(handle dbos.WorkflowHandle[ItemResult], item string) (It
 	result, err := handle.GetResult(e.deps.Clock.resultOptions()...)
 	if err != nil {
 		// The library selects between the outcome and the stop of the engine, so a stop that lands in the instant the run completes hides the result.
-		if finished, ok := e.finishedResult(item); ok {
+		if finished, ok := e.finishedResult(handle.GetWorkflowID()); ok {
 			return finished, nil
 		}
 
@@ -868,17 +870,17 @@ func (e *Engine) result(handle dbos.WorkflowHandle[ItemResult], item string) (It
 	return result, nil
 }
 
-// finishedResult reads the result of the latest run of the item once from the store. ok is false when the run did not end with success.
+// finishedResult reads the result of the run once from the store. ok is false when the run did not end with success.
 // The read ignores the stop of the engine: the store is still open while the stopped runs drain.
-func (e *Engine) finishedResult(item string) (ItemResult, bool) {
-	last, found, err := latestRun(viewOf(dbos.WithoutCancel(e.ctx), e.dir), item)
-	if err != nil || !found || last.Status.Status != dbos.WorkflowStatusSuccess {
+func (e *Engine) finishedResult(id string) (ItemResult, bool) {
+	row, err := runRowOf(viewOf(dbos.WithoutCancel(e.ctx), e.dir), id)
+	if err != nil || row.Status != dbos.WorkflowStatusSuccess {
 		return ItemResult{}, false
 	}
 
 	var result ItemResult
 
-	err = json.Unmarshal([]byte(fmt.Sprint(last.Status.Output)), &result) // WithFilterLoadOutput returns the stored JSON as a string
+	err = json.Unmarshal([]byte(fmt.Sprint(row.Output)), &result) // WithFilterLoadOutput returns the stored JSON as a string
 
 	return result, err == nil
 }

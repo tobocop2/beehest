@@ -550,6 +550,8 @@ type stoppedHandle struct {
 	dbos.WorkflowHandle[ItemResult]
 }
 
+func (stoppedHandle) GetWorkflowID() string { return testRun }
+
 func (stoppedHandle) GetResult(...dbos.GetResultOption) (ItemResult, error) {
 	return ItemResult{}, errEngineStopped
 }

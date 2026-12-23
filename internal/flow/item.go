@@ -43,6 +43,8 @@ type ItemInput struct {
 	OnOpen workflow.OnOpen `json:"-"`
 	// Debounce is the window that holds this start back. A later start of the item in the window takes the place of this one. It is an instruction of the start, so the store never holds it. Zero starts at once.
 	Debounce time.Duration `json:"-"`
+	// Continues is the id of the run that this start waits for. The start joins that run, open or ended, and never starts an attempt. It is an instruction of the start, so the store never holds it. Empty means that the newest run of the item decides.
+	Continues string `json:"-"`
 	// OnJoined is called once, when the engine accepts the start and the call begins to wait for the run. A refused start never calls it. It is an instruction of the start, so the store never holds it.
 	OnJoined func() `json:"-"`
 }
@@ -55,6 +57,9 @@ func RunOnOpen(policy workflow.OnOpen) RunOption { return func(in *ItemInput) { 
 
 // RunDebounce holds the start back for the window, and lets a later start of the item in the window take its place. Zero starts at once.
 func RunDebounce(window time.Duration) RunOption { return func(in *ItemInput) { in.Debounce = window } }
+
+// RunContinues makes the start wait for the run with this id, open or ended, and start no attempt. An empty id lets the newest run of the item decide.
+func RunContinues(id string) RunOption { return func(in *ItemInput) { in.Continues = id } }
 
 // RunOnJoined sets the call that JoinRun makes once the engine accepts the start, before it waits for the run.
 func RunOnJoined(joined func()) RunOption { return func(in *ItemInput) { in.OnJoined = joined } }

@@ -568,7 +568,7 @@ func (f flowCommands) runItem(stdout, stderr io.Writer, cfg config.Config, opts 
 		return err
 	}
 
-	chosen, running, err := f.chooseRunFile(stdout, stderr, client, cfg, opts, project, item, file)
+	chosen, running, err := f.chooseRun(stdout, stderr, client, cfg, &opts, project, item, file)
 	if err != nil {
 		return errors.Join(err, client.Close())
 	}
@@ -582,6 +582,15 @@ func (f flowCommands) runItem(stdout, stderr io.Writer, cfg config.Config, opts 
 	}
 
 	return f.ownEngine(stdout, stderr, cfg, opts, item, project, chosen)
+}
+
+// continued returns the id of the open run that the start continues. A start that replaces the open run, or that takes the place of a delayed one, continues none.
+func continued(open flow.OpenRun, opts flow.Options) string {
+	if opts.OnOpen == workflow.OnOpenReplace || (opts.Debounce > 0 && open.Delayed) {
+		return ""
+	}
+
+	return open.Run
 }
 
 // ownEngine runs the item on an engine of this command, and joins the other engine when one takes the state folder first.
@@ -598,10 +607,10 @@ func (f flowCommands) ownEngine(stdout, stderr io.Writer, cfg config.Config, opt
 	return f.joinLater(stdout, stderr, cfg, opts, item, project, file)
 }
 
-// chooseRunFile returns the workflow file of the run, and whether an engine holds the state folder.
+// chooseRun returns the workflow file of the run, and whether an engine holds the state folder. It sets in opts the open run that the start continues.
 // It says the off line when the run uses the sandbox mode off.
-func (f flowCommands) chooseRunFile(stdout, stderr io.Writer, client Steering, cfg config.Config, opts flow.Options, project, item, file string) (string, bool, error) {
-	open, err := f.openRun(stdout, client, opts, item)
+func (f flowCommands) chooseRun(stdout, stderr io.Writer, client Steering, cfg config.Config, opts *flow.Options, project, item, file string) (string, bool, error) {
+	open, err := f.openRun(stdout, client, *opts, item)
 	if err != nil {
 		return "", false, err
 	}
@@ -611,6 +620,8 @@ func (f flowCommands) chooseRunFile(stdout, stderr io.Writer, client Steering, c
 	}
 
 	sayOffLine(stderr, open, cfg.Projects[project], item)
+
+	opts.Continues = continued(open, *opts)
 
 	running, err := client.EngineRuns()
 
@@ -629,6 +640,7 @@ func (f flowCommands) joinLater(stdout, stderr io.Writer, cfg config.Config, opt
 
 // joinEngine gives the item to the engine that holds the state folder, waits for the result, and closes the client.
 // When that engine stops before the run ends, the run stays open in the store, and this command runs its own engine for the item: the launch of that engine recovers the run.
+// Every later start of the command names the run that this join waited for, so a run that another engine ends first gives its result and does not run again.
 // The run sits in the queue of that engine, so agents.max_concurrent applies to it, and its progress lines go to the log of that engine.
 func (f flowCommands) joinEngine(stdout, stderr io.Writer, client Steering, cfg config.Config, opts flow.Options, item, project, file string) error {
 	result, err := client.JoinRun(f.ctx, item, project, file, append(startsOf(cfg, project, opts), joinNotice(stderr, item))...)
@@ -637,10 +649,10 @@ func (f flowCommands) joinEngine(stdout, stderr io.Writer, client Steering, cfg 
 			return errInterrupted
 		}
 
-		if errors.Is(err, flow.ErrEngineGone) {
+		if gone, ok := errors.AsType[flow.EngineGoneError](err); ok {
 			_, _ = fmt.Fprintf(stderr, "the engine that ran item %s stopped; this command continues the run\n", item)
 
-			return f.ownEngine(stdout, stderr, cfg, takeover(opts), item, project, file)
+			return f.ownEngine(stdout, stderr, cfg, takeover(opts, gone.Run), item, project, file)
 		}
 
 		return err
@@ -673,17 +685,18 @@ func (f flowCommands) runOnEngine(stdout, stderr io.Writer, cfg config.Config, o
 	return shutDownWithExitStatus(f.ctx, engine, stderr, f.continueOrStart(stdout, engine, item, project, file, startsOf(cfg, project, opts)...))
 }
 
-// takeover returns the options of the start that continues the run which a join made: it joins that run, cancels nothing and holds nothing back.
-func takeover(opts flow.Options) flow.Options {
+// takeover returns the options of the start that continues the run with this id, which a join waited for: it joins that run, cancels nothing and holds nothing back.
+func takeover(opts flow.Options, run string) flow.Options {
 	opts.OnOpen = workflow.OnOpenJoin
 	opts.Debounce = 0
+	opts.Continues = run
 
 	return opts
 }
 
-// startsOf returns the run options of the start of the command line: the sandbox mode of the project, and the policy and the window of the command.
+// startsOf returns the run options of the start of the command line: the sandbox mode of the project, and the policy, the window and the continued run of the command.
 func startsOf(cfg config.Config, project string, opts flow.Options) []flow.RunOption {
-	return []flow.RunOption{flow.RunSandbox(cfg.Projects[project].RunSandboxMode()), flow.RunOnOpen(opts.OnOpen), flow.RunDebounce(opts.Debounce)}
+	return []flow.RunOption{flow.RunSandbox(cfg.Projects[project].RunSandboxMode()), flow.RunOnOpen(opts.OnOpen), flow.RunDebounce(opts.Debounce), flow.RunContinues(opts.Continues)}
 }
 
 // shutDownWithExitStatus shuts the engine down for beehest run.
