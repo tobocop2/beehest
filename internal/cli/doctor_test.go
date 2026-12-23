@@ -4,15 +4,19 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/cli"
+	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/readiness"
 )
 
 // machine is a config folder, a login folder and a PATH folder with fake bd and gh files.
@@ -61,11 +65,14 @@ func declaresNone(token func(context.Context, string) bool) cli.Doctor {
 		Logins:         map[model.Agent]func(context.Context, model.Runner) model.Reading{},
 		ConfigDirFixes: map[model.Agent]func(string) string{},
 		TokenFixes:     map[model.Agent]func(string) string{},
+		Readiness:      noFindings,
 		UserScope:      scopeStarts,
 	}
 }
 
 func scopeStarts() error { return nil }
+
+func noFindings(context.Context, config.Config) []readiness.Finding { return nil }
 
 // runDoctor runs the command with a complete Doctor: a reader that the test leaves nil is a passing reader.
 func runDoctor(t *testing.T, m machine, doctor cli.Doctor, env map[string]string) (int, string) {
@@ -91,6 +98,10 @@ func runDoctor(t *testing.T, m machine, doctor cli.Doctor, env map[string]string
 		}
 	}
 
+	if doctor.Readiness == nil {
+		doctor.Readiness = noFindings
+	}
+
 	if doctor.UserScope == nil {
 		doctor.UserScope = scopeStarts
 	}
@@ -111,6 +122,31 @@ func execDoctor(m machine, doctor cli.Doctor, env map[string]string) (int, strin
 	code := cli.Execute(context.Background(), []string{"doctor", "--config", m.config}, cli.BuildInfo{Registry: registry(), Version: "x", Doctor: doctor}, env, &stdout, &stderr)
 
 	return code, stdout.String(), stderr.String()
+}
+
+func TestDoctor_PrintsEachFindingAndFailsOnlyForACheckThatFailed(t *testing.T) {
+	t.Parallel()
+
+	m := newMachine(t)
+	skipped := readiness.Finding{Name: "programs of the gate of p on b", Err: fmt.Errorf("%w: no way", readiness.ErrUnsupported)}
+	finds := func(findings ...readiness.Finding) cli.Doctor {
+		return cli.Doctor{Readiness: func(_ context.Context, cfg config.Config) []readiness.Finding {
+			assert.Contains(t, cfg.Projects, "p")
+
+			return findings
+		}}
+	}
+
+	code, out := runDoctor(t, m, finds(skipped, readiness.Finding{Name: "git in the sandbox of p"}), m.env())
+
+	assert.Equal(t, 0, code, out)
+	assert.Contains(t, out, "skip programs of the gate of p on b\n     beehest cannot check this here: no way\n")
+	assert.Contains(t, out, "ok   git in the sandbox of p\n")
+
+	code, out = runDoctor(t, m, finds(readiness.Finding{Name: "programs", Err: fmt.Errorf("%w: yq", readiness.ErrMissing)}), m.env())
+
+	assert.Equal(t, 1, code)
+	assert.Contains(t, out, "FAIL programs\n     fix: the gate would not find a program: yq\n")
 }
 
 func TestDoctor_EveryCheckPassesOnAGoodMachine(t *testing.T) {
@@ -359,6 +395,7 @@ func TestDoctor_ADoctorWithoutAReaderIsRefusedByNameAndNoCheckRuns(t *testing.T)
 			Logins:         claudeLogin(func(context.Context, model.Runner) model.Reading { return model.Known(model.Usage{}) }),
 			ConfigDirFixes: map[model.Agent]func(string) string{},
 			TokenFixes:     map[model.Agent]func(string) string{},
+			Readiness:      noFindings,
 			UserScope:      scopeStarts,
 		}
 	}
@@ -372,6 +409,7 @@ func TestDoctor_ADoctorWithoutAReaderIsRefusedByNameAndNoCheckRuns(t *testing.T)
 		"logins":        {func(d *cli.Doctor) { d.Logins = nil }, "Logins"},
 		"config fixes":  {func(d *cli.Doctor) { d.ConfigDirFixes = nil }, "ConfigDirFixes"},
 		"token fixes":   {func(d *cli.Doctor) { d.TokenFixes = nil }, "TokenFixes"},
+		"readiness":     {func(d *cli.Doctor) { d.Readiness = nil }, "Readiness"},
 		"user scope":    {func(d *cli.Doctor) { d.UserScope = nil }, "UserScope"},
 	}
 
@@ -396,7 +434,7 @@ func TestDoctor_ADoctorWithoutAReaderIsRefusedByNameAndNoCheckRuns(t *testing.T)
 
 	require.Equal(t, 1, code)
 	require.Empty(t, out)
-	require.Contains(t, errText, "TokenReadable, ToolVersions, Logins, ConfigDirFixes, TokenFixes, UserScope")
+	require.Contains(t, errText, "TokenReadable, ToolVersions, Logins, ConfigDirFixes, TokenFixes, Readiness, UserScope")
 }
 
 func TestDoctor_AToolWithNoVersionCheckAndAnAgentWithNoLoginReaderNeedOnlyTheirPresence(t *testing.T) {

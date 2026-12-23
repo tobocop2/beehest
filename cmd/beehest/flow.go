@@ -250,7 +250,7 @@ func depsOn(cfg config.Config, opts flow.Options, picks logins, table adapters) 
 	gates := projectGate{projects: cfg.Projects, programs: commands, sandbox: box, forge: table.forge, tip: clonesOf(trees).BaseTip, fetch: clonesOf(trees).FetchCommit}.withTools(config.ProcessEnv()["PATH"])
 
 	return flow.Deps{
-		Agents: newAgents(cfg, opts, runtime.GOOS, trees, table, folders), Gate: gateWithState{gates}, GateAt: func(commit string) flow.Gate { return gateWithState{gates.atCommit(commit)} }, Logins: picks, Lifecycle: life, Forge: life, Merge: life, Preflight: life, Trees: treesOf(trees), KeptTrees: treesOf(trees), Beats: life, Others: life,
+		Agents: checkedAgents(newAgents(cfg, opts, runtime.GOOS, trees, table, folders), table, box), Gate: gateWithState{gates}, GateAt: func(commit string) flow.Gate { return gateWithState{gates.atCommit(commit)} }, Logins: picks, Lifecycle: life, Forge: life, Merge: life, Preflight: life, Trees: treesOf(trees), KeptTrees: treesOf(trees), Beats: life, Others: life,
 		Commands: engineCommands{run: commands}, Items: trackerItems{projects: cfg.Projects, tracker: table.tracker}, Rounds: roundWrites{pulls: life.pulls},
 		Writer: trackerWriter{projects: cfg.Projects, tracker: table.tracker}, Reader: trackerReaderOf(cfg, table), ReaderTrackers: table.registry().TrackersWithReaders(),
 		Batch: batchHost{pulls: life.pulls, programs: commands, base: clonesOf(trees)}, Hosts: hostStop{programs: commands, credentials: program.NoneHostsOf(cfg, table.checkHosts)},
@@ -263,6 +263,13 @@ func depsOn(cfg config.Config, opts flow.Options, picks logins, table adapters) 
 		Repository: repositoryOf(cfg.Projects),
 		Facts:      factsOf(cfg, table), Slots: slotsOf(cfg.Projects), SkillLine: skillLineOf(cfg.Runners, table),
 	}
+}
+
+// checkedAgents returns steps with the checks that each agent step passes before its CLI starts.
+func checkedAgents(steps agents, table adapters, box gaterun.Sandbox) agents {
+	steps.before = newReadiness(table, box)
+
+	return steps
 }
 
 // skillLineOf returns the line that makes the agent CLI of a runner load a skill before its first turn. It is empty for a runner that the config lacks,

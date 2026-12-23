@@ -680,7 +680,7 @@ A write that the engine makes for an item happens only while the run that ordere
 
 #### The file `agents.pgid`
 
-Each process group of an agent run is a row in the file `agents.pgid` in the state folder (mode 0600). The agent leads one group, and each server that the run starts for its CLI leads one of its own. The runner reports each of them as soon as it runs, before a server listens. A row holds the group ID, the start time of its leader and the name of the systemd user scope that holds the leader. The name is empty when the leader runs in no scope. The engine tests whether a scope starts before it names one, so a row names no scope on a host where none starts.
+Each process group of an agent run is a row in the file `agents.pgid` in the state folder (mode 0600). The agent leads one group, and each server that the run starts for its CLI leads one of its own. The runner reports each of them as soon as it runs, before a server listens. A row holds the group ID, the start time of its leader and the name of the systemd user scope that holds the leader. The name is empty when the leader runs in no scope. The engine tests whether a scope starts before it names one, so a row names no scope on a Linux host where none starts.
 
 The process group of a command and of a gate that run on this machine has a row too. The row names the scope of a command or a program gate that runs in one. The name is empty for a project gate, for a program in the sandbox and on macOS. The row leaves the file when the program ends.
 

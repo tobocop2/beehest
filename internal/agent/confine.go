@@ -165,7 +165,7 @@ func (c confinement) start(ctx context.Context, cmd *exec.Cmd, stdout, stderr io
 func confinePlan(spec Spec, program, runDir string) sandbox.Plan {
 	box := spec.Sandbox
 
-	read := slices.Concat(sandbox.SystemRead(), []string{box.Work}, box.GitDirs, box.Read, box.ReadDirs, ProgramFolders(program))
+	read := slices.Concat(sandbox.SystemRead(), box.Opened(), box.ReadDirs, ProgramFolders(program))
 	if box.ModuleCache != "" {
 		read = append(read, box.ModuleCache)
 	}

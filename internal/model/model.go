@@ -70,6 +70,8 @@ type Project struct {
 	MaxSpawnDepth int
 	// LaneStartGap is the least time between the starts of two lanes of a round of the project. 0 means no limit.
 	LaneStartGap time.Duration
+	// Needs names the programs that the gate calls. It is empty for a project that names none.
+	Needs Needs
 	// SecurityAlerts is true when a merge must find no open security alert at the gated head. A forge that cannot read alerts refuses the start.
 	SecurityAlerts bool
 	// Credentials says where the engine reads the token of each role. A project with none runs its forge calls with the login of the owner.
@@ -85,6 +87,12 @@ type Project struct {
 // HasRepository reports whether the project has a git repository: it sets a source or a forge, and the forge gives the clone URL.
 // A project with no repository runs its items in plain folders, and it cannot call a builtin that the step modules mark as needing a repository.
 func (p Project) HasRepository() bool { return p.Source != "" || p.Forge != "" }
+
+// Needs is what a run looks for before its first agent step: each program, on the PATH that the shell text Setup leaves.
+type Needs struct {
+	Programs []string
+	Setup    string
+}
 
 // ToolGit is the program that every project needs on the path. The tools of an adapter arrive with its registration.
 const ToolGit = "git"
