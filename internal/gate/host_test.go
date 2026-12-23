@@ -43,7 +43,11 @@ func TestRun_ThePathToAHostGateChecksOutTheSentCommitInAFreshFolderBeforeTheGate
 
 	_, err := g.Run(context.Background(), hostRequest(hostProject()))
 	require.NoError(t, err)
-	assert.Equal(t, []model.JobSpec{{Name: "gate-demo", Command: hostCommand, Folder: clone}}, remote.submitted)
+	require.Len(t, remote.submitted, 1)
+
+	folder := remote.submitted[0].Folder
+	assert.Regexp(t, "^"+clone+"-[0-9a-f]{12}$", folder)
+	assert.Equal(t, model.JobSpec{Name: "gate-demo", Command: strings.ReplaceAll(hostCommand, clone, folder), Folder: folder}, remote.submitted[0])
 }
 
 func TestRun_EveryWordOfTheHostCommandIsQuoted(t *testing.T) {
@@ -110,8 +114,11 @@ func TestRun_AWorkRootWithASpaceAndADollarIsQuotedEverywhereThePathIsUsed(t *tes
 	require.NoError(t, err)
 	require.Len(t, remote.submitted, 1)
 
-	path := `'/home/o b$x/beehest-gate-demo-a1b2c3'`
-	assert.Contains(t, remote.submitted[0].Command, `trap 'echo beehest-gate-done; rm -rf '\''/home/o b$x/beehest-gate-demo-a1b2c3'\''' EXIT`)
+	folder := remote.submitted[0].Folder
+	require.True(t, strings.HasPrefix(folder, "/home/o b$x/beehest-gate-demo-a1b2c3-"), folder)
+
+	path := "'" + folder + "'"
+	assert.Contains(t, remote.submitted[0].Command, `trap 'echo beehest-gate-done; rm -rf '\''`+folder+`'\''' EXIT`)
 	assert.Contains(t, remote.submitted[0].Command, ` && rm -rf `+path+` && mkdir `+path+` && exec 8<`+path+` && flock -n 8 && : > `+path+`/.beehest-job && cd `+path+` && git clone`)
 	assert.Contains(t, remote.submitted[0].Command, `for bh_d in '/home/o b$x'/beehest-gate-*/; do`)
 }

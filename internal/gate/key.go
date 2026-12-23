@@ -29,20 +29,44 @@ func (g Gate) Key(ctx context.Context, request Request) (Key, error) {
 		return Key{}, err
 	}
 
-	key := Key{Head: state.Head, Tree: state.Tree}
-	if !state.Clean {
-		return key, nil
+	return Key{ID: g.keyID(ctx, request, state), Head: state.Head, Tree: state.Tree}, nil
+}
+
+// keyID is the ID of the key of the gate of the request on the tree, or empty when the gate has none.
+func (g Gate) keyID(ctx context.Context, request Request, tree State) string {
+	if !tree.Clean {
+		return ""
 	}
 
 	pinned, ok := g.pinned(ctx, request)
 	if !ok {
-		return key, nil
+		return ""
 	}
 
-	project := request.Project
-	key.ID = digest(project.Name, project.Repo, host(project), state.Tree, project.Gate, stepsKey(project.GateSteps), project.TestReport, hostName(project), project.PinFile, fmt.Sprintf("%q", project.GateProgram), pinned, request.anchor())
+	return gateDigest(request, tree.Tree, pinned)
+}
 
-	return key, nil
+// gateDigest is the digest of the gate of the request: its project, its host, its commands and its base commit, with the tree and the pinned tools.
+func gateDigest(request Request, tree, pinned string) string {
+	project := request.Project
+
+	return digest(project.Name, project.Repo, host(project), tree, project.Gate, stepsKey(project.GateSteps), project.TestReport, hostName(project), project.PinFile, fmt.Sprintf("%q", project.GateProgram), pinned, request.anchor())
+}
+
+// jobKey is the key of the host job that the request starts on the tree: the call, the head and the ID of the gate key. An empty JobKey stays empty.
+// Two state folders can give one name to the calls of two gates, so a gate finds only a job that runs the same gate.
+// A gate with no ID is known by its command and by its folder, which no other state folder has.
+func (g Gate) jobKey(ctx context.Context, request Request, tree State) string {
+	if request.JobKey == "" {
+		return ""
+	}
+
+	id := g.keyID(ctx, request, tree)
+	if id == "" {
+		id = digest(request.Dir, gateDigest(request, "", ""))
+	}
+
+	return request.JobKey + "@" + tree.Head + ":" + id
 }
 
 // pinned is the pin file at the base commit and the installed tools, as one text. False means that the gate has no key.

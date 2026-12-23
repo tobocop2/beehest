@@ -105,15 +105,16 @@ func (e *Engine) endCall(out *ExclusiveOutput, err error) (ExclusiveOutput, erro
 
 // trackGate lists a running gate with the runs that the tick cancels. DBOS does not interrupt a step that runs, so a gate that a newer head
 // or a person canceled stops when the tick cancels its context, and a wait for the proof of a lost job reads the proof once more (lostStopped).
+// The tick cancels with the cause that stops the job on the host. A stop of the engine ends the context with no such cause, so the job goes on for the next engine.
 // The returned function ends the gate: it cancels the context and marks the run as ended. A run of another kind is not listed.
 func (e *Engine) trackGate(parent dbos.Context, in ExclusiveInput) (dbos.Context, func()) { //nolint:ireturn // the context of a run is the interface of the workflow library
 	if in.Kind != kindGate {
 		return parent, func() {}
 	}
 
-	run, cancel := dbos.WithCancel(parent)
+	run, cancel := dbos.WithCancelCause(parent)
 
-	a := &attempt{cancel: cancel, ended: make(chan struct{}), gate: true}
+	a := &attempt{cancel: func() { cancel(gatepkg.ErrCanceled) }, ended: make(chan struct{}), gate: true}
 
 	if id, err := dbos.GetWorkflowID(parent); err == nil {
 		a.id = id
@@ -121,7 +122,7 @@ func (e *Engine) trackGate(parent dbos.Context, in ExclusiveInput) (dbos.Context
 	}
 
 	return run, func() {
-		cancel()
+		cancel(nil)
 		close(a.ended)
 	}
 }
@@ -212,7 +213,7 @@ func (e *Engine) runCall(ctx dbos.Context, in ExclusiveInput, out *ExclusiveOutp
 // gateCall runs the gate of a call as recorded steps. A call that names a program is one step.
 // A project gate is two: "gate:job" reuses an earlier pass or submits the host job, and "gate" waits for that job. DBOS cannot record from inside a step,
 // so the job id is the output of a step of its own. A crash between the two leaves the id on record: the replay skips the first step and the second
-// reads the same job, so the host gets one job. A crash inside the first step, between the host accepting the job and the record, can still submit twice.
+// reads the same job, so the host gets one job. A second submit after a crash inside the first step carries the same key, so the host returns the job that it holds.
 // The key is set only when the step runs here: a replay reads the recorded outputs and sets no key, so it can only reuse less.
 func (e *Engine) gateCall(ctx dbos.Context, in ExclusiveInput, out *ExclusiveOutput) (map[string]any, error) {
 	if len(in.Request.Run) > 0 {

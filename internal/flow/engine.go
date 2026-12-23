@@ -1108,6 +1108,7 @@ func (e *Engine) shutdown(ctx context.Context) error {
 	e.refuseStarts()
 	close(e.tickEnd)
 	e.tickRun.Wait()
+	e.cutCanceled()
 
 	stopped := make(chan error, 1)
 
