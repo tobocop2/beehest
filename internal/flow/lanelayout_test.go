@@ -83,16 +83,18 @@ func countCandidates(rig *agentRig) int {
 func TestLaneLayout_APatchRoundsCapOfTwoGivesThreeCandidatesAndThenAsksTheOwner(t *testing.T) {
 	t.Parallel()
 
-	rig, file := exampleRig(t, func(int) string { return "changes" })
-	rig.setRound("fix_rounds", json.Number("2"))
+	base, file := exampleRig(t, func(int) string { return "changes" })
+	base.setRound("fix_rounds", json.Number("2"))
+	// The implement prompt and the fix prompt hold the marker, so each candidate has a commit of its own.
+	rig := newCommittingRig(t, base, implementMarker)
 	done := pipelineInBackground(rig.h.engine(t), file)
 
 	waitOn(t, ownerAsks(t, rig.h))
 	require.NoError(t, rig.h.client(t, testVersion).Reply(testItem, Reply{Text: "park all"}))
 	require.NoError(t, receive(t, done).err)
 
-	assert.Equal(t, 3, countCandidates(rig), "two fix rounds need three candidates: the third checks the second fix round, then the owner rules")
-	assert.Equal(t, 3, rig.h.gate.calls, "one gate for each candidate")
+	assert.Equal(t, 3, countCandidates(rig.agentRig), "two fix rounds need three candidates: the third checks the second fix round, then the owner rules")
+	assert.Equal(t, 3, rig.h.gate.calls, "one gate for each candidate, because each one has a new head")
 	assert.Equal(t, slices.Concat([]string{"opus", "sonnet"}, capModels(3), []string{"sonnet"}), rig.models(), "plan, implement, three candidates, and the settle step")
 }
 

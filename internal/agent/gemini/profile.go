@@ -34,6 +34,7 @@ func (*Adapter) Profile() agent.Profile {
 		Resume:     func(id string) []string { return []string{"--resume", id} },
 		Sandbox:    true,
 		Confine:    true,
+		Shell:      "bash",
 		Seed:       []string{settingsFolder + "/oauth_creds.json", settingsFolder + "/google_accounts.json"},
 
 		SupportedFrom:   pinnedVersion,
