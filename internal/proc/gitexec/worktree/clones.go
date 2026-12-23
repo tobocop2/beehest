@@ -119,7 +119,7 @@ func (c Clones) fetchRemote(ctx context.Context, project, remote, branch, ref st
 		return "", "", err
 	}
 
-	tip, err = repo.Run(ctx, gitRevParse, "--verify", ref+"^{commit}")
+	tip, err = repo.Run(proc.WithReadOnly(ctx), gitRevParse, "--verify", ref+"^{commit}")
 
 	return repo.Dir, strings.TrimSpace(tip), err
 }
@@ -141,7 +141,7 @@ func (c Clones) Heads(ctx context.Context, project string) (string, error) {
 		return "", err
 	}
 
-	return repo.Run(ctx, "ls-remote", "--heads", remote)
+	return repo.Run(proc.WithReadOnly(ctx), "ls-remote", "--heads", remote)
 }
 
 // BaseTip reads the commit that branch names at remote, the address of the project, with git ls-remote in the push repository. The runner is the one that Reach picks, so no setting of the clone config reaches the read, and a project with credentials reads as its writer. The read holds no lock, so the gates of one project do not wait on each other for the latency of the source.
@@ -151,7 +151,7 @@ func (c Clones) BaseTip(ctx context.Context, project, remote, branch string) (st
 		return "", err
 	}
 
-	listing, err := repo.Run(ctx, "ls-remote", "--", remote, gitexec.TipRef(branch))
+	listing, err := repo.Run(proc.WithReadOnly(ctx), "ls-remote", "--", remote, gitexec.TipRef(branch))
 	if err != nil {
 		return "", err
 	}

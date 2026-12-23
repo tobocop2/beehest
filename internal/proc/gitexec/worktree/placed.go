@@ -12,6 +12,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc"
 )
 
 // ErrKeptChanges is the error of a worktree that a fresh run cannot reuse, because it holds changes or work.
@@ -46,7 +47,7 @@ func (l Lanes) Place(ctx context.Context, project, item, head, branch string) er
 func (l Lanes) placeLocked(ctx context.Context, project config.Project, clone, item, head, branch string) error {
 	lane := LaneOf(clone, item)
 
-	if err := l.Clones.Run(ctx, lane, "cat-file", "-e", head+"^{commit}"); err != nil {
+	if err := l.Clones.Run(proc.WithReadOnly(ctx), lane, "cat-file", "-e", head+"^{commit}"); err != nil {
 		return fmt.Errorf("the clone of item %s does not hold the commit %s that the fork starts at. Start the item again: beehest run %s: %w", item, head, item, err)
 	}
 
@@ -203,7 +204,7 @@ func (l Lanes) held(ctx context.Context, dir string, keep ...string) (string, er
 
 // changes names the tracked or untracked changes of the worktree, with left saying which run left them. It is empty when the worktree has none.
 func (l Lanes) changes(ctx context.Context, dir, left string) (string, error) {
-	status := l.Clones.Local(dir).Run(ctx, []string{"status", "--porcelain"})
+	status := l.Clones.Local(dir).Run(proc.WithReadOnly(ctx), []string{"status", "--porcelain"})
 	if err := GitExit("status", dir, status); err != nil {
 		return "", err
 	}
@@ -235,7 +236,7 @@ func (l Lanes) markPlaced(ctx context.Context, dir string) error {
 func (l Lanes) unpushed(ctx context.Context, dir string, keep ...string) (string, error) {
 	args := append([]string{"log", "--format=%h %s", "HEAD", "--not"}, keep...)
 
-	found := l.Clones.Local(dir).Run(ctx, append(args, "--remotes", "--glob="+placedMarks))
+	found := l.Clones.Local(dir).Run(proc.WithReadOnly(ctx), append(args, "--remotes", "--glob="+placedMarks))
 	if err := GitExit("log", dir, found); err != nil {
 		return "", err
 	}

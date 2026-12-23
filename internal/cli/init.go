@@ -209,7 +209,7 @@ func baseBranch(ctx context.Context, repo, named string) (string, error) {
 
 // askGit runs git in repo and returns its trimmed output. A git that is not on PATH gives errGitNotFound; any other failure gives refused.
 func askGit(ctx context.Context, repo string, refused error, args ...string) (string, error) {
-	result := gitexec.New(repo, proc.DefaultTimeout).Run(ctx, args)
+	result := gitexec.New(repo, proc.DefaultTimeout).Run(proc.WithReadOnly(ctx), args)
 
 	switch {
 	case result.ExitCode == gitNotFound:

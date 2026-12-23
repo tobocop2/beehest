@@ -1027,7 +1027,7 @@ func rewroteHistory(ctx context.Context, tree proc.Runner, start, head string) (
 		return false, nil
 	}
 
-	_, err := git(ctx, tree, "merge-base", "--is-ancestor", start, head)
+	_, err := gitRead(ctx, tree, "merge-base", "--is-ancestor", start, head)
 
 	var exit *gitExit
 	if errors.As(err, &exit) && exit.code == 1 {
@@ -1043,7 +1043,7 @@ func rewroteHistory(ctx context.Context, tree proc.Runner, start, head string) (
 
 // folderHead returns the commit at HEAD of the item folder.
 func folderHead(ctx context.Context, tree proc.Runner) (string, error) {
-	out, err := git(ctx, tree, revParse, "HEAD")
+	out, err := gitRead(ctx, tree, revParse, "HEAD")
 	if err != nil {
 		return "", fmt.Errorf("read HEAD of the item folder: %w", err)
 	}

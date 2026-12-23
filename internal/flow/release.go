@@ -265,7 +265,7 @@ func readAll(ctx context.Context, tree proc.Runner, reads ...read) ([]string, st
 	outputs := make([]string, 0, len(reads))
 
 	for _, r := range reads {
-		out, err := git(ctx, tree, r.args...)
+		out, err := gitRead(ctx, tree, r.args...)
 		if err != nil {
 			return nil, explain(ctx, r.doing, err)
 		}
@@ -303,4 +303,9 @@ func git(ctx context.Context, tree proc.Runner, args ...string) (string, error) 
 	}
 
 	return result.Stdout, nil
+}
+
+// gitRead is git for a call that only reads the repository, so the runner can make it once more when the output of git stays open.
+func gitRead(ctx context.Context, tree proc.Runner, args ...string) (string, error) {
+	return git(proc.WithReadOnly(ctx), tree, args...)
 }

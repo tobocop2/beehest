@@ -12,11 +12,16 @@ type CommandResult struct {
 	SetupErr error
 	// TimedOut is set when the time limit of the runner killed the command. A command that exits 124 on its own does not set it.
 	TimedOut bool
+	// OutputOpen is set when the command ended with exit code 0 and another process kept its output open past the wait of the runner. The output can be incomplete.
+	OutputOpen bool
 }
 
 // ExitTimedOut is the code that a runner gives a command that its own time limit killed. It is not an exit code of the command, so a command that exits 124
 // on its own is a failure, and a command that the limit killed is unresolved. It is never the success code.
 const ExitTimedOut = -2
+
+// ExitOutputOpen is the code that the git runner gives a call whose output stayed open after git ended with exit code 0. It is not an exit code of git.
+const ExitOutputOpen = -3
 
 // SandboxFailed is the exit code of a command that the sandbox could not start. The command ran no code.
 const SandboxFailed = 1
