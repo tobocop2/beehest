@@ -176,10 +176,20 @@ func ignoringExit(run readiness.Shell) readiness.Shell {
 func TestGit_ASandboxThatDoesNotStartIsNoPass(t *testing.T) {
 	t.Parallel()
 
-	err := readiness.Git(t.Context(), "/g", func(context.Context, string) (string, error) { return "", errors.New("no sandbox starts") })
+	for name, started := range map[string]int{"at the first script": 0, "at the read of the path": 2} {
+		calls := 0
+		err := readiness.Git(t.Context(), "/g", func(context.Context, string) (string, error) {
+			calls++
+			if calls > started {
+				return "", errors.New("no sandbox starts")
+			}
 
-	require.ErrorIs(t, err, readiness.ErrNotChecked)
-	require.ErrorContains(t, err, "no sandbox starts")
-	assert.False(t, readiness.Finding{Err: err}.Stops())
-	assert.True(t, strings.HasPrefix(err.Error(), "not checked"))
+			return "sh: git: Permission denied\n", nil
+		})
+
+		require.ErrorIs(t, err, readiness.ErrNotChecked, name)
+		require.ErrorContains(t, err, "no sandbox starts", name)
+		assert.False(t, readiness.Finding{Err: err}.Stops(), name)
+		assert.True(t, strings.HasPrefix(err.Error(), "not checked"), name)
+	}
 }
