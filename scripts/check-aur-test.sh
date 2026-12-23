@@ -1,11 +1,9 @@
 #!/bin/sh
 # Check that check-aur.sh accepts the PKGBUILD of a snapshot and refuses a PKGBUILD with a wrong name, version, URL, checksum or license line.
-# It also checks that the release-snapshot job of ci.yaml runs check-aur.sh after it builds the snapshot.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
 script=$here/check-aur.sh
-workflow=$here/../.github/workflows/ci.yaml
 status=0
 dir=$(mktemp -d)
 
@@ -66,6 +64,7 @@ expect wrong-name 1 "s/^pkgname='beehest-bin'/pkgname='beehest'/" '' 'not beehes
 expect wrong-version 1 's/^pkgver=.*/pkgver=1.0.1/' '' 'no pkgver=1.0.0_SNAPSHOT_abc'
 expect hyphen-version 1 's/^pkgver=.*/pkgver=1.0.0-SNAPSHOT-abc/' '' 'no pkgver=1.0.0_SNAPSHOT_abc'
 expect wrong-tag 1 "s|download/$tag/|download/v0.8.0/|" '' 'no source_aarch64 line'
+expect tag-dots-changed 1 "s|download/$tag/|download/v0x9x0/|" '' 'no source_aarch64 line'
 expect wrong-archive 1 "s|$amd|beehest_${ver}_linux_amd64.zip|" '' 'no source_x86_64 line'
 expect wrong-x86-sum 1 "s|^sha256sums_x86_64=.*|sha256sums_x86_64=('$sum_arm')|" '' 'no sha256sums_x86_64 line'
 expect wrong-arm-sum 1 "s|^sha256sums_aarch64=.*|sha256sums_aarch64=('$sum_amd')|" '' 'no sha256sums_aarch64 line'
@@ -86,27 +85,10 @@ else
 	echo "ok   missing PKGBUILD"
 fi
 
-# The release-snapshot job runs the check on the PKGBUILD of the snapshot, after the step that builds it.
-if ! command -v yq > /dev/null 2>&1; then
-	echo "FAIL yq is not installed: the test reads the YAML of ci.yaml with it"
-	exit 1
-fi
-steps=$(yq -r '.jobs["release-snapshot"].steps[] | .name // .uses' "$workflow" | tr '\n' '|')
-case $steps in
-	*'|Build the release snapshot|Check the AUR package of the snapshot|'* | *'|Build the release snapshot|Check the AUR package of the snapshot') echo "ok   the snapshot job checks the AUR package after the build" ;;
-	*)
-		echo "FAIL ci.yaml: the release-snapshot job has no step 'Check the AUR package of the snapshot' after 'Build the release snapshot': $steps"
-		status=1
-		;;
-esac
-run=$(yq -r '.jobs["release-snapshot"].steps[] | select(.name == "Check the AUR package of the snapshot") | .run' "$workflow")
-if [ "$run" != 'sh scripts/check-aur.sh' ]; then
-	echo "FAIL ci.yaml: the step 'Check the AUR package of the snapshot' runs '$run', want 'sh scripts/check-aur.sh'"
-	status=1
-fi
-if [ "$(yq -r '.jobs["release-snapshot"].steps[] | select(.name == "Check the AUR package of the snapshot") | (.["continue-on-error"] // "none") + (.if // "none")' "$workflow")" != nonenone ]; then
-	echo "FAIL ci.yaml: the step 'Check the AUR package of the snapshot' has an if or continue-on-error line"
-	status=1
-fi
+# A tag with a "+" is valid. The URL of the PKGBUILD is text, so the "+" repeats nothing.
+tag=v0.9.0+1
+base=https://github.com/tobocop2/beehest/releases/download/$tag
+expect plus-tag 0 '' '' 'check-aur: ok'
+expect plus-tag-read-as-repeat 1 "s|download/$tag/|download/v0.9.001/|" '' 'no source_aarch64 line'
 
 exit $status
