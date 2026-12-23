@@ -1015,3 +1015,134 @@ func pipelineInBackground(engine *Engine, file string) <-chan runOutcome {
 
 	return done
 }
+
+// smallExample is a run of examples/<name> whose first gate after the implement step is red and whose fix makes no commit.
+type smallExample struct {
+	*agentRig
+
+	file, before string
+}
+
+// smallExamples are the examples with their own loop, with the workflow of each before it asked about a fix with no commit.
+func smallExamples() map[string]string {
+	return map[string]string{"local": "local_before_unmoved.star", "opencode-local": "opencode_local_before_unmoved.star"}
+}
+
+func newSmallExample(t *testing.T, name string) smallExample {
+	t.Helper()
+
+	rig := newAgentRig(t)
+	folder := filepath.Join(t.TempDir(), name)
+	require.NoError(t, os.CopyFS(folder, os.DirFS(filepath.Join("..", "..", "examples", name))))
+
+	rig.h.facts = func(string) model.Project { return model.Project{Name: testProject, BaseBranch: "main"} }
+	rig.h.writer = newFakeWriter()
+	rig.h.agents.result = func(request AgentRequest) agent.Result {
+		if path := verdictPath(request.Prompt); path != "" {
+			rig.put(path, `{"verdict":"approve"}`)
+		}
+
+		return costing(1)
+	}
+
+	passed := GateResult{Passed: true, Head: rig.head}
+	rig.h.gate.results = []GateResult{redLint(rig.head), passed}
+
+	// The local example gates the repository before the first agent too.
+	if name == "local" {
+		rig.h.gate.results = append([]GateResult{passed}, rig.h.gate.results...)
+	}
+
+	return smallExample{agentRig: rig, file: filepath.Join(folder, "workflow.star"), before: repositoryText(t, "testdata", smallExamples()[name])}
+}
+
+// fixPrompts are the prompts of the fix calls of a small example, in order.
+func (s smallExample) fixPrompts() []string {
+	prompts := []string{}
+
+	for _, request := range s.h.agents.seen() {
+		if strings.HasPrefix(request.Prompt, "Fix each problem") {
+			prompts = append(prompts, request.Prompt)
+		}
+	}
+
+	return prompts
+}
+
+func (s smallExample) start(engine *Engine) (ItemResult, error) {
+	return engine.RunFile(testItem, testProject, s.file, modeOff())
+}
+
+func TestUnmovedFix_ASmallExampleAsksBeforeItChecksTheSameCommitAgain(t *testing.T) {
+	t.Parallel()
+
+	for example := range smallExamples() {
+		for name, tc := range map[string]struct {
+			answers []string
+			refusal string
+			checks  int
+			fixes   int
+		}{
+			"stop":        {answers: []string{stopTheRun}, refusal: "the owner stopped the run", checks: 1, fixes: 1},
+			"check again": {answers: []string{checkAgain}, checks: 2, fixes: 1},
+			"three answers": {
+				answers: []string{tellAgent, "one", tellAgent, "two", tellAgent, "three", tellAgent, "four"},
+				refusal: "made no commit for item", checks: 1, fixes: 4,
+			},
+		} {
+			t.Run(example+" "+name, func(t *testing.T) {
+				t.Parallel()
+
+				s := newSmallExample(t, example)
+				engine := s.h.engine(t)
+
+				_, questions, err := answerInOrder(t, s.h, tc.answers, func() (ItemResult, error) { return s.start(engine) })
+
+				if tc.refusal == "" {
+					require.NoError(t, err)
+				} else {
+					require.ErrorContains(t, err, tc.refusal)
+				}
+
+				require.NotEmpty(t, questions)
+				assert.Contains(t, questions[0], "lint (exit code 2)")
+				assert.Len(t, namesWith(stepNamesOf(t, engine, testRun), "gate:check"), tc.checks)
+
+				prompts := s.fixPrompts()
+				require.Len(t, prompts, tc.fixes)
+				assert.Contains(t, prompts[len(prompts)-1], "THE-CAUSE", "each fix gets the lines of the failed step")
+			})
+		}
+	}
+}
+
+func TestUnmovedFix_AnOpenRunOfAnOldSmallExampleGoesOnOnTheNewOne(t *testing.T) {
+	t.Parallel()
+
+	for example := range smallExamples() {
+		for name, tc := range map[string]struct {
+			hang    int
+			answers []string
+		}{
+			"past the check after the fix": {hang: 4},
+			"in the fix":                   {hang: 3, answers: []string{checkAgain}},
+		} {
+			t.Run(example+" "+name, func(t *testing.T) {
+				t.Parallel()
+
+				s := newSmallExample(t, example)
+				resume := openThenAdopt(t, s.h, s.file, s.before, repositoryText(t, "..", "..", "examples", example, "workflow.star"), tc.hang,
+					func(engine *Engine) { _, _ = s.start(engine) }) //nolint:errcheck // the stop of the engine ends the run, and the test reads the store
+
+				_, questions, err := answerInOrder(t, s.h, tc.answers, resume)
+
+				require.NoError(t, err)
+				assert.Len(t, questions, len(tc.answers))
+
+				names, err := s.h.client(t, testVersion).stepNames(testRun)
+				require.NoError(t, err)
+				assert.Len(t, namesWith(names, "gate:check"), 2, "%v", names)
+			})
+		}
+	}
+}
