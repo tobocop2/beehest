@@ -117,7 +117,7 @@ func takeMark(ctx context.Context, tree proc.Runner) (startMark, error) {
 
 // others maps each untracked file, and each ignored file or build cache folder, of the folder to its stamp. The keys are relative to the root of the repository.
 func others(ctx context.Context, tree proc.Runner) (map[string]string, error) {
-	out, err := git(ctx, tree, revParse, "--show-toplevel")
+	out, err := gitRead(ctx, tree, revParse, "--show-toplevel")
 	if err != nil {
 		return nil, fmt.Errorf("find the root of the item folder: %w", err)
 	}
@@ -182,7 +182,7 @@ func listOthers(ctx context.Context, tree proc.Runner, ignored bool) ([]string, 
 		query = append(query, "--ignored")
 	}
 
-	out, err := git(ctx, tree, append(query, "--", ":/")...)
+	out, err := gitRead(ctx, tree, append(query, "--", ":/")...)
 	if err != nil {
 		return nil, fmt.Errorf("list the changed paths of the item folder with git %s: %w", query[0], err)
 	}
@@ -198,7 +198,7 @@ func changed(ctx context.Context, tree proc.Runner, mark startMark) ([]string, e
 		return nil, err
 	}
 
-	out, err := git(ctx, tree, "diff", "--name-only", "--no-renames", "-z", mark.Head)
+	out, err := gitRead(ctx, tree, "diff", "--name-only", "--no-renames", "-z", mark.Head)
 	if err != nil {
 		return nil, fmt.Errorf("list the changed paths of the item folder with git diff: %w", err)
 	}

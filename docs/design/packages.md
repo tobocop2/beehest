@@ -178,6 +178,16 @@ Only `proc` starts a process. `forge` and `agent` call it. `store` reaches it th
 
 `proc/gitexec` is the one place that names the git program. Every git call in a tree that beehest manages runs with `core.hooksPath` set to the null device, so a hook in the tree never runs as the owner. The name of the git program sits in `proc/gitexec/internal/gitbin`, which only `proc/gitexec` and the packages below it import. The hooks setting is one constant of `model` (`GitHooksOff`), because the gate program of layer 2 writes it into a job and layer 2 does not import layer 1. Code outside that tree gets the local runner from `gitexec.New`, or a runner from `proc/gitexec/reach`, and no exported name of `gitexec` builds any other git runner. A caller that runs git through a runner of its own, such as the bank push of a host, builds its arguments with `gitexec.HooksOff`, so the hooks setting has one builder. The compiler cannot refuse a string, so a runner built with a `"git"` literal, with `model.ToolGit` or with `exec.Command` still compiles. A source test in `gitexec` fails on the first two as a runner `Binary`, in `NewExecRunner`, in `GroupCommand` and in `exec.Command`, also when a variable or a constant of the same folder holds the name. Review catches any other route, such as a path from `proc.LookPath`. The copy of a head in `sandbox/gitreads` finds the path of git with `proc.LookPath`, because the sandbox needs the file path to build the read set of upload-pack. `reach` is the one place that builds a git runner that reaches a remote. Its runner type sits in `reach/internal/remote`, which no other package can import. `reach.Runner` picks the writer for a project with credentials and the owner for a project without.
 
+#### A git read whose output stays open
+
+When git ends, the runner waits one second for the end of its output. If another process still holds the output pipe after that second, the output can be incomplete, so the call fails with the code `model.ExitOutputOpen` and with a text that says that git ended. The git runner in `gitbin` makes such a call once more, and drops the first output, only when all of these are true:
+
+- Git ended with exit code 0.
+- The caller marked the call as a read with `proc.WithReadOnly`. The runner does not guess it from the arguments. A call that writes has no mark and runs once.
+- The run was not canceled, and the time limit of the call has not passed. The limit holds for both tries together.
+
+Layer 2 does not import `proc`, so the reads of `landing` have no mark and run once.
+
 ### File locks and whole-file writes
 
 File locks come from `github.com/gofrs/flock`. `flow`, `merge`, `store` and `worktree` open every lock through `lockfile.Open`, a layer 0 package. It opens the file for reading and writing, so a folder or a read-only file of that name is refused and not locked. `store` holds the lock of a shared item key, one file for each key in the state folder.

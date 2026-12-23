@@ -13,6 +13,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/fstree"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
 )
 
@@ -66,7 +67,7 @@ func forgetCopies(ctx context.Context, git gitexec.Runner, root string, paths Pa
 	ctx, cancel := context.WithTimeout(ctx, forgetLimit)
 	defer cancel()
 
-	out, err := gitIn(ctx, git, "worktree", "list", "--porcelain")
+	out, err := gitIn(proc.WithReadOnly(ctx), git, "worktree", "list", "--porcelain")
 	if err != nil {
 		return
 	}

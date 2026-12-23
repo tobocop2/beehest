@@ -9,6 +9,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc"
 )
 
 // ErrNotListed is the error of an item folder that exists and that git does not list as a worktree.
@@ -185,7 +186,7 @@ func (l Lanes) addArgs(ctx context.Context, lane, dir, item, revision string) ([
 	}
 
 	branch := model.ItemBranch(item)
-	if l.Clones.Local(lane).Run(ctx, []string{gitRevParse, "--verify", "--quiet", "refs/heads/" + branch}).ExitCode == 0 {
+	if l.Clones.Local(lane).Run(proc.WithReadOnly(ctx), []string{gitRevParse, "--verify", "--quiet", "refs/heads/" + branch}).ExitCode == 0 {
 		return []string{gitWorktree, gitAdd, dir, branch}, l.prune(ctx, lane)
 	}
 

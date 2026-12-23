@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/tobocop2/beehest/internal/proc"
 )
 
 // GitCall runs git of a project with args in dir for at most timeout and returns what it printed, without the space at both ends.
@@ -41,7 +43,7 @@ type GateReads struct {
 // Hold makes sure that the clone of dir holds the commit sha. When the commit is missing, it fetches that commit by its id from the remote that gave it, once.
 func (g GateReads) Hold(ctx context.Context, project, dir, remote, sha string) error {
 	has := func() error {
-		_, err := g.Git(ctx, project, dir, g.Timeout, "git cat-file", "cat-file", "-e", sha+"^{commit}")
+		_, err := g.Git(proc.WithReadOnly(ctx), project, dir, g.Timeout, "git cat-file", "cat-file", "-e", sha+"^{commit}")
 
 		return err
 	}
@@ -77,7 +79,7 @@ func (g GateReads) State(ctx context.Context, project, item string) (string, Tre
 // Tree reads the head of the worktree in dir of the project, the tree of that head and whether it has no uncommitted change.
 func (g GateReads) Tree(ctx context.Context, project, dir string) (TreeState, error) {
 	// One call reads both, so the tree always belongs to the head.
-	ids, err := g.Git(ctx, project, dir, g.Timeout, "git rev-parse", gitRevParse, "HEAD", "HEAD^{tree}")
+	ids, err := g.Git(proc.WithReadOnly(ctx), project, dir, g.Timeout, "git rev-parse", gitRevParse, "HEAD", "HEAD^{tree}")
 	if err != nil {
 		return TreeState{}, err
 	}
@@ -89,7 +91,7 @@ func (g GateReads) Tree(ctx context.Context, project, dir string) (TreeState, er
 
 	head, tree := lines[0], lines[1]
 
-	changes, err := g.Git(ctx, project, dir, g.Timeout, "git status", "status", "--porcelain")
+	changes, err := g.Git(proc.WithReadOnly(ctx), project, dir, g.Timeout, "git status", "status", "--porcelain")
 	if err != nil {
 		return TreeState{}, err
 	}

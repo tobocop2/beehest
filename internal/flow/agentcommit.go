@@ -181,7 +181,7 @@ func (a agentArgs) trailerProblem(ctx context.Context, subject, body string) (st
 		return "", err
 	}
 
-	out, err := git(ctx, a.git, "interpret-trailers", "--parse", file)
+	out, err := gitRead(ctx, a.git, "interpret-trailers", "--parse", file)
 	if err != nil {
 		return "", fmt.Errorf("check the commit message for a trailer: %w", err)
 	}
@@ -276,7 +276,7 @@ func (a agentArgs) commitOutputs(ctx context.Context, outputs map[string]any) (m
 // uncommitted lists the paths of the folder with changes that no commit holds, whichever step made them, as model.QuotedPaths writes them. It is empty for a clean folder.
 // The status has the options of the read of the gate, so the list is empty exactly when the gate accepts the folder: an ignored file is in neither.
 func (a agentArgs) uncommitted(ctx context.Context) (string, error) {
-	out, err := git(ctx, a.git, "status", "--porcelain=v1", "-z")
+	out, err := gitRead(ctx, a.git, "status", "--porcelain=v1", "-z")
 	if err != nil {
 		return "", fmt.Errorf("list the changes that are not committed: %w", err)
 	}
@@ -326,7 +326,7 @@ func (a agentArgs) earlierCommit(ctx context.Context, anchor, subject string) (s
 		return "", err
 	}
 
-	out, err := git(ctx, a.git, "log", "-1", "--format=%P%x00%an%x00%ae%x00%cn%x00%ce%x00%s", head)
+	out, err := gitRead(ctx, a.git, "log", "-1", "--format=%P%x00%an%x00%ae%x00%cn%x00%ce%x00%s", head)
 	if err != nil {
 		return "", fmt.Errorf("read the last commit of the item folder: %w", err)
 	}
@@ -349,7 +349,7 @@ type change struct {
 // changedPaths lists the paths that the step changed. An untracked file whose size and time are those of the start mark is not the step's.
 // A tracked file that was already changed at the start mark is the step's only when its content is not the content at the start.
 func (a agentArgs) changedPaths(ctx context.Context) ([]string, error) {
-	out, err := git(ctx, a.git, "status", "--porcelain=v1", "-z", "--untracked-files=all")
+	out, err := gitRead(ctx, a.git, "status", "--porcelain=v1", "-z", "--untracked-files=all")
 	if err != nil {
 		return nil, fmt.Errorf("list the files that the step changed: %w", err)
 	}
@@ -398,7 +398,7 @@ func (a agentArgs) unchangedSinceStart(ctx context.Context, root string, one cha
 
 // topLevel returns the root of the repository of the folder.
 func topLevel(ctx context.Context, tree proc.Runner) (string, error) {
-	root, err := git(ctx, tree, revParse, "--show-toplevel")
+	root, err := gitRead(ctx, tree, revParse, "--show-toplevel")
 	if err != nil {
 		return "", fmt.Errorf("find the root of the item folder: %w", err)
 	}
@@ -408,7 +408,7 @@ func topLevel(ctx context.Context, tree proc.Runner) (string, error) {
 
 // dirtyTracked maps each tracked path that differs from HEAD, in the index or in the files, to the hash of its content now.
 func dirtyTracked(ctx context.Context, tree proc.Runner) (map[string]string, error) {
-	out, err := git(ctx, tree, "diff", "--name-only", "-z", "HEAD")
+	out, err := gitRead(ctx, tree, "diff", "--name-only", "-z", "HEAD")
 	if err != nil {
 		return nil, fmt.Errorf("list the tracked files that are changed at the start: %w", err)
 	}
@@ -456,7 +456,7 @@ func contentHash(ctx context.Context, tree proc.Runner, root, name string) (stri
 		return "link:" + target, linkErr
 	}
 
-	out, err := git(ctx, tree, "hash-object", "--", path)
+	out, err := gitRead(ctx, tree, "hash-object", "--", path)
 	if err != nil {
 		return "", fmt.Errorf("hash the file %s: %w", name, err)
 	}

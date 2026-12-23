@@ -107,7 +107,7 @@ func (f Finder) ifListed(ctx context.Context, dir, want string) (string, error) 
 
 // listed returns the path of each worktree that git lists for the repository of dir.
 func (f Finder) listed(ctx context.Context, dir string) ([]string, error) {
-	out := f.Git(dir).Run(ctx, []string{"worktree", "list", "--porcelain"})
+	out := f.Git(dir).Run(proc.WithReadOnly(ctx), []string{"worktree", "list", "--porcelain"})
 	if err := GitExit("worktree list", dir, out); err != nil {
 		return nil, err
 	}

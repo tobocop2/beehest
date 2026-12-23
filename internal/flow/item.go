@@ -114,7 +114,7 @@ func (e *Engine) item(parent dbos.Context, in ItemInput) (ItemResult, error) {
 
 		result, workErr := e.workHolding(ctx, a, opened, taken)
 
-		if ended := e.endItem(ctx, a, in, workErr); ended != nil {
+		if ended := e.endItem(ctx, a, taken, workErr); ended != nil {
 			return result, ended
 		}
 
@@ -127,7 +127,8 @@ func (e *Engine) item(parent dbos.Context, in ItemInput) (ItemResult, error) {
 // A run that lost its claim has nothing to release.
 // A replay over a changed file records no step: a step recorded at a later id would stand in the way of the replay that follows the author's fix.
 // The claim and the worktree go back as a cancel gives them back, with no step, and the parent reads the end of the run at its next look.
-func (e *Engine) endItem(ctx dbos.Context, a *attempt, in ItemInput, workErr error) error {
+// A replay that was cut short records no step either. It gives back its claim only: the run goes on in its worktree when the author repairs or adopts the file.
+func (e *Engine) endItem(ctx dbos.Context, a *attempt, taken claimTake, workErr error) error {
 	switch {
 	case ctx.Err() != nil:
 		return workErr
@@ -137,10 +138,65 @@ func (e *Engine) endItem(ctx dbos.Context, a *attempt, in ItemInput, workErr err
 		return workErr
 	}
 
+	if cut := e.replayCut(ctx, a, taken, workErr); cut != nil {
+		return errors.Join(cut, e.giveClaim(ctx, a))
+	}
+
 	released := e.finish(ctx, a)
-	e.tellParent(ctx, in)
+	e.tellParent(ctx, a.in)
 
 	return errors.Join(workErr, released)
+}
+
+// replayCut returns the error of a run whose file was refused, or whose replay ended before the steps that an earlier process recorded. It returns nil for any other run.
+// A refused run is cut also when no recorded step follows: its script did not start, and a normal release would remove the worktree that its next resume goes on in.
+// A run whose next recorded step is the removal of the worktree is not cut: its work is done, and its release replays. A failed read of the steps is logged and cuts no run.
+func (e *Engine) replayCut(ctx dbos.Context, a *attempt, taken claimTake, workErr error) error {
+	var refused fileRefusal
+	if errors.As(workErr, &refused) {
+		return workErr
+	}
+
+	next, err := e.nextRecorded(ctx, a, taken)
+
+	switch {
+	case err != nil:
+		e.logger.WarnContext(ctx, "cannot read the recorded steps at the end of the run; the run releases its item in the normal way", "item", a.in.Item, "error", err)
+
+		return nil
+	case next == "" || next == treeStepName:
+		return nil
+	case workErr != nil:
+		return workErr
+	}
+
+	return fmt.Errorf("the workflow file ends before the step %s, which the run of item %s already recorded. Put the steps before it back in the file, then run beehest resume %s --on-this-file", next, a.in.Item, a.in.Item)
+}
+
+// nextRecorded returns the name of the first step that an earlier process recorded after the step that a replayed run reached, or "" when there is none.
+func (e *Engine) nextRecorded(ctx dbos.Context, a *attempt, taken claimTake) (string, error) {
+	if !replayed(a, taken) {
+		return "", nil
+	}
+
+	reached, reachedErr := dbos.GetStepID(ctx)
+	steps, readErr := dbos.GetWorkflowSteps(e.ctx, a.id)
+
+	if err := errors.Join(reachedErr, readErr); err != nil {
+		return "", fmt.Errorf("read the steps of %s: %w", a.id, err)
+	}
+
+	next := slices.IndexFunc(steps, func(step dbos.StepInfo) bool { return step.StepID > reached })
+	if next < 0 {
+		return "", nil
+	}
+
+	return steps[next].StepName, nil
+}
+
+// replayed reports whether a run replays the claim step of an earlier process.
+func replayed(a *attempt, taken claimTake) bool {
+	return taken.took.IsZero() && a.id != ""
 }
 
 // tellParent sends the end notice of a run that spawn started to the run that spawned it, after the file and the release ended, as a recorded send.
@@ -192,7 +248,7 @@ func (e *Engine) workHolding(ctx dbos.Context, a *attempt, opened opening, taken
 
 // reachedRelease reports whether a replayed run already began its release in an earlier process. The run did all its work then, and the release can have freed the claim before the stop of that process cut the step off, so no renewal of the claim can work.
 func (e *Engine) reachedRelease(a *attempt, taken claimTake) (bool, error) {
-	if !taken.took.IsZero() || a.id == "" {
+	if !replayed(a, taken) {
 		return false, nil
 	}
 
@@ -201,7 +257,7 @@ func (e *Engine) reachedRelease(a *attempt, taken claimTake) (bool, error) {
 		return false, fmt.Errorf("read the steps of %s: %w", a.id, err)
 	}
 
-	return slices.ContainsFunc(steps, func(step dbos.StepInfo) bool { return step.StepName == treeStepName }), nil
+	return releaseIndex(steps) >= 0, nil
 }
 
 // trustClaim starts the trust in the claim of a run. A run that reached its release replays its recorded steps and renews nothing: the tick skips its claim, and the trust lasts for the replay.
@@ -353,12 +409,34 @@ func (e *Engine) firstRenewal(ctx context.Context, a *attempt, owner string) err
 // finish releases the item of an attempt. The token file of the run ends with a release that worked, while it still holds the token of the attempt:
 // a later run that reuses the run id must not read a dead token, and the token of a later resume stays.
 func (e *Engine) finish(ctx dbos.Context, a *attempt) error {
-	err := e.release(ctx, a.in, a.owner)
+	return e.forgetReleased(a, e.release(ctx, a.in, a.owner))
+}
+
+// giveClaim releases the claim of an attempt with no step and leaves its worktree as it is.
+func (e *Engine) giveClaim(ctx context.Context, a *attempt) error {
+	err := e.releaseClaim(ctx, a.in.Project, a.in.Item, a.owner)
+	if err != nil {
+		err = fmt.Errorf("%s of item %s: %w", model.StepRelease, a.in.Item, err)
+	}
+
+	return e.forgetReleased(a, err)
+}
+
+// forgetReleased ends the token file of an attempt whose release gave err, and returns err. A release that failed keeps the file.
+func (e *Engine) forgetReleased(a *attempt, err error) error {
 	if err == nil {
 		e.forgetAttempt(a.id, a.owner)
 	}
 
 	return err
+}
+
+// releaseClaim gives the claim of the owner token back to the tracker, within the time limit of one release call.
+func (e *Engine) releaseClaim(ctx context.Context, project, item, owner string) error {
+	ctx, cancel := ReleaseDeps{Clock: e.deps.Clock}.limit(ctx)
+	defer cancel()
+
+	return e.deps.Lifecycle.Release(ctx, project, item, owner)
 }
 
 // release ends an item while its claim is still held: first the worktree, then the claim of the owner token.
@@ -375,12 +453,7 @@ func (e *Engine) release(ctx dbos.Context, in ItemInput, owner string) error {
 		treeErr = fmt.Errorf("%s of item %s: %w", treeStepName, in.Item, treeErr)
 	}
 
-	releaseClaim := func(c context.Context, project, item string) error {
-		c, cancel := ReleaseDeps{Clock: e.deps.Clock}.limit(c)
-		defer cancel()
-
-		return e.deps.Lifecycle.Release(c, project, item, owner)
-	}
+	releaseClaim := func(c context.Context, project, item string) error { return e.releaseClaim(c, project, item, owner) }
 
 	return errors.Join(treeErr, e.lifecycle(ctx, model.StepRelease, releaseClaim, in.Project, in.Item))
 }
