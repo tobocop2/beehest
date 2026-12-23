@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/cli"
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -39,7 +40,7 @@ func agentPath(t *testing.T, names ...string) string {
 
 	folder := t.TempDir()
 	for _, name := range names {
-		require.NoError(t, os.WriteFile(filepath.Join(folder, name), []byte("#!/bin/sh\n"), 0o700)) //nolint:gosec // the program of the test must run
+		require.NoError(t, exectest.Write(filepath.Join(folder, name), "#!/bin/sh\n"))
 	}
 
 	return folder
