@@ -275,5 +275,8 @@ func TestEngineWatch_TheErrorOfAStoppedEngineNamesTheRunThatTheCallWaitedFor(t *
 
 	watch := engineWatch{dir: t.TempDir(), item: testItem, run: "round-main-r1-p2"}
 
-	require.ErrorIs(t, watch.check(), EngineGoneError{Run: "round-main-r1-p2"})
+	err := watch.check()
+
+	require.ErrorIs(t, err, EngineGoneError{Run: "round-main-r1-p2"})
+	require.EqualError(t, err, "the engine stopped before the run ended")
 }
