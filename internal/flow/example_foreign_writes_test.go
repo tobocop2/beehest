@@ -3,6 +3,7 @@ package flow
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -256,10 +257,35 @@ func openedTitles(run foreignWriteRun) []string {
 }
 
 // writerBuiltins are the builtins that write to the tracker or the forge under the credential of the owner, and write, which changes a system outside the run.
-// command and gate run a program of the workflow and are not listed: docs/design/trust.md states that a forge write is no command step.
+// Each call of one is audited. The other builtins of the engine are sorted into the three lists below, so a new builtin needs a judgement.
 var writerBuiltins = []string{
 	"item_comment", "item_create", "item_status", "pr_comment", "pr_review", "pr_open", "pr_edit", "pr_thread_resolve", "pr_take", "issue_edit",
 	"push", "push_tag", "merge", "hand_off", "round_sync", "round_land", "round_cut", "integration_pull", "ci_sweep", "write",
+}
+
+// fixedWriters are the builtins that write a value of the engine only, so their calls are not audited one by one.
+var fixedWriters = map[string]string{
+	"gate": "it posts the green status of the gate with a fixed description and a digest",
+	"wait": "with holds it sets the status hold of the item",
+}
+
+// programRunners run a program of the workflow. docs/design/trust.md states that a forge write is no command step.
+var programRunners = []string{"agent", "command"}
+
+// nonWriters are the builtins that write nothing to the tracker or the forge. spawn and cancel post no text there: the child run takes and frees the claim of its item.
+var nonWriters = []string{
+	"base_tip", "cancel", "closing_references", "earlier_calls", "earlier_reads", "env", "facts", "first_of", "gather", "host_teardown", "host_up",
+	"issue_assignees", "issue_state", "item_list", "item_read", "item_stop", "keep_issues", "landing_proof", "lease_release", "lease_take", "next_pass", "now",
+	"paths_outside", "patched", "pr_checks", "pr_closing", "pr_feedback", "pr_fetch", "pr_history", "pr_list", "pr_merged", "pr_read", "pr_state", "preflight",
+	"progress", "publish", "recv", "round_pass", "run_read", "sandbox", "send", "sleep", "spawn", "stream", "struct",
+}
+
+func TestExampleForeign_EveryBuiltinOfTheEngineIsSortedAsAWriterOrNot(t *testing.T) {
+	t.Parallel()
+
+	sorted := slices.Concat(writerBuiltins, slices.Collect(maps.Keys(fixedWriters)), programRunners, nonWriters)
+
+	assert.ElementsMatch(t, moduleRegistry(t).Names(), sorted, "a new builtin belongs to writerBuiltins when it writes to the tracker or the forge, and else to one of the other lists, each name in one list")
 }
 
 // libraryFiles are the files of the library.
@@ -338,7 +364,7 @@ func auditedWriteSites() []auditedWrite {
 		{"land.batch_merge(round-land-%d)", "no agent text: a merge posts no comment, a red member gets the failed status of the gate only, and the draft of a foreign item has a fixed title and body"},
 		{"land.item_comment(no-)", "no agent text: the reason of the merge check"},
 		{"land.item_status(hold-)", "no text: a status of the item"},
-		{"report_survival.pr_comment(round-survival-%d)", "no agent text: counts and the merge lines of the forge"},
+		{"report_survival.pr_comment(round-survival-%d)", "no agent text: commit ids, the numbers of the pull requests of the members, counts and the name of the round branch"},
 		{"review_foreign.pr_review(take-review-post)", "no agent text: the fixed sentence with the count of the findings (TestForeignRoute_AForeignPullRequestGetsOneReviewAtItsHead)"},
 		{"take_over.pr_take(take-notice)", "no agent text: the fixed notice of the engine with its hours"},
 		{"take_over.pr_take(take-claim)", "no agent text: the take of the engine"},
@@ -347,7 +373,7 @@ func auditedWriteSites() []auditedWrite {
 		{"record_merge.item_comment(merged-)", "no agent text: the base and the head"},
 		{"record_merge.item_status(closed-)", "no text: a status of the item"},
 		{"sync_check.round_sync()", "no agent text: a fixed title and body with the names of the trunk and the round branch, and a fixed comment on each sync pull request that it replaces"},
-		{"sync_land.round_land(sync-land-%d)", "no text: it merges the sync pull request"},
+		{"sync_land.round_land(sync-land-%d)", "no agent text: it merges the sync pull request and posts the gate and review statuses with fixed text"},
 		{"sync_trunk.push(push-sync-%d)", "a round item has no author and is never foreign: the agent's merge commit of the trunk into the round branch"},
 		{"round_integration.integration_pull()", "no agent text of a foreign item: the numbers and titles of the pull requests merged into the round branch, and the draft of a foreign item has a fixed title"},
 		{"next_round.round_cut(round-cut)", "no text: it makes a branch and moves the base of pull requests"},
