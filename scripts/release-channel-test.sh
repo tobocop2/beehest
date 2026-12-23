@@ -37,12 +37,16 @@ expect docker v0.1.0 "skip=homebrew,aur skip_release=true latest=false "
 expect docker v0.9.0 "skip=homebrew,aur skip_release=true latest=false "
 expect all v0.11.0-rc.1 "skip= skip_release=false latest=false "
 
-# A channel that does not exist must fail, and must print nothing on stdout.
-if out=$(cd "$repo" && sh "$script" scoop 2>/dev/null); then
+# A channel that does not exist must fail, must print nothing on stdout, and must name the channels that exist.
+want_err="release-channel: unknown channel 'scoop'. Use all, github, docker, homebrew or aur."
+if out=$(cd "$repo" && sh "$script" scoop 2>"$repo/err"); then
 	echo "FAIL scoop: the script accepted an unknown channel"
 	status=1
 elif [ -n "$out" ]; then
 	echo "FAIL scoop: the script printed '$out' for an unknown channel"
+	status=1
+elif [ "$(cat "$repo/err")" != "$want_err" ]; then
+	echo "FAIL scoop: the error is '$(cat "$repo/err")', want '$want_err'"
 	status=1
 else
 	echo "ok   scoop refused"
@@ -107,16 +111,17 @@ for entry in 'SKIP: ${{ steps.channel.outputs.skip }}' 'BEEHEST_SKIP_RELEASE: ${
 	fi
 done
 
-# The aurs stanza must read the key from AUR_SSH_KEY and must not push a prerelease.
+# The aurs stanza must read the key from AUR_SSH_KEY, must not push a prerelease and must push to the repository of the beehest-bin package.
 goreleaser_yaml=$here/../.goreleaser.yaml
 # Control: yq reads this file at all. A broken yq prints an empty value for each key below, and that would read as a failure of the stanza.
 if [ "$(yq -r '.project_name' "$goreleaser_yaml")" != beehest ]; then
 	echo "FAIL .goreleaser.yaml: yq cannot read project_name"
 	exit 1
 fi
-for key in private_key skip_upload; do
+for key in private_key skip_upload git_url; do
 	want='{{ .Env.AUR_SSH_KEY }}'
 	[ "$key" = skip_upload ] && want=auto
+	[ "$key" = git_url ] && want=ssh://aur@aur.archlinux.org/beehest-bin.git
 	got=$(yq -r ".aurs[] | select(.name == \"beehest-bin\") | .$key" "$goreleaser_yaml")
 	if [ "$got" != "$want" ]; then
 		echo "FAIL .goreleaser.yaml: the aurs stanza has $key '$got', want '$want'"
