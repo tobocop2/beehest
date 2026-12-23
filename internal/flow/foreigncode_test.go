@@ -148,29 +148,35 @@ func TestForeignCode_ARunPinnedToTheCredentialFreeHostStillFetches(t *testing.T)
 	assert.Equal(t, []string{"box"}, slices.Compact(h.gate.gateHosts()), "and so does the gate")
 }
 
-func TestForeignCode_AProgramOfAPinnedRunNeverRunsAtTheFetchedHeadOnThisMachine(t *testing.T) {
+func TestForeignCode_AProgramGateOfAPinnedRunIsRefusedAtTheFetchedHead(t *testing.T) {
 	t.Parallel()
 
-	for name, call := range map[string]string{
-		"a command":      "command(run = [\"make\"], at = f.head)\n",
-		"a program gate": "gate(run = [\"make\"], at = f.head)\n",
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
+	h, _ := foreignHarness(t, originOf("issue", "CONTRIBUTOR"))
+	h.preflight = foreignPulls{h.preflight}
+	h.forge.fetchHead = "c0ffee"
 
-			h, _ := foreignHarness(t, originOf("issue", "CONTRIBUTOR"))
-			h.preflight = foreignPulls{h.preflight}
-			h.forge.fetchHead = "c0ffee"
+	err := runInSandbox(t, h, "f = pr_fetch(pr = 41)\ngate(run = [\"make\"], at = f.head)\n")
 
-			err := runInSandbox(t, h, "f = pr_fetch(pr = 41)\n"+call)
+	require.ErrorContains(t, err, "at cannot be used together with run and host")
+	require.ErrorContains(t, err, "Use gate with at and no run", "the author set no host, so the text names a call that works here")
+	assert.Len(t, h.forge.fetched, 1, "control: the pinned run fetches the pull request")
+	assert.Empty(t, h.commands.ran(), "the program starts nowhere")
+	assert.Empty(t, h.gate.gateHosts())
+}
 
-			require.ErrorContains(t, err, "at cannot be used together with run and host")
-			require.ErrorContains(t, err, "Use gate with at and no run", "the author set no host, so the text names a call that works here")
-			assert.Len(t, h.forge.fetched, 1, "control: the pinned run fetches the pull request")
-			assert.Empty(t, h.commands.ran(), "the program starts nowhere")
-			assert.Empty(t, h.gate.gateHosts())
-		})
-	}
+func TestForeignCode_ACommandOfAPinnedRunRunsAtTheFetchedHeadOnlyOnTheCredentialFreeHost(t *testing.T) {
+	t.Parallel()
+
+	h, _ := foreignHarness(t, originOf("issue", "CONTRIBUTOR"))
+	h.preflight = foreignPulls{h.preflight}
+	h.forge.fetchHead = "c0ffee"
+
+	require.NoError(t, runInSandbox(t, h, "f = pr_fetch(pr = 41)\ncommand(run = [\"make\"], at = f.head)\n"))
+
+	assert.Equal(t, []string{"box"}, buildHosts(h), "the program never runs on this machine")
+	require.Len(t, h.commands.requests, 1)
+	assert.NotEmpty(t, h.commands.requests[0].Host, "the request goes to a host")
+	assert.Equal(t, "c0ffee", h.commands.requests[0].At)
 }
 
 func TestForeignCode_AReplayKeepsTheFetchThatTheFirstRunJudged(t *testing.T) {

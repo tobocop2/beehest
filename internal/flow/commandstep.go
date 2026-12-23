@@ -116,24 +116,44 @@ func (s *script) commandRequest(c commandRaw) (CommandRequest, []int, error) {
 	return request, stops, err
 }
 
-// setCommit sets the commit of a gate or a command call from its at keyword, with the rule of checkAt: only a head that a pr_fetch of this run returned, because
-// pr_fetch judges who wrote the pull request. After a pr_fetch it refuses a call with no at, which tests the item folder and not the pull request. An empty at says that this is meant.
-// A program on a host gets no folder, so it takes no commit.
+// setCommit sets the commit of a gate or a command call from its at keyword, with the rule of checkCommit. After a pr_fetch it refuses a call with no at,
+// which tests the item folder and not the pull request. An empty at says that this is meant.
+// A command on a host runs in a clone at the commit. A program gate on a host takes no commit, because its verdict is about the item folder.
 func (s *script) setCommit(request *CommandRequest, builtin, at string, given bool) error {
 	switch {
 	case !given && len(s.fetched) > 0:
 		return fmt.Errorf("this run fetched a pull request, and a %s call with no at tests the item folder, not the pull request. Pass at = <the result of pr_fetch>.head to test the pull request, or at = \"\" to use the item folder on purpose", builtin)
 	case at == "":
 		return nil
-	case len(request.Run) > 0 && request.Host != "":
-		return fmt.Errorf("%s keyword at cannot be used together with run and host: a program on a host gets no checkout of the pull request. Use gate with at and no run, which tests the pull request with the gate of the project. If the call sets host, you can remove host instead", builtin)
+	case builtin != builtinCommand && len(request.Run) > 0 && request.Host != "":
+		return fmt.Errorf("%s keyword at cannot be used together with run and host: the program of a gate on a host gets no checkout of the pull request. Use gate with at and no run, which tests the pull request with the gate of the project. If the call sets host, you can remove host instead", builtin)
 	case s.e.deps.GateAt == nil:
 		return fmt.Errorf("%s keyword at: this build of beehest has no gate for the head of a fetched pull request. Use a build that has one", builtin)
 	}
 
 	request.At = at
 
-	return s.checkFetched(builtin, at)
+	return s.checkCommit(builtin, at)
+}
+
+// checkCommit refuses a commit that this run did not judge. A gate takes only the head of a pr_fetch (see checkFetched), and a command also takes the head
+// of a gate that this run recorded, so it can test the code that the gate tested.
+func (s *script) checkCommit(builtin, at string) error {
+	if builtin != builtinCommand {
+		return s.checkFetched(builtin, at)
+	}
+
+	for _, gate := range s.gates {
+		if gate.Head == at {
+			return nil
+		}
+	}
+
+	if slices.Contains(s.fetched, at) {
+		return nil
+	}
+
+	return fmt.Errorf("%s keyword at names the commit %s, which no gate and no pr_fetch of this run returned. Pass the head of one of them, such as at = tested.head for tested = gate()", builtin, at)
 }
 
 // confine sets the environment and the sandbox of the request from the arguments of the call.
@@ -273,10 +293,10 @@ func (s *script) slotCommand(plan commandPlan) (starlark.Value, error) { //nolin
 
 	return s.durable("command", plan.label, func(_ context.Context, name string) (stepResult, error) {
 		if err != nil {
-			return stepResult{Outputs: s.e.failedOutputs(err, 1), Class: plan.request.SlotClass}, nil
+			return stepResult{Outputs: s.e.failedOutputs(err, 1), Class: plan.request.SlotClass, At: plan.request.At}, nil
 		}
 
-		recorded := commandRecord(name, out, plan.stops, 1)
+		recorded := commandRecord(name, out, plan, 1)
 		recorded.Class = plan.request.SlotClass
 
 		return recorded, nil
@@ -290,7 +310,7 @@ func (s *script) runCommand(ctx context.Context, call string, plan commandPlan, 
 
 	switch {
 	case err != nil && plan.tries.returned(ctx, n, err, s.e.retryable):
-		return stepResult{Outputs: s.e.failedOutputs(err, n)}, nil
+		return stepResult{Outputs: s.e.failedOutputs(err, n), At: plan.request.At}, nil
 	case err != nil && plan.tries.again(ctx, n, err, s.e.retryable):
 		return s.again(call, err), nil
 	case err != nil:
@@ -299,7 +319,7 @@ func (s *script) runCommand(ctx context.Context, call string, plan commandPlan, 
 		return s.again(call, &retriedRC{rc: out.RC}), nil
 	}
 
-	return commandRecord(call, out, plan.stops, n), nil
+	return commandRecord(call, out, plan, n), nil
 }
 
 // again is the record of a try that asks for another try. The log names the reason.
@@ -309,10 +329,10 @@ func (s *script) again(call string, reason error) stepResult {
 	return stepResult{Again: true}
 }
 
-// commandRecord is the record of a command step: the output, and the stop when the exit code is one of stops.
-func commandRecord(name string, out CommandOutput, stops []int, attempts int) stepResult {
-	recorded := stepResult{Outputs: commandOutputs(out, attempts)}
-	if slices.Contains(stops, out.RC) {
+// commandRecord is the record of a command step: the output, the commit that the plan names, and the stop when the exit code is one of the stops of the plan.
+func commandRecord(name string, out CommandOutput, plan commandPlan, attempts int) stepResult {
+	recorded := stepResult{Outputs: commandOutputs(out, attempts), At: plan.request.At}
+	if slices.Contains(plan.stops, out.RC) {
 		recorded.Stopped = &Stopped{Step: name, RC: out.RC, Output: out.Stdout}
 	}
 

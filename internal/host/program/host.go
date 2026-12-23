@@ -22,7 +22,7 @@ func (p Programs) onHost(ctx context.Context, request Request) (Output, error) {
 		return Output{}, err
 	}
 
-	id, err := submitOn(ctx, h, request)
+	id, err := p.submitOn(ctx, h, request)
 	if err != nil {
 		return Output{}, err
 	}
@@ -46,7 +46,7 @@ func (p Programs) Submit(ctx context.Context, request Request) (model.JobID, err
 		return "", err
 	}
 
-	return submitOn(ctx, h, request)
+	return p.submitOn(ctx, h, request)
 }
 
 // Await waits for the job that Submit started and returns its end as the output of the command.
@@ -59,8 +59,22 @@ func (p Programs) Await(ctx context.Context, request Request, id model.JobID) (O
 	return awaitOn(ctx, h, request, id)
 }
 
-func submitOn(ctx context.Context, h host.Host, request Request) (model.JobID, error) {
-	id, err := h.Submit(ctx, model.JobSpec{Name: "beehest-" + request.Item, Command: shellLine(request.Run), Key: host.JobKey(ctx), Slot: model.Slot{Class: request.SlotClass, Count: request.SlotCount}})
+// submitOn starts the command as a job on h. A request with At runs in a clone at that commit, which the job makes itself. Any other request gets no code and pays for no clone.
+func (p Programs) submitOn(ctx context.Context, h host.Host, request Request) (model.JobID, error) {
+	spec := model.JobSpec{Name: "beehest-" + request.Item, Command: shellLine(request.Run), Key: host.JobKey(ctx), Slot: model.Slot{Class: request.SlotClass, Count: request.SlotCount}}
+
+	if request.At != "" {
+		if p.Clone == nil {
+			return "", fmt.Errorf("%w: item %s, commit %s", errNoCheckout, request.Item, request.At)
+		}
+
+		var err error
+		if spec.Folder, spec.Command, err = p.Clone(ctx, h, request.Project, request.BuildHost, request.At, spec.Command); err != nil {
+			return "", fmt.Errorf("give the command of item %s the code of commit %s: %w", request.Item, request.At, err)
+		}
+	}
+
+	id, err := h.Submit(ctx, spec)
 	if err != nil {
 		return "", fmt.Errorf("submit the command of item %s to the host: %w", request.Item, err)
 	}
@@ -73,10 +87,30 @@ func submitOn(ctx context.Context, h host.Host, request Request) (model.JobID, e
 func awaitOn(ctx context.Context, h host.Host, request Request, id model.JobID) (Output, error) {
 	state, err := host.WaitJob(host.WithPlace(ctx, request.Place), h, id)
 	if err != nil {
-		return Output{}, fmt.Errorf("wait for the command of item %s on the host: %w", request.Item, err)
+		return Output{}, fmt.Errorf("%swait for the command of item %s on the host: %w", endedBefore(ctx, h, id, state), request.Item, err)
 	}
 
 	return withLog(ctx, h, id, state)
+}
+
+// shownLogLines is the most lines of the log of a job that an error shows.
+const shownLogLines = 20
+
+// endedBefore says how a job ended whose end the host then refused, such as for work that is not banked: its state and the last lines of its log.
+// It comes before the refusal, which would else hide the error of the job itself. It is empty for a job that has no final state.
+func endedBefore(ctx context.Context, h host.Host, id model.JobID, state model.JobState) string {
+	if !state.Terminal() {
+		return ""
+	}
+
+	log, err := h.Log(ctx, id)
+	if err != nil {
+		return fmt.Sprintf("the command ended as %s, and its log could not be read: %v\n", state, err)
+	}
+
+	lines := strings.Split(strings.TrimSpace(log), "\n")
+
+	return fmt.Sprintf("the command ended as %s. The end of its log:\n%s\n", state, strings.Join(lines[max(0, len(lines)-shownLogLines):], "\n"))
 }
 
 // withLog maps the end state of a host job as hostOutput does. A job that succeeded or failed also gives the end of its log as stdout, so a workflow reads what the program printed.

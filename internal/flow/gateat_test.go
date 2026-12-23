@@ -3,8 +3,11 @@ package flow
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -99,6 +102,51 @@ func TestGateAt_ACommandRunsAtTheFetchedHead(t *testing.T) {
 	assert.Equal(t, "c0ffee", h.commands.requests[0].At)
 }
 
+func TestGateAt_ACommandOnAHostRunsAtTheHeadOfAGateAndItsRecordNamesTheCommit(t *testing.T) {
+	t.Parallel()
+
+	h := pullHarness(t)
+	h.slots = func(string, string, string) (SlotGrant, error) { return SlotGrant{Host: "box", Count: 1}, nil }
+	jobs := &fakeHostJobs{}
+	h.commands.jobs = jobs
+	engine := h.engine(t)
+
+	_, err := engine.RunFile(testItem, testProject, writeFlow(t, bodyFlow("g = gate()\ncommand(name = \"mutate\", run = [\"sh\", \"m.sh\"], host = \"build\", at = g.head)\ncommand(name = \"plain\", run = [\"x\"], host = \"build\")\n")), modeOff())
+
+	require.NoError(t, err)
+	require.Len(t, jobs.requests, 2)
+	assert.Equal(t, []string{gatedHead, ""}, []string{jobs.requests[0].At, jobs.requests[1].At})
+	assert.Equal(t, map[string]string{"mutate": gatedHead, "plain": ""}, commandCommits(t, engine))
+}
+
+// commandCommits returns the commit in the record of each command step of the run, by the name of the call.
+func commandCommits(t *testing.T, engine *Engine) map[string]string {
+	t.Helper()
+
+	steps, err := dbos.GetWorkflowSteps(engine.ctx, testRun)
+	require.NoError(t, err)
+
+	commits := map[string]string{}
+
+	for _, step := range steps {
+		call, found := strings.CutPrefix(step.StepName, "command:")
+		text, ok := step.Output.(string)
+
+		if !found || !ok {
+			continue
+		}
+
+		var recorded stepResult
+
+		require.NoError(t, json.Unmarshal([]byte(text), &recorded))
+
+		name, _, _ := strings.Cut(call, "#")
+		commits[name] = recorded.At
+	}
+
+	return commits
+}
+
 func TestGateAt_AGreenResultOfTheItemFolderDoesNotStandForTheFetchedHead(t *testing.T) {
 	t.Parallel()
 
@@ -127,9 +175,10 @@ var atRefusals = map[string]struct{ body, refusal string }{
 	"a command on a host with no at":   {"pr_fetch(pr = 41)\ncommand(run = [\"make\"], host = \"build\")\n", "a command call " + silentTest},
 	"a gate at a commit of no fetch":   {"pr_fetch(pr = 41)\ngate(at = \"beef\")\n", "gate keyword at names the commit beef, which no pr_fetch of this run returned"},
 	"a gate in a run with no fetch":    {"gate(at = \"c0ffee\")\n", "gate keyword at names the commit c0ffee, which no pr_fetch of this run returned"},
-	"a command in a run with no fetch": {"command(run = [\"make\"], at = \"c0ffee\")\n", "command keyword at names the commit c0ffee, which no pr_fetch of this run returned"},
+	"a command in a run with no fetch": {"command(run = [\"make\"], at = \"c0ffee\")\n", "command keyword at names the commit c0ffee, which no gate and no pr_fetch of this run returned"},
 	"a program gate on a host":         {"f = pr_fetch(pr = 41)\ngate(run = [\"make\"], host = \"build\", at = f.head)\n", "gate keyword at cannot be used together with run and host"},
-	"a command on a host":              {"f = pr_fetch(pr = 41)\ncommand(run = [\"make\"], host = \"build\", at = f.head)\n", "command keyword at cannot be used together with run and host"},
+	"a command at another commit":      {"g = gate()\ncommand(run = [\"make\"], at = \"beef\")\n", "command keyword at names the commit beef, which no gate and no pr_fetch of this run returned"},
+	"a gate at the head of a gate":     {"g = gate()\ngate(name = \"again\", at = g.head)\n", "which no pr_fetch of this run returned"},
 	"a head of another commit":         {"f = pr_fetch(pr = 41)\ngate(head = \"beef\", at = f.head)\n", "gate keyword head names the commit beef and at names"},
 }
 
@@ -146,7 +195,7 @@ func TestGateAt_ACallThatDoesNotSayWhatItTestsOrNamesAnotherCommitIsRefused(t *t
 
 			require.ErrorContains(t, err, test.refusal)
 			assert.Empty(t, h.commands.ran(), "no program starts")
-			assert.Empty(t, h.gate.gateHosts(), "no gate starts")
+			assert.Equal(t, strings.Count(test.body, "g = gate()"), h.gate.calls, "only the gate before the refused call starts")
 		})
 	}
 }
