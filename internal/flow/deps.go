@@ -355,6 +355,8 @@ type CommandRequest struct {
 	Env []string
 	// TreeStart is the commit that the recorded step made the worktree of a round item at. A worktree that someone removed is made again there. It is empty for any other item.
 	TreeStart string
+	// TreeBase is the branch that a new worktree of the item starts at. It is empty for the base branch of the project.
+	TreeBase string
 	// Sandbox is the sandbox keyword of a command call. A program on this machine with a Sandbox runs under the enforcer of its project, with the network list of the Sandbox. It is nil for a call with no sandbox.
 	Sandbox *model.Sandbox
 	// EmptyFolder is true for a request that runs in a new empty folder, whatever worktree the item has. The folder is removed when the program ends.
