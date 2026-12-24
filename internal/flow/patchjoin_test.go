@@ -77,12 +77,12 @@ func TestJoin_ASecondMoverThatReadAnOldPlanFindsTheRunOnThisBuildAndMovesNothing
 	first, second := h.client(t, otherBuild), h.client(t, otherBuild)
 	plan := attemptPlan{Join: testRun, Move: true}
 
-	require.NoError(t, first.moveIfOtherBuild(t.Context(), plan, testItem))
+	require.NoError(t, first.moveNamed(t.Context(), plan, testItem, ""))
 	assert.Equal(t, first.version, notCanceled(t, first).Status.ApplicationVersion)
 
 	h.beats.setRenewed(time.Now()) // the lease is live now, as the claim of the first mover is
 
-	require.NoError(t, second.moveIfOtherBuild(t.Context(), plan, testItem), "the run is on this build, so the second mover has nothing to move and must not say that another build still runs it")
+	require.NoError(t, second.moveNamed(t.Context(), plan, testItem, ""), "the run is on this build, so the second mover has nothing to move and must not say that another build still runs it")
 	assert.Equal(t, first.version, notCanceled(t, second).Status.ApplicationVersion)
 }
 
@@ -97,7 +97,7 @@ func TestJoin_TwoMoversAtOnceMoveTheRunOnceAndBothFindItOnThisBuild(t *testing.T
 	var wg sync.WaitGroup
 
 	for i, c := range clients {
-		wg.Go(func() { errs[i] = c.moveIfOtherBuild(t.Context(), plan, testItem) })
+		wg.Go(func() { errs[i] = c.moveNamed(t.Context(), plan, testItem, "") })
 	}
 
 	wg.Wait()
@@ -117,7 +117,7 @@ func TestJoin_AMoveWhoseCancelFailsReturnsTheFailure(t *testing.T) {
 	client := h.client(t, otherBuild)
 	h.life.failing["release"] = true
 
-	err := client.moveIfOtherBuild(t.Context(), attemptPlan{Join: testRun, Move: true}, testItem)
+	err := client.moveNamed(t.Context(), attemptPlan{Join: testRun, Move: true}, testItem, "")
 
 	require.Error(t, err)
 	require.NotContains(t, err.Error(), "beehest resume", "the cancel failed before any reopen, so the error does not offer a retry of the reopen")
@@ -130,7 +130,7 @@ func TestJoin_AMoveWhoseClaimFailsSaysThatTheRunIsCanceledAndHowToRetry(t *testi
 	client := h.client(t, otherBuild)
 	h.life.failing["claim"] = true
 
-	err := client.moveIfOtherBuild(t.Context(), attemptPlan{Join: testRun, Move: true}, testItem)
+	err := client.moveNamed(t.Context(), attemptPlan{Join: testRun, Move: true}, testItem, "")
 
 	require.ErrorContains(t, err, "is now canceled")
 	require.ErrorContains(t, err, "beehest resume "+testItem+" --on-this-build again")
@@ -145,7 +145,7 @@ func TestJoin_ARunThatEndedBeforeTheMoveIsNotReopened(t *testing.T) {
 
 	require.NoError(t, h.client(t, testVersion).Cancel(testItem))
 
-	err := client.moveIfOtherBuild(t.Context(), plan, testItem)
+	err := client.moveNamed(t.Context(), plan, testItem, "")
 
 	require.ErrorIs(t, err, ErrWrongState)
 	require.ErrorContains(t, err, "ended before it could move")

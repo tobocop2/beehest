@@ -34,10 +34,10 @@ func (c *Client) underReplace(in ItemInput, start func() error) error {
 // so it moves under the lock it holds.
 func (c *Client) moveInStart(ctx context.Context, plan attemptPlan, in ItemInput) error {
 	if in.OnOpen != workflow.OnOpenReplace || !plan.Move {
-		return c.moveIfOtherBuild(ctx, plan, in.Item)
+		return c.moveNamed(ctx, plan, in.Item, in.Continues)
 	}
 
-	return c.moveHeld(ctx, in.Item)
+	return c.moveHeld(ctx, in.Item, in.Continues)
 }
 
 // planReplacing plans one spawned item after the replace that the spawn call asks for.
