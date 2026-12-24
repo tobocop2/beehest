@@ -12,7 +12,7 @@ on:
       channel:
         description: "Channel to republish alone. The release must exist already."
         type: choice
-        options: [all, github, docker, homebrew, aur]
+        options: [all, github, docker, homebrew, aur, snap]
         default: all
 
 permissions:
@@ -76,3 +76,61 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HOMEBREW_TAP_SSH_KEY: ${{ secrets.HOMEBREW_TAP_SSH_KEY }}
           AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
+
+  # The snap is one more file of the release, built from the linux binary that the release holds.
+  snap:
+    needs: release
+    if: inputs.channel == '' || inputs.channel == 'all' || inputs.channel == 'snap'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      # The scripts come from the ref of the run, not from the tag: a tag before them does not hold them.
+      - uses: actions/checkout@v7
+
+      - name: Stage the release binary
+        run: sh scripts/snap-stage.sh "$TAG"
+
+      - name: Build the snap
+        id: build
+        uses: snapcore/action-build@v1
+        with:
+          path: packaging/snap
+
+      - name: Install the snap and attach it to the release
+        env:
+          SNAP: ${{ steps.build.outputs.snap }}
+        run: sh scripts/snap-publish.sh "$TAG" "$SNAP"
+
+  # Each channel that the job above reached installs the release and prints its version.
+  channels:
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux_amd64
+          - os: macos-latest
+            platform: darwin_arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      # The script comes from the ref of the run, as in the snap job.
+      - uses: actions/checkout@v7
+
+      - uses: DeterminateSystems/nix-installer-action@v23
+        if: runner.os == 'Linux'
+
+      - name: Install from each channel
+        env:
+          CHANNEL: ${{ inputs.channel }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+          PLATFORM: ${{ matrix.platform }}
+        run: sh scripts/check-channels.sh "$TAG" "${CHANNEL:-all}" "$PLATFORM"

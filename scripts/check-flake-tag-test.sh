@@ -25,7 +25,12 @@ flake() {
 }
 
 docs() {
-	printf 'docker run --rm ghcr.io/tobocop2/beehest:%s --version\n' "$1" > "$repo/docs/getting-started.md"
+	printf 'docker run --rm ghcr.io/tobocop2/beehest:%s --version\nnix profile install github:tobocop2/beehest/v%s\n' "$1" "$1" > "$repo/docs/getting-started.md"
+}
+
+# docs_with <line>...: a docs file that holds these lines.
+docs_with() {
+	printf '%s\n' "$@" > "$repo/docs/getting-started.md"
 }
 
 # expect_docs <name> <ok|refuse> [script arguments]: run the script in the repo with the arguments, flake.nix first when none.
@@ -124,17 +129,28 @@ expect_docs "docs: a stale image tag in a pull request" refuse --pull-request fl
 printf 'Install\n\nNo image here.\n' > "$repo/docs/getting-started.md"
 expect_docs "docs: no image line on a tag push" refuse flake.nix
 expect_docs "docs: no image line in a pull request" refuse --pull-request flake.nix
-printf 'docker run ghcr.io/tobocop2/beehest:0.1.0 a\ndocker run ghcr.io/tobocop2/beehest:0.1.0-alpha.10 b\n' > "$repo/docs/getting-started.md"
+image=ghcr.io/tobocop2/beehest
+pin=github:tobocop2/beehest
+docs_with "docker run $image:0.1.0 a" "docker run $image:0.1.0-alpha.10 b" "nix profile install $pin/v0.1.0"
 expect_docs "docs: two image lines that differ" refuse flake.nix
-printf 'docker run ghcr.io/tobocop2/beehest:0.1.0 a\ndocker run ghcr.io/tobocop2/beehest:0.1.0 b\n' > "$repo/docs/getting-started.md"
+docs_with "docker run $image:0.1.0 a" "docker run $image:0.1.0 b" "nix profile install $pin/v0.1.0"
 expect_docs "docs: two image lines that agree" ok flake.nix
+docs_with "docker run $image:0.1.0 a" "nix profile install $pin/v0.1.0-alpha.10"
+expect_docs "docs: a stale Nix tag on a tag push" refuse flake.nix
+expect_docs "docs: a stale Nix tag in a pull request" refuse --pull-request flake.nix
+docs_with "docker run $image:0.1.0 a" "nix profile install $pin"
+expect_docs "docs: a Nix line with no tag" refuse flake.nix
+docs_with "docker run $image:0.1.0 a"
+expect_docs "docs: no Nix line" refuse flake.nix
+docs_with "docker run $image:0.1.0 a" "nix profile install $pin/v0.1.0" "nix run $pin/v0.1.0-alpha.10"
+expect_docs "docs: two Nix lines that differ" refuse flake.nix
 docs 0.1.0
 expect_docs "docs: the image tag of the flake" ok flake.nix
 expect_docs "docs: the image tag of the flake in a pull request" ok --pull-request flake.nix
 expect_docs "docs: a missing docs file" refuse flake.nix nowhere.md
 expect_docs "docs: a docs path argument that holds the tag" ok flake.nix docs/getting-started.md
 # A stale file at the default path must not matter when the argument names another file.
-printf 'docker run ghcr.io/tobocop2/beehest:0.1.0 a\n' > "$repo/other.md"
+printf 'docker run ghcr.io/tobocop2/beehest:0.1.0 a\nnix profile install github:tobocop2/beehest/v0.1.0\n' > "$repo/other.md"
 docs 0.1.0-alpha.10
 expect_docs "docs: a docs path argument replaces the default path" ok flake.nix other.md
 expect_docs "docs: the default path is read when no docs path is given" refuse flake.nix

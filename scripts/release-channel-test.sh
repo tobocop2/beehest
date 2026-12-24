@@ -32,13 +32,14 @@ expect github v0.10.0 "skip=docker,homebrew,aur skip_release=false latest=true "
 expect docker v0.10.0 "skip=homebrew,aur skip_release=true latest=true "
 expect homebrew v0.10.0 "skip=docker,aur skip_release=true latest=true "
 expect aur v0.10.0 "skip=docker,homebrew skip_release=true latest=true "
+expect snap v0.10.0 "skip=docker,homebrew,aur skip_release=true latest=true "
 # An older stable tag and a prerelease tag never take latest. v0.9.0 is older than v0.10.0 by version only.
 expect docker v0.1.0 "skip=homebrew,aur skip_release=true latest=false "
 expect docker v0.9.0 "skip=homebrew,aur skip_release=true latest=false "
 expect all v0.11.0-rc.1 "skip= skip_release=false latest=false "
 
 # A channel that does not exist must fail, must print nothing on stdout, and must name the channels that exist.
-want_err="release-channel: unknown channel 'scoop'. Use all, github, docker, homebrew or aur."
+want_err="release-channel: unknown channel 'scoop'. Use all, github, docker, homebrew, aur or snap."
 if out=$(cd "$repo" && sh "$script" scoop 2>"$repo/err"); then
 	echo "FAIL scoop: the script accepted an unknown channel"
 	status=1
@@ -98,7 +99,7 @@ if [ "$publish_key" != '${{ secrets.AUR_SSH_KEY }}' ]; then
 else
 	echo "ok   the publish step reads AUR_SSH_KEY"
 fi
-for entry in 'options: [all, github, docker, homebrew, aur]'; do
+for entry in 'options: [all, github, docker, homebrew, aur, snap]'; do
 	if ! printf '%s\n' "$body" | grep -Fq "$entry"; then
 		echo "FAIL release.yaml: missing entry $entry"
 		status=1

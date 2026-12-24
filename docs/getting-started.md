@@ -10,10 +10,14 @@ Pick one way.
 brew install --cask tobocop2/tap/beehest   # macOS
 curl -fsSL https://tobocop2.github.io/beehest/install.sh | sh   # macOS and Linux, no package manager
 docker run --rm ghcr.io/tobocop2/beehest:0.1.0-alpha.12 --version   # any platform with Docker
-nix profile install github:tobocop2/beehest   # Linux and macOS with Nix
+nix --extra-experimental-features 'nix-command flakes' profile install github:tobocop2/beehest/v0.1.0-alpha.12   # Linux and macOS with Nix
 ```
 
 On Arch Linux, use the install script. The AUR package `beehest-bin` comes with the first stable release. The Homebrew cask is for macOS only.
+
+The image holds `git`, `make` and `ssh`. It holds no agent program: to run agent steps in a container, build your own image on top of this one and add the agent CLI.
+
+On Linux amd64 with snap, each release after 0.1.0-alpha.12 also holds `beehest_linux_amd64.snap`. Download it from the release page and run `sudo snap install ./beehest_linux_amd64.snap --dangerous --classic`. snapd calls a file install `--dangerous` because the store did not sign it, and it does not update by itself.
 
 The image tag `latest` exists only from the first stable release. Run `beehest version` to see the version of your build.
 
