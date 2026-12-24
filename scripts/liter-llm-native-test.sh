@@ -1,5 +1,7 @@
 #!/bin/sh
 # Check scripts/liter-llm-native.sh and scripts/lockrun.go with a stub go, curl and setup tool. The checks need no network. The helper is built with the real go.
+#   archive   the build downloads the archive once, checks its bytes against the pin, and the setup tool downloads nothing; a replaced archive, an archive without the
+#             library and an archive that does not unpack stop the build before the setup tool runs
 #   publish   the first run builds once and links the published build; a second tree builds nothing and its link file is the same file content
 #   race      two trees on an empty store both succeed and build once
 #   leftover  a build folder that a dead builder left, with or without a pid file, does not block the next run and does not reach the published build
@@ -43,13 +45,29 @@ TMPDIR=$t/tmp
 export TMPDIR
 FAKE_LOG=$t/calls.log
 FAKE_MODCACHE=$t/modcache
-FAKE_PINS=$here/liter-llm-native.sha256
+FAKE_PINS=$t/pins.sha256
+FAKE_ARCHIVE=$t/archive.tar.gz
+FAKE_BAD_ARCHIVE=$t/bad-archive.tar.gz
+FAKE_NOLIB_ARCHIVE=$t/nolib-archive.tar.gz
 FAKE_SETUP=$t/fake-setup
 FAKE_LOCKRUN=$t/lockrun
 FAKE_LN_LOG=$t/ln.log
-export FAKE_LOG FAKE_MODCACHE FAKE_PINS FAKE_SETUP FAKE_LOCKRUN FAKE_LN_LOG
+export FAKE_ARCHIVE FAKE_LOG FAKE_MODCACHE FAKE_PINS FAKE_SETUP FAKE_LOCKRUN FAKE_LN_LOG
 : > "$FAKE_LOG"
 : > "$FAKE_LN_LOG"
+
+# The archives: the good one holds the library in a folder, as the release does, and a note; the bad one has other bytes; the third holds no library.
+mkdir -p "$t/pack/lib" "$t/pack2"
+printf 'archive\n' > "$t/pack/lib/libliter_llm_ffi.a"
+printf 'note\n' > "$t/pack/NOTES"
+printf 'other\n' > "$t/pack2/NOTES"
+tar -czf "$FAKE_ARCHIVE" -C "$t/pack" lib NOTES
+tar -czf "$FAKE_NOLIB_ARCHIVE" -C "$t/pack2" NOTES
+(cat "$FAKE_ARCHIVE"; printf 'swapped\n') > "$FAKE_BAD_ARCHIVE"
+if command -v sha256sum > /dev/null 2>&1; then archive_sum=$(sha256sum "$FAKE_ARCHIVE" | awk '{ print $1 }'); else archive_sum=$(shasum -a 256 "$FAKE_ARCHIVE" | awk '{ print $1 }'); fi
+nolib_sum=$(if command -v sha256sum > /dev/null 2>&1; then sha256sum "$FAKE_NOLIB_ARCHIVE"; else shasum -a 256 "$FAKE_NOLIB_ARCHIVE"; fi | awk '{ print $1 }')
+# The pin file of the test pins the good archive for every asset of the real file.
+awk -v s="$archive_sum" '/^#/ || NF != 2 { print; next } { print s "  " $2 }' "$here/liter-llm-native.sha256" > "$FAKE_PINS"
 
 # The stub go copies this binary when the script builds the helper.
 go build -o "$FAKE_LOCKRUN" "$here/lockrun.go"
@@ -70,14 +88,28 @@ cat > "$t/bin/curl" <<'EOF'
 #!/bin/sh
 echo curl >> "$FAKE_LOG"
 [ -z "${FAKE_CURL_FAIL:-}" ] || exit 22
+out=
+prev=
+for a in "$@"; do
+	[ "$prev" = -o ] && out=$a
+	prev=$a
+	url=$a
+done
+case $url in
+*.sha256) ;;
+*)
+	echo archive >> "$FAKE_LOG"
+	cp "${FAKE_CURL_ARCHIVE:-$FAKE_ARCHIVE}" "$out"
+	exit 0
+	;;
+esac
 [ -z "${FAKE_CURL_SUM:-}" ] || { echo "$FAKE_CURL_SUM"; exit 0; }
-for a in "$@"; do url=$a; done
 awk -v a="$(basename "$url" .sha256)" '$2 == a { print $1 }' "$FAKE_PINS"
 EOF
 cat > "$FAKE_SETUP" <<'EOF'
 #!/bin/sh
-# The stub of the setup tool: it writes an archive and a link file that names the archive, both under its home folder. It takes a second, so two builds that
-# run at once overlap.
+# The stub of the setup tool: it finds the archive library under its home folder, as the real tool finds it in its cache folder, and writes a link file that names it.
+# The real tool downloads when the library is missing; the stub logs that and fails. It takes a second, so two builds that run at once overlap.
 echo run >> "$FAKE_LOG"
 [ -z "${FAKE_SETUP_FAIL:-}" ] || exit 3
 while [ $# -gt 0 ]; do
@@ -87,10 +119,10 @@ done
 # The real setup tool parses the package in the folder, so a folder with no stub.go that names the package fails here too.
 grep -q '^package literllm$' "$dir/stub.go" || exit 4
 sleep 1
-mkdir -p "$HOME/lib/static"
-printf 'archive\n' > "$HOME/lib/static/libliter_llm_ffi.a"
+lib=$(find "$HOME" -name libliter_llm_ffi.a | head -n 1)
+[ -n "$lib" ] || { echo download >> "$FAKE_LOG"; exit 5; }
 [ -z "${FAKE_SETUP_NOLINK:-}" ] || exit 0
-printf 'package literllm\n// %s\n' "$HOME/lib/static/libliter_llm_ffi.a" > "$dir/liter-llm_cgo_link.go"
+printf 'package literllm\n// %s\n' "$lib" > "$dir/liter-llm_cgo_link.go"
 EOF
 # The holder starts a child that keeps the lock, then ends: the lock outlives the process that took it.
 cat > "$t/holder.sh" <<'EOF'
@@ -115,7 +147,8 @@ chmod +x "$t/bin/go" "$t/bin/curl" "$t/bin/ln" "$FAKE_SETUP" "$t/holder.sh"
 
 mktree() {
 	mkdir -p "$t/$1/scripts" "$t/$1/pkg"
-	cp "$here/liter-llm-native.sh" "$here/lockrun.go" "$here/liter-llm-native.sha256" "$t/$1/scripts/"
+	cp "$here/liter-llm-native.sh" "$here/lockrun.go" "$t/$1/scripts/"
+	cp "$FAKE_PINS" "$t/$1/scripts/liter-llm-native.sha256"
 }
 
 # run <tree> <store>: run the script in the tree, with the stubs first on PATH.
@@ -204,8 +237,47 @@ check "a run builds after a build folder with no pid file" run tree6 "$t/store4"
 check "that run built once" calls run 1
 check "that run published a build" test -e "$t/store4/$name/shim/liter-llm_cgo_link.go"
 
+# archive: the build downloads the archive itself, once, and the setup tool downloads nothing.
+mktree tree16
+mktree tree17
+mktree tree18
+mktree tree19
+: > "$FAKE_LOG"
+check "a build from the pinned archive succeeds" run tree16 "$t/store11"
+check "the setup tool ran once and downloaded nothing" calls run 1
+check "the setup tool downloaded nothing" calls download 0
+check "the build downloaded the archive once" calls archive 1
+check "the unpacked library is in the published build" test -n "$(find "$t/store11" -name libliter_llm_ffi.a)"
+check "the entries of the archive are flattened" test -z "$(find "$t/store11" -path '*/lib/libliter_llm_ffi.a')"
+check "the archive is not left in the published build" test -z "$(find "$t/store11" -name '*.tar.gz')"
+FAKE_CURL_ARCHIVE=$FAKE_BAD_ARCHIVE
+export FAKE_CURL_ARCHIVE
+: > "$FAKE_LOG"
+check "a run fails when the archive is not the pinned one" test "$(run tree17 "$t/store12" || echo failed)" = failed
+check "a replaced archive is named" grep -q "the archive .* sums to" "$t/tree17.out"
+check "a replaced archive does not start the setup tool" calls run 0
+check "a replaced archive publishes nothing" test -z "$(find "$t/store12" -maxdepth 1 -type l)"
+FAKE_CURL_ARCHIVE=$FAKE_NOLIB_ARCHIVE
+awk -v s="$nolib_sum" '/^#/ || NF != 2 { print; next } { print s "  " $2 }' "$here/liter-llm-native.sha256" > "$t/tree18/scripts/liter-llm-native.sha256"
+cp "$t/tree18/scripts/liter-llm-native.sha256" "$FAKE_PINS"
+: > "$FAKE_LOG"
+check "a run fails when the archive holds no library" test "$(run tree18 "$t/store13" || echo failed)" = failed
+check "a missing library is named" grep -q "holds no libliter_llm_ffi.a" "$t/tree18.out"
+check "a missing library does not start the setup tool" calls run 0
+FAKE_CURL_ARCHIVE=$t/not-an-archive
+printf 'plain\n' > "$FAKE_CURL_ARCHIVE"
+if command -v sha256sum > /dev/null 2>&1; then plain_sum=$(sha256sum "$FAKE_CURL_ARCHIVE" | awk '{ print $1 }'); else plain_sum=$(shasum -a 256 "$FAKE_CURL_ARCHIVE" | awk '{ print $1 }'); fi
+awk -v s="$plain_sum" '/^#/ || NF != 2 { print; next } { print s "  " $2 }' "$here/liter-llm-native.sha256" > "$t/tree19/scripts/liter-llm-native.sha256"
+cp "$t/tree19/scripts/liter-llm-native.sha256" "$FAKE_PINS"
+: > "$FAKE_LOG"
+check "a run fails when the archive does not unpack" test "$(run tree19 "$t/store14" || echo failed)" = failed
+check "an archive that does not unpack is named" grep -q "does not unpack" "$t/tree19.out"
+check "an archive that does not unpack does not start the setup tool" calls run 0
+unset FAKE_CURL_ARCHIVE
+awk -v s="$archive_sum" '/^#/ || NF != 2 { print; next } { print s "  " $2 }' "$here/liter-llm-native.sha256" > "$FAKE_PINS"
+
 # publish under the lock: each build so far was published while another process held the lock, and the log is not empty.
-check "every build was published while the lock was held" test "$(tr '\n' ' ' < "$FAKE_LN_LOG")" = "held held held held "
+check "every build was published while the lock was held" test "$(tr '\n' ' ' < "$FAKE_LN_LOG")" = "held held held held held "
 
 # refusals before a build: a release sum that differs from the pin, a pin file with no sum for the asset, and a setup tool that writes no link file.
 mktree tree9
