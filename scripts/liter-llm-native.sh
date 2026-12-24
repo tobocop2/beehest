@@ -11,6 +11,9 @@
 # it with one symlink, <version>-<platform>. A reader finds the symlink or finds nothing, and the folder behind the symlink is complete and never written again.
 # Each tree copies the link file of the published build into its package. The link file names the folder of the build, so the link reads the published archive.
 #
+# The platform is the operating system of uname -s and the processor of go env GOARCH, because the setup tool and the link take the processor of Go.
+# uname -m can name another one, as with an amd64 Go on an arm64 Mac.
+#
 # The store must lie outside the working directory, the temp folder and the module cache: the Go tool scans every archive in #cgo LDFLAGS that lies in
 # one of them, and it refuses the .llvmbc section of this archive. LITER_LLM_STORE sets another store, as an absolute path.
 #
@@ -34,10 +37,11 @@ Linux) os=linux cache=${XDG_CACHE_HOME:-$HOME/.cache} ;;
 *) echo "liter-llm-native: no native archive is pinned for $(uname -s)"; exit 1 ;;
 esac
 
-case $(uname -m) in
-x86_64 | amd64) arch=x86_64 ;;
-arm64 | aarch64) if [ "$os" = macos ]; then arch=arm64; else arch=aarch64; fi ;;
-*) echo "liter-llm-native: no native archive is pinned for $(uname -m)"; exit 1 ;;
+goarch=$(cd "$root" && go env GOARCH)
+case $goarch in
+amd64) arch=x86_64 ;;
+arm64) if [ "$os" = macos ]; then arch=arm64; else arch=aarch64; fi ;;
+*) echo "liter-llm-native: no native archive is pinned for $goarch"; exit 1 ;;
 esac
 
 platform=$os-$arch
@@ -135,9 +139,8 @@ if [ ! -e "$published/shim/$shim" ]; then
 		offline=none://the-script-unpacked-the-library
 		(cd "$root" && HOME=$build/home XDG_CACHE_HOME=$build/home/.cache GOCACHE=$gocache GOMODCACHE=$gomodcache LITER_LLM_GO_NATIVE_BASE_URL=$offline "$build/setup" -link static -dir "$build/shim") || {
 			failed=$?
-			goarch=$(cd "$root" && go env GOARCH)
 			echo "liter-llm-native: the setup tool failed. The script unpacked the $platform library for it and gave it no address to download from."
-			echo "liter-llm-native: if the error above names $offline, the tool looked for another library. Go builds for $goarch, and uname -m says $(uname -m): the two must name the same processor. If they do, the tool uses another cache folder than the script."
+			echo "liter-llm-native: if the error above names $offline, the tool looked for another library: it uses another cache folder or platform name than the script. go env GOARCH says $goarch."
 			exit "$failed"
 		}
 		[ -e "$build/shim/$shim" ] || { echo "liter-llm-native: the setup tool wrote no $shim"; exit 1; }

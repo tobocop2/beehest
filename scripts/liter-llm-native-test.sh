@@ -1,6 +1,7 @@
 #!/bin/sh
 # Check scripts/liter-llm-native.sh and scripts/lockrun.go with a stub go, curl and setup tool. The checks need no network. The helper is built with the real go.
 #   real      the real setup tool of liter-llm, built from the module cache and given an unreachable address, finds the unpacked library in its own cache folder and downloads nothing
+#   processor the platform of the archive takes its processor from the Go that builds, not from uname -m, and a processor with no pin stops the run
 #   offline   a real setup tool that looks for another library cannot download it, and the run says why and publishes nothing
 #   copy      a copy that fails after it wrote a part of the library stops the build before the setup tool runs, and the next run succeeds
 #   owner     the build unpacks an archive whose owner the user cannot set
@@ -56,6 +57,10 @@ FAKE_NOLIB_ARCHIVE=$t/nolib-archive.tar.gz
 FAKE_SETUP=$t/fake-setup
 FAKE_LOCKRUN=$t/lockrun
 FAKE_LN_LOG=$t/ln.log
+# The processor that the stub go reports is the one of the real go, unless a check sets FAKE_GOARCH. The stub go env fails while the file FAKE_GO_BROKEN exists.
+HOST_GOARCH=$(go env GOARCH)
+FAKE_GO_BROKEN=$t/go-broken
+export HOST_GOARCH FAKE_GO_BROKEN
 export FAKE_ARCHIVE FAKE_LOG FAKE_MODCACHE FAKE_PINS FAKE_SETUP FAKE_LOCKRUN FAKE_LN_LOG
 : > "$FAKE_LOG"
 : > "$FAKE_LN_LOG"
@@ -88,7 +93,10 @@ case "$*" in
 "list -m -f {{.Version}} "*) echo v2.8.1 ;;
 "env GOMODCACHE") echo "$FAKE_MODCACHE" ;;
 "env GOCACHE") echo "$FAKE_MODCACHE/gocache" ;;
-"env GOARCH") echo testarch ;;
+"env GOARCH")
+	[ ! -e "$FAKE_GO_BROKEN" ] || { echo "stub go: env failed" >&2; exit 7; }
+	echo "${FAKE_GOARCH:-$HOST_GOARCH}"
+	;;
 "list -f {{.Name}}") echo literllm ;;
 "build -o "*lockrun.go) cp "$FAKE_LOCKRUN" "$3" ;;
 "build -o "*) cp "${FAKE_SETUP_BIN:-$FAKE_SETUP}" "$3" ;;
@@ -123,7 +131,7 @@ cat > "$FAKE_SETUP" <<'EOF'
 # The stub of the setup tool: it finds the archive library under its home folder, as the real tool finds it in its cache folder, and writes a link file that names it.
 # The real tool downloads when the library is missing; the stub logs that and fails. It takes a second, so two builds that run at once overlap.
 echo run >> "$FAKE_LOG"
-[ -z "${FAKE_SETUP_FAIL:-}" ] || exit 3
+[ -z "${FAKE_SETUP_FAIL:-}" ] || { [ -z "${FAKE_SETUP_BREAKS_GO:-}" ] || : > "$FAKE_GO_BROKEN"; exit 3; }
 while [ $# -gt 0 ]; do
 	[ "$1" = -dir ] && dir=$2
 	shift
@@ -355,14 +363,13 @@ EXTRA_BIN=$t/roottar
 check "a build succeeds where the owner of the archive cannot be set" run tree23 "$t/store18"
 unset EXTRA_BIN
 
-# offline: uname names another processor than the one that the Go of the setup tool builds for, so the real tool looks for another library than the one the script unpacked.
-# The run names an address for the script; the tool must not get it.
+# processor: uname names another processor than the one that Go builds for, as with an amd64 Go on an arm64 Mac. The real setup tool takes the processor of Go.
 mktree tree24
 mkdir "$t/otherarch"
 REAL_UNAME=$(command -v uname)
-case $(uname -m) in
-x86_64 | amd64) OTHER_ARCH=aarch64 ;;
-*) OTHER_ARCH=x86_64 ;;
+case $HOST_GOARCH in
+amd64) OTHER_ARCH=aarch64 OTHER_GOARCH=arm64 ;;
+*) OTHER_ARCH=x86_64 OTHER_GOARCH=amd64 ;;
 esac
 export REAL_UNAME OTHER_ARCH
 cat > "$t/otherarch/uname" <<'EOF'
@@ -373,14 +380,61 @@ EOF
 chmod +x "$t/otherarch/uname"
 EXTRA_BIN=$t/otherarch
 FAKE_SETUP_BIN=$FAKE_REAL_SETUP
+export FAKE_SETUP_BIN
+check "a Go of another processor than uname -m names builds with the real setup tool" run tree24 "$t/store19"
+unset EXTRA_BIN FAKE_SETUP_BIN
+
+# published <store> <pattern>: the store holds one published build, and its name matches the pattern.
+published() {
+	case $(find "$1" -maxdepth 1 -type l) in
+	$2) return 0 ;;
+	*) return 1 ;;
+	esac
+}
+case $(uname -s) in
+Darwin) arm_name=arm64 ;;
+*) arm_name=aarch64 ;;
+esac
+mktree tree25
+mktree tree26
+mktree tree27
+FAKE_GOARCH=amd64
+export FAKE_GOARCH
+check "a build for an amd64 Go succeeds" run tree25 "$t/store20"
+check "an amd64 Go gets the x86_64 archive" published "$t/store20" "*-x86_64*"
+FAKE_GOARCH=arm64
+check "a build for an arm64 Go succeeds" run tree26 "$t/store21"
+check "an arm64 Go gets the archive of that processor" published "$t/store21" "*-$arm_name*"
+FAKE_GOARCH=riscv64
+check "a run fails for a Go of a processor with no archive" test "$(run tree27 "$t/store22" || echo failed)" = failed
+check "a processor with no archive is named" grep -q "no native archive is pinned for riscv64" "$t/tree27.out"
+unset FAKE_GOARCH
+
+# offline: the stub go names another processor than the one of the real setup tool, so the tool looks for another library than the one the script unpacked.
+# The run names an address for the script; the tool must not get it.
+mktree tree28
+FAKE_GOARCH=$OTHER_GOARCH
+FAKE_SETUP_BIN=$FAKE_REAL_SETUP
 LITER_LLM_GO_NATIVE_BASE_URL=http://127.0.0.1:1/mirror
-export FAKE_SETUP_BIN LITER_LLM_GO_NATIVE_BASE_URL
-check "a run fails when the setup tool looks for another library" test "$(run tree24 "$t/store19" || echo failed)" = failed
-check "the setup tool does not get the address of the run" test -z "$(grep 'GET http://127.0.0.1:1' "$t/tree24.out" || true)"
-check "the message says that the tool looked for another library" grep -q "the tool looked for another library" "$t/tree24.out"
-check "the message names both processors" grep -q "Go builds for testarch, and uname -m says $OTHER_ARCH" "$t/tree24.out"
-check "a setup tool that looks for another library publishes nothing" test -z "$(find "$t/store19" -maxdepth 1 -type l)"
-unset EXTRA_BIN FAKE_SETUP_BIN LITER_LLM_GO_NATIVE_BASE_URL
+export FAKE_GOARCH FAKE_SETUP_BIN LITER_LLM_GO_NATIVE_BASE_URL
+check "a run fails when the setup tool looks for another library" test "$(run tree28 "$t/store23" || echo failed)" = failed
+check "the setup tool does not get the address of the run" test -z "$(grep 'GET http://127.0.0.1:1' "$t/tree28.out" || true)"
+check "the message says that the tool looked for another library" grep -q "the tool looked for another library" "$t/tree28.out"
+check "the message names the processor of Go" grep -q "go env GOARCH says $OTHER_GOARCH" "$t/tree28.out"
+check "a setup tool that looks for another library publishes nothing" test -z "$(find "$t/store23" -maxdepth 1 -type l)"
+unset FAKE_GOARCH FAKE_SETUP_BIN LITER_LLM_GO_NATIVE_BASE_URL
+
+# A go env that no longer works after the setup tool failed takes nothing from the messages, and the run keeps the code of the tool.
+mktree tree29
+FAKE_SETUP_FAIL=1
+FAKE_SETUP_BREAKS_GO=1
+export FAKE_SETUP_FAIL FAKE_SETUP_BREAKS_GO
+check "a run fails when the setup tool fails and go env stops working" test "$(run tree29 "$t/store24" || echo failed)" = failed
+check "the first message stays when go env stops working" grep -q "the setup tool failed" "$t/tree29.out"
+check "the second message stays when go env stops working" grep -q "the tool looked for another library" "$t/tree29.out"
+check "the run keeps the code of the setup tool" grep -q "failed with code 3" "$t/tree29.out"
+unset FAKE_SETUP_FAIL FAKE_SETUP_BREAKS_GO
+rm -f "${FAKE_GO_BROKEN:?}"
 
 # refusals before a build: a release sum that differs from the pin, a pin file with no sum for the asset, and a setup tool that writes no link file.
 mktree tree9
