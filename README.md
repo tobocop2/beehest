@@ -266,9 +266,11 @@ beehest item add myrepo fix-login --title "Fix the login" --body-file task.md
 beehest run fix-login             # no --workflow: run reads workflow.star in this folder
 ```
 
-The result is a branch named `fix-login` in your repository. If the run is interrupted, run the same command again. If it fails, run `beehest resume fix-login`, then `beehest cancel fix-login`, then `beehest run fix-login` to start it again. `beehest status` lists the runs and the questions that wait for you.
+The result is a branch named `fix-login` in your repository. If the run is interrupted, run the same command again. If it fails, run `beehest resume fix-login` and then `beehest run fix-login`: the run goes on from its last finished step. To start a new run instead, run `beehest cancel fix-login` and then `beehest run fix-login`. `beehest status` lists the runs and the questions that wait for you.
 
-With OpenCode, run `beehest init --agent opencode --model <name>`. The command `opencode models` lists the names. With Codex or Gemini, `beehest init` needs no model name. `beehest init` sets no dollar cap: set `max_budget_usd` and `max_run_budget_usd` in `runners.star` to limit the cost of a step and of a run.
+With Codex, Gemini or OpenCode, name a model: `beehest init --agent codex --model <name>`. To see the names, type `/model` in Codex or Gemini, or run `opencode models`.
+
+`beehest init` sets no dollar cap. To limit what a run spends, set `agents(max_run_budget_usd = 5)` in `runners.star`: a run that has spent that much starts no new step. With Claude Code or OpenCode, set `max_budget_usd` too: it caps one step, and it lets the run cap count a step that a crash ended. Do not set it with Codex or Gemini, because the step then does not start. With these two, the run cap also needs the price of your model in a [`price(...)`](docs/design/configuration.md#price) line.
 
 [Getting started](docs/getting-started.md) explains what `beehest init` writes, the runner for each agent, and the `repo` setting that a project with a GitHub, Forgejo or Gitea forge needs.
 
