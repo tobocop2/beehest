@@ -234,6 +234,8 @@ func TestExampleRound_TheSurvivalCommentOfAMemberMergeShowsIdsAndCounts(t *testi
 	repo.must(t, "switch", "-q", "main")
 
 	rig.heads["3"], rig.remote.heads["3"] = head, head
+	// The head is on the remote, so the engine never writes it again.
+	repo.must(t, "update-ref", "refs/remotes/origin/m3", head)
 
 	rig.merger.after = func(string) {
 		tree := repo.must(t, "rev-parse", "main^{tree}")

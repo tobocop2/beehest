@@ -102,7 +102,7 @@ func workRig(t *testing.T, files ...string) *agentRig {
 		gitIn(t, rig.dir, "add", file)
 	}
 
-	gitIn(t, rig.dir, "commit", "-q", "-m", "add the files")
+	commitKept(t, rig.dir, "commit", "-q", "-m", "add the files")
 
 	return rig
 }
@@ -205,16 +205,16 @@ func TestReviewFixBeforeReview_ARefusalSendsTheLoopToAFixRoundAndTheFixedHeadGet
 	gitIn(t, rig.dir, "checkout", "-q", "-b", "moved")
 	putUnder(t, rig.dir, "moved.txt", "m\n")
 	gitIn(t, rig.dir, "add", "moved.txt")
-	gitIn(t, rig.dir, "commit", "-q", "-m", "the base moves on")
+	commitKept(t, rig.dir, "commit", "-q", "-m", "the base moves on")
 	gitIn(t, rig.dir, "update-ref", "refs/remotes/origin/main", "HEAD")
 	gitIn(t, rig.dir, "checkout", "-q", "-b", "work", rig.head)
 	putUnder(t, rig.dir, "src/a.go", "package a\n")
 	gitIn(t, rig.dir, "add", "src/a.go")
-	gitIn(t, rig.dir, "commit", "-q", "-m", "add a")
+	commitKept(t, rig.dir, "commit", "-q", "-m", "add a")
 
 	refused := gitIn(t, rig.dir, "rev-parse", "HEAD")
 
-	run := driveLoop(t, rig, "", func() { gitIn(t, rig.dir, "merge", "-q", "--no-edit", "origin/main") })
+	run := driveLoop(t, rig, "", func() { commitKept(t, rig.dir, "merge", "-q", "--no-edit", "origin/main") })
 
 	fixed := gitIn(t, rig.dir, "rev-parse", "HEAD")
 
@@ -240,7 +240,7 @@ func TestReviewFixBeforeReview_TheLoopPassesItsAllowToTheChecksBeforeReview(t *t
 	run := driveLoop(t, rig, `, allow = ["src/**"]`, func() {
 		putUnder(t, rig.dir, "src/b.go", "x\n")
 		gitIn(t, rig.dir, "add", "src/b.go")
-		gitIn(t, rig.dir, "commit", "-q", "-m", "add b")
+		commitKept(t, rig.dir, "commit", "-q", "-m", "add b")
 	})
 
 	require.NotEmpty(t, run.fixes, "the refusal sends the loop to a fix round")
@@ -255,11 +255,11 @@ func TestReviewFixBeforeReview_AClosingKeywordStopsTheLoopBeforeAnyFixAgentWithT
 	t.Parallel()
 
 	rig := workRig(t, "src/a.go")
-	gitIn(t, rig.dir, "commit", "-q", "--allow-empty", "-m", "add a\n\nFixes #12")
+	commitKept(t, rig.dir, "commit", "-q", "--allow-empty", "-m", "add a\n\nFixes #12")
 
 	keyword := gitIn(t, rig.dir, "rev-parse", "HEAD")
 
-	run, err := tryLoop(t, rig, "", func() { gitIn(t, rig.dir, "commit", "-q", "--allow-empty", "-m", "try to fix it") })
+	run, err := tryLoop(t, rig, "", func() { commitKept(t, rig.dir, "commit", "-q", "--allow-empty", "-m", "try to fix it") })
 
 	require.ErrorContains(t, err, "REFUSE: the checks before review refused the head of")
 	require.ErrorContains(t, err, "no new commit repairs the closing keyword")
@@ -279,7 +279,7 @@ func TestReviewFixBeforeReview_AMixedRefusalStopsTheLoopAndTheTextListsEveryFind
 	t.Parallel()
 
 	rig := workRig(t, "src/a.go", "docs/stray.md")
-	gitIn(t, rig.dir, "commit", "-q", "--allow-empty", "-m", "add a\n\nFixes #12")
+	commitKept(t, rig.dir, "commit", "-q", "--allow-empty", "-m", "add a\n\nFixes #12")
 
 	run, err := tryLoop(t, rig, `, allow = ["src/**"]`, func() {})
 

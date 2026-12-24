@@ -1,0 +1,74 @@
+# #1926, gemini, the agent returns the message.
+isolate
+env HOME=$WORK/home
+env BEEHEST_CONFIG=$WORK/conf
+
+exec git init -q -b main origin
+exec git -C origin add readme.txt Makefile .gitignore
+exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m start
+subst fake/gemini
+chmod 755 fake/gemini
+mkdir home/.gemini
+
+cd origin
+exec beehestreal init --model m-1
+stdout 'Agent: gemini, model m-1\.'
+cd $WORK
+replace conf/projects/origin.star 'sandbox = "on",' 'sandbox = "off",'
+cd origin
+
+exec beehestreal item add origin add-greeting --title 'Add a greeting' --body-file ../body.txt
+exec beehestreal run add-greeting origin
+stdout 'item add-greeting finished'
+exec git -C ../origin show add-greeting:greeting.txt
+stdout 'hello'
+# No commit on the remote holds the line.
+exec git -C ../origin log --all --format=%B
+! stdout 'Co-Authored-By'
+# The commit carries the identity of the owner of the clone, which the merge accepts.
+exec git -C ../origin log -1 '--format=%an <%ae>|%cn <%ce>' add-greeting
+stdout '^e2e <e2e@example.com>\|e2e <e2e@example.com>$'
+-- origin/readme.txt --
+The source repository.
+-- origin/Makefile --
+check: ; @mkdir -p reports && echo '<testsuite tests="1"/>' > reports/r.xml
+-- origin/.gitignore --
+reports/
+-- body.txt --
+Add a file with a greeting.
+-- home/.gitconfig --
+[user]
+	name = e2e
+	email = e2e@example.com
+-- answer.txt --
+{"verdict":"approve","mechanism":"","dependency":""}
+-- fake/gemini --
+#!/bin/sh
+# The fake gemini. It names the step from the first words of the shipped prompt on stdin. It writes no file in plan mode, as the real CLI cannot:
+# it ends its answer with the object only when the prompt asks for that. It sends its answer in chunks.
+if [ "$1" = "--version" ]; then echo 0.72.0; exit 0; fi
+case " $* " in *" --approval-mode plan "*) reads=yes ;; *) reads= ;; esac
+step=
+write=
+answer=
+while IFS= read -r line; do
+  case $line in
+    'Read the task below'*) step=plan ;;
+    'Make the change that'*) step=implement ;;
+    'Review the whole change'*) step=review ;;
+    'Fix each problem'*) step=fix ;;
+    'Write the verdict to '*) write=${line#Write the verdict to }; write=${write%% as JSON*} ;;
+    'Write the commit message to '*) write=${line#Write the commit message to }; write=${write%% as JSON*} ;;
+    'This step cannot write files'*'alone on the last line'*) answer=yes ;;
+  esac
+done
+echo "$step" >> "@WORK@/calls.log"
+if [ "$step" = implement ] && [ -z "$reads" ]; then
+  echo hello > greeting.txt && printf '{"commit_subject":"add a greeting"}\n' > "$write"
+fi
+text=done
+if [ -n "$answer" ]; then text="\\n$(sed 's/"/\\"/g' "@WORK@/answer.txt")"; fi
+echo '{"type":"init","session_id":"s1","model":"m-1"}'
+echo '{"type":"message","role":"assistant","content":"Read it.","delta":true}'
+printf '%s\n' '{"type":"message","role":"assistant","content":"'"$text"'","delta":true}'
+echo '{"type":"result","status":"success","stats":{"total_tokens":2,"input_tokens":1,"output_tokens":1,"cached":0,"input":1,"duration_ms":1,"tool_calls":0,"models":{}}}'
