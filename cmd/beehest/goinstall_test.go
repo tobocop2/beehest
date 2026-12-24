@@ -97,12 +97,11 @@ func TestGoInstall_TheReleaseWorkflowRunsTheCheckOnLinuxAndMacOS(t *testing.T) {
 	require.GreaterOrEqual(t, at, 0)
 
 	assert.Equal(t, `sh scripts/check-go-install.sh "$TAG"`, steps[at]["run"])
-	assert.NotContains(t, steps[at], "if")
+	// A republish of an older tag checks out a tree that can lack the check and that go install can refuse.
+	assert.Equal(t, "github.event_name == 'push'", steps[at]["if"])
 	assert.NotContains(t, steps[at], "continue-on-error")
 
 	text, err := os.ReadFile(flowRepoPath(t, ".github", "workflows", "release.yaml"))
 	require.NoError(t, err)
 	assert.Contains(t, string(text), "os: [ubuntu-latest, macos-latest]")
-	// A republish of an older tag checks out a tree that can lack the check and that go install can refuse.
-	assert.Contains(t, string(text), "needs: release\n    if: github.event_name == 'push'\n")
 }
