@@ -89,7 +89,7 @@ func TestReceivingOf_ReadsTheDeadlineRecordOfTheRecvThatIsLast(t *testing.T) {
 func TestOpenName_ANameOfADeadlineRecordIsTheNameOfItsCallAndNotTheSendBefore(t *testing.T) {
 	t.Parallel()
 
-	pending := []dbos.StepInfo{{StepName: "send:s#1"}, {StepName: "recv:findings#2.deadline"}}
+	pending := []dbos.StepInfo{{StepName: "DBOS.send"}, {StepName: "recv:findings#2.deadline"}, {StepName: "DBOS.sleep"}}
 
 	assert.Equal(t, "recv:findings#2", openName(pending))
 }

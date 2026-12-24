@@ -710,7 +710,7 @@ func (c *Client) tellParent(ctx context.Context, canceled run) {
 	}
 
 	if err := endNotice(context.WithoutCancel(ctx), c.inbox, parent, canceled.Status.ID); err != nil {
-		c.logger.Warn("cannot tell the parent run that this run was canceled; the parent reads the end at its next look", "run", canceled.Status.ID, "parent", parent, "error", err)
+		c.logger.WarnContext(ctx, "cannot tell the parent run that this run was canceled; the parent reads the end at its next look", "run", canceled.Status.ID, "parent", parent, "error", err)
 	}
 }
 
