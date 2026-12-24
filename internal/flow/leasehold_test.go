@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tobocop2/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tobocop2/dbos-transact-golang/dbos"
 )
 
 // leasePins pins the sentences of the help texts of lease_take and lease_release that say what the calls refuse, how long a take waits and who can hold a lease.

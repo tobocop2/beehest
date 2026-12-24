@@ -6,8 +6,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/tobocop2/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/require"
+	"github.com/tobocop2/dbos-transact-golang/dbos"
 )
 
 // These tests pin what DBOS leaves in the step ids of a run, which the resume reads to find a refused step:

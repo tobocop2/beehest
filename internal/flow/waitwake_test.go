@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tobocop2/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tobocop2/dbos-transact-golang/dbos"
 )
 
 // countedFact is a fact that a test sets, and the number of reads that a wait made of it.

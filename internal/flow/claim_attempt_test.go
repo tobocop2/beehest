@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tobocop2/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tobocop2/dbos-transact-golang/dbos"
 )
 
 // gatedLifecycle holds the first two releases until the test lets them go. The first one ends with an error, so the release leaves its cancel mark.

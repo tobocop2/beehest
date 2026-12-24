@@ -3,9 +3,9 @@ package flow
 import (
 	"testing"
 
-	"github.com/tobocop2/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tobocop2/dbos-transact-golang/dbos"
 )
 
 const restartedAgentFlow = "def main(item):\n    agent(name = \"a\", prompt = \"prompts/a.md\", model = \"m\")\n"

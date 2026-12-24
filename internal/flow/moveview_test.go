@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tobocop2/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tobocop2/dbos-transact-golang/dbos"
 )
 
 // theGap is a move of the run to this build, stopped between its cancel and its rewind.

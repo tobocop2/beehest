@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tobocop2/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tobocop2/dbos-transact-golang/dbos"
 )
 
 // plannerPause is the time that the fake sleep program takes, so the planner asks again after the workers had time to publish.

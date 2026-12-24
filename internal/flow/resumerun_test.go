@@ -3,9 +3,9 @@ package flow
 import (
 	"testing"
 
-	"github.com/tobocop2/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tobocop2/dbos-transact-golang/dbos"
 )
 
 // failedItemWithTwoAttempts returns a client of this build and the harness, after item 81 failed twice: the first attempt is canceled and the second one failed.

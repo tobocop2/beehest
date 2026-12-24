@@ -3,9 +3,9 @@ package flow
 import (
 	"testing"
 
-	"github.com/tobocop2/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tobocop2/dbos-transact-golang/dbos"
 )
 
 // succeededRun is a stored run that ended with success, with the given stored input and stored output.

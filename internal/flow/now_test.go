@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tobocop2/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/require"
+	"github.com/tobocop2/dbos-transact-golang/dbos"
 )
 
 const nowFlow = "def main(item):\n    t = now()\n    wait(name = \"ask\", question = \"go?\")\n    fail(\"AT \" + t)\n"

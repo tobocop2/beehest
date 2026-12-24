@@ -17,8 +17,8 @@ import (
 
 	"github.com/tobocop2/dbos-transact-golang/dbos"
 	// The sqlite driver registers itself with the workflow store.
-	_ "github.com/tobocop2/dbos-transact-golang/dbos/driver/sqlite"
 	"github.com/gofrs/flock"
+	_ "github.com/tobocop2/dbos-transact-golang/dbos/driver/sqlite"
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/ledger"

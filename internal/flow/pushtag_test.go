@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tobocop2/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tobocop2/dbos-transact-golang/dbos"
 )
 
 // pushedTagV1 is the record of a push of the tag v1 at the head aaa by the test item.

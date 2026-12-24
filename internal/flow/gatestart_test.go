@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tobocop2/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tobocop2/dbos-transact-golang/dbos"
 )
 
 // sizedHosts is the host keeper of a host with a size table. The host is absent until a start. A start reads the count of waiting gates, and the

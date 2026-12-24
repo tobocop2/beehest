@@ -5,9 +5,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/tobocop2/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tobocop2/dbos-transact-golang/dbos"
 )
 
 // fakeKept answers each list of the kept folders with the next of lists, and the last one after that. The call numbered failAt, from 1, fails.

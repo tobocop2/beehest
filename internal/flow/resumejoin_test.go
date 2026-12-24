@@ -3,8 +3,8 @@ package flow
 import (
 	"testing"
 
-	"github.com/tobocop2/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/require"
+	"github.com/tobocop2/dbos-transact-golang/dbos"
 )
 
 // resumeRun resumes the latest run of the test item and returns the handle of that run, found by its own id. Resume reopens the run under its

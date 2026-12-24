@@ -49,10 +49,10 @@ func TestGoInstall_TheReleaseCheckInstallsTheTagInAFreshFolderAndReadsTheVersion
 		calls       int
 		refusal     string
 	}{
-		"the program prints the tag":        {tag: "v1.2.3", prints: "beehest 1.2.3", fails: "0", calls: 1},
+		"the program prints the tag":         {tag: "v1.2.3", prints: "beehest 1.2.3", fails: "0", calls: 1},
 		"a lookup that fails is tried again": {tag: "v1.2.3-alpha.4", prints: "beehest 1.2.3-alpha.4", fails: "2", calls: 3},
-		"another version":                   {tag: "v1.2.3", prints: "beehest 1.2.2", fails: "0", calls: 1, refusal: `prints "beehest 1.2.2", not "beehest 1.2.3"`},
-		"an install that never succeeds":    {tag: "v1.2.3", prints: "beehest 1.2.3", fails: "9", calls: 5, refusal: "go install failed 5 times"},
+		"another version":                    {tag: "v1.2.3", prints: "beehest 1.2.2", fails: "0", calls: 1, refusal: `prints "beehest 1.2.2", not "beehest 1.2.3"`},
+		"an install that never succeeds":     {tag: "v1.2.3", prints: "beehest 1.2.3", fails: "9", calls: 5, refusal: "go install failed 5 times"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

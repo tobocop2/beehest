@@ -5,9 +5,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/tobocop2/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tobocop2/dbos-transact-golang/dbos"
 )
 
 // fakeOthers answers with the lines of the other orchestrators, or with an error, and records the asks.

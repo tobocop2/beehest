@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tobocop2/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tobocop2/dbos-transact-golang/dbos"
 )
 
 // a853Worker is the child. It runs one agent call, and the fake agent says LINE-ONE, a line with a token, and a tool call.

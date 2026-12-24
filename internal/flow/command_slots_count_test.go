@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tobocop2/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tobocop2/dbos-transact-golang/dbos"
 )
 
 // runHostSlotItem runs one item of the project that the fake grant maps to the host, and returns the channel of its end. The item is one command of the program in the

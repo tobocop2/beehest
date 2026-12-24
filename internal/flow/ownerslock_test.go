@@ -3,9 +3,9 @@ package flow
 import (
 	"testing"
 
-	"github.com/tobocop2/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tobocop2/dbos-transact-golang/dbos"
 )
 
 // whileOwnersLockHeld holds the owners lock as another process does, runs call in a goroutine and waits until the goroutine waits for the lock inside caller.

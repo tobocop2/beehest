@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tobocop2/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tobocop2/dbos-transact-golang/dbos"
 )
 
 // resumeInsideBeat arms a hook that, inside the first renewal of the tick, stops the first attempt, takes its outcome from done into first, resumes the run and waits for the resumed claim to be trusted.
