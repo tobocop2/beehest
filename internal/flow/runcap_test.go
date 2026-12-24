@@ -67,7 +67,7 @@ func TestRunCap_AStopThenACancelAndAResumeKeepTheStoppedStep(t *testing.T) {
 
 	engine.maxRunBudget = 6
 
-	got, err := engine.checkCaps("q", testRun)
+	got, err := engine.checkCaps("q", testRun, "")
 	require.NoError(t, err)
 	require.NotNil(t, got.Stop, "the stopped step counts at its cap of $5, so the sum is past the run cap")
 	assert.Equal(t, scopeRun, got.Stop.Scope)
@@ -206,13 +206,13 @@ func TestUnknownCost_ACapThatIsReachedDoesNotHideTheUnknownCostUnderAnEarlierCap
 		deps: Deps{Clock: clock{Wall: func() time.Time { return later }}}, maxWeekBudget: 5,
 	}
 
-	got, err := look.checkCaps("q", testRun)
+	got, err := look.checkCaps("q", testRun, "")
 	require.NoError(t, err)
 	require.NotNil(t, got.Stop, "the control: the cap of the week is reached")
 
 	look.maxRunBudget = 50
 
-	got, err = look.checkCaps("q", testRun)
+	got, err = look.checkCaps("q", testRun, "")
 	require.ErrorContains(t, err, "the cost is unknown")
 	require.ErrorContains(t, err, "agents.max_run_budget_usd")
 	assert.NotContains(t, err.Error(), "agents.max_week_budget_usd", "the sum of the week is known")

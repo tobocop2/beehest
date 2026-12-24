@@ -167,6 +167,11 @@ func TestAgents_ACostCapOnACLIThatDoesNotCapDollarsIsRefusedWhenTheModelHasNoPri
 	}
 }
 
+// cappingAdapter is an adapter whose CLI has an option to cap the dollars of a run.
+type cappingAdapter struct{ lineAdapter }
+
+func (cappingAdapter) Profile() agent.Profile { return agent.Profile{BudgetFlag: "--cap"} }
+
 // streamingAdapter is an adapter whose CLI has no cost flag and reports the dollars of each step as it runs.
 type streamingAdapter struct{ lineAdapter }
 
