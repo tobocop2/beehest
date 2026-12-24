@@ -319,7 +319,7 @@ func TestComments_ReturnsBodiesOldestFirstWithoutMarkerLines(t *testing.T) {
 	fake, built := open(t)
 	fake.Add(jiratest.Issue{Key: item, Summary: "s", Comments: []jiratest.Comment{
 		{Body: "first\n\nbeehest-key: run-1:a", Author: jiratest.Caller},
-		{Body: "second", Author: "acct-other"},
+		{Body: "second\n\nbeehest-key: run-1:b", Author: "acct-other"},
 		{Body: "third", Author: ""},
 	}})
 
@@ -327,7 +327,7 @@ func TestComments_ReturnsBodiesOldestFirstWithoutMarkerLines(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, []model.ItemComment{
-		{Text: "first", Association: model.AssociationOwner},
+		{Text: "first", Association: model.AssociationOwner, Engine: true},
 		{Text: "second", Association: model.AssociationNone},
 		{Text: "third", Association: ""},
 	}, got)

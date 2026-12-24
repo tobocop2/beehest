@@ -455,6 +455,13 @@ func TestDirtyFolder_TheExampleSendsAFileThatTheSweepLeftToAFixBeforeAnyReview(t
 func stripUncommitted(t *testing.T, h *harness) int {
 	t.Helper()
 
+	return stripRecords(t, h, `,"uncommitted":""`)
+}
+
+// stripRecords removes the text field from every record of the store, as a build before the field wrote them, and returns the number of records it changed.
+func stripRecords(t *testing.T, h *harness, field string) int {
+	t.Helper()
+
 	db := sqlOf(t, h)
 
 	rows, err := db.QueryContext(t.Context(), "SELECT rowid, output FROM operation_outputs WHERE output IS NOT NULL")
@@ -471,7 +478,7 @@ func stripUncommitted(t *testing.T, h *harness) int {
 		require.NoError(t, rows.Scan(&id, &stored))
 
 		raw, err := base64.StdEncoding.DecodeString(stored)
-		if text := strings.ReplaceAll(string(raw), `,"uncommitted":""`, ""); err == nil && text != string(raw) {
+		if text := strings.ReplaceAll(string(raw), field, ""); err == nil && text != string(raw) {
 			old[id] = base64.StdEncoding.EncodeToString([]byte(text))
 		}
 	}
