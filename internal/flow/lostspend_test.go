@@ -260,6 +260,8 @@ func TestUnknownCost_AStopAtTheContextCapNamesTheStepAndTheSettingsAndNoPrice(t 
 
 			rig := newAgentRig(t)
 			set(&rig.h.opts)
+			// The refusal for an agent that cannot cap the cost names a price of 0: the test of the advice pins that text.
+			rig.h.capsCost = func(string) bool { return true }
 			rig.script(handoffScript{ends: map[string]agent.Outcome{"agent:a": agent.OutcomeContextCap}})
 
 			_, err := rig.runHandoff(t, handoffFlow(strings.Replace(handoffCall("a", ""), "limit = HANDOFF_STEP_LIMIT", "limit = 0", 1)+handoffCall("b", "")))
