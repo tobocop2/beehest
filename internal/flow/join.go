@@ -81,6 +81,12 @@ func (c *Client) continuedPlan(in ItemInput) (attemptPlan, error) {
 		return attemptPlan{}, err
 	}
 
+	if _, _, isPass := passOfRun(awaited.Status.ID); isPass && !awaited.terminal() {
+		if err := c.refuseStrandedPass(in.Item, awaited); err != nil {
+			return attemptPlan{}, err
+		}
+	}
+
 	plan, err := joinPlan(awaited, in, c.version)
 	plan.Move = plan.Move && !awaited.terminal()
 

@@ -66,8 +66,8 @@ func TestRunContinues_ARoundThatEndsBetweenTheReadAndTheStartStartsNoSecondAttem
 
 	_, err = w.engine.RunFile(testRound, testProject, file, RunContinues(open.Run), modeOff(), RunOnOpen(workflow.OnOpenReplace))
 
+	require.Len(t, rowsOf(t, w.client, testRound), attempts, "no second attempt starts")
 	require.ErrorContains(t, err, w.pass, "the start gives the end of the pass it names")
-	assert.Len(t, rowsOf(t, w.client, testRound), attempts, "no second attempt starts")
 }
 
 func TestRunContinues_ANamedRunThatEndsBeforeTheMoveGivesItsEnd(t *testing.T) {
@@ -85,30 +85,32 @@ func TestRunContinues_ANamedRunThatEndsBeforeTheMoveGivesItsEnd(t *testing.T) {
 		require.NoError(t, err, "the run that the start names has ended, so nothing moves and the join gives its end")
 	})
 
-	t.Run("a newer open run of the item is not the run that the start names", func(t *testing.T) {
-		t.Parallel()
+	for _, onOpen := range []workflow.OnOpen{"", workflow.OnOpenReplace} {
+		t.Run("a newer open run of the item is not the run that the start names, on open "+string(onOpen), func(t *testing.T) {
+			t.Parallel()
 
-		h := newHarness(t)
-		h.flowIs(t, waitFlow)
-		engine := h.engine(t)
-		client := h.client(t, testVersion)
+			h := newHarness(t)
+			h.flowIs(t, waitFlow)
+			engine := h.engine(t)
+			client := h.client(t, testVersion)
 
-		done := runInBackground(engine, testItem)
-		waitOn(t, ownerAsks(t, h))
-		startUnder(t, h, engine, testItem, "item-12-r2")
-		pollRunState(t, client, "item-12-r2", runRunning)
-		require.NoError(t, client.CancelRun(testRun))
+			done := runInBackground(engine, testItem)
+			waitOn(t, ownerAsks(t, h))
+			startUnder(t, h, engine, testItem, "item-12-r2")
+			pollRunState(t, client, "item-12-r2", runRunning)
+			require.NoError(t, client.CancelRun(testRun))
 
-		other := h.client(t, otherVersion)
-		err := other.moveInStart(t.Context(), attemptPlan{Join: testRun, Move: true}, ItemInput{Item: testItem, Project: testProject, Continues: testRun})
+			other := h.client(t, otherVersion)
+			err := other.moveInStart(t.Context(), attemptPlan{Join: testRun, Move: true}, ItemInput{Item: testItem, Project: testProject, Continues: testRun, OnOpen: onOpen})
 
-		require.NoError(t, err, "the named run is over, so the newer run on another build is neither moved nor refused")
-		assert.Equal(t, runRunning, stateOfRun(t, client, "item-12-r2"), "the newer run stays open")
+			require.NoError(t, err, "the named run is over, so the newer run on another build is neither moved nor refused")
+			assert.Equal(t, runRunning, stateOfRun(t, client, "item-12-r2"), "the newer run stays open")
 
-		require.NoError(t, client.CancelRun("item-12-r2"))
-		h.tick(t)
-		receive(t, done)
-	})
+			require.NoError(t, client.CancelRun("item-12-r2"))
+			h.tick(t)
+			receive(t, done)
+		})
+	}
 
 	t.Run("item with rounds", func(t *testing.T) {
 		t.Parallel()
@@ -122,4 +124,66 @@ func TestRunContinues_ANamedRunThatEndsBeforeTheMoveGivesItsEnd(t *testing.T) {
 
 		require.NoError(t, err, "the pass that the start names has ended")
 	})
+}
+
+func TestRunContinues_AStartThatNamesAnOpenPassOfAStoppedBuildIsRefusedAndMovesNothing(t *testing.T) {
+	t.Parallel()
+
+	w := openWaitingPass(t)
+	file := writeFlow(t, updateFlow)
+
+	before, err := w.client.runWithID(w.pass)
+	require.NoError(t, err)
+
+	_, client := w.strandPass(t)
+
+	for _, onOpen := range []workflow.OnOpen{"", workflow.OnOpenReplace} {
+		in, err := pinnedInput(w.engine.checker, testRound, testProject, file, modeOff(), RunContinues(w.pass), RunOnOpen(onOpen))
+		require.NoError(t, err)
+
+		_, err = client.planAndHandle(t.Context(), in)
+
+		require.ErrorIs(t, err, errStranded, "on open %q", onOpen)
+		require.ErrorContains(t, err, "beehest round restart "+testRoundBase)
+	}
+
+	stored, err := client.runWithID(w.pass)
+	require.NoError(t, err)
+	assert.Equal(t, before.Status.ApplicationVersion, stored.Status.ApplicationVersion, "the pass stays on the build that started it")
+}
+
+func TestRunContinues_AStartThatNamesAnOpenRunIsRefusedWhenTheLiveEngineIsAnotherBuild(t *testing.T) {
+	t.Parallel()
+
+	w := openWaitingPass(t)
+	file := writeFlow(t, updateFlow)
+	before, err := w.client.runWithID(w.pass)
+	require.NoError(t, err)
+
+	other := w.h.client(t, otherVersion)
+
+	_, err = other.JoinRun(t.Context(), testRound, testProject, file, RunContinues(w.pass), modeOff())
+
+	require.ErrorIs(t, err, errOtherBuild, "the engine that serves the pass runs %s", testVersion)
+
+	stored, err := w.client.runWithID(w.pass)
+	require.NoError(t, err)
+	assert.Equal(t, before.Status.ApplicationVersion, stored.Status.ApplicationVersion, "nothing moved")
+	assert.Len(t, rowsOf(t, w.client, testRound), 1, "nothing joined and no attempt started")
+}
+
+func TestRunContinues_AStartThatNamesAnEndedPassOfAnotherBuildGivesItsEnd(t *testing.T) {
+	t.Parallel()
+
+	w := openWaitingPass(t)
+	file := writeFlow(t, updateFlow)
+	endRound(t, w)
+
+	_, client := w.strandPass(t)
+	attempts := len(rowsOf(t, w.client, testRound))
+
+	_, err := client.JoinRun(t.Context(), testRound, testProject, file, RunContinues(w.pass), modeOff())
+
+	require.Len(t, rowsOf(t, w.client, testRound), attempts, "no attempt starts")
+	require.ErrorContains(t, err, w.pass, "the start gives the end of the pass it names")
 }
