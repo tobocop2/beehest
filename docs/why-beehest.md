@@ -1,5 +1,7 @@
 # Why beehest
 
+beehest is a workflow engine for coding agents.
+
 This page is for developers who already run agent loops. It compares a central agent that runs the process with beehest, then lists the properties that follow and the failures that shaped the design. For a first look, start with the [README](../README.md).
 
 ## What beehest takes off your agent

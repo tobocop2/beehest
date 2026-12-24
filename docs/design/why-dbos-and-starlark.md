@@ -64,7 +64,7 @@ Each justification below points to one of these requirements.
 | A file acts only through beehest's steps. Each effect of a workflow goes through a recorded step, so a replay repeats no effect. | Q2 |
 | Starlark has functions, `for` loops, `if` statements and early return in the language. A workflow reads as steps in order. | Q8 |
 | Functions and `load()` let a method be written once. The review loop lives in one shared file, and each workflow loads it (see issue #70). | Q5 |
-| starlark-go parses, resolves and runs the file. beehest will delete its own loader, checker and step-graph walker (about 2,400 lines, issue #72). | Q6 |
+| starlark-go parses, resolves and runs the file. beehest deleted its own HCL loader, checker and step-graph walker: seven files with 2,265 lines of Go, test files not counted (issue #72). | Q6 |
 
 #### Pinning and limits
 
@@ -97,17 +97,18 @@ A wrong step reference or a bad argument is a run-time error with the file, line
 
 ### Agent orchestrators compared
 
-None of these tools covers three things together:
+Archon covers the first two of these three things. None of the tools covers all three:
 
 - the pinned reviewer with a bounded fix loop,
 - the merge of only the reviewed head after reading every thread,
 - transcript evidence.
 
-Nothing on the market owns the method, so beehest would still write it on top of any of them (see [What beehest owns](#what-beehest-owns)).
+No tool in this table owns the whole method, so beehest would still write a part of it on top of any of them (see [What beehest owns](#what-beehest-owns)).
 
 | Tool | What it is | Why not the base |
 |---|---|---|
-| Archon | MIT, v0.13.0. A workflow runner with durable waits | Closest by requirements. It pins a merge to a head, and it has a round-limited review loop. It has no pinned fresh reviewer, no stated escalation to a fresh stronger reviewer, and no transcript or skill checks. It sends telemetry until the user turns it off, and `archon serve` listens on all interfaces, which fails Q3 by default. It owns the run process |
+| Archon | MIT. A workflow runner: YAML graphs, budgets, queues and approval waits | Closest by requirements. Its delivery workflows review a change in a separate step, record the reviewed commit, bound the fix rounds, and read the checks and the unresolved review threads before a merge that is pinned to the head. Its documents state no escalation to a stronger reviewer and no transcript or skill checks. It sends anonymous events until the user turns them off, which fails Q3 by default. It owns the run process |
+| Claude Code workflows | A JavaScript script that runs subagents inside the Claude Code CLI | Not a library to build on. A run does not continue by itself after the session ends (Q2), and the script has no shell or file access, so an agent runs each command. A script can ask an agent for a review and loop on the answer. It has no built-in merge rule or transcript check |
 | Sortie | Apache-2.0, v1.30.0. A single Go binary with SQLite | Right footprint, but it has no reviewer, no merge rule and no transcript checks. The loop would live in a model prompt |
 | no_human | MIT. A package with a local board server | Merging is a human click. Its tamper guard checks tests, not transcripts |
 | Orbi | AGPL-3.0 or Sustainable Use. Keeps its state in GitHub Issues | Fails Q4: AGPL. It merges only the reviewed head, which confirms the design. The research did not read whether it checks transcripts |
@@ -116,14 +117,13 @@ Nothing on the market owns the method, so beehest would still write it on top of
 | Symphony | Apache-2.0. A specification, with an Elixir reference | A spec only. It has no review rule, merge rule or transcript check |
 | gh-aw | v1.0.1. GitHub agentic workflows | It has a `/review` alias and a threat-detection gate on outputs. It has no pinned reviewer, merge rule or transcript check |
 
+The rows for Archon and Claude Code workflows were read on 2026-12-24: the [Archon SDLC workflows](https://github.com/coleam00/Archon/blob/dev/packages/docs-web/src/content/docs/reference/sdlc-workflows.md), the [Archon operations guide](https://archon.diy/guides/sdlc-operations/), the [Archon software factory](https://github.com/dynamous-community/archon-software-factory), which replaces those workflows, the [Archon README](https://github.com/coleam00/Archon) and [Claude Code workflows](https://code.claude.com/docs/en/workflows).
+
 ### What beehest owns
 
-beehest owns the method and its adapters (about 17,700 lines). Nothing found on the market owns these:
+beehest owns the method, its adapters and the engine that runs them: about 123,000 lines of Go in `cmd` and `internal`, test files not counted. Archon also has a pinned reviewer, a bounded fix loop, a gate on the exact head and a forge read before a merge. Nothing found on the market owns these:
 
-- The pinned reviewer.
-- The bounded fix loop with escalation.
-- The gate on the exact head.
+- Escalation to a fresh stronger reviewer.
 - The transcript rules.
-- The forge read before a merge.
 - The account pick by headroom.
 - The adapters for `bd`, `gh` and `sky`.
