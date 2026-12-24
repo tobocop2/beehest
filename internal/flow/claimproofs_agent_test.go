@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -32,7 +33,7 @@ func TestAgentStep_AContextLimitThatTheRunComputesOutsideZeroToOneHundredIsRefus
 func TestAgentStep_ALabelChangesNoFieldOfTheRequestOfTheAgent(t *testing.T) {
 	t.Parallel()
 
-	request := func(extra string) AgentRequest {
+	request := func(extra string) (AgentRequest, []bool) {
 		rig := newAgentRig(t)
 		rig.reply("", exited)
 
@@ -41,19 +42,36 @@ func TestAgentStep_ALabelChangesNoFieldOfTheRequestOfTheAgent(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, rig.h.agents.seen(), 1)
 
-		return rig.h.agents.seen()[0]
+		seen := rig.h.agents.seen()[0]
+		// Each rig has its own state folder, so the comparison reads the output file from that folder.
+		seen.OutputFile = strings.TrimPrefix(seen.OutputFile, rig.h.opts.StateDir)
+
+		return seen, takeFuncs(&seen)
 	}
 
-	plain, labeled := request(""), request(`label = "a free text", `)
+	plain, plainFuncs := request("")
+	labeled, labeledFuncs := request(`label = "a free text", `)
 
-	assert.Equal(t, plain.Call, labeled.Call)
-	assert.Equal(t, plain.Prompt, labeled.Prompt)
-	assert.Equal(t, plain.Model, labeled.Model)
-	assert.Equal(t, plain.Login, labeled.Login)
-	assert.Equal(t, plain.NoEdits, labeled.NoEdits)
-	assert.Equal(t, plain.Timeout, labeled.Timeout)
-	assert.InDelta(t, plain.MaxBudget, labeled.MaxBudget, 0)
-	assert.Equal(t, plain.MaxContextPercent, labeled.MaxContextPercent)
-	assert.Equal(t, plain.Skills, labeled.Skills)
-	assert.Equal(t, plain.Outputs, labeled.Outputs)
+	assert.Equal(t, plain, labeled)
+	assert.Equal(t, plainFuncs, labeledFuncs)
+}
+
+// takeFuncs sets each function field of the request and of its talk to nil, because two functions never compare equal.
+// It returns which of them were set. A function field that this list does not name fails the comparison of the two requests.
+func takeFuncs(request *AgentRequest) []bool {
+	set := []bool{
+		request.Started != nil, request.Replaced != nil, request.Prepared != nil, request.Named != nil,
+		request.Said != nil, request.Redact != nil, request.Warn != nil, request.Paid != nil,
+	}
+	request.Started, request.Replaced, request.Prepared, request.Named = nil, nil, nil, nil
+	request.Said, request.Redact, request.Warn, request.Paid = nil, nil, nil, nil
+
+	if request.Talk != nil {
+		talk := *request.Talk
+		set = append(set, talk.Due != nil, talk.Told != nil, talk.Held != nil, talk.Cut != nil)
+		talk.Due, talk.Told, talk.Held, talk.Cut = nil, nil, nil, nil
+		request.Talk = &talk
+	}
+
+	return set
 }

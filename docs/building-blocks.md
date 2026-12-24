@@ -895,7 +895,7 @@ item_create(title, key)
 | `severity` | text |  |  | the severity label, one of P0, P1, P2 and P3. No value files the item with no severity. |
 | `operator` | bool |  |  | true marks the item as one that only the operator resolves. A tracker with no labels refuses it. |
 | `failure` | text |  |  | "raise" ends the run when the tracker or forbid_text refuses the item. "return" gives the cause in the field error. |
-| `forbid_text` | list |  |  | a list of RE2 patterns. The call fails before it files the item when one matches a line of the title or of the body. |
+| `forbid_text` | list |  |  | a list of RE2 patterns. The call refuses the text and files no item when one matches a line of the title or of the body. |
 | `shared` | bool |  |  | true uses the key as it is, so every run of this engine that gives the same key gets the same item. |
 | `name` | text |  |  | the suffix of the name of the step in the record. |
 

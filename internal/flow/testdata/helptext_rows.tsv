@@ -181,7 +181,7 @@ keyword item_comment.text	5555e128c2cd31e5
 keyword item_create.assignee	272aa6d05ee916ee
 keyword item_create.body	22470795d5bb3a97
 keyword item_create.failure	00b58b15be982fdb
-keyword item_create.forbid_text	dd8bbd63e3267f09
+keyword item_create.forbid_text	27bc394864a4affd
 keyword item_create.key	bedef32e35c703f4
 keyword item_create.name	f5bacb57f71de6ea
 keyword item_create.operator	1edb17795c5a4cb8
