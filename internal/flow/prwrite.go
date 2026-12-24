@@ -113,16 +113,18 @@ const prEditKind = "pr_edit"
 
 // prEdit replaces the title and the body of the open pull request of the item. The forge reads each text before it writes, a text that is the same writes nothing, and a text that
 // is not the one that expect_title or expect_body names is refused. changed says what this call wrote, so a replay after a crash between the write and the step record reads the new text and gives changed false.
-// With failure "return" the cause is the field error.
+// With failure "return" the cause is the field error and a line of the log, because the step itself is done.
 func (s *script) prEdit(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
 	call, err := editArguments(b, args, kwargs)
 	if err != nil {
 		return nil, err
 	}
 
-	return s.durable(prEditKind, call.label, func(ctx context.Context, _ string) (stepResult, error) {
+	return s.durable(prEditKind, call.label, func(ctx context.Context, name string) (stepResult, error) {
 		edited, err := s.writes().Edit(ctx, s.in.Project, s.in.Item, call.req)
 		if err != nil && call.failure == string(workflow.FailureReturn) {
+			s.e.logger.WarnContext(ctx, "the edit of the pull request was refused or failed; the workflow goes on", "item", s.in.Item, "step", name, "error", err)
+
 			return stepResult{Outputs: prEditOutputs(edited, s.e.redact(err.Error()))}, nil
 		}
 

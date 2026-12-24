@@ -2071,6 +2071,19 @@ def draft_words(project, base, item, implement, line):
     written = neutral if draft_problem(project, base, said) != "" else said
     return {"said": said, "written": written, "shown": written, "failed": False, "line": line, "edits": 0}
 
+def draft_failed_text(review, forbid_text):
+    """What the approval comment says about a draft whose last edit failed: that it failed, and the reply of the last review. The review prompt puts each wrong sentence of the text that stands there into that reply.
+    `forbid_text` is the list of the step that posts the text. A reply that matches one of its patterns stays in the run record, so the words of an agent do not end the run at the comment."""
+    reply = review.text.strip()
+    if reply == "":
+        return DRAFT_EDIT_FAILED
+
+    hits = forbidden_patterns(text = reply, forbid_text = forbid_text)
+    if hits:
+        return DRAFT_EDIT_FAILED + " The reply of the last review is only in the run record, because it matches the forbidden pattern %d of the list." % hits[0]
+
+    return DRAFT_EDIT_FAILED + " The reply of the last review:\n\n" + reply
+
 def text_above(body, line):
     """The body of a pull request without the closing line at its end."""
     body = body.replace("\r\n", "\n").strip()
@@ -3151,7 +3164,7 @@ def _reviewed(item, project, round_settings, work):
             key = "approved",
             text = for_owner(
                 foreign,
-                "The review approved the head %s.%s\n\n%s%s" % (loop.gate.head, "\n\n" + DRAFT_EDIT_FAILED if words != None and words["failed"] else "", work.basis, wontfix_text(loop.ledger, "\n\nThe review accepted these findings as wontfix:\n", forbid_text = public_rules(project, base))),
+                "The review approved the head %s.%s\n\n%s%s" % (loop.gate.head, "\n\n" + draft_failed_text(loop.review, public_rules(project, base)) if words != None and words["failed"] else "", work.basis, wontfix_text(loop.ledger, "\n\nThe review accepted these findings as wontfix:\n", forbid_text = public_rules(project, base))),
                 foreign_notes(item, project, draft.number, head = loop.gate.head, count = wontfix_count(loop.ledger)).approved,
             ),
             forbid_text = public_rules(project, base),

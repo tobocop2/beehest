@@ -59,10 +59,13 @@ func shown(ctx context.Context, built opened, number int, cause error) bool {
 	return err == nil && !author.Foreign()
 }
 
+// bodyPart is the name of the body in the errors of an edit.
+const bodyPart = "body"
+
 // newEditParts builds the two parts of a call with the reads and the writes of the forge.
 func newEditParts(built opened, req flow.EditRequest) editParts {
 	return editParts{
-		body:  &editPart{name: "body", want: req.Body, expect: req.ExpectBody, read: built.PRBody, write: built.SetBody},
+		body:  &editPart{name: bodyPart, want: req.Body, expect: req.ExpectBody, read: built.PRBody, write: built.SetBody},
 		title: &editPart{name: "title", want: req.Title, expect: req.ExpectTitle, read: built.Title, write: built.SetTitle},
 	}
 }
@@ -138,11 +141,16 @@ func (e *editPart) look(ctx context.Context, number int) error {
 
 // moved refuses a text that is neither the expected text nor the new text, when the call expects one.
 func (e *editPart) moved(number int) error {
-	if e.want != "" && e.expect != "" && !flow.SameText(e.current, e.want) && !flow.SameText(e.current, e.expect) {
+	if e.want != "" && e.expect != "" && !flow.SameText(e.current, e.want) && !e.expected() {
 		return fmt.Errorf("%w: the %s of pull request %d is not the text that the call expects", errTextMoved, e.name, number)
 	}
 
 	return nil
+}
+
+// expected is true when the pull request has the text that the call expects. A run that v0.1.0-alpha.11 started can expect a body with one more line break at its end, because that build recorded the body of GitHub so.
+func (e *editPart) expected() bool {
+	return flow.SameText(e.current, e.expect) || e.name == bodyPart && flow.SameText(e.current+"\n", e.expect)
 }
 
 // put writes the new text unless the pull request has it already. The text is written as given.
