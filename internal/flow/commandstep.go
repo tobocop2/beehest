@@ -415,7 +415,7 @@ func (s *script) exclusiveGate(request CommandRequest, head, label string) (map[
 	}
 
 	// A lost job with no proof at the limit asks the owner here, in the item run, under the name of the gate call that comes next.
-	outputs, err := s.e.lostOutputs(s.ctx, in, s.nextName(kindGate, label), ran)
+	outputs, err := s.lostOutputs(in, s.nextName(kindGate, label), ran)
 	if err != nil {
 		return nil, fmt.Errorf("gate %q lost its job: %w", label, err)
 	}

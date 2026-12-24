@@ -608,7 +608,58 @@ func TestLostJob_EachAnswerReadsTheProofInTheNextNumberedStep(t *testing.T) {
 // goldenLostAskSteps are the steps of the item run of lostGateBody whose gate waited for the owner, and whose first answer came after the host came back.
 // The read of the proof after an answer and the record of the loss are sub-steps of the gate call, recorded before the gate call itself.
 // The gate call no longer records the step scope: its kind is retired in the round module at version 7.
-var goldenLostAskSteps = []string{"host_up:start#1", "gate:tip", "exclusive", "wait:notify", "gate:check#1/lost-ask.0", "gate:check#1/host-loss", "gate:check#1"}
+var goldenLostAskSteps = []string{"host_up:start#1", "gate:tip", "exclusive", "wait:notify", takeStep, "gate:check#1/lost-ask.0", "gate:check#1/host-loss", "gate:check#1"}
+
+func TestLostJob_AnAnswerThatAnEarlierWaitTookIsNoAnswerAboutTheLostJob(t *testing.T) {
+	t.Parallel()
+
+	h, hosts, _ := lostHarness(t, 2*time.Minute)
+	engine := h.engine(t)
+	client := h.client(t, testVersion)
+
+	done := runInBackground2(engine, writeFlow(t, bodyFlow("wait(name = \"first\", question = \"Start?\")\n"+lostGateBody)))
+	waitOn(t, ownerAsks(t, h))
+	require.NoError(t, client.Reply(testItem, Reply{Text: "go"}))
+	waitOn(t, theLostJobShows(t, h, testItem))
+
+	before := hosts.proofReads()
+
+	hosts.prove(model.LostProof{Kind: model.LostStopped})
+	require.NoError(t, client.Reply(testItem, Reply{Text: "CONTINUE"}))
+	require.ErrorContains(t, receive(t, done).err, "proof=stopped")
+
+	assert.Equal(t, before+1, hosts.proofReads())
+	assert.Equal(t, []string{"go", "CONTINUE"}, takenTexts(t, engine), "each answer is taken once, by the wait that it answers")
+}
+
+// takenTexts is the text of each answer that the takes of the run recorded, in their order.
+func takenTexts(t *testing.T, engine *Engine) []string {
+	t.Helper()
+
+	steps, err := dbos.GetWorkflowSteps(engine.ctx, testRun)
+	require.NoError(t, err)
+
+	var texts []string
+
+	for _, step := range steps {
+		output, isText := step.Output.(string)
+		if step.StepName != takeStep || !isText {
+			continue
+		}
+
+		var (
+			taken takenMessage
+			said  voice
+		)
+
+		require.NoError(t, json.Unmarshal([]byte(output), &taken))
+		require.NoError(t, json.Unmarshal(taken.Message.Value, &said))
+
+		texts = append(texts, said.Text)
+	}
+
+	return texts
+}
 
 func TestLostJob_ContinueAfterTheHostCameBackReadsTheProofBeforeAnyRerun(t *testing.T) {
 	t.Parallel()
@@ -634,7 +685,7 @@ func TestLostJob_ContinueAfterTheHostCameBackReadsTheProofBeforeAnyRerun(t *test
 
 	// The calls of the workflow have a colon in their names; the lifecycle steps and the records of the library have none.
 	steps := slices.DeleteFunc(stepNamesOf(t, engine, testRun), func(name string) bool { return !strings.Contains(name, ":") && name != exclusiveName })
-	assert.False(t, unpatchedChange(goldenLostAskSteps, steps), "the steps of the owner wait for a lost gate job changed with no marker: put the change behind a patch. The gate steps belong to the gate module and wait:notify to the core module (stepmodules.go)")
+	assert.False(t, unpatchedChange(goldenLostAskSteps, steps), "the steps of the owner wait for a lost gate job changed with no marker: put the change behind a patch. The gate steps belong to the gate module and the steps of the wait to the inbox module (stepmodules.go)")
 	assert.EqualValues(t, 1, gateRecordOf(t, engine, testRun, "gate:check#1")[hostLossesKey], "a loss proven after an answer of the owner counts as the first loss of the tree")
 
 	shown, err := dbos.GetEvent[LostJobShown](engine.ctx, testRun, lostJobKey, time.Millisecond)
@@ -690,7 +741,9 @@ func TestLostJob_AnAskThatCannotShowTheLostJobEndsTheGate(t *testing.T) {
 
 	engine := idleEngine(t, newHarness(t))
 
-	_, err := engine.askLost(engine.ctx, ExclusiveInput{Project: testProject, Item: testItem}, "gate:check#1", LostJob{Job: "job-1", Host: "gpu-b", Limit: true})
+	s := &script{e: engine, ctx: engine.ctx, in: ItemInput{Project: testProject, Item: testItem}}
+
+	_, err := s.askLost("gate:check#1", LostJob{Job: "job-1", Host: "gpu-b", Limit: true})
 
 	require.ErrorContains(t, err, "item 12 cannot show the lost gate job")
 }
