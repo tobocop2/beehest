@@ -201,7 +201,9 @@ func TestSandbox_ACommandThatRanKeepsItsResultWhenItPrintsTheLineOfSystemdRun(t 
 func TestSandbox_AStopThatFailsAfterASilentHostJobKeepsItsResult(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
 	fakeSystemctl(t, "#!/bin/sh\necho 'Access denied' >&2\nexit 1\n")
 
-	box := scopedBox(t, &recorder{silent: true, code: 1})
+	fakeSystemdRun(t, false)
+
+	box := scopedBox(t, starter{})
 	runs := program.Programs{
 		Here: func(string, string) (time.Duration, bool, error) { return time.Hour, true, nil },
 		Sandbox: program.Sandbox{
@@ -211,7 +213,7 @@ func TestSandbox_AStopThatFailsAfterASilentHostJobKeepsItsResult(t *testing.T) {
 		},
 	}
 
-	got, err := runs.Run(t.Context(), program.Request{Project: "p", Item: "1", Run: []string{"true"}, Host: "build", EmptyFolder: true})
+	got, err := runs.Run(t.Context(), program.Request{Project: "p", Item: "1", Run: []string{"false"}, Host: "build", EmptyFolder: true})
 
 	require.NoError(t, err)
 	assert.Equal(t, 1, got.RC)
