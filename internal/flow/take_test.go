@@ -41,7 +41,7 @@ func heal(h *harness) {
 }
 
 // resultFrom reopens the failed test run from the step and returns the error of its new end.
-func resultFrom(t *testing.T, engine *Engine, client *Client, step int) error {
+func resultFrom(t *testing.T, engine *Engine, client *Client, step uint) error {
 	t.Helper()
 
 	require.NoError(t, client.reopen(testRun, dbos.WithRewindStartStep(step)))
@@ -78,7 +78,7 @@ func TestResume_AMessageTakenAboveTheCutIsUnreadAgain(t *testing.T) {
 func TestResume_AnUnreadMessageStaysUnreadWhereverTheCutIs(t *testing.T) {
 	t.Parallel()
 
-	for name, cut := range map[string]int{"at the first step": 0, "after the first step": 1} {
+	for name, cut := range map[string]uint{"at the first step": 0, "after the first step": 1} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
