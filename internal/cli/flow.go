@@ -346,7 +346,7 @@ const runLong = "Take one item through its workflow.\nName the project when the 
 	"If the run has already ended when the stop begins, the next Ctrl-C exits at once with the exit code of the run: 0 for a finished run, 1 for a failed or stopped run.\n" +
 	"If the last run failed, beehest run refuses and names the step that failed. Run beehest resume, then beehest run. If the resume refuses the run, run beehest cancel, then beehest run: the cancel ends the failed run, and the next run starts a new attempt.\n" +
 	"After a finished or a canceled run, beehest run starts a new run.\n" +
-	"With --" + onOpenFlag + " replace, an open run of the item is canceled with its children, as beehest cancel does, and the next attempt starts. The run that the command starts pins the workflow file that the command names. A failed run is still refused, and so is an open run of another project.\n" +
+	"With --" + onOpenFlag + " replace, an open run of the item is canceled with its children, as beehest cancel does, and the next attempt starts. The run that the command starts pins the workflow file that the command names. An item with rounds that has an open pass is the exception: the command joins the pass, cancels nothing and keeps the file that the pass pinned. A failed run is still refused, and so is an open run of another project.\n" +
 	"With --" + debounceFlag + " <duration>, the start waits that long. A later start of the item in the window takes the place of this one: one run starts, with the workflow file of the last start. A start after the window makes a new run. The hold ends 10 windows after the first start. With --" + onOpenFlag + " replace, the first start cancels the open run at once.\n\n" +
 	"If another engine holds the state folder, beehest run gives the item to that engine and waits for the result. " +
 	"The engine must be the same build, or the command refuses. The run waits in the items queue, so agents.max_concurrent applies, and its progress shows in the log of that engine. " +
@@ -585,8 +585,9 @@ func (f flowCommands) runItem(stdout, stderr io.Writer, cfg config.Config, opts 
 }
 
 // continued returns the id of the open run that the start continues. A start that replaces the open run, or that takes the place of a delayed one, continues none.
+// An open pass is the exception for a replace: the start joins the pass and names it.
 func continued(open flow.OpenRun, opts flow.Options) string {
-	if opts.OnOpen == workflow.OnOpenReplace || (opts.Debounce > 0 && open.Delayed) {
+	if (opts.OnOpen == workflow.OnOpenReplace && !open.Pass) || (opts.Debounce > 0 && open.Delayed) {
 		return ""
 	}
 
@@ -774,7 +775,7 @@ func (f flowCommands) openRun(stdout io.Writer, client Steering, opts flow.Optio
 		return open, nil
 	}
 
-	if opts.OnOpen == workflow.OnOpenReplace {
+	if opts.OnOpen == workflow.OnOpenReplace && !open.Pass {
 		_, _ = fmt.Fprintf(stdout, "item %s replaces its open run, which pinned %s\n", item, open.File)
 
 		return open, nil

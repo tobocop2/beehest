@@ -114,18 +114,33 @@ func startProject(open run, item, project string) error {
 // so the run moves only when every module that the run used has the same version here, and the refusal names the module.
 // The read of the run, the check and the move run under probe.lock, so a second mover waits, reads the run on this build and moves nothing.
 func (c *Client) moveIfOtherBuild(ctx context.Context, plan attemptPlan, item string) error {
+	return c.moveNamed(ctx, plan, item, "")
+}
+
+// moveNamed is moveIfOtherBuild for a start that names the run it continues. An empty name moves the newest run of the item.
+func (c *Client) moveNamed(ctx context.Context, plan attemptPlan, item, named string) error {
 	if !plan.Move {
 		return nil
 	}
 
-	return c.underProbe(func() error { return c.moveHeld(ctx, item) })
+	return c.underProbe(func() error { return c.moveHeld(ctx, item, named) })
 }
 
 // moveHeld is the move while probe.lock is held. It reads the run again: a run that another mover already put on this build needs no move.
-func (c *Client) moveHeld(ctx context.Context, item string) error {
-	last, err := c.newest(item)
+// A start that names a run reads that run and no other: when it is over, nothing moves and the join gives its end.
+func (c *Client) moveHeld(ctx context.Context, item, named string) error {
+	read := func() (run, error) { return c.newest(item) }
+	if named != "" {
+		read = func() (run, error) { return c.runWithID(named) }
+	}
+
+	last, err := read()
 	if err != nil || last.Status.ApplicationVersion == c.version {
 		return err
+	}
+
+	if last.terminal() && named != "" {
+		return nil
 	}
 
 	if last.terminal() {
