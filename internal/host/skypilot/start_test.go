@@ -122,6 +122,7 @@ func TestStart_AClusterThatThisStartDidNotCreateIsNeverDeleted(t *testing.T) {
 		fails bool
 	}{
 		"the cluster existed":                  {&cloud{listed: true, launch: launchFails}, true},
+		"another user has this name":           {&cloud{others: []string{clusterName}, launch: launchFails}, true},
 		"the read before the start fails":      {&cloud{status: &unread, launch: launchFails}, true},
 		"the read before the start is unknown": {&cloud{status: &garbage, launch: launchFails}, true},
 		"the start works":                      {&cloud{launch: launchWorks}, false},

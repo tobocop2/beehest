@@ -38,9 +38,10 @@ const runLimitKey = "gcp.managed_instance_group.run_duration="
 const noLoginWord = "gcp.remote_identity=SERVICE_ACCOUNT"
 
 // The set-up runs in a new bash, so that `timeout` can end it with its children. The new bash is interactive, so it reads ~/.bashrc as the shell of SkyPilot does.
-// shellStart: an interactive bash ignores the signal of `timeout` without the trap, and gives each command its own process group without `set +m`.
+// shellStart: without `set +m`, an interactive bash gives each command its own process group, which the time limit does not kill.
+// SkyPilot runs the set-up with no terminal. With one, the new bash leaves the process group of `timeout` and the limit misses the children of the set-up.
 const (
-	shellStart = "set +m\ntrap 'exit 124' TERM"
+	shellStart = "set +m"
 	setupMark  = "BEEHEST_SETUP"
 )
 
