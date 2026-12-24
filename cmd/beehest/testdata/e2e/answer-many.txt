@@ -26,7 +26,7 @@ stderr '1 of 2 runs did not take the answer'
 exec beehestreal status
 stdout 'paused: Ship two\?'
 exec beehestreal answer --all --question 'Ship two' no
-stdout -count=1 '\tanswered$'
+stdout -count=1 '\tanswered\tno$'
 wait
 
 -- origin/readme.txt --

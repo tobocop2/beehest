@@ -218,7 +218,11 @@ type runEnd struct {
 }
 
 func answered(text string) func(cli.Steering) error {
-	return func(client cli.Steering) error { return client.Reply(continuedItem, flow.Reply{Text: text}) }
+	return func(client cli.Steering) error {
+		_, err := client.Answer(continuedItem, flow.Reply{Text: text})
+
+		return err
+	}
 }
 
 var runEnds = map[string]runEnd{

@@ -176,6 +176,8 @@ type fakeSteering struct {
 	closeOK bool
 	// answerErrs makes the answer of one item fail, whatever s.err holds.
 	answerErrs map[string]error
+	// choice is the choice that Answer reports for an answer that the run takes.
+	choice string
 	// resumeErrs makes the resume of one item fail, whatever s.err holds.
 	resumeErrs map[string]error
 	// spoken gets each message of Say when it is set. listeningErr is what Listening returns as its error. during runs in Follow after its entries.
@@ -335,7 +337,7 @@ func (s *fakeSteering) Schedules() ([]flow.ScheduleInfo, error) {
 	return s.schedules, s.schedulesErr
 }
 
-func (s *fakeSteering) Reply(item string, reply flow.Reply) error {
+func (s *fakeSteering) Answer(item string, reply flow.Reply) (string, error) {
 	call := "answer " + item + " " + reply.Text
 	if reply.From != "" {
 		call = "answer-as " + reply.From + " " + item + " " + reply.Text
@@ -351,7 +353,11 @@ func (s *fakeSteering) Reply(item string, reply flow.Reply) error {
 
 	s.calls = append(s.calls, call)
 
-	return cmp.Or(s.answerErrs[item], s.err)
+	if err := cmp.Or(s.answerErrs[item], s.err); err != nil {
+		return "", err
+	}
+
+	return s.choice, nil
 }
 
 func (s *fakeSteering) Send(item string, msg flow.Outgoing) (string, error) {

@@ -530,41 +530,59 @@ func (r Reply) check() error {
 // A wait with via takes no Reply: its answers are comments on the forge, and Reply refuses it.
 // A second Reply with the same key inserts nothing.
 func (c *Client) Reply(item string, reply Reply) error {
+	_, err := c.Answer(item, reply)
+
+	return err
+}
+
+// Answer is Reply that also returns the choice that it sent, or an empty text when the wait sets no choices.
+func (c *Client) Answer(item string, reply Reply) (string, error) {
 	if err := reply.check(); err != nil {
-		return err
+		return "", err
 	}
 
 	last, err := reachOf(c.store(), c.version, item)
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	info, err := c.requireQuestion(item, last)
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	return c.deliver(info, reply)
 }
 
 // deliver sends an answer to the inbox of the run, after the open wait accepts it. The idempotency key of the DBOS send is the key of the answer under the reserved topic, so it cannot equal the key of a beehest send: that key may not start with the reserved prefix.
-func (c *Client) deliver(info RunInfo, reply Reply) error {
-	asked := info.Asked
-
-	text, err := asked.takes(reply)
+func (c *Client) deliver(info RunInfo, reply Reply) (string, error) {
+	text, err := info.Asked.takes(reply)
 	if err != nil {
-		return err
+		return "", err
 	}
 
-	reply.Text = text
 	reply.Key = cmp.Or(reply.Key, strings.ToLower(rand.Text()))
-	reply.Text = c.redact(reply.Text)
+	reply.Text = c.redact(text)
 
+	return info.Asked.picked(reply.Text), c.send(info, reply)
+}
+
+// send stores the note of an answer and then sends the answer.
+func (c *Client) send(info RunInfo, reply Reply) error {
 	if err := c.sayNote(info.ID, reply); err != nil {
 		return err
 	}
 
-	return dbos.Send(c.flow, info.ID, reply.envelope(asked), inboxTopic, dbos.WithIdempotencyKey(answerTopic+"."+reply.Key))
+	return dbos.Send(c.flow, info.ID, reply.envelope(info.Asked), inboxTopic, dbos.WithIdempotencyKey(answerTopic+"."+reply.Key))
+}
+
+// picked returns the text when the wait sets choices, or an empty text when it sets none.
+func (a *Asked) picked(text string) string {
+	if a == nil || len(a.Choices) == 0 {
+		return ""
+	}
+
+	return text
 }
 
 // takes returns the text that the open wait takes from an answer, or why it refuses the answer. A nil wait names no people and sets no choices.

@@ -1,6 +1,8 @@
 package gate
 
 import (
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -114,30 +116,49 @@ func stepWord(project model.Project, pins []Pin, n int, spec model.GateSpec) str
 	limit := hostLimit(project)
 	tool := tailTool(program)
 
-	return held + "{ { " + run + "; } > " + file + " 2>&1; " + code + "=$?; " + catTool(program) + " " + file + "; " + output + "=$(" + tool + " -c " + strconv.Itoa(limit) + " " + file + "); " +
+	return "{ " + held + "{ " + run + "; } > " + file + " 2>&1; " + code + "=$?; " + catTool(program) + " " + file + "; " + output + "=$(" + tool + " -c " + strconv.Itoa(limit) + " " + file + "); " +
 		cutProbe(cut, tool, file, limit) + counted + `; [ "$` + code + `" = 0 ] || stepfail=1; }`
 }
 
-// countWords are the words that count the test cases of the reports of step n: the one before the step reads whether the files of the glob already hold a case,
-// and the one after it keeps the counts for the marker line. A step with no report has neither. Files that held a case before the step, which an earlier step
-// wrote, give no count, as the count would hold the tests of that step too.
+// countWords are the words of the test counts of step n: the one before the step reads whether a file already matches the glob, and the one after it counts the
+// reports that the step wrote. There is no count where this cannot be sure of the number that countTests gives for the same files.
 func countWords(glob string, n int) (before, after string) {
-	if glob == "" {
+	if glob == "" || filepath.IsAbs(glob) || strings.Contains(glob, `\`) || strings.HasPrefix(glob, "[") || strings.Contains(glob, "/[") {
 		return "", ""
 	}
 
 	number := strconv.Itoa(n + 1)
-	held, total, skipped, counts := "bhheld"+number, "bhall"+number, "bhskip"+number, "bhtests"+number
-	read := "cat " + globWord(glob) + " 2>/dev/null"
-	count := func(element string) string {
-		return "$(" + read + " | grep -oE '<" + element + "([[:space:]/>]|$)' | wc -l)"
+	held, counts := "bhheld"+number, "bhtests"+number
+	files := "./" + globWord(glob)
+	read := "cat " + files + " 2>/dev/null"
+	sure := []string{`[ "$((` + held + `))" -eq 0 ]`}
+
+	if hidden := hiddenWords(glob); hidden != "" {
+		sure = append(sure, `[ -z "$(for f in `+hidden+`; do [ ! -f "$f" ] || echo x; done)" ]`)
 	}
 
-	before = held + "=" + "$(" + read + " | grep -c '<testcase'); "
-	after = "; " + counts + `=; [ "$` + held + `" != 0 ] || { ` + total + "=" + count("testcase") + "; " + skipped + "=" + count("skipped") + "; " +
-		`[ "$((` + total + `))" -eq 0 ] || ` + counts + `="` + testsWord + "$((" + total + "))" + skippedWord + "$((" + skipped + `))"; }`
+	sure = append(sure, read+" | iconv -f UTF-8 -t UTF-8 >/dev/null 2>&1", `[ "$(`+read+` | tr -d '\000' | wc -c)" -eq "$(`+read+` | wc -c)" ]`)
+
+	before = held + "=$(ls -d " + files + " 2>/dev/null | wc -l); "
+	after = "; " + counts + "=; if " + strings.Join(sure, " && ") + "; then " + counts + `=$(LC_ALL=C awk "$` + countProgramVar + `" ` + files + " 2>/dev/null) || " + counts + "=; fi"
 
 	return before, after
+}
+
+// hiddenWords are the glob words of the files with a leading dot that the glob of this machine matches and the glob of a shell does not.
+func hiddenWords(glob string) string {
+	parts := strings.Split(glob, "/")
+	words := make([]string, 0, len(parts))
+
+	for i, part := range parts {
+		if strings.HasPrefix(part, "*") || strings.HasPrefix(part, "?") {
+			hidden := slices.Clone(parts)
+			hidden[i] = "." + strings.TrimPrefix(part, "?")
+			words = append(words, "./"+globWord(strings.Join(hidden, "/")))
+		}
+	}
+
+	return strings.Join(words, " ")
 }
 
 // cutProbe is the word that sets the variable cut to cutWord when the file is longer than limit bytes. It reads the file from the byte after the limit and keeps one byte of it.
@@ -157,6 +178,10 @@ func resultVarNames(n int) (code, output, cut string) {
 func stepWords(project model.Project, pins []Pin) []string {
 	specs := Specs(project)
 	words := make([]string, 0, len(specs))
+
+	if hasReport(project) {
+		words = append(words, countProgramVar+"="+model.ShellQuote(countProgram()))
+	}
 
 	for n, spec := range specs {
 		words = append(words, stepWord(project, pins, n, spec))

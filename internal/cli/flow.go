@@ -126,8 +126,9 @@ type Forking interface {
 
 // Messaging delivers to the open run of an item: an answer to a wait, a message to a recv, or a message to the agent.
 type Messaging interface {
-	// Reply sends an answer to the open wait of an item. A wait that names people needs the name of the person in From.
-	Reply(item string, reply flow.Reply) error
+	// Answer sends an answer to the open wait of an item and returns the choice that it sent, or an empty text when the wait sets none.
+	// A wait that names people needs the name of the person in From.
+	Answer(item string, reply flow.Reply) (string, error)
 	// Send puts a message on the inbox of the open run of an item and returns its id.
 	Send(item string, msg flow.Outgoing) (string, error)
 	// Say stores a message for the agent of the open run of a run id or an item id, and returns the id of the message.
@@ -1396,16 +1397,27 @@ func replyAll(out io.Writer, client Steering, items []string, reply flow.Reply) 
 
 // replyTo answers one item, prints its line, and reports whether the run took the answer.
 func replyTo(out io.Writer, client Steering, item string, reply flow.Reply) bool {
-	err := client.Reply(item, reply)
+	choice, err := client.Answer(item, reply)
 	if err != nil {
 		_, _ = fmt.Fprintf(out, "%s\trefused: %s\n", item, model.OneLine(err.Error()))
 
 		return false
 	}
 
-	_, _ = fmt.Fprintf(out, "%s\tanswered\n", item)
+	printAnswered(out, item, choice)
 
 	return true
+}
+
+// printAnswered prints the line of a run that took an answer, with the choice that it got when the wait sets choices.
+func printAnswered(out io.Writer, item, choice string) {
+	if choice != "" {
+		item += "\tanswered\t" + model.OneLine(choice)
+	} else {
+		item += "\tanswered"
+	}
+
+	_, _ = fmt.Fprintln(out, item)
 }
 
 // picked returns the item of each run that the selectors pick, once each, in the order of the status list.
@@ -1441,7 +1453,17 @@ func (f flowCommands) answer(cmd *cobra.Command, flag string, many manyAnswer, r
 
 	reply.Text = strings.Join(args[1:], " ")
 
-	return f.withClient(cmd, flag, func(client Steering) error { return client.Reply(args[0], reply) })
+	return f.withClient(cmd, flag, func(client Steering) error { return answerOne(cmd.OutOrStdout(), client, args[0], reply) })
+}
+
+// answerOne answers one item. It prints a line only for a wait with choices, so the person sees which choice a number picked.
+func answerOne(out io.Writer, client Steering, item string, reply flow.Reply) error {
+	choice, err := client.Answer(item, reply)
+	if err == nil && choice != "" {
+		printAnswered(out, item, choice)
+	}
+
+	return err
 }
 
 const answerLong = "Answer the question of a paused item.\n" +
@@ -1449,7 +1471,7 @@ const answerLong = "Answer the question of a paused item.\n" +
 	"A wait that sets via takes no answer from this command: the people answer with a comment on the pull request or issue that via names.\n" +
 	"A wait that sets choices takes only those texts. A wait that sets a schema takes only a text that fits it, read as a JSON document or as plain text, so 500 fits an integer and a string. " +
 	"beehest status shows the people, the choices, the schema and who answered.\n" +
-	"For a wait with choices, the number of a choice works too, counted from 1 in the order of the list: beehest answer 7 2. A text that is a choice stands for itself, also when it is a number.\n" +
+	"For a wait with choices, the number of a choice works too, counted from 1 in the order of the list: beehest answer 7 2. A text that is a choice stands for itself, also when it is a number. The command prints the choice that it sent.\n" +
 	"Add --note <text> to give the agent a condition or a reason with the answer. The next agent step of the run that may edit gets the answer and the note, as with beehest say. A run that takes no message refuses the note and the answer.\n" +
 	"Add --key <key> to make a retry safe: an answer with a key that the run already got is not sent again.\n" +
 	"For a wait with no via, beehest does not prove the name: anyone who can run beehest answer on the run can give any name that the wait asks.\n\n" +

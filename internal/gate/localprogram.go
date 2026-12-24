@@ -50,7 +50,10 @@ func localVerdict(ctx context.Context, request Request, head, out string, code i
 	case code == model.ExitTimedOut:
 		return timedOut(request, head, out), nil
 	case code == 0:
-		return Result{Passed: true, Head: head, Steps: hostSteps(project, StatusPass)}, nil
+		steps := hostSteps(project, StatusPass)
+		giveCounts(steps, out, project)
+
+		return Result{Passed: true, Head: head, Steps: steps}, nil
 	}
 
 	return failedJob(project, head, out), nil

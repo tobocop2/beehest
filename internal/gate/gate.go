@@ -691,6 +691,11 @@ func countedSteps(ctx context.Context, host Remote, project model.Project, id mo
 		return
 	}
 
+	giveCounts(steps, log, project)
+}
+
+// giveCounts gives each step the test counts of its marker line in the log.
+func giveCounts(steps []Step, log string, project model.Project) {
 	for i, step := range stepMarkerResults(log, project) {
 		steps[i].Tests = step.Tests
 	}

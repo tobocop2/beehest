@@ -61,7 +61,9 @@ func TestReply_ANumberPicksTheChoiceAndTheNoteReachesTheNextAgentStep(t *testing
 	waitOn(t, ownerAsks(t, harness))
 
 	require.EqualError(t, client.Reply(testItem, Reply{Text: "3", Note: "never stored"}), errRefusedAnswer.Error()+`: "3" is not one of the choices: yes, no, not yet`)
-	require.NoError(t, client.Reply(testItem, Reply{Text: "2", Note: "only after the release", Key: strings.Repeat("k", 64)}))
+	choice, err := client.Answer(testItem, Reply{Text: "2", Note: "only after the release", Key: strings.Repeat("k", 64)})
+	require.NoError(t, err)
+	require.Equal(t, "no, not yet", choice)
 	require.NoError(t, receive(t, done).err)
 
 	require.Len(t, got, 1)

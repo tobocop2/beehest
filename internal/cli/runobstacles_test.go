@@ -90,3 +90,28 @@ func TestAnswer_TheNoteGoesWithTheAnswer(t *testing.T) {
 	require.Equal(t, 0, code, stderr)
 	assert.Equal(t, []string{"answer 12 2 note=only after the release"}, rig.steering.calls)
 }
+
+func TestAnswer_PrintsTheChoiceThatItSent(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	rig.steering.choice = "Drop after a day"
+
+	code, stdout, stderr := rig.execute(t.Context(), "answer", "12", "2")
+
+	require.Equal(t, 0, code, stderr)
+	assert.Equal(t, "12\tanswered\tDrop after a day\n", stdout)
+}
+
+func TestAnswer_AllPrintsTheChoiceThatEachRunGot(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	rig.steering.infos = []flow.RunInfo{waiting("12", "p", "which?")}
+	rig.steering.choice = "keep"
+
+	code, stdout, stderr := rig.execute(t.Context(), "answer", "--all", "1")
+
+	require.Equal(t, 0, code, stderr)
+	assert.Equal(t, "12\tanswered\tkeep\n", stdout)
+}

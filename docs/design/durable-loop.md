@@ -63,7 +63,7 @@ The `gate` step runs the gate of the project and reports `passed`, `head`, `tree
 
 - `steps` lists each step of the gate with its `name` and its `status` (`pass`, `fail` or `unknown`).
 - `tree` is the tree id of `head`, read from the worktree before the gate runs.
-- `beehest status` names the result of each step of the newest gate of a run, also for a green gate. For a step with a JUnit report, it gives the number of tests that ran and that were skipped. A step with no report gets no number. For a gate on a build host, it also names the host and the path of the log there. A workflow reads none of these counts, hosts or paths.
+- `beehest status` names the result of each step of the newest gate of a run, also for a green gate. For a step with a JUnit report, it gives the number of tests that ran and that were skipped. A step with no report gets no number. A build host counts a report as this machine does, or gives no number, as for a report that was cut. For a gate on a build host, it also names the host and the path of the log there. A workflow reads none of these counts, hosts or paths.
 - A gate that runs a program records an empty `tree`. A resumed host job also records an empty `tree`, unless the resumed head equals the current head.
 
 #### The `follow_ups` argument of the review loop
@@ -556,7 +556,7 @@ The loop also gates on the violations of the lane runs. The latest violations ar
 
 #### The wait for the owner
 
-If the loop used all its rounds, the `exhausted` field of its result is true. The `wait` call in the example then sets a question for the owner and waits for a durable receive. `beehest status` shows the question. `beehest answer <item> <text>` sends the answer. `beehest resume <item>` queues the run of a failed item again, and `beehest run <item>` continues it. The `settle` agent step applies the answer, and the run continues.
+If the loop used all its rounds, the `exhausted` field of its result is true. The `wait` call in the example then sets a question for the owner and waits for a durable receive. `beehest status` shows the question. `beehest answer <item> <text>` sends the answer. The `settle` agent step applies the answer, and the run continues.
 
 **Deadline.**
 
@@ -582,7 +582,7 @@ If the loop used all its rounds, the `exhausted` field of its result is true. Th
 | `holds = "12"` | Only with `to`, `choices` or `schema`. The tracker id of an item. The wait sets the status `hold` of that item once it is open and takes an answer, as the step `item_status:<name>-hold`. A replay reads the step back and sets the status once. |
 | `via = 12` | The number of the pull request or issue whose conversation comments answer the wait. A wait with `to` needs `via`, and a wait with `via` needs `to`. See "Answers from the forge". |
 
-**The number of a choice.** For a wait with `choices`, `beehest answer <item> 2` gives the second choice of the list. A text that is a choice stands for itself, also when it is a number.
+**The number of a choice.** For a wait with `choices`, `beehest answer <item> 2` gives the second choice of the list. A text that is a choice stands for itself, also when it is a number. The command prints the choice that it sent.
 
 **A note with an answer.** `--note <text>` gives the agent a condition or a reason. The run stores the answer and the note as a message before it takes the answer, and the next agent step of the run that may edit reads it, as with `beehest say`. A run that takes no message refuses the note and the answer.
 
@@ -661,7 +661,7 @@ These flags narrow the list. A run must fit every flag that is set.
 
 For each picked run, the command makes the same call as `beehest answer <item> <text>` (with `--as` when given). So each answer is the same recorded message, and each refusal rule holds for each run: a wrong name, a text outside `choices`, a stranded run or a run that ended.
 
-- The command prints one line for each run: `<item>	answered` or `<item>	refused: <reason>`.
+- The command prints one line for each run: `<item>	answered` or `<item>	refused: <reason>`. For a wait with `choices`, the line ends with a tab and the choice that the command sent.
 - A refusal does not stop the other runs.
 - The exit code is 0 when every picked run took the answer. It is 1 when a run refused or when no run waits.
 - The command refuses a selector flag without `--all`, and `--all` with no text.
@@ -1134,7 +1134,7 @@ These commands change the place of a gate and stop a running gate for a person. 
 
 #### `beehest resume <item>`
 
-`resume` reopens the cancelled or the failed run. Then `beehest run <item>` continues it from the last finished step. To reopen every failed run after an outage, see [Resume many runs](#resume-many-runs-beehest-resume---failed).
+`resume` reopens the cancelled or the failed run. Then `beehest run <item>` continues it from the last finished step. The command says that the run is queued and names `beehest run <item>`. To reopen every failed run after an outage, see [Resume many runs](#resume-many-runs-beehest-resume---failed).
 
 When the store refuses the record of a step, the step records its failure at once, under the same name at the next step id. The resume goes back to the first failed record, so the refused step runs again and no record after it stays. `beehest status <run id>` shows such a step as failed. A canceled run records no failure, and a step whose error DBOS has already recorded, also after its retries, records nothing more. If the store refuses the failure record too, the engine logs a warning. The records that DBOS writes itself (the start of a child run, `DBOS.sleep`) are outside this rule.
 
