@@ -469,7 +469,7 @@ func swarmSignatures() map[string][]Param {
 // mergeParams are the parameters of merge: the members of one union in landing order, and the gate that an earlier call of the run recorded on that union.
 func mergeParams() []Param {
 	return []Param{
-		{Name: "members", Kind: KindList, Rule: membersRule, Members: true},
+		{Name: "members", Kind: KindList, Required: true, Rule: membersRule, Members: true, Why: "The members are the members of the gated union, one struct(item = ..., head = ..., closes = [...]) for each, in the order to land them."},
 		filled("base"), filled("repo"),
 		{Name: gateName, Kind: KindAny, AsValue: true},
 		opt(holdKeyword, KindText), ruled("own", KindDict, ownRule), forbidText(),

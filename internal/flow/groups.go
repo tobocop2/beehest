@@ -2,6 +2,7 @@ package flow
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strings"
 
@@ -10,7 +11,8 @@ import (
 
 // blockList holds what the generated documents show of each builtin. A line in brackets starts a group, and each line below it is `name: sentence`,
 // with `forge` after the name for a builtin that reads or writes a forge. The order of the lines is the order of the documents: the ones to learn first
-// are at the top of their group. The generator refuses a builtin that is in no line. NeedsForge changes no refusal of the engine.
+// are at the top of their group. The generator refuses a builtin that is in
+// no line, and a line that names no builtin. NeedsForge changes no refusal of the engine: a test of cmd/beehest runs each builtin in a project with no forge.
 const blockList = `
 [Do work]
 agent: Run one agent step and return what the agent wrote.
@@ -37,7 +39,7 @@ run_read: Return the last run of each item, and the free slots.
 lease_take: Hold a named lease of the project across steps.
 lease_release: Free a lease that this run holds.
 [Deliver]
-push forge: Push a commit to a branch. The engine does it, not the agent.
+push: Push a commit to a branch. The engine does it, not the agent.
 pr_open forge: Open the draft pull request of the item.
 pr_review forge: Post a review on a pull request, at the commit that you read.
 merge forge: Merge a group of pull requests in order.
@@ -49,14 +51,14 @@ pr_edit forge: Replace the title or the body of the pull request of the item.
 pr_read forge: Read the pull request of an item.
 pr_state forge: Read if a pull request is open, closed or merged.
 pr_fetch forge: Fetch the head of a pull request.
-pr_list forge: List the open pull requests.
-pr_merged forge: List the pull requests that were merged into a base.
-pr_history forge: List every pull request of an item.
-pr_closing forge: Return the issues that a merge would close.
+pr_list: List the open pull requests.
+pr_merged: List the pull requests that were merged into a base.
+pr_history: List every pull request of an item.
+pr_closing: Return the issues that a merge would close.
 pr_take forge: Post a notice on another person's pull request, or take it over.
 preflight forge: Check that the pull request of the item can go on.
-ci_sweep forge: Cancel or rerun Actions runs, if the project sets vars.ci_once.
-push_tag forge: Push a tag. The push never moves a tag.
+ci_sweep: Cancel or rerun Actions runs, if the project sets vars.ci_once.
+push_tag: Push a tag. The push never moves a tag.
 hand_off forge: Mark pull requests ready and wait until each is merged or set aside.
 landing_proof forge: Check that each merged pull request is on the base.
 base_tip forge: Fetch the base branch and return its newest commit.
@@ -67,7 +69,7 @@ item_create: File a new item in the tracker.
 item_comment: Comment on an item.
 item_status: Set an item to open, closed or hold.
 item_stop: Record why an item stopped.
-issue_state forge: Read if an issue is open or closed.
+issue_state: Read if an issue is open or closed.
 issue_edit forge: Change the labels or the milestone of an issue or pull request.
 issue_assignees forge: Return who holds an issue.
 keep_issues: Find the issues that a line says to keep open.
@@ -93,9 +95,9 @@ forbidden_patterns: Find which forbidden patterns a text matches.
 
 // blockRow is the line of one builtin in blockList.
 type blockRow struct {
-	group, summary string
-	forge          bool
-	rank           int
+	line, group, summary string
+	forge                bool
+	rank                 int
 }
 
 // blockRows reads blockList by builtin name.
@@ -111,15 +113,16 @@ func blockRows() map[string]blockRow {
 
 		if head, summary, found := strings.Cut(line, ": "); found {
 			name, forge := strings.CutSuffix(head, " forge")
-			rows[name] = blockRow{group: group, summary: summary, forge: forge, rank: len(rows)}
+			rows[name] = blockRow{line: line, group: group, summary: summary, forge: forge, rank: len(rows)}
 		}
 	}
 
 	return rows
 }
 
-// described sets the group, the sentence and the forge need of each builtin and puts the builtins in the order of blockList. A builtin in no line gets no group, and the generator of the documents refuses it.
-func described(builtins []step.Builtin) []step.Builtin {
+// described sets the group, the sentence and the forge need of each builtin and puts the builtins in the order of blockList. A builtin in no line gets no group, and
+// stale holds each line that names no builtin. The generator of the documents refuses both.
+func described(builtins []step.Builtin) (sorted []step.Builtin, stale []string) {
 	rows := blockRows()
 
 	for i := range builtins {
@@ -129,5 +132,20 @@ func described(builtins []step.Builtin) []step.Builtin {
 
 	slices.SortStableFunc(builtins, func(a, b step.Builtin) int { return cmp.Compare(rows[a.Name].rank, rows[b.Name].rank) })
 
-	return builtins
+	return builtins, staleLines(rows, builtins)
+}
+
+// staleLines lists the lines of rows that name none of the builtins, in their order.
+func staleLines(rows map[string]blockRow, builtins []step.Builtin) []string {
+	for _, builtin := range builtins {
+		delete(rows, builtin.Name)
+	}
+
+	var lines []string
+
+	for _, row := range slices.SortedFunc(maps.Values(rows), func(a, b blockRow) int { return cmp.Compare(a.rank, b.rank) }) {
+		lines = append(lines, row.line)
+	}
+
+	return lines
 }

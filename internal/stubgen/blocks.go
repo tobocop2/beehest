@@ -58,6 +58,8 @@ func blockGroupsOf(modules []step.Module) ([]blockGroup, error) {
 	)
 
 	for _, module := range modules {
+		problems = append(problems, checkListed(module))
+
 		for _, builtin := range module.Builtins {
 			problems = append(problems, checkDescribed(module.Name, builtin))
 			groups = addToGroup(groups, builtin)
@@ -72,6 +74,15 @@ func blockGroupsOf(modules []step.Module) ([]blockGroup, error) {
 func checkDescribed(module string, builtin step.Builtin) error {
 	if builtin.Group == "" || builtin.Summary == "" {
 		return fmt.Errorf("the builtin %q has no group or no summary. Give it both where module %q declares it", builtin.Name, module)
+	}
+
+	return nil
+}
+
+// checkListed fails for a line of the documents that names no builtin of the module.
+func checkListed(module step.Module) error {
+	if len(module.StaleLines) > 0 {
+		return fmt.Errorf("module %q has a line for no builtin of its own: %q. Remove the line, or give it the name of a builtin", module.Name, module.StaleLines)
 	}
 
 	return nil

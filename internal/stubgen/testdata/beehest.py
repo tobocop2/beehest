@@ -26,7 +26,7 @@ def agent(prompt: str, model: str, runner: str = None, inputs: dict = None, outp
     """Run one agent step and return its result: the outputs that the agent wrote, its session, the skills it called and the cost of the step.
 
     Args:
-        prompt: the prompt text that the agent gets.
+        prompt: the path of the prompt file that the agent gets. A relative path starts at the folder of the workflow file.
         model: the name of the model, such as "sonnet". A call without a model fails.
         runner: the name of the runner that runs the agent.
         inputs: a dict of values that the prompt template reads.

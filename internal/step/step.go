@@ -31,6 +31,8 @@ type Module struct {
 	Kinds []string
 	// Commands are the slot classes that the module owns.
 	Commands []CommandClass
+	// StaleLines are the lines of the text of the generated documents that name no builtin of the module. The generator refuses them.
+	StaleLines []string
 }
 
 // CommandClass is a slot class that a module owns: the value of the `slots` keyword of a command call. Its name matches model.SlotClassPattern and is neither model.DefaultClass nor model.GateClass.

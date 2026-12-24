@@ -1,6 +1,6 @@
 # Building blocks
 
-A workflow file is made of the calls on this page. beehest writes the list from its code, so the list matches the code of the same version.
+A workflow file is a [Starlark](https://github.com/google/starlark-go/blob/master/doc/spec.md) program, and this page lists the calls that beehest adds to it. beehest writes the list from its code, so the list matches the code of the same version.
 
 Each block takes its arguments by name, and some take the first ones by position. The [workflow API](design/workflow-api.md) gives the rules of the language, and [workflow files](design/workflow-files.md) says which steps are not safe to repeat after a crash.
 
@@ -27,7 +27,7 @@ agent(prompt, model)
 
 | Argument | Type | Required | Default | What it is |
 |---|---|---|---|---|
-| `prompt` | text | Yes |  | the prompt text that the agent gets. |
+| `prompt` | text | Yes |  | the path of the prompt file that the agent gets. A relative path starts at the folder of the workflow file. |
 | `model` | text | Yes |  | the name of the model, such as "sonnet". A call without a model fails. |
 | `runner` | text |  |  | the name of the runner that runs the agent. |
 | `inputs` | dict |  |  | a dict of values that the prompt template reads. |
@@ -422,7 +422,7 @@ push(branch, head)
 
 Returns: `head`, `branch`.
 
-Needs a forge.
+Needs a repository.
 
 ### pr_open
 
@@ -473,12 +473,12 @@ Needs a forge.
 Merge the members of one union in landing order and return merged, rejected, deferred, rest, moved, reason and tip. With a gate that this run recorded, it merges only the union that the gate judged.
 
 ```starlark
-merge(base, repo, name)
+merge(members, base, repo, name)
 ```
 
 | Argument | Type | Required | Default | What it is |
 |---|---|---|---|---|
-| `members` | list |  |  | the members of the union in landing order, each as struct(item = ..., head = ...) with the required field closes, a list of issue numbers (closes = [] for none), and the optional fields kept, closing and own_draft. No item appears twice. |
+| `members` | list | Yes |  | the members of the union in landing order, each as struct(item = ..., head = ...) with the required field closes, a list of issue numbers (closes = [] for none), and the optional fields kept, closing and own_draft. No item appears twice. |
 | `base` | text | Yes |  | the base branch that the members merge into. |
 | `repo` | text | Yes |  | the repository that holds the pull requests. |
 | `gate` | any |  |  | the result of a gate call of this run on the union. The call fails when the value is no gate of this run, and when the gate gave no verdict. A gate with a failed step rejects every member and merges none. |
@@ -657,8 +657,6 @@ pr_list()
 
 Returns: `pulls`.
 
-Needs a forge.
-
 ### pr_merged
 
 Return the newest pull requests merged into a base in pulls, at most 500, each with number, base and the issues that it closes with a keyword in closing.
@@ -673,8 +671,6 @@ pr_merged(base)
 | `name` | text |  |  | the suffix of the name of the step in the record. |
 
 Returns: `pulls`.
-
-Needs a forge.
 
 ### pr_history
 
@@ -691,7 +687,7 @@ pr_history()
 
 Returns: `pulls`.
 
-Needs a forge.
+Needs a repository.
 
 ### pr_closing
 
@@ -709,7 +705,7 @@ pr_closing()
 
 Returns: `found`, `issues`, `forge`, `error`.
 
-Needs a forge.
+Needs a repository.
 
 ### pr_take
 
@@ -769,7 +765,7 @@ ci_sweep(branch, kind)
 
 Returns: `cancelled`, `rerun`, `error`.
 
-Needs a forge.
+Needs a repository.
 
 ### push_tag
 
@@ -787,7 +783,7 @@ push_tag(tag, head)
 
 Returns: `tag`, `head`.
 
-Needs a forge.
+Needs a repository.
 
 ### hand_off
 
@@ -972,7 +968,7 @@ issue_state(number)
 
 Returns: `state`, `found`, `error`.
 
-Needs a forge.
+Needs a repository.
 
 ### issue_edit
 

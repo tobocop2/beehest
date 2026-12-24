@@ -179,7 +179,7 @@ For the arguments and the results, see [building blocks](docs/building-blocks.md
 
 | Block | What it does | Needs |
 |---|---|---|
-| `push` | Push a commit to a branch. The engine does it, not the agent. | a forge |
+| `push` | Push a commit to a branch. The engine does it, not the agent. | a repository |
 | `pr_open` | Open the draft pull request of the item. | a forge |
 | `pr_review` | Post a review on a pull request, at the commit that you read. | a forge |
 | `merge` | Merge a group of pull requests in order. | a forge |
@@ -191,14 +191,14 @@ For the arguments and the results, see [building blocks](docs/building-blocks.md
 | `pr_read` | Read the pull request of an item. | a forge |
 | `pr_state` | Read if a pull request is open, closed or merged. | a forge |
 | `pr_fetch` | Fetch the head of a pull request. | a forge |
-| `pr_list` | List the open pull requests. | a forge |
-| `pr_merged` | List the pull requests that were merged into a base. | a forge |
-| `pr_history` | List every pull request of an item. | a forge |
-| `pr_closing` | Return the issues that a merge would close. | a forge |
+| `pr_list` | List the open pull requests. |  |
+| `pr_merged` | List the pull requests that were merged into a base. |  |
+| `pr_history` | List every pull request of an item. | a repository |
+| `pr_closing` | Return the issues that a merge would close. | a repository |
 | `pr_take` | Post a notice on another person's pull request, or take it over. | a forge |
 | `preflight` | Check that the pull request of the item can go on. | a forge |
-| `ci_sweep` | Cancel or rerun Actions runs, if the project sets vars.ci_once. | a forge |
-| `push_tag` | Push a tag. The push never moves a tag. | a forge |
+| `ci_sweep` | Cancel or rerun Actions runs, if the project sets vars.ci_once. | a repository |
+| `push_tag` | Push a tag. The push never moves a tag. | a repository |
 | `hand_off` | Mark pull requests ready and wait until each is merged or set aside. | a forge |
 | `landing_proof` | Check that each merged pull request is on the base. | a forge |
 | `base_tip` | Fetch the base branch and return its newest commit. | a forge |
@@ -213,7 +213,7 @@ For the arguments and the results, see [building blocks](docs/building-blocks.md
 | `item_comment` | Comment on an item. |  |
 | `item_status` | Set an item to open, closed or hold. |  |
 | `item_stop` | Record why an item stopped. |  |
-| `issue_state` | Read if an issue is open or closed. | a forge |
+| `issue_state` | Read if an issue is open or closed. | a repository |
 | `issue_edit` | Change the labels or the milestone of an issue or pull request. | a forge |
 | `issue_assignees` | Return who holds an issue. | a forge |
 | `keep_issues` | Find the issues that a line says to keep open. |  |

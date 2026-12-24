@@ -48,6 +48,17 @@ func TestBlocks_RefusesABuiltinWithNoGroupOrNoSummary(t *testing.T) {
 	require.EqualError(t, err, `the builtin "stray" has no group or no summary. Give it both where module "test" declares it`)
 }
 
+func TestBlocks_RefusesALineThatNamesNoBuiltinAndNamesTheLine(t *testing.T) {
+	t.Parallel()
+
+	modules := moduleOf(step.Builtin{Name: "alpha", Group: "G", Summary: "Do alpha."})
+	modules[0].StaleLines = []string{"gone forge: Do what was removed."}
+
+	_, _, err := stubgen.Blocks(modules)
+
+	require.EqualError(t, err, `module "test" has a line for no builtin of its own: ["gone forge: Do what was removed."]. Remove the line, or give it the name of a builtin`)
+}
+
 func TestBlocks_RefusesInvalidModules(t *testing.T) {
 	t.Parallel()
 

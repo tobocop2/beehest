@@ -46,7 +46,7 @@ func StepModule() step.Module {
 		}
 	}
 
-	module.Builtins = described(module.Builtins)
+	module.Builtins, module.StaleLines = described(module.Builtins)
 
 	return module
 }
