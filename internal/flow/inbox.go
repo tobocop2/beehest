@@ -158,7 +158,7 @@ func (e *Engine) sendStep(ctx context.Context, env envelope, dest spawnedRun) (s
 
 // putSent stores the message of a send on the inbox of a run that is open.
 func (e *Engine) putSent(ctx context.Context, env envelope, dest spawnedRun) error {
-	if err := e.checkOpen(dest); err != nil {
+	if err := e.checkOpen(env.Topic, dest); err != nil {
 		return err
 	}
 
@@ -170,19 +170,21 @@ func (e *Engine) putSent(ctx context.Context, env envelope, dest spawnedRun) err
 	return putMessage(ctx, e.inbox, dest.Run, key, env)
 }
 
-// checkOpen refuses a send to a child whose latest attempt ended, since no attempt reads the message. The parent is not checked: it waits for this run.
+// checkOpen refuses a send to a run that the store does not have, and to a child whose latest attempt ended, since nothing reads the message.
+// The end of another run is not checked: a parent waits for this run.
 // It runs inside the send step, so a replay gives the answer that the first run recorded.
-func (e *Engine) checkOpen(dest spawnedRun) error {
-	if dest.Item == "" {
-		return nil
-	}
-
+func (e *Engine) checkOpen(topic string, dest spawnedRun) error {
 	byID, err := e.rowsOf([]spawnedRun{dest})
 	if err != nil {
 		return err
 	}
 
-	if row, found := byID[dest.Run]; found && (run{Status: row}).terminal() {
+	row, found := byID[dest.Run]
+
+	switch {
+	case !found:
+		return fmt.Errorf("cannot send on topic %s to run %s: the store has no such run", topic, dest.Run)
+	case dest.Item != "" && (run{Status: row}).terminal():
 		return fmt.Errorf("item %s has no open run: its last attempt %s ended. Send to a child before it ends", dest.Item, dest.Run)
 	}
 
