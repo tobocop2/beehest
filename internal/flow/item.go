@@ -58,7 +58,7 @@ func RunOnOpen(policy workflow.OnOpen) RunOption { return func(in *ItemInput) { 
 // RunDebounce holds the start back for the window, and lets a later start of the item in the window take its place. Zero starts at once.
 func RunDebounce(window time.Duration) RunOption { return func(in *ItemInput) { in.Debounce = window } }
 
-// RunContinues makes the start wait for the run with this id, open or ended, and start no attempt. An empty id lets the newest run of the item decide.
+// RunContinues makes the start wait for the run with this id, open or ended, start no attempt and cancel no run. An empty id lets the newest run of the item decide.
 func RunContinues(id string) RunOption { return func(in *ItemInput) { in.Continues = id } }
 
 // RunOnJoined sets the call that JoinRun makes once the engine accepts the start, before it waits for the run.

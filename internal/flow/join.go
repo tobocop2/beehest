@@ -8,8 +8,6 @@ import (
 	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
-
-	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 const (
@@ -81,6 +79,12 @@ func (c *Client) continuedPlan(in ItemInput) (attemptPlan, error) {
 		return attemptPlan{}, err
 	}
 
+	if _, _, isPass := passOfRun(awaited.Status.ID); isPass && !awaited.terminal() {
+		if err := c.refuseStrandedPass(in.Item, awaited); err != nil {
+			return attemptPlan{}, err
+		}
+	}
+
 	plan, err := joinPlan(awaited, in, c.version)
 	plan.Move = plan.Move && !awaited.terminal()
 
@@ -110,22 +114,28 @@ func startProject(open run, item, project string) error {
 	return nil
 }
 
-// moveIfOtherBuild moves the open run of the item to this build when the plan says so. It uses the check and the restamp of beehest resume --on-this-build,
+// moveNamed moves the run that a start continues to this build when the plan says so. It uses the check and the restamp of beehest resume --on-this-build,
 // so the run moves only when every module that the run used has the same version here, and the refusal names the module.
 // The read of the run, the check and the move run under probe.lock, so a second mover waits, reads the run on this build and moves nothing.
-func (c *Client) moveIfOtherBuild(ctx context.Context, plan attemptPlan, item string) error {
+// An empty name moves the newest run of the item.
+func (c *Client) moveNamed(ctx context.Context, plan attemptPlan, item, named string) error {
 	if !plan.Move {
 		return nil
 	}
 
-	return c.underProbe(func() error { return c.moveHeld(ctx, item) })
+	return c.underProbe(func() error { return c.moveHeld(ctx, item, named) })
 }
 
 // moveHeld is the move while probe.lock is held. It reads the run again: a run that another mover already put on this build needs no move.
-func (c *Client) moveHeld(ctx context.Context, item string) error {
-	last, err := c.newest(item)
+// A start that names a run reads that run and no other: when it is over, nothing moves and the join gives its end.
+func (c *Client) moveHeld(ctx context.Context, item, named string) error {
+	last, err := c.runToMove(item, named)
 	if err != nil || last.Status.ApplicationVersion == c.version {
 		return err
+	}
+
+	if last.terminal() && named != "" {
+		return nil
 	}
 
 	if last.terminal() {
@@ -138,6 +148,15 @@ func (c *Client) moveHeld(ctx context.Context, item string) error {
 
 	// The cancel and the release bound their own work, as beehest resume --on-this-build does with no context.
 	return c.cancelAndReopenHeld(item, last, nil) //nolint:contextcheck // see the comment above
+}
+
+// runToMove reads the run that the move acts on: the run that the start names, or the newest run of the item when it names none.
+func (c *Client) runToMove(item, named string) (run, error) {
+	if named != "" {
+		return c.runWithID(named)
+	}
+
+	return c.newest(item)
 }
 
 // namedVersions adds the stored version and this version to the refusal of a run that this build cannot replay.
@@ -238,11 +257,16 @@ func (c *Client) planHandle(ctx context.Context, in ItemInput) (dbos.WorkflowHan
 		return nil, err
 	}
 
+	return c.moveAndHandle(ctx, plan, in, last, found)
+}
+
+// moveAndHandle does what the plan says: it moves the run of another build to this build, then joins the run or queues the next attempt.
+func (c *Client) moveAndHandle(ctx context.Context, plan attemptPlan, in ItemInput, last run, found bool) (dbos.WorkflowHandle[ItemResult], error) {
 	if err := c.moveInStart(ctx, plan, in); err != nil {
 		return nil, err
 	}
 
-	in, err = in.withBaseOf(last, found)
+	in, err := in.withBaseOf(last, found)
 	if err != nil {
 		return nil, err
 	}
@@ -285,14 +309,14 @@ func (c *Client) liveVersion() (string, error) {
 }
 
 // sameConfigAsEngine refuses a start when the engine that runs loaded another config than this client. The engine reads the config once, so a run that it starts would use the old values.
-// A start with the policy replace holds probe.lock already, so it reads the engine under that lock.
+// A start that replaces holds probe.lock already, so it reads the engine under that lock.
 func (c *Client) sameConfigAsEngine(in ItemInput) error {
 	if c.configDigest == "" {
 		return nil
 	}
 
 	state := engineState
-	if in.OnOpen == workflow.OnOpenReplace {
+	if in.replaces() {
 		state = engineStateHeld
 	}
 

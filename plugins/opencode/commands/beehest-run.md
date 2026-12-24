@@ -33,7 +33,7 @@ beehest run <item>
 
 If the resume refuses the run, tell the user to run `/beehest-cancel <item>`, then `beehest run <item>`: the cancel ends the failed run, and the run after it starts a new attempt.
 
-If the user wants a new run in place of the open one, run `beehest run <item> --on-open replace`. It cancels the open run with its children and starts the next attempt. It does not replace a failed run.
+If the user wants a new run in place of the open one, run `beehest run <item> --on-open replace`. It cancels the open run with its children and starts the next attempt. An item with rounds that has an open pass is the exception: the command joins the pass and cancels nothing. It does not replace a failed run.
 
 If the user starts the same item many times in a short time, run `beehest run <item> --debounce 30s`. The start waits for the window, a later start in the window takes its place, and one run starts with the last start.
 
