@@ -23,9 +23,11 @@
   <a href="https://opencode.ai"><img src="https://img.shields.io/badge/agent-OpenCode-ebbcba?logo=opencode&logoColor=ebbcba&style=flat-square&labelColor=191724" alt="Agent: OpenCode"></a>
 </p>
 
-<p align="center"><strong>Early release.</strong> The workflow API, the commands and the file formats can still change. Do not run it on work you cannot lose.</p>
+<p align="center"><strong>beehest is a workflow engine for coding agents.</strong></p>
 
 <p align="center"><strong>Agents can do the work, but left alone they don't reliably follow a process. beehest runs them through yours.</strong></p>
+
+<p align="center"><strong>Early release.</strong> The workflow API, the commands and the file formats can still change. Do not run it on work you cannot lose.</p>
 
 ## What beehest is
 
@@ -42,9 +44,26 @@ It is for developers who use coding agents and want the same process on every jo
 - **A crash does not cost you the run.** Run the same command again, and it resumes at the step that stopped.
 - **Built for coding loops, not limited to them.** See the [examples](#examples).
 
+## Where beehest fits
+
+beehest runs the process around your agents. You write the process once. beehest then works through your tasks, runs your tests as a gate, has another agent review the exact commit, and resumes after a crash.
+
+| Tools | What they do well | What you still have to build |
+|---|---|---|
+| [Claude Code workflows](https://code.claude.com/docs/en/workflows) | Run many subagents from one script, and resume inside a session | A run that continues by itself after you quit. Tests and git commands go through an agent, not the script |
+| [Claude Squad](https://github.com/smtg-ai/claude-squad), [Conductor](https://www.conductor.build/docs/) | Run several agents side by side, each in its own workspace | The order of the steps. You start the review and the merge yourself |
+| [Temporal](https://docs.temporal.io/temporal), [DBOS](https://docs.dbos.dev/golang/tutorials/workflow-tutorial), [Restate](https://docs.restate.dev/) | Survive crashes, wait and retry | The git, review and merge steps of code work |
+| Agent frameworks, such as [CrewAI](https://docs.crewai.com/introduction) | Let you build your own agents and agent workflows | The git, test, review and merge steps that deliver code |
+
+[Archon](https://github.com/coleam00/Archon) is the closest tool. You describe the work in YAML workflows, and it runs coding agents through them, with queues, budgets, approval waits and a review before the merge. In beehest the workflow is code in [Starlark](https://github.com/bazelbuild/starlark), not a YAML graph. Starlark has no clock, no randomness and no I/O, so a workflow file acts only through recorded steps.
+
+You do not need beehest if you run one task at a time and watch it. Your coding agent is enough.
+
 ## Contents
 
+- [Where beehest fits](#where-beehest-fits): what you get, and what you would have to build without it.
 - [What it looks like](#what-it-looks-like): one short workflow, step by step.
+- [The building blocks](#the-building-blocks): the steps that a workflow calls.
 - [Quickstart](#quickstart): install and run it.
 - [What beehest takes off your agent](#what-beehest-takes-off-your-agent): for developers who already run agent loops.
 - [What it connects to](#what-it-connects-to): agents, forges, work trackers and build hosts.
@@ -59,8 +78,8 @@ This workflow takes one item to a reviewed branch. It reads in under a minute. b
 ```starlark
 # workflow.star
 def main(item):
-    plan = agent(name = "plan", prompt = "prompts/plan.md", edits = False, inputs = {"item": item})
-    agent(name = "implement", prompt = "prompts/implement.md", inputs = {"item": item, "plan": plan.text})
+    plan = agent(name = "plan", prompt = "prompts/plan.md", model = "opus", edits = False, inputs = {"item": item})
+    agent(name = "implement", prompt = "prompts/implement.md", model = "opus", inputs = {"item": item, "plan": plan.text})
     since = "origin/" + facts().base_branch           # each review reads every commit of the item
 
     for _ in range(3):                                # at most three rounds of test, review and fix
@@ -69,6 +88,7 @@ def main(item):
             review = agent(
                 name = "review",
                 prompt = "prompts/review.md",
+                model = "opus",
                 pin = check.head,                     # review the exact commit that passed
                 edits = False,                        # the reviewer has no edit tools
                 outputs = ["verdict"],
@@ -80,7 +100,7 @@ def main(item):
             findings = review.text
         else:
             findings = check.report
-        agent(name = "fix", prompt = "prompts/fix.md", inputs = {"item": item, "findings": findings})
+        agent(name = "fix", prompt = "prompts/fix.md", model = "opus", inputs = {"item": item, "findings": findings})
 ```
 
 ```mermaid
@@ -109,6 +129,122 @@ What each part does:
 - If the review does not approve, the `fix` step gets the findings, and the loop runs again.
 
 Each call (`agent`, `gate`, `push`) is one recorded step. If the run stops, the same command resumes it at the step that was running. This workflow is a shortened form of [`examples/local`](examples/local).
+
+## The building blocks
+
+A workflow is made of steps such as `agent`, `gate`, `wait` and `merge`. beehest saves each step when it ends. After a crash, a finished step does not run again. A step that was running when the run stopped can run again, and [a few are not safe to repeat today](docs/design/workflow-files.md#a-step-that-ran-when-the-engine-stopped).
+
+<details>
+<summary>All 70 building blocks</summary>
+
+For the arguments and the results, see [workflow files](docs/design/workflow-files.md#builtins). For workflows that use them, see the [examples](examples). "Yes" in the Repo column means that beehest refuses the block in a project with no repository.
+
+**Do work**
+
+| Block | What it does | Repo |
+|---|---|---|
+| `agent` | Run one agent step and return what the agent wrote. |  |
+| `command` | Run a program as a recorded step and return its stdout, stderr and rc. |  |
+| `gate` | Run your tests, or a program that you name, and report if they pass. | Yes |
+| `write` | Change a system outside the run, with a read-back and an undo. |  |
+| `sandbox` | Make a sandbox for a command step. |  |
+| `host_up` | Start the build host of the project, if it is not up. |  |
+| `host_teardown` | Stop the build host that this chain of runs started. |  |
+
+**Wait and talk**
+
+| Block | What it does | Repo |
+|---|---|---|
+| `wait` | Ask the owner a question and return the answer, or timed_out true at the deadline. |  |
+| `sleep` | Pause the run for a set time. |  |
+| `send` | Send a message to a parent run, a child run or an item. |  |
+| `recv` | Wait for the next message of a topic. |  |
+| `publish` | Set a value that the parent run can read. |  |
+| `progress` | Read the values that the child runs published. |  |
+| `stream` | Read the agent stream of a child run. |  |
+
+**Run many**
+
+| Block | What it does | Repo |
+|---|---|---|
+| `spawn` | Start items as runs of the same workflow. |  |
+| `gather` | Wait for child runs and return their results. |  |
+| `first_of` | Wait for the first ended run, message or timeout. |  |
+| `cancel` | End one child run and its children. |  |
+| `run_read` | Return the last run of each item, and the free slots. |  |
+| `lease_take` | Hold a named lease of the project across steps. |  |
+| `lease_release` | Free a lease that this run holds. |  |
+
+**Deliver**
+
+| Block | What it does | Repo |
+|---|---|---|
+| `push` | Push a commit to a branch. The engine does it, not the agent. | Yes |
+| `pr_open` | Open the draft pull request of the item. | Yes |
+| `pr_review` | Post a review on a pull request, at the commit that you read. | Yes |
+| `merge` | Merge a group of pull requests in order. | Yes |
+| `pr_checks` | Read the checks of the head of a pull request. | Yes |
+| `pr_feedback` | Read the reviews and review threads of a pull request. | Yes |
+| `pr_thread_resolve` | Resolve one review thread. | Yes |
+| `pr_comment` | Comment on a pull request. | Yes |
+| `pr_edit` | Replace the title or the body of the pull request of the item. | Yes |
+| `pr_read` | Read the pull request of an item. | Yes |
+| `pr_state` | Read if a pull request is open, closed or merged. | Yes |
+| `pr_fetch` | Fetch the head of a pull request. | Yes |
+| `pr_list` | List the open pull requests. |  |
+| `pr_merged` | List the pull requests that were merged into a base. |  |
+| `pr_history` | List every pull request of an item. | Yes |
+| `pr_closing` | Return the issues that a merge would close. | Yes |
+| `pr_take` | Post a notice on another person's pull request, or take it over. |  |
+| `preflight` | Check that the pull request of the item can go on. | Yes |
+| `ci_sweep` | Cancel or rerun Actions runs, if the project sets `vars.ci_once`. | Yes |
+| `push_tag` | Push a tag. The push never moves a tag. | Yes |
+| `hand_off` | Mark pull requests ready and wait until each is merged or set aside. | Yes |
+| `landing_proof` | Check that each merged pull request is on the base. | Yes |
+| `base_tip` | Fetch the base branch and return its newest commit. | Yes |
+
+**Items and issues**
+
+| Block | What it does | Repo |
+|---|---|---|
+| `item_read` | Read the item of the run, or its parent. |  |
+| `item_list` | List the open items of the project. |  |
+| `item_create` | File a new item in the tracker. |  |
+| `item_comment` | Comment on an item. |  |
+| `item_status` | Set an item to open, closed or hold. |  |
+| `item_stop` | Record why an item stopped. |  |
+| `issue_state` | Read if an issue is open or closed. | Yes |
+| `issue_edit` | Change the labels or the milestone of an issue or pull request. | Yes |
+| `issue_assignees` | Return who holds an issue. | Yes |
+| `keep_issues` | Find the issues that a line says to keep open. |  |
+| `closing_references` | Find the issues that a text closes. |  |
+
+**Rounds**
+
+| Block | What it does | Repo |
+|---|---|---|
+| `round_pass` | Read the current pass of a round and its open runs. |  |
+| `next_pass` | Queue the next pass of the round. |  |
+| `round_cut` | Cut the next round branch. |  |
+| `round_sync` | Merge the trunk into the round branch through a pull request. |  |
+| `round_land` | Merge that sync pull request. |  |
+| `integration_pull` | Find or open the integration pull request of a round. |  |
+
+**Read the run and match text**
+
+| Block | What it does | Repo |
+|---|---|---|
+| `facts` | Return the facts of the project. |  |
+| `env` | Read an environment variable of the engine. |  |
+| `now` | Return the time in UTC. |  |
+| `earlier_calls` | Count the calls of a step in earlier runs of the item. |  |
+| `earlier_reads` | Return the results of earlier steps. |  |
+| `patched` | Let a changed workflow keep the old path for open runs. |  |
+| `struct` | Make a struct from any keywords. |  |
+| `paths_outside` | Return the paths that no allowed pattern matches. |  |
+| `forbidden_patterns` | Find which forbidden patterns a text matches. |  |
+
+</details>
 
 ## Quickstart
 
