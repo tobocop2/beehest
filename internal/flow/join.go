@@ -175,6 +175,11 @@ func (c *Client) CheckStart(ctx context.Context, item, project, file string, opt
 		return startProject(last, in.Item, in.Project)
 	}
 
+	return c.checkPlan(ctx, last, found, in)
+}
+
+// checkPlan returns the refusal of the plan of the start, and of the move of the run to this build when the plan needs one.
+func (c *Client) checkPlan(ctx context.Context, last run, found bool, in ItemInput) error {
 	plan, err := c.startPlan(last, found, in, false)
 	if err != nil || !plan.Move {
 		return err
