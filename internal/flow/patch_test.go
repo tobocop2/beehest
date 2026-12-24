@@ -15,7 +15,7 @@ import (
 )
 
 // probeFlow calls now, waits for the owner, then calls now again. The tests change the builtin now between two builds.
-const probeFlow = "def main(item):\n    now()\n    wait(name = \"ask\", question = \"What now?\")\n    now()\n"
+const probeFlow = "def main(item):\n    now()\n    wait(name = \"ask\", question = \"What now?\", timeout = \"1h\")\n    now()\n"
 
 // probes collects the value that each call of now returned, in call order.
 type probes struct {
