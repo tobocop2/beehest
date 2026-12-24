@@ -59,16 +59,12 @@ func blockGroupsOf(modules []step.Module) ([]blockGroup, error) {
 
 	for _, module := range modules {
 		for _, builtin := range module.Builtins {
-			if err := checkDescribed(module.Name, builtin); err != nil {
-				problems = append(problems, err)
-
-				continue
-			}
-
+			problems = append(problems, checkDescribed(module.Name, builtin))
 			groups = addToGroup(groups, builtin)
 		}
 	}
 
+	// Join drops the nil errors. The caller reads no group when a builtin has a problem.
 	return groups, errors.Join(problems...)
 }
 
