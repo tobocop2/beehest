@@ -112,7 +112,7 @@ func TestPatch_AWaitDoesNotTakeTheCancelOfAMoveForTheEndOfTheRun(t *testing.T) {
 	moved := make(chan error, 1)
 
 	go func() {
-		moved <- client.moveIfOtherBuild(t.Context(), attemptPlan{Join: testRun, Move: true}, testItem)
+		moved <- client.moveNamed(t.Context(), attemptPlan{Join: testRun, Move: true}, testItem, "")
 	}()
 
 	select {
@@ -164,7 +164,7 @@ func TestPatch_AWaitDoesNotTakeTheOpenRunOfAnotherBuildForOneThatParks(t *testin
 	owner := runOfClient(t, h.client(t, testVersion))
 	assert.Contains(t, owner.stalled(time.Now()), "waits in step", "a wait on the build that started the run still sees it park")
 
-	require.NoError(t, client.moveIfOtherBuild(t.Context(), attemptPlan{Join: testRun, Move: true}, testItem))
+	require.NoError(t, client.moveNamed(t.Context(), attemptPlan{Join: testRun, Move: true}, testItem, ""))
 	assert.Empty(t, run.stalled(time.Now()), "the moved run is open on this build")
 }
 

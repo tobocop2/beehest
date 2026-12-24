@@ -858,22 +858,30 @@ type OpenRun struct {
 	Sandbox model.SandboxMode
 	// Delayed is true when the run waits in a debounce window and has not started.
 	Delayed bool
+	// Pass is true when the run is a pass of a round. A pass belongs to an item with rounds.
+	Pass bool
 }
 
-// OpenRun returns the open run of the item. It reads the store and launches nothing.
+// OpenRun returns the open run of the item. For an item with rounds it is the open pass when a pass is open. It reads the store and launches nothing.
 func (c *Client) OpenRun(item string) (OpenRun, error) {
 	if err := checkItemID(item); err != nil {
 		return OpenRun{}, err
 	}
 
-	last, found, err := latestRun(c.store(), item)
-	if err != nil || !found || last.terminal() {
+	// An item with rounds is read as the round is: its open run can be a pass, which a start must name.
+	last, err := c.newest(item)
+	if errors.Is(err, errNoRun) || err == nil && last.terminal() {
+		return OpenRun{}, nil
+	}
+
+	if err != nil {
 		return OpenRun{}, err
 	}
 
 	in, err := last.input()
+	_, _, isPass := passOfRun(last.Status.ID)
 
-	return OpenRun{Open: true, Run: last.Status.ID, File: in.File, Sandbox: in.UsedSandbox(), Delayed: last.delayed()}, err
+	return OpenRun{Open: true, Run: last.Status.ID, File: in.File, Sandbox: in.UsedSandbox(), Delayed: last.delayed(), Pass: isPass}, err
 }
 
 // latest returns the newest run of an item, and refuses a run that another version of beehest started.
