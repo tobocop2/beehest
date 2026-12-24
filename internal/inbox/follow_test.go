@@ -334,7 +334,8 @@ func TestFollow_TheReadsDoNotGrowWithTheOpenWaits(t *testing.T) {
 
 	const beats = 50
 
-	for _, open := range []int{1, 1000} {
+	// Each beat has one look for news, and one safety read when a wait is open.
+	for open, reads := range map[int]int64{0: 1, 1: 2, 1000: 2} {
 		s := At(config.Database{}, t.TempDir())
 		looks := &atomic.Int64{}
 		s.db = countingDB(t, looks)
@@ -355,7 +356,7 @@ func TestFollow_TheReadsDoNotGrowWithTheOpenWaits(t *testing.T) {
 		require.Eventually(t, func() bool { return beat.Load() >= beats }, patience, time.Millisecond)
 		stop()
 
-		assert.InDelta(t, 2*beat.Load(), looks.Load(), 2, "one look for news and one safety read for each beat with %d waits; the stop can cut the last two", open)
+		assert.InDelta(t, reads*beat.Load(), looks.Load(), 2, "%d reads for each beat with %d waits; the stop can cut the last two", reads, open)
 	}
 }
 
