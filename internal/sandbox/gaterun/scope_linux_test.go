@@ -216,3 +216,14 @@ func TestSandbox_AStopThatFailsAfterASilentHostJobKeepsItsResult(t *testing.T) {
 	assert.Equal(t, 1, got.RC)
 	assert.Contains(t, got.Stdout, "did not stop")
 }
+
+func TestExecute_AMarkThatCannotBeMadeRunsNoCommand(t *testing.T) {
+	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "gone"))
+
+	enforcer := &recorder{}
+	out, code := execute(t.Context(), enforcer, sandbox.Plan{}, sandbox.Command{Scope: "beehest-x"}, 0)
+
+	assert.Equal(t, model.SandboxFailed, code)
+	assert.False(t, enforcer.ran)
+	assert.Contains(t, out, "beehest sandbox: mark the start of the systemd scope beehest-x")
+}

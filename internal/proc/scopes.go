@@ -16,7 +16,7 @@ func ScopesStart(enabled bool, probe func() error, log func() *slog.Logger) func
 
 		err := probe()
 		if err != nil {
-			log().Warn("agents.reap_leftovers is on, but no systemd user scope starts, so agent steps and command steps keep the kill of the process group only", "cause", err)
+			log().Warn("agents.reap_leftovers is on, but no systemd user scope starts, so agent steps, command steps and sandboxed gates keep the kill of the process group only", "cause", err)
 		}
 
 		return err == nil

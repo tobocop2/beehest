@@ -80,7 +80,8 @@ func stopScope(ctx context.Context, unit string) string {
 	}
 
 	if err := proc.StopScope(ctx, unit); err != nil {
-		return "beehest sandbox: the scope of the command did not stop, so a process of the command may still run: " + err.Error() + "\n"
+		// The line must not start as a refusal does: a reader of refusals would take a command that ran for one that did not (see program.ErrNoSandbox).
+		return "beehest: the systemd scope of the command did not stop, so a process of the command may still run: " + err.Error() + "\n"
 	}
 
 	return ""
@@ -142,8 +143,13 @@ func withLimit(ctx context.Context, limit time.Duration) (context.Context, conte
 }
 
 // execute runs the command under the enforcer, with the limit when it is set, and puts the plan before the output. A command that the limit killed has the code model.ExitTimedOut.
-// A command with a scope leaves no process behind: the scope stops when the command ends, however it ends.
+// A command with a scope leaves no process behind: the scope stops when the command ends, however it ends. A command whose scope did not start is one that the sandbox did not start.
 func execute(ctx context.Context, enforcer sandbox.Enforcer, plan sandbox.Plan, command sandbox.Command, limit time.Duration) (text string, code int) {
+	started, err := proc.ExpectStart(command.Scope)
+	if err != nil {
+		return notStarted(err.Error() + ". The command did not run.")
+	}
+
 	ctx, cancel := withLimit(ctx, limit)
 	defer cancel()
 	defer func() { text += stopScope(ctx, command.Scope) }()
@@ -152,14 +158,25 @@ func execute(ctx context.Context, enforcer sandbox.Enforcer, plan sandbox.Plan, 
 
 	command.Stdout, command.Stderr = &out, &out
 
-	code, err := sandbox.Execute(ctx, enforcer, plan, command)
-	text = plan.Describe(enforcer.Name()) + "\n" + out.String()
+	code, err = sandbox.Execute(ctx, enforcer, plan, command)
+
+	return result(ctx, plan.Describe(enforcer.Name())+"\n", out.String(), code, err, started())
+}
+
+// result is the output and the code of a command that ran under the plan head, or that the sandbox did not start.
+func result(ctx context.Context, head, printed string, code int, err error, ran bool) (string, int) {
+	text := head + printed
 
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		return text, model.ExitTimedOut
 	case err != nil:
 		return text + "beehest sandbox: " + err.Error() + "\n", model.SandboxFailed
+	// systemd-run exits with 1 when it cannot start the unit.
+	case code == model.SandboxFailed && !ran:
+		refusal, _ := notStarted("the systemd scope of the command did not start, so the command did not run. " + proc.ScopeAdvice())
+
+		return head + refusal + printed, model.SandboxFailed
 	}
 
 	return text, code
