@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/tobocop2/beehest/internal/step"
+	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 // The markers that hold the generated text of a document. The text outside them is written by a person.
@@ -64,102 +65,110 @@ func blockGroupsOf(modules []step.Module) ([]blockGroup, error) {
 				continue
 			}
 
-			at := slices.IndexFunc(groups, func(g blockGroup) bool { return g.title == builtin.Group })
-			if at < 0 {
-				at, groups = len(groups), append(groups, blockGroup{title: builtin.Group})
-			}
-
-			groups[at].builtins = append(groups[at].builtins, builtin)
+			groups = addToGroup(groups, builtin)
 		}
 	}
 
 	return groups, errors.Join(problems...)
 }
 
+// addToGroup adds a builtin to its group, and adds the group at the end when the builtin is its first.
+func addToGroup(groups []blockGroup, builtin step.Builtin) []blockGroup {
+	at := slices.IndexFunc(groups, func(g blockGroup) bool { return g.title == builtin.Group })
+	if at < 0 {
+		at, groups = len(groups), append(groups, blockGroup{title: builtin.Group})
+	}
+
+	groups[at].builtins = append(groups[at].builtins, builtin)
+
+	return groups
+}
+
 // readmeBlocks is the collapsed list of the README: one small table for each group.
 func readmeBlocks(groups []blockGroup) string {
-	var text strings.Builder
+	var tables strings.Builder
 
 	total := 0
+
 	for _, group := range groups {
 		total += len(group.builtins)
+		tables.WriteString(readmeTable(group))
 	}
 
-	text.WriteString("<details>\n<summary>All " + strconv.Itoa(total) + " building blocks</summary>\n\n")
-	text.WriteString("For the arguments and the results, see [building blocks](docs/building-blocks.md). For workflows that use them, see the [examples](examples). " +
-		"The Needs column says what a project must have for the block. An empty cell means neither a repository nor a forge.\n\n")
+	return "<details>\n<summary>All " + strconv.Itoa(total) + " building blocks</summary>\n\n" +
+		"For the arguments and the results, see [building blocks](docs/building-blocks.md). For workflows that use them, see the [examples](examples). " +
+		"The Needs column says what a project must have for the block. An empty cell means neither a repository nor a forge.\n\n" +
+		tables.String() + "</details>\n"
+}
 
-	for _, group := range groups {
-		text.WriteString("**" + group.title + "**\n\n| Block | What it does | Needs |\n|---|---|---|\n")
+// readmeTable is the table of one group in the README.
+func readmeTable(group blockGroup) string {
+	var text strings.Builder
 
-		for _, builtin := range group.builtins {
-			text.WriteString("| `" + builtin.Name + "` | " + cell(builtin.Summary) + " | " + needs(builtin) + " |\n")
-		}
+	text.WriteString("**" + group.title + "**\n\n| Block | What it does | Needs |\n|---|---|---|\n")
 
-		text.WriteString("\n")
+	for _, builtin := range group.builtins {
+		text.WriteString("| `" + builtin.Name + "` | " + cell(builtin.Summary) + " | " + needs(builtin) + " |\n")
 	}
 
-	text.WriteString("</details>\n")
-
-	return text.String()
+	return text.String() + "\n"
 }
 
 // pageBlocks is the text of the page of the building blocks: the list of the groups, then each builtin.
 func pageBlocks(groups []blockGroup) string {
-	var text strings.Builder
-
-	text.WriteString("## The groups\n\n")
+	var contents, blocks strings.Builder
 
 	for _, group := range groups {
 		names := make([]string, 0, len(group.builtins))
+		blocks.WriteString("\n## " + group.title + "\n")
+
 		for _, builtin := range group.builtins {
 			names = append(names, "[`"+builtin.Name+"`](#"+builtin.Name+")")
+			blocks.WriteString("\n" + pageBlock(builtin))
 		}
 
-		text.WriteString("- " + group.title + ": " + strings.Join(names, ", ") + "\n")
+		contents.WriteString("- " + group.title + ": " + strings.Join(names, ", ") + "\n")
 	}
 
-	for _, group := range groups {
-		text.WriteString("\n## " + group.title + "\n")
-
-		for _, builtin := range group.builtins {
-			text.WriteString("\n" + pageBlock(builtin))
-		}
-	}
-
-	return text.String()
+	return "## The groups\n\n" + contents.String() + blocks.String()
 }
 
 // pageBlock is the part of the page about one builtin.
 func pageBlock(builtin step.Builtin) string {
-	var text strings.Builder
-
-	text.WriteString("### " + builtin.Name + "\n\n" + cell(builtin.Doc) + "\n\n```starlark\n" + call(builtin) + "\n```\n")
-
-	if len(builtin.Params) > 0 {
-		text.WriteString("\n| Argument | Type | Required | Default | What it is |\n|---|---|---|---|---|\n")
-
-		for _, param := range builtin.Params {
-			required := ""
-			if param.Required {
-				required = "Yes"
-			}
-
-			value := ""
-			if param.Default != "" {
-				value = "`" + cell(param.Default) + "`"
-			}
-
-			text.WriteString("| `" + param.Name + "` | " + string(param.Kind) + " | " + required + " | " + value + " | " + cell(param.Doc) + " |\n")
-		}
-	}
+	text := "### " + builtin.Name + "\n\n" + cell(builtin.Doc) + "\n\n```starlark\n" + call(builtin) + "\n```\n" + arguments(builtin.Params)
 
 	if len(builtin.Results) > 0 {
-		text.WriteString("\nReturns: `" + strings.Join(builtin.Results, "`, `") + "`.\n")
+		text += "\nReturns: `" + strings.Join(builtin.Results, "`, `") + "`.\n"
 	}
 
 	if need := needs(builtin); need != "" {
-		text.WriteString("\nNeeds " + need + ".\n")
+		text += "\nNeeds " + need + ".\n"
+	}
+
+	return text
+}
+
+// arguments is the table of the keywords of a builtin, or "" for a builtin with none.
+func arguments(params []workflow.Param) string {
+	if len(params) == 0 {
+		return ""
+	}
+
+	var text strings.Builder
+
+	text.WriteString("\n| Argument | Type | Required | Default | What it is |\n|---|---|---|---|---|\n")
+
+	for _, param := range params {
+		required, value := "", ""
+		if param.Required {
+			required = "Yes"
+		}
+
+		if param.Default != "" {
+			value = "`" + cell(param.Default) + "`"
+		}
+
+		text.WriteString("| `" + param.Name + "` | " + string(param.Kind) + " | " + required + " | " + value + " | " + cell(param.Doc) + " |\n")
 	}
 
 	return text.String()

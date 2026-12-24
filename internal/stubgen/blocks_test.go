@@ -20,14 +20,14 @@ func TestBlocks_ListsTheGroupsAndTheBuiltinsInTheDeclaredOrder(t *testing.T) {
 			{Name: "tries", Kind: workflow.KindInt, Default: "3"},
 		}},
 		step.Builtin{Name: "beta", Group: "First", Summary: "Take anything.", Doc: "Take anything", NeedsForge: true, NeedsRepository: true},
-		step.Builtin{Name: "alpha", Group: "Second", Summary: "Take nothing.", Doc: "Take nothing.", Params: []workflow.Param{}},
+		step.Builtin{Name: "alpha", Group: "Second", Summary: "Take nothing.", NeedsRepository: true, Doc: "Take nothing.", Params: []workflow.Param{}},
 	))
 	require.NoError(t, err)
 
 	assert.Equal(t, "<details>\n<summary>All 3 building blocks</summary>\n\n"+
 		"For the arguments and the results, see [building blocks](docs/building-blocks.md). For workflows that use them, see the [examples](examples). "+
 		"The Needs column says what a project must have for the block. An empty cell means neither a repository nor a forge.\n\n"+
-		"**Second**\n\n| Block | What it does | Needs |\n|---|---|---|\n| `zeta` | Do a thing. | a repository, unless `need` is given |\n| `alpha` | Take nothing. |  |\n\n"+
+		"**Second**\n\n| Block | What it does | Needs |\n|---|---|---|\n| `zeta` | Do a thing. | a repository, unless `need` is given |\n| `alpha` | Take nothing. | a repository |\n\n"+
 		"**First**\n\n| Block | What it does | Needs |\n|---|---|---|\n| `beta` | Take anything. | a forge |\n\n"+
 		"</details>\n", readme)
 

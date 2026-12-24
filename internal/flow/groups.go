@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
@@ -90,15 +91,16 @@ paths_outside: Return the paths that no allowed pattern matches.
 forbidden_patterns: Find which forbidden patterns a text matches.
 `
 
-// described sets the group, the sentence and the forge need of each builtin and puts the builtins in the order of blockList. A builtin in no line stays at the end.
-func described(builtins []step.Builtin) []step.Builtin {
-	type row struct {
-		group, summary string
-		forge          bool
-		rank           int
-	}
+// blockRow is the line of one builtin in blockList.
+type blockRow struct {
+	group, summary string
+	forge          bool
+	rank           int
+}
 
-	rows, group := map[string]row{}, ""
+// blockRows reads blockList by builtin name.
+func blockRows() map[string]blockRow {
+	rows, group := map[string]blockRow{}, ""
 
 	for line := range strings.SplitSeq(blockList, "\n") {
 		if title, found := strings.CutPrefix(line, "["); found {
@@ -109,24 +111,23 @@ func described(builtins []step.Builtin) []step.Builtin {
 
 		if head, summary, found := strings.Cut(line, ": "); found {
 			name, forge := strings.CutSuffix(head, " forge")
-			rows[name] = row{group: group, summary: summary, forge: forge, rank: len(rows)}
+			rows[name] = blockRow{group: group, summary: summary, forge: forge, rank: len(rows)}
 		}
 	}
 
-	rank := func(name string) int {
-		if found, listed := rows[name]; listed {
-			return found.rank
-		}
+	return rows
+}
 
-		return len(rows)
-	}
+// described sets the group, the sentence and the forge need of each builtin and puts the builtins in the order of blockList. A builtin in no line gets no group, and the generator of the documents refuses it.
+func described(builtins []step.Builtin) []step.Builtin {
+	rows := blockRows()
 
 	for i := range builtins {
-		found := rows[builtins[i].Name]
-		builtins[i].Group, builtins[i].Summary, builtins[i].NeedsForge = found.group, found.summary, found.forge
+		row := rows[builtins[i].Name]
+		builtins[i].Group, builtins[i].Summary, builtins[i].NeedsForge = row.group, row.summary, row.forge
 	}
 
-	slices.SortStableFunc(builtins, func(a, b step.Builtin) int { return rank(a.Name) - rank(b.Name) })
+	slices.SortStableFunc(builtins, func(a, b step.Builtin) int { return cmp.Compare(rows[a.Name].rank, rows[b.Name].rank) })
 
 	return builtins
 }

@@ -135,6 +135,117 @@ Each call (`agent`, `gate`, `push`) is one recorded step. If the run stops, the 
 A workflow is made of steps such as `agent`, `gate`, `wait` and `merge`. beehest saves each step when it ends. After a crash, a finished step does not run again. A step that was running when the run stopped can run again, and [a few are not safe to repeat today](docs/design/workflow-files.md#a-step-that-ran-when-the-engine-stopped).
 
 <!-- blocks:begin, written by make docs-blocks -->
+<details>
+<summary>All 70 building blocks</summary>
+
+For the arguments and the results, see [building blocks](docs/building-blocks.md). For workflows that use them, see the [examples](examples). The Needs column says what a project must have for the block. An empty cell means neither a repository nor a forge.
+
+**Do work**
+
+| Block | What it does | Needs |
+|---|---|---|
+| `agent` | Run one agent step and return what the agent wrote. |  |
+| `command` | Run a program as a recorded step and return its stdout, stderr and rc. |  |
+| `gate` | Run your tests, or a program that you name, and report if they pass. | a repository, unless `run` is given |
+| `write` | Change a system outside the run, with a read-back and an undo. |  |
+| `sandbox` | Make a sandbox for a command step. |  |
+| `host_up` | Start the build host of the project, if it is not up. |  |
+| `host_teardown` | Stop the build host that this chain of runs started. |  |
+
+**Wait and talk**
+
+| Block | What it does | Needs |
+|---|---|---|
+| `wait` | Ask the owner a question and return the answer, or timed_out true at the deadline. |  |
+| `sleep` | Pause the run for a set time. |  |
+| `send` | Send a message to a parent run, a child run or an item. |  |
+| `recv` | Wait for the next message of a topic. |  |
+| `publish` | Set a value that the parent run can read. |  |
+| `progress` | Read the values that the child runs published. |  |
+| `stream` | Read the agent stream of a child run. |  |
+
+**Run many**
+
+| Block | What it does | Needs |
+|---|---|---|
+| `spawn` | Start items as runs of the same workflow. |  |
+| `gather` | Wait for child runs and return their results. |  |
+| `first_of` | Wait for the first ended run, message or timeout. |  |
+| `cancel` | End one child run and its children. |  |
+| `run_read` | Return the last run of each item, and the free slots. |  |
+| `lease_take` | Hold a named lease of the project across steps. |  |
+| `lease_release` | Free a lease that this run holds. |  |
+
+**Deliver**
+
+| Block | What it does | Needs |
+|---|---|---|
+| `push` | Push a commit to a branch. The engine does it, not the agent. | a forge |
+| `pr_open` | Open the draft pull request of the item. | a forge |
+| `pr_review` | Post a review on a pull request, at the commit that you read. | a forge |
+| `merge` | Merge a group of pull requests in order. | a forge |
+| `pr_checks` | Read the checks of the head of a pull request. | a forge |
+| `pr_feedback` | Read the reviews and review threads of a pull request. | a forge |
+| `pr_thread_resolve` | Resolve one review thread. | a forge |
+| `pr_comment` | Comment on a pull request. | a forge |
+| `pr_edit` | Replace the title or the body of the pull request of the item. | a forge |
+| `pr_read` | Read the pull request of an item. | a forge |
+| `pr_state` | Read if a pull request is open, closed or merged. | a forge |
+| `pr_fetch` | Fetch the head of a pull request. | a forge |
+| `pr_list` | List the open pull requests. | a forge |
+| `pr_merged` | List the pull requests that were merged into a base. | a forge |
+| `pr_history` | List every pull request of an item. | a forge |
+| `pr_closing` | Return the issues that a merge would close. | a forge |
+| `pr_take` | Post a notice on another person's pull request, or take it over. | a forge |
+| `preflight` | Check that the pull request of the item can go on. | a forge |
+| `ci_sweep` | Cancel or rerun Actions runs, if the project sets vars.ci_once. | a forge |
+| `push_tag` | Push a tag. The push never moves a tag. | a forge |
+| `hand_off` | Mark pull requests ready and wait until each is merged or set aside. | a forge |
+| `landing_proof` | Check that each merged pull request is on the base. | a forge |
+| `base_tip` | Fetch the base branch and return its newest commit. | a forge |
+
+**Items and issues**
+
+| Block | What it does | Needs |
+|---|---|---|
+| `item_read` | Read the item of the run, or its parent. |  |
+| `item_list` | List the open items of the project. |  |
+| `item_create` | File a new item in the tracker. |  |
+| `item_comment` | Comment on an item. |  |
+| `item_status` | Set an item to open, closed or hold. |  |
+| `item_stop` | Record why an item stopped. |  |
+| `issue_state` | Read if an issue is open or closed. | a forge |
+| `issue_edit` | Change the labels or the milestone of an issue or pull request. | a forge |
+| `issue_assignees` | Return who holds an issue. | a forge |
+| `keep_issues` | Find the issues that a line says to keep open. |  |
+| `closing_references` | Find the issues that a text closes. |  |
+
+**Rounds**
+
+| Block | What it does | Needs |
+|---|---|---|
+| `round_pass` | Read the current pass of a round and its open runs. |  |
+| `next_pass` | Queue the next pass of the round. |  |
+| `round_cut` | Cut the next round branch. | a forge |
+| `round_sync` | Merge the trunk into the round branch through a pull request. | a forge |
+| `round_land` | Merge that sync pull request. | a forge |
+| `integration_pull` | Find or open the integration pull request of a round. | a forge |
+
+**Read the run and match text**
+
+| Block | What it does | Needs |
+|---|---|---|
+| `facts` | Return the facts of the project. |  |
+| `env` | Read an environment variable of the engine. |  |
+| `now` | Return the time in UTC. |  |
+| `earlier_calls` | Count the calls of a step in earlier runs of the item. |  |
+| `earlier_reads` | Return the results of earlier steps. |  |
+| `patched` | Let a changed workflow keep the old path for open runs. |  |
+| `struct` | Make a struct from any keywords. |  |
+| `paths_outside` | Return the paths that no allowed pattern matches. |  |
+| `forbidden_patterns` | Find which forbidden patterns a text matches. |  |
+
+</details>
 <!-- blocks:end -->
 
 ## Quickstart
