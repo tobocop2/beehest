@@ -74,9 +74,9 @@ Three cases are not safe today, and a later change fixes each of them.
 | `spawn` | Safe. It rests on the library. | The child run has a fixed workflow id, and DBOS returns the recorded child for it. A test stops the parent while it waits in `gather`, after `spawn` returned, and shows one child run with the same id after the resume. No test reaches the window inside the start call, between the child row and the record of it in the parent. |
 | `publish` | Safe. | The event writes and the list of keys are one recorded step, and a repeat sets the same value again. |
 | `send` | Safe. It rests on the library. | The send is a recorded step of the library: the insert and the step record commit together, so a resume inserts the message once. |
-| `recv` | Safe. It rests on the library. | The deadline is a recorded step, and the receive is a durable DBOS step. A resume receives the same message. |
+| `recv` | Safe. | The deadline and the take of the message are recorded steps. A stop during the wait records no take, so the message stays on the inbox and the resumed run takes it. |
 | `stream` | Safe. | The deadline and the read are recorded steps. A resume returns the recorded entries and the cursor, and a crash inside the read runs it again from the same cursor. |
-| `wait` | Safe. It rests on the library, and no test in this table stops a wait. | The deadline is the output of a recorded DBOS sleep, and the answer is a durable receive. A resume waits for the same answer. |
+| `wait` | Safe. | The deadline and the take of the answer are recorded steps. A resume waits only the time left, and a stop during the wait loses no answer. |
 | `sleep` | Safe. It rests on the library. | The wake time is the record of a DBOS sleep. A test stops the engine in the middle of a sleep, and the resumed run sleeps only the time left. |
 | `write` with `read_back` | Safe. | The read-back runs first and finds a write that is done. |
 | `write` with no `read_back` | Parks. The run records the step `<name>/begin` before the program. A resume that finds the begin record and no record of the step asks the owner for `rerun`, `done` or `stop`. | Neither beehest nor the forge can tell if the outside system dropped the repeat. `rerun` runs the program with the same key. `done` returns `skipped` true and rc 0, and runs nothing. `stop` fails the run. A write that failed and then resumed does not park: the rewind cuts the begin record. |
@@ -1030,7 +1030,7 @@ A waiting lane is an open run. It holds a slot of the items queue and its login,
 - The topics are user topics. The topic `beehest.child` is reserved: a run of a child sends it to its parent when it ends, and `recv` skips it. The topic `beehest.answer` is reserved: `beehest answer` sends it, and only `wait` reads it.
 - Each turn reads the rows of the runs in the recorded step `first_of:<name>#<n>.look<turn>`, then waits on the inbox. The end notice wakes the parent at once. If the notice does not come, a turn ends after 60 seconds and reads the rows again, so a lost notice costs one minute and never a hang.
 - A timeout is the recorded step `first_of:<name>#<n>.deadline`, as in `gather`. A restart keeps the first deadline.
-- A message on another topic stays in the buffer of the run until a `recv` or a `first_of` call names its topic.
+- A message on another topic stays on the inbox of the run until a `recv` or a `first_of` call names its topic.
 
 #### `gather`
 
@@ -1150,9 +1150,9 @@ A send to a child goes to its latest attempt: the run that `gather` started agai
 `recv(topic, timeout, name="")` waits for the next message of the topic on the inbox of the run. It returns `value`, `sender`, `id` and `timed_out`.
 
 - `timeout` is required, such as `"10m"`. When it passes, `timed_out` is true and `value` is None.
-- The messages of one topic come in the order that they arrived. A message of another topic waits for a later `recv` of its topic.
+- The messages of one topic come in the order that they were sent. A message of another topic waits for a later `recv` of its topic.
 - The deadline is a recorded step, `recv:<name>#<n>.deadline`, or `recv#<n>.deadline` for a call with no name, so a resumed run waits only the time that is left. The step holds the end time and the topic.
-- While `recv` waits, `beehest status` shows the call as the step that runs now, and the note `waits for a message on topic <topic> until <time>` with the time left. `status --json` has the field `receiving` with the topic, and `deadline`. A `recv` that takes a message that is already in the buffer shows nothing. The same rule names the call of a `first_of` or a `gather` with a timeout (`first_of:<name>#<n>`, `gather:<name>#<n>`) as the step that runs now, in place of the record of its deadline. These two calls show no topic.
+- While `recv` waits, `beehest status` shows the call as the step that runs now, and the note `waits for a message on topic <topic> until <time>` with the time left. `status --json` has the field `receiving` with the topic, and `deadline`. A `recv` that takes a message that is already on the inbox shows nothing. The same rule names the call of a `first_of` or a `gather` with a timeout (`first_of:<name>#<n>`, `gather:<name>#<n>`) as the step that runs now, in place of the record of its deadline. These two calls show no topic.
 - While `stream` waits for a new entry, `beehest status` shows the call as the step that runs now (`stream:<name>#<n>`), and the note `waits for the agent output of run <run> until <time>` with the time left. `status --json` has the field `streaming` with the id of the child run, and `deadline`. A `stream` that finds an entry at once shows nothing.
 
 #### `beehest send`

@@ -42,6 +42,7 @@ flowchart TD
         ghissues["store/github<br/>gh issues adapter"]
         ghforge["forge/github<br/>gh adapter"]
         proc["proc<br/>command runner"]
+        inbox["inbox<br/>messages to the runs"]
         host["host<br/>build host contract and guards"]
         skypilot["host/skypilot<br/>SkyPilot adapter"]
         slurm["host/slurm<br/>Slurm adapter"]
@@ -206,7 +207,7 @@ The engine names no slot class. A module declares the classes it owns in `Comman
 
 A class can also declare a `Line`: the extra fields that the step line of a command call in the class shows. The `Line` names each field and its kind (integer, text or boolean) in print order, and gives a function that reads the recorded output of one step. The engine records the slot class of a command call in the record of the step. The step view reads the registry, finds the `Line` of the class, and checks that the fields it returns match the declaration. The check refuses a `Line` with no field, a repeated name, and a name that the core step line already prints. An output that the `Line` cannot read, or whose fields do not match, shows `output_unreadable` and no fields. A record with no class, from an older run, shows no fields.
 
-Today one module, built inside `flow`, holds every builtin. A table in `flow` assigns each recorded step kind to its future module (core, agent, tracker, forge, land, gate, host or round), and each of the eight modules has a version of its recorded steps. The application version holds those eight versions after the build version, such as `+core7.agent12.tracker2.forge6.land9.gate6.host1.round3`. `resume --on-this-build` compares only the modules whose kinds the run recorded. A stored version that ends in the old single version `+star30` stands for every module at version 1.
+Today one module, built inside `flow`, holds every builtin. A table in `flow` assigns each recorded step kind to its future module (core, agent, tracker, forge, land, gate, host, round or inbox), and each of the nine modules has a version of its recorded steps. The application version holds those nine versions after the build version, such as `+core23.agent19.tracker6.forge23.land17.gate10.host1.round10.inbox1`. `resume --on-this-build` compares only the modules whose kinds the run recorded, and always the inbox module. A stored version that ends in the old single version `+star30` stands for every module but the inbox module at version 1.
 
 ### Layer 2 interfaces
 
@@ -261,6 +262,10 @@ A project file selects each adapter with a key. Each key is optional.
 The local tracker and the local claim store keep their rows in `local.db` in the state folder (`internal/store/local`). The state folder is where `BEEHEST_STATE_DIR` points. The file has mode 0600. If `BEEHEST_DATABASE_URL` holds a Postgres address, the rows are in the schema `beehest` of that database and the store makes no file.
 
 On SQLite, the local claim store covers one state folder, on one machine. Two machines need beads.
+
+### The inbox store
+
+The package `inbox` holds the messages to the runs in `inbox.db` in the state folder, with mode 0600. If `BEEHEST_DATABASE_URL` holds a Postgres address, the rows are in the schema `beehest` of that database and the package makes no file. The first message makes the file, so a command that only reads makes none. The engine and the commands `answer`, `say` and `send` write to it at the same time. [The inbox of a run](durable-loop.md#the-inbox-of-a-run) says how a run takes a message.
 
 | Command | Does |
 |---|---|
