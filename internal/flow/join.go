@@ -253,9 +253,9 @@ func (c *Client) joinInput(item, project, file string, options []RunOption) (Ite
 }
 
 // replacesOnly reports whether the start cancels this run and starts the next attempt, so that only the project of the run can refuse it.
-// A start that continues a run joins it, and a delayed run that a debounced start takes over stays.
+// A delayed run that a debounced start takes over stays.
 func (in ItemInput) replacesOnly(last run) bool {
-	return in.OnOpen == workflow.OnOpenReplace && in.Continues == "" && !last.terminal() && (in.Debounce == 0 || !last.delayed())
+	return in.replaces() && !last.terminal() && (in.Debounce == 0 || !last.delayed())
 }
 
 // checkedInput pins the workflow file and refuses an input that no start can use.
