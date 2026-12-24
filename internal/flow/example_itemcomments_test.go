@@ -24,6 +24,9 @@ const (
 	commentLimit = 20000
 	// commentsReadWords start the sentence of the approval comment about the comments that the run read.
 	commentsReadWords = "The run read the comments of the item once, before the change: "
+	// planAboveWords start the part of the approval comment that shows a plan, and planNotShown stands there when no plan is shown.
+	planAboveWords = "The plan above its section `## Points`:\n\n"
+	planNotShown   = "The plan is not shown here, because the run cannot tell which part of it holds no point of a comment."
 )
 
 // ownerComment is one row of the key comments.
@@ -97,7 +100,7 @@ func TestExampleItemComments_EachStepOfTheLaneReadsTheCommentsOfTheOwnerAndNoTex
 	}
 
 	public := strings.Join(rig.h.forge.notes, "\n")
-	assert.Contains(t, public, commentsReadWords+"1 of the owner in full, 1 of other accounts left out. A later comment is not part of this change, unless it answers a question of the run.\n\nThe plan, without its section `## Points`:\n\nStart here.\n\n## Acceptance\n\nIt prints both.")
+	assert.Contains(t, public, commentsReadWords+"1 of the owner in full, 1 of other accounts left out. A later comment is not part of this change, unless it answers a question of the run.\n\nThe plan above its section `## Points`:\n\nStart here.")
 	assert.NotContains(t, public, secondPoint, "the plan repeats a comment only in the section that stays out")
 	assert.NotContains(t, public, foreignWords)
 }
@@ -114,8 +117,8 @@ func TestExampleItemComments_TheApprovalCommentNamesTheCommentsThatTheLaneDidNot
 	require.True(t, value.Approved)
 
 	public := strings.Join(rig.h.forge.notes, "\n")
-	assert.Contains(t, public, commentsReadWords+"0 of the owner in full, 0 of other accounts left out. These comments of the owner were too long to give in full: 1, 2. A later comment ")
-	assert.Contains(t, public, "The plan, without its section `## Points`:\n\n# Plan\n\nStart here.")
+	assert.Contains(t, public, commentsReadWords+"0 of the owner in full, 0 of other accounts left out. These comments of the owner did not fit in full: 1, 2. A later comment ")
+	assert.Contains(t, public, planAboveWords+"# Plan\n\nStart here.")
 	assert.NotContains(t, public, secondPoint)
 }
 
@@ -131,10 +134,73 @@ func TestExampleItemComments_APlanWithNoListOfPointsIsNotPosted(t *testing.T) {
 	require.True(t, value.Approved)
 
 	public := strings.Join(rig.h.forge.notes, "\n")
-	assert.Contains(t, public, "The plan is not shown here, because it has no section `## Points` that the run can leave out.")
+	assert.Contains(t, public, planNotShown)
 	assert.NotContains(t, public, "Start here.")
 	assert.NotContains(t, public, secondPoint)
 	assert.Contains(t, requestsWith(rig, onlyImplementMarker)[0].Prompt, "The owner says: "+secondPoint, "the implement step gets the whole plan")
+}
+
+// The plan is the text of an agent, so its form is not fixed. In each form the approval comment holds no point, and it shows a plan only when the points surely stand below the text that it shows.
+func TestExampleItemComments_NoFormOfThePlanPutsAPointInTheApprovalComment(t *testing.T) {
+	t.Parallel()
+
+	const (
+		start = "Start here.\n\n"
+		point = "- comment 1: " + secondPoint
+		after = "\n\n## Acceptance\n\nIt prints both."
+		fence = "```\n"
+	)
+
+	for name, test := range map[string]struct {
+		plan  string
+		shown bool
+	}{
+		"the_last_section":                   {start + "## Points\n\n" + point, true},
+		"a_section_after_it":                 {start + "## Points\n\n" + point + after, true},
+		"a_section_line_in_a_code_block":     {start + "## Points\n\n- the body: the file starts with\n\n" + fence + "## Setup\n" + fence + "\n" + point + after, true},
+		"a_point_that_starts_with_a_hash":    {start + "# Points\n\n#12 is the item\n\n" + point, true},
+		"a_second_section_of_points":         {start + "## Points\n\n- the body: x\n\n## Points of the comments\n\n" + point + after, true},
+		"the_second_section_of_points_first": {start + "## Points of the comments\n\n" + point + "\n\n## Points\n\n- the body: x", true},
+		"the_heading_only_in_a_code_block":   {start + fence + "## Points\n" + fence + after + "\n\nPoints:\n\n" + point, false},
+		"a_plain_line_before_the_heading":    {start + "Points:\n\n- " + secondPoint + "\n\n" + fence + "## Points\n" + fence, false},
+		"a_point_above_the_heading":          {start + point + "\n\n## Points\n\n- the body: x", false},
+		"a_point_above_with_a_line_break":    {start + "Comment\n1 asks: " + secondPoint + "\n\n## Points\n\n- the body: x", false},
+		"another_title":                      {start + "## List of points\n\n" + point + after, false},
+		"a_bold_title":                       {start + "**Points**\n\n" + point + after, false},
+		"a_numbered_line":                    {start + "1. Points\n\n- " + secondPoint + "\n\n## Points\n\n- the body: x", false},
+		"an_underlined_title":                {start + "Points\n------\n\n" + point + after, false},
+		"an_indented_heading":                {start + " ## Points\n\n" + point + after, false},
+		"no_heading":                         {start + point + after, false},
+		"no_text_above_the_heading":          {"## Points\n\n" + point + "\n\n## Steps\n\nStart here.", false},
+		"an_empty_plan":                      {"", false},
+		"a_colon":                            {start + "## Points:\n\n" + point + after, true},
+		"upper_case_and_closing_hashes":      {start + "## POINTS ##\n\n" + point + after, true},
+		"a_tab_after_the_hashes":             {start + "##\tPoints\n\n" + point + after, true},
+		"no_space_after_the_hashes":          {start + "##Points\n\n" + point + after, true},
+		"line_ends_of_windows":               {strings.ReplaceAll(start+"## Points\n\n"+point+after, "\n", "\r\n"), true},
+		"line_ends_of_an_old_mac":            {strings.ReplaceAll(start+"## Points\n\n"+point+after, "\n", "\r"), true},
+		"a_shell_comment_in_a_code_block":    {start + "## Points\n\n" + fence + "# run\n" + fence + "\n" + point + after, true},
+		"a_deeper_and_a_higher_heading":      {start + "## Points\n\n### Comments\n\n" + point + "\n\n# More\n\n" + point + after, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rig, _, file := claimedRig(t, ownComments(secondPoint)...)
+			withPlanText(rig, test.plan)
+
+			rig.h.hosts = failingHosts{}
+			value := runClaimed(t, rig, file, RunSandbox(model.SandboxOn))
+
+			require.True(t, value.Approved)
+
+			public := strings.Join(rig.h.forge.notes, "\n")
+			require.Contains(t, public, commentsReadWords, "control: the approval comment is there")
+			assert.NotContains(t, public, secondPoint)
+			assert.Equal(t, test.shown, strings.Contains(public, planAboveWords+"Start here."), public)
+			assert.Equal(t, !test.shown, strings.Contains(public, planNotShown), public)
+			assert.Contains(t, requestsWith(rig, onlyImplementMarker)[0].Prompt, strings.TrimSpace(test.plan), "the implement step gets the whole plan")
+		})
+	}
 }
 
 // planKeysOf runs the item up to its plan, whose cap ends the run, and returns the comment keys and the text of the data file of the plan.

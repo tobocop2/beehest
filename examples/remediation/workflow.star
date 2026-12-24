@@ -69,6 +69,9 @@ CHANGED_LINE_LIMIT = 160
 # The most characters of the comments of the owner that the data file of a lane step holds.
 COMMENT_LIMIT = 20000
 
+# The characters that can stand before the words of a title: the marks of a heading, a list, a quote, a table, code and bold text, and the number of a section.
+TITLE_MARKS = " #*_>|-+=`~[]().:0123456789"
+
 # The five headings of the follow-up issue of a pull request that merged under an open review. Each finding of the review has the field `class`, the text of one heading after "## ". The body of the issue holds the count under each heading.
 FOLLOWUP_HEADINGS = ["## fix not proven", "## claimed clause not pinned", "## dead code", "## wrong output", "## unpinned sibling"]
 
@@ -1951,30 +1954,28 @@ def comments_read(data):
     whole = len([c for c in data["comments"] if c["number"] not in cut])
     text = "The run read the comments of the item once, before the change: %d of the owner in full, %d of other accounts left out." % (whole, data["comments_withheld"])
     if len(cut) > 0:
-        text += " These comments of the owner were too long to give in full: %s." % ", ".join([str(number) for number in cut])
+        text += " These comments of the owner did not fit in full: %s." % ", ".join([str(number) for number in cut])
 
     return text + " A later comment is not part of this change, unless it answers a question of the run.\n\n"
 
 def public_plan(data, text):
-    """The plan as the approval comment shows it. Its section Points can hold the words of a comment, so it stays out, up to the next heading of the same level. A plan with no such section is not shown, because nobody can tell where it holds those words.
+    """The plan as the approval comment shows it: only the text above its section Points, which is the last one, because that section can hold the words of a comment.
+    The plan is not shown when nobody can tell that the text above holds no point: the first line that starts with the word points is no heading or stands in a code block, no text stands above it, or that text names a comment by its number, as a point does.
     A run whose data has no comments shows the plan as it is."""
     if "comments" not in data:
         return "The plan:\n\n" + text
 
-    kept, section, found = [], 0, False
-    for line in text.split("\n"):
-        level = len(line) - len(line.lstrip("#"))
-        if level > 0 and (section == 0 or level == section):
-            section = level if line.strip("# ").lower() == "points" else 0
-        if section == 0:
-            kept.append(line)
-        else:
-            found = True
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    found = [i for i, line in enumerate(lines) if " ".join(line.split()).lstrip(TITLE_MARKS).lower().startswith("points")]
+    end = found[0] if found else 0
+    above = "\n".join(lines[:end]).strip()
+    fences = [line for line in lines[:end] if line.strip().startswith("```") or line.strip().startswith("~~~")]
+    numbers = [c["number"] for c in data["comments"]] + data["comments_cut"]
+    named = [number for number in numbers if "comment %d" % number in " ".join(above.lower().split())]
+    if above == "" or not lines[end].startswith("#") or len(fences) % 2 == 1 or named:
+        return "The plan is not shown here, because the run cannot tell which part of it holds no point of a comment."
 
-    if not found:
-        return "The plan is not shown here, because it has no section `## Points` that the run can leave out."
-
-    return "The plan, without its section `## Points`:\n\n" + "\n".join(kept)
+    return "The plan above its section `## Points`:\n\n" + above
 
 def domain_audit(item, round_settings):
     """Returns the one domain that the item asks a feature for, in the words of the agent, or an empty text. The agent reads the title and the body and holds no forge tool."""
