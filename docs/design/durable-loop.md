@@ -297,7 +297,7 @@ An agent step that a stop or a crash of the engine ends cannot report its cost. 
 - The tree cap and the week cap sum the `spend` rows. The run cap sums the step records and adds each row of the run that no step record and no failed run counts. So the three caps count the same lost runs, also after a cancel and a resume.
 - A cap can stop early after a restart, because a lost run seldom spent its whole cap. It never stops late.
 - An agent that never started, because the engine stopped just before, also counts at its cap.
-- Set `agents.max_budget_usd` when you set any of the caps on a sum. Without it, one crash or one stop at the context cap makes the cost unknown, and the next step under a cap does not start.
+- Set `agents.max_budget_usd` when you set any of the caps on a sum. Without it, one crash or one stop at the context cap makes the cost unknown, and the next step under a cap does not start. Codex and Gemini have no option to cap the cost, so with them a step under this cap does not start: leave it at 0.
 - To go on after such a step, set each cap that the message names to 0, restart beehest and run `beehest resume <item>`. While one of these caps is on, the check refuses each later step under it.
 
 #### The three caps

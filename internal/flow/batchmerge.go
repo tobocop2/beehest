@@ -140,10 +140,6 @@ func given(v starlark.Value) bool {
 
 // fillUnion checks the settings of a merge call and reads the members.
 func (c *batchCall) fillUnion(members, forbid, own starlark.Value) (err error) {
-	if members == nil {
-		return errors.New("merge needs `members`: the members of the gated union, one struct(item = ..., head = ..., closes = [...]) for each, in the order to land them")
-	}
-
 	if err = errors.Join(workflow.NotEmpty("base", c.settings.Base), workflow.NotEmpty("repo", c.settings.Repo)); err != nil {
 		return err
 	}

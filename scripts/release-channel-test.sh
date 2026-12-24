@@ -98,7 +98,7 @@ if [ "$publish_key" != '${{ secrets.AUR_SSH_KEY }}' ]; then
 else
 	echo "ok   the publish step reads AUR_SSH_KEY"
 fi
-for entry in 'options: [all, github, docker, homebrew, aur]'; do
+for entry in 'options: [all, github, docker, homebrew, aur, snap]'; do
 	if ! printf '%s\n' "$body" | grep -Fq "$entry"; then
 		echo "FAIL release.yaml: missing entry $entry"
 		status=1

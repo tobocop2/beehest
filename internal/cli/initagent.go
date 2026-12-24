@@ -167,6 +167,12 @@ func refuseNoCheck(ctx context.Context, repo string, needed bool) error {
 		return nil
 	}
 
+	// A missing make says nothing about the repository, so it gets its own message.
+	if _, err := proc.LookPath("make", ""); err != nil {
+		return fmt.Errorf("`make` is not installed, so beehest cannot run `%s`. Install make, or name the command that runs the tests, and the JUnit XML files that it writes:\n  beehest init --%s \"<command>\" --%s \"<glob>\"",
+			initGateDefault, initGateFlag, initTestReportFlag)
+	}
+
 	result := proc.NewExecRunner("make", repo).Run(ctx, []string{"-n", "check"})
 	if result.ExitCode == 0 && result.SetupErr == nil {
 		return nil

@@ -50,7 +50,7 @@ func TestCheck_AMergeOrAHandOffCallIsCheckedForItsKeywords(t *testing.T) {
 	const member = `struct(item = "1", head = "h", closes = [])`
 
 	cases := map[string]struct{ call, want string }{
-		"merge with member":         {`merge(member = ` + member + `, base = "b", repo = "r", name = "n")`, "merge takes no argument member"},
+		"merge with member":         {`merge(members = [` + member + `], member = ` + member + `, base = "b", repo = "r", name = "n")`, "merge takes no argument member"},
 		"merge with gated_tree":     {`merge(members = [` + member + `], base = "b", repo = "r", gate = g, gated_tree = g.tree, name = "n")`, "merge takes no argument gated_tree"},
 		"merge with expect_tree":    {`merge(members = [` + member + `], base = "b", repo = "r", expect_tree = "t", name = "n")`, "merge takes no argument expect_tree"},
 		"merge with retarget":       {`merge(members = [` + member + `], base = "b", repo = "r", gate = g, retarget = True, name = "n")`, "merge takes no argument retarget"},

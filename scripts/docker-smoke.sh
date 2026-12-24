@@ -26,4 +26,14 @@ esac
 docker run --rm --entrypoint git "$image" --version
 docker run --rm --entrypoint ssh "$image" -V
 docker run --rm --entrypoint id "$image" -u | grep -qv '^0$' || { echo "docker-smoke: the image runs as root"; exit 1; }
+
+# A first run in a repository with "make check": init writes its files and the dry run walks the workflow. No agent is called.
+docker run --rm --entrypoint sh "$image" -ec '
+	mkdir "$HOME/repo" && cd "$HOME/repo"
+	git init -q -b main && git config user.name smoke && git config user.email smoke@example.invalid
+	printf "check:\n\t@true\n" > Makefile && echo reports/ > .gitignore
+	git add Makefile .gitignore && git commit -qm base
+	beehest init --agent claude
+	beehest check workflow --dry-run > /tmp/dry || { tail -n 20 /tmp/dry; exit 1; }
+' || { echo "docker-smoke: init or the dry run fails in the image"; exit 1; }
 echo "docker-smoke: ok $image"
