@@ -25,3 +25,6 @@ coverage-cmd-*.out
 test-*.log
 reports/
 scripts/real-tools/node_modules/
+
+# The release binary that scripts/snap-stage.sh puts there
+packaging/snap/payload/

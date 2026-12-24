@@ -345,15 +345,7 @@ func TestHandOff_ADraftCallThatFailsAfterAMovedHeadTellsTheOwnerToConvertByHand(
 
 // filterReport keeps the report commands of the flow and drops the notify commands.
 func filterReport(ran []string) []string {
-	var out []string
-
-	for _, line := range ran {
-		if strings.HasPrefix(line, "report ") {
-			out = append(out, line)
-		}
-	}
-
-	return out
+	return linesOf(ran, "report ")
 }
 
 func TestHandOff_ACancelAfterTheReadyMarkStopsTheCallAndAResumeGoesOn(t *testing.T) {

@@ -144,7 +144,7 @@ build:  ## Build bin/beehest
 remedy:  ## Build bin/remedy, the tool of the remediation example (not part of the release)
 	go build -trimpath -o $(REMEDY) ./examples/remediation/tools/cmd/remedy
 
-# liter-llm ships its native library as a release download. A script checks the published sum of the archive against the sum pinned in scripts/liter-llm-native.sha256. The setup tool of liter-llm checks the sha256 of the archive and rewrites it in place on every run,
+# liter-llm ships its native library as a release download. A script checks the published sum of the archive against the sum pinned in scripts/liter-llm-native.sha256. The script downloads the archive once, checks its bytes against that sum, and unpacks it into the cache folder of the setup tool of liter-llm, so the tool fetches nothing. The tool rewrites the archive in place on every run,
 # so the script runs setup once for each version, under a flock that scripts/lockrun.go holds, in a folder of its own, and publishes that folder with one symlink. No tree runs setup against a published folder. Each tree copies the machine-local link file into the package. The package builds with cgo only, so a build with CGO_ENABLED=0 skips it.
 LITER_LLM_PKG := internal/agent/literllm
 liter-llm-native:  ## Publish the liter-llm native library (sha256 checked) once for each version and write the machine-local link file into $(LITER_LLM_PKG)
@@ -321,6 +321,9 @@ governance-validate: ai-rulez-version
 
 governance-verify: governance-validate  ## Validate the config and render it without writing files
 	ai-rulez generate --dry-run --no-self-mcp --quiet
+
+docs-blocks:  ## Rewrite the lists of the building blocks in the README and in docs/building-blocks.md from the step modules
+	go test ./internal/cli -run 'TestBuildingBlocks_' -count=1 -args -update-blocks
 
 chat-commands:  ## Rewrite the Claude Code, Codex and OpenCode command files from the list in internal/chatcommands
 	go test ./cmd/beehest -run 'TestChatCommands_' -count=1 -args -update

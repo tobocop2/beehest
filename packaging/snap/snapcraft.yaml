@@ -1,0 +1,28 @@
+# scripts/snap-stage.sh puts the release binary into payload/ and sets version and grade before the build.
+name: beehest
+base: core24
+version: "0.0.0"
+summary: Runs coding agents through a workflow file that you write
+description: |
+  beehest runs your coding agents through a process that you write as a
+  Starlark workflow. The engine runs the steps, runs your tests and pushes
+  the commit itself. It starts the git, ssh and agent programs of your
+  machine, so the snap uses classic confinement.
+license: MIT
+website: https://github.com/tobocop2/beehest
+source-code: https://github.com/tobocop2/beehest
+issues: https://github.com/tobocop2/beehest/issues
+grade: devel
+confinement: classic
+platforms:
+  amd64:
+parts:
+  beehest:
+    plugin: dump
+    source: payload
+    organize:
+      LICENSE: usr/share/doc/beehest/LICENSE
+      beehest: bin/beehest
+apps:
+  beehest:
+    command: bin/beehest

@@ -343,6 +343,7 @@ func TestMerge_ACallWithNoArgumentsIsRefusedWithTheMissingName(t *testing.T) {
 
 	_, err := newBatchRig(t).walk(t, `merge(name = "b")`)
 
+	require.ErrorContains(t, err, "merge needs the `members` keyword. Add members = ... to the call.")
 	require.ErrorContains(t, err, "merge needs the `base` keyword")
 	require.ErrorContains(t, err, "merge needs the `repo` keyword")
 }

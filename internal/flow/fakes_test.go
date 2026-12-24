@@ -831,6 +831,8 @@ type harness struct {
 	skillLine func(login, skill string) string
 	// noSkillLine leaves Deps.SkillLine nil, as an engine built with no adapter table has it.
 	noSkillLine bool
+	// capsCost says whether the agent of a runner can cap its cost. It is nil, and so no runner can, unless a test sets it.
+	capsCost func(runner string) bool
 	// refuseGate is the refusal of a gate on this machine. It is nil, and so no gate is refused, unless a test sets it.
 	refuseGate func(project string, program bool) error
 	// slots resolves the slot class of a command call. It is nil, and so the build has no slot classes, unless a test sets it.
@@ -958,6 +960,7 @@ func (h *harness) deps() Deps {
 	deps.Facts = h.factsWithMutation()
 	deps.RefuseGate = h.refuseGate
 	deps.Slots = h.slots
+	deps.CapsCost = h.capsCost
 	deps.SkillLine = h.skillLine
 
 	if deps.SkillLine == nil && !h.noSkillLine {

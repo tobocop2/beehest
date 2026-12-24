@@ -3,7 +3,7 @@
 #
 # Usage: check-cask.sh <cask.rb> [version]. Without a version, it reads dist/metadata.json of the snapshot, relative to the current folder.
 #
-# The cask must hold the version stanza, and exactly two download URLs: the darwin arm64 and darwin amd64 archives of the GitHub release,
+# The cask must hold the version stanza, a description, the repository as its homepage, and exactly two download URLs: the darwin arm64 and darwin amd64 archives of the GitHub release,
 # named beehest_#{version}_darwin_<arch>.tar.gz (Ruby fills in the version stanza). It must hold no linux URL.
 set -eu
 
@@ -18,6 +18,9 @@ fail() {
 }
 
 grep -Fq "version \"$version\"" "$cask" || fail "no version stanza \"$version\""
+
+grep -Eq '^ *desc "[^"]+"' "$cask" || fail "no description"
+grep -Fq 'homepage "https://github.com/tobocop2/beehest"' "$cask" || fail "the homepage is not the repository"
 
 urls=$(grep -E '^ *url ' "$cask" || true)
 count=$(printf '%s\n' "$urls" | grep -c . || true)

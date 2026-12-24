@@ -26,7 +26,7 @@ def agent(prompt: str, model: str, runner: str = None, inputs: dict = None, outp
     """Run one agent step and return its result: the outputs that the agent wrote, its session, the skills it called and the cost of the step.
 
     Args:
-        prompt: the prompt text that the agent gets.
+        prompt: the path of the prompt file that the agent gets. A relative path starts at the folder of the workflow file.
         model: the name of the model, such as "sonnet". A call without a model fails.
         runner: the name of the runner that runs the agent.
         inputs: a dict of values that the prompt template reads.
@@ -487,7 +487,7 @@ def item_create(title: str, key: str, body: str = None, parent: str = None, assi
         severity: the severity label, one of P0, P1, P2 and P3. No value files the item with no severity.
         operator: true marks the item as one that only the operator resolves. A tracker with no labels refuses it.
         failure: "raise" ends the run when the tracker or forbid_text refuses the item. "return" gives the cause in the field error.
-        forbid_text: a list of RE2 patterns. The call fails before it files the item when one matches a line of the title or of the body.
+        forbid_text: a list of RE2 patterns. The call refuses the text and files no item when one matches a line of the title or of the body.
         shared: true uses the key as it is, so every run of this engine that gives the same key gets the same item.
         name: the suffix of the name of the step in the record.
     """
@@ -641,7 +641,7 @@ class MergeResult:
     tip = None
 
 
-def merge(members: list = None, *, base: str, repo: str, gate=None, hold: str = None, own: dict = None, forbid_text: list = None, name: str) -> MergeResult:
+def merge(members: list, base: str, repo: str, gate=None, hold: str = None, own: dict = None, forbid_text: list = None, *, name: str) -> MergeResult:
     """Merge the members of one union in landing order and return merged, rejected, deferred, rest, moved, reason and tip. With a gate that this run recorded, it merges only the union that the gate judged.
 
     Args:
