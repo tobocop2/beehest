@@ -47,7 +47,7 @@ func StepModule() step.Module {
 		}
 	}
 
-	module.Builtins = grouped(module.Builtins)
+	module.Builtins = described(module.Builtins)
 
 	return module
 }

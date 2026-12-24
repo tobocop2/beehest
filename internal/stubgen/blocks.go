@@ -35,7 +35,7 @@ func Splice(document, generated string) (string, error) {
 }
 
 // Blocks is the text of the builtins of the modules for two documents: the short tables of the README and the full text of the page of the building blocks.
-// It fails when the modules are invalid or when a builtin has no group.
+// It fails when the modules are invalid or when a builtin has no group or no summary.
 func Blocks(modules []step.Module) (readme, page string, err error) {
 	groups, err := blockGroupsOf(modules)
 	if err != nil {
@@ -58,8 +58,8 @@ func blockGroupsOf(modules []step.Module) ([]blockGroup, error) {
 
 	for _, module := range modules {
 		for _, builtin := range module.Builtins {
-			if builtin.Group == "" {
-				problems = append(problems, fmt.Errorf("the builtin %q has no group. Give it one where module %q declares it", builtin.Name, module.Name))
+			if builtin.Group == "" || builtin.Summary == "" {
+				problems = append(problems, fmt.Errorf("the builtin %q has no group or no summary. Give it both where module %q declares it", builtin.Name, module.Name))
 
 				continue
 			}
@@ -87,18 +87,13 @@ func readmeBlocks(groups []blockGroup) string {
 
 	text.WriteString("<details>\n<summary>All " + strconv.Itoa(total) + " building blocks</summary>\n\n")
 	text.WriteString("For the arguments and the results, see [building blocks](docs/building-blocks.md). For workflows that use them, see the [examples](examples). " +
-		"\"Yes\" in the Repo column means that beehest refuses the block in a project with no repository.\n\n")
+		"The Needs column says what a project must have for the block. An empty cell means neither a repository nor a forge.\n\n")
 
 	for _, group := range groups {
-		text.WriteString("**" + group.title + "**\n\n| Block | What it does | Repo |\n|---|---|---|\n")
+		text.WriteString("**" + group.title + "**\n\n| Block | What it does | Needs |\n|---|---|---|\n")
 
 		for _, builtin := range group.builtins {
-			repo := ""
-			if builtin.NeedsRepository {
-				repo = "Yes"
-			}
-
-			text.WriteString("| `" + builtin.Name + "` | " + cell(summary(builtin.Doc)) + " | " + repo + " |\n")
+			text.WriteString("| `" + builtin.Name + "` | " + cell(builtin.Summary) + " | " + needs(builtin) + " |\n")
 		}
 
 		text.WriteString("\n")
@@ -163,8 +158,8 @@ func pageBlock(builtin step.Builtin) string {
 		text.WriteString("\nReturns: `" + strings.Join(builtin.Results, "`, `") + "`.\n")
 	}
 
-	if builtin.NeedsRepository {
-		text.WriteString("\nNeeds a repository.\n")
+	if need := needs(builtin); need != "" {
+		text.WriteString("\nNeeds " + need + ".\n")
 	}
 
 	return text.String()
@@ -187,15 +182,18 @@ func call(builtin step.Builtin) string {
 	return builtin.Name + "(" + strings.Join(required, ", ") + ")"
 }
 
-// summary is the first sentence of a doc.
-func summary(doc string) string {
-	for i := 0; i+2 < len(doc); i++ {
-		if doc[i] == '.' && doc[i+1] == ' ' && doc[i+2] >= 'A' && doc[i+2] <= 'Z' {
-			return doc[:i+1]
-		}
+// needs says what a project must have for a builtin, or "" for nothing. A forge holds a repository, so a builtin that needs a forge names only the forge.
+func needs(builtin step.Builtin) string {
+	switch {
+	case builtin.NeedsForge:
+		return "a forge"
+	case builtin.NeedsRepository && builtin.ExemptKeyword != "":
+		return "a repository, unless `" + builtin.ExemptKeyword + "` is given"
+	case builtin.NeedsRepository:
+		return "a repository"
+	default:
+		return ""
 	}
-
-	return doc
 }
 
 // cell makes a text safe for a cell of a Markdown table and for a paragraph: a bar does not end the cell, and an angle bracket is not read as HTML.
