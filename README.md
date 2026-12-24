@@ -78,8 +78,8 @@ This workflow takes one item to a reviewed branch. It reads in under a minute. b
 ```starlark
 # workflow.star
 def main(item):
-    plan = agent(name = "plan", prompt = "prompts/plan.md", edits = False, inputs = {"item": item})
-    agent(name = "implement", prompt = "prompts/implement.md", inputs = {"item": item, "plan": plan.text})
+    plan = agent(name = "plan", prompt = "prompts/plan.md", model = "opus", edits = False, inputs = {"item": item})
+    agent(name = "implement", prompt = "prompts/implement.md", model = "opus", inputs = {"item": item, "plan": plan.text})
     since = "origin/" + facts().base_branch           # each review reads every commit of the item
 
     for _ in range(3):                                # at most three rounds of test, review and fix
@@ -88,6 +88,7 @@ def main(item):
             review = agent(
                 name = "review",
                 prompt = "prompts/review.md",
+                model = "opus",
                 pin = check.head,                     # review the exact commit that passed
                 edits = False,                        # the reviewer has no edit tools
                 outputs = ["verdict"],
@@ -99,7 +100,7 @@ def main(item):
             findings = review.text
         else:
             findings = check.report
-        agent(name = "fix", prompt = "prompts/fix.md", inputs = {"item": item, "findings": findings})
+        agent(name = "fix", prompt = "prompts/fix.md", model = "opus", inputs = {"item": item, "findings": findings})
 ```
 
 ```mermaid
