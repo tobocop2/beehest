@@ -2,7 +2,9 @@ package flow
 
 import (
 	"testing"
+	"time"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -190,4 +192,64 @@ func TestRunContinues_AStartThatNamesAnEndedPassOfAnotherBuildGivesItsEnd(t *tes
 	require.NotContains(t, err.Error(), "round restart", "an ended pass needs no restart")
 	require.ErrorContains(t, err, w.pass, "the start gives the end of the pass it names")
 	require.ErrorContains(t, err, "cancel", "the end of the pass is its cancellation")
+}
+
+// planWindow is the time that a start has to read its plan before the test ends the run that the start names. A start that plans later sees an ended run and moves nothing, so a short window cannot fail the test.
+const planWindow = 300 * time.Millisecond
+
+// A start reaches the move through the join of the client and through the start of the engine. Each caller passes the run that the start names to the move, so a run
+// that ends after the plan gives its end, and the move does not read the newest run of the item and say to run the item again.
+func TestRunContinues_TheCallersOfTheMovePassTheRunThatTheStartNames(t *testing.T) {
+	t.Parallel()
+
+	for _, caller := range []string{"the join of the client", "the start of the engine"} {
+		t.Run(caller, func(t *testing.T) {
+			t.Parallel()
+
+			h := newHarness(t)
+			h.flowIs(t, waitFlow)
+			engine := h.engine(t)
+			client := h.client(t, testVersion)
+
+			done := runInBackground(engine, testItem)
+			waitOn(t, ownerAsks(t, h))
+
+			in, err := pinnedInput(engine.checker, testItem, testProject, writeFlow(t, updateFlow), modeOff(), RunContinues(testRun))
+			require.NoError(t, err)
+
+			ender := engine
+			start := func() error {
+				_, err := h.client(t, otherVersion).planHandle(t.Context(), in)
+
+				return err
+			}
+
+			if caller == "the start of the engine" {
+				require.NoError(t, engine.Shutdown(t.Context()))
+				receive(t, done)
+
+				h.opts.Version = otherVersion
+				ender = h.engine(t)
+				start = func() error {
+					_, err := ender.handleFor(in)
+
+					return err
+				}
+			}
+
+			// The start plans while the named run is open. It waits for probe.lock before the move, and the named run ends meanwhile.
+			probe, err := holdProbe(client.dir)
+			require.NoError(t, err)
+
+			started := make(chan error, 1)
+
+			go func() { started <- start() }()
+
+			time.Sleep(planWindow)
+			require.NoError(t, dbos.CancelWorkflow(ender.ctx, testRun))
+			require.NoError(t, probe.Unlock())
+
+			require.NoError(t, receive(t, started), "the named run is over, so the move reads it and gives its end, not a request to run the item again")
+		})
+	}
 }
