@@ -12,7 +12,7 @@ beehest reads Starlark for workflows and for config files. It used HCL before, a
 
 - DBOS is the engine.
 - Starlark is the workflow language and the config language, through a thin binding (issue #72).
-- beehest owns the method and its adapters (see [What beehest owns](#what-beehest-owns)).
+- beehest owns what makes the two work for coding agents (see [What beehest owns](#what-beehest-owns)).
 - Every licence is permissive (MIT, BSD, Apache). No dependency is GPL.
 
 ### Requirements
@@ -25,7 +25,7 @@ Each justification below points to one of these requirements.
 | Q2 | A workflow is replay-safe and resumes after a crash. |
 | Q3 | beehest runs on one laptop as one program, with no listener and no telemetry. |
 | Q4 | Every licence is permissive. |
-| Q5 | The method is written once and reused. |
+| Q5 | A process is written once and reused. |
 | Q6 | beehest maintains no part that a mature tool already owns. |
 | Q7 | Every new dependency has a commit in the last 30 days. A project with no tags is accepted when beehest pins it by commit. |
 | Q8 | A workflow reads as steps in order, with branches, loops and early exit. |
@@ -53,7 +53,7 @@ Each justification below points to one of these requirements.
 | Restate | A durable engine | Fails Q3 and Q4: its server is BUSL-1.1 and sends telemetry unless the user disables it |
 | Inngest | A durable engine | Fails Q4: its self-hosted server is not under a permissive licence |
 | Hatchet, Cadence | Durable engines | Fail Q3: each needs a server |
-| Kestra, Conductor | Durable engines | No gain over DBOS, which is already a dependency. The method stays beehest code on any engine |
+| Kestra, Conductor | Durable engines | No gain over DBOS, which is already a dependency. The code for coding agents stays beehest code on any engine |
 
 ### Why Starlark
 
@@ -103,7 +103,7 @@ Archon covers the first two of these three things. None of the tools covers all 
 - the merge of only the reviewed head after reading every thread,
 - transcript evidence.
 
-No tool in this table owns the whole method, so beehest would still write a part of it on top of any of them (see [What beehest owns](#what-beehest-owns)).
+beehest would still write what it owns on top of any of them (see [What beehest owns](#what-beehest-owns)).
 
 | Tool | What it is | Why not the base |
 |---|---|---|
@@ -121,9 +121,16 @@ The rows for Archon and Claude Code workflows were read on 2026-12-24: the [Arch
 
 ### What beehest owns
 
-beehest owns the method, its adapters and the engine that runs them: about 123,000 lines of Go in `cmd` and `internal`, test files not counted. Archon also has a pinned reviewer, a bounded fix loop, a gate on the exact head and a forge read before a merge. Nothing found on the market owns these:
+DBOS saves the steps, and Starlark is the language. beehest owns what makes the two work for coding agents:
 
-- Escalation to a fresh stronger reviewer.
-- The transcript rules.
-- The account pick by headroom.
-- The adapters for `bd`, `gh` and `sky`.
+- **Workflow files.** beehest runs a Starlark file as a durable run and checks the file before the start. If a file of an open run changes, the run stops and does not mix two versions. You restore the file, or you tell beehest to go on with the new one. See [workflow files](workflow-files.md).
+- **Agent steps.** One `agent` call runs Claude Code, Codex, Gemini CLI or OpenCode, with a time limit and a saved result. The sandbox differs for each CLI. See [agent runs](agent-runs.md) and [the sandbox](sandbox.md).
+- **Facts from the engine.** The engine runs your tests, reads the result and pushes the commit. A workflow can use these facts and not the words of an agent. See [the gate](gate.md).
+- **Waits and many runs.** A run can ask a person, wait for days and start other runs. See [the durable loop](durable-loop.md).
+- **Connections.** Git hosts, issue trackers and build hosts sit behind the same calls. Not every host has every ability. See [tracker and forge](tracker-and-forge.md) and [hosts](hosts.md).
+
+### The process that shaped it
+
+beehest began with one need: turn a backlog of issues into reviewed pull requests with no person watching. That process is a workflow in [examples/remediation](../../examples/remediation). It reviews the exact commit, limits the number of fix rounds, and gives a stuck fix to a fresh agent on a stronger model. Copy it, change it, or write your own.
+
+Some rules of that process are still builtins in Go ([#392](https://github.com/tobocop2/beehest/issues/392)).

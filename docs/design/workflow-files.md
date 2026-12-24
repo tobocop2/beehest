@@ -1406,7 +1406,7 @@ A dry run takes no real time at a `sleep`, a `wait` or a `recv`. A call with no 
 
 #### `examples/remediation/`
 
-One workflow written in this form, with five prompt files. The method lives in that folder and never in Go. The steps:
+One workflow written in this form, with five prompt files. The method lives in that folder. Some of its rules are still builtins in Go ([#392](https://github.com/tobocop2/beehest/issues/392)). The steps:
 
 1. A plan.
 2. An implement step.
