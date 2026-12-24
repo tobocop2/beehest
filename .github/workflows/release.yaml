@@ -20,8 +20,10 @@ permissions:
 
 jobs:
   # go install reads the module from the tag, not from the release files, so it needs its own check on each system.
+  # A republish of an older tag skips this job: that tag can lack the check, and go install can refuse its go.mod.
   go-install:
     needs: release
+    if: github.event_name == 'push'
     strategy:
       fail-fast: false
       matrix:
