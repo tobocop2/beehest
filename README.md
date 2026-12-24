@@ -43,7 +43,7 @@ It is for developers who use coding agents and want the same process on every jo
 
 **Your agents don't get to decide they're done.** beehest runs your tests, reads the result and pushes the commit itself.
 
-- **Use the agents you have.** Claude Code, Codex, Gemini CLI or OpenCode, with the login you already use.
+- **Use the agents you have.** Claude Code, Codex, Gemini CLI or OpenCode, with the login you already use (Codex and Gemini are new, see [status](#status)).
 - **One program on your own machine.** No server to run, no account, and beehest sends no telemetry. The state is in SQLite files, or in your Postgres. Nothing else to install but your agent CLI, plus git for code work. See [one program](docs/getting-started.md#one-program).
 - **A crash does not cost you finished steps.** Run the same command, and the run goes on at the step that stopped.
 - **Your process is real code.** Loops, functions and shared files in [Starlark](https://github.com/bazelbuild/starlark), not a prompt. A workflow file has no clock, no randomness and no I/O, so it acts only through recorded steps.
@@ -247,7 +247,7 @@ For the arguments and the results, see [workflow files](docs/design/workflow-fil
 
 ## Quickstart
 
-You need [Claude Code](https://claude.ai/code), [Codex](https://github.com/openai/codex), the [Gemini CLI](https://github.com/google-gemini/gemini-cli) or [OpenCode](https://opencode.ai), logged in, and a git repository.
+You need [Claude Code](https://claude.ai/code), [Codex](https://github.com/openai/codex), the [Gemini CLI](https://github.com/google-gemini/gemini-cli) or [OpenCode](https://opencode.ai), logged in, and a git repository. Codex and Gemini are new, see [status](#status).
 
 ```bash
 brew install --cask tobocop2/tap/beehest   # macOS
@@ -310,15 +310,16 @@ A workflow needs an adapter when it names one. Each adapter uses its own tool or
 
 beehest is under construction, and the workflow API changes without notice.
 
-- **Works today:** the engine, the CLI, the examples, the merge guards, the sandbox on Linux and macOS, Claude Code, Codex, Gemini and OpenCode as agents, and `beehest serve`, an optional local engine that runs the review poll (see [`docs/serve.md`](docs/serve.md)).
+- **Works today:** the engine, the CLI, the examples, the merge guards, the sandbox on Linux and macOS, Claude Code and OpenCode as agents, and `beehest serve`, an optional local engine that runs the review poll (see [`docs/serve.md`](docs/serve.md)).
+- **New:** Codex and Gemini. The adapters are built and tested, but no run with a hosted model has proved them yet.
 - **Next:** pi and Hermes as agents.
 - **Windows** comes last.
 
 | Agent | Runs steps | Chat commands |
 | --- | --- | --- |
 | Claude Code | yes | yes: [`docs/claude-code-plugin.md`](docs/claude-code-plugin.md) |
-| Codex | yes | yes, as skills that you call with `$beehest-status`: [`docs/codex-commands.md`](docs/codex-commands.md) |
-| Gemini | yes | not yet |
+| Codex | new | yes, as skills that you call with `$beehest-status`: [`docs/codex-commands.md`](docs/codex-commands.md) |
+| Gemini | new | not yet |
 | OpenCode | yes | yes: [`docs/opencode-commands.md`](docs/opencode-commands.md) |
 
 ## Learn more
