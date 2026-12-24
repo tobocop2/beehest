@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -13,8 +14,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// runSetup runs the set-up script of a launch with bash, as SkyPilot does, over a real clone. It returns the folder of the clone and the exit code.
-func runSetup(t *testing.T, command string, maxRun time.Duration) (string, int) {
+// runSetup runs the set-up script of a launch over a real clone, and returns the folder of the clone and the exit code.
+// With a bashrc it runs the script as SkyPilot does: in a script file that `bash -i` runs, after `source ~/.bashrc`. With none it runs the script in a bash with no start file.
+func runSetup(t *testing.T, bashrc, command string, maxRun time.Duration) (string, int) {
 	t.Helper()
 
 	origin, home := t.TempDir(), t.TempDir()
@@ -33,8 +35,20 @@ func runSetup(t *testing.T, command string, maxRun time.Duration) (string, int) 
 	h, err := New(clusterName, cfg, nil, nil, WithCheckout("work", "main", origin))
 	require.NoError(t, err)
 
-	run := exec.CommandContext(t.Context(), "bash", "-c", h.setupScript()) //nolint:gosec // the script under test
+	words := []string{"-c", h.setupScript()}
+
+	if bashrc != "" {
+		script := filepath.Join(home, "sky_app")
+		require.NoError(t, os.WriteFile(filepath.Join(home, ".bashrc"), []byte(bashrc), 0o600))
+		require.NoError(t, os.WriteFile(script, []byte("source ~/.bashrc\n"+h.setupScript()+"\n"), 0o600))
+
+		words = []string{"-i", script}
+	}
+
+	run := exec.CommandContext(t.Context(), "bash", words...) //nolint:gosec // the script under test
 	run.Env = append(run.Environ(), own...)
+	// An interactive bash takes the terminal of its session, so it gets a session of its own.
+	run.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	out, err := run.CombinedOutput()
 	require.NotNil(t, run.ProcessState, "%v: %s", err, out)
 
@@ -44,7 +58,7 @@ func runSetup(t *testing.T, command string, maxRun time.Duration) (string, int) 
 func TestSetupLimit_ACommandWithQuotesPipesAndExportsWorksAndKeepsItsExitCode(t *testing.T) {
 	t.Parallel()
 
-	folder, code := runSetup(t, `export WORD="a b" && echo "$WORD" 'it'\''s' | tr a-z A-Z > out && false || echo recovered >> out
+	folder, code := runSetup(t, "", `export WORD="a b" && echo "$WORD" 'it'\''s' | tr a-z A-Z > out && false || echo recovered >> out
 cat <<EOF >> out
 $WORD
 EOF
@@ -60,7 +74,7 @@ exit 7`, time.Minute)
 func TestSetupLimit_AFailedLineStopsTheSetupWithItsExitCode(t *testing.T) {
 	t.Parallel()
 
-	folder, code := runSetup(t, "(exit 3)\ntouch after", time.Minute)
+	folder, code := runSetup(t, "", "(exit 3)\ntouch after", time.Minute)
 
 	assert.Equal(t, 3, code)
 	assert.NoFileExists(t, filepath.Join(folder, "after"))
@@ -70,11 +84,59 @@ func TestSetupLimit_ACommandThatHangsEndsAsFailedAtTheRunLimit(t *testing.T) {
 	t.Parallel()
 
 	began := time.Now()
-	folder, code := runSetup(t, "sleep 60 | cat\ntouch after", time.Second)
+	folder, code := runSetup(t, "", "sleep 60 | cat\ntouch after", time.Second)
 
 	assert.Equal(t, 124, code)
 	assert.Less(t, time.Since(began), 30*time.Second)
 	assert.NoFileExists(t, filepath.Join(folder, "after"))
+}
+
+// userShell is a ~/.bashrc with each kind of state that a set-up command can use.
+const userShell = `shopt -s extglob nullglob
+set -o pipefail
+set -e
+kept='a value'
+plain() { echo "plain $1"; }
+my-tool() { echo hyphen; }
+pattern() { case $1 in +(a)) echo extglob ;; esac; }
+alias hello='echo alias'
+`
+
+func TestSetupLimit_TheSetupCommandSeesTheShellThatRunsTheSetup(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct{ command, want string }{
+		"a function that is not exported": {"plain x > out\nmy-tool >> out\npattern aa >> out", "plain x\nhyphen\nextglob\n"},
+		"an alias":                        {"hello > out", "alias\n"},
+		"a variable that is not exported": {`echo "$kept" > out`, "a value\n"},
+		"a shell option":                  {"shopt -q nullglob && echo nullglob > out", "nullglob\n"},
+		"a set option":                    {"[[ -o pipefail ]] && echo pipefail > out", "pipefail\n"},
+	} {
+		folder, code := runSetup(t, userShell, tc.command, time.Minute)
+
+		assert.Equal(t, 0, code, name)
+
+		out, err := os.ReadFile(filepath.Join(folder, "out")) //nolint:gosec // a path the test made
+		require.NoError(t, err, name)
+		assert.Equal(t, tc.want, string(out), name)
+	}
+}
+
+func TestSetupLimit_AHangEndsWithItsChildrenWhenTheShellHasJobControl(t *testing.T) {
+	t.Parallel()
+
+	began := time.Now()
+	folder, code := runSetup(t, "set -m\n", "sleep 60 &\necho $! > child\nwait", time.Second)
+
+	assert.Equal(t, 124, code)
+	assert.Less(t, time.Since(began), 30*time.Second)
+
+	text, err := os.ReadFile(filepath.Join(folder, "child")) //nolint:gosec // a path the test made
+	require.NoError(t, err)
+
+	child, err := strconv.Atoi(strings.TrimSpace(string(text)))
+	require.NoError(t, err)
+	assert.Eventually(t, func() bool { return syscall.Kill(child, 0) != nil }, 10*time.Second, 50*time.Millisecond, "the child is gone")
 }
 
 // setupBody returns the script inside the time limit of the task file text.
@@ -87,5 +149,8 @@ func setupBody(t *testing.T, text string) string {
 	quoted, ok := strings.CutPrefix(script, "timeout -k 30 43200 bash -c '")
 	require.True(t, ok, script)
 
-	return strings.ReplaceAll(strings.TrimSuffix(quoted, "'"), `'\''`, "'")
+	quoted, ok = strings.CutSuffix(quoted, "' 3< "+shellState)
+	require.True(t, ok, script)
+
+	return strings.ReplaceAll(quoted, `'\''`, "'")
 }

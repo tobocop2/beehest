@@ -37,6 +37,13 @@ const runLimitKey = "gcp.managed_instance_group.run_duration="
 // noLoginWord stops the copy of the Google logins of the user to a host on Google Cloud: the host gets the service account of SkyPilot.
 const noLoginWord = "gcp.remote_identity=SERVICE_ACCOUNT"
 
+// The set-up runs in a new bash, so that `timeout` can end it with its children. shellState prints the options, variables, functions and aliases of the shell that SkyPilot runs the set-up in.
+// restoreState reads them on descriptor 3. A read-only variable cannot be set again, so the errors are dropped. `set +m` keeps each child in the process group that the time limit kills.
+const (
+	shellState   = "<(shopt -p; declare -p; declare -f; alias -p; set +o)"
+	restoreState = `eval "$(cat <&3)" 2>/dev/null` + "\nexec 3<&-\nset +m"
+)
+
 // The bounds of `host.skypilot.disk_size_gb`, and the mode of the task file: only its owner reads it.
 const (
 	minDiskGB    = 10
@@ -276,8 +283,10 @@ func (h *Host) taskFile() (string, error) {
 
 // setupScript clones the project at its base branch into ~/beehest-setup and runs `host.setup_command` there. It stops at the first failed line.
 // The whole script runs under `host.max_run`: a script that hangs ends with exit 124, so SkyPilot counts the host as idle and deletes it.
+// The command sees the functions, aliases, variables and options of the shell that runs the `setup` field, such as `conda`. It does not see the traps of that shell.
 func (h *Host) setupScript() string {
 	lines := []string{
+		restoreState,
 		"set -e",
 		`mkdir -p "$HOME/beehest-setup"`,
 		`cd "$HOME/beehest-setup"`,
@@ -286,7 +295,7 @@ func (h *Host) setupScript() string {
 		h.config.SetupCommand,
 	}
 
-	return fmt.Sprintf("timeout -k %d %d bash -c %s", killAfterSeconds, h.config.RunLimitSeconds(), model.ShellQuote(strings.Join(lines, "\n")))
+	return fmt.Sprintf("timeout -k %d %d bash -c %s 3< %s", killAfterSeconds, h.config.RunLimitSeconds(), model.ShellQuote(strings.Join(lines, "\n")), shellState)
 }
 
 func (h *Host) infra() string {

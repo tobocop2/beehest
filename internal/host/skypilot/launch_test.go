@@ -149,7 +149,7 @@ func TestUp_ASetupCommandGoesToATaskFileThatClonesTheProjectAndRunsTheCommandAnd
 		"launch", "-y", "-c", "lane-host", "--down", "-i", "45", "--config", noLoginWord, "--infra", "gcp/us-central1", "-t", "n2-standard-8", "--use-spot", "--disk-size", "100", sky.path,
 	}, launchCall(t, sky.Scripted))
 	assert.True(t, strings.HasSuffix(sky.path, ".yaml"), sky.path)
-	assert.Equal(t, `setup: "timeout -k 30 43200 bash -c 'set -e\nmkdir -p \"$HOME/beehest-setup\"\ncd \"$HOME/beehest-setup\"\ngit clone --branch main https://example.test/o/n.git beehest\ncd beehest\nmake setup'"`+"\n", sky.text)
+	assert.Equal(t, `setup: "timeout -k 30 43200 bash -c 'eval \"$(cat <&3)\" 2>/dev/null\nexec 3<&-\nset +m\nset -e\nmkdir -p \"$HOME/beehest-setup\"\ncd \"$HOME/beehest-setup\"\ngit clone --branch main https://example.test/o/n.git beehest\ncd beehest\nmake setup' 3< <(shopt -p; declare -p; declare -f; alias -p; set +o)"`+"\n", sky.text)
 
 	_, err = os.Stat(sky.path)
 	require.ErrorIs(t, err, os.ErrNotExist, "the task file is deleted after the launch")
