@@ -41,8 +41,8 @@ func (h *Host) underStartLock(ctx context.Context, start func() error) (err erro
 	return start()
 }
 
-// start runs one start of the cluster, and deletes a cluster that a failed start made.
-func (h *Host) start(ctx context.Context, args []string) error {
+// launchOrDelete runs one start of the cluster, and deletes a cluster that a failed start made.
+func (h *Host) launchOrDelete(ctx context.Context, args []string) error {
 	isNew := h.absent(ctx)
 
 	err := h.launch(ctx, args)

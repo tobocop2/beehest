@@ -198,7 +198,7 @@ func (h *Host) UpQueued(ctx context.Context, queued int) error {
 		args = append(args, task)
 	}
 
-	return h.underStartLock(ctx, func() error { return h.start(ctx, args) })
+	return h.underStartLock(ctx, func() error { return h.launchOrDelete(ctx, args) })
 }
 
 // launch runs `sky launch` and then proves that the head node has flock.
