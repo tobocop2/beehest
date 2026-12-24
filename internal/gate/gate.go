@@ -4,6 +4,9 @@ package gate
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"path"
@@ -30,6 +33,9 @@ const (
 	// clonePrefix starts the name of every clone folder of a host gate.
 	clonePrefix = "beehest-gate-"
 
+	// cloneKeyBytes is the number of bytes of the key digest in the name of a clone folder.
+	cloneKeyBytes = 6
+
 	// cloneMarker is the line that the job writes when the gate has ended, before it deletes the clone.
 	cloneMarker = "beehest-gate-done"
 
@@ -51,6 +57,9 @@ var ErrChangedAfterPass = errors.New("the gate passed on a folder that changed")
 
 // Uncommitted is the part of the refusal of a tree that the gate did not start on. A recorded refusal with it proves that no result was dropped.
 const Uncommitted = "has changes that are not committed"
+
+// ErrCanceled is the cause that a caller gives the context of a gate to cancel it. It is the only end of a context that stops the host job.
+var ErrCanceled = errors.New("the gate was canceled")
 
 // ErrNoVerdict is the cause when a host job ends in a state that says nothing about the gate: pending, running, canceled, lost or unknown.
 // A signal, the time limit, and a host job that died, went stale or ran past its limit give a void result instead.
@@ -129,7 +138,8 @@ type Request struct {
 	BaseSHA string
 	// Slot is the limit that the host job takes on the build host, shared with every engine that uses it. The zero Slot means no limit.
 	Slot model.Slot
-	// JobKey names the call that submits the host job. The same key finds the job that an earlier Submit started on the host. Empty means a new job at each Submit.
+	// JobKey names the call that submits the host job. The same call for the same gate at the same head finds the job that an earlier Submit started on the host.
+	// Empty means a new job at each Submit.
 	JobKey string
 	// Fetched is true for the head of a fetched pull request. A clone of the repository can lack that commit, as it does for a fork, so the host job then fetches it by its id.
 	Fetched bool
@@ -196,7 +206,7 @@ func (g Gate) Run(ctx context.Context, request Request) (Result, error) {
 		return Result{}, err
 	}
 
-	result, err := g.execute(ctx, request, before.Head)
+	result, err := g.execute(ctx, request, before)
 	if err != nil {
 		return Result{}, err
 	}
@@ -240,10 +250,10 @@ func (g Gate) Submit(ctx context.Context, request Request) (Job, error) {
 		return Job{Plan: plan}, nil
 	}
 
-	return g.submitHost(ctx, request, before.Head)
+	return g.submitHost(ctx, request, before)
 }
 
-func (g Gate) submitHost(ctx context.Context, request Request, head string) (Job, error) {
+func (g Gate) submitHost(ctx context.Context, request Request, tree State) (Job, error) {
 	host, err := g.hosts(request.Project)
 	if err != nil {
 		return Job{}, fmt.Errorf("project %s builds on %s: %w", request.Project.Name, request.Project.BuildHost, err)
@@ -255,7 +265,8 @@ func (g Gate) submitHost(ctx context.Context, request Request, head string) (Job
 		return Job{Plan: plan}, nil
 	}
 
-	id, head, err := job(ctx, host, request, head)
+	request.JobKey = g.jobKey(ctx, request, tree)
+	id, head, err := job(ctx, host, request, tree.Head)
 
 	return Job{ID: id, Head: head, Plan: plan}, err
 }
@@ -311,7 +322,7 @@ func Settle(dir string, result Result, before, after State) (Result, error) {
 		return Result{}, fmt.Errorf("%w: %w: %s changed while the gate ran. Run the gate again", ErrTreeChanged, ErrChangedAfterPass, dir)
 	}
 
-	result.Report = tail(result.Report + "\n" + changeNote(dir, before, after))
+	result.Report = endOf(result.Report + "\n" + changeNote(dir, before, after))
 
 	return result, nil
 }
@@ -372,17 +383,17 @@ func (g Gate) clean(ctx context.Context, dir string) (State, error) {
 	return state, nil
 }
 
-func (g Gate) execute(ctx context.Context, request Request, head string) (Result, error) {
+func (g Gate) execute(ctx context.Context, request Request, tree State) (Result, error) {
 	request, reason := g.withPins(ctx, request)
 	if reason != "" {
-		return voided(request, head, reason), nil
+		return voided(request, tree.Head, reason), nil
 	}
 
 	if request.Project.BuildHost != config.LocalHost {
-		return g.remote(ctx, request, head)
+		return g.remote(ctx, request, tree)
 	}
 
-	return g.local(ctx, request, head)
+	return g.local(ctx, request, tree.Head)
 }
 
 func (g Gate) local(ctx context.Context, request Request, head string) (Result, error) {
@@ -396,7 +407,7 @@ func (g Gate) local(ctx context.Context, request Request, head string) (Result, 
 		return result, err
 	}
 
-	result := Result{Report: tail(ran.output), Head: head, Steps: ran.steps}
+	result := Result{Report: localReport(ran), Head: head, Steps: ran.steps}
 	result.Passed = allPass(result.Steps)
 
 	return result, nil
@@ -423,6 +434,8 @@ func stoppedGate(ctx context.Context, request Request, head string, ran specRun,
 type specRun struct {
 	steps  []Step
 	output string
+	// outputs holds the whole output of each step, in the order of steps.
+	outputs []string
 	// void is the reason when the probe of a pinned tool stopped the step, else empty.
 	void string
 }
@@ -512,7 +525,8 @@ func (r *specRun) add(spec model.GateSpec, count int, out string, code int, stat
 		code = stepTimeoutCode
 	}
 
-	r.steps = append(r.steps, Step{Name: spec.Name, Status: status, RC: code, Output: lastBytes(out, OutputLimit(count))})
+	r.outputs = append(r.outputs, out)
+	r.steps = append(r.steps, Step{Name: spec.Name, Status: status, RC: code, Output: stepOutputOf(out, OutputLimit(count), false)})
 
 	return false
 }
@@ -582,7 +596,7 @@ func allPass(steps []Step) bool {
 	return len(steps) > 0
 }
 
-func (g Gate) remote(ctx context.Context, request Request, head string) (Result, error) {
+func (g Gate) remote(ctx context.Context, request Request, tree State) (Result, error) {
 	project := request.Project
 
 	host, err := g.hosts(project)
@@ -590,7 +604,11 @@ func (g Gate) remote(ctx context.Context, request Request, head string) (Result,
 		return Result{}, fmt.Errorf("project %s builds on %s: %w", project.Name, project.BuildHost, err)
 	}
 
-	id, head, err := job(ctx, host, request, head)
+	if request.Resume == "" {
+		request.JobKey = g.jobKey(ctx, request, tree)
+	}
+
+	id, head, err := job(ctx, host, request, tree.Head)
 	if err != nil {
 		return Result{}, err
 	}
@@ -603,8 +621,8 @@ func (g Gate) remote(ctx context.Context, request Request, head string) (Result,
 func wait(ctx context.Context, host Remote, project model.Project, id model.JobID, head string) (Result, error) {
 	state, err := host.Wait(ctx, id)
 	if err != nil {
-		// A wait that ends because the context ended leaves the job running on the host: stop it, so a stopped gate frees the host.
-		if ctx.Err() != nil {
+		// A context that ends for another reason, such as a stop of the engine, leaves the job for the next wait.
+		if errors.Is(context.Cause(ctx), ErrCanceled) {
 			err = errors.Join(err, stopJob(ctx, host, project.BuildHost, id))
 		}
 
@@ -613,12 +631,21 @@ func wait(ctx context.Context, host Remote, project model.Project, id model.JobI
 
 	result, err := verdict(ctx, project, head, state)
 	if err == nil && state == model.JobFailed {
-		result = explainFailure(ctx, host, project, id, result)
+		result, err = explainFailure(ctx, host, project, id, result), logCut(ctx, project)
 	}
 
 	result.Head = head
 
 	return result, err
+}
+
+// logCut is the error of a log read whose context ended. The end can cut the log, so the next wait reads it again.
+func logCut(ctx context.Context, project model.Project) error {
+	if ctx.Err() == nil {
+		return nil
+	}
+
+	return fmt.Errorf("read the log of the gate on %s: %w", project.BuildHost, ctx.Err())
 }
 
 // LogReader is a Remote that can read the log of a job. A host that does not have it gives a failed job a report that names both causes.
@@ -644,22 +671,9 @@ func explainFailure(ctx context.Context, host Remote, project model.Project, id 
 	}
 
 	result.Steps = stepMarkerResults(log, project)
-	result.Report += failedOutputs(result.Steps) + timedOutReport(log, project)
+	result.Report += jobReport(log, project, result.Steps)
 
 	return result
-}
-
-// failedOutputs is the output of each step that is not a pass, under the name of the step, so the report of a failed host gate says what each step printed.
-func failedOutputs(steps []Step) string {
-	var report strings.Builder
-
-	for _, step := range steps {
-		if step.Status != StatusPass && step.Output != "" {
-			report.WriteString("\n== " + step.Name + " ==\n" + step.Output + "\n")
-		}
-	}
-
-	return report.String()
 }
 
 // markedResult is the result that the first marker line in the log gives, and whether the log holds one.
@@ -722,7 +736,7 @@ func job(ctx context.Context, host Remote, request Request, head string) (model.
 func submit(ctx context.Context, host Remote, request Request, head string) (model.JobID, error) {
 	project := request.Project
 
-	clone, err := cloneOn(ctx, host, project, head)
+	clone, err := cloneOn(ctx, host, project, head, request.JobKey)
 	if err != nil {
 		return "", err
 	}
@@ -741,17 +755,30 @@ func submit(ctx context.Context, host Remote, request Request, head string) (mod
 	return id, nil
 }
 
-// cloneOn reads the work root of the host and returns the clone folder of the project for head below it.
-func cloneOn(ctx context.Context, host Remote, project model.Project, head string) (string, error) {
+// cloneOn reads the work root of the host and returns the clone folder below it of the job with the key, for the project and the head.
+func cloneOn(ctx context.Context, host Remote, project model.Project, head, key string) (string, error) {
 	root, err := host.WorkRoot(ctx)
 	if err != nil {
 		return "", fmt.Errorf("read the work root of %s: %w", project.BuildHost, err)
 	}
 
-	return clonePath(root, project.Name, head)
+	clone, err := clonePath(root, project.Name, head)
+	if err != nil {
+		return "", err
+	}
+
+	return clone + "-" + folderID(key), nil
 }
 
-// clonePath returns the folder that a host gate clones into: a name of the project and the head under the work root of the host.
+// folderID is the part of the name of a clone folder that belongs to one job: a digest of the job key, so a repeated submit has the same folder.
+// A job with no key, which a call outside a step of a run submits, gets a random one: two jobs never share a folder, so no job deletes the clone of another.
+func folderID(key string) string {
+	sum := sha256.Sum256([]byte(cmp.Or(key, rand.Text())))
+
+	return hex.EncodeToString(sum[:cloneKeyBytes])
+}
+
+// clonePath returns the start of the path that a host job clones into: a name of the project and the head under the work root of the host.
 // The work root must be one absolute path in its clean form, and the name and the head must be plain words, so the folder is always
 // below the work root and the command can delete it by that literal path. Anything else is refused.
 func clonePath(root, name, head string) (string, error) {
@@ -928,7 +955,7 @@ func stepMarkerResults(log string, project model.Project) []Step {
 			continue
 		}
 
-		steps[i].RC, steps[i].Output = atoiOr(got[0].code, 1), lastBytes(got[0].output, limit)
+		steps[i].RC, steps[i].Output = atoiOr(got[0].code, 1), stepOutputOf(got[0].output, limit, got[0].cut)
 
 		if !hostStepTimedOut(spec, got[0].code) {
 			steps[i].Status = exitStatus(steps[i].RC)
@@ -1057,7 +1084,7 @@ func verdict(ctx context.Context, project model.Project, head string, state mode
 	case model.JobSucceeded:
 		return Result{Passed: true, Steps: hostSteps(project, StatusPass)}, nil
 	case model.JobFailed:
-		return Result{Report: "the gate job failed on " + cluster + ". Read its log on the host.", Steps: hostSteps(project, StatusUnknown)}, nil
+		return Result{Report: "the gate job failed on " + cluster + ". A person can read its full log on " + cluster + ".", Steps: hostSteps(project, StatusUnknown)}, nil
 	case model.JobDied, model.JobStale, model.JobTimedOut, model.JobDiskFull:
 		return aborted(project, head, abortNote(cluster, state)), nil
 	case model.JobPending, model.JobRunning, model.JobCanceled, model.JobUnknown, model.JobLost:
@@ -1101,9 +1128,5 @@ func hostSteps(project model.Project, status Status) []Step {
 
 // tail returns the last reportLimit bytes of the output, without a cut character at the start.
 func tail(output string) string {
-	if len(output) <= reportLimit {
-		return output
-	}
-
-	return strings.ToValidUTF8(output[len(output)-reportLimit:], "")
+	return lastBytes(output, reportLimit)
 }

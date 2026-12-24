@@ -95,6 +95,8 @@ func TestExample_AFindingThatTheNextReviewRaisesAgainKeepsItsIdAcrossTwoReviewRo
 
 	rig, file := exampleRigWithFindings(t, changesThrough(2), findingsOf(map[int]string{1: newFinding, 2: movedFinding}))
 
+	newCommittingRig(t, rig, fixMarker)
+
 	_, err := runPipeline(rig.h.engine(t), file)
 
 	require.NoError(t, err)
@@ -118,6 +120,8 @@ func TestExample_AFindingThatTheNextReviewOmitsIsFixedInTheLedgerOfTheLaterRevie
 
 	rig, file := exampleRigWithFindings(t, changesThrough(1), findingsOf(map[int]string{1: newFinding}))
 
+	newCommittingRig(t, rig, fixMarker)
+
 	_, err := runPipeline(rig.h.engine(t), file)
 
 	require.NoError(t, err)
@@ -134,6 +138,8 @@ func TestExample_AFixGetsTheOpenFindingsOfTheLedgerInItsDataFile(t *testing.T) {
 	t.Parallel()
 
 	rig, file := exampleRigWithFindings(t, changesThrough(1), findingsOf(map[int]string{1: newFinding}))
+
+	newCommittingRig(t, rig, fixMarker)
 
 	_, err := runPipeline(rig.h.engine(t), file)
 
@@ -212,6 +218,7 @@ func TestExample_AnApprovedItemWithNoWontfixFindingGetsNoWontfixListInItsApprova
 	t.Parallel()
 
 	rig, file := exampleRigWithFindings(t, changesThrough(1), findingsOf(map[int]string{1: newFinding}))
+	newCommittingRig(t, rig, fixMarker)
 
 	_, err := runPipeline(rig.h.engine(t), file)
 
@@ -224,6 +231,7 @@ func TestExample_TheReviewPromptAsksForFindingsAsJSONTextWithLedgerIdsAndTheFixP
 	t.Parallel()
 
 	rig, file := exampleRigWithFindings(t, changesThrough(1), findingsOf(map[int]string{1: newFinding}))
+	newCommittingRig(t, rig, fixMarker)
 
 	_, err := runPipeline(rig.h.engine(t), file)
 

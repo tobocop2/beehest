@@ -67,6 +67,8 @@ type Options struct {
 	MaxConcurrent       int
 	MaxReviewConcurrent int
 	Env                 map[string]string
+	// MaxBudget is agents.max_budget_usd: the dollars that one agent run may spend. 0 means no cap. A run that ends with no report counts at its cap.
+	MaxBudget float64
 	// MaxRunBudget is agents.max_run_budget_usd: the dollars that the agent steps of one item run may spend in all. 0 means no cap.
 	// A child workflow that the run spawns starts its own sum. A step may pass the cap by its own cost, because the check runs when the step starts.
 	// An agent step does not start when the recorded costs of the earlier agent steps of its run reach the cap.
@@ -241,6 +243,8 @@ type Engine struct {
 	maxConcurrent int
 	// perLogin is the agent steps that one login runs at once in each agent queue: Options.PerLogin, or the default of the config.
 	perLogin int
+	// maxBudget is Options.MaxBudget.
+	maxBudget float64
 	// maxRunBudget is Options.MaxRunBudget.
 	maxRunBudget float64
 	// maxTreeBudget is Options.MaxTreeBudget.
@@ -385,7 +389,7 @@ func newEngine(opts Options, deps Deps, state store, held *flock.Flock, registry
 	redact := runRedactor(opts.Env)
 
 	engine := &Engine{
-		registry: registry, checker: workflow.NewChecker(registry.Table()), deps: deps, maxConcurrent: opts.MaxConcurrent, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxRunBudget: opts.MaxRunBudget, maxTreeBudget: opts.MaxTreeBudget, maxWeekBudget: opts.MaxWeekBudget, freeModels: opts.FreeModels, reviewPoll: opts.ReviewPoll, reviewLookbackDays: cmp.Or(opts.ReviewLookbackDays, config.DefaultReviewLookbackDays), retention: opts.Retention, keepRuns: opts.KeepRuns, concurrency: opts.Concurrency, limited: make(chan limitSignal, limitSignals), overCap: opts.OverCap, serving: opts.Mode == ModeServe, setSchedule: (*Engine).schedulePoll, env: opts.Env, version: applicationVersion(opts.Version), dir: state.dir, database: opts.Database, log: state.log, lock: held, redact: redact, logger: newLogger(state.log, redact),
+		registry: registry, checker: workflow.NewChecker(registry.Table()), deps: deps, maxConcurrent: opts.MaxConcurrent, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxBudget: opts.MaxBudget, maxRunBudget: opts.MaxRunBudget, maxTreeBudget: opts.MaxTreeBudget, maxWeekBudget: opts.MaxWeekBudget, freeModels: opts.FreeModels, reviewPoll: opts.ReviewPoll, reviewLookbackDays: cmp.Or(opts.ReviewLookbackDays, config.DefaultReviewLookbackDays), retention: opts.Retention, keepRuns: opts.KeepRuns, concurrency: opts.Concurrency, limited: make(chan limitSignal, limitSignals), overCap: opts.OverCap, serving: opts.Mode == ModeServe, setSchedule: (*Engine).schedulePoll, env: opts.Env, version: applicationVersion(opts.Version), dir: state.dir, database: opts.Database, log: state.log, lock: held, redact: redact, logger: newLogger(state.log, redact),
 		procs: &groups{path: groupsFile(state.dir), stop: proc.StopScope}, tickEnd: make(chan struct{}), progress: &progress{out: opts.Progress, redact: redact},
 	}
 	warnShortSecrets(engine.logger, opts.Env)
@@ -1108,6 +1112,7 @@ func (e *Engine) shutdown(ctx context.Context) error {
 	e.refuseStarts()
 	close(e.tickEnd)
 	e.tickRun.Wait()
+	e.cutCanceled()
 
 	stopped := make(chan error, 1)
 

@@ -3,7 +3,10 @@ package store
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
+
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 // Status is the state that a workflow sets on an item. In progress is not a status: it is the claim.
@@ -67,6 +70,37 @@ func Visible(text string) string {
 	}
 
 	return strings.TrimRight(strings.Join(kept, "\n"), "\n")
+}
+
+// CommentOf returns the comment that a tracker holds as raw, written by an account that stands to the repository as by.
+// The writers put the marker at the end, so a comment of the owner that ends in a marker line is of the engine. Words that the owner added below the marker are the whole text of the comment, because the words above it are of the engine.
+// Any account can type a marker line, so a comment that counts as foreign keeps its text and is never of the engine.
+func CommentOf(raw string, by model.Association) model.ItemComment {
+	comment := model.ItemComment{Text: Visible(raw), Association: by}
+
+	below, marked := belowMarker(raw)
+	if by.Foreign() || !marked {
+		return comment
+	}
+
+	comment.Engine = below == ""
+	if !comment.Engine {
+		comment.Text = below
+	}
+
+	return comment
+}
+
+// belowMarker returns the text below the last marker line of raw, and false when raw has no marker line.
+func belowMarker(raw string) (string, bool) {
+	lines := strings.Split(raw, "\n")
+	for i, line := range slices.Backward(lines) {
+		if strings.HasPrefix(strings.TrimSpace(line), KeyPrefix) {
+			return strings.TrimSpace(strings.Join(lines[i+1:], "\n")), true
+		}
+	}
+
+	return "", false
 }
 
 // HasMarker reports whether a line of text is exactly the marker of key.

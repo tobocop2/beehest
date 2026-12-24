@@ -25,7 +25,7 @@ Each `.star` file is Starlark with the step limit of the workflow files. The lim
 | `per_login` | The most agent steps that one login runs at once, in each of the two agent queues. The gate and merge queues keep one run for each repository. | Default 1. The least is 1. The most is the lower of `max_concurrent` and `max_review_concurrent`. | `BEEHEST_AGENTS_PER_LOGIN` |
 | `concurrency` | The mode of the cap of the agents queue: `"static"` or `"adaptive"`. | Default `"static"`: the queue holds `max_concurrent`. Any other value is refused. | `BEEHEST_AGENTS_CONCURRENCY` |
 | `max_turns` | The cap of turns for one agent run. | 0 means no cap. | |
-| `max_budget_usd` | The cap of dollars for one agent run. | 0 means no cap. | |
+| `max_budget_usd` | The cap of dollars for one agent run. A run that a stop or a crash of beehest or the context cap ends counts at this cap. | 0 means no cap. The cost of such a run is then unknown, and the next step under one of the three caps below does not start. | |
 | `context_window_tokens` | The context window of the agent model in tokens. The `max_context_percent` of an `agent` call counts against it. | Default 200000. 0 means the window is unknown, and no context limit fires. A negative value is refused. A model with a larger window needs the key set. | |
 | `max_run_budget_usd` | The cap of dollars for the agent steps of one run in all. | 0 means no cap. | `BEEHEST_AGENTS_MAX_RUN_BUDGET_USD` |
 | `max_tree_budget_usd` | The cap of dollars for the agent steps of an item tree in all: the root run and every run it spawns. A spawned run uses the cap of its root. | 0 means no cap. | `BEEHEST_AGENTS_MAX_TREE_BUDGET_USD` |

@@ -246,7 +246,7 @@ func acc933FailsThenRestores(t *testing.T, h *harness, client *Client, file stri
 
 	engine := h.engine(t)
 	last := acc933Last(t, engine, func(r run) bool { return r.terminal() })
-	first := stateOf(last.Status.Status) == runFailed && strings.Contains(acc933Err(last), "was recorded when")
+	first := stateOf(last.Status.Status) == runFailed && strings.Contains(acc933Err(last), "does not fit the finished steps")
 
 	acc933Write(t, file, acc933Frontier)
 	restoreErr := acc933Adopt(client, testItem)

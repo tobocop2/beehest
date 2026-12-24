@@ -106,7 +106,7 @@ A lock covers the read of the free slots and the queueing of the job, so two gat
 
 The key of a gate holds the list of declared hosts and not the host that ran it, so a pass of one tree on one declared host stands for the same tree on another. Every host in one list must match in architecture and toolchain.
 
-Each job works in its own folder on the host, `beehest-gate-<project>-<head>` under the work root. The job id that the host returns holds that folder. When the job ends, the wait banks the work in that folder only, so the bank of one job never reads the clone of another job. A job with no folder banks the whole work root.
+Each job works in its own folder on the host, `beehest-gate-<project>-<head>-<digest of the job key>` under the work root. The job deletes the folder when it ends, and the next job deletes the folder of a job that was killed. A job that a call outside a run starts has no key, so it gets a random digest. Two jobs never share a folder, also when both judge one head at the same time. The job id that the host returns holds that folder. When the job ends, the wait banks the work in that folder only, so the bank of one job never reads the clone of another job. A job with no folder banks the whole work root.
 
 A gate on a build host checks for a pass to reuse in the step `gate:reuse` before it takes its place on the slot queue. The pass is a green `beehest/gate` status on the head, posted by the writer role of the project, whose description ends with the digest of the gate key. The check reads no run record. So a gate that needs no build never waits for a host.
 
@@ -119,7 +119,19 @@ A project gate of a `gate` step is two recorded steps in the exclusive run:
 
 When the wait of `gate` ends as `lost`, the steps `gate:lost-start` and `gate:lost-look.<k>`, with a durable sleep between two looks, wait for a proof that the job can no longer run. A proof gives a void gate with the fields `host_loss` and `host_losses`, and the item run records the loss as the step `<call>/host-loss`. See "The wait for a proof" in [hosts.md](hosts.md). When no proof comes within `host.lost_job_wait`, the item run asks the owner, and the step `<call>/lost-ask.<n>` reads the proof after each answer. See "The owner wait for a lost job" in [hosts.md](hosts.md).
 
-The workflow library cannot record from inside a step, so the id needs a step of its own. After a crash between the two steps, the replay finds the id on record and the wait reads the same job: the host gets one job. A crash inside `gate:job`, after the host accepted the job and before the step is recorded, can still submit a second job.
+The workflow library cannot record from inside a step, so the id needs a step of its own. After a crash between the two steps, the replay finds the id on record and the wait reads the same job: the host gets one job. After a crash or a stop inside `gate:job`, the replay submits again with the same key. The key holds the run id, the step id, the head and the digest of the gate key. The host returns the job that it holds for the key and starts no second one.
+
+- If the gate command, the pins, the host or the base commit changed before the replay, the key differs and the replay starts a second job. The first job runs until it ends or reaches `host.max_run`.
+- A gate with no digest, for example because its pin file cannot be read, finds its job again only from the same folder and with the same command. A gate at the commit of a pull request runs in a temporary folder, so without a digest it starts a new job.
+
+### A stop of the engine
+
+A stop of the engine leaves the job on the build host, as a crash does. The next engine waits for the same job and reads its result. If the gate command changed in the config, the run keeps the job and the plan on record, and the verdict counts for the old command only. Only these stop the job: a cancel of the run, a newer head, `beehest gate hold`, and the limits of the host.
+
+- The wait stops the job only when its context ends with the cause `ErrCanceled`. The tick of the engine gives that cause, and so does the last look at the canceled runs when the engine stops. The stop itself gives none.
+- A gate that ends while its engine stops records no verdict from a log that was cut off. The next engine reads the log again.
+- If you cancel a run while no engine runs, nothing stops its job. The job runs until it ends or reaches `host.max_run`. A new run of the item gets a job of its own and never reads the result of the old job. A workflow can refuse an item that has an open draft, as the intake of `examples/remediation` does. In that case, mark the draft ready for review before you start the new run.
+- A gate on this machine is a process of the engine, so it ends with the engine and runs again.
 
 The batch library gates each union with this `gate` call, so it has the same two steps. After a lost job with a proof, `batch_merge` gates the same union once more, and a second loss in one call ends the call. See "The batch library" in [workflow-files.md](workflow-files.md). A gate call that names a program is one step, `gate`.
 
@@ -142,7 +154,10 @@ A job on a build host runs each command in the same way and writes the line `bee
 
 - A step with no line is `unknown`.
 - A step line that the log holds twice makes the step `unknown`.
+- A step line that ends with ` cut` says that the start of the output of the step is missing.
 - A host that cannot give the log gives every step `unknown`, never a pass.
+
+The report of a red gate list holds the output of each failed step, under its name and its exit code, wherever the step stands in the log. This holds for a gate on this machine and for a gate on a build host. The failed steps share the limit of the report, and a short output leaves its room to the longer ones. When the limit cuts an output, its first line says so. The report of a job also names the steps that gave no result, and it gives the end of the log when a failed step has no output. A gate with one command on this machine, and a log whose step lines name no failed step, give the end of the output.
 
 The step commands also write to the log, so a step line is a reading and not proof.
 
@@ -205,9 +220,9 @@ A `gate` call with `base` submits the job of a candidate head. A `gate` call wit
 
 The job of a candidate runs its steps apart, each in its own subshell, and a failed step never stops a later one. Each step writes the line `beehest-gate-step <name> rc=<code>`. Each step gets the variables `BEEHEST_BASE_SHA` (the base commit that the engine read for the gate) and `BEEHEST_BASE` (the name of the base branch). Both are empty for a sync head and a landing gate. The job writes one more marker line for itself: `head-gate` (the verdict of the steps). The engine runs no secret scan: a project that wants one lists a step for it (see the secret scan below). The job exits with a failure when a step failed, or when the final check of the gate program failed.
 
-The output of each step goes to a file while the step runs. When the step ends, and before the next step starts, the job shell keeps the exit code and the last bytes of the output in two of its own variables. A step runs as a child process, and a child cannot set a variable of its parent, so a later step cannot change the code or the output of an earlier one. The job writes these variables after the line `beehest-gate-outputs`, each output with the marker line of its step, and reads no file there.
+The output of each step goes to a file while the step runs. When the step ends, and before the next step starts, the job shell keeps the exit code, the last bytes of the output and the word ` cut` for a longer output in three of its own variables. A step runs as a child process, and a child cannot set a variable of its parent, so a later step cannot change the code or the output of an earlier one. The job writes these variables after the line `beehest-gate-outputs`, each output with the marker line of its step, and reads no file there.
 
-A step keeps the last `(16384 - 256) / <step count> - 92` bytes of its output. The 256 bytes hold the lines of the job that belong to no step. The 92 bytes of each step hold its marker line with a name of 64 characters, a code of three digits and two line ends. A name holds at most 64 characters, and a list holds at most 96 steps, so every step keeps its code and its output inside the last 16384 bytes of the log that a host adapter reads. At 96 steps a step keeps 76 bytes; a single step keeps 16036. The result of `gate` holds the step name, `rc` and `output` for each step.
+A step keeps the last `(16384 - 256) / <step count> - 96` bytes of its output. The 256 bytes hold the lines of the job that belong to no step. The 96 bytes of each step hold its marker line with a name of 64 characters, a code of three digits, the word ` cut` and two line ends. A name holds at most 64 characters, and a list holds at most 96 steps, so every step keeps its code and its output inside the last 16384 bytes of the log that a host adapter reads. At 96 steps a step keeps 72 bytes; a single step keeps 16032. The result of `gate` holds the step name, `rc` and `output` for each step.
 
 ### The new-tests check
 

@@ -33,7 +33,7 @@ func TestComments_ReadsTheTextAndDropsTheMarkerLine(t *testing.T) {
 
 	got, err := readerOver(t, run).Comments(t.Context(), "p-1")
 	require.NoError(t, err)
-	assert.Equal(t, []model.ItemComment{{Text: "first", Association: model.AssociationOwner}, {Text: "second", Association: model.AssociationOwner}}, got, "beads has no author, so each comment is the owner")
+	assert.Equal(t, []model.ItemComment{{Text: "first", Association: model.AssociationOwner}, {Text: "second", Association: model.AssociationOwner, Engine: true}}, got, "beads has no author, so each comment is the owner")
 	assert.Equal(t, [][]string{{"comments", "p-1", "--json"}}, run.Calls)
 }
 

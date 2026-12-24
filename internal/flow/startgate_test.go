@@ -2,6 +2,7 @@ package flow
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,8 +14,9 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 )
 
-// gitCounts are the answers of the fake git command: the commits that the item has and the base lacks, and the commits that the base has and the item lacks.
-type gitCounts struct{ own, behind string }
+// gitCounts are the answers of the fake git command: the commits that the item has and the base lacks, the commits that the base has and the item lacks, the commit where
+// the item left the base, which is empty when git finds none, and the commits that the log of the item branch shows.
+type gitCounts struct{ own, behind, fork, made string }
 
 // noOwnCommit is an item with no commit of its own, on the present base.
 var noOwnCommit = gitCounts{own: "0", behind: "0"}
@@ -48,6 +50,16 @@ func startGateRig(t *testing.T, verdict string, counts gitCounts, gates ...GateR
 			return CommandOutput{Stdout: counts.own + "\n"}, nil
 		case "HEAD..origin/main":
 			return CommandOutput{Stdout: counts.behind + "\n"}, nil
+		case "HEAD":
+			if counts.fork == "" {
+				return CommandOutput{RC: 1}, nil
+			}
+
+			return CommandOutput{Stdout: counts.fork + "\n"}, nil
+		case "@{0}":
+			return CommandOutput{Stdout: counts.made + "\n"}, nil
+		case "--show-toplevel":
+			return CommandOutput{Stdout: "/trees/item\n"}, nil
 		default:
 			return CommandOutput{Stdout: "1\n"}, nil
 		}
@@ -141,6 +153,38 @@ func TestStartGate_AnItemBehindTheBaseMovesForwardAndTheGateRunsOnceMore(t *test
 	}
 }
 
+func TestStartGate_AnItemOnAnOldTipOfAChangedBaseStopsBeforeAnyAgentAndNamesANewItem(t *testing.T) {
+	t.Parallel()
+
+	for name, first := range map[string]GateResult{"red": redGate("aaa", "still broken"), "no verdict": voidGate("still broken")} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := startGateRig(t, "approve", gitCounts{own: "1", behind: "1", fork: "aaa"}, first)
+
+			err := runLocalExample(t, rig)
+
+			require.ErrorContains(t, err, "REFUSE: the gate does not pass, and the history of main changed after item "+testItem+" started. "+
+				"Git shows no commit that the item made, and the item cannot move to the new history. No agent started. still broken\n"+
+				"Correct the gate on main if it still fails there. Then add a new item with beehest item add, and run that item. "+
+				"If this item had work of its own, that work is at commit aaa in /trees/item.")
+			assert.Empty(t, rig.h.agents.seen())
+			assert.NotContains(t, commandsRun(rig), "origin/main", "the item is not moved")
+		})
+	}
+}
+
+func TestStartGate_AGreenGateOnAnOldTipOfAChangedBaseAsksGitNothing(t *testing.T) {
+	t.Parallel()
+
+	rig := startGateRig(t, "approve", gitCounts{own: "1", behind: "1", fork: "aaa"})
+	rig.h.gate.results = []GateResult{{Passed: true, Head: rig.head}}
+
+	require.NoError(t, runLocalExample(t, rig))
+
+	assert.NotContains(t, commandsRun(rig), "HEAD")
+}
+
 func TestStartGate_AGateStillRedOnThePresentBaseStopsBeforeAnyAgent(t *testing.T) {
 	t.Parallel()
 
@@ -155,13 +199,67 @@ func TestStartGate_AGateStillRedOnThePresentBaseStopsBeforeAnyAgent(t *testing.T
 func TestStartGate_ARedGateOnAnItemWithACommitOfItsOwnGoesOn(t *testing.T) {
 	t.Parallel()
 
-	rig := startGateRig(t, "approve", gitCounts{own: "1", behind: "1"})
-	rig.h.gate.results = []GateResult{redGate(rig.head, "red"), {Passed: true, Head: rig.head}}
+	for name, counts := range map[string]gitCounts{
+		"on the present history":   {own: "1", behind: "1", fork: "start"},
+		"with no fork point":       {own: "1", behind: "1"},
+		"once the tip of the base": {own: "1", behind: "1", fork: "tip", made: "tip"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	require.NoError(t, runLocalExample(t, rig))
+			rig := startGateRig(t, "approve", counts)
+			rig.h.gate.results = []GateResult{redGate("tip", "red"), {Passed: true, Head: rig.head}}
 
-	assert.NotEmpty(t, rig.h.agents.seen())
-	assert.NotContains(t, commandsRun(rig), "origin/main", "an item with a commit of its own is never moved")
+			require.NoError(t, runLocalExample(t, rig))
+
+			assert.NotEmpty(t, rig.h.agents.seen())
+			assert.NotContains(t, commandsRun(rig), "origin/main", "an item with a commit of its own is never moved")
+		})
+	}
+}
+
+// changedBaseCheck is the part of the local workflow that a run of the start gate with no check of a changed base does not have.
+const changedBaseCheck = "    if own != \"0\" and patched(\"changed-base\") and on_old_base(base, check) and not made_commits():\n"
+
+func TestPatched_AnOpenRunThatWentPastItsStartGateReplaysWithNoCheckOfAChangedBase(t *testing.T) {
+	t.Parallel()
+
+	rig := startGateRig(t, "approve", gitCounts{own: "1", behind: "1", fork: "aaa"})
+	h := rig.h
+	h.gate.results = []GateResult{redGate(rig.head, "red"), {Passed: true, Head: rig.head}}
+	h.agents.hangAt = 1
+	file := localExampleFile(t, false)
+	raw, err := os.ReadFile(file) //nolint:gosec // the file lies in the temp folder of the test
+	require.NoError(t, err)
+
+	now := string(raw)
+	require.Contains(t, now, changedBaseCheck)
+	require.NoError(t, os.WriteFile(file, []byte(strings.Replace(now, changedBaseCheck, "    if False:\n", 1)), 0o600)) //nolint:gosec // the file lies in the temp folder of this test
+
+	stopCtx, stop := context.WithCancel(t.Context())
+	first, err := NewEngine(stopCtx, h.opts, h.deps())
+	require.NoError(t, err)
+	require.NoError(t, first.Launch())
+
+	go func() { _, _ = first.RunFile(testItem, testProject, file, modeOff()) }() //nolint:errcheck // the stop of the engine ends the run, and the test reads the store
+
+	waitOn(t, conditionOf(runOfEngine(t, first), func() bool { return len(h.agents.seen()) >= 1 }))
+	stop()
+	require.NoError(t, first.Shutdown(t.Context()))
+	expireLease(h)
+	adoptLocalExample(t, file)
+
+	h.agents.hangAt = 0
+	client := h.client(t, testVersion)
+	require.NoError(t, client.ResumeOnThisFile(testItem))
+
+	last := acc933Last(t, h.engine(t), func(r run) bool { return r.terminal() })
+	require.Equal(t, runDone, stateOf(last.Status.Status), acc933Err(last))
+
+	names, err := client.stepNames(testRun)
+	require.NoError(t, err)
+	assert.NotContains(t, names, "DBOS.patch-changed-base")
+	assert.NotContains(t, strings.Join(names, " "), "command:fork")
 }
 
 func TestStartGate_AStepThatLeavesChangesAndWritesNoCommitMessageStopsTheItem(t *testing.T) {
@@ -218,6 +316,8 @@ func TestStartGate_ThreePassesWithNoApprovalFailTheRunAndNameTheFindings(t *test
 
 	rig := startGateRig(t, "changes", noOwnCommit)
 	rig.h.gate.results = []GateResult{{Passed: true, Head: rig.head}}
+
+	newCommittingRig(t, rig, "Fix each problem")
 
 	err := runLocalExample(t, rig)
 

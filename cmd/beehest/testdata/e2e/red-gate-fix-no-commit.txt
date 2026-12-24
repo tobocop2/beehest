@@ -1,0 +1,28 @@
+# The gate fails, and the fix agent makes no commit. The run asks the owner. It starts no second gate, no scoped review and no push at the same commit.
+# The question names the failed step and holds the report of the agent. The answer "stop the run" ends the run and leaves the item on hold.
+! exec beehest run 7 --workflow flow/workflow.star &
+waitstatus 'The fix agent made no commit'
+
+exec beehest status
+stdout 'The gate failed at this commit: lint \(exit code 2\)'
+stdout '# Report'
+stdout 'run the gate again, answer the agent, stop the run'
+grep -count=1 '^[0-9a-f]+$' gates.log
+
+exec beehest answer 7 stop the run
+wait
+stdout 'item 7 stopped at step fix with exit code 9'
+
+exec beehest status
+stdout '^item-7-r1\tstopped\tstopped at fix rc 9'
+grep -count=1 '^[0-9a-f]+$' gates.log
+grep -count=1 '^fix 1 ' calls.log
+grep -count=1 '^review ' calls.log
+# The fix prompt held the lines of the failed step.
+grep 'THE-CAUSE' findings.log
+
+-- red-gates --
+red
+-- verdicts --
+approve
+approve

@@ -35,6 +35,19 @@ func TestPlain_ARunThatMayStartNoSubagentTurnsBothFeaturesOffBeforeTheFolders(t 
 	assert.True(t, codex.New().Profile().ResumeLast, "the runner puts resume <id> after the overrides")
 }
 
+func TestPlain_TheAnswerCarriesTheOutputsOnlyWhenTheRunMayNotEdit(t *testing.T) {
+	t.Parallel()
+
+	write := []string{"/out/a/y.json"}
+	reads := codex.New().Plain(agent.LaunchInput{RunDir: "/run", Write: write})
+	edits := codex.New().Plain(agent.LaunchInput{RunDir: "/run", Write: write, Edits: true})
+
+	assert.Equal(t, "/out/a/y.json", reads.AnswerFile)
+	assert.Contains(t, reads.PromptEnd, "alone on the last line")
+	assert.Empty(t, edits.AnswerFile, "a run that may edit writes the file itself")
+	assert.Empty(t, edits.PromptEnd)
+}
+
 func TestSandbox_ReturnsThePlainLaunch(t *testing.T) {
 	t.Parallel()
 

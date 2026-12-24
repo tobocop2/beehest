@@ -38,6 +38,7 @@ func TestProfile_RunsStreamJSONResumesWithTheFlagAndHasNoWindows(t *testing.T) {
 	assert.Equal(t, "--model", p.ModelFlag)
 	assert.Equal(t, []string{"GEMINI_CLI_HOME"}, p.ConfigVars)
 	assert.Equal(t, ".", p.ConfigHome)
+	assert.Equal(t, ".gemini", p.LoginDir)
 	assert.Equal(t, "0.72.0", p.SupportedFrom)
 	assert.Equal(t, "0.73.0", p.SupportedBefore)
 }

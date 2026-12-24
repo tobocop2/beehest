@@ -507,6 +507,35 @@ func TestReplayMismatch_OnlyTheTwoStepMismatchCodesOfTheStoreCount(t *testing.T)
 	}
 }
 
+func TestAsMisfit_NamesTheRecordedStepOnceAndKeepsEveryOtherError(t *testing.T) {
+	t.Parallel()
+
+	named := &dbos.Error{Code: dbos.ErrorCodeUnexpectedStep, RecordedName: "gate:tip", Message: "internal"}
+
+	tests := map[string]struct {
+		err  error
+		want string
+	}{
+		"a named step":      {wrapped(named), "the run recorded the step gate:tip at this point"},
+		"a step twice":      {&dbos.Error{Code: dbos.ErrorCodeStepNondeterminism, Message: "internal"}, "the run recorded another step at this point"},
+		"a text made twice": {wrapped(asMisfit("12", named)), "the run recorded the step gate:tip at this point"},
+	}
+
+	for name, tt := range tests {
+		got := asMisfit("12", tt.err)
+
+		require.ErrorContains(t, got, tt.want, name)
+		assert.NotContains(t, got.Error(), "internal", name)
+		assert.Equal(t, 1, strings.Count(got.Error(), "does not fit the finished steps"), name)
+		assert.True(t, replayMismatch(got), "the engine still knows the mismatch: %s", name)
+	}
+
+	placed := wrapped(asMisfit("12", named))
+	assert.Equal(t, placed, asMisfit("12", placed), "an error with the text keeps what was put around it, as the line of the file")
+	assert.Equal(t, errFake, asMisfit("12", errFake))
+	require.NoError(t, asMisfit("12", nil))
+}
+
 // wrapped wraps err the way the builtins wrap the error of a step.
 func wrapped(err error) error {
 	return fmt.Errorf("step failed: %w", err)
@@ -530,10 +559,13 @@ func TestAdopt_AChangeBeforeTheReachedStepFailsTheRunAndUndoesNoRecordedWrite(t 
 	last := acc933Last(t, engine, func(r run) bool { return r.terminal() })
 
 	require.Equal(t, runFailed, stateOf(last.Status.Status), acc933Err(last))
-	require.ErrorContains(t, last.Status.Error, "was recorded when", "the failure names the step that differs")
+	require.ErrorContains(t, last.Status.Error, "workflow.star:2:8: the workflow file does not fit the finished steps of item "+testItem+": the run recorded the step ", "the failure names the line and the step that differ")
+	require.ErrorContains(t, last.Status.Error, "restore the file and run beehest resume "+testItem+" --on-this-file. To start the item again with the changed file, "+
+		"run beehest resume "+testItem+", then beehest cancel "+testItem+", then beehest run "+testItem)
+	assert.NotContains(t, acc933Err(last), "DBOS", "the text shows no error of the store")
 	assert.NotContains(t, acc933Err(last), "undone", "the failure does not claim an undo")
 	assert.NotContains(t, acc933Err(last), "finish:", "the finish function did not run on a history that does not fit the file")
-	assert.Equal(t, 1, strings.Count(acc933Err(last), "was recorded when"), "the failure is the one mismatch, with no second error behind it")
+	assert.Equal(t, 1, strings.Count(acc933Err(last), "does not fit the finished steps"), "the failure is the one mismatch, with no second error behind it")
 	assert.Equal(t, []string{"make a"}, h.commands.ran(), "no undo of the recorded write ran, and neither did the finish function or a new step")
 
 	steps, err := dbos.GetWorkflowSteps(engine.ctx, last.Status.ID)

@@ -74,6 +74,51 @@ type fileRefusal struct{ error }
 // Unwrap returns the cause of the refusal.
 func (r fileRefusal) Unwrap() error { return r.error }
 
+// misfit is the error of a replay that met a step the file no longer makes. Its text is for the user, and it wraps the error of the store.
+type misfit struct {
+	item  string
+	cause error
+}
+
+// Error names the recorded step, when the store does, and the commands that go on.
+func (m misfit) Error() string {
+	recorded := "another step"
+	if name := storedStepName(m.cause); name != "" {
+		recorded = "the step " + name
+	}
+
+	return fmt.Sprintf("the workflow file does not fit the finished steps of item %s: the run recorded %s at this point, and the file now makes a different one. No new step ran. "+
+		"To finish the run, restore the file and run beehest resume %s --on-this-file. To start the item again with the changed file, run beehest resume %s, then beehest cancel %s, then beehest run %s",
+		m.item, recorded, m.item, m.item, m.item, m.item)
+}
+
+// Unwrap returns the error of the store.
+func (m misfit) Unwrap() error { return m.cause }
+
+// asMisfit gives the error of a replay mismatch its user text. It returns any other error as it is.
+func asMisfit(item string, err error) error {
+	var named misfit
+	if !replayMismatch(err) || errors.As(err, &named) {
+		return err
+	}
+
+	return misfit{item: item, cause: err}
+}
+
+// storedStepName returns the name of the step that the store recorded where the replay made another one, or "" when no error in the chain names it.
+func storedStepName(err error) string {
+	var stored *dbos.Error
+	for errors.As(err, &stored) {
+		if stored.RecordedName != "" {
+			return stored.RecordedName
+		}
+
+		err = stored.Unwrap()
+	}
+
+	return ""
+}
+
 // replayMismatch reports whether err says that a replay met a step that the file no longer makes: a recorded step of another name, or a step id recorded twice.
 // The store raises it before the body of the step runs, so no step ran on the new file.
 func replayMismatch(err error) bool {

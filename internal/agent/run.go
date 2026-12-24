@@ -175,6 +175,8 @@ type Result struct {
 	Session    string
 	Transcript string
 	Text       string
+	// AnswerFile is the output file that the last line of Text fills (Launch.AnswerFile). The runner sets it, and the caller writes Answer to it after it sets Text.
+	AnswerFile string
 	Skills     []string
 	Violations []string
 	// Denials lists the tool calls of the run that the permission check of the CLI refused, as its result line reports them. The caller sets it.
@@ -405,7 +407,7 @@ func launchRun(ctx context.Context, spec Spec, p Profile, runDir string, clock t
 
 	note := beforeStart(ctx, spec, clock.total)
 
-	return runCommand(ctx, spec, cmd, starterOf(spec, p, cmd, runDir, s), clock.idle, talk).AddNote(note)
+	return runCommand(ctx, spec, cmd, starterOf(spec, p, cmd, runDir, s), clock.idle, talk).AddNote(note).fills(launch.AnswerFile)
 }
 
 // commandAndServer reads the version of the CLI, picks the port of its server when the version runs with one, and returns the command of the run with that server.

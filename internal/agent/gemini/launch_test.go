@@ -24,6 +24,25 @@ func TestPlain_OpensTheFolderOfEachOutputFileOnce(t *testing.T) {
 	assert.Equal(t, want, gemini.New(noFile).Plain(agent.LaunchInput{RunDir: t.TempDir(), Write: write}).Args)
 }
 
+func TestLaunch_TheAnswerCarriesTheOutputsOnlyWhenTheRunMayNotEdit(t *testing.T) {
+	t.Parallel()
+
+	reads := agent.LaunchInput{RunDir: t.TempDir(), Write: []string{"/out/a/y.json"}}
+	edits := agent.LaunchInput{RunDir: t.TempDir(), Write: []string{"/out/a/y.json"}, Edits: true}
+
+	for name, launch := range map[string]func(agent.LaunchInput) agent.Launch{
+		"plain": gemini.New(noFile).Plain,
+		"sandbox": func(in agent.LaunchInput) agent.Launch {
+			return gemini.New(noFile).Sandbox(agent.SandboxPlan{Temp: "/state/temp"}, in)
+		},
+	} {
+		assert.Equal(t, "/out/a/y.json", launch(reads).AnswerFile, name)
+		assert.Contains(t, launch(reads).PromptEnd, "alone on the last line", name)
+		assert.Empty(t, launch(edits).AnswerFile, name)
+		assert.Empty(t, launch(edits).PromptEnd, name)
+	}
+}
+
 func TestSandbox_TurnsTheNativeSandboxOffAndKeepsTheTemporaryFilesInTheTemporaryFolderOfThePlan(t *testing.T) {
 	t.Parallel()
 

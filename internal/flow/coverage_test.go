@@ -390,6 +390,7 @@ func TestEngine_AStoreThatIsShutDownRefusesEachRead(t *testing.T) {
 
 	engine.cancels.add(&attempt{id: "item-12-r1", ended: make(chan struct{})})
 	engine.cancelCancelled(nil)
+	engine.cutCanceled()
 
 	require.ErrorContains(t, engine.deleteOldRuns(), "list the finished runs")
 	engine.retain()

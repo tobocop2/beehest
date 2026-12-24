@@ -254,20 +254,23 @@ Every agent call returns `uncommitted`: the paths in the item folder with change
 
 Every agent call returns `cost_usd`: the cost in dollars that the agent CLI reports on its result line (`total_cost_usd` for `claude`).
 
-When a Claude Code step resumes a session, that total holds the earlier runs of the session too. beehest takes away the cost that the step records of the item run hold for the session, and never counts less than the turns of the run itself (`model_usage_since_last_result`). The run cap sums the same records, so it counts each cost that is taken away.
+When a Claude Code step resumes a session, that total holds the earlier runs of the session too. beehest takes away the cost that the item run holds for the session, in its step records and in the `spend` rows of its lost runs, and never counts less than the turns of the run itself (`model_usage_since_last_result`). The run cap sums the same records and rows, so it counts each cost that is taken away.
 
-The total counts in full, or in a larger part, when a cost of the session is in no such record. A cap can then stop early and never late:
+The total counts in full, or in a larger part, when a cost of the session is in no such record or row. A cap can then stop early and never late:
 
-- A run that the engine lost has no step record. Its cost counts in the run that resumes it. When the lost run left a cost in the ledger, the tree cap and the week cap count that cost twice.
+- A run that the engine lost before it reported its cost can count twice: at its cost cap, and in the total of the run that resumes its session.
 - A session of another item run has no record in this run.
 - A run that left a bad output file has a cost on record and no session.
 - A Claude Code that does not report the cost of each turn does not show whether its total holds the earlier runs.
-- The step records cannot be read.
+- The step records or the ledger cannot be read.
 
 | Case | Result |
 |---|---|
 | The CLI reports no cost, or a dry run | `cost_usd` is 0. |
 | The CLI reports tokens and no dollars | beehest multiplies the tokens by the price of the model: the `price(...)` of `runners.star` ([configuration](configuration.md#price)), or else the row of the table `internal/agent/prices.json`. `cost_estimated` is true. A CLI that reports 0 dollars reports no dollars. |
+| A stop or a crash of the engine ended the run before it reported a cost | The run counts at its cost cap: the lower of `max_budget_usd` of the call and `agents.max_budget_usd`. `cost_estimated` is true. With no cap, `cost_unknown` is true. |
+| A timeout or a cancel ended the run before it reported a cost | The run counts at its cost cap, and `cost_estimated` is true. With no cap, `cost_usd` is 0. |
+| The context cap ended the run before it reported a cost | The run counts at its cost cap, and `cost_estimated` is true. With no cap, `cost_unknown` is true. |
 | The model has no declared price and no row in the table | No estimate. `cost_unknown` is true, which is not the same as a cost of 0. |
 
 The three outputs `cost_usd`, `cost_estimated` and `cost_unknown` form one cost. Every place that shows, records or sums a cost carries all three: the step lines, the cost record of a failed run and the sum of the run. A sum that holds an estimate shows `(estimate)`. A sum that holds an unknown cost shows `(some cost unknown)`.
@@ -276,13 +279,26 @@ Every agent call also returns `input_tokens`, `cached_input_tokens`, `output_tok
 
 The stored spend of a run, which is the cost record of a failed run and the sum of the run, carries the four counts beside `cost_usd` and one more field, `tokens_counted`. `tokens_counted` is true when the CLI reported at least one count, even when every count is 0. It is left out when false. A reader tells a run with no report from a run with counts of 0 by this field, or by null counts in the step outputs.
 
-When a run has a cost cap and its CLI does not cap dollars itself, the run does not start if its model has no price. A run cap and a tree cap stop the next step after a cost that is unknown, because the cap cannot be checked. A cost is unknown when its model has no price, or when its recorded cost cannot be read. The stop message names which.
+When a run has a cost cap and its CLI does not cap dollars itself, the run does not start if its model has no price. A run cap and a tree cap stop the next step after a cost that is unknown, because the cap cannot be checked. A cost is unknown when its model has no price, when its recorded cost cannot be read, or when the engine or the context cap stopped a step with no cost cap. The stop message names which.
 
 All three caps count an unknown cost as free when the config declares its model free. The check does this only when every execution with no cost in the sum of the cap ran a free model. The model comes from the render step of the call, which must have ended before the execution started. A cost that cannot be read stays unknown. The check writes nothing.
 
 A forked run copies the records of its origin and no ledger row. Its run cap therefore reads the executions of the run and of each run that it was forked from, up to the first run, and every one of them must be free. The cost stays unknown when an origin run cannot be read. It also stays unknown when a step with an unknown cost has no execution in the ledger. An execution of the same call name anywhere in the chain counts, so if the ledger lost the rows of one run only, a paid step with no price can count as free. Nothing in beehest deletes such rows.
 
 The cost is recorded in the phase and in the read step of the agent call, and in the limit step of a run that a provider limit stopped. A replay returns the recorded cost and never asks the CLI again. The agent step of a failed run records its cost in the same record as its error, so a stop after that record loses no cost. A run that fails before its result line leaves no cost.
+
+#### The cost of a stopped step
+
+An agent step that a stop or a crash of the engine ends cannot report its cost. So the engine writes the most that the step can spend before the agent starts, and the reported cost takes its place when the agent ends.
+
+- The `spend` row of the execution starts with the cost cap of the run as its cost, and with no session. A model that the config declares free starts with 0. A run with no cap starts with no cost.
+- A row with a cost and no session is an estimate. A row with no cost and no session is an unknown cost.
+- When the next engine finishes the phase, the output of the phase holds the cost of the run and of each lost run before it. So `beehest status` shows the sum with `(estimate)`. While a cap holds the step back, no agent runs, and the output of the phase holds no cost.
+- The tree cap and the week cap sum the `spend` rows. The run cap sums the step records and adds each row of the run that no step record and no failed run counts. So the three caps count the same lost runs, also after a cancel and a resume.
+- A cap can stop early after a restart, because a lost run seldom spent its whole cap. It never stops late.
+- An agent that never started, because the engine stopped just before, also counts at its cap.
+- Set `agents.max_budget_usd` when you set any of the caps on a sum. Without it, one crash or one stop at the context cap makes the cost unknown, and the next step under a cap does not start.
+- To go on after such a step, set each cap that the message names to 0, restart beehest and run `beehest resume <item>`. While one of these caps is on, the check refuses each later step under it.
 
 #### The three caps
 
@@ -317,7 +333,7 @@ A CLI with no budget option refuses the run, unless it reports the dollars of ea
 **The cap of an item tree: `agents.max_tree_budget_usd`** (or `BEEHEST_AGENTS_MAX_TREE_BUDGET_USD`). It caps the sum for the root run and every run it spawns.
 
 - The sum is read from the ledger: the `spend` rows of the tree, one for each agent execution, with the id of the root run. A restart and the retention of the runs keep it.
-- An execution that ended with no cost, or that a stopped engine left, has a row with no cost. An unknown cost fails the check as it does for the run cap. An execution that runs in this engine adds 0 until it ends.
+- An execution that a stopped engine left counts at its cost cap. With no cost cap, or with a model that has no price, the row has no cost. An unknown cost fails the check as it does for the run cap. An execution that runs in this engine adds 0 until it ends.
 - A spawned run uses the cap of its root. It does not start a new sum and cannot raise the cap.
 - The rule and the wait are the same as for the run cap. Both caps apply when both are set.
 
@@ -325,9 +341,9 @@ A CLI with no budget option refuses the run, unless it reports the dollars of ea
 
 - The sum reads the `spend` rows of the ledger. No run record is read, so the cost of a check does not grow with the history of the runs.
 - A cost counts when its agent execution started at or after the time of the check minus seven days. An execution that started exactly seven days ago counts.
-- An execution that ended with no cost, or that a stopped engine left, has a row with no cost. An unknown cost fails the check. An execution that runs in this engine adds 0 until it ends.
+- An execution that a stopped engine left counts at its cost cap. With no cost cap, or with a model that has no price, the row has no cost. An unknown cost fails the check. An execution that runs in this engine adds 0 until it ends.
 - The rule and the wait are the same as for the run cap. The stop has the scope `week`. All set caps apply.
-- A cost is recorded when its step ends, and nothing reserves it before. Two agent steps that start at the same time both read the same sum, so both can start under the cap. The overshoot is at most the cost of the steps that run at once.
+- An agent that runs now adds 0 to the sum. Two agent steps that start at the same time both read the same sum, so both can start under the cap. The overshoot is at most the cost of the steps that run at once.
 - The retention of the runs (`agents.retention_days`) never changes the sum, because the ledger is a separate file.
 - The sum covers beehest recorded costs only. The usage windows of a subscription are not read.
 
@@ -366,6 +382,13 @@ The inner level runs in this order:
 
 A fix that leaves changes with no commit (`uncommitted`) gets no scoped review. The next scoped fix gets the paths, and that turn counts in `MAX_INNER`. The next scoped review reads the diff since the last review, also when that review belongs to the candidate before it. The same rule sends an implementer back that left changes. If the last scoped fix of a candidate leaves changes, the candidate gets no gate and no other check, and its paths go to the next candidate. When the rounds end, the result field `uncommitted` lists the paths that are still there, and the question of the example to the owner names them.
 
+A fix that makes no commit leaves the commit that was judged already. The loop never pushes that commit again. The item goes on hold with `hold_unmoved` (see [workflow-files.md](workflow-files.md#hold_unmoved)) in two cases:
+
+- The gate failed at this commit. The answer `run the gate again` makes the commit the candidate at once, with no scoped review.
+- The last review read this commit and sent the findings, one of them is still open, and the fix claims none as `resolved` or `wontfix`. The answer `review the commit again` starts a scoped review of the whole change, because the diff since the last review is empty.
+
+An answer for the agent starts another fix in the same turn, in the session of the fix that asked when a fix resumes a session. It does so up to `HOLD_ASKS` times, and then the loop refuses. The answer `stop the run` records the stop `fix` with the code 9 and ends the loop with `stopped`. A claim and a commit that no review read go to the next review, and changes with no commit go to the next fix, so none of them asks. A void gate keeps its reruns. The question sits behind `patched("unmoved-fix-<n>-<commit>")`, so an open run that is past the fix goes on as it was recorded.
+
 Each candidate then gets the full checks once, in this order. The first entry with findings sends the candidate back to the inner level, and the entries after it do not run.
 
 1. The gate `candidate-gate` on the base. A void result reruns as `candidate-gate-void-<n>`. A void result with a host cause reruns as `candidate-gate-host-<k>`; see "The host loss limit".
@@ -383,7 +406,7 @@ Neither rule lets a head skip the full checks: the loop ends only with a head th
 
 The loop ends when the full review approves and no lane run left a violation. If `rounds` candidates did not end it, the loop is exhausted.
 
-With `lane_check_first`, a candidate whose head passed the last gate of the loop keeps that result and starts no gate, if the item folder is clean. This happens when a fix makes no commit, for example a fix that only writes its report again, or one that only removes the files that the fix before it left. The step `candidate-folder` reads the folder and uses no global ignore file, as the gate does. If the folder has a change with no commit or an untracked file, or if git cannot read it, the gate runs and refuses the folder as before. A gate that failed runs again. The other checks run again too. The engine does not reuse a candidate gate by itself (see [gate.md](gate.md)).
+With `lane_check_first`, a candidate whose head passed the last gate of the loop keeps that result and starts no gate, if the item folder is clean. This happens when a fix makes no commit, for example a fix that only writes its report again, or one that only removes the files that the fix before it left. The step `candidate-folder` reads the folder and uses no global ignore file, as the gate does. If the folder has a change with no commit or an untracked file, or if git cannot read it, the gate runs and refuses the folder as before. A gate that failed runs again at the same commit only when a person asks for it, and a void gate runs again by itself. The answer of the person holds until that gate runs, also when `lane_check` sends the candidate back before it. The other checks run again too. The engine does not reuse a candidate gate by itself (see [gate.md](gate.md)).
 
 A kept result is for the base that its gate read. The loop does not compare the base again, so a base that moved after that gate is judged at the landing only.
 
@@ -393,10 +416,10 @@ A kept result is for the base that its gate read. The loop does not compare the 
 
 | Fix round | The `fix-scoped-<n>` agent |
 |---|---|
-| 1 to `escalate_after` | Runs on the step `fix`. It resumes the session of the `implement` agent when `fix` and `implement` use the same runner. If the runners differ, it starts a fresh agent. |
+| 1 to `escalate_after` | Runs on the step `fix`. It resumes the session of the last lane when `fix` and `implement` use the same runner: the `implement` agent for the first fix, then the last fix. If the runners differ, it starts a fresh agent. |
 | After `escalate_after` | Starts a fresh agent on the step `fix_late`. With no `fix_late` entry, it starts a fresh agent on `fix`. |
 
-`escalate_after` is 3 by default (`FIX_ESCALATE_AFTER`). A session belongs to one login, and a resume on another agent fails. So a fix resumes the implementer only when both steps name the same runner, or both name none and use the pool.
+`escalate_after` is 3 by default (`FIX_ESCALATE_AFTER`). A session belongs to one login, and a resume on another agent fails. So a fix resumes a session only when both steps name the same runner, or both name none and use the pool. A fix that was handed off ended in a fresh session, so the next fix resumes that one and not the full session before it.
 
 #### The steps and the limits
 
@@ -516,7 +539,7 @@ The argument `lane_asks` (default: none) is a function of one argument, each fix
 
 The argument `lane_answers` (default: none) is a function of four arguments: the fix agent that asked, its note, the number of the answer in the run, and a dict of the keywords that resume the fix agent (model, runner, outputs, label and the scope). It holds the item, waits for an answer, and returns the fix agent that it resumed with it. That result replaces the fix: the loop reads `lane_asks` of it again, and goes on with the ledger and the push. The wait changes no counter of the loop. A fix that asks `HOLD_ASKS` times and is answered each time, and then asks again, ends the run with `REFUSE:`. The violations of each fix that asked go in front of the violations of the resumed fix, so the reviews still see them.
 
-The argument `fix_agent` (default: none) is a function that starts each fix agent in place of the `agent` builtin, with the same keywords. None starts each fix with `agent`. The example passes a function that calls `handoff_agent`, so a fix that stops at its context cap is followed by a note step and a replacement (`fix-scoped-<n>-note-<m>`, `fix-scoped-<n>-<m>`), and all fixes of the item share one count of replacements with the implement step.
+The argument `fix_agent` (default: none) is a function that starts each fix agent in place of the `agent` builtin, with the same keywords. None starts each fix with `agent`. The example passes a function that calls `handoff_agent`, so a fix that stops at its context cap is followed by a note step and a replacement (`fix-scoped-<n>-note-<m>`, `fix-scoped-<n>-<m>`), and all fixes of the item share one count of replacements with the implement step. A fix whose resumed session is full gets a fresh session that the count does not hold.
 
 A caller that passes none of these arguments gets no extra output and no extra step.
 
@@ -863,7 +886,7 @@ A run replays the files that it pinned when it started. This command puts the ru
 - The engine opens the files of the run with that pin at each start and each replay, and a child that `spawn` starts copies the pin that is in force.
 - DBOS checks the name of each recorded step at replay. A replay that meets another name raises `UnexpectedStep` before the step body runs, so no step runs on a history that does not fit the file. The engine does not write a replay check of its own.
 - A change after the step that the run reached finds no recorded step to differ from, so the run goes on.
-- A replay mismatch ends the run as failed with the error of DBOS. The run runs no undo of its recorded writes, no `finish` function and no release step. A step recorded after the mismatch would stand in the way of the next replay. The claim and the worktree go back without a step, as a cancel gives them back.
+- A replay mismatch ends the run as failed. The engine gives the error of DBOS a text for the user and keeps the error of DBOS as its cause. The run runs no undo of its recorded writes, no `finish` function and no release step. A step recorded after the mismatch would stand in the way of the next replay. The claim and the worktree go back without a step, as a cancel gives them back.
 - A replay can also end before it reaches the last recorded step. A plain `beehest resume` over a changed file does this: the hash check refuses the file before the first recorded step of the script replays. At the end of a replayed run, the engine reads the recorded steps. If a step other than the removal of the worktree follows the step that the replay reached, the run ends as failed with no release step, and only its claim goes back. The worktree stays, because the next resume of the run goes on in it. So `--on-this-file` can take the claim after a `resume` and a `run` that failed.
 - A run can also fail outside a step, such as at a `fail` of the script. Then its last records are the removal of the worktree and the release of the claim. A resume of a failed run drops them, also after a `beehest cancel` of that run, because the resume holds a claim of its own: the release runs again for that claim, and a changed file can add steps in their place.
 - A run of another build is refused with the text of `--on-this-build`. With both flags, one cancel and one rewind do both. A file that did not change is no error: a run that ended resumes as `beehest resume` does, and an open run is reopened with no pin written.
@@ -888,7 +911,7 @@ A line of the list also shows these facts when the run has them. Each is a tab-s
 
 | Note | Meaning |
 |---|---|
-| `spent $S of $C` | The cost so far against `agents.max_run_budget_usd`: the sum of the `cost_usd` of the read steps, of the limited runs, and of the failed runs in the stream `failed_runs`, which a resume keeps. It is the same sum that the run cap checks. `spent $S` when no cap is set. |
+| `spent $S of $C` | The cost so far against `agents.max_run_budget_usd`: the sum of the `cost_usd` of the read steps, of the limited runs, and of the failed runs in the stream `failed_runs`, which a resume keeps. The run cap checks the same sum plus the cost of each step that a stop or a crash ended and that has not ended since; the note `stopped at the run cap` shows that full sum. `spent $S` when no cap is set. |
 | `stopped at the <scope> cap $C, spent $S` | A cap holds an agent step of the open run back. The scope is `run`, `tree` or `week`. The step waits until the cap is raised and beehest restarts. |
 | `waits for the <kind> limit <window> of login <login> until <time>` | A provider limit holds an agent step of the open run. The step runs again after that time. |
 | `now <step>` | The step that an open run is in. A run that asks a question shows the question in place of the step and, when the `wait` has a `timeout`, `answer by <time>`. |
@@ -1265,7 +1288,7 @@ sequenceDiagram
     loop until the full review approved, at most 6 candidates for the pull request
         loop up to 3 times, until a scoped review approves
             opt findings are due
-                F->>A: run a scoped fix with the findings (resumes the implement session in fix rounds up to escalate_after, when both steps use one runner)
+                F->>A: run a scoped fix with the findings (goes on in the session of the last lane in fix rounds up to escalate_after, when both steps use one runner)
             end
             F->>A: run a scoped review of the diff, pinned to the head of the worktree
             A-->>F: verdict

@@ -23,8 +23,8 @@ type GateSeen struct {
 // RunProgress is what the status of a run shows besides its state. Every value comes from what the workflow library records for the run:
 // the step records, the events and the options of the client. The store holds no table for it.
 type RunProgress struct {
-	// Spent is what the agent steps of the run spent, failed runs included: the sum that the run cap checks. It says when the sum holds an estimate
-	// and when some cost is unknown.
+	// Spent is what the agent steps of the run spent, failed runs included: the sum that the run cap checks, without the lost runs of a step that has not ended since.
+	// It says when the sum holds an estimate and when some cost is unknown.
 	Spent agent.Spend `json:"spent"`
 	// Cap is agents.max_run_budget_usd. It is 0 for no cap.
 	Cap float64 `json:"cap_usd"`

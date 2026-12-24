@@ -279,7 +279,7 @@ func (f flowCommands) digestedOptions(cfg config.Config, state string) (flow.Opt
 func (f flowCommands) engineOptions(cfg config.Config, state string) flow.Options {
 	return flow.Options{
 		StateDir: state, Version: f.version, MaxConcurrent: cfg.Agents.MaxConcurrent, MaxReviewConcurrent: cfg.Agents.MaxReviewConcurrent, PerLogin: cfg.Agents.PerLogin, Concurrency: cfg.Agents.Concurrency, Env: f.env,
-		MaxRunBudget: cfg.Agents.MaxRunBudgetUSD, MaxTreeBudget: cfg.Agents.MaxTreeBudgetUSD, MaxWeekBudget: cfg.Agents.MaxWeekBudgetUSD, MaxSpawnDepth: deepestSpawn(cfg.Projects),
+		MaxBudget: cfg.Agents.MaxBudgetUSD, MaxRunBudget: cfg.Agents.MaxRunBudgetUSD, MaxTreeBudget: cfg.Agents.MaxTreeBudgetUSD, MaxWeekBudget: cfg.Agents.MaxWeekBudgetUSD, MaxSpawnDepth: deepestSpawn(cfg.Projects),
 		ReviewPoll:         time.Duration(cfg.Agents.ReviewPollMinutes) * time.Minute,
 		ReviewLookbackDays: cfg.Agents.ReviewLookbackDays,
 		Retention:          time.Duration(cfg.Agents.RetentionDays) * 24 * time.Hour,
@@ -1484,7 +1484,7 @@ const resumeLong = "Reopen the cancelled or failed run of an item. The run resta
 	"A run that another build of beehest started is refused. Add --on-this-build to move it to this build, from its last finished step.\n" +
 	"The move is refused when the workflow file or a file the run pinned changed since the run started. A script that a command call names by a path is pinned, in the repository or outside it. A run that an older build started did not pin scripts outside the repository.\n" +
 	"A run replays the workflow file that it pinned when it started, and a changed file refuses the run. Add --on-this-file to run the file as it is now: the run keeps its finished steps and replays them over the new file.\n" +
-	"A change after the step that the run reached goes on at once. A change before it ends the run at the first step that differs, and the error names that step. Nothing that the run wrote is undone. Restore the file and run beehest resume --on-this-file again to finish the run.\n" +
+	"A change after the step that the run reached goes on at once. A change before it ends the run at the first step that differs, and the error names that step. Nothing that the run wrote is undone. Restore the file and run beehest resume --on-this-file again to finish the run. To start the item again with the changed file, run beehest resume, then beehest cancel, then beehest run.\n" +
 	"Give --on-this-build and --on-this-file together to move a run of another build onto the file in one move.\n\n" +
 	"Add --failed to resume every run that failed, and give no item. After an outage, this reopens the runs that the outage stopped.\n" +
 	"A run is failed when it ended with an error or gave up recovering. A run that was stopped is not failed: resume it by its item.\n" +

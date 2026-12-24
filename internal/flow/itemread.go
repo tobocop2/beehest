@@ -140,10 +140,11 @@ func (s *script) authorIsForeign(ctx context.Context, id string) bool {
 	return foreign
 }
 
-// readComment is one comment in the result of item_read. Text is empty when the comment is withheld.
+// readComment is one comment in the result of item_read. Text is empty when the comment is withheld. Engine is true for a comment that beehest wrote.
 type readComment struct {
 	Text    string `json:"text"`
 	Foreign bool   `json:"foreign"`
+	Engine  bool   `json:"engine"`
 }
 
 // readOutputs makes the outputs of item_read. A nil view is an item that was not found. A list or a dict that is nil becomes an empty one, so a workflow file never meets None.
@@ -171,7 +172,7 @@ func readComments(comments []model.ItemComment, withhold bool) []readComment {
 
 	for i, comment := range comments {
 		foreign := comment.Association.Foreign()
-		rows[i] = readComment{Text: unlessWithheld(comment.Text, foreign && withhold), Foreign: foreign}
+		rows[i] = readComment{Text: unlessWithheld(comment.Text, foreign && withhold), Foreign: foreign, Engine: comment.Engine}
 	}
 
 	return rows

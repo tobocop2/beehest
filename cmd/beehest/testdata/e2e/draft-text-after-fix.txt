@@ -1,0 +1,27 @@
+# The draft is on GitHub, behind a fake gh that ends its output as the real one does. The implement step opens the draft with its text.
+# The fix writes another text, and the draft then has that text and its closing line.
+fixture gh-draft.sh fake/gh
+subst fake/gh
+chmod 755 fake/gh
+
+exec beehest run 7 --workflow flow/workflow.star
+stdout 'item 7 finished'
+
+grep -count=1 '^implement ' calls.log
+grep -count=1 '^fix 1 ' calls.log
+grep '^pr create ' gh.log
+grep -count=1 '^pr edit 1' gh.log
+
+grep '^It retries once\.$' pull/body
+grep '^Addresses #7$' pull/body
+! grep 'It does the change' pull/body
+! grep 'the edit of the pull request was refused' state/flow.log
+
+-- pull/readme --
+The fake gh keeps the pull request here.
+-- fix-text --
+It retries once.
+-- verdicts --
+changes
+approve
+approve

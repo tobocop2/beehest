@@ -21,7 +21,7 @@ type commentStore struct {
 	status  store.Status
 	flawTwo bool
 
-	down, keepMarkers, newestFirst, dropOne bool
+	down, keepMarkers, newestFirst, dropOne, noEngine bool
 }
 
 func newCommentStore() *commentStore { return &commentStore{keys: map[string]bool{}} }
@@ -45,11 +45,14 @@ func (c *commentStore) Comments(context.Context, string) ([]model.ItemComment, e
 	comments := make([]model.ItemComment, len(texts))
 
 	for i, text := range texts {
-		if !c.keepMarkers {
-			text = store.Visible(text)
+		comments[i] = store.CommentOf(text, model.AssociationOwner)
+		if c.keepMarkers {
+			comments[i].Text = text
 		}
 
-		comments[i] = model.ItemComment{Text: text, Association: model.AssociationOwner}
+		if c.noEngine {
+			comments[i].Engine = false
+		}
 	}
 
 	return comments, nil
@@ -117,6 +120,17 @@ func TestCheckComments_FailsOnAReaderThatListsNewestFirst(t *testing.T) {
 
 	require.NotEmpty(t, rec.failures)
 	assert.Contains(t, rec.failures[0], "oldest first")
+}
+
+func TestCheckComments_FailsOnAReaderThatDoesNotMarkACommentOfTheEngine(t *testing.T) {
+	t.Parallel()
+
+	rec := &recorder{}
+	reader := newCommentStore()
+	reader.noEngine = true
+	storetest.CheckComments(rec, reader, storetest.ItemID, reader.seed)
+
+	assert.Equal(t, []string{"Comments: comment 1 has the engine mark false, want true"}, rec.failures)
 }
 
 func TestCheckComments_FailsOnAReaderThatLosesAComment(t *testing.T) {

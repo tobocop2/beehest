@@ -1,0 +1,87 @@
+# Four steps in turn resume one session that has no room left. Each stops at the context cap, writes its note and ends in a fresh session, and the item never goes on hold: the item has 3 replacements, and no step uses one.
+# Each stop counts at the cost cap of one agent run, because the agent program is stopped before it reports its cost. With no cost cap the cost is unknown, and the next step under a cap on a sum does not start.
+isolate
+# The engine reads the start time of a process from ps, which isolate does not offer. Without ps it records no process.
+env PATH=$PATH${:}/usr/bin${:}/bin
+env BEEHEST_AGENTS_MAX_RUN_BUDGET_USD=50
+env BEEHEST_AGENTS_MAX_BUDGET_USD=5
+
+exec git init -q -b main origin
+exec git -C origin add readme.txt
+exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m start
+example local/project.star config/projects/local.star
+replace config/projects/local.star '~/work/your-repo' $WORK/origin
+replace config/projects/local.star 'sandbox = "on",' 'sandbox = "off",'
+subst fake/claude
+chmod 755 fake/claude
+
+exec beehestreal item add local paint-door --title 'Paint the door' --body-file body.txt
+exec beehestreal run paint-door local --workflow flow/wf.star
+stdout 'item paint-door finished'
+
+# One build, then a full session, a note and a fresh session for each of the four fixes.
+grep -count=13 '^start: ' starts
+grep -count=4 '^full$' starts
+
+exec beehestreal status item-paint-door-r1 --json
+stdout '"cost_usd": ?5'
+stdout '"cost_estimated": ?true'
+# 1.50 for the build, and 5.00, 1.50 and 1.50 for each fix.
+exec beehestreal status
+stdout 'spent \$33.50? \(estimate\)'
+
+env BEEHEST_AGENTS_MAX_BUDGET_USD=0
+exec beehestreal item add local paint-wall --title 'Paint the wall' --body-file body.txt
+! exec beehestreal run paint-wall local --workflow flow/wf.star
+stderr 'the agent step agent:fix-1-note-1.* does not start'
+stderr 'unknown for the earlier agent step agent:fix-1#2 of run item-paint-wall-r1. That step stopped at its context cap, and the step had no cost cap'
+stderr 'To go on past this step, set agents.max_run_budget_usd \(or BEEHEST_AGENTS_MAX_RUN_BUDGET_USD\) to 0 for no cap, restart beehest and run beehest resume for the item'
+stderr 'set max_budget_usd in agents\(\) of runners.star'
+! stderr 'price'
+
+# The script does what the message says, and the item ends.
+env BEEHEST_AGENTS_MAX_RUN_BUDGET_USD=0
+exec beehestreal resume paint-wall
+exec beehestreal run paint-wall local --workflow flow/wf.star
+stdout 'item paint-wall finished'
+
+-- origin/readme.txt --
+The source repository.
+-- body.txt --
+Paint it.
+-- flow/wf.star --
+load("@beehest//handoff.star", "HANDOFF_ITEM_LIMIT", "HANDOFF_STEP_LIMIT", "handoff_agent")
+
+def main(item):
+    left = {"left": HANDOFF_ITEM_LIMIT}
+    build = agent(name = "build", prompt = "prompts/build.md", model = "m")
+    for n in range(1, 5):
+        handoff_agent(item = item, left = left, limit = HANDOFF_STEP_LIMIT, name = "fix-%d" % n, prompt = "prompts/mend.md", model = "m", max_context_percent = 80, resume = build.session)
+    if left["left"] != HANDOFF_ITEM_LIMIT or "held" in left:
+        fail("a stop of a full session used a replacement of the item")
+-- flow/prompts/build.md --
+Build it.
+-- flow/prompts/mend.md --
+Fix it. {{ .handoff }}
+-- fake/claude --
+#!/bin/sh
+# A fix that resumes a session finds it full: the first message holds 190000 tokens and the program goes on until it is killed. Every other call ends at once.
+if [ "$1" = --version ]; then echo '2.9.9 (Claude Code)'; exit 0; fi
+echo "start: $*" >> "@WORK@/starts"
+IFS= read -r prompt
+session=s$(grep -c '^start: ' "@WORK@/starts")
+resumed=
+while [ $# -gt 0 ]; do
+  if [ "$1" = --resume ]; then resumed=yes; session=$2; fi
+  shift
+done
+transcripts="$CLAUDE_CONFIG_DIR/projects/$(pwd | tr -c 'a-zA-Z0-9\n' '-')"
+mkdir -p "$transcripts"
+echo '{}' >> "$transcripts/$session.jsonl"
+echo '{"type":"system","subtype":"init","session_id":"'"$session"'"}'
+case "$resumed$prompt" in yes*'Fix it.'*)
+  echo full >> "@WORK@/starts"
+  echo '{"type":"assistant","session_id":"'"$session"'","message":{"id":"m1","content":[{"type":"text","text":"more"}],"usage":{"input_tokens":190000,"output_tokens":5}}}'
+  exec beehestreal --fake-opencode-hold "@WORK@" > /dev/null 2>&1 ;;
+esac
+echo '{"type":"result","session_id":"'"$session"'","total_cost_usd":1.5,"result":"done"}'

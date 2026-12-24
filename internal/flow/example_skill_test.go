@@ -139,6 +139,8 @@ func TestExample_AFullReviewThatApprovesWithAnOpenFindingIsAChangesVerdictAndSen
 		return "[]"
 	})
 
+	newCommittingRig(t, rig, fixMarker)
+
 	result, err := runPipeline(rig.h.engine(t), file)
 
 	require.NoError(t, err)

@@ -98,6 +98,16 @@ func facts() map[string]any {
 	}
 }
 
+func TestPrompts_AWrongSentenceInATextThatTheRunCannotWriteGoesIntoTheReplyAndIsNoFinding(t *testing.T) {
+	t.Parallel()
+
+	text := squash(renderWithRound(t, review, nil))
+
+	assert.Contains(t, text, "If `draft` holds `edit_failed`")
+	assert.Contains(t, text, "a wrong or a missing sentence there is no finding")
+	assert.Contains(t, text, "Quote each one in your reply text and say what is wrong with it: the approval comment shows your reply to the owner.")
+}
+
 // TestPrompts_TheFactsOfTheProjectReachTheText renders each prompt with facts and checks that every fact is in the text the agent reads.
 func TestPrompts_TheFactsOfTheProjectReachTheText(t *testing.T) {
 	t.Parallel()

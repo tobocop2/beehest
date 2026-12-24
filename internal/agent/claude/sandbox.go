@@ -140,10 +140,11 @@ func readOutput(plan agent.SandboxPlan, write []string) agent.SandboxPlan {
 	return plan
 }
 
-// readOnlyCache returns the plan with its module cache readable by the shell and denied for write, in the sandbox and in the file tools.
+// readOnlyCache returns the plan with its module cache readable by the shell and by the file tools, as a working directory, and denied for write in both.
 func readOnlyCache(plan agent.SandboxPlan) agent.SandboxPlan {
 	if plan.ModuleCache != "" {
 		plan.Read = append(slices.Clone(plan.Read), plan.ModuleCache)
+		plan.ReadDirs = append(slices.Clone(plan.ReadDirs), plan.ModuleCache)
 		plan.DenyWrite = append(slices.Clone(plan.DenyWrite), plan.ModuleCache)
 	}
 

@@ -2,8 +2,8 @@
 # A candidate goes through the gate on the base, the checks before review, the checks of the caller and a full review. A finding returns it to the scoped loop.
 # A project that wants another policy copies this file into its workflow folder and loads it with load("//review_fix.star", "review_fix").
 
-load("@beehest//claims.star", "claim_stop")
-load("@beehest//hold.star", "HOLD_ASKS")
+load("@beehest//claims.star", "HELD", "claim_stop")
+load("@beehest//hold.star", "HOLD_ASKS", "hold_unmoved")
 
 # The keys of a guard that claim_stop takes. The preflight call takes the others.
 CLAIM_KEYS = ["hold", "own", "own_draft"]
@@ -42,7 +42,7 @@ DECISIONS = ["keep", "replace", "delete"]
 # The fixes on one mechanism after which the next fix of it is a design step that decides whether the mechanism should exist.
 DESIGN_AFTER = 2
 
-# The last fix round that resumes the session of the implementer. Later rounds start a fresh agent on the step fix_late, or on fix when there is no fix_late.
+# The last fix round that goes on in the session of the last lane. Later rounds start a fresh agent on the step fix_late, or on fix when there is no fix_late.
 FIX_ESCALATE_AFTER = 3
 
 # The steps of the loop that need a model, and the optional steps. design is needed only when the loop has a design prompt.
@@ -157,10 +157,10 @@ def _ended(loop, head, gate = None, review = None, stopped = False, exhausted = 
     verdict = _verdict_of(loop, review) if review != None else ""
     return struct(head = head, stopped = stopped, exhausted = exhausted, rejected = rejected, design = design, held = held, asked = asked, uncommitted = uncommitted, gate = gate, review = review, verdict = verdict, host_losses = loop.host["losses"], host_lost = loop.host["lost"], lanes = loop.lanes, ledger = loop.book["entries"])
 
-def _sent_back(findings, mechanism = "", gate = None, review = None, due = True, blamed = "", judged = False):
+def _sent_back(findings, mechanism = "", gate = None, review = None, due = True, blamed = "", judged = False, open = ""):
     """The result of a step that sends the head back to a fix: the findings and the mechanism that they are about. due is false only for a head that needs no fix. blamed is the dependency that the review blames, and it is empty when none.
-    judged is true when a scoped review approved the head and only the check of the lane sent it back."""
-    return struct(end = None, due = due, findings = findings, mechanism = mechanism, gate = gate, review = review, blamed = blamed, judged = judged)
+    judged is true when a scoped review approved the head and only the check of the lane sent it back. open holds the findings of the last scoped review when a red gate or an open blocking finding sent the head back."""
+    return struct(end = None, due = due, findings = findings, mechanism = mechanism, gate = gate, review = review, blamed = blamed, judged = judged, open = open)
 
 def _sent_back_by(loop, review, findings, gate):
     """The result of a review that asks for changes: the findings, and the mechanism, which is the dependency that the review blames when it names one.
@@ -443,6 +443,7 @@ def _candidate_gate(loop, head):
     if loop.lane_check_first and last != None and last.passed and last.head == head and _folder_is_clean():
         return last
 
+    loop.last["again"] = ""
     loop.last["gate"] = _check_gate(loop)
     return loop.last["gate"]
 
@@ -457,7 +458,7 @@ def _check_candidate(loop, inner, outer):
     The first entry with findings sends the candidate back, and the entries after it do not run. Findings that the last scoped review left open go with them.
     A lane that left changes with no commit gets no check at all: its files go back to a fix, and no gate waits for a host to refuse the folder."""
     if _uncommitted(inner.lane) != "" or _one_more_fix(loop, inner):
-        return _sent_back(inner.open, gate = loop.last["gate"])
+        return _sent_back(inner.open, gate = loop.last["gate"], open = inner.open)
 
     # A scoped review approved this head when it left no finding and no violation.
     judged = loop.gate_when_ready and inner.open == "" and inner.breach == ""
@@ -465,7 +466,9 @@ def _check_candidate(loop, inner, outer):
     if loop.lane_check != None and loop.lane_check_first:
         findings = loop.lane_check(inner.lane)
         if findings != "":
-            return _sent_back(_with_violations(findings, inner.open), gate = loop.last["gate"], judged = judged)
+            # The gate that the owner asked for is still due, and it keeps the findings that were open before it.
+            due = loop.last["again"] == inner.lane.head_sha
+            return _sent_back(_with_violations(findings, inner.open), gate = loop.last["gate"], judged = judged, open = inner.open if due else "")
 
     check = _candidate_gate(loop, inner.lane.head_sha)
 
@@ -475,7 +478,7 @@ def _check_candidate(loop, inner, outer):
         return struct(end = _ended(loop, check.head, gate = check))
 
     if not check.passed:
-        return _sent_back(_with_violations(check.report, inner.open), gate = check)
+        return _sent_back(_with_violations(check.report, inner.open), gate = check, open = inner.open)
 
     findings = _check_before_review(loop, check)
     if findings != "":
@@ -527,7 +530,7 @@ def _design_round(loop, pending, fixes, decided, outer, lane):
         return struct(end = _ended(loop, lane.head_sha, gate = pending.gate, review = pending.review, design =struct(mechanism = mechanism, decision = design.decision, reason = design.reason)))
 
     decided[mechanism] = True
-    return _sent_back("Design decision for %s: keep and patch. %s\n\n%s" % (mechanism, design.reason, pending.findings), mechanism, pending.gate, pending.review)
+    return _sent_back("Design decision for %s: keep and patch. %s\n\n%s" % (mechanism, design.reason, pending.findings), mechanism, pending.gate, pending.review, open = pending.open)
 
 # The fields that every agent result has. internal/workflow/results.go lists them in resultFields; the outputs that a call declares come in addition.
 AGENT_FIELDS = ["text", "session", "transcript", "head_sha", "stop", "cost_usd", "cost_estimated", "cost_unknown", "input_tokens", "cached_input_tokens", "output_tokens", "reasoning_tokens", "rewrote", "committed", "skills", "commit_subject", "commit_body", "uncommitted"]
@@ -539,19 +542,98 @@ def _with_held_violations(fix, held, outputs):
 
     return struct(violations = violations, **fields)
 
-def _scoped_fix(loop, pending, fixes, decided, outer, inner, lane):
-    """Runs the design round when it is due, then one scoped fix of the findings. Returns the end of the loop, or the fix lane."""
+# The first answer to a fix with no commit, after a red gate and after a review.
+GATE_AGAIN = "run the gate again"
+REVIEW_AGAIN = "review the commit again"
+
+def _red_at(check, head):
+    """True when the gate failed a step at the head. A gate with no verdict is not red."""
+    return check != None and check.head == head and not check.passed and not is_void(check)
+
+def _unanswered(loop, pending, fix, reviewed):
+    """True when a review sent the findings, and the fix left them open with no word: it claims no id as resolved and declares none wontfix.
+    A claim goes to the next review, which judges it. So do a fix that broke a rule and a commit after reviewed, the head of the last review. A head that only the check of the lane sent back needs no commit."""
+    if fix.head_sha != reviewed or fix.violations != "" or (pending.review == None and pending.open == ""):
+        return False
+
+    claims = _ledger_list(fix.resolved, "resolved") + _ledger_list(fix.wontfix, "wontfix")
+    return claims == [] and any([entry["state"] == "open" for entry in loop.book["entries"]])
+
+def _ask_about(loop, pending, fix, reviewed):
+    """Holds the item when the fix made no commit and the next check would judge the same commit for the same reason. Returns the answer of hold_unmoved with again, the choice of the owner, or None when there is no question.
+    The answer GATE_AGAIN holds until that gate runs: a head that the check of the lane sent back before it gets no second question."""
+    again = GATE_AGAIN if _red_at(pending.gate, fix.head_sha) else REVIEW_AGAIN
+    if _uncommitted(fix) != "" or (again == REVIEW_AGAIN and not _unanswered(loop, pending, fix, reviewed)):
+        return None
+
+    if again == GATE_AGAIN and loop.last["again"] == fix.head_sha:
+        return struct(stop = False, text = "", again = again)
+
+    asked = hold_unmoved("unmoved-fix-%d" % loop.calls["unmoved"], loop.item.id, fix, pending.gate, again)
+    if again == GATE_AGAIN and asked.text == "" and not asked.stop:
+        loop.last["again"] = fix.head_sha
+    return struct(stop = asked.stop, text = asked.text, again = again if asked.text == "" else "")
+
+def _scoped_fix(loop, pending, fixes, decided, outer, inner, lane, reviewed):
+    """Runs the design round when it is due, then one scoped fix of the findings. Returns the end of the loop, or the fix lane.
+    A fix that made no commit is not pushed. When the same commit would get the same check again, the item goes on hold: again holds the answer GATE_AGAIN or REVIEW_AGAIN, and an answer for the agent starts another fix, up to HOLD_ASKS times."""
     pending = _design_round(loop, pending, fixes, decided, outer, lane)
     if pending.end != None:
         return pending
 
+    held_violations = []
+    for asks in range(HOLD_ASKS + 1):
+        done = _one_fix(loop, pending, outer, inner, lane)
+        if done.end != None:
+            return done
+
+        fix = done.lane
+        if held_violations:
+            fix = _with_held_violations(fix, held_violations, loop.fix_outputs + LEDGER_FIX_OUTPUTS)
+            loop.lanes[-1] = fix
+
+        goes_on = fix.head_sha != lane.head_sha
+        if not goes_on:
+            # An open run that pushed the same head after this fix goes on as it was recorded. The name holds the commit, so it is new for each question of a run.
+            loop.calls["unmoved"] += 1
+            goes_on = not patched("unmoved-fix-%d-%s" % (loop.calls["unmoved"], fix.head_sha[:12]))
+
+        asked = None if goes_on else _ask_about(loop, pending, fix, reviewed)
+        if asked == None or (asked.again != "" and not asked.stop):
+            break
+
+        if asked.stop:
+            item_stop(name = "unmoved-stop", step = "fix", code = HELD[1], reason = "The fix agent made no commit, and the owner stopped the run. %s" % restart_steps(loop.item))
+            return struct(end = _ended(loop, fix.head_sha, stopped = True, gate = pending.gate, review = pending.review))
+
+        if asks == HOLD_ASKS:
+            fail("REFUSE: the fix agent made no commit, also after %d answers. Check the item. %s" % (HOLD_ASKS, restart_steps(loop.item)))
+
+        # The answer goes to the agent that asked. Its head is the head of the lane before it, and its session is a fresh one after a hand-off.
+        lane = fix
+        held_violations = [fix.violations]
+        pending = _sent_back(_with_violations(pending.findings, asked.text), pending.mechanism, pending.gate, pending.review, blamed = pending.blamed, judged = pending.judged, open = pending.open)
+
+    # The engine pushes the head of the fix. The lease is the head of the lane before it, which the caller or the last fix pushed.
+    if loop.push_branch != "" and goes_on:
+        push(name = "push-fix-%d" % inner, branch = loop.push_branch, head = fix.head_sha, expect = lane.head_sha)
+
+    if pending.mechanism != "":
+        fixes[pending.mechanism] = fixes.get(pending.mechanism, 0) + 1
+
+    return struct(end = None, lane = fix, again = asked.again if asked != None else "")
+
+def _one_fix(loop, pending, outer, inner, lane):
+    """Runs one fix agent, with each question that it asks, and records its claims in the ledger. Returns the end of the loop, or the fix lane."""
     if stopped_before(loop.item, "before-fix-%d" % outer, lane.head_sha, loop.guard) != None:
         return struct(end = _ended(loop, lane.head_sha, stopped = True, gate = pending.gate, review = pending.review))
 
-    # The fixes after candidate k are fix round k, and the fixes inside candidate 1 are round 1. The rounds up to escalate_after run on the step fix, and they resume the session of the implementer
-    # when both steps name the same runner: a session belongs to one login. Later rounds start a fresh agent on the step fix_late, or on fix when the project names no fix_late.
+    # The fixes after candidate k are fix round k, and the fixes inside candidate 1 are round 1. The rounds up to escalate_after run on the step fix, and they go on in the session of the last lane
+    # when fix and implement name the same runner: a session belongs to one login. A fix that was handed off ended in a fresh session, so the full session before it is not resumed again.
+    # Later rounds start a fresh agent on the step fix_late, or on fix when the project names no fix_late.
     round = max(outer - 1, 1)
     early = round <= loop.escalate_after
+    goes_on = early and loop.impl.session != "" and loop.steps["fix"]["runner"] == loop.steps["implement"]["runner"]
     chosen = loop.steps["fix"] if early else loop.steps.get("fix_late", loop.steps["fix"])
     fix = (loop.fix_agent or agent)(
         name = "fix-scoped-%d" % inner,
@@ -559,7 +641,7 @@ def _scoped_fix(loop, pending, fixes, decided, outer, inner, lane):
         prompt = loop.fix_prompt,
         model = chosen["model"],
         runner = chosen["runner"],
-        resume = loop.impl.session if early and loop.steps["fix"]["runner"] == loop.steps["implement"]["runner"] else "",
+        resume = lane.session if goes_on else "",
         outputs = loop.fix_outputs + LEDGER_FIX_OUTPUTS,
         inputs = {"item": loop.item, "round": round, "findings": pending.findings, "facts": loop.facts},
         data = _data_of(loop, True),
@@ -601,34 +683,35 @@ def _scoped_fix(loop, pending, fixes, decided, outer, inner, lane):
 
     _absorb_fix(loop, fix)
 
-    # The engine pushes the head of the fix. The lease is the head of the lane before it, which the caller or the last fix pushed.
-    if loop.push_branch != "":
-        push(name = "push-fix-%d" % inner, branch = loop.push_branch, head = fix.head_sha, expect = lane.head_sha)
-
-    if pending.mechanism != "":
-        fixes[pending.mechanism] = fixes.get(pending.mechanism, 0) + 1
-
     return struct(end = None, lane = fix)
 
 def _fix_until_candidate(loop, pending, fixes, decided, outer, lane, before):
     """The scoped loop: a fix of the open findings, then a scoped review of the head, up to MAX_INNER times. It runs no gate.
     A fix that leaves changes with no commit takes its turn with no review: the next fix gets the paths. The review after it judges the diff since the last review.
     A head that a scoped review approved and that only the check of the lane sent back gets no second scoped review when the fix made no commit.
+    When the owner lets the gate run again at the commit that it failed on, the head is the candidate at once, with the findings that were open before that gate.
     before is the head of the last review when no review read the fixes after it, and it is empty when there are none. The result holds it for the next candidate.
     Returns the end of the loop, or the lane whose head is the candidate. open holds the findings that the last turn left, and breach the read-only violations of its review."""
     breach = ""
     for inner in range(1, MAX_INNER + 1):
         # Only the first candidate after a clean implementer has no findings due. Its first review judges the diff of the implementer, as no fix ran.
         first = not pending.due
+        again = ""
         before = before or lane.head_sha
         if pending.due:
-            fixed = _scoped_fix(loop, pending, fixes, decided, outer, inner, lane)
+            fixed = _scoped_fix(loop, pending, fixes, decided, outer, inner, lane, before)
             if fixed.end != None:
                 return fixed
             lane = fixed.lane
+            again = fixed.again
+
+        if again == GATE_AGAIN:
+            return struct(end = None, lane = lane, open = pending.open, breach = "", before = "")
 
         if _uncommitted(lane) != "":
-            pending = _sent_back(_left_files(lane), gate = pending.gate, review = pending.review)
+            # The report of a gate that failed at this head stays behind the paths: no gate runs again before the owner asks for it.
+            findings = _with_violations(pending.gate.report, _left_files(lane)) if _red_at(pending.gate, lane.head_sha) else _left_files(lane)
+            pending = _sent_back(findings, gate = pending.gate, review = pending.review, open = pending.open)
             continue
 
         if pending.judged and lane.head_sha == before and lane.violations == "":
@@ -640,6 +723,10 @@ def _fix_until_candidate(loop, pending, fixes, decided, outer, lane, before):
         name = FIRST_REVIEW if first else "scoped-review-%d" % inner
         scope = "the diff of the implementer" if first else "the diff of the last fix"
         since = "origin/" + loop.base if first else before
+
+        # The diff since the last review is empty here, and a review of nothing would close every finding. So the owner gets a review of the whole change.
+        if again == REVIEW_AGAIN:
+            scope, since = "the whole pull request", "origin/" + loop.base
         review = agent(name = name, **_review_args(loop, lane.head_sha, lane.violations, scope, [], since))
         capped(review, "review", loop.item)
         _absorb_review(loop, review)
@@ -740,8 +827,8 @@ def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, f
         checks = checks,
         push_branch = push_branch,
         host = {"losses": 0, "lost": False},
-        last = {"gate": None},
-        calls = {"fix": 0, "review": 0, "answer": 0},
+        last = {"gate": None, "again": ""},
+        calls = {"fix": 0, "review": 0, "answer": 0, "unmoved": 0},
         book = {"entries": [], "count": 0},
         review_cap = rounds * (MAX_INNER + 1),
         fix_cap = rounds * MAX_INNER,

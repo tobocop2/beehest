@@ -278,6 +278,7 @@ func TestPatched_AnOpenRunThatReviewedTheLastCommitReplaysAndItsNextReviewReadsT
 	}
 	h.gate.results = []GateResult{{Passed: true, Head: rig.head}}
 	h.facts = func(string) model.Project { return model.Project{Name: testProject, BaseBranch: "main"} }
+	committing := newCommittingRig(t, rig, "Fix each problem")
 	h.agents.hangAt = 4 // the fix agent holds, so the run is open after it recorded the refused review
 	file := localExampleFile(t, false)
 	installLocalExample(t, file, filepath.Join("testdata", "local_before_review_range.star"), filepath.Join("testdata", "local_before_review_range.md"))
@@ -326,7 +327,7 @@ func TestPatched_AnOpenRunThatReviewedTheLastCommitReplaysAndItsNextReviewReadsT
 	prompts := reviewPrompts(h.agents)
 	require.GreaterOrEqual(t, len(prompts), 2)
 	assert.True(t, strings.HasPrefix(prompts[0], "Review the last commit "), "the recorded review ran with the old prompt: %s", prompts[0])
-	assert.Contains(t, prompts[1], "`git diff origin/main..."+rig.head+"`", "the next review reads the whole range")
+	assert.Contains(t, prompts[1], "`git diff origin/main..."+committing.heads[len(committing.heads)-1]+"`", "the next review reads the whole range")
 }
 
 // verdictPath is the file that a review prompt of the local example names for the verdict.

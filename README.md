@@ -266,7 +266,7 @@ beehest run fix-login             # no --workflow: run reads workflow.star in th
 
 The result is a branch named `fix-login` in your repository. If the run is interrupted, run the same command again. If it fails, run `beehest resume fix-login`, then `beehest cancel fix-login`, then `beehest run fix-login` to start it again. `beehest status` lists the runs and the questions that wait for you.
 
-With OpenCode, run `beehest init --agent opencode --model <name>`. The command `opencode models` lists the names. `beehest init` sets no dollar cap: set `max_run_budget_usd` in `runners.star` to limit the cost of a run.
+With OpenCode, run `beehest init --agent opencode --model <name>`. The command `opencode models` lists the names. With Codex or Gemini, `beehest init` needs no model name. `beehest init` sets no dollar cap: set `max_budget_usd` and `max_run_budget_usd` in `runners.star` to limit the cost of a step and of a run.
 
 [Getting started](docs/getting-started.md) explains what `beehest init` writes, the runner for each agent, and the `repo` setting that a project with a GitHub, Forgejo or Gitea forge needs.
 

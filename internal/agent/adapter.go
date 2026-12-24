@@ -25,8 +25,11 @@ type Profile struct {
 	ConfigVars    []string
 	// ConfigHome is the folder under the home folder where the CLI keeps its config when the runner sets no config folder. Empty means the CLI has none.
 	ConfigHome string
-	TokenVar   string
-	ModelFlag  string
+	// LoginDir is the folder below the config folder that holds the login, for a CLI whose config folder holds other files of the owner too. Empty means the whole config folder.
+	// A sandboxed step denies that folder as a credential path.
+	LoginDir  string
+	TokenVar  string
+	ModelFlag string
 	// Resume returns the arguments that resume the session with the given id. A nil Resume means the CLI has no such option.
 	// ResumeLast is true when those arguments open a subcommand, so the runner puts them after every other argument.
 	Resume     func(id string) []string
@@ -164,16 +167,18 @@ const (
 // A path must be local: no absolute path and no "..". The runner removes the folder when the run ends.
 // Copies maps a local path inside the run folder to a folder that the runner copies there, with its files, before the CLI starts.
 // PromptEnd is text that the runner puts after the prompt of the step, such as an instruction that only this CLI needs. The recorded prompt does not hold it.
+// AnswerFile is the output file that the last line of the answer fills, for a CLI that cannot write it, or "" (WithAnswer).
 // Refusal, when set, says why the CLI cannot start with what the step asks. The runner starts nothing and puts it in the note of the result.
 type Launch struct {
-	Args      []string
-	Env       map[string]string
-	Files     map[string]string
-	Copies    map[string]string
-	Prompt    PromptMode
-	PromptEnd string
-	Prefix    []string
-	Refusal   string
+	Args       []string
+	Env        map[string]string
+	Files      map[string]string
+	Copies     map[string]string
+	Prompt     PromptMode
+	PromptEnd  string
+	AnswerFile string
+	Prefix     []string
+	Refusal    string
 }
 
 // LaunchInput is what one step asks of the launch of its CLI.

@@ -276,6 +276,17 @@ func (e *Engine) cancelCancelled(stop <-chan struct{}) {
 	e.giveBackStrayCancels()
 }
 
+// cutCanceled is the last look of an engine that stops. It cuts each run that was canceled since the last tick, so a canceled gate stops its host job and does not leave it to the next engine.
+// The tick of the next engine gives the runs back.
+func (e *Engine) cutCanceled() {
+	canceled, err := e.canceledAttempts(e.cancels.attempts())
+	if err != nil {
+		e.logger.Warn("cannot list the canceled runs", "error", err)
+	}
+
+	e.cancels.cancel(canceled)
+}
+
 // giveBackCut starts the give-back of each canceled run that has one. The give-back waits for the run to end and calls the tracker,
 // so it runs beside the tick: a slow release delays no beat and no scan.
 func (e *Engine) giveBackCut(cut []*attempt, stop <-chan struct{}) {

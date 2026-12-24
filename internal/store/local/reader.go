@@ -16,7 +16,7 @@ var (
 )
 
 // Comments returns the comments of the item in the order they were added. The same key again changed nothing, so each key shows once.
-// The local store holds only the text of the owner, so each comment has AssociationOwner. An id that the project does not have is a refusal.
+// The local store holds only the text of the owner, so each comment has AssociationOwner. Only the engine adds a comment to it. An id that the project does not have is a refusal.
 func (s *Store) Comments(ctx context.Context, id string) ([]model.ItemComment, error) {
 	if err := s.exists(ctx, id); err != nil {
 		return nil, err
@@ -27,7 +27,7 @@ func (s *Store) Comments(ctx context.Context, id string) ([]model.ItemComment, e
 
 		err := rows.Scan(&text)
 
-		return model.ItemComment{Text: text, Association: model.AssociationOwner}, err
+		return model.ItemComment{Text: text, Association: model.AssociationOwner, Engine: true}, err
 	}, `SELECT text FROM item_comments WHERE project = $1 AND item = $2 ORDER BY seq`, s.project, id)
 
 	return got, err

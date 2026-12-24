@@ -1,6 +1,7 @@
 # A workflow for a project with no tracker and no forge: the items are in local.db, and the result is a branch in the source repository.
 # Add an item with `beehest item add`, then run it with `beehest run <item> --workflow workflow.star`.
 
+load("@beehest//hold.star", "HOLD_ASKS", "hold_unmoved")
 load("@beehest//review_fix.star", "is_void", "void_names")
 
 # The model of every agent step, by the name that your agent uses.
@@ -11,6 +12,9 @@ RUNNER = ""
 
 # The gates in a row that may give no verdict before the item stops.
 VOID_LIMIT = 3
+
+# The most passes of an item: a gate, a review and a fix.
+PASSES = 3
 
 def capped(step, name, item):
     """Stops the item when a cap ended the agent step. The output `stop` is "turns", "budget" or "context", and the work of a capped run may be half done."""
@@ -31,6 +35,15 @@ def commits(name, since):
     """Returns the number of commits that the second end of the range has and the first end does not, as text. It is empty when git cannot read the range."""
     return command(name = name, run = ["git", "rev-list", "--count", since]).stdout.strip()
 
+def on_old_base(base, check):
+    """Returns True when the head of the item is a commit that the base branch had before its history changed. Git finds it in the log of the fetched branch."""
+    fork = command(name = "fork", run = ["git", "merge-base", "--fork-point", "origin/" + base, "HEAD"]).stdout.strip()
+    return fork != "" and fork == check.head
+
+def made_commits():
+    """Returns True when the log of the item branch shows a commit that the item made. The log stays when beehest removes the worktree, and it is empty after git expired it."""
+    return command(name = "made", run = ["git", "log", "-g", "-E", "--grep-reflog=^(commit|cherry-pick|revert|am)", "--format=%H", "@{0}"]).stdout.strip() != ""
+
 def start_gate(item):
     """Stops the item when the gate does not pass before any change, so no agent starts on a repository that the gate cannot judge.
     An item with no commit of its own first moves forward to the present base, so a repair on the base counts. An item with commits of its own is never moved,
@@ -46,6 +59,10 @@ def start_gate(item):
         check = gate(name = "start")
         if check.passed:
             return
+    # The check of a changed base sits behind patched: an open run that already went past its start gate replays with none.
+    if own != "0" and patched("changed-base") and on_old_base(base, check) and not made_commits():
+        folder = command(name = "folder", run = ["git", "rev-parse", "--show-toplevel"]).stdout.strip()
+        fail("REFUSE: the gate does not pass, and the history of %s changed after item %s started. Git shows no commit that the item made, and the item cannot move to the new history. No agent started. %s\nCorrect the gate on %s if it still fails there. Then add a new item with beehest item add, and run that item. If this item had work of its own, that work is at commit %s in %s." % (base, item.id, check.report, base, check.head, folder))
     if own != "0" and not is_void(check):
         return
     fail("REFUSE: the gate does not pass on %s, before any change. No agent started. %s\nCorrect `gate` and `test_report` in the project file, or commit the files that the gate needs. %s\nIf this item must repair the gate itself, remove the start gate from workflow.star." % (base, check.report, again(item)))
@@ -67,6 +84,28 @@ def judged(item, rerun_void):
             return check
 
     fail("REFUSE: the gate gave no verdict %d times in a row. The steps with no result: %s. The code was not judged. Fix the host or the gate command, then run beehest run %s again." % (VOID_LIMIT, void_names(check), item.id))
+
+# The first answer to a fix that made no commit.
+AGAIN = "check the commit again"
+
+def fixed(item, check, findings, attempt, gated):
+    """Runs the fix agent of the pass `attempt`. A fix that made no commit leaves the commit that was judged already, so the owner chooses: check the commit again, answer the agent, or stop.
+    An answer starts another fix, up to HOLD_ASKS times. No check follows the last pass, so there is no question then.
+    The question sits behind patched: a run that is past the fix goes on as it was recorded."""
+    for asks in range(HOLD_ASKS + 1):
+        fix = agent(name = "fix", prompt = "prompts/fix.md", model = MODEL, runner = RUNNER, inputs = {"item": item, "findings": findings})
+        capped(fix, "fix", item)
+        if gated:
+            committed(fix, "fix", item)
+        if attempt == PASSES - 1 or fix.head_sha != check.head or fix.uncommitted != "" or not patched("unmoved-%d-%d" % (attempt, asks)):
+            return
+        asked = hold_unmoved("unmoved-%d-%d" % (attempt, asks), item.id, fix, check, AGAIN)
+        if asked.stop:
+            fail("REFUSE: the fix step made no commit for item %s, and the owner stopped the run. %s" % (item.id, again(item)))
+        if asked.text == "":
+            return
+        findings = asked.text + "\n\n" + findings
+    fail("REFUSE: the fix step made no commit for item %s, also after %d answers. %s" % (item.id, HOLD_ASKS, again(item)))
 
 def main(item):
     # The start gate sits behind patched. A run that already recorded its plan step replays with no start gate.
@@ -102,7 +141,7 @@ def main(item):
     # A pass is one gate, one review and, when the head is not approved, one fix. The loop stops at the first approved head.
     approved = False
 
-    for _ in range(3):
+    for attempt in range(PASSES):
         check = judged(item, rerun_void)
         findings = check.report
 
@@ -124,14 +163,11 @@ def main(item):
         if approved:
             break
 
-        fix = agent(name = "fix", prompt = "prompts/fix.md", model = MODEL, runner = RUNNER, inputs = {"item": item, "findings": findings})
-        capped(fix, "fix", item)
-        if gated:
-            committed(fix, "fix", item)
+        fixed(item, check, findings, attempt, gated)
 
     # The branch goes into the source repository under the id of the item. An item that used all of its passes is not pushed.
     # The engine pushes the head that the gate and the review saw, so no step of the item needs a credential. With no lease, git takes only a new branch or a fast forward.
     # The push is the last step, so it needs no patched: a run that passed the old command push has ended, and a resume of a run whose push failed starts again at the failed step.
     if not approved:
-        fail("REFUSE: the gate or the review did not accept item %s after 3 passes, so no branch was pushed. The findings of the last pass:\n%s\nA plain beehest resume replays this stop. To start the item again, run beehest resume %s, then beehest cancel %s, then beehest run %s." % (item.id, findings, item.id, item.id, item.id))
+        fail("REFUSE: the gate or the review did not accept item %s after %d passes, so no branch was pushed. The findings of the last pass:\n%s\nA plain beehest resume replays this stop. To start the item again, run beehest resume %s, then beehest cancel %s, then beehest run %s." % (item.id, PASSES, findings, item.id, item.id, item.id))
     push(name = "push", branch = item.id, head = check.head, expect = "")

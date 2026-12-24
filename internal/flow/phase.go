@@ -126,13 +126,31 @@ type PhaseOutput struct {
 	ResumeOf string `json:"resume_of,omitempty"`
 	// Execution is the id of the agent execution that the phase ran, which is the key of its spend row. It is left out of a recorded phase that ran no agent.
 	Execution string `json:"execution,omitempty"`
+	// Lost is the ids of the executions that ended with no record, whose cost Spend holds too. It is left out of a recorded phase that lost none.
+	Lost []string `json:"lost_executions,omitempty"`
 	// StartTracked is the start of the tracked files of a call with edits = False: the one that the input carried, or the one this phase read.
 	// It is left out of a recorded phase that read none.
 	StartTracked *TrackedStart `json:"start_tracked,omitempty"`
 }
 
-// phase waits for a trusted claim of its run, looks at the caps, then runs the agent as a step; a cap stop ends it with the stop and no agent run.
+// executions lists the ids of the agent executions whose cost the output holds.
+func (o PhaseOutput) executions() []string {
+	if o.Execution == "" {
+		return o.Lost
+	}
+
+	return append([]string{o.Execution}, o.Lost...)
+}
+
+// phase runs the steps of the phase and adds the cost of its lost runs to the output, also when a step fails.
 func (e *Engine) phase(ctx dbos.Context, in PhaseInput) (PhaseOutput, error) {
+	out, err := e.phaseSteps(ctx, in)
+
+	return e.withLost(in, out), err
+}
+
+// phaseSteps waits for a trusted claim of its run, looks at the caps, then runs the agent as a step; a cap stop ends it with the stop and no agent run.
+func (e *Engine) phaseSteps(ctx dbos.Context, in PhaseInput) (PhaseOutput, error) {
 	claim, holder, err := e.awaitClaim(ctx, in)
 	if err != nil {
 		return PhaseOutput{}, err
@@ -212,6 +230,7 @@ func (e *Engine) prepareAgent(ctx context.Context, in PhaseInput) (string, strin
 func (e *Engine) finishAgent(ctx context.Context, in PhaseInput, execution string, lost *LostRun, result agent.Result, runErr error) (PhaseOutput, error) {
 	out, err := e.judgePhase(ctx, in, result, runErr)
 	out.ResumeOf, out.Execution = lost.session(), execution
+	out = e.settleSpend(in, out)
 	e.endSpend(ctx, execution, in, out)
 
 	return out, err

@@ -82,7 +82,7 @@ func TestInit_AnAgentWithItsOwnSandboxTurnsTheSandboxOffAndSaysSo(t *testing.T) 
 	confDir := t.TempDir()
 	repo := checkRepo(t)
 
-	code, stdout, stderr := initWith(t, "", confDir, "--agent", "codex", "--model", "m-1")
+	code, stdout, stderr := initWith(t, agentPath(t), confDir, "--agent", "codex", "--model", "m-1")
 
 	require.Equal(t, 0, code, stderr)
 	assert.Contains(t, readText(t, filepath.Join(confDir, initProject)), "sandbox = \"off\",")
@@ -143,7 +143,7 @@ func TestInit_ARunnersFileIsKeptAndItsAgentIsTheOneOfTheWorkflow(t *testing.T) {
 	writeConfig(t, confDir, "runners.star", "runner(name = \"mine\", agent = \"claude\")\n")
 	repo := checkRepo(t)
 
-	code, stdout, stderr := initWith(t, "", confDir)
+	code, stdout, stderr := initWith(t, agentPath(t), confDir)
 
 	require.Equal(t, 0, code, stderr)
 	assert.Equal(t, "runner(name = \"mine\", agent = \"claude\")\n", readText(t, filepath.Join(confDir, "runners.star")))
@@ -156,7 +156,7 @@ func TestInit_AnAgentThatIsNotTheDefaultOfTheRunnersFileIsNamedInTheWorkflow(t *
 	writeConfig(t, confDir, "runners.star", "runner(name = \"a\", agent = \"claude\")\nrunner(name = \"local\", agent = \"opencode\")\n")
 	repo := checkRepo(t)
 
-	code, _, stderr := initWith(t, "", confDir, "--agent", "opencode", "--model", "x/y")
+	code, _, stderr := initWith(t, agentPath(t), confDir, "--agent", "opencode", "--model", "x/y")
 
 	require.Equal(t, 0, code, stderr)
 	assert.Contains(t, readText(t, filepath.Join(repo, initWorkflow)), "RUNNER = \"local\"\n")
@@ -167,7 +167,7 @@ func TestInit_ARunnersFileWithNoRunnerOfTheAgentIsRefusedWithTheLineToAdd(t *tes
 	writeConfig(t, confDir, "runners.star", "runner(name = \"a\", agent = \"claude\")\n")
 	repo := checkRepo(t)
 
-	code, _, stderr := initWith(t, "", confDir, "--agent", "opencode", "--model", "x/y")
+	code, _, stderr := initWith(t, agentPath(t), confDir, "--agent", "opencode", "--model", "x/y")
 
 	require.NotEqual(t, 0, code)
 	assert.Contains(t, stderr, filepath.Join(confDir, "runners.star")+" has no runner of the agent opencode. Add this line, then run beehest init again:\n"+
@@ -193,7 +193,7 @@ func TestInit_AListOfOneAgentNamesItAlone(t *testing.T) { //nolint:paralleltest 
 
 	var stdout, stderr bytes.Buffer
 
-	code := cli.Execute(context.Background(), []string{"init", "--config", t.TempDir()}, cli.BuildInfo{Modules: modules(), Registry: registry(), Version: "x", Agents: only}, map[string]string{"PATH": ""}, &stdout, &stderr)
+	code := cli.Execute(context.Background(), []string{"init", "--config", t.TempDir()}, cli.BuildInfo{Modules: modules(), Registry: registry(), Version: "x", Agents: only}, map[string]string{"PATH": agentPath(t)}, &stdout, &stderr)
 
 	require.NotEqual(t, 0, code)
 	assert.Contains(t, stderr.String(), "found no agent on PATH. Install Claude Code, log in, then run beehest init again.")

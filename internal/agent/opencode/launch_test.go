@@ -88,6 +88,7 @@ func TestLaunch_AStepWithNoEditsGetsTheShellCommandThatWritesItsOutputFileInEver
 			box := opencode.New().Sandbox(agent.SandboxPlan{Work: "/w", Temp: "/tmp/box"}, tc.in)
 
 			assert.Equal(t, plain.PromptEnd, box.PromptEnd, "a sandbox changes nothing in the text")
+			assert.Empty(t, plain.AnswerFile+box.AnswerFile, "the shell writes the file")
 
 			if !tc.shell {
 				assert.Empty(t, plain.PromptEnd)

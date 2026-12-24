@@ -33,7 +33,7 @@ func withCountSequence(rig *agentRig, plan string, reviews ...string) {
 }
 
 // A reviewer judges one pull request at one head and cannot change it. Each review is a new session with no resume, it cannot edit, and git-write is forbidden to it,
-// so no reviewer carries the judgment of one round into another round or fixes what it reviews. The fix lane resumes the implementer, never a reviewer.
+// so no reviewer carries the judgment of one round into another round or fixes what it reviews. The fix lane goes on in the session of the last lane, never of a reviewer.
 func TestLaneLayout_EveryReviewIsAFreshReadOnlySessionAndNoFixLaneResumesOne(t *testing.T) {
 	t.Parallel()
 
@@ -61,7 +61,7 @@ func TestLaneLayout_EveryReviewIsAFreshReadOnlySessionAndNoFixLaneResumesOne(t *
 		case strings.Contains(request.Prompt, "This is round"):
 			fixes++
 
-			assert.NotEmpty(t, request.Resume, "a fix lane in the first rounds resumes the implementer")
+			assert.NotEmpty(t, request.Resume, "a fix lane in the first rounds goes on in the session of the last lane")
 		}
 	}
 

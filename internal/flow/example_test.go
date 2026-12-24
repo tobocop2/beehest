@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -205,7 +206,8 @@ func (rig *agentRig) answerLikeTheExample(skill string, verdicts, findings, mech
 			rig.put(promptOutput(request.Prompt), design)
 		}
 
-		return agent.Result{Outcome: agent.OutcomeExited, Session: "sess-1", Transcript: "/t.jsonl", Text: "all done", Skills: []string{skill}}
+		// A resumed run goes on in its session, as the agent CLI does.
+		return agent.Result{Outcome: agent.OutcomeExited, Session: cmp.Or(request.Resume, "sess-1"), Transcript: "/t.jsonl", Text: "all done", Skills: []string{skill}}
 	}
 }
 
@@ -402,6 +404,8 @@ func TestExample_AnApproveWithAnOpenFindingIsAChangesVerdictAndSendsTheRunToAFix
 		return "[]"
 	})
 
+	newCommittingRig(t, rig, fixMarker)
+
 	result, err := runPipeline(rig.h.engine(t), file)
 
 	require.NoError(t, err)
@@ -417,7 +421,7 @@ func libraryLoop(head, extra string) string {
 		"    review_fix(item, impl, \"prompts/review.md\", \"prompts/fix.md\", base = \"integration\", facts = facts(), steps = facts().vars[\"round\"][\"steps\"]" + extra + ")\n"
 }
 
-// The fixes after candidate k are fix round k, as the fix after review k was before the scoped loop. Rounds 1 to 3 resume the implementer on sonnet;
+// The fixes after candidate k are fix round k, as the fix after review k was before the scoped loop. Rounds 1 to 3 go on in the session of the last lane on sonnet;
 // round 4 starts fresh on opus. Candidate 1 has two scoped fixes after a clean implementer, and they are round 1 too.
 func TestReviewFix_FixRoundThreeResumesTheImplementerOnSonnetAndRoundFourStartsFreshOnOpus(t *testing.T) {
 	t.Parallel()
@@ -528,6 +532,8 @@ func TestReviewFix_TheFindingsThatTheLastScopedReviewLeftOpenGoToTheFixAfterARed
 	rig.h.gate.results = []GateResult{{Passed: false, Head: rig.head, Report: "lint: unused variable x"}, {Passed: true, Head: rig.head, Tree: exampleTree}}
 	require.NoError(t, os.WriteFile(file, []byte(libraryLoop(rig.head, ", rounds = 2")), 0o600))
 
+	newCommittingRig(t, rig, fixMarker)
+
 	inner := rig.h.agents.result
 	reviews := 0
 
@@ -573,6 +579,8 @@ func TestReviewFix_TheFollowUpsArgumentReachesTheReviewAndTheDefaultAllowsThem(t
 		})
 		require.NoError(t, os.WriteFile(file, []byte(libraryLoop(rig.head, extra)), 0o600))
 
+		newCommittingRig(t, rig, fixMarker)
+
 		loopEngine := rig.h.engine(t)
 		_, err := loopEngine.RunFile(testItem, testProject, file, modeOff())
 
@@ -592,6 +600,8 @@ func TestReviewFix_TheStatusShowsTheLabelOfTheLastReviewWithItsRoundAgainstTheCa
 		return "[]"
 	})
 	require.NoError(t, os.WriteFile(file, []byte(libraryLoop(rig.head, `, follow_ups = "forbid", rounds = 4`)), 0o600))
+
+	newCommittingRig(t, rig, fixMarker)
 
 	loopEngine := rig.h.engine(t)
 	_, err := loopEngine.RunFile(testItem, testProject, file, modeOff())
@@ -748,8 +758,9 @@ func (g hostDiedGate) Run(ctx context.Context, _, _, _ string, _ GateJob) (GateR
 type zeroTestGate struct {
 	cleanTree
 
-	head, tree, dir string
-	runs            *int
+	head      func() string
+	tree, dir string
+	runs      *int
 }
 
 func (zeroTestGate) Submit(context.Context, string, string, string, string, string, string, model.Slot) (GateJob, error) {
@@ -773,7 +784,7 @@ func (g zeroTestGate) Run(ctx context.Context, _, _, _ string, _ GateJob) (GateR
 		return "ok", 0
 	}
 	tree := func(context.Context, string) (gatepkg.State, error) {
-		return gatepkg.State{Head: g.head, Tree: g.tree, Clean: true}, nil
+		return gatepkg.State{Head: g.head(), Tree: g.tree, Clean: true}, nil
 	}
 	project := model.Project{Name: "demo", Gate: "go test ./nothing", TestReport: "report.xml", BuildHost: config.LocalHost}
 
@@ -790,7 +801,10 @@ func TestExample_AGateThatExitsZeroWithZeroTestsDoesNotPassAndTheFixGetsTheReaso
 
 	rig, file := exampleRig(t, func(int) string { return "approve" })
 	runs := 0
-	rig.h.gate.via = zeroTestGate{head: rig.head, tree: exampleTree, dir: t.TempDir(), runs: &runs}
+	newCommittingRig(t, rig, fixMarker)
+
+	head := func() string { return strings.TrimSpace(gitIn(t, rig.dir, "rev-parse", "HEAD")) }
+	rig.h.gate.via = zeroTestGate{head: head, tree: exampleTree, dir: t.TempDir(), runs: &runs}
 
 	_, err := runPipeline(rig.h.engine(t), file)
 
@@ -903,6 +917,8 @@ func TestExample_AGateWithAFailedStepAndAnUnknownStepIsRedAndStillGetsAFixRound(
 	steps := []GateStep{{Name: "command", Status: "fail"}, {Name: "tests", Status: "unknown"}}
 	rig.h.gate.results = []GateResult{{Passed: false, Head: rig.head, Tree: exampleTree, Report: "red", Steps: steps}}
 
+	newCommittingRig(t, rig, fixMarker)
+
 	client := rig.h.client(t, testVersion)
 	engine := rig.h.engine(t)
 	done := make(chan runOutcome, 1)
@@ -967,6 +983,8 @@ func TestExample_AFailedGateSkipsTheReviewAndSendsItsReportToTheFix(t *testing.T
 	rig, file := exampleRig(t, func(int) string { return "approve" })
 	rig.h.gate.results = []GateResult{{Passed: false, Head: rig.head, Report: "lint: unused variable x"}, {Passed: true, Head: rig.head, Tree: exampleTree}}
 
+	newCommittingRig(t, rig, fixMarker)
+
 	_, err := runPipeline(rig.h.engine(t), file)
 
 	require.NoError(t, err)
@@ -998,4 +1016,168 @@ func pipelineInBackground(engine *Engine, file string) <-chan runOutcome {
 	}()
 
 	return done
+}
+
+// smallExample is a run of examples/<name> whose first gate after the implement step is red and whose fix makes no commit.
+type smallExample struct {
+	*agentRig
+
+	file, before string
+}
+
+// smallExamples are the examples with their own loop, with the workflow of each before it asked about a fix with no commit.
+func smallExamples() map[string]string {
+	return map[string]string{"local": "local_before_unmoved.star", "opencode-local": "opencode_local_before_unmoved.star"}
+}
+
+func newSmallExample(t *testing.T, name string) smallExample {
+	t.Helper()
+
+	rig := newAgentRig(t)
+	folder := filepath.Join(t.TempDir(), name)
+	require.NoError(t, os.CopyFS(folder, os.DirFS(filepath.Join("..", "..", "examples", name))))
+
+	rig.h.facts = func(string) model.Project { return model.Project{Name: testProject, BaseBranch: "main"} }
+	rig.h.writer = newFakeWriter()
+
+	var calls atomic.Int32
+
+	rig.h.agents.result = func(request AgentRequest) agent.Result {
+		if path := verdictPath(request.Prompt); path != "" {
+			rig.put(path, `{"verdict":"approve"}`)
+		}
+
+		// The number tells the question about one fix from the question about the next one.
+		result := costing(1)
+		result.Text = fmt.Sprintf("done in call %d", calls.Add(1))
+
+		return result
+	}
+
+	passed := GateResult{Passed: true, Head: rig.head}
+	rig.h.gate.results = []GateResult{redLint(rig.head), passed}
+
+	// The local example gates the repository before the first agent too.
+	if name == "local" {
+		rig.h.gate.results = append([]GateResult{passed}, rig.h.gate.results...)
+	}
+
+	return smallExample{agentRig: rig, file: filepath.Join(folder, "workflow.star"), before: repositoryText(t, "testdata", smallExamples()[name])}
+}
+
+// fixPrompts are the prompts of the fix calls of a small example, in order.
+func (s smallExample) fixPrompts() []string {
+	prompts := []string{}
+
+	for _, request := range s.h.agents.seen() {
+		if strings.HasPrefix(request.Prompt, "Fix each problem") {
+			prompts = append(prompts, request.Prompt)
+		}
+	}
+
+	return prompts
+}
+
+func (s smallExample) start(engine *Engine) (ItemResult, error) {
+	return engine.RunFile(testItem, testProject, s.file, modeOff())
+}
+
+func TestUnmovedFix_ASmallExampleAsksBeforeItChecksTheSameCommitAgain(t *testing.T) {
+	t.Parallel()
+
+	for example := range smallExamples() {
+		for name, tc := range map[string]struct {
+			answers []string
+			refusal string
+			checks  int
+			fixes   int
+		}{
+			"stop":        {answers: []string{stopTheRun}, refusal: "the owner stopped the run", checks: 1, fixes: 1},
+			"check again": {answers: []string{checkAgain}, checks: 2, fixes: 1},
+			"three answers": {
+				answers: []string{tellAgent, "one", tellAgent, "two", tellAgent, "three", tellAgent, "four"},
+				refusal: "made no commit for item", checks: 1, fixes: 4,
+			},
+		} {
+			t.Run(example+" "+name, func(t *testing.T) {
+				t.Parallel()
+
+				s := newSmallExample(t, example)
+				engine := s.h.engine(t)
+
+				_, questions, err := answerInOrder(t, s.h, tc.answers, func() (ItemResult, error) { return s.start(engine) })
+
+				if tc.refusal == "" {
+					require.NoError(t, err)
+				} else {
+					require.ErrorContains(t, err, tc.refusal)
+				}
+
+				require.NotEmpty(t, questions)
+				assert.Contains(t, questions[0], "lint (exit code 2)")
+				assert.Len(t, namesWith(stepNamesOf(t, engine, testRun), "gate:check"), tc.checks)
+
+				prompts := s.fixPrompts()
+				require.Len(t, prompts, tc.fixes)
+				assert.Contains(t, prompts[len(prompts)-1], "THE-CAUSE", "each fix gets the lines of the failed step")
+			})
+		}
+	}
+}
+
+// No check follows the fix of the last pass, so an answer would change nothing.
+func TestUnmovedFix_TheLastPassOfASmallExampleAsksNothing(t *testing.T) {
+	t.Parallel()
+
+	for example := range smallExamples() {
+		t.Run(example, func(t *testing.T) {
+			t.Parallel()
+
+			s := newSmallExample(t, example)
+			last := len(s.h.gate.results) - 1
+			s.h.gate.results = slices.Insert(s.h.gate.results, last, redLint(s.head), redLint(s.head))
+			engine := s.h.engine(t)
+
+			_, questions, err := answerInOrder(t, s.h, []string{checkAgain, checkAgain, stopTheRun}, func() (ItemResult, error) { return s.start(engine) })
+			if err != nil {
+				// The local example refuses an item that used all of its passes, and the other one ends with no push.
+				require.ErrorContains(t, err, "after 3 passes")
+			}
+
+			assert.Len(t, questions, 2)
+			assert.Len(t, s.fixPrompts(), 3)
+			assert.Empty(t, namesWith(stepNamesOf(t, engine, testRun), "push:"))
+		})
+	}
+}
+
+func TestUnmovedFix_AnOpenRunOfAnOldSmallExampleGoesOnOnTheNewOne(t *testing.T) {
+	t.Parallel()
+
+	for example := range smallExamples() {
+		for name, tc := range map[string]struct {
+			hang    int
+			answers []string
+		}{
+			"past the check after the fix": {hang: 4},
+			"in the fix":                   {hang: 3, answers: []string{checkAgain}},
+		} {
+			t.Run(example+" "+name, func(t *testing.T) {
+				t.Parallel()
+
+				s := newSmallExample(t, example)
+				resume := openThenAdopt(t, s.h, s.file, s.before, repositoryText(t, "..", "..", "examples", example, "workflow.star"), tc.hang,
+					func(engine *Engine) { _, _ = s.start(engine) }) //nolint:errcheck // the stop of the engine ends the run, and the test reads the store
+
+				_, questions, err := answerInOrder(t, s.h, tc.answers, resume)
+
+				require.NoError(t, err)
+				assert.Len(t, questions, len(tc.answers))
+
+				names, err := s.h.client(t, testVersion).stepNames(testRun)
+				require.NoError(t, err)
+				assert.Len(t, namesWith(names, "gate:check"), 2, "%v", names)
+			})
+		}
+	}
 }

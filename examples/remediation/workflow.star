@@ -56,12 +56,21 @@ DOMAIN_OPTIONS = ["Build it so that it serves any domain", "Build it for this do
 # The outputs of a lane that hold the title and the text of the draft pull request.
 DRAFT_OUTPUTS = ["pr_title", "pr_text"]
 
+# The output that holds the question of a lane for the owner. A lane that asks stops there, so it may leave out every other output.
+HOLD_OUTPUT = "hold"
+
 # What a public text says about a draft whose last edit failed. It holds no words of the cause.
 DRAFT_EDIT_FAILED = "The last edit of the title and the text of the pull request failed, so they can be words that no lane of this run wrote."
 
 # The question about an item that changed after its answer quotes at most this many removed and this many added lines, each cut at this many characters.
 CHANGED_LINES = 6
 CHANGED_LINE_LIMIT = 160
+
+# The most characters of the comments of the owner that the data file of a lane step holds.
+COMMENT_LIMIT = 20000
+
+# The characters that can stand before the words of a title: the marks of a heading, a list, a quote, a table, code and bold text, and the number of a section.
+TITLE_MARKS = " #*_>|-+=`~[]().:0123456789"
 
 # The five headings of the follow-up issue of a pull request that merged under an open review. Each finding of the review has the field `class`, the text of one heading after "## ". The body of the issue holds the count under each heading.
 FOLLOWUP_HEADINGS = ["## fix not proven", "## claimed clause not pinned", "## dead code", "## wrong output", "## unpinned sibling"]
@@ -95,6 +104,9 @@ MUTATION_END = "mutation-pr: end "
 MUTATION_LIVED = "mutation-pr: lived "
 MUTATION_COUNTS = "mutation-pr: applied="
 MUTATION_RESULTS = ["mutation-pr: not applicable", "mutation-pr: no candidate"]
+
+# The result line of a run that ended before it judged the change, such as a run that passed its time limit. The text after it says why.
+MUTATION_NO_VERDICT = "mutation-pr: no verdict: "
 
 # A number in a result line is made of the ten ASCII digits and is at most this long. The limit keeps every number inside the range of a 32-bit count.
 MUTATION_DIGITS = "0123456789"
@@ -137,9 +149,9 @@ ROUND_KEYS = {
     "requeue_minutes": ("int", "the minutes after which the round reads the queue again while children run, 1 to 1440, or 0 to read it only when a child ends. Each timer pass runs the queue audit agent and the trunk sync"),
     "steps": ("dict", "a dict from a step name to {\"model\": text, \"runner\": text, \"family\": text}, for example {\"review\": {\"model\": \"your-model\", \"family\": \"your-family\"}}"),
     "design_after": ("int", "the fixes on one mechanism before the design step, 1 to 100"),
-    "void_reruns": ("int", "the reruns of a void gate before the loop asks the owner, 0 to 100"),
-    "void_asks": ("int", "the questions to the owner about a void gate, 0 to 100"),
-    "escalate_after": ("int", "the last fix round that resumes the implementer, 0 to 100"),
+    "void_reruns": ("int", "the reruns of a void gate, or of a mutation run with no verdict, before the loop asks the owner, 0 to 100"),
+    "void_asks": ("int", "the questions to the owner about a void gate, or about a mutation run with no verdict, 0 to 100"),
+    "escalate_after": ("int", "the last fix round that goes on in the session of the last lane, 0 to 100"),
     "handoff_percent": ("int", "the share of the context window, in percent, at which the implement, sweep and fix steps hand the item to a fresh agent, 1 to 85. The window is the setting agents.context_window_tokens"),
     "review_family_waiver": ("string", "the reason that the review step may run on the model family of the implement, fix or fix_late step, or an empty text for no waiver"),
     "agent_idle_minutes": ("int", "the minutes with no output after which an agent step ends and its item stops, 1 to 1440"),
@@ -832,7 +844,46 @@ def mutation_lived(lines):
 
     return "The mutation command reported a lived mutant and exited with code 0. A lived mutant must give an exit code other than 0, so the log is not trusted. Read the lived mutants in the log, then add tests that kill them. If the command hides the exit code of the tool, fix the command."
 
-def check_mutation(words, base, head):
+def mutation_no_verdict(run):
+    """Returns why the mutation run reached no verdict, or an empty text when it reached one. A run has no verdict when it exits with another code than 0, prints no finding, and its last line that starts with
+    "mutation-pr: " is "mutation-pr: no verdict: <reason>". A finding wins: a mutant that lived is a fact about the change, also when the time ended before the other mutants ran."""
+    lines = [line.strip() for line in run.stdout.split("\n")]
+    marks = [line for line in lines if line.startswith(MUTATION_PREFIX)]
+    if run.rc == 0 or marks == [] or not marks[-1].startswith(MUTATION_NO_VERDICT) or [line for line in lines if line.startswith(FINDING_PREFIX)] != []:
+        return ""
+
+    return marks[-1][len(MUTATION_NO_VERDICT):]
+
+def run_mutation(words, base, head, again):
+    """Runs the mutation command and returns its first run that has a verdict. A run with no verdict says nothing about the change, so no fix agent reads it.
+    The command runs again again.reruns times at once. Then a person gets up to again.asks questions, and each answer runs the command again. Then the item stops.
+    Each run is a new step, so a replay never reads an old run as the answer. An open run that recorded a fix after a run with no verdict keeps that path: again.seen counts such runs, so each has its own patch name."""
+    command_line = words + ["origin/" + base]
+    run = command(name = "mutation", run = command_line, host = "build", at = head, slots = "mutation")
+    reason = mutation_no_verdict(run)
+    if reason == "":
+        return run
+
+    again.seen["count"] += 1
+    if not patched("mutation-no-verdict-%d" % again.seen["count"]):
+        return run
+
+    for attempt in range(1, again.reruns + again.asks + 1):
+        if attempt > again.reruns:
+            wait(
+                "The mutation run reached no verdict for %s at %s in %d runs. The last run says: %s. Fix the cause, then answer to run it again." % (again.item, head, attempt, reason),
+                name = "mutation-no-verdict-%d" % attempt,
+                **asked_people(again.people, again.item)
+            )
+
+        run = command(name = "mutation-again-%d" % attempt, run = command_line, host = "build", at = head, slots = "mutation")
+        reason = mutation_no_verdict(run)
+        if reason == "":
+            return run
+
+    fail("REFUSE: the mutation run reached no verdict for %s at %s after %d reruns and %d questions. The last run says: %s" % (again.item, head, again.reruns, again.asks, reason))
+
+def check_mutation(words, base, head, again):
     """Runs the mutation command of the project on the build host, in the slot class mutation, and returns the findings as text. An empty text means the head is clean.
     `base` is vars.round.base: the last word of the command is origin/<base>. `head` is the commit that the gate tested, and the command runs in a checkout or a clone at that commit.
     The command prints one finding per line, such as finding: path/file.go:12: a mutant lived: ARITHMETIC_BASE, and exits with a code other than 0 when the run fails.
@@ -840,8 +891,9 @@ def check_mutation(words, base, head):
     Exit code 0 with a text on stderr means that the log of the host job could not be read: the finding says so and does not blame the command.
     Exit code 0 is a pass only when the log is whole (see mutation_cut) and reports no lived mutant (see mutation_lived). A cut log, or a log with no result line, gives one finding that names the missing end marker. A whole log with a lived mutant gives one finding that names the contract. A run that exits with another code than 0 is refused whether its log is whole or cut: its lines are the findings.
     The output of a failed host job is the end of its log, so it holds the noise of the tool too. A failed run gives each line that starts with "finding: " as one finding, without the prefix.
-    A failed run with no such line gives each non-blank line, the last 20 at most, as one finding. A failed run that printed no line gives one finding with its exit code."""
-    run = command(name = "mutation", run = words + ["origin/" + base], host = "build", at = head, slots = "mutation")
+    A failed run with no such line gives one finding with its exit code and the end of its log, the last 20 non-blank lines at most. A failed run that printed no line gives one finding with its exit code.
+    A run with no verdict gives no finding: run_mutation runs it again or asks a person, within the limits of `again`."""
+    run = run_mutation(words, base, head, again)
     lines = [line.strip() for line in run.stdout.split("\n") if line.strip() != ""]
     if run.rc == 0 and run.stderr.strip() != "":
         return "The mutation run failed. Each line is one finding:\n- The log of the mutation job could not be read, so its result is not known: " + run.stderr.strip() + ". The command may be correct. Run it again. If the log stays unreadable, check the build host."
@@ -858,11 +910,14 @@ def check_mutation(words, base, head):
         return "The mutation run failed. Each line is one finding:\n- The log of the mutation command is cut, so its result is not trusted: " + cut + ". The log must end with the end marker \"mutation-pr: end count=N printed=P\" after a result line. Fix the command so that it prints the result lines of its target, then run it again."
 
     found = [line[len(FINDING_PREFIX):] for line in lines if line.startswith(FINDING_PREFIX)]
-    lines = found if len(found) > 0 else lines[-20:]
-    if len(lines) == 0:
-        return "The mutation command exited with code %d and printed no finding. A run that fails is a finding. Read its log, then fix the cause." % run.rc
+    if found != []:
+        return "The mutation run failed. Each line is one finding:\n" + "\n".join(["- " + line for line in found])
 
-    return "The mutation run failed. Each line is one finding:\n" + "\n".join(["- " + line for line in lines])
+    cause = "The mutation command exited with code %d and printed no finding. A run that fails is a finding. Read its log, then fix the cause." % run.rc
+    if lines == []:
+        return cause
+
+    return "The mutation run failed. This is one finding:\n- " + cause + " The end of the log:\n" + "\n".join(["  " + line for line in lines[-20:]])
 
 def ci_failed(got):
     """Returns the finding for a read of the CI whose state is failure: one line for each failing check that is not a status of the engine, with its conclusion and link. A check fails when its bucket is not pass, pending or skipping, the same rule as the tally of the engine, so a bucket that the forge adds later is listed too."""
@@ -1911,6 +1966,63 @@ def claim_audit(item, round_settings, comments):
         data = {"comments": numbered},
     ).hold
 
+def comment_data(comments):
+    """The comments of the item as keys of the data of the plan, the implementer, each fix and each review. `comments` are the rows of item_read.
+    A comment of the owner is a part of the item. The text of any other account never goes into the data, also when the run may hold it: `comments_withheld` counts those comments.
+    A comment that the engine wrote is left out, because it can hold the words of an agent. An answer to the domain question is left out, because it has its own key.
+    The text is at most COMMENT_LIMIT characters, and the newest comments stay. `comments_cut` holds the numbers of the comments that are not whole.
+    A row with no `engine` comes from a read of an older build. Nobody can tell who wrote its words, so the data gets no key and the run goes on as it began."""
+    if len([c for c in comments if "engine" not in c]) > 0:
+        return {}
+
+    given, cut, room = [], [], COMMENT_LIMIT
+    for number, comment in reversed(list(enumerate(comments, 1))):
+        text = comment["text"].strip()
+        if comment["foreign"] or comment["engine"] or text in DOMAIN_OPTIONS:
+            continue
+
+        letters = list(text.codepoints())
+        if len(letters) > room:
+            cut.append(number)
+            text = "".join(letters[:room]) if len(given) == 0 else ""
+        room = max(room - len(letters), 0)
+        if text != "":
+            given.append({"number": number, "text": text})
+
+    return {"comments": list(reversed(given)), "comments_withheld": len([c for c in comments if c["foreign"]]), "comments_cut": list(reversed(cut))}
+
+def comments_read(data):
+    """The sentences of the approval comment that say which comments the change answers. They hold numbers and no text of a comment. The text is empty when the data has no comments."""
+    if "comments" not in data:
+        return ""
+
+    cut = data["comments_cut"]
+    whole = len([c for c in data["comments"] if c["number"] not in cut])
+    text = "The run read the comments of the item once, before the change: %d of the owner in full, %d of other accounts left out." % (whole, data["comments_withheld"])
+    if len(cut) > 0:
+        text += " These comments of the owner did not fit in full: %s." % ", ".join([str(number) for number in cut])
+
+    return text + " A later comment is not part of this change, unless it answers a question of the run.\n\n"
+
+def public_plan(data, text):
+    """The plan as the approval comment shows it: only the text above its section Points, which is the last one, because that section can hold the words of a comment.
+    The plan is not shown when nobody can tell that the text above holds no point: the first line that starts with the word points is no heading or stands in a code block, no text stands above it, or that text names a comment by its number, as a point does.
+    A run whose data has no comments shows the plan as it is."""
+    if "comments" not in data:
+        return "The plan:\n\n" + text
+
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    found = [i for i, line in enumerate(lines) if " ".join(line.split()).lstrip(TITLE_MARKS).lower().startswith("points")]
+    end = found[0] if found else 0
+    above = "\n".join(lines[:end]).strip()
+    fences = [line for line in lines[:end] if line.strip().startswith("```") or line.strip().startswith("~~~")]
+    numbers = [c["number"] for c in data["comments"]] + data["comments_cut"]
+    named = [number for number in numbers if "comment %d" % number in " ".join(above.lower().split())]
+    if above == "" or not lines[end].startswith("#") or len(fences) % 2 == 1 or named:
+        return "The plan is not shown here, because the run cannot tell which part of it holds no point of a comment."
+
+    return "The plan above its section `## Points`:\n\n" + above
+
 def domain_audit(item, round_settings):
     """Returns the one domain that the item asks a feature for, in the words of the agent, or an empty text. The agent reads the title and the body and holds no forge tool."""
     # Every item gets this step, so a project that names a runner for its lane steps must not need one more setting: with no runner of queue_audit, the step runs as the plan step does.
@@ -2021,6 +2133,19 @@ def draft_words(project, base, item, implement, line):
     said = draft_said(implement, neutral)
     written = neutral if draft_problem(project, base, said) != "" else said
     return {"said": said, "written": written, "shown": written, "failed": False, "line": line, "edits": 0}
+
+def draft_failed_text(review, forbid_text):
+    """What the approval comment says about a draft whose last edit failed: that it failed, and the reply of the last review. The review prompt puts each wrong sentence of the text that stands there into that reply.
+    `forbid_text` is the list of the step that posts the text. A reply that matches one of its patterns stays in the run record, so the words of an agent do not end the run at the comment."""
+    reply = review.text.strip()
+    if reply == "":
+        return DRAFT_EDIT_FAILED
+
+    hits = forbidden_patterns(text = reply, forbid_text = forbid_text)
+    if hits:
+        return DRAFT_EDIT_FAILED + " The reply of the last review is only in the run record, because it matches the forbidden pattern %d of the list." % hits[0]
+
+    return DRAFT_EDIT_FAILED + " The reply of the last review:\n\n" + reply
 
 def text_above(body, line):
     """The body of a pull request without the closing line at its end."""
@@ -2599,7 +2724,7 @@ def handed_route(item, project, round_settings, handed):
 
     people = hold_people(item, round_settings)
     share = round_settings["handoff_percent"]
-    lane_data = {"handoff_percent": share, "base_reds": round_settings["base_reds"], "base": base}
+    lane_data = dict(comment_data(origin.comments), handoff_percent = share, base_reds = round_settings["base_reds"], base = base)
 
     # The owner answered the question of the domain audit in a run of the other stream. The reviews and the fixes read the answer, as they do there. This route asks nothing, so an answer that does not stand reaches no agent.
     ruling = earlier_ruling(item)
@@ -2620,7 +2745,7 @@ def handed_route(item, project, round_settings, handed):
         words = None,
         closes = handed["closes"],
         regressions = handed["regressions"],
-        basis = "The stream %s built the change." % handed["stream"],
+        basis = comments_read(lane_data) + "The stream %s built the change." % handed["stream"],
         implement = struct(uncaused = "[]"),
         starting = struct(session = "", head_sha = handed["head"], report = "", rewrote = False, violations = "", handed = True),
     ))
@@ -2647,6 +2772,7 @@ def answered_implement(round_settings, lane_box, scope, implement, held, number,
         resume = implement.session,
         label = "implement",
         outputs = outputs,
+        sole_output = HOLD_OUTPUT,
         idle_timeout = _idle(round_settings),
         sandbox = lane_box,
         inputs = {"note": held.note, "answer": held.answer, "by": held.by, "draft_text": draft_text},
@@ -2728,6 +2854,10 @@ def _lane(item, project, round_settings):
     share = round_settings["handoff_percent"]
     ruled["handoff_percent"] = share
 
+    # The comments of the owner are a part of the item, so the same steps read them there. A run that has no read of the origin has no comments.
+    if origin != None:
+        ruled.update(comment_data(origin.comments))
+
     plan = agent(
         name = "plan",
         # The list shows the label of the last step that set one, so the plan names itself after the domain audit.
@@ -2775,6 +2905,7 @@ def _lane(item, project, round_settings):
         runner = _runner(round_settings, "implement"),
         label = "implement",
         outputs = outputs,
+        sole_output = HOLD_OUTPUT,
         idle_timeout = _idle(round_settings),
         sandbox = lane_box,
         inputs = {"item": item, "plan": plan.text, "facts": project, "base": base, "acceptance": round_settings["acceptance"], "base_result": round_settings["base_result"], "draft_text": draft_text},
@@ -2872,7 +3003,7 @@ def _lane(item, project, round_settings):
         words = words,
         closes = closes_of(project, base, item.id, stacked),
         regressions = plan.regressions,
-        basis = "The plan:\n\n" + plan.text,
+        basis = comments_read(ruled) + public_plan(ruled, plan.text),
         implement = implement,
         starting = struct(session = sweep_step.session, head_sha = sweep_step.head_sha, report = sweep_step.report, rewrote = sweep_step.rewrote, uncommitted = sweep_step.uncommitted, violations = "\n".join([text for text in held_violations + [implement.violations, sweep_step.violations] if text])),
     ))
@@ -2906,7 +3037,7 @@ def _reviewed(item, project, round_settings, work):
 
     # Five fix rounds need six candidates: the sixth checks the fifth fix. A candidate gets the gate on the base, the checks before review, the mutation run and a full review once.
     # Between candidates, scoped fixes and scoped reviews run with no gate. Each reviewer starts fresh and judges the commit it is pinned to.
-    # The fixes after candidate k are fix round k. The rounds up to vars.round.escalate_after run on the step fix and resume the implementer when both steps use the same runner; later rounds start fresh on the step fix_late.
+    # The fixes after candidate k are fix round k. The rounds up to vars.round.escalate_after run on the step fix and go on in the session of the last lane when both steps use the same runner; later rounds start fresh on the step fix_late.
     # This method has no follow-ups: a review that leaves any finding open gets the verdict "changes", and the loop runs a fix.
     # Before each review, design and fix agent, the loop reads the pull request again, with the head of the worktree, the base, the hold label and the own logins.
     # A stop in the loop ends the run as the stop at the intake does: no more agents start, and the result holds the step, the exit code and the reason.
@@ -2918,8 +3049,11 @@ def _reviewed(item, project, round_settings, work):
         return regression_rise(work.regressions, review.regressions)
 
     # The mutation run follows the checks before review of each candidate and comes before the full review: a lived mutant is a finding for the fix lane, and the review never judges a head that has one.
+    # A run with no verdict is void, as a gate with no result is, so it takes the limits of the void gate.
+    again = struct(item = item.id, people = work.people, reruns = round_settings["void_reruns"], asks = round_settings["void_asks"], seen = {"count": 0})
+
     def mutants(gate):
-        return check_mutation(mutation, base, gate.head)
+        return check_mutation(mutation, base, gate.head, again)
 
     # With vars.ci_wait set, the CI of the pull request is read after the gate and before the mutation run: a head with a red CI needs no mutation run. A project with no CI leaves the key out.
     def ci(gate):
@@ -2967,11 +3101,11 @@ def _reviewed(item, project, round_settings, work):
         held = hold_item(name = "hold-fix-%d" % number, id = item.id, raw = note, forbid_text = public_rules(project), shown = for_owner(foreign, "", foreign_notes(item, project, draft.number).hold), people = work.people)
         answered(lane_data, held)
         name = "fix-answer-%d" % number
-        return read_messages(agent(name = name, prompt = "prompts/answer.md", resume = fix.session, inputs = {"note": held.note, "answer": held.answer, "by": held.by, "draft_text": words != None}, **resume), name)
+        return read_messages(agent(name = name, prompt = "prompts/answer.md", resume = fix.session, sole_output = HOLD_OUTPUT, inputs = {"note": held.note, "answer": held.answer, "by": held.by, "draft_text": words != None}, **resume), name)
 
     # Each fix hands off through the same `left` as the implement step.
     def fix_handed_off(**call):
-        return read_messages(handoff_agent(item = item, left = left, limit = HANDOFF_STEP_LIMIT, max_context_percent = share, **call), call["name"])
+        return read_messages(handoff_agent(item = item, left = left, limit = HANDOFF_STEP_LIMIT, max_context_percent = share, sole_output = HOLD_OUTPUT, **call), call["name"])
 
     loop = review_fix(item, starting, "prompts/review.md", "prompts/fix.md", base = base, follow_ups = "forbid", design_prompt = "prompts/design.md", guard = guard, allow = scope.get("allow_paths"), rounds = rounds, review_outputs = ["regressions"], fix_outputs = ["report", "uncaused", "hold"] + (DRAFT_OUTPUTS if words != None else []), lane_check = report_of, lane_check_first = patched("report-before-gate"), gate_when_ready = patched("gate-when-ready"), lane_asks = lane_hold, lane_answers = lane_answered, fix_agent = fix_handed_off, facts = project, data = lane_data, review_check = rise_after_review, checks = checks, steps = {name: round_settings["steps"][name] for name in LOOP_STEPS}, design_after = round_settings["design_after"], void_reruns = round_settings["void_reruns"], void_asks = round_settings["void_asks"], escalate_after = round_settings["escalate_after"], idle_timeout = _idle(round_settings), push_branch = item.id)
 
@@ -3097,7 +3231,7 @@ def _reviewed(item, project, round_settings, work):
             key = "approved",
             text = for_owner(
                 foreign,
-                "The review approved the head %s.%s\n\n%s%s" % (loop.gate.head, "\n\n" + DRAFT_EDIT_FAILED if words != None and words["failed"] else "", work.basis, wontfix_text(loop.ledger, "\n\nThe review accepted these findings as wontfix:\n", forbid_text = public_rules(project, base))),
+                "The review approved the head %s.%s\n\n%s%s" % (loop.gate.head, "\n\n" + draft_failed_text(loop.review, public_rules(project, base)) if words != None and words["failed"] else "", work.basis, wontfix_text(loop.ledger, "\n\nThe review accepted these findings as wontfix:\n", forbid_text = public_rules(project, base))),
                 foreign_notes(item, project, draft.number, head = loop.gate.head, count = wontfix_count(loop.ledger)).approved,
             ),
             forbid_text = public_rules(project, base),

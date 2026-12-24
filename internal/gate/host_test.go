@@ -27,8 +27,9 @@ const (
 		` && exec 8<` + clone + ` && flock -n 8 && : > ` + clone + `/.beehest-job && cd ` + clone +
 		` && git clone -- https://github.com/owner/name.git tree && cd tree && ` +
 		`git checkout --detach a1b2c3 && [ "$(git rev-parse HEAD)" = a1b2c3 ] && ` +
-		`{ { sh -c 'make check'; } > ../step.1.out 2>&1; bhrc1=$?; cat ../step.1.out; bhout1=$(tail -c 16036 ../step.1.out); [ "$bhrc1" = 0 ] || stepfail=1; } && ` +
-		`{ chk=0; echo; echo beehest-gate-outputs; echo; printf '%s\n' "$bhout1"; echo "beehest-gate-step command rc=$bhrc1"; [ -z "$stepfail" ] && [ "$chk" -eq 0 ]; }`
+		`{ { sh -c 'make check'; } > ../step.1.out 2>&1; bhrc1=$?; cat ../step.1.out; bhout1=$(tail -c 16032 ../step.1.out); ` +
+		`bhcut1=; [ "$(tail -c +16033 ../step.1.out | tail -c 1; echo .)" = . ] || bhcut1=" cut"; [ "$bhrc1" = 0 ] || stepfail=1; } && ` +
+		`{ chk=0; echo; echo beehest-gate-outputs; echo; printf '%s\n' "$bhout1"; echo "beehest-gate-step command rc=$bhrc1$bhcut1"; [ -z "$stepfail" ] && [ "$chk" -eq 0 ]; }`
 )
 
 func hostProject() model.Project {
@@ -43,7 +44,11 @@ func TestRun_ThePathToAHostGateChecksOutTheSentCommitInAFreshFolderBeforeTheGate
 
 	_, err := g.Run(context.Background(), hostRequest(hostProject()))
 	require.NoError(t, err)
-	assert.Equal(t, []model.JobSpec{{Name: "gate-demo", Command: hostCommand, Folder: clone}}, remote.submitted)
+	require.Len(t, remote.submitted, 1)
+
+	folder := remote.submitted[0].Folder
+	assert.Regexp(t, "^"+clone+"-[0-9a-f]{12}$", folder)
+	assert.Equal(t, model.JobSpec{Name: "gate-demo", Command: strings.ReplaceAll(hostCommand, clone, folder), Folder: folder}, remote.submitted[0])
 }
 
 func TestRun_EveryWordOfTheHostCommandIsQuoted(t *testing.T) {
@@ -110,8 +115,11 @@ func TestRun_AWorkRootWithASpaceAndADollarIsQuotedEverywhereThePathIsUsed(t *tes
 	require.NoError(t, err)
 	require.Len(t, remote.submitted, 1)
 
-	path := `'/home/o b$x/beehest-gate-demo-a1b2c3'`
-	assert.Contains(t, remote.submitted[0].Command, `trap 'echo beehest-gate-done; rm -rf '\''/home/o b$x/beehest-gate-demo-a1b2c3'\''' EXIT`)
+	folder := remote.submitted[0].Folder
+	require.True(t, strings.HasPrefix(folder, "/home/o b$x/beehest-gate-demo-a1b2c3-"), folder)
+
+	path := "'" + folder + "'"
+	assert.Contains(t, remote.submitted[0].Command, `trap 'echo beehest-gate-done; rm -rf '\''`+folder+`'\''' EXIT`)
 	assert.Contains(t, remote.submitted[0].Command, ` && rm -rf `+path+` && mkdir `+path+` && exec 8<`+path+` && flock -n 8 && : > `+path+`/.beehest-job && cd `+path+` && git clone`)
 	assert.Contains(t, remote.submitted[0].Command, `for bh_d in '/home/o b$x'/beehest-gate-*/; do`)
 }

@@ -136,7 +136,70 @@ func runSpendSince_ACallOfAnEarlierProcessWithNoCostIsUnknownAndACallThatRunsAdd
 
 	got, err := held.SpendSince(t.Context(), epoch)
 	require.NoError(t, err)
-	assert.Equal(t, Sum{Unpriced: []Unpriced{{Run: "t", Name: "agent:fix#1", At: epoch}}}, got, "the call that this process runs adds 0, and the one that no process runs is unknown")
+	assert.Equal(t, Sum{Unpriced: []Unpriced{{Run: "t", Name: "agent:fix#1", At: epoch, Lost: true}}}, got, "the call that this process runs adds 0, and the one that no process runs is unknown")
+}
+
+func TestSpendSince_ACallOfAnEarlierProcessCountsAtItsBoundAndACallThatRunsAddsZero(t *testing.T) {
+	t.Parallel()
+
+	storetest.OnEachBackend(t, runSpendSince_ACallOfAnEarlierProcessCountsAtItsBoundAndACallThatRunsAddsZero)
+}
+
+func runSpendSince_ACallOfAnEarlierProcessCountsAtItsBoundAndACallThatRunsAddsZero(t *testing.T, database config.Database) {
+	t.Helper()
+
+	dir := t.TempDir()
+	call := aCall("crashed", "t", "12", "agent:fix#1", epoch)
+	call.Bound = sql.NullFloat64{Float64: 5, Valid: true}
+
+	require.NoError(t, openLedgerOn(t, database, dir).StartCall(t.Context(), call))
+
+	held := openLedgerOn(t, database, dir)
+	call.ID = "running"
+	require.NoError(t, held.StartCall(t.Context(), call))
+
+	got, err := held.SpendSince(t.Context(), epoch)
+	require.NoError(t, err)
+	assert.Equal(t, Sum{Dollars: 5, Estimated: true}, got)
+
+	require.NoError(t, held.EndCall(t.Context(), "running", "s", sql.NullFloat64{Float64: 2, Valid: true}))
+
+	got, err = held.SpendSince(t.Context(), epoch)
+	require.NoError(t, err)
+	assert.Equal(t, Sum{Dollars: 7, Estimated: true}, got, "the reported cost takes the place of the bound")
+}
+
+func TestRunExecutions_ListsTheEndedExecutionsOfOneRunInTheOrderOfTheirStarts(t *testing.T) {
+	t.Parallel()
+
+	storetest.OnEachBackend(t, runRunExecutions_ListsTheEndedExecutionsOfOneRunInTheOrderOfTheirStarts)
+}
+
+func runRunExecutions_ListsTheEndedExecutionsOfOneRunInTheOrderOfTheirStarts(t *testing.T, database config.Database) {
+	t.Helper()
+
+	held := openLedgerOn(t, database, t.TempDir())
+	ctx := t.Context()
+
+	for _, call := range []Call{
+		aCall("second", "r", "12", "agent:fix#2", epoch.Add(time.Second)),
+		aCall("first", "r", "12", "agent:fix#1", epoch),
+		aCall("other-run", "q", "13", "agent:fix#1", epoch),
+	} {
+		require.NoError(t, held.StartCall(ctx, call))
+		require.NoError(t, held.EndCall(ctx, call.ID, "s", sql.NullFloat64{Float64: 2, Valid: true}))
+	}
+
+	require.NoError(t, held.StartCall(ctx, aCall("running", "r", "12", "agent:fix#3", epoch)))
+
+	got, err := held.RunExecutions(ctx, "r")
+
+	require.NoError(t, err)
+	assert.Equal(t, []Execution{
+		{ID: "first", Run: "r", Name: "agent:fix#1", At: epoch, Session: "s", Cost: sql.NullFloat64{Float64: 2, Valid: true}},
+		{ID: "second", Run: "r", Name: "agent:fix#2", At: epoch.Add(time.Second), Session: "s", Cost: sql.NullFloat64{Float64: 2, Valid: true}},
+	}, got)
+	assert.Equal(t, Sum{Dollars: 4}, SumOf(got))
 }
 
 func TestSpendSince_EveryCallThatThisProcessRunsIsKnown(t *testing.T) {

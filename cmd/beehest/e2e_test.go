@@ -27,6 +27,7 @@ import (
 	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/forge"
+	forgegithub "github.com/tobocop2/beehest/internal/forge/github"
 	"github.com/tobocop2/beehest/internal/gate"
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/host/program"
@@ -170,9 +171,20 @@ func (e2eFiles) SameItem(_, a, b string) (bool, error) { return a == b, nil }
 // CheckCredentials refuses every project: the project of the scripts has no build host.
 func (e2eFiles) CheckCredentials(context.Context, string) error { return program.ErrNoNoneHost }
 
-// Comments gives an item no comments: the pipeline of the example reads the parent of its item.
-func (e2eFiles) Comments(context.Context, string, string) ([]model.ItemComment, error) {
-	return nil, nil
+// Comments gives the list in item-comments.json, with the field names of model.ItemComment, or none while the file is not there.
+func (f e2eFiles) Comments(context.Context, string, string) ([]model.ItemComment, error) {
+	text, err := os.ReadFile(filepath.Join(f.dir, "item-comments.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	var rows []model.ItemComment
+
+	return rows, json.Unmarshal(text, &rows)
 }
 
 // Parent gives an item no parent.
@@ -279,7 +291,31 @@ func (e2eFiles) Review(context.Context, string, string, int, flow.ReviewRequest)
 	return 0, nil
 }
 
-func (e2eFiles) Open(context.Context, string, string, flow.OpenRequest) (flow.OpenResult, error) {
+// e2eGH is the fake gh of a script that keeps its draft on GitHub: Open and Edit then go through the GitHub adapter and the edit of beehest.
+const e2eGH = "fake/gh"
+
+// onGitHub returns the pull requests of the fake gh of the script, and false when the script has none.
+func (f e2eFiles) onGitHub(project string) (pulls, bool) {
+	gh := filepath.Join(f.dir, e2eGH)
+	if _, err := os.Stat(gh); err != nil {
+		return pulls{}, false
+	}
+
+	return pulls{projects: map[string]config.Project{project: {}}, forge: func(model.Project) (forge.Forge, error) {
+		return forgegithub.New("example/shop", proc.NewExecRunner(gh, f.dir))
+	}}, true
+}
+
+// Open writes the title and the text of the draft to opened.log.
+func (f e2eFiles) Open(ctx context.Context, project, item string, request flow.OpenRequest) (flow.OpenResult, error) {
+	if on, ok := f.onGitHub(project); ok {
+		return on.Open(ctx, project, item, request)
+	}
+
+	if err := os.WriteFile(filepath.Join(f.dir, "opened.log"), []byte(request.Title+"\n"+request.Body+"\n"), e2eFileMode); err != nil {
+		return flow.OpenResult{}, err
+	}
+
 	// The real forge opens a pull request with a number of 1 or more, and the workflow passes it as own_draft. Standing reads the same pull request.
 	return flow.OpenResult{Number: 1, Created: true}, nil
 }
@@ -355,7 +391,8 @@ func e2eRevParse(ctx context.Context, dir, revision string) (string, error) {
 	return strings.TrimSpace(result.Stdout), nil
 }
 
-// e2eGate passes every item.
+// e2eGate passes every item, but for the runs that the file red-gates counts: the first gates of the script fail their step lint, one for each line of the file.
+// Each run of the gate adds a line to gates.log.
 type e2eGate struct{ dir string }
 
 // e2eGated reads the commit and the tree of the git folder that e2eSetup makes: the code that the gate ran on.
@@ -383,7 +420,36 @@ func (e2eGate) Submit(_ context.Context, _, _, _, base, _, _ string, _ model.Slo
 
 func (g e2eGate) Run(ctx context.Context, _, _, _ string, _ flow.GateJob) (flow.GateResult, error) {
 	head, tree, err := e2eGated(ctx, g.dir)
-	return flow.GateResult{Passed: true, Head: head, Tree: tree}, err
+	if err != nil {
+		return flow.GateResult{}, err
+	}
+
+	runs, err := e2eAppend(filepath.Join(g.dir, "gates.log"), head)
+	if err != nil {
+		return flow.GateResult{}, err
+	}
+
+	reds, err := os.ReadFile(filepath.Join(g.dir, "red-gates"))
+	if errors.Is(err, os.ErrNotExist) || err == nil && runs > strings.Count(string(reds), "\n") {
+		return flow.GateResult{Passed: true, Head: head, Tree: tree}, nil
+	}
+
+	return flow.GateResult{
+		Head: head, Tree: tree, Report: "== lint (exit code 2) ==\nTHE-CAUSE\n",
+		Steps: []flow.GateStep{{Name: "lint", Status: string(gate.StatusFail), RC: 2, Output: "THE-CAUSE"}},
+	}, err
+}
+
+// e2eAppend adds a line to the file and returns the count of its lines.
+func e2eAppend(file, line string) (int, error) {
+	before, err := os.ReadFile(file) //nolint:gosec // a file of the script
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return 0, err
+	}
+
+	text := string(before) + line + "\n"
+
+	return strings.Count(text, "\n"), os.WriteFile(file, []byte(text), e2eFileMode) //nolint:gosec // a file of the script
 }
 
 func (g e2eGate) Key(context.Context, string, string, string, string, string) (flow.GateKey, error) {
@@ -392,7 +458,7 @@ func (g e2eGate) Key(context.Context, string, string, string, string, string) (f
 
 // e2eCommands answers the command calls of the example: the git steps of the checks before review and the mutation job on the host of the project.
 // Each call adds its command line to mutation.log. A line of the file mutations is "<command> => <answer>", where the command is the words of the step.
-// The Nth call of a command, on any host and slot class, takes the Nth line that names it: "lived" is a failed job that printed one finding, "silent" is a failed job that printed nothing, "clean" is a clean run.
+// The Nth call of a command, on any host and slot class, takes the Nth line that names it: "lived" is a failed job that printed one finding, "silent" is a failed job that printed nothing, "no-verdict" is a job that passed its time limit, "crash" is a failed job that printed no finding, "clean" is a clean run.
 // A call with no line for its command is a clean run, so a new step in the workflow moves no answer. A line with no " => " or an unknown answer fails the call.
 type e2eCommands struct{ dir string }
 
@@ -445,8 +511,10 @@ func (c e2eCommands) Run(ctx context.Context, request flow.CommandRequest) (flow
 // so the log of a job that succeeded reaches the step as the wrapper gives it. A command with no host gets the output that the job would print.
 func (c e2eCommands) answered(ctx context.Context, request flow.CommandRequest, answer string) (flow.CommandOutput, error) {
 	const (
-		clean = "mutation-pr: applied=1 killed=1 lived=0 timed_out=0\nmutation-pr: end count=0 printed=0\n"
-		lived = "      KILLED CONDITIONALS_NEGATION at internal/a.go:30:4\nfinding: internal/a.go:12: a mutant lived: CONDITIONALS_NEGATION\n"
+		clean     = "mutation-pr: applied=1 killed=1 lived=0 timed_out=0\nmutation-pr: end count=0 printed=0\n"
+		lived     = "      KILLED CONDITIONALS_NEGATION at internal/a.go:30:4\nfinding: internal/a.go:12: a mutant lived: CONDITIONALS_NEGATION\n"
+		noVerdict = "Gathering coverage\nmutation-pr: no verdict: the time limit of 60s ended in the coverage run of internal/a\n"
+		crash     = "Starting the tool\npanic: the tool stopped\ngoroutine 1\n"
 	)
 
 	hosted := &fakeHost{state: model.JobSucceeded}
@@ -456,6 +524,10 @@ func (c e2eCommands) answered(ctx context.Context, request flow.CommandRequest, 
 		hosted = &fakeHost{state: model.JobFailed, log: lived}
 	case answer == "silent":
 		hosted = &fakeHost{state: model.JobFailed}
+	case answer == "no-verdict":
+		hosted = &fakeHost{state: model.JobFailed, log: noVerdict}
+	case answer == "crash":
+		hosted = &fakeHost{state: model.JobFailed, log: crash}
 	case answer == "clean" || request.SlotClass == "mutation":
 		hosted.log = clean
 	}
@@ -492,7 +564,7 @@ func callsOf(log, words string) int {
 }
 
 // e2eAnswers are the answers that a line of the file mutations may give.
-var e2eAnswers = []string{"clean", "lived", "silent"}
+var e2eAnswers = []string{"clean", "lived", "silent", "no-verdict", "crash"}
 
 // keyedAnswer returns the answer of the nth call of a command: the nth line of the answers whose key is exactly the words. It is empty when no such line exists.
 // A non-blank line with no " => ", or with an answer that is not in e2eAnswers, is an error that names the line.
@@ -565,6 +637,9 @@ const e2eClaude = `#!/bin/sh
 # the prompt, under the transcript folder of the login. A call with --resume <id> adds its prompt to resumed.log.
 # A resumed call whose prompt names no step (the continue prompt) reads the prompt of the session from its transcript, as the real claude continues a session that holds its brief.
 # Each resumed call then adds "<step> --resume <id>" to resumes.log, with the flag and the id as it got them.
+# When the file points exists, each of its lines is a point that the item can ask for, and each call adds its prompt and its data file to told.log.
+# The implement step does the first point only: it adds the line to done.log. A review looks for each point in its prompt and its data file, and adds each one that it finds to checked.log.
+# It gives the verdict changes, with a finding, when done.log lacks a point that it found. A fix does each point that a finding of its data file names.
 mode=
 resume=
 resumed=
@@ -600,6 +675,17 @@ found=$(field found)
 if [ -n "$found" ]; then echo "$step: $found" >> found.log; fi
 # A prompt that carries a found value also adds all its lines, from that value to the end, to findings.log.
 if [ -n "$found" ]; then printf '%s\n' "$prompt" | sed -n '/^found=/,$p' >> findings.log; fi
+if [ -e points ]; then
+  data=$(field data)
+  told=$(printf '%s\n' "$prompt"; if [ -n "$data" ]; then cat "$data"; fi)
+  printf '%s: %s\n' "$step" "$told" >> told.log
+  if [ "$step" = implement ]; then sed -n 1p points >> done.log; fi
+  if [ "$step" = fix ]; then
+    while IFS= read -r point; do
+      case "$told" in *"left out: $point"*) echo "$point" >> done.log ;; esac
+    done < points
+  fi
+fi
 if [ -e hang ] && [ "$step" = "$(cat hang)" ] && [ ! -e started ]; then
   if [ -e hang-session ]; then
     session=$(cat hang-session)
@@ -610,7 +696,21 @@ if [ -e hang ] && [ "$step" = "$(cat hang)" ] && [ ! -e started ]; then
   : > started
   exec sleep 300
 fi
-if [ "$step" = review ]; then
+if [ "$step" = review ] && [ -e points ]; then
+  verdict=approve
+  lost=
+  findings='[]'
+  while IFS= read -r point; do
+    case "$told" in *"$point"*) ;; *) continue ;; esac
+    echo "$point" >> checked.log
+    if ! grep -qxF "$point" done.log; then
+      verdict=changes
+      lost="left out: $point"
+      findings='[{\"id\":\"\",\"severity\":\"blocking\",\"path\":\"a.go\",\"text\":\"'"$lost"'\"}]'
+    fi
+  done < points
+  printf '{"verdict":"%s","mechanism":"","dependency":"","regressions":"0","open":"%s","findings":"%s"}\n' "$verdict" "$lost" "$findings" > "$(field write)"
+elif [ "$step" = review ]; then
   n=$(grep -c '^review ' calls.log)
   printf '{"verdict":"%s","mechanism":"%s","dependency":"","regressions":"0","open":"","findings":"[]"}\n' "$(sed -n "${n}p" verdicts)" "$(sed -n "${n}p" mechanisms 2>/dev/null)" > "$(field write)"
 fi
@@ -635,9 +735,26 @@ fi
 if [ "$step" = implement ]; then
   printf '{"report":"# Report\\n","uncaused":"[]","hold":"","pr_title":"The change","pr_text":"It does the change."}\n' > "$(field write)"
 fi
-if [ "$step" = fix ]; then
-  printf '{"report":"# Report\\n","uncaused":"[]","hold":"","resolved":"[]","wontfix":"[]","pr_title":"The change","pr_text":"It does the change."}\n' > "$(field write)"
+# When the file only-hold.json exists, the implement step writes that file as its whole output file. The step that the answer resumes writes every output, with a title of its own.
+if [ "$step" = implement ] && [ -e only-hold.json ]; then
+  cat only-hold.json > "$(field write)"
 fi
+if [ "$step" = answer ]; then
+  printf '{"report":"# Report\\n","uncaused":"[]","hold":"","pr_title":"The change after the answer","pr_text":"It does what the owner chose."}\n' > "$(field write)"
+fi
+# When the file fix-commits exists, each fix adds a commit to the folder of the item. When the file fix-hold.json exists, the first fix writes that file as its whole output file,
+# and the step that the answer resumes makes the commit and writes the outputs of a fix.
+work=$step
+if [ "$step" = answer ] && [ -e fix-hold.json ]; then work=fix; fi
+if [ "$step" = fix ] && [ -e fix-hold.json ]; then work=ask; fi
+if [ "$work" = fix ] && [ -e fix-commits ]; then git -C tree -c user.name=e2e -c user.email=e2e@example.com commit -q --allow-empty -m fix; fi
+# When the file fix-text exists, each fix writes its first line as the text of the draft.
+if [ "$work" = fix ]; then
+  words="It does the change."
+  if [ -e fix-text ]; then words=$(sed -n 1p fix-text); fi
+  printf '{"report":"# Report\\n","uncaused":"[]","hold":"","resolved":"[]","wontfix":"[]","pr_title":"The change","pr_text":"%s"}\n' "$words" > "$(field write)"
+fi
+if [ "$work" = ask ]; then cat fix-hold.json > "$(field write)"; fi
 # The sweep step answers its report output and records the first line of the prompt of the example, the line that loads the skill. The line before it is the login line of this harness.
 if [ "$step" = sweep ]; then
   printf '{"report":"# Report\\n"}\n' > "$(field write)"
@@ -684,11 +801,11 @@ func (e2eLogins) Headroom(context.Context) bool { return false }
 
 // e2ePrompts are the stubs that say more than their step. examplePrompts gives the stub of each other prompt.
 var e2ePrompts = map[string]string{
-	"plan":      "step=plan\nwrite={{ .output_file }}\n",
-	"implement": "step=implement\nwrite={{ .output_file }}\n",
+	"plan":      "step=plan\nwrite={{ .output_file }}\ndata={{ .data_file }}\nbody={{ .item.body }}\n",
+	"implement": "step=implement\nwrite={{ .output_file }}\ndata={{ .data_file }}\n{{ with index . \"item\" }}body={{ .body }}\n{{ end }}",
 	"sweep":     "step=sweep\nwrite={{ .output_file }}\n",
-	"review":    "step=review\nwrite={{ .output_file }}\nseen={{ .violations }}\n",
-	"fix":       "step=fix\nround={{ .round }}\nwrite={{ .output_file }}\nfound={{ .findings }}\n",
+	"review":    "step=review\nwrite={{ .output_file }}\ndata={{ .data_file }}\nbody={{ .item.body }}\nseen={{ .violations }}\n",
+	"fix":       "step=fix\nround={{ .round }}\nwrite={{ .output_file }}\ndata={{ .data_file }}\nbody={{ .item.body }}\nfound={{ .findings }}\n",
 	"settle":    "step=settle\nwrite={{ .output_file }}\nruling={{ .ruling }}\n",
 	"design":    "step=design\nwrite={{ .output_file }}\n",
 	"audit":     "step=audit\nseen={{ .seen }}\n",
@@ -1085,7 +1202,11 @@ func (e2eFiles) Feedback(context.Context, string, string, int) (flow.PullFeedbac
 	return flow.PullFeedback{}, nil
 }
 
-func (e2eFiles) Edit(context.Context, string, string, flow.EditRequest) (flow.EditResult, error) {
+func (f e2eFiles) Edit(ctx context.Context, project, item string, request flow.EditRequest) (flow.EditResult, error) {
+	if on, ok := f.onGitHub(project); ok {
+		return on.Edit(ctx, project, item, request)
+	}
+
 	return flow.EditResult{}, nil
 }
 

@@ -29,8 +29,8 @@ const (
 	fixedRoom = 256
 
 	// markerRoom is the room of the closing block that each step takes besides its output: two line ends, the marker line of the step with a name of the
-	// longest length, and a code of three digits.
-	markerRoom = len("\n\n"+stepMarker+" "+" rc=000\n") + model.MaxStepName
+	// longest length, a code of three digits, and cutWord.
+	markerRoom = len("\n\n"+stepMarker+" "+" rc=000"+cutWord+"\n") + model.MaxStepName
 
 	// NoCode is the exit code of a step that gave none: it did not run, or its marker line is missing.
 	NoCode = -1
@@ -118,7 +118,7 @@ func StepNames(project model.Project) []string {
 }
 
 // Step is one step of a gate and its result. RC is the exit code of the step, or NoCode. Output is the last bytes of what the step printed, at most
-// OutputLimit of the gate. A host gate keeps the output of a step only when its job failed.
+// OutputLimit of the gate, after cutNote when the start is missing. A host gate keeps the output of a step only when its job failed.
 type Step struct {
 	Name   string
 	Status Status
