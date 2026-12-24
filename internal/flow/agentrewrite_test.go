@@ -129,7 +129,7 @@ func TestAgentCommits_ATrailerGoesWithBlanksBeforeItsColonAndWithItsContinuation
 
 	assert.Equal(t, "s\n\n\n    code\n", cleanMessage("s\n\n"+trailer+"\n\n    code\n", "other"), "a line after an empty line is no continuation")
 	assert.Equal(t, "s\n\n  \n    code\n", cleanMessage("s\n\n"+trailer+"\n  \n    code\n", "other"), "a line of blanks only is no continuation")
-	assert.Equal(t, "s\n\n  more\n",cleanMessage("s\n\nGenerated with [a](b)\n  more\n", "other"), "only a trailer has continuation lines")
+	assert.Equal(t, "s\n\n  more\n", cleanMessage("s\n\nGenerated with [a](b)\n  more\n", "other"), "only a trailer has continuation lines")
 }
 
 // commitRaw stores the commit object on HEAD of dir with the headers and the message as they are, and moves HEAD to it.
