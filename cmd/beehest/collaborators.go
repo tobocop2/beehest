@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/claim"
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
@@ -21,6 +22,7 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/preflight"
 	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/proc/gitexec"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/review"
 )
@@ -102,6 +104,11 @@ func (w worktrees) Path(ctx context.Context, project, item string) (string, erro
 // WithTree runs fn with the worktree of the item, or with an empty path when the item has none.
 func (w worktrees) WithTree(ctx context.Context, project, item string, fn func(dir string)) error {
 	return finderOf(w).WithTree(ctx, project, item, fn)
+}
+
+// Identity returns the user.name and the user.email that the git of the engine reads in the folder dir.
+func (w worktrees) Identity(ctx context.Context, dir string) agent.GitIdentity {
+	return worktree.GitIdentity(ctx, gitexec.NewRepositories(w.repos).Runner(dir, proc.DefaultTimeout))
 }
 
 // treeFinder is what the agents need of the worktrees.

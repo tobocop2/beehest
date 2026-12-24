@@ -1,6 +1,8 @@
 package flow
 
 import (
+	"context"
+	"encoding/json"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -22,6 +24,7 @@ const (
 	cloneEmail  = "clone@example.com"
 	goodOutput  = `{"commit_subject":"fix(a): add a file","commit_body":"The file holds the fix."}`
 	attribution = "Co-Authored-By: Claude <noreply@anthropic.com>"
+	signedOff   = "Signed-off-by: Claude <noreply@anthropic.com>"
 )
 
 // commitFlow is an agent call that may edit, and a command that shows the head and the committed output of the call.
@@ -29,13 +32,15 @@ func commitFlow(extra string) string {
 	return bodyFlow("a = " + agentCallText(extra) + `command(run = ["show", a.head_sha, str(a.committed)])` + "\n")
 }
 
-// commitRig is an agent rig whose folder has the git identity of the engine.
+// commitRig is an agent rig whose clone has a git identity.
 func commitRig(t *testing.T) *agentRig {
 	t.Helper()
 
 	rig := newAgentRig(t)
 	gitIn(t, rig.dir, "config", "user.name", cloneName)
 	gitIn(t, rig.dir, "config", "user.email", cloneEmail)
+	// A lane holds the branches of its remote, which are the floor of the commits that the engine writes again.
+	gitIn(t, rig.dir, "update-ref", "refs/remotes/origin/main", rig.head)
 
 	return rig
 }
@@ -108,7 +113,7 @@ func TestEngineCommit_OnlyTheStepsChangedPathsAreStagedAndNeverABulkAdd(t *testi
 	assert.Equal(t, "?? wxld1.txt", strings.TrimSpace(gitIn(t, rig.dir, "status", "--porcelain")), "the untracked file and the ignored file stay out")
 }
 
-func TestEngineCommit_TheCommitCarriesTheEngineIdentityAndNoTrailer(t *testing.T) {
+func TestEngineCommit_TheCommitCarriesTheIdentityOfTheCloneAndNoTrailer(t *testing.T) {
 	t.Parallel()
 
 	rig := commitRig(t)
@@ -117,7 +122,7 @@ func TestEngineCommit_TheCommitCarriesTheEngineIdentityAndNoTrailer(t *testing.T
 	_, err := rig.run(t, commitFlow(""), "Write to {{ .output_file }}\n")
 
 	require.NoError(t, err)
-	assert.Equal(t, EngineName+" "+EngineEmail+" "+EngineName+" "+EngineEmail, gitIn(t, rig.dir, "log", "-1", "--format=%an %ae %cn %ce"))
+	assert.Equal(t, cloneIdent, gitIn(t, rig.dir, "log", "-1", "--format=%an|%ae|%cn|%ce"))
 	assert.Equal(t, "fix(a): add a file\n\nThe file holds the fix.", gitIn(t, rig.dir, "log", "-1", "--format=%B"), "the message is the subject and the body and nothing else")
 }
 
@@ -129,7 +134,7 @@ func TestEngineCommit_AMessageThatGitReadsATrailerFromIsRefusedAsAnOutputProblem
 	rig.h.agents.result = func(request AgentRequest) agent.Result {
 		calls++
 
-		body := "The file holds the fix.\\n\\n" + attribution
+		body := "The file holds the fix.\\n\\n" + signedOff
 		if calls == 2 {
 			body = "The file holds the fix."
 		}
@@ -152,11 +157,11 @@ func TestEngineCommit_ARefusedTrailerWithNoOutputTriesFailsTheStepAndCommitsNoth
 	t.Parallel()
 
 	rig := commitRig(t)
-	rig.writes(map[string]string{"a.txt": "one"}, `{"commit_subject":"fix(a): x","commit_body":"Body.\n\n`+attribution+`"}`)
+	rig.writes(map[string]string{"a.txt": "one"}, `{"commit_subject":"fix(a): x","commit_body":"Body.\n\n`+signedOff+`"}`)
 
 	_, err := rig.run(t, commitFlow(""), "Write to {{ .output_file }}\n")
 
-	require.ErrorContains(t, err, "the commit body must not end with a trailer such as Co-Authored-By")
+	require.ErrorContains(t, err, "the commit body must not end with a trailer such as Signed-off-by")
 	assert.Equal(t, rig.head, rig.tip(t), "no commit")
 }
 
@@ -223,7 +228,7 @@ func trackedDirty(t *testing.T) (agentArgs, map[string]any) {
 	gitIn(t, dir, "commit", "-q", "-m", "tracked")
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "pre.txt"), []byte("edited before the step"), 0o600))
 
-	a := agentArgs{dir: dir, git: engineGit(dir), edits: true, file: filepath.Join(t.TempDir(), "output.json")}
+	a := agentArgs{dir: dir, git: engineGit(dir), edits: true, file: filepath.Join(t.TempDir(), "output.json"), readIdentity: identityOf(dir)}
 
 	var err error
 
@@ -343,7 +348,7 @@ func TestEngineCommit_NoSettingOfTheAgentInTheSameStepChangesTheIdentityOfTheCom
 	_, err := rig.run(t, commitFlow(""), "Write to {{ .output_file }}\n")
 
 	require.NoError(t, err)
-	assert.Equal(t, EngineEmail+" "+EngineName+" "+EngineEmail+" "+EngineName, gitIn(t, rig.dir, "log", "-1", "--format=%ae %an %ce %cn"))
+	assert.Equal(t, cloneIdent, gitIn(t, rig.dir, "log", "-1", "--format=%an|%ae|%cn|%ce"))
 }
 
 func TestEngineCommit_ASettingOfTheAgentInAnEarlierStepDoesNotChangeTheIdentityOfALaterCommit(t *testing.T) {
@@ -374,7 +379,7 @@ func TestEngineCommit_ASettingOfTheAgentInAnEarlierStepDoesNotChangeTheIdentityO
 
 	require.NoError(t, err)
 	assert.Equal(t, 2, calls)
-	assert.Equal(t, EngineEmail+" "+EngineName+" "+EngineEmail+" "+EngineName, gitIn(t, rig.dir, "log", "-1", "--format=%ae %an %ce %cn"))
+	assert.Equal(t, cloneIdent, gitIn(t, rig.dir, "log", "-1", "--format=%an|%ae|%cn|%ce"))
 }
 
 func TestEngineCommit_AReplayAfterAnAgentCommitAndTheCrashBeforeTheRecordReturnsTheEngineCommit(t *testing.T) {
@@ -563,7 +568,12 @@ func TestEngineCommit_ARenamedPathIsOneChangeAndItsOldPathIsNone(t *testing.T) {
 	assert.Equal(t, []change{{"R ", "new.txt"}, {"??", "b.txt"}, {" M", "c.txt"}}, got)
 }
 
-// commitArgs is the arguments of an editing call over a folder with the engine identity and a started mark, and the outputs of a call that wrote a message.
+// identityOf reads the identity of the clone of the folder, as the engine does.
+func identityOf(dir string) func(context.Context) agent.GitIdentity {
+	return func(ctx context.Context) agent.GitIdentity { return fakeTrees{}.Identity(ctx, dir) }
+}
+
+// commitArgs is the arguments of an editing call over a folder with the identity of the clone and a started mark, and the outputs of a call that wrote a message.
 func commitArgs(t *testing.T) (agentArgs, map[string]any) {
 	t.Helper()
 
@@ -572,7 +582,7 @@ func commitArgs(t *testing.T) (agentArgs, map[string]any) {
 	gitIn(t, dir, "config", "user.email", cloneEmail)
 
 	state := t.TempDir()
-	a := agentArgs{dir: dir, git: engineGit(dir), edits: true, startHead: head, file: filepath.Join(state, "output.json")}
+	a := agentArgs{dir: dir, git: engineGit(dir), edits: true, startHead: head, file: filepath.Join(state, "output.json"), readIdentity: identityOf(dir)}
 
 	var err error
 
@@ -736,4 +746,42 @@ func messageCases(t *testing.T) []messageCase {
 	}
 
 	return cases
+}
+
+func TestEngineCommit_AReturnedMessageLosesItsAttributionLines(t *testing.T) {
+	t.Parallel()
+
+	const (
+		robot   = "\U0001F916 Generated with [Claude Code](https://claude.com/claude-code)"
+		subject = "fix(a): add a file"
+		prose   = "The file holds the fix."
+		step    = "chore: commit of step implement"
+	)
+
+	for name, one := range map[string]struct{ subject, body, wantSubject, wantBody string }{
+		"the body ends with the robot line":       {subject, prose + "\n\n" + robot, subject, prose},
+		"the body is only the robot line":         {subject, robot, subject, ""},
+		"the co-author line is first in the body": {subject, attribution + "\n\n" + prose, subject, prose},
+		"the co-author line follows the prose":    {subject, prose + "\n" + attribution, subject, prose},
+		"the session line follows the prose":      {subject, prose + "\nClaude-Session: https://claude.ai/code/x", subject, prose},
+		"the subject is the co-author line":       {attribution, prose, step, prose},
+		"the block of Claude Code":                {subject, prose + "\n\n" + robot + "\n\n" + attribution, subject, prose},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			a, outputs := commitArgs(t)
+			a.step = "implement"
+			written, err := json.Marshal(commitMessage{Subject: &one.subject, Body: &one.body})
+			require.NoError(t, err)
+			require.NoError(t, os.WriteFile(a.file, written, 0o600))
+
+			problem, err := a.readCommit(t.Context(), outputs)
+
+			require.NoError(t, err)
+			assert.Empty(t, problem)
+			assert.Equal(t, one.wantSubject, outputs[commitSubjectField])
+			assert.Equal(t, one.wantBody, outputs[commitBodyField])
+		})
+	}
 }
