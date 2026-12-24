@@ -322,6 +322,9 @@ governance-validate: ai-rulez-version
 governance-verify: governance-validate  ## Validate the config and render it without writing files
 	ai-rulez generate --dry-run --no-self-mcp --quiet
 
+docs-blocks:  ## Rewrite the lists of the building blocks in the README and in docs/building-blocks.md from the step modules
+	go test ./internal/cli -run 'TestBuildingBlocks_' -count=1 -args -update-blocks
+
 chat-commands:  ## Rewrite the Claude Code, Codex and OpenCode command files from the list in internal/chatcommands
 	go test ./cmd/beehest -run 'TestChatCommands_' -count=1 -args -update
 

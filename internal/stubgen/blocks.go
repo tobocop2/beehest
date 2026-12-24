@@ -1,0 +1,204 @@
+package stubgen
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/tobocop2/beehest/internal/step"
+)
+
+// The markers that hold the generated text of a document. The text outside them is written by a person.
+const (
+	blocksBegin = "<!-- blocks:begin, written by make docs-blocks -->\n"
+	blocksEnd   = "<!-- blocks:end -->\n"
+)
+
+// blockGroup is the builtins of one group, in the order of their modules.
+type blockGroup struct {
+	title    string
+	builtins []step.Builtin
+}
+
+// Splice puts generated between the two markers of document. It fails when the document has no pair of markers.
+func Splice(document, generated string) (string, error) {
+	head, rest, begins := strings.Cut(document, blocksBegin)
+	_, tail, ends := strings.Cut(rest, blocksEnd)
+
+	if !begins || !ends {
+		return "", fmt.Errorf("the document needs the line %q and, after it, the line %q", strings.TrimSpace(blocksBegin), strings.TrimSpace(blocksEnd))
+	}
+
+	return head + blocksBegin + generated + blocksEnd + tail, nil
+}
+
+// Blocks is the text of the builtins of the modules for two documents: the short tables of the README and the full text of the page of the building blocks.
+// It fails when the modules are invalid or when a builtin has no group.
+func Blocks(modules []step.Module) (readme, page string, err error) {
+	groups, err := blockGroupsOf(modules)
+	if err != nil {
+		return "", "", err
+	}
+
+	return readmeBlocks(groups), pageBlocks(groups), nil
+}
+
+// blockGroupsOf sorts the builtins of the modules into their groups. The groups and the builtins of a group keep the order in which the modules list them.
+func blockGroupsOf(modules []step.Module) ([]blockGroup, error) {
+	if _, err := step.NewRegistry(modules); err != nil {
+		return nil, fmt.Errorf("the step modules are invalid: %w", err)
+	}
+
+	var (
+		groups   []blockGroup
+		problems []error
+	)
+
+	for _, module := range modules {
+		for _, builtin := range module.Builtins {
+			if builtin.Group == "" {
+				problems = append(problems, fmt.Errorf("the builtin %q has no group. Give it one where module %q declares it", builtin.Name, module.Name))
+
+				continue
+			}
+
+			at := slices.IndexFunc(groups, func(g blockGroup) bool { return g.title == builtin.Group })
+			if at < 0 {
+				at, groups = len(groups), append(groups, blockGroup{title: builtin.Group})
+			}
+
+			groups[at].builtins = append(groups[at].builtins, builtin)
+		}
+	}
+
+	return groups, errors.Join(problems...)
+}
+
+// readmeBlocks is the collapsed list of the README: one small table for each group.
+func readmeBlocks(groups []blockGroup) string {
+	var text strings.Builder
+
+	total := 0
+	for _, group := range groups {
+		total += len(group.builtins)
+	}
+
+	text.WriteString("<details>\n<summary>All " + strconv.Itoa(total) + " building blocks</summary>\n\n")
+	text.WriteString("For the arguments and the results, see [building blocks](docs/building-blocks.md). For workflows that use them, see the [examples](examples). " +
+		"\"Yes\" in the Repo column means that beehest refuses the block in a project with no repository.\n\n")
+
+	for _, group := range groups {
+		text.WriteString("**" + group.title + "**\n\n| Block | What it does | Repo |\n|---|---|---|\n")
+
+		for _, builtin := range group.builtins {
+			repo := ""
+			if builtin.NeedsRepository {
+				repo = "Yes"
+			}
+
+			text.WriteString("| `" + builtin.Name + "` | " + cell(summary(builtin.Doc)) + " | " + repo + " |\n")
+		}
+
+		text.WriteString("\n")
+	}
+
+	text.WriteString("</details>\n")
+
+	return text.String()
+}
+
+// pageBlocks is the text of the page of the building blocks: the list of the groups, then each builtin.
+func pageBlocks(groups []blockGroup) string {
+	var text strings.Builder
+
+	text.WriteString("## The groups\n\n")
+
+	for _, group := range groups {
+		names := make([]string, 0, len(group.builtins))
+		for _, builtin := range group.builtins {
+			names = append(names, "[`"+builtin.Name+"`](#"+builtin.Name+")")
+		}
+
+		text.WriteString("- " + group.title + ": " + strings.Join(names, ", ") + "\n")
+	}
+
+	for _, group := range groups {
+		text.WriteString("\n## " + group.title + "\n")
+
+		for _, builtin := range group.builtins {
+			text.WriteString("\n" + pageBlock(builtin))
+		}
+	}
+
+	return text.String()
+}
+
+// pageBlock is the part of the page about one builtin.
+func pageBlock(builtin step.Builtin) string {
+	var text strings.Builder
+
+	text.WriteString("### " + builtin.Name + "\n\n" + cell(builtin.Doc) + "\n\n```starlark\n" + call(builtin) + "\n```\n")
+
+	if len(builtin.Params) > 0 {
+		text.WriteString("\n| Argument | Type | Required | Default | What it is |\n|---|---|---|---|---|\n")
+
+		for _, param := range builtin.Params {
+			required := ""
+			if param.Required {
+				required = "Yes"
+			}
+
+			value := ""
+			if param.Default != "" {
+				value = "`" + cell(param.Default) + "`"
+			}
+
+			text.WriteString("| `" + param.Name + "` | " + string(param.Kind) + " | " + required + " | " + value + " | " + cell(param.Doc) + " |\n")
+		}
+	}
+
+	if len(builtin.Results) > 0 {
+		text.WriteString("\nReturns: `" + strings.Join(builtin.Results, "`, `") + "`.\n")
+	}
+
+	if builtin.NeedsRepository {
+		text.WriteString("\nNeeds a repository.\n")
+	}
+
+	return text.String()
+}
+
+// call is the shortest call of a builtin: its name with the keywords that it requires.
+func call(builtin step.Builtin) string {
+	var required []string
+
+	for _, param := range builtin.Params {
+		if param.Required {
+			required = append(required, param.Name)
+		}
+	}
+
+	if builtin.Params == nil {
+		required = []string{"..."}
+	}
+
+	return builtin.Name + "(" + strings.Join(required, ", ") + ")"
+}
+
+// summary is the first sentence of a doc.
+func summary(doc string) string {
+	for i := 0; i+2 < len(doc); i++ {
+		if doc[i] == '.' && doc[i+1] == ' ' && doc[i+2] >= 'A' && doc[i+2] <= 'Z' {
+			return doc[:i+1]
+		}
+	}
+
+	return doc
+}
+
+// cell makes a text safe for a cell of a Markdown table and for a paragraph: a bar does not end the cell, and an angle bracket is not read as HTML.
+func cell(text string) string {
+	return strings.NewReplacer("|", `\|`, "<", "&lt;", "\n", " ").Replace(text)
+}

@@ -194,6 +194,8 @@ func (l Line) Decode(record CommandRecord) (Fields, error) {
 // Builtin is one function of a workflow file.
 type Builtin struct {
 	Name string
+	// Group is the heading under which the generated documents list the builtin. The generator refuses a builtin with no group.
+	Group string
 	// Doc says what the builtin does and what it returns. It is "" for a builtin that has no doc yet.
 	Doc string
 	// Params is the signature that the check and the run read. It is nil for a builtin that takes no fixed keywords, and an empty list for one that takes none.

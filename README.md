@@ -132,30 +132,10 @@ Each call (`agent`, `gate`, `push`) is one recorded step. If the run stops, the 
 
 ## The building blocks
 
-A workflow is made of these calls. These are the ones to learn first.
+A workflow is made of steps such as `agent`, `gate`, `wait` and `merge`. beehest saves each step when it ends. After a crash, a finished step does not run again. A step that was running when the run stopped can run again, and [a few are not safe to repeat today](docs/design/workflow-files.md#a-step-that-ran-when-the-engine-stopped).
 
-| Block | What it does | Call |
-|---|---|---|
-| **Do work** | | |
-| `agent` | Runs one agent step with its own prompt. | `agent(name = "plan", prompt = "prompts/plan.md", model = "opus")` |
-| `command` | Runs a program and returns its exit code and output. | `command(name = "deploy", run = ["deploy-staging", item.id])` |
-| `gate` | Runs your test command, and the engine reads the result. | `gate(name = "check")` |
-| **Wait and talk** | | |
-| `wait` | Asks a person and waits for the answer. | `wait(question, name = "promote")` |
-| `send` | Sends a message to another run. | `send(to = "parent", topic = "verdict", value = verdict)` |
-| `recv` | Waits for the next message of a topic. | `recv("draft", timeout = "1h")` |
-| **Run many** | | |
-| `spawn` | Starts one run of the workflow for each item. | `spawn(items = ["a", "b"], entry = "worker")` |
-| `gather` | Waits for all of those runs. | `gather(started.runs)` |
-| `first_of` | Waits until one of those runs ends. | `first_of(runs = started.runs)` |
-| **Deliver** | | |
-| `push` | The engine pushes a commit, so the agent holds no credential. | `push(branch = item.id, head = check.head, expect = "")` |
-| `pr_open` | Opens the draft pull request of the item. | `pr_open(title = item.title, body = item.body, base = "main")` |
-| `merge` | Merges pull requests that passed the gate together. | `merge(name = "land", members = members, base = "main", repo = repo, gate = check, hold = "hold", own = own)` |
-
-Each of these calls is saved when it ends. After a crash, a finished call does not run again. A call that was running when the run stopped can run again, and [a few are not safe to repeat today](docs/design/workflow-files.md#a-step-that-ran-when-the-engine-stopped).
-
-The full list of calls is in [workflow files](docs/design/workflow-files.md#builtins).
+<!-- blocks:begin, written by make docs-blocks -->
+<!-- blocks:end -->
 
 ## Quickstart
 

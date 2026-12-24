@@ -29,6 +29,8 @@ The config folder also holds a copy of the stubs, in `stubs/`, so an editor need
 
 A golden copy of the stubs is in `internal/stubgen/testdata`. A test in `internal/cli` runs the command and fails when the output differs from the copy. To update the copy, run `beehest workflow stubs --out internal/stubgen/testdata`. A new builtin or keyword changes the stubs, so it changes the golden copy in the same change.
 
+`make docs-blocks` writes the list of the builtins in the README and [the building blocks page](../building-blocks.md) from the same registry. It takes the group and the order from `internal/flow/groups.go`, and the row of the README from the first sentence of the doc. `make test` fails when one of the two documents is old.
+
 ## The fields of `facts()`
 
 `facts()` returns the ten fields below. Every other setting of a project lives under `vars`.
