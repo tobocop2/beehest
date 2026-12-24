@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"maps"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"sync"
@@ -513,11 +514,26 @@ func openLocal(ctx context.Context, state func() (string, error), databaseOf fun
 	return local.Open(ctx, database, dir, project.Name, time.Now)
 }
 
+// startLockFolder is the folder of the start locks of SkyPilot hosts, one for each user of this machine, as the SkyPilot state is.
+func startLockFolder() (string, error) {
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return "", fmt.Errorf("find the folder of the start locks: %w", err)
+	}
+
+	return filepath.Join(cache, "beehest", "host-starts"), nil
+}
+
 // newSkyPilotHost builds the host of a SkyPilot cluster. A project with a set-up command gets a checkout: the clone source of the project (its source, else the URL of its forge) at its base branch.
 func newSkyPilotHost(project model.Project, forges func(model.Project) (forge.Forge, error)) (host.Host, error) { //nolint:ireturn // the table stores constructors of the contract
 	sky := proc.ExecRunner{Binary: "sky", Timeout: skyTimeout}
 
-	var options []skypilot.Option
+	locks, err := startLockFolder()
+	if err != nil {
+		return nil, err
+	}
+
+	options := []skypilot.Option{skypilot.WithStartLocks(locks)}
 
 	if project.Host.SetupCommand != "" {
 		url, err := worktree.CloneSource(project, forges)

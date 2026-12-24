@@ -1,0 +1,203 @@
+package skypilot
+
+import (
+	"context"
+	"errors"
+	"os"
+	"slices"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/host"
+	"github.com/tobocop2/beehest/internal/host/link"
+	"github.com/tobocop2/beehest/internal/model"
+)
+
+// cloud is a sky command line over one cluster. status lists it, launch makes it and down deletes it.
+type cloud struct {
+	listed bool
+	// status, when set, answers every `sky status` call in place of the listing.
+	status *model.CommandResult
+	// launch runs at each `sky launch`, after the machine is made, and gives its result.
+	launch func() model.CommandResult
+	// keeps makes `sky down` fail and leave the cluster.
+	keeps bool
+	calls []string
+	// downErr is the state of the context of the `sky down` call.
+	downErr error
+}
+
+func (c *cloud) Run(ctx context.Context, args []string) model.CommandResult {
+	c.calls = append(c.calls, args[0])
+
+	switch args[0] {
+	case "status":
+		if c.status != nil {
+			return *c.status
+		}
+
+		if c.listed {
+			return model.CommandResult{Stdout: `[{"name": "lane-host", "status": "INIT"}]`}
+		}
+
+		return model.CommandResult{Stdout: "[]"}
+	case "launch":
+		c.listed = true
+
+		return c.launch()
+	case "down":
+		c.downErr = ctx.Err()
+		if c.keeps {
+			return model.CommandResult{ExitCode: 1, Stderr: "no such luck"}
+		}
+
+		c.listed = false
+
+		return model.CommandResult{}
+	}
+
+	return model.CommandResult{ExitCode: 99}
+}
+
+func (c *cloud) deleted() bool { return slices.Contains(c.calls, "down") }
+
+func launchFails() model.CommandResult {
+	return model.CommandResult{ExitCode: 1, Stderr: "boom"}
+}
+
+func launchWorks() model.CommandResult { return model.CommandResult{} }
+
+// cloudHost is a host over a cloud, with an ssh that has flock.
+func cloudHost(t *testing.T, sky *cloud, options ...Option) *Host {
+	t.Helper()
+
+	_, scripted, ssh := newHost(t, hostConfig(nil))
+	require.Empty(t, scripted.Calls)
+
+	h, err := New(clusterName, hostConfig(nil), sky, ssh, options...)
+	require.NoError(t, err)
+
+	return h
+}
+
+func TestStart_AFailedStartOfAClusterThatDidNotExistDeletesIt(t *testing.T) {
+	t.Parallel()
+
+	sky := &cloud{launch: launchFails}
+
+	err := cloudHost(t, sky).Up(t.Context())
+
+	require.ErrorIs(t, err, link.ErrCommand)
+	assert.ErrorContains(t, err, "boom")
+	assert.NotErrorIs(t, err, host.ErrLeftBehind)
+	assert.Equal(t, []string{"status", "launch", "down", "status"}, sky.calls)
+	assert.False(t, sky.listed)
+}
+
+func TestStart_AClusterThatThisStartDidNotCreateIsNeverDeleted(t *testing.T) {
+	t.Parallel()
+
+	unread := model.CommandResult{ExitCode: 1, Stderr: "the server does not answer"}
+	garbage := model.CommandResult{Stdout: "no list here"}
+
+	for name, tc := range map[string]struct {
+		sky   *cloud
+		fails bool
+	}{
+		"the cluster existed":                  {&cloud{listed: true, launch: launchFails}, true},
+		"the read before the start fails":      {&cloud{status: &unread, launch: launchFails}, true},
+		"the read before the start is unknown": {&cloud{status: &garbage, launch: launchFails}, true},
+		"the start works":                      {&cloud{launch: launchWorks}, false},
+	} {
+		err := cloudHost(t, tc.sky).Up(t.Context())
+
+		assert.Equal(t, tc.fails, err != nil, "%s: %v", name, err)
+		assert.False(t, tc.sky.deleted(), "%s: %v", name, tc.sky.calls)
+	}
+}
+
+func TestStart_AStartThatFailsBeforeSkyLaunchDeletesNothing(t *testing.T) {
+	t.Parallel()
+
+	sky := &cloud{launch: launchWorks}
+	cfg := hostConfig(nil)
+	cfg.SetupCommand = "make setup"
+	h, err := New(clusterName, cfg, sky, nil, WithCheckout("beehest", "main", "https://example.test/o/n.git"))
+	require.NoError(t, err)
+
+	h.write = func(string, []byte, os.FileMode) error { return errors.New("disk full") }
+
+	require.ErrorContains(t, h.Up(t.Context()), "disk full")
+	assert.Empty(t, sky.calls)
+}
+
+func TestStart_AHostThatIsNewAndHasNoFlockIsDeletedAndOneThatExistedIsNot(t *testing.T) {
+	t.Parallel()
+
+	for name, existed := range map[string]bool{"new": false, "existed": true} {
+		sky := &cloud{listed: existed, launch: launchWorks}
+		h, _, ssh := newHost(t, hostConfig(nil))
+		h.sky = sky
+		ssh.PlanFail("flock: not found", "flock", "--version")
+
+		require.Error(t, h.Up(t.Context()), name)
+		assert.Equal(t, !existed, sky.deleted(), "%s: %v", name, sky.calls)
+	}
+}
+
+func TestStart_ACancelledRunStillDeletesTheClusterAndSaysWhatIsLeft(t *testing.T) {
+	t.Parallel()
+
+	for name, keeps := range map[string]bool{"deleted": false, "left": true} {
+		ctx, cancel := context.WithCancel(t.Context())
+		sky := &cloud{keeps: keeps, launch: func() model.CommandResult {
+			cancel()
+
+			return launchFails()
+		}}
+
+		err := cloudHost(t, sky).Up(ctx)
+
+		require.ErrorIs(t, err, link.ErrCommand, name)
+		require.True(t, sky.deleted(), "%s: %v", name, sky.calls)
+		require.NoError(t, sky.downErr, name+": the delete runs on a context that the cancel does not end")
+		assert.Equal(t, keeps, errors.Is(err, host.ErrLeftBehind), "%s: %v", name, err)
+
+		if keeps {
+			assert.ErrorContains(t, err, "lane-host")
+			assert.ErrorContains(t, err, "no such luck")
+		}
+	}
+}
+
+func TestStart_ACancelledRunWhoseReadAfterTheDeleteFailsSaysThatAHostCanBeLeft(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	sky := &cloud{}
+	sky.launch = func() model.CommandResult {
+		cancel()
+		sky.status = &model.CommandResult{ExitCode: 1, Stderr: "the server is gone"}
+
+		return launchFails()
+	}
+
+	err := cloudHost(t, sky).Up(ctx)
+
+	require.ErrorIs(t, err, host.ErrLeftBehind)
+	assert.ErrorContains(t, err, "the server is gone")
+}
+
+func TestStart_AFailedDeleteIsInTheErrorWithTheFailureOfTheStart(t *testing.T) {
+	t.Parallel()
+
+	sky := &cloud{keeps: true, launch: launchFails}
+
+	err := cloudHost(t, sky).Up(t.Context())
+
+	require.ErrorContains(t, err, "boom")
+	assert.ErrorContains(t, err, "no such luck")
+	assert.NotErrorIs(t, err, host.ErrLeftBehind, "the caller reads the provider and says what is left")
+}

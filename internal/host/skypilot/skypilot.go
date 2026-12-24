@@ -34,6 +34,9 @@ const defaultPoll = 10 * time.Second
 
 const runLimitKey = "gcp.managed_instance_group.run_duration="
 
+// noLoginWord stops the copy of the Google logins of the user to a host on Google Cloud: the host gets the service account of SkyPilot.
+const noLoginWord = "gcp.remote_identity=SERVICE_ACCOUNT"
+
 // The bounds of `host.skypilot.disk_size_gb`, and the mode of the task file: only its owner reads it.
 const (
 	minDiskGB    = 10
@@ -56,6 +59,8 @@ type Host struct {
 	write func(path string, data []byte, perm os.FileMode) error
 	// nonce makes the name of an unkeyed job.
 	nonce func() string
+	// startLocks is the folder of the start locks. Empty takes no lock.
+	startLocks string
 	// engine waits for the jobs of the cluster.
 	engine *jobwait.Engine
 	clock  jobwait.Clock
@@ -165,6 +170,9 @@ func checkRequired(cluster string, config model.HostConfig, values block) error 
 // Up creates the cluster. The cluster deletes itself after idle_minutes without a job. The run limit goes in as the SkyPilot setting for the lifetime of an instance.
 // SkyPilot documents that setting for GPU requests only, so a CPU host may ignore it. The approved GCP trial checks that the instance carries the limit.
 // A spot host passes `--use-spot` and no run limit setting. `disk_size_gb` passes `--disk-size`. `host.setup_command` goes to a task file that SkyPilot runs once, when it creates the cluster.
+// A host that can be on Google Cloud passes `gcp.remote_identity=SERVICE_ACCOUNT`, so no Google login of the user is copied to it. A value on the command line wins over the SkyPilot config files.
+// The set-up command runs under the run limit, because SkyPilot counts a host in set-up as busy and never deletes it as idle.
+// A start that fails deletes the cluster, only when the provider listed no cluster of that name before the start.
 // Up never passes `--wait-for none`: the default mode counts jobs, so a job in the sky queue keeps the cluster up until it ends.
 func (h *Host) Up(ctx context.Context) error {
 	return h.UpQueued(ctx, 0)
@@ -190,7 +198,25 @@ func (h *Host) UpQueued(ctx context.Context, queued int) error {
 		args = append(args, task)
 	}
 
-	if _, err = link.Run(ctx, h.sky, "sky launch", args); err != nil {
+	unlock, err := h.lockStart(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	isNew := h.absent(ctx)
+
+	err = h.launch(ctx, args)
+	if err != nil && isNew {
+		return h.discard(ctx, err)
+	}
+
+	return err
+}
+
+// launch runs `sky launch` and then proves that the head node has flock.
+func (h *Host) launch(ctx context.Context, args []string) error {
+	if _, err := link.Run(ctx, h.sky, "sky launch", args); err != nil {
 		return err
 	}
 
@@ -204,6 +230,10 @@ func (h *Host) launchArgs(queued int) []string {
 	// SkyPilot refuses a spot instance in the instance group that the run limit makes, so a spot host has no run limit key. The queue still ends each job at the run limit.
 	if !h.values.spot {
 		args = append(args, "--config", runLimitKey+strconv.FormatInt(h.config.RunLimitSeconds(), 10))
+	}
+
+	if cloud := h.values.cloud; cloud == "" || strings.EqualFold(cloud, "gcp") {
+		args = append(args, "--config", noLoginWord)
 	}
 
 	if infra := h.infra(); infra != "" {
@@ -258,6 +288,7 @@ func (h *Host) taskFile() (string, error) {
 }
 
 // setupScript clones the project at its base branch into ~/beehest-setup and runs `host.setup_command` there. It stops at the first failed line.
+// The whole script runs under `host.max_run`: a script that hangs ends with exit 124, so SkyPilot counts the host as idle and deletes it.
 func (h *Host) setupScript() string {
 	lines := []string{
 		"set -e",
@@ -268,7 +299,7 @@ func (h *Host) setupScript() string {
 		h.config.SetupCommand,
 	}
 
-	return strings.Join(lines, "\n")
+	return fmt.Sprintf("timeout -k %d %d bash -c %s", killAfterSeconds, h.config.RunLimitSeconds(), model.ShellQuote(strings.Join(lines, "\n")))
 }
 
 func (h *Host) infra() string {

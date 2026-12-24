@@ -18,11 +18,11 @@ func launchedType(t *testing.T, placement *placed, queued int) string {
 	sky.Plan("", "launch")
 
 	require.NoError(t, h.UpQueued(context.Background(), queued))
-	require.Len(t, sky.Calls, 1)
+	words := launchCall(t, sky)
 
-	for i, arg := range sky.Calls[0] {
+	for i, arg := range words {
 		if arg == "-t" {
-			return sky.Calls[0][i+1]
+			return words[i+1]
 		}
 	}
 
@@ -69,7 +69,7 @@ func TestUp_StartsTheFirstRowOfTheTable(t *testing.T) {
 	sky.Plan("", "launch")
 
 	require.NoError(t, h.Up(context.Background()))
-	assert.Contains(t, sky.Calls[0], "n2-standard-4")
+	assert.Contains(t, launchCall(t, sky), "n2-standard-4")
 }
 
 func TestHasSizeTable_IsTrueOnlyForAnInstanceSizesTable(t *testing.T) {
