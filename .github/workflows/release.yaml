@@ -19,6 +19,35 @@ permissions:
   contents: write
 
 jobs:
+  # go install reads the module from the tag, not from the release files, so it needs its own check on each system.
+  go-install:
+    needs: release
+    # A republish of an older tag starts no job: that tag can lack the check, and go install can refuse its go.mod.
+    if: github.event_name == 'push'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    # The script waits up to 30 minutes for the module proxy.
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Install the tag with go install
+        run: sh scripts/check-go-install.sh "$TAG"
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+
   release:
     # The snap is not a goreleaser channel: a run for it alone publishes the snap only.
     if: inputs.channel != 'snap'
