@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/dbos-inc/dbos-transact-golang/dbos"
+	"github.com/tobocop2/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 

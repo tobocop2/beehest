@@ -19,6 +19,32 @@ permissions:
   contents: write
 
 jobs:
+  # go install reads the module from the tag, not from the release files, so it needs its own check on each system.
+  go-install:
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Install the tag with go install
+        run: sh scripts/check-go-install.sh "$TAG"
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 30

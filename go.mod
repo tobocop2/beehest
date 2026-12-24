@@ -6,7 +6,6 @@ toolchain go1.27.5
 
 require (
 	github.com/bmatcuk/doublestar/v4 v4.10.4
-	github.com/dbos-inc/dbos-transact-golang v1.11.0
 	github.com/elazarl/goproxy v1.9.2
 	github.com/getkin/kin-openapi v0.149.0
 	github.com/gofrs/flock v0.13.1
@@ -19,6 +18,11 @@ require (
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.12.1
+	// The fork is upstream dbos-transact-golang v1.11.0 plus one change that upstream lacks: WithRewindKeepMessages, a rewind that keeps the
+	// messages of the run, which beehest resume uses. It has its own module path, because go install refuses a module with a replace line.
+	// When a DBOS release has the change, require github.com/dbos-inc/dbos-transact-golang at that release, and change the imports, the lint rule
+	// and this line back to that path.
+	github.com/tobocop2/dbos-transact-golang v1.11.0-beehest.2
 	github.com/xberg-io/liter-llm/packages/go/v2 v2.8.1
 	go.starlark.net v0.0.0-20261021141710-4f4267fb140d
 	go.yaml.in/yaml/v3 v3.0.6
@@ -52,7 +56,3 @@ require (
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.13.0 // indirect
 )
-
-// The fork is upstream v1.11.0 plus one change that upstream lacks: WithRewindKeepMessages, a rewind that keeps the messages of the run,
-// which beehest resume uses. Drop this line when a DBOS release has it.
-replace github.com/dbos-inc/dbos-transact-golang => github.com/tobocop2/dbos-transact-golang v1.11.0-beehest.1

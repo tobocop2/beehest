@@ -3,7 +3,7 @@ package flow
 import (
 	"strings"
 
-	"github.com/dbos-inc/dbos-transact-golang/dbos"
+	"github.com/tobocop2/dbos-transact-golang/dbos"
 )
 
 // receivingOf reads the wait of the recv call that an open run is in.

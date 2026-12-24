@@ -34,6 +34,7 @@ x-ai-rulez:
 - A new gate must be proven to fail. Run it against input it should reject before you trust it.
 - `beehest --version` passing is not verification of a binary. The smoke step runs a real command on the built artifact.
 - Never put `continue-on-error` on a smoke or correctness step. Skip a step that cannot run in an environment with an explicit `if:` and a stated reason.
+- After the release job, the `go-install` job runs `scripts/check-go-install.sh <tag>` on Linux and macOS: `go install` of the tag into a new folder, then `beehest version` must print the tag. The script runs on any host with Go and a network.
 - Release shell lives in `scripts/*.sh`, not inline in a workflow, so it can be linted and tested off a runner.
 - `gh api --paginate` runs the `-q` filter once per page. Do not use it with a filter that returns a count.
 - `echo x=y >> $GITHUB_OUTPUT` does not set a shell variable. Assign it first, then emit it.

@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/dbos-inc/dbos-transact-golang/dbos"
+	"github.com/tobocop2/dbos-transact-golang/dbos"
 
 	"github.com/tobocop2/beehest/internal/config"
 )

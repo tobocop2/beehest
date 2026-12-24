@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/dbos-inc/dbos-transact-golang/dbos"
+	"github.com/tobocop2/dbos-transact-golang/dbos"
 )
 
 // ScheduleInfo is one scheduled workflow of the store, as beehest status shows it.

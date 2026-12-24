@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dbos-inc/dbos-transact-golang/dbos"
+	"github.com/tobocop2/dbos-transact-golang/dbos"
 )
 
 // FailedFilter narrows the runs that FailedRuns lists. A zero Since or Until sets no bound, an empty Project sets no project, and a Limit of 0 sets no limit.

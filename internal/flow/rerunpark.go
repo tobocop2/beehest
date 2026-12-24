@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dbos-inc/dbos-transact-golang/dbos"
+	"github.com/tobocop2/dbos-transact-golang/dbos"
 )
 
 // beginSuffix ends the name of the begin step that a step of class PARK records before its effect: <name>/begin.

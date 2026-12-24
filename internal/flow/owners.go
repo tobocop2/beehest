@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/dbos-inc/dbos-transact-golang/dbos"
+	"github.com/tobocop2/dbos-transact-golang/dbos"
 
 	"github.com/tobocop2/beehest/internal/atomicfile"
 	"github.com/tobocop2/beehest/internal/model"

@@ -156,6 +156,8 @@ linters:
         dbos-only-in-flow:
           files: ["!**/internal/flow/**"]
           deny:
+            - pkg: github.com/tobocop2/dbos-transact-golang
+              desc: only internal/flow imports DBOS
             - pkg: github.com/dbos-inc/dbos-transact-golang
               desc: only internal/flow imports DBOS
         engine-never-imports-examples:

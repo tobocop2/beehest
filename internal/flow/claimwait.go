@@ -6,7 +6,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/dbos-inc/dbos-transact-golang/dbos"
+	"github.com/tobocop2/dbos-transact-golang/dbos"
 )
 
 // releasePoll is how often the claim step reads the cancel marks while an earlier attempt of its item is not released yet.
