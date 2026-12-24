@@ -1,11 +1,12 @@
 #!/bin/sh
 # Check scripts/liter-llm-native.sh and scripts/lockrun.go with a stub go, curl and setup tool. The checks need no network. The helper is built with the real go.
+#   real      the real setup tool of liter-llm, built from the module cache and given an unreachable address, finds the unpacked library in its own cache folder and downloads nothing
 #   archive   the build downloads the archive once, checks its bytes against the pin, and the setup tool downloads nothing; a replaced archive, an archive without the
-#             library and an archive that does not unpack stop the build before the setup tool runs
+#             library an archive that does not unpack and a failed fetch of the archive stop the build before the setup tool runs
 #   publish   the first run builds once and links the published build; a second tree builds nothing and its link file is the same file content
 #   race      two trees on an empty store both succeed and build once
 #   leftover  a build folder that a dead builder left, with or without a pid file, does not block the next run and does not reach the published build
-#   publish   (also) each of the four builds is published while another process holds the lock
+#   publish   (also) each build is published while another process holds the lock
 #   lock      the helper holds the lock until the last process that shares it ends, refuses a second holder after its wait, and rejects a bad call
 #   refusals  a release sum that is not the pin, a pin file without the asset, and a setup tool that writes no link file stop the run before anything is published
 #   damage    a published build that lost its link file is replaced, and the run succeeds
@@ -60,14 +61,20 @@ export FAKE_ARCHIVE FAKE_LOG FAKE_MODCACHE FAKE_PINS FAKE_SETUP FAKE_LOCKRUN FAK
 mkdir -p "$t/pack/lib" "$t/pack2"
 printf 'archive\n' > "$t/pack/lib/libliter_llm_ffi.a"
 printf 'note\n' > "$t/pack/NOTES"
+printf -- '-lc -lm\n' > "$t/pack/native-static-libs.txt"
 printf 'other\n' > "$t/pack2/NOTES"
-tar -czf "$FAKE_ARCHIVE" -C "$t/pack" lib NOTES
+tar -czf "$FAKE_ARCHIVE" -C "$t/pack" lib NOTES native-static-libs.txt
 tar -czf "$FAKE_NOLIB_ARCHIVE" -C "$t/pack2" NOTES
 (cat "$FAKE_ARCHIVE"; printf 'swapped\n') > "$FAKE_BAD_ARCHIVE"
 if command -v sha256sum > /dev/null 2>&1; then archive_sum=$(sha256sum "$FAKE_ARCHIVE" | awk '{ print $1 }'); else archive_sum=$(shasum -a 256 "$FAKE_ARCHIVE" | awk '{ print $1 }'); fi
 nolib_sum=$(if command -v sha256sum > /dev/null 2>&1; then sha256sum "$FAKE_NOLIB_ARCHIVE"; else shasum -a 256 "$FAKE_NOLIB_ARCHIVE"; fi | awk '{ print $1 }')
 # The pin file of the test pins the good archive for every asset of the real file.
 awk -v s="$archive_sum" '/^#/ || NF != 2 { print; next } { print s "  " $2 }' "$here/liter-llm-native.sha256" > "$FAKE_PINS"
+
+# The real setup tool, built with the real go from the module of the repository. The stub go hands it to the script for the test "real".
+FAKE_REAL_SETUP=$t/real-setup
+(cd "$here/.." && go build -o "$FAKE_REAL_SETUP" github.com/xberg-io/liter-llm/packages/go/v2/cmd/setup)
+export FAKE_REAL_SETUP
 
 # The stub go copies this binary when the script builds the helper.
 go build -o "$FAKE_LOCKRUN" "$here/lockrun.go"
@@ -80,7 +87,7 @@ case "$*" in
 "env GOCACHE") echo "$FAKE_MODCACHE/gocache" ;;
 "list -f {{.Name}}") echo literllm ;;
 "build -o "*lockrun.go) cp "$FAKE_LOCKRUN" "$3" ;;
-"build -o "*) cp "$FAKE_SETUP" "$3" ;;
+"build -o "*) cp "${FAKE_SETUP_BIN:-$FAKE_SETUP}" "$3" ;;
 *) echo "stub go: unexpected arguments: $*" >&2; exit 2 ;;
 esac
 EOF
@@ -98,6 +105,7 @@ done
 case $url in
 *.sha256) ;;
 *)
+	[ -z "${FAKE_ARCHIVE_FAIL:-}" ] || exit 22
 	echo archive >> "$FAKE_LOG"
 	cp "${FAKE_CURL_ARCHIVE:-$FAKE_ARCHIVE}" "$out"
 	exit 0
@@ -242,14 +250,24 @@ mktree tree16
 mktree tree17
 mktree tree18
 mktree tree19
+mktree tree20
+mktree tree21
 : > "$FAKE_LOG"
 check "a build from the pinned archive succeeds" run tree16 "$t/store11"
-check "the setup tool ran once and downloaded nothing" calls run 1
+check "the setup tool ran once" calls run 1
 check "the setup tool downloaded nothing" calls download 0
 check "the build downloaded the archive once" calls archive 1
 check "the unpacked library is in the published build" test -n "$(find "$t/store11" -name libliter_llm_ffi.a)"
 check "the entries of the archive are flattened" test -z "$(find "$t/store11" -path '*/lib/libliter_llm_ffi.a')"
 check "the archive is not left in the published build" test -z "$(find "$t/store11" -name '*.tar.gz')"
+FAKE_ARCHIVE_FAIL=1
+export FAKE_ARCHIVE_FAIL
+: > "$FAKE_LOG"
+check "a run fails when the fetch of the archive fails" test "$(run tree20 "$t/store15" || echo failed)" = failed
+check "a failed fetch of the archive is named" grep -q "the fetch of .*tar.gz failed" "$t/tree20.out"
+check "a failed fetch of the archive does not start the setup tool" calls run 0
+check "a failed fetch of the archive publishes nothing" test -z "$(find "$t/store15" -maxdepth 1 -type l)"
+unset FAKE_ARCHIVE_FAIL
 FAKE_CURL_ARCHIVE=$FAKE_BAD_ARCHIVE
 export FAKE_CURL_ARCHIVE
 : > "$FAKE_LOG"
@@ -276,8 +294,18 @@ check "an archive that does not unpack does not start the setup tool" calls run 
 unset FAKE_CURL_ARCHIVE
 awk -v s="$archive_sum" '/^#/ || NF != 2 { print; next } { print s "  " $2 }' "$here/liter-llm-native.sha256" > "$FAKE_PINS"
 
+# real: the real setup tool reads the library from its own cache folder, so a library that sits in another folder makes it download, and the unreachable address makes that fail.
+FAKE_SETUP_BIN=$FAKE_REAL_SETUP
+LITER_LLM_GO_NATIVE_BASE_URL=http://127.0.0.1:1
+export FAKE_SETUP_BIN LITER_LLM_GO_NATIVE_BASE_URL
+: > "$FAKE_LOG"
+check "a build with the real setup tool and an unreachable address succeeds" run tree21 "$t/store16"
+check "the real setup tool wrote the link file" test -s "$t/store16/"*.build/shim/liter-llm_cgo_link.go
+check "the link file of the real setup tool names the unpacked library" grep -q "$t/store16/" "$t/store16/"*.build/shim/liter-llm_cgo_link.go
+unset FAKE_SETUP_BIN LITER_LLM_GO_NATIVE_BASE_URL
+
 # publish under the lock: each build so far was published while another process held the lock, and the log is not empty.
-check "every build was published while the lock was held" test "$(tr '\n' ' ' < "$FAKE_LN_LOG")" = "held held held held held "
+check "every build was published while the lock was held" test "$(tr '\n' ' ' < "$FAKE_LN_LOG")" = "held held held held held held "
 
 # refusals before a build: a release sum that differs from the pin, a pin file with no sum for the asset, and a setup tool that writes no link file.
 mktree tree9
