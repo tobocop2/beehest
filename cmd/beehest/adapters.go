@@ -524,24 +524,33 @@ func startLockFolder() (string, error) {
 	return filepath.Join(cache, "beehest", "host-starts"), nil
 }
 
-// newSkyPilotHost builds the host of a SkyPilot cluster. A project with a set-up command gets a checkout: the clone source of the project (its source, else the URL of its forge) at its base branch.
-func newSkyPilotHost(project model.Project, forges func(model.Project) (forge.Forge, error)) (host.Host, error) { //nolint:ireturn // the table stores constructors of the contract
-	sky := proc.ExecRunner{Binary: "sky", Timeout: skyTimeout}
-
+// skyPilotOptions returns the options of a SkyPilot host: the folder of the start locks and, for a project with a set-up command, a checkout: the clone source of the project (its source, else the URL of its forge) at its base branch.
+func skyPilotOptions(project model.Project, forges func(model.Project) (forge.Forge, error)) ([]skypilot.Option, error) {
 	locks, err := startLockFolder()
 	if err != nil {
 		return nil, err
 	}
 
 	options := []skypilot.Option{skypilot.WithStartLocks(locks)}
+	if project.Host.SetupCommand == "" {
+		return options, nil
+	}
 
-	if project.Host.SetupCommand != "" {
-		url, err := worktree.CloneSource(project, forges)
-		if err != nil {
-			return nil, fmt.Errorf("find the repository of project %s for its set-up command: %w", project.Name, err)
-		}
+	url, err := worktree.CloneSource(project, forges)
+	if err != nil {
+		return nil, fmt.Errorf("find the repository of project %s for its set-up command: %w", project.Name, err)
+	}
 
-		options = append(options, skypilot.WithCheckout(project.Name, project.BaseBranch, url))
+	return append(options, skypilot.WithCheckout(project.Name, project.BaseBranch, url)), nil
+}
+
+// newSkyPilotHost builds the host of a SkyPilot cluster.
+func newSkyPilotHost(project model.Project, forges func(model.Project) (forge.Forge, error)) (host.Host, error) { //nolint:ireturn // the table stores constructors of the contract
+	sky := proc.ExecRunner{Binary: "sky", Timeout: skyTimeout}
+
+	options, err := skyPilotOptions(project, forges)
+	if err != nil {
+		return nil, err
 	}
 
 	h, err := skypilot.New(project.BuildHost, *project.Host, sky, proc.NewExecRunner("ssh", ""), options...)

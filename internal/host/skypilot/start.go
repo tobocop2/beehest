@@ -2,6 +2,7 @@ package skypilot
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,28 +12,45 @@ import (
 	"github.com/tobocop2/beehest/internal/lockfile"
 )
 
-// startLockRetry is the wait between two tries to take the lock of a start.
-const startLockRetry = 25 * time.Millisecond
+// The wait between two tries to take the lock of a start, and the mode of the folder of the locks: only its owner uses it.
+const (
+	startLockRetry      = 25 * time.Millisecond
+	startLockFolderMode = 0o700
+)
 
 // WithStartLocks sets the folder of the start locks. Starts of one cluster name that share the folder run one at a time, so a start never reads the cluster of another start in progress as absent.
 func WithStartLocks(dir string) Option { return func(h *Host) { h.startLocks = dir } }
 
-// lockStart takes the lock of a start of the cluster and returns the function that frees it. A host with no lock folder takes no lock.
-func (h *Host) lockStart(ctx context.Context) (func(), error) {
+// underStartLock runs start while it holds the lock of a start of the cluster. A host with no lock folder takes no lock.
+func (h *Host) underStartLock(ctx context.Context, start func() error) (err error) {
 	if h.startLocks == "" {
-		return func() {}, nil
+		return start()
 	}
 
-	if err := os.MkdirAll(h.startLocks, 0o700); err != nil {
-		return nil, fmt.Errorf("lock the start of cluster %s: %w", h.cluster, err)
+	if err = os.MkdirAll(h.startLocks, startLockFolderMode); err != nil {
+		return fmt.Errorf("lock the start of cluster %s: %w", h.cluster, err)
 	}
 
 	lock := lockfile.Open(filepath.Join(h.startLocks, h.cluster+".lock"))
-	if _, err := lock.TryLockContext(ctx, startLockRetry); err != nil {
-		return nil, fmt.Errorf("lock the start of cluster %s: %w", h.cluster, err)
+	if _, err = lock.TryLockContext(ctx, startLockRetry); err != nil {
+		return fmt.Errorf("lock the start of cluster %s: %w", h.cluster, err)
 	}
 
-	return func() { _ = lock.Unlock() }, nil
+	defer func() { err = errors.Join(err, lock.Unlock()) }()
+
+	return start()
+}
+
+// start runs one start of the cluster, and deletes a cluster that a failed start made.
+func (h *Host) start(ctx context.Context, args []string) error {
+	isNew := h.absent(ctx)
+
+	err := h.launch(ctx, args)
+	if err != nil && isNew {
+		return h.discard(ctx, err)
+	}
+
+	return err
 }
 
 // absent says that the provider lists no cluster of this name. A read that fails gives false: beehest does not delete what it cannot prove it made.

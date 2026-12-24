@@ -90,7 +90,7 @@ func TestStart_AFailedStartOfAClusterThatDidNotExistDeletesIt(t *testing.T) {
 	err := cloudHost(t, sky).Up(t.Context())
 
 	require.ErrorIs(t, err, link.ErrCommand)
-	assert.ErrorContains(t, err, "boom")
+	require.ErrorContains(t, err, "boom")
 	assert.NotErrorIs(t, err, host.ErrLeftBehind)
 	assert.Equal(t, []string{"status", "launch", "down", "status"}, sky.calls)
 	assert.False(t, sky.listed)
@@ -166,8 +166,8 @@ func TestStart_ACancelledRunStillDeletesTheClusterAndSaysWhatIsLeft(t *testing.T
 		assert.Equal(t, keeps, errors.Is(err, host.ErrLeftBehind), "%s: %v", name, err)
 
 		if keeps {
-			assert.ErrorContains(t, err, "lane-host")
-			assert.ErrorContains(t, err, "no such luck")
+			require.ErrorContains(t, err, "lane-host")
+			require.ErrorContains(t, err, "no such luck")
 		}
 	}
 }
@@ -198,6 +198,6 @@ func TestStart_AFailedDeleteIsInTheErrorWithTheFailureOfTheStart(t *testing.T) {
 	err := cloudHost(t, sky).Up(t.Context())
 
 	require.ErrorContains(t, err, "boom")
-	assert.ErrorContains(t, err, "no such luck")
+	require.ErrorContains(t, err, "no such luck")
 	assert.NotErrorIs(t, err, host.ErrLeftBehind, "the caller reads the provider and says what is left")
 }

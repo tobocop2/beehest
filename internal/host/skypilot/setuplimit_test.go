@@ -18,12 +18,12 @@ func runSetup(t *testing.T, command string, maxRun time.Duration) (string, int) 
 	t.Helper()
 
 	origin, home := t.TempDir(), t.TempDir()
-	env := append(os.Environ(), "HOME="+home, "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.test",
-		"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.test")
+	own := []string{"HOME=" + home, "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.test", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.test"}
 
 	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"commit", "-q", "--allow-empty", "-m", "one"}} {
-		git := exec.CommandContext(t.Context(), "git", args...)
-		git.Dir, git.Env = origin, env
+		git := exec.CommandContext(t.Context(), "git", args...) //nolint:gosec // fixed words of the test
+		git.Dir = origin
+		git.Env = append(git.Environ(), own...)
 		out, err := git.CombinedOutput()
 		require.NoError(t, err, string(out))
 	}
@@ -33,8 +33,8 @@ func runSetup(t *testing.T, command string, maxRun time.Duration) (string, int) 
 	h, err := New(clusterName, cfg, nil, nil, WithCheckout("work", "main", origin))
 	require.NoError(t, err)
 
-	run := exec.CommandContext(t.Context(), "bash", "-c", h.setupScript())
-	run.Env = env
+	run := exec.CommandContext(t.Context(), "bash", "-c", h.setupScript()) //nolint:gosec // the script under test
+	run.Env = append(run.Environ(), own...)
 	out, err := run.CombinedOutput()
 	require.NotNil(t, run.ProcessState, "%v: %s", err, out)
 
@@ -52,7 +52,7 @@ exit 7`, time.Minute)
 
 	assert.Equal(t, 7, code)
 
-	out, err := os.ReadFile(filepath.Join(folder, "out"))
+	out, err := os.ReadFile(filepath.Join(folder, "out")) //nolint:gosec // a path the test made
 	require.NoError(t, err)
 	assert.Equal(t, "A B IT'S\nrecovered\na b\n", string(out))
 }
