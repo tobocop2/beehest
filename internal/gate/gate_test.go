@@ -288,7 +288,7 @@ func TestRun_AProjectOnAClusterSendsTheGateToTheHost(t *testing.T) {
 
 	got, err := g.Run(context.Background(), request)
 	require.NoError(t, err)
-	assert.Equal(t, gate.Result{Passed: true, Head: headA, Steps: passed}, briefly(got))
+	assert.Equal(t, gate.Result{Passed: true, Head: headA, Steps: passed, Host: "gpu-a"}, briefly(got))
 	require.Len(t, remote.submitted, 1)
 	assert.Equal(t, "gate-demo", remote.submitted[0].Name)
 	assert.Contains(t, remote.submitted[0].Command, "make check")
@@ -392,7 +392,7 @@ func TestRun_AResumedHostGateJudgesTheHeadItWasSubmittedWithNotTheHeadOfTheTree(
 
 	got, err := g.Run(context.Background(), request)
 	require.NoError(t, err)
-	assert.Equal(t, gate.Result{Passed: true, Head: headB, Steps: passed}, briefly(got))
+	assert.Equal(t, gate.Result{Passed: true, Head: headB, Steps: passed, Host: "gpu-a"}, briefly(got))
 }
 
 func TestRun_TheResultHoldsTheTreeOfTheGatedHeadAndNoTreeForAHeadItDidNotRead(t *testing.T) {
@@ -410,7 +410,7 @@ func TestRun_TheResultHoldsTheTreeOfTheGatedHeadAndNoTreeForAHeadItDidNotRead(t 
 
 	got, err = resumed.Run(context.Background(), request)
 	require.NoError(t, err)
-	assert.Equal(t, gate.Result{Passed: true, Head: headB, Steps: passed}, briefly(got), "the tree of another head is not the tree that the job judged")
+	assert.Equal(t, gate.Result{Passed: true, Head: headB, Steps: passed, Host: "gpu-a"}, briefly(got), "the tree of another head is not the tree that the job judged")
 }
 
 func TestRun_AResumeWithoutTheHeadItWasSubmittedWithIsRefusedAndReadsNoJob(t *testing.T) {

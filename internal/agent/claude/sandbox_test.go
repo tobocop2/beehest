@@ -100,6 +100,7 @@ func TestSandbox_TheEnvFileExportsTheSixGitVariablesAndTheHomeFolderAndNothingEl
 		"export GIT_CONFIG_NOSYSTEM=1\n" +
 		"export HOME=\"${TMPDIR:-/tmp}\"/beehest-home-run\n" +
 		"mkdir -p \"$HOME\"\n" +
+		"export TMPPREFIX=\"${TMPDIR:-/tmp}\"/zsh\n" +
 		"export XDG_CONFIG_HOME=\"$HOME\"/.config\n" +
 		"mkdir -p \"$HOME\"/.config/go/telemetry\n" +
 		"printf %s 'off\n' > \"$HOME\"/.config/go/telemetry/mode\n" +

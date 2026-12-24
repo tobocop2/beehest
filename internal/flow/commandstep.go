@@ -629,6 +629,10 @@ func (e *Engine) awaitGate(ctx context.Context, in ExclusiveInput, job GateJob) 
 // recordPass gives the outputs of a judged project gate. A gate that passed on the tree of its key carries the digest of the key, and a gate with no base also posts the green status.
 func (e *Engine) recordPass(ctx context.Context, request CommandRequest, gated GateResult, start gateStart) map[string]any {
 	outputs := gateOutputs(gated.Passed, gated.Head, gated.Tree, gated.Report, gated.Steps, start.Required)
+	if gated.Log != "" || gated.Host != "" {
+		outputs[gateHostField], outputs[gateLogField] = gated.Host, gated.Log
+	}
+
 	id := recordedKey(gated, start.Key)
 
 	if id == "" {

@@ -343,6 +343,10 @@ func (s *fakeSteering) Reply(item string, reply flow.Reply) error {
 		call += " key=" + reply.Key
 	}
 
+	if reply.Note != "" {
+		call += " note=" + reply.Note
+	}
+
 	s.calls = append(s.calls, call)
 
 	return cmp.Or(s.answerErrs[item], s.err)

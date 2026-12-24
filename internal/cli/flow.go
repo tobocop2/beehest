@@ -1448,6 +1448,8 @@ const answerLong = "Answer the question of a paused item.\n" +
 	"A wait that sets via takes no answer from this command: the people answer with a comment on the pull request or issue that via names.\n" +
 	"A wait that sets choices takes only those texts. A wait that sets a schema takes only a text that fits it, read as a JSON document or as plain text, so 500 fits an integer and a string. " +
 	"beehest status shows the people, the choices, the schema and who answered.\n" +
+	"For a wait with choices, the number of a choice works too, counted from 1 in the order of the list: beehest answer 7 2. A text that is a choice stands for itself, also when it is a number.\n" +
+	"Add --note <text> to give the agent a condition or a reason with the answer. The next agent step of the run that may edit gets the answer and the note, as with beehest say. A run that takes no message refuses the note and the answer.\n" +
 	"Add --key <key> to make a retry safe: an answer with a key that the run already got is not sent again.\n" +
 	"For a wait with no via, beehest does not prove the name: anyone who can run beehest answer on the run can give any name that the wait asks.\n\n" +
 	"Add --all to give the same answer to every run that beehest status shows as paused with a question, and give the text alone, with no item. " +
@@ -1471,6 +1473,7 @@ func (f flowCommands) answerCommand() *cobra.Command {
 	}
 	addConfigFlag(command, &flag)
 	command.Flags().StringVar(&reply.From, "as", "", "name of the person who answers a wait that names people")
+	command.Flags().StringVar(&reply.Note, "note", "", "text for the agent that goes with the answer")
 	command.Flags().StringVar(&reply.Key, "key", "", "key of the answer: a repeat of the command with the same key sends the answer once")
 	many.addFlags(command)
 
@@ -1528,7 +1531,15 @@ func (f flowCommands) resumeCommand() *cobra.Command {
 // resume runs beehest resume: one item, or with --failed every failed run that the filter picks.
 func (f flowCommands) resume(cmd *cobra.Command, flag string, many *manyResume, args []string) error {
 	if !many.failed {
-		return f.withClient(cmd, flag, func(client Steering) error { return resumeItem(client, args[0], many.onThisBuild, many.onThisFile) })
+		return f.withClient(cmd, flag, func(client Steering) error {
+			if err := resumeItem(client, args[0], many.onThisBuild, many.onThisFile); err != nil {
+				return err
+			}
+
+			_, err := fmt.Fprintf(cmd.OutOrStdout(), "The run of item %s is queued. Run beehest run %s to continue it.\n", args[0], args[0])
+
+			return err
+		})
 	}
 
 	return f.withClient(cmd, flag, func(client Steering) error {

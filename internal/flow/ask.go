@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -506,6 +508,8 @@ type Reply struct {
 	From string
 	Text string
 	Key  string
+	// Note is a text for the agent that goes with the answer. The wait does not receive it.
+	Note string
 }
 
 // check refuses an answer with no text, and a key that the rules of a message refuse.
@@ -547,21 +551,67 @@ func (c *Client) Reply(item string, reply Reply) error {
 func (c *Client) deliver(info RunInfo, reply Reply) error {
 	asked := info.Asked
 
-	switch {
-	case asked == nil && reply.From != "":
-		return fmt.Errorf("%w: this wait names no people, so leave out --as", errRefusedAnswer)
-	case asked != nil && asked.Via != 0:
-		return fmt.Errorf("%w: this wait takes answers as comments on #%d by: %s", errRefusedAnswer, asked.Via, strings.Join(asked.From, ", "))
-	case asked != nil:
-		if err := asked.refuses(reply.From, reply.Text); err != nil {
-			return err
-		}
+	text, err := asked.takes(reply)
+	if err != nil {
+		return err
 	}
 
+	reply.Text = text
 	reply.Key = cmp.Or(reply.Key, strings.ToLower(rand.Text()))
 	reply.Text = c.redact(reply.Text)
 
+	if err := c.sayNote(info.ID, reply); err != nil {
+		return err
+	}
+
 	return dbos.Send(c.flow, info.ID, reply.envelope(asked), inboxTopic, dbos.WithIdempotencyKey(answerTopic+"."+reply.Key))
+}
+
+// takes returns the text that the open wait takes from an answer, or why it refuses the answer. A nil wait names no people and sets no choices.
+func (a *Asked) takes(reply Reply) (string, error) {
+	switch {
+	case a == nil && reply.From != "":
+		return "", fmt.Errorf("%w: this wait names no people, so leave out --as", errRefusedAnswer)
+	case a == nil:
+		return reply.Text, nil
+	case a.Via != 0:
+		return "", fmt.Errorf("%w: this wait takes answers as comments on #%d by: %s", errRefusedAnswer, a.Via, strings.Join(a.From, ", "))
+	}
+
+	text := a.chosenBy(reply.Text)
+
+	return text, a.refuses(reply.From, text)
+}
+
+// chosenBy returns the choice that the text of an answer names by its number, counted from 1 in the order of the choices.
+// A text that is a choice stands for itself, also when it reads as a number. Any other text returns unchanged.
+func (a Asked) chosenBy(text string) string {
+	number, err := strconv.Atoi(text)
+	if err != nil || strconv.Itoa(number) != text || number < 1 || number > len(a.Choices) || slices.Contains(a.Choices, text) {
+		return text
+	}
+
+	return a.Choices[number-1]
+}
+
+// sayNote stores the note of an answer for the agent of the run, before the answer is sent, so the step that the answer starts finds it.
+// A run that takes no message refuses the note, and the answer is then not sent.
+func (c *Client) sayNote(run string, reply Reply) error {
+	if reply.Note == "" {
+		return nil
+	}
+
+	text := fmt.Sprintf("The answer to the question of this run is %q. The note with the answer is:\n%s", reply.Text, reply.Note)
+	_, err := c.Say(run, TalkMessage{Key: noteKey(reply.Key), Sender: cmp.Or(reply.From, answerSender), Text: text})
+
+	return err
+}
+
+// noteKey is the key of the note of an answer. It is the same for a repeat of the answer, and it fits the length of a key however long the key of the answer is.
+func noteKey(answer string) string {
+	sum := sha256.Sum256([]byte(answer))
+
+	return "note." + hex.EncodeToString(sum[:16])
 }
 
 // envelope is the message that carries the answer on the inbox. It names the wait that the answer is for, when the wait asks people.

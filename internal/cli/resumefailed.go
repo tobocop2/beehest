@@ -222,6 +222,10 @@ func (m *manyResume) resumeAll(out io.Writer, client Steering, runs []flow.Faile
 
 	_, _ = fmt.Fprintf(out, "%d resumed, %d skipped, %d refused\n", tally.resumed, tally.skipped, refused)
 
+	if tally.resumed > 0 {
+		_, _ = fmt.Fprintln(out, "Each resumed run is queued. Run beehest run <item> for each one to continue it.")
+	}
+
 	return refused
 }
 

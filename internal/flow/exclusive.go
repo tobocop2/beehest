@@ -608,10 +608,10 @@ func folderAdvice(err error, item string) string {
 	case !errors.Is(err, gatepkg.ErrTreeChanged):
 		return ""
 	case droppedNoRed(err):
-		return ". If you commit by hand, push the commit too. To run the gate again, run beehest resume " + item
+		return ". If you commit by hand, push the commit too. To run the gate again, run beehest resume " + item + ", then beehest run " + item
 	}
 
-	return ". An older build recorded this refusal, and the gate can have been red. So beehest resume " + item + " gives the same refusal. To run the gate again, fork the run from this gate with beehest fork"
+	return ". An older build recorded this refusal, and the gate can have been red. So beehest resume " + item + " gives the same refusal. To run the gate again, fork the run from this gate with beehest fork, then run beehest run " + item
 }
 
 // droppedNoRed reports whether the refusal of a folder proves that the gate had no red result: the gate did not run, or it passed.

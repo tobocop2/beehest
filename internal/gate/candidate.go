@@ -23,6 +23,7 @@ const (
 type marker struct {
 	code, output string
 	cut          bool
+	tests        *TestCount
 }
 
 // readMarkers lists the marker lines of the log for each step name, in log order. The output of a marker is the text between the line of the closing block
@@ -39,8 +40,9 @@ func readMarkers(log string) map[string][]marker {
 			continue
 		}
 
-		if name, code, cut, ok := markerLine(line); ok {
-			found[name] = append(found[name], marker{code: code, cut: cut, output: strings.Trim(strings.Join(lines[start:i], "\n"), "\n")})
+		if name, read, ok := markerLine(line); ok {
+			read.output = strings.Trim(strings.Join(lines[start:i], "\n"), "\n")
+			found[name] = append(found[name], read)
 			start = i + 1
 		}
 	}
@@ -48,13 +50,29 @@ func readMarkers(log string) map[string][]marker {
 	return found
 }
 
-// markerLine reads the step name and the code of a marker line, and whether the line ends with cutWord. A false ok means that the line is not a marker line.
-func markerLine(line string) (name, code string, cut, ok bool) {
+// markerLine reads the step name, the code and the test counts of a marker line, and whether the line ends with cutWord. A false ok means that the line is
+// not a marker line.
+func markerLine(line string) (name string, read marker, ok bool) {
 	rest, isMarker := strings.CutPrefix(line, stepMarker+" ")
 	name, code, hasCode := strings.Cut(rest, " rc=")
-	code, cut = strings.CutSuffix(strings.TrimSpace(code), cutWord)
+	code, read.cut = strings.CutSuffix(strings.TrimSpace(code), cutWord)
+	read.code, read.tests = countsOf(code)
 
-	return name, code, cut, isMarker && hasCode
+	return name, read, isMarker && hasCode
+}
+
+// countsOf splits the test counts from the code of a marker line. Text that holds no whole pair of counts stays in the code, which then reads as a failure.
+func countsOf(text string) (code string, tests *TestCount) {
+	code, counts, found := strings.Cut(text, testsWord)
+	total, skipped, _ := strings.Cut(counts, skippedWord)
+	all, allErr := strconv.Atoi(total)
+	left, leftErr := strconv.Atoi(skipped)
+
+	if !found || allErr != nil || leftErr != nil {
+		return text, nil
+	}
+
+	return code, testCount(all, left)
 }
 
 // baseWord is the word that gives each step of a candidate head the base: the commit that the engine read and the name of the base branch.
@@ -91,12 +109,35 @@ func stepWord(project model.Project, pins []Pin, n int, spec model.GateSpec) str
 	command := limited(project, stepLimited(spec, "sh -c "+model.ShellQuote(probed(pins, spec.Command))))
 	run := strings.Join(append(append(before, command), after...), " && ")
 	file := "../step." + strconv.Itoa(n+1) + ".out"
+	held, counted := countWords(spec.Report, n)
 	code, output, cut := resultVarNames(n)
-	limit := OutputLimit(len(Specs(project)))
+	limit := hostLimit(project)
 	tool := tailTool(program)
 
-	return "{ { " + run + "; } > " + file + " 2>&1; " + code + "=$?; " + catTool(program) + " " + file + "; " + output + "=$(" + tool + " -c " + strconv.Itoa(limit) + " " + file + "); " +
-		cutProbe(cut, tool, file, limit) + `; [ "$` + code + `" = 0 ] || stepfail=1; }`
+	return held + "{ { " + run + "; } > " + file + " 2>&1; " + code + "=$?; " + catTool(program) + " " + file + "; " + output + "=$(" + tool + " -c " + strconv.Itoa(limit) + " " + file + "); " +
+		cutProbe(cut, tool, file, limit) + counted + `; [ "$` + code + `" = 0 ] || stepfail=1; }`
+}
+
+// countWords are the words that count the test cases of the reports of step n: the one before the step reads whether the files of the glob already hold a case,
+// and the one after it keeps the counts for the marker line. A step with no report has neither. Files that held a case before the step, which an earlier step
+// wrote, give no count, as the count would hold the tests of that step too.
+func countWords(glob string, n int) (before, after string) {
+	if glob == "" {
+		return "", ""
+	}
+
+	number := strconv.Itoa(n + 1)
+	held, total, skipped, counts := "bhheld"+number, "bhall"+number, "bhskip"+number, "bhtests"+number
+	read := "cat " + globWord(glob) + " 2>/dev/null"
+	count := func(element string) string {
+		return "$(" + read + " | grep -oE '<" + element + "([[:space:]/>]|$)' | wc -l)"
+	}
+
+	before = held + "=" + "$(" + read + " | grep -c '<testcase'); "
+	after = "; " + counts + `=; [ "$` + held + `" != 0 ] || { ` + total + "=" + count("testcase") + "; " + skipped + "=" + count("skipped") + "; " +
+		`[ "$((` + total + `))" -eq 0 ] || ` + counts + `="` + testsWord + "$((" + total + "))" + skippedWord + "$((" + skipped + `))"; }`
+
+	return before, after
 }
 
 // cutProbe is the word that sets the variable cut to cutWord when the file is longer than limit bytes. It reads the file from the byte after the limit and keeps one byte of it.
@@ -143,7 +184,12 @@ func closingWord(project model.Project, extra ...string) string {
 	for n, spec := range Specs(project) {
 		code, output, cut := resultVarNames(n)
 
-		words = append(words, "echo", `printf '%s\n' "$`+output+`"`, `echo "`+stepMarker+" "+spec.Name+" rc=$"+code+"$"+cut+`"`)
+		counts := ""
+		if spec.Report != "" {
+			counts = "$bhtests" + strconv.Itoa(n+1)
+		}
+
+		words = append(words, "echo", `printf '%s\n' "$`+output+`"`, `echo "`+stepMarker+" "+spec.Name+" rc=$"+code+counts+"$"+cut+`"`)
 	}
 
 	return strings.Join(append(words, extra...), "; ")

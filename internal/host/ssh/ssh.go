@@ -613,6 +613,21 @@ func (h *Host) Log(ctx context.Context, id model.JobID) (string, error) {
 	return h.run(ctx, "tail", "tail", "-c", strconv.Itoa(logTailBytes), base+logSuffix)
 }
 
+// LogPath returns the path of the log of a job on the host.
+func (h *Host) LogPath(ctx context.Context, id model.JobID) (string, error) {
+	job, err := parseJobID(id)
+	if err != nil {
+		return "", err
+	}
+
+	base, err := h.base(ctx, job)
+	if err != nil {
+		return "", err
+	}
+
+	return base + logSuffix, nil
+}
+
 // base is the path of the files of a job without a suffix: its log and its cancel marker.
 func (h *Host) base(ctx context.Context, job jobwait.Job) (string, error) {
 	root, err := h.WorkRoot(ctx)
