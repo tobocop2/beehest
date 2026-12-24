@@ -71,7 +71,7 @@ func TestDepsOn_OneTestScopeDecidesForAgentStepsAndCommandSteps(t *testing.T) { 
 		}
 
 		assert.Equal(t, tc.calls, calls(), "%s: one test scope for both kinds of step", name)
-		assert.Equal(t, tc.warnings, strings.Count(logged.String(), "agent steps and command steps keep the kill of the process group only"), name)
+		assert.Equal(t, tc.warnings, strings.Count(logged.String(), "agent steps, command steps and sandboxed gates keep the kill of the process group only"), name)
 	}
 }
 

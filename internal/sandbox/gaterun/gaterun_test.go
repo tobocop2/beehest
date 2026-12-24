@@ -31,6 +31,7 @@ type recorder struct {
 	code   int
 	err    error
 	block  bool
+	silent bool
 	during func(dir string)
 }
 
@@ -48,6 +49,10 @@ func (r *recorder) Run(ctx context.Context, plan sandbox.Plan, _ int, cmd sandbo
 
 	if r.during != nil {
 		r.during(cmd.Dir)
+	}
+
+	if r.silent {
+		return r.code, r.err
 	}
 
 	if _, err := cmd.Stdout.Write([]byte("ran\n")); err != nil {
