@@ -110,14 +110,10 @@ func startProject(open run, item, project string) error {
 	return nil
 }
 
-// moveIfOtherBuild moves the open run of the item to this build when the plan says so. It uses the check and the restamp of beehest resume --on-this-build,
+// moveNamed moves the run that a start continues to this build when the plan says so. It uses the check and the restamp of beehest resume --on-this-build,
 // so the run moves only when every module that the run used has the same version here, and the refusal names the module.
 // The read of the run, the check and the move run under probe.lock, so a second mover waits, reads the run on this build and moves nothing.
-func (c *Client) moveIfOtherBuild(ctx context.Context, plan attemptPlan, item string) error {
-	return c.moveNamed(ctx, plan, item, "")
-}
-
-// moveNamed is moveIfOtherBuild for a start that names the run it continues. An empty name moves the newest run of the item.
+// An empty name moves the newest run of the item.
 func (c *Client) moveNamed(ctx context.Context, plan attemptPlan, item, named string) error {
 	if !plan.Move {
 		return nil
