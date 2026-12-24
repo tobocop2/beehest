@@ -431,7 +431,6 @@ func TestAgentCommits_AStepWhoseRewriteFailsFails(t *testing.T) {
 	require.ErrorContains(t, err, "list the refs of the item folder")
 }
 
-
 func TestAgentCommits_ASecondEndOfTheStepGivesTheSameIds(t *testing.T) {
 	t.Parallel()
 
