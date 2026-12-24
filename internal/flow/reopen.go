@@ -118,7 +118,8 @@ func isGatherStep(name string) bool {
 	return kind == gatherKind && !strings.HasSuffix(name, deadlineSuffix) && !strings.HasSuffix(name, cancelSuffix)
 }
 
-// failedStep returns the first step that failed or that started a child that ended without success. A run with no such step replays from the end of its history.
+// failedStep returns the first step that failed, that took no message before its time ended, or that started a child that ended without success.
+// A run with no such step replays from the end of its history. A take that ended with no message runs again, so a resumed wait can get its answer.
 // It reopens every such child, not only the first: a gather that raised canceled the children that were still open, and each of them must run again.
 // A refusal names the run and the step of the child. The children of earlier steps are already reopened when a later child refuses.
 func (c *Client) failedStep(id string, steps []dbos.StepInfo, canceled map[string]bool, opts ...dbos.RewindWorkflowOption) (int, error) {
@@ -131,7 +132,7 @@ func (c *Client) failedStep(id string, steps []dbos.StepInfo, canceled map[strin
 			return 0, fmt.Errorf("reopen step %d (%s) of %s: %w", step.StepID, step.StepName, id, err)
 		}
 
-		if !child && step.Error == nil {
+		if !child && step.Error == nil && !tookNothing(step) {
 			continue
 		}
 
@@ -188,7 +189,7 @@ func itemOfRun(id string) (item string, ok bool) {
 }
 
 // rewindPoint returns the step that a rewind goes back to: the look at the caps that opens the phase of a failed agent step, the deadline step of the wait
-// of a failed take from the inbox or of a failed read of comments, else the begin step of the failed step when it has one (rerunpark.go), else the failed step.
+// of a take from the inbox that failed or took nothing, or of a failed read of comments, else the begin step of the failed step when it has one (rerunpark.go), else the failed step.
 func rewindPoint(steps []dbos.StepInfo, failed dbos.StepInfo) int {
 	switch failed.StepName {
 	case agentStepName:
@@ -200,6 +201,15 @@ func rewindPoint(steps []dbos.StepInfo, failed dbos.StepInfo) int {
 	default:
 		return beginOf(steps, failed)
 	}
+}
+
+// tookNothing reports whether a step is a take from the inbox that ended with no message.
+func tookNothing(step dbos.StepInfo) bool {
+	text, isText := step.Output.(string)
+
+	var taken takenMessage
+
+	return isText && step.StepName == takeStep && json.Unmarshal([]byte(text), &taken) == nil && taken.TimedOut
 }
 
 // waitStart returns the deadline step of the wait that the take at step failed belongs to, so a resumed wait records a fresh deadline.

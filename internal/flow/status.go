@@ -690,7 +690,7 @@ func (c *Client) cancelHeld(ctx context.Context, item string, last run) error {
 		return err
 	}
 
-	c.tellParent(last)
+	c.tellParent(ctx, last)
 
 	return errors.Join(c.releaseUnowned(ctx, mark.attempt(last.Status.ID)), c.sayStopped(last, stopped))
 }
@@ -702,13 +702,14 @@ func (c *Client) cancelTree(id string) error {
 
 // tellParent sends the end notice of a canceled run to the run that spawned it, so a first_of of the parent wakes at once: a canceled run sends no notice of its own.
 // The key is the key of the notice that the run itself sends, so a run that ended before the cancel notifies once. A send that fails is logged, and the parent reads the end at its next look.
-func (c *Client) tellParent(canceled run) {
+// The run is canceled by now, so a stop of the command does not stop the notice.
+func (c *Client) tellParent(ctx context.Context, canceled run) {
 	parent := canceled.Status.ParentWorkflowID
 	if parent == "" {
 		return
 	}
 
-	if err := endNotice(context.Background(), c.inbox, parent, canceled.Status.ID); err != nil {
+	if err := endNotice(context.WithoutCancel(ctx), c.inbox, parent, canceled.Status.ID); err != nil {
 		c.logger.Warn("cannot tell the parent run that this run was canceled; the parent reads the end at its next look", "run", canceled.Status.ID, "parent", parent, "error", err)
 	}
 }

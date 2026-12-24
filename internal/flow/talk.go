@@ -107,12 +107,17 @@ func (c *Client) Say(target string, msg TalkMessage) (string, error) {
 
 	id := cmp.Or(msg.Key, uuid.Must(uuid.NewV7()).String())
 
-	raw, err := json.Marshal(storedTalk{ID: id, Sender: msg.Sender, Text: c.redact(msg.Text)})
+	return id, c.putTalk(open.ID, storedTalk{ID: id, Sender: msg.Sender, Text: c.redact(msg.Text)})
+}
+
+// putTalk stores a message for the agent on the inbox of a run. A second one with the same id stores nothing.
+func (c *Client) putTalk(runID string, talk storedTalk) error {
+	raw, err := json.Marshal(talk)
 	if err == nil {
-		err = c.inbox.Put(context.Background(), inbox.Message{Run: open.ID, Key: talkTopic + "." + id, Topic: talkTopic, Envelope: raw})
+		err = c.inbox.Put(context.Background(), inbox.Message{Run: runID, Key: talkTopic + "." + talk.ID, Topic: talkTopic, Envelope: raw})
 	}
 
-	return id, err
+	return err
 }
 
 // checkOwnAgent refuses a run whose agents all work in the runs that it started, such as a round, and names the open ones: no agent of the run itself would read the message.

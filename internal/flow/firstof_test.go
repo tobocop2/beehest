@@ -127,7 +127,7 @@ func TestFirstOf_ACanceledRunWithNoParentOrAGoneParentTellsNobody(t *testing.T) 
 	client := h.client(t, testVersion)
 
 	assert.NotPanics(t, func() {
-		client.tellParent(run{Status: dbos.WorkflowStatus{ID: "item-21-r1"}})
-		client.tellParent(run{Status: dbos.WorkflowStatus{ID: "item-21-r1", ParentWorkflowID: "item-gone-r1"}})
+		client.tellParent(t.Context(), run{Status: dbos.WorkflowStatus{ID: "item-21-r1"}})
+		client.tellParent(t.Context(), run{Status: dbos.WorkflowStatus{ID: "item-21-r1", ParentWorkflowID: "item-gone-r1"}})
 	})
 }

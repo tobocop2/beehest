@@ -241,6 +241,25 @@ func TestRewindPoint_ATakeOfAWaitGoesBackToTheDeadlineOfTheWaitOnlyOverTakes(t *
 	assert.Equal(t, 9, rewindPoint([]dbos.StepInfo{failed}, failed), "a take with no step before it keeps its own step")
 }
 
+func TestTookNothing_IsOnlyATakeWhoseRecordSaysThatItsTimeEnded(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		step string
+		out  any
+		want bool
+	}{
+		"a take that timed out":     {takeStep, `{"run":"r","timed_out":true}`, true},
+		"a take of a message":       {takeStep, `{"run":"r","seq":3,"message":{"topic":"t"}}`, false},
+		"another step":              {"recv:a#1", `{"timed_out":true}`, false},
+		"a record that is no JSON":  {takeStep, "{", false},
+		"a record that is no text":  {takeStep, 5, false},
+		"a take without its record": {takeStep, nil, false},
+	} {
+		assert.Equal(t, tc.want, tookNothing(dbos.StepInfo{StepName: tc.step, Output: tc.out}), name)
+	}
+}
+
 func TestOpenStart_AFinishedAgentStepClosesTheMarksBeforeIt(t *testing.T) {
 	t.Parallel()
 
