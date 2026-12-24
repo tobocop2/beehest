@@ -54,7 +54,7 @@ It is for developers who use coding agents and want the same process on every jo
 | [Claude Squad](https://github.com/smtg-ai/claude-squad), [Conductor](https://www.conductor.build/docs/) | Running several agents side by side, each in its own workspace | The process: the order of the steps, the tests, the review and the push |
 | [Temporal](https://docs.temporal.io/temporal), [DBOS](https://docs.dbos.dev/golang/tutorials/workflow-tutorial), [Restate](https://docs.restate.dev/) | Durable runs that survive crashes | Agent, test, review and merge steps, ready to call. beehest is built on DBOS |
 | Agent frameworks, such as [CrewAI](https://docs.crewai.com/introduction) | Building your own agents and agent workflows | Your coding agents at work as they are, with your tests to decide. You build no agent |
-| [Archon](https://github.com/coleam00/Archon), the closest tool | Running coding agents through YAML workflows, the same way every time | The workflow as code in Starlark, and an engine that pushes the commit that passed |
+| [Archon](https://github.com/coleam00/Archon), the closest tool | Running coding agents through YAML workflows, the same way every time | The workflow as code in Starlark. A [review and fix loop](docs/design/workflow-files.md#loading-files-and-pinning) in the binary, which gives the late fix rounds to a fresh agent, on a stronger model if you name one |
 
 For one quick task, your agent is enough. For work that needs a process, use beehest.
 
