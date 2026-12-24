@@ -171,8 +171,7 @@ func (c *Client) CheckStart(ctx context.Context, item, project, file string, opt
 		return err
 	}
 
-	// A replace cancels the open run and starts the next attempt, so only the project of that run can refuse it. A delayed run that a debounced start takes over stays.
-	if in.OnOpen == workflow.OnOpenReplace && in.Continues == "" && found && !last.terminal() && (in.Debounce == 0 || !last.delayed()) {
+	if found && in.replacesOnly(last) {
 		return startProject(last, in.Item, in.Project)
 	}
 
@@ -248,6 +247,12 @@ func (c *Client) joinInput(item, project, file string, options []RunOption) (Ite
 	}
 
 	return in, c.engineServes(in)
+}
+
+// replacesOnly reports whether the start cancels this run and starts the next attempt, so that only the project of the run can refuse it.
+// A start that continues a run joins it, and a delayed run that a debounced start takes over stays.
+func (in ItemInput) replacesOnly(last run) bool {
+	return in.OnOpen == workflow.OnOpenReplace && in.Continues == "" && !last.terminal() && (in.Debounce == 0 || !last.delayed())
 }
 
 // checkedInput pins the workflow file and refuses an input that no start can use.
