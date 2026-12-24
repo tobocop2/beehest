@@ -7,7 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"math"
+	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -22,6 +25,8 @@ const (
 	storeName     = "inbox"
 	schemaVersion = 1
 	busyTimeoutMs = 30000
+	// firstTopic is the number of the first placeholder of the topics in readNumbers.
+	firstTopic = 2
 )
 
 // schema creates the tables of schemaVersion. Each statement may run again on a file that has them.
@@ -163,7 +168,7 @@ func (s *Store) Put(ctx context.Context, msg Message) error {
 // Oldest returns the oldest message to a run on one of the topics whose number is not in taken, and false when there is none. Topics must not be empty.
 // taken is a set and not a highest number: on Postgres a message with a lower number can commit after one with a higher number.
 func (s *Store) Oldest(ctx context.Context, run string, topics []string, taken map[int64]bool) (Message, bool, error) {
-	list, args := store.InList(2, topics)
+	list, args := store.InList(firstTopic, topics)
 
 	numbers, err := query(ctx, s, readNumber, fmt.Sprintf(readNumbers, list), append([]any{run}, args...)...)
 	for i := 0; err == nil && i < len(numbers); i++ {
@@ -196,7 +201,7 @@ func (s *Store) Runs(ctx context.Context) ([]Held, error) {
 	return all, wrapped("list the runs with messages", err)
 }
 
-// Forget deletes every message of the runs.
+// Forget deletes every message of the runs, in one transaction.
 func (s *Store) Forget(ctx context.Context, runs []string) error {
 	all := make([]Held, len(runs))
 	for i, run := range runs {
@@ -213,26 +218,50 @@ func (s *Store) ForgetHeld(ctx context.Context, runs []Held) error {
 	}
 
 	db, err := s.handle(ctx)
+	if err == nil {
+		err = deleteHeld(ctx, db, runs)
+	}
+
+	return wrapped("delete the messages of old runs", err)
+}
+
+// deleteHeld is the transaction of ForgetHeld.
+func deleteHeld(ctx context.Context, db *sql.DB, runs []Held) error {
+	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return wrapped("delete the messages of old runs", err)
-	}
-
 	for _, run := range runs {
 		if _, err := tx.ExecContext(ctx, deleteOfARun, run.Run, run.Last); err != nil {
-			return errors.Join(wrapped("delete the messages of run "+run.Run, err), tx.Rollback())
+			return errors.Join(wrapped("run "+run.Run, err), tx.Rollback())
 		}
 	}
 
-	return wrapped("delete the messages of old runs", tx.Commit())
+	return tx.Commit()
 }
 
-// query reads every row of a query with scan.
+// missing reports whether the state folder is there and the file of the store is not, so a read has nothing to find and makes no file.
+func (s *Store) missing() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.db != nil || s.database.Postgres() {
+		return false
+	}
+
+	_, folderErr := os.Stat(s.dir)
+	_, fileErr := os.Stat(filepath.Join(s.dir, FileName))
+
+	return folderErr == nil && errors.Is(fileErr, fs.ErrNotExist)
+}
+
+// query reads every row of a query with scan. A store with no file has no rows.
 func query[T any](ctx context.Context, s *Store, scan func(*sql.Rows) (T, error), text string, args ...any) ([]T, error) {
+	if s.missing() {
+		return nil, nil
+	}
+
 	db, err := s.handle(ctx)
 	if err != nil {
 		return nil, err
@@ -245,6 +274,11 @@ func query[T any](ctx context.Context, s *Store, scan func(*sql.Rows) (T, error)
 
 	defer rows.Close()
 
+	return scanAll(rows, scan)
+}
+
+// scanAll reads each row with scan.
+func scanAll[T any](rows *sql.Rows, scan func(*sql.Rows) (T, error)) ([]T, error) {
 	var all []T
 
 	for rows.Next() {

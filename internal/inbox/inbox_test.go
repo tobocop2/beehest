@@ -67,56 +67,60 @@ func keysOf(all []Message) []string {
 func TestPut_AMessageKeepsItsFieldsAndASecondOneWithItsKeyStoresNothing(t *testing.T) {
 	t.Parallel()
 
-	storetest.OnEachBackend(t, func(t *testing.T, database config.Database) {
-		t.Parallel()
+	storetest.OnEachBackend(t, runPut_AMessageKeepsItsFieldsAndASecondOneWithItsKeyStoresNothing)
+}
 
-		s := openOn(t, database, t.TempDir())
-		before := time.Now().Truncate(time.Millisecond)
+func runPut_AMessageKeepsItsFieldsAndASecondOneWithItsKeyStoresNothing(t *testing.T, database config.Database) {
+	t.Helper()
 
-		put(t, s, testRun, chat, "a")
-		require.NoError(t, s.Put(t.Context(), Message{Run: testRun, Topic: chat, Key: "a", Envelope: json.RawMessage(`"other"`)}))
-		put(t, s, otherRun, chat, "a")
+	s := openOn(t, database, t.TempDir())
+	before := time.Now().Truncate(time.Millisecond)
 
-		all, err := s.Topic(t.Context(), testRun, chat)
-		require.NoError(t, err)
-		require.Len(t, all, 1)
-		assert.Equal(t, Message{Run: testRun, Topic: chat, Key: "a", Envelope: json.RawMessage(`"a"`), Seq: all[0].Seq, Sent: all[0].Sent}, all[0])
-		assert.Positive(t, all[0].Seq)
-		assert.WithinRange(t, all[0].Sent, before, time.Now())
+	put(t, s, testRun, chat, "a")
+	require.NoError(t, s.Put(t.Context(), Message{Run: testRun, Topic: chat, Key: "a", Envelope: json.RawMessage(`"other"`)}))
+	put(t, s, otherRun, chat, "a")
 
-		other, err := s.Topic(t.Context(), otherRun, chat)
-		require.NoError(t, err)
-		assert.Len(t, other, 1, "a key belongs to one run")
-	})
+	all, err := s.Topic(t.Context(), testRun, chat)
+	require.NoError(t, err)
+	require.Len(t, all, 1)
+	assert.Equal(t, Message{Run: testRun, Topic: chat, Key: "a", Envelope: json.RawMessage(`"a"`), Seq: all[0].Seq, Sent: all[0].Sent}, all[0])
+	assert.Positive(t, all[0].Seq)
+	assert.WithinRange(t, all[0].Sent, before, time.Now())
+
+	other, err := s.Topic(t.Context(), otherRun, chat)
+	require.NoError(t, err)
+	assert.Len(t, other, 1, "a key belongs to one run")
 }
 
 func TestOldest_GivesTheMessagesOfTheTopicsInTheOrderOfTheSendAndSkipsTheTakenOnes(t *testing.T) {
 	t.Parallel()
 
-	storetest.OnEachBackend(t, func(t *testing.T, database config.Database) {
-		t.Parallel()
+	storetest.OnEachBackend(t, runOldest_GivesTheMessagesOfTheTopicsInTheOrderOfTheSendAndSkipsTheTakenOnes)
+}
 
-		s := openOn(t, database, t.TempDir())
-		put(t, s, testRun, "unheard", "z")
-		put(t, s, testRun, news, "b")
-		put(t, s, otherRun, chat, "x")
-		put(t, s, testRun, chat, "a")
+func runOldest_GivesTheMessagesOfTheTopicsInTheOrderOfTheSendAndSkipsTheTakenOnes(t *testing.T, database config.Database) {
+	t.Helper()
 
-		taken := map[int64]bool{}
+	s := openOn(t, database, t.TempDir())
+	put(t, s, testRun, "unheard", "z")
+	put(t, s, testRun, news, "b")
+	put(t, s, otherRun, chat, "x")
+	put(t, s, testRun, chat, "a")
 
-		for _, want := range []string{"b", "a"} {
-			got, found, err := s.Oldest(t.Context(), testRun, []string{chat, news}, taken)
-			require.NoError(t, err)
-			require.True(t, found)
-			assert.Equal(t, want, got.Key)
+	taken := map[int64]bool{}
 
-			taken[got.Seq] = true
-		}
-
-		_, found, err := s.Oldest(t.Context(), testRun, []string{chat, news}, taken)
+	for _, want := range []string{"b", "a"} {
+		got, found, err := s.Oldest(t.Context(), testRun, []string{chat, news}, taken)
 		require.NoError(t, err)
-		assert.False(t, found, "every message of the topics is taken")
-	})
+		require.True(t, found)
+		assert.Equal(t, want, got.Key)
+
+		taken[got.Seq] = true
+	}
+
+	_, found, err := s.Oldest(t.Context(), testRun, []string{chat, news}, taken)
+	require.NoError(t, err)
+	assert.False(t, found, "every message of the topics is taken")
 }
 
 func TestOldest_ALowerNumberThatCommitsAfterAHigherOneIsStillFound(t *testing.T) {
@@ -149,81 +153,87 @@ func TestOldest_ALowerNumberThatCommitsAfterAHigherOneIsStillFound(t *testing.T)
 func TestPut_ManyWritersOfTwoOpenStoresLoseNoMessageAndShareNoNumber(t *testing.T) {
 	t.Parallel()
 
+	storetest.OnEachBackend(t, runPut_ManyWritersOfTwoOpenStoresLoseNoMessageAndShareNoNumber)
+}
+
+func runPut_ManyWritersOfTwoOpenStoresLoseNoMessageAndShareNoNumber(t *testing.T, database config.Database) {
+	t.Helper()
+
 	const writers, each = 8, 25
 
-	storetest.OnEachBackend(t, func(t *testing.T, database config.Database) {
-		t.Parallel()
+	dir := t.TempDir()
+	stores := []*Store{openOn(t, database, dir), openOn(t, database, dir)}
+	errs := make(chan error, writers*each)
 
-		dir := t.TempDir()
-		stores := []*Store{openOn(t, database, dir), openOn(t, database, dir)}
-		errs := make(chan error, writers*each)
+	var group sync.WaitGroup
 
-		var group sync.WaitGroup
+	for w := range writers {
+		group.Go(func() {
+			for i := range each {
+				errs <- stores[w%len(stores)].Put(t.Context(), Message{Run: testRun, Topic: chat, Key: fmt.Sprintf("%d-%d", w, i), Envelope: json.RawMessage(`1`)})
+			}
+		})
+	}
 
-		for w := range writers {
-			group.Go(func() {
-				for i := range each {
-					errs <- stores[w%len(stores)].Put(t.Context(), Message{Run: testRun, Topic: chat, Key: fmt.Sprintf("%d-%d", w, i), Envelope: json.RawMessage(`1`)})
-				}
-			})
-		}
+	group.Wait()
+	close(errs)
 
-		group.Wait()
-		close(errs)
-
-		for err := range errs {
-			require.NoError(t, err)
-		}
-
-		all, err := stores[0].Topic(t.Context(), testRun, chat)
+	for err := range errs {
 		require.NoError(t, err)
-		require.Len(t, all, writers*each)
+	}
 
-		for i := 1; i < len(all); i++ {
-			assert.Less(t, all[i-1].Seq, all[i].Seq)
-		}
-	})
+	all, err := stores[0].Topic(t.Context(), testRun, chat)
+	require.NoError(t, err)
+	require.Len(t, all, writers*each)
+
+	for i := 1; i < len(all); i++ {
+		assert.Less(t, all[i-1].Seq, all[i].Seq)
+	}
 }
 
 func TestForget_DeletesTheMessagesOfTheRunsAndNoOther(t *testing.T) {
 	t.Parallel()
 
-	storetest.OnEachBackend(t, func(t *testing.T, database config.Database) {
-		t.Parallel()
+	storetest.OnEachBackend(t, runForget_DeletesTheMessagesOfTheRunsAndNoOther)
+}
 
-		s := openOn(t, database, t.TempDir())
-		put(t, s, testRun, chat, "a")
-		put(t, s, otherRun, chat, "b")
+func runForget_DeletesTheMessagesOfTheRunsAndNoOther(t *testing.T, database config.Database) {
+	t.Helper()
 
-		require.NoError(t, s.Forget(t.Context(), nil))
-		require.NoError(t, s.Forget(t.Context(), []string{testRun, "item-9-r1"}))
+	s := openOn(t, database, t.TempDir())
+	put(t, s, testRun, chat, "a")
+	put(t, s, otherRun, chat, "b")
 
-		held, err := s.Runs(t.Context())
-		require.NoError(t, err)
-		require.Len(t, held, 1)
-		assert.Equal(t, otherRun, held[0].Run)
-	})
+	require.NoError(t, s.Forget(t.Context(), nil))
+	require.NoError(t, s.Forget(t.Context(), []string{testRun, "item-9-r1"}))
+
+	held, err := s.Runs(t.Context())
+	require.NoError(t, err)
+	require.Len(t, held, 1)
+	assert.Equal(t, otherRun, held[0].Run)
 }
 
 func TestForgetHeld_AMessageThatCameAfterTheListStays(t *testing.T) {
 	t.Parallel()
 
-	storetest.OnEachBackend(t, func(t *testing.T, database config.Database) {
-		t.Parallel()
+	storetest.OnEachBackend(t, runForgetHeld_AMessageThatCameAfterTheListStays)
+}
 
-		s := openOn(t, database, t.TempDir())
-		put(t, s, testRun, chat, "old")
+func runForgetHeld_AMessageThatCameAfterTheListStays(t *testing.T, database config.Database) {
+	t.Helper()
 
-		held, err := s.Runs(t.Context())
-		require.NoError(t, err)
+	s := openOn(t, database, t.TempDir())
+	put(t, s, testRun, chat, "old")
 
-		put(t, s, testRun, chat, "new")
-		require.NoError(t, s.ForgetHeld(t.Context(), held))
+	held, err := s.Runs(t.Context())
+	require.NoError(t, err)
 
-		left, err := s.Topic(t.Context(), testRun, chat)
-		require.NoError(t, err)
-		assert.Equal(t, []string{"new"}, keysOf(left))
-	})
+	put(t, s, testRun, chat, "new")
+	require.NoError(t, s.ForgetHeld(t.Context(), held))
+
+	left, err := s.Topic(t.Context(), testRun, chat)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"new"}, keysOf(left))
 }
 
 func TestAt_MakesTheFileWithModeZeroSixHundredAtTheFirstUseAndOpensAgainAfterAClose(t *testing.T) {
@@ -321,10 +331,35 @@ func TestTopic_ARowThatIsNoMessageFailsTheRead(t *testing.T) {
 // callsOf returns one call of each function that reaches the database.
 func callsOf(ctx context.Context, s *Store) map[string]func() error {
 	return map[string]func() error{
-		"put":    func() error { return s.Put(ctx, Message{Run: testRun, Topic: chat, Key: "a", Envelope: json.RawMessage(`1`)}) },
+		"put": func() error {
+			return s.Put(ctx, Message{Run: testRun, Topic: chat, Key: "a", Envelope: json.RawMessage(`1`)})
+		},
 		"oldest": func() error { _, _, err := s.Oldest(ctx, testRun, []string{chat}, nil); return err },
 		"topic":  func() error { _, err := s.Topic(ctx, testRun, chat); return err },
 		"runs":   func() error { _, err := s.Runs(ctx); return err },
 		"forget": func() error { return s.Forget(ctx, []string{testRun}) },
 	}
+}
+
+func TestAt_AReadOfAFolderWithNoFileFindsNothingAndMakesNoFile(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	s := At(config.Database{}, dir)
+
+	all, err := s.Topic(t.Context(), testRun, chat)
+	require.NoError(t, err)
+	assert.Empty(t, all)
+
+	_, found, err := s.Oldest(t.Context(), testRun, []string{chat}, nil)
+	require.NoError(t, err)
+	assert.False(t, found)
+
+	held, err := s.Runs(t.Context())
+	require.NoError(t, err)
+	assert.Empty(t, held)
+
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	assert.Empty(t, entries)
 }
