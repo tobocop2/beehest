@@ -55,10 +55,10 @@ func (d *laneData) add(request AgentRequest) {
 	d.texts = append(d.texts, text)
 }
 
-// The first scoped review asks for changes, so the run has a plan, the implementer, a scoped review, a fix, a second scoped review and the full review.
 // noComments is the part of a data file that says that the item has no comment.
 const noComments = `"comments":[],"comments_cut":[],"comments_withheld":0,`
 
+// The first scoped review asks for changes, so the run has a plan, the implementer, a scoped review, a fix, a second scoped review and the full review.
 func TestExample_TheImplementerTheFixAndTheReviewsGetTheBaseRedsInTheDataFile(t *testing.T) {
 	t.Parallel()
 

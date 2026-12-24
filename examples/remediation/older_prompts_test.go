@@ -80,7 +80,7 @@ func TestLanePrompts_ThePlanListsEachPointAndTheReviewFindsAPointThatIsLeftOut(t
 	assert.Contains(t, review, "The list of the plan is no proof.")
 	assert.Contains(t, review, "Only a comment of the owner or an entry of `answers` can leave a point out")
 	assert.Contains(t, review, "A `wontfix` of the fix lane does not close such a finding: list it again with its `id`")
-	assert.Contains(t, review, "A finding can become public.")
+	assert.Contains(t, review, "A finding and your reply text can become public.")
 	assert.Contains(t, review, notAPoint)
 	assert.NotContains(t, review, "the text does not name", "the words of the pull request alone excuse no point")
 

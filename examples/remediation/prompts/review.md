@@ -103,7 +103,7 @@ A sentence that the change does not do is a finding.
 Only a comment of the owner or an entry of `answers` can leave a point out, and then the text of the pull request names it.
 A `wontfix` of the fix lane does not close such a finding: list it again with its `id`, and say that the lane must ask the owner through its output `hold`.
 A remark, a status, a claim of the work, a link alone and an approval ask for nothing, so they are no point.
-A finding can become public. For a point of a comment, name the number of the comment and what the change lacks, with no private detail.
+A finding and your reply text can become public. For a point of a comment, name the number of the comment and what the change lacks, with no private detail.
 If `draft` holds `edit_failed`, the run could not write the words of its lanes, and `title` and `text` are what stands on the pull request. A person can have written them, and a fix cannot change the words of a person, so a wrong or a missing sentence there is no finding. Quote each one in your reply text and say what is wrong with it: the approval comment shows your reply to the owner.
 
 **Read a log only by its summary lines** (rc, test results, `uniq -c` error sites, arm verdicts); never a whole log or its `tail`.
