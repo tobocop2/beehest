@@ -62,17 +62,18 @@ func (s *script) traced(b *starlark.Builtin, kwargs []starlark.Tuple, call func(
 	s.e.progress.say("%s step %s started", run, step)
 	value, err := call()
 	err = asMisfit(s.in.Item, err)
-
-	if !s.e.cutByExit(err) {
-		s.e.progress.ended(run, step, time.Since(started).Round(stepClock), err)
-	}
+	s.e.endStep(run, step, time.Since(started).Round(stepClock), err)
 
 	return value, err
 }
 
-// cutByExit reports whether the error is that of a step that the exit of the engine cut. Such a step did not fail: the run stays open, and the next launch runs the step again.
-func (e *Engine) cutByExit(err error) bool {
-	return err != nil && !errors.Is(err, errStopped) && e.ctx.Err() != nil
+// endStep writes the line that closes a step. A step that the exit of the engine cut gets no line: it did not fail, the run stays open, and the next launch runs the step again.
+func (e *Engine) endStep(run, step string, took time.Duration, err error) {
+	if err != nil && !errors.Is(err, errStopped) && e.ctx.Err() != nil {
+		return
+	}
+
+	e.progress.ended(run, step, took, err)
 }
 
 // ended writes the line that closes a step: stopped, failed or done.

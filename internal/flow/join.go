@@ -161,12 +161,8 @@ func (c *Client) movable(ctx context.Context, item, named string) (run, bool, er
 // CheckStart returns the refusal that a start of the item on an engine of the caller would give, from what the store holds. It changes nothing,
 // so a caller asks before it opens its engine: the launch of an engine recovers every open run, and a refused start must not do that.
 func (c *Client) CheckStart(ctx context.Context, item, project, file string, options ...RunOption) error {
-	in, err := pinnedInput(c.checker, item, project, file, options...)
+	in, err := c.checkedInput(item, project, file, options)
 	if err != nil {
-		return err
-	}
-
-	if err := in.check(); err != nil {
 		return err
 	}
 
@@ -246,16 +242,22 @@ func (c *Client) JoinRun(ctx context.Context, item, project, file string, option
 
 // joinInput pins the workflow file and refuses an input, or an engine of another build, that the start cannot use.
 func (c *Client) joinInput(item, project, file string, options []RunOption) (ItemInput, error) {
+	in, err := c.checkedInput(item, project, file, options)
+	if err != nil {
+		return ItemInput{}, err
+	}
+
+	return in, c.engineServes(in)
+}
+
+// checkedInput pins the workflow file and refuses an input that no start can use.
+func (c *Client) checkedInput(item, project, file string, options []RunOption) (ItemInput, error) {
 	in, err := pinnedInput(c.checker, item, project, file, options...)
 	if err != nil {
 		return ItemInput{}, err
 	}
 
-	if err := in.check(); err != nil {
-		return ItemInput{}, err
-	}
-
-	return in, c.engineServes(in)
+	return in, in.check()
 }
 
 // engineServes refuses an engine of another build, which cannot run the item. A start that continues an ended run needs no engine: the store holds the result.

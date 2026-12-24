@@ -94,14 +94,19 @@ type Steering interface {
 	Resuming
 	Forking
 	Holding
+	Starting
+	Canceling
+	Close() error
+}
+
+// Starting reads the open run of an item and starts a run of it with no engine of the command.
+type Starting interface {
 	// OpenRun returns the open run of the item: its pinned workflow file and the sandbox mode that it uses.
 	OpenRun(item string) (flow.OpenRun, error)
 	// CheckStart returns the refusal that a start of the item on an engine of the command would give, and changes nothing.
 	CheckStart(ctx context.Context, item, project, file string, options ...flow.RunOption) error
 	// JoinRun gives the item to the engine that holds the state folder and waits for its result.
 	JoinRun(ctx context.Context, item, project, file string, options ...flow.RunOption) (flow.ItemResult, error)
-	Canceling
-	Close() error
 }
 
 // Resuming reopens failed and canceled runs.

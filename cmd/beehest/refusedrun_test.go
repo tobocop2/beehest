@@ -229,16 +229,16 @@ func openRun(r refusedRig) {
 }
 
 var refusals = map[string]refusal{
-	"a failed run":                                    {failedRun, "shop", nil, "the last run of the item failed"},
-	"a failed run with on-open replace":               {failedRun, "shop", []string{"--on-open", "replace"}, "the last run of the item failed"},
-	"an open run of another project":                  {openRun, "depot", nil, "open run under another project"},
-	"an open run of another project with replace":     {openRun, "depot", []string{"--on-open", "replace"}, "open run under another project"},
+	"a failed run":                                {failedRun, "shop", nil, "the last run of the item failed"},
+	"a failed run with on-open replace":           {failedRun, "shop", []string{"--on-open", "replace"}, "the last run of the item failed"},
+	"an open run of another project":              {openRun, "depot", nil, "open run under another project"},
+	"an open run of another project with replace": {openRun, "depot", []string{"--on-open", "replace"}, "open run under another project"},
 	"a run of an older build whose file changed since": {func(r refusedRig) {
 		r.leaveOpen("older", "step wait:close started", r.runArgs(continuedItem, "shop", "workflow.star"))
 		r.write("flow/workflow.star", continuedFlow+"# changed\n")
 	}, "shop", nil, "was not moved to this build"},
 	"a delayed run of an older build": {func(r refusedRig) {
-		r.leaveOpen("older", "",r.runArgs(continuedItem, "shop", "workflow.star", "--debounce", "1h"))
+		r.leaveOpen("older", "", r.runArgs(continuedItem, "shop", "workflow.star", "--debounce", "1h"))
 	}, "shop", []string{"--debounce", "1h"}, "waits for its debounce window"},
 }
 
