@@ -1,4 +1,5 @@
-// Package stubgen writes the Python stubs that a Starlark language server reads for the builtins of a workflow file.
+// Package stubgen writes the files that come from the step modules: the Python stubs that a Starlark language server reads for the builtins of a
+// workflow file, and the lists of those builtins in the documents.
 package stubgen
 
 import (

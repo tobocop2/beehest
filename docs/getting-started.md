@@ -10,10 +10,14 @@ Pick one way.
 brew install --cask tobocop2/tap/beehest   # macOS
 curl -fsSL https://tobocop2.github.io/beehest/install.sh | sh   # macOS and Linux, no package manager
 docker run --rm ghcr.io/tobocop2/beehest:0.1.0-alpha.12 --version   # any platform with Docker
-nix profile install github:tobocop2/beehest   # Linux and macOS with Nix
+nix --extra-experimental-features 'nix-command flakes' profile install github:tobocop2/beehest/v0.1.0-alpha.12   # Linux and macOS with Nix
 ```
 
 On Arch Linux, use the install script. The AUR package `beehest-bin` comes with the first stable release. The Homebrew cask is for macOS only.
+
+The image holds `git` and `ssh`, and each release after 0.1.0-alpha.12 also holds `make`. It holds no agent program: to run agent steps in a container, build your own image on top of this one and add the agent CLI.
+
+On Linux amd64 with snap, each release after 0.1.0-alpha.12 also holds `beehest_linux_amd64.snap`. Download it and `beehest_linux_amd64.snap.sha256` from the release page, check the file with `sha256sum -c beehest_linux_amd64.snap.sha256`, and run `sudo snap install ./beehest_linux_amd64.snap --dangerous --classic`. snapd calls a file install `--dangerous` because the store did not sign it, and it does not update by itself.
 
 The image tag `latest` exists only from the first stable release. Run `beehest version` to see the version of your build.
 
@@ -35,7 +39,9 @@ The gate is `make check`, and it must write JUnit XML to `reports/*.xml`. The re
 
 The workflow runs the gate before the first agent step. If the gate cannot run, or if it fails on the base branch, the run stops and starts no agent. After you repair the base branch, start the item again with the commands in the error. An item with no commit of its own moves to the new base. If you amended or rebased the base branch, the item cannot move: add a new item with `beehest item add`, and run that item.
 
-`beehest init` sets no dollar cap. Set `max_budget_usd` and `max_run_budget_usd` in `runners.star` to limit the cost of a step and of a run.
+`beehest init` sets no dollar cap. Set `max_run_budget_usd` in `runners.star` to limit the cost of a run.
+
+With Claude Code or OpenCode, set `max_budget_usd` too, to limit the cost of a step. Do not set it with Codex or Gemini: these programs have no option to cap the cost, so the step does not start. With these two, the run cap also needs a [`price(...)`](design/configuration.md#price) line for your model.
 
 `beehest init` also writes the editor stubs of the builtins into `stubs/` of the config folder. The stubs are generated. `beehest run`, `beehest round continue`, `beehest round restart` and `beehest serve` replace them when the binary changes.
 
@@ -54,6 +60,8 @@ runner(name = "opencode", agent = "opencode", config_dir = "~/.local/share")
 - Codex: `~/.codex` holds the Codex login.
 - Gemini: `~` holds `.gemini`, which holds the Gemini login.
 - OpenCode: `~/.local/share` is the data folder that holds the OpenCode login.
+
+Codex and Gemini are new. The adapters are built and tested, but no run with a hosted model has proved them yet. See [agent runs](design/agent-runs.md).
 
 ## Set the repository
 

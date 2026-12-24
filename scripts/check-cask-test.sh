@@ -10,8 +10,10 @@ status=0
 dir=$(mktemp -d)
 
 base='https://github.com/tobocop2/beehest/releases/download/v1.0.0/beehest_#{version}'
-darwin=$(printf 'cask "beehest" do\n  version "1.0.0"\n  url "%s_darwin_arm64.tar.gz"\n  url "%s_darwin_amd64.tar.gz"\n' "$base" "$base")
+darwin=$(printf 'cask "beehest" do\n  version "1.0.0"\n  url "%s_darwin_arm64.tar.gz"\n  url "%s_darwin_amd64.tar.gz"\n  desc "Runs coding agents"\n  homepage "https://github.com/tobocop2/beehest"\n' "$base" "$base")
 printf '%s\nend\n' "$darwin" > "$dir/good.rb"
+printf '%s\nend\n' "$darwin" | sed 's/desc "Runs coding agents"/desc ""/' > "$dir/nodesc.rb"
+printf '%s\nend\n' "$darwin" | sed 's|homepage "https://github.com/tobocop2/beehest"|homepage ""|' > "$dir/nohomepage.rb"
 printf '%s\n  url "%s_linux_amd64.tar.gz"\nend\n' "$darwin" "$base" > "$dir/linux.rb"
 printf '%s\nend\n' "$darwin" | grep -v 'darwin_arm64' > "$dir/missing.rb"
 printf '%s\nend\n' "$darwin" | grep -v 'darwin_arm64' > "$dir/broken.rb"
@@ -38,6 +40,8 @@ expect linux 1.0.0 1
 expect missing 1.0.0 1
 expect broken 1.0.0 1
 expect good 2.0.0 1
+expect nodesc 1.0.0 1
+expect nohomepage 1.0.0 1
 
 # With no version argument, the script reads dist/metadata.json of the current folder, as the CI step does.
 mkdir -p "$dir/with-meta/dist" "$dir/no-meta"
