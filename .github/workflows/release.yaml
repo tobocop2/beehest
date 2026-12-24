@@ -35,8 +35,6 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.tag || github.ref }}
 
       - uses: actions/setup-go@v7
         with:
@@ -46,7 +44,7 @@ jobs:
       - name: Install the tag with go install
         run: sh scripts/check-go-install.sh "$TAG"
         env:
-          TAG: ${{ inputs.tag || github.ref_name }}
+          TAG: ${{ github.ref_name }}
 
   release:
     # The snap is not a goreleaser channel: a run for it alone publishes the snap only.
