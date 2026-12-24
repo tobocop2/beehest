@@ -27,6 +27,7 @@ import (
 	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/forge"
+	forgegithub "github.com/tobocop2/beehest/internal/forge/github"
 	"github.com/tobocop2/beehest/internal/gate"
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/host/program"
@@ -279,8 +280,27 @@ func (e2eFiles) Review(context.Context, string, string, int, flow.ReviewRequest)
 	return 0, nil
 }
 
+// e2eGH is the fake gh of a script that keeps its draft on GitHub: Open and Edit then go through the GitHub adapter and the edit of beehest.
+const e2eGH = "fake/gh"
+
+// onGitHub returns the pull requests of the fake gh of the script, and false when the script has none.
+func (f e2eFiles) onGitHub(project string) (pulls, bool) {
+	gh := filepath.Join(f.dir, e2eGH)
+	if _, err := os.Stat(gh); err != nil {
+		return pulls{}, false
+	}
+
+	return pulls{projects: map[string]config.Project{project: {}}, forge: func(model.Project) (forge.Forge, error) {
+		return forgegithub.New("example/shop", proc.NewExecRunner(gh, f.dir))
+	}}, true
+}
+
 // Open writes the title and the text of the draft to opened.log.
-func (f e2eFiles) Open(_ context.Context, _, _ string, request flow.OpenRequest) (flow.OpenResult, error) {
+func (f e2eFiles) Open(ctx context.Context, project, item string, request flow.OpenRequest) (flow.OpenResult, error) {
+	if on, ok := f.onGitHub(project); ok {
+		return on.Open(ctx, project, item, request)
+	}
+
 	if err := os.WriteFile(filepath.Join(f.dir, "opened.log"), []byte(request.Title+"\n"+request.Body+"\n"), e2eFileMode); err != nil {
 		return flow.OpenResult{}, err
 	}
@@ -683,8 +703,11 @@ work=$step
 if [ "$step" = answer ] && [ -e fix-hold.json ]; then work=fix; fi
 if [ "$step" = fix ] && [ -e fix-hold.json ]; then work=ask; fi
 if [ "$work" = fix ] && [ -e fix-commits ]; then git -C tree -c user.name=e2e -c user.email=e2e@example.com commit -q --allow-empty -m fix; fi
+# When the file fix-text exists, each fix writes its first line as the text of the draft.
 if [ "$work" = fix ]; then
-  printf '{"report":"# Report\\n","uncaused":"[]","hold":"","resolved":"[]","wontfix":"[]","pr_title":"The change","pr_text":"It does the change."}\n' > "$(field write)"
+  words="It does the change."
+  if [ -e fix-text ]; then words=$(sed -n 1p fix-text); fi
+  printf '{"report":"# Report\\n","uncaused":"[]","hold":"","resolved":"[]","wontfix":"[]","pr_title":"The change","pr_text":"%s"}\n' "$words" > "$(field write)"
 fi
 if [ "$work" = ask ]; then cat fix-hold.json > "$(field write)"; fi
 # The sweep step answers its report output and records the first line of the prompt of the example, the line that loads the skill. The line before it is the login line of this harness.
@@ -1134,7 +1157,11 @@ func (e2eFiles) Feedback(context.Context, string, string, int) (flow.PullFeedbac
 	return flow.PullFeedback{}, nil
 }
 
-func (e2eFiles) Edit(context.Context, string, string, flow.EditRequest) (flow.EditResult, error) {
+func (f e2eFiles) Edit(ctx context.Context, project, item string, request flow.EditRequest) (flow.EditResult, error) {
+	if on, ok := f.onGitHub(project); ok {
+		return on.Edit(ctx, project, item, request)
+	}
+
 	return flow.EditResult{}, nil
 }
 

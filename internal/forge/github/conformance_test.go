@@ -67,7 +67,7 @@ func conformanceServing(t *testing.T) forge.Forge {
 
 	run := &proctest.Scripted{}
 	run.Plan(toJSON(t, []any{[]fields{{"user": fields{"login": forgetest.SevenReviewer}, "state": "APPROVED"}}}), "api", "--paginate", "--slurp", "repos/owner/name/pulls/7/reviews")
-	run.Plan(forgetest.SevenBody, "pr", "view", "7", "-R")
+	run.Plan(forgetest.SevenBody+"\n", "pr", "view", "7", "-R")
 	run.Plan(toJSON(t, fields{
 		"title": forgetest.SevenTitle, "number": forgetest.Seven, "headRefName": forgetest.SevenBranch, "headRefOid": forgetest.SevenTip, "author": fields{"login": forgetest.SevenReviewer}, "state": forgetest.SevenState, "baseRefName": forgetest.SevenBase, "assignees": []fields{{"login": forgetest.SevenAssignee}},
 		"isDraft": true, "labels": []fields{{"name": forgetest.SevenHold}}, "body": forgetest.SevenBody, "reviews": []fields{}, "reviewRequests": []fields{{"login": forgetest.SevenAsked}},

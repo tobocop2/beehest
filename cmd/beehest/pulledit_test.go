@@ -160,7 +160,7 @@ func TestPullsEdit_APullRequestOfAnotherAuthorOnTheGitHubAdapterWritesNothing(t 
 
 	run := &proctest.Scripted{}
 	run.Plan(`[{"number":9}]`, "--state", "open")
-	run.Plan("old-body", "--json", "body")
+	run.Plan("old-body\n", "--json", "body")
 	run.Plan("old-title\n", "issue", "view", "9")
 	run.Plan(`{"author":{"login":"dev"}}`, "--json", "author")
 	run.Plan("me\n", "api", "user")

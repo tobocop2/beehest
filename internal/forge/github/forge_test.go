@@ -599,16 +599,30 @@ func TestCommitters_Refusals(t *testing.T) {
 func TestPRBody(t *testing.T) {
 	t.Parallel()
 
-	f, run := fixed(t, "Closes #4\r\n")
+	for name, body := range map[string]string{
+		"a plain text":                      "Closes #4",
+		"a text that ends with line breaks": "Closes #4\n\n",
+		"an empty text":                     "",
+		"a text with CRLF":                  "Closes #4\r\nmore\r\n",
+		"a text of only line breaks":        "\n\n",
+		"a text of only CRLF":               "\r\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	body, err := f.PRBody(context.Background(), 8)
-	require.NoError(t, err)
-	assert.Equal(t, "Closes #4\r\n", body)
-	assert.Equal(t, [][]string{{"pr", "view", "8", "-R", repo, "--json", "body", "--jq", ".body"}}, run.Calls)
+			// gh ends the text that --jq prints with one line break, also after an empty text.
+			f, run := fixed(t, body+"\n")
 
-	f, _ = failing(t, "")
+			got, err := f.PRBody(context.Background(), 8)
+			require.NoError(t, err)
+			assert.Equal(t, body, got, "the text is the one on GitHub")
+			assert.Equal(t, [][]string{{"pr", "view", "8", "-R", repo, "--json", "body", "--jq", ".body"}}, run.Calls)
+		})
+	}
 
-	_, err = f.PRBody(context.Background(), 8)
+	f, _ := failing(t, "")
+
+	_, err := f.PRBody(context.Background(), 8)
 	require.EqualError(t, err, "cannot read the body of pull request 8 in owner/name, so the Closes lines at the first review are unknown.")
 }
 
