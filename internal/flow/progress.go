@@ -69,7 +69,8 @@ func (s *script) traced(b *starlark.Builtin, kwargs []starlark.Tuple, call func(
 
 // endStep writes the line that closes a step. A step that the exit of the engine cut gets no line: it did not fail, the run stays open, and the next launch runs the step again.
 func (e *Engine) endStep(run, step string, took time.Duration, err error) {
-	if err != nil && !errors.Is(err, errStopped) && e.ctx.Err() != nil {
+	// An engine that was never opened has no context, and nothing stops it.
+	if err != nil && !errors.Is(err, errStopped) && e.ctx != nil && e.ctx.Err() != nil {
 		return
 	}
 

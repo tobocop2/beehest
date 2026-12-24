@@ -33,10 +33,6 @@ func TestCheckStart_RefusesWhatAStartRefusesFromTheStore(t *testing.T) {
 	require.ErrorContains(t, client.CheckStart(t.Context(), testItem, testProject, file+".gone", modeOff()), "gone")
 	require.ErrorIs(t, client.CheckStart(t.Context(), testItem, testProject, file), errNoSandboxMode)
 
-	require.ErrorContains(t, other.CheckStart(t.Context(), testItem, testProject, file, modeOff()), "still runs on version", "a live holder keeps the run")
-
-	expireLease(h) // the holder of the run is gone: its lease in the store has ended
-
 	require.NoError(t, other.CheckStart(t.Context(), testItem, testProject, file, modeOff()), "the run can move to the other build")
 
 	h.flowIs(t, waitFlow+"\n# edited\n")

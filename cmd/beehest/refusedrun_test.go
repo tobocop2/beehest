@@ -55,6 +55,12 @@ func newRefusedRig(t *testing.T, step string) refusedRig {
 	}))
 	rig.base = e2eFlow(rig.work, filepath.Join(rig.work, "bin"))
 
+	// The gate reads the commit that it ran on from this git folder.
+	tree := filepath.Join(rig.work, "tree")
+	require.NoError(t, os.MkdirAll(tree, e2eFolderMode))
+	runGit(t, tree, "init", "-q")
+	runGit(t, tree, "-c", "user.name=e2e", "-c", "user.email=e2e@example.com", "commit", "-q", "--allow-empty", "-m", "start")
+
 	return refusedRig{rig}
 }
 
@@ -155,7 +161,7 @@ func (r refusedRig) besideOther(step string, args []string) (code int, stderr st
 
 	flows := r.factory()
 	open := flows.Engine
-	started := "run item-" + otherItem + "-r1 step " + step + " started"
+	started := "item-" + otherItem + "-r1 step " + step + " started"
 	flows.Engine = func(ctx context.Context, cfg config.Config, opts flow.Options) (cli.Runner, error) {
 		opened.Add(1)
 
