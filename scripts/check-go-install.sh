@@ -10,14 +10,15 @@ work=$(mktemp -d)
 cd "$work"
 export GOBIN="$work/bin" GOMODCACHE="$work/mod" GOWORK=off GOFLAGS=-modcacherw
 
-# The module proxy learns a new tag on its first request, so a lookup can fail for a short time.
-tries=1
+# The module proxy can say for 30 minutes that a new tag does not exist, when somebody asked for it before the tag did.
+# 120 waits of 15 seconds are 30 minutes.
+waits=0
 until go install "github.com/tobocop2/beehest/cmd/beehest@$tag"; do
-	if [ "$tries" -ge 5 ]; then
-		echo "check-go-install: go install failed 5 times for $tag"
+	if [ "$waits" -ge 120 ]; then
+		echo "check-go-install: go install still fails after 30 minutes of waits for $tag"
 		exit 1
 	fi
-	tries=$((tries + 1))
+	waits=$((waits + 1))
 	sleep 15
 done
 
