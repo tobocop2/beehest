@@ -685,6 +685,8 @@ func (e *Engine) launchAndSchedule() error {
 		return err
 	}
 
+	e.followInbox()
+
 	if err := dbos.Launch(e.ctx); err != nil {
 		return fmt.Errorf("start the workflow engine: %w", err)
 	}

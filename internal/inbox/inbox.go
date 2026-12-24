@@ -46,11 +46,13 @@ CREATE INDEX IF NOT EXISTS messages_by_topic ON messages (run, topic, seq);
 `
 
 // postgresSequence makes the database give seq to each new message, because Postgres runs writers at the same time and two of them can compute one number.
+// The trigger also tells the address of the message to every connection that listens. The database sends that at the commit of the insert, so no reader hears of a message that it cannot see.
 const postgresSequence = `
 CREATE SEQUENCE IF NOT EXISTS messages_seq;
 CREATE OR REPLACE FUNCTION take_messages_seq() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
 	NEW.seq := nextval('messages_seq');
+	PERFORM pg_notify('` + wakeChannel + `', NEW.run || ' ' || NEW.topic);
 	RETURN NEW;
 END
 $$;
@@ -60,8 +62,9 @@ CREATE TRIGGER messages_seq BEFORE INSERT ON messages FOR EACH ROW EXECUTE FUNCT
 
 const (
 	// insertMessage names the key as the one conflict that inserts nothing, so any other conflict is an error and no message is lost in silence.
+	// The number is the time of the send, or the next one after the highest number. So a number is not used again after its message is deleted, and Follow finds each new message above the last one.
 	insertMessage = `INSERT INTO messages (run, key, topic, envelope, seq, sent)
-SELECT CAST($1 AS TEXT), CAST($2 AS TEXT), CAST($3 AS TEXT), CAST($4 AS TEXT), COALESCE(MAX(seq), 0) + 1, CAST($5 AS BIGINT) FROM messages WHERE true
+SELECT CAST($1 AS TEXT), CAST($2 AS TEXT), CAST($3 AS TEXT), CAST($4 AS TEXT), CASE WHEN MAX(seq) >= CAST($5 AS BIGINT) THEN MAX(seq) + 1 ELSE CAST($5 AS BIGINT) END, CAST($5 AS BIGINT) FROM messages WHERE true
 ON CONFLICT (run, key) DO NOTHING`
 	readNumbers  = `SELECT seq FROM messages WHERE run = $1 AND topic IN %s ORDER BY seq`
 	readMessage  = `SELECT run, key, topic, envelope, seq, sent FROM messages WHERE run = $1 AND seq = $2`
@@ -90,6 +93,7 @@ type Held struct {
 type Store struct {
 	database config.Database
 	dir      string
+	waits    *waits
 
 	mu sync.Mutex
 	db *sql.DB
@@ -97,7 +101,7 @@ type Store struct {
 
 // At returns the store of a state folder, which opens at its first use, so a command that uses no message opens no file.
 func At(database config.Database, stateDir string) *Store {
-	return &Store{database: database, dir: stateDir}
+	return &Store{database: database, dir: stateDir, waits: newWaits()}
 }
 
 // Open returns the store of a state folder and opens it. On SQLite the messages are in inbox.db in the folder, which must exist. On Postgres they are in the schema beehest.
@@ -155,11 +159,15 @@ func (s *Store) Close() error {
 	return db.Close()
 }
 
-// Put stores a message. A second message to the run with the same key stores nothing, so a send can run again.
+// Put stores a message and then wakes the waits of this process for it. A second message to the run with the same key stores nothing, so a send can run again.
 func (s *Store) Put(ctx context.Context, msg Message) error {
 	db, err := s.handle(ctx)
 	if err == nil {
 		_, err = db.ExecContext(ctx, insertMessage, msg.Run, msg.Key, msg.Topic, string(msg.Envelope), time.Now().UnixMilli())
+	}
+
+	if err == nil {
+		s.waits.wake(addressOf(msg.Run, msg.Topic))
 	}
 
 	return wrapped("store a message to run "+msg.Run, err)

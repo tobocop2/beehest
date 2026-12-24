@@ -14,9 +14,19 @@ The messages to a run are not in the store of DBOS. The package `internal/inbox`
 
 **Why beehest owns it.** A rewind of DBOS deletes the unread messages of the run, and `beehest resume` is a rewind. A rewind never touches the store of beehest.
 
-**A take.** `recv`, `wait` and `first_of` take a message in one recorded step, `inbox:take`. The step looks at the inbox about once a second until a message comes or the time of the wait ends. Its record holds the number of the message, and that record is the only mark that the message is taken. A cancel or a crash during the step records nothing, so the message stays unread. A rewind that drops the step gives the message back.
+**A take.** `recv`, `wait` and `first_of` take a message in one recorded step, `inbox:take`. The step reads the inbox, sleeps until a wake or the end of the wait, and reads again. Its record holds the number of the message, and that record is the only mark that the message is taken. A cancel or a crash during the step records nothing, so the message stays unread. A rewind that drops the step gives the message back.
 
-**The order.** Each message gets the next number of the store. A run takes the message with the lowest number that no recorded step of it holds. On Postgres a message can commit after one with a higher number, so the run compares each number with the ones that it took, and not with the highest.
+**A wake.** Each engine has one follower that wakes its waits, so an idle wait reads nothing. The way is the one of DBOS (`dbos/internal/sysdb/notifier.go`).
+
+- A wait subscribes in memory before its first read, so a message that comes after that read wakes it.
+- A send of the same process wakes the wait after the commit.
+- On Postgres a trigger tells the run and the topic of each new message with `NOTIFY`. The engine has one connection that listens, outside the pool. When a lost connection comes back, every wait wakes once.
+- On SQLite the follower asks the store once a second for the messages above the last number that it saw, with one read for all waits.
+- The follower also wakes each wait whose time is over on the clock, because a timer stands still while the machine sleeps.
+
+A wake only says that a read can find something. A lost wake costs time and no message: each wait also reads the inbox once a minute.
+
+**The order.** Each message gets a higher number than the messages in the store. A run takes the message with the lowest number that no recorded step of it holds. On Postgres a message can commit after one with a higher number, so the run compares each number with the ones that it took, and not with the highest.
 
 **A send.** `send` stores the message inside its own recorded step. The key of the message holds the id of the send, the time that the store made the sending run, and a hash of the value. A crash after the insert runs the step again, and the second insert stores nothing.
 

@@ -265,7 +265,7 @@ On SQLite, the local claim store covers one state folder, on one machine. Two ma
 
 ### The inbox store
 
-The package `inbox` holds the messages to the runs in `inbox.db` in the state folder, with mode 0600. If `BEEHEST_DATABASE_URL` holds a Postgres address, the rows are in the schema `beehest` of that database and the package makes no file. The first message makes the file, so a command that only reads makes none. The engine and the commands `answer`, `say` and `send` write to it at the same time. [The inbox of a run](durable-loop.md#the-inbox-of-a-run) says how a run takes a message.
+The package `inbox` holds the messages to the runs in `inbox.db` in the state folder, with mode 0600. If `BEEHEST_DATABASE_URL` holds a Postgres address, the rows are in the schema `beehest` of that database and the package makes no file. The first message makes the file, so a command that only reads makes none. The engine and the commands `answer`, `say` and `send` write to it at the same time. The package also wakes the waits of the engine for a new message. That part is ported from DBOS, and `LICENSE.dbos` holds its license. [The inbox of a run](durable-loop.md#the-inbox-of-a-run) says how a run takes a message.
 
 | Command | Does |
 |---|---|

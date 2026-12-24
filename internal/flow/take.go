@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -20,6 +21,8 @@ import (
 const (
 	// takeStep is the step that records one take from the inbox of the run: the message, or that the wait ended with none.
 	takeStep = "inbox:take"
+	// slowLook is the most time between two reads of the inbox by one wait. A wait reads when a wake comes, and this read finds a message whose wake was lost.
+	slowLook = time.Minute
 	// takeFailures is how many reads of the inbox in a row can fail before the take fails. With the poll of one second a wait outlives a restart of the database.
 	takeFailures = 300
 )
@@ -68,9 +71,13 @@ type inboxWait struct {
 	until  time.Time
 }
 
-// oldestBefore looks for a message at once and then once for each poll until the time. The time is on the wall clock, so a machine that slept past it ends the wait at the next look.
+// oldestBefore looks for a message at once and then after each wake until the time. It subscribes before the first look, so a message that comes between the look and the sleep wakes it.
+// The time is on the wall clock, so a machine that slept past it ends the wait at the next beat of followInbox.
 // A read that fails is tried again at the next poll, up to takeFailures reads in a row.
 func (e *Engine) oldestBefore(ctx context.Context, wait inboxWait) (takenMessage, error) {
+	wake, release := e.inbox.Subscribe(wait.run, wait.topics, wait.until)
+	defer release()
+
 	for failures := 0; ; {
 		taken, done, err := e.lookInbox(ctx, wait)
 		if done || err != nil && (ctx.Err() != nil || failures == takeFailures) {
@@ -79,7 +86,7 @@ func (e *Engine) oldestBefore(ctx context.Context, wait inboxWait) (takenMessage
 
 		failures = e.failedInARow(ctx, wait.run, failures, err)
 
-		if err := proc.Sleep(ctx, e.untilLook(wait.until, err != nil)); err != nil {
+		if err := e.untilLook(ctx, wake, wait.until, err != nil); err != nil {
 			return takenMessage{}, err
 		}
 	}
@@ -114,14 +121,38 @@ func (e *Engine) failedInARow(ctx context.Context, run string, before int, err e
 	return before + 1
 }
 
-// untilLook is the time to the next look: the poll, or the time left when that is shorter. A look after a failed read waits the whole poll.
-func (e *Engine) untilLook(until time.Time, failed bool) time.Duration {
-	poll := cmp.Or(e.deps.Clock.Poll, followPoll)
+// untilLook waits for the next look: a wake, the time of the wait, or slowLook. A look after a failed read comes one poll later.
+func (e *Engine) untilLook(ctx context.Context, wake <-chan struct{}, until time.Time, failed bool) error {
 	if failed {
-		return poll
+		return proc.Sleep(ctx, e.inboxPoll())
 	}
 
-	return min(poll, max(until.Sub(e.deps.Clock.reading()), shortestReceive))
+	timer := time.NewTimer(min(cmp.Or(e.deps.Clock.Look, slowLook), max(until.Sub(e.deps.Clock.reading()), shortestReceive)))
+	defer timer.Stop()
+
+	select {
+	case <-ctx.Done():
+		return errors.Join(ctx.Err(), context.Cause(ctx))
+	case <-wake:
+	case <-timer.C:
+	}
+
+	return nil
+}
+
+// inboxPoll is the time between two beats of followInbox.
+func (e *Engine) inboxPoll() time.Duration { return cmp.Or(e.deps.Clock.Poll, followPoll) }
+
+// followInbox starts the one follower of the inbox that wakes the waits of this engine, and stops it when the engine shuts down.
+func (e *Engine) followInbox() {
+	ctx, stop := context.WithCancel(e.ctx)
+	beat := inbox.Beat{Every: e.inboxPoll(), Now: e.deps.Clock.reading}
+
+	e.tickRun.Go(func() { e.inbox.Follow(ctx, beat, e.logger) })
+	e.tickRun.Go(func() {
+		<-e.tickEnd
+		stop()
+	})
 }
 
 // takenOf reads the envelope of a stored message.
