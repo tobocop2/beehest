@@ -179,3 +179,78 @@ func TestExecRunner_ACapSetsThePidsMaxOfTheScopeToTheCapPlusOne(t *testing.T) {
 	require.NoError(t, done.SetupErr)
 	assert.Equal(t, "max=5\n", done.Stdout)
 }
+
+// unitRunner puts a systemd-run first on PATH that runs the command after "--", or, with refuse true, starts no unit.
+func unitRunner(t *testing.T, refuse bool) {
+	t.Helper()
+
+	script := "#!/bin/sh\nwhile [ \"$1\" != -- ]; do shift; done\nshift\nexec \"$@\"\n"
+	if refuse {
+		script = "#!/bin/sh\ncase \"$*\" in *--unit=*) exit 1 ;; esac\n"
+	}
+
+	dir := t.TempDir()
+	require.NoError(t, exectest.Write(filepath.Join(dir, "systemd-run"), script))
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH")) //nolint:forbidigo // the test puts its own systemd-run first
+}
+
+// inUnit runs "printf %s ran" in the scope unit and returns what it printed.
+func inUnit(t *testing.T, unit string) string {
+	t.Helper()
+
+	cmd := exec.CommandContext(t.Context(), "printf", "%s", "ran")
+
+	var out strings.Builder
+
+	cmd.Stdout = &out
+
+	require.NoError(t, proc.Scope(t.Context(), cmd, unit))
+
+	_ = cmd.Run() //nolint:errcheck // the test of a unit that does not start reads the output and the mark
+
+	return out.String()
+}
+
+func TestExpectStart_ACommandThatRanInItsScopeCountsAsStarted(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	unitRunner(t, false)
+
+	unit := proc.NewUnit()
+	started, err := proc.ExpectStart(unit)
+	require.NoError(t, err)
+
+	assert.Equal(t, "ran", inUnit(t, unit))
+	assert.True(t, started())
+}
+
+func TestExpectStart_ACommandWhoseScopeDidNotStartDoesNotAndLeavesNoMark(t *testing.T) {
+	unitRunner(t, true)
+	t.Setenv("TMPDIR", t.TempDir())
+
+	unit := proc.NewUnit()
+	started, err := proc.ExpectStart(unit)
+	require.NoError(t, err)
+
+	assert.Empty(t, inUnit(t, unit))
+	assert.False(t, started())
+
+	left, err := os.ReadDir(os.TempDir())
+	require.NoError(t, err)
+	assert.Empty(t, left)
+}
+
+func TestExpectStart_NoUnitCountsAsStartedAndAMarkThatCannotBeMadeIsAnError(t *testing.T) {
+	started, err := proc.ExpectStart("")
+	require.NoError(t, err)
+	assert.True(t, started())
+
+	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "gone"))
+
+	_, err = proc.ExpectStart("beehest-x")
+	require.ErrorContains(t, err, "mark the start of the systemd scope beehest-x")
+}
+
+func TestScopeAdvice_NamesTheFix(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", "")
+
+	assert.Contains(t, proc.ScopeAdvice(), "set agents.reap_leftovers = False")
+}

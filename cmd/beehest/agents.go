@@ -417,14 +417,14 @@ func (a agents) unpricedCapNote(adapter agent.Adapter, request flow.AgentRequest
 		return ""
 	}
 
-	if profile := adapter.Profile(); profile.BudgetFlag != "" || profile.StreamsCost {
+	if adapter.Profile().CapsCost() {
 		return ""
 	}
 
 	name := modelPhrase(request.Model)
 	if agent.LowerCap(a.maxBudget, request.MaxBudget) > 0 {
 		return fmt.Sprintf("The step has a cost cap for one run, but the agent CLI has no option to cap the cost, and %s has no price in the price table. "+
-			"The step did not start. Set agents.max_budget_usd to 0 and remove max_budget from the step.", name)
+			"The step did not start. %s", name, agent.StepCapAdvice)
 	}
 
 	return fmt.Sprintf("The run has a cost cap, but the agent CLI cannot cap dollars itself and %s has no price in the price table, so beehest cannot check the cap. "+

@@ -45,7 +45,7 @@ func TestWeekCap_CostsOfAllItemsInsideTheWindowOverTheCapRefuseTheNextStep(t *te
 	engine.maxWeekBudget = 5
 
 	// The next step belongs to a third item, which has recorded nothing: only the sum of the other two items can stop it.
-	got, err := engine.checkCaps("q", runID("3", 1))
+	got, err := engine.checkCaps("q", runID("3", 1), "")
 
 	require.NoError(t, err)
 	require.NotNil(t, got.Stop, "the sum of the two items is over the cap of the week")
@@ -67,7 +67,7 @@ func TestWeekCap_TheSameCostsOutsideTheWindowAllowTheNextStep(t *testing.T) {
 	later := time.Now().Add(8 * 24 * time.Hour)
 	at.Store(&later)
 
-	got, err := engine.checkCaps("q", runID("3", 1))
+	got, err := engine.checkCaps("q", runID("3", 1), "")
 
 	require.NoError(t, err)
 	assert.Nil(t, got.Stop, "the executions started eight days before the check")
@@ -83,14 +83,14 @@ func TestWeekCap_AnExecutionThatStartedExactlyOneWindowAgoCountsAndOneMillisecon
 	onTheEdge := started.Add(weekWindow)
 	at.Store(&onTheEdge)
 
-	got, err := engine.checkCaps("q", runID("2", 1))
+	got, err := engine.checkCaps("q", runID("2", 1), "")
 	require.NoError(t, err)
 	require.NotNil(t, got.Stop, "an execution that started at the start of the window counts")
 
 	past := started.Add(weekWindow + time.Millisecond)
 	at.Store(&past)
 
-	got, err = engine.checkCaps("q", runID("2", 1))
+	got, err = engine.checkCaps("q", runID("2", 1), "")
 	require.NoError(t, err)
 	assert.Nil(t, got.Stop, "an execution that started before the start of the window does not count")
 }
@@ -100,7 +100,7 @@ func TestWeekCap_AnAbsentCapStopsNothingWhateverTheLedgerHolds(t *testing.T) {
 
 	engine, _ := weekLedger(t, map[string]float64{"1": 600}, time.Now())
 
-	got, err := engine.checkCaps("q", runID("2", 1))
+	got, err := engine.checkCaps("q", runID("2", 1), "")
 
 	require.NoError(t, err)
 	assert.Nil(t, got.Stop)
@@ -113,7 +113,7 @@ func TestWeekCap_AnExecutionWithNoCostFailsTheCheckAndNamesTheCap(t *testing.T) 
 	engine.maxWeekBudget = 5
 	seedSpend(t, engine, "call-open", runID("2", 1), "2", time.Now(), nil)
 
-	got, err := engine.checkCaps("q", runID("3", 1))
+	got, err := engine.checkCaps("q", runID("3", 1), "")
 
 	require.ErrorContains(t, err, "the cost is unknown")
 	require.ErrorContains(t, err, "agents.max_week_budget_usd")
@@ -154,7 +154,7 @@ func TestWeekCap_ACapCheckWhoseLedgerReadFailsReturnsTheErrorAndNoStop(t *testin
 
 	failing := &Engine{ctx: engine.ctx, ledger: closed, maxWeekBudget: 5}
 
-	got, err := failing.checkCaps("q", runID("2", 1))
+	got, err := failing.checkCaps("q", runID("2", 1), "")
 
 	require.ErrorContains(t, err, "sum the spend in the ledger")
 	assert.Nil(t, got.Stop)

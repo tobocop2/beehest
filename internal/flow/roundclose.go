@@ -271,11 +271,22 @@ func (c *Client) passPlan(item string, plan attemptPlan) (attemptPlan, error) {
 		return plan, err
 	}
 
-	if open.Status.ApplicationVersion != c.version {
-		return attemptPlan{}, namedVersions(fmt.Errorf("%w: pass %s of %s is open under the build that started it. Run beehest round restart %s, then start again", errStranded, open.Status.ID, item, model.KeyArgs(key)), open, c.version)
+	if err := c.refuseStrandedPass(item, open); err != nil {
+		return attemptPlan{}, err
 	}
 
 	return attemptPlan{Join: open.Status.ID}, nil
+}
+
+// refuseStrandedPass refuses an open pass that the build which started it no longer serves, and names round restart. A pass never moves to another build by a start.
+func (c *Client) refuseStrandedPass(item string, open run) error {
+	if open.Status.ApplicationVersion == c.version {
+		return nil
+	}
+
+	key, _ := model.RoundKey(item)
+
+	return namedVersions(fmt.Errorf("%w: pass %s of %s is open under the build that started it. Run beehest round restart %s, then start again", errStranded, open.Status.ID, item, model.KeyArgs(key)), open, c.version)
 }
 
 // openPass returns the run of the round of the base when it is a pass that has not ended.

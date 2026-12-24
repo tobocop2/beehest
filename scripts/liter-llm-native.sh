@@ -11,11 +11,16 @@
 # it with one symlink, <version>-<platform>. A reader finds the symlink or finds nothing, and the folder behind the symlink is complete and never written again.
 # Each tree copies the link file of the published build into its package. The link file names the folder of the build, so the link reads the published archive.
 #
+# The platform is the operating system of uname -s and the processor of go env GOARCH, because the setup tool and the link take the processor of Go.
+# uname -m can name another one, as with an amd64 Go on an arm64 Mac.
+#
 # The store must lie outside the working directory, the temp folder and the module cache: the Go tool scans every archive in #cgo LDFLAGS that lies in
 # one of them, and it refuses the .llvmbc section of this archive. LITER_LLM_STORE sets another store, as an absolute path.
 #
 # Every run checks the published sum of the archive against the sum pinned in scripts/liter-llm-native.sha256, so a run needs the network, with a published build or without one.
-# The setup tool takes no local archive: it downloads the archive and its .sha256 file itself, from LITER_LLM_GO_NATIVE_BASE_URL or the release. So a build fetches the sum a second time.
+# A run that takes the lock fetches the sum twice, before the lock and again under it. Only a build fetches the archive, once.
+# The setup tool takes no local archive. A build checks the sum of the bytes it got against the pin, and unpacks them into the cache folder of the setup tool, which then finds the library.
+# The script gives the tool no address to download from, so a tool that does not find the library fails. A release that is replaced after the first check stops the build.
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -32,10 +37,11 @@ Linux) os=linux cache=${XDG_CACHE_HOME:-$HOME/.cache} ;;
 *) echo "liter-llm-native: no native archive is pinned for $(uname -s)"; exit 1 ;;
 esac
 
-case $(uname -m) in
-x86_64 | amd64) arch=x86_64 ;;
-arm64 | aarch64) if [ "$os" = macos ]; then arch=arm64; else arch=aarch64; fi ;;
-*) echo "liter-llm-native: no native archive is pinned for $(uname -m)"; exit 1 ;;
+goarch=$(cd "$root" && go env GOARCH)
+case $goarch in
+amd64) arch=x86_64 ;;
+arm64) if [ "$os" = macos ]; then arch=arm64; else arch=aarch64; fi ;;
+*) echo "liter-llm-native: no native archive is pinned for $goarch"; exit 1 ;;
 esac
 
 platform=$os-$arch
@@ -111,9 +117,32 @@ if [ ! -e "$published/shim/$shim" ]; then
 		gocache=$(cd "$root" && go env GOCACHE)
 		pkgname=$(cd "$root/$pkg" && go list -f '{{.Name}}')
 		mkdir "$build/home" "$build/shim"
+		# The setup tool reads its cache folder as <user cache>/liter-llm/go/<version>/<platform>, and it downloads only when the library is not there.
+		if [ "$os" = macos ]; then nativecache=$build/home/Library/Caches; else nativecache=$build/home/.cache; fi
+		nativedir=$nativecache/liter-llm/go/$version/$platform
+		mkdir -p "$nativedir" "$build/unpack"
+		curl -fsSL --retry 3 -o "$build/$asset" "$base/$asset" || { echo "liter-llm-native: the fetch of $base/$asset failed."; exit 1; }
+		if command -v sha256sum >/dev/null 2>&1; then got=$(sha256sum "$build/$asset" | awk '{ print $1 }'); else got=$(shasum -a 256 "$build/$asset" | awk '{ print $1 }'); fi
+		if [ "$got" != "$pinned" ]; then
+			echo "liter-llm-native: the archive $asset sums to $got, but $pins pins $pinned"
+			exit 1
+		fi
+		tar --no-same-owner -xzf "$build/$asset" -C "$build/unpack" || { echo "liter-llm-native: $asset does not unpack"; exit 1; }
+		# The setup tool flattens the entries of the archive into the cache folder, and so does this.
+		# find reports a failed command only for the form with +, so a copy that fails stops the build.
+		find "$build/unpack" -type f -exec sh -c 'to=$1; shift; cp -p -- "$@" "$to"' sh "$nativedir/" {} +
+		rm -rf "${build:?}/unpack" "${build:?}/$asset"
+		[ -e "$nativedir/libliter_llm_ffi.a" ] || { echo "liter-llm-native: $asset holds no libliter_llm_ffi.a, so the setup tool would download it again"; exit 1; }
 		printf 'package %s\n' "$pkgname" > "$build/shim/stub.go"
 		(cd "$root" && go build -o "$build/setup" "$setup_pkg/cmd/setup")
-		(cd "$root" && HOME=$build/home XDG_CACHE_HOME=$build/home/.cache GOCACHE=$gocache GOMODCACHE=$gomodcache "$build/setup" -link static -dir "$build/shim")
+		# The tool downloads from this address when it finds no library. Go refuses the scheme, so no server can answer.
+		offline=none://the-script-unpacked-the-library
+		(cd "$root" && HOME=$build/home XDG_CACHE_HOME=$build/home/.cache GOCACHE=$gocache GOMODCACHE=$gomodcache LITER_LLM_GO_NATIVE_BASE_URL=$offline "$build/setup" -link static -dir "$build/shim") || {
+			failed=$?
+			echo "liter-llm-native: the setup tool failed. The script unpacked the $platform library for it and gave it no address to download from."
+			echo "liter-llm-native: if the error above names $offline, the tool looked for another library: it uses another cache folder or platform name than the script. go env GOARCH says $goarch."
+			exit "$failed"
+		}
 		[ -e "$build/shim/$shim" ] || { echo "liter-llm-native: the setup tool wrote no $shim"; exit 1; }
 		# The symlink is the publication. It names the build by a relative path.
 		ln -s -n "$(basename "$build")" "$published"

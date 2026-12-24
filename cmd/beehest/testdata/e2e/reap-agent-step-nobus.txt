@@ -30,7 +30,7 @@ exec sh check.sh agent.pid 4230 nobus
 stdout 'child=alive'
 exec sh check.sh agent.pid 4230 kill
 grep -count=1 'no systemd user scope starts' state/flow.log
-grep 'agent steps and command steps keep the kill of the process group only' state/flow.log
+grep 'agent steps, command steps and sandboxed gates keep the kill of the process group only' state/flow.log
 
 # The doctor names the missing session and its effect as a warning, and prints no failure for it. The rest of its report depends on the machine.
 # The login check of the doctor waits 30 seconds for an answer of the CLI, so the fake CLI ends at once here.

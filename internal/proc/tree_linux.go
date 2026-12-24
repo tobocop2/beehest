@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -61,7 +62,36 @@ func orDefault(value, fallback string) string {
 type Tree struct {
 	MaxNewProcesses int
 	Env             []string
+	// mark is the file that the scope removes before it starts the command, or "" (see ExpectStart).
+	mark string
 }
+
+// markScript removes the file that the shell has as its name, and then becomes the command.
+const markScript = `/bin/rm -f -- "$0" && exec "$@"`
+
+// markMode lets the owner alone read and write a mark file.
+const markMode = 0o600
+
+// markOf is the mark file of the scope unit.
+func markOf(unit string) string { return filepath.Join(os.TempDir(), unit+".not-started") }
+
+// ExpectStart marks the command of the scope unit as not started. Scope removes the mark inside the scope, just before the command starts. So started, which
+// the caller calls once after the command ended, says whether the command ran, whatever it printed. An empty unit is no scope, and its command counts as run.
+func ExpectStart(unit string) (started func() bool, err error) {
+	if unit == "" {
+		return func() bool { return true }, nil
+	}
+
+	mark := markOf(unit)
+	if err := os.WriteFile(mark, nil, markMode); err != nil {
+		return nil, fmt.Errorf("mark the start of the systemd scope %s: %w", unit, err)
+	}
+
+	return func() bool { return errors.Is(os.Remove(mark), fs.ErrNotExist) }, nil
+}
+
+// ScopeAdvice names the likely cause and the fix when the scope of one command does not start after the check of the run was good.
+func ScopeAdvice() string { return probeAdvice(busEnv(), "set agents.reap_leftovers = False") }
 
 // scopedCommand returns a command for binary that runs in its own process group, inside a new systemd user scope named unit. A cap of tree above zero sets TasksMax to the cap plus one.
 // The kernel counts the tasks of that control group alone, so other programs of the user do not use the cap. A canceled context stops the scope, which kills every process in it,
@@ -104,7 +134,12 @@ func (h platformHooks) scope(ctx context.Context, cmd *exec.Cmd, unit string) er
 		return err
 	}
 
-	wrapped := exec.CommandContext(ctx, h.run(), scopeArgs(unit, cmd.Path, cmd.Args[1:], Tree{Env: append([]string{}, cmd.Environ()...)})...) //nolint:gosec // the program name comes from the test hooks only; the words are those of cmd
+	tree := Tree{Env: append([]string{}, cmd.Environ()...)}
+	if _, err := os.Stat(markOf(unit)); err == nil {
+		tree.mark = markOf(unit)
+	}
+
+	wrapped := exec.CommandContext(ctx, h.run(), scopeArgs(unit, cmd.Path, cmd.Args[1:], tree)...) //nolint:gosec // the program name comes from the test hooks only; the words are those of cmd
 	cmd.Path, cmd.Args, cmd.Err = wrapped.Path, wrapped.Args, wrapped.Err
 	cmd.Env = busEnv()
 
@@ -131,6 +166,10 @@ func scopeArgs(unit, binary string, args []string, tree Tree) []string {
 	inner := append([]string{binary}, args...)
 	if tree.Env != nil {
 		inner = append(append([]string{envBinary, "-i"}, tree.Env...), inner...)
+	}
+
+	if tree.mark != "" {
+		inner = append([]string{"/bin/sh", "-c", markScript, tree.mark}, inner...)
 	}
 
 	head := []string{userFlag, "--scope", "--collect", "--quiet", "--unit=" + unit, "--description=" + scopeDescription}
