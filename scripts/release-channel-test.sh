@@ -32,14 +32,13 @@ expect github v0.10.0 "skip=docker,homebrew,aur skip_release=false latest=true "
 expect docker v0.10.0 "skip=homebrew,aur skip_release=true latest=true "
 expect homebrew v0.10.0 "skip=docker,aur skip_release=true latest=true "
 expect aur v0.10.0 "skip=docker,homebrew skip_release=true latest=true "
-expect snap v0.10.0 "skip=docker,homebrew,aur skip_release=true latest=true "
 # An older stable tag and a prerelease tag never take latest. v0.9.0 is older than v0.10.0 by version only.
 expect docker v0.1.0 "skip=homebrew,aur skip_release=true latest=false "
 expect docker v0.9.0 "skip=homebrew,aur skip_release=true latest=false "
 expect all v0.11.0-rc.1 "skip= skip_release=false latest=false "
 
 # A channel that does not exist must fail, must print nothing on stdout, and must name the channels that exist.
-want_err="release-channel: unknown channel 'scoop'. Use all, github, docker, homebrew, aur or snap."
+want_err="release-channel: unknown channel 'scoop'. Use all, github, docker, homebrew or aur."
 if out=$(cd "$repo" && sh "$script" scoop 2>"$repo/err"); then
 	echo "FAIL scoop: the script accepted an unknown channel"
 	status=1

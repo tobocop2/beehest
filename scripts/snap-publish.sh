@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install the built snap, check the version that it prints, and attach it to the release as beehest_linux_amd64.snap.
+# Install the built snap, check the version that it prints, and attach it to the release as beehest_linux_amd64.snap, with its checksum.
 # The install changes the machine: run it on a release runner only.
 #
 # Usage: snap-publish.sh <tag> <file.snap>. It needs sudo, snapd and gh with a token that writes the release.
@@ -18,4 +18,5 @@ if [ "$out" != "beehest ${tag#v}" ]; then
 fi
 
 cp "$file" beehest_linux_amd64.snap
-gh release upload "$tag" beehest_linux_amd64.snap --clobber
+sha256sum beehest_linux_amd64.snap > beehest_linux_amd64.snap.sha256
+gh release upload "$tag" beehest_linux_amd64.snap beehest_linux_amd64.snap.sha256 --clobber

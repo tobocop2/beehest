@@ -56,6 +56,7 @@ func TestCI_TheWorkflowsRunTheChecksOfTheReleasePackagesInStepsThatAlwaysRun(t *
 		{"docker-image.yaml", "image", "Test the cask check", "sh scripts/check-cask-test.sh"},
 		{"docker-image.yaml", "image", "Test the snap scripts", "sh scripts/snap-test.sh"},
 		{"docker-image.yaml", "image", "Test the channel check", "sh scripts/check-channels-test.sh"},
+		{"release.yaml", "channels", "Install from each channel", `sh scripts/check-channels.sh "$TAG" "${CHANNEL:-all}" "$PLATFORM"`},
 	} {
 		t.Run(want.name, func(t *testing.T) {
 			t.Parallel()

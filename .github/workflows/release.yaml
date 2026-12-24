@@ -20,6 +20,8 @@ permissions:
 
 jobs:
   release:
+    # The snap is not a goreleaser channel: a run for it alone publishes the snap only.
+    if: inputs.channel != 'snap'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # packages: write lets GITHUB_TOKEN push the image to ghcr.io.
@@ -80,19 +82,22 @@ jobs:
   # The snap is one more file of the release, built from the linux binary that the release holds.
   snap:
     needs: release
-    if: inputs.channel == '' || inputs.channel == 'all' || inputs.channel == 'snap'
+    if: ${{ !cancelled() && (inputs.channel == 'snap' || (needs.release.result == 'success' && (inputs.channel == '' || inputs.channel == 'all'))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: write
     env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       # The scripts come from the ref of the run, not from the tag: a tag before them does not hold them.
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Stage the release binary
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: sh scripts/snap-stage.sh "$TAG"
 
       - name: Build the snap
@@ -104,6 +109,7 @@ jobs:
       - name: Install the snap and attach it to the release
         env:
           SNAP: ${{ steps.build.outputs.snap }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: sh scripts/snap-publish.sh "$TAG" "$SNAP"
 
   # Each channel that the job above reached installs the release and prints its version.
@@ -126,7 +132,6 @@ jobs:
       - uses: actions/checkout@v7
 
       - uses: DeterminateSystems/nix-installer-action@v23
-        if: runner.os == 'Linux'
 
       - name: Install from each channel
         env:

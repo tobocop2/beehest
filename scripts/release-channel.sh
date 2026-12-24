@@ -5,8 +5,7 @@
 #   skip_release  "true" when the GitHub release must not run again
 #   latest        "true" when the tag is the newest stable tag, so the image may take the latest tag
 #
-# Usage: release-channel.sh [channel [tag]]. Channels: all, github, docker, homebrew, aur, snap.
-# The snap has its own job in release.yaml, so for "snap" goreleaser publishes nothing.
+# Usage: release-channel.sh [channel [tag]]. Channels: all, github, docker, homebrew, aur.
 # A channel other than "all" republishes that channel alone. With no tag, latest is false.
 set -eu
 
@@ -19,9 +18,8 @@ github) skip="docker,homebrew,aur" skip_release=false ;;
 docker) skip="homebrew,aur" skip_release=true ;;
 homebrew) skip="docker,aur" skip_release=true ;;
 aur) skip="docker,homebrew" skip_release=true ;;
-snap) skip="docker,homebrew,aur" skip_release=true ;;
 *)
-	echo "release-channel: unknown channel '$channel'. Use all, github, docker, homebrew, aur or snap." >&2
+	echo "release-channel: unknown channel '$channel'. Use all, github, docker, homebrew or aur." >&2
 	exit 1
 	;;
 esac

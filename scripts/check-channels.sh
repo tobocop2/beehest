@@ -62,17 +62,25 @@ check_aur() {
 	same "$(docker run --rm archlinux:base-devel sh -c 'pacman -Syu --noconfirm --needed git >&2 && useradd -m u && echo "u ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/u && su u -c "git clone https://aur.archlinux.org/beehest-bin.git /tmp/pkg && cd /tmp/pkg && makepkg -si --noconfirm" >&2 && beehest version')"
 }
 
-# The channels that a run of the release workflow reaches on this platform.
-case "$channel:${platform%_*}" in
-all:linux) checks="archive installer image nix aur" ;;
-all:darwin) checks="archive installer homebrew" ;;
-github:linux) checks="archive installer nix" ;;
-github:darwin) checks="archive installer" ;;
-docker:linux) checks=image ;;
-homebrew:darwin) checks=homebrew ;;
-aur:linux) checks=aur ;;
-*) checks="" ;;
+# The channels that a run of the release workflow reaches on this platform. A channel of the workflow needs a line here.
+checks="" why=""
+case "$channel:$platform" in
+all:linux_amd64) checks="archive installer image nix aur" ;;
+all:darwin_arm64) checks="archive installer homebrew nix" ;;
+github:linux_amd64 | github:darwin_arm64) checks="archive installer nix" ;;
+docker:linux_amd64) checks=image ;;
+docker:darwin_arm64) why="the image is a Linux image, and the Linux job checks it" ;;
+homebrew:darwin_arm64) checks=homebrew ;;
+homebrew:linux_amd64) why="the cask is for macOS only" ;;
+aur:linux_amd64) checks=aur ;;
+aur:darwin_arm64) why="the AUR package is for Linux only" ;;
+snap:linux_amd64 | snap:darwin_arm64) why="the snap job installs the snap before the upload" ;;
+*)
+	echo "check-channels: unknown channel '$channel' or platform '$platform'" >&2
+	exit 1
+	;;
 esac
+[ -z "$why" ] || echo "check-channels: no check of $channel on $platform: $why"
 
 for name in $checks; do
 	case "$name:$version" in

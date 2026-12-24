@@ -84,14 +84,27 @@ expect() {
 }
 
 expect "all on linux, a prerelease-free tag" 1.2.0 v1.2.0 all linux_amd64 ok "archive installer image nix aur "
-expect "all on macOS" 1.2.0 v1.2.0 all darwin_arm64 ok "archive installer homebrew "
+expect "all on macOS" 1.2.0 v1.2.0 all darwin_arm64 ok "archive installer homebrew nix "
 expect "github alone" 1.2.0 v1.2.0 github linux_amd64 ok "archive installer nix "
+expect "github alone on macOS" 1.2.0 v1.2.0 github darwin_arm64 ok "archive installer nix "
 expect "docker alone" 1.2.0 v1.2.0 docker linux_amd64 ok "image "
 expect "homebrew alone" 1.2.0 v1.2.0 homebrew darwin_arm64 ok "homebrew "
 expect "aur alone" 1.2.0 v1.2.0 aur linux_amd64 ok "aur "
-expect "homebrew has no linux check" 1.2.0 v1.2.0 homebrew linux_amd64 ok ""
+# A pair with nothing to check says why. An unknown channel or platform fails.
+for pair in homebrew:linux_amd64 docker:darwin_arm64 aur:darwin_arm64 snap:linux_amd64 snap:darwin_arm64; do
+	expect "no check for $pair" 1.2.0 v1.2.0 "${pair%:*}" "${pair#*:}" ok ""
+	grep -q "^check-channels: no check of ${pair%:*} on ${pair#*:}: ." "$dir/out" && pass "$pair says why" || fail "$pair says nothing: $(cat "$dir/out")"
+done
+expect "an unknown channel" 1.2.0 v1.2.0 scoop linux_amd64 fail ""
+expect "an unknown platform" 1.2.0 v1.2.0 all windows_amd64 fail ""
 # A wrong version fails each channel, and the other channels still run.
 expect "a wrong version" 1.1.0 v1.2.0 all linux_amd64 fail ""
+expect "a wrong version on macOS" 1.1.0 v1.2.0 all darwin_arm64 fail ""
+# An archive that does not match checksums.txt fails the archive channel.
+cp "$dir/files/checksums.txt" "$dir/checksums.good"
+printf '%064d  beehest_1.2.0_linux_amd64.tar.gz\n' 0 > "$dir/files/checksums.txt"
+expect "a wrong archive checksum" 1.2.0 v1.2.0 github linux_amd64 fail "installer nix "
+cp "$dir/checksums.good" "$dir/files/checksums.txt"
 expect "a prerelease of the version is another version" 1.2.0-rc.1 v1.2.0 docker linux_amd64 fail ""
 run 1.1.0 v1.2.0 all linux_amd64
 failed=$(sed -n 's/^check-channels: FAIL \([a-z]*\): .*/\1/p' "$dir/out" | tr '\n' ' ')

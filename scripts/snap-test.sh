@@ -94,7 +94,7 @@ publish() {
 	printf 'snap\n' > "$folder/beehest_1.2.0_amd64.snap"
 	rc=0
 	(cd "$folder" && FAKE_VERSION=$1 sh "$here/snap-publish.sh" v1.2.0 beehest_1.2.0_amd64.snap) > "$dir/out" 2>&1 || rc=$?
-	uploads=$(grep -c '^gh release upload v1.2.0 beehest_linux_amd64.snap --clobber$' "$FAKE_LOG" || true)
+	uploads=$(grep -c '^gh release upload v1.2.0 beehest_linux_amd64.snap beehest_linux_amd64.snap.sha256 --clobber$' "$FAKE_LOG" || true)
 	installs=$(grep -c '^snap install --dangerous --classic beehest_1.2.0_amd64.snap$' "$FAKE_LOG" || true)
 	if [ "$2" = 0 ] && [ "$rc" = 0 ] && [ "$uploads" = 1 ] && [ "$installs" = 1 ]; then
 		pass "publish $1"
@@ -105,6 +105,7 @@ publish() {
 	fi
 }
 publish 1.2.0 0
+(cd "$folder" && sha256sum -c beehest_linux_amd64.snap.sha256) > /dev/null 2>&1 && pass "the checksum file matches the snap" || fail "publish: no checksum file that matches the snap"
 publish 1.2.0-rc.1 1
 publish 1.1.0 1
 
@@ -112,7 +113,10 @@ publish 1.1.0 1
 workflow=$root/.github/workflows/release.yaml
 job() { yq -r ".jobs.snap$1" "$workflow"; }
 [ "$(job '.needs')" = release ] && pass "the snap job needs the release" || fail "release.yaml: the snap job does not need the release job"
-[ "$(job '.if')" = "inputs.channel == '' || inputs.channel == 'all' || inputs.channel == 'snap'" ] && pass "the snap job runs for all and snap" || fail "release.yaml: the snap job has the wrong condition"
+[ "$(job '.if')" = "\${{ !cancelled() && (inputs.channel == 'snap' || (needs.release.result == 'success' && (inputs.channel == '' || inputs.channel == 'all'))) }}" ] && pass "the snap job runs for all and snap" || fail "release.yaml: the snap job has the wrong condition"
+# A tag from before the snap does not know the channel, so the release job must not run for it.
+[ "$(yq -r '.jobs.release.if' "$workflow")" = "inputs.channel != 'snap'" ] && pass "the release job does not run for snap" || fail "release.yaml: the release job runs for snap"
+[ "$(job '.env.GH_TOKEN')" = null ] && pass "the token is not in the env of the whole snap job" || fail "release.yaml: the snap job gives the token to each step"
 for run in 'sh scripts/snap-stage.sh "$TAG"' 'sh scripts/snap-publish.sh "$TAG" "$SNAP"'; do
 	job '.steps[].run' | grep -Fqx "$run" && pass "release.yaml runs $run" || fail "release.yaml: no step of the snap job runs $run"
 done

@@ -15,9 +15,9 @@ nix --extra-experimental-features 'nix-command flakes' profile install github:to
 
 On Arch Linux, use the install script. The AUR package `beehest-bin` comes with the first stable release. The Homebrew cask is for macOS only.
 
-The image holds `git`, `make` and `ssh`. It holds no agent program: to run agent steps in a container, build your own image on top of this one and add the agent CLI.
+The image holds `git` and `ssh`, and each release after 0.1.0-alpha.12 also holds `make`. It holds no agent program: to run agent steps in a container, build your own image on top of this one and add the agent CLI.
 
-On Linux amd64 with snap, each release after 0.1.0-alpha.12 also holds `beehest_linux_amd64.snap`. Download it from the release page and run `sudo snap install ./beehest_linux_amd64.snap --dangerous --classic`. snapd calls a file install `--dangerous` because the store did not sign it, and it does not update by itself.
+On Linux amd64 with snap, each release after 0.1.0-alpha.12 also holds `beehest_linux_amd64.snap`. Download it and `beehest_linux_amd64.snap.sha256` from the release page, check the file with `sha256sum -c beehest_linux_amd64.snap.sha256`, and run `sudo snap install ./beehest_linux_amd64.snap --dangerous --classic`. snapd calls a file install `--dangerous` because the store did not sign it, and it does not update by itself.
 
 The image tag `latest` exists only from the first stable release. Run `beehest version` to see the version of your build.
 
