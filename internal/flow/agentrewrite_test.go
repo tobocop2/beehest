@@ -102,6 +102,35 @@ func TestAgentCommits_TheLinesThatGoAreTheAttributionLines(t *testing.T) {
 	}
 }
 
+func TestAgentCommits_AGeneratedLineGoesOnlyWhenTheWholeLineIsTheLink(t *testing.T) {
+	t.Parallel()
+
+	for _, message := range []string{
+		"s\n\nThe mocks in this folder are\ngenerated with [mockery](https://example.com) from\nthe interfaces of the package.\n",
+		"s\n\nGenerated with [protoc-gen-doc](https://example.com) 1.5. Do not edit it by hand.\n",
+		"Generated with [stringer]: add names of the states\n",
+		"s\n\nGenerated with [stringer]\n",
+	} {
+		assert.Equal(t, message, cleanMessage(message, "other"), "a line with other words on it stays")
+	}
+
+	assert.Equal(t, "s\n", cleanMessage("s\n\n \t\U0001F916  GENERATED WITH [a](b)  \r\n", "other"))
+}
+
+func TestAgentCommits_ATrailerGoesWithBlanksBeforeItsColonAndWithItsContinuationLines(t *testing.T) {
+	t.Parallel()
+
+	for _, trailerLines := range []string{
+		"Co-Authored-By : a\n", "Claude-Session\t: x\n", "Co-Authored-By: Claude\n <noreply@anthropic.com>\n",
+		"Co-Authored-By: Claude\r\n\t<noreply@anthropic.com>\r\n  more\r\n",
+	} {
+		assert.Equal(t, "s\n\nb\n", cleanMessage("s\n\nb\n\n"+trailerLines, "other"), trailerLines)
+	}
+
+	assert.Equal(t, "s\n\n\n    code\n", cleanMessage("s\n\n"+trailer+"\n\n    code\n", "other"), "a line after an empty line is no continuation")
+	assert.Equal(t, "s\n\n  more\n", cleanMessage("s\n\nGenerated with [a](b)\n  more\n", "other"), "only a trailer has continuation lines")
+}
+
 // commitRaw stores the commit object on HEAD of dir with the headers and the message as they are, and moves HEAD to it.
 func commitRaw(t *testing.T, dir, headers, message string) string {
 	t.Helper()

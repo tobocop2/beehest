@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"encoding/json"
 	"context"
 	"io/fs"
 	"os"
@@ -23,6 +24,7 @@ const (
 	cloneEmail  = "clone@example.com"
 	goodOutput  = `{"commit_subject":"fix(a): add a file","commit_body":"The file holds the fix."}`
 	attribution = "Co-Authored-By: Claude <noreply@anthropic.com>"
+	signedOff   = "Signed-off-by: Claude <noreply@anthropic.com>"
 )
 
 // commitFlow is an agent call that may edit, and a command that shows the head and the committed output of the call.
@@ -132,7 +134,7 @@ func TestEngineCommit_AMessageThatGitReadsATrailerFromIsRefusedAsAnOutputProblem
 	rig.h.agents.result = func(request AgentRequest) agent.Result {
 		calls++
 
-		body := "The file holds the fix.\\n\\n" + attribution
+		body := "The file holds the fix.\\n\\n" + signedOff
 		if calls == 2 {
 			body = "The file holds the fix."
 		}
@@ -155,11 +157,11 @@ func TestEngineCommit_ARefusedTrailerWithNoOutputTriesFailsTheStepAndCommitsNoth
 	t.Parallel()
 
 	rig := commitRig(t)
-	rig.writes(map[string]string{"a.txt": "one"}, `{"commit_subject":"fix(a): x","commit_body":"Body.\n\n`+attribution+`"}`)
+	rig.writes(map[string]string{"a.txt": "one"}, `{"commit_subject":"fix(a): x","commit_body":"Body.\n\n`+signedOff+`"}`)
 
 	_, err := rig.run(t, commitFlow(""), "Write to {{ .output_file }}\n")
 
-	require.ErrorContains(t, err, "the commit body must not end with a trailer such as Co-Authored-By")
+	require.ErrorContains(t, err, "the commit body must not end with a trailer such as Signed-off-by")
 	assert.Equal(t, rig.head, rig.tip(t), "no commit")
 }
 
@@ -744,4 +746,42 @@ func messageCases(t *testing.T) []messageCase {
 	}
 
 	return cases
+}
+
+func TestEngineCommit_AReturnedMessageLosesItsAttributionLines(t *testing.T) {
+	t.Parallel()
+
+	const (
+		robot   = "\U0001F916 Generated with [Claude Code](https://claude.com/claude-code)"
+		subject = "fix(a): add a file"
+		prose   = "The file holds the fix."
+		step    = "chore: commit of step implement"
+	)
+
+	for name, one := range map[string]struct{ subject, body, wantSubject, wantBody string }{
+		"the body ends with the robot line":       {subject, prose + "\n\n" + robot, subject, prose},
+		"the body is only the robot line":         {subject, robot, subject, ""},
+		"the co-author line is first in the body": {subject, attribution + "\n\n" + prose, subject, prose},
+		"the co-author line follows the prose":    {subject, prose + "\n" + attribution, subject, prose},
+		"the session line follows the prose":      {subject, prose + "\nClaude-Session: https://claude.ai/code/x", subject, prose},
+		"the subject is the co-author line":       {attribution, prose, step, prose},
+		"the block of Claude Code":                {subject, prose + "\n\n" + robot + "\n\n" + attribution, subject, prose},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			a, outputs := commitArgs(t)
+			a.step = "implement"
+			written, err := json.Marshal(commitMessage{Subject: &one.subject, Body: &one.body})
+			require.NoError(t, err)
+			require.NoError(t, os.WriteFile(a.file, written, 0o600))
+
+			problem, err := a.readCommit(t.Context(), outputs)
+
+			require.NoError(t, err)
+			assert.Empty(t, problem)
+			assert.Equal(t, one.wantSubject, outputs[commitSubjectField])
+			assert.Equal(t, one.wantBody, outputs[commitBodyField])
+		})
+	}
 }

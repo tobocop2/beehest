@@ -25,6 +25,8 @@ stdout 'hello'
 # No commit on the remote holds the line.
 exec git -C ../origin log --all --format=%B
 ! stdout 'Co-Authored-By'
+! stdout 'Generated with'
+stdout 'Say hello.'
 # The commit carries the identity of the owner of the clone, which the merge accepts.
 exec git -C ../origin log -1 '--format=%an <%ae>|%cn <%ce>' add-greeting
 stdout '^e2e <e2e@example.com>\|e2e <e2e@example.com>$'
@@ -59,7 +61,7 @@ $(beehestprompt)
 EOF
 echo "$step" >> "@WORK@/calls.log"
 case $step in
-  implement) echo hello > greeting.txt && printf '{"commit_subject":"add a greeting"}\n' > "$write" ;;
+  implement) echo hello > greeting.txt && printf '%s\n' '{"commit_subject":"add a greeting","commit_body":"Say hello.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nCo-Authored-By: Claude <noreply@anthropic.com>"}' > "$write" ;;
   review) printf '{"verdict":"approve","mechanism":"","dependency":""}\n' > "$write" ;;
 esac
 echo '{"type":"result","session_id":"s1","result":"done"}'
