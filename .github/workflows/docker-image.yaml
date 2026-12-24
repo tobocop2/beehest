@@ -11,6 +11,12 @@ on:
       - scripts/check-cask-test.sh
       - scripts/release-channel.sh
       - scripts/release-channel-test.sh
+      - scripts/snap-stage.sh
+      - scripts/snap-publish.sh
+      - scripts/snap-test.sh
+      - scripts/check-channels.sh
+      - scripts/check-channels-test.sh
+      - packaging/snap/snapcraft.yaml
       - .github/workflows/docker-image.yaml
       - .github/workflows/release.yaml
   workflow_dispatch:
@@ -43,6 +49,12 @@ jobs:
 
       - name: Test the cask check
         run: sh scripts/check-cask-test.sh
+
+      - name: Test the snap scripts
+        run: sh scripts/snap-test.sh
+
+      - name: Test the channel check
+        run: sh scripts/check-channels-test.sh
 
       - uses: docker/setup-qemu-action@v3
 

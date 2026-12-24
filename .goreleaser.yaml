@@ -94,6 +94,8 @@ aurs:
 homebrew_casks:
   - name: beehest
     ids: [darwin]
+    description: Runs coding agents through a workflow file that you write
+    homepage: https://github.com/tobocop2/beehest
     repository:
       owner: tobocop2
       name: homebrew-tap

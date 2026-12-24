@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -127,6 +128,28 @@ func TestInit_ARepositoryWithNoCheckTargetIsRefusedAndNothingIsWritten(t *testin
 		"  beehest init --gate \"<command>\" --test-report \"<glob>\"\nIf your CI runs a script, that script is a good gate")
 	assert.Empty(t, filesBelow(t, confDir))
 	assert.Empty(t, filesBelow(t, repo))
+}
+
+func TestInit_AMissingMakeIsNamedAndNothingIsWritten(t *testing.T) {
+	confDir := t.TempDir()
+	repo := checkRepo(t)
+
+	git, err := exec.LookPath("git")
+	require.NoError(t, err)
+
+	// A PATH that holds git and no make.
+	tools := t.TempDir()
+	require.NoError(t, os.Symlink(git, filepath.Join(tools, "git")))
+	t.Setenv("PATH", tools)
+
+	code, _, stderr := initWith(t, agentPath(t, "claude"), confDir)
+
+	require.NotEqual(t, 0, code)
+	assert.Contains(t, stderr, "`make` is not installed, so beehest cannot run `make check`. Install make, or name the command that runs the tests, and the JUnit XML files that it writes:\n"+
+		"  beehest init --gate \"<command>\" --test-report \"<glob>\"")
+	assert.NotContains(t, stderr, "this repository has no")
+	assert.Empty(t, filesBelow(t, confDir))
+	assert.Equal(t, []string{"Makefile"}, filesBelow(t, repo))
 }
 
 func TestInit_ANamedGateNeedsNoCheckTarget(t *testing.T) { //nolint:paralleltest // the test changes the folder of the process
