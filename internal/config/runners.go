@@ -99,8 +99,8 @@ type agents struct {
 	// ContextWindowTokens is the context window of the agent model in tokens. The max_context_percent of a step counts against it. The default is DefaultContextWindowTokens.
 	// 0 means the window is unknown, and no context limit fires.
 	ContextWindowTokens int
-	// ReapLeftovers stops the processes that an agent step or a command step leaves behind when the step ends, also those that left the process group with setsid. The default is true.
-	// False keeps the kill of the process group only. On a host where no systemd user scope starts, both kinds of step keep it too, with one warning.
+	// ReapLeftovers stops the processes that an agent step, a command step or a sandboxed command leaves behind when it ends, also those that left the process group with setsid. The default is true.
+	// False keeps the kill of the process group only. On a host where no systemd user scope starts, all of them keep it too, with one warning.
 	ReapLeftovers bool
 }
 
