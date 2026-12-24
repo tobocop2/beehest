@@ -35,7 +35,12 @@ const localCleanPath = "/usr/bin:/bin:/opt/homebrew/bin"
 func localProgramGate(t *testing.T, dir string) Gate {
 	t.Helper()
 
-	return localProgramGateOn(t, dir, localCleanPath, localTools(t))
+	// Head code of a case writes its fake tool into the first PATH entry. That entry is a folder of the test, so a run as root never
+	// writes over a tool of the system.
+	tools := t.TempDir()
+	toolFolder(t, tools)
+
+	return localProgramGateOn(t, dir, tools+":"+localCleanPath, localTools(t))
 }
 
 // localTools finds the tools of the job in localCleanPath, as the engine does at its start.
@@ -133,6 +138,7 @@ func TestRun_ALocalGateWithAGateProgramJudgesTheHeadWithTheGateProgramOfTheBase(
 			}
 
 			require.False(t, result.Passed, result.Report)
+			assert.NotContains(t, result.Report, programOutside)
 
 			if rest, program := strings.CutPrefix(c.reason, "gate-program "); program {
 				assert.Contains(t, result.Report, rest)
