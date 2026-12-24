@@ -55,6 +55,8 @@ runner(name = "opencode", agent = "opencode", config_dir = "~/.local/share")
 - Gemini: `~` holds `.gemini`, which holds the Gemini login.
 - OpenCode: `~/.local/share` is the data folder that holds the OpenCode login.
 
+Codex and Gemini are new. The adapters are built and tested, but no run with a hosted model has proved them yet. See [agent runs](design/agent-runs.md).
+
 ## Set the repository
 
 If the project file sets a `github` tracker, or a `github`, `forgejo` or `gitea` forge, also set `repo = "owner/name"`. `beehest check config` exits 2 without it.

@@ -124,7 +124,7 @@ The rows for Archon and Claude Code workflows were read on 2026-12-24: the [Arch
 DBOS saves the steps, and Starlark is the language. beehest owns what makes the two work for coding agents:
 
 - **Workflow files.** beehest runs a Starlark file as a durable run and checks the file before the start. If a file of an open run changes, the run stops and does not mix two versions. You restore the file, or you tell beehest to go on with the new one. See [workflow files](workflow-files.md).
-- **Agent steps.** One `agent` call runs Claude Code, Codex, Gemini CLI or OpenCode, with a time limit and a saved result. The sandbox differs for each CLI. See [agent runs](agent-runs.md) and [the sandbox](sandbox.md).
+- **Agent steps.** One `agent` call runs Claude Code, Codex, Gemini CLI or OpenCode, with a time limit and a saved result. Codex and Gemini are new: no run with a hosted model has proved them yet. The sandbox differs for each CLI. See [agent runs](agent-runs.md) and [the sandbox](sandbox.md).
 - **Facts from the engine.** The engine runs your tests, reads the result and pushes the commit. A workflow can use these facts and not the words of an agent. See [the gate](gate.md).
 - **Waits and many runs.** A run can ask a person, wait for days and start other runs. See [the durable loop](durable-loop.md).
 - **Connections.** Git hosts, issue trackers and build hosts sit behind the same calls. Not every host has every ability. See [tracker and forge](tracker-and-forge.md) and [hosts](hosts.md).
