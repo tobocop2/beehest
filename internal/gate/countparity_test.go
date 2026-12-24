@@ -110,6 +110,7 @@ func TestCounts_ABuildHostGivesNoCountForAnUnusualReport(t *testing.T) {
 		"a doctype":                  `<!DOCTYPE testsuites>` + open + aCase + shut,
 		"another encoding":           `<?xml version="1.0" encoding="latin1"?>` + open + aCase + shut,
 		"another xml version":        `<?xml version="1.1"?>` + open + aCase + shut,
+		"xml version two":            `<?xml version="2.0"?>` + open + aCase + shut,
 		"a prefixed element":         open + `<x:extra/>` + aCase + shut,
 		"a prefixed count":           `<testsuite a:tests="4"><testcase/></testsuite>`,
 		"a count given twice":        `<testsuite tests="4" tests="5"><testcase/></testsuite>`,

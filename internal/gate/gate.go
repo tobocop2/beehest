@@ -891,6 +891,22 @@ type jobSource struct {
 // The words after the checkout are: the variables of a candidate head, the words of each step, and the last word, which runs the final compare of the gate program,
 // writes the closing block of the outputs and the marker lines, and exits with the code of the steps (see candidateEnd and endWord).
 func jobCommand(project model.Project, pins []Pin, src jobSource, head, clone, base, baseSHA string) string {
+	return joinWords(jobWords(project, pins, src, head, clone, base, baseSHA), len(project.GateProgram) > 0)
+}
+
+// joinWords is the one place that makes the && list of a job. With group, each word is a brace group, so a `;`, a newline or a `&` inside a
+// word never ends the list. The new line before the closing brace also ends a comment of the word.
+// The words of a gate job with no gate program have none of these at their top level, and its text stays as it is.
+func joinWords(words []string, group bool) string {
+	if !group {
+		return strings.Join(words, " && ")
+	}
+
+	return "{ " + strings.Join(words, "\n} && { ") + "\n}"
+}
+
+// jobWords are the words of the && list of jobCommand, in order.
+func jobWords(project model.Project, pins []Pin, src jobSource, head, clone, base, baseSHA string) []string {
 	words := cloneWords(src, head, clone, len(project.GateProgram) > 0)
 	check := ""
 
@@ -901,12 +917,12 @@ func jobCommand(project model.Project, pins []Pin, src jobSource, head, clone, b
 
 	// A candidate head gives each step the base. A sync head and a landing gate give no base variable.
 	if base == "" {
-		return strings.Join(append(append(words, stepWords(project, pins)...), endWord(project, check)), " && ")
+		return append(append(words, stepWords(project, pins)...), endWord(project, check))
 	}
 
 	words = append(append(words, baseWord(base, baseSHA)), stepWords(project, pins)...)
 
-	return strings.Join(append(words, candidateEnd(project, check)), " && ")
+	return append(words, candidateEnd(project, check))
 }
 
 // cloneWords are the words that make the clone folder and check out head in it.

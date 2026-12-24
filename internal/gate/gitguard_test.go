@@ -105,8 +105,8 @@ func plantedJob(t *testing.T, word string) string {
 
 	g.shell = func(ctx context.Context, where, command string) (string, int) {
 		if word != "" {
-			planted = strings.Count(command, " && cd tree")
-			command = strings.Replace(command, " && cd tree", " && cd tree && { "+word+"; :; }", 1)
+			planted = strings.Count(command, " && { cd tree\n}")
+			command = strings.Replace(command, " && { cd tree\n}", " && { cd tree\n} && { "+word+"; :; }", 1)
 		}
 
 		return inner(ctx, where, command)

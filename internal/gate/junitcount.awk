@@ -163,7 +163,7 @@ substr($0, 1, 1) == "?" {
 	end = index($0, "?>")
 	if (!end) fail()
 	declared = tolower(substr($0, 1, end))
-	if (declared ~ /1\.1/) fail()
+	if (declared ~ /^\?xml[ \t\r\n].*version/ && declared !~ /version[ \t\r\n]*=[ \t\r\n]*.1\.0./) fail()
 	if (declared ~ /encoding/ && declared !~ /encoding[ \t\r\n]*=[ \t\r\n]*.utf-8./) fail()
 	chars(substr($0, end + 2))
 	next

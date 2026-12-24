@@ -5,6 +5,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -47,6 +49,7 @@ func TestSetup_AJobThatCannotCheckOutTheHeadRunsNoStepAndFails(t *testing.T) {
 			return model.Project{Name: "demo", Gate: reportStep(ran).Command, TestReport: "r/*.xml"}
 		},
 		"one_step_no_report": func(ran string) model.Project { return stepList(lintStep(ran)) },
+		"gate_program":       func(ran string) model.Project { return programmed(stepList(reportStep(ran), lintStep(ran))) },
 	}
 
 	sources := map[string]struct{ url, head string }{
@@ -65,8 +68,77 @@ func TestSetup_AJobThatCannotCheckOutTheHeadRunsNoStepAndFails(t *testing.T) {
 
 				assert.NotZero(t, code, log)
 				assert.NoFileExists(t, ran, log)
+				assert.Contains(t, log, "fatal: ", "the log gives the cause that git gives")
+				assert.NotContains(t, log, "so the gate program cannot be copied from it", "the log gives no later cause")
 			})
 		}
+	}
+}
+
+// programmed gives the project a gate program that no commit of the test repository holds.
+func programmed(project model.Project) model.Project {
+	project.GateProgram = []string{"a.txt.gate"}
+
+	return project
+}
+
+// Each word before the first step is replaced with false, one at a time. A word whose `;`, newline or `&` ends the && list of the job lets the
+// words after it run, so this test holds for a word that a later change adds.
+func TestSetup_NoFailedWordBeforeTheStepsLetsAStepRun(t *testing.T) {
+	t.Parallel()
+
+	repo, head, tip := stepsRepo(t)
+
+	for name, c := range map[string]struct {
+		program, local bool
+		base           string
+	}{
+		"a candidate on a host":                 {base: "main"},
+		"a sync head on a host":                 {},
+		"a candidate on this machine":           {base: "main", local: true},
+		"a gate program, a candidate on a host": {program: true, base: "main"},
+		"a gate program on this machine":        {program: true, local: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			if !c.local && runtime.GOOS != "linux" {
+				t.Skip("a host job needs flock, which this system does not have")
+			}
+
+			ran := filepath.Join(t.TempDir(), "ran")
+			project := stepList(reportStep(ran), lintStep(ran))
+
+			if c.program {
+				project = programmed(project)
+			}
+
+			words := func() []string {
+				src := jobSource{from: repo, cloneURL: repo, local: c.local}
+
+				return jobWords(project, nil, src, head, t.TempDir()+"/beehest-gate-demo-"+head, c.base, tip)
+			}
+
+			log, code := runJob(t, joinWords(words(), c.program))
+			require.Zero(t, code, log)
+			require.FileExists(t, ran, log)
+			require.NoError(t, os.Remove(ran))
+
+			setup := slices.IndexFunc(words(), func(word string) bool { return strings.Contains(word, "stepfail=1") })
+			require.Positive(t, setup)
+
+			for i := range setup {
+				broken := words()
+				word := broken[i]
+				broken[i] = "false"
+
+				log, code := runJob(t, joinWords(broken, c.program))
+
+				assert.NotZero(t, code, "false in place of %q: %s", word, log)
+				assert.NoFileExists(t, ran, "false in place of %q: %s", word, log)
+				_ = os.Remove(ran)
+			}
+		})
 	}
 }
 
