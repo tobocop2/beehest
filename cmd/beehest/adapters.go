@@ -961,7 +961,7 @@ func initAgents(agents map[model.Agent]agentAdapter) cli.InitAgents {
 		profile := entry.build().Profile()
 		made.List = append(made.List, cli.InitAgent{
 			Name: name, Title: entry.setup.title, Binary: profile.Binary, ConfigDir: entry.setup.dir, Model: entry.setup.model, ListModels: entry.setup.listModels,
-			OwnSandbox: !profile.Sandbox && !profile.Confine, NeedsPrice: profile.BudgetFlag == "" && !profile.StreamsCost,
+			OwnSandbox: !profile.Sandbox && !profile.Confine, NeedsPrice: !profile.CapsCost(),
 		})
 	}
 

@@ -186,7 +186,7 @@ func scopeChecks(cfg config.Config, start func() error) []check {
 	}
 
 	return []check{{"systemd user session: no scope starts", func() error {
-		return warning("Agent steps and command steps still run, but beehest stops only the process group of a step. A process that leaves the process group of its step with setsid can live on. " +
+		return warning("Agent steps, command steps and sandboxed gates still run, but beehest stops only the process group of a step. A process that leaves the process group of its step with setsid can live on. " +
 			"A command step with max_new_processes does not start. Cause: " + strings.TrimSpace(err.Error()))
 	}}}
 }
