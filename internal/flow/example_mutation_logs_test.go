@@ -252,14 +252,15 @@ func TestReviewFix_AWholeLogThatExitsWithAnotherCodeThanZeroKeepsItsFindingLines
 	assert.NotContains(t, fixes[0], "is cut", "a whole log that failed is a failed run, not a cut log")
 }
 
-func TestReviewFix_ACutLogThatExitsWithAnotherCodeThanZeroGivesItsLastLinesAsBefore(t *testing.T) {
+func TestReviewFix_ACutLogThatExitsWithAnotherCodeThanZeroGivesItsLastLinesInOneFinding(t *testing.T) {
 	t.Parallel()
 
 	log, code := fixtureLog(t, "target-toolerr")
 	fixes := mutationFixes(t, CommandOutput{Stdout: log, RC: code})
 
 	require.Len(t, fixes, 1)
-	assert.Contains(t, fixes[0], "- mutation-pr: no-such-base is not a commit or branch\n")
+	assert.Contains(t, fixes[0], "- The mutation command exited with code "+strconv.Itoa(code)+" and printed no finding.")
+	assert.Contains(t, fixes[0], "\n  mutation-pr: no-such-base is not a commit or branch\n", "the line belongs to the finding above it")
 	assert.NotContains(t, fixes[0], "is cut")
 }
 
