@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/tobocop2/beehest/internal/agent"
@@ -25,9 +24,44 @@ const (
 	forEachRef = "for-each-ref"
 )
 
-// attributionLine matches a line of a commit message that names an agent or its tool as an author.
-func attributionLine() *regexp.Regexp {
-	return regexp.MustCompile(`(?i)^\s*(co-authored-by:|claude-session:|(\x{1F916}\s*)?generated with \[)`)
+// attributionTrailer matches the first line of a trailer that names an agent as an author. The lines that continue it belong to it.
+func attributionTrailer() *regexp.Regexp {
+	return regexp.MustCompile(`(?i)^\s*(co-authored-by|claude-session)\s*:`)
+}
+
+// attributionLink matches a line that is only the link of the tool that made the text. A line with other words is text of a person.
+func attributionLink() *regexp.Regexp {
+	return regexp.MustCompile(`(?i)^\s*(\x{1F916}\s*)?generated with \[[^\]]*\]\([^)]*\)\s*$`)
+}
+
+// attributed reports whether a line of a message names an agent or its tool as an author.
+func attributed(line string) bool {
+	return attributionTrailer().MatchString(line) || attributionLink().MatchString(line)
+}
+
+// continues reports whether a line goes on with the trailer before it: it starts with a blank and holds text.
+func continues(line string) bool {
+	return strings.TrimLeft(line, " \t") != line && strings.TrimSpace(line) != ""
+}
+
+// ownLines returns the lines of a message without its attribution lines.
+func ownLines(lines []string) []string {
+	var kept []string
+
+	trailer := false
+
+	for _, line := range lines {
+		if trailer && continues(line) {
+			continue
+		}
+
+		trailer = attributionTrailer().MatchString(line)
+		if !attributed(line) {
+			kept = append(kept, line)
+		}
+	}
+
+	return kept
 }
 
 // messageLine matches one line of a message with its line end.
@@ -250,9 +284,8 @@ func unsigned(lines []string) string {
 // cleanMessage is message without its attribution lines. When the first line is one of them, or no text is left, subject is the first line. A message with
 // no such line is returned as it is.
 func cleanMessage(message, subject string) string {
-	attribution := attributionLine()
 	lines := messageLine().FindAllString(message, -1)
-	kept := slices.DeleteFunc(slices.Clone(lines), attribution.MatchString)
+	kept := ownLines(lines)
 
 	if len(kept) == len(lines) {
 		return message
@@ -263,7 +296,7 @@ func cleanMessage(message, subject string) string {
 	switch {
 	case strings.TrimSpace(text) == "":
 		return subject + "\n"
-	case attribution.MatchString(lines[0]):
+	case attributed(lines[0]):
 		return subject + "\n\n" + strings.TrimLeft(text, "\r\n") + "\n"
 	default:
 		return text + "\n"

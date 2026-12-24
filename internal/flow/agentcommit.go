@@ -120,13 +120,27 @@ func (a agentArgs) checkedMessage(ctx context.Context) (subject, body, problem s
 		return "", "", problem, nil
 	}
 
-	subject, body = *message.Subject, message.body()
+	subject, body = a.cleaned(*message.Subject, message.body())
 
 	if problem, err = a.trailerProblem(ctx, subject, body); problem != "" || err != nil {
 		return "", "", problem, err
 	}
 
 	return subject, body, "", nil
+}
+
+// cleaned returns the subject and the body of a returned message without their attribution lines, as cleanMessage removes them from a commit.
+func (a agentArgs) cleaned(subject, body string) (cleanSubject, cleanBody string) {
+	message := subject + "\n\n" + body
+
+	without := cleanMessage(message, fmt.Sprintf(emptySubject, a.step))
+	if without == message {
+		return subject, body
+	}
+
+	cleanSubject, cleanBody, _ = strings.Cut(without, "\n")
+
+	return cleanSubject, strings.Trim(cleanBody, "\r\n")
 }
 
 // problem says what is wrong with the fields of the message, or returns "" when they are fit to commit or both are left out.
@@ -188,7 +202,7 @@ func (a agentArgs) trailerProblem(ctx context.Context, subject, body string) (st
 	}
 
 	if strings.TrimSpace(out) != "" {
-		return "the commit body must not end with a trailer such as Co-Authored-By. Write plain sentences in " + commitBodyField, nil
+		return "the commit body must not end with a trailer such as Signed-off-by. Write plain sentences in " + commitBodyField, nil
 	}
 
 	return "", nil
