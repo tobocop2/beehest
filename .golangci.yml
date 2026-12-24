@@ -363,6 +363,7 @@ linters:
             - "**/internal/takeover/**"
             - "**/internal/gomod/**"
             - "**/internal/ledger/**"
+            - "**/internal/inbox/**"
           deny:
             - pkg: github.com/tobocop2/beehest/internal
               desc: a package imports its own layer and lower layers only (docs/architecture.md)
@@ -526,6 +527,7 @@ linters:
             - github.com/tobocop2/beehest/internal/roundintegration
             - github.com/tobocop2/beehest/internal/takeover
             - github.com/tobocop2/beehest/internal/ledger
+            - github.com/tobocop2/beehest/internal/inbox
         unlisted-package:
           list-mode: lax
           files:
@@ -559,6 +561,7 @@ linters:
             - "!**/internal/gomod/**"
             - "!**/internal/landing/**"
             - "!**/internal/ledger/**"
+            - "!**/internal/inbox/**"
             - "!**/internal/check/**"
             - "!**/internal/ci/**"
             - "!**/internal/claim/**"
