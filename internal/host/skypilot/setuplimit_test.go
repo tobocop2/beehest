@@ -122,6 +122,18 @@ func TestSetupLimit_TheSetupCommandSeesTheShellThatRunsTheSetup(t *testing.T) {
 	}
 }
 
+func TestSetupLimit_AShellThatExportsItsOptionsStillRunsTheSetup(t *testing.T) {
+	t.Parallel()
+
+	folder, code := runSetup(t, userShell+"export SHELLOPTS\n", "plain x > out", time.Minute)
+
+	assert.Equal(t, 0, code)
+
+	out, err := os.ReadFile(filepath.Join(folder, "out")) //nolint:gosec // a path the test made
+	require.NoError(t, err)
+	assert.Equal(t, "plain x\n", string(out))
+}
+
 func TestSetupLimit_AHangEndsWithItsChildrenWhenTheShellHasJobControl(t *testing.T) {
 	t.Parallel()
 

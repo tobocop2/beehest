@@ -38,10 +38,10 @@ const runLimitKey = "gcp.managed_instance_group.run_duration="
 const noLoginWord = "gcp.remote_identity=SERVICE_ACCOUNT"
 
 // The set-up runs in a new bash, so that `timeout` can end it with its children. shellState prints the options, variables, functions and aliases of the shell that SkyPilot runs the set-up in.
-// restoreState reads them on descriptor 3. A read-only variable cannot be set again, so the errors are dropped. `set +m` keeps each child in the process group that the time limit kills.
+// restoreState reads them on descriptor 3. A read-only variable cannot be set again, so the errors are dropped, and `set +e` keeps them from ending a bash that got errexit from an exported SHELLOPTS. `set +m` keeps each child in the process group that the time limit kills.
 const (
 	shellState   = "<(shopt -p; declare -p; declare -f; alias -p; set +o)"
-	restoreState = `eval "$(cat <&3)" 2>/dev/null` + "\nexec 3<&-\nset +m"
+	restoreState = "set +e\n" + `eval "$(cat <&3)" 2>/dev/null` + "\nexec 3<&-\nset +m"
 )
 
 // The bounds of `host.skypilot.disk_size_gb`, and the mode of the task file: only its owner reads it.
