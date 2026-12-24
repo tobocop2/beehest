@@ -147,7 +147,11 @@ flowchart TD
     main --> flow
     cli --> flow
     cli --> stubgen
+    inbox --> config
+    inbox --> proc
+    inbox --> store
     flow --> agent
+    flow --> inbox
     flow --> config
     flow --> proc
     flow --> model

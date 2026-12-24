@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/store"
 )
 
@@ -58,7 +59,7 @@ func (s *Store) Follow(ctx context.Context, beat Beat, logger *slog.Logger) {
 
 	missed := s.wakeMissed(beat.Safety, logger)
 
-	for pause(ctx, beat.Every) {
+	for proc.Sleep(ctx, beat.Every) == nil {
 		s.waits.wakeEnded(beat.Now())
 		news(ctx)
 		missed(ctx)
@@ -118,7 +119,7 @@ func (s *Store) wakeNew(logger *slog.Logger) func(context.Context) {
 func (s *Store) listenAgain(ctx context.Context, every time.Duration, logger *slog.Logger) {
 	link := &outage{logger: logger, what: "lost the connection that tells new messages to the runs; it connects again"}
 
-	for more := true; more; more = pause(ctx, every) {
+	for more := true; more; more = proc.Sleep(ctx, every) == nil {
 		link.note(ctx, s.listen(ctx, func() { link.note(ctx, nil) }))
 	}
 }
@@ -170,19 +171,6 @@ func (o *outage) note(ctx context.Context, err error) {
 	}
 
 	o.open = err != nil
-}
-
-// pause waits for d, and gives false when ctx ends first.
-func pause(ctx context.Context, d time.Duration) bool {
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-
-	select {
-	case <-ctx.Done():
-		return false
-	case <-timer.C:
-		return true
-	}
 }
 
 // scanAddress reads a row of readNew or readWaiting.
