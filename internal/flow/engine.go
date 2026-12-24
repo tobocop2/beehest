@@ -422,10 +422,11 @@ func (e *Engine) skillLine(runner, skill string) string {
 // capAdvice says what the user can set, besides a cap of 0, so that a later step of the runner that stops does not leave its cost unknown.
 func (e *Engine) capAdvice(runner string) string {
 	if e.deps.CapsCost != nil && e.deps.CapsCost(runner) {
-		return "Also set max_budget_usd in agents() of runners.star or in the agent() call: a step that stops after that counts at that cap"
+		return "Also set max_budget_usd in agents() of runners.star: a step that stops after that counts at that cap"
 	}
 
-	return "This is the only way to go on: the agent CLI of runner " + runner + " has no option to cap the cost, so a step of it with max_budget_usd does not start"
+	return "The agent CLI of runner " + runner + " has no option to cap the cost, so a step of it with max_budget_usd does not start. " +
+		"If the model of that earlier step costs nothing, as a local model does, you can keep the cap: declare a price of 0 for it with price() in runners.star and restart beehest"
 }
 
 // registered returns the engine when the registration worked. When it failed, it shuts the engine down, so the folder lock and the store do not stay open.

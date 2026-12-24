@@ -341,7 +341,7 @@ func (e *Engine) firstUnreported(unpriced []ledger.Unpriced) unreported {
 }
 
 // unknownCost is the refusal of an agent step under the caps whose sums hold an unknown cost, or nil for no cap. It names each cap, because a cap that stays set refuses the step again,
-// and the step that ended before it reported its cost, or else the price of the model. A price does not help after such a step, because beehest does not price a run that it ended.
+// and the step that ended before it reported its cost, or else the price of the model. Only a price of 0 helps after such a step, because beehest does not price a run that it ended.
 func unknownCost(name string, held []capLimit, ended unreported, advice string) error {
 	if len(held) == 0 {
 		return nil

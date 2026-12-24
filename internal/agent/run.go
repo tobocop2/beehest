@@ -293,7 +293,7 @@ func optionProblem(spec Spec, p Profile) string {
 	}
 
 	if spec.MaxBudget > 0 && !p.CapsCost() {
-		return p.Binary + " has no option to cap the cost, so the run does not start. Set agents.max_budget_usd to 0 and remove max_budget_usd from the step."
+		return p.Binary + " has no option to cap the cost, so the run does not start. " + StepCapAdvice
 	}
 
 	return subagentProblem(spec, p)

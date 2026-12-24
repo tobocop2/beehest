@@ -275,7 +275,7 @@ func TestUnknownCost_AStopAtTheContextCapNamesTheStepAndTheSettingsAndNoPrice(t 
 func TestUnknownCost_TheAdviceFollowsWhetherTheAgentOfTheStepCanCapItsCost(t *testing.T) {
 	t.Parallel()
 
-	const stepCap = "Also set max_budget_usd in agents() of runners.star or in the agent() call: a step that stops after that counts at that cap"
+	const stepCap = "Also set max_budget_usd in agents() of runners.star: a step that stops after that counts at that cap"
 
 	for name, can := range map[string]bool{"the_agent_can_cap": true, "the_agent_cannot_cap": false} {
 		t.Run(name, func(t *testing.T) {
@@ -297,8 +297,11 @@ func TestUnknownCost_TheAdviceFollowsWhetherTheAgentOfTheStepCanCapItsCost(t *te
 				return
 			}
 
-			require.ErrorContains(t, err, "This is the only way to go on: the agent CLI of runner ")
-			require.ErrorContains(t, err, " has no option to cap the cost, so a step of it with max_budget_usd does not start")
+			require.ErrorContains(t, err, "The agent CLI of runner ")
+			require.ErrorContains(t, err, " has no option to cap the cost, so a step of it with max_budget_usd does not start. "+
+				"If the model of that earlier step costs nothing, as a local model does, you can keep the cap: "+
+				"declare a price of 0 for it with price() in runners.star and restart beehest")
+			assert.NotContains(t, err.Error(), "only way")
 			assert.NotContains(t, err.Error(), stepCap)
 			assert.NotContains(t, err.Error(), "runner  ", "the message names the runner of the step")
 		})
