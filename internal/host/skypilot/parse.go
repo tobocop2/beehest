@@ -16,6 +16,9 @@ var (
 )
 
 const (
+	// jsonFormat is the value of `-o` of each sky call that beehest reads.
+	jsonFormat = "json"
+
 	clusterUp    = "UP"
 	statusPrefix = "ClusterStatus."
 

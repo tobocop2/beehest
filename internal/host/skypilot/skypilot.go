@@ -350,7 +350,7 @@ func (h *Host) Status(ctx context.Context) (model.HostStatus, error) {
 
 // skyStatus runs `sky status -r -o json` with the cluster name. Without a name, SkyPilot lists only the clusters of the current user, so a live cluster of another user is missing from the list.
 func (h *Host) skyStatus(ctx context.Context) (string, error) {
-	return link.Run(ctx, h.sky, "sky status", []string{"status", "-r", "-o", "json", h.cluster})
+	return link.Run(ctx, h.sky, "sky status", []string{"status", "-r", "-o", jsonFormat, h.cluster})
 }
 
 // Remaining lists the cluster that SkyPilot still holds under the name of this host, in any state. It reads the answer of the call that Status runs.

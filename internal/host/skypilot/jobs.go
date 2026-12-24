@@ -67,7 +67,7 @@ var nameChars = regexp.MustCompile(`[^A-Za-z0-9._-]`)
 
 // jobs reads the job queue of the cluster. A cluster that the answer has no key for gives a read with no answer: an error that wraps link.ErrDropped.
 func (h *Host) jobs(ctx context.Context) ([]queueRecord, error) {
-	out, err := link.Run(ctx, h.sky, "sky queue", []string{"queue", "-o", "json", h.cluster})
+	out, err := link.Run(ctx, h.sky, "sky queue", []string{"queue", "-o", jsonFormat, h.cluster})
 	if err != nil {
 		return nil, err
 	}

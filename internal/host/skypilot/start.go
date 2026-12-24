@@ -76,7 +76,7 @@ func (h *Host) claim(ctx context.Context) (bool, error) {
 
 // allClusters runs `sky status -r -o json -u`: the clusters that SkyPilot records on this machine, of each user.
 func (h *Host) allClusters(ctx context.Context) ([]clusterRecord, error) {
-	out, err := link.Run(ctx, h.sky, "sky status", []string{"status", "-r", "-o", "json", "-u"})
+	out, err := link.Run(ctx, h.sky, "sky status", []string{"status", "-r", "-o", jsonFormat, "-u"})
 	if err != nil {
 		return nil, err
 	}
