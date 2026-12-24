@@ -271,11 +271,6 @@ func (a agentArgs) commitOutputs(ctx context.Context, outputs map[string]any) (m
 		return map[string]any{}, err
 	}
 
-	// The mark moves past the commit, so no later step writes it again without its body.
-	if err = a.markWritten(ctx, head); err != nil {
-		return map[string]any{}, err
-	}
-
 	return map[string]any{"head_sha": head, "committed": true}, nil
 }
 

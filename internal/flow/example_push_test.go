@@ -61,7 +61,7 @@ func (c *committingRig) commit(t *testing.T, files ...string) {
 		gitIn(t, c.dir, "add", name)
 	}
 
-	commitKept(t, c.dir, "commit", "-q", "--allow-empty", "-m", strings.Join(files, " "))
+	gitIn(t, c.dir, "commit", "-q", "--allow-empty", "-m", strings.Join(files, " "))
 	head := strings.TrimSpace(gitIn(t, c.dir, "rev-parse", "HEAD"))
 	c.heads = append(c.heads, head)
 

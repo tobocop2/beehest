@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -45,42 +46,128 @@ func commitsSince(t *testing.T, dir, start, format string) string {
 	return gitIn(t, dir, "log", "--reverse", "--topo-order", "--format="+format, start+"..HEAD")
 }
 
-func TestAgentCommits_EachNewCommitIsWrittenAgainWithItsFirstLineOnly(t *testing.T) {
+func TestAgentCommits_ACommitWithNoAttributionLineKeepsItsId(t *testing.T) {
 	t.Parallel()
 
 	rig := commitRig(t)
+
+	var own string
+
 	rig.agentRuns(func() {
-		commitAsClone(t, rig.dir, "-m", "test: one", "-m", trailer)
-		commitAsClone(t, rig.dir, "--cleanup=verbatim", "-m", "fix: two\n"+trailer)
-		commitAsClone(t, rig.dir, "--cleanup=verbatim", "-m", "\n"+trailer)
+		own = commitAsClone(t, rig.dir, "-m", "fix: one", "-m", "A body that a report quotes with its head.\nSigned-off-by: N <n@e>")
 	})
 
 	_, err := rig.run(t, commitFlow(""), "work\n")
 
 	require.NoError(t, err)
-	assert.Equal(t, cloneIdent+"|test: one|\n"+cloneIdent+"|fix: two|\n"+cloneIdent+"|chore: commit of step agent:a#1|", commitsSince(t, rig.dir, rig.head, "%an|%ae|%cn|%ce|%s|%b"))
-	assert.Equal(t, []string{"show " + rig.tip(t) + " True"}, rig.h.commands.ran(), "the step records the head of the engine")
+	assert.Equal(t, own, rig.tip(t))
+	assert.Equal(t, []string{"show " + own + " True"}, rig.h.commands.ran(), "the head that the step records is the head that the agent saw")
 }
 
-func TestAgentCommits_AMergeKeepsItsParents(t *testing.T) {
+func TestAgentCommits_OnlyTheAttributionLinesOfACommitAreRemoved(t *testing.T) {
 	t.Parallel()
 
 	rig := commitRig(t)
+	rig.agentRuns(func() {
+		commitAsClone(t, rig.dir, "-m", "test: one", "-m", "Keep this.\n\n"+trailer)
+		commitAsClone(t, rig.dir, "--cleanup=verbatim", "-m", trailer)
+		commitAsClone(t, rig.dir, "--cleanup=verbatim", "-m", trailer+"\nkept line\n")
+	})
+
+	_, err := rig.run(t, commitFlow(""), "work\n")
+
+	require.NoError(t, err)
+	assert.Equal(t, cloneIdent+"|test: one|Keep this.\n\n"+cloneIdent+"|chore: commit of step agent:a#1|\n"+cloneIdent+"|chore: commit of step agent:a#1|kept line",
+		commitsSince(t, rig.dir, rig.head, "%an|%ae|%cn|%ce|%s|%b"))
+}
+
+func TestAgentCommits_TheLinesThatGoAreTheAttributionLines(t *testing.T) {
+	t.Parallel()
+
+	for _, line := range []string{
+		trailer, "co-authored-by: a", "  CO-AUTHORED-BY:a", "Claude-Session: https://claude.ai/code/x",
+		"Generated with [Claude Code](https://claude.com/claude-code)", "\U0001F916 Generated with [Claude Code](https://claude.com/claude-code)",
+	} {
+		assert.Equal(t, "s\n\nb\n", cleanMessage("s\n\nb\n\n"+line+"\n", "other"), line)
+		assert.Equal(t, "other\n", cleanMessage(line+"\n", "other"), line)
+		assert.Equal(t, "s\rb\n", cleanMessage("s\r"+line+"\rb", "other"), line)
+	}
+
+	for _, message := range []string{
+		"s\n\nSigned-off-by: a\n", "s\n\nThe Co-Authored-By: line goes.\n", "s\n\ngenerated with care\n", "\n\nb\n\n\n", "s  \r\n\r\nb",
+	} {
+		assert.Equal(t, message, cleanMessage(message, "other"), "a message with no attribution line stays byte for byte")
+	}
+}
+
+// commitRaw stores the commit object on HEAD of dir with the headers and the message as they are, and moves HEAD to it.
+func commitRaw(t *testing.T, dir, headers, message string) string {
+	t.Helper()
+
+	object := "tree " + gitIn(t, dir, "rev-parse", "HEAD^{tree}") + "\nparent " + gitIn(t, dir, "rev-parse", "HEAD") +
+		"\nauthor A <a@e> 1 +0000\ncommitter B <b@e> 2 +0100\n" + headers + "\n" + message
+	file := filepath.Join(t.TempDir(), "object")
+	require.NoError(t, os.WriteFile(file, []byte(object), 0o600))
+	id := gitIn(t, dir, "hash-object", "-t", "commit", "-w", file)
+	gitIn(t, dir, "update-ref", "HEAD", id)
+
+	return id
+}
+
+const signature = "gpgsig -----BEGIN PGP SIGNATURE-----\n \n abc\n -----END PGP SIGNATURE-----\n"
+
+func TestAgentCommits_ASignedCommitWithNoAttributionLineKeepsItsBytes(t *testing.T) {
+	t.Parallel()
+
+	a, dir := rewriteArgs(t)
+	signed := commitRaw(t, dir, signature, "s  \n\n\nbody \n\n")
+
+	head, err := a.writeCommits(t.Context(), signed, signed)
+
+	require.NoError(t, err)
+	assert.Equal(t, signed, head)
+	assert.Equal(t, signed, gitIn(t, dir, "rev-parse", "HEAD"))
+}
+
+func TestAgentCommits_ACommitAboveARewrittenOneKeepsEveryByteButItsParentAndSignature(t *testing.T) {
+	t.Parallel()
+
+	a, dir := rewriteArgs(t)
+	commitAsClone(t, dir, "-m", "one", "-m", trailer)
+	above := commitRaw(t, dir, "encoding latin1\n"+signature, "s  \n\n\nbody \n\n")
+	before := gitIn(t, dir, "cat-file", "commit", above)
+
+	head, err := a.writeCommits(t.Context(), above, above)
+
+	require.NoError(t, err)
+	require.NotEqual(t, above, head)
+	want := strings.Replace(before, gitIn(t, dir, "rev-parse", above+"^"), gitIn(t, dir, "rev-parse", head+"^"), 1)
+	want = strings.Replace(want, signature, "", 1)
+	assert.Equal(t, want, gitIn(t, dir, "cat-file", "commit", head))
+}
+
+func TestAgentCommits_AMergeOfACleanAndADirtyParentKeepsTheCleanOne(t *testing.T) {
+	t.Parallel()
+
+	rig := commitRig(t)
+
+	var clean string
+
 	rig.agentRuns(func() {
 		commitAsClone(t, rig.dir, "-m", "one")
 		gitIn(t, rig.dir, "checkout", "-q", "-b", "side")
 		commitAsClone(t, rig.dir, "-m", "side", "-m", trailer)
 		gitIn(t, rig.dir, "checkout", "-q", "-")
-		commitAsClone(t, rig.dir, "-m", "two")
-		gitIn(t, rig.dir, "merge", "-q", "--no-ff", "-m", "merge side", "-m", trailer, "side")
+		clean = commitAsClone(t, rig.dir, "-m", "two", "-m", "its body")
+		gitIn(t, rig.dir, "merge", "-q", "--no-ff", "-m", "merge side", "-m", "merge body", "side")
 	})
 
 	_, err := rig.run(t, commitFlow(""), "work\n")
 
 	require.NoError(t, err)
-	assert.Equal(t, "two", gitIn(t, rig.dir, "log", "-1", "--format=%s", "HEAD^1"))
+	assert.Equal(t, clean, gitIn(t, rig.dir, "rev-parse", "HEAD^1"))
 	assert.Equal(t, "side", gitIn(t, rig.dir, "log", "-1", "--format=%s%b", "HEAD^2"), "the second parent is the new side commit")
-	assert.Equal(t, "merge side", gitIn(t, rig.dir, "log", "-1", "--format=%s%b"))
+	assert.Equal(t, "merge sidemerge body", gitIn(t, rig.dir, "log", "-1", "--format=%s%b"))
 	assert.Equal(t, gitIn(t, rig.dir, "rev-parse", "HEAD^1^"), gitIn(t, rig.dir, "rev-parse", "HEAD^2^"))
 }
 
@@ -116,19 +203,6 @@ func TestAgentCommits_ACommitOfAnotherAuthorKeepsItsAuthorAndDates(t *testing.T)
 
 	require.NoError(t, err)
 	assert.Equal(t, "Other Person|other@example.com|2001-02-03T04:05:06+07:00|"+cloneName+"|"+cloneEmail+"|picked|", gitIn(t, rig.dir, "log", "-1", "--format=%an|%ae|%aI|%cn|%ce|%s|%b"))
-}
-
-func TestAgentCommits_ACloneWithNoIdentityCommitsAsTheEngine(t *testing.T) {
-	t.Parallel()
-
-	rig := commitRig(t)
-	rig.agentRuns(func() { commitAsClone(t, rig.dir, "-m", "one", "-m", trailer) })
-	gitIn(t, rig.dir, "config", "user.email", "")
-
-	_, err := rig.run(t, commitFlow(""), "work\n")
-
-	require.NoError(t, err)
-	assert.Equal(t, cloneName+"|"+cloneEmail+"|"+EngineName+"|"+EngineEmail+"|one|", gitIn(t, rig.dir, "log", "-1", "--format=%an|%ae|%cn|%ce|%s|%b"))
 }
 
 func TestAgentCommits_RewroteIsReadFromTheAgentsOwnHead(t *testing.T) {
@@ -237,54 +311,6 @@ func rewriteArgs(t *testing.T) (agentArgs, string) {
 	return a, dir
 }
 
-func TestEngineCommit_TheCommitOfTheEngineKeepsItsBodyInTheNextStep(t *testing.T) {
-	t.Parallel()
-
-	a, dir := rewriteArgs(t)
-	require.NoError(t, os.MkdirAll(filepath.Dir(a.file), 0o700))
-	start, err := a.writeStartMark(t.Context())
-	require.NoError(t, err)
-
-	a.start, err = takeMark(t.Context(), a.git)
-	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "a.txt"), []byte("one"), 0o600))
-
-	made, err := a.commitOutputs(t.Context(), map[string]any{"head_sha": start, commitSubjectField: "add a file", commitBodyField: "One line."})
-	require.NoError(t, err)
-
-	next, err := a.writeStartMark(t.Context())
-	require.NoError(t, err)
-	assert.Equal(t, made["head_sha"], next, "the next step does not write the commit of the engine again")
-	assert.Equal(t, "add a file\n\nOne line.", gitIn(t, dir, "log", "-1", "--format=%B"))
-}
-
-func TestAgentCommits_ASecondEndOfTheStepGivesTheSameIds(t *testing.T) {
-	t.Parallel()
-
-	a, dir := rewriteArgs(t)
-	start := gitIn(t, dir, "rev-parse", "HEAD")
-	commitAsClone(t, dir, "-m", "one", "-m", trailer)
-	raw := commitAsClone(t, dir, "-m", "two", "-m", trailer)
-
-	first, err := a.writeCommits(t.Context(), raw)
-	require.NoError(t, err)
-	require.NotEqual(t, raw, first)
-
-	// A stop before the mark moved: HEAD holds the new commits.
-	gitIn(t, dir, "update-ref", writtenRef, start)
-	second, err := a.writeCommits(t.Context(), first)
-	require.NoError(t, err)
-
-	// A stop before HEAD moved: HEAD holds the commits of the agent.
-	gitIn(t, dir, "update-ref", writtenRef, start)
-	gitIn(t, dir, "update-ref", "HEAD", raw)
-	third, err := a.writeCommits(t.Context(), raw)
-	require.NoError(t, err)
-
-	assert.Equal(t, []string{first, first}, []string{second, third})
-	assert.Equal(t, first, gitIn(t, dir, "rev-parse", "HEAD"))
-}
-
 func TestAgentCommits_ACommitOfTheBaseKeepsItsId(t *testing.T) {
 	t.Parallel()
 
@@ -294,23 +320,10 @@ func TestAgentCommits_ACommitOfTheBaseKeepsItsId(t *testing.T) {
 	top := commitAsClone(t, dir, "-m", "new", "-m", trailer)
 	a.base = "release"
 
-	_, err := a.writeCommits(t.Context(), top)
+	_, err := a.writeCommits(t.Context(), top, top)
 
 	require.NoError(t, err)
 	assert.Equal(t, based, gitIn(t, dir, "rev-parse", "HEAD^"))
-}
-
-func TestAgentCommits_AnEmptyFirstLineGivesASubjectThatNamesTheStep(t *testing.T) {
-	t.Parallel()
-
-	by := agent.GitIdentity{Name: "N", Email: "n@e"}
-	raw := "tree t\nparent p\nparent q\nauthor A <a@e> 1 +0000\ncommitter B <b@e> 2 +0100\nencoding latin1\ngpgsig -----BEGIN\n parent hidden\n -----END\n\n \n" + trailer + "\n"
-
-	got := engineObject(raw, map[string]string{"q": "r"}, by, "chore: commit of step implement")
-
-	assert.Equal(t, "tree t\nparent p\nparent r\nauthor A <a@e> 1 +0000\ncommitter N <n@e> 2 +0100\nencoding latin1\n\nchore: commit of step implement\n", got)
-	assert.Equal(t, "one", firstLine("one\rtwo", "other"))
-	assert.Equal(t, "other", firstLine("\n"+trailer, "other"), "a line that follows an empty first line never becomes the subject")
 }
 
 // failingGit fails each git call that has the argument word, and passes every other call on. An empty result with exit code 0 stands for quiet.
@@ -331,15 +344,15 @@ func (g failingGit) Run(ctx context.Context, args []string) model.CommandResult 
 func TestAgentCommits_AGitCallThatFailsStopsTheStep(t *testing.T) {
 	t.Parallel()
 
-	for _, word := range []string{forEachRef, "rev-list", "var", "cat-file", "hash-object", updateRef, "HEAD"} {
+	for _, word := range []string{forEachRef, "rev-parse", "rev-list", "cat-file", "hash-object", updateRef, "HEAD"} {
 		t.Run(word, func(t *testing.T) {
 			t.Parallel()
 
 			a, dir := rewriteArgs(t)
 			top := commitAsClone(t, dir, "-m", "one", "-m", trailer)
-			a.git = failingGit{Runner: a.git, word: word}
+			a.git, a.base = failingGit{Runner: a.git, word: word}, "release"
 
-			_, err := a.writeCommits(t.Context(), top)
+			_, err := a.writeCommits(t.Context(), top, top)
 
 			require.ErrorContains(t, err, "refused "+word)
 		})
@@ -362,7 +375,7 @@ func TestAgentCommits_AFolderForTheObjectThatCannotBeMadeStopsTheStep(t *testing
 			require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
 			require.NoError(t, os.WriteFile(path, nil, 0o600))
 
-			_, err := a.writeCommits(t.Context(), top)
+			_, err := a.writeCommits(t.Context(), top, top)
 
 			require.ErrorContains(t, err, "write the commit")
 		})
@@ -418,15 +431,61 @@ func TestAgentCommits_AStepWhoseRewriteFailsFails(t *testing.T) {
 	require.ErrorContains(t, err, "list the refs of the item folder")
 }
 
-func TestEngineCommit_AMarkThatCannotBeWrittenStopsTheStep(t *testing.T) {
+
+func TestAgentCommits_ASecondEndOfTheStepGivesTheSameIds(t *testing.T) {
 	t.Parallel()
 
 	a, dir := rewriteArgs(t)
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "a.txt"), []byte("one"), 0o600))
-	require.NoError(t, os.MkdirAll(filepath.Dir(a.file), 0o700))
-	a.git = failingGit{Runner: a.git, word: updateRef}
+	commitAsClone(t, dir, "-m", "one", "-m", trailer)
+	raw := commitAsClone(t, dir, "-m", "two", "-m", trailer)
 
-	_, err := a.commitOutputs(t.Context(), map[string]any{commitSubjectField: "add", "head_sha": gitIn(t, dir, "rev-parse", "HEAD")})
+	first, err := a.writeCommits(t.Context(), raw, raw)
+	require.NoError(t, err)
+	require.NotEqual(t, raw, first)
 
-	require.ErrorContains(t, err, "record the last commit that the engine wrote")
+	// A stop after HEAD moved.
+	second, err := a.writeCommits(t.Context(), first, raw)
+	require.NoError(t, err)
+
+	// A stop before HEAD moved.
+	gitIn(t, dir, "update-ref", "HEAD", raw)
+	third, err := a.writeCommits(t.Context(), raw, raw)
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{first, first}, []string{second, third})
+	assert.Equal(t, first, gitIn(t, dir, "rev-parse", "HEAD"))
+}
+
+func TestAgentCommits_WithNoRemoteRefAndNoBaseTheStartHeadIsTheFloor(t *testing.T) {
+	t.Parallel()
+
+	rig := commitRig(t)
+	old := commitAsClone(t, rig.dir, "-m", "history", "-m", trailer)
+	rig.agentRuns(func() { commitAsClone(t, rig.dir, "-m", "new", "-m", trailer) })
+	gitIn(t, rig.dir, "update-ref", "-d", "refs/remotes/origin/main")
+
+	_, err := rig.run(t, commitFlow(""), "work\n")
+
+	require.NoError(t, err)
+	assert.Equal(t, old, gitIn(t, rig.dir, "rev-parse", "HEAD^"))
+	assert.Equal(t, "new", gitIn(t, rig.dir, "log", "-1", "--format=%s%b"))
+}
+
+func TestAgentCommits_ABaseThatTheCloneDoesNotHoldIsNoFloor(t *testing.T) {
+	t.Parallel()
+
+	a, dir := rewriteArgs(t)
+	gitIn(t, dir, "update-ref", "-d", "refs/remotes/origin/main")
+	old := commitAsClone(t, dir, "-m", "history", "-m", trailer)
+	top := commitAsClone(t, dir, "-m", "new", "-m", trailer)
+	a.base = "gone"
+
+	kept, err := a.writeCommits(t.Context(), top, "")
+	require.NoError(t, err)
+	assert.Equal(t, top, kept, "a call with no start head and no floor writes nothing")
+
+	_, err = a.writeCommits(t.Context(), top, old)
+
+	require.NoError(t, err)
+	assert.Equal(t, old, gitIn(t, dir, "rev-parse", "HEAD^"))
 }

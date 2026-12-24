@@ -84,13 +84,12 @@ func TestGitRead_AnAgentStepMarksEachReadOfTheItemFolderAndNoCallThatWrites(t *t
 		assert.Zero(t, callsWith(others, word), "git %s only reads", word)
 	}
 
-	// The start mark and the commit each move the mark of the last head that the engine wrote, and the start mark moves the mark of the call.
-	for word, calls := range map[string]int{"update-ref": 3, "add": 1, "commit": 1} {
+	for _, word := range []string{"update-ref", "add", "commit"} {
 		assert.Zero(t, callsWith(reads, word), "git %s writes, so it is never repeated", word)
-		assert.Equal(t, calls, callsWith(others, word), "git %s", word)
+		assert.Equal(t, 1, callsWith(others, word), "git %s", word)
 	}
 
-	assert.Len(t, others, 5, "no other call is left without the mark")
+	assert.Len(t, others, 3, "no other call is left without the mark")
 }
 
 func TestGitRead_AReleaseMarksItsReadsAndNotTheRemovalOfTheWorktree(t *testing.T) {

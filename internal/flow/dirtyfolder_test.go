@@ -218,7 +218,7 @@ func TestDirtyFolder_AFixThatLeavesAnUntrackedFileGetsItBackAndOneGateJudgesTheC
 
 		putUnder(t, rig.dir, "src/b.go", "x\n")
 		gitIn(t, rig.dir, "add", "src/b.go")
-		commitKept(t, rig.dir, "commit", "-q", "-m", "fix the name")
+		gitIn(t, rig.dir, "commit", "-q", "-m", "fix the name")
 		leaveStray(t, rig.dir)
 	}})
 
@@ -261,7 +261,7 @@ func TestDirtyFolder_AReviewAfterACleanFixReadsTheDiffOfThatFixAlone(t *testing.
 	rig := workRig(t, "src/a.go")
 
 	loop, _, err := playFolder(t, rig, folderPlay{changes: 2, fix: func(n int) {
-		commitKept(t, rig.dir, "commit", "-q", "--allow-empty", "-m", fmt.Sprintf("fix %d", n))
+		gitIn(t, rig.dir, "commit", "-q", "--allow-empty", "-m", fmt.Sprintf("fix %d", n))
 	}})
 
 	require.NoError(t, err)
@@ -279,9 +279,9 @@ func TestDirtyFolder_TheFirstReviewOfTheNextCandidateReadsTheDiffSinceTheLastRev
 	loop, _, err := playFolder(t, rig, folderPlay{changes: 2, fix: func(n int) {
 		switch n {
 		case 1:
-			commitKept(t, rig.dir, "commit", "-q", "--allow-empty", "-m", "fix 1")
+			gitIn(t, rig.dir, "commit", "-q", "--allow-empty", "-m", "fix 1")
 		case 2:
-			commitKept(t, rig.dir, "commit", "-q", "--allow-empty", "-m", "fix 2")
+			gitIn(t, rig.dir, "commit", "-q", "--allow-empty", "-m", "fix 2")
 			leaveStray(t, rig.dir)
 		default:
 			tidyStray(t, rig.dir)
@@ -321,7 +321,7 @@ func TestDirtyFolder_ALoopThatEndsWithTheFileKeepsTheResultOfItsLastGate(t *test
 			return
 		}
 
-		commitKept(t, rig.dir, "commit", "-q", "--allow-empty", "-m", fmt.Sprintf("fix %d", n))
+		gitIn(t, rig.dir, "commit", "-q", "--allow-empty", "-m", fmt.Sprintf("fix %d", n))
 	}})
 
 	require.NoError(t, err)
@@ -499,7 +499,7 @@ func TestDirtyFolder_ARunOfTheBuildBeforeTheFieldReplaysItsAgentsAndRunsTheRefus
 	t.Parallel()
 
 	rig := workRig(t, "src/a.go")
-	commits := func(int) { commitKept(t, rig.dir, "commit", "-q", "--allow-empty", "-m", "fix the name") }
+	commits := func(int) { gitIn(t, rig.dir, "commit", "-q", "--allow-empty", "-m", "fix the name") }
 	loop, _, err := playFolder(t, rig, folderPlay{changes: 1, fix: commits, afterFirstRead: func() { leaveStray(t, rig.dir) }})
 
 	require.ErrorIs(t, err, gatepkg.ErrTreeChanged)

@@ -67,7 +67,7 @@ func commitsAName(t *testing.T, h *harness, dir func(item string) string, matche
 		if head == "" && matches(request) {
 			tree := dir(request.Item)
 			commitIn(t, tree, "private.txt")
-			commitKept(t, tree, "commit", "-q", "--amend", "-m", privateMessage)
+			gitIn(t, tree, "commit", "-q", "--amend", "-m", privateMessage)
 			head = gitIn(t, tree, "rev-parse", "HEAD")
 		}
 
@@ -213,7 +213,7 @@ func TestExamplePrivateNames_ARewordedCommitPassesInTheNextRunAndIsPushedOnTopOf
 	assert.Contains(t, err.Error(), "git commit --amend")
 	require.Equal(t, []string{pushOf(rig.head, "")}, rig.h.forge.pushed, "the head of the implement step is public")
 
-	commitKept(t, rig.dir, "commit", "-q", "--amend", "-m", "Fix the retry")
+	gitIn(t, rig.dir, "commit", "-q", "--amend", "-m", "Fix the retry")
 	reworded := gitIn(t, rig.dir, "rev-parse", "HEAD")
 	rig.h.gate.results = []GateResult{{Passed: true, Head: reworded, Tree: exampleTree}}
 
@@ -327,7 +327,7 @@ func mergesTheBase(t *testing.T, rig *agentRig) string {
 	tree := gitIn(t, rig.dir, "rev-parse", rig.head+"^{tree}")
 	moved := gitIn(t, rig.dir, "commit-tree", tree, "-p", rig.head, "-m", privateMessage)
 	gitIn(t, rig.dir, "update-ref", "refs/remotes/origin/integration", moved)
-	commitKept(t, rig.dir, "merge", "-q", "--no-ff", "-m", "Merge the base", moved)
+	gitIn(t, rig.dir, "merge", "-q", "--no-ff", "-m", "Merge the base", moved)
 	head := gitIn(t, rig.dir, "rev-parse", "HEAD")
 
 	rig.h.gate.mu.Lock()

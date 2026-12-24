@@ -6,7 +6,7 @@ The agent before you reached its context cap and stopped. Start from its note be
 
 {{ end }}The review skill is loaded. Run it on the change that you made in this session.
 
-Iterate until a pass finds no defect. Commit each fix as its own commit. Never amend, squash or reset: the history stays. beehest writes each commit again and keeps its first line only; do not quote the id of a commit you made.
+Iterate until a pass finds no defect. Commit each fix as its own commit. Never amend, squash or reset: the history stays.
 
 Run only the tests that you change, by name, in the work folder. The engine runs the gate.
 **Read a log only by its summary lines** (rc, test results, `uniq -c` error sites, arm verdicts); never a whole log or its `tail`.

@@ -32,6 +32,21 @@ func TestLanes_EnsureSetsARemoteRefForEachBranchAndTagThatAPushSent(t *testing.T
 	assert.Equal(t, work, out(t, dir, "rev-parse", "refs/remotes/pushed-tags/v1"))
 }
 
+func TestLanes_ASyncSetsARemoteRefForEachTagOfTheRemote(t *testing.T) {
+	t.Parallel()
+
+	r := newLaneRig(t)
+	dir, err := r.lanes.Ensure(t.Context(), "p", "bb-1", "", "")
+	require.NoError(t, err)
+	// A tag of the remote can hold a commit that no branch holds.
+	tagged := out(t, r.clone, "-c", "user.name=t", "-c", "user.email=t@t", "commit-tree", "refs/remotes/origin/main^{tree}", "-m", "tagged")
+	git(t, r.clone, "tag", "v0", tagged)
+
+	require.NoError(t, r.clones.SyncLanes(t.Context(), r.clone))
+
+	assert.Equal(t, tagged, out(t, dir, "rev-parse", "refs/remotes/remote-tags/v0"))
+}
+
 func TestLanes_EnsureIsAnErrorWhenThePushRepositoryCannotBeRead(t *testing.T) {
 	t.Parallel()
 

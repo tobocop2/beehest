@@ -127,7 +127,6 @@ func (r *batchRig) branchOn(t *testing.T, branch string, files map[string]string
 	}
 
 	r.repo.must(t, "commit", "-q", "-m", branch)
-	r.repo.must(t, "update-ref", "refs/remotes/origin/"+branch, "HEAD")
 	head := r.repo.must(t, "rev-parse", "HEAD")
 	r.repo.must(t, "switch", "-q", "main")
 

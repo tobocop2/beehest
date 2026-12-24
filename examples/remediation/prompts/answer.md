@@ -8,7 +8,7 @@
 
 {{ .answer }}
 
-The answer is one of the options of your note. Do what it says, and go on from the point where you stopped. Keep your earlier work: add commits, and never amend, squash or reset. beehest writes each commit again and keeps its first line only; do not quote the id of a commit you made.
+The answer is one of the options of your note. Do what it says, and go on from the point where you stopped. Keep your earlier work: add commits, and never amend, squash or reset.
 If the answer says to accept the head as it is, make no change and write the report again.
 
 ## Report

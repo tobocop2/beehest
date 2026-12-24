@@ -171,7 +171,7 @@ silently discards other uncommitted edits.
 
 ## Merge rules
 
-{{ if .facts.forge }}**Commit at the first checkpoint.** Make the first commit when the change is green, and commit every later change at once; a change that is not committed is lost with the lane. beehest writes each commit again and keeps its first line only; do not quote the id of a commit you made. Do not push: the engine pushes the head of the branch after this step. Do not open the pull request, set its body or link a stack: the engine does these after the push.
+{{ if .facts.forge }}**Commit at the first checkpoint.** Make the first commit when the change is green, and commit every later change at once; a change that is not committed is lost with the lane. Do not push: the engine pushes the head of the branch after this step. Do not open the pull request, set its body or link a stack: the engine does these after the push.
 {{ else }}This project has no forge: commit on the branch and push nothing.
 {{ end }}
 **Never use the merge queue of GitHub.** The orchestrator merges a pinned head with `gh pr merge`. Never run `gh pr merge --auto` and never add a pull request to a queue.

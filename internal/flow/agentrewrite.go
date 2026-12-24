@@ -6,18 +6,17 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/tobocop2/beehest/internal/agent"
 )
 
-// writtenRef is the per-worktree ref at the last head that the engine wrote. Git deletes it with the worktree.
-const writtenRef = "refs/worktree/beehest/written"
-
 // commitObjectFile is the file in the folder of the output file that holds the commit object that the engine writes.
 const commitObjectFile = "commit-object"
 
-// emptySubject is the subject of a commit whose message has an empty first line. It takes the name of the step.
+// emptySubject is the subject of a commit whose first line is gone. It takes the name of the step.
 const emptySubject = "chore: commit of step %s"
 
 // The git commands that the rewrite uses more than once.
@@ -25,6 +24,14 @@ const (
 	updateRef  = "update-ref"
 	forEachRef = "for-each-ref"
 )
+
+// attributionLine matches a line of a commit message that names an agent or its tool as an author.
+func attributionLine() *regexp.Regexp {
+	return regexp.MustCompile(`(?i)^\s*(co-authored-by:|claude-session:|(\x{1F916}\s*)?generated with \[)`)
+}
+
+// messageLine matches one line of a message with its line end.
+func messageLine() *regexp.Regexp { return regexp.MustCompile(`[^\r\n]*(\r\n|\r|\n)|[^\r\n]+$`) }
 
 // signer returns the name and the email that the engine commits with, as git writes them in a commit: those that the run recorded, or those of the clone
 // now for a record that holds none, and those of the engine when one of the two is empty.
@@ -55,45 +62,11 @@ func (a agentArgs) asGitWrites(ctx context.Context, identity agent.GitIdentity) 
 	return agent.GitIdentity{Name: name, Email: email}, nil
 }
 
-// writeCommits writes each commit of HEAD that is above the last head of the engine and on no remote again, moves HEAD to the new commits and returns the new head.
-// The same commits give the same ids, so a run of it after a stop makes nothing new.
-func (a agentArgs) writeCommits(ctx context.Context, head string) (string, error) {
-	floored, err := a.hasFloor(ctx)
-	if err != nil {
-		return "", err
-	}
-
-	if floored {
-		if head, err = a.rewriteAbove(ctx, head); err != nil {
-			return "", err
-		}
-	}
-
-	return head, a.markWritten(ctx, head)
-}
-
-// markWritten records head as the last head that the engine wrote.
-func (a agentArgs) markWritten(ctx context.Context, head string) error {
-	if _, err := git(ctx, a.git, updateRef, writtenRef, head); err != nil {
-		return fmt.Errorf("record the last commit that the engine wrote: %w", err)
-	}
-
-	return nil
-}
-
-// hasFloor is true when the folder holds the mark of the engine or a ref of a remote. Without one, no commit can be told from the history of the project.
-func (a agentArgs) hasFloor(ctx context.Context) (bool, error) {
-	out, err := gitRead(ctx, a.git, forEachRef, "--count=1", "--format=%(refname)", "refs/remotes", writtenRef)
-	if err != nil {
-		return false, fmt.Errorf("list the refs of the item folder: %w", err)
-	}
-
-	return strings.TrimSpace(out) != "", nil
-}
-
-// rewriteAbove writes the new commits of head, parents first, and moves HEAD to the last one.
-func (a agentArgs) rewriteAbove(ctx context.Context, head string) (string, error) {
-	commits, err := a.newCommits(ctx, head)
+// writeCommits writes each commit of HEAD that is on no remote and whose message holds an attribution line again, with the commits above it, moves HEAD to
+// the new commits and returns the new head. start is the start head of the call, or empty. A written commit holds no such line, so a run of it after a stop
+// makes nothing new.
+func (a agentArgs) writeCommits(ctx context.Context, head, start string) (string, error) {
+	commits, err := a.newCommits(ctx, head, start)
 	if err != nil {
 		return "", err
 	}
@@ -111,14 +84,15 @@ func (a agentArgs) rewriteAbove(ctx context.Context, head string) (string, error
 	return tip, a.moveHead(ctx, head, tip)
 }
 
-// newCommits lists the commits of head that are above the last head of the engine, on no remote and not on the base, parents first.
-func (a agentArgs) newCommits(ctx context.Context, head string) ([]string, error) {
-	args := []string{"rev-list", "--topo-order", "--reverse", "--ignore-missing", head, "--not", "--remotes", writtenRef}
-	if a.base != "" {
-		args = append(args, a.base)
+// newCommits lists the commits of head that are on no remote and not on the base, parents first. In a clone with no remote ref and no base, start is the
+// floor in their place, and with no start no commit can be told from the history of the project.
+func (a agentArgs) newCommits(ctx context.Context, head, start string) ([]string, error) {
+	floor, found, err := a.floor(ctx, start)
+	if err != nil || !found {
+		return nil, err
 	}
 
-	out, err := gitRead(ctx, a.git, args...)
+	out, err := gitRead(ctx, a.git, append([]string{"rev-list", "--topo-order", "--reverse", "--ignore-missing", head, "--not", "--remotes"}, floor...)...)
 	if err != nil {
 		return nil, fmt.Errorf("list the new commits of the item folder: %w", err)
 	}
@@ -126,41 +100,73 @@ func (a agentArgs) newCommits(ctx context.Context, head string) ([]string, error
 	return strings.Fields(out), nil
 }
 
+// floor returns the commits under which, besides those of the remotes, the engine writes nothing: the base, or start in a clone with no remote ref and no
+// base. found is false when there is no floor at all.
+func (a agentArgs) floor(ctx context.Context, start string) (commits []string, found bool, err error) {
+	remote, err := gitRead(ctx, a.git, forEachRef, "--count=1", "--format=%(refname)", "refs/remotes")
+	if err != nil {
+		return nil, false, fmt.Errorf("list the refs of the item folder: %w", err)
+	}
+
+	if a.base != "" {
+		base, err := gitRead(ctx, a.git, "rev-parse", "--revs-only", a.base)
+		if err != nil {
+			return nil, false, fmt.Errorf("read the base %s of the item folder: %w", a.base, err)
+		}
+
+		if strings.TrimSpace(base) != "" {
+			return []string{a.base}, true, nil
+		}
+	}
+
+	if strings.TrimSpace(remote) != "" {
+		return nil, true, nil
+	}
+
+	if start == "" {
+		return nil, false, nil
+	}
+
+	return []string{start}, true, nil
+}
+
 // moveHead moves HEAD from the head of the agent to the commit that the engine wrote.
 func (a agentArgs) moveHead(ctx context.Context, from, to string) error {
-	if _, err := git(ctx, a.git, updateRef, "-m", "beehest: write the commits of the agent again", "HEAD", to, from); err != nil {
+	if _, err := git(ctx, a.git, updateRef, "-m", "beehest: remove the attribution lines of the agent", "HEAD", to, from); err != nil {
 		return fmt.Errorf("move HEAD of the item folder to the commits that the engine wrote: %w", err)
 	}
 
 	return nil
 }
 
-// rewriteEach writes each commit of the list, which holds parents first, and maps each old id to its new id.
+// rewriteEach writes the commits of the list, which holds parents first, and maps the old id of each commit that changes to its new id.
 func (a agentArgs) rewriteEach(ctx context.Context, commits []string) (map[string]string, error) {
 	written := map[string]string{}
-	if len(commits) == 0 {
-		return written, nil
-	}
-
-	by, err := a.signer(ctx)
-	if err != nil {
-		return nil, err
-	}
 
 	for _, commit := range commits {
-		if written[commit], err = a.rewrite(ctx, commit, written, by); err != nil {
+		id, err := a.rewrite(ctx, commit, written)
+		if err != nil {
 			return nil, fmt.Errorf("write the commit %s again: %w", commit, err)
+		}
+
+		if id != "" {
+			written[commit] = id
 		}
 	}
 
 	return written, nil
 }
 
-// rewrite stores the engine form of one commit and returns its id.
-func (a agentArgs) rewrite(ctx context.Context, commit string, written map[string]string, by agent.GitIdentity) (string, error) {
+// rewrite stores the engine form of one commit and returns its id, or an empty id for a commit that does not change.
+func (a agentArgs) rewrite(ctx context.Context, commit string, written map[string]string) (string, error) {
 	raw, err := gitRead(ctx, a.git, "cat-file", "commit", commit)
 	if err != nil {
 		return "", err
+	}
+
+	object := engineObject(raw, written, fmt.Sprintf(emptySubject, a.step))
+	if object == raw {
+		return "", nil
 	}
 
 	if err = os.MkdirAll(filepath.Dir(a.file), outputsMode); err != nil {
@@ -168,7 +174,7 @@ func (a agentArgs) rewrite(ctx context.Context, commit string, written map[strin
 	}
 
 	file := filepath.Join(filepath.Dir(a.file), commitObjectFile)
-	if err = os.WriteFile(file, []byte(engineObject(raw, written, by, fmt.Sprintf(emptySubject, a.step))), dataMode); err != nil {
+	if err = os.WriteFile(file, []byte(object), dataMode); err != nil {
 		return "", fmt.Errorf("write the commit object: %w", err)
 	}
 
@@ -177,36 +183,62 @@ func (a agentArgs) rewrite(ctx context.Context, commit string, written map[strin
 	return strings.TrimSpace(out), err
 }
 
-// engineObject is the commit object that the engine writes for the object raw: its tree, its parents as written maps them, its author, its encoding and its
-// commit time, with by as the committer and the first line of its message only. An empty first line gives subject.
-func engineObject(raw string, written map[string]string, by agent.GitIdentity, subject string) string {
+// engineObject is the commit object that the engine writes for the object raw: its parents as written maps them and its message with no attribution line.
+// It is raw when neither changes. A changed object loses its signature and its merge tag, which are those of the old object.
+func engineObject(raw string, written map[string]string, subject string) string {
 	headers, message, _ := strings.Cut(raw, "\n\n")
+	lines := strings.Split(headers, "\n")
+	cleaned := cleanMessage(message, subject)
+	changed := cleaned != message
 
-	var object strings.Builder
-
-	for _, line := range strings.Split(headers, "\n") {
-		switch key, value, _ := strings.Cut(line, " "); key {
-		case "tree", "author", "encoding":
-			object.WriteString(line + "\n")
-		case parentKeyword:
-			object.WriteString(parentKeyword + " " + cmp.Or(written[value], value) + "\n")
-		case "committer":
-			object.WriteString("committer " + by.Name + " <" + by.Email + ">" + value[strings.LastIndex(value, ">")+1:] + "\n")
+	for i, line := range lines {
+		if parent, ok := strings.CutPrefix(line, parentKeyword+" "); ok && written[parent] != "" {
+			lines[i], changed = parentKeyword+" "+written[parent], true
 		}
 	}
 
-	return object.String() + "\n" + firstLine(message, subject) + "\n"
+	if !changed {
+		return raw
+	}
+
+	var object strings.Builder
+
+	dropped := false
+
+	for _, line := range lines {
+		key, _, _ := strings.Cut(line, " ")
+		// A line that starts with a space goes on with the header before it.
+		if key != "" {
+			dropped = key == "gpgsig" || key == "gpgsig-sha256" || key == "mergetag"
+		}
+
+		if !dropped {
+			object.WriteString(line + "\n")
+		}
+	}
+
+	return object.String() + "\n" + cleaned
 }
 
-// firstLine is the first line of message, or other when that line holds no text.
-func firstLine(message, other string) string {
-	if at := strings.IndexAny(message, "\r\n"); at >= 0 {
-		message = message[:at]
+// cleanMessage is message without its attribution lines. When the first line is one of them, or no text is left, subject is the first line. A message with
+// no such line is returned as it is.
+func cleanMessage(message, subject string) string {
+	attribution := attributionLine()
+	lines := messageLine().FindAllString(message, -1)
+	kept := slices.DeleteFunc(slices.Clone(lines), attribution.MatchString)
+
+	if len(kept) == len(lines) {
+		return message
 	}
 
-	if strings.TrimSpace(message) == "" {
-		return other
-	}
+	text := strings.TrimRight(strings.Join(kept, ""), "\r\n")
 
-	return message
+	switch {
+	case strings.TrimSpace(text) == "":
+		return subject + "\n"
+	case attribution.MatchString(lines[0]):
+		return subject + "\n\n" + strings.TrimLeft(text, "\r\n") + "\n"
+	default:
+		return text + "\n"
+	}
 }

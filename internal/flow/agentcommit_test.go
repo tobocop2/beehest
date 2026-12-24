@@ -37,6 +37,8 @@ func commitRig(t *testing.T) *agentRig {
 	rig := newAgentRig(t)
 	gitIn(t, rig.dir, "config", "user.name", cloneName)
 	gitIn(t, rig.dir, "config", "user.email", cloneEmail)
+	// A lane holds the branches of its remote, which are the floor of the commits that the engine writes again.
+	gitIn(t, rig.dir, "update-ref", "refs/remotes/origin/main", rig.head)
 
 	return rig
 }

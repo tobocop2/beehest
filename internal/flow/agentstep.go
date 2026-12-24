@@ -733,7 +733,7 @@ func readAgent(ctx context.Context, a agentArgs, ended PhaseOutput) (stepResult,
 
 	// The checks above read the commits of the agent as it made them. The head that the step records is the head of the commits of the engine.
 	if !a.plain {
-		if head, err = a.writeCommits(ctx, head); err != nil {
+		if head, err = a.writeCommits(ctx, head, a.startHead); err != nil {
 			return stepResult{}, err
 		}
 	}
@@ -1007,7 +1007,7 @@ func declaredValue(written map[string]json.RawMessage, declared workflow.Output)
 	return text, ""
 }
 
-// writeStartMark writes the commits that no earlier step of an agent wrote again, then writes the commit at HEAD of the item folder to the start mark of
+// writeStartMark writes the commits that hold an attribution line again, then writes the commit at HEAD of the item folder to the start mark of
 // the call. A plain folder has no commit, so it reads and writes nothing and returns an empty head.
 func (a agentArgs) writeStartMark(ctx context.Context) (string, error) {
 	if a.plain {
@@ -1019,7 +1019,7 @@ func (a agentArgs) writeStartMark(ctx context.Context) (string, error) {
 		return "", err
 	}
 
-	if head, err = a.writeCommits(ctx, head); err != nil {
+	if head, err = a.writeCommits(ctx, head, head); err != nil {
 		return "", err
 	}
 

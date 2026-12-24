@@ -4,7 +4,7 @@ The ruling:
 
 {{ .ruling }}
 
-For each finding that the ruling says to fix, fix it in the item worktree and commit. beehest writes each commit again and keeps its first line only; do not quote the id of a commit you made. For each finding that the ruling says to park, write down the cost and do not change the code. Do not start a new review.
+For each finding that the ruling says to fix, fix it in the item worktree and commit. For each finding that the ruling says to park, write down the cost and do not change the code. Do not start a new review.
 
 {{ if .draft }}## The text of the pull request
 

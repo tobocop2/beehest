@@ -37,15 +37,6 @@ func gitIn(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// commitKept runs the git command that makes a commit, then records HEAD as a commit that the engine wrote. So the commit keeps its id and its message body,
-// which the test reads. The tests of the rewrite cover the commits that the engine writes again.
-func commitKept(t *testing.T, dir string, args ...string) {
-	t.Helper()
-
-	gitIn(t, dir, args...)
-	gitIn(t, dir, "update-ref", writtenRef, "HEAD")
-}
-
 // commitIn writes a file and commits it.
 func commitIn(t *testing.T, dir, name string) {
 	t.Helper()

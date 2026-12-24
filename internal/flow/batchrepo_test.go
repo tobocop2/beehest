@@ -75,8 +75,6 @@ func (g repoGit) branchWith(t *testing.T, branch, file string) string {
 	require.NoError(t, os.WriteFile(filepath.Join(g.dir, file), []byte(branch+"\n"), 0o600))
 	g.must(t, "add", file)
 	g.must(t, "commit", "-q", "-m", branch)
-	// The member has a pull request, so its branch is on the remote and the engine never writes its commit again.
-	g.must(t, "update-ref", "refs/remotes/origin/"+branch, "HEAD")
 
 	return g.must(t, "rev-parse", "HEAD")
 }

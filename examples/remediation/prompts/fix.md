@@ -162,7 +162,7 @@ silently discards other uncommitted edits.
 
 ## Merge rules
 
-**Commit every change at once.** The pull request of the item is open already, and a change that is not committed is lost with the lane. beehest writes each commit again and keeps its first line only; do not quote the id of a commit you made. Do not push: the engine pushes the head of the branch after this step. Do not edit the body of the pull request or link a stack: the engine owns both.
+**Commit every change at once.** The pull request of the item is open already, and a change that is not committed is lost with the lane. Do not push: the engine pushes the head of the branch after this step. Do not edit the body of the pull request or link a stack: the engine owns both.
 **Never use the merge queue of GitHub.** The orchestrator merges a pinned head with `gh pr merge`. Never run `gh pr merge --auto` and never add a pull request to a queue.
 **Known base reds are in one file.** The known base reds are the list `base_reds` in the data file {{ .data_file }}, which the engine wrote for this step. Read it with the shell (`cat` or `jq`), and re-derive each red at the tip you branch from. Never copy the list into a report or a brief. If the data file is missing or cannot be read, stop and refuse: name it in the question of the output `hold`, and do not guess the base reds.
 **A base-red entry names the command that CI runs, not the test target.** The same target under another runner is another measurement. Follow the CI task to its command before you record a red.
