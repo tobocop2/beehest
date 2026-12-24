@@ -1198,7 +1198,7 @@ func (r *runRef) stalled(bound time.Time) string {
 	return why
 }
 
-// stalledHeld is stalled while the caller holds probe.lock. An open run of another build is not parked: it takes no message until a move puts it on this build.
+// stalledHeld is stalled while the caller holds probe.lock. An open run of another build is not parked: it takes no message until a move puts it on this build. A queued run is not parked either: no engine runs it yet, and its records are of the attempt before.
 func (r *runRef) stalledHeld(bound time.Time) string {
 	rows, err := dbos.ListWorkflows(r.flow, dbos.WithFilterWorkflowIDs(r.id))
 	if err != nil {
@@ -1213,7 +1213,7 @@ func (r *runRef) stalledHeld(bound time.Time) string {
 		return howItEnded(rows[0])
 	}
 
-	if rows[0].ApplicationVersion != r.version {
+	if rows[0].ApplicationVersion != r.version || rows[0].Status == dbos.WorkflowStatusEnqueued {
 		return ""
 	}
 
