@@ -25,12 +25,15 @@ func countIn(t *testing.T, h *harness, text string) int {
 func TestWaitRemind_ARestartNeitherRepeatsASentReminderNorLosesAnOwedOne(t *testing.T) {
 	t.Parallel()
 
-	clk := newRemindClock(time.Now())
+	began := time.Now()
+	clk := newRemindClock(began)
 	h := newHarness(t)
 	h.oldBuild()
 	h.flowIs(t, remindFlow)
 	deps := h.deps()
-	deps.Clock.Reading, deps.Clock.OwnerWait = clk.now, 10*time.Millisecond
+	// The clock runs and the test also moves it: a receive window ends when this clock reaches its end.
+	deps.Clock.Reading = func() time.Time { return clk.now().Add(time.Since(began)) }
+	deps.Clock.OwnerWait = 10 * time.Millisecond
 
 	first, err := NewEngine(t.Context(), h.opts, deps)
 	require.NoError(t, err)
