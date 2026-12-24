@@ -108,26 +108,34 @@ func (a agentArgs) floor(ctx context.Context, start string) (commits []string, f
 		return nil, false, fmt.Errorf("list the refs of the item folder: %w", err)
 	}
 
-	if a.base != "" {
-		base, err := gitRead(ctx, a.git, "rev-parse", "--revs-only", a.base)
-		if err != nil {
-			return nil, false, fmt.Errorf("read the base %s of the item folder: %w", a.base, err)
-		}
+	held, err := a.holdsBase(ctx)
 
-		if strings.TrimSpace(base) != "" {
-			return []string{a.base}, true, nil
-		}
-	}
-
-	if strings.TrimSpace(remote) != "" {
+	switch {
+	case err != nil:
+		return nil, false, err
+	case held:
+		return []string{a.base}, true, nil
+	case strings.TrimSpace(remote) != "":
 		return nil, true, nil
-	}
-
-	if start == "" {
+	case start != "":
+		return []string{start}, true, nil
+	default:
 		return nil, false, nil
 	}
+}
 
-	return []string{start}, true, nil
+// holdsBase reports whether the call has a base and the item folder holds it.
+func (a agentArgs) holdsBase(ctx context.Context) (bool, error) {
+	if a.base == "" {
+		return false, nil
+	}
+
+	out, err := gitRead(ctx, a.git, "rev-parse", "--revs-only", a.base)
+	if err != nil {
+		return false, fmt.Errorf("read the base %s of the item folder: %w", a.base, err)
+	}
+
+	return strings.TrimSpace(out) != "", nil
 }
 
 // moveHead moves HEAD from the head of the agent to the commit that the engine wrote.
@@ -169,12 +177,17 @@ func (a agentArgs) rewrite(ctx context.Context, commit string, written map[strin
 		return "", nil
 	}
 
-	if err = os.MkdirAll(filepath.Dir(a.file), outputsMode); err != nil {
+	return a.storeCommit(ctx, object)
+}
+
+// storeCommit stores the commit object in the item folder and returns its id.
+func (a agentArgs) storeCommit(ctx context.Context, object string) (string, error) {
+	if err := os.MkdirAll(filepath.Dir(a.file), outputsMode); err != nil {
 		return "", fmt.Errorf("make the folder of the output file: %w", err)
 	}
 
 	file := filepath.Join(filepath.Dir(a.file), commitObjectFile)
-	if err = os.WriteFile(file, []byte(object), dataMode); err != nil {
+	if err := os.WriteFile(file, []byte(object), dataMode); err != nil {
 		return "", fmt.Errorf("write the commit object: %w", err)
 	}
 
@@ -184,24 +197,38 @@ func (a agentArgs) rewrite(ctx context.Context, commit string, written map[strin
 }
 
 // engineObject is the commit object that the engine writes for the object raw: its parents as written maps them and its message with no attribution line.
-// It is raw when neither changes. A changed object loses its signature and its merge tag, which are those of the old object.
+// It is raw when neither changes.
 func engineObject(raw string, written map[string]string, subject string) string {
 	headers, message, _ := strings.Cut(raw, "\n\n")
 	lines := strings.Split(headers, "\n")
 	cleaned := cleanMessage(message, subject)
-	changed := cleaned != message
+	changed := mapParents(lines, written)
 
-	for i, line := range lines {
-		if parent, ok := strings.CutPrefix(line, parentKeyword+" "); ok && written[parent] != "" {
-			lines[i], changed = parentKeyword+" "+written[parent], true
-		}
+	if cleaned != message {
+		changed = true
 	}
 
 	if !changed {
 		return raw
 	}
 
-	var object strings.Builder
+	return unsigned(lines) + "\n" + cleaned
+}
+
+// mapParents sets each parent line of the headers to the new id of a written parent, and reports whether one changed.
+func mapParents(lines []string, written map[string]string) (changed bool) {
+	for i, line := range lines {
+		if parent, ok := strings.CutPrefix(line, parentKeyword+" "); ok && written[parent] != "" {
+			lines[i], changed = parentKeyword+" "+written[parent], true
+		}
+	}
+
+	return changed
+}
+
+// unsigned is the headers without the signature and the merge tag, which are those of the old object.
+func unsigned(lines []string) string {
+	var headers strings.Builder
 
 	dropped := false
 
@@ -213,11 +240,11 @@ func engineObject(raw string, written map[string]string, subject string) string 
 		}
 
 		if !dropped {
-			object.WriteString(line + "\n")
+			headers.WriteString(line + "\n")
 		}
 	}
 
-	return object.String() + "\n" + cleaned
+	return headers.String()
 }
 
 // cleanMessage is message without its attribution lines. When the first line is one of them, or no text is left, subject is the first line. A message with
