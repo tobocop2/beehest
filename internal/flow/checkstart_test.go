@@ -3,7 +3,9 @@ package flow
 import (
 	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -30,6 +32,8 @@ func TestCheckStart_RefusesWhatAStartRefusesFromTheStore(t *testing.T) {
 	require.ErrorIs(t, client.CheckStart(t.Context(), testItem, "other", file, modeOff(), replace), errProjectConflict)
 	require.ErrorContains(t, client.CheckStart(t.Context(), testItem, testProject, file+".gone", modeOff()), "gone")
 	require.ErrorIs(t, client.CheckStart(t.Context(), testItem, testProject, file), errNoSandboxMode)
+
+	require.ErrorContains(t, other.CheckStart(t.Context(), testItem, testProject, file, modeOff()), "still runs on version", "a live holder keeps the run")
 
 	expireLease(h) // the holder of the run is gone: its lease in the store has ended
 
@@ -84,4 +88,23 @@ func TestProgress_AStepThatTheExitOfTheEngineCutIsNoFailure(t *testing.T) {
 
 	assert.Contains(t, out.String(), testRun+" step wait:ask started")
 	assert.NotContains(t, out.String(), "failed after")
+}
+
+func TestCheckStart_WhichReplaceOnlyTheProjectCanRefuse(t *testing.T) {
+	t.Parallel()
+
+	replace := ItemInput{OnOpen: workflow.OnOpenReplace}
+	debounced := ItemInput{OnOpen: workflow.OnOpenReplace, Debounce: time.Hour}
+	continued := ItemInput{OnOpen: workflow.OnOpenReplace, Continues: testRun}
+	open := run{Status: dbos.WorkflowStatus{Status: dbos.WorkflowStatusPending}}
+	ended := run{Status: dbos.WorkflowStatus{Status: dbos.WorkflowStatusError}}
+	delayed := run{Status: dbos.WorkflowStatus{Status: dbos.WorkflowStatusDelayed}}
+
+	assert.True(t, replace.replacesOnly(open))
+	assert.True(t, replace.replacesOnly(delayed))
+	assert.True(t, debounced.replacesOnly(open))
+	assert.False(t, debounced.replacesOnly(delayed), "a debounced start takes over the delayed run")
+	assert.False(t, replace.replacesOnly(ended), "the plan refuses a failed run")
+	assert.False(t, continued.replacesOnly(open), "a start that continues a run joins it")
+	assert.False(t, ItemInput{}.replacesOnly(open))
 }
