@@ -287,7 +287,7 @@ func TestDocPins_TheClaimWordGateRefusesASentenceThatNoPinListsAndTheSplitKeepsA
 	assert.Empty(t, unpinnedClaims("A neutral sentence. It never stops the run.", []string{"It never stops the run."}))
 	assert.Empty(t, unpinnedClaims("A neutral sentence. It halts the run.", nil), "a sentence with no claim word needs no pin")
 
-	for _, word := range []string{"must", "cannot", "stops", "waits"} {
+	for _, word := range []string{"must", "cannot", "stops", "waits", "fails", "fail", "does not", "do not", "posts nothing"} {
 		assert.Equal(t, []string{"It " + word + " here."}, unpinnedClaims("It "+word+" here.", nil), "the word %s is a claim word", word)
 	}
 }
@@ -295,11 +295,11 @@ func TestDocPins_TheClaimWordGateRefusesASentenceThatNoPinListsAndTheSplitKeepsA
 func TestDocPins_AClaimWordInsideALongerWordIsNoClaimAndACapitalLetterIsOne(t *testing.T) {
 	t.Parallel()
 
-	for _, sentence := range []string{"The stopsign is red.", "It waitsfor a reply.", "It cannots go.", "Its onlyness is plain.", "The mustard is hot."} {
+	for _, sentence := range []string{"The stopsign is red.", "It waitsfor a reply.", "It cannots go.", "Its onlyness is plain.", "The mustard is hot.", "The failsafe is on.", "The run failed.", "It does nothing.", "A redo not a repeat."} {
 		assert.Empty(t, unpinnedClaims(sentence, nil), "%q holds no claim word", sentence)
 	}
 
-	for _, sentence := range []string{"Cannot be empty.", "It MUST be set."} {
+	for _, sentence := range []string{"Cannot be empty.", "It MUST be set.", "The call Does Not wait.", "A call without a model FAILS."} {
 		assert.Equal(t, []string{sentence}, unpinnedClaims(sentence, nil), "%q holds a claim word", sentence)
 	}
 }

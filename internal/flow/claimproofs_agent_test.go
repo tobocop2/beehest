@@ -1,6 +1,8 @@
 package flow
 
 import (
+	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -32,7 +34,7 @@ func TestAgentStep_AContextLimitThatTheRunComputesOutsideZeroToOneHundredIsRefus
 func TestAgentStep_ALabelChangesNoFieldOfTheRequestOfTheAgent(t *testing.T) {
 	t.Parallel()
 
-	request := func(extra string) AgentRequest {
+	request := func(extra string) (AgentRequest, []string) {
 		rig := newAgentRig(t)
 		rig.reply("", exited)
 
@@ -41,19 +43,33 @@ func TestAgentStep_ALabelChangesNoFieldOfTheRequestOfTheAgent(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, rig.h.agents.seen(), 1)
 
-		return rig.h.agents.seen()[0]
+		seen := rig.h.agents.seen()[0]
+		// Each rig has its own state folder, so the comparison reads the output file from that folder.
+		seen.OutputFile = strings.TrimPrefix(seen.OutputFile, rig.h.opts.StateDir)
+
+		return seen, takeFuncs(&seen)
 	}
 
-	plain, labeled := request(""), request(`label = "a free text", `)
+	plain, plainFuncs := request("")
+	labeled, labeledFuncs := request(`label = "a free text", `)
 
-	assert.Equal(t, plain.Call, labeled.Call)
-	assert.Equal(t, plain.Prompt, labeled.Prompt)
-	assert.Equal(t, plain.Model, labeled.Model)
-	assert.Equal(t, plain.Login, labeled.Login)
-	assert.Equal(t, plain.NoEdits, labeled.NoEdits)
-	assert.Equal(t, plain.Timeout, labeled.Timeout)
-	assert.InDelta(t, plain.MaxBudget, labeled.MaxBudget, 0)
-	assert.Equal(t, plain.MaxContextPercent, labeled.MaxContextPercent)
-	assert.Equal(t, plain.Skills, labeled.Skills)
-	assert.Equal(t, plain.Outputs, labeled.Outputs)
+	assert.Equal(t, plain, labeled)
+	assert.Equal(t, plainFuncs, labeledFuncs)
+}
+
+// takeFuncs sets each function field of the request to nil, because two functions never compare equal. It returns the names of the fields that were set.
+func takeFuncs(request *AgentRequest) []string {
+	var set []string
+
+	fields := reflect.ValueOf(request).Elem()
+
+	for i := range fields.NumField() {
+		field := fields.Field(i)
+		if field.Kind() == reflect.Func && !field.IsNil() {
+			set = append(set, fields.Type().Field(i).Name)
+			field.SetZero()
+		}
+	}
+
+	return set
 }
