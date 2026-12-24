@@ -38,12 +38,13 @@ The engine predeclares `agent`, `base_tip`, `cancel`, `ci_sweep`, `command`, `ea
 
 #### A step that ran when the engine stopped
 
-DBOS records a step only when the step ends. If the engine stops after the effect of a step and before its record, the resume runs the step again. A step is safe to run twice when the tracker, the forge or the host answers the repeat. Four bases make a step safe, and each row names the one it uses.
+DBOS records a step only when the step ends. If the engine stops after the effect of a step and before its record, the resume runs the step again. A step is safe to run twice when the tracker, the forge, the host or the inbox answers the repeat. Five bases make a step safe, and each row names the one it uses.
 
 1. Check first. The step reads the state and sends no second write.
 2. A cited rule. The call is documented to treat a repeat as no change, and a test pins the exact call.
 3. The same value. A repeat sets the value that is set already, and no page states that this is a no-op. The status and comment writes of the `local` tracker use this basis.
-4. The library. DBOS replays the step and not beehest: `spawn`, `wait`, `sleep`, `send` and `recv`.
+4. The library. DBOS replays the step and not beehest: `spawn` and `sleep`.
+5. The inbox of the run. A message counts as taken only when a record of the run holds it, and a second message with the same key stores nothing: `wait`, `recv`, `first_of` and `send`.
 
 The module table (`stepmodules.go`) lists the kinds that park on a crash. A park asks the owner before the program runs again. A `write` with no `read_back` is the only park.
 
@@ -73,7 +74,7 @@ Three cases are not safe today, and a later change fixes each of them.
 | `merge`: each member | Safe. | The step `merge:<name>.intent#<item>` is recorded before the merge of the member. The forge shows the pull request as merged at the gated head, so the step counts it as done. |
 | `spawn` | Safe. It rests on the library. | The child run has a fixed workflow id, and DBOS returns the recorded child for it. A test stops the parent while it waits in `gather`, after `spawn` returned, and shows one child run with the same id after the resume. No test reaches the window inside the start call, between the child row and the record of it in the parent. |
 | `publish` | Safe. | The event writes and the list of keys are one recorded step, and a repeat sets the same value again. |
-| `send` | Safe. It rests on the library. | The send is a recorded step of the library: the insert and the step record commit together, so a resume inserts the message once. |
+| `send` | Safe. | The send stores the message inside its recorded step. If the engine stops before the record, the resume sends again with the same message key, and the inbox stores nothing for a key that it has. |
 | `recv` | Safe. | The deadline and the take of the message are recorded steps. A stop during the wait records no take, so the message stays on the inbox and the resumed run takes it. |
 | `stream` | Safe. | The deadline and the read are recorded steps. A resume returns the recorded entries and the cursor, and a crash inside the read runs it again from the same cursor. |
 | `wait` | Safe. | The deadline and the take of the answer are recorded steps. A resume waits only the time left, and a stop during the wait loses no answer. |
