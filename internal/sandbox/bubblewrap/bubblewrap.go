@@ -1,5 +1,6 @@
-// Package bubblewrap runs a command under one bubblewrap that closes every write outside the write paths of a plan. It is the outer layer of a CLI whose
-// own sandbox closes the reads and the network, so it leaves both open, and the table of sandbox_enforcer does not hold it.
+// Package bubblewrap runs a command under one bubblewrap that closes every write outside the write paths of a plan, and every socket of the host in the file
+// system that the plan does not list. It is the outer layer of a CLI whose own sandbox closes the reads and the network, so it leaves both open, and the table
+// of sandbox_enforcer does not hold it.
 package bubblewrap
 
 import (
@@ -8,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -37,22 +39,25 @@ const signalBase = 128
 // freshMounts are the folders that bubblewrap mounts new, with their own device files and process files, so a write path in them needs no bind.
 func freshMounts() []string { return []string{"/dev", "/proc"} }
 
-// Enforcer runs a command under bubblewrap. path is the search path in which it finds Program.
+// Enforcer runs a command under bubblewrap. path is the search path in which it finds Program, sockets is the socket table of the kernel and resolver is the
+// file that names the servers of the name lookup.
 type Enforcer struct {
-	path string
+	path, sockets, resolver string
 }
 
 // New returns the enforcer that finds Program in the colon-separated folders of path.
-func New(path string) Enforcer { return Enforcer{path: path} }
+func New(path string) Enforcer {
+	return Enforcer{path: path, sockets: socketTable, resolver: resolverFile}
+}
 
 // Name returns Name.
 func (Enforcer) Name() string { return Name }
 
-// argsFor returns the options of bubblewrap for a plan: the whole root read only, a new /dev and /proc, a new empty /tmp, each read path in /tmp read only, and
-// each write path writable. A path inside another one is bound after it. A read path in a write path gets no bind, so it is writable. A path that does not
-// exist is skipped. A plan with CloseNetwork gets a new network space, which holds a loopback device and no address, so the command reaches no listener of the host.
-func argsFor(plan sandbox.Plan) []string {
-	args := []string{"--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", privateTmp}
+// argsFor returns the options of bubblewrap for a plan: the whole root read only, a new /dev and /proc, a new empty /tmp and /run, each read path in these two read
+// only, each write path writable, and the null device over each path of hidden. A path inside another one is bound after it. A read path in a write path gets no
+// bind, so it is writable. A path that does not exist is skipped. A plan with CloseNetwork gets a new network space, which holds a loopback device and no address, so the command reaches no listener of the host.
+func argsFor(plan sandbox.Plan, hidden []string) []string {
+	args := newMounts()
 	if plan.CloseNetwork {
 		args = append(args, "--unshare-net")
 	}
@@ -67,11 +72,25 @@ func argsFor(plan sandbox.Plan) []string {
 		args = append(args, option, path, path)
 	}
 
+	for _, path := range hidden {
+		args = append(args, "--ro-bind", os.DevNull, path)
+	}
+
 	return args
 }
 
-// binds maps each path that the command needs bound to true when it may write it: each write path outside the fresh mounts, and each read path in /tmp that
-// is in none of those write paths.
+// newMounts returns the options that every command gets: the root read only, a new /dev and /proc, and each private folder.
+func newMounts() []string {
+	args := []string{"--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"}
+	for _, folder := range privateFolders() {
+		args = append(args, "--tmpfs", folder)
+	}
+
+	return args
+}
+
+// binds maps each path that the command needs bound to true when it may write it: each write path outside the fresh mounts, and each read path in a private
+// folder that is in none of those write paths.
 // A path that is not absolute names no folder of the plan, and bubblewrap would take it from its own folder, so it gets no bind.
 func binds(plan sandbox.Plan) map[string]bool {
 	writable := map[string]bool{}
@@ -86,7 +105,7 @@ func binds(plan sandbox.Plan) map[string]bool {
 
 	for _, path := range plan.Read {
 		path = filepath.Clean(path)
-		if filepath.IsAbs(path) && within(path, privateTmp) && !slices.ContainsFunc(writes, func(dir string) bool { return within(path, dir) }) {
+		if filepath.IsAbs(path) && inPrivate(path) && !slices.ContainsFunc(writes, func(dir string) bool { return within(path, dir) }) {
 			writable[path] = false
 		}
 	}
@@ -156,18 +175,33 @@ func (e Enforcer) Start(ctx context.Context, plan sandbox.Plan, _ int, cmd sandb
 		return nil, fmt.Errorf("%s cannot close a file that matches a deny pattern, so the step did not start. Run the step under another enforcer", Program)
 	}
 
+	child, err := e.confined(ctx, plan, cmd)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := startInScope(ctx, child, cmd.Scope); err != nil {
+		return nil, err
+	}
+
+	return child, nil
+}
+
+// confined returns the process, not yet started, that runs the command under bubblewrap with the options of the plan.
+func (e Enforcer) confined(ctx context.Context, plan sandbox.Plan, cmd sandbox.Command) (*exec.Cmd, error) {
 	program, err := proc.LookPath(Program, e.path)
 	if err != nil {
 		return nil, fmt.Errorf("%s is not installed: %w", Program, err)
 	}
 
-	child := proc.GroupCommand(ctx, program, slices.Concat(argsFor(plan), cmd.Argv), cmd.Dir)
-	child.Env, child.Stdin = cmd.Env, cmd.Stdin
-	child.Stdout, child.Stderr = sandbox.OrDiscard(cmd.Stdout), sandbox.OrDiscard(cmd.Stderr)
-
-	if err := startInScope(ctx, child, cmd.Scope); err != nil {
+	args, err := e.options(plan, cmd.Env)
+	if err != nil {
 		return nil, err
 	}
+
+	child := proc.GroupCommand(ctx, program, slices.Concat(args, cmd.Argv), cmd.Dir)
+	child.Env, child.Stdin = cmd.Env, cmd.Stdin
+	child.Stdout, child.Stderr = sandbox.OrDiscard(cmd.Stdout), sandbox.OrDiscard(cmd.Stderr)
 
 	return child, nil
 }

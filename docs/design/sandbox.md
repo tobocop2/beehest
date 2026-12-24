@@ -177,14 +177,18 @@ On Linux the scrub variable also opens writes. With it set, Claude Code 2.1.334 
 
 ### The outer layer on Linux
 
-On Linux beehest starts the whole CLI of a sandboxed Claude step under one bubblewrap of its own. The sandbox of the CLI still runs inside it and still closes the reads and the network. The outer layer closes only the writes:
+On Linux beehest starts the whole CLI of a sandboxed Claude step under one bubblewrap of its own. The sandbox of the CLI still runs inside it and still closes the reads and the network. The outer layer closes the writes and the unix sockets of the host:
 
-    bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --bind <path> <path> ... claude <arguments>
+    bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs /run --bind <path> <path> ... claude <arguments>
 
 - The root is read only. A write outside the bound paths fails with "Read-only file system".
 - The bound paths are the write paths of the step plan: the work folder (not for a step with `edits = False`), the temporary folder of the step, the run folder, the shared git directory of a linked worktree, the folder of the output file and the config folder of the runner. A path that does not exist is skipped.
 - `--proc /proc` is a new proc mount. The bubblewrap of the CLI writes its uid map there and fails on the proc of the host.
 - `--tmpfs /tmp` gives the CLI a private `/tmp`. The CLI makes its sockets there. A read path of the plan under `/tmp`, such as the review checkout, is bound read only into it. A read path inside a write path gets no bind of its own, so it is writable. The write path `/` is the one exception: it never contains another path, so a read path keeps its read only bind. No plan of the engine writes `/`.
+- `--tmpfs /run` gives the CLI a private, empty `/run`. The services of a host keep their sockets there: the user manager and the buses of systemd, and the container engines. Such a service starts processes for its client outside the sandbox, and a read only mount does not stop a connect to a socket. Beehest binds back, read only, the file that `/etc/resolv.conf` leads to and each folder of the `PATH` that lies in `/run`.
+- A socket at another path, such as the one of Docker Desktop in the home folder, is hidden under the null device when it is at least one minute old at the start of the CLI. Beehest reads the list of the sockets from `/proc/net/unix`. A younger socket, and one that a service makes after the start, stay open: bubblewrap fails when a socket that it must hide goes away, and a young socket is often one of a short command.
+- A socket in a path of the plan stays open in the outer layer: a write path of the step, a `sandbox_read` path, the folder of the CLI, and the system folders `/usr`, `/etc` and `/opt`. The sandbox of the CLI still closes it for the shell, so a step whose shell needs such a service, for example `docker` or `systemctl --user`, runs as a `command` step.
+- An abstract socket has no path and belongs to the network, which the outer layer leaves open. The shell of the CLI has a network space of its own.
 - The outer layer starts no network proxy and leaves the network as it is. The sandbox of the CLI keeps its own allow list.
 - A plan with `close_network` set gets `--unshare-net`, a new network space with no address. The version call of the CLI and the resume check set it, because they need no network. They run under the same outer layer as the step. The usage read does not set it: it runs under the outer layer with the login folder of the runner and its own temporary folder as its only write paths, and keeps its network, because the CLI asks its own servers for the usage. On Linux the usage read refuses to start the CLI when bubblewrap cannot run, also for a project with `sandbox = "off"`. The reading is then unknown, and its reason says to install bubblewrap.
 
