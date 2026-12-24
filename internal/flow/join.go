@@ -131,12 +131,7 @@ func (c *Client) moveNamed(ctx context.Context, plan attemptPlan, item, named st
 // moveHeld is the move while probe.lock is held. It reads the run again: a run that another mover already put on this build needs no move.
 // A start that names a run reads that run and no other: when it is over, nothing moves and the join gives its end.
 func (c *Client) moveHeld(ctx context.Context, item, named string) error {
-	read := func() (run, error) { return c.newest(item) }
-	if named != "" {
-		read = func() (run, error) { return c.runWithID(named) }
-	}
-
-	last, err := read()
+	last, err := c.runToMove(item, named)
 	if err != nil || last.Status.ApplicationVersion == c.version {
 		return err
 	}
@@ -155,6 +150,15 @@ func (c *Client) moveHeld(ctx context.Context, item, named string) error {
 
 	// The cancel and the release bound their own work, as beehest resume --on-this-build does with no context.
 	return c.cancelAndReopenHeld(item, last, nil) //nolint:contextcheck // see the comment above
+}
+
+// runToMove reads the run that the move acts on: the run that the start names, or the newest run of the item when it names none.
+func (c *Client) runToMove(item, named string) (run, error) {
+	if named != "" {
+		return c.runWithID(named)
+	}
+
+	return c.newest(item)
 }
 
 // namedVersions adds the stored version and this version to the refusal of a run that this build cannot replay.
