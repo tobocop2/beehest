@@ -172,7 +172,7 @@ const inboxVersion = 1
 // stepModule is one module of the table: its version, the step kinds that it records, and the whole step names that it records with no kind in front.
 // The kinds are the kinds of its builtins. The engine kinds are kinds that the engine records for a builtin of the module, under a name that no builtin has.
 // The retired kinds are kinds that an older build recorded for the module and this build does not record. They keep their module, so a refusal can name it.
-// The steps are the steps that no kind names: the take of a message, and the receive that an older build recorded in its place.
+// The steps are the steps that no kind names: the take of a message.
 type stepModule struct {
 	name    string
 	version int
