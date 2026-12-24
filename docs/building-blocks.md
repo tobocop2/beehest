@@ -1,6 +1,6 @@
 # Building blocks
 
-A workflow file is made of the calls on this page. beehest writes the list from its code, so it shows each call that your binary has.
+A workflow file is made of the calls on this page. beehest writes the list from its code, so the list matches the code of the same version.
 
 Each block takes its arguments by name, and some take the first ones by position. The [workflow API](design/workflow-api.md) gives the rules of the language, and [workflow files](design/workflow-files.md) says which steps are not safe to repeat after a crash.
 

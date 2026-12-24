@@ -23,7 +23,7 @@ flowchart TD
         step["step<br/>step module contract"]
         mutation["mutation<br/>module of the mutation slot class"]
         flow["flow<br/>DBOS workflow per item"]
-        stubgen["stubgen<br/>stubs of the builtins"]
+        stubgen["stubgen<br/>stubs and lists of the builtins"]
     end
 
     subgraph L2["Layer 2: round policy"]

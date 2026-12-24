@@ -59,8 +59,8 @@ func blockGroupsOf(modules []step.Module) ([]blockGroup, error) {
 
 	for _, module := range modules {
 		for _, builtin := range module.Builtins {
-			if builtin.Group == "" || builtin.Summary == "" {
-				problems = append(problems, fmt.Errorf("the builtin %q has no group or no summary. Give it both where module %q declares it", builtin.Name, module.Name))
+			if err := checkDescribed(module.Name, builtin); err != nil {
+				problems = append(problems, err)
 
 				continue
 			}
@@ -70,6 +70,15 @@ func blockGroupsOf(modules []step.Module) ([]blockGroup, error) {
 	}
 
 	return groups, errors.Join(problems...)
+}
+
+// checkDescribed fails for a builtin that the documents cannot show.
+func checkDescribed(module string, builtin step.Builtin) error {
+	if builtin.Group == "" || builtin.Summary == "" {
+		return fmt.Errorf("the builtin %q has no group or no summary. Give it both where module %q declares it", builtin.Name, module)
+	}
+
+	return nil
 }
 
 // addToGroup adds a builtin to its group, and adds the group at the end when the builtin is its first.
@@ -159,19 +168,24 @@ func arguments(params []workflow.Param) string {
 	text.WriteString("\n| Argument | Type | Required | Default | What it is |\n|---|---|---|---|---|\n")
 
 	for _, param := range params {
-		required, value := "", ""
-		if param.Required {
-			required = "Yes"
-		}
-
-		if param.Default != "" {
-			value = "`" + cell(param.Default) + "`"
-		}
-
-		text.WriteString("| `" + param.Name + "` | " + string(param.Kind) + " | " + required + " | " + value + " | " + cell(param.Doc) + " |\n")
+		text.WriteString(argumentRow(param))
 	}
 
 	return text.String()
+}
+
+// argumentRow is the row of one keyword.
+func argumentRow(param workflow.Param) string {
+	required, value := "", ""
+	if param.Required {
+		required = "Yes"
+	}
+
+	if param.Default != "" {
+		value = "`" + cell(param.Default) + "`"
+	}
+
+	return "| `" + param.Name + "` | " + string(param.Kind) + " | " + required + " | " + value + " | " + cell(param.Doc) + " |\n"
 }
 
 // call is the shortest call of a builtin: its name with the keywords that it requires.
