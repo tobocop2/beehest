@@ -1088,7 +1088,7 @@ A person says something to the agent of an open run in two ways:
 `beehest run` writes progress lines to the terminal and to `flow.log`:
 
 - One line when a run starts: the run id, the workflow file and the item.
-- Two lines for each builtin call of the workflow file: `<run id> step <name> started`, then `done in <time>`, `failed after <time>: <error>` or `stopped the item after <time>`.
+- Two lines for each builtin call of the workflow file: `<run id> step <name> started`, then `done in <time>`, `failed after <time>: <error>` or `stopped the item after <time>`. A step that the exit of beehest cuts gets no second line: the run stays open, and the next engine runs the step again.
 
 A resumed run writes these lines again for the steps it replays from the record. The progress lines go to stderr, so stdout keeps the result lines.
 

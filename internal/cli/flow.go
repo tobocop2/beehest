@@ -99,7 +99,7 @@ type Steering interface {
 	Close() error
 }
 
-// Starting reads the open run of an item and starts a run of it with no engine of the command.
+// Starting reads what a start of an item meets, and gives the item to an engine that runs already.
 type Starting interface {
 	// OpenRun returns the open run of the item: its pinned workflow file and the sandbox mode that it uses.
 	OpenRun(item string) (flow.OpenRun, error)
