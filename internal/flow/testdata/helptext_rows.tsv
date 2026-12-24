@@ -82,7 +82,7 @@ keyword agent.name	f5bacb57f71de6ea
 keyword agent.output_tries	dc37657a4ccbf3f4
 keyword agent.outputs	c7ce00e130425122
 keyword agent.pin	ebe15789ae1187d5
-keyword agent.prompt	018add7f13b7ffb4
+keyword agent.prompt	23f61e3a4840bcbf
 keyword agent.resume	891c5daad503130f
 keyword agent.runner	97758d20570fac98
 keyword agent.sandbox	23d45871ccabc889

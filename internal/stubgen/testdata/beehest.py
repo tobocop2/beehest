@@ -641,7 +641,7 @@ class MergeResult:
     tip = None
 
 
-def merge(members: list = None, *, base: str, repo: str, gate=None, hold: str = None, own: dict = None, forbid_text: list = None, name: str) -> MergeResult:
+def merge(members: list, base: str, repo: str, gate=None, hold: str = None, own: dict = None, forbid_text: list = None, *, name: str) -> MergeResult:
     """Merge the members of one union in landing order and return merged, rejected, deferred, rest, moved, reason and tip. With a gate that this run recorded, it merges only the union that the gate judged.
 
     Args:
