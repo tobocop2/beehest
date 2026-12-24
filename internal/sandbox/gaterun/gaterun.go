@@ -70,7 +70,9 @@ type Sandbox struct {
 	ownGit bool
 	// Developer is the developer folder of Apple that the engine found at start, or "" when it found none. A gate plan reads it, and the command env names it.
 	Developer string
-	Policy    Policy
+	// Scoped says whether a command runs in a systemd user scope, which stops the processes that the command leaves behind. Nil means that no command does.
+	Scoped func() bool
+	Policy Policy
 }
 
 // Asked returns the sandbox for a command call whose keyword is box: the network list of the call replaces gate_network of the project. A nil box

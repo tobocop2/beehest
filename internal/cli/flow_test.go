@@ -168,6 +168,8 @@ type fakeSteering struct {
 	openErr  error
 	// openDelayed makes the open run one that waits in a debounce window.
 	openDelayed bool
+	// openPass makes the open run a pass of a round.
+	openPass bool
 	// openID is the id of the open run.
 	openID  string
 	calls   []string
@@ -282,7 +284,7 @@ func (s *fakeSteering) OpenRun(_ string) (flow.OpenRun, error) {
 		return flow.OpenRun{}, nil
 	}
 
-	return flow.OpenRun{Open: true, Run: s.openID, File: s.pinned, Sandbox: flow.ItemInput{Project: "p", Sandbox: s.openMode}.UsedSandbox(), Delayed: s.openDelayed}, nil
+	return flow.OpenRun{Open: true, Run: s.openID, File: s.pinned, Sandbox: flow.ItemInput{Project: "p", Sandbox: s.openMode}.UsedSandbox(), Delayed: s.openDelayed, Pass: s.openPass}, nil
 }
 
 func (s *fakeSteering) Status() ([]flow.RunInfo, error) { return s.infos, s.err }

@@ -169,7 +169,7 @@ func TestDoctor_NoUserScopeIsAWarningWithItsEffectAndNotAFailure(t *testing.T) {
 	code, out := runDoctor(t, m, noScope, m.env())
 
 	require.Equal(t, 0, code, out)
-	require.Contains(t, out, "\nWARN systemd user session: no scope starts\n     Agent steps and command steps still run")
+	require.Contains(t, out, "\nWARN systemd user session: no scope starts\n     Agent steps, command steps and sandboxed gates still run")
 	require.Contains(t, out, "can live on. A command step with max_new_processes does not start. Cause: no user bus. Run `loginctl enable-linger`\n")
 	require.NotContains(t, out, "FAIL")
 

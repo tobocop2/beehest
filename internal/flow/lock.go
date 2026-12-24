@@ -78,7 +78,7 @@ func engineState(dir string) (running bool, live liveEngine, err error) {
 	return engineStateHeld(dir)
 }
 
-// engineStateHeld is engineState for a caller that holds probe.lock already, as a start with the policy replace does. A second take of the lock in the same process waits for ever.
+// engineStateHeld is engineState for a caller that holds probe.lock already, as a start that replaces does. A second take of the lock in the same process waits for ever.
 func engineStateHeld(dir string) (running bool, live liveEngine, err error) {
 	engine, err := holdEngine(dir)
 	if errors.Is(err, ErrStateBusy) {
