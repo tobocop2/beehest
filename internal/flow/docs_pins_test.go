@@ -168,7 +168,7 @@ func sentencesOf(text string) []string {
 
 // claimWordPattern reads the words with which a sentence says what a call does, refuses, requires or never does.
 func claimWordPattern() *regexp.Regexp {
-	return regexp.MustCompile(`(?i)\b(?:only|never|always|ignores?|refus\w*|fails the call|ends the (?:run|item|call|step)|again|same key|reserved|starts with|must|cannot|stops|waits)\b`)
+	return regexp.MustCompile(`(?i)\b(?:only|never|always|ignores?|refus\w*|fails?|does not|do not|posts nothing|ends the (?:run|item|call|step)|again|same key|reserved|starts with|must|cannot|stops|waits)\b`)
 }
 
 // unpinnedClaims lists the sentences of a text that hold a claim word and that the pinned sentences do not list.
