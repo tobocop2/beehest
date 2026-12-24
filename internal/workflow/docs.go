@@ -8,7 +8,7 @@ import (
 // The text of each keyword of the builtins. A line is `keyword: text`, or `keyword = default: text` when a call that leaves the keyword out takes a default.
 const (
 	agentDocs = `
-prompt: the prompt text that the agent gets.
+prompt: the path of the prompt file that the agent gets. A relative path starts at the folder of the workflow file.
 model: the name of the model, such as "sonnet". A call without a model fails.
 runner: the name of the runner that runs the agent.
 inputs: a dict of values that the prompt template reads.

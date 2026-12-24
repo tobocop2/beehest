@@ -31,6 +31,8 @@ type Module struct {
 	Kinds []string
 	// Commands are the slot classes that the module owns.
 	Commands []CommandClass
+	// StaleLines are the lines of the text of the generated documents that name no builtin of the module. The generator refuses them.
+	StaleLines []string
 }
 
 // CommandClass is a slot class that a module owns: the value of the `slots` keyword of a command call. Its name matches model.SlotClassPattern and is neither model.DefaultClass nor model.GateClass.
@@ -194,6 +196,10 @@ func (l Line) Decode(record CommandRecord) (Fields, error) {
 // Builtin is one function of a workflow file.
 type Builtin struct {
 	Name string
+	// Group is the heading under which the generated documents list the builtin, and Summary is its one plain sentence there.
+	// The generator of the documents refuses a builtin with no group or no summary.
+	Group   string
+	Summary string
 	// Doc says what the builtin does and what it returns. It is "" for a builtin that has no doc yet.
 	Doc string
 	// Params is the signature that the check and the run read. It is nil for a builtin that takes no fixed keywords, and an empty list for one that takes none.
@@ -202,6 +208,8 @@ type Builtin struct {
 	Results []string
 	// NeedsRepository is true for a builtin that reads git or a forge. The engine refuses a call of it in a project with no repository, before the call reads its arguments.
 	NeedsRepository bool
+	// NeedsForge is true for a builtin that reads or writes a forge. Only the generated documents read it.
+	NeedsForge bool
 	// ExemptKeyword is the keyword that exempts a call of such a builtin when it holds a non-empty program, because a call that names its own program reads no git.
 	// It is "" when no keyword exempts the call.
 	ExemptKeyword string
