@@ -157,7 +157,7 @@ SkyPilot creates and deletes the cluster, and the job queue of SkyPilot runs the
   gcloud compute instances list --filter="labels.ray-cluster-name~^<cluster>"   # Google Cloud, also when SkyPilot lost its record
   ```
 
-  SkyPilot writes the label from the cluster name in lower case. On another cloud, look in the console of the cloud.
+  SkyPilot writes the label from the cluster name: lower case, `-` for each `.` and `_`, then a suffix for the user. It cuts a long name, so give `<cluster>` in that form and at most its first 20 characters. On another cloud, look in the console of the cloud.
 
 #### What SkyPilot copies to a host
 
