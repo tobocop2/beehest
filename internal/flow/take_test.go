@@ -206,7 +206,7 @@ func TestTake_AFailedReadIsTriedAgainAndTheErrorComesAfterTheLimit(t *testing.T)
 	engine.inbox = brokenInbox(t)
 
 	started := time.Now()
-	_, err := engine.oldestBefore(t.Context(), inboxWait{run: testRun, topics: []string{"chat"}, until: started.Add(time.Hour)})
+	_, err := engine.oldestBefore(t.Context(), inbox.Wait{Run: testRun, Topics: []string{"chat"}, Until: started.Add(time.Hour)})
 
 	require.ErrorContains(t, err, testRun)
 	assert.GreaterOrEqual(t, time.Since(started), takeFailures*time.Millisecond, "the take waits one poll after each failed read")

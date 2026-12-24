@@ -24,7 +24,7 @@ The messages to a run are not in the store of DBOS. The package `internal/inbox`
 - On SQLite the follower asks the store once a second for the messages above the last number that it saw, with one read for all waits.
 - The follower also wakes each wait whose time is over on the clock, because a timer stands still while the machine sleeps.
 
-A wake only says that a read can find something. A lost wake costs time and no message: each wait also reads the inbox once a minute.
+A wake only says that a read can find something. A lost wake costs time and no message: once a minute the follower reads the messages of all open waits with one query, and wakes the waits that have one they did not take. DBOS makes this read once a minute for each wait. With 1000 open waits on Postgres that cost about half as much processor time again as the rest of the engine.
 
 **The order.** Each message gets a higher number than the messages in the store. A run takes the message with the lowest number that no recorded step of it holds. On Postgres a message can commit after one with a higher number, so the run compares each number with the ones that it took, and not with the highest.
 

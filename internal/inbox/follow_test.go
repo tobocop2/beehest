@@ -96,11 +96,16 @@ func asleep(t *testing.T, wake <-chan struct{}) {
 	}
 }
 
+// waitFor is a wait of an hour for a message to a run on one of the topics.
+func waitFor(run string, topics ...string) Wait {
+	return Wait{Run: run, Topics: topics, Until: time.Now().Add(time.Hour)}
+}
+
 // subscribed registers a wait of an hour for the test run on the topic chat.
 func subscribed(t *testing.T, s *Store) <-chan struct{} {
 	t.Helper()
 
-	wake, release := s.Subscribe(testRun, []string{chat}, time.Now().Add(time.Hour))
+	wake, release := s.Subscribe(waitFor(testRun, chat))
 	t.Cleanup(release)
 
 	return wake
@@ -128,7 +133,7 @@ func runSubscribe_AMessageBetweenTheSubscribeAndTheFirstReadLeavesAWake(t *testi
 
 	s := openOn(t, database, t.TempDir())
 	wake := subscribed(t, s)
-	other, release := s.Subscribe(testRun, []string{news}, time.Now().Add(time.Hour))
+	other, release := s.Subscribe(waitFor(testRun, news))
 
 	defer release()
 
@@ -147,8 +152,8 @@ func TestSubscribe_AReleasedWaitLeavesNothing(t *testing.T) {
 	t.Parallel()
 
 	s := openOn(t, config.Database{}, t.TempDir())
-	_, first := s.Subscribe(testRun, []string{chat, news}, time.Now())
-	second, last := s.Subscribe(testRun, []string{chat}, time.Now())
+	_, first := s.Subscribe(waitFor(testRun, chat, news))
+	second, last := s.Subscribe(waitFor(testRun, chat))
 
 	first()
 	put(t, s, testRun, chat, "a")
@@ -156,7 +161,7 @@ func TestSubscribe_AReleasedWaitLeavesNothing(t *testing.T) {
 
 	last()
 	assert.Empty(t, s.waits.byAddress)
-	assert.Empty(t, s.waits.ends)
+	assert.Empty(t, s.waits.open)
 }
 
 func TestFollow_ASendOfAnotherProcessWakesTheWaitForItAndNoOther(t *testing.T) {
@@ -171,11 +176,11 @@ func runFollow_ASendOfAnotherProcessWakesTheWaitForItAndNoOther(t *testing.T, da
 	dir := t.TempDir()
 	engine, sender := openOn(t, database, dir), openOn(t, database, dir)
 	wake := subscribed(t, engine)
-	other, release := engine.Subscribe(otherRun, []string{chat}, time.Now().Add(time.Hour))
+	other, release := engine.Subscribe(waitFor(otherRun, chat))
 
 	defer release()
 
-	follow(t, engine, Beat{Every: fastBeat, Now: time.Now})
+	follow(t, engine, Beat{Every: fastBeat, Safety: time.Hour, Now: time.Now})
 
 	if database.Postgres() {
 		woken(t, wake) // the wake of every wait when the connection listens
@@ -200,7 +205,7 @@ func TestFollow_ALowerNumberThatCommitsLateWakesItsWait(t *testing.T) {
 	database := storetest.NewPostgres(t)
 	s, sender := openOn(t, database, t.TempDir()), openOn(t, database, t.TempDir())
 	wake := subscribed(t, s)
-	follow(t, s, Beat{Every: time.Hour, Now: time.Now})
+	follow(t, s, Beat{Every: time.Hour, Safety: time.Hour, Now: time.Now})
 	woken(t, wake)
 
 	slow, err := raw(t, sender).BeginTx(t.Context(), nil)
@@ -228,7 +233,7 @@ func TestFollow_AMessageSentWhileTheConnectionIsLostWakesItsWaitWhenItComesBack(
 	s, sender := openOn(t, database, t.TempDir()), openOn(t, database, t.TempDir())
 	db := raw(t, sender)
 	wake := subscribed(t, s)
-	out, _ := follow(t, s, Beat{Every: 3 * time.Second, Now: time.Now})
+	out, _ := follow(t, s, Beat{Every: 3 * time.Second, Safety: time.Hour, Now: time.Now})
 	woken(t, wake)
 
 	_, err := db.ExecContext(t.Context(), `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND query = $1`, listen)
@@ -256,7 +261,7 @@ func TestFollow_AnAddressWithNoServerIsLoggedOnceAndNeverWithThePassword(t *test
 	require.NoError(t, err)
 
 	s := At(database, t.TempDir())
-	out, stop := follow(t, s, Beat{Every: fastBeat, Now: time.Now})
+	out, stop := follow(t, s, Beat{Every: fastBeat, Safety: time.Hour, Now: time.Now})
 
 	require.Eventually(t, func() bool { return out.lines("lost the connection") == 1 }, patience, time.Millisecond)
 	time.Sleep(quiet)
@@ -274,7 +279,7 @@ func TestFollow_AWaitWhoseTimeIsOverOnTheClockWakes(t *testing.T) {
 
 	var asleepFor atomic.Int64
 
-	follow(t, s, Beat{Every: fastBeat, Now: func() time.Time { return began.Add(time.Duration(asleepFor.Load())) }})
+	follow(t, s, Beat{Every: fastBeat, Safety: time.Hour, Now: func() time.Time { return began.Add(time.Duration(asleepFor.Load())) }})
 
 	wake := subscribed(t, s)
 	asleep(t, wake)
@@ -289,7 +294,7 @@ func TestFollow_NothingStaysAfterItEnds(t *testing.T) {
 	database := storetest.NewPostgres(t)
 	s := openOn(t, database, t.TempDir())
 	wake := subscribed(t, s)
-	out, stop := follow(t, s, Beat{Every: time.Hour, Now: time.Now})
+	out, stop := follow(t, s, Beat{Every: time.Hour, Safety: time.Hour, Now: time.Now})
 
 	woken(t, wake)
 	require.Equal(t, 1, listeners(t, raw(t, s)))
@@ -311,7 +316,7 @@ func TestFollow_AFailedLookIsLoggedOnceAndTheNextOneFindsTheMessage(t *testing.T
 	require.NoError(t, err)
 
 	wake := subscribed(t, s)
-	out, _ := follow(t, s, Beat{Every: fastBeat, Now: time.Now})
+	out, _ := follow(t, s, Beat{Every: fastBeat, Safety: time.Hour, Now: time.Now})
 
 	require.Eventually(t, func() bool { return out.lines("cannot look for new messages") == 1 }, patience, time.Millisecond)
 	asleep(t, wake)
@@ -335,13 +340,13 @@ func TestFollow_TheReadsDoNotGrowWithTheOpenWaits(t *testing.T) {
 		s.db = countingDB(t, looks)
 
 		for i := range open {
-			_, release := s.Subscribe("item-"+strconv.Itoa(i)+"-r1", []string{chat}, time.Now().Add(time.Hour))
+			_, release := s.Subscribe(waitFor("item-"+strconv.Itoa(i)+"-r1", chat))
 			defer release()
 		}
 
 		var beat atomic.Int64
 
-		_, stop := follow(t, s, Beat{Every: fastBeat, Now: func() time.Time {
+		_, stop := follow(t, s, Beat{Every: fastBeat, Safety: time.Nanosecond, Now: func() time.Time {
 			beat.Add(1)
 
 			return time.Now()
@@ -350,6 +355,61 @@ func TestFollow_TheReadsDoNotGrowWithTheOpenWaits(t *testing.T) {
 		require.Eventually(t, func() bool { return beat.Load() >= beats }, patience, time.Millisecond)
 		stop()
 
-		assert.InDelta(t, beat.Load(), looks.Load(), 1, "one read for each beat with %d waits; the stop can cut the last read", open)
+		assert.InDelta(t, 2*beat.Load(), looks.Load(), 2, "one look for news and one safety read for each beat with %d waits; the stop can cut the last two", open)
 	}
+}
+
+// drop stores a message to the test run on the topic chat that tells no follower.
+func drop(t *testing.T, s *Store) {
+	t.Helper()
+
+	db := raw(t, s)
+
+	if s.database.Postgres() {
+		_, err := db.ExecContext(t.Context(), `CREATE OR REPLACE FUNCTION take_messages_seq() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN NEW.seq := nextval(''messages_seq''); RETURN NEW; END'`)
+		require.NoError(t, err)
+	}
+
+	// On SQLite the follower looks for numbers above 0.
+	_, err := db.ExecContext(t.Context(), `INSERT INTO messages (run, key, topic, envelope, seq, sent) VALUES ($1, 'dropped', $2, '1', 0, 0)`, testRun, chat)
+	require.NoError(t, err)
+}
+
+func TestFollow_ADroppedNoticeWakesTheWaitAtTheNextSafetyReadAndNoWaitThatTookTheMessage(t *testing.T) {
+	t.Parallel()
+
+	storetest.OnEachBackend(t, runFollow_ADroppedNoticeWakesTheWaitAtTheNextSafetyReadAndNoWaitThatTookTheMessage)
+}
+
+func runFollow_ADroppedNoticeWakesTheWaitAtTheNextSafetyReadAndNoWaitThatTookTheMessage(t *testing.T, database config.Database) {
+	t.Helper()
+
+	dir := t.TempDir()
+	safe, late := openOn(t, database, dir), openOn(t, database, dir)
+	wake, control := subscribed(t, safe), subscribed(t, late)
+
+	follow(t, safe, Beat{Every: fastBeat, Safety: 50 * time.Millisecond, Now: time.Now})
+	follow(t, late, Beat{Every: fastBeat, Safety: time.Hour, Now: time.Now})
+
+	if database.Postgres() {
+		woken(t, wake) // the wake of every wait when the connection listens
+		woken(t, control)
+	}
+
+	asleep(t, wake)
+	drop(t, safe)
+	woken(t, wake)
+	asleep(t, control)
+
+	msg, found, err := safe.Oldest(t.Context(), testRun, []string{chat}, nil)
+	require.NoError(t, err)
+	require.True(t, found)
+
+	taker := waitFor(testRun, chat)
+	taker.Taken = map[int64]bool{msg.Seq: true}
+	took, release := safe.Subscribe(taker)
+
+	defer release()
+
+	asleep(t, took)
 }

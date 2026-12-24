@@ -21,8 +21,8 @@ import (
 const (
 	// takeStep is the step that records one take from the inbox of the run: the message, or that the wait ended with none.
 	takeStep = "inbox:take"
-	// slowLook is the most time between two reads of the inbox by one wait. A wait reads when a wake comes, and this read finds a message whose wake was lost.
-	slowLook = time.Minute
+	// safetyRead is the time between two reads of the inbox that the engine makes for all its open waits together, in case a wake was lost. DBOS uses the same time.
+	safetyRead = time.Minute
 	// takeFailures is how many reads of the inbox in a row can fail before the take fails. With the poll of one second a wait outlives a restart of the database.
 	takeFailures = 300
 )
@@ -41,7 +41,7 @@ func (s *script) take(topics []string, until time.Time) (got envelope, timedOut 
 	run := workflowID(s.ctx)
 
 	record, err := runStep(s.e, s.ctx, takeStep, func(ctx context.Context) (takenMessage, error) {
-		return s.e.oldestBefore(ctx, inboxWait{run: run, topics: topics, read: s.messages, until: until})
+		return s.e.oldestBefore(ctx, inbox.Wait{Run: run, Topics: topics, Taken: s.messages, Until: until})
 	})
 	if err != nil {
 		return envelope{}, false, fmt.Errorf("item %s receives on topic %s: %w", s.in.Item, strings.Join(topics, ", "), err)
@@ -63,19 +63,11 @@ func (s *script) markRead(seq int64) {
 	s.messages[seq] = true
 }
 
-// inboxWait is what one take waits for: a message to the run on one of the topics whose number is not in read, until the time.
-type inboxWait struct {
-	run    string
-	topics []string
-	read   map[int64]bool
-	until  time.Time
-}
-
 // oldestBefore looks for a message at once and then after each wake until the time. It subscribes before the first look, so a message that comes between the look and the sleep wakes it.
 // The time is on the wall clock, so a machine that slept past it ends the wait at the next beat of followInbox.
 // A read that fails is tried again at the next poll, up to takeFailures reads in a row.
-func (e *Engine) oldestBefore(ctx context.Context, wait inboxWait) (takenMessage, error) {
-	wake, release := e.inbox.Subscribe(wait.run, wait.topics, wait.until)
+func (e *Engine) oldestBefore(ctx context.Context, wait inbox.Wait) (takenMessage, error) {
+	wake, release := e.inbox.Subscribe(wait)
 	defer release()
 
 	for failures := 0; ; {
@@ -84,28 +76,28 @@ func (e *Engine) oldestBefore(ctx context.Context, wait inboxWait) (takenMessage
 			return taken, err
 		}
 
-		failures = e.failedInARow(ctx, wait.run, failures, err)
+		failures = e.failedInARow(ctx, wait.Run, failures, err)
 
-		if err := e.untilLook(ctx, wake, wait.until, err != nil); err != nil {
+		if err := e.untilWake(ctx, wake, wait.Until, err != nil); err != nil {
 			return takenMessage{}, err
 		}
 	}
 }
 
 // lookInbox is one look at the inbox. done is true when it found a message or the time of the wait is over.
-func (e *Engine) lookInbox(ctx context.Context, wait inboxWait) (taken takenMessage, done bool, err error) {
-	msg, found, err := e.inbox.Oldest(ctx, wait.run, wait.topics, wait.read)
+func (e *Engine) lookInbox(ctx context.Context, wait inbox.Wait) (taken takenMessage, done bool, err error) {
+	msg, found, err := e.inbox.Oldest(ctx, wait.Run, wait.Topics, wait.Taken)
 
 	switch {
 	case err != nil:
 		return takenMessage{}, false, err
 	case found:
-		taken, err = takenOf(wait.run, msg)
+		taken, err = takenOf(wait.Run, msg)
 
 		return taken, true, err
 	}
 
-	return takenMessage{Run: wait.run, TimedOut: true}, !e.deps.Clock.reading().Before(wait.until), nil
+	return takenMessage{Run: wait.Run, TimedOut: true}, !e.deps.Clock.reading().Before(wait.Until), nil
 }
 
 // failedInARow counts the failed reads in a row after one more read, and logs the first of them.
@@ -121,13 +113,13 @@ func (e *Engine) failedInARow(ctx context.Context, run string, before int, err e
 	return before + 1
 }
 
-// untilLook waits for the next look: a wake, the time of the wait, or slowLook. A look after a failed read comes one poll later.
-func (e *Engine) untilLook(ctx context.Context, wake <-chan struct{}, until time.Time, failed bool) error {
+// untilWake waits for the next look: a wake or the time of the wait. A look after a failed read comes one poll later.
+func (e *Engine) untilWake(ctx context.Context, wake <-chan struct{}, until time.Time, failed bool) error {
 	if failed {
 		return proc.Sleep(ctx, e.inboxPoll())
 	}
 
-	timer := time.NewTimer(min(cmp.Or(e.deps.Clock.Look, slowLook), max(until.Sub(e.deps.Clock.reading()), shortestReceive)))
+	timer := time.NewTimer(max(until.Sub(e.deps.Clock.reading()), shortestReceive))
 	defer timer.Stop()
 
 	select {
@@ -146,7 +138,7 @@ func (e *Engine) inboxPoll() time.Duration { return cmp.Or(e.deps.Clock.Poll, fo
 // followInbox starts the one follower of the inbox that wakes the waits of this engine, and stops it when the engine shuts down.
 func (e *Engine) followInbox() {
 	ctx, stop := context.WithCancel(e.ctx)
-	beat := inbox.Beat{Every: e.inboxPoll(), Now: e.deps.Clock.reading}
+	beat := inbox.Beat{Every: e.inboxPoll(), Safety: cmp.Or(e.deps.Clock.Look, safetyRead), Now: e.deps.Clock.reading}
 
 	e.tickRun.Go(func() { e.inbox.Follow(ctx, beat, e.logger) })
 	e.tickRun.Go(func() {

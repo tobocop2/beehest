@@ -9,6 +9,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/inbox"
 )
 
 // lookedFor is the result of one oldestBefore.
@@ -22,14 +24,14 @@ func lookFor(ctx context.Context, engine *Engine, until time.Time) <-chan looked
 	done := make(chan lookedFor, 1)
 
 	go func() {
-		taken, err := engine.oldestBefore(ctx, inboxWait{run: testRun, topics: []string{"chat"}, until: until})
+		taken, err := engine.oldestBefore(ctx, inbox.Wait{Run: testRun, Topics: []string{"chat"}, Until: until})
 		done <- lookedFor{taken: taken, err: err}
 	}()
 
 	return done
 }
 
-func TestUntilLook_AnIdleWaitReadsAgainOnlyForAWakeTheEndOrTheSlowLook(t *testing.T) {
+func TestUntilWake_AnIdleWaitReadsAgainOnlyForAWakeOrItsEnd(t *testing.T) {
 	t.Parallel()
 
 	engine := idleEngine(t, newHarness(t))
@@ -39,7 +41,7 @@ func TestUntilLook_AnIdleWaitReadsAgainOnlyForAWakeTheEndOrTheSlowLook(t *testin
 	wake := make(chan struct{}, 1)
 	again := make(chan error, 1)
 
-	go func() { again <- engine.untilLook(t.Context(), wake, far, false) }()
+	go func() { again <- engine.untilWake(t.Context(), wake, far, false) }()
 
 	select {
 	case err := <-again:
@@ -53,8 +55,23 @@ func TestUntilLook_AnIdleWaitReadsAgainOnlyForAWakeTheEndOrTheSlowLook(t *testin
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	require.ErrorIs(t, engine.untilLook(ctx, wake, far, false), context.Canceled)
-	require.NoError(t, engine.untilLook(t.Context(), wake, time.Now().Add(-time.Hour), false), "a wait whose time is over looks at once")
+	require.ErrorIs(t, engine.untilWake(ctx, wake, far, false), context.Canceled)
+	require.NoError(t, engine.untilWake(t.Context(), wake, time.Now().Add(-time.Hour), false), "a wait whose time is over looks at once")
+}
+
+// oneRead is how often a wait reads the clock for one read that finds nothing: after the read, and for its sleep.
+const oneRead = 2
+
+// countClockReads counts how often the engine reads the clock of its waits.
+func countClockReads(engine *Engine) *atomic.Int64 {
+	reads := &atomic.Int64{}
+	engine.deps.Clock.Reading = func() time.Time {
+		reads.Add(1)
+
+		return time.Now()
+	}
+
+	return reads
 }
 
 func TestTake_AnIdleWaitReadsTheInboxOnce(t *testing.T) {
@@ -63,17 +80,7 @@ func TestTake_AnIdleWaitReadsTheInboxOnce(t *testing.T) {
 	engine := idleEngine(t, newHarness(t))
 	engine.deps.Clock.Poll = time.Millisecond
 
-	// A wait reads the clock once after a read that finds nothing, and once for its sleep.
-	const oneRead = 2
-
-	var clockReads atomic.Int64
-
-	engine.deps.Clock.Reading = func() time.Time {
-		clockReads.Add(1)
-
-		return time.Now()
-	}
-
+	clockReads := countClockReads(engine)
 	ctx, cancel := context.WithCancel(t.Context())
 	done := lookFor(ctx, engine, time.Now().Add(time.Hour))
 
@@ -85,15 +92,21 @@ func TestTake_AnIdleWaitReadsTheInboxOnce(t *testing.T) {
 	require.ErrorIs(t, promptly(t, done).err, context.Canceled)
 }
 
-func TestTake_ALostWakeStillEndsInATake(t *testing.T) {
+func TestTake_ADroppedNoticeEndsInATakeAtTheNextSafetyRead(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t)
-	engine := idleEngine(t, h) // an engine that did not launch follows nothing, so no wake comes from another process
+	engine := idleEngine(t, h)
 	engine.deps.Clock.Look = 50 * time.Millisecond
 
+	clockReads := countClockReads(engine)
 	done := lookFor(t.Context(), engine, time.Now().Add(time.Hour))
-	require.NoError(t, sendEnvelope(t.Context(), h.client(t, testVersion).inbox, testRun, chat("c-1", "7")))
+
+	eventually(t, func() bool { return clockReads.Load() >= oneRead }) // the first read of the wait found nothing
+	engine.followInbox()
+
+	// The follower looks for numbers above 0, so nothing tells it of a message with the number 0.
+	sqlOnInbox(t, h, `INSERT INTO messages (run, key, topic, envelope, seq, sent) VALUES ('`+testRun+`', 'c-1', 'chat', '{"topic":"chat","sender":"person","id":"c-1","value":7}', 0, 0)`)
 
 	got := promptly(t, done)
 	require.NoError(t, got.err)

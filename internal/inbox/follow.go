@@ -4,12 +4,15 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/tobocop2/beehest/internal/store"
 )
 
 const (
@@ -17,27 +20,26 @@ const (
 	wakeChannel = "beehest_inbox"
 	listen      = `LISTEN ` + wakeChannel
 	readNew     = `SELECT run, topic, seq FROM messages WHERE seq > $1 ORDER BY seq`
+	readWaiting = `SELECT run, topic, seq FROM messages WHERE run IN %s`
+	// firstRun is the number of the first argument of readWaiting.
+	firstRun = 1
 	// closeTime is the most time that the close of the LISTEN connection takes.
 	closeTime = time.Second
 )
 
-// Subscribe registers a wait for a message to a run on one of the topics. Call it before the first read of the store: a message that comes after that read then fills wake.
+// Subscribe registers a wait. Call it before the first read of the store: a message that comes after that read then fills wake.
 // A wake can come with no new message, so read the store after each one. Call release when the wait is over.
-func (s *Store) Subscribe(run string, topics []string, until time.Time) (wake <-chan struct{}, release func()) {
-	addresses := make([]string, len(topics))
-	for i, topic := range topics {
-		addresses[i] = addressOf(run, topic)
-	}
+func (s *Store) Subscribe(wait Wait) (wake <-chan struct{}, release func()) {
+	filled := s.waits.add(wait)
 
-	wait := s.waits.add(addresses, until)
-
-	return wait, func() { s.waits.remove(addresses, wait) }
+	return filled, func() { s.waits.remove(filled) }
 }
 
-// Beat is the time that Follow keeps: Every is the time between two looks, and Now is the clock that ends a wait.
+// Beat is the time that Follow keeps: Every is the time between two looks, Safety the time between two safety reads, and Now is the clock that ends a wait.
 type Beat struct {
-	Every time.Duration
-	Now   func() time.Time
+	Every  time.Duration
+	Safety time.Duration
+	Now    func() time.Time
 }
 
 // Follow wakes the waits of this process until ctx ends: those that have a new message, also from another process, and those whose time is over.
@@ -46,18 +48,55 @@ func (s *Store) Follow(ctx context.Context, beat Beat, logger *slog.Logger) {
 	var listener sync.WaitGroup
 	defer listener.Wait()
 
-	look := s.wakeNew(logger)
+	news := func(context.Context) {}
 
 	if s.database.Postgres() {
-		look = func(context.Context) {}
-
 		listener.Go(func() { s.listenAgain(ctx, beat.Every, logger) })
+	} else {
+		news = s.wakeNew(logger)
 	}
+
+	missed := s.wakeMissed(beat.Safety, logger)
 
 	for pause(ctx, beat.Every) {
 		s.waits.wakeEnded(beat.Now())
-		look(ctx)
+		news(ctx)
+		missed(ctx)
 	}
+}
+
+// wakeMissed returns the safety read: each time that every has passed, one read for all open waits wakes those that have a message, in case the wake for it was lost.
+func (s *Store) wakeMissed(every time.Duration, logger *slog.Logger) func(context.Context) {
+	last, reads := time.Now(), outage{logger: logger, what: "cannot look for the messages of the waiting runs; the next look tries again"}
+
+	return func(ctx context.Context) {
+		if time.Since(last) < every {
+			return
+		}
+
+		waiting, err := s.ofOpenWaits(ctx)
+		reads.note(ctx, err)
+
+		if err == nil {
+			last = time.Now()
+		}
+
+		for _, one := range waiting {
+			s.waits.wakeUnread(one)
+		}
+	}
+}
+
+// ofOpenWaits reads the address and the number of each message to the runs that wait.
+func (s *Store) ofOpenWaits(ctx context.Context) ([]Message, error) {
+	runs := s.waits.runs()
+	if len(runs) == 0 {
+		return nil, nil
+	}
+
+	list, args := store.InList(firstRun, runs)
+
+	return query(ctx, s, scanAddress, fmt.Sprintf(readWaiting, list), args...)
 }
 
 // wakeNew returns the look at each beat: it wakes the waits of the messages that came after the last look. SQLite commits the numbers in their order, so the highest one marks the place.
@@ -146,7 +185,7 @@ func pause(ctx context.Context, d time.Duration) bool {
 	}
 }
 
-// scanAddress reads a row of readNew.
+// scanAddress reads a row of readNew or readWaiting.
 func scanAddress(rows *sql.Rows) (Message, error) {
 	var one Message
 
