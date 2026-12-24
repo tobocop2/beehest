@@ -77,6 +77,34 @@ func TestClientJoin_AClientOnAnotherBuildIsRefusedWithTheStreamRestartText(t *te
 	require.ErrorContains(t, err, "pass "+pass+" of "+item)
 }
 
+func TestClientJoin_AStartThatNamesAnOpenStreamPassOfAStoppedBuildIsRefusedWithTheStreamRestartText(t *testing.T) {
+	t.Parallel()
+
+	h := roundOfNoRepository(t)
+	item := model.StreamItem("land", testRoundBase)
+	engine := h.engine(t)
+	file := writeFlow(t, updateFlow)
+	pass := passID(model.StreamKey("land", testRoundBase), 1, 1)
+
+	_, err := engine.RunFile(item, testProject, file, modeOff())
+	require.NoError(t, err)
+	require.True(t, waitUntil(func() bool {
+		return slices.ContainsFunc(stepNamesOf(t, engine, pass), func(name string) bool { return strings.HasPrefix(name, roundPassKind) })
+	}), "the pass reads its pass and waits for the owner")
+
+	in, err := pinnedInput(engine.checker, item, testProject, file, modeOff(), RunContinues(pass))
+	require.NoError(t, err)
+	require.NoError(t, engine.Shutdown(t.Context()))
+
+	h.opts.Version = otherVersion
+	h.engine(t)
+
+	_, err = h.client(t, otherVersion).planHandle(t.Context(), in)
+
+	require.ErrorIs(t, err, errStranded)
+	require.ErrorContains(t, err, "beehest round restart "+testRoundBase+" --stream land")
+}
+
 func TestCheckBase_ASpawnOfAnotherBaseNamesTheItemOfItsKindToStart(t *testing.T) {
 	t.Parallel()
 
