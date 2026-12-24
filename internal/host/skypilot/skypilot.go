@@ -37,11 +37,11 @@ const runLimitKey = "gcp.managed_instance_group.run_duration="
 // noLoginWord stops the copy of the Google logins of the user to a host on Google Cloud: the host gets the service account of SkyPilot.
 const noLoginWord = "gcp.remote_identity=SERVICE_ACCOUNT"
 
-// The set-up runs in a new bash, so that `timeout` can end it with its children. shellState prints the options, variables, functions and aliases of the shell that SkyPilot runs the set-up in.
-// restoreState reads them on descriptor 3. A read-only variable cannot be set again, so the errors are dropped, and `set +e` keeps them from ending a bash that got errexit from an exported SHELLOPTS. `set +m` keeps each child in the process group that the time limit kills.
+// The set-up runs in a new bash, so that `timeout` can end it with its children. The new bash is interactive, so it reads ~/.bashrc as the shell of SkyPilot does.
+// shellStart: an interactive bash ignores the signal of `timeout` without the trap, and gives each command its own process group without `set +m`.
 const (
-	shellState   = "<(shopt -p; declare -p; declare -f; alias -p; set +o)"
-	restoreState = "set +e\n" + `eval "$(cat <&3)" 2>/dev/null` + "\nexec 3<&-\nset +m"
+	shellStart = "set +m\ntrap 'exit 124' TERM"
+	setupMark  = "BEEHEST_SETUP"
 )
 
 // The bounds of `host.skypilot.disk_size_gb`, and the mode of the task file: only its owner reads it.
@@ -66,6 +66,8 @@ type Host struct {
 	write func(path string, data []byte, perm os.FileMode) error
 	// nonce makes the name of an unkeyed job.
 	nonce func() string
+	// launcher runs `sky launch`, which lasts as long as the set-up. Every other call runs on sky.
+	launcher proc.Runner
 	// startLocks is the folder of the start locks. Empty takes no lock.
 	startLocks string
 	// engine waits for the jobs of the cluster.
@@ -78,6 +80,9 @@ type Option func(*Host)
 
 // checkout is the project that the set-up of a new cluster clones: its name, the branch and the clone URL.
 type checkout struct{ project, branch, url string }
+
+// WithLaunchRunner sets the command line of `sky launch`, whose time limit covers the set-up. The default is the command line of every other call.
+func WithLaunchRunner(sky proc.Runner) Option { return func(h *Host) { h.launcher = sky } }
 
 // WithClock sets the clock of the wait for a job. The default polls every ten seconds on the wall clock.
 func WithClock(clock jobwait.Clock) Option { return func(h *Host) { h.clock = clock } }
@@ -101,7 +106,7 @@ func New(cluster string, config model.HostConfig, sky, ssh proc.Runner, options 
 	}
 
 	h := &Host{
-		cluster: cluster, config: config, values: values, sizes: sizes, sky: sky, link: link.New(cluster, ssh), write: os.WriteFile,
+		cluster: cluster, config: config, values: values, sizes: sizes, sky: sky, launcher: sky, link: link.New(cluster, ssh), write: os.WriteFile,
 		nonce: rand.Text, clock: jobwait.Clock{Poll: defaultPoll, Now: time.Now, Sleep: proc.Sleep},
 	}
 
@@ -179,7 +184,8 @@ func checkRequired(cluster string, config model.HostConfig, values block) error 
 // A spot host passes `--use-spot` and no run limit setting. `disk_size_gb` passes `--disk-size`. `host.setup_command` goes to a task file that SkyPilot runs once, when it creates the cluster.
 // A host that can be on Google Cloud passes `gcp.remote_identity=SERVICE_ACCOUNT`, so no Google login of the user is copied to it. A value on the command line wins over the SkyPilot config files.
 // The set-up command runs under the run limit, because SkyPilot counts a host in set-up as busy and never deletes it as idle.
-// A start that fails deletes the cluster, only when the provider listed no cluster of that name before the start.
+// A start that fails deletes the cluster, only when SkyPilot listed no cluster of that name before the start.
+// A start is refused when SkyPilot lists another cluster that has one name with this one on a cloud.
 // Up never passes `--wait-for none`: the default mode counts jobs, so a job in the sky queue keeps the cluster up until it ends.
 func (h *Host) Up(ctx context.Context) error {
 	return h.UpQueued(ctx, 0)
@@ -210,7 +216,7 @@ func (h *Host) UpQueued(ctx context.Context, queued int) error {
 
 // launch runs `sky launch` and then proves that the head node has flock.
 func (h *Host) launch(ctx context.Context, args []string) error {
-	if _, err := link.Run(ctx, h.sky, "sky launch", args); err != nil {
+	if _, err := link.Run(ctx, h.launcher, "sky launch", args); err != nil {
 		return err
 	}
 
@@ -283,10 +289,10 @@ func (h *Host) taskFile() (string, error) {
 
 // setupScript clones the project at its base branch into ~/beehest-setup and runs `host.setup_command` there. It stops at the first failed line.
 // The whole script runs under `host.max_run`: a script that hangs ends with exit 124, so SkyPilot counts the host as idle and deletes it.
-// The command sees the functions, aliases, variables and options of the shell that runs the `setup` field, such as `conda`. It does not see the traps of that shell.
+// The new bash reads the script from a here-document on descriptor 3, so the text of the command is in no argument list.
 func (h *Host) setupScript() string {
 	lines := []string{
-		restoreState,
+		shellStart,
 		"set -e",
 		`mkdir -p "$HOME/beehest-setup"`,
 		`cd "$HOME/beehest-setup"`,
@@ -295,7 +301,22 @@ func (h *Host) setupScript() string {
 		h.config.SetupCommand,
 	}
 
-	return fmt.Sprintf("timeout -k %d %d bash -c %s 3< %s", killAfterSeconds, h.config.RunLimitSeconds(), model.ShellQuote(strings.Join(lines, "\n")), shellState)
+	body := strings.Join(lines, "\n")
+	mark := endMark(body)
+
+	return fmt.Sprintf("timeout -k %d %d bash -i /dev/fd/3 3<<'%s'\n%s\n%s", killAfterSeconds, h.config.RunLimitSeconds(), mark, body, mark)
+}
+
+// endMark returns a line that is not in body, to end the here-document that holds it.
+func endMark(body string) string {
+	lines := strings.Split(body, "\n")
+
+	mark := setupMark
+	for slices.Contains(lines, mark) {
+		mark += "_"
+	}
+
+	return mark
 }
 
 func (h *Host) infra() string {

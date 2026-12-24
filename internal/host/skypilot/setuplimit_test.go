@@ -134,6 +134,64 @@ func TestSetupLimit_AShellThatExportsItsOptionsStillRunsTheSetup(t *testing.T) {
 	assert.Equal(t, "plain x\n", string(out))
 }
 
+func TestSetupLimit_ASetupCommandThatReadsBashrcAgainUsesWhatItAdded(t *testing.T) {
+	t.Parallel()
+
+	// The start of the stock ~/.bashrc of Ubuntu and Debian: a shell that is not interactive reads nothing more.
+	const stock = "case $- in *i*) ;; *) return ;; esac\n"
+
+	folder, code := runSetup(t, stock, `mkdir "$HOME/tool"
+printf '#!/bin/sh\necho tool\n' > "$HOME/tool/installed-tool"
+chmod +x "$HOME/tool/installed-tool"
+echo 'export PATH="$HOME/tool:$PATH"' >> "$HOME/.bashrc"
+source "$HOME/.bashrc"
+installed-tool > out`, time.Minute)
+
+	assert.Equal(t, 0, code)
+
+	out, err := os.ReadFile(filepath.Join(folder, "out")) //nolint:gosec // a path the test made
+	require.NoError(t, err)
+	assert.Equal(t, "tool\n", string(out))
+}
+
+func TestSetupLimit_TheTextOfTheCommandIsInNoProcessList(t *testing.T) {
+	t.Parallel()
+
+	folder, code := runSetup(t, userShell, ": literal-of-the-command\nps -eww -o args > out", time.Minute)
+
+	assert.Equal(t, 0, code)
+
+	out, err := os.ReadFile(filepath.Join(folder, "out")) //nolint:gosec // a path the test made
+	require.NoError(t, err)
+	assert.Contains(t, string(out), "bash -i /dev/fd/3")
+	assert.NotContains(t, string(out), "literal-of-the-command")
+}
+
+func TestSetupLimit_ALineOfTheCommandThatIsTheEndMarkDoesNotEndTheScript(t *testing.T) {
+	t.Parallel()
+
+	folder, code := runSetup(t, "", "cat > out <<'END'\nBEEHEST_SETUP\nBEEHEST_SETUP_\nEND\nexit 7", time.Minute)
+
+	assert.Equal(t, 7, code)
+
+	out, err := os.ReadFile(filepath.Join(folder, "out")) //nolint:gosec // a path the test made
+	require.NoError(t, err)
+	assert.Equal(t, "BEEHEST_SETUP\nBEEHEST_SETUP_\n", string(out))
+}
+
+func TestSetupLimit_AFunctionThatTheShellOfSkyPilotExportsIsThere(t *testing.T) {
+	t.Parallel()
+
+	// SkyPilot loads conda under `set -a`, so its functions are exported.
+	folder, code := runSetup(t, "set -a\nactivate() { echo \"active $1\"; }\nset +a\n", "activate base > out", time.Minute)
+
+	assert.Equal(t, 0, code)
+
+	out, err := os.ReadFile(filepath.Join(folder, "out")) //nolint:gosec // a path the test made
+	require.NoError(t, err)
+	assert.Equal(t, "active base\n", string(out))
+}
+
 func TestSetupLimit_AHangEndsWithItsChildrenWhenTheShellHasJobControl(t *testing.T) {
 	t.Parallel()
 
@@ -151,18 +209,18 @@ func TestSetupLimit_AHangEndsWithItsChildrenWhenTheShellHasJobControl(t *testing
 	assert.Eventually(t, func() bool { return syscall.Kill(child, 0) != nil }, 10*time.Second, 50*time.Millisecond, "the child is gone")
 }
 
-// setupBody returns the script inside the time limit of the task file text.
+// setupBody returns the script that the new bash of the set-up reads, from the text of a task file.
 func setupBody(t *testing.T, text string) string {
 	t.Helper()
 
 	script, err := strconv.Unquote(strings.TrimSuffix(strings.TrimPrefix(text, "setup: "), "\n"))
-	require.NoError(t, err)
+	require.NoError(t, err, text)
 
-	quoted, ok := strings.CutPrefix(script, "timeout -k 30 43200 bash -c '")
+	body, ok := strings.CutPrefix(script, "timeout -k 30 43200 bash -i /dev/fd/3 3<<'BEEHEST_SETUP'\n")
 	require.True(t, ok, script)
 
-	quoted, ok = strings.CutSuffix(quoted, "' 3< "+shellState)
+	body, ok = strings.CutSuffix(body, "\nBEEHEST_SETUP")
 	require.True(t, ok, script)
 
-	return strings.ReplaceAll(quoted, `'\''`, "'")
+	return body
 }

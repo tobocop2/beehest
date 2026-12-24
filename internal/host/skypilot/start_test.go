@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -18,6 +19,10 @@ import (
 // cloud is a sky command line over one cluster. status lists it, launch makes it and down deletes it.
 type cloud struct {
 	listed bool
+	// others are the clusters of other names, which only a read of all clusters lists.
+	others []string
+	// first holds the words of the first call.
+	first []string
 	// status, when set, answers every `sky status` call in place of the listing.
 	status *model.CommandResult
 	// launch runs at each `sky launch`, after the machine is made, and gives its result.
@@ -31,6 +36,9 @@ type cloud struct {
 
 func (c *cloud) Run(ctx context.Context, args []string) model.CommandResult {
 	c.calls = append(c.calls, args[0])
+	if c.first == nil {
+		c.first = args
+	}
 
 	switch args[0] {
 	case "status":
@@ -38,11 +46,18 @@ func (c *cloud) Run(ctx context.Context, args []string) model.CommandResult {
 			return *c.status
 		}
 
+		var rows []string
 		if c.listed {
-			return model.CommandResult{Stdout: `[{"name": "lane-host", "status": "INIT"}]`}
+			rows = append(rows, `{"name": "lane-host", "status": "INIT"}`)
 		}
 
-		return model.CommandResult{Stdout: "[]"}
+		if args[len(args)-1] == "-u" {
+			for _, other := range c.others {
+				rows = append(rows, `{"name": "`+other+`", "status": "UP"}`)
+			}
+		}
+
+		return model.CommandResult{Stdout: "[" + strings.Join(rows, ", ") + "]"}
 	case "launch":
 		c.listed = true
 

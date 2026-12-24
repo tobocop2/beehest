@@ -187,7 +187,7 @@ func (c claimStore) Close() error {
 	return c.closer.Close()
 }
 
-// skyTimeout is the longest one sky call may run. A launch creates a machine, which takes minutes.
+// skyTimeout is the longest one sky call may run. A launch also waits for the set-up, so it gets `host.max_run` more.
 const skyTimeout = 30 * time.Minute
 
 // exampleRunner is the line that the pick shows for a config with no runner.
@@ -546,12 +546,18 @@ func skyPilotOptions(project model.Project, forges func(model.Project) (forge.Fo
 
 // newSkyPilotHost builds the host of a SkyPilot cluster.
 func newSkyPilotHost(project model.Project, forges func(model.Project) (forge.Forge, error)) (host.Host, error) { //nolint:ireturn // the table stores constructors of the contract
-	sky := proc.ExecRunner{Binary: "sky", Timeout: skyTimeout}
+	return newSkyPilotHostWithin(project, forges, skyTimeout)
+}
 
+// newSkyPilotHostWithin is newSkyPilotHost with the time limit of one sky call. It is also the time that a launch has to make the machine.
+func newSkyPilotHostWithin(project model.Project, forges func(model.Project) (forge.Forge, error), limit time.Duration) (host.Host, error) { //nolint:ireturn // as newSkyPilotHost
 	options, err := skyPilotOptions(project, forges)
 	if err != nil {
 		return nil, err
 	}
+
+	sky := proc.ExecRunner{Binary: "sky", Timeout: limit}
+	options = append(options, skypilot.WithLaunchRunner(proc.ExecRunner{Binary: "sky", Timeout: limit + project.Host.MaxRun}))
 
 	h, err := skypilot.New(project.BuildHost, *project.Host, sky, proc.NewExecRunner("ssh", ""), options...)
 	if err != nil {
