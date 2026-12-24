@@ -258,7 +258,7 @@ func roundModule() stepModule {
 // inboxModule is the inbox row of moduleTable.
 func inboxModule() stepModule {
 	return stepModule{
-		name: moduleInbox, version: inboxVersion, kinds: []string{firstOfKind, recvKind, sendKind, waitStepKind}, steps: []string{takeStep, receiveStepName},
+		name: moduleInbox, version: inboxVersion, kinds: []string{firstOfKind, recvKind, sendKind, waitStepKind}, steps: []string{takeStep},
 	}
 }
 
@@ -374,9 +374,6 @@ func kindOfStep(name string) (string, bool) {
 
 	return kind, known
 }
-
-// receiveStepName is the name that DBOS gave to the recorded receive of a message. Only a build with no inbox module records it.
-const receiveStepName = "DBOS.recv"
 
 // moduleOfStep returns the module that recorded a step: the module that names the whole step, else the module of the kind that the name starts with.
 func moduleOfStep(name string) (string, bool) {

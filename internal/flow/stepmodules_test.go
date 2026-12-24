@@ -242,7 +242,6 @@ func TestModulesUsed_TheTakesOfTheWaitsAreStepsOfTheInboxModule(t *testing.T) {
 	t.Parallel()
 
 	assert.Equal(t, []string{"inbox"}, modulesUsed([]string{"claim", takeStep}), "the take of an answer")
-	assert.Equal(t, []string{"inbox"}, modulesUsed([]string{"claim", receiveStepName}), "the receive of an answer that an older build recorded")
 	assert.Equal(t, []string{"core"}, modulesUsed([]string{"claim", "watch", "DBOS.sleep", "watch"}), "the read of a ready pull request that an older build recorded")
 	assert.Empty(t, modulesUsed([]string{"claim", "DBOS.sleep"}), "a sleep alone is the wait of a cap or a limit, not of the owner")
 }
