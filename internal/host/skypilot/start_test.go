@@ -91,7 +91,7 @@ func TestStart_AFailedStartOfAClusterThatDidNotExistDeletesIt(t *testing.T) {
 
 	require.ErrorIs(t, err, link.ErrCommand)
 	require.ErrorContains(t, err, "boom")
-	assert.NotErrorIs(t, err, host.ErrLeftBehind)
+	require.NotErrorIs(t, err, host.ErrLeftBehind)
 	assert.Equal(t, []string{"status", "launch", "down", "status"}, sky.calls)
 	assert.False(t, sky.listed)
 }
@@ -199,5 +199,5 @@ func TestStart_AFailedDeleteIsInTheErrorWithTheFailureOfTheStart(t *testing.T) {
 
 	require.ErrorContains(t, err, "boom")
 	require.ErrorContains(t, err, "no such luck")
-	assert.NotErrorIs(t, err, host.ErrLeftBehind, "the caller reads the provider and says what is left")
+	require.NotErrorIs(t, err, host.ErrLeftBehind, "the caller reads the provider and says what is left")
 }
