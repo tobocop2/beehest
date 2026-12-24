@@ -132,30 +132,119 @@ Each call (`agent`, `gate`, `push`) is one recorded step. If the run stops, the 
 
 ## The building blocks
 
-A workflow is made of these calls. These are the ones to learn first.
+A workflow is made of steps such as `agent`, `gate`, `wait` and `merge`. beehest saves each step when it ends. After a crash, a finished step does not run again. A step that was running when the run stopped can run again, and [a few are not safe to repeat today](docs/design/workflow-files.md#a-step-that-ran-when-the-engine-stopped).
 
-| Block | What it does | Call |
+<details>
+<summary>All 70 building blocks</summary>
+
+For the arguments and the results, see [workflow files](docs/design/workflow-files.md#builtins). For workflows that use them, see the [examples](examples). "Yes" in the Repo column means that beehest refuses the block in a project with no repository.
+
+**Do work**
+
+| Block | What it does | Repo |
 |---|---|---|
-| **Do work** | | |
-| `agent` | Runs one agent step with its own prompt. | `agent(name = "plan", prompt = "prompts/plan.md", model = "opus")` |
-| `command` | Runs a program and returns its exit code and output. | `command(name = "deploy", run = ["deploy-staging", item.id])` |
-| `gate` | Runs your test command, and the engine reads the result. | `gate(name = "check")` |
-| **Wait and talk** | | |
-| `wait` | Asks a person and waits for the answer. | `wait(question, name = "promote")` |
-| `send` | Sends a message to another run. | `send(to = "parent", topic = "verdict", value = verdict)` |
-| `recv` | Waits for the next message of a topic. | `recv("draft", timeout = "1h")` |
-| **Run many** | | |
-| `spawn` | Starts one run of the workflow for each item. | `spawn(items = ["a", "b"], entry = "worker")` |
-| `gather` | Waits for all of those runs. | `gather(started.runs)` |
-| `first_of` | Waits until one of those runs ends. | `first_of(runs = started.runs)` |
-| **Deliver** | | |
-| `push` | The engine pushes a commit, so the agent holds no credential. | `push(branch = item.id, head = check.head, expect = "")` |
-| `pr_open` | Opens the draft pull request of the item. | `pr_open(title = item.title, body = item.body, base = "main")` |
-| `merge` | Merges pull requests that passed the gate together. | `merge(name = "land", members = members, base = "main", repo = repo, gate = check, hold = "hold", own = own)` |
+| `agent` | Run one agent step and return what the agent wrote. |  |
+| `command` | Run a program as a recorded step and return its stdout, stderr and rc. |  |
+| `gate` | Run your tests, or a program that you name, and report if they pass. | Yes |
+| `write` | Change a system outside the run, with a read-back and an undo. |  |
+| `sandbox` | Make a sandbox for a command step. |  |
+| `host_up` | Start the build host of the project, if it is not up. |  |
+| `host_teardown` | Stop the build host that this chain of runs started. |  |
 
-Each of these calls is saved when it ends. After a crash, a finished call does not run again. A call that was running when the run stopped can run again, and [a few are not safe to repeat today](docs/design/workflow-files.md#a-step-that-ran-when-the-engine-stopped).
+**Wait and talk**
 
-The full list of calls is in [workflow files](docs/design/workflow-files.md#builtins).
+| Block | What it does | Repo |
+|---|---|---|
+| `wait` | Ask the owner a question and return the answer, or timed_out true at the deadline. |  |
+| `sleep` | Pause the run for a set time. |  |
+| `send` | Send a message to a parent run, a child run or an item. |  |
+| `recv` | Wait for the next message of a topic. |  |
+| `publish` | Set a value that the parent run can read. |  |
+| `progress` | Read the values that the child runs published. |  |
+| `stream` | Read the agent stream of a child run. |  |
+
+**Run many**
+
+| Block | What it does | Repo |
+|---|---|---|
+| `spawn` | Start items as runs of the same workflow. |  |
+| `gather` | Wait for child runs and return their results. |  |
+| `first_of` | Wait for the first ended run, message or timeout. |  |
+| `cancel` | End one child run and its children. |  |
+| `run_read` | Return the last run of each item, and the free slots. |  |
+| `lease_take` | Hold a named lease of the project across steps. |  |
+| `lease_release` | Free a lease that this run holds. |  |
+
+**Deliver**
+
+| Block | What it does | Repo |
+|---|---|---|
+| `push` | Push a commit to a branch. The engine does it, not the agent. | Yes |
+| `pr_open` | Open the draft pull request of the item. | Yes |
+| `pr_review` | Post a review on a pull request, at the commit that you read. | Yes |
+| `merge` | Merge a group of pull requests in order. | Yes |
+| `pr_checks` | Read the checks of the head of a pull request. | Yes |
+| `pr_feedback` | Read the reviews and review threads of a pull request. | Yes |
+| `pr_thread_resolve` | Resolve one review thread. | Yes |
+| `pr_comment` | Comment on a pull request. | Yes |
+| `pr_edit` | Replace the title or the body of the pull request of the item. | Yes |
+| `pr_read` | Read the pull request of an item. | Yes |
+| `pr_state` | Read if a pull request is open, closed or merged. | Yes |
+| `pr_fetch` | Fetch the head of a pull request. | Yes |
+| `pr_list` | List the open pull requests. |  |
+| `pr_merged` | List the pull requests that were merged into a base. |  |
+| `pr_history` | List every pull request of an item. | Yes |
+| `pr_closing` | Return the issues that a merge would close. | Yes |
+| `pr_take` | Post a notice on another person's pull request, or take it over. |  |
+| `preflight` | Check that the pull request of the item can go on. | Yes |
+| `ci_sweep` | Cancel or rerun Actions runs, if the project sets `vars.ci_once`. | Yes |
+| `push_tag` | Push a tag. The push never moves a tag. | Yes |
+| `hand_off` | Mark pull requests ready and wait until each is merged or set aside. | Yes |
+| `landing_proof` | Check that each merged pull request is on the base. | Yes |
+| `base_tip` | Fetch the base branch and return its newest commit. | Yes |
+
+**Items and issues**
+
+| Block | What it does | Repo |
+|---|---|---|
+| `item_read` | Read the item of the run, or its parent. |  |
+| `item_list` | List the open items of the project. |  |
+| `item_create` | File a new item in the tracker. |  |
+| `item_comment` | Comment on an item. |  |
+| `item_status` | Set an item to open, closed or hold. |  |
+| `item_stop` | Record why an item stopped. |  |
+| `issue_state` | Read if an issue is open or closed. | Yes |
+| `issue_edit` | Change the labels or the milestone of an issue or pull request. | Yes |
+| `issue_assignees` | Return who holds an issue. | Yes |
+| `keep_issues` | Find the issues that a line says to keep open. |  |
+| `closing_references` | Find the issues that a text closes. |  |
+
+**Rounds**
+
+| Block | What it does | Repo |
+|---|---|---|
+| `round_pass` | Read the current pass of a round and its open runs. |  |
+| `next_pass` | Queue the next pass of the round. |  |
+| `round_cut` | Cut the next round branch. |  |
+| `round_sync` | Merge the trunk into the round branch through a pull request. |  |
+| `round_land` | Merge that sync pull request. |  |
+| `integration_pull` | Find or open the integration pull request of a round. |  |
+
+**Read the run and match text**
+
+| Block | What it does | Repo |
+|---|---|---|
+| `facts` | Return the facts of the project. |  |
+| `env` | Read an environment variable of the engine. |  |
+| `now` | Return the time in UTC. |  |
+| `earlier_calls` | Count the calls of a step in earlier runs of the item. |  |
+| `earlier_reads` | Return the results of earlier steps. |  |
+| `patched` | Let a changed workflow keep the old path for open runs. |  |
+| `struct` | Make a struct from any keywords. |  |
+| `paths_outside` | Return the paths that no allowed pattern matches. |  |
+| `forbidden_patterns` | Find which forbidden patterns a text matches. |  |
+
+</details>
 
 ## Quickstart
 
