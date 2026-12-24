@@ -133,4 +133,4 @@ DBOS saves the steps, and Starlark is the language. beehest owns what makes the 
 
 beehest began with one need: turn a backlog of issues into reviewed pull requests with no person watching. That process is a workflow in [examples/remediation](../../examples/remediation). It reviews the exact commit, limits the number of fix rounds, and gives a stuck fix to a fresh agent on a stronger model. Copy it, change it, or write your own.
 
-Some rules of that process are still builtins in Go ([#392](https://github.com/tobocop2/beehest/issues/392)).
+Some rules of that process are still builtins in Go ([#456](https://github.com/tobocop2/beehest/issues/456)).
