@@ -677,9 +677,9 @@ func TestOpen_UpgradesAFileOfVersion1InPlaceAndKeepsTheOrderOfItsRows(t *testing
 	comments, err := s.Comments(ctx, "b")
 	require.NoError(t, err)
 	require.Equal(t, []model.ItemComment{
-		{Text: "first", Association: model.AssociationOwner},
-		{Text: "second", Association: model.AssociationOwner},
-		{Text: "third", Association: model.AssociationOwner},
+		{Text: "first", Association: model.AssociationOwner, Engine: true},
+		{Text: "second", Association: model.AssociationOwner, Engine: true},
+		{Text: "third", Association: model.AssociationOwner, Engine: true},
 	}, comments)
 
 	held, err := s.HeldRows(ctx)

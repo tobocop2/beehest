@@ -21,7 +21,7 @@ const (
 // CommentSeed adds one comment with the given text to the item of the fake that a reader under test reads, with no key and no marker of its own.
 type CommentSeed func(text string)
 
-// CheckComments checks the rules of store.Reader on the item id, which has no comment yet: each comment comes back oldest first, and no comment holds a marker line.
+// CheckComments checks the rules of store.Reader on the item id, which has no comment yet: each comment comes back oldest first, no comment holds a marker line, and only the one that ended in a marker line is of the engine.
 // seed adds a plain comment and a comment that ends in a marker line.
 func CheckComments(r Reporter, reader store.Reader, id string, seed CommentSeed) {
 	r.Helper()
@@ -52,6 +52,10 @@ func checkRows(r Reporter, got []model.ItemComment) {
 	for i, want := range []string{firstNote, secondNote} {
 		if got[i].Text != want {
 			r.Errorf("Comments: comment %d is %q, want %q (oldest first, no marker line)", i, got[i].Text, want)
+		}
+
+		if marked := want == secondNote; got[i].Engine != marked {
+			r.Errorf("Comments: comment %d has the engine mark %t, want %t", i, got[i].Engine, marked)
 		}
 
 		if strings.Contains(got[i].Text, store.KeyPrefix) {

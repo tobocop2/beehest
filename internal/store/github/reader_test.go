@@ -32,7 +32,7 @@ func TestComments_ReadsEveryPageAndDropsTheMarkerLine(t *testing.T) {
 
 	got, err := readerOver(t, run).Comments(t.Context(), "3")
 	require.NoError(t, err)
-	assert.Equal(t, []model.ItemComment{{Text: "first", Association: model.AssociationOwner}, {Text: "second", Association: model.AssociationOwner}}, got)
+	assert.Equal(t, []model.ItemComment{{Text: "first", Association: model.AssociationOwner}, {Text: "second", Association: model.AssociationOwner, Engine: true}}, got)
 }
 
 func TestComments_CarriesTheAssociationOfEachAuthorAndANoneIsForeign(t *testing.T) {

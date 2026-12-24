@@ -78,6 +78,23 @@ func TestItemRead_ACommentOfAnotherAccountOnAnOwnItemIsWithheld(t *testing.T) {
 		"the owner comment stays, a contributor, a member and a comment with no association are empty and foreign, and the own item keeps its title")
 }
 
+func TestItemRead_ACommentCarriesTheMarkOfTheEngineAsTheTrackerGivesIt(t *testing.T) {
+	t.Parallel()
+
+	h, r := readerHarness(t)
+	r.comments[testItem] = []model.ItemComment{
+		{Text: "by-the-engine", Association: model.AssociationOwner, Engine: true},
+		{Text: "by-the-owner", Association: model.AssociationOwner},
+	}
+
+	_, err := walkBody(t, h, `r = item_read(name = "r")
+command(run = ["seen"] + [c["text"] + "|" + str(c["engine"]) for c in r.comments])
+`)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"seen by-the-engine|True by-the-owner|False"}, h.commands.ran())
+}
+
 func TestItemRead_AForeignParentHasNoTitleAndNoBodyButKeepsItsIdAndItsOwnParent(t *testing.T) {
 	t.Parallel()
 

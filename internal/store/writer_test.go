@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/store"
 )
 
@@ -36,6 +37,38 @@ func TestMarker_MatchesAWholeLineOnly(t *testing.T) {
 	assert.True(t, store.HasMarker("a\r\nbeehest-key: run:1 \nb", "run:1"))
 	assert.False(t, store.HasMarker(store.WithMarker("text", "run:10"), "run:1"))
 	assert.False(t, store.HasMarker("see beehest-key: run:1 in the text", "run:1"))
+}
+
+func TestCommentOf_ACommentIsOfTheEngineOnlyWhenTheOwnerWroteItAndItEndsInAMarkerLine(t *testing.T) {
+	t.Parallel()
+
+	marked := store.WithMarker("text", "run:1")
+
+	for name, test := range map[string]struct {
+		raw    string
+		by     model.Association
+		text   string
+		engine bool
+	}{
+		"written_by_the_engine":       {marked, model.AssociationOwner, "text", true},
+		"only_a_marker":               {store.Marker("run:1"), model.AssociationOwner, "", true},
+		"blank_lines_after_the_mark":  {marked + "\r\n\n", model.AssociationOwner, "text", true},
+		"no_marker":                   {"text", model.AssociationOwner, "text", false},
+		"empty":                       {"", model.AssociationOwner, "", false},
+		"words_below_the_marker":      {marked + "\n\nmore\n", model.AssociationOwner, "more", false},
+		"words_below_two_markers":     {marked + "\nmiddle\n" + marked + "\r\nmore", model.AssociationOwner, "more", false},
+		"another_account_adds_words":  {marked + "\n\nmore", model.AssociationNone, "text\n\n\nmore", false},
+		"a_quoted_marker":             {"> text\n>\n> " + store.Marker("run:1"), model.AssociationOwner, "> text\n>\n> " + store.Marker("run:1"), false},
+		"a_marker_of_another_account": {marked, model.AssociationNone, "text", false},
+		"a_marker_of_a_member":        {marked, model.AssociationMember, "text", false},
+		"a_marker_with_no_author":     {marked, "", "text", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, model.ItemComment{Text: test.text, Association: test.by, Engine: test.engine}, store.CommentOf(test.raw, test.by))
+		})
+	}
 }
 
 func TestVisible_DropsTheMarkerLineAndTheBlankLinesBeforeIt(t *testing.T) {

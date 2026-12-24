@@ -59,6 +59,8 @@ type Item struct {
 type ItemComment struct {
 	Text        string
 	Association Association
+	// Engine is true for a comment that beehest wrote. A comment that counts as foreign never has it.
+	Engine bool
 }
 
 // ItemBranch is the branch of the item with id: the engine names the branch of an item for the item.

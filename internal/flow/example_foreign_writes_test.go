@@ -191,7 +191,7 @@ func prepareForeignWrite(t *testing.T, test foreignWriteCase, foreign bool) (for
 	inner := rig.h.agents.result
 	rig.h.agents.result = func(request AgentRequest) agent.Result {
 		done := inner(request)
-		done.Text = foreignAgentMarker
+		done.Text = foreignAgentMarker + planPoints
 
 		return done
 	}
