@@ -3,6 +3,9 @@ package flow
 import (
 	"bytes"
 	"errors"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -95,6 +98,10 @@ func TestPREdit_ATextThatChangedSinceTheRunReadItIsRefusedAndWritesNothing(t *te
 	assert.Equal(t, "edited-by-a-person", f.pullBody)
 	assert.Empty(t, h.commands.ranBy(testItem), "no step after the refusal runs")
 
+	log, err := os.ReadFile(filepath.Join(h.opts.StateDir, "flow.log"))
+	require.NoError(t, err)
+	assert.NotContains(t, string(log), "the workflow goes on", "a step that fails does not say that the workflow goes on")
+
 	h, f = prHarness(t)
 	f.editNumber, f.pullBody = 7, "read-before"
 
@@ -102,6 +109,30 @@ func TestPREdit_ATextThatChangedSinceTheRunReadItIsRefusedAndWritesNothing(t *te
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"body|new-body"}, f.editWrites, "a text that is the expected text is written")
+}
+
+func TestPREdit_AnEditThatFailsAndLetsTheRunGoOnIsInTheLogOnceWithItsCause(t *testing.T) {
+	t.Parallel()
+
+	file := writeFlow(t, "def main(item):\n    r = pr_edit(body = \"new-body\", expect_body = \"read-before\", failure = \"return\", name = \"ed\")\n    wait(name = \"ask\", question = \"go?\")\n    command(name = \"seen\", run = [\"seen\", str(r.body == \"edited-by-a-person\\n\")])\n")
+	h, f := prHarness(t)
+	f.editNumber, f.pullBody = 7, "edited-by-a-person\n"
+	interrupted(t, h, file)
+
+	next := h.engine(t)
+	done := runInBackground2(next, file)
+
+	waitOn(t, ownerAsks(t, h))
+	require.NoError(t, h.client(t, testVersion).Reply(testItem, Reply{Text: "yes"}))
+	require.NoError(t, receive(t, done).err)
+
+	log, err := os.ReadFile(filepath.Join(h.opts.StateDir, "flow.log"))
+	require.NoError(t, err)
+
+	refusal := regexp.MustCompile(`level=WARN msg="the edit of the pull request was refused or failed; the workflow goes on" item=` + testItem + ` step=\S*ed\S* error="` + errEditMoved.Error())
+	assert.Len(t, refusal.FindAll(log, -1), 1, "the replay does not repeat the line")
+	assert.Equal(t, []string{"True"}, seenBy(t, h), "a recorded text with a line break at its end comes back as it is")
+	assert.Len(t, f.editAsked, 1, "the replay does not reach the forge")
 }
 
 func TestPREdit_ARunWithNoTrustedClaimWritesNothing(t *testing.T) {

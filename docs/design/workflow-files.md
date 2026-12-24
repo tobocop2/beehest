@@ -293,9 +293,9 @@ A forge without the ability `posting reviews` fails the step with `ErrNoCapabili
 
 - The call gives `title`, `body` or both. An empty text leaves that part alone, so a workflow cannot clear a body. `expect_body` needs `body`, and `expect_title` needs `title`. `beehest check workflow` reports each of these before the run.
 - The step reads each part that the call gives. A part whose text on the forge equals the new text is not written. A part with `expect_title` or `expect_body` set, whose text on the forge is neither the expected text nor the new text, is refused, and the step writes neither part.
-- A line ending of CRLF reads as LF in the compare. The text is written as given.
+- A line ending of CRLF reads as LF in the compare. An `expect_body` may have one more line break at its end, because v0.1.0-alpha.11 recorded the body of a GitHub pull request so. The text is written as given.
 - The step writes the body, then the title. If the title write fails after the body write went through, the result still shows the body with its old text. With `failure = "return"` the result holds `changed` true, the old body and the error. Otherwise the step fails and the error holds the old text, because a failed step records no result. The repeat skips the body and writes the title.
-- With `failure = "return"`, a call that wrote nothing because a text moved or a write failed returns `number`, and the texts that stand on the pull request as `title` and `body`, next to `error`. A pull request that another account wrote, or whose author the forge did not name, gives `number` 0 and no text.
+- With `failure = "return"`, a call that wrote nothing because a text moved or a write failed returns `number`, and the texts that stand on the pull request as `title` and `body`, next to `error`. A pull request that another account wrote, or whose author the forge did not name, gives `number` 0 and no text. The step is done, so the log of the engine names the step and the cause.
 - `title` and `body` are the text on the pull request after the call, and are empty for a part that the call did not give. `changed` is true when this call wrote a part. `old_title` and `old_body` are the text that the call replaced. They are set only for a part that the call wrote, and only after the author check of the write passed.
 - After a crash between the write and the record of the step, the repeat reads the new text, gives `changed` false and records no old text: the step cannot tell its write from the write of a person. Use `title` and `body` as the truth.
 - The read and the write are two calls, so a person can change the text between them. `expect_title` and `expect_body` narrow this window and do not close it. The forge has no write that tests the old text.
@@ -732,9 +732,11 @@ An empty `own` checks no assignee and no author.
 - `max_context_percent` is the cap. With no keyword the cap is 85. The call refuses a cap that is not a whole number from 1 to 85 before any agent starts, because the note step needs the rest of the window.
 - If the note step stops at a cap or says no text, the note holds the stop, the commit of the capped step and its last 1500 characters. The note is cut at 2400 characters.
 - `limit` is the most replacements of the step, and the library gives `HANDOFF_STEP_LIMIT` (2). `left` is one dict for the item, `{"left": HANDOFF_ITEM_LIMIT}` (3), that all calls of the item share.
+- A session that the call resumes can be full before the step starts. If that first run stops at the cap, the step gets a note step and a fresh session, and the stop counts for neither limit. So such a step has up to 3 replacements, and only a fresh session that stops puts the item on hold. After the note step, no call resumes the full session again.
+- The library asks `patched("handoff-resumed-<n>")` at each such stop, and `<n>` counts them in `left`. An open run that is past a stop keeps the count that it had for that step. Use one `left` in a run: a second dict counts from 1 again, and its first such stop fails the run, because a run can use the name of a patch once.
 - A stop that is not `context` is returned as it is. When the last run still stops at the cap, or `left["left"]` is 0, the call holds the item with `hold_item` and sets `left["held"]` to the note. The caller ends the item. A `limit` of 0 runs the step once and holds nothing.
 - An adapter that reports no context figure never reaches the cap, so for it the call runs the step once.
-- The remediation example calls `handoff_agent` for the implement step, its sweep and each fix, with the cap `vars.round.handoff_percent` (default 80). The three kinds of step share one `left` for the item, so an item has 3 replacements in all. Each fix is started through the argument `fix_agent` of `review_fix`. The prompts `implement.md`, `fix.md` and `sweep.md` show the note in the input `handoff`, and show nothing when it is empty. The design, review and answer steps hand off nothing. An item that has no hand-off left goes on hold, and the answer of the owner ends the item with the REFUSE that names the cap.
+- The remediation example calls `handoff_agent` for the implement step, its sweep and each fix, with the cap `vars.round.handoff_percent` (default 80). The three kinds of step share one `left` for the item, so an item has 3 replacements in all, and a stop of a resumed session uses none of them. Each fix is started through the argument `fix_agent` of `review_fix`. The prompts `implement.md`, `fix.md` and `sweep.md` show the note in the input `handoff`, and show nothing when it is empty. The design, review and answer steps hand off nothing. An item that has no hand-off left goes on hold, and the answer of the owner ends the item with the REFUSE that names the cap.
 - The window is the setting `agents.context_window_tokens` (default 200000). A workflow cannot read it, so the example has no key for it. For a model with a window of 1000000 tokens, set `context_window_tokens = 500000`, so that 80 percent is 400000 tokens.
 
 #### Other orchestrators
@@ -1580,7 +1582,7 @@ The report:
 
 The library `review_fix.star` does not fit this workflow:
 
-- Its fix step needs an implementer agent and resumes that session.
+- Its fix step needs an implementer agent and goes on in the session of the last lane.
 - It needs a model for each of its steps, and it sets its own forbidden commands for code.
 - Its loop goes back to one fix step, while the notes come from one agent for each sub-question, and a failed check goes back to the research step of each file that failed.
 

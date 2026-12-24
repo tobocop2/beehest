@@ -1,0 +1,46 @@
+# A run recorded the body of the pull request with one line break too many, as v0.1.0-alpha.11 did, and its process died at a question.
+# The run goes on: the recorded edit is not repeated, and the next edit, which expects the recorded text, is written.
+isolate
+fixture gh-draft.sh fake/gh
+subst fake/gh
+chmod 755 fake/gh
+cp body.txt one-more
+
+exec beehestreal item add shop-on ship-it --title 'Ship it' --body-file body.txt
+! exec beehestreal run ship-it shop-on --workflow flow/edits.star &
+waitstatus 'paused: Go on?'
+kill -KILL
+wait
+! grep '^pr edit ' gh.log
+
+rm one-more
+exec beehestreal run ship-it shop-on --workflow flow/edits.star &
+waitstatus 'paused: Go on?'
+exec beehestreal answer ship-it yes
+wait
+stdout 'item ship-it finished'
+
+grep -count=1 '^pr edit 1' gh.log
+grep '^the words of the second fix$' pull/body
+
+-- body.txt --
+Ship it.
+-- pull/title --
+The change
+-- pull/body --
+the words of the run
+-- config/projects/shop-on.star --
+project(
+    repo        = "example/shop",
+    base_branch = "main",
+    gate        = "true",
+    test_report = "r.xml",
+    forge       = "github",
+)
+-- flow/edits.star --
+def main(item):
+    first = pr_edit(body = "the words of the first fix", expect_body = "other words", failure = "return", name = "first")
+    if not first.body.startswith("the words of the run"):
+        fail("the refused edit gives no text: " + first.error)
+    wait(name = "go", question = "Go on?")
+    pr_edit(body = "the words of the second fix", expect_body = first.body, name = "second")

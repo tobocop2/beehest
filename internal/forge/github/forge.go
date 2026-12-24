@@ -108,14 +108,14 @@ func integrationAgrees(base, integration string) error {
 		"        Or leave the integration branch empty to turn the check off.", base, integration)
 }
 
-// PRBody returns the description text of a pull request.
+// PRBody returns the description text of a pull request as it is on GitHub. gh ends the text that --jq prints with one line break, which is no part of it.
 func (f *Forge) PRBody(ctx context.Context, pr int) (string, error) {
 	done := f.run.Run(ctx, []string{argPR, argView, strconv.Itoa(pr), "-R", f.repo, argJSON, "body", argJQ, ".body"})
 	if done.ExitCode != 0 {
 		return "", refused(done, "cannot read the body of pull request %d in %s, so the Closes lines at the first review are unknown.", pr, f.repo)
 	}
 
-	return done.Stdout, nil
+	return strings.TrimSuffix(done.Stdout, "\n"), nil
 }
 
 // PRView returns the named fields of one pull request. A field not named is zero.

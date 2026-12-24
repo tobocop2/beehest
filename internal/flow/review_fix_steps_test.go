@@ -291,6 +291,23 @@ func TestReviewFix_AFixOnAnotherRunnerThanTheImplementerStartsAFreshSession(t *t
 	}
 }
 
+func TestReviewFix_ALoopThatGotNoSessionStartsEachFixFresh(t *testing.T) {
+	t.Parallel()
+
+	rig, file := exampleRig(t, alwaysChanges)
+	require.NoError(t, os.WriteFile(file, []byte(libraryLoop(rig.head, ", rounds = 2")), 0o600))
+
+	_, err := rig.h.engine(t).RunFile(testItem, testProject, file, modeOff())
+	require.NoError(t, err)
+
+	fixes := requestsWith(rig, "This is round 1.")
+	require.Greater(t, len(fixes), 1)
+
+	for _, fix := range fixes {
+		assert.Empty(t, fix.Resume, "%s starts fresh, because the caller gave no session", fix.Call)
+	}
+}
+
 func TestReviewFix_ALibraryCallWithNoModelForAStepIsRefused(t *testing.T) {
 	t.Parallel()
 

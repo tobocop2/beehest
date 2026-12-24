@@ -3,6 +3,7 @@ package flow
 import (
 	"bytes"
 	"database/sql"
+	"strings"
 	"testing"
 	"time"
 
@@ -160,6 +161,9 @@ func TestSettleSpend_ARunWithNoReportCountsAtItsCapWhenItWasCutShort(t *testing.
 		"a_timeout_counts_at_the_cap":                       {outcome: agent.OutcomeTimedOut, global: 3, want: atCap, session: session},
 		"a_silent_run_counts_at_the_cap":                    {outcome: agent.OutcomeIdle, global: 3, want: atCap, session: session},
 		"a_cancel_counts_at_the_cap":                        {outcome: agent.OutcomeCancelled, global: 3, want: atCap, session: session},
+		"a_context_cap_counts_at_the_cap":                   {outcome: agent.OutcomeContextCap, global: 3, want: atCap, session: session},
+		"a_context_cap_with_a_report_keeps_the_report":      {outcome: agent.OutcomeContextCap, global: 3, spend: reported, want: reported, session: session},
+		"a_context_cap_with_no_cap_is_unknown":              {outcome: agent.OutcomeContextCap, want: agent.Spend{Unknown: true}, session: session},
 		"a_timeout_with_a_report_keeps_the_report":          {outcome: agent.OutcomeTimedOut, global: 3, spend: reported, want: reported, session: session},
 		"a_timeout_with_no_cap_counts_nothing":              {outcome: agent.OutcomeTimedOut, session: session},
 		"a_cancel_with_no_cap_counts_nothing":               {outcome: agent.OutcomeCancelled, session: session},
@@ -241,6 +245,32 @@ func TestUnknownCost_TheMessageNamesEachCapThatHoldsTheCost(t *testing.T) {
 	require.ErrorContains(t, err, "is $40 and ")
 	require.ErrorContains(t, err, "is $50 and ")
 	require.ErrorContains(t, err, "is $60, but the cost is unknown for the earlier agent step agent:a#1")
+}
+
+func TestUnknownCost_AStopAtTheContextCapNamesTheStepAndTheSettingsAndNoPrice(t *testing.T) {
+	t.Parallel()
+
+	for setting, set := range map[string]func(*Options){
+		"agents.max_run_budget_usd":  func(o *Options) { o.MaxRunBudget = 50 },
+		"agents.max_tree_budget_usd": func(o *Options) { o.MaxTreeBudget = 50 },
+		"agents.max_week_budget_usd": func(o *Options) { o.MaxWeekBudget = 50 },
+	} {
+		t.Run(setting, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newAgentRig(t)
+			set(&rig.h.opts)
+			rig.script(handoffScript{ends: map[string]agent.Outcome{"agent:a": agent.OutcomeContextCap}})
+
+			_, err := rig.runHandoff(t, handoffFlow(strings.Replace(handoffCall("a", ""), "limit = HANDOFF_STEP_LIMIT", "limit = 0", 1)+handoffCall("b", "")))
+
+			require.ErrorContains(t, err, "the cost is unknown for the earlier agent step agent:a#1 of run "+testRun+". That step stopped at its context cap, and the step had no cost cap")
+			require.ErrorContains(t, err, "To go on past this step, set "+setting)
+			require.ErrorContains(t, err, "Also set max_budget_usd in agents() of runners.star or in the agent() call")
+			assert.NotContains(t, err.Error(), "price", "beehest does not price a run that it ended")
+			assert.Equal(t, []string{"agent:a"}, rig.calls())
+		})
+	}
 }
 
 func TestUncounted_AnExecutionInARecordOrInAFailedRunIsNotLost(t *testing.T) {

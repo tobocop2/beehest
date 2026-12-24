@@ -1,0 +1,23 @@
+# A person rewrites the text of the draft on GitHub before the fix ends. The edit of the run is refused, the words of the person stay, and the log says why.
+fixture gh-draft.sh fake/gh
+subst fake/gh
+chmod 755 fake/gh
+
+exec beehest run 7 --workflow flow/workflow.star
+stdout 'item 7 finished'
+
+grep -count=1 '^fix 1 ' calls.log
+cmp pull/body person
+! grep '^pr edit ' gh.log
+grep 'level=WARN msg="the edit of the pull request was refused or failed; the workflow goes on" item=7 step=\S*draft-text-1\S* error=.*the body of pull request 1 is not the text that the call expects' state/flow.log
+
+-- pull/readme --
+The fake gh keeps the pull request here.
+-- person --
+The words of a person.
+-- fix-text --
+It retries once.
+-- verdicts --
+changes
+approve
+approve
