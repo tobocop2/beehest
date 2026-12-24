@@ -14,6 +14,9 @@ import (
 	"github.com/tobocop2/beehest/internal/sandbox"
 )
 
+// rootFolder is the root of the file system, and the text between two names of a path.
+const rootFolder = string(filepath.Separator)
+
 // runtimeFolder is the folder where the services of a host keep their sockets: the user manager and the buses of systemd, and the container engines.
 const runtimeFolder = "/run"
 
@@ -34,7 +37,7 @@ func inPrivate(path string) bool {
 	return slices.ContainsFunc(privateFolders(), func(dir string) bool { return within(path, dir) })
 }
 
-// runtimeReads returns the paths in runtimeFolder that a command needs: the target of the resolver file, and each folder of the search path in env.
+// runtimeReads returns the paths that a command needs and that lead through runtimeFolder: the resolver file, and each folder of the search path in env.
 func (e Enforcer) runtimeReads(env []string) []string {
 	var paths []string
 
@@ -44,38 +47,80 @@ func (e Enforcer) runtimeReads(env []string) []string {
 		}
 	}
 
-	if target, err := filepath.EvalSymlinks(e.resolver); err == nil {
-		paths = append(paths, target)
-	}
+	return slices.DeleteFunc(append(paths, e.resolver), func(path string) bool {
+		links, target := follow(path)
 
-	return slices.DeleteFunc(paths, func(path string) bool { return !within(filepath.Clean(path), runtimeFolder) })
+		return !slices.ContainsFunc(append(slices.Collect(maps.Keys(links)), target), func(step string) bool { return within(step, runtimeFolder) })
+	})
 }
 
-// options returns the options of bubblewrap for a command with the plan and the environment env. A read path that is a link counts with the path that it leads to.
+// options returns the options of bubblewrap for a command with the plan and the environment env. A path that is a link counts with the path that it leads to.
 func (e Enforcer) options(plan sandbox.Plan, env []string) ([]string, error) {
-	plan.Read = withTargets(plan.Read)
+	links := map[string]string{}
+	plan.Read = followAll(plan.Read, links)
 
 	hidden, err := e.hiddenSockets(plan)
 	if err != nil {
 		return nil, err
 	}
 
-	plan.Read = append(plan.Read, e.runtimeReads(env)...)
+	plan.Read = append(plan.Read, followAll(e.runtimeReads(env), links)...)
+	plan.Write = followAll(plan.Write, links)
 
-	return argsFor(plan, hidden), nil
+	return argsFor(plan, links, hidden), nil
 }
 
-// withTargets returns the paths and, after them, the path that each one leads to.
-func withTargets(paths []string) []string {
-	out := slices.Clone(paths)
+// followAll returns the path that each path leads to, and adds the links in the private folders on the way to links. A path with no such link stays in the
+// result too. No result lies behind an added link, because bubblewrap cannot mount there.
+func followAll(paths []string, links map[string]string) []string {
+	var out []string
 
 	for _, path := range paths {
-		if target, err := filepath.EvalSymlinks(path); err == nil && target != path {
-			out = append(out, target)
+		found, target := follow(path)
+		maps.DeleteFunc(found, func(link, _ string) bool { return !inPrivate(link) || slices.Contains(privateFolders(), link) })
+		maps.Copy(links, found)
+
+		if len(found) == 0 {
+			out = append(out, path)
 		}
+
+		out = append(out, target)
 	}
 
 	return out
+}
+
+// follow returns each link on the way to path with the text of the link, and the path at the end. A path that is not absolute or does not exist is its own end.
+func follow(path string) (links map[string]string, target string) {
+	links = map[string]string{}
+
+	if _, err := filepath.EvalSymlinks(path); err != nil || !filepath.IsAbs(path) {
+		return links, filepath.Clean(path)
+	}
+
+	target = rootFolder
+	for names := strings.Split(path, rootFolder); len(names) > 0; {
+		target, names = followName(target, names, links)
+	}
+
+	return links, target
+}
+
+// followName goes from folder to the first of names, and returns the new folder and the names that remain. A link goes into links, and its text becomes the next names.
+func followName(folder string, names []string, links map[string]string) (next string, rest []string) {
+	step := filepath.Join(folder, names[0])
+
+	text, err := os.Readlink(step)
+	if err != nil {
+		return step, names[1:]
+	}
+
+	links[step] = text
+	if filepath.IsAbs(text) {
+		folder = rootFolder
+	}
+
+	return folder, append(strings.Split(text, rootFolder), names[1:]...)
 }
 
 // hiddenSockets returns the real path of each settled socket of the host outside the private folders and the paths of the plan. A socket that beehest cannot

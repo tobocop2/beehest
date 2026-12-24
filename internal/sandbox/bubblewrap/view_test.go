@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/sandbox"
 	"github.com/tobocop2/beehest/internal/sandbox/bubblewrap"
 )
@@ -73,7 +74,7 @@ func shortDir(t *testing.T, parent string) string {
 func hostView(t *testing.T, table, resolver string) (tablePath, resolverPath string) {
 	t.Helper()
 
-	dir := t.TempDir()
+	dir := shortDir(t, varTmp) // a link in /tmp would be made again in the new one
 	tablePath, resolverPath = filepath.Join(dir, "unix"), filepath.Join(dir, "resolv.conf")
 	require.NoError(t, os.WriteFile(tablePath, []byte("Num       RefCount Protocol Flags    Type St Inode Path\n"+table), 0o600))
 	require.NoError(t, os.Symlink(resolver, resolverPath))
@@ -148,7 +149,12 @@ func TestView_ASocketOutsideThePlanIsHiddenAndEveryOtherRowOfTheTableIsLeftAlone
 	link := filepath.Join(dir, "link")
 	require.NoError(t, os.Symlink(dir, link))
 
-	table := socketLine(closed) + socketLine(closed) + socketLine(filepath.Join(link, "a b.sock")) + socketLine(inWork) + socketLine(inRead) +
+	private := ""
+	if runtime.GOOS == "linux" {
+		private = socketLine(settledAt(t, filepath.Join(shortDir(t, runtimeFolder(t)), "s"))) // the new /run holds no socket, so there is nothing to hide
+	}
+
+	table := private + socketLine(closed) + socketLine(closed) + socketLine(filepath.Join(link, "a b.sock")) + socketLine(inWork) + socketLine(inRead) +
 		socketLine(young) + socketLine(file) + socketLine(filepath.Join(dir, "gone")) + socketLine("@"+closed) + socketLine("private/smtp") + "\n"
 	plan := sandbox.Plan{Read: []string{opened}, Write: []string{work}}
 
@@ -170,6 +176,35 @@ func TestView_AReadPathThatIsALinkIntoAPrivateFolderOpensThePathThatItLeadsTo(t 
 	options := optionsOf(t, sandbox.Plan{Read: []string{link}})
 
 	assert.Equal(t, []string{"--ro-bind-try", target, target}, options[len(options)-3:], "/var/run/docker.sock names the socket in /run")
+}
+
+func TestView_TheLinksOnTheWayToAPathAreMadeAgainInTheNewFolderBeforeTheBinds(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS != "linux" {
+		t.Skip("only Linux has the runtime folder")
+	}
+
+	run, disk := shortDir(t, runtimeFolder(t)), shortDir(t, varTmp)
+	require.NoError(t, os.MkdirAll(filepath.Join(run, "real", "in"), 0o700))
+	require.NoError(t, os.Mkdir(filepath.Join(disk, "bin"), 0o700))
+
+	for link, text := range map[string]string{
+		filepath.Join(run, "one"): "./two", filepath.Join(run, "two"): filepath.Join(run, "real"), filepath.Join(run, "shell"): disk, filepath.Join(disk, "way"): filepath.Join(run, "one"),
+	} {
+		require.NoError(t, os.Symlink(text, link))
+	}
+
+	plan := sandbox.Plan{Read: []string{filepath.Join(disk, "way")}, Write: []string{filepath.Join(run, "one", "in")}}
+	env := []string{"PATH=" + filepath.Join(run, "shell", "bin") + ":/usr/bin"}
+
+	assert.Equal(t, append(emptyOptions(),
+		"--symlink", "./two", filepath.Join(run, "one"),
+		"--symlink", disk, filepath.Join(run, "shell"),
+		"--symlink", filepath.Join(run, "real"), filepath.Join(run, "two"),
+		"--ro-bind-try", filepath.Join(run, "real"), filepath.Join(run, "real"),
+		"--bind-try", filepath.Join(run, "real", "in"), filepath.Join(run, "real", "in"),
+	), viewOptions(t, plan, env, "", filepath.Join(run, "one")), "a bind behind a link fails, so each bind names the real path")
 }
 
 func TestView_ASocketTableThatCannotBeReadStopsTheStart(t *testing.T) {
@@ -241,6 +276,42 @@ func TestRun_ACommandReachesNoSocketOfTheHostUnlessThePlanListsIt(t *testing.T) 
 			assert.Contains(t, asks(t, sandbox.Plan{Read: []string{path}}, path), "pong", "the plan lists the socket, so the command reaches it")
 		})
 	}
+}
+
+// TestRun_AProgramAndAFileBehindLinksInTheRuntimeFolderStillWork runs a real program under the real bubblewrap, in the layout of fnm with an npm install: a folder of
+// the PATH leads through a link in /run to the disk, and the program there is a relative link. On Linux it never skips.
+func TestRun_AProgramAndAFileBehindLinksInTheRuntimeFolderStillWork(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS != "linux" {
+		t.Skip("bubblewrap runs on Linux only")
+	}
+
+	run, install, work := shortDir(t, runtimeFolder(t)), shortDir(t, varTmp), shortDir(t, varTmp)
+	require.NoError(t, os.Mkdir(filepath.Join(install, "bin"), 0o700))
+	require.NoError(t, os.Mkdir(filepath.Join(install, "lib"), 0o700))
+	require.NoError(t, os.Mkdir(filepath.Join(run, "real"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(run, "real", "text"), []byte("read through two links"), 0o600))
+	require.NoError(t, exectest.Write(filepath.Join(install, "lib", "cli"), "#!/bin/sh\ncat \"$1\" && echo written > \"$2\"\n"))
+
+	for link, text := range map[string]string{
+		filepath.Join(install, "bin", "claude"): "../lib/cli", filepath.Join(run, "shell"): install,
+		filepath.Join(run, "one"): "two", filepath.Join(run, "two"): "real", filepath.Join(run, "work"): work,
+	} {
+		require.NoError(t, os.Symlink(text, link))
+	}
+
+	bin, out := filepath.Join(run, "shell", "bin"), bytes.Buffer{}
+	plan := sandbox.Plan{Read: []string{filepath.Join(run, "one")}, Write: []string{filepath.Join(run, "work")}}
+
+	code, err := bubblewrap.New("/usr/bin").Run(t.Context(), plan, 0, sandbox.Command{
+		Argv: []string{filepath.Join(bin, "claude"), filepath.Join(run, "one", "text"), filepath.Join(run, "work", "mark")}, Env: []string{"PATH=" + bin + ":/usr/bin:/bin"},
+		Stdout: &out, Stderr: &out,
+	})
+	require.NoError(t, err)
+	assert.Zero(t, code, out.String())
+	assert.Equal(t, "read through two links", out.String())
+	assert.FileExists(t, filepath.Join(work, "mark"), "a write path behind a link stays writable")
 }
 
 // TestRun_TheCommandStillReadsTheResolverFileAndUsesItsOwnSocket runs a real bash and curl under the real bubblewrap. On Linux it never skips.

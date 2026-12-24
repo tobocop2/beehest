@@ -1,6 +1,6 @@
-// Package bubblewrap runs a command under one bubblewrap that closes every write outside the write paths of a plan, and every socket of the host in the file
-// system that the plan does not list. It is the outer layer of a CLI whose own sandbox closes the reads and the network, so it leaves both open, and the table
-// of sandbox_enforcer does not hold it.
+// Package bubblewrap runs a command under one bubblewrap that closes every write outside the write paths of a plan, every socket of the host in /run and /tmp,
+// and each older socket elsewhere that the kernel lists by its real path. The plan can open a socket. It is the outer layer of a CLI whose own sandbox closes the
+// reads and the network, so it leaves both open, and the table of sandbox_enforcer does not hold it.
 package bubblewrap
 
 import (
@@ -53,11 +53,11 @@ func New(path string) Enforcer {
 // Name returns Name.
 func (Enforcer) Name() string { return Name }
 
-// argsFor returns the options of bubblewrap for a plan: the whole root read only, a new /dev and /proc, a new empty /tmp and /run, each read path in these two read
-// only, each write path writable, and the null device over each path of hidden. A path inside another one is bound after it. A read path in a write path gets no
+// argsFor returns the options of bubblewrap for a plan: the whole root read only, a new /dev and /proc, a new /tmp and /run that hold only the links of links, each
+// read path in these two read only, each write path writable, and the null device over each path of hidden. A path inside another one is bound after it. A read path in a write path gets no
 // bind, so it is writable. A path that does not exist is skipped. A plan with CloseNetwork gets a new network space, which holds a loopback device and no address, so the command reaches no listener of the host.
-func argsFor(plan sandbox.Plan, hidden []string) []string {
-	args := newMounts()
+func argsFor(plan sandbox.Plan, links map[string]string, hidden []string) []string {
+	args := newMounts(links)
 	if plan.CloseNetwork {
 		args = append(args, "--unshare-net")
 	}
@@ -79,11 +79,15 @@ func argsFor(plan sandbox.Plan, hidden []string) []string {
 	return args
 }
 
-// newMounts returns the options that every command gets: the root read only, a new /dev and /proc, and each private folder.
-func newMounts() []string {
+// newMounts returns the options that come before each path of the plan: the root read only, a new /dev and /proc, each private folder, and the links in them.
+func newMounts(links map[string]string) []string {
 	args := []string{"--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"}
 	for _, folder := range privateFolders() {
 		args = append(args, "--tmpfs", folder)
+	}
+
+	for _, link := range slices.Sorted(maps.Keys(links)) {
+		args = append(args, "--symlink", links[link], link)
 	}
 
 	return args

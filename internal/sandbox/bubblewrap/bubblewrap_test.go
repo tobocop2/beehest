@@ -25,7 +25,7 @@ const fakeBwrap = `#!/bin/sh
 printf '%s\n' "$@" > "$(dirname "$0")/args"
 while [ $# -gt 0 ]; do
 	case $1 in
-	--ro-bind|--bind-try|--ro-bind-try) shift 3 ;;
+	--ro-bind|--bind-try|--ro-bind-try|--symlink) shift 3 ;;
 	--dev|--proc|--tmpfs) shift 2 ;;
 	--unshare-net) shift ;;
 	*) break ;;
