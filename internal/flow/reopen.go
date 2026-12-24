@@ -451,7 +451,7 @@ func (c *Client) replayClosed(id, queue string) error {
 		next = max(next, step.StepID+1)
 	}
 
-	opts := []dbos.RewindWorkflowOption{dbos.WithRewindStartStep(uint(releaseStart(steps, next))), dbos.WithRewindKeepMessages()}
+	opts := []dbos.RewindWorkflowOption{dbos.WithRewindStartStep(uint(releaseStart(steps, next)))}
 	if queue != "" {
 		opts = append(opts, dbos.WithRewindQueue(queue))
 	}
@@ -533,7 +533,7 @@ func (c *Client) rewind(id string, from int, opts ...dbos.RewindWorkflowOption) 
 	}
 
 	// A rewind keeps the application version of the run. Only the caller that passed the pin check adds the option that restamps the run.
-	_, err = dbos.RewindWorkflow[any](c.flow, id, append(append(queued, dbos.WithRewindStartStep(uint(from)), dbos.WithRewindKeepMessages()), opts...)...)
+	_, err = dbos.RewindWorkflow[any](c.flow, id, append(append(queued, dbos.WithRewindStartStep(uint(from))), opts...)...)
 
 	return err
 }
