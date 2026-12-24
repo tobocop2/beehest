@@ -185,5 +185,9 @@ func TestRunContinues_AStartThatNamesAnEndedPassOfAnotherBuildGivesItsEnd(t *tes
 	_, err := client.JoinRun(t.Context(), testRound, testProject, file, RunContinues(w.pass), modeOff())
 
 	require.Len(t, rowsOf(t, w.client, testRound), attempts, "no attempt starts")
+	require.Error(t, err)
+	require.NotErrorIs(t, err, errStranded, "an ended pass is no open pass to refuse")
+	require.NotContains(t, err.Error(), "round restart", "an ended pass needs no restart")
 	require.ErrorContains(t, err, w.pass, "the start gives the end of the pass it names")
+	require.ErrorContains(t, err, "cancel", "the end of the pass is its cancellation")
 }
