@@ -232,12 +232,11 @@ func TestWait_ADeadlineEndsAQuorumThatNobodyReached(t *testing.T) {
 	require.Error(t, receive(t, ended))
 
 	past := base64.StdEncoding.EncodeToString([]byte(strconv.FormatInt(time.Now().Add(-time.Second).UnixMilli(), 10)))
-	// The deadline of the wait and the end of the receive that DBOS recorded for the second voice are both moved.
-	moved, err := sqlOf(t, h).ExecContext(t.Context(), "UPDATE operation_outputs SET output = ? WHERE workflow_uuid = ? AND function_name IN (?, 'DBOS.sleep')", past, testRun, deadlineStep)
+	moved, err := sqlOf(t, h).ExecContext(t.Context(), "UPDATE operation_outputs SET output = ? WHERE workflow_uuid = ? AND function_name = ?", past, testRun, deadlineStep)
 	require.NoError(t, err)
 	rows, err := moved.RowsAffected()
 	require.NoError(t, err)
-	require.GreaterOrEqual(t, rows, int64(2), "the wait recorded its deadline and the end of its receive")
+	require.Equal(t, int64(1), rows, "the wait recorded its deadline once, and each take reads it")
 
 	require.NoError(t, receive(t, runInBackground(h.engine(t), testItem)).err)
 }
@@ -390,8 +389,8 @@ func TestWait_ALateVoiceOfAnEarlierWaitIsNotCounted(t *testing.T) {
 	}})
 	require.NotEqual(t, first, askedOf(t, client).Wait, "each wait has its own id")
 
-	require.NoError(t, sendAnswerEnvelope(client.flow, testRun, voice{Wait: first, From: "ana", Text: "stale"}))
-	// The run drops the stale voice: no message of the run waits unconsumed.
+	require.NoError(t, sendAnswerEnvelope(t.Context(), client.inbox, testRun, voice{Wait: first, From: "ana", Text: "stale"}))
+	// The run drops the stale voice: a recorded take holds it.
 	waitOn(t, waiting[struct{}]{what: "the run to consume the stale voice", run: runOfEngine(t, engine), read: func() (struct{}, bool, error) {
 		pending, err := runOfEngine(t, engine).messagePending()
 

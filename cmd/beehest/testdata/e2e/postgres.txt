@@ -66,6 +66,7 @@ dbquery true 'SELECT count(*) > 0 FROM dbos.workflow_status'
 exists state
 ! exists state/dbos.db
 ! exists state/ledger.db
+! exists state/inbox.db
 ! exists state/local.db
 
 # No step got the address: the fake claude logs a call that finds the variable in its environment.

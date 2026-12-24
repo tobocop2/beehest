@@ -10,8 +10,8 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 )
 
-// The builtins of this package belong to eight modules that move out of it one by one. Each module has a version of its recorded steps.
-// The application version holds all eight, so a change to the steps of one module strands only the runs that recorded a step of that module.
+// The builtins of this package belong to nine modules that move out of it one by one. Each module has a version of its recorded steps.
+// The application version holds all nine, so a change to the steps of one module strands only the runs that recorded a step of that module.
 // A change to a builtin that changes its recorded steps bumps the version of its module in moduleTable, and no other.
 const (
 	moduleCore    = "core"
@@ -22,6 +22,7 @@ const (
 	moduleGate    = "gate"
 	moduleHost    = "host"
 	moduleRound   = "round"
+	moduleInbox   = "inbox"
 )
 
 // Step kinds that no other file names as a constant.
@@ -164,10 +165,14 @@ const gateVersion = 10
 // Version 10 adds the field stop_code to each run of run_read: the exit code of the stop of a stopped run, and 0 for any other.
 const roundVersion = 10
 
+// inboxVersion is the version of the inbox module: the waits, the sends and the step inbox:take, which records one take of a message from the inbox of the run.
+// The messages of a run stay in the store of the build that started it, so a move to a build with another version of the module is refused for every run (requireSameInbox).
+const inboxVersion = 1
+
 // stepModule is one module of the table: its version, the step kinds that it records, and the whole step names that it records with no kind in front.
 // The kinds are the kinds of its builtins. The engine kinds are kinds that the engine records for a builtin of the module, under a name that no builtin has.
 // The retired kinds are kinds that an older build recorded for the module and this build does not record. They keep their module, so a refusal can name it.
-// The steps are the steps of its waits that no kind names: the receive of an answer.
+// The steps are the steps that no kind names: the take of a message, and the receive that an older build recorded in its place.
 type stepModule struct {
 	name    string
 	version int
@@ -186,7 +191,7 @@ func kindParks(kind string) bool {
 
 // moduleTable assigns each recorded step kind to its module, and the kinds that park to their module. The order is the order of the application version.
 func moduleTable() []stepModule {
-	return []stepModule{coreModule(), agentModule(), trackerModule(), forgeModule(), landModule(), gateModule(), hostModule(), roundModule()}
+	return []stepModule{coreModule(), agentModule(), trackerModule(), forgeModule(), landModule(), gateModule(), hostModule(), roundModule(), inboxModule()}
 }
 
 // coreModule is the core row of moduleTable.
@@ -194,10 +199,9 @@ func coreModule() stepModule {
 	return stepModule{
 		name:    moduleCore,
 		version: coreVersion,
-		kinds:   []string{cancelKind, kindCommand, kindEarlierCalls, earlierReadsKind, envKeyword, kindFacts, firstOfKind, gatherKind, leaseReleaseKind, leaseTakeKind, kindNow, progressKind, publishKind, recvKind, sendKind, sleepKind, kindSpawn, streamKind, waitStepKind, builtinWrite},
+		kinds:   []string{cancelKind, kindCommand, kindEarlierCalls, earlierReadsKind, envKeyword, kindFacts, gatherKind, leaseReleaseKind, leaseTakeKind, kindNow, progressKind, publishKind, sleepKind, kindSpawn, streamKind, builtinWrite},
 		engine:  []string{kindUndo},
 		retired: []string{retiredWatchKind},
-		steps:   []string{receiveStepName},
 		parks:   []string{builtinWrite},
 	}
 }
@@ -251,6 +255,13 @@ func roundModule() stepModule {
 	}
 }
 
+// inboxModule is the inbox row of moduleTable.
+func inboxModule() stepModule {
+	return stepModule{
+		name: moduleInbox, version: inboxVersion, kinds: []string{firstOfKind, recvKind, sendKind, waitStepKind}, steps: []string{takeStep, receiveStepName},
+	}
+}
+
 // moduleOfKind returns the module that records a step kind, and false for a kind that no module records.
 func moduleOfKind(kind string) (string, bool) {
 	for _, module := range moduleTable() {
@@ -278,7 +289,7 @@ func moduleVersions() string {
 var moduleVersionPart = regexp.MustCompile(`^([a-z]+)([0-9]+)$`)
 
 // parseVersions reads the steps part of a stored application version as one version for each module.
-// The single version of the builtin steps that came before the modules (stepsVersion) stands for every module at version 1.
+// The single version of the builtin steps that came before the modules (stepsVersion) stands for every module of that time at version 1.
 // Any other single version (such as star13), a part that is not the version of a module of the table, and an empty text are not readable.
 // A build tag such as rc1 has the shape of a module version, so only the names of the table decide.
 func parseVersions(steps string) (map[string]int, bool) {
@@ -311,13 +322,15 @@ func readVersions(steps string) (map[string]int, error) {
 	return versions, nil
 }
 
-// allModulesAtOne is the list that the single version of the steps stands for.
+// allModulesAtOne is the list that the single version of the steps stands for. The inbox module came later, so the list does not hold it.
 func allModulesAtOne() map[string]int {
 	versions := map[string]int{}
 
 	for _, module := range moduleTable() {
 		versions[module.name] = 1
 	}
+
+	delete(versions, moduleInbox)
 
 	return versions
 }
@@ -362,7 +375,7 @@ func kindOfStep(name string) (string, bool) {
 	return kind, known
 }
 
-// receiveStepName is the name that DBOS gives to the recorded receive of an answer of the owner. Every wait for an answer records it.
+// receiveStepName is the name that DBOS gave to the recorded receive of a message. Only a build with no inbox module records it.
 const receiveStepName = "DBOS.recv"
 
 // moduleOfStep returns the module that recorded a step: the module that names the whole step, else the module of the kind that the name starts with.
@@ -419,7 +432,7 @@ func unreplayableStep(names []string) (step, module string, found bool) {
 	return "", "", false
 }
 
-// modulesUsed returns the modules that recorded one of the steps, in the order of the table. The waits of the owner count as steps of the core module.
+// modulesUsed returns the modules that recorded one of the steps, in the order of the table. The waits of the owner count as steps of the inbox module.
 func modulesUsed(names []string) []string {
 	used := map[string]bool{}
 

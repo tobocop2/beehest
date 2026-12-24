@@ -7,19 +7,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
-	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"go.starlark.net/starlark"
 
 	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 const (
-	// inboxTopic is the one DBOS topic that every message to a run arrives on. The topic of the workflow is a field of the envelope.
-	inboxTopic = "beehest.inbox"
 	// answerTopic is the reserved topic of an answer to a wait. beehest answer sends it, and wait receives it, so no workflow file sends or receives it.
 	answerTopic = "beehest.answer"
 	// answerSender is the sender of an answer that names no person.
@@ -35,7 +31,7 @@ const (
 	targetSuffix = ".to"
 	// deadlineSuffix ends the name of the step that records the deadline of one recv call or one gather call, after the name of its step.
 	deadlineSuffix = ".deadline"
-	// shortestReceive is the least time that one receive of a recv waits, so a recv whose deadline passed still takes a message that is there.
+	// shortestReceive is the least time between two looks at the inbox.
 	shortestReceive = time.Millisecond
 )
 
@@ -108,14 +104,9 @@ func recvOutputs(got envelope, timedOut bool) map[string]any {
 	return map[string]any{valueField: value, "sender": got.Sender, "id": got.ID, "timed_out": timedOut}
 }
 
-// receive returns the oldest message of the topic: from the messages that the run received for other topics, else from the inbox.
-// A message of another topic waits in the buffer of the run for a later recv. The deadline is a recorded step, so a resumed run waits only the time left.
-// Every turn calls Recv, even when the deadline has passed, so a replay makes the same calls whatever the clock reads.
+// receive returns the oldest message of the topic that the run did not take. A message of another topic stays on the inbox for a later recv.
+// The deadline is a recorded step, so a resumed run waits only the time left.
 func (s *script) receive(topic, label string, wait time.Duration) (envelope, bool, error) {
-	if got, found := s.held(topic); found {
-		return got, false, nil
-	}
-
 	window, err := runStep(s.e, s.ctx, s.nextName(recvKind, label)+deadlineSuffix, func(context.Context) (recvWindow, error) {
 		return recvWindow{Until: s.e.deps.Clock.reading().Add(wait), Topic: topic}, nil
 	})
@@ -134,49 +125,11 @@ func (s *script) arrive(topic, label string, deadline time.Time) (envelope, bool
 		return s.e.deps.Waits.Recv(label)
 	}
 
-	return s.await(topic, deadline)
-}
-
-// held takes the oldest message of the topic from the buffer of the run, and reports whether there was one.
-func (s *script) held(topic string) (envelope, bool) {
-	at := slices.IndexFunc(s.inbox, func(one envelope) bool { return one.Topic == topic })
-	if at < 0 {
-		return envelope{}, false
-	}
-
-	got := s.inbox[at]
-	s.inbox = slices.Delete(s.inbox, at, at+1)
-
-	return got, true
-}
-
-// await receives from the inbox until a message of the topic arrives or the deadline passes. A message of another topic goes to the buffer.
-func (s *script) await(topic string, deadline time.Time) (envelope, bool, error) {
-	for {
-		got, err := dbos.Recv[envelope](s.ctx, inboxTopic, max(deadline.Sub(s.e.deps.Clock.reading()), shortestReceive))
-
-		switch {
-		case errors.Is(err, context.DeadlineExceeded):
-			return envelope{}, true, nil
-		case err != nil:
-			return envelope{}, false, fmt.Errorf("item %s receives on topic %s: %w", s.in.Item, topic, err)
-		case got.Topic == topic:
-			return got, false, nil
-		}
-
-		s.stash(got)
-	}
-}
-
-// stash keeps a message of another topic in the buffer for a later receive. An end notice only wakes a first_of, so no later receive wants it and it is dropped.
-func (s *script) stash(got envelope) {
-	if got.Topic != childTopic {
-		s.inbox = append(s.inbox, got)
-	}
+	return s.take([]string{topic}, deadline)
 }
 
 // send puts a message on the inbox of the parent run, of a run that this run spawned, or of the open run of an item of the project, and returns its id.
-// The id is the run and the step name. The send is a recorded step of DBOS, so a resumed run inserts the message once.
+// The id is the run and the step name. The send is one recorded step, and a repeat of it stores nothing, so a resumed run sends the message once.
 func (s *script) send(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
 	var to, value starlark.Value
 
@@ -190,21 +143,31 @@ func (s *script) send(b *starlark.Builtin, args starlark.Tuple, kwargs []starlar
 		return nil, fmt.Errorf("send: %w", err)
 	}
 
-	sent, err := s.durable(sendKind, label, func(context.Context, string) (stepResult, error) { return s.e.sendStep(env, dest) })
-	if err == nil {
-		err = s.deliver(dest.Run, env)
-	}
-
-	return sent, err
+	return s.durable(sendKind, label, func(ctx context.Context, _ string) (stepResult, error) { return s.e.sendStep(ctx, env, dest) })
 }
 
-// sendStep is the recorded step of a send: it refuses a child with no open attempt, and records the id of the message.
-func (e *Engine) sendStep(env envelope, dest spawnedRun) (stepResult, error) {
-	if err := e.checkOpen(dest); err != nil {
+// sendStep is the recorded step of a send: it refuses a child with no open attempt, stores the message on the inbox of the run, and records the id of the message.
+// A crash after the store took the message runs the step again, and the key of the message makes the second one store nothing.
+func (e *Engine) sendStep(ctx context.Context, env envelope, dest spawnedRun) (stepResult, error) {
+	if err := e.putSent(ctx, env, dest); err != nil {
 		return stepResult{}, fmt.Errorf("send: %w", err)
 	}
 
 	return stepResult{Outputs: sendOutputs(env.ID)}, nil
+}
+
+// putSent stores the message of a send on the inbox of a run that is open.
+func (e *Engine) putSent(ctx context.Context, env envelope, dest spawnedRun) error {
+	if err := e.checkOpen(dest); err != nil {
+		return err
+	}
+
+	key, err := e.sendKey(env)
+	if err != nil {
+		return err
+	}
+
+	return putMessage(ctx, e.inbox, dest.Run, key, env)
 }
 
 // checkOpen refuses a send to a child whose latest attempt ended, since no attempt reads the message. The parent is not checked: it waits for this run.
@@ -229,15 +192,6 @@ func (e *Engine) checkOpen(dest spawnedRun) error {
 // sendOutputs are the fields of the result of send.
 func sendOutputs(id string) map[string]any {
 	return map[string]any{"id": id}
-}
-
-// deliver sends the envelope to the inbox of the run dest. The send of DBOS inside a workflow is one step: the insert and the step record commit together, so a resumed run replays the record and inserts the message once.
-func (s *script) deliver(dest string, env envelope) error {
-	if err := dbos.Send(s.ctx, dest, env, inboxTopic); err != nil {
-		return fmt.Errorf("item %s cannot send on topic %s to run %s: %w", s.in.Item, env.Topic, dest, err)
-	}
-
-	return nil
 }
 
 // outgoing checks the arguments of a send call and returns the envelope and the run it goes to. The value passes the redactor.
@@ -375,7 +329,7 @@ type Outgoing struct {
 	Value  json.RawMessage
 }
 
-// Send puts a message on the inbox of the open run of an item and returns its id. The id is the idempotency key, so a second send with the same key inserts nothing.
+// Send puts a message on the inbox of the open run of an item and returns its id. The id is the key of the message, so a second send with the same key stores nothing.
 func (c *Client) Send(item string, msg Outgoing) (string, error) {
 	if err := checkOutgoing(msg); err != nil {
 		return "", err
@@ -389,7 +343,7 @@ func (c *Client) Send(item string, msg Outgoing) (string, error) {
 	id := cmp.Or(msg.Key, strings.ToLower(rand.Text()))
 	env := envelope{Topic: msg.Topic, Sender: msg.Sender, ID: id, Value: json.RawMessage(c.redact(string(msg.Value)))}
 
-	return id, dbos.Send(c.flow, last.Status.ID, env, inboxTopic, dbos.WithIdempotencyKey(id))
+	return id, putMessage(context.Background(), c.inbox, last.Status.ID, id, env)
 }
 
 // openRunOf returns the open run of an item that a build of this version can finish. beehest send and the to keyword of send share it.

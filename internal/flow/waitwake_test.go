@@ -214,7 +214,7 @@ func (c *shownQuestion) Reply(_ string, reply Reply) error {
 }
 
 func (c *shownQuestion) records(string) ([]dbos.StepInfo, error) {
-	return []dbos.StepInfo{{StepName: sleepStep, StepID: c.receive}}, nil
+	return []dbos.StepInfo{{StepName: deadlineStep, StepID: c.receive}}, nil
 }
 
 func TestAnswerOnce_ARecordOfALaterReceiveMakesTheQuestionThatStillShowsANewOne(t *testing.T) {
@@ -280,7 +280,7 @@ func (c *lateQuestion) Reply(string, Reply) error {
 }
 
 func (c *lateQuestion) records(string) ([]dbos.StepInfo, error) {
-	return []dbos.StepInfo{{StepName: sleepStep}}, nil
+	return []dbos.StepInfo{{StepName: deadlineStep}}, nil
 }
 
 func TestWaitOn_TheOwnerAnswersAQuestionThatShowsAfterTheAnnounceThatFoundNone(t *testing.T) {

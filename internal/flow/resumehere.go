@@ -83,7 +83,7 @@ func (c *Client) moveOrResume(item string, last run, same, file bool) (string, e
 // checkMove runs the refusals of a move and returns the pin to write.
 func (c *Client) checkMove(item string, last run, file bool) ([]workflow.PinnedFile, error) {
 	if err := c.requireMovableRun(context.Background(), item, last); err != nil {
-		return nil, err
+		return nil, namedVersions(err, last, c.version)
 	}
 
 	return c.pinToMove(item, last, file)
@@ -304,8 +304,31 @@ func (c *Client) requireSameSteps(item string, last run) error {
 	}
 
 	current, _ := parseVersions(now)
+	if err := requireSameInbox(item, last, was, current); err != nil {
+		return err
+	}
 
 	return c.requireUsedModulesSame(item, last, was, current)
+}
+
+// requireSameInbox refuses a run when the inbox module changed, whatever the run recorded: the messages of the run are where the build that started it keeps them, and this build does not read them there.
+func requireSameInbox(item string, last run, was, current map[string]int) error {
+	if _, changed := changedModule([]string{moduleInbox}, was, current); !changed {
+		return nil
+	}
+
+	return fmt.Errorf("%w: %s was recorded with the inbox module at %s, and this build has %s. The build that started the run holds its messages, so the run cannot move here. "+
+		"Nothing changed. Finish the run on the build that started it, or %sstart the item again on this one: beehest run %s",
+		errStranded, last.Status.ID, describeModule(moduleInbox, was), describeModule(moduleInbox, current), endThere(last, item), item)
+}
+
+// endThere says how to end a run that this build cannot cancel, and is empty for a run that has nothing left to end.
+func endThere(last run, item string) string {
+	if last.terminal() && !last.failed() {
+		return ""
+	}
+
+	return fmt.Sprintf("end it there with beehest cancel %s and ", item)
 }
 
 // requireUsedModulesSame refuses a run that recorded a step of a module whose version differs between the stored list and this build.

@@ -2,6 +2,7 @@ package flow
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -265,31 +266,44 @@ func (p *RunProgress) takeHolds(line StepLine) {
 	}
 }
 
-// sleepStep is the name of the step in which the workflow library records the deadline of a receive or of a sleep, as epoch milliseconds, before the call waits.
-// A wait with no timeout receives again in windows of receiveWindow, so a window of that length is no deadline.
+// sleepStep is the name of the step in which the workflow library records the end of a sleep, as epoch milliseconds, before the call waits.
 const sleepStep = "DBOS.sleep"
 
-// waitDeadline reads the time that the wait of an open run ends from the record of its receive. The wait has set a question, and the receive is the last
-// record: a receive that has an answer records its result after the deadline, and a message that was there before the wait leaves no deadline record.
+// waitDeadline reads the time that the wait of an open run ends from its deadline step. The wait has set a question. Every wait records its notify step first,
+// and a wait with a timeout records its deadline step after it, so the later of the two tells whether the open wait has a deadline.
 // It is the zero time for a run that does not wait, waits with no timeout, or whose record is not a time.
 func waitDeadline(records []dbos.StepInfo, question string) time.Time {
-	if question == "" || len(records) == 0 || records[len(records)-1].StepName != sleepStep {
+	if question == "" {
 		return time.Time{}
 	}
 
-	last := records[len(records)-1]
+	for _, record := range slices.Backward(records) {
+		switch {
+		case record.StepName == deadlineStep:
+			return recordedTime(record.Output)
+		case record.StepName == notifyStep || endedWait(record.StepName):
+			return time.Time{}
+		}
+	}
 
-	millis, err := strconv.ParseInt(strings.Trim(fmt.Sprint(last.Output), `"`), 10, 64)
+	return time.Time{}
+}
+
+// endedWait reports whether a step is the record of a wait call that ended: wait#<n> or wait:<name>#<n>.
+func endedWait(name string) bool {
+	kind, _ := kindOfStep(name)
+
+	return kind == waitStepKind && strings.Contains(name, "#")
+}
+
+// recordedTime reads a time that a step recorded as epoch milliseconds. It is the zero time for an output that is not a number.
+func recordedTime(output any) time.Time {
+	millis, err := strconv.ParseInt(strings.Trim(fmt.Sprint(output), `"`), 10, 64)
 	if err != nil {
 		return time.Time{}
 	}
 
-	at := time.UnixMilli(millis)
-	if at.Sub(last.StartedAt) >= receiveWindow-time.Minute {
-		return time.Time{}
-	}
-
-	return at
+	return time.UnixMilli(millis)
 }
 
 // deadlineFor returns the deadline of the wait of an open run, given the question that the wait shows (see waitOf). A finished run has none.

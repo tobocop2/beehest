@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -30,19 +29,12 @@ func TestWaitOn_AMessageOnATopicTheRunNeverReceivesIsNotAPendingMessage(t *testi
 	require.NoError(t, err)
 	assert.False(t, pending, "no message was sent")
 
-	require.NoError(t, dbos.Send(client.flow, testRun, "x", "a topic that no receive of the run reads"))
+	require.NoError(t, sendEnvelope(t.Context(), client.inbox, testRun, envelope{Topic: "other", ID: "x"}))
 
 	pending, err = run.messagePending()
 	require.NoError(t, err)
-	assert.False(t, pending, "a message on a topic the run never receives does not wake its receive")
+	assert.False(t, pending, "the wait does not take a message on another topic")
 	assert.Contains(t, run.parked(time.Now()), "waits in step", "so the run is parked")
-
-	// The product receives on the inbox topic: the message is pending until the receive of the run reads it, and the run keeps waiting.
-	require.NoError(t, dbos.Send(client.flow, testRun, envelope{Topic: "other", ID: "x"}, inboxTopic))
-
-	pending, err = run.messagePending()
-	require.NoError(t, err)
-	assert.True(t, pending, "a message on a topic that the product receives on is pending")
 
 	require.NoError(t, client.Reply(testItem, Reply{Text: "go on"}))
 	release()

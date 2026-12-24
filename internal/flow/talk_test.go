@@ -2,7 +2,6 @@ package flow
 
 import (
 	"context"
-	"database/sql"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/inbox"
 	"github.com/tobocop2/beehest/internal/workflow"
 )
 
@@ -94,7 +94,7 @@ func TestSay_AMessageReachesTheRunningAgentOnceAndTheFollowShowsThatItGotIt(t *t
 	assert.True(t, entries[0].Message.Sent.After(before), "the entry holds the time of the message")
 	assert.Equal(t, second, entries[1].Message.ID)
 
-	stored, err := client.places.talk(t.Context(), runID(testItem, 1))
+	stored, err := talkToRun(t.Context(), client.inbox, runID(testItem, 1))
 	require.NoError(t, err)
 	assert.Len(t, stored, 2, "a second message with the same key stores nothing")
 }
@@ -342,7 +342,7 @@ func TestListen_AStoreThatCannotBeReadIsLoggedAndGivesNoMessage(t *testing.T) {
 	t.Parallel()
 
 	engine := newHarness(t).engine(t)
-	engine.places = brokenPlaces(t)
+	engine.inbox = brokenInbox(t)
 
 	s, _, _ := recordedStreamer(0)
 
@@ -359,48 +359,29 @@ func TestTalkEntries_AClosedStoreIsAnError(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestTalk_AStoreWithNoMessageTableNamesTheRead(t *testing.T) {
-	t.Parallel()
+// brokenInbox is the inbox of a state folder that does not exist, so each read and each write fails.
+func brokenInbox(t *testing.T) *inbox.Store {
+	t.Helper()
 
-	places := newPlaceStore(config.Database{}, t.TempDir())
-	t.Cleanup(func() { require.NoError(t, places.Close()) })
-
-	_, err := places.talk(t.Context(), "item-1-r1")
-	require.ErrorContains(t, err, "read the messages")
-
-	_, err = brokenPlaces(t).talk(t.Context(), "item-1-r1")
-	require.ErrorContains(t, err, "open the store to read the messages")
+	return inbox.At(config.Database{}, filepath.Join(t.TempDir(), "gone"))
 }
 
-func TestInboxTable_IsInTheSchemaOfTheLibraryOnPostgres(t *testing.T) {
+func TestTalkToRun_AnInboxThatCannotBeReadNamesTheRead(t *testing.T) {
 	t.Parallel()
 
-	database, err := config.ParseDatabase("postgres://beehest@127.0.0.1:1/beehest")
-	require.NoError(t, err)
-	t.Cleanup(database.Close)
-
-	assert.Equal(t, "dbos.notifications", inboxTable(database))
-	assert.Equal(t, "notifications", inboxTable(config.Database{}))
+	_, err := talkToRun(t.Context(), brokenInbox(t), "item-1-r1")
+	require.ErrorContains(t, err, "read the messages to run item-1-r1")
 }
 
-func TestScanTalk_ARowThatIsNoMessageFailsTheRead(t *testing.T) {
+func TestTalkToRun_AMessageThatIsNoTalkFailsTheRead(t *testing.T) {
 	t.Parallel()
 
-	db, err := sql.Open("sqlite", ":memory:")
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	box := inbox.At(config.Database{}, t.TempDir())
+	t.Cleanup(func() { require.NoError(t, box.Close()) })
+	require.NoError(t, box.Put(t.Context(), inbox.Message{Run: "item-1-r1", Key: "k", Topic: talkTopic, Envelope: []byte("x")}))
 
-	for name, query := range map[string]string{
-		"not_json": "SELECT 'x', 1",
-		"no_time":  "SELECT '{}', NULL",
-	} {
-		rows, err := db.QueryContext(t.Context(), query)
-		require.NoError(t, err)
-
-		_, err = scanTalk(rows)
-		require.ErrorContains(t, err, "read a message", name)
-		require.NoError(t, rows.Close())
-	}
+	_, err := talkToRun(t.Context(), box, "item-1-r1")
+	require.ErrorContains(t, err, "read a message")
 }
 
 func TestFollow_MessagesThatCannotBeReadAtTheEndAreAnError(t *testing.T) {
@@ -411,7 +392,7 @@ func TestFollow_MessagesThatCannotBeReadAtTheEndAreAnError(t *testing.T) {
 	require.NoError(t, err)
 
 	client := harness.client(t, testVersion)
-	require.ErrorContains(t, (&Client{places: brokenPlaces(t)}).unread(t.Context(), "r", nil, func(FollowedEntry) {}), "open the store to read the messages")
+	require.ErrorContains(t, (&Client{inbox: brokenInbox(t)}).unread(t.Context(), "r", nil, func(FollowedEntry) {}), "read the messages to run r")
 	assert.Empty(t, followedAll(t, client))
 }
 
@@ -496,9 +477,11 @@ func TestSay_TheMessagesOfOneMillisecondKeepTheirOrderWhateverTheirKeys(t *testi
 	}
 
 	require.NoError(t, receive(t, done).err)
-	storeExec(t, harness, "UPDATE notifications SET created_at_epoch_ms = 1")
 
-	stored, err := client.places.talk(t.Context(), runID(testItem, 1))
+	_, err := inboxSQL(t, harness).ExecContext(t.Context(), "UPDATE messages SET sent = 1")
+	require.NoError(t, err)
+
+	stored, err := talkToRun(t.Context(), client.inbox, runID(testItem, 1))
 	require.NoError(t, err)
 
 	var texts []string
@@ -546,7 +529,7 @@ func TestSay_ARunWithNoAgentOfItsOwnNamesItsOpenChildrenAndStoresNothing(t *test
 				require.NoError(t, err)
 			}
 
-			stored, err := client.places.talk(t.Context(), runID(testItem, 1))
+			stored, err := talkToRun(t.Context(), client.inbox, runID(testItem, 1))
 			require.NoError(t, err)
 			assert.Len(t, stored, test.stored)
 		})

@@ -398,39 +398,39 @@ def main(item):
 	assert.Equal(t, []string{"got 2 1"}, h.commands.ranBy(testItem), "the three end notices did not end the wait of a, and the message of b stayed for the second recv")
 }
 
-func TestRecv_AnEndNoticeThatArrivesDuringARecvIsNotKeptForALaterReceive(t *testing.T) {
+func TestTake_AnEndNoticeAndAMessageOfAnotherTopicStayOnTheInbox(t *testing.T) {
 	t.Parallel()
 
 	engine := newHarness(t).opened(t)
-	kept := make(chan []envelope, 1)
 
-	// The workflow waits on topic a the way recv does, and hands the buffer to the test after the wait.
+	// The workflow takes from topic a the way recv does, and then from topic b with no time left.
 	hold := func(ctx dbos.Context, in ItemInput) (string, error) {
 		s := &script{e: engine, ctx: ctx, in: in}
 
-		got, timedOut, err := s.await("a", engine.deps.Clock.reading().Add(time.Minute))
-		if err != nil || timedOut {
-			return "", errors.Join(err, errors.New("the wait for a ended without a message"))
+		first, late, err := s.take([]string{"a"}, engine.deps.Clock.reading().Add(time.Minute))
+		if err != nil || late {
+			return "", errors.Join(err, errors.New("the take of a ended without a message"))
 		}
 
-		kept <- s.inbox
+		second, late, err := s.take([]string{"b"}, engine.deps.Clock.reading())
+		if err != nil || late {
+			return "", errors.Join(err, errors.New("the take of b ended without a message"))
+		}
 
-		return string(got.Value), nil
+		return string(first.Value) + string(second.Value), nil
 	}
 
 	dbos.RegisterWorkflow(engine.ctx, hold, dbos.WithWorkflowName(itemName))
 	require.NoError(t, dbos.Launch(engine.ctx))
 
+	require.NoError(t, endNotice(t.Context(), engine.inbox, testRun, "item-21-r1"))
+	require.NoError(t, sendEnvelope(t.Context(), engine.inbox, testRun, envelope{Topic: "b", Sender: "person", ID: "b-1", Value: json.RawMessage(`1`)}))
+	require.NoError(t, sendEnvelope(t.Context(), engine.inbox, testRun, envelope{Topic: "a", Sender: "person", ID: "a-1", Value: json.RawMessage(`2`)}))
+
 	handle, err := dbos.RunWorkflow(engine.ctx, hold, ItemInput{Item: testItem, Project: testProject}, dbos.WithWorkflowID(testRun))
 	require.NoError(t, err)
 
-	other := envelope{Topic: "b", Sender: "person", ID: "b-1", Value: json.RawMessage(`1`)}
-	require.NoError(t, endNotice(engine.ctx, testRun, "item-21-r1"))
-	require.NoError(t, dbos.Send(engine.ctx, testRun, other, inboxTopic))
-	require.NoError(t, dbos.Send(engine.ctx, testRun, envelope{Topic: "a", Sender: "person", ID: "a-1", Value: json.RawMessage(`2`)}, inboxTopic))
-
 	got, err := handle.GetResult()
 	require.NoError(t, err)
-	assert.Equal(t, "2", got)
-	assert.Equal(t, []envelope{other}, receive(t, kept), "the buffer keeps the message of b for a later recv and drops the end notice")
+	assert.Equal(t, "21", got, "the take of a passes over the older messages, and the take of b still finds its message")
 }

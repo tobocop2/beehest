@@ -3,7 +3,6 @@ package flow
 import (
 	"cmp"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,7 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/tobocop2/beehest/internal/agent"
-	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/inbox"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/workflow"
 )
@@ -25,9 +24,6 @@ import (
 const (
 	// talkTopic is the reserved topic of the messages from the people who follow a run. No recv or wait reads it and no workflow file can send on it.
 	talkTopic = "beehest.talk"
-	// talkQuery lists the messages of one run on one topic. The workflow library has no call that reads a message and leaves it there, so this read is raw.
-	// The table is named by the caller, because on Postgres it is in the schema of the workflow library.
-	talkQuery = `SELECT message, created_at_epoch_ms FROM %s WHERE destination_uuid = $1 AND topic = $2`
 	// talkText is what the agent reads: who speaks, then the words. The words never start the text, so a word such as /clear is no command of the CLI.
 	talkText = "A person who follows this run (%s) says:\n\n%s"
 )
@@ -63,10 +59,8 @@ type TalkNote struct {
 }
 
 // storedTalk is one message as the store holds it. Sent is the time that the store took it, in milliseconds.
-// Order is an id that rises with the time of the send, so it orders the messages of one millisecond, whatever their keys are.
 type storedTalk struct {
 	ID     string    `json:"id"`
-	Order  string    `json:"order"`
 	Sender string    `json:"sender"`
 	Text   string    `json:"text"`
 	Sent   time.Time `json:"-"`
@@ -111,11 +105,14 @@ func (c *Client) Say(target string, msg TalkMessage) (string, error) {
 		return "", err
 	}
 
-	order := uuid.Must(uuid.NewV7()).String()
-	id := cmp.Or(msg.Key, order)
-	stored := storedTalk{ID: id, Order: order, Sender: msg.Sender, Text: c.redact(msg.Text)}
+	id := cmp.Or(msg.Key, uuid.Must(uuid.NewV7()).String())
 
-	return id, failed("store the message", dbos.Send(c.flow, open.ID, stored, talkTopic, dbos.WithIdempotencyKey(talkTopic+"."+id), dbos.WithPortableSend()))
+	raw, err := json.Marshal(storedTalk{ID: id, Sender: msg.Sender, Text: c.redact(msg.Text)})
+	if err == nil {
+		err = c.inbox.Put(context.Background(), inbox.Message{Run: open.ID, Key: talkTopic + "." + id, Topic: talkTopic, Envelope: raw})
+	}
+
+	return id, err
 }
 
 // checkOwnAgent refuses a run whose agents all work in the runs that it started, such as a round, and names the open ones: no agent of the run itself would read the message.
@@ -186,66 +183,24 @@ func checkTalk(msg TalkMessage) error {
 	return workflow.MessageName("key", msg.Key)
 }
 
-// inboxTable is the table of the messages to the runs. On Postgres it is in the schema of the workflow library.
-func inboxTable(database config.Database) string {
-	if database.Postgres() {
-		return dbosSchema + ".notifications"
-	}
-
-	return "notifications"
-}
-
-// talk returns every message to the agent of a run, the oldest first, and leaves them in the store.
-func (p *placeStore) talk(ctx context.Context, runID string) ([]storedTalk, error) {
-	db, err := p.handle(ctx)
+// talkToRun returns every message to the agent of a run, the oldest first, and leaves them in the store.
+func talkToRun(ctx context.Context, box *inbox.Store, runID string) ([]storedTalk, error) {
+	stored, err := box.Topic(ctx, runID, talkTopic)
 	if err != nil {
-		return nil, failed("open the store to read the messages", err)
+		return nil, err
 	}
 
-	rows, err := db.QueryContext(ctx, fmt.Sprintf(talkQuery, inboxTable(p.database)), runID, talkTopic)
-	if err != nil {
-		return nil, failed("read the messages", err)
-	}
+	all := make([]storedTalk, len(stored))
 
-	defer rows.Close()
-
-	return scanTalk(rows)
-}
-
-// scanTalk reads the messages of rows, the oldest first.
-func scanTalk(rows *sql.Rows) ([]storedTalk, error) {
-	var all []storedTalk
-
-	for rows.Next() {
-		one, err := scanMessage(rows)
-		if err != nil {
-			return nil, failed("read a message", err)
+	for i, msg := range stored {
+		if err := json.Unmarshal(msg.Envelope, &all[i]); err != nil {
+			return nil, failed("read a message to the agent", err)
 		}
 
-		all = append(all, one)
+		all[i].Sent = msg.Sent
 	}
 
-	slices.SortFunc(all, func(a, b storedTalk) int { return cmp.Or(a.Sent.Compare(b.Sent), cmp.Compare(a.Order, b.Order)) })
-
-	return all, failed("read the messages", rows.Err())
-}
-
-// scanMessage reads the message of one row: the text that the store holds, and the time that it took it.
-func scanMessage(rows *sql.Rows) (storedTalk, error) {
-	var (
-		raw  []byte
-		sent int64
-		one  storedTalk
-	)
-
-	err := rows.Scan(&raw, &sent)
-	if err == nil {
-		err = json.Unmarshal(raw, &one)
-	}
-
-	one.Sent = time.UnixMilli(sent).UTC()
-
-	return one, err
+	return all, nil
 }
 
 // note is the message as an entry of the agent stream names it.
@@ -277,7 +232,7 @@ type listener struct {
 func (e *Engine) listen(ctx context.Context, in PhaseInput, stream *streamer) *listener {
 	return &listener{
 		in:     in,
-		stored: func(ctx context.Context) ([]storedTalk, error) { return e.places.talk(ctx, in.Run) },
+		stored: func(ctx context.Context) ([]storedTalk, error) { return talkToRun(ctx, e.inbox, in.Run) },
 		earlier: func() ([]AgentEntry, error) {
 			return talkEntries(viewOf(dbos.WithoutCancel(e.ctx), e.dir), in.Run)
 		},
@@ -436,7 +391,7 @@ func (l *listener) because(kind EntryKind) func(id, reason string) {
 
 // unread gives emit one entry for each message of an ended run that no agent got. told holds the ids of the messages that an agent got.
 func (c *Client) unread(ctx context.Context, runID string, told map[string]bool, emit func(FollowedEntry)) error {
-	stored, err := c.places.talk(ctx, runID)
+	stored, err := talkToRun(ctx, c.inbox, runID)
 
 	for _, one := range stored {
 		if !told[one.ID] {

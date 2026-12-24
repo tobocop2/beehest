@@ -710,7 +710,7 @@ type answering struct {
 	open  bool
 	// pending is true from the start of a read until the read ends the due answer: the status shows no question, shows the one answered, or the rig answers.
 	pending bool
-	// receive is the step number of the record of the receive of the last answered question. The engine writes one such record for each receive that waits, and the loop that waits writes another when it receives again after a message of another topic.
+	// receive is the step number of the record of the receive of the last answered question. Each wait writes a record of its own.
 	receive int
 }
 
@@ -783,15 +783,13 @@ func (r *roundRig) answerOnce(t *testing.T, client ownerClient, owner *answering
 	owner.receive = receive
 }
 
-// receiveRecord returns the step number of the record in which the open run has recorded the deadline of its receive, and whether that record is there.
-// A wait shows its question before that record, and the status of a run reads its deadline from that record.
+// receiveRecord returns the step number of the last record that the open wait of the run made before its take, and whether that record is there.
+// It is the deadline of the wait, or the notice of a wait with no timeout. A wait shows its question before that record.
 func receiveRecord(client ownerClient, id string) (int, bool) {
 	records, err := client.records(id)
-	if err != nil || len(records) == 0 || records[len(records)-1].StepName != sleepStep {
-		return 0, false
-	}
+	last, found := lastButEvents(records)
 
-	return records[len(records)-1].StepID, true
+	return last.StepID, err == nil && found && (last.StepName == deadlineStep || last.StepName == notifyStep)
 }
 
 // answerFor is the answer to the nth wait of the round: answer for the first wait, and STOP for the rest.

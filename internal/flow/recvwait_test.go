@@ -64,17 +64,16 @@ func TestReceivingOf_ReadsTheDeadlineRecordOfTheRecvThatIsLast(t *testing.T) {
 		want    recvWindow
 		waits   bool
 	}{
-		"waiting":                       {[]dbos.StepInfo{record("recv:a#1.deadline", window), record("DBOS.sleep", "1")}, recvWindow{Until: until, Topic: "findings"}, true},
-		"waiting_after_a_send":          {[]dbos.StepInfo{record("send:s#1", "{}"), record("DBOS.send", nil), record("recv#2.deadline", window)}, recvWindow{Until: until, Topic: "findings"}, true},
-		"waiting_after_a_stashed_other": {[]dbos.StepInfo{record("recv:a#1.deadline", window), record("DBOS.sleep", "1"), record("DBOS.recv", "{}"), record("DBOS.sleep", "2")}, recvWindow{Until: until, Topic: "findings"}, true},
-		"the_recv_ended":                {[]dbos.StepInfo{record("recv:a#1.deadline", window), record("DBOS.recv", "{}"), record("recv:a#1", "{}")}, recvWindow{}, false},
-		"a_first_of_deadline":           {[]dbos.StepInfo{record("first_of:a#1.deadline", window), record("DBOS.sleep", "1")}, recvWindow{}, false},
-		"a_gather_deadline":             {[]dbos.StepInfo{record("gather:a#1.deadline", window)}, recvWindow{}, false},
-		"a_deadline_that_is_no_window":  {[]dbos.StepInfo{record("recv:a#1.deadline", "soon")}, recvWindow{}, false},
-		"a_deadline_that_is_no_text":    {[]dbos.StepInfo{record("recv:a#1.deadline", 5)}, recvWindow{}, false},
-		"a_recv_step_that_is_no_wait":   {[]dbos.StepInfo{record("recv:a#1", "{}"), record("DBOS.sleep", "1")}, recvWindow{}, false},
-		"only_records_of_the_library":   {[]dbos.StepInfo{record("DBOS.sleep", "1")}, recvWindow{}, false},
-		"no_record":                     {nil, recvWindow{}, false},
+		"waiting":                      {[]dbos.StepInfo{record("recv:a#1.deadline", window)}, recvWindow{Until: until, Topic: "findings"}, true},
+		"waiting_after_a_send":         {[]dbos.StepInfo{record("send:s#1", "{}"), record("recv#2.deadline", window)}, recvWindow{Until: until, Topic: "findings"}, true},
+		"the_recv_ended":               {[]dbos.StepInfo{record("recv:a#1.deadline", window), record(takeStep, "{}"), record("recv:a#1", "{}")}, recvWindow{}, false},
+		"a_first_of_deadline":          {[]dbos.StepInfo{record("first_of:a#1.deadline", window)}, recvWindow{}, false},
+		"a_gather_deadline":            {[]dbos.StepInfo{record("gather:a#1.deadline", window)}, recvWindow{}, false},
+		"a_deadline_that_is_no_window": {[]dbos.StepInfo{record("recv:a#1.deadline", "soon")}, recvWindow{}, false},
+		"a_deadline_that_is_no_text":   {[]dbos.StepInfo{record("recv:a#1.deadline", 5)}, recvWindow{}, false},
+		"a_recv_step_that_is_no_wait":  {[]dbos.StepInfo{record("recv:a#1", "{}")}, recvWindow{}, false},
+		"only_records_of_the_library":  {[]dbos.StepInfo{record("DBOS.sleep", "1")}, recvWindow{}, false},
+		"no_record":                    {nil, recvWindow{}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -90,7 +89,7 @@ func TestReceivingOf_ReadsTheDeadlineRecordOfTheRecvThatIsLast(t *testing.T) {
 func TestOpenName_ANameOfADeadlineRecordIsTheNameOfItsCallAndNotTheSendBefore(t *testing.T) {
 	t.Parallel()
 
-	pending := []dbos.StepInfo{{StepName: "DBOS.send"}, {StepName: "recv:findings#2.deadline"}, {StepName: "DBOS.sleep"}}
+	pending := []dbos.StepInfo{{StepName: "send:s#1"}, {StepName: "recv:findings#2.deadline"}}
 
 	assert.Equal(t, "recv:findings#2", openName(pending))
 }

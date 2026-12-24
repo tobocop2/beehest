@@ -451,18 +451,16 @@ func (e *Engine) endOf(ctx dbos.Context, deadline time.Duration) (time.Time, err
 	return time.UnixMilli(millis), nil
 }
 
-// hear takes the next answer from the inbox of the run: the oldest one that a receive of another topic held, else one that arrives before end.
+// hear takes the next answer from the inbox of the run: the oldest one that the run did not take, or one that arrives before end.
 // A zero end is one wait window, so a wait with no deadline receives again when the window ends. timedOut is true when end passed with no answer.
 func (s *script) hear(end time.Time) (v voice, timedOut bool, err error) {
-	got, held := s.held(answerTopic)
-	if !held {
-		if end.IsZero() {
-			end = s.e.deps.Clock.reading().Add(s.e.waitWindow())
-		}
+	if end.IsZero() {
+		end = s.e.deps.Clock.reading().Add(s.e.waitWindow())
+	}
 
-		if got, timedOut, err = s.await(answerTopic, end); err != nil || timedOut {
-			return voice{}, timedOut, err
-		}
+	got, timedOut, err := s.take([]string{answerTopic}, end)
+	if err != nil || timedOut {
+		return voice{}, timedOut, err
 	}
 
 	if err = json.Unmarshal(got.Value, &v); err != nil {
@@ -543,7 +541,7 @@ func (c *Client) Reply(item string, reply Reply) error {
 	return c.deliver(info, reply)
 }
 
-// deliver sends an answer to the inbox of the run, after the open wait accepts it. The idempotency key of the DBOS send is the key of the answer under the reserved topic, so it cannot equal the key of a beehest send: that key may not start with the reserved prefix.
+// deliver sends an answer to the inbox of the run, after the open wait accepts it. The key of the message is the key of the answer under the reserved topic, so it cannot equal the key of a beehest send: that key may not start with the reserved prefix.
 func (c *Client) deliver(info RunInfo, reply Reply) error {
 	asked := info.Asked
 
@@ -561,7 +559,7 @@ func (c *Client) deliver(info RunInfo, reply Reply) error {
 	reply.Key = cmp.Or(reply.Key, strings.ToLower(rand.Text()))
 	reply.Text = c.redact(reply.Text)
 
-	return dbos.Send(c.flow, info.ID, reply.envelope(asked), inboxTopic, dbos.WithIdempotencyKey(answerTopic+"."+reply.Key))
+	return putMessage(context.Background(), c.inbox, info.ID, answerTopic+"."+reply.Key, reply.envelope(asked))
 }
 
 // envelope is the message that carries the answer on the inbox. It names the wait that the answer is for, when the wait asks people.

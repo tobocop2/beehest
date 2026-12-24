@@ -188,12 +188,12 @@ func itemOfRun(id string) (item string, ok bool) {
 }
 
 // rewindPoint returns the step that a rewind goes back to: the look at the caps that opens the phase of a failed agent step, the deadline step of the wait
-// of a failed receive or of a failed read of comments, else the begin step of the failed step when it has one (rerunpark.go), else the failed step.
+// of a failed take from the inbox or of a failed read of comments, else the begin step of the failed step when it has one (rerunpark.go), else the failed step.
 func rewindPoint(steps []dbos.StepInfo, failed dbos.StepInfo) int {
 	switch failed.StepName {
 	case agentStepName:
 		return firstOpenStart(steps, failed.StepID)
-	case receiveStepName:
+	case takeStep:
 		return waitStart(steps, failed.StepID)
 	case waitPollStep:
 		return pollStart(steps, failed.StepID)
@@ -202,11 +202,11 @@ func rewindPoint(steps []dbos.StepInfo, failed dbos.StepInfo) int {
 	}
 }
 
-// waitStart returns the deadline step of the wait that the receive at step failed belongs to, so a resumed wait records a fresh deadline.
-// Only receives and their sleeps may lie between the two; else the receive keeps its own step.
+// waitStart returns the deadline step of the wait that the take at step failed belongs to, so a resumed wait records a fresh deadline.
+// Only takes may lie between the two; else the take keeps its own step.
 func waitStart(steps []dbos.StepInfo, failed int) int {
 	at := slices.IndexFunc(steps, func(step dbos.StepInfo) bool { return step.StepID == failed }) - 1
-	for at >= 0 && (steps[at].StepName == receiveStepName || steps[at].StepName == sleepStep) {
+	for at >= 0 && steps[at].StepName == takeStep {
 		at--
 	}
 
@@ -520,7 +520,7 @@ func (c *Client) childClaim(row dbos.WorkflowStatus) (ItemInput, string, error) 
 }
 
 // rewind drops the history of the run from one step on and queues the run again. A phase goes back to the queue of its kind, in the partition of its login.
-// The rewind keeps every message: a message that a dropped step took is unread again, and an unread message stays.
+// The rewind does not touch the inbox: a message whose take it drops is unread again, and an unread message stays.
 func (c *Client) rewind(id string, from int, opts ...dbos.RewindWorkflowOption) error {
 	row, err := c.row(id)
 	if err != nil {

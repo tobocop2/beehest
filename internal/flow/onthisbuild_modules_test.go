@@ -145,7 +145,7 @@ func TestClient_ResumeOnThisBuildRefusesARunThatRecordedAGateStepWhenTheGateModu
 	require.ErrorContains(t, err, "gate module")
 }
 
-func TestClient_ResumeOnThisBuildMovesARunStoredUnderTheSingleVersionOfTheSteps(t *testing.T) {
+func TestClient_ResumeOnThisBuildRefusesARunStoredUnderTheSingleVersionOfTheStepsForItsMessages(t *testing.T) {
 	t.Parallel()
 
 	harness, _, other := strandedHarness(t)
@@ -155,14 +155,10 @@ func TestClient_ResumeOnThisBuildMovesARunStoredUnderTheSingleVersionOfTheSteps(
 	buildAtVersionOne(other)
 	expireLease(harness)
 
-	require.NoError(t, other.ResumeOnThisBuild(testItem), "the single version stands for every module at version 1, and this build has the core module (wait:notify) and the agent module at version 1")
-
-	row, rowErr := other.row(testRun)
-	require.NoError(t, rowErr)
-	assert.Equal(t, other.version, row.ApplicationVersion)
+	requireStranded(t, other, "inbox")
 }
 
-func TestClient_ResumeOnThisBuildRefusesARunStoredUnderTheSingleVersionOfTheStepsWhenTheCoreModuleChanged(t *testing.T) {
+func TestClient_ResumeOnThisBuildRefusesAWaitingRunOfTheSingleVersionForItsMessagesBeforeAnyOtherModule(t *testing.T) {
 	t.Parallel()
 
 	harness := newHarness(t)
@@ -177,15 +173,14 @@ func TestClient_ResumeOnThisBuildRefusesARunStoredUnderTheSingleVersionOfTheStep
 
 	expireLease(harness)
 
-	require.ErrorContains(t, other.ResumeOnThisBuild(testItem), fmt.Sprintf("core module at version 1 and this build has version %d", coreVersion),
-		"the facts result of the old build has another list of fields than the core module of this build")
+	requireStranded(t, other, "inbox")
 }
 
-func TestClient_ResumeOnThisBuildRefusesARunStoredUnderTheSingleVersionWhenAUsedModuleChanged(t *testing.T) {
+func TestClient_ResumeOnThisBuildRefusesARunWhoseListHasTheInboxModuleWhenAUsedModuleChanged(t *testing.T) {
 	t.Parallel()
 
 	harness, _, other := strandedHarness(t)
-	_, err := sqlOf(t, harness).ExecContext(t.Context(), "UPDATE workflow_status SET application_version = ? WHERE workflow_uuid = ?", testVersion+"+"+stepsVersion, testRun)
+	_, err := sqlOf(t, harness).ExecContext(t.Context(), "UPDATE workflow_status SET application_version = ? WHERE workflow_uuid = ?", testVersion+"+core1.agent1.inbox"+strconv.Itoa(inboxVersion), testRun)
 	require.NoError(t, err)
 
 	other.version = versionWithModule(otherBuild, moduleCore, 1) // the core module matches, so the agent module is the first that differs

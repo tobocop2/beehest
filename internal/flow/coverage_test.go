@@ -630,7 +630,7 @@ func stuckQuestion(ctx dbos.Context, _ string) (string, error) {
 		return "", err
 	}
 
-	return awaitInbox(ctx)
+	return stayOpen(ctx)
 }
 
 func TestClient_StatusReportsAQuestionThatIsNotText(t *testing.T) {
@@ -676,7 +676,7 @@ func stuckEvent(key string) func(dbos.Context, string) (string, error) {
 			return "", err
 		}
 
-		return awaitInbox(ctx)
+		return stayOpen(ctx)
 	}
 }
 

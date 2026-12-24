@@ -14,37 +14,31 @@ import (
 	"github.com/tobocop2/beehest/internal/agent"
 )
 
-func TestWaitDeadline_ReadsTheDeadlineOfTheLastReceiveRecordOnlyForAWaitWithATimeout(t *testing.T) {
+func TestWaitDeadline_IsTheDeadlineStepOfTheOpenWaitAndZeroForAWaitWithNoTimeout(t *testing.T) {
 	t.Parallel()
 
-	start := time.Now()
-	hour := start.Add(time.Hour).UnixMilli()
-	window := start.Add(receiveWindow).UnixMilli()
-	sleep := func(output any) []dbos.StepInfo {
-		return []dbos.StepInfo{{StepName: "login#1"}, {StepName: sleepStep, StartedAt: start, Output: output}}
+	hour := time.UnixMilli(1_700_000_000_000)
+	text := strconv.FormatInt(hour.UnixMilli(), 10)
+	record := func(name string, out any) dbos.StepInfo { return dbos.StepInfo{StepName: name, Output: out} }
+
+	for name, tc := range map[string]struct {
+		records  []dbos.StepInfo
+		question string
+		want     time.Time
+	}{
+		"a timed wait":                               {[]dbos.StepInfo{record(notifyStep, nil), record(deadlineStep, text)}, "q", hour},
+		"a number output":                            {[]dbos.StepInfo{record(notifyStep, nil), record(deadlineStep, hour.UnixMilli())}, "q", hour},
+		"a timed wait that took a voice":             {[]dbos.StepInfo{record(notifyStep, nil), record(deadlineStep, text), record(setEventStep, nil), record(takeStep, "{}"), record(setEventStep, nil)}, "q", hour},
+		"a wait with no timeout":                     {[]dbos.StepInfo{record(notifyStep, nil), record(takeStep, "{}")}, "q", time.Time{}},
+		"a wait with no timeout after a timed one":   {[]dbos.StepInfo{record(deadlineStep, text), record(takeStep, "{}"), record("wait:one#1", "{}"), record(notifyStep, nil)}, "q", time.Time{}},
+		"a timed wait that ended":                    {[]dbos.StepInfo{record(deadlineStep, text), record(takeStep, "{}"), record("wait:one#1", "{}")}, "q", time.Time{}},
+		"a run with no question":                     {[]dbos.StepInfo{record(notifyStep, nil), record(deadlineStep, text)}, "", time.Time{}},
+		"an output that is not a time":               {[]dbos.StepInfo{record(notifyStep, nil), record(deadlineStep, "soon")}, "q", time.Time{}},
+		"a sleep of the library is no deadline step": {[]dbos.StepInfo{record("login#1", nil), record(sleepStep, text)}, "q", time.Time{}},
+		"a run with no record":                       {nil, "q", time.Time{}},
+	} {
+		assert.True(t, tc.want.Equal(waitDeadline(tc.records, tc.question)), name)
 	}
-
-	assert.Equal(t, time.UnixMilli(hour), waitDeadline(sleep(strconv.FormatInt(hour, 10)), "q"), "a timed wait")
-	assert.Equal(t, time.UnixMilli(hour), waitDeadline(sleep(hour), "q"), "a number output")
-	assert.True(t, waitDeadline(sleep(strconv.FormatInt(window, 10)), "q").IsZero(), "a wait with no timeout receives in windows")
-	assert.True(t, waitDeadline(sleep(strconv.FormatInt(hour, 10)), "").IsZero(), "a sleep of a run with no question")
-	assert.True(t, waitDeadline(sleep("soon"), "q").IsZero(), "an output that is not a time")
-	assert.True(t, waitDeadline(nil, "q").IsZero(), "a run with no record")
-	assert.True(t, waitDeadline([]dbos.StepInfo{{StepName: sleepStep, Output: "1"}, {StepName: "DBOS.recv"}}, "q").IsZero(), "an answered receive")
-}
-
-func TestWaitDeadline_ADeadlineOneMinuteBelowTheReceiveWindowIsNoDeadlineAndOneMillisecondLessIsOne(t *testing.T) {
-	t.Parallel()
-
-	start := time.UnixMilli(1_700_000_000_000)
-	sleep := func(at time.Time) []dbos.StepInfo {
-		return []dbos.StepInfo{{StepName: sleepStep, StartedAt: start, Output: strconv.FormatInt(at.UnixMilli(), 10)}}
-	}
-
-	edge := start.Add(receiveWindow - time.Minute)
-
-	assert.True(t, waitDeadline(sleep(edge), "q").IsZero(), "exactly at the edge counts as a window of a wait with no timeout")
-	assert.Equal(t, edge.Add(-time.Millisecond), waitDeadline(sleep(edge.Add(-time.Millisecond)), "q"), "just under the edge is a deadline")
 }
 
 func TestTimeLeft_NamesTheLargestUnitsOfTheTimeToTheDeadline(t *testing.T) {
@@ -240,7 +234,7 @@ func TestStatus_ARunThatWaitsWithNoDeadlineShowsNone(t *testing.T) {
 
 	done := runInBackground(engine, testItem)
 	waitOn(t, ownerAsks(t, harness))
-	waitOn(t, inASleep(t, engine))
+	stepRecorded(t, engine, notifyStep)
 
 	info := onlyRun(t, client)
 	assert.True(t, info.Deadline.IsZero())

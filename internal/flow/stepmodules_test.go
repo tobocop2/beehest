@@ -60,7 +60,7 @@ func TestStepModuleTable_NamesNoStepKindThatTheModuleDoesNotRecord(t *testing.T)
 	}
 }
 
-func TestStepModuleTable_HoldsTheEightModulesOnceEach(t *testing.T) {
+func TestStepModuleTable_HoldsTheNineModulesOnceEach(t *testing.T) {
 	t.Parallel()
 
 	var names []string
@@ -69,14 +69,14 @@ func TestStepModuleTable_HoldsTheEightModulesOnceEach(t *testing.T) {
 		names = append(names, module.name)
 	}
 
-	assert.Equal(t, []string{"core", "agent", "tracker", "forge", "land", "gate", "host", "round"}, names)
+	assert.Equal(t, []string{"core", "agent", "tracker", "forge", "land", "gate", "host", "round", "inbox"}, names)
 }
 
 func TestApplicationVersion_HoldsOneVersionForEachModule(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, "v1+core23.agent19.tracker6.forge23.land17.gate10.host1.round10", applicationVersion("v1"))
-	assert.Equal(t, "v1+core23.agent19.tracker6.forge23.land17.gate7.host1.round10", versionWithModule("v1", moduleGate, 7))
+	assert.Equal(t, "v1+core23.agent19.tracker6.forge23.land17.gate10.host1.round10.inbox1", applicationVersion("v1"))
+	assert.Equal(t, "v1+core23.agent19.tracker6.forge23.land17.gate7.host1.round10.inbox1", versionWithModule("v1", moduleGate, 7))
 }
 
 func TestStepModules_TheCoreModuleIsAtVersionTwentyThree(t *testing.T) {
@@ -96,6 +96,18 @@ func TestStepModules_TheCoreModuleIsAtVersionTwentyThree(t *testing.T) {
 		"and each try of a command call with retries is a step <call>/try<n> with a DBOS.sleep record between tries at core21, where the job key of a host job is <run>:<step> with no try number, "+
 		"and a write with no read_back records the step <name>/begin before its program, and the host job of a command call is the step command:job, at core22, "+
 		"and the lease_take and lease_release steps with their deadline, wait and free marks come at core23")
+}
+
+func TestStepModules_TheInboxModuleIsAtVersionOne(t *testing.T) {
+	t.Parallel()
+
+	assert.Contains(t, strings.Split(moduleVersions(), "."), "inbox1", "each take from the inbox of the run is one step inbox:take with the number of the message, and a send records one step")
+
+	for _, kind := range []string{firstOfKind, recvKind, sendKind, waitStepKind} {
+		module, found := moduleOfKind(kind)
+		assert.True(t, found, kind)
+		assert.Equal(t, moduleInbox, module, kind)
+	}
 }
 
 func TestStepModules_TheAgentModuleIsAtVersionNineteen(t *testing.T) {
@@ -146,16 +158,17 @@ func TestStepModules_TheRoundModuleIsAtVersionTen(t *testing.T) {
 	assert.Equal(t, moduleRound, module, "a run that recorded the step scope names the round module in the refusal to resume on this build")
 }
 
-func TestParseVersions_TheSingleVersionOfTheStepsIsEveryModuleAtVersionOne(t *testing.T) {
+func TestParseVersions_TheSingleVersionOfTheStepsIsEveryModuleOfThatTimeAtVersionOne(t *testing.T) {
 	t.Parallel()
 
 	got, ok := parseVersions(stepsVersion)
 
 	require.True(t, ok)
-	assert.Len(t, got, len(moduleTable()))
+	assert.Len(t, got, len(moduleTable())-1)
+	assert.NotContains(t, got, moduleInbox, "the runs of that time have their messages in the workflow store")
 
-	for _, module := range moduleTable() {
-		assert.Equal(t, 1, got[module.name], module.name)
+	for module, version := range got {
+		assert.Equal(t, 1, version, module)
 	}
 }
 
@@ -220,15 +233,16 @@ func TestModulesUsed_AreTheModulesOfTheKindsThatTheStepsStartWith(t *testing.T) 
 	t.Parallel()
 
 	assert.Equal(t, []string{"tracker"}, modulesUsed([]string{"claim", "item_read:own#1", "DBOS.sleep", "tree", "item_comment:c#2"}))
-	assert.Equal(t, []string{"core", "agent", "land"}, modulesUsed([]string{"agent:a#1/render", "wait:w#1", "batch:b.issues", "now#1"}))
+	assert.Equal(t, []string{"core", "agent", "land", "inbox"}, modulesUsed([]string{"agent:a#1/render", "wait:w#1", "batch:b.issues", "now#1"}))
 	assert.Equal(t, []string{"gate", "round"}, modulesUsed([]string{"gate:g#1", "scope:g#1", "gate:tip@2"}))
 	assert.Empty(t, modulesUsed(nil))
 }
 
-func TestModulesUsed_TheStepsOfTheWaitsOfTheOwnerAreStepsOfTheCoreModule(t *testing.T) {
+func TestModulesUsed_TheTakesOfTheWaitsAreStepsOfTheInboxModule(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, []string{"core"}, modulesUsed([]string{"claim", "DBOS.recv"}), "the receive of an answer")
+	assert.Equal(t, []string{"inbox"}, modulesUsed([]string{"claim", takeStep}), "the take of an answer")
+	assert.Equal(t, []string{"inbox"}, modulesUsed([]string{"claim", receiveStepName}), "the receive of an answer that an older build recorded")
 	assert.Equal(t, []string{"core"}, modulesUsed([]string{"claim", "watch", "DBOS.sleep", "watch"}), "the read of a ready pull request that an older build recorded")
 	assert.Empty(t, modulesUsed([]string{"claim", "DBOS.sleep"}), "a sleep alone is the wait of a cap or a limit, not of the owner")
 }

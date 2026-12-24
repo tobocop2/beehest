@@ -130,7 +130,7 @@ func TestWaitForge_IgnoresAnInboxVoice(t *testing.T) {
 
 	asked := askedOf(t, client)
 
-	require.NoError(t, sendAnswerEnvelope(engine.ctx, testRun, voice{Wait: asked.Wait, From: "Ana", Text: "yes"}), "the voice is on the inbox of the run")
+	require.NoError(t, sendAnswerEnvelope(t.Context(), engine.inbox, testRun, voice{Wait: asked.Wait, From: "Ana", Text: "yes"}), "the voice is on the inbox of the run")
 	afterReads(t, h, 2)
 	stillOpen(t, done)
 	assert.Empty(t, askedOf(t, client).Heard)

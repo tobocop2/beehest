@@ -21,6 +21,7 @@ import (
 	"github.com/gofrs/flock"
 
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/inbox"
 	"github.com/tobocop2/beehest/internal/ledger"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
@@ -219,6 +220,8 @@ type Engine struct {
 	checker workflow.Checker
 	// ledger is the open ledger.db of the state folder. The retention of the runs never touches it.
 	ledger *ledger.Ledger
+	// inbox holds the messages to the runs. The retention deletes the messages of a run before the run.
+	inbox *inbox.Store
 	// database is where the state lives, and releaseDatabase gives up the lock that this engine holds on a Postgres database. On SQLite the release does nothing.
 	database        config.Database
 	releaseDatabase func() error
@@ -438,40 +441,55 @@ func (e *Engine) registered(ctx context.Context, err error) (*Engine, error) {
 	return nil, errors.Join(err, e.Shutdown(ctx))
 }
 
-// openStores takes the lock of the database and opens the ledger. It returns the ledger and the call that releases the lock. A failure leaves nothing open.
-func openStores(ctx context.Context, opts Options, state store) (*ledger.Ledger, func() error, error) {
+// ownStores is what beehest itself keeps open beside the workflow store: the ledger, the inbox, and the lock of the database that release gives up.
+type ownStores struct {
+	ledger  *ledger.Ledger
+	inbox   *inbox.Store
+	release func() error
+}
+
+// close closes the stores and gives up the lock.
+func (o ownStores) close() error { return errors.Join(o.inbox.Close(), o.ledger.Close(), o.release()) }
+
+// openStores takes the lock of the database and opens the ledger and the inbox. A failure leaves nothing open.
+func openStores(ctx context.Context, opts Options, state store) (ownStores, error) {
 	release, err := holdDatabase(ctx, opts.Database)
 	if err != nil {
-		return nil, nil, err
+		return ownStores{}, err
 	}
 
 	held, err := ledger.Open(ctx, opts.Database, state.dir)
 	if err != nil {
-		return nil, nil, errors.Join(err, release())
+		return ownStores{}, errors.Join(err, release())
 	}
 
-	return held, release, nil
+	box, err := inbox.Open(ctx, opts.Database, state.dir)
+	if err != nil {
+		return ownStores{}, errors.Join(err, held.Close(), release())
+	}
+
+	return ownStores{ledger: held, inbox: box, release: release}, nil
 }
 
-// open opens the ledger and the workflow store. The engine does not take the cancel of ctx.
+// open opens the ledger, the inbox and the workflow store. The engine does not take the cancel of ctx.
 // A failure leaves nothing open.
 func (e *Engine) open(ctx context.Context, opts Options, state store) error {
-	held, release, err := openStores(ctx, opts, state)
+	own, err := openStores(ctx, opts, state)
 	if err != nil {
 		return err
 	}
 
 	setup, err := engineConfig(ctx, opts, state, e.logger)
 	if err != nil {
-		return errors.Join(err, held.Close(), release())
+		return errors.Join(err, own.close())
 	}
 
 	flowCtx, err := dbos.NewContext(context.WithoutCancel(ctx), setup)
 	if err != nil {
-		return errors.Join(fmt.Errorf("open the workflow store: %s", opts.Database.Redact(err.Error())), held.Close(), release())
+		return errors.Join(fmt.Errorf("open the workflow store: %s", opts.Database.Redact(err.Error())), own.close())
 	}
 
-	e.ctx, e.ledger, e.releaseDatabase = flowCtx, held, release
+	e.ctx, e.ledger, e.inbox, e.releaseDatabase = flowCtx, own.ledger, own.inbox, own.release
 	e.places = newPlaceStore(opts.Database, state.dir)
 
 	return nil
@@ -721,11 +739,11 @@ func (e *Engine) deleteOldRuns() error {
 	}
 
 	ids, err := e.oldRuns()
-	if err != nil || len(ids) == 0 {
-		return err
+	if err == nil && len(ids) > 0 {
+		err = e.deleteRuns(ids)
 	}
 
-	return e.forgetDeleted(ids, dbos.DeleteWorkflows(e.ctx, ids, dbos.WithDeleteChildren()))
+	return errors.Join(err, e.sweepInbox())
 }
 
 // forgetDeleted returns the error of a delete. When the delete worked, the files of the runs end with them: a new run that reuses the run id must not read a token file.
@@ -961,7 +979,7 @@ func (e *Engine) Logger() *slog.Logger { return e.logger }
 func (e *Engine) asClient() *Client {
 	give := ReleaseDeps{Lifecycle: e.deps.Lifecycle, Beats: e.deps.Beats, Trees: e.deps.Trees, Clock: e.deps.Clock, Repository: e.deps.Repository, Merge: e.deps.Merge}
 
-	return &Client{registry: e.registry, checker: e.checker, flow: e.ctx, version: e.version, dir: e.dir, places: e.places, give: give, logger: e.logger, redact: e.redact}
+	return &Client{registry: e.registry, checker: e.checker, flow: e.ctx, version: e.version, dir: e.dir, places: e.places, inbox: e.inbox, give: give, logger: e.logger, redact: e.redact}
 }
 
 // resumedByLaunch reports whether the Launch of this engine resumed the run and the run ended since.
@@ -1138,7 +1156,7 @@ func (e *Engine) shutdown(ctx context.Context) error {
 	e.callers.Wait()
 	e.holds.clear()
 
-	return errors.Join(killed, waited, e.ledger.Close(), e.places.Close(), e.releaseDatabase(), e.log.Close(), removeEngineFiles(e.dir), e.lock.Unlock())
+	return errors.Join(killed, waited, e.ledger.Close(), e.places.Close(), e.inbox.Close(), e.releaseDatabase(), e.log.Close(), removeEngineFiles(e.dir), e.lock.Unlock())
 }
 
 // killAgents stops the scope and kills the group of each recorded agent. A scope that cannot stop is logged.

@@ -206,7 +206,7 @@ func (e *Engine) tellParent(ctx dbos.Context, in ItemInput) {
 		return
 	}
 
-	if err := endNotice(ctx, in.Parent, workflowID(ctx)); err != nil {
+	if err := endNotice(ctx, e.inbox, in.Parent, workflowID(ctx)); err != nil {
 		e.logger.WarnContext(ctx, "cannot tell the parent run that this run ended; the parent reads the end at its next look", "item", in.Item, "parent", in.Parent, "error", err)
 	}
 }
