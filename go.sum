@@ -80,7 +80,7 @@ github.com/stretchr/testify v1.3.0/go.mod h1:M5WIy9Dh21IEIfnGCwXGc5bZfKNJtfHm1UV
 github.com/stretchr/testify v1.7.0/go.mod h1:6Fq8oRcR53rry900zMqJjRRixrwX3KX962/h/Wwjteg=
 github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=
 github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
-github.com/tobocop2/dbos-transact-golang v1.11.0-beehest.2 h1:qByMw2M4Y43hK2AX4ASn+tl6FlRE8VdQwZkC2+c6Czw=
+github.com/tobocop2/dbos-transact-golang v1.11.0-beehest.2 h1:us7lZYGsXH6rWKjl6Fq2Wz+zD1c0nsc1XsOBqpU5SXE=
 github.com/tobocop2/dbos-transact-golang v1.11.0-beehest.2/go.mod h1:Z4IqhpvjzLxTdlZOg5JsJTd8S9EUGoDqoQpBXwg/zkQ=
 github.com/xberg-io/liter-llm/packages/go/v2 v2.8.1 h1:Iuzif2iSZUa4f/KMbt5WBERxNjlsDclVqX0qEBZMsPU=
 github.com/xberg-io/liter-llm/packages/go/v2 v2.8.1/go.mod h1:BgNtxilxCkgbMoX0HvBqsYKbtf3Uc2oSxWeDU2ofYaQ=
