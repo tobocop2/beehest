@@ -419,6 +419,12 @@ func (e2eGate) Submit(_ context.Context, _, _, _, base, _, _ string, _ model.Slo
 }
 
 func (g e2eGate) Run(ctx context.Context, _, _, _ string, _ flow.GateJob) (flow.GateResult, error) {
+	if _, err := os.Stat(filepath.Join(g.dir, "hang-gate")); err == nil {
+		<-ctx.Done()
+
+		return flow.GateResult{}, ctx.Err()
+	}
+
 	head, tree, err := e2eGated(ctx, g.dir)
 	if err != nil {
 		return flow.GateResult{}, err
