@@ -11,6 +11,9 @@ func readPins() []docPin {
 		moved        = "TestPullsEdit_ATextThatMovedIsRefusedBeforeAnyWrite"
 		raised       = "TestPREdit_AForgeThatRefusesTheAuthorStopsTheStepAndRecordsNoOldText"
 		handSettings = "TestHandOff_TheGuardsGetTheSettingsOfTheCallAndTheFactsOfTheMember"
+		forbidden    = "TestForbidText_AMatchRefusesTheStepBeforeThePostAndNamesThePatternNotTheText"
+		headMoved    = "TestPullsReview_ARefusedHeadMovePostsNothing"
+		oneOfTwo     = "TestPRClosing_ACallWithBothAnItemAndAPullRequestIsRefusedBeforeAnyRead"
 	)
 
 	return []docPin{
@@ -74,6 +77,13 @@ func readPins() []docPin {
 			"TestPRTakeStep_TheStepPicksTheModeAndTheHoursBecomeDurations", "TestPRTakeStep_TheResultHoldsTheLinesAndThePullRequestOfTheCall", "TestPRTakeStep_ARefusalOfTheTakeEndsTheItemWithItsLines",
 		}},
 		{"keyword integration_pull.failure", `"raise" stops the item when the forge refuses a write.`, []string{"TestRoundIntegration_AFailedForgeCallInARoundItemStopsTheItemAndRecordsNoPullRequest"}},
+		{"builtin issue_state", "A read that fails gives found false and the cause in error.", []string{"TestIssueState_AReadThatFailsGivesTheErrorAndNoState"}},
+		{"keyword pr_closing.item", "Do not pass it with pr.", []string{oneOfTwo}},
+		{"keyword pr_closing.pr", "Do not pass it with item.", []string{oneOfTwo}},
+		{"keyword item_comment.forbid_text", "The call fails before it posts when one matches a line of the text.", []string{forbidden}},
+		{"keyword item_create.forbid_text", "The call refuses the text and files no item when one matches a line of the title or of the body.", []string{forbidden, "TestItemWrite_ACreateWithFailureReturnGivesTheCauseAndTheRunGoesOn"}},
+		{"keyword pr_review.head", "The forge posts nothing when the head of the pull request is another.", []string{headMoved}},
+		{"builtin pr_review", "The forge posts nothing when the pull request is not open or its head is not head.", []string{headMoved, "TestPullsReview_APullRequestThatIsNotOpenPostsNothing"}},
 		{"keyword pr_comment.failure", `"raise" ends the run when the post fails.`, []string{"TestPRWrite_ACommentThatFailsWithTheDefaultFailureEndsTheRun"}},
 		{"keyword pr_review.failure", `"raise" ends the run when the post fails.`, []string{"TestPRReview_ARefusedReviewWithTheDefaultFailureEndsTheRun"}},
 		{"keyword pr_thread_resolve.failure", `"raise" ends the run when the resolve fails.`, []string{"TestPRThreadResolve_AFailedResolveStopsTheStep"}},

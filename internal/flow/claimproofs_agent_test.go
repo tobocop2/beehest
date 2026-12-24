@@ -47,7 +47,7 @@ func TestAgentStep_ALabelChangesNoFieldOfTheRequestOfTheAgent(t *testing.T) {
 		// Each rig has its own state folder, so the comparison reads the output file from that folder.
 		seen.OutputFile = strings.TrimPrefix(seen.OutputFile, rig.h.opts.StateDir)
 
-		return seen, takeFuncs(&seen)
+		return seen, takeFuncs(reflect.ValueOf(&seen).Elem(), "")
 	}
 
 	plain, plainFuncs := request("")
@@ -57,17 +57,20 @@ func TestAgentStep_ALabelChangesNoFieldOfTheRequestOfTheAgent(t *testing.T) {
 	assert.Equal(t, plainFuncs, labeledFuncs)
 }
 
-// takeFuncs sets each function field of the request to nil, because two functions never compare equal. It returns the names of the fields that were set.
-func takeFuncs(request *AgentRequest) []string {
+// takeFuncs sets each function field of the struct to nil, and of each struct that a field points to, because two functions never compare equal.
+// It returns the names of the fields that were set.
+func takeFuncs(fields reflect.Value, prefix string) []string {
 	var set []string
 
-	fields := reflect.ValueOf(request).Elem()
-
 	for i := range fields.NumField() {
-		field := fields.Field(i)
-		if field.Kind() == reflect.Func && !field.IsNil() {
-			set = append(set, fields.Type().Field(i).Name)
+		field, name := fields.Field(i), prefix+fields.Type().Field(i).Name
+
+		switch {
+		case field.Kind() == reflect.Func && !field.IsNil():
+			set = append(set, name)
 			field.SetZero()
+		case field.Kind() == reflect.Pointer && !field.IsNil() && field.Elem().Kind() == reflect.Struct:
+			set = append(set, takeFuncs(field.Elem(), name+".")...)
 		}
 	}
 
