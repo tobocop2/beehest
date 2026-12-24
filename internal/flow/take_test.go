@@ -298,7 +298,7 @@ func TestFork_AForkGetsNoUnreadMessageOfItsSource(t *testing.T) {
 	w := forkSeed(t)
 	require.NoError(t, sendEnvelope(t.Context(), w.client.inbox, testRun, chat("c-1", "7")))
 
-	fork := w.fork(t, testRun, "two", nil)
+	fork := w.fork(t, testRun, "command:two#2", nil)
 
 	held, err := w.client.inbox.Runs(t.Context())
 	require.NoError(t, err)

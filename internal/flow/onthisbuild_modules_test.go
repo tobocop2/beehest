@@ -97,8 +97,8 @@ func TestClient_ResumeOnThisBuildRefusesARunRecordedUnderAgentModule5(t *testing
 func TestClient_ResumeOnThisBuildRefusesARunRecordedUnderCoreModule3(t *testing.T) {
 	t.Parallel()
 
-	// Core module 3 recorded no wait:notify step. A replay of its wait under this build expects that step where the record holds the receive.
-	harness, _, other := strandedHarness(t)
+	// The run recorded a step of core module 3, so it stays with the build that recorded it.
+	harness, _, other := strandedHarnessOf(t, factsWaitFlow)
 	_, err := sqlOf(t, harness).ExecContext(t.Context(), "UPDATE workflow_status SET application_version = ? WHERE workflow_uuid = ?",
 		versionWithModule(testVersion, moduleCore, 3), testRun)
 	require.NoError(t, err)
@@ -114,7 +114,7 @@ func TestClient_ResumeOnThisBuildRefusesARunRecordedUnderCoreModule7(t *testing.
 	t.Parallel()
 
 	// Core module 7 recorded the result of command and write with no attempts field. The run stays with the build that recorded it.
-	harness, _, other := strandedHarness(t)
+	harness, _, other := strandedHarnessOf(t, factsWaitFlow)
 	_, err := sqlOf(t, harness).ExecContext(t.Context(), "UPDATE workflow_status SET application_version = ? WHERE workflow_uuid = ?",
 		versionWithModule(testVersion, moduleCore, 7), testRun)
 	require.NoError(t, err)
@@ -226,7 +226,7 @@ func TestClient_ResumeOnThisBuildMovesARunStoredUnderAListOfSomeModules(t *testi
 	t.Parallel()
 
 	harness, _, other := strandedHarness(t)
-	_, err := sqlOf(t, harness).ExecContext(t.Context(), "UPDATE workflow_status SET application_version = ? WHERE workflow_uuid = ?", testVersion+"+core"+strconv.Itoa(coreVersion)+".agent"+strconv.Itoa(agentVersion)+".forge"+strconv.Itoa(forgeVersion), testRun)
+	_, err := sqlOf(t, harness).ExecContext(t.Context(), "UPDATE workflow_status SET application_version = ? WHERE workflow_uuid = ?", testVersion+"+core"+strconv.Itoa(coreVersion)+".agent"+strconv.Itoa(agentVersion)+".forge"+strconv.Itoa(forgeVersion)+".inbox"+strconv.Itoa(inboxVersion), testRun)
 	require.NoError(t, err)
 
 	buildWithModule(other, moduleGate, gateVersion+1)
