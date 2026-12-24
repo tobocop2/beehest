@@ -1,13 +1,14 @@
 #!/bin/sh
-# Fail when the tag string in flake.nix is behind the release tags of the repository, or when the docker image tag in the docs
-# differs from the flake tag. Run it in a checkout that holds all tags.
+# Fail when the tag string in flake.nix is behind the release tags of the repository, or when the docker image tag or the Nix
+# tag in the docs differs from the flake tag. Run it in a checkout that holds all tags.
 #
 # Usage: check-flake-tag.sh [--pull-request] [flake.nix [docs/getting-started.md]]
 # A release tag starts with "v". Other tags are ignored. The newest tag is the first one in version order, and a stable tag
 # sorts after the prereleases of the same version.
 # Without a flag the flake must name the newest tag exactly. This is the rule for a tag push.
 # With --pull-request the flake must name the newest tag or a version above it. The tag of the next release does not exist yet.
-# In both modes every ghcr.io/tobocop2/beehest:<tag> in the docs file must name the flake tag, and the file must hold one.
+# In both modes every ghcr.io/tobocop2/beehest:<tag> and every github:tobocop2/beehest in the docs file must name the flake tag
+# (the Nix form is github:tobocop2/beehest/v<tag>), and the file must hold one of each.
 set -eu
 
 mode=exact
@@ -56,5 +57,11 @@ images=$(grep -o -E 'ghcr\.io/tobocop2/beehest:[0-9A-Za-z]([0-9A-Za-z.-]*[0-9A-Z
 # No image line gives one empty line here, which differs from the wanted image, so a missing file or a file with no image fails too.
 if printf '%s\n' "$images" | grep -v -x -F -q "ghcr.io/tobocop2/beehest:${named}"; then
 	echo "check-flake-tag: $docs must name ghcr.io/tobocop2/beehest:${named}, the tag of $flake, and no other image tag." >&2
+	exit 1
+fi
+# A Nix reference with no tag follows the default branch, so it is refused too.
+refs=$(grep -o -E 'github:tobocop2/beehest(/v[0-9A-Za-z]([0-9A-Za-z.-]*[0-9A-Za-z])?)?' "$docs" || true)
+if printf '%s\n' "$refs" | grep -v -x -F -q "github:tobocop2/beehest/v${named}"; then
+	echo "check-flake-tag: $docs must name github:tobocop2/beehest/v${named}, the tag of $flake, and no other Nix reference." >&2
 	exit 1
 fi
