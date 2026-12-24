@@ -37,31 +37,30 @@ beehest is a command-line program that fixes this. You write the process as a sh
 
 It replaces the central agent that a team keeps running to steer the other agents. That agent costs tokens and forgets the rules. In beehest, a plain file holds the process.
 
-It is for developers who use coding agents and want the same process on every job. You write the workflow in [Starlark](https://github.com/bazelbuild/starlark), the small configuration language that Bazel uses. The example below shows all of it.
+It is for developers who use coding agents and want the same process on every job. You write the workflow in [Starlark](https://github.com/bazelbuild/starlark), the small configuration language that Bazel uses.
 
-- **One program, no server.** The Starlark interpreter, the state store and the durable engine are built in. See [getting started](docs/getting-started.md#one-program) for the details.
-- **Nothing else to install** but the agent CLI you already use, plus git for code workflows.
-- **A crash does not cost you the run.** Run the same command again, and it resumes at the step that stopped.
-- **Built for coding loops, not limited to them.** See the [examples](#examples).
+## Why beehest
 
-## Where beehest fits
+**Your agents don't get to decide they're done.** beehest runs your tests, reads the result and pushes the commit itself.
 
-beehest runs the process around your agents. You write the process once. beehest then works through your tasks, runs your tests as a gate, has another agent review the exact commit, and resumes after a crash.
+- **Use the agents you have.** Claude Code, Codex, Gemini CLI or OpenCode, with the login you already use (Codex and Gemini are new, see [status](#status)).
+- **One program on your own machine.** No server to run, no account, and beehest sends no telemetry. The state is in SQLite files, or in your Postgres. Nothing else to install but your agent CLI, plus git for code work. See [one program](docs/getting-started.md#one-program).
+- **A crash does not cost you finished steps.** Run the same command, and the run goes on at the step that stopped.
+- **Your process is real code.** Loops, functions and shared files in [Starlark](https://github.com/bazelbuild/starlark), not a prompt. A workflow file has no clock, no randomness and no I/O, so it acts only through recorded steps.
 
-| Tools | What they do well | What you still have to build |
+| If you know | It is good at | What beehest adds |
 |---|---|---|
-| [Claude Code workflows](https://code.claude.com/docs/en/workflows) | Run many subagents from one script, and resume inside a session | A run that continues by itself after you quit. Tests and git commands go through an agent, not the script |
-| [Claude Squad](https://github.com/smtg-ai/claude-squad), [Conductor](https://www.conductor.build/docs/) | Run several agents side by side, each in its own workspace | The order of the steps. You start the review and the merge yourself |
-| [Temporal](https://docs.temporal.io/temporal), [DBOS](https://docs.dbos.dev/golang/tutorials/workflow-tutorial), [Restate](https://docs.restate.dev/) | Survive crashes, wait and retry | The git, review and merge steps of code work |
-| Agent frameworks, such as [CrewAI](https://docs.crewai.com/introduction) | Let you build your own agents and agent workflows | The git, test, review and merge steps that deliver code |
+| [Claude Code workflows](https://code.claude.com/docs/en/workflows) | Running many subagents from one script | A run that you take up again after you quit, with the same command. Four agent CLIs. Tests that the engine runs itself |
+| [Claude Squad](https://github.com/smtg-ai/claude-squad), [Conductor](https://www.conductor.build/docs/) | Running several agents side by side, each in its own workspace | The process: the order of the steps, the tests, the review and the push |
+| [Temporal](https://docs.temporal.io/temporal), [DBOS](https://docs.dbos.dev/golang/tutorials/workflow-tutorial), [Restate](https://docs.restate.dev/) | Durable runs that survive crashes | Agent, test, review and merge steps, ready to call. beehest is built on DBOS |
+| Agent frameworks, such as [CrewAI](https://docs.crewai.com/introduction) | Building your own agents and agent workflows | Your coding agents at work as they are, with your tests to decide. You build no agent |
+| [Archon](https://github.com/coleam00/Archon), the closest tool | Running coding agents through YAML workflows, the same way every time | The workflow as code in Starlark, and an engine that pushes the commit that passed |
 
-[Archon](https://github.com/coleam00/Archon) is the closest tool. You describe the work in YAML workflows, and it runs coding agents through them, with queues, budgets, approval waits and a review before the merge. In beehest the workflow is code in [Starlark](https://github.com/bazelbuild/starlark), not a YAML graph. Starlark has no clock, no randomness and no I/O, so a workflow file acts only through recorded steps.
-
-You do not need beehest if you run one task at a time and watch it. Your coding agent is enough.
+For one quick task, your agent is enough. For work that needs a process, use beehest.
 
 ## Contents
 
-- [Where beehest fits](#where-beehest-fits): what you get, and what you would have to build without it.
+- [Why beehest](#why-beehest): what it adds to the tools you know.
 - [What it looks like](#what-it-looks-like): one short workflow, step by step.
 - [The building blocks](#the-building-blocks): the steps that a workflow calls.
 - [Quickstart](#quickstart): install and run it.
@@ -250,7 +249,7 @@ For the arguments and the results, see [building blocks](docs/building-blocks.md
 
 ## Quickstart
 
-You need [Claude Code](https://claude.ai/code), [Codex](https://github.com/openai/codex), the [Gemini CLI](https://github.com/google-gemini/gemini-cli) or [OpenCode](https://opencode.ai), logged in, and a git repository.
+You need [Claude Code](https://claude.ai/code), [Codex](https://github.com/openai/codex), the [Gemini CLI](https://github.com/google-gemini/gemini-cli) or [OpenCode](https://opencode.ai), logged in, and a git repository. Codex and Gemini are new, see [status](#status).
 
 ```bash
 brew install --cask tobocop2/tap/beehest   # macOS
@@ -313,15 +312,16 @@ A workflow needs an adapter when it names one. Each adapter uses its own tool or
 
 beehest is under construction, and the workflow API changes without notice.
 
-- **Works today:** the engine, the CLI, the examples, the merge guards, the sandbox on Linux and macOS, Claude Code, Codex, Gemini and OpenCode as agents, and `beehest serve`, an optional local engine that runs the review poll (see [`docs/serve.md`](docs/serve.md)).
+- **Works today:** the engine, the CLI, the examples, the merge guards, the sandbox on Linux and macOS, Claude Code and OpenCode as agents, and `beehest serve`, an optional local engine that runs the review poll (see [`docs/serve.md`](docs/serve.md)).
+- **New:** Codex and Gemini. The adapters are built and tested, but no run with a hosted model has proved them yet.
 - **Next:** pi and Hermes as agents.
 - **Windows** comes last.
 
 | Agent | Runs steps | Chat commands |
 | --- | --- | --- |
 | Claude Code | yes | yes: [`docs/claude-code-plugin.md`](docs/claude-code-plugin.md) |
-| Codex | yes | yes, as skills that you call with `$beehest-status`: [`docs/codex-commands.md`](docs/codex-commands.md) |
-| Gemini | yes | not yet |
+| Codex | new | yes, as skills that you call with `$beehest-status`: [`docs/codex-commands.md`](docs/codex-commands.md) |
+| Gemini | new | not yet |
 | OpenCode | yes | yes: [`docs/opencode-commands.md`](docs/opencode-commands.md) |
 
 ## Learn more
