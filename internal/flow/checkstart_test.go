@@ -37,6 +37,7 @@ func TestCheckStart_RefusesWhatAStartRefusesFromTheStore(t *testing.T) {
 
 	h.flowIs(t, waitFlow+"\n# edited\n")
 	require.ErrorContains(t, other.CheckStart(t.Context(), testItem, testProject, file, modeOff()), "changed since the run started")
+	require.NoError(t, other.CheckStart(t.Context(), testItem, testProject, file, modeOff(), replace), "a replace cancels the run and moves nothing")
 
 	stored, err := client.runWithID(testRun)
 	require.NoError(t, err)
