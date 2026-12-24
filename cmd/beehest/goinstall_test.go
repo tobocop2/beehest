@@ -98,4 +98,6 @@ func TestGoInstall_TheReleaseWorkflowRunsTheCheckOnLinuxAndMacOS(t *testing.T) {
 	text, err := os.ReadFile(flowRepoPath(t, ".github", "workflows", "release.yaml"))
 	require.NoError(t, err)
 	assert.Contains(t, string(text), "os: [ubuntu-latest, macos-latest]")
+	// A republish of an older tag checks out a tree that can lack the check and that go install can refuse.
+	assert.Contains(t, string(text), "needs: release\n    if: github.event_name == 'push'\n")
 }
