@@ -20,6 +20,8 @@ const (
 	trailer = "Co-Authored-By: Bot <bot@example.com>"
 	// cloneIdent is the author and the committer of a commit of the clone, as %an|%ae|%cn|%ce writes them.
 	cloneIdent = cloneName + "|" + cloneEmail + "|" + cloneName + "|" + cloneEmail
+	// agentIdent is that of a commit of commitAsClone, which keeps the committer that it was made with.
+	agentIdent = cloneName + "|" + cloneEmail + "|t|t@example.com"
 )
 
 // commitAsClone commits with the clone as the author, as an agent does. The committer of the commit is the one of gitIn.
@@ -77,7 +79,7 @@ func TestAgentCommits_OnlyTheAttributionLinesOfACommitAreRemoved(t *testing.T) {
 	_, err := rig.run(t, commitFlow(""), "work\n")
 
 	require.NoError(t, err)
-	assert.Equal(t, cloneIdent+"|test: one|Keep this.\n\n"+cloneIdent+"|chore: commit of step agent:a#1|\n"+cloneIdent+"|chore: commit of step agent:a#1|kept line",
+	assert.Equal(t, agentIdent+"|test: one|Keep this.\n\n"+agentIdent+"|chore: commit of step agent:a#1|\n"+agentIdent+"|chore: commit of step agent:a#1|kept line",
 		commitsSince(t, rig.dir, rig.head, "%an|%ae|%cn|%ce|%s|%b"))
 }
 
@@ -202,7 +204,7 @@ func TestAgentCommits_ACommitOfAnotherAuthorKeepsItsAuthorAndDates(t *testing.T)
 	_, err := rig.run(t, commitFlow(""), "work\n")
 
 	require.NoError(t, err)
-	assert.Equal(t, "Other Person|other@example.com|2001-02-03T04:05:06+07:00|"+cloneName+"|"+cloneEmail+"|picked|", gitIn(t, rig.dir, "log", "-1", "--format=%an|%ae|%aI|%cn|%ce|%s|%b"))
+	assert.Equal(t, "Other Person|other@example.com|2001-02-03T04:05:06+07:00|t|t@example.com|picked|", gitIn(t, rig.dir, "log", "-1", "--format=%an|%ae|%aI|%cn|%ce|%s|%b"))
 }
 
 func TestAgentCommits_RewroteIsReadFromTheAgentsOwnHead(t *testing.T) {
@@ -238,7 +240,7 @@ func TestAgentCommits_ACommitOfAFailedRunIsWrittenBeforeTheNextRunStarts(t *test
 	_, err = engine.RunFile("13", testProject, flowFile(t, commitFlow("edits = False, "), "work\n"), RunSandbox(rig.sandbox))
 
 	require.NoError(t, err)
-	assert.Equal(t, cloneIdent+"|half|", commitsSince(t, rig.dir, rig.head, "%an|%ae|%cn|%ce|%s|%b"))
+	assert.Equal(t, agentIdent+"|half|", commitsSince(t, rig.dir, rig.head, "%an|%ae|%cn|%ce|%s|%b"))
 }
 
 func TestEngineCommit_TheIdentityIsReadBeforeTheAgentStarts(t *testing.T) {
