@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -72,13 +73,17 @@ func TestGoInstall_TheReleaseCheckInstallsTheTagInAFreshFolderAndReadsTheVersion
 				assert.Contains(t, string(out), row.refusal)
 			}
 
-			log, err := os.ReadFile(calls)
+			log, err := os.ReadFile(filepath.Clean(calls))
 			require.NoError(t, err)
 
 			lines := strings.Split(strings.TrimSpace(string(log)), "\n")
 			require.Len(t, lines, row.calls, string(log))
 			assert.Contains(t, lines[0], "go install github.com/tobocop2/beehest/cmd/beehest@"+row.tag+" ")
-			assert.Regexp(t, `cwd=(\S+) gobin=\S+/bin gomodcache=\S+/mod gowork=off$`, lines[0])
+			// The program and the module cache are in the folder that the call runs in, and that folder is not this checkout.
+			folders := regexp.MustCompile(`cwd=(\S+) gobin=(\S+)/bin gomodcache=(\S+)/mod gowork=off$`).FindStringSubmatch(lines[0])
+			require.NotNil(t, folders, lines[0])
+			assert.Equal(t, []string{folders[1], folders[1]}, folders[2:])
+			assert.NotContains(t, folders[1], filepath.Dir(flowRepoPath(t, "go.mod")))
 		})
 	}
 }
