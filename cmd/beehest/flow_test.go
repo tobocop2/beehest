@@ -80,6 +80,20 @@ func TestDepsOn_TheEngineGetsTheSkillLineOfTheAgentOfEachRunner(t *testing.T) {
 	require.Empty(t, deps.SkillLine("missing", "review"), "a runner that the config lacks has none")
 }
 
+func TestDepsOn_TheEngineGetsWhetherTheAgentOfEachRunnerCanCapItsCost(t *testing.T) {
+	t.Parallel()
+
+	cfg := config.Config{Runners: []model.Runner{
+		{Name: "a", Agent: claude.Name}, {Name: "o", Agent: opencode.Name}, {Name: "c", Agent: codex.Name}, {Name: "g", Agent: gemini.Name}, {Name: "x", Agent: "no-such-agent"},
+	}}
+
+	deps := depsOn(cfg, flow.Options{StateDir: t.TempDir()}, logins{}, newAdapters(nil, nil, nil))
+
+	for runner, want := range map[string]bool{"a": true, "o": true, "c": false, "g": false, "x": false, "missing": false} {
+		require.Equal(t, want, deps.CapsCost(runner), runner)
+	}
+}
+
 func TestFlowFactory_ARunForAnUnknownProjectEndsWithAnErrorAndNoPanic(t *testing.T) {
 	t.Parallel()
 

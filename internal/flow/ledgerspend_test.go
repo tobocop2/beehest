@@ -65,7 +65,7 @@ func TestSpend_TheBudgetReadsTheLedgerNotTheRuns(t *testing.T) {
 		seedSpend(t, engine, "c2", runID("1", 1), "1", time.Now(), 3.0)
 		seedSpend(t, engine, "c3", runID("9", 1), "9", time.Now(), 100.0)
 
-		got, err := engine.checkCaps("q", runID("1", 1))
+		got, err := engine.checkCaps("q", runID("1", 1), "")
 
 		require.NoError(t, err)
 		require.NotNil(t, got.Stop, "the two rows of the tree are over the cap, and no run of the store holds them")
@@ -82,7 +82,7 @@ func TestSpend_TheBudgetReadsTheLedgerNotTheRuns(t *testing.T) {
 		seedSpend(t, engine, "c2", runID("2", 1), "2", time.Now(), 3.0)
 		seedSpend(t, engine, "c3", runID("3", 1), "3", time.Now().Add(-8*24*time.Hour), 100.0)
 
-		got, err := engine.checkCaps("q", runID("4", 1))
+		got, err := engine.checkCaps("q", runID("4", 1), "")
 
 		require.NoError(t, err)
 		require.NotNil(t, got.Stop, "the two rows of the week are over the cap, and no run of the store holds them")
@@ -99,7 +99,7 @@ func TestTreeCap_AnExecutionWithNoCostFailsTheCheckAndNamesTheCap(t *testing.T) 
 	seedSpend(t, engine, "c1", runID("1", 1), "1", time.Now(), 1.0)
 	seedSpend(t, engine, "c2", runID("1", 1), "1", time.Now(), nil)
 
-	got, err := engine.checkCaps("q", runID("1", 1))
+	got, err := engine.checkCaps("q", runID("1", 1), "")
 
 	require.ErrorContains(t, err, "the cost is unknown")
 	require.ErrorContains(t, err, "agents.max_tree_budget_usd")
@@ -116,7 +116,7 @@ func TestTreeCap_ACapCheckWhoseLedgerReadFailsReturnsTheErrorAndNoStop(t *testin
 
 	failing := &Engine{ctx: engine.ctx, ledger: closed, maxTreeBudget: 5}
 
-	got, err := failing.checkCaps("q", runID("1", 1))
+	got, err := failing.checkCaps("q", runID("1", 1), "")
 
 	require.ErrorContains(t, err, "sum the spend in the ledger")
 	assert.Nil(t, got.Stop)
@@ -254,7 +254,7 @@ func TestTreeCap_AnAgentOfASiblingThatRunsNowAddsNothingAndDoesNotFailTheCheck(t
 	_, err := engine.startSpend(t.Context(), PhaseInput{Run: runID("1", 1), Tree: runID("1", 1), Item: "1", Call: "agent:x#1"})
 	require.NoError(t, err)
 
-	got, err := engine.checkCaps("q", runID("1", 1))
+	got, err := engine.checkCaps("q", runID("1", 1), "")
 
 	require.NoError(t, err, "the cost of a running agent is still to come, so it is not an unknown cost")
 	assert.Nil(t, got.Stop)
