@@ -23,9 +23,11 @@
   <a href="https://opencode.ai"><img src="https://img.shields.io/badge/agent-OpenCode-ebbcba?logo=opencode&logoColor=ebbcba&style=flat-square&labelColor=191724" alt="Agent: OpenCode"></a>
 </p>
 
-<p align="center"><strong>Early release.</strong> The workflow API, the commands and the file formats can still change. Do not run it on work you cannot lose.</p>
+<p align="center"><strong>beehest is a workflow engine for coding agents.</strong></p>
 
 <p align="center"><strong>Agents can do the work, but left alone they don't reliably follow a process. beehest runs them through yours.</strong></p>
+
+<p align="center"><strong>Early release.</strong> The workflow API, the commands and the file formats can still change. Do not run it on work you cannot lose.</p>
 
 ## What beehest is
 
@@ -42,9 +44,26 @@ It is for developers who use coding agents and want the same process on every jo
 - **A crash does not cost you the run.** Run the same command again, and it resumes at the step that stopped.
 - **Built for coding loops, not limited to them.** See the [examples](#examples).
 
+## Where beehest fits
+
+beehest runs the process around your agents. You write the process once. beehest then works through your tasks, runs your tests as a gate, has another agent review the exact commit, and resumes after a crash.
+
+| Tools | What they do well | What you still have to build |
+|---|---|---|
+| [Claude Code workflows](https://code.claude.com/docs/en/workflows) | Run many subagents from one script, and resume inside a session | A run that continues by itself after you quit. Tests and git commands go through an agent, not the script |
+| [Claude Squad](https://github.com/smtg-ai/claude-squad), [Conductor](https://www.conductor.build/docs/) | Run several agents side by side, each in its own workspace | The order of the steps. You start the review and the merge yourself |
+| [Temporal](https://docs.temporal.io/temporal), [DBOS](https://docs.dbos.dev/golang/tutorials/workflow-tutorial), [Restate](https://docs.restate.dev/) | Survive crashes, wait and retry | The git, review and merge steps of code work |
+| Agent frameworks, such as [CrewAI](https://docs.crewai.com/introduction) | Let you build your own agents and agent workflows | The git, test, review and merge steps that deliver code |
+
+[Archon](https://github.com/coleam00/Archon) is the closest tool. You describe the work in YAML workflows, and it runs coding agents through them, with queues, budgets, approval waits and a review before the merge. In beehest the workflow is code in [Starlark](https://github.com/bazelbuild/starlark), not a YAML graph. Starlark has no clock, no randomness and no I/O, so a workflow file acts only through recorded steps.
+
+You do not need beehest if you run one task at a time and watch it. Your coding agent is enough.
+
 ## Contents
 
+- [Where beehest fits](#where-beehest-fits): what you get, and what you would have to build without it.
 - [What it looks like](#what-it-looks-like): one short workflow, step by step.
+- [The building blocks](#the-building-blocks): the steps that a workflow calls.
 - [Quickstart](#quickstart): install and run it.
 - [What beehest takes off your agent](#what-beehest-takes-off-your-agent): for developers who already run agent loops.
 - [What it connects to](#what-it-connects-to): agents, forges, work trackers and build hosts.
@@ -109,6 +128,33 @@ What each part does:
 - If the review does not approve, the `fix` step gets the findings, and the loop runs again.
 
 Each call (`agent`, `gate`, `push`) is one recorded step. If the run stops, the same command resumes it at the step that was running. This workflow is a shortened form of [`examples/local`](examples/local).
+
+## The building blocks
+
+A workflow is made of these calls. These are the ones to learn first.
+
+| Block | What it does | Call |
+|---|---|---|
+| **Do work** | | |
+| `agent` | Runs one agent step with its own prompt. | `agent(name = "plan", prompt = "prompts/plan.md", model = "opus")` |
+| `command` | Runs a program and returns its exit code and output. | `command(name = "deploy", run = ["deploy-staging", item.id])` |
+| `gate` | Runs your test command, and the engine reads the result. | `gate(name = "check")` |
+| **Wait and talk** | | |
+| `wait` | Asks a person and waits for the answer. | `wait(question, name = "promote")` |
+| `send` | Sends a message to another run. | `send(to = "parent", topic = "verdict", value = verdict)` |
+| `recv` | Waits for the next message of a topic. | `recv("draft", timeout = "1h")` |
+| **Run many** | | |
+| `spawn` | Starts one run of the workflow for each item. | `spawn(items = ["a", "b"], entry = "worker")` |
+| `gather` | Waits for all of those runs. | `gather(started.runs)` |
+| `first_of` | Waits until one of those runs ends. | `first_of(runs = started.runs)` |
+| **Deliver** | | |
+| `push` | The engine pushes a commit, so the agent holds no credential. | `push(branch = item.id, head = check.head, expect = "")` |
+| `pr_open` | Opens the draft pull request of the item. | `pr_open(title = item.title, body = item.body, base = "main")` |
+| `merge` | Merges pull requests that passed the gate together. | `merge(name = "land", members = members, base = "main", repo = repo, gate = check, hold = "hold", own = own)` |
+
+Each of these calls is saved when it ends. After a crash, a finished call does not run again. A call that was running when the run stopped can run again, and [a few are not safe to repeat today](docs/design/workflow-files.md#a-step-that-ran-when-the-engine-stopped).
+
+The full list of calls is in [workflow files](docs/design/workflow-files.md#builtins).
 
 ## Quickstart
 
