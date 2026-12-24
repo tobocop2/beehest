@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"time"
 
+	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/cli"
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
@@ -290,7 +292,7 @@ func depsOn(cfg config.Config, opts flow.Options, picks logins, table adapters) 
 		RefuseGate: gateRefusal(cfg.Projects, enforcers.Refusal),
 		GateStatus: gateStatusReads{pulls: life.pulls},
 		Repository: repositoryOf(cfg.Projects),
-		Facts:      factsOf(cfg, table), Slots: slotsOf(cfg.Projects), SkillLine: skillLineOf(cfg.Runners, table),
+		Facts:      factsOf(cfg, table), Slots: slotsOf(cfg.Projects), SkillLine: skillLineOf(cfg.Runners, table), CapsCost: capsCostOf(cfg.Runners, table),
 	}
 }
 
@@ -305,15 +307,9 @@ func checkedAgents(steps agents, table adapters, box gaterun.Sandbox) agents {
 // for a runner whose agent has no adapter, and for an agent CLI with no such line.
 func skillLineOf(runners []model.Runner, table adapters) func(runner, skill string) string {
 	return func(runner, skill string) string {
-		for _, found := range runners {
-			if found.Name != runner {
-				continue
-			}
-
-			if adapter := table.agent(found.Agent); adapter != nil {
-				if line := adapter.Profile().SkillLine; line != nil {
-					return line(skill)
-				}
+		if adapter := adapterOfRunner(runners, table, runner); adapter != nil {
+			if line := adapter.Profile().SkillLine; line != nil {
+				return line(skill)
 			}
 		}
 
@@ -349,6 +345,25 @@ func runnerSkillLoads(runners []model.Runner, table adapters) map[string]bool {
 	}
 
 	return loads
+}
+
+// capsCostOf says whether the agent CLI of a runner can cap the cost of a step. It is false for a runner with no adapter.
+func capsCostOf(runners []model.Runner, table adapters) func(runner string) bool {
+	return func(runner string) bool {
+		adapter := adapterOfRunner(runners, table, runner)
+
+		return adapter != nil && adapter.Profile().CapsCost()
+	}
+}
+
+// adapterOfRunner returns the adapter of the agent of the runner, or nil for a runner that the config lacks and for one whose agent has no adapter.
+func adapterOfRunner(runners []model.Runner, table adapters, name string) agent.Adapter { //nolint:ireturn // the table holds each adapter by the interface
+	at := slices.IndexFunc(runners, func(runner model.Runner) bool { return runner.Name == name })
+	if at < 0 {
+		return nil
+	}
+
+	return table.agent(runners[at].Agent)
 }
 
 // repositoryOf tells whether a project has a git repository. A project that the config does not hold counts as one that has it.

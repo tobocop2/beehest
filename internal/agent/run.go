@@ -292,8 +292,8 @@ func optionProblem(spec Spec, p Profile) string {
 		return p.Binary + " has no option to resume a session, so the run does not start. Remove resume from the step."
 	}
 
-	if spec.MaxBudget > 0 && p.BudgetFlag == "" && !p.StreamsCost {
-		return p.Binary + " has no option to cap the cost, so the run does not start. Set agents.max_budget_usd to 0."
+	if spec.MaxBudget > 0 && !p.CapsCost() {
+		return p.Binary + " has no option to cap the cost, so the run does not start. Set agents.max_budget_usd to 0 and remove max_budget_usd from the step."
 	}
 
 	return subagentProblem(spec, p)

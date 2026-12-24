@@ -419,6 +419,15 @@ func (e *Engine) skillLine(runner, skill string) string {
 	return e.deps.SkillLine(runner, skill)
 }
 
+// capAdvice says what the user can set, besides a cap of 0, so that a later step of the runner that stops does not leave its cost unknown.
+func (e *Engine) capAdvice(runner string) string {
+	if e.deps.CapsCost != nil && e.deps.CapsCost(runner) {
+		return "Also set max_budget_usd in agents() of runners.star or in the agent() call: a step that stops after that counts at that cap"
+	}
+
+	return "This is the only way to go on: the agent CLI of runner " + runner + " has no option to cap the cost, so a step of it with max_budget_usd does not start"
+}
+
 // registered returns the engine when the registration worked. When it failed, it shuts the engine down, so the folder lock and the store do not stay open.
 func (e *Engine) registered(ctx context.Context, err error) (*Engine, error) {
 	if err == nil {

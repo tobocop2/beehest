@@ -94,6 +94,11 @@ type Profile struct {
 	Input *Input
 }
 
+// CapsCost says whether beehest can cap the dollars of one run of the CLI: the CLI has an option for it, or it reports the dollars of each step.
+func (p Profile) CapsCost() bool {
+	return p.BudgetFlag != "" || p.StreamsCost
+}
+
 // NoUsage returns the reading of an agent that cannot report usage. The pool picks such a runner only when no runner of the config reports usage.
 func NoUsage(name model.Agent) model.Reading {
 	return model.Unknown("the " + string(name) + " agent cannot report usage")

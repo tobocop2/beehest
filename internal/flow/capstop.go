@@ -61,7 +61,7 @@ const capLookStepName = "agent/caps"
 // lookAtCaps is the look at the caps that opens a phase, as a recorded step. A rerun of the phase rewinds to it, so every agent run looks first.
 func (e *Engine) lookAtCaps(ctx dbos.Context, in PhaseInput) (capCheck, error) {
 	return runStep(e, ctx, capLookStepName, func(context.Context) (capCheck, error) {
-		return e.checkCaps(in.Call, in.Run)
+		return e.checkCaps(in.Call, in.Run, in.Login)
 	})
 }
 
@@ -103,7 +103,7 @@ func (e *Engine) weekCap() capLimit {
 
 // checkCaps reads the caps and the sums they count for the item run run. A cap of 0 is not read. The run sum reads the records of the run and its lost executions in the ledger, so a resume keeps it.
 // The tree and week sums read the ledger. An unknown cost can be in more than one sum, so the refusal names each cap that holds it.
-func (e *Engine) checkCaps(name, run string) (capCheck, error) {
+func (e *Engine) checkCaps(name, run, runner string) (capCheck, error) {
 	var held []capLimit
 
 	var unpriced []ledger.Unpriced
@@ -123,7 +123,7 @@ func (e *Engine) checkCaps(name, run string) (capCheck, error) {
 		}
 	}
 
-	return capCheck{}, unknownCost(name, held, e.firstUnreported(unpriced))
+	return capCheck{}, unknownCost(name, held, e.firstUnreported(unpriced), e.capAdvice(runner))
 }
 
 // sumOf reads the sum that a cap counts for a run, and the executions of it that hold no cost in the ledger.
@@ -342,7 +342,7 @@ func (e *Engine) firstUnreported(unpriced []ledger.Unpriced) unreported {
 
 // unknownCost is the refusal of an agent step under the caps whose sums hold an unknown cost, or nil for no cap. It names each cap, because a cap that stays set refuses the step again,
 // and the step that ended before it reported its cost, or else the price of the model. A price does not help after such a step, because beehest does not price a run that it ended.
-func unknownCost(name string, held []capLimit, ended unreported) error {
+func unknownCost(name string, held []capLimit, ended unreported, advice string) error {
 	if len(held) == 0 {
 		return nil
 	}
@@ -353,8 +353,8 @@ func unknownCost(name string, held []capLimit, ended unreported) error {
 		return fmt.Errorf("the agent step %s does not start: %s, but the cost is unknown for the earlier agent step %s of run %s. "+
 			"%s, and the step had no cost cap, so the cap cannot be checked. "+
 			"To go on past this step, set %s to 0 for no cap, restart beehest and run beehest resume for the item. "+
-			"Also set max_budget_usd in agents() of runners.star or in the agent() call: a step that stops after that counts at that cap",
-			name, limits, strings.TrimSuffix(ended.Name, ledger.RerunMark), ended.Run, ended.why, settings)
+			"%s",
+			name, limits, strings.TrimSuffix(ended.Name, ledger.RerunMark), ended.Run, ended.why, settings, advice)
 	}
 
 	return fmt.Errorf("the agent step %s does not start: %s, but the cost is unknown for an earlier agent step "+

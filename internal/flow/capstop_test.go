@@ -139,7 +139,7 @@ func TestCapStop_ACapCheckWithNoCapReadsNoSum(t *testing.T) {
 	// Every read of the store fails at its first read, so a check that read a sum would fail.
 	failing := &Engine{ctx: &failingRead{Context: engine.ctx, at: 1}}
 
-	got, err := failing.checkCaps("q", runID("1", 1))
+	got, err := failing.checkCaps("q", runID("1", 1), "")
 
 	require.NoError(t, err)
 	assert.Nil(t, got.Stop)
@@ -163,7 +163,7 @@ func TestCapStop_ACapCheckWhoseTreeReadFailsReturnsTheErrorAndNoStop(t *testing.
 	// The tree cap is set and the first read of the climb fails.
 	failing := &Engine{ctx: &failingRead{Context: engine.ctx, at: 1}, maxTreeBudget: 5}
 
-	got, err := failing.checkCaps("q", runID("1", 1))
+	got, err := failing.checkCaps("q", runID("1", 1), "")
 
 	require.ErrorContains(t, err, "the store failed")
 	assert.Nil(t, got.Stop, "no stop comes with the error")
@@ -285,7 +285,7 @@ func TestCapStop_ACapCheckWhoseRunReadFailsReturnsTheErrorAndNoStop(t *testing.T
 	// The run cap is set and the read of the steps of the item run fails.
 	failing := &Engine{ctx: &failingRead{Context: engine.ctx, at: 1}, maxRunBudget: 5}
 
-	got, err := failing.checkCaps("q", runID("1", 1))
+	got, err := failing.checkCaps("q", runID("1", 1), "")
 
 	require.ErrorContains(t, err, "read the steps of "+runID("1", 1))
 	require.ErrorContains(t, err, "the store failed")

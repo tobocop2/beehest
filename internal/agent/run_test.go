@@ -198,7 +198,7 @@ func TestRunner_RefusesACapThatTheCLIHasNoFlagFor(t *testing.T) { //nolint:paral
 	budget := agent.Runner{}.Run(context.Background(), f.spec)
 
 	assert.Equal(t, agent.OutcomeNotStarted, budget.Outcome)
-	assert.Contains(t, budget.Note, "no option to cap the cost, so the run does not start. Set agents.max_budget_usd to 0.")
+	assert.Contains(t, budget.Note, "no option to cap the cost, so the run does not start. Set agents.max_budget_usd to 0 and remove max_budget_usd from the step.")
 }
 
 // noFlags is an adapter whose CLI has no model, resume or cap option.
