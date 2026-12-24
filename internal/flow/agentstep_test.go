@@ -1266,7 +1266,7 @@ func TestAgentStep_AFolderWhoseHeadCannotBeReadStopsThePinCheckAndTheRenderStepB
 	require.NoError(t, os.WriteFile(filepath.Join(prompts, "a.md"), []byte("Work.\n"), 0o600))
 
 	s := &script{in: ItemInput{File: filepath.Join(prompts, "workflow.star")}}
-	a := agentArgs{git: notARepository, prompt: "a.md", data: map[string]any{}}
+	a := agentArgs{git: notARepository, prompt: "a.md", data: map[string]any{}, identity: &agent.GitIdentity{}}
 
 	got, err := s.renderStep(a, "login")(t.Context())
 

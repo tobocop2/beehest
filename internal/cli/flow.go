@@ -94,12 +94,19 @@ type Steering interface {
 	Resuming
 	Forking
 	Holding
-	// OpenRun returns the open run of the item: its pinned workflow file and the sandbox mode that it uses.
-	OpenRun(item string) (flow.OpenRun, error)
-	// JoinRun gives the item to the engine that holds the state folder and waits for its result.
-	JoinRun(ctx context.Context, item, project, file string, options ...flow.RunOption) (flow.ItemResult, error)
+	Starting
 	Canceling
 	Close() error
+}
+
+// Starting reads what a start of an item meets, and gives the item to an engine that runs already.
+type Starting interface {
+	// OpenRun returns the open run of the item: its pinned workflow file and the sandbox mode that it uses.
+	OpenRun(item string) (flow.OpenRun, error)
+	// CheckStart returns the refusal that a start of the item on an engine of the command would give, and changes nothing.
+	CheckStart(ctx context.Context, item, project, file string, options ...flow.RunOption) error
+	// JoinRun gives the item to the engine that holds the state folder and waits for its result.
+	JoinRun(ctx context.Context, item, project, file string, options ...flow.RunOption) (flow.ItemResult, error)
 }
 
 // Resuming reopens failed and canceled runs.
@@ -561,7 +568,8 @@ func chooseProject(cfg config.Config, named []string) (string, error) {
 }
 
 // runItem takes the item to the end of its run. An open run continues with the file that it pinned, so a folder without a workflow file is enough for it.
-// The pinned file is read through the client, which launches nothing: a refused run never opens the engine.
+// The pinned file is read through the client, which launches nothing, and the client says whether the start is refused: a refused run never opens the engine,
+// whose launch would recover the other open items.
 // When an engine already holds the state folder, as beehest serve does, the run joins that engine and the command waits for the result.
 func (f flowCommands) runItem(stdout, stderr io.Writer, cfg config.Config, opts flow.Options, item, project, file string) error {
 	client, err := f.factory.Client(f.ctx, cfg, opts)
@@ -578,7 +586,8 @@ func (f flowCommands) runItem(stdout, stderr io.Writer, cfg config.Config, opts 
 		return f.joinEngine(stdout, stderr, client, cfg, opts, item, project, chosen)
 	}
 
-	if err := client.Close(); err != nil {
+	refused := client.CheckStart(f.ctx, item, project, chosen, startsOf(cfg, project, opts)...)
+	if err := errors.Join(refused, client.Close()); err != nil {
 		return err
 	}
 

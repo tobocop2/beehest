@@ -641,7 +641,7 @@ func TestPredeclared_NamesTheBuiltinsOfEveryModuleOfTheListAndJson(t *testing.T)
 func TestPredeclared_EveryBuiltinReadsItsKeywordsFromTheSignature(t *testing.T) {
 	t.Parallel()
 
-	table := (&script{e: &Engine{registry: moduleRegistry(t)}}).predeclared()
+	table := (&script{e: newHarness(t).engine(t)}).predeclared()
 
 	for _, name := range workflow.Signed() {
 		fn, ok := table[name].(*starlark.Builtin)

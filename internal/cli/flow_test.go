@@ -211,6 +211,9 @@ type fakeSteering struct {
 	joinedDebounces []time.Duration
 	// joinedContinues lists the run id that each JoinRun call waited for.
 	joinedContinues []string
+	// startRefusal is what CheckStart returns, and checked lists its calls.
+	startRefusal error
+	checked      []string
 	// joinRefusal is what JoinRun returns when the engine refuses the start: before the call says that it joined.
 	joinRefusal error
 	// joinErrs are the errors of the first calls of JoinRun, one for each call, before joinErr applies.
@@ -277,6 +280,17 @@ func (s *fakeSteering) JoinRun(ctx context.Context, item, project, file string, 
 }
 
 // OpenRun returns the open run that the test set: a pinned file, or openRun with the stored mode openMode. The mode is the one that the real function gives.
+func (s *fakeSteering) CheckStart(_ context.Context, item, project, file string, options ...flow.RunOption) error {
+	var in flow.ItemInput
+	for _, option := range options {
+		option(&in)
+	}
+
+	s.checked = append(s.checked, item+"@"+project+" "+file+" "+in.Continues)
+
+	return s.startRefusal
+}
+
 func (s *fakeSteering) OpenRun(_ string) (flow.OpenRun, error) {
 	if err := cmp.Or(s.pinnedErr, s.openErr); err != nil {
 		return flow.OpenRun{}, err

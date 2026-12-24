@@ -52,7 +52,7 @@ func (l Lanes) Ensure(ctx context.Context, project, item, start, base string) (s
 	var dir string
 
 	if err := l.Clones.Hold(ctx, project, func(clone string) (held error) {
-		dir, held = l.ensureLocked(ctx, found, clone, item, start, base)
+		dir, held = l.ensureImported(ctx, found, clone, item, start, base)
 
 		return held
 	}); err != nil {
@@ -60,6 +60,16 @@ func (l Lanes) Ensure(ctx context.Context, project, item, start, base string) (s
 	}
 
 	return dir, nil
+}
+
+// ensureImported finds or adds the worktree of the item, then gives its lane the branches and tags that a push of the engine sent.
+func (l Lanes) ensureImported(ctx context.Context, project config.Project, clone, item, start, base string) (string, error) {
+	dir, err := l.ensureLocked(ctx, project, clone, item, start, base)
+	if err != nil {
+		return "", err
+	}
+
+	return dir, l.Clones.importPushed(ctx, project.Name, LaneOf(clone, item))
 }
 
 // ensureLocked finds or adds the worktree of the item while Ensure holds the lock of the clone.
