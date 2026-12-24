@@ -58,12 +58,16 @@ func TestDepsOn_OneTestScopeDecidesForAgentStepsAndCommandSteps(t *testing.T) { 
 		deps := depsOn(cfg, flow.Options{StateDir: t.TempDir()}, logins{}, table)
 		commands, ok := deps.Commands.(engineCommands)
 		require.True(t, ok)
+		gates, ok := deps.Gate.(gateWithState)
+		require.True(t, ok)
+		require.NotNil(t, gates.sandbox.Scoped, "%s: a sandboxed gate", name)
 
 		for range 2 {
 			step, ok := commands.run.Exec(proc.ExecRunner{Binary: "sh"}).(proc.ExecRunner)
 			require.True(t, ok)
 			assert.Equal(t, tc.want, step.Reap, "%s: a command step", name)
 			assert.Equal(t, tc.want, deps.Scoped(), "%s: an agent step", name)
+			assert.Equal(t, tc.want, gates.sandbox.Scoped(), "%s: a sandboxed gate", name)
 		}
 
 		assert.Equal(t, tc.calls, calls(), "%s: one test scope for both kinds of step", name)

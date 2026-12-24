@@ -50,7 +50,8 @@ pool(
 # trace_parent is true or false. The default is false. When true, each agent process gets one TRACEPARENT that names the run and the step, so the spans of one run share a trace id.
 # beehest exports no span and passes no exporter setting: the agent CLI exports its own spans.
 # reap_leftovers is true or false. The default is true. When true, a step that ends also stops the processes that it left behind, also those that left the process group with setsid.
-# On a host with no systemd user session, agent steps and command steps keep the kill of the process group only, with one warning in the log. A command step with max_new_processes does not start there.
+# This covers agent steps, command steps and the commands that run under the sandbox. A project gate with the sandbox off keeps the kill of the process group only.
+# On a host with no systemd user session, the steps keep the kill of the process group only, with one warning in the log. A command step with max_new_processes does not start there.
 # Call agents() once.
 agents(
     max_concurrent = 2,

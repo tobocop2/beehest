@@ -252,11 +252,12 @@ func newEngineOn(ctx context.Context, cfg config.Config, opts flow.Options, read
 }
 
 // commandsOf returns the sandbox of the gates and the programs of the command steps over the worktrees. scoped says whether the steps of the engine run in a systemd user scope.
-// The agent steps get the same function, so one test scope decides for both kinds of step and one warning names them.
+// The sandbox and the agent steps get the same function, so one test scope decides for every step and one warning names them.
 func commandsOf(cfg config.Config, trees worktrees, folders *fstree.Folders, table adapters) (box gaterun.Sandbox, programs program.Programs, scoped func() bool) {
 	box = newGateSandbox(cfg.Projects, worktree.CloneLock{Repos: trees.repos}, folders)
 	box.Developer = table.developer
 	scoped = proc.ScopesStart(cfg.Agents.ReapLeftovers, proc.ProbeScope, table.runLog.logger)
+	box.Scoped = scoped
 	wiring := wiringOf(cfg, trees, box, table)
 	wiring.Scoped = scoped
 
