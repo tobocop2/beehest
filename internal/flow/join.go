@@ -129,27 +129,65 @@ func (c *Client) moveNamed(ctx context.Context, plan attemptPlan, item, named st
 }
 
 // moveHeld is the move while probe.lock is held. It reads the run again: a run that another mover already put on this build needs no move.
-// A start that names a run reads that run and no other: when it is over, nothing moves and the join gives its end.
 func (c *Client) moveHeld(ctx context.Context, item, named string) error {
-	last, err := c.runToMove(item, named)
-	if err != nil || last.Status.ApplicationVersion == c.version {
+	last, move, err := c.movable(ctx, item, named)
+	if err != nil || !move {
 		return err
-	}
-
-	if last.terminal() && named != "" {
-		return nil
-	}
-
-	if last.terminal() {
-		return fmt.Errorf("%w: %s ended before it could move to this build. Run beehest run %s again", ErrWrongState, last.Status.ID, item)
-	}
-
-	if err := c.requireMovable(ctx, item, last); err != nil {
-		return namedVersions(err, last, c.version)
 	}
 
 	// The cancel and the release bound their own work, as beehest resume --on-this-build does with no context.
 	return c.cancelAndReopenHeld(item, last, nil) //nolint:contextcheck // see the comment above
+}
+
+// movable reads the run that a move acts on, reports whether it has to move, and refuses a run that cannot. It changes nothing.
+// A start that names a run reads that run and no other: when it is over, nothing moves and the join gives its end.
+func (c *Client) movable(ctx context.Context, item, named string) (run, bool, error) {
+	last, err := c.runToMove(item, named)
+	if err != nil || last.Status.ApplicationVersion == c.version || last.terminal() && named != "" {
+		return last, false, err
+	}
+
+	if last.terminal() {
+		return last, false, fmt.Errorf("%w: %s ended before it could move to this build. Run beehest run %s again", ErrWrongState, last.Status.ID, item)
+	}
+
+	if err := c.requireMovable(ctx, item, last); err != nil {
+		return last, false, namedVersions(err, last, c.version)
+	}
+
+	return last, true, nil
+}
+
+// CheckStart returns the refusal that a start of the item on an engine of the caller would give, from what the store holds. It changes nothing,
+// so a caller asks before it opens its engine: the launch of an engine recovers every open run, and a refused start must not do that.
+func (c *Client) CheckStart(ctx context.Context, item, project, file string, options ...RunOption) error {
+	in, err := pinnedInput(c.checker, item, project, file, options...)
+	if err != nil {
+		return err
+	}
+
+	if err := in.check(); err != nil {
+		return err
+	}
+
+	last, found, err := latestRun(c.store(), in.Item)
+	if err != nil {
+		return err
+	}
+
+	// A replace cancels the open run and starts the next attempt, so only the project of that run can refuse it. A delayed run that a debounced start takes over stays.
+	if in.OnOpen == workflow.OnOpenReplace && in.Continues == "" && found && !last.terminal() && (in.Debounce == 0 || !last.delayed()) {
+		return startProject(last, in.Item, in.Project)
+	}
+
+	plan, err := c.startPlan(last, found, in, false)
+	if err != nil || !plan.Move {
+		return err
+	}
+
+	_, _, err = c.movable(ctx, in.Item, in.Continues)
+
+	return err
 }
 
 // runToMove reads the run that the move acts on: the run that the start names, or the newest run of the item when it names none.
