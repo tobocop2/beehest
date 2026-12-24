@@ -47,4 +47,6 @@ func TestRun_TheHelpSaysAReplaceJoinsAnOpenPass(t *testing.T) {
 
 	require.Equal(t, 0, code, stderr)
 	assert.Contains(t, stdout, "has an open pass is the exception: the command joins the pass")
+	assert.Contains(t, stdout, "An open pass is again the exception: the start joins it.", "with a window too")
+	assert.Contains(t, stdout, "A later pass of the round runs on, and a new beehest run <item> joins it.")
 }

@@ -8,8 +8,6 @@ import (
 	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
-
-	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 const (
@@ -309,11 +307,16 @@ func (c *Client) planHandle(ctx context.Context, in ItemInput) (dbos.WorkflowHan
 		return nil, err
 	}
 
+	return c.moveAndHandle(ctx, plan, in, last, found)
+}
+
+// moveAndHandle does what the plan says: it moves the run of another build to this build, then joins the run or queues the next attempt.
+func (c *Client) moveAndHandle(ctx context.Context, plan attemptPlan, in ItemInput, last run, found bool) (dbos.WorkflowHandle[ItemResult], error) {
 	if err := c.moveInStart(ctx, plan, in); err != nil {
 		return nil, err
 	}
 
-	in, err = in.withBaseOf(last, found)
+	in, err := in.withBaseOf(last, found)
 	if err != nil {
 		return nil, err
 	}
@@ -356,14 +359,14 @@ func (c *Client) liveVersion() (string, error) {
 }
 
 // sameConfigAsEngine refuses a start when the engine that runs loaded another config than this client. The engine reads the config once, so a run that it starts would use the old values.
-// A start with the policy replace holds probe.lock already, so it reads the engine under that lock.
+// A start that replaces holds probe.lock already, so it reads the engine under that lock.
 func (c *Client) sameConfigAsEngine(in ItemInput) error {
 	if c.configDigest == "" {
 		return nil
 	}
 
 	state := engineState
-	if in.OnOpen == workflow.OnOpenReplace {
+	if in.replaces() {
 		state = engineStateHeld
 	}
 
