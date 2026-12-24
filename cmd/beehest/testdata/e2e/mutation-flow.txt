@@ -1,0 +1,350 @@
+# scripts/mutation-pr.sh on internal/flow: gremlins runs with the tests of the changed test files first, and each mutant
+# that they do not kill then runs alone against every test of the folder.
+# Only gremlins, go, timeout and date are stubs. The stub gremlins writes one line for each start to starts: the -run pattern of GOFLAGS
+# for a run on the diff, and the id, the -run pattern and the last word of GOFLAGS for a run on one mutant. It runs "go test" with an
+# overlay for one mutant, as gremlins does. A run of every test is "mutant" and ends with the status that ENDS names for its id. A run of
+# the failed tests alone is "alone" and ends with that of ALONE, or 0. A run with the limit of 600 s is "again" and ends with that of AGAIN.
+# The stub go prints FAILS for the overlay. A run with no overlay is the run on the clean code: it writes its words to starts, prints
+# CLEAN and ends with CLEAN_RC. It is "clean-300" when its limit is 300 s.
+[!exec:jq] skip
+[!exec:git] skip
+env HOME=$WORK/home
+env GIT_CONFIG_GLOBAL=/dev/null
+env GIT_CONFIG_NOSYSTEM=1
+chmod 755 fake/gremlins
+chmod 755 fake/timeout
+chmod 755 fake/go
+chmod 755 fake/date
+env PATH=$WORK/fake:$PATH
+
+exec git init -q -b main repo
+mkdir repo/internal/flow
+cp base.go repo/internal/flow/f.go
+cp old_test.go repo/internal/flow/old_test.go
+cp old_test.go repo/internal/flow/gone_test.go
+cp gomod repo/go.mod
+script mutation-pr.sh repo/scripts/mutation-pr.sh
+exec git -C repo add internal go.mod scripts
+exec git -C repo -c user.name=e2e -c user.email=e2e@example.com commit -q -m base
+exec git -C repo checkout -q -b change
+cp chg.go repo/internal/flow/f.go
+cp new_test.go repo/internal/flow/new_test.go
+exec git -C repo rm -q internal/flow/gone_test.go
+exec git -C repo add internal
+exec git -C repo -c user.name=e2e -c user.email=e2e@example.com commit -q -m change
+
+# The changed tests kill one mutant of three. The other two run alone, and every test of the folder kills both. The tests that
+# failed run again without the other tests, by their top names and with the same -parallel: they fail with the mutant, and pass on
+# the clean code in the package of the mutant.
+env FAILS=$WORK/two-failed
+env ENDS='m2=0 m3=0'
+exec sh repo/scripts/mutation-pr.sh main
+cmp starts expected-starts
+stdout '^mutation-pr: internal/flow: every test of the folder judges the 2 mutant\(s\) that the tests of the changed test files did not kill$'
+stdout '^mutation-pr: applied=3 killed=3 lived=0 timed_out=0$'
+stdout '^mutation-pr: end count=0 printed=0$'
+
+# An output that names no failed test, such as that of a crash, gives a clean run of every test and no other run with the mutant.
+rm starts
+env FAILS=$WORK/crashed
+exec sh repo/scripts/mutation-pr.sh main
+grep -count=2 '^clean test -count=1 -run \. \./internal/flow -parallel=16$' starts
+! grep '^alone ' starts
+grep -count=2 '^mutant ' starts
+env FAILS=$WORK/two-failed
+
+# The tests that failed pass with the mutant when they run without the others: the mutant is not judged, and the reason is not the time.
+# The next mutant is judged as before.
+rm starts
+env ALONE='m2=13'
+! exec sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: internal/flow/f\.go:G:m2: tests failed with this mutant, but they pass with it when they run without the other tests: \^\(TestOld\|TestOther\)\$$'
+stdout '^mutation-pr: not judged internal/flow/f\.go:4 CONDITIONALS_NEGATION$'
+stdout '^mutation-pr: no verdict: tests of internal/flow fail beside other tests and pass without them, with 1 of 3 mutant\(s\) not judged$'
+! stdout '^finding: '
+! stdout '^mutation-pr: end '
+grep -count=1 '^clean ' starts
+grep '^alone m3 ' starts
+
+# When the time limit stops another mutant, the reason is the time limit.
+env ENDS='m2=0 m3=124'
+! exec sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: no verdict: the run exceeded MUTATION_TIMEOUT=3600s in the runs of every test of internal/flow, with 2 of 3 mutant\(s\) not judged$'
+
+# The time limit stops the run of the failed tests with the mutant: the mutant is not judged.
+rm starts
+env ENDS='m2=0 m3=0'
+env ALONE='m2=15'
+! exec sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: no verdict: the run exceeded .*, with 1 of 3 mutant\(s\) not judged$'
+grep -count=1 '^clean ' starts
+env ALONE=
+
+# The time ends in the run of the failed tests with the mutant: no clean run starts, because a limit of 0 s would be no limit.
+rm starts
+env LATE=$WORK/late
+! exec sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: no verdict: the run exceeded .*, with 2 of 3 mutant\(s\) not judged$'
+grep -count=1 '^alone ' starts
+! grep '^clean ' starts
+env LATE=
+
+# A test that fails on the clean code too judges no mutant: the run fails with one finding that names the test, and no other mutant starts.
+rm starts
+env CLEAN=$WORK/one-failed
+env CLEAN_RC=1
+! exec sh repo/scripts/mutation-pr.sh main
+stdout -count=1 '^finding: '
+stdout '^finding: internal/flow: tests fail on the code without a mutant, with 16 tests at once, so they judge no mutant: TestOld$'
+! stdout '^mutation-pr: (applied|no verdict|end)'
+grep -count=1 '^mutant ' starts
+
+# A clean run that ran no test proves nothing either.
+env CLEAN=$WORK/no-tests
+env CLEAN_RC=0
+! exec sh repo/scripts/mutation-pr.sh main
+stdout '^finding: internal/flow: tests fail on the code without a mutant'
+
+# A mutant that lived before the red clean run is a finding too. The mutant of the red run is none.
+env CLEAN=$WORK/one-failed
+env CLEAN_RC=1
+env ENDS='m2=13 m3=0'
+! exec sh repo/scripts/mutation-pr.sh main
+stdout -count=2 '^finding: '
+stdout '^finding: internal/flow/f\.go:4: a mutant lived: CONDITIONALS_NEGATION$'
+
+# The time limit stops the clean run: the mutant is not judged.
+env CLEAN_RC=124
+env ENDS='m2=0 m3=0'
+! exec sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: no verdict: .*, with 2 of 3 mutant\(s\) not judged$'
+! stdout '^finding: '
+env CLEAN=
+env CLEAN_RC=
+
+# A mutant that passed its time limit under the changed tests runs once more alone, with a longer limit. It passes that limit too, and
+# the same tests pass on the clean code in half of it: the mutant is timed out, which is a pass, and no run of every test starts.
+rm starts
+env REPORT=timed-out.json
+env ENDS='m2=13'
+env AGAIN='m2=15'
+exec sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: applied=3 killed=2 lived=0 timed_out=1$'
+grep -count=1 '^again m2 \^\(TestNew_One\|TestNew_Two\)\$ -parallel=16$' starts
+grep -count=1 '^clean-300 test -count=1 -run \^\(TestNew_One\|TestNew_Two\)\$ \./internal/flow -parallel=16$' starts
+! grep '^mutant ' starts
+
+# The changed tests kill it in the longer limit.
+rm starts
+env AGAIN='m2=0'
+exec sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: applied=3 killed=3 lived=0 timed_out=0$'
+! grep '^mutant ' starts
+
+# The changed tests do not pass on the clean code in half of the longer limit, so their time limit proves nothing: every test judges the mutant.
+env AGAIN='m2=15'
+env CLEAN_RC=124
+! exec sh repo/scripts/mutation-pr.sh main
+stdout '^finding: internal/flow/f\.go:4: a mutant lived: CONDITIONALS_NEGATION$'
+env CLEAN_RC=
+
+# It lives in the longer limit: every test judges it, and it lives there too.
+env AGAIN='m2=13'
+! exec sh repo/scripts/mutation-pr.sh main
+stdout '^finding: internal/flow/f\.go:4: a mutant lived: CONDITIONALS_NEGATION$'
+stdout '^mutation-pr: applied=3 killed=2 lived=1 timed_out=0$'
+
+# The time limit of the whole run ends before the longer limit: the mutant is no pass.
+env AGAIN='m2=124'
+env ENDS='m2=124'
+! exec sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: not judged internal/flow/f\.go:4 CONDITIONALS_NEGATION$'
+env AGAIN=
+env REPORT=
+
+# A status that the script does not know is no pass.
+env REPORT=unknown.json
+! exec sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: applied=2 killed=2 lived=0 timed_out=0$'
+env REPORT=
+
+# A mutant that lives in the run of every test is a finding.
+env ENDS='m2=0 m3=13'
+! exec sh repo/scripts/mutation-pr.sh main
+stdout '^finding: internal/flow/f\.go:5: a mutant lived: CONDITIONALS_BOUNDARY$'
+stdout '^mutation-pr: applied=3 killed=2 lived=1 timed_out=0$'
+stdout '^mutation-pr: end count=1 printed=1$'
+
+# A run of one mutant that ends with an error of the tool or with a mutant that does not build keeps that status.
+env ENDS='m2=17 m3=16'
+! exec sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: applied=1 killed=1 lived=0 timed_out=0$'
+stdout '^mutation-pr: run error internal/flow/f\.go:4 CONDITIONALS_NEGATION: '
+! stdout '^finding: '
+
+# The time limit stops the run of the last mutant: it is named, and the run has no verdict. A time limit is never a kill or a pass.
+env ENDS='m2=0 m3=124'
+! exec sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: not judged internal/flow/f\.go:5 CONDITIONALS_BOUNDARY$'
+stdout '^mutation-pr: no verdict: the run exceeded MUTATION_TIMEOUT=3600s in the runs of every test of internal/flow, with 1 of 3 mutant\(s\) not judged$'
+! stdout '^mutation-pr: end '
+! stdout '^finding: '
+env ENDS='m2=0 m3=15'
+! exec sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: not judged internal/flow/f\.go:5 CONDITIONALS_BOUNDARY$'
+env ENDS='m2=0 m3=137'
+! exec sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: not judged internal/flow/f\.go:5 CONDITIONALS_BOUNDARY$'
+
+# A mutant that lived before the time ended is a finding all the same.
+env ENDS='m2=13 m3=124'
+! exec sh repo/scripts/mutation-pr.sh main
+stdout '^finding: internal/flow/f\.go:4: a mutant lived: CONDITIONALS_NEGATION$'
+stdout '^mutation-pr: not judged internal/flow/f\.go:5 CONDITIONALS_BOUNDARY$'
+
+# With no time left, the mutants that are left do not start.
+rm starts
+env ENDS='m2=0 m3=0'
+env MUTATION_TIMEOUT=1
+env GREMLINS_SLEEP=2
+! exec sh repo/scripts/mutation-pr.sh main
+grep -count=1 '^diff ' starts
+! grep '^mutant ' starts
+stdout 'with 2 of 3 mutant\(s\) not judged$'
+env MUTATION_TIMEOUT=
+env GREMLINS_SLEEP=
+
+# Another status of the tool stops the run.
+env ENDS='m2=1'
+! exec sh repo/scripts/mutation-pr.sh main
+stdout '^mutation-pr: gremlins exited with status 1$'
+
+# A change with no changed test file: the first part runs no test, so the second part judges each mutant that it left.
+exec git -C repo checkout -q -b untested main
+cp chg.go repo/internal/flow/f.go
+exec git -C repo add internal
+exec git -C repo -c user.name=e2e -c user.email=e2e@example.com commit -q -m untested
+rm starts
+env ENDS='m2=0 m3=0'
+exec sh repo/scripts/mutation-pr.sh main
+grep '^diff \^\(\)\$ --timeout-min 2m$' starts
+grep -count=2 '^mutant ' starts
+
+# A change in a folder below internal/flow has the same two parts.
+exec git -C repo checkout -q -b below main
+mkdir repo/internal/flow/sub
+cp chg.go repo/internal/flow/sub/f.go
+cp new_test.go repo/internal/flow/sub/new_test.go
+exec git -C repo add internal
+exec git -C repo -c user.name=e2e -c user.email=e2e@example.com commit -q -m below
+rm starts
+env REPORT=below.json
+exec sh repo/scripts/mutation-pr.sh main
+grep '^diff \^\(TestNew_One\|TestNew_Two\)\$ --timeout-min 2m$' starts
+grep -count=2 '^mutant ' starts
+grep -count=2 '^clean test .* \./internal/flow/sub -parallel=16$' starts
+
+-- gomod --
+module example.com/r
+
+go 1.27
+-- base.go --
+package flow
+-- chg.go --
+package flow
+
+func F(x int) bool { return x > 0 }
+func G(x int) bool { return x > 1 }
+func H(x int) bool { return x > 2 }
+-- old_test.go --
+package flow
+
+import "testing"
+
+func TestOld(t *testing.T) {}
+-- new_test.go --
+package flow
+
+import "testing"
+
+func helper(t *testing.T) {}
+
+func TestNew_One(t *testing.T) { helper(t) }
+
+func (s suite) TestMethod(t *testing.T) {}
+
+func TestNew_Two(t *testing.T) { helper(t) }
+-- expected-starts --
+diff ^(TestNew_One|TestNew_Two)$ --timeout-min 2m
+mutant m2 -parallel=16
+alone m2 ^(TestOld|TestOther)$ -parallel=16
+clean test -count=1 -run ^(TestOld|TestOther)$ ./internal/flow -parallel=16
+mutant m3 -parallel=16
+alone m3 ^(TestOld|TestOther)$ -parallel=16
+clean test -count=1 -run ^(TestOld|TestOther)$ ./internal/flow -parallel=16
+-- fake/gremlins --
+#!/bin/sh
+[ -z "${GREMLINS_SLEEP:-}" ] || sleep "$GREMLINS_SLEEP"
+if [ "$2" = --mutant ]; then
+	id=${3##*:}
+	run=
+	case $GOFLAGS in (*-run=*) run=${GOFLAGS#*-run=} run=${run%% *} ;; esac
+	kind=mutant ends=$ENDS default=99
+	[ -z "$run" ] || kind=alone ends=${ALONE:-} default=0
+	[ "$5" != 600s ] || kind=again ends=${AGAIN:-} default=99
+	echo "$kind $id ${run:+$run }${GOFLAGS##* }" >>"$WORK/starts"
+	go test -count=1 -overlay o.json example.com/r/internal/flow >/dev/null
+	[ "$kind" != alone ] || [ -z "${LATE:-}" ] || : >"$LATE"
+	for end in $ends; do
+		[ "${end%=*}" != "$id" ] || exit "${end#*=}"
+	done
+	exit "$default"
+fi
+echo "diff ${GOFLAGS##*-run=} $7 $8" >>"$WORK/starts"
+cp "$WORK/${REPORT:-report.json}" "$5"
+-- fake/go --
+#!/bin/sh
+case "$*" in
+(env*) ;;
+(*-overlay*)
+	cat "$FAILS"
+	exit 1
+	;;
+(*)
+	kind=clean
+	[ "${LIMIT:-}" != 300 ] || kind=clean-300
+	echo "$kind $* ${GOFLAGS##* }" >>"$WORK/starts"
+	[ -z "${CLEAN:-}" ] || cat "$CLEAN"
+	exit "${CLEAN_RC:-0}"
+	;;
+esac
+-- two-failed --
+--- FAIL: TestOther (0.01s)
+    --- FAIL: TestOther/case_1 (0.00s)
+--- FAIL: TestOld (0.00s)
+FAIL
+-- one-failed --
+--- FAIL: TestOld (0.00s)
+FAIL
+-- crashed --
+fatal error: all goroutines are asleep - deadlock!
+FAIL
+-- no-tests --
+testing: warning: no tests to run
+PASS
+-- fake/timeout --
+#!/bin/sh
+export LIMIT="$3"
+shift 3
+exec "$@"
+-- fake/date --
+#!/bin/sh
+if [ -n "${LATE:-}" ] && [ -f "$LATE" ]; then echo 99999999999; else exec /bin/date "$@"; fi
+-- report.json --
+{"files":[{"file_name":"f.go","mutations":[{"id":"internal/flow/f.go:F:m1","line":3,"type":"CONDITIONALS_BOUNDARY","status":"KILLED"},{"id":"internal/flow/f.go:G:m2","line":4,"type":"CONDITIONALS_NEGATION","status":"LIVED"},{"id":"internal/flow/f.go:H:m3","line":5,"type":"CONDITIONALS_BOUNDARY","status":"NOT COVERED"}]}]}
+-- below.json --
+{"files":[{"file_name":"f.go","mutations":[{"id":"internal/flow/sub/f.go:F:m1","line":3,"type":"CONDITIONALS_BOUNDARY","status":"KILLED"},{"id":"internal/flow/sub/f.go:G:m2","line":4,"type":"CONDITIONALS_NEGATION","status":"LIVED"},{"id":"internal/flow/sub/f.go:H:m3","line":5,"type":"CONDITIONALS_BOUNDARY","status":"NOT COVERED"}]}]}
+-- timed-out.json --
+{"files":[{"file_name":"f.go","mutations":[{"id":"internal/flow/f.go:F:m1","line":3,"type":"CONDITIONALS_BOUNDARY","status":"KILLED"},{"id":"internal/flow/f.go:G:m2","line":4,"type":"CONDITIONALS_NEGATION","status":"TIMED OUT"},{"id":"internal/flow/f.go:H:m3","line":5,"type":"CONDITIONALS_BOUNDARY","status":"KILLED"}]}]}
+-- unknown.json --
+{"files":[{"file_name":"f.go","mutations":[{"id":"internal/flow/f.go:F:m1","line":3,"type":"CONDITIONALS_BOUNDARY","status":"KILLED"},{"id":"internal/flow/f.go:G:m2","line":4,"type":"CONDITIONALS_NEGATION","status":"A NEW STATUS"},{"id":"internal/flow/f.go:H:m3","line":5,"type":"CONDITIONALS_BOUNDARY","status":"KILLED"}]}]}

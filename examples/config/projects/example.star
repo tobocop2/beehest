@@ -67,7 +67,7 @@ project(
     #     "steps": {"review": {"model": "your-model", "runner": "opencode-1", "family": "your-family"}},  # the model, the runner and the model family of a step; a step that sets a model or a runner names its family; a step left out keeps its default model, the pool pick and the family "claude"
     #     "review_family_waiver": "one vendor by contract",  # the reason that the review step may run on the family of the implement, fix or fix_late step; without it such a project is refused; two steps that name no family need none
     #     "design_after": 2,                # the fixes on one mechanism before the design step, 1 to 100
-    #     "void_reruns": 2, "void_asks": 3, # the reruns and the owner questions for a void gate, 0 to 100
+    #     "void_reruns": 2, "void_asks": 3, # the reruns and the owner questions for a void gate, or for a mutation run with no verdict, 0 to 100
     #     "escalate_after": 3,              # the last fix round on the step "fix"; later rounds start fresh on "fix_late", 0 to 100
     #     "handoff_percent": 80,            # the share of the context window at which the implement step, its sweep and each fix hand off to a fresh agent, 1 to 85
     #     # "streams": {"land": {"label": "land"}, "build": {"label": "build", "lane_cap": 5}},  # two or more streams on one base, in place of "label" and "items" and "merge"; each block sets "label" or "items" and may override lane_cap, fix_rounds, requeue_minutes, handoff_percent and steps

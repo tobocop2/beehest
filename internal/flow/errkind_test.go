@@ -20,6 +20,7 @@ import (
 	gatepkg "github.com/tobocop2/beehest/internal/gate"
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc"
 )
 
 var errNotKept = errors.New("an error that nobody keeps")
@@ -182,6 +183,33 @@ func TestFailure_AGateThatHitsItsDeadlineGivesTheDeadlineErrorToTheParentWithNoK
 	_, err = engine.RunFile(testItem, testProject, writeFlow(t, bodyFlow("gate(name = \"check\")\n")), modeOff())
 
 	require.ErrorIs(t, err, context.DeadlineExceeded)
+}
+
+type canceledGate struct{ deadlineGate }
+
+// Run ends as the wait for a host job ends when a person or a newer head cancels the gate: the error holds the cause of the context.
+func (canceledGate) Run(ctx context.Context, _, _, _ string, _ GateJob) (GateResult, error) {
+	cut, cancel := context.WithCancelCause(ctx)
+	cancel(gatepkg.ErrCanceled)
+
+	return GateResult{}, fmt.Errorf("wait for the gate on box: %w", proc.Sleep(cut, time.Hour))
+}
+
+func TestFailure_ACanceledHostGateGivesTheCancelCauseToTheParent(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	deps := h.deps()
+	deps.Gate, deps.Kept = canceledGate{}, nil
+	engine, err := NewEngine(t.Context(), h.opts, deps)
+	require.NoError(t, err)
+	require.NoError(t, engine.Launch())
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
+
+	_, err = engine.RunFile(testItem, testProject, writeFlow(t, bodyFlow("gate(name = \"check\")\n")), modeOff())
+
+	require.ErrorIs(t, err, gatepkg.ErrCanceled)
+	require.ErrorIs(t, err, context.Canceled)
 }
 
 func TestFailure_NoErrorGivesNoFailureAndNoError(t *testing.T) {

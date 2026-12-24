@@ -105,6 +105,9 @@ MUTATION_LIVED = "mutation-pr: lived "
 MUTATION_COUNTS = "mutation-pr: applied="
 MUTATION_RESULTS = ["mutation-pr: not applicable", "mutation-pr: no candidate"]
 
+# The result line of a run that ended before it judged the change, such as a run that passed its time limit. The text after it says why.
+MUTATION_NO_VERDICT = "mutation-pr: no verdict: "
+
 # A number in a result line is made of the ten ASCII digits and is at most this long. The limit keeps every number inside the range of a 32-bit count.
 MUTATION_DIGITS = "0123456789"
 MUTATION_MAX_DIGITS = 9
@@ -146,8 +149,8 @@ ROUND_KEYS = {
     "requeue_minutes": ("int", "the minutes after which the round reads the queue again while children run, 1 to 1440, or 0 to read it only when a child ends. Each timer pass runs the queue audit agent and the trunk sync"),
     "steps": ("dict", "a dict from a step name to {\"model\": text, \"runner\": text, \"family\": text}, for example {\"review\": {\"model\": \"your-model\", \"family\": \"your-family\"}}"),
     "design_after": ("int", "the fixes on one mechanism before the design step, 1 to 100"),
-    "void_reruns": ("int", "the reruns of a void gate before the loop asks the owner, 0 to 100"),
-    "void_asks": ("int", "the questions to the owner about a void gate, 0 to 100"),
+    "void_reruns": ("int", "the reruns of a void gate, or of a mutation run with no verdict, before the loop asks the owner, 0 to 100"),
+    "void_asks": ("int", "the questions to the owner about a void gate, or about a mutation run with no verdict, 0 to 100"),
     "escalate_after": ("int", "the last fix round that goes on in the session of the last lane, 0 to 100"),
     "handoff_percent": ("int", "the share of the context window, in percent, at which the implement, sweep and fix steps hand the item to a fresh agent, 1 to 85. The window is the setting agents.context_window_tokens"),
     "review_family_waiver": ("string", "the reason that the review step may run on the model family of the implement, fix or fix_late step, or an empty text for no waiver"),
@@ -841,7 +844,46 @@ def mutation_lived(lines):
 
     return "The mutation command reported a lived mutant and exited with code 0. A lived mutant must give an exit code other than 0, so the log is not trusted. Read the lived mutants in the log, then add tests that kill them. If the command hides the exit code of the tool, fix the command."
 
-def check_mutation(words, base, head):
+def mutation_no_verdict(run):
+    """Returns why the mutation run reached no verdict, or an empty text when it reached one. A run has no verdict when it exits with another code than 0, prints no finding, and its last line that starts with
+    "mutation-pr: " is "mutation-pr: no verdict: <reason>". A finding wins: a mutant that lived is a fact about the change, also when the time ended before the other mutants ran."""
+    lines = [line.strip() for line in run.stdout.split("\n")]
+    marks = [line for line in lines if line.startswith(MUTATION_PREFIX)]
+    if run.rc == 0 or marks == [] or not marks[-1].startswith(MUTATION_NO_VERDICT) or [line for line in lines if line.startswith(FINDING_PREFIX)] != []:
+        return ""
+
+    return marks[-1][len(MUTATION_NO_VERDICT):]
+
+def run_mutation(words, base, head, again):
+    """Runs the mutation command and returns its first run that has a verdict. A run with no verdict says nothing about the change, so no fix agent reads it.
+    The command runs again again.reruns times at once. Then a person gets up to again.asks questions, and each answer runs the command again. Then the item stops.
+    Each run is a new step, so a replay never reads an old run as the answer. An open run that recorded a fix after a run with no verdict keeps that path: again.seen counts such runs, so each has its own patch name."""
+    command_line = words + ["origin/" + base]
+    run = command(name = "mutation", run = command_line, host = "build", at = head, slots = "mutation")
+    reason = mutation_no_verdict(run)
+    if reason == "":
+        return run
+
+    again.seen["count"] += 1
+    if not patched("mutation-no-verdict-%d" % again.seen["count"]):
+        return run
+
+    for attempt in range(1, again.reruns + again.asks + 1):
+        if attempt > again.reruns:
+            wait(
+                "The mutation run reached no verdict for %s at %s in %d runs. The last run says: %s. Fix the cause, then answer to run it again." % (again.item, head, attempt, reason),
+                name = "mutation-no-verdict-%d" % attempt,
+                **asked_people(again.people, again.item)
+            )
+
+        run = command(name = "mutation-again-%d" % attempt, run = command_line, host = "build", at = head, slots = "mutation")
+        reason = mutation_no_verdict(run)
+        if reason == "":
+            return run
+
+    fail("REFUSE: the mutation run reached no verdict for %s at %s after %d reruns and %d questions. The last run says: %s" % (again.item, head, again.reruns, again.asks, reason))
+
+def check_mutation(words, base, head, again):
     """Runs the mutation command of the project on the build host, in the slot class mutation, and returns the findings as text. An empty text means the head is clean.
     `base` is vars.round.base: the last word of the command is origin/<base>. `head` is the commit that the gate tested, and the command runs in a checkout or a clone at that commit.
     The command prints one finding per line, such as finding: path/file.go:12: a mutant lived: ARITHMETIC_BASE, and exits with a code other than 0 when the run fails.
@@ -849,8 +891,9 @@ def check_mutation(words, base, head):
     Exit code 0 with a text on stderr means that the log of the host job could not be read: the finding says so and does not blame the command.
     Exit code 0 is a pass only when the log is whole (see mutation_cut) and reports no lived mutant (see mutation_lived). A cut log, or a log with no result line, gives one finding that names the missing end marker. A whole log with a lived mutant gives one finding that names the contract. A run that exits with another code than 0 is refused whether its log is whole or cut: its lines are the findings.
     The output of a failed host job is the end of its log, so it holds the noise of the tool too. A failed run gives each line that starts with "finding: " as one finding, without the prefix.
-    A failed run with no such line gives each non-blank line, the last 20 at most, as one finding. A failed run that printed no line gives one finding with its exit code."""
-    run = command(name = "mutation", run = words + ["origin/" + base], host = "build", at = head, slots = "mutation")
+    A failed run with no such line gives one finding with its exit code and the end of its log, the last 20 non-blank lines at most. A failed run that printed no line gives one finding with its exit code.
+    A run with no verdict gives no finding: run_mutation runs it again or asks a person, within the limits of `again`."""
+    run = run_mutation(words, base, head, again)
     lines = [line.strip() for line in run.stdout.split("\n") if line.strip() != ""]
     if run.rc == 0 and run.stderr.strip() != "":
         return "The mutation run failed. Each line is one finding:\n- The log of the mutation job could not be read, so its result is not known: " + run.stderr.strip() + ". The command may be correct. Run it again. If the log stays unreadable, check the build host."
@@ -867,11 +910,14 @@ def check_mutation(words, base, head):
         return "The mutation run failed. Each line is one finding:\n- The log of the mutation command is cut, so its result is not trusted: " + cut + ". The log must end with the end marker \"mutation-pr: end count=N printed=P\" after a result line. Fix the command so that it prints the result lines of its target, then run it again."
 
     found = [line[len(FINDING_PREFIX):] for line in lines if line.startswith(FINDING_PREFIX)]
-    lines = found if len(found) > 0 else lines[-20:]
-    if len(lines) == 0:
-        return "The mutation command exited with code %d and printed no finding. A run that fails is a finding. Read its log, then fix the cause." % run.rc
+    if found != []:
+        return "The mutation run failed. Each line is one finding:\n" + "\n".join(["- " + line for line in found])
 
-    return "The mutation run failed. Each line is one finding:\n" + "\n".join(["- " + line for line in lines])
+    cause = "The mutation command exited with code %d and printed no finding. A run that fails is a finding. Read its log, then fix the cause." % run.rc
+    if lines == []:
+        return cause
+
+    return "The mutation run failed. This is one finding:\n- " + cause + " The end of the log:\n" + "\n".join(["  " + line for line in lines[-20:]])
 
 def ci_failed(got):
     """Returns the finding for a read of the CI whose state is failure: one line for each failing check that is not a status of the engine, with its conclusion and link. A check fails when its bucket is not pass, pending or skipping, the same rule as the tally of the engine, so a bucket that the forge adds later is listed too."""
@@ -3003,8 +3049,11 @@ def _reviewed(item, project, round_settings, work):
         return regression_rise(work.regressions, review.regressions)
 
     # The mutation run follows the checks before review of each candidate and comes before the full review: a lived mutant is a finding for the fix lane, and the review never judges a head that has one.
+    # A run with no verdict is void, as a gate with no result is, so it takes the limits of the void gate.
+    again = struct(item = item.id, people = work.people, reruns = round_settings["void_reruns"], asks = round_settings["void_asks"], seen = {"count": 0})
+
     def mutants(gate):
-        return check_mutation(mutation, base, gate.head)
+        return check_mutation(mutation, base, gate.head, again)
 
     # With vars.ci_wait set, the CI of the pull request is read after the gate and before the mutation run: a head with a red CI needs no mutation run. A project with no CI leaves the key out.
     def ci(gate):

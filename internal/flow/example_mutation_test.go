@@ -196,16 +196,17 @@ func TestReviewFix_AMutationRunThatFailsSendsTheLaneBack(t *testing.T) {
 			fixes := fixPrompts(rig)
 			require.Len(t, fixes, 1, "a failed run is not a pass")
 
-			if line := strings.TrimPrefix(strings.TrimSpace(out.Stdout), "finding: "); line != "" {
+			if line, found := strings.CutPrefix(strings.TrimSpace(out.Stdout), "finding: "); found {
 				assert.Contains(t, fixes[0], "- "+line, "the finding is the text after the prefix")
 			} else {
-				assert.Contains(t, fixes[0], "The mutation command exited with code", "a failed run with no finding line still names the failure")
+				assert.Contains(t, fixes[0], fmt.Sprintf("The mutation command exited with code %d", out.RC), "a failed run with no finding line still names the failure")
+				assert.Contains(t, fixes[0], line, "the finding holds what the run printed")
 			}
 		})
 	}
 }
 
-func TestReviewFix_AFailedRunWithNoFindingLineGivesTheLast20LinesOfItsOutput(t *testing.T) {
+func TestReviewFix_AFailedRunWithNoFindingLineGivesOneFindingWithTheLast20LinesOfItsOutput(t *testing.T) {
 	t.Parallel()
 
 	var log strings.Builder
@@ -223,8 +224,10 @@ func TestReviewFix_AFailedRunWithNoFindingLineGivesTheLast20LinesOfItsOutput(t *
 
 	fixes := fixPrompts(rig)
 	require.Len(t, fixes, 1)
-	assert.Contains(t, fixes[0], "- note 06\n", "the 20th line from the end is kept")
-	assert.Contains(t, fixes[0], "- note 25\n", "the last line is kept")
+	assert.Contains(t, fixes[0], "This is one finding:\n- The mutation command exited with code 1 and printed no finding.", "the run failed once, so the fix gets one finding")
+	assert.Contains(t, fixes[0], "The end of the log:\n  note 06\n", "the 20th line from the end is kept")
+	assert.Contains(t, fixes[0], "\n  note 25\n", "the last line is kept")
+	assert.NotContains(t, fixes[0], "- note", "a line of the log is no finding of its own")
 	assert.NotContains(t, fixes[0], "note 05", "the lines before the last 20 are cut")
 	assert.NotContains(t, fixes[0], "note 01", "the lines before the last 20 are cut")
 }
