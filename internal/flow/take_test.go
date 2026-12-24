@@ -177,6 +177,7 @@ func TestTake_ACancelDuringTheWaitRecordsNoTakeAndAResumeTakesTheMessage(t *test
 	done := runInBackground(engine, testItem)
 	stepRecorded(t, engine, "recv:first#1.deadline")
 	require.NoError(t, dbos.CancelWorkflow(client.flow, testRun))
+	h.tick(t) // the status tick ends the runs that another process canceled
 	require.Error(t, receive(t, done).err)
 
 	requireNoTake(t, client)
@@ -217,6 +218,7 @@ func TestSendStep_ARepeatStoresTheMessageOnceAndALaterRunWithTheSameIDIsAnotherS
 	h := newHarness(t)
 	engine := h.engine(t)
 	require.NoError(t, receive(t, runInBackground(engine, testItem)).err)
+	require.NoError(t, receive(t, runInBackground(engine, "21")).err)
 
 	env := envelope{Topic: "chat", Sender: testRun, ID: testRun + ":send:s#1", Value: json.RawMessage("7")}
 	stored := func() int {
