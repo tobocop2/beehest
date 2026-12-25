@@ -60,15 +60,20 @@ func requireEnds(t *testing.T, out io.Reader, msg string) {
 	}
 }
 
-// The loop holds the write end of the output pipe of the killed test binary, so the pipe ends only when the loop ends.
+// The loop holds the write end of the output pipe of the killed test binary, so the pipe ends only when the loop ends. A killed process stays in the process
+// table until its parent reads its end, as "go test" does for a test binary, so the test reads it first.
 func TestLoopUntil_EndsWhenItsTestBinaryIsKilledInTheMiddleOfTheLoop(t *testing.T) {
 	t.Parallel()
 
 	release := filepath.Join(t.TempDir(), "release")
 	binary := exec.CommandContext(t.Context(), os.Args[0], loopArg, release) //nolint:gosec // the test binary itself
-	pipe, err := binary.StdoutPipe()
+	pipe, stdout, err := os.Pipe()
 	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, pipe.Close()) })
+
+	binary.Stdout = stdout
 	require.NoError(t, binary.Start())
+	require.NoError(t, stdout.Close())
 	// A loop that did not end by itself ends by its file.
 	t.Cleanup(func() { assert.NoError(t, os.WriteFile(release, nil, 0o600)) })
 
@@ -78,8 +83,8 @@ func TestLoopUntil_EndsWhenItsTestBinaryIsKilledInTheMiddleOfTheLoop(t *testing.
 	require.Equal(t, "loops\n", line)
 
 	require.NoError(t, binary.Process.Kill())
-	requireEnds(t, out, "the loop still runs after its test binary was killed")
 	require.Error(t, binary.Wait(), "the test binary was killed")
+	requireEnds(t, out, "the loop still runs after its test binary was killed")
 }
 
 func TestLoopUntil_WaitsForItsConditionWhileTheTestProcessLives(t *testing.T) {
