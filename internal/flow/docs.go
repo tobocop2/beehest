@@ -27,7 +27,7 @@ issue_edit: Add labels, remove labels and set the milestone of an issue or a pul
 issue_state: Read the state of an issue and return state, found and error. State is OPEN or CLOSED. A read that fails gives found false and the cause in error.
 item_comment: Add a comment to an item of the tracker and return the id of the item. In one run, a call with the same key on the same item adds one comment.
 item_create: File an item in the tracker and return its id, created and error. In one run, a repeat call with the same key returns the same item with created false. With shared true, the key counts across runs.
-item_list: Return the open items of the project in items, in the order of the tracker. Each item has id, severity, hold, parent, assignee, title, labels and foreign.
+item_list: Return the open items of the project in items, in the order of the tracker. Each item has id, severity, hold, parent, assignee, held_by, title, labels and foreign. held_by is the assignees that are not the account of the tracker.
 item_read: Return the fields, the comments and the parent of the item of the run, or of its parent. The result has found, id, fields, comments, parent and foreign.
 item_status: Set the status of an item to open, closed or hold, and return its id and status. A call with the status that the item has changes nothing.
 item_stop: Record a stop of an item with a step, an exit code and a reason, and return recorded. The run goes on after the call. A stop of the item of the run shows in the result of the run. A stop of another item changes nothing in the result, and recorded is false.

@@ -115,8 +115,17 @@ func (s *Store) listed(row issue, caller string) (model.Item, error) {
 
 	return model.Item{
 		ID: row.Key, Severity: severityOf(row.Fields.Labels), Hold: slices.Contains(row.Fields.Labels, holdLabel), Parent: parent, Assignee: assignee,
-		Title: title, Labels: row.Fields.Labels, Association: association(row.Fields.Creator, caller),
+		HeldBy: otherThan(assignee, caller), Title: title, Labels: row.Fields.Labels, Association: association(row.Fields.Creator, caller),
 	}, nil
+}
+
+// otherThan returns the account id, or empty when it is the account of the caller.
+func otherThan(id, caller string) string {
+	if id == caller {
+		return ""
+	}
+
+	return id
 }
 
 // relations returns the key of the parent and the account id of the assignee, each empty when the row has none.

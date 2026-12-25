@@ -18,6 +18,9 @@ CLAIM_CODES = [8, 9, 10, 11]
 # The first code of a cause that needs the logins of the owner: claim_stop cannot judge it without them.
 LOGIN_CODE = 10
 
+# The code of an item that another person holds: the code of an assigned item of claim_stop.
+ASSIGNED_CODE = 11
+
 def _idle(held):
     return "hold" if held else "ready"
 
@@ -90,6 +93,20 @@ def _settle(run, item, held, name, hold, own, delivered, stream):
         state = _idle(held)
     return struct(state = state, stop_step = step, stop_reason = reason, stop_code = code, value = value)
 
+def _held_by_another(settled, run, pr, held_by, own):
+    """The row of an item that another person holds: hold, with the code of an assigned item and the other people, when the row is ready, has no open pull request and its last run is not done.
+    Any other row stays. held_by is the assignees that are not the account of the tracker, and the logins of own are taken out of it.
+    A name of Beads can hold a comma, so an own login that is the whole of held_by is taken out before the split."""
+    if settled.state != "ready" or run["state"] == "done" or pr != 0:
+        return settled
+    mine = [login.lower() for login in own.get("logins", [])]
+    if held_by.lower() in mine:
+        return settled
+    others = [who for who in held_by.split(",") if who != "" and who.lower() not in mine]
+    if len(others) == 0:
+        return settled
+    return struct(state = "hold", stop_step = "", stop_reason = "assigned to " + ",".join(others), stop_code = ASSIGNED_CODE, value = None)
+
 def _delivered(base, name):
     """The number of the first pull request merged into base that closes each issue, by the reference "#N". A call with no base reads nothing and delivers nothing.
     This function is the one judge of the base: a pull request whose base field is another branch delivers nothing, whatever the forge listed."""
@@ -125,6 +142,8 @@ def queue(name, hold = "", label = "", base = "", own = {}, stream = ""):
     A stopped row has the field stop_code. A stop of a claim_stop step with a code from 8 to 11 is read again on each pass by claim_stop, and so is the stop of an item that was held when its run began.
     The row is ready, or hold, when the new read is clear. The codes 10 and 11 are read again only when `own` is {"logins": [...]}, the same dict that claim_stop takes. Any other stop stays.
     A pull request that names an open item by its branch holds that item when it carries the `hold` label, whatever its base.
+    A row that would be ready, with no open pull request and no done last run, is hold when another person holds its item. It has the stop_code 11 and the stop_reason "assigned to <names>".
+    Another person is an assignee that is not the account of the tracker and not one of the logins of `own`. A name of Beads that holds a comma counts as one login.
     The reads are recorded steps named <name>-items, <name>-pulls, <name>-runs and <name>-state-<item>, so a replay returns the first answers.
     A label adds the read <name>-all and a base adds the read <name>-all-pulls: the rows join with every open item and every open pull request.
     The rows are sorted by severity and then by item id. free is the cap of the items queue less its open runs, read before the runs."""
@@ -144,6 +163,8 @@ def queue(name, hold = "", label = "", base = "", own = {}, stream = ""):
         pull = joined.get(item["id"], struct(number = 0, author = "", changes_requested = False, held = False))
         number = delivered.get("#" + item["id"], 0)
         settled = _settle(run, item["id"], item["hold"] or pull.held, name, hold, own, number, stream)
+        # A recorded item_list of an older build has no held_by.
+        settled = _held_by_another(settled, run, pull.number, item.get("held_by", ""), own)
         rows.append(struct(
             item = item["id"],
             state = settled.state,
