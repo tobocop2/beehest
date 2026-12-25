@@ -832,7 +832,7 @@ func TestEngineCommit_ACloneWithNoIdentityStopsAForgeProjectBeforeTheAgentAndRes
 	assert.Equal(t, "Your Name|you@example.com|Your Name|you@example.com", gitIn(t, rig.dir, "log", "-1", "--format=%an|%ae|%cn|%ce"))
 }
 
-func TestEngineCommit_AnIdentityThatCannotBeReadStopsWithTheCauseAndNotAsMissing(t *testing.T) { //nolint:paralleltest // t.Setenv breaks the git config of the user
+func TestEngineCommit_AnIdentityThatCannotBeReadStopsWithTheCauseAndNotAsMissing(t *testing.T) {
 	rig := forgeRig(t)
 	engine := rig.h.engine(t)
 	broken := filepath.Join(t.TempDir(), "gitconfig")
