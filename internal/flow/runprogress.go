@@ -10,6 +10,7 @@ import (
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
 	"github.com/tobocop2/beehest/internal/agent"
+	gatepkg "github.com/tobocop2/beehest/internal/gate"
 )
 
 // GateSeen is the newest gate of a run: its result and the head that it judged, or its state while it has no result.
@@ -19,6 +20,39 @@ type GateSeen struct {
 	// State is running or queued while the gate has no result. It is empty for a gate with a result.
 	State string `json:"state,omitempty"`
 	Head  string `json:"head,omitempty"`
+	// Steps is the result of each step of a gate with a result.
+	Steps []StepSeen `json:"steps,omitempty"`
+	// BuildHost and Log are the host of the gate and the path of the log of its job there, or empty for a gate that keeps no log file.
+	BuildHost string `json:"build_host,omitempty"`
+	Log       string `json:"log,omitempty"`
+}
+
+// StepSeen is what status shows about one step of a gate: its result and, when its reports give them, its test counts.
+type StepSeen struct {
+	Name   string             `json:"name"`
+	Status string             `json:"status"`
+	Tests  *gatepkg.TestCount `json:"tests,omitempty"`
+}
+
+// text is the step as the status line shows it: its name and result, and the test counts when it has them.
+func (s StepSeen) text() string {
+	line := s.Name + " " + s.Status
+	if s.Tests == nil {
+		return line
+	}
+
+	return fmt.Sprintf("%s (%d ran, %d skipped)", line, s.Tests.Ran, s.Tests.Skipped)
+}
+
+// stepsSeen is what status shows of the steps of a gate, or nil for a gate with no step.
+func stepsSeen(steps []GateStep) []StepSeen {
+	var seen []StepSeen
+
+	for _, step := range steps {
+		seen = append(seen, StepSeen{Name: step.Name, Status: step.Status, Tests: step.Tests})
+	}
+
+	return seen
 }
 
 // RunProgress is what the status of a run shows besides its state. Every value comes from what the workflow library records for the run:
@@ -204,11 +238,34 @@ func (g GateSeen) text() string {
 		result = "pass"
 	}
 
-	if g.Head == "" {
-		return "gate " + result
+	line := "gate " + result
+	if g.Head != "" {
+		line += " at " + g.Head
 	}
 
-	return "gate " + result + " at " + g.Head
+	if parts := g.record(); len(parts) > 0 {
+		line += ": " + strings.Join(parts, ", ")
+	}
+
+	return line
+}
+
+// record is what the gate says about its steps, its host and its log.
+func (g GateSeen) record() []string {
+	parts := make([]string, 0, len(g.Steps))
+	for _, step := range g.Steps {
+		parts = append(parts, step.text())
+	}
+
+	if g.BuildHost != "" {
+		parts = append(parts, "host "+g.BuildHost)
+	}
+
+	if g.Log != "" {
+		parts = append(parts, "log "+g.Log)
+	}
+
+	return parts
 }
 
 // progressOf reads the progress of a run from its step lines. open is true for a run that has not ended. The cost, the gate and the rounds come from the
@@ -227,7 +284,7 @@ func progressOf(lines []StepLine, limit float64, open bool) RunProgress {
 func (p *RunProgress) takeGate(line StepLine, inGate bool) {
 	switch {
 	case line.Passed != nil:
-		p.Gate = &GateSeen{Passed: line.Passed, Head: line.Head}
+		p.Gate = &GateSeen{Passed: line.Passed, Head: line.Head, Steps: stepsSeen(line.Gate), BuildHost: line.BuildHost, Log: line.Log}
 	case inGate:
 		p.Gate = &GateSeen{State: line.State}
 	}

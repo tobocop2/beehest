@@ -3,7 +3,6 @@ package gate
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/tobocop2/beehest/internal/model"
 )
@@ -24,5 +23,6 @@ func CloneJob(ctx context.Context, host Remote, project model.Project, cloneURL,
 
 	words := cloneWords(jobSource{from: cloneURL, cloneURL: cloneURL, fetched: true, quiet: true}, head, folder, false)
 
-	return folder, strings.Join(append(words, line), " && "), nil
+	// line is the text of the program, so it is grouped: a `;` in it never runs a command outside a clone that failed.
+	return folder, joinWords(append(words, line), true), nil
 }

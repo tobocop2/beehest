@@ -32,5 +32,5 @@ func Write(path, text string) error {
 	syscall.ForkLock.RLock()
 	defer syscall.ForkLock.RUnlock()
 
-	return os.WriteFile(path, []byte(text), mode)
+	return os.WriteFile(path, []byte(text), mode) //nolint:gosec // G306: the file is a program that the test starts, so it needs the execute permission
 }

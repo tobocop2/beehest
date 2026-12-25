@@ -259,7 +259,7 @@ func TestStatus_ARunShowsTheLastGateResultAndTheHeadItJudged(t *testing.T) {
 	require.NotNil(t, info.Gate)
 	assert.Equal(t, new(true), info.Gate.Passed)
 	assert.Equal(t, "abc1234", info.Gate.Head)
-	assert.Contains(t, info.Notes(), "gate pass at abc1234")
+	assert.Contains(t, info.Notes(), "gate pass at abc1234: command pass")
 }
 
 func TestStatus_ARunWithNoGateShowsNoGate(t *testing.T) {

@@ -18,15 +18,17 @@ type suite struct {
 	Tests    string `xml:"tests,attr"`
 	Failures string `xml:"failures,attr"`
 	Errors   string `xml:"errors,attr"`
+	Skipped  string `xml:"skipped,attr"`
 	Cases    []struct {
 		Failure *struct{} `xml:"failure"`
 		Error   *struct{} `xml:"error"`
+		Skipped *struct{} `xml:"skipped"`
 	} `xml:"testcase"`
 	Suites []suite `xml:"testsuite"`
 }
 
-// tally is what the reports hold: the tests that ran and the tests that failed or errored.
-type tally struct{ tests, failed int }
+// tally is what the reports hold: the tests, the tests that failed or errored, and the skipped tests.
+type tally struct{ tests, failed, skipped int }
 
 // root is a report file: a testsuites element, or a testsuite element on its own.
 type root struct {
@@ -55,9 +57,24 @@ func countTests(dir, pattern string, before snapshot) (tally, error) {
 
 		total.tests += count.tests
 		total.failed += count.failed
+		total.skipped += count.skipped
 	}
 
 	return total, nil
+}
+
+// reportCounts is the test counts of the reports of a step, or nil when no report changed in the step or one cannot be read.
+func reportCounts(dir, pattern string, before snapshot) *TestCount {
+	if pattern == "" {
+		return nil
+	}
+
+	count, err := countTests(dir, pattern, before)
+	if err != nil {
+		return nil
+	}
+
+	return testCount(count.tests, count.skipped)
 }
 
 func reportFiles(dir, pattern string, before snapshot) ([]string, error) {
@@ -153,6 +170,7 @@ func sum(suites []suite) tally {
 		inner := s.count()
 		total.tests += inner.tests
 		total.failed += inner.failed
+		total.skipped += inner.skipped
 	}
 
 	return total
@@ -166,7 +184,20 @@ func (s suite) count() tally {
 
 	inner := sum(s.Suites)
 
-	return tally{tests: own + inner.tests, failed: s.failedOwn() + inner.failed}
+	return tally{tests: own + inner.tests, failed: s.failedOwn() + inner.failed, skipped: s.skippedOwn() + inner.skipped}
+}
+
+// skippedOwn is the skipped tests of the suite itself: the higher of its skipped attribute and its test cases with a skipped element.
+func (s suite) skippedOwn() int {
+	cases := 0
+
+	for _, c := range s.Cases {
+		if c.Skipped != nil {
+			cases++
+		}
+	}
+
+	return max(countAttr(s.Skipped), cases)
 }
 
 // failedOwn is the failed tests of the suite itself. The attributes and the case elements describe the same tests, so the higher count is taken and none is counted twice.

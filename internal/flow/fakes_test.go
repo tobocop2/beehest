@@ -28,6 +28,7 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/review"
 	"github.com/tobocop2/beehest/internal/step"
 )
@@ -2320,6 +2321,12 @@ func (f fakeTrees) Path(ctx context.Context, _, item string) (string, error) {
 // engineGit is the runner of the engine for a folder whose parent folder holds the clones: a repository there, or a worktree of one.
 func engineGit(dir string) proc.Runner {
 	return gitexec.NewRepositories(filepath.Dir(dir)).Runner(dir, 0)
+}
+
+func (f fakeTrees) Identity(ctx context.Context, dir string) agent.GitIdentity {
+	repos := cmp.Or(f.repos, filepath.Dir(dir))
+
+	return worktree.GitIdentity(ctx, gitexec.NewRepositories(repos).Runner(dir, 0))
 }
 
 func (f fakeTrees) Git(dir string) proc.Runner {

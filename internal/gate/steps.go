@@ -32,6 +32,13 @@ const (
 	// longest length, a code of three digits, and cutWord.
 	markerRoom = len("\n\n"+stepMarker+" "+" rc=000"+cutWord+"\n") + model.MaxStepName
 
+	// countsRoom is the room that the test counts add to a marker line.
+	countsRoom = len(testsWord + "9999999" + skippedWord + "9999999")
+
+	// testsWord and skippedWord carry the test counts of a step in its marker line: the test cases of its reports, and the skipped ones among them.
+	testsWord   = " tests="
+	skippedWord = " skipped="
+
 	// NoCode is the exit code of a step that gave none: it did not run, or its marker line is missing.
 	NoCode = -1
 )
@@ -40,6 +47,21 @@ const (
 // output inside the logTail of a host job.
 func OutputLimit(count int) int {
 	return max((logTail-fixedRoom)/max(count, 1)-markerRoom, 0)
+}
+
+// hasReport reports whether a step of the project names report files.
+func hasReport(project model.Project) bool {
+	return slices.ContainsFunc(Specs(project), func(spec model.GateSpec) bool { return spec.Report != "" })
+}
+
+// hostLimit is the output limit of each step of a host job. A project with a report file leaves room for the test counts in each marker line.
+func hostLimit(project model.Project) int {
+	limit := OutputLimit(len(Specs(project)))
+	if !hasReport(project) {
+		return limit
+	}
+
+	return max(limit-countsRoom, 0)
 }
 
 // lastBytes returns the last limit bytes of text, without a cut character at the start.
@@ -124,4 +146,21 @@ type Step struct {
 	Status Status
 	RC     int
 	Output string
+	// Tests is the test counts of the reports of the step, or nil for a step with no report or with reports that hold no count that beehest can trust.
+	Tests *TestCount
+}
+
+// TestCount is how many tests of a step ran and how many it skipped, as its report files give them.
+type TestCount struct {
+	Ran     int `json:"ran"`
+	Skipped int `json:"skipped"`
+}
+
+// testCount is the counts of total test cases of which skipped did not run, or nil for no test case.
+func testCount(total, skipped int) *TestCount {
+	if total <= 0 {
+		return nil
+	}
+
+	return &TestCount{Ran: max(total-skipped, 0), Skipped: min(max(skipped, 0), total)}
 }

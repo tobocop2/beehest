@@ -191,3 +191,17 @@ func TestClient_StatusReportsAStoreThatIsGone(t *testing.T) {
 	_, _, err = latestRun(client.store(), testItem)
 	require.ErrorContains(t, err, "list the runs of item 12")
 }
+
+func TestClient_OpenRunReportsAStoreThatIsGoneAndNamesNoRun(t *testing.T) {
+	t.Parallel()
+
+	harness := newHarness(t)
+	client, err := OpenClient(t.Context(), harness.opts, ReleaseDeps{})
+	require.NoError(t, err)
+	require.NoError(t, client.Close())
+
+	open, err := client.OpenRun(testItem)
+
+	require.ErrorContains(t, err, "list the runs of item 12")
+	assert.Equal(t, OpenRun{}, open)
+}

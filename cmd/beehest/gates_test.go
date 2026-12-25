@@ -312,7 +312,7 @@ func TestProjectGate_AHostGateChecksOutTheHeadItReportsAndRunsNothingHere(t *tes
 				step = flow.GateStep{Name: "command", Status: "unknown", RC: -1}
 			}
 
-			assert.Equal(t, flow.GateResult{Passed: test.want, Report: test.report, Head: "abc123", Tree: "tree-of-abc123", Steps: []flow.GateStep{step}}, got, "a failed job with no step marker in its log gives an unknown step")
+			assert.Equal(t, flow.GateResult{Passed: test.want, Report: test.report, Head: "abc123", Tree: "tree-of-abc123", Steps: []flow.GateStep{step}, Host: "cluster"}, got, "a failed job with no step marker in its log gives an unknown step")
 			assert.NotContains(t, calls.binaries, "sh", "the gate runs on the host and never here")
 			assert.Contains(t, hosted.spec.Command, "git clone -- https://example.test/repo.git tree")
 			assert.Contains(t, hosted.spec.Command, "git checkout --detach abc123")
@@ -553,4 +553,37 @@ func TestProjectGate_RunCarriesThePlaceOfTheCallToTheWaitForTheHostJob(t *testin
 
 	require.NoError(t, err)
 	assert.Equal(t, uint(5), hosted.waitPlace, "the place that the engine put in the context reaches the wait for the host job, where the disk guard reads it")
+}
+
+// locatedHost is a fake host that names the log of its job.
+type locatedHost struct{ *fakeHost }
+
+func (locatedHost) LogPath(context.Context, model.JobID) (string, error) {
+	return "/home/ob/.beehest/7.log", nil
+}
+
+func TestProjectGate_AGreenHostGatePassesOnTheLogAndTheTestCountsOfItsSteps(t *testing.T) {
+	t.Parallel()
+
+	projects := clusterProject()
+	project := projects["p"]
+	project.TestReport = "r/*.xml"
+	projects["p"] = project
+	hosted := &fakeHost{state: model.JobSucceeded, log: "\nbeehest-gate-outputs\n\n\nbeehest-gate-step command rc=0 tests=3 skipped=1\n"}
+	gate := projectGate{
+		projects: projects,
+		programs: program.Programs{
+			Trees: treeAt("/tree"),
+			Local: gateRunner(&gateCalls{}, model.CommandResult{Stdout: "abc123"}, model.CommandResult{}),
+			Hosts: func(string, string) (host.Host, error) { return locatedHost{hosted}, nil },
+		},
+		forge: forgeAt("https://example.test/repo.git"),
+	}
+
+	got, err := gate.Run(t.Context(), "p", "1", "", flow.GateJob{})
+
+	require.NoError(t, err)
+	assert.Equal(t, "/home/ob/.beehest/7.log", got.Log)
+	require.Len(t, got.Steps, 1)
+	assert.Equal(t, &igate.TestCount{Ran: 2, Skipped: 1}, got.Steps[0].Tests)
 }

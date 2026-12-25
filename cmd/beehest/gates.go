@@ -15,10 +15,20 @@ import (
 	"github.com/tobocop2/beehest/internal/gate"
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/host/program"
+	"github.com/tobocop2/beehest/internal/host/skypilot"
+	"github.com/tobocop2/beehest/internal/host/slurm"
+	"github.com/tobocop2/beehest/internal/host/ssh"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/sandbox/gaterun"
+)
+
+// Each host that runs a gate names the log of its job, for the record of a green gate.
+var (
+	_ gate.LogLocator = (*ssh.Host)(nil)
+	_ gate.LogLocator = (*slurm.Host)(nil)
+	_ gate.LogLocator = (*skypilot.Host)(nil)
 )
 
 var errGateSandbox = errors.New("the gate did not run")
@@ -148,7 +158,7 @@ func (g projectGate) Run(ctx context.Context, project, item, cluster string, job
 		return flow.GateResult{}, fmt.Errorf("run the gate of item %s: %w", item, err)
 	}
 
-	return flow.GateResult{Passed: result.Passed, Report: result.Report, Head: result.Head, Tree: result.Tree, Steps: gateSteps(result.Steps)}, nil
+	return flow.GateResult{Passed: result.Passed, Report: result.Report, Head: result.Head, Tree: result.Tree, Steps: gateSteps(result.Steps), Host: result.Host, Log: result.Log}, nil
 }
 
 // takeJob gives the request the job to wait for and its plan.
@@ -271,7 +281,7 @@ func (g projectGate) Key(ctx context.Context, project, item, cluster, base, pinB
 func gateSteps(steps []gate.Step) []flow.GateStep {
 	out := make([]flow.GateStep, 0, len(steps))
 	for _, s := range steps {
-		out = append(out, flow.GateStep{Name: s.Name, Status: string(s.Status), RC: s.RC, Output: s.Output})
+		out = append(out, flow.GateStep{Name: s.Name, Status: string(s.Status), RC: s.RC, Output: s.Output, Tests: s.Tests})
 	}
 
 	return out

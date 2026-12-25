@@ -111,6 +111,9 @@ type Result struct {
 	Head   string
 	Tree   string
 	Steps  []Step
+	// Host and Log are the build host of the gate and the path of the log of its job there. Both are empty for a gate on this machine, which keeps no log file.
+	Host string
+	Log  string
 }
 
 // Request is one gate run. Resume names a host job that an earlier run submitted; the run reads that job again and submits none.
@@ -454,6 +457,8 @@ func (g Gate) runSpecs(ctx context.Context, request Request) (specRun, int) {
 		if ran.add(spec, len(specs), out, code, status) {
 			return ran, code
 		}
+
+		ran.steps[len(ran.steps)-1].Tests = reportCounts(request.Dir, spec.Report, before)
 	}
 
 	return ran, 0
@@ -630,13 +635,70 @@ func wait(ctx context.Context, host Remote, project model.Project, id model.JobI
 	}
 
 	result, err := verdict(ctx, project, head, state)
-	if err == nil && state == model.JobFailed {
-		result, err = explainFailure(ctx, host, project, id, result), logCut(ctx, project)
+	if err == nil {
+		result, err = fromLog(ctx, host, project, id, state, result)
+		result.Log = logPath(ctx, host, id)
 	}
 
-	result.Head = head
+	result.Head, result.Host = head, project.BuildHost
 
 	return result, err
+}
+
+// fromLog adds to the result of an ended job what its log says: why a failed job failed, and the test counts of a job that passed.
+func fromLog(ctx context.Context, host Remote, project model.Project, id model.JobID, state model.JobState, result Result) (Result, error) {
+	if state == model.JobFailed {
+		return explainFailure(ctx, host, project, id, result), logCut(ctx, project)
+	}
+
+	if state == model.JobSucceeded {
+		countedSteps(ctx, host, project, id, result.Steps)
+	}
+
+	return result, nil
+}
+
+// LogLocator is a Remote that knows where the log of a job is on the host.
+type LogLocator interface {
+	LogPath(ctx context.Context, id model.JobID) (string, error)
+}
+
+// logPath is the path of the log of the job on the host, or empty when the host cannot name it.
+func logPath(ctx context.Context, host Remote, id model.JobID) string {
+	locator, ok := host.(LogLocator)
+	if !ok {
+		return ""
+	}
+
+	path, err := locator.LogPath(ctx, id)
+	if err != nil {
+		return ""
+	}
+
+	return path
+}
+
+// countedSteps gives each step of a job that succeeded the test counts of its marker line. The job state alone decides the result: a log that cannot be read
+// only leaves the steps with no count.
+func countedSteps(ctx context.Context, host Remote, project model.Project, id model.JobID, steps []Step) {
+	reader, ok := host.(LogReader)
+	if !ok || !hasReport(project) {
+		return
+	}
+
+	log, err := reader.Log(ctx, id)
+	if err != nil {
+		return
+	}
+
+	giveCounts(steps, log, project)
+}
+
+// giveCounts gives each step the test counts of its marker line in the log.
+func giveCounts(steps []Step, log string, project model.Project) {
+	for i, step := range stepMarkerResults(log, project) {
+		steps[i].Tests = step.Tests
+	}
 }
 
 // logCut is the error of a log read whose context ended. The end can cut the log, so the next wait reads it again.
@@ -691,7 +753,7 @@ func markedResult(log string, project model.Project) (Result, bool) {
 
 // withCauses adds the two causes of a failed host job to the report, for a host whose log beehest cannot read.
 func withCauses(result Result, project model.Project) Result {
-	if !slices.ContainsFunc(Specs(project), func(spec model.GateSpec) bool { return spec.Report != "" }) {
+	if !hasReport(project) {
 		return result
 	}
 
@@ -829,6 +891,22 @@ type jobSource struct {
 // The words after the checkout are: the variables of a candidate head, the words of each step, and the last word, which runs the final compare of the gate program,
 // writes the closing block of the outputs and the marker lines, and exits with the code of the steps (see candidateEnd and endWord).
 func jobCommand(project model.Project, pins []Pin, src jobSource, head, clone, base, baseSHA string) string {
+	return joinWords(jobWords(project, pins, src, head, clone, base, baseSHA), len(project.GateProgram) > 0)
+}
+
+// joinWords is the one place that makes the && list of a job. With group, each word is a brace group, so a `;`, a newline or a `&` inside a
+// word never ends the list. The new line before the closing brace also ends a comment of the word.
+// The words of a gate job with no gate program have none of these at their top level, and its text stays as it is.
+func joinWords(words []string, group bool) string {
+	if !group {
+		return strings.Join(words, " && ")
+	}
+
+	return "{ " + strings.Join(words, "\n} && { ") + "\n}"
+}
+
+// jobWords are the words of the && list of jobCommand, in order.
+func jobWords(project model.Project, pins []Pin, src jobSource, head, clone, base, baseSHA string) []string {
 	words := cloneWords(src, head, clone, len(project.GateProgram) > 0)
 	check := ""
 
@@ -839,12 +917,12 @@ func jobCommand(project model.Project, pins []Pin, src jobSource, head, clone, b
 
 	// A candidate head gives each step the base. A sync head and a landing gate give no base variable.
 	if base == "" {
-		return strings.Join(append(append(words, stepWords(project, pins)...), endWord(project, check)), " && ")
+		return append(append(words, stepWords(project, pins)...), endWord(project, check))
 	}
 
 	words = append(append(words, baseWord(base, baseSHA)), stepWords(project, pins)...)
 
-	return strings.Join(append(words, candidateEnd(project, check)), " && ")
+	return append(words, candidateEnd(project, check))
 }
 
 // cloneWords are the words that make the clone folder and check out head in it.
@@ -947,7 +1025,7 @@ func (s jobSource) copyFlag() string {
 func stepMarkerResults(log string, project model.Project) []Step {
 	found := readMarkers(log)
 	steps := hostSteps(project, StatusUnknown)
-	limit := OutputLimit(len(steps))
+	limit := hostLimit(project)
 
 	for i, spec := range Specs(project) {
 		got := found[spec.Name]
@@ -956,6 +1034,7 @@ func stepMarkerResults(log string, project model.Project) []Step {
 		}
 
 		steps[i].RC, steps[i].Output = atoiOr(got[0].code, 1), stepOutputOf(got[0].output, limit, got[0].cut)
+		steps[i].Tests = got[0].tests
 
 		if !hostStepTimedOut(spec, got[0].code) {
 			steps[i].Status = exitStatus(steps[i].RC)

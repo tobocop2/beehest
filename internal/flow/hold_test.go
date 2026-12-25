@@ -16,6 +16,11 @@ const (
 	holdText = "Needs the owner: Should the cache drop old entries?\n\nOptions:\n1. Drop after a day\n2. Keep them for ever\n\nRecommendation: Drop after a day: the store grows without a bound."
 )
 
+// answerCommand is the end of the comment of a hold that no named person answers: the command that answers with the number of an option.
+func answerCommand(item string) string {
+	return "\n\nTo answer, run: beehest answer " + item + " <number of the option>"
+}
+
 // noteOutcome is what a run of hold_item gave: the error of the run, the comments and the statuses that the tracker writer got, and the step names that the run recorded.
 type noteOutcome struct {
 	err      error
@@ -119,7 +124,7 @@ func TestHold_ANoteWithOptionsAndARecommendationIsCommentedHoldsTheItemWaitsAndO
 	got := runHoldItem(t, holdNote)
 
 	require.NoError(t, got.err)
-	assert.Equal(t, []string{testProject + "|1|" + testRun + ":hold-note|" + holdText}, got.notes, "one comment with the question, each option and the recommendation, under the key hold-note")
+	assert.Equal(t, []string{testProject + "|1|" + testRun + ":hold-note|" + holdText + answerCommand("1")}, got.notes, "one comment with the question, each option and the recommendation, under the key hold-note")
 	assert.Equal(t, []string{testProject + "|1|hold", testProject + "|1|open"}, got.statuses, "the status hold, then open after the answer")
 	require.GreaterOrEqual(t, len(got.steps), 4, "the comment, the status, the wait and the status again: %v", got.steps)
 	assert.Equal(t, "item_comment:h-note#1", got.steps[0], "the comment comes first")
@@ -134,7 +139,7 @@ func TestHold_AShownTextStillReplacesTheNoteAndTheWaitStillOffersTheOptions(t *t
 	got := runHoldItemWith(t, holdNote, `shown = "A fixed sentence."`)
 
 	require.NoError(t, got.err, "the answer is the first option of the note, so the wait offered the real options")
-	assert.Equal(t, []string{testProject + "|1|" + testRun + ":hold-note|A fixed sentence."}, got.notes, "the comment holds the fixed sentence and no part of the note")
+	assert.Equal(t, []string{testProject + "|1|" + testRun + ":hold-note|A fixed sentence." + answerCommand("1")}, got.notes, "the comment holds the fixed sentence and no part of the note")
 }
 
 func TestHold_AShownTextReplacesTheNoteInTheCommentAndTheItemStillGoesOnHold(t *testing.T) {
@@ -143,7 +148,7 @@ func TestHold_AShownTextReplacesTheNoteInTheCommentAndTheItemStillGoesOnHold(t *
 	got := runHoldItemWith(t, holdNote, `shown = "A fixed sentence."`)
 
 	require.NoError(t, got.err)
-	assert.Equal(t, []string{testProject + "|1|" + testRun + ":hold-note|A fixed sentence."}, got.notes, "the comment holds the shown text and no part of the note")
+	assert.Equal(t, []string{testProject + "|1|" + testRun + ":hold-note|A fixed sentence." + answerCommand("1")}, got.notes, "the comment holds the shown text and no part of the note")
 	assert.Equal(t, []string{testProject + "|1|hold", testProject + "|1|open"}, got.statuses, "the status is hold, then open")
 }
 
@@ -164,7 +169,7 @@ func TestHold_ABlankAroundTheQuestionTheOptionsAndTheRecommendationIsTrimmedInTh
 	got := runHoldItem(t, `{"question":"  Should the cache drop old entries?\n","options":[" Drop after a day ","\tKeep them for ever"],"recommendation":" Drop after a day: the store grows without a bound. "}`)
 
 	require.NoError(t, got.err)
-	assert.Equal(t, []string{testProject + "|1|" + testRun + ":hold-note|" + holdText}, got.notes, "the comment holds each field with no blank around it")
+	assert.Equal(t, []string{testProject + "|1|" + testRun + ":hold-note|" + holdText + answerCommand("1")}, got.notes, "the comment holds each field with no blank around it")
 }
 
 func TestHold_ANoteWithALineThatMatchesAForbiddenPatternWritesNoCommentAndNoStatus(t *testing.T) {

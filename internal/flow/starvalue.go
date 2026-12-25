@@ -12,6 +12,7 @@ import (
 	"go.starlark.net/starlark"
 	"go.starlark.net/starlarkstruct"
 
+	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/workflow"
 )
@@ -65,6 +66,8 @@ type script struct {
 	// treeStart is the commit that the recorded step made the worktree of a round item at. A step that finds the worktree removed makes it again there.
 	// It is empty for any other item.
 	treeStart string
+	// identity is the identity of the clone that the first render step of the run recorded, so a setting that a later step finds does not change it.
+	identity *agent.GitIdentity
 	// severity is the severity that the tracker gave the item, from the recorded fields of the run. It sets the place of the gates and the agent steps of the run in their queues.
 	severity model.Severity
 

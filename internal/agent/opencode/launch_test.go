@@ -142,6 +142,7 @@ func TestSandbox_ClosesTheRunAndMovesTheCacheAndStateIntoTheTemporaryFolder(t *t
 	env["XDG_CONFIG_HOME"] = filepath.Join("/tmp/box", "login")
 	env["OPENCODE_CONFIG_DIR"] = filepath.Join("/tmp/box", "login", "opencode")
 	env["TMPDIR"] = "/tmp/box"
+	env["TMPPREFIX"] = filepath.Join("/tmp/box", "zsh")
 	env["XDG_CACHE_HOME"] = filepath.Join("/tmp/box", "cache")
 	env["XDG_STATE_HOME"] = filepath.Join("/tmp/box", "state")
 

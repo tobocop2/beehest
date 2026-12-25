@@ -86,7 +86,7 @@ GO_TEST_PROCS_HEAVY = $(if $(RUNS_LIMITED),$(GO_TEST_PROCS),$(shell m=$$(( 2 * $
 ifneq ($(shell printf '%s' '$(GO_TEST_PROCS)' | grep -Ec '^[1-9][0-9]*$$'),1)
 $(error GO_TEST_PROCS must be a whole number of at least 1, not "$(GO_TEST_PROCS)")
 endif
-GOLANGCI_LINT_VERSION := v2.15.0
+GOLANGCI_LINT_VERSION := v2.16.0
 GOTESTSUM_VERSION := v1.13.0
 GO_TEST_COVERAGE_VERSION := v2.20.1
 GOVULNCHECK_VERSION := v1.9.0
