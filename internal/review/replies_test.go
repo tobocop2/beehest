@@ -180,13 +180,13 @@ func TestCI_AFailedListOfOurPullRequestsStopsThePoll(t *testing.T) {
 	assert.Contains(t, err.Error(), "cannot list our ready pull requests")
 }
 
-func TestCI_AFailedRunOfAnotherEventThatThePullRequestAlsoRanIsNotRed(t *testing.T) {
+func TestCI_ACanceledRunOfAnotherEventThatThePullRequestPassedIsNotRed(t *testing.T) {
 	t.Parallel()
 
 	w := newWorld()
-	push := red("1", "fail")
+	push := red("1", "cancel")
 	push.Event = "push"
-	ready(w, push, model.Check{Name: "x", Event: "pull_request", Bucket: model.CheckPass})
+	ready(w, push, model.Check{Name: push.Name, Workflow: push.Workflow, Event: "pull_request", Bucket: model.CheckPass})
 
 	rows, err := poll(t, w)
 

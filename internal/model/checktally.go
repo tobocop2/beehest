@@ -32,16 +32,15 @@ func TallyChecks(checks []Check, require []string) CheckTally {
 	return tally
 }
 
-// SplitChecks splits the checks of a head into those of the pull request and those that another event started, such as the push of a tag.
-// A check with no event, or with an event of a pull request, is one of the pull request. A check of another event is set aside when
-// an event of the pull request ran the same check, or when it was canceled, the forge does not require it and the head has a check
-// that an event of the pull request started. A head with no such check keeps every check, so CI that runs on a push only still counts.
+// SplitChecks splits the checks of a head into those that count and those that a merge leaves out. Only a canceled run of another event
+// than the pull request, such as the push of a tag, is left out: when a pull_request run of the same check passed, or when the forge does
+// not require it and the head has a run of the pull request. A failed or running check of any event counts.
 func SplitChecks(checks []Check) (own, aside []Check) {
-	ran, pulled := pullRuns(checks)
+	passed, pulled := pullRuns(checks)
 
 	for _, check := range checks {
-		canceled := check.Bucket == CheckCancel && !check.Required && pulled
-		if check.Event != "" && !check.FromPull() && (canceled || ran[[2]string{check.Workflow, check.Name}]) {
+		if check.Bucket == CheckCancel && check.Event != "" && !check.FromPull() &&
+			(passed[[2]string{check.Workflow, check.Name}] || !check.Required && pulled) {
 			aside = append(aside, check)
 
 			continue
@@ -64,23 +63,24 @@ func markRequired(checks []Check, require []string) []Check {
 	return marked
 }
 
-// pullRuns lists, by workflow and name, the checks that an event of the pull request ran and did not skip. pulled reports that the head has any check of such an event.
-func pullRuns(checks []Check) (ran map[[2]string]bool, pulled bool) {
-	ran = map[[2]string]bool{}
+// pullRuns lists, by workflow and name, the checks that a pull_request run passed. pulled reports that the head has a run of the pull request.
+// A pull_request_target run is neither: by default it checks out the base branch, so it says nothing about the head.
+func pullRuns(checks []Check) (passed map[[2]string]bool, pulled bool) {
+	passed = map[[2]string]bool{}
 
 	for _, check := range checks {
-		if !check.FromPull() {
+		if !check.FromPull() || check.Event == "pull_request_target" {
 			continue
 		}
 
 		pulled = true
 
-		if check.Bucket != CheckSkipping {
-			ran[[2]string{check.Workflow, check.Name}] = true
+		if check.Event == "pull_request" && check.Bucket == CheckPass {
+			passed[[2]string{check.Workflow, check.Name}] = true
 		}
 	}
 
-	return ran, pulled
+	return passed, pulled
 }
 
 // add puts one check in the list of its bucket.

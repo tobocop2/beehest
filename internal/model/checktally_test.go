@@ -84,33 +84,44 @@ func TestTallyChecks_ARequiredNameWithNoCheckIsMissingOnce(t *testing.T) {
 func TestTallyChecks_ARunOfAnotherEventCountsOnlyWhenItIsACheckOfThePullRequest(t *testing.T) {
 	t.Parallel()
 
-	own := model.Check{Name: "test", Workflow: "ci", Event: "pull_request", Bucket: model.CheckPass}
-	other := func(name, workflow string, bucket model.CheckBucket) model.Check {
-		return model.Check{Name: name, Workflow: workflow, Event: "push", Bucket: bucket}
+	run := func(event, name, workflow string, bucket model.CheckBucket) model.Check {
+		return model.Check{Name: name, Workflow: workflow, Event: event, Bucket: bucket}
 	}
-	tag := other("publish", "release", model.CheckCancel)
-	required := tag
-	required.Required = true
-	skipped := own
-	skipped.Bucket = model.CheckSkipping
+	own := run("pull_request", "test", "ci", model.CheckPass)
+	target := run("pull_request_target", "test", "ci", model.CheckPass)
+	skipped := run("pull_request", "test", "ci", model.CheckSkipping)
+	tag := run("push", "publish", "release", model.CheckCancel)
+	same := run("push", "test", "ci", model.CheckCancel)
+	required, requiredSame := tag, same
+	required.Required, requiredSame.Required = true, true
 
 	cases := map[string]struct {
 		checks  []model.Check
 		require []string
 		aside   []model.Check
 	}{
-		"a canceled run of a tag":                 {[]model.Check{own, tag}, nil, []model.Check{tag}},
-		"a failed push run of another check":      {[]model.Check{own, other("lint", "ci", model.CheckFail)}, nil, nil},
-		"a failed push run of the same check":     {[]model.Check{own, other("test", "ci", model.CheckFail)}, nil, []model.Check{other("test", "ci", model.CheckFail)}},
-		"the same name in another workflow":       {[]model.Check{own, other("test", "nightly", model.CheckFail)}, nil, nil},
-		"the pull request run skipped the check":  {[]model.Check{skipped, other("test", "ci", model.CheckFail)}, nil, nil},
-		"a canceled run that the forge requires":  {[]model.Check{own, required}, nil, nil},
-		"a canceled run that the call requires":   {[]model.Check{own, tag}, []string{"publish"}, nil},
-		"CI that runs on a push only":             {[]model.Check{other("test", "ci", model.CheckPass), tag}, nil, nil},
-		"a status and a canceled push run":        {[]model.Check{{Name: "beehest/gate", Bucket: model.CheckPass}, tag}, nil, nil},
-		"a canceled status with no event":         {[]model.Check{own, {Name: "ext", Bucket: model.CheckCancel}}, nil, nil},
-		"a canceled run of the pull request":      {[]model.Check{own, {Name: "lint", Event: "pull_request_target", Bucket: model.CheckCancel}}, nil, nil},
-		"a run of a review event counts for both": {[]model.Check{{Name: "r", Event: "pull_request_review", Bucket: model.CheckPass}, tag}, nil, []model.Check{tag}},
+		"a canceled run of a tag":                         {[]model.Check{own, tag}, nil, []model.Check{tag}},
+		"a canceled push run of the same check":           {[]model.Check{same, own}, nil, []model.Check{same}},
+		"a required push run beside a passed run":         {[]model.Check{own, requiredSame}, nil, []model.Check{requiredSame}},
+		"a required push run beside a skipped run":        {[]model.Check{skipped, requiredSame}, nil, nil},
+		"a push run beside a skipped run":                 {[]model.Check{skipped, same}, nil, []model.Check{same}},
+		"a canceled run that the forge requires":          {[]model.Check{own, required}, nil, nil},
+		"a canceled run that the call requires":           {[]model.Check{own, tag}, []string{"publish"}, nil},
+		"a required run beside a target run":              {[]model.Check{target, requiredSame}, nil, nil},
+		"a head with a target run only":                   {[]model.Check{target, same}, nil, nil},
+		"the same name in another workflow":               {[]model.Check{own, run("push", "test", "nightly", model.CheckFail)}, nil, nil},
+		"CI that runs on a push only":                     {[]model.Check{run("push", "test", "ci", model.CheckPass), tag}, nil, nil},
+		"a status and a canceled push run":                {[]model.Check{{Name: "beehest/gate", Bucket: model.CheckPass}, tag}, nil, nil},
+		"a canceled status with no event":                 {[]model.Check{own, {Name: "ext", Bucket: model.CheckCancel}}, nil, nil},
+		"a canceled run of the pull request":              {[]model.Check{own, run("pull_request_target", "lint", "", model.CheckCancel)}, nil, nil},
+		"a canceled run of a review comment":              {[]model.Check{own, run("pull_request_review_comment", "bot", "", model.CheckCancel)}, nil, nil},
+		"a run of a review event is of the pull request":  {[]model.Check{run("pull_request_review", "r", "", model.CheckPass), tag}, nil, []model.Check{tag}},
+		"a failed push run beside a passed run":           {[]model.Check{own, run("push", "test", "ci", model.CheckFail)}, nil, nil},
+		"a running push run beside a passed run":          {[]model.Check{own, run("push", "test", "ci", model.CheckPending)}, nil, nil},
+		"a timed out tag run beside a passed run":         {[]model.Check{own, run("release", "test", "ci", model.CheckFail)}, nil, nil},
+		"a failed push run beside a target run":           {[]model.Check{target, run("push", "test", "ci", model.CheckFail)}, nil, nil},
+		"a running push run beside a target run":          {[]model.Check{target, run("push", "test", "ci", model.CheckPending)}, nil, nil},
+		"a timed out tag run beside a target run":         {[]model.Check{target, run("release", "test", "ci", model.CheckFail)}, nil, nil},
 	}
 	for name, one := range cases {
 		t.Run(name, func(t *testing.T) {

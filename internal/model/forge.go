@@ -604,7 +604,7 @@ type Check struct {
 // FromPull reports whether an event of a pull request started the check.
 func (c Check) FromPull() bool {
 	switch c.Event {
-	case "pull_request", "pull_request_target", "pull_request_review":
+	case "pull_request", "pull_request_target", "pull_request_review", "pull_request_review_comment":
 		return true
 	}
 

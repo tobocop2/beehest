@@ -181,7 +181,7 @@ A child is an open pull request whose base is the branch of the pull request. Af
 
 #### Checks
 
-Only the checks of the pull request count. A check with no event, such as a commit status, and a run of a `pull_request`, `pull_request_target` or `pull_request_review` event always count. A run of another event, such as the push of a tag, does not count in two cases. The first case is that the pull request ran the same check of the same workflow and did not skip it. The second case is that the run was canceled, the forge does not require the check, and the head has a run of the pull request. Then `gh pr checks --required` names the required checks. The merge prints each run that it does not count. CI that runs on a push only keeps every run.
+A canceled run of another event than the pull request, such as the push of a tag, does not count in two cases. The first case is that a `pull_request` run of the same check of the same workflow passed. The second case is that the forge does not require the check and the head has a run of the pull request. Then `gh pr checks --required` names the required checks. A `pull_request_target` run is not a run of the head, so it starts neither case. Every other check counts: a failed, timed out or running check of any event counts, also beside a passed run of the same name. The merge prints each run that it does not count. CI that runs on a push only keeps every run.
 
 A check that skipped is not a pass. With no pass, the merge refuses unless `AllowNoChecks` is set. A hand-off passes with a note.
 
