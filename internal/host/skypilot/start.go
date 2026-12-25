@@ -73,7 +73,7 @@ func (h *Host) claim(records []clusterRecord) (bool, error) {
 		case name == h.cluster:
 			listed = true
 		case sameCloudName(name, h.cluster):
-			return false, fmt.Errorf("%w: SkyPilot has cluster %s, and a cloud gives it and %s one name, so this start can take its machine. Give `build_host` another name", ErrConfig, name, h.cluster)
+			return false, fmt.Errorf("%w: SkyPilot has cluster %s, and a cloud gives it and %s one name, so this start can take its machine. Give `build_host` another name. If cluster %s is gone, run `sky status -r` and start again", ErrConfig, name, h.cluster, name)
 		}
 	}
 
@@ -91,10 +91,31 @@ func (h *Host) allClusters(ctx context.Context) ([]clusterRecord, error) {
 	return decodeClusters(out)
 }
 
+// mayDelete reads the clusters again before a delete. Two long names that a cloud cuts to one name have two start locks, so the other one can have its machine by now.
+func (h *Host) mayDelete(ctx context.Context) error {
+	records, err := h.allClusters(ctx)
+	if err != nil {
+		return err
+	}
+
+	_, err = h.claim(records)
+
+	return err
+}
+
 // discard deletes the cluster that a failed start made, and returns cause with what the delete left. A cancel of the run does not stop the delete.
 // The caller reads the provider after a failed start and reports it, but reads nothing when the run is canceled, so discard reports that case.
 func (h *Host) discard(ctx context.Context, cause error) error {
 	clean := context.WithoutCancel(ctx)
+	if err := h.mayDelete(clean); err != nil {
+		cause = fmt.Errorf("%w: nothing is deleted and a host can be left: %w", cause, err)
+		if ctx.Err() != nil {
+			cause = fmt.Errorf("%w: %w", cause, host.ErrLeftBehind)
+		}
+
+		return cause
+	}
+
 	downErr := h.Down(clean)
 
 	remnants, err := h.Remaining(clean)

@@ -29,7 +29,9 @@ type cloud struct {
 	launch func() model.CommandResult
 	// keeps makes `sky down` fail and leave the cluster.
 	keeps bool
-	calls []string
+	// afterDown, when set, answers every `sky status` call after a `sky down`.
+	afterDown *model.CommandResult
+	calls     []string
 	// downErr is the state of the context of the `sky down` call.
 	downErr error
 }
@@ -42,6 +44,11 @@ func (c *cloud) Run(ctx context.Context, args []string) model.CommandResult {
 
 	switch args[0] {
 	case "status":
+		// As the runner of a real command: a call on a cancelled context gives no list.
+		if err := ctx.Err(); err != nil {
+			return model.CommandResult{ExitCode: 1, Stderr: err.Error()}
+		}
+
 		if c.status != nil {
 			return *c.status
 		}
@@ -64,6 +71,10 @@ func (c *cloud) Run(ctx context.Context, args []string) model.CommandResult {
 		return c.launch()
 	case "down":
 		c.downErr = ctx.Err()
+		if c.afterDown != nil {
+			c.status = c.afterDown
+		}
+
 		if c.keeps {
 			return model.CommandResult{ExitCode: 1, Stderr: "no such luck"}
 		}
@@ -107,7 +118,7 @@ func TestStart_AFailedStartOfAClusterThatDidNotExistDeletesIt(t *testing.T) {
 	require.ErrorIs(t, err, link.ErrCommand)
 	require.ErrorContains(t, err, "boom")
 	require.NotErrorIs(t, err, host.ErrLeftBehind)
-	assert.Equal(t, []string{"status", "launch", "down", "status"}, sky.calls)
+	assert.Equal(t, []string{"status", "launch", "status", "down", "status"}, sky.calls)
 	assert.False(t, sky.listed)
 }
 
@@ -208,18 +219,53 @@ func TestStart_ACancelledRunWhoseReadAfterTheDeleteFailsSaysThatAHostCanBeLeft(t
 	t.Parallel()
 
 	ctx, cancel := context.WithCancel(t.Context())
-	sky := &cloud{}
-	sky.launch = func() model.CommandResult {
+	sky := &cloud{afterDown: &model.CommandResult{ExitCode: 1, Stderr: "the server is gone"}, launch: func() model.CommandResult {
 		cancel()
-		sky.status = &model.CommandResult{ExitCode: 1, Stderr: "the server is gone"}
 
 		return launchFails()
-	}
+	}}
 
 	err := cloudHost(t, sky).Up(ctx)
 
+	require.True(t, sky.deleted(), "%v", sky.calls)
 	require.ErrorIs(t, err, host.ErrLeftBehind)
 	assert.ErrorContains(t, err, "the server is gone")
+}
+
+func TestStart_AFailedStartDeletesNothingWhenTheSecondReadShowsAClusterWithTheSameNameOnACloudOrFails(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		during    func(*cloud)
+		says      string
+		cancelled bool
+	}{
+		"another cluster appeared":      {func(c *cloud) { c.others = []string{"Lane.Host"} }, "SkyPilot has cluster Lane.Host,", false},
+		"the read fails":                {func(c *cloud) { c.status = &model.CommandResult{ExitCode: 1, Stderr: "the server is gone"} }, "the server is gone", false},
+		"the read fails after a cancel": {func(c *cloud) { c.status = &model.CommandResult{ExitCode: 1, Stderr: "the server is gone"} }, "the server is gone", true},
+	} {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		sky := &cloud{}
+		sky.launch = func() model.CommandResult {
+			tc.during(sky)
+
+			if tc.cancelled {
+				cancel()
+			}
+
+			return launchFails()
+		}
+
+		err := cloudHost(t, sky).Up(ctx)
+
+		require.ErrorContains(t, err, "boom", name)
+		require.ErrorContains(t, err, tc.says, name)
+		require.ErrorContains(t, err, "nothing is deleted and a host can be left", name)
+		assert.False(t, sky.deleted(), "%s: %v", name, sky.calls)
+		assert.Equal(t, tc.cancelled, errors.Is(err, host.ErrLeftBehind), "%s: %v", name, err)
+	}
 }
 
 func TestStart_AFailedDeleteIsInTheErrorWithTheFailureOfTheStart(t *testing.T) {

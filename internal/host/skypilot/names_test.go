@@ -42,6 +42,7 @@ func TestStart_AClusterWithTheSameNameOnACloudRefusesTheStartAndNothingIsStarted
 
 		require.ErrorIs(t, err, ErrConfig, name)
 		require.ErrorContains(t, err, "SkyPilot has cluster "+other+",", name)
+		require.ErrorContains(t, err, "sky status -r", name)
 		assert.Equal(t, []string{"status"}, sky.calls, name)
 		assert.Equal(t, []string{"status", "-o", "json", "-u"}, sky.first, name)
 	}
