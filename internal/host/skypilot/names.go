@@ -24,7 +24,7 @@ func plainName(cluster string) string {
 	return strings.ToLower(strings.NewReplacer(".", "-", "_", "-").Replace(cluster))
 }
 
-// cloudName is the name that SkyPilot gives a cluster on a cloud with the limit, without the suffix of the user. It is `make_cluster_name_on_cloud` of sky/utils/common_utils.py.
+// cloudName is the name that SkyPilot gives a cluster on a cloud with the limit, without the suffix of the user. It is `make_cluster_name_on_cloud` of the `sky.utils.common_utils` module.
 func cloudName(cluster string, limit int) string {
 	plain, room := plainName(cluster), limit-userSuffixLength
 	if len(plain) <= room {
