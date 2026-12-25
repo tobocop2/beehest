@@ -595,6 +595,20 @@ type Check struct {
 	Workflow string      `json:"workflow"`
 	Link     string      `json:"link"`
 	State    string      `json:"state"`
+	// Event is the event that started the run of the check. A commit status and the check of another app have none.
+	Event string `json:"event"`
+	// Required is true for a check that the forge requires for the merge.
+	Required bool `json:"-"`
+}
+
+// FromPull reports whether an event of a pull request started the check.
+func (c Check) FromPull() bool {
+	switch c.Event {
+	case "pull_request", "pull_request_target", "pull_request_review":
+		return true
+	}
+
+	return false
 }
 
 // SearchKind is what a search looks for: issues or pull requests.

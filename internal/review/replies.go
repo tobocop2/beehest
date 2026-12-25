@@ -80,7 +80,8 @@ func checkRow(ctx context.Context, f Reader, number int) (Row, error) {
 		return Row{}, unread(err, "cannot read the checks of #%d", number)
 	}
 
-	failed, notStarted := countFailed(ctx, f, checks)
+	own, _ := model.SplitChecks(checks)
+	failed, notStarted := countFailed(ctx, f, own)
 
 	switch {
 	case failed > 0:

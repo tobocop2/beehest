@@ -179,3 +179,17 @@ func TestCI_AFailedListOfOurPullRequestsStopsThePoll(t *testing.T) {
 	require.ErrorIs(t, err, errDown)
 	assert.Contains(t, err.Error(), "cannot list our ready pull requests")
 }
+
+func TestCI_AFailedRunOfAnotherEventThatThePullRequestAlsoRanIsNotRed(t *testing.T) {
+	t.Parallel()
+
+	w := newWorld()
+	push := red("1", "fail")
+	push.Event = "push"
+	ready(w, push, model.Check{Name: "x", Event: "pull_request", Bucket: model.CheckPass})
+
+	rows, err := poll(t, w)
+
+	require.NoError(t, err)
+	assert.Empty(t, rows)
+}

@@ -55,6 +55,10 @@ func readPins() []docPin {
 		{"builtin pr_checks", "The call reads once and never waits.", []string{
 			"TestPRChecks_ReadsTheChecksOfThePullRequestOfTheItemAndFoldsThemToAState", "TestPRChecks_AWaitLoopOfReadAndSleepStopsAtTheFirstAnswerThatIsNotPending",
 		}},
+		{"builtin pr_checks", "A run of another event than the pull request, such as the push of a tag, is listed and not counted when the pull request ran the same check, or when it was canceled, the forge does not require it and the pull request has a run of its own.", []string{
+			"TestPRChecks_ARunOfAnotherEventIsListedAndNotCounted", "TestTallyChecks_ARunOfAnotherEventCountsOnlyWhenItIsACheckOfThePullRequest",
+			"TestPRChecks_ACanceledRunOfAnotherEventReadsWhichChecksTheForgeRequires",
+		}},
 		{"builtin pr_checks", "A row is the engine's own only when it is a bare commit status with an engine name that the account of the writer role posted.", []string{
 			engineRow, "TestPRChecks_AnEngineNamedRowWithALinkAndNoWorkflowIsNeverTheEnginesOwn", "TestPRChecks_AnEngineNamedRowWithAWorkflowAndNoLinkIsNeverTheEnginesOwn",
 			"TestPRChecks_ARowWithAnEngineNameFromAnotherPosterCountsLikeAnyCheck",
