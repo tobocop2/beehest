@@ -174,3 +174,29 @@ func TestQueue_ARecordedReadWithNoHolderFieldReplaysAsReady(t *testing.T) {
 	ran := h.commands.ranBy(testItem)
 	assert.Equal(t, "seen ready", ran[len(ran)-1], "the replay read the record, not the tracker: %s", strings.Join(ran, "; "))
 }
+
+// The control: the queue is the one judge. An item that gets a holder after the queue read starts.
+func TestQueue_AnItemAssignedAfterTheQueueReadStarts(t *testing.T) {
+	t.Parallel()
+
+	h, q := queueHarness(t, []model.Item{queueItem("21", model.SeverityP1)})
+	q.afterFirstRead = func(q *fakeQueue) {
+		q.mu.Lock()
+		defer q.mu.Unlock()
+
+		q.items[0] = assignedItem("21", "bob", "bob")
+	}
+
+	file := queueLoad + `def work(item):
+    command(name = "w", run = ["w"])
+
+def main(item):
+    q = queue(name = "q")
+    gather(spawn(items = [q.rows[0].item], entry = "work", name = "s"), name = "g")
+`
+
+	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, file), modeOff())
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"w"}, h.commands.ranBy("21"))
+}

@@ -692,3 +692,18 @@ func TestOpen_UpgradesAFileOfVersion1InPlaceAndKeepsTheOrderOfItsRows(t *testing
 		`SELECT (SELECT version FROM beehest_schema WHERE store = 'local') || ' ' || (SELECT user_version FROM pragma_user_version)`).Scan(&versions))
 	require.Equal(t, "2 2", versions, "the version row of the local store, and the same version in the SQLite header, which v0.1.0-alpha.6 refuses as a newer version")
 }
+
+// The local store keeps no assignee, so no person holds an item of it.
+func TestItemList_NoPersonHoldsALocalItem(t *testing.T) {
+	t.Parallel()
+
+	s := openOn(t, config.Database{}, t.TempDir(), "alpha", newClock())
+	require.NoError(t, s.Add(t.Context(), "a", "Work", ""))
+
+	got, err := s.ItemList(t.Context(), "")
+
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	require.Empty(t, got[0].Assignee)
+	require.Empty(t, got[0].HeldBy)
+}
