@@ -65,18 +65,12 @@ func firstGap(steps []dbos.StepInfo) int {
 
 // openStart returns the first look at the caps or start mark after the last agent step, or the length of the history when there is none.
 func openStart(steps []dbos.StepInfo) int {
-	return firstOpenStart(steps, len(steps))
-}
-
-// firstOpenStart returns the first look at the caps or start mark before the step limit that has no agent step between it and the limit, or limit when there is none.
-func firstOpenStart(steps []dbos.StepInfo, limit int) int {
-	open := limit
+	open := len(steps)
 
 	for _, step := range steps {
 		switch {
-		case step.StepID >= limit:
 		case step.StepName == agentStepName:
-			open = limit
+			open = len(steps)
 		case step.StepName == capLookStepName || startNumber(step.StepName) == 1:
 			open = min(open, step.StepID)
 		}
@@ -188,12 +182,10 @@ func itemOfRun(id string) (item string, ok bool) {
 	return rest[:at], ok
 }
 
-// rewindPoint returns the step that a rewind goes back to: the look at the caps that opens the phase of a failed agent step, the deadline step of the wait
+// rewindPoint returns the step that a rewind goes back to: the deadline step of the wait
 // of a take from the inbox that failed or took nothing, or of a failed read of comments, else the begin step of the failed step when it has one (rerunpark.go), else the failed step.
 func rewindPoint(steps []dbos.StepInfo, failed dbos.StepInfo) int {
 	switch failed.StepName {
-	case agentStepName:
-		return firstOpenStart(steps, failed.StepID)
 	case takeStep:
 		return waitStart(steps, failed.StepID)
 	case waitPollStep:

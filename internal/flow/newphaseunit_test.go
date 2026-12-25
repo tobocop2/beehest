@@ -7,6 +7,8 @@ import (
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/ledger"
 )
 
 func TestNewPhase_AReadOfTheStoreThatFailsIsNamed(t *testing.T) {
@@ -39,6 +41,31 @@ func TestNewPhase_AReadOfTheStoreThatFailsIsNamed(t *testing.T) {
 
 	err = (&Client{flow: failing(counted.seen + 1)}).resumeCanceled(testRun, "")
 	require.ErrorContains(t, err, "the store failed")
+}
+
+func TestNewPhase_ACanceledRunGoesToTheQueueItIsGiven(t *testing.T) {
+	t.Parallel()
+
+	rig := newAgentRig(t)
+	rig.reply("", exited)
+	engine := canceledAtTheAgent(t, rig, capFile(t, bodyFlow(agentCallText(""))))
+	require.NoError(t, engine.Shutdown(t.Context()))
+
+	client := rig.h.client(t, testVersion)
+	require.NotEqual(t, itemsQueueOf(0), storedRun(t, client, testRun).QueueName)
+
+	require.NoError(t, client.resumeCanceled(testRun, itemsQueueOf(0)))
+	require.Equal(t, itemsQueueOf(0), storedRun(t, client, testRun).QueueName)
+}
+
+func TestNewPhase_ARunWhoseRecordsCannotBeReadProvesNoStopAtTheContextCap(t *testing.T) {
+	t.Parallel()
+
+	engine := newAgentRig(t).h.engine(t)
+	failing := &failingRead{Context: engine.ctx, at: 1}
+
+	require.Empty(t, (&Engine{ctx: failing}).firstUnreported([]ledger.Unpriced{{Run: testRun, Name: "a"}}).why)
+	require.Equal(t, 1, failing.seen, "the read ran")
 }
 
 func TestNewPhase_APhaseWhoseInputIsNotReadableIsNamed(t *testing.T) {

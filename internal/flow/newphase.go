@@ -19,6 +19,16 @@ func phaseOver(row dbos.WorkflowStatus) bool {
 	return state == runFailed || state == runCancelled
 }
 
+// nextPhaseID returns the id of the phase that the run starts at its next step.
+func (e *Engine) nextPhaseID(ctx dbos.Context, run string) (string, error) {
+	reached, err := dbos.GetStepID(ctx)
+	if err != nil {
+		return "", fmt.Errorf("read the step number: %w", err)
+	}
+
+	return e.freePhaseID(childID(run, reached+1))
+}
+
 // freePhaseID returns the id of the next phase of a call whose first phase has the id first: that id, or the next of -r2, -r3 after each phase that ended with no result.
 func (e *Engine) freePhaseID(first string) (string, error) {
 	id := first

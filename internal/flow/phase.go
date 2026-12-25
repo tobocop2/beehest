@@ -528,12 +528,7 @@ func (e *Engine) queuePhase(ctx dbos.Context, in PhaseInput) (PhaseOutput, error
 
 // startPhase puts the phase on its queue under the first free id of this step.
 func (e *Engine) startPhase(ctx dbos.Context, in PhaseInput) (dbos.WorkflowHandle[PhaseOutput], error) {
-	reached, err := dbos.GetStepID(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("read the step number: %w", err)
-	}
-
-	id, err := e.freePhaseID(childID(in.Run, reached+1))
+	id, err := e.nextPhaseID(ctx, in.Run)
 	if err != nil {
 		return nil, err
 	}
