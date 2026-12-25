@@ -172,14 +172,24 @@ func TestUsageReader_ABubblewrapReadKeepsThePlanOfTheOuterLayerAsItWas(t *testin
 	assert.Equal(t, sandbox.Plan{Read: outer.plans[0].Read, Write: outer.plans[0].Write}, outer.plans[0], "no network, no host, no Keychain")
 }
 
+// planned returns the path that a plan holds for the write path path: the real folder, with the last name as it is.
+func planned(t *testing.T, path string) string {
+	t.Helper()
+
+	exact, err := sandbox.ExactPath(path)
+	require.NoError(t, err)
+
+	return exact
+}
+
 // wantWrites asserts that the plan may write the devices, the login folder of the runner and one temporary folder in the folder of the usage reads, in that order.
 func wantWrites(t *testing.T, plan sandbox.Plan, runner model.Runner, why string) {
 	t.Helper()
 
-	want := append(sandbox.SystemWrite(), runner.ConfigDir)
+	want := append(sandbox.SystemWrite(), planned(t, runner.ConfigDir))
 	require.Len(t, plan.Write, len(want)+1, why)
 	assert.Equal(t, want, plan.Write[:len(want)], why)
-	assert.Equal(t, agent.UsageTempRoot(""), filepath.Dir(plan.Write[len(want)]), "the temporary folder is one level under the folder of the usage reads of the user")
+	assert.Equal(t, planned(t, agent.UsageTempRoot("")), filepath.Dir(plan.Write[len(want)]), "the temporary folder is one level under the folder of the usage reads of the user")
 }
 
 func TestAdapter_TheUsageReadOfAnAdapterUnderSeatbeltAsksForTheKeychainService(t *testing.T) {

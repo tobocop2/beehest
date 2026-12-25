@@ -16,6 +16,8 @@
 // A Landlock rule only adds access to a folder, so no rule can close a file inside a folder that the plan grants. A plan with DenyRead patterns instead
 // makes Start look for matching files before the helper starts, and Start refuses when one exists. A file that the command makes later stays open.
 //
+// The helper opens each write path with no symbolic link followed, and the rule names the open file. A write path that is a link stops the command.
+//
 // Check runs a command that does nothing under the whole confinement in a throw-away child: the child loads the filter and applies the
 // Landlock configuration of the kernel, exactly as the helper does for a gate. A kernel or a container that refuses either makes Check fail, so the
 // gate is refused. At run time the helper gives these exit codes before the command runs: 127 for a program that is not found, and 125 for a plan that it cannot
@@ -34,9 +36,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -196,11 +200,21 @@ func (e Enforcer) Start(ctx context.Context, plan sandbox.Plan, proxyPort int, c
 	return e.startDirect(ctx, s, cmd)
 }
 
-// startDirect starts the helper with the spec and no network namespace.
+// startDirect starts the helper with the spec and no network namespace. A plan with a closed path inside a write folder starts it under bubblewrap, which mounts
+// that path read only, because a Landlock rule cannot take a path away from a folder that it opens. Each folder between the two is a mount of its own, which the
+// command cannot move.
 func (e Enforcer) startDirect(ctx context.Context, s spec, cmd sandbox.Command) (*exec.Cmd, error) {
 	child, raw, err := e.helperCommand(ctx, s, cmd)
 	if err != nil {
 		return nil, err
+	}
+
+	defer func() { closeAll(child.ExtraFiles) }()
+
+	if len(s.Plan.ClosedWrites()) > 0 {
+		if err := e.mountClosed(ctx, child, s.Plan); err != nil {
+			return nil, err
+		}
 	}
 
 	if err := e.startInScope(ctx, child, raw, cmd.Scope); err != nil {
@@ -208,6 +222,19 @@ func (e Enforcer) startDirect(ctx context.Context, s spec, cmd sandbox.Command) 
 	}
 
 	return child, nil
+}
+
+// mountClosed makes child start under bubblewrap with the mounts of the plan.
+func (e Enforcer) mountClosed(ctx context.Context, child *exec.Cmd, plan sandbox.Plan) error {
+	program, err := e.lookPath(namespaceProgram)
+	if err != nil {
+		return note("The step did not start. Its sandbox plan closes a path inside a folder that the step may write, and Landlock needs bubblewrap for that (" + err.Error() + "). Install bubblewrap, then run the step again.")
+	}
+
+	args, err := mounts(ctx, child, program, plan, specFD+1)
+	child.Args, child.Path = slices.Concat(args, []string{"--"}, child.Args), program
+
+	return err
 }
 
 // startInScope starts child as startHelper does, inside the scope when scope names one.
@@ -400,11 +427,23 @@ func findProgram(name string, env []string) (string, error) {
 // connect on the port that the plan lets the command listen on.
 // It fails, and does not fall back, when the kernel cannot apply a part of it.
 func restrict(s spec, apply func(rules ...ll.Rule) error) error {
-	rules := readRules(s.Plan.Read)
+	writes, err := openWrites(s.Plan.Write)
+	defer closeAll(writes)
 
-	for _, path := range s.Plan.Write {
-		rules = append(rules, writeRule(path))
+	if err != nil {
+		return err
 	}
+
+	if err := apply(slices.Concat(readRules(s.Plan.Read), writeRules(writes), portRules(s))...); err != nil {
+		return fmt.Errorf("apply the Landlock rules: %w", err)
+	}
+
+	return nil
+}
+
+// portRules returns the rules of the proxy port, of each loopback port of the plan, and of the port that the command listens on.
+func portRules(s spec) []ll.Rule {
+	var rules []ll.Rule
 
 	if s.Port > 0 {
 		rules = append(rules, ll.ConnectTCP(uint16(s.Port))) //nolint:gosec // a port is below 65536
@@ -418,11 +457,7 @@ func restrict(s spec, apply func(rules ...ll.Rule) error) error {
 		rules = append(rules, ll.BindTCP(uint16(s.Plan.Listen)), ll.ConnectTCP(uint16(s.Plan.Listen))) //nolint:gosec // Start refuses a plan with a port outside 1 to 65535
 	}
 
-	if err := apply(rules...); err != nil {
-		return fmt.Errorf("apply the Landlock rules: %w", err)
-	}
-
-	return nil
+	return rules
 }
 
 // readRules returns the read rule of every read path.
@@ -450,10 +485,50 @@ func readRule(path string) ll.FSRule {
 	return ll.ROFiles(path).IgnoreIfMissing()
 }
 
-func writeRule(path string) ll.FSRule {
-	if isFolder(path) {
-		return ll.RWDirs(path).IgnoreIfMissing()
+// openWrites opens each write path that exists and follows no link. The caller closes the files, also after an error.
+func openWrites(paths []string) ([]*os.File, error) {
+	var files []*os.File
+
+	for _, path := range paths {
+		file, err := sandbox.OpenExact(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+
+		if err != nil {
+			return files, fmt.Errorf("open a write path of the sandbox plan: %w", err)
+		}
+
+		files = append(files, file)
 	}
 
-	return ll.RWFiles(path).IgnoreIfMissing()
+	return files, nil
+}
+
+// closeAll closes the files, which only name a path.
+func closeAll(files []*os.File) {
+	for _, file := range files {
+		_ = file.Close() // a file that only names a path loses no data
+	}
+}
+
+// writeRules returns the write rule of each open file.
+func writeRules(files []*os.File) []ll.Rule {
+	rules := make([]ll.Rule, 0, len(files))
+
+	for _, file := range files {
+		rules = append(rules, writeRule(file))
+	}
+
+	return rules
+}
+
+// writeRule returns the rule that opens the file or folder that file holds, whatever its path names later.
+func writeRule(file *os.File) ll.FSRule {
+	held := fmt.Sprintf("/proc/self/fd/%d", file.Fd())
+	if info, err := file.Stat(); err == nil && !info.IsDir() {
+		return ll.RWFiles(held)
+	}
+
+	return ll.RWDirs(held)
 }

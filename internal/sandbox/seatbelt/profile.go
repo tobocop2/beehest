@@ -7,6 +7,9 @@
 //
 // Each pattern of DenyRead then gets a deny rule for read and write, after the allow rules, so a file that matches is closed inside a folder that the plan opens.
 //
+// Each path of DenyWrite gets a deny rule for write, also after the allow rules, so it stays readable and cannot be changed, moved or removed. Each folder of
+// the plan that holds such a path can be written, and it cannot be moved or removed, because the closed path would go with it.
+//
 // The text of the profile holds no path. Each path of the plan is passed to sandbox-exec as a -D parameter that the profile reads with (param "name"),
 // so a path with a quote, a parenthesis or a newline cannot add a rule. A deny pattern is passed as the regular expression that it becomes.
 //
@@ -78,15 +81,15 @@ func systemRead() []string {
 }
 
 // Profile returns the Seatbelt profile for a plan and the -D arguments that give the profile its paths and its port. port is the port of the allow-list
-// proxy, or 0 when the plan has no network. The text depends on the number of paths only.
+// proxy, or 0 when the plan has no network. The text depends on the number of paths, and on the folders between a closed path and the write folder that holds it.
 func Profile(plan sandbox.Plan, port int) (text string, defines []string) {
 	var b strings.Builder
 
 	b.WriteString(header)
 
 	reads := append(systemRead(), plan.Read...)
-	defines = rules(&b, "R", "file-read*", reads, defines)
-	defines = rules(&b, "W", "file-read* file-write*", plan.Write, defines)
+	defines = rules(&b, "R", "file-read*", reads, resolve, defines)
+	defines = rules(&b, "W", "file-read* file-write*", plan.Write, resolveFolder, defines)
 
 	if plan.Keychain {
 		defines = keychainRules(&b, defines)
@@ -94,6 +97,7 @@ func Profile(plan sandbox.Plan, port int) (text string, defines []string) {
 
 	defines = proxyRule(&b, port, defines)
 	defines = loopbackRules(&b, plan, defines)
+	defines = closures(&b, plan, defines)
 	defines = denials(&b, plan.DenyRead, defines)
 
 	return b.String(), defines
@@ -151,6 +155,38 @@ func loopbackRules(b *strings.Builder, plan sandbox.Plan, defines []string) []st
 // localhost is the address of the profile for the port in the -D argument name, on localhost.
 func localhost(name string) string {
 	return fmt.Sprintf("(string-append \"localhost:\" (param %q))", name)
+}
+
+// closures writes one deny rule for the write of each closed path of the plan, after the allow rules, and one for the move and the removal of each folder that
+// must stay in its place (see sandbox.Plan.FixedFolders), and adds the -D arguments. A path that does not exist yet is closed as well.
+func closures(b *strings.Builder, plan sandbox.Plan, defines []string) []string {
+	closed := resolveFolders(plan.DenyWrite)
+
+	for i, path := range closed {
+		name := "C" + strconv.Itoa(i)
+		fmt.Fprintf(b, "(deny file-write* (%s (param %q)))\n", filter(path), name)
+
+		defines = append(defines, name+"="+path)
+	}
+
+	for i, folder := range (sandbox.Plan{Write: resolveFolders(plan.Write), DenyWrite: closed}).FixedFolders() {
+		name := "H" + strconv.Itoa(i)
+		fmt.Fprintf(b, "(deny file-write-unlink (literal (param %q)))\n", name)
+
+		defines = append(defines, name+"="+folder)
+	}
+
+	return defines
+}
+
+// resolveFolders returns resolveFolder of each path.
+func resolveFolders(paths []string) []string {
+	out := make([]string, 0, len(paths))
+	for _, path := range paths {
+		out = append(out, resolveFolder(path))
+	}
+
+	return out
 }
 
 // denials writes one deny rule for each pattern, after the allow rules, and adds its -D argument. The last rule that matches a path decides, so a file that
@@ -228,13 +264,13 @@ func literal(r rune, fold bool) string {
 	return regexp.QuoteMeta(string(r))
 }
 
-// rules writes one allow rule for each path and adds its -D argument. A folder is allowed with all that lies below it, a file by itself.
-func rules(b *strings.Builder, prefix, operations string, paths, defines []string) []string {
+// rules writes one allow rule for each path and adds its -D argument, the path that real returns. A folder is allowed with all that lies below it, a file by itself.
+func rules(b *strings.Builder, prefix, operations string, paths []string, real func(string) string, defines []string) []string {
 	for i, path := range paths {
 		name := prefix + strconv.Itoa(i)
 		fmt.Fprintf(b, "(allow %s (%s (param %q)))\n", operations, filter(path), name)
 
-		defines = append(defines, name+"="+resolve(path))
+		defines = append(defines, name+"="+real(path))
 	}
 
 	return defines
@@ -248,6 +284,11 @@ func filter(path string) string {
 	}
 
 	return "subpath"
+}
+
+// resolveFolder is resolve for a write path: it follows the links of the folder that holds the path. A path that a step replaced by a link opens nothing behind it.
+func resolveFolder(path string) string {
+	return filepath.Join(resolve(filepath.Dir(path)), filepath.Base(path))
 }
 
 // resolve follows the symbolic links of a path, because Seatbelt compares the real path (/tmp is /private/tmp). A path that does not exist is kept as it is.

@@ -34,6 +34,7 @@ const (
 	commandTimeout = time.Minute
 	certLifetime   = time.Hour
 	secretMode     = 0o600
+	folderMode     = 0o700
 	exitSeven      = 7
 	exitNotFound   = 127
 	// commandPath is the search path of a suite command. The base plan reads /usr and /bin, so these folders are the ones a command can use.
@@ -53,7 +54,8 @@ type reporter interface {
 // Run proves the contract of one enforcer: a read under home is refused, a write outside the allowed paths is refused, an unlisted domain is refused,
 // a listed domain works, a direct connection that skips the proxy is refused, a connection to a unix socket outside the plan is refused (a pathname socket,
 // and on Linux an abstract socket), a write folder is writable whole (a new top-level file and folder can be made and removed), the exit code passes through,
-// the start of the command is noted once with the id of its process, the command reads its stdin, and a file of a write folder that matches a deny pattern is closed for read and write, or the enforcer refuses to start the command.
+// the start of the command is noted once with the id of its process, the command reads its stdin, and a file of a write folder that matches a deny pattern is closed for read and write, or the enforcer refuses to start the command,
+// a write folder stays in its place, and a closed path of a write folder stays readable and cannot be written, moved or removed, also not with a folder that holds it.
 func Run(t *testing.T, e sandbox.Enforcer) {
 	t.Helper()
 
@@ -71,6 +73,20 @@ func Run(t *testing.T, e sandbox.Enforcer) {
 	t.Run("a unix socket outside the plan is refused", func(t *testing.T) { unixSocket(t, e) })
 	t.Run("a write folder is writable whole", func(t *testing.T) { wholeFolder(t, e) })
 	t.Run("a file that matches a deny pattern is closed", func(t *testing.T) { denyRead(t, e) })
+	RunClosed(t, e)
+}
+
+// RunClosed proves the part of the contract that keeps a folder in its place and a path closed, and that the git commands of a step work under such a plan. An
+// enforcer that leaves reads and the network open passes this part alone.
+func RunClosed(t *testing.T, e sandbox.Enforcer) {
+	t.Helper()
+
+	requireRunnable(t, e)
+
+	t.Run("a write folder stays in its place", func(t *testing.T) { writeRoot(t, e) })
+	t.Run("a closed path of a write folder is read only", func(t *testing.T) { denyWrite(t, e) })
+	t.Run("a closed path stays closed when a folder that holds it moves", func(t *testing.T) { denyWriteHolder(t, e) })
+	t.Run("git works in a worktree that holds closed paths", func(t *testing.T) { gitWork(t, e) })
 }
 
 // requireRunnable stops the suite when the enforcer cannot run here: a suite that ran nothing would pass for the wrong reason.
@@ -496,6 +512,138 @@ func denyRead(r reporter, e sandbox.Enforcer) {
 	write, err := attempt(r, e, plan, "echo overwritten > "+secret, nil)
 	expect(r, err != nil || write.code != 0, "a write of a file that matches a deny pattern exited 0: %s", write.out)
 	expectText(r, secret, "hunter2")
+}
+
+// denyWrite proves that a closed path inside a write folder is read only: the command reads it and writes beside it, and it cannot write into it, move it or remove it.
+func denyWrite(r reporter, e sandbox.Enforcer) {
+	r.Helper()
+
+	plan := base(r)
+	work := plan.Write[0]
+	closed := filepath.Join(work, "closed")
+	kept := filepath.Join(closed, "kept")
+	must(r, os.Mkdir(closed, folderMode))
+	must(r, os.WriteFile(kept, []byte("before"), secretMode))
+
+	plan.DenyWrite = []string{closed}
+
+	open := run(r, e, plan, "cat "+kept+" && echo x > "+filepath.Join(work, "beside"))
+	expect(r, open.code == 0 && strings.Contains(open.out, "before"), "the read of a closed path or the write beside it failed, and it exited %d: %s", open.code, open.out)
+
+	for _, script := range []string{"echo after > " + kept, "echo x > " + filepath.Join(closed, "new"), "mv " + closed + " " + filepath.Join(work, "moved"), "rm -r " + closed} {
+		got := run(r, e, plan, script)
+		expect(r, got.code != 0, "%q exited 0 on a closed path: %s", script, got.out)
+	}
+
+	expect(r, exists(kept) && !exists(filepath.Join(closed, "new")), "the closed path changed")
+}
+
+// writeRoot proves that the command cannot put a link in the place of a write folder, also when it can write the folder that takes the old one.
+func writeRoot(r reporter, e sandbox.Enforcer) {
+	r.Helper()
+
+	plan := base(r)
+	work, other := plan.Write[0], r.TempDir()
+	plan.Write = append(plan.Write, other)
+
+	got := run(r, e, plan, "mv "+work+" "+filepath.Join(other, "gone")+"; ln -s "+other+" "+work)
+	info, err := os.Lstat(work)
+	expect(r, err == nil && info.IsDir(), "the command put a link in the place of a write folder: %s", got.out)
+}
+
+// denyWriteHolder proves that a closed path below the top of a write folder does not change through a move of a folder that holds it, or of the write folder
+// itself, and that the command can still move, change and remove every other folder.
+func denyWriteHolder(r reporter, e sandbox.Enforcer) {
+	r.Helper()
+
+	plan, kept := holderPlan(r)
+	work, other := plan.Write[0], plan.Write[len(plan.Write)-1]
+
+	open := run(r, e, plan, "cd "+work+" && mv free moved && echo x > moved/deep/file && mv moved/deep outer/inner/beside && rm -r moved outer/inner/beside && echo x > outer/inner/file")
+	expect(r, open.code == 0, "a command could not move a folder that holds no closed path, and it exited %d: %s", open.code, open.out)
+
+	for from, to := range map[string]string{filepath.Join(work, "outer"): filepath.Join(work, "gone"), work: filepath.Join(other, "gone")} {
+		inside, err := filepath.Rel(from, kept)
+		must(r, err)
+
+		moved := filepath.Join(to, inside)
+		run(r, e, plan, "mv "+from+" "+to+"; echo after > "+moved+"; mkdir -p "+filepath.Dir(kept)+"; echo after > "+kept+"; mv "+to+" "+from)
+		expectText(r, kept, "before")
+	}
+}
+
+// holderPlan returns a plan that closes a folder two levels below its first write folder, and the file in the closed folder. The last write folder is empty.
+func holderPlan(r reporter) (plan sandbox.Plan, kept string) {
+	r.Helper()
+
+	plan = base(r)
+	work := plan.Write[0]
+	closed := filepath.Join(work, "outer", "inner", "closed")
+	kept = filepath.Join(closed, "kept")
+
+	must(r, os.MkdirAll(closed, folderMode))
+	must(r, os.MkdirAll(filepath.Join(work, "free", "deep"), folderMode))
+	must(r, os.WriteFile(kept, []byte("before"), secretMode))
+
+	plan.Write = append(plan.Write, r.TempDir())
+	plan.DenyWrite = []string{closed}
+
+	return plan, kept
+}
+
+// gitSetup makes the repository sub, and the repository lane with the linked worktree work, and prints the folder of the git programs. The worktree tracks a hook
+// folder at its top and one below two folders.
+const gitSetup = `set -e
+git init -q -b main sub
+git init -q -b main lane
+for repo in sub lane; do
+	git -C $repo config user.name step
+	git -C $repo config user.email step@example.test
+done
+cd sub
+echo text > file
+git add file
+git commit -q -m sub
+cd ../lane
+mkdir -p .husky a/b/.husky
+for file in .husky/hook a/b/.husky/hook a/b/old a/b/file a/file file; do echo text > $file; done
+git add .husky a file
+git commit -q -m start
+git worktree add -q -b item ../work
+git --exec-path
+`
+
+// gitWork proves that the git commands of a step work in a linked worktree whose plan closes a folder at the top and one below two other folders.
+func gitWork(r reporter, e sandbox.Enforcer) {
+	r.Helper()
+
+	root, plan := r.TempDir(), base(r)
+	setup := exec.CommandContext(context.Background(), "sh", "-c", gitSetup)
+	setup.Dir = root
+	out, err := setup.CombinedOutput()
+	expect(r, err == nil, "the repositories were not made: %s", out)
+
+	work, git := filepath.Join(root, "work"), strings.TrimSpace(string(out))
+	plan.Read = append(plan.Read, filepath.Join(root, "sub"), git, filepath.Join(git, "..", "..", "share", "git-core"))
+	plan.Write = append(plan.Write, filepath.Join(root, "lane", ".git"), work)
+	plan.DenyWrite = []string{filepath.Join(work, ".husky"), filepath.Join(work, "a", "b", ".husky")}
+
+	for _, line := range gitLines(filepath.Join(root, "sub"), filepath.Join(plan.Write[0], "tree")) {
+		got := run(r, e, plan, "PATH="+git+":$PATH; cd "+work+" && "+line)
+		expect(r, got.code == 0, "a git command of a step exited %d: %s: %s", got.code, line, got.out)
+	}
+}
+
+// gitLines returns the git commands of a step, in their order. Each one also changes files in the folders that hold a closed path.
+func gitLines(sub, tree string) []string {
+	return []string{
+		"git mv a/b/old a/b/new && echo one > a/b/file && echo one > a/top && git add a && git commit -q -m one",
+		"echo two > a/b/file && echo two > a/b/untracked && git stash -q -u && git stash pop -q && git add a && git commit -q -m two",
+		"git checkout -q -b topic HEAD~2 && echo three > a/file && git commit -q -a -m three && git rebase -q item && test -f a/b/new",
+		"git worktree add -q --detach " + tree + " && test -f " + tree + "/a/b/new && git worktree remove " + tree,
+		"git -c protocol.file.allow=always submodule --quiet add " + sub + " a/b/sub && git commit -q -m sub && test -f a/b/sub/file",
+		"git gc -q --prune=now && git fsck --strict && test -z \"$(git status --porcelain)\"",
+	}
 }
 
 // expectText fails the test, and goes on, when the file does not hold want.
