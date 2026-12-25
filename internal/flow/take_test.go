@@ -328,6 +328,37 @@ func TestFork_AForkGetsNoUnreadMessageOfItsSource(t *testing.T) {
 	assert.Equal(t, []string{testRun}, heldRuns(held), "the message stays with the source %s and the fork %s gets none", testRun, fork)
 }
 
+// forkChatsFlow takes two messages of the topic chat with a command between the takes, so a fork can start after the first take.
+const forkChatsFlow = `def main(item):
+    a = recv("chat", timeout = "20s", name = "first")
+    command(name = "one", run = ["one"])
+    b = recv("chat", timeout = "5s", name = "second")
+    command(name = "got", run = ["got", str(a.value), str(b.value)])
+`
+
+// A number can come back when the messages of a run are deleted and the clock is set back.
+func TestFork_AForkTakesAMessageWithTheNumberOfOneThatItsSourceTook(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	w := &forkWorld{h: h, engine: h.engine(t), client: h.client(t, testVersion)}
+	require.NoError(t, sendEnvelope(t.Context(), w.client.inbox, testRun, chat("c-1", "1")))
+	require.NoError(t, sendEnvelope(t.Context(), w.client.inbox, testRun, chat("c-2", "2")))
+
+	_, err := w.engine.RunFile(testItem, testProject, writeFlow(t, forkChatsFlow), modeOff())
+	require.NoError(t, err)
+
+	sqlOnInbox(t, h, `DELETE FROM messages WHERE key = 'chat.c-2'`)
+	sqlOnInbox(t, h, `UPDATE messages SET run = 'item-12-r2', key = 'chat.c-9', envelope = '{"topic":"chat","sender":"person","id":"c-9","value":9}' WHERE key = 'chat.c-1'`)
+
+	held, err := w.client.inbox.Runs(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, []string{"item-12-r2"}, heldRuns(held), "the one message left is to the fork")
+
+	require.Equal(t, "item-12-r2", w.fork(t, testRun, "command:one#1", nil))
+	assert.Contains(t, w.ran(), "got 1 9")
+}
+
 // heldRuns is the run of each entry.
 func heldRuns(held []inbox.Held) []string {
 	ids := make([]string, len(held))

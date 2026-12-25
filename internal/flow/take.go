@@ -140,7 +140,9 @@ func (e *Engine) followInbox() {
 	ctx, stop := context.WithCancel(e.ctx)
 	beat := inbox.Beat{Every: e.inboxPoll(), Safety: cmp.Or(e.deps.Clock.Look, safetyRead), Now: e.deps.Clock.reading}
 
-	e.tickRun.Go(func() { e.inbox.Follow(ctx, beat, e.logger) })
+	box, logger := e.inbox, e.logger
+
+	e.tickRun.Go(func() { box.Follow(ctx, beat, logger) })
 	e.tickRun.Go(func() {
 		<-e.tickEnd
 		stop()

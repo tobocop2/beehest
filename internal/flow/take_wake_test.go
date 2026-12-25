@@ -130,13 +130,18 @@ func TestTake_AWaitWithNoMessageEndsAtItsTimeAndNotAtAPoll(t *testing.T) {
 func TestTake_AMachineThatSleptPastTheTimeEndsTheWait(t *testing.T) {
 	t.Parallel()
 
-	h := newHarness(t)
-	reading := newReadingClock()
-	h.reading = reading.read
-	engine := h.engine(t)
+	engine := idleEngine(t, newHarness(t))
+	reading, reads := newReadingClock(), &atomic.Int64{}
+	engine.deps.Clock.Reading = func() time.Time {
+		defer reads.Add(1)
+
+		return reading.read()
+	}
 
 	done := lookFor(t.Context(), engine, reading.read().Add(time.Hour))
 
+	eventually(t, func() bool { return reads.Load() >= oneRead }) // the wait sleeps for the hour
+	engine.followInbox()
 	reading.advance(2 * time.Hour)
 
 	got := promptly(t, done)
