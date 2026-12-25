@@ -548,6 +548,16 @@ func (h *Host) Log(ctx context.Context, id model.JobID) (string, error) {
 	return h.link.Remote(ctx, "tail", "sh", "-c", tailShell, "sh", path, strconv.Itoa(logTailBytes))
 }
 
+// LogPath returns the path of the log of a job on the head node.
+func (h *Host) LogPath(ctx context.Context, id model.JobID) (string, error) {
+	job, err := parseJobID(id)
+	if err != nil {
+		return "", err
+	}
+
+	return h.logPath(ctx, job)
+}
+
 // logPath returns the path of the log of a job on the head node, from the sky queue.
 func (h *Host) logPath(ctx context.Context, job jobwait.Job) (string, error) {
 	record, listed, err := h.launchRecord(ctx, job)

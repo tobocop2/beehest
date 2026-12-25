@@ -108,6 +108,11 @@ type GateResult struct {
 	Head   string     `json:"head"`
 	Tree   string     `json:"tree"`
 	Steps  []GateStep `json:"steps"`
+	// Host and Log are the build host of the gate and the path of the log of its job there, or empty for a gate that keeps no log file.
+	Host string `json:"build_host,omitempty"`
+	Log  string `json:"log,omitempty"`
+	// StepTests is the test counts by step name in a recorded result. The result of a gate itself carries them on its steps.
+	StepTests map[string]*gatepkg.TestCount `json:"step_tests,omitempty"`
 }
 
 // GateStep is the result of one step of a gate. Status is "pass", "fail" or "unknown". RC is the exit code of the step, or -1 when it gave none.
@@ -117,6 +122,8 @@ type GateStep struct {
 	Status string `json:"status"`
 	RC     int    `json:"rc"`
 	Output string `json:"output"`
+	// Tests is the test counts of the reports of the step, or nil for a step with no count.
+	Tests *gatepkg.TestCount `json:"tests,omitempty"`
 }
 
 // agents runs one agent phase for a login. The context of Run ends when the run loses its claim, as well as when the phase is canceled or times out.

@@ -452,3 +452,23 @@ func TestSubmit_ResourcesGoToSbatchAsSeparateArgumentsAndAnEmptyFieldSendsNone(t
 		assert.Equal(t, append(want, "'--wrap=make check'"), ssh.Calls[0], name)
 	}
 }
+
+func TestLogPath_NamesTheSlurmLogInTheWorkRootAndRefusesWhatItCannotRead(t *testing.T) {
+	t.Parallel()
+
+	h, ssh := newScripted(t)
+	ssh.Plan("/home/lane\n", "pwd")
+
+	path, err := h.LogPath(deadline(t), "5-n")
+
+	require.NoError(t, err)
+	assert.Equal(t, "/home/lane/slurm-5.out", path)
+
+	_, err = h.LogPath(deadline(t), "5; rm -rf x")
+	require.Error(t, err)
+
+	unread, unreadSSH := newScripted(t)
+	unreadSSH.Plan("not a path\n", "pwd")
+	_, err = unread.LogPath(deadline(t), "5-n")
+	require.Error(t, err)
+}

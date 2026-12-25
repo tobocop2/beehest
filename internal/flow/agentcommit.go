@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 )
@@ -119,13 +120,27 @@ func (a agentArgs) checkedMessage(ctx context.Context) (subject, body, problem s
 		return "", "", problem, nil
 	}
 
-	subject, body = *message.Subject, message.body()
+	subject, body = a.cleaned(*message.Subject, message.body())
 
 	if problem, err = a.trailerProblem(ctx, subject, body); problem != "" || err != nil {
 		return "", "", problem, err
 	}
 
 	return subject, body, "", nil
+}
+
+// cleaned returns the subject and the body of a returned message without their attribution lines, as cleanMessage removes them from a commit.
+func (a agentArgs) cleaned(subject, body string) (cleanSubject, cleanBody string) {
+	message := subject + "\n\n" + body
+
+	without := cleanMessage(message, fmt.Sprintf(emptySubject, a.step))
+	if without == message {
+		return subject, body
+	}
+
+	cleanSubject, cleanBody, _ = strings.Cut(without, "\n")
+
+	return cleanSubject, strings.Trim(cleanBody, "\r\n")
 }
 
 // problem says what is wrong with the fields of the message, or returns "" when they are fit to commit or both are left out.
@@ -187,7 +202,7 @@ func (a agentArgs) trailerProblem(ctx context.Context, subject, body string) (st
 	}
 
 	if strings.TrimSpace(out) != "" {
-		return "the commit body must not end with a trailer such as Co-Authored-By. Write plain sentences in " + commitBodyField, nil
+		return "the commit body must not end with a trailer such as Signed-off-by. Write plain sentences in " + commitBodyField, nil
 	}
 
 	return "", nil
@@ -310,8 +325,8 @@ func (a agentArgs) engineCommit(ctx context.Context, outputs map[string]any, sub
 	return a.commitPaths(ctx, paths, subject, body)
 }
 
-// EngineName and EngineEmail are the author and the committer of every commit that the engine makes for a step, and of the union commits of merge.
-// They are the identity of beehest and never the user.name and user.email of a clone, which an agent can change.
+// EngineName and EngineEmail are the author and the committer of the union commits of merge, and of the commits of a step in a clone that lacks a
+// user.name or a user.email. The merge refuses a pull request with that address.
 const (
 	EngineName  = "beehest"
 	EngineEmail = "beehest@localhost"
@@ -319,7 +334,8 @@ const (
 
 // earlierCommit returns HEAD when an earlier run of this step made it and no record followed, and "" otherwise.
 // The anchor is the head after the agent ended, which the call recorded: it is the start head, or the commit of the agent when the agent also committed.
-// HEAD is the engine commit of this step when its parent is the anchor, and its author, its committer and its subject are those of the step.
+// HEAD is the engine commit of this step when its parent is the anchor, its subject is that of the step, and its author and its committer are those of the
+// clone, or those of the engine for a commit that an earlier release made.
 func (a agentArgs) earlierCommit(ctx context.Context, anchor, subject string) (string, error) {
 	head, err := folderHead(ctx, a.git)
 	if err != nil || head == anchor || anchor == "" {
@@ -331,14 +347,23 @@ func (a agentArgs) earlierCommit(ctx context.Context, anchor, subject string) (s
 		return "", fmt.Errorf("read the last commit of the item folder: %w", err)
 	}
 
-	fields := strings.Split(strings.TrimRight(out, "\n"), nul)
-	mine := []string{anchor, EngineName, EngineEmail, EngineName, EngineEmail, subject}
+	by, err := a.signer(ctx)
+	if err != nil {
+		return "", err
+	}
 
-	if !slices.Equal(fields, mine) {
+	if !madeByEngine(strings.Split(strings.TrimRight(out, "\n"), nul), anchor, subject, by) {
 		return "", nil
 	}
 
 	return head, nil
+}
+
+// madeByEngine is true when fields are those of the engine commit of a step on anchor, with the identity of the clone or that of the engine.
+func madeByEngine(fields []string, anchor, subject string, by agent.GitIdentity) bool {
+	return slices.ContainsFunc([]agent.GitIdentity{by, {Name: EngineName, Email: EngineEmail}}, func(one agent.GitIdentity) bool {
+		return slices.Equal(fields, []string{anchor, one.Name, one.Email, one.Name, one.Email, subject})
+	})
 }
 
 // change is one line of git status: its two-letter code and its path.
@@ -503,7 +528,7 @@ func (a agentArgs) stage(ctx context.Context, paths []string) (string, error) {
 	return list, nil
 }
 
-// commitPaths stages the paths by name and commits them with the identity of the engine. It returns the new head.
+// commitPaths stages the paths by name and commits them with the name and the email of signer. It returns the new head.
 func (a agentArgs) commitPaths(ctx context.Context, paths []string, subject, body string) (string, error) {
 	list, err := a.stage(ctx, paths)
 	if err != nil {
@@ -515,16 +540,30 @@ func (a agentArgs) commitPaths(ctx context.Context, paths []string, subject, bod
 		return "", err
 	}
 
-	// The identity is the one of the engine, passed on the command itself. The engine never reads it from the git config of the clone, which an agent can change.
+	if err = a.commitList(ctx, list, message); err != nil {
+		return "", err
+	}
+
+	return folderHead(ctx, a.git)
+}
+
+// commitList commits the paths of the list file with the message file.
+func (a agentArgs) commitList(ctx context.Context, list, message string) error {
+	by, err := a.signer(ctx)
+	if err != nil {
+		return err
+	}
+
+	// The identity is passed on the command itself: the render step read it before the agent started, and an agent can change the config of the clone.
 	// --only with the same list commits these paths and no other path that is staged.
 	commit := []string{
-		"--literal-pathspecs", "-c", "user.name=" + EngineName, "-c", "user.email=" + EngineEmail,
+		"--literal-pathspecs", "-c", "user.name=" + by.Name, "-c", "user.email=" + by.Email,
 		"commit", "--cleanup=verbatim", "-F", message, "--only", "--pathspec-from-file=" + list, "--pathspec-file-nul",
 	}
 
 	if _, err = git(ctx, a.git, commit...); err != nil {
-		return "", fmt.Errorf("commit the files that the step changed: %w", err)
+		return fmt.Errorf("commit the files that the step changed: %w", err)
 	}
 
-	return folderHead(ctx, a.git)
+	return nil
 }

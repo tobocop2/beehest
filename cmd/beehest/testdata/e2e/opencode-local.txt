@@ -67,12 +67,12 @@ grep -count=3 ' block=found$' calls.log
 # OpenCode got the prompt on stdin and the arguments of the adapter. The model is the last argument.
 grep -count=3 ' args=run --format json --model lilbee/unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF/Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf model=lilbee/unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF/Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf ' calls.log
 
-# The implement step made no commit: it wrote a commit message, and the engine committed the file as its own identity. Then the engine opened a draft pull request.
+# The implement step made no commit: it wrote a commit message, and the engine committed the file with the identity of the clone. Then the engine opened a draft pull request.
 # The base main is the BASE default of the example workflow, which equals the base_branch of its project file.
 exec git -C origin show 7:greeting.txt
 stdout 'hello'
 exec git -C origin log -1 --format=%an:%s 7
-stdout '^beehest:add a greeting$'
+stdout '^e2e:add a greeting$'
 grep -count=1 '^pr create --draft --repo your-org/your-repo --head 7 --base main --title An item ' gh.log
 
 -- origin/readme.txt --

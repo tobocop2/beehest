@@ -84,7 +84,24 @@ func (c Clones) cut(ctx context.Context, project, clone, lane string) error {
 // syncLane copies the remote branches and the tags of the clone of the project into the lane over the file transport. The symbolic ref origin/HEAD stays out,
 // because it names a branch that the same fetch updates.
 func (c Clones) syncLane(ctx context.Context, clone, lane string) error {
-	return c.Run(ctx, lane, "fetch", "-q", "--no-tags", "--no-write-fetch-head", clone, "+"+RemoteRefs+":"+RemoteRefs, "+refs/tags/*:refs/tags/*", "^"+RemoteHead)
+	return c.Run(ctx, lane, "fetch", "-q", "--no-tags", "--no-write-fetch-head", clone, "+"+RemoteRefs+":"+RemoteRefs, "+refs/tags/*:refs/tags/*", "+refs/tags/*:refs/remotes/remote-tags/*", "^"+RemoteHead)
+}
+
+// importPushed copies the branches and the tags that the pushes of beehest sent into the remote refs of the lane, from the push repository of the project.
+// A push goes out of that repository, so git sets no remote ref of the lane for it. A project with no push repository has pushed nothing.
+func (c Clones) importPushed(ctx context.Context, project, lane string) error {
+	_, pushed := PushRepository(c.Repos, project)
+
+	_, err := os.Stat(filepath.Join(pushed, "config"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+
+	if err != nil {
+		return fmt.Errorf("read the push repository %s: %w", pushed, err)
+	}
+
+	return c.Run(ctx, lane, "fetch", "-q", "--no-tags", "--no-write-fetch-head", pushed, "+refs/heads/*:refs/remotes/pushed/*", "+refs/tags/*:refs/remotes/pushed-tags/*")
 }
 
 // SyncLanes copies the remote branches and the tags of the clone of the project into each lane of the project.

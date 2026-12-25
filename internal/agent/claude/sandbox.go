@@ -45,6 +45,8 @@ func homeLines(runDir string) string {
 	var lines strings.Builder
 
 	lines.WriteString("export HOME=\"${TMPDIR:-/tmp}\"/" + model.ShellQuote("beehest-home-"+filepath.Base(runDir)) + "\nmkdir -p \"$HOME\"\n")
+	// zsh keeps a here-document in a file that TMPPREFIX names, in /tmp unless it is set, and the sandbox does not let the shell write there.
+	lines.WriteString("export TMPPREFIX=\"${TMPDIR:-/tmp}\"/zsh\n")
 	lines.WriteString("export XDG_CONFIG_HOME=\"$HOME\"/" + model.ShellQuote(gotelemetry.ConfigFolder) + "\n")
 
 	for _, file := range gotelemetry.ModeFiles() {

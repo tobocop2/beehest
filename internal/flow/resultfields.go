@@ -5,6 +5,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/ciruns"
+	gatepkg "github.com/tobocop2/beehest/internal/gate"
 	"github.com/tobocop2/beehest/internal/landing"
 	"github.com/tobocop2/beehest/internal/model"
 )
@@ -52,12 +53,41 @@ func writeOutputs(run CommandOutput, attempts int, key string, skipped bool) map
 // gateKeyField is the field of a recorded gate that holds the digest of its gate key. The result that a workflow reads leaves it out.
 const gateKeyField = "gate_key"
 
+// The test counts of the steps go to a field of their own, which the workflow does not see.
 func gateOutputs(passed bool, head, tree, report string, steps []GateStep, required []string) map[string]any {
-	return map[string]any{
-		"passed": passed, "head": head, treeName: tree, "report": report, "steps": append([]GateStep{}, steps...), "required": append([]string{}, required...),
+	plain, counts := splitCounts(steps)
+	outputs := map[string]any{
+		"passed": passed, "head": head, treeName: tree, "report": report, "steps": plain, "required": append([]string{}, required...),
 		hostLossKey: map[string]any{}, hostLossesKey: 0, stepField: "",
 	}
+
+	if len(counts) > 0 {
+		outputs[gateTestsField] = counts
+	}
+
+	return outputs
 }
+
+// splitCounts returns a copy of the steps with no test counts, and the counts by step name.
+func splitCounts(steps []GateStep) ([]GateStep, map[string]*gatepkg.TestCount) {
+	plain, counts := append([]GateStep{}, steps...), map[string]*gatepkg.TestCount{}
+
+	for i := range plain {
+		if plain[i].Tests != nil {
+			counts[plain[i].Name], plain[i].Tests = plain[i].Tests, nil
+		}
+	}
+
+	return plain, counts
+}
+
+// gateHostField, gateLogField and gateTestsField are the fields of a recorded gate that name its build host, the log of its job there and the test counts of its steps.
+// The result that a workflow reads leaves them out: they are for the person who reads the status.
+const (
+	gateHostField  = "build_host"
+	gateLogField   = "log"
+	gateTestsField = "step_tests"
+)
 
 func teardownOutputs(down bool, reason string) map[string]any {
 	return map[string]any{"down": down, reasonKey: reason}

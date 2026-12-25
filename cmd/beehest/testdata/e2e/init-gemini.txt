@@ -30,7 +30,7 @@ cmp ../calls.log ../expected-calls.log
 exec git -C ../origin show add-greeting:greeting.txt
 stdout 'hello'
 exec git -C ../origin log -1 --format=%an:%s add-greeting
-stdout '^beehest:add a greeting$'
+stdout '^e2e:add a greeting$'
 
 # An answer with no JSON object in its last line gives no verdict, so the item stops and no branch is pushed.
 cp ../bad-answer.txt ../answer.txt

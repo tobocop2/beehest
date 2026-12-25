@@ -81,6 +81,9 @@ type StepLine struct {
 	Rewrote bool       `json:"rewrote,omitempty"`
 	Passed  *bool      `json:"passed,omitempty"`
 	Gate    []GateStep `json:"gate,omitempty"`
+	// BuildHost and Log are the host of a gate and the path of the log of its job there, or empty for a gate that keeps no log file.
+	BuildHost string `json:"build_host,omitempty"`
+	Log       string `json:"log,omitempty"`
 	// ScopeOff is set on the line of the call that recorded a pr_closing step of a project with no forge.
 	ScopeOff bool `json:"scope_off,omitempty"`
 	// OutputUnreadable is set when a recorded output of the step did not decode into the type the engine wrote. The other fields are then incomplete.
@@ -592,6 +595,11 @@ func (l *StepLine) fromAgentRead(read agentRead) {
 // fromGate takes the result of a gate: pass or fail, the head, and the status, code and output of each gate step.
 func (l *StepLine) fromGate(result GateResult) {
 	l.Passed, l.Head, l.Gate = &result.Passed, cmp.Or(result.Head, l.Head), result.Steps
+	l.BuildHost, l.Log = result.Host, result.Log
+
+	for i := range l.Gate {
+		l.Gate[i].Tests = cmp.Or(result.StepTests[l.Gate[i].Name], l.Gate[i].Tests)
+	}
 }
 
 // fromCommand takes the exit code of a command, and the stop of the item when the command ended it.
