@@ -21,6 +21,7 @@ import (
 	"go.starlark.net/starlark"
 
 	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/fstree"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/workflow"
@@ -84,6 +85,8 @@ type agentArgs struct {
 	// git is the runner of the engine for git in dir.
 	git  proc.Runner
 	file string
+	// own is the folder where the engine keeps its own files for the call. Each replay computes it again, and no plan opens it.
+	own string
 	// sandbox is the sandbox keyword as written. box is the sandbox the step runs with, which the render step records, or nil for no sandbox.
 	sandbox sandboxChoice
 	box     *model.Sandbox
@@ -456,7 +459,7 @@ func (s *script) prepare(a *agentArgs, name string) (err error) {
 	}
 
 	a.git, a.plain = s.e.deps.Trees.Git(a.dir), !s.hasRepository()
-	a.base, a.step = s.in.Base, name
+	a.base, a.step, a.own = s.in.Base, name, engineFolder(s.e.dir, s.in.Item, name)
 	dir := a.dir
 	a.readIdentity = func(ctx context.Context) agent.GitIdentity { return s.e.deps.Trees.Identity(ctx, dir) }
 
@@ -731,22 +734,25 @@ func (s *script) clearOutput(name string, a agentArgs, in PhaseInput, try int) e
 	return err
 }
 
-// emptyOutput removes the old output file and makes a new empty one. A call that declares no outputs and does not commit has no output file and no folder, so it touches nothing.
+// emptyOutput removes what is at the name of the output file, a folder with its content too, and makes a new empty file. It fails when another entry, a link
+// included, is at that name by then.
+// A call that declares no outputs and does not commit has no output file and no folder, so it touches nothing.
 // The step stays recorded for such a call, so the step numbers of a run recorded before this rule still replay.
 func (a agentArgs) emptyOutput() error {
 	if len(a.wanted()) == 0 {
 		return nil
 	}
 
-	if err := os.Remove(a.file); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := os.RemoveAll(a.file); err != nil {
 		return fmt.Errorf("remove the old output file: %w", err)
 	}
 
-	if err := os.WriteFile(a.file, nil, dataMode); err != nil {
+	file, err := os.OpenFile(a.file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, dataMode)
+	if err != nil {
 		return fmt.Errorf("make the empty output file: %w", err)
 	}
 
-	return nil
+	return file.Close()
 }
 
 // dollars writes an amount of dollars with at most four decimals and no trailing zero.
@@ -883,11 +889,30 @@ func leftOut(written map[string]json.RawMessage, declared workflow.Output) bool 
 	return !found || (declared.Schema == nil && string(raw) == "null")
 }
 
+// readOutputFile reads the output file of a step. The step can write its folder, so only a regular file of at most maxStreamBytes is read. The second result
+// says that the file is of another kind or too large. A file that is missing or that cannot be opened reads as empty.
+func readOutputFile(file string) ([]byte, string) {
+	raw, err := fstree.ReadRegular(file, maxStreamBytes)
+
+	switch {
+	case errors.Is(err, fstree.ErrNotRegular):
+		return nil, "the output file " + file + " is not a regular file. Write the JSON object to a regular file at that path, with no link"
+	case errors.Is(err, fstree.ErrTooLarge):
+		return nil, "the output file " + file + " " + fileLimitText
+	}
+
+	return raw, ""
+}
+
 // writtenObject reads the JSON object in the output file. The second result says what is wrong with the file. A missing or empty file names the tools whose
 // calls to write it the permission check of the agent CLI refused.
 func writtenObject(file string, denials []agent.Denial) (map[string]json.RawMessage, string) {
-	raw, err := fs.ReadFile(os.DirFS(filepath.Dir(file)), filepath.Base(file))
-	if err != nil || len(raw) == 0 {
+	raw, problem := readOutputFile(file)
+	if problem != "" {
+		return nil, problem
+	}
+
+	if len(raw) == 0 {
 		return nil, "the agent wrote no output file at " + file + refusedWrites(file, denials)
 	}
 

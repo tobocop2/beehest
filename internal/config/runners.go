@@ -70,6 +70,8 @@ type agents struct {
 	MaxConcurrent int
 	// MaxReviewConcurrent is the limit on agent processes of the steps with edits = False. It is separate from MaxConcurrent: the two queues do not lend slots.
 	MaxReviewConcurrent int
+	// MaxWaiting is the most items that give their place in an items queue back while they wait for a person. Nil means that the config sets none: read it through Waiting.
+	MaxWaiting *int
 	// PerLogin is the most agent steps that one login runs at once, in each of the two agent queues. The default is 1.
 	PerLogin int
 	// Concurrency is the mode of the cap of the agents queue. The default is ConcurrencyStatic.
@@ -104,6 +106,15 @@ type agents struct {
 	ReapLeftovers bool
 }
 
+// Waiting is agents.max_waiting, or agents.max_concurrent when the config sets none.
+func (a agents) Waiting() int {
+	if a.MaxWaiting == nil {
+		return a.MaxConcurrent
+	}
+
+	return *a.MaxWaiting
+}
+
 // runnersFile is the result of evaluating runners.star. A block that the file leaves out keeps its default.
 type runnersFile struct {
 	*loader
@@ -118,7 +129,7 @@ type runnersFile struct {
 
 // The schemas of the constructors of the runners file.
 func agentsSpec() spec {
-	return spec{"agents", []string{"max_concurrent?", "max_review_concurrent?", "max_turns?", "max_budget_usd?", "review_poll_minutes?", "max_run_budget_usd?", "retention_days?", "max_tree_budget_usd?", "per_login?", "review_lookback_days?", "concurrency?", "trace_parent?", "max_week_budget_usd?", "context_window_tokens?", "reap_leftovers?"}}
+	return spec{"agents", []string{"max_concurrent?", "max_review_concurrent?", "max_turns?", "max_budget_usd?", "review_poll_minutes?", "max_run_budget_usd?", "retention_days?", "max_tree_budget_usd?", "per_login?", "review_lookback_days?", "concurrency?", "trace_parent?", "max_week_budget_usd?", "context_window_tokens?", "reap_leftovers?", "max_waiting?"}}
 }
 
 // poolSpec takes one optional argument for each usage window that an agent declares.
@@ -161,7 +172,9 @@ func (f *runnersFile) addAgents(at syntax.Position, kwargs []starlark.Tuple) err
 	budget, runBudget, treeBudget, weekBudget := number(f.agents.MaxBudgetUSD), number(f.agents.MaxRunBudgetUSD), number(f.agents.MaxTreeBudgetUSD), number(f.agents.MaxWeekBudgetUSD)
 	var mode starlark.Value = starlark.String(f.agents.Concurrency)
 
-	if err := agentsSpec().unpack(at, kwargs, &f.agents.MaxConcurrent, &f.agents.MaxReviewConcurrent, &f.agents.MaxTurns, &budget, &f.agents.ReviewPollMinutes, &runBudget, &f.agents.RetentionDays, &treeBudget, &f.agents.PerLogin, &f.agents.ReviewLookbackDays, &mode, &f.agents.TraceParent, &weekBudget, &f.agents.ContextWindowTokens, &f.agents.ReapLeftovers); err != nil {
+	var waiting whole
+
+	if err := agentsSpec().unpack(at, kwargs, &f.agents.MaxConcurrent, &f.agents.MaxReviewConcurrent, &f.agents.MaxTurns, &budget, &f.agents.ReviewPollMinutes, &runBudget, &f.agents.RetentionDays, &treeBudget, &f.agents.PerLogin, &f.agents.ReviewLookbackDays, &mode, &f.agents.TraceParent, &weekBudget, &f.agents.ContextWindowTokens, &f.agents.ReapLeftovers, &waiting); err != nil {
 		return err
 	}
 
@@ -170,7 +183,7 @@ func (f *runnersFile) addAgents(at syntax.Position, kwargs []starlark.Tuple) err
 		return refuseAt(at, "agents.concurrency is %s: set it to %q or %q. Set it in %s or in %s.", mode, ConcurrencyStatic, ConcurrencyAdaptive, f.path, envConcurrency)
 	}
 
-	f.agents.Concurrency = Concurrency(text)
+	f.agents.Concurrency, f.agents.MaxWaiting = Concurrency(text), waiting.pointer()
 
 	f.agents.MaxBudgetUSD, f.agents.MaxRunBudgetUSD, f.agents.MaxTreeBudgetUSD, f.agents.MaxWeekBudgetUSD = float64(budget), float64(runBudget), float64(treeBudget), float64(weekBudget)
 

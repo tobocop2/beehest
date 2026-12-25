@@ -1147,6 +1147,19 @@ func TestOptions_ThePostgresAddressOfTheEnvironmentReachesTheOptionsOfTheEngineA
 	assert.Equal(t, "db.example", rig.options.Database.Host())
 }
 
+func TestOptions_MaxWaitingIsMaxConcurrentByDefaultAndTheWrittenValueOtherwise(t *testing.T) {
+	t.Parallel()
+
+	for text, want := range map[string]int{"agents(max_concurrent = 3)\n": 3, "agents(max_concurrent = 3, max_waiting = 0)\n": 0} {
+		rig := newRig(t)
+		writeConfig(t, rig.dir, "runners.star", text+validRunners)
+
+		code, _, stderr := rig.execute(t.Context(), "run", "12")
+		require.Equal(t, 0, code, stderr)
+		assert.Equal(t, want, rig.options.MaxWaiting, text)
+	}
+}
+
 func TestOptions_PerLoginIsTheOneOfTheConfigByDefaultAndTheWrittenValueOtherwise(t *testing.T) {
 	t.Parallel()
 

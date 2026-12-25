@@ -230,7 +230,7 @@ func trackedDirty(t *testing.T) (agentArgs, map[string]any) {
 	gitIn(t, dir, "commit", "-q", "-m", "tracked")
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "pre.txt"), []byte("edited before the step"), 0o600))
 
-	a := agentArgs{dir: dir, git: engineGit(dir), edits: true, file: filepath.Join(t.TempDir(), "output.json"), readIdentity: identityOf(dir)}
+	a := agentArgs{dir: dir, git: engineGit(dir), edits: true, file: filepath.Join(t.TempDir(), "output.json"), own: t.TempDir(), readIdentity: identityOf(dir)}
 
 	var err error
 
@@ -584,7 +584,7 @@ func commitArgs(t *testing.T) (agentArgs, map[string]any) {
 	gitIn(t, dir, "config", "user.email", cloneEmail)
 
 	state := t.TempDir()
-	a := agentArgs{dir: dir, git: engineGit(dir), edits: true, startHead: head, file: filepath.Join(state, "output.json"), readIdentity: identityOf(dir)}
+	a := agentArgs{dir: dir, git: engineGit(dir), edits: true, startHead: head, file: filepath.Join(state, "output.json"), own: filepath.Join(state, commitsFolder), readIdentity: identityOf(dir)}
 
 	var err error
 
@@ -663,7 +663,7 @@ func TestEngineCommit_AFolderForTheMessageThatCannotBeWrittenFailsTheStep(t *tes
 	t.Parallel()
 
 	a, outputs := commitArgs(t)
-	a.file = filepath.Join(t.TempDir(), "missing", "output.json")
+	require.NoError(t, os.WriteFile(a.own, nil, 0o600), "a file where the folder of the engine would be")
 	require.NoError(t, os.WriteFile(filepath.Join(a.dir, "a.txt"), []byte("one"), 0o600))
 
 	_, err := a.commitStep(t.Context(), outputs)
@@ -678,7 +678,7 @@ func TestEngineCommit_ThePathsOfTheListAreWrittenAndTheMessageFailureNamesTheMes
 
 	a, _ := commitArgs(t)
 	require.NoError(t, os.WriteFile(filepath.Join(a.dir, "a.txt"), []byte("one"), 0o600))
-	require.NoError(t, os.Mkdir(filepath.Join(filepath.Dir(a.file), commitMessageFile), 0o700))
+	require.NoError(t, os.MkdirAll(filepath.Join(a.own, commitMessageFile), 0o700))
 
 	_, err := a.commitPaths(t.Context(), []string{"a.txt"}, "fix: a", "")
 

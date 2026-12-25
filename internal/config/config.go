@@ -21,6 +21,7 @@ import (
 const (
 	envMaxConcurrent       = "BEEHEST_AGENTS_MAX_CONCURRENT"
 	envMaxReviewConcurrent = "BEEHEST_AGENTS_MAX_REVIEW_CONCURRENT"
+	envMaxWaiting          = "BEEHEST_AGENTS_MAX_WAITING"
 	envPerLogin            = "BEEHEST_AGENTS_PER_LOGIN"
 	envConcurrency         = "BEEHEST_AGENTS_CONCURRENCY"
 	envMaxTurns            = "BEEHEST_AGENTS_MAX_TURNS"
@@ -277,10 +278,25 @@ func overlayConcurrency(env map[string]string, into *Concurrency) {
 	}
 }
 
+// overlayWaiting reads agents.max_waiting from the environment. An empty variable leaves the value of the file, or no value.
+func (c *Config) overlayWaiting(env map[string]string) error {
+	waiting := c.Agents.Waiting()
+	if err := overlayWhole(env, envMaxWaiting, "for example 2, or 0 so that an item that waits for a person keeps its place.", &waiting); err != nil {
+		return err
+	}
+
+	if env[envMaxWaiting] != "" {
+		c.Agents.MaxWaiting = &waiting
+	}
+
+	return nil
+}
+
 func (c *Config) applyEnv(env map[string]string) error {
 	err := errors.Join(
 		overlayWhole(env, envMaxConcurrent, "for example 2.", &c.Agents.MaxConcurrent),
 		overlayWhole(env, envMaxReviewConcurrent, "for example 2.", &c.Agents.MaxReviewConcurrent),
+		c.overlayWaiting(env),
 		overlayWhole(env, envPerLogin, "for example 2.", &c.Agents.PerLogin),
 		overlayWhole(env, envMaxTurns, "for example 40, or 0 for no cap.", &c.Agents.MaxTurns),
 		overlayWhole(env, envReviewPoll, "for example 60, or 0 for no poll.", &c.Agents.ReviewPollMinutes),
@@ -384,6 +400,10 @@ func (c Config) limitProblems(runnersPath string) Problems {
 
 	if c.Agents.MaxReviewConcurrent < 1 {
 		problems = append(problems, refuse("agents.max_review_concurrent must be 1 or more. Set it in %s or in %s.", runnersPath, envMaxReviewConcurrent))
+	}
+
+	if c.Agents.MaxWaiting != nil && *c.Agents.MaxWaiting < 0 {
+		problems = append(problems, refuse("agents.max_waiting must be 0 (an item that waits for a person keeps its place) or more. Set it in %s or in %s.", runnersPath, envMaxWaiting))
 	}
 
 	if c.Agents.ContextWindowTokens < 0 {

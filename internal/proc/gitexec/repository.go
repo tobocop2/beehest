@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/tobocop2/beehest/internal/fstree"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/internal/gitbin"
@@ -23,6 +25,8 @@ const (
 	dotGit    = ".git"
 	records   = "worktrees"
 	gitdirRef = "gitdir"
+	// maxRecordBytes is the most bytes of a gitdir file, which holds one path.
+	maxRecordBytes = 64 << 10
 )
 
 // ErrUnknownRepository is the error for a folder that is neither a clone nor a worktree that a clone of the engine holds a record of.
@@ -57,9 +61,53 @@ func (r Repository) env() []string {
 	return []string{"GIT_DIR=" + r.GitDir, "GIT_COMMON_DIR=" + r.CommonDir, "GIT_WORK_TREE=" + r.WorkTree}
 }
 
-// check refuses the repository when its config holds a setting outside the allow list. The listing reads no include and starts no program.
+// check refuses the repository when checkFolder refuses its git folder, or when its config holds a setting outside the allow list. The listing reads no
+// include and starts no program.
 func (r Repository) check(ctx context.Context, timeout time.Duration) error {
+	if err := checkFolder(ctx, r.CommonDir, timeout); err != nil {
+		return err
+	}
+
 	return checkConfig(ctx, filepath.Join(r.CommonDir, "config"), r.WorkTree, filepath.Dir(r.CommonDir), timeout)
+}
+
+// checkFolder refuses the git folder common when checkEntry refuses an entry of it. The engine works only in a git folder of plain files and folders.
+// The walk ends with ctx and after timeout, where zero means no limit.
+func checkFolder(ctx context.Context, common string, timeout time.Duration) error {
+	if timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+
+		defer cancel()
+	}
+
+	return filepath.WalkDir(common, func(path string, entry fs.DirEntry, err error) error {
+		if ctx.Err() != nil {
+			return fmt.Errorf("look at the git folder of %s: %w", filepath.Dir(common), ctx.Err())
+		}
+
+		return checkEntry(common, path, entry, err)
+	})
+}
+
+// checkEntry refuses a link, a named pipe and a folder that cannot be read. An entry that is gone is no reason to stop. It leaves out the hooks, a link at
+// that name too, because no call reads them. It leaves out the content of each folder of the object store, where git makes each file under a new name. The
+// socket of a file monitor may be there.
+func checkEntry(common, path string, entry fs.DirEntry, err error) error {
+	clone, hooks := filepath.Dir(common), filepath.Join(common, "hooks")
+
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil
+	case err != nil:
+		return fmt.Errorf("beehest cannot read %s in the git folder of %s, so it runs no git there. Make the folder readable, for example with chmod 700", path, clone)
+	case path != hooks && entry.Type()&(fs.ModeSymlink|fs.ModeNamedPipe) != 0:
+		return fmt.Errorf("the git folder of %s holds a link or a named pipe, so beehest runs no git there. Remove %s", clone, path)
+	case entry.IsDir() && (path == hooks || filepath.Dir(path) == filepath.Join(common, "objects")):
+		return fs.SkipDir
+	}
+
+	return nil
 }
 
 // configCommand is the git command that reads the config files.
@@ -201,7 +249,7 @@ func (r Repositories) records(gitfile string) []Repository {
 		for _, entry := range entriesOf(filepath.Join(common, records)) {
 			record := filepath.Join(common, records, entry.Name())
 
-			named, err := os.ReadFile(filepath.Join(record, gitdirRef)) //nolint:gosec // a record of a clone in the root
+			named, err := fstree.ReadRegular(filepath.Join(record, gitdirRef), maxRecordBytes)
 			if err == nil && resolvedFrom(record, strings.TrimSpace(string(named))) == gitfile {
 				found = append(found, Repository{GitDir: record, CommonDir: common})
 			}

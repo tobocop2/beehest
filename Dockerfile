@@ -9,6 +9,7 @@ RUN apk add --no-cache git make openssh-client ca-certificates \
 
 ARG TARGETPLATFORM
 COPY $TARGETPLATFORM/beehest /usr/local/bin/beehest
+COPY LICENSE THIRD_PARTY_NOTICES /usr/share/licenses/beehest/
 
 USER beehest
 ENV HOME=/home/beehest

@@ -3,13 +3,11 @@ package flow
 import (
 	"encoding/json"
 	"errors"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -19,6 +17,7 @@ import (
 	"go.starlark.net/starlark"
 
 	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -138,11 +137,7 @@ func (r *agentRig) run(t *testing.T, flow, prompt string) (ItemResult, error) {
 }
 
 // crashAfterThePhaseEnded runs the flow on an engine that stops after the phase of the agent ended and before the read step is recorded.
-// The read step runs git rev-parse HEAD in the item folder. The HEAD file of the folder is a named pipe, so git blocks on the pipe until a writer opens it:
-// the open of the writer returns only when the read is in flight. The phase has ended by then. The engine stops while the read waits.
-//
-// Every resource has a cleanup registered before it exists, so a failed assertion or a timeout leaves nothing running or open.
-// The cleanups run in reverse order: the engine stops first, then the cleanup releases the pipe and waits for the goroutines.
+// The read step runs git in the item folder. The trees of the rig hold that call until its context ends, so the engine stops while the read waits.
 func (r *agentRig) crashAfterThePhaseEnded(t *testing.T, file string) {
 	t.Helper()
 
@@ -153,7 +148,7 @@ func (r *agentRig) crashAfterThePhaseEnded(t *testing.T, file string) {
 func (r *agentRig) crashItemAfterThePhaseEnded(t *testing.T, item, file string) {
 	t.Helper()
 
-	// The render step reads HEAD before the agent starts, so the pipe takes the place of the HEAD file when the agent ends: the first git command that blocks is the read.
+	// The render step runs git before the agent starts, so the hold starts when the agent ends: the first git call that waits is the read.
 	r.crashItemAfterThePhaseEndedArmedBy(t, item, file, func(arm func()) {
 		prior := r.h.agents.result
 
@@ -170,8 +165,8 @@ func (r *agentRig) crashItemAfterThePhaseEnded(t *testing.T, item, file string) 
 	})
 }
 
-// crashItemAfterThePhaseEndedArmedBy is crashItemAfterThePhaseEnded with a choice of when the pipe takes the place of the HEAD file.
-// It hands the arming function to armBy before the engine starts. A git command that runs after the arming blocks on the pipe, so a caller that arms
+// crashItemAfterThePhaseEndedArmedBy is crashItemAfterThePhaseEnded with a choice of when the hold starts.
+// It hands the arming function to armBy before the engine starts. A git call of the engine after the arming waits, so a caller that arms
 // from inside the fake agent lets the steps before the phase run free.
 func (r *agentRig) crashItemAfterThePhaseEndedArmedBy(t *testing.T, item, file string, armBy func(arm func())) {
 	t.Helper()
@@ -183,73 +178,30 @@ func (r *agentRig) crashItemAfterThePhaseEndedArmedBy(t *testing.T, item, file s
 func (r *agentRig) crashAfterPhasesArmedBy(t *testing.T, item, file string, phases int, armBy func(arm func())) {
 	t.Helper()
 
-	// The arming moves the pipe onto the HEAD file. It is not an include of the folder config: the engine refuses a config with an include and runs no git there.
-	gate, headFile := filepath.Join(t.TempDir(), "gate"), filepath.Join(r.dir, ".git", "HEAD")
-	head, err := os.ReadFile(headFile) //nolint:gosec // a file of the test
-	require.NoError(t, err)
-	require.NoError(t, syscall.Mkfifo(gate, 0o600))
+	hold := &gitHold{held: make(chan struct{}, 1)}
+	r.h.trees.hold = hold
 
-	var (
-		routines sync.WaitGroup
-		held     = make(chan *os.File, 1)
-	)
-
-	// A writer blocked in its open returns when a reader opens the pipe. A non-blocking read open does that and never blocks itself.
-	t.Cleanup(func() {
-		for _, path := range []string{gate, headFile} {
-			if reader, err := os.OpenFile(filepath.Clean(path), os.O_RDONLY|syscall.O_NONBLOCK, 0); err == nil {
-				_ = reader.Close()
-			}
-		}
-
-		routines.Wait()
-
-		select {
-		case pipe := <-held:
-			_ = pipe.Close()
-		default:
-		}
-	})
-
-	// A later engine of the test calls the arming again; only the first call moves the pipe.
+	// A later engine of the test calls the arming again; only the first call starts the hold.
 	var armed sync.Once
 
-	armBy(func() {
-		armed.Do(func() { assert.NoError(t, os.Rename(gate, headFile)) })
-	})
+	armBy(func() { armed.Do(func() { hold.armed.Store(true) }) })
 
 	crashed, err := NewEngine(t.Context(), r.h.opts, r.h.deps())
 	require.NoError(t, err)
 
+	ran := make(chan error, 1)
+
+	// A failed assertion stops the engine too, which ends the held call and the run.
 	t.Cleanup(func() { assert.NoError(t, crashed.Shutdown(t.Context())) })
 
 	require.NoError(t, crashed.Launch())
 
-	ran := make(chan error, 1)
-
-	routines.Add(2)
-
 	go func() {
-		defer routines.Done()
-
 		_, runErr := crashed.RunFile(item, testProject, file, modeOff())
 		ran <- runErr
 	}()
 
-	go func() {
-		defer routines.Done()
-
-		// When the arming has moved the pipe already, the pipe is the HEAD file.
-		pipe, openErr := os.OpenFile(filepath.Clean(gate), os.O_WRONLY, 0)
-		if errors.Is(openErr, fs.ErrNotExist) {
-			pipe, openErr = os.OpenFile(filepath.Clean(headFile), os.O_WRONLY, 0)
-		}
-
-		assert.NoError(t, openErr)
-		held <- pipe
-	}()
-
-	pipe := receive(t, held)
+	receive(t, hold.held)
 
 	require.Equal(t, phases, phaseCount(t, crashed, dbos.WorkflowStatusSuccess), "the phase ended before the read step started")
 
@@ -257,9 +209,7 @@ func (r *agentRig) crashAfterPhasesArmedBy(t *testing.T, item, file string, phas
 
 	require.Error(t, receive(t, ran), "the stopped engine ends the run before it records the read step")
 
-	require.NoError(t, pipe.Close())
-	require.NoError(t, os.Remove(headFile))
-	require.NoError(t, os.WriteFile(headFile, head, 0o600), "the replay reads HEAD with no gate") //nolint:gosec // a file of the test
+	hold.armed.Store(false)
 }
 
 const writeTo = "Write to {{ .output_file }}\nFix {{ .what }}.\n"
@@ -399,8 +349,15 @@ func TestAgentStep_AnEmptyResumeStartsFresh(t *testing.T) {
 func TestAgentStep_AnOldOutputFileThatCannotBeRemovedFailsTheStep(t *testing.T) {
 	t.Parallel()
 
+	if os.Geteuid() == 0 {
+		t.Skip("root removes a file from a folder that has no write bit")
+	}
+
 	rig := newAgentRig(t)
-	require.NoError(t, os.MkdirAll(filepath.Join(outputFile(rig.h.opts.StateDir, testItem, aStep), "inside"), 0o700))
+	folder := outputFile(rig.h.opts.StateDir, testItem, aStep)
+	require.NoError(t, os.MkdirAll(filepath.Join(folder, "inside"), 0o700))
+	require.NoError(t, exectest.ChmodFolder(folder, 0o500))
+	t.Cleanup(func() { assert.NoError(t, exectest.ChmodFolder(folder, 0o700)) })
 
 	_, err := rig.run(t, outputsFlow("1"), "Write to {{ .output_file }}\n")
 

@@ -23,10 +23,10 @@ import (
 	"github.com/tobocop2/beehest/internal/sandbox/contract"
 )
 
-// TestMain lets the test binary act as the network probe of the loopback test.
+// TestMain lets the test binary act as the probe of the loopback tests and of the process information test.
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == contract.ProbeArg {
-		contract.Probe(os.Args[2:], os.Stdout, shareVerb)
+		contract.Probe(os.Args[2:], os.Stdout, ownVerb)
 		os.Exit(0)
 	}
 
@@ -38,12 +38,20 @@ func reusePort(fd uintptr) error {
 	return syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_REUSEPORT, 1)
 }
 
-// shareVerb answers the probe verb "share": it listens on a port that the test holds, and connects to the listener.
-func shareVerb(verb, address string) string {
-	if verb != "share" {
-		return contract.NoMoreVerbs(verb, address)
+// ownVerb answers the probe verbs of this package: "share" and "parent".
+func ownVerb(verb, value string) string {
+	switch verb {
+	case "share":
+		return share(value)
+	case "parent":
+		return parentHolds(value)
 	}
 
+	return contract.NoMoreVerbs(verb, value)
+}
+
+// share listens on the address of a port that the test holds, and connects to the listener.
+func share(address string) string {
 	config := net.ListenConfig{Control: func(_, _ string, raw syscall.RawConn) error {
 		var option error
 

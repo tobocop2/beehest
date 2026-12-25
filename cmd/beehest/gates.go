@@ -63,16 +63,6 @@ func (g projectGate) atCommit(commit string) projectGate {
 	return g
 }
 
-// environment is the environment of a gate command under the sandbox. It is nil for the worktree of the item, which stands for the environment of the engine.
-// The code of a fetched pull request gets the short list of a host job, so it reads no token of the engine.
-func (g projectGate) environment() []string {
-	if g.at == "" {
-		return nil
-	}
-
-	return append([]string{}, g.programs.JobEnv...)
-}
-
 // folder returns the folder whose head the gate judges, and the function that discards it when it is a checkout: the worktree of the item, or a checkout of the commit of the gate.
 // The key, the host job, the local run and the record all read the commit from this folder.
 func (g projectGate) folder(ctx context.Context, project, item string) (string, func(), error) {
@@ -216,7 +206,7 @@ func (g projectGate) programShellFor(project string) gate.ProgramShell {
 			return err.Error() + "\n", 1
 		}
 
-		return g.sandbox.RunJob(ctx, project, from, root, []string{"sh", "-c", command}, g.environment(), g.limit(project))
+		return g.sandbox.RunJob(ctx, project, from, root, []string{"sh", "-c", command}, nil, g.limit(project))
 	}
 }
 
@@ -234,7 +224,7 @@ func (g projectGate) shellFor(project string) func(context.Context, string, stri
 				return err.Error() + "\n", 1
 			}
 
-			return g.sandbox.RunGate(ctx, project, dir, []string{"sh", "-c", command}, g.environment(), g.limit(project))
+			return g.sandbox.RunGate(ctx, project, dir, []string{"sh", "-c", command}, nil, g.limit(project))
 		}
 
 		return g.programs.Shell(ctx, project, dir, command, g.limit(project))

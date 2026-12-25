@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -161,7 +162,7 @@ func (c reportCarry) carryNew(src, dst *os.Root, after map[string]bool) error {
 }
 
 // carryFile copies the file name from src to dst, with the folders above it. It refuses a name that is not a plain file with one name, or that lies
-// below a link.
+// below a link in either folder. A file or a link at that name in dst is replaced, so the write never goes to the file that the link names.
 func carryFile(src, dst *os.Root, name string) error {
 	if !plainFile(src, name) {
 		return errNotPlainReport
@@ -176,7 +177,38 @@ func carryFile(src, dst *os.Root, name string) error {
 		return err
 	}
 
-	return dst.WriteFile(name, data, reportMode)
+	return replaceReport(dst, name, data)
+}
+
+// replaceReport removes the file or the link name in dst and writes data to a new file at that name.
+func replaceReport(dst *os.Root, name string, data []byte) error {
+	if belowLink(dst, name) {
+		return errNotPlainReport
+	}
+
+	if err := dst.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+
+	file, err := dst.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, reportMode)
+	if err != nil {
+		return err
+	}
+
+	_, err = file.Write(data)
+
+	return cmp.Or(err, file.Close())
+}
+
+// belowLink says whether a folder above name in root is a link.
+func belowLink(root *os.Root, name string) bool {
+	for folder := path.Dir(name); folder != "."; folder = path.Dir(folder) {
+		if info, err := root.Lstat(folder); err != nil || !info.IsDir() {
+			return true
+		}
+	}
+
+	return false
 }
 
 // plainFile says whether name in root is a regular file that nothing else names. A hard link to a file outside the folder has a second name. The glob does

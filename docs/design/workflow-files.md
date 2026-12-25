@@ -704,7 +704,7 @@ An empty `own` checks no assignee and no author.
 - The call refuses a note with a blank question, a blank recommendation, fewer than two options, a blank option or an option that repeats an earlier one. It refuses text that is not a JSON object, and shows the first 200 characters. Each refusal starts with `REFUSE:` and names the field. A refused note writes no comment and no status.
 - A good note is one `item_comment` under the key `hold-note`, with the question, the numbered options and the recommendation. Then one `wait` with the options as choices and `holds` set to the id of the item. The wait sets the status `hold` once it is open and takes an answer, so a reader that sees the status `hold` sees the question and the choices too. One `item_status` with the status `open` follows the answer. The steps are `<name>-note`, `<name>-answer`, `<name>-answer-hold` and `<name>-open`. An answer that is none of the options is refused, and the run keeps waiting.
 - `shown` is the text of the comment when it is not empty. The call checks the note as before, but the comment holds `shown` and not the note. The example passes a fixed sentence for a foreign item.
-- A held run does not end. It waits for an answer, so a run in the state `done` never holds a question, and `beehest answer` takes the answer as for any wait. A held run keeps its lane until a person answers. A cancel during the wait leaves the status `hold`, and `beehest resume` reopens the run at the wait.
+- A held run does not end. It waits for an answer, so a run in the state `done` never holds a question, and `beehest answer` takes the answer as for any wait. A held run stays open until a person answers. It gives its place in the items queue back while it waits, for at most `agents.max_waiting` items. A cancel during the wait leaves the status `hold`, and `beehest resume` reopens the run at the wait.
 - `HOLD_ASKS` of the library (3) is the most times that one lane may hold an item and be answered. After that, the run refuses with `REFUSE:`.
 - The example gives the implement agent and each fix agent the output `hold`. An empty text means no hold. After the answer, the example resumes the session of the lane with the answer (`prompts/answer.md`) before the sweep, the push and the draft. A fix agent is resumed through `lane_answers` of `review_fix`. The loop then reads the resumed fix, not the fix that asked.
 - A run that ended `done` with a hold note before this behavior stays unanswerable. Start it again with `beehest run <n>`.
@@ -805,7 +805,7 @@ The four builtins match text. They run no command, record no step and need no re
 - The run that calls `run_read` is never the last run of an item that is not a round item. A run that lists its own item reads the run before it. The round item reads through the round, which ignores the caller.
 - `state` is `none`, `running`, `failed`, `stopped` or `done`. `none` is an item that never ran, or whose last run was canceled.
 - `value` is what the last run of a `done` item returned. It is None for any other state.
-- `free` is the cap of the `items` queue, the queue of depth 1, less the runs that the library lists on it as pending or enqueued. The call reads the slots before the runs, so a run that ended a moment ago still holds its slot.
+- `free` is the limit of the `items` queue, the queue of depth 1, less the runs that the library lists on it as pending or enqueued. The call reads the slots before the runs, so a run that ended a moment ago still holds its slot.
 - The call reads the result of a finished run as `beehest status` does. A result that cannot be read ends the step with an error that names the run and the command `beehest run <item>`.
 
 #### `pr_merged`
@@ -990,10 +990,11 @@ Nobody merges their own work, and our pull requests merge only on an approval th
 - With `retries`, a whole number from 0 to 10, `gather` starts a child that failed again as the next attempt of its item, with the same input and a new login, until the retries are spent. A child that was canceled by hand is not started again.
 - The retries belong to the spawn call that recorded them, not to the value that it returned. A later `gather` of the same runs waits on the last attempt of each, with the retries it has left, so the retries of a call are spent once over all its `gather` calls.
 
-- Each child run executes the function `entry(item)` on the bytes that the parent pinned, as a child workflow of the parent on the items queue of its depth. The queue holds at most `agents.max_concurrent` runs.
+- Each child run executes the function `entry(item)` on the bytes that the parent pinned, as a child workflow of the parent on the items queue of its depth. The queue has `agents.max_concurrent` places.
 - A run that `spawn` started may call `spawn`. A run that a user started is at depth 0, and each child is one level deeper than its parent. The project key `max_spawn_depth` caps the depth, 3 by default.
 - Each depth has its own queue: `roots` for the runs that `beehest run` starts, `items` for depth 1, then `items.2`, `items.3` and so on. A parent that waits in `gather` holds a slot of its own level only, so its children always find slots.
-- Each queue has the cap `agents.max_concurrent`, and the caps add up: with `max_spawn_depth` 3, at most 4 times `max_concurrent` item runs are open at once. The agent queues still cap the agent steps.
+- An item that waits for a person gives its place back, for at most `agents.max_waiting` items of each queue. So a queue holds at most `max_concurrent` plus `max_waiting` open runs. See [the places of the items queues](durable-loop.md#the-places-of-the-items-queues).
+- The limits of the queues add up: with `max_spawn_depth` 3, at most 4 times the limit of one queue are open at once. The agent queues still cap the agent steps.
 - At start, the engine registers one queue for each depth up to the highest `max_spawn_depth` of the projects. If a run that can run again (open, canceled or failed) sits deeper, the engine also registers the queues down to the children of that run, which its replay starts again. A project file that lowers the cap does not strand a run on a queue that no worker reads.
 - The tree cost cap `agents.max_tree_budget_usd` sums every level of the tree. `beehest cancel` of the root cancels every level. A cancel of a run in the middle cancels the runs below it, and its parent sees a child that did not finish.
 - A child of a round item is cut at the base of the round item, `round/<base>`. A workflow that has a round base setting passes it as `base`, and `spawn` checks that it equals the base of the round item.
@@ -1279,13 +1280,13 @@ The returned struct also holds `stderr`, the second output stream of the program
 
 #### The environment of the program
 
-The program of a `command` step gets a small environment: the names that an agent run also takes from the caller (the path, home, locale, proxy and certificate variables, and no `SSH_AUTH_SOCK`), then the variables of `env`. No other variable of the caller reaches it. The `env` builtin refuses the name of a secret, so a workflow cannot read a token from the environment of the engine.
+The program of a `command` step gets a small environment: the names that an agent run also takes from the caller (the path, home, locale, proxy and certificate variables, and no `SSH_AUTH_SOCK`), then the variables of `env`. beehest passes it no other variable. A step with no `sandbox` runs as the owner, so it can still read the environment of the other processes of the owner. The `env` builtin refuses the name of a secret, so a workflow cannot read a token from the environment of the engine.
 
-A program `gate` with a `host` that is this machine gets the same names as a `command` step, and no other variable. The rest of this section is about a gate with no `host`.
+Every `gate` step in the sandbox of the project gets the same names as a `command` step, and the variables that `gate_env` of the project names. It gets no other variable of the engine. The first line of its output names each variable (see [The variables of the gate](sandbox.md#the-variables-of-the-gate)).
 
-In the sandbox of the project, a `gate` with `at` also gets the same names as a `command` step, so the code of a pull request reads no token of the engine.
+With no sandbox, a program `gate` with a `host` that is this machine, and a program `gate` with `at`, get the same names as a `command` step. Any other `gate` step with no sandbox keeps the environment of the process.
 
-Any other `gate` step keeps the environment of the process, except `SSH_AUTH_SOCK`. A gate that runs in the sandbox of the project gets no `SSH_AUTH_SOCK`, and the sandbox refuses a `sandbox_read` or `gate_allow_write` path that holds the socket of the engine. A gate that runs with no sandbox keeps the variable, because it runs as the owner and the socket is a file that it can find. That is a limit. A gate on a build host reaches the host over the ssh of the engine, which the step does not see.
+A gate that runs in the sandbox of the project gets no `SSH_AUTH_SOCK`, and the sandbox refuses a `sandbox_read` or `gate_allow_write` path that holds the socket of the engine. A gate that runs with no sandbox keeps the variable, because it runs as the owner and the socket is a file that it can find. That is a limit. A gate on a build host reaches the host over the ssh of the engine, which the step does not see.
 
 ### `write`
 
