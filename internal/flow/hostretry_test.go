@@ -106,7 +106,7 @@ func TestCommandRetries_TheJobKeyOfEachTryIsTheRunAndTheIDOfTheStepOfThatTry(t *
 
 	for _, step := range steps {
 		if strings.HasPrefix(step.StepName, "command:fetch#1/try") {
-			tryKeys = append(tryKeys, testRun+":"+strconv.Itoa(step.StepID))
+			tryKeys = append(tryKeys, testRun+":"+strconv.Itoa(step.StepID)+":"+stateIDOf(h.opts.StateDir))
 		}
 	}
 

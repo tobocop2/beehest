@@ -30,6 +30,8 @@ type PhaseInput struct {
 	Item    string `json:"item"`
 	Project string `json:"project"`
 	Login   string `json:"login"`
+	// StateID is the StateID of the run that queued the phase.
+	StateID string `json:"state_id,omitempty"`
 	// Severity is the severity of the item, which sets the place of the phase in its queue. It is left out for an item with none.
 	Severity string `json:"severity,omitempty"`
 	// Rerun is true for a phase that runs a call again: a new try after a bad output file, or the rerun after a provider limit. It is left out of the first run of a call.
@@ -267,7 +269,7 @@ func (e *Engine) agentRequest(ctx context.Context, holder *attempt, in PhaseInpu
 		Run: in.Run, Call: in.Call, Item: in.Item, Project: in.Project, Login: in.Login, Started: e.recordGroup(ctx, holder, in), Replaced: e.dropGroup(ctx, holder, in), Scope: unit, Redact: e.redact, Warn: e.warnOf(in.Run), Lost: lost,
 		Prompt: in.Prompt, Resume: in.Resume, Model: in.Model, Timeout: in.Timeout, IdleTimeout: in.IdleTimeout,
 		MaxBudget: in.MaxBudget, MaxContextPercent: in.MaxContextPercent, NoEdits: in.NoEdits, At: in.At, Subagents: in.Subagents, Sandbox: in.Sandbox, Skills: in.Skills, OutputFile: in.OutputFile, Outputs: in.Outputs, Shapes: in.Shapes,
-		DataFile: data, Paid: e.paid(ctx, in),
+		DataFile: data, Paid: e.paid(ctx, in), StateID: in.StateID,
 	}
 }
 
@@ -512,7 +514,7 @@ func (e *Engine) agentQueue(noEdits bool) dbos.Queue { //nolint:ireturn // the q
 
 // queuePhase runs a phase as a child workflow on the queue of its step, keyed by the login, and waits for it. It returns how the agent ended.
 func (e *Engine) queuePhase(ctx dbos.Context, in PhaseInput) (PhaseOutput, error) {
-	in.Run = workflowID(ctx)
+	in.Run, in.StateID = workflowID(ctx), stateID(ctx)
 
 	if _, err := e.claimed(in.Run, in.Item); err != nil {
 		return PhaseOutput{}, err
