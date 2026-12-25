@@ -179,7 +179,7 @@ const fakeBwrap = `#!/bin/sh
 writable=
 while [ $# -gt 0 ]; do
   case $1 in
-    --ro-bind|--ro-bind-try) shift 3 ;;
+    --ro-bind|--ro-bind-try|--symlink) shift 3 ;;
     --bind|--bind-try) writable="$writable $2"; shift 3 ;;
     --dev|--proc|--tmpfs) shift 2 ;;
     --unshare-net) shift ;;
