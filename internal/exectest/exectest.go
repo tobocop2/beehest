@@ -1,4 +1,4 @@
-// Package exectest writes the executable files that tests start and changes the mode of test folders.
+// Package exectest writes the executable files that tests start and changes their mode and that of test folders.
 package exectest
 
 import (
@@ -21,6 +21,20 @@ func ChmodFolder(path string, folderMode os.FileMode) error {
 	}
 
 	return os.Chmod(path, folderMode)
+}
+
+// ChmodProgram changes the mode of a program and returns an error when the path is not one already, so a plain write cannot become a program this way.
+func ChmodProgram(path string, programMode os.FileMode) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+
+	if info.IsDir() || info.Mode().Perm()&0o111 == 0 {
+		return fmt.Errorf("%s is not a program", path)
+	}
+
+	return os.Chmod(path, programMode)
 }
 
 // Write writes a program that the test starts later and returns the error of the write.

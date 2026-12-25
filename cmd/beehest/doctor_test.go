@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -70,8 +71,20 @@ func TestDoctor_AProgramRunsWhenItPrintsItsVersionInTime(t *testing.T) {
 			}
 
 			require.ErrorContains(t, err, tc.want)
+			require.NotContains(t, err.Error(), path)
 		})
 	}
+}
+
+func TestDoctor_AProgramThatPrintsMuchGivesACutLine(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "gh")
+	require.NoError(t, exectest.Write(path, "#!/bin/sh\nhead -c 100000 /dev/zero | tr '\\0' x >&2; exit 1\n"))
+
+	err := startsWithin(time.Minute)(context.Background(), path)
+
+	require.EqualError(t, err, strings.Repeat("x", startOutputLimit))
 }
 
 func TestDoctor_AProgramHasTenSecondsToPrintItsVersion(t *testing.T) {
