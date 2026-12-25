@@ -42,6 +42,18 @@ func TestGithubItemList_NamesTheOtherPersonThatHoldsAnIssue(t *testing.T) {
 	assert.Contains(t, strings.Join(run.Calls[0], " "), "viewer{login}", "the one list query also asks for the account")
 }
 
+func TestGithubItemList_RefusesAnAccountThatItCannotRead(t *testing.T) {
+	t.Parallel()
+
+	gh, run := newGithub(t)
+	page := issuePages(t, []map[string]any{assigned(1, "bob")})
+	run.Plan(strings.Replace(page, `"data":{`, `"data":{"viewer":7,`, 1), "api", "graphql")
+
+	items, err := gh.ItemList(context.Background(), "")
+	require.Error(t, err)
+	assert.Empty(t, items)
+}
+
 // An answer that names no account makes no assignee the own account, so each one holds the issue.
 func TestGithubItemList_WithNoAccountEveryAssigneeHoldsTheIssue(t *testing.T) {
 	t.Parallel()
