@@ -54,7 +54,7 @@ flowchart TD
         credential["credential<br/>forge token loader, role environment, start probe"]
         reach["proc/gitexec/reach<br/>the git runner of a call that reaches a remote"]
         worktree["proc/gitexec/worktree<br/>finds the git worktree of an item, fetches into its clone, pushes a head from its lane, and reads the git of the gate, merge, owner command and sandbox plan"]
-        gitreads["sandbox/gitreads<br/>the read set of the copy of a head: upload-pack helper, developer folder, git libraries"]
+        gitreads["sandbox/gitreads<br/>the enforcer and the read set of a confined git: upload-pack helper, developer folder, git libraries"]
     end
 
     subgraph L0["Layer 0: foundation"]
@@ -181,7 +181,7 @@ Every package imports `model`. `model` imports no beehest package.
 
 Only `proc` starts a process. `forge` and `agent` call it. `store` reaches it through the runner that the composition root passes in.
 
-`proc/gitexec` is the one place that names the git program. Every git call in a tree that beehest manages runs with `core.hooksPath` set to the null device, so a hook in the tree never runs as the owner. The name of the git program sits in `proc/gitexec/internal/gitbin`, which only `proc/gitexec` and the packages below it import. The hooks setting is one constant of `model` (`GitHooksOff`), because the gate program of layer 2 writes it into a job and layer 2 does not import layer 1. Code outside that tree gets the local runner from `gitexec.New`, or a runner from `proc/gitexec/reach`, and no exported name of `gitexec` builds any other git runner. A caller that runs git through a runner of its own, such as the bank push of a host, builds its arguments with `gitexec.HooksOff`, so the hooks setting has one builder. The compiler cannot refuse a string, so a runner built with a `"git"` literal, with `model.ToolGit` or with `exec.Command` still compiles. A source test in `gitexec` fails on the first two as a runner `Binary`, in `NewExecRunner`, in `GroupCommand` and in `exec.Command`, also when a variable or a constant of the same folder holds the name. Review catches any other route, such as a path from `proc.LookPath`. The copy of a head in `sandbox/gitreads` finds the path of git with `proc.LookPath`, because the sandbox needs the file path to build the read set of upload-pack. `reach` is the one place that builds a git runner that reaches a remote. Its runner type sits in `reach/internal/remote`, which no other package can import. `reach.Runner` picks the writer for a project with credentials and the owner for a project without.
+`proc/gitexec` is the one place that names the git program. Every git call in a tree that beehest manages runs with `core.hooksPath` set to the null device, so a hook in the tree never runs as the owner. The name of the git program sits in `proc/gitexec/internal/gitbin`, which only `proc/gitexec` and the packages below it import. `proc/gitexec` also confines each local call: `cmd/beehest` gives it a `Guard`, which holds the git program and the enforcer that `sandbox/gitreads` found once for the run of the program. A runner with no guard refuses each local call. `proc/gitexec` imports `sandbox` and `sandbox/gitreads`, and no package of `sandbox` imports `proc/gitexec` except `sandbox/gaterun`. The hooks setting is one constant of `model` (`GitHooksOff`), because the gate program of layer 2 writes it into a job and layer 2 does not import layer 1. Code outside that tree gets the local runner from `gitexec.New`, or a runner from `proc/gitexec/reach`, and no exported name of `gitexec` builds any other git runner. A caller that runs git through a runner of its own, such as the bank push of a host, builds its arguments with `gitexec.HooksOff`, so the hooks setting has one builder. The compiler cannot refuse a string, so a runner built with a `"git"` literal, with `model.ToolGit` or with `exec.Command` still compiles. A source test in `gitexec` fails on the first two as a runner `Binary`, in `NewExecRunner`, in `GroupCommand` and in `exec.Command`, also when a variable or a constant of the same folder holds the name. Review catches any other route, such as a path from `proc.LookPath`. The copy of a head in `sandbox/gitreads` finds the path of git with `proc.LookPath`, because the sandbox needs the file path to build the read set of upload-pack. `reach` is the one place that builds a git runner that reaches a remote. Its runner type sits in `reach/internal/remote`, which no other package can import. `reach.Runner` picks the writer for a project with credentials and the owner for a project without.
 
 #### A git read whose output stays open
 
@@ -302,6 +302,15 @@ No step reads git there:
 - A cancel or a release with no engine running reads no git.
 - The builtins `merge` and `preflight`, and a `gate` call with no `run`, refuse the project with a plain message.
 - A `gate` call that names `run` runs its own program, reads no git, and records an empty `head` and an empty `tree`.
+
+The owner can put a repository in the folder of an item, or a link to one. The engine then runs git there under the sandbox, for example to make the copy for a gate:
+
+| Folder of the item | With the sandbox on |
+|---|---|
+| A repository, a linked worktree, a submodule, a repository with a separate git folder, a subfolder of a repository, or a link to one of these | Git runs. |
+| A repository that reads the objects of another one (`objects/info/alternates`), a config with an `include.path` out of the repository, or a filter whose program the sandbox does not open | Beehest refuses before git runs, and the error names the setting. |
+
+To use a folder of the second row, give the project a `source`, or set `sandbox = "off"`. With `sandbox = "off"`, git runs in each of these folders.
 
 `beehest run` and `beehest check workflow --project <name>` refuse each such call for a project with no repository. `beehest run` refuses it before any step runs.
 
