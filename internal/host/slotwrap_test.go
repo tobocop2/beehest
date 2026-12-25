@@ -142,10 +142,15 @@ func TestSlotWrap_TheScriptRunsTheCommandAndKeepsItsExitStatusWhenASlotIsFree(t 
 	assert.NoFileExists(t, filepath.Join(dir, "m"), "a job that took a slot at once never shows the marker")
 }
 
-// oldSlotScript is the job script of a slotted job before the admission existed. A host with no admission key must still get these bytes.
+// oldSlotScript is the job script of a slotted job with no admission. A host with no admission key must get these bytes.
 const oldSlotScript = `mkdir -p /x/slots/bench || exit 1; bh_d=/x/slots/bench; bh_m=/x/u.waiting; bh_w=0
 trap 'rm -f "$bh_m"; exit 143' HUP INT TERM
-until bh_i=1; while [ "$bh_i" -le 2 ]; do exec 9>"$bh_d/$bh_i.lock"; flock -n 9 && break; exec 9>&-; bh_i=$((bh_i+1)); done; [ "$bh_i" -le 2 ]; do
+bh_lock() {
+flock -n "$1"; bh_rc=$?
+case $bh_rc in 0 | 1) return "$bh_rc" ;; 126 | 127) echo "cannot run flock, which the limit of slot class bench needs. Install util-linux (flock) on the host" >&2 ;; *) echo "cannot take a slot of class bench: flock ended with exit $bh_rc" >&2 ;; esac
+rm -f "$bh_m"; exit "$bh_rc"
+}
+until bh_i=1; while [ "$bh_i" -le 2 ]; do exec 9>"$bh_d/$bh_i.lock"; bh_lock 9 && break; exec 9>&-; bh_i=$((bh_i+1)); done; [ "$bh_i" -le 2 ]; do
 [ "$bh_w" = 1 ] || { echo "waiting for a slot of class bench on this host"; bh_w=1; }; : > "$bh_m"; sleep 2; done
 trap - HUP INT TERM; rm -f "$bh_m"
 echo hi`

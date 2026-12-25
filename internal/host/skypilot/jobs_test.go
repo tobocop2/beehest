@@ -133,7 +133,7 @@ func TestSubmit_AJobWithASlotWaitsForItInTheScriptOfTheSkyJob(t *testing.T) {
 	require.NoError(t, err)
 
 	command := sky.Calls[1][len(sky.Calls[1])-1]
-	assert.Contains(t, command, "flock -n 9", "the script takes a lock file of the class before the command runs")
+	assert.Contains(t, command, "bh_lock 9", "the script takes a lock file of the class before the command runs")
 	assert.Contains(t, command, ".beehest/slots/mutation", "the lock files are in the folder of the class")
 	assert.Contains(t, command, ".beehest/waiting-n1", "the marker that the wait reads is named with the nonce")
 	assert.Contains(t, command, "make check")

@@ -43,7 +43,7 @@ func TestSubmit_WrapsTheCommandInTheSlotLoopOnlyForAJobWithASlot(t *testing.T) {
 	require.NoError(t, err)
 
 	text := f.Jobs[jobNumber(t, limited)].Command
-	assert.Contains(t, text, "flock -n 9")
+	assert.Contains(t, text, "bh_lock 9")
 	assert.Contains(t, text, "-le 3")
 	assert.Contains(t, text, ".beehest/slots/mutation")
 	assert.Contains(t, text, `.beehest/waiting-$SLURM_JOB_ID`)
