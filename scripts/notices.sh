@@ -5,7 +5,7 @@
 #
 # go-licenses refuses a library whose licence is not on the allowed list. It reads one licence file for each library, so this script
 # collects the texts itself: each licence and notice file from the folder of a linked package up to the root of its module, the two files
-# of the Go distribution, and each licence block in the headers of the compiled files (notices-headers.awk). "check" fails when the file
+# of the Go distribution, and each licence text that a header of a compiled file reproduces (notices-headers.awk). "check" fails when the file
 # of the repository differs.
 set -eu
 export LC_ALL=C CGO_ENABLED=0
@@ -87,7 +87,7 @@ section() {
 
 {
 	echo "beehest is under the MIT licence (the file LICENSE). The program also holds the code of the Go distribution and of the libraries below."
-	echo "Each section is one licence or notice file of them, or one licence block from the header of compiled files."
+	echo "Each section is one licence or notice file of them, or one licence text from the header of compiled files."
 	echo "Where a library offers BSD-3-Clause or GPL-2.0, beehest takes BSD-3-Clause."
 	section "Go standard library and runtime: LICENSE" "$golicense"
 	section "Go standard library and runtime: PATENTS" "$goroot/PATENTS"

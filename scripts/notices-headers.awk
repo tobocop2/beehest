@@ -1,4 +1,5 @@
-# Print each distinct comment block of the input files that holds a licence text, once, with the files that hold it.
+# Print each distinct comment block of the input files that reproduces a BSD or MIT style licence text, once, with its files. A block that
+# only names a licence is left out.
 # Input: one line "label|path" for each file, sorted. A block is a /* */ comment or a run of // lines.
 
 function flush(    key, i, licence) {
