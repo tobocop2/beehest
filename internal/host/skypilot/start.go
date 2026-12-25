@@ -103,17 +103,22 @@ func (h *Host) mayDelete(ctx context.Context) error {
 	return err
 }
 
+// keptHost returns cause when the start deletes nothing. A canceled run reads nothing after it, so the error says that a host is left.
+func keptHost(ctx context.Context, cause, unsure error) error {
+	cause = fmt.Errorf("%w: nothing is deleted and a host can be left: %w", cause, unsure)
+	if ctx.Err() != nil {
+		return fmt.Errorf("%w: %w", cause, host.ErrLeftBehind)
+	}
+
+	return cause
+}
+
 // discard deletes the cluster that a failed start made, and returns cause with what the delete left. A cancel of the run does not stop the delete.
 // The caller reads the provider after a failed start and reports it, but reads nothing when the run is canceled, so discard reports that case.
 func (h *Host) discard(ctx context.Context, cause error) error {
 	clean := context.WithoutCancel(ctx)
 	if err := h.mayDelete(clean); err != nil {
-		cause = fmt.Errorf("%w: nothing is deleted and a host can be left: %w", cause, err)
-		if ctx.Err() != nil {
-			cause = fmt.Errorf("%w: %w", cause, host.ErrLeftBehind)
-		}
-
-		return cause
+		return keptHost(ctx, cause, err)
 	}
 
 	downErr := h.Down(clean)
@@ -123,6 +128,11 @@ func (h *Host) discard(ctx context.Context, cause error) error {
 		return cause
 	}
 
+	return h.leftAfterDelete(ctx, cause, downErr, err)
+}
+
+// leftAfterDelete returns cause with a delete that did not show the cluster gone. readErr is the failure of the read after the delete.
+func (h *Host) leftAfterDelete(ctx context.Context, cause, downErr, readErr error) error {
 	if downErr != nil {
 		cause = fmt.Errorf("%w: delete the cluster of the failed start: %w", cause, downErr)
 	}
@@ -130,8 +140,8 @@ func (h *Host) discard(ctx context.Context, cause error) error {
 	switch {
 	case ctx.Err() == nil:
 		return cause
-	case err != nil:
-		return fmt.Errorf("%w: read the host after the delete: %w: %w", cause, err, host.ErrLeftBehind)
+	case readErr != nil:
+		return fmt.Errorf("%w: read the host after the delete: %w: %w", cause, readErr, host.ErrLeftBehind)
 	}
 
 	return fmt.Errorf("%w: SkyPilot still lists cluster %s after the delete: %w", cause, h.cluster, host.ErrLeftBehind)

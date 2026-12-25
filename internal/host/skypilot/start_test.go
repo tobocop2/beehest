@@ -44,27 +44,7 @@ func (c *cloud) Run(ctx context.Context, args []string) model.CommandResult {
 
 	switch args[0] {
 	case "status":
-		// As the runner of a real command: a call on a cancelled context gives no list.
-		if err := ctx.Err(); err != nil {
-			return model.CommandResult{ExitCode: 1, Stderr: err.Error()}
-		}
-
-		if c.status != nil {
-			return *c.status
-		}
-
-		var rows []string
-		if c.listed {
-			rows = append(rows, `{"name": "lane-host", "status": "INIT"}`)
-		}
-
-		if args[len(args)-1] == "-u" {
-			for _, other := range c.others {
-				rows = append(rows, `{"name": "`+other+`", "status": "UP"}`)
-			}
-		}
-
-		return model.CommandResult{Stdout: "[" + strings.Join(rows, ", ") + "]"}
+		return c.list(ctx, args)
 	case "launch":
 		c.listed = true
 
@@ -85,6 +65,31 @@ func (c *cloud) Run(ctx context.Context, args []string) model.CommandResult {
 	}
 
 	return model.CommandResult{ExitCode: 99}
+}
+
+// list answers `sky status`.
+func (c *cloud) list(ctx context.Context, args []string) model.CommandResult {
+	// As the runner of a real command: a call on a canceled context gives no list.
+	if err := ctx.Err(); err != nil {
+		return model.CommandResult{ExitCode: 1, Stderr: err.Error()}
+	}
+
+	if c.status != nil {
+		return *c.status
+	}
+
+	var rows []string
+	if c.listed {
+		rows = append(rows, `{"name": "lane-host", "status": "INIT"}`)
+	}
+
+	if args[len(args)-1] == "-u" {
+		for _, other := range c.others {
+			rows = append(rows, `{"name": "`+other+`", "status": "UP"}`)
+		}
+	}
+
+	return model.CommandResult{Stdout: "[" + strings.Join(rows, ", ") + "]"}
 }
 
 func (c *cloud) deleted() bool { return slices.Contains(c.calls, "down") }
@@ -236,9 +241,9 @@ func TestStart_AFailedStartDeletesNothingWhenTheSecondReadShowsAClusterWithTheSa
 	t.Parallel()
 
 	for name, tc := range map[string]struct {
-		during    func(*cloud)
-		says      string
-		cancelled bool
+		during   func(*cloud)
+		says     string
+		canceled bool
 	}{
 		"another cluster appeared":      {func(c *cloud) { c.others = []string{"Lane.Host"} }, "SkyPilot has cluster Lane.Host,", false},
 		"the read fails":                {func(c *cloud) { c.status = &model.CommandResult{ExitCode: 1, Stderr: "the server is gone"} }, "the server is gone", false},
@@ -251,7 +256,7 @@ func TestStart_AFailedStartDeletesNothingWhenTheSecondReadShowsAClusterWithTheSa
 		sky.launch = func() model.CommandResult {
 			tc.during(sky)
 
-			if tc.cancelled {
+			if tc.canceled {
 				cancel()
 			}
 
@@ -264,7 +269,7 @@ func TestStart_AFailedStartDeletesNothingWhenTheSecondReadShowsAClusterWithTheSa
 		require.ErrorContains(t, err, tc.says, name)
 		require.ErrorContains(t, err, "nothing is deleted and a host can be left", name)
 		assert.False(t, sky.deleted(), "%s: %v", name, sky.calls)
-		assert.Equal(t, tc.cancelled, errors.Is(err, host.ErrLeftBehind), "%s: %v", name, err)
+		assert.Equal(t, tc.canceled, errors.Is(err, host.ErrLeftBehind), "%s: %v", name, err)
 	}
 }
 
