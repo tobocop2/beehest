@@ -458,7 +458,7 @@ func stateOf(status dbos.WorkflowStatusType) RunState {
 // It returns the info of the run, which holds the question and who it asks.
 func (c *Client) requireQuestion(item string, last run) (RunInfo, error) {
 	if last.terminal() {
-		return RunInfo{}, fmt.Errorf("%w: %s is %s and waits for no answer. Run beehest run %s to start again", ErrWrongState, last.Status.ID, stateOf(last.Status.Status), item)
+		return RunInfo{}, fmt.Errorf("%w: %s is %s and waits for no answer. %sRun beehest run %s to start again", ErrWrongState, last.Status.ID, stateOf(last.Status.Status), endFailedFirst(last, item), item)
 	}
 
 	info, err := c.info(last.Status)
@@ -917,6 +917,60 @@ func latestOf(client storeView, version, item string) (run, error) {
 	return notStranded(last, version)
 }
 
+// runAsItemError is the error of a run id that a command got as an item id.
+type runAsItemError struct{ text string }
+
+func (e *runAsItemError) Error() string { return e.text }
+
+func (e *runAsItemError) Unwrap() error { return errNoRun }
+
+// noRunError is the error of an id that has no run as an item. An id of a run in the store gets the state of that run and its item.
+func noRunError(client storeView, id string) error {
+	none := fmt.Errorf("%w: start item %s with beehest run %s", errNoRun, id, id)
+	if !runIDForm.MatchString(id) {
+		return none
+	}
+
+	rows, err := client.List(dbos.WithFilterWorkflowIDs(id), dbos.WithFilterName(itemName), dbos.WithFilterLoadInput(true))
+	if err != nil {
+		return fmt.Errorf("read run %s: %w", id, err)
+	}
+
+	if len(rows) == 0 {
+		return none
+	}
+
+	named := run{Status: rows[0]}
+
+	in, err := named.input()
+	if err != nil {
+		return err
+	}
+
+	last, found, err := latestRun(client, in.Item)
+	if err != nil {
+		return err
+	}
+
+	if !found {
+		last = named
+	}
+
+	return &runAsItemError{fmt.Sprintf("%s is a run id, not an item id: that run of item %s is %s. %s", id, in.Item, stateOf(named.Status.Status), itemAdvice(last, in.Item))}
+}
+
+// itemAdvice is what the owner does with the item whose last run is last.
+func itemAdvice(last run, item string) string {
+	switch {
+	case !last.terminal():
+		return fmt.Sprintf("Give the item id %s in place of the run id", item)
+	case last.failed() || stateOf(last.Status.Status) == runCancelled:
+		return fmt.Sprintf("Run beehest resume %s to continue it from its last finished step", item)
+	}
+
+	return fmt.Sprintf("Run beehest run %s to start again", item)
+}
+
 // reachOf returns the run that an answer or a message to an item reaches: the run of the round for a round item, which can be a pass, and the newest run for any other item.
 // It refuses a run that a build of another version started.
 func reachOf(client storeView, version, item string) (run, error) {
@@ -954,7 +1008,7 @@ func newestOf(client storeView, item string) (run, error) {
 	}
 
 	if !found {
-		return run{}, fmt.Errorf("%w: start item %s with beehest run %s", errNoRun, item, item)
+		return run{}, noRunError(client, item)
 	}
 
 	return last, nil

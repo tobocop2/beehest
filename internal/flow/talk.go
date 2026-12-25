@@ -80,8 +80,8 @@ func (c *Client) Listening(target string) (TalkRun, error) {
 		item = target
 	}
 
-	if (run{Status: row}).terminal() {
-		return TalkRun{}, &noOpenRunError{item: item}
+	if named := (run{Status: row}); named.terminal() {
+		return TalkRun{}, &noOpenRunError{item: item, first: endFailedFirst(named, item)}
 	}
 
 	_, err = notStranded(run{Status: row}, c.version)

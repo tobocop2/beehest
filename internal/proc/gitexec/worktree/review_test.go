@@ -267,6 +267,6 @@ func TestReviews_CheckoutAtACommitThatTheCloneLacksSaysToStartTheItemAgain(t *te
 
 	_, _, err := reviewsIn(root, sourceFor(repo, free)).Checkout(t.Context(), Review{Project: "p", Item: "i", At: "c0ffee", NoEdits: true}, repo)
 
-	require.ErrorContains(t, err, "the clone of item i does not hold the commit c0ffee that the step reads. Start the item again: beehest run i")
+	require.ErrorContains(t, err, "the clone of item i does not hold the commit c0ffee that the step reads. Start the item again: beehest cancel i, then beehest run i")
 	assert.NoDirExists(t, root, "no checkout is left")
 }

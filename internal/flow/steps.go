@@ -33,6 +33,9 @@ const (
 	builtinWrite   = "write"
 )
 
+// commitSub ends the name of the step that commits the edit of an agent call. It comes after the read of the call.
+const commitSub = "/commit"
+
 // stopOnRC is the stop reason of a command that ended the item on a code of its stop_on_rc.
 const stopOnRC = "stop_on_rc"
 
@@ -375,6 +378,8 @@ func stepLines(registry step.Registry, records []dbos.StepInfo, state RunState, 
 func callGroups(builtins []string, records []dbos.StepInfo) (calls [][]dbos.StepInfo, pending []dbos.StepInfo) {
 	for _, record := range records {
 		switch {
+		case len(pending) == 0 && len(calls) > 0 && strings.HasSuffix(record.StepName, commitSub):
+			calls[len(calls)-1] = append(calls[len(calls)-1], record)
 		case endsCall(builtins, record.StepName):
 			calls = append(calls, append(pending, record))
 			pending = nil
