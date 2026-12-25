@@ -331,18 +331,27 @@ func (f *Forge) PRChecks(ctx context.Context, pr int) ([]model.Check, error) {
 		return rows, nil
 	}
 
+	if err := f.markRequired(ctx, pr, rows); err != nil {
+		return nil, err
+	}
+
+	f.failTimedOut(ctx, rows)
+
+	return rows, nil
+}
+
+// markRequired reads which checks the forge requires and marks their rows.
+func (f *Forge) markRequired(ctx context.Context, pr int, rows []model.Check) error {
 	required, err := f.readChecks(ctx, pr, noRequiredPrefix, "--required")
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	for i := range rows {
 		rows[i].Required = slices.ContainsFunc(required, func(c model.Check) bool { return c.Name == rows[i].Name && c.Workflow == rows[i].Workflow })
 	}
 
-	f.failTimedOut(ctx, rows)
-
-	return rows, nil
+	return nil
 }
 
 // readChecks reads the checks of a pull request with the extra flags. none is the start of the line that gh prints when it has no check to list.
