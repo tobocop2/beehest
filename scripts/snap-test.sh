@@ -17,7 +17,8 @@ fail() {
 mkdir -p "$dir/release" "$dir/files" "$dir/bin"
 printf 'the binary\n' > "$dir/files/beehest"
 printf 'MIT\n' > "$dir/files/LICENSE"
-tar -czf "$dir/release/beehest_1.2.0_linux_amd64.tar.gz" -C "$dir/files" beehest LICENSE
+printf 'the notices\n' > "$dir/files/THIRD_PARTY_NOTICES"
+tar -czf "$dir/release/beehest_1.2.0_linux_amd64.tar.gz" -C "$dir/files" beehest LICENSE THIRD_PARTY_NOTICES
 (cd "$dir/release" && sha256sum beehest_1.2.0_linux_amd64.tar.gz > checksums.txt)
 cp "$dir/release/beehest_1.2.0_linux_amd64.tar.gz" "$dir/release/beehest_1.3.0-rc.1_linux_amd64.tar.gz"
 (cd "$dir/release" && sha256sum beehest_1.3.0-rc.1_linux_amd64.tar.gz >> checksums.txt)
@@ -56,7 +57,7 @@ checkout() {
 	cp "$root/packaging/snap/snapcraft.yaml" "$work/packaging/snap/"
 }
 
-# stage <tag> <grade>: the payload holds the release binary and the licence, and the file names the version and the grade.
+# stage <tag> <grade>: the payload holds the release binary, the licence and the notices, and the file names the version and the grade.
 stage() {
 	checkout
 	if ! (cd "$work" && sh "$here/snap-stage.sh" "$1") > "$dir/out" 2>&1; then
@@ -65,6 +66,7 @@ stage() {
 	fi
 	snap=$work/packaging/snap
 	if cmp -s "$snap/payload/beehest" "$dir/files/beehest" && cmp -s "$snap/payload/LICENSE" "$dir/files/LICENSE" &&
+		cmp -s "$snap/payload/THIRD_PARTY_NOTICES" "$dir/files/THIRD_PARTY_NOTICES" &&
 		grep -qx "version: \"${1#v}\"" "$snap/snapcraft.yaml" && grep -qx "grade: $2" "$snap/snapcraft.yaml"; then
 		pass "stage $1"
 	else

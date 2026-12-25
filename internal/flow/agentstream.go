@@ -10,11 +10,13 @@ import (
 	"github.com/tobocop2/beehest/internal/agent"
 )
 
-// agentStream is the key of the stream in which a phase writes what its agent says. maxStreamBytes caps the text of one phase.
+// agentStream is the key of the stream in which a phase writes what its agent says. maxStreamBytes caps the text of one phase
+// and the output file of one step.
 const (
 	agentStream    = "agent"
 	maxStreamBytes = 4 << 20
 	streamCutText  = "[output cut: the stream of this phase passed 4 MiB]"
+	fileLimitText  = "is larger than 4 MiB. Write a smaller JSON object"
 )
 
 // errNoStep is the error of a stream that has no workflow step to write in.
