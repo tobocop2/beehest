@@ -13,6 +13,7 @@ import (
 	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/gitexectest"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
@@ -40,7 +41,7 @@ func TestProjectGit_AProjectThatTheConfigDoesNotHoldRunsNoGitInAFolderNoCloneKno
 	t.Parallel()
 
 	dir := repoWithCommit(t)
-	found := gitexec.NewRepositories(t.TempDir())
+	found := gitexec.NewRepositories(t.TempDir(), gitexectest.Guard())
 
 	for name, projects := range map[string]map[string]config.Project{"no config": nil, "another project": plainProject()} {
 		got := worktree.GitOf(repositoryOf(projects), "ghost", found).Runner(dir, 0).Run(t.Context(), []string{"rev-parse", "HEAD"})
@@ -146,7 +147,7 @@ func TestProjectGate_TheGateOfAPlainProjectReadsTheHeadOfItsGitFolder(t *testing
 	t.Parallel()
 
 	dir := repoWithCommit(t)
-	gate := projectGate{programs: program.New(config.Config{Projects: plainProject()}, program.Wiring{Repos: filepath.Join(t.TempDir(), "repos"), Repository: repositoryOf(plainProject())})}
+	gate := projectGate{programs: program.New(config.Config{Projects: plainProject()}, program.Wiring{Repos: filepath.Join(t.TempDir(), "repos"), Repository: repositoryOf(plainProject()), Git: gitexectest.Guard()})}
 
 	state, err := gate.treeOf("p")(t.Context(), dir)
 

@@ -51,8 +51,8 @@ func TestGateSandbox_TheJobOfAGateProgramMayReadTheItemRepositoryAndTheSourceAnd
 
 	assert.Contains(t, fake.plan.Read, from)
 	assert.Contains(t, fake.plan.Read, "/srv/source")
-	assert.Contains(t, fake.plan.Write, root)
-	assert.NotContains(t, fake.plan.Write, from)
+	assert.Contains(t, fake.plan.Write, planned(root))
+	assert.NotContains(t, fake.plan.Write, planned(from))
 	assert.Equal(t, root, fake.dir)
 }
 

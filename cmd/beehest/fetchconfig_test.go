@@ -19,6 +19,7 @@ import (
 	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/gitexectest"
 )
 
 // fetchRig is a push rig whose remote has a commit on main that the clone has not fetched, and a decoy remote with another commit on main.
@@ -269,7 +270,7 @@ func TestBatchHost_TipFetchesNoSettingThatTheCloneConfigHolds(t *testing.T) {
 
 			host := batchHost{
 				pulls:    pulls{projects: rig.pulls.projects, forge: func(model.Project) (forge.Forge, error) { return hostForge{tip: rig.tip, found: true}, nil }},
-				programs: program.Programs{Trees: treesOf(rig.pulls.trees), Local: program.LocalRunner(repositoryOf(repositoryProject()), gitexec.NewRepositories(rig.pulls.trees.repos))},
+				programs: program.Programs{Trees: treesOf(rig.pulls.trees), Local: program.LocalRunner(repositoryOf(repositoryProject()), gitexec.NewRepositories(rig.pulls.trees.repos, gitexectest.Guard()))},
 				base:     clonesOf(rig.pulls.trees),
 			}
 
@@ -308,7 +309,7 @@ func TestBatchHost_TipFetchesEveryBranchAndTheTagsOfTheRemote(t *testing.T) {
 
 	host := batchHost{
 		pulls:    pulls{projects: rig.pulls.projects, forge: func(model.Project) (forge.Forge, error) { return hostForge{tip: rig.tip, found: true}, nil }},
-		programs: program.Programs{Trees: treesOf(rig.pulls.trees), Local: program.LocalRunner(repositoryOf(repositoryProject()), gitexec.NewRepositories(rig.pulls.trees.repos))},
+		programs: program.Programs{Trees: treesOf(rig.pulls.trees), Local: program.LocalRunner(repositoryOf(repositoryProject()), gitexec.NewRepositories(rig.pulls.trees.repos, gitexectest.Guard()))},
 		base:     clonesOf(rig.pulls.trees),
 	}
 
@@ -356,7 +357,7 @@ func TestWorktrees_TheFirstCloneReachesTheRemoteOverItsOwnTransport(t *testing.T
 	t.Cleanup(server.Close)
 
 	projects := map[string]config.Project{"p": {Project: model.Project{Name: "p", Source: server.URL + "/remote.git", BaseBranch: "main"}}}
-	trees := newWorktrees(projects, flow.Options{StateDir: t.TempDir()}, nil, nil)
+	trees := newWorktrees(projects, flow.Options{StateDir: t.TempDir()}, nil, nil, gitexectest.Guard())
 
 	_, err := lanesOf(trees).Ensure(t.Context(), "p", "bb-1", "", "")
 

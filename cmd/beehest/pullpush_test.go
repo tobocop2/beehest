@@ -14,6 +14,7 @@ import (
 	"github.com/tobocop2/beehest/internal/forge"
 	forgegithub "github.com/tobocop2/beehest/internal/forge/github"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/gitexectest"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
@@ -43,7 +44,7 @@ func newPushRig(t *testing.T) pushRig {
 
 	projects := pushProjects(remote)
 	opts := flow.Options{StateDir: evaluated(t, t.TempDir())}
-	trees := newWorktrees(projects, opts, nil, nil)
+	trees := newWorktrees(projects, opts, nil, nil, gitexectest.Guard())
 
 	tree, err := lanesOf(trees).Ensure(t.Context(), "p", pushItem, "", "")
 	require.NoError(t, err)

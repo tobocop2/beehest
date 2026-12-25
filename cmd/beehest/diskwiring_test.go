@@ -16,6 +16,7 @@ import (
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/gitexectest"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
@@ -40,7 +41,7 @@ func TestLaneStartWiring_NewAgentsRefusesAStepOnALowDisk(t *testing.T) { //nolin
 func TestLaneStartWiring_NewWorktreesRefusesANewFolderOnALowDisk(t *testing.T) { //nolint:paralleltest // t.Setenv changes the PATH of the process
 	lowDf(t)
 
-	trees := newWorktrees(floorProjects(), flow.Options{StateDir: t.TempDir()}, nil, nil)
+	trees := newWorktrees(floorProjects(), flow.Options{StateDir: t.TempDir()}, nil, nil, gitexectest.Guard())
 
 	_, err := lanesOf(trees).Ensure(t.Context(), "plain", "1", "", "")
 

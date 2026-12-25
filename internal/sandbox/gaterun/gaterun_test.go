@@ -19,6 +19,7 @@ import (
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/gitexectest"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/sandbox"
 )
@@ -122,7 +123,7 @@ func boxOver(t *testing.T, e sandbox.Enforcer) Sandbox {
 
 	return Sandbox{
 		Projects: projectOf(""), Enforcer: func(string) (sandbox.Enforcer, error) { return e, nil }, Home: func() (string, error) { return home, nil },
-		Clones: worktree.CloneLock{Repos: t.TempDir()}, Policy: testPolicy(),
+		Clones: worktree.CloneLock{Repos: t.TempDir()}, Git: gitexectest.Guard(), Policy: testPolicy(),
 	}
 }
 
@@ -200,7 +201,7 @@ func TestSandbox_RunPutsThePlanFirstAndKeepsAPlainFolderReadOnly(t *testing.T) {
 	assert.Equal(t, []string{"make", "check"}, rec.cmd.Argv)
 	assert.Equal(t, dir, rec.cmd.Dir)
 	assert.Contains(t, rec.plan.Read, dir)
-	assert.NotContains(t, rec.plan.Write, dir, "a folder with no .git is the real folder, so the gate does not write it")
+	assert.NotContains(t, rec.plan.Write, sandbox.RealPath(dir), "a folder with no .git is the real folder, so the gate does not write it")
 	assert.Contains(t, rec.plan.Read, "/common", "the plan reads the common git folder of the copy")
 }
 
@@ -208,7 +209,7 @@ func TestSandbox_RunOwnLetsTheCommandWriteTheFolderThatBeehestMadeForIt(t *testi
 	t.Parallel()
 
 	rec := &recorder{}
-	dir := t.TempDir()
+	dir := sandbox.RealPath(t.TempDir())
 
 	_, code := boxOver(t, rec).RunOwn(t.Context(), "p", dir, []string{"true"}, nil, 0)
 
@@ -233,7 +234,7 @@ func TestSandbox_RunOwnRunsForAProjectWithARepositoryAndProtectsTheClones(t *tes
 		return nil, ""
 	}
 
-	dir := t.TempDir()
+	dir := sandbox.RealPath(t.TempDir())
 
 	out, code := box.RunOwn(t.Context(), "p", dir, []string{"true"}, nil, 0)
 
@@ -310,8 +311,8 @@ func TestSandbox_RunJobLetsTheJobReadTheRepositoryItClonesAndTheLocalSourceAndGi
 	assert.Contains(t, rec.plan.Read, from)
 	assert.Contains(t, rec.plan.Read, "/shared", "the shared git folders of the repository")
 	assert.Contains(t, rec.plan.Read, "/srv/source")
-	assert.Contains(t, rec.plan.Write, root, "the folder is made for the job, so the job may write it")
-	assert.NotContains(t, rec.plan.Write, from)
+	assert.Contains(t, rec.plan.Write, sandbox.RealPath(root), "the folder is made for the job, so the job may write it")
+	assert.NotContains(t, rec.plan.Write, sandbox.RealPath(from))
 	assert.Contains(t, rec.cmd.Env, "GIT_CONFIG_GLOBAL=/dev/null")
 	assert.Contains(t, rec.cmd.Env, "GIT_CONFIG_VALUE_0=E")
 	assert.False(t, box.ownGit, "the call changes its own copy of the sandbox only")
@@ -494,7 +495,7 @@ func TestSandbox_ARepositoryRunsInADetachedCopyThatIsGoneAndForgottenWhenTheComm
 	var copied, named, listed string
 
 	rec := &recorder{during: func(dir string) {
-		copied, named = dir, realName(dir)
+		copied, named = sandbox.RealPath(dir), realName(dir)
 		listed = gitIn(t, repo, "worktree", "list", "--porcelain")
 		assert.FileExists(t, filepath.Join(dir, "tracked.txt"), "the copy holds the tracked files of the head")
 	}}
@@ -505,7 +506,7 @@ func TestSandbox_ARepositoryRunsInADetachedCopyThatIsGoneAndForgottenWhenTheComm
 	assert.NotEqual(t, repo, copied, "the command works in a copy, not in the real folder")
 	assert.Contains(t, listed, named, "git knew the copy while the command ran")
 	assert.Contains(t, rec.plan.Write, copied, "the copy is writable whole")
-	assert.NotContains(t, rec.plan.Write, repo)
+	assert.NotContains(t, rec.plan.Write, sandbox.RealPath(repo))
 	assert.NoDirExists(t, copied)
 	assert.NotContains(t, gitIn(t, repo, "worktree", "list", "--porcelain"), named, "the record of the copy is forgotten")
 }
@@ -639,7 +640,7 @@ func TestSandbox_APlanForARefusedCloneIsEmptyAndSaysTheGateDidNotRun(t *testing.
 		return nil, errors.New("the git config holds core.hookspath, which beehest does not allow")
 	}
 	repo := t.TempDir()
-	git := worktree.GitOf(func(string) bool { return false }, "p", gitexec.NewRepositories(box.Clones.Repos))
+	git := worktree.GitOf(func(string) bool { return false }, "p", gitexec.NewRepositories(box.Clones.Repos, gitexectest.Guard()))
 
 	plan, note := box.plan(t.Context(), box.Projects["p"], repo, gitexec.Repository{WorkTree: t.TempDir()}, t.TempDir(), git, false)
 

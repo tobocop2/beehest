@@ -53,6 +53,9 @@ type ExecRunner struct {
 	Reap            bool
 	// Job is true for the program of a job, whose start is given to the function that WithStarted put in the context of the call.
 	Job bool
+	// Starter starts the command that the runner built, with its folder, environment, input and output, and returns the process that runs it. The runner
+	// waits for that process. Nil starts the command as it is.
+	Starter func(ctx context.Context, cmd *exec.Cmd) (*exec.Cmd, error)
 
 	// abs makes a path absolute. Nil means filepath.Abs. Tests set it with WithAbs.
 	abs func(string) (string, error)

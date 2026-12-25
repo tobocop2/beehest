@@ -397,6 +397,8 @@ func (c *Client) handleOf(plan attemptPlan, in ItemInput) (dbos.WorkflowHandle[I
 
 // startAttempt enqueues the next attempt for the version of this build, or hands it to the debounce.
 func (c *Client) startAttempt(plan attemptPlan, in ItemInput) (dbos.WorkflowHandle[ItemResult], error) {
+	in = in.withGitFolder(c.give.GitFolders, c.give.Repository)
+
 	if in.Debounce > 0 {
 		return c.debounce(in, plan.Attempt)
 	}

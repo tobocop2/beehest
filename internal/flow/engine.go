@@ -1036,7 +1036,7 @@ func (e *Engine) noteOpenRuns() error {
 
 // start starts the attempt. It reads no usage: the run picks its login at its first agent step.
 func (e *Engine) start(in ItemInput, attempt int) (dbos.WorkflowHandle[ItemResult], error) {
-	return dbos.RunWorkflow(e.ctx, e.item, in, dbos.WithWorkflowID(runID(in.Item, attempt)))
+	return dbos.RunWorkflow(e.ctx, e.item, in.withGitFolder(e.deps.GitFolders, e.deps.Repository), dbos.WithWorkflowID(runID(in.Item, attempt)))
 }
 
 // pickLogin reads the pool once. It refuses an empty pick.

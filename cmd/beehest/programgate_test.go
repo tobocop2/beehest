@@ -25,8 +25,8 @@ func TestProjectGate_TheGateCommandOfAPlainFolderRunsWithTheFolderReadOnly(t *te
 	require.Zero(t, code)
 	assert.Equal(t, []string{"sh", "-c", "make check"}, fake.argv)
 	assert.Contains(t, fake.plan.Read, dir)
-	assert.NotContains(t, fake.plan.Write, dir, "the project gate of a folder with no .git has no copy, so the folder is read-only")
-	assert.Contains(t, fake.plan.Write, filepath.Join(dir, "cache"), "a report folder is written through gate_allow_write")
+	assert.NotContains(t, fake.plan.Write, planned(dir), "the project gate of a folder with no .git has no copy, so the folder is read-only")
+	assert.Contains(t, fake.plan.Write, planned(filepath.Join(dir, "cache")), "a report folder is written through gate_allow_write")
 }
 
 func TestGateSandbox_AGateInAPlainFolderMayReadItAndNeverWritesIt(t *testing.T) {
@@ -39,8 +39,8 @@ func TestGateSandbox_AGateInAPlainFolderMayReadItAndNeverWritesIt(t *testing.T) 
 
 	require.Zero(t, code)
 	assert.Contains(t, fake.plan.Read, dir)
-	assert.NotContains(t, fake.plan.Write, dir, "a plain folder has no disposable copy, so the plan cannot grant it for writing")
-	assert.Contains(t, fake.plan.Write, filepath.Join(dir, "cache"), "gate_allow_write still opens its own path")
+	assert.NotContains(t, fake.plan.Write, planned(dir), "a plain folder has no disposable copy, so the plan cannot grant it for writing")
+	assert.Contains(t, fake.plan.Write, planned(filepath.Join(dir, "cache")), "gate_allow_write still opens its own path")
 }
 
 func TestGateSandbox_AGateInAPlainFolderRefusesAWritePathThatHoldsTheFolder(t *testing.T) {
@@ -67,7 +67,7 @@ func TestPrograms_AProgramGateOfAnItemWithNoFolderWorksInAFolderOfItsOwn(t *test
 
 	_, err := runs.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Run: []string{"true"}, Gate: true})
 	require.NoError(t, err)
-	assert.Contains(t, fake.plan.Write, fake.dir, "the empty folder is made for the gate, so the gate may write it")
+	assert.Contains(t, fake.plan.Write, planned(fake.dir), "the empty folder is made for the gate, so the gate may write it")
 }
 
 func TestPrograms_AProgramGateOfAGitProjectWritesTheCopyAndNotTheFolder(t *testing.T) {
@@ -80,6 +80,6 @@ func TestPrograms_AProgramGateOfAGitProjectWritesTheCopyAndNotTheFolder(t *testi
 	_, err := runs.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Run: []string{"true"}, Gate: true})
 	require.NoError(t, err)
 	assert.NotEqual(t, dir, fake.dir)
-	assert.Contains(t, fake.plan.Write, fake.dir)
-	assert.NotContains(t, fake.plan.Write, dir)
+	assert.Contains(t, fake.plan.Write, planned(fake.dir))
+	assert.NotContains(t, fake.plan.Write, planned(dir))
 }

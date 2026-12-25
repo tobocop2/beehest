@@ -13,10 +13,12 @@ import (
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/agent/claude"
+	"github.com/tobocop2/beehest/internal/check/shell"
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/gitexectest"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
@@ -46,7 +48,7 @@ func newFolderRig(t *testing.T) *sandboxRig {
 	require.NoError(t, os.MkdirAll(work, 0o700))
 	f := newAgentFixture("session=s1\n", agent.Result{Outcome: agent.OutcomeExited})
 	f.agents.trees = treeAt(work)
-	f.agents.repos = gitexec.NewRepositories(filepath.Dir(work))
+	f.agents.repos = gitexec.NewRepositories(filepath.Dir(work), gitexectest.Guard())
 	f.agents.clones, f.agents.checkouts = worktree.CloneLock{Repos: filepath.Dir(work)}, filepath.Join(t.TempDir(), "checkouts")
 	f.agents.home = func() (string, error) { return home, nil }
 	f.agents.identity = func(context.Context, gitexec.Runner) agent.GitIdentity { return rigIdentity() }
@@ -272,7 +274,7 @@ func TestSandboxPlan_AnAllowWritePathMayNotReopenGitTheAgentSettingsOrAHooksFold
 
 	got, note := r.writeNote(t, "cache", "out/.github")
 	assert.Empty(t, note)
-	assert.Equal(t, []string{filepath.Join(r.work, "cache"), filepath.Join(r.work, "out", ".github")}, got)
+	assert.Equal(t, []string{planned(filepath.Join(r.work, "cache")), planned(filepath.Join(r.work, "out", ".github"))}, got)
 }
 
 func TestSandboxPlan_TheClosedPathsOfTheWorkFolderAreDeniedForWriteAndKeepTheirFilesReadable(t *testing.T) {
@@ -340,12 +342,13 @@ func TestSandboxPlan_ACloneWhoseGitConfigCannotBeReadStartsNoStepAndTheNoteNames
 	assert.Nil(t, r.f.spec.Sandbox)
 }
 
-func TestSandboxPlan_AGitFileOfALinkedWorkTreeIsNotInTheWriteDenyList(t *testing.T) {
+func TestSandboxPlan_TheGitFileOfAProjectFolderIsInTheWriteDenyList(t *testing.T) {
 	t.Parallel()
 
 	r := newFolderRig(t)
-	main := filepath.Join(filepath.Dir(r.work), "main")
-	require.NoError(t, os.Mkdir(main, 0o700))
+	main := t.TempDir()
+	r.work = filepath.Join(t.TempDir(), "p") // the folder of a project with no clone is not below the clones
+	r.f.agents.trees, r.f.agents.projects = treeAt(r.work), plainProject()
 	runGit(t, main, "init", "-q", "-b", "main")
 	commitIn(t, main, "start")
 	runGit(t, main, "worktree", "add", "-q", "--detach", r.work, "HEAD")
@@ -356,7 +359,7 @@ func TestSandboxPlan_AGitFileOfALinkedWorkTreeIsNotInTheWriteDenyList(t *testing
 
 	_, err := r.f.agents.Run(t.Context(), req)
 	require.NoError(t, err)
-	assert.NotContains(t, r.f.spec.Sandbox.DenyWrite, filepath.Join(r.work, ".git"))
+	assert.Contains(t, r.f.spec.Sandbox.DenyWrite, filepath.Join(r.work, ".git"), "the next run reads the file")
 	assert.Contains(t, r.f.spec.Sandbox.DenyWrite, filepath.Join(r.work, ".husky"))
 }
 
@@ -391,6 +394,27 @@ func TestSandboxPlan_APathIsComparedWithoutCaseAndAfterSymlinksAreResolved(t *te
 
 	_, note := r.writeNote(t, "fresh/dir")
 	assert.Empty(t, note)
+}
+
+func TestWritablePaths_ALinkInTheWorkFolderNeverLeadsOutOfItAndAPathOfTheOwnerIsFollowed(t *testing.T) {
+	t.Parallel()
+
+	r := newSandboxRig(t)
+	cache := filepath.Join(r.home, "cache")
+	require.NoError(t, os.Mkdir(cache, 0o700))
+	require.NoError(t, os.Mkdir(filepath.Join(r.work, "in"), 0o700))
+	require.NoError(t, os.Symlink(cache, filepath.Join(r.work, "out")))
+	require.NoError(t, os.Symlink("in", filepath.Join(r.work, "here")))
+	require.NoError(t, os.Symlink(cache, filepath.Join(r.home, "shared")))
+
+	for _, bad := range []string{"out", "out/deep"} {
+		_, note := r.writeNote(t, bad)
+		assert.Contains(t, note, "leads out of the work folder through a link", bad)
+	}
+
+	got, note := r.writeNote(t, "here", filepath.Join(r.home, "shared"))
+	require.Empty(t, note)
+	assert.Equal(t, []string{shell.RealPath(filepath.Join(r.work, "in")), shell.RealPath(cache)}, got)
 }
 
 // git returns the runner of the engine for the clone at the work folder of the rig.
@@ -516,7 +540,7 @@ func TestSandboxPlan_AnAllowWritePathStartsAtTheWorkFolderAndMayNotTouchACredent
 
 	got, note := r.writeNote(t, "out", "~/cache", "/var/data")
 	assert.Empty(t, note)
-	assert.Equal(t, []string{filepath.Join(r.work, "out"), filepath.Join(r.home, "cache"), "/var/data"}, got)
+	assert.Equal(t, []string{planned(filepath.Join(r.work, "out")), planned(filepath.Join(r.home, "cache")), planned("/var/data")}, got)
 
 	for _, bad := range []string{"~/.ssh", "~/.ssh/keys", "~", filepath.Dir(r.home), "~/.config/beehest/state", ".env"} {
 		_, badNote := r.writeNote(t, bad)
