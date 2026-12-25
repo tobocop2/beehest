@@ -29,7 +29,7 @@ func (a agents) skillRefusals(runner model.Runner, names []string) string {
 	var lines []string
 
 	for _, name := range names {
-		if _, missing := a.skillsOf(flow.AgentRequest{Skills: []string{name}}, folder); missing != "" {
+		if _, missing := a.skillsOf(flow.AgentRequest{Skills: []string{name}}, loginDir(adapter, folder)); missing != "" {
 			lines = append(lines, "runner "+runner.Name+": "+missing)
 		}
 	}

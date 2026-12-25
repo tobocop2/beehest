@@ -15,6 +15,8 @@ const (
 const (
 	// shellTool is the name that Gemini gives its shell tool in the output stream.
 	shellTool = "run_shell_command"
+	// homeVar names the folder that holds settingsFolder.
+	homeVar = "GEMINI_CLI_HOME"
 	// settingsFolder is the folder that holds the settings and the temporary files of Gemini, in the config home.
 	settingsFolder = ".gemini"
 )
@@ -28,7 +30,7 @@ func (*Adapter) Profile() agent.Profile {
 		Args:       []string{"--output-format", "stream-json"},
 		EditArgs:   []string{"--approval-mode", "yolo"},
 		NoEditArgs: []string{"--approval-mode", "plan"},
-		ConfigVars: []string{"GEMINI_CLI_HOME"},
+		ConfigVars: []string{homeVar},
 		ConfigHome: ".",
 		LoginDir:   settingsFolder,
 		ModelFlag:  "--model",

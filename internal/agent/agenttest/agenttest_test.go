@@ -574,6 +574,29 @@ func TestCheckLaunch_DoesNotAskAProfileWithoutASandboxForOne(t *testing.T) {
 	assert.Equal(t, []string{`the launch file "../x" is outside the run folder (plain launch)`}, r.failures)
 }
 
+// climbingLogin is an adapter whose sandboxed launch copies a folder to a path outside the login folder of the run.
+type climbingLogin struct{ agent.Adapter }
+
+func (a climbingLogin) Sandbox(plan agent.SandboxPlan, in agent.LaunchInput) agent.Launch {
+	launch := a.Adapter.Sandbox(plan, in)
+	launch.LoginCopies = map[string]string{"../skills": "/home/o/login/skills/review"}
+
+	return launch
+}
+
+func TestCheckLaunch_ACopyOutsideTheLoginFolderIsAFailure(t *testing.T) {
+	t.Parallel()
+
+	a := good()
+	a.profile.Sandbox = true
+
+	var r recorder
+
+	agenttest.CheckLaunch(&r, climbingLogin{a})
+
+	assert.Equal(t, []string{`the launch file "../skills" is outside the run folder (sandbox)`}, r.failures)
+}
+
 func TestTestAdapter_PassesAnAdapterWhoseLaunchAddsTheArgumentsItDeclares(t *testing.T) {
 	t.Parallel()
 

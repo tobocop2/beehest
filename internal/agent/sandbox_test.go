@@ -307,3 +307,14 @@ func countWord(text, word string) int {
 
 	return n
 }
+
+func TestSandboxPlan_TheGoVariablesNameTheModuleCacheAndABuildCacheThatAConfinedRunCanWrite(t *testing.T) {
+	t.Parallel()
+
+	plan := agent.SandboxPlan{Temp: "/temp", ModuleCache: "/cache"}
+
+	assert.Equal(t, map[string]string{"GOMODCACHE": "/cache", "GOPROXY": "off", "GOTOOLCHAIN": "local", "GOFLAGS": ""}, plan.GoEnv())
+	assert.Equal(t, map[string]string{"GOMODCACHE": "/cache", "GOPROXY": "off", "GOTOOLCHAIN": "local", "GOFLAGS": "", "GOCACHE": "/temp/go-build"}, plan.ConfinedGoEnv())
+	assert.Empty(t, agent.SandboxPlan{Temp: "/temp"}.GoEnv(), "a plan with no cache sets none")
+	assert.Empty(t, agent.SandboxPlan{Temp: "/temp"}.ConfinedGoEnv())
+}
