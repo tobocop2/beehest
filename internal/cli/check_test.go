@@ -55,7 +55,7 @@ func writeConfig(t *testing.T, dir, name, content string) {
 
 	path := filepath.Join(dir, name)
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
-	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o600)) //nolint:gosec // G703: only the content comes from a file, the path is in the temporary folder of the test
 }
 
 func runCheckConfig(t *testing.T, env map[string]string, args ...string) (int, string, string) {

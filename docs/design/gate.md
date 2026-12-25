@@ -307,7 +307,7 @@ The default is the same for every gate. A non-empty `gate_program` gets all 15 n
 | Program | Files | Source |
 |---|---|---|
 | `make`, `gmake` | `GNUmakefile`, `makefile`, `Makefile` | the GNU make manual, "What Name to Give Your Makefile" |
-| `golangci-lint` | `.golangci.` with each of `json`, `toml`, `yaml`, `yml`, `properties`, `props`, `prop`, `hcl`, `tfvars`, `dotenv`, `env`, `ini` | golangci-lint v2.15.0 searches for the name `.golangci`, and viper v1.12.0 tries each extension of its supported list |
+| `golangci-lint` | `.golangci.` with each of `json`, `toml`, `yaml`, `yml`, `properties`, `props`, `prop`, `hcl`, `tfvars`, `dotenv`, `env`, `ini` | golangci-lint v2.16.0 searches for the name `.golangci`, and viper v1.12.0 tries each extension of its supported list |
 
 The default lists a file even when the gate does not use its tool. A head that adds such a file for a tool that the gate does not run is refused too, and the owner lands it with `beehest gate --own-program`. The owner list only adds, so no entry removes a default name.
 

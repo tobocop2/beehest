@@ -30,7 +30,7 @@ const (
 	pinnedGo     = "go1.27.4"
 	done         = "HOST-SETUP-DONE"
 	noWatchdog   = "no self-delete watchdog runs on this host"
-	fakeMakefile = "GOLANGCI_LINT_VERSION := v2.15.0\nGOTESTSUM_VERSION := v1.13.0\nAI_RULEZ_VERSION := v5.9.2\n" +
+	fakeMakefile = "GOLANGCI_LINT_VERSION := v2.16.0\nGOTESTSUM_VERSION := v1.13.0\nAI_RULEZ_VERSION := v5.9.2\n" +
 		"GITLEAKS_VERSION := v8.30.1\nGREMLINS_VERSION := v0.8.0\nGO_TEST_COVERAGE_VERSION := v2.20.1\nGOVULNCHECK_VERSION := v1.9.0\n" +
 		"DEADCODE_VERSION := golang.org/x/tools/cmd/deadcode@v0.51.0\n"
 	unitProof = "systemd-run --user --wait --pipe"
@@ -40,7 +40,7 @@ const (
 
 // goInstalledTools are the fakes in ~/go/bin, each with the first line of its version output.
 var goInstalledTools = map[string]string{
-	"golangci-lint":    "golangci-lint has version 2.15.0 built with go1.27.4",
+	"golangci-lint":    "golangci-lint has version 2.16.0 built with go1.27.4",
 	"ai-rulez":         "ai-rulez version 5.9.2",
 	"gotestsum":        "gotestsum version v1.13.0",
 	"gitleaks":         "version is set by build process",
@@ -64,7 +64,7 @@ var systemTools = map[string]string{
 
 // goModules are the module path and the version that the mod line of `go version -m` shows for a tool that go install built at its pin.
 var goModules = map[string]string{
-	"golangci-lint":    "github.com/golangci/golangci-lint/v2 v2.15.0",
+	"golangci-lint":    "github.com/golangci/golangci-lint/v2 v2.16.0",
 	"gotestsum":        "gotest.tools/gotestsum v1.13.0",
 	"gitleaks":         "github.com/zricethezav/gitleaks/v8 v8.30.1",
 	"gremlins":         "github.com/go-gremlins/gremlins v0.8.0",
