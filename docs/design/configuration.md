@@ -88,11 +88,13 @@ price(model = "vendor/big", input = 3, cached_input = 0.3, output = 15)
 
 ### `project(...)`
 
-The project arguments are `repo`, `source`, `tracker`, `claims`, `forge`, `base_branch`, `gate`, `gate_steps`, `test_report`, `notify`, `notify_timeout`, `pin_file`, `gate_program`, `visibility`, `sandbox`, `sandbox_read`, `sandbox_deny`, `sandbox_enforcer`, `gate_network`, `gate_allow_write`, `pr_label`, `max_spawn_depth`, `lane_start_gap_minutes`, `security_alerts`, `needs` and `build_host`.
+The project arguments are `repo`, `source`, `tracker`, `claims`, `forge`, `base_branch`, `gate`, `gate_steps`, `test_report`, `notify`, `notify_timeout`, `pin_file`, `gate_program`, `visibility`, `sandbox`, `sandbox_read`, `sandbox_deny`, `sandbox_enforcer`, `gate_network`, `gate_allow_write`, `gate_env`, `pr_label`, `max_spawn_depth`, `lane_start_gap_minutes`, `security_alerts`, `needs` and `build_host`.
 
 `needs` names the programs that the gate calls, such as `needs = {"programs": ["yq", "jq"]}`. A name is one word that does not start with a dash. `setup` is optional: it is the shell text that the gate command puts before itself, such as `"export PATH=$HOME/go/bin:$PATH && "`, so that beehest looks on the `PATH` of the gate. `beehest doctor` and a run look for each program before the first agent step. See [the readiness checks](runtime-checks.md#readiness). A project with no `needs` has no program check.
 
 `security_alerts` is `True` or `False`. It defaults to `False`. When it is `True`, a merge reads the open security alerts of the pull request at the gated head, and refuses before any write when one is open. A read that fails also refuses. The start refuses a project whose forge cannot read security alerts, or whose code scanning is off. See [the forge abilities](forge.md).
+
+`gate_env` is a list of the names of environment variables, such as `["JAVA_HOME", "GOFLAGS"]`. It defaults to an empty list. A gate that runs in the sandbox gets a short list of the variables of beehest and the variables that `gate_env` names (see [The variables of the gate](sandbox.md#the-variables-of-the-gate)). An entry is a name with no value. The config refuses the names of the forge tokens, `SSH_AUTH_SOCK` and `BEEHEST_DATABASE_URL`. The key has no environment variable and no flag.
 
 `max_spawn_depth` is the deepest level below the run a user started at which `spawn` may start a run. It defaults to 3, so a research desk can spawn sources and each source can spawn claims. A project that must not fan out further than one level sets 1. A value below 1 is refused. `beehest check workflow --project <name> --dry-run` uses the cap of the named project.
 

@@ -131,3 +131,19 @@ func TestEnvOpenNames_ListTheNamesTheOwnerChose(t *testing.T) {
 
 	assert.Equal(t, []string{".env.example", ".env.sample", ".env.template", ".env.dist"}, model.EnvOpenNames())
 }
+
+func TestCheckGateEnv_AcceptsNamesAndRefusesAPairAndANameThatNoGateGets(t *testing.T) {
+	t.Parallel()
+
+	require.NoError(t, model.CheckGateEnv([]string{"JAVA_HOME", "_x", "DATABASE_URL"}))
+
+	for _, bad := range []string{"", "JAVA_HOME=/opt/secret-value", "A B", "1A", "A-B", "A\nB"} {
+		err := model.CheckGateEnv([]string{bad})
+		require.ErrorContains(t, err, "is not the name of a variable", bad)
+		require.NotContains(t, err.Error(), "secret-value", "a value never reaches the message")
+	}
+
+	for _, name := range model.StepDeniedEnv() {
+		require.ErrorContains(t, model.CheckGateEnv([]string{name}), "gate_env lists "+name)
+	}
+}

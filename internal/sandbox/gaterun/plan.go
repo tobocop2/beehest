@@ -57,10 +57,10 @@ func (g Sandbox) runCopied(ctx context.Context, enforcer sandbox.Enforcer, proje
 		return notStarted(err.Error() + ". The gate did not run.")
 	}
 
-	command := sandbox.Command{Argv: argv, Dir: copied.WorkTree, Env: append(g.commandEnv(ctx, env, tmp, git.Runner(dir, proc.DefaultTimeout)), developer...), Scope: g.scope()}
+	command := sandbox.Command{Argv: argv, Dir: copied.WorkTree, Env: append(g.commandEnv(ctx, project, env, tmp, git.Runner(dir, proc.DefaultTimeout)), developer...), Scope: g.scope()}
 
 	// The gate reads the test report in the real work folder, and the command wrote it in the copy that beehest throws away.
-	return settle(execute(ctx, enforcer, plan, command, limit))
+	return settle(execute(ctx, enforcer, plan, command, limit, g.linesOf(plan, enforcer.Name(), command.Env, g.unset(project))))
 }
 
 // scope returns the name of a new systemd user scope for one command, or "" when the commands of the engine run in none.
@@ -87,9 +87,10 @@ func stopScope(ctx context.Context, unit string) string {
 	return ""
 }
 
-// commandEnv returns the environment of the command: env without the SSH agent, its temporary folder, and for a command call the git variables of the engine.
-func (g Sandbox) commandEnv(ctx context.Context, env []string, tmp string, git gitexec.Runner) []string {
-	run := append(g.Policy.WithoutSocket(g.envOf(env)), "TMPDIR="+tmp)
+// commandEnv returns the environment of the command: the one of envOf without the SSH agent, its temporary folder, and for a command call the git variables
+// of the engine.
+func (g Sandbox) commandEnv(ctx context.Context, project config.Project, env []string, tmp string, git gitexec.Runner) []string {
+	run := append(g.Policy.WithoutSocket(g.envOf(project, env)), "TMPDIR="+tmp)
 	if g.ownGit {
 		run = append(run, gitVariables(g.Policy.GitIdentity(ctx, git))...)
 	}
@@ -119,13 +120,86 @@ func gitVariables(identity agent.GitIdentity) []string {
 	return vars
 }
 
-// envOf returns env, or the environment that the sandbox was made with when env is nil. The caller drops the SSH agent from it.
-func (g Sandbox) envOf(env []string) []string {
+// envOf returns env, or the short list of variables that a command step also gets when env is nil, and then each gate_env variable of the project that
+// beehest has. The caller drops the SSH agent from it.
+func (g Sandbox) envOf(project config.Project, env []string) []string {
+	own := g.environ()
 	if env == nil {
-		return g.Environ
+		env = agent.LoginEnv(own, agent.Profile{}, "")
+	}
+
+	env = slices.Clone(env)
+
+	for _, name := range project.GateEnv {
+		if value, found := own[name]; found && !slices.Contains(names(env), name) {
+			env = append(env, name+"="+value)
+		}
 	}
 
 	return env
+}
+
+// environ returns the environment of beehest by name.
+func (g Sandbox) environ() map[string]string {
+	own := make(map[string]string, len(g.Environ))
+
+	for _, pair := range g.Environ {
+		name, value, _ := strings.Cut(pair, "=")
+		own[name] = value
+	}
+
+	return own
+}
+
+// unset returns the gate_env variables of the project that beehest does not have.
+func (g Sandbox) unset(project config.Project) []string {
+	own := g.environ()
+
+	return slices.DeleteFunc(slices.Clone(project.GateEnv), func(name string) bool {
+		_, found := own[name]
+
+		return found
+	})
+}
+
+// names returns the sorted names of the variables in env, each once.
+func names(env []string) []string {
+	found := make([]string, 0, len(env))
+
+	for _, pair := range env {
+		name, _, _ := strings.Cut(pair, "=")
+		found = append(found, name)
+	}
+
+	slices.Sort(found)
+
+	return slices.Compact(found)
+}
+
+// variablesOf names the variables of env, and the gate_env variables in unset. A value is never in the text, because a value can be a secret.
+func variablesOf(env, unset []string) string {
+	text := fmt.Sprintf("variables: %q", names(env))
+	if len(unset) > 0 {
+		text += fmt.Sprintf(", gate_env variables that beehest does not have: %q", unset)
+	}
+
+	return text
+}
+
+// lines are the texts that beehest adds to the output of a command: head comes first, and red comes last when the command ran and failed.
+type lines struct{ head, red string }
+
+// linesOf returns the lines of a command with the variables of env. The red line names them again, because a report keeps only the end of a long output. A
+// command call has none, because it is no gate.
+func (g Sandbox) linesOf(plan sandbox.Plan, enforcer string, env, unset []string) lines {
+	vars := variablesOf(env, unset)
+	added := lines{head: plan.Describe(enforcer) + ", " + vars + "\n"}
+
+	if !g.call {
+		added.red = "\nThe gate command got only these " + vars + ". If it needs another variable of beehest, add the name to gate_env in the project file.\n"
+	}
+
+	return added
 }
 
 // notStarted is the output and the code of a gate that the sandbox could not start.
@@ -142,9 +216,9 @@ func withLimit(ctx context.Context, limit time.Duration) (context.Context, conte
 	return ctx, func() {}
 }
 
-// execute runs the command under the enforcer, with the limit when it is set, and puts the plan before the output. A command that the limit killed has the code model.ExitTimedOut.
+// execute runs the command under the enforcer, with the limit when it is set, and adds the lines of beehest to the output. A command that the limit killed has the code model.ExitTimedOut.
 // A command with a scope leaves no process behind: the scope stops when the command ends, however it ends. A command whose scope did not start is one that the sandbox did not start.
-func execute(ctx context.Context, enforcer sandbox.Enforcer, plan sandbox.Plan, command sandbox.Command, limit time.Duration) (text string, code int) {
+func execute(ctx context.Context, enforcer sandbox.Enforcer, plan sandbox.Plan, command sandbox.Command, limit time.Duration, added lines) (text string, code int) {
 	started, err := proc.ExpectStart(command.Scope)
 	if err != nil {
 		return notStarted(err.Error() + ". The command did not run.")
@@ -160,12 +234,12 @@ func execute(ctx context.Context, enforcer sandbox.Enforcer, plan sandbox.Plan, 
 
 	code, err = sandbox.Execute(ctx, enforcer, plan, command)
 
-	return result(ctx, plan.Describe(enforcer.Name())+"\n", out.String(), code, err, started())
+	return result(ctx, added, out.String(), code, err, started())
 }
 
-// result is the output and the code of a command that ran under the plan head, or that the sandbox did not start.
-func result(ctx context.Context, head, printed string, code int, err error, ran bool) (string, int) {
-	text := head + printed
+// result is the output, with the lines of beehest, and the code of a command that ran, or that the sandbox did not start.
+func result(ctx context.Context, added lines, printed string, code int, err error, ran bool) (string, int) {
+	text := added.head + printed
 
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
@@ -176,7 +250,9 @@ func result(ctx context.Context, head, printed string, code int, err error, ran 
 	case code == model.SandboxFailed && !ran:
 		refusal, _ := notStarted("the systemd scope of the command did not start, so the command did not run. " + proc.ScopeAdvice())
 
-		return head + refusal + printed, model.SandboxFailed
+		return added.head + refusal + printed, model.SandboxFailed
+	case code != 0 && !strings.HasPrefix(printed, "beehest sandbox: "):
+		return text + added.red, code
 	}
 
 	return text, code

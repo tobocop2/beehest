@@ -114,8 +114,10 @@ func TestSandbox_AScopeThatDoesNotStopIsNamedAfterTheOutputAndKeepsTheCode(t *te
 
 	out, code := scopedBox(t, enforcer).Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 
+	_, after, _ := strings.Cut(out, "ran\n")
+
 	assert.Equal(t, 3, code)
-	assert.Contains(t, out, "ran\nbeehest: the systemd scope of the command did not stop, so a process of the command may still run: could not stop the systemd scope "+enforcer.cmd.Scope)
+	assert.Contains(t, after, "\nbeehest: the systemd scope of the command did not stop, so a process of the command may still run: could not stop the systemd scope "+enforcer.cmd.Scope)
 }
 
 // starter is an enforcer that starts the command itself, in the scope of the command, as the Linux enforcers do.
@@ -224,7 +226,7 @@ func TestExecute_AMarkThatCannotBeMadeRunsNoCommand(t *testing.T) {
 	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "gone"))
 
 	enforcer := &recorder{}
-	out, code := execute(t.Context(), enforcer, sandbox.Plan{}, sandbox.Command{Scope: "beehest-x"}, 0)
+	out, code := execute(t.Context(), enforcer, sandbox.Plan{}, sandbox.Command{Scope: "beehest-x"}, 0, lines{})
 
 	assert.Equal(t, model.SandboxFailed, code)
 	assert.False(t, enforcer.ran)

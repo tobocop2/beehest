@@ -135,3 +135,37 @@ func TestPrograms_AProgramGateInAPlainFolderCannotWriteItsHooksOrItsFilesButWrit
 	assert.FileExists(t, filepath.Join(folder, "cache", "out"))
 	assert.NoFileExists(t, filepath.Join(folder, ".husky", "pre-commit"))
 }
+
+// TestGates_UnderTheRealEnforcerAGateReadsOnlyTheVariablesThatItsProjectNames runs the project gate and the program gate of the item folder under Landlock.
+func TestGates_UnderTheRealEnforcerAGateReadsOnlyTheVariablesThatItsProjectNames(t *testing.T) {
+	t.Parallel()
+
+	if err := landlock.New().Check(); err != nil {
+		t.Skipf("Landlock cannot run on this machine: %v", err)
+	}
+
+	const line = `echo "named=$PROBE_NAMED other=$PROBE_OTHER"`
+
+	repo := repoWithCommit(t)
+	box := sandboxFor(t, landlock.New(), nil)
+	box.Home = os.UserHomeDir
+	box.Environ = []string{"PATH=/usr/bin:/bin", "PROBE_NAMED=yes", "PROBE_OTHER=yes"}
+
+	for _, tc := range []struct {
+		names []string
+		want  string
+	}{{nil, "named= other=\n"}, {[]string{"PROBE_NAMED"}, "named=yes other=\n"}} {
+		project := box.Projects["p"]
+		project.GateEnv = tc.names
+		box.Projects["p"] = project
+
+		out, code := projectGate{projects: box.Projects, sandbox: box}.shellFor("p")(t.Context(), repo, line)
+		require.Zero(t, code, out)
+		assert.Contains(t, out, tc.want, "the project gate")
+
+		got, err := commandsOver(program.Programs{Trees: treeAt(repo)}, box).Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Gate: true, Run: []string{"sh", "-c", line}})
+		require.NoError(t, err)
+		require.Zero(t, got.RC, got.Stdout)
+		assert.Contains(t, got.Stdout, tc.want, "the program gate")
+	}
+}

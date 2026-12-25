@@ -319,20 +319,29 @@ The kernel limits a TCP connection by port only. The enforcer lets the command c
 
 On Linux, the plan of a gate names no port that the command can listen on, and no project key adds one. A test that listens on a free port of `127.0.0.1` fails with `bind: permission denied`. A gate also cannot start `bwrap`, which fails with `setting up uid map: Permission denied`. A project whose tests do one of these gets no green local gate with the sandbox on. Run that gate on a build host that has `credentials = "none"` in its host block (see [A gate on a build host](#a-gate-on-a-build-host)). The gate runs outside the sandbox there. This does not work for a private repository: the host job clones it with the config of the host, and a host with `credentials = "none"` holds no forge credential.
 
-The first line of the output of the gate is the plan. The report of the gate step records it, and a replay reads the recorded result.
+The first line of the output of the gate is the plan, with the names of the variables that the command gets. The report of the gate step records it, and a replay reads the recorded result.
 
 ### The test report
 
 The command of the project gate writes its report files (`test_report`, or the `report` of a step) in the copy of the work folder. When the command exits 0, `beehest` copies each file that the `test_report` glob matches and that did not exist in the copy before the command to the same name in the real work folder, where the gate reads it. A file that the copy already held, for example a tracked file, is never carried, so the gate never rewrites a file of the repository. `beehest` carries only a plain file with one name. A link, a folder, or a file with a second name (a hard link) fails the gate, and the output names the file. The command gets no extra right to write. `beehest` reads only inside the copy and writes only inside the real folder, through `os.Root`. A `test_report` that is absolute or leaves the work folder with `..` is refused, and the gate does not run. Only the project gate does this. A command call, and a program gate, run as before. A gate in a folder with no `.git` writes its report in that folder, so it needs the folder in `gate_allow_write`.
 
+### The variables of the gate
+
+A gate in the sandbox gets the variables that a `command` step gets: the path, home, locale, proxy and certificate variables of beehest. It also gets each variable that `gate_env` names. This holds for the project gate, the gate program and the program gate, for the folder of the item and for a gate with `at`. The gate gets no other variable of beehest.
+
+A tool that reads `JAVA_HOME`, `GOFLAGS`, `DOCKER_HOST` or `DATABASE_URL` needs the name in `gate_env`. The code that the gate runs can read the value, so name no variable that this code must not know. The code of a fetched pull request gets the variables too.
+
+The first line of the output of the gate names each variable that the command gets, and each `gate_env` variable that beehest does not have. When the command fails, the last line names them again, because the report of a gate keeps only the end of a long output. No line holds a value.
+
 ### The gate lists
 
-The project file keeps two lists for the gate, and `beehest` records them. The enforcer applies them to a gate that runs on this machine.
+The project file keeps three lists for the gate, and `beehest` records them. The enforcer applies them to a gate that runs on this machine.
 
 | Key | Default | Meaning |
 |---|---|---|
 | `gate_network` | empty list | The domains that the gate command can reach. |
 | `gate_allow_write` | none | Extra paths that the gate command can write. A relative path starts at the work folder. |
+| `gate_env` | empty list | The names of the extra variables of beehest that the gate command gets. |
 
 ### Choice of the enforcer
 
@@ -416,13 +425,13 @@ Known limit: the enforcer has no right for `chmod`, so a gate can still change t
 
 ### The program gate
 
-A program gate (a `gate` call with `run`, such as the gate of `batch_merge` with `gate_run`) runs under the same enforcer, the same copy and the same plan as the project gate. `gate_network` and `gate_allow_write` apply to it. `beehest check` prints no note for it, because it is not outside the sandbox.
+A program gate (a `gate` call with `run`, such as the gate of `batch_merge` with `gate_run`) runs under the same enforcer, the same copy and the same plan as the project gate. `gate_network`, `gate_allow_write` and `gate_env` apply to it. `beehest check` prints no note for it, because it is not outside the sandbox.
 
 The sandbox does not limit stdin or `max_new_processes` of a program gate.
 
 ### The sandbox of a command step
 
-A `command` step with `sandbox = sandbox(network = [...])` runs under the same enforcer, the same copy and the same plan as the program gate. The step does not need `sandbox = "on"` in the project. The `network` list of the call replaces `gate_network`. The `sandbox_read` and `gate_allow_write` paths of the project apply, so a project grants the Go folders that its programs need there, and never the home folder. The gate gets them the same way, and the step has no other grant.
+A `command` step with `sandbox = sandbox(network = [...])` runs under the same enforcer, the same copy and the same plan as the program gate. The step does not need `sandbox = "on"` in the project. The `network` list of the call replaces `gate_network`. `gate_env` does not apply: the call names its variables in `env`. The `sandbox_read` and `gate_allow_write` paths of the project apply, so a project grants the Go folders that its programs need there, and never the home folder. The gate gets them the same way, and the step has no other grant.
 The plan closes `~/.gitconfig`, so git would fail on it. The engine gives the program the git variables that it reads from its own git: `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`, and `user.name` and `user.email` through `GIT_CONFIG_COUNT`. The step has no credential helper, no `gh` login and no SSH key. A write to the copy is lost when the step ends. See [`sandbox` of `command`](workflow-files.md#sandbox).
 
 ### The folder of the gate copies

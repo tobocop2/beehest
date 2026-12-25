@@ -118,3 +118,19 @@ func TestLoadFolder_TheGateGetsItsOwnNetworkAndWriteLists(t *testing.T) {
 	require.Len(t, problems, 1)
 	require.Contains(t, problems[0].Error(), "allow_write lists")
 }
+
+func TestLoadFolder_GateEnvNamesTheVariablesOfTheGate(t *testing.T) {
+	t.Parallel()
+
+	project, problems := loadProjectText(t, call(goodProject+`, gate_env = ["JAVA_HOME", "GOFLAGS"]`))
+	require.Empty(t, problems)
+	require.Equal(t, []string{"JAVA_HOME", "GOFLAGS"}, project.GateEnv)
+
+	project, problems = loadProjectText(t, call(goodProject))
+	require.Empty(t, problems)
+	require.Empty(t, project.GateEnv)
+
+	_, problems = loadProjectText(t, call(goodProject+`, gate_env = ["GH_TOKEN"]`))
+	require.Len(t, problems, 1)
+	require.Contains(t, problems[0].Error(), "gate_env lists GH_TOKEN")
+}
