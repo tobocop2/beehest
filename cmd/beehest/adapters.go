@@ -36,8 +36,10 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/pool"
 	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/proc/gitexec"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/reach"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
+	"github.com/tobocop2/beehest/internal/sandbox/gitreads"
 	"github.com/tobocop2/beehest/internal/store"
 	"github.com/tobocop2/beehest/internal/store/beads"
 	storegithub "github.com/tobocop2/beehest/internal/store/github"
@@ -66,6 +68,23 @@ type adapters struct {
 	runLog *runLog
 	// developer is the developer folder of Apple for the gates and the agent steps, or "" for none. The engine start checks it and fills it.
 	developer string
+	// gitTools gives the enforcer and the git of the local git calls. It looks them up once for each table.
+	gitTools func(ctx context.Context) (gitreads.Tools, error)
+	// gitFolders holds the git folders of the projects with no clone.
+	gitFolders *gitexec.Folders
+}
+
+// guard returns what confines the local git calls of the engine in the projects.
+func (a adapters) guard(projects map[string]config.Project) gitexec.Guard {
+	return gitexec.NewGuard(a.gitTools, func(folder string) bool {
+		for name, project := range projects {
+			if model.SafeName(name) == folder {
+				return !project.SandboxByDefault()
+			}
+		}
+
+		return false
+	}, a.gitFolders)
 }
 
 // started returns the table that an engine starts with: the writer credentials are read, and the developer folder is found and checked.
@@ -271,6 +290,7 @@ func newAdaptersFor(bd proc.Runner, state func() (string, error), env map[string
 		diskPoll: defaultDiskPoll,
 		fleets:   &hostFleets{hosts: map[string]*host.Fleet{}},
 		runLog:   &runLog{out: os.Stderr},
+		gitTools: gitreads.EngineTools(config.ProcessEnv()["PATH"]), gitFolders: &gitexec.Folders{},
 	}
 
 	// A host that creates its machine clones the project for its set-up, so it asks the forge table for the clone URL.
@@ -449,6 +469,7 @@ func (a adapters) registry() config.Adapters {
 			loading.LoadsSkills = built.Profile().SkillLine != nil
 			loading.SubagentsEdit = built.Profile().SubagentsEdit
 			loading.Windows = built.Profile().Windows
+			loading.LoginVars = built.Profile().LoginVars()
 			agents[name] = &loading
 		}
 	}

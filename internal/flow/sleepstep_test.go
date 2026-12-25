@@ -119,7 +119,7 @@ func TestStatus_ARunInASleepShowsWhenItWakes(t *testing.T) {
 
 	require.NoError(t, client.Cancel(testItem))
 	h.tick(t)
-	require.Error(t, receive(t, done).err, "the sleep of an hour ends at the cancel")
+	require.ErrorIs(t, receive(t, done).err, dbos.ErrWorkflowCancelled, "the sleep of an hour ends at the cancel")
 }
 
 func TestSleepDeadline_ReadsTheWakeRecordOfTheSleepThatIsLast(t *testing.T) {
@@ -179,20 +179,17 @@ func TestSleep_ACancelEndsTheRunInTheMiddleOfTheSleep(t *testing.T) {
 
 	require.NoError(t, client.Cancel(testItem))
 	h.tick(t)
-	require.Error(t, receive(t, done).err, "the sleep of an hour ends at the cancel")
+	require.ErrorIs(t, receive(t, done).err, dbos.ErrWorkflowCancelled, "the sleep of an hour ends at the cancel")
 }
 
-func TestSleep_AStoreThatRefusesTheWakeRecordEndsTheCall(t *testing.T) {
+func TestSleep_ACallOutsideARunEndsWithTheErrorOfItsStartRecord(t *testing.T) {
 	t.Parallel()
 
 	engine := idleEngine(t, newHarness(t))
-	ctx, stop := dbos.WithCancel(engine.ctx)
-	stop()
-
-	s := &script{e: engine, ctx: ctx, counts: map[string]int{}}
+	s := &script{e: engine, ctx: engine.ctx, counts: map[string]int{}}
 	_, err := s.sleep(starlark.NewBuiltin("sleep", nil), starlark.Tuple{starlark.String("1s")}, nil)
 
-	require.Error(t, err)
+	require.ErrorContains(t, err, "sleep#1/start")
 }
 
 func TestSleep_TheRunRefusesWhatTheCheckRefuses(t *testing.T) {

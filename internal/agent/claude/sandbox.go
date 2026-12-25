@@ -128,7 +128,7 @@ func (Adapter) Sandbox(plan agent.SandboxPlan, in agent.LaunchInput) agent.Launc
 			addDirs(plan.ReadDirs), skills.args, []string{"--settings", string(raw)},
 		),
 		Env:     env,
-		Files:   skills.withFiles(map[string]string{envFile: exports(plan.GitEnv()) + homeLines(in.RunDir) + exports(goEnv(plan.ModuleCache))}),
+		Files:   skills.withFiles(map[string]string{envFile: exports(plan.GitEnv()) + homeLines(in.RunDir) + exports(plan.GoEnv())}),
 		Copies:  skills.copies,
 		Refusal: forkRefusal(in),
 	}
@@ -151,16 +151,6 @@ func readOnlyCache(plan agent.SandboxPlan) agent.SandboxPlan {
 	}
 
 	return plan
-}
-
-// goEnv returns the Go variables that make the go command of the shell read the module cache with no network, or none for a plan with no cache.
-// GOFLAGS is empty, so a -mod of the owner does not reach the shell.
-func goEnv(cache string) map[string]string {
-	if cache == "" {
-		return nil
-	}
-
-	return map[string]string{"GOMODCACHE": cache, "GOPROXY": "off", "GOTOOLCHAIN": "local", "GOFLAGS": ""}
 }
 
 // addDirs returns the --add-dir flag with each folder, which the CLI takes as a working directory, or no argument for no folder.

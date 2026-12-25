@@ -1,7 +1,9 @@
 package worktree
 
 import (
+	"cmp"
 	"context"
+	"fmt"
 	"path/filepath"
 	"strings"
 
@@ -12,10 +14,22 @@ import (
 
 // GitIdentity returns the user.name and the user.email that the git of the engine reads in the repository of git.
 func GitIdentity(ctx context.Context, git gitexec.Runner) agent.GitIdentity {
-	return agent.GitIdentity{
-		Name:  strings.TrimSpace(git.ReadConfig(ctx, "user.name").Stdout),
-		Email: strings.TrimSpace(git.ReadConfig(ctx, "user.email").Stdout),
+	name, nameErr := configValue(ctx, git, "user.name")
+	email, emailErr := configValue(ctx, git, "user.email")
+
+	return agent.GitIdentity{Name: name, Email: email, Err: cmp.Or(nameErr, emailErr)}
+}
+
+// configValue returns the value of key, or "" when it is not set, which git reports with exit code 1.
+func configValue(ctx context.Context, git gitexec.Runner, key string) (string, error) {
+	result := git.ReadConfig(ctx, key)
+	value := strings.TrimSpace(result.Stdout)
+
+	if result.SetupErr == nil && (result.ExitCode == 0 || result.ExitCode == 1) {
+		return value, nil
 	}
+
+	return value, fmt.Errorf("cannot read %s of the clone: git config ended with code %d: %s", key, result.ExitCode, strings.TrimSpace(result.Stderr))
 }
 
 // ClosedPaths returns the paths under the work folder that a step may never write: the closed names and the hooks folder that core.hooksPath names.

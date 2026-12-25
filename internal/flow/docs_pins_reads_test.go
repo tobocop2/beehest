@@ -17,6 +17,9 @@ func readPins() []docPin {
 	)
 
 	return []docPin{
+		{"builtin item_list", "held_by is the assignees that are not the account of the tracker.", []string{
+			"TestItemList_ARowNamesTheOtherPeopleThatHoldTheItem", "TestGithubItemList_NamesTheOtherPersonThatHoldsAnIssue",
+		}},
 		{"builtin base_tip", "Fetch the base branch and return commit, tree and refused: the tip commit of the base on the forge, its tree, and the members that a run of an own item may not build, each with item and reason.", []string{
 			"TestBaseTip_ReturnsTheCommitAndTheTreeOfTheBase", "TestForeignCode_AForeignMemberOfABatchIsRejectedBeforeAnyGateAndTheOthersLand", "TestForeignCode_AReplayKeepsTheMembersThatTheFirstRunRefused",
 		}},
@@ -54,6 +57,10 @@ func readPins() []docPin {
 		{"keyword merge.hold", "A member with this label is refused.", []string{"TestScript_M31_AHeldPullRequestIsNotMergedAndTheStepSaysWhy", "TestMerge_ARefusalInsideTheUnionStopsTheLoopAndReturnsTheRest"}},
 		{"builtin pr_checks", "The call reads once and never waits.", []string{
 			"TestPRChecks_ReadsTheChecksOfThePullRequestOfTheItemAndFoldsThemToAState", "TestPRChecks_AWaitLoopOfReadAndSleepStopsAtTheFirstAnswerThatIsNotPending",
+		}},
+		{"builtin pr_checks", "A canceled run of another event than the pull request, such as the push of a tag, is listed and not counted when a pull_request run of the same check passed, or when the forge does not require it and the pull request has a run of its own.", []string{
+			"TestPRChecks_ARunOfAnotherEventIsListedAndNotCounted", "TestTallyChecks_ARunOfAnotherEventCountsOnlyWhenItIsACheckOfThePullRequest",
+			"TestPRChecks_ACanceledRunOfAnotherEventReadsWhichChecksTheForgeRequires",
 		}},
 		{"builtin pr_checks", "A row is the engine's own only when it is a bare commit status with an engine name that the account of the writer role posted.", []string{
 			engineRow, "TestPRChecks_AnEngineNamedRowWithALinkAndNoWorkflowIsNeverTheEnginesOwn", "TestPRChecks_AnEngineNamedRowWithAWorkflowAndNoLinkIsNeverTheEnginesOwn",

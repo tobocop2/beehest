@@ -141,7 +141,8 @@ func TestRunnerSkills_TheCheckAndTheStepAgreeForEachRunner(t *testing.T) {
 		{name: "opencode with config_dir", agent: opencode.Name, own: true, skills: "."},
 		{name: "opencode with no config_dir", agent: opencode.Name, skills: ".claude", noFolder: true},
 		{name: "codex", agent: codex.Name, skills: ".codex"},
-		{name: "gemini", agent: gemini.Name, skills: "."},
+		{name: "gemini with config_dir", agent: gemini.Name, own: true, skills: ".gemini"},
+		{name: "gemini with no config_dir", agent: gemini.Name, skills: ".gemini"},
 	}
 
 	for _, row := range rows {

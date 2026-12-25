@@ -16,6 +16,8 @@ import (
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/gitexectest"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/store"
 )
 
@@ -61,6 +63,10 @@ func TestWorktrees_PathIsTheFolderThatGitListsAsAWorktree(t *testing.T) {
 	other := filepath.Join(root, "p", "bb-2")
 	require.NoError(t, os.MkdirAll(other, 0o700))
 
+	for _, tree := range []string{dir, other} {
+		require.NoError(t, os.WriteFile(filepath.Join(tree, ".git"), nil, 0o600))
+	}
+
 	tests := []struct {
 		name    string
 		item    string
@@ -99,7 +105,7 @@ func TestWorktrees_AskGitToListTheWorktreesInTheItemFolder(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
-	require.NoError(t, os.MkdirAll(filepath.Join(root, "p", "1_2E5"), 0o700))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "p", "1_2E5", ".git"), 0o700))
 
 	var (
 		asked []string
@@ -127,7 +133,7 @@ func TestWorktrees_TheFolderOfAnItemHoldsOnlyLettersDigitsAndFewMarks(t *testing
 	var inDir string
 
 	folder := filepath.Join(root, "p", model.SafeName(item))
-	require.NoError(t, os.MkdirAll(folder, 0o700))
+	require.NoError(t, os.MkdirAll(filepath.Join(folder, ".git"), 0o700))
 
 	trees := worktrees{root: root, repos: t.TempDir(), git: func(dir string) proc.Runner {
 		inDir = dir
@@ -161,9 +167,8 @@ func TestWorktrees_ALinkThatCannotBeFollowedIsAnError(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "p"), 0o700))
 	require.NoError(t, os.Symlink(filepath.Join(root, "gone"), filepath.Join(root, "p", "1")))
 
-	// os.Stat follows the link and reports a missing target, which is no worktree.
 	got, err := worktrees{root: root}.Path(t.Context(), "p", "1")
-	require.NoError(t, err)
+	require.ErrorIs(t, err, worktree.ErrLinkedFolder)
 	assert.Empty(t, got)
 }
 
@@ -211,7 +216,7 @@ func TestNewWorktrees_RunGitInTheFolderAndKeepTheTreesUnderTheStateFolder(t *tes
 	t.Parallel()
 
 	state := t.TempDir()
-	trees := newWorktrees(nil, flow.Options{StateDir: state}, nil, nil)
+	trees := newWorktrees(nil, flow.Options{StateDir: state}, nil, nil, gitexectest.Guard())
 
 	assert.Equal(t, filepath.Join(state, "trees"), trees.root)
 	assert.Equal(t, filepath.Join(state, "repos"), trees.repos)
@@ -232,7 +237,7 @@ func TestNewWorktrees_EveryGitCallRefusesToPromptForCredentials(t *testing.T) {
 	require.NoError(t, exectest.Write(filepath.Join(bin, "git"), "#!/bin/sh\necho \"prompt=${GIT_TERMINAL_PROMPT-unset}\" >> "+seen+"\n"))
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+"/usr/bin:/bin")
 
-	newWorktrees(nil, flow.Options{StateDir: state}, nil, nil).git(clone).Run(t.Context(), []string{"status"})
+	newWorktrees(nil, flow.Options{StateDir: state}, nil, nil, gitexectest.Unconfined()).git(clone).Run(t.Context(), []string{"status"})
 
 	data, err := os.ReadFile(seen) //nolint:gosec // a file of the test
 	require.NoError(t, err)

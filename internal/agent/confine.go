@@ -62,8 +62,8 @@ func confinedBy(spec Spec, p Profile, program, runDir string) (confinement, bool
 }
 
 // startOf returns the function that starts the command of the run: under the confinement of confinedBy when the run has one, else as it is.
-// A run that the profile confines gets its login folder filled before the start.
-func startOf(spec Spec, p Profile, cmd *exec.Cmd, runDir string) starter {
+// A run that the profile confines gets its login folder filled before the start, and the port of a provider on this machine (Profile.Provider). words start the CLI.
+func startOf(spec Spec, p Profile, cmd *exec.Cmd, runDir string, words []string) starter {
 	c, confined := confinedBy(spec, p, cmd.Path, runDir)
 
 	c.scope = spec.Scope
@@ -71,6 +71,10 @@ func startOf(spec Spec, p Profile, cmd *exec.Cmd, runDir string) starter {
 	switch {
 	case confined && p.Confine:
 		c.login = loginFill{folder: loginFolder(spec), shared: spec.ConfigFolder, seed: p.Seed}
+
+		if p.Provider != nil {
+			return providerAsk{query: *p.Provider, words: words, model: spec.Model, temp: spec.Sandbox.Temp, root: runDir}.starter(c)
+		}
 
 		return c.start
 	case confined:
@@ -171,6 +175,7 @@ func (c confinement) start(ctx context.Context, cmd *exec.Cmd, stdout, stderr io
 // work folder unless the run has no edits, the shared git folders, the temporary folder of the run, which holds the login folder of the run where the CLI keeps its session,
 // the run folder, and the folder of each output file. They reach the domains of the plan through the allow-list proxy and no other address. Every other path is closed, so the credential paths of the plan need no rule.
 // The patterns of DenyPatterns, the .env files of the work folder, go to the enforcer as its deny list: the enforcer cannot close a file inside a folder that the plan opens, so it closes the file or refuses to start.
+// The paths of DenyWrite, such as the .git folder of a plain checkout, go to the enforcer too: they stay readable, and no command of the run can write them.
 func confinePlan(spec Spec, program, runDir string) sandbox.Plan {
 	box := spec.Sandbox
 
@@ -188,16 +193,16 @@ func confinePlan(spec Spec, program, runDir string) sandbox.Plan {
 		write = append(write, filepath.Dir(file))
 	}
 
-	return sandbox.Plan{Read: read, Write: write, Network: len(box.Network) > 0, Domains: slices.Clone(box.Network), DenyRead: slices.Clone(box.DenyPatterns), DenyReadExcept: slices.Clone(box.DenyPatternsExcept)}
+	return sandbox.Plan{Read: read, Write: write, Network: len(box.Network) > 0, Domains: slices.Clone(box.Network), DenyRead: slices.Clone(box.DenyPatterns), DenyReadExcept: slices.Clone(box.DenyPatternsExcept), DenyWrite: slices.Clone(box.DenyWrite)}
 }
 
 // outerPlan is the plan of the outer layer of a CLI with a sandbox of its own: the paths of confinePlan and the config folder of the runner, which the CLI
-// writes its session to. The plan has no network: the CLI reaches its own servers, and its own sandbox limits the network of its shell. It has no deny list
-// and no exception list: the CLI applies the deny patterns itself, as rules of its own sandbox and of its file tools.
+// writes its session to. The plan has no network: the CLI reaches its own servers, and its own sandbox limits the network of its shell. It has no deny list,
+// no exception list and no closed write path: the CLI applies them itself, as rules of its own sandbox and of its file tools.
 func outerPlan(spec Spec, program, runDir string) sandbox.Plan {
 	plan := confinePlan(spec, program, runDir)
-	plan.Write = append(plan.Write, spec.ConfigFolder)
-	plan.Network, plan.Domains, plan.DenyRead, plan.DenyReadExcept = false, nil, nil, nil
+	plan.Write = append(plan.Write, sandbox.RealPath(spec.ConfigFolder))
+	plan.Network, plan.Domains, plan.DenyRead, plan.DenyReadExcept, plan.DenyWrite = false, nil, nil, nil, nil
 
 	return plan
 }

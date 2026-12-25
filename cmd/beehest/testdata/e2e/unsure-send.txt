@@ -1,0 +1,50 @@
+# The database stores a message and the reply is lost. The person does what the error says, and the run has the message one time.
+[!postgres] skip 'BEEHEST_TEST_POSTGRES is not set, so the script about a silent database is skipped'
+pgdatabase
+isolate
+
+exec git init -q -b main origin
+exec git -C origin add readme.txt
+exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m start
+
+subst config/projects/local.star
+
+exec beehestreal item add local ship-one --title 'One' --body-file body.txt
+# This command makes the tables of the new database. The run and the status that follow would else make them at the same time, and one of the two would fail.
+exec beehestreal status
+exec beehestreal run ship-one local --workflow flow/two.star &
+waitstatus 'paused: First?'
+
+env E2E_SEND_LIMIT=10s
+silentdb 1
+! exec beehestreal send ship-one --topic go now
+stderr 'gave up after 10s, because the database did not answer'
+repeatadvice beehestreal send ship-one --topic go now
+dbquery 1 'SELECT count(*) FROM beehest.messages WHERE topic = ''go'''
+
+# A text that starts with a dash follows --, and a flag after it would be a part of the text.
+silentdb 1
+! exec beehestreal send ship-one --topic go -- -1
+repeatadvice beehestreal send ship-one --topic go -- -1
+dbquery 2 'SELECT count(*) FROM beehest.messages WHERE topic = ''go'''
+
+exec beehestreal answer ship-one yes
+waitstatus 'paused: Second?'
+exec beehestreal answer ship-one yes
+wait
+
+-- origin/readme.txt --
+The source repository.
+-- body.txt --
+Ship it.
+-- config/projects/local.star --
+project(
+    source      = "@WORK@/origin",
+    base_branch = "main",
+    gate        = "true",
+    test_report = "r.xml",
+)
+-- flow/two.star --
+def main(item):
+    wait(name = "first", question = "First?")
+    wait(name = "second", question = "Second?")

@@ -116,10 +116,13 @@ func (l Lanes) moveToTip(ctx context.Context, project config.Project, clone, dir
 func (l Lanes) ensurePlain(ctx context.Context, project, item string) (string, error) {
 	dir := filepath.Join(l.Root, model.SafeName(project), model.SafeName(item))
 
-	if _, err := os.Stat(dir); err != nil {
-		if err = l.Disk(ctx, project); err != nil {
-			return "", fmt.Errorf("make the folder of item %s: %w", item, err)
-		}
+	found, _, err := l.Finder.folder(project, item)
+	if err == nil && found == "" {
+		err = l.Disk(ctx, project)
+	}
+
+	if err != nil {
+		return "", fmt.Errorf("make the folder of item %s: %w", item, err)
 	}
 
 	if err := os.MkdirAll(dir, ownerOnly); err != nil {
@@ -154,9 +157,15 @@ func (l Lanes) addLocked(ctx context.Context, project config.Project, clone, ite
 	return l.Add(ctx, lane, dir, item, revision)
 }
 
-// Absent fails if dir exists. A caller passes a folder that the lookup did not find, so git does not list the folder.
+// Absent fails if dir exists. A caller passes a folder that the lookup did not find, so git does not list the folder. An empty folder is removed, so git also
+// drops a record that names it.
 func Absent(dir string) error {
-	if _, err := os.Lstat(dir); err == nil {
+	found, err := os.Lstat(dir)
+	if err != nil {
+		return nil
+	}
+
+	if !found.IsDir() || os.Remove(dir) != nil {
 		return fmt.Errorf("%w: %s. Move it away, then run the item again", ErrNotListed, dir)
 	}
 

@@ -367,6 +367,23 @@ func TestRunner_AConfinedServedStepGetsTheLoopbackPortsOfItsServerAndOfTheProvid
 	assert.Equal(t, "login", enforcer.seeded, "the confined step gets the seeded login")
 }
 
+func TestRunner_AConfinedServedStepWithAProviderPortThatIsNoPortDoesNotStartAndNamesTheAddress(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	for base, want := range map[string]string{
+		"http://user:made-up@127.0.0.1:0/v1":     `"http://127.0.0.1:0"`,
+		"http://127.0.0.1:70000/v1?name=made-up": `"http://127.0.0.1:70000"`,
+	} {
+		f, _ := confined(t, "")
+		f.spec.Model = "p/m"
+		withServer(t, f, map[string]string{"models": "p/m " + base + "\n"})
+
+		got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+		assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
+		assert.Contains(t, got.Note, want)
+		assert.NotContains(t, got.Note, "made-up")
+	}
+}
+
 // isAsk reports whether the arguments ask a server of the fake CLI for its models.
 func isAsk(argv []string) bool { return slices.Contains(argv, "models") }
 

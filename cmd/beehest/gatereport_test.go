@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/gate"
 	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
@@ -454,4 +455,91 @@ func TestReportCarry_AReportGlobAfterTheFirstThatIsOutsideTheWorkFolderIsRefused
 			assert.Contains(t, err.Error(), `"`+outside+`"`)
 		})
 	}
+}
+
+func TestGateSandbox_ALinkInTheWorkFolderAtTheNameOfAReportIsReplacedAndItsTargetStays(t *testing.T) {
+	t.Parallel()
+
+	repo := repoWithCommit(t)
+	writeReport(t, repo, "kept.txt", "kept")
+
+	g, project, _ := reportGate(t, "reports/*.xml", func(dir string) {
+		writeReport(t, dir, "reports/a.xml", passingReport)
+		require.NoError(t, os.MkdirAll(filepath.Join(repo, "reports"), 0o750))
+		require.NoError(t, os.Symlink(filepath.Join("..", "kept.txt"), filepath.Join(repo, "reports", "a.xml")))
+	})
+
+	result, err := g.Run(t.Context(), gate.Request{Project: project, Dir: repo})
+
+	require.NoError(t, err)
+	assert.True(t, result.Passed, result.Report)
+	assertText(t, "kept", filepath.Join(repo, "kept.txt"))
+	assertText(t, passingReport, filepath.Join(repo, "reports", "a.xml"))
+}
+
+func TestGateSandbox_AReportBelowALinkInTheWorkFolderIsNotCarried(t *testing.T) {
+	t.Parallel()
+
+	repo := repoWithCommit(t)
+	writeReport(t, repo, "real/kept.txt", "kept")
+
+	g, project, _ := reportGate(t, "reports/*.xml", func(dir string) {
+		writeReport(t, dir, "reports/a.xml", passingReport)
+		require.NoError(t, os.Symlink("real", filepath.Join(repo, "reports")))
+	})
+
+	result, err := g.Run(t.Context(), gate.Request{Project: project, Dir: repo})
+
+	require.NoError(t, err)
+	assert.False(t, result.Passed)
+	assert.Contains(t, result.Report, "not a plain file with one name")
+	assert.NoFileExists(t, filepath.Join(repo, "real", "a.xml"))
+}
+
+func TestGateSandbox_AReportThatTheWorkFolderDoesNotTakeFailsTheGateAndSaysWhy(t *testing.T) {
+	t.Parallel()
+	notRoot(t)
+
+	repo := repoWithCommit(t)
+	reports := filepath.Join(repo, "reports")
+
+	g, project, _ := reportGate(t, "reports/*.xml", func(dir string) {
+		writeReport(t, dir, "reports/a.xml", passingReport)
+		require.NoError(t, os.Mkdir(reports, 0o700))
+		require.NoError(t, exectest.ChmodFolder(reports, 0o500))
+	})
+
+	t.Cleanup(func() { assert.NoError(t, exectest.ChmodFolder(reports, 0o700)) })
+
+	result, err := g.Run(t.Context(), gate.Request{Project: project, Dir: repo})
+
+	require.NoError(t, err)
+	assert.False(t, result.Passed)
+	assert.Contains(t, result.Report, "carry the test report reports/a.xml to the work folder")
+	assert.NoFileExists(t, filepath.Join(reports, "a.xml"))
+}
+
+func TestGateSandbox_AFolderInTheWorkFolderAtTheNameOfAReportFailsTheGate(t *testing.T) {
+	t.Parallel()
+
+	repo := repoWithCommit(t)
+
+	g, project, _ := reportGate(t, "reports/*.xml", func(dir string) {
+		writeReport(t, dir, "reports/a.xml", passingReport)
+		writeReport(t, repo, "reports/a.xml/inside", "kept")
+	})
+
+	result, err := g.Run(t.Context(), gate.Request{Project: project, Dir: repo})
+
+	require.NoError(t, err)
+	assert.False(t, result.Passed)
+	assertText(t, "kept", filepath.Join(repo, "reports", "a.xml", "inside"))
+}
+
+func assertText(t *testing.T, want, path string) {
+	t.Helper()
+
+	text, err := os.ReadFile(filepath.Clean(path))
+	require.NoError(t, err)
+	assert.Equal(t, want, string(text))
 }

@@ -112,7 +112,7 @@ func conformanceServing(t *testing.T) forge.Forge {
 	run.Plan(forgetest.IssueOpen+"\n", "issue", "view", strconv.Itoa(forgetest.SevenIssue), "-R", repo, "--json", "state")
 	run.Plan(forgetest.IssueClosed+"\n", "issue", "view", strconv.Itoa(forgetest.ClosedIssue), "-R", repo, "--json", "state")
 	run.PlanContaining(searchAnswer(t, 1, fields{"number": forgetest.Seven}), "search(query")
-	run.Plan("[]", "api", "repos/owner/name/check-runs/9/annotations")
+	run.Plan("[[]]", "api", "--paginate", "--slurp", "repos/owner/name/check-runs/9/annotations?per_page=100")
 	run.Plan("", "pr", "comment")
 	run.Plan("", "pr", "ready")
 	run.Plan("", "pr", "merge")

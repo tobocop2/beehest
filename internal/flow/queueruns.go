@@ -71,14 +71,19 @@ func (e *Engine) lastRuns(ids []string, caller string) ([]runView, int, error) {
 	return readRuns(ids, e.freeSlots, func(item string) (runView, error) { return e.runOf(item, caller) })
 }
 
-// freeSlots is the cap of the items queue less the runs that the library holds on it as open. The library keeps the count: the engine keeps none.
+// freeSlots is the limit of the items queue less the runs that the library holds on it as open. The library keeps the count: the engine keeps none.
 func (e *Engine) freeSlots() (int, error) {
 	open, err := e.store().Open(context.Background(), itemsQueueName)
 	if err != nil {
 		return 0, fmt.Errorf("count the open runs of the %s queue: %w", itemsQueueName, err)
 	}
 
-	return max(0, e.maxConcurrent-len(open)), nil
+	limit, err := e.itemsLimit(open)
+	if err != nil {
+		return 0, fmt.Errorf("count the open runs of the %s queue: %w", itemsQueueName, err)
+	}
+
+	return max(0, limit-len(open)), nil
 }
 
 // readRuns calls slots once, then runOf for each id in order. The order is the contract of lastRuns.

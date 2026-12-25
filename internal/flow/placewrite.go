@@ -28,12 +28,18 @@ const manualTableQuery = `CREATE TABLE IF NOT EXISTS beehest_manual_place (workf
 const manualMarkQuery = `INSERT INTO beehest_manual_place (workflow_uuid) VALUES ($1) ON CONFLICT DO NOTHING`
 
 // workflowTable is the table of the runs. On Postgres it is in the schema dbos, which the workflow library makes. On SQLite the file of the workflow library holds only its own tables.
-func workflowTable(database config.Database) string {
+func workflowTable(database config.Database) string { return libraryTable(database, "workflow_status") }
+
+// eventTable is the table of the events that the runs set.
+func eventTable(database config.Database) string { return libraryTable(database, "workflow_events") }
+
+// libraryTable is the name of a table of the workflow library in a query.
+func libraryTable(database config.Database, table string) string {
 	if database.Postgres() {
-		return dbosSchema + ".workflow_status"
+		return dbosSchema + "." + table
 	}
 
-	return "workflow_status"
+	return table
 }
 
 // openPlaceStore opens the handle that writes the places. On Postgres it is a handle on the pool that every store of the database shares, and closing it leaves the pool open.

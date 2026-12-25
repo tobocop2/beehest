@@ -62,6 +62,8 @@ func e2eReal() {
 	factory := flowFactoryFrom(func(ctx context.Context, cfg config.Config, opts flow.Options) (*flow.Engine, error) {
 		return newEngineQuickPoll(ctx, cfg, opts, idle)
 	})
+	factory.SendLimit = e2eSendLimit()
+
 	e2eRecordRun(os.Args[1:])
 
 	code := cli.Execute(ctx, os.Args[1:], buildInfo(env, e2eVersion, factory), env, os.Stdout, os.Stderr)
@@ -180,7 +182,7 @@ writable=
 while [ $# -gt 0 ]; do
   case $1 in
     --ro-bind|--ro-bind-try|--symlink) shift 3 ;;
-    --bind|--bind-try) writable="$writable $2"; shift 3 ;;
+    --bind-fd) writable="$writable $3"; shift 3 ;;
     --dev|--proc|--tmpfs) shift 2 ;;
     --unshare-net) shift ;;
     *) break ;;

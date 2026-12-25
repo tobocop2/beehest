@@ -97,7 +97,7 @@ func TestGithubItemList_SkipsEpicsAndReadsLabels(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []model.Item{
 		{ID: "1", Severity: model.SeverityUnknown, Title: "plain", Association: model.AssociationOwner},
-		{ID: "3", Severity: model.SeverityP2, Hold: true, Assignee: "ann,bob", Title: "has two", Labels: []string{"P2", "P1", "hold"}, Association: model.AssociationOwner},
+		{ID: "3", Severity: model.SeverityP2, Hold: true, Assignee: "ann,bob", HeldBy: "ann,bob", Title: "has two", Labels: []string{"P2", "P1", "hold"}, Association: model.AssociationOwner},
 		{ID: "4", Severity: model.SeverityP3, Title: "holding", Labels: []string{"holder", "P3"}, Association: model.AssociationOwner},
 		{ID: "5", Severity: model.SeverityP1, Title: "not an epic: x", Labels: []string{"P1"}, Association: model.AssociationOwner},
 		{ID: "6", Severity: model.SeverityUnknown, Title: "no hold", Labels: []string{"Hold", "P4"}, Association: model.AssociationOwner},

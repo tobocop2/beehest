@@ -166,7 +166,7 @@ func (u UsageReader) boxOf(program string, runner model.Runner) (usageBox, model
 		return usageBox{}, model.Unknown(fmt.Sprintf("claude is not started for the usage, because the layer that confines it cannot run here: %v. %s. The setting sandbox = \"off\" does not skip this check", err, u.remedy())), false
 	}
 
-	plan := sandbox.Plan{Read: slices.Concat(sandbox.SystemRead(), agent.ProgramFolders(program)), Write: slices.Concat(sandbox.SystemWrite(), []string{runner.ConfigDir})}
+	plan := sandbox.Plan{Read: slices.Concat(sandbox.SystemRead(), agent.ProgramFolders(program)), Write: slices.Concat(sandbox.SystemWrite(), []string{sandbox.RealPath(runner.ConfigDir)})}
 	if u.seatbelted() {
 		plan.Network, plan.Domains, plan.Keychain = true, usageHosts(), true
 	}

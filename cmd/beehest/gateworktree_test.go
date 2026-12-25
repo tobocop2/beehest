@@ -13,6 +13,7 @@ import (
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/gitexectest"
 )
 
 // repoWithCommit makes a git repository with one commit and returns its folder.
@@ -62,9 +63,9 @@ func TestGateSandbox_AGitWorkTreeRunsInADisposableWorktreeAndTheRealFolderIsOuts
 
 	assert.NotEqual(t, dir, fake.dir, "the command works in a copy")
 	assert.Equal(t, "work", filepath.Base(fake.dir))
-	assert.Contains(t, fake.plan.Write, fake.dir, "the copy is writable whole")
+	assert.Contains(t, fake.plan.Write, planned(fake.dir), "the copy is writable whole")
 	assert.Contains(t, fake.plan.Read, fake.dir)
-	assert.NotContains(t, fake.plan.Write, dir)
+	assert.NotContains(t, fake.plan.Write, planned(dir))
 	assert.NotContains(t, fake.plan.Read, dir, "the real folder is not in the plan")
 	assert.Equal(t, []string{dir}, worktreesOf(t, dir), "the worktree of the gate is gone from the repository")
 	assert.NoDirExists(t, fake.dir)
@@ -85,7 +86,7 @@ func TestGateSandbox_ALinkedWorkTreeKeepsItsSharedGitFolderReadOnlyInThePlan(t *
 
 	shared := filepath.Join(evaluated(t, main), ".git")
 	assert.Contains(t, fake.plan.Read, shared, "git can read the history")
-	assert.NotContains(t, fake.plan.Write, shared, "and cannot write its hooks or its config")
+	assert.NotContains(t, fake.plan.Write, planned(shared), "and cannot write its hooks or its config")
 	assert.Len(t, worktreesOf(t, main), 2, "the main folder and the linked one remain")
 }
 
@@ -96,6 +97,16 @@ func evaluated(t *testing.T, path string) string {
 	require.NoError(t, err)
 
 	return real
+}
+
+// planned returns the path that a plan holds for the write path path, also when the folder is gone: the real path of the first folder that exists, with the
+// other names as they are.
+func planned(path string) string {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		return real
+	}
+
+	return filepath.Join(planned(filepath.Dir(path)), filepath.Base(path))
 }
 
 func TestGateSandbox_AGateAllowWritePathInTheRealHooksFoldersIsRefused(t *testing.T) {
@@ -147,7 +158,10 @@ func TestGateSandbox_AGitThatCannotNameTheRecordOfTheWorktreeRunsNoCommand(t *te
 	dir := t.TempDir()
 	require.NoError(t, os.Mkdir(filepath.Join(dir, ".git"), 0o700))
 
-	out, code := cloneOf(sandboxFor(t, &fakeEnforcer{}, nil), dir).Run(t.Context(), "p", dir, []string{"true"}, nil, 0)
+	gate := cloneOf(sandboxFor(t, &fakeEnforcer{}, nil), dir)
+	gate.Git = gitexectest.Unconfined()
+
+	out, code := gate.Run(t.Context(), "p", dir, []string{"true"}, nil, 0)
 
 	assert.Equal(t, model.SandboxFailed, code)
 	assert.Contains(t, out, "find the git record of the worktree for the gate")

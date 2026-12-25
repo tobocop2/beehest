@@ -201,6 +201,17 @@ func TestRegistry_TheAgentEntryHoldsWhetherASubagentCanEditInAStepWithNoEdits(t 
 	require.Equal(t, map[model.Agent]bool{claude.Name: true, opencode.Name: true, codex.Name: false, gemini.Name: false}, edits)
 }
 
+func TestRegistry_TheAgentEntryHoldsTheLoginVariablesOfTheProfile(t *testing.T) {
+	t.Parallel()
+
+	logins := map[model.Agent][]string{}
+	for name, entry := range newAdapters(nil, nil, nil).registry().Agents {
+		logins[name] = entry.LoginVars
+	}
+
+	require.Equal(t, map[model.Agent][]string{claude.Name: {"CLAUDE_CODE_OAUTH_TOKEN"}, opencode.Name: {"OPENCODE_PASSWORD"}, codex.Name: nil, gemini.Name: nil}, logins)
+}
+
 func TestRegistry_TheAgentEntryHoldsTheUsageWindowsOfTheProfile(t *testing.T) {
 	t.Parallel()
 

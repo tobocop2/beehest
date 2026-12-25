@@ -83,10 +83,13 @@ type Profile struct {
 	// server on it under the enforcer of the step, adds the arguments of Attach after Args and before the model, and stops the server after the run. A
 	// confined run first learns the provider host of its model from the server (Server.Models). A profile with a Server sets the supported range, so the version is always read.
 	Server Server
+	// Provider is how a confined run (Confine) of a version that runs with no Server learns the provider of its model, or nil for a CLI that cannot say. The
+	// runner opens the port of a provider on a loopback address to the run, and no other port of the machine.
+	Provider *ProviderQuery
 	// SkillLine returns the line that makes the CLI load the skill of the given name before the first turn of the model, when it is the first line of the prompt.
 	// A nil SkillLine means the CLI has no such line, so a step with the skill keyword does not start on it.
 	SkillLine func(name string) string
-	// DefaultTimeout is the total limit of a run whose spec sets no Timeout. Zero means no limit. StallNote is added to the Note of a run that a total or idle
+	// DefaultTimeout is the total limit of a run whose spec sets no Timeout and no IdleTimeout. Zero means no limit. StallNote is added to the Note of a run that a total or idle
 	// limit ended, for a CLI that prints nothing and retries when it cannot work (for example a model over its quota). It names the likely cause.
 	DefaultTimeout time.Duration
 	StallNote      string
@@ -99,9 +102,24 @@ func (p Profile) CapsCost() bool {
 	return p.BudgetFlag != "" || p.StreamsCost
 }
 
-// StepCapAdvice says how to go on after the refusal of a step cap. A step that runs again keeps the cap of its agent() call, so only a new run drops that one.
-const StepCapAdvice = "Set agents.max_budget_usd to 0. If the agent() call sets max_budget_usd, also remove it, run beehest cancel <item> " +
-	"and start a new beehest run. The finished steps of this run are lost, because resume keeps the cap that the step started with."
+// LoginVars returns the variables that hold a login of the CLI: its token, and the password of its server.
+func (p Profile) LoginVars() []string {
+	var names []string
+
+	if p.TokenVar != "" {
+		names = append(names, p.TokenVar)
+	}
+
+	if p.Server != nil {
+		names = append(names, p.Server.Password())
+	}
+
+	return names
+}
+
+// StepCapAdvice says how to go on after the refusal of a step cap. The error of the step adds the full stop.
+const StepCapAdvice = "Set agents.max_budget_usd to 0. If the agent() call sets max_budget_usd, also remove it and run beehest resume <item> --on-this-file. " +
+	"The finished steps stay"
 
 // NoUsage returns the reading of an agent that cannot report usage. The pool picks such a runner only when no runner of the config reports usage.
 func NoUsage(name model.Agent) model.Reading {
@@ -175,19 +193,21 @@ const (
 // Files maps a path inside the run folder to its content. The runner writes them before the CLI starts, with mode 0600 in a folder of mode 0700.
 // A path must be local: no absolute path and no "..". The runner removes the folder when the run ends.
 // Copies maps a local path inside the run folder to a folder that the runner copies there, with its files, before the CLI starts.
+// LoginCopies does the same for the login folder of a confined run (SandboxPlan.LoginFolder), for a CLI that reads a folder from there only. The launch of a run with no sandbox leaves it empty.
 // PromptEnd is text that the runner puts after the prompt of the step, such as an instruction that only this CLI needs. The recorded prompt does not hold it.
 // AnswerFile is the output file that the last line of the answer fills, for a CLI that cannot write it, or "" (WithAnswer).
 // Refusal, when set, says why the CLI cannot start with what the step asks. The runner starts nothing and puts it in the note of the result.
 type Launch struct {
-	Args       []string
-	Env        map[string]string
-	Files      map[string]string
-	Copies     map[string]string
-	Prompt     PromptMode
-	PromptEnd  string
-	AnswerFile string
-	Prefix     []string
-	Refusal    string
+	Args        []string
+	Env         map[string]string
+	Files       map[string]string
+	Copies      map[string]string
+	LoginCopies map[string]string
+	Prompt      PromptMode
+	PromptEnd   string
+	AnswerFile  string
+	Prefix      []string
+	Refusal     string
 }
 
 // LaunchInput is what one step asks of the launch of its CLI.

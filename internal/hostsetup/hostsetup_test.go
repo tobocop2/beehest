@@ -32,7 +32,7 @@ const (
 	noWatchdog   = "no self-delete watchdog runs on this host"
 	fakeMakefile = "GOLANGCI_LINT_VERSION := v2.16.0\nGOTESTSUM_VERSION := v1.13.0\nAI_RULEZ_VERSION := v5.9.2\n" +
 		"GITLEAKS_VERSION := v8.30.1\nGREMLINS_VERSION := v0.8.0\nGO_TEST_COVERAGE_VERSION := v2.20.1\nGOVULNCHECK_VERSION := v1.9.0\n" +
-		"DEADCODE_VERSION := golang.org/x/tools/cmd/deadcode@v0.51.0\n"
+		"DEADCODE_VERSION := golang.org/x/tools/cmd/deadcode@v0.51.0\nGO_LICENSES_VERSION := v2.0.1\n"
 	unitProof = "systemd-run --user --wait --pipe"
 	// controllerKey is the public key that the root stage puts in the authorized_keys of the job user.
 	controllerKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIControllerKeyOfTheTests controller@laptop\n"
@@ -48,6 +48,7 @@ var goInstalledTools = map[string]string{
 	"go-test-coverage": "unused",
 	"govulncheck":      "Go: go1.27.4\nScanner: govulncheck@v1.9.0",
 	"deadcode":         "unused",
+	"go-licenses":      "unused",
 	"dolt":             "dolt version 1.82.4",
 	"bd":               "bd version 1.3.2",
 	"actionlint":       "v1.7.12",
@@ -72,15 +73,16 @@ var goModules = map[string]string{
 	"go-test-coverage": "github.com/vladopajic/go-test-coverage/v2 v2.20.1",
 	"govulncheck":      "golang.org/x/vuln v1.9.0",
 	"deadcode":         "golang.org/x/tools v0.51.0",
+	"go-licenses":      "github.com/google/go-licenses/v2 v2.0.1",
 }
 
 // goInstalledPinned are the tools whose pin the script reads from the mod line.
-var goInstalledPinned = []string{"golangci-lint", "gotestsum", "gitleaks", "gremlins", "actionlint", "go-test-coverage", "govulncheck", "deadcode"}
+var goInstalledPinned = []string{"golangci-lint", "gotestsum", "gitleaks", "gremlins", "actionlint", "go-test-coverage", "govulncheck", "deadcode", "go-licenses"}
 
 // provedTools are the tools that the script proves through a user unit.
 var provedTools = []string{
 	"go", "golangci-lint", "ai-rulez", "gotestsum", "gitleaks", "gremlins", "go-test-coverage", "govulncheck",
-	"deadcode", "dolt", "bd", "jq", "socat", "bwrap", "uv", "shellcheck", "actionlint", "bats",
+	"deadcode", "go-licenses", "dolt", "bd", "jq", "socat", "bwrap", "uv", "shellcheck", "actionlint", "bats",
 }
 
 // fakeHost is one machine for the script: a clone, a home, a folder that stands for /, the work root and the fakes.

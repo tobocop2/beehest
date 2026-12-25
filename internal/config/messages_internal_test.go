@@ -39,6 +39,7 @@ func TestApplyEnv_ExplainsEachWholeNumberVariableWithItsOwnHint(t *testing.T) {
 		envMaxConcurrent:       "for example 2.",
 		envMaxReviewConcurrent: "for example 2.",
 		envMaxTurns:            "for example 40, or 0 for no cap.",
+		envMaxWaiting:          "for example 2, or 0 so that an item that waits for a person keeps its place.",
 		envReviewPoll:          "for example 60, or 0 for no poll.",
 		envReviewLookback:      "for example 3.",
 	} {

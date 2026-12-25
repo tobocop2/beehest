@@ -20,6 +20,7 @@ import (
 	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/gitexectest"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/reach"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
@@ -32,7 +33,7 @@ func realGate(rig fetchRig, source string) projectGate {
 
 	return projectGate{
 		projects: projects,
-		programs: program.Programs{Trees: treesOf(trees), Local: program.LocalRunner(repositoryOf(projects), gitexec.NewRepositories(trees.repos))},
+		programs: program.Programs{Trees: treesOf(trees), Local: program.LocalRunner(repositoryOf(projects), gitexec.NewRepositories(trees.repos, gitexectest.Guard()))},
 		tip:      clonesOf(trees).BaseTip,
 		fetch:    clonesOf(trees).FetchCommit,
 	}
@@ -213,7 +214,7 @@ func TestWorktrees_TheBaseReadAndFetchOfAProjectWithUnloadedCredentialsFailClose
 	t.Parallel()
 
 	project := model.Project{Name: "p", Source: "/src", BaseBranch: "main", Credentials: map[model.Role]model.Credential{model.RoleWriter: {File: "f"}}}
-	trees := newWorktrees(map[string]config.Project{"p": {Project: project}}, flow.Options{StateDir: t.TempDir()}, nil, nil)
+	trees := newWorktrees(map[string]config.Project{"p": {Project: project}}, flow.Options{StateDir: t.TempDir()}, nil, nil, gitexectest.Guard())
 
 	_, err := clonesOf(trees).BaseTip(t.Context(), "p", "https://example.invalid/r.git", "main")
 	require.ErrorContains(t, err, reach.ErrNotLoaded.Error())

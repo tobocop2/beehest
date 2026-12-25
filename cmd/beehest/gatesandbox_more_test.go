@@ -16,6 +16,7 @@ import (
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/gitexectest"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/sandbox"
 )
@@ -54,7 +55,7 @@ func (brokenEnforcer) Run(context.Context, sandbox.Plan, int, sandbox.Command) (
 func TestNewGateSandbox_ANameThatNoEnforcerHasIsRefusedWithTheNames(t *testing.T) {
 	t.Parallel()
 
-	box := newGateSandbox(sandboxedProject(model.SandboxOn, config.LocalHost), worktree.CloneLock{}, nil)
+	box := newGateSandbox(sandboxedProject(model.SandboxOn, config.LocalHost), worktree.CloneLock{}, nil, gitexectest.Guard())
 
 	_, err := box.Enforcer("nope")
 	require.ErrorIs(t, err, sandbox.ErrUnavailable)
@@ -71,16 +72,17 @@ func TestNewGateSandbox_ANameThatNoEnforcerHasIsRefusedWithTheNames(t *testing.T
 	assert.Equal(t, map[string]string{"linux": "landlock", "darwin": "seatbelt"}[runtime.GOOS], found.Name())
 }
 
-func TestGateSandbox_ACommandWithNoEnvironmentGetsTheOneTheSandboxWasMadeWithAndItsOwnTemporaryFolder(t *testing.T) {
+func TestGateSandbox_ACommandWithNoEnvironmentGetsTheShortListAndItsOwnTemporaryFolder(t *testing.T) {
 	t.Parallel()
 
 	fake := &envEnforcer{}
 	box := sandboxFor(t, fake, nil)
-	box.Environ = []string{"E=1"}
+	box.Environ = []string{"LANG=C", "E=1"}
 
 	_, code := box.Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 	require.Zero(t, code)
-	assert.Contains(t, fake.env, "E=1")
+	assert.Contains(t, fake.env, "LANG=C")
+	assert.NotContains(t, fake.env, "E=1")
 	assert.Condition(t, func() bool {
 		for _, pair := range fake.env {
 			if len(pair) > len("TMPDIR=") && pair[:len("TMPDIR=")] == "TMPDIR=" {
@@ -94,7 +96,7 @@ func TestGateSandbox_ACommandWithNoEnvironmentGetsTheOneTheSandboxWasMadeWithAnd
 	_, code = box.Run(t.Context(), "p", t.TempDir(), []string{"true"}, []string{"ONLY=1"}, 0)
 	require.Zero(t, code)
 	assert.Contains(t, fake.env, "ONLY=1")
-	assert.NotContains(t, fake.env, "E=1", "an environment in the request replaces the default")
+	assert.NotContains(t, fake.env, "LANG=C", "an environment in the request replaces the default")
 }
 
 func TestGateSandbox_ACommandThatOutlastsItsLimitEndsWithTheTimeoutCode(t *testing.T) {

@@ -517,6 +517,7 @@ func checkLaunchFiles(r Reporter, source string, launch agent.Launch) {
 
 	checkFiles(r, source, launch.Files)
 	checkFiles(r, source, launch.Copies)
+	checkFiles(r, source, launch.LoginCopies)
 }
 
 // outputFile is the output file and skillFolder the skill folder that CheckLaunch gives to each launch.

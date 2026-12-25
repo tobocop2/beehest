@@ -15,6 +15,7 @@ func implementPrompt(t *testing.T, project model.Project, round map[string]any) 
 	t.Helper()
 
 	rig, file := exampleRig(t, func(int) string { return "approve" })
+	identify(t, rig.dir)
 
 	base := exampleProject()
 	settings := base.Vars

@@ -18,7 +18,7 @@ grep " $archive\$" "$work/checksums.txt" > "$work/sum"
 (cd "$work" && sha256sum -c sum)
 
 mkdir -p "$snap/payload"
-tar -xzf "$work/$archive" -C "$snap/payload" beehest LICENSE
+tar -xzf "$work/$archive" -C "$snap/payload" beehest LICENSE THIRD_PARTY_NOTICES
 
 grade=stable
 case "$version" in *-*) grade=devel ;; esac

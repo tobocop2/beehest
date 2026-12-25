@@ -28,6 +28,7 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/gitexectest"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/review"
 	"github.com/tobocop2/beehest/internal/step"
@@ -910,7 +911,7 @@ func newHarness(t *testing.T) *harness {
 		opts: Options{
 			StateDir:      filepath.Join(folder, "state"),
 			Version:       testVersion,
-			MaxConcurrent: 2, MaxReviewConcurrent: 2,
+			MaxConcurrent: 2, MaxReviewConcurrent: 2, MaxWaiting: 2,
 			Env:     map[string]string{},
 			Modules: []step.Module{StepModule()},
 		},
@@ -2257,6 +2258,34 @@ type fakeTrees struct {
 	bases *ensureLog
 	// ensureHook, when set, runs first in each Ensure call with its context, and an error from it fails the call.
 	ensureHook func(ctx context.Context) error
+	// hold, when set, holds the git calls of the engine while it is armed.
+	hold *gitHold
+}
+
+// gitHold holds each git call of the engine while armed is true, until the context of the call ends. held gets a value when a call waits.
+type gitHold struct {
+	armed atomic.Bool
+	held  chan struct{}
+}
+
+// heldGit is a git runner with a hold.
+type heldGit struct {
+	proc.Runner
+
+	hold *gitHold
+}
+
+func (g heldGit) Run(ctx context.Context, args []string) model.CommandResult {
+	if g.hold.armed.Load() {
+		select {
+		case g.hold.held <- struct{}{}:
+		default:
+		}
+
+		<-ctx.Done()
+	}
+
+	return g.Runner.Run(ctx, args)
 }
 
 // ensureLog is the items that Ensure was called for, in order.
@@ -2320,21 +2349,26 @@ func (f fakeTrees) Path(ctx context.Context, _, item string) (string, error) {
 
 // engineGit is the runner of the engine for a folder whose parent folder holds the clones: a repository there, or a worktree of one.
 func engineGit(dir string) proc.Runner {
-	return gitexec.NewRepositories(filepath.Dir(dir)).Runner(dir, 0)
+	return gitexec.NewRepositories(filepath.Dir(dir), gitexectest.Guard()).Runner(dir, 0)
 }
 
 func (f fakeTrees) Identity(ctx context.Context, dir string) agent.GitIdentity {
 	repos := cmp.Or(f.repos, filepath.Dir(dir))
 
-	return worktree.GitIdentity(ctx, gitexec.NewRepositories(repos).Runner(dir, 0))
+	return worktree.GitIdentity(ctx, gitexec.NewRepositories(repos, gitexectest.Guard()).Runner(dir, 0))
 }
 
 func (f fakeTrees) Git(dir string) proc.Runner {
+	run := engineGit(dir)
 	if f.repos != "" {
-		return gitexec.NewRepositories(f.repos).Runner(dir, 0)
+		run = gitexec.NewRepositories(f.repos, gitexectest.Guard()).Runner(dir, 0)
 	}
 
-	return engineGit(dir)
+	if f.hold != nil {
+		return heldGit{Runner: run, hold: f.hold}
+	}
+
+	return run
 }
 
 func (f fakeTrees) WithTree(ctx context.Context, project, item string, fn func(dir string)) error {

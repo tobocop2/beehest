@@ -3,6 +3,7 @@ package flow
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -26,7 +27,9 @@ const (
 const uncommittedField = "uncommitted"
 
 const (
-	// commitMessageFile and commitPathsFile are the files of the engine in the folder of the output file, never in the worktree.
+	// commitsFolder holds the files that the engine writes for a commit, in a folder of each item and step. No sandbox plan opens it.
+	commitsFolder = "commits"
+	// commitMessageFile and commitPathsFile are the files of the engine in its folder of the step, never in the worktree.
 	commitMessageFile = "commit-message.txt"
 	commitPathsFile   = "commit-paths"
 	// statusPrefix is the length of the code and the space before a path in a status line.
@@ -167,13 +170,13 @@ func (m commitMessage) body() string {
 
 // writtenMessage reads the commit message from the output file. A missing or empty file holds none.
 func (a agentArgs) writtenMessage() (commitMessage, string) {
-	raw, err := os.ReadFile(a.file)
-	if err != nil || len(raw) == 0 {
-		return commitMessage{}, ""
+	raw, problem := readOutputFile(a.file)
+	if len(raw) == 0 {
+		return commitMessage{}, problem
 	}
 
 	var message commitMessage
-	if err = json.Unmarshal(raw, &message); err != nil {
+	if err := json.Unmarshal(raw, &message); err != nil {
 		return commitMessage{}, fmt.Sprintf("the output file %s must be a JSON object with %s and %s as text: %v", a.file, commitSubjectField, commitBodyField, err)
 	}
 
@@ -208,16 +211,29 @@ func (a agentArgs) trailerProblem(ctx context.Context, subject, body string) (st
 	return "", nil
 }
 
-// writeMessage writes the commit message to its file in the folder of the output file and returns the path.
+// engineFolder is the folder where the engine keeps its own files for a step: a folder of the state folder that no sandbox plan opens, beside the folder
+// of the output file and never in it.
+func engineFolder(state, item, step string) string {
+	return callFolder(state, commitsFolder, item, step)
+}
+
+// writeOwn writes text to the file name in the folder of the engine and returns the path.
+func (a agentArgs) writeOwn(name, text string) (string, error) {
+	file := filepath.Join(a.own, name)
+
+	return file, errors.Join(os.MkdirAll(a.own, outputsMode), os.WriteFile(file, []byte(text), dataMode))
+}
+
+// writeMessage writes the commit message to its file in the folder of the engine and returns the path.
 func (a agentArgs) writeMessage(subject, body string) (string, error) {
-	file := filepath.Join(filepath.Dir(a.file), commitMessageFile)
 	text := subject + "\n"
 
 	if strings.TrimSpace(body) != "" {
 		text += "\n" + strings.TrimRight(body, "\n") + "\n"
 	}
 
-	if err := os.WriteFile(file, []byte(text), dataMode); err != nil {
+	file, err := a.writeOwn(commitMessageFile, text)
+	if err != nil {
 		return "", fmt.Errorf("write the commit message: %w", err)
 	}
 
@@ -516,12 +532,12 @@ func parseStatus(out string) []change {
 // stage writes the list of the paths to a file and stages them by name. It returns the file, which the commit reads too.
 // The paths go through a file, so no path is parsed by a shell or taken for a pattern.
 func (a agentArgs) stage(ctx context.Context, paths []string) (string, error) {
-	list := filepath.Join(filepath.Dir(a.file), commitPathsFile)
-	if err := os.WriteFile(list, []byte(strings.Join(paths, nul)+nul), dataMode); err != nil {
+	list, err := a.writeOwn(commitPathsFile, strings.Join(paths, nul)+nul)
+	if err != nil {
 		return "", fmt.Errorf("write the list of paths to commit: %w", err)
 	}
 
-	if _, err := git(ctx, a.git, "--literal-pathspecs", "add", "--pathspec-from-file="+list, "--pathspec-file-nul"); err != nil {
+	if _, err = git(ctx, a.git, "--literal-pathspecs", "add", "--pathspec-from-file="+list, "--pathspec-file-nul"); err != nil {
 		return "", fmt.Errorf("stage the files that the step changed: %w", err)
 	}
 

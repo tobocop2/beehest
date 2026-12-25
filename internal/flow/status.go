@@ -375,17 +375,30 @@ func (c *Client) lostJobShown(id string) (LostJobShown, error) {
 	return shown, nil
 }
 
-// waitOf reads the question and the people of the open wait of a run. A wait that names people or choices sets the ask event and leaves the question event unset,
-// so the question is the question event, or else the ask event. This is the one place that holds the rule.
+// waitOf reads the question and the people of the open wait of a run.
 func (c *Client) waitOf(id string) (string, *Asked, error) {
-	question, err := c.questionOf(id)
-	if err != nil {
-		return "", nil, err
+	return c.waitFrom(id, questionKey, askKey)
+}
+
+// waitFrom is waitOf for a caller that knows which of the two events the run set, and it reads no other event. A wait that names people or choices sets the ask event and
+// leaves the question event unset, so the question is the question event, or else the ask event. This is the one place that holds the rule.
+func (c *Client) waitFrom(id string, set ...string) (string, *Asked, error) {
+	var (
+		question string
+		asked    *Asked
+		err      error
+	)
+
+	if slices.Contains(set, questionKey) {
+		if question, err = c.questionOf(id); err != nil {
+			return "", nil, err
+		}
 	}
 
-	asked, err := c.askedOf(id)
-	if err != nil {
-		return "", nil, err
+	if slices.Contains(set, askKey) {
+		if asked, err = c.askedOf(id); err != nil {
+			return "", nil, err
+		}
 	}
 
 	return cmp.Or(question, asked.questionText()), asked, nil
@@ -458,7 +471,7 @@ func stateOf(status dbos.WorkflowStatusType) RunState {
 // It returns the info of the run, which holds the question and who it asks.
 func (c *Client) requireQuestion(item string, last run) (RunInfo, error) {
 	if last.terminal() {
-		return RunInfo{}, fmt.Errorf("%w: %s is %s and waits for no answer. Run beehest run %s to start again", ErrWrongState, last.Status.ID, stateOf(last.Status.Status), item)
+		return RunInfo{}, fmt.Errorf("%w: %s is %s and waits for no answer. %sRun beehest run %s to start again", ErrWrongState, last.Status.ID, settledState(last), endFailedFirst(last, item), item)
 	}
 
 	info, err := c.info(last.Status)
@@ -510,7 +523,7 @@ func (c *Client) resumeRun(item string) (string, error) {
 	return last.Status.ID, nil
 }
 
-// dropClaim gives back a claim that Resume took for run id, when the run did not reopen, and removes the token it saved: a phase waits for the reopen of a run that has one.
+// dropClaim gives back a claim that Resume took for run id, when the run did not reopen, and removes the token it saved: a gate waits for the reopen of a run that has one.
 // An empty owner means Resume took none.
 func (c *Client) dropClaim(project, item, id, owner string) error {
 	if owner == "" {
@@ -525,8 +538,13 @@ func (c *Client) dropClaim(project, item, id, owner string) error {
 
 // requireResumable refuses a run that is not canceled or failed, and a run that another version of beehest started.
 func (c *Client) requireResumable(item string, last run) error {
-	if state := stateOf(last.Status.Status); state != runCancelled && state != runFailed {
-		return fmt.Errorf("%w: %s is %s and only a cancelled or failed run resumes. Run beehest run %s to start again", ErrWrongState, last.Status.ID, state, item) //nolint:misspell // user-facing state word, same as runCancelled
+	if state := settledState(last); state != runCancelled && state != runFailed {
+		next, err := laterPassStep(c.store(), last, item)
+		if err != nil {
+			return err
+		}
+
+		return fmt.Errorf("%w: %s is %s and only a cancelled or failed run resumes. %s", ErrWrongState, last.Status.ID, state, cmp.Or(next, "Run beehest run "+item+" to start again")) //nolint:misspell // user-facing state word, same as runCancelled
 	}
 
 	if last.Status.ApplicationVersion != c.version {
@@ -597,6 +615,15 @@ func (c *Client) cancelItem(ctx context.Context, item string) error {
 	}
 
 	if !last.cancelable() {
+		next, err := laterPassStep(c.store(), last, item)
+
+		switch {
+		case err != nil:
+			return err
+		case next != "":
+			return fmt.Errorf("%w: %s is %s and has nothing to cancel. %s", ErrWrongState, last.Status.ID, settledState(last), next)
+		}
+
 		return nothingToCancel(last)
 	}
 
@@ -917,6 +944,51 @@ func latestOf(client storeView, version, item string) (run, error) {
 	return notStranded(last, version)
 }
 
+// runAsItemError is the error of a run id that a command got as an item id.
+type runAsItemError struct{ text string }
+
+func (e *runAsItemError) Error() string { return e.text }
+
+func (e *runAsItemError) Unwrap() error { return errNoRun }
+
+// noRunError is the error of an id that has no run as an item. An id of a run in the store gets the state of that run and its item.
+func noRunError(client storeView, id string) error {
+	none := fmt.Errorf("%w: start item %s with beehest run %s", errNoRun, id, id)
+	if !runIDForm.MatchString(id) {
+		return none
+	}
+
+	rows, err := client.List(dbos.WithFilterWorkflowIDs(id), dbos.WithFilterName(itemName), dbos.WithFilterLoadInput(true), dbos.WithFilterLoadOutput(true))
+	if err != nil {
+		return fmt.Errorf("read run %s: %w", id, err)
+	}
+
+	if len(rows) == 0 {
+		return none
+	}
+
+	return runAsItem(client, run{Status: rows[0]})
+}
+
+// runAsItem is the error of the run named, whose id a command got as an item id: its state, its item and what to do with the item.
+func runAsItem(client storeView, named run) error {
+	in, err := named.input()
+	if err != nil {
+		return err
+	}
+
+	meant, err := meantRun(client, in.Item)
+
+	switch {
+	case errors.Is(err, errNoRun):
+		meant = named
+	case err != nil:
+		return err
+	}
+
+	return &runAsItemError{fmt.Sprintf("%s is a run id, not an item id: that run of item %s is %s. %s", named.Status.ID, in.Item, settledState(named), nextStep(meant, in.Item))}
+}
+
 // reachOf returns the run that an answer or a message to an item reaches: the run of the round for a round item, which can be a pass, and the newest run for any other item.
 // It refuses a run that a build of another version started.
 func reachOf(client storeView, version, item string) (run, error) {
@@ -944,8 +1016,8 @@ func notStranded(last run, version string) (run, error) {
 
 // newestOf returns the newest run of an item, whatever build started it.
 func newestOf(client storeView, item string) (run, error) {
-	if err := checkItemID(item); err != nil {
-		return run{}, err
+	if bad := checkItemID(item); bad != nil {
+		return run{}, badItemError(client, item, bad)
 	}
 
 	last, found, err := latestRun(client, item)
@@ -954,7 +1026,7 @@ func newestOf(client storeView, item string) (run, error) {
 	}
 
 	if !found {
-		return run{}, fmt.Errorf("%w: start item %s with beehest run %s", errNoRun, item, item)
+		return run{}, noRunError(client, item)
 	}
 
 	return last, nil

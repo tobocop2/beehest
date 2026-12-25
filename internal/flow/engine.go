@@ -68,6 +68,8 @@ type Options struct {
 	MaxConcurrent       int
 	MaxReviewConcurrent int
 	Env                 map[string]string
+	// MaxWaiting is agents.max_waiting: the most items that give their place in an items queue back while they wait for a person. 0 means that a waiting item keeps its place.
+	MaxWaiting int
 	// MaxBudget is agents.max_budget_usd: the dollars that one agent run may spend. 0 means no cap. A run that ends with no report counts at its cap.
 	MaxBudget float64
 	// MaxRunBudget is agents.max_run_budget_usd: the dollars that the agent steps of one item run may spend in all. 0 means no cap.
@@ -130,11 +132,20 @@ func (o Options) validate() error {
 		return fmt.Errorf("%w: agents.max_review_concurrent is %d: set it to 1 or more", errBadOptions, o.MaxReviewConcurrent)
 	}
 
-	if err := errors.Join(o.validateReviewPoll(), o.validateConcurrency()); err != nil {
+	if err := errors.Join(o.validateReviewPoll(), o.validateConcurrency(), o.validateWaiting()); err != nil {
 		return err
 	}
 
 	return o.validatePerLogin()
+}
+
+// validateWaiting refuses a negative number of items that wait for a person.
+func (o Options) validateWaiting() error {
+	if o.MaxWaiting < 0 {
+		return fmt.Errorf("%w: agents.max_waiting is %d: set it to 0 or more", errBadOptions, o.MaxWaiting)
+	}
+
+	return nil
 }
 
 // validateConcurrency refuses a concurrency mode that is neither empty nor one of the two that the engine knows.
@@ -242,8 +253,10 @@ type Engine struct {
 	// placement is held by a gate from the read of the free gate slots of its hosts until its job is queued.
 	placement sync.Mutex
 	deps      Deps
-	// maxConcurrent is agents.max_concurrent, the cap of the items queue. The run_read builtin subtracts the open runs from it.
+	// maxConcurrent is agents.max_concurrent: the cap of the agents queue, and the places of each items queue. itemsLimit adds the places of the items that wait for a person.
 	maxConcurrent int
+	// maxWaiting is Options.MaxWaiting.
+	maxWaiting int
 	// perLogin is the agent steps that one login runs at once in each agent queue: Options.PerLogin, or the default of the config.
 	perLogin int
 	// maxBudget is Options.MaxBudget.
@@ -321,7 +334,7 @@ func NewEngine(ctx context.Context, opts Options, deps Deps) (*Engine, error) {
 		return nil, errors.Join(fmt.Errorf("open the state folder: %w", err), removeEngineFiles(state.dir), held.Unlock(), state.log.Close())
 	}
 
-	return engine.registered(ctx, engine.register(opts))
+	return engine.registered(ctx, engine.register(opts)) //nolint:contextcheck // the engine owns the context of its runs
 }
 
 // buildRegistry builds the registry of the step modules. It refuses an empty list, because an engine with no builtins fails every workflow.
@@ -392,7 +405,7 @@ func newEngine(opts Options, deps Deps, state store, held *flock.Flock, registry
 	redact := runRedactor(opts.Env)
 
 	engine := &Engine{
-		registry: registry, checker: workflow.NewChecker(registry.Table()), deps: deps, maxConcurrent: opts.MaxConcurrent, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxBudget: opts.MaxBudget, maxRunBudget: opts.MaxRunBudget, maxTreeBudget: opts.MaxTreeBudget, maxWeekBudget: opts.MaxWeekBudget, freeModels: opts.FreeModels, reviewPoll: opts.ReviewPoll, reviewLookbackDays: cmp.Or(opts.ReviewLookbackDays, config.DefaultReviewLookbackDays), retention: opts.Retention, keepRuns: opts.KeepRuns, concurrency: opts.Concurrency, limited: make(chan limitSignal, limitSignals), overCap: opts.OverCap, serving: opts.Mode == ModeServe, setSchedule: (*Engine).schedulePoll, env: opts.Env, version: applicationVersion(opts.Version), dir: state.dir, database: opts.Database, log: state.log, lock: held, redact: redact, logger: newLogger(state.log, redact),
+		registry: registry, checker: workflow.NewChecker(registry.Table()), deps: deps, maxConcurrent: opts.MaxConcurrent, maxWaiting: opts.MaxWaiting, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxBudget: opts.MaxBudget, maxRunBudget: opts.MaxRunBudget, maxTreeBudget: opts.MaxTreeBudget, maxWeekBudget: opts.MaxWeekBudget, freeModels: opts.FreeModels, reviewPoll: opts.ReviewPoll, reviewLookbackDays: cmp.Or(opts.ReviewLookbackDays, config.DefaultReviewLookbackDays), retention: opts.Retention, keepRuns: opts.KeepRuns, concurrency: opts.Concurrency, limited: make(chan limitSignal, limitSignals), overCap: opts.OverCap, serving: opts.Mode == ModeServe, setSchedule: (*Engine).schedulePoll, env: opts.Env, version: applicationVersion(opts.Version), dir: state.dir, database: opts.Database, log: state.log, lock: held, redact: redact, logger: newLogger(state.log, redact),
 		procs: &groups{path: groupsFile(state.dir), stop: proc.StopScope}, tickEnd: make(chan struct{}), progress: &progress{out: opts.Progress, redact: redact},
 	}
 	warnShortSecrets(engine.logger, opts.Env)
@@ -541,8 +554,6 @@ func describeStepList(steps string) string {
 // register adds the workflows, the agents queue (implement steps), the reviews queue (review steps) and the items queue of spawn.
 // Each agent queue runs at most agents.per_login agents for each login, at most its own cap in all. The two caps do not lend slots to each other.
 func (e *Engine) register(opts Options) error {
-	maxConcurrent := opts.MaxConcurrent
-
 	dbos.RegisterWorkflow(e.ctx, e.item, dbos.WithWorkflowName(itemName))
 	dbos.RegisterWorkflow(e.ctx, e.phase, dbos.WithWorkflowName(phaseName))
 	dbos.RegisterWorkflow(e.ctx, e.exclusive, dbos.WithWorkflowName(exclusiveName))
@@ -552,14 +563,14 @@ func (e *Engine) register(opts Options) error {
 	dbos.RegisterWorkflow(e.ctx, e.laneStart, dbos.WithWorkflowName(laneStartName))
 
 	// An adaptive engine registers the agents queue at the floor, so no burst runs before the controller writes the floor at Launch.
-	agentsLimit := maxConcurrent
+	agentsLimit := opts.MaxConcurrent
 	if e.adaptive() {
 		agentsLimit = e.perLogin
 	}
 
 	return errors.Join(
 		e.registerQueue(queueName, agentsLimit, &e.queue), e.registerQueue(reviewsQueueName, opts.MaxReviewConcurrent, &e.reviewQueue),
-		e.registerItemQueues(maxConcurrent, cmp.Or(opts.MaxSpawnDepth, config.DefaultMaxSpawnDepth)), e.registerExclusiveQueue(), e.registerLeaseQueue(),
+		e.registerItemQueues(cmp.Or(opts.MaxSpawnDepth, config.DefaultMaxSpawnDepth)), e.registerExclusiveQueue(), e.registerLeaseQueue(),
 	)
 }
 
@@ -605,18 +616,19 @@ func (e *Engine) registerQueue(name string, limit int, into *dbos.Queue) error {
 
 // registerItemQueues adds one queue of item runs for each depth from 0 to depth, or to the deepest run that can run again when that is deeper,
 // so that a parent that waits never holds a slot that its children need. A queue has no partition: the agents queue and the one run per login stay the real limit.
-func (e *Engine) registerItemQueues(maxConcurrent, depth int) error {
+func (e *Engine) registerItemQueues(depth int) error {
 	kept, err := e.deepestKept()
 	if err != nil {
 		return err
 	}
 
-	return e.registerDepths(maxConcurrent, max(depth, kept))
+	return e.registerDepths(max(depth, kept))
 }
 
-// registerDepths adds the items queues of the depths from 0 to deepest.
-func (e *Engine) registerDepths(maxConcurrent, deepest int) error {
-	options := []dbos.QueueOption{dbos.WithGlobalConcurrency(maxConcurrent)}
+// registerDepths adds the items queues of the depths from 0 to deepest. Each limit counts the items that wait for a person now, so a restart gives each of them a place to go back to its wait.
+// The store holds the limit that an earlier engine wrote. The library keeps that limit when another build starts, unless the registration always updates it.
+func (e *Engine) registerDepths(deepest int) error {
+	options := []dbos.QueueOption{dbos.WithQueueOnConflict(dbos.QueueConflictAlwaysUpdate)}
 	if poll := e.deps.Clock.Poll; poll > 0 {
 		options = append(options, dbos.WithQueueBasePollingInterval(poll))
 	}
@@ -624,15 +636,26 @@ func (e *Engine) registerDepths(maxConcurrent, deepest int) error {
 	e.itemQueues = make([]dbos.Queue, deepest+1)
 
 	for level := range e.itemQueues {
-		queue, err := dbos.RegisterQueue(e.ctx, itemsQueueOf(level), options...)
-		if err != nil {
+		if err := e.registerItems(level, options); err != nil {
 			return fmt.Errorf("register the items queue of depth %d: %w", level, err)
 		}
-
-		e.itemQueues[level] = queue
 	}
 
 	return nil
+}
+
+// registerItems adds the items queue of one depth with its limit of now.
+func (e *Engine) registerItems(level int, options []dbos.QueueOption) error {
+	name := itemsQueueOf(level)
+
+	limit, err := e.storedItemsLimit(name)
+	if err != nil {
+		return err
+	}
+
+	e.itemQueues[level], err = dbos.RegisterQueue(e.ctx, name, append(slices.Clone(options), dbos.WithGlobalConcurrency(limit))...)
+
+	return err
 }
 
 // Launch starts the workers and resumes the runs of this version that a crash cut short.
@@ -1013,7 +1036,14 @@ func (e *Engine) noteOpenRuns() error {
 
 // start starts the attempt. It reads no usage: the run picks its login at its first agent step.
 func (e *Engine) start(in ItemInput, attempt int) (dbos.WorkflowHandle[ItemResult], error) {
-	return dbos.RunWorkflow(e.ctx, e.item, in, dbos.WithWorkflowID(runID(in.Item, attempt)))
+	return e.launch(e.ctx, in.withGitFolder(e.deps.GitFolders, e.deps.Repository), dbos.WithWorkflowID(runID(in.Item, attempt)))
+}
+
+// launch starts an item run of this engine, which records the id of the state folder of the engine.
+func (e *Engine) launch(ctx dbos.Context, in ItemInput, options ...dbos.WorkflowOption) (dbos.WorkflowHandle[ItemResult], error) {
+	in.StateID = stateIDOf(e.dir)
+
+	return dbos.RunWorkflow(ctx, e.item, in, options...)
 }
 
 // pickLogin reads the pool once. It refuses an empty pick.
@@ -1039,7 +1069,7 @@ func (e *Engine) pickLogin(ctx context.Context, in ItemInput, overCap bool, take
 
 // busyLogins returns the logins that have agents.per_login agent steps running or queued, counting the logins in taken. The library lists the open workflows, and beehest counts the agents of each login in that list.
 // An agent step is an open phase, which has the login as its partition key on the agents queue. A run that a spawn or the queue started holds its login from its start,
-// because its agent step is not queued yet while the run waits in a slot or does other steps. A run that `beehest run` started holds none, so the loop parent needs no login of its own.
+// because its agent step is not queued yet while the run waits in a slot or does other steps. A run that waits for a person holds none, unless max_waiting is 0. A run that `beehest run` started holds none, so the loop parent needs no login of its own.
 // The engine registers only the run and the phase, so one listing of the open workflows, filtered to those two names, reads both.
 func (e *Engine) busyLogins(ctx context.Context, taken []string) ([]string, error) {
 	open, err := e.store().Open(ctx, "", dbos.WithFilterName(itemName, phaseName), dbos.WithFilterLoadInput(true))
@@ -1047,7 +1077,12 @@ func (e *Engine) busyLogins(ctx context.Context, taken []string) ([]string, erro
 		return nil, fmt.Errorf("list the open workflows: %w", err)
 	}
 
-	return heldLogins(open, taken, e.perLogin)
+	working, err := e.withoutWaiting(ctx, open)
+	if err != nil {
+		return nil, err
+	}
+
+	return heldLogins(working, taken, e.perLogin)
 }
 
 // heldLogins returns the logins that hold limit agents or more, sorted. The open workflows in rows and the logins in taken each hold one agent.

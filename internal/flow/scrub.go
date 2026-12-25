@@ -106,7 +106,12 @@ func stepKey(ctx context.Context) string {
 		return ""
 	}
 
-	return run + ":" + strconv.Itoa(id)
+	key := run + ":" + strconv.Itoa(id)
+	if state := stateID(ctx); state != "" {
+		key += ":" + state
+	}
+
+	return key
 }
 
 // withJobKey returns the context of a step with the job key. It stays a step context, so the readers of the run in the step body still find it.

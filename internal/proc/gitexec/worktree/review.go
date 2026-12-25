@@ -16,12 +16,16 @@ import (
 )
 
 // Review is the step of an item that needs a checkout. NoEdits is true for a step that edits nothing, and Sandboxed for a step that runs in a sandbox.
-// At is the commit of the checkout. It is empty for the head of the item.
+// At is the commit of the checkout. It is empty for the head of the item. State names the state folder of the run, and is empty for a run that recorded none.
 type Review struct {
 	Project, Item, Call string
+	State               string
 	At                  string
 	NoEdits, Sandboxed  bool
 }
+
+// stateFolderPrefix starts the name of the folder of one state folder below the root of the checkouts.
+const stateFolderPrefix = "state-"
 
 // Reviews makes the checkouts of the steps that edit nothing. Root is the folder that holds them. Source returns the clone of a project.
 type Reviews struct {
@@ -72,7 +76,7 @@ func (r Review) held(ctx context.Context, dir string, clone Source) error {
 	}
 
 	if _, err := gitIn(proc.WithReadOnly(ctx), clone.Git.Runner(dir, 0), "cat-file", "-e", r.At+"^{commit}"); err != nil {
-		return fmt.Errorf("the clone of item %s does not hold the commit %s that the step reads. Start the item again: beehest run %s: %w", r.Item, r.At, r.Item, err)
+		return fmt.Errorf("the clone of item %s does not hold the commit %s that the step reads. Start the item again: beehest cancel %s, then beehest run %s: %w", r.Item, r.At, r.Item, r.Item, err)
 	}
 
 	return nil
@@ -121,6 +125,7 @@ func (r Reviews) emptyFolder(ctx context.Context, request Review, dir string, cl
 
 // Folder returns the folder of the checkout of one step of one item. The path is the same on every run of that step, so a rerun that resumes
 // the session of the CLI starts in the working directory that holds the session. The root is a folder that only the owner can write.
+// Each state folder of the owner has its own folder below the root, because two of them give one item the same names.
 func (r Reviews) Folder(request Review) (string, error) {
 	root := r.Root
 	if err := os.Mkdir(root, ownerOnly); err != nil && !errors.Is(err, fs.ErrExist) {
@@ -129,6 +134,10 @@ func (r Reviews) Folder(request Review) (string, error) {
 
 	if err := fstree.TrustedRoot(root, os.Getuid()); err != nil {
 		return "", err
+	}
+
+	if request.State != "" {
+		root = filepath.Join(root, stateFolderPrefix+model.SafeName(request.State))
 	}
 
 	return filepath.Join(root, model.SafeName(request.Project), model.SafeName(request.Item), model.SafeName(cmp.Or(request.Call, "step"))), nil

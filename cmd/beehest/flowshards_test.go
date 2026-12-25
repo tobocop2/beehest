@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -755,9 +756,10 @@ func TestMakefile_TestPassesALoadedRunWhoseShardsAllRunAtTheSameFactorOverTheirT
 }
 
 // flowRuns runs "make test" for the 15 flow shards on a host of 8 cores. The fake gotestsum logs the start and the end of each run and the
-// GOMAXPROCS of the run, holds the run open for a moment, and fails the run of shard 3 when <env> sets FAIL_SHARD_3. It returns the most
-// runs that were open at once, the number of runs, the GOMAXPROCS values, the output and the error.
-func flowRuns(t *testing.T, env []string, args ...string) (most, ran int, procs []string, out string, err error) {
+// GOMAXPROCS of the run, holds the run open until <together> runs have started and for a moment more, in which a run over the limit can start,
+// and fails the run of shard 3 when <env> sets FAIL_SHARD_3. The first run that waits a minute for the others ends the wait of every run.
+// It returns the most runs that were open at once, the number of runs, the GOMAXPROCS values, the output and the error.
+func flowRuns(t *testing.T, together int, env []string, args ...string) (most, ran int, procs []string, out string, err error) {
 	t.Helper()
 
 	dir, tools := t.TempDir(), t.TempDir()
@@ -766,6 +768,11 @@ func flowRuns(t *testing.T, env []string, args ...string) (most, ran int, procs 
 	writeTool(t, tools, "go", "#!/bin/sh\nfor a in \"$@\"; do [ \"$a\" = -list ] && printf 'TestA\\n'; done\nexit 0\n")
 	writeTool(t, tools, "gotestsum", `#!/bin/sh
 echo "start $GOMAXPROCS" >> "$RUN_LOG"
+end=$(($(date +%s) + 60))
+until [ "$(grep -c start "$RUN_LOG")" -ge "$RUNS_TOGETHER" ] || [ -e "$RUN_LOG.late" ]; do
+  [ "$(date +%s)" -lt "$end" ] || : > "$RUN_LOG.late"
+  sleep 0.05
+done
 sleep 0.3
 echo end >> "$RUN_LOG"
 case "$*" in
@@ -774,7 +781,7 @@ esac
 `)
 
 	times := putText(t, filepath.Join(t.TempDir(), "times"), "1.00 TestA\n")
-	out, err = flowMake(t, dir, tools, append([]string{"RUN_LOG=" + log}, env...), append([]string{"test", "GO_TEST_SLICE=2/2", "FLOW_TIMES=" + times}, args...)...)
+	out, err = flowMake(t, dir, tools, append([]string{"RUN_LOG=" + log, "RUNS_TOGETHER=" + strconv.Itoa(together)}, env...), append([]string{"test", "GO_TEST_SLICE=2/2", "FLOW_TIMES=" + times}, args...)...)
 
 	text, readErr := os.ReadFile(log) //nolint:gosec // G304: the path is in the temporary folder of this test
 	if readErr != nil {
@@ -814,11 +821,11 @@ func TestMakefile_TestStartsNoMoreRunsAtOnceThanGoTestRunsSaysAndGivesEachItsSha
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			most, ran, procs, out, err := flowRuns(t, tc.env, tc.args...)
+			most, ran, procs, out, err := flowRuns(t, tc.most, tc.env, tc.args...)
 
 			require.NoError(t, err, out)
 			assert.Equal(t, 15, ran, "every run starts")
-			assert.LessOrEqual(t, most, tc.most)
+			assert.Equal(t, tc.most, most, "the runs that are open at once")
 			assert.Equal(t, []string{tc.procs}, procs, "the cores of the host divided by the runs at once")
 		})
 	}
@@ -853,11 +860,11 @@ func TestMakefile_TestWithNoGoTestRunsStartsTheRunsTogether(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			most, ran, procs, out, err := flowRuns(t, nil, args...)
+			most, ran, procs, out, err := flowRuns(t, 15, nil, args...)
 
 			require.NoError(t, err, out)
 			assert.Equal(t, 15, ran)
-			assert.Greater(t, most, 2)
+			assert.Equal(t, 15, most, "every run is open at once")
 			assert.Equal(t, []string{"1"}, procs, "8 cores divided by 15 runs, and at least one")
 		})
 	}
@@ -866,7 +873,7 @@ func TestMakefile_TestWithNoGoTestRunsStartsTheRunsTogether(t *testing.T) {
 func TestMakefile_TestWithGoTestRunsRunsEveryPartAndFailsWhenOneFails(t *testing.T) {
 	t.Parallel()
 
-	_, ran, _, out, err := flowRuns(t, []string{"FAIL_SHARD_3=1"}, "GO_TEST_RUNS=2")
+	_, ran, _, out, err := flowRuns(t, 1, []string{"FAIL_SHARD_3=1"}, "GO_TEST_RUNS=2")
 
 	require.Error(t, err, out)
 	assert.Equal(t, 15, ran, "a failed run stops no other run")
@@ -879,7 +886,7 @@ func TestMakefile_AGoTestRunsThatIsNotAWholeNumberOfAtLeastOneIsRefusedByName(t 
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			_, ran, _, out, err := flowRuns(t, nil, "GO_TEST_RUNS="+value)
+			_, ran, _, out, err := flowRuns(t, 1, nil, "GO_TEST_RUNS="+value)
 
 			require.Error(t, err, out)
 			assert.Contains(t, out, `GO_TEST_RUNS must be a whole number of at least 1, not "`+value+`"`)

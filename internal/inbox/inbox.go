@@ -113,7 +113,14 @@ func Open(ctx context.Context, database config.Database, stateDir string) (*Stor
 	return opened, err
 }
 
-// handle returns the open database, and opens it when nothing has yet. The cancel of one caller does not end the open for the next one.
+// Ready opens the store when nothing has yet. It stores no message, so a caller whose Ready fails knows that its message is not there.
+func (s *Store) Ready(ctx context.Context) error {
+	_, err := s.handle(ctx)
+
+	return err
+}
+
+// handle returns the open database, and opens it when nothing has yet. A caller that is canceled ends its own open, and the next caller opens it again.
 func (s *Store) handle(ctx context.Context) (*sql.DB, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -122,7 +129,7 @@ func (s *Store) handle(ctx context.Context) (*sql.DB, error) {
 		return s.db, nil
 	}
 
-	db, err := store.Open(context.WithoutCancel(ctx), s.database, s.dir, file())
+	db, err := store.Open(ctx, s.database, s.dir, file())
 	if err != nil {
 		return nil, fmt.Errorf("the inbox: %w", err)
 	}

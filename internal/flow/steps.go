@@ -33,6 +33,9 @@ const (
 	builtinWrite   = "write"
 )
 
+// commitSub ends the name of the step that commits the edit of an agent call. It comes after the read of the call.
+const commitSub = "/commit"
+
 // stopOnRC is the stop reason of a command that ended the item on a code of its stop_on_rc.
 const stopOnRC = "stop_on_rc"
 
@@ -172,7 +175,7 @@ func (c *Client) runRow(id string) (dbos.WorkflowStatus, error) {
 
 // runRowOf reads the row of one run from a client or from the engine.
 func runRowOf(c storeView, id string) (dbos.WorkflowStatus, error) {
-	rows, err := c.List(dbos.WithFilterWorkflowIDs(id), dbos.WithFilterName(itemName), dbos.WithFilterLoadOutput(true))
+	rows, err := c.List(dbos.WithFilterWorkflowIDs(id), dbos.WithFilterName(itemName), dbos.WithFilterLoadInput(true), dbos.WithFilterLoadOutput(true))
 	if err != nil {
 		return dbos.WorkflowStatus{}, fmt.Errorf("read the run %s: %w", id, err)
 	}
@@ -284,7 +287,7 @@ func (c *Client) runView(id string, state RunState, open bool) ([]dbos.StepInfo,
 
 	lines, err := runLines(c.store(), id, records, state, open, time.Now())
 
-	return records, lines, errors.Join(err, c.markQueuedGate(lines))
+	return records, lines, errors.Join(err, showNewPhases(c.store(), id, records, lines), c.markQueuedGate(lines))
 }
 
 // markQueuedGate gives the state queued to an open gate that waits for its turn: its run or its build job is still on a queue. Only the last line can be open.
@@ -375,6 +378,8 @@ func stepLines(registry step.Registry, records []dbos.StepInfo, state RunState, 
 func callGroups(builtins []string, records []dbos.StepInfo) (calls [][]dbos.StepInfo, pending []dbos.StepInfo) {
 	for _, record := range records {
 		switch {
+		case len(pending) == 0 && len(calls) > 0 && strings.HasSuffix(record.StepName, commitSub):
+			calls[len(calls)-1] = append(calls[len(calls)-1], record)
 		case endsCall(builtins, record.StepName):
 			calls = append(calls, append(pending, record))
 			pending = nil

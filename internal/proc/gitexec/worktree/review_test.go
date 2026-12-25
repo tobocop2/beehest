@@ -154,6 +154,21 @@ func TestReviews_FolderNamesTheStepWhenTheCallIsEmpty(t *testing.T) {
 	assert.Equal(t, os.FileMode(ownerOnly), info.Mode().Perm())
 }
 
+func TestReviews_FolderKeepsTheCheckoutsOfTwoStateFoldersApart(t *testing.T) {
+	t.Parallel()
+
+	root := filepath.Join(t.TempDir(), "checkouts")
+	reviews := Reviews{Root: root}
+
+	first, err := reviews.Folder(Review{Project: "p", Item: "i", Call: "c", State: "aa"})
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(root, "state-aa", "p", "i", "c"), first)
+
+	second, err := reviews.Folder(Review{Project: "p", Item: "i", Call: "c", State: "bb"})
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(root, "state-bb", "p", "i", "c"), second)
+}
+
 func TestReviews_FolderIsAnErrorWhenTheRootCannotBeMadeOrAnotherUserCanWriteIt(t *testing.T) {
 	t.Parallel()
 
@@ -267,6 +282,6 @@ func TestReviews_CheckoutAtACommitThatTheCloneLacksSaysToStartTheItemAgain(t *te
 
 	_, _, err := reviewsIn(root, sourceFor(repo, free)).Checkout(t.Context(), Review{Project: "p", Item: "i", At: "c0ffee", NoEdits: true}, repo)
 
-	require.ErrorContains(t, err, "the clone of item i does not hold the commit c0ffee that the step reads. Start the item again: beehest run i")
+	require.ErrorContains(t, err, "the clone of item i does not hold the commit c0ffee that the step reads. Start the item again: beehest cancel i, then beehest run i")
 	assert.NoDirExists(t, root, "no checkout is left")
 }

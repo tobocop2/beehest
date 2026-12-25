@@ -9,6 +9,7 @@ import (
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/fstree"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc/gitexec"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/sandbox"
 	"github.com/tobocop2/beehest/internal/sandbox/gaterun"
@@ -16,9 +17,9 @@ import (
 )
 
 // newGateSandbox builds the gate sandbox with no developer folder. The caller sets the one that developerFolder returns.
-func newGateSandbox(projects map[string]config.Project, clones worktree.CloneLock, folders *fstree.Folders) gaterun.Sandbox {
+func newGateSandbox(projects map[string]config.Project, clones worktree.CloneLock, folders *fstree.Folders, git gitexec.Guard) gaterun.Sandbox {
 	return gaterun.Sandbox{
-		Projects: projects, Enforcer: gitreads.ChooseEnforcer, Home: os.UserHomeDir, Environ: model.EnvPairs(config.ProcessEnv()), Clones: clones, Folders: folders,
+		Projects: projects, Enforcer: gitreads.ChooseEnforcer, Home: os.UserHomeDir, Environ: model.EnvPairs(config.ProcessEnv()), Clones: clones, Folders: folders, Git: git,
 		Policy: gatePolicy(),
 	}
 }

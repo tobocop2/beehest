@@ -60,14 +60,18 @@ type Sandbox struct {
 	// Enforcer returns the enforcer for the sandbox_enforcer value of a project.
 	Enforcer func(name string) (sandbox.Enforcer, error)
 	Home     func() (string, error)
-	// Environ is the environment of a gate command whose request holds none.
+	// Environ is the environment of beehest. A command gets the short list of a command step from it, and a gate also the gate_env variables of its project.
 	Environ []string
 	// Clones is the lock of the clone of each project. The gate adds, lists and removes the worktree of its copy under it.
 	Clones worktree.CloneLock
+	// Git confines the git calls that make, read and forget a copy.
+	Git gitexec.Guard
 	// Folders is the set of the folders that the engine made. The engine builds one set, and a second set on one root removes the live folders of the first.
 	Folders *fstree.Folders
 	// ownGit is true for a command call: git reads the identity of the engine in place of the config file of the owner, which the plan closes.
 	ownGit bool
+	// call is true for a command call, which is no gate.
+	call bool
 	// Developer is the developer folder of Apple that the engine found at start, or "" when it found none. A gate plan reads it, and the command env names it.
 	Developer string
 	// Scoped says whether a command runs in a systemd user scope, which stops the processes that the command leaves behind. Nil means that no command does.
@@ -75,19 +79,19 @@ type Sandbox struct {
 	Policy Policy
 }
 
-// Asked returns the sandbox for a command call whose keyword is box: the network list of the call replaces gate_network of the project. A nil box
-// is a gate, which keeps the lists of the project.
+// Asked returns the sandbox for a command call whose keyword is box: the network list of the call replaces gate_network of the project, and gate_env does not
+// apply, because the call names its own variables. A nil box is a gate, which keeps the lists of the project.
 func (g Sandbox) Asked(project string, box *model.Sandbox) Sandbox {
 	if box == nil {
 		return g
 	}
 
 	found := g.Projects[project]
-	found.GateNetwork = slices.Clone(box.Network)
+	found.GateNetwork, found.GateEnv = slices.Clone(box.Network), nil
 
 	g.Projects = maps.Clone(g.Projects)
 	g.Projects[project] = found
-	g.ownGit = true
+	g.ownGit, g.call = true, true
 
 	return g
 }
@@ -179,7 +183,7 @@ func (g Sandbox) runAt(ctx context.Context, project string, at folder, argv, env
 
 // source is the clone of the project that a copy is made from.
 func (g Sandbox) source(project string) worktree.Source {
-	return g.Policy.Source(g.Clones.Of(project), worktree.GitOf(g.Policy.RepositoryOf(g.Projects), project, gitexec.NewRepositories(g.Clones.Repos)))
+	return g.Policy.Source(g.Clones.Of(project), worktree.GitOf(g.Policy.RepositoryOf(g.Projects), project, gitexec.NewRepositories(g.Clones.Repos, g.Git)))
 }
 
 // Checkout returns a new checkout of the commit at, made from the repository of the item folder dir, and the function that discards it. A gate that judges a

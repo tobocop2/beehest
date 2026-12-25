@@ -61,6 +61,7 @@ func claudeLogin(read func(context.Context, model.Runner) model.Reading) map[mod
 func declaresNone(token func(context.Context, string) bool) cli.Doctor {
 	return cli.Doctor{
 		TokenReadable:  token,
+		Starts:         programStarts,
 		ToolVersions:   map[string]func(context.Context) error{},
 		Logins:         map[model.Agent]func(context.Context, model.Runner) model.Reading{},
 		ConfigDirFixes: map[model.Agent]func(string) string{},
@@ -72,6 +73,8 @@ func declaresNone(token func(context.Context, string) bool) cli.Doctor {
 
 func scopeStarts() error { return nil }
 
+func programStarts(context.Context, string) error { return nil }
+
 func noFindings(context.Context, config.Config) []readiness.Finding { return nil }
 
 // runDoctor runs the command with a complete Doctor: a reader that the test leaves nil is a passing reader.
@@ -80,6 +83,10 @@ func runDoctor(t *testing.T, m machine, doctor cli.Doctor, env map[string]string
 
 	if doctor.TokenReadable == nil {
 		doctor.TokenReadable = readableTokens
+	}
+
+	if doctor.Starts == nil {
+		doctor.Starts = programStarts
 	}
 
 	if doctor.ToolVersions == nil {
@@ -360,6 +367,29 @@ func TestDoctor_AMissingToolFailsWithTheInstallFix(t *testing.T) {
 	}
 }
 
+func TestDoctor_AProgramThatDoesNotStartFailsWithItsPathAndItsErrorAndNoVersionCheck(t *testing.T) {
+	t.Parallel()
+
+	m := newMachine(t)
+	doctor := cli.Doctor{
+		Starts: func(_ context.Context, path string) error {
+			if filepath.Base(path) == "bd" {
+				return fmt.Errorf("%s", "its program is gone.")
+			}
+
+			return nil
+		},
+		ToolVersions: bdVersion(func(context.Context) error { return errors.New("never asked") }),
+	}
+
+	code, out := runDoctor(t, m, doctor, m.env())
+
+	assert.Equal(t, 1, code)
+	assert.Contains(t, out, "FAIL bd on the path\n     fix: "+filepath.Join(m.bin, "bd")+" does not run: its program is gone. Repair or reinstall bd, or put another bd first on the PATH.\n")
+	assert.Contains(t, out, "ok   gh on the path\n")
+	assert.NotContains(t, out, "bd version")
+}
+
 func TestDoctor_AMissingBdSkipsTheVersionCheck(t *testing.T) {
 	t.Parallel()
 
@@ -391,6 +421,7 @@ func TestDoctor_ADoctorWithoutAReaderIsRefusedByNameAndNoCheckRuns(t *testing.T)
 	whole := func() cli.Doctor {
 		return cli.Doctor{
 			TokenReadable:  readableTokens,
+			Starts:         programStarts,
 			ToolVersions:   bdVersion(currentBd),
 			Logins:         claudeLogin(func(context.Context, model.Runner) model.Reading { return model.Known(model.Usage{}) }),
 			ConfigDirFixes: map[model.Agent]func(string) string{},
@@ -405,6 +436,7 @@ func TestDoctor_ADoctorWithoutAReaderIsRefusedByNameAndNoCheckRuns(t *testing.T)
 		field string
 	}{
 		"token":         {func(d *cli.Doctor) { d.TokenReadable = nil }, "TokenReadable"},
+		"starts":        {func(d *cli.Doctor) { d.Starts = nil }, "Starts"},
 		"tool versions": {func(d *cli.Doctor) { d.ToolVersions = nil }, "ToolVersions"},
 		"logins":        {func(d *cli.Doctor) { d.Logins = nil }, "Logins"},
 		"config fixes":  {func(d *cli.Doctor) { d.ConfigDirFixes = nil }, "ConfigDirFixes"},
@@ -434,7 +466,7 @@ func TestDoctor_ADoctorWithoutAReaderIsRefusedByNameAndNoCheckRuns(t *testing.T)
 
 	require.Equal(t, 1, code)
 	require.Empty(t, out)
-	require.Contains(t, errText, "TokenReadable, ToolVersions, Logins, ConfigDirFixes, TokenFixes, Readiness, UserScope")
+	require.Contains(t, errText, "TokenReadable, Starts, ToolVersions, Logins, ConfigDirFixes, TokenFixes, Readiness, UserScope")
 }
 
 func TestDoctor_AToolWithNoVersionCheckAndAnAgentWithNoLoginReaderNeedOnlyTheirPresence(t *testing.T) {

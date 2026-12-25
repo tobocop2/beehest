@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/host/hosttest"
 	"github.com/tobocop2/beehest/internal/host/link"
 	"github.com/tobocop2/beehest/internal/host/ssh"
@@ -66,7 +67,7 @@ type job struct {
 func (e *engine) submit(class string, count int) *job {
 	e.t.Helper()
 
-	command := "touch " + filepath.Join(e.root, "started-"+e.tag) + "; until test -e " + filepath.Join(e.root, "release-"+e.tag) + "; do sleep 0.05; done"
+	command := "touch " + filepath.Join(e.root, "started-"+e.tag) + "; " + exectest.LoopUntil("test -e "+filepath.Join(e.root, "release-"+e.tag))
 	spec := model.JobSpec{Name: "gate", Command: command, Slot: model.Slot{Class: class, Count: count}}
 
 	id, err := e.h.Submit(e.t.Context(), spec)
@@ -349,7 +350,7 @@ func TestSubmit_WrapsTheCommandInTheSlotLoopOnlyForAJobWithASlot(t *testing.T) {
 	require.NoError(t, err)
 
 	text := m.Units[string(limited)].Command
-	assert.Contains(t, text, "flock -n 9")
+	assert.Contains(t, text, "bh_lock 9")
 	assert.Contains(t, text, "-le 3")
 	assert.Contains(t, text, sshtest.Root+"/work/.beehest/slots/mutation")
 	assert.True(t, strings.HasSuffix(text, "echo hi"), "the command runs last, as a child of the script")
