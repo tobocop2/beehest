@@ -75,13 +75,13 @@ func (c *Client) Listening(target string) (TalkRun, error) {
 		return TalkRun{ID: last.Status.ID, Item: target}, err
 	}
 
-	if named := (run{Status: row}); named.terminal() {
-		return TalkRun{}, endedTalk(named)
-	}
-
 	item, found := itemOfRun(target)
 	if !found {
 		item = target
+	}
+
+	if named := (run{Status: row}); named.terminal() {
+		return TalkRun{}, endedTalk(named, item)
 	}
 
 	_, err = notStranded(run{Status: row}, c.version)
@@ -89,14 +89,18 @@ func (c *Client) Listening(target string) (TalkRun, error) {
 	return TalkRun{ID: target, Item: item}, err
 }
 
-// endedTalk is why an ended run takes no message. It names the item of the run, and the cancel that ends a failed run.
-func endedTalk(named run) error {
-	in, err := named.input()
-	if err != nil {
-		return err
+// endedTalk is why an ended run takes no message. A pass id does not carry its item, so the input of a pass gives it.
+func endedTalk(named run, item string) error {
+	if isPassRun(named) {
+		in, err := named.input()
+		if err != nil {
+			return err
+		}
+
+		item = in.Item
 	}
 
-	return &noOpenRunError{item: in.Item, first: endFailedFirst(named, in.Item)}
+	return &noOpenRunError{item: item, first: endFailedFirst(named, item)}
 }
 
 // Say stores a message for the agent of the open run of a target, which is a run id or an item id, and returns the id of the message.

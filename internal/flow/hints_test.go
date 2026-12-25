@@ -4,6 +4,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
@@ -171,6 +172,7 @@ func TestHints_AFailedRunIsEndedBeforeANewRun(t *testing.T) {
 	}
 
 	require.NoError(t, client.Cancel(testItem), "the first command of the hint works")
+	harness.tick(t) // the engine gives up what the closed run held
 
 	_, err = engine.Run(testItem, testProject)
 	require.NoError(t, err, "the second command of the hint works")
@@ -189,6 +191,7 @@ func TestHints_AParkedStepThatTheOwnerStoppedNamesCommandsThatWork(t *testing.T)
 
 	deps := h.deps()
 	deps.Waits = &parkAnswers{answer: answerStop}
+	deps.Clock.Release = time.Second // the last start waits this long for the claim of the canceled run
 
 	engine, err := NewEngine(t.Context(), h.opts, deps)
 	require.NoError(t, err)
@@ -228,6 +231,7 @@ func TestHints_ARefusedForeignItemNamesCommandsThatWork(t *testing.T) {
 	require.ErrorContains(t, err, "then run beehest cancel 12, then beehest run 12")
 
 	require.NoError(t, rig.h.client(t, testVersion).Cancel(testItem), "the first command of the hint works")
+	rig.h.tick(t) // the engine gives up what the closed run held
 
 	reads.mu.Lock()
 	reads.answers = []originAnswer{originOf("issue", "OWNER")} // the owner fixed what the message names

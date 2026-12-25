@@ -86,7 +86,12 @@ func laterPassStep(client storeView, reached run, item string) (string, error) {
 		return "", nil
 	}
 
-	return fmt.Sprintf("Pass %s is %s. %s", meant.Status.ID, settledState(meant), nextStep(meant, item)), nil
+	next := nextStep(meant, item)
+	if !meant.terminal() {
+		next = fmt.Sprintf("Run %s to end it", cancelCommand(meant, item)) // the caller gave the item id already
+	}
+
+	return fmt.Sprintf("Pass %s is %s. %s", meant.Status.ID, settledState(meant), next), nil
 }
 
 // badItemError is the error of an id that is not an item id. A run id in the store gets the state of that run and its item.
