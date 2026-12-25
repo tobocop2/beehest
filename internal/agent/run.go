@@ -232,13 +232,23 @@ func (r Runner) Run(ctx context.Context, spec Spec) Result {
 
 	after := r.after()
 
-	total := startTotalTimeout(cmp.Or(spec.Timeout, p.DefaultTimeout), after, cancel)
+	total := startTotalTimeout(totalLimit(spec, p), after, cancel)
 	defer total.stop()
 
 	idle := newIdleTimer(spec.IdleTimeout, after, cancel)
 	defer idle.stop()
 
 	return stalled(execute(ctx, spec, p, timers{idle, total}, r.Version, tempPlace{cmp.Or(r.Temp, shortTemp), r.Folders}), p)
+}
+
+// totalLimit returns the total limit of the run, or 0 for none. The default of the profile ends a CLI that hangs. The idle limit of a spec does that too, and
+// it does not end a run that still works, so a spec with an idle limit gets no default.
+func totalLimit(spec Spec, p Profile) time.Duration {
+	if spec.IdleTimeout > 0 {
+		return spec.Timeout
+	}
+
+	return cmp.Or(spec.Timeout, p.DefaultTimeout)
 }
 
 // stalled adds the StallNote of the profile to a run that a total or idle limit ended.
