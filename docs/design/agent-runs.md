@@ -21,7 +21,7 @@ The keys `timeout` and `idle_timeout` of the `agent` call take a duration text, 
 
 - `timeout` limits the whole run. The Go module download before a sandboxed step does not count against it (see [sandbox.md](sandbox.md#the-go-module-cache)).
 - `idle_timeout` limits the time with no output. Each write of the CLI to its standard output or its standard error starts the time again.
-- A key that is left out, an empty text, or a duration of 0 or less sets no limit of that kind. Codex and OpenCode are the exceptions: a step that sets neither `timeout` nor `idle_timeout` has a total limit of one hour. With an `idle_timeout`, only the time with no output ends the step.
+- A key that is left out, an empty text, or a duration of 0 or less sets no limit of that kind. Codex and OpenCode are the exceptions: a step that sets neither `timeout` nor `idle_timeout` has a total limit of one hour. With an `idle_timeout` and no `timeout`, there is no total limit: only the time with no output ends the step, so a step that prints for ever does not end. Set `timeout` too to bound it.
 - A run that a limit ends has the outcome `timed-out` or `idle`. The step fails with an error that names the outcome and the item, and the item stops.
 - The key `timeout_as_stop = True` of the `agent` call changes that for one call. A run that a limit ends is then a result with the output `stop` `timeout`, and the step does not fail. The default is false, so a call that does not ask gets the error.
 
@@ -114,7 +114,7 @@ A step author must know these limits:
 - **The final text is the last whole message.** Gemini sends a message in chunks. The adapter joins the chunks, and a tool call starts a new message.
 - **No skill proof.** The profile has no skill line, so a step with the `skill` keyword does not start on Gemini.
 - **A lost run starts again.** The adapter returns a transcript path that no file holds, so a step after a lost run starts again with the note.
-- **Not proven with a hosted model, and not recorded on a real install.** The sandbox tests run a stand-in program under the enforcer, not the Gemini binary. The tests use streams that follow the output types of Gemini 0.72.0. A recording of a real run, and a run with a hosted model, are owed.
+- **Not proven with a hosted model, and not recorded on a real install.** The sandbox tests run a stand-in program under the enforcer, not the Gemini binary. The tests use streams that follow the output types of Gemini 0.72.0. A recording of a real run, and a run with a hosted model, are owed. A sandboxed step of the real Gemini 0.72.0 does not start on macOS, because the run does not copy the login method and the trusted folders of the runner.
 
 ### The process of the CLI
 

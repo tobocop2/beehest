@@ -73,6 +73,10 @@ func TestRun_AConfinedOneXStepGetsThePortOfTheProviderOfItsModel(t *testing.T) {
 	}{
 		"the model of the step":        {`{"model":"b/m","provider":{"a":` + local + `,"b":` + remote + `}}`, "a/m", []int{4101}},
 		"the model of the config":      {`{"model":"a/m","provider":{"a":` + local + `,"b":` + remote + `}}`, "", []int{4101}},
+		"the model of the agent":       {`{"model":"b/m","agent":{"build":{"model":"a/m"}},"provider":{"a":` + local + `,"b":` + remote + `}}`, "", []int{4101}},
+		"the model of another agent":   {`{"model":"b/m","agent":{"plan":{"model":"a/m"}},"provider":{"a":` + local + `,"b":` + remote + `}}`, "", nil},
+		"the default agent":            {`{"model":"b/m","default_agent":"own","agent":{"own":{"model":"a/m"}},"provider":{"a":` + local + `,"b":` + remote + `}}`, "", []int{4101}},
+		"the step wins over the agent": {`{"agent":{"build":{"model":"a/m"}},"provider":{"a":` + local + `,"b":` + remote + `}}`, "b/m", nil},
 		"the name localhost":           {`{"provider":{"a":{"options":{"baseURL":"http://localhost:4102"}}}}`, "a/m", []int{4102}},
 		"a model name with a slash":    {`{"provider":{"a":{"models":{"org/m":{"provider":{"api":"http://127.0.0.1:4103/v1"}}}}}}`, "a/org/m", []int{4103}},
 		"the api of the provider":      {`{"provider":{"a":{"api":"http://127.0.0.1:4104/v1"}}}`, "a/m", []int{4104}},

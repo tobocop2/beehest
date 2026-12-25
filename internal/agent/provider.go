@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/url"
 	"os/exec"
 	"slices"
@@ -64,9 +65,7 @@ func (a providerAsk) opened(ctx context.Context, c confinement, cmd *exec.Cmd) (
 		return c, fmt.Sprintf("beehest could not read the provider of the model from the CLI (%v), so the sandbox opens no port of this machine to the step. Run the command by hand to see its error.", err), nil
 	}
 
-	c, err = withLocalProvider(c, base)
-
-	return c, "", err
+	return withLocalProvider(c, base)
 }
 
 // baseURL runs the question under the closed plan of c, with no scope, and returns the base URL that the CLI names for the model. It ends after serverWait.
@@ -85,12 +84,38 @@ func (a providerAsk) baseURL(ctx context.Context, c confinement, cmd *exec.Cmd) 
 	return a.query.BaseURL(printed, a.model)
 }
 
-// withLocalProvider adds the port of the base URL to the confinement when its host is a loopback address, and returns c for any other base URL.
-func withLocalProvider(c confinement, base string) (confinement, error) {
-	u, err := url.Parse(base)
-	if err != nil || !loopbackHost(u.Hostname()) {
-		return c, nil //nolint:nilerr // a base URL that is no URL names no port of this machine
+// withLocalProvider adds the port of the base URL to the confinement when its host is a loopback address, and returns c for any other base URL. The note says
+// why no port opens for a base URL that names this machine in another way, or that has no host to read. It is empty for a provider on another host.
+func withLocalProvider(c confinement, base string) (confinement, string, error) {
+	if base == "" {
+		return c, "", nil
 	}
 
-	return withProvider(c, base)
+	u, err := url.Parse(base)
+	if err != nil || u.Hostname() == "" {
+		return c, "beehest finds no host in the base URL of the provider of the model, so the sandbox opens no port of this machine to the step. Write the host in the config of the CLI.", nil
+	}
+
+	if loopbackHost(u.Hostname()) {
+		c, err = withProvider(c, base)
+
+		return c, "", err
+	}
+
+	if namesThisMachine(u.Hostname()) {
+		return c, fmt.Sprintf("The provider of the model is at %q on this machine, and the sandbox opens no port for this form of the host. Write the host as 127.0.0.1 or localhost in the config of the CLI.", addressOf(u)), nil
+	}
+
+	return c, "", nil
+}
+
+// namesThisMachine reports whether a host that is no loopbackHost is another form of one: localhost in capitals, with a dot at its end or below another name,
+// the unspecified address, or an address of digits and dots in a short form, such as 127.1.
+func namesThisMachine(host string) bool {
+	name, ip := strings.ToLower(strings.TrimSuffix(host, ".")), net.ParseIP(host)
+	if ip != nil {
+		return ip.IsUnspecified()
+	}
+
+	return name == "localhost" || strings.HasSuffix(name, ".localhost") || strings.Trim(name, "0123456789.") == ""
 }

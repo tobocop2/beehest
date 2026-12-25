@@ -51,8 +51,8 @@ func startAsked(t *testing.T, c confinement, answer string) (string, error) {
 
 	ask := providerAsk{query: ProviderQuery{
 		Args:    []string{"config"},
-		BaseURL: func(printed, model string) (string, error) { return printed + model, nil },
-	}, words: []string{cli}, model: "/v1", temp: t.TempDir(), root: t.TempDir()}
+		BaseURL: func(printed, _ string) (string, error) { return printed, nil },
+	}, words: []string{cli}, temp: t.TempDir(), root: t.TempDir()}
 
 	child, stop, err := ask.starter(c)(t.Context(), exec.CommandContext(t.Context(), cli), io.Discard, io.Discard) //nolint:gosec // a script of the test
 	if err != nil {
@@ -74,7 +74,14 @@ func TestProviderAsk_OnlyThePortOfALocalProviderJoinsThePlanOfTheRun(t *testing.
 	}{
 		"a provider on this machine":  {"printf http://127.0.0.1:4102", []int{4101, 4102}, ""},
 		"a provider on another host":  {"printf https://provider.test", []int{4101}, ""},
-		"a base URL that is no URL":   {"printf ':'", []int{4101}, ""},
+		"a base URL that is no URL":   {"printf 'http://${NAME}/v1'", []int{4101}, "finds no host in the base URL"},
+		"a base URL with no host":     {"printf made-up", []int{4101}, "finds no host in the base URL"},
+		"localhost in capitals":       {"printf http://user:made-up@LOCALHOST:4102/v1", []int{4101}, `at "http://LOCALHOST:4102" on this machine`},
+		"localhost with a dot":        {"printf http://localhost.:4102", []int{4101}, "on this machine"},
+		"a name below localhost":      {"printf http://m.localhost:4102", []int{4101}, "on this machine"},
+		"the unspecified address":     {"printf http://0.0.0.0:4102", []int{4101}, "on this machine"},
+		"a short address":             {"printf http://127.1:4102", []int{4101}, "on this machine"},
+		"an address on another host":  {"printf http://192.0.2.1:4102", []int{4101}, ""},
 		"a question that fails":       {"echo key-of-the-owner >&2; exit 3", []int{4101}, "(config: exit status 3)"},
 		"a config with no base URL":   {"exit 0", []int{4101}, ""},
 		"a provider with a full path": {"printf http://localhost:4103/api", []int{4101, 4103}, ""},
@@ -91,6 +98,7 @@ func TestProviderAsk_OnlyThePortOfALocalProviderJoinsThePlanOfTheRun(t *testing.
 			assert.True(t, enforcer.plans[0].CloseNetwork, "the question has no network")
 			assert.Equal(t, tc.want, enforcer.plans[1].Loopback)
 			assert.Empty(t, enforcer.plans[1].Domains)
+			assert.NotContains(t, note, "made-up")
 			assert.NotContains(t, note, "key-of-the-owner", "the note is stored, so it holds no text of the config")
 
 			if tc.note == "" {
