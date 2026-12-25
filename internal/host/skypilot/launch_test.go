@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -29,9 +28,24 @@ func upCall(t *testing.T, cfg model.HostConfig, options ...Option) []string {
 	ssh.Plan("flock from util-linux 2.39.3\n", "flock", "--version")
 
 	require.NoError(t, h.Up(context.Background()))
-	require.Len(t, sky.Calls, 1)
+	return launchCall(t, sky)
+}
 
-	return sky.Calls[0]
+// launchCall returns the words of the one sky launch call.
+func launchCall(t *testing.T, sky *proctest.Scripted) []string {
+	t.Helper()
+
+	var launches [][]string
+
+	for _, call := range sky.Calls {
+		if call[0] == "launch" {
+			launches = append(launches, call)
+		}
+	}
+
+	require.Len(t, launches, 1)
+
+	return launches[0]
 }
 
 // newOptionHost is newHost with options of New.
@@ -51,7 +65,7 @@ func TestUp_ASpotHostLaunchesWithUseSpotAndLeavesOutTheRunLimitKey(t *testing.T)
 
 	got := upCall(t, hostConfig(&placed{cloud: "gcp", region: "us-central1", instanceType: "n2-standard-8", spot: flag(true)}))
 
-	assert.Equal(t, []string{"launch", "-y", "-c", "lane-host", "--down", "-i", "45", "--infra", "gcp/us-central1", "-t", "n2-standard-8", "--use-spot"}, got)
+	assert.Equal(t, []string{"launch", "-y", "-c", "lane-host", "--down", "-i", "45", "--config", noLoginWord, "--infra", "gcp/us-central1", "-t", "n2-standard-8", "--use-spot"}, got)
 	assert.NotContains(t, strings.Join(got, " "), "run_duration", "SkyPilot refuses a spot instance in the group that the run limit makes")
 }
 
@@ -72,7 +86,7 @@ func TestUp_ADiskSizeGoesToSkyLaunchAndKeepsTheRunLimitKey(t *testing.T) {
 	got := upCall(t, hostConfig(&placed{cloud: "gcp", region: "us-central1", instanceType: "n2-standard-8", diskSizeGB: 100}))
 
 	assert.Equal(t, []string{
-		"launch", "-y", "-c", "lane-host", "--down", "-i", "45", "--config", runLimitWord,
+		"launch", "-y", "-c", "lane-host", "--down", "-i", "45", "--config", runLimitWord, "--config", noLoginWord,
 		"--infra", "gcp/us-central1", "-t", "n2-standard-8", "--disk-size", "100",
 	}, got)
 }
@@ -83,7 +97,7 @@ func TestUp_ALaunchWithNoNewKeyIsTheLaunchOfTheHostWithoutThem(t *testing.T) {
 	got := upCall(t, hostConfig(placement()))
 
 	assert.Equal(t, []string{
-		"launch", "-y", "-c", "lane-host", "--down", "-i", "45", "--config", runLimitWord,
+		"launch", "-y", "-c", "lane-host", "--down", "-i", "45", "--config", runLimitWord, "--config", noLoginWord,
 		"--infra", "gcp/us-central1", "-t", "n2-standard-8",
 	}, got)
 	assert.NotContains(t, got, "--wait-for", "the default wait mode counts jobs")
@@ -97,6 +111,10 @@ type taskReader struct {
 }
 
 func (r *taskReader) Run(ctx context.Context, args []string) model.CommandResult {
+	if args[0] != "launch" {
+		return r.Scripted.Run(ctx, args)
+	}
+
 	r.path = args[len(args)-1]
 
 	raw, err := os.ReadFile(r.path)
@@ -127,12 +145,11 @@ func TestUp_ASetupCommandGoesToATaskFileThatClonesTheProjectAndRunsTheCommandAnd
 	require.NoError(t, err)
 	require.NoError(t, h.Up(context.Background()))
 
-	require.Len(t, sky.Calls, 1)
 	assert.Equal(t, []string{
-		"launch", "-y", "-c", "lane-host", "--down", "-i", "45", "--infra", "gcp/us-central1", "-t", "n2-standard-8", "--use-spot", "--disk-size", "100", sky.path,
-	}, sky.Calls[0])
+		"launch", "-y", "-c", "lane-host", "--down", "-i", "45", "--config", noLoginWord, "--infra", "gcp/us-central1", "-t", "n2-standard-8", "--use-spot", "--disk-size", "100", sky.path,
+	}, launchCall(t, sky.Scripted))
 	assert.True(t, strings.HasSuffix(sky.path, ".yaml"), sky.path)
-	assert.Equal(t, `setup: "set -e\nmkdir -p \"$HOME/beehest-setup\"\ncd \"$HOME/beehest-setup\"\ngit clone --branch main https://example.test/o/n.git beehest\ncd beehest\nmake setup"`+"\n", sky.text)
+	assert.Equal(t, `setup: "timeout -k 30 43200 bash -i /dev/fd/3 3<<'BEEHEST_SETUP'\nset +m\nset -e\nmkdir -p \"$HOME/beehest-setup\"\ncd \"$HOME/beehest-setup\"\ngit clone --branch main https://example.test/o/n.git beehest\ncd beehest\nmake setup\nBEEHEST_SETUP"`+"\n", sky.text)
 
 	_, err = os.Stat(sky.path)
 	require.ErrorIs(t, err, os.ErrNotExist, "the task file is deleted after the launch")
@@ -191,8 +208,7 @@ func TestUp_AnyUserSetupCommandReachesTheTaskFileAsOneYAMLScalarThatReadsBackToT
 		require.True(t, strings.HasPrefix(text, "setup: \""), command)
 		require.True(t, strings.HasSuffix(text, "\"\n"), command)
 
-		script, err := strconv.Unquote(strings.TrimSuffix(strings.TrimPrefix(text, "setup: "), "\n"))
-		require.NoError(t, err, command)
+		script := setupBody(t, text)
 		assert.True(t, strings.HasSuffix(script, "\ncd beehest\n"+command), "the command is the last lines of the script, unchanged: %q", script)
 	}
 }
@@ -202,8 +218,7 @@ func TestUp_TheCloneURLTheBranchAndTheProjectAreQuotedForTheShell(t *testing.T) 
 
 	text := setupText(t, "make setup", "my proj'x$y", "feat/a b'c$d", "https://example.test/o/a b'c$d.git")
 
-	script, err := strconv.Unquote(strings.TrimSuffix(strings.TrimPrefix(text, "setup: "), "\n"))
-	require.NoError(t, err)
+	script := setupBody(t, text)
 
 	assert.Contains(t, script, `git clone --branch 'feat/a b'\''c$d' 'https://example.test/o/a b'\''c$d.git' 'my proj'\''x$y'`)
 	assert.Contains(t, script, `cd 'my proj'\''x$y'`)
@@ -295,5 +310,15 @@ func TestNew_ACheckoutWithOneEmptyFieldIsRefusedAndTheMessageNamesTheFix(t *test
 
 		require.ErrorIs(t, err, ErrConfig, name)
 		assert.ErrorContains(t, err, "give all three, or remove the key", name)
+	}
+}
+
+func TestUp_OnlyAHostThatCanBeOnGoogleCloudRefusesTheLoginsOfTheUser(t *testing.T) {
+	t.Parallel()
+
+	for cloud, passes := range map[string]bool{"gcp": true, "GCP": true, "": true, "aws": false, "azure": false} {
+		got := upCall(t, hostConfig(&placed{cloud: cloud}))
+
+		assert.Equal(t, passes, slices.Contains(got, "gcp.remote_identity=SERVICE_ACCOUNT"), "%q: %v", cloud, got)
 	}
 }

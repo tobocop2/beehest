@@ -37,6 +37,7 @@ func fakeCluster(t *testing.T) string {
 	require.NoError(t, exectest.Write(filepath.Join(bin, "ssh"), fakeSSHFlock))
 	t.Setenv("PATH", bin+":"+testPath)
 	t.Setenv("SETUP_SEEN", seen)
+	setCacheHome(t, t.TempDir())
 
 	return seen
 }
@@ -128,4 +129,41 @@ func TestNewSkyPilotHost_AProjectWithNoSetupCommandAsksNoForgeForAURL(t *testing
 	})
 
 	require.NoError(t, err)
+}
+
+// setCacheHome points the user cache folder of macOS and of Linux at a folder below home.
+func setCacheHome(t *testing.T, home string) {
+	t.Helper()
+
+	t.Setenv("HOME", home)
+
+	cache := ""
+	if home != "" {
+		cache = filepath.Join(home, ".cache")
+	}
+
+	t.Setenv("XDG_CACHE_HOME", cache)
+}
+
+func TestNewSkyPilotHost_AStartTakesTheLockOfTheClusterInTheUserCacheFolder(t *testing.T) { //nolint:paralleltest // t.Setenv changes the environment of the process
+	fakeCluster(t)
+
+	home := t.TempDir()
+	setCacheHome(t, home)
+
+	h, err := newSkyPilotHost(setupProject(), forgeAt("https://example.test/forge/n.git"))
+	require.NoError(t, err)
+	require.NoError(t, h.Up(t.Context()))
+
+	cache, err := os.UserCacheDir()
+	require.NoError(t, err)
+	assert.FileExists(t, filepath.Join(cache, "beehest", "host-starts", "lane-host.lock"))
+}
+
+func TestNewSkyPilotHost_AUserWithNoCacheFolderIsRefused(t *testing.T) { //nolint:paralleltest // t.Setenv changes the environment of the process
+	setCacheHome(t, "")
+
+	_, err := newSkyPilotHost(setupProject(), forgeAt("https://example.test/forge/n.git"))
+
+	require.ErrorContains(t, err, "find the folder of the start locks")
 }

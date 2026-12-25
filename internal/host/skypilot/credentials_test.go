@@ -50,8 +50,8 @@ func TestUp_ASetupCommandOfAClusterRunsInTheLaunchAndNoSshGFollowsIt(t *testing.
 	require.NoError(t, err)
 
 	require.NoError(t, h.Up(t.Context()))
-	require.Len(t, sky.Calls, 1)
-	assert.Equal(t, sky.path, sky.Calls[0][len(sky.Calls[0])-1], "SkyPilot runs the set-up in the launch, so no ssh call of the link carries it")
+	launched := launchCall(t, sky.Scripted)
+	assert.Equal(t, sky.path, launched[len(launched)-1], "SkyPilot runs the set-up in the launch, so no ssh call of the link carries it")
 	assert.Contains(t, sky.text, "make setup")
 
 	for _, call := range ssh.Calls {

@@ -34,6 +34,17 @@ const defaultPoll = 10 * time.Second
 
 const runLimitKey = "gcp.managed_instance_group.run_duration="
 
+// noLoginWord stops the copy of the Google logins of the user to a host on Google Cloud: the host gets the service account of SkyPilot.
+const noLoginWord = "gcp.remote_identity=SERVICE_ACCOUNT"
+
+// The set-up runs in a new bash, so that `timeout` can end it with its children. The new bash is interactive, so it reads ~/.bashrc as the shell of SkyPilot does.
+// shellStart: without `set +m`, an interactive bash gives each command its own process group, which the time limit does not kill.
+// SkyPilot runs the set-up with no terminal. With one, the new bash leaves the process group of `timeout` and the limit misses the children of the set-up.
+const (
+	shellStart = "set +m"
+	setupMark  = "BEEHEST_SETUP"
+)
+
 // The bounds of `host.skypilot.disk_size_gb`, and the mode of the task file: only its owner reads it.
 const (
 	minDiskGB    = 10
@@ -56,6 +67,10 @@ type Host struct {
 	write func(path string, data []byte, perm os.FileMode) error
 	// nonce makes the name of an unkeyed job.
 	nonce func() string
+	// launcher runs `sky launch`, which lasts as long as the set-up. Every other call runs on sky.
+	launcher proc.Runner
+	// startLocks is the folder of the start locks. Empty takes no lock.
+	startLocks string
 	// engine waits for the jobs of the cluster.
 	engine *jobwait.Engine
 	clock  jobwait.Clock
@@ -66,6 +81,9 @@ type Option func(*Host)
 
 // checkout is the project that the set-up of a new cluster clones: its name, the branch and the clone URL.
 type checkout struct{ project, branch, url string }
+
+// WithLaunchRunner sets the command line of `sky launch`, whose time limit covers the set-up. The default is the command line of every other call.
+func WithLaunchRunner(sky proc.Runner) Option { return func(h *Host) { h.launcher = sky } }
 
 // WithClock sets the clock of the wait for a job. The default polls every ten seconds on the wall clock.
 func WithClock(clock jobwait.Clock) Option { return func(h *Host) { h.clock = clock } }
@@ -89,7 +107,7 @@ func New(cluster string, config model.HostConfig, sky, ssh proc.Runner, options 
 	}
 
 	h := &Host{
-		cluster: cluster, config: config, values: values, sizes: sizes, sky: sky, link: link.New(cluster, ssh), write: os.WriteFile,
+		cluster: cluster, config: config, values: values, sizes: sizes, sky: sky, launcher: sky, link: link.New(cluster, ssh), write: os.WriteFile,
 		nonce: rand.Text, clock: jobwait.Clock{Poll: defaultPoll, Now: time.Now, Sleep: proc.Sleep},
 	}
 
@@ -165,6 +183,10 @@ func checkRequired(cluster string, config model.HostConfig, values block) error 
 // Up creates the cluster. The cluster deletes itself after idle_minutes without a job. The run limit goes in as the SkyPilot setting for the lifetime of an instance.
 // SkyPilot documents that setting for GPU requests only, so a CPU host may ignore it. The approved GCP trial checks that the instance carries the limit.
 // A spot host passes `--use-spot` and no run limit setting. `disk_size_gb` passes `--disk-size`. `host.setup_command` goes to a task file that SkyPilot runs once, when it creates the cluster.
+// A host that can be on Google Cloud passes `gcp.remote_identity=SERVICE_ACCOUNT`, so no Google login of the user is copied to it. A value on the command line wins over the SkyPilot config files.
+// The set-up command runs under the run limit, because SkyPilot counts a host in set-up as busy and never deletes it as idle.
+// A start that fails deletes the cluster, only when SkyPilot listed no cluster of that name before the start.
+// A start is refused when SkyPilot lists another cluster that has one name with this one on a cloud.
 // Up never passes `--wait-for none`: the default mode counts jobs, so a job in the sky queue keeps the cluster up until it ends.
 func (h *Host) Up(ctx context.Context) error {
 	return h.UpQueued(ctx, 0)
@@ -190,7 +212,12 @@ func (h *Host) UpQueued(ctx context.Context, queued int) error {
 		args = append(args, task)
 	}
 
-	if _, err = link.Run(ctx, h.sky, "sky launch", args); err != nil {
+	return h.underStartLock(ctx, func() error { return h.launchOrDelete(ctx, args) })
+}
+
+// launch runs `sky launch` and then proves that the head node has flock.
+func (h *Host) launch(ctx context.Context, args []string) error {
+	if _, err := link.Run(ctx, h.launcher, "sky launch", args); err != nil {
 		return err
 	}
 
@@ -204,6 +231,10 @@ func (h *Host) launchArgs(queued int) []string {
 	// SkyPilot refuses a spot instance in the instance group that the run limit makes, so a spot host has no run limit key. The queue still ends each job at the run limit.
 	if !h.values.spot {
 		args = append(args, "--config", runLimitKey+strconv.FormatInt(h.config.RunLimitSeconds(), 10))
+	}
+
+	if cloud := h.values.cloud; cloud == "" || strings.EqualFold(cloud, "gcp") {
+		args = append(args, "--config", noLoginWord)
 	}
 
 	if infra := h.infra(); infra != "" {
@@ -258,8 +289,11 @@ func (h *Host) taskFile() (string, error) {
 }
 
 // setupScript clones the project at its base branch into ~/beehest-setup and runs `host.setup_command` there. It stops at the first failed line.
+// The whole script runs under `host.max_run`: a script that hangs ends with exit 124, so SkyPilot counts the host as idle and deletes it.
+// The new bash reads the script from a here-document on descriptor 3, so the text of the command is in no argument list.
 func (h *Host) setupScript() string {
 	lines := []string{
+		shellStart,
 		"set -e",
 		`mkdir -p "$HOME/beehest-setup"`,
 		`cd "$HOME/beehest-setup"`,
@@ -268,7 +302,22 @@ func (h *Host) setupScript() string {
 		h.config.SetupCommand,
 	}
 
-	return strings.Join(lines, "\n")
+	body := strings.Join(lines, "\n")
+	mark := endMark(body)
+
+	return fmt.Sprintf("timeout -k %d %d bash -i /dev/fd/3 3<<'%s'\n%s\n%s", killAfterSeconds, h.config.RunLimitSeconds(), mark, body, mark)
+}
+
+// endMark returns a line that is not in body, to end the here-document that holds it.
+func endMark(body string) string {
+	lines := strings.Split(body, "\n")
+
+	mark := setupMark
+	for slices.Contains(lines, mark) {
+		mark += "_"
+	}
+
+	return mark
 }
 
 func (h *Host) infra() string {
@@ -302,7 +351,7 @@ func (h *Host) Status(ctx context.Context) (model.HostStatus, error) {
 
 // skyStatus runs `sky status -r -o json` with the cluster name. Without a name, SkyPilot lists only the clusters of the current user, so a live cluster of another user is missing from the list.
 func (h *Host) skyStatus(ctx context.Context) (string, error) {
-	return link.Run(ctx, h.sky, "sky status", []string{"status", "-r", "-o", "json", h.cluster})
+	return link.Run(ctx, h.sky, "sky status", []string{"status", "-r", "-o", jsonFormat, h.cluster})
 }
 
 // Remaining lists the cluster that SkyPilot still holds under the name of this host, in any state. It reads the answer of the call that Status runs.
