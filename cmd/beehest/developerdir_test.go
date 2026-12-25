@@ -16,6 +16,7 @@ import (
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/fstree"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/gitexectest"
 	"github.com/tobocop2/beehest/internal/sandbox/gaterun"
 )
 
@@ -33,14 +34,14 @@ func TestGateSandbox_ADeveloperFolderIsReadOnlyInThePlanAndAnEnvInTheRequestCann
 
 	assert.Equal(t, box.Developer, fake.plan.Developer)
 	assert.Subset(t, fake.plan.Read, []string{box.Developer, "/Applications/Xcode.app", "/Library/Preferences/com.apple.dt.Xcode.plist"})
-	assert.NotContains(t, fake.plan.Write, box.Developer)
+	assert.NotContains(t, fake.plan.Write, planned(box.Developer))
 	assert.NotContains(t, fake.plan.Write, "/Applications/Xcode.app")
 
 	assert.Equal(t, box.Developer, lastValue(fake.env, "DEVELOPER_DIR"), "the engine value comes after the request value, so it wins")
 
 	cache := lastValue(fake.env, "xcrun_db")
 	assert.Equal(t, "xcrun_db", filepath.Base(cache))
-	assert.Contains(t, fake.plan.Write, filepath.Dir(cache), "the cache lies in a folder that the plan already writes")
+	assert.Contains(t, fake.plan.Write, planned(filepath.Dir(cache)), "the cache lies in a folder that the plan already writes")
 }
 
 // lastValue returns the value of the last pair of env that sets name: the one that a started process sees.
@@ -196,7 +197,7 @@ func TestDeveloperFolder_TheGateSandboxTakesTheFolderOfTheStart(t *testing.T) {
 	table := newAdapters(nil, nil, nil)
 	table.developer = "/dev-tools"
 
-	box, _, _ := commandsOf(config.Config{}, newWorktrees(nil, flow.Options{StateDir: t.TempDir()}, table.forge, table.writers), &fstree.Folders{}, table)
+	box, _, _ := commandsOf(config.Config{}, newWorktrees(nil, flow.Options{StateDir: t.TempDir()}, table.forge, table.writers, gitexectest.Guard()), &fstree.Folders{}, table)
 
 	assert.Equal(t, "/dev-tools", box.Developer)
 }

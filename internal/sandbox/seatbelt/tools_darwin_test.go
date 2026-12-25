@@ -132,6 +132,33 @@ func TestRun_ALaunchAgentAndAScriptingBridgeLeaveNoFileOutsideThePlan(t *testing
 	assert.Empty(t, entries, "no file appeared outside the plan")
 }
 
+func TestRun_AWritePathThatIsALinkOpensNothingBehindIt(t *testing.T) {
+	t.Parallel()
+
+	plan, dir, env := workPlan(t)
+
+	outside, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+
+	link := filepath.Join(dir, "work")
+	require.NoError(t, os.Symlink(outside, link))
+
+	plan.Write = append([]string{link}, sandbox.SystemWrite()...)
+
+	cmd := command(env, "/usr/bin/touch", filepath.Join(link, "a"))
+	cmd.Dir = "/"
+
+	code, err := New().Run(t.Context(), plan, 0, cmd)
+	require.NoError(t, err)
+	assert.NotZero(t, code)
+	assert.NoFileExists(t, filepath.Join(outside, "a"))
+
+	plan.Write = []string{outside}
+	code, err = New().Run(t.Context(), plan, 0, cmd)
+	require.NoError(t, err)
+	assert.Zero(t, code, "control: the folder itself is writable when the plan names it")
+}
+
 func TestRefuseShim_AShimRunsWhenThePlanHoldsADeveloperFolder(t *testing.T) {
 	t.Parallel()
 

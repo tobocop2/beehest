@@ -12,7 +12,8 @@ import (
 )
 
 // fakeScript records its arguments, stdin, working folder and environment, then acts on the mode file beside it. The grandchild pid goes to a temporary
-// file first and is renamed, so a reader that sees the "grandchild" file sees a complete pid.
+// file first and is renamed, so a reader that sees the "grandchild" file sees a complete pid. install puts the loop of the mode
+// released in the place of RELEASED_LOOP.
 const fakeScript = `#!/bin/bash
 here=$(dirname "$0")
 if [ "$1" = "--version" ]; then
@@ -33,7 +34,7 @@ mode=$(cat "$here/mode" 2>/dev/null)
 case "$mode" in
 chatter) for i in 1 2 3 4 5 6; do echo "tick $i"; done ;;
 silent) sleep 30 ;;
-released) until [ -e "$here/release" ]; do sleep 0.01; done ;;
+released) RELEASED_LOOP ;;
 tools5) for i in 1 2 3 4 5; do echo "tool $i"; done; sleep 30 ;;
 spend5) for i in 1 2 3 4 5; do echo "spent 1"; done; sleep 30 ;;
 spend2) echo "spent 1"; echo "spent 1" ;;
@@ -62,7 +63,7 @@ func install(t *testing.T, name, mode string) string {
 	t.Helper()
 
 	dir := t.TempDir()
-	require.NoError(t, exectest.Write(filepath.Join(dir, name), fakeScript))
+	require.NoError(t, exectest.Write(filepath.Join(dir, name), strings.Replace(fakeScript, "RELEASED_LOOP", exectest.LoopUntil(`[ -e "$here/release" ]`), 1)))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "mode"), []byte(mode), 0o600))
 	t.Setenv("PATH", dir+":/bin:/usr/bin")
 

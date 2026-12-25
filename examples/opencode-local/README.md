@@ -25,7 +25,7 @@ With the model served by Ollama at a context of 32768 tokens, the tool task pass
 ## What the example holds
 
 - `workflow.star` plans, implements, runs the gate, reviews and fixes (up to three passes), pushes the branch and opens a draft pull request.
-- beehest writes the commits of the branch, with the `user.name` and `user.email` of the clone. A clone that lacks one of the two gets `beehest@localhost`, and the merge and the hand-off of beehest refuse a pull request with such a commit.
+- beehest writes the commits of the branch, with the `user.name` and `user.email` of the clone. If the clone lacks one of the two, the run stops before the first agent step. Set both, then run `beehest resume`.
 - `project.star` is the project file. The items are GitHub issues. The agent steps and the gate run in the sandbox.
 - `config/runners.star` declares one OpenCode runner named `local`, and a price of 0 for the local model.
 - `prompts/` holds the prompt of each agent step.

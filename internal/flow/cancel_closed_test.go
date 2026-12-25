@@ -653,6 +653,8 @@ func TestResume_ACancelledRunThatCannotReadItsStoreRowDoesNotResume(t *testing.T
 	counted := &failingRead{Context: engine.ctx}
 	_, err = (&Client{flow: counted}).leaseCut(testRun)
 	require.NoError(t, err)
+	_, _, err = (&Client{flow: counted}).canceledPhaseStep(testRun)
+	require.NoError(t, err)
 
 	err = (&Client{flow: &failingRead{Context: engine.ctx, at: counted.seen + 1}}).resumeCanceled(testRun, "")
 	require.ErrorContains(t, err, "the store failed", "the read of the row that tells a closed run from a canceled one failed")

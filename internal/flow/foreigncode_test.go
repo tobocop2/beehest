@@ -317,6 +317,7 @@ func TestForeignCode_TheExampleStillReviewsAForeignPullRequestInItsPinnedRun(t *
 	t.Parallel()
 
 	rig, world, file := routeRig(t, "dev", "OPEN", "[]")
+	identify(t, rig.dir)
 	rig.h.preflight = otherAccountPull{foreignPulls{preflightOver{world}}}
 	rig.h.hosts = failingHosts{}
 	rig.project.Forge, rig.project.BuildHost, rig.project.BuildHosts = "github", "box", []string{"box"}

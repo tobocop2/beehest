@@ -256,7 +256,7 @@ func newEngineOn(ctx context.Context, cfg config.Config, opts flow.Options, read
 // commandsOf returns the sandbox of the gates and the programs of the command steps over the worktrees. scoped says whether the steps of the engine run in a systemd user scope.
 // The sandbox and the agent steps get the same function, so one test scope decides for every step and one warning names them.
 func commandsOf(cfg config.Config, trees worktrees, folders *fstree.Folders, table adapters) (box gaterun.Sandbox, programs program.Programs, scoped func() bool) {
-	box = newGateSandbox(cfg.Projects, worktree.CloneLock{Repos: trees.repos}, folders)
+	box = newGateSandbox(cfg.Projects, worktree.CloneLock{Repos: trees.repos}, folders, trees.guard)
 	box.Developer = table.developer
 	scoped = proc.ScopesStart(cfg.Agents.ReapLeftovers, proc.ProbeScope, table.runLog.logger)
 	box.Scoped = scoped
@@ -275,7 +275,7 @@ func trackerReaderOf(cfg config.Config, table adapters) trackerReader {
 
 // depsOn builds the deps of the engine over a pool pick and a table of adapters.
 func depsOn(cfg config.Config, opts flow.Options, picks logins, table adapters) flow.Deps {
-	trees := newWorktrees(cfg.Projects, opts, table.forge, table.writers)
+	trees := newWorktrees(cfg.Projects, opts, table.forge, table.writers, table.guard(cfg.Projects))
 	life := newLife(cfg, table, trees)
 	folders := &fstree.Folders{}
 	box, commands, scoped := commandsOf(cfg, trees, folders, table)
@@ -292,8 +292,8 @@ func depsOn(cfg config.Config, opts flow.Options, picks logins, table adapters) 
 
 		RefuseGate: gateRefusal(cfg.Projects, enforcers.Refusal),
 		GateStatus: gateStatusReads{pulls: life.pulls},
-		Repository: repositoryOf(cfg.Projects),
-		Facts:      factsOf(cfg, table), Slots: slotsOf(cfg.Projects), SkillLine: skillLineOf(cfg.Runners, table), CapsCost: capsCostOf(cfg.Runners, table),
+		Repository: repositoryOf(cfg.Projects), GitFolders: trees,
+		Facts: factsOf(cfg, table), Slots: slotsOf(cfg.Projects), SkillLine: skillLineOf(cfg.Runners, table), CapsCost: capsCostOf(cfg.Runners, table),
 	}
 }
 
@@ -380,10 +380,10 @@ func repositoryOf(projects map[string]config.Project) func(string) bool {
 // The projects tell the worktrees and the release which projects have no repository, so a release never reads git in a plain folder. The forge of the
 // table gives the address at which the release reads the branches of the remote.
 func releaseDeps(cfg config.Config, opts flow.Options, table adapters) flow.ReleaseDeps {
-	trees := newWorktrees(cfg.Projects, opts, table.forge, table.writers)
+	trees := newWorktrees(cfg.Projects, opts, table.forge, table.writers, table.guard(cfg.Projects))
 	life := newLife(cfg, table, trees)
 
-	return flow.ReleaseDeps{Lifecycle: life, Beats: life, Trees: treesOf(trees), Place: treesOf(trees), Repository: repositoryOf(cfg.Projects), Merge: life}
+	return flow.ReleaseDeps{Lifecycle: life, Beats: life, Trees: treesOf(trees), Place: treesOf(trees), Repository: repositoryOf(cfg.Projects), GitFolders: trees, Merge: life}
 }
 
 // newLife builds the claim, the renewal and the forge calls of the merge step. The pull request of an item is on the branch named for the item.
@@ -405,12 +405,12 @@ func newLife(cfg config.Config, table adapters, trees worktrees) itemLife {
 // A git call in the clone or a worktree is local and reads no git config of the user (see gitexec), so no setting in the clone config or in a file that
 // an agent wrote can send it to the network or start a program. It sets GIT_TERMINAL_PROMPT=0, so a private repository fails and never waits for a password. roles is the writers table of the caller, so no worktrees value exists
 // without it: a call to a remote of a project with credentials runs as its writer, or is refused when the roles are not loaded, as in the client.
-func newWorktrees(projects map[string]config.Project, opts flow.Options, forges func(model.Project) (forge.Forge, error), roles *writers) worktrees {
+func newWorktrees(projects map[string]config.Project, opts flow.Options, forges func(model.Project) (forge.Forge, error), roles *writers, guard gitexec.Guard) worktrees {
 	repos := reposFolder(opts.StateDir)
-	found := gitexec.NewRepositories(repos)
+	found := gitexec.NewRepositories(repos, guard)
 
 	return worktrees{
-		root: filepath.Join(opts.StateDir, "trees"), repos: repos, projects: projects, forge: forges, roles: roles, disk: newLocalDisk(projects, opts.StateDir),
+		root: filepath.Join(opts.StateDir, "trees"), repos: repos, projects: projects, guard: guard, forge: forges, roles: roles, disk: newLocalDisk(projects, opts.StateDir),
 		git: func(dir string) proc.Runner { return found.Runner(dir, proc.DefaultTimeout) },
 	}
 }

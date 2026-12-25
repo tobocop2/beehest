@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -33,6 +34,68 @@ func TestSecurityRunner_StopsACallThatWaitsOnALockedKeychainAfterTenSeconds(t *t
 
 	require.Equal(t, "security", runner.Binary)
 	require.Equal(t, 10*time.Second, runner.Timeout)
+}
+
+func TestDoctor_AProgramRunsWhenItPrintsItsVersionInTime(t *testing.T) {
+	t.Parallel()
+
+	// The program of "no answer in time" ends well after 5 seconds, so only a limit that holds makes it fail.
+	// The child of "ended well with a child" runs until the test removes the folder of the program. After 400 turns, about 20 seconds, it leaves
+	// a file and ends, so that a check that waits for it fails.
+	child := "n=0; " + exectest.LoopUntil(`[ ! -e "$0" ] || [ $((n=n+1)) -gt 400 ]`) + `; [ $n -gt 400 ] && touch "$0.outlived"`
+	cases := map[string]struct {
+		text  string
+		limit time.Duration
+		want  string
+	}{
+		"told not to track":             {text: "#!/bin/sh\n[ \"$DO_NOT_TRACK\" = 1 ] || { echo tracked; exit 1; }\n", limit: time.Minute},
+		"good":                          {text: "#!/bin/sh\n[ \"$1\" = --version ] && echo 'gh version 2.0.0'\n", limit: time.Minute},
+		"ended well with a child":       {text: "#!/bin/sh\n(" + child + ") &\n", limit: time.Minute},
+		"error on stderr":               {text: "#!/bin/sh\necho 'no config' >&2; echo more >&2; exit 1\n", limit: time.Minute, want: "no config"},
+		"error on stdout":               {text: "#!/bin/sh\necho 'no license'; exit 1\n", limit: time.Minute, want: "no license"},
+		"error with no text":            {text: "#!/bin/sh\nexit 3\n", limit: time.Minute, want: "it ended with exit code 3"},
+		"no answer in time":             {text: "#!/bin/sh\nexec sleep 5\n", limit: time.Second, want: "it gave no answer within 1s"},
+		"not a program of this machine": {text: "\x00\x01\x02", limit: time.Minute, want: "exec format error"},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			path := filepath.Join(t.TempDir(), "gh")
+			require.NoError(t, exectest.Write(path, tc.text))
+
+			err := startsWithin(tc.limit)(context.Background(), path)
+			require.NoFileExists(t, path+".outlived", "the check waited for the child that the program left behind, and not only for the program")
+
+			if tc.want == "" {
+				require.NoError(t, err)
+
+				return
+			}
+
+			require.ErrorContains(t, err, tc.want)
+			require.NotContains(t, err.Error(), path)
+		})
+	}
+}
+
+func TestDoctor_AProgramThatPrintsMuchGivesACutLine(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "gh")
+	require.NoError(t, exectest.Write(path, "#!/bin/sh\nhead -c 100000 /dev/zero | tr '\\0' x >&2; exit 1\n"))
+
+	err := startsWithin(time.Minute)(context.Background(), path)
+
+	require.EqualError(t, err, strings.Repeat("x", startOutputLimit))
+}
+
+func TestDoctor_AProgramHasTenSecondsToPrintItsVersion(t *testing.T) {
+	t.Parallel()
+
+	require.Equal(t, 10*time.Second, startLimit)
+	require.NotNil(t, newDoctor(adapters{}, nil).Starts)
 }
 
 func TestDoctor_TheBdVersionCheckAcceptsANewBdAndRefusesAnOldOne(t *testing.T) {

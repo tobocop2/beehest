@@ -45,19 +45,17 @@ func chooseFrom(table map[string]sandbox.Enforcer, order []string, name string) 
 }
 
 // GitProgram is the git that upload-pack runs as: the program with its links resolved, and each path that it reads to start and to run pack-objects.
+// Shared lists the folders that only other commands of git read: its templates and its system config.
 type GitProgram struct {
 	Binary string
 	Reads  []string
+	Shared []string
 }
 
-// findGit returns the git that the search path paths finds, with the program, its exec path and the libraries that it loads as the paths it reads. Any
+// findGit returns the git behind the one that the search path paths finds, with the program, its exec path and the libraries that it loads as the paths it reads. Any
 // of them that cannot be found is an error, so the copy never runs with a read set that is unknown.
 func findGit(ctx context.Context, paths string) (GitProgram, error) {
-	binary, err := proc.LookPath(model.ToolGit, paths)
-	if err == nil {
-		binary, err = filepath.EvalSymlinks(binary)
-	}
-
+	binary, err := lookGit(paths)
 	if err != nil {
 		return GitProgram{}, fmt.Errorf("find git: %w", err)
 	}
@@ -67,12 +65,42 @@ func findGit(ctx context.Context, paths string) (GitProgram, error) {
 		return GitProgram{}, fmt.Errorf("find the exec path of %s: %w", binary, err)
 	}
 
+	binary = behind(binary, execPath)
+
 	libraries, err := gitLibraries(ctx, binary)
 	if err != nil {
 		return GitProgram{}, fmt.Errorf("find the libraries of %s: %w", binary, err)
 	}
 
-	return GitProgram{Binary: binary, Reads: append([]string{binary, execPath}, libraries...)}, nil
+	return GitProgram{Binary: binary, Reads: append([]string{binary, execPath}, libraries...), Shared: sharedOf(execPath)}, nil
+}
+
+// lookGit returns the git that the search path paths finds, with its links resolved.
+func lookGit(paths string) (string, error) {
+	binary, err := proc.LookPath(model.ToolGit, paths)
+	if err != nil {
+		return "", err
+	}
+
+	return filepath.EvalSymlinks(binary)
+}
+
+// sharedOf returns the folders share/git-core and etc of the installation whose exec path is libexec/git-core or lib/git-core.
+func sharedOf(execPath string) []string {
+	prefix := filepath.Dir(filepath.Dir(execPath))
+
+	return []string{filepath.Join(prefix, "share", "git-core"), filepath.Join(prefix, "etc")}
+}
+
+// behind returns the git in execPath, or binary when execPath holds none. The git of a search path can be a script or a shim that starts the one in its
+// exec path, and an enforcer needs the program itself.
+func behind(binary, execPath string) string {
+	found, err := filepath.EvalSymlinks(filepath.Join(execPath, model.ToolGit))
+	if err != nil {
+		return binary
+	}
+
+	return found
 }
 
 // gitExecPath returns the folder of the git programs that binary runs, such as pack-objects, with its links resolved.

@@ -114,7 +114,7 @@ func disposableTreeAt(ctx context.Context, dir, tmp, at string, clone Source) (g
 		return gitexec.Repository{WorkTree: dir}, func() {}, nil
 	}
 
-	work := filepath.Join(tmp, "work")
+	work, ctx := filepath.Join(tmp, "work"), gitexec.WithProjectFolder(ctx, dir)
 
 	if err := clone.Hold(ctx, func() error { return addCopy(ctx, clone, dir, tmp, work, at) }); err != nil {
 		return gitexec.Repository{}, nil, err

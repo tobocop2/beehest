@@ -59,10 +59,33 @@ func (p SandboxPlan) LoginFolder() string {
 	return filepath.Join(p.Temp, "login")
 }
 
+// GoEnv returns the Go variables that make the go command read the module cache with no network, or none for a plan with no cache.
+// GOFLAGS is empty, so a -mod of the owner does not reach the shell.
+func (p SandboxPlan) GoEnv() map[string]string {
+	if p.ModuleCache == "" {
+		return nil
+	}
+
+	return map[string]string{"GOMODCACHE": p.ModuleCache, "GOPROXY": "off", "GOTOOLCHAIN": "local", "GOFLAGS": ""}
+}
+
+// ConfinedGoEnv returns GoEnv with the build cache in the temporary folder of the plan, for a CLI that the runner confines: its shell keeps the home folder
+// of the owner, where the go command cannot write its build cache.
+func (p SandboxPlan) ConfinedGoEnv() map[string]string {
+	env := p.GoEnv()
+	if env != nil {
+		env["GOCACHE"] = filepath.Join(p.Temp, "go-build")
+	}
+
+	return env
+}
+
 // GitIdentity is the user.name and the user.email of a git commit.
 type GitIdentity struct {
 	Name  string
 	Email string
+	// Err says that git could not read one of the two. An unset value is empty with no error.
+	Err error
 }
 
 // versionOf reads the version that the CLI prints for --version.

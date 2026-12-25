@@ -59,7 +59,7 @@ func assertDeveloper(t *testing.T, plan sandbox.Plan, env []string) {
 
 	cache, _ := lastOf(env, "xcrun_db")
 	assert.Equal(t, "xcrun_db", filepath.Base(cache))
-	assert.Contains(t, plan.Write, filepath.Dir(cache), "the cache lies in a folder that the plan writes without the developer folder too")
+	assert.Contains(t, plan.Write, planned(t, filepath.Dir(cache)), "the cache lies in a folder that the plan writes without the developer folder too")
 }
 
 func TestRunner_EveryStartOfAConfinedCliReadsTheDeveloperFolderAndKeepsItsOwnVariables(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process

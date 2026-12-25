@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -36,6 +37,8 @@ type worktrees struct {
 	root     string
 	repos    string
 	projects map[string]config.Project
+	// guard confines the git calls in the clones and the worktrees.
+	guard gitexec.Guard
 	// git runs git in the clone and its worktrees, with the file transport only. remote replaces the runner of the owner for the calls that reach the
 	// remote of a project with no credentials; nil runs the real one (see reach).
 	git    func(dir string) proc.Runner
@@ -108,7 +111,22 @@ func (w worktrees) WithTree(ctx context.Context, project, item string, fn func(d
 
 // Identity returns the user.name and the user.email that the git of the engine reads in the folder dir.
 func (w worktrees) Identity(ctx context.Context, dir string) agent.GitIdentity {
-	return worktree.GitIdentity(ctx, gitexec.NewRepositories(w.repos).Runner(dir, proc.DefaultTimeout))
+	return worktree.GitIdentity(ctx, gitexec.NewRepositories(w.repos, w.guard).Runner(dir, proc.DefaultTimeout))
+}
+
+// GitFolder returns the git folder outside the folder of the item (see gitexec.GitFolder).
+func (w worktrees) GitFolder(project, item string) string {
+	return gitexec.GitFolder(w.plainFolder(project, item))
+}
+
+// KeepGitFolder gives the git folder that a run holds to the git calls in the folder of the item.
+func (w worktrees) KeepGitFolder(project, item, folder string) {
+	w.guard.KeepGitFolder(w.plainFolder(project, item), folder)
+}
+
+// plainFolder is the folder of an item of a project with no repository.
+func (w worktrees) plainFolder(project, item string) string {
+	return filepath.Join(w.root, model.SafeName(project), model.SafeName(item))
 }
 
 // treeFinder is what the agents need of the worktrees.

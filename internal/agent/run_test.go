@@ -198,7 +198,7 @@ func TestRunner_RefusesACapThatTheCLIHasNoFlagFor(t *testing.T) { //nolint:paral
 	budget := agent.Runner{}.Run(context.Background(), f.spec)
 
 	assert.Equal(t, agent.OutcomeNotStarted, budget.Outcome)
-	assert.Contains(t, budget.Note, "no option to cap the cost, so the run does not start. Set agents.max_budget_usd to 0. If the agent() call sets max_budget_usd, also remove it, run beehest cancel <item> and start a new beehest run. The finished steps of this run are lost, because resume keeps the cap that the step started with.")
+	assert.Contains(t, budget.Note, "no option to cap the cost, so the run does not start. Set agents.max_budget_usd to 0. If the agent() call sets max_budget_usd, also remove it and run beehest resume <item> --on-this-file. The finished steps stay")
 }
 
 // noFlags is an adapter whose CLI has no model, resume or cap option.
@@ -679,4 +679,42 @@ func fileExists(path string) bool {
 	_, err := os.Stat(path)
 
 	return err == nil
+}
+
+// hourAdapter is an adapter whose profile has a default total limit of one hour, as the ones of Codex and OpenCode have.
+type hourAdapter struct{ agent.Adapter }
+
+func (a hourAdapter) Profile() agent.Profile {
+	profile := a.Adapter.Profile()
+	profile.DefaultTimeout = time.Hour
+
+	return profile
+}
+
+func TestRunner_TheDefaultTotalLimitHoldsOnlyForARunThatSetsNoLimit(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	for name, tc := range map[string]struct {
+		total, idle time.Duration
+		want        []time.Duration
+	}{
+		"no limit":        {want: []time.Duration{time.Hour}},
+		"a total limit":   {total: 2 * time.Hour, want: []time.Duration{2 * time.Hour}},
+		"an idle limit":   {idle: 90 * time.Minute, want: []time.Duration{90 * time.Minute}},
+		"both limits":     {total: 2 * time.Hour, idle: 90 * time.Minute, want: []time.Duration{2 * time.Hour, 90 * time.Minute}},
+		"an idle below 0": {idle: -time.Minute, want: []time.Duration{time.Hour}},
+	} {
+		f := newFixture(t, "claude", claude.Name, "")
+		f.spec.Adapter = hourAdapter{claude.New(nil)}
+		f.spec.Timeout, f.spec.IdleTimeout = tc.total, tc.idle
+
+		var limits []time.Duration
+
+		got := agent.Runner{AfterFunc: func(limit time.Duration, _ func()) agent.Timer {
+			limits = append(limits, limit)
+
+			return &fakeClock{}
+		}}.Run(context.Background(), f.spec)
+
+		assert.Equal(t, agent.OutcomeExited, got.Outcome, name)
+		assert.Equal(t, tc.want, limits, "%s: each limit that a timer of the run got", name)
+	}
 }

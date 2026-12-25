@@ -31,6 +31,7 @@ project(
     # sandbox_deny = ["~/.config/vault"],  # optional; extra credential paths, added to the built-in list
     # gate_network = ["proxy.golang.org"],  # optional; domains that the gate command can reach when the project has `sandbox = "on"` and the gate runs on this machine. The default is no network.
     # gate_allow_write = ["~/go/pkg"],      # optional; extra paths that the gate command can write. Relative paths start at the work folder.
+    # gate_env = ["JAVA_HOME"],             # optional; the names of the variables of beehest that the gate command gets in the sandbox. It always gets PATH, HOME, the locale and the certificate variables. The first line of the gate output names each variable that it gets
     # sandbox_enforcer = "auto",            # optional; "auto" (the default) picks the best enforcer that can run here. "landlock" names one (Linux 6.7 or later).
     # vars holds the free settings of your workflow: any string keys, with None, bool, string, number, list and dict values. `facts().vars` returns them as written. The engine reads no key.
     # The remediation example reads these keys from it, and puts them into the prompt of each agent. A key that vars leaves out is empty.

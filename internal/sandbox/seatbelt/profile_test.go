@@ -26,6 +26,16 @@ func TestProfile_DeniesByDefaultAndOpensNoNetworkWithoutAPort(t *testing.T) {
 	assert.NotContains(t, strings.Join(defines, " "), "PORT")
 }
 
+func TestProfile_ACommandReadsTheArgumentsAndTheEnvironmentOfItselfOnly(t *testing.T) {
+	t.Parallel()
+
+	text, _ := seatbelt.Profile(sandbox.Plan{}, 0)
+
+	assert.Contains(t, text, "(allow sysctl-read)\n(deny sysctl-read (sysctl-name-prefix \"kern.procargs\"))\n", "the last rule that matches decides, so the denial follows")
+	assert.Contains(t, text, "(deny process-info*)\n(allow process-info* (target self))\n")
+	assert.Equal(t, 3, strings.Count(text, "sysctl-read")+strings.Count(text, "(allow process-info*"), "no later rule opens them again")
+}
+
 func TestProfile_ALookupOfASystemServiceNamesTheService(t *testing.T) {
 	t.Parallel()
 
@@ -173,10 +183,12 @@ func TestProfile_ASymbolicLinkIsFollowedBecauseSeatbeltComparesTheRealPath(t *te
 	link := filepath.Join(dir, "link")
 	require.NoError(t, os.Symlink(dir, link))
 
-	_, defines := seatbelt.Profile(sandbox.Plan{Write: []string{link, filepath.Join(dir, "absent")}}, 0)
+	_, defines := seatbelt.Profile(sandbox.Plan{Read: []string{link}, Write: []string{link, filepath.Join(link, "absent")}}, 0)
 
-	assert.Contains(t, defines, "W0="+dir)
-	assert.Contains(t, defines, "W1="+filepath.Join(dir, "absent"), "a path that does not exist is kept as it is")
+	assert.Contains(t, readsOf(defines), dir)
+	assert.NotContains(t, defines, "W0="+dir, "the last name of a write path is never followed")
+	assert.Contains(t, defines, "W0="+link)
+	assert.Contains(t, defines, "W1="+filepath.Join(dir, "absent"), "the folder that holds a write path is followed")
 }
 
 // readsOf returns the paths of the read rules among the -D arguments of a profile.
@@ -363,4 +375,45 @@ func deniesOf(defines []string) []string {
 	}
 
 	return denies
+}
+
+func TestProfile_AClosedPathIsDeniedForWriteOnlyAfterTheAllowRules(t *testing.T) {
+	t.Parallel()
+
+	work := sandbox.RealPath(t.TempDir())
+	text, defines := seatbelt.Profile(sandbox.Plan{Write: []string{work}, DenyWrite: []string{filepath.Join(work, ".git")}}, 0)
+
+	allow, deny := strings.Index(text, `(param "W0")`), strings.Index(text, `(deny file-write* (subpath (param "C0")))`)
+	assert.Positive(t, allow)
+	assert.Greater(t, deny, allow, "the last rule that matches a path decides")
+	assert.Contains(t, defines, "C0="+filepath.Join(work, ".git"))
+}
+
+func TestProfile_AWriteFolderAndAFolderThatHoldsAClosedPathCannotBeMovedOrRemoved(t *testing.T) {
+	t.Parallel()
+
+	work, other := sandbox.RealPath(t.TempDir()), sandbox.RealPath(t.TempDir())
+	inner := filepath.Join(work, "a", "b")
+
+	text, defines := seatbelt.Profile(sandbox.Plan{
+		Write:     []string{work, filepath.Join(work, "a"), other},
+		DenyWrite: []string{filepath.Join(inner, "one"), filepath.Join(inner, "two"), "/closed/by/default"},
+	}, 0)
+
+	var held []string
+
+	for _, define := range defines {
+		if name, value, _ := strings.Cut(define, "="); strings.HasPrefix(name, "H") {
+			held = append(held, value)
+			assert.Contains(t, text, `(deny file-write-unlink (literal (param "`+name+`")))`)
+		}
+	}
+
+	assert.ElementsMatch(t, []string{inner, filepath.Join(work, "a"), work, other}, held, "each folder once, up to the outermost write folder")
+
+	text, _ = seatbelt.Profile(sandbox.Plan{Write: []string{"/"}, DenyWrite: []string{"/closed"}}, 0)
+	assert.Equal(t, 1, strings.Count(text, "file-write-unlink"), "the root holds a closed path at its top")
+
+	text, _ = seatbelt.Profile(sandbox.Plan{Write: []string{os.DevNull, filepath.Join(work, "none")}}, 0)
+	assert.NotContains(t, text, "file-write-unlink", "a file and a missing path can be replaced")
 }

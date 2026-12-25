@@ -193,7 +193,7 @@ func TestSpawnGather_AFailRaiseLeavesNoPhaseWaitingOrRunningAndAResumeRunsThemAg
 	assert.Positive(t, phaseCount(t, engine), "the child did start a phase")
 	assert.Zero(t, phaseCount(t, engine, dbos.WorkflowStatusEnqueued, dbos.WorkflowStatusPending), "the raise canceled the phase of the canceled child")
 
-	// A resume reopens the canceled item and the canceled phase under it, so the item finishes.
+	// A resume reopens the canceled item, which starts its canceled call as a new phase, so the item finishes.
 	failing.Store(false)
 	close(h.agents.gate)
 

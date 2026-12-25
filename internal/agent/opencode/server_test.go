@@ -6,6 +6,8 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +17,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/agent/opencode"
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/sandbox/landlock"
 )
 
@@ -40,23 +43,29 @@ func TestMain(m *testing.M) {
 // fakePasswordArg carries to the fake server the value of OPENCODE_PASSWORD that the fake opencode script was started with.
 const fakePasswordArg = "--fake-password"
 
-// fakeServe listens on the host and the port that the arguments name, prints the listen line of OpenCode 2.x, and serves until it is killed. It answers "ok" to a request that carries the password of
-// fakePasswordArg, and 401 to any other request or when that password is empty.
-func fakeServe(args []string) int {
-	host, port, password := "127.0.0.1", "0", ""
+// testProcessArg carries to the fake server the id of the test process.
+const testProcessArg = "--test-process"
 
-	for i := 0; i+1 < len(args); i++ {
-		switch args[i] {
-		case "--port":
-			port = args[i+1]
-		case "--hostname":
-			host = args[i+1]
-		case fakePasswordArg:
-			password = args[i+1]
-		}
+// argument is the argument that follows name, or missing when args has none.
+func argument(args []string, name, missing string) string {
+	if i := slices.Index(args, name); i >= 0 && i+1 < len(args) {
+		return args[i+1]
 	}
 
-	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", net.JoinHostPort(host, port))
+	return missing
+}
+
+// fakeServe listens on the host and the port that the arguments name, prints the listen line of OpenCode 2.x, and serves until it is killed or the test process is gone. It answers "ok" to a request that carries the password of
+// fakePasswordArg, and 401 to any other request or when that password is empty.
+func fakeServe(args []string) int {
+	password := argument(args, fakePasswordArg, "")
+
+	pid, err := strconv.Atoi(argument(args, testProcessArg, ""))
+	if err != nil {
+		return 1
+	}
+
+	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", net.JoinHostPort(argument(args, "--hostname", "127.0.0.1"), argument(args, "--port", "0")))
 	if err != nil {
 		return 1
 	}
@@ -74,7 +83,13 @@ func fakeServe(args []string) int {
 
 	_, _ = io.WriteString(os.Stdout, "server listening on http://"+ln.Addr().String()+"\n") //nolint:errcheck // a fake server
 
-	_ = server.Serve(ln) //nolint:errcheck // the server runs until it is killed
+	go func() {
+		exectest.AwaitGone(pid)
+
+		_ = ln.Close() // the process ends next
+	}()
+
+	_ = server.Serve(ln) //nolint:errcheck // the server ends with an error when its listener closes
 
 	return 0
 }
@@ -86,7 +101,7 @@ func servesWithTheTestBinary() string {
 		self = os.Args[0]
 	}
 
-	return "if [ \"$1\" = serve ]; then exec '" + self + "' " + fakeServeArg + " \"$@\" " + fakePasswordArg + " \"$OPENCODE_PASSWORD\"; fi\n"
+	return "if [ \"$1\" = serve ]; then exec '" + self + "' " + fakeServeArg + " \"$@\" " + fakePasswordArg + " \"$OPENCODE_PASSWORD\" " + testProcessArg + " " + strconv.Itoa(os.Getpid()) + "; fi\n"
 }
 
 // stubEntry is the entry of a model of opencode.json in the answer of the models route of OpenCode 2.5.1, as the M3 printed it.

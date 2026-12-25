@@ -23,10 +23,12 @@ var errEmptyLogin = errors.New("no agent login for this step: add a runner to ru
 // Resume is the session to continue, empty for a fresh session. Model, Timeout and IdleTimeout are zero when the step sets none.
 type AgentRequest struct {
 	// Run is the id of the run that queued the step. Call is the name of the agent call, such as agent:fix#1. Both stay the same on a replay.
-	Run         string
-	Call        string
-	Item        string
-	Project     string
+	Run     string
+	Call    string
+	Item    string
+	Project string
+	// StateID names the state folder that started the run. It is empty for a run that recorded none.
+	StateID     string
 	Login       string
 	Prompt      string
 	Resume      string
@@ -464,6 +466,8 @@ type Deps struct {
 	// Repository says whether a project has a git repository. A nil Repository means every project has one.
 	// The item folder of a project with no repository is a plain folder: no step reads git there, and the git builtins refuse the project.
 	Repository func(project string) bool
+	// GitFolders reads and keeps the git folder of an item of a project with no repository. A nil value reads none.
+	GitFolders gitFolders
 	// Facts returns the project as the config holds it. The `facts` builtin reads it in a recorded step. A nil Facts means every project has no facts.
 	Facts func(project string) model.Project
 	// SkillLine returns the line that makes the agent CLI of a runner load a skill before its first turn, as the first line of the prompt, or an empty text when the CLI has none.

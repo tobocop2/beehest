@@ -7,7 +7,8 @@ import (
 )
 
 // Plain returns the launch of a run with no sandbox. Each folder of a file of in.Write is added as a writable root (--add-dir).
-// The read-only sandbox of a run that may not edit ignores that root, so the answer of such a run carries the outputs. The skills list is not used: the profile has no SkillLine.
+// The read-only sandbox of a run that may not edit ignores that root, so the answer of such a run carries the outputs. The launch adds nothing for
+// a skill of in.Skills: Codex loads every skill of the skills folder of CODEX_HOME itself, and that is the folder where the engine finds the declared ones.
 func (Adapter) Plain(in agent.LaunchInput) agent.Launch {
 	return agent.Launch{Args: slices.Concat(subagentsOff(in), addDirs(in.Write))}.WithAnswer(in)
 }

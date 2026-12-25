@@ -119,7 +119,7 @@ func TestSandboxOf_AppliesToAProjectWithTheSandboxOnAndGivesACommandItsOwnNetwor
 
 	_, code = given.Asked("p", &model.Sandbox{}).RunOwn(t.Context(), "p", own, []string{"true"}, nil, 0)
 	require.Zero(t, code)
-	assert.Contains(t, fake.plan.Write, own, "a folder that beehest made for the command may be written")
+	assert.Contains(t, fake.plan.Write, planned(own), "a folder that beehest made for the command may be written")
 
 	_, code = given.Asked("p", nil).Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 	require.Zero(t, code)

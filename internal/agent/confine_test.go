@@ -3,6 +3,7 @@ package agent_test
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"net"
 	"os"
 	"os/exec"
@@ -59,6 +60,8 @@ type startingEnforcer struct {
 	startErr error
 	// login is the config folder that the CLI got, and seeded the text of its settings.json at the start.
 	login, seeded string
+	// loginFiles are the files of that folder at the start, by path inside it, in sorted order.
+	loginFiles []string
 	// configSeen is the text of opencode/opencode.json under the XDG_CONFIG_HOME that the CLI got, or "" when that folder had none.
 	configSeen string
 }
@@ -89,6 +92,8 @@ func (e *startingEnforcer) Start(ctx context.Context, plan sandbox.Plan, port in
 		e.seeded = string(raw)
 	}
 
+	e.loginFiles = filesOf(e.login)
+
 	if configHome != "" {
 		if raw, err := os.ReadFile(filepath.Join(configHome, "opencode", "opencode.json")); err == nil { //nolint:gosec // a path that the run of the test made
 			e.configSeen = string(raw)
@@ -103,6 +108,21 @@ func (e *startingEnforcer) Start(ctx context.Context, plan sandbox.Plan, port in
 	child.Env, child.Stdin, child.Stdout, child.Stderr = cmd.Env, cmd.Stdin, cmd.Stdout, cmd.Stderr
 
 	return child, child.Start()
+}
+
+// filesOf returns the path of each file below the folder, in sorted order. It is nil for a folder that does not exist.
+func filesOf(folder string) []string {
+	var names []string
+
+	_ = filepath.WalkDir(folder, func(path string, entry fs.DirEntry, err error) error { //nolint:errcheck // a folder that cannot be read has no files here
+		if err == nil && !entry.IsDir() {
+			names = append(names, strings.TrimPrefix(path, folder+"/"))
+		}
+
+		return err
+	})
+
+	return names
 }
 
 // listening reports whether something accepts a connection on the port of the local host.
@@ -160,11 +180,11 @@ func TestRunner_AnAdapterWithNoSandboxOfItsOwnRunsTheWholeCliUnderTheEnforcerWit
 	assert.Contains(t, enforcer.plan.Read, f.records, "the folder of the CLI is readable")
 	assert.Contains(t, enforcer.plan.Write, f.work)
 	assert.NotContains(t, enforcer.plan.Read, f.config, "the shared login folder is closed: the engine copied the login before the enforcer started")
-	assert.NotContains(t, enforcer.plan.Write, f.config, "and a shell of the step cannot change the login or plant a plugin in it")
+	assert.NotContains(t, enforcer.plan.Write, planned(t, f.config), "and a shell of the step cannot change the login or plant a plugin in it")
 	assert.NotContains(t, enforcer.plan.Read, "", "the read list holds no empty path")
 	assert.Equal(t, "login", enforcer.seeded, "the CLI got a copy of the files that the profile seeds")
 	assert.NotEqual(t, f.config, enforcer.login, "in a login folder of its own")
-	assert.Contains(t, enforcer.plan.Write, filepath.Dir(enforcer.login), "which the plan lets it write")
+	assert.Contains(t, enforcer.plan.Write, planned(t, filepath.Dir(enforcer.login)), "which the plan lets it write")
 	assert.Contains(t, enforcer.plan.Write, filepath.Dir(out), "the folder of the output file is writable")
 	assert.True(t, enforcer.plan.Network)
 	assert.Equal(t, []string{"api.example.org"}, enforcer.plan.Domains)
@@ -316,6 +336,16 @@ func outerBoxed(t *testing.T) (*fixture, *startingEnforcer) {
 	return f, enforcer
 }
 
+// planned returns the path that a plan holds for the write path path: the real folder, with the last name as it is.
+func planned(t *testing.T, path string) string {
+	t.Helper()
+
+	exact, err := sandbox.ExactPath(path)
+	require.NoError(t, err)
+
+	return exact
+}
+
 func TestRunner_ACliWhoseSandboxNeedsAnOuterLayerRunsUnderTheEnforcerWithTheWritePathsOfThePlan(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
 	f, enforcer := outerBoxed(t)
 	out := filepath.Join(t.TempDir(), "outputs", "1.step", "output.json")
@@ -330,9 +360,9 @@ func TestRunner_ACliWhoseSandboxNeedsAnOuterLayerRunsUnderTheEnforcerWithTheWrit
 	assert.Equal(t, "do the step", record(t, f.records, "stdin"), "the prompt reached the CLI on its standard input")
 
 	assert.Contains(t, enforcer.plan.Write, f.work, "a step that may edit writes the work folder")
-	assert.Contains(t, enforcer.plan.Write, f.spec.Sandbox.GitDirs[0], "a commit writes the shared git directory")
+	assert.Contains(t, enforcer.plan.Write, planned(t, f.spec.Sandbox.GitDirs[0]), "a commit writes the shared git directory")
 	assert.Contains(t, enforcer.plan.Write, filepath.Dir(out), "the folder of the output file is writable")
-	assert.Contains(t, enforcer.plan.Write, f.config, "the CLI writes its session to the config folder of the runner")
+	assert.Contains(t, enforcer.plan.Write, planned(t, f.config), "the CLI writes its session to the config folder of the runner")
 	assert.Contains(t, enforcer.plan.Read, f.records, "the folder of the CLI is readable")
 	assert.False(t, enforcer.plan.Network, "the CLI reaches its own servers: the outer layer starts no proxy")
 	assert.Empty(t, enforcer.plan.Domains)
@@ -348,7 +378,7 @@ func TestRunner_AReviewRunUnderTheOuterLayerGetsNoWriteRuleForTheWorkFolder(t *t
 	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
 	assert.Contains(t, enforcer.plan.Read, f.work, "a review reads the work folder")
 	assert.NotContains(t, enforcer.plan.Write, f.work, "a review cannot write it")
-	assert.Contains(t, enforcer.plan.Write, f.spec.Sandbox.GitDirs[0])
+	assert.Contains(t, enforcer.plan.Write, planned(t, f.spec.Sandbox.GitDirs[0]))
 }
 
 func TestRunner_ACliWhoseSandboxNeedsAnOuterLayerRunsUnderItsOwnSandboxAloneWhenTheSpecNamesNoEnforcer(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
@@ -413,6 +443,17 @@ func TestConfinePlan_CarriesTheDenyExceptionsToTheEnforcer(t *testing.T) { //nol
 	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
 	assert.Equal(t, []string{".env.example", ".env.dist"}, enforcer.plan.DenyReadExcept, "the names that the enforcer may let through reach it with the deny patterns")
 	assert.Equal(t, f.spec.Sandbox.DenyPatterns, enforcer.plan.DenyRead)
+}
+
+func TestConfinePlan_CarriesTheClosedWritePathsToTheEnforcer(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, enforcer := confined(t, "")
+	work := sandbox.RealPath(f.work)
+	f.spec.Sandbox.DenyWrite = []string{filepath.Join(work, ".git")}
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assert.Equal(t, []string{filepath.Join(work, ".git")}, enforcer.plan.DenyWrite)
 }
 
 func TestRunner_ARunUnderTheOuterLayerGivesTheEnforcerNoExceptionList(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process

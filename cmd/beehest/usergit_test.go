@@ -19,6 +19,7 @@ import (
 	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/gitexectest"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
@@ -61,7 +62,7 @@ func TestEngineGit_ACommitIsUnsignedAndRunsNoSigningProgramOfTheUserGlobalConfig
 	runGit(t, repoWithCommit(t), "clone", "-q", "--bare", ".", remote)
 
 	projects := map[string]config.Project{"p": {Project: model.Project{Name: "p", Source: remote, BaseBranch: "main", Forge: forgegithub.Name}}}
-	trees := newWorktrees(projects, flow.Options{StateDir: evaluated(t, t.TempDir())}, nil, nil)
+	trees := newWorktrees(projects, flow.Options{StateDir: evaluated(t, t.TempDir())}, nil, nil, gitexectest.Guard())
 
 	home := evaluated(t, t.TempDir())
 	ran := filepath.Join(evaluated(t, t.TempDir()), "signed")
@@ -95,10 +96,10 @@ func TestEngineGit_NoCallOnAnItemWorktreeRunsTheFsmonitorOfTheUserGlobalConfig(t
 	runGit(t, repoWithCommit(t), "clone", "-q", "--bare", ".", remote)
 
 	projects := map[string]config.Project{"p": {Project: model.Project{Name: "p", Source: remote, BaseBranch: "main", Forge: forgegithub.Name}}}
-	trees := newWorktrees(projects, flow.Options{StateDir: evaluated(t, t.TempDir())}, nil, nil)
+	trees := newWorktrees(projects, flow.Options{StateDir: evaluated(t, t.TempDir())}, nil, nil, gitexectest.Guard())
 	built := func(model.Project) (forge.Forge, error) { return fileForge{dir: t.TempDir()}, nil }
 	pushes := pushing(pulls{projects: projects, forge: built, trees: trees})
-	runs := program.Programs{Local: program.LocalRunner(repositoryOf(projects), gitexec.NewRepositories(trees.repos))}
+	runs := program.Programs{Local: program.LocalRunner(repositoryOf(projects), gitexec.NewRepositories(trees.repos, gitexectest.Guard()))}
 
 	ran := plantedFsmonitor(t)
 

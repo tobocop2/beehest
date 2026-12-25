@@ -11,6 +11,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/gitexectest"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/sandbox"
 	"github.com/tobocop2/beehest/internal/sandbox/seatbelt"
@@ -30,7 +31,7 @@ func makeGate(t *testing.T, command string) (string, int) {
 		t.Skipf("xcrun finds no make here: %v", err)
 	}
 
-	box := newGateSandbox(sandboxedProject(model.SandboxOn, config.LocalHost), worktree.CloneLock{Repos: t.TempDir()}, nil)
+	box := newGateSandbox(sandboxedProject(model.SandboxOn, config.LocalHost), worktree.CloneLock{Repos: t.TempDir()}, nil, gitexectest.Guard())
 	folder, err := adapters{}.developerFolder(config.Config{})
 	require.NoError(t, err)
 

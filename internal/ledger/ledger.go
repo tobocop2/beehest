@@ -77,7 +77,8 @@ type Ledger struct {
 	db *sql.DB
 
 	// running holds the ids of the executions that this process started and has not ended. Their cost is not unknown yet: it is still to come.
-	mu      sync.Mutex
+	// A start and an end hold mu while they change the row and its id here, and a sum holds it while it reads both, so no sum sees one without the other.
+	mu      sync.RWMutex
 	running map[string]struct{}
 }
 

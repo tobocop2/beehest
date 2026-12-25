@@ -10,6 +10,8 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -19,6 +21,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/sandbox"
 )
 
@@ -524,4 +527,102 @@ func TestStartNamespaced_AStartThatFailsIsReported(t *testing.T) {
 	e.lookPath = func(string) (string, error) { return "", exec.ErrNotFound }
 	_, err = e.Start(t.Context(), plan, 0, cmd)
 	require.ErrorContains(t, err, "Install bubblewrap, then run the step again.")
+}
+
+func TestStart_AClosedPathInAWriteFolderIsMountedReadOnlyWithAndWithoutTheNetworkNamespace(t *testing.T) {
+	t.Parallel()
+
+	work := t.TempDir()
+	closed := filepath.Join(work, ".git")
+	require.NoError(t, os.Mkdir(closed, 0o700))
+
+	self, err := os.Executable()
+	require.NoError(t, err)
+
+	mounts := []string{"bwrap", "--dev-bind", "/", "/", "--ro-bind", closed, closed}
+	plan := sandbox.Plan{Write: []string{work}, DenyWrite: []string{closed}}
+
+	child, err := namespaceEnforcer(t).Start(t.Context(), plan, 0, sandbox.Command{Argv: []string{"true"}, Dir: "/"})
+	require.NoError(t, err)
+	require.NoError(t, child.Wait())
+	assert.Equal(t, append(slices.Clone(mounts), "--", self, helperArg), child.Args)
+
+	plan.Loopback = []int{4101}
+	child, err = namespaceEnforcer(t).Start(t.Context(), plan, 0, sandbox.Command{Argv: []string{"true"}, Dir: "/"})
+	require.NoError(t, err)
+	require.NoError(t, child.Wait())
+	assert.Equal(t, append(slices.Clone(mounts), "--unshare-net", "--", self, netnsArg), child.Args)
+}
+
+func TestStart_AClosedPathWithNoBubblewrapStartsNoCommand(t *testing.T) {
+	t.Parallel()
+
+	e := New()
+	e.lookPath = func(string) (string, error) { return "", exec.ErrNotFound }
+	work := t.TempDir()
+
+	_, err := e.Start(t.Context(), sandbox.Plan{Write: []string{work}, DenyWrite: []string{work}}, 0, sandbox.Command{Argv: []string{"true"}, Dir: "/"})
+	require.ErrorContains(t, err, "Install bubblewrap")
+}
+
+// holderPlan returns a plan that closes a folder below another folder of the write folder, and that folder.
+func holderPlan(t *testing.T) (sandbox.Plan, string) {
+	t.Helper()
+
+	work := t.TempDir()
+	closed := filepath.Join(work, "a", ".husky")
+	require.NoError(t, os.MkdirAll(closed, 0o700))
+
+	return sandbox.Plan{Write: []string{work}, DenyWrite: []string{closed}}, filepath.Dir(closed)
+}
+
+// bubblewrapOf returns an enforcer whose bubblewrap is a program with the text script.
+func bubblewrapOf(t *testing.T, script string) Enforcer {
+	t.Helper()
+
+	program := filepath.Join(t.TempDir(), namespaceProgram)
+	require.NoError(t, exectest.Write(program, script))
+
+	e := New()
+	e.lookPath = func(string) (string, error) { return program, nil }
+
+	return e
+}
+
+func TestStart_AFolderThatHoldsAClosedPathIsAMountOfAnOpenFolder(t *testing.T) {
+	t.Parallel()
+
+	plan, holder := holderPlan(t)
+	e, cmd := bubblewrapOf(t, "#!/bin/sh\nexit 0\n"), sandbox.Command{Argv: []string{"true"}, Dir: "/"}
+
+	child, err := e.Start(t.Context(), plan, 0, cmd)
+	require.NoError(t, err)
+	require.NoError(t, child.Wait())
+	assert.Equal(t, []string{"bwrap", "--dev-bind", "/", "/", "--bind-fd", "4", holder, "--ro-bind", plan.DenyWrite[0], plan.DenyWrite[0], "--"}, child.Args[:11])
+	require.Len(t, child.ExtraFiles, 2, "the spec on descriptor 3 and the folder on descriptor 4")
+	require.ErrorIs(t, child.ExtraFiles[1].Close(), os.ErrClosed, "the start closes its own copy")
+
+	plan.Loopback = []int{4101}
+	child, err = e.Start(t.Context(), plan, 0, cmd)
+	require.NoError(t, err)
+	require.NoError(t, child.Wait())
+	assert.Equal(t, []string{"--bind-fd", "5", holder}, child.Args[4:7])
+	assert.Len(t, child.ExtraFiles, 3, "the spec, the socket pair and the folder on descriptor 5")
+}
+
+func TestStart_ABubblewrapWithNoOptionForAnOpenFolderStartsNoCommandAndNamesTheRepair(t *testing.T) {
+	t.Parallel()
+
+	plan, _ := holderPlan(t)
+	e, cmd := bubblewrapOf(t, "#!/bin/sh\necho 'bwrap: Unknown option --bind-fd' >&2\nexit 1\n"), sandbox.Command{Argv: []string{"true"}, Dir: "/"}
+
+	child, err := e.Start(t.Context(), plan, 0, cmd)
+	require.ErrorContains(t, err, "The step did not start.")
+	require.ErrorContains(t, err, "Install bubblewrap 0.10 or later")
+	assert.Nil(t, child)
+
+	plan.Loopback = []int{4101}
+	child, err = e.Start(t.Context(), plan, 0, cmd)
+	require.ErrorContains(t, err, "Install bubblewrap 0.10 or later")
+	assert.Nil(t, child)
 }

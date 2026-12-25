@@ -338,7 +338,7 @@ func rewriteArgs(t *testing.T) (agentArgs, string) {
 	gitIn(t, dir, "config", "user.email", cloneEmail)
 	gitIn(t, dir, "update-ref", "refs/remotes/origin/main", head)
 
-	a := agentArgs{git: engineGit(dir), file: filepath.Join(t.TempDir(), "step", "output.json"), step: "implement", identity: &agent.GitIdentity{Name: cloneName, Email: cloneEmail}}
+	a := agentArgs{git: engineGit(dir), own: filepath.Join(t.TempDir(), "step"), step: "implement", identity: &agent.GitIdentity{Name: cloneName, Email: cloneEmail}}
 
 	return a, dir
 }
@@ -395,8 +395,8 @@ func TestAgentCommits_AFolderForTheObjectThatCannotBeMadeStopsTheStep(t *testing
 	t.Parallel()
 
 	for name, block := range map[string]func(a agentArgs) string{
-		"the folder is a file":      func(a agentArgs) string { return filepath.Dir(a.file) },
-		"the object is a directory": func(a agentArgs) string { return filepath.Join(filepath.Dir(a.file), commitObjectFile, "x") },
+		"the folder is a file":      func(a agentArgs) string { return a.own },
+		"the object is a directory": func(a agentArgs) string { return filepath.Join(a.own, commitObjectFile, "x") },
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

@@ -37,8 +37,12 @@ type ItemInput struct {
 	Base string `json:"base,omitempty"`
 	// Sandbox is the sandbox mode the run started with, on or off. The start of a run refuses an empty mode, so only a run recorded before the field existed has none, and it runs with the mode off.
 	Sandbox model.SandboxMode `json:"sandbox,omitempty"`
+	// GitFolder is the git folder outside the folder of the item that git writes, for a project with no repository whose folder is a linked worktree, a submodule, a subfolder of a repository or a repository with a separate git folder. The start of a run reads it before the first step. It is empty for any other folder, and nil for a project with a repository and for a run recorded before the field existed.
+	GitFolder *string `json:"git_folder,omitempty"`
 	// StartLimited says that the run waits for the start limit of its project before its first step.
 	StartLimited bool `json:"start_limited,omitempty"`
+	// StateID names the state folder that started the run, see stateIDOf. It is empty for a run recorded before the field existed.
+	StateID string `json:"state_id,omitempty"`
 	// OnOpen is what this start does with an open run of the item. It is an instruction of the start, not state of the run, so the store never holds it: a resume and a replay read it empty.
 	OnOpen workflow.OnOpen `json:"-"`
 	// Debounce is the window that holds this start back. A later start of the item in the window takes the place of this one. It is an instruction of the start, so the store never holds it. Zero starts at once.
@@ -99,7 +103,7 @@ type Stopped struct {
 // item runs one item: claim, the steps of its workflow file, release.
 // The workflow is not queued, so the wait for the owner holds no agent slot.
 func (e *Engine) item(parent dbos.Context, in ItemInput) (ItemResult, error) {
-	return e.track(parent, in, func(ctx dbos.Context, a *attempt) (ItemResult, error) {
+	return e.track(withStateID(parent, in.StateID), in, func(ctx dbos.Context, a *attempt) (ItemResult, error) {
 		if err := e.awaitStart(ctx, in); err != nil {
 			return ItemResult{}, err
 		}

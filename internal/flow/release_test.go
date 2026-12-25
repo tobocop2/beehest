@@ -236,6 +236,7 @@ func TestRun_AKeptWorktreeDoesNotFailTheRunAndAFailedLookupKeepsTheClaimRelease(
 // there when WithTree gave the lock back.
 type lockedTrees struct {
 	dir     string
+	address string
 	stayed  *bool
 	unlocks *int
 }
@@ -255,7 +256,7 @@ func (lockedTrees) Git(dir string) proc.Runner { return engineGit(dir) }
 func (addressTrees) Git(dir string) proc.Runner { return engineGit(dir) }
 
 func (l lockedTrees) Heads(ctx context.Context, _ string) (string, error) {
-	return git(ctx, engineGit(l.dir), "ls-remote", "--heads", remoteName)
+	return git(ctx, engineGit(l.dir), "ls-remote", "--heads", l.address)
 }
 
 // addressTrees gives one worktree and reads the branches of the remote from the address that the engine holds, as the worktrees of the engine do.
@@ -296,7 +297,7 @@ func TestRemoveTree_RemovesTheWorktreeBeforeItGivesTheLockOfTheCloneBack(t *test
 	r := newRepos(t)
 	stayed, unlocks := true, 0
 
-	kept, err := ReleaseDeps{Trees: lockedTrees{dir: r.tree, stayed: &stayed, unlocks: &unlocks}}.removeTree(t.Context(), testProject, testItem, noOtherRun)
+	kept, err := ReleaseDeps{Trees: lockedTrees{dir: r.tree, address: r.remote, stayed: &stayed, unlocks: &unlocks}}.removeTree(t.Context(), testProject, testItem, noOtherRun)
 
 	require.NoError(t, err)
 	assert.Empty(t, kept)

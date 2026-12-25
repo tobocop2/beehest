@@ -241,7 +241,7 @@ func (p Programs) atCommit(ctx context.Context, request Request, dir string) (Ou
 	return out, p.unchanged(ctx, request, work)
 }
 
-// withEnvironment gives the request of a gate the environment of a host job on this machine. A gate request holds none, and a nil one is the environment of the engine, which can hold a token.
+// withEnvironment gives the request of a gate the environment of a host job on this machine. A gate request holds none, and with no sandbox a nil one is the environment of the engine, which can hold a token.
 func (p Programs) withEnvironment(request Request) Request {
 	if request.Gate {
 		request.Env = append([]string{}, p.JobEnv...)

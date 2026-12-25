@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tobocop2/beehest/internal/fstree"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/internal/gitbin"
@@ -23,6 +24,13 @@ const (
 	dotGit    = ".git"
 	records   = "worktrees"
 	gitdirRef = "gitdir"
+	// headFile and configFile are the files that each git folder has.
+	headFile   = "HEAD"
+	configFile = "config"
+	// maxRecordBytes is the most bytes of a gitdir file, which holds one path.
+	maxRecordBytes = 64 << 10
+	// maxConfigBytes is the most bytes of a config file or a list of object folders.
+	maxConfigBytes = 1 << 20
 )
 
 // ErrUnknownRepository is the error for a folder that is neither a clone nor a worktree that a clone of the engine holds a record of.
@@ -59,7 +67,7 @@ func (r Repository) env() []string {
 
 // check refuses the repository when its config holds a setting outside the allow list. The listing reads no include and starts no program.
 func (r Repository) check(ctx context.Context, timeout time.Duration) error {
-	return checkConfig(ctx, filepath.Join(r.CommonDir, "config"), r.WorkTree, filepath.Dir(r.CommonDir), timeout)
+	return checkConfig(ctx, filepath.Join(r.CommonDir, configFile), r.WorkTree, filepath.Dir(r.CommonDir), timeout)
 }
 
 // configCommand is the git command that reads the config files.
@@ -67,8 +75,8 @@ const configCommand = "config"
 
 // CheckBare refuses the bare repository dir when its config holds a setting outside the allow list. A repository with no config file yet passes.
 func CheckBare(ctx context.Context, dir string, timeout time.Duration) error {
-	config := filepath.Join(dir, "config")
-	if _, err := os.Stat(config); errors.Is(err, os.ErrNotExist) {
+	config := filepath.Join(dir, configFile)
+	if _, err := os.Lstat(config); errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 
@@ -76,7 +84,12 @@ func CheckBare(ctx context.Context, dir string, timeout time.Duration) error {
 }
 
 // checkConfig lists the keys of the config file in the folder from and refuses the ones outside the allow list. name is the repository in the messages.
+// A config file that is a symbolic link is refused and not read.
 func checkConfig(ctx context.Context, config, from, name string, timeout time.Duration) error {
+	if info, err := os.Lstat(config); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("read the git settings of %s: %s is a symbolic link. Put a config file in its place, then run the item again", name, config)
+	}
+
 	listing := gitbin.Run(proc.WithReadOnly(ctx), start(New(from, timeout).ExecRunner, false),
 		[]string{configCommand, "--file", config, "--list", "--null", "--no-includes"})
 
@@ -141,12 +154,13 @@ func allowedSubsection(key string) bool {
 
 // Repositories finds the repository of a folder among the clones in one folder.
 type Repositories struct {
-	root string
+	root  string
+	guard Guard
 }
 
-// NewRepositories returns the finder for the clones in root.
-func NewRepositories(root string) Repositories {
-	return Repositories{root: root}
+// NewRepositories returns the finder for the clones in root, whose runners run git under guard.
+func NewRepositories(root string, guard Guard) Repositories {
+	return Repositories{root: root, guard: guard}
 }
 
 // Clone returns the repository of the clone at dir, which must be a folder of the root.
@@ -201,7 +215,7 @@ func (r Repositories) records(gitfile string) []Repository {
 		for _, entry := range entriesOf(filepath.Join(common, records)) {
 			record := filepath.Join(common, records, entry.Name())
 
-			named, err := os.ReadFile(filepath.Join(record, gitdirRef)) //nolint:gosec // a record of a clone in the root
+			named, err := fstree.ReadRegular(filepath.Join(record, gitdirRef), maxRecordBytes)
 			if err == nil && resolvedFrom(record, strings.TrimSpace(string(named))) == gitfile {
 				found = append(found, Repository{GitDir: record, CommonDir: common})
 			}

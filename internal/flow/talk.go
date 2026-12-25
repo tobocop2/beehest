@@ -80,13 +80,27 @@ func (c *Client) Listening(target string) (TalkRun, error) {
 		item = target
 	}
 
-	if (run{Status: row}).terminal() {
-		return TalkRun{}, &noOpenRunError{item: item}
+	if named := (run{Status: row}); named.terminal() {
+		return TalkRun{}, endedTalk(named, item)
 	}
 
 	_, err = notStranded(run{Status: row}, c.version)
 
 	return TalkRun{ID: target, Item: item}, err
+}
+
+// endedTalk is why an ended run takes no message. A pass id does not carry its item, so the input of a pass gives it.
+func endedTalk(named run, item string) error {
+	if isPassRun(named) {
+		in, err := named.input()
+		if err != nil {
+			return err
+		}
+
+		item = in.Item
+	}
+
+	return &noOpenRunError{item: item, first: endFailedFirst(named, item)}
 }
 
 // Say stores a message for the agent of the open run of a target, which is a run id or an item id, and returns the id of the message.
@@ -107,14 +121,16 @@ func (c *Client) Say(target string, msg TalkMessage) (string, error) {
 
 	id := cmp.Or(msg.Key, uuid.Must(uuid.NewV7()).String())
 
-	return id, c.putTalk(open.ID, storedTalk{ID: id, Sender: msg.Sender, Text: c.redact(msg.Text)})
+	return id, c.put("beehest say", id, func() error {
+		return c.putTalk(open.ID, storedTalk{ID: id, Sender: msg.Sender, Text: c.redact(msg.Text)})
+	})
 }
 
 // putTalk stores a message for the agent on the inbox of a run. A second one with the same id stores nothing.
 func (c *Client) putTalk(runID string, talk storedTalk) error {
 	raw, err := json.Marshal(talk)
 	if err == nil {
-		err = c.inbox.Put(context.Background(), inbox.Message{Run: runID, Key: talkTopic + "." + talk.ID, Topic: talkTopic, Envelope: raw})
+		err = c.inbox.Put(c.flow, inbox.Message{Run: runID, Key: talkTopic + "." + talk.ID, Topic: talkTopic, Envelope: raw})
 	}
 
 	return err

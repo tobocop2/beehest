@@ -213,6 +213,21 @@ func TestPRChecks_ARequiredNameThatNoCheckHasIsMissingAndLeavesTheStatePending(t
 	assert.Equal(t, []string{"pending", "7", "abc", "False", "1", "1", "0", "0", "0", "build", "lint:pass:SUCCESS:False"}, seenBy(t, h))
 }
 
+func TestPRChecks_ARunOfAnotherEventIsListedAndNotCounted(t *testing.T) {
+	t.Parallel()
+
+	own, tag := checkOf("build", model.CheckPass, "SUCCESS"), checkOf("build", model.CheckCancel, "STOPPED")
+	own.Event, tag.Event = "pull_request", "push"
+
+	h, f := prHarness(t)
+	f.checks = PullChecks{Number: 7, Head: "abc", Rows: []model.Check{own, tag}}
+
+	_, err := walkText(t, h, checksFlow(`name = "ci"`))
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"success", "7", "abc", "False", "1", "1", "0", "0", "0", "-", "build:pass:SUCCESS:False,build:cancel:STOPPED:False"}, seenBy(t, h))
+}
+
 func TestPRChecks_AHeadThatMovedIsPendingEvenWhenACheckFailed(t *testing.T) {
 	t.Parallel()
 

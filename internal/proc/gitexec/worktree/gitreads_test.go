@@ -11,6 +11,7 @@ import (
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/gitexectest"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
@@ -54,6 +55,18 @@ func TestGitIdentity_ReadsTheNameAndTheEmailThatGitHoldsAndTrimsThem(t *testing.
 	assert.Equal(t, agent.GitIdentity{Name: "Ada Lovelace", Email: "ada@example.test"}, worktree.GitIdentity(t.Context(), gitexec.New(r.work, 0)))
 }
 
+func TestGitIdentity_AConfigThatGitCannotReadIsAnErrorAndNotAnUnsetValue(t *testing.T) {
+	r := newReadsRig(t)
+	broken := filepath.Join(t.TempDir(), "gitconfig")
+	require.NoError(t, os.WriteFile(broken, []byte("[user\n"), 0o600))
+	t.Setenv("GIT_CONFIG_GLOBAL", broken)
+
+	identity := worktree.GitIdentity(t.Context(), gitexec.New(r.work, 0))
+
+	require.ErrorContains(t, identity.Err, "cannot read user.name of the clone: git config ended with code")
+	assert.Empty(t, identity.Name)
+}
+
 func TestHooksPath_ReadsTheFolderThatCoreHooksPathNames(t *testing.T) { //nolint:paralleltest // t.Setenv names the global git config
 	r := newReadsRig(t)
 
@@ -85,7 +98,7 @@ func TestHooksPath_ReadsTheFolderThatCoreHooksPathNames(t *testing.T) { //nolint
 func TestHooksPath_RefusesAFolderWhoseGitConfigCannotBeRead(t *testing.T) {
 	t.Parallel()
 
-	_, err := worktree.HooksPath(t.Context(), gitexec.NewRepositories(t.TempDir()).Runner(filepath.Join(t.TempDir(), "unknown"), 0), "/work", "/home")
+	_, err := worktree.HooksPath(t.Context(), gitexec.NewRepositories(t.TempDir(), gitexectest.Guard()).Runner(filepath.Join(t.TempDir(), "unknown"), 0), "/work", "/home")
 
 	require.Error(t, err, "a folder that no clone knows has no readable config, so no plan can deny its hooks")
 }
@@ -112,7 +125,7 @@ func TestClosedPaths_ListsTheClosedNamesOfTheWorkFolderAndAddsTheHooksFolderOnly
 func TestClosedPaths_FailsWhenTheHooksFolderCannotBeRead(t *testing.T) {
 	t.Parallel()
 
-	_, err := worktree.ClosedPaths(t.Context(), gitexec.NewRepositories(t.TempDir()).Runner(filepath.Join(t.TempDir(), "unknown"), 0), "/work", "/home")
+	_, err := worktree.ClosedPaths(t.Context(), gitexec.NewRepositories(t.TempDir(), gitexectest.Guard()).Runner(filepath.Join(t.TempDir(), "unknown"), 0), "/work", "/home")
 
 	require.Error(t, err)
 }

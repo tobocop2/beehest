@@ -12,6 +12,7 @@ import (
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/gitexectest"
 )
 
 // topPlaces are the places at the top of the work folder that a plan test replaces, relative to the folder.
@@ -367,7 +368,7 @@ func TestWriteLists_ALinkAtTheGitFolderStaysInTheListsAndIsNamed(t *testing.T) {
 			git := filepath.Join(dir, ".git")
 			plant(t, git)
 
-			paths, patterns := writeLists(dir, []string{git}, "", false, gitexec.NewRepositories(dir))
+			paths, patterns := writeLists(dir, []string{git}, "", false, gitexec.NewRepositories(dir, gitexectest.Guard()))
 
 			assert.Equal(t, git, firstLink(paths, patterns))
 			assert.Contains(t, paths, git, "the lists hold every path, with no omission")
@@ -382,7 +383,7 @@ func TestWriteLists_ALinkAtTheGitFolderStaysInTheListsAndIsNamed(t *testing.T) {
 		git := filepath.Join(dir, ".git")
 		require.NoError(t, os.Mkdir(git, 0o700))
 
-		paths, patterns := writeLists(dir, []string{git}, "", false, gitexec.NewRepositories(dir))
+		paths, patterns := writeLists(dir, []string{git}, "", false, gitexec.NewRepositories(dir, gitexectest.Guard()))
 
 		assert.Empty(t, firstLink(paths, patterns), "control: a real folder is no link")
 	})

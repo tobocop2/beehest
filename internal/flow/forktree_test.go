@@ -146,7 +146,7 @@ func idOf(t *testing.T, records []dbos.StepInfo, name string) uint {
 
 // An agent call has many records: its start, its render, its read, and its commit after the read. The right start of a call is its own first record,
 // because DBOS copies the records before the start and runs from it. The last record would copy the agent and run only its read again. The commit
-// that the grouping puts in front of the next call is a record of the agent call, so a start at it would run the commit again on a folder reset to the head before it.
+// is a record of the agent call, so the call after it starts at its own first record.
 func TestFork_TheStartOfACallWithManyRecordsIsItsOwnFirstRecord(t *testing.T) {
 	t.Parallel()
 

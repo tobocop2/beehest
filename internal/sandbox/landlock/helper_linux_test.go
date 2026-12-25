@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -245,10 +246,39 @@ func TestRules_AFolderAndAFileGetTheirOwnKindOfRule(t *testing.T) {
 	dir := t.TempDir()
 	file := script(t, dir, "tool")
 
-	assert.NotEqual(t, readRule(dir).String(), readRule(file).String())
-	assert.NotEqual(t, writeRule(dir).String(), writeRule(file).String())
-	assert.NotEqual(t, readRule(dir).String(), writeRule(dir).String())
+	// kind is the text of a rule with no path in it.
+	kind := func(rule ll.FSRule, path string) string {
+		require.Contains(t, rule.String(), path)
+
+		return strings.ReplaceAll(rule.String(), path, "")
+	}
+
+	files, err := openWrites([]string{dir, filepath.Join(dir, "missing"), file})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeAll(files) })
+	require.Len(t, files, 2, "a path that is missing gets no rule")
+
+	folder, single := kind(writeRule(files[0]), fmt.Sprintf("/proc/self/fd/%d", files[0].Fd())), kind(writeRule(files[1]), fmt.Sprintf("/proc/self/fd/%d", files[1].Fd()))
+	assert.NotEqual(t, folder, single)
+	assert.NotEqual(t, kind(readRule(dir), dir), kind(readRule(file), file))
+	assert.NotEqual(t, kind(readRule(dir), dir), folder)
 	assert.True(t, isFolder(filepath.Join(dir, "missing")), "a path that does not exist yet is taken as a folder, and the rule ignores it while it is missing")
+}
+
+func TestRestrict_AWritePathThatIsALinkGetsNoRule(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	link := filepath.Join(dir, "link")
+	require.NoError(t, os.Symlink(t.TempDir(), link))
+
+	err := restrict(spec{Plan: sandbox.Plan{Write: []string{dir, link}}}, func(...ll.Rule) error {
+		assert.Fail(t, "no rule applies")
+
+		return nil
+	})
+	require.ErrorIs(t, err, sandbox.ErrLinkedPath)
+	assert.ErrorContains(t, err, link)
 }
 
 // fakeSystem records what the helper asked of the kernel.

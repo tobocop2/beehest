@@ -559,7 +559,7 @@ func TestClient_AStreamOfFailedRunsThatCannotBeReadFailsEveryTotal(t *testing.T)
 func TestBudget_AResumeKeepsTheCostOfTheFailedRunInTheRunCap(t *testing.T) {
 	t.Parallel()
 
-	// Step a fails at a limit after $0.70 under a run cap of $0.50. The resume rewinds the phase of a to its look, which counts the failed run and stops a.
+	// Step a fails at a limit after $0.70 under a run cap of $0.50. The resume starts a again as a new phase, whose look counts the failed run and stops a.
 	rig := newAgentRig(t)
 	rig.h.opts.MaxRunBudget = 0.5
 	inTurn(rig.h, limited(time.Time{}, 0.7), costing(0.3))

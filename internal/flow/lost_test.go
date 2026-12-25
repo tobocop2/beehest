@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -360,6 +361,13 @@ func TestPhase_ALostStartThatFailsAndResumesLeavesNoOldLossToDerive(t *testing.T
 	requests := harness.agents.seen()
 	require.Len(t, requests, 3)
 	assert.Contains(t, requests[1].Prompt, "lost after 3 minutes")
-	assert.NotContains(t, requests[2].Prompt, "lost after", "the resumed phase starts clean: the old loss is not read again")
-	assert.Empty(t, lostSteps(t, client), "the rewind dropped the record of the old loss, and the resumed phase has no loss")
+	assert.NotContains(t, requests[2].Prompt, "lost after", "the new phase starts clean: the old loss is not read again")
+
+	phases := phaseRows(t, engine, testRun)
+	require.Len(t, phases, 2)
+
+	steps, err := dbos.GetWorkflowSteps(client.flow, phases[1].ID)
+	require.NoError(t, err)
+	assert.False(t, slices.ContainsFunc(steps, func(step dbos.StepInfo) bool { return strings.HasPrefix(step.StepName, lostStepPrefix) }), "the new phase has no loss")
+	assert.Len(t, lostSteps(t, client), 1, "the failed phase keeps the record of its loss")
 }

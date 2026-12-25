@@ -20,14 +20,19 @@ const (
 	kernelPressureFile = "/proc/pressure/memory"
 )
 
-// slotHead starts the job script: the folder, the marker and the stop trap. The arguments are the folder and the marker.
+// slotHead starts the job script: folder, marker (index 2), stop trap and bh_lock, which returns 1 for a held lock and ends the job on any other failure of flock (class at index 4).
 const slotHead = `mkdir -p %[1]s || exit 1; bh_d=%[1]s; bh_m=%[2]s; bh_w=0
 trap 'rm -f "$bh_m"; exit 143' HUP INT TERM
+bh_lock() {
+flock -n "$1"; bh_rc=$?
+case $bh_rc in 0 | 1) return "$bh_rc" ;; 126 | 127) echo "cannot run flock, which the limit of slot class %[4]s needs. Install util-linux (flock) on the host" >&2 ;; *) echo "cannot take a slot of class %[4]s: flock ended with exit $bh_rc" >&2 ;; esac
+rm -f "$bh_m"; exit "$bh_rc"
+}
 `
 
 // slotLoop tries every lock file without waiting and succeeds when one is taken. The lock lives on file descriptor 9, which the command and its children
 // inherit, so the kernel frees the slot when the last of them ends. The argument is the count at index 3.
-const slotLoop = `bh_i=1; while [ "$bh_i" -le %[3]d ]; do exec 9>"$bh_d/$bh_i.lock"; flock -n 9 && break; exec 9>&-; bh_i=$((bh_i+1)); done; [ "$bh_i" -le %[3]d ]`
+const slotLoop = `bh_i=1; while [ "$bh_i" -le %[3]d ]; do exec 9>"$bh_d/$bh_i.lock"; bh_lock 9 && break; exec 9>&-; bh_i=$((bh_i+1)); done; [ "$bh_i" -le %[3]d ]`
 
 // slotWait is the wait of a job that found no slot: it says so once, writes the marker and sleeps. A stop signal removes the marker. The arguments are the class at index 4 and the wait in seconds at index 5.
 const slotWait = `; do
@@ -41,7 +46,7 @@ const leaveBusy = `|| { exec 8>&-; return 1; }`
 // admitOpen starts the admission function of a job. The admit lock on file descriptor 8 lets one job at a time read the figures and take a slot, and the stamp
 // file holds the second of the last admitted start. The function closes the lock on every way out, so the lock is held only for the check. The argument is the settle time.
 const admitOpen = `bh_try() {
-exec 8>"$bh_d/../.admit.lock"; flock -n 8 ` + leaveBusy + `
+exec 8>"$bh_d/../.admit.lock"; bh_lock 8 ` + leaveBusy + `
 bh_t=0; read -r bh_t 2>/dev/null < "$bh_d/../.admit.at"; [ $(( $(date +%%s) - ${bh_t:-0} )) -ge %d ] ` + leaveBusy + `
 `
 
