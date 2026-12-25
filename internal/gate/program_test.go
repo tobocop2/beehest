@@ -183,13 +183,15 @@ func toolFolder(t *testing.T, dir string) {
 func runJobText(t *testing.T, text func(root string) string) (int, string) {
 	t.Helper()
 
+	requireFlock(t)
+
 	root := t.TempDir()
 	bin := filepath.Join(root, "bin")
 	toolFolder(t, bin)
 
 	command := text(root)
 	job := exec.CommandContext(t.Context(), "sh", "-c", command) //nolint:gosec // the job text under test
-	job.Env = []string{"PATH=" + bin + ":/usr/bin:/bin:/opt/homebrew/bin", "HOME=" + t.TempDir()}
+	job.Env = []string{jobPath(bin, "/usr/bin", "/bin", "/opt/homebrew/bin"), "HOME=" + t.TempDir()}
 	out, err := job.CombinedOutput()
 
 	if err == nil {
