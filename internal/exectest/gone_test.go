@@ -5,7 +5,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -33,9 +32,9 @@ func TestMain(m *testing.M) {
 	m.Run()
 }
 
-// runLoop runs a shell that prints one line and then waits for the file release.
-func runLoop(release string, out io.Writer) error {
-	loop := exec.Command("sh", "-c", "echo loops; "+exectest.LoopUntil(`test -e "$0"`), release) //nolint:gosec,noctx // the loop must outlive the kill of its parent
+// runLoop runs a shell that prints one line and then waits until folder is gone.
+func runLoop(folder string, out io.Writer) error {
+	loop := exec.Command("sh", "-c", "echo loops; "+exectest.LoopUntil(`test ! -d "$0"`), folder) //nolint:gosec,noctx // the loop must outlive the kill of its parent
 	loop.Stdout = out
 
 	return loop.Run()
@@ -65,8 +64,8 @@ func requireEnds(t *testing.T, out io.Reader, msg string) {
 func TestLoopUntil_EndsWhenItsTestBinaryIsKilledInTheMiddleOfTheLoop(t *testing.T) {
 	t.Parallel()
 
-	release := filepath.Join(t.TempDir(), "release")
-	binary := exec.CommandContext(t.Context(), os.Args[0], loopArg, release) //nolint:gosec // the test binary itself
+	// A loop that did not end by itself ends with its folder.
+	binary := exec.CommandContext(t.Context(), os.Args[0], loopArg, t.TempDir()) //nolint:gosec // the test binary itself
 	pipe, stdout, err := os.Pipe()
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, pipe.Close()) })
@@ -74,8 +73,6 @@ func TestLoopUntil_EndsWhenItsTestBinaryIsKilledInTheMiddleOfTheLoop(t *testing.
 	binary.Stdout = stdout
 	require.NoError(t, binary.Start())
 	require.NoError(t, stdout.Close())
-	// A loop that did not end by itself ends by its file.
-	t.Cleanup(func() { assert.NoError(t, os.WriteFile(release, nil, 0o600)) })
 
 	out := bufio.NewReader(pipe)
 	line, err := out.ReadString('\n')
@@ -90,10 +87,10 @@ func TestLoopUntil_EndsWhenItsTestBinaryIsKilledInTheMiddleOfTheLoop(t *testing.
 func TestLoopUntil_WaitsForItsConditionWhileTheTestProcessLives(t *testing.T) {
 	t.Parallel()
 
-	release := filepath.Join(t.TempDir(), "release")
+	folder := t.TempDir()
 	ended := make(chan error, 1)
 
-	go func() { ended <- runLoop(release, io.Discard) }()
+	go func() { ended <- runLoop(folder, io.Discard) }()
 
 	select {
 	case err := <-ended:
@@ -101,7 +98,7 @@ func TestLoopUntil_WaitsForItsConditionWhileTheTestProcessLives(t *testing.T) {
 	case <-time.After(300 * time.Millisecond):
 	}
 
-	require.NoError(t, os.WriteFile(release, nil, 0o600))
+	require.NoError(t, os.Remove(folder))
 
 	select {
 	case err := <-ended:
