@@ -73,7 +73,9 @@ func TestSoftStop_ACommandUnderTheEnforcerWritesItsLastOutput(t *testing.T) {
 
 			cancel()
 
-			_ = child.Wait() // the command ends by the cancel, so the error says nothing about its output
+			if err := child.Wait(); err != nil {
+				t.Log(err) // the command ends by the cancel, so the error says nothing about its output
+			}
 
 			assert.Contains(t, out.String(), "closing")
 			assert.Less(t, time.Since(start), 30*time.Second, "the stop returns when the group is empty, not after the grace")

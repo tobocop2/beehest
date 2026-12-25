@@ -70,28 +70,39 @@ func (e *Engine) bound(in PhaseInput) sql.NullFloat64 {
 // A partial cost (agent.Spend.Partial) is no report: the run counts at the higher of that cost and its bound, and keeps the cost when it has no bound.
 func (e *Engine) settleSpend(in PhaseInput, out PhaseOutput) PhaseOutput {
 	stopped := e.ctx.Err() != nil
-	full := out.Outcome == agent.OutcomeContextCap
-	reported := (out.Cost > 0 || out.Estimated) && !out.Partial
-	cut := out.Partial || stopped || full || slices.Contains([]agent.Outcome{agent.OutcomeTimedOut, agent.OutcomeIdle, agent.OutcomeCancelled}, out.Outcome)
-	bound := e.bound(in)
+	unknowable := stopped || out.Outcome == agent.OutcomeContextCap
 
-	if reported || !cut || out.Partial && !bound.Valid {
+	if !cutShort(out, unknowable) {
 		return out
 	}
 
-	switch {
+	switch bound := e.bound(in); {
 	case bound.Valid:
 		out.Cost, out.Estimated, out.Unknown = max(out.Cost, bound.Float64), true, false
-	case stopped || full:
+	case out.Partial:
+		return out
+	case unknowable:
 		out.Unknown = true
 	}
 
 	if stopped {
-		// The row of a lost execution names no session.
 		out.Session = ""
 	}
 
 	return out
+}
+
+// cutShort says whether the run ended with no report of its whole cost. cut is true when the context cap or a stop of the engine ended it.
+func cutShort(out PhaseOutput, cut bool) bool {
+	if out.Partial {
+		return true
+	}
+
+	if out.Cost > 0 || out.Estimated {
+		return false
+	}
+
+	return cut || slices.Contains([]agent.Outcome{agent.OutcomeTimedOut, agent.OutcomeIdle, agent.OutcomeCancelled}, out.Outcome)
 }
 
 // withLost adds the cost of the lost executions of the call to the output of its phase, and names them, so the run cap and the status count them.

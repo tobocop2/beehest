@@ -21,14 +21,14 @@ func TestSettleSpend_APartialCostOfAStoppedRunNeverCountsBelowTheBound(t *testin
 		estimated bool
 		session   string
 	}{
-		"an_earlier_turn_counts_at_the_cap":       {outcome: agent.OutcomeTimedOut, global: 3, cost: 1, wantCost: 3, estimated: true, session: "s"},
-		"a_cost_above_the_cap_stays":              {outcome: agent.OutcomeContextCap, global: 3, cost: 4, wantCost: 4, estimated: true, session: "s"},
-		"a_cut_later_turn_counts_at_the_cap":      {outcome: agent.OutcomeExited, global: 3, cost: 1, wantCost: 3, estimated: true, session: "s"},
-		"a_stopped_engine_names_no_session":       {outcome: agent.OutcomeCancelled, global: 3, cost: 1, stopped: true, wantCost: 3, estimated: true},
-		"with_no_cap_the_cost_stays":              {outcome: agent.OutcomeTimedOut, cost: 1, wantCost: 1, session: "s"},
-		"with_no_cap_a_full_context_keeps_it":     {outcome: agent.OutcomeContextCap, cost: 1, wantCost: 1, session: "s"},
-		"with_no_cap_a_stopped_engine_keeps_it":   {outcome: agent.OutcomeCancelled, cost: 1, stopped: true, wantCost: 1, session: "s"},
-		"with_no_report_and_no_cap_is_as_today":   {outcome: agent.OutcomeTimedOut, session: "s"},
+		"an_earlier_turn_counts_at_the_cap":     {outcome: agent.OutcomeTimedOut, global: 3, cost: 1, wantCost: 3, estimated: true, session: "s"},
+		"a_cost_above_the_cap_stays":            {outcome: agent.OutcomeContextCap, global: 3, cost: 4, wantCost: 4, estimated: true, session: "s"},
+		"a_cut_later_turn_counts_at_the_cap":    {outcome: agent.OutcomeExited, global: 3, cost: 1, wantCost: 3, estimated: true, session: "s"},
+		"a_stopped_engine_names_no_session":     {outcome: agent.OutcomeCancelled, global: 3, cost: 1, stopped: true, wantCost: 3, estimated: true},
+		"with_no_cap_the_cost_stays":            {outcome: agent.OutcomeTimedOut, cost: 1, wantCost: 1, session: "s"},
+		"with_no_cap_a_full_context_keeps_it":   {outcome: agent.OutcomeContextCap, cost: 1, wantCost: 1, session: "s"},
+		"with_no_cap_a_stopped_engine_keeps_it": {outcome: agent.OutcomeCancelled, cost: 1, stopped: true, wantCost: 1, session: "s"},
+		"with_no_report_and_no_cap_is_as_today": {outcome: agent.OutcomeTimedOut, session: "s"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

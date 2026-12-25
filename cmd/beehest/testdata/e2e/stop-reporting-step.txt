@@ -23,7 +23,7 @@ waitsession s1
 oldrun recorded 1
 kill -INT
 wait
-oldrun gone
+! exec sh -c 'kill -0 "$(cat fake/pid)"'
 
 rm fake/hang
 exec beehestreal run paint-door local --workflow flow/wf.star
@@ -48,7 +48,7 @@ Paint the door.
 # It keeps a transcript where Claude Code does, so the engine can resume the session. With the file hang, the step names its session, ignores SIGINT and does
 # not end.
 if [ "$1" = --version ]; then echo '2.9.9 (Claude Code)'; exit 0; fi
-if [ -e "@WORK@/fake/hang" ]; then trap '' INT; fi
+if [ -e "@WORK@/fake/hang" ]; then trap '' INT; echo $$ > "@WORK@/fake/pid"; fi
 echo "start: $*" >> "@WORK@/starts"
 IFS= read -r prompt
 session=s1

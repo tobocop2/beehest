@@ -18,9 +18,9 @@ import (
 	"github.com/tobocop2/beehest/internal/proc"
 )
 
-// cancelled starts the shell line under a soft stop, waits for its first output line, cancels it and waits for its end. It returns the first line, the rest of
+// stopCommand starts the shell line under a soft stop, waits for its first output line, cancels it and waits for its end. It returns the first line, the rest of
 // the output and the time from the cancel to the end.
-func cancelled(t *testing.T, line string, asks bool, grace time.Duration) (first, rest string, took time.Duration) {
+func stopCommand(t *testing.T, line string, asks bool, grace time.Duration) (first, rest string, took time.Duration) {
 	t.Helper()
 
 	ctx, cancel := context.WithCancel(proc.WithInterrupt(t.Context(), func() bool { return asks }, grace))
@@ -66,7 +66,7 @@ const closes = `trap 'echo closing; exit 0' INT; echo ready; while :; do sleep 0
 func TestWithInterrupt_ACommandThatIsAskedWritesItsLastOutput(t *testing.T) {
 	t.Parallel()
 
-	_, rest, took := cancelled(t, closes, true, time.Minute)
+	_, rest, took := stopCommand(t, closes, true, time.Minute)
 
 	assert.Equal(t, "closing\n", rest)
 	assert.Less(t, took, 30*time.Second, "the stop returns when the group is empty, not after the grace")
@@ -75,7 +75,7 @@ func TestWithInterrupt_ACommandThatIsAskedWritesItsLastOutput(t *testing.T) {
 func TestWithInterrupt_ACommandThatIsNotAskedIsKilledAtOnce(t *testing.T) {
 	t.Parallel()
 
-	_, rest, _ := cancelled(t, closes, false, time.Minute)
+	_, rest, _ := stopCommand(t, closes, false, time.Minute)
 
 	assert.Empty(t, rest)
 }
@@ -83,19 +83,20 @@ func TestWithInterrupt_ACommandThatIsNotAskedIsKilledAtOnce(t *testing.T) {
 func TestWithInterrupt_AGroupThatIgnoresTheSignalIsKilledAfterTheGrace(t *testing.T) {
 	t.Parallel()
 
-	pid, _, took := cancelled(t, `trap '' INT; echo $$; while :; do sleep 0.1; done`, true, time.Second)
+	pid, _, took := stopCommand(t, `trap '' INT; echo $$; while :; do sleep 0.1; done`, true, time.Second)
 
 	assert.GreaterOrEqual(t, took, time.Second)
 	gone(t, pid)
 }
 
-// The leader ends on the signal and the command in it writes later, as under a sandbox program.
+// The leader ends on the signal and the command in it writes later, as under a sandbox program. xargs is the leader: a shell would start a command in the
+// background with SIGINT ignored.
 func TestWithInterrupt_AStopWaitsForTheWholeGroupAndNotForTheLeader(t *testing.T) {
 	t.Parallel()
 
 	inner := `trap 'sleep 0.5; echo closing; exit 0' INT; echo ready; while :; do sleep 0.1; done`
 
-	_, rest, _ := cancelled(t, `sh -c "`+strings.ReplaceAll(inner, `"`, `\"`)+`" & wait`, true, time.Minute)
+	_, rest, _ := stopCommand(t, `echo x > in; exec xargs sh -c "`+inner+`" < in`, true, time.Minute)
 
 	assert.Equal(t, "closing\n", rest)
 }
@@ -105,7 +106,7 @@ func TestWithInterrupt_AChildThatIgnoresTheSignalDoesNotOutliveTheGrace(t *testi
 
 	line := `sh -c 'trap "" INT; echo $$; while :; do sleep 0.1; done' >&1 & trap 'exit 0' INT; wait`
 
-	pid, _, _ := cancelled(t, line, true, time.Second)
+	pid, _, _ := stopCommand(t, line, true, time.Second)
 
 	gone(t, pid)
 }
