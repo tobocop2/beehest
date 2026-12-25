@@ -416,6 +416,10 @@ func (s *script) requireIdentity(a agentArgs, identity agent.GitIdentity) error 
 		return nil
 	}
 
+	if identity.Err != nil {
+		return fmt.Errorf("%w. The agent did not start. Repair the git config of %s, then run `beehest resume %s`", identity.Err, a.dir, s.in.Item)
+	}
+
 	return fmt.Errorf("the clone %s has no user.name or no user.email, so a commit would have an address with no account and the merge refuses it. "+
 		"No agent started. Run `git config --global user.name 'Your Name'` and `git config --global user.email you@example.com` with your own name and address "+
 		"(or set both for this item only with `git -C %s config`), then run `beehest resume %s`",

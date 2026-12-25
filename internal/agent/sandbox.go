@@ -63,6 +63,8 @@ func (p SandboxPlan) LoginFolder() string {
 type GitIdentity struct {
 	Name  string
 	Email string
+	// Err says that git could not read one of the two. An unset value is empty with no error.
+	Err error
 }
 
 // versionOf reads the version that the CLI prints for --version.

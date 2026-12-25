@@ -832,6 +832,20 @@ func TestEngineCommit_ACloneWithNoIdentityStopsAForgeProjectBeforeTheAgentAndRes
 	assert.Equal(t, "Your Name|you@example.com|Your Name|you@example.com", gitIn(t, rig.dir, "log", "-1", "--format=%an|%ae|%cn|%ce"))
 }
 
+func TestEngineCommit_AnIdentityThatCannotBeReadStopsWithTheCauseAndNotAsMissing(t *testing.T) { //nolint:paralleltest // t.Setenv breaks the git config of the user
+	rig := forgeRig(t)
+	engine := rig.h.engine(t)
+	broken := filepath.Join(t.TempDir(), "gitconfig")
+	require.NoError(t, os.WriteFile(broken, []byte("[user\n"), 0o600))
+	t.Setenv("GIT_CONFIG_GLOBAL", broken)
+
+	_, err := engine.RunFile(testItem, testProject, flowFile(t, commitFlow(""), "Write to {{ .output_file }}\n"), RunSandbox(rig.sandbox))
+
+	require.ErrorContains(t, err, "cannot read user.name of the clone")
+	assert.NotContains(t, err.Error(), "has no user.name")
+	assert.Empty(t, rig.h.agents.seen(), "no agent starts")
+}
+
 // An open run whose first render step recorded an empty identity goes on: its later steps take that record and are not stopped.
 func TestEngineCommit_ARunThatRecordedNoIdentityGoesOnWithTheIdentityOfTheEngine(t *testing.T) { //nolint:paralleltest // t.Setenv hides the git config of the user
 	rig := forgeRig(t)
