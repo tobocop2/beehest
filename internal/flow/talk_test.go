@@ -341,7 +341,7 @@ func TestListener_AReadThatTheEndOfTheAgentCutIsNotLogged(t *testing.T) {
 func TestListen_AStoreThatCannotBeReadIsLoggedAndGivesNoMessage(t *testing.T) {
 	t.Parallel()
 
-	engine := newHarness(t).engine(t)
+	engine := idleEngine(t, newHarness(t))
 	engine.inbox = brokenInbox(t)
 
 	s, _, _ := recordedStreamer(0)

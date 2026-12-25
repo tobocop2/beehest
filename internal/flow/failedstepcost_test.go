@@ -206,6 +206,13 @@ func runStopCostProcess(t *testing.T, h *harness, flow, kind string) (killed boo
 		killed = ok && status.Signaled()
 	}
 
+	// A git command that the helper was starting at the kill holds a copy of the open locks of the helper until the git program runs.
+	eventually(t, func() bool {
+		held, err := engineRuns(h.opts.StateDir)
+
+		return err == nil && !held
+	})
+
 	return killed, output
 }
 

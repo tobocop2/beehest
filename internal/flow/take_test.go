@@ -276,6 +276,27 @@ func TestRetention_ANewRunWithAnOldIDReadsNoOldMessage(t *testing.T) {
 	assert.Equal(t, "got True", h.commands.ranBy(testItem)[len(h.commands.ranBy(testItem))-1])
 }
 
+func TestRetention_TheMessagesOfARunAreDeletedBeforeTheRun(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	finishedRun(t, h)
+
+	engine := h.engine(t)
+	require.NoError(t, sendEnvelope(t.Context(), engine.inbox, testRun, chat("old", "7")))
+	storeExec(t, h, `CREATE TRIGGER refuse_delete BEFORE DELETE ON workflow_status BEGIN SELECT RAISE(ABORT, 'the store refused the delete'); END`)
+
+	require.ErrorContains(t, engine.deleteRuns([]string{testRun}), "the store refused the delete")
+
+	_, found, err := latestRun(engine.store(), testItem)
+	require.NoError(t, err)
+	require.True(t, found, "the run stays")
+
+	left, err := engine.inbox.Runs(t.Context())
+	require.NoError(t, err)
+	assert.Empty(t, left, "its messages are gone already")
+}
+
 func TestRetention_TheSweepDeletesOnlyTheMessagesOfRunsThatAreGone(t *testing.T) {
 	t.Parallel()
 
@@ -329,4 +350,5 @@ func TestClient_ResumeOnThisBuildRefusesARunOfABuildWithNoInboxModule(t *testing
 	require.ErrorContains(t, err, "Nothing changed. Finish the run on the build that started it")
 	require.ErrorContains(t, err, "beehest cancel "+testItem)
 	require.ErrorContains(t, err, "beehest run "+testItem)
+	require.ErrorContains(t, err, "The run started under version "+testVersion+"+core1.agent1 and this is "+other.version)
 }
