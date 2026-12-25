@@ -133,6 +133,19 @@ func assertRefusedAt(t *testing.T, r *sandboxRig, path string) {
 	assert.Contains(t, result.Note, "Replace the link with a folder or remove it.")
 }
 
+// assertGitFolderRefusedAt runs a sandboxed step of an adapter that binds no place, and asserts that it did not start and that the note names the path as an
+// entry to remove from the git folder.
+func assertGitFolderRefusedAt(t *testing.T, r *sandboxRig, path string) {
+	t.Helper()
+
+	result, started := bindRun(t, r, nil, true)
+
+	assert.False(t, started, "the agent must not start")
+	assert.Equal(t, agent.OutcomeNotStarted, result.Outcome)
+	assert.Contains(t, result.Note, "holds a link or a named pipe, so beehest runs no git there. Remove "+path)
+	assert.Contains(t, result.Note, "The step did not start.")
+}
+
 // hooksPathRig is a rig whose global git config sets core.hooksPath to ci/hooks, a folder of the work folder.
 func hooksPathRig(t *testing.T) *sandboxRig {
 	t.Helper()
@@ -158,6 +171,12 @@ func TestSandboxPlan_AHookPlaceAtTheTopThatIsALinkOfAnyKindStopsTheStep(t *testi
 				r := newSandboxRig(t)
 				path := placeAt(t, r.work, place)
 				plant(t, path)
+
+				if form == "pair" && place == ".git/hooks" {
+					assertGitFolderRefusedAt(t, r, filepath.Join(filepath.Dir(path), ".b"))
+
+					return
+				}
 
 				assertRefusedAt(t, r, path)
 			})

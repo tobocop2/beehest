@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/tobocop2/beehest/internal/fstree"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/internal/gitbin"
@@ -57,9 +59,39 @@ func (r Repository) env() []string {
 	return []string{"GIT_DIR=" + r.GitDir, "GIT_COMMON_DIR=" + r.CommonDir, "GIT_WORK_TREE=" + r.WorkTree}
 }
 
-// check refuses the repository when its config holds a setting outside the allow list. The listing reads no include and starts no program.
+// check refuses the repository when its git folder holds a link or a named pipe, or when its config holds a setting outside the allow list. The listing
+// reads no include and starts no program.
 func (r Repository) check(ctx context.Context, timeout time.Duration) error {
+	if path := redirect(r.CommonDir); path != "" {
+		return fmt.Errorf("the git folder of %s holds a link or a named pipe, so beehest runs no git there. Remove %s", filepath.Dir(r.CommonDir), path)
+	}
+
 	return checkConfig(ctx, filepath.Join(r.CommonDir, "config"), r.WorkTree, filepath.Dir(r.CommonDir), timeout)
+}
+
+// redirect returns the first link or named pipe in the git folder common, or "". A step can write that folder, and git opens a link there as the file
+// that it names. The walk leaves out the hooks, a link at that name too, because no call reads them. It leaves out the content of each folder of the object
+// store, where git makes each file under a new name. The socket of a file monitor may be there. An entry that is gone or that cannot be read is left to git.
+func redirect(common string) string {
+	found, hooks, objects := "", filepath.Join(common, "hooks"), filepath.Join(common, "objects")
+
+	//nolint:errcheck // the walk returns no error of its own
+	_ = filepath.WalkDir(common, func(path string, entry fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return nil //nolint:nilerr // an entry that cannot be read is left to git
+		case path != hooks && entry.Type()&(fs.ModeSymlink|fs.ModeNamedPipe) != 0:
+			found = path
+
+			return fs.SkipAll
+		case entry.IsDir() && (path == hooks || filepath.Dir(path) == objects):
+			return fs.SkipDir
+		}
+
+		return nil
+	})
+
+	return found
 }
 
 // configCommand is the git command that reads the config files.
@@ -201,7 +233,7 @@ func (r Repositories) records(gitfile string) []Repository {
 		for _, entry := range entriesOf(filepath.Join(common, records)) {
 			record := filepath.Join(common, records, entry.Name())
 
-			named, err := os.ReadFile(filepath.Join(record, gitdirRef)) //nolint:gosec // a record of a clone in the root
+			named, err := fstree.ReadRegular(filepath.Join(record, gitdirRef))
 			if err == nil && resolvedFrom(record, strings.TrimSpace(string(named))) == gitfile {
 				found = append(found, Repository{GitDir: record, CommonDir: common})
 			}
