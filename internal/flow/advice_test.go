@@ -21,7 +21,7 @@ type hintState struct {
 	end func()
 }
 
-const hintPassFails = `def main(item):
+const hintSecondRoundFails = `def main(item):
     if round_pass().number == 0:
         next_pass()
         return None
@@ -116,7 +116,7 @@ var hintStates = []struct {
 
 		h := roundOfNoRepository(t)
 		s := hintState{engine: h.engine(t), client: h.client(t, testVersion), item: testRound, run: passID(testRoundBase, 1, 1)}
-		_, err := s.engine.RunFile(testRound, testProject, writeFlow(t, hintPassFails), modeOff())
+		_, err := s.engine.RunFile(testRound, testProject, writeFlow(t, hintSecondRoundFails), modeOff())
 		require.NoError(t, err)
 		pollRunState(t, s.client, s.run, runFailed)
 
@@ -168,12 +168,20 @@ var hintCommands = []struct {
 	{"resume", func(_ *testing.T, s hintState) error { return s.client.Resume(s.item) }},
 	{"cancel", func(_ *testing.T, s hintState) error { return s.client.Cancel(s.item) }},
 	{"answer", func(_ *testing.T, s hintState) error { return s.client.Reply(s.item, Reply{Text: "x"}) }},
-	{"send", func(t *testing.T, s hintState) error { return hintSend(t, s.client, s.item) }},
+	{"send", func(t *testing.T, s hintState) error {
+		t.Helper()
+
+		return hintSend(t, s.client, s.item)
+	}},
 	{"say", func(_ *testing.T, s hintState) error { return hintSay(s.client, s.item) }},
 	{"resume run id", func(_ *testing.T, s hintState) error { return s.client.Resume(s.run) }},
 	{"cancel run id", func(_ *testing.T, s hintState) error { return s.client.Cancel(s.run) }},
 	{"answer run id", func(_ *testing.T, s hintState) error { return s.client.Reply(s.run, Reply{Text: "x"}) }},
-	{"send run id", func(t *testing.T, s hintState) error { return hintSend(t, s.client, s.run) }},
+	{"send run id", func(t *testing.T, s hintState) error {
+		t.Helper()
+
+		return hintSend(t, s.client, s.run)
+	}},
 	{"say run id", func(_ *testing.T, s hintState) error { return hintSay(s.client, s.run) }},
 	{"run", func(t *testing.T, s hintState) error {
 		t.Helper()
@@ -184,13 +192,64 @@ var hintCommands = []struct {
 
 var namedCommand = regexp.MustCompile(`beehest (cancel --run|cancel|resume|run) ([A-Za-z0-9/_-]*[A-Za-z0-9])`)
 
+// openState is true for a state whose run is open: beehest run joins that run.
+func openState(name string) bool {
+	return strings.HasPrefix(name, "open")
+}
+
+// hintNamesStep checks a refusal that names no command: it says how to reach the run, or it needs no next step.
+func hintNamesStep(t *testing.T, s hintState, state string, err error) {
+	t.Helper()
+
+	// A run that ended with no pass to end needs no next step after a cancel.
+	nothingLeft := state != "open pass" && state != "failed pass" && strings.HasSuffix(err.Error(), "has nothing to cancel")
+	guided := strings.Contains(err.Error(), "Give the item id "+s.item) || strings.Contains(err.Error(), "beehest status")
+	assert.True(t, guided || nothingLeft, "the refusal names no next step: %v", err)
+}
+
+// acceptHint runs one command that a hint names, and answers its refusal.
+func acceptHint(t *testing.T, s hintState, state, hint, id string) error {
+	t.Helper()
+
+	switch {
+	case hint == "cancel --run":
+		return s.client.CancelRun(id)
+	case hint == "cancel":
+		return s.client.Cancel(id)
+	case hint == "resume":
+		return s.client.Resume(id)
+	case openState(state):
+		return nil // the run joins the open run
+	}
+
+	return hintRun(t, s, id)
+}
+
+// checkHints runs one command in one state, and each command that its refusal names.
+func checkHints(t *testing.T, state string, s hintState, err error) {
+	t.Helper()
+
+	if state == "stopped" {
+		assert.NotContains(t, err.Error(), " is done", "a stopped run is not done")
+	}
+
+	named := namedCommand.FindAllStringSubmatch(err.Error(), -1)
+	if len(named) == 0 {
+		hintNamesStep(t, s, state, err)
+	}
+
+	for _, call := range named {
+		require.NoError(t, acceptHint(t, s, state, call[1], call[2]), "beehest %s %s", call[1], call[2])
+	}
+}
+
 // Each command that a hint names is accepted, in the order that the hint gives them.
 func TestHints_EveryNamedCommandIsAccepted(t *testing.T) {
 	t.Parallel()
 
 	for _, state := range hintStates {
 		for _, command := range hintCommands {
-			if command.name == "run" && strings.HasPrefix(state.name, "open") {
+			if command.name == "run" && openState(state.name) {
 				continue // beehest run joins an open run and prints no hint
 			}
 
@@ -202,46 +261,9 @@ func TestHints_EveryNamedCommandIsAccepted(t *testing.T) {
 					defer s.end()
 				}
 
-				err := command.run(t, s)
-				if err == nil {
-					return
-				}
-
-				t.Logf("%s: %v", command.name, err)
-
-				if state.name == "stopped" {
-					assert.NotContains(t, err.Error(), " is done", "a stopped run is not done")
-				}
-
-				named := namedCommand.FindAllStringSubmatch(err.Error(), -1)
-				if len(named) == 0 {
-					guided := strings.Contains(err.Error(), "Give the item id "+s.item) || strings.Contains(err.Error(), "beehest status")
-					// A run that ended with no pass to end needs no next step after a cancel.
-					guided = guided || (state.name != "open pass" && state.name != "failed pass" && strings.HasSuffix(err.Error(), "has nothing to cancel"))
-					assert.True(t, guided, "the refusal names no next step: %v", err)
-				}
-
-				for _, call := range named {
-					hint, id := call[1], call[2]
-
-					var refused error
-
-					switch hint {
-					case "cancel --run":
-						refused = s.client.CancelRun(id)
-					case "cancel":
-						refused = s.client.Cancel(id)
-					case "resume":
-						refused = s.client.Resume(id)
-					case "run":
-						if strings.HasPrefix(state.name, "open") {
-							continue // the run joins the open run
-						}
-
-						refused = hintRun(t, s, id)
-					}
-
-					require.NoError(t, refused, "beehest %s %s", hint, id)
+				if err := command.run(t, s); err != nil {
+					t.Logf("%s: %v", command.name, err)
+					checkHints(t, state.name, s, err)
 				}
 			})
 		}
