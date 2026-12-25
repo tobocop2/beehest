@@ -425,7 +425,7 @@ func (e *Engine) lostError(item, reason string) error {
 }
 
 // awaitClaim returns the context of the claim once the run that queued the phase holds a trusted claim. A run that has no first trust yet is waited for while it is open,
-// and for a grace time after it ended: beehest resume reopens a phase before it reopens its run, so the phase can reach the queue first.
+// and for a grace time after it ended: beehest resume reopens a merge or a command job before it reopens its run, so the job can reach the queue first.
 // Any other reason stops the phase. A phase of a run that ended for good stops when the grace time is over. It also returns the attempt that holds the claim.
 func (e *Engine) awaitClaim(ctx context.Context, in PhaseInput) (context.Context, *attempt, error) {
 	graceEnd := e.deps.Clock.now().Add(cmp.Or(e.deps.Clock.Grace, trustGrace))
@@ -457,7 +457,7 @@ func (e *Engine) waitOrStop(in PhaseInput, reason string, early bool, graceEnd t
 			return err
 		}
 
-		// beehest resume saves the token of its fresh claim before it reopens the phase. A token younger than the claim lease means the reopen of
+		// beehest resume saves the token of its fresh claim before it reopens a merge or a command job. A token younger than the claim lease means the reopen of
 		// the run is still to come, however long a slow host takes for it, so the phase keeps waiting. An older token belongs to a resume that
 		// died or to a run that failed, and the phase stops. So does a token dated in the future: a wrong clock wrote it, and its age is unknown.
 		saved, found, err := savedOwnerAge(e.dir, in.Run)

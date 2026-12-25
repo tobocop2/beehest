@@ -340,7 +340,7 @@ func phaseOutput(result agent.Result) PhaseOutput {
 }
 
 // sessionEvent is the key of the event in which a phase saves the session id of its agent while the agent runs. A lost step records no output,
-// and the event outlives the loss. A rewind of the phase drops the event with the agent step that wrote it.
+// and the event outlives the loss.
 const sessionEvent = "session"
 
 // watch starts what goes with the agent while it runs, and connects the request to it: the saver of its session ids, the writer of its stream,
@@ -520,12 +520,22 @@ func (e *Engine) queuePhase(ctx dbos.Context, in PhaseInput) (PhaseOutput, error
 		return PhaseOutput{}, err
 	}
 
-	handle, err := dbos.RunWorkflow(ctx, e.phase, in, dbos.WithQueue(e.agentQueue(in.NoEdits)), dbos.WithQueuePartitionKey(in.Login), dbos.WithPriority(placeOf(model.Severity(in.Severity), false)))
+	handle, err := e.startPhase(ctx, in)
 	if err != nil {
-		return PhaseOutput{}, fmt.Errorf("queue the agent step of item %s: %w", in.Item, err)
+		return PhaseOutput{}, fmt.Errorf("queue the agent step of item %s: %w", in.Item, cmp.Or(engineStop(e.ctx, err), err))
 	}
 
 	return awaitResult(ctx, e.ctx, handle, e.deps.Clock.resultOptions())
+}
+
+// startPhase puts the phase on its queue under the first free id of this step.
+func (e *Engine) startPhase(ctx dbos.Context, in PhaseInput) (dbos.WorkflowHandle[PhaseOutput], error) {
+	id, err := e.nextPhaseID(ctx, in.Run)
+	if err != nil {
+		return nil, err
+	}
+
+	return dbos.RunWorkflow(ctx, e.phase, in, dbos.WithWorkflowID(id), dbos.WithQueue(e.agentQueue(in.NoEdits)), dbos.WithQueuePartitionKey(in.Login), dbos.WithPriority(placeOf(model.Severity(in.Severity), false))) //nolint:wrapcheck // the caller names the item
 }
 
 // childResult is how a child workflow ended.

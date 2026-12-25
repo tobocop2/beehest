@@ -25,7 +25,7 @@ const fakeBwrap = `#!/bin/sh
 printf '%s\n' "$@" > "$(dirname "$0")/args"
 while [ $# -gt 0 ]; do
 	case $1 in
-	--ro-bind|--bind-try|--ro-bind-try|--symlink) shift 3 ;;
+	--ro-bind|--bind-fd|--ro-bind-try|--symlink) shift 3 ;;
 	--dev|--proc|--tmpfs) shift 2 ;;
 	--unshare-net) shift ;;
 	*) break ;;
@@ -88,55 +88,10 @@ func optionsOf(t *testing.T, plan sandbox.Plan) []string {
 	return strings.Split(options, "\n")
 }
 
-func TestRun_AReadPathInAWritePathIsWritableAndAWritePathInAReadPathStaysWritable(t *testing.T) {
-	t.Parallel()
-
-	plan := sandbox.Plan{
-		Read:  []string{"/tmp/w/deep/r", "/tmp/w", "/tmp/wide", "/tmp/o", "/tmp/o/w/r"},
-		Write: []string{"/tmp/w", "/tmp/o/w"},
-	}
-
-	assert.Equal(t, append(emptyOptions(),
-		"--ro-bind-try", "/tmp/o", "/tmp/o",
-		"--bind-try", "/tmp/o/w", "/tmp/o/w",
-		"--bind-try", "/tmp/w", "/tmp/w",
-		"--ro-bind-try", "/tmp/wide", "/tmp/wide",
-	), optionsOf(t, plan), "a read bind after the write bind around it would close that part of the write path")
-}
-
-func TestRun_TheRootIsReadOnlyAndTheWritePathsAndTheReadPathsInTmpOutsideThemAreBoundInPathOrder(t *testing.T) {
-	t.Parallel()
-
-	plan := sandbox.Plan{
-		Read:  []string{"/usr", "/home/o/state/trees/p/1", "/tmp/review/work", "/tmp/b1/run/login/", "/tmpfiles/x"},
-		Write: []string{"/dev/null", "/dev/tty", "/proc/self", "/home/o/state/trees/p/1", "/tmp/b1/run", "/tmp/b1/run/../run", "/home/o/.claude"},
-	}
-
-	assert.Equal(t, []string{
-		"--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--tmpfs", "/run",
-		"--bind-try", "/home/o/.claude", "/home/o/.claude",
-		"--bind-try", "/home/o/state/trees/p/1", "/home/o/state/trees/p/1",
-		"--bind-try", "/tmp/b1/run", "/tmp/b1/run",
-		"--ro-bind-try", "/tmp/review/work", "/tmp/review/work",
-	}, optionsOf(t, plan), "the device and process files are new mounts, a read path outside /tmp is under the read-only root, "+
-		"a read path in a write path gets no bind of its own, and a path that is read and written is bound writable once")
-}
-
 func TestRun_AnEmptyPlanGetsOnlyTheReadOnlyRootAndTheNewMounts(t *testing.T) {
 	t.Parallel()
 
 	assert.Equal(t, emptyOptions(), optionsOf(t, sandbox.Plan{}))
-}
-
-func TestRun_APathThatIsNotAbsoluteGetsNoBind(t *testing.T) {
-	t.Parallel()
-
-	plan := sandbox.Plan{Read: []string{"", "tmp/x"}, Write: []string{"", ".", "work", "/tmp/w"}}
-
-	assert.Equal(t, []string{
-		"--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--tmpfs", "/run",
-		"--bind-try", "/tmp/w", "/tmp/w",
-	}, optionsOf(t, plan), "bubblewrap would bind its own folder for an empty or relative path")
 }
 
 func TestName_IsBubblewrap(t *testing.T) {
@@ -152,7 +107,7 @@ func TestCheck_PassesWhenBubblewrapRunsACommandThatDoesNothing(t *testing.T) {
 
 	require.NoError(t, bare(t, dir).Check())
 
-	assert.Equal(t, strings.Join(append(emptyOptions(), "true"), "\n")+"\n", argsOf(t, dir), "the probe runs the options of the real launch")
+	assert.Equal(t, strings.Join(append(emptyOptions(), "--bind-fd", "3", "/usr", "true"), "\n")+"\n", argsOf(t, dir), "the probe runs the options of the real launch")
 }
 
 func TestCheck_ABubblewrapThatCannotMakeANamespaceRefusesWithItsOwnWords(t *testing.T) {
@@ -165,6 +120,17 @@ func TestCheck_ABubblewrapThatCannotMakeANamespaceRefusesWithItsOwnWords(t *test
 	require.ErrorIs(t, err, sandbox.ErrUnavailable)
 	require.ErrorContains(t, err, "bwrap cannot start a sandbox (")
 	require.ErrorContains(t, err, "No permissions to create a new namespace", "the reason of bubblewrap reaches the step")
+}
+
+func TestCheck_ABubblewrapWithNoOptionForAnOpenFileRefusesWithTheRepair(t *testing.T) {
+	t.Parallel()
+
+	dir := installed(t, "#!/bin/sh\necho 'bwrap: Unknown option --bind-fd' >&2\nexit 1\n")
+
+	err := bubblewrap.New(dir).Check()
+
+	require.ErrorIs(t, err, sandbox.ErrUnavailable)
+	require.ErrorContains(t, err, "Unknown option --bind-fd. Beehest needs a bubblewrap with the option --bind-fd. Install bubblewrap 0.10 or later")
 }
 
 func TestCheck_AMissingBubblewrapRefuses(t *testing.T) {
@@ -197,7 +163,7 @@ func TestStart_RunsTheCommandAfterTheOptionsOfThePlanWithItsEnvironmentFolderAnd
 
 	assert.Equal(t, "hello kept "+work+"\n", out.String(), "the command gets the input, the environment and the folder of the command")
 
-	assert.Equal(t, strings.Join(append(emptyOptions(), "--bind-try", work, work, "/bin/sh", "-c", `read line; echo "$line $MARK $(pwd)"`), "\n")+"\n", argsOf(t, dir))
+	assert.Equal(t, strings.Join(append(emptyOptions(), "--bind-fd", "3", work, "/bin/sh", "-c", `read line; echo "$line $MARK $(pwd)"`), "\n")+"\n", argsOf(t, dir))
 }
 
 func TestStart_AProgramThatCannotBeStartedIsAnError(t *testing.T) {
@@ -279,7 +245,7 @@ func TestBubblewrap_APlanWithADenyPatternIsRefused(t *testing.T) {
 	t.Parallel()
 
 	dir := installed(t, fakeBwrap)
-	plan := sandbox.Plan{Write: []string{t.TempDir()}, DenyRead: []string{"/w/.env*"}}
+	plan := sandbox.Plan{Write: []string{sandbox.RealPath(t.TempDir())}, DenyRead: []string{"/w/.env*"}}
 	command := sandbox.Command{Argv: []string{"true"}, Env: shell()}
 
 	child, err := bubblewrap.New(dir).Start(t.Context(), plan, 0, command)
@@ -327,4 +293,54 @@ func TestRun_AShellWriteOutsideThePlanFailsAtTheWrite(t *testing.T) {
 	assert.Contains(t, out.String(), "Read-only file system")
 	assert.FileExists(t, filepath.Join(inside, "in"))
 	assert.NoFileExists(t, filepath.Join(outside, "out"))
+}
+
+func TestRun_AClosedPathIsBoundReadOnlyAfterItsWriteFolder(t *testing.T) {
+	t.Parallel()
+
+	work := sandbox.RealPath(t.TempDir())
+	closed := filepath.Join(work, ".git")
+	require.NoError(t, os.Mkdir(closed, 0o700))
+
+	assert.Equal(t, append(emptyOptions(), "--bind-fd", "3", work, "--ro-bind", closed, closed),
+		optionsOf(t, sandbox.Plan{Write: []string{work}, DenyWrite: []string{closed, filepath.Join(work, "missing")}}))
+}
+
+func TestStart_AWritePathThatIsALinkStartsNoCommandAndAMissingOneIsSkipped(t *testing.T) {
+	t.Parallel()
+
+	dir, work := installed(t, fakeBwrap), sandbox.RealPath(t.TempDir())
+	link := filepath.Join(work, "link")
+	require.NoError(t, os.Symlink(sandbox.RealPath(t.TempDir()), link))
+
+	child, err := bare(t, dir).Start(t.Context(), sandbox.Plan{Write: []string{work, link}}, 0, sandbox.Command{Argv: []string{"true"}, Env: shell()})
+	require.ErrorIs(t, err, sandbox.ErrLinkedPath)
+	require.ErrorContains(t, err, "bwrap cannot open a write path, so the step did not start")
+	assert.Nil(t, child)
+	assert.NoFileExists(t, filepath.Join(dir, "args"), "bubblewrap never ran")
+
+	assert.Equal(t, append(emptyOptions(), "--bind-fd", "3", work), optionsOf(t, sandbox.Plan{Write: []string{filepath.Join(work, "missing"), work}}))
+}
+
+// TestRun_TheCommandGetsNoFileOfTheWritePaths runs a real sh under the real bubblewrap. On Linux it never skips.
+func TestRun_TheCommandGetsNoFileOfTheWritePaths(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS != "linux" {
+		t.Skip("bubblewrap runs on Linux only")
+	}
+
+	inside := t.TempDir()
+	file := filepath.Join(inside, "file")
+	require.NoError(t, os.WriteFile(file, nil, 0o600))
+
+	var out bytes.Buffer
+
+	code, err := bubblewrap.New("/usr/bin").Run(t.Context(), sandbox.Plan{Write: []string{inside, file}}, 0,
+		sandbox.Command{Argv: []string{"/bin/sh", "-c", "echo ok > " + file + " && for n in /proc/self/fd/*; do readlink $n; done; true"}, Env: shell(), Stdout: &out, Stderr: &out})
+
+	require.NoError(t, err)
+	assert.Zero(t, code, out.String())
+	assert.NotContains(t, out.String(), inside)
+	assert.FileExists(t, file)
 }

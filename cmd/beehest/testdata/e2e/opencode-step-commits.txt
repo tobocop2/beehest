@@ -2,7 +2,10 @@
 # On a Mac the one git is then the git of Apple in /usr/bin, which needs the developer folder of Xcode or the Command Line Tools.
 [!sandbox] skip 'no sandbox enforcer can run on this machine'
 [!exec:/usr/bin/git] skip 'the script needs a git in /usr/bin'
+[linux] [!exec:/usr/bin/bwrap] skip 'the sandbox of a step with a closed write path needs bwrap'
 isolate
+# The real bwrap of the machine, not the fake of isolate, mounts the closed write paths of the review read only.
+rm fake/bwrap
 env PATH=$WORK/fake${:}$COMMANDS${:}/usr/bin${:}/bin
 mkdir home
 env HOME=$WORK/home

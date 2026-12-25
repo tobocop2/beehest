@@ -14,6 +14,7 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/gitexectest"
 )
 
 func emptyConfig() config.Config { return config.Config{} }
@@ -147,14 +148,14 @@ func TestLocalRunner_RunsAProgramWithTheEnvironmentOfTheProcessAndGitWithTheHook
 	repo := t.TempDir()
 	initRepo(t, repo)
 
-	runner := LocalRunner(func(string) bool { return true }, gitexec.NewRepositories(t.TempDir()))
+	runner := LocalRunner(func(string) bool { return true }, gitexec.NewRepositories(t.TempDir(), gitexectest.Guard()))
 
 	assert.Equal(t, proc.ExecRunner{Binary: "sh", Dir: "/tree", Timeout: time.Second, Job: true}, runner("p", "sh", "/tree", time.Second), "a program that is not git runs as it is")
 
 	pinned := runner("p", "git", repo, 0).Run(t.Context(), []string{"rev-parse", "HEAD"})
 	require.ErrorIs(t, pinned.SetupErr, gitexec.ErrUnknownRepository, "a project with a repository runs git only in a clone of its repositories")
 
-	plain := LocalRunner(func(string) bool { return false }, gitexec.NewRepositories(t.TempDir()))("p", "git", repo, 0).Run(t.Context(), []string{"rev-parse", "--is-inside-work-tree"})
+	plain := LocalRunner(func(string) bool { return false }, gitexec.NewRepositories(t.TempDir(), gitexectest.Guard()))("p", "git", repo, 0).Run(t.Context(), []string{"rev-parse", "--is-inside-work-tree"})
 	require.NoError(t, plain.SetupErr)
 	assert.Equal(t, "true", strings.TrimSpace(plain.Stdout), "a project with no repository runs git in its own folder")
 }
@@ -169,7 +170,7 @@ func TestNew_BuildsTheProgramsOverTheWiring(t *testing.T) {
 
 	asked := ""
 	runs := New(cfg, Wiring{
-		Trees: treeAt("/tree"), Repos: t.TempDir(), Repository: func(string) bool { return false },
+		Trees: treeAt("/tree"), Repos: t.TempDir(), Repository: func(string) bool { return false }, Git: gitexectest.Guard(),
 		Disk:    func(_ context.Context, project string) error { asked = project; return errFake },
 		Sandbox: Sandbox{Applies: func(string, bool) bool { return true }},
 		Host:    func(model.Project) (host.Host, error) { return hosted, nil },

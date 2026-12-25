@@ -120,6 +120,10 @@ func TestChecks_PassForTheOnesAnUnconfinedEnforcerCannotBreakAndFailForTheRest(t
 		{"the start of the command is not noted without a sandbox", noted, true},
 		{"the stdin reaches the command without a sandbox", stdin, false},
 		{"a file that matches a deny pattern is read and written without a sandbox", denyRead, true},
+		{"a closed path is written without a sandbox", denyWrite, true},
+		{"a closed path is written in a folder that moved without a sandbox", denyWriteHolder, true},
+		{"a link takes the place of a write folder without a sandbox", writeRoot, true},
+		{"git works without a sandbox", gitWork, false},
 	}
 
 	for _, c := range cases {

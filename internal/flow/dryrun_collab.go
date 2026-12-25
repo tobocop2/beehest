@@ -8,6 +8,7 @@ import (
 	"github.com/tobocop2/beehest/internal/landing"
 	"github.com/tobocop2/beehest/internal/merge"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
 	"github.com/tobocop2/beehest/internal/review"
 )
@@ -86,6 +87,11 @@ func (s drySigned) Run(ctx context.Context, args []string) model.CommandResult {
 	identity := []string{"-c", "user.name=dry", "-c", "user.email=dry@example.com", "-c", "commit.gpgsign=false"}
 
 	return s.run.Run(ctx, append(identity, args...))
+}
+
+// Read is Run for a call that changes nothing.
+func (s drySigned) Read(ctx context.Context, args []string) model.CommandResult {
+	return s.Run(proc.WithReadOnly(ctx), args)
 }
 
 // dryBatch is the batch host of a dry run. Its git is the git of the dry worktree and its base tip is the base commit of that worktree, with the tree of that commit.

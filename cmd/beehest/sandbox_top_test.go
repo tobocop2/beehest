@@ -12,6 +12,7 @@ import (
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/gitexectest"
 )
 
 // topPlaces are the places at the top of the work folder that a plan test replaces, relative to the folder.
@@ -133,19 +134,6 @@ func assertRefusedAt(t *testing.T, r *sandboxRig, path string) {
 	assert.Contains(t, result.Note, "Replace the link with a folder or remove it.")
 }
 
-// assertGitFolderRefusedAt runs a sandboxed step of an adapter that binds no place, and asserts that it did not start and that the note names the path as an
-// entry to remove from the git folder.
-func assertGitFolderRefusedAt(t *testing.T, r *sandboxRig, path string) {
-	t.Helper()
-
-	result, started := bindRun(t, r, nil, true)
-
-	assert.False(t, started, "the agent must not start")
-	assert.Equal(t, agent.OutcomeNotStarted, result.Outcome)
-	assert.Contains(t, result.Note, "holds a link or a named pipe, so beehest runs no git there. Remove "+path)
-	assert.Contains(t, result.Note, "The step did not start.")
-}
-
 // hooksPathRig is a rig whose global git config sets core.hooksPath to ci/hooks, a folder of the work folder.
 func hooksPathRig(t *testing.T) *sandboxRig {
 	t.Helper()
@@ -171,14 +159,6 @@ func TestSandboxPlan_AHookPlaceAtTheTopThatIsALinkOfAnyKindStopsTheStep(t *testi
 				r := newSandboxRig(t)
 				path := placeAt(t, r.work, place)
 				plant(t, path)
-
-				if form == "pair" && place == ".git/hooks" {
-					folder, err := filepath.EvalSymlinks(filepath.Dir(path))
-					require.NoError(t, err)
-					assertGitFolderRefusedAt(t, r, filepath.Join(folder, ".b"))
-
-					return
-				}
 
 				assertRefusedAt(t, r, path)
 			})
@@ -388,7 +368,7 @@ func TestWriteLists_ALinkAtTheGitFolderStaysInTheListsAndIsNamed(t *testing.T) {
 			git := filepath.Join(dir, ".git")
 			plant(t, git)
 
-			paths, patterns := writeLists(dir, []string{git}, "", false, gitexec.NewRepositories(dir))
+			paths, patterns := writeLists(dir, []string{git}, "", false, gitexec.NewRepositories(dir, gitexectest.Guard()))
 
 			assert.Equal(t, git, firstLink(paths, patterns))
 			assert.Contains(t, paths, git, "the lists hold every path, with no omission")
@@ -403,7 +383,7 @@ func TestWriteLists_ALinkAtTheGitFolderStaysInTheListsAndIsNamed(t *testing.T) {
 		git := filepath.Join(dir, ".git")
 		require.NoError(t, os.Mkdir(git, 0o700))
 
-		paths, patterns := writeLists(dir, []string{git}, "", false, gitexec.NewRepositories(dir))
+		paths, patterns := writeLists(dir, []string{git}, "", false, gitexec.NewRepositories(dir, gitexectest.Guard()))
 
 		assert.Empty(t, firstLink(paths, patterns), "control: a real folder is no link")
 	})

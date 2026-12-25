@@ -64,6 +64,8 @@ type Sandbox struct {
 	Environ []string
 	// Clones is the lock of the clone of each project. The gate adds, lists and removes the worktree of its copy under it.
 	Clones worktree.CloneLock
+	// Git confines the git calls that make, read and forget a copy.
+	Git gitexec.Guard
 	// Folders is the set of the folders that the engine made. The engine builds one set, and a second set on one root removes the live folders of the first.
 	Folders *fstree.Folders
 	// ownGit is true for a command call: git reads the identity of the engine in place of the config file of the owner, which the plan closes.
@@ -181,7 +183,7 @@ func (g Sandbox) runAt(ctx context.Context, project string, at folder, argv, env
 
 // source is the clone of the project that a copy is made from.
 func (g Sandbox) source(project string) worktree.Source {
-	return g.Policy.Source(g.Clones.Of(project), worktree.GitOf(g.Policy.RepositoryOf(g.Projects), project, gitexec.NewRepositories(g.Clones.Repos)))
+	return g.Policy.Source(g.Clones.Of(project), worktree.GitOf(g.Policy.RepositoryOf(g.Projects), project, gitexec.NewRepositories(g.Clones.Repos, g.Git)))
 }
 
 // Checkout returns a new checkout of the commit at, made from the repository of the item folder dir, and the function that discards it. A gate that judges a

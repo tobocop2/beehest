@@ -736,7 +736,7 @@ func TestClaimWrites_TheLostClaimOfAMergeChildNamesTheItemOfTheRun(t *testing.T)
 
 	require.NotNil(t, failure)
 	assert.Contains(t, failure.Text, "item "+testItem+":", "the claim is on the item of the run, not on the member")
-	assert.Contains(t, failure.Text, "Run beehest run "+testItem+" again")
+	assert.Contains(t, failure.Text, "Run beehest resume "+testItem+" to claim it again")
 	assert.NotContains(t, failure.Text, "item 1:", "the member holds no claim, so the advice names the item of the run")
 }
 

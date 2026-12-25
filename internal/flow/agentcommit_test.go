@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -784,4 +786,88 @@ func TestEngineCommit_AReturnedMessageLosesItsAttributionLines(t *testing.T) {
 			assert.Equal(t, one.wantBody, outputs[commitBodyField])
 		})
 	}
+}
+
+// forgeRig is an agent rig of a project with a forge, whose clone has no user.name and no user.email, and a git with no config of the user.
+func forgeRig(t *testing.T) *agentRig {
+	t.Helper()
+
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "gitconfig"))
+	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
+
+	rig := newAgentRig(t)
+	rig.h.preflight = &fakePreflight{} // a project with a forge reads who wrote the item before the start
+	gitIn(t, rig.dir, "update-ref", "refs/remotes/origin/main", rig.head)
+	rig.h.facts = func(string) model.Project { return model.Project{Repo: "o/n", Forge: "github"} }
+	rig.writes(map[string]string{"a.txt": "one"}, goodOutput)
+
+	return rig
+}
+
+func TestEngineCommit_ACloneWithNoIdentityStopsAForgeProjectBeforeTheAgentAndResumeGoesOn(t *testing.T) { //nolint:paralleltest // t.Setenv hides the git config of the user
+	rig := forgeRig(t)
+	engine := rig.h.engine(t)
+
+	_, err := engine.RunFile(testItem, testProject, flowFile(t, commitFlow(""), "Write to {{ .output_file }}\n"), RunSandbox(rig.sandbox))
+
+	require.ErrorContains(t, err, "git -C "+model.ShellQuote(rig.dir)+" config")
+	assert.Empty(t, rig.h.agents.seen(), "no agent starts")
+
+	advice := regexp.MustCompile("`(git config --global [^`]+)`").FindAllStringSubmatch(err.Error(), -1)
+	require.Len(t, advice, 2)
+
+	for _, one := range advice {
+		out, runErr := exec.CommandContext(t.Context(), "sh", "-c", one[1]).CombinedOutput() //nolint:gosec // the command of the refusal, run word for word
+		require.NoError(t, runErr, string(out))
+	}
+
+	client := rig.h.client(t, testVersion)
+	require.NoError(t, client.Resume(testItem))
+	waitOn(t, waiting[struct{}]{what: "the resumed run to end done", run: runOfClient(t, client), read: func() (struct{}, bool, error) {
+		rows, statusErr := client.Status()
+
+		return struct{}{}, statusErr == nil && rows[0].State == runDone, nil
+	}})
+
+	assert.Equal(t, "Your Name|you@example.com|Your Name|you@example.com", gitIn(t, rig.dir, "log", "-1", "--format=%an|%ae|%cn|%ce"))
+}
+
+func TestEngineCommit_AnIdentityThatCannotBeReadStopsWithTheCauseAndNotAsMissing(t *testing.T) {
+	rig := forgeRig(t)
+	engine := rig.h.engine(t)
+	broken := filepath.Join(t.TempDir(), "gitconfig")
+	require.NoError(t, os.WriteFile(broken, []byte("[user\n"), 0o600))
+	t.Setenv("GIT_CONFIG_GLOBAL", broken)
+
+	_, err := engine.RunFile(testItem, testProject, flowFile(t, commitFlow(""), "Write to {{ .output_file }}\n"), RunSandbox(rig.sandbox))
+
+	require.ErrorContains(t, err, "cannot read user.name of the clone")
+	assert.NotContains(t, err.Error(), "has no user.name")
+	assert.Empty(t, rig.h.agents.seen(), "no agent starts")
+}
+
+// An open run whose first render step recorded an empty identity goes on: its later steps take that record and are not stopped.
+func TestEngineCommit_ARunThatRecordedNoIdentityGoesOnWithTheIdentityOfTheEngine(t *testing.T) { //nolint:paralleltest // t.Setenv hides the git config of the user
+	rig := forgeRig(t)
+	rig.h.facts = func(string) model.Project { return model.Project{} }
+	engine := rig.h.engine(t)
+	flow := bodyFlow("a = " + agentCallText("") + `command(run = ["check"])` + "\nb = " + agentCallText("") + `command(run = ["show", b.head_sha])` + "\n")
+	rig.h.commands.reply = func(CommandRequest) (CommandOutput, error) { return CommandOutput{}, errFake }
+
+	_, err := engine.RunFile(testItem, testProject, flowFile(t, flow, "Write to {{ .output_file }}\n"), RunSandbox(rig.sandbox))
+	require.Error(t, err)
+
+	rig.h.commands.reply = nil
+	rig.h.facts = func(string) model.Project { return model.Project{Repo: "o/n", Forge: "github"} }
+	rig.writes(map[string]string{"b.txt": "two"}, goodOutput)
+
+	client := rig.h.client(t, testVersion)
+	require.NoError(t, client.Resume(testItem))
+	waitOn(t, waiting[struct{}]{what: "the resumed run to end done", run: runOfClient(t, client), read: func() (struct{}, bool, error) {
+		rows, statusErr := client.Status()
+
+		return struct{}{}, statusErr == nil && rows[0].State == runDone, nil
+	}})
+
+	assert.Equal(t, EngineEmail, gitIn(t, rig.dir, "log", "-1", "--format=%ae"))
 }

@@ -4,7 +4,7 @@
 // A runner from New is local: it allows the file transport only and never fetches a missing object from a promisor remote, so no setting that an agent
 // writes into the git config of a tree can send it to the network with the credential of the owner. The package reach builds the runners that reach a remote.
 // A runner from Repositories.Runner is local too, and it names the repository of each call from the engine layout and refuses a clone setting outside the
-// allow list.
+// allow list. Its calls run under the enforcer of the machine (see Guard), as do those of a runner from Repositories.Folder.
 package gitexec
 
 import (
@@ -86,6 +86,11 @@ type Runner struct {
 
 	repo Repository
 	fail error
+
+	// guard confines the calls of a guarded runner. project is the folder name of the project, which the guard asks for.
+	guard   Guard
+	guarded bool
+	project string
 }
 
 // Runner returns a local runner for git in the repository of dir. A run sets the repository that Of finds and never one from a file in dir, and it
@@ -93,6 +98,16 @@ type Runner struct {
 func (r Repositories) Runner(dir string, timeout time.Duration) Runner {
 	runner := New(dir, timeout)
 	runner.repo, runner.fail = r.Of(dir)
+	runner.guard, runner.guarded, runner.project = r.guard, true, projectOf(runner.repo)
+
+	return runner
+}
+
+// Folder returns a local runner for git in the folder dir of a project with no clone. Git finds the repository of the folder itself, and each call is
+// confined as the calls of Runner are. A call writes the git folder of the project folder (see Folders).
+func (r Repositories) Folder(project, dir string, timeout time.Duration) Runner {
+	runner := New(dir, timeout)
+	runner.guard, runner.guarded, runner.project = r.guard, true, model.SafeName(project)
 
 	return runner
 }
@@ -111,24 +126,40 @@ func HooksOff(args []string) []string {
 // Run runs git with the hooks off. A pinned runner runs no git when its folder is unknown, or the config of its clone cannot be listed or holds a
 // setting outside the allow list. A call that proc.WithReadOnly marked runs once more when git ended with no error and its output stayed open.
 func (r Runner) Run(ctx context.Context, args []string) model.CommandResult {
-	return r.run(ctx, gitbin.Args(args), false)
+	spec, err := r.prepared(ctx, false)
+	if err != nil {
+		return refused(err)
+	}
+
+	if !r.guarded {
+		return gitbin.Run(ctx, spec, gitbin.Args(args))
+	}
+
+	call, err := r.callOf(ctx, spec)
+	if err != nil {
+		return refused(err)
+	}
+
+	return call.do(ctx, args)
 }
 
 // ReadConfig returns the value that the git config of the repository of the runner holds for key, with the refusals of Run. It is the one call that reads
 // the config of the user, for the identity and the hooks folder: git config prints a value and starts no program, so a command in that config never runs.
 // The hooks setting must not reach it, so it does not use Args.
 func (r Runner) ReadConfig(ctx context.Context, key string) model.CommandResult {
-	return r.run(proc.WithReadOnly(ctx), []string{configCommand, "--get", key}, true)
-}
-
-// run runs git with args in the repository of the runner. userConfig keeps the config of the user for the call (see local).
-func (r Runner) run(ctx context.Context, args []string, userConfig bool) model.CommandResult {
-	pin, err := r.pinned(ctx)
+	spec, err := r.prepared(ctx, true)
 	if err != nil {
 		return refused(err)
 	}
 
-	return gitbin.Run(ctx, start(r.ExecRunner, userConfig, pin...), args)
+	return gitbin.Run(proc.WithReadOnly(ctx), spec, []string{configCommand, "--get", key})
+}
+
+// prepared returns the runner of one git call in the repository of the runner. userConfig keeps the config of the user for the call (see local).
+func (r Runner) prepared(ctx context.Context, userConfig bool) (proc.ExecRunner, error) {
+	pin, err := r.pinned(ctx)
+
+	return start(r.ExecRunner, userConfig, pin...), err
 }
 
 // pinned returns the variables that name the repository of a pinned runner, or the reason it runs no git. A runner from New names none.

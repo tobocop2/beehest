@@ -256,6 +256,24 @@ func TestLanes_PlaceCutsATrackerWorktreeAgainThatSomeoneRemovedWithItsRecordKept
 	assert.Equal(t, head, out(t, dir, "rev-parse", "HEAD"))
 }
 
+func TestLanes_PlaceRefusesAFolderThatGitDoesNotList(t *testing.T) {
+	t.Parallel()
+
+	r := newLaneRig(t)
+
+	first, err := r.lanes.Ensure(t.Context(), "p", "bb-1", "", "")
+	require.NoError(t, err)
+
+	head := out(t, first, "rev-parse", "HEAD")
+	require.NoError(t, os.RemoveAll(first))
+	writeIn(t, first)
+
+	lanes := r.build()
+	lanes.Finder.Git = func(string) proc.Runner { return gitexec.New(r.remote, 0) }
+
+	require.ErrorIs(t, lanes.Place(t.Context(), "p", "bb-1", head, "beehest/bb-1-2"), worktree.ErrNotListed)
+}
+
 func TestLanes_PlaceFindsNothingToPlaceInAProjectWithNoRepositoryAndTakesNoLock(t *testing.T) {
 	t.Parallel()
 

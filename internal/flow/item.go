@@ -37,6 +37,8 @@ type ItemInput struct {
 	Base string `json:"base,omitempty"`
 	// Sandbox is the sandbox mode the run started with, on or off. The start of a run refuses an empty mode, so only a run recorded before the field existed has none, and it runs with the mode off.
 	Sandbox model.SandboxMode `json:"sandbox,omitempty"`
+	// GitFolder is the git folder outside the folder of the item that git writes, for a project with no repository whose folder is a linked worktree, a submodule, a subfolder of a repository or a repository with a separate git folder. The start of a run reads it before the first step. It is empty for any other folder, and nil for a project with a repository and for a run recorded before the field existed.
+	GitFolder *string `json:"git_folder,omitempty"`
 	// StartLimited says that the run waits for the start limit of its project before its first step.
 	StartLimited bool `json:"start_limited,omitempty"`
 	// StateID names the state folder that started the run, see stateIDOf. It is empty for a run recorded before the field existed.

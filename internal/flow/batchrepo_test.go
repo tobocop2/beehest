@@ -21,6 +21,7 @@ import (
 	"github.com/tobocop2/beehest/internal/landing"
 	"github.com/tobocop2/beehest/internal/merge"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc"
 )
 
 // repoGit runs the real git in one repository with a fixed identity and no user configuration.
@@ -165,6 +166,10 @@ func (h *repoHost) Git(context.Context, string, string) (landing.GitCLI, error) 
 type hostGit struct {
 	repo repoGit
 	host *repoHost
+}
+
+func (g hostGit) Read(ctx context.Context, args []string) model.CommandResult {
+	return g.Run(proc.WithReadOnly(ctx), args)
 }
 
 func (g hostGit) Run(ctx context.Context, args []string) model.CommandResult {

@@ -15,12 +15,14 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/landing"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/proc/gitexec"
 	"github.com/tobocop2/beehest/internal/review"
 )
 
@@ -581,4 +583,36 @@ func TestBatchHost_PostPostsThroughTheStatusPosterOfTheMergeOnThePullRequestOfTh
 
 	_, err = hostOver("", hostForge{}, nil).Post(t.Context(), "p", "item", "o/r", statuses)
 	require.ErrorIs(t, err, forge.ErrNoPull)
+}
+
+func TestLandingReads_AReadWhoseOutputStaysOpenRunsOnceMoreAndAWriteDoesNot(t *testing.T) {
+	dir := t.TempDir()
+	log := filepath.Join(dir, "calls")
+	// Each call of this git leaves a child that holds the output open, except the second one of a command.
+	require.NoError(t, exectest.Write(filepath.Join(dir, "git"), fmt.Sprintf(`#!/bin/sh
+echo "$*" >> '%s'
+n=$(grep -c -x -F -- "$*" '%s')
+echo "git version 2.50.0"
+if [ "$n" -eq 1 ]; then sleep 5 & fi
+`, log, log)))
+	t.Setenv("PATH", strings.Join([]string{dir, "/usr/bin", "/bin"}, string(os.PathListSeparator)))
+
+	git := landing.GitCLI{Exec: signed{run: gitexec.New(t.TempDir(), 0).Run}}
+
+	version, err := git.Version(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "git version 2.50.0", version)
+
+	held, err := git.HasCommit(t.Context(), "abc")
+	require.NoError(t, err)
+	assert.True(t, held)
+
+	_, err = git.MergeTree(t.Context(), "a", "b")
+	require.ErrorContains(t, err, "kept its output open")
+
+	calls, err := os.ReadFile(log) //nolint:gosec // a file of the test
+	require.NoError(t, err)
+	assert.Equal(t, 2, strings.Count(string(calls), "--version"))
+	assert.Equal(t, 2, strings.Count(string(calls), "cat-file"))
+	assert.Equal(t, 1, strings.Count(string(calls), "merge-tree"), "a call that writes runs once")
 }

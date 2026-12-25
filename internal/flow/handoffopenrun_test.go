@@ -122,8 +122,8 @@ func endOpenRun(t *testing.T, rig *agentRig) (run, []string) {
 	return last, names
 }
 
-// The open run is in its second fix, after the first fix was handed off. The call that ran at the stop starts again as it was recorded, in the full session, and that stop takes the new count.
-// Each fix after it goes on in the session of its replacement, and the item ends with no hold.
+// The open run is in its second fix, after the first fix was handed off. The call that ran at the stop starts again with the session that the new file gives it, the one of the replacement.
+// It and each fix after it go on in that session, so no other fix stops at the cap, and the item ends with no hold.
 func TestHandoffOpenRun_ARunAfterAHandOffGoesOnInTheSessionOfTheReplacement(t *testing.T) {
 	t.Parallel()
 
@@ -135,15 +135,13 @@ func TestHandoffOpenRun_ARunAfterAHandOffGoesOnInTheSessionOfTheReplacement(t *t
 	assert.Empty(t, writer.notes, "no hold")
 	assert.NotContains(t, names, "DBOS.patch-handoff-resumed-1", "the run is past the first stop, so it keeps the count that it had")
 
-	assert.Contains(t, names, "DBOS.patch-handoff-resumed-2")
-
 	fixes := sessions.fixes()
-	require.Len(t, fixes, 6, "the first fix and the second fix with a replacement each, and two more fixes")
+	require.Len(t, fixes, 5, "the first fix with its replacement, and three more fixes")
 	assert.True(t, fixes[0].capped)
-	assert.True(t, fixes[2].capped, "the call in flight is recorded with the full session")
 
-	for _, fix := range fixes[4:] {
-		assert.Equal(t, fixes[3].session, fix.session, "%s goes on in the session of the replacement", fix.call)
+	for _, fix := range fixes[2:] {
+		assert.Equal(t, fixes[1].session, fix.session, "%s goes on in the session of the replacement", fix.call)
+		assert.False(t, fix.capped, "%s has room", fix.call)
 	}
 }
 

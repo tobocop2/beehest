@@ -25,21 +25,22 @@ func (l *lateFolder) drop() {
 	l.made = false
 }
 
-// resumeOrder sets which of the resumed run and its reopened phase reaches the worktree first, once armed is set.
-// With phaseFirst, an Ensure of the run waits until the agent returned. Without it, the agent and an Ensure of the phase wait until the run made the tree.
+// resumeOrder makes the agent and an Ensure of the phase wait until the resumed run made the worktree, once armed is set.
+// With hold, an Ensure of the run closes held and waits until the test closes goOn.
 type resumeOrder struct {
-	run        string
-	late       *lateFolder
-	phaseFirst bool
-	armed      atomic.Bool
-	agentDone  chan struct{}
-	runMade    chan struct{}
-	doneOnce   sync.Once
-	madeOnce   sync.Once
+	run      string
+	late     *lateFolder
+	hold     bool
+	armed    atomic.Bool
+	held     chan struct{}
+	goOn     chan struct{}
+	runMade  chan struct{}
+	heldOnce sync.Once
+	madeOnce sync.Once
 }
 
-func newResumeOrder(run string, late *lateFolder, phaseFirst bool) *resumeOrder {
-	return &resumeOrder{run: run, late: late, phaseFirst: phaseFirst, agentDone: make(chan struct{}), runMade: make(chan struct{})}
+func newResumeOrder(run string, late *lateFolder, hold bool) *resumeOrder {
+	return &resumeOrder{run: run, late: late, hold: hold, held: make(chan struct{}), goOn: make(chan struct{}), runMade: make(chan struct{})}
 }
 
 // fromRun reports whether ctx is the context of the item run, and not of one of its phases.
@@ -55,16 +56,21 @@ func (o *resumeOrder) ensure(ctx context.Context) error {
 		return nil
 	}
 
-	switch run := fromRun(ctx, o.run); {
-	case o.phaseFirst && run:
-		return waitClosed(ctx, o.agentDone)
-	case run:
-		// The fake makes the tree after the hook, so the hook makes it first and the side that waits finds it.
-		o.late.make()
-		o.madeOnce.Do(func() { close(o.runMade) })
-	case !o.phaseFirst:
+	if !fromRun(ctx, o.run) {
 		return waitClosed(ctx, o.runMade)
 	}
+
+	if o.hold {
+		o.heldOnce.Do(func() { close(o.held) })
+
+		if err := waitClosed(ctx, o.goOn); err != nil {
+			return err
+		}
+	}
+
+	// The fake makes the tree after the hook, so the hook makes it first and the side that waits finds it.
+	o.late.make()
+	o.madeOnce.Do(func() { close(o.runMade) })
 
 	return nil
 }
@@ -88,12 +94,8 @@ type treeAgents struct {
 
 func (a *treeAgents) Run(ctx context.Context, request AgentRequest) (agent.Result, error) {
 	if a.order.armed.Load() {
-		defer a.order.doneOnce.Do(func() { close(a.order.agentDone) })
-
-		if !a.order.phaseFirst {
-			if err := waitClosed(ctx, a.order.runMade); err != nil {
-				return agent.Result{}, err
-			}
+		if err := waitClosed(ctx, a.order.runMade); err != nil {
+			return agent.Result{}, err
 		}
 	}
 
@@ -109,22 +111,22 @@ func (a *treeAgents) Run(ctx context.Context, request AgentRequest) (agent.Resul
 	return a.inner.Run(ctx, request)
 }
 
-func TestResume_APhaseWhoseWorktreeTheReleaseRemovedRunsItsAgentInAWorktreeInEitherOrder(t *testing.T) {
+func TestResume_APhaseWhoseWorktreeTheReleaseRemovedRunsItsAgentInTheWorktreeThatTheRunMakesFirst(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		name       string
-		phaseFirst bool
+		name string
+		hold bool
 	}{
-		{name: "the_phase_starts_before_the_run", phaseFirst: true},
-		{name: "the_run_starts_before_the_phase", phaseFirst: false},
+		{name: "the_run_is_slow_to_make_it", hold: true},
+		{name: "the_run_makes_it_at_once", hold: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
 			harness := newHarness(t)
 			late := &lateFolder{dir: harness.trees.dir}
-			order := newResumeOrder(runID(testItem, 1), late, tc.phaseFirst)
+			order := newResumeOrder(runID(testItem, 1), late, tc.hold)
 			harness.trees = &fakeTrees{late: late, ensureHook: order.ensure}
 			harness.agents.err = errFake
 			engine := launchedWith(t, harness, func(deps *Deps) {
@@ -143,11 +145,19 @@ func TestResume_APhaseWhoseWorktreeTheReleaseRemovedRunsItsAgentInAWorktreeInEit
 			late.drop()
 			order.armed.Store(true)
 
-			result, err := resultOfHandle(t, resumeRun(t, engine, harness.client(t, testVersion)))
+			handle := resumeRun(t, engine, harness.client(t, testVersion))
 
-			require.NoError(t, err, "the reopened phase found the worktree of the item")
+			if tc.hold {
+				receive(t, order.held)
+				assert.Zero(t, phaseCount(t, engine, dbos.WorkflowStatusEnqueued, dbos.WorkflowStatusPending), "the run queues no phase before it has its worktree")
+				close(order.goOn)
+			}
+
+			result, err := resultOfHandle(t, handle)
+
+			require.NoError(t, err, "the new phase found the worktree of the item")
 			assert.Equal(t, ItemResult{Item: testItem}, result)
-			assert.Greater(t, len(harness.agents.seen()), started, "the agent of the reopened phase ran in the worktree")
+			assert.Greater(t, len(harness.agents.seen()), started, "the agent of the new phase ran in the worktree")
 		})
 	}
 }

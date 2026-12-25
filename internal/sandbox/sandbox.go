@@ -31,6 +31,8 @@ var ErrUnavailable = errors.New("the sandbox enforcer cannot run here")
 // DenyReadExcept lists whole file names, in ASCII case only, with no "/" and no glob character. Landlock does not count a regular file with one link and one of
 // these names as a match of DenyRead, so the command can start. A symbolic link, a file with a second hard link or another file that is not regular still counts. The other enforcers do not read the field and keep
 // every match closed: an enforcer may close more than the list lets through, and never less.
+// DenyWrite lists absolute paths that stay readable and that the command may not write, move or remove, even inside a folder of Write. A folder is closed with all that
+// lies below it. Seatbelt also closes a path that does not exist yet. The Linux enforcers mount each path that exists read only, so a path that is missing at the start stays open.
 // CloseNetwork is true for a command that must have no network at all, also under an enforcer that leaves the network open when Network is false (bubblewrap, the outer layer
 // of a CLI with a sandbox of its own). The other enforcers close the network when Network is false, so they do not read the field.
 // Keychain is true for a command that reads the login Keychain of macOS. Seatbelt then allows the lookup of the one service that keeps it (securityd), and a read of
@@ -47,6 +49,7 @@ type Plan struct {
 	Developer      string   `json:"developer"`
 	DenyRead       []string `json:"deny_read"`
 	DenyReadExcept []string `json:"deny_read_except"`
+	DenyWrite      []string `json:"deny_write,omitempty"`
 	CloseNetwork   bool     `json:"close_network"`
 	Keychain       bool     `json:"keychain"`
 	Loopback       []int    `json:"loopback,omitempty"`
@@ -91,6 +94,11 @@ func Execute(ctx context.Context, e Enforcer, plan Plan, cmd Command) (int, erro
 
 // execute is Execute with the function that starts the proxy, so a test can make the start fail.
 func execute(ctx context.Context, e Enforcer, plan Plan, cmd Command, start proxyStarter) (int, error) {
+	plan, err := plan.exactWrites()
+	if err != nil {
+		return 0, err
+	}
+
 	cmd, port, stop, err := proxied(ctx, plan, cmd, start)
 	if err != nil {
 		return 0, err
@@ -108,6 +116,11 @@ func Launch(ctx context.Context, e Enforcer, plan Plan, cmd Command) (*exec.Cmd,
 
 // launch is Launch with the function that starts the proxy, so a test can make the start fail.
 func launch(ctx context.Context, e Enforcer, plan Plan, cmd Command, start proxyStarter) (*exec.Cmd, func(), error) {
+	plan, err := plan.exactWrites()
+	if err != nil {
+		return nil, nil, err
+	}
+
 	cmd, port, stop, err := proxied(ctx, plan, cmd, start)
 	if err != nil {
 		return nil, nil, err
@@ -182,6 +195,11 @@ func (p Plan) Describe(enforcer string) string {
 		keychain = "keychain: true, "
 	}
 
+	closed := ""
+	if len(p.DenyWrite) > 0 {
+		closed = fmt.Sprintf("deny_write: %q, ", p.DenyWrite)
+	}
+
 	loopback := ""
 	if len(p.Loopback) > 0 {
 		loopback = fmt.Sprintf("loopback: %v, ", p.Loopback)
@@ -191,7 +209,7 @@ func (p Plan) Describe(enforcer string) string {
 		loopback += fmt.Sprintf("listen: %d, ", p.Listen)
 	}
 
-	return fmt.Sprintf("sandbox %s plan: {read: %q, write: %q, network: %t, close_network: %t, %s%sdomains: %q, deny_read: %q, deny_read_except: %q}", enforcer, p.Read, p.Write, p.Network, p.CloseNetwork, keychain, loopback, p.Domains, p.DenyRead, p.DenyReadExcept)
+	return fmt.Sprintf("sandbox %s plan: {read: %q, write: %q, network: %t, close_network: %t, %s%s%sdomains: %q, deny_read: %q, deny_read_except: %q}", enforcer, p.Read, p.Write, p.Network, p.CloseNetwork, closed, keychain, loopback, p.Domains, p.DenyRead, p.DenyReadExcept)
 }
 
 // ErrDenyPattern is the error for a deny pattern that an enforcer cannot read the same way as the others.

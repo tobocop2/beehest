@@ -95,42 +95,35 @@ func TestFreeModel_OneUnpricedStepOfAnotherModelKeepsTheCostUnknown(t *testing.T
 	assert.Len(t, rig.h.agents.seen(), 2)
 }
 
-func TestFreeModel_OnlyARenderThatEndedBeforeTheExecutionStartedProvesItsModel(t *testing.T) {
+func TestFreeModel_OnlyAPhaseThatTheRunMadeBeforeTheExecutionStartedProvesItsModel(t *testing.T) {
 	t.Parallel()
 
 	engine := ranWithNoCap(t)
 	engine.maxWeekBudget = 100
 
-	records, err := dbos.GetWorkflowSteps(engine.ctx, testRun, dbos.WithStepsLoadOutput(true))
-	require.NoError(t, err)
+	phases := phaseRows(t, engine, testRun)
+	require.Len(t, phases, 1)
 
-	var rendered time.Time
+	made := phases[0].CreatedAt
 
-	for _, record := range records {
-		if record.StepName == "agent:s0#1/render" {
-			rendered = record.CompletedAt
-		}
-	}
+	setRows(t, engine, `UPDATE spend SET at = ?`, made.UnixMilli())
 
-	require.False(t, rendered.IsZero())
+	_, err := engine.checkCaps("q", testRun, "")
+	require.NoError(t, err, "a phase that the run made when the execution started proves its model")
 
-	setRows(t, engine, `UPDATE spend SET at = ?`, rendered.UnixMilli())
+	setRows(t, engine, `UPDATE spend SET at = ?`, made.UnixMilli()-1)
 
 	_, err = engine.checkCaps("q", testRun, "")
-	require.NoError(t, err, "a render that ended when the execution started proves its model")
+	require.ErrorContains(t, err, "the cost is unknown", "a phase that the run made after the execution proves nothing")
 
-	setRows(t, engine, `UPDATE spend SET at = ?`, rendered.UnixMilli()-1)
-
-	_, err = engine.checkCaps("q", testRun, "")
-	require.ErrorContains(t, err, "the cost is unknown", "a render that ran again after the execution proves nothing")
-
-	for i := range records {
-		records[i].CompletedAt = time.Time{}
+	row := ledger.Unpriced{Run: testRun, Name: "agent:s0#1", At: made}
+	phase := func(call, model string, at time.Time) startedPhase {
+		return startedPhase{PhaseInput: PhaseInput{Call: call, Model: model}, made: at}
 	}
 
-	row := ledger.Unpriced{Run: testRun, Name: "agent:s0#1", At: rendered}
-
-	assert.False(t, engine.ranFree(records, row), "a render with no end time proves nothing")
+	assert.False(t, engine.ranFree(nil, row), "a run with no phases proves nothing")
+	assert.False(t, engine.ranFree([]startedPhase{phase("agent:s1#1", freeModel, made)}, row), "the phase of another call proves nothing")
+	assert.False(t, engine.ranFree([]startedPhase{phase(row.Name, freeModel, made.Add(-time.Second)), phase(row.Name, unpricedModel, made)}, row), "the last phase before the execution names its model")
 }
 
 func TestFreeModel_ACallWithAnUnknownCostAndNoLedgerRowKeepsTheRunCostUnknown(t *testing.T) {
@@ -290,7 +283,7 @@ func TestFreeModel_AForkWhoseOriginCannotBeProvenKeepsTheCostUnknown(t *testing.
 	for name, lose := range map[string]func(*testing.T, *Engine){
 		"records": func(t *testing.T, engine *Engine) {
 			t.Helper()
-			require.NoError(t, dbos.DeleteWorkflows(engine.ctx, []string{testRun}))
+			require.NoError(t, dbos.DeleteWorkflows(engine.ctx, []string{testRun}, dbos.WithDeleteChildren()))
 		},
 		"rows": func(t *testing.T, engine *Engine) {
 			t.Helper()

@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
@@ -60,7 +61,7 @@ type urlForge struct {
 func (u urlForge) CloneURL() string { return u.url }
 
 // cloneRig is a remote with one commit on main, the folders of the clones and of the push repository, and the Clones that work on them with real git.
-// held records the calls that the Clones make to the engine. lane is a lane of the clone, as EachLane finds it.
+// held records the calls that the Clones make to the engine. lane is a lane of the clone, as EachLane finds it. restore names the folders that a test made read only.
 type cloneRig struct {
 	remote  string
 	repos   string
@@ -70,6 +71,18 @@ type cloneRig struct {
 	project config.Project
 	clones  worktree.Clones
 	held    []string
+	restore []string
+	// mkdir makes a folder, or sets the mode of one that is there.
+	mkdir func(dir string, mode os.FileMode)
+}
+
+// reopen gives the write permission back to each folder of restore, so the test can remove it.
+func (r *cloneRig) reopen(t *testing.T) {
+	t.Helper()
+
+	for _, dir := range r.restore {
+		require.NoError(t, exectest.ChmodFolder(dir, 0o700))
+	}
 }
 
 func newCloneRig(t *testing.T) *cloneRig {
@@ -78,6 +91,10 @@ func newCloneRig(t *testing.T) *cloneRig {
 	root := t.TempDir()
 	r := &cloneRig{remote: filepath.Join(root, "remote"), repos: filepath.Join(root, "repos"), clone: filepath.Join(root, "repos", "p"), push: filepath.Join(root, "push", "p.git"), lane: filepath.Join(root, "repos", "p.lane.item")}
 	r.project = config.Project{Project: model.Project{Name: "p", Source: r.remote}}
+	r.mkdir = func(dir string, mode os.FileMode) {
+		require.NoError(t, os.MkdirAll(dir, 0o700))
+		require.NoError(t, exectest.ChmodFolder(dir, mode))
+	}
 
 	for _, dir := range []string{r.remote, r.repos, r.lane} {
 		require.NoError(t, os.MkdirAll(dir, 0o700))

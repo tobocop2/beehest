@@ -69,6 +69,10 @@ func (l Lanes) placeLocked(ctx context.Context, project config.Project, clone, i
 
 // placeNew adds the worktree of the item at head, from the lane of the item. A tracker item gets branch, which a try of the same attempt before it can have made. Git drops the record of a removed folder first, so that record does not hold the branch.
 func (l Lanes) placeNew(ctx context.Context, lane, dir, item, head, branch string) error {
+	if err := Absent(dir); err != nil {
+		return err
+	}
+
 	if _, round := model.RoundBase(item); round {
 		_, err := l.Add(ctx, lane, dir, item, head)
 

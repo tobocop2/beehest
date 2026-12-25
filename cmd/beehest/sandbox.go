@@ -162,7 +162,8 @@ func identityNote(identity agent.GitIdentity, dir string) string {
 }
 
 // writeDenies returns the closed paths that the adapter denies for write: the closed paths, less the settings folder of
-// the agent CLI, which the CLI writes itself, and less a .git that is a file (a linked work tree), which holds only a pointer.
+// the agent CLI, which the CLI writes itself, and less the .git file of a worktree that beehest made, because the engine never reads it. Any other .git file
+// stays closed: it names the git folder of a project folder, and the next run reads it.
 // A .git that does not exist yet stays in the list, so a step that runs git init finds it closed. The folder of the data file joins the list, so it is read only.
 // The work folder of a step with no edits joins it too, so a write by the shell fails at the write. So do the refs of the shared git folder of that folder:
 // the checkout of a review is a linked worktree of the lane, and a ref that its shell moved would be a ref of the item under review.
@@ -179,7 +180,7 @@ func writeDenies(dir string, closed []string, dataFile string, noEdits bool, fou
 	for _, path := range closed {
 		switch {
 		case path == filepath.Join(dir, ".claude"):
-		case path == filepath.Join(dir, ".git") && isFile(path):
+		case path == filepath.Join(dir, ".git") && isFile(path) && len(sharedGitDirs(found, dir)) > 0:
 		default:
 			out = append(out, path)
 		}
@@ -454,24 +455,40 @@ func matching(pattern string) []string {
 // writablePaths resolves the gate_allow_write paths of a project: a relative path starts at the work folder, and ~/ is the home folder.
 // A path that is a closed path, a credential path, inside one, or holds one is refused, because it would open a path that the engine keeps closed.
 // The check of the names (.git, .claude, .husky, .githooks, .env*) is the one that beehest check runs, so a step and its check agree.
+// The paths come back with their links resolved. A path in the work folder that leads out of it is refused.
 func writablePaths(paths []string, home, dir string, closed []string) ([]string, string) {
 	out := make([]string, 0, len(paths))
 
 	for _, path := range paths {
-		if err := model.CheckAllowWrite([]string{path}); err != nil {
-			return nil, fmt.Sprintf("%v. The step did not start.", err)
+		real, refusal := writablePath(path, home, dir, closed)
+		if refusal != "" {
+			return nil, refusal
 		}
 
-		full := filepath.Clean(model.StartAt(model.ExpandHome(path, home), dir))
-
-		if secret := overlap(full, closed); secret != "" {
-			return nil, fmt.Sprintf("The project lists the gate_allow_write path %s, which overlaps the protected path %s. The step did not start. Remove the path.", path, secret)
-		}
-
-		out = append(out, full)
+		out = append(out, real)
 	}
 
 	return out, ""
+}
+
+// writablePath is writablePaths for one path.
+func writablePath(path, home, dir string, closed []string) (string, string) {
+	if err := model.CheckAllowWrite([]string{path}); err != nil {
+		return "", fmt.Sprintf("%v. The step did not start.", err)
+	}
+
+	full := filepath.Clean(model.StartAt(model.ExpandHome(path, home), dir))
+
+	if secret := overlap(full, closed); secret != "" {
+		return "", fmt.Sprintf("The project lists the gate_allow_write path %s, which overlaps the protected path %s. The step did not start. Remove the path.", path, secret)
+	}
+
+	real := shell.RealPath(full)
+	if inside(dir, full) && !inside(shell.RealPath(dir), real) {
+		return "", fmt.Sprintf("The gate_allow_write path %s leads out of the work folder through a link. The step did not start. Remove the link.", path)
+	}
+
+	return real, ""
 }
 
 // overlap returns the protected path that full is, is inside, or holds, or "" when there is none.

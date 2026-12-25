@@ -20,7 +20,8 @@ func (a *attempt) checks() *refusal {
 		rows = slices.DeleteFunc(rows, fromActions)
 	}
 
-	a.saveLogs(rows)
+	own, _ := model.SplitChecks(rows)
+	a.saveLogs(own)
 
 	return a.judged(rows)
 }
@@ -102,11 +103,25 @@ func notGreen(found model.CheckTally) string {
 // passSummary says what was skipped, then how many of the checks passed.
 func passSummary(found model.CheckTally) []string {
 	var lines []string
+	if len(found.Aside) > 0 {
+		lines = append(lines, "checks: not counted, a run of another event than the pull request: "+strings.Join(asideNames(found.Aside), ","))
+	}
+
 	if len(found.Skipped) > 0 {
 		lines = append(lines, "checks: skipped and not counted as a pass: "+strings.Join(namesOf(found.Skipped), ","))
 	}
 
 	return append(lines, fmt.Sprintf("checks: %d of %d passed", found.Passed, found.Total()))
+}
+
+// asideNames lists each check that is set aside as its name, its event and its bucket.
+func asideNames(checks []model.Check) []string {
+	out := make([]string, len(checks))
+	for i, check := range checks {
+		out[i] = check.Name + " (" + check.Event + ")=" + string(check.Bucket)
+	}
+
+	return out
 }
 
 // workflowScope refuses a change to a workflow file that the token cannot land. A project with credentials holds it for the owner and reads nothing,
