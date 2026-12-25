@@ -146,6 +146,7 @@ var rules = map[string]rule{
 	"internal/cli.Runner.RunFile":       {Exempt: doesWork},
 	"internal/cli.Starting.JoinRun":     {Exempt: doesWork},
 	"internal/cli.Messaging.Answer":     {Exempt: doesWork},
+	"internal/cli.Messaging.AnswerWithin": {Exempt: doesWork},
 	"internal/flow.agents.Run":          {Exempt: doesWork},
 	"internal/flow.logins.Pick":         {Exempt: doesWork},
 	"internal/flow.lifecycle.Claim":     {Exempt: doesWork},
