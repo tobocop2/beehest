@@ -940,8 +940,11 @@ func noRunError(client storeView, id string) error {
 		return none
 	}
 
-	named := run{Status: rows[0]}
+	return runAsItem(client, run{Status: rows[0]})
+}
 
+// runAsItem is the error of the run named, whose id a command got as an item id: its state, its item and what to do with the item.
+func runAsItem(client storeView, named run) error {
 	in, err := named.input()
 	if err != nil {
 		return err
@@ -956,7 +959,7 @@ func noRunError(client storeView, id string) error {
 		last = named
 	}
 
-	return &runAsItemError{fmt.Sprintf("%s is a run id, not an item id: that run of item %s is %s. %s", id, in.Item, stateOf(named.Status.Status), itemAdvice(last, in.Item))}
+	return &runAsItemError{fmt.Sprintf("%s is a run id, not an item id: that run of item %s is %s. %s", named.Status.ID, in.Item, stateOf(named.Status.Status), itemAdvice(last, in.Item))}
 }
 
 // itemAdvice is what the owner does with the item whose last run is last.
