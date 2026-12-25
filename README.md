@@ -339,4 +339,4 @@ beehest is under construction, and the workflow API changes without notice.
 
 ## License
 
-MIT. See [`LICENSE`](LICENSE).
+MIT. See [`LICENSE`](LICENSE). The licences of the libraries in the program are in [`THIRD_PARTY_NOTICES`](THIRD_PARTY_NOTICES).
