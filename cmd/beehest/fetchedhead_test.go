@@ -17,6 +17,7 @@ import (
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/gitexectest"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
@@ -242,7 +243,7 @@ func TestFetchedHead_TheJobOnTheBuildHostChecksOutTheFetchedHead(t *testing.T) {
 	project.BuildHost = "cluster"
 	built.projects["p"] = project
 	built.programs.Hosts = func(string, string) (host.Host, error) { return hosted, nil }
-	built.sandbox = newGateSandbox(built.projects, worktree.CloneLock{Repos: r.pulls.trees.repos}, &fstree.Folders{})
+	built.sandbox = newGateSandbox(built.projects, worktree.CloneLock{Repos: r.pulls.trees.repos}, &fstree.Folders{}, gitexectest.Guard())
 	built.forge = forgeAt("file://" + r.remote)
 
 	job, err := built.atCommit(head).Submit(t.Context(), "p", pushItem, "", "", "", "", model.Slot{})

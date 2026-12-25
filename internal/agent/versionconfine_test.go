@@ -111,8 +111,8 @@ func TestRunner_TheVersionCallOfARunWithAnOuterEnforcerRunsUnderTheEnforcer(t *t
 	assert.Empty(t, probePlan.Domains)
 	assert.Subset(t, stepPlan.Read, probePlan.Read)
 	assert.Subset(t, stepPlan.Write, probePlan.Write)
-	assert.Contains(t, stepPlan.Write, f.config, "the step writes the config folder of the runner")
-	assert.NotContains(t, probePlan.Write, f.config, "the version call does not")
+	assert.Contains(t, stepPlan.Write, planned(t, f.config), "the step writes the config folder of the runner")
+	assert.NotContains(t, probePlan.Write, planned(t, f.config), "the version call does not")
 	assert.Equal(t, stepPlan.DenyRead, probePlan.DenyRead)
 }
 
@@ -281,7 +281,7 @@ func TestRunner_TheVersionCallOfAConfinedCliWritesOnlyTheTempFolderAndTheRunFold
 	require.Len(t, enforcer.plans, 2)
 
 	probe, step := enforcer.plans[0], enforcer.plans[1]
-	temp := filepath.Dir(enforcer.login)
+	temp := planned(t, filepath.Dir(enforcer.login))
 
 	require.Len(t, probe.Write, len(sandbox.SystemWrite())+2, "the system paths, the temp folder and the run folder, no other path: %q", probe.Write)
 	assert.Subset(t, probe.Write, sandbox.SystemWrite())

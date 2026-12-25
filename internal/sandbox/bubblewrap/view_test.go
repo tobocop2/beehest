@@ -99,17 +99,6 @@ func viewOptions(t *testing.T, plan sandbox.Plan, env []string, table, resolver 
 	return strings.Split(options, "\n")
 }
 
-func TestView_APlanPathInTheRuntimeFolderIsBoundIntoTheNewOne(t *testing.T) {
-	t.Parallel()
-
-	plan := sandbox.Plan{Read: []string{"/run/user/7/podman/podman.sock", "/running"}, Write: []string{"/run/user/7/work"}}
-
-	assert.Equal(t, append(emptyOptions(),
-		"--ro-bind-try", "/run/user/7/podman/podman.sock", "/run/user/7/podman/podman.sock",
-		"--bind-try", "/run/user/7/work", "/run/user/7/work",
-	), optionsOf(t, plan))
-}
-
 func TestView_AFolderOfTheSearchPathInTheRuntimeFolderIsBoundAndTheOthersAreNot(t *testing.T) {
 	t.Parallel()
 
@@ -158,7 +147,7 @@ func TestView_ASocketOutsideThePlanIsHiddenAndEveryOtherRowOfTheTableIsLeftAlone
 		socketLine(young) + socketLine(file) + socketLine(filepath.Join(dir, "gone")) + socketLine("@"+closed) + socketLine("private/smtp") + "\n"
 	plan := sandbox.Plan{Read: []string{opened}, Write: []string{work}}
 
-	assert.Equal(t, append(emptyOptions(), "--bind-try", work, work, "--ro-bind", "/dev/null", closed),
+	assert.Equal(t, append(emptyOptions(), "--bind-fd", "3", work, "--ro-bind", "/dev/null", closed),
 		viewOptions(t, plan, shell(), table, "/etc/hosts"), "one socket is hidden once, by its real path")
 }
 
@@ -195,7 +184,7 @@ func TestView_TheLinksOnTheWayToAPathAreMadeAgainInTheNewFolderBeforeTheBinds(t 
 		require.NoError(t, os.Symlink(text, link))
 	}
 
-	plan := sandbox.Plan{Read: []string{filepath.Join(disk, "way")}, Write: []string{filepath.Join(run, "one", "in")}}
+	plan := sandbox.Plan{Read: []string{filepath.Join(disk, "way")}, Write: []string{filepath.Join(run, "real", "in")}}
 	env := []string{"PATH=" + filepath.Join(run, "shell", "bin") + ":/usr/bin"}
 
 	assert.Equal(t, append(emptyOptions(),
@@ -203,7 +192,7 @@ func TestView_TheLinksOnTheWayToAPathAreMadeAgainInTheNewFolderBeforeTheBinds(t 
 		"--symlink", disk, filepath.Join(run, "shell"),
 		"--symlink", filepath.Join(run, "real"), filepath.Join(run, "two"),
 		"--ro-bind-try", filepath.Join(run, "real"), filepath.Join(run, "real"),
-		"--bind-try", filepath.Join(run, "real", "in"), filepath.Join(run, "real", "in"),
+		"--bind-fd", "3", filepath.Join(run, "real", "in"),
 	), viewOptions(t, plan, env, "", filepath.Join(run, "one")), "a bind behind a link fails, so each bind names the real path")
 }
 
@@ -302,7 +291,7 @@ func TestRun_AProgramAndAFileBehindLinksInTheRuntimeFolderStillWork(t *testing.T
 	}
 
 	bin, out := filepath.Join(run, "shell", "bin"), bytes.Buffer{}
-	plan := sandbox.Plan{Read: []string{filepath.Join(run, "one")}, Write: []string{filepath.Join(run, "work")}}
+	plan := sandbox.Plan{Read: []string{filepath.Join(run, "one"), filepath.Join(run, "work")}, Write: []string{work}}
 
 	code, err := bubblewrap.New("/usr/bin").Run(t.Context(), plan, 0, sandbox.Command{
 		Argv: []string{filepath.Join(bin, "claude"), filepath.Join(run, "one", "text"), filepath.Join(run, "work", "mark")}, Env: []string{"PATH=" + bin + ":/usr/bin:/bin"},

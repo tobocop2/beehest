@@ -413,6 +413,8 @@ func (s *script) startRuns(plan []spawnedRun, entry, base string) error {
 
 // startRun starts one planned run with its input, as a child of this run on the items queue of the depth of its input.
 func (s *script) startRun(one spawnedRun, in ItemInput) error {
+	in = in.withGitFolder(s.e.deps.GitFolders, s.e.deps.Repository)
+
 	if _, err := s.e.launch(s.ctx, in, dbos.WithQueue(s.e.itemQueues[in.Depth]), dbos.WithWorkflowID(one.Run), dbos.WithPriority(one.Priority)); err != nil {
 		return fmt.Errorf("start the run of item %s: %w", one.Item, err)
 	}

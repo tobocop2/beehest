@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"syscall"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/sandbox"
+	"github.com/tobocop2/beehest/internal/sandbox/bubblewrap"
 )
 
 // netnsArg is the one argument that makes beehest act as the helper inside the network namespace of a command.
@@ -25,7 +27,7 @@ const netnsArg = "--beehest-landlock-netns"
 // bridgeFD is the descriptor on which the namespace helper finds its end of the socket pair: the second extra file of the helper process.
 const bridgeFD = 4
 
-// namespaceProgram is the program that makes the network namespace, looked up on the search path of beehest.
+// namespaceProgram is the program that makes the network namespace and the read-only mounts, looked up on the search path of beehest.
 const namespaceProgram = "bwrap"
 
 // portBytes is the length of one message of the socket pair: a TCP port.
@@ -58,9 +60,38 @@ func namespaced(plan sandbox.Plan) bool {
 	return len(plan.Loopback) > 0 || plan.Listen != 0
 }
 
-// namespaceArgs returns the arguments of namespaceProgram that keep the file system as it is, make a new network namespace and run self as the namespace helper.
-func namespaceArgs(self string) []string {
-	return []string{namespaceProgram, "--dev-bind", "/", "/", "--unshare-net", "--", self, netnsArg}
+// mounts returns the arguments of program, a bubblewrap, that keep the file system as it is, mount each folder that holds a closed path of the plan, and mount each
+// closed path read only. It opens those folders with no link followed and gives them to child, the first one as the descriptor first. The caller closes them, also
+// after an error.
+func mounts(ctx context.Context, child *exec.Cmd, program string, plan sandbox.Plan, first int) ([]string, error) {
+	closed := plan.ClosedWrites()
+	args := []string{namespaceProgram, "--dev-bind", "/", "/"}
+
+	files, err := openHolders(ctx, program, sandbox.Plan{Write: plan.Write, DenyWrite: closed}.Holders())
+	child.ExtraFiles = files
+
+	for i, file := range files {
+		args = append(args, "--bind-fd", strconv.Itoa(first+i), file.Name())
+	}
+
+	for _, path := range closed {
+		args = append(args, "--ro-bind", path, path)
+	}
+
+	return args, err
+}
+
+// openHolders opens each folder, or returns why program cannot mount an open folder. With no folder it does not ask program.
+func openHolders(ctx context.Context, program string, folders []string) ([]*os.File, error) {
+	if len(folders) == 0 {
+		return nil, nil
+	}
+
+	if err := bubblewrap.New(filepath.Dir(program)).CheckFor(ctx); err != nil {
+		return nil, note("The step did not start. " + err.Error())
+	}
+
+	return openWrites(folders)
 }
 
 // loopbackAddress is the address of the port on 127.0.0.1.
@@ -75,6 +106,8 @@ func (e Enforcer) startNamespaced(ctx context.Context, s spec, cmd sandbox.Comma
 		return nil, err
 	}
 
+	defer func() { closeAll(child.ExtraFiles) }()
+
 	bridge := hostBridge{connect: connectPorts(s), listen: s.Plan.Listen}
 	if err := bridge.reserve(e.bind); err != nil {
 		return nil, notReserved(s.Plan.Listen, err)
@@ -82,9 +115,7 @@ func (e Enforcer) startNamespaced(ctx context.Context, s spec, cmd sandbox.Comma
 
 	bridge.control, err = e.startBridged(ctx, child, raw, cmd.Scope)
 	if err != nil {
-		_ = bridge.reserved.Close() // the step does not start, so its port is free again
-
-		return nil, err
+		return nil, errors.Join(err, bridge.reserved.Close()) // the step does not start, so its port is free again
 	}
 
 	go bridge.serve(context.WithoutCancel(ctx))
@@ -104,7 +135,14 @@ func (e Enforcer) namespaceCommand(ctx context.Context, s spec, cmd sandbox.Comm
 		return nil, nil, err
 	}
 
-	child.Args, child.Path = namespaceArgs(child.Path), program
+	args, err := mounts(ctx, child, program, s.Plan, bridgeFD+1)
+	if err != nil {
+		closeAll(child.ExtraFiles)
+
+		return nil, nil, err
+	}
+
+	child.Args, child.Path = slices.Concat(args, []string{"--unshare-net", "--", child.Path, netnsArg}), program
 
 	return child, raw, nil
 }
@@ -116,7 +154,7 @@ func (e Enforcer) startBridged(ctx context.Context, child *exec.Cmd, raw []byte,
 		return nil, fmt.Errorf("open the socket pair for the network namespace: %w", err)
 	}
 
-	child.ExtraFiles = []*os.File{inner}
+	child.ExtraFiles = slices.Concat([]*os.File{inner}, child.ExtraFiles)
 	err = e.startInScope(ctx, child, raw, scope)
 	_ = inner.Close() // the helper holds its own copy; with this one closed, the outer end reads the end of the helper
 

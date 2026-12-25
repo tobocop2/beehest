@@ -1,6 +1,7 @@
 package worktree_test
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/proc/gitexec"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
@@ -138,6 +140,69 @@ func TestClones_CutMakesTheLaneOnceAndLeavesAnExistingLaneAlone(t *testing.T) {
 	assert.Equal(t, "kept", out(t, lane, "config", "user.marker"), "a lane that exists is not cut again")
 }
 
+// watched runs before ahead of each call of its runner.
+type watched struct {
+	proc.Runner
+	before func(args []string)
+}
+
+func (w watched) Run(ctx context.Context, args []string) model.CommandResult {
+	w.before(args)
+
+	return w.Runner.Run(ctx, args)
+}
+
+func TestClones_TheLaneHasItsNameOnlyWhenItsCloneIsComplete(t *testing.T) {
+	t.Parallel()
+
+	for name, prepare := range map[string]func(t *testing.T, lane, unfinished string){
+		"the lane is missing":             func(*testing.T, string, string) {},
+		"the folder of the lane is empty": func(t *testing.T, lane, _ string) { t.Helper(); require.NoError(t, os.Mkdir(lane, 0o700)) },
+		"an engine stopped while git made the clone": func(t *testing.T, _, unfinished string) {
+			t.Helper()
+			require.NoError(t, os.MkdirAll(filepath.Join(unfinished, ".git", "objects"), 0o700))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			r := newCloneRig(t)
+			r.cloned(t)
+
+			lane, unfinished := worktree.LaneOf(r.clone, "bb-1"), r.clone+".new.bb-1"
+			prepare(t, lane, unfinished)
+
+			made := ""
+			r.clones.Reach = func(_, dir, _ string) proc.Runner {
+				return watched{Runner: gitexec.New(dir, 0), before: func(args []string) { made = args[len(args)-1] }}
+			}
+
+			_, err := r.clones.LaneForTest(t.Context(), r.project, r.clone, "bb-1")
+			require.NoError(t, err)
+
+			assert.Equal(t, unfinished, made, "git makes the clone in a folder of its own")
+			assert.NoDirExists(t, unfinished)
+			assert.Equal(t, out(t, r.remote, "rev-parse", "main"), out(t, lane, "rev-parse", "refs/remotes/origin/main"))
+		})
+	}
+}
+
+func TestClones_AnUnfinishedCloneIsNoLane(t *testing.T) {
+	t.Parallel()
+
+	r := newCloneRig(t)
+	require.NoError(t, os.MkdirAll(r.clone+".new.bb-1", 0o700))
+
+	var seen []string
+
+	require.NoError(t, r.clones.EachLane(r.clone, func(lane string) error {
+		seen = append(seen, lane)
+
+		return nil
+	}))
+	assert.Equal(t, []string{r.lane}, seen)
+}
+
 // hooksOfLane reads the core.hooksPath that the config file of the lane holds, with no setting of the command line in front of it.
 func hooksOfLane(t *testing.T, lane string) string {
 	t.Helper()
@@ -220,6 +285,18 @@ func TestClones_LaneIsAnErrorWhenAStepFails(t *testing.T) {
 		"the clone to cut from cannot be read": {"bb-1", func(r *cloneRig) {
 			r.clones.Reach = func(_, dir, _ string) proc.Runner { return failing{dir: dir, fails: []string{"clone"}} }
 		}, "git clone in %REPOS% exited with code 1: boom"},
+		"the folder of the lane holds a file": {"bb-1", func(r *cloneRig) {
+			lane := worktree.LaneOf(r.clone, "bb-1")
+			r.clones.Reach = func(_, dir, _ string) proc.Runner {
+				return watched{Runner: gitexec.New(dir, 0), before: func([]string) { r.mkdir(filepath.Join(lane, "kept"), 0o700) }}
+			}
+		}, "move the new clone %REPOS%"},
+		"the unfinished clone cannot be removed": {"bb-1", func(r *cloneRig) {
+			kept := filepath.Join(r.clone+".new.bb-1", "kept")
+			r.mkdir(filepath.Join(kept, "file"), 0o700)
+			r.mkdir(kept, 0o500)
+			r.restore = append(r.restore, kept)
+		}, "remove the unfinished clone"},
 		"the origin of the lane cannot be set": {"bb-1", func(r *cloneRig) {
 			r.clones.Local = func(dir string) proc.Runner { return failing{dir: dir, fails: []string{"remote"}} }
 		}, "git remote in %LANE% exited with code 1: boom"},
@@ -236,6 +313,7 @@ func TestClones_LaneIsAnErrorWhenAStepFails(t *testing.T) {
 			r := newCloneRig(t)
 			r.cloned(t)
 			test.change(r)
+			t.Cleanup(func() { r.reopen(t) })
 
 			_, err := r.clones.LaneForTest(t.Context(), r.project, r.clone, test.item)
 

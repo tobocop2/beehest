@@ -53,7 +53,7 @@ func TestPrograms_ACommandWithTheSandboxKeywordAndNoItemFolderRunsInAnEmptyFolde
 
 	require.NoError(t, err)
 	assert.NotEmpty(t, fake.dir)
-	assert.Contains(t, fake.plan.Write, fake.dir, "the empty folder is made for the command alone, so it may write it")
+	assert.Contains(t, fake.plan.Write, planned(fake.dir), "the empty folder is made for the command alone, so it may write it")
 }
 
 func TestPrograms_ACommandWithNoSandboxKeywordRunsOutsideTheEnforcerInAProjectWithTheSandboxOff(t *testing.T) {

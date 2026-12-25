@@ -216,7 +216,10 @@ func (c *cancels) cut(a *attempt) {
 }
 
 // track runs body with a context that the tick can cancel, and gives body its attempt. The attempt stays in the list of local runs until a tick drops it.
+// It first gives the git folder of the run to the git of the engine, so that it is there before any step of this pass.
 func (e *Engine) track(parent dbos.Context, in ItemInput, body func(dbos.Context, *attempt) (ItemResult, error)) (ItemResult, error) {
+	e.keepGitFolder(in)
+
 	runCtx, cancel := dbos.WithCancel(parent)
 	defer cancel()
 

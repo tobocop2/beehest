@@ -58,6 +58,14 @@ func newRig(t *testing.T) *rig {
 	return r
 }
 
+// writeIn makes the folder dir and one file in it.
+func writeIn(t *testing.T, dir string) {
+	t.Helper()
+
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "a.txt"), nil, 0o600))
+}
+
 // add makes the worktree of an item in the item folder.
 func (r *rig) add(t *testing.T, project, item string) string {
 	t.Helper()
@@ -73,7 +81,7 @@ func TestFinder_PathIsTheFolderThatGitListsAsAWorktree(t *testing.T) {
 
 	r := newRig(t)
 	listed := r.add(t, "p", "bb-1")
-	require.NoError(t, os.MkdirAll(filepath.Join(r.trees, "p", "bb-2"), 0o700))
+	writeIn(t, filepath.Join(r.trees, "p", "bb-2"))
 
 	got, err := r.finder.Path(t.Context(), "p", "bb-1")
 	require.NoError(t, err)
@@ -86,7 +94,7 @@ func TestFinder_PathIsEmptyForAFolderThatGitDoesNotList(t *testing.T) {
 
 	r := newRig(t)
 	r.add(t, "p", "bb-1")
-	require.NoError(t, os.MkdirAll(filepath.Join(r.trees, "p", "bb-2"), 0o700))
+	writeIn(t, filepath.Join(r.trees, "p", "bb-2"))
 
 	got, err := r.finder.Path(t.Context(), "p", "bb-2")
 	require.NoError(t, err)
@@ -104,7 +112,7 @@ func TestFinder_PathIsEmptyForAnItemWithNoFolderAndTakesNoLock(t *testing.T) {
 	assert.Empty(t, r.held)
 }
 
-func TestFinder_PathFollowsALinkToTheWorktree(t *testing.T) {
+func TestFinder_PathRefusesAnItemFolderThatIsALink(t *testing.T) {
 	t.Parallel()
 
 	r := newRig(t)
@@ -114,8 +122,18 @@ func TestFinder_PathFollowsALinkToTheWorktree(t *testing.T) {
 	require.NoError(t, os.Symlink(real, link))
 
 	got, err := r.finder.Path(t.Context(), "p", "bb-1")
+	require.ErrorIs(t, err, worktree.ErrLinkedFolder)
+	require.ErrorContains(t, err, link)
+	assert.Empty(t, got)
+
+	r.finder.Plain = func(string) bool { return true }
+
+	got, err = r.finder.Path(t.Context(), "p", "bb-1")
 	require.NoError(t, err)
-	assert.Equal(t, link, got)
+
+	want, err := filepath.EvalSymlinks(real)
+	require.NoError(t, err)
+	assert.Equal(t, want, got, "a project with no repository works in the folder that the owner linked")
 }
 
 func TestFinder_PathIsAnErrorWhenGitFails(t *testing.T) {
@@ -187,12 +205,26 @@ func TestFinder_WithTreeGivesFnAnEmptyPathForAFolderThatGitDoesNotList(t *testin
 	t.Parallel()
 
 	r := newRig(t)
-	require.NoError(t, os.MkdirAll(filepath.Join(r.trees, "p", "bb-2"), 0o700))
+	writeIn(t, filepath.Join(r.trees, "p", "bb-2"))
 
 	got := "unset"
 
 	require.NoError(t, r.finder.WithTree(t.Context(), "p", "bb-2", func(dir string) { got = dir }))
 	assert.Empty(t, got)
+}
+
+func TestFinder_AnEmptyFolderIsNoWorktreeAndNeedsNoLockAndNoGit(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t)
+	require.NoError(t, os.MkdirAll(filepath.Join(r.trees, "p", "bb-2"), 0o700))
+
+	r.finder.Git = func(string) proc.Runner { return scriptedFailure{} }
+
+	got, err := r.finder.Path(t.Context(), "p", "bb-2")
+	require.NoError(t, err)
+	assert.Empty(t, got)
+	assert.Empty(t, r.held)
 }
 
 func TestFinder_WithTreeAPlainProjectNeedsNoLockAndNoGit(t *testing.T) {
@@ -229,7 +261,7 @@ func TestFinder_LookupIsPathForACallerThatHoldsTheLock(t *testing.T) {
 
 	r := newRig(t)
 	listed := r.add(t, "p", "bb-1")
-	require.NoError(t, os.MkdirAll(filepath.Join(r.trees, "p", "bb-2"), 0o700))
+	writeIn(t, filepath.Join(r.trees, "p", "bb-2"))
 
 	got, err := r.finder.Lookup(t.Context(), "p", "bb-1")
 	require.NoError(t, err)

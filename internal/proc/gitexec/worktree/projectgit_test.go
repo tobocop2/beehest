@@ -11,6 +11,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/gitexectest"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
@@ -38,7 +39,7 @@ func TestGitOf_AProjectWithARepositoryRunsGitOnlyWhereAClonePinsItAndAPlainProje
 	t.Parallel()
 
 	dir := repoWithCommit(t)
-	found := gitexec.NewRepositories(t.TempDir())
+	found := gitexec.NewRepositories(t.TempDir(), gitexectest.Guard())
 
 	pinned := worktree.GitOf(withRepository, "p", found).Runner(dir, 0).Run(t.Context(), []string{"rev-parse", "HEAD"})
 	require.ErrorIs(t, pinned.SetupErr, gitexec.ErrUnknownRepository, "a project with a repository runs git only in a clone or its worktree")
@@ -57,11 +58,11 @@ func TestGitOf_AsksForTheNamedProject(t *testing.T) {
 		asked = name
 
 		return false
-	}, "named", gitexec.NewRepositories(t.TempDir()))
+	}, "named", gitexec.NewRepositories(t.TempDir(), gitexectest.Guard()))
 
 	assert.Equal(t, "named", asked)
 	assert.True(t, got.Plain, "a project with no repository is plain")
-	assert.False(t, worktree.GitOf(withRepository, "named", gitexec.NewRepositories(t.TempDir())).Plain)
+	assert.False(t, worktree.GitOf(withRepository, "named", gitexec.NewRepositories(t.TempDir(), gitexectest.Guard())).Plain)
 }
 
 func TestProjectGit_CopyRecordOfAProjectWithARepositoryIsTheRecordOfItsClone(t *testing.T) {
@@ -73,12 +74,12 @@ func TestProjectGit_CopyRecordOfAProjectWithARepositoryIsTheRecordOfItsClone(t *
 	resolved, err := filepath.EvalSymlinks(clone)
 	require.NoError(t, err)
 
-	got, err := worktree.GitOf(withRepository, "p", gitexec.NewRepositories(repos)).CopyRecord(t.Context(), clone)
+	got, err := worktree.GitOf(withRepository, "p", gitexec.NewRepositories(repos, gitexectest.Guard())).CopyRecord(t.Context(), clone)
 
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Join(resolved, ".git"), got.GitDir)
 
-	_, err = worktree.GitOf(withRepository, "p", gitexec.NewRepositories(repos)).CopyRecord(t.Context(), t.TempDir())
+	_, err = worktree.GitOf(withRepository, "p", gitexec.NewRepositories(repos, gitexectest.Guard())).CopyRecord(t.Context(), t.TempDir())
 	require.ErrorIs(t, err, gitexec.ErrUnknownRepository, "a folder that no clone knows has no record")
 }
 
@@ -89,7 +90,7 @@ func TestProjectGit_CopyRecordOfAPlainProjectNamesTheGitFolderAndTheCommonFolder
 	resolved, err := filepath.EvalSymlinks(dir)
 	require.NoError(t, err)
 
-	got, err := worktree.GitOf(withNone, "p", gitexec.NewRepositories(t.TempDir())).CopyRecord(t.Context(), dir)
+	got, err := worktree.GitOf(withNone, "p", gitexec.NewRepositories(t.TempDir(), gitexectest.Guard())).CopyRecord(t.Context(), dir)
 
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Join(resolved, ".git"), got.GitDir)
@@ -99,7 +100,7 @@ func TestProjectGit_CopyRecordOfAPlainProjectNamesTheGitFolderAndTheCommonFolder
 func TestProjectGit_ACopyRecordThatGitCannotReadIsAnError(t *testing.T) {
 	t.Parallel()
 
-	_, err := worktree.GitOf(withNone, "p", gitexec.NewRepositories(t.TempDir())).CopyRecord(t.Context(), t.TempDir())
+	_, err := worktree.GitOf(withNone, "p", gitexec.NewRepositories(t.TempDir(), gitexectest.Guard())).CopyRecord(t.Context(), t.TempDir())
 
 	require.ErrorContains(t, err, "git rev-parse in")
 }
@@ -109,7 +110,7 @@ func TestProjectGit_ACopyRecordOfOneLineIsAnError(t *testing.T) {
 	require.NoError(t, exectest.Write(filepath.Join(bin, "git"), "#!/bin/sh\necho /one/line\n"))
 	t.Setenv("PATH", strings.Join([]string{bin, "/usr/bin", "/bin"}, string(os.PathListSeparator)))
 
-	_, err := worktree.GitOf(withNone, "p", gitexec.NewRepositories(t.TempDir())).CopyRecord(t.Context(), t.TempDir())
+	_, err := worktree.GitOf(withNone, "p", gitexec.NewRepositories(t.TempDir(), gitexectest.Unconfined())).CopyRecord(t.Context(), t.TempDir())
 
 	require.ErrorContains(t, err, "not a git dir and a common dir")
 }

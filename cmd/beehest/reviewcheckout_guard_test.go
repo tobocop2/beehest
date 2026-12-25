@@ -12,6 +12,7 @@ import (
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/gitexectest"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
@@ -33,7 +34,7 @@ func TestSandboxPlan_TheCheckoutOfAReviewDeniesWriteOfTheRefsOfItsLane(t *testin
 
 			r := newSandboxRig(t)
 			r.f.agents.trees = rig.trees
-			r.f.agents.repos = gitexec.NewRepositories(filepath.Dir(rig.clone()))
+			r.f.agents.repos = gitexec.NewRepositories(filepath.Dir(rig.clone()), gitexectest.Guard())
 			req := request()
 			req.Item, req.NoEdits, req.Sandbox = item, true, &model.Sandbox{}
 

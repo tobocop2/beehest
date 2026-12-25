@@ -11,6 +11,7 @@ import (
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/gitexectest"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
@@ -97,7 +98,7 @@ func TestHooksPath_ReadsTheFolderThatCoreHooksPathNames(t *testing.T) { //nolint
 func TestHooksPath_RefusesAFolderWhoseGitConfigCannotBeRead(t *testing.T) {
 	t.Parallel()
 
-	_, err := worktree.HooksPath(t.Context(), gitexec.NewRepositories(t.TempDir()).Runner(filepath.Join(t.TempDir(), "unknown"), 0), "/work", "/home")
+	_, err := worktree.HooksPath(t.Context(), gitexec.NewRepositories(t.TempDir(), gitexectest.Guard()).Runner(filepath.Join(t.TempDir(), "unknown"), 0), "/work", "/home")
 
 	require.Error(t, err, "a folder that no clone knows has no readable config, so no plan can deny its hooks")
 }
@@ -124,7 +125,7 @@ func TestClosedPaths_ListsTheClosedNamesOfTheWorkFolderAndAddsTheHooksFolderOnly
 func TestClosedPaths_FailsWhenTheHooksFolderCannotBeRead(t *testing.T) {
 	t.Parallel()
 
-	_, err := worktree.ClosedPaths(t.Context(), gitexec.NewRepositories(t.TempDir()).Runner(filepath.Join(t.TempDir(), "unknown"), 0), "/work", "/home")
+	_, err := worktree.ClosedPaths(t.Context(), gitexec.NewRepositories(t.TempDir(), gitexectest.Guard()).Runner(filepath.Join(t.TempDir(), "unknown"), 0), "/work", "/home")
 
 	require.Error(t, err)
 }
