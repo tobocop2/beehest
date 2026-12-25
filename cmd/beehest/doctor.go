@@ -1,11 +1,16 @@
 package main
 
 import (
+	"cmp"
 	"context"
+	"errors"
+	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/tobocop2/beehest/internal/cli"
+	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 )
 
@@ -20,6 +25,37 @@ func newSecurityRunner() proc.ExecRunner {
 	return runner
 }
 
+// startLimit is the longest one program may take to print its version.
+const startLimit = 10 * time.Second
+
+// startOutputLimit is the most that is kept and printed of what a program says when it does not start.
+const startOutputLimit = 1024
+
+// startsWithin returns the check that the program at path runs: it prints its version within limit, and with DO_NOT_TRACK gh and bd write no ID file in this call.
+func startsWithin(limit time.Duration) func(ctx context.Context, path string) error {
+	return func(ctx context.Context, path string) error {
+		runner := proc.NewExecRunner(path, "")
+		runner.Timeout = limit
+		runner.Env = []string{"DO_NOT_TRACK=1"}
+		runner.KeepBytes = startOutputLimit
+
+		done := runner.Run(ctx, []string{"--version"})
+
+		switch {
+		// An open output is that of a program that ended well and left a child behind.
+		case done.ExitCode == 0 || done.OutputOpen:
+			return nil
+		case done.TimedOut:
+			return fmt.Errorf("it gave no answer within %s", limit)
+		}
+
+		line := cmp.Or(model.FirstLine(done.Stderr), model.FirstLine(done.Stdout), "it ended with exit code "+strconv.Itoa(done.ExitCode))
+
+		// The fix line names the path already, and a program that cannot be executed gives a line that names it twice more.
+		return errors.New(strings.TrimPrefix(strings.TrimPrefix(line, path+": "), "fork/exec "+path+": "))
+	}
+}
+
 // newDoctor composes the doctor from the adapter table: the Keychain through `security`, the tool versions, the logins and the fix texts that the table declares, and the test scope of the steps.
 func newDoctor(table adapters, security proc.Runner) cli.Doctor {
 	return cli.Doctor{
@@ -29,6 +65,7 @@ func newDoctor(table adapters, security proc.Runner) cli.Doctor {
 
 			return done.ExitCode == 0 && strings.TrimSpace(done.Stdout) != ""
 		},
+		Starts:         startsWithin(startLimit),
 		ToolVersions:   table.toolVersions(),
 		Logins:         table.logins(),
 		ConfigDirFixes: table.configFixes(),
