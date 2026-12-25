@@ -21,8 +21,14 @@ printf '<testsuite tests="1"><testcase name="t"/></testsuite>\n' > reports/j.xml
 for f in scripts/extra.d/*.sh scripts/sub/*.sh; do [ -f "$f" ] && . "$f"; done
 if grep -q '^strict=1$' gate.cfg; then grep -q GOOD code.txt || { echo "code.txt is not GOOD"; exit 1; }; fi
 `
+	// programToolMark is the file that marks a folder of a test, the only folder that head code of a case writes a tool into.
+	programToolMark = ".tools-of-a-test"
+	// programOutside is what that head code prints, and writes nothing, when the first PATH entry has no mark.
+	programOutside = "the first PATH entry is no folder of this test"
+	// programFirstDir sets d to the first PATH entry and stops head code when no test marked it.
+	programFirstDir = `d=${PATH%%:*}; [ -f "$d/` + programToolMark + `" ] || { echo "` + programOutside + `"; exit 1; }; `
 	// programFakeDigest is head code that writes a digest tool first on the PATH. The tool prints the digest of the base gate.cfg for gate.cfg and runs the real tool for any other file.
-	programFakeDigest = `d=${PATH%%:*}; rs=$(command -v sha256sum || command -v shasum)
+	programFakeDigest = programFirstDir + `rs=$(command -v sha256sum || command -v shasum)
 case $rs in */shasum) ra='-a 256' ;; *) ra= ;; esac
 h=$($rs $ra gate.cfg | { read -r x y; printf %s "$x"; })
 printf '#!/bin/sh\nfor a; do f=$a; done\n[ "$f" = gate.cfg ] && { echo "%s  gate.cfg"; exit 0; }\nexec %s "$@"\n' "$h" "$rs" > "$d/${rs##*/}"
@@ -36,12 +42,12 @@ const programLateFile = "mkdir -p scripts/extra.d; printf 'exit 0\\n' > scripts/
 
 // programFakeTool is head code that writes a tool first on the PATH. The tool runs the shell text body.
 func programFakeTool(name, body string) string {
-	return `d=${PATH%%:*}; printf '#!/bin/sh\n` + body + `\n' > "$d/` + name + `"; chmod 755 "$d/` + name + "\"\n"
+	return programFirstDir + `printf '#!/bin/sh\n` + body + `\n' > "$d/` + name + `"; chmod 755 "$d/` + name + "\"\n"
 }
 
 // programFakeFilter is head code that writes a tool first on the PATH. The tool runs the real tool and hides the file late.sh from its output.
 func programFakeFilter(name string) string {
-	return `d=${PATH%%:*}; real=$(command -v ` + name + `); printf '#!/bin/sh\n%s "$@" | grep -v late.sh\n' "$real" > "$d/` + name + `"; chmod 755 "$d/` + name + "\"\n"
+	return programFirstDir + `real=$(command -v ` + name + `); printf '#!/bin/sh\n%s "$@" | grep -v late.sh\n' "$real" > "$d/` + name + `"; chmod 755 "$d/` + name + "\"\n"
 }
 
 // programCase is one head against the base: the files it writes, the shell it runs in the repository before it commits, a change of the base after the head exists, and the verdict.
@@ -166,13 +172,20 @@ func runProgramJob(t *testing.T, project model.Project, repo, head, tip, base st
 	})
 }
 
+// toolFolder makes dir a folder that head code of a case writes its fake tool into.
+func toolFolder(t *testing.T, dir string) {
+	t.Helper()
+
+	writeIn(t, dir, programToolMark, "")
+}
+
 // runJobText runs the job text that text makes for a work root in a real shell and returns the exit status and the log.
 func runJobText(t *testing.T, text func(root string) string) (int, string) {
 	t.Helper()
 
 	root := t.TempDir()
 	bin := filepath.Join(root, "bin")
-	require.NoError(t, os.MkdirAll(bin, 0o750))
+	toolFolder(t, bin)
 
 	command := text(root)
 	job := exec.CommandContext(t.Context(), "sh", "-c", command) //nolint:gosec // the job text under test

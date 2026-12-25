@@ -175,3 +175,18 @@ func gateLog(count int) (string, []string) {
 
 	return log.String(), markers
 }
+
+func TestLogPath_NamesTheLogFileThatTheQueueListsForTheJob(t *testing.T) {
+	t.Parallel()
+
+	h, sky, _ := newJobHost(t)
+	sky.Plan(queuedJob(7, "gate-n1", "SUCCEEDED"), "queue")
+
+	path, err := h.LogPath(t.Context(), lostJobID)
+
+	require.NoError(t, err)
+	assert.Equal(t, "~/sky_logs/job", path)
+
+	_, err = h.LogPath(t.Context(), "7")
+	require.Error(t, err)
+}

@@ -34,10 +34,10 @@ func TestRun_AHostGateWithAGateProgramPutsTheProgramWordsInTheJob(t *testing.T) 
 
 	assert.Contains(t, fields, "gppaths='Makefile scripts/'")
 	assert.Contains(t, fields, "gpsha="+tipSHA)
-	assert.Contains(t, words, "{ gpgit rm -r -q -f --ignore-unmatch -- Makefile")
-	assert.Contains(t, words, "rm -rf -- Makefile; }")
-	assert.Contains(t, words, "{ gpgit rm -r -q -f --ignore-unmatch -- scripts/")
-	assert.Contains(t, words, "rm -rf -- scripts/; }")
+	assert.Contains(t, words, "{ { gpgit rm -r -q -f --ignore-unmatch -- Makefile")
+	assert.Contains(t, words, "rm -rf -- Makefile; }\n}")
+	assert.Contains(t, words, "{ { gpgit rm -r -q -f --ignore-unmatch -- scripts/")
+	assert.Contains(t, words, "rm -rf -- scripts/; }\n}")
 	assert.Contains(t, remote.submitted[0].Command, "gpcompare; chk=$?; echo; echo beehest-gate-outputs", "the final check runs after the last step and before the closing block")
 }
 

@@ -12,7 +12,7 @@ beehest reads Starlark for workflows and for config files. It used HCL before, a
 
 - DBOS is the engine.
 - Starlark is the workflow language and the config language, through a thin binding (issue #72).
-- beehest owns the method and its adapters (see [What beehest owns](#what-beehest-owns)).
+- beehest owns what makes the two work for coding agents (see [What beehest owns](#what-beehest-owns)).
 - Every licence is permissive (MIT, BSD, Apache). No dependency is GPL.
 
 ### Requirements
@@ -25,7 +25,7 @@ Each justification below points to one of these requirements.
 | Q2 | A workflow is replay-safe and resumes after a crash. |
 | Q3 | beehest runs on one laptop as one program, with no listener and no telemetry. |
 | Q4 | Every licence is permissive. |
-| Q5 | The method is written once and reused. |
+| Q5 | A process is written once and reused. |
 | Q6 | beehest maintains no part that a mature tool already owns. |
 | Q7 | Every new dependency has a commit in the last 30 days. A project with no tags is accepted when beehest pins it by commit. |
 | Q8 | A workflow reads as steps in order, with branches, loops and early exit. |
@@ -53,7 +53,7 @@ Each justification below points to one of these requirements.
 | Restate | A durable engine | Fails Q3 and Q4: its server is BUSL-1.1 and sends telemetry unless the user disables it |
 | Inngest | A durable engine | Fails Q4: its self-hosted server is not under a permissive licence |
 | Hatchet, Cadence | Durable engines | Fail Q3: each needs a server |
-| Kestra, Conductor | Durable engines | No gain over DBOS, which is already a dependency. The method stays beehest code on any engine |
+| Kestra, Conductor | Durable engines | No gain over DBOS, which is already a dependency. The code for coding agents stays beehest code on any engine |
 
 ### Why Starlark
 
@@ -64,7 +64,7 @@ Each justification below points to one of these requirements.
 | A file acts only through beehest's steps. Each effect of a workflow goes through a recorded step, so a replay repeats no effect. | Q2 |
 | Starlark has functions, `for` loops, `if` statements and early return in the language. A workflow reads as steps in order. | Q8 |
 | Functions and `load()` let a method be written once. The review loop lives in one shared file, and each workflow loads it (see issue #70). | Q5 |
-| starlark-go parses, resolves and runs the file. beehest will delete its own loader, checker and step-graph walker (about 2,400 lines, issue #72). | Q6 |
+| starlark-go parses, resolves and runs the file. beehest deleted its own HCL loader, checker and step-graph walker: seven files with 2,265 lines of Go, test files not counted (issue #72). | Q6 |
 
 #### Pinning and limits
 
@@ -97,17 +97,18 @@ A wrong step reference or a bad argument is a run-time error with the file, line
 
 ### Agent orchestrators compared
 
-None of these tools covers three things together:
+Archon covers the first two of these three things. None of the tools covers all three:
 
 - the pinned reviewer with a bounded fix loop,
 - the merge of only the reviewed head after reading every thread,
 - transcript evidence.
 
-Nothing on the market owns the method, so beehest would still write it on top of any of them (see [What beehest owns](#what-beehest-owns)).
+beehest would still write what it owns on top of any of them (see [What beehest owns](#what-beehest-owns)).
 
 | Tool | What it is | Why not the base |
 |---|---|---|
-| Archon | MIT, v0.13.0. A workflow runner with durable waits | Closest by requirements. It pins a merge to a head, and it has a round-limited review loop. It has no pinned fresh reviewer, no stated escalation to a fresh stronger reviewer, and no transcript or skill checks. It sends telemetry until the user turns it off, and `archon serve` listens on all interfaces, which fails Q3 by default. It owns the run process |
+| Archon | MIT. A workflow runner: YAML graphs, budgets, queues and approval waits | Closest by requirements. Its delivery workflows review a change in a separate step, record the reviewed commit, bound the fix rounds, and read the checks and the unresolved review threads before a merge that is pinned to the head. Its documents state no escalation to a stronger reviewer and no transcript or skill checks. It sends anonymous events until the user turns them off, which fails Q3 by default. It owns the run process |
+| Claude Code workflows | A JavaScript script that runs subagents inside the Claude Code CLI | Not a library to build on. A run does not continue by itself after the session ends (Q2), and the script has no shell or file access, so an agent runs each command. A script can ask an agent for a review and loop on the answer. It has no built-in merge rule or transcript check |
 | Sortie | Apache-2.0, v1.30.0. A single Go binary with SQLite | Right footprint, but it has no reviewer, no merge rule and no transcript checks. The loop would live in a model prompt |
 | no_human | MIT. A package with a local board server | Merging is a human click. Its tamper guard checks tests, not transcripts |
 | Orbi | AGPL-3.0 or Sustainable Use. Keeps its state in GitHub Issues | Fails Q4: AGPL. It merges only the reviewed head, which confirms the design. The research did not read whether it checks transcripts |
@@ -116,14 +117,20 @@ Nothing on the market owns the method, so beehest would still write it on top of
 | Symphony | Apache-2.0. A specification, with an Elixir reference | A spec only. It has no review rule, merge rule or transcript check |
 | gh-aw | v1.0.1. GitHub agentic workflows | It has a `/review` alias and a threat-detection gate on outputs. It has no pinned reviewer, merge rule or transcript check |
 
+The rows for Archon and Claude Code workflows were read on 2026-12-24: the [Archon SDLC workflows](https://github.com/coleam00/Archon/blob/dev/packages/docs-web/src/content/docs/reference/sdlc-workflows.md), the [Archon operations guide](https://archon.diy/guides/sdlc-operations/), the [Archon software factory](https://github.com/dynamous-community/archon-software-factory), which replaces those workflows, the [Archon README](https://github.com/coleam00/Archon) and [Claude Code workflows](https://code.claude.com/docs/en/workflows).
+
 ### What beehest owns
 
-beehest owns the method and its adapters (about 17,700 lines). Nothing found on the market owns these:
+DBOS saves the steps, and Starlark is the language. beehest owns what makes the two work for coding agents:
 
-- The pinned reviewer.
-- The bounded fix loop with escalation.
-- The gate on the exact head.
-- The transcript rules.
-- The forge read before a merge.
-- The account pick by headroom.
-- The adapters for `bd`, `gh` and `sky`.
+- **Workflow files.** beehest runs a Starlark file as a durable run and checks the file before the start. If a file of an open run changes, the run stops and does not mix two versions. You restore the file, or you tell beehest to go on with the new one. See [workflow files](workflow-files.md).
+- **Agent steps.** One `agent` call runs Claude Code, Codex, Gemini CLI or OpenCode, with a time limit and a saved result. Codex and Gemini are new: no run with a hosted model has proved them yet. The sandbox differs for each CLI. See [agent runs](agent-runs.md) and [the sandbox](sandbox.md).
+- **Facts from the engine.** The engine runs your tests, reads the result and pushes the commit. A workflow can use these facts and not the words of an agent. See [the gate](gate.md).
+- **Waits and many runs.** A run can ask a person, wait for days and start other runs. See [the durable loop](durable-loop.md).
+- **Connections.** Git hosts, issue trackers and build hosts sit behind the same calls. Not every host has every ability. See [tracker and forge](tracker-and-forge.md) and [hosts](hosts.md).
+
+### The process that shaped it
+
+beehest began with one need: turn a backlog of issues into reviewed pull requests with no person watching. That process is a workflow in [examples/remediation](../../examples/remediation). It reviews the exact commit, limits the number of fix rounds, and gives a stuck fix to a fresh agent on a stronger model. Copy it, change it, or write your own.
+
+Some rules of that process are still builtins in Go ([#456](https://github.com/tobocop2/beehest/issues/456)).

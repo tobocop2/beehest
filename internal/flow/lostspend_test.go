@@ -101,7 +101,7 @@ func TestLostSpend_TheRunCapHoldsTheNextStepAtTheCapOfTheStoppedSteps(t *testing
 
 	engine.maxRunBudget = 10
 
-	got, err := engine.checkCaps("q", testRun)
+	got, err := engine.checkCaps("q", testRun, "")
 	require.NoError(t, err)
 	require.NotNil(t, got.Stop)
 	assert.Equal(t, scopeRun, got.Stop.Scope)
@@ -260,15 +260,52 @@ func TestUnknownCost_AStopAtTheContextCapNamesTheStepAndTheSettingsAndNoPrice(t 
 
 			rig := newAgentRig(t)
 			set(&rig.h.opts)
+			// The refusal for an agent that cannot cap the cost names a price of 0: the test of the advice pins that text.
+			rig.h.capsCost = func(string) bool { return true }
 			rig.script(handoffScript{ends: map[string]agent.Outcome{"agent:a": agent.OutcomeContextCap}})
 
 			_, err := rig.runHandoff(t, handoffFlow(strings.Replace(handoffCall("a", ""), "limit = HANDOFF_STEP_LIMIT", "limit = 0", 1)+handoffCall("b", "")))
 
 			require.ErrorContains(t, err, "the cost is unknown for the earlier agent step agent:a#1 of run "+testRun+". That step stopped at its context cap, and the step had no cost cap")
 			require.ErrorContains(t, err, "To go on past this step, set "+setting)
-			require.ErrorContains(t, err, "Also set max_budget_usd in agents() of runners.star or in the agent() call")
 			assert.NotContains(t, err.Error(), "price", "beehest does not price a run that it ended")
 			assert.Equal(t, []string{"agent:a"}, rig.calls())
+		})
+	}
+}
+
+func TestUnknownCost_TheAdviceFollowsWhetherTheAgentOfTheStepCanCapItsCost(t *testing.T) {
+	t.Parallel()
+
+	const stepCap = "Also set max_budget_usd in agents() of runners.star: a step that stops after that counts at that cap"
+
+	for name, can := range map[string]bool{"the_agent_can_cap": true, "the_agent_cannot_cap": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newAgentRig(t)
+			rig.h.opts.MaxRunBudget = 50
+			rig.h.capsCost = func(runner string) bool { return can && runner != "" }
+			rig.script(handoffScript{ends: map[string]agent.Outcome{"agent:a": agent.OutcomeContextCap}})
+
+			_, err := rig.runHandoff(t, handoffFlow(strings.Replace(handoffCall("a", ""), "limit = HANDOFF_STEP_LIMIT", "limit = 0", 1)+handoffCall("b", "")))
+
+			require.ErrorContains(t, err, "To go on past this step, set agents.max_run_budget_usd")
+
+			if can {
+				require.ErrorContains(t, err, stepCap)
+				assert.NotContains(t, err.Error(), "no option to cap the cost")
+
+				return
+			}
+
+			require.ErrorContains(t, err, "The agent CLI of runner ")
+			require.ErrorContains(t, err, " has no option to cap the cost, so a step of it with max_budget_usd does not start. "+
+				"If the model of that earlier step costs nothing, as a local model does, you can keep the cap: "+
+				"declare a price of 0 for it with price() in runners.star and restart beehest")
+			assert.NotContains(t, err.Error(), "only way")
+			assert.NotContains(t, err.Error(), stepCap)
+			assert.NotContains(t, err.Error(), "runner  ", "the message names the runner of the step")
 		})
 	}
 }

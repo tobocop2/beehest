@@ -82,7 +82,7 @@ keyword agent.name	f5bacb57f71de6ea
 keyword agent.output_tries	dc37657a4ccbf3f4
 keyword agent.outputs	c7ce00e130425122
 keyword agent.pin	ebe15789ae1187d5
-keyword agent.prompt	018add7f13b7ffb4
+keyword agent.prompt	23f61e3a4840bcbf
 keyword agent.resume	891c5daad503130f
 keyword agent.runner	97758d20570fac98
 keyword agent.sandbox	23d45871ccabc889
@@ -181,7 +181,7 @@ keyword item_comment.text	5555e128c2cd31e5
 keyword item_create.assignee	272aa6d05ee916ee
 keyword item_create.body	22470795d5bb3a97
 keyword item_create.failure	00b58b15be982fdb
-keyword item_create.forbid_text	dd8bbd63e3267f09
+keyword item_create.forbid_text	27bc394864a4affd
 keyword item_create.key	bedef32e35c703f4
 keyword item_create.name	f5bacb57f71de6ea
 keyword item_create.operator	1edb17795c5a4cb8

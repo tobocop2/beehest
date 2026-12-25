@@ -115,6 +115,8 @@ func docPins() []docPin {
 	pins := []docPin{
 		{"builtin ci_sweep", "Only a run that a push or a pull request of this repository started is touched.", []string{"TestWorkflowRuns_LeavesOutARunOfAForkAndOfAnotherEvent"}},
 		{"builtin ci_sweep", "The trunk is refused for every kind.", []string{"TestCISweep_RefusesTheTrunkForEveryKindBeforeAnyRead"}},
+		{"keyword agent.model", "A call without a model fails.", []string{"TestBuiltins_ABadCallIsRefusedAtItsPositionAndRunsNothing"}},
+		{"keyword write.undo", "a program that reverts the write if main fails.", []string{"TestWrite_WhenALaterStepFailsTheUndosRunInReverseOrder", "TestWrite_NoUndoRunsWhenTheRunSucceeds"}},
 		{"keyword merge.gate", "The call fails when the value is no gate of this run, and when the gate gave no verdict.", []string{"TestMerge_AGateWithOneStepThatIsNotAPassIsNotTrusted", "TestMerge_AStatusIsPostedOnlyForAPassedGateOfThisRun"}},
 		{"keyword merge.gate", "A gate with a failed step rejects every member and merges none.", []string{"TestMerge_AFailedGateIsNotTrustedEvenWhenTheValueClaimsAPass"}},
 		{"keyword pr_feedback.authors", "A thread of a listed login stays when its state fits the state keyword, and a thread of any other login goes.", []string{
@@ -168,7 +170,7 @@ func sentencesOf(text string) []string {
 
 // claimWordPattern reads the words with which a sentence says what a call does, refuses, requires or never does.
 func claimWordPattern() *regexp.Regexp {
-	return regexp.MustCompile(`(?i)\b(?:only|never|always|ignores?|refus\w*|fails the call|ends the (?:run|item|call|step)|again|same key|reserved|starts with|must|cannot|stops|waits)\b`)
+	return regexp.MustCompile(`(?i)\b(?:only|never|always|ignores?|refus\w*|fails?|does not|do not|posts nothing|ends the (?:run|item|call|step)|again|same key|reserved|starts with|must|cannot|stops|waits)\b`)
 }
 
 // unpinnedClaims lists the sentences of a text that hold a claim word and that the pinned sentences do not list.
@@ -287,7 +289,7 @@ func TestDocPins_TheClaimWordGateRefusesASentenceThatNoPinListsAndTheSplitKeepsA
 	assert.Empty(t, unpinnedClaims("A neutral sentence. It never stops the run.", []string{"It never stops the run."}))
 	assert.Empty(t, unpinnedClaims("A neutral sentence. It halts the run.", nil), "a sentence with no claim word needs no pin")
 
-	for _, word := range []string{"must", "cannot", "stops", "waits"} {
+	for _, word := range []string{"must", "cannot", "stops", "waits", "fails", "fail", "does not", "do not", "posts nothing"} {
 		assert.Equal(t, []string{"It " + word + " here."}, unpinnedClaims("It "+word+" here.", nil), "the word %s is a claim word", word)
 	}
 }
@@ -295,11 +297,11 @@ func TestDocPins_TheClaimWordGateRefusesASentenceThatNoPinListsAndTheSplitKeepsA
 func TestDocPins_AClaimWordInsideALongerWordIsNoClaimAndACapitalLetterIsOne(t *testing.T) {
 	t.Parallel()
 
-	for _, sentence := range []string{"The stopsign is red.", "It waitsfor a reply.", "It cannots go.", "Its onlyness is plain.", "The mustard is hot."} {
+	for _, sentence := range []string{"The stopsign is red.", "It waitsfor a reply.", "It cannots go.", "Its onlyness is plain.", "The mustard is hot.", "The failsafe is on.", "The run failed.", "It does nothing.", "A redo not a repeat."} {
 		assert.Empty(t, unpinnedClaims(sentence, nil), "%q holds no claim word", sentence)
 	}
 
-	for _, sentence := range []string{"Cannot be empty.", "It MUST be set."} {
+	for _, sentence := range []string{"Cannot be empty.", "It MUST be set.", "The call Does Not wait.", "A call without a model FAILS."} {
 		assert.Equal(t, []string{sentence}, unpinnedClaims(sentence, nil), "%q holds a claim word", sentence)
 	}
 }

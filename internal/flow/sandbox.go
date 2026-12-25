@@ -8,6 +8,7 @@ import (
 	"go.starlark.net/starlark"
 	"go.starlark.net/starlarkstruct"
 
+	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/workflow"
 )
@@ -151,6 +152,33 @@ const recordedOutputFile = "output_file"
 
 // recordedStartHead is the name of the output of the render step that holds the commit of the item folder before the agent starts.
 const recordedStartHead = "start_head"
+
+// recordedGitName and recordedGitEmail are the names of the outputs of the render step that hold the name and the email of the clone before the agent starts.
+const (
+	recordedGitName  = "git_name"
+	recordedGitEmail = "git_email"
+)
+
+// recordIdentity is the record of the identity of the clone. A plain folder has none.
+func recordIdentity(identity *agent.GitIdentity) map[string]any {
+	if identity == nil {
+		return nil
+	}
+
+	return map[string]any{recordedGitName: identity.Name, recordedGitEmail: identity.Email}
+}
+
+// recalledIdentity reads the identity that the render step recorded, or nil for a record that holds none.
+func recalledIdentity(outputs map[string]any) *agent.GitIdentity {
+	name, named := outputs[recordedGitName].(string)
+	email, mailed := outputs[recordedGitEmail].(string)
+
+	if !named || !mailed {
+		return nil
+	}
+
+	return &agent.GitIdentity{Name: name, Email: email}
+}
 
 // recordedLogin is the name of the output of the render step that holds the runner that the call runs on: the pool pick, or the runner that the call names.
 // recordedModel holds the model that the call sets, and is left out for a call that sets none. recordedLabel holds the label of the call, and is left out for a call that sets none.

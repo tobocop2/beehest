@@ -46,6 +46,7 @@ def hold_item(name, id, raw, forbid_text = [], shown = "", people = []):
     The call then waits with the options as choices, and an answer that is no option is refused. The wait sets the status hold when it is open and takes an answer, so status shows the question and the choices as soon as the item reads hold. After the answer it sets the status open, so the next guard read does not stop the run.
     name makes the step names of the call unique. forbid_text is passed to item_comment.
     shown is the text of the comment when it is not empty: the note is still checked, but the comment holds `shown` and not the note. The call still returns the text of the note.
+    With no people, the comment ends with the command that answers with the number of an option.
     """
     note = _decode(raw)
     question = _text(note.get("question"), "question")
@@ -57,7 +58,9 @@ def hold_item(name, id, raw, forbid_text = [], shown = "", people = []):
     lines += ["", "Recommendation: " + recommendation]
     text = "\n".join(lines)
 
-    item_comment(name = name + "-note", id = id, key = "hold-note", text = shown if shown != "" else text, forbid_text = forbid_text)
+    # A wait that asks people takes its answer from their comment, so only a wait with no people names the command.
+    how = "" if people else "\n\nTo answer, run: beehest answer %s <number of the option>" % id
+    item_comment(name = name + "-note", id = id, key = "hold-note", text = (shown if shown != "" else text) + how, forbid_text = forbid_text)
     ruling = wait(text, name = name + "-answer", choices = options, holds = id, **asked_people(people, id))
     item_status(name = name + "-open", id = id, status = "open")
     return struct(note = text, answer = ruling.answer, by = ", ".join(sorted(ruling.verified or {})))
@@ -67,7 +70,7 @@ ANSWER_AGENT = "answer the agent"
 STOP_RUN = "stop the run"
 
 # The comment on the item. It holds no text of the agent and no step name, so nothing private reaches the tracker.
-UNMOVED_COMMENT = "The fix agent made no commit, so nothing changed since the last check. The run waits for an answer. beehest status shows the question, and beehest answer takes the answer."
+UNMOVED_COMMENT = "The fix agent made no commit, so nothing changed since the last check. The run waits for an answer. beehest status shows the question and the numbered choices."
 
 # The most characters of the report of the agent that the question shows: the last ones.
 UNMOVED_REPORT = 2000

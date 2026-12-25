@@ -8,7 +8,7 @@ import (
 // The text of each keyword of the builtins. A line is `keyword: text`, or `keyword = default: text` when a call that leaves the keyword out takes a default.
 const (
 	agentDocs = `
-prompt: the prompt text that the agent gets.
+prompt: the path of the prompt file that the agent gets. A relative path starts at the folder of the workflow file.
 model: the name of the model, such as "sonnet". A call without a model fails.
 runner: the name of the runner that runs the agent.
 inputs: a dict of values that the prompt template reads.
@@ -225,7 +225,7 @@ item_create.assignee: the login of the person that the item goes to.
 item_create.severity: the severity label, one of P0, P1, P2 and P3. No value files the item with no severity.
 item_create.operator: true marks the item as one that only the operator resolves. A tracker with no labels refuses it.
 item_create.failure: "raise" ends the run when the tracker or forbid_text refuses the item. "return" gives the cause in the field error.
-item_create.forbid_text: a list of RE2 patterns. The call fails before it files the item when one matches a line of the title or of the body.
+item_create.forbid_text: a list of RE2 patterns. The call refuses the text and files no item when one matches a line of the title or of the body.
 item_create.shared: true uses the key as it is, so every run of this engine that gives the same key gets the same item.
 item_create.name: the suffix of the name of the step in the record.
 item_list.label: the label that an item must carry. No value lists every open item.

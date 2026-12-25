@@ -116,12 +116,12 @@ func TestFreeModel_OnlyARenderThatEndedBeforeTheExecutionStartedProvesItsModel(t
 
 	setRows(t, engine, `UPDATE spend SET at = ?`, rendered.UnixMilli())
 
-	_, err = engine.checkCaps("q", testRun)
+	_, err = engine.checkCaps("q", testRun, "")
 	require.NoError(t, err, "a render that ended when the execution started proves its model")
 
 	setRows(t, engine, `UPDATE spend SET at = ?`, rendered.UnixMilli()-1)
 
-	_, err = engine.checkCaps("q", testRun)
+	_, err = engine.checkCaps("q", testRun, "")
 	require.ErrorContains(t, err, "the cost is unknown", "a render that ran again after the execution proves nothing")
 
 	for i := range records {
@@ -140,7 +140,7 @@ func TestFreeModel_ACallWithAnUnknownCostAndNoLedgerRowKeepsTheRunCostUnknown(t 
 	engine.maxRunBudget = 100
 	setRows(t, engine, `DELETE FROM spend WHERE call_name = 'agent:s0#1'`)
 
-	_, err := engine.checkCaps("q", testRun)
+	_, err := engine.checkCaps("q", testRun, "")
 
 	require.ErrorContains(t, err, "the cost is unknown")
 }
@@ -152,13 +152,13 @@ func TestFreeModel_TheRerunMarkOfACallNameIsNotPartOfTheStepThatRendered(t *test
 	engine.maxWeekBudget = 100
 	setRows(t, engine, `UPDATE spend SET call_name = call_name || '/rerun'`)
 
-	_, err := engine.checkCaps("q", testRun)
+	_, err := engine.checkCaps("q", testRun, "")
 
 	require.NoError(t, err)
 
 	engine.maxRunBudget = 100
 
-	_, err = engine.checkCaps("q", testRun)
+	_, err = engine.checkCaps("q", testRun, "")
 
 	require.NoError(t, err, "the run cap matches the calls of the records with the executions of the ledger")
 }
@@ -170,7 +170,7 @@ func TestFreeModel_ARunWithNoRecordsKeepsItsCostUnknown(t *testing.T) {
 	engine.maxWeekBudget = 100
 	setRows(t, engine, `UPDATE spend SET run_id = 'deleted'`)
 
-	_, err := engine.checkCaps("q", testRun)
+	_, err := engine.checkCaps("q", testRun, "")
 
 	require.ErrorContains(t, err, "the cost is unknown")
 }
@@ -182,7 +182,7 @@ func TestFreeModel_AnUnknownCostWithNoLedgerRowStaysUnknown(t *testing.T) {
 	engine.maxRunBudget = 100
 	setRows(t, engine, `DELETE FROM spend`)
 
-	_, err := engine.checkCaps("q", testRun)
+	_, err := engine.checkCaps("q", testRun, "")
 
 	require.ErrorContains(t, err, "the cost is unknown")
 }
@@ -231,7 +231,7 @@ func TestFreeModel_AForkWithAnUnpricedStepBeforeTheForkPointKeepsTheCostUnknown(
 	engine.maxRunBudget = 100
 
 	for _, run := range []string{first, second} {
-		_, err := engine.checkCaps("q", run)
+		_, err := engine.checkCaps("q", run, "")
 
 		require.ErrorContains(t, err, "the cost is unknown", run)
 	}
@@ -245,7 +245,7 @@ func TestFreeModel_AForkOfARunThatUsedOnlyFreeModelsStarts(t *testing.T) {
 	first := forked(t, client, atSecondStep(testRun))
 
 	for _, run := range []string{first, forked(t, client, atSecondStep(first))} {
-		_, err := engine.checkCaps("q", run)
+		_, err := engine.checkCaps("q", run, "")
 
 		require.NoError(t, err, run)
 	}
@@ -279,7 +279,7 @@ func TestFreeModel_AForkThatRunsAnotherModelAfterAFreeOriginKeepsTheCostUnknown(
 	require.Equal(t, unpricedModel, seen[len(seen)-1].Model)
 
 	engine.maxRunBudget = 100
-	_, err = engine.checkCaps("q", id)
+	_, err = engine.checkCaps("q", id, "")
 
 	require.ErrorContains(t, err, "the cost is unknown")
 }
@@ -305,7 +305,7 @@ func TestFreeModel_AForkWhoseOriginCannotBeProvenKeepsTheCostUnknown(t *testing.
 			engine.maxRunBudget = 100
 			lose(t, engine)
 
-			_, err := engine.checkCaps("q", run)
+			_, err := engine.checkCaps("q", run, "")
 
 			require.ErrorContains(t, err, "the cost is unknown")
 		})
@@ -322,7 +322,7 @@ func TestFreeModel_ARunCapCheckThatCannotReadTheChainReturnsTheError(t *testing.
 	for _, at := range []int{2, 3, 4} {
 		failing := &Engine{ctx: &failingRead{Context: engine.ctx, at: at}, ledger: engine.ledger, registry: engine.registry, maxRunBudget: 100}
 
-		_, err := failing.checkCaps("q", run)
+		_, err := failing.checkCaps("q", run, "")
 
 		require.ErrorContains(t, err, "the store failed", at)
 	}
@@ -358,7 +358,7 @@ func TestFreeModel_ACheckThatCannotReadTheRecordsOfARowReturnsTheError(t *testin
 	// The week sum reads the ledger only, so the first read of the store is the one for the model of the row.
 	failing := &Engine{ctx: &failingRead{Context: engine.ctx, at: 1}, ledger: engine.ledger, maxWeekBudget: 100}
 
-	got, err := failing.checkCaps("q", testRun)
+	got, err := failing.checkCaps("q", testRun, "")
 
 	require.ErrorContains(t, err, "the store failed")
 	assert.Nil(t, got.Stop)
@@ -371,7 +371,7 @@ func TestFreeModel_ARunCapCheckWhoseLedgerReadFailsReturnsTheError(t *testing.T)
 	engine.maxRunBudget = 100
 	require.NoError(t, engine.ledger.Close())
 
-	_, err := engine.checkCaps("q", testRun)
+	_, err := engine.checkCaps("q", testRun, "")
 
 	require.ErrorContains(t, err, "sum the spend in the ledger")
 }

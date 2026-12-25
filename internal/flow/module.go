@@ -30,8 +30,7 @@ type builtinDef struct {
 // StepModule is the module of the builtins that live in this package. The composition root passes it to the engine in Options.Modules.
 func StepModule() step.Module {
 	defs := stepDefs()
-	docs := builtinDocs()
-	keywordDocs := workflow.KeywordDocs()
+	docs, keywordDocs := builtinDocs(), workflow.KeywordDocs()
 	module := step.Module{Name: moduleName, Kinds: []string{loginStepName}}
 
 	for _, def := range defs {
@@ -46,6 +45,8 @@ func StepModule() step.Module {
 			module.Kinds = append(module.Kinds, def.name)
 		}
 	}
+
+	module.Builtins, module.StaleLines = described(module.Builtins)
 
 	return module
 }

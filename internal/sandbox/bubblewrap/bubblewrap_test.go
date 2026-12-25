@@ -25,7 +25,7 @@ const fakeBwrap = `#!/bin/sh
 printf '%s\n' "$@" > "$(dirname "$0")/args"
 while [ $# -gt 0 ]; do
 	case $1 in
-	--ro-bind|--bind-try|--ro-bind-try) shift 3 ;;
+	--ro-bind|--bind-try|--ro-bind-try|--symlink) shift 3 ;;
 	--dev|--proc|--tmpfs) shift 2 ;;
 	--unshare-net) shift ;;
 	*) break ;;
@@ -59,7 +59,17 @@ func shell() []string { return []string{"PATH=/usr/bin:/bin"} }
 
 // emptyOptions are the options of a plan with no path.
 func emptyOptions() []string {
-	return []string{"--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp"}
+	return []string{"--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--tmpfs", "/run"}
+}
+
+// bare returns the enforcer that finds bubblewrap in dir, on a host with no socket and with a resolver file that is no link, so the options of a test do not
+// depend on the host.
+func bare(t *testing.T, dir string) bubblewrap.Enforcer {
+	t.Helper()
+
+	sockets, resolver := hostView(t, "", "/etc/hosts")
+
+	return bubblewrap.New(dir).WithHostFiles(sockets, resolver)
 }
 
 // optionsOf returns the options that Run gives bubblewrap for a plan: each argument of its call before the command.
@@ -68,7 +78,7 @@ func optionsOf(t *testing.T, plan sandbox.Plan) []string {
 
 	dir := installed(t, fakeBwrap)
 
-	code, err := bubblewrap.New(dir).Run(t.Context(), plan, 0, sandbox.Command{Argv: []string{"true"}, Env: shell()})
+	code, err := bare(t, dir).Run(t.Context(), plan, 0, sandbox.Command{Argv: []string{"true"}, Env: shell()})
 	require.NoError(t, err)
 	require.Zero(t, code)
 
@@ -103,7 +113,7 @@ func TestRun_TheRootIsReadOnlyAndTheWritePathsAndTheReadPathsInTmpOutsideThemAre
 	}
 
 	assert.Equal(t, []string{
-		"--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp",
+		"--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--tmpfs", "/run",
 		"--bind-try", "/home/o/.claude", "/home/o/.claude",
 		"--bind-try", "/home/o/state/trees/p/1", "/home/o/state/trees/p/1",
 		"--bind-try", "/tmp/b1/run", "/tmp/b1/run",
@@ -124,7 +134,7 @@ func TestRun_APathThatIsNotAbsoluteGetsNoBind(t *testing.T) {
 	plan := sandbox.Plan{Read: []string{"", "tmp/x"}, Write: []string{"", ".", "work", "/tmp/w"}}
 
 	assert.Equal(t, []string{
-		"--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp",
+		"--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--tmpfs", "/run",
 		"--bind-try", "/tmp/w", "/tmp/w",
 	}, optionsOf(t, plan), "bubblewrap would bind its own folder for an empty or relative path")
 }
@@ -140,7 +150,7 @@ func TestCheck_PassesWhenBubblewrapRunsACommandThatDoesNothing(t *testing.T) {
 
 	dir := installed(t, fakeBwrap)
 
-	require.NoError(t, bubblewrap.New(dir).Check())
+	require.NoError(t, bare(t, dir).Check())
 
 	assert.Equal(t, strings.Join(append(emptyOptions(), "true"), "\n")+"\n", argsOf(t, dir), "the probe runs the options of the real launch")
 }
@@ -178,7 +188,7 @@ func TestStart_RunsTheCommandAfterTheOptionsOfThePlanWithItsEnvironmentFolderAnd
 
 	var out bytes.Buffer
 
-	child, err := bubblewrap.New(dir).Start(t.Context(), plan, 0, sandbox.Command{
+	child, err := bare(t, dir).Start(t.Context(), plan, 0, sandbox.Command{
 		Argv: []string{"/bin/sh", "-c", `read line; echo "$line $MARK $(pwd)"`}, Dir: work, Env: append(shell(), "MARK=kept"),
 		Stdin: strings.NewReader("hello\n"), Stdout: &out,
 	})

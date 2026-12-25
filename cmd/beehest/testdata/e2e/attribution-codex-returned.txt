@@ -1,0 +1,72 @@
+# #1926, codex, the agent returns the message.
+isolate
+env HOME=$WORK/home
+env BEEHEST_CONFIG=$WORK/conf
+
+exec git init -q -b main origin
+exec git -C origin add readme.txt Makefile .gitignore
+exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m start
+subst fake/codex
+chmod 755 fake/codex
+mkdir home/.codex
+
+cd origin
+exec beehestreal init --model m-1
+stdout 'Agent: codex, model m-1\.'
+stdout 'Codex runs in its own sandbox'
+
+exec beehestreal item add origin add-greeting --title 'Add a greeting' --body-file ../body.txt
+exec beehestreal run add-greeting origin
+stdout 'item add-greeting finished'
+exec git -C ../origin show add-greeting:greeting.txt
+stdout 'hello'
+# No commit on the remote holds the line.
+exec git -C ../origin log --all --format=%B
+! stdout 'Co-Authored-By'
+# The commit carries the identity of the owner of the clone, which the merge accepts.
+exec git -C ../origin log -1 '--format=%an <%ae>|%cn <%ce>' add-greeting
+stdout '^e2e <e2e@example.com>\|e2e <e2e@example.com>$'
+-- origin/readme.txt --
+The source repository.
+-- origin/Makefile --
+check: ; @mkdir -p reports && echo '<testsuite tests="1"/>' > reports/r.xml
+-- origin/.gitignore --
+reports/
+-- body.txt --
+Add a file with a greeting.
+-- home/.gitconfig --
+[user]
+	name = e2e
+	email = e2e@example.com
+-- answer.txt --
+{"verdict":"approve","mechanism":"","dependency":""}
+-- fake/codex --
+#!/bin/sh
+# The fake codex. It names the step from the first words of the shipped prompt on stdin. It writes no file in a read-only step, as the real CLI cannot:
+# it ends its answer with the object only when the prompt asks for that.
+if [ "$1" = "--version" ]; then echo codex-cli 0.173.0; exit 0; fi
+case " $* " in *" --sandbox read-only "*) reads=yes ;; *) reads= ;; esac
+step=
+write=
+answer=
+while IFS= read -r line; do
+  case $line in
+    'Read the task below'*) step=plan ;;
+    'Make the change that'*) step=implement ;;
+    'Review the whole change'*) step=review ;;
+    'Fix each problem'*) step=fix ;;
+    'Write the verdict to '*) write=${line#Write the verdict to }; write=${write%% as JSON*} ;;
+    'Write the commit message to '*) write=${line#Write the commit message to }; write=${write%% as JSON*} ;;
+    'This step cannot write files'*'alone on the last line'*) answer=yes ;;
+  esac
+done
+echo "$step" >> "@WORK@/calls.log"
+if [ "$step" = implement ] && [ -z "$reads" ]; then
+  echo hello > greeting.txt && printf '{"commit_subject":"add a greeting"}\n' > "$write"
+fi
+echo '{"type":"thread.started","thread_id":"t1"}'
+echo '{"type":"turn.started"}'
+text=done
+if [ -n "$answer" ]; then text="Read it.\\n$(sed 's/"/\\"/g' "@WORK@/answer.txt")"; fi
+printf '%s\n' '{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"'"$text"'"}}'
+echo '{"type":"turn.completed","usage":{"input_tokens":1,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":1,"reasoning_output_tokens":0}}'

@@ -169,7 +169,7 @@ func TestWorktrees_EnsureAddsAWorktreeOnABranchNamedForTheItemFromTheBaseBranch(
 	), git.calls, "the worktree is added from the lane of the item, never from the clone of the project")
 }
 
-// laneCalls is the git calls that make the lane of item from the clone of the project, point its origin at the remote, turn its hooks off and copy the remote branches into it.
+// laneCalls is the git calls that make the lane of item from the clone of the project, point its origin at the remote, turn its hooks off and copy the remote branches and tags into it.
 func laneCalls(state, item string) []string {
 	clone := filepath.Join(state, "repos", "p")
 	lane := worktree.LaneOf(clone, item)
@@ -179,7 +179,7 @@ func laneCalls(state, item string) []string {
 		filepath.Join(state, "repos") + ": clone -q --local --no-checkout " + clone + " " + lane,
 		lane + ": remote set-url origin https://example.test/owner/name.git",
 		lane + ": config " + hooksKey + " " + hooksValue,
-		lane + ": fetch -q --no-tags --no-write-fetch-head " + clone + " +refs/remotes/origin/*:refs/remotes/origin/* +refs/tags/*:refs/tags/* ^refs/remotes/origin/HEAD",
+		lane + ": fetch -q --no-tags --no-write-fetch-head " + clone + " +refs/remotes/origin/*:refs/remotes/origin/* +refs/tags/*:refs/tags/* +refs/tags/*:refs/remotes/remote-tags/* ^refs/remotes/origin/HEAD",
 	}
 }
 

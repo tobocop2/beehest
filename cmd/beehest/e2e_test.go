@@ -35,6 +35,7 @@ import (
 	"github.com/tobocop2/beehest/internal/preflight"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/review"
 	"github.com/tobocop2/beehest/internal/sandbox/gitreads"
 	"github.com/tobocop2/beehest/internal/sandbox/landlock"
@@ -349,6 +350,11 @@ func (e2eFiles) Git(dir string) proc.Runner {
 	return gitexec.NewRepositories(filepath.Dir(dir)).Runner(dir, 0)
 }
 
+// Identity reads the git identity of the folder, as the engine does.
+func (e2eFiles) Identity(ctx context.Context, dir string) agent.GitIdentity {
+	return worktree.GitIdentity(ctx, gitexec.NewRepositories(filepath.Dir(dir)).Runner(dir, 0))
+}
+
 // Heads is never read: WithTree gives no worktree.
 func (e2eFiles) Heads(context.Context, string) (string, error) { return "", nil }
 
@@ -419,6 +425,12 @@ func (e2eGate) Submit(_ context.Context, _, _, _, base, _, _ string, _ model.Slo
 }
 
 func (g e2eGate) Run(ctx context.Context, _, _, _ string, _ flow.GateJob) (flow.GateResult, error) {
+	if _, err := os.Stat(filepath.Join(g.dir, "hang-gate")); err == nil {
+		<-ctx.Done()
+
+		return flow.GateResult{}, ctx.Err()
+	}
+
 	head, tree, err := e2eGated(ctx, g.dir)
 	if err != nil {
 		return flow.GateResult{}, err

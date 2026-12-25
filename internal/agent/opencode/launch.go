@@ -28,6 +28,7 @@ func (Adapter) Sandbox(plan agent.SandboxPlan, in agent.LaunchInput) agent.Launc
 	box.Env["XDG_CONFIG_HOME"] = plan.LoginFolder()
 	box.Env["OPENCODE_CONFIG_DIR"] = filepath.Join(plan.LoginFolder(), seededConfig)
 	box.Env["TMPDIR"] = plan.Temp
+	box.Env["TMPPREFIX"] = filepath.Join(plan.Temp, "zsh")
 	box.Env["XDG_CACHE_HOME"] = filepath.Join(plan.Temp, "cache")
 	box.Env["XDG_STATE_HOME"] = filepath.Join(plan.Temp, "state")
 
@@ -104,8 +105,7 @@ func inlineConfig(launch agent.Launch, in agent.LaunchInput) agent.Launch {
 
 // shellWrites returns the end of the prompt of a run with no write tool: the shell command that writes each file of write, or "" with no file. A model that
 // gets the path alone looks for a file tool, tries the code tool of OpenCode 2.x, which has no file access, and ends with its answer as text.
-// The command is a printf and no here-document: the shell of macOS keeps a here-document in a temporary file, which the sandbox refuses. It is no echo,
-// because some shells change a backslash in the text of an echo.
+// The command is a printf and no here-document, which needs a temporary file. It is no echo, because some shells change a backslash in the text of an echo.
 func shellWrites(write []string) string {
 	var text strings.Builder
 

@@ -343,3 +343,21 @@ func TestWait_AKillThatFailsWhileTheBankWorksIsLoggedWithTheJob(t *testing.T) {
 	assert.Contains(t, out.String(), "level=WARN")
 	assert.Contains(t, out.String(), "the processes of job beehest-n1 could not be killed")
 }
+
+func TestLogPath_NamesTheLogFileOfTheJobAndRefusesWhatItCannotRead(t *testing.T) {
+	t.Parallel()
+
+	h, _, _ := newHost(t, machineWith(nil, nil), config())
+
+	path, err := h.LogPath(t.Context(), "beehest-x")
+
+	require.NoError(t, err)
+	assert.Equal(t, sshtest.Root+"/work/.beehest/beehest-x.log", path)
+
+	_, err = h.LogPath(t.Context(), "x; rm -rf y")
+	require.Error(t, err)
+
+	unread, _, _ := newHost(t, machineWith(map[string]int{"test -d": failed}, nil), config())
+	_, err = unread.LogPath(t.Context(), "beehest-x")
+	require.Error(t, err)
+}

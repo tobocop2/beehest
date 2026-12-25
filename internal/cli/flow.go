@@ -94,12 +94,19 @@ type Steering interface {
 	Resuming
 	Forking
 	Holding
-	// OpenRun returns the open run of the item: its pinned workflow file and the sandbox mode that it uses.
-	OpenRun(item string) (flow.OpenRun, error)
-	// JoinRun gives the item to the engine that holds the state folder and waits for its result.
-	JoinRun(ctx context.Context, item, project, file string, options ...flow.RunOption) (flow.ItemResult, error)
+	Starting
 	Canceling
 	Close() error
+}
+
+// Starting reads what a start of an item meets, and gives the item to an engine that runs already.
+type Starting interface {
+	// OpenRun returns the open run of the item: its pinned workflow file and the sandbox mode that it uses.
+	OpenRun(item string) (flow.OpenRun, error)
+	// CheckStart returns the refusal that a start of the item on an engine of the command would give, and changes nothing.
+	CheckStart(ctx context.Context, item, project, file string, options ...flow.RunOption) error
+	// JoinRun gives the item to the engine that holds the state folder and waits for its result.
+	JoinRun(ctx context.Context, item, project, file string, options ...flow.RunOption) (flow.ItemResult, error)
 }
 
 // Resuming reopens failed and canceled runs.
@@ -126,8 +133,9 @@ type Forking interface {
 
 // Messaging delivers to the open run of an item: an answer to a wait, a message to a recv, or a message to the agent.
 type Messaging interface {
-	// Reply sends an answer to the open wait of an item. A wait that names people needs the name of the person in From.
-	Reply(item string, reply flow.Reply) error
+	// Answer sends an answer to the open wait of an item and returns the choice that it sent, or an empty text when the wait sets none.
+	// A wait that names people needs the name of the person in From.
+	Answer(item string, reply flow.Reply) (string, error)
 	// Send puts a message on the inbox of the open run of an item and returns its id.
 	Send(item string, msg flow.Outgoing) (string, error)
 	// Say stores a message for the agent of the open run of a run id or an item id, and returns the id of the message.
@@ -342,12 +350,12 @@ func addConfigFlag(command *cobra.Command, target *string) {
 const runLong = "Take one item through its workflow.\nName the project when the config holds more than one.\n\n" +
 	"The steps of the workflow file run in file order. Name the file with --workflow, or keep " + defaultWorkflowFile + " in the current folder. " +
 	"beehest checks the file first and refuses on any problem. If no file is named and the folder has none, beehest run refuses, unless the item has an open run.\n\n" +
-	"If an earlier run of the item is open, beehest run continues it with the file that the run pinned. Press Ctrl-C to stop the command: the run stays open, and beehest run continues it. A second Ctrl-C during the stop exits at once with code 130. " +
+	"If an earlier run of the item is open, beehest run continues it with the file that the run pinned. For an item with rounds, the command waits for the pass that is open when it starts. A later pass of the round runs on, and a new beehest run <item> joins it. Press Ctrl-C to stop the command: the run stays open, and beehest run continues it. A second Ctrl-C during the stop exits at once with code 130. " +
 	"If the run has already ended when the stop begins, the next Ctrl-C exits at once with the exit code of the run: 0 for a finished run, 1 for a failed or stopped run.\n" +
 	"If the last run failed, beehest run refuses and names the step that failed. Run beehest resume, then beehest run. If the resume refuses the run, run beehest cancel, then beehest run: the cancel ends the failed run, and the next run starts a new attempt.\n" +
 	"After a finished or a canceled run, beehest run starts a new run.\n" +
-	"With --" + onOpenFlag + " replace, an open run of the item is canceled with its children, as beehest cancel does, and the next attempt starts. The run that the command starts pins the workflow file that the command names. A failed run is still refused, and so is an open run of another project.\n" +
-	"With --" + debounceFlag + " <duration>, the start waits that long. A later start of the item in the window takes the place of this one: one run starts, with the workflow file of the last start. A start after the window makes a new run. The hold ends 10 windows after the first start. With --" + onOpenFlag + " replace, the first start cancels the open run at once.\n\n" +
+	"With --" + onOpenFlag + " replace, an open run of the item is canceled with its children, as beehest cancel does, and the next attempt starts. The run that the command starts pins the workflow file that the command names. An item with rounds that has an open pass is the exception: the command joins the pass, cancels nothing and keeps the file that the pass pinned. A failed run is still refused, and so is an open run of another project.\n" +
+	"With --" + debounceFlag + " <duration>, the start waits that long. A later start of the item in the window takes the place of this one: one run starts, with the workflow file of the last start. A start after the window makes a new run. The hold ends 10 windows after the first start. With --" + onOpenFlag + " replace, the first start cancels the open run at once. An open pass is again the exception: the start joins it.\n\n" +
 	"If another engine holds the state folder, beehest run gives the item to that engine and waits for the result. " +
 	"The engine must be the same build, or the command refuses. The run waits in the items queue, so agents.max_concurrent applies, and its progress shows in the log of that engine. " +
 	"If that engine stops, the run stays open, and after 10 seconds the command starts its own engine and continues the run.\n\n" +
@@ -560,7 +568,8 @@ func chooseProject(cfg config.Config, named []string) (string, error) {
 }
 
 // runItem takes the item to the end of its run. An open run continues with the file that it pinned, so a folder without a workflow file is enough for it.
-// The pinned file is read through the client, which launches nothing: a refused run never opens the engine.
+// The pinned file is read through the client, which launches nothing, and the client says whether the start is refused: a refused run never opens the engine,
+// whose launch would recover the other open items.
 // When an engine already holds the state folder, as beehest serve does, the run joins that engine and the command waits for the result.
 func (f flowCommands) runItem(stdout, stderr io.Writer, cfg config.Config, opts flow.Options, item, project, file string) error {
 	client, err := f.factory.Client(f.ctx, cfg, opts)
@@ -577,7 +586,8 @@ func (f flowCommands) runItem(stdout, stderr io.Writer, cfg config.Config, opts 
 		return f.joinEngine(stdout, stderr, client, cfg, opts, item, project, chosen)
 	}
 
-	if err := client.Close(); err != nil {
+	refused := client.CheckStart(f.ctx, item, project, chosen, startsOf(cfg, project, opts)...)
+	if err := errors.Join(refused, client.Close()); err != nil {
 		return err
 	}
 
@@ -585,8 +595,9 @@ func (f flowCommands) runItem(stdout, stderr io.Writer, cfg config.Config, opts 
 }
 
 // continued returns the id of the open run that the start continues. A start that replaces the open run, or that takes the place of a delayed one, continues none.
+// An open pass is the exception for a replace: the start joins the pass and names it.
 func continued(open flow.OpenRun, opts flow.Options) string {
-	if opts.OnOpen == workflow.OnOpenReplace || (opts.Debounce > 0 && open.Delayed) {
+	if (opts.OnOpen == workflow.OnOpenReplace && !open.Pass) || (opts.Debounce > 0 && open.Delayed) {
 		return ""
 	}
 
@@ -774,7 +785,7 @@ func (f flowCommands) openRun(stdout io.Writer, client Steering, opts flow.Optio
 		return open, nil
 	}
 
-	if opts.OnOpen == workflow.OnOpenReplace {
+	if opts.OnOpen == workflow.OnOpenReplace && !open.Pass {
 		_, _ = fmt.Fprintf(stdout, "item %s replaces its open run, which pinned %s\n", item, open.File)
 
 		return open, nil
@@ -1395,16 +1406,27 @@ func replyAll(out io.Writer, client Steering, items []string, reply flow.Reply) 
 
 // replyTo answers one item, prints its line, and reports whether the run took the answer.
 func replyTo(out io.Writer, client Steering, item string, reply flow.Reply) bool {
-	err := client.Reply(item, reply)
+	choice, err := client.Answer(item, reply)
 	if err != nil {
 		_, _ = fmt.Fprintf(out, "%s\trefused: %s\n", item, model.OneLine(err.Error()))
 
 		return false
 	}
 
-	_, _ = fmt.Fprintf(out, "%s\tanswered\n", item)
+	printAnswered(out, item, choice)
 
 	return true
+}
+
+// printAnswered prints the line of a run that took an answer, with the choice that it got when the wait sets choices.
+func printAnswered(out io.Writer, item, choice string) {
+	if choice != "" {
+		item += "\tanswered\t" + model.OneLine(choice)
+	} else {
+		item += "\tanswered"
+	}
+
+	_, _ = fmt.Fprintln(out, item)
 }
 
 // picked returns the item of each run that the selectors pick, once each, in the order of the status list.
@@ -1440,7 +1462,17 @@ func (f flowCommands) answer(cmd *cobra.Command, flag string, many manyAnswer, r
 
 	reply.Text = strings.Join(args[1:], " ")
 
-	return f.withClient(cmd, flag, func(client Steering) error { return client.Reply(args[0], reply) })
+	return f.withClient(cmd, flag, func(client Steering) error { return answerOne(cmd.OutOrStdout(), client, args[0], reply) })
+}
+
+// answerOne answers one item. It prints a line only for a wait with choices, so the person sees which choice a number picked.
+func answerOne(out io.Writer, client Steering, item string, reply flow.Reply) error {
+	choice, err := client.Answer(item, reply)
+	if err == nil && choice != "" {
+		printAnswered(out, item, choice)
+	}
+
+	return err
 }
 
 const answerLong = "Answer the question of a paused item.\n" +
@@ -1448,6 +1480,8 @@ const answerLong = "Answer the question of a paused item.\n" +
 	"A wait that sets via takes no answer from this command: the people answer with a comment on the pull request or issue that via names.\n" +
 	"A wait that sets choices takes only those texts. A wait that sets a schema takes only a text that fits it, read as a JSON document or as plain text, so 500 fits an integer and a string. " +
 	"beehest status shows the people, the choices, the schema and who answered.\n" +
+	"For a wait with choices, the number of a choice works too, counted from 1 in the order of the list: beehest answer 7 2. A text that is a choice stands for itself, also when it is a number. The command prints the choice that it sent.\n" +
+	"Add --note <text> to give the agent a condition or a reason with the answer. The next agent step of the run that may edit gets the answer and the note, as with beehest say. A run that takes no message refuses the note and the answer.\n" +
 	"Add --key <key> to make a retry safe: an answer with a key that the run already got is not sent again.\n" +
 	"For a wait with no via, beehest does not prove the name: anyone who can run beehest answer on the run can give any name that the wait asks.\n\n" +
 	"Add --all to give the same answer to every run that beehest status shows as paused with a question, and give the text alone, with no item. " +
@@ -1471,6 +1505,7 @@ func (f flowCommands) answerCommand() *cobra.Command {
 	}
 	addConfigFlag(command, &flag)
 	command.Flags().StringVar(&reply.From, "as", "", "name of the person who answers a wait that names people")
+	command.Flags().StringVar(&reply.Note, "note", "", "text for the agent that goes with the answer")
 	command.Flags().StringVar(&reply.Key, "key", "", "key of the answer: a repeat of the command with the same key sends the answer once")
 	many.addFlags(command)
 
@@ -1528,7 +1563,15 @@ func (f flowCommands) resumeCommand() *cobra.Command {
 // resume runs beehest resume: one item, or with --failed every failed run that the filter picks.
 func (f flowCommands) resume(cmd *cobra.Command, flag string, many *manyResume, args []string) error {
 	if !many.failed {
-		return f.withClient(cmd, flag, func(client Steering) error { return resumeItem(client, args[0], many.onThisBuild, many.onThisFile) })
+		return f.withClient(cmd, flag, func(client Steering) error {
+			if err := resumeItem(client, args[0], many.onThisBuild, many.onThisFile); err != nil {
+				return err
+			}
+
+			_, err := fmt.Fprintf(cmd.OutOrStdout(), "The run of item %s is queued. Run beehest run %s to continue it.\n", args[0], args[0])
+
+			return err
+		})
 	}
 
 	return f.withClient(cmd, flag, func(client Steering) error {

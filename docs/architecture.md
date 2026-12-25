@@ -1,5 +1,7 @@
 # beehest architecture
 
+beehest is a workflow engine for coding agents.
+
 beehest runs agents through a process that you write as a workflow in Starlark. Each workflow runs on DBOS Transact Go with SQLite or Postgres, so after a crash the finished steps return their recorded results and the run continues at the step that was running. The remediation workflow is the main example: it turns issues into reviewed, gated pull requests.
 
 This page is the map. The detail lives in the topic files under [`design/`](design/).

@@ -35,9 +35,11 @@ func (s *script) recordGate(label string, outputs map[string]any) (starlark.Valu
 
 	s.keepGate(recorded)
 
-	// The digest of the gate key is for the status that a landing posts. The workflow sees no such field.
+	// The digest of the gate key is for the status that a landing posts, and the host, the log and the test counts are for the status of the run. The workflow sees no such field.
 	visible := maps.Clone(recorded)
-	delete(visible, gateKeyField)
+	for _, field := range []string{gateKeyField, gateHostField, gateLogField, gateTestsField} {
+		delete(visible, field)
+	}
 
 	return result(visible)
 }

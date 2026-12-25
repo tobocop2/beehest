@@ -133,18 +133,19 @@ Each call (`agent`, `gate`, `push`) is one recorded step. If the run stops, the 
 
 A workflow is made of steps such as `agent`, `gate`, `wait` and `merge`. beehest saves each step when it ends. After a crash, a finished step does not run again. A step that was running when the run stopped can run again, and [a few are not safe to repeat today](docs/design/workflow-files.md#a-step-that-ran-when-the-engine-stopped).
 
+<!-- blocks:begin, written by make docs-blocks -->
 <details>
 <summary>All 70 building blocks</summary>
 
-For the arguments and the results, see [workflow files](docs/design/workflow-files.md#builtins). For workflows that use them, see the [examples](examples). "Yes" in the Repo column means that beehest refuses the block in a project with no repository.
+For the arguments and the results, see [building blocks](docs/building-blocks.md). For workflows that use them, see the [examples](examples). The Needs column says what a project must have for the block. An empty cell means neither a repository nor a forge.
 
 **Do work**
 
-| Block | What it does | Repo |
+| Block | What it does | Needs |
 |---|---|---|
 | `agent` | Run one agent step and return what the agent wrote. |  |
 | `command` | Run a program as a recorded step and return its stdout, stderr and rc. |  |
-| `gate` | Run your tests, or a program that you name, and report if they pass. | Yes |
+| `gate` | Run your tests, or a program that you name, and report if they pass. | a repository, unless `run` is given |
 | `write` | Change a system outside the run, with a read-back and an undo. |  |
 | `sandbox` | Make a sandbox for a command step. |  |
 | `host_up` | Start the build host of the project, if it is not up. |  |
@@ -152,7 +153,7 @@ For the arguments and the results, see [workflow files](docs/design/workflow-fil
 
 **Wait and talk**
 
-| Block | What it does | Repo |
+| Block | What it does | Needs |
 |---|---|---|
 | `wait` | Ask the owner a question and return the answer, or timed_out true at the deadline. |  |
 | `sleep` | Pause the run for a set time. |  |
@@ -164,7 +165,7 @@ For the arguments and the results, see [workflow files](docs/design/workflow-fil
 
 **Run many**
 
-| Block | What it does | Repo |
+| Block | What it does | Needs |
 |---|---|---|
 | `spawn` | Start items as runs of the same workflow. |  |
 | `gather` | Wait for child runs and return their results. |  |
@@ -176,35 +177,35 @@ For the arguments and the results, see [workflow files](docs/design/workflow-fil
 
 **Deliver**
 
-| Block | What it does | Repo |
+| Block | What it does | Needs |
 |---|---|---|
-| `push` | Push a commit to a branch. The engine does it, not the agent. | Yes |
-| `pr_open` | Open the draft pull request of the item. | Yes |
-| `pr_review` | Post a review on a pull request, at the commit that you read. | Yes |
-| `merge` | Merge a group of pull requests in order. | Yes |
-| `pr_checks` | Read the checks of the head of a pull request. | Yes |
-| `pr_feedback` | Read the reviews and review threads of a pull request. | Yes |
-| `pr_thread_resolve` | Resolve one review thread. | Yes |
-| `pr_comment` | Comment on a pull request. | Yes |
-| `pr_edit` | Replace the title or the body of the pull request of the item. | Yes |
-| `pr_read` | Read the pull request of an item. | Yes |
-| `pr_state` | Read if a pull request is open, closed or merged. | Yes |
-| `pr_fetch` | Fetch the head of a pull request. | Yes |
+| `push` | Push a commit to a branch. The engine does it, not the agent. | a repository |
+| `pr_open` | Open the draft pull request of the item. | a forge |
+| `pr_review` | Post a review on a pull request, at the commit that you read. | a forge |
+| `merge` | Merge a group of pull requests in order. | a forge |
+| `pr_checks` | Read the checks of the head of a pull request. | a forge |
+| `pr_feedback` | Read the reviews and review threads of a pull request. | a forge |
+| `pr_thread_resolve` | Resolve one review thread. | a forge |
+| `pr_comment` | Comment on a pull request. | a forge |
+| `pr_edit` | Replace the title or the body of the pull request of the item. | a forge |
+| `pr_read` | Read the pull request of an item. | a forge |
+| `pr_state` | Read if a pull request is open, closed or merged. | a forge |
+| `pr_fetch` | Fetch the head of a pull request. | a forge |
 | `pr_list` | List the open pull requests. |  |
 | `pr_merged` | List the pull requests that were merged into a base. |  |
-| `pr_history` | List every pull request of an item. | Yes |
-| `pr_closing` | Return the issues that a merge would close. | Yes |
-| `pr_take` | Post a notice on another person's pull request, or take it over. |  |
-| `preflight` | Check that the pull request of the item can go on. | Yes |
-| `ci_sweep` | Cancel or rerun Actions runs, if the project sets `vars.ci_once`. | Yes |
-| `push_tag` | Push a tag. The push never moves a tag. | Yes |
-| `hand_off` | Mark pull requests ready and wait until each is merged or set aside. | Yes |
-| `landing_proof` | Check that each merged pull request is on the base. | Yes |
-| `base_tip` | Fetch the base branch and return its newest commit. | Yes |
+| `pr_history` | List every pull request of an item. | a repository |
+| `pr_closing` | Return the issues that a merge would close. | a repository |
+| `pr_take` | Post a notice on another person's pull request, or take it over. | a forge |
+| `preflight` | Check that the pull request of the item can go on. | a forge |
+| `ci_sweep` | Cancel or rerun Actions runs, if the project sets vars.ci_once. | a repository |
+| `push_tag` | Push a tag. The push never moves a tag. | a repository |
+| `hand_off` | Mark pull requests ready and wait until each is merged or set aside. | a forge |
+| `landing_proof` | Check that each merged pull request is on the base. | a forge |
+| `base_tip` | Fetch the base branch and return its newest commit. | a forge |
 
 **Items and issues**
 
-| Block | What it does | Repo |
+| Block | What it does | Needs |
 |---|---|---|
 | `item_read` | Read the item of the run, or its parent. |  |
 | `item_list` | List the open items of the project. |  |
@@ -212,26 +213,26 @@ For the arguments and the results, see [workflow files](docs/design/workflow-fil
 | `item_comment` | Comment on an item. |  |
 | `item_status` | Set an item to open, closed or hold. |  |
 | `item_stop` | Record why an item stopped. |  |
-| `issue_state` | Read if an issue is open or closed. | Yes |
-| `issue_edit` | Change the labels or the milestone of an issue or pull request. | Yes |
-| `issue_assignees` | Return who holds an issue. | Yes |
+| `issue_state` | Read if an issue is open or closed. | a repository |
+| `issue_edit` | Change the labels or the milestone of an issue or pull request. | a forge |
+| `issue_assignees` | Return who holds an issue. | a forge |
 | `keep_issues` | Find the issues that a line says to keep open. |  |
 | `closing_references` | Find the issues that a text closes. |  |
 
 **Rounds**
 
-| Block | What it does | Repo |
+| Block | What it does | Needs |
 |---|---|---|
 | `round_pass` | Read the current pass of a round and its open runs. |  |
 | `next_pass` | Queue the next pass of the round. |  |
-| `round_cut` | Cut the next round branch. |  |
-| `round_sync` | Merge the trunk into the round branch through a pull request. |  |
-| `round_land` | Merge that sync pull request. |  |
-| `integration_pull` | Find or open the integration pull request of a round. |  |
+| `round_cut` | Cut the next round branch. | a forge |
+| `round_sync` | Merge the trunk into the round branch through a pull request. | a forge |
+| `round_land` | Merge that sync pull request. | a forge |
+| `integration_pull` | Find or open the integration pull request of a round. | a forge |
 
 **Read the run and match text**
 
-| Block | What it does | Repo |
+| Block | What it does | Needs |
 |---|---|---|
 | `facts` | Return the facts of the project. |  |
 | `env` | Read an environment variable of the engine. |  |
@@ -244,6 +245,7 @@ For the arguments and the results, see [workflow files](docs/design/workflow-fil
 | `forbidden_patterns` | Find which forbidden patterns a text matches. |  |
 
 </details>
+<!-- blocks:end -->
 
 ## Quickstart
 

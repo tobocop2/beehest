@@ -14,7 +14,7 @@ DBOS stores the state of every workflow in SQLite (`dbos.db`) in the state folde
 
 An item workflow has the ID `item-<n>-r<k>`, where `k` counts the attempts at the item. Because of this ID, a second start of the same attempt joins the first.
 
-A start can ask to replace the open run in place of joining it: `beehest run <item> --on-open replace`, the `RunOnOpen` option of the library, or `on_open="replace"` in a `spawn` call. The default is `join`. A replace takes `probe.lock`, reads the newest run of the item again, and cancels it with its children, as `beehest cancel` does. A canceled run is terminal, so the existing attempt rule then starts attempt `k+1`: a replace adds no second way to number attempts. The read goes through the store view, so a run under a move reads as open. The lock makes the replace wait for the mover, and then it cancels the rewound run. A run that ended since the first read is not canceled. For `beehest run` and the library, the replace holds `probe.lock` until attempt `k+1` is open, so a reader that holds the lock never sees the item with no open run. The cancel of a `spawn` call is one recorded step, and the child starts after it: a start of that item in between plans the same attempt id, and the store keeps one run. A failed run and an open run of another project are refused as for a start with no option, before any cancel. The option is an instruction of the start: the store never holds it, so a resume and a replay read it empty. Each claim has its own owner token, so the release of attempt `k` frees only its own claim. A running engine releases the claim of `k` at its next tick, after the function of `k` returns, and the cancel mark of `k` stays until then. The claim step of `k+1` waits until no other run of its item has a cancel mark, for at most the release time of the clock. A run that replays its claim step, as a resumed or forked run does, makes no take and does not wait. If the mark stays longer, because the engine stopped, the claim ends with its refusal, which names the holder. The release of `k` removes the worktree of the item only when no newer run of the item exists, because attempt `k+1` uses the same worktree. A `spawn` call that replaces an item that a run above it executes is refused, because the cancel would stop the run that spawns it. When a `beehest run` that joined an engine replaces the run and then takes over after the engine stops, the takeover joins the new run and cancels nothing.
+A start can ask to replace the open run in place of joining it: `beehest run <item> --on-open replace`, the `RunOnOpen` option of the library, or `on_open="replace"` in a `spawn` call. The default is `join`. A start that names the run that it waits for replaces nothing: it joins that run and cancels no run. `beehest run` names a run in this way for an item with rounds that has an open pass. A replace takes `probe.lock`, reads the newest run of the item again, and cancels it with its children, as `beehest cancel` does. A canceled run is terminal, so the existing attempt rule then starts attempt `k+1`: a replace adds no second way to number attempts. The read goes through the store view, so a run under a move reads as open. The lock makes the replace wait for the mover, and then it cancels the rewound run. A run that ended since the first read is not canceled. For `beehest run` and the library, the replace holds `probe.lock` until attempt `k+1` is open, so a reader that holds the lock never sees the item with no open run. The cancel of a `spawn` call is one recorded step, and the child starts after it: a start of that item in between plans the same attempt id, and the store keeps one run. A failed run and an open run of another project are refused as for a start with no option, before any cancel. The option is an instruction of the start: the store never holds it, so a resume and a replay read it empty. Each claim has its own owner token, so the release of attempt `k` frees only its own claim. A running engine releases the claim of `k` at its next tick, after the function of `k` returns, and the cancel mark of `k` stays until then. The claim step of `k+1` waits until no other run of its item has a cancel mark, for at most the release time of the clock. A run that replays its claim step, as a resumed or forked run does, makes no take and does not wait. If the mark stays longer, because the engine stopped, the claim ends with its refusal, which names the holder. The release of `k` removes the worktree of the item only when no newer run of the item exists, because attempt `k+1` uses the same worktree. A `spawn` call that replaces an item that a run above it executes is refused, because the cancel would stop the run that spawns it. When a `beehest run` that joined an engine replaces the run and then takes over after the engine stops, the takeover joins the new run and cancels nothing.
 
 #### A start can wait for later starts
 
@@ -22,7 +22,7 @@ A start can hold itself back for a window: `beehest run <item> --debounce 30s` o
 
 The DBOS `Debouncer` owns the window. The item is the key, and the run is a delayed run on the `roots` queue, so it survives a crash of the engine and a second process can bounce it. A bounce moves the delay and replaces the stored input of the delayed run, and the store never holds the option itself. A hold ends 10 windows after the first start, so a stream of starts cannot keep a run from starting for ever. DBOS fixes this cap when it stores the first start, so a later start with a longer window does not move it. If the window ends between the check of the start and the call to DBOS, the call finds the key free and answers with the run that now exists, so the input of that start is dropped and the start joins the run, as a start after the window does. A debounced start has no priority, because DBOS refuses one. `spawn` has no debounce: `beehest check workflow` says it is an option of `beehest run`.
 
-With a window, an open run that has started is joined, as with no window. With `--on-open replace`, the first start cancels the open run at once and enqueues the delayed run. Later starts bounce that delayed run and never cancel it. A start for another project than the delayed run is refused, with or without `replace`. A delayed run has not started, so it never moves to another build: a debounced start from a build with another version is refused, and the delayed run keeps its input and its version. Run `beehest cancel <item>` to end it.
+With a window, an open run that has started is joined, as with no window. With `--on-open replace`, the first start cancels the open run at once and enqueues the delayed run. Later starts bounce that delayed run and never cancel it. An open pass is the exception: the start names the pass, joins it and cancels nothing. A start for another project than the delayed run is refused, with or without `replace`. A delayed run has not started, so it never moves to another build: a debounced start from a build with another version is refused, and the delayed run keeps its input and its version. Run `beehest cancel <item>` to end it.
 
 #### Who runs the item workflow
 
@@ -63,6 +63,7 @@ The `gate` step runs the gate of the project and reports `passed`, `head`, `tree
 
 - `steps` lists each step of the gate with its `name` and its `status` (`pass`, `fail` or `unknown`).
 - `tree` is the tree id of `head`, read from the worktree before the gate runs.
+- `beehest status` names the result of each step of the newest gate of a run, also for a green gate. For a step with a JUnit report, it gives the number of tests that ran and that were skipped. A step with no report gets no number. A build host counts a report as this machine does, or gives no number, as for a report that was cut. For a gate on a build host, it also names the host and the path of the log there. A workflow reads none of these counts, hosts or paths.
 - A gate that runs a program records an empty `tree`. A resumed host job also records an empty `tree`, unless the resumed head equals the current head.
 
 #### The `follow_ups` argument of the review loop
@@ -297,7 +298,7 @@ An agent step that a stop or a crash of the engine ends cannot report its cost. 
 - The tree cap and the week cap sum the `spend` rows. The run cap sums the step records and adds each row of the run that no step record and no failed run counts. So the three caps count the same lost runs, also after a cancel and a resume.
 - A cap can stop early after a restart, because a lost run seldom spent its whole cap. It never stops late.
 - An agent that never started, because the engine stopped just before, also counts at its cap.
-- Set `agents.max_budget_usd` when you set any of the caps on a sum. Without it, one crash or one stop at the context cap makes the cost unknown, and the next step under a cap does not start.
+- Set `agents.max_budget_usd` when you set any of the caps on a sum. Without it, one crash or one stop at the context cap makes the cost unknown, and the next step under a cap does not start. Codex and Gemini have no option to cap the cost, so with them a step under this cap does not start: leave it at 0.
 - To go on after such a step, set each cap that the message names to 0, restart beehest and run `beehest resume <item>`. While one of these caps is on, the check refuses each later step under it.
 
 #### The three caps
@@ -581,6 +582,10 @@ If the loop used all its rounds, the `exhausted` field of its result is true. Th
 | `holds = "12"` | Only with `to`, `choices` or `schema`. The tracker id of an item. The wait sets the status `hold` of that item once it is open and takes an answer, as the step `item_status:<name>-hold`. A replay reads the step back and sets the status once. |
 | `via = 12` | The number of the pull request or issue whose conversation comments answer the wait. A wait with `to` needs `via`, and a wait with `via` needs `to`. See "Answers from the forge". |
 
+**The number of a choice.** For a wait with `choices`, `beehest answer <item> 2` gives the second choice of the list. A text that is a choice stands for itself, also when it is a number. The command prints the choice that it sent.
+
+**A note with an answer.** `--note <text>` gives the agent a condition or a reason. The run stores the answer and the note as a message before it takes the answer, and the next agent step of the run that may edit reads it, as with `beehest say`. A run that takes no message refuses the note and the answer.
+
 A wait with `to` and `via` takes no answer from `beehest answer`. See "Answers from the forge" below. A new start refuses a file with `to` and no `via`. Only an open run of a build before `via` still has such a wait, and a person answers it with `beehest answer <item> --as ana <text>`. The command refuses these, and the refusal lists what is allowed:
 
 - A name that `to` does not list.
@@ -656,7 +661,7 @@ These flags narrow the list. A run must fit every flag that is set.
 
 For each picked run, the command makes the same call as `beehest answer <item> <text>` (with `--as` when given). So each answer is the same recorded message, and each refusal rule holds for each run: a wrong name, a text outside `choices`, a stranded run or a run that ended.
 
-- The command prints one line for each run: `<item>	answered` or `<item>	refused: <reason>`.
+- The command prints one line for each run: `<item>	answered` or `<item>	refused: <reason>`. For a wait with `choices`, the line ends with a tab and the choice that the command sent.
 - A refusal does not stop the other runs.
 - The exit code is 0 when every picked run took the answer. It is 1 when a run refused or when no run waits.
 - The command refuses a selector flag without `--all`, and `--all` with no text.
@@ -730,7 +735,7 @@ A write that the engine makes for an item happens only while the run that ordere
 
 Each process group of an agent run is a row in the file `agents.pgid` in the state folder (mode 0600). The agent leads one group, and each server that the run starts for its CLI leads one of its own. The runner reports each of them as soon as it runs, before a server listens. A row holds the group ID, the start time of its leader and the name of the systemd user scope that holds the leader. The name is empty when the leader runs in no scope. The engine tests whether a scope starts before it names one, so a row names no scope on a Linux host where none starts.
 
-The process group of a command and of a gate that run on this machine has a row too. The row names the scope of a command or a program gate that runs in one. The name is empty for a project gate, for a program in the sandbox and on macOS. The row leaves the file when the program ends.
+The process group of a command and of a gate that run on this machine has a row too. The row names the scope of a command, a program gate or a sandboxed project gate that runs in one. With `agents.reap_leftovers` true on Linux, a command and a gate that run under the sandbox run in a scope, so a child that left the process group dies when the command ends, times out or is canceled, and at the next start after a crash. The name is empty for a project gate with the sandbox off and on macOS. The row leaves the file when the program ends.
 
 A group dies when its phase ends, times out or is canceled, when its run loses the claim, and when `beehest run` shuts down. The file does not carry the kill of a lost claim: the context of the claim does. The file serves the end of a phase, the cancel of a run, and the next start after a crash.
 
@@ -1088,7 +1093,7 @@ A person says something to the agent of an open run in two ways:
 `beehest run` writes progress lines to the terminal and to `flow.log`:
 
 - One line when a run starts: the run id, the workflow file and the item.
-- Two lines for each builtin call of the workflow file: `<run id> step <name> started`, then `done in <time>`, `failed after <time>: <error>` or `stopped the item after <time>`.
+- Two lines for each builtin call of the workflow file: `<run id> step <name> started`, then `done in <time>`, `failed after <time>: <error>` or `stopped the item after <time>`. A step that the exit of beehest cuts gets no second line: the run stays open, and the next engine runs the step again.
 
 A resumed run writes these lines again for the steps it replays from the record. The progress lines go to stderr, so stdout keeps the result lines.
 
@@ -1129,7 +1134,7 @@ These commands change the place of a gate and stop a running gate for a person. 
 
 #### `beehest resume <item>`
 
-`resume` reopens the cancelled or the failed run. Then `beehest run <item>` continues it from the last finished step. To reopen every failed run after an outage, see [Resume many runs](#resume-many-runs-beehest-resume---failed).
+`resume` reopens the cancelled or the failed run. Then `beehest run <item>` continues it from the last finished step. The command says that the run is queued and names `beehest run <item>`. To reopen every failed run after an outage, see [Resume many runs](#resume-many-runs-beehest-resume---failed).
 
 When the store refuses the record of a step, the step records its failure at once, under the same name at the next step id. The resume goes back to the first failed record, so the refused step runs again and no record after it stays. `beehest status <run id>` shows such a step as failed. A canceled run records no failure, and a step whose error DBOS has already recorded, also after its retries, records nothing more. If the store refuses the failure record too, the engine logs a warning. The records that DBOS writes itself (the start of a child run, `DBOS.sleep`) are outside this rule.
 

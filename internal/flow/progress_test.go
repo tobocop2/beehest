@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
@@ -55,6 +56,43 @@ command(name = "log", run = ["log", str(a.set), str(a.value), str(b.set), str(b.
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"log True None False None"}, h.commands.ranBy(testItem))
+}
+
+func TestProgress_DoesNotWaitForAChildToPublish(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	read := make(chan struct{})
+
+	// The child publishes only after the parent ran the command that follows progress. The bound ends the hold of a progress that waits for the value.
+	h.commands.before = func(ctx context.Context, request CommandRequest) error {
+		switch request.Run[0] {
+		case "log":
+			close(read)
+		case "hold":
+			select {
+			case <-read:
+			case <-time.After(soonBound):
+			}
+		}
+
+		return ctx.Err()
+	}
+
+	flow := `def worker(item):
+    command(name = "hold", run = ["hold"])
+    publish("stage", 1, name = "one")
+
+def main(item):
+    runs = spawn(items = ["21"], entry = "worker", name = "fan")
+    p = progress(runs, "stage", name = "peek")
+    command(name = "log", run = ["log", str(p[0].set)])
+    gather(runs, name = "fan")
+`
+	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, flow), modeOff())
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"log False"}, h.commands.ranBy(testItem), "progress read the key before the child published it")
 }
 
 func TestProgress_ReadsEveryChildInOneRecordedStepThatReadsNoEventInTheRun(t *testing.T) {

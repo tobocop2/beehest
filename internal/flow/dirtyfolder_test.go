@@ -650,7 +650,7 @@ func TestDirtyFolder_AResumeRunsAGateWhoseRecordedResultIsTheRefusalOfTheFolder(
 
 			require.ErrorIs(t, err, gatepkg.ErrTreeChanged)
 			require.Equal(t, test.ranFirst, errors.Is(err, gatepkg.ErrChangedAfterPass))
-			require.ErrorContains(t, err, "push the commit too. To run the gate again, run beehest resume "+testItem)
+			require.ErrorContains(t, err, "push the commit too. To run the gate again, run beehest resume "+testItem+", then beehest run "+testItem)
 			require.NotEmpty(t, gateRows(t, engine))
 
 			for _, row := range gateRows(t, engine) {

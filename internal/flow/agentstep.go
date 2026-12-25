@@ -61,6 +61,12 @@ type agentArgs struct {
 	plain bool
 	// startHead is the commit of the item folder when the render step ran, which is before the agent starts. It is the baseline of the whole call, not of one try. It is empty for a record made before the render step kept it.
 	startHead string
+	// identity is the name and the email of the clone that the first render step of the run recorded, or nil for a record that holds none. readIdentity reads those of the clone now.
+	identity     *agent.GitIdentity
+	readIdentity func(ctx context.Context) agent.GitIdentity
+	// base is the base branch of the round of the item, or empty. step is the name of the step of the call.
+	base string
+	step string
 	// declared are the outputs of the call, each with the schema of its value when the call gave one.
 	declared []workflow.Output
 	// soleOutput is the declared output that may stand alone: when it holds a text, the agent may leave out the others. Empty means that every declared output is required.
@@ -310,12 +316,17 @@ func (s *script) promptOf(a *agentArgs, name, login string) (string, error) {
 	}
 
 	// The sandbox is recorded with the prompt, in the same step, so a replay reads the sandbox of the first run and never the current default of the project.
+	a.identity = s.identity
+
 	rendered, err := runStep(s.e, s.ctx, name+renderSub, s.renderStep(*a, login))
 	if err != nil {
 		return "", err
 	}
 
-	return rendered.Note, a.recall(rendered.Outputs)
+	err = a.recall(rendered.Outputs)
+	s.identity = cmp.Or(s.identity, a.identity)
+
+	return rendered.Note, err
 }
 
 // recall reads the sandbox and the output file that the render step recorded. A replay keeps the recorded path.
@@ -326,6 +337,7 @@ func (s *script) promptOf(a *agentArgs, name, login string) (string, error) {
 func (a *agentArgs) recall(outputs map[string]any) (err error) {
 	a.file = recalledOutputFile(outputs, a.file)
 	a.startHead, _ = outputs[recordedStartHead].(string) //nolint:errcheck // a record made before the start head was kept has none
+	a.identity = recalledIdentity(outputs)
 	given, err := recalledData(outputs)
 	if err != nil {
 		return err
@@ -366,6 +378,11 @@ func (s *script) renderStep(a agentArgs, login string) func(context.Context) (st
 			return stepResult{Note: prompt}, err
 		}
 
+		if !a.plain && a.identity == nil {
+			identity := a.readIdentity(ctx)
+			a.identity = &identity
+		}
+
 		head, err := a.writeStartMark(ctx)
 		if err != nil {
 			return stepResult{Note: prompt}, err
@@ -388,6 +405,7 @@ func (a agentArgs) recordOutputs(head, login string) map[string]any {
 		outputs[recordedModel] = a.model
 	}
 
+	maps.Copy(outputs, recordIdentity(a.identity))
 	maps.Copy(outputs, recordSandbox(a.box))
 	maps.Copy(outputs, recordSkills(a.skills))
 	maps.Copy(outputs, recordData(promptData{File: a.dataFile, Text: a.record}))
@@ -406,6 +424,10 @@ func (s *script) prepare(a *agentArgs, name string) (err error) {
 	}
 
 	a.git, a.plain = s.e.deps.Trees.Git(a.dir), !s.hasRepository()
+	a.base, a.step = s.in.Base, name
+	dir := a.dir
+	a.readIdentity = func(ctx context.Context) agent.GitIdentity { return s.e.deps.Trees.Identity(ctx, dir) }
+
 	if err = a.refusePlain(s.in.Project); err != nil {
 		return err
 	}
@@ -709,6 +731,13 @@ func readAgent(ctx context.Context, a agentArgs, ended PhaseOutput) (stepResult,
 		return stepResult{}, err
 	}
 
+	// The checks above read the commits of the agent as it made them. The head that the step records is the head of the commits of the engine.
+	if !a.plain {
+		if head, err = a.writeCommits(ctx, head, a.startHead); err != nil {
+			return stepResult{}, err
+		}
+	}
+
 	outputs := agentOutputs(ended.Text, ended.Session, ended.Transcript, head, strings.Join(violations, "\n"), agentStopOf(ended.Outcome, a.timeoutAsStop), ended.Spend, rewrote, a.startHead != "" && head != a.startHead, ended.Skills)
 
 	// A run that left a bad output file still cost money, so its outputs stay in the result and the run cap counts them.
@@ -978,8 +1007,8 @@ func declaredValue(written map[string]json.RawMessage, declared workflow.Output)
 	return text, ""
 }
 
-// writeStartMark reads the commit at HEAD of the item folder and writes it to the start mark of the call. A plain folder has no commit, so it reads
-// and writes nothing and returns an empty head.
+// writeStartMark writes the commits that hold an attribution line again, then writes the commit at HEAD of the item folder to the start mark of
+// the call. A plain folder has no commit, so it reads and writes nothing and returns an empty head.
 func (a agentArgs) writeStartMark(ctx context.Context) (string, error) {
 	if a.plain {
 		return "", nil
@@ -990,7 +1019,11 @@ func (a agentArgs) writeStartMark(ctx context.Context) (string, error) {
 		return "", err
 	}
 
-	if _, err = git(ctx, a.git, "update-ref", callStartRef, head); err != nil {
+	if head, err = a.writeCommits(ctx, head, head); err != nil {
+		return "", err
+	}
+
+	if _, err = git(ctx, a.git, updateRef, callStartRef, head); err != nil {
 		return "", fmt.Errorf("write the start mark of the item folder: %w", err)
 	}
 

@@ -9,10 +9,15 @@ import (
 	"github.com/tobocop2/beehest/internal/workflow"
 )
 
-// underReplace runs start, which reads the newest run of the item and starts or joins a run. With the policy replace it first cancels the open run, and it holds probe.lock from the cancel
+// replaces reports whether the start cancels the open run of its item before it starts one. A start that names a run waits for that run, so it cancels none.
+func (in ItemInput) replaces() bool {
+	return in.OnOpen == workflow.OnOpenReplace && in.Continues == ""
+}
+
+// underReplace runs start, which reads the newest run of the item and starts or joins a run. A start that replaces first cancels the open run, and it holds probe.lock from the cancel
 // to the end of start, so a reader that holds the lock never sees the item with no open run between the cancel and the new run.
 func (c *Client) underReplace(in ItemInput, start func() error) error {
-	if in.OnOpen != workflow.OnOpenReplace {
+	if !in.replaces() {
 		return start()
 	}
 
@@ -30,14 +35,14 @@ func (c *Client) underReplace(in ItemInput, start func() error) error {
 	})
 }
 
-// moveInStart moves the run of another build for a start. A start with the policy replace holds probe.lock already, and a second take of the lock in the same process waits for ever,
-// so it moves under the lock it holds.
+// moveInStart moves the run of another build for a start. A start that replaces holds probe.lock already, and a second take of the lock in the same process waits for ever,
+// so it moves under the lock it holds. Such a start names no run.
 func (c *Client) moveInStart(ctx context.Context, plan attemptPlan, in ItemInput) error {
-	if in.OnOpen != workflow.OnOpenReplace || !plan.Move {
-		return c.moveIfOtherBuild(ctx, plan, in.Item)
+	if !in.replaces() || !plan.Move {
+		return c.moveNamed(ctx, plan, in.Item, in.Continues)
 	}
 
-	return c.moveHeld(ctx, in.Item)
+	return c.moveHeld(ctx, in.Item, "")
 }
 
 // planReplacing plans one spawned item after the replace that the spawn call asks for.

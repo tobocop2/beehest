@@ -1,9 +1,16 @@
 #!/bin/sh
 # Check scripts/liter-llm-native.sh and scripts/lockrun.go with a stub go, curl and setup tool. The checks need no network. The helper is built with the real go.
+#   real      the real setup tool of liter-llm, built from the module cache and given an unreachable address, finds the unpacked library in its own cache folder and downloads nothing
+#   processor the platform of the archive takes its processor from the Go that builds, not from uname -m, and a processor with no pin stops the run
+#   offline   a real setup tool that looks for another library cannot download it, and the run says why and publishes nothing
+#   copy      a copy that fails after it wrote a part of the library stops the build before the setup tool runs, and the next run succeeds
+#   owner     the build unpacks an archive whose owner the user cannot set
+#   archive   the build downloads the archive once, checks its bytes against the pin, and the setup tool downloads nothing; a replaced archive, an archive without the
+#             library, an archive that does not unpack and a failed fetch of the archive stop the build before the setup tool runs
 #   publish   the first run builds once and links the published build; a second tree builds nothing and its link file is the same file content
 #   race      two trees on an empty store both succeed and build once
 #   leftover  a build folder that a dead builder left, with or without a pid file, does not block the next run and does not reach the published build
-#   publish   (also) each of the four builds is published while another process holds the lock
+#   publish   (also) each build is published while another process holds the lock
 #   lock      the helper holds the lock until the last process that shares it ends, refuses a second holder after its wait, and rejects a bad call
 #   refusals  a release sum that is not the pin, a pin file without the asset, and a setup tool that writes no link file stop the run before anything is published
 #   damage    a published build that lost its link file is replaced, and the run succeeds
@@ -43,13 +50,39 @@ TMPDIR=$t/tmp
 export TMPDIR
 FAKE_LOG=$t/calls.log
 FAKE_MODCACHE=$t/modcache
-FAKE_PINS=$here/liter-llm-native.sha256
+FAKE_PINS=$t/pins.sha256
+FAKE_ARCHIVE=$t/archive.tar.gz
+FAKE_BAD_ARCHIVE=$t/bad-archive.tar.gz
+FAKE_NOLIB_ARCHIVE=$t/nolib-archive.tar.gz
 FAKE_SETUP=$t/fake-setup
 FAKE_LOCKRUN=$t/lockrun
 FAKE_LN_LOG=$t/ln.log
-export FAKE_LOG FAKE_MODCACHE FAKE_PINS FAKE_SETUP FAKE_LOCKRUN FAKE_LN_LOG
+# The processor that the stub go reports is the one of the real go, unless a check sets FAKE_GOARCH. The stub go env fails while the file FAKE_GO_BROKEN exists.
+HOST_GOARCH=$(go env GOARCH)
+FAKE_GO_BROKEN=$t/go-broken
+export HOST_GOARCH FAKE_GO_BROKEN
+export FAKE_ARCHIVE FAKE_LOG FAKE_MODCACHE FAKE_PINS FAKE_SETUP FAKE_LOCKRUN FAKE_LN_LOG
 : > "$FAKE_LOG"
 : > "$FAKE_LN_LOG"
+
+# The archives: the good one holds the library in a folder, as the release does, and a note; the bad one has other bytes; the third holds no library.
+mkdir -p "$t/pack/lib" "$t/pack2"
+printf 'archive\n' > "$t/pack/lib/libliter_llm_ffi.a"
+printf 'note\n' > "$t/pack/NOTES"
+printf -- '-lc -lm\n' > "$t/pack/native-static-libs.txt"
+printf 'other\n' > "$t/pack2/NOTES"
+tar -czf "$FAKE_ARCHIVE" -C "$t/pack" lib NOTES native-static-libs.txt
+tar -czf "$FAKE_NOLIB_ARCHIVE" -C "$t/pack2" NOTES
+(cat "$FAKE_ARCHIVE"; printf 'swapped\n') > "$FAKE_BAD_ARCHIVE"
+if command -v sha256sum > /dev/null 2>&1; then archive_sum=$(sha256sum "$FAKE_ARCHIVE" | awk '{ print $1 }'); else archive_sum=$(shasum -a 256 "$FAKE_ARCHIVE" | awk '{ print $1 }'); fi
+nolib_sum=$(if command -v sha256sum > /dev/null 2>&1; then sha256sum "$FAKE_NOLIB_ARCHIVE"; else shasum -a 256 "$FAKE_NOLIB_ARCHIVE"; fi | awk '{ print $1 }')
+# The pin file of the test pins the good archive for every asset of the real file.
+awk -v s="$archive_sum" '/^#/ || NF != 2 { print; next } { print s "  " $2 }' "$here/liter-llm-native.sha256" > "$FAKE_PINS"
+
+# The real setup tool, built with the real go from the module of the repository. The stub go hands it to the script for the test "real".
+FAKE_REAL_SETUP=$t/real-setup
+(cd "$here/.." && go build -o "$FAKE_REAL_SETUP" github.com/xberg-io/liter-llm/packages/go/v2/cmd/setup)
+export FAKE_REAL_SETUP
 
 # The stub go copies this binary when the script builds the helper.
 go build -o "$FAKE_LOCKRUN" "$here/lockrun.go"
@@ -60,9 +93,13 @@ case "$*" in
 "list -m -f {{.Version}} "*) echo v2.8.1 ;;
 "env GOMODCACHE") echo "$FAKE_MODCACHE" ;;
 "env GOCACHE") echo "$FAKE_MODCACHE/gocache" ;;
+"env GOARCH")
+	[ ! -e "$FAKE_GO_BROKEN" ] || { echo "stub go: env failed" >&2; exit 7; }
+	echo "${FAKE_GOARCH:-$HOST_GOARCH}"
+	;;
 "list -f {{.Name}}") echo literllm ;;
 "build -o "*lockrun.go) cp "$FAKE_LOCKRUN" "$3" ;;
-"build -o "*) cp "$FAKE_SETUP" "$3" ;;
+"build -o "*) cp "${FAKE_SETUP_BIN:-$FAKE_SETUP}" "$3" ;;
 *) echo "stub go: unexpected arguments: $*" >&2; exit 2 ;;
 esac
 EOF
@@ -70,16 +107,31 @@ cat > "$t/bin/curl" <<'EOF'
 #!/bin/sh
 echo curl >> "$FAKE_LOG"
 [ -z "${FAKE_CURL_FAIL:-}" ] || exit 22
+out=
+prev=
+for a in "$@"; do
+	[ "$prev" = -o ] && out=$a
+	prev=$a
+	url=$a
+done
+case $url in
+*.sha256) ;;
+*)
+	[ -z "${FAKE_ARCHIVE_FAIL:-}" ] || exit 22
+	echo archive >> "$FAKE_LOG"
+	cp "${FAKE_CURL_ARCHIVE:-$FAKE_ARCHIVE}" "$out"
+	exit 0
+	;;
+esac
 [ -z "${FAKE_CURL_SUM:-}" ] || { echo "$FAKE_CURL_SUM"; exit 0; }
-for a in "$@"; do url=$a; done
 awk -v a="$(basename "$url" .sha256)" '$2 == a { print $1 }' "$FAKE_PINS"
 EOF
 cat > "$FAKE_SETUP" <<'EOF'
 #!/bin/sh
-# The stub of the setup tool: it writes an archive and a link file that names the archive, both under its home folder. It takes a second, so two builds that
-# run at once overlap.
+# The stub of the setup tool: it finds the archive library under its home folder, as the real tool finds it in its cache folder, and writes a link file that names it.
+# The real tool downloads when the library is missing; the stub logs that and fails. It takes a second, so two builds that run at once overlap.
 echo run >> "$FAKE_LOG"
-[ -z "${FAKE_SETUP_FAIL:-}" ] || exit 3
+[ -z "${FAKE_SETUP_FAIL:-}" ] || { [ -z "${FAKE_SETUP_BREAKS_GO:-}" ] || : > "$FAKE_GO_BROKEN"; exit 3; }
 while [ $# -gt 0 ]; do
 	[ "$1" = -dir ] && dir=$2
 	shift
@@ -87,10 +139,10 @@ done
 # The real setup tool parses the package in the folder, so a folder with no stub.go that names the package fails here too.
 grep -q '^package literllm$' "$dir/stub.go" || exit 4
 sleep 1
-mkdir -p "$HOME/lib/static"
-printf 'archive\n' > "$HOME/lib/static/libliter_llm_ffi.a"
+lib=$(find "$HOME" -name libliter_llm_ffi.a | head -n 1)
+[ -n "$lib" ] || { echo download >> "$FAKE_LOG"; exit 5; }
 [ -z "${FAKE_SETUP_NOLINK:-}" ] || exit 0
-printf 'package literllm\n// %s\n' "$HOME/lib/static/libliter_llm_ffi.a" > "$dir/liter-llm_cgo_link.go"
+printf 'package literllm\n// %s\n' "$lib" > "$dir/liter-llm_cgo_link.go"
 EOF
 # The holder starts a child that keeps the lock, then ends: the lock outlives the process that took it.
 cat > "$t/holder.sh" <<'EOF'
@@ -115,12 +167,13 @@ chmod +x "$t/bin/go" "$t/bin/curl" "$t/bin/ln" "$FAKE_SETUP" "$t/holder.sh"
 
 mktree() {
 	mkdir -p "$t/$1/scripts" "$t/$1/pkg"
-	cp "$here/liter-llm-native.sh" "$here/lockrun.go" "$here/liter-llm-native.sha256" "$t/$1/scripts/"
+	cp "$here/liter-llm-native.sh" "$here/lockrun.go" "$t/$1/scripts/"
+	cp "$FAKE_PINS" "$t/$1/scripts/liter-llm-native.sha256"
 }
 
-# run <tree> <store>: run the script in the tree, with the stubs first on PATH.
+# run <tree> <store>: run the script in the tree, with the stubs first on PATH. EXTRA_BIN names a folder of further stubs.
 run() {
-	(cd "$t/$1" && PATH=$t/bin:$PATH LITER_LLM_STORE=$2 sh scripts/liter-llm-native.sh pkg) > "$t/$1.out" 2>&1
+	(cd "$t/$1" && PATH=${EXTRA_BIN:+$EXTRA_BIN:}$t/bin:$PATH LITER_LLM_STORE=$2 sh scripts/liter-llm-native.sh pkg) > "$t/$1.out" 2>&1
 }
 
 # check <label> <command>...: the check passes when the command succeeds.
@@ -204,8 +257,184 @@ check "a run builds after a build folder with no pid file" run tree6 "$t/store4"
 check "that run built once" calls run 1
 check "that run published a build" test -e "$t/store4/$name/shim/liter-llm_cgo_link.go"
 
+# archive: the build downloads the archive itself, once, and the setup tool downloads nothing.
+mktree tree16
+mktree tree17
+mktree tree18
+mktree tree19
+mktree tree20
+mktree tree21
+: > "$FAKE_LOG"
+check "a build from the pinned archive succeeds" run tree16 "$t/store11"
+check "the setup tool ran once" calls run 1
+check "the setup tool downloaded nothing" calls download 0
+check "the build downloaded the archive once" calls archive 1
+check "the build fetched the sum twice" calls curl 3
+check "the unpacked library is in the published build" test -n "$(find "$t/store11" -name libliter_llm_ffi.a)"
+check "the entries of the archive are flattened" test -z "$(find "$t/store11" -path '*/lib/libliter_llm_ffi.a')"
+check "the archive is not left in the published build" test -z "$(find "$t/store11" -name '*.tar.gz')"
+FAKE_ARCHIVE_FAIL=1
+export FAKE_ARCHIVE_FAIL
+: > "$FAKE_LOG"
+check "a run fails when the fetch of the archive fails" test "$(run tree20 "$t/store15" || echo failed)" = failed
+check "a failed fetch of the archive is named" grep -q "the fetch of .*tar.gz failed" "$t/tree20.out"
+check "a failed fetch of the archive does not start the setup tool" calls run 0
+check "a failed fetch of the archive publishes nothing" test -z "$(find "$t/store15" -maxdepth 1 -type l)"
+unset FAKE_ARCHIVE_FAIL
+FAKE_CURL_ARCHIVE=$FAKE_BAD_ARCHIVE
+export FAKE_CURL_ARCHIVE
+: > "$FAKE_LOG"
+check "a run fails when the archive is not the pinned one" test "$(run tree17 "$t/store12" || echo failed)" = failed
+check "a replaced archive is named" grep -q "the archive .* sums to" "$t/tree17.out"
+check "a replaced archive does not start the setup tool" calls run 0
+check "a replaced archive publishes nothing" test -z "$(find "$t/store12" -maxdepth 1 -type l)"
+FAKE_CURL_ARCHIVE=$FAKE_NOLIB_ARCHIVE
+awk -v s="$nolib_sum" '/^#/ || NF != 2 { print; next } { print s "  " $2 }' "$here/liter-llm-native.sha256" > "$t/tree18/scripts/liter-llm-native.sha256"
+cp "$t/tree18/scripts/liter-llm-native.sha256" "$FAKE_PINS"
+: > "$FAKE_LOG"
+check "a run fails when the archive holds no library" test "$(run tree18 "$t/store13" || echo failed)" = failed
+check "a missing library is named" grep -q "holds no libliter_llm_ffi.a" "$t/tree18.out"
+check "a missing library does not start the setup tool" calls run 0
+FAKE_CURL_ARCHIVE=$t/not-an-archive
+printf 'plain\n' > "$FAKE_CURL_ARCHIVE"
+if command -v sha256sum > /dev/null 2>&1; then plain_sum=$(sha256sum "$FAKE_CURL_ARCHIVE" | awk '{ print $1 }'); else plain_sum=$(shasum -a 256 "$FAKE_CURL_ARCHIVE" | awk '{ print $1 }'); fi
+awk -v s="$plain_sum" '/^#/ || NF != 2 { print; next } { print s "  " $2 }' "$here/liter-llm-native.sha256" > "$t/tree19/scripts/liter-llm-native.sha256"
+cp "$t/tree19/scripts/liter-llm-native.sha256" "$FAKE_PINS"
+: > "$FAKE_LOG"
+check "a run fails when the archive does not unpack" test "$(run tree19 "$t/store14" || echo failed)" = failed
+check "an archive that does not unpack is named" grep -q "does not unpack" "$t/tree19.out"
+check "an archive that does not unpack does not start the setup tool" calls run 0
+unset FAKE_CURL_ARCHIVE
+awk -v s="$archive_sum" '/^#/ || NF != 2 { print; next } { print s "  " $2 }' "$here/liter-llm-native.sha256" > "$FAKE_PINS"
+
+# real: the real setup tool reads the library from its own cache folder, so a library that sits in another folder makes it download, and the unreachable address makes that fail.
+FAKE_SETUP_BIN=$FAKE_REAL_SETUP
+LITER_LLM_GO_NATIVE_BASE_URL=http://127.0.0.1:1
+export FAKE_SETUP_BIN LITER_LLM_GO_NATIVE_BASE_URL
+: > "$FAKE_LOG"
+check "a build with the real setup tool and an unreachable address succeeds" run tree21 "$t/store16"
+check "the real setup tool wrote the link file" test -s "$t/store16/"*.build/shim/liter-llm_cgo_link.go
+check "the link file of the real setup tool names the unpacked library" grep -q "$t/store16/" "$t/store16/"*.build/shim/liter-llm_cgo_link.go
+unset FAKE_SETUP_BIN LITER_LLM_GO_NATIVE_BASE_URL
+
 # publish under the lock: each build so far was published while another process held the lock, and the log is not empty.
-check "every build was published while the lock was held" test "$(tr '\n' ' ' < "$FAKE_LN_LOG")" = "held held held held "
+check "every build was published while the lock was held" test "$(tr '\n' ' ' < "$FAKE_LN_LOG")" = "held held held held held held "
+
+# copy: cp fails after it wrote a part of the library, as on a full disk.
+mktree tree22
+mkdir "$t/fullcp"
+cat > "$t/fullcp/cp" <<'EOF'
+#!/bin/sh
+for a in "$@"; do last=$a; done
+case $last in
+*/liter-llm/go/*)
+	printf 'arch' > "${last%/}/libliter_llm_ffi.a"
+	echo "cp: error writing: No space left on device" >&2
+	exit 1
+	;;
+esac
+exec /bin/cp "$@"
+EOF
+chmod +x "$t/fullcp/cp"
+EXTRA_BIN=$t/fullcp
+: > "$FAKE_LOG"
+check "a run fails when the copy of the library fails" test "$(run tree22 "$t/store17" || echo failed)" = failed
+check "a failed copy does not start the setup tool" calls run 0
+check "a failed copy publishes nothing" test -z "$(find "$t/store17" -maxdepth 1 -type l)"
+check "a failed copy writes no link file" test ! -e "$t/tree22/pkg/liter-llm_cgo_link.go"
+unset EXTRA_BIN
+check "the run after a failed copy succeeds" run tree22 "$t/store17"
+
+# owner: the release archive records another owner. Root in a user namespace with one user id cannot set it, so tar fails there unless it keeps the owner.
+mktree tree23
+mkdir "$t/roottar"
+REAL_TAR=$(command -v tar)
+export REAL_TAR
+cat > "$t/roottar/tar" <<'EOF'
+#!/bin/sh
+case " $* " in
+*" --no-same-owner "*) exec "$REAL_TAR" "$@" ;;
+esac
+echo "tar: Cannot change ownership to uid 1001, gid 1001: Invalid argument" >&2
+exit 2
+EOF
+chmod +x "$t/roottar/tar"
+EXTRA_BIN=$t/roottar
+check "a build succeeds where the owner of the archive cannot be set" run tree23 "$t/store18"
+unset EXTRA_BIN
+
+# processor: uname names another processor than the one that Go builds for, as with an amd64 Go on an arm64 Mac. The real setup tool takes the processor of Go.
+mktree tree24
+mkdir "$t/otherarch"
+REAL_UNAME=$(command -v uname)
+case $HOST_GOARCH in
+amd64) OTHER_ARCH=aarch64 OTHER_GOARCH=arm64 ;;
+*) OTHER_ARCH=x86_64 OTHER_GOARCH=amd64 ;;
+esac
+export REAL_UNAME OTHER_ARCH
+cat > "$t/otherarch/uname" <<'EOF'
+#!/bin/sh
+[ "$*" = -m ] && { echo "$OTHER_ARCH"; exit 0; }
+exec "$REAL_UNAME" "$@"
+EOF
+chmod +x "$t/otherarch/uname"
+EXTRA_BIN=$t/otherarch
+FAKE_SETUP_BIN=$FAKE_REAL_SETUP
+export FAKE_SETUP_BIN
+check "a Go of another processor than uname -m names builds with the real setup tool" run tree24 "$t/store19"
+unset EXTRA_BIN FAKE_SETUP_BIN
+
+# published <store> <pattern>: the store holds one published build, and its name matches the pattern.
+published() {
+	case $(find "$1" -maxdepth 1 -type l) in
+	$2) return 0 ;;
+	*) return 1 ;;
+	esac
+}
+case $(uname -s) in
+Darwin) arm_name=arm64 ;;
+*) arm_name=aarch64 ;;
+esac
+mktree tree25
+mktree tree26
+mktree tree27
+FAKE_GOARCH=amd64
+export FAKE_GOARCH
+check "a build for an amd64 Go succeeds" run tree25 "$t/store20"
+check "an amd64 Go gets the x86_64 archive" published "$t/store20" "*-x86_64*"
+FAKE_GOARCH=arm64
+check "a build for an arm64 Go succeeds" run tree26 "$t/store21"
+check "an arm64 Go gets the archive of that processor" published "$t/store21" "*-$arm_name*"
+FAKE_GOARCH=riscv64
+check "a run fails for a Go of a processor with no archive" test "$(run tree27 "$t/store22" || echo failed)" = failed
+check "a processor with no archive is named" grep -q "no native archive is pinned for riscv64" "$t/tree27.out"
+unset FAKE_GOARCH
+
+# offline: the stub go names another processor than the one of the real setup tool, so the tool looks for another library than the one the script unpacked.
+# The run names an address for the script; the tool must not get it.
+mktree tree28
+FAKE_GOARCH=$OTHER_GOARCH
+FAKE_SETUP_BIN=$FAKE_REAL_SETUP
+LITER_LLM_GO_NATIVE_BASE_URL=http://127.0.0.1:1/mirror
+export FAKE_GOARCH FAKE_SETUP_BIN LITER_LLM_GO_NATIVE_BASE_URL
+check "a run fails when the setup tool looks for another library" test "$(run tree28 "$t/store23" || echo failed)" = failed
+check "the setup tool does not get the address of the run" test -z "$(grep 'GET http://127.0.0.1:1' "$t/tree28.out" || true)"
+check "the message says that the tool looked for another library" grep -q "the tool looked for another library" "$t/tree28.out"
+check "the message names the processor of Go" grep -q "go env GOARCH says $OTHER_GOARCH" "$t/tree28.out"
+check "a setup tool that looks for another library publishes nothing" test -z "$(find "$t/store23" -maxdepth 1 -type l)"
+unset FAKE_GOARCH FAKE_SETUP_BIN LITER_LLM_GO_NATIVE_BASE_URL
+
+# A go env that no longer works after the setup tool failed takes nothing from the messages, and the run keeps the code of the tool.
+mktree tree29
+FAKE_SETUP_FAIL=1
+FAKE_SETUP_BREAKS_GO=1
+export FAKE_SETUP_FAIL FAKE_SETUP_BREAKS_GO
+check "a run fails when the setup tool fails and go env stops working" test "$(run tree29 "$t/store24" || echo failed)" = failed
+check "the first message stays when go env stops working" grep -q "the setup tool failed" "$t/tree29.out"
+check "the second message stays when go env stops working" grep -q "the tool looked for another library" "$t/tree29.out"
+check "the run keeps the code of the setup tool" grep -q "failed with code 3" "$t/tree29.out"
+unset FAKE_SETUP_FAIL FAKE_SETUP_BREAKS_GO
+rm -f "${FAKE_GO_BROKEN:?}"
 
 # refusals before a build: a release sum that differs from the pin, a pin file with no sum for the asset, and a setup tool that writes no link file.
 mktree tree9

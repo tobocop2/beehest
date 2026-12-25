@@ -46,7 +46,7 @@ func makeFiles() []string {
 	return []string{"GNUmakefile", "makefile", "Makefile"}
 }
 
-// golangciFiles are the config names that golangci-lint v2.15.0 reads when no option names one: every extension of viper v1.12.0.
+// golangciFiles are the config names that golangci-lint v2.16.0 reads when no option names one: every extension of viper v1.12.0.
 func golangciFiles() []string {
 	return []string{
 		".golangci.json", ".golangci.toml", ".golangci.yaml", ".golangci.yml", ".golangci.properties", ".golangci.props",

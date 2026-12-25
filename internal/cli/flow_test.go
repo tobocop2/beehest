@@ -168,12 +168,16 @@ type fakeSteering struct {
 	openErr  error
 	// openDelayed makes the open run one that waits in a debounce window.
 	openDelayed bool
+	// openPass makes the open run a pass of a round.
+	openPass bool
 	// openID is the id of the open run.
 	openID  string
 	calls   []string
 	closeOK bool
 	// answerErrs makes the answer of one item fail, whatever s.err holds.
 	answerErrs map[string]error
+	// choice is the choice that Answer reports for an answer that the run takes.
+	choice string
 	// resumeErrs makes the resume of one item fail, whatever s.err holds.
 	resumeErrs map[string]error
 	// spoken gets each message of Say when it is set. listeningErr is what Listening returns as its error. during runs in Follow after its entries.
@@ -207,6 +211,9 @@ type fakeSteering struct {
 	joinedDebounces []time.Duration
 	// joinedContinues lists the run id that each JoinRun call waited for.
 	joinedContinues []string
+	// startRefusal is what CheckStart returns, and checked lists its calls.
+	startRefusal error
+	checked      []string
 	// joinRefusal is what JoinRun returns when the engine refuses the start: before the call says that it joined.
 	joinRefusal error
 	// joinErrs are the errors of the first calls of JoinRun, one for each call, before joinErr applies.
@@ -273,6 +280,17 @@ func (s *fakeSteering) JoinRun(ctx context.Context, item, project, file string, 
 }
 
 // OpenRun returns the open run that the test set: a pinned file, or openRun with the stored mode openMode. The mode is the one that the real function gives.
+func (s *fakeSteering) CheckStart(_ context.Context, item, project, file string, options ...flow.RunOption) error {
+	var in flow.ItemInput
+	for _, option := range options {
+		option(&in)
+	}
+
+	s.checked = append(s.checked, item+"@"+project+" "+file+" "+in.Continues)
+
+	return s.startRefusal
+}
+
 func (s *fakeSteering) OpenRun(_ string) (flow.OpenRun, error) {
 	if err := cmp.Or(s.pinnedErr, s.openErr); err != nil {
 		return flow.OpenRun{}, err
@@ -282,7 +300,7 @@ func (s *fakeSteering) OpenRun(_ string) (flow.OpenRun, error) {
 		return flow.OpenRun{}, nil
 	}
 
-	return flow.OpenRun{Open: true, Run: s.openID, File: s.pinned, Sandbox: flow.ItemInput{Project: "p", Sandbox: s.openMode}.UsedSandbox(), Delayed: s.openDelayed}, nil
+	return flow.OpenRun{Open: true, Run: s.openID, File: s.pinned, Sandbox: flow.ItemInput{Project: "p", Sandbox: s.openMode}.UsedSandbox(), Delayed: s.openDelayed, Pass: s.openPass}, nil
 }
 
 func (s *fakeSteering) Status() ([]flow.RunInfo, error) { return s.infos, s.err }
@@ -333,7 +351,7 @@ func (s *fakeSteering) Schedules() ([]flow.ScheduleInfo, error) {
 	return s.schedules, s.schedulesErr
 }
 
-func (s *fakeSteering) Reply(item string, reply flow.Reply) error {
+func (s *fakeSteering) Answer(item string, reply flow.Reply) (string, error) {
 	call := "answer " + item + " " + reply.Text
 	if reply.From != "" {
 		call = "answer-as " + reply.From + " " + item + " " + reply.Text
@@ -343,9 +361,17 @@ func (s *fakeSteering) Reply(item string, reply flow.Reply) error {
 		call += " key=" + reply.Key
 	}
 
+	if reply.Note != "" {
+		call += " note=" + reply.Note
+	}
+
 	s.calls = append(s.calls, call)
 
-	return cmp.Or(s.answerErrs[item], s.err)
+	if err := cmp.Or(s.answerErrs[item], s.err); err != nil {
+		return "", err
+	}
+
+	return s.choice, nil
 }
 
 func (s *fakeSteering) Send(item string, msg flow.Outgoing) (string, error) {

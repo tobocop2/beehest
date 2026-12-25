@@ -28,6 +28,7 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/review"
 	"github.com/tobocop2/beehest/internal/step"
 )
@@ -830,6 +831,8 @@ type harness struct {
 	skillLine func(login, skill string) string
 	// noSkillLine leaves Deps.SkillLine nil, as an engine built with no adapter table has it.
 	noSkillLine bool
+	// capsCost says whether the agent of a runner can cap its cost. It is nil, and so no runner can, unless a test sets it.
+	capsCost func(runner string) bool
 	// refuseGate is the refusal of a gate on this machine. It is nil, and so no gate is refused, unless a test sets it.
 	refuseGate func(project string, program bool) error
 	// slots resolves the slot class of a command call. It is nil, and so the build has no slot classes, unless a test sets it.
@@ -957,6 +960,7 @@ func (h *harness) deps() Deps {
 	deps.Facts = h.factsWithMutation()
 	deps.RefuseGate = h.refuseGate
 	deps.Slots = h.slots
+	deps.CapsCost = h.capsCost
 	deps.SkillLine = h.skillLine
 
 	if deps.SkillLine == nil && !h.noSkillLine {
@@ -2285,6 +2289,12 @@ func (f fakeTrees) Path(ctx context.Context, _, item string) (string, error) {
 // engineGit is the runner of the engine for a folder whose parent folder holds the clones: a repository there, or a worktree of one.
 func engineGit(dir string) proc.Runner {
 	return gitexec.NewRepositories(filepath.Dir(dir)).Runner(dir, 0)
+}
+
+func (f fakeTrees) Identity(ctx context.Context, dir string) agent.GitIdentity {
+	repos := cmp.Or(f.repos, filepath.Dir(dir))
+
+	return worktree.GitIdentity(ctx, gitexec.NewRepositories(repos).Runner(dir, 0))
 }
 
 func (f fakeTrees) Git(dir string) proc.Runner {

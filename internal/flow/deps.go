@@ -108,6 +108,11 @@ type GateResult struct {
 	Head   string     `json:"head"`
 	Tree   string     `json:"tree"`
 	Steps  []GateStep `json:"steps"`
+	// Host and Log are the build host of the gate and the path of the log of its job there, or empty for a gate that keeps no log file.
+	Host string `json:"build_host,omitempty"`
+	Log  string `json:"log,omitempty"`
+	// StepTests is the test counts by step name in a recorded result. The result of a gate itself carries them on its steps.
+	StepTests map[string]*gatepkg.TestCount `json:"step_tests,omitempty"`
 }
 
 // GateStep is the result of one step of a gate. Status is "pass", "fail" or "unknown". RC is the exit code of the step, or -1 when it gave none.
@@ -117,6 +122,8 @@ type GateStep struct {
 	Status string `json:"status"`
 	RC     int    `json:"rc"`
 	Output string `json:"output"`
+	// Tests is the test counts of the reports of the step, or nil for a step with no count.
+	Tests *gatepkg.TestCount `json:"tests,omitempty"`
 }
 
 // agents runs one agent phase for a login. The context of Run ends when the run loses its claim, as well as when the phase is canceled or times out.
@@ -460,6 +467,9 @@ type Deps struct {
 	// SkillLine returns the line that makes the agent CLI of a runner load a skill before its first turn, as the first line of the prompt, or an empty text when the CLI has none.
 	// A step with the skill keyword puts the line first in its prompt, and does not start when the line is empty. A nil SkillLine means no runner has a line.
 	SkillLine func(runner, skill string) string
+	// CapsCost says whether the agent CLI of a runner can cap the cost of a step. The refusal of a step under a cap advises max_budget_usd only for such a runner.
+	// A nil CapsCost means no runner can.
+	CapsCost func(runner string) bool
 	// Slots resolves the slot class of a command call to the build host that runs it and the number of jobs of the class that the host runs at once.
 	// An empty cluster means the build host of the project. It refuses a class that the host does not name. A nil Slots means the build has no slot classes: a call with `slots` fails.
 	Slots func(project, cluster, class string) (SlotGrant, error)

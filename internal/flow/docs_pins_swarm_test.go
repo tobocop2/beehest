@@ -9,6 +9,8 @@ func runSetPins() []docPin {
 	)
 
 	return []docPin{
+		{"builtin progress", "The call does not wait.", []string{"TestProgress_DoesNotWaitForAChildToPublish"}},
+		{"builtin gather", `With fail "raise", the call fails after the first failed run.`, []string{"TestSpawnGather_FailRaiseCancelsTheOpenChildrenAndRaisesAfterTheStep"}},
 		{"keyword progress.runs", "A run that neither call returned fails the call.", []string{"TestProgress_RefusesARunThatThisRunDidNotSpawn", "TestProgress_RefusesRunsThatSpawnDidNotReturn", stranger}},
 		{"keyword cancel.run", neverReturn, []string{"TestCancel_RefusesARunThatThisRunDidNotSpawnAndAValueThatIsNoRun", stranger}},
 		{"keyword first_of.runs", neverReturn, []string{"TestFirstOf_ARunThatIsNotAChildOfThisRunIsRefused", stranger}},
