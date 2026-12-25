@@ -29,7 +29,7 @@ func TestNewPhase_AReadOfTheStoreThatFailsIsNamed(t *testing.T) {
 	failing := func(at int) *failingRead { return &failingRead{Context: engine.ctx, at: at} }
 
 	_, err = (&Engine{ctx: failing(2)}).freePhaseID(phases[0].ID)
-	require.ErrorContains(t, err, "read the phase "+phases[0].ID+"-r2: the store failed")
+	require.ErrorContains(t, err, "read the phase "+phases[0].ID+"-again2: the store failed")
 
 	_, _, err = (&Client{flow: failing(1)}).canceledPhaseStep(testRun)
 	require.ErrorContains(t, err, "read the steps of "+testRun)

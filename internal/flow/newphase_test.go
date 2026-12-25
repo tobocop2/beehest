@@ -218,7 +218,7 @@ func assertTheFailedPhaseStays(t *testing.T, database config.Database) {
 
 	rows := phaseRows(t, engine, testRun)
 	require.Len(t, rows, 3)
-	assert.Equal(t, []string{first[0].ID, first[0].ID + "-r2", first[0].ID + "-r3"}, []string{rows[0].ID, rows[1].ID, rows[2].ID})
+	assert.Equal(t, []string{first[0].ID, first[0].ID + "-again2", first[0].ID + "-again3"}, []string{rows[0].ID, rows[1].ID, rows[2].ID})
 	assert.Equal(t, []dbos.WorkflowStatusType{dbos.WorkflowStatusError, dbos.WorkflowStatusError, dbos.WorkflowStatusSuccess}, phaseStates(t, engine))
 	assert.Equal(t, first[0].UpdatedAt, rows[0].UpdatedAt, "no resume writes to the failed phase")
 
@@ -231,6 +231,33 @@ func assertTheFailedPhaseStays(t *testing.T, database config.Database) {
 	view, err := rig.h.client(t, testVersion).Steps(testRun)
 	require.NoError(t, err)
 	assert.InDelta(t, 7, view.Spent.Cost, 1e-9, "the status")
+}
+
+func TestNewPhase_TheIdOfANewPhaseIsNotTakenForARunId(t *testing.T) {
+	t.Parallel()
+
+	rig := newAgentRig(t)
+	inTurn(rig.h, brokeAt(1), brokeAt(2))
+
+	call := bodyFlow(agentCallText(""))
+	file := capFile(t, call)
+	engine := rig.h.engine(t)
+
+	_, err := engine.RunFile(testItem, testProject, file, modeOff())
+	require.Error(t, err)
+	resumedOn(t, rig.h, engine, file, call)
+
+	phases := phaseRows(t, engine, testRun)
+	require.Len(t, phases, 2)
+
+	client := rig.h.client(t, testVersion)
+
+	for _, phase := range phases {
+		require.ErrorIs(t, client.CancelRun(phase.ID), errBadRunID, phase.ID)
+
+		item, ok := itemOfRun(phase.ID)
+		assert.False(t, ok, "the phase %s reads as a run of the item %s", phase.ID, item)
+	}
 }
 
 // budgetRound is a round of one item whose agent call has a cap.

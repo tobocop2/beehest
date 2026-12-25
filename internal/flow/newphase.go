@@ -29,7 +29,8 @@ func (e *Engine) nextPhaseID(ctx dbos.Context, run string) (string, error) {
 	return e.freePhaseID(childID(run, reached+1))
 }
 
-// freePhaseID returns the id of the next phase of a call whose first phase has the id first: that id, or the next of -r2, -r3 after each phase that ended with no result.
+// freePhaseID returns the id of the next phase of a call whose first phase has the id first: that id, or the next of -again2, -again3 after each phase that ended with no result.
+// A run id ends in -r<n> or -p<n>, so no command takes the id of a phase for the id of a run.
 func (e *Engine) freePhaseID(first string) (string, error) {
 	id := first
 
@@ -43,7 +44,7 @@ func (e *Engine) freePhaseID(first string) (string, error) {
 			return id, nil
 		}
 
-		id = fmt.Sprintf("%s-r%d", first, rerun)
+		id = fmt.Sprintf("%s-again%d", first, rerun)
 	}
 }
 
