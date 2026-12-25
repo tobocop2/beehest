@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"time"
 
@@ -67,6 +66,9 @@ func SumOf(executions []Execution) Sum {
 
 // StartCall inserts the row of an agent execution that starts now. Its cost is the bound of the execution until EndCall sets it, so a crash leaves the bound on record.
 func (l *Ledger) StartCall(ctx context.Context, call Call) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
 	_, err := l.db.ExecContext(ctx,
 		`INSERT INTO spend (call, tree, run_id, step, session, item, pull_request, call_name, cost, at) VALUES ($1, $2, $3, $4, '', $5, $6, $7, $8, $9)`,
 		call.ID, call.Tree, call.Run, call.Step, call.Item, call.PullRequest, call.Name, call.Bound, call.At.UnixMilli())
@@ -74,9 +76,7 @@ func (l *Ledger) StartCall(ctx context.Context, call Call) error {
 		return fmt.Errorf("record the agent call %s in the ledger: %w", call.ID, err)
 	}
 
-	l.mu.Lock()
 	l.running[call.ID] = struct{}{}
-	l.mu.Unlock()
 
 	return nil
 }
@@ -85,8 +85,9 @@ func (l *Ledger) StartCall(ctx context.Context, call Call) error {
 // The execution is no longer running, whether or not the write works: a row that the write did not reach keeps its bound.
 func (l *Ledger) EndCall(ctx context.Context, id, session string, cost sql.NullFloat64) error {
 	l.mu.Lock()
+	defer l.mu.Unlock()
+
 	delete(l.running, id)
-	l.mu.Unlock()
 
 	_, err := l.db.ExecContext(ctx, `UPDATE spend SET session = $1, cost = $2 WHERE call = $3`, session, cost, id)
 	if err != nil {
@@ -134,7 +135,8 @@ func (l *Ledger) sum(ctx context.Context, query string, args ...any) (Sum, error
 
 // executions reads the spend rows that query selects with args. The query is spendRows and a condition. The row of an execution that this process runs is left out.
 func (l *Ledger) executions(ctx context.Context, query string, args ...any) ([]Execution, error) {
-	running := l.runningCalls()
+	l.mu.RLock()
+	defer l.mu.RUnlock()
 
 	rows, err := l.db.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -152,7 +154,7 @@ func (l *Ledger) executions(ctx context.Context, query string, args ...any) ([]E
 		executions = append(executions, execution)
 	}
 
-	return withoutRunning(executions, running), errors.Join(rows.Err(), rows.Close())
+	return withoutRunning(executions, l.running), errors.Join(rows.Err(), rows.Close())
 }
 
 // withoutRunning leaves out the executions whose id is in running.
@@ -189,14 +191,6 @@ func (s *Sum) count(execution Execution) {
 
 	s.Dollars += execution.Cost.Float64
 	s.Estimated = s.Estimated || (lost && execution.Cost.Float64 > 0)
-}
-
-// runningCalls returns the ids of the executions that this process runs.
-func (l *Ledger) runningCalls() map[string]struct{} {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
-	return maps.Clone(l.running)
 }
 
 // notIn returns the condition that leaves out the executions whose id is in ids, and the ids as its parameters, numbered from $first. No id gives no condition.
