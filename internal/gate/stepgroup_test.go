@@ -371,6 +371,38 @@ func stepStatusOfSignal(signal string) string {
 	return "131"
 }
 
+// signaledStepProject is a host gate with a step that sends itself the signal, and prints a line when it lives on. Perl gets the signal, because bash
+// ignores QUIT whatever handling it inherits. The step has a timeout that a slow machine does not reach.
+func signaledStepProject(t *testing.T, signal string) model.Project {
+	t.Helper()
+
+	if _, err := exec.LookPath("perl"); err != nil {
+		t.Skip("no perl on this machine")
+	}
+
+	project := timedStepProject("perl -e 'kill shift, $$; print \"survived\"' " + signal)
+	project.GateSteps[0].Timeout = time.Minute
+
+	return project
+}
+
+// stepShells gives a folder for dash and for bash, in which the shell has the name sh, and "system" for the sh of this machine. A step runs under the first
+// sh on the PATH.
+func stepShells(t *testing.T) map[string]string {
+	t.Helper()
+
+	shells := map[string]string{"system": t.TempDir()}
+
+	for _, name := range []string{"dash", "bash"} {
+		if path, err := exec.LookPath(name); err == nil {
+			shells[name] = t.TempDir()
+			require.NoError(t, os.Symlink(path, filepath.Join(shells[name], "sh")))
+		}
+	}
+
+	return shells
+}
+
 func TestHostCommand_AStepWithATimeoutKeepsTheDefaultHandlingOfInterruptAndQuit(t *testing.T) {
 	t.Parallel()
 
@@ -380,19 +412,21 @@ func TestHostCommand_AStepWithATimeoutKeepsTheDefaultHandlingOfInterruptAndQuit(
 
 	for name, dir := range timeouts {
 		for _, signal := range []string{"INT", "QUIT"} {
-			t.Run(name+"/"+signal, func(t *testing.T) {
-				t.Parallel()
+			for shell, shellDir := range stepShells(t) {
+				t.Run(name+"/"+signal+"/"+shell, func(t *testing.T) {
+					t.Parallel()
 
-				var first []string
-				if dir != "" {
-					first = []string{dir}
-				}
+					first := []string{shellDir}
+					if dir != "" {
+						first = append(first, dir)
+					}
 
-				_, _, _, out := runProjectCommandOn(t, timedStepProject("kill -s "+signal+" $$; echo survived-"+signal), first, "SHIM_HEAD="+headA)
+					_, _, _, out := runProjectCommandOn(t, signaledStepProject(t, signal), first, "SHIM_HEAD="+headA)
 
-				assert.NotContains(t, out, "survived-"+signal, "the step dies of the signal, as it does with no timeout")
-				assert.Contains(t, out, "beehest-gate-step one rc="+stepStatusOfSignal(signal)+"\n", "the step ran and the signal ended it")
-			})
+					assert.NotContains(t, out, "survived", "the step dies of the signal, as it does with no timeout")
+					assert.Contains(t, out, "beehest-gate-step one rc="+stepStatusOfSignal(signal)+"\n", "the step ran and the signal ended it")
+				})
+			}
 		}
 	}
 }
@@ -407,13 +441,15 @@ func TestHostCommand_AStepWithATimeoutStillRunsOnAHostWhoseEnvLacksTheDefaultSig
 	first := []string{dir, fakeTimeoutDir(t, resettingTimeout)}
 
 	for _, signal := range []string{"INT", "QUIT"} {
-		t.Run(signal, func(t *testing.T) {
-			t.Parallel()
+		for shell, shellDir := range stepShells(t) {
+			t.Run(signal+"/"+shell, func(t *testing.T) {
+				t.Parallel()
 
-			_, _, _, out := runProjectCommandOn(t, timedStepProject("kill -s "+signal+" $$; echo survived-"+signal), first, "SHIM_HEAD="+headA)
+				_, _, _, out := runProjectCommandOn(t, signaledStepProject(t, signal), append([]string{shellDir}, first...), "SHIM_HEAD="+headA)
 
-			assert.Contains(t, out, "beehest-gate-step one rc="+stepStatusOfSignal(signal)+"\n", "the step ran, and the signal ended it, with no env option to reset it")
-			assert.NotContains(t, out, "survived-"+signal)
-		})
+				assert.Contains(t, out, "beehest-gate-step one rc="+stepStatusOfSignal(signal)+"\n", "the step ran, and the signal ended it, with no env option to reset it")
+				assert.NotContains(t, out, "survived")
+			})
+		}
 	}
 }
