@@ -25,6 +25,8 @@ pool(
 # build host more. Each login runs one agent at a time on each queue, so a review step and an implement step of one login can run at once. The argument is optional; the default is 2.
 # max_review_concurrent is the same limit for the agent steps with edits = False. The two
 # limits are separate: an idle review slot does not run implement work. The default is 2.
+# max_waiting is the most items that give their place back while they wait for a person, so that other items start. It does not change the limit on agents.
+# The default is max_concurrent. 0 means that a waiting item keeps its place.
 # max_turns and max_budget_usd cap one agent run, in agentic turns and in dollars. 0 means no cap,
 # which is the default. A run that reaches a cap ends the step with the output stop. Both are optional.
 # Set max_budget_usd when you set one of the three caps below: a step that a crash or a stop of beehest or the context cap ends then counts at this cap. Without it the cost of that step is unknown, and the next step does not start. Codex and Gemini have no option to cap the cost: with them, leave it at 0.
@@ -56,6 +58,7 @@ pool(
 agents(
     max_concurrent = 2,
     # max_review_concurrent = 2,
+    # max_waiting = 2,
     # per_login = 1,
     # concurrency = "static",
     # max_turns = 60,

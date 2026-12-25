@@ -22,6 +22,7 @@ Each `.star` file is Starlark with the step limit of the workflow files. The lim
 | --- | --- | --- | --- |
 | `max_concurrent` | The global limit on agent processes. | | |
 | `max_review_concurrent` | The same limit for the agent steps with edits = False. | | |
+| `max_waiting` | The most items of one items queue that give their place back while they wait for a person, so that other items start. It does not change the limits of the two agent queues. More steps can pass the check of a cost cap at the same moment, so the amount over the cap can be larger. | Default: the value of `max_concurrent`. 0 means that a waiting item keeps its place. A negative value is refused. | `BEEHEST_AGENTS_MAX_WAITING` |
 | `per_login` | The most agent steps that one login runs at once, in each of the two agent queues. The gate and merge queues keep one run for each repository. | Default 1. The least is 1. The most is the lower of `max_concurrent` and `max_review_concurrent`. | `BEEHEST_AGENTS_PER_LOGIN` |
 | `concurrency` | The mode of the cap of the agents queue: `"static"` or `"adaptive"`. | Default `"static"`: the queue holds `max_concurrent`. Any other value is refused. | `BEEHEST_AGENTS_CONCURRENCY` |
 | `max_turns` | The cap of turns for one agent run. | 0 means no cap. | |

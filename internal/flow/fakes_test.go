@@ -910,7 +910,7 @@ func newHarness(t *testing.T) *harness {
 		opts: Options{
 			StateDir:      filepath.Join(folder, "state"),
 			Version:       testVersion,
-			MaxConcurrent: 2, MaxReviewConcurrent: 2,
+			MaxConcurrent: 2, MaxReviewConcurrent: 2, MaxWaiting: 2,
 			Env:     map[string]string{},
 			Modules: []step.Module{StepModule()},
 		},

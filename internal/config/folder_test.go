@@ -567,6 +567,91 @@ func TestLoadFolder_AgentsMaxReviewConcurrentIsItsOwnLimit(t *testing.T) {
 	require.ErrorContains(t, problems[0], "agents.max_review_concurrent must be 1 or more")
 }
 
+func TestLoadFolder_AgentsMaxWaitingIsMaxConcurrentUnlessTheConfigSetsIt(t *testing.T) {
+	t.Parallel()
+
+	const (
+		waiting    = "BEEHEST_AGENTS_MAX_WAITING"
+		concurrent = "BEEHEST_AGENTS_MAX_CONCURRENT"
+	)
+
+	for name, test := range map[string]struct {
+		file string
+		env  map[string]string
+		want int
+	}{
+		"no_call":                              {"", nil, 2},
+		"a_call_with_no_key":                   {"agents(max_concurrent = 6)", nil, 6},
+		"no_key_and_a_variable_for_the_places": {"agents(max_concurrent = 6)", map[string]string{concurrent: "4"}, 4},
+		"a_key":                                {"agents(max_concurrent = 6, max_waiting = 3)", nil, 3},
+		"zero":                                 {"agents(max_concurrent = 6, max_waiting = 0)", nil, 0},
+		"more_than_max_concurrent":             {"agents(max_waiting = 9)", nil, 9},
+		"a_variable_and_no_key":                {"agents(max_concurrent = 6)", map[string]string{waiting: "5"}, 5},
+		"a_variable_wins_over_the_key":         {"agents(max_waiting = 3)", map[string]string{waiting: "0"}, 0},
+		"an_empty_variable":                    {"agents(max_waiting = 3)", map[string]string{waiting: ""}, 3},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			writeFile(t, filepath.Join(dir, "runners.star"), test.file+"\n")
+
+			cfg, problems := loadFolder(dir, test.env)
+
+			require.Empty(t, problems)
+			require.Equal(t, test.want, cfg.Agents.Waiting())
+		})
+	}
+}
+
+func TestLoadFolder_ANegativeMaxWaitingIsRefusedWithTheKeyTheFileAndTheVariable(t *testing.T) {
+	t.Parallel()
+
+	for name, test := range map[string]struct {
+		file string
+		env  map[string]string
+	}{
+		"the_file":     {"agents(max_waiting = -1)", nil},
+		"the_variable": {"agents(max_waiting = 1)", map[string]string{"BEEHEST_AGENTS_MAX_WAITING": "-1"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			writeFile(t, filepath.Join(dir, "runners.star"), test.file+"\n")
+
+			_, problems := loadFolder(dir, test.env)
+
+			require.Len(t, problems, 1)
+			require.ErrorContains(t, problems[0], "agents.max_waiting must be 0 (an item that waits for a person keeps its place) or more")
+			require.ErrorContains(t, problems[0], "runners.star")
+			require.ErrorContains(t, problems[0], "BEEHEST_AGENTS_MAX_WAITING")
+		})
+	}
+
+	_, problems := loadRunnersText(t, "agents(max_waiting = \"many\")\n")
+	require.ErrorContains(t, problems[0], `agents: for parameter "max_waiting": got string, want a whole number`)
+}
+
+func TestDigest_AMaxWaitingThatTheConfigLeavesOutIsTheValueThatItStandsFor(t *testing.T) {
+	t.Parallel()
+
+	digest := func(text string) string {
+		cfg, problems := loadRunnersText(t, text)
+		require.Empty(t, problems)
+
+		sum, err := config.Digest(cfg)
+		require.NoError(t, err)
+
+		return sum
+	}
+
+	left := digest("agents(max_concurrent = 3)\n")
+
+	require.Equal(t, left, digest("agents(max_concurrent = 3, max_waiting = 3)\n"))
+	require.NotEqual(t, left, digest("agents(max_concurrent = 3, max_waiting = 0)\n"))
+}
+
 func TestLoadFolder_AgentsMaxTurnsAndBudgetDefaultToNoCapAndRefuseANegative(t *testing.T) {
 	t.Parallel()
 

@@ -380,6 +380,15 @@ func (w *whole) Unpack(v starlark.Value) error {
 	return nil
 }
 
+// pointer is the number, or nil when the call leaves the argument out.
+func (w *whole) pointer() *int {
+	if !w.Set {
+		return nil
+	}
+
+	return &w.Value
+}
+
 // blockBuilt unpacks the arguments of one adapter block against the schema that the adapter declared, and returns the typed block.
 func blockBuilt(at syntax.Position, declared Block, kwargs []starlark.Tuple) (*model.Block, error) {
 	args := newBlockGiven(len(declared.Args))

@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -43,8 +44,32 @@ func idleRig(t *testing.T, items string, rows ...model.Item) *roundRig {
 	return rig
 }
 
-// idlePrior runs `item` once before the round through a flow file that returns, fails when fail is true, or waits for the owner when wait is true.
-// A run that waits is queued on the items queue, so it takes a slot, and it stays open until the test ends.
+// holdPlace makes the command place of the rig run until the engine stops, and returns the channel that gets a value when it starts.
+func holdPlace(rig *roundRig) <-chan struct{} {
+	other := rig.h.commands.before
+	started := make(chan struct{}, 1)
+
+	rig.h.commands.before = func(ctx context.Context, request CommandRequest) error {
+		if request.Run[0] == "place" {
+			started <- struct{}{}
+
+			<-ctx.Done()
+
+			return ctx.Err()
+		}
+
+		if other == nil {
+			return nil
+		}
+
+		return other(ctx, request)
+	}
+
+	return started
+}
+
+// idlePrior runs `item` once before the round through a flow file that returns, fails, stops, works or waits for the owner, as `how` says.
+// A run that works or waits is on the items queue and stays open until the test ends. The one that works takes a place (see holdPlace).
 func idlePrior(t *testing.T, engine *Engine, item string, how string) {
 	t.Helper()
 
@@ -52,13 +77,14 @@ func idlePrior(t *testing.T, engine *Engine, item string, how string) {
 		"done": "def main(item):\n    return None\n",
 		"fail": "def main(item):\n    fail(\"the agent wrote no output file\")\n",
 		"wait": "def main(item):\n    wait(\"go?\", name = \"ask\")\n",
+		"work": "def main(item):\n    command(name = \"place\", run = [\"place\"])\n",
 		"stop": "def main(item):\n    command(name = \"preflight\", run = [\"preflight\"], stop_on_rc = [2])\n",
 	}[how]
 
 	file := filepath.Join(t.TempDir(), "prior.star")
 	require.NoError(t, os.WriteFile(file, []byte(body), 0o600))
 
-	if how == "wait" {
+	if how == "wait" || how == "work" {
 		in, err := pinnedInput(moduleChecker(t), item, testProject, file, modeOff())
 		require.NoError(t, err)
 
@@ -193,10 +219,10 @@ func TestRoundIdle_AListedItemWithAnOpenRunOutsideTheRoundIsNamedAndAReadyOneWit
 
 	rig := idleRig(t, "7 "+idleItem, queueItem("7", model.SeverityP1), queueItem(idleItem, model.SeverityP1))
 	rig.h.opts.MaxConcurrent = 1
+	working := holdPlace(rig)
 	engine := rig.engine(t)
-	idlePrior(t, engine, "7", "wait")
-	client := rig.h.client(t, testVersion)
-	waitOn(t, condition(func() bool { return idleExists(t, client, runID("7", 1)) }))
+	idlePrior(t, engine, "7", "work")
+	receive(t, working)
 
 	idleRun(t, rig, engine, nil)
 
@@ -284,10 +310,10 @@ func TestRoundIdle_ARoundWithNoItemListAndAReadyRowWithNoFreeSlotSaysSo(t *testi
 
 	rig := idleRig(t, "", queueItem("7", model.SeverityP1), queueItem(idleItem, model.SeverityP1))
 	rig.h.opts.MaxConcurrent = 1
+	working := holdPlace(rig)
 	engine := rig.engine(t)
-	idlePrior(t, engine, "7", "wait")
-	client := rig.h.client(t, testVersion)
-	waitOn(t, condition(func() bool { return idleExists(t, client, runID("7", 1)) }))
+	idlePrior(t, engine, "7", "work")
+	receive(t, working)
 
 	idleRun(t, rig, engine, nil)
 

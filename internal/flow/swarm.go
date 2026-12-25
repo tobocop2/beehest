@@ -22,9 +22,9 @@ import (
 
 const (
 	// itemsQueueName is the queue of the items that spawn starts at depth 1. Each deeper level has a queue of its own, items.<depth>.
-	// Each has the cap agents.max_concurrent, so N children do not start N claims and N gates at once.
+	// Each has agents.max_concurrent places (itemsLimit), so N children do not start N claims and N gates at once.
 	itemsQueueName = "items"
-	// rootsQueueName is the queue of the runs that a user started, at depth 0, with the same cap.
+	// rootsQueueName is the queue of the runs that a user started, at depth 0, with the same number of places.
 	rootsQueueName = "roots"
 	// defaultEntry is the function that runs an item: main for an item that a user started, and the default entry of spawn.
 	defaultEntry = "main"
