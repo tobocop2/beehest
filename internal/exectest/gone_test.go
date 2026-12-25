@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	// loopArg makes the test binary start one loop that waits for the file of the next argument, and wait for the end of the loop.
+	// loopArg makes the test binary start one loop that waits until the folder of the next argument is gone, and wait for the end of the loop.
 	loopArg = "--run-loop"
 
 	// goneWait is far longer than a loop or a stand-in server needs to see that its test process is gone.
