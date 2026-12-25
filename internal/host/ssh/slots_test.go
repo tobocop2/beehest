@@ -350,7 +350,7 @@ func TestSubmit_WrapsTheCommandInTheSlotLoopOnlyForAJobWithASlot(t *testing.T) {
 	require.NoError(t, err)
 
 	text := m.Units[string(limited)].Command
-	assert.Contains(t, text, "flock -n 9")
+	assert.Contains(t, text, "bh_lock 9")
 	assert.Contains(t, text, "-le 3")
 	assert.Contains(t, text, sshtest.Root+"/work/.beehest/slots/mutation")
 	assert.True(t, strings.HasSuffix(text, "echo hi"), "the command runs last, as a child of the script")

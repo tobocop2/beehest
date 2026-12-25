@@ -52,7 +52,7 @@ func TestScope_RunsTheCommandInAScopeWithTheEnvironmentOfTheCommand(t *testing.T
 
 	calls := lines(t, fakes.runLog)
 	require.Len(t, calls, 2, "a probe, then the scope of the command")
-	assert.Equal(t, "--user --scope --collect --quiet -- true", calls[0])
+	assert.Equal(t, "--user --scope --collect --quiet -- printf %s $$", calls[0])
 	assert.Equal(t, "--user --scope --collect --quiet --unit=p2e-unit --description=a step of beehest -- /usr/bin/env -i SECRET=s3cr3t "+program+" -c echo \"$SECRET:${HOME-unset}\"", calls[1])
 }
 

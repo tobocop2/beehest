@@ -3,6 +3,7 @@
 package proc
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -98,11 +99,12 @@ func ScopeAdvice() string { return probeAdvice(busEnv(), "set agents.reap_leftov
 // also one that left the process group with setsid. If the scope cannot start, the call fails and the command does not run: a cap that counts the wrong thing is refused.
 // The runner uses it for a step that sets a cap or asks to reap. An agent run and the enforcers of the sandbox use Scope, and a job on another host takes no scope.
 func (h platformHooks) scopedCommand(ctx context.Context, binary string, args []string, dir string, tree Tree, unit string) (*exec.Cmd, error) {
-	if err := h.probe(ctx, tree.MaxNewProcesses > 0); err != nil {
+	expands, err := h.probe(ctx, tree.MaxNewProcesses > 0)
+	if err != nil {
 		return nil, err
 	}
 
-	cmd := GroupCommand(ctx, h.run(), scopeArgs(unit, binary, args, tree), dir)
+	cmd := GroupCommand(ctx, h.run(), scopeArgs(expands, unit, binary, args, tree), dir)
 	if tree.Env != nil {
 		cmd.Env = busEnv()
 	}
@@ -130,7 +132,8 @@ func (h platformHooks) scope(ctx context.Context, cmd *exec.Cmd, unit string) er
 		return nil
 	}
 
-	if err := h.probe(ctx, false); err != nil {
+	expands, err := h.probe(ctx, false)
+	if err != nil {
 		return err
 	}
 
@@ -139,7 +142,7 @@ func (h platformHooks) scope(ctx context.Context, cmd *exec.Cmd, unit string) er
 		tree.mark = markOf(unit)
 	}
 
-	wrapped := exec.CommandContext(ctx, h.run(), scopeArgs(unit, cmd.Path, cmd.Args[1:], tree)...) //nolint:gosec // the program name comes from the test hooks only; the words are those of cmd
+	wrapped := exec.CommandContext(ctx, h.run(), scopeArgs(expands, unit, cmd.Path, cmd.Args[1:], tree)...) //nolint:gosec // the program name comes from the test hooks only; the words are those of cmd
 	cmd.Path, cmd.Args, cmd.Err = wrapped.Path, wrapped.Args, wrapped.Err
 	cmd.Env = busEnv()
 
@@ -161,8 +164,8 @@ func (h platformHooks) cancelScope(ctx context.Context, cmd *exec.Cmd, unit stri
 }
 
 // scopeArgs returns the arguments of systemd-run: the scope with its cap when the tree has one, then the command. A command with its own environment starts through env, so that no variable
-// of this process reaches it, also none that systemd-run itself needs.
-func scopeArgs(unit, binary string, args []string, tree Tree) []string {
+// of this process reaches it, also none that systemd-run itself needs. expands is true for a systemd-run that expands the words of the command.
+func scopeArgs(expands bool, unit, binary string, args []string, tree Tree) []string {
 	inner := append([]string{binary}, args...)
 	if tree.Env != nil {
 		inner = append(append([]string{envBinary, "-i"}, tree.Env...), inner...)
@@ -175,6 +178,10 @@ func scopeArgs(unit, binary string, args []string, tree Tree) []string {
 	head := []string{userFlag, "--scope", "--collect", "--quiet", "--unit=" + unit, "--description=" + scopeDescription}
 	if tree.MaxNewProcesses > 0 {
 		head = append(head, "-p", "TasksMax="+strconv.Itoa(tree.MaxNewProcesses+1))
+	}
+
+	if expands {
+		inner = literalWords(inner)
 	}
 
 	return append(append(head, "--"), inner...)
@@ -194,23 +201,35 @@ func busEnv() []string {
 }
 
 // probe starts a scope around a program that ends at once, with a cap of one task when the step has a cap. It fails with the fix when the scope cannot start.
-func (h platformHooks) probe(ctx context.Context, capped bool) error {
-	env := busEnv()
+// The program prints $$, so expands is true when this systemd-run turns that into one $: systemd 258 and later expand the words of a scope.
+func (h platformHooks) probe(ctx context.Context, capped bool) (expands bool, err error) {
 	args := []string{userFlag, "--scope", "--collect", "--quiet"}
-
 	if capped {
 		args = append(args, "-p", "TasksMax=1")
 	}
 
-	cmd := exec.CommandContext(ctx, h.run(), append(args, "--", "true")...) //nolint:gosec // fixed arguments; the program name comes from the test hooks only
-	cmd.Env = env
+	cmd := exec.CommandContext(ctx, h.run(), append(args, "--", "printf", "%s", "$$")...) //nolint:gosec // fixed arguments; the program name comes from the test hooks only
+	cmd.Env = busEnv()
 
-	out, err := cmd.CombinedOutput()
-	if err == nil {
-		return nil
+	var out, problem bytes.Buffer
+
+	cmd.Stdout, cmd.Stderr = &out, &problem
+
+	if err := cmd.Run(); err != nil {
+		return false, probeFailure(ctx, err, append(out.Bytes(), problem.Bytes()...), cmd.Env, capped)
 	}
 
-	return probeFailure(ctx, err, out, env, capped)
+	return out.String() == "$", nil
+}
+
+// literalWords returns words that a systemd-run which expands them gives to the command as written: it turns each $$ back into one $.
+func literalWords(words []string) []string {
+	literal := make([]string, len(words))
+	for i, word := range words {
+		literal[i] = strings.ReplaceAll(word, "$", "$$")
+	}
+
+	return literal
 }
 
 // ProbeScope starts a scope around a program that ends at once. It returns nil when a step can run in a systemd user scope, and otherwise the cause with the fix.
@@ -218,7 +237,9 @@ func ProbeScope() error {
 	ctx, cancel := context.WithTimeout(context.Background(), scopeStopTimeout)
 	defer cancel()
 
-	return platformHooks{}.probe(ctx, false)
+	_, err := platformHooks{}.probe(ctx, false)
+
+	return err
 }
 
 // probeFailure turns a failed probe into the error of the step: the call that ended, or the cause with the fix for a step with a cap or without one.

@@ -154,6 +154,21 @@ func TestReviews_FolderNamesTheStepWhenTheCallIsEmpty(t *testing.T) {
 	assert.Equal(t, os.FileMode(ownerOnly), info.Mode().Perm())
 }
 
+func TestReviews_FolderKeepsTheCheckoutsOfTwoStateFoldersApart(t *testing.T) {
+	t.Parallel()
+
+	root := filepath.Join(t.TempDir(), "checkouts")
+	reviews := Reviews{Root: root}
+
+	first, err := reviews.Folder(Review{Project: "p", Item: "i", Call: "c", State: "aa"})
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(root, "state-aa", "p", "i", "c"), first)
+
+	second, err := reviews.Folder(Review{Project: "p", Item: "i", Call: "c", State: "bb"})
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(root, "state-bb", "p", "i", "c"), second)
+}
+
 func TestReviews_FolderIsAnErrorWhenTheRootCannotBeMadeOrAnotherUserCanWriteIt(t *testing.T) {
 	t.Parallel()
 
