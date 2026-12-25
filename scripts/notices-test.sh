@@ -23,9 +23,13 @@ printf '// Copyright A.\n// Redistributions in binary\n// form must say so.\npac
 cp "$dir/lib/one.go" "$dir/lib/two.go"
 printf '/*\n * Copyright B.\n * Permission is hereby granted.\n */\npackage lib\n' > "$dir/lib/star.go"
 printf '// Copyright C. All rights reserved.\npackage lib\n' > "$dir/lib/plain.go"
-for name in one two star plain; do
-	echo "example.com/lib/$name.go|$dir/lib/$name.go"
-done > "$dir/sources"
+printf '// Copyright (c) 2019 P. Holder\npackage psx\n' > "$dir/psx/doc.go"
+{
+	for name in one two star plain; do
+		echo "example.com/lib/$name.go|$dir/lib/$name.go"
+	done
+	echo "$dual/doc.go|$dir/psx/doc.go"
+} > "$dir/sources"
 
 cat > "$dir/bin/go" <<'EOF'
 #!/bin/sh
@@ -64,7 +68,7 @@ expect() {
 }
 
 expect write 0 write ''
-for text in 'go licence' 'go patents' 'forked licence' 'lib licence' 'lib notice' 'example.com/lib v1.0.0: sub/NOTICE'; do
+for text in 'go licence' 'go patents' 'forked licence' 'lib licence' 'lib notice' 'example.com/lib v1.0.0: sub/NOTICE' 'Copyright (c) 2019 P. Holder'; do
 	grep -Fq "$text" "$dir/main/THIRD_PARTY_NOTICES" || { echo "FAIL the file does not hold '$text'"; status=1; }
 done
 if grep -Fq 'own licence' "$dir/main/THIRD_PARTY_NOTICES"; then
@@ -97,6 +101,9 @@ expect stale 1 check 'is not current'
 mv "$dir/lib/LICENSE" "$dir/lib/README"
 expect no-licence-file 1 write 'example.com/lib v1.0.0 has no licence file'
 mv "$dir/lib/README" "$dir/lib/LICENSE"
+printf 'package psx\n' > "$dir/psx/doc.go"
+expect dual-no-holder 1 write 'has a copyright line'
+printf '// Copyright (c) 2019 P. Holder\npackage psx\n' > "$dir/psx/doc.go"
 printf 'GPL-2.0-only\n' > "$dir/psx/License"
 expect dual-changed 1 write 'no longer says'
 

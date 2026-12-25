@@ -77,6 +77,15 @@ sort -u "$work/packages" | while IFS='|' read -r module version moduledir dir; d
 	fi
 done
 
+# The licence file of the dual library names no holder, and BSD-3-Clause asks for the copyright notices with a binary.
+: > "$work/holders"
+if grep -q "^$dual|" "$work/packages"; then
+	grep "^$dual/" "$work/sources" | cut -d'|' -f2 | sort -u | while read -r path; do
+		grep -iE '^[[:space:]/*]*copyright (\(c\)|©|[0-9])' "$path" || true
+	done | sed 's|^[[:space:]/*]*||' | sort -u > "$work/holders"
+	[ -s "$work/holders" ] || fail "no compiled file of $dual has a copyright line"
+fi
+
 sort -u "$work/sources" | sed '/^$/d' | awk -f "$here/notices-headers.awk" > "$work/headers"
 
 section() {
@@ -87,7 +96,7 @@ section() {
 
 {
 	echo "beehest is under the MIT licence (the file LICENSE). The program also holds the code of the Go distribution and of the libraries below."
-	echo "Each section is one licence or notice file of them, or one licence text from the header of compiled files."
+	echo "Each section is one licence or notice file of them, or text from the headers of compiled files."
 	echo "Where a library offers BSD-3-Clause or GPL-2.0, beehest takes BSD-3-Clause."
 	section "Go standard library and runtime: LICENSE" "$golicense"
 	section "Go standard library and runtime: PATENTS" "$goroot/PATENTS"
@@ -96,6 +105,7 @@ section() {
 		[ -n "$version" ] || [ "$name" != LICENSE ] || continue
 		section "$module${version:+ $version}: $name" "$path"
 	done < "$work/files"
+	[ ! -s "$work/holders" ] || section "$dual: copyright lines of its compiled files" "$work/holders"
 	cat "$work/headers"
 } > "$work/$file"
 

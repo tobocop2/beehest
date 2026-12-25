@@ -1,5 +1,5 @@
 beehest is under the MIT licence (the file LICENSE). The program also holds the code of the Go distribution and of the libraries below.
-Each section is one licence or notice file of them, or one licence text from the header of compiled files.
+Each section is one licence or notice file of them, or text from the headers of compiled files.
 Where a library offers BSD-3-Clause or GPL-2.0, beehest takes BSD-3-Clause.
 
 ================================================================================
@@ -4158,6 +4158,12 @@ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
 THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+================================================================================
+kernel.org/pub/linux/libs/security/libcap/psx: copyright lines of its compiled files
+================================================================================
+
+Copyright (c) 2019,20,24 Andrew G. Morgan <morgan@kernel.org>
 
 ================================================================================
 From the header of:
