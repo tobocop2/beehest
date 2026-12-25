@@ -42,11 +42,16 @@ func foundMessages(t *testing.T, db *sql.DB) int {
 	return count
 }
 
-// triedOrEnded waits until the log has a new try of a step or the run of done ended. It reads no inbox, because the test broke it.
-func triedOrEnded[T any](t *testing.T, h *harness, done <-chan T) {
+// sendTriedAgain waits until the log has a new try of a step, and fails the test when the run of the item ended without one. It reads no inbox, because the test broke it.
+func sendTriedAgain(t *testing.T, h *harness, engine *Engine, item string) {
 	t.Helper()
 
-	waitOn(t, condition(func() bool { return len(done) > 0 || countIn(t, h, triedAgain) > 0 }))
+	waitOn(t, condition(func() bool {
+		sender, found, err := latestRun(engine.store(), item)
+
+		return countIn(t, h, triedAgain) > 0 || err == nil && found && sender.terminal()
+	}))
+	require.Positive(t, countIn(t, h, triedAgain), "the send failed at its first error")
 }
 
 // The server ends the connection of the first two inserts of a message, as a restart of the database does.
@@ -119,7 +124,7 @@ func TestSend_AStoreErrorOnSQLiteIsTriedAgainAndTheMessageIsStoredOnce(t *testin
 
 			end := start(t, db)
 			done := runInBackground(engine, testItem)
-			triedOrEnded(t, h, done)
+			sendTriedAgain(t, h, engine, "21")
 			end()
 
 			require.NoError(t, receive(t, done).err)
@@ -193,7 +198,7 @@ func TestSend_ACancelEndsTheWaitForTheNextTryAndRecordsNoSend(t *testing.T) {
 	require.NoError(t, err)
 
 	done := sendTo(t, engine, "item-21-r1")
-	triedOrEnded(t, h, done)
+	sendTriedAgain(t, h, engine, testItem)
 	require.NoError(t, dbos.CancelWorkflow(client.flow, testRun))
 	h.tick(t) // the status tick ends the runs that another process canceled
 	require.Error(t, receive(t, done), "the next try is an hour away")
