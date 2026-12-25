@@ -85,7 +85,7 @@ func TestCI_TheAURCheckRunsAfterTheSnapshotIsBuilt(t *testing.T) {
 	assert.Greater(t, stepNamed(steps, "Check the AUR package of the snapshot"), build)
 }
 
-// A snapshot builds with a list of files that lacks the notices, so only this test sees an archive or an image that loses them.
+// A snapshot still builds when an archive lacks the notices, so this test pins the file lists.
 func TestGoreleaser_EachArchiveAndTheImageHoldTheLicenceNotices(t *testing.T) {
 	t.Parallel()
 
