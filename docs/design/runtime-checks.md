@@ -154,8 +154,8 @@ The checks run in this order:
 
 1. The config folder loads.
 2. The temporary folder (`TMPDIR`, else `/tmp`) lies outside the `source` folder of every project. The check adds one line and stops no other check.
-3. `git`, `bd` and `gh` are on the path.
-4. The bd version is new enough. This check runs only when `bd` is on the path. A version error with no text is still a failure.
+3. `git`, `bd` and `gh` are on the path and start. The check runs each one with `--version`, for at most 10 seconds. That call needs no network and no login, and it changes no file: the check sets `DO_NOT_TRACK=1`, so `gh` and `bd` write no ID file on a first run. A program that does not start is a `FAIL` with its full path and the first line of its error.
+4. The bd version is new enough. This check runs only when `bd` starts. A version error with no text is still a failure.
 5. On Linux with `agents.reap_leftovers` true, a systemd user scope starts. If none starts, one `WARN` line names the missing session, its effect on the steps and the cause. The exit code does not change. If one starts, the check prints nothing.
 6. For each Claude runner with a `config_dir`:
    - the folder exists,
@@ -168,6 +168,7 @@ The checks run in this order:
 The doctor command lives in `cli`. `cli` does not import a backend. `BuildInfo.Doctor` holds function values that `cmd/beehest` fills, among them:
 
 - the Keychain reader, which runs `security` and never returns the token. A call of `security` stops after 10 seconds.
+- the start of a program, with `--version`,
 - the bd version check of the beads adapter,
 - the readiness checks,
 - the start of a test scope.

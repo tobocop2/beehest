@@ -35,6 +35,52 @@ func TestSecurityRunner_StopsACallThatWaitsOnALockedKeychainAfterTenSeconds(t *t
 	require.Equal(t, 10*time.Second, runner.Timeout)
 }
 
+func TestDoctor_AProgramRunsWhenItPrintsItsVersionInTime(t *testing.T) {
+	t.Parallel()
+
+	// The program of "no answer in time" ends well after 5 seconds, so only a limit that holds makes it fail.
+	cases := map[string]struct {
+		text  string
+		limit time.Duration
+		want  string
+	}{
+		"told not to track":             {text: "#!/bin/sh\n[ \"$DO_NOT_TRACK\" = 1 ] || { echo tracked; exit 1; }\n", limit: time.Minute},
+		"good":                          {text: "#!/bin/sh\n[ \"$1\" = --version ] && echo 'gh version 2.0.0'\n", limit: time.Minute},
+		"ended well with a child":       {text: "#!/bin/sh\nsleep 3 &\n", limit: time.Minute},
+		"error on stderr":               {text: "#!/bin/sh\necho 'no config' >&2; echo more >&2; exit 1\n", limit: time.Minute, want: "no config"},
+		"error on stdout":               {text: "#!/bin/sh\necho 'no license'; exit 1\n", limit: time.Minute, want: "no license"},
+		"error with no text":            {text: "#!/bin/sh\nexit 3\n", limit: time.Minute, want: "it ended with exit code 3"},
+		"no answer in time":             {text: "#!/bin/sh\nexec sleep 5\n", limit: time.Second, want: "it gave no answer within 1s"},
+		"not a program of this machine": {text: "\x00\x01\x02", limit: time.Minute, want: "exec format error"},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			path := filepath.Join(t.TempDir(), "gh")
+			require.NoError(t, exectest.Write(path, tc.text))
+
+			err := startsWithin(tc.limit)(context.Background(), path)
+
+			if tc.want == "" {
+				require.NoError(t, err)
+
+				return
+			}
+
+			require.ErrorContains(t, err, tc.want)
+		})
+	}
+}
+
+func TestDoctor_AProgramHasTenSecondsToPrintItsVersion(t *testing.T) {
+	t.Parallel()
+
+	require.Equal(t, 10*time.Second, startLimit)
+	require.NotNil(t, newDoctor(adapters{}, nil).Starts)
+}
+
 func TestDoctor_TheBdVersionCheckAcceptsANewBdAndRefusesAnOldOne(t *testing.T) {
 	t.Parallel()
 

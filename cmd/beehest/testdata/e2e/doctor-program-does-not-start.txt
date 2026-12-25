@@ -1,0 +1,51 @@
+# A program that is on the PATH and cannot run is red in doctor, with its full path and the first line of its error. The error at the start of an item
+# names gh and that line too. The first gh here is a wrapper script whose real program is gone.
+isolate
+
+subst fake/gh
+chmod 755 fake/gh
+chmod 755 fake/gone-login
+
+! exec beehestreal doctor
+stdout '^FAIL gh on the path\n     fix: '$WORK'/fake/gh does not run: .*gone/gh.*\. Repair or reinstall gh, or put another gh first on the PATH\.$'
+stdout '^ok   git on the path$'
+
+! exec beehestreal run 412 issues --workflow flow/pass.star
+# The error keeps 200 bytes of the line, so a long folder name can cut the end of the line.
+stderr 'item 412 was not started: beehest cannot read who wrote it \(cannot read who wrote issue or pull request #412: gh: .*fake/gh: '
+! stdout 'finished'
+
+# A gh that starts, says that it cannot go on and ends with an error is red too.
+cp fake/gone-login fake/gh
+! exec beehestreal doctor
+stdout 'fix: '$WORK'/fake/gh does not run: the config file is broken\. Repair'
+
+# A gh that starts is green.
+cp fake/good fake/gh
+chmod 755 fake/gh
+exec sh -c 'beehestreal doctor || true'
+stdout '^ok   gh on the path$'
+
+-- flow/pass.star --
+def main(item):
+    pass
+-- config/projects/issues.star --
+project(
+    repo        = "o/r",
+    base_branch = "main",
+    gate        = "true",
+    test_report = "r/*.xml",
+    tracker     = "github",
+    sandbox     = "off",
+)
+-- fake/gh --
+#!/bin/sh
+exec "@WORK@/gone/gh" "$@"
+-- fake/gone-login --
+#!/bin/sh
+echo 'the config file is broken' >&2
+echo 'a second line' >&2
+exit 1
+-- fake/good --
+#!/bin/sh
+echo 'gh version 2.0.0'
