@@ -802,6 +802,7 @@ A phase that failed or was canceled stays as it ended. `beehest resume` rewinds 
 - The new phase takes the settings of the call as the workflow file has them now, looks at the caps and starts clean.
 - The first phase of a call has the id that DBOS gives to a child: the run id and the step number. The next ones add `-r2`, `-r3` and so on. The run reads the store to find the first id with no failed or canceled phase. The id is recorded with the child, so a replay joins the same phase.
 - The run queues the phase itself, so the phase holds a login only while its run works. If the resume queued the phase, a run that waits for a place could hold the login that the runs before it need, and the round would hang.
+- On Postgres, a write of the run by another connection, such as the end of a cancel, undoes the whole rewind. DBOS returns that error, so `beehest resume` runs the rewind again, 10 times at most. Before each new rewind it reads the run again, and it refuses when another process resumed, finished, closed or ended the run meanwhile.
 - Each phase keeps its cost, its log and its session. The cost of the run counts each phase once.
 - `beehest status` shows the runner and the model of the last phase of the call. A cost that no agent reported is free only when the phase that ran it names a free model.
 - A delete of the run deletes all its phases.

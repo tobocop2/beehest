@@ -11,6 +11,7 @@ import (
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
 	"github.com/tobocop2/beehest/internal/model"
+	trackerstore "github.com/tobocop2/beehest/internal/store"
 )
 
 // reopen puts a failed run back in the queue at its first failed step, or at its release when no step failed. The steps before it keep their results.
@@ -504,14 +505,59 @@ func (c *Client) replayClosed(id, queue string) error {
 
 // rewindOnQueue rewinds the run to the step from and puts it on queue. When queue is empty, the run goes back to the queue of its row, or to the internal queue of DBOS when the row holds none.
 func (c *Client) rewindOnQueue(id, queue string, from int) error {
+	row, err := c.row(id)
+	if err != nil {
+		return err
+	}
+
 	opts := []dbos.RewindWorkflowOption{dbos.WithRewindStartStep(uint(from))}
 	if queue != "" {
 		opts = append(opts, dbos.WithRewindQueue(queue))
 	}
 
-	_, err := dbos.RewindWorkflow[any](c.flow, id, opts...)
+	return c.rewindRow(row, opts...)
+}
 
-	return err
+// rewindTries is the number of times that a rewind runs when other writes of the run undo it.
+const rewindTries = 10
+
+// rewindRow rewinds the run in the store. Postgres undoes a rewind when another connection writes the row of the run meanwhile.
+// A rewind that was undone runs again while the run is still as was, the row that the caller decided on.
+func (c *Client) rewindRow(was dbos.WorkflowStatus, opts ...dbos.RewindWorkflowOption) error {
+	var undone error
+
+	for range rewindTries {
+		_, err := dbos.RewindWorkflow[any](c.flow, was.ID, opts...)
+		if !trackerstore.IsConflict(err) {
+			return err
+		}
+
+		if err := c.requireSameEnd(was); err != nil {
+			return err
+		}
+
+		undone = err
+	}
+
+	return fmt.Errorf("another process keeps writing the run %s, so it did not resume. Wait until the other beehest command on the run ends, then resume the run again: %w", was.ID, undone)
+}
+
+// requireSameEnd refuses a run that another process resumed, finished, closed or ended again since was was read. DBOS writes the completion time only at the end of a run and clears it when the run goes on.
+func (c *Client) requireSameEnd(was dbos.WorkflowStatus) error {
+	if err := c.flow.Err(); err != nil {
+		return fmt.Errorf("resume the run %s: %w", was.ID, err)
+	}
+
+	now, err := c.row(was.ID)
+	if err != nil {
+		return err
+	}
+
+	if now.Status != was.Status || !now.CompletedAt.Equal(was.CompletedAt) {
+		return fmt.Errorf("%w: another process changed %s during the resume, and it is now %s. Run beehest status to see the run", ErrWrongState, was.ID, stateOf(now.Status))
+	}
+
+	return nil
 }
 
 // reopenCanceledPhases puts back to work each gate, merge and build job of a canceled item that the cancel reached. The item replays its steps, and a child that stays canceled would fail it again.
@@ -587,9 +633,7 @@ func (c *Client) rewind(id string, from int, opts ...dbos.RewindWorkflowOption) 
 	}
 
 	// A rewind keeps the application version of the run. Only the caller that passed the pin check adds the option that restamps the run.
-	_, err = dbos.RewindWorkflow[any](c.flow, id, append(append(queued, dbos.WithRewindStartStep(uint(from))), opts...)...)
-
-	return err
+	return c.rewindRow(row, append(append(queued, dbos.WithRewindStartStep(uint(from))), opts...)...)
 }
 
 // rewindQueue names the queue that a rewound run goes back to. A phase goes to the queue of its kind, in the partition of its login.

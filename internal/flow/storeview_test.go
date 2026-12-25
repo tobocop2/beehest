@@ -1,8 +1,10 @@
 package flow
 
 import (
+	"cmp"
 	"errors"
 	"flag"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -26,9 +29,17 @@ type moveSpy struct {
 	failClear   bool
 	failCancel  bool
 	failRewind  bool
+	conflicts   int    // the number of rewinds that another write of the run undoes
+	onConflict  func() // the other write, made before the rewind is undone
+	rewinds     int
+	ended       error // the end of the context of the client
 	listFailAt  int
 	listEmptyAt int
 	listed      int
+}
+
+func (s *moveSpy) Err() error {
+	return cmp.Or(s.ended, s.Client.Err())
 }
 
 func (s *moveSpy) ListWorkflows(_ dbos.Client, opts ...dbos.ListWorkflowsOption) ([]dbos.WorkflowStatus, error) {
@@ -69,8 +80,20 @@ func (s *moveSpy) CancelWorkflow(_ dbos.Client, id string, opts ...dbos.CancelWo
 }
 
 func (s *moveSpy) RewindWorkflow(_ dbos.Client, id string, opts ...dbos.RewindWorkflowOption) (dbos.WorkflowHandle[any], error) {
+	s.rewinds++
+
 	if s.failRewind {
 		return nil, errSpy
+	}
+
+	if s.conflicts > 0 {
+		s.conflicts--
+
+		if s.onConflict != nil {
+			s.onConflict()
+		}
+
+		return nil, fmt.Errorf("rewind %s: %w", id, &pgconn.PgError{Code: "40001"})
 	}
 
 	return s.Client.RewindWorkflow(s.Client, id, opts...)
