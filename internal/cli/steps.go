@@ -100,6 +100,7 @@ func stepFields(step flow.StepLine) []string {
 
 	if step.Passed != nil {
 		fields = append(fields, stepmod.NameGate+"="+gateWord(*step.Passed), gateSteps(step.Gate))
+		fields = appendGateRecord(fields, step)
 	}
 
 	return appendProblems(fields, step)
@@ -169,6 +170,28 @@ func gateSteps(steps []flow.GateStep) string {
 	}
 
 	return stepmod.NameSteps + "=" + strings.Join(parts, ",")
+}
+
+// appendGateRecord adds the test counts of the steps of a gate that have them, and the host and the log of the gate.
+func appendGateRecord(fields []string, step flow.StepLine) []string {
+	var ran, skipped []string
+
+	for _, one := range step.Gate {
+		if one.Tests != nil {
+			ran = append(ran, one.Name+":"+strconv.Itoa(one.Tests.Ran))
+			skipped = append(skipped, one.Name+":"+strconv.Itoa(one.Tests.Skipped))
+		}
+	}
+
+	fields = appendText(fields, "ran", strings.Join(ran, ","))
+	fields = appendText(fields, "skipped", strings.Join(skipped, ","))
+	fields = appendText(fields, "host", step.BuildHost)
+
+	if strings.ContainsAny(step.Log, " \t\n\"") {
+		return append(fields, "log="+strconv.Quote(step.Log))
+	}
+
+	return appendText(fields, "log", step.Log)
 }
 
 // startOf writes the start time of a step, and nothing for a step that has no recorded start.

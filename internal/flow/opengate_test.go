@@ -110,7 +110,7 @@ func TestStatus_AGateThatRunsShowsAsRunningAndNotAsAResult(t *testing.T) {
 
 			info, err := client.Steps(testRun)
 			require.NoError(t, err)
-			assert.Equal(t, &GateSeen{Passed: new(true), Head: gatedHead}, info.Gate, "the result shows once the gate gave it")
+			assert.Equal(t, &GateSeen{Passed: new(true), Head: gatedHead, Steps: []StepSeen{{Name: "command", Status: "pass"}}}, info.Gate, "the result shows once the gate gave it")
 		})
 	}
 }

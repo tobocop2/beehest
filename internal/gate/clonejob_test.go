@@ -87,13 +87,38 @@ func TestCloneJob_AHeadThatTheRepositoryLacksIsAnErrorInTheLogAndTheProgramDoesN
 	assert.NoDirExists(t, folder)
 }
 
+func TestCloneJob_NoPartOfTheLineRunsWhenTheCheckoutFails(t *testing.T) {
+	t.Parallel()
+
+	repo, _ := cloneSource(t, "echo started\n")
+	gone := strings.Repeat("ab", 20)
+
+	for name, line := range map[string]string{
+		"a semicolon":  "true; echo started",
+		"a new line":   "true\necho started",
+		"an ampersand": "true & echo started",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, command, err := gate.CloneJob(t.Context(), &fakeRemote{root: t.TempDir()}, hostProject(), repo, gone, "k", line)
+			require.NoError(t, err)
+
+			out, code := runJob(t, command)
+
+			assert.NotZero(t, code, out)
+			assert.NotContains(t, out, "started")
+		})
+	}
+}
+
 func TestCloneJob_GivesEachCallItsOwnFolderBelowTheWorkRoot(t *testing.T) {
 	t.Parallel()
 
 	folderOf := func(key string) string {
 		folder, command, err := gate.CloneJob(t.Context(), &fakeRemote{}, hostProject(), "https://github.com/owner/name.git", "a1b2c3", key, "true")
 		require.NoError(t, err)
-		assert.Contains(t, command, "mkdir "+folder+" ")
+		assert.Contains(t, command, "{ mkdir "+folder+"\n}")
 
 		return folder
 	}

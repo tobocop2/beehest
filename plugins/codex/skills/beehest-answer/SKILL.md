@@ -9,7 +9,7 @@ Answer the question of a paused item with beehest.
 
 The arguments are: <arguments>
 
-1. The first word of the arguments is the item id. The rest is the answer.
+1. The first word of the arguments is the item id. The rest is the answer. For a question with numbered options, the number of an option is an answer.
 2. If the item id or the answer is missing, ask the user for it and stop. If the user does not know the item, run `$beehest-status` to list the questions that wait.
 3. Show the command, then run it. Pass the answer as one single-quoted argument, and write each `'` in the answer as `'\''`. The shell then keeps `&`, `;`, `*`, `$` and `#` as text. For the answer `don't use *`, the command is:
 

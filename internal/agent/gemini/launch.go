@@ -2,6 +2,7 @@ package gemini
 
 import (
 	"maps"
+	"path/filepath"
 
 	"github.com/tobocop2/beehest/internal/agent"
 )
@@ -24,7 +25,7 @@ func (a *Adapter) Plain(in agent.LaunchInput) agent.Launch {
 // Sandbox returns the launch of Plain with the sandbox of Gemini off and its temporary files in the temporary folder of the plan.
 func (a *Adapter) Sandbox(plan agent.SandboxPlan, in agent.LaunchInput) agent.Launch {
 	box := a.Plain(in)
-	env := map[string]string{"GEMINI_SANDBOX": "false", "TMPDIR": plan.Temp}
+	env := map[string]string{"GEMINI_SANDBOX": "false", "TMPDIR": plan.Temp, "TMPPREFIX": filepath.Join(plan.Temp, "zsh")}
 	maps.Copy(env, box.Env)
 	box.Env = env
 

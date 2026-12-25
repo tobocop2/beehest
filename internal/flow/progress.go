@@ -37,10 +37,6 @@ func (p *progress) say(format string, args ...any) {
 
 // text removes secrets from the text of an error before it goes to the terminal.
 func (p *progress) text(err error) string {
-	if p == nil || p.redact == nil {
-		return err.Error()
-	}
-
 	return p.redact(err.Error())
 }
 

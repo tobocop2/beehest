@@ -483,8 +483,26 @@ func (q *Queue) Log(ctx context.Context, id model.JobID) (string, error) {
 		return "", err
 	}
 
-	return q.link.Remote(ctx, "tail", "tail", "-c", strconv.Itoa(logTailBytes), "slurm-"+job.ID+".out")
+	return q.link.Remote(ctx, "tail", "tail", "-c", strconv.Itoa(logTailBytes), logName(job.ID))
 }
+
+// LogPath returns the path of the log of a job: Slurm writes it in the login folder, which is the work root.
+func (q *Queue) LogPath(ctx context.Context, id model.JobID) (string, error) {
+	job, err := parseJobID(id)
+	if err != nil {
+		return "", err
+	}
+
+	root, err := q.WorkRoot(ctx)
+	if err != nil {
+		return "", err
+	}
+
+	return path.Join(root, logName(job.ID)), nil
+}
+
+// logName is the name of the file that Slurm writes the output of a job to.
+func logName(job string) string { return "slurm-" + job + ".out" }
 
 // Drain makes every node refuse new jobs. Running jobs finish.
 func (q *Queue) Drain(ctx context.Context) error {

@@ -55,11 +55,11 @@ func TestFolderAdvice_NamesTheCommandThatWorksForTheRefusal(t *testing.T) {
 	old := fmt.Errorf("%w: /w changed while the gate ran. Run the gate again", gatepkg.ErrTreeChanged)
 
 	for _, err := range []error{refused, green} {
-		assert.Contains(t, folderAdvice(err, testItem), "run beehest resume "+testItem)
+		assert.Contains(t, folderAdvice(err, testItem), "run beehest resume "+testItem+", then beehest run "+testItem)
 		assert.NotContains(t, folderAdvice(err, testItem), "beehest fork")
 	}
 
-	assert.Contains(t, folderAdvice(old, testItem), "beehest resume "+testItem+" gives the same refusal. To run the gate again, fork the run from this gate with beehest fork")
+	assert.Contains(t, folderAdvice(old, testItem), "beehest resume "+testItem+" gives the same refusal. To run the gate again, fork the run from this gate with beehest fork, then run beehest run "+testItem)
 	assert.Empty(t, folderAdvice(errFake, testItem))
 }
 
