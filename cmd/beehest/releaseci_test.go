@@ -85,6 +85,23 @@ func TestCI_TheAURCheckRunsAfterTheSnapshotIsBuilt(t *testing.T) {
 	assert.Greater(t, stepNamed(steps, "Check the AUR package of the snapshot"), build)
 }
 
+// No build in CI reads the files of the Nix package or the snap, so this test pins the line of each package recipe.
+func TestPackaging_EachRecipePutsTheLicenceNoticesInItsPackage(t *testing.T) {
+	t.Parallel()
+
+	for file, line := range map[string]string{
+		".goreleaser.yaml":              `install -Dm644 "./THIRD_PARTY_NOTICES" "${pkgdir}/usr/share/licenses/${pkgname}/THIRD_PARTY_NOTICES"`,
+		"Dockerfile":                    "COPY LICENSE THIRD_PARTY_NOTICES /usr/share/licenses/beehest/",
+		"flake.nix":                     "install -Dm644 -t $out/share/doc/beehest LICENSE THIRD_PARTY_NOTICES",
+		"packaging/snap/snapcraft.yaml": "THIRD_PARTY_NOTICES: usr/share/doc/beehest/THIRD_PARTY_NOTICES",
+	} {
+		text, err := os.ReadFile(flowRepoPath(t, file))
+		require.NoError(t, err)
+
+		assert.Contains(t, string(text), line, file)
+	}
+}
+
 // A snapshot still builds when an archive lacks the notices, so this test pins the file lists.
 func TestGoreleaser_EachArchiveAndTheImageHoldTheLicenceNotices(t *testing.T) {
 	t.Parallel()
