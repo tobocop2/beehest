@@ -352,10 +352,10 @@ func TestCheckNotStarted_ReadsTheFirstAnnotationOfTheRun(t *testing.T) {
 		body string
 		want bool
 	}{
-		"the run was not started": {`[{"message":"The job was not started because of billing"}]`, true},
-		"another message":         {`[{"message":"lint failed"}]`, false},
-		"a null message":          {`[{"message":null}]`, false},
-		"no annotation":           {`[]`, false},
+		"the run was not started": {`[[{"message":"The job was not started because of billing"}]]`, true},
+		"another message":         {`[[{"message":"lint failed"}]]`, false},
+		"a null message":          {`[[{"message":null}]]`, false},
+		"no annotation":           {`[[]]`, false},
 	}
 
 	for name, c := range cases {
@@ -366,7 +366,7 @@ func TestCheckNotStarted_ReadsTheFirstAnnotationOfTheRun(t *testing.T) {
 			got, err := f.CheckNotStarted(context.Background(), link)
 			require.NoError(t, err)
 			assert.Equal(t, c.want, got)
-			assert.True(t, run.Called("api", "repos/owner/name/check-runs/42/annotations"))
+			assert.True(t, run.Called("api", "--paginate", "--slurp", "repos/owner/name/check-runs/42/annotations?per_page=100"))
 		})
 	}
 }

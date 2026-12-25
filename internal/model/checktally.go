@@ -8,6 +8,8 @@ type CheckTally struct {
 	Passed                   int
 	Failed, Pending, Skipped []Check
 	Missing                  []string
+	// Aside are the checks that are no check of the pull request. They count in no other list and not in Total.
+	Aside []Check
 }
 
 // TallyChecks classifies each check by its bucket and lists each required name that no check has, once, in the order of the call. Missing is never nil.
@@ -16,7 +18,10 @@ func TallyChecks(checks []Check, require []string) CheckTally {
 
 	named := map[string]bool{}
 
-	for _, check := range checks {
+	own, aside := SplitChecks(markRequired(checks, require))
+	tally.Aside = aside
+
+	for _, check := range own {
 		named[check.Name] = true
 
 		tally.add(check)
@@ -25,6 +30,57 @@ func TallyChecks(checks []Check, require []string) CheckTally {
 	tally.Missing = missingNames(require, named)
 
 	return tally
+}
+
+// SplitChecks splits the checks of a head into those that count and those that a merge leaves out. Only a canceled run of another event
+// than the pull request, such as the push of a tag, is left out: when a pull_request run of the same check passed, or when the forge does
+// not require it and the head has a run of the pull request. A failed or running check of any event counts.
+func SplitChecks(checks []Check) (own, aside []Check) {
+	passed, pulled := pullRuns(checks)
+
+	for _, check := range checks {
+		if check.Bucket == CheckCancel && check.Event != "" && !check.FromPull() &&
+			(passed[[2]string{check.Workflow, check.Name}] || !check.Required && pulled) {
+			aside = append(aside, check)
+
+			continue
+		}
+
+		own = append(own, check)
+	}
+
+	return own, aside
+}
+
+// markRequired gives a copy of the checks in which each name of require is marked as required.
+func markRequired(checks []Check, require []string) []Check {
+	marked := slices.Clone(checks)
+
+	for i := range marked {
+		marked[i].Required = marked[i].Required || slices.Contains(require, marked[i].Name)
+	}
+
+	return marked
+}
+
+// pullRuns lists, by workflow and name, the checks that a pull_request run passed. pulled reports that the head has a run of the pull request.
+// A pull_request_target run is neither: by default it checks out the base branch, so it says nothing about the head.
+func pullRuns(checks []Check) (passed map[[2]string]bool, pulled bool) {
+	passed = map[[2]string]bool{}
+
+	for _, check := range checks {
+		if !check.FromPull() || check.Event == "pull_request_target" {
+			continue
+		}
+
+		pulled = true
+
+		if check.Event == "pull_request" && check.Bucket == CheckPass {
+			passed[[2]string{check.Workflow, check.Name}] = true
+		}
+	}
+
+	return passed, pulled
 }
 
 // add puts one check in the list of its bucket.

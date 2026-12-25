@@ -971,6 +971,13 @@ func e2eSetup(env *testscript.Env) error {
 		}
 	}
 
+	// A project with a forge starts no agent in a clone with no identity, so the scripts have one whatever the host has.
+	identity := filepath.Join(work, "gitconfig")
+	if err := os.WriteFile(identity, []byte("[user]\n\tname = e2e\n\temail = e2e@example.com\n"), 0o600); err != nil {
+		return err
+	}
+
+	env.Setenv("GIT_CONFIG_GLOBAL", identity)
 	env.Setenv("PATH", filepath.Join(work, "bin")+string(os.PathListSeparator)+env.Getenv("PATH"))
 	env.Setenv("BEEHEST_CONFIG", filepath.Join(work, "config"))
 	env.Setenv("BEEHEST_STATE_DIR", filepath.Join(work, "state"))

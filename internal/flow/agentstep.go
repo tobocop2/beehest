@@ -381,9 +381,8 @@ func (s *script) renderStep(a agentArgs, login string) func(context.Context) (st
 			return stepResult{Note: prompt}, err
 		}
 
-		if !a.plain && a.identity == nil {
-			identity := a.readIdentity(ctx)
-			a.identity = &identity
+		if err := s.recordedOrReadIdentity(ctx, &a); err != nil {
+			return stepResult{Note: prompt}, err
 		}
 
 		head, err := a.writeStartMark(ctx)
@@ -395,6 +394,39 @@ func (s *script) renderStep(a agentArgs, login string) func(context.Context) (st
 
 		return stepResult{Note: prompt, Outputs: a.recordOutputs(head, login)}, nil
 	}
+}
+
+// recordedOrReadIdentity keeps the identity that the record of the run holds. With none, it reads the clone and stops as requireIdentity does.
+func (s *script) recordedOrReadIdentity(ctx context.Context, a *agentArgs) error {
+	if a.plain || a.identity != nil {
+		return nil
+	}
+
+	identity := a.readIdentity(ctx)
+	if err := s.requireIdentity(*a, identity); err != nil {
+		return err
+	}
+
+	a.identity = &identity
+
+	return nil
+}
+
+// requireIdentity stops a project with a forge whose clone has no user.name or no user.email, before the first agent of the run starts.
+// A commit of beehest in such a clone names an address with no account. A run whose record already holds an identity is not read again, so it goes on.
+func (s *script) requireIdentity(a agentArgs, identity agent.GitIdentity) error {
+	if s.e.facts(s.in.Project).Forge == "" || identity.Name != "" && identity.Email != "" {
+		return nil
+	}
+
+	if identity.Err != nil {
+		return fmt.Errorf("%w. The agent did not start. Repair the git config of %s, then run `beehest resume %s`", identity.Err, a.dir, s.in.Item)
+	}
+
+	return fmt.Errorf("the clone %s has no user.name or no user.email, so a commit would have an address with no account and the merge refuses it. "+
+		"The agent did not start. Run `git config --global user.name 'Your Name'` and `git config --global user.email you@example.com` with your own name and address "+
+		"(or set both for this item only with `git -C %s config`), then run `beehest resume %s`",
+		a.dir, model.ShellQuote(a.dir), s.in.Item)
 }
 
 // recordOutputs is the record of the render step: the output file, the start commit, the login, the label and model when set, the sandbox, the skills of the prompt, and the data and its file.
