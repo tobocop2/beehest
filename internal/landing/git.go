@@ -56,9 +56,11 @@ func CheckGit(ctx context.Context, g versioner) error {
 	return nil
 }
 
-// Exec runs git in the repository with the arguments, without the binary name. proc.Runner has this method.
+// Exec runs git in the repository with the arguments, without the binary name. Read runs a call that changes nothing, so the runner can
+// make it once more when the output of git stays open.
 type Exec interface {
 	Run(ctx context.Context, args []string) model.CommandResult
+	Read(ctx context.Context, args []string) model.CommandResult
 }
 
 // GitCLI is Git over the git command line.
@@ -68,7 +70,7 @@ type GitCLI struct {
 
 // Version returns the text of git --version.
 func (g GitCLI) Version(ctx context.Context) (string, error) {
-	res := g.Exec.Run(ctx, []string{"--version"})
+	res := g.Exec.Read(ctx, []string{"--version"})
 	if res.ExitCode != 0 {
 		return "", failure("git --version", res)
 	}
@@ -79,7 +81,7 @@ func (g GitCLI) Version(ctx context.Context) (string, error) {
 // HasCommit asks git cat-file whether the id names a commit that the repository holds.
 // Exit code 1 and 128 mean no. Any other code is an error.
 func (g GitCLI) HasCommit(ctx context.Context, id string) (bool, error) {
-	res := g.Exec.Run(ctx, []string{"cat-file", "-e", id + "^{commit}"})
+	res := g.Exec.Read(ctx, []string{"cat-file", "-e", id + "^{commit}"})
 
 	switch res.ExitCode {
 	case 0:
