@@ -255,7 +255,7 @@ You need [Claude Code](https://claude.ai/code), [Codex](https://github.com/opena
 brew install --cask tobocop2/tap/beehest   # macOS
 # or, on macOS and Linux: curl -fsSL https://tobocop2.github.io/beehest/install.sh | sh
 # on Arch Linux, use the line above: the AUR package beehest-bin comes with the first stable release
-# or, with Go 1.27 or later, for releases after 0.1.0-alpha.12: go install github.com/tobocop2/beehest/cmd/beehest@latest
+# or, with Go 1.27 or later, for releases after 0.1.0-alpha.13: go install github.com/tobocop2/beehest/cmd/beehest@latest
 # or, with Docker or Nix: see docs/getting-started.md
 
 cd ~/work/myrepo                  # the top folder of your git repository
