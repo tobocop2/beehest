@@ -34,7 +34,7 @@ builtin next_pass	583283d3796fd581
 builtin now	fcd0516a6ff90c2f
 builtin patched	3d2c52e0ccf02b69
 builtin paths_outside	4780fa57efc9516e
-builtin pr_checks	9f4a8172e7754900
+builtin pr_checks	b1e1a48247e04029
 builtin pr_closing	b5b26043e8f8cccb
 builtin pr_comment	01cb29859f324c66
 builtin pr_edit	d6034f00b664ea0e

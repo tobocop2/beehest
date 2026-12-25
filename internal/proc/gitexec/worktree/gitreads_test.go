@@ -54,6 +54,18 @@ func TestGitIdentity_ReadsTheNameAndTheEmailThatGitHoldsAndTrimsThem(t *testing.
 	assert.Equal(t, agent.GitIdentity{Name: "Ada Lovelace", Email: "ada@example.test"}, worktree.GitIdentity(t.Context(), gitexec.New(r.work, 0)))
 }
 
+func TestGitIdentity_AConfigThatGitCannotReadIsAnErrorAndNotAnUnsetValue(t *testing.T) { //nolint:paralleltest // t.Setenv names the global git config
+	r := newReadsRig(t)
+	broken := filepath.Join(t.TempDir(), "gitconfig")
+	require.NoError(t, os.WriteFile(broken, []byte("[user\n"), 0o600))
+	t.Setenv("GIT_CONFIG_GLOBAL", broken)
+
+	identity := worktree.GitIdentity(t.Context(), gitexec.New(r.work, 0))
+
+	require.ErrorContains(t, identity.Err, "cannot read user.name of the clone: git config ended with code")
+	assert.Empty(t, identity.Name)
+}
+
 func TestHooksPath_ReadsTheFolderThatCoreHooksPathNames(t *testing.T) { //nolint:paralleltest // t.Setenv names the global git config
 	r := newReadsRig(t)
 
