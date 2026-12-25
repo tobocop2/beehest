@@ -37,6 +37,9 @@ func TestNewPhase_AReadOfTheStoreThatFailsIsNamed(t *testing.T) {
 	_, _, err = (&Client{flow: failing(2)}).canceledPhaseStep(testRun)
 	require.ErrorContains(t, err, "read workflow "+phases[0].ID)
 
+	err = (&Client{flow: failing(1)}).rewindOnQueue(testRun, "", 0)
+	require.ErrorContains(t, err, "read workflow "+testRun)
+
 	counted := &failingRead{Context: engine.ctx}
 	_, err = (&Client{flow: counted}).leaseCut(testRun)
 	require.NoError(t, err)
