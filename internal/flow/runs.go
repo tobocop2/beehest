@@ -89,15 +89,6 @@ func failedError(failed run, item string) error {
 		errRunFailed, failed.Status.ID, fmt.Sprint(failed.Status.Error), item, item)
 }
 
-// endFailedFirst gives the sentence that sends the owner to beehest cancel when the last run of the item failed, and an empty text for any other run.
-func endFailedFirst(last run, item string) string {
-	if !last.failed() {
-		return ""
-	}
-
-	return fmt.Sprintf("End the failed run first: beehest cancel %s. ", item)
-}
-
 // runID names attempt k of an item. A second start of the same attempt joins the first.
 func runID(item string, attempt int) string {
 	return runPrefix + item + attemptMarker + strconv.Itoa(attempt)

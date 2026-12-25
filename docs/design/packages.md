@@ -65,7 +65,7 @@ flowchart TD
         fstree["fstree<br/>removes a tree with read-only folders, reads regular files"]
         gotelemetry["gotelemetry<br/>turns go telemetry off in a home folder"]
         closing["closing<br/>reads the closing keywords of a text"]
-        exectest["exectest<br/>writes the programs that tests start"]
+        exectest["exectest<br/>writes the programs that tests start, and ends what a killed test leaves"]
         ifacetest["ifacetest<br/>lists the methods of an interface from its source"]
         ghcontract["ghcontract<br/>the fields and flags of the pinned gh, and the refusal text of gh"]
         schema["schema<br/>compiles a JSON Schema that names no address, and checks a JSON value against it"]

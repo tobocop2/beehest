@@ -2,7 +2,9 @@ package opencode
 
 import (
 	"encoding/json"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/tobocop2/beehest/internal/agent"
@@ -22,8 +24,10 @@ func (Adapter) Plain(in agent.LaunchInput) agent.Launch {
 // there from the runner folder (see Profile), and no other file of the owner.
 // The launch closes the run: the project config, the Claude Code files and the external skills are off, and no update or download runs. The CLI still
 // loads each skill of in.Skills, from its copy in the run folder, which the plan opens with the rest of the run folder.
+// The Go module cache of the plan is open to the file tools and to the go command of the shell. The enforcer keeps it read only.
 func (Adapter) Sandbox(plan agent.SandboxPlan, in agent.LaunchInput) agent.Launch {
-	box := inlineConfig(closedRun(), in)
+	box := inlineConfig(closedRun(), in, cacheFolders(plan)...)
+	maps.Copy(box.Env, plan.ConfinedGoEnv())
 
 	box.Env["XDG_CONFIG_HOME"] = plan.LoginFolder()
 	box.Env["OPENCODE_CONFIG_DIR"] = filepath.Join(plan.LoginFolder(), seededConfig)
@@ -75,12 +79,21 @@ type permission struct {
 	Subagent          string            `json:"subagent,omitempty"`
 }
 
-// inlineConfig returns the launch with the folder of each file of in.Write allowed for the file tools, as a pattern of the folder with a /* tail, each
+// cacheFolders returns the Go module cache of the plan, or no folder for a plan with none.
+func cacheFolders(plan agent.SandboxPlan) []string {
+	if plan.ModuleCache == "" {
+		return nil
+	}
+
+	return []string{plan.ModuleCache}
+}
+
+// inlineConfig returns the launch with the folder of each file of in.Write, and each folder of open, allowed for the file tools, as a pattern of the folder with a /* tail, each
 // folder of in.Skills copied into the skills folder of the run folder, which the config names, and the file edits and the subagents denied for a run that may not use them.
 // The denial of the edits takes the write tool away too, so the prompt of such a run ends with the shell command that writes each file of in.Write.
 // The launch is unchanged for a run that asks for none of them.
-func inlineConfig(launch agent.Launch, in agent.LaunchInput) agent.Launch {
-	if len(in.Write) == 0 && len(in.Skills) == 0 && in.Edits && in.Subagents {
+func inlineConfig(launch agent.Launch, in agent.LaunchInput, open ...string) agent.Launch {
+	if len(in.Write) == 0 && len(in.Skills) == 0 && len(open) == 0 && in.Edits && in.Subagents {
 		return launch
 	}
 
@@ -88,7 +101,7 @@ func inlineConfig(launch agent.Launch, in agent.LaunchInput) agent.Launch {
 		launch.Copies = skillCopies(in.Skills)
 	}
 
-	raw, _ := json.Marshal(configOf(in)) //nolint:errcheck,errchkjson // a struct of strings always encodes
+	raw, _ := json.Marshal(configOf(in, open)) //nolint:errcheck,errchkjson // a struct of strings always encodes
 
 	if launch.Env == nil {
 		launch.Env = map[string]string{}
@@ -119,10 +132,10 @@ func shellWrites(write []string) string {
 	return text.String()
 }
 
-// configOf returns the inline config of a run.
-func configOf(in agent.LaunchInput) runConfig {
+// configOf returns the inline config of a run. open lists the folders that the file tools may use beside the ones of in.Write.
+func configOf(in agent.LaunchInput, open []string) runConfig {
 	config := runConfig{Permission: denials(in)}
-	config.Permission.ExternalDirectory = writeFolders(in.Write)
+	config.Permission.ExternalDirectory = openFolders(slices.Concat(agent.FoldersOf(in.Write), open))
 
 	if !in.Edits || !in.Subagents {
 		denied := map[string]agentConfig{defaultAgent: {Permission: denials(in)}}
@@ -153,15 +166,15 @@ func denials(in agent.LaunchInput) permission {
 	}
 }
 
-// writeFolders returns the rules that allow the folder of each file of write for the file tools, or nil with no file.
-func writeFolders(write []string) map[string]string {
-	if len(write) == 0 {
+// openFolders returns the rules that allow each folder for the file tools, or nil with no folder.
+func openFolders(folders []string) map[string]string {
+	if len(folders) == 0 {
 		return nil
 	}
 
-	allowed := make(map[string]string, len(write))
-	for _, file := range write {
-		allowed[filepath.Dir(file)+"/*"] = "allow"
+	allowed := make(map[string]string, len(folders))
+	for _, folder := range folders {
+		allowed[folder+"/*"] = "allow"
 	}
 
 	return allowed

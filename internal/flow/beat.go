@@ -421,7 +421,7 @@ func (e *Engine) lostError(item, reason string) error {
 		return nil
 	}
 
-	return fmt.Errorf("%w: item %s: %s. Run beehest run %s again to claim it", errClaimLost, item, e.redact(reason), item)
+	return fmt.Errorf("%w: item %s: %s. Run beehest resume %s to claim it again", errClaimLost, item, e.redact(reason), item)
 }
 
 // awaitClaim returns the context of the claim once the run that queued the phase holds a trusted claim. A run that has no first trust yet is waited for while it is open,

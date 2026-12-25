@@ -14,6 +14,8 @@ const debounceHold = 10
 func (c *Client) debounce(in ItemInput, attempt int) (dbos.WorkflowHandle[ItemResult], error) {
 	debouncer := dbos.NewDebouncerClient[ItemResult, ItemInput](itemName, c.flow, dbos.WithDebouncerQueue(rootsQueueName), dbos.WithDebouncerTimeout(debounceHold*in.Debounce))
 
+	in.StateID = stateIDOf(c.dir)
+
 	handle, err := debouncer.Debounce(in.Item, in.Debounce, in, dbos.WithWorkflowID(runID(in.Item, attempt)), dbos.WithApplicationVersion(c.version))
 	if err != nil {
 		return nil, fmt.Errorf("hold the start of item %s for %s: %w", in.Item, in.Debounce, err)

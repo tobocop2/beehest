@@ -22,9 +22,9 @@ import (
 
 const (
 	// itemsQueueName is the queue of the items that spawn starts at depth 1. Each deeper level has a queue of its own, items.<depth>.
-	// Each has the cap agents.max_concurrent, so N children do not start N claims and N gates at once.
+	// Each has agents.max_concurrent places (itemsLimit), so N children do not start N claims and N gates at once.
 	itemsQueueName = "items"
-	// rootsQueueName is the queue of the runs that a user started, at depth 0, with the same cap.
+	// rootsQueueName is the queue of the runs that a user started, at depth 0, with the same number of places.
 	rootsQueueName = "roots"
 	// defaultEntry is the function that runs an item: main for an item that a user started, and the default entry of spawn.
 	defaultEntry = "main"
@@ -413,7 +413,7 @@ func (s *script) startRuns(plan []spawnedRun, entry, base string) error {
 
 // startRun starts one planned run with its input, as a child of this run on the items queue of the depth of its input.
 func (s *script) startRun(one spawnedRun, in ItemInput) error {
-	if _, err := dbos.RunWorkflow(s.ctx, s.e.item, in, dbos.WithQueue(s.e.itemQueues[in.Depth]), dbos.WithWorkflowID(one.Run), dbos.WithPriority(one.Priority)); err != nil {
+	if _, err := s.e.launch(s.ctx, in, dbos.WithQueue(s.e.itemQueues[in.Depth]), dbos.WithWorkflowID(one.Run), dbos.WithPriority(one.Priority)); err != nil {
 		return fmt.Errorf("start the run of item %s: %w", one.Item, err)
 	}
 

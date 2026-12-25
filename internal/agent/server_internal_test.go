@@ -46,12 +46,33 @@ func TestProviderHost_ARemoteProviderJoinsTheDomainsOfTheProxy(t *testing.T) {
 	assert.True(t, c.plan.Network, "the proxy carries the provider host")
 	assert.Equal(t, []string{"provider.test"}, c.plan.Domains)
 	assert.Equal(t, []int{4101}, c.plan.Loopback)
+}
 
-	_, err = withProvider(confinement{}, "no host")
-	require.ErrorContains(t, err, "which has no host")
+func TestWithProvider_ABaseURLThatCannotBeReadStopsTheStepWithOneText(t *testing.T) {
+	t.Parallel()
 
-	_, err = withProvider(confinement{}, "http://127.0.0.1:port/v1")
-	require.Error(t, err, "a loopback URL with a port that is not a number")
+	for _, base := range []string{
+		"", "made-up", "made-up:text", "http://127.0.0.1:${PORT}/v1", "http://localhost:${PORT}/v1", "http://127.0.0.1:x/v1", "127.0.0.1:4101/v1", "localhost:4101/v1",
+		"http://${HOST}:4101/v1", "http://${NAME}.localhost:4101/v1", "${LOCAL_URL}/v1", "http://user:made-up@127.0.0.1:port/v1", "http://user:made/up@127.0.0.1:4101/v1",
+	} {
+		_, err := withProvider(confinement{}, base)
+		require.EqualError(t, err, "beehest cannot read the host and the port in the base URL of the provider of the model, so the step does not start. "+
+			"Write the whole address in the config of the CLI with no variable in it, such as http://127.0.0.1:8080/v1", base)
+	}
+}
+
+func TestWithProvider_AHostInAnotherFormJoinsTheDomainsAndOpensNoPort(t *testing.T) {
+	t.Parallel()
+
+	for base, host := range map[string]string{
+		"http://10.1:4101/v1": "10.1", "http://192.168.1:4101/v1": "192.168.1", "http://192.168.1.20.:4101/v1": "192.168.1.20.", "http://167772161:4101/v1": "167772161",
+		"http://made-up.localhost:4101/v1": "made-up.localhost", "http://918273645546/made-up@127.0.0.1:4101/v1": "918273645546",
+	} {
+		c, err := withProvider(confinement{}, base)
+		require.NoError(t, err, base)
+		assert.Equal(t, []string{host}, c.plan.Domains, base)
+		assert.Empty(t, c.plan.Loopback, base)
+	}
 }
 
 func TestWithProvider_ABaseURLWithAPortOutsideTheRangeStopsTheStepWithANoteThatNamesIt(t *testing.T) {
@@ -59,12 +80,32 @@ func TestWithProvider_ABaseURLWithAPortOutsideTheRangeStopsTheStepWithANoteThatN
 
 	for _, base := range []string{"http://127.0.0.1:0/v1", "http://127.0.0.1:65536/v1", "http://localhost:103213/v1", "http://[::1]:99999999999999999999/v1"} {
 		_, err := withProvider(confinement{plan: sandbox.Plan{Loopback: []int{4101}}}, base)
-		require.ErrorContains(t, err, `"`+base+`"`, "the note names the base URL")
+		require.ErrorContains(t, err, `"`+strings.TrimSuffix(base, "/v1")+`"`, "the note names the address of the provider")
 		require.ErrorContains(t, err, "Correct the provider in the config of the CLI", base)
 	}
 
 	_, err := withProvider(confinement{}, "http://127.0.0.1:65535/v1")
 	require.NoError(t, err, "the last TCP port is a port")
+}
+
+func TestWithProvider_AMessageNamesOnlyTheSchemeTheHostAndThePortOfTheProvider(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct{ base, want string }{
+		"text in the user part":           {"http://user:made-up@127.0.0.1:0/v1", `at "http://127.0.0.1:0",`},
+		"text in the query":               {"http://127.0.0.1:70000/v1?name=made-up", `at "http://127.0.0.1:70000",`},
+		"text in the path":                {"http://localhost:0/made-up", `at "http://localhost:0",`},
+		"a port and text in the fragment": {"http://[::1]:0/v1#made-up", `at "http://[::1]:0",`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := withProvider(confinement{}, tc.base)
+
+			require.ErrorContains(t, err, tc.want)
+			assert.NotContains(t, err.Error(), "made-up")
+		})
+	}
 }
 
 func TestAwaitListen_AServerThatExitsFirstIsReportedAndAListenerIsReached(t *testing.T) {

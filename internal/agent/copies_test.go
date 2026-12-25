@@ -44,3 +44,32 @@ func TestRunner_ALaunchCopyThatCannotBeMadeDoesNotStartTheCLI(t *testing.T) { //
 		assert.NoFileExists(t, filepath.Join(records, "args"), name)
 	}
 }
+
+// loginCopier is an adapter that the runner confines and whose launch copies one folder into the login folder of the run.
+type loginCopier struct {
+	agent.Adapter
+	source string
+}
+
+func (a loginCopier) Sandbox(agent.SandboxPlan, agent.LaunchInput) agent.Launch {
+	return agent.Launch{LoginCopies: map[string]string{"conf/skill": a.source}}
+}
+
+func TestRunner_ALaunchCopiesAFolderIntoTheLoginFolderOfAConfinedRun(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	source := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(source, "SKILL.md"), []byte("copied"), 0o600))
+
+	f, enforcer := confined(t, "")
+	f.spec.Adapter = loginCopier{f.spec.Adapter, source}
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	require.Equal(t, agent.OutcomeExited, got.Outcome, got.Note)
+	assert.Equal(t, []string{"conf/skill/SKILL.md", "settings.json"}, enforcer.loginFiles, "the copy lies beside the login files when the CLI starts")
+
+	f.spec.Adapter = loginCopier{f.spec.Adapter, filepath.Join(source, "missing")}
+	got = agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
+	assert.Contains(t, got.Note, "cannot copy "+filepath.Join(source, "missing"))
+}

@@ -1,0 +1,92 @@
+# The database stores an answer and the reply is lost. The run goes on to its next question. The person does what the error says, and the repeat does not answer the next question.
+[!postgres] skip 'BEEHEST_TEST_POSTGRES is not set, so the script about a silent database is skipped'
+pgdatabase
+isolate
+# Three runs wait at the same time in the second half.
+env BEEHEST_AGENTS_MAX_CONCURRENT=3
+
+exec git init -q -b main origin
+exec git -C origin add readme.txt
+exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m start
+
+subst config/projects/local.star
+
+exec beehestreal item add local ship-one --title 'One' --body-file body.txt
+# This command makes the tables of the new database. The run and the status that follow would else make them at the same time, and one of the two would fail.
+exec beehestreal status
+exec beehestreal run ship-one local --workflow flow/two.star &
+waitstatus 'paused: First?'
+
+env E2E_SEND_LIMIT=10s
+silentdb 1
+! exec beehestreal answer ship-one yes
+stderr 'gave up after 10s, because the database did not answer'
+waitstatus 'paused: Second?'
+repeatadvice beehestreal answer ship-one yes
+dbquery 1 'SELECT count(*) FROM beehest.messages WHERE topic = ''beehest.answer'''
+exec beehestreal status
+stdout 'paused: Second\?'
+
+# A text that starts with a dash follows --, and a flag after it would be a part of the text.
+silentdb 1
+! exec beehestreal answer ship-one -- -1
+waitstatus 'paused: Third?'
+repeatadvice beehestreal answer ship-one -- -1
+dbquery 2 'SELECT count(*) FROM beehest.messages WHERE topic = ''beehest.answer'''
+exec beehestreal status
+stdout 'paused: Third\?'
+
+exec beehestreal answer ship-one yes
+wait
+
+# The same with one command for three runs. The reply to the first answer is lost.
+exec beehestreal item add local ship-parent --title 'Parent' --body-file body.txt
+exec beehestreal run ship-parent local --workflow flow/fan.star &
+waitstatus 'paused: First one?'
+waitstatus 'paused: First two?'
+waitstatus 'paused: First three?'
+silentdb 1
+! exec beehestreal answer --all -- -1
+stdout -count=2 '\tanswered$'
+stdout -count=1 '\tnot known: the database did not answer within 10s$'
+waitstatus 'paused: Second one?'
+waitstatus 'paused: Second two?'
+waitstatus 'paused: Second three?'
+repeatadvice beehestreal answer --all -- -1
+dbquery 6 'SELECT count(*) FROM beehest.messages WHERE topic = ''beehest.answer'''
+exec beehestreal status
+stdout 'paused: Second one\?'
+stdout 'paused: Second two\?'
+stdout 'paused: Second three\?'
+
+exec beehestreal answer --all yes
+wait
+
+-- origin/readme.txt --
+The source repository.
+-- body.txt --
+Ship it.
+-- config/projects/local.star --
+project(
+    source      = "@WORK@/origin",
+    base_branch = "main",
+    gate        = "true",
+    test_report = "r.xml",
+)
+-- flow/two.star --
+def main(item):
+    wait(name = "first", question = "First?")
+    wait(name = "second", question = "Second?")
+    wait(name = "third", question = "Third?")
+-- flow/fan.star --
+def ask(item):
+    wait(name = "first", question = "First %s?" % item.title)
+    wait(name = "second", question = "Second %s?" % item.title)
+
+def main(item):
+    ids = []
+    for title in ["one", "two", "three"]:
+        made = item_create(name = "create-" + title, key = title, title = title, body = title, parent = item.id)
+        ids.append(made.id)
+    runs = spawn(items = ids, entry = "ask", name = "fan")
+    gather(runs, name = "fan")

@@ -67,7 +67,7 @@ func newRootCommand(ctx context.Context, info BuildInfo, env map[string]string, 
 
 	root.AddCommand(newCheckCommand(ctx, env, info.Modules, info.Adapters, info.RunnerSkills, info.Registry, info.GateRefusal, info.GateList), newDoctorCommand(ctx, env, info.Doctor, info.Registry), newInitCommand(ctx, env, info), newWorkflowCommand(info.Modules), newVersionCommand(info.Version))
 	commands := flowCommands{ctx: ctx, env: env, modules: info.Modules, version: info.Version, factory: info.Flow, items: info.Items, registry: info.Registry, ownProgram: info.OwnProgram, console: info.Console.orProcess()}
-	commands.add(root)
+	commands.add(root) //nolint:contextcheck // the commands hold the context of the program, and a command that sends takes its limited context from it
 	commands.addItems(root)
 
 	return root

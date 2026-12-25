@@ -43,8 +43,9 @@ func TestAgentStep_ALabelChangesNoFieldOfTheRequestOfTheAgent(t *testing.T) {
 		require.Len(t, rig.h.agents.seen(), 1)
 
 		seen := rig.h.agents.seen()[0]
-		// Each rig has its own state folder, so the comparison reads the output file from that folder.
-		seen.OutputFile = strings.TrimPrefix(seen.OutputFile, rig.h.opts.StateDir)
+		// Each rig has its own state folder, so the comparison reads the output file from that folder and takes out the id of the folder.
+		require.Equal(t, stateIDOf(rig.h.opts.StateDir), seen.StateID)
+		seen.OutputFile, seen.StateID = strings.TrimPrefix(seen.OutputFile, rig.h.opts.StateDir), ""
 
 		return seen, takeFuncs(&seen)
 	}

@@ -74,7 +74,7 @@ func (e *Engine) admit(ctx context.Context, in ItemInput, outcome string, origin
 		return e.facts(in.Project).FreeHost(), nil
 	}
 
-	return "", fmt.Errorf(`item %s %s: %s. A foreign item runs only in the sandbox on a build host with credentials = "none". %s, then run beehest run %s`, in.Item, outcome, from, fix, in.Item)
+	return "", fmt.Errorf(`item %s %s: %s. A foreign item runs only in the sandbox on a build host with credentials = "none". %s, then run beehest cancel %s, then beehest run %s`, in.Item, outcome, from, fix, in.Item, in.Item)
 }
 
 // foreignPart says which part of the item another account wrote. A failed read counts as foreign.

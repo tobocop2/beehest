@@ -83,10 +83,13 @@ type Profile struct {
 	// server on it under the enforcer of the step, adds the arguments of Attach after Args and before the model, and stops the server after the run. A
 	// confined run first learns the provider host of its model from the server (Server.Models). A profile with a Server sets the supported range, so the version is always read.
 	Server Server
+	// Provider is how a confined run (Confine) of a version that runs with no Server learns the provider of its model, or nil for a CLI that cannot say. The
+	// runner opens the port of a provider on a loopback address to the run, and no other port of the machine.
+	Provider *ProviderQuery
 	// SkillLine returns the line that makes the CLI load the skill of the given name before the first turn of the model, when it is the first line of the prompt.
 	// A nil SkillLine means the CLI has no such line, so a step with the skill keyword does not start on it.
 	SkillLine func(name string) string
-	// DefaultTimeout is the total limit of a run whose spec sets no Timeout. Zero means no limit. StallNote is added to the Note of a run that a total or idle
+	// DefaultTimeout is the total limit of a run whose spec sets no Timeout and no IdleTimeout. Zero means no limit. StallNote is added to the Note of a run that a total or idle
 	// limit ended, for a CLI that prints nothing and retries when it cannot work (for example a model over its quota). It names the likely cause.
 	DefaultTimeout time.Duration
 	StallNote      string
@@ -190,19 +193,21 @@ const (
 // Files maps a path inside the run folder to its content. The runner writes them before the CLI starts, with mode 0600 in a folder of mode 0700.
 // A path must be local: no absolute path and no "..". The runner removes the folder when the run ends.
 // Copies maps a local path inside the run folder to a folder that the runner copies there, with its files, before the CLI starts.
+// LoginCopies does the same for the login folder of a confined run (SandboxPlan.LoginFolder), for a CLI that reads a folder from there only. The launch of a run with no sandbox leaves it empty.
 // PromptEnd is text that the runner puts after the prompt of the step, such as an instruction that only this CLI needs. The recorded prompt does not hold it.
 // AnswerFile is the output file that the last line of the answer fills, for a CLI that cannot write it, or "" (WithAnswer).
 // Refusal, when set, says why the CLI cannot start with what the step asks. The runner starts nothing and puts it in the note of the result.
 type Launch struct {
-	Args       []string
-	Env        map[string]string
-	Files      map[string]string
-	Copies     map[string]string
-	Prompt     PromptMode
-	PromptEnd  string
-	AnswerFile string
-	Prefix     []string
-	Refusal    string
+	Args        []string
+	Env         map[string]string
+	Files       map[string]string
+	Copies      map[string]string
+	LoginCopies map[string]string
+	Prompt      PromptMode
+	PromptEnd   string
+	AnswerFile  string
+	Prefix      []string
+	Refusal     string
 }
 
 // LaunchInput is what one step asks of the launch of its CLI.

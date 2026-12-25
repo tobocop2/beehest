@@ -232,13 +232,23 @@ func (r Runner) Run(ctx context.Context, spec Spec) Result {
 
 	after := r.after()
 
-	total := startTotalTimeout(cmp.Or(spec.Timeout, p.DefaultTimeout), after, cancel)
+	total := startTotalTimeout(totalLimit(spec, p), after, cancel)
 	defer total.stop()
 
 	idle := newIdleTimer(spec.IdleTimeout, after, cancel)
 	defer idle.stop()
 
 	return stalled(execute(ctx, spec, p, timers{idle, total}, r.Version, tempPlace{cmp.Or(r.Temp, shortTemp), r.Folders}), p)
+}
+
+// totalLimit returns the total limit of the run, or 0 for none. The default of the profile ends a CLI that hangs. The idle limit of a spec does that too, and
+// it does not end a run that still works, so a spec with an idle limit gets no default.
+func totalLimit(spec Spec, p Profile) time.Duration {
+	if spec.IdleTimeout > 0 {
+		return spec.Timeout
+	}
+
+	return cmp.Or(spec.Timeout, p.DefaultTimeout)
 }
 
 // stalled adds the StallNote of the profile to a run that a total or idle limit ended.
@@ -434,7 +444,7 @@ func commandAndServer(ctx context.Context, spec Spec, p Profile, launch Launch, 
 // of the CLI runs with no server. lc opens the listeners that pick the ports. It returns why no port could be picked, or "".
 func serverPort(ctx context.Context, p Profile, printed string, words []string, lc *net.ListenConfig) (serving, string) {
 	if !servedBy(p, printed) {
-		return serving{}, ""
+		return serving{words: words}, ""
 	}
 
 	port, err := freePort(ctx, lc)
@@ -457,7 +467,7 @@ func attachArgs(server Server, port int) []string {
 // starterOf returns the starter of the run: startOf, or for a run with a server (a port in s) the starter that starts the server first.
 func starterOf(spec Spec, p Profile, cmd *exec.Cmd, runDir string, s serving) starter {
 	if s.port == 0 {
-		return startOf(spec, p, cmd, runDir)
+		return startOf(spec, p, cmd, runDir, s.words)
 	}
 
 	s.c, s.confined = confinedBy(spec, p, cmd.Path, runDir)
@@ -484,7 +494,16 @@ func launchWords(spec Spec, p Profile, runDir string) (Launch, []string, string)
 		return Launch{}, nil, problem
 	}
 
-	return launch, words, cmp.Or(writeFiles(runDir, launch.Files), copyFolders(runDir, launch.Copies))
+	return launch, words, cmp.Or(writeFiles(runDir, launch.Files), copyFolders(runDir, launch.Copies), copyToLogin(spec, launch.LoginCopies))
+}
+
+// copyToLogin copies each folder of copies into the login folder of a confined run. It returns why it cannot, or "".
+func copyToLogin(spec Spec, copies map[string]string) string {
+	if len(copies) == 0 {
+		return ""
+	}
+
+	return copyFolders(loginFolder(spec), copies)
 }
 
 // commandOf returns the command of the run with the environment env: the words that start the CLI, then the arguments, with the prompt and its end

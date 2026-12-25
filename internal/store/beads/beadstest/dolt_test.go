@@ -108,7 +108,7 @@ func say(text string) error {
 	return err
 }
 
-// serve listens on the host and port of its arguments, calls announce, and accepts connections until it is killed.
+// serve listens on the host and port of its arguments, calls announce, and accepts connections until it is killed or its parent, the test process, is gone.
 func serve(announce func() error) {
 	args := os.Args[2:]
 
@@ -129,6 +129,14 @@ func serve(announce func() error) {
 	}
 
 	defer func() { _ = listener.Close() }()
+
+	testProcess := os.Getppid()
+
+	go func() {
+		exectest.AwaitGone(testProcess)
+
+		_ = listener.Close() // the process ends next
+	}()
 
 	if announce() != nil {
 		return

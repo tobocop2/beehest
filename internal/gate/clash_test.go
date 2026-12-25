@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/gate"
 	"github.com/tobocop2/beehest/internal/model"
 )
@@ -28,7 +29,7 @@ func startGateJob(t *testing.T, repo, head, root, signs, name, key string) *host
 	t.Helper()
 
 	project := hostProject()
-	project.Gate = "touch " + signs + "/" + name + "-started; until [ -e " + signs + "/" + name + "-go ]; do sleep 0.05; done; test -f script.sh"
+	project.Gate = "touch " + signs + "/" + name + "-started; " + exectest.LoopUntil("[ -e "+signs+"/"+name+"-go ]") + "; test -f script.sh"
 
 	request := hostRequest(project)
 	request.CloneURL, request.JobKey = repo, key

@@ -40,7 +40,7 @@ func (f flowCommands) sayCommand() *cobra.Command {
 
 // say runs beehest say: it stores the message and prints its id.
 func (f flowCommands) say(cmd *cobra.Command, flag, target string, msg flow.TalkMessage) error {
-	return f.withClient(cmd, flag, func(client Steering) error {
+	return f.withSender(cmd, flag, func(client sender) error {
 		id, err := client.Say(target, msg)
 		if err != nil {
 			return err
