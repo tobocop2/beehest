@@ -58,6 +58,8 @@ if grep -Fq 'own licence' "$dir/main/THIRD_PARTY_NOTICES"; then
 	status=1
 fi
 expect current 0 check ''
+mv "$dir/goroot/LICENSE" "$dir/LICENSE"
+expect go-licence-above-goroot 0 check ''
 export FAKE_CHECK=1
 expect refused-licence 1 check 'no licence or one that is not in'
 unset FAKE_CHECK

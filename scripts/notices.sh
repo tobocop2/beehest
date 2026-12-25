@@ -26,6 +26,9 @@ file=THIRD_PARTY_NOTICES
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 goroot=$(go env GOROOT)
+# Homebrew keeps the licence of Go one folder above GOROOT.
+golicense=$goroot/LICENSE
+[ -f "$golicense" ] || golicense=$goroot/../LICENSE
 
 fail() {
 	echo "notices: $1" >&2
@@ -71,7 +74,7 @@ section() {
 {
 	echo "beehest is under the MIT licence (the file LICENSE). The program also holds the code of the Go distribution and of the libraries below."
 	echo "Each section is one licence or notice file of them. Where a library offers BSD-3-Clause or GPL-2.0, beehest takes BSD-3-Clause."
-	section "Go standard library and runtime: LICENSE" "$goroot/LICENSE"
+	section "Go standard library and runtime: LICENSE" "$golicense"
 	section "Go standard library and runtime: PATENTS" "$goroot/PATENTS"
 	while IFS='|' read -r module version name path; do
 		# The licence of beehest itself ships as its own file.
