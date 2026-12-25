@@ -14,6 +14,7 @@ import (
 	"github.com/tobocop2/beehest/internal/landing"
 	"github.com/tobocop2/beehest/internal/merge"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/review"
 )
@@ -46,6 +47,11 @@ type signed struct {
 
 func (s signed) Run(ctx context.Context, args []string) model.CommandResult {
 	return s.run(ctx, append(batchIdentity(), args...))
+}
+
+// Read is Run for a call that changes nothing.
+func (s signed) Read(ctx context.Context, args []string) model.CommandResult {
+	return s.Run(proc.WithReadOnly(ctx), args)
 }
 
 // reads returns the git reads of merge, over the git of the project programs and the clone that the base fetcher fills.

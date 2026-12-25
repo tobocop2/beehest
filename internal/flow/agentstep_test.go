@@ -46,6 +46,14 @@ func gitTree(t *testing.T) (dir, head string) {
 	return dir, strings.TrimSpace(string(out))
 }
 
+// identify gives the clone a name and an email, so a project with a forge starts its agents on a host that has neither.
+func identify(t *testing.T, dir string) {
+	t.Helper()
+
+	gitIn(t, dir, "config", "user.name", "t")
+	gitIn(t, dir, "config", "user.email", "t@t")
+}
+
 // outputPath returns the path that a rendered prompt names after the words "Write to ".
 func outputPath(prompt string) string {
 	_, rest, _ := strings.Cut(prompt, "Write to ")

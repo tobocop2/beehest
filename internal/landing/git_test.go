@@ -20,12 +20,21 @@ const (
 type scriptedExec struct {
 	results []model.CommandResult
 	calls   [][]string
+	reads   [][]string
 }
 
 func (s *scriptedExec) Run(_ context.Context, args []string) model.CommandResult {
 	s.calls = append(s.calls, args)
 	res := s.results[0]
 	s.results = s.results[1:]
+
+	return res
+}
+
+// Read runs the call as Run does, and marks it in calls with a leading "read".
+func (s *scriptedExec) Read(ctx context.Context, args []string) model.CommandResult {
+	res := s.Run(ctx, args)
+	s.reads = append(s.reads, args)
 
 	return res
 }
@@ -162,4 +171,24 @@ func TestGitCLI_HasCommit(t *testing.T) {
 
 	_, err = g.HasCommit(ctx, "abc")
 	require.EqualError(t, err, "git cat-file failed with exit code 2: boom")
+}
+
+func TestGitCLI_OnlyACallThatChangesNothingIsARead(t *testing.T) {
+	t.Parallel()
+
+	exec, git := scripted(
+		model.CommandResult{Stdout: "git version 2.50.0"}, model.CommandResult{},
+		model.CommandResult{Stdout: treeA}, model.CommandResult{Stdout: treeB},
+	)
+
+	_, err := git.Version(t.Context())
+	require.NoError(t, err)
+	_, err = git.HasCommit(t.Context(), treeA)
+	require.NoError(t, err)
+	_, err = git.MergeTree(t.Context(), treeA, treeB)
+	require.NoError(t, err)
+	_, err = git.NewCommit(t.Context(), treeA, treeB)
+	require.NoError(t, err)
+
+	assert.Equal(t, [][]string{{"--version"}, {"cat-file", "-e", treeA + "^{commit}"}}, exec.reads, "merge-tree and commit-tree write objects, so they run once")
 }

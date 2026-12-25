@@ -1,4 +1,4 @@
-./cmd/beehest	TestCore_NoCoreTestReadsTheExamplesFolder|TestExamplesReaders_.*|TestAllowedExampleConstants_.*|TestMakefile_.*|TestGremlinsConfig_.*|TestServeDocs_.*|TestTree_HoldsNoNameOfTheMethod|TestChatCommands_.*|TestOpenCodeCommands_FolderIsSound|TestPlugin_.*|TestMerge_TheValuesRowTheExampleHoldsEverySettingAndNoIdentity
+./cmd/beehest	TestCore_NoCoreTestReadsTheExamplesFolder|TestExamplesReaders_.*|TestAllowedExampleConstants_.*|TestMakefile_.*|TestGremlinsConfig_.*|TestServeDocs_.*|TestTree_HoldsNoNameOfTheMethod|TestChatCommands_.*|TestOpenCodeCommands_FolderIsSound|TestPlugin_.*|TestMerge_TheValuesRowTheExampleHoldsEverySettingAndNoIdentity|TestCI_NoFlowShardIsPlannedNearTheGoTestTimeout
 ./examples	TestScripts_NoSQLValueIsInDoubleQuotes|TestRestartText_.*
 ./examples/config	TestLoadFolder_.*
 ./examples/local	TestLocalExample_HoldsNoMethodWord

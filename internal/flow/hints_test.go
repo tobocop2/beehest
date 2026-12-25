@@ -177,6 +177,8 @@ func TestHints_ARefusedForeignItemNamesCommandsThatWork(t *testing.T) {
 	rig := newAgentRig(t)
 	rig.sandbox = model.SandboxOff
 	rig.h.facts = forgeFacts
+	gitIn(t, rig.dir, "config", "user.name", cloneName)
+	gitIn(t, rig.dir, "config", "user.email", cloneEmail)
 	reads := &originReads{fakePreflight: &fakePreflight{}, answers: []originAnswer{originOf("issue", "CONTRIBUTOR")}}
 	rig.h.preflight = reads
 	rig.reply("", exited)
