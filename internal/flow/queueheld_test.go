@@ -50,7 +50,8 @@ func TestQueue_AnItemThatAnotherPersonHoldsIsNotReady(t *testing.T) {
 		"control_no_assignee":                  {assignedItem("21", "", ""), "", "ready 0 "},
 		"control_the_account_of_the_tracker":   {assignedItem("21", "ann", ""), "", "ready 0 "},
 		"control_an_own_login_in_another_case": {assignedItem("21", "Ann", "Ann"), own, "ready 0 "},
-		"control_a_hold_label_gives_no_code":   {held, "", "hold 0 "},
+		"control_an_own_login_written_in_capitals": {assignedItem("21", "ann", "ann"), `, own = {"logins": ["Ann"]}`, "ready 0 "},
+		"control_a_hold_label_gives_no_code":  {held, "", "hold 0 "},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
