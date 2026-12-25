@@ -527,7 +527,7 @@ func untilNamed(ctx context.Context, once func() (string, error)) (string, error
 func withProvider(c confinement, base string) (confinement, error) {
 	u, err := url.Parse(base)
 	if err != nil || u.Hostname() == "" {
-		return c, errors.New("the CLI names the provider of the model with a base URL which has no host. Add the host of the provider to sandbox(network = [...]) of the step")
+		return c, errors.New("beehest cannot read the host and the port in the base URL of the provider of the model, so the step does not start. Write the whole address in the config of the CLI with no variable in it, such as http://127.0.0.1:8080/v1")
 	}
 
 	if !loopbackHost(u.Hostname()) {

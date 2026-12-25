@@ -308,11 +308,11 @@ The server is ready when its own stdout carries its listen line and the line nam
 
 ### OpenCode 1.x and a model on this machine
 
-OpenCode 1.x runs a step with no server, so the runner reads the provider from the config. Before a confined step starts, it runs `opencode debug config` under the plan of the step with no network. It reads the base URL of the provider of the model: `options.baseURL` of the provider, else `provider.api` of the model, else `api` of the provider. A step that names no model gets the model of the default agent of the config, else its key `model`. If the config names neither, no port opens.
+OpenCode 1.x runs a step with no server, so the runner reads the provider from the config. Before a confined step starts, it runs `opencode debug config` under the plan of the step with no network. It reads the base URL of the provider of the model: `options.baseURL` of the provider, else `provider.api` of the model, else `api` of the provider. A step that names no model gets the model of the default agent of the config, else its key `model`. If the config names no default agent, beehest takes the model of `build`, also when the config turns `build` off or hides it. If the config names no model, no port opens and the step gets no note.
 
 If the host is a loopback address, its port joins the loopback list of the plan. No other port of the machine opens. On Linux, such a step needs bubblewrap, as an OpenCode 2.x step does. A provider on another host changes nothing: name its domain in `sandbox(network = [...])` of the step.
 
-Write the host as `127.0.0.1` or `localhost`. For another form of this machine, such as `LOCALHOST`, `0.0.0.0` or `127.1`, and for a base URL with no host that beehest can read, such as one with `${NAME}` in it, no port opens and the note says so. A provider on `[::1]` works on macOS only: on Linux its port opens, but the bridge of the sandbox carries IPv4 only.
+Write the host as `127.0.0.1` or `localhost`. For `localhost` in another form, such as `LOCALHOST`, for `0.0.0.0`, and for a short address, such as `127.1`, no port opens and the note says so. The same holds for a base URL whose host or port beehest cannot read, such as one with `${NAME}` as its host or port. The note holds no part of the base URL. For a hexadecimal address, such as `0x7f.1`, no port opens and the step gets no note. A provider on `[::1]` works on macOS only: on Linux its port opens, but the bridge of the sandbox carries IPv4 only.
 
 If the call fails, or its answer cannot be read, the step starts with no loopback port, and its note says so. The note leaves out the error text of OpenCode, because OpenCode can print the whole config there, with the keys in it.
 

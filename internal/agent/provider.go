@@ -85,7 +85,7 @@ func (a providerAsk) baseURL(ctx context.Context, c confinement, cmd *exec.Cmd) 
 }
 
 // withLocalProvider adds the port of the base URL to the confinement when its host is a loopback address, and returns c for any other base URL. The note says
-// why no port opens for a base URL that names this machine in another way, or that has no host to read. It is empty for a provider on another host.
+// that no port opens for a base URL that beehest cannot read, or whose host is in an unopenedForm. It holds no part of the base URL, and it is empty for any other host.
 func withLocalProvider(c confinement, base string) (confinement, string, error) {
 	if base == "" {
 		return c, "", nil
@@ -93,7 +93,7 @@ func withLocalProvider(c confinement, base string) (confinement, string, error) 
 
 	u, err := url.Parse(base)
 	if err != nil || u.Hostname() == "" {
-		return c, "beehest finds no host in the base URL of the provider of the model, so the sandbox opens no port of this machine to the step. Write the host in the config of the CLI.", nil
+		return c, "beehest cannot read the host and the port in the base URL of the provider of the model, so the sandbox opens no port of this machine to the step. If the provider is on this machine, write the whole address in the config of the CLI with no variable in it, such as http://127.0.0.1:8080/v1.", nil
 	}
 
 	if loopbackHost(u.Hostname()) {
@@ -102,16 +102,16 @@ func withLocalProvider(c confinement, base string) (confinement, string, error) 
 		return c, "", err
 	}
 
-	if namesThisMachine(u.Hostname()) {
-		return c, fmt.Sprintf("The provider of the model is at %q on this machine, and the sandbox opens no port for this form of the host. Write the host as 127.0.0.1 or localhost in the config of the CLI.", addressOf(u)), nil
+	if unopenedForm(u.Hostname()) {
+		return c, "The base URL of the provider of the model writes its host in a form for which the sandbox opens no port. If the provider is on this machine, write the host as 127.0.0.1 or localhost in the config of the CLI.", nil
 	}
 
 	return c, "", nil
 }
 
-// namesThisMachine reports whether a host that is no loopbackHost is another form of one: localhost in capitals, with a dot at its end or below another name,
-// the unspecified address, or an address of digits and dots in a short form, such as 127.1.
-func namesThisMachine(host string) bool {
+// unopenedForm reports whether a host that is no loopbackHost has a form that can name this machine: localhost in capitals, with a dot at its end or below
+// another name, the unspecified address, or digits and dots that are no full address. The last form can also name another machine, as 10.1 does.
+func unopenedForm(host string) bool {
 	name, ip := strings.ToLower(strings.TrimSuffix(host, ".")), net.ParseIP(host)
 	if ip != nil {
 		return ip.IsUnspecified()

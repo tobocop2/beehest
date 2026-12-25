@@ -64,6 +64,52 @@ func startAsked(t *testing.T, c confinement, answer string) (string, error) {
 	return stop(), nil
 }
 
+// The two notes of a step that gets no port of its provider, whole: a note holds no part of the base URL.
+const (
+	unreadNote = "beehest cannot read the host and the port in the base URL of the provider of the model, so the sandbox opens no port of this machine to the step. " +
+		"If the provider is on this machine, write the whole address in the config of the CLI with no variable in it, such as http://127.0.0.1:8080/v1."
+	formNote = "The base URL of the provider of the model writes its host in a form for which the sandbox opens no port. " +
+		"If the provider is on this machine, write the host as 127.0.0.1 or localhost in the config of the CLI."
+)
+
+func TestWithLocalProvider_TheNoteIsTheSameTextForEachBaseURLOfItsKind(t *testing.T) {
+	t.Parallel()
+
+	for note, bases := range map[string][]string{
+		unreadNote: {
+			"http://127.0.0.1:${PORT}/v1", "http://localhost:${PORT}/v1", "http://127.0.0.1:x/v1", "127.0.0.1:4101/v1", "localhost:4101/v1",
+			"http://${HOST}:4101/v1", "http://${NAME}.localhost:4101/v1", "${LOCAL_URL}/v1", "http:///v1", "http://user:made/up@127.0.0.1:4101/v1",
+		},
+		formNote: {
+			"http://LOCALHOST:4101/v1", "http://localhost.:4101/v1", "http://made-up.localhost:4101/v1", "http://0.0.0.0:4101/v1", "http://[::]:4101/v1",
+			"http://127.1:4101/v1", "http://2130706433:4101/v1", "http://0177.0.0.1:4101/v1", "http://127.0.0.1.:4101/v1",
+			"http://10.1:4101/v1", "http://192.168.1:4101/v1", "http://192.168.001.010:4101/v1", "http://167772161:4101/v1", "http://192.168.1.20.:4101/v1",
+			"http://918273645546/made-up@127.0.0.1:4101/v1",
+		},
+		"": {
+			"", "http://192.168.1.20:4101/v1", "https://provider.test/v1", "http://localhost.provider.test:4101/v1", "http://0x7f.1:4101/v1",
+		},
+	} {
+		for _, base := range bases {
+			c, got, err := withLocalProvider(confinement{plan: sandbox.Plan{Loopback: []int{4100}}}, base)
+
+			require.NoError(t, err, base)
+			assert.Equal(t, note, got, base)
+			assert.Equal(t, []int{4100}, c.plan.Loopback, base)
+		}
+	}
+}
+
+func TestWithLocalProvider_AVariableInThePathKeepsThePortOpen(t *testing.T) {
+	t.Parallel()
+
+	c, note, err := withLocalProvider(confinement{}, "http://127.0.0.1:4101/${NAME}/v1")
+
+	require.NoError(t, err)
+	assert.Empty(t, note)
+	assert.Equal(t, []int{4101}, c.plan.Loopback)
+}
+
 func TestProviderAsk_OnlyThePortOfALocalProviderJoinsThePlanOfTheRun(t *testing.T) {
 	t.Parallel()
 
@@ -74,13 +120,13 @@ func TestProviderAsk_OnlyThePortOfALocalProviderJoinsThePlanOfTheRun(t *testing.
 	}{
 		"a provider on this machine":  {"printf http://127.0.0.1:4102", []int{4101, 4102}, ""},
 		"a provider on another host":  {"printf https://provider.test", []int{4101}, ""},
-		"a base URL that is no URL":   {"printf 'http://${NAME}/v1'", []int{4101}, "finds no host in the base URL"},
-		"a base URL with no host":     {"printf made-up", []int{4101}, "finds no host in the base URL"},
-		"localhost in capitals":       {"printf http://user:made-up@LOCALHOST:4102/v1", []int{4101}, `at "http://LOCALHOST:4102" on this machine`},
-		"localhost with a dot":        {"printf http://localhost.:4102", []int{4101}, "on this machine"},
-		"a name below localhost":      {"printf http://m.localhost:4102", []int{4101}, "on this machine"},
-		"the unspecified address":     {"printf http://0.0.0.0:4102", []int{4101}, "on this machine"},
-		"a short address":             {"printf http://127.1:4102", []int{4101}, "on this machine"},
+		"a base URL that is no URL":   {"printf 'http://${NAME}/v1'", []int{4101}, unreadNote},
+		"a base URL with no host":     {"printf made-up", []int{4101}, unreadNote},
+		"localhost in capitals":       {"printf http://user:made-up@LOCALHOST:4102/v1", []int{4101}, formNote},
+		"localhost with a dot":        {"printf http://localhost.:4102", []int{4101}, formNote},
+		"a name below localhost":      {"printf http://m.localhost:4102", []int{4101}, formNote},
+		"the unspecified address":     {"printf http://0.0.0.0:4102", []int{4101}, formNote},
+		"a short address":             {"printf http://127.1:4102", []int{4101}, formNote},
 		"an address on another host":  {"printf http://192.0.2.1:4102", []int{4101}, ""},
 		"a question that fails":       {"echo key-of-the-owner >&2; exit 3", []int{4101}, "(config: exit status 3)"},
 		"a config with no base URL":   {"exit 0", []int{4101}, ""},
