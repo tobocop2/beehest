@@ -53,7 +53,7 @@ Every agent call names `runner = "local"`, so the steps run on OpenCode also whe
 
 ## Steps
 
-1. Install lilbee 0.6.90b694 and OpenCode. Other lilbee releases can differ in the commands and the model ids below. This example needs OpenCode 2.x (from 2.0.0 up to but not including 3.0.0), because its steps run in the sandbox. OpenCode 1.x in the sandbox cannot reach a model server on this machine: the step stops with `EPERM: Was there a typo in the url or port?`. Whole items were measured with 2.5.1.
+1. Install lilbee 0.6.90b694 and OpenCode. Other lilbee releases can differ in the commands and the model ids below. Use OpenCode 1.19.5 or later, below 3.0.0. Whole items were measured with 2.5.1. This example was not measured with OpenCode 1.x. For how a sandboxed 1.x step reaches the model server, see [OpenCode 1.x and a model on this machine](../../docs/design/sandbox.md#opencode-1x-and-a-model-on-this-machine).
 2. Pull the model. The download is 18.6 GB:
 
    ```sh
