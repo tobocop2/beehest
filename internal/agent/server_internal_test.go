@@ -59,12 +59,36 @@ func TestWithProvider_ABaseURLWithAPortOutsideTheRangeStopsTheStepWithANoteThatN
 
 	for _, base := range []string{"http://127.0.0.1:0/v1", "http://127.0.0.1:65536/v1", "http://localhost:103213/v1", "http://[::1]:99999999999999999999/v1"} {
 		_, err := withProvider(confinement{plan: sandbox.Plan{Loopback: []int{4101}}}, base)
-		require.ErrorContains(t, err, `"`+base+`"`, "the note names the base URL")
+		require.ErrorContains(t, err, `"`+strings.TrimSuffix(base, "/v1")+`"`, "the note names the address of the provider")
 		require.ErrorContains(t, err, "Correct the provider in the config of the CLI", base)
 	}
 
 	_, err := withProvider(confinement{}, "http://127.0.0.1:65535/v1")
 	require.NoError(t, err, "the last TCP port is a port")
+}
+
+func TestWithProvider_AMessageNamesOnlyTheSchemeTheHostAndThePortOfTheProvider(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct{ base, want string }{
+		"text in the user part":           {"http://user:made-up@127.0.0.1:0/v1", `at "http://127.0.0.1:0",`},
+		"text in the query":               {"http://127.0.0.1:70000/v1?name=made-up", `at "http://127.0.0.1:70000",`},
+		"text in the path":                {"http://localhost:0/made-up", `at "http://localhost:0",`},
+		"a base URL with no host":         {"made-up", "which has no host"},
+		"a base URL that cannot be read":  {"http://user:made-up@127.0.0.1:port/v1", "which has no host"},
+		"a scheme that is no scheme":      {"made-up:text", "which has no host"},
+		"a host that cannot be read":      {"http://${made-up}/v1", "which has no host"},
+		"a port and text in the fragment": {"http://[::1]:0/v1#made-up", `at "http://[::1]:0",`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := withProvider(confinement{}, tc.base)
+
+			require.ErrorContains(t, err, tc.want)
+			assert.NotContains(t, err.Error(), "made-up")
+		})
+	}
 }
 
 func TestAwaitListen_AServerThatExitsFirstIsReportedAndAListenerIsReached(t *testing.T) {

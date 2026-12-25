@@ -111,7 +111,7 @@ func TestProviderAsk_ARunThatCannotStartNamesTheReason(t *testing.T) {
 		enforcer := &planEnforcer{}
 		_, err := startAsked(t, confinement{enforcer: enforcer}, "printf http://127.0.0.1:0")
 
-		require.ErrorContains(t, err, "http://127.0.0.1:0/v1")
+		require.ErrorContains(t, err, `at "http://127.0.0.1:0",`)
 		assert.Len(t, enforcer.plans, 1, "the run does not start")
 	})
 

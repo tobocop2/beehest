@@ -131,21 +131,31 @@ func TestRun_AConfinedOneXStepWhoseConfigCannotBeReadStartsWithNoPortAndSaysSo(t
 	}
 }
 
-func TestRun_AConfinedOneXStepWithAProviderPortThatIsNoPortDoesNotStart(t *testing.T) {
+func TestRun_AConfinedOneXStepWithAProviderPortThatIsNoPortDoesNotStartAndNamesTheAddress(t *testing.T) {
 	t.Parallel()
 
-	enforcer := &passEnforcer{plans: map[string]sandbox.Plan{}}
-	script := "#!/bin/sh\n" + answersVersion("1.19.5") + printsItsConfig + "cat > /dev/null\n"
-	result := scriptedRun(t, script, func(s *agent.Spec) {
-		s.Sandbox = &agent.SandboxPlan{Work: s.Dir, Temp: t.TempDir()}
-		s.Enforcer, s.Model = enforcer, "a/m"
-		ownLogin(t, s)
-		writeConfig(t, s.Runner.ConfigDir, `{"provider":{"a":{"options":{"baseURL":"http://127.0.0.1:0/v1"}}}}`)
-	})
+	for name, tc := range map[string]struct{ base, want string }{
+		"text in the user part": {"http://user:made-up@127.0.0.1:0/v1", `"http://127.0.0.1:0"`},
+		"text in the query":     {"http://127.0.0.1:70000/v1?name=made-up", `"http://127.0.0.1:70000"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	assert.Equal(t, agent.OutcomeNotStarted, result.Outcome)
-	assert.Contains(t, result.Note, "http://127.0.0.1:0/v1")
-	assert.NotContains(t, enforcer.plans, "run")
+			enforcer := &passEnforcer{plans: map[string]sandbox.Plan{}}
+			script := "#!/bin/sh\n" + answersVersion("1.19.5") + printsItsConfig + "cat > /dev/null\n"
+			result := scriptedRun(t, script, func(s *agent.Spec) {
+				s.Sandbox = &agent.SandboxPlan{Work: s.Dir, Temp: t.TempDir()}
+				s.Enforcer, s.Model = enforcer, "a/m"
+				ownLogin(t, s)
+				writeConfig(t, s.Runner.ConfigDir, `{"provider":{"a":{"options":{"baseURL":"`+tc.base+`"}}}}`)
+			})
+
+			assert.Equal(t, agent.OutcomeNotStarted, result.Outcome)
+			assert.Contains(t, result.Note, tc.want)
+			assert.NotContains(t, result.Note, "made-up")
+			assert.NotContains(t, enforcer.plans, "run")
+		})
+	}
 }
 
 func TestRun_AConfinedOneXStepWhoseLoginCannotBeCopiedAsksNothing(t *testing.T) {
