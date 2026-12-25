@@ -1,4 +1,5 @@
-// Package exectest writes the executable files that tests start and changes the mode of test folders.
+// Package exectest writes the executable files that tests start, changes the mode of test folders, and ends the loops and the stand-in servers of a test
+// process that is gone.
 package exectest
 
 import (

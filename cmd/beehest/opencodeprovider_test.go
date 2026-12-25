@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -23,16 +24,23 @@ import (
 )
 
 // fakeServeArg makes the test binary act as the server of a fake OpenCode 2.x: "<fakeServeArg> serve --port <P> ..." prints the listen line of OpenCode 2.x
-// and takes connections on the loopback port P until it is killed.
+// and takes connections on the loopback port P until it is killed or the test process is gone.
 const fakeServeArg = "--fake-opencode-serve"
 
-// fakeServe takes and closes connections on the loopback port that follows "--port" in args until the process is killed. It returns when the port cannot be opened.
+// testProcessArg carries to the fake server the id of the test process.
+const testProcessArg = "--test-process"
+
+// fakeServe takes and closes connections on the loopback port that follows "--port" in args until the process is killed or the process that follows testProcessArg
+// is gone. It returns when the port cannot be opened.
 func fakeServe(args []string) {
-	port := "0"
+	port, testProcess := "0", 0
 
 	for i := 0; i+1 < len(args); i++ {
-		if args[i] == "--port" {
+		switch args[i] {
+		case "--port":
 			port = args[i+1]
+		case testProcessArg:
+			testProcess, _ = strconv.Atoi(args[i+1]) //nolint:errcheck // the test wrote the number
 		}
 	}
 
@@ -42,6 +50,12 @@ func fakeServe(args []string) {
 	}
 
 	fmt.Println("server listening on http://127.0.0.1:" + port)
+
+	go func() {
+		exectest.AwaitGone(testProcess)
+
+		_ = ln.Close() // the process ends next
+	}()
 
 	for {
 		conn, err := ln.Accept()
@@ -112,7 +126,7 @@ func TestRunIn_AConfinedOpenCodeStepWhoseSandboxNamesNoDomainGetsTheProviderHost
 	program := filepath.Join(t.TempDir(), "opencode")
 	script := "#!/bin/sh\n" +
 		"if [ \"$1\" = \"--version\" ]; then echo 2.5.1; exit 0; fi\n" +
-		"if [ \"$1\" = serve ]; then exec '" + self + "' " + fakeServeArg + " \"$@\"; fi\n" +
+		"if [ \"$1\" = serve ]; then exec '" + self + "' " + fakeServeArg + " \"$@\" " + testProcessArg + " " + strconv.Itoa(os.Getpid()) + "; fi\n" +
 		"if [ \"$1\" = api ]; then echo '" + models + "'; exit 0; fi\n" +
 		"cat > /dev/null\ncat '" + fixture + "'\n"
 	require.NoError(t, exectest.Write(program, script))
