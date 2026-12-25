@@ -130,14 +130,14 @@ func TestNotify_AResumedWaitRunsTheCommandZeroMoreTimes(t *testing.T) {
 	}()
 
 	waitOn(t, notified(t, h, first))
-	waitOn(t, inASleep(t, first))
+	stepRecorded(t, first, deadlineStep)
 	stop()
 	require.NoError(t, first.Shutdown(t.Context()))
 	require.Error(t, receive(t, ended))
 	require.Len(t, notifyRequests(h), 1, "the first run notified once")
 
 	encoded := base64.StdEncoding.EncodeToString([]byte(strconv.FormatInt(time.Now().Add(-time.Second).UnixMilli(), 10)))
-	_, err = sqlOf(t, h).ExecContext(t.Context(), "UPDATE operation_outputs SET output = ? WHERE workflow_uuid = ? AND function_name = 'DBOS.sleep'", encoded, testRun)
+	_, err = sqlOf(t, h).ExecContext(t.Context(), "UPDATE operation_outputs SET output = ? WHERE workflow_uuid = ? AND function_name = ?", encoded, testRun, deadlineStep)
 	require.NoError(t, err)
 
 	next := h.engine(t)
@@ -274,7 +274,7 @@ func TestNotify_TheWaitOfAMergeForTheOwnerRunsTheCommandOnceWithTheRunItem(t *te
 	require.Equal(t, testProject, got[0].Project, "the notice runs in the project of the run")
 }
 
-// resumedAfterTheConfigChanges opens a wait of an hour under the facts of the first process, stops the engine in the sleep of the wait, moves the recorded deadline into the past and resumes the run under the facts of the second process.
+// resumedAfterTheConfigChanges opens a wait of an hour under the facts of the first process, stops the engine in the wait, moves the recorded deadline into the past and resumes the run under the facts of the second process.
 // It returns the notify requests that the resume sent and the outcome of the resumed run.
 func resumedAfterTheConfigChanges(t *testing.T, opened, resumed func(string) model.Project) (int, error) {
 	t.Helper()
@@ -295,7 +295,7 @@ func resumedAfterTheConfigChanges(t *testing.T, opened, resumed func(string) mod
 		ended <- runErr
 	}()
 
-	waitOn(t, inASleep(t, first))
+	stepRecorded(t, first, deadlineStep)
 	stop()
 	require.NoError(t, first.Shutdown(t.Context()))
 	require.Error(t, receive(t, ended))
@@ -303,7 +303,7 @@ func resumedAfterTheConfigChanges(t *testing.T, opened, resumed func(string) mod
 	before := len(notifyRequests(h))
 
 	encoded := base64.StdEncoding.EncodeToString([]byte(strconv.FormatInt(time.Now().Add(-time.Second).UnixMilli(), 10)))
-	_, err = sqlOf(t, h).ExecContext(t.Context(), "UPDATE operation_outputs SET output = ? WHERE workflow_uuid = ? AND function_name = 'DBOS.sleep'", encoded, testRun)
+	_, err = sqlOf(t, h).ExecContext(t.Context(), "UPDATE operation_outputs SET output = ? WHERE workflow_uuid = ? AND function_name = ?", encoded, testRun, deadlineStep)
 	require.NoError(t, err)
 
 	h.facts = resumed

@@ -37,7 +37,7 @@ func TestDryRun_ASleepAWaitAndARecvEndAtOnce(t *testing.T) {
 	assert.Contains(t, out.String(), "sleep:nap#1:", "the sleep prints its step")
 	assert.Contains(t, out.String(), "wait:deadline", "the record of the deadline of the wait stays")
 	assert.NotContains(t, out.String(), "DBOS.sleep", "no real sleep ran")
-	assert.NotContains(t, out.String(), "DBOS.recv", "no real receive ran")
+	assert.NotContains(t, out.String(), takeStep, "no real take ran")
 }
 
 func TestDryRun_AWaitWithNoDeadlineAndNoEntryIsRefused(t *testing.T) {

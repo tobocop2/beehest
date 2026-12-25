@@ -76,7 +76,7 @@ func TestIntegrationPullStep_ARecordOfAnOlderBuildHasAnEmptyError(t *testing.T) 
 		ended <- runErr
 	}()
 
-	waitOn(t, inASleep(t, first))
+	stepRecorded(t, first, deadlineStep)
 	stop()
 	require.NoError(t, first.Shutdown(t.Context()))
 	require.Error(t, receive(t, ended))

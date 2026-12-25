@@ -69,7 +69,7 @@ func requireStranded(t *testing.T, c *Client, module string) {
 	assert.Equal(t, testVersion, buildVersion(row.ApplicationVersion), "a refused run stays where it was")
 }
 
-func TestClient_ResumeOnThisBuildRefusesAWaitedRunWhoseOnlyCoreStepIsTheReceiveWhenTheCoreModuleChanged(t *testing.T) {
+func TestClient_ResumeOnThisBuildRefusesAWaitedRunWhoseOnlyInboxStepIsTheTakeWhenTheInboxModuleChanged(t *testing.T) {
 	t.Parallel()
 
 	forms := map[string]struct{ arguments, from string }{
@@ -81,22 +81,22 @@ func TestClient_ResumeOnThisBuildRefusesAWaitedRunWhoseOnlyCoreStepIsTheReceiveW
 			t.Parallel()
 
 			harness := waitedRun(t, waitThenFail(form.arguments), form.from)
-			other := buildWithModule(harness.client(t, otherBuild), moduleCore, coreVersion+1)
+			other := buildWithModule(harness.client(t, otherBuild), moduleInbox, inboxVersion+1)
 
 			names := namesOf(t, other)
-			require.Contains(t, names, "DBOS.recv", "the run recorded the receive of the answer")
+			require.Contains(t, names, takeStep, "the run recorded the take of the answer")
 
 			for _, step := range names {
 				_, named := kindOfStep(step)
 				require.False(t, named, "the run recorded no named step of any module, and %q is one: %v", step, names)
 			}
 
-			requireStranded(t, other, "core")
+			requireStranded(t, other, "inbox")
 		})
 	}
 }
 
-func TestClient_ResumeOnThisBuildRefusesAnAddressedWaitWhenTheCoreModuleChanged(t *testing.T) {
+func TestClient_ResumeOnThisBuildRefusesAnAddressedWaitWhenTheInboxModuleChanged(t *testing.T) {
 	t.Parallel()
 
 	forms := map[string]struct{ arguments, from, step string }{
@@ -110,25 +110,25 @@ func TestClient_ResumeOnThisBuildRefusesAnAddressedWaitWhenTheCoreModuleChanged(
 			t.Parallel()
 
 			harness := waitedRun(t, waitThenFail(form.arguments), form.from)
-			other := buildWithModule(harness.client(t, otherBuild), moduleCore, coreVersion+1)
+			other := buildWithModule(harness.client(t, otherBuild), moduleInbox, inboxVersion+1)
 
 			names := namesOf(t, other)
-			require.Contains(t, names, form.step, "the wait records this step before the receive")
-			require.Contains(t, names, "DBOS.recv")
+			require.Contains(t, names, form.step, "the wait records this step before the take")
+			require.Contains(t, names, takeStep)
 
-			requireStranded(t, other, "core")
+			requireStranded(t, other, "inbox")
 		})
 	}
 }
 
-func TestClient_ResumeOnThisBuildMovesAWaitedRunWhenTheCoreModuleDidNotChange(t *testing.T) {
+func TestClient_ResumeOnThisBuildMovesAWaitedRunWhenTheInboxModuleDidNotChange(t *testing.T) {
 	t.Parallel()
 
 	harness := waitedRun(t, waitThenFail(""), "")
 	other := buildWithModule(harness.client(t, otherBuild), moduleGate, gateVersion+1)
 
 	names := namesOf(t, other)
-	require.Contains(t, names, "DBOS.recv", "the run waited")
+	require.Contains(t, names, takeStep, "the run waited")
 	require.NotContains(t, modulesUsed(names), moduleGate, "the run recorded no step of the gate module")
 
 	require.NoError(t, other.ResumeOnThisBuild(testItem))
@@ -156,7 +156,7 @@ func TestClient_ResumeOnThisBuildMovesARunThatRecordedNothingOfCoreAndDidNotWait
 	other := buildWithModule(harness.client(t, otherBuild), moduleCore, coreVersion+1)
 
 	names := namesOf(t, other)
-	require.NotContains(t, names, "DBOS.recv", "the run did not wait")
+	require.NotContains(t, names, takeStep, "the run did not wait")
 	require.NotContains(t, modulesUsed(names), moduleCore, "the run recorded no step of the core module")
 
 	require.NoError(t, other.ResumeOnThisBuild(testItem))

@@ -52,7 +52,3 @@ require (
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.13.0 // indirect
 )
-
-// The fork is upstream v1.11.0 plus one change that upstream lacks: WithRewindKeepMessages, a rewind that keeps the messages of the run,
-// which beehest resume uses. Drop this line when a DBOS release has it.
-replace github.com/dbos-inc/dbos-transact-golang => github.com/tobocop2/dbos-transact-golang v1.11.0-beehest.1

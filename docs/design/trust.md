@@ -346,7 +346,7 @@ The engine has no text check of shell commands. An agent that runs `gh pr merge`
 
 ## Who answered a wait
 
-A wait with `to` and no `via` takes its answers from the inbox of the run. The engine does not prove the name: anyone who can run `beehest answer` on the run can give any listed name.
+A wait with `to` and no `via` takes its answers from the inbox of the run. The engine does not prove the name: anyone who can run `beehest answer` on the run, or write to `inbox.db`, can give any listed name.
 
 A wait with `to` and `via` takes its answers only from conversation comments on the item that `via` names. The engine reads each comment from the forge, with the login of its author, and counts it only when the login is in `to`. The result field `verified` records the login, the comment and the item. The inbox and `beehest answer` never count for such a wait.
 

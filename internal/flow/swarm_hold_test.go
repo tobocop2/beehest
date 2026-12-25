@@ -352,11 +352,11 @@ func TestFirstOf_AResumeUsesTheDeadlineThatTheFirstCallRecordedNotAFreshOne(t *t
 	require.NoError(t, receive(t, shutdown))
 
 	// The next engine recovers the run that the shutdown left pending, so the list is read through a client, before that engine exists.
-	// The look that the stop canceled records nothing, and no wait was recorded: the first engine stopped after the deadline and before the first look.
+	// The look that the stop canceled records nothing, and no take was recorded: the first engine stopped after the deadline and before the first look.
 	stopped := stepNamesIn(t, h.client(t, testVersion).flow, testRun)
 	assert.Contains(t, stopped, deadline, "the first engine recorded the deadline of the call")
 	assert.False(t, slices.ContainsFunc(stopped, func(name string) bool {
-		return strings.HasPrefix(name, "first_of:fan#1"+lookSuffix) || name == "DBOS.sleep"
+		return strings.HasPrefix(name, "first_of:fan#1"+lookSuffix) || name == takeStep
 	}), "the first engine stopped before the first look: %v (failed reads of the step list: %d)", stopped, readErrors.Load())
 
 	// The clock of the second run reads two hours later, from the first reading of the recovered run. The recorded deadline, one hour after the first call began, has passed, so the call returns the timer.

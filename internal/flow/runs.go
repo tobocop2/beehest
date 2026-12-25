@@ -194,11 +194,23 @@ func strandedError(stranded run, version string) error {
 			errStranded, stranded.Status.ID, stored, version)
 	}
 
-	moveWith := ""
+	otherWay := ""
 	if in, err := stranded.input(); err == nil {
-		moveWith = fmt.Sprintf(", or run beehest resume %s --on-this-build to move the run to this build from its last finished step", in.Item)
+		otherWay = wayToThisBuild(stranded, in.Item, version)
 	}
 
 	return fmt.Errorf("%w: %s started under version %s and this is %s. Start version %s to finish it%s",
-		errStranded, stranded.Status.ID, stored, version, buildVersion(stored), moveWith)
+		errStranded, stranded.Status.ID, stored, version, buildVersion(stored), otherWay)
+}
+
+// wayToThisBuild says how the item of a run of another build goes on under this one: the move of the run, or a new run when this build does not hold the messages of the run.
+func wayToThisBuild(stranded run, item, version string) string {
+	was, listed := parseVersions(stepListOf(stranded.Status.ApplicationVersion))
+	now, _ := parseVersions(stepListOf(version))
+
+	if _, changed := changedModule([]string{moduleInbox}, was, now); listed && changed {
+		return fmt.Sprintf(", or %sstart the item again on this one: beehest run %s. The run cannot move to this build, which does not hold its messages", endThere(stranded, item), item)
+	}
+
+	return fmt.Sprintf(", or run beehest resume %s --on-this-build to move the run to this build from its last finished step", item)
 }

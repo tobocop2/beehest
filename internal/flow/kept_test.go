@@ -130,7 +130,7 @@ func stuckKept(ctx dbos.Context, _ string) (string, error) {
 		return "", err
 	}
 
-	return awaitInbox(ctx)
+	return stayOpen(ctx)
 }
 
 func TestClient_StatusReportsAKeptFolderThatIsNotText(t *testing.T) {

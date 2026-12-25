@@ -167,6 +167,7 @@ func TestSpawnRetries_ASendWhoseReadOfTheChildFailsStopsTheStepAndFailsTheParent
 	engine := h.engineWith(t, func(e *Engine) {
 		store = e.ctx
 		e.ctx = &rowReadFails{Context: e.ctx}
+		e.deps.Clock.Poll = time.Millisecond // the send tries again until its limit
 	})
 
 	body := `def child(item):

@@ -97,8 +97,8 @@ func TestClient_ResumeOnThisBuildRefusesARunRecordedUnderAgentModule5(t *testing
 func TestClient_ResumeOnThisBuildRefusesARunRecordedUnderCoreModule3(t *testing.T) {
 	t.Parallel()
 
-	// Core module 3 recorded no wait:notify step. A replay of its wait under this build expects that step where the record holds the receive.
-	harness, _, other := strandedHarness(t)
+	// The run recorded a step of core module 3, so it stays with the build that recorded it.
+	harness, _, other := strandedHarnessOf(t, factsWaitFlow)
 	_, err := sqlOf(t, harness).ExecContext(t.Context(), "UPDATE workflow_status SET application_version = ? WHERE workflow_uuid = ?",
 		versionWithModule(testVersion, moduleCore, 3), testRun)
 	require.NoError(t, err)
@@ -114,7 +114,7 @@ func TestClient_ResumeOnThisBuildRefusesARunRecordedUnderCoreModule7(t *testing.
 	t.Parallel()
 
 	// Core module 7 recorded the result of command and write with no attempts field. The run stays with the build that recorded it.
-	harness, _, other := strandedHarness(t)
+	harness, _, other := strandedHarnessOf(t, factsWaitFlow)
 	_, err := sqlOf(t, harness).ExecContext(t.Context(), "UPDATE workflow_status SET application_version = ? WHERE workflow_uuid = ?",
 		versionWithModule(testVersion, moduleCore, 7), testRun)
 	require.NoError(t, err)
@@ -145,7 +145,7 @@ func TestClient_ResumeOnThisBuildRefusesARunThatRecordedAGateStepWhenTheGateModu
 	require.ErrorContains(t, err, "gate module")
 }
 
-func TestClient_ResumeOnThisBuildMovesARunStoredUnderTheSingleVersionOfTheSteps(t *testing.T) {
+func TestClient_ResumeOnThisBuildRefusesARunStoredUnderTheSingleVersionOfTheStepsForItsMessages(t *testing.T) {
 	t.Parallel()
 
 	harness, _, other := strandedHarness(t)
@@ -155,14 +155,10 @@ func TestClient_ResumeOnThisBuildMovesARunStoredUnderTheSingleVersionOfTheSteps(
 	buildAtVersionOne(other)
 	expireLease(harness)
 
-	require.NoError(t, other.ResumeOnThisBuild(testItem), "the single version stands for every module at version 1, and this build has the core module (wait:notify) and the agent module at version 1")
-
-	row, rowErr := other.row(testRun)
-	require.NoError(t, rowErr)
-	assert.Equal(t, other.version, row.ApplicationVersion)
+	requireStranded(t, other, "inbox")
 }
 
-func TestClient_ResumeOnThisBuildRefusesARunStoredUnderTheSingleVersionOfTheStepsWhenTheCoreModuleChanged(t *testing.T) {
+func TestClient_ResumeOnThisBuildRefusesAWaitingRunOfTheSingleVersionForItsMessagesBeforeAnyOtherModule(t *testing.T) {
 	t.Parallel()
 
 	harness := newHarness(t)
@@ -177,15 +173,14 @@ func TestClient_ResumeOnThisBuildRefusesARunStoredUnderTheSingleVersionOfTheStep
 
 	expireLease(harness)
 
-	require.ErrorContains(t, other.ResumeOnThisBuild(testItem), fmt.Sprintf("core module at version 1 and this build has version %d", coreVersion),
-		"the facts result of the old build has another list of fields than the core module of this build")
+	requireStranded(t, other, "inbox")
 }
 
-func TestClient_ResumeOnThisBuildRefusesARunStoredUnderTheSingleVersionWhenAUsedModuleChanged(t *testing.T) {
+func TestClient_ResumeOnThisBuildRefusesARunWhoseListHasTheInboxModuleWhenAUsedModuleChanged(t *testing.T) {
 	t.Parallel()
 
 	harness, _, other := strandedHarness(t)
-	_, err := sqlOf(t, harness).ExecContext(t.Context(), "UPDATE workflow_status SET application_version = ? WHERE workflow_uuid = ?", testVersion+"+"+stepsVersion, testRun)
+	_, err := sqlOf(t, harness).ExecContext(t.Context(), "UPDATE workflow_status SET application_version = ? WHERE workflow_uuid = ?", testVersion+"+core1.agent1.inbox"+strconv.Itoa(inboxVersion), testRun)
 	require.NoError(t, err)
 
 	other.version = versionWithModule(otherBuild, moduleCore, 1) // the core module matches, so the agent module is the first that differs
@@ -231,7 +226,7 @@ func TestClient_ResumeOnThisBuildMovesARunStoredUnderAListOfSomeModules(t *testi
 	t.Parallel()
 
 	harness, _, other := strandedHarness(t)
-	_, err := sqlOf(t, harness).ExecContext(t.Context(), "UPDATE workflow_status SET application_version = ? WHERE workflow_uuid = ?", testVersion+"+core"+strconv.Itoa(coreVersion)+".agent"+strconv.Itoa(agentVersion)+".forge"+strconv.Itoa(forgeVersion), testRun)
+	_, err := sqlOf(t, harness).ExecContext(t.Context(), "UPDATE workflow_status SET application_version = ? WHERE workflow_uuid = ?", testVersion+"+core"+strconv.Itoa(coreVersion)+".agent"+strconv.Itoa(agentVersion)+".forge"+strconv.Itoa(forgeVersion)+".inbox"+strconv.Itoa(inboxVersion), testRun)
 	require.NoError(t, err)
 
 	buildWithModule(other, moduleGate, gateVersion+1)

@@ -34,20 +34,9 @@ func inFlow(t *testing.T, body func(ctx dbos.Context) error) error {
 	handle, err := dbos.RunWorkflow(flowCtx, workflow, stuckItemName, dbos.WithWorkflowID(stuckItemID))
 	require.NoError(t, err)
 
-	if body != nil {
-		sendVoiceSoon(t, flowCtx)
-	}
-
 	_, err = resultOfHandle(t, handle)
 
 	return err
-}
-
-// sendVoiceSoon sends the voice of ana to the workflow. A workflow that never receives it leaves the message unread.
-func sendVoiceSoon(t *testing.T, flowCtx dbos.Context) {
-	t.Helper()
-
-	require.NoError(t, sendAnswerEnvelope(flowCtx, stuckItemID, voice{Wait: "w", From: "ana", Text: "yes"}))
 }
 
 func TestWaitRemind_ADeadlineSoFarAheadThatItsReminderCannotBeShownFailsTheWait(t *testing.T) {
@@ -74,6 +63,7 @@ func TestWaitRemind_AVoiceThatCannotBeShownFailsTheCount(t *testing.T) {
 	t.Parallel()
 
 	engine := idleEngine(t, newHarness(t))
+	require.NoError(t, sendAnswerEnvelope(t.Context(), engine.inbox, stuckItemID, voice{Wait: "w", From: "ana", Text: "yes"}))
 
 	err := inFlow(t, func(ctx dbos.Context) error {
 		asked := &Asked{Wait: "w", From: []string{"ana"}, Quorum: 1, NextRemind: farOff}

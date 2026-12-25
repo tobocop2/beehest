@@ -61,7 +61,7 @@ func stuckAsk(ctx dbos.Context, _ string) (string, error) {
 		return "", err
 	}
 
-	return awaitInbox(ctx)
+	return stayOpen(ctx)
 }
 
 func TestClient_StatusAndAnswerReportAnAskThatIsNotARecord(t *testing.T) {
@@ -115,7 +115,7 @@ func TestWait_AVoiceTheWaitRefusesIsDroppedAndAWindowWithNoVoiceReceivesAgain(t 
 	require.NoError(t, err)
 	waitOn(t, windowsEndedBy(runOfEngine(t, engine), before+5))
 
-	require.NoError(t, sendAnswerEnvelope(client.flow, testRun, voice{From: "zed", Text: "yes"}))
+	require.NoError(t, sendAnswerEnvelope(t.Context(), client.inbox, testRun, voice{From: "zed", Text: "yes"}))
 
 	// The windows that end after the voice show that the run dropped it.
 	before, err = runOfEngine(t, engine).windowsEnded()

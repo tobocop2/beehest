@@ -16,8 +16,15 @@ const otherBuild = "v2"
 func strandedHarness(t *testing.T) (*harness, *Engine, *Client) {
 	t.Helper()
 
+	return strandedHarnessOf(t, waitFlow)
+}
+
+// strandedHarnessOf is strandedHarness with a run of the given workflow file, which must ask the owner.
+func strandedHarnessOf(t *testing.T, text string) (*harness, *Engine, *Client) {
+	t.Helper()
+
 	harness := newHarness(t)
-	harness.flowIs(t, waitFlow)
+	harness.flowIs(t, text)
 	engine := harness.engine(t)
 
 	runInBackground(engine, testItem)
