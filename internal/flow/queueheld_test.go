@@ -41,17 +41,17 @@ func TestQueue_AnItemThatAnotherPersonHoldsIsNotReady(t *testing.T) {
 		arguments string
 		want      string
 	}{
-		"one_other_person":                     {assignedItem("21", "bob", "bob"), "", "hold 11 assigned to bob"},
-		"two_other_persons":                    {assignedItem("21", "bob,carol", "bob,carol"), "", "hold 11 assigned to bob,carol"},
-		"another_person_with_own_logins_given": {assignedItem("21", "bob", "bob"), own, "hold 11 assigned to bob"},
-		"the_account_shares_it_with_another":   {assignedItem("21", "bob,ann", "bob"), "", "hold 11 assigned to bob"},
-		"an_own_login_shares_it_with_another":  {assignedItem("21", "bob,Ann", "bob,Ann"), own, "hold 11 assigned to bob"},
-		"an_id_that_the_tracker_cannot_name":   {assignedItem("21", "m-unlisted", "m-unlisted"), "", "hold 11 assigned to m-unlisted"},
-		"control_no_assignee":                  {assignedItem("21", "", ""), "", "ready 0 "},
-		"control_the_account_of_the_tracker":   {assignedItem("21", "ann", ""), "", "ready 0 "},
-		"control_an_own_login_in_another_case": {assignedItem("21", "Ann", "Ann"), own, "ready 0 "},
+		"one_other_person":                         {assignedItem("21", "bob", "bob"), "", "hold 11 assigned to bob"},
+		"two_other_persons":                        {assignedItem("21", "bob,carol", "bob,carol"), "", "hold 11 assigned to bob,carol"},
+		"another_person_with_own_logins_given":     {assignedItem("21", "bob", "bob"), own, "hold 11 assigned to bob"},
+		"the_account_shares_it_with_another":       {assignedItem("21", "bob,ann", "bob"), "", "hold 11 assigned to bob"},
+		"an_own_login_shares_it_with_another":      {assignedItem("21", "bob,Ann", "bob,Ann"), own, "hold 11 assigned to bob"},
+		"an_id_that_the_tracker_cannot_name":       {assignedItem("21", "m-unlisted", "m-unlisted"), "", "hold 11 assigned to m-unlisted"},
+		"control_no_assignee":                      {assignedItem("21", "", ""), "", "ready 0 "},
+		"control_the_account_of_the_tracker":       {assignedItem("21", "ann", ""), "", "ready 0 "},
+		"control_an_own_login_in_another_case":     {assignedItem("21", "Ann", "Ann"), own, "ready 0 "},
 		"control_an_own_login_written_in_capitals": {assignedItem("21", "ann", "ann"), `, own = {"logins": ["Ann"]}`, "ready 0 "},
-		"control_a_hold_label_gives_no_code":  {held, "", "hold 0 "},
+		"control_a_hold_label_gives_no_code":       {held, "", "hold 0 "},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
