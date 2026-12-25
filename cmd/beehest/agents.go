@@ -403,9 +403,23 @@ func (a agents) runCosted(ctx context.Context, tap *sessionTap, spec agent.Spec,
 		tap.keepFirst()
 	}
 
-	result.Spend = tap.spent(modelName, result.Streamed)
+	result.Spend = stopMarks(tap.spent(modelName, result.Streamed), result.Closing, tap.reported())
 
 	return result
+}
+
+// stopMarks marks the spend of a run that beehest stopped. The CLI estimates the answer that the stop cut, so a cost that it wrote after the stop is an
+// estimate. A cost of the CLI from before the stop (reported) is only a part of the cost.
+func stopMarks(spend agent.Spend, closing agent.Closing, reported bool) agent.Spend {
+	switch closing {
+	case agent.ClosedWithCost:
+		spend.Estimated = spend.Estimated || spend.Cost > 0
+	case agent.ClosedWithoutCost:
+		spend.Partial = reported
+	case agent.NotStopped:
+	}
+
+	return spend
 }
 
 // unpricedCapNote returns the reason why a run cannot start, or "" when it can. A dollar cap on a CLI that does not cap dollars itself is checked against the
@@ -918,6 +932,14 @@ func (t *sessionTap) spent(modelName string, streamed float64) agent.Spend {
 	spend.Tokens, spend.Counted = t.usage, t.counted
 
 	return spend
+}
+
+// reported says whether a result line of the run gave its cost.
+func (t *sessionTap) reported() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	return t.cost > 0
 }
 
 // charge returns the reported cost less the cost that is on record for the earlier runs of the session, and at least the cost of the turns of this run.

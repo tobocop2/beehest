@@ -1,0 +1,60 @@
+# A clean stop ends the engine in a step of a Claude Code that reports on an interrupt and ignores it. No process of the step stays, and the step counts at
+# the cap of one agent run.
+isolate
+# The engine reads the start time of a process from ps, which isolate does not offer. Without ps it records no process.
+env PATH=$PATH${:}/usr/bin${:}/bin
+env BEEHEST_AGENTS_MAX_TREE_BUDGET_USD=50
+env BEEHEST_AGENTS_MAX_RUN_BUDGET_USD=50
+env BEEHEST_AGENTS_MAX_BUDGET_USD=5
+
+exec git init -q -b main origin
+exec git -C origin add readme.txt
+exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m start
+example local/project.star config/projects/local.star
+replace config/projects/local.star '~/work/your-repo' $WORK/origin
+replace config/projects/local.star 'sandbox = "on",' 'sandbox = "off",'
+subst fake/claude
+chmod 755 fake/claude
+cp body.txt fake/hang
+
+exec beehestreal item add local paint-door --title 'Paint the door' --body-file body.txt
+! exec beehestreal run paint-door local --workflow flow/wf.star &
+waitsession s1
+oldrun recorded 1
+kill -INT
+wait
+oldrun gone
+
+rm fake/hang
+exec beehestreal run paint-door local --workflow flow/wf.star
+stdout 'item paint-door finished'
+
+# 5.00 for the stopped start, and 1.50 for the one that ended.
+exec beehestreal status item-paint-door-r1 --json
+stdout '"cost_usd": ?6.5'
+stdout '"cost_estimated": ?true'
+
+-- origin/readme.txt --
+The source repository.
+-- body.txt --
+Paint the door.
+-- flow/wf.star --
+def main(item):
+    agent(name = "paint", prompt = "prompts/paint.md", model = "m")
+-- flow/prompts/paint.md --
+Paint the door.
+-- fake/claude --
+#!/bin/sh
+# It keeps a transcript where Claude Code does, so the engine can resume the session. With the file hang, the step names its session, ignores SIGINT and does
+# not end.
+if [ "$1" = --version ]; then echo '2.9.9 (Claude Code)'; exit 0; fi
+if [ -e "@WORK@/fake/hang" ]; then trap '' INT; fi
+echo "start: $*" >> "@WORK@/starts"
+IFS= read -r prompt
+session=s1
+transcripts="$CLAUDE_CONFIG_DIR/projects/$(pwd | tr -c 'a-zA-Z0-9\n' '-')"
+mkdir -p "$transcripts"
+echo '{}' >> "$transcripts/$session.jsonl"
+echo '{"type":"system","subtype":"init","claude_code_version":"2.9.9","session_id":"'"$session"'"}'
+while [ -e "@WORK@/fake/hang" ]; do sleep 0.1; done
+echo '{"type":"result","session_id":"'"$session"'","total_cost_usd":1.5,"result":"done"}'

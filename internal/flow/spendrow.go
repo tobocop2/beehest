@@ -67,18 +67,21 @@ func (e *Engine) bound(in PhaseInput) sql.NullFloat64 {
 
 // settleSpend returns the output with the cost that the caps count. A run that reported dollars keeps them. A run that a timeout, a cancel, the context cap or a stop of the
 // engine ended with no report counts at its bound. With no bound, the context cap and a stop of the engine leave the cost unknown.
+// A partial cost (agent.Spend.Partial) is no report: the run counts at the higher of that cost and its bound, and keeps the cost when it has no bound.
 func (e *Engine) settleSpend(in PhaseInput, out PhaseOutput) PhaseOutput {
 	stopped := e.ctx.Err() != nil
 	full := out.Outcome == agent.OutcomeContextCap
-	reported := out.Cost > 0 || out.Estimated
+	reported := (out.Cost > 0 || out.Estimated) && !out.Partial
+	cut := out.Partial || stopped || full || slices.Contains([]agent.Outcome{agent.OutcomeTimedOut, agent.OutcomeIdle, agent.OutcomeCancelled}, out.Outcome)
+	bound := e.bound(in)
 
-	if reported || !stopped && !full && !slices.Contains([]agent.Outcome{agent.OutcomeTimedOut, agent.OutcomeIdle, agent.OutcomeCancelled}, out.Outcome) {
+	if reported || !cut || out.Partial && !bound.Valid {
 		return out
 	}
 
-	switch bound := e.bound(in); {
+	switch {
 	case bound.Valid:
-		out.Cost, out.Estimated, out.Unknown = bound.Float64, true, false
+		out.Cost, out.Estimated, out.Unknown = max(out.Cost, bound.Float64), true, false
 	case stopped || full:
 		out.Unknown = true
 	}
