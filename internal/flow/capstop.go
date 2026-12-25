@@ -58,7 +58,7 @@ type capLimit struct {
 // capLookStepName is the step of a phase that looks at the run cap and the tree cap before the agent starts.
 const capLookStepName = "agent/caps"
 
-// lookAtCaps is the look at the caps that opens a phase, as a recorded step. A rerun of the phase rewinds to it, so every agent run looks first.
+// lookAtCaps is the look at the caps that opens a phase, as a recorded step, so every agent run looks first.
 func (e *Engine) lookAtCaps(ctx dbos.Context, in PhaseInput) (capCheck, error) {
 	return runStep(e, ctx, capLookStepName, func(context.Context) (capCheck, error) {
 		return e.checkCaps(in.Call, in.Run, in.Login)
@@ -201,15 +201,19 @@ func (e *Engine) recordsByRun() func(run string) ([]dbos.StepInfo, error) {
 
 // allFree says whether each of the executions ran a model that the config declares free.
 func (e *Engine) allFree(unpriced []ledger.Unpriced) (bool, error) {
-	recordsOf := e.recordsByRun()
+	phasesOfRun := map[string][]startedPhase{}
 
 	for _, row := range unpriced {
-		records, err := recordsOf(row.Run)
-		if err != nil {
-			return false, err
+		if _, read := phasesOfRun[row.Run]; !read {
+			phases, err := startedPhases(e.store(), dbos.WithFilterParentWorkflowID(row.Run))
+			if err != nil {
+				return false, fmt.Errorf("read the models of %s: %w", row.Run, err)
+			}
+
+			phasesOfRun[row.Run] = phases
 		}
 
-		if !e.ranFree(records, row) {
+		if !e.ranFree(phasesOfRun[row.Run], row) {
 			return false, nil
 		}
 	}
@@ -217,14 +221,18 @@ func (e *Engine) allFree(unpriced []ledger.Unpriced) (bool, error) {
 	return true, nil
 }
 
-// ranFree says whether the records of the run of an execution prove that it ran a free model: the render step of its call ended before the execution started and names one.
-// A render that ran again after the execution can name another model, a render with no end time has no known place in time, and a run whose records are deleted proves nothing.
-func (e *Engine) ranFree(records []dbos.StepInfo, row ledger.Unpriced) bool {
-	render := strings.TrimSuffix(row.Name, ledger.RerunMark) + renderSub
+// ranFree says whether the phases of the run of an execution, the oldest first, prove that it ran a free model: the last phase of its call that the run made before the execution started names one.
+// A later phase can name another model, and a run whose phases are deleted proves nothing.
+func (e *Engine) ranFree(phases []startedPhase, row ledger.Unpriced) bool {
+	call, free := strings.TrimSuffix(row.Name, ledger.RerunMark), false
 
-	return slices.ContainsFunc(records, func(record dbos.StepInfo) bool {
-		return record.StepName == render && !record.CompletedAt.IsZero() && !record.CompletedAt.After(row.At) && e.freeModels[textOf(recordedOutputs(record)[recordedModel])]
-	})
+	for _, phase := range phases {
+		if phase.Call == call && !phase.made.After(row.At) {
+			free = e.freeModels[phase.Model]
+		}
+	}
+
+	return free
 }
 
 // ownSpend sums the recorded cost of the item run id, the failed runs that a resume kept and the executions that no record counts included, and lists the executions with no cost that can clear it.

@@ -42,15 +42,21 @@ func TestClient_ResumeOnThisBuildMovesTheWholeTreeOfAFailedRun(t *testing.T) {
 	require.Greater(t, len(rows), 1, "the failed run has a phase")
 
 	for _, row := range rows {
-		if row.Name == itemName || row.Name == phaseName {
-			assert.Equal(t, other.version, row.ApplicationVersion, "%s moves with the run", row.ID)
+		if row.Name == itemName {
+			assert.Equal(t, other.version, row.ApplicationVersion, "%s moves", row.ID)
 		}
 	}
 
 	harness.opts.Version = otherBuild
-	done := runInBackground(harness.engine(t), testItem)
+	engine = harness.engine(t)
+	done := runInBackground(engine, testItem)
 
 	require.NoError(t, receive(t, done).err)
+
+	phases := phaseRows(t, engine, testRun)
+	require.Len(t, phases, 2)
+	assert.NotEqual(t, other.version, phases[0].ApplicationVersion, "the failed phase keeps the build that ran it")
+	assert.Equal(t, other.version, phases[1].ApplicationVersion, "the new phase runs on the build of the move")
 }
 
 func TestClient_ResumeOnThisBuildRefusesARunWhoseLeaseIsLive(t *testing.T) {

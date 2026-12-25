@@ -67,7 +67,7 @@ The workflow runs these steps in order:
 
 1. Read who wrote the item, in the step `origin`. A foreign item that the run may not hold ends the run here, with no claim (see [trust](trust.md)).
 2. Claim the item.
-3. For a round item, make its worktree in a recorded step that stores the commit of the worktree (see "The folder of a program" in the workflow files). A resume replays the step, so the run keeps the commit that it started on, and a later step makes a removed worktree again at that commit. Any other item gets its worktree from its first `agent` call. The phase of each `agent` call also makes a removed worktree again before its agent starts, from the branch of the item or at the stored commit of a round item. A phase that a resume reopens before its run replays therefore finds the folder.
+3. For a round item, make its worktree in a recorded step that stores the commit of the worktree (see "The folder of a program" in the workflow files). A resume replays the step, so the run keeps the commit that it started on, and a later step makes a removed worktree again at that commit. Any other item gets its worktree from its first `agent` call. The phase of each `agent` call also makes a removed worktree again before its agent starts, from the branch of the item or at the stored commit of a round item.
 4. Run `main(item)` of the workflow file on one Starlark thread. Each builtin call runs as a recorded step, so a restart replays `main` and skips the steps that finished. Then run `finish(item)` if the file defines it, unless the run was canceled.
 5. Release the worktree, then release the claim.
 
@@ -244,7 +244,7 @@ For try `t` and run `k` (from 0) inside the try, the call records these steps:
 | The overload goes on past the fifth wait | Fails with the error of the case with no reset time, in the limit step. A limit with a reset time between two overloads starts the backoff again. |
 | The provider refuses for a reason that no wait cures (usage credits, a pause of the organization) | Fails at once, with no limit step. |
 
-The usage read is the one that the login pick uses, over the login of the run. It dates a limit only while the login is over a usage cap of the pool. A failed read fails the phase, and the error says to run `beehest resume <item>`. In the cases that fail, the phase is the failed step, and the run records no limit step. The phase input of a rerun after a past reset holds `reset_passed`, so the phase knows that a second past reset fails. `beehest resume <item>` reopens the failed phase, as it reopens any failed agent run, and the agent runs again. The cost of the failed run counts once, in the cost record of a failed run.
+The usage read is the one that the login pick uses, over the login of the run. It dates a limit only while the login is over a usage cap of the pool. A failed read fails the phase, and the error says to run `beehest resume <item>`. In the cases that fail, the phase is the failed step, and the run records no limit step. The phase input of a rerun after a past reset holds `reset_passed`, so the phase knows that a second past reset fails. `beehest resume <item>` starts the call again as a new phase, as it does for any failed agent run. The cost of the failed run counts once, in the cost record of a failed run.
 
 ### The `rewrote` output
 
@@ -353,7 +353,7 @@ A CLI with no budget option refuses the run, unless it reports the dollars of ea
 - While a cap holds a step, the item run queues one phase with no agent run for each look: at most one a minute. The phase holds a slot of the agents queue only for the look.
 - The check reads the cap from the config of the engine that runs it. To resume a held round, raise the cap (or set it to 0) and restart the engine.
 - A cost that is unknown for an earlier step still fails the step, unless its model is declared free: the cap cannot be checked against it.
-- The sum comes from recorded costs, so a replay gives the same answer. The cost of a failed run goes to the DBOS stream `failed_runs` of the item run. A rewind keeps the entries of a stream, so after `beehest resume` the sum still holds the cost of the failed run. The resume rewinds a failed phase to its look, so the rerun of the agent step looks at the caps first and counts the cost.
+- The sum comes from recorded costs, so a replay gives the same answer. The cost of a failed run goes to the DBOS stream `failed_runs` of the item run. A rewind keeps the entries of a stream, so after `beehest resume` the sum still holds the cost of the failed run. The resume starts the call as a new phase, which opens with its own look, so the rerun of the agent step looks at the caps first and counts the cost.
 
 **The cap of an item tree: `agents.max_tree_budget_usd`** (or `BEEHEST_AGENTS_MAX_TREE_BUDGET_USD`). It caps the sum for the root run and every run it spawns.
 
@@ -747,7 +747,7 @@ A phase asks, by the id of the run that queued it, whether that run holds a trus
 
 The phase asks before it renders its prompt. The prompt is keyed by the run id, so the prompt of a lost run never replaces the prompt of a new run.
 
-A phase that `beehest resume` reopened waits for its run to take the claim again. It waits while the run is open, and for 3 seconds when the run is not open yet. A phase whose run ended stops after those 3 seconds. So no second `beehest run` can reclaim the item while the first run still works on it.
+A gate that `beehest resume` reopened waits for its run to take the claim again. It waits while the run is open, and for 3 seconds when the run is not open yet. A gate or a phase whose run ended stops after those 3 seconds. So no second `beehest run` can reclaim the item while the first run still works on it. A resume reopens no phase: the run queues a new one when it holds its claim (see [A call that runs again](#a-call-that-runs-again)).
 
 #### The check before a write
 
@@ -793,9 +793,18 @@ The release runs beside the tick, so a slow tracker delays no renewal and no sca
 
 DBOS records a step when it ends, so a step that is lost in the middle leaves no record. The phase writes its own start mark, the step `agent/start<n>`, before it starts the agent. A recovered phase finds the marks of the earlier starts. Each earlier start that has no end was lost.
 
-Every rewind that beehest does goes back to the look at the caps that opens the phase, before the start marks, so the rewind drops the marks with the step. This covers a failed step and a canceled one. So a start with no end exists only after the process was lost, and a cancel followed by `beehest resume` is not a loss.
+A recovered phase is one that the engine lost. A phase that failed or was canceled is never opened again, so its marks reach no later start. A cancel followed by `beehest resume` is not a loss.
 
-A rewind of the phase, after a failure or a cancel, goes back to the first look or start mark that has no agent step after it. It drops the look and every mark and loss record of that sequence, so a resumed phase looks at the caps again and starts clean.
+#### A call that runs again
+
+A phase that failed or was canceled stays as it ended. `beehest resume` rewinds the run to the step that started the phase, and the run starts the `agent()` call again as a new phase.
+
+- The new phase takes the settings of the call as the workflow file has them now, looks at the caps and starts clean.
+- The first phase of a call has the id that DBOS gives to a child: the run id and the step number. The next ones add `-r2`, `-r3` and so on. The run reads the store to find the first id with no failed or canceled phase. The id is recorded with the child, so a replay joins the same phase.
+- The run queues the phase itself, so the phase holds a login only while its run works. If the resume queued the phase, a run that waits for a place could hold the login that the runs before it need, and the round would hang.
+- Each phase keeps its cost, its log and its session. The cost of the run counts each phase once.
+- `beehest status` shows the runner and the model of the last phase of the call. A cost that no agent reported is free only when the phase that ran it names a free model.
+- A delete of the run deletes all its phases.
 
 #### The loss record
 
@@ -810,7 +819,7 @@ The phase records the loss in the step `agent/lost<n>`, a recorded step in the r
 
 The agent step saves the session id of the agent while the agent runs. The tap of the output gives each new id to the engine at the line that holds it, which is the `init` line, before any tool call. The engine writes the id as the DBOS event `session` of the phase, with `SetEvent` from the context of the agent step. That write takes no step id, so the step count stays the same. A saver goroutine does the write, and the tap only gives it the newest id, so a slow write never stops the reading of the output. While the store is down, DBOS retries the write until the step ends: the agent runs on, and the idle timer still sees its output. The step waits for the saver before it records its output, so the event comes first. A saved id adds the line "saved the session of the agent" with the item and the session to `flow.log`. A refused write logs a warning and the run goes on. No side file holds the id.
 
-The `agent/lost<n>` step reads the event of the phase with the context of the engine, because DBOS refuses a read of an event inside a step. The record holds the id as `session`, so a second replay resumes the same session. A rewind of the phase drops the event with the agent step that wrote it, so a rerun after `beehest resume` starts a fresh session.
+The `agent/lost<n>` step reads the event of the phase with the context of the engine, because DBOS refuses a read of an event inside a step. The record holds the id as `session`, so a second replay resumes the same session. A new phase holds no event, so a rerun after `beehest resume` starts a fresh session.
 
 The record also holds `diff_stat`: the output of `git diff --stat --stat-count=50 <start commit>` in the item folder. The start commit is the head that the render step of the call read. The summary covers the commits of the lost agent and its edits to tracked files, for any history of the folder (amend, rebase, reset). A plain folder has no start commit and no summary.
 
@@ -822,7 +831,7 @@ For a call with `edits = False`, the engine reads the tracked files that differ 
 
 When the loss record holds a session, the agents layer decides once, before the start, whether the session can resume. It cannot resume when the CLI of the runner has no resume option, or when the transcript file of the session is missing (a moved worktree, a cleaned login folder, another login). Codex finds its file by the session id under the folder `sessions` of the login folder, in whatever dated folder holds it. A session that can resume starts with `--resume <id>` and a short prompt: the engine stopped after N minutes, continue the step, the brief and the output file are earlier in the session. The phase output records `resumed`. The saved session wins over the `resume` keyword of the call.
 
-The rerun after a provider limit uses the same decision. The phase input of the rerun holds `limited`: the session of the limit record, the note of the limit and the prompt of the resumed session (the limit of the login stopped you, it has reset, continue the step). The note of the limit says that the limit of the login stopped the step, then holds the same diff summary and the same request to read `git status` and `git diff` as the note of a lost step. Each rerun of a try starts from the input of the try, so two limits in a row give one note. If the rerun itself is lost after it named a session, that newer session wins. If it is lost before it named one, the note of the loss goes into the prompt and the rerun resumes the limited session. `beehest resume` of a rerun that failed keeps the phase input, so it resumes the limited session again. A run that recorded an agent step under an earlier agent module does not move to this build: `resume --on-this-build` refuses it, as it refuses any run that recorded a step of a module whose version changed. Start such an item again.
+The rerun after a provider limit uses the same decision. The phase input of the rerun holds `limited`: the session of the limit record, the note of the limit and the prompt of the resumed session (the limit of the login stopped you, it has reset, continue the step). The note of the limit says that the limit of the login stopped the step, then holds the same diff summary and the same request to read `git status` and `git diff` as the note of a lost step. Each rerun of a try starts from the input of the try, so two limits in a row give one note. If the rerun itself is lost after it named a session, that newer session wins. If it is lost before it named one, the note of the loss goes into the prompt and the rerun resumes the limited session. After `beehest resume` of a rerun that failed, the new phase holds the same `limited`, so it resumes the limited session again. A run that recorded an agent step under an earlier agent module does not move to this build: `resume --on-this-build` refuses it, as it refuses any run that recorded a step of a module whose version changed. Start such an item again.
 
 A session that cannot resume, and a loss before the agent named a session, start the agent again with the prompt and the note. Codex resumes a lost run when a rollout file with the session id exists. Gemini names a session file by time, and the adapter returns a path that no file holds, so a lost Gemini run starts again with the note. OpenCode keeps every session in one database, so the check asks OpenCode with its export command, and it resumes a lost run when the exit code is 0. A start that the CLI refuses at run time fails the step as any failed run does.
 
@@ -891,7 +900,7 @@ DBOS recovers only the runs of its own application version. So this command uses
 
 - The run keeps its id and its finished steps.
 - A run that is open is cancelled first, because DBOS rewinds only a run that ended.
-- Every phase and child run of the run that is open, failed or cancelled moves with it.
+- Every child run and gate of the run that is open, failed or cancelled moves with it. A phase that failed or was cancelled keeps its build, and the call runs again as a new phase on this build.
 
 The command refuses in these cases:
 
@@ -910,7 +919,7 @@ A stored version that ends in `+star30` stands for every module but the inbox mo
 
 #### `beehest resume <item> --on-this-file`
 
-A run replays the files that it pinned when it started. This command puts the run on the files as they are now, and keeps the finished steps. The same move as `--on-this-build` does the work: under `probe.lock` it cancels an open run, writes the pin, and rewinds the run and the phases that the cancel reached. The pin comes after the cancel, so a cancel that fails leaves no pin on a run that did not move. A pin that cannot be written leaves the run canceled, and the error names the command to run again.
+A run replays the files that it pinned when it started. This command puts the run on the files as they are now, and keeps the finished steps. The same move as `--on-this-build` does the work: under `probe.lock` it cancels an open run, writes the pin, and rewinds the run and the gates that the cancel reached. The pin comes after the cancel, so a cancel that fails leaves no pin on a run that did not move. A pin that cannot be written leaves the run canceled, and the error names the command to run again.
 
 - The pin is the attribute `pin` of the DBOS row of the run and of each item run below it. It holds the path and the SHA-256 of each file. The attribute is written with the merge option, so the attribute `move` stays. A reader takes the pin from the attribute and falls back to the input of the run when the attribute is not set.
 - The engine opens the files of the run with that pin at each start and each replay, and a child that `spawn` starts copies the pin that is in force.

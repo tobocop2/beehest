@@ -181,6 +181,8 @@ At the start of a run, the engine pins the SHA-256 of the workflow file and of e
 
 - The command reads the workflow file and each file it loads, and stores that pin on the run. The run keeps its id and its finished steps, and replays them over the new file. A child run of the run takes the same pin.
 - A change after the step that the run reached goes on at once, and the run ends done on the new file.
+- An edit of an `agent()` call that failed or was cancelled reaches the agent when the call runs again. This holds for `max_budget_usd`, `max_context_percent`, `model`, `runner`, `timeout`, `idle_timeout`, `subagents`, `resume` and `outputs`.
+- An edit of `prompt`, `inputs` or `data` of such a call does not reach the agent, because the run recorded the prompt and the data before the agent started. The same holds for `sandbox`, `skill`, `pin` and `label`. An edit of `edits` ends the run as failed, as a change before the reached step does. To use such an edit, run `beehest cancel <item>` and start a new run.
 - A change before the reached step ends the run as failed at the first step that differs. The error names the line of the file, the recorded step and the commands that go on. No new step runs, and nothing that the run wrote is undone. To finish the run, restore the file and run the command again. To start the item again with the changed file, run `beehest resume <item>`, then `beehest cancel <item>`, then `beehest run <item>`.
 - A file that did not change is no error. A run that ended resumes as `beehest resume` does, and an open run is reopened.
 - A run of another build is refused, as `beehest resume` refuses it. Give `--on-this-build` and `--on-this-file` together to move the run and put it on the file in one move.

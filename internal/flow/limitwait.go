@@ -177,7 +177,7 @@ func undated(in PhaseInput, limit agent.Limit) error {
 }
 
 // limitEnd fails the phase of a run that a provider limit stopped when no wait has an end: the limit gives no reset time, or it is the second limit
-// in a row whose reset time has passed. An overload has no reset time, and its wait is the backoff of the limit step. The failed phase is the failed step, so beehest resume reopens the phase and runs the agent again.
+// in a row whose reset time has passed. An overload has no reset time, and its wait is the backoff of the limit step. The failed phase is the failed step, so beehest resume runs the agent again in a new phase.
 func limitEnd(in PhaseInput, limit agent.Limit, now time.Time) error {
 	switch {
 	case limit.Kind == agent.LimitOverload:

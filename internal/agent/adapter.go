@@ -99,9 +99,9 @@ func (p Profile) CapsCost() bool {
 	return p.BudgetFlag != "" || p.StreamsCost
 }
 
-// StepCapAdvice says how to go on after the refusal of a step cap. A step that runs again keeps the cap of its agent() call, so only a new run drops that one.
-const StepCapAdvice = "Set agents.max_budget_usd to 0. If the agent() call sets max_budget_usd, also remove it, run beehest cancel <item> " +
-	"and start a new beehest run. The finished steps of this run are lost, because resume keeps the cap that the step started with."
+// StepCapAdvice says how to go on after the refusal of a step cap. The error of the step adds the full stop.
+const StepCapAdvice = "Set agents.max_budget_usd to 0. If the agent() call sets max_budget_usd, also remove it and run beehest resume <item> --on-this-file. " +
+	"The finished steps stay"
 
 // NoUsage returns the reading of an agent that cannot report usage. The pool picks such a runner only when no runner of the config reports usage.
 func NoUsage(name model.Agent) model.Reading {

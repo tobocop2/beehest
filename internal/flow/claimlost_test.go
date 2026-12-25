@@ -649,7 +649,7 @@ func TestRunAgent_AnOrphanPhaseOfALostRunStartsNoAgentWhenANewRunHoldsTheItem(t 
 	assert.Empty(t, harness.agents.seen(), "the claim of the new run is not the claim of the orphan")
 }
 
-func TestRunAgent_APhaseReopenedByResumeWaitsForTheFirstTrustOfItsRunBeforeItStartsAnAgent(t *testing.T) {
+func TestRunAgent_AResumedRunQueuesNoPhaseAndStartsNoAgentBeforeItsFirstTrust(t *testing.T) {
 	t.Parallel()
 
 	harness := newHarness(t)
@@ -665,11 +665,15 @@ func TestRunAgent_APhaseReopenedByResumeWaitsForTheFirstTrustOfItsRunBeforeItSta
 	harness.agents.err = nil
 	harness.agents.mu.Unlock()
 
-	// The renewal of the fresh claim hangs, so the run has no first trust while the reopened phase is in the queue.
-	release := make(chan struct{})
+	// The renewal of the fresh claim hangs, so the resumed run has no first trust.
+	release, renewing := make(chan struct{}), make(chan struct{})
 	unblock := sync.OnceFunc(func() { close(release) })
+	reached := sync.OnceFunc(func() { close(renewing) })
 	t.Cleanup(unblock)
-	harness.beats.hook(func() { receive(t, release) })
+	harness.beats.hook(func() {
+		reached()
+		receive(t, release)
+	})
 
 	handle := resumeRun(t, engine, harness.client(t, testVersion))
 
@@ -680,18 +684,16 @@ func TestRunAgent_APhaseReopenedByResumeWaitsForTheFirstTrustOfItsRunBeforeItSta
 		done <- runOutcome{result: result, err: err}
 	}()
 
-	// A worker took the reopened phase from the queue: its status is pending.
-	waitOn(t, waiting[struct{}]{what: "a worker to take the reopened phase", run: runOfEngine(t, engine), read: func() (struct{}, bool, error) {
-		return struct{}{}, phaseCount(t, engine, dbos.WorkflowStatusPending) == 1, nil
-	}})
-	assert.Len(t, harness.agents.seen(), started, "the reopened phase is in a worker and starts no agent while its run has no trusted claim")
+	receive(t, renewing)
+	assert.Zero(t, phaseCount(t, engine, dbos.WorkflowStatusEnqueued, dbos.WorkflowStatusPending), "no phase holds the login while the run has no trusted claim")
+	assert.Len(t, harness.agents.seen(), started, "no agent starts while the run has no trusted claim")
 
 	unblock()
 
 	outcome := receive(t, done)
 	require.NoError(t, outcome.err)
 	assert.Equal(t, ItemResult{Item: testItem}, outcome.result)
-	assert.Greater(t, len(harness.agents.seen()), started, "the phase started its agent once the run held a trusted claim")
+	assert.Greater(t, len(harness.agents.seen()), started, "the new phase started its agent once the run held a trusted claim")
 }
 
 func TestAwaitClaim_AnOpenRunWithNoFirstTrustIsWaitedForUntilTheContextEnds(t *testing.T) {
@@ -804,7 +806,7 @@ func TestAwaitClaim_AResumeThatTookAClaimForTheRunKeepsThePhaseWaitingPastTheGra
 	engine.deps.Clock.Grace = 20 * time.Millisecond
 	engine.deps.Clock.Poll = time.Millisecond
 
-	// beehest resume saves the fresh token before it reopens the phase, and the run itself reopens later, as slowly as the host is.
+	// beehest resume saves the fresh token before it reopens a gate, and the run itself reopens later, as slowly as the host is.
 	require.NoError(t, saveOwner(engine.dir, "item-12-r9", "owner-12"))
 
 	saved := clk.Now()

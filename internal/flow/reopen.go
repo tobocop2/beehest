@@ -14,7 +14,7 @@ import (
 )
 
 // reopen puts a failed run back in the queue at its first failed step, or at its release when no step failed. The steps before it keep their results.
-// A phase that failed is reopened first, so the rerun of the item joins it instead of reading its old error.
+// A phase that ended with no result stays as it ended: the run starts its call again as a new phase.
 func (c *Client) reopen(id string, opts ...dbos.RewindWorkflowOption) error {
 	steps, err := dbos.GetWorkflowSteps(c.flow, id, dbos.WithStepsLoadOutput(true)) // the output of the gather step names the runs that its raise canceled
 	if err != nil {
@@ -250,10 +250,9 @@ func pollStart(steps []dbos.StepInfo, failed int) int {
 	return failed
 }
 
-// reopenChild reopens the child workflow of a step when it failed, or when it is an item run that the raise of a gather canceled, and reports whether it did.
-// A parent that raised after a gather canceled its open children, so a resume of the parent must reopen them with the failed one.
-// A child that a user canceled by hand is not in canceled and stays canceled. An empty id is a step with no child.
-// In a move to this build (opts holds the restamp) every canceled item run is reopened: the cancel of the move reached it.
+// reopenChild reopens the child workflow of a step when it failed, or when it is an item run that the raise of a gather canceled, and reports whether the run goes back to the step.
+// It leaves a phase as it ended, and the run goes back to the step of a phase with no result to start a new one.
+// An empty id is a step with no child.
 func (c *Client) reopenChild(id string, canceled map[string]bool, opts ...dbos.RewindWorkflowOption) (bool, error) {
 	if id == "" {
 		return false, nil
@@ -264,7 +263,19 @@ func (c *Client) reopenChild(id string, canceled map[string]bool, opts ...dbos.R
 		return false, err
 	}
 
-	reopens := reopensOnResume(row, canceled, len(opts) > 0)
+	if row.Name == phaseName {
+		return phaseOver(row), nil
+	}
+
+	return c.reopenRow(row, canceled, opts...)
+}
+
+// reopenRow reopens a child that is no phase, and reports whether it did.
+// A parent that raised after a gather canceled its open children, so a resume of the parent must reopen them with the failed one.
+// A child that a user canceled by hand is not in canceled and stays canceled.
+// In a move to this build (opts holds the restamp) every canceled item run is reopened: the cancel of the move reached it.
+func (c *Client) reopenRow(row dbos.WorkflowStatus, canceled map[string]bool, opts ...dbos.RewindWorkflowOption) (reopens bool, err error) {
+	reopens = reopensOnResume(row, canceled, len(opts) > 0)
 	if !reopens {
 		reopens, err = c.refusedFolder(row)
 	}
@@ -414,6 +425,20 @@ func (c *Client) resumeCanceled(id, queue string) error {
 		return c.reopen(id)
 	}
 
+	at, found, err := c.canceledPhaseStep(id)
+	if err != nil {
+		return err
+	}
+
+	if found {
+		return c.rewindOnQueue(id, queue, at)
+	}
+
+	return c.replayCanceled(id, queue)
+}
+
+// replayCanceled puts a canceled run that waited for no phase back to work on queue: it replays its recorded steps and goes on after the last one.
+func (c *Client) replayCanceled(id, queue string) error {
 	closed, err := c.holdsClosedMark(id)
 	if err != nil {
 		return err
@@ -424,6 +449,27 @@ func (c *Client) resumeCanceled(id, queue string) error {
 	}
 
 	return c.resumeOnQueue(id, queue)
+}
+
+// canceledPhaseStep returns the first step of the run whose phase was canceled. A plain resume would read the cancel of that phase as its result, so the run goes back to the step.
+func (c *Client) canceledPhaseStep(id string) (at int, found bool, err error) {
+	steps, err := dbos.GetWorkflowSteps(c.flow, id)
+	if err != nil {
+		return 0, false, fmt.Errorf("read the steps of %s: %w", id, err)
+	}
+
+	for _, step := range steps {
+		if step.StepName != phaseName || step.ChildWorkflowID == "" {
+			continue
+		}
+
+		row, err := c.row(step.ChildWorkflowID)
+		if err != nil || stateOf(row.Status) == runCancelled {
+			return step.StepID, err == nil, err
+		}
+	}
+
+	return 0, false, nil
 }
 
 // resumeOnQueue resumes a canceled run on queue. When queue is empty, the run goes back to the queue of its row, or to the internal queue of DBOS when the row holds none.
@@ -461,17 +507,23 @@ func (c *Client) replayClosed(id, queue string) error {
 		next = max(next, step.StepID+1)
 	}
 
-	opts := []dbos.RewindWorkflowOption{dbos.WithRewindStartStep(uint(releaseStart(steps, next)))}
+	return c.rewindOnQueue(id, queue, releaseStart(steps, next))
+}
+
+// rewindOnQueue rewinds the run to the step from and puts it on queue. When queue is empty, the run goes back to the queue of its row, or to the internal queue of DBOS when the row holds none.
+func (c *Client) rewindOnQueue(id, queue string, from int) error {
+	opts := []dbos.RewindWorkflowOption{dbos.WithRewindStartStep(uint(from))}
 	if queue != "" {
 		opts = append(opts, dbos.WithRewindQueue(queue))
 	}
 
-	_, err = dbos.RewindWorkflow[any](c.flow, id, opts...)
+	_, err := dbos.RewindWorkflow[any](c.flow, id, opts...)
 
 	return err
 }
 
-// reopenCanceledPhases puts back to work each phase of a canceled item that the cancel reached. The item replays its steps, and a phase that stays canceled would fail it again.
+// reopenCanceledPhases puts back to work each gate, merge and build job of a canceled item that the cancel reached. The item replays its steps, and a child that stays canceled would fail it again.
+// A canceled phase stays as it is, because the item starts a new one.
 // A refusal names the run and the step. The children of earlier steps are already reopened when a later child refuses.
 func (c *Client) reopenCanceledPhases(id string, opts ...dbos.RewindWorkflowOption) error {
 	steps, err := dbos.GetWorkflowSteps(c.flow, id)
@@ -492,16 +544,16 @@ func (c *Client) reopenCanceledPhases(id string, opts ...dbos.RewindWorkflowOpti
 	return nil
 }
 
-// reopenCanceledPhase puts one child back to work when it is a phase, or a gate or a merge, that was canceled.
+// reopenCanceledPhase puts one child back to work when it is a gate, a merge or a build job that was canceled.
 func (c *Client) reopenCanceledPhase(id string, opts ...dbos.RewindWorkflowOption) error {
-	phase, err := c.row(id)
-	if err != nil || (phase.Name != phaseName && phase.Name != exclusiveName && phase.Name != hostJobName) || stateOf(phase.Status) != runCancelled {
+	child, err := c.row(id)
+	if err != nil || (child.Name != exclusiveName && child.Name != hostJobName) || stateOf(child.Status) != runCancelled {
 		return err
 	}
 
 	// A gate that runs on a build host waits for a build job. The job goes back to work first, so the gate that replays finds it queued.
 	// A gate that a person held keeps its job canceled: the release of the gate reopens it.
-	if phase.Name == exclusiveName && !heldBeforeMove(phase) {
+	if child.Name == exclusiveName && !heldBeforeMove(child) {
 		if err := c.reopenCanceledPhases(id, opts...); err != nil {
 			return err
 		}

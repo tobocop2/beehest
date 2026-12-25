@@ -17,7 +17,7 @@ import (
 )
 
 // ResumeOnThisBuild moves the canceled, failed or open run of an item that another build started to this build, from its last finished step.
-// DBOS stores the version of the application on each run and recovers only the runs of its own version, so the rewind restamps the run (and the phases it reopens) with this version.
+// DBOS stores the version of the application on each run and recovers only the runs of its own version, so the rewind restamps the run (and the children it reopens) with this version.
 // The move is refused when the workflow file or a file it pins changed since the run started. A run of this build is an ordinary resume.
 func (c *Client) ResumeOnThisBuild(item string) error {
 	_, err := c.resumeMoved(item, true, false)
@@ -478,7 +478,7 @@ func requirePinned(checker workflow.Checker, item string, last run) error {
 	return nil
 }
 
-// reopenHere takes a fresh claim, as Resume does, and rewinds the run and the phases the cancel reached onto this build.
+// reopenHere takes a fresh claim, as Resume does, and rewinds the run and the gates the cancel reached onto this build.
 // probe.lock keeps a cancel of the tree out while the reopen reads it (see docs/design/durable-loop.md).
 func (c *Client) reopenHere(item string, last run, pin []workflow.PinnedFile) error {
 	return c.underProbe(func() error {
@@ -499,7 +499,7 @@ func (c *Client) reopenHere(item string, last run, pin []workflow.PinnedFile) er
 	})
 }
 
-// reopenHeld takes a fresh claim and rewinds the phases that the cancel reached and the run onto this build. A rewind that fails gives the claim back. The caller holds probe.lock.
+// reopenHeld takes a fresh claim and rewinds the gates that the cancel reached and the run onto this build. A rewind that fails gives the claim back. The caller holds probe.lock.
 func (c *Client) reopenHeld(item string, last run) error {
 	project, owner, err := c.takeClaim(item, last)
 	if err != nil {

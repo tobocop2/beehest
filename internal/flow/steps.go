@@ -284,7 +284,7 @@ func (c *Client) runView(id string, state RunState, open bool) ([]dbos.StepInfo,
 
 	lines, err := runLines(c.store(), id, records, state, open, time.Now())
 
-	return records, lines, errors.Join(err, c.markQueuedGate(lines))
+	return records, lines, errors.Join(err, showNewPhases(c.store(), id, records, lines), c.markQueuedGate(lines))
 }
 
 // markQueuedGate gives the state queued to an open gate that waits for its turn: its run or its build job is still on a queue. Only the last line can be open.
