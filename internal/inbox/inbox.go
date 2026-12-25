@@ -67,6 +67,7 @@ const (
 SELECT CAST($1 AS TEXT), CAST($2 AS TEXT), CAST($3 AS TEXT), CAST($4 AS TEXT), CASE WHEN MAX(seq) >= CAST($5 AS BIGINT) THEN MAX(seq) + 1 ELSE CAST($5 AS BIGINT) END, CAST($5 AS BIGINT) FROM messages WHERE true
 ON CONFLICT (run, key) DO NOTHING`
 	readNumbers  = `SELECT seq FROM messages WHERE run = $1 AND topic IN %s ORDER BY seq`
+	readKey      = `SELECT seq FROM messages WHERE run = $1 AND key = $2`
 	readMessage  = `SELECT run, key, topic, envelope, seq, sent FROM messages WHERE run = $1 AND seq = $2`
 	readTopic    = `SELECT run, key, topic, envelope, seq, sent FROM messages WHERE run = $1 AND topic = $2 ORDER BY seq`
 	readRuns     = `SELECT run, MAX(seq) FROM messages GROUP BY run ORDER BY run`
@@ -193,6 +194,13 @@ func (s *Store) Oldest(ctx context.Context, run string, topics []string, taken m
 	}
 
 	return Message{}, false, wrapped("read the messages to run "+run, err)
+}
+
+// Has reports whether the store holds the message to a run with the key.
+func (s *Store) Has(ctx context.Context, run, key string) (bool, error) {
+	found, err := query(ctx, s, readNumber, readKey, run, key)
+
+	return len(found) > 0, wrapped("read the messages to run "+run, err)
 }
 
 // Topic returns every message to a run on a topic, the oldest first.

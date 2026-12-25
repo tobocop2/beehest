@@ -92,6 +92,28 @@ func runPut_AMessageKeepsItsFieldsAndASecondOneWithItsKeyStoresNothing(t *testin
 	assert.Len(t, other, 1, "a key belongs to one run")
 }
 
+func TestHas_FindsAMessageByItsRunAndKey(t *testing.T) {
+	t.Parallel()
+
+	storetest.OnEachBackend(t, runHas_FindsAMessageByItsRunAndKey)
+}
+
+func runHas_FindsAMessageByItsRunAndKey(t *testing.T, database config.Database) {
+	t.Helper()
+
+	s := openOn(t, database, t.TempDir())
+	put(t, s, testRun, chat, "a")
+
+	for _, one := range []struct {
+		run, key string
+		want     bool
+	}{{testRun, "a", true}, {testRun, "b", false}, {otherRun, "a", false}} {
+		found, err := s.Has(t.Context(), one.run, one.key)
+		require.NoError(t, err)
+		assert.Equal(t, one.want, found, "run %s key %s", one.run, one.key)
+	}
+}
+
 func TestOldest_GivesTheMessagesOfTheTopicsInTheOrderOfTheSendAndSkipsTheTakenOnes(t *testing.T) {
 	t.Parallel()
 

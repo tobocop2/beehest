@@ -157,13 +157,18 @@ func (e *Engine) sendStep(ctx context.Context, env envelope, dest spawnedRun) (s
 }
 
 // putSent stores the message of a send on the inbox of a run that is open.
+// A message that is there already is sent, also when its run took it and ended before a restart repeated the step.
 func (e *Engine) putSent(ctx context.Context, env envelope, dest spawnedRun) error {
-	if err := e.checkOpen(env.Topic, dest); err != nil {
+	key, err := e.sendKey(env)
+	if err != nil {
 		return err
 	}
 
-	key, err := e.sendKey(env)
-	if err != nil {
+	if sent, err := e.inbox.Has(ctx, dest.Run, key); sent || err != nil {
+		return err
+	}
+
+	if err := e.checkOpen(env.Topic, dest); err != nil {
 		return err
 	}
 

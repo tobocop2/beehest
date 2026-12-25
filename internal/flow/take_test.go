@@ -250,6 +250,28 @@ func TestSendStep_ARepeatStoresTheMessageOnceAndALaterRunWithTheSameIDIsAnotherS
 	require.ErrorContains(t, err, "is not in the store")
 }
 
+// A restart can repeat a send after the child took the message and ended.
+func TestSendStep_ARepeatAfterTheChildEndedIsSentAndANewMessageIsRefused(t *testing.T) {
+	t.Parallel()
+
+	engine := newHarness(t).engine(t)
+	require.NoError(t, receive(t, runInBackground(engine, testItem)).err)
+	require.NoError(t, receive(t, runInBackground(engine, "21")).err)
+
+	env := envelope{Topic: "chat", Sender: testRun, ID: testRun + ":send:s#1", Value: json.RawMessage("7")}
+	key, err := engine.sendKey(env)
+	require.NoError(t, err)
+	require.NoError(t, putMessage(t.Context(), engine.inbox, "item-21-r1", key, env))
+
+	child := spawnedRun{Item: "21", Run: "item-21-r1"}
+	_, err = engine.sendStep(t.Context(), env, child)
+	require.NoError(t, err, "the message is there already")
+
+	env.Value = json.RawMessage("8")
+	_, err = engine.sendStep(t.Context(), env, child)
+	require.ErrorContains(t, err, "item 21 has no open run: its last attempt item-21-r1 ended")
+}
+
 func TestRetention_ANewRunWithAnOldIDReadsNoOldMessage(t *testing.T) {
 	t.Parallel()
 

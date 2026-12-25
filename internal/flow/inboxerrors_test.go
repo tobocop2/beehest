@@ -2,6 +2,7 @@ package flow
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"log/slog"
 	"os"
@@ -126,4 +127,47 @@ func TestClient_ResumeOnThisBuildOfACanceledRunWithNoInboxModuleAsksForNoSecondC
 	require.ErrorIs(t, err, errStranded)
 	require.ErrorContains(t, err, "Finish the run on the build that started it, or start the item again on this one: beehest run "+testItem)
 	assert.NotContains(t, err.Error(), "beehest cancel")
+}
+
+func TestClient_ResumeOfARunWithNoInboxModuleOffersACancelThereAndNoMove(t *testing.T) {
+	t.Parallel()
+
+	h, _, other := strandedHarness(t)
+	storeExec(t, h, "UPDATE workflow_status SET application_version = '"+testVersion+"+core1.agent1'")
+
+	err := other.Resume(testItem)
+	require.ErrorIs(t, err, errStranded)
+	require.ErrorContains(t, err, "Start version "+testVersion+" to finish it, or end it there with beehest cancel "+testItem+" and start the item again on this one: beehest run "+testItem)
+	require.ErrorContains(t, err, "The run cannot move to this build, which does not hold its messages")
+	assert.NotContains(t, err.Error(), "--on-this-build")
+}
+
+func TestTellParent_TheNoticeIsStoredAfterTheCommandStopped(t *testing.T) {
+	t.Parallel()
+
+	box := inbox.At(config.Database{}, t.TempDir())
+	t.Cleanup(func() { require.NoError(t, box.Close()) })
+
+	stopped, stop := context.WithCancel(t.Context())
+	stop()
+
+	(&Client{inbox: box}).tellParent(stopped, run{Status: dbos.WorkflowStatus{ID: "item-21-r1", ParentWorkflowID: testRun}})
+
+	held, err := box.Runs(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []string{testRun}, heldRuns(held))
+}
+
+func TestShutdown_TheInboxIsClosed(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	engine, err := NewEngine(t.Context(), h.opts, h.deps())
+	require.NoError(t, err)
+	require.NoError(t, sendEnvelope(t.Context(), engine.inbox, testRun, chat("c-1", "1")))
+
+	log := filepath.Join(h.opts.StateDir, inbox.FileName+"-wal")
+	require.FileExists(t, log)
+	require.NoError(t, engine.Shutdown(t.Context()))
+	assert.NoFileExists(t, log, "the last connection that closes deletes the file")
 }
