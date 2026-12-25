@@ -523,7 +523,7 @@ func (c *Client) resumeRun(item string) (string, error) {
 	return last.Status.ID, nil
 }
 
-// dropClaim gives back a claim that Resume took for run id, when the run did not reopen, and removes the token it saved: a phase waits for the reopen of a run that has one.
+// dropClaim gives back a claim that Resume took for run id, when the run did not reopen, and removes the token it saved: a gate waits for the reopen of a run that has one.
 // An empty owner means Resume took none.
 func (c *Client) dropClaim(project, item, id, owner string) error {
 	if owner == "" {

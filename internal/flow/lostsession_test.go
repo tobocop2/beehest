@@ -165,9 +165,16 @@ func TestPhase_AFailedStepThatResumesStartsAFreshSession(t *testing.T) {
 
 	_, resumed := resumeAndJoin(t, engine, client)
 
-	_, err = dbos.GetEvent[string](client.flow, phases[0].ID, sessionEvent, 0)
-	require.Error(t, err, "the rewind of beehest resume drops the session of the failed step")
 	require.NoError(t, resumed)
+
+	session, err = dbos.GetEvent[string](client.flow, phases[0].ID, sessionEvent, 0)
+	require.NoError(t, err)
+	assert.Equal(t, "s-failed", session, "the failed phase keeps its session")
+
+	phases = phaseRows(t, engine, testRun)
+	require.Len(t, phases, 2)
+	_, err = dbos.GetEvent[string](client.flow, phases[1].ID, sessionEvent, 0)
+	require.Error(t, err, "the new phase holds no session of the failed one")
 
 	requests := harness.agents.seen()
 	require.Len(t, requests, 2)
