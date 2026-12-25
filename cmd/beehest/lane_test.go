@@ -11,6 +11,7 @@ import (
 	"github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/gitexectest"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
@@ -51,7 +52,7 @@ func TestWorktrees_EnsureCutsTheLaneWithItsOwnRefsAndTheAddressOfTheRemote(t *te
 	assert.Equal(t, rig.origin, gitOut(t, lane, "config", "remote.origin.url"), "a fetch in a step reaches the remote, not the clone of the project")
 	assert.Equal(t, gitOut(t, rig.origin, "rev-parse", "main"), gitOut(t, lane, "rev-parse", "refs/remotes/origin/main"))
 	assert.Equal(t, filepath.Join(lane, ".git"), gitOut(t, dir, "rev-parse", "--path-format=absolute", "--git-common-dir"))
-	assert.Equal(t, []string{filepath.Join(lane, ".git")}, sharedGitDirs(gitexec.NewRepositories(rig.trees.repos), dir), "the sandbox opens the git folder of the lane, not the one of the project")
+	assert.Equal(t, []string{filepath.Join(lane, ".git")}, sharedGitDirs(gitexec.NewRepositories(rig.trees.repos, gitexectest.Guard()), dir), "the sandbox opens the git folder of the lane, not the one of the project")
 }
 
 func TestWorktrees_EnsureRefusesAWorktreeOfTheSharedLayoutAndNamesTheCommandThatRemovesIt(t *testing.T) {

@@ -181,6 +181,8 @@ A child is an open pull request whose base is the branch of the pull request. Af
 
 #### Checks
 
+A canceled run of another event than the pull request, such as the push of a tag, does not count in two cases. The first case is that a `pull_request` run of the same check of the same workflow passed. The second case is that the forge does not require the check and the head has a run of the pull request. Then `gh pr checks --required` names the required checks. A `pull_request_target` run is not a run of the head, so it starts neither case. GitHub reports a job that hits its time limit as canceled, so the merge reads the annotations of each canceled run before it leaves it out. Such a job counts, and so does a run whose annotations cannot be read. Every other check counts: a failed, timed out or running check of any event counts, also beside a passed run of the same name. The merge prints each run that it does not count. A head with no run of the pull request keeps every check.
+
 A check that skipped is not a pass. With no pass, the merge refuses unless `AllowNoChecks` is set. A hand-off passes with a note.
 
 #### Queued merge of a native stack

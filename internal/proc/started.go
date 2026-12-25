@@ -22,9 +22,19 @@ func NoteStarted(ctx context.Context, cmd *exec.Cmd, scope string) {
 	}
 }
 
+// started starts cmd with the Starter of the runner, or as it is when the runner has none, and returns the process that runs.
+func (r ExecRunner) started(ctx context.Context, cmd *exec.Cmd) (*exec.Cmd, error) {
+	if r.Starter != nil {
+		return r.Starter(ctx, cmd)
+	}
+
+	return cmd, cmd.Start()
+}
+
 // runNoted starts cmd and waits for its end. The start of a job is given to NoteStarted.
 func (r ExecRunner) runNoted(ctx context.Context, cmd *exec.Cmd) error {
-	if err := cmd.Start(); err != nil {
+	cmd, err := r.started(ctx, cmd)
+	if err != nil {
 		return err
 	}
 

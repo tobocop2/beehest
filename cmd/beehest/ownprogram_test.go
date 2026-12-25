@@ -563,9 +563,9 @@ func TestOwnProgram_AGateThatCannotKeepItsFolderOrReadItsKeyStopsTheCommand(t *t
 	repo := newOwnRepo(t)
 	own, _ := ownRig(t, repo, false)
 
-	// A worktree folder that is already there makes the add refuse.
+	// A worktree folder that already holds a file makes the add refuse.
 	dir := filepath.Join(own.trees.root, "p", "own-"+repo.head[:ownTreeLength])
-	require.NoError(t, os.MkdirAll(dir, 0o700))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "kept"), 0o700))
 
 	_, err := own.judge(t.Context(), repo.head)
 

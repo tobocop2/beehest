@@ -109,7 +109,7 @@ func addedFolder(args []string) string {
 		folder = args[4]
 	}
 
-	makeFolder(folder)
+	makeFolder(filepath.Join(folder, ".git"))
 
 	return folder
 }
@@ -176,7 +176,7 @@ func laneCalls(state, item string) []string {
 	hooksKey, hooksValue, _ := strings.Cut(gitexec.HooksOff(nil)[1], "=")
 
 	return []string{
-		filepath.Join(state, "repos") + ": clone -q --local --no-checkout " + clone + " " + lane,
+		filepath.Join(state, "repos") + ": clone -q --no-hardlinks --no-checkout " + clone + " " + clone + ".new." + model.SafeName(item),
 		lane + ": remote set-url origin https://example.test/owner/name.git",
 		lane + ": config " + hooksKey + " " + hooksValue,
 		lane + ": fetch -q --no-tags --no-write-fetch-head " + clone + " +refs/remotes/origin/*:refs/remotes/origin/* +refs/tags/*:refs/tags/* +refs/tags/*:refs/remotes/remote-tags/* ^refs/remotes/origin/HEAD",

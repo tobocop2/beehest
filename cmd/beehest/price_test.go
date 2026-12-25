@@ -36,7 +36,7 @@ func TestNewAgents_ADeclaredPriceGivesTheEstimateAndLetsACappedRunStart(t *testi
 
 	note = a.unpricedCapNote(flaglessAdapter{}, flow.AgentRequest{Model: "vendor/other", MaxBudget: 1})
 
-	assert.Contains(t, note, "The step did not start. Set agents.max_budget_usd to 0. If the agent() call sets max_budget_usd, also remove it, run beehest cancel <item> and start a new beehest run. The finished steps of this run are lost, because resume keeps the cap that the step started with.")
+	assert.Contains(t, note, "The step did not start. Set agents.max_budget_usd to 0. If the agent() call sets max_budget_usd, also remove it and run beehest resume <item> --on-this-file. The finished steps stay")
 	assert.NotContains(t, note, "price()", "a price does not help a CLI that cannot cap the cost of one run")
 
 	for name, capping := range map[string]agent.Adapter{"a CLI that streams its cost": streamingAdapter{}, "a CLI with a cost flag": cappingAdapter{}} {

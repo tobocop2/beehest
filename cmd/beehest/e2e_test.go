@@ -35,6 +35,7 @@ import (
 	"github.com/tobocop2/beehest/internal/preflight"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/gitexectest"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/review"
 	"github.com/tobocop2/beehest/internal/sandbox/gitreads"
@@ -347,12 +348,12 @@ func (e2eFiles) WithTree(_ context.Context, _, _ string, fn func(string)) error 
 
 // Git runs git in the folder that e2eSetup makes, as the clone of a repos folder.
 func (e2eFiles) Git(dir string) proc.Runner {
-	return gitexec.NewRepositories(filepath.Dir(dir)).Runner(dir, 0)
+	return gitexec.NewRepositories(filepath.Dir(dir), gitexectest.Guard()).Runner(dir, 0)
 }
 
 // Identity reads the git identity of the folder, as the engine does.
 func (e2eFiles) Identity(ctx context.Context, dir string) agent.GitIdentity {
-	return worktree.GitIdentity(ctx, gitexec.NewRepositories(filepath.Dir(dir)).Runner(dir, 0))
+	return worktree.GitIdentity(ctx, gitexec.NewRepositories(filepath.Dir(dir), gitexectest.Guard()).Runner(dir, 0))
 }
 
 // Heads is never read: WithTree gives no worktree.
@@ -971,6 +972,13 @@ func e2eSetup(env *testscript.Env) error {
 		}
 	}
 
+	// A project with a forge starts no agent in a clone with no identity, so the scripts have one whatever the host has.
+	identity := filepath.Join(work, "gitconfig")
+	if err := os.WriteFile(identity, []byte("[user]\n\tname = e2e\n\temail = e2e@example.com\n"), 0o600); err != nil {
+		return err
+	}
+
+	env.Setenv("GIT_CONFIG_GLOBAL", identity)
 	env.Setenv("PATH", filepath.Join(work, "bin")+string(os.PathListSeparator)+env.Getenv("PATH"))
 	env.Setenv("BEEHEST_CONFIG", filepath.Join(work, "config"))
 	env.Setenv("BEEHEST_STATE_DIR", filepath.Join(work, "state"))

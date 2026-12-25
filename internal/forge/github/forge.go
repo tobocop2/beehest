@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -37,6 +38,8 @@ const (
 	cmdPRChecks    = "gh pr checks"
 	cmdPRView      = "gh pr view"
 	noChecksPrefix = "no checks reported on the "
+	// noRequiredPrefix starts the line that gh prints for a pull request with no required check.
+	noRequiredPrefix = "no required checks reported on the "
 )
 
 // Forge is the gh reads for one repository, written owner/name.
@@ -315,11 +318,48 @@ func (f *Forge) PRList(ctx context.Context, limit int, args ...string) ([]model.
 	return rows, nil
 }
 
-// PRChecks returns the checks of a pull request as gh judges them. A pull request with no checks gives an empty list.
+// PRChecks returns the checks of a pull request as gh judges them, each with its event. A pull request with no checks gives an empty list.
+// When a canceled check of another event would be set aside, a second read marks the checks that the forge requires.
 func (f *Forge) PRChecks(ctx context.Context, pr int) ([]model.Check, error) {
-	base := fmt.Sprintf("cannot read the checks of pull request %d", pr)
+	rows, err := f.readChecks(ctx, pr, noChecksPrefix)
+	if err != nil {
+		return nil, err
+	}
 
-	done := f.run.Run(ctx, []string{argPR, "checks", strconv.Itoa(pr), argRepo, f.repo, argJSON, "name,bucket,workflow,link,state"})
+	_, aside := model.SplitChecks(rows)
+	if len(aside) == 0 {
+		return rows, nil
+	}
+
+	if err := f.markRequired(ctx, pr, rows); err != nil {
+		return nil, err
+	}
+
+	f.failTimedOut(ctx, rows)
+
+	return rows, nil
+}
+
+// markRequired reads which checks the forge requires and marks their rows.
+func (f *Forge) markRequired(ctx context.Context, pr int, rows []model.Check) error {
+	required, err := f.readChecks(ctx, pr, noRequiredPrefix, "--required")
+	if err != nil {
+		return err
+	}
+
+	for i := range rows {
+		rows[i].Required = slices.ContainsFunc(required, func(c model.Check) bool { return c.Name == rows[i].Name && c.Workflow == rows[i].Workflow })
+	}
+
+	return nil
+}
+
+// readChecks reads the checks of a pull request with the extra flags. none is the start of the line that gh prints when it has no check to list.
+func (f *Forge) readChecks(ctx context.Context, pr int, none string, flags ...string) ([]model.Check, error) {
+	base := fmt.Sprintf("cannot read the checks of pull request %d", pr)
+	args := append([]string{argPR, "checks", strconv.Itoa(pr), argRepo, f.repo, argJSON, "name,bucket,workflow,link,state,event"}, flags...)
+
+	done := f.run.Run(ctx, args)
 	if done.ExitCode == 0 {
 		rows, err := model.Decode[[]model.Check](cmdPRChecks, done.Stdout)
 		if err != nil {
@@ -329,17 +369,17 @@ func (f *Forge) PRChecks(ctx context.Context, pr int) ([]model.Check, error) {
 		return rows, nil
 	}
 
-	if reportsNoChecks(done.Stderr) {
+	if reportsNoChecks(done.Stderr, none) {
 		return []model.Check{}, nil
 	}
 
 	return nil, refused(done, "%s", base)
 }
 
-// reportsNoChecks reports whether a line of the error text is the one gh prints for a pull request with no checks.
-func reportsNoChecks(stderr string) bool {
+// reportsNoChecks reports whether a line of the error text is the one gh prints for a pull request with no check to list, which starts with prefix.
+func reportsNoChecks(stderr, prefix string) bool {
 	for line := range strings.SplitSeq(stderr, "\n") {
-		if strings.HasPrefix(line, noChecksPrefix) {
+		if strings.HasPrefix(line, prefix) {
 			return true
 		}
 	}

@@ -102,7 +102,7 @@ func cloneJobOf(forges func(model.Project) (forge.Forge, error)) func(ctx contex
 // wiringOf is what the programs need of the engine: the worktrees, the disk floor of the lanes, the gate sandbox and the hosts of the adapters.
 func wiringOf(cfg config.Config, trees worktrees, box gaterun.Sandbox, table adapters) program.Wiring {
 	return program.Wiring{
-		Trees: treesOf(trees), Repos: trees.repos, Repository: repositoryOf(cfg.Projects), Disk: trees.disk.check, Sandbox: sandboxOf(box), Checkout: box.Checkout, Clone: cloneJobOf(table.forge),
+		Trees: treesOf(trees), Repos: trees.repos, Repository: repositoryOf(cfg.Projects), Git: trees.guard, Disk: trees.disk.check, Sandbox: sandboxOf(box), Checkout: box.Checkout, Clone: cloneJobOf(table.forge),
 		JobEnv: agent.LoginEnv(config.ProcessEnv(), agent.Profile{}, ""), Host: table.host,
 	}
 }

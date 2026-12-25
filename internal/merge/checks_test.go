@@ -420,3 +420,28 @@ func TestChecks_ACanceledRunAtTheTipStillRefusesTheTrunkMerge(t *testing.T) {
 	assert.Contains(t, result.Lines, "REFUSE: checks are not green: 1 not passing")
 	assert.Empty(t, w.writes)
 }
+
+func TestChecks_ACanceledRunOfATagDoesNotStopTheMergeAndIsNamed(t *testing.T) {
+	t.Parallel()
+
+	own := model.Check{Name: "test", Workflow: "ci", Event: "pull_request", Bucket: model.CheckPass}
+	tag := model.Check{Name: "publish", Workflow: "release", Event: "push", Bucket: model.CheckCancel}
+
+	w := newWorld(t)
+	w.checks = []model.Check{own, tag}
+	result := w.run(request())
+
+	assert.Equal(t, merge.Done, result.Stop)
+	assert.Contains(t, result.Lines, "checks: not counted, a run of another event than the pull request: publish (push)=cancel")
+	assert.Contains(t, result.Lines, "checks: 1 of 1 passed")
+
+	for _, line := range result.Lines {
+		assert.NotContains(t, line, "check log", "no log is read for a check that does not count")
+	}
+
+	red := newWorld(t)
+	tag.Event = "pull_request"
+	red.checks = []model.Check{own, tag}
+
+	assert.Equal(t, merge.Refused, red.run(request()).Stop, "control: the same run of the pull request is a failed check")
+}

@@ -63,7 +63,7 @@ func doctorFindings(ctx context.Context, cfg config.Config, table adapters, deve
 		return []readiness.Finding{{Name: "developer folder of the Apple tools", Err: refused}}
 	}
 
-	box := newGateSandbox(cfg.Projects, worktree.CloneLock{}, &fstree.Folders{})
+	box := newGateSandbox(cfg.Projects, worktree.CloneLock{}, &fstree.Folders{}, table.guard(cfg.Projects))
 	box.Developer = developer
 
 	return projectFindings(ctx, cfg, table, box)

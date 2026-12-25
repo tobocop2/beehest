@@ -177,6 +177,7 @@ func runCell(t *testing.T, cell foreignCell) {
 	t.Helper()
 
 	rig := newAgentRig(t)
+	identify(t, rig.dir)
 	rig.sandbox = map[string]model.SandboxMode{"on": model.SandboxOn, "off": model.SandboxOff}[cell.mode]
 	rig.h.facts = forgeFacts
 	rig.h.preflight = &originReads{fakePreflight: &fakePreflight{}, answers: []originAnswer{originOf(cell.source, cell.association)}}

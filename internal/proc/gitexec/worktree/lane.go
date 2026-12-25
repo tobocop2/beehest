@@ -7,23 +7,25 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/proc/gitexec"
 )
 
 // ErrSharedLayout is the error of a worktree that git lists under the clone of the project, with no lane of its own.
 var ErrSharedLayout = errors.New("the worktree of the item is in the clone of the project and has no clone of its own")
 
-// laneMark joins the folder of the clone of a project to the name of an item in the folder of the lane. A name that SafeName makes never holds a dot, so no
-// project clone and no lock file of a clone has the name of a lane.
-const laneMark = ".lane."
-
 // LaneOf returns the folder of the private clone of the item, beside the clone of the project.
 func LaneOf(clone, item string) string {
-	return clone + laneMark + model.SafeName(item)
+	return clone + gitexec.LaneMark + model.SafeName(item)
 }
+
+// newLaneMark joins the folder of the clone of a project to the name of an item in the folder where the lane of the item is made. No lane and no clone of a
+// project has such a name, because a name that SafeName makes never holds a dot.
+const newLaneMark = ".new."
 
 // refuseSharedLayout fails when the worktree dir of the item has no lane: git lists it under the clone of the project, where every lane would share its refs.
 // The error names the command that removes it.
@@ -40,8 +42,8 @@ func refuseSharedLayout(clone, dir, item string) error {
 	return fmt.Errorf("%w: remove the worktree %s of item %s with git -C %s worktree remove --force %s, then run the item again", ErrSharedLayout, dir, item, clone, dir)
 }
 
-// lane returns the private clone of the item, and makes it when it is missing. The clone is cut from the clone of the project with hard links, so it shares
-// no ref with it and holds no object twice. Its origin is the address of the project, so a fetch in a step reaches the remote as before. Each call copies the
+// lane returns the private clone of the item, and makes it when it is missing. The clone is a copy of the clone of the project, so it shares
+// no ref and no object file with it. Its origin is the address of the project, so a fetch in a step reaches the remote as before. Each call copies the
 // remote branches of the clone of the project into the lane. The config of the lane holds the setting that turns the hooks off at each call, so the git of the owner runs
 // no hook from the lane, whatever a step planted there.
 func (c Clones) lane(ctx context.Context, project config.Project, clone, item string) (string, error) {
@@ -52,7 +54,7 @@ func (c Clones) lane(ctx context.Context, project config.Project, clone, item st
 		return "", err
 	}
 
-	if err := c.cut(ctx, project.Name, clone, lane); err != nil {
+	if err := c.cut(ctx, project.Name, clone, item); err != nil {
 		return "", err
 	}
 
@@ -67,8 +69,11 @@ func (c Clones) lane(ctx context.Context, project config.Project, clone, item st
 	return lane, c.syncLane(ctx, clone, lane)
 }
 
-// cut clones the clone of the project into the folder lane with hard links and no checkout, unless it is there.
-func (c Clones) cut(ctx context.Context, project, clone, lane string) error {
+// cut makes the lane of the item, a clone of the clone of the project with a copy of each object file and no checkout, unless it is there. A lane that is
+// there stays as it is. The caller holds the lock of the clone.
+func (c Clones) cut(ctx context.Context, project, clone, item string) error {
+	lane := LaneOf(clone, item)
+
 	_, err := os.Stat(filepath.Join(lane, ".git"))
 	if err == nil {
 		return nil
@@ -78,7 +83,25 @@ func (c Clones) cut(ctx context.Context, project, clone, lane string) error {
 		return fmt.Errorf("read the clone %s: %w", lane, err)
 	}
 
-	return GitExit("clone", c.Repos, c.Reach(project, c.Repos, clone).Run(ctx, []string{"clone", "-q", "--local", "--no-checkout", clone, lane}))
+	return c.make(ctx, project, clone, clone+newLaneMark+model.SafeName(item), lane)
+}
+
+// make clones the clone of the project to the folder made, which no step can write, and the complete clone then takes the name lane in one rename. A folder that
+// an engine left when it stopped is made again.
+func (c Clones) make(ctx context.Context, project, clone, made, lane string) error {
+	if err := os.RemoveAll(made); err != nil {
+		return fmt.Errorf("remove the unfinished clone: %w", err)
+	}
+
+	if err := GitExit("clone", c.Repos, c.Reach(project, c.Repos, clone).Run(ctx, []string{"clone", "-q", "--no-hardlinks", "--no-checkout", clone, made})); err != nil {
+		return err
+	}
+
+	if err := syscall.Rename(made, lane); err != nil {
+		return fmt.Errorf("move the new clone %s to %s: %w", made, lane, err)
+	}
+
+	return nil
 }
 
 // syncLane copies the remote branches and the tags of the clone of the project into the lane over the file transport. The symbolic ref origin/HEAD stays out,
@@ -119,7 +142,7 @@ func (c Clones) EachLane(clone string, fn func(lane string) error) error {
 	}
 
 	for _, entry := range entries {
-		if entry.IsDir() && strings.HasPrefix(entry.Name(), filepath.Base(clone)+laneMark) {
+		if entry.IsDir() && strings.HasPrefix(entry.Name(), filepath.Base(clone)+gitexec.LaneMark) {
 			_ = fn(filepath.Join(filepath.Dir(clone), entry.Name())) //nolint:errcheck // a lane that fails does not stop the others, see the comment of the function
 		}
 	}
