@@ -17,6 +17,7 @@ import (
 	"go.starlark.net/starlark"
 
 	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -340,8 +341,15 @@ func TestAgentStep_AnEmptyResumeStartsFresh(t *testing.T) {
 func TestAgentStep_AnOldOutputFileThatCannotBeRemovedFailsTheStep(t *testing.T) {
 	t.Parallel()
 
+	if os.Geteuid() == 0 {
+		t.Skip("root removes a file from a folder that has no write bit")
+	}
+
 	rig := newAgentRig(t)
-	require.NoError(t, os.MkdirAll(filepath.Join(outputFile(rig.h.opts.StateDir, testItem, aStep), "inside"), 0o700))
+	folder := outputFile(rig.h.opts.StateDir, testItem, aStep)
+	require.NoError(t, os.MkdirAll(filepath.Join(folder, "inside"), 0o700))
+	require.NoError(t, exectest.ChmodFolder(folder, 0o500))
+	t.Cleanup(func() { assert.NoError(t, exectest.ChmodFolder(folder, 0o700)) })
 
 	_, err := rig.run(t, outputsFlow("1"), "Write to {{ .output_file }}\n")
 

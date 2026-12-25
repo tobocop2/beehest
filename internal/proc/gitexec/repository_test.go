@@ -1,10 +1,12 @@
 package gitexec_test
 
 import (
+	"context"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -469,7 +471,7 @@ func TestRunner_AGitFolderThatHoldsALinkOrANamedPipeRunsNoGit(t *testing.T) { //
 	ownerGit(t)
 
 	for _, name := range []string{"COMMIT_EDITMSG", "logs/HEAD", "refs/heads/other", "worktrees/item/index", "info/exclude"} { //nolint:paralleltest // the parent sets the environment
-		for kind, plant := range map[string]func(kept, path string) error{
+		for kind, place := range map[string]func(kept, path string) error{
 			"link": os.Symlink,
 			"pipe": func(_, path string) error { return syscall.Mkfifo(path, 0o600) },
 		} {
@@ -480,7 +482,7 @@ func TestRunner_AGitFolderThatHoldsALinkOrANamedPipeRunsNoGit(t *testing.T) { //
 
 				path := filepath.Join(l.clone, ".git", name)
 				require.NoError(t, os.RemoveAll(path))
-				require.NoError(t, plant(kept, path))
+				require.NoError(t, place(kept, path))
 
 				for _, dir := range []string{l.clone, l.tree} {
 					commit := []string{"-c", "user.name=engine", "-c", "user.email=engine@example.test", "commit", "-q", "--allow-empty", "-m", "engine"}
@@ -501,7 +503,7 @@ func TestRunner_AGitFolderThatHoldsALinkOrANamedPipeRunsNoGit(t *testing.T) { //
 func TestRunner_ARecordThatIsALinkOrANamedPipeNamesNoWorktree(t *testing.T) { //nolint:paralleltest // t.Setenv changes the git config of the process
 	ownerGit(t)
 
-	for kind, plant := range map[string]func(old, path string) error{ //nolint:paralleltest // the parent sets the environment
+	for kind, place := range map[string]func(old, path string) error{ //nolint:paralleltest // the parent sets the environment
 		"link": os.Symlink,
 		"pipe": func(_, path string) error { return syscall.Mkfifo(path, 0o600) },
 	} {
@@ -510,7 +512,7 @@ func TestRunner_ARecordThatIsALinkOrANamedPipeNamesNoWorktree(t *testing.T) { //
 			record := filepath.Join(l.clone, ".git", "worktrees", "item", "gitdir")
 			kept := filepath.Join(l.root, "kept")
 			require.NoError(t, os.Rename(record, kept))
-			require.NoError(t, plant(kept, record))
+			require.NoError(t, place(kept, record))
 
 			out := gitexec.NewRepositories(l.repos).Runner(l.tree, 20*time.Second).Run(t.Context(), []string{"status"})
 			require.ErrorIs(t, out.SetupErr, gitexec.ErrUnknownRepository)
@@ -551,27 +553,65 @@ func TestRunner_ALinkInTheHooksPlaceIsNoReasonToStop(t *testing.T) { //nolint:pa
 	assert.Zero(t, out.ExitCode, out.Stderr)
 }
 
-func TestRunner_AFolderInTheGitFolderThatCannotBeReadIsLeftToGit(t *testing.T) { //nolint:paralleltest // t.Setenv changes the git config of the process
+func TestRunner_AFolderInTheGitFolderThatCannotBeReadRunsNoGit(t *testing.T) { //nolint:paralleltest // t.Setenv changes the git config of the process
 	if os.Geteuid() == 0 {
 		t.Skip("root reads a folder that has no read bit")
 	}
 
 	ownerGit(t)
 
+	for name, mode := range map[string]os.FileMode{"0300": 0o300, "0": 0} { //nolint:paralleltest // the parent sets the environment
+		t.Run(name, func(t *testing.T) {
+			l := newEngineLayout(t)
+			closed := filepath.Join(l.clone, ".git", "closed")
+			require.NoError(t, os.Mkdir(closed, 0o700))
+			require.NoError(t, exectest.ChmodFolder(closed, mode))
+			t.Cleanup(func() { assert.NoError(t, exectest.ChmodFolder(closed, 0o700)) })
+
+			run := gitexec.NewRepositories(l.repos).Runner(l.clone, 20*time.Second)
+			out := run.Run(t.Context(), []string{"status"})
+
+			require.Error(t, out.SetupErr)
+			assert.NotZero(t, out.ExitCode)
+			assert.Contains(t, out.Stderr, "beehest cannot read "+closed+" in the git folder of ")
+			assert.Contains(t, out.Stderr, "chmod 700")
+
+			require.NoError(t, exectest.ChmodFolder(closed, 0o700))
+			assert.Zero(t, run.Run(t.Context(), []string{"status"}).ExitCode, "git runs again when the folder is readable")
+		})
+	}
+}
+
+func TestRunner_AGitFolderThatIsGoneIsLeftToTheReadOfTheSettings(t *testing.T) { //nolint:paralleltest // t.Setenv changes the git config of the process
+	ownerGit(t)
+
 	l := newEngineLayout(t)
-	closed := filepath.Join(l.clone, ".git", "closed")
-	require.NoError(t, os.Mkdir(closed, 0o700))
-	require.NoError(t, exectest.ChmodFolder(closed, 0))
-	t.Cleanup(func() { assert.NoError(t, exectest.ChmodFolder(closed, 0o700)) })
-
 	run := gitexec.NewRepositories(l.repos).Runner(l.clone, 20*time.Second)
-	out := run.Run(t.Context(), []string{"status"})
+	require.NoError(t, os.Rename(filepath.Join(l.clone, ".git"), filepath.Join(l.root, "moved")))
 
-	require.NoError(t, out.SetupErr)
-	assert.Zero(t, out.ExitCode, out.Stderr)
+	assert.Contains(t, run.Run(t.Context(), []string{"status"}).Stderr, "read the git settings of")
+}
 
-	// The walk goes on after the folder: it finds a pipe that sorts after it.
-	pipe := filepath.Join(l.clone, ".git", "later")
-	require.NoError(t, syscall.Mkfifo(pipe, 0o600))
-	assert.Contains(t, run.Run(t.Context(), []string{"status"}).Stderr, pipe)
+func TestRunner_TheLookAtTheGitFolderEndsWithTheCall(t *testing.T) { //nolint:paralleltest // t.Setenv changes the git config of the process
+	ownerGit(t)
+
+	l := newEngineLayout(t)
+	many := filepath.Join(l.clone, ".git", "many")
+	require.NoError(t, os.Mkdir(many, 0o700))
+
+	// The look at this many entries lasts much longer than the timeout below.
+	for i := range 3000 {
+		require.NoError(t, os.WriteFile(filepath.Join(many, strconv.Itoa(i)), nil, 0o600))
+	}
+
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	out := gitexec.NewRepositories(l.repos).Runner(l.clone, 20*time.Second).Run(canceled, []string{"status"})
+	require.ErrorIs(t, out.SetupErr, context.Canceled)
+	assert.Contains(t, out.Stderr, "look at the git folder of")
+
+	out = gitexec.NewRepositories(l.repos).Runner(l.clone, time.Nanosecond).Run(t.Context(), []string{"status"})
+	require.ErrorIs(t, out.SetupErr, context.DeadlineExceeded)
+	assert.Contains(t, out.Stderr, "look at the git folder of")
 }

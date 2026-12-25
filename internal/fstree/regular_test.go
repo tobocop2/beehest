@@ -21,7 +21,9 @@ func TestReadRegular_ReadsARegularFileAndNoOtherKind(t *testing.T) {
 	require.NoError(t, os.Symlink(file, link))
 	require.NoError(t, syscall.Mkfifo(pipe, 0o600))
 
-	for name, read := range map[string]func(string) ([]byte, error){"no link": fstree.ReadRegular, "linked": fstree.ReadLinkedRegular} {
+	noLink := func(path string) ([]byte, error) { return fstree.ReadRegular(path, 4) }
+
+	for name, read := range map[string]func(string) ([]byte, error){"no link": noLink, "linked": fstree.ReadLinkedRegular} {
 		data, err := read(file)
 		require.NoError(t, err, name)
 		assert.Equal(t, "text", string(data), name)
@@ -35,10 +37,22 @@ func TestReadRegular_ReadsARegularFileAndNoOtherKind(t *testing.T) {
 		require.ErrorIs(t, err, os.ErrNotExist, name)
 	}
 
-	_, err := fstree.ReadRegular(link)
+	_, err := noLink(link)
 	require.ErrorIs(t, err, fstree.ErrNotRegular)
 
 	data, err := fstree.ReadLinkedRegular(link)
 	require.NoError(t, err)
 	assert.Equal(t, "text", string(data))
+}
+
+func TestReadRegular_RefusesAFileOfMoreBytesThanTheLimit(t *testing.T) {
+	t.Parallel()
+
+	file := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(file, []byte("text"), 0o600))
+
+	data, err := fstree.ReadRegular(file, 3)
+
+	require.ErrorIs(t, err, fstree.ErrTooLarge)
+	assert.Empty(t, data)
 }

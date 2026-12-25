@@ -702,7 +702,8 @@ func (s *script) clearOutput(name string, a agentArgs, in PhaseInput, try int) e
 	return err
 }
 
-// emptyOutput removes the old output file and makes a new empty one. It fails when another entry, a link included, is at that name by then.
+// emptyOutput removes what is at the name of the output file, a folder with its content too, and makes a new empty file. It fails when another entry, a link
+// included, is at that name by then.
 // A call that declares no outputs and does not commit has no output file and no folder, so it touches nothing.
 // The step stays recorded for such a call, so the step numbers of a run recorded before this rule still replay.
 func (a agentArgs) emptyOutput() error {
@@ -710,7 +711,7 @@ func (a agentArgs) emptyOutput() error {
 		return nil
 	}
 
-	if err := os.Remove(a.file); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := os.RemoveAll(a.file); err != nil {
 		return fmt.Errorf("remove the old output file: %w", err)
 	}
 
@@ -856,12 +857,16 @@ func leftOut(written map[string]json.RawMessage, declared workflow.Output) bool 
 	return !found || (declared.Schema == nil && string(raw) == "null")
 }
 
-// readOutputFile reads the output file of a step. The step can write its folder, so only a regular file is read. The second result says that the file is
-// of another kind. A file that is missing or that cannot be opened reads as empty.
+// readOutputFile reads the output file of a step. The step can write its folder, so only a regular file of at most maxStreamBytes is read. The second result
+// says that the file is of another kind or too large. A file that is missing or that cannot be opened reads as empty.
 func readOutputFile(file string) ([]byte, string) {
-	raw, err := fstree.ReadRegular(file)
-	if errors.Is(err, fstree.ErrNotRegular) {
+	raw, err := fstree.ReadRegular(file, maxStreamBytes)
+
+	switch {
+	case errors.Is(err, fstree.ErrNotRegular):
 		return nil, "the output file " + file + " is not a regular file. Write the JSON object to a regular file at that path, with no link"
+	case errors.Is(err, fstree.ErrTooLarge):
+		return nil, "the output file " + file + " " + fileLimitText
 	}
 
 	return raw, ""

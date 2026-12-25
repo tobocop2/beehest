@@ -3,6 +3,7 @@ package flow
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -115,4 +116,57 @@ func TestOutputFile_AnotherKindOfFileIsAProblemOfTheOutput(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestOutputFile_AFileOverTheLimitIsAProblemOfTheOutput(t *testing.T) {
+	t.Parallel()
+
+	for name, size := range map[string]int64{"at the limit": maxStreamBytes, "over the limit": maxStreamBytes + 1} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newAgentRig(t)
+			rig.h.agents.result = func(request AgentRequest) agent.Result {
+				text := `{"verdict":"approve"}`
+				rig.put(request.OutputFile, text+strings.Repeat(" ", int(size)-len(text)))
+
+				return exited
+			}
+
+			_, err := rig.run(t, outputsFlow("1"), "Write to {{ .output_file }}\n")
+
+			if size <= maxStreamBytes {
+				require.NoError(t, err)
+
+				return
+			}
+
+			require.ErrorContains(t, err, "is larger than 4 MiB")
+		})
+	}
+}
+
+func TestOutputFile_AFolderWithContentAtItsNameLeavesTheNextTryAFile(t *testing.T) {
+	t.Parallel()
+
+	rig, calls := newAgentRig(t), 0
+	rig.h.agents.result = func(request AgentRequest) agent.Result {
+		calls++
+		if calls == 1 {
+			assert.NoError(t, os.Remove(request.OutputFile))
+			assert.NoError(t, os.Mkdir(request.OutputFile, 0o700))
+			rig.put(filepath.Join(request.OutputFile, "inside"), "x")
+
+			return exited
+		}
+
+		rig.put(request.OutputFile, `{"verdict":"approve"}`)
+
+		return exited
+	}
+
+	_, err := rig.run(t, outputsFlow("2"), "Write to {{ .output_file }}\n")
+
+	require.NoError(t, err)
+	assert.Equal(t, 2, calls)
 }
