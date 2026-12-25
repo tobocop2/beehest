@@ -31,6 +31,7 @@ type moveSpy struct {
 	failRewind  bool
 	conflicts   int    // the number of rewinds that another write of the run undoes
 	onConflict  func() // the other write, made before the rewind is undone
+	onRewind    func() // runs once, before the first rewind that reaches the store
 	rewinds     int
 	ended       error // the end of the context of the client
 	listFailAt  int
@@ -94,6 +95,11 @@ func (s *moveSpy) RewindWorkflow(_ dbos.Client, id string, opts ...dbos.RewindWo
 		}
 
 		return nil, fmt.Errorf("rewind %s: %w", id, &pgconn.PgError{Code: "40001"})
+	}
+
+	if act := s.onRewind; act != nil {
+		s.onRewind = nil
+		act()
 	}
 
 	return s.Client.RewindWorkflow(s.Client, id, opts...)
