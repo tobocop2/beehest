@@ -203,8 +203,8 @@ linters:
               desc: only cmd/beehest and the remedy binary import a backend
             - pkg: github.com/tobocop2/beehest/internal/ci/githubactions
               desc: only cmd/beehest and the remedy binary import a backend
-        # depguard reports only the first list that matches a file. A backend that imports another backend is reported by backends-only-in-main
-        # when that list comes first, so the no-backend-to-backend lists below enforce the same denial and are never the one that reports.
+        # Every list that matches a file applies. golangci-lint prints one report for a line, so a backend that imports another backend shows the denial of
+        # backends-only-in-main, and --uniq-by-line=false shows the denial of its no-backend-to-backend list below too.
         no-backend-to-backend-store-beads:
           files: ["**/internal/store/beads/**"]
           deny:
@@ -601,7 +601,7 @@ linters:
         linters:
           - forbidigo
         text: fmt\.|os\.Exit|os\.Std|panic
-      - path: (internal/sandbox/((landlock/contract|contract/run)_linux|seatbelt/loopback_darwin)_test\.go|internal/agent/opencode/server_test\.go|internal/agent/serverrun_test\.go)
+      - path: (internal/sandbox/((landlock/contract|contract/run)_linux|seatbelt/loopback_darwin)_test\.go|internal/agent/opencode/server_test\.go|internal/agent/serverrun_test\.go|internal/exectest/gone_test\.go)
         linters:
           - forbidigo
         text: os\.Exit|os\.Std
