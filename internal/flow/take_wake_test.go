@@ -2,6 +2,8 @@ package flow
 
 import (
 	"context"
+	"errors"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -90,6 +92,36 @@ func TestTake_AnIdleWaitReadsTheInboxOnce(t *testing.T) {
 
 	cancel()
 	require.ErrorIs(t, promptly(t, done).err, context.Canceled)
+}
+
+// No follower runs, so only the wake of the message itself can end the wait. The engine reads the clock first after its first look, which finds nothing.
+func TestTake_AMessageThatComesAfterTheFirstLookWakesTheWait(t *testing.T) {
+	t.Parallel()
+
+	engine := idleEngine(t, newHarness(t))
+
+	var (
+		once sync.Once
+		sent error
+	)
+
+	engine.deps.Clock.Reading = func() time.Time {
+		once.Do(func() { sent = sendEnvelope(t.Context(), engine.inbox, testRun, chat("c-1", "7")) })
+
+		return time.Now()
+	}
+
+	got := promptly(t, lookFor(t.Context(), engine, time.Now().Add(time.Hour)))
+	require.NoError(t, errors.Join(sent, got.err))
+	assert.Equal(t, "c-1", got.taken.Message.ID)
+}
+
+func TestInboxBeat_TheEngineLooksEachSecondAndMakesTheSafetyReadOnceAMinute(t *testing.T) {
+	t.Parallel()
+
+	beat := (&Engine{}).inboxBeat()
+	assert.Equal(t, time.Second, beat.Every)
+	assert.Equal(t, time.Minute, beat.Safety)
 }
 
 func TestTake_ADroppedNoticeEndsInATakeAtTheNextSafetyRead(t *testing.T) {

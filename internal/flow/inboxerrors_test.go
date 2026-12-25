@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
@@ -114,6 +115,21 @@ func TestTellParent_ANoticeThatCannotBeStoredIsLoggedWithBothRuns(t *testing.T) 
 
 	assert.Contains(t, out.String(), "cannot tell the parent run")
 	assert.Contains(t, out.String(), "run=item-21-r1 parent="+testRun)
+}
+
+func TestTellParent_AnEndNoticeThatTheEngineCannotStoreIsLoggedWithTheItemAndTheParent(t *testing.T) {
+	t.Parallel()
+
+	var out bytes.Buffer
+
+	engine := idleEngine(t, newHarness(t))
+	working := engine.inbox
+	engine.inbox, engine.logger = brokenInbox(t), slog.New(slog.NewTextHandler(&out, nil))
+	engine.tellParent(engine.ctx, ItemInput{Item: "21", Parent: testRun})
+	engine.inbox = working
+
+	assert.Equal(t, 1, strings.Count(out.String(), "cannot tell the parent run that this run ended"))
+	assert.Contains(t, out.String(), "item=21 parent="+testRun)
 }
 
 func TestClient_ResumeOnThisBuildOfACanceledRunWithNoInboxModuleAsksForNoSecondCancel(t *testing.T) {

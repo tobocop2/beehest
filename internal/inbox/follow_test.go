@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -359,6 +360,28 @@ func TestFollow_TheReadsDoNotGrowWithTheOpenWaits(t *testing.T) {
 
 		assert.InDelta(t, reads*beat.Load(), looks.Load(), 2, "%d reads for each beat with %d waits; the stop can cut the last two", reads, open)
 	}
+}
+
+func TestFollow_TheSafetyReadComesOnceInItsTimeAndNotAtEachBeat(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		const minutes = 10
+
+		s := At(config.Database{}, t.TempDir())
+		looks := &atomic.Int64{}
+		s.db = countingDB(t, looks)
+
+		_, release := s.Subscribe(waitFor(testRun, chat))
+		defer release()
+
+		_, stop := follow(t, s, Beat{Every: time.Second, Safety: time.Minute, Now: time.Now})
+
+		time.Sleep(minutes*time.Minute + time.Second/2)
+		stop()
+
+		assert.Equal(t, int64(minutes*60+minutes), looks.Load(), "one look for news each second and one safety read each minute")
+	})
 }
 
 // drop stores a message to the test run on the topic chat that tells no follower.
