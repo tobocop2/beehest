@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"time"
+
+	"github.com/tobocop2/beehest/internal/fstree"
 )
 
 // ErrNoTests is the cause when a gate exits 0 but its test report shows that no test ran.
@@ -138,15 +140,24 @@ func changedSince(files []string, before snapshot) []string {
 	return changed
 }
 
-func countFile(path string) (tally, error) {
-	data, err := os.ReadFile(path) //nolint:gosec // the path matches the glob that the project names
+// parsedReport reads the XML of the test report at path.
+func parsedReport(path string) (parsed root, err error) {
+	data, err := fstree.ReadLinkedRegular(path)
 	if err != nil {
-		return tally{}, fmt.Errorf("read the test report %s: %w", path, err)
+		return root{}, fmt.Errorf("read the test report %s: %w", path, err)
 	}
 
-	var parsed root
 	if err := xml.Unmarshal(data, &parsed); err != nil {
-		return tally{}, fmt.Errorf("%w: the test report %s is not valid XML: %w", ErrNoTests, path, err)
+		return root{}, fmt.Errorf("%w: the test report %s is not valid XML: %w", ErrNoTests, path, err)
+	}
+
+	return parsed, nil
+}
+
+func countFile(path string) (tally, error) {
+	parsed, err := parsedReport(path)
+	if err != nil {
+		return tally{}, err
 	}
 
 	switch parsed.XMLName.Local {

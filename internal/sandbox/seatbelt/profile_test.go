@@ -26,6 +26,16 @@ func TestProfile_DeniesByDefaultAndOpensNoNetworkWithoutAPort(t *testing.T) {
 	assert.NotContains(t, strings.Join(defines, " "), "PORT")
 }
 
+func TestProfile_ACommandReadsTheArgumentsAndTheEnvironmentOfItselfOnly(t *testing.T) {
+	t.Parallel()
+
+	text, _ := seatbelt.Profile(sandbox.Plan{}, 0)
+
+	assert.Contains(t, text, "(allow sysctl-read)\n(deny sysctl-read (sysctl-name-prefix \"kern.procargs\"))\n", "the last rule that matches decides, so the denial follows")
+	assert.Contains(t, text, "(deny process-info*)\n(allow process-info* (target self))\n")
+	assert.Equal(t, 3, strings.Count(text, "sysctl-read")+strings.Count(text, "(allow process-info*"), "no later rule opens them again")
+}
+
 func TestProfile_ALookupOfASystemServiceNamesTheService(t *testing.T) {
 	t.Parallel()
 

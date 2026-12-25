@@ -292,16 +292,21 @@ func (l lookup) item(one card, title string) model.Item {
 	labels := labelsOf(one, l.labels)
 
 	return model.Item{
-		ID: IDPrefix + one.ShortLink, Severity: severityOf(labels), Hold: slices.Contains(labels, holdLabel), Assignee: l.assignees(one),
-		Title: title, Labels: labels, Association: associationOf(l.creators[one.ShortLink], l.me),
+		ID: IDPrefix + one.ShortLink, Severity: severityOf(labels), Hold: slices.Contains(labels, holdLabel), Assignee: l.names(one.IDMembers),
+		HeldBy: l.names(l.others(one.IDMembers)), Title: title, Labels: labels, Association: associationOf(l.creators[one.ShortLink], l.me),
 	}
 }
 
-// assignees joins the user names of the members of a card. A member that the board does not list keeps its id.
-func (l lookup) assignees(one card) string {
-	names := make([]string, len(one.IDMembers))
+// others returns the members that are not the account of the token.
+func (l lookup) others(ids []string) []string {
+	return slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return id == l.me })
+}
 
-	for index, id := range one.IDMembers {
+// names joins the user names of the members. A member that the board does not list keeps its id.
+func (l lookup) names(ids []string) string {
+	names := make([]string, len(ids))
+
+	for index, id := range ids {
 		names[index] = l.members[id]
 		if names[index] == "" {
 			names[index] = id

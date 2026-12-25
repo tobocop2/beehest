@@ -40,13 +40,22 @@ func denied(text string) bool {
 // refused returns the refusal of a failed call. It keeps the first line of what gh printed as the detail, and marks a workflow permission refusal.
 func refused(done model.CommandResult, format string, args ...any) *forge.Error {
 	refusal := forge.Refuse(format, args...)
-	refusal.Detail = firstLine(done.Stderr)
+	refusal.Detail = ofTool(firstLine(done.Stderr))
 
 	if strings.Contains(done.Stderr, workflowRefusal) {
 		refusal.Err = forge.ErrWorkflowPermission
 	}
 
 	return refusal
+}
+
+// ofTool names gh at the start of a line that does not name it yet, such as the line of a wrapper script. An empty line stays empty.
+func ofTool(line string) string {
+	if line == "" || strings.HasPrefix(line, Tool+":") {
+		return line
+	}
+
+	return Tool + ": " + line
 }
 
 // maxDetail is the most bytes of a gh line that an error keeps.

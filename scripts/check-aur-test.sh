@@ -1,5 +1,5 @@
 #!/bin/sh
-# Check that check-aur.sh accepts the PKGBUILD of a snapshot and refuses a PKGBUILD with a wrong name, version, URL, checksum or license line.
+# Check that check-aur.sh accepts the PKGBUILD of a snapshot and refuses a PKGBUILD with a wrong name, version, URL, checksum, license line or notices line.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -35,6 +35,7 @@ sha256sums_x86_64=('$sum_amd')
 package() {
   install -Dm755 "./beehest" "\${pkgdir}/usr/bin/beehest"
   install -Dm644 "./LICENSE" "\${pkgdir}/usr/share/licenses/\${pkgname}/LICENSE"
+  install -Dm644 "./THIRD_PARTY_NOTICES" "\${pkgdir}/usr/share/licenses/\${pkgname}/THIRD_PARTY_NOTICES"
 }
 EOF
 }
@@ -70,6 +71,7 @@ expect wrong-x86-sum 1 "s|^sha256sums_x86_64=.*|sha256sums_x86_64=('$sum_arm')|"
 expect wrong-arm-sum 1 "s|^sha256sums_aarch64=.*|sha256sums_aarch64=('$sum_amd')|" '' 'no sha256sums_aarch64 line'
 expect checksums-lack-arm 1 '' "/linux_arm64/d" 'has no line for'
 expect no-license 1 '/LICENSE/d' '' 'does not install the LICENSE'
+expect no-notices 1 '/THIRD_PARTY_NOTICES/d' '' 'does not install THIRD_PARTY_NOTICES'
 expect darwin-source 1 's|linux_amd64|darwin_amd64|' '' 'names darwin'
 
 # A missing PKGBUILD is an error, not a pass.

@@ -62,7 +62,7 @@ flowchart TD
         model["model<br/>types, enums, contracts"]
         lockfile["lockfile<br/>file lock opener"]
         atomicfile["atomicfile<br/>whole-file writes"]
-        fstree["fstree<br/>removes a tree with read-only folders"]
+        fstree["fstree<br/>removes a tree with read-only folders, reads regular files"]
         gotelemetry["gotelemetry<br/>turns go telemetry off in a home folder"]
         closing["closing<br/>reads the closing keywords of a text"]
         exectest["exectest<br/>writes the programs that tests start"]

@@ -130,17 +130,24 @@ func uniqueArg(t *testing.T, base string) string {
 }
 
 // TestMain keeps an outside sleeper alive on the base argument of each site for the whole run. A test that sleeps on a bare base counts that sleeper and fails.
+// Each sleeper ends before TestMain returns.
 func TestMain(m *testing.M) {
 	ctx, stop := context.WithCancel(context.Background())
-	defer stop()
+	sleepers := outsideSleepers(ctx)
 
-	for _, sleeper := range outsideSleepers(ctx) {
+	for _, sleeper := range sleepers {
 		if err := sleeper.Start(); err != nil {
 			break
 		}
 	}
 
 	m.Run()
+	stop()
+
+	for _, sleeper := range sleepers {
+		// The stop killed each one that started. One that did not start returns at once.
+		_ = sleeper.Wait() //nolint:errcheck // a killed sleeper gives an error, and that is the wanted end
+	}
 }
 
 // sleepersOf lists the pids of the processes whose command line is exactly `sleep <arg>`.
@@ -187,6 +194,8 @@ func requireCounterSeesASleeper(t *testing.T) {
 
 	sleeper := exec.CommandContext(t.Context(), "sleep", "4399.01")
 	require.NoError(t, sleeper.Start())
+	// The end of the test context kills it before this wait.
+	t.Cleanup(func() { _ = sleeper.Wait() }) //nolint:errcheck // a killed sleeper gives an error, and that is the wanted end
 
 	require.Eventually(t, func() bool { return len(sleepersOf(t, "4399.01")) >= 1 }, 5*time.Second, 50*time.Millisecond, "the counter must see a sleeper that runs")
 }

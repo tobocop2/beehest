@@ -37,10 +37,12 @@ archives:
   - id: darwin
     ids: [beehest-darwin]
     formats: [tar.gz]
+    files: &files [LICENSE, README.md, THIRD_PARTY_NOTICES]
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
   - id: linux
     ids: [beehest-linux]
     formats: [tar.gz]
+    files: *files
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
 
 checksum:
@@ -57,6 +59,7 @@ dockers_v2:
   - id: beehest
     ids: [beehest-linux]
     dockerfile: Dockerfile
+    extra_files: [LICENSE, THIRD_PARTY_NOTICES]
     images:
       - ghcr.io/tobocop2/beehest
     tags:
@@ -87,6 +90,7 @@ aurs:
     package: |-
       install -Dm755 "./beehest" "${pkgdir}/usr/bin/beehest"
       install -Dm644 "./LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+      install -Dm644 "./THIRD_PARTY_NOTICES" "${pkgdir}/usr/share/licenses/${pkgname}/THIRD_PARTY_NOTICES"
     # An explicit URL, because goreleaser has no default one when the release stanza is disabled (the aur channel of the release workflow).
     url_template: "https://github.com/tobocop2/beehest/releases/download/{{ .Tag }}/{{ .ArtifactName }}"
 

@@ -26,6 +26,8 @@ var ErrDoctorIncomplete = errors.New("the doctor is missing a reader")
 type Doctor struct {
 	// TokenReadable says whether the Keychain entry holds a token. It never returns the token.
 	TokenReadable func(ctx context.Context, entry string) bool
+	// Starts starts the program at path with a call that changes nothing, and returns why it did not run.
+	Starts func(ctx context.Context, path string) error
 	// ToolVersions returns why an installed tool is too old to use, by tool name.
 	ToolVersions map[string]func(ctx context.Context) error
 	// Logins reads the usage of a runner, by agent. Its reading says whether the login of the runner has plan limits.
@@ -42,11 +44,11 @@ type Doctor struct {
 
 // complete returns an error that names each field that has no value.
 func (d Doctor) complete() error {
-	given := []bool{d.TokenReadable != nil, d.ToolVersions != nil, d.Logins != nil, d.ConfigDirFixes != nil, d.TokenFixes != nil, d.Readiness != nil, d.UserScope != nil}
+	given := []bool{d.TokenReadable != nil, d.Starts != nil, d.ToolVersions != nil, d.Logins != nil, d.ConfigDirFixes != nil, d.TokenFixes != nil, d.Readiness != nil, d.UserScope != nil}
 
 	var missing []string
 
-	for i, name := range []string{"TokenReadable", "ToolVersions", "Logins", "ConfigDirFixes", "TokenFixes", "Readiness", "UserScope"} {
+	for i, name := range []string{"TokenReadable", "Starts", "ToolVersions", "Logins", "ConfigDirFixes", "TokenFixes", "Readiness", "UserScope"} {
 		if !given[i] {
 			missing = append(missing, name)
 		}
@@ -81,7 +83,7 @@ func newDoctorCommand(ctx context.Context, env map[string]string, doctor Doctor,
 	command := &cobra.Command{
 		Use:   "doctor",
 		Short: "Check that this machine can run beehest, and name the fix for each failure",
-		Long:  "Check the config folder, the login folder and the token of each runner, and the programs that the projects need: git always, bd for a project with beads, gh for a project with GitHub. Check also the programs that a project names in needs, on each of its hosts, and that git starts in the sandbox of each project that has it on. Warn when no systemd user scope starts for the steps. Exit 0 when no check fails, 1 when one fails.",
+		Long:  "Check the config folder, the login folder and the token of each runner, and the programs that the projects need: git always, bd for a project with beads, gh for a project with GitHub, and that each of them starts. Check also the programs that a project names in needs, on each of its hosts, and that git starts in the sandbox of each project that has it on. Warn when no systemd user scope starts for the steps. Exit 0 when no check fails, 1 when one fails.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runDoctor(ctx, cmd.OutOrStdout(), env, doctor, registry, flag)
@@ -265,20 +267,20 @@ func requiredTools(cfg config.Config) []string {
 	return append([]string{model.ToolGit}, slices.Sorted(maps.Keys(needed))...)
 }
 
-// toolChecks returns the checks of the programs on the path, and of the version of each program that has a version check and is there.
+// toolChecks returns the checks that each program is on the path and starts, and of the version of each program that has a version check and starts.
 func toolChecks(ctx context.Context, env map[string]string, doctor Doctor, tools []string) []check {
 	var checks []check
 
-	found := map[string]bool{}
+	started := map[string]bool{}
 
 	for _, tool := range tools {
-		_, err := proc.LookPath(tool, env["PATH"])
-		found[tool] = err == nil
-		checks = append(checks, pathCheck(tool, found[tool]))
+		err := checkStart(ctx, env, doctor, tool)
+		started[tool] = err == nil
+		checks = append(checks, check{tool + " on the path", func() error { return err }})
 	}
 
 	for _, tool := range tools {
-		if versionCheck := doctor.ToolVersions[tool]; found[tool] && versionCheck != nil {
+		if versionCheck := doctor.ToolVersions[tool]; started[tool] && versionCheck != nil {
 			checks = append(checks, check{tool + " version", func() error { return versionCheck(ctx) }})
 		}
 	}
@@ -286,12 +288,16 @@ func toolChecks(ctx context.Context, env map[string]string, doctor Doctor, tools
 	return checks
 }
 
-func pathCheck(tool string, found bool) check {
-	return check{tool + " on the path", func() error {
-		if found {
-			return nil
-		}
-
+// checkStart returns nil when the program is on the path and starts, and the fix when it does not.
+func checkStart(ctx context.Context, env map[string]string, doctor Doctor, tool string) error {
+	path, err := proc.LookPath(tool, env["PATH"])
+	if err != nil {
 		return fix("Install " + tool + ".")
-	}}
+	}
+
+	if err = doctor.Starts(ctx, path); err != nil {
+		return fix(path + " does not run: " + strings.TrimSuffix(err.Error(), ".") + ". Repair or reinstall " + tool + ", or put another " + tool + " first on the PATH.")
+	}
+
+	return nil
 }

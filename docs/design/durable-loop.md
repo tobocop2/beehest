@@ -55,7 +55,7 @@ The engine that `beehest run` starts runs the item workflow at once, outside any
 When an engine already holds the state folder (`beehest serve` or another `beehest run`), `beehest run` joins it:
 
 - It enqueues the item workflow on the queue `items` with the same ID.
-- `agents.max_concurrent` applies, so a full queue delays the run.
+- The limit of [the items queues](#the-places-of-the-items-queues) applies, so a full queue delays the run.
 - The join refuses a build that differs from the version the live engine wrote into the file `engine.version` of the state folder.
 - The joined run gets the default place, because the client sets no severity.
 - Progress lines print in the log of the engine, not in the terminal of the joiner.
@@ -154,6 +154,18 @@ The queue holds only phases. Phases run on the queue `agents`, or on the queue `
 - One login can run one review phase and one implement phase at once.
 
 The wait for the owner is outside the queue and holds no slot.
+
+#### The places of the items queues
+
+Each items queue has `agents.max_concurrent` places. An item that waits for a person gives its place back, so another item starts. The limit of a queue is `max_concurrent` plus the number of its items that wait for a person, and that number counts up to `agents.max_waiting`.
+
+- An item waits for a person when `beehest status` shows its question. A wait for CI, a provider limit, a child run or a claim keeps the place. The wait after `hand_off` and an agent step that a cost cap holds show no question, so they keep the place too.
+- When the answer comes, the item goes on at once. No new item starts until the open items are back under the limit. In that time, the library can log "Total pending workflows on queue exceeds global concurrency limit" once a second. This is not a fault.
+- The agent queues keep their own limits. More items work at the same time, so edit steps and review steps run together more often, up to the sum of the two limits. More steps can then pass the check of a cost cap at the same moment.
+- The engine reads the number from the store when it starts and every two seconds after that. It keeps no count, so a kill leaves no wrong number. A place opens and closes a few seconds after the question and the answer.
+- If an item ends in those few seconds after an answer, one new item can start early. The open items of a queue never pass `max_concurrent` plus `max_waiting`.
+- The `free` of `run_read` uses the same limit. The login of a waiting item does not count as busy.
+- With `max_waiting = 0`, a waiting item keeps its place and its login.
 
 #### The lease queue
 

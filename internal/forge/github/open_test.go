@@ -86,7 +86,7 @@ func TestCreatePR_TheAdviceToPushFollowsTheBranchReadAndNeverTheTextOfGh(t *test
 
 			require.ErrorAs(t, err, &refusal)
 			assert.Equal(t, forge.CodeRefused, refusal.Code)
-			assert.Equal(t, strings.Split(c.stderr, "\n")[0], refusal.Detail, "the reason of gh stays")
+			assert.Equal(t, "gh: "+strings.Split(c.stderr, "\n")[0], refusal.Detail, "the reason of gh stays")
 			assert.Contains(t, err.Error(), "cannot open a draft pull request for branch integration/s2 into integration/r3")
 			assert.Equal(t, c.advice, strings.Contains(err.Error(), "Push the branch first"))
 			assert.Equal(t, c.stderr == workflowToken, errors.Is(err, forge.ErrWorkflowPermission))

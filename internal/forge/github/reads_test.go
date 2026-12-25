@@ -79,6 +79,18 @@ func TestReads_FailedReadKeepsFirstStderrLine(t *testing.T) {
 	}
 }
 
+func TestReads_AFailedReadNamesGhBeforeALineThatDoesNotNameIt(t *testing.T) {
+	t.Parallel()
+
+	const line = "/opt/bin/gh: line 2: /opt/gone/gh: No such file or directory"
+
+	f, _ := failing(t, line+"\n")
+
+	_, err := f.Association(context.Background(), 7)
+
+	require.EqualError(t, err, "cannot read who wrote issue or pull request #7: gh: "+line)
+}
+
 func TestReads_FailedReadDropsLaterStderrLines(t *testing.T) {
 	t.Parallel()
 
@@ -105,7 +117,7 @@ func TestReads_ABlankStderrAddsNoDetail(t *testing.T) {
 
 			withDetail := tc.call(marked)
 			require.Error(t, withDetail)
-			require.Equal(t, strings.TrimSuffix(withDetail.Error(), ": mark"), tc.call(blank).Error())
+			require.Equal(t, strings.TrimSuffix(withDetail.Error(), ": gh: mark"), tc.call(blank).Error())
 		})
 	}
 }
@@ -117,7 +129,7 @@ func TestBranchRef_FailedRefReadWithMissingRepositoryKeepsStderr(t *testing.T) {
 
 	_, found, err := f.BranchRef(context.Background(), "b")
 	require.False(t, found)
-	require.EqualError(t, err, "cannot read the branch b: HTTP 404: Not Found (https://api.github.com/repos/owner/name)")
+	require.EqualError(t, err, "cannot read the branch b: gh: HTTP 404: Not Found (https://api.github.com/repos/owner/name)")
 }
 
 func TestReads_NoChecksStaysAnEmptyList(t *testing.T) {
@@ -168,7 +180,7 @@ func TestReads_ALongStderrLineIsCutAtACharacterBoundary(t *testing.T) {
 			f, _ := failing(t, tc.stderr+"\n")
 
 			_, _, err := f.PullCounts(context.Background(), 7)
-			require.EqualError(t, err, "cannot read the counts of pull request 7: "+tc.want)
+			require.EqualError(t, err, "cannot read the counts of pull request 7: gh: "+tc.want)
 			require.Equal(t, utf8.ValidString(tc.stderr), utf8.ValidString(err.Error()))
 		})
 	}

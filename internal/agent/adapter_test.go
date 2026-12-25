@@ -19,6 +19,13 @@ func TestNoUsage_IsAnUnknownReadingThatNamesTheAgent(t *testing.T) {
 	assert.Equal(t, "the robot agent cannot report usage", got.Reason())
 }
 
+func TestProfile_LoginVarsNamesTheTokenAndThePasswordOfTheServer(t *testing.T) {
+	t.Parallel()
+
+	assert.Empty(t, agent.Profile{}.LoginVars())
+	assert.Equal(t, []string{"CLI_TOKEN", "FAKE_PASSWORD"}, agent.Profile{TokenVar: "CLI_TOKEN", Server: cliServer{}}.LoginVars())
+}
+
 func TestLimit_NameNamesTheKindAndTheWindowOnlyWhenTheCLIGivesOne(t *testing.T) {
 	t.Parallel()
 

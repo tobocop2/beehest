@@ -234,13 +234,13 @@ func TestFetchedHead_TheNextGateRemovesTheCheckoutOfAnEngineThatWasKilled(t *tes
 	assert.NotContains(t, gitOut(t, r.tree, "worktree", "list"), "beehest-gate", "its record is gone")
 }
 
-func TestProjectGate_TheGateOfAFetchedHeadGetsTheEnvironmentOfAHostJobAndNotTheOneOfTheEngine(t *testing.T) {
+func TestProjectGate_TheGateOfAFetchedHeadAndTheOneOfTheItemFolderGetTheSameVariables(t *testing.T) {
 	t.Parallel()
 
 	box, fake, from := programBox(t, "/srv/source")
-	box.Environ = []string{"GH_TOKEN=planted"}
+	box.Environ = []string{"LANG=C", "GH_TOKEN=planted"}
 
-	gate := projectGate{projects: box.Projects, programs: program.Programs{JobEnv: []string{"LANG=C"}}, sandbox: box}
+	gate := projectGate{projects: box.Projects, programs: program.Programs{}, sandbox: box}
 
 	for name, run := range map[string]func(g projectGate) (string, int){
 		"the gate command": func(g projectGate) (string, int) { return g.shellFor("p")(t.Context(), from, "true") },
@@ -248,13 +248,11 @@ func TestProjectGate_TheGateOfAFetchedHeadGetsTheEnvironmentOfAHostJobAndNotTheO
 			return g.programShellFor("p")(t.Context(), from, t.TempDir(), "true")
 		},
 	} {
-		out, code := run(gate.atCommit("c0ffee"))
-		require.Zero(t, code, "%s: %s", name, out)
-		assert.Contains(t, fake.env, "LANG=C", name)
-		assert.NotContains(t, fake.env, "GH_TOKEN=planted", name)
-
-		out, code = run(gate)
-		require.Zero(t, code, "%s: %s", name, out)
-		assert.Contains(t, fake.env, "GH_TOKEN=planted", "%s: control: the gate of the item folder keeps the environment of the engine", name)
+		for _, judged := range []projectGate{gate.atCommit("c0ffee"), gate} {
+			out, code := run(judged)
+			require.Zero(t, code, "%s: %s", name, out)
+			assert.Contains(t, fake.env, "LANG=C", name)
+			assert.NotContains(t, fake.env, "GH_TOKEN=planted", name)
+		}
 	}
 }
