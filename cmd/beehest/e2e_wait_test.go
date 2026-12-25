@@ -193,6 +193,11 @@ func e2eStatus(ts *testscript.TestScript) (string, error) {
 		"BEEHEST_CONFIG=" + ts.Getenv("BEEHEST_CONFIG"), "BEEHEST_STATE_DIR=" + ts.Getenv("BEEHEST_STATE_DIR"), e2eDirVariable + "=" + ts.Getenv(e2eDirVariable),
 		"PATH=" + ts.Getenv("PATH"), "HOME=" + ts.Getenv("HOME"),
 	}
+
+	if database := ts.Getenv(e2eDatabaseVariable); database != "" {
+		command.Env = append(command.Env, e2eDatabaseVariable+"="+database)
+	}
+
 	out, err := command.Output()
 
 	return string(out), err
