@@ -664,7 +664,7 @@ func TestSandbox_AGateGetsTheVariablesThatItsProjectNamesAndTheFirstLineNamesThe
 			box.Environ = []string{"LANG=C", "JAVA_HOME=/opt/a=b", "EMPTY=", "OTHER=value-of-other"}
 
 			project := box.Projects["p"]
-			project.GateEnv = []string{"JAVA_HOME", "EMPTY", "ABSENT", "LANG"}
+			project.GateEnv = []string{"JAVA_HOME", "EMPTY", "ABSENT", "LANG", "ABSENT"}
 			box.Projects["p"] = project
 
 			out, code := box.Run(t.Context(), "p", t.TempDir(), []string{"true"}, env, 0)
@@ -678,12 +678,12 @@ func TestSandbox_AGateGetsTheVariablesThatItsProjectNamesAndTheFirstLineNamesThe
 			assert.Contains(t, line, `variables: ["EMPTY" "JAVA_HOME" "LANG" "TMPDIR"], gate_env variables that beehest does not have: ["ABSENT"]`)
 			assert.NotContains(t, out, "/opt/a=b")
 			assert.NotContains(t, out, "OTHER")
-			assert.Equal(t, []string{"JAVA_HOME", "EMPTY", "ABSENT", "LANG"}, project.GateEnv, "the project keeps its list")
+			assert.Equal(t, []string{"JAVA_HOME", "EMPTY", "ABSENT", "LANG", "ABSENT"}, project.GateEnv, "the project keeps its list")
 		})
 	}
 }
 
-func TestSandbox_AGateThatFailsNamesItsVariablesInTheLastLineAndACommandCallDoesNot(t *testing.T) {
+func TestSandbox_AGateThatFailsOrReachesItsLimitNamesItsVariablesAfterTheOutputAndACommandCallDoesNot(t *testing.T) {
 	t.Parallel()
 
 	const note = "The gate command got only these variables: "
@@ -692,6 +692,7 @@ func TestSandbox_AGateThatFailsNamesItsVariablesInTheLastLineAndACommandCallDoes
 		code    int
 		err     error
 		refusal string
+		limit   time.Duration
 		call    *model.Sandbox
 		want    bool
 	}{
@@ -701,15 +702,17 @@ func TestSandbox_AGateThatFailsNamesItsVariablesInTheLastLineAndACommandCallDoes
 		"a command that did not start": {code: model.SandboxFailed, err: errors.New("no program")},
 		"a command that was refused":   {code: model.SandboxFailed, refusal: "beehest sandbox: no\n"},
 		"a command call that fails":    {code: 3, call: &model.Sandbox{}},
+		"a gate at its limit":          {code: model.ExitTimedOut, limit: time.Millisecond, want: true},
+		"a command call at its limit":  {code: model.ExitTimedOut, limit: time.Millisecond, call: &model.Sandbox{}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			rec := &recorder{code: tc.code, err: tc.err, prints: tc.refusal}
+			rec := &recorder{code: tc.code, err: tc.err, prints: tc.refusal, block: tc.limit > 0}
 			box := boxOver(t, rec)
 			box.Environ = []string{"LANG=secret-value"}
 
-			out, code := box.Asked("p", tc.call).Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
+			out, code := box.Asked("p", tc.call).Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, tc.limit)
 
 			require.Equal(t, tc.code, code)
 			assert.Equal(t, tc.want, strings.Contains(out, note), out)

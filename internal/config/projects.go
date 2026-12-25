@@ -344,7 +344,7 @@ func tables(host string, raw rawProject, registry Adapters) (hostBlocks, model.V
 
 	sandbox, err := sandboxOf(raw)
 
-	return hosts, visibility, sandbox, err
+	return hosts, visibility, sandbox, errors.Join(err, gateEnv(raw, registry))
 }
 
 // visibilityOf reads visibility. An unset key gives the empty visibility, which counts as public. A set key that is empty or unknown is refused.
@@ -371,7 +371,16 @@ func absolutePaths(raw rawProject) error {
 		}
 	}
 
-	if err := errors.Join(model.CheckSandboxRead(raw.SandboxRead), model.CheckNetwork(raw.GateNetwork), model.CheckAllowWrite(raw.GateAllowWrite), model.CheckGateEnv(raw.GateEnv)); err != nil {
+	if err := errors.Join(model.CheckSandboxRead(raw.SandboxRead), model.CheckNetwork(raw.GateNetwork), model.CheckAllowWrite(raw.GateAllowWrite)); err != nil {
+		return refuseAt(raw.At, "%w.", err)
+	}
+
+	return nil
+}
+
+// gateEnv refuses a gate_env entry that model.CheckGateEnv refuses. The registry gives the login variables of the agents.
+func gateEnv(raw rawProject, registry Adapters) error {
+	if err := model.CheckGateEnv(raw.GateEnv, registry.loginVars()); err != nil {
 		return refuseAt(raw.At, "%w.", err)
 	}
 

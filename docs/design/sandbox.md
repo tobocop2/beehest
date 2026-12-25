@@ -329,9 +329,9 @@ The command of the project gate writes its report files (`test_report`, or the `
 
 A gate in the sandbox gets the variables that a `command` step gets: the path, home, locale, proxy and certificate variables of beehest. It also gets each variable that `gate_env` names. This holds for the project gate, the gate program and the program gate, for the folder of the item and for a gate with `at`. The gate gets no other variable of beehest.
 
-A tool that reads `JAVA_HOME`, `GOFLAGS`, `DOCKER_HOST` or `DATABASE_URL` needs the name in `gate_env`. The code that the gate runs can read the value, so name no variable that this code must not know. The code of a fetched pull request gets the variables too.
+A tool that reads `JAVA_HOME`, `GOFLAGS`, `DOCKER_HOST` or `DATABASE_URL` needs the name in `gate_env`. The code that the gate runs can read each value that the project names, and so can the code of a fetched pull request. Name no variable that this code must not know. The config refuses a short list of names (see [`project(...)`](configuration.md#project)) and accepts every other name, also the name of a secret that the gate needs, such as `SONAR_TOKEN`.
 
-The first line of the output of the gate names each variable that the command gets, and each `gate_env` variable that beehest does not have. When the command fails, the last line names them again, because the report of a gate keeps only the end of a long output. No line holds a value.
+The first line of the output of the gate names each variable that the command gets, and each `gate_env` variable that beehest does not have. When the command fails or reaches its time limit, beehest names them again after the output of the command, because the report of a gate keeps only the end of a long output. It does not do so when that output starts with `beehest sandbox: `, the start of the message for a command that did not start. No line holds a value.
 
 ### The gate lists
 

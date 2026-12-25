@@ -133,4 +133,8 @@ func TestLoadFolder_GateEnvNamesTheVariablesOfTheGate(t *testing.T) {
 	_, problems = loadProjectText(t, call(goodProject+`, gate_env = ["GH_TOKEN"]`))
 	require.Len(t, problems, 1)
 	require.Contains(t, problems[0].Error(), "gate_env lists GH_TOKEN")
+
+	_, problems = loadProjectText(t, call(goodProject+`, gate_env = ["AGENT_LOGIN"]`))
+	require.Len(t, problems, 1)
+	require.Contains(t, problems[0].Error(), "gate_env lists AGENT_LOGIN", "the registry names the login variables of the agents")
 }

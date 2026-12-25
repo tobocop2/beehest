@@ -151,15 +151,15 @@ func (g Sandbox) environ() map[string]string {
 	return own
 }
 
-// unset returns the gate_env variables of the project that beehest does not have.
+// unset returns the sorted gate_env variables of the project that beehest does not have, each once.
 func (g Sandbox) unset(project config.Project) []string {
 	own := g.environ()
 
-	return slices.DeleteFunc(slices.Clone(project.GateEnv), func(name string) bool {
+	return names(slices.DeleteFunc(slices.Clone(project.GateEnv), func(name string) bool {
 		_, found := own[name]
 
 		return found
-	})
+	}))
 }
 
 // names returns the sorted names of the variables in env, each once.
@@ -186,8 +186,17 @@ func variablesOf(env, unset []string) string {
 	return text
 }
 
-// lines are the texts that beehest adds to the output of a command: head comes first, and red comes last when the command ran and failed.
+// lines are the texts that beehest adds to the output of a command: head comes first, and red comes last when the command ran and failed or reached its limit.
 type lines struct{ head, red string }
+
+// after returns red, or "" when the command printed the prefix of a refusal first: an enforcer prints it for a program that did not start.
+func (l lines) after(printed string) string {
+	if strings.HasPrefix(printed, refusalPrefix) {
+		return ""
+	}
+
+	return l.red
+}
 
 // linesOf returns the lines of a command with the variables of env. The red line names them again, because a report keeps only the end of a long output. A
 // command call has none, because it is no gate.
@@ -202,9 +211,12 @@ func (g Sandbox) linesOf(plan sandbox.Plan, enforcer string, env, unset []string
 	return added
 }
 
+// refusalPrefix starts the text of beehest for a command that the sandbox did not start.
+const refusalPrefix = "beehest sandbox: "
+
 // notStarted is the output and the code of a gate that the sandbox could not start.
 func notStarted(reason string) (string, int) {
-	return "beehest sandbox: " + reason + "\n", model.SandboxFailed
+	return refusalPrefix + reason + "\n", model.SandboxFailed
 }
 
 // withLimit returns ctx with a deadline of limit, or ctx itself when limit is not set.
@@ -243,16 +255,16 @@ func result(ctx context.Context, added lines, printed string, code int, err erro
 
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return text, model.ExitTimedOut
+		return text + added.after(printed), model.ExitTimedOut
 	case err != nil:
-		return text + "beehest sandbox: " + err.Error() + "\n", model.SandboxFailed
+		return text + refusalPrefix + err.Error() + "\n", model.SandboxFailed
 	// systemd-run exits with 1 when it cannot start the unit.
 	case code == model.SandboxFailed && !ran:
 		refusal, _ := notStarted("the systemd scope of the command did not start, so the command did not run. " + proc.ScopeAdvice())
 
 		return added.head + refusal + printed, model.SandboxFailed
-	case code != 0 && !strings.HasPrefix(printed, "beehest sandbox: "):
-		return text + added.red, code
+	case code != 0:
+		return text + added.after(printed), code
 	}
 
 	return text, code

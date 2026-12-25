@@ -184,20 +184,21 @@ func sameStart(pattern, names []string) bool {
 
 // StepDeniedEnv lists the variables that no step and no sandboxed gate gets: the forge tokens, the socket of the SSH agent and the address of the database.
 func StepDeniedEnv() []string {
-	return []string{"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITLAB_TOKEN", "CI_JOB_TOKEN", SSHAgentVar, DatabaseVar}
+	return []string{"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GITLAB_TOKEN", "CI_JOB_TOKEN", SSHAgentVar, DatabaseVar}
 }
 
 // envNamePattern matches the name of an environment variable that a shell can read.
 var envNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-// CheckGateEnv refuses a gate_env entry that is not the name of a variable, such as a NAME=value pair, or that names a variable that no gate gets.
-func CheckGateEnv(names []string) error {
-	for _, name := range names {
+// CheckGateEnv refuses a gate_env entry that is not the name of a variable, such as a NAME=value pair, or that names a variable that no gate gets: one of
+// StepDeniedEnv or one of logins, the login variables of the agents. The message gives the position of a malformed entry and not its text, which can be a secret.
+func CheckGateEnv(names, logins []string) error {
+	for i, name := range names {
 		if !envNamePattern.MatchString(name) {
-			return errors.New("gate_env holds an entry that is not the name of a variable. Write the name alone, such as \"JAVA_HOME\", with no value")
+			return fmt.Errorf("entry %d of gate_env is not the name of a variable. Write the name alone, such as \"JAVA_HOME\", with no value", i+1)
 		}
 
-		if slices.Contains(StepDeniedEnv(), name) {
+		if slices.Contains(StepDeniedEnv(), name) || slices.Contains(logins, name) {
 			return fmt.Errorf("gate_env lists %s, which no gate in the sandbox gets, because the gate runs code that an agent wrote. Remove the name", name)
 		}
 	}
