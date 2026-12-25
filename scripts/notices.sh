@@ -5,7 +5,7 @@
 #
 # go-licenses refuses a library whose licence is not on the allowed list. It reads one licence file for each library, so this script
 # collects the texts itself: each licence and notice file from the folder of a linked package up to the root of its module, the two files
-# of the Go distribution, and each licence text that a header of a compiled file reproduces (notices-headers.awk). "check" fails when the file
+# of the Go distribution, and each header block of a compiled file that holds a licence phrase (notices-headers.awk). "check" fails when the file
 # of the repository differs.
 set -eu
 export LC_ALL=C CGO_ENABLED=0
