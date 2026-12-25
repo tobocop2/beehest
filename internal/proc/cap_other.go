@@ -16,6 +16,9 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 )
 
+// executableBits are the mode bits that make a file a program.
+const executableBits os.FileMode = 0o111
+
 // platformHooks holds the system reads that the per-user cap needs. A nil field means the system read; tests supply others.
 type platformHooks struct {
 	// count returns the count of the processes of the user. Nil means ps.

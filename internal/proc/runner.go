@@ -6,7 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
+	"io"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -16,8 +16,6 @@ import (
 
 	"github.com/tobocop2/beehest/internal/model"
 )
-
-const executableBits os.FileMode = 0o111
 
 // Exit codes a shell reports for a command that cannot start, one that ran too long and one that was canceled.
 const (
@@ -37,6 +35,7 @@ type Runner interface {
 // ExecRunner runs a binary found on PATH. A zero Timeout means no limit. Env holds NAME=value pairs that the command gets on top of its base environment.
 // The base environment is that of the process, unless Only is not nil: then it is Only, and no variable of the process reaches the command.
 // Stdin is the text that the command reads. An empty Stdin is an empty input.
+// KeepBytes is the most that the result holds of each output stream, from its start. Zero means all of it.
 // MaxNewProcesses caps the tasks of the command and everything it starts at MaxNewProcesses besides the command itself. Zero means no cap. Threads count as tasks.
 // On Linux the command runs in its own systemd user scope, so the kernel counts that tree alone, and a cancel kills the whole tree. If no scope can start, the call fails and the command does not run.
 // Elsewhere the cap is the per-user limit: the count of the user at the start plus MaxNewProcesses, shared with the other programs of the user, and a cancel kills the process group only.
@@ -49,6 +48,7 @@ type ExecRunner struct {
 	Env             []string
 	Only            []string
 	Stdin           string
+	KeepBytes       int
 	MaxNewProcesses int
 	Reap            bool
 	// Job is true for the program of a job, whose start is given to the function that WithStarted put in the context of the call.
@@ -111,8 +111,8 @@ func LookPath(binary, path string) (string, error) {
 			continue
 		}
 
-		found := filepath.Join(dir, binary)
-		if info, err := os.Stat(found); err == nil && !info.IsDir() && info.Mode().Perm()&executableBits != 0 {
+		// The test of the run itself: a path with a separator is only checked, for this user.
+		if found, err := exec.LookPath(filepath.Join(dir, binary)); err == nil {
 			return found, nil
 		}
 	}
@@ -153,9 +153,18 @@ func (r ExecRunner) runCommand(ctx context.Context, cmd *exec.Cmd) model.Command
 	}
 
 	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	cmd.Stdout, cmd.Stderr = r.keeping(&stdout), r.keeping(&stderr)
 
 	return r.run(ctx, cmd, &stdout, &stderr)
+}
+
+// keeping returns the writer of one output stream into buffer.
+func (r ExecRunner) keeping(buffer *bytes.Buffer) io.Writer {
+	if r.KeepBytes == 0 {
+		return buffer
+	}
+
+	return &head{into: buffer, left: r.KeepBytes}
 }
 
 // result turns the end of a run of cmd, with the text it wrote, into a result.

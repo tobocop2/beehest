@@ -5,7 +5,7 @@
 # The spend cap is agents.max_tree_budget_usd in runners.star. At the cap, the engine holds each agent step that has not started (see durable-loop.md).
 #
 # Variables of the environment:
-#   REPO, BASE, OWNER_LOGIN, OWNER_EMAIL  the repository as owner/name, the integration branch, and the identity for the merge guard.
+#   REPO, BASE, OWNER_LOGIN, OWNER_EMAIL  the repository as owner/name, the integration branch, and the identity for the merge guard. An item that only OWNER_LOGIN holds stays ready.
 #   SWARM        the id of the parent item. The STOP file is named by it.
 #   REMOTE       optional address of the repository for the branch reads. Default: https://github.com/<REPO>.git
 #   DEADLINE_MIN optional, default 480: the most minutes that the swarm starts new runs.
@@ -107,7 +107,7 @@ def ready_ids(swarm, rows):
 
 def read_ready(swarm, name):
     """The free slots and the ready items. Stale is True when a live run has ended but is not gathered yet."""
-    queued = queue(name = name, hold = HOLD)
+    queued = queue(name = name, hold = HOLD, own = {"logins": [env("OWNER_LOGIN")]})
     running = [r.item for r in queued.rows if r.state == "running"]
     return struct(free = queued.free, ready = ready_ids(swarm, queued.rows), stale = any([run.item not in running for run in swarm.live]))
 

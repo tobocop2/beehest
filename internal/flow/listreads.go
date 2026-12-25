@@ -67,6 +67,7 @@ type listedItem struct {
 	Hold     bool     `json:"hold"`
 	Parent   string   `json:"parent"`
 	Assignee string   `json:"assignee"`
+	HeldBy   string   `json:"held_by"`
 	Title    string   `json:"title"`
 	Labels   []string `json:"labels"`
 	Foreign  bool     `json:"foreign"`
@@ -110,8 +111,8 @@ func itemListOutputs(items []model.Item, withhold bool) map[string]any {
 	for i, item := range items {
 		foreign := item.Association.Foreign()
 		listed[i] = listedItem{
-			ID: item.ID, Severity: string(item.Severity), Hold: item.Hold, Parent: item.Parent, Assignee: item.Assignee, Title: unlessWithheld(item.Title, foreign && withhold),
-			Labels: append([]string{}, item.Labels...), Foreign: foreign,
+			ID: item.ID, Severity: string(item.Severity), Hold: item.Hold, Parent: item.Parent, Assignee: item.Assignee, HeldBy: item.HeldBy,
+			Title: unlessWithheld(item.Title, foreign && withhold), Labels: append([]string{}, item.Labels...), Foreign: foreign,
 		}
 	}
 

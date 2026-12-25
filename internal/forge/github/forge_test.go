@@ -423,8 +423,8 @@ func TestPRChecks_AFailureReadsAsNoChecksOnlyForTheNoChecksLine(t *testing.T) {
 	}{
 		{"the_no_checks_line", "no checks reported on the 'feature' branch\n", ""},
 		{"the_line_after_another_line", "warning\nno checks reported on the 'x' branch\n", ""},
-		{"the_words_inside_another_line", "error: no checks reported on the 'x' branch\n", "cannot read the checks of pull request 4: error: no checks reported on the 'x' branch"},
-		{"any_other_failure_names_its_first_line", "HTTP 502\nsecond line\n", "cannot read the checks of pull request 4: HTTP 502"},
+		{"the_words_inside_another_line", "error: no checks reported on the 'x' branch\n", "cannot read the checks of pull request 4: gh: error: no checks reported on the 'x' branch"},
+		{"any_other_failure_names_its_first_line", "HTTP 502\nsecond line\n", "cannot read the checks of pull request 4: gh: HTTP 502"},
 		{"no_error_text", "", "cannot read the checks of pull request 4"},
 	}
 	for _, tt := range tests {
