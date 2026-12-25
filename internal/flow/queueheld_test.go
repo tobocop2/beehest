@@ -46,6 +46,8 @@ func TestQueue_AnItemThatAnotherPersonHoldsIsNotReady(t *testing.T) {
 		"another_person_with_own_logins_given":     {assignedItem("21", "bob", "bob"), own, "hold 11 assigned to bob"},
 		"the_account_shares_it_with_another":       {assignedItem("21", "bob,ann", "bob"), "", "hold 11 assigned to bob"},
 		"an_own_login_shares_it_with_another":      {assignedItem("21", "bob,Ann", "bob,Ann"), own, "hold 11 assigned to bob"},
+		"an_own_login_listed_first":                {assignedItem("21", "ann,bob", "ann,bob"), own, "hold 11 assigned to bob"},
+		"a_login_that_holds_an_own_login":          {assignedItem("21", "joann", "joann"), own, "hold 11 assigned to joann"},
 		"an_id_that_the_tracker_cannot_name":       {assignedItem("21", "m-unlisted", "m-unlisted"), "", "hold 11 assigned to m-unlisted"},
 		"control_no_assignee":                      {assignedItem("21", "", ""), "", "ready 0 "},
 		"control_the_account_of_the_tracker":       {assignedItem("21", "ann", ""), "", "ready 0 "},
