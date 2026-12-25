@@ -76,7 +76,7 @@ func (r Review) held(ctx context.Context, dir string, clone Source) error {
 	}
 
 	if _, err := gitIn(proc.WithReadOnly(ctx), clone.Git.Runner(dir, 0), "cat-file", "-e", r.At+"^{commit}"); err != nil {
-		return fmt.Errorf("the clone of item %s does not hold the commit %s that the step reads. Start the item again: beehest run %s: %w", r.Item, r.At, r.Item, err)
+		return fmt.Errorf("the clone of item %s does not hold the commit %s that the step reads. Start the item again: beehest cancel %s, then beehest run %s: %w", r.Item, r.At, r.Item, r.Item, err)
 	}
 
 	return nil

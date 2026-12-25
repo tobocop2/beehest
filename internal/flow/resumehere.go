@@ -328,7 +328,7 @@ func endThere(last run, item string) string {
 		return ""
 	}
 
-	return fmt.Sprintf("end it there with beehest cancel %s and ", item)
+	return fmt.Sprintf("end it there with %s and ", cancelCommand(last, item))
 }
 
 // requireUsedModulesSame refuses a run that recorded a step of a module whose version differs between the stored list and this build.
