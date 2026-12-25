@@ -95,10 +95,13 @@ def _settle(run, item, held, name, hold, own, delivered, stream):
 
 def _held_by_another(settled, run, pr, held_by, own):
     """The row of an item that another person holds: hold, with the code of an assigned item and the other people, when the row is ready, has no open pull request and its last run is not done.
-    Any other row stays. held_by is the assignees that are not the account of the tracker, and the logins of own are taken out of it."""
+    Any other row stays. held_by is the assignees that are not the account of the tracker, and the logins of own are taken out of it.
+    A name of Beads can hold a comma, so an own login that is the whole of held_by is taken out before the split."""
     if settled.state != "ready" or run["state"] == "done" or pr != 0:
         return settled
     mine = [login.lower() for login in own.get("logins", [])]
+    if held_by.lower() in mine:
+        return settled
     others = [who for who in held_by.split(",") if who != "" and who.lower() not in mine]
     if len(others) == 0:
         return settled
@@ -140,7 +143,7 @@ def queue(name, hold = "", label = "", base = "", own = {}, stream = ""):
     The row is ready, or hold, when the new read is clear. The codes 10 and 11 are read again only when `own` is {"logins": [...]}, the same dict that claim_stop takes. Any other stop stays.
     A pull request that names an open item by its branch holds that item when it carries the `hold` label, whatever its base.
     A row that would be ready, with no open pull request and no done last run, is hold when another person holds its item. It has the stop_code 11 and the stop_reason "assigned to <names>".
-    Another person is an assignee that is not the account of the tracker and not one of the logins of `own`.
+    Another person is an assignee that is not the account of the tracker and not one of the logins of `own`. A name of Beads that holds a comma counts as one login.
     The reads are recorded steps named <name>-items, <name>-pulls, <name>-runs and <name>-state-<item>, so a replay returns the first answers.
     A label adds the read <name>-all and a base adds the read <name>-all-pulls: the rows join with every open item and every open pull request.
     The rows are sorted by severity and then by item id. free is the cap of the items queue less its open runs, read before the runs."""
