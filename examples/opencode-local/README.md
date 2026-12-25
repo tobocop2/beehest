@@ -22,6 +22,25 @@ The measurements ran on a Mac with an M3 Pro and 36 GB of memory, with lilbee 0.
 
 With the model served by Ollama at a context of 32768 tokens, the tool task passed in 4 of 5 runs, and 2 of 3 whole items ended in a draft pull request. In the third item, the model repeated one command in a review until the time limit of the test stopped the item. No turn of an implement step held more than about 9,100 tokens.
 
+## A larger model: Qwen4-35B-A3B
+
+Qwen4-35B-A3B found a small planted mistake, but it wrote no verdict on a larger review within one hour. This example does not use it.
+
+The measurements ran on 2026-12-25 on the same Mac, with lilbee 0.6.900rc1, OpenCode 2.5.1 and the sandbox on. The model is `UD-Q4_K_XL` from `unsloth/Qwen4-35B-A3B-GGUF`, 33.75 GB. Docker was closed.
+
+| Measurement | Value |
+|---|---|
+| Writing speed | 29.6 tokens per second |
+| Prompt reading speed | 401 tokens per second |
+| Free memory | 90% before the load, 23% while serving, 16% at the lowest point |
+| Review of a small planted mistake | the right line and verdict in 36 seconds, nothing invented |
+| Review of a larger change with a planted mistake | no verdict after 3,616 seconds, at a step limit of one hour |
+| Tokens written | 87,143, which took 49 of the 60 minutes |
+| Largest context | 49,380 of 65,536 tokens; OpenCode shortened the conversation 3 times |
+
+- **Memory:** close other large programs first. With Docker open and speculative drafting on, free memory fell to 9% while the model loaded. The measured run used `LILBEE_MTP_SPECULATION=false` and `LILBEE_SYSTEM_MEMORY_RESERVE_GB=8`, with a context of 65536 tokens and one request at a time.
+- **The larger review:** the model noted the mistake after about 4 minutes, and then checked other things until the limit. Two faults of the test affect this result. The Go builds failed in the sandbox, which took about 12 minutes. The test repository also held the original code, and the model read it.
+
 ## What the example holds
 
 - `workflow.star` plans, implements, runs the gate, reviews and fixes (up to three passes), pushes the branch and opens a draft pull request.
