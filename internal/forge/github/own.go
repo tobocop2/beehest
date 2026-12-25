@@ -15,8 +15,8 @@ import (
 
 const (
 	cmdIssueView = "gh issue view"
-	cmdAnnotate  = "gh api check-runs"
 	notStarted   = "was not started"
+	timeLimit    = "exceeded the maximum execution time"
 	ownBase      = "cannot read our open pull requests"
 
 	ownQuery = "query($q:String!,$endCursor:String){" + searchedList + "{... on PullRequest{" +
@@ -224,20 +224,46 @@ type annotation struct {
 
 // CheckNotStarted reports whether the first annotation of a check run, named by the last part of its link, says the run was not started.
 func (f *Forge) CheckNotStarted(ctx context.Context, link string) (bool, error) {
+	notes, err := f.annotations(ctx, link)
+	if err != nil {
+		return false, err
+	}
+
+	return len(notes) > 0 && says(notes[0], notStarted), nil
+}
+
+// annotations reads every annotation of a check run, named by the last part of its link.
+func (f *Forge) annotations(ctx context.Context, link string) ([]annotation, error) {
 	id := link[strings.LastIndex(link, "/")+1:]
 	if _, err := strconv.ParseUint(id, 10, 64); err != nil {
-		return false, forge.Refuse("the link %q does not end in a check run number", link)
+		return nil, forge.Refuse("the link %q does not end in a check run number", link)
 	}
 
-	done := f.run.Run(ctx, []string{argAPI, "repos/" + f.repo + "/check-runs/" + id + "/annotations"})
-	if done.ExitCode != 0 {
-		return false, refused(done, "cannot read the annotations of check run %s", id)
-	}
-
-	notes, err := model.Decode[[]annotation](cmdAnnotate, done.Stdout)
+	notes, err := readPages[annotation](ctx, f, "check-runs/"+id+"/annotations?per_page=100")
 	if err != nil {
-		return false, forge.Refusal("cannot read the annotations of check run "+id, err)
+		return nil, forge.Refusal("cannot read the annotations of check run "+id, err)
 	}
 
-	return len(notes) > 0 && notes[0].Message != nil && strings.Contains(*notes[0].Message, notStarted), nil
+	return notes, nil
+}
+
+func says(note annotation, text string) bool {
+	return note.Message != nil && strings.Contains(*note.Message, text)
+}
+
+// failTimedOut marks as failed each run that a merge would leave out and that reached its time limit, which GitHub reports as canceled.
+// A run whose annotations cannot be read is marked too, so that it counts.
+func (f *Forge) failTimedOut(ctx context.Context, rows []model.Check) {
+	_, aside := model.SplitChecks(rows)
+
+	for i := range rows {
+		if !slices.Contains(aside, rows[i]) {
+			continue
+		}
+
+		notes, err := f.annotations(ctx, rows[i].Link)
+		if err != nil || slices.ContainsFunc(notes, func(n annotation) bool { return says(n, timeLimit) }) {
+			rows[i].Bucket = model.CheckFail
+		}
+	}
 }

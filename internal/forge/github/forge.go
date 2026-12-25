@@ -327,7 +327,7 @@ func (f *Forge) PRChecks(ctx context.Context, pr int) ([]model.Check, error) {
 	}
 
 	_, aside := model.SplitChecks(rows)
-	if !slices.ContainsFunc(aside, func(c model.Check) bool { return c.Bucket == model.CheckCancel }) {
+	if len(aside) == 0 {
 		return rows, nil
 	}
 
@@ -339,6 +339,8 @@ func (f *Forge) PRChecks(ctx context.Context, pr int) ([]model.Check, error) {
 	for i := range rows {
 		rows[i].Required = slices.ContainsFunc(required, func(c model.Check) bool { return c.Name == rows[i].Name && c.Workflow == rows[i].Workflow })
 	}
+
+	f.failTimedOut(ctx, rows)
 
 	return rows, nil
 }

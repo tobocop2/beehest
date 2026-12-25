@@ -891,3 +891,47 @@ func TestPRChecks_NoCanceledRunOfAnotherEventReadsOnce(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, run.Calls, 1)
 }
+
+func TestPRChecks_ACanceledRunAtItsTimeLimitIsAFailedCheck(t *testing.T) {
+	t.Parallel()
+
+	const (
+		path     = "repos/owner/name/check-runs/7/annotations?per_page=100"
+		limit    = `{"message":"The job has exceeded the maximum execution time of 6h0m0s"}`
+		canceled = `{"message":"The operation was canceled."}`
+		link     = "https://github.com/owner/name/actions/runs/1/job/7"
+	)
+
+	cases := map[string]struct {
+		name   string
+		link   string
+		answer model.CommandResult
+		want   model.CheckBucket
+	}{
+		"beside a passed run of the same check":    {"test", link, model.CommandResult{Stdout: "[[" + limit + "]]"}, model.CheckFail},
+		"with no such run and not required":        {"publish", link, model.CommandResult{Stdout: "[[" + limit + "]]"}, model.CheckFail},
+		"the text in the second annotation":        {"test", link, model.CommandResult{Stdout: "[[" + canceled + "," + limit + "]]"}, model.CheckFail},
+		"the text on the second page":              {"test", link, model.CommandResult{Stdout: "[[" + canceled + "],[" + limit + "]]"}, model.CheckFail},
+		"the read fails":                           {"test", link, model.CommandResult{ExitCode: 1, Stderr: "HTTP 502"}, model.CheckFail},
+		"a link with no check run number":          {"test", "https://ci.example/build", model.CommandResult{Stdout: "[[]]"}, model.CheckFail},
+		"canceled by a person or by a newer run":   {"test", link, model.CommandResult{Stdout: "[[" + canceled + "]]"}, model.CheckCancel},
+		"canceled with no annotation":              {"test", link, model.CommandResult{Stdout: "[[]]"}, model.CheckCancel},
+	}
+	for name, one := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rows := `[{"name":"test","bucket":"pass","workflow":"ci","event":"pull_request"},` +
+				`{"name":"` + one.name + `","bucket":"cancel","workflow":"ci","event":"push","link":"` + one.link + `"}]`
+			run := proctest.Always(model.CommandResult{Stdout: rows})
+			run.PlanResult(model.CommandResult{Stdout: "[]"}, "--required")
+			run.PlanResult(one.answer, path)
+
+			got, err := newForge(t, repo, run).PRChecks(context.Background(), 4)
+
+			require.NoError(t, err)
+			require.Len(t, got, 2)
+			assert.Equal(t, one.want, got[1].Bucket)
+		})
+	}
+}
