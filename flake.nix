@@ -39,6 +39,10 @@
           # The tests need git, a network and agent CLIs. The CI workflow of the repository runs them.
           doCheck = false;
 
+          postInstall = ''
+            install -Dm644 -t $out/share/doc/beehest LICENSE THIRD_PARTY_NOTICES
+          '';
+
           doInstallCheck = true;
           installCheckPhase = ''
             runHook preInstallCheck
