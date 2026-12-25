@@ -199,8 +199,8 @@ func replayed(a *attempt, taken claimTake) bool {
 	return taken.took.IsZero() && a.id != ""
 }
 
-// tellParent sends the end notice of a run that spawn started to the run that spawned it, after the file and the release ended, as a recorded send.
-// The notice only wakes a first_of of the parent. A send that fails is logged, and the parent finds the end at its next read of the rows.
+// tellParent sends the end notice of a run that spawn started to the run that spawned it, after the file and the release ended.
+// The notice is no recorded step, and it only wakes a first_of of the parent. A notice that cannot be stored is logged and not tried again: the parent finds the end at its next read of the rows.
 func (e *Engine) tellParent(ctx dbos.Context, in ItemInput) {
 	if in.Parent == "" {
 		return

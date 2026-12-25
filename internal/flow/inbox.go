@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"go.starlark.net/starlark"
 
 	"github.com/tobocop2/beehest/internal/workflow"
@@ -33,6 +34,10 @@ const (
 	deadlineSuffix = ".deadline"
 	// shortestReceive is the least time between two looks at the inbox.
 	shortestReceive = time.Millisecond
+	// sendRetries is how many times a send that meets a store error is tried again. The waits double from one poll up to longestSendWait polls.
+	// With the poll of one second they last five minutes in all, so a send outlives a restart of the database, as a take does.
+	sendRetries     = 14
+	longestSendWait = 30
 )
 
 // inboxDefs lists the builtins of the inbox.
@@ -143,7 +148,30 @@ func (s *script) send(b *starlark.Builtin, args starlark.Tuple, kwargs []starlar
 		return nil, fmt.Errorf("send: %w", err)
 	}
 
-	return s.durable(sendKind, label, func(ctx context.Context, _ string) (stepResult, error) { return s.e.sendStep(ctx, env, dest) })
+	outputs, err := s.durableOutputs(sendKind, label, nil, func(ctx context.Context, _ string) (stepResult, error) { return s.e.sendStep(ctx, env, dest) }, s.e.sendOptions()...)
+	if err != nil {
+		return nil, err
+	}
+
+	return result(outputs)
+}
+
+// refusedSend is a send that no other try can cure, because of the run that it goes to or comes from.
+type refusedSend struct{ reason string }
+
+func (r *refusedSend) Error() string { return r.reason }
+
+// sendOptions let the step of a send try again after each error but a refusal. A cancel of the run ends the wait for the next try.
+func (e *Engine) sendOptions() []dbos.StepOption {
+	return []dbos.StepOption{
+		dbos.WithStepMaxRetries(sendRetries), dbos.WithStepBackoffFactor(backoffFactor),
+		dbos.WithStepBaseInterval(e.inboxPoll()), dbos.WithStepMaxInterval(longestSendWait * e.inboxPoll()),
+		dbos.WithStepRetryPredicate(func(err error) bool {
+			var refused *refusedSend
+
+			return !errors.As(err, &refused)
+		}),
+	}
 }
 
 // sendStep is the recorded step of a send: it refuses a child with no open attempt, stores the message on the inbox of the run, and records the id of the message.
@@ -188,9 +216,9 @@ func (e *Engine) checkOpen(topic string, dest spawnedRun) error {
 
 	switch {
 	case !found:
-		return fmt.Errorf("cannot send on topic %s to run %s: the store has no such run", topic, dest.Run)
+		return &refusedSend{reason: fmt.Sprintf("cannot send on topic %s to run %s: the store has no such run", topic, dest.Run)}
 	case dest.Item != "" && (run{Status: row}).terminal():
-		return fmt.Errorf("item %s has no open run: its last attempt %s ended. Send to a child before it ends", dest.Item, dest.Run)
+		return &refusedSend{reason: fmt.Sprintf("item %s has no open run: its last attempt %s ended. Send to a child before it ends", dest.Item, dest.Run)}
 	}
 
 	return nil

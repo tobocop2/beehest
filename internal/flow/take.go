@@ -135,12 +135,15 @@ func (e *Engine) untilWake(ctx context.Context, wake <-chan struct{}, until time
 // inboxPoll is the time between two beats of followInbox.
 func (e *Engine) inboxPoll() time.Duration { return cmp.Or(e.deps.Clock.Poll, followPoll) }
 
+// inboxBeat is the time that the follower of the inbox keeps.
+func (e *Engine) inboxBeat() inbox.Beat {
+	return inbox.Beat{Every: e.inboxPoll(), Safety: cmp.Or(e.deps.Clock.Look, safetyRead), Now: e.deps.Clock.reading}
+}
+
 // followInbox starts the one follower of the inbox that wakes the waits of this engine, and stops it when the engine shuts down.
 func (e *Engine) followInbox() {
 	ctx, stop := context.WithCancel(e.ctx)
-	beat := inbox.Beat{Every: e.inboxPoll(), Safety: cmp.Or(e.deps.Clock.Look, safetyRead), Now: e.deps.Clock.reading}
-
-	box, logger := e.inbox, e.logger
+	box, beat, logger := e.inbox, e.inboxBeat(), e.logger
 
 	e.tickRun.Go(func() { box.Follow(ctx, beat, logger) })
 	e.tickRun.Go(func() {
@@ -179,7 +182,7 @@ func (e *Engine) sendKey(env envelope) (string, error) {
 	}
 
 	if len(rows) == 0 {
-		return "", fmt.Errorf("the run %s that sends is not in the store", env.Sender)
+		return "", &refusedSend{reason: fmt.Sprintf("the run %s that sends is not in the store", env.Sender)}
 	}
 
 	sum := sha256.Sum256([]byte(env.Topic + "\n" + string(env.Value)))

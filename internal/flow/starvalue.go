@@ -222,13 +222,13 @@ func (s *script) durableFields(builtin, label string, zeros map[string]any, fn f
 }
 
 // durableOutputs runs a recorded step and returns its outputs, with a zero for each field the record lacks.
-func (s *script) durableOutputs(builtin, label string, zeros map[string]any, fn func(ctx context.Context, name string) (stepResult, error)) (map[string]any, error) {
+func (s *script) durableOutputs(builtin, label string, zeros map[string]any, fn func(ctx context.Context, name string) (stepResult, error), opts ...dbos.StepOption) (map[string]any, error) {
 	name, err := s.name(builtin, label)
 	if err != nil {
 		return nil, err
 	}
 
-	done, err := runStep(s.e, s.ctx, name, func(ctx context.Context) (stepResult, error) { return fn(ctx, name) })
+	done, err := runStep(s.e, s.ctx, name, func(ctx context.Context) (stepResult, error) { return fn(ctx, name) }, opts...)
 	if err != nil {
 		return nil, err
 	}

@@ -248,6 +248,7 @@ func TestSendStep_ARepeatStoresTheMessageOnceAndALaterRunWithTheSameIDIsAnotherS
 	env.Sender = "item-99-r1"
 	_, err := engine.sendStep(t.Context(), env, spawnedRun{Run: "item-21-r1"})
 	require.ErrorContains(t, err, "is not in the store")
+	require.ErrorAs(t, err, new(*refusedSend), "a second try cannot cure it")
 }
 
 // A restart can repeat a send after the child took the message and ended.
@@ -270,6 +271,7 @@ func TestSendStep_ARepeatAfterTheChildEndedIsSentAndANewMessageIsRefused(t *test
 	env.Value = json.RawMessage("8")
 	_, err = engine.sendStep(t.Context(), env, child)
 	require.ErrorContains(t, err, "item 21 has no open run: its last attempt item-21-r1 ended")
+	require.ErrorAs(t, err, new(*refusedSend), "a second try cannot cure it")
 }
 
 func TestRetention_ANewRunWithAnOldIDReadsNoOldMessage(t *testing.T) {
