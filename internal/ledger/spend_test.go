@@ -2,6 +2,7 @@ package ledger
 
 import (
 	"database/sql"
+	"strconv"
 	"testing"
 	"time"
 
@@ -384,4 +385,88 @@ func TestSpendSince_ARowThatCannotBeReadFailsTheSum(t *testing.T) {
 	_, err = held.SpendSince(t.Context(), epoch)
 
 	require.ErrorContains(t, err, "sum the spend in the ledger")
+}
+
+func TestSums_ACallThatStartsOrEndsDuringTheReadNeverCountsAtItsBound(t *testing.T) {
+	t.Parallel()
+
+	capped := sql.NullFloat64{Float64: 5, Valid: true}
+
+	for name, c := range map[string]struct {
+		bound sql.NullFloat64
+		ends  bool
+	}{
+		"a call with a cap starts":                 {bound: capped},
+		"a call with no cap starts":                {},
+		"a call with a cap starts and ends at $0":  {bound: capped, ends: true},
+		"a call with no cap starts and ends at $0": {ends: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			storetest.OnEachBackend(t, func(t *testing.T, database config.Database) {
+				t.Helper()
+
+				held := openLedgerOn(t, database, t.TempDir())
+
+				for sum, got := range sumsDuring(t, held, func(id string) error {
+					call := aCall(id, "t", "12", "agent:fix#1", epoch)
+					call.Bound = c.bound
+
+					err := held.StartCall(t.Context(), call)
+					if err != nil || !c.ends {
+						return err
+					}
+
+					return held.EndCall(t.Context(), id, "s", sql.NullFloat64{Valid: true})
+				}) {
+					assert.Equal(t, Sum{}, got, "the %s sum of calls that spent nothing", sum)
+				}
+			})
+		})
+	}
+}
+
+// sumsDuring reads the sums of the tree, of the week and of the run again and again while step makes 200 calls. It returns the first read of each sum that is not empty, or its last read.
+func sumsDuring(t *testing.T, held *Ledger, step func(id string) error) map[string]Sum {
+	t.Helper()
+
+	steps := make(chan error, 1)
+
+	go func() {
+		var err error
+		for call := 0; call < 200 && err == nil; call++ {
+			err = step(strconv.Itoa(call))
+		}
+
+		steps <- err
+	}()
+
+	got := map[string]Sum{}
+
+	for len(steps) == 0 {
+		for name, read := range map[string]func() (Sum, error){
+			"tree": func() (Sum, error) { return held.TreeSpend(t.Context(), "t") },
+			"week": func() (Sum, error) { return held.SpendSince(t.Context(), epoch) },
+			"run": func() (Sum, error) {
+				unpriced, err := held.UnpricedOfRun(t.Context(), "t")
+
+				return Sum{Unpriced: unpriced}, err
+			},
+		} {
+			if seen := got[name]; seen.Dollars > 0 || len(seen.Unpriced) > 0 {
+				continue
+			}
+
+			sum, err := read()
+			require.NoError(t, err)
+
+			got[name] = sum
+		}
+	}
+
+	require.NoError(t, <-steps)
+	require.Len(t, got, 3, "each sum was read while the calls ran")
+
+	return got
 }
