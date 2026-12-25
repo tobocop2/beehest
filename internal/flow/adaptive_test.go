@@ -555,7 +555,7 @@ func TestAdaptive_AStaticEngineKeepsTheCeilingAndReadsNoQueueRow(t *testing.T) {
 	engine := h.engine(t)
 	client := h.client(t, testVersion)
 
-	assert.Equal(t, 2, *engine.queue.GetGlobalConcurrency(), "a static engine registers the agents queue at max_concurrent")
+	assert.Equal(t, 2, *engine.queue.GetWorkerConcurrency(), "a static engine registers the agents queue at max_concurrent")
 
 	shown, adaptive, err := client.AgentsCap()
 	require.NoError(t, err)
@@ -651,7 +651,7 @@ func TestAdaptive_TheAgentsQueueIsRegisteredAtTheFloorBeforeTheControllerWritesI
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
-	assert.Equal(t, 2, *engine.queue.GetGlobalConcurrency(), "no phase starts above the floor before the first write")
+	assert.Equal(t, 2, *engine.queue.GetWorkerConcurrency(), "no phase starts above the floor before the first write")
 }
 
 func TestAdaptive_TheControllerTicksOnTheIntervalOfTheControllerAndThatIntervalIsOneMinute(t *testing.T) {

@@ -150,7 +150,7 @@ Each agent step runs as a child workflow named `phase`. The phase starts the age
 The queue holds only phases. Phases run on the queue `agents`, or on the queue `reviews` for an agent call with `edits = False`.
 
 - The partition key of a phase is the login. Each partition of a queue runs at most `agents.per_login` phases at once. The default is 1.
-- Each queue has a global limit: `agents.max_concurrent` for `agents` and `agents.max_review_concurrent` for `reviews`.
+- Each queue has a limit over all logins: `agents.max_concurrent` for `agents` and `agents.max_review_concurrent` for `reviews`.
 - With `agents.concurrency = "adaptive"`, `agents.max_concurrent` is the ceiling of the queue `agents`, and the limit moves at run time between `agents.per_login` and that ceiling. One controller in the engine writes the limit to the queue row once each minute. It adds one when every login has room under its usage caps and a phase waits. It halves the limit, never below `agents.per_login`, when a phase ends at a provider limit, and it adds nothing until the reset time of that limit. A lower limit stops no running phase and starts no new one. `beehest status` shows the limit.
 - The queues do not lend slots. The host never runs more than the sum of the two limits.
 - One login can run one review phase and one implement phase at once.
@@ -162,7 +162,7 @@ The wait for the owner is outside the queue and holds no slot.
 Each items queue has `agents.max_concurrent` places. An item that waits for a person gives its place back, so another item starts. The limit of a queue is `max_concurrent` plus the number of its items that wait for a person, and that number counts up to `agents.max_waiting`.
 
 - An item waits for a person when `beehest status` shows its question. A wait for CI, a provider limit, a child run or a claim keeps the place. The wait after `hand_off` and an agent step that a cost cap holds show no question, so they keep the place too.
-- When the answer comes, the item goes on at once. No new item starts until the open items are back under the limit. In that time, the library can log "Total pending workflows on queue exceeds global concurrency limit" once a second. This is not a fault.
+- When the answer comes, the item goes on at once. No new item starts until the open items are back under the limit. In that time, the library can log "Local running workflows on queue exceeds worker concurrency limit" once a second. This is not a fault.
 - The agent queues keep their own limits. More items work at the same time, so edit steps and review steps run together more often, up to the sum of the two limits. More steps can then pass the check of a cost cap at the same moment.
 - The engine reads the number from the store when it starts and every two seconds after that. It keeps no count, so a kill leaves no wrong number. A place opens and closes a few seconds after the question and the answer.
 - If an item ends in those few seconds after an answer, one new item can start early. The open items of a queue never pass `max_concurrent` plus `max_waiting`.
@@ -886,6 +886,8 @@ Each run pins the build version that started it. `beehest status` lists every ru
 
 - A run that a `stop_on_rc` code ended is `stopped`, and the line names the step and the code.
 - A run that another version started shows as stranded and names that version. Every command except `beehest run` and `beehest serve` refuses to change a stranded run, and the refusal names `beehest resume <item> --on-this-build`. `beehest run` and `beehest serve` move an open run of another build when the modules agree, as the next section says.
+- A stranded run holds no place that a run of this build needs. The limits of the queues of items, agent steps, gates and build jobs count only the runs that the engine executes itself, and the engine leaves a stranded run out of its counts of slots and logins. No engine changes a stranded run at its start. The run stays open: the build that started it can finish it, and `beehest resume <item> --on-this-build` moves it. Add `--on-this-file` when the workflow file or a library file has changed since the run started. A lease that a stranded run took stays taken until the run ends or moves. This build refuses to cancel it; the build that started it can.
+- The work of a stranded run can still use a host or a login. A build job that the old version started on a host can still run there, so for a time the host can run more jobs than its limit. If the old engine still works, its agents run beside the new ones, so a login can have more agents than its limit. The new version never starts the runs of the old engine a second time.
 
 #### Where the build version comes from
 

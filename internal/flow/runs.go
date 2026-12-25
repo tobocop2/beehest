@@ -203,5 +203,5 @@ func wayToThisBuild(stranded run, item, version string) string {
 		return fmt.Sprintf(", or %sstart the item again on this one: beehest run %s. The run cannot move to this build, which does not hold its messages", endThere(stranded, item), item)
 	}
 
-	return fmt.Sprintf(", or run beehest resume %s --on-this-build to move the run to this build from its last finished step", item)
+	return fmt.Sprintf(", or run beehest resume %s --on-this-build to move the run to this build from its last finished step. Add --on-this-file when the workflow file or a library file has changed since the run started", item)
 }
