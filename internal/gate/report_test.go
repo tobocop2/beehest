@@ -2,8 +2,10 @@ package gate_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 
@@ -260,4 +262,36 @@ func TestReport_WithoutTheKeyTheGateIsUnchanged(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.True(t, result.Passed)
+}
+
+func TestReport_ANamedPipeThatMatchesFailsTheGateAndALinkToAReportCounts(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		make   func(path string) error
+		passed bool
+	}{
+		"a named pipe": {func(path string) error { return syscall.Mkfifo(path, 0o600) }, false},
+		"a link": {func(path string) error {
+			return errors.Join(os.WriteFile(path+".real", []byte(rootSuite), 0o600), os.Symlink(path+".real", path))
+		}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			shell := &fakeShell{onRun: func() { assert.NoError(t, tc.make(filepath.Join(dir, "a.xml"))) }}
+			p := project("local")
+			p.TestReport = "*.xml"
+
+			result, err := build(shell, &fakeTree{states: []gate.State{clean(headA)}}, &fakeRemote{}).Run(t.Context(), gate.Request{Project: p, Dir: dir})
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.passed, result.Passed, result.Report)
+
+			if !tc.passed {
+				assert.Contains(t, result.Report, "not a regular file")
+			}
+		})
+	}
 }
