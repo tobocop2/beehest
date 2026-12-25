@@ -17,6 +17,9 @@ func readPins() []docPin {
 	)
 
 	return []docPin{
+		{"builtin item_list", "held_by is the assignees that are not the account of the tracker.", []string{
+			"TestItemList_ARowNamesTheOtherPeopleThatHoldTheItem", "TestGithubItemList_NamesTheOtherPersonThatHoldsAnIssue",
+		}},
 		{"builtin base_tip", "Fetch the base branch and return commit, tree and refused: the tip commit of the base on the forge, its tree, and the members that a run of an own item may not build, each with item and reason.", []string{
 			"TestBaseTip_ReturnsTheCommitAndTheTreeOfTheBase", "TestForeignCode_AForeignMemberOfABatchIsRejectedBeforeAnyGateAndTheOthersLand", "TestForeignCode_AReplayKeepsTheMembersThatTheFirstRunRefused",
 		}},
