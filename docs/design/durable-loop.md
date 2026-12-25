@@ -310,7 +310,7 @@ The total counts in full, or in a larger part, when a cost of the session is in 
 | A stop or a crash of the engine ended the run before it reported a cost | The run counts at its cost cap: the lower of `max_budget_usd` of the call and `agents.max_budget_usd`. `cost_estimated` is true. With no cap, `cost_unknown` is true. |
 | A timeout or a cancel ended the run before it reported a cost | The run counts at its cost cap, and `cost_estimated` is true. With no cap, `cost_usd` is 0. |
 | The context cap ended the run before it reported a cost | The run counts at its cost cap, and `cost_estimated` is true. With no cap, `cost_unknown` is true. |
-| A timeout, a cancel or the context cap stopped a Claude Code from 2.1.346, which wrote its cost after the stop | The run counts that cost, and `cost_estimated` is true (see [the cost of a stopped step](#the-cost-of-a-stopped-step)). |
+| A timeout, a cancel, the turn cap or the context cap stopped a Claude Code from 2.1.346, which wrote its cost after the stop | The run counts that cost, and `cost_estimated` is true (see [the cost of a stopped step](#the-cost-of-a-stopped-step)). |
 | A stopped run wrote a cost only before the stop | The run counts the higher of that cost and its cost cap, and `cost_estimated` is true. With no cap, `cost_usd` is that cost. |
 | The model has no declared price and no row in the table | No estimate. `cost_unknown` is true, which is not the same as a cost of 0. |
 
@@ -330,7 +330,7 @@ The cost is recorded in the phase and in the read step of the agent call, and in
 
 #### The cost of a stopped step
 
-A Claude Code from 2.1.346 writes the cost of its run when it gets an interrupt signal (SIGINT). When a timeout, an idle timeout, a cancel or the context cap stops such a step, beehest sends SIGINT and waits at most 5 seconds before it kills the process group. The step counts the cost that the CLI wrote, as an estimate. An older Claude Code, Codex, Gemini and OpenCode are killed at once, and their cost is counted as the table above says.
+A Claude Code from 2.1.346 writes the cost of its run when it gets an interrupt signal (SIGINT). When a timeout, an idle timeout, a cancel, the turn cap or the context cap stops such a step, beehest sends SIGINT and waits at most 5 seconds before it kills the process group. The step counts the cost that the CLI wrote, as an estimate. An older Claude Code, Codex, Gemini and OpenCode are killed at once, and their cost is counted as the table above says.
 
 The figure can be lower than the money that the step spent. The CLI estimates an answer that was still in progress, and it can leave out the work of a subagent that was still at work. So the count can be too low by at most one answer for each agent that worked at the stop.
 
