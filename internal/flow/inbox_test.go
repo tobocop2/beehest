@@ -96,7 +96,7 @@ command(name = "got", run = ["got", str(a.value), str(b.value)])`)))
 
 	steps, err := dbos.GetWorkflowSteps(engine.ctx, testRun)
 	require.NoError(t, err)
-	assert.False(t, hasStep(steps, "recv:b#1.deadline"), "the recv of b took the buffered message and waited for nothing")
+	assert.True(t, hasStep(steps, "recv:b#2.deadline"), "each recv records its deadline, also when its message is on the inbox already")
 }
 
 func TestRecv_TakesTheMessagesOfOneTopicInOrderAndNoTopicThatOnlyStartsWithIt(t *testing.T) {

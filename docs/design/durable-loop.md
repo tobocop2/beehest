@@ -583,14 +583,14 @@ If the loop used all its rounds, the `exhausted` field of its result is true. Th
 
 **Deadline.**
 
-- With no `timeout` argument, the wait keeps waiting until someone answers. It has no deadline. The engine renews the receive every seven days, and that renewal ends nothing.
+- With no `timeout` argument, the wait keeps waiting until someone answers. It has no deadline. The engine renews the take every seven days, and that renewal ends nothing.
 - The `timeout` argument sets the deadline of a wait. To bound the owner wait of a `wait` step, set `timeout` in that step. It does not bound the owner wait for a lost job, which `docs/design/hosts.md` describes.
 - With `timeout = "48h"`, the wait ends at the deadline. The `timed_out` field of its result is true, and the `answer` field is empty.
 - `beehest check workflow` and the run refuse a `timeout` of zero or below, because it would read as no deadline. For a wait with no deadline, leave the argument out.
 - A dry run waits no time. A wait with a `timeout` and no entry in the fixture ends at once with `timed_out` true. A wait with no `timeout` and no entry is refused, because a run would wait for ever.
 - DBOS records the deadline of the wait. A run that stops and resumes after the deadline times out at once. A run that resumes before it waits for the time left.
-- If a wait timed out and the run failed, `beehest resume` reopens the wait at its deadline step when only receives and their sleeps lie between the deadline step and the receive that timed out. That means the wait counted nothing. It records a new deadline and waits its whole `timeout` again. This holds for a plain wait, for a wait with people and no voice, and for a wait with choices and no answer.
-- A wait that counted a voice, and a wait with reminders, record a step between the deadline and the receive. `beehest resume` reopens such a wait at the receive that timed out. The wait keeps its old deadline and times out again at once.
+- If a wait timed out and the run failed, `beehest resume` reopens the wait at its deadline step when only takes that found no message lie between the deadline step and the take that timed out. That means the wait counted nothing. It records a new deadline and waits its whole `timeout` again. This holds for a plain wait, for a wait with people and no voice, and for a wait with choices and no answer.
+- A wait that counted a voice, and a wait with reminders, record a step between the deadline and the take. `beehest resume` reopens such a wait at the take that timed out. The wait keeps its old deadline and times out again at once.
 - An answer that arrives after the deadline and before the engine clears the question is kept for the next `wait` of the same run.
 
 **Who answers.** A plain wait takes the first answer from anyone who can run `beehest answer` on the run. A wait can instead set these keywords:
@@ -947,7 +947,7 @@ A line of the list also shows these facts when the run has them. Each is a tab-s
 | `scope check off: the project has no forge` | The run could not fix a scope because its project has no forge, so no merge of the run checks for a new closing issue. |
 | The latest label, such as `review 3/24` | The `label` of the latest agent call that has one. The review loop of the library labels its reviews with the count against `rounds * (MAX_INNER + 1)` and its fixes with the count against `rounds * MAX_INNER`. |
 
-Every value is read from the step records, the events and the options of the client. The store has no table for it. The deadline of a `wait` with a `timeout` is the output of the `DBOS.sleep` record that the receive of the wait writes before it waits. Status shows it only while the question is open.
+Every value is read from the step records, the events and the options of the client. The store has no table for it. The deadline of a `wait` with a `timeout` is the output of the step `wait:deadline`, which the wait records before its first take. Status shows it only while the question is open.
 
 `beehest status <run id> --json` carries the same figures as these fields:
 
