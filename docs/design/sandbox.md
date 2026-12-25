@@ -301,6 +301,14 @@ Before a confined step with a model starts, the runner starts a server on a seco
 
 The server is ready when its own stdout carries its listen line and the line names port P; a connect to P is never the signal, so a listener of another process on P is never taken for the server. A line that names another port means that the server did not start, and the note names both. After the line the runner waits for a connect to P, which on the namespace path reaches the bridge once the server listens inside. The server of the models answer starts the same way. A server that exits before it listens ends the step with its exit code. If that code is 0, the step reads as not started. One exit is different. Another program can take P before the server binds it. Then the server says `Failed to start server. Is port P in use?`, or, on the namespace path, beehest cannot bind P. The runner starts the server again on a new port, on three ports in all, and the step attaches to the port of the server that listens. A run that exits with a code other than 0 and no cap carries the error line of the CLI as its note, after any note of the runner.
 
+### OpenCode 1.x and a model on this machine
+
+OpenCode 1.x runs a step with no server, so the runner reads the provider from the config. Before a confined step starts, it runs `opencode debug config` under the plan of the step with no network. It reads the base URL of the provider of the model: `options.baseURL` of the provider, else `provider.api` of the model, else `api` of the provider. A step that names no model gets the key `model` of the config.
+
+If the host is a loopback address, its port joins the loopback list of the plan. No other port of the machine opens. On Linux, such a step needs bubblewrap, as an OpenCode 2.x step does. A provider on another host changes nothing: name its domain in `sandbox(network = [...])` of the step.
+
+If the call fails, or its answer cannot be read, the step starts with no loopback port, and its note says so. The note leaves out the error text of OpenCode, because OpenCode can print the whole config there, with the keys in it.
+
 ## The gate under the sandbox
 
 When a project turns the sandbox on and builds on this machine, the gate command runs under a sandbox enforcer.

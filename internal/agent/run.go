@@ -444,7 +444,7 @@ func commandAndServer(ctx context.Context, spec Spec, p Profile, launch Launch, 
 // of the CLI runs with no server. lc opens the listeners that pick the ports. It returns why no port could be picked, or "".
 func serverPort(ctx context.Context, p Profile, printed string, words []string, lc *net.ListenConfig) (serving, string) {
 	if !servedBy(p, printed) {
-		return serving{}, ""
+		return serving{words: words}, ""
 	}
 
 	port, err := freePort(ctx, lc)
@@ -467,7 +467,7 @@ func attachArgs(server Server, port int) []string {
 // starterOf returns the starter of the run: startOf, or for a run with a server (a port in s) the starter that starts the server first.
 func starterOf(spec Spec, p Profile, cmd *exec.Cmd, runDir string, s serving) starter {
 	if s.port == 0 {
-		return startOf(spec, p, cmd, runDir)
+		return startOf(spec, p, cmd, runDir, s.words)
 	}
 
 	s.c, s.confined = confinedBy(spec, p, cmd.Path, runDir)

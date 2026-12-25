@@ -83,6 +83,9 @@ type Profile struct {
 	// server on it under the enforcer of the step, adds the arguments of Attach after Args and before the model, and stops the server after the run. A
 	// confined run first learns the provider host of its model from the server (Server.Models). A profile with a Server sets the supported range, so the version is always read.
 	Server Server
+	// Provider is how a confined run (Confine) of a version that runs with no Server learns the provider of its model, or nil for a CLI that cannot say. The
+	// runner opens the port of a provider on a loopback address to the run, and no other port of the machine.
+	Provider *ProviderQuery
 	// SkillLine returns the line that makes the CLI load the skill of the given name before the first turn of the model, when it is the first line of the prompt.
 	// A nil SkillLine means the CLI has no such line, so a step with the skill keyword does not start on it.
 	SkillLine func(name string) string
