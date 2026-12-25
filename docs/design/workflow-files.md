@@ -783,7 +783,7 @@ The four builtins match text. They run no command, record no step and need no re
 
 #### `item_list`
 
-`item_list(label, name)` reads the open items of the tracker and returns `items`. Each item has `id`, `severity`, `hold`, `parent`, `assignee`, `title`, `labels` and `foreign`. `labels` is an empty list when the item has none. `foreign` is true when another account than the owner wrote the item. The `title` of a foreign item is empty unless the run may hold foreign text (see [trust](trust.md)).
+`item_list(label, name)` reads the open items of the tracker and returns `items`. Each item has `id`, `severity`, `hold`, `parent`, `assignee`, `held_by`, `title`, `labels` and `foreign`. `assignee` is the assignees, joined by commas. `held_by` is the assignees that are not the account of the tracker token. GitHub compares logins without case, and Jira and Trello compare account ids. Beads names no account, so its `held_by` is the assignee. The `local` tracker keeps no assignee. `labels` is an empty list when the item has none. `foreign` is true when another account than the owner wrote the item. The `title` of a foreign item is empty unless the run may hold foreign text (see [trust](trust.md)).
 
 - A `label` keeps the items that carry that tracker label. The tracker applies the label. An empty `label` keeps every open item.
 - The read is a recorded step. A replay returns the first answer.
@@ -821,7 +821,7 @@ The four builtins match text. They run no command, record no step and need no re
 
 `label` keeps the rows of the items that carry that tracker label. `base` keeps the pull requests on that base in `pulls`, and names the base whose merged pull requests deliver issues. `own` is `{"logins": [...]}`, the dict that `claim_stop` takes. `stream` is the name of the stream of the reader, for a round with streams: a `done` row whose last run value names another stream is `ready`, so the stream that did not run it sees it as work to do, and a held row stays `hold`. The default, an empty `stream`, reads every run as its own. The workflow passes them. The engine reads no project setting for the choice.
 
-Each row has `item`, `state`, `severity`, `pr`, `parent`, `author`, `changes_requested`, `labels`, the tracker labels of the item, `stop_step`, `stop_reason`, `stop_code`, `delivered` and `value`. `stop_code` is the code of the stop of a `stopped` row, else 0. `delivered` is the number of the lowest merged pull request that closes the issue of a `delivered` row, else 0. A `done` row carries in `value` what its last run returned, whoever started that run; it is None on any other row. The round of the remediation example reads it to land an approved run that the owner started with `beehest run`. A `stopped` row names the step that ended its run in `stop_step` and the start of what that step printed in `stop_reason`; both are empty on any other row. The state:
+Each row has `item`, `state`, `severity`, `pr`, `parent`, `author`, `changes_requested`, `labels`, the tracker labels of the item, `stop_step`, `stop_reason`, `stop_code`, `delivered` and `value`. `stop_code` is the code of the stop of a `stopped` row, 11 on a `hold` row that another person holds, else 0. `delivered` is the number of the lowest merged pull request that closes the issue of a `delivered` row, else 0. A `done` row carries in `value` what its last run returned, whoever started that run; it is None on any other row. The round of the remediation example reads it to land an approved run that the owner started with `beehest run`. A `stopped` row names the step that ended its run in `stop_step` and the start of what that step printed in `stop_reason`; `stop_reason` is also `assigned to <names>` on a `hold` row that another person holds. On any other row, both are empty. The state:
 
 | State | When |
 | --- | --- |
@@ -830,9 +830,11 @@ Each row has `item`, `state`, `severity`, `pr`, `parent`, `author`, `changes_req
 | `stopped` | Its last run ended with a stop, the way `beehest status` shows it. The workflow chose the stop, so the row is not `failed`. It is not `ready` and not `done`, and the round starts no run for it. `beehest cancel` does not reach it, because the store records the stop as a finished run. The owner fixes the cause and runs `beehest run <item>`, which starts a new attempt. |
 | `delivered` | A pull request merged into `base` closes the issue by a closing keyword, and the row is not `running` or `done`. It replaces `ready`, `hold`, `failed` and `stopped`. It needs a `base`. |
 | `done` | Its last run succeeded, and no other row applies. |
-| `hold` | The tracker holds the item, or its pull request has the label that `hold` names. A held item with a succeeded run is `hold`, not `done`, so a landing that the round rejected is offered once. |
+| `hold` | The tracker holds the item, its pull request has the label that `hold` names, or another person holds the item. A held item with a succeeded run is `hold`, not `done`, so a landing that the round rejected is offered once. |
 | `ready` | Otherwise. A held item is never `ready`. |
 
+- Another person holds an item when `held_by` names a login that is not one of the `own` logins, compared without case. A name of Beads can hold a comma, so an `own` login that is the whole of `held_by` also counts. Such a row is `hold` when it would be `ready`, has no open pull request and its last run is not `done`. With an open pull request the row does not change, because a round also reviews the pull requests of other people. `beehest run <item>` does not read the queue, so it starts the item.
+- If the tracker token is the token of a bot, name the owner in `own`, or the queue holds the items of the owner. On Jira the entry is the account id, on Trello it is the username, and on Beads it is the assignee name.
 - A run that succeeded is offered again, with the state `ready` or `hold`, when its value holds `reason = "foreign"`, a `pr` number and a non-empty `findings` list, and `pr_state` shows that pull request as `MERGED`. The call reads the state of that number and does not look the pull request up again. A read that fails ends the step with an error.
 - Each pass reads a `stopped` row again when the cause is a claim. A stop of the step `claim_stop:<name>` with the code 8, 9, 10 or 11 goes to `claim_stop`, which judges the pull request of the item. A clear result gives `ready`, or `hold` when the tracker or a pull request holds the item. A stop result keeps `stopped`, with the new reason and code. The codes 10 and 11 need `own` logins, and without them the row stays `stopped`.
 - The stop `queue` with the code 9, which a run gets when its item is on hold at the start, clears when no hold is set in the pass.
@@ -1276,13 +1278,13 @@ The returned struct also holds `stderr`, the second output stream of the program
 
 #### The environment of the program
 
-The program of a `command` step gets a small environment: the names that an agent run also takes from the caller (the path, home, locale, proxy and certificate variables, and no `SSH_AUTH_SOCK`), then the variables of `env`. No other variable of the caller reaches it. The `env` builtin refuses the name of a secret, so a workflow cannot read a token from the environment of the engine.
+The program of a `command` step gets a small environment: the names that an agent run also takes from the caller (the path, home, locale, proxy and certificate variables, and no `SSH_AUTH_SOCK`), then the variables of `env`. beehest passes it no other variable. A step with no `sandbox` runs as the owner, so it can still read the environment of the other processes of the owner. The `env` builtin refuses the name of a secret, so a workflow cannot read a token from the environment of the engine.
 
-A program `gate` with a `host` that is this machine gets the same names as a `command` step, and no other variable. The rest of this section is about a gate with no `host`.
+Every `gate` step in the sandbox of the project gets the same names as a `command` step, and the variables that `gate_env` of the project names. It gets no other variable of the engine. The first line of its output names each variable (see [The variables of the gate](sandbox.md#the-variables-of-the-gate)).
 
-In the sandbox of the project, a `gate` with `at` also gets the same names as a `command` step, so the code of a pull request reads no token of the engine.
+With no sandbox, a program `gate` with a `host` that is this machine, and a program `gate` with `at`, get the same names as a `command` step. Any other `gate` step with no sandbox keeps the environment of the process.
 
-Any other `gate` step keeps the environment of the process, except `SSH_AUTH_SOCK`. A gate that runs in the sandbox of the project gets no `SSH_AUTH_SOCK`, and the sandbox refuses a `sandbox_read` or `gate_allow_write` path that holds the socket of the engine. A gate that runs with no sandbox keeps the variable, because it runs as the owner and the socket is a file that it can find. That is a limit. A gate on a build host reaches the host over the ssh of the engine, which the step does not see.
+A gate that runs in the sandbox of the project gets no `SSH_AUTH_SOCK`, and the sandbox refuses a `sandbox_read` or `gate_allow_write` path that holds the socket of the engine. A gate that runs with no sandbox keeps the variable, because it runs as the owner and the socket is a file that it can find. That is a limit. A gate on a build host reaches the host over the ssh of the engine, which the step does not see.
 
 ### `write`
 

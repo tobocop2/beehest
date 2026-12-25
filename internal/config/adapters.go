@@ -87,6 +87,8 @@ type Entry struct {
 	SubagentsEdit bool
 	// Windows are the usage windows of an agent, from the shortest to the longest, each with the default cap. A pool cap names one of them. An agent that cannot report usage declares none.
 	Windows []model.WindowSpec
+	// LoginVars are the variables that hold a login of the CLI of an agent. A project cannot name one in gate_env.
+	LoginVars []string
 	// NoParents is true for a tracker whose items have no parent link. A workflow that reads a parent on a project with such a tracker is refused.
 	NoParents bool
 	// NoReader is true for a tracker that cannot read comments or parents. A workflow that calls item_read on a project with such a tracker is refused.
@@ -109,6 +111,19 @@ const (
 	defaultTracker = "local"
 	defaultClaims  = "local"
 )
+
+// loginVars returns the login variables of every registered agent. A nil entry is skipped.
+func (a Adapters) loginVars() []string {
+	var names []string
+
+	for _, entry := range a.Agents {
+		if entry != nil {
+			names = append(names, entry.LoginVars...)
+		}
+	}
+
+	return names
+}
 
 // TrackerHasNoParents says whether the registered tracker has no parent link between its items. A name that no entry holds has parents.
 func (a Adapters) TrackerHasNoParents(tracker model.TrackerName) bool {

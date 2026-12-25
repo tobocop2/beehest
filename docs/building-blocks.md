@@ -864,7 +864,7 @@ Returns: `found`, `id`, `fields`, `comments`, `parent`, `foreign`.
 
 ### item_list
 
-Return the open items of the project in items, in the order of the tracker. Each item has id, severity, hold, parent, assignee, title, labels and foreign.
+Return the open items of the project in items, in the order of the tracker. Each item has id, severity, hold, parent, assignee, held_by, title, labels and foreign. held_by is the assignees that are not the account of the tracker.
 
 ```starlark
 item_list()

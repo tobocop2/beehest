@@ -29,8 +29,9 @@ const (
 	viewCommand = "gh issue view"
 	openCommand = "gh api graphql"
 
-	// openIssuesQuery lists the open issues, newest first as gh issue list does, with the association of each author, which gh issue list does not give.
-	openIssuesQuery = "query($o:String!,$n:String!,$l:[String!],$endCursor:String){repository(owner:$o,name:$n){list:issues(states:OPEN,labels:$l," +
+	// openIssuesQuery lists the open issues, newest first as gh issue list does, with the association of each author, which gh issue list does not give,
+	// and with the login of the account of the token.
+	openIssuesQuery = "query($o:String!,$n:String!,$l:[String!],$endCursor:String){viewer{login} repository(owner:$o,name:$n){list:issues(states:OPEN,labels:$l," +
 		"orderBy:{field:CREATED_AT,direction:DESC},first:100,after:$endCursor){totalCount pageInfo{hasNextPage endCursor} " +
 		"nodes{number title labels(first:100){nodes{name}} assignees(first:100){nodes{login}} authorAssociation}}}}"
 )
@@ -57,6 +58,13 @@ type ghUser struct {
 	Login string `json:"login"`
 }
 
+// ghViewer is the part of one page of the list that names the account of the token.
+type ghViewer struct {
+	Data struct {
+		Viewer ghUser `json:"viewer"`
+	} `json:"data"`
+}
+
 // Store is the issues of one repository, read and written through gh. It implements store.Tracker and store.Writer.
 type Store struct {
 	repo string
@@ -81,7 +89,7 @@ func New(repo string, run proc.Runner) (*Store, error) {
 // ItemList lists the open issues that are not epics, and with a label only those that carry it: the query of the forge filters them.
 // An issue with no P0 to P3 label has severity P?.
 func (s *Store) ItemList(ctx context.Context, label string) ([]model.Item, error) {
-	rows, err := s.openIssues(ctx, label)
+	rows, me, err := s.openIssues(ctx, label)
 	if err != nil {
 		return nil, err
 	}
@@ -94,7 +102,7 @@ func (s *Store) ItemList(ctx context.Context, label string) ([]model.Item, error
 		}
 
 		if !strings.HasPrefix(title, epicPrefix) {
-			items = append(items, row.item(number, title))
+			items = append(items, row.item(number, title, me))
 		}
 	}
 
@@ -114,7 +122,7 @@ func (i ghIssue) identity() (string, string, error) {
 	return title, strconv.Itoa(i.Number), nil
 }
 
-func (i ghIssue) item(number, title string) model.Item {
+func (i ghIssue) item(number, title, me string) model.Item {
 	severity, hold := severityOf(i.Labels.Nodes), false
 
 	for _, label := range i.Labels.Nodes {
@@ -126,12 +134,24 @@ func (i ghIssue) item(number, title string) model.Item {
 		labels = append(labels, label.Name)
 	}
 
-	logins := make([]string, len(i.Assignees.Nodes))
-	for index, user := range i.Assignees.Nodes {
-		logins[index] = user.Login
+	all, others := i.assignees(me)
+
+	return model.Item{ID: number, Severity: severity, Hold: hold, Assignee: all, HeldBy: others, Title: title, Labels: labels, Association: i.AuthorAssociation}
+}
+
+// assignees joins the logins of the assignees, and those of them that are not me. Logins ignore case.
+func (i ghIssue) assignees(me string) (all, others string) {
+	var logins, rest []string
+
+	for _, user := range i.Assignees.Nodes {
+		logins = append(logins, user.Login)
+
+		if !strings.EqualFold(user.Login, me) {
+			rest = append(rest, user.Login)
+		}
 	}
 
-	return model.Item{ID: number, Severity: severity, Hold: hold, Assignee: strings.Join(logins, ","), Title: title, Labels: labels, Association: i.AuthorAssociation}
+	return strings.Join(logins, ","), strings.Join(rest, ",")
 }
 
 // severityOf gives the first label that names a severity, or P? when none does.
@@ -170,8 +190,8 @@ func (s *Store) Item(ctx context.Context, item string) (map[string]string, error
 	return map[string]string{"id": number, "title": title, "body": model.Deref(issue.Body), "severity": string(severityOf(issue.Labels))}, nil
 }
 
-// openIssues reads every page of the open issues in one call, with a label only those that carry it. A list cut short is unreadable.
-func (s *Store) openIssues(ctx context.Context, label string) ([]ghIssue, error) {
+// openIssues reads every page of the open issues in one call, with a label only those that carry it, and the login of the token. A list cut short is unreadable.
+func (s *Store) openIssues(ctx context.Context, label string) ([]ghIssue, string, error) {
 	owner, name, _ := model.SplitRepo(s.repo)
 
 	args := []string{argAPI, argGraphQL, argPaginate, argSlurp, flagRaw, "o=" + owner, flagRaw, "n=" + name}
@@ -181,10 +201,23 @@ func (s *Store) openIssues(ctx context.Context, label string) ([]ghIssue, error)
 
 	done := s.run.Run(ctx, append(args, flagRaw, "query="+openIssuesQuery))
 	if done.ExitCode != 0 {
-		return nil, store.Refuse("store: cannot list the open issues; refusing")
+		return nil, "", store.Refuse("store: cannot list the open issues; refusing")
 	}
 
-	rows, err := model.DecodeGraphPages[ghIssue](openCommand, done.Stdout)
+	return decodeOpenIssues(done.Stdout)
+}
 
-	return rows, store.Unreadable(err)
+// decodeOpenIssues returns the issues of the pages of the list and the login of the account that read them.
+func decodeOpenIssues(text string) ([]ghIssue, string, error) {
+	rows, err := model.DecodeGraphPages[ghIssue](openCommand, text)
+	if err != nil {
+		return nil, "", store.Unreadable(err)
+	}
+
+	pages, err := model.Decode[[]ghViewer](openCommand, text)
+	if err != nil {
+		return nil, "", store.Unreadable(err)
+	}
+
+	return rows, pages[0].Data.Viewer.Login, nil
 }

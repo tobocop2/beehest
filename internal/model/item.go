@@ -47,7 +47,9 @@ type Item struct {
 	Hold     bool
 	Parent   string
 	Assignee string
-	Title    string
+	// HeldBy is the assignees that are not the account of the tracker, joined by commas.
+	HeldBy string
+	Title  string
 	// Labels are the tracker labels of the item. A tracker that sends none leaves it empty.
 	Labels []string
 	// Association is how the author of the item stands to the repository. A tracker with no authors sets AssociationOwner. An empty one counts as foreign.

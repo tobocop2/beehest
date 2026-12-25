@@ -60,3 +60,22 @@ func TestWrite_AFolderThatDoesNotExistIsAnError(t *testing.T) {
 
 	assert.Error(t, exectest.Write(filepath.Join(t.TempDir(), "missing", "fake"), "#!/bin/sh\n"))
 }
+
+func TestChmodProgram_ChangesTheModeOfAProgramAndOfNothingElse(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	program, text := filepath.Join(dir, "program"), filepath.Join(dir, "text")
+	require.NoError(t, exectest.Write(program, "#!/bin/sh\n"))
+	require.NoError(t, os.WriteFile(text, nil, 0o600))
+
+	require.NoError(t, exectest.ChmodProgram(program, 0o601))
+
+	info, err := os.Stat(program)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o601), info.Mode().Perm())
+
+	require.Error(t, exectest.ChmodProgram(text, 0o700), "a plain file cannot become a program this way")
+	require.Error(t, exectest.ChmodProgram(dir, 0o700), "a folder is not a program")
+	require.Error(t, exectest.ChmodProgram(filepath.Join(dir, "missing"), 0o700))
+}

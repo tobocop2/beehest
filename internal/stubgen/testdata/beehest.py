@@ -501,7 +501,7 @@ class ItemListResult:
 
 
 def item_list(label: str = None, name: str = None) -> ItemListResult:
-    """Return the open items of the project in items, in the order of the tracker. Each item has id, severity, hold, parent, assignee, title, labels and foreign.
+    """Return the open items of the project in items, in the order of the tracker. Each item has id, severity, hold, parent, assignee, held_by, title, labels and foreign. held_by is the assignees that are not the account of the tracker.
 
     Args:
         label: the label that an item must carry. No value lists every open item.
