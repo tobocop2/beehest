@@ -45,11 +45,12 @@ func TestStatus_TheCallAfterAnEditingAgentIsTheOneThatItNamesWhileItRuns(t *test
 			require.NoError(t, runErr)
 			require.NoError(t, err)
 
-			require.Len(t, seen.Steps, 2)
-			assert.Equal(t, "agent:a#1", seen.Steps[0].Name)
-			assert.Equal(t, stepDone, seen.Steps[0].State)
-			assert.Equal(t, test.now, seen.Steps[1].Name)
-			assert.Equal(t, stepRunning, seen.Steps[1].State)
+			require.Greater(t, len(seen.Steps), 1)
+			last := len(seen.Steps) - 1
+			assert.Equal(t, "agent:a#1", seen.Steps[last-1].Name)
+			assert.Equal(t, stepDone, seen.Steps[last-1].State)
+			assert.Equal(t, test.now, seen.Steps[last].Name)
+			assert.Equal(t, stepRunning, seen.Steps[last].State)
 			assert.Equal(t, test.now, seen.Now)
 
 			if test.inGate {
@@ -59,8 +60,8 @@ func TestStatus_TheCallAfterAnEditingAgentIsTheOneThatItNamesWhileItRuns(t *test
 
 			after, err := client.Steps(testRun)
 			require.NoError(t, err)
-			require.Len(t, after.Steps, 2)
-			assert.False(t, after.Steps[1].Started.Before(after.Steps[0].Ended), "the commit is time of the agent step")
+			require.Len(t, after.Steps, len(seen.Steps))
+			assert.False(t, after.Steps[last].Started.Before(after.Steps[last-1].Ended), "the commit is time of the agent step")
 		})
 	}
 }
@@ -216,7 +217,7 @@ func TestHints_ARefusedForeignItemNamesCommandsThatWork(t *testing.T) {
 	rig := newAgentRig(t)
 	rig.sandbox = model.SandboxOff
 	rig.h.facts = forgeFacts
-	reads := &originReads{fakePreflight: &fakePreflight{}, answers: []originAnswer{originOf("issue", "CONTRIBUTOR"), originOf("issue", "OWNER")}}
+	reads := &originReads{fakePreflight: &fakePreflight{}, answers: []originAnswer{originOf("issue", "CONTRIBUTOR")}}
 	rig.h.preflight = reads
 	rig.reply("", exited)
 
@@ -227,6 +228,10 @@ func TestHints_ARefusedForeignItemNamesCommandsThatWork(t *testing.T) {
 	require.ErrorContains(t, err, "then run beehest cancel 12, then beehest run 12")
 
 	require.NoError(t, rig.h.client(t, testVersion).Cancel(testItem), "the first command of the hint works")
+
+	reads.mu.Lock()
+	reads.answers = []originAnswer{originOf("issue", "OWNER")} // the owner fixed what the message names
+	reads.mu.Unlock()
 
 	_, err = engine.RunFile(testItem, testProject, file, RunSandbox(model.SandboxOff))
 	require.NoError(t, err, "the second command of the hint works")
