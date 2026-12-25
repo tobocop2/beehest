@@ -36,11 +36,11 @@ func TestUp_PassesTheIdleMinutesTheRunLimitAndThePlacementToSkyLaunch(t *testing
 	sky.Plan("", "launch")
 
 	require.NoError(t, h.Up(context.Background()))
-	require.Equal(t, [][]string{{
+	require.Equal(t, []string{
 		"launch", "-y", "-c", "lane-host", "--down", "-i", "45",
-		"--config", "gcp.managed_instance_group.run_duration=43200",
+		"--config", "gcp.managed_instance_group.run_duration=43200", "--config", noLoginWord,
 		"--infra", "gcp/us-central1", "-t", "n2-standard-8",
-	}}, sky.Calls)
+	}, launchCall(t, sky))
 }
 
 func TestUp_ARunLimitWithAPartOfASecondGivesTheNextWholeSecond(t *testing.T) {
@@ -52,8 +52,7 @@ func TestUp_ARunLimitWithAPartOfASecondGivesTheNextWholeSecond(t *testing.T) {
 	sky.Plan("", "launch")
 
 	require.NoError(t, h.Up(context.Background()))
-	require.Len(t, sky.Calls, 1)
-	assert.Contains(t, sky.Calls[0], "gcp.managed_instance_group.run_duration=2")
+	assert.Contains(t, launchCall(t, sky), "gcp.managed_instance_group.run_duration=2")
 }
 
 func TestUp_LeavesOutThePlacementThatTheProjectDoesNotSet(t *testing.T) {
@@ -77,8 +76,8 @@ func TestUp_LeavesOutThePlacementThatTheProjectDoesNotSet(t *testing.T) {
 			require.NoError(t, h.Up(context.Background()))
 			assert.Equal(t, append([]string{
 				"launch", "-y", "-c", "lane-host", "--down", "-i", "45",
-				"--config", "gcp.managed_instance_group.run_duration=43200",
-			}, tt.infra...), sky.Calls[0])
+				"--config", "gcp.managed_instance_group.run_duration=43200", "--config", noLoginWord,
+			}, tt.infra...), launchCall(t, sky))
 		})
 	}
 }

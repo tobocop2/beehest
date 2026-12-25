@@ -91,7 +91,7 @@ func TestCounts_AGreenHostGateNamesTheHostTheLogAndTheCounts(t *testing.T) {
 		tests *TestCount
 	}{
 		"all_read":    {host: locatingRemote{Remote: succeeded{}, log: marked, path: "/work/.beehest/7.log"}, log: "/work/.beehest/7.log", tests: &TestCount{Ran: 2, Skipped: 1}},
-		"log_unread":  {host: locatingRemote{Remote: succeeded{}, logErr: assert.AnError, pathErr: assert.AnError}},
+		"log_unread":  {host: locatingRemote{Remote: succeeded{}, logErr: assert.AnError, path: "/work/.beehest/7.log", pathErr: assert.AnError}},
 		"no_log_read": {host: succeeded{}},
 	} {
 		t.Run(name, func(t *testing.T) {
