@@ -64,6 +64,8 @@ type Project struct {
 	// same denied reads as an agent step. A gate on a build host runs outside the sandbox.
 	GateNetwork    []string
 	GateAllowWrite []string
+	// GateEnv names the variables of beehest that a gate command gets under the sandbox, besides the short list of a command step.
+	GateEnv []string
 	// SandboxEnforcer is "auto" or the name of the enforcer that runs the gate under the sandbox. Empty means "auto".
 	SandboxEnforcer string
 	// MaxSpawnDepth is the deepest level of spawn below the run a user started. The config fills it, so it is 1 or more for a loaded project.

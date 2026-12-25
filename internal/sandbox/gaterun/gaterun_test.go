@@ -32,6 +32,8 @@ type recorder struct {
 	err    error
 	block  bool
 	during func(dir string)
+	// prints is what the command prints first, or empty.
+	prints string
 }
 
 func (*recorder) Name() string { return "rec" }
@@ -50,7 +52,7 @@ func (r *recorder) Run(ctx context.Context, plan sandbox.Plan, _ int, cmd sandbo
 		r.during(cmd.Dir)
 	}
 
-	if _, err := cmd.Stdout.Write([]byte("ran\n")); err != nil {
+	if _, err := cmd.Stdout.Write([]byte(r.prints + "ran\n")); err != nil {
 		return 0, err
 	}
 
@@ -168,14 +170,16 @@ func TestSandbox_AppliesIsTrueForASandboxedLocalProjectAndForAProgramGateAndFals
 func TestSandbox_AskedGivesACommandItsOwnNetworkListAndLeavesTheOriginalAlone(t *testing.T) {
 	t.Parallel()
 
-	base := Sandbox{Projects: map[string]config.Project{"p": {Project: model.Project{Name: "p", GateNetwork: []string{"proxy.golang.org"}}}}}
+	base := Sandbox{Projects: map[string]config.Project{"p": {Project: model.Project{Name: "p", GateNetwork: []string{"proxy.golang.org"}, GateEnv: []string{"JAVA_HOME"}}}}}
 
 	same := base.Asked("p", nil)
 	assert.Equal(t, []string{"proxy.golang.org"}, same.Projects["p"].GateNetwork, "a gate keeps the list of the project")
+	assert.Equal(t, []string{"JAVA_HOME"}, same.Projects["p"].GateEnv)
 	assert.False(t, same.ownGit, "a gate reads the config file of the owner as before")
 
 	asked := base.Asked("p", &model.Sandbox{Network: []string{"example.org"}})
 	assert.Equal(t, []string{"example.org"}, asked.Projects["p"].GateNetwork)
+	assert.Empty(t, asked.Projects["p"].GateEnv, "a command call names its own variables")
 	assert.True(t, asked.ownGit, "a command call reads the identity of the engine")
 	assert.Equal(t, []string{"proxy.golang.org"}, base.Projects["p"].GateNetwork, "the project of the engine keeps its list")
 	assert.False(t, base.ownGit)
@@ -326,17 +330,18 @@ func TestSandbox_RunJobDoesNotReadASourceThatIsNotAFolder(t *testing.T) {
 	assert.NotContains(t, rec.plan.Read, "https://example.invalid/r.git")
 }
 
-func TestSandbox_RunGivesACommandWithNoEnvironmentTheOneOfTheSandboxWithoutTheSSHAgentAndItsOwnTemporaryFolder(t *testing.T) {
+func TestSandbox_RunGivesACommandWithNoEnvironmentTheShortListAndItsOwnTemporaryFolder(t *testing.T) {
 	t.Parallel()
 
 	rec := &recorder{}
 	box := boxOver(t, rec)
-	box.Environ = []string{"E=1", "SSH_AUTH_SOCK=/sock"}
+	box.Environ = []string{"LANG=C", "E=1", "SSH_AUTH_SOCK=/sock"}
 	box.Developer = "/dev"
 
 	_, code := box.Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, 0)
 	require.Zero(t, code)
-	assert.Contains(t, rec.cmd.Env, "E=1")
+	assert.Contains(t, rec.cmd.Env, "LANG=C")
+	assert.NotContains(t, rec.cmd.Env, "E=1", "the project does not name the variable")
 	assert.NotContains(t, rec.cmd.Env, "SSH_AUTH_SOCK=/sock")
 	assert.Contains(t, rec.cmd.Env, "DEVELOPER_DIR=/dev")
 	assert.NotContains(t, strings.Join(rec.cmd.Env, "\n"), "GIT_CONFIG", "a gate keeps the git config of the owner")
@@ -345,7 +350,7 @@ func TestSandbox_RunGivesACommandWithNoEnvironmentTheOneOfTheSandboxWithoutTheSS
 	_, code = box.Run(t.Context(), "p", t.TempDir(), []string{"true"}, []string{"ONLY=1"}, 0)
 	require.Zero(t, code)
 	assert.Contains(t, rec.cmd.Env, "ONLY=1")
-	assert.NotContains(t, rec.cmd.Env, "E=1", "an environment in the request replaces the default")
+	assert.NotContains(t, rec.cmd.Env, "LANG=C", "an environment in the request replaces the default")
 }
 
 func TestSandbox_AnEnforcerThatCannotBeChosenRunsNoCommand(t *testing.T) {
@@ -645,4 +650,74 @@ func TestSandbox_APlanForARefusedCloneIsEmptyAndSaysTheGateDidNotRun(t *testing.
 
 func (*recorder) Start(context.Context, sandbox.Plan, int, sandbox.Command) (*exec.Cmd, error) {
 	return nil, errors.ErrUnsupported
+}
+
+func TestSandbox_AGateGetsTheVariablesThatItsProjectNamesAndTheFirstLineNamesThemWithNoValue(t *testing.T) {
+	t.Parallel()
+
+	for name, env := range map[string][]string{"no environment": nil, "the environment of a host job": {"LANG=C"}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rec := &recorder{}
+			box := boxOver(t, rec)
+			box.Environ = []string{"LANG=C", "JAVA_HOME=/opt/a=b", "EMPTY=", "OTHER=value-of-other"}
+
+			project := box.Projects["p"]
+			project.GateEnv = []string{"JAVA_HOME", "EMPTY", "ABSENT", "LANG", "ABSENT"}
+			box.Projects["p"] = project
+
+			out, code := box.Run(t.Context(), "p", t.TempDir(), []string{"true"}, env, 0)
+			require.Zero(t, code)
+			assert.Contains(t, rec.cmd.Env, "JAVA_HOME=/opt/a=b")
+			assert.Contains(t, rec.cmd.Env, "EMPTY=")
+			assert.Len(t, slices.DeleteFunc(slices.Clone(rec.cmd.Env), func(pair string) bool { return pair != "LANG=C" }), 1)
+			assert.NotContains(t, strings.Join(rec.cmd.Env, "\n"), "OTHER")
+
+			line, _, _ := strings.Cut(out, "\n")
+			assert.Contains(t, line, `variables: ["EMPTY" "JAVA_HOME" "LANG" "TMPDIR"], gate_env variables that beehest does not have: ["ABSENT"]`)
+			assert.NotContains(t, out, "/opt/a=b")
+			assert.NotContains(t, out, "OTHER")
+			assert.Equal(t, []string{"JAVA_HOME", "EMPTY", "ABSENT", "LANG", "ABSENT"}, project.GateEnv, "the project keeps its list")
+		})
+	}
+}
+
+func TestSandbox_AGateThatFailsOrReachesItsLimitNamesItsVariablesAfterTheOutputAndACommandCallDoesNot(t *testing.T) {
+	t.Parallel()
+
+	const note = "The gate command got only these variables: "
+
+	for name, tc := range map[string]struct {
+		code    int
+		err     error
+		refusal string
+		limit   time.Duration
+		call    *model.Sandbox
+		want    bool
+	}{
+		"a gate that fails with 1":     {code: 1, want: true},
+		"a gate that fails with 3":     {code: 3, want: true},
+		"a gate that passes":           {code: 0},
+		"a command that did not start": {code: model.SandboxFailed, err: errors.New("no program")},
+		"a command that was refused":   {code: model.SandboxFailed, refusal: "beehest sandbox: no\n"},
+		"a command call that fails":    {code: 3, call: &model.Sandbox{}},
+		"a gate at its limit":          {code: model.ExitTimedOut, limit: time.Millisecond, want: true},
+		"a command call at its limit":  {code: model.ExitTimedOut, limit: time.Millisecond, call: &model.Sandbox{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rec := &recorder{code: tc.code, err: tc.err, prints: tc.refusal, block: tc.limit > 0}
+			box := boxOver(t, rec)
+			box.Environ = []string{"LANG=secret-value"}
+
+			out, code := box.Asked("p", tc.call).Run(t.Context(), "p", t.TempDir(), []string{"true"}, nil, tc.limit)
+
+			require.Equal(t, tc.code, code)
+			assert.Equal(t, tc.want, strings.Contains(out, note), out)
+			assert.Equal(t, tc.want, strings.Contains(out, "\n"+note+`["LANG" "TMPDIR"]. If it needs another variable of beehest, add the name to gate_env in the project file.`+"\n"), out)
+			assert.NotContains(t, out, "secret-value")
+		})
+	}
 }
