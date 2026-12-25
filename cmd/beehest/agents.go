@@ -113,7 +113,7 @@ func newAgents(cfg config.Config, opts flow.Options, goos string, trees treeFind
 		run:      runnerIn(folders),
 		home:     os.UserHomeDir,
 		identity: worktree.GitIdentity,
-		repos:    gitexec.NewRepositories(reposFolder(opts.StateDir)),
+		repos:    gitexec.NewRepositories(reposFolder(opts.StateDir), table.guard(cfg.Projects)),
 		modules:  moduleFiller(opts),
 		clones:   worktree.CloneLock{Repos: reposFolder(opts.StateDir)}, checkouts: filepath.Join(os.TempDir(), fmt.Sprintf("beehest-review-%d", os.Getuid())),
 		disk:     newLocalDisk(cfg.Projects, opts.StateDir),

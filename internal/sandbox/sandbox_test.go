@@ -275,6 +275,13 @@ func TestPlan_DescribeShowsTheDenyPatterns(t *testing.T) {
 	assert.Contains(t, line, `deny_read: ["/w/.env*" "/w/**/.env*"]`)
 }
 
+func TestPlan_DescribeShowsTheClosedWritePathsOnlyWhenThereAreSome(t *testing.T) {
+	t.Parallel()
+
+	assert.Contains(t, Plan{DenyWrite: []string{"/w/.git"}}.Describe("fake"), `deny_write: ["/w/.git"], `)
+	assert.NotContains(t, Plan{}.Describe("fake"), "deny_write")
+}
+
 func TestPlan_DescribeShowsTheDenyExceptions(t *testing.T) {
 	t.Parallel()
 

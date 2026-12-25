@@ -54,8 +54,9 @@ func (e Enforcer) runtimeReads(env []string) []string {
 	})
 }
 
-// options returns the options of bubblewrap for a command with the plan and the environment env. A path that is a link counts with the path that it leads to.
-func (e Enforcer) options(plan sandbox.Plan, env []string) ([]string, error) {
+// options returns the options of bubblewrap for a command with the plan, whose write paths are open in files, and the environment env. A read path that is a
+// link counts with the path that it leads to.
+func (e Enforcer) options(plan sandbox.Plan, files []*os.File, env []string) ([]string, error) {
 	links := map[string]string{}
 	plan.Read = followAll(plan.Read, links)
 
@@ -65,9 +66,8 @@ func (e Enforcer) options(plan sandbox.Plan, env []string) ([]string, error) {
 	}
 
 	plan.Read = append(plan.Read, followAll(e.runtimeReads(env), links)...)
-	plan.Write = followAll(plan.Write, links)
 
-	return argsFor(plan, links, hidden), nil
+	return argsFor(plan, links, hidden, files), nil
 }
 
 // followAll returns the path that each path leads to, and adds the links in the private folders on the way to links. A path with no such link stays in the

@@ -601,7 +601,7 @@ linters:
         linters:
           - forbidigo
         text: fmt\.|os\.Exit|os\.Std|panic
-      - path: (internal/sandbox/((landlock/contract|contract/run)_linux|seatbelt/loopback_darwin)_test\.go|internal/agent/opencode/server_test\.go|internal/agent/serverrun_test\.go|internal/exectest/gone_test\.go)
+      - path: (internal/sandbox/((landlock/contract|contract/run)_linux|seatbelt/loopback_darwin)_test\.go|internal/agent/opencode/server_test\.go|internal/agent/serverrun_test\.go|internal/exectest/gone_test\.go|internal/.*/testmain_test\.go|internal/proc/gitexec/gitexectest/)
         linters:
           - forbidigo
         text: os\.Exit|os\.Std

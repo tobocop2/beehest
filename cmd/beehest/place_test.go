@@ -15,6 +15,7 @@ import (
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/gitexectest"
 )
 
 const trackerItem = "12"
@@ -59,7 +60,7 @@ func TestWorktrees_PlaceFindsNothingToPlaceInAProjectWithNoRepository(t *testing
 	t.Parallel()
 
 	projects := map[string]config.Project{"plain": {Project: model.Project{Name: "plain"}}}
-	trees := newWorktrees(projects, flow.Options{StateDir: evaluated(t, t.TempDir())}, nil, nil)
+	trees := newWorktrees(projects, flow.Options{StateDir: evaluated(t, t.TempDir())}, nil, nil, gitexectest.Guard())
 
 	require.NoError(t, lanesOf(trees).Place(t.Context(), "plain", trackerItem, "abc", "12-r2"))
 	assert.NoDirExists(t, filepath.Join(trees.root, "plain"), "no folder was made")

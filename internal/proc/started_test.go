@@ -44,6 +44,24 @@ func TestExecRunner_AJobThatCannotStartIsNotNoted(t *testing.T) {
 	assert.False(t, noted)
 }
 
+func TestExecRunner_TheStarterStartsTheProcessThatTheCallWaitsFor(t *testing.T) {
+	t.Parallel()
+
+	asked := ""
+	run := ExecRunner{Binary: "sh", Starter: func(ctx context.Context, cmd *exec.Cmd) (*exec.Cmd, error) {
+		asked = strings.Join(cmd.Args, " ")
+		other := GroupCommand(ctx, "sh", []string{"-c", "echo other; exit 4"}, "")
+		other.Stdout = cmd.Stdout
+
+		return other, other.Start()
+	}}
+
+	out := run.Run(t.Context(), []string{"-c", "echo own"})
+	assert.Equal(t, "sh -c echo own", asked)
+	assert.Equal(t, "other\n", out.Stdout)
+	assert.Equal(t, 4, out.ExitCode)
+}
+
 func TestNoteStarted_DoesNothingWithNoFunctionInTheContext(t *testing.T) {
 	t.Parallel()
 

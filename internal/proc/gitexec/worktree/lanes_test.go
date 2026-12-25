@@ -3,15 +3,18 @@ package worktree_test
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
@@ -125,6 +128,71 @@ func TestLanes_EnsureAddsTheWorktreeOfAnItemOnItsOwnBranchInALaneOfItsOwn(t *tes
 	assert.Equal(t, []string{"p"}, r.disks, "the disk floor is read once for the new worktree")
 	assert.Equal(t, []bool{true}, r.lockedAt, "the add runs under the lock of the clone")
 	assert.NotZero(t, placedMarkOf(t, dir).ExitCode, "an item that is no round item has no placed mark")
+}
+
+// linksOf returns the number of names of each object file of the repository dir.
+func linksOf(t *testing.T, dir string) map[string]uint64 {
+	t.Helper()
+
+	links := map[string]uint64{}
+	objects := filepath.Join(dir, ".git", "objects")
+
+	require.NoError(t, filepath.WalkDir(objects, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+
+		stat, ok := info.Sys().(*syscall.Stat_t)
+		require.True(t, ok)
+
+		links[strings.TrimPrefix(path, objects)] = uint64(stat.Nlink) //nolint:unconvert // Nlink is 16 bits wide on macOS and 64 bits wide on Linux
+
+		return nil
+	}))
+	require.NotEmpty(t, links, "the repository has object files")
+
+	return links
+}
+
+func TestLanes_EnsureMakesALaneThatSharesNoObjectFile(t *testing.T) {
+	t.Parallel()
+
+	r := newLaneRig(t)
+
+	_, err := r.lanes.Ensure(t.Context(), "p", "bb-1", "", "")
+	require.NoError(t, err)
+
+	for file, links := range linksOf(t, worktree.LaneOf(r.clone, "bb-1")) {
+		assert.Equal(t, uint64(1), links, file)
+	}
+}
+
+func TestLanes_EnsureKeepsALaneThatSharesItsObjectFiles(t *testing.T) {
+	t.Parallel()
+
+	r := newLaneRig(t)
+
+	_, err := r.lanes.Ensure(t.Context(), "p", "bb-1", "", "")
+	require.NoError(t, err)
+
+	lane := worktree.LaneOf(r.clone, "bb-2")
+	git(t, r.repos, "clone", "-q", "--local", "--no-checkout", r.clone, lane)
+
+	before := linksOf(t, lane)
+	for file, links := range before {
+		require.Greater(t, links, uint64(1), "control: the lane shares %s", file)
+	}
+
+	dir, err := r.lanes.Ensure(t.Context(), "p", "bb-2", "", "")
+	require.NoError(t, err)
+
+	assert.Equal(t, before, linksOf(t, lane), "the lane is not made again")
+	assert.Equal(t, out(t, r.remote, "rev-parse", "main"), out(t, dir, "rev-parse", "HEAD"))
 }
 
 func TestLanes_EnsureFindsTheWorktreeAgainAndChangesNothing(t *testing.T) {
@@ -337,6 +405,7 @@ func TestLanes_EnsureIsAnErrorWhenTheLaneOfAWorktreeCannotBeRead(t *testing.T) {
 	item := strings.Repeat("a", 250)
 	dir := filepath.Join(r.root, "p", item)
 	require.NoError(t, os.MkdirAll(dir, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "kept"), nil, 0o600))
 
 	lanes := r.build()
 	lanes.Finder.Git = func(string) proc.Runner { return listing{dir: dir} }
@@ -368,7 +437,7 @@ func TestLanes_EnsureIsAnErrorWhenAStepBeforeTheAddFails(t *testing.T) {
 		"git cannot list the worktrees": {func(t *testing.T, r *laneRig) func(*worktree.Lanes) {
 			t.Helper()
 
-			require.NoError(t, os.MkdirAll(filepath.Join(r.root, "p", "bb-1"), 0o700))
+			writeIn(t, filepath.Join(r.root, "p", "bb-1"))
 
 			return func(lanes *worktree.Lanes) {
 				lanes.Finder.Git = func(dir string) proc.Runner { return failing{dir: dir, fails: []string{"worktree"}} }
@@ -377,7 +446,7 @@ func TestLanes_EnsureIsAnErrorWhenAStepBeforeTheAddFails(t *testing.T) {
 		"the folder is no worktree that git lists": {func(t *testing.T, r *laneRig) func(*worktree.Lanes) {
 			t.Helper()
 
-			require.NoError(t, os.MkdirAll(filepath.Join(r.root, "p", "bb-1"), 0o700))
+			writeIn(t, filepath.Join(r.root, "p", "bb-1"))
 
 			return func(lanes *worktree.Lanes) {
 				lanes.Finder.Git = func(string) proc.Runner { return gitexec.New(r.remote, 0) }
@@ -567,7 +636,25 @@ func TestLanes_EnsureForAPlainFolderIsAnErrorWhenTheFolderCannotBeMade(t *testin
 		_, err := lanes.Ensure(t.Context(), "p", "bb-1", "", "")
 
 		require.ErrorContains(t, err, "make the folder of item bb-1")
-		assert.Empty(t, r.disks[1:], "the disk was read once, before the folder")
+		assert.Empty(t, r.disks, "a folder that cannot be read needs no look at the disk")
+	})
+
+	t.Run("the folder of the project takes no new folder", func(t *testing.T) {
+		t.Parallel()
+
+		r := newLaneRig(t)
+		project := filepath.Join(r.root, "p")
+		require.NoError(t, os.MkdirAll(project, 0o700))
+		require.NoError(t, exectest.ChmodFolder(project, 0o500))
+		t.Cleanup(func() { require.NoError(t, exectest.ChmodFolder(project, 0o700)) })
+
+		lanes := r.build()
+		lanes.Finder.Plain = func(string) bool { return true }
+
+		_, err := lanes.Ensure(t.Context(), "p", "bb-1", "", "")
+
+		require.ErrorIs(t, err, os.ErrPermission)
+		assert.ErrorContains(t, err, "make the folder of item bb-1")
 	})
 }
 
@@ -674,12 +761,47 @@ func TestAbsent_IsAnErrorForAFolderThatExistsAndNamesIt(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
+	writeIn(t, dir)
 
 	err := worktree.Absent(dir)
 
 	require.ErrorIs(t, err, worktree.ErrNotListed)
 	require.ErrorContains(t, err, dir)
 	assert.NoError(t, worktree.Absent(filepath.Join(dir, "gone")), "control: a folder that is not there is absent")
+}
+
+func TestAbsent_RemovesAnEmptyFolderAndRefusesALinkToOne(t *testing.T) {
+	t.Parallel()
+
+	empty, link := filepath.Join(t.TempDir(), "empty"), filepath.Join(t.TempDir(), "link")
+	require.NoError(t, os.Mkdir(empty, 0o700))
+	require.NoError(t, os.Symlink(empty, link))
+
+	require.ErrorIs(t, worktree.Absent(link), worktree.ErrNotListed)
+	assert.DirExists(t, empty)
+
+	require.NoError(t, worktree.Absent(empty))
+	assert.NoDirExists(t, empty)
+}
+
+// An engine can end after it made the folder of a new worktree and after git wrote the record, and before git filled the folder.
+func TestLanes_EnsureFillsAnEmptyFolderThatARecordNames(t *testing.T) {
+	t.Parallel()
+
+	r := newLaneRig(t)
+
+	first, err := r.lanes.Ensure(t.Context(), "p", "bb-1", "", "")
+	require.NoError(t, err)
+
+	work := commit(t, first, "work")
+	require.NoError(t, os.RemoveAll(first))
+	require.NoError(t, os.Mkdir(first, 0o700))
+
+	again, err := r.lanes.Ensure(t.Context(), "p", "bb-1", "", "")
+	require.NoError(t, err)
+
+	assert.Equal(t, first, again)
+	assert.Equal(t, work, out(t, again, "rev-parse", "HEAD"))
 }
 
 func TestLaneOf_IsTheFolderOfTheLaneBesideTheCloneAndNamedForTheItem(t *testing.T) {

@@ -12,6 +12,7 @@ import (
 	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/gitexectest"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
@@ -82,7 +83,7 @@ type promisorRead struct {
 var promisorReads = map[string]promisorRead{
 	"the read of a commit by the batch host": {
 		read: func(ctx context.Context, rig promisorRig) error {
-			_, err := batchHost{programs: program.Programs{Local: program.LocalRunner(repositoryOf(repositoryProject()), gitexec.NewRepositories(rig.pulls.trees.repos))}}.reads().Tree(ctx, "p", rig.tree, rig.commit)
+			_, err := batchHost{programs: program.Programs{Local: program.LocalRunner(repositoryOf(repositoryProject()), gitexec.NewRepositories(rig.pulls.trees.repos, gitexectest.Guard()))}}.reads().Tree(ctx, "p", rig.tree, rig.commit)
 
 			return err
 		},
@@ -91,7 +92,7 @@ var promisorReads = map[string]promisorRead{
 	},
 	"the read of the worktree by the gate": {
 		read: func(ctx context.Context, rig promisorRig) error {
-			_, err := projectGate{programs: program.Programs{Local: program.LocalRunner(repositoryOf(repositoryProject()), gitexec.NewRepositories(rig.pulls.trees.repos))}}.reads().Tree(ctx, "p", rig.tree)
+			_, err := projectGate{programs: program.Programs{Local: program.LocalRunner(repositoryOf(repositoryProject()), gitexec.NewRepositories(rig.pulls.trees.repos, gitexectest.Guard()))}}.reads().Tree(ctx, "p", rig.tree)
 
 			return err
 		},

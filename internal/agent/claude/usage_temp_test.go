@@ -31,7 +31,7 @@ func TestUsageReader_TheCLIGetsATemporaryFolderOfItsOwnThatThePlanMayWriteAndTha
 
 	temp := cli.environment(t)["CLAUDE_CODE_TMPDIR"]
 	assert.Equal(t, agent.UsageTempRoot(root), filepath.Dir(temp), "the folder is the read's own, and not the one of the caller")
-	assert.Equal(t, temp, outer.plans[0].Write[len(outer.plans[0].Write)-1], "the plan may write the folder that the CLI gets")
+	assert.Equal(t, planned(t, temp), outer.plans[0].Write[len(outer.plans[0].Write)-1], "the plan may write the folder that the CLI gets")
 	assert.FileExists(t, filepath.Join(cli.dir, "present"), "the folder existed while the CLI ran")
 	assert.NoDirExists(t, temp, "the folder is removed when the read ends")
 }

@@ -27,6 +27,8 @@ type Wiring struct {
 	// Repos is the folder of the clones of the projects. Repository tells whether a project has a git repository.
 	Repos      string
 	Repository func(project string) bool
+	// Git confines the git calls in the worktrees.
+	Git gitexec.Guard
 	// Disk is the disk floor that a program on this machine meets before it starts.
 	Disk    func(ctx context.Context, project string) error
 	Sandbox Sandbox
@@ -51,7 +53,7 @@ func New(cfg config.Config, wiring Wiring) Programs {
 
 		Checkout: wiring.Checkout,
 		Clone:    cloneOf(cfg, wiring),
-		Local:    LocalRunner(wiring.Repository, gitexec.NewRepositories(wiring.Repos)),
+		Local:    LocalRunner(wiring.Repository, gitexec.NewRepositories(wiring.Repos, wiring.Git)),
 
 		Exec: reaperOf(wiring.Scoped),
 

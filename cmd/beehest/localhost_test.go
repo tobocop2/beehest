@@ -121,7 +121,7 @@ func TestSandboxOf_AHostJobOnThisMachineKeepsTheNetworkListOfTheProject(t *testi
 
 	_, code = job.RunOwn(t.Context(), "p", own, []string{"true"}, []string{"PATH=/bin"}, 0)
 	require.Zero(t, code)
-	assert.Contains(t, fake.plan.Write, own)
+	assert.Contains(t, fake.plan.Write, planned(own))
 }
 
 func TestWiringOf_AHostJobOnThisMachineSeesNoSecretOfTheEngine(t *testing.T) {

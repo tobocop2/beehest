@@ -14,6 +14,7 @@ import (
 	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/gitexectest"
 )
 
 var errHeld = errors.New("the lock is held")
@@ -62,12 +63,12 @@ func free(_ context.Context, fn func() error) error { return fn() }
 
 // sourceFor is the clone of a copy whose repository is dir, in the folder of the clones that holds dir, with the lock hold.
 func sourceFor(dir string, hold UnderLock) Source {
-	return Source{Hold: hold, Git: GitOf(func(string) bool { return true }, "p", gitexec.NewRepositories(filepath.Dir(dir))), Paths: testPaths}
+	return Source{Hold: hold, Git: GitOf(func(string) bool { return true }, "p", gitexec.NewRepositories(filepath.Dir(dir), gitexectest.Guard())), Paths: testPaths}
 }
 
 // plainSource is a clone of a project with no repository, so git runs in the folder of each call: a fake git on the path decides what each call does.
 func plainSource() Source {
-	return Source{Hold: free, Git: ProjectGit{Plain: true}, Paths: testPaths}
+	return Source{Hold: free, Git: ProjectGit{Plain: true, Clones: gitexec.NewRepositories("", gitexectest.Unconfined())}, Paths: testPaths}
 }
 
 // fakeGit puts a fake git first on PATH.
@@ -292,7 +293,7 @@ func TestEveryGitCallOfTheCopyRunsWithTheHooksOff(t *testing.T) { //nolint:paral
 	dir := filepath.Join(repos, "p")
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, ".git"), 0o700))
 
-	_, err := gitIn(t.Context(), gitexec.NewRepositories(repos).Runner(dir, 0), "status")
+	_, err := gitIn(t.Context(), gitexec.NewRepositories(repos, gitexectest.Unconfined()).Runner(dir, 0), "status")
 	require.NoError(t, err)
 
 	data, err := os.ReadFile(log) //nolint:gosec // a file of the test

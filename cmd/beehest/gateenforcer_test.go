@@ -13,6 +13,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/gitexectest"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 	"github.com/tobocop2/beehest/internal/sandbox"
 	"github.com/tobocop2/beehest/internal/sandbox/gaterun"
@@ -63,7 +64,7 @@ func sandboxFor(t *testing.T, e sandbox.Enforcer, err error) gaterun.Sandbox {
 
 	return gaterun.Sandbox{
 		Projects: projects, Enforcer: func(string) (sandbox.Enforcer, error) { return e, err }, Home: func() (string, error) { return home, nil },
-		Clones: worktree.CloneLock{Repos: t.TempDir()}, Policy: gatePolicy(),
+		Clones: worktree.CloneLock{Repos: t.TempDir()}, Git: gitexectest.Guard(), Policy: gatePolicy(),
 	}
 }
 
@@ -79,7 +80,7 @@ func TestGateSandbox_RunsTheCommandUnderTheEnforcerAndRecordsThePlanFirst(t *tes
 	assert.Equal(t, []string{"sh", "-c", "make check"}, fake.argv)
 	assert.Contains(t, out, "sandbox fake plan: {")
 	assert.Contains(t, out, "ran\n")
-	assert.NotContains(t, fake.plan.Write, dir, "a plain folder is the real folder, so the gate does not write it")
+	assert.NotContains(t, fake.plan.Write, planned(dir), "a plain folder is the real folder, so the gate does not write it")
 	assert.Contains(t, fake.plan.Read, dir)
 	assert.Equal(t, []string{"proxy.golang.org"}, fake.plan.Domains)
 	assert.True(t, fake.plan.Network)
@@ -152,10 +153,10 @@ func TestGateSandbox_ASandboxReadPathThatHoldsTheHomeFolderIsRefused(t *testing.
 func TestGateSandbox_AppliesOnlyToAProjectWithTheSandboxOnThatBuildsHere(t *testing.T) {
 	t.Parallel()
 
-	assert.True(t, newGateSandbox(sandboxedProject(model.SandboxOn, config.LocalHost), worktree.CloneLock{}, nil).Applies("p", false))
-	assert.False(t, newGateSandbox(sandboxedProject(model.SandboxOn, "cluster"), worktree.CloneLock{}, nil).Applies("p", false))
-	assert.True(t, newGateSandbox(sandboxedProject(model.SandboxOn, "cluster"), worktree.CloneLock{}, nil).Applies("p", true))
-	assert.False(t, newGateSandbox(sandboxedProject(model.SandboxOff, config.LocalHost), worktree.CloneLock{}, nil).Applies("p", true))
+	assert.True(t, newGateSandbox(sandboxedProject(model.SandboxOn, config.LocalHost), worktree.CloneLock{}, nil, gitexectest.Guard()).Applies("p", false))
+	assert.False(t, newGateSandbox(sandboxedProject(model.SandboxOn, "cluster"), worktree.CloneLock{}, nil, gitexectest.Guard()).Applies("p", false))
+	assert.True(t, newGateSandbox(sandboxedProject(model.SandboxOn, "cluster"), worktree.CloneLock{}, nil, gitexectest.Guard()).Applies("p", true))
+	assert.False(t, newGateSandbox(sandboxedProject(model.SandboxOff, config.LocalHost), worktree.CloneLock{}, nil, gitexectest.Guard()).Applies("p", true))
 }
 
 func (*fakeEnforcer) Start(context.Context, sandbox.Plan, int, sandbox.Command) (*exec.Cmd, error) {

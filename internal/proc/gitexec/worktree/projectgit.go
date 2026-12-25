@@ -10,8 +10,10 @@ import (
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
 )
 
-// ProjectGit is the git of the engine in the folders of one project: pinned to its clones when it has a repository, plain and local when it has none.
+// ProjectGit is the git of the engine in the folders of the project Name: pinned to its clones when it has a repository, and the git of the folder itself
+// when it has none.
 type ProjectGit struct {
+	Name   string
 	Clones gitexec.Repositories
 	Plain  bool
 }
@@ -21,13 +23,13 @@ const gitAndCommon = 2
 
 // GitOf returns the git of the engine in the folders of the named project, whose clones are in found. Only a project that repository reports with no repository is plain.
 func GitOf(repository func(project string) bool, name string, found gitexec.Repositories) ProjectGit {
-	return ProjectGit{Clones: found, Plain: !repository(name)}
+	return ProjectGit{Name: name, Clones: found, Plain: !repository(name)}
 }
 
 // Runner returns the runner of git in dir.
 func (g ProjectGit) Runner(dir string, timeout time.Duration) gitexec.Runner {
 	if g.Plain {
-		return gitexec.New(dir, timeout)
+		return g.Clones.Folder(g.Name, dir, timeout)
 	}
 
 	return g.Clones.Runner(dir, timeout)
@@ -39,7 +41,7 @@ func (g ProjectGit) CopyRecord(ctx context.Context, work string) (gitexec.Reposi
 		return g.Clones.Of(work)
 	}
 
-	result := g.Runner(work, 0).Run(proc.WithReadOnly(ctx), []string{gitRevParse, "--path-format=absolute", "--git-dir", "--git-common-dir"})
+	result := g.Runner(work, proc.DefaultTimeout).Run(proc.WithReadOnly(ctx), []string{gitRevParse, "--path-format=absolute", "--git-dir", "--git-common-dir"})
 	if result.ExitCode != 0 {
 		return gitexec.Repository{}, fmt.Errorf("git rev-parse in %s: %s", work, strings.TrimSpace(result.Stderr))
 	}
