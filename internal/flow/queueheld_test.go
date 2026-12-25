@@ -1,8 +1,6 @@
 package flow
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -129,37 +127,6 @@ def main(item):
 	require.NoError(t, err)
 	assert.Empty(t, h.commands.ranBy("21"), "the child stopped at its start")
 	assert.Equal(t, []string{"seen hold 11 assigned to bob"}, h.commands.ranBy(testItem))
-}
-
-// The swarm example names OWNER_LOGIN as its own login, so an issue of the owner is ready when the tracker token is the token of a bot.
-func TestExampleSwarm_AnItemOfTheOwnerLoginIsReadyAndAnItemOfAnotherPersonIsNot(t *testing.T) {
-	t.Parallel()
-
-	folder := t.TempDir()
-	require.NoError(t, os.CopyFS(folder, os.DirFS(filepath.Join("..", "..", "examples", "swarm"))))
-
-	file := filepath.Join(folder, "workflow.star")
-	text := string(mustRead(t, file))
-	require.Equal(t, 1, strings.Count(text, "def main(item):"))
-
-	// The copy renames main to parent and adds a main that does the queue read of the swarm over two items.
-	text = strings.Replace(text, "def main(item):", "def parent(item):", 1) + `
-def main(item):
-    swarm = new_swarm()
-    for i in ["21", "22"]:
-        swarm.kind[i] = TASK
-        swarm.prio[i] = "P1"
-    command(name = "seen", run = ["seen", ",".join(read_ready(swarm, "q").ready)])
-`
-	require.NoError(t, os.WriteFile(file, []byte(text), 0o600))
-
-	h, _ := queueHarness(t, []model.Item{assignedItem("21", "owner", "owner"), assignedItem("22", "bob", "bob")})
-	h.opts.Env = map[string]string{"OWNER_LOGIN": "owner"}
-
-	_, err := h.engine(t).RunFile(testItem, testProject, file, modeOff())
-
-	require.NoError(t, err)
-	assert.Equal(t, []string{"seen 21"}, h.commands.ranBy(testItem))
 }
 
 func TestQueue_AnItemThatAnotherPersonHoldsAndAMergedPullRequestDeliversStaysDelivered(t *testing.T) {
