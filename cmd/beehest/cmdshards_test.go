@@ -316,7 +316,7 @@ func TestFlowShards_ShareWarnsAboveTwoThirdsOfTheLimitAndDoesNotFail(t *testing.
 	}
 }
 
-// The slices of the parts need the tools of the command tests: dolt, bd and the native library.
+// The slices of the parts need the tools of the command tests: dolt, bd, golangci-lint and the native library.
 func TestCI_EachSliceWithAPartInstallsTheToolsOfTheCommandTests(t *testing.T) {
 	t.Parallel()
 
@@ -326,11 +326,26 @@ func TestCI_EachSliceWithAPartInstallsTheToolsOfTheCommandTests(t *testing.T) {
 	for job := 1; job <= len(slices); job++ {
 		want := 0
 		if job <= parts {
-			want = 2
+			want = 3
 		}
 
 		assert.Equal(t, want, strings.Count(text, fmt.Sprintf("startsWith(matrix.slice, '%d/')", job)), "slice %d", job)
 	}
+}
+
+// The lint test fails in CI without golangci-lint, so the jobs that run it install the version that the Makefile pins.
+func TestCI_TheSlicesOfThePartsInstallThePinnedLinter(t *testing.T) {
+	t.Parallel()
+
+	steps := stepsOf(t, "ci.yaml", "test-shards")
+	at, tools := stepNamed(steps, "Install golangci-lint"), stepNamed(steps, "Install dolt and bd")
+	require.GreaterOrEqual(t, at, 0, "ci.yaml installs golangci-lint")
+	require.GreaterOrEqual(t, tools, 0, "ci.yaml installs the other tools of the command tests")
+
+	assert.Equal(t, "make golangci-lint-install", steps[at]["run"])
+	assert.Equal(t, steps[tools]["if"], steps[at]["if"], "the install runs in the same jobs as the other tools")
+	assert.NotContains(t, steps[at], "continue-on-error")
+	assert.Greater(t, stepNamed(steps, "Race tests"), at, "the install comes before the tests")
 }
 
 func TestMakefile_AFlowShardThatPassesShowsItsTime(t *testing.T) {

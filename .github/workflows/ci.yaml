@@ -130,6 +130,11 @@ jobs:
           echo "$RUNNER_TEMP/contract-tools" >> "$GITHUB_PATH"
           echo "BEEHEST_BD_132=$RUNNER_TEMP/contract-tools/bd" >> "$GITHUB_ENV"
 
+      # A test of cmd/beehest lints a forbidden import with the lint configuration. With CI set, it fails when golangci-lint is missing.
+      - name: Install golangci-lint
+        if: startsWith(matrix.slice, '1/') || startsWith(matrix.slice, '2/') || startsWith(matrix.slice, '3/')
+        run: make golangci-lint-install
+
       # The tests of the liter-llm package link its native library. The download is checked against its sha256.
       - name: Native library of liter-llm
         if: startsWith(matrix.slice, '1/') || startsWith(matrix.slice, '2/') || startsWith(matrix.slice, '3/')
