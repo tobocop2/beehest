@@ -301,7 +301,8 @@ func TestFollow_NothingStaysAfterItEnds(t *testing.T) {
 
 	stop() // returns only when Follow has returned, and Follow waits for its listener
 
-	require.Eventually(t, func() bool { return listeners(t, raw(t, s)) == 0 }, patience, time.Millisecond)
+	// No wait here: a connection that nobody closes also ends, when the garbage collector finds it.
+	assert.Zero(t, listeners(t, raw(t, s)), "Follow closes its connection before it returns")
 	assert.Zero(t, out.lines("level="), "a stop is no outage")
 }
 
