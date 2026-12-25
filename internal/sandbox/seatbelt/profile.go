@@ -3,6 +3,7 @@
 // The profile denies everything by default and then allows what the plan lists: reads by path, writes by path (a write path is readable too), and TCP
 // connect to the port of the allow-list proxy on localhost. It grants no unix socket, so a command reaches no socket outside the plan, a pathname socket
 // or any other. Seatbelt lets a program stat any path (file-read-metadata), so a command can learn that a file exists but cannot read it.
+// A command reads the arguments, the environment and the other process information of itself only.
 //
 // Each pattern of DenyRead then gets a deny rule for read and write, after the allow rules, so a file that matches is closed inside a folder that the plan opens.
 //
@@ -30,12 +31,16 @@ import (
 const Name = "seatbelt"
 
 // header is the part of the profile that does not depend on the plan: deny by default, then what every program needs to start and to run.
+// The kern.procargs rule and the process-info rules work only together: with one of them alone, macOS still gives a command the environment of another process.
 const header = `(version 1)
 (deny default)
 (allow process-exec)
 (allow process-fork)
 (allow signal (target self))
 (allow sysctl-read)
+(deny sysctl-read (sysctl-name-prefix "kern.procargs"))
+(deny process-info*)
+(allow process-info* (target self))
 (allow mach-lookup
 	(global-name "com.apple.system.opendirectoryd.libinfo")
 	(global-name "com.apple.system.logger")
