@@ -4164,6 +4164,8 @@ kernel.org/pub/linux/libs/security/libcap/psx: copyright lines of its compiled f
 ================================================================================
 
 Copyright (c) 2019,20,24 Andrew G. Morgan <morgan@kernel.org>
+Copyright (c) 2019,24 Andrew G. Morgan <morgan@kernel.org>
+Copyright (c) 2025 Andrew G. Morgan <morgan@kernel.org>
 
 ================================================================================
 From the header of:
