@@ -71,16 +71,15 @@ func (e *Engine) bound(in PhaseInput) sql.NullFloat64 {
 func (e *Engine) settleSpend(in PhaseInput, out PhaseOutput) PhaseOutput {
 	stopped := e.ctx.Err() != nil
 	unknowable := stopped || out.Outcome == agent.OutcomeContextCap
+	bound := e.bound(in)
 
-	if !cutShort(out, unknowable) {
+	if !cutShort(out, unknowable) || out.Partial && !bound.Valid {
 		return out
 	}
 
-	switch bound := e.bound(in); {
+	switch {
 	case bound.Valid:
 		out.Cost, out.Estimated, out.Unknown = max(out.Cost, bound.Float64), true, false
-	case out.Partial:
-		return out
 	case unknowable:
 		out.Unknown = true
 	}
