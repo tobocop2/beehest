@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -22,7 +23,7 @@ func (f flowCommands) follow(cmd *cobra.Command, flag, item string, args []strin
 		return errFollowAlone
 	}
 
-	printer := newFollowPrinter(cmd.OutOrStdout())
+	printer := newFollowPrinter(cmd.OutOrStdout(), flag)
 
 	return f.withClient(cmd, flag, func(client Steering) error {
 		// The client closes when this function returns, so no line may use it after that.
@@ -46,7 +47,7 @@ func (f flowCommands) listenToKeys(client Steering, target string, printer *foll
 		return
 	}
 
-	printer.talkTo(open.Item)
+	printer.talkTo(open)
 
 	// The shell can move the view to the background later. A read of the terminal then fails, where the signal would stop the whole view.
 	signal.Ignore(syscall.SIGTTIN)
@@ -78,13 +79,20 @@ type followPrinter struct {
 	out   io.Writer
 	phase string
 	try   int
-	// item is set when the person can type messages to the run of this item.
-	item   string
-	closed bool
+	// item and run are set when the person can type messages to this run of this item.
+	item, run string
+	// sayCommand is beehest say with the config folder that the person gave to the view.
+	sayCommand string
+	closed     bool
 }
 
-func newFollowPrinter(out io.Writer) *followPrinter {
-	return &followPrinter{out: out}
+func newFollowPrinter(out io.Writer, folder string) *followPrinter {
+	printer := &followPrinter{out: out, sayCommand: "beehest say"}
+	if folder != "" {
+		printer.sayCommand += " --" + configFlag + " " + shellWord(folder)
+	}
+
+	return printer
 }
 
 // sendLines sends each line of keys with say. When a read fails, it says that the view reads no more lines.
@@ -105,16 +113,16 @@ func (p *followPrinter) keysLost() {
 	defer p.mu.Unlock()
 
 	if !p.closed {
-		p.say("-- this view reads the keyboard no more. Run beehest say " + p.item + " <text> to send a message")
+		p.say("-- this view reads the keyboard no more. Run " + p.sayCommand + " " + p.item + " <text> to send a message")
 	}
 }
 
-// talkTo says how to talk to the agent of the item.
-func (p *followPrinter) talkTo(item string) {
+// talkTo says how to talk to the agent of the run.
+func (p *followPrinter) talkTo(open flow.TalkRun) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	p.item = item
+	p.item, p.run = open.Item, open.ID
 	p.say("-- type a line and press Enter to send it to the agent. Each line is one message. Ctrl-C leaves this view, and the run goes on")
 }
 
@@ -127,13 +135,23 @@ func (p *followPrinter) send(line string, say func(text string) error) {
 		return
 	}
 
-	if err := say(line); err != nil {
+	err := say(line)
+
+	var unsure *flow.UnsureSendError
+
+	switch {
+	case err == nil:
+		p.say("-- sent. This view shows when the agent has it")
+	case errors.As(err, &unsure):
+		p.say("-- not known if sent: " + unsure.Cause.Error() + ". To send it again with no second copy, run this in a shell: " + p.sayCommand + " --key " + unsure.Key + " " + p.run + " -- " + shellWord(line))
+	default:
 		p.say("-- not sent: " + err.Error())
-
-		return
 	}
+}
 
-	p.say("-- sent. This view shows when the agent has it")
+// shellWord is a text as one word of a shell command.
+func shellWord(text string) string {
+	return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'"
 }
 
 // close stops the typed lines: a line that comes later is not sent.

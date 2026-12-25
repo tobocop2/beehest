@@ -201,3 +201,26 @@ func TestPlain_AStepThatDeclaresASkillGetsItInAFolderThatOpenCodeLists(t *testin
 		"one inline config carries the output folder and the skills folder")
 	assert.NotContains(t, launch.Env, "OPENCODE_CONFIG_DIR", "a run with no sandbox stays open")
 }
+
+func TestSandbox_TheModuleCacheIsOpenToTheFileToolsAndToTheGoCommand(t *testing.T) {
+	t.Parallel()
+
+	plan := agent.SandboxPlan{Work: "/w", Temp: "/tmp/box", ModuleCache: "/state/gomodcache/proj"}
+
+	for name, tc := range map[string]struct {
+		write []string
+		want  string
+	}{
+		"no output file": {nil, `{"permission":{"external_directory":{"/state/gomodcache/proj/*":"allow"}}}`},
+		"an output file": {[]string{"/state/outputs/7/output.json"}, `{"permission":{"external_directory":{"/state/outputs/7/*":"allow","/state/gomodcache/proj/*":"allow"}}}`},
+	} {
+		got := opencode.New().Sandbox(plan, agent.LaunchInput{RunDir: "/run", Write: tc.write, Edits: true, Subagents: true})
+
+		assert.JSONEq(t, tc.want, got.Env["OPENCODE_CONFIG_CONTENT"], name)
+
+		for variable, value := range map[string]string{"GOMODCACHE": "/state/gomodcache/proj", "GOPROXY": "off", "GOTOOLCHAIN": "local", "GOFLAGS": "", "GOCACHE": "/tmp/box/go-build"} {
+			assert.Contains(t, got.Env, variable, name)
+			assert.Equal(t, value, got.Env[variable], variable)
+		}
+	}
+}

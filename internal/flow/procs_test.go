@@ -21,6 +21,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/ledger"
 	"github.com/tobocop2/beehest/internal/proc"
 )
@@ -122,7 +123,7 @@ func startOrphan(t *testing.T) (int, string, int) {
 	t.Helper()
 
 	release := filepath.Join(t.TempDir(), "release")
-	cmd := proc.GroupCommand(context.Background(), "sh", []string{"-c", "sleep 60 > /dev/null & echo $!; while [ ! -e \"$0\" ]; do sleep 0.05; done", release}, "")
+	cmd := proc.GroupCommand(context.Background(), "sh", []string{"-c", "sleep 60 > /dev/null & echo $!; " + exectest.LoopUntil(`[ -e "$0" ]`), release}, "")
 	out, err := cmd.StdoutPipe()
 	require.NoError(t, err)
 	require.NoError(t, cmd.Start())

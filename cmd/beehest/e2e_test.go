@@ -1204,7 +1204,7 @@ func TestScripts(t *testing.T) {
 			"pipeinit": cmdPipelineInit, "pipefakes": cmdPipelineFakes,
 			"approvalsfakes": cmdApprovalsFakes, "forgefake": cmdForgeFake, "approvalsinit": cmdApprovalsInit, "approvalskeys": cmdApprovalsKeys,
 			"reviewfakes": cmdReviewLoopFakes, "claudemodel": cmdClaudeModel, "pgdatabase": cmdPgDatabase, "dbquery": cmdDBQuery,
-			"oldrun": cmdOldRun,
+			"oldrun": cmdOldRun, "silentdb": cmdSilentDB, "repeatadvice": cmdRepeatAdvice,
 		},
 		Condition: e2eCondition,
 	})

@@ -375,6 +375,10 @@ func (s *fakeSteering) Answer(item string, reply flow.Reply) (string, error) {
 	return s.choice, nil
 }
 
+func (s *fakeSteering) AnswerWithin(_ context.Context, item string, reply flow.Reply) (string, error) {
+	return s.Answer(item, reply)
+}
+
 func (s *fakeSteering) Send(item string, msg flow.Outgoing) (string, error) {
 	s.calls = append(s.calls, "send "+item+" "+msg.Topic+" "+msg.Key+" "+msg.Sender+" "+string(msg.Value))
 

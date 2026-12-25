@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/model"
 )
@@ -56,7 +57,7 @@ func TestSlotWrap_AStopSignalWhileTheJobWaitsRemovesTheMarkerAndEndsTheJob(t *te
 	slot := model.Slot{Class: "bench", Count: 1}
 	folder, marker := model.ShellQuote(filepath.Join(dir, "slots")), filepath.Join(dir, "m")
 
-	holder := shell(t, host.SlotWrap(slot, folder, model.ShellQuote(filepath.Join(dir, "holder")), "touch "+model.ShellQuote(filepath.Join(dir, "held"))+"; until test -e "+model.ShellQuote(filepath.Join(dir, "release"))+"; do sleep 0.05; done"))
+	holder := shell(t, host.SlotWrap(slot, folder, model.ShellQuote(filepath.Join(dir, "holder")), "touch "+model.ShellQuote(filepath.Join(dir, "held"))+"; "+exectest.LoopUntil("test -e "+model.ShellQuote(filepath.Join(dir, "release")))))
 	require.NoError(t, holder.Start())
 	t.Cleanup(func() {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "release"), nil, 0o600))

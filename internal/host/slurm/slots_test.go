@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/host/hosttest"
 	"github.com/tobocop2/beehest/internal/host/jobwait"
 	"github.com/tobocop2/beehest/internal/host/link"
@@ -115,7 +116,7 @@ func TestWait_TheMarkerThatTheWrapperWritesIsTheOneThatTheObserveReads(t *testin
 	slot := model.Slot{Class: "mutation", Count: 1}
 
 	held, release := filepath.Join(dir, "held"), filepath.Join(dir, "release")
-	first, err := h.Submit(t.Context(), model.JobSpec{Name: "gate", Command: "touch " + held + "; until test -e " + release + "; do sleep 0.05; done", Slot: slot})
+	first, err := h.Submit(t.Context(), model.JobSpec{Name: "gate", Command: "touch " + held + "; " + exectest.LoopUntil("test -e "+release), Slot: slot})
 	require.NoError(t, err)
 
 	holder := startWrapped(t, dir, jobNumber(t, first), f.Jobs[jobNumber(t, first)].Command)

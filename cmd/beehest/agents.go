@@ -322,7 +322,7 @@ func (a agents) readyOf(ctx context.Context, request flow.AgentRequest, runner m
 	}
 
 	box, note := a.boxOf(ctx, request, folder, dir, adapter)
-	skills, missing := a.skillsOf(request, folder)
+	skills, missing := a.skillsOf(request, loginDir(adapter, folder))
 	enforcer, unconfined := a.enforcerOf(request.Project, adapter, box)
 
 	ready := stepReady{folder: folder, box: box, enforcer: enforcer, skills: skills}
@@ -492,7 +492,8 @@ func (a agents) confinerOf(project string, profile agent.Profile) (sandbox.Enfor
 	return enforcer, ""
 }
 
-// skillsOf returns the folder of each skill that the prompt of the step declares, in the config folder of the runner, or the reason why the step cannot start.
+// skillsOf returns the folder of each skill that the prompt of the step declares, or the reason why the step cannot start. folder is the login folder of the
+// runner (loginDir), the folder whose skills the CLI loads.
 // A step that declares no skill needs no folder.
 func (a agents) skillsOf(request flow.AgentRequest, folder string) ([]string, string) {
 	if len(request.Skills) == 0 {
