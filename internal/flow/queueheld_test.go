@@ -73,12 +73,13 @@ func TestQueue_AnItemThatAnotherPersonHoldsKeepsTheRowOfItsRun(t *testing.T) {
 		"a done run":                            {"    return " + streamRunValue("", ""), "", "done"},
 		"a done run that is owed to the reader": {"    return " + streamRunValue("build", ""), `, stream = "land"`, "ready"},
 		"a failed run":                          {`    fail("broken")`, "", "failed"},
-		"a stopped run":                         {`    item_stop(name = "x", step = "scope", code = 3, reason = "no scope", id = item)`, "", "stopped"},
+		"a stopped run":                         {`    command(name = "lint", run = ["lint"], stop_on_rc = [2])`, "", "stopped"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			h, _ := queueHarness(t, []model.Item{assignedItem("21", "bob", "bob")})
+			stopAtLint(h)
 			file := queueLoad + "def work(item):\n" + c.work + `
 
 def main(item):
