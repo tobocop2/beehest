@@ -91,8 +91,7 @@ func (r ExecRunner) Run(ctx context.Context, args []string) model.CommandResult 
 	return r.execute(ctx, args)
 }
 
-// GroupCommand returns a command for a binary found on PATH that runs in its own process group. A canceled context kills the whole group, after the soft
-// stop of WithInterrupt when the context has one. A binary that is not found is in cmd.Err.
+// GroupCommand returns a command for a binary found on PATH that runs in its own process group. A canceled context kills the whole group, after the soft stop of WithInterrupt when the context has one. A binary that is not found is in cmd.Err.
 func GroupCommand(ctx context.Context, binary string, args []string, dir string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, binary, args...) //nolint:gosec // fixed binary name and argument list, no shell
 	cmd.Dir = dir

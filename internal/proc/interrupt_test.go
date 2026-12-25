@@ -18,8 +18,7 @@ import (
 	"github.com/tobocop2/beehest/internal/proc"
 )
 
-// stopCommand starts the shell line under a soft stop, waits for its first output line, cancels it and waits for its end. It returns the first line, the rest of
-// the output and the time from the cancel to the end.
+// stopCommand starts the shell line under a soft stop, waits for its first output line, cancels it and waits for its end. It returns the first line, the rest of the output and the time from the cancel to the end.
 func stopCommand(t *testing.T, line string, asks bool, grace time.Duration) (first, rest string, took time.Duration) {
 	t.Helper()
 
@@ -89,8 +88,7 @@ func TestWithInterrupt_AGroupThatIgnoresTheSignalIsKilledAfterTheGrace(t *testin
 	gone(t, pid)
 }
 
-// The leader ends on the signal and the command in it writes later, as under a sandbox program. xargs is the leader: a shell would start a command in the
-// background with SIGINT ignored.
+// The leader ends on the signal and the command in it writes later, as under a sandbox program. xargs is the leader: a shell would start a command in the background with SIGINT ignored.
 func TestWithInterrupt_AStopWaitsForTheWholeGroupAndNotForTheLeader(t *testing.T) {
 	t.Parallel()
 

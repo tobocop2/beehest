@@ -65,9 +65,7 @@ func (e *Engine) bound(in PhaseInput) sql.NullFloat64 {
 	return sql.NullFloat64{Float64: limit, Valid: limit > 0}
 }
 
-// settleSpend returns the output with the cost that the caps count. A run that reported dollars keeps them. A run that a timeout, a cancel, the context cap or a stop of the
-// engine ended with no report counts at its bound. With no bound, the context cap and a stop of the engine leave the cost unknown.
-// A partial cost (agent.Spend.Partial) is no report: the run counts at the higher of that cost and its bound, and keeps the cost when it has no bound.
+// settleSpend returns the output with the cost that the caps count. A run that reported dollars keeps them. A run that a timeout, a cancel, the context cap or a stop of the engine ended with no report counts at its bound. With no bound, the context cap and a stop of the engine leave the cost unknown. A partial cost (agent.Spend.Partial) is no report: the run counts at the higher of that cost and its bound, and keeps the cost when it has no bound.
 func (e *Engine) settleSpend(in PhaseInput, out PhaseOutput) PhaseOutput {
 	stopped := e.ctx.Err() != nil
 	unknowable := stopped || out.Outcome == agent.OutcomeContextCap

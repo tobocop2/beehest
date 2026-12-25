@@ -408,8 +408,7 @@ func (a agents) runCosted(ctx context.Context, tap *sessionTap, spec agent.Spec,
 	return result
 }
 
-// stopMarks marks the spend of a run that beehest stopped. The CLI estimates the answer that the stop cut, so a cost that it wrote after the stop is an
-// estimate. A cost of the CLI from before the stop (reported) is only a part of the cost.
+// stopMarks marks the spend of a run that beehest stopped. The CLI estimates the answer that the stop cut, so a cost that it wrote after the stop is an estimate. A cost of the CLI from before the stop (reported) is only a part of the cost.
 func stopMarks(spend agent.Spend, closing agent.Closing, reported bool) agent.Spend {
 	switch closing {
 	case agent.ClosedWithCost:
