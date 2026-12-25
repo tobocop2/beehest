@@ -908,14 +908,14 @@ func TestPRChecks_ACanceledRunAtItsTimeLimitIsAFailedCheck(t *testing.T) {
 		answer model.CommandResult
 		want   model.CheckBucket
 	}{
-		"beside a passed run of the same check":    {"test", link, model.CommandResult{Stdout: "[[" + limit + "]]"}, model.CheckFail},
-		"with no such run and not required":        {"publish", link, model.CommandResult{Stdout: "[[" + limit + "]]"}, model.CheckFail},
-		"the text in the second annotation":        {"test", link, model.CommandResult{Stdout: "[[" + canceled + "," + limit + "]]"}, model.CheckFail},
-		"the text on the second page":              {"test", link, model.CommandResult{Stdout: "[[" + canceled + "],[" + limit + "]]"}, model.CheckFail},
-		"the read fails":                           {"test", link, model.CommandResult{ExitCode: 1, Stderr: "HTTP 502"}, model.CheckFail},
-		"a link with no check run number":          {"test", "https://ci.example/build", model.CommandResult{Stdout: "[[]]"}, model.CheckFail},
-		"canceled by a person or by a newer run":   {"test", link, model.CommandResult{Stdout: "[[" + canceled + "]]"}, model.CheckCancel},
-		"canceled with no annotation":              {"test", link, model.CommandResult{Stdout: "[[]]"}, model.CheckCancel},
+		"beside a passed run of the same check":  {"test", link, model.CommandResult{Stdout: "[[" + limit + "]]"}, model.CheckFail},
+		"with no such run and not required":      {"publish", link, model.CommandResult{Stdout: "[[" + limit + "]]"}, model.CheckFail},
+		"the text in the second annotation":      {"test", link, model.CommandResult{Stdout: "[[" + canceled + "," + limit + "]]"}, model.CheckFail},
+		"the text on the second page":            {"test", link, model.CommandResult{Stdout: "[[" + canceled + "],[" + limit + "]]"}, model.CheckFail},
+		"the read fails":                         {"test", link, model.CommandResult{ExitCode: 1, Stderr: "HTTP 502"}, model.CheckFail},
+		"a link with no check run number":        {"test", "https://ci.example/build", model.CommandResult{Stdout: "[[]]"}, model.CheckFail},
+		"canceled by a person or by a newer run": {"test", link, model.CommandResult{Stdout: "[[" + canceled + "]]"}, model.CheckCancel},
+		"canceled with no annotation":            {"test", link, model.CommandResult{Stdout: "[[]]"}, model.CheckCancel},
 	}
 	for name, one := range cases {
 		t.Run(name, func(t *testing.T) {
