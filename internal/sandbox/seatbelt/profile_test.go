@@ -26,7 +26,7 @@ func TestProfile_DeniesByDefaultAndOpensNoNetworkWithoutAPort(t *testing.T) {
 	assert.NotContains(t, strings.Join(defines, " "), "PORT")
 }
 
-func TestProfile_ACommandReadsTheProcessInformationOfItselfOnly(t *testing.T) {
+func TestProfile_ACommandReadsTheArgumentsAndTheEnvironmentOfItselfOnly(t *testing.T) {
 	t.Parallel()
 
 	text, _ := seatbelt.Profile(sandbox.Plan{}, 0)

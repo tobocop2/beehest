@@ -368,7 +368,7 @@ The `seatbelt` enforcer runs the command under `sandbox-exec` with a Seatbelt pr
 - allows reads and writes by the paths of the plan, and reads of the folders of macOS that every program loads from (`/System`, `/Library/Apple` and the shared cache of the libraries). It adds no other folder: a plan that needs `/usr`, `/etc` or `/opt` names them, as the plan of a gate does;
 - allows TCP connect to the port of the proxy on localhost only;
 - grants no unix socket;
-- lets a command read the arguments, the environment and the other process information of itself only. It reads those of no other process, beehest and the children of the command included;
+- lets a command read the arguments, the environment, the program path and the open files of itself only. It reads those of no other process, beehest and the children of the command included. It can still list the processes of the machine, with the number and the short name of each. A program that asks macOS for the command line of its child gets an error, such as `info()` of a Java `ProcessHandle`, and `lsof` does not work;
 - allows a Mach service lookup by name only, for the few services that the system libraries need (user and group names, logging, preferences, notifications). A command cannot reach launchd or any other service to start a job. A plan with `keychain` set adds the lookup of securityd (`com.apple.SecurityServer`) and nothing else.
 
 The profile text holds no path. beehest passes each path to `sandbox-exec` as a `-D` parameter, so a path cannot add a rule. A command can stat any path, but it cannot read a file that the plan does not list.

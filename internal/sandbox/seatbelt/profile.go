@@ -3,7 +3,7 @@
 // The profile denies everything by default and then allows what the plan lists: reads by path, writes by path (a write path is readable too), and TCP
 // connect to the port of the allow-list proxy on localhost. It grants no unix socket, so a command reaches no socket outside the plan, a pathname socket
 // or any other. Seatbelt lets a program stat any path (file-read-metadata), so a command can learn that a file exists but cannot read it.
-// A command reads the arguments, the environment and the other process information of itself only.
+// A command reads the arguments, the environment, the path and the open files of itself only. It can list the number and the short name of each process.
 //
 // Each pattern of DenyRead then gets a deny rule for read and write, after the allow rules, so a file that matches is closed inside a folder that the plan opens.
 //

@@ -1278,7 +1278,7 @@ The returned struct also holds `stderr`, the second output stream of the program
 
 #### The environment of the program
 
-The program of a `command` step gets a small environment: the names that an agent run also takes from the caller (the path, home, locale, proxy and certificate variables, and no `SSH_AUTH_SOCK`), then the variables of `env`. No other variable of the caller reaches it. The `env` builtin refuses the name of a secret, so a workflow cannot read a token from the environment of the engine.
+The program of a `command` step gets a small environment: the names that an agent run also takes from the caller (the path, home, locale, proxy and certificate variables, and no `SSH_AUTH_SOCK`), then the variables of `env`. beehest passes it no other variable. A step with no `sandbox` runs as the owner, so it can still read the environment of the other processes of the owner. The `env` builtin refuses the name of a secret, so a workflow cannot read a token from the environment of the engine.
 
 Every `gate` step in the sandbox of the project gets the same names as a `command` step, and the variables that `gate_env` of the project names. It gets no other variable of the engine. The first line of its output names each variable (see [The variables of the gate](sandbox.md#the-variables-of-the-gate)).
 
