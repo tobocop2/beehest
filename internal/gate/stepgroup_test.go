@@ -371,7 +371,11 @@ func stepStatusOfSignal(signal string) string {
 	return "131"
 }
 
-// signaledStepProject is a host gate with a step that sends itself the signal, and prints a line when it lives on. Perl gets the signal, because bash
+// livedOn is what the step of signaledStepProject prints when the signal did not end it. The command holds it in two parts, because bash prints the command
+// that a signal ended.
+const livedOn = "lived-on"
+
+// signaledStepProject is a host gate with a step that sends itself the signal, and prints livedOn when it lives on. Perl gets the signal, because bash
 // ignores QUIT whatever handling it inherits. The step has a timeout that a slow machine does not reach.
 func signaledStepProject(t *testing.T, signal string) model.Project {
 	t.Helper()
@@ -380,7 +384,7 @@ func signaledStepProject(t *testing.T, signal string) model.Project {
 		t.Skip("no perl on this machine")
 	}
 
-	project := timedStepProject("perl -e 'kill shift, $$; print \"survived\"' " + signal)
+	project := timedStepProject("perl -e 'kill shift, $$; print \"lived\", \"-on\"' " + signal)
 	project.GateSteps[0].Timeout = time.Minute
 
 	return project
@@ -423,7 +427,7 @@ func TestHostCommand_AStepWithATimeoutKeepsTheDefaultHandlingOfInterruptAndQuit(
 
 					_, _, _, out := runProjectCommandOn(t, signaledStepProject(t, signal), first, "SHIM_HEAD="+headA)
 
-					assert.NotContains(t, out, "survived", "the step dies of the signal, as it does with no timeout")
+					assert.NotContains(t, out, livedOn, "the step dies of the signal, as it does with no timeout")
 					assert.Contains(t, out, "beehest-gate-step one rc="+stepStatusOfSignal(signal)+"\n", "the step ran and the signal ended it")
 				})
 			}
@@ -448,7 +452,7 @@ func TestHostCommand_AStepWithATimeoutStillRunsOnAHostWhoseEnvLacksTheDefaultSig
 				_, _, _, out := runProjectCommandOn(t, signaledStepProject(t, signal), append([]string{shellDir}, first...), "SHIM_HEAD="+headA)
 
 				assert.Contains(t, out, "beehest-gate-step one rc="+stepStatusOfSignal(signal)+"\n", "the step ran, and the signal ended it, with no env option to reset it")
-				assert.NotContains(t, out, "survived")
+				assert.NotContains(t, out, livedOn)
 			})
 		}
 	}
