@@ -8,11 +8,9 @@ import (
 )
 
 // The parts of a name on the cloud that SkyPilot 0.12.3 adds or keeps: the dash and hash of the user, and the characters of the hash of a cut name.
-// lockNameLength is the longest start of a name that two names with one cloud name always share.
 const (
 	userSuffixLength = 9
 	nameHashLength   = 2
-	lockNameLength   = 15
 	hashBase         = 36
 )
 
@@ -36,14 +34,10 @@ func cloudName(cluster string, limit int) string {
 	return strings.TrimRight(plain[:room-nameHashLength-1], "-") + "-" + new(big.Int).SetBytes(sum[:]).Text(hashBase)[:nameHashLength]
 }
 
-// sameCloudName says that some cloud gives the two clusters one name, so a start of one takes the machine of the other.
+// sameCloudName says that some cloud gives the two clusters one name, so a start of one can take the machine of the other.
 func sameCloudName(one, other string) bool {
 	return slices.ContainsFunc(nameLimits(), func(limit int) bool { return cloudName(one, limit) == cloudName(other, limit) })
 }
 
-// lockName is the name of the start lock. Cluster names that can have one name on a cloud have one lock.
-func lockName(cluster string) string {
-	plain := plainName(cluster)
-
-	return plain[:min(len(plain), lockNameLength)]
-}
+// lockName is the name of the start lock. Cluster names that differ only in case, "." and "_" have one lock.
+func lockName(cluster string) string { return plainName(cluster) }

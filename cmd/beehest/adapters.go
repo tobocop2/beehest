@@ -187,7 +187,7 @@ func (c claimStore) Close() error {
 	return c.closer.Close()
 }
 
-// skyTimeout is the longest one sky call may run. A launch also waits for the set-up, so it gets `host.max_run` more.
+// skyTimeout is the longest one sky call may run. A launch with a set-up command also waits for the set-up, so it gets `host.max_run` more.
 const skyTimeout = 30 * time.Minute
 
 // exampleRunner is the line that the pick shows for a config with no runner.
@@ -556,8 +556,12 @@ func newSkyPilotHostWithin(project model.Project, forges func(model.Project) (fo
 		return nil, err
 	}
 
-	sky := proc.ExecRunner{Binary: "sky", Timeout: limit}
-	options = append(options, skypilot.WithLaunchRunner(proc.ExecRunner{Binary: "sky", Timeout: limit + project.Host.MaxRun}))
+	sky, launch := proc.ExecRunner{Binary: "sky", Timeout: limit}, proc.ExecRunner{Binary: "sky", Timeout: limit}
+	if project.Host.SetupCommand != "" {
+		launch.Timeout += project.Host.MaxRun
+	}
+
+	options = append(options, skypilot.WithLaunchRunner(launch))
 
 	h, err := skypilot.New(project.BuildHost, *project.Host, sky, proc.NewExecRunner("ssh", ""), options...)
 	if err != nil {

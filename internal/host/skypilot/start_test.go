@@ -134,6 +134,22 @@ func TestStart_AClusterThatThisStartDidNotCreateIsNeverDeleted(t *testing.T) {
 	}
 }
 
+func TestStart_AFailedStartAfterAListThatWasNotReadDeletesNothingAndSaysThatAHostCanBeLeft(t *testing.T) {
+	t.Parallel()
+
+	// SkyPilot writes a note on another cluster before a list of more than one line.
+	noted := model.CommandResult{Stdout: "Autodowned cluster: old-host\n[\n  {\n    \"name\": \"other\",\n    \"status\": \"UP\"\n  }\n]\n"}
+	sky := &cloud{status: &noted, launch: launchFails}
+
+	err := cloudHost(t, sky).Up(t.Context())
+
+	require.ErrorIs(t, err, link.ErrCommand)
+	require.ErrorContains(t, err, "boom")
+	require.ErrorContains(t, err, "was not read before the start")
+	require.ErrorContains(t, err, "a host can be left")
+	assert.Equal(t, []string{"status", "launch"}, sky.calls)
+}
+
 func TestStart_AStartThatFailsBeforeSkyLaunchDeletesNothing(t *testing.T) {
 	t.Parallel()
 

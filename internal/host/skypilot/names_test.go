@@ -43,7 +43,7 @@ func TestStart_AClusterWithTheSameNameOnACloudRefusesTheStartAndNothingIsStarted
 		require.ErrorIs(t, err, ErrConfig, name)
 		require.ErrorContains(t, err, "SkyPilot has cluster "+other+",", name)
 		assert.Equal(t, []string{"status"}, sky.calls, name)
-		assert.Equal(t, []string{"status", "-r", "-o", "json", "-u"}, sky.first, name)
+		assert.Equal(t, []string{"status", "-o", "json", "-u"}, sky.first, name)
 	}
 }
 
@@ -61,7 +61,7 @@ func TestStart_TwoNamesThatCanBeOneOnACloudStartOneAtATime(t *testing.T) {
 
 	for first, second := range map[string]string{
 		"lane-host":                      "Lane.Host",
-		"lane-host-for-the-long-project": "lane-host-for-the-long-2t",
+		"lane-host-for-the-long-project": "Lane_Host.for-the-long-project",
 	} {
 		locks := filepath.Join(t.TempDir(), "starts")
 		waiting := &cloud{launch: launchWorks}
@@ -82,4 +82,25 @@ func TestStart_TwoNamesThatCanBeOneOnACloudStartOneAtATime(t *testing.T) {
 		require.ErrorIs(t, waited, context.DeadlineExceeded, second)
 		assert.Empty(t, waiting.calls, second)
 	}
+}
+
+func TestStart_TwoNamesThatShareOnlyTheirFirstCharactersDoNotWaitForEachOther(t *testing.T) {
+	t.Parallel()
+
+	locks := filepath.Join(t.TempDir(), "starts")
+	other := namedHost(t, "beehest-builder-2", &cloud{launch: launchWorks}, WithStartLocks(locks))
+
+	var during error
+
+	running := &cloud{launch: func() model.CommandResult {
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		defer cancel()
+
+		during = other.Up(ctx)
+
+		return launchWorks()
+	}}
+
+	require.NoError(t, namedHost(t, "beehest-builder-1", running, WithStartLocks(locks)).Up(t.Context()))
+	require.NoError(t, during)
 }

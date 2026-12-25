@@ -33,6 +33,20 @@ func TestNewSkyPilotHost_ALaunchHasTheRunLimitForTheSetupOnTopOfTheLimitOfACall(
 	require.NoError(t, h.Up(t.Context()))
 }
 
+func TestNewSkyPilotHost_ALaunchWithNoSetupCommandKeepsTheLimitOfACall(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	slowSky(t, "launch", "30")
+
+	project := setupProject()
+	project.Host.SetupCommand = ""
+	h, err := newSkyPilotHostWithin(project, forgeAt("https://example.test/forge/n.git"), time.Second)
+	require.NoError(t, err)
+
+	began := time.Now()
+
+	require.Error(t, h.Up(t.Context()))
+	assert.Less(t, time.Since(began), 20*time.Second)
+}
+
 func TestNewSkyPilotHost_EveryOtherCallKeepsTheLimitOfACall(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
 	slowSky(t, "down", "30")
 
