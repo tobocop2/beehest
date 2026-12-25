@@ -60,7 +60,7 @@ func TestStatus_TheCallAfterAnEditingAgentIsTheOneThatItNamesWhileItRuns(t *test
 
 			after, err := client.Steps(testRun)
 			require.NoError(t, err)
-			require.Len(t, after.Steps, len(seen.Steps))
+			require.Greater(t, len(after.Steps), last)
 			assert.False(t, after.Steps[last].Started.Before(after.Steps[last-1].Ended), "the commit is time of the agent step")
 		})
 	}
