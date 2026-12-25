@@ -1,0 +1,88 @@
+#!/bin/sh
+# Write or check THIRD_PARTY_NOTICES: the licence and notice texts of everything that is linked into a released beehest.
+#
+# Usage: notices.sh write|check. Run it in the root of the module. It needs go and go-licenses.
+#
+# go-licenses refuses a library whose licence is not on the allowed list. It reads one licence file for each library, so this script
+# collects the texts itself: each licence and notice file from the folder of a linked package up to the root of its module, and the two
+# files of the Go distribution. "check" fails when the file of the repository differs.
+set -eu
+export LC_ALL=C CGO_ENABLED=0
+
+mode=${1:-}
+case "$mode" in
+write | check) ;;
+*) echo "usage: notices.sh write|check" >&2; exit 2 ;;
+esac
+
+# The platforms of .goreleaser.yaml.
+platforms='linux/amd64 linux/arm64 darwin/amd64 darwin/arm64'
+allowed=Apache-2.0,BSD-3-Clause,MIT,PostgreSQL
+# This library offers BSD-3-Clause or GPL-2.0, and beehest takes BSD-3-Clause. go-licenses reads it as both, so the check below replaces it.
+dual=kernel.org/pub/linux/libs/security/libcap/psx
+dual_line='SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0-only'
+file=THIRD_PARTY_NOTICES
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+goroot=$(go env GOROOT)
+
+fail() {
+	echo "notices: $1" >&2
+	exit 1
+}
+
+for platform in $platforms; do
+	GOOS=${platform%/*} GOARCH=${platform#*/} go list -deps \
+		-f '{{if not .Standard}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}|{{.Dir}}{{end}}' ./cmd/beehest >> "$work/packages"
+	# go-licenses tells the standard library apart by GOROOT, and the one built into the binary can be that of another toolchain.
+	PATH="$goroot/bin:$PATH" GOROOT="$goroot" GOOS=${platform%/*} GOARCH=${platform#*/} go-licenses check --ignore "$dual" --allowed_licenses "$allowed" ./cmd/beehest \
+		> "$work/check" 2>&1 || { cat "$work/check" >&2; fail "$platform: a linked library has no licence or one that is not in $allowed"; }
+done
+
+# One line for each file: module, version, path in the module, path on disk.
+sort -u "$work/packages" | while IFS='|' read -r module version moduledir dir; do
+	[ -n "$module" ] || continue
+	while :; do
+		find "$dir" -maxdepth 1 -type f \( -iname 'LICEN[CS]E*' -o -iname 'COPYING*' -o -iname 'COPYRIGHT*' -o -iname 'NOTICE*' -o -iname 'PATENTS*' \) ! -name '*.go' |
+			while read -r path; do
+				printf '%s|%s|%s|%s\n' "$module" "$version" "${path#"$moduledir"/}" "$path"
+			done
+		[ "$dir" != "$moduledir" ] || break
+		dir=${dir%/*}
+	done
+done | sort -u > "$work/files"
+
+# A library with no licence file has no notice to ship.
+sort -u "$work/packages" | while IFS='|' read -r module version moduledir dir; do
+	[ -n "$version" ] || continue
+	grep -F "$module|$version|" "$work/files" | cut -d'|' -f3 | grep -Eiq '(^|/)(licen[cs]e|copying)[^/]*$' || fail "$module $version has no licence file"
+	if [ "$module" = "$dual" ]; then
+		grep -Fq "$dual_line" "$moduledir/License" || fail "$dual no longer says: $dual_line"
+	fi
+done
+
+section() {
+	[ -f "$2" ] || fail "no file $2"
+	printf '\n================================================================================\n%s\n================================================================================\n\n' "$1"
+	cat "$2"
+}
+
+{
+	echo "beehest is under the MIT licence (the file LICENSE). The program also holds the code of the Go distribution and of the libraries below."
+	echo "Each section is one licence or notice file of them. Where a library offers BSD-3-Clause or GPL-2.0, beehest takes BSD-3-Clause."
+	section "Go standard library and runtime: LICENSE" "$goroot/LICENSE"
+	section "Go standard library and runtime: PATENTS" "$goroot/PATENTS"
+	while IFS='|' read -r module version name path; do
+		# The licence of beehest itself ships as its own file.
+		[ -n "$version" ] || [ "$name" != LICENSE ] || continue
+		section "$module${version:+ $version}: $name" "$path"
+	done < "$work/files"
+} > "$work/$file"
+
+if [ "$mode" = write ]; then
+	cp "$work/$file" "$file"
+elif ! cmp -s "$work/$file" "$file"; then
+	diff "$file" "$work/$file" | head -n 20 >&2 || true
+	fail "$file is not current: run make notices and commit it"
+fi

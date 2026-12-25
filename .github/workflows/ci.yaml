@@ -252,6 +252,9 @@ jobs:
         if: steps.goreleaser-cache.outputs.cache-hit != 'true'
         run: make goreleaser-install
 
+      - name: Test the notices script
+        run: sh scripts/notices-test.sh
+
       - name: Test the AUR check
         run: sh scripts/check-aur-test.sh
 

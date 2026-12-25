@@ -516,6 +516,7 @@ tools() {
 	coverage_v=$(make_pin GO_TEST_COVERAGE_VERSION)
 	govulncheck_v=$(make_pin GOVULNCHECK_VERSION)
 	deadcode_v=$(make_pin DEADCODE_VERSION)
+	licenses_v=$(make_pin GO_LICENSES_VERSION)
 	uv_v=$(script_pin uv_version)
 	actionlint_v=$(script_pin actionlint_version)
 	printf '%s\t%s\t%s\t%s\n' \
@@ -528,6 +529,7 @@ tools() {
 		go-test-coverage mod "$(module_version go-test-coverage)" "v$coverage_v" \
 		govulncheck mod "$(module_version govulncheck)" "v$govulncheck_v" \
 		deadcode mod "$(module_version deadcode)" "v$deadcode_v" \
+		go-licenses mod "$(module_version go-licenses)" "v$licenses_v" \
 		dolt text 'dolt version' - \
 		bd text 'bd --version' - \
 		jq text 'jq --version' - \

@@ -5,7 +5,7 @@
 #
 # The PKGBUILD must name the package beehest-bin and the snapshot version (the AUR forbids a hyphen in pkgver, so goreleaser writes an underscore).
 # For each linux architecture it must name the GitHub release URL of the archive and the sha256 that dist/checksums.txt holds for that archive.
-# It must install the LICENSE and name no darwin archive.
+# It must install the LICENSE and THIRD_PARTY_NOTICES, and name no darwin archive.
 set -eu
 
 dist=${2:-dist}
@@ -40,6 +40,7 @@ for pair in aarch64:arm64 x86_64:amd64; do
 done
 
 grep -Eq '^  install -Dm644 "\./LICENSE" "\$\{pkgdir\}/usr/share/licenses/\$\{pkgname\}/LICENSE"$' "$pkgbuild" || fail "package() does not install the LICENSE"
+grep -Eq '^  install -Dm644 "\./THIRD_PARTY_NOTICES" "\$\{pkgdir\}/usr/share/licenses/\$\{pkgname\}/THIRD_PARTY_NOTICES"$' "$pkgbuild" || fail "package() does not install THIRD_PARTY_NOTICES"
 
 if grep -qi 'darwin' "$pkgbuild"; then
 	fail "the PKGBUILD names darwin: $(grep -i darwin "$pkgbuild" | head -n 1)"

@@ -50,6 +50,7 @@ func TestCI_TheWorkflowsRunTheChecksOfTheReleasePackagesInStepsThatAlwaysRun(t *
 	t.Parallel()
 
 	for _, want := range []struct{ file, job, name, run string }{
+		{"ci.yaml", "release-snapshot", "Test the notices script", "sh scripts/notices-test.sh"},
 		{"ci.yaml", "release-snapshot", "Test the AUR check", "sh scripts/check-aur-test.sh"},
 		{"ci.yaml", "release-snapshot", "Check the AUR package of the snapshot", "sh scripts/check-aur.sh"},
 		{"docker-image.yaml", "image", "Test the channel script", "sh scripts/release-channel-test.sh"},
@@ -82,4 +83,33 @@ func TestCI_TheAURCheckRunsAfterTheSnapshotIsBuilt(t *testing.T) {
 	require.GreaterOrEqual(t, build, 0, "ci.yaml builds the release snapshot")
 
 	assert.Greater(t, stepNamed(steps, "Check the AUR package of the snapshot"), build)
+}
+
+// A snapshot builds with a list of files that lacks the notices, so only this test sees an archive or an image that loses them.
+func TestGoreleaser_EachArchiveAndTheImageHoldTheLicenceNotices(t *testing.T) {
+	t.Parallel()
+
+	text, err := os.ReadFile(flowRepoPath(t, ".goreleaser.yaml"))
+	require.NoError(t, err)
+
+	var config struct {
+		Archives []struct {
+			Files []string `yaml:"files"`
+		} `yaml:"archives"`
+		Images []struct {
+			ExtraFiles []string `yaml:"extra_files"`
+		} `yaml:"dockers_v2"`
+	}
+
+	require.NoError(t, yaml.Unmarshal(text, &config))
+	require.NotEmpty(t, config.Archives)
+	require.NotEmpty(t, config.Images)
+
+	for _, archive := range config.Archives {
+		assert.Subset(t, archive.Files, []string{"LICENSE", "THIRD_PARTY_NOTICES"})
+	}
+
+	for _, image := range config.Images {
+		assert.Subset(t, image.ExtraFiles, []string{"LICENSE", "THIRD_PARTY_NOTICES"})
+	}
 }
