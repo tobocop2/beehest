@@ -236,7 +236,7 @@ func checkHints(t *testing.T, state, command string, s hintState, err error) {
 	t.Helper()
 
 	if want, pinned := hintTexts[state+"/"+command]; pinned {
-		assert.EqualError(t, err, want)
+		require.EqualError(t, err, want)
 	}
 
 	if state == "stopped" {

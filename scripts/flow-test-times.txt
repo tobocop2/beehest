@@ -2027,6 +2027,7 @@
 0.00 TestHelperProcess
 3.75 TestHints_AFailedRunIsEndedBeforeANewRun
 2.41 TestHints_AParkedStepThatTheOwnerStoppedNamesCommandsThatWork
+0.00 TestHints_AReadThatFailsAfterTheRunIsTheError
 1.78 TestHints_ARefusedForeignItemNamesCommandsThatWork
 0.00 TestHints_EveryNamedCommandIsAccepted
 0.00 TestHoldDatabase_SQLiteHasNoLockToTake
