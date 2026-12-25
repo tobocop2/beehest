@@ -225,9 +225,19 @@ func acceptHint(t *testing.T, s hintState, state, hint, id string) error {
 	return hintRun(t, s, id)
 }
 
+// hintTexts holds the whole refusal of a run id, for an open run and for a failed run.
+var hintTexts = map[string]string{
+	"open/resume run id":   "item-12-r1 is a run id, not an item id: that run of item 12 is running. Give the item id 12 in place of the run id",
+	"failed/resume run id": "item-12-r1 is a run id, not an item id: that run of item 12 is failed. Run beehest resume 12 to continue it from its last finished step",
+}
+
 // checkHints runs one command in one state, and each command that its refusal names.
-func checkHints(t *testing.T, state string, s hintState, err error) {
+func checkHints(t *testing.T, state, command string, s hintState, err error) {
 	t.Helper()
+
+	if want, pinned := hintTexts[state+"/"+command]; pinned {
+		assert.EqualError(t, err, want)
+	}
 
 	if state == "stopped" {
 		assert.NotContains(t, err.Error(), " is done", "a stopped run is not done")
@@ -267,7 +277,7 @@ func TestHints_EveryNamedCommandIsAccepted(t *testing.T) {
 
 				if err := command.run(t, s); err != nil {
 					t.Logf("%s: %v", command.name, err)
-					checkHints(t, state.name, s, err)
+					checkHints(t, state.name, command.name, s, err)
 				}
 			})
 		}

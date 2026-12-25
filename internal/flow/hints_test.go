@@ -2,7 +2,6 @@ package flow
 
 import (
 	"errors"
-	"sync"
 	"testing"
 	"time"
 
@@ -100,48 +99,6 @@ func TestResume_ARunIDInPlaceOfTheItemNamesTheItemAndTheStateOfTheRun(t *testing
 
 	_, err = engine.Run(testItem, testProject)
 	require.NoError(t, err, "the command of the hint works")
-}
-
-func TestResume_ARunIDOfAFailedRunNamesACommandThatWorks(t *testing.T) {
-	t.Parallel()
-
-	harness := newHarness(t)
-	harness.agents.err = errFake
-	engine := harness.engine(t)
-	client := harness.client(t, testVersion)
-
-	_, err := engine.Run(testItem, testProject)
-	require.ErrorContains(t, err, errFake.Error())
-
-	harness.agents.mu.Lock()
-	harness.agents.err = nil
-	harness.agents.mu.Unlock()
-
-	require.EqualError(t, client.Resume(testRun),
-		"item-12-r1 is a run id, not an item id: that run of item 12 is failed. Run beehest resume 12 to continue it from its last finished step")
-
-	_, err = resumeAndJoin(t, engine, client)
-	require.NoError(t, err, "the command of the hint works")
-}
-
-func TestResume_ARunIDOfAnOpenRunAsksForTheItemID(t *testing.T) {
-	t.Parallel()
-
-	harness := newHarness(t)
-	harness.agents.gate = make(chan struct{})
-	release := sync.OnceFunc(func() { close(harness.agents.gate) })
-	t.Cleanup(release)
-
-	engine := harness.engine(t)
-	client := harness.client(t, testVersion)
-	done := runInBackground(engine, testItem)
-
-	waitOn(t, waiting[struct{}]{what: "the agent to start", run: runOfEngine(t, engine), read: func() (struct{}, bool, error) { return struct{}{}, harness.agents.running() == 1, nil }})
-
-	require.EqualError(t, client.Resume(testRun), "item-12-r1 is a run id, not an item id: that run of item 12 is running. Give the item id 12 in place of the run id")
-
-	release()
-	require.NoError(t, receive(t, done).err)
 }
 
 func TestHints_AFailedRunIsEndedBeforeANewRun(t *testing.T) {
@@ -275,4 +232,23 @@ func TestNoRunError_AReadThatFailsIsTheErrorAndARunWithNoAttemptOfItsItemStandsF
 	require.ErrorIs(t, of(listAnswer{rows: []dbos.WorkflowStatus{pass}}, listAnswer{err: broken}), broken)
 	require.EqualError(t, of(listAnswer{rows: []dbos.WorkflowStatus{pass}}, listAnswer{}),
 		"round-12-r1-p1 is a run id, not an item id: that run of item 12 is done. Run beehest run 12 to start again")
+}
+
+func TestHints_AReadThatFailsAfterTheRunIsTheError(t *testing.T) {
+	t.Parallel()
+
+	broken := errors.New("the store is closed")
+	done := dbos.WorkflowStatus{ID: "item-12-r1", Status: dbos.WorkflowStatusSuccess, Input: `{"item":"12"}`}
+	clientOf := func(answers ...listAnswer) *Client {
+		return &Client{flow: &listStore{answers: answers}, dir: t.TempDir()}
+	}
+
+	_, err := laterPassStep(clientOf(listAnswer{err: broken}).store(), run{}, testItem)
+	require.ErrorIs(t, err, broken)
+	require.ErrorIs(t, clientOf(listAnswer{err: broken}).requireResumable(testItem, run{Status: done}), broken)
+	require.ErrorIs(t, clientOf(listAnswer{rows: []dbos.WorkflowStatus{done}}, listAnswer{err: broken}).Cancel(testItem), broken)
+
+	unread := run{Status: dbos.WorkflowStatus{ID: "round-12-r1-p1", Status: dbos.WorkflowStatusSuccess, Input: "not json", Output: "not json"}}
+	require.Equal(t, runDone, settledState(unread), "a result that cannot be read leaves the state of the store")
+	require.ErrorContains(t, endedTalk(unread, testItem), "read the input of run round-12-r1-p1")
 }
