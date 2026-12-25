@@ -18,9 +18,23 @@ printf 'lib licence\n' > "$dir/lib/LICENSE"
 printf 'lib notice\n' > "$dir/lib/sub/NOTICE"
 printf 'SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0-only\n' > "$dir/psx/License"
 
+printf 'module example.com/main\n\ntoolchain go9.9.9\n' > "$dir/main/go.mod"
+printf '// Copyright A.\n// Redistributions in binary\n// form must say so.\npackage lib\n' > "$dir/lib/one.go"
+cp "$dir/lib/one.go" "$dir/lib/two.go"
+printf '/*\n * Copyright B.\n * Permission is hereby granted.\n */\npackage lib\n' > "$dir/lib/star.go"
+printf '// Copyright C. All rights reserved.\npackage lib\n' > "$dir/lib/plain.go"
+for name in one two star plain; do
+	echo "example.com/lib/$name.go|$dir/lib/$name.go"
+done > "$dir/sources"
+
 cat > "$dir/bin/go" <<'EOF'
 #!/bin/sh
-if [ "$1" = env ]; then echo "$FAKE/goroot"; else cat "$FAKE/packages"; fi
+echo "${GOTOOLCHAIN:-}" > "$FAKE/toolchain"
+case "$*" in
+env*) echo "$FAKE/goroot" ;;
+*GoFiles*) cat "$FAKE/sources" ;;
+*) cat "$FAKE/packages" ;;
+esac
 EOF
 cat > "$dir/bin/go-licenses" <<'EOF'
 #!/bin/sh
@@ -57,7 +71,22 @@ if grep -Fq 'own licence' "$dir/main/THIRD_PARTY_NOTICES"; then
 	echo "FAIL the file holds the licence of the main module"
 	status=1
 fi
+[ "$(cat "$dir/toolchain")" = go9.9.9 ] || { echo "FAIL go does not run with the toolchain of go.mod"; status=1; }
+for text in 'Copyright A.' 'Copyright B.' '  example.com/lib/one.go' '  example.com/lib/two.go' '  example.com/lib/star.go'; do
+	grep -Fq -- "$text" "$dir/main/THIRD_PARTY_NOTICES" || { echo "FAIL the file does not hold '$text'"; status=1; }
+done
+[ "$(grep -c 'Copyright A.' "$dir/main/THIRD_PARTY_NOTICES")" = 1 ] || { echo "FAIL a block of two files is not there once"; status=1; }
+if grep -Fq 'Copyright C.' "$dir/main/THIRD_PARTY_NOTICES"; then
+	echo "FAIL the file holds a header with no licence text"
+	status=1
+fi
 expect current 0 check ''
+printf '// Permission to use, copy, modify: D.\npackage lib\n' > "$dir/lib/plain.go"
+expect header-appears 1 check 'is not current'
+printf '// Copyright C. All rights reserved.\npackage lib\n' > "$dir/lib/plain.go"
+printf 'package lib\n' > "$dir/lib/star.go"
+expect header-gone 1 check 'is not current'
+printf '/*\n * Copyright B.\n * Permission is hereby granted.\n */\npackage lib\n' > "$dir/lib/star.go"
 mv "$dir/goroot/LICENSE" "$dir/LICENSE"
 expect go-licence-above-goroot 0 check ''
 export FAKE_CHECK=1

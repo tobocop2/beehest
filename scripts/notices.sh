@@ -1,11 +1,12 @@
 #!/bin/sh
-# Write or check THIRD_PARTY_NOTICES: the licence and notice texts of everything that is linked into a released beehest.
+# Write or check THIRD_PARTY_NOTICES: the licence and notice texts of what is linked into a released beehest.
 #
 # Usage: notices.sh write|check. Run it in the root of the module. It needs go and go-licenses.
 #
 # go-licenses refuses a library whose licence is not on the allowed list. It reads one licence file for each library, so this script
-# collects the texts itself: each licence and notice file from the folder of a linked package up to the root of its module, and the two
-# files of the Go distribution. "check" fails when the file of the repository differs.
+# collects the texts itself: each licence and notice file from the folder of a linked package up to the root of its module, the two files
+# of the Go distribution, and each licence block in the headers of the compiled files (notices-headers.awk). "check" fails when the file
+# of the repository differs.
 set -eu
 export LC_ALL=C CGO_ENABLED=0
 
@@ -22,6 +23,10 @@ allowed=Apache-2.0,BSD-3-Clause,MIT,PostgreSQL
 dual=kernel.org/pub/linux/libs/security/libcap/psx
 dual_line='SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0-only'
 file=THIRD_PARTY_NOTICES
+here=$(cd "$(dirname "$0")" && pwd)
+# The headers of the standard library differ between Go releases, so every host reads those of the toolchain that go.mod names.
+toolchain=$(sed -n 's/^toolchain //p' go.mod)
+[ -z "$toolchain" ] || export GOTOOLCHAIN="$toolchain"
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -35,7 +40,14 @@ fail() {
 	exit 1
 }
 
+# "label|path" for each file that the compiler reads. The label is the import path, the same on every host.
+sources='{{$dir := .Dir}}{{$in := .ImportPath}}{{if .Standard}}{{$in = printf "go/src/%s" .ImportPath}}{{end}}
+{{- range .GoFiles}}{{$in}}/{{.}}|{{$dir}}/{{.}}{{"\n"}}{{end}}
+{{- range .SFiles}}{{$in}}/{{.}}|{{$dir}}/{{.}}{{"\n"}}{{end}}
+{{- range .HFiles}}{{$in}}/{{.}}|{{$dir}}/{{.}}{{"\n"}}{{end}}'
+
 for platform in $platforms; do
+	GOOS=${platform%/*} GOARCH=${platform#*/} go list -deps -f "$sources" ./cmd/beehest >> "$work/sources"
 	GOOS=${platform%/*} GOARCH=${platform#*/} go list -deps \
 		-f '{{if not .Standard}}{{.Module.Path}}|{{.Module.Version}}|{{.Module.Dir}}|{{.Dir}}{{end}}' ./cmd/beehest >> "$work/packages"
 	# go-licenses tells the standard library apart by GOROOT, and the one built into the binary can be that of another toolchain.
@@ -65,6 +77,8 @@ sort -u "$work/packages" | while IFS='|' read -r module version moduledir dir; d
 	fi
 done
 
+sort -u "$work/sources" | sed '/^$/d' | awk -f "$here/notices-headers.awk" > "$work/headers"
+
 section() {
 	[ -f "$2" ] || fail "no file $2"
 	printf '\n================================================================================\n%s\n================================================================================\n\n' "$1"
@@ -73,7 +87,8 @@ section() {
 
 {
 	echo "beehest is under the MIT licence (the file LICENSE). The program also holds the code of the Go distribution and of the libraries below."
-	echo "Each section is one licence or notice file of them. Where a library offers BSD-3-Clause or GPL-2.0, beehest takes BSD-3-Clause."
+	echo "Each section is one licence or notice file of them, or one licence block from the header of compiled files."
+	echo "Where a library offers BSD-3-Clause or GPL-2.0, beehest takes BSD-3-Clause."
 	section "Go standard library and runtime: LICENSE" "$golicense"
 	section "Go standard library and runtime: PATENTS" "$goroot/PATENTS"
 	while IFS='|' read -r module version name path; do
@@ -81,6 +96,7 @@ section() {
 		[ -n "$version" ] || [ "$name" != LICENSE ] || continue
 		section "$module${version:+ $version}: $name" "$path"
 	done < "$work/files"
+	cat "$work/headers"
 } > "$work/$file"
 
 if [ "$mode" = write ]; then
