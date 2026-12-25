@@ -568,7 +568,7 @@ func chooseProject(cfg config.Config, named []string) (string, error) {
 }
 
 // runItem takes the item to the end of its run. An open run continues with the file that it pinned, so a folder without a workflow file is enough for it.
-// The pinned file is read through the client, which launches nothing, and the client says whether the start is refused: a refused run never opens the engine,
+// The pinned file is read through the client, which launches nothing, and the client says whether the start is refused: a run that the store can refuse never opens the engine,
 // whose launch would recover the other open items.
 // When an engine already holds the state folder, as beehest serve does, the run joins that engine and the command waits for the result.
 func (f flowCommands) runItem(stdout, stderr io.Writer, cfg config.Config, opts flow.Options, item, project, file string) error {

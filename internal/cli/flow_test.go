@@ -279,7 +279,7 @@ func (s *fakeSteering) JoinRun(ctx context.Context, item, project, file string, 
 	return result, s.joinErr
 }
 
-// OpenRun returns the open run that the test set: a pinned file, or openRun with the stored mode openMode. The mode is the one that the real function gives.
+// CheckStart records the call and returns the refusal that the test set.
 func (s *fakeSteering) CheckStart(_ context.Context, item, project, file string, options ...flow.RunOption) error {
 	var in flow.ItemInput
 	for _, option := range options {
@@ -291,6 +291,7 @@ func (s *fakeSteering) CheckStart(_ context.Context, item, project, file string,
 	return s.startRefusal
 }
 
+// OpenRun returns the open run that the test set: a pinned file, or openRun with the stored mode openMode. The mode is the one that the real function gives.
 func (s *fakeSteering) OpenRun(_ string) (flow.OpenRun, error) {
 	if err := cmp.Or(s.pinnedErr, s.openErr); err != nil {
 		return flow.OpenRun{}, err
