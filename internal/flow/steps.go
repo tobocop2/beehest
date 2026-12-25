@@ -175,7 +175,7 @@ func (c *Client) runRow(id string) (dbos.WorkflowStatus, error) {
 
 // runRowOf reads the row of one run from a client or from the engine.
 func runRowOf(c storeView, id string) (dbos.WorkflowStatus, error) {
-	rows, err := c.List(dbos.WithFilterWorkflowIDs(id), dbos.WithFilterName(itemName), dbos.WithFilterLoadOutput(true))
+	rows, err := c.List(dbos.WithFilterWorkflowIDs(id), dbos.WithFilterName(itemName), dbos.WithFilterLoadInput(true), dbos.WithFilterLoadOutput(true))
 	if err != nil {
 		return dbos.WorkflowStatus{}, fmt.Errorf("read the run %s: %w", id, err)
 	}

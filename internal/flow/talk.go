@@ -75,13 +75,18 @@ func (c *Client) Listening(target string) (TalkRun, error) {
 		return TalkRun{ID: last.Status.ID, Item: target}, err
 	}
 
+	if named := (run{Status: row}); named.terminal() {
+		in, err := named.input()
+		if err != nil {
+			return TalkRun{}, err
+		}
+
+		return TalkRun{}, &noOpenRunError{item: in.Item, first: endFailedFirst(named, in.Item)}
+	}
+
 	item, found := itemOfRun(target)
 	if !found {
 		item = target
-	}
-
-	if named := (run{Status: row}); named.terminal() {
-		return TalkRun{}, &noOpenRunError{item: item, first: endFailedFirst(named, item)}
 	}
 
 	_, err = notStranded(run{Status: row}, c.version)

@@ -72,7 +72,9 @@ func answeredParked[T any](s *script, name string, began time.Time, p parked[T],
 	case answerDone:
 		return func(context.Context) (T, error) { return p.done, nil }, nil
 	case answerStop:
-		return nil, fmt.Errorf("%s: %w, then run beehest cancel %s, then beehest run %s", name, errParkStopped, s.in.Item, s.in.Item)
+		stopped := run{Status: dbos.WorkflowStatus{ID: workflowID(s.ctx)}}
+
+		return nil, fmt.Errorf("%s: %w, then run %s, then beehest run %s", name, errParkStopped, cancelCommand(stopped, s.in.Item), s.in.Item)
 	}
 
 	return nil, fmt.Errorf("%s: %w: %q", name, errParkAnswer, answer)

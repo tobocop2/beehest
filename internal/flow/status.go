@@ -458,7 +458,7 @@ func stateOf(status dbos.WorkflowStatusType) RunState {
 // It returns the info of the run, which holds the question and who it asks.
 func (c *Client) requireQuestion(item string, last run) (RunInfo, error) {
 	if last.terminal() {
-		return RunInfo{}, fmt.Errorf("%w: %s is %s and waits for no answer. %sRun beehest run %s to start again", ErrWrongState, last.Status.ID, stateOf(last.Status.Status), endFailedFirst(last, item), item)
+		return RunInfo{}, fmt.Errorf("%w: %s is %s and waits for no answer. %sRun beehest run %s to start again", ErrWrongState, last.Status.ID, settledState(last), endFailedFirst(last, item), item)
 	}
 
 	info, err := c.info(last.Status)
@@ -525,8 +525,13 @@ func (c *Client) dropClaim(project, item, id, owner string) error {
 
 // requireResumable refuses a run that is not canceled or failed, and a run that another version of beehest started.
 func (c *Client) requireResumable(item string, last run) error {
-	if state := stateOf(last.Status.Status); state != runCancelled && state != runFailed {
-		return fmt.Errorf("%w: %s is %s and only a cancelled or failed run resumes. Run beehest run %s to start again", ErrWrongState, last.Status.ID, state, item) //nolint:misspell // user-facing state word, same as runCancelled
+	if state := settledState(last); state != runCancelled && state != runFailed {
+		next, err := laterPassStep(c.store(), last, item)
+		if err != nil {
+			return err
+		}
+
+		return fmt.Errorf("%w: %s is %s and only a cancelled or failed run resumes. %s", ErrWrongState, last.Status.ID, state, cmp.Or(next, "Run beehest run "+item+" to start again")) //nolint:misspell // user-facing state word, same as runCancelled
 	}
 
 	if last.Status.ApplicationVersion != c.version {
@@ -597,6 +602,15 @@ func (c *Client) cancelItem(ctx context.Context, item string) error {
 	}
 
 	if !last.cancelable() {
+		next, err := laterPassStep(c.store(), last, item)
+
+		switch {
+		case err != nil:
+			return err
+		case next != "":
+			return fmt.Errorf("%w: %s is %s and has nothing to cancel. %s", ErrWrongState, last.Status.ID, settledState(last), next)
+		}
+
 		return nothingToCancel(last)
 	}
 
@@ -931,7 +945,7 @@ func noRunError(client storeView, id string) error {
 		return none
 	}
 
-	rows, err := client.List(dbos.WithFilterWorkflowIDs(id), dbos.WithFilterName(itemName), dbos.WithFilterLoadInput(true))
+	rows, err := client.List(dbos.WithFilterWorkflowIDs(id), dbos.WithFilterName(itemName), dbos.WithFilterLoadInput(true), dbos.WithFilterLoadOutput(true))
 	if err != nil {
 		return fmt.Errorf("read run %s: %w", id, err)
 	}
@@ -950,28 +964,16 @@ func runAsItem(client storeView, named run) error {
 		return err
 	}
 
-	last, found, err := latestRun(client, in.Item)
-	if err != nil {
+	meant, err := meantRun(client, in.Item)
+
+	switch {
+	case errors.Is(err, errNoRun):
+		meant = named
+	case err != nil:
 		return err
 	}
 
-	if !found {
-		last = named
-	}
-
-	return &runAsItemError{fmt.Sprintf("%s is a run id, not an item id: that run of item %s is %s. %s", named.Status.ID, in.Item, stateOf(named.Status.Status), itemAdvice(last, in.Item))}
-}
-
-// itemAdvice is what the owner does with the item whose last run is last.
-func itemAdvice(last run, item string) string {
-	switch {
-	case !last.terminal():
-		return fmt.Sprintf("Give the item id %s in place of the run id", item)
-	case last.failed() || stateOf(last.Status.Status) == runCancelled:
-		return fmt.Sprintf("Run beehest resume %s to continue it from its last finished step", item)
-	}
-
-	return fmt.Sprintf("Run beehest run %s to start again", item)
+	return &runAsItemError{fmt.Sprintf("%s is a run id, not an item id: that run of item %s is %s. %s", named.Status.ID, in.Item, settledState(named), nextStep(meant, in.Item))}
 }
 
 // reachOf returns the run that an answer or a message to an item reaches: the run of the round for a round item, which can be a pass, and the newest run for any other item.
@@ -1001,8 +1003,8 @@ func notStranded(last run, version string) (run, error) {
 
 // newestOf returns the newest run of an item, whatever build started it.
 func newestOf(client storeView, item string) (run, error) {
-	if err := checkItemID(item); err != nil {
-		return run{}, err
+	if bad := checkItemID(item); bad != nil {
+		return run{}, badItemError(client, item, bad)
 	}
 
 	last, found, err := latestRun(client, item)
