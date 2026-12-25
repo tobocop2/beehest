@@ -3,7 +3,6 @@ package flow
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
@@ -83,10 +82,5 @@ func sleepDeadline(records []dbos.StepInfo) time.Time {
 		return time.Time{}
 	}
 
-	millis, err := strconv.ParseInt(strings.Trim(fmt.Sprint(records[len(records)-1].Output), `"`), 10, 64)
-	if err != nil {
-		return time.Time{}
-	}
-
-	return time.UnixMilli(millis)
+	return recordedTime(records[len(records)-1].Output)
 }

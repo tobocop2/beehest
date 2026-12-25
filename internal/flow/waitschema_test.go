@@ -126,7 +126,7 @@ func TestWaitSchema_DropsAVoiceThatFailsTheSchema(t *testing.T) {
 	waitOn(t, waiting[struct{}]{what: "the run to show who it asks", run: runOfEngine(t, engine), read: func() (struct{}, bool, error) { return struct{}{}, askedOf(t, client) != nil, nil }})
 
 	// An older client sends an answer that the schema refuses. The run drops it and keeps waiting.
-	require.NoError(t, sendAnswerEnvelope(client.flow, testRun, voice{Wait: askedOf(t, client).Wait, Text: "500 cents"}))
+	require.NoError(t, sendAnswerEnvelope(t.Context(), client.inbox, testRun, voice{Wait: askedOf(t, client).Wait, Text: "500 cents"}))
 
 	before, err := runOfEngine(t, engine).windowsEnded()
 	require.NoError(t, err)

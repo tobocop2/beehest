@@ -10,10 +10,10 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"go.starlark.net/starlark"
 	"go.starlark.net/starlarkstruct"
 
+	"github.com/tobocop2/beehest/internal/inbox"
 	"github.com/tobocop2/beehest/internal/workflow"
 )
 
@@ -195,7 +195,7 @@ func nextSettling(settling int, noticed bool) int {
 	return max(settling-1, 0)
 }
 
-// afterLook returns what a turn found: the run that ended, else a message of a topic from the buffer or the inbox, else the timer at the deadline.
+// afterLook returns what a turn found: the run that ended, else a message of a topic, else the timer at the deadline.
 // found is false when the turn is over and the call goes on.
 func (s *script) afterLook(topics []string, seen firstLook, restarts map[string]int) (chosen firstChoice, noticed, found bool, err error) {
 	if len(seen.Ended) > 0 {
@@ -204,10 +204,6 @@ func (s *script) afterLook(topics []string, seen firstLook, restarts map[string]
 		}
 
 		return firstChoice{Kind: workflow.FirstRun, Ended: seen.Ended}, false, true, nil
-	}
-
-	if got, ok := s.buffered(topics); ok {
-		return got, false, true, nil
 	}
 
 	return s.turnOf(topics, seen)
@@ -319,40 +315,21 @@ func (e *Engine) turnEnd(deadline time.Time, settling bool) firstLook {
 	return firstLook{Until: until.UnixMilli(), Last: last}
 }
 
-// turnOf waits out one turn that read no run that ended. It returns the message of a topic from the buffer or the inbox, or the timer when the turn ended at the
+// turnOf waits out one turn that read no run that ended. It returns the message of a topic from the inbox, or the timer when the turn ended at the
 // deadline. found is false when the turn is over and the call goes on. noticed is true when an end notice ended the turn.
 func (s *script) turnOf(topics []string, seen firstLook) (chosen firstChoice, noticed, found bool, err error) {
-	for {
-		wait := max(time.UnixMilli(seen.Until).Sub(s.e.deps.Clock.reading()), shortestReceive)
+	got, timedOut, err := s.take(slices.Concat(topics, []string{childTopic}), time.UnixMilli(seen.Until))
 
-		got, err := dbos.Recv[envelope](s.ctx, inboxTopic, wait)
-
-		switch {
-		case errors.Is(err, context.DeadlineExceeded):
-			return firstChoice{Kind: workflow.FirstTimer}, false, seen.Last, nil
-		case err != nil:
-			return firstChoice{}, false, false, fmt.Errorf("item %s receives on its inbox: %w", s.in.Item, err)
-		case got.Topic == childTopic:
-			return firstChoice{}, true, false, nil
-		case slices.Contains(topics, got.Topic):
-			return firstChoice{Kind: workflow.FirstMessage, Message: got.Value}, false, true, nil
-		}
-
-		s.stash(got)
-	}
-}
-
-// buffered takes the first message of one of the topics out of the buffer of the inbox.
-func (s *script) buffered(topics []string) (firstChoice, bool) {
-	at := slices.IndexFunc(s.inbox, func(one envelope) bool { return slices.Contains(topics, one.Topic) })
-	if at < 0 {
-		return firstChoice{}, false
+	switch {
+	case err != nil:
+		return firstChoice{}, false, false, err
+	case timedOut:
+		return firstChoice{Kind: workflow.FirstTimer}, false, seen.Last, nil
+	case got.Topic == childTopic:
+		return firstChoice{}, true, false, nil
 	}
 
-	got := s.inbox[at]
-	s.inbox = slices.Delete(s.inbox, at, at+1)
-
-	return firstChoice{Kind: workflow.FirstMessage, Message: got.Value}, true
+	return firstChoice{Kind: workflow.FirstMessage, Message: got.Value}, false, true, nil
 }
 
 // firstOfValue makes the struct that first_of returns: kind, run, outcome, runs and message. When a run ended, run and outcome are the first of the runs
@@ -401,8 +378,8 @@ func (c clock) window() time.Duration { return cmp.Or(c.Window, firstOfWindow) }
 
 // endNotice tells the parent run that the run id ended, as a message on the reserved topic childTopic. The key is the same for every sender of the notice, so the
 // store inserts it once. The notice only wakes the parent, which reads the row of the run, so a notice that cannot be sent costs the parent one window and no more.
-func endNotice(from dbos.Client, parent, id string) error {
+func endNotice(ctx context.Context, box *inbox.Store, parent, id string) error {
 	key := "end:" + id
 
-	return dbos.Send(from, parent, envelope{Topic: childTopic, Sender: id, ID: key}, inboxTopic, dbos.WithIdempotencyKey(key))
+	return putMessage(ctx, box, parent, key, envelope{Topic: childTopic, Sender: id, ID: key})
 }

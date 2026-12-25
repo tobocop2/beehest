@@ -72,6 +72,8 @@ var goldenRecorded = map[string]string{
 	// The agent result gained the field `uncommitted`. An older record reads it empty, so the entry is rewritten and the agent version stays.
 	// The item_create result gained the field `error` too. An older record reads it empty through createZeros, so the entry is rewritten and the tracker version stays.
 	"core23.agent19.tracker6.forge23.land17.gate10.host1.round10": "2a86ccc179e66652bf82bab40b892cdb11301631d016d31a43eaf5ef8642715f",
+	// The inbox module owns the steps that send and take messages, and a take is one recorded step.
+	"core23.agent19.tracker6.forge23.land17.gate10.host1.round10.inbox1": "c0f41c199155d95eb06a188fd7caf0c8ade413afeb1026f49228a0b3b05bcb96",
 }
 
 // goldenDigest is the digest of the base lists, the shapes and the kinds. It covers each golden list of the step tests, not only the lists of goldenFlow.

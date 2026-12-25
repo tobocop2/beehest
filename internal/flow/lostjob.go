@@ -110,12 +110,12 @@ type hostLoss struct {
 
 // lostOutputs is the outputs of a gate call from what its exclusive run returned. A lost job with a proof gives the void outputs of the gate,
 // with the record and the count of provenLoss.
-func (e *Engine) lostOutputs(ctx dbos.Context, in ExclusiveInput, call string, ran ExclusiveOutput) (map[string]any, error) {
+func (s *script) lostOutputs(in ExclusiveInput, call string, ran ExclusiveOutput) (map[string]any, error) {
 	if ran.Lost == nil {
 		return ran.Outputs, nil
 	}
 
-	lost, record, err := e.provenLoss(ctx, in, call, *ran.Lost)
+	lost, record, err := s.provenLoss(in, call, *ran.Lost)
 	if err != nil {
 		return nil, err
 	}
@@ -129,15 +129,15 @@ func (e *Engine) lostOutputs(ctx dbos.Context, in ExclusiveInput, call string, r
 // provenLoss is the lost job of a call, which the exclusive run returned, once it has a proof, and the record of that loss in the item run.
 // A wait for the proof that reached the limit asks the owner first (askLost). The lost job with its proof is then recorded (recordLoss).
 // It runs in the item run, because only the item run receives an answer.
-func (e *Engine) provenLoss(ctx dbos.Context, in ExclusiveInput, call string, lost LostJob) (LostJob, hostLoss, error) {
+func (s *script) provenLoss(in ExclusiveInput, call string, lost LostJob) (LostJob, hostLoss, error) {
 	if lost.Limit {
 		var err error
-		if lost, err = e.askLost(ctx, in, call, lost); err != nil {
+		if lost, err = s.askLost(call, lost); err != nil {
 			return lost, hostLoss{}, err
 		}
 	}
 
-	record, err := e.recordLoss(ctx, in.Item, call, lost)
+	record, err := s.e.recordLoss(s.ctx, in.Item, call, lost)
 
 	return lost, record, err
 }
@@ -188,13 +188,13 @@ func hostLossesBelow(ctx storeView, id string) (int, error) {
 // askLost asks the owner about a lost gate job and reads the proof once after each answer, in the step <call>/lost-ask.<n>. The read is a new call
 // for each answer, never a replay of an earlier look. A proof ends the wait with the proof in the lost job and clears the lost job from the status.
 // No proof asks again. It starts no gate job: no rerun of the head or the commit comes before a proof.
-func (e *Engine) askLost(ctx dbos.Context, in ExclusiveInput, call string, lost LostJob) (LostJob, error) {
-	if err := show(ctx, in.Item, lostJobKey, LostJobShown{Job: lost.Job, Host: lost.Host, Since: lost.Since, Limit: lost.Wait.String()}, "the lost gate job"); err != nil {
+func (s *script) askLost(call string, lost LostJob) (LostJob, error) {
+	if err := show(s.ctx, s.in.Item, lostJobKey, LostJobShown{Job: lost.Job, Host: lost.Host, Since: lost.Since, Limit: lost.Wait.String()}, "the lost gate job"); err != nil {
 		return lost, err
 	}
 
 	for answer := 0; ; answer++ {
-		seen, err := e.answerThenRead(ctx, in, call, lost, answer)
+		seen, err := s.answerThenRead(call, lost, answer)
 		if err != nil {
 			return lost, err
 		}
@@ -202,21 +202,22 @@ func (e *Engine) askLost(ctx dbos.Context, in ExclusiveInput, call string, lost 
 		if seen.Proof.Kind != "" {
 			lost.Proof, lost.At = seen.Proof, seen.At
 
-			return lost, show(ctx, in.Item, lostJobKey, LostJobShown{}, "that the lost gate job has a proof")
+			return lost, show(s.ctx, s.in.Item, lostJobKey, LostJobShown{}, "that the lost gate job has a proof")
 		}
 	}
 }
 
 // answerThenRead waits for the next answer of the owner, then reads the proof once in the recorded step <call>/lost-ask.<answer>.
-func (e *Engine) answerThenRead(ctx dbos.Context, in ExclusiveInput, call string, lost LostJob, answer int) (lostLook, error) {
-	if _, err := (&script{e: e, ctx: ctx, in: ItemInput{Project: in.Project, Item: in.Item}}).waitOwner(lostQuestion(lost)); err != nil {
+// The script of the run waits, because it knows which answers the run took before.
+func (s *script) answerThenRead(call string, lost LostJob, answer int) (lostLook, error) {
+	if _, err := s.waitOwner(lostQuestion(lost)); err != nil {
 		return lostLook{}, err
 	}
 
-	return runStep(e, ctx, call+"/"+lostAskName+"."+strconv.Itoa(answer), func(c context.Context) (lostLook, error) {
-		proof, err := e.lostProof(c, in.Project, lost)
+	return runStep(s.e, s.ctx, call+"/"+lostAskName+"."+strconv.Itoa(answer), func(c context.Context) (lostLook, error) {
+		proof, err := s.e.lostProof(c, s.in.Project, lost)
 
-		return lostLook{Proof: proof, At: e.deps.Clock.reading()}, err
+		return lostLook{Proof: proof, At: s.e.deps.Clock.reading()}, err
 	})
 }
 

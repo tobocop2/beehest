@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/inbox"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -105,7 +106,21 @@ func TestClient_ResumeOnThisBuildRefusesARunOfAnotherStepListVersion(t *testing.
 func sqlOf(t *testing.T, h *harness) *sql.DB {
 	t.Helper()
 
-	db, err := sql.Open("sqlite", filepath.Join(h.opts.StateDir, databaseFile)+"?_pragma=busy_timeout(30000)")
+	return sqlFile(t, filepath.Join(h.opts.StateDir, databaseFile))
+}
+
+// inboxSQL opens the file of the inbox of the harness.
+func inboxSQL(t *testing.T, h *harness) *sql.DB {
+	t.Helper()
+
+	return sqlFile(t, filepath.Join(h.opts.StateDir, inbox.FileName))
+}
+
+// sqlFile opens a SQLite file until the test ends.
+func sqlFile(t *testing.T, path string) *sql.DB {
+	t.Helper()
+
+	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(30000)")
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 

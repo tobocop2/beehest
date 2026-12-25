@@ -2,6 +2,7 @@ package flow
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -328,24 +329,19 @@ func inCall(engine *Engine, run, call string) bool {
 	return err == nil && slices.ContainsFunc(steps, func(step dbos.StepInfo) bool { return strings.HasPrefix(step.StepName, call) })
 }
 
-// receiving reports whether the records of a run stop inside the inbox wait of a first_of call: after the last read of the runs of the call, the library
-// recorded the deadline of a receive, and nothing records a received message or the end of the call.
+// receiving reports whether the records of a run stop inside the inbox wait of a first_of call: the last record is a read of the runs of the call that found
+// none that ended, and a take records nothing until it ends.
 func receiving(steps []dbos.StepInfo, call string) bool {
-	look := -1
-
-	for at, step := range steps {
-		if strings.HasPrefix(step.StepName, call+lookSuffix) {
-			look = at
-		}
-	}
-
-	if look < 0 {
+	if len(steps) == 0 {
 		return false
 	}
 
-	after := steps[look+1:]
+	last := steps[len(steps)-1]
+	text, isText := last.Output.(string)
 
-	return hasStep(after, sleepStep) && !hasStep(after, receiveStepName) && !hasStep(steps, call)
+	var look firstLook
+
+	return strings.HasPrefix(last.StepName, call+lookSuffix) && isText && json.Unmarshal([]byte(text), &look) == nil && len(look.Ended) == 0
 }
 
 // watchOne is the step of the second first_of call of the planner, the call that the crash test stops in.

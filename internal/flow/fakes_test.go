@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +24,7 @@ import (
 	"github.com/tobocop2/beehest/internal/ciruns"
 	"github.com/tobocop2/beehest/internal/config"
 	gatepkg "github.com/tobocop2/beehest/internal/gate"
+	"github.com/tobocop2/beehest/internal/inbox"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
@@ -1120,48 +1120,62 @@ type runRef struct {
 	version string
 	// dir is the state folder, which holds probe.lock.
 	dir string
-	// database is the file of the workflow store, which holds the messages that were sent to the run.
-	database string
+	// inbox holds the messages that were sent to the run.
+	inbox *inbox.Store
 }
 
 // runOfEngine is the test run of an engine.
 func runOfEngine(t *testing.T, engine *Engine) *runRef {
 	t.Helper()
 
-	return &runRef{ctx: t.Context(), flow: engine.ctx, id: testRun, version: engine.version, dir: engine.dir, database: filepath.Join(engine.dir, databaseFile)}
+	return &runRef{ctx: t.Context(), flow: engine.ctx, id: testRun, version: engine.version, dir: engine.dir, inbox: engine.inbox}
 }
 
 // runOfClient is the test run as a client reads it.
 func runOfClient(t *testing.T, client *Client) *runRef {
 	t.Helper()
 
-	return &runRef{ctx: t.Context(), flow: client.flow, id: testRun, version: client.version, dir: client.dir, database: filepath.Join(client.dir, databaseFile)}
+	return &runRef{ctx: t.Context(), flow: client.flow, id: testRun, version: client.version, dir: client.dir, inbox: client.inbox}
 }
 
-// messagePending says whether a message on the inbox topic of the run waits unconsumed. DBOS wakes a receive for such a message at its next one-second poll, so the receive is not parked.
+// messagePending says whether the inbox holds a message that the open wait of the run takes at its next look, so the run is not parked.
 func (r *runRef) messagePending() (bool, error) {
-	return r.inboxHolds(false)
-}
-
-// messageKept says whether a message on the inbox topic of the run is in the store, consumed or not. A run that a rewind reopened can take the message at once.
-func (r *runRef) messageKept() (bool, error) {
-	return r.inboxHolds(true)
-}
-
-// inboxHolds says whether a message on the inbox topic of the run is in the store, and, when consumed is false, not yet consumed.
-func (r *runRef) inboxHolds(consumed bool) (bool, error) {
-	db, err := sql.Open("sqlite", r.database+"?_pragma=busy_timeout(30000)")
+	steps, err := dbos.GetWorkflowSteps(r.flow, r.id, dbos.WithStepsLoadOutput(true))
 	if err != nil {
 		return false, err
 	}
 
-	defer db.Close()
+	topic := answerTopic
+	if window, waits := receivingOf(steps); waits {
+		topic = window.Topic
+	}
 
-	var holds bool
+	_, found, err := r.inbox.Oldest(r.ctx, r.id, []string{topic}, takenBy(r.id, steps))
 
-	err = db.QueryRowContext(r.ctx, "SELECT EXISTS (SELECT 1 FROM notifications WHERE destination_uuid = ? AND topic = ? AND (consumed = 0 OR ?))", r.id, inboxTopic, consumed).Scan(&holds)
+	return found, err
+}
 
-	return holds, err
+// takenBy is the numbers of the messages that the recorded takes of the run hold.
+func takenBy(run string, steps []dbos.StepInfo) map[int64]bool {
+	taken := map[int64]bool{}
+
+	for _, step := range steps {
+		var one takenMessage
+
+		text, isText := step.Output.(string)
+		if isText && step.StepName == takeStep && json.Unmarshal([]byte(text), &one) == nil && one.Run == run && !one.TimedOut {
+			taken[one.Seq] = true
+		}
+	}
+
+	return taken
+}
+
+// messageKept says whether the inbox holds a message to the run, taken or not. A run that a rewind reopened can take the message at once.
+func (r *runRef) messageKept() (bool, error) {
+	held, err := r.inbox.Runs(r.ctx)
+
+	return slices.ContainsFunc(held, func(one inbox.Held) bool { return one.Run == r.id }), err
 }
 
 // stalled says why the run can no longer bring the awaited fact, or returns "". The run has ended, or it parks in a receive or a sleep that wakes after the bound of the wait. It reads under probe.lock and returns "" while another holder has it: a move holds it from its cancel to its rewind.
@@ -1185,7 +1199,7 @@ func (r *runRef) stalled(bound time.Time) string {
 	return why
 }
 
-// stalledHeld is stalled while the caller holds probe.lock. An open run of another build is not parked: it takes no message until a move puts it on this build.
+// stalledHeld is stalled while the caller holds probe.lock. An open run of another build is not parked: it takes no message until a move puts it on this build. A queued run is not parked either: no engine runs it yet, and its records are of the attempt before.
 func (r *runRef) stalledHeld(bound time.Time) string {
 	rows, err := dbos.ListWorkflows(r.flow, dbos.WithFilterWorkflowIDs(r.id))
 	if err != nil {
@@ -1200,7 +1214,7 @@ func (r *runRef) stalledHeld(bound time.Time) string {
 		return howItEnded(rows[0])
 	}
 
-	if rows[0].ApplicationVersion != r.version {
+	if rows[0].ApplicationVersion != r.version || rows[0].Status == dbos.WorkflowStatusEnqueued {
 		return ""
 	}
 
@@ -1220,7 +1234,7 @@ func howItEnded(row dbos.WorkflowStatus) string {
 // endedStatuses are the statuses of a run that has ended.
 var endedStatuses = []dbos.WorkflowStatusType{dbos.WorkflowStatusSuccess, dbos.WorkflowStatusError, dbos.WorkflowStatusCancelled, dbos.WorkflowStatusMaxRecoveryAttemptsExceeded}
 
-// parked says that the run waits in a receive window that ends after the bound, or returns "". A receive takes a step id for its DBOS.recv step and the next id for its window, a DBOS.sleep step. The window is written first and stays the last step after the message arrives. The DBOS.recv step is written when the receive ends, so the window has ended once that step is recorded. A window with an unconsumed message is about to end, so it is not a park.
+// parked says that the run waits for a message or sleeps until a time after the bound, or returns "". A take from the inbox records nothing until it ends, so a run that waits has the end of its wait as its last record. A run with a message that the wait takes is not parked.
 func (r *runRef) parked(bound time.Time) string {
 	pending, err := r.messagePending()
 	if err != nil {
@@ -1236,29 +1250,47 @@ func (r *runRef) parked(bound time.Time) string {
 		return fmt.Sprintf("the steps of the run %s cannot be read: %v", r.id, err)
 	}
 
-	if len(steps) == 0 {
-		return ""
-	}
-
-	last := steps[len(steps)-1]
-	if last.StepName != "DBOS.sleep" {
-		return ""
-	}
-
-	wake, ok := windowEnd(last.Output)
-	if !ok || !wake.After(bound) {
-		return ""
-	}
-
-	received := func(s dbos.StepInfo) bool { return s.StepName == "DBOS.recv" && s.StepID == last.StepID-1 }
-	if slices.ContainsFunc(steps, received) {
+	last, wake := openWaitOf(steps)
+	if !wake.After(bound) {
 		return ""
 	}
 
 	return fmt.Sprintf("the run %s waits in step %d until %s, which is after the bound %s of the wait", r.id, last.StepID, wake.Format(time.RFC3339), bound.Format(time.RFC3339))
 }
 
-// windowEnd reads the end of a receive window from the output of its DBOS.sleep step: Unix milliseconds.
+// openWaitOf returns the last record of a run that says when its open wait or sleep ends, with that time. The time is zero for a run that is in neither, or in a wait with no deadline.
+// A wait shows who it asks after it records its deadline, so the events at the end of the records do not count.
+func openWaitOf(steps []dbos.StepInfo) (dbos.StepInfo, time.Time) {
+	last, found := lastButEvents(steps)
+	if !found {
+		return dbos.StepInfo{}, time.Time{}
+	}
+
+	if window, waits := receivingOf(steps); waits {
+		return last, window.Until
+	}
+
+	if last.StepName != deadlineStep && last.StepName != sleepStep {
+		return dbos.StepInfo{}, time.Time{}
+	}
+
+	wake, _ := windowEnd(last.Output)
+
+	return last, wake
+}
+
+// lastButEvents returns the last record of a run that is not the write of an event.
+func lastButEvents(steps []dbos.StepInfo) (dbos.StepInfo, bool) {
+	for _, step := range slices.Backward(steps) {
+		if step.StepName != setEventStep {
+			return step, true
+		}
+	}
+
+	return dbos.StepInfo{}, false
+}
+
+// windowEnd reads the end of a wait or of a sleep from the output of its step: Unix milliseconds.
 func windowEnd(output any) (time.Time, bool) {
 	text, isText := output.(string)
 	if !isText {
@@ -1611,14 +1643,14 @@ func conditionOf(run *runRef, check func() bool) waiting[struct{}] {
 	return fact
 }
 
-// windowsEnded counts the receive windows of the run that have ended: each one is a DBOS.recv step, recorded when its receive ends. A test that expects no answer waits for a count and does not sleep.
+// windowsEnded counts the takes of the run that have ended: each one is recorded when it ends. A test that expects no answer waits for a count and does not sleep.
 func (r *runRef) windowsEnded() (int, error) {
 	steps, err := dbos.GetWorkflowSteps(r.flow, r.id)
 	if err != nil {
 		return 0, err
 	}
 
-	return len(slices.DeleteFunc(steps, func(s dbos.StepInfo) bool { return s.StepName != "DBOS.recv" })), nil
+	return len(slices.DeleteFunc(steps, func(s dbos.StepInfo) bool { return s.StepName != takeStep })), nil
 }
 
 // windowsEndedBy is the fact that the run has ended at least count receive windows. The run must still be alive: the wait fails when the run ends or parks first.
@@ -2378,26 +2410,26 @@ func (f fakeTrees) Ensure(ctx context.Context, _, item, start, base string) (str
 	return f.dir, f.err
 }
 
-// awaitInbox is the body of a test workflow that waits for a message on its inbox and ends with no result.
-func awaitInbox(ctx dbos.Context) (string, error) {
-	_, err := dbos.Recv[envelope](ctx, inboxTopic, time.Minute)
+// stayOpen is the body of a test workflow that stays open until the test cancels it, and ends with no result.
+func stayOpen(ctx dbos.Context) (string, error) {
+	_, err := dbos.Sleep(ctx, time.Minute)
 
 	return "", err
 }
 
 // sendAnswerEnvelope puts an answer on the inbox of a run, as beehest answer does, with no checks.
-func sendAnswerEnvelope(ctx dbos.Client, run string, v voice) error {
+func sendAnswerEnvelope(ctx context.Context, box *inbox.Store, run string, v voice) error {
 	raw, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
 
-	return sendEnvelope(ctx, run, envelope{Topic: answerTopic, ID: v.Text, Value: raw})
+	return sendEnvelope(ctx, box, run, envelope{Topic: answerTopic, ID: v.Text, Value: raw})
 }
 
 // sendEnvelope puts an envelope on the inbox of a run, with no checks.
-func sendEnvelope(ctx dbos.Client, run string, env envelope) error {
-	return dbos.Send(ctx, run, env, inboxTopic)
+func sendEnvelope(ctx context.Context, box *inbox.Store, run string, env envelope) error {
+	return putMessage(ctx, box, run, env.Topic+"."+env.ID, env)
 }
 
 // waiter is a script of the engine that waits as the item workflow does.

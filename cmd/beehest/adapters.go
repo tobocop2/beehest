@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"maps"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"sync"
@@ -186,7 +187,7 @@ func (c claimStore) Close() error {
 	return c.closer.Close()
 }
 
-// skyTimeout is the longest one sky call may run. A launch creates a machine, which takes minutes.
+// skyTimeout is the longest one sky call may run. A launch with a set-up command also waits for the set-up, so it gets `host.max_run` more.
 const skyTimeout = 30 * time.Minute
 
 // exampleRunner is the line that the pick shows for a config with no runner.
@@ -513,20 +514,54 @@ func openLocal(ctx context.Context, state func() (string, error), databaseOf fun
 	return local.Open(ctx, database, dir, project.Name, time.Now)
 }
 
-// newSkyPilotHost builds the host of a SkyPilot cluster. A project with a set-up command gets a checkout: the clone source of the project (its source, else the URL of its forge) at its base branch.
-func newSkyPilotHost(project model.Project, forges func(model.Project) (forge.Forge, error)) (host.Host, error) { //nolint:ireturn // the table stores constructors of the contract
-	sky := proc.ExecRunner{Binary: "sky", Timeout: skyTimeout}
-
-	var options []skypilot.Option
-
-	if project.Host.SetupCommand != "" {
-		url, err := worktree.CloneSource(project, forges)
-		if err != nil {
-			return nil, fmt.Errorf("find the repository of project %s for its set-up command: %w", project.Name, err)
-		}
-
-		options = append(options, skypilot.WithCheckout(project.Name, project.BaseBranch, url))
+// startLockFolder is the folder of the start locks of SkyPilot hosts, one for each user of this machine, as the SkyPilot state is.
+func startLockFolder() (string, error) {
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return "", fmt.Errorf("find the folder of the start locks: %w", err)
 	}
+
+	return filepath.Join(cache, "beehest", "host-starts"), nil
+}
+
+// skyPilotOptions returns the options of a SkyPilot host: the folder of the start locks and, for a project with a set-up command, a checkout: the clone source of the project (its source, else the URL of its forge) at its base branch.
+func skyPilotOptions(project model.Project, forges func(model.Project) (forge.Forge, error)) ([]skypilot.Option, error) {
+	locks, err := startLockFolder()
+	if err != nil {
+		return nil, err
+	}
+
+	options := []skypilot.Option{skypilot.WithStartLocks(locks)}
+	if project.Host.SetupCommand == "" {
+		return options, nil
+	}
+
+	url, err := worktree.CloneSource(project, forges)
+	if err != nil {
+		return nil, fmt.Errorf("find the repository of project %s for its set-up command: %w", project.Name, err)
+	}
+
+	return append(options, skypilot.WithCheckout(project.Name, project.BaseBranch, url)), nil
+}
+
+// newSkyPilotHost builds the host of a SkyPilot cluster.
+func newSkyPilotHost(project model.Project, forges func(model.Project) (forge.Forge, error)) (host.Host, error) { //nolint:ireturn // the table stores constructors of the contract
+	return newSkyPilotHostWithin(project, forges, skyTimeout)
+}
+
+// newSkyPilotHostWithin is newSkyPilotHost with the time limit of one sky call. It is also the time that a launch has to make the machine.
+func newSkyPilotHostWithin(project model.Project, forges func(model.Project) (forge.Forge, error), limit time.Duration) (host.Host, error) { //nolint:ireturn // as newSkyPilotHost
+	options, err := skyPilotOptions(project, forges)
+	if err != nil {
+		return nil, err
+	}
+
+	sky, launch := proc.ExecRunner{Binary: "sky", Timeout: limit}, proc.ExecRunner{Binary: "sky", Timeout: limit}
+	if project.Host.SetupCommand != "" {
+		launch.Timeout += project.Host.MaxRun
+	}
+
+	options = append(options, skypilot.WithLaunchRunner(launch))
 
 	h, err := skypilot.New(project.BuildHost, *project.Host, sky, proc.NewExecRunner("ssh", ""), options...)
 	if err != nil {

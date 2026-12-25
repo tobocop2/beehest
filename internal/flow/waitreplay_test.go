@@ -33,7 +33,7 @@ func interruptedAfterTheDeadlineIsRecorded(t *testing.T, h *harness, file string
 	waitOn(t, waiting[struct{}]{what: "the wait to record its deadline", run: runOfEngine(t, engine), read: func() (struct{}, bool, error) {
 		steps, stepsErr := dbos.GetWorkflowSteps(engine.ctx, testRun)
 
-		return struct{}{}, stepsErr == nil && hasStep(steps, "DBOS.sleep"), nil
+		return struct{}{}, stepsErr == nil && (hasStep(steps, deadlineStep) || hasStep(steps, sleepStep)), nil
 	}})
 
 	stop()
@@ -92,7 +92,7 @@ func hasStep(steps []dbos.StepInfo, name string) bool {
 	return false
 }
 
-// resumedWithDeadlineAt crashes a run that waits an hour, moves the deadline that DBOS recorded to offset from now, and starts a new engine.
+// resumedWithDeadlineAt crashes a run that waits an hour, moves the deadline that the run recorded to offset from now, and starts a new engine.
 // A wait that took the whole hour again would fail the bound, so the outcome shows that the recorded deadline decides.
 func resumedWithDeadlineAt(t *testing.T, offset time.Duration) error {
 	t.Helper()
@@ -108,7 +108,7 @@ func resumedFlowWithDeadlineAt(t *testing.T, h *harness, flow string, offset tim
 	interruptedAfterTheDeadlineIsRecorded(t, h, file)
 
 	encoded := base64.StdEncoding.EncodeToString([]byte(strconv.FormatInt(time.Now().Add(offset).UnixMilli(), 10)))
-	_, err := sqlOf(t, h).ExecContext(t.Context(), "UPDATE operation_outputs SET output = ? WHERE workflow_uuid = ? AND function_name = 'DBOS.sleep'", encoded, testRun)
+	_, err := sqlOf(t, h).ExecContext(t.Context(), "UPDATE operation_outputs SET output = ? WHERE workflow_uuid = ? AND function_name IN (?, ?)", encoded, testRun, deadlineStep, sleepStep)
 	require.NoError(t, err)
 
 	next := h.engine(t)
@@ -175,15 +175,13 @@ func answeredAfterAResume(t *testing.T, keywords string, replies ...Reply) {
 	done := runInBackground(engine, testItem)
 	stepRecorded(t, engine, deadlineStep)
 
-	// The receive holds the time left on the clock of the engine. An end notice makes it read the clock again, and the deadline has passed.
 	clk.advance(2 * time.Hour)
-	require.NoError(t, endNotice(engine.ctx, testRun, "wake-first-wait"))
 	first := waitOn(t, waiting[runOutcome]{what: "the first wait to time out, as the clock passed its deadline", run: runOfEngine(t, engine), ch: done})
 	require.ErrorContains(t, first.err, "TIMED OUT")
 
-	// The resume drops the receive that timed out with its sleep. The answer goes out once the reopened wait has started its receive again.
+	// The resume drops the take that timed out with the deadline of its wait. The answer goes out once the reopened wait has recorded a deadline again.
 	handle := resumeRun(t, engine, client)
-	waitOn(t, inASleep(t, engine))
+	stepRecorded(t, engine, deadlineStep)
 	waitOn(t, ownerAsks(t, h))
 	assert.Equal(t, []int64{clk.at().Add(time.Hour).UnixMilli()}, recordedWaitDeadlines(t, engine), "the reopened wait recorded a fresh deadline of one hour from the clock of the test")
 
@@ -311,7 +309,7 @@ func TestWait_AStallNamesTheDeadlineOfTheRunAndTheDeadlineThatTheWaitExpects(t *
 	var parked string
 
 	// No run is watched: the run parks on purpose, and the stall check would fail the wait for the park that the test reads.
-	waitOn(t, waiting[struct{}]{what: "the run to park in its receive window", read: func() (struct{}, bool, error) {
+	waitOn(t, waiting[struct{}]{what: "the run to park in its wait", read: func() (struct{}, bool, error) {
 		parked = runOfClient(t, client).parked(bound)
 
 		return struct{}{}, parked != "", nil
@@ -320,8 +318,8 @@ func TestWait_AStallNamesTheDeadlineOfTheRunAndTheDeadlineThatTheWaitExpects(t *
 	steps, err := dbos.GetWorkflowSteps(engine.ctx, testRun, dbos.WithStepsLoadOutput(true))
 	require.NoError(t, err)
 
-	wake, ok := windowEnd(steps[len(steps)-1].Output)
-	require.True(t, ok, "the last step of the parked run is its receive window")
+	_, wake := openWaitOf(steps)
+	require.False(t, wake.IsZero(), "the last record of the parked run is the deadline of its wait")
 
 	assert.Contains(t, parked, "until "+wake.Format(time.RFC3339), "the message names the deadline that the run holds")
 	assert.Contains(t, parked, "the bound "+bound.Format(time.RFC3339)+" of the wait", "the message names the deadline that the wait expects")

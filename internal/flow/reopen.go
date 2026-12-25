@@ -118,7 +118,8 @@ func isGatherStep(name string) bool {
 	return kind == gatherKind && !strings.HasSuffix(name, deadlineSuffix) && !strings.HasSuffix(name, cancelSuffix)
 }
 
-// failedStep returns the first step that failed or that started a child that ended without success. A run with no such step replays from the end of its history.
+// failedStep returns the first step that failed, that took no message before its time ended, or that started a child that ended without success.
+// A run with no such step replays from the end of its history. A take that ended with no message runs again, so a resumed wait can get its answer.
 // It reopens every such child, not only the first: a gather that raised canceled the children that were still open, and each of them must run again.
 // A refusal names the run and the step of the child. The children of earlier steps are already reopened when a later child refuses.
 func (c *Client) failedStep(id string, steps []dbos.StepInfo, canceled map[string]bool, opts ...dbos.RewindWorkflowOption) (int, error) {
@@ -131,7 +132,7 @@ func (c *Client) failedStep(id string, steps []dbos.StepInfo, canceled map[strin
 			return 0, fmt.Errorf("reopen step %d (%s) of %s: %w", step.StepID, step.StepName, id, err)
 		}
 
-		if !child && step.Error == nil {
+		if !child && step.Error == nil && !tookNothing(step) {
 			continue
 		}
 
@@ -188,12 +189,12 @@ func itemOfRun(id string) (item string, ok bool) {
 }
 
 // rewindPoint returns the step that a rewind goes back to: the look at the caps that opens the phase of a failed agent step, the deadline step of the wait
-// of a failed receive or of a failed read of comments, else the begin step of the failed step when it has one (rerunpark.go), else the failed step.
+// of a take from the inbox that failed or took nothing, or of a failed read of comments, else the begin step of the failed step when it has one (rerunpark.go), else the failed step.
 func rewindPoint(steps []dbos.StepInfo, failed dbos.StepInfo) int {
 	switch failed.StepName {
 	case agentStepName:
 		return firstOpenStart(steps, failed.StepID)
-	case receiveStepName:
+	case takeStep:
 		return waitStart(steps, failed.StepID)
 	case waitPollStep:
 		return pollStart(steps, failed.StepID)
@@ -202,11 +203,20 @@ func rewindPoint(steps []dbos.StepInfo, failed dbos.StepInfo) int {
 	}
 }
 
-// waitStart returns the deadline step of the wait that the receive at step failed belongs to, so a resumed wait records a fresh deadline.
-// Only receives and their sleeps may lie between the two; else the receive keeps its own step.
+// tookNothing reports whether a step is a take from the inbox that ended with no message.
+func tookNothing(step dbos.StepInfo) bool {
+	text, isText := step.Output.(string)
+
+	var taken takenMessage
+
+	return isText && step.StepName == takeStep && json.Unmarshal([]byte(text), &taken) == nil && taken.TimedOut
+}
+
+// waitStart returns the deadline step of the wait that the take at step failed belongs to, so a resumed wait records a fresh deadline.
+// Only takes may lie between the two; else the take keeps its own step.
 func waitStart(steps []dbos.StepInfo, failed int) int {
 	at := slices.IndexFunc(steps, func(step dbos.StepInfo) bool { return step.StepID == failed }) - 1
-	for at >= 0 && (steps[at].StepName == receiveStepName || steps[at].StepName == sleepStep) {
+	for at >= 0 && steps[at].StepName == takeStep {
 		at--
 	}
 
@@ -451,7 +461,7 @@ func (c *Client) replayClosed(id, queue string) error {
 		next = max(next, step.StepID+1)
 	}
 
-	opts := []dbos.RewindWorkflowOption{dbos.WithRewindStartStep(uint(releaseStart(steps, next))), dbos.WithRewindKeepMessages()}
+	opts := []dbos.RewindWorkflowOption{dbos.WithRewindStartStep(uint(releaseStart(steps, next)))}
 	if queue != "" {
 		opts = append(opts, dbos.WithRewindQueue(queue))
 	}
@@ -520,7 +530,7 @@ func (c *Client) childClaim(row dbos.WorkflowStatus) (ItemInput, string, error) 
 }
 
 // rewind drops the history of the run from one step on and queues the run again. A phase goes back to the queue of its kind, in the partition of its login.
-// The rewind keeps every message: a message that a dropped step took is unread again, and an unread message stays.
+// The rewind does not touch the inbox: a message whose take it drops is unread again, and an unread message stays.
 func (c *Client) rewind(id string, from int, opts ...dbos.RewindWorkflowOption) error {
 	row, err := c.row(id)
 	if err != nil {
@@ -533,7 +543,7 @@ func (c *Client) rewind(id string, from int, opts ...dbos.RewindWorkflowOption) 
 	}
 
 	// A rewind keeps the application version of the run. Only the caller that passed the pin check adds the option that restamps the run.
-	_, err = dbos.RewindWorkflow[any](c.flow, id, append(append(queued, dbos.WithRewindStartStep(uint(from)), dbos.WithRewindKeepMessages()), opts...)...)
+	_, err = dbos.RewindWorkflow[any](c.flow, id, append(append(queued, dbos.WithRewindStartStep(uint(from))), opts...)...)
 
 	return err
 }

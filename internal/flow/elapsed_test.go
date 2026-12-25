@@ -93,8 +93,12 @@ func reviewedElapsedReads() []reviewedRead {
 		{elapsedRead{"stream_acceptance_test.go", "TestAcceptance853_ACursorOfTheLastCallGivesNothingNewAndDoesNotWaitForAnEndedChild", "time.Since"}, 1, classHang, "soonBound, 20 s"},
 		{elapsedRead{"swarm_test.go", "waitUntil", "Before"}, 1, classHang, "eventTimeout, 3 minutes"},
 		{elapsedRead{"swarmcancel_test.go", "TestGatherDeadline_ARecoveredGatherKeepsTheDeadlineThatItRecordedFirst", "time.Since"}, 1, classFake, "builds a fake clock reading"},
+		{elapsedRead{"take_test.go", "TestTake_AFailedReadIsTriedAgainAndTheErrorComesAfterTheLimit", "time.Since"}, 1, classLower, "the take waits at least one poll after each failed read"},
+		{elapsedRead{"take_wake_test.go", "TestTake_AWaitWithNoMessageEndsAtItsTimeAndNotAtAPoll", "Before"}, 1, classLower, "the wait does not end before its time"},
 		{elapsedRead{"takeheld_test.go", "forkOpen", "Eventually"}, 1, classHang, "forkSettle, 20 s"},
 		{elapsedRead{"waitforge_test.go", "TestWaitForge_PollsOnTheScheduleOfTheDesign", "Sub"}, 1, classLower, "each gap is at least its gap of the schedule"},
+		{elapsedRead{"waitinbox_test.go", "waitClock.now", "time.Since"}, 1, classFake, "builds a fake clock reading"},
+		{elapsedRead{"waitremind_restart_test.go", "TestWaitRemind_ARestartNeitherRepeatsASentReminderNorLosesAnOwedOne", "time.Since"}, 1, classFake, "builds a fake clock reading"},
 	}
 }
 

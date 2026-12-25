@@ -25,7 +25,7 @@ func streamingOf(records []dbos.StepInfo) (streamWindow, bool) {
 }
 
 // waitOutput gives the output of the deadline step of the call of one kind that an open run is in: the deadline step of the call is the last record that is not a record of the library.
-// A call that took its answer from the buffer records no deadline, and a call that ended records its own step after the deadline. Then the output is nil.
+// A call that ended records its own step after the deadline. Then the output is nil.
 func waitOutput(records []dbos.StepInfo, want string) any {
 	for i := len(records) - 1; i >= 0; i-- {
 		name := records[i].StepName

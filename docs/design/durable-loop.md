@@ -8,6 +8,30 @@ Part of the [beehest architecture](../architecture.md).
 
 DBOS stores the state of every workflow in SQLite (`dbos.db`) in the state folder. If `BEEHEST_DATABASE_URL` holds a Postgres address, DBOS stores it in the schema `dbos` of that database instead, and the state folder holds no `dbos.db`. A finished step never runs again, so a crash resumes at the last finished step. The workflows make no outgoing request other than the model call.
 
+### The inbox of a run
+
+The messages to a run are not in the store of DBOS. The package `internal/inbox` owns `<state folder>/inbox.db`, a SQLite file with mode 0600. If `BEEHEST_DATABASE_URL` holds a Postgres address, the messages are in the table `messages` of the schema `beehest` and the package makes no file.
+
+**Why beehest owns it.** A rewind of DBOS deletes the unread messages of the run, and `beehest resume` is a rewind. A rewind never touches the store of beehest.
+
+**A take.** `recv`, `wait` and `first_of` take a message in one recorded step, `inbox:take`. The step reads the inbox, sleeps until a wake or the end of the wait, and reads again. Its record holds the number of the message, and that record is the only mark that the message is taken. A cancel or a crash during the step records nothing, so the message stays unread. A rewind that drops the step gives the message back.
+
+**A wake.** Each engine has one follower that wakes its waits, so an idle wait reads nothing. The way is the one of DBOS (`dbos/internal/sysdb/notifier.go`).
+
+- A wait subscribes in memory before its first read, so a message that comes after that read wakes it.
+- A send of the same process wakes the wait after the commit.
+- On Postgres a trigger tells the run and the topic of each new message with `NOTIFY`. The engine has one connection that listens, outside the pool. When a lost connection comes back, every wait wakes once.
+- On SQLite the follower asks the store once a second for the messages above the last number that it saw, with one read for all waits.
+- The follower also wakes each wait whose time is over on the clock, because a timer stands still while the machine sleeps.
+
+A wake only says that a read can find something. A lost wake costs time and no message: once a minute the follower reads the messages of all open waits with one query, and wakes the waits that have one they did not take. DBOS makes this read once a minute for each wait. With 1000 open waits on Postgres that cost about half as much processor time again as the rest of the engine.
+
+**The order.** Each message gets a higher number than the messages in the store. A run takes the message with the lowest number that no recorded step of it holds. On Postgres a message can commit after one with a higher number, so the run compares each number with the ones that it took, and not with the highest.
+
+**A send.** `send` stores the message inside its own recorded step. The key of the message holds the id of the send, the time that the store made the sending run, and a hash of the value. A crash after the insert runs the step again, and the second insert stores nothing. If the store gives an error, such as a lost connection or a lock that is held too long, the step tries again up to 14 times, with waits that last five minutes in all. A refusal because the receiver ended is not tried again, and a cancel ends the wait.
+
+**The end of a message.** A message stays in the store until its run is deleted. The retention deletes the messages of a run before the run. Each start of an engine also deletes the messages of runs that are gone, unless the engine keeps all runs. So a new run that gets an old id reads no old message.
+
 ### Item and phase workflows
 
 #### The item workflow ID
@@ -168,9 +192,9 @@ The severity is the field `severity` of the item (`P0` to `P3`, or `P?`). The ru
 - The runs that `spawn` starts get their place from the tracker, in the recorded spawn step, so a replay queues the run with the same place.
 - A phase and a run of `items` have no standing at hand, so they take the place of the severity alone.
 - A run that `beehest resume` continues keeps the place that its row holds.
-- A run that `beehest resume` rewinds keeps every message that was sent to it. A message that a dropped step took is unread again, an unread message stays unread, and a message that a step below the cut took stays taken. The replay takes the oldest message first, by the millisecond that it was sent. Messages sent in the same millisecond have no defined order. A wait that the replay runs again takes the answer that it took before and does not ask again.
+- A run that `beehest resume` rewinds keeps every message that was sent to it. A message that a dropped step took is unread again, an unread message stays unread, and a message that a step below the cut took stays taken. The replay takes the messages in the order that they were sent. A wait that the replay runs again takes the answer that it took before and does not ask again.
 - A run that `beehest resume --on-this-build` moves reads as open from the first moment of the move. The mover marks the run in its DBOS row (the attribute `move`) and holds the file `move.lock` from before the cancel to after the rewind. Every read of a run status goes through one store view. The view reads a canceled run that carries the mark as open while `move.lock` is held. If the lock is free, the view reads the row again: a finished move shows the open run, and a mover that died shows the canceled run. A real cancel carries no mark and reads as ended at once. A message that arrives during the move waits in the inbox and survives the rewind.
-- A run whose store refused a step record and its failure record has two step ids in a row with no record. `beehest resume` rewinds to the first of them. One step id with no record is no refusal: a receive or an event read that finds its message waiting leaves one.
+- A run whose store refused a step record and its failure record has two step ids in a row with no record. `beehest resume` rewinds to the first of them. One step id with no record is no refusal: an event read that finds its value leaves one.
 - A run that `beehest resume` rewinds is queued with place 0. The rewind of the library takes no priority, and the queue gives a run with no priority the value 0. Place 0 starts before every place from 1 to 6, so a rewound run starts first, ahead of a P0 item.
 
 #### Turn and budget stops
@@ -556,18 +580,18 @@ The loop also gates on the violations of the lane runs. The latest violations ar
 
 #### The wait for the owner
 
-If the loop used all its rounds, the `exhausted` field of its result is true. The `wait` call in the example then sets a question for the owner and waits for a durable receive. `beehest status` shows the question. `beehest answer <item> <text>` sends the answer. The `settle` agent step applies the answer, and the run continues.
+If the loop used all its rounds, the `exhausted` field of its result is true. The `wait` call in the example then sets a question for the owner and waits for an answer on the inbox of the run. `beehest status` shows the question. `beehest answer <item> <text>` sends the answer. The `settle` agent step applies the answer, and the run continues.
 
 **Deadline.**
 
-- With no `timeout` argument, the wait keeps waiting until someone answers. It has no deadline. The engine renews the receive every seven days, and that renewal ends nothing.
+- With no `timeout` argument, the wait keeps waiting until someone answers. It has no deadline. The engine renews the take every seven days, and that renewal ends nothing.
 - The `timeout` argument sets the deadline of a wait. To bound the owner wait of a `wait` step, set `timeout` in that step. It does not bound the owner wait for a lost job, which `docs/design/hosts.md` describes.
 - With `timeout = "48h"`, the wait ends at the deadline. The `timed_out` field of its result is true, and the `answer` field is empty.
 - `beehest check workflow` and the run refuse a `timeout` of zero or below, because it would read as no deadline. For a wait with no deadline, leave the argument out.
 - A dry run waits no time. A wait with a `timeout` and no entry in the fixture ends at once with `timed_out` true. A wait with no `timeout` and no entry is refused, because a run would wait for ever.
 - DBOS records the deadline of the wait. A run that stops and resumes after the deadline times out at once. A run that resumes before it waits for the time left.
-- If a wait timed out and the run failed, `beehest resume` reopens the wait at its deadline step when only receives and their sleeps lie between the deadline step and the receive that timed out. That means the wait counted nothing. It records a new deadline and waits its whole `timeout` again. This holds for a plain wait, for a wait with people and no voice, and for a wait with choices and no answer.
-- A wait that counted a voice, and a wait with reminders, record a step between the deadline and the receive. `beehest resume` reopens such a wait at the receive that timed out. The wait keeps its old deadline and times out again at once.
+- If a wait timed out and the run failed, `beehest resume` reopens the wait at its deadline step when only takes that found no message lie between the deadline step and the take that timed out. That means the wait counted nothing. It records a new deadline and waits its whole `timeout` again. This holds for a plain wait, for a wait with people and no voice, and for a wait with choices and no answer.
+- A wait that counted a voice, and a wait with reminders, record a step between the deadline and the take. `beehest resume` reopens such a wait at the take that timed out. The wait keeps its old deadline and times out again at once.
 - An answer that arrives after the deadline and before the engine clears the question is kept for the next `wait` of the same run.
 
 **Who answers.** A plain wait takes the first answer from anyone who can run `beehest answer` on the run. A wait can instead set these keywords:
@@ -614,7 +638,7 @@ The wait reads the comments on a schedule that costs few calls. The first read c
 
 `beehest status` shows the deadline of the wait from its ask event, `answer by`, and not the wake time of the sleep. The wait opens with these steps: `DBOS.patch-wait-people-by-forge`, `wait:id`, `wait:mark`, the ask event, the hold, `wait:notify`, `wait:deadline` (with a `timeout`), and then for each read `DBOS.sleep` and `wait:poll`. A reminder is a `wait:remind-N` step as before.
 
-**Where answers arrive.** An answer is a message of the reserved topic `beehest.answer` on the inbox of the run, the same inbox that `recv` reads. A `wait` takes the oldest answer of its own. An answer that comes while a `recv` waits for another topic stays in the buffer of the run until a `wait` reads it. A wait with no `to` ignores an answer that names a wait.
+**Where answers arrive.** An answer is a message of the reserved topic `beehest.answer` on the inbox of the run, the same inbox that `recv` reads. A `wait` takes the oldest answer of its own. An answer that comes while a `recv` waits for another topic stays on the inbox until a `wait` takes it. A wait with no `to` ignores an answer that names a wait.
 
 **Retry an answer.** Add `--key <key>` to `beehest answer`. The key is the idempotency key of the message. If the run already got an answer with that key, the command sends nothing again. The key of an answer and the key of `beehest send` are separate: the same text on both sends both messages. With no key, each answer gets a new one.
 
@@ -875,13 +899,14 @@ The command refuses in these cases:
 |---|---|
 | The claim lease of the run in the store has not ended, because the build that holds the run still renews it. | Names the holder and when the lease ends. |
 | The workflow file or a pinned file changed since the run started. | Names the file, names `--on-this-build --on-this-file` as the way to keep the finished steps, and counts the `command` calls whose script is not known, which are not pinned. A script outside the repository that starts with `#!` is a pinned file. |
-| The run recorded a step of a step module whose version differs from the version in this build. The application version ends in one version for each module, such as `+core7.agent12.tracker2.forge6.land9.gate6.host1.round3`. The kind at the start of each step name (`gate:g#1`) names the module of that step. A recorded receive of the answer of the owner counts as a step of the core module, so a run that only waited is refused when the core version differs. A module that the run recorded no step of may differ. | Names the module and both versions, and says to start the item again. |
+| The run recorded a step of a step module whose version differs from the version in this build. The application version ends in one version for each module, such as `+core23.agent19.tracker6.forge23.land17.gate10.host1.round10.inbox1`. The kind at the start of each step name (`gate:g#1`) names the module of that step. A module that the run recorded no step of may differ. | Names the module and both versions, and says to start the item again. |
 | The run recorded a step that this build does not record. The steps of the engine (the claim, the worktree, a step that DBOS records) are recorded by every build. A kind that only an older build recorded keeps its module in the table: `merge:<label>#<n>` of the single merge (land), `scope-check:<label>#<n>` (round) and the `watch` read of the owner merge wait (core). The replay cannot reach such a step, so the move fails closed, even when the stored list equals the list of this build. | Names the step and the module of the older build, or says that no module records it, and says to start the item again. |
+| The version of the inbox module differs from the version in this build, or the build that started the run has no inbox module. The build that started the run holds its messages, so every run uses the module. The check runs before the cancel, so nothing changes. | Names the run and both versions, and says to finish the run on the build that started it, or to end it there and start the item again on this one. |
 | The version of the forge module differs from the version in this build. The version of the forge module covers the step `origin`, which reads who wrote the item at the start of every run, so every run uses the module, even a run that an older build recorded with no such step. | Names the forge versions and the step `origin`, and says to finish the run on the build that started it or to start the item again. |
 | The run is a run of a round item, and the version of the round module differs from the version in this build. The version of the round module covers the step that makes the worktree at the start of every round item, so every round run uses the module, even a run that an older build recorded with no such step. | Names the step that makes the worktree, and says to finish the run on the build that started it or to start the item again. |
 | The run was recorded under an older single version of the steps (the `+star<N>` part of the stored version), other than `star30`. Its recorded steps have another format, so it is not moved. | Names both versions and says to start the item again. |
 
-A stored version that ends in `+star30` stands for every module at version 1. A change to the recorded steps of one builtin bumps the version of its module and no other module, so a run that never used that module still moves. The first build with module versions has a new application version, so an open run of an older build moves only with this command.
+A stored version that ends in `+star30` stands for every module but the inbox module at version 1. A run of such a build has its messages in the store of DBOS, so it does not move. A change to the recorded steps of one builtin bumps the version of its module and no other module, so a run that never used that module still moves. The first build with module versions has a new application version, so an open run of an older build moves only with this command.
 
 #### `beehest resume <item> --on-this-file`
 
@@ -927,7 +952,7 @@ A line of the list also shows these facts when the run has them. Each is a tab-s
 | `scope check off: the project has no forge` | The run could not fix a scope because its project has no forge, so no merge of the run checks for a new closing issue. |
 | The latest label, such as `review 3/24` | The `label` of the latest agent call that has one. The review loop of the library labels its reviews with the count against `rounds * (MAX_INNER + 1)` and its fixes with the count against `rounds * MAX_INNER`. |
 
-Every value is read from the step records, the events and the options of the client. The store has no table for it. The deadline of a `wait` with a `timeout` is the output of the `DBOS.sleep` record that the receive of the wait writes before it waits. Status shows it only while the question is open.
+Every value is read from the step records, the events and the options of the client. The store has no table for it. The deadline of a `wait` with a `timeout` is the output of the step `wait:deadline`, which the wait records before its first take. Status shows it only while the question is open.
 
 `beehest status <run id> --json` carries the same figures as these fields:
 

@@ -179,6 +179,14 @@ func runStopCostCase(t *testing.T, c stopCostCase) {
 func runStopCostHelper(t *testing.T, h *harness, c stopCostCase) {
 	t.Helper()
 
+	killed, out := runStopCostProcess(t, h, stopCostFile, c.kind)
+	assert.Equal(t, c.stop != "none", killed, "the helper must be killed at the write of the stop point, and only there; its output:\n%s", out)
+}
+
+// runStopCostProcess runs the item with the flow in a helper process over the state folder of the harness. killed is true when a signal ended the process.
+func runStopCostProcess(t *testing.T, h *harness, flow, kind string) (killed bool, output []byte) {
+	t.Helper()
+
 	// The helper's temporary folders live in this test's folder, so the cleanup of this test removes what a killed helper leaves.
 	tmp := filepath.Join(t.TempDir(), "helper-tmp")
 	require.NoError(t, os.MkdirAll(tmp, 0o700))
@@ -186,13 +194,11 @@ func runStopCostHelper(t *testing.T, h *harness, c stopCostCase) {
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 
-	helper := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestStopCostHelper$", "-test.count=1", "-stopcost-state="+h.opts.StateDir, "-stopcost-flow="+capFile(t, stopCostFile), //nolint:gosec // the test starts its own binary
-		"-stopcost-kind="+c.kind, "-stopcost-tree="+h.trees.dir)
+	helper := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestStopCostHelper$", "-test.count=1", "-stopcost-state="+h.opts.StateDir, "-stopcost-flow="+capFile(t, flow), //nolint:gosec // the test starts its own binary
+		"-stopcost-kind="+kind, "-stopcost-tree="+h.trees.dir)
 	helper.Env = append(os.Environ(), "TMPDIR="+tmp) //nolint:forbidigo // the helper keeps the environment of the test and gets a folder of its own for temporary files
 
-	out, runErr := helper.CombinedOutput()
-
-	killed := false
+	output, runErr := helper.CombinedOutput()
 
 	var exit *exec.ExitError
 	if errors.As(runErr, &exit) {
@@ -200,7 +206,14 @@ func runStopCostHelper(t *testing.T, h *harness, c stopCostCase) {
 		killed = ok && status.Signaled()
 	}
 
-	assert.Equal(t, c.stop != "none", killed, "the helper must be killed at the write of the stop point, and only there; its output:\n%s", out)
+	// A git command that the helper was starting at the kill holds a copy of the open locks of the helper until the git program runs.
+	eventually(t, func() bool {
+		held, err := engineRuns(h.opts.StateDir)
+
+		return err == nil && !held
+	})
+
+	return killed, output
 }
 
 // checkStopCostTotals requires each total of the run to hold the cost of the failed run.

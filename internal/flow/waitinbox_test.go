@@ -24,11 +24,11 @@ func questionIs(t *testing.T, client *Client, question string) waiting[struct{}]
 	}}
 }
 
-// waitClock is a clock of the engine that the test holds. It reads one moment until the test ends a wait of one hour, and then it reads the deadline of that wait.
+// waitClock is a clock of the engine that the test holds. It reads one moment until the test ends a wait of one hour, and then it runs on from the deadline of that wait.
 type waitClock struct {
-	began    time.Time
-	ended    atomic.Bool
-	readings atomic.Int64
+	began time.Time
+	// ended is the moment at which the test ended the wait. It is nil until then.
+	ended atomic.Pointer[time.Time]
 }
 
 // holdClock gives a waitClock to the engines that the harness makes after this call.
@@ -40,32 +40,29 @@ func holdClock(h *harness) *waitClock {
 }
 
 func (c *waitClock) now() time.Time {
-	at := c.began
-	if c.ended.Load() {
-		at = c.began.Add(time.Hour)
+	if ended := c.ended.Load(); ended != nil {
+		return c.began.Add(time.Hour + time.Since(*ended))
 	}
 
-	c.readings.Add(1)
-
-	return at
+	return c.began
 }
 
-// expire waits for this count of readings and moves the clock to the deadline. A wait records its deadline with one reading and starts its receive with the next.
-// After both, it times out at the first message that leaves its receive with no answer.
-func (c *waitClock) expire(t *testing.T, readings int64) {
+// expire moves the clock to the deadline of a wait of one hour that the run has recorded in the step. The wait takes the messages that are there and then times out.
+func (c *waitClock) expire(t *testing.T, engine *Engine, step string) {
 	t.Helper()
 
-	waitOn(t, condition(func() bool { return c.readings.Load() >= readings }))
-	c.ended.Store(true)
+	stepRecorded(t, engine, step)
+	c.ended.Store(new(time.Now()))
 }
 
-// sendWhenRunExists puts an envelope on the inbox of the test run as soon as the run exists.
+// sendWhenRunExists puts an envelope on the inbox of the test run once the run exists.
 func sendWhenRunExists(t *testing.T, h *harness, env envelope) {
 	t.Helper()
 
 	client := h.client(t, testVersion)
 
-	soon(t, func() bool { return sendEnvelope(client.flow, testRun, env) == nil }, "the run exists to take a message")
+	soon(t, func() bool { _, err := client.row(testRun); return err == nil }, "the run exists to take a message")
+	require.NoError(t, sendEnvelope(t.Context(), client.inbox, testRun, env))
 }
 
 const twoPlainWaitsFlow = `def main(item):
@@ -90,11 +87,8 @@ func TestReply_TwoAnswersWithOneKeyAreOneMessage(t *testing.T) {
 	waitOn(t, questionIs(t, client, "Second?"))
 	require.NoError(t, client.Reply(testItem, Reply{Text: "go", Key: "k1"}))
 
-	// Each of the two waits reads the clock twice. A message of another topic then wakes the second wait, after the repeat of the answer if the inbox kept it.
-	clock.expire(t, 4)
-
-	_, err := client.Send(testItem, Outgoing{Topic: "chat", Value: json.RawMessage(`"wake"`)})
-	require.NoError(t, err)
+	// The second wait takes the repeat of the answer before it times out, if the inbox kept it.
+	clock.expire(t, engine, deadlineStep)
 
 	require.NoError(t, receive(t, done).err, "the second wait got no answer, so it timed out")
 }
@@ -137,8 +131,9 @@ func TestWait_APlainWaitDropsTheAnswerOfAWaitThatNamesPeople(t *testing.T) {
 	client := h.client(t, testVersion)
 	done := runInBackground(engine, testItem)
 
-	clock.expire(t, 2)
-	require.NoError(t, sendAnswerEnvelope(client.flow, testRun, voice{Wait: "w1", From: "ana", Text: "stale"}))
+	stepRecorded(t, engine, deadlineStep)
+	require.NoError(t, sendAnswerEnvelope(t.Context(), client.inbox, testRun, voice{Wait: "w1", From: "ana", Text: "stale"}))
+	clock.expire(t, engine, deadlineStep)
 
 	require.NoError(t, receive(t, done).err, "the plain wait kept waiting and timed out")
 }
@@ -154,10 +149,11 @@ func TestWait_AnAnswerThatAnEarlierRecvReadIsTakenByTheNextWait(t *testing.T) {
 	done := runInBackground(engine, testItem)
 
 	// The answer arrives while the recv receives, and then the recv times out.
-	clock.expire(t, 2)
-	require.NoError(t, sendAnswerEnvelope(client.flow, testRun, voice{Text: "early"}))
+	stepRecorded(t, engine, "recv:r#1.deadline")
+	require.NoError(t, sendAnswerEnvelope(t.Context(), client.inbox, testRun, voice{Text: "early"}))
+	clock.expire(t, engine, "recv:r#1.deadline")
 
-	require.NoError(t, receive(t, done).err, "the answer that recv put aside reached the wait")
+	require.NoError(t, receive(t, done).err, "the answer that recv left on the inbox reached the wait")
 }
 
 func TestWait_AnAnswerWithNoTextFailsTheWait(t *testing.T) {
@@ -219,7 +215,7 @@ func TestWait_AnAnswerFromANamedPersonThatHoldsASecretArrivesRedacted(t *testing
 func TestWait_AMessageOfAnotherTopicDoesNotExtendTheDeadline(t *testing.T) {
 	t.Parallel()
 
-	// The clock is the test's. It reads the start until the message is sent, and then it reads exactly the deadline of the wait: the wait has no time left.
+	// The clock is the test's. It reads the start until the message is sent, and then the deadline of the wait: the wait has no time left.
 	// A wait that ends at its own deadline times out at once. A wait that moves the deadline later, by a new reading of the clock or by a sum, has time left and waits for it, so the run does not end.
 	h := newHarness(t)
 	clock := holdClock(h)
@@ -228,11 +224,12 @@ func TestWait_AMessageOfAnotherTopicDoesNotExtendTheDeadline(t *testing.T) {
 	client := h.client(t, testVersion)
 	done := runInBackground(engine, testItem)
 
-	// The record of the deadline and the start of the receive are the first two readings. The message goes after both, so the deadline is the start plus the wait.
-	clock.expire(t, 2)
+	// The message goes after the record of the deadline, so the deadline is the start plus the wait.
+	stepRecorded(t, engine, deadlineStep)
 
 	_, err := client.Send(testItem, Outgoing{Topic: "chat", Value: json.RawMessage(`"hello"`)})
 	require.NoError(t, err)
+	clock.expire(t, engine, deadlineStep)
 
 	require.ErrorContains(t, receive(t, done).err, "TIMED OUT", "the wait ends at its own deadline, not one after the message")
 }

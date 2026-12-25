@@ -107,8 +107,8 @@ type script struct {
 
 	// keys holds the keys that publish set in this run, in the order of their first use. The output of each publish step holds the list, so a replay rebuilds it.
 	keys []string
-	// inbox holds the messages that a recv received for another topic, oldest first. The receives are recorded steps, so a replay builds the same buffer.
-	inbox []envelope
+	// messages holds the numbers of the messages that the recorded steps of this run took from its inbox, so a later take passes over them. A replay fills it again from the records.
+	messages map[int64]bool
 
 	// retried maps the id of a run that spawn returned to the latest attempt that gather started for it. The plan of each start again is a recorded step,
 	// so a replay builds the same map, and a later gather of the same run waits on that attempt with the retries it has left.
@@ -222,13 +222,13 @@ func (s *script) durableFields(builtin, label string, zeros map[string]any, fn f
 }
 
 // durableOutputs runs a recorded step and returns its outputs, with a zero for each field the record lacks.
-func (s *script) durableOutputs(builtin, label string, zeros map[string]any, fn func(ctx context.Context, name string) (stepResult, error)) (map[string]any, error) {
+func (s *script) durableOutputs(builtin, label string, zeros map[string]any, fn func(ctx context.Context, name string) (stepResult, error), opts ...dbos.StepOption) (map[string]any, error) {
 	name, err := s.name(builtin, label)
 	if err != nil {
 		return nil, err
 	}
 
-	done, err := runStep(s.e, s.ctx, name, func(ctx context.Context) (stepResult, error) { return fn(ctx, name) })
+	done, err := runStep(s.e, s.ctx, name, func(ctx context.Context) (stepResult, error) { return fn(ctx, name) }, opts...)
 	if err != nil {
 		return nil, err
 	}

@@ -73,7 +73,7 @@ func stuckOthers(ctx dbos.Context, _ string) (string, error) {
 		return "", err
 	}
 
-	return awaitInbox(ctx)
+	return stayOpen(ctx)
 }
 
 func TestClient_StatusReportsOtherOrchestratorsThatAreNotText(t *testing.T) {

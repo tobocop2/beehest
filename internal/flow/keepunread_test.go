@@ -16,7 +16,7 @@ const unreadFlow = `def main(item):
     command(name = "got", run = ["got", str(a.timed_out), str(a.value)])
 `
 
-// takenFlow waits for an answer for 1 h, then takes the message of the topic chat twice. The wait takes a message of another topic and then times out.
+// takenFlow waits for an answer for 1 h, then takes the message of the topic chat twice. The wait leaves a message of another topic on the inbox and then times out.
 const takenFlow = `def main(item):
     agent(name = "work", prompt = "prompts/work.md", model = "m")
     r = wait(name = "ask", question = "What now?", timeout = "1h")
@@ -83,14 +83,14 @@ func TestResume_AMessageThatATimedOutWaitTookForAnotherTopicReachesALaterRecvOnc
 	done := runInBackground(engine, testItem)
 
 	waitOn(t, questionIs(t, client, "What now?"))
-	clock.expire(t, 2)
 
 	_, err := client.Send(testItem, Outgoing{Topic: "chat", Value: json.RawMessage(`7`)})
 	require.NoError(t, err)
-	require.ErrorContains(t, receive(t, done).err, "TIMED OUT", "the wait took the message of another topic and then timed out")
+	clock.expire(t, engine, deadlineStep)
+	require.ErrorContains(t, receive(t, done).err, "TIMED OUT", "the wait left the message of another topic on the inbox and then timed out")
 
 	handle := resumeRun(t, engine, client)
-	waitOn(t, inASleep(t, engine))
+	stepRecorded(t, engine, deadlineStep)
 	waitOn(t, ownerAsks(t, h))
 	require.NoError(t, client.Reply(testItem, Reply{Text: "go on"}))
 

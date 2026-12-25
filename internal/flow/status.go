@@ -17,6 +17,7 @@ import (
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/inbox"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/step"
 	"github.com/tobocop2/beehest/internal/workflow"
@@ -110,6 +111,8 @@ type Client struct {
 	logger        *slog.Logger
 	log           io.Closer
 	places        *placeStore
+	// inbox holds the messages to the runs. It opens at its first use, so a command that uses no message opens nothing.
+	inbox *inbox.Store
 	// progress is Options.Progress: a cancel of a canceled run writes there the runs it stopped.
 	progress io.Writer
 	// redact is the one redactor of the client: the log and the messages that send puts on an inbox pass it.
@@ -129,7 +132,7 @@ func OpenClient(ctx context.Context, opts Options, give ReleaseDeps) (*Client, e
 		return nil, err
 	}
 
-	client := &Client{registry: registry, checker: workflow.NewChecker(registry.Table()), version: applicationVersion(opts.Version), maxRunBudget: opts.MaxRunBudget, reviewPoll: opts.ReviewPoll, concurrency: opts.Concurrency, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxConcurrent: opts.MaxConcurrent, dir: state.dir, database: opts.Database, places: newPlaceStore(opts.Database, state.dir), configDigest: opts.ConfigDigest, give: give, log: state.log, progress: opts.Progress, redact: runRedactor(opts.Env)}
+	client := &Client{registry: registry, checker: workflow.NewChecker(registry.Table()), version: applicationVersion(opts.Version), maxRunBudget: opts.MaxRunBudget, reviewPoll: opts.ReviewPoll, concurrency: opts.Concurrency, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxConcurrent: opts.MaxConcurrent, dir: state.dir, database: opts.Database, places: newPlaceStore(opts.Database, state.dir), inbox: inbox.At(opts.Database, state.dir), configDigest: opts.ConfigDigest, give: give, log: state.log, progress: opts.Progress, redact: runRedactor(opts.Env)}
 	if err := client.connect(ctx, state); err != nil {
 		return nil, errors.Join(fmt.Errorf("open the workflow store: %s", opts.Database.Redact(err.Error())), state.log.Close())
 	}
@@ -154,7 +157,7 @@ func (c *Client) connect(ctx context.Context, state store) error {
 
 // Close closes the store and the log. The pool of a Postgres database belongs to the command that parsed the options, and Close leaves it open for the next client or engine of that command.
 func (c *Client) Close() error {
-	return errors.Join(dbos.Shutdown(c.flow, shutdownTimeout), c.places.Close(), c.log.Close())
+	return errors.Join(dbos.Shutdown(c.flow, shutdownTimeout), c.places.Close(), c.inbox.Close(), c.log.Close())
 }
 
 // Status lists every run of every item, oldest first.
@@ -687,7 +690,7 @@ func (c *Client) cancelHeld(ctx context.Context, item string, last run) error {
 		return err
 	}
 
-	c.tellParent(last)
+	c.tellParent(ctx, last)
 
 	return errors.Join(c.releaseUnowned(ctx, mark.attempt(last.Status.ID)), c.sayStopped(last, stopped))
 }
@@ -699,14 +702,15 @@ func (c *Client) cancelTree(id string) error {
 
 // tellParent sends the end notice of a canceled run to the run that spawned it, so a first_of of the parent wakes at once: a canceled run sends no notice of its own.
 // The key is the key of the notice that the run itself sends, so a run that ended before the cancel notifies once. A send that fails is logged, and the parent reads the end at its next look.
-func (c *Client) tellParent(canceled run) {
+// The run is canceled by now, so a stop of the command does not stop the notice.
+func (c *Client) tellParent(ctx context.Context, canceled run) {
 	parent := canceled.Status.ParentWorkflowID
 	if parent == "" {
 		return
 	}
 
-	if err := endNotice(c.flow, parent, canceled.Status.ID); err != nil {
-		c.logger.Warn("cannot tell the parent run that this run was canceled; the parent reads the end at its next look", "run", canceled.Status.ID, "parent", parent, "error", err)
+	if err := endNotice(context.WithoutCancel(ctx), c.inbox, parent, canceled.Status.ID); err != nil {
+		c.logger.WarnContext(ctx, "cannot tell the parent run that this run was canceled; the parent reads the end at its next look", "run", canceled.Status.ID, "parent", parent, "error", err)
 	}
 }
 
@@ -745,10 +749,15 @@ func (c *Client) openRowsUnder(id string) ([]dbos.WorkflowStatus, error) {
 
 // rowsUnder returns the runs in the tree under the run with this id, at any depth, as the store holds them.
 func (c *Client) rowsUnder(id string) ([]dbos.WorkflowStatus, error) {
+	return c.store().under(id)
+}
+
+// under is rowsUnder for every reader of the store.
+func (v storeView) under(id string) ([]dbos.WorkflowStatus, error) {
 	var below []dbos.WorkflowStatus
 
 	for parents := []string{id}; len(parents) > 0; parents = parents[1:] {
-		rows, err := c.store().Exact(dbos.WithFilterParentWorkflowID(parents[0]))
+		rows, err := v.Exact(dbos.WithFilterParentWorkflowID(parents[0]))
 		if err != nil {
 			return nil, fmt.Errorf("list the children of run %s: %w", parents[0], err)
 		}

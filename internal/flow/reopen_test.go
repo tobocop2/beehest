@@ -216,30 +216,48 @@ func TestResume_AFinishedPhaseDoesNotRunAgainWhenALaterPhaseFailed(t *testing.T)
 	assert.Equal(t, []string{"Work on the item.\n", "Second.\n", "Second.\n"}, prompts, "the first agent does not run again and the second does")
 }
 
-func TestRewindPoint_AReceiveOfAWaitGoesBackToTheDeadlineOfTheWaitOnlyOverReceives(t *testing.T) {
+func TestRewindPoint_ATakeOfAWaitGoesBackToTheDeadlineOfTheWaitOnlyOverTakes(t *testing.T) {
 	t.Parallel()
 
-	failed := dbos.StepInfo{StepID: 9, StepName: receiveStepName, Error: errFake}
+	failed := dbos.StepInfo{StepID: 9, StepName: takeStep, Error: errFake}
 
 	timed := []dbos.StepInfo{
 		{StepID: 5, StepName: "DBOS.setEvent"},
 		{StepID: 6, StepName: deadlineStep},
-		{StepID: 7, StepName: receiveStepName},
-		{StepID: 8, StepName: sleepStep},
+		{StepID: 7, StepName: takeStep},
+		{StepID: 8, StepName: takeStep},
 		failed,
 	}
 	assert.Equal(t, 6, rewindPoint(timed, failed), "a wait that counted nothing records its deadline again")
 
 	counted := []dbos.StepInfo{
 		{StepID: 5, StepName: deadlineStep},
-		{StepID: 6, StepName: receiveStepName},
-		{StepID: 7, StepName: sleepStep},
+		{StepID: 6, StepName: takeStep},
 		{StepID: 8, StepName: "DBOS.setEvent"},
 		failed,
 	}
-	assert.Equal(t, 9, rewindPoint(counted, failed), "a wait that counted a voice keeps its receive")
+	assert.Equal(t, 9, rewindPoint(counted, failed), "a wait that counted a voice keeps its take")
 
-	assert.Equal(t, 9, rewindPoint([]dbos.StepInfo{failed}, failed), "a receive with no step before it keeps its own step")
+	assert.Equal(t, 9, rewindPoint([]dbos.StepInfo{failed}, failed), "a take with no step before it keeps its own step")
+}
+
+func TestTookNothing_IsOnlyATakeWhoseRecordSaysThatItsTimeEnded(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		step string
+		out  any
+		want bool
+	}{
+		"a take that timed out":     {takeStep, `{"run":"r","timed_out":true}`, true},
+		"a take of a message":       {takeStep, `{"run":"r","seq":3,"message":{"topic":"t"}}`, false},
+		"another step":              {"recv:a#1", `{"timed_out":true}`, false},
+		"a record that is no JSON":  {takeStep, "{", false},
+		"a record that is no text":  {takeStep, 5, false},
+		"a take without its record": {takeStep, nil, false},
+	} {
+		assert.Equal(t, tc.want, tookNothing(dbos.StepInfo{StepName: tc.step, Output: tc.out}), name)
+	}
 }
 
 func TestOpenStart_AFinishedAgentStepClosesTheMarksBeforeIt(t *testing.T) {
