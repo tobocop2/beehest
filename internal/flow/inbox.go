@@ -378,7 +378,7 @@ func (c *Client) Send(item string, msg Outgoing) (string, error) {
 	id := cmp.Or(msg.Key, NewKey())
 	env := envelope{Topic: msg.Topic, Sender: msg.Sender, ID: id, Value: json.RawMessage(c.redact(string(msg.Value)))}
 
-	return id, c.put(id, func() error { return putMessage(c.flow, c.inbox, last.Status.ID, id, env) })
+	return id, c.put("beehest send", id, func() error { return putMessage(c.flow, c.inbox, last.Status.ID, id, env) })
 }
 
 // NewKey returns a fresh key for a message that a person sends.
@@ -386,24 +386,27 @@ func NewKey() string { return strings.ToLower(rand.Text()) }
 
 // UnsureSendError is the error of a write that began, so the store can have the message already. A repeat of the command with the key stores the message once.
 type UnsureSendError struct {
-	Key   string
-	Cause error
+	// Command is the command that repeats the message, such as beehest send.
+	Command string
+	Key     string
+	Cause   error
 }
 
+// Error names the place of the flag: after a text that follows --, a flag is a part of the text.
 func (u *UnsureSendError) Error() string {
-	return fmt.Sprintf("%s. The database can have the message already. To repeat the command, add --key %s to it, so the message is not stored twice", u.Cause, u.Key)
+	return fmt.Sprintf("%s. The database can have the message already. To repeat the command, put --key %s directly after %s, so the message is not stored twice", u.Cause, u.Key, u.Command)
 }
 
 func (u *UnsureSendError) Unwrap() error { return u.Cause }
 
 // put runs the write of a message with a key. The inbox opens first and an open stores nothing, so only an error of the write itself is unsure.
-func (c *Client) put(key string, write func() error) error {
+func (c *Client) put(command, key string, write func() error) error {
 	if err := c.inbox.Ready(c.flow); err != nil {
 		return err
 	}
 
 	if err := write(); err != nil {
-		return &UnsureSendError{Key: key, Cause: err}
+		return &UnsureSendError{Command: command, Key: key, Cause: err}
 	}
 
 	return nil

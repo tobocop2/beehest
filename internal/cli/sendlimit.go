@@ -145,7 +145,7 @@ func notAllAnswered(refused int, unknown []string, runs int, key string) error {
 	}
 
 	if len(unknown) > 0 {
-		problems = append(problems, fmt.Errorf("%w: %d of %d runs. If the database did not answer, check its server. To repeat the command, add --items %s --key %s to it, so no run gets the answer twice", errNotKnown, len(unknown), runs, strings.Join(unknown, ","), key))
+		problems = append(problems, fmt.Errorf("%w: %d of %d runs. If the database did not answer, check its server. To repeat the command, put --items %s --key %s directly after beehest answer, so no run gets the answer twice", errNotKnown, len(unknown), runs, strings.Join(unknown, ","), key))
 	}
 
 	return errors.Join(problems...)

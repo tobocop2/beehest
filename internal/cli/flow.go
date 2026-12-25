@@ -1474,7 +1474,7 @@ const answerLong = "Answer the question of a paused item.\n" +
 	"Narrow the runs with --project (the project of the run), --question (a text that the question holds) and --items (a list of item ids). A run must fit every selector that is set.\n" +
 	"Each run takes the answer as beehest answer <item> would send it, and keeps every refusal rule of that command: a run that refuses prints one line with the reason, and the other runs still take the answer. " +
 	"The command prints one line for each run. It exits 0 only when every run took the answer, and exits 1 when a run refused, when it is not known if a run took the answer, or when no run waits.\n" +
-	"A line says not known when the database did not answer or the command was stopped. The error then gives the flags to add when you repeat the command, so no run gets the answer twice."
+	"A line says not known when the database did not answer or the command was stopped. The error then gives the flags to put directly after beehest answer when you repeat the command, so no run gets the answer twice."
 
 func (f flowCommands) answerCommand() *cobra.Command {
 	var flag string

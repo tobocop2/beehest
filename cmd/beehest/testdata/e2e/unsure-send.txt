@@ -22,6 +22,12 @@ stderr 'gave up after 10s, because the database did not answer'
 repeatadvice beehestreal send ship-one --topic go now
 dbquery 1 'SELECT count(*) FROM beehest.messages WHERE topic = ''go'''
 
+# A text that starts with a dash follows --, and a flag after it would be a part of the text.
+silentdb 1
+! exec beehestreal send ship-one --topic go -- -1
+repeatadvice beehestreal send ship-one --topic go -- -1
+dbquery 2 'SELECT count(*) FROM beehest.messages WHERE topic = ''go'''
+
 exec beehestreal answer ship-one yes
 waitstatus 'paused: Second?'
 exec beehestreal answer ship-one yes

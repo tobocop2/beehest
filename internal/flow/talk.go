@@ -107,7 +107,7 @@ func (c *Client) Say(target string, msg TalkMessage) (string, error) {
 
 	id := cmp.Or(msg.Key, uuid.Must(uuid.NewV7()).String())
 
-	return id, c.put(id, func() error {
+	return id, c.put("beehest say", id, func() error {
 		return c.putTalk(open.ID, storedTalk{ID: id, Sender: msg.Sender, Text: c.redact(msg.Text)})
 	})
 }

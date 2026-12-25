@@ -576,18 +576,21 @@ func (c *Client) deliver(info RunInfo, reply Reply) (string, error) {
 	return info.Asked.picked(reply.Text), c.send(info, reply)
 }
 
+// answerRepeat is the command that repeats an answer and its note.
+const answerRepeat = "beehest answer"
+
 // send stores the note of an answer and then sends the answer.
 func (c *Client) send(info RunInfo, reply Reply) error {
 	if err := c.sayNote(info.ID, reply); err != nil {
 		var unsure *UnsureSendError
 		if errors.As(err, &unsure) {
-			return &UnsureSendError{Key: reply.Key, Cause: unsure.Cause} // the key of the answer also repeats its note
+			return &UnsureSendError{Command: answerRepeat, Key: reply.Key, Cause: unsure.Cause} // the key of the answer also repeats its note
 		}
 
 		return err
 	}
 
-	return c.put(reply.Key, func() error {
+	return c.put(answerRepeat, reply.Key, func() error {
 		return putMessage(c.flow, c.inbox, info.ID, answerTopic+"."+reply.Key, reply.envelope(info.Asked))
 	})
 }

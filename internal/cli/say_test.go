@@ -136,7 +136,7 @@ func TestStatusFollow_ALineThatTheStoreCanHaveNamesTheCommandThatRepeatsIt(t *te
 
 	stdout, _ := typed(t, rig, "don't stop\n", 1)
 
-	assert.Contains(t, stdout, "-- not known if sent: fake failure. To send it again with no second copy, run this in a shell: beehest say --key k1 item-fix-a-r1 -- 'don'\\''t stop'\n")
+	assert.Contains(t, stdout, "-- not known if sent: fake failure. To send it again with no second copy, run this in a shell: beehest say --config '"+rig.dir+"' --key k1 item-fix-a-r1 -- 'don'\\''t stop'\n")
 	assert.NotContains(t, stdout, "not sent")
 }
 

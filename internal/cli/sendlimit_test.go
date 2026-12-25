@@ -47,7 +47,7 @@ func endsAfter(ctx context.Context, d time.Duration) error {
 func (s slowStore) take(ctx context.Context, key string) error {
 	err := endsAfter(ctx, s.time)
 	if err != nil && s.writes {
-		return &flow.UnsureSendError{Key: key, Cause: err}
+		return &flow.UnsureSendError{Command: "beehest send", Key: key, Cause: err}
 	}
 
 	return err
@@ -173,7 +173,7 @@ func TestSendingCommands_AWriteThatBeganNamesOnlyTheRepeatWithTheKey(t *testing.
 
 			assert.Equal(t, 1, code)
 			assert.Contains(t, stderr, gaveUpText+": ")
-			assert.Contains(t, stderr, "To repeat the command, add --key k1 to it")
+			assert.Contains(t, stderr, "To repeat the command, put --key k1 directly after beehest send, so")
 			assert.NotContains(t, stderr, runAgainText)
 		})
 	}
@@ -223,7 +223,7 @@ func TestAnswerAll_ARunThatReachesTheLimitLeavesTheOthersTheirAnswer(t *testing.
 	assert.Equal(t, []string{"answer 12 yes key=k1", "answer 13 yes key=k1", "answer 14 yes key=k1"}, rig.steering.calls)
 	assert.Contains(t, stderr, "1 of 3 runs did not take the answer")
 	assert.Contains(t, stderr, "it is not known if some runs took the answer: 1 of 3 runs")
-	assert.Contains(t, stderr, "add --items 12 --key k1 to it")
+	assert.Contains(t, stderr, "put --items 12 --key k1 directly after beehest answer, so")
 	assert.NotContains(t, stderr, runAgainText)
 }
 
@@ -237,7 +237,7 @@ func TestAnswerAll_AWriteThatFailsForAnotherReasonIsNotKnownAndNotRefused(t *tes
 
 	assert.Equal(t, 1, code)
 	assert.Equal(t, "12\tanswered\n13\tnot known: fake failure\n14\tanswered\n", stdout)
-	assert.Contains(t, stderr, "add --items 13 --key k1 to it")
+	assert.Contains(t, stderr, "put --items 13 --key k1 directly after beehest answer, so")
 	assert.NotContains(t, stderr, "did not take the answer")
 }
 
@@ -249,5 +249,5 @@ func TestAnswerAll_AStopByThePersonEndsTheWholeCommand(t *testing.T) {
 	assert.Equal(t, 1, code)
 	assert.Equal(t, 10*time.Second, took)
 	assert.Equal(t, "12\tnot known: context canceled\n13\tnot known: context canceled\n14\tnot known: context canceled\n", stdout)
-	assert.Contains(t, stderr, "add --items 12,13,14 --key k1 to it")
+	assert.Contains(t, stderr, "put --items 12,13,14 --key k1 directly after beehest answer, so")
 }

@@ -14,19 +14,22 @@ const blockedInserts = `SELECT count(*) FROM pg_stat_activity WHERE datname = cu
 func TestClient_ACanceledCommandEndsItsBlockedSendAndNamesTheKeyThatRepeatsIt(t *testing.T) {
 	t.Parallel()
 
-	for name, send := range map[string]func(c *Client) error{
-		"send": func(c *Client) error {
+	for name, test := range map[string]struct {
+		command string
+		send    func(c *Client) error
+	}{
+		"send": {"beehest send", func(c *Client) error {
 			_, err := c.Send(testItem, Outgoing{Topic: "go", Key: "k1", Value: []byte(`"x"`)})
 
 			return err
-		},
-		"say": func(c *Client) error {
+		}},
+		"say": {"beehest say", func(c *Client) error {
 			_, err := c.Say(testItem, TalkMessage{Key: "k1", Sender: "cli:ann", Text: "x"})
 
 			return err
-		},
-		"answer":           func(c *Client) error { return c.Reply(testItem, Reply{Text: "x", Key: "k1"}) },
-		"answer with note": func(c *Client) error { return c.Reply(testItem, Reply{Text: "x", Note: "y", Key: "k1"}) },
+		}},
+		"answer":           {"beehest answer", func(c *Client) error { return c.Reply(testItem, Reply{Text: "x", Key: "k1"}) }},
+		"answer with note": {"beehest answer", func(c *Client) error { return c.Reply(testItem, Reply{Text: "x", Note: "y", Key: "k1"}) }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -59,7 +62,7 @@ func TestClient_ACanceledCommandEndsItsBlockedSendAndNamesTheKeyThatRepeatsIt(t 
 
 			done := make(chan error, 1)
 
-			go func() { done <- send(client) }()
+			go func() { done <- test.send(client) }()
 
 			waitOn(t, condition(func() bool {
 				var blocked int
@@ -70,7 +73,7 @@ func TestClient_ACanceledCommandEndsItsBlockedSendAndNamesTheKeyThatRepeatsIt(t 
 
 			err = receive(t, done)
 			require.ErrorIs(t, err, context.Canceled)
-			require.ErrorContains(t, err, "To repeat the command, add --key k1 to it")
+			require.ErrorContains(t, err, "To repeat the command, put --key k1 directly after "+test.command+", so")
 			require.NoError(t, client.Close())
 		})
 	}
@@ -128,7 +131,7 @@ func TestClient_AnInboxThatDoesNotOpenStoredNothingSoTheErrorNamesNoRepeat(t *te
 	client := &Client{flow: idleEngine(t, newHarness(t)).ctx, inbox: brokenInbox(t)}
 
 	began := false
-	err := client.put("k1", func() error {
+	err := client.put("beehest send", "k1", func() error {
 		began = true
 
 		return nil

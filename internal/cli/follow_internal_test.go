@@ -28,7 +28,7 @@ func TestFollowPrinter_ALineThatComesAfterTheCloseIsNotSent(t *testing.T) {
 		return nil
 	}
 
-	printer := newFollowPrinter(&out)
+	printer := newFollowPrinter(&out, "")
 	printer.sendLines(strings.NewReader("in time\n"), say)
 	printer.close()
 	printer.sendLines(strings.NewReader("too late\n"), say)
@@ -43,18 +43,20 @@ func TestFollowPrinter_AFailedReadOfTheKeyboardSaysSoUnlessTheViewClosed(t *test
 	const notice = "-- type a line and press Enter to send it to the agent. Each line is one message. Ctrl-C leaves this view, and the run goes on\n"
 
 	for name, test := range map[string]struct {
+		folder string
 		closed bool
 		want   string
 	}{
-		"open":   {want: notice + "-- this view reads the keyboard no more. Run beehest say fix-a <text> to send a message\n"},
-		"closed": {closed: true, want: notice},
+		"open":            {want: notice + "-- this view reads the keyboard no more. Run beehest say fix-a <text> to send a message\n"},
+		"a config folder": {folder: "my conf", want: notice + "-- this view reads the keyboard no more. Run beehest say --config 'my conf' fix-a <text> to send a message\n"},
+		"closed":          {closed: true, want: notice},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			var out bytes.Buffer
 
-			printer := newFollowPrinter(&out)
+			printer := newFollowPrinter(&out, test.folder)
 			printer.talkTo(flow.TalkRun{Item: "fix-a", ID: "item-fix-a-r1"})
 
 			if test.closed {

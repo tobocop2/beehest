@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -123,8 +124,8 @@ func (r *requests) Write(sent []byte) (int, error) {
 	return r.Writer.Write(sent)
 }
 
-// adviceFlags matches the flags that an error tells the person to add to the command.
-var adviceFlags = regexp.MustCompile(`add (--.+?) to it`)
+// adviceFlags matches the flags that an error tells the person to put into the command, and the command that they follow.
+var adviceFlags = regexp.MustCompile(`put (--.+?) directly after beehest (\w+)`)
 
 // cmdRepeatAdvice is "repeatadvice <command>": it does what the error of the last command tells the person to do, as printed. <command> is the last command, which runs again with the flags of the advice.
 func cmdRepeatAdvice(ts *testscript.TestScript, _ bool, args []string) {
@@ -140,7 +141,12 @@ func cmdRepeatAdvice(ts *testscript.TestScript, _ bool, args []string) {
 			ts.Fatalf("the error gives no repeat: %s", said)
 		}
 
-		args = append(args, strings.Fields(found[1])...)
+		place := slices.Index(args, found[2]) + 1
+		if place == 0 {
+			ts.Fatalf("the command has no %s, where the error puts the flags", found[2])
+		}
+
+		args = slices.Insert(args, place, strings.Fields(found[1])...)
 	}
 
 	ts.Logf("the repeat: %s", strings.Join(args, " "))
