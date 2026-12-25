@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -442,4 +443,18 @@ func runIsUniqueViolation_AKeyOrAUniqueIndexThatTwoRowsShare(t *testing.T, datab
 	require.Error(t, syntax)
 	assert.False(t, store.IsUniqueViolation(syntax))
 	assert.False(t, store.IsUniqueViolation(nil))
+}
+
+func TestIsConflict_ATransactionThatAnotherOneUndidIsOneAndNothingElseIs(t *testing.T) {
+	t.Parallel()
+
+	for code, want := range map[string]bool{"40001": true, "40P01": false, "23505": false} {
+		err := &pgconn.PgError{Code: code}
+
+		assert.Equal(t, want, store.IsConflict(err), code)
+		assert.Equal(t, want, store.IsConflict(fmt.Errorf("wrapped: %w", err)), code)
+	}
+
+	assert.False(t, store.IsConflict(sql.ErrNoRows))
+	assert.False(t, store.IsConflict(nil))
 }

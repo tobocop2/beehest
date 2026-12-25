@@ -112,12 +112,12 @@ func bareRewindQueuesOfFlow(t *testing.T) []string {
 }
 
 // An item rewind names its items queue and no partition. That is safe because an items queue has no partition. The three callers are the one that
-// puts a canceled item back on its queue, the one that puts a closed run back on that same queue (it gets the queue from the first caller, or none), and the one that names the queue of a failed item. A rewind onto a partitioned queue fails this test until
+// puts a canceled item back on its queue, the one that puts a closed run or a run with a canceled phase back on that same queue (it gets the queue from the first caller, or none), and the one that names the queue of a failed item. A rewind onto a partitioned queue fails this test until
 // it passes the partition too.
 func TestRewind_OnlyTheItemRewindsNameAQueueWithoutAPartition(t *testing.T) {
 	t.Parallel()
 
-	assert.ElementsMatch(t, []string{"reopenAgain", "replayClosed", "rewindQueue"}, bareRewindQueuesOfFlow(t),
+	assert.ElementsMatch(t, []string{"reopenAgain", "rewindOnQueue", "rewindQueue"}, bareRewindQueuesOfFlow(t),
 		"a rewind that names a queue and no partition keeps the old partition key: pass the partition, or add the caller here only if its queue has none")
 }
 
