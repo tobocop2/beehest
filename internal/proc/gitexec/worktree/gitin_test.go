@@ -94,9 +94,10 @@ func TestGitFailure_AToolThatCannotStartNamesTheSetupError(t *testing.T) {
 func TestGitIn_ReturnsWhenAChildOfGitKeepsTheOutputOpen(t *testing.T) {
 	state := t.TempDir()
 	pidFile := filepath.Join(state, "child.pid")
-	// The child holds the output pipe of git and loops until the cleanup kills it. Git ends only after the child wrote its pid, so the child runs when git ends.
+	// The child holds the output pipe of git and loops until the cleanup kills it, or until this test binary is gone: a killed binary runs no cleanup.
+	// Git ends only after the child wrote its pid, so the child runs when git ends.
 	script := "#!/bin/sh\n" +
-		"sh -c 'echo $$ > \"$1\"; while :; do sleep 0.05; done' child '" + pidFile + "' &\n" +
+		"sh -c 'echo $$ > \"$1\"; while kill -0 \"$2\" 2>/dev/null; do sleep 0.05; done' child '" + pidFile + "' " + strconv.Itoa(os.Getpid()) + " &\n" +
 		"while [ ! -s '" + pidFile + "' ]; do sleep 0.01; done\n" +
 		"exit 0\n"
 	bin := t.TempDir()

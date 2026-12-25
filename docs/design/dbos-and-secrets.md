@@ -47,7 +47,7 @@ Two `depguard` rules apply:
 - The enterprise DBOS module is never imported.
 - DBOS is imported only in `flow`.
 
-`make deps` checks that `go list -deps ./...` has no `go.dbos.dev` or viper.
+`make deps` checks that `go list -deps ./...` has no `go.dbos.dev` or viper. It also checks that `THIRD_PARTY_NOTICES` is current and that each linked library has an allowed licence.
 
 DBOS links `crypto/tls` through its Postgres driver. It links `net/http` through an enterprise entitlement check that runs only when auto-upgrade is on. So both are allowed in dependencies.
 

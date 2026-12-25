@@ -103,6 +103,8 @@ AI_RULEZ_VERSION := v5.9.2
 GITLEAKS_VERSION := v8.30.1
 # make mutation and make mutation-pr run gremlins. scripts/mutation-pr.sh reads the JSON report of this version.
 GREMLINS_VERSION := v0.8.0
+# scripts/notices.sh runs go-licenses.
+GO_LICENSES_VERSION := v2.0.1
 # make goreleaser-install installs this goreleaser. make setup, the CI snapshot job and the tag workflow in .github/workflows/release.yaml all run it.
 GORELEASER_VERSION := v2.20.2
 BIN := bin/beehest
@@ -110,13 +112,13 @@ REMEDY := bin/remedy
 
 DEADCODE_VERSION := golang.org/x/tools/cmd/deadcode@v0.51.0
 
-.PHONY: setup go-test-coverage-install govulncheck-install gotestsum-install gitleaks-install golangci-lint-version lint-version ai-rulez-version ai-rulez-install contract-tools-install test-real-tools test-real-slurm liter-llm-native deps deadcode build remedy goreleaser-install release-snapshot format format-check lint lint-darwin vet vuln test test-times test-times-new test-examples coverage smoke smoke-agent smoke-sandbox mutation mutation-pr \
+.PHONY: setup go-licenses-install notices notices-check go-test-coverage-install govulncheck-install gotestsum-install gitleaks-install golangci-lint-version lint-version ai-rulez-version ai-rulez-install contract-tools-install test-real-tools test-real-slurm liter-llm-native deps deadcode build remedy goreleaser-install release-snapshot format format-check lint lint-darwin vet vuln test test-times test-times-new test-examples coverage smoke smoke-agent smoke-sandbox mutation mutation-pr \
 	governance-generate governance-validate governance-verify chat-commands clean check check-darwin
 
 setup:  ## Install the Go tools and generate the agent files
 	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 	$(MAKE) ai-rulez-install
-	$(MAKE) go-test-coverage-install govulncheck-install gotestsum-install gitleaks-install
+	$(MAKE) go-test-coverage-install govulncheck-install gotestsum-install gitleaks-install go-licenses-install
 	$(call GO_TOOL_AT,deadcode,golang.org/x/tools,$(word 2,$(subst @, ,$(DEADCODE_VERSION)))) || go install $(DEADCODE_VERSION)
 	go install github.com/go-gremlins/gremlins/cmd/gremlins@$(GREMLINS_VERSION)
 	$(MAKE) goreleaser-install
@@ -134,6 +136,15 @@ gotestsum-install:  ## Install gotestsum $(GOTESTSUM_VERSION) into the Go bin fo
 
 gitleaks-install:  ## Install gitleaks $(GITLEAKS_VERSION) into the Go bin folder
 	$(call GO_TOOL_AT,gitleaks,github.com/zricethezav/gitleaks/v8,$(GITLEAKS_VERSION)) || go install github.com/zricethezav/gitleaks/v8@$(GITLEAKS_VERSION)
+
+go-licenses-install:  ## Install go-licenses $(GO_LICENSES_VERSION) into the Go bin folder
+	$(call GO_TOOL_AT,go-licenses,github.com/google/go-licenses/v2,$(GO_LICENSES_VERSION)) || go install github.com/google/go-licenses/v2@$(GO_LICENSES_VERSION)
+
+notices: go-licenses-install  ## Write THIRD_PARTY_NOTICES again, after a change of the dependencies
+	PATH="$(GO_INSTALL_DIR):$$PATH" sh scripts/notices.sh write
+
+notices-check: go-licenses-install  ## Fail if a linked library has no allowed licence or THIRD_PARTY_NOTICES is not current
+	PATH="$(GO_INSTALL_DIR):$$PATH" sh scripts/notices.sh check
 
 golangci-lint-version:  ## Print the golangci-lint version that CI and make setup use
 	@echo $(GOLANGCI_LINT_VERSION)
@@ -200,7 +211,7 @@ vet:
 	go vet ./...
 
 # No package of the module may link DBOS Conductor, the enterprise module, viper or the shell interpreter. net/http and crypto/tls are allowed in dependencies: DBOS links both, and TestRun_OpensNoNetworkSocket proves beehest opens no connection. The depguard rule no-http-client keeps net/http out of beehest's own code.
-deps:  ## Fail if the binary links a forbidden dependency
+deps: notices-check  ## Fail if the binary links a forbidden dependency or a licence notice is missing
 	@if go list -deps ./... | grep -E '^(go\.dbos\.dev|github\.com/spf13/viper|mvdan\.cc/sh/v3/interp)'; then echo "forbidden dependency in the module"; exit 1; fi
 
 # deadcode -test counts the tests as entry points, so it reports a function that nothing calls, not even a test.
