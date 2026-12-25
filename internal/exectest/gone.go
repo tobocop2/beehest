@@ -13,7 +13,8 @@ const gonePoll = 50 * time.Millisecond
 // LoopUntil returns a shell loop that waits until the shell command cond succeeds.
 //
 // The loop also ends when the test process that called LoopUntil is gone. A killed test run runs no cleanup, so the file that cond waits for never comes.
-// Do not run the loop in a sandbox that refuses signals: there it ends at once.
+// Do not run the loop where it cannot signal the test process: in a sandbox that refuses signals, in another PID namespace or as another user. There it ends at
+// once.
 func LoopUntil(cond string) string {
 	return fmt.Sprintf("until %s || ! kill -0 %d 2>/dev/null; do sleep %g; done", cond, os.Getpid(), gonePoll.Seconds())
 }
