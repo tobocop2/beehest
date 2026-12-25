@@ -494,7 +494,16 @@ func launchWords(spec Spec, p Profile, runDir string) (Launch, []string, string)
 		return Launch{}, nil, problem
 	}
 
-	return launch, words, cmp.Or(writeFiles(runDir, launch.Files), copyFolders(runDir, launch.Copies))
+	return launch, words, cmp.Or(writeFiles(runDir, launch.Files), copyFolders(runDir, launch.Copies), copyToLogin(spec, launch.LoginCopies))
+}
+
+// copyToLogin copies each folder of copies into the login folder of a confined run. It returns why it cannot, or "".
+func copyToLogin(spec Spec, copies map[string]string) string {
+	if len(copies) == 0 {
+		return ""
+	}
+
+	return copyFolders(loginFolder(spec), copies)
 }
 
 // commandOf returns the command of the run with the environment env: the words that start the CLI, then the arguments, with the prompt and its end

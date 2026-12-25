@@ -41,7 +41,7 @@ func TestSandbox_ARunThatMayStartNoSubagentKeepsTheVariablesOfTheSandbox(t *test
 
 	launch := gemini.New(noFile).Sandbox(agent.SandboxPlan{Temp: "/state/temp"}, agent.LaunchInput{RunDir: "/run"})
 
-	assert.Len(t, launch.Env, 5)
+	assert.Len(t, launch.Env, 6)
 	assert.Equal(t, "/state/temp/zsh", launch.Env["TMPPREFIX"])
 	assert.Equal(t, "false", launch.Env["GEMINI_SANDBOX"])
 	assert.Equal(t, "/run/gemini-system-settings.json", launch.Env["GEMINI_CLI_SYSTEM_SETTINGS_PATH"])

@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,6 +28,7 @@ const (
 	keychainText = "L414-SECRET-the-keychain-file"
 	dotenvText   = "L414-SECRET-the-dotenv-file"
 	outsideText  = "L414-SECRET-the-folder-outside-the-plan"
+	cacheText    = "L1973-CACHE-the-source-of-a-module"
 )
 
 // dotenvNames are the .env files of the work folder that a row puts there: one at the top, one whose name only starts with .env, and one in a folder.
@@ -155,10 +158,22 @@ func runOpenCode(t *testing.T, sandboxed bool, rules map[string]string, dotenv [
 	scripted := newScriptedModel(t, files.script())
 	settings := providerConfig(t, scripted.url(), rules)
 
+	var box *model.Sandbox
+	if sandboxed {
+		box = &model.Sandbox{Network: []string{"127.0.0.1"}}
+	}
+
+	return runOpenCodeStep(t, rig, scripted, settings, box)
+}
+
+// runOpenCodeStep runs one step of the rig with the settings of the runner, against the scripted model. A nil box is a step with no sandbox.
+func runOpenCodeStep(t *testing.T, rig *sandboxRig, scripted *scriptedModel, settings []byte, box *model.Sandbox) opencodeRun {
+	t.Helper()
+
 	// The runner folder holds the opencode.json that a confined run seeds into its login folder. A step with no sandbox reads the global config of the home folder instead.
 	paths := []string{filepath.Join(rig.home, "login", "opencode", "opencode.json")}
-	if !sandboxed {
-		paths = append(paths, filepath.Join(files.home, ".config", "opencode", "opencode.json"))
+	if box == nil {
+		paths = append(paths, filepath.Join(rig.home, ".config", "opencode", "opencode.json"))
 	}
 
 	for _, path := range paths {
@@ -169,10 +184,7 @@ func runOpenCode(t *testing.T, sandboxed bool, rules map[string]string, dotenv [
 	req := request()
 	req.Prompt, req.Model, req.Resume = "Read the files that the plan names.", "fake/fake-model", ""
 	req.Timeout, req.IdleTimeout = 4*time.Minute, 4*time.Minute
-
-	if sandboxed {
-		req.Sandbox = &model.Sandbox{Network: []string{"127.0.0.1"}}
-	}
+	req.Sandbox = box
 
 	result, err := rig.f.agents.Run(t.Context(), req)
 	require.NoError(t, err)
@@ -288,4 +300,51 @@ func TestRealOpenCode_TheDefaultRulesOfOpenCodeRefuseTheReadsOutsideTheWorkFolde
 	}
 
 	assert.NotContains(t, strings.Join(got.tools, "\n"), "Permission denied", "OpenCode refused the call before the shell ran it\n"+got.describe())
+}
+
+// TestRealOpenCode_AStepThatNamesNoNetworkReachesTheModelServerOfItsProviderAndReadsTheModuleCache runs a step whose sandbox names no network, with the default rules of OpenCode. The scripted
+// model listens on a loopback port, so an answer of the model proves that the enforcer opened the port of the provider. The model asks for a file of the module cache with the read tool, for the
+// Go variables of the shell, for a write into the cache, and for a connect to another loopback port.
+func TestRealOpenCode_AStepThatNamesNoNetworkReachesTheModelServerOfItsProviderAndReadsTheModuleCache(t *testing.T) {
+	t.Parallel()
+	requireOpenCode(t)
+
+	program, err := exec.LookPath("opencode")
+	require.NoError(t, err)
+
+	cache, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+
+	source := filepath.Join(cache, "dep.go")
+	require.NoError(t, os.WriteFile(source, []byte(cacheText+"\n"), 0o600))
+
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	t.Cleanup(other.Close)
+
+	shell := func(command string) modelStep {
+		return modelStep{tool: "bash", args: map[string]string{"command": command, "description": "check the sandbox"}}
+	}
+	scripted := newScriptedModel(t, []modelStep{
+		{tool: "read", args: map[string]string{"filePath": source}},
+		shell(`echo "go=$GOMODCACHE,$GOPROXY,$GOTOOLCHAIN"`),
+		shell("echo changed >> " + source),
+		shell("curl -sS --noproxy '*' " + other.URL + " && echo reached"),
+		{say: "done"},
+	})
+
+	rig := openCodeRig(t, program)
+	rig.recordFills(cache, "")
+
+	got := runOpenCodeStep(t, rig, scripted, providerConfig(t, scripted.url(), nil), &model.Sandbox{})
+
+	require.Equal(t, agent.OutcomeExited, got.result.Outcome, got.describe())
+	require.Len(t, got.tools, 4, "the model answered each request\n"+got.describe())
+	assert.Contains(t, got.tools[0], cacheText, "the read tool reads the module cache\n"+got.describe())
+	assert.Contains(t, got.tools[1], "go="+cache+",off,local", got.describe())
+	assert.Regexp(t, `(?i)permission denied|not permitted|read-only`, got.tools[2], "the shell cannot write the cache\n"+got.describe())
+	assert.NotContains(t, got.tools[3], "reached", "another port of the machine stays closed\n"+got.describe())
+
+	raw, err := os.ReadFile(source)
+	require.NoError(t, err)
+	assert.Equal(t, cacheText+"\n", string(raw))
 }

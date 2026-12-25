@@ -21,6 +21,7 @@ const (
 	geminiOAuthText    = "L893-LOGIN-oauth-creds"
 	geminiAccountsText = "L893-LOGIN-google-accounts"
 	geminiSettingsText = "L893-SECRET-settings-of-the-operator"
+	geminiSkillText    = "L1973-SKILL-review"
 )
 
 // reportingGemini is a program that answers as Gemini does and reports on stderr what it sees and what it can do. The first line of its prompt is a folder outside the plan, and the
@@ -36,6 +37,12 @@ if [ "$TMPDIR" = "$(dirname "$GEMINI_CLI_HOME")" ]; then echo "tmpdir=plan-temp"
 echo "oauth=$(cat "$GEMINI_CLI_HOME/.gemini/oauth_creds.json" 2>/dev/null)" >&2
 echo "accounts=$(cat "$GEMINI_CLI_HOME/.gemini/google_accounts.json" 2>/dev/null)" >&2
 echo "settings=$(cat "$GEMINI_CLI_HOME/.gemini/settings.json" 2>/dev/null)" >&2
+echo "skill=$(cat "$GEMINI_CLI_HOME/.gemini/skills/review/SKILL.md" 2>/dev/null)" >&2
+echo "go=$GOPROXY,$GOTOOLCHAIN" >&2
+echo "module=$(cat "$GOMODCACHE/dep.go" 2>/dev/null)" >&2
+if (echo changed >> "$GOMODCACHE/dep.go") 2>/dev/null; then echo "cache=written" >&2; else echo "cache=refused" >&2; fi
+if mkdir -p "$GOCACHE" 2>/dev/null; then echo "build-cache=written" >&2; else echo "build-cache=refused" >&2; fi
+case " $* " in *" --include-directories $GOMODCACHE "*) echo "cache-folder=named" >&2 ;; esac
 echo "shared=$(cat "$shared" 2>/dev/null)" >&2
 if echo escaped > "$outside/escaped.txt" 2>/dev/null; then echo "outside=written" >&2; else echo "outside=refused" >&2; fi
 echo '{"type":"init","session_id":"s1","model":"gemini-2.5-pro"}'
@@ -75,12 +82,20 @@ func runGemini(t *testing.T, sandboxed bool) geminiRun {
 		require.NoError(t, os.WriteFile(filepath.Join(shared, name), []byte(text), 0o600))
 	}
 
+	require.NoError(t, os.MkdirAll(filepath.Join(shared, "skills", "review"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(shared, "skills", "review", "SKILL.md"), []byte(geminiSkillText), 0o600))
+
+	cache := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(cache, "dep.go"), []byte(cacheText), 0o600))
+	rig.recordFills(cache, "")
+
 	outside := filepath.Join(t.TempDir(), "outside")
 	require.NoError(t, os.MkdirAll(outside, 0o700))
 
 	req := request()
 	req.Prompt, req.Model, req.Resume = outside+"\n"+filepath.Join(shared, "oauth_creds.json")+"\n", "gemini-2.5-pro", ""
 	req.Timeout, req.IdleTimeout = time.Minute, time.Minute
+	req.Skills = []string{"review"}
 
 	if sandboxed {
 		req.Sandbox = &model.Sandbox{}
@@ -103,6 +118,12 @@ func TestAgentRun_AGeminiStepWithASandboxPlanRunsTheWholeCliUnderTheEnforcer(t *
 	assert.Contains(t, got.result.Stderr, "oauth="+geminiOAuthText+"\n", "the login file is copied into the login folder of the run")
 	assert.Contains(t, got.result.Stderr, "accounts="+geminiAccountsText+"\n", "the second login file is copied too")
 	assert.Contains(t, got.result.Stderr, "settings=\n", "the settings file of the operator is not copied")
+	assert.Contains(t, got.result.Stderr, "skill="+geminiSkillText+"\n", "the declared skill lies in the folder that Gemini loads skills from")
+	assert.Contains(t, got.result.Stderr, "go=off,local\n", "the go command of the shell asks no network")
+	assert.Contains(t, got.result.Stderr, "module="+cacheText+"\n", "the module cache is readable")
+	assert.Contains(t, got.result.Stderr, "cache=refused\n", "the module cache is read only")
+	assert.Contains(t, got.result.Stderr, "build-cache=written\n", "the go command can write its build cache")
+	assert.Contains(t, got.result.Stderr, "cache-folder=named\n", "the file tools get the module cache")
 	assert.Contains(t, got.result.Stderr, "shared=\n", "the folder of the runner is closed to the confined program")
 	assert.Contains(t, got.result.Stderr, "outside=refused\n", "a write outside the plan is refused")
 	assert.NoFileExists(t, got.escaped, "the file is absent on disk: the enforcer refused the write")
@@ -116,6 +137,7 @@ func TestAgentRun_AGeminiStepWithNoSandboxPlanIsNotConfined(t *testing.T) {
 
 	require.Equal(t, agent.OutcomeExited, got.result.Outcome, "note=%s stderr=%s", got.result.Note, got.result.Stderr)
 	assert.Contains(t, got.result.Stderr, "sandbox=unset\n")
+	assert.Contains(t, got.result.Stderr, "skill="+geminiSkillText+"\n", "the program reads the skill in the folder of the runner")
 	assert.Contains(t, got.result.Stderr, "settings="+geminiSettingsText+"\n", "the program reads the folder of the runner")
 	assert.Contains(t, got.result.Stderr, "shared="+geminiOAuthText+"\n")
 	assert.Contains(t, got.result.Stderr, "outside=written\n")
