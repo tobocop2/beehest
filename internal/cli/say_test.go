@@ -128,6 +128,18 @@ func TestStatusFollow_SaysWhenALineCouldNotBeSent(t *testing.T) {
 	assert.Contains(t, stdout, "-- not sent: fake failure\n")
 }
 
+func TestStatusFollow_ALineThatTheStoreCanHaveNamesTheCommandThatRepeatsIt(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+	rig.steering.err = &flow.UnsureSendError{Key: "k1", Cause: errFake}
+
+	stdout, _ := typed(t, rig, "don't stop\n", 1)
+
+	assert.Contains(t, stdout, "-- not known if sent: fake failure. To send it again with no second copy, run this in a shell: beehest say --key k1 item-fix-a-r1 -- 'don'\\''t stop'\n")
+	assert.NotContains(t, stdout, "not sent")
+}
+
 func TestStatusFollow_ARunThatTakesNoMessageIsFollowedReadOnly(t *testing.T) {
 	t.Parallel()
 

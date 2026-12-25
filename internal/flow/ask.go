@@ -3,7 +3,6 @@ package flow
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -552,6 +551,18 @@ func (c *Client) Answer(item string, reply Reply) (string, error) {
 	return c.deliver(info, reply)
 }
 
+// AnswerWithin is Answer that also ends when ctx ends. The client stays open, so a caller that gives up on one run can go on with the next.
+func (c *Client) AnswerWithin(ctx context.Context, item string, reply Reply) (string, error) {
+	limited, cancel := dbos.WithCancelCause(c.flow.(dbos.Context)) //nolint:errcheck,forcetypeassert // NewClient of the library returns its context
+	defer cancel(nil)
+	defer context.AfterFunc(ctx, func() { cancel(context.Cause(ctx)) })()
+
+	one := *c
+	one.flow = limited
+
+	return one.Answer(item, reply) //nolint:contextcheck // the copy of the client holds the context
+}
+
 // deliver sends an answer to the inbox of the run, after the open wait accepts it. The key of the message is the key of the answer under the reserved topic, so it cannot equal the key of a beehest send: that key may not start with the reserved prefix.
 func (c *Client) deliver(info RunInfo, reply Reply) (string, error) {
 	text, err := info.Asked.takes(reply)
@@ -559,7 +570,7 @@ func (c *Client) deliver(info RunInfo, reply Reply) (string, error) {
 		return "", err
 	}
 
-	reply.Key = cmp.Or(reply.Key, strings.ToLower(rand.Text()))
+	reply.Key = cmp.Or(reply.Key, NewKey())
 	reply.Text = c.redact(text)
 
 	return info.Asked.picked(reply.Text), c.send(info, reply)
@@ -568,10 +579,17 @@ func (c *Client) deliver(info RunInfo, reply Reply) (string, error) {
 // send stores the note of an answer and then sends the answer.
 func (c *Client) send(info RunInfo, reply Reply) error {
 	if err := c.sayNote(info.ID, reply); err != nil {
+		var unsure *UnsureSendError
+		if errors.As(err, &unsure) {
+			return &UnsureSendError{Key: reply.Key, Cause: unsure.Cause} // the key of the answer also repeats its note
+		}
+
 		return err
 	}
 
-	return putMessage(context.Background(), c.inbox, info.ID, answerTopic+"."+reply.Key, reply.envelope(info.Asked))
+	return c.put(reply.Key, func() error {
+		return putMessage(c.flow, c.inbox, info.ID, answerTopic+"."+reply.Key, reply.envelope(info.Asked))
+	})
 }
 
 // picked returns the text when the wait sets choices, or an empty text when it sets none.

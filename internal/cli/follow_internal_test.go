@@ -10,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/flow"
 )
 
 func TestFollowPrinter_ALineThatComesAfterTheCloseIsNotSent(t *testing.T) {
@@ -53,7 +55,7 @@ func TestFollowPrinter_AFailedReadOfTheKeyboardSaysSoUnlessTheViewClosed(t *test
 			var out bytes.Buffer
 
 			printer := newFollowPrinter(&out)
-			printer.talkTo("fix-a")
+			printer.talkTo(flow.TalkRun{Item: "fix-a", ID: "item-fix-a-r1"})
 
 			if test.closed {
 				printer.close()

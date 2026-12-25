@@ -136,6 +136,8 @@ type Messaging interface {
 	// Answer sends an answer to the open wait of an item and returns the choice that it sent, or an empty text when the wait sets none.
 	// A wait that names people needs the name of the person in From.
 	Answer(item string, reply flow.Reply) (string, error)
+	// AnswerWithin is Answer that also ends when the context ends, and leaves the client open.
+	AnswerWithin(ctx context.Context, item string, reply flow.Reply) (string, error)
 	// Send puts a message on the inbox of the open run of an item and returns its id.
 	Send(item string, msg flow.Outgoing) (string, error)
 	// Say stores a message for the agent of the open run of a run id or an item id, and returns the id of the message.
@@ -159,6 +161,8 @@ type Flow struct {
 	Client func(context.Context, config.Config, flow.Options) (Steering, error)
 	// Now is the clock that status counts the time left to a deadline against. A nil value reads the system clock.
 	Now func() time.Time
+	// SendLimit is how long a command waits for the database to take one message. Zero means sendLimit.
+	SendLimit time.Duration
 }
 
 // flowCommands holds what the five commands share: the process environment, the build version and the factories.
@@ -1380,42 +1384,24 @@ func (m manyAnswer) checkItems() error {
 }
 
 // answerMany answers every waiting run that fits the selectors, one run at a time through the answer of a single run.
-// It prints one line for each run and goes on after a refusal. The error says how many runs refused.
-func answerMany(out io.Writer, client Steering, m manyAnswer, reply flow.Reply) error {
+// It prints one line for each run and goes on after a run that did not take the answer. All runs get the answer under one key, which counts within its run, so one key repeats the whole command.
+func answerMany(out io.Writer, client sender, m manyAnswer, reply flow.Reply) error {
 	infos, err := client.Status()
 	if err != nil {
 		return err
 	}
+
+	client.limit.Stop() // from here each run has a limit of its own
 
 	items := m.picked(infos)
 	if len(items) == 0 {
 		return errNoWaiting
 	}
 
-	if refused := replyAll(out, client, items, reply); refused > 0 {
-		return fmt.Errorf("%w: %d of %d runs did not take the answer", errNotTaken, refused, len(items))
-	}
+	reply.Key = cmp.Or(reply.Key, flow.NewKey())
+	refused, unknown := client.replyAll(out, items, reply)
 
-	return nil
-}
-
-// replyAll answers each item in turn and returns how many refused.
-func replyAll(out io.Writer, client Steering, items []string, reply flow.Reply) int {
-	return countRefused(items, func(item string) bool { return replyTo(out, client, item, reply) })
-}
-
-// replyTo answers one item, prints its line, and reports whether the run took the answer.
-func replyTo(out io.Writer, client Steering, item string, reply flow.Reply) bool {
-	choice, err := client.Answer(item, reply)
-	if err != nil {
-		_, _ = fmt.Fprintf(out, "%s\trefused: %s\n", item, model.OneLine(err.Error()))
-
-		return false
-	}
-
-	printAnswered(out, item, choice)
-
-	return true
+	return notAllAnswered(refused, unknown, len(items), reply.Key)
 }
 
 // printAnswered prints the line of a run that took an answer, with the choice that it got when the wait sets choices.
@@ -1453,7 +1439,7 @@ func (m *manyAnswer) addFlags(command *cobra.Command) {
 // answer runs beehest answer: one item, or with --all every run that the selectors pick.
 func (f flowCommands) answer(cmd *cobra.Command, flag string, many manyAnswer, reply flow.Reply, args []string) error {
 	if many.all {
-		return f.withClient(cmd, flag, func(client Steering) error {
+		return f.withSender(cmd, flag, func(client sender) error {
 			reply.Text = strings.Join(args, " ")
 
 			return answerMany(cmd.OutOrStdout(), client, many, reply)
@@ -1462,7 +1448,7 @@ func (f flowCommands) answer(cmd *cobra.Command, flag string, many manyAnswer, r
 
 	reply.Text = strings.Join(args[1:], " ")
 
-	return f.withClient(cmd, flag, func(client Steering) error { return answerOne(cmd.OutOrStdout(), client, args[0], reply) })
+	return f.withSender(cmd, flag, func(client sender) error { return answerOne(cmd.OutOrStdout(), client, args[0], reply) })
 }
 
 // answerOne answers one item. It prints a line only for a wait with choices, so the person sees which choice a number picked.
@@ -1487,7 +1473,8 @@ const answerLong = "Answer the question of a paused item.\n" +
 	"Add --all to give the same answer to every run that beehest status shows as paused with a question, and give the text alone, with no item. " +
 	"Narrow the runs with --project (the project of the run), --question (a text that the question holds) and --items (a list of item ids). A run must fit every selector that is set.\n" +
 	"Each run takes the answer as beehest answer <item> would send it, and keeps every refusal rule of that command: a run that refuses prints one line with the reason, and the other runs still take the answer. " +
-	"The command prints one line for each run. It exits 0 only when every run took the answer, and exits 1 when a run refused or when no run waits."
+	"The command prints one line for each run. It exits 0 only when every run took the answer, and exits 1 when a run refused, when it is not known if a run took the answer, or when no run waits.\n" +
+	"A line says not known when the database did not answer or the command was stopped. The error then gives the flags to add when you repeat the command, so no run gets the answer twice."
 
 func (f flowCommands) answerCommand() *cobra.Command {
 	var flag string

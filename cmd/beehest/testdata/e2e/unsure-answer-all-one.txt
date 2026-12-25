@@ -1,0 +1,55 @@
+# One command answers two runs, and the reply to the first answer is lost. The second run still gets its answer.
+[!postgres] skip 'BEEHEST_TEST_POSTGRES is not set, so the script about a silent database is skipped'
+pgdatabase
+isolate
+
+exec git init -q -b main origin
+exec git -C origin add readme.txt
+exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m start
+
+subst config/projects/local.star
+
+exec beehestreal item add local ship-parent --title 'Parent' --body-file body.txt
+# This command makes the tables of the new database. The run and the status that follow would else make them at the same time, and one of the two would fail.
+exec beehestreal status
+exec beehestreal run ship-parent local --workflow flow/fan.star &
+waitstatus 'paused: First one?'
+waitstatus 'paused: First two?'
+
+env E2E_SEND_LIMIT=10s
+silentdb 1
+! exec beehestreal answer --all yes
+stdout -count=1 '\tanswered$'
+stdout -count=1 '\tnot known: the database did not answer within 10s$'
+! stdout 'refused'
+waitstatus 'paused: Second one?'
+waitstatus 'paused: Second two?'
+repeatadvice beehestreal answer --all yes
+dbquery 2 'SELECT count(*) FROM beehest.messages WHERE topic = ''beehest.answer'''
+
+exec beehestreal answer --all yes
+wait
+
+-- origin/readme.txt --
+The source repository.
+-- body.txt --
+Ship it.
+-- config/projects/local.star --
+project(
+    source      = "@WORK@/origin",
+    base_branch = "main",
+    gate        = "true",
+    test_report = "r.xml",
+)
+-- flow/fan.star --
+def ask(item):
+    wait(name = "first", question = "First %s?" % item.title)
+    wait(name = "second", question = "Second %s?" % item.title)
+
+def main(item):
+    ids = []
+    for title in ["one", "two"]:
+        made = item_create(name = "create-" + title, key = title, title = title, body = title, parent = item.id)
+        ids.append(made.id)
+    runs = spawn(items = ids, entry = "ask", name = "fan")
+    gather(runs, name = "fan")

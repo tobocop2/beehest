@@ -375,10 +375,38 @@ func (c *Client) Send(item string, msg Outgoing) (string, error) {
 		return "", err
 	}
 
-	id := cmp.Or(msg.Key, strings.ToLower(rand.Text()))
+	id := cmp.Or(msg.Key, NewKey())
 	env := envelope{Topic: msg.Topic, Sender: msg.Sender, ID: id, Value: json.RawMessage(c.redact(string(msg.Value)))}
 
-	return id, putMessage(context.Background(), c.inbox, last.Status.ID, id, env)
+	return id, c.put(id, func() error { return putMessage(c.flow, c.inbox, last.Status.ID, id, env) })
+}
+
+// NewKey returns a fresh key for a message that a person sends.
+func NewKey() string { return strings.ToLower(rand.Text()) }
+
+// UnsureSendError is the error of a write that began, so the store can have the message already. A repeat of the command with the key stores the message once.
+type UnsureSendError struct {
+	Key   string
+	Cause error
+}
+
+func (u *UnsureSendError) Error() string {
+	return fmt.Sprintf("%s. The database can have the message already. To repeat the command, add --key %s to it, so the message is not stored twice", u.Cause, u.Key)
+}
+
+func (u *UnsureSendError) Unwrap() error { return u.Cause }
+
+// put runs the write of a message with a key. The inbox opens first and an open stores nothing, so only an error of the write itself is unsure.
+func (c *Client) put(key string, write func() error) error {
+	if err := c.inbox.Ready(c.flow); err != nil {
+		return err
+	}
+
+	if err := write(); err != nil {
+		return &UnsureSendError{Key: key, Cause: err}
+	}
+
+	return nil
 }
 
 // openRunOf returns the open run of an item that a build of this version can finish. beehest send and the to keyword of send share it.
