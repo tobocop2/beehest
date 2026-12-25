@@ -2,6 +2,9 @@ package flow
 
 import (
 	"database/sql"
+	"os"
+	"path/filepath"
+	"regexp"
 	"testing"
 	"time"
 
@@ -174,6 +177,52 @@ func TestSend_AStoreThatStaysBrokenFailsTheRunAfterTheLastTry(t *testing.T) {
 	err = receive(t, sendTo(t, engine, "item-21-r1"))
 	require.ErrorContains(t, err, "read the messages to run item-21-r1")
 	assert.Equal(t, sendRetries, countIn(t, h, triedAgain))
+}
+
+// retryDelay finds the wait before a new try of a step in a line of the log.
+var retryDelay = regexp.MustCompile(triedAgain + `.* delay=(\S+)`)
+
+// waitsBetweenTries are the waits before the new tries of the steps that the log of the harness holds, in their order.
+func waitsBetweenTries(t *testing.T, h *harness) []time.Duration {
+	t.Helper()
+
+	data, err := os.ReadFile(filepath.Join(h.opts.StateDir, logFileName))
+	require.NoError(t, err)
+
+	var waits []time.Duration
+
+	for _, found := range retryDelay.FindAllSubmatch(data, -1) {
+		wait, err := time.ParseDuration(string(found[1]))
+		require.NoError(t, err)
+
+		waits = append(waits, wait)
+	}
+
+	return waits
+}
+
+// The waits are 1, 2, 4, 8 and 16 polls and then nine times 30 polls. The poll of an engine is one second, so a send keeps trying for five minutes. The library moves each wait by up to a twentieth.
+func TestSend_TheWaitsBetweenTheTriesLast301PollsInAll(t *testing.T) {
+	t.Parallel()
+
+	const poll = time.Millisecond
+
+	h := newHarness(t)
+	engine := retryingAfter(t, h, poll)
+
+	_, err := inboxSQL(t, h).ExecContext(t.Context(), hideMessages)
+	require.NoError(t, err)
+	require.Error(t, receive(t, sendTo(t, engine, "item-21-r1")))
+
+	var total time.Duration
+
+	waits := waitsBetweenTries(t, h)
+	for _, wait := range waits {
+		total += wait
+	}
+
+	require.Len(t, waits, sendRetries)
+	assert.InEpsilon(t, 301*poll, total, 0.05, "the waits were %s", waits)
 }
 
 func TestSend_ARefusalIsNotTriedAgain(t *testing.T) {

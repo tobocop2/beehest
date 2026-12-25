@@ -110,6 +110,18 @@ func TestAgents_ReviewCheckoutHasTheSamePathOnARerun(t *testing.T) {
 	assert.NoDirExists(t, dirs[0], "the folder is discarded when the step ends")
 }
 
+func TestWorktrees_ReviewCheckoutOfARunIsBelowTheFolderOfItsStateFolder(t *testing.T) {
+	t.Parallel()
+
+	r := newSandboxRig(t)
+	req := request()
+	req.StateID = "abc123"
+
+	folder, err := reviewsOf(r.f.agents).Folder(reviewCheckoutOf(req))
+	require.NoError(t, err)
+	assert.Contains(t, filepath.ToSlash(folder), "/state-abc123/")
+}
+
 func TestWorktrees_ReviewCheckoutOfAFolderWithNoCommitStopsTheStep(t *testing.T) {
 	t.Parallel()
 

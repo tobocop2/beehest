@@ -64,6 +64,8 @@ type ExclusiveInput struct {
 	Call     string         `json:"call,omitempty"`
 	Request  CommandRequest `json:"request"`
 	Settings MergeSettings  `json:"settings"`
+	// StateID is the StateID of the run that queued the call.
+	StateID string `json:"state_id,omitempty"`
 }
 
 // ExclusiveOutput is what a gate or a merge returned. Outputs is the record of a gate. Merge is the result of a merge.
@@ -86,7 +88,7 @@ type ExclusiveOutput struct {
 func (e *Engine) exclusive(ctx dbos.Context, in ExclusiveInput) (ExclusiveOutput, error) {
 	var out ExclusiveOutput
 
-	run, stop := e.trackGate(ctx, in)
+	run, stop := e.trackGate(withStateID(ctx, in.StateID), in)
 	defer stop()
 
 	return e.endCall(&out, e.exclusiveCall(run, in, &out))
@@ -358,7 +360,7 @@ func (e *Engine) hostJob(ctx dbos.Context, in ExclusiveInput) (ExclusiveOutput, 
 
 	in.Priority = e.currentPlace(ctx, in.Priority)
 
-	run, stop := e.trackGate(ctx, in)
+	run, stop := e.trackGate(withStateID(ctx, in.StateID), in)
 	defer stop()
 
 	return e.endCall(&out, e.runCall(run, in, &out))
@@ -427,6 +429,8 @@ func (e *Engine) runJob(ctx dbos.Context, in ExclusiveInput, queue dbos.Queue, o
 
 // queueJob queues the host job of in on queue, under the HostKey of in.
 func (e *Engine) queueJob(ctx dbos.Context, in ExclusiveInput, queue dbos.Queue) (dbos.WorkflowHandle[ExclusiveOutput], error) {
+	in.StateID = stateID(ctx)
+
 	handle, err := dbos.RunWorkflow(ctx, e.hostJob, in, dbos.WithQueue(queue), dbos.WithQueuePartitionKey(in.HostKey), dbos.WithPriority(e.currentPlace(ctx, in.Priority)))
 	if err != nil {
 		return nil, fmt.Errorf("queue the build job of item %s on host %s: %w", in.Item, strings.TrimPrefix(in.HostKey, hostKeyPrefix), err)
@@ -457,7 +461,7 @@ func (e *Engine) queueExclusive(ctx context.Context, in ExclusiveInput) (Exclusi
 		return ExclusiveOutput{}, errNotRunContext
 	}
 
-	handle, in, err := e.enqueueExclusive(run, in)
+	handle, in, err := e.enqueueExclusive(run, in) //nolint:contextcheck // run is ctx, asserted to the context of the run
 	if err != nil {
 		return ExclusiveOutput{}, err
 	}
@@ -477,6 +481,8 @@ func (e *Engine) enqueueExclusive(run dbos.Context, in ExclusiveInput) (dbos.Wor
 	if in, err = e.placeOnHost(in); err != nil {
 		return nil, in, err
 	}
+
+	in.StateID = stateID(run)
 
 	handle, err := dbos.RunWorkflow(run, e.exclusive, in, dbos.WithQueue(e.exclusiveQueue), dbos.WithQueuePartitionKey(in.Project), dbos.WithPriority(plan.Priority))
 	if err != nil {

@@ -23,10 +23,12 @@ var errEmptyLogin = errors.New("no agent login for this step: add a runner to ru
 // Resume is the session to continue, empty for a fresh session. Model, Timeout and IdleTimeout are zero when the step sets none.
 type AgentRequest struct {
 	// Run is the id of the run that queued the step. Call is the name of the agent call, such as agent:fix#1. Both stay the same on a replay.
-	Run         string
-	Call        string
-	Item        string
-	Project     string
+	Run     string
+	Call    string
+	Item    string
+	Project string
+	// StateID names the state folder that started the run. It is empty for a run that recorded none.
+	StateID     string
 	Login       string
 	Prompt      string
 	Resume      string

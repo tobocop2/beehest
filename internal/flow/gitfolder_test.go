@@ -129,3 +129,35 @@ func TestEngine_AResumedRunKeepsTheGitFolderOfItsStart(t *testing.T) {
 		})
 	}
 }
+
+func TestRoundPass_EachStartOfAPassReadsTheGitFolderOfARunThatHasNone(t *testing.T) {
+	t.Parallel()
+
+	for name, start := range map[string]func(engine *Engine, in ItemInput) error{
+		"the walk of one pass": func(engine *Engine, in ItemInput) error { return engine.runPass(in, 1) },
+		"the end of the run before it": func(engine *Engine, in ItemInput) error {
+			id, err := engine.seedPass(in.Item, 1)
+			if err != nil {
+				return err
+			}
+
+			return engine.chainPass(t.Context(), in, 0, 0, id)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h, folders := roundOfNoRepository(t), &fakeGitFolders{folder: "/main/.git"}
+			engine := launchedWith(t, h, func(deps *Deps) { deps.GitFolders = folders })
+
+			in, err := pinnedInput(moduleChecker(t), testRound, testProject, writeFlow(t, "def main(item):\n    pass\n"), modeOff())
+			require.NoError(t, err)
+			require.NoError(t, start(engine, in))
+			pollRunState(t, h.client(t, testVersion), passID(testRoundBase, 1, 1), runDone)
+
+			reads, kept := folders.seen()
+			assert.Equal(t, 1, reads)
+			assert.Equal(t, []string{testProject + " " + testRound + " /main/.git"}, kept)
+		})
+	}
+}
