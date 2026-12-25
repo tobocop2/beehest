@@ -173,7 +173,9 @@ func TestSandboxPlan_AHookPlaceAtTheTopThatIsALinkOfAnyKindStopsTheStep(t *testi
 				plant(t, path)
 
 				if form == "pair" && place == ".git/hooks" {
-					assertGitFolderRefusedAt(t, r, filepath.Join(filepath.Dir(path), ".b"))
+					folder, err := filepath.EvalSymlinks(filepath.Dir(path))
+					require.NoError(t, err)
+					assertGitFolderRefusedAt(t, r, filepath.Join(folder, ".b"))
 
 					return
 				}
