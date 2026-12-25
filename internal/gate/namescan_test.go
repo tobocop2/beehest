@@ -328,7 +328,7 @@ func TestNameScan_ANameAddedOnlyByTheResolutionOfAMergeIsRefused(t *testing.T) {
 	repo, _, tip := stepsRepo(t)
 	runGit(t, repo, "checkout", "-q", "-b", "side", tip)
 	commitFile(t, repo, "s.txt", "side\n")
-	runGit(t, repo, "checkout", "-q", "-b", "head", tip)
+	runGit(t, repo, "checkout", "-q", "-b", "work", tip)
 	commitFile(t, repo, "h.txt", "head\n")
 	runGit(t, repo, "merge", "-q", "--no-commit", "--no-ff", "side")
 	require.NoError(t, os.WriteFile(filepath.Join(repo, "n.txt"), []byte(bucketName+"\n"), 0o600))
@@ -347,11 +347,11 @@ func TestNameScan_ANameThatOnlyTheBaseHoldsIsNotScannedWhenAMergeBringsItIntoThe
 	t.Parallel()
 
 	repo, _, tip := stepsRepo(t)
-	runGit(t, repo, "checkout", "-q", "-b", "head", tip)
+	runGit(t, repo, "checkout", "-q", "-b", "work", tip)
 	commitFile(t, repo, "h.txt", "head\n")
 	runGit(t, repo, "checkout", "-q", "-b", "newbase", tip)
 	base := commitFile(t, repo, "old.txt", bucketName+"\n")
-	runGit(t, repo, "checkout", "-q", "head")
+	runGit(t, repo, "checkout", "-q", "work")
 	runGit(t, repo, "merge", "-q", "--no-ff", "-m", "merge the base", "newbase")
 
 	out, code := nameScanRun{repo: repo, list: writeNameList(t, bucketName+"\n"), base: base}.run(t)
@@ -364,11 +364,11 @@ func TestNameScan_ANameTwiceOnOneLineOfTheBaseIsNotRefusedWhenAMergeBringsItInto
 	t.Parallel()
 
 	repo, _, tip := stepsRepo(t)
-	runGit(t, repo, "checkout", "-q", "-b", "head", tip)
+	runGit(t, repo, "checkout", "-q", "-b", "work", tip)
 	commitFile(t, repo, "h.txt", "head\n")
 	runGit(t, repo, "checkout", "-q", "-b", "newbase", tip)
 	base := commitFile(t, repo, "old.txt", bucketName+" and "+bucketName+"\n")
-	runGit(t, repo, "checkout", "-q", "head")
+	runGit(t, repo, "checkout", "-q", "work")
 	runGit(t, repo, "merge", "-q", "--no-ff", "-m", "merge the base", "newbase")
 
 	out, code := nameScanRun{repo: repo, list: writeNameList(t, bucketName+"\n"), base: base}.run(t)
@@ -383,7 +383,7 @@ func TestNameScan_ANameTwiceOnOneLineThatOnlyTheResolutionOfAMergeAddsIsRefusedO
 	repo, _, tip := stepsRepo(t)
 	runGit(t, repo, "checkout", "-q", "-b", "side", tip)
 	commitFile(t, repo, "s.txt", "side\n")
-	runGit(t, repo, "checkout", "-q", "-b", "head", tip)
+	runGit(t, repo, "checkout", "-q", "-b", "work", tip)
 	commitFile(t, repo, "h.txt", "head\n")
 	runGit(t, repo, "merge", "-q", "--no-commit", "--no-ff", "side")
 	require.NoError(t, os.WriteFile(filepath.Join(repo, "n.txt"), []byte(bucketName+" and "+bucketName+"\n"), 0o600))
@@ -407,11 +407,11 @@ func nameBaseMerge(t *testing.T, text string) (string, int) {
 	t.Helper()
 
 	repo, _, tip := stepsRepo(t)
-	runGit(t, repo, "checkout", "-q", "-b", "head", tip)
+	runGit(t, repo, "checkout", "-q", "-b", "work", tip)
 	commitFile(t, repo, "h.txt", "head\n")
 	runGit(t, repo, "checkout", "-q", "-b", "newbase", tip)
 	base := commitFile(t, repo, "old.txt", text)
-	runGit(t, repo, "checkout", "-q", "head")
+	runGit(t, repo, "checkout", "-q", "work")
 	runGit(t, repo, "merge", "-q", "--no-ff", "-m", "merge the base", "newbase")
 
 	return nameScanRun{repo: repo, list: writeNameList(t, bucketName+"\n"), base: base}.run(t)
@@ -425,7 +425,7 @@ func nameMergeRepo(t *testing.T, before func(repo string)) (repo, base string) {
 	repo, _, tip := stepsRepo(t)
 	runGit(t, repo, "checkout", "-q", "-b", "side", tip)
 	commitFile(t, repo, "s.txt", "side\n")
-	runGit(t, repo, "checkout", "-q", "-b", "head", tip)
+	runGit(t, repo, "checkout", "-q", "-b", "work", tip)
 	commitFile(t, repo, "h.txt", "head\n")
 
 	if before != nil {
@@ -456,11 +456,11 @@ func twoCallRepo(t *testing.T) (repo, base, head string) {
 	t.Helper()
 
 	repo, _, tip := stepsRepo(t)
-	runGit(t, repo, "checkout", "-q", "-b", "head", tip)
+	runGit(t, repo, "checkout", "-q", "-b", "work", tip)
 	commitFile(t, repo, "h.txt", "head\n")
 	runGit(t, repo, "checkout", "-q", "-b", "newbase", tip)
 	base = commitFile(t, repo, "old.txt", "plain\n")
-	runGit(t, repo, "checkout", "-q", "head")
+	runGit(t, repo, "checkout", "-q", "work")
 	runGit(t, repo, "merge", "-q", "--no-ff", "-m", "merge the base", "newbase")
 
 	return repo, base, runGit(t, repo, "rev-parse", "HEAD")
@@ -513,10 +513,10 @@ func TestNameScan_ANameTwiceInOneBase64TokenOfTheBaseIsNotRefusedWhenTheBaseIsTh
 	repo, _, tip := stepsRepo(t)
 	runGit(t, repo, "checkout", "-q", "-b", "newbase", tip)
 	base := commitFile(t, repo, "old.txt", "payload = "+base64Token(nameTwice())+"\n")
-	runGit(t, repo, "checkout", "-q", "-b", "head", tip)
+	runGit(t, repo, "checkout", "-q", "-b", "work", tip)
 	commitFile(t, repo, "h.txt", "head\n")
 	runGit(t, repo, "checkout", "-q", "newbase")
-	runGit(t, repo, "merge", "-q", "--no-ff", "-m", "merge the head into the base", "head")
+	runGit(t, repo, "merge", "-q", "--no-ff", "-m", "merge the head into the base", "work")
 
 	out, code := nameScanRun{repo: repo, list: writeNameList(t, bucketName+"\n"), base: base}.run(t)
 
@@ -531,11 +531,11 @@ func TestNameScan_APathWithTwoHunksOfTheBaseIsNotRefusedWhenAMergeBringsItIntoTh
 	runGit(t, repo, "checkout", "-q", "-b", "start", tip)
 	file := bucketName + ".txt"
 	commitFile(t, repo, file, "l1\nl2\nl3\nl4\nl5\nl6\nl7\n")
-	runGit(t, repo, "checkout", "-q", "-b", "head")
+	runGit(t, repo, "checkout", "-q", "-b", "work")
 	commitFile(t, repo, "h.txt", "head\n")
 	runGit(t, repo, "checkout", "-q", "-b", "newbase", "start")
 	base := commitFile(t, repo, file, "L1\nl2\nl3\nl4\nl5\nl6\nL7\n")
-	runGit(t, repo, "checkout", "-q", "head")
+	runGit(t, repo, "checkout", "-q", "work")
 	runGit(t, repo, "merge", "-q", "--no-ff", "-m", "merge the base", "newbase")
 
 	out, code := nameScanRun{repo: repo, list: writeNameList(t, bucketName+"\n"), base: base}.run(t)
@@ -627,7 +627,7 @@ func TestNameScan_ANameOnceThatOnlySomeParentsHoldInAMergeOfThreeParentsIsNotRef
 	base := commitFile(t, repo, "old.txt", bucketName+"\n")
 	runGit(t, repo, "checkout", "-q", "-b", "side1", tip)
 	commitFile(t, repo, "s1.txt", "side one\n")
-	runGit(t, repo, "checkout", "-q", "-b", "head", tip)
+	runGit(t, repo, "checkout", "-q", "-b", "work", tip)
 	commitFile(t, repo, "h.txt", "head\n")
 	runGit(t, repo, "merge", "-q", "--no-ff", "-m", "merge the base and a side", "newbase", "side1")
 	require.Len(t, strings.Fields(runGit(t, repo, "rev-list", "--parents", "-n", "1", "HEAD")), 4, "the control: the head is a merge of three parents")
@@ -676,7 +676,7 @@ func TestNameScan_ANameThatOnlyTheResolutionAddsToAMergeOfThreeParentsIsRefused(
 	commitFile(t, repo, "s1.txt", "side one\n")
 	runGit(t, repo, "checkout", "-q", "-b", "side2", tip)
 	commitFile(t, repo, "s2.txt", "side two\n")
-	runGit(t, repo, "checkout", "-q", "-b", "head", tip)
+	runGit(t, repo, "checkout", "-q", "-b", "work", tip)
 	commitFile(t, repo, "h.txt", "head\n")
 	runGit(t, repo, "merge", "-q", "--no-commit", "--no-ff", "side1", "side2")
 	commitResolution(t, repo, bucketName+"\n")
