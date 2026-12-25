@@ -375,17 +375,30 @@ func (c *Client) lostJobShown(id string) (LostJobShown, error) {
 	return shown, nil
 }
 
-// waitOf reads the question and the people of the open wait of a run. A wait that names people or choices sets the ask event and leaves the question event unset,
-// so the question is the question event, or else the ask event. This is the one place that holds the rule.
+// waitOf reads the question and the people of the open wait of a run.
 func (c *Client) waitOf(id string) (string, *Asked, error) {
-	question, err := c.questionOf(id)
-	if err != nil {
-		return "", nil, err
+	return c.waitFrom(id, questionKey, askKey)
+}
+
+// waitFrom is waitOf for a caller that knows which of the two events the run set, and it reads no other event. A wait that names people or choices sets the ask event and
+// leaves the question event unset, so the question is the question event, or else the ask event. This is the one place that holds the rule.
+func (c *Client) waitFrom(id string, set ...string) (string, *Asked, error) {
+	var (
+		question string
+		asked    *Asked
+		err      error
+	)
+
+	if slices.Contains(set, questionKey) {
+		if question, err = c.questionOf(id); err != nil {
+			return "", nil, err
+		}
 	}
 
-	asked, err := c.askedOf(id)
-	if err != nil {
-		return "", nil, err
+	if slices.Contains(set, askKey) {
+		if asked, err = c.askedOf(id); err != nil {
+			return "", nil, err
+		}
 	}
 
 	return cmp.Or(question, asked.questionText()), asked, nil

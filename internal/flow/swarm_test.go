@@ -791,8 +791,8 @@ func TestSpawnGather_TheItemsQueueReportsAStoreThatIsClosed(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, engine.Shutdown(t.Context()))
 
-	require.ErrorContains(t, engine.registerItemQueues(2, 3), "read the item runs that can run again")
-	require.ErrorContains(t, engine.registerDepths(2, 3), "register the items queue of depth 0")
+	require.ErrorContains(t, engine.registerItemQueues(3), "read the item runs that can run again")
+	require.ErrorContains(t, engine.registerDepths(3), "register the items queue of depth 0")
 }
 
 // pickFails picks a login for every item but one.

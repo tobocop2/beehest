@@ -250,6 +250,7 @@ func (e *Engine) tick(interval time.Duration, stop <-chan struct{}) {
 		case <-ticks:
 			e.cancelCancelled(stop)
 			e.beatClaims()
+			e.moveItemsLimits()
 		}
 	}
 }

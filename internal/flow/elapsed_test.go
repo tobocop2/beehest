@@ -98,6 +98,7 @@ func reviewedElapsedReads() []reviewedRead {
 		{elapsedRead{"takeheld_test.go", "forkOpen", "Eventually"}, 1, classHang, "forkSettle, 20 s"},
 		{elapsedRead{"waitforge_test.go", "TestWaitForge_PollsOnTheScheduleOfTheDesign", "Sub"}, 1, classLower, "each gap is at least its gap of the schedule"},
 		{elapsedRead{"waitinbox_test.go", "waitClock.now", "time.Since"}, 1, classFake, "builds a fake clock reading"},
+		{elapsedRead{"waitingitems_test.go", "placeUntil", "Before"}, 1, classHang, "placeSoon, 20 s; the 3 s in which a run must not start show less on a slow host and never fail there"},
 		{elapsedRead{"waitremind_restart_test.go", "TestWaitRemind_ARestartNeitherRepeatsASentReminderNorLosesAnOwedOne", "time.Since"}, 1, classFake, "builds a fake clock reading"},
 	}
 }

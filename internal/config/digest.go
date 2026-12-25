@@ -13,6 +13,10 @@ func Digest(cfg Config) (string, error) {
 	cfg.Dir = ""
 	cfg.Projects = withoutPaths(cfg.Projects)
 
+	// A max_waiting that the config leaves out has the digest of the value that it stands for.
+	waiting := cfg.Agents.Waiting()
+	cfg.Agents.MaxWaiting = &waiting
+
 	text, err := json.Marshal(cfg)
 	if err != nil {
 		return "", fmt.Errorf("digest the config: %w", err)
