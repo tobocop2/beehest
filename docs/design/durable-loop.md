@@ -28,7 +28,7 @@ A wake only says that a read can find something. A lost wake costs time and no m
 
 **The order.** Each message gets a higher number than the messages in the store. A run takes the message with the lowest number that no recorded step of it holds. On Postgres a message can commit after one with a higher number, so the run compares each number with the ones that it took, and not with the highest.
 
-**A send.** `send` stores the message inside its own recorded step. The key of the message holds the id of the send, the time that the store made the sending run, and a hash of the value. A crash after the insert runs the step again, and the second insert stores nothing.
+**A send.** `send` stores the message inside its own recorded step. The key of the message holds the id of the send, the time that the store made the sending run, and a hash of the value. A crash after the insert runs the step again, and the second insert stores nothing. If the store gives an error, such as a lost connection or a lock that is held too long, the step tries again up to 14 times, with waits that last five minutes in all. A refusal because the receiver ended is not tried again, and a cancel ends the wait.
 
 **The end of a message.** A message stays in the store until its run is deleted. The retention deletes the messages of a run before the run. Each start of an engine also deletes the messages of runs that are gone, unless the engine keeps all runs. So a new run that gets an old id reads no old message.
 
