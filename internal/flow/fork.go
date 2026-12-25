@@ -189,8 +189,7 @@ func (c *Client) forkable(source run) (ItemInput, error) {
 }
 
 // callStart is the id of the first record of the call named name. DBOS copies the records before this id and runs the call and every later one again.
-// The grouping puts the sub-step that an agent call records after its read, the commit, at the head of the next call. The start skips it, so the commit
-// of the agent stays a copied record of the agent call and the new run does not run it again.
+// A sub-step of another call at the head of the group stays a copied record, so the new run does not run it again.
 func callStart(group []dbos.StepInfo, name string) uint {
 	for _, record := range group {
 		if base, _, split := strings.Cut(record.StepName, "/"); !split || base == name {

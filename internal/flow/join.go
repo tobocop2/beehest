@@ -401,6 +401,8 @@ func (c *Client) startAttempt(plan attemptPlan, in ItemInput) (dbos.WorkflowHand
 		return c.debounce(in, plan.Attempt)
 	}
 
+	in.StateID = stateIDOf(c.dir)
+
 	handle, err := dbos.Enqueue[ItemResult](c.flow, rootsQueueName, itemName, in,
 		dbos.WithEnqueueWorkflowID(runID(in.Item, plan.Attempt)), dbos.WithEnqueueApplicationVersion(c.version))
 	if err != nil {

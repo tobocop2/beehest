@@ -49,7 +49,7 @@ func (e *Engine) runPass(in ItemInput, number int) error {
 		return err
 	}
 
-	handle, err := dbos.RunWorkflow(e.ctx, e.item, in, dbos.WithWorkflowID(id))
+	handle, err := e.launch(e.ctx, in, dbos.WithWorkflowID(id))
 	if err != nil {
 		return fmt.Errorf("start pass %s: %w", id, err)
 	}
@@ -361,7 +361,7 @@ func (e *Engine) chainPass(ctx context.Context, in ItemInput, round, number int,
 
 	in.Parent, in.Depth = "", 0
 
-	if _, err := dbos.RunWorkflow(e.ctx, e.item, in, dbos.WithWorkflowID(next)); err != nil {
+	if _, err := e.launch(e.ctx, in, dbos.WithWorkflowID(next)); err != nil {
 		return fmt.Errorf("start pass %s: %w", next, err)
 	}
 

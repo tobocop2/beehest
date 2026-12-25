@@ -252,6 +252,11 @@ func TestTrust_AProcessThatRanWithNoRenewalForTheLimitGivesUpTheClaimWithNoRenew
 	outcome := receive(t, run.done)
 	require.ErrorIs(t, outcome.err, errClaimLost)
 	assert.Empty(t, run.harness.beats.seen(), "a stall is not a wake: the claim goes and the store is not asked")
+	require.ErrorContains(t, outcome.err, "Run beehest resume "+testItem+" to claim it again")
+
+	run.finish()
+	_, err := resumeAndJoin(t, run.engine, run.harness.client(t, testVersion))
+	require.NoError(t, err, "the command of the hint works")
 }
 
 func TestTrust_ASleepAndAStallTogetherGiveUpTheClaimWithNoRenewal(t *testing.T) {
