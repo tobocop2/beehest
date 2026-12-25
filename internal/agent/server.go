@@ -523,11 +523,11 @@ func untilNamed(ctx context.Context, once func() (string, error)) (string, error
 }
 
 // withProvider adds the host of the base URL to the confinement: its port when the host is a loopback address, which the CLI calls directly, else the host
-// as a domain of the proxy. A loopback port that the plan refuses is an error that names the base URL.
+// as a domain of the proxy. A loopback port that the plan refuses is an error that names the address of the base URL.
 func withProvider(c confinement, base string) (confinement, error) {
 	u, err := url.Parse(base)
 	if err != nil || u.Hostname() == "" {
-		return c, fmt.Errorf("the CLI names the provider of the model with the base URL %q, which has no host. Add the host of the provider to sandbox(network = [...]) of the step", base)
+		return c, errors.New("beehest cannot read the host and the port in the base URL of the provider of the model, so the step does not start. Write the whole address in the config of the CLI with no variable in it, such as http://127.0.0.1:8080/v1")
 	}
 
 	if !loopbackHost(u.Hostname()) {
@@ -540,10 +540,15 @@ func withProvider(c confinement, base string) (confinement, error) {
 	c.plan.Loopback = append(slices.Clone(c.plan.Loopback), port)
 
 	if refused := errors.Join(err, c.plan.Check()); refused != nil {
-		return c, fmt.Errorf("the CLI names the provider of the model with the base URL %q, and the step cannot get its port (%w), so the step does not start. Correct the provider in the config of the CLI", base, refused)
+		return c, fmt.Errorf("the CLI names the provider of the model at %q, and the step cannot get its port (%w), so the step does not start. Correct the provider in the config of the CLI", addressOf(u), refused)
 	}
 
 	return c, nil
+}
+
+// addressOf returns the scheme, the host and the port of a base URL, the only parts of it that a message names.
+func addressOf(u *url.URL) string {
+	return u.Scheme + "://" + u.Host
 }
 
 // loopbackHost reports whether the host is localhost or a loopback address.

@@ -2,6 +2,8 @@ package cli_test
 
 import (
 	"errors"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -13,6 +15,25 @@ import (
 // waiting returns the status lines of runs that wait: item, project and question.
 func waiting(item, project, question string) flow.RunInfo {
 	return flow.RunInfo{ID: "item-" + item + "-r1", Item: item, Project: project, State: "running", Question: question}
+}
+
+// oneKey returns the calls without their key, and the key, which must be the same in each call.
+func oneKey(t *testing.T, calls []string) ([]string, string) {
+	t.Helper()
+
+	var plain, keys []string
+
+	for _, call := range calls {
+		text, key, found := strings.Cut(call, " key=")
+		require.True(t, found, call)
+
+		plain, keys = append(plain, text), append(keys, key)
+	}
+
+	require.Len(t, slices.Compact(keys), 1, "one key for the whole command")
+	require.NotEmpty(t, keys[0])
+
+	return plain, keys[0]
 }
 
 func manyRig(t *testing.T) *flowRig {
@@ -38,7 +59,15 @@ func TestAnswerAll_AnswersEveryWaitingRunAndPrintsOneLineForEach(t *testing.T) {
 	code, stdout, stderr := rig.execute(t.Context(), "answer", "--all", "yes", "go")
 	require.Equal(t, 0, code, stderr)
 
-	assert.Equal(t, []string{"answer 12 yes go", "answer 13 yes go", "answer 14 yes go"}, rig.steering.calls)
+	calls, key := oneKey(t, rig.steering.calls)
+	assert.Equal(t, []string{"answer 12 yes go", "answer 13 yes go", "answer 14 yes go"}, calls)
+
+	again := manyRig(t)
+	code, _, stderr = again.execute(t.Context(), "answer", "--all", "yes", "go")
+	require.Equal(t, 0, code, stderr)
+
+	_, other := oneKey(t, again.steering.calls)
+	assert.NotEqual(t, key, other, "each command draws a key of its own")
 	assert.Equal(t, "12\tanswered\n13\tanswered\n14\tanswered\n", stdout)
 }
 
@@ -54,7 +83,7 @@ func TestAnswerAll_TheSelectorsNarrowTheRuns(t *testing.T) {
 		"items":            {[]string{"--items", "13,14"}, []string{"answer 13 ok", "answer 14 ok"}},
 		"all three":        {[]string{"--project", "p", "--question", "release", "--items", "12,13"}, []string{"answer 12 ok"}},
 		"as a named voice": {[]string{"--as", "ana", "--project", "q"}, []string{"answer-as ana 14 ok"}},
-		"a key":            {[]string{"--key", "k1", "--items", "13"}, []string{"answer 13 ok key=k1"}},
+		"a key":            {[]string{"--key", "k1", "--items", "13"}, []string{"answer 13 ok"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -64,7 +93,8 @@ func TestAnswerAll_TheSelectorsNarrowTheRuns(t *testing.T) {
 			code, _, stderr := rig.execute(t.Context(), append([]string{"answer", "--all"}, append(tc.args, "ok")...)...)
 			require.Equal(t, 0, code, stderr)
 
-			assert.Equal(t, tc.calls, rig.steering.calls)
+			calls, _ := oneKey(t, rig.steering.calls)
+			assert.Equal(t, tc.calls, calls)
 		})
 	}
 }
@@ -78,7 +108,8 @@ func TestAnswerAll_ARefusedRunDoesNotStopTheOthersAndTheExitCodeSaysSo(t *testin
 	code, stdout, stderr := rig.execute(t.Context(), "answer", "--all", "yes")
 
 	assert.Equal(t, 1, code)
-	assert.Equal(t, []string{"answer 12 yes", "answer 13 yes", "answer 14 yes"}, rig.steering.calls)
+	calls, _ := oneKey(t, rig.steering.calls)
+	assert.Equal(t, []string{"answer 12 yes", "answer 13 yes", "answer 14 yes"}, calls)
 	assert.Equal(t, "12\tanswered\n13\trefused: fake failure\n14\tanswered\n", stdout)
 	assert.Contains(t, stderr, "1 of 3 runs did not take the answer")
 }

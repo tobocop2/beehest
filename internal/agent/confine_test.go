@@ -3,6 +3,7 @@ package agent_test
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"net"
 	"os"
 	"os/exec"
@@ -59,6 +60,8 @@ type startingEnforcer struct {
 	startErr error
 	// login is the config folder that the CLI got, and seeded the text of its settings.json at the start.
 	login, seeded string
+	// loginFiles are the files of that folder at the start, by path inside it, in sorted order.
+	loginFiles []string
 	// configSeen is the text of opencode/opencode.json under the XDG_CONFIG_HOME that the CLI got, or "" when that folder had none.
 	configSeen string
 }
@@ -89,6 +92,8 @@ func (e *startingEnforcer) Start(ctx context.Context, plan sandbox.Plan, port in
 		e.seeded = string(raw)
 	}
 
+	e.loginFiles = filesOf(e.login)
+
 	if configHome != "" {
 		if raw, err := os.ReadFile(filepath.Join(configHome, "opencode", "opencode.json")); err == nil { //nolint:gosec // a path that the run of the test made
 			e.configSeen = string(raw)
@@ -103,6 +108,21 @@ func (e *startingEnforcer) Start(ctx context.Context, plan sandbox.Plan, port in
 	child.Env, child.Stdin, child.Stdout, child.Stderr = cmd.Env, cmd.Stdin, cmd.Stdout, cmd.Stderr
 
 	return child, child.Start()
+}
+
+// filesOf returns the path of each file below the folder, in sorted order. It is nil for a folder that does not exist.
+func filesOf(folder string) []string {
+	var names []string
+
+	_ = filepath.WalkDir(folder, func(path string, entry fs.DirEntry, err error) error { //nolint:errcheck // a folder that cannot be read has no files here
+		if err == nil && !entry.IsDir() {
+			names = append(names, strings.TrimPrefix(path, folder+"/"))
+		}
+
+		return err
+	})
+
+	return names
 }
 
 // listening reports whether something accepts a connection on the port of the local host.

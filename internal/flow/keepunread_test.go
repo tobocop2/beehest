@@ -29,7 +29,7 @@ const takenFlow = `def main(item):
 
 // belowTheCutFlow takes a message of the topic chat before an agent step that fails, and takes the topic again after it. The first recv is below the cut of the resume.
 const belowTheCutFlow = `def main(item):
-    a = recv("chat", timeout = "10s", name = "first")
+    a = recv("chat", timeout = "1h", name = "first")
     agent(name = "work", prompt = "prompts/work.md", model = "m")
     b = recv("chat", timeout = "1s", name = "second")
     command(name = "got", run = ["got", str(a.value), str(b.timed_out)])

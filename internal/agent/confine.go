@@ -62,8 +62,8 @@ func confinedBy(spec Spec, p Profile, program, runDir string) (confinement, bool
 }
 
 // startOf returns the function that starts the command of the run: under the confinement of confinedBy when the run has one, else as it is.
-// A run that the profile confines gets its login folder filled before the start.
-func startOf(spec Spec, p Profile, cmd *exec.Cmd, runDir string) starter {
+// A run that the profile confines gets its login folder filled before the start, and the port of a provider on this machine (Profile.Provider). words start the CLI.
+func startOf(spec Spec, p Profile, cmd *exec.Cmd, runDir string, words []string) starter {
 	c, confined := confinedBy(spec, p, cmd.Path, runDir)
 
 	c.scope = spec.Scope
@@ -71,6 +71,10 @@ func startOf(spec Spec, p Profile, cmd *exec.Cmd, runDir string) starter {
 	switch {
 	case confined && p.Confine:
 		c.login = loginFill{folder: loginFolder(spec), shared: spec.ConfigFolder, seed: p.Seed}
+
+		if p.Provider != nil {
+			return providerAsk{query: *p.Provider, words: words, model: spec.Model, temp: spec.Sandbox.Temp, root: runDir}.starter(c)
+		}
 
 		return c.start
 	case confined:

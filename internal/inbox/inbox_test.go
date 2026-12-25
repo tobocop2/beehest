@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -322,6 +324,65 @@ func TestStore_ACanceledCallFailsAndSaysWhatItDid(t *testing.T) {
 	for name, call := range callsOf(ctx, s) {
 		require.ErrorIs(t, call(), context.Canceled, name)
 	}
+}
+
+// Another process holds the lock of the schema, so the open of the store waits.
+func TestStore_ACanceledCallEndsTheOpenThatItWaitsForAndTheNextCallOpensTheStore(t *testing.T) {
+	t.Parallel()
+
+	database := storetest.NewPostgres(t)
+	pool, err := database.Pool(t.Context())
+	require.NoError(t, err)
+
+	lock, err := pool.Begin(t.Context())
+	require.NoError(t, err)
+
+	_, err = lock.Exec(t.Context(), `SELECT pg_advisory_xact_lock(4131304)`)
+	require.NoError(t, err)
+
+	s := At(database, t.TempDir())
+	t.Cleanup(func() { _ = s.Close() })
+
+	// The lock goes first: the close of the store waits for an open that waits for the lock.
+	t.Cleanup(func() {
+		if rollbackErr := lock.Rollback(context.WithoutCancel(t.Context())); !errors.Is(rollbackErr, pgx.ErrTxClosed) {
+			assert.NoError(t, rollbackErr)
+		}
+	})
+
+	ctx, cancel := context.WithTimeout(t.Context(), quiet)
+	defer cancel()
+
+	ended := make(chan error, 1)
+
+	go func() { ended <- callsOf(ctx, s)["put"]() }()
+
+	select {
+	case err := <-ended:
+		require.ErrorContains(t, err, "the inbox")
+	case <-time.After(patience):
+		t.Fatal("the open went on after the end of its caller")
+	}
+
+	require.NoError(t, lock.Rollback(t.Context()))
+	require.NoError(t, callsOf(t.Context(), s)["put"]())
+}
+
+func TestReady_OpensTheStoreAndStoresNothing(t *testing.T) {
+	t.Parallel()
+
+	s := At(config.Database{}, t.TempDir())
+	t.Cleanup(func() { _ = s.Close() })
+
+	require.NoError(t, s.Ready(t.Context()))
+
+	var count int
+
+	require.NoError(t, raw(t, s).QueryRowContext(t.Context(), `SELECT count(*) FROM messages`).Scan(&count))
+	assert.Zero(t, count)
+
+	missing := At(config.Database{}, filepath.Join(t.TempDir(), "missing"))
+	require.ErrorContains(t, missing.Ready(t.Context()), "the inbox")
 }
 
 func TestStore_ATableThatIsGoneFailsEachCallAndNamesTheRun(t *testing.T) {

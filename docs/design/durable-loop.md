@@ -28,7 +28,9 @@ A wake only says that a read can find something. A lost wake costs time and no m
 
 **The order.** Each message gets a higher number than the messages in the store. A run takes the message with the lowest number that no recorded step of it holds. On Postgres a message can commit after one with a higher number, so the run compares each number with the ones that it took, and not with the highest.
 
-**A send.** `send` stores the message inside its own recorded step. The key of the message holds the id of the send, the time that the store made the sending run, and a hash of the value. A crash after the insert runs the step again, and the second insert stores nothing. If the store gives an error, such as a lost connection or a lock that is held too long, the step tries again up to 14 times, with waits that last five minutes in all. A refusal because the receiver ended is not tried again, and a cancel ends the wait.
+**A send.** `send` stores the message inside its own recorded step. The key of the message holds the id of the send, the time that the store made the sending run, and a hash of the value. A crash after the insert runs the step again, and the second insert stores nothing. If the store gives an error, such as a lost connection or a lock that is held too long, the step tries again up to 14 times, with waits that last five minutes in all. On Postgres each try first reads the sending run through DBOS, and that read waits for a server that is away. So an outage of the server uses up no try, and the send goes on when the server is back. A refusal because the receiver ended is not tried again, and a cancel ends the wait.
+
+**A command that sends.** `beehest send`, `beehest answer` and `beehest say` give up after two minutes with no answer from the database, and say what to check. If the server is silent, the end can take about 15 seconds more. If no write began, the error says to run the command again. A write that began can have stored the message, so the error then gives the key: the same command with that `--key` directly after its name stores no second message. A flag after `-- <text>` is a part of the text. Ctrl-C ends the command. If the server is silent, this takes up to about 15 seconds.
 
 **The end of a message.** A message stays in the store until its run is deleted. The retention deletes the messages of a run before the run. Each start of an engine also deletes the messages of runs that are gone, unless the engine keeps all runs. So a new run that gets an old id reads no old message.
 
@@ -697,9 +699,11 @@ These flags narrow the list. A run must fit every flag that is set.
 
 For each picked run, the command makes the same call as `beehest answer <item> <text>` (with `--as` when given). So each answer is the same recorded message, and each refusal rule holds for each run: a wrong name, a text outside `choices`, a stranded run or a run that ended.
 
-- The command prints one line for each run: `<item>	answered` or `<item>	refused: <reason>`. For a wait with `choices`, the line ends with a tab and the choice that the command sent.
+- The command prints one line for each run: `<item>	answered`, `<item>	refused: <reason>` or `<item>	not known: <reason>`. For a wait with `choices`, the line ends with a tab and the choice that the command sent.
 - A refusal does not stop the other runs.
-- The exit code is 0 when every picked run took the answer. It is 1 when a run refused or when no run waits.
+- Each run has a limit of two minutes of its own. A run that reaches it is `not known`, and the command goes on with the next run. Ctrl-C ends the whole command.
+- All runs get the answer under one key. A key counts within its run, so two runs never share a message by it. If a run is `not known`, the error gives the `--items` and the `--key` that repeat the command. Put them directly after `beehest answer`, so no run gets the answer twice.
+- The exit code is 0 when every picked run took the answer. It is 1 when a run refused, when a run is `not known`, or when no run waits.
 - The command refuses a selector flag without `--all`, and `--all` with no text.
 
 ### Claim beat
