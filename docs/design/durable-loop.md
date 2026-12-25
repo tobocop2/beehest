@@ -763,7 +763,7 @@ A phase asks, by the id of the run that queued it, whether that run holds a trus
 
 The phase asks before it renders its prompt. The prompt is keyed by the run id, so the prompt of a lost run never replaces the prompt of a new run.
 
-A gate that `beehest resume` reopened waits for its run to take the claim again. It waits while the run is open, and for 3 seconds when the run is not open yet. A gate or a phase whose run ended stops after those 3 seconds. So no second `beehest run` can reclaim the item while the first run still works on it. A resume reopens no phase: the run queues a new one when it holds its claim (see [A call that runs again](#a-call-that-runs-again)).
+A merge or a `command` job of a slot class that `beehest resume` reopened waits for its run to take the claim again. It waits while the run is open. When the run is not open yet, it waits for 3 seconds, and longer while the claim that the resume took is less than 5 minutes old. After that, a merge, a `command` job or a phase whose run ended stops. So no second `beehest run` can reclaim the item while the first run still works on it. A gate does not wait for the claim, so it can start before its run. A resume reopens no phase: the run queues a new one when it holds its claim (see [A call that runs again](#a-call-that-runs-again)).
 
 #### The check before a write
 
