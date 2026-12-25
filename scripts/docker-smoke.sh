@@ -22,6 +22,8 @@ case "$out" in
 *) echo "docker-smoke: --version does not print $version"; exit 1 ;;
 esac
 
+docker run --rm --entrypoint test "$image" -s /usr/share/licenses/beehest/THIRD_PARTY_NOTICES || { echo "docker-smoke: the image holds no third-party notices"; exit 1; }
+
 # The tools that a workflow runs on the repositories it drives.
 docker run --rm --entrypoint git "$image" --version
 docker run --rm --entrypoint ssh "$image" -V

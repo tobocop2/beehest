@@ -1280,13 +1280,13 @@ The returned struct also holds `stderr`, the second output stream of the program
 
 #### The environment of the program
 
-The program of a `command` step gets a small environment: the names that an agent run also takes from the caller (the path, home, locale, proxy and certificate variables, and no `SSH_AUTH_SOCK`), then the variables of `env`. No other variable of the caller reaches it. The `env` builtin refuses the name of a secret, so a workflow cannot read a token from the environment of the engine.
+The program of a `command` step gets a small environment: the names that an agent run also takes from the caller (the path, home, locale, proxy and certificate variables, and no `SSH_AUTH_SOCK`), then the variables of `env`. beehest passes it no other variable. A step with no `sandbox` runs as the owner, so it can still read the environment of the other processes of the owner. The `env` builtin refuses the name of a secret, so a workflow cannot read a token from the environment of the engine.
 
-A program `gate` with a `host` that is this machine gets the same names as a `command` step, and no other variable. The rest of this section is about a gate with no `host`.
+Every `gate` step in the sandbox of the project gets the same names as a `command` step, and the variables that `gate_env` of the project names. It gets no other variable of the engine. The first line of its output names each variable (see [The variables of the gate](sandbox.md#the-variables-of-the-gate)).
 
-In the sandbox of the project, a `gate` with `at` also gets the same names as a `command` step, so the code of a pull request reads no token of the engine.
+With no sandbox, a program `gate` with a `host` that is this machine, and a program `gate` with `at`, get the same names as a `command` step. Any other `gate` step with no sandbox keeps the environment of the process.
 
-Any other `gate` step keeps the environment of the process, except `SSH_AUTH_SOCK`. A gate that runs in the sandbox of the project gets no `SSH_AUTH_SOCK`, and the sandbox refuses a `sandbox_read` or `gate_allow_write` path that holds the socket of the engine. A gate that runs with no sandbox keeps the variable, because it runs as the owner and the socket is a file that it can find. That is a limit. A gate on a build host reaches the host over the ssh of the engine, which the step does not see.
+A gate that runs in the sandbox of the project gets no `SSH_AUTH_SOCK`, and the sandbox refuses a `sandbox_read` or `gate_allow_write` path that holds the socket of the engine. A gate that runs with no sandbox keeps the variable, because it runs as the owner and the socket is a file that it can find. That is a limit. A gate on a build host reaches the host over the ssh of the engine, which the step does not see.
 
 ### `write`
 

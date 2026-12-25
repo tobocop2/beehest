@@ -99,6 +99,21 @@ func (p Profile) CapsCost() bool {
 	return p.BudgetFlag != "" || p.StreamsCost
 }
 
+// LoginVars returns the variables that hold a login of the CLI: its token, and the password of its server.
+func (p Profile) LoginVars() []string {
+	var names []string
+
+	if p.TokenVar != "" {
+		names = append(names, p.TokenVar)
+	}
+
+	if p.Server != nil {
+		names = append(names, p.Server.Password())
+	}
+
+	return names
+}
+
 // StepCapAdvice says how to go on after the refusal of a step cap. The error of the step adds the full stop.
 const StepCapAdvice = "Set agents.max_budget_usd to 0. If the agent() call sets max_budget_usd, also remove it and run beehest resume <item> --on-this-file. " +
 	"The finished steps stay"

@@ -4,15 +4,13 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 
 	"github.com/tobocop2/beehest/internal/agent"
 )
 
-// commitObjectFile is the file in the folder of the output file that holds the commit object that the engine writes.
+// commitObjectFile is the file in the folder of the engine that holds the commit object that the engine writes.
 const commitObjectFile = "commit-object"
 
 // emptySubject is the subject of a commit whose first line is gone. It takes the name of the step.
@@ -216,12 +214,8 @@ func (a agentArgs) rewrite(ctx context.Context, commit string, written map[strin
 
 // storeCommit stores the commit object in the item folder and returns its id.
 func (a agentArgs) storeCommit(ctx context.Context, object string) (string, error) {
-	if err := os.MkdirAll(filepath.Dir(a.file), outputsMode); err != nil {
-		return "", fmt.Errorf("make the folder of the output file: %w", err)
-	}
-
-	file := filepath.Join(filepath.Dir(a.file), commitObjectFile)
-	if err := os.WriteFile(file, []byte(object), dataMode); err != nil {
+	file, err := a.writeOwn(commitObjectFile, object)
+	if err != nil {
 		return "", fmt.Errorf("write the commit object: %w", err)
 	}
 

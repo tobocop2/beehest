@@ -22,6 +22,7 @@ parts:
     source: payload
     organize:
       LICENSE: usr/share/doc/beehest/LICENSE
+      THIRD_PARTY_NOTICES: usr/share/doc/beehest/THIRD_PARTY_NOTICES
       beehest: bin/beehest
 apps:
   beehest:
