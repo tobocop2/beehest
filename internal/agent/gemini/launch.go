@@ -4,6 +4,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/tobocop2/beehest/internal/agent"
 )
@@ -11,7 +12,7 @@ import (
 // skillsFolder is the folder of settingsFolder that Gemini loads the skills of the user from.
 const skillsFolder = "skills"
 
-// runPolicy is the policy file of a run in its run folder, and skillRule its text: the plan mode refuses the tool that loads a skill unless a policy allows it.
+// runPolicy is the policy file of a run in its run folder, and skillRule a rule of it: the plan mode refuses the tool that loads a skill unless a policy allows it.
 const (
 	runPolicy = "gemini-policy.toml"
 	skillRule = "[[rule]]\ntoolName = \"activate_skill\"\ndecision = \"allow\"\npriority = 100\nmodes = [\"plan\"]\n"
@@ -19,7 +20,7 @@ const (
 
 // Plain returns the launch of a run with no sandbox. Each folder of a file of in.Write is opened to the file tools (--include-directories).
 // The plan mode of a run that may not edit writes no file there, so the answer of such a run carries the outputs.
-// A run that may start no subagent gets the settings of subagentsOff. Gemini loads each skill of in.Skills itself, from the config folder of the runner, and
+// A run that may start no subagent gets a policy that denies the subagent tool. Gemini loads each skill of in.Skills itself, from the config folder of the runner, and
 // a run that may not edit gets the policy that lets it load one.
 func (a *Adapter) Plain(in agent.LaunchInput) agent.Launch {
 	return a.launch(in, agent.FoldersOf(in.Write))
@@ -46,28 +47,39 @@ func (a *Adapter) Sandbox(plan agent.SandboxPlan, in agent.LaunchInput) agent.La
 
 // launch returns the launch of a run whose file tools may use folders beside the work folder.
 func (a *Adapter) launch(in agent.LaunchInput, folders []string) agent.Launch {
-	var launch agent.Launch
-
-	if !in.Subagents {
-		launch = subagentsOff(a.settings, in.RunDir)
+	if !in.Subagents && ignoresAdminPolicy(a.policies) {
+		return agent.Launch{Refusal: subagentRefusal(a.policies)}
 	}
 
-	launch.Args = includeDirs(folders)
+	rules := policyRules(in)
 
-	if len(in.Skills) > 0 && !in.Edits {
-		launch = withSkillPolicy(launch, in.RunDir)
+	launch := agent.Launch{Args: includeDirs(folders)}
+	if len(rules) > 0 {
+		launch = withPolicy(launch, in.RunDir, strings.Join(rules, "\n"))
 	}
 
 	return launch.WithAnswer(in)
 }
 
-// withSkillPolicy returns the launch with the policy file that lets the plan mode load a skill. The flag adds the file to the policies of the user, where --policy
-// would replace them. Gemini ignores the flag on a machine whose system policy folder holds a policy.
-func withSkillPolicy(launch agent.Launch, runDir string) agent.Launch {
-	files := map[string]string{runPolicy: skillRule}
-	maps.Copy(files, launch.Files)
+// policyRules returns the rules that the policy of a run needs, if any.
+func policyRules(in agent.LaunchInput) []string {
+	var rules []string
 
-	launch.Files = files
+	if !in.Subagents {
+		rules = append(rules, subagentRule)
+	}
+
+	if len(in.Skills) > 0 && !in.Edits {
+		rules = append(rules, skillRule)
+	}
+
+	return rules
+}
+
+// withPolicy returns the launch with a policy file of the rules. The flag adds the file to the policies of the user, where --policy would replace them.
+// Gemini ignores the flag on a machine whose system policy folder holds a policy.
+func withPolicy(launch agent.Launch, runDir, rules string) agent.Launch {
+	launch.Files = map[string]string{runPolicy: rules}
 	launch.Args = slices.Concat(launch.Args, []string{"--admin-policy", filepath.Join(runDir, runPolicy)})
 
 	return launch

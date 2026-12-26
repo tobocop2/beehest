@@ -69,7 +69,7 @@ func runGemini(t *testing.T, sandboxed bool) geminiRun {
 
 	rig := newSandboxRig(t)
 	agents := &rig.f.agents
-	agents.adapter = func(model.Agent) agent.Adapter { return gemini.New("/no/system/settings.json") }
+	agents.adapter = func(model.Agent) agent.Adapter { return gemini.New("/no/system/policies") }
 	agents.runners = []model.Runner{{Name: "main", Agent: gemini.Name, ConfigDir: filepath.Join(rig.home, "login")}}
 	agents.env = map[string]string{"PATH": bin + ":/usr/bin:/bin", "HOME": rig.home, "SHELL": "/bin/bash"}
 	agents.run = agent.Runner{}.Run

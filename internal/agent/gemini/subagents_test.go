@@ -12,92 +12,72 @@ import (
 	"github.com/tobocop2/beehest/internal/agent/gemini"
 )
 
-// noFile is the system settings file of a machine that has none.
-const noFile = "/no/system/settings.json"
+// noFile is the system policy folder of a machine that has none.
+const noFile = "/no/system/policies"
 
-func TestSystemSettings_IsThePathThatGeminiReadsOnEachSystem(t *testing.T) {
+const denySubagents = "[[rule]]\ntoolName = \"invoke_agent\"\ndecision = \"deny\"\npriority = 100\n"
+
+func TestSystemPolicies_IsTheFolderThatGeminiReadsOnEachSystem(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, "/etc/gemini-cli/settings.json", gemini.SystemSettings("linux"))
-	assert.Equal(t, "/Library/Application Support/GeminiCli/settings.json", gemini.SystemSettings("darwin"))
-	assert.Equal(t, `C:\ProgramData\gemini-cli\settings.json`, gemini.SystemSettings("windows"))
+	assert.Equal(t, "/etc/gemini-cli/policies", gemini.SystemPolicies("linux"))
+	assert.Equal(t, "/Library/Application Support/GeminiCli/policies", gemini.SystemPolicies("darwin"))
+	assert.Equal(t, `C:\ProgramData\gemini-cli\policies`, gemini.SystemPolicies("windows"))
 }
 
-func TestPlain_ARunThatMayStartNoSubagentGetsASystemSettingsFileAndKeepsTheDefaultsOfTheMachine(t *testing.T) {
+func TestPlain_ARunThatMayStartNoSubagentGetsAPolicyThatDeniesTheTool(t *testing.T) {
 	t.Parallel()
 
 	launch := gemini.New(noFile).Plain(agent.LaunchInput{RunDir: "/run"})
 
-	assert.JSONEq(t, `{"experimental":{"enableAgents":false},"tools":{"exclude":["invoke_agent"]}}`, launch.Files["gemini-system-settings.json"])
-	assert.Equal(t, map[string]string{
-		"GEMINI_CLI_SYSTEM_SETTINGS_PATH": "/run/gemini-system-settings.json",
-		"GEMINI_CLI_SYSTEM_DEFAULTS_PATH": "/no/system/system-defaults.json",
-	}, launch.Env)
-	assert.Empty(t, launch.Refusal)
+	assert.Equal(t, agent.Launch{
+		Args:  []string{"--admin-policy", "/run/gemini-policy.toml"},
+		Files: map[string]string{"gemini-policy.toml": denySubagents},
+	}, launch)
 }
 
-func TestSandbox_ARunThatMayStartNoSubagentKeepsTheVariablesOfTheSandbox(t *testing.T) {
+func TestLaunch_OnePolicyFileHoldsTheSubagentRuleAndTheSkillRule(t *testing.T) {
 	t.Parallel()
 
-	launch := gemini.New(noFile).Sandbox(agent.SandboxPlan{Temp: "/state/temp"}, agent.LaunchInput{RunDir: "/run"})
+	launch := gemini.New(noFile).Plain(agent.LaunchInput{RunDir: "/run", Skills: []string{"/home/o/.gemini/skills/review"}})
 
-	assert.Len(t, launch.Env, 6)
-	assert.Equal(t, "/state/temp/zsh", launch.Env["TMPPREFIX"])
-	assert.Equal(t, "false", launch.Env["GEMINI_SANDBOX"])
-	assert.Equal(t, "/run/gemini-system-settings.json", launch.Env["GEMINI_CLI_SYSTEM_SETTINGS_PATH"])
-	assert.Contains(t, launch.Files, "gemini-system-settings.json")
+	assert.Equal(t, []string{"--admin-policy", "/run/gemini-policy.toml"}, launch.Args)
+	assert.Contains(t, launch.Files["gemini-policy.toml"], denySubagents+"\n[[rule]]\ntoolName = \"activate_skill\"")
 }
 
-func TestPlain_TheRunGetsACopyOfTheSettingsFileOfTheMachineOrIsRefused(t *testing.T) {
+func TestPlain_AMachineWithASystemPolicyRefusesARunThatMayStartNoSubagent(t *testing.T) {
 	t.Parallel()
-
-	const on = `{"experimental":{"enableAgents":false},"tools":{"exclude":["web_fetch","invoke_agent"]},"other":1}`
 
 	cases := map[string]struct {
-		text   string
+		file   string
 		starts bool
 	}{
-		"it holds the switch":       {on, true},
-		"it says nothing":           {`{}`, false},
-		"it turns the agents on":    {`{"experimental":{"enableAgents":true},"tools":{"exclude":["invoke_agent"]}}`, false},
-		"it leaves the tool":        {`{"experimental":{"enableAgents":false}}`, false},
-		"it leaves the feature":     {`{"tools":{"exclude":["invoke_agent"]}}`, false},
-		"it is no JSON":             {"// a comment\n" + on, false},
-		"it has a value of no kind": {`{"experimental":true}`, false},
+		"a policy":          {"site.toml", false},
+		"another file only": {"readme.txt", true},
+		"no file":           {"", true},
 	}
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			machine := filepath.Join(t.TempDir(), "settings.json")
-			require.NoError(t, os.WriteFile(machine, []byte(tc.text), 0o600))
-
-			launch := gemini.New(machine).Plain(agent.LaunchInput{RunDir: "/run"})
-
-			if tc.starts {
-				assert.Equal(t, agent.Launch{
-					Env: map[string]string{
-						"GEMINI_CLI_SYSTEM_SETTINGS_PATH": "/run/gemini-system-settings.json",
-						"GEMINI_CLI_SYSTEM_DEFAULTS_PATH": filepath.Join(filepath.Dir(machine), "system-defaults.json"),
-					},
-					Files: map[string]string{"gemini-system-settings.json": tc.text},
-				}, launch, "the run reads a copy that keeps the policy of the machine")
-			} else {
-				assert.Empty(t, launch.Files, "a file of the run would drop the policy of the machine")
-				assert.Empty(t, launch.Env)
-				assert.Contains(t, launch.Refusal, machine)
-				assert.Contains(t, launch.Refusal, `"exclude":["invoke_agent"]`)
-				assert.Contains(t, launch.Refusal, "subagents = True")
+			folder := t.TempDir()
+			if tc.file != "" {
+				require.NoError(t, os.WriteFile(filepath.Join(folder, tc.file), nil, 0o600))
 			}
 
-			assert.Equal(t, agent.Launch{}, gemini.New(machine).Plain(agent.LaunchInput{RunDir: "/run", Subagents: true}))
+			launch := gemini.New(folder).Plain(agent.LaunchInput{RunDir: "/run"})
+
+			if tc.starts {
+				assert.Empty(t, launch.Refusal)
+				assert.Contains(t, launch.Files, "gemini-policy.toml")
+			} else {
+				assert.Contains(t, launch.Refusal, folder)
+				assert.Contains(t, launch.Refusal, "subagents = True")
+				assert.Empty(t, launch.Args)
+			}
+
+			assert.Equal(t, agent.Launch{}, gemini.New(folder).Plain(agent.LaunchInput{RunDir: "/run", Subagents: true}))
 		})
 	}
-}
-
-func TestPlain_ASettingsFileOfTheMachineThatCannotBeReadIsRefused(t *testing.T) {
-	t.Parallel()
-
-	assert.Contains(t, gemini.New(t.TempDir()).Plain(agent.LaunchInput{RunDir: "/run"}).Refusal, "The step did not start.")
 }

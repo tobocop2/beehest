@@ -50,6 +50,32 @@ type options struct {
 	costLine string
 	launch   []string
 	server   ServerSample
+	// subagents runs the two arms that read the argument list with subagents on.
+	subagents bool
+}
+
+// WithSubagents runs the arms that read the argument list with subagents on, for an adapter whose arguments that turn them off name a file of the run.
+// CheckSubagents still checks the switch.
+func WithSubagents() Option {
+	return func(o *options) { o.subagents = true }
+}
+
+// subagentsOn is an adapter whose plain launch is the one of a run that may start subagents.
+type subagentsOn struct{ agent.Adapter }
+
+func (a subagentsOn) Plain(in agent.LaunchInput) agent.Launch {
+	in.Subagents = true
+
+	return a.Adapter.Plain(in)
+}
+
+// argsFactory returns the factory of an arm that reads the argument list.
+func (o options) argsFactory(factory Factory) Factory {
+	if o.subagents {
+		return func() agent.Adapter { return subagentsOn{factory()} }
+	}
+
+	return factory
 }
 
 // ServerSample is what the server of the CLI prints, for CheckServer.
@@ -93,7 +119,7 @@ func TestAdapter(t *testing.T, make Factory, opts ...Option) {
 		CheckProfile(t, make())
 	})
 	t.Run("a_run_follows_the_profile", func(t *testing.T) {
-		CheckRun(t, make(), t.TempDir(), o.launch...)
+		CheckRun(t, o.argsFactory(make)(), t.TempDir(), o.launch...)
 	})
 	t.Run("a_launch_keeps_its_files_inside_the_run_folder", func(t *testing.T) {
 		CheckLaunch(t, make())
@@ -164,7 +190,7 @@ func checkTranscriptPath(r Reporter, adapter agent.Adapter, dir string) {
 func testLimits(t *testing.T, make Factory, o options) {
 	t.Helper()
 	t.Run("a_step_with_no_edits_follows_the_no_edit_profile", func(t *testing.T) {
-		CheckNoEdits(t, make(), t.TempDir(), o.launch...)
+		CheckNoEdits(t, o.argsFactory(make)(), t.TempDir(), o.launch...)
 	})
 	t.Run("a_step_starts_no_subagent_unless_it_may", func(t *testing.T) {
 		CheckSubagents(t, make())

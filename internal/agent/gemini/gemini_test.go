@@ -15,7 +15,7 @@ import (
 func TestAdapter_PassesTheConformanceSuite(t *testing.T) {
 	t.Parallel()
 
-	agenttest.TestAdapter(t, func() agent.Adapter { return gemini.New(noFile) }, agenttest.WithLaunchArgs())
+	agenttest.TestAdapter(t, func() agent.Adapter { return gemini.New(noFile) }, agenttest.WithSubagents())
 }
 
 func TestName_IsTheNameThatAStepChoosesTheAgentBy(t *testing.T) {
