@@ -170,7 +170,7 @@ func (o Options) validateReviewPoll() error {
 	return nil
 }
 
-// validatePerLogin refuses a negative per_login, and one above the cap of an agent queue: DBOS refuses a queue whose partition limit is above its global limit.
+// validatePerLogin refuses a negative per_login, and one above the cap of an agent queue: DBOS refuses a queue whose limit for one partition is above its limit for all partitions.
 func (o Options) validatePerLogin() error {
 	switch {
 	case o.PerLogin < 0:

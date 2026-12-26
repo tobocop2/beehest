@@ -25,7 +25,7 @@ const halving = 2
 // limitSignal tells the controller that a phase ended at a provider limit. At is the time when the phase ended. ResetsAt is the zero time when the limit has no reset time.
 type limitSignal struct{ At, ResetsAt time.Time }
 
-// controller moves the global limit of the agents queue between a floor and a ceiling while the engine runs.
+// controller moves the limit of this engine on the agents queue between a floor and a ceiling while the engine runs.
 // It adds one agent at a tick when every login has room and a phase waits. It halves the limit at once at the first limited phase and holds it until the reset time.
 // One goroutine runs it: it is the only caller of set, and it owns every field.
 type controller struct {
