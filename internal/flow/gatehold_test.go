@@ -893,9 +893,10 @@ func TestGateHold_AMoveWhileTheGateWaitsForTheStopOfItsJobRunsTheJobOnce(t *test
 	require.NoError(t, dbos.CancelWorkflow(rig.client.flow, parent.ID, dbos.WithCancelChildren()))
 	require.NoError(t, rig.client.reopenCanceledPhases(parent.ID))
 
-	rig.expect(t, "start 1")
+	require.Never(t, func() bool { return len(rig.gated.events) > 0 }, 3*storePoll, 100*time.Millisecond, "the canceled program keeps the one place of the host until it has stopped")
 	close(proceed)
 	rig.expect(t, "stopped 1")
+	rig.expect(t, "start 1")
 
 	rig.let("1")
 	rig.expect(t, "end 1")
