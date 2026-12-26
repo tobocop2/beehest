@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/tobocop2/beehest/internal/closing"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -112,7 +113,7 @@ func openNew(ctx context.Context, forge Forge, req Request) (Result, error) {
 // mergedInto lists the pull requests that merged into the round branch. A full list can hold only a part of them,
 // and a body made from it would leave out the rest with no sign, so a full list is a refusal.
 func mergedInto(ctx context.Context, forge Forge, base string) ([]model.PullRequest, error) {
-	merged, err := forge.PRList(ctx, listLimit, "--state", "merged", "--base", base, "--json", "number,title,state,headRefName")
+	merged, err := forge.PRList(ctx, listLimit, "--state", "merged", "--base", base, "--json", "number,title,state,headRefName,body")
 	if err != nil {
 		return nil, err
 	}
@@ -125,9 +126,10 @@ func mergedInto(ctx context.Context, forge Forge, base string) ([]model.PullRequ
 }
 
 // write makes the body and then the title of the pull request again from the merged pull requests. Each is written only when it differs from the one now.
+// Text of the body that Body does not write stays.
 // A failed write of the title is an error, and the next run counts again.
 func write(ctx context.Context, forge Forge, req Request, pull model.PullRequest, merged []model.PullRequest) error {
-	if body := Body(req.Base, req.Into, merged); body != pull.Body {
+	if body := rewrite(pull.Body, Body(req.Base, req.Into, merged)); body != strings.ReplaceAll(pull.Body, "\r\n", "\n") {
 		if err := forge.SetBody(ctx, pull.Number, body); err != nil {
 			return err
 		}
@@ -252,11 +254,14 @@ const (
 	tableRule    = "|---|---|"
 	syncHeading  = "## Syncs with the trunk"
 	closeHeading = "## Issues this batch closes"
+	refsHeading  = "## Issues this batch works on"
+	noItems      = "No item pull request has merged into this branch yet."
 	syncPrefix   = "sync/"
 )
 
 // Body is the whole body of the integration pull request, made from the pull requests that merged into the round branch.
-// It names the round and what the pull request collects, then lists the item pull requests as rows, the syncs with the trunk as one line of numbers, and the issues of the items as `- Closes #N` lines.
+// It names the round and what the pull request collects, then lists the item pull requests as rows and the syncs with the trunk as one line of numbers.
+// An issue that a closing line of an item closes is a `- Closes #N` line, and each other issue of the items is a `- Refs #N` line. An item that a later item reverts gives no line.
 // A sync is a pull request from a branch under sync/<round branch>/. It brings trunk commits and adds no work, so it is no row. Each list is in the order of the pull request numbers.
 func Body(base, into string, merged []model.PullRequest) string {
 	items, syncs := split(base, merged)
@@ -264,7 +269,8 @@ func Body(base, into string, merged []model.PullRequest) string {
 	name := base[strings.LastIndex(base, "/")+1:]
 	parts := []string{fmt.Sprintf("Round %s collects the item pull requests merged into %s. The engine merges this pull request into %s when the round lands.", name, base, into)}
 
-	parts = append(parts, itemsSection(items), syncsSection(syncs), closesSection(items))
+	closes, refs := issuesOf(items)
+	parts = append(parts, itemsSection(items), syncsSection(syncs), issuesSection(closeHeading, "Closes", closes), issuesSection(refsHeading, "Refs", refs))
 
 	return strings.Join(slices.DeleteFunc(parts, func(p string) bool { return p == "" }), "\n\n") + "\n"
 }
@@ -292,13 +298,13 @@ func isSync(pull model.PullRequest, base string) bool {
 // itemsSection is the table of the item pull requests, or one line that says there are none.
 func itemsSection(items []model.PullRequest) string {
 	if len(items) == 0 {
-		return "No item pull request has merged into this branch yet."
+		return noItems
 	}
 
 	lines := []string{fmt.Sprintf("%s %s", tableHeading, figureOf(len(items))), "", tableHead, tableRule}
 
 	for _, pull := range items {
-		lines = append(lines, fmt.Sprintf("| #%d | %s |", pull.Number, strings.ReplaceAll(pull.Title, "|", `\|`)))
+		lines = append(lines, fmt.Sprintf("| #%d | %s |", pull.Number, strings.ReplaceAll(closing.Quote(pull.Title), "|", `\|`)))
 	}
 
 	return strings.Join(lines, "\n")
@@ -316,34 +322,6 @@ func syncsSection(syncs []model.PullRequest) string {
 	}
 
 	return fmt.Sprintf("%s %s\n\n%s", syncHeading, figureOf(len(syncs)), strings.Join(numbers, ", "))
-}
-
-// closesSection is one `- Closes #N` line for each issue that an item resolves, or an empty text when none does. The item id of a pull request is its head branch, and an id of digits is the number of the issue.
-// An issue shows once, however many pull requests name it.
-func closesSection(items []model.PullRequest) string {
-	var issues []string
-
-	for _, pull := range items {
-		issue := issueOf(pull)
-		if issue != "" && !slices.Contains(issues, "- Closes #"+issue) {
-			issues = append(issues, "- Closes #"+issue)
-		}
-	}
-
-	if len(issues) == 0 {
-		return ""
-	}
-
-	return closeHeading + "\n\n" + strings.Join(issues, "\n")
-}
-
-// issueOf returns the issue number that the head branch of the pull request names, or an empty text when the branch is not an item id of digits.
-func issueOf(pull model.PullRequest) string {
-	if pull.HeadRefName == nil || !digits.MatchString(*pull.HeadRefName) {
-		return ""
-	}
-
-	return *pull.HeadRefName
 }
 
 func figureOf(rows int) string {

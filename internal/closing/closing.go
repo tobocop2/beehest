@@ -23,6 +23,35 @@ func References(text string) []string {
 	return refs
 }
 
+// hidden is a part of a text that a forge reads no keyword in: an HTML comment or a fenced block.
+var hidden = regexp.MustCompile("(?s)<!--.*?-->|(?m:^```.*?^```)")
+
+// mention finds a line that names an issue and closes nothing, and named each issue of such a line.
+var (
+	mention = regexp.MustCompile(`(?i)^(?:refs|addresses|part of):?\s`)
+	named   = regexp.MustCompile(`(?i)(?:[a-z0-9_.-]+/[a-z0-9_.-]+)?#\d+`)
+)
+
+// Lines reads the closing lines of a body, which are the lines that start with a keyword, with or without a list mark. closed lists the issues of
+// those lines, and mentioned the issues of the lines that start with Refs, Addresses or Part of. A keyword later in a line gives nothing,
+// so a sentence such as "this does not close #5" closes nothing.
+func Lines(body string) (closed, mentioned []string) {
+	for line := range strings.Lines(hidden.ReplaceAllString(strings.ReplaceAll(body, "\r\n", "\n"), "")) {
+		line = strings.TrimLeft(strings.TrimSpace(line), "-*+ ")
+
+		if at := keyword.FindStringIndex(line); at != nil && at[0] == 0 {
+			closed = append(closed, References(line)...)
+		} else if mention.MatchString(line) {
+			mentioned = append(mentioned, named.FindAllString(line, -1)...)
+		}
+	}
+
+	return closed, mentioned
+}
+
+// Quote returns the text with each closing keyword and its issue in a code span, where a forge reads no keyword.
+func Quote(text string) string { return keyword.ReplaceAllString(text, "`$0`") }
+
 // issueRef writes an issue URL as "owner/repo#N" and returns any other reference unchanged.
 func issueRef(found string) string {
 	path, ok := strings.CutPrefix(strings.ToLower(found), "https://github.com/")

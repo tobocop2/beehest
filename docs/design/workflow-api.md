@@ -310,6 +310,9 @@ The Change column says how the pair differs from the contract that the five piec
 | `pr_open` | `name` | unchanged | 3: `examples/opencode-local/workflow.star`, `examples/queue/workflow.star` and 1 more |
 | `pr_open` | `parent` | unchanged | 1: `examples/remediation/workflow.star` |
 | `pr_open` | `title` | unchanged | 3: `examples/opencode-local/workflow.star`, `examples/queue/workflow.star` and 1 more |
+| `remote_branch` | `-` | #1979: new, reads the branch of an item on the remote and whether a new run starts with its commits | 1: `internal/workflow/lib/claims.star` |
+| `remote_branch` | `id` | #1979: new | 1: `internal/workflow/lib/claims.star` |
+| `remote_branch` | `name` | #1979: new | 1: `internal/workflow/lib/claims.star` |
 | `pr_read` | `-` | #499: new, returns the facts of the pull request of an item: state, draft flag, labels, author, assignees, reviewers and linked issues | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/claims.star` |
 | `pr_read` | `id` | #499: new | 1: `internal/workflow/lib/claims.star` |
 | `pr_read` | `name` | #499: new | 2: `examples/remediation/workflow.star`, `internal/workflow/lib/claims.star` |
@@ -470,7 +473,7 @@ The second table lists the public functions. Parameters is the signature as the 
 |---|---|---|---|---|
 | `batch.star` | `issue_audit` | `landed, integration = 0, name = ""` | A struct with `findings`, a list of texts, and `note`, a text. | `facts`, `issue_state`, `pr_closing`, `struct` |
 | `batch.star` | `batch_merge` | `name, prs, base, repo, hold = "", own = {}, forbid_text = [], gate_run = [], integration = 0, land = True` | A struct with the fields merged, rejected, deferred, tip, tree, gates, findings, flaky, note, unproven, moved, host_loss and host_losses. | `base_tip`, `command`, `facts`, `gate`, `issue_state`, `landing_proof`, `merge`, `pr_closing`, `struct` |
-| `claims.star` | `claim_stop` | `name, id = "", hold = "", own = {}, own_draft = 0` | The result of the checks of `preflight`: ok, stop, code and reason. A clear result has ok true. | `issue_assignees`, `item_stop`, `pr_read`, `struct` |
+| `claims.star` | `claim_stop` | `name, id = "", hold = "", own = {}, own_draft = 0` | The result of the checks of `preflight`: ok, stop, code and reason. A clear result has ok true. | `issue_assignees`, `item_stop`, `patched`, `pr_read`, `remote_branch`, `struct` |
 | `handoff.star` | `handoff_agent` | `item, left, limit, name, **call` | The step that ended the work: the first run, or the last replacement. When the item is held, the call waits for an answer, and `left["held"]` holds the result of `hold_item`. The key `people` of `left` is optional: it is the `people` of that hold. | `agent`, `json`, `patched` |
 | `hold.star` | `asked_people` | `people, id` | A dict with the keywords `to` and `via` of a `wait` that only `people` can answer on the issue `id`. An empty list gives an empty dict. | `-` |
 | `hold.star` | `hold_item` | `name, id, raw, forbid_text = [], shown = "", people = []` | A struct with `note` (the text of the note that the call put on the item), `answer` (the option that a person chose) and `by` (the names that the forge proved, or an empty text). The call waits for the answer. | `item_comment`, `item_status`, `json`, `struct`, `wait` |
