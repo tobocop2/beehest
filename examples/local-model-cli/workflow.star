@@ -4,11 +4,9 @@
 def main(item):
     chosen = facts().vars
     base = facts().base_branch
-    work = agent(name = "implement", prompt = "prompts/implement.md", model = chosen["model"], runner = chosen["runner"], inputs = {"item": item})
+    work = agent(name = "implement", prompt = "prompts/implement.md", model = chosen["model"], runner = chosen["runner"], outputs = ["commit_subject"], output_tries = 3, inputs = {"item": item})  # a small model often leaves the message out
     if work.stop != "":
         fail("The implement step stopped at the %s cap before it finished." % work.stop)
-    if work.uncommitted != "" and work.commit_subject == "":
-        fail("The implement step left changes and wrote no commit message, so there is no commit to judge.")
 
     check = gate(name = "check")  # The gate command is the one in the project file.
     if not check.passed:

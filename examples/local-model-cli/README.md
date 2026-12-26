@@ -103,6 +103,6 @@ beehest gives Codex the address on its command line, so `config.toml` needs no p
 - These runs do not prove the hosted sign-in of either CLI.
 - The shell of a step can read the key. Use a key that is only for this server.
 - Codex warns "model metadata not found" for the local model.
-- If the Gemini CLI or Node.js is installed below your home folder, name those folders in `sandbox_read` of the project.
+- If the Gemini CLI, Node.js or git is installed below your home folder, name those folders in `sandbox_read` of the project.
 
 To free the memory, stop LiteLLM and `lilbee serve`, and run `lilbee engine stop`.
