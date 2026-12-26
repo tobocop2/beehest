@@ -5,6 +5,8 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    # ready_for_review is not a default type. Without it, a draft that becomes ready gets no run until its next push.
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 concurrency:
@@ -24,8 +26,10 @@ env:
   # each shard took almost twice the time. The runs of the parts of cmd/beehest keep their four procs.
   GO_TEST_PROCS: "2"
 
+# No job runs while the pull request is a draft. A push and a start by hand have no pull request, so the condition of each job is true for them.
 jobs:
   check:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -87,6 +91,7 @@ jobs:
   # a hung run is stopped by its own timeout, which prints the goroutines, and not by the job limit.
   test-shards:
     name: test-shards (${{ matrix.slice }})
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     strategy:
@@ -130,6 +135,11 @@ jobs:
           echo "$RUNNER_TEMP/contract-tools" >> "$GITHUB_PATH"
           echo "BEEHEST_BD_132=$RUNNER_TEMP/contract-tools/bd" >> "$GITHUB_ENV"
 
+      # A test of cmd/beehest lints a forbidden import with the lint configuration. With CI set, it fails when golangci-lint is missing.
+      - name: Install golangci-lint
+        if: startsWith(matrix.slice, '1/') || startsWith(matrix.slice, '2/') || startsWith(matrix.slice, '3/')
+        run: make golangci-lint-install
+
       # The tests of the liter-llm package link its native library. The download is checked against its sha256.
       - name: Native library of liter-llm
         if: startsWith(matrix.slice, '1/') || startsWith(matrix.slice, '2/') || startsWith(matrix.slice, '3/')
@@ -153,7 +163,7 @@ jobs:
   # The check that the pull request needs. It merges the profiles of the twelve jobs and runs the coverage gate and the smoke test.
   test:
     needs: [test-shards, casefold]
-    if: always()
+    if: ${{ always() && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -206,6 +216,7 @@ jobs:
   # The case fold test of the temp folder check and the state folder check skips on a file system that tells case apart, and the shards run on one.
   # This job mounts an ext4 image with casefold, runs the test there, and fails when the test does not pass.
   casefold:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -230,6 +241,7 @@ jobs:
           GOTELEMETRY: "off"
 
   release-snapshot:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

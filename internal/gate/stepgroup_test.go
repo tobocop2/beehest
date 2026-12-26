@@ -51,7 +51,7 @@ limit=$1
 shift
 "$@" &
 c=$!
-( sleep "$limit"; kill -s TERM "$c" 2>/dev/null; if [ "$grace" -gt 0 ]; then sleep "$grace"; kill -s KILL "$c" 2>/dev/null; fi ) &
+( sleep "$limit"; kill -s TERM "$c" 2>/dev/null; if [ "$grace" -gt 0 ]; then sleep "$grace"; kill -s KILL "$c" 2>/dev/null; fi ) >/dev/null 2>&1 &
 w=$!
 wait "$c"
 rc=$?
@@ -76,12 +76,17 @@ shift
 exec perl -e '$SIG{INT} = "DEFAULT"; $SIG{QUIT} = "DEFAULT"; exec @ARGV' "$@"
 `
 
-// oldEnv models an `env` that does not know --default-signal (GNU before 8.31, uutils before 0.6, busybox, BSD): it refuses the option with status 125.
+// oldEnv models an `env` that does not know --default-signal (GNU before 8.31, uutils before 0.6, busybox, BSD, macOS): it refuses the option with status 125.
 const oldEnv = `#!/bin/sh
 case "$1" in
 --default-signal*) echo "env: unrecognized option '$1'" >&2; exit 125 ;;
 esac
 exec /usr/bin/env "$@"
+`
+
+// noPerl models a host with no perl: it starts nothing.
+const noPerl = `#!/bin/sh
+exit 127
 `
 
 // siteChildOfKilledStep is the base sleep argument of one test that counts sleepers.
@@ -407,35 +412,104 @@ func stepShells(t *testing.T) map[string]string {
 	return shells
 }
 
+// assertEachSignalEndsTheStep runs a timed step that signals itself, for each signal and shell, with the folders of dirs on the PATH and the words of caller
+// before the shell of the job.
+func assertEachSignalEndsTheStep(t *testing.T, caller, dirs []string) {
+	t.Helper()
+
+	for _, signal := range []string{"INT", "QUIT"} {
+		for shell, shellDir := range stepShells(t) {
+			t.Run(signal+"/"+shell, func(t *testing.T) {
+				t.Parallel()
+
+				_, _, _, out := runProjectCommandAs(t, caller, signaledStepProject(t, signal), append([]string{shellDir}, dirs...), "", "SHIM_HEAD="+headA)
+
+				assert.NotContains(t, out, livedOn, "the step dies of the signal, as it does with no timeout")
+				assert.Contains(t, out, "beehest-gate-step one rc="+stepStatusOfSignal(signal)+"\n", "the step ran and the signal ended it")
+			})
+		}
+	}
+}
+
 func TestHostCommand_AStepWithATimeoutKeepsTheDefaultHandlingOfInterruptAndQuit(t *testing.T) {
 	t.Parallel()
 
 	requireTimeout(t)
 
-	timeouts := map[string]string{"system timeout": "", "timeout that keeps ignored signals": fakeTimeoutDir(t, passThroughTimeout)}
+	lacking := t.TempDir()
+	require.NoError(t, exectest.Write(filepath.Join(lacking, "env"), oldEnv))
 
-	for name, dir := range timeouts {
-		for _, signal := range []string{"INT", "QUIT"} {
-			for shell, shellDir := range stepShells(t) {
-				t.Run(name+"/"+signal+"/"+shell, func(t *testing.T) {
-					t.Parallel()
+	keeps := fakeTimeoutDir(t, passThroughTimeout)
+	folders := map[string][]string{
+		"system env/system timeout":                                    nil,
+		"system env/timeout that keeps ignored signals":                {keeps},
+		"env that lacks the option/system timeout":                     {lacking},
+		"env that lacks the option/timeout that keeps ignored signals": {lacking, keeps},
+	}
+	// The second caller ignores INT and QUIT, as a program that runs in the background of a shell does.
+	callers := map[string][]string{"default caller": nil, "caller that ignores the signals": {"perl", "-e", `$SIG{INT} = $SIG{QUIT} = "IGNORE"; exec @ARGV`}}
 
-					first := []string{shellDir}
-					if dir != "" {
-						first = append(first, dir)
-					}
+	for name, dirs := range folders {
+		for callerName, caller := range callers {
+			t.Run(name+"/"+callerName, func(t *testing.T) {
+				t.Parallel()
 
-					_, _, _, out := runProjectCommandOn(t, signaledStepProject(t, signal), first, "SHIM_HEAD="+headA)
-
-					assert.NotContains(t, out, livedOn, "the step dies of the signal, as it does with no timeout")
-					assert.Contains(t, out, "beehest-gate-step one rc="+stepStatusOfSignal(signal)+"\n", "the step ran and the signal ended it")
-				})
-			}
+				assertEachSignalEndsTheStep(t, caller, dirs)
+			})
 		}
 	}
 }
 
-// The old env is paired with a timeout that resets the signals itself: a timeout that keeps ignored signals comes with an env that has the option.
+func TestHostCommand_AStepWithATimeoutNeedsNoPerlWhereEnvHasTheOption(t *testing.T) {
+	t.Parallel()
+
+	if exec.CommandContext(t.Context(), "env", "--default-signal=INT,QUIT", "true").Run() != nil {
+		t.Skip("the env of this machine has no --default-signal option")
+	}
+
+	dir := t.TempDir()
+	require.NoError(t, exectest.Write(filepath.Join(dir, "perl"), noPerl))
+	// passThroughTimeout itself starts with perl, so this timeout is a plain shell script that keeps ignored signals.
+	require.NoError(t, exectest.Write(filepath.Join(dir, "timeout"), "#!/bin/sh\nshift 2\nexec \"$@\"\n"))
+
+	for shell, shellDir := range stepShells(t) {
+		t.Run(shell, func(t *testing.T) {
+			t.Parallel()
+
+			// The signal goes to the step's own shell, with no perl. bash ignores QUIT whatever it inherits, so the signal is INT.
+			project := timedStepProject(`kill -s INT $$; echo lived""-on`)
+			project.GateSteps[0].Timeout = time.Minute
+
+			_, _, _, out := runProjectCommandOn(t, project, []string{shellDir, dir}, "SHIM_HEAD="+headA)
+
+			assert.NotContains(t, out, livedOn)
+			assert.Contains(t, out, "beehest-gate-step one rc=130\n")
+		})
+	}
+}
+
+func TestHostCommand_AStepWithATimeoutStillRunsOnAHostWithNeitherTheEnvOptionNorPerl(t *testing.T) {
+	t.Parallel()
+
+	requireTimeout(t)
+
+	dir := t.TempDir()
+	require.NoError(t, exectest.Write(filepath.Join(dir, "env"), oldEnv))
+	require.NoError(t, exectest.Write(filepath.Join(dir, "perl"), noPerl))
+
+	for shell, shellDir := range stepShells(t) {
+		t.Run(shell, func(t *testing.T) {
+			t.Parallel()
+
+			_, _, _, out := runProjectCommandOn(t, timedStepProject("echo step-ran"), []string{shellDir, dir}, "SHIM_HEAD="+headA)
+
+			assert.Contains(t, out, "step-ran\n")
+			assert.Contains(t, out, "beehest-gate-step one rc=0\n")
+		})
+	}
+}
+
+// The timeout here resets the signals itself, so the step dies of them on an old env whatever starts the timeout.
 func TestHostCommand_AStepWithATimeoutStillRunsOnAHostWhoseEnvLacksTheDefaultSignalOption(t *testing.T) {
 	t.Parallel()
 

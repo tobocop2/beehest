@@ -19,6 +19,8 @@ const (
 	skillKey      = "skill"
 	assistantType = "assistant"
 	userType      = "user"
+	systemType    = "system"
+	initSubtype   = "init"
 	resultType    = "result"
 	toolUseType   = "tool_use"
 	toolResult    = "tool_result"
@@ -64,8 +66,25 @@ func (Adapter) Calls(line string) agent.Seen {
 	return agent.Seen{
 		Cost: costOf(value), Turn: turn, TurnPriced: turnPriced, Usage: usage, Total: total, Counted: hasUsage(value), Context: contextOf(value), Stop: stopOf(value), Failed: failedOf(value), Result: lineType(value) == resultType,
 		Shell: toolCalls(value, bashTool, bashKey, false), Skills: skillCalls(value), Succeeded: succeededIDs(value), Refused: refusedIDs(value), Denials: denialsOf(value),
-		Limit: limit, Denied: denied, Said: saidOf(value), Told: toldOf(value),
+		Limit: limit, Denied: denied, Said: saidOf(value), Told: toldOf(value), ReportsOnInterrupt: reportsOnInterrupt(value),
 	}
+}
+
+// interruptReportsFrom is the first version that is proven to count the answer in progress in the result that it writes on SIGINT.
+const interruptReportsFrom = "2.1.346"
+
+// reportsOnInterrupt says whether the line is the init line of a CLI that writes the cost of the whole run when it gets SIGINT.
+func reportsOnInterrupt(value any) bool {
+	if lineType(value) != systemType {
+		return false
+	}
+
+	line, _ := value.(map[string]any)                  //nolint:errcheck // lineType found an object
+	version, _ := line["claude_code_version"].(string) //nolint:errcheck // a missing version reads as ""
+	reaches, _ := agent.VersionReaches(version, interruptReportsFrom)
+
+	// A pre-release of the first version does not count as that version.
+	return line["subtype"] == initSubtype && reaches && !strings.HasPrefix(version, interruptReportsFrom+"-")
 }
 
 // editTools are the file tools that write their target.

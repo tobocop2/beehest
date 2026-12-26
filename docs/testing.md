@@ -4,6 +4,12 @@
 
 A small machine limits the number of runs at once: `make test GO_TEST_RUNS=2`. Each run then gets the cores of the machine divided by that number. A run that fails does not stop the others, and `make test` fails at the end.
 
+## When CI runs
+
+`.github/workflows/ci.yaml` runs for a push to `main`, for a pull request into `main` and for a start by hand. No job of this workflow runs while the pull request is a draft. "Ready for review" starts a full run on the head at that moment. GitHub starts no run while the pull request has a merge conflict. A push to a pull request that went back to draft starts no job, and it cancels a run that is still in progress.
+
+GitHub counts a skipped job as passed. The checks of a draft are therefore no result. After "Ready for review", wait until the run of the head ends before you read its checks.
+
 ## The parts of the command tests
 
 CI divides the tests of `cmd/beehest` into parts, one job each: `CMD_SHARD_COUNT` in `ci.yaml` sets the number. A part is a set of the top-level tests and of the scripts of `testdata/e2e`, and `scripts/cmd-shards.sh` lists them. The units go to the parts in turn, by name, so a new test or script needs no recorded time. A run of a part fails when its report does not hold each of its units. Each part and each flow shard prints its time and its share of `GO_TEST_TIMEOUT`, and warns above two thirds: then divide the tests further in `ci.yaml`. CI gives each flow shard two procs (`GO_TEST_PROCS`), so a shard runs two tests at one time. Each part writes `coverage-cmd-<n>.out`, and `make coverage` merges them. A local `make test` has one part: `cmd/beehest` runs with the other packages.
