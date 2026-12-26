@@ -38,6 +38,6 @@ func (s *script) prHistory(b *starlark.Builtin, args starlark.Tuple, kwargs []st
 
 		foreign := slices.ContainsFunc(pulls, func(p model.PriorPull) bool { return p.Foreign || p.ClosingForeign })
 
-		return stepResult{Outputs: prHistoryOutputs(pulls, s.e.withholdForeign(ctx, s.in, foreign))}, nil
+		return stepResult{Outputs: prHistoryOutputs(pulls, of, s.e.withholdForeign(ctx, s.in, foreign))}, nil
 	})
 }

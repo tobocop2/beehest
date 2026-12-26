@@ -193,7 +193,7 @@ func (f swarmForgeAt) view(ctx context.Context, branches []string, pr int) (mode
 	}
 
 	if at, merged := f.mergedAt(pr); merged {
-		row["state"], row["mergedAt"] = "MERGED", at
+		row["state"], row["mergedAt"], row["closedAt"] = "MERGED", at, at
 	}
 
 	text, err := json.Marshal(row)
@@ -241,6 +241,10 @@ func (f swarmForgeAt) PRList(ctx context.Context, _ int, args ...string) ([]mode
 
 // BranchPulls lists the pull requests of the branch in every state as PRList does.
 func (f swarmForgeAt) BranchPulls(ctx context.Context, branch string) ([]model.PullRequest, error) {
+	if unreadable, err := os.ReadFile(f.path("unreadable")); err == nil && strings.TrimSpace(string(unreadable)) == branch {
+		return nil, errFake
+	}
+
 	return f.PRList(ctx, 0, "--state", "all", "--head", branch)
 }
 
@@ -401,7 +405,12 @@ func (f swarmForgeAt) PostComment(_ context.Context, pr int, body string) error 
 	return os.WriteFile(f.path(filepath.Join("comments", strconv.Itoa(pr)+"-"+strconv.Itoa(len(names)+1))), []byte(body), e2eFileMode)
 }
 
-func (swarmForgeAt) LinkStack(context.Context, int, int, string) error { return nil }
+// LinkStack records the link in the file links of the forge folder, and puts both pull requests in one stack.
+func (f swarmForgeAt) LinkStack(_ context.Context, parent, child int, _ string) error {
+	link := strconv.Itoa(parent) + ">" + strconv.Itoa(child) + "\n"
+
+	return errors.Join(f.setText("stack", parent, link), f.setText("stack", child, link), os.WriteFile(f.path("links"), []byte(link), e2eFileMode)) //nolint:gosec // a test writes into its own temporary folder
+}
 
 func (swarmForgeAt) Unstack(context.Context, int) error { return nil }
 
@@ -417,7 +426,15 @@ func (f swarmForgeAt) SetTitle(_ context.Context, pr int, title string) error {
 	return f.setText("title", pr, title)
 }
 
-func (swarmForgeAt) StackID(context.Context, int) (string, error) { return "", nil }
+// StackID is the link that names the pull request, or empty for a pull request in no stack.
+func (f swarmForgeAt) StackID(_ context.Context, pr int) (string, error) {
+	link, err := os.ReadFile(f.path("stack-" + strconv.Itoa(pr)))
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+
+	return string(link), err
+}
 
 func (swarmForgeAt) CanWriteCI(context.Context) (model.CIWrite, error) { return model.CIWriteNo, nil }
 
