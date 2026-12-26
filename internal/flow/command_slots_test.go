@@ -256,8 +256,8 @@ func TestSlotQueue_ASetPollIntervalReachesTheQueueAndAZeroPollLeavesTheLibraryDe
 
 	byDefault, err := engine.slotQueue("poll-default", 2)
 	require.NoError(t, err)
-	require.NotNil(t, byDefault.GetPartitionConcurrency())
-	assert.Equal(t, 2, *byDefault.GetPartitionConcurrency())
+	require.NotNil(t, byDefault.GetPartitionWorkerConcurrency())
+	assert.Equal(t, 2, *byDefault.GetPartitionWorkerConcurrency())
 
 	engine.deps.Clock.Poll = 3 * time.Second
 

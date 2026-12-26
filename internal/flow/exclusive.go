@@ -820,12 +820,7 @@ var errNotRunContext = errors.New("a gate or a merge runs only with the context 
 
 // registerExclusiveQueue adds the queue of the gates and the merges: one run for each repository, no limit across repositories.
 func (e *Engine) registerExclusiveQueue() error {
-	options := []dbos.QueueOption{dbos.WithPartitionConcurrency(partitionLimit)}
-	if poll := e.deps.Clock.Poll; poll > 0 {
-		options = append(options, dbos.WithQueueBasePollingInterval(poll))
-	}
-
-	queue, err := dbos.RegisterQueue(e.ctx, exclusiveQueueName, options...)
+	queue, err := dbos.RegisterQueue(e.ctx, exclusiveQueueName, e.ownLimits(dbos.WithPartitionWorkerConcurrency(partitionLimit))...)
 	if err != nil {
 		return fmt.Errorf("register the exclusive queue: %w", err)
 	}

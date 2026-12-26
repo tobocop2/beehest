@@ -395,7 +395,7 @@ The Change column says how the pair differs from the contract that the five piec
 | `sleep` | `duration` | #590: new | 2: `examples/queue/workflow.star`, `examples/remediation/workflow.star` |
 | `sleep` | `name` | #590: new | 2: `examples/queue/workflow.star`, `examples/remediation/workflow.star` |
 | `spawn` | `-` | unchanged | 11: `examples/desk/eval.star`, `examples/desk/workflow.star` and 9 more |
-| `spawn` | `again` | #1713: new, `true` starts the next attempt of an item whose last run succeeded, in place of reusing that run | 2: `examples/queue/workflow.star`, `examples/remediation/workflow.star` |
+| `spawn` | `again` | #1713: new, `true` starts the next attempt of an item whose last run succeeded, in place of reusing that run | 3: `examples/queue/workflow.star`, `examples/remediation/workflow.star` and 1 more |
 | `spawn` | `base` | unchanged | 1: `examples/remediation/workflow.star` |
 | `spawn` | `entry` | unchanged | 11: `examples/desk/eval.star`, `examples/desk/workflow.star` and 9 more |
 | `spawn` | `items` | unchanged | 11: `examples/desk/eval.star`, `examples/desk/workflow.star` and 9 more |
