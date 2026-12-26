@@ -1316,6 +1316,8 @@ type waiting[T any] struct {
 	settling func() bool
 	// steps, when set, is the count of the steps of the run under test, in place of the steps that run records.
 	steps func() (int, error)
+	// stall, when set, says why the run under test cannot bring the fact before the bound, or "", in place of the look at run.
+	stall func(bound time.Time) string
 }
 
 // wakeups is the one broadcast of a harness. A fake fires it when a fact of a wait may have come, and each wait that holds it reads once after each firing.
@@ -1398,15 +1400,15 @@ type stallLook struct {
 // stallEvery is the interval at which a wait reads the run under test to see a stall, and at which a settling wait that is not settling reads its fact. Each read of a run lists the steps, the messages and the status of the run.
 const stallEvery = time.Second
 
-// confirmed returns why the run is stalled, or "" when it is not, when no run is watched, or when the stall is not yet confirmed.
-func (s *stallLook) confirmed(run *runRef, bound time.Time) string {
-	if run == nil || time.Since(s.checked) < stallEvery {
+// confirmed returns why the run is stalled, or "" when it is not, when check is nil because no run is watched, or when the stall is not yet confirmed.
+func (s *stallLook) confirmed(check func(bound time.Time) string, bound time.Time) string {
+	if check == nil || time.Since(s.checked) < stallEvery {
 		return ""
 	}
 
 	s.checked = time.Now()
 
-	why := run.stalled(bound)
+	why := check(bound)
 	if why == "" {
 		s.stalls = 0
 
@@ -1450,6 +1452,15 @@ func (w waiting[T]) advanced(seen int) (int, bool, error) {
 	now, err := count()
 
 	return max(now, seen), now > seen, err
+}
+
+// stallCheck is the check that says why the run under test cannot bring the fact before a bound. It is nil for a wait that watches no run.
+func (w waiting[T]) stallCheck() func(bound time.Time) string {
+	if w.stall == nil && w.run != nil {
+		return w.run.stalled
+	}
+
+	return w.stall
 }
 
 // waitT is what a wait needs of a test: a *testing.T, or a recorder that a test of the wait reads the failure from.
@@ -1541,7 +1552,7 @@ func waitOnFor[T any](t waitT, w waiting[T], window time.Duration) T {
 
 // guardTick is the tick of the guard of a fact that no firing announces, such as a step row, and the call that stops it. Only the channel of the fact wakes a wait with no read and no run.
 func (w waiting[T]) guardTick() (<-chan time.Time, func()) {
-	if w.read == nil && w.run == nil {
+	if w.read == nil && w.stallCheck() == nil {
 		return nil, func() {}
 	}
 
@@ -1567,7 +1578,7 @@ func (w waiting[T]) foundOrFailed(t waitT, look *stallLook, bound time.Time, rea
 		}
 	}
 
-	why := look.confirmed(w.run, bound)
+	why := look.confirmed(w.stallCheck(), bound)
 	if why == "" {
 		return *new(T), false
 	}
