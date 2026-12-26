@@ -205,7 +205,6 @@ func (e *Engine) runAgent(ctx, claim context.Context, holder *attempt, in PhaseI
 func (e *Engine) runRequest(ctx, agentCtx context.Context, in PhaseInput, execution string, lost *LostRun, request AgentRequest) (PhaseOutput, error) {
 	start := e.trackStart(ctx, in, &request)
 	result, err := e.deps.Agents.Run(agentCtx, request)
-	adviseMissingCommit(err, in.Run, in.Item)
 
 	out, err := e.finishAgent(ctx, in, execution, lost, result, err)
 	out.StartTracked = start()
@@ -305,8 +304,8 @@ func (e *Engine) callFiles(in PhaseInput) (string, error) {
 // because the sandbox opens the folder of the output file to the agent.
 func (e *Engine) checkOutputFile(in PhaseInput) error {
 	if derived := outputFile(e.dir, in.Item, in.Call); len(in.Outputs) > 0 && in.OutputFile != derived {
-		return fmt.Errorf("the agent phase of item %s names the output file %s, and the output file of this item and step is %s. The agent did not start. Run beehest cancel %s, then start a new run",
-			in.Item, in.OutputFile, derived, in.Item)
+		return fmt.Errorf("the agent phase of item %s names the output file %s, and the output file of this item and step is %s. The agent did not start. %s",
+			in.Item, in.OutputFile, derived, startOverStep(in.Run, in.Item))
 	}
 
 	return nil
@@ -645,11 +644,9 @@ func noteAndNext(in PhaseInput, note string) string {
 		return strings.Replace(note, agent.StepCapResume, next, 1)
 	case strings.Contains(note, agent.StepCapResume):
 		return strings.ReplaceAll(note, "<item>", in.Item)
-	case isPass:
-		return note + ". Fix the cause. " + next
 	}
 
-	return note + ". Fix the cause, then run beehest resume " + in.Item
+	return note + ". " + causeStep(in.Run, in.Item)
 }
 
 // failedStep names the step in the error of a phase. A run that a limit ended has the name of its call too, because the limit of one step is what the owner changes.

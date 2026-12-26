@@ -48,7 +48,7 @@ A start can hold itself back for a window: `beehest run <item> --debounce 30s` o
 
 The DBOS `Debouncer` owns the window. The item is the key, and the run is a delayed run on the `roots` queue, so it survives a crash of the engine and a second process can bounce it. A bounce moves the delay and replaces the stored input of the delayed run, and the store never holds the option itself. A hold ends 10 windows after the first start, so a stream of starts cannot keep a run from starting for ever. DBOS fixes this cap when it stores the first start, so a later start with a longer window does not move it. If the window ends between the check of the start and the call to DBOS, the call finds the key free and answers with the run that now exists, so the input of that start is dropped and the start joins the run, as a start after the window does. A debounced start has no priority, because DBOS refuses one. `spawn` has no debounce: `beehest check workflow` says it is an option of `beehest run`.
 
-With a window, an open run that has started is joined, as with no window. With `--on-open replace`, the first start cancels the open run at once and enqueues the delayed run. Later starts bounce that delayed run and never cancel it. An open pass is the exception: the start names the pass, joins it and cancels nothing. A start for another project than the delayed run is refused, with or without `replace`. A delayed run has not started, so it never moves to another build: a debounced start from a build with another version is refused, and the delayed run keeps its input and its version. Run `beehest cancel <item>` to end it.
+With a window, an open run that has started is joined, as with no window. With `--on-open replace`, the first start cancels the open run at once and enqueues the delayed run. Later starts bounce that delayed run and never cancel it. An open pass is the exception: the start names the pass, joins it and cancels nothing. A start for another project than the delayed run is refused, with or without `replace`. A delayed run has not started, so it never moves to another build: a debounced start from a build with another version is refused, and the delayed run keeps its input and its version. Run `beehest cancel <item>` of the build that stored it to end it.
 
 #### Who runs the item workflow
 
@@ -257,6 +257,8 @@ For try `t` and run `k` (from 0) inside the try, the call records these steps:
 | The provider is overloaded (limit kind `overload`) | The pool read is not asked. The limit step sets `wait_until` to the wall clock plus a backoff of 1, 2, 4, 8 and 16 minutes, one for each overload in a row. The status shows the overload and the time of the next try. |
 | The overload goes on past the fifth wait | Fails with the error of the case with no reset time, in the limit step. A limit with a reset time between two overloads starts the backoff again. |
 | The provider refuses for a reason that no wait cures (usage credits, a pause of the organization) | Fails at once, with no limit step. |
+
+A pass of a round does not resume. Each error on this page that names `beehest resume <item>` names `beehest cancel --run <pass>` and then `beehest run <item>` in a pass, and the new run starts from the first step. When an item that the pass started has failed, the error also names `beehest cancel` for that item, because a new pass refuses an item whose last run failed.
 
 The usage read is the one that the login pick uses, over the login of the run. It dates a limit only while the login is over a usage cap of the pool. A failed read fails the phase, and the error says to run `beehest resume <item>`. In the cases that fail, the phase is the failed step, and the run records no limit step. The phase input of a rerun after a past reset holds `reset_passed`, so the phase knows that a second past reset fails. `beehest resume <item>` starts the call again as a new phase, as it does for any failed agent run. The cost of the failed run counts once, in the cost record of a failed run.
 
@@ -902,7 +904,7 @@ A rebuild at another commit is another build. An open run that the old build sta
 
 - `beehest answer`, `beehest cancel`, `beehest say` and `beehest send` refuse until `beehest resume <item> --on-this-build` moves the run. `beehest run` and `beehest serve` move it when the module versions agree.
 - An open pass of a round that another build started is refused, and the refusal names `beehest round restart`. That command cancels the open pass and also cancels every open item run of the round that another build started. It leaves the runs of this build open.
-- A run that waits for its debounce window under another build is refused. `beehest cancel <item>` ends it, and then the start works.
+- A run that waits for its debounce window under another build is refused. `beehest cancel <item>` of that build ends it, and then the start works.
 - A join (`beehest run` that hands the item to a live `beehest serve`) refuses when its build differs from the build of the live `beehest serve`, in both directions: an older `beehest serve` with a newer client, and a newer `beehest serve` with an older client. The message says to restart `beehest serve`. `beehest answer` and `beehest cancel` make no such check. Two builds at one commit, or two builds with no commit, agree.
 
 #### Join of an open run of another build

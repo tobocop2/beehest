@@ -147,5 +147,5 @@ func TestWorkflow_TheStopAfterGatesWithNoVerdictNamesCancelThenRun(t *testing.T)
 	text, err := os.ReadFile("workflow.star")
 	require.NoError(t, err)
 
-	require.Regexp(t, `(?m)^\s*fail\("REFUSE: the gate gave no verdict .* Then run beehest cancel %s, then beehest run %s\."`, string(text))
+	require.Regexp(t, `(?m)^\s*fail\("REFUSE: the gate gave no verdict .* Then run beehest cancel %s, then beehest run %s, which starts again from the first step\."`, string(text))
 }

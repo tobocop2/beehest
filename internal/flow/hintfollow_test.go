@@ -108,7 +108,7 @@ func TestHints_TheErrorOfAFailedPhaseNamesOneWayOnForTheRunItEnds(t *testing.T) 
 		advice      = "Set agents.max_budget_usd to 0. If the agent() call sets max_budget_usd, also remove it. "
 		ofItem      = "the agent step of item 12 ended as not-started (exit 0): "
 		ofPass      = "the agent step of item round/integration/s1 ended as not-started (exit 0): "
-		endTheRound = "Run beehest cancel --run round-integration/s1-r1-p1 to end it, then run beehest run round/integration/s1"
+		endTheRound = "Run beehest cancel --run round-integration/s1-r1-p1 to end it, then run beehest run round/integration/s1 to start again from the first step"
 	)
 
 	item := PhaseInput{Run: testRun, Item: testItem}
@@ -187,6 +187,77 @@ func TestHints_AMoveOfAFailedRunThatEndedNamesCommandsThatWork(t *testing.T) {
 	require.ErrorContains(t, err, "beehest resume "+testItem+" --on-this-build")
 	require.Equal(t, []string{"resume " + testItem}, namedCommands(err), "%v", err)
 	require.NoError(t, client.ResumeOnThisBuild(testItem), "the command of the hint works")
+}
+
+func TestHints_AMoveOfACanceledRunThatEndedNamesCommandsThatWork(t *testing.T) {
+	t.Parallel()
+
+	for _, use := range []string{"resume", "run"} {
+		t.Run(use, func(t *testing.T) {
+			t.Parallel()
+
+			s, h := hintItem(t, bodyFlow(`fail("boom")`), 0)
+			require.NoError(t, s.client.Cancel(testItem))
+			h.tick(t)
+
+			client := h.client(t, otherBuild)
+			err := client.moveNamed(t.Context(), attemptPlan{Join: testRun, Move: true}, testItem, "")
+
+			require.ErrorContains(t, err, "beehest resume "+testItem+" --on-this-build")
+			require.Equal(t, []string{"resume " + testItem, "run " + testItem}, namedCommands(err), "%v", err)
+
+			if use == "resume" {
+				require.NoError(t, client.ResumeOnThisBuild(testItem), "the first command works from the build that prints it")
+
+				return
+			}
+
+			require.NoError(t, s.engine.Shutdown(t.Context()))
+
+			h.opts.Version = otherBuild
+			require.NoError(t, hintRun(t, hintState{engine: h.engine(t)}, testItem), "the second command works from the build that prints it")
+			assert.Equal(t, runDone, stateOfRun(t, client, runID(testItem, 2)))
+		})
+	}
+}
+
+func TestHints_AnOpenRunThatCannotMoveIsEndedOnItsBuildBeforeTheStartOnThisOne(t *testing.T) {
+	t.Parallel()
+
+	for name, stored := range map[string]string{
+		"another step list":    testVersion + "+other",
+		"a list that is wrong": testVersion + "+gate1.gate2.gate3",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h, engine, other := strandedHarness(t)
+			setVersion(t, h, stored)
+			expireLease(h)
+
+			err := other.ResumeOnThisBuild(testItem)
+			require.ErrorIs(t, err, errStranded)
+			require.ErrorContains(t, err, "Finish the run on the build that started it, or end it there with beehest cancel "+testItem+" and start the item again on this one")
+			require.Equal(t, []string{"cancel " + testItem, "run " + testItem}, namedCommands(err), "%v", err)
+
+			require.NoError(t, engine.Shutdown(t.Context()))
+
+			h.opts.Version = otherBuild
+			file := writeFlow(t, "def main(item):\n    pass\n")
+			here := h.engine(t)
+
+			_, err = here.RunFile(testItem, testProject, file, modeOff())
+			require.ErrorIs(t, err, errStranded, "a start beside the open run is refused, so the cancel comes first")
+
+			there := h.client(t, testVersion)
+			there.version = stored
+			require.NoError(t, there.Cancel(testItem), "the first command works on the build that started the run")
+
+			_, err = here.RunFile(testItem, testProject, file, modeOff())
+			require.NoError(t, err, "the second command works on this build")
+			assert.Equal(t, runDone, stateOfRun(t, other, runID(testItem, 2)))
+		})
+	}
 }
 
 func TestHints_TheAdviceOfAShippedWorkflowWorksAfterGatesWithNoVerdict(t *testing.T) {

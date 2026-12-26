@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
@@ -224,22 +225,22 @@ var errGateLeft = errors.New("the gate was canceled, held or started again befor
 const jobStopStepName = "gate:stop job"
 
 // awaitHeld waits for the result of the build job of a gate and reopens the job on queue each time that the wait records the job as canceled.
-func (e *Engine) awaitHeld(ctx dbos.Context, handle dbos.WorkflowHandle[ExclusiveOutput], queue, next string) (ExclusiveOutput, error) {
+func (e *Engine) awaitHeld(ctx dbos.Context, handle dbos.WorkflowHandle[ExclusiveOutput], queue string) (ExclusiveOutput, error) {
 	for {
 		done, err := awaitResult(ctx, e.ctx, handle, e.deps.Clock.resultOptions())
 		if !errors.Is(err, dbos.ErrAwaitedWorkflowCancelled) {
 			return done, err
 		}
 
-		if err := e.reopenJob(ctx, handle.GetWorkflowID(), queue, next); err != nil {
+		if err := e.reopenJob(ctx, handle.GetWorkflowID(), queue); err != nil {
 			return ExclusiveOutput{}, err
 		}
 	}
 }
 
 // reopenJob waits for the end of the earlier run of the canceled build job and puts the job back on queue, both in recorded steps of the run of the gate.
-func (e *Engine) reopenJob(ctx dbos.Context, job, queue, next string) error {
-	_, err := dbos.RunAsStep(ctx, func(step context.Context) (struct{}, error) { return struct{}{}, e.stopJob(step, job, next) }, dbos.WithStepName(jobStopStepName))
+func (e *Engine) reopenJob(ctx dbos.Context, job, queue string) error {
+	_, err := dbos.RunAsStep(ctx, func(step context.Context) (struct{}, error) { return struct{}{}, e.stopJob(step, job) }, dbos.WithStepName(jobStopStepName))
 	if err != nil {
 		return ownedGate(err)
 	}
@@ -271,7 +272,7 @@ func ownedGate(err error) error {
 const jobStopLimit = 5 * time.Minute
 
 // stopJob cuts the earlier run of the build job on this engine and waits for its end, for at most the stop limit or until ctx ends.
-func (e *Engine) stopJob(ctx context.Context, job, next string) error {
+func (e *Engine) stopJob(ctx context.Context, job string) error {
 	limit := cmp.Or(e.deps.Clock.JobStop, jobStopLimit)
 
 	wait, cancel := context.WithTimeout(ctx, limit)
@@ -279,7 +280,11 @@ func (e *Engine) stopJob(ctx context.Context, job, next string) error {
 
 	err := waitEnded(wait, e.cancels.stop(job))
 	if err != nil && ctx.Err() == nil {
-		return fmt.Errorf("the earlier run of the build job %s did not stop within %s, so the gate does not reopen it. Stop the program of the job on the host. %s", job, limit, next)
+		next, readErr := e.stuckJobStep(job)
+
+		stuck := fmt.Sprintf("the earlier run of the job %s did not stop within %s, so it does not start again. Stop the program of the job. %s", job, limit, next)
+
+		return errors.Join(errors.New(strings.TrimSpace(stuck)), readErr)
 	}
 
 	return err

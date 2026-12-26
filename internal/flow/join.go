@@ -66,7 +66,7 @@ func bouncePlan(delayed run, in ItemInput, version string) (attemptPlan, error) 
 	}
 
 	if delayed.Status.ApplicationVersion != version {
-		return attemptPlan{}, namedVersions(fmt.Errorf("%w: %s waits for its debounce window under the build that stored it. Run beehest cancel %s to end it, then start again", errStranded, delayed.Status.ID, in.Item), delayed, version)
+		return attemptPlan{}, namedVersions(fmt.Errorf("%w: %s waits for its debounce window under the build that stored it. End it there with %s, then start again", errStranded, delayed.Status.ID, cancelCommand(delayed, in.Item)), delayed, version)
 	}
 
 	return attemptPlan{Attempt: delayed.Attempt}, nil
@@ -108,7 +108,7 @@ func startProject(open run, item, project string) error {
 	}
 
 	if held != project {
-		return conflictError(item, held, project)
+		return conflictError(open, item, held, project)
 	}
 
 	return nil

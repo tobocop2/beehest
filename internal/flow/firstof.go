@@ -257,20 +257,20 @@ func (e *Engine) lookFirst(in ItemInput, refs, spawned []spawnedRun, taken []str
 	}
 
 	if places := endedPlaces(looks, spawned, taken); len(places) > 0 {
-		return e.endedLook(in.Item, looks, spawned, places)
+		return e.endedLook(looks, spawned, places)
 	}
 
 	return e.turnEnd(deadline, settling), nil
 }
 
 // endedLook prices the runs at places and returns them as the result of the turn.
-func (e *Engine) endedLook(parent string, looks []look, spawned []spawnedRun, places []int) (firstLook, error) {
+func (e *Engine) endedLook(looks []look, spawned []spawnedRun, places []int) (firstLook, error) {
 	used := make([]look, len(places))
 	for i, at := range places {
 		used[i] = looks[at]
 	}
 
-	done, err := e.priced(parent, used, raiseResult{trigger: -1})
+	done, err := e.priced(parentRun{}, used, raiseResult{trigger: -1})
 	if err != nil {
 		return firstLook{}, err
 	}

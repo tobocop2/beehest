@@ -471,7 +471,7 @@ func stateOf(status dbos.WorkflowStatusType) RunState {
 // It returns the info of the run, which holds the question and who it asks.
 func (c *Client) requireQuestion(item string, last run) (RunInfo, error) {
 	if last.terminal() {
-		return RunInfo{}, fmt.Errorf("%w: %s is %s and waits for no answer. %sRun beehest run %s to start again", ErrWrongState, last.Status.ID, settledState(last), endFailedFirst(last, item), item)
+		return RunInfo{}, fmt.Errorf("%w: %s is %s and waits for no answer. %s", ErrWrongState, last.Status.ID, settledState(last), startStep(last, item))
 	}
 
 	info, err := c.info(last.Status)

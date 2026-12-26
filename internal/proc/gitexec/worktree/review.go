@@ -72,6 +72,8 @@ func CheckoutAt(ctx context.Context, request Review, dir string, clone Source, f
 // MissingCommitError is the refusal of a step that reads a commit which the clone of its item does not hold.
 type MissingCommitError struct {
 	Item, At string
+	// Lead says which clone lacks the commit and what needs it. Empty means the clone of the item and a step that reads the commit.
+	Lead string
 	// Next is the sentence that names the commands which work. Empty means a cancel of the item and a new run.
 	Next string
 	Err  error
@@ -80,7 +82,9 @@ type MissingCommitError struct {
 func (e *MissingCommitError) Error() string {
 	next := cmp.Or(e.Next, fmt.Sprintf("Start the item again: beehest cancel %s, then beehest run %s", e.Item, e.Item))
 
-	return fmt.Sprintf("the clone of item %s does not hold the commit %s that the step reads. %s: %v", e.Item, e.At, next, e.Err)
+	lead := cmp.Or(e.Lead, fmt.Sprintf("the clone of item %s does not hold the commit %s that the step reads", e.Item, e.At))
+
+	return fmt.Sprintf("%s. %s: %v", lead, next, e.Err)
 }
 
 // Unwrap returns the error of git.

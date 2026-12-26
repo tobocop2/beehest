@@ -378,7 +378,7 @@ func (e *Engine) onHost(ctx dbos.Context, in ExclusiveInput, out *ExclusiveOutpu
 		return err
 	}
 
-	err = e.awaitJob(ctx, handle, slotQueueName(model.GateClass, cmp.Or(in.SlotCount, 1)), in, out)
+	err = e.awaitJob(ctx, handle, slotQueueName(model.GateClass, cmp.Or(in.SlotCount, 1)), out)
 	out.HostStarted = started
 
 	return err
@@ -424,7 +424,7 @@ func (e *Engine) runJob(ctx dbos.Context, in ExclusiveInput, queue dbos.Queue, o
 		return err
 	}
 
-	return e.awaitJob(ctx, handle, queue.GetName(), in, out)
+	return e.awaitJob(ctx, handle, queue.GetName(), out)
 }
 
 // queueJob queues the host job of in on queue, under the HostKey of in.
@@ -440,8 +440,8 @@ func (e *Engine) queueJob(ctx dbos.Context, in ExclusiveInput, queue dbos.Queue)
 }
 
 // awaitJob waits for the host job of handle, which runs on queue, and stores its output in out. A job that a person holds is reopened when the gate starts again (see awaitHeld).
-func (e *Engine) awaitJob(ctx dbos.Context, handle dbos.WorkflowHandle[ExclusiveOutput], queue string, in ExclusiveInput, out *ExclusiveOutput) error {
-	done, err := e.awaitHeld(ctx, handle, queue, afterFailure(in.Run, cmp.Or(in.RunItem, in.Item)))
+func (e *Engine) awaitJob(ctx dbos.Context, handle dbos.WorkflowHandle[ExclusiveOutput], queue string, out *ExclusiveOutput) error {
+	done, err := e.awaitHeld(ctx, handle, queue)
 	if err != nil {
 		return err
 	}
@@ -606,18 +606,6 @@ func (e *Engine) refuseUncommitted(ctx context.Context, in ExclusiveInput) error
 	}
 
 	return err
-}
-
-// folderAdvice says how a person continues the run of the item after a gate that refused its folder. It is empty for any other error.
-func folderAdvice(err error, item string) string {
-	switch {
-	case !errors.Is(err, gatepkg.ErrTreeChanged):
-		return ""
-	case droppedNoRed(err):
-		return ". If you commit by hand, push the commit too. To run the gate again, run beehest resume " + item + ", then beehest run " + item
-	}
-
-	return ". An older build recorded this refusal, and the gate can have been red. So beehest resume " + item + " gives the same refusal. To run the gate again, fork the run from this gate with beehest fork, then run beehest run " + item
 }
 
 // droppedNoRed reports whether the refusal of a folder proves that the gate had no red result: the gate did not run, or it passed.

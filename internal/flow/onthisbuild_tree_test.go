@@ -100,7 +100,7 @@ func TestClient_ResumeOnThisBuildRefusesARunOfAnotherStepListVersion(t *testing.
 	require.ErrorIs(t, err, errStranded)
 	require.ErrorContains(t, err, "star12")
 	require.ErrorContains(t, err, stepListOf(client.version))
-	require.ErrorContains(t, err, "Start the item again")
+	require.ErrorContains(t, err, "or end it there with beehest cancel "+testItem+" and start the item again on this one: beehest run "+testItem)
 
 	infos, infoErr := client.Status()
 	require.NoError(t, infoErr)

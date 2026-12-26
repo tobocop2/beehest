@@ -421,12 +421,7 @@ func (e *Engine) lostError(run, item, reason string) error {
 		return nil
 	}
 
-	next, isPass := failedPassStep(run, item)
-	if !isPass {
-		next = fmt.Sprintf("Run beehest resume %s to claim it again", item)
-	}
-
-	return fmt.Errorf("%w: item %s: %s. %s", errClaimLost, item, e.redact(reason), next)
+	return fmt.Errorf("%w: item %s: %s. %s", errClaimLost, item, e.redact(reason), claimStep(run, item))
 }
 
 // awaitClaim returns the context of the claim once the run that queued the phase holds a trusted claim. A run that has no first trust yet is waited for while it is open,

@@ -385,7 +385,7 @@ func openRunError(open run, item, project string) error {
 
 // openRunRefusal is the refusal to start an item whose run with the id open is open.
 func openRunRefusal(item, open string) error {
-	return fmt.Errorf("item %s has an open run, %s. Run beehest status to see it, or beehest cancel %s to end it, then start this item again", item, open, item)
+	return fmt.Errorf("item %s has an open run, %s. Run beehest status to see it, or %s to end it, then start this item again", item, open, endOpen(open, item))
 }
 
 // startRuns starts the runs of the plan as child workflows of this run, one level deeper, on the items queue of that depth. The call is outside a step, so the library records each child.
@@ -589,9 +589,16 @@ type look struct {
 	out      childOutcome
 }
 
-// gatherRule is how a gather step waits: raise cancels the open runs at the first failure, and end, when set, is the deadline of the group,
+// parentRun is the run that waits for the runs it spawned: its id and its item.
+type parentRun struct{ id, item string }
+
+// self is the run of the script as a parent.
+func (s *script) self() parentRun { return parentRun{workflowID(s.ctx), s.in.Item} }
+
+// gatherRule is how a gather step waits: parent is the run that waits, raise cancels the open runs at the first failure, and end, when set, is the deadline of the group,
 // with what onTimeout does to the runs that are still open then.
 type gatherRule struct {
+	parent    parentRun
 	raise     bool
 	end       time.Time
 	onTimeout workflow.OnTimeout
@@ -631,7 +638,7 @@ func (e *Engine) gatherOnce(in ItemInput, refs []spawnedRun, rule gatherRule, fi
 		return gathered{}, false, err
 	}
 
-	if done, over, err := e.waitDone(in.Item, looks, *fired); over {
+	if done, over, err := e.waitDone(rule.parent, looks, *fired); over {
 		return done, true, err
 	}
 
@@ -639,7 +646,7 @@ func (e *Engine) gatherOnce(in ItemInput, refs []spawnedRun, rule gatherRule, fi
 		return gathered{}, false, nil
 	}
 
-	done, err := e.atDeadline(in.Item, looks, *fired, rule.onTimeout)
+	done, err := e.atDeadline(rule.parent, looks, *fired, rule.onTimeout)
 
 	return done, true, err
 }
@@ -647,7 +654,7 @@ func (e *Engine) gatherOnce(in ItemInput, refs []spawnedRun, rule gatherRule, fi
 // atDeadline ends the wait of gather at the deadline of the group, with the priced outcomes of every run. Each open run reads ok False with the error
 // "deadline". With return it reads open True and goes on. With cancel its id goes to Expired, and the step after the wait cancels it: this step cancels
 // nothing, so its record cannot follow a cancel.
-func (e *Engine) atDeadline(parent string, looks []look, fired raiseResult, mode workflow.OnTimeout) (gathered, error) {
+func (e *Engine) atDeadline(parent parentRun, looks []look, fired raiseResult, mode workflow.OnTimeout) (gathered, error) {
 	expired := deadlineOutcomes(looks, mode)
 
 	done, err := e.priced(parent, looks, fired)
@@ -724,7 +731,7 @@ func (e *Engine) cancelRefs(project string, refs []spawnedRun) ([]string, error)
 // gatherRule makes the rule of the wait of a gather call. A call that sets a timeout records its deadline first, as the step gather:<label>#<n>.deadline before
 // the gather step, so a replay keeps the first deadline. A call with no timeout has no deadline and records nothing.
 func (s *script) gatherRule(call gatherCall) (gatherRule, error) {
-	rule := gatherRule{raise: call.fail == failRaise, onTimeout: call.mode}
+	rule := gatherRule{parent: s.self(), raise: call.fail == failRaise, onTimeout: call.mode}
 	if call.wait <= 0 {
 		return rule, nil
 	}
@@ -739,7 +746,7 @@ func (s *script) gatherRule(call gatherCall) (gatherRule, error) {
 
 // waitDone reports whether the wait of gather is over, and the output of the step when it is. A run that failed with retries left ends the wait first,
 // with the places of the runs that gather starts again. Otherwise the wait is over when no run is open, and the output holds the priced outcomes of every run.
-func (e *Engine) waitDone(parent string, looks []look, fired raiseResult) (gathered, bool, error) {
+func (e *Engine) waitDone(parent parentRun, looks []look, fired raiseResult) (gathered, bool, error) {
 	if retry := retrying(looks); len(retry) > 0 {
 		return gathered{Retry: retry}, true, nil
 	}
@@ -755,7 +762,7 @@ func (e *Engine) waitDone(parent string, looks []look, fired raiseResult) (gathe
 
 // priced builds the output of the gather step from the reads of runs that ended, with the spend of each run and of every run below it.
 // The spend is read once, when the wait is over, so a poll of the wait walks no tree.
-func (e *Engine) priced(parent string, used []look, fired raiseResult) (gathered, error) {
+func (e *Engine) priced(parent parentRun, used []look, fired raiseResult) (gathered, error) {
 	priced := slices.Clone(used)
 
 	for i := range priced {
@@ -789,7 +796,7 @@ func (e *Engine) cancelOnFailure(project string, looks []look) (raiseResult, err
 }
 
 // settled builds the output of the gather step from the reads of runs that all ended. fired.trigger is the index of the run that made fail="raise" cancel the others, or -1.
-func settled(parent string, looks []look, fired raiseResult) gathered {
+func settled(parent parentRun, looks []look, fired raiseResult) gathered {
 	done := gathered{Outcomes: make([]childOutcome, len(looks)), Canceled: fired.canceled}
 
 	for i, l := range looks {
@@ -798,11 +805,7 @@ func settled(parent string, looks []look, fired raiseResult) gathered {
 
 	if fired.trigger >= 0 {
 		failed := looks[fired.trigger]
-		done.Failed = fmt.Sprintf("item %s did not finish: %s. Run beehest resume %s to reopen item %s and run the spawn again", failed.out.Item, failed.out.Error, parent, failed.out.Item)
-
-		if failed.canceled {
-			done.Failed = fmt.Sprintf("item %s did not finish: %s. It was canceled by hand, and beehest resume %s does not reopen a child canceled by hand", failed.out.Item, failed.out.Error, parent)
-		}
+		done.Failed = fmt.Sprintf("item %s did not finish: %s. %s", failed.out.Item, failed.out.Error, childStep(parent, failed.out.Item, failed.canceled))
 	}
 
 	return done

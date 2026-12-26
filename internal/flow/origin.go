@@ -30,7 +30,7 @@ func (e *Engine) origin(ctx dbos.Context, in ItemInput) (string, error) {
 	return runStep(e, ctx, originStepName, func(c context.Context) (string, error) {
 		origin, err := e.readOrigin(c, in)
 
-		return e.admit(c, in, startRefused, origin, err)
+		return e.admit(c, workflowID(ctx), in, startRefused, origin, err)
 	})
 }
 
@@ -63,7 +63,7 @@ func (e *Engine) issueAuthor(ctx context.Context, project, item string) (model.A
 // admit refuses the item of the run when another account wrote its issue or its pull request, or when the read failed, unless the run
 // is in the sandbox and the project declares a build host with credentials = "none" that passes its check.
 // An admitted foreign item gives the first such cluster of the project: the run builds there only. An own item gives empty.
-func (e *Engine) admit(ctx context.Context, in ItemInput, outcome string, origin model.Origin, read error) (string, error) {
+func (e *Engine) admit(ctx context.Context, run string, in ItemInput, outcome string, origin model.Origin, read error) (string, error) {
 	from, foreign := foreignPart(origin, read)
 	if !foreign {
 		return "", nil
@@ -74,7 +74,7 @@ func (e *Engine) admit(ctx context.Context, in ItemInput, outcome string, origin
 		return e.facts(in.Project).FreeHost(), nil
 	}
 
-	return "", fmt.Errorf(`item %s %s: %s. A foreign item runs only in the sandbox on a build host with credentials = "none". %s, then run beehest cancel %s, then beehest run %s`, in.Item, outcome, from, fix, in.Item, in.Item)
+	return "", fmt.Errorf(`item %s %s: %s. A foreign item runs only in the sandbox on a build host with credentials = "none". %s. %s`, in.Item, outcome, from, fix, startOverStep(run, in.Item))
 }
 
 // foreignPart says which part of the item another account wrote. A failed read counts as foreign.
@@ -220,7 +220,7 @@ func (s *script) admitOwn(ctx context.Context, own bool, pull model.Authored) (s
 		return "", nil
 	}
 
-	return s.e.admit(ctx, s.in, readRefused, model.Origin{Pull: pull}, nil)
+	return s.e.admit(ctx, workflowID(s.ctx), s.in, readRefused, model.Origin{Pull: pull}, nil)
 }
 
 // buildHostWord is the host keyword of a call that runs on the build host of the run.

@@ -196,12 +196,20 @@ func TestResume_ARunWithNoRecordedSandboxModeRunsAStepWithNoKeywordWithNoSandbox
 func TestRun_TheRefusalOfASandboxNoneStepTellsTheOwnerHowToStartAgain(t *testing.T) {
 	t.Parallel()
 
-	for _, want := range []string{`sandbox = "off"`, "beehest cancel <item>", "beehest run <item>", "the run failed"} {
-		assert.Contains(t, errUnsandboxed.Error(), want)
-	}
+	rig := newAgentRig(t)
+	engine := rig.h.engine(t)
+	file := flowFile(t, agentFlow(`sandbox = None, `), "x")
 
-	assert.NotContains(t, errUnsandboxed.Error(), "run again", "a failed run refuses beehest run until it is canceled")
-	assert.NotContains(t, errUnsandboxed.Error(), "<run>", "beehest cancel takes an item, and a run id only with --run")
+	_, err := engine.RunFile(testItem, testProject, file, RunSandbox(model.SandboxOn))
+
+	require.ErrorIs(t, err, errUnsandboxed)
+	require.ErrorContains(t, err, `Set sandbox = "off" in the project`)
+	require.Equal(t, []string{"cancel " + testItem, "run " + testItem}, namedCommands(err), "%v", err)
+
+	require.NoError(t, rig.h.client(t, testVersion).Cancel(testItem), "the first command works")
+
+	_, err = engine.RunFile(testItem, testProject, file, RunSandbox(model.SandboxOff))
+	require.NoError(t, err, "the second command works once the project turns the sandbox off")
 }
 
 // runOldRecord stores and runs a run with no sandbox mode, as a record written before the mode was stored. It passes the run around the start check.

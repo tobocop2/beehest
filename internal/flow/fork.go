@@ -165,7 +165,7 @@ func (c *Client) forkSource(id string) (ItemInput, int, error) {
 	}
 
 	if !source.terminal() || !newest.terminal() {
-		return ItemInput{}, 0, fmt.Errorf("%w: item %s has an open run. Run beehest cancel %s first", ErrWrongState, in.Item, in.Item)
+		return ItemInput{}, 0, fmt.Errorf("%w: item %s has an open run. Run %s first", ErrWrongState, in.Item, cancelCommand(newest, in.Item))
 	}
 
 	return in, newest.Attempt + 1, nil
@@ -436,7 +436,7 @@ func (c *Client) forkTree(in ItemInput, attempt int, records []dbos.StepInfo, st
 func (c *Client) startAgain(item string, err error) error {
 	last, readErr := c.newest(item)
 
-	return fmt.Errorf("%w. %sStart the item again: beehest run %s", errors.Join(err, readErr), endFailedFirst(last, item), item)
+	return fmt.Errorf("%w. %s", errors.Join(err, readErr), startItemAgain(last, item))
 }
 
 // forkBranch is the branch that the worktree of a tracker item uses in attempt. A round item has a detached worktree and no branch.

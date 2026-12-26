@@ -148,7 +148,7 @@ type waitProbe struct {
 
 // canceled waits for a build job whose result is a cancel, in a run that is no gate.
 func (p waitProbe) canceled(ctx dbos.Context, _ string) (string, error) {
-	_, err := p.engine.awaitHeld(ctx, canceledJob{}, "no-such-queue", "")
+	_, err := p.engine.awaitHeld(ctx, canceledJob{}, "no-such-queue")
 
 	return "", err
 }
@@ -696,15 +696,15 @@ func TestGateHold_AReopenCutsTheEarlierExecutionOfTheJobAndWaitsForItsEnd(t *tes
 	engine.cancels.add(newAttempt("job"))
 	engine.deps.Clock.JobStop = 50 * time.Millisecond
 
-	err := engine.stopJob(t.Context(), "job", "Run beehest resume 12")
-	require.ErrorContains(t, err, "did not stop within 50ms", "a program that ignores its cancel does not hold the wait for longer than the limit")
-	require.ErrorContains(t, err, "Stop the program of the job on the host. Run beehest resume 12", "the error names the next step")
+	err := engine.stopJob(t.Context(), "job")
+	require.EqualError(t, err, "the earlier run of the job job did not stop within 50ms, so it does not start again. Stop the program of the job.",
+		"a program that ignores its cancel does not hold the wait for longer than the limit, and a job under no run of an item names no command")
 	require.NotErrorIs(t, err, context.DeadlineExceeded)
 
 	engine.cancels.add(newAttempt("job"))
 	engine.deps.Clock.JobStop = time.Hour
 
-	require.ErrorIs(t, engine.stopJob(canceled, "job", ""), context.Canceled, "a reopen whose run stops waits no longer")
+	require.ErrorIs(t, engine.stopJob(canceled, "job"), context.Canceled, "a reopen whose run stops waits no longer")
 }
 
 // slowStopGate is a stop gate whose program ends after a cancel only when the test closes proceed. It sends "canceled <item>" when the cancel arrives
@@ -780,7 +780,6 @@ func TestGateHold_AProgramThatDoesNotStopFailsTheGateWithinTheLimitAndLeavesTheJ
 
 	end := receive(t, ended)
 	require.ErrorContains(t, end.err, "did not stop within 300ms", "the wait for a program that ignores its cancel ends at the limit")
-	require.ErrorContains(t, end.err, "Run beehest resume 1 to continue it", "the error names the item")
 
 	jobs, err := rig.engine.store().List(dbos.WithFilterWorkflowIDs(gate.job.ID))
 	require.NoError(t, err)
