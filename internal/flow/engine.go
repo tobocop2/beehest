@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
@@ -301,6 +302,12 @@ type Engine struct {
 	procs   *groups
 	tickEnd chan struct{}
 	tickRun sync.WaitGroup
+	// noticeCtx is the context of the notices of the runs that ended, and endNotices cancels it. noticing is true while a turn sends them.
+	noticeCtx  context.Context
+	endNotices context.CancelFunc
+	noticing   atomic.Bool
+	// told holds the time of each notice that went out and whose row the ledger did not delete. Only the turn that sends the notices uses it.
+	told map[string]time.Time
 	// progress writes the lines of the terminal: the start of a run and the start and end of each of its steps.
 	progress *progress
 	// openAtLaunch holds the ids of the item runs that were open at the last Launch. A run in it that ended since was resumed by this engine.
@@ -408,6 +415,8 @@ func newEngine(opts Options, deps Deps, state store, held *flock.Flock, registry
 		registry: registry, checker: workflow.NewChecker(registry.Table()), deps: deps, maxConcurrent: opts.MaxConcurrent, maxWaiting: opts.MaxWaiting, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxBudget: opts.MaxBudget, maxRunBudget: opts.MaxRunBudget, maxTreeBudget: opts.MaxTreeBudget, maxWeekBudget: opts.MaxWeekBudget, freeModels: opts.FreeModels, reviewPoll: opts.ReviewPoll, reviewLookbackDays: cmp.Or(opts.ReviewLookbackDays, config.DefaultReviewLookbackDays), retention: opts.Retention, keepRuns: opts.KeepRuns, concurrency: opts.Concurrency, limited: make(chan limitSignal, limitSignals), overCap: opts.OverCap, serving: opts.Mode == ModeServe, setSchedule: (*Engine).schedulePoll, env: opts.Env, version: applicationVersion(opts.Version), dir: state.dir, database: opts.Database, log: state.log, lock: held, redact: redact, logger: newLogger(state.log, redact),
 		procs: &groups{path: groupsFile(state.dir), stop: proc.StopScope}, tickEnd: make(chan struct{}), progress: &progress{out: opts.Progress, redact: redact},
 	}
+	engine.noticeCtx, engine.endNotices = context.WithCancel(context.Background())
+	engine.told = map[string]time.Time{}
 	warnShortSecrets(engine.logger, opts.Env)
 
 	if deps.Commands != nil {
@@ -1174,10 +1183,7 @@ func (e *Engine) Shutdown(ctx context.Context) error {
 }
 
 func (e *Engine) shutdown(ctx context.Context) error {
-	e.refuseStarts()
-	close(e.tickEnd)
-	e.tickRun.Wait()
-	e.cutCanceled()
+	e.endSideWork()
 
 	stopped := make(chan error, 1)
 
@@ -1194,6 +1200,20 @@ func (e *Engine) shutdown(ctx context.Context) error {
 	e.holds.clear()
 
 	return errors.Join(killed, waited, e.ledger.Close(), e.places.Close(), e.inbox.Close(), e.releaseDatabase(), e.log.Close(), removeEngineFiles(e.dir), e.lock.Unlock())
+}
+
+// endSideWork ends the work that the engine does beside the runs, cuts the runs that were canceled since the last tick, and sends the notices that still wait.
+// The notices need the store, so they go out before the store closes.
+func (e *Engine) endSideWork() {
+	e.refuseStarts()
+
+	end := e.limitNotices()
+	defer end()
+
+	close(e.tickEnd)
+	e.tickRun.Wait()
+	e.cutCanceled()
+	e.sendNotices(0)
 }
 
 // killAgents stops the scope and kills the group of each recorded agent. A scope that cannot stop is logged.

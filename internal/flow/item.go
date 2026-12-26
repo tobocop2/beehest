@@ -100,9 +100,17 @@ type Stopped struct {
 	Output string `json:"output"`
 }
 
-// item runs one item: claim, the steps of its workflow file, release.
+// item runs one item and records the notice of its end.
 // The workflow is not queued, so the wait for the owner holds no agent slot.
 func (e *Engine) item(parent dbos.Context, in ItemInput) (ItemResult, error) {
+	result, err := e.runItem(parent, in)
+	e.queueNotice(parent, in, result, err)
+
+	return result, err
+}
+
+// runItem runs one item: claim, the steps of its workflow file, release.
+func (e *Engine) runItem(parent dbos.Context, in ItemInput) (ItemResult, error) {
 	return e.track(withStateID(parent, in.StateID), in, func(ctx dbos.Context, a *attempt) (ItemResult, error) {
 		if err := e.awaitStart(ctx, in); err != nil {
 			return ItemResult{}, err

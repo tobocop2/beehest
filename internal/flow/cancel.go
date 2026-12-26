@@ -254,6 +254,7 @@ func (e *Engine) tick(interval time.Duration, stop <-chan struct{}) {
 			e.cancelCancelled(stop)
 			e.beatClaims()
 			e.moveItemsLimits()
+			e.startNotices()
 		}
 	}
 }
