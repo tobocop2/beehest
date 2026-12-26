@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/store"
@@ -76,10 +77,15 @@ CREATE TABLE IF NOT EXISTS passes (
 type Ledger struct {
 	db *sql.DB
 
-	// running holds the ids of the executions that this process started and has not ended. Their cost is not unknown yet: it is still to come.
-	// A start and an end hold mu while they change the row and its id here, and a sum holds it while it reads both, so no sum sees one without the other.
+	// endLimit is the longest time that the write at the end of an execution takes.
+	endLimit time.Duration
+
+	// running holds each execution that this process started and whose end is not on record: nil while it runs, and what it ended with while EndCall writes that.
+	// The cost of an execution that runs is not unknown: it is still to come.
+	// mu guards running and no write holds it, so a slow write holds up no other call. A mark is set before its row is written, and a sum holds mu while it reads
+	// the rows and running, so no sum finds a row without the mark that it had then.
 	mu      sync.RWMutex
-	running map[string]struct{}
+	running map[string]*ending
 }
 
 // Open opens the ledger on the database and creates the tables when they are missing. On SQLite the ledger is ledger.db in the state folder, which must exist.
@@ -98,7 +104,8 @@ func Open(ctx context.Context, database config.Database, stateDir string) (*Ledg
 		return nil, fmt.Errorf("the ledger: %w", err)
 	}
 
-	return &Ledger{db: db, running: map[string]struct{}{}}, nil
+	// The write at the end of an execution waits no longer than a connection of the SQLite file waits for a lock. Postgres has no such limit of its own.
+	return &Ledger{db: db, endLimit: busyTimeoutMs * time.Millisecond, running: map[string]*ending{}}, nil
 }
 
 // DB returns the database handle.

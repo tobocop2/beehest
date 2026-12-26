@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/tobocop2/beehest/internal/store"
@@ -64,10 +63,22 @@ func SumOf(executions []Execution) Sum {
 	return sum
 }
 
+// ending is what an execution ended with.
+type ending struct {
+	session string
+	cost    sql.NullFloat64
+}
+
 // StartCall inserts the row of an agent execution that starts now. Its cost is the bound of the execution until EndCall sets it, so a crash leaves the bound on record.
 func (l *Ledger) StartCall(ctx context.Context, call Call) error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	fresh, written := l.markStarted(call.ID), false
+
+	// A start that fails or panics leaves no mark, so a row that the server holds all the same counts at its bound.
+	defer func() {
+		if fresh && !written {
+			l.Release(call.ID)
+		}
+	}()
 
 	_, err := l.db.ExecContext(ctx,
 		`INSERT INTO spend (call, tree, run_id, step, session, item, pull_request, call_name, cost, at) VALUES ($1, $2, $3, $4, '', $5, $6, $7, $8, $9)`,
@@ -76,18 +87,20 @@ func (l *Ledger) StartCall(ctx context.Context, call Call) error {
 		return fmt.Errorf("record the agent call %s in the ledger: %w", call.ID, err)
 	}
 
-	l.running[call.ID] = struct{}{}
+	written = true
 
 	return nil
 }
 
 // EndCall sets the session and the cost of the execution id. A cost that is not valid makes the cost unknown. An empty session marks an execution that was lost.
+// A sum counts the session and the cost while the write runs. The write takes at most the limit of the ledger.
 // The execution is no longer running, whether or not the write works: a row that the write did not reach keeps its bound.
 func (l *Ledger) EndCall(ctx context.Context, id, session string, cost sql.NullFloat64) error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	l.markEnding(id, ending{session: session, cost: cost})
+	defer l.Release(id)
 
-	delete(l.running, id)
+	ctx, cancel := context.WithTimeout(ctx, l.endLimit)
+	defer cancel()
 
 	_, err := l.db.ExecContext(ctx, `UPDATE spend SET session = $1, cost = $2 WHERE call = $3`, session, cost, id)
 	if err != nil {
@@ -103,6 +116,28 @@ func (l *Ledger) Release(id string) {
 	defer l.mu.Unlock()
 
 	delete(l.running, id)
+}
+
+// markStarted marks the execution id as running. It is false for an id that has a mark already, which stays.
+func (l *Ledger) markStarted(id string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	if _, marked := l.running[id]; marked {
+		return false
+	}
+
+	l.running[id] = nil
+
+	return true
+}
+
+// markEnding records what the execution id ended with, for the sums that read while the row is written.
+func (l *Ledger) markEnding(id string, end ending) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	l.running[id] = &end
 }
 
 // TreeSpend sums the cost of every execution of one item tree. The tree is the id of its root run.
@@ -141,7 +176,8 @@ func (l *Ledger) sum(ctx context.Context, query string, args ...any) (Sum, error
 	return SumOf(executions), err
 }
 
-// executions reads the spend rows that query selects with args. The query is spendRows and a condition. The row of an execution that this process runs is left out.
+// executions reads the spend rows that query selects with args. The query is spendRows and a condition. The row of an execution that this process runs is left out,
+// and the row of one that ends now holds what it ended with.
 func (l *Ledger) executions(ctx context.Context, query string, args ...any) ([]Execution, error) {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
@@ -162,16 +198,27 @@ func (l *Ledger) executions(ctx context.Context, query string, args ...any) ([]E
 		executions = append(executions, execution)
 	}
 
-	return withoutRunning(executions, l.running), errors.Join(rows.Err(), rows.Close())
+	return asMarked(executions, l.running), errors.Join(rows.Err(), rows.Close())
 }
 
-// withoutRunning leaves out the executions whose id is in running.
-func withoutRunning(executions []Execution, running map[string]struct{}) []Execution {
-	return slices.DeleteFunc(executions, func(execution Execution) bool {
-		_, runs := running[execution.ID]
+// asMarked leaves out the executions that still run, and gives each one that ends now the session and the cost that it ended with.
+func asMarked(executions []Execution, running map[string]*ending) []Execution {
+	kept := executions[:0]
 
-		return runs
-	})
+	for _, execution := range executions {
+		end, marked := running[execution.ID]
+		if marked && end == nil {
+			continue
+		}
+
+		if marked {
+			execution.Session, execution.Cost = end.session, end.cost
+		}
+
+		kept = append(kept, execution)
+	}
+
+	return kept
 }
 
 // scanExecution reads the row that rows stands on.
