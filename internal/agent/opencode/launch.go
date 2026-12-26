@@ -12,9 +12,10 @@ import (
 )
 
 // Plain returns the launch of a run with no sandbox. The run stays open: the launch only opens each file of in.Write to the file tools, gives the CLI each
-// skill of in.Skills and denies the edits and the subagents of a run that may not use them (see inlineConfig). It is empty when the run asks for none of them.
+// skill of in.Skills and denies the edits and the subagents of a run that may not use them (see inlineConfig). It also opens the path of a work folder that goes
+// through a link. It is empty when the run asks for none of them.
 func (Adapter) Plain(in agent.LaunchInput) agent.Launch {
-	return inlineConfig(agent.Launch{}, in)
+	return inlineConfig(agent.Launch{}, in, linkedSpelling(in.Dir)...)
 }
 
 // Sandbox returns the closed-run launch and the variables that OpenCode needs inside the confinement that the runner gives it. OpenCode has no sandbox setting: the runner starts
@@ -26,7 +27,7 @@ func (Adapter) Plain(in agent.LaunchInput) agent.Launch {
 // loads each skill of in.Skills, from its copy in the run folder, which the plan opens with the rest of the run folder.
 // The Go module cache of the plan is open to the file tools and to the go command of the shell. The enforcer keeps it read only.
 func (Adapter) Sandbox(plan agent.SandboxPlan, in agent.LaunchInput) agent.Launch {
-	box := inlineConfig(closedRun(), in, cacheFolders(plan)...)
+	box := inlineConfig(closedRun(), in, slices.Concat(cacheFolders(plan), linkedSpelling(in.Dir))...)
 	maps.Copy(box.Env, plan.ConfinedGoEnv())
 
 	box.Env["XDG_CONFIG_HOME"] = plan.LoginFolder()
@@ -178,6 +179,17 @@ func openFolders(folders []string) map[string]string {
 	}
 
 	return allowed
+}
+
+// linkedSpelling returns the work folder dir when its path goes through a link, and nothing for any other path. OpenCode takes the target of the link as the work
+// folder, so a path that spells the link would be an outside folder to its file tools.
+func linkedSpelling(dir string) []string {
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil || real == filepath.Clean(dir) {
+		return nil
+	}
+
+	return []string{dir}
 }
 
 // skillCopies maps the folder of each skill in the skills folder of the run, named as its source folder, to the source folder.
