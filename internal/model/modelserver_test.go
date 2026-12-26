@@ -22,7 +22,7 @@ func TestParseBaseURL_TakesAnAddressWhosePortBeehestCanOpen(t *testing.T) {
 func TestParseBaseURL_RefusesAnAddressAndQuotesNoPartOfIt(t *testing.T) {
 	t.Parallel()
 
-	for base, reason := range map[string]string{
+	for base, reason := range map[string]string{ //nolint:gosec // the passwords are made up, to show that a refusal quotes none
 		"":                                   "http or https",
 		"127.0.0.1:8080":                     "http or https",
 		"ftp://secret-host":                  "http or https",
@@ -66,5 +66,5 @@ func TestRunner_ARunnerWithNoModelServerHasTheTextItHadBefore(t *testing.T) {
 	text, err := json.Marshal(model.Runner{Name: "r", Agent: "claude", ConfigDir: "/c", Keychain: "k"})
 
 	require.NoError(t, err)
-	assert.Equal(t, `{"Name":"r","Agent":"claude","ConfigDir":"/c","Keychain":"k"}`, string(text))
+	assert.Equal(t, `{"Name":"r","Agent":"claude","ConfigDir":"/c","Keychain":"k"}`, string(text)) //nolint:testifylint // the bytes of the text matter, not its meaning
 }

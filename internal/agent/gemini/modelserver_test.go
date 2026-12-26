@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -20,15 +19,6 @@ import (
 	"github.com/tobocop2/beehest/internal/sandbox/landlock"
 	"github.com/tobocop2/beehest/internal/sandbox/seatbelt"
 )
-
-// TestMain also serves as the helper that Landlock starts inside the sandbox.
-func TestMain(m *testing.M) {
-	if code, helper := landlock.RunHelper(os.Args, os.Stderr); helper {
-		os.Exit(code)
-	}
-
-	os.Exit(m.Run())
-}
 
 // machineEnforcer returns the enforcer that confines a whole CLI on this machine, and skips on a machine with none.
 func machineEnforcer(t *testing.T) sandbox.Enforcer {
@@ -56,7 +46,10 @@ func machineEnforcer(t *testing.T) sandbox.Enforcer {
 func answering(t *testing.T, word string) string {
 	t.Helper()
 
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(word)) }))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, err := w.Write([]byte(word))
+		assert.NoError(t, err)
+	}))
 	t.Cleanup(server.Close)
 
 	return server.URL
@@ -66,7 +59,7 @@ func TestRun_AConfinedStepReachesThePortOfItsModelServerAndNoOtherPort(t *testin
 	t.Parallel()
 
 	for name, network := range map[string][]string{
-		"a step with no network":      nil,
+		"a step with no network":     nil,
 		"a step with a network list": {"api.example.org"},
 	} {
 		t.Run(name, func(t *testing.T) {

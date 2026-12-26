@@ -45,16 +45,16 @@ func modelServer(base, keyVar, key string) ([]string, map[string]string) {
 // Codex reports tokens only, so a cost cap refuses the run. The login is auth.json in the folder that CODEX_HOME names.
 func (Adapter) Profile() agent.Profile {
 	return agent.Profile{
-		Binary:     "codex",
-		Args:       []string{"exec", "--json"},
-		EditArgs:   []string{"--sandbox", "workspace-write"},
-		NoEditArgs: []string{"--sandbox", "read-only"},
+		Binary:      "codex",
+		Args:        []string{"exec", "--json"},
+		EditArgs:    []string{"--sandbox", "workspace-write"},
+		NoEditArgs:  []string{"--sandbox", "read-only"},
 		ModelServer: modelServer,
-		ConfigVars: []string{"CODEX_HOME"},
-		ConfigHome: ".codex",
-		ModelFlag:  "--model",
-		Resume:     func(id string) []string { return []string{"resume", id} },
-		ResumeLast: true,
+		ConfigVars:  []string{"CODEX_HOME"},
+		ConfigHome:  ".codex",
+		ModelFlag:   "--model",
+		Resume:      func(id string) []string { return []string{"resume", id} },
+		ResumeLast:  true,
 
 		SessionTotal: SessionTotal,
 

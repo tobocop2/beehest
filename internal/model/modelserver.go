@@ -23,17 +23,22 @@ func ParseBaseURL(base string) (*url.URL, error) {
 		return nil, errors.New("it holds a user name, a password, a query or a fragment. Remove it, and name the variable that holds the key in `api_key_env`")
 	}
 
+	return u, checkHostAndPort(u)
+}
+
+// checkHostAndPort refuses a port outside 1 to 65535, and a host that names this machine in a form for which the sandbox opens no port.
+func checkHostAndPort(u *url.URL) error {
 	if port := u.Port(); port != "" {
 		if n, err := strconv.Atoi(port); err != nil || n < 1 || n > maxURLPort {
-			return nil, errors.New("its port is not a number from 1 to 65535")
+			return errors.New("its port is not a number from 1 to 65535")
 		}
 	}
 
 	if !LoopbackHost(u.Hostname()) && UnopenedHost(u.Hostname()) {
-		return nil, errors.New("it writes this machine in a form for which the sandbox opens no port. Write the host as 127.0.0.1 or localhost")
+		return errors.New("it writes this machine in a form for which the sandbox opens no port. Write the host as 127.0.0.1 or localhost")
 	}
 
-	return u, nil
+	return nil
 }
 
 // CheckKeyEnv refuses a name that is not the name of a variable, or that does not mark a secret: beehest removes the value of a variable from its output

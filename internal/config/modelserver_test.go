@@ -44,11 +44,11 @@ func TestLoadRunners_RefusesAModelServerThatARunnerCannotUse(t *testing.T) {
 	t.Parallel()
 
 	for line, reason := range map[string]string{
-		`runner(name = "r", agent = "claude", base_url = "http://127.0.0.1:4000")`:                         "takes no `base_url`. Only a runner of these agents takes one: codex, gemini.",
-		`runner(name = "r", agent = "opencode", base_url = "http://127.0.0.1:4000")`:                       "takes no `base_url`",
-		`runner(name = "r", agent = "codex", api_key_env = "MODEL_SERVER_KEY")`:                            "the runner has no `base_url`",
-		`runner(name = "r", agent = "codex", base_url = "")`:                                               "base_url",
-		`runner(name = "r", agent = "codex", base_url = "http://me:hunter2hunter2@127.0.0.1:4000")`:        "`base_url`: it holds a user name",
+		`runner(name = "r", agent = "claude", base_url = "http://127.0.0.1:4000")`:                                    "takes no `base_url`. Only a runner of these agents takes one: codex, gemini.",
+		`runner(name = "r", agent = "opencode", base_url = "http://127.0.0.1:4000")`:                                  "takes no `base_url`",
+		`runner(name = "r", agent = "codex", api_key_env = "MODEL_SERVER_KEY")`:                                       "the runner has no `base_url`",
+		`runner(name = "r", agent = "codex", base_url = "")`:                                                          "base_url",
+		`runner(name = "r", agent = "codex", base_url = "http://me:hunter2hunter2@127.0.0.1:4000")`:                   "`base_url`: it holds a user name",
 		`runner(name = "r", agent = "gemini", base_url = "http://127.0.0.1:4000", api_key_env = "sk-hunter2hunter2")`: "`api_key_env`: write the name of a variable",
 		`runner(name = "r", agent = "gemini", base_url = "http://127.0.0.1:4000", api_key = "hunter2hunter2")`:        "api_key",
 	} {

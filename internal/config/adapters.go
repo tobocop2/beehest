@@ -130,6 +130,17 @@ func (a Adapters) loginVars() []string {
 	return names
 }
 
+// withKeyVars returns the registry with the key variables of the runners.
+func (a Adapters) withKeyVars(runners []model.Runner) Adapters {
+	for _, runner := range runners {
+		if runner.APIKeyEnv != "" {
+			a.keyVars = append(a.keyVars, runner.APIKeyEnv)
+		}
+	}
+
+	return a
+}
+
 // agentsWithBaseURL returns the sorted names of the registered agents whose runners take a base_url.
 func (a Adapters) agentsWithBaseURL() []string {
 	var names []string

@@ -284,10 +284,6 @@ func prepare(spec Spec, goos string) (Profile, string) {
 		return p, problem
 	}
 
-	if problem := modelServerProblem(spec, p); problem != "" {
-		return p, problem
-	}
-
 	if info, err := os.Stat(spec.ConfigFolder); err != nil || !info.IsDir() {
 		return p, fmt.Sprintf("the config folder %q of runner %s is not a folder, so %s is not started. Log in to the runner, or set config_dir.",
 			spec.ConfigFolder, spec.Runner.Name, p.Binary)
@@ -310,7 +306,7 @@ func optionProblem(spec Spec, p Profile) string {
 		return p.Binary + " has no option to cap the cost, so the run does not start. " + StepCapAdvice
 	}
 
-	return subagentProblem(spec, p)
+	return cmp.Or(modelServerProblem(spec, p), subagentProblem(spec, p))
 }
 
 // subagentProblem says why the spec cannot have subagents, or returns "" when it can: a subagent of the CLI could edit files in a run that may not.
