@@ -50,6 +50,7 @@ pr_history: Return pulls, the pull requests of an item in every state, each with
 pr_list: Return the open pull requests of the project in pulls, in the order of the forge. Each one has number, branch, base, author, draft, title, labels, review_decision and foreign.
 pr_merged: Return the newest pull requests merged into a base in pulls, at most 500, each with number, base and the issues that it closes with a keyword in closing.
 pr_open: Open the draft pull request of the item once and return number, created and stack. A pull request that is open on the branch of the item is not written again.
+remote_branch: Read the branch of an item on the remote and return branch, found, sha, held, lane and unread. held is true when the next run of the item starts with the commits of the branch.
 pr_read: Read the pull request of an item and return found, number, state, draft, labels, author, assignees, reviewers, links and unread. An item with no pull request gives found false.
 pr_review: Post a review on the pull request of the item, or on pull request pr, at the head that the workflow read, and return number and error. The forge posts nothing when the pull request is not open or its head is not head.
 pr_state: Read the state of pull request pr, open or not, and return state: OPEN, CLOSED or MERGED. A read that fails ends the run.

@@ -1112,6 +1112,27 @@ def recv(topic: str, timeout: str, name: str = None) -> RecvResult:
     pass
 
 
+class RemoteBranchResult:
+    """The fields of the result of remote_branch."""
+
+    branch = None
+    found = None
+    sha = None
+    held = None
+    lane = None
+    unread = None
+
+
+def remote_branch(id: str = None, name: str = None) -> RemoteBranchResult:
+    """Read the branch of an item on the remote and return branch, found, sha, held, lane and unread. held is true when the next run of the item starts with the commits of the branch.
+
+    Args:
+        id: the id of the item whose branch the call reads. It is the item of the run when left out.
+        name: the suffix of the name of the step in the record.
+    """
+    pass
+
+
 class RoundCutResult:
     """The fields of the result of round_cut."""
 

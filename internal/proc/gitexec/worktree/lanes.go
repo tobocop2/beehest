@@ -205,9 +205,51 @@ func (l Lanes) addArgs(ctx context.Context, lane, dir, item, revision string) ([
 	}
 
 	branch := model.ItemBranch(item)
-	if l.Clones.Local(lane).Run(proc.WithReadOnly(ctx), []string{gitRevParse, "--verify", "--quiet", "refs/heads/" + branch}).ExitCode == 0 {
+	if l.hasBranch(ctx, lane, branch) {
 		return []string{gitWorktree, gitAdd, dir, branch}, l.prune(ctx, lane)
 	}
 
 	return []string{gitWorktree, gitAdd, "-b", branch, dir, revision}, nil
+}
+
+// Holds reports whether the next run of the item starts with the commit tip. A run starts from the branch of the item when its lane has that branch,
+// and from the base else, as Add does. A round item always starts from its base. An empty base means the base branch of the project.
+// It returns the lane, which it makes when it is missing.
+func (l Lanes) Holds(ctx context.Context, project, item, base, tip string) (lane string, held bool, err error) {
+	found, err := l.Clones.Project(project)
+	if err != nil {
+		return "", false, err
+	}
+
+	err = l.Clones.Hold(ctx, project, func(clone string) (failed error) {
+		lane, held, failed = l.holdsLocked(ctx, found, clone, item, base, tip)
+
+		return failed
+	})
+
+	return lane, held, err
+}
+
+// holdsLocked is Holds while it holds the lock of the clone.
+func (l Lanes) holdsLocked(ctx context.Context, project config.Project, clone, item, base, tip string) (string, bool, error) {
+	revision, err := l.Clones.refresh(ctx, project, clone, item, "", base)
+	if err != nil {
+		return "", false, err
+	}
+
+	lane, err := l.Clones.lane(ctx, project, clone, item)
+	if err != nil {
+		return "", false, err
+	}
+
+	if _, round := model.RoundBase(item); !round && l.hasBranch(ctx, lane, model.ItemBranch(item)) {
+		revision = "refs/heads/" + model.ItemBranch(item)
+	}
+
+	return lane, l.Clones.Run(proc.WithReadOnly(ctx), lane, "merge-base", "--is-ancestor", tip, revision) == nil, nil
+}
+
+// hasBranch reports whether the lane has the branch.
+func (l Lanes) hasBranch(ctx context.Context, lane, branch string) bool {
+	return l.Clones.Local(lane).Run(proc.WithReadOnly(ctx), []string{gitRevParse, "--verify", "--quiet", "refs/heads/" + branch}).ExitCode == 0
 }

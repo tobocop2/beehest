@@ -55,6 +55,7 @@ builtin publish	01367c76f04b2588
 builtin push	d9bbab59258c9b42
 builtin push_tag	467e48b66e4e470c
 builtin recv	98af9fdd2757d6ea
+builtin remote_branch	c39ce8166c187e25
 builtin round_cut	401fe9666e2fdf9b
 builtin round_land	bfb5495177480022
 builtin round_pass	f4ba3e66bca2f562
@@ -308,6 +309,8 @@ keyword push_tag.tag	1bef77a910823195
 keyword recv.name	f5bacb57f71de6ea
 keyword recv.timeout	e3d1ec09d1e39d3a
 keyword recv.topic	e362e73d61afff91
+keyword remote_branch.id	52875180bcfb04c6
+keyword remote_branch.name	f5bacb57f71de6ea
 keyword round_cut.name	f5bacb57f71de6ea
 keyword round_cut.new	e4ba16b1a2485816
 keyword round_cut.old	c9c450cc4eb64fae

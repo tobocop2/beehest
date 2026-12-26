@@ -135,7 +135,7 @@ A workflow is made of steps such as `agent`, `gate`, `wait` and `merge`. beehest
 
 <!-- blocks:begin, written by make docs-blocks -->
 <details>
-<summary>All 70 building blocks</summary>
+<summary>All 71 building blocks</summary>
 
 For the arguments and the results, see [building blocks](docs/building-blocks.md). For workflows that use them, see the [examples](examples). The Needs column says what a project must have for the block. An empty cell means neither a repository nor a forge.
 
@@ -194,6 +194,7 @@ For the arguments and the results, see [building blocks](docs/building-blocks.md
 | `pr_list` | List the open pull requests. |  |
 | `pr_merged` | List the pull requests that were merged into a base. |  |
 | `pr_history` | List every pull request of an item. | a repository |
+| `remote_branch` | Read if the remote holds the branch of an item. | a repository |
 | `pr_closing` | Return the issues that a merge would close. | a repository |
 | `pr_take` | Post a notice on another person's pull request, or take it over. | a forge |
 | `preflight` | Check that the pull request of the item can go on. | a forge |

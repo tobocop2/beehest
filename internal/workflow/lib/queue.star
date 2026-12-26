@@ -11,9 +11,9 @@ SEVERITIES = ["P0", "P1", "P2", "P3", "P4"]
 HELD_STEP = "queue"
 HELD_CODE = 9
 
-# The prefix of the step of a stop that claim_stop records, and the codes of its four causes. The queue calls claim_stop for such a stop, and any other stop stays.
+# The prefix of the step of a stop that claim_stop records, and the codes of its five causes. The queue calls claim_stop for such a stop, and any other stop stays.
 CLAIM_STEP = "claim_stop:"
-CLAIM_CODES = [8, 9, 10, 11]
+CLAIM_CODES = [8, 9, 10, 11, 13]
 
 # The first code of a cause that needs the logins of the owner: claim_stop cannot judge it without them.
 LOGIN_CODE = 10
@@ -45,7 +45,7 @@ def _stream_of(value):
 
 def _again(run, item, held, name, hold, own):
     """The state of a stopped row when its stop is read again, with the reason and the code of the stop that stands.
-    The stop of a run that began on a held item is clear when no hold is set now. The stop of a claim_stop step with a code from 8 to 11 is read by claim_stop, which judges the cause.
+    The stop of a run that began on a held item is clear when no hold is set now. The stop of a claim_stop step with one of the CLAIM_CODES is read by claim_stop, which judges the cause.
     A code from 10 needs own logins, so without them the stop stays. A stop of any other step stays, and so does a stop that claim_stop still gives."""
     stays = struct(state = "stopped", reason = run["stop_reason"], code = run["stop_code"])
     step, code = run["stop_step"], run["stop_code"]

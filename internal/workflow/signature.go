@@ -500,15 +500,15 @@ func readSignatures() map[string][]Param {
 		issueStateName:     {req("number", KindInt), opt(nameKeyword, KindText)},
 		prHistoryName:      {opt(itemKeyword, KindText), opt(nameKeyword, KindText)},
 		prReadName:         {opt("id", KindText), opt(nameKeyword, KindText)},
+		remoteBranchName:   {opt("id", KindText), opt(nameKeyword, KindText)},
 		issueAssigneesName: {opt("repo", KindText), req("number", KindInt), opt(nameKeyword, KindText)},
 		itemStopName:       {filled("step"), req("code", KindInt), filled("reason"), opt("id", KindText), opt(nameKeyword, KindText)},
 		itemListName:       {opt("label", KindText), opt(nameKeyword, KindText)},
 		prListName:         {opt("base", KindText), opt(nameKeyword, KindText)},
 		prMergedName:       {filled("base"), opt(nameKeyword, KindText)},
 		runReadName:        {{Name: ItemsKeyword, Kind: KindList, Required: true, Rule: wordsRule(ItemsKeyword)}, opt(nameKeyword, KindText)},
-
-		prChecksName:   {opt("pr", KindInt), words("require"), opt(nameKeyword, KindText)},
-		prFeedbackName: {opt("pr", KindInt), words("authors"), opt("bots", KindBool), one("state", ThreadStates()), opt(nameKeyword, KindText)},
+		prChecksName:       {opt("pr", KindInt), words("require"), opt(nameKeyword, KindText)},
+		prFeedbackName:     {opt("pr", KindInt), words("authors"), opt("bots", KindBool), one("state", ThreadStates()), opt(nameKeyword, KindText)},
 	}
 }
 

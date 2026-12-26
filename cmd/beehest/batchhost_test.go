@@ -34,6 +34,10 @@ type hostTrees struct {
 
 func (t hostTrees) Path(context.Context, string, string) (string, error) { return t.dir, t.err }
 
+func (t hostTrees) Holds(context.Context, string, string, string, string) (string, bool, error) {
+	return "", false, nil
+}
+
 func (t hostTrees) Ensure(context.Context, string, string, string, string) (string, error) {
 	return t.dir, t.err
 }

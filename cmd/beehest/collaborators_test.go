@@ -41,6 +41,10 @@ type treeAt string
 
 func (t treeAt) Path(context.Context, string, string) (string, error) { return string(t), nil }
 
+func (t treeAt) Holds(context.Context, string, string, string, string) (string, bool, error) {
+	return "", false, nil
+}
+
 func (t treeAt) Ensure(context.Context, string, string, string, string) (string, error) {
 	return string(t), nil
 }
@@ -48,6 +52,10 @@ func (t treeAt) Ensure(context.Context, string, string, string, string) (string,
 type treeFails struct{}
 
 func (treeFails) Path(context.Context, string, string) (string, error) { return "", errFake }
+
+func (treeFails) Holds(context.Context, string, string, string, string) (string, bool, error) {
+	return "", false, nil
+}
 
 func (treeFails) Ensure(context.Context, string, string, string, string) (string, error) {
 	return "", errFake
