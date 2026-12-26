@@ -23,7 +23,7 @@ func TestAdapters_CheckConfigAcceptsAModelServerOnARunnerOfCodexAndOfGemini(t *t
 	runners := `runner(name = "c", agent = "codex", base_url = "http://127.0.0.1:4000/v1", api_key_env = "LOCAL_MODEL_KEY")
 runner(name = "g", agent = "gemini", base_url = "http://127.0.0.1:4000", api_key_env = "LOCAL_MODEL_KEY")
 `
-	project := `project(source = "~/work/repo", base_branch = "main", sandbox = "off", vars = {"runner": "c"})
+	project := `project(source = "~/work/repo", base_branch = "main", gate = "true", test_report = "reports/*.xml", sandbox = "off",vars = {"runner": "c"})
 `
 	require.NoError(t, os.WriteFile(filepath.Join(dir, config.RunnersFileName), []byte(runners), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "projects", "hello.star"), []byte(project), 0o600))
