@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -635,9 +636,16 @@ func phaseEnd(in PhaseInput, out PhaseOutput, now time.Time) error {
 	return nil
 }
 
-// noteAndNext is the note of a failed phase with the command that works after it.
+// noteAndNext is the note of a failed phase with the command that works after it. A note that ends with the advice of a refused step cap names that command itself.
 func noteAndNext(in PhaseInput, note string) string {
-	if next, isPass := failedPassStep(in.Run, in.Item); isPass {
+	next, isPass := failedPassStep(in.Run, in.Item)
+
+	switch {
+	case strings.Contains(note, agent.StepCapResume) && isPass:
+		return strings.Replace(note, agent.StepCapResume, next, 1)
+	case strings.Contains(note, agent.StepCapResume):
+		return strings.ReplaceAll(note, "<item>", in.Item)
+	case isPass:
 		return note + ". Fix the cause. " + next
 	}
 

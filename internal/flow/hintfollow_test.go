@@ -99,6 +99,8 @@ func TestHints_TheErrorOfAFailedPhaseNamesOneWayOnForTheRunItEnds(t *testing.T) 
 	t.Parallel()
 
 	const (
+		refused     = "the run does not start. "
+		advice      = "Set agents.max_budget_usd to 0. If the agent() call sets max_budget_usd, also remove it. "
 		ofItem      = "the agent step of item 12 ended as not-started (exit 0): "
 		ofPass      = "the agent step of item round/integration/s1 ended as not-started (exit 0): "
 		endTheRound = "Run beehest cancel --run round-integration/s1-r1-p1 to end it, then run beehest run round/integration/s1"
@@ -111,6 +113,8 @@ func TestHints_TheErrorOfAFailedPhaseNamesOneWayOnForTheRunItEnds(t *testing.T) 
 		in         PhaseInput
 		note, want string
 	}{
+		"a refused cap":               {item, refused + agent.StepCapAdvice, ofItem + refused + advice + "Then run beehest resume 12 --on-this-file. The finished steps stay"},
+		"a refused cap of a pass":     {pass, refused + agent.StepCapAdvice, ofPass + refused + advice + endTheRound},
 		"any other failure":           {item, "no login", ofItem + "no login. Fix the cause, then run beehest resume 12"},
 		"any other failure of a pass": {pass, "no login", ofPass + "no login. Fix the cause. " + endTheRound},
 	} {

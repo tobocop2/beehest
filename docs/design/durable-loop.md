@@ -815,6 +815,8 @@ A recovered phase is one that the engine lost. A phase that failed or was cancel
 
 A phase that failed or was canceled stays as it ended. `beehest resume` rewinds the run to the step that started the phase, and the run starts the `agent()` call again as a new phase.
 
+One case needs two resumes. A cancel can arrive after a phase failed and before the run read the failure. The run is then canceled, and a resume of a canceled run does not rewind. So the first `beehest resume` starts no agent: the run reads the failure and fails. The second `beehest resume` starts the agent.
+
 - The new phase takes the settings of the call as the workflow file has them now, looks at the caps and starts clean.
 - The first phase of a call has the id that DBOS gives to a child: the run id and the step number. The next ones add `-again2`, `-again3` and so on, an ending that no run id has. The run reads the store to find the first id with no failed or canceled phase. The id is recorded with the child, so a replay joins the same phase.
 - The run queues the phase itself, so the phase holds a login only while its run works. If the resume queued the phase, a run that waits for a place could hold the login that the runs before it need, and the round would hang.
