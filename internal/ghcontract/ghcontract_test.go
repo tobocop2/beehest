@@ -80,7 +80,7 @@ var today = []string{
 	"pr list --state open --json number,author,title,files",
 	"pr list --state open --base b --json number,baseRefName",
 	"pr list --state open --author me --json number,isDraft",
-	"pr list --state merged --base b --json number,title,state,headRefName",
+	"pr list --state merged --base b --json number,title,state,headRefName,body",
 	"pr list --state all --head h --base b --json number,state,body",
 	"pr view 7 -R o/n --json number,state,headRefOid,baseRefName,author,assignees,isDraft,labels,body,reviews,reviewRequests",
 	"pr view 7 --json number,headRefName,headRefOid,author",
