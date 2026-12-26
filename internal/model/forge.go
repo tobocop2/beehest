@@ -601,6 +601,11 @@ type Check struct {
 	Required bool `json:"-"`
 }
 
+// HasEngineName reports whether the check is a bare status with a name that the engine posts. A check run names a workflow or a link, and the engine posts statuses with neither.
+func (c Check) HasEngineName() bool {
+	return c.Workflow == "" && c.Link == "" && slices.Contains(RequiredContexts(), c.Name)
+}
+
 // FromPull reports whether an event of a pull request started the check.
 func (c Check) FromPull() bool {
 	switch c.Event {

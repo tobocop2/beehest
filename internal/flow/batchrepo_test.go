@@ -115,6 +115,7 @@ type repoHost struct {
 	intents   []string
 	intentErr error
 	notOpen   map[string]bool // items whose pull request is not OPEN
+	drafts    map[string]bool // items whose pull request is a draft at each intent
 	// trees is set by a test that needs the folder of the item at the first git call: folderAtGit holds it.
 	trees       *fakeTrees
 	folderAtGit string
@@ -207,14 +208,19 @@ func (h *repoHost) Tip(ctx context.Context, _, _, _ string) (landing.Tip, error)
 func (h *repoHost) Intent(_ context.Context, _, item, _, base, tipTree string, now time.Time) (merge.Intent, error) {
 	h.mu.Lock()
 	h.intents = append(h.intents, item)
-	shut := h.notOpen[item]
+	shut, draft := h.notOpen[item], h.drafts[item]
 	h.mu.Unlock()
 
 	if shut {
 		return merge.Intent{}, fmt.Errorf("the pull request of item %s is MERGED, %w, so a merge cannot be tied to this run", item, ErrMemberNotOpen)
 	}
 
-	return merge.Intent{PR: 1, Head: item, Base: base, BaseTipTree: tipTree, State: "OPEN", Time: now}, h.intentErr
+	intent := merge.Intent{PR: 1, Head: item, Base: base, BaseTipTree: tipTree, State: "OPEN", Time: now, Draft: draft}
+	if draft {
+		intent.Checks = []string{""} // the forge fake lists one check, and it has no link
+	}
+
+	return intent, h.intentErr
 }
 
 // Prove answers the proof of the landing: it records what it was asked and returns the unproven lines of the test.
@@ -421,6 +427,11 @@ type landMerger struct {
 	given  []MergeSettings
 	script map[string][]merge.Result
 	err    error
+	// awaits are the answers to the reads of the checks of a ready pull request: each read takes the next one, and the last one repeats. stages holds the stage of each read.
+	awaits []merge.Result
+	stages []merge.Stage
+	// onAwait, when set, runs at each of these reads.
+	onAwait func()
 	// hold, when set, makes Merge hand its context to the channel and wait until that context ends, as a merge that a loss of the claim must cancel.
 	hold chan context.Context
 	// after runs once a member has landed.
@@ -465,6 +476,23 @@ func (m *landMerger) HandOver(_ context.Context, _, item, head string, settings 
 
 func (m *landMerger) Poll(context.Context, string, string, string, MergeSettings, bool) (merge.Result, error) {
 	return merge.Result{}, errFake
+}
+
+func (m *landMerger) Await(_ context.Context, _, _, _ string, _ MergeSettings, stage merge.Stage) (merge.Result, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.stages = append(m.stages, stage)
+
+	if m.onAwait != nil {
+		m.onAwait()
+	}
+
+	if len(m.awaits) == 0 {
+		return merge.Result{}, errFake
+	}
+
+	return m.awaits[min(len(m.stages), len(m.awaits))-1], nil
 }
 
 func (m *landMerger) Disarm(context.Context, string, string, string, MergeSettings) error {

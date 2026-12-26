@@ -294,6 +294,8 @@ func TestPRChecks_MapsStatesAndFailsWarningClosed(t *testing.T) {
 		{"context": "e", "status": "warning"},
 		{"context": "f", "status": "error"},
 		{"context": "g", "status": "surprise"},
+		{"context": "h", "status": "success", "description": "Has been skipped"},
+		{"context": "i", "status": "failure", "description": "Has been skipped"},
 	})
 
 	got, err := f.PRChecks(t.Context(), 5)
@@ -304,7 +306,7 @@ func TestPRChecks_MapsStatesAndFailsWarningClosed(t *testing.T) {
 		buckets = append(buckets, one.Bucket)
 	}
 
-	assert.Equal(t, []model.CheckBucket{model.CheckPass, model.CheckPending, model.CheckSkipping, model.CheckFail, model.CheckFail, model.CheckFail, model.CheckFail}, buckets)
+	assert.Equal(t, []model.CheckBucket{model.CheckPass, model.CheckPending, model.CheckSkipping, model.CheckFail, model.CheckFail, model.CheckFail, model.CheckFail, model.CheckSkipping, model.CheckFail}, buckets)
 	assert.Equal(t, "u/a", got[0].Link)
 }
 
