@@ -13,7 +13,7 @@ import (
 // The checks of the release packages are shell scripts that only a CI step starts, so a workflow that drops the step leaves every check green.
 // This test is a test of the cmd/beehest package: ci.yaml runs it for each pull request into main, with no paths filter, so an edit of ci.yaml alone is read too.
 
-// stepsOf returns the steps of the job of the workflow file. It fails on a job that can skip its steps or hide their failure.
+// stepsOf returns the steps of the job of the workflow file. It fails on a job that hides the failure of its steps, or skips them for more than a draft in ci.yaml.
 func stepsOf(t *testing.T, file, job string) []map[string]any {
 	t.Helper()
 
@@ -25,8 +25,10 @@ func stepsOf(t *testing.T, file, job string) []map[string]any {
 	}
 
 	require.NoError(t, yaml.Unmarshal(text, &workflow))
+	if condition, found := workflow.Jobs[job]["if"]; found {
+		assert.Equal(t, [2]any{"ci.yaml", notADraft}, [2]any{file, condition}, "%s: job %s", file, job)
+	}
 	// The key counts and not its value, as for a step.
-	assert.NotContains(t, workflow.Jobs[job], "if", "%s: job %s", file, job)
 	assert.NotContains(t, workflow.Jobs[job], "continue-on-error", "%s: job %s", file, job)
 
 	list, ok := workflow.Jobs[job]["steps"].([]any)
