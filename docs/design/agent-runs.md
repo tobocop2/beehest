@@ -22,7 +22,7 @@ The keys `timeout` and `idle_timeout` of the `agent` call take a duration text, 
 - `timeout` limits the whole run. The Go module download before a sandboxed step does not count against it (see [sandbox.md](sandbox.md#the-go-module-cache)).
 - `idle_timeout` limits the time with no output. Each write of the CLI to its standard output or its standard error starts the time again.
 - A key that is left out, an empty text, or a duration of 0 or less sets no limit of that kind. Codex and OpenCode are the exceptions: a step that sets neither `timeout` nor `idle_timeout` has a total limit of one hour. With an `idle_timeout` and no `timeout`, there is no total limit: only the time with no output ends the step, so a step that prints for ever does not end. Set `timeout` too to bound it.
-- A run that a limit ends has the outcome `timed-out` or `idle`. The step fails with an error that names the outcome and the item, and the item stops.
+- A run that a limit ends has the outcome `timed-out` or `idle`. The step fails with an error that names the outcome, the item, the value of the limit and the key that raises it, and the item stops.
 - The key `timeout_as_stop = True` of the `agent` call changes that for one call. A run that a limit ends is then a result with the output `stop` `timeout`, and the step does not fail. The default is false, so a call that does not ask gets the error.
 
 ### Subagents of a step
@@ -80,7 +80,7 @@ A step author must know these limits:
 - **Subagent sessions are not counted.** The calls and the cost of a subagent session of OpenCode do not reach the output stream of the parent run, so the turn cap and the cost cap do not count them. This is from a read of the source of OpenCode 1.19.5.
 - **The turn cap is one call late.** OpenCode shows a tool call on its output when the call ends, so the runner counts a shell call after it ran.
 - **The cost cap is checked on finished steps.** A run can pass the cap by the cost of one step.
-- **A run with no `timeout` and no `idle_timeout` ends after one hour.** A model over its usage quota prints nothing and retries. The note of a run that a limit ended names that cause.
+- **A run with no `timeout` and no `idle_timeout` ends after one hour.**
 - **OpenCode prints nothing while the model thinks.** A healthy step with a local model was silent for 18 minutes in one turn, and it worked for almost two hours. Set an `idle_timeout` well above the longest turn of the model.
 - **No usage report.** OpenCode reports no usage, so no usage cap applies to its runners, and the doctor makes no login check for them.
 - **The record names the runner and the model.** The render record of an agent step holds `label` (the free label of the call, left out when empty), `login` (the named runner, or the login that the pool picked) and `model` (the model that the step sets). The engine writes it before the agent starts, so `beehest status <run id>` and `beehest status <run id> --json` show all three on the step line while the step runs and after it fails, and `beehest status --item <item>` lists a running or failed lane with them. The dry run prints them in the render record. The engine reads both fields for display only, so a record without them replays as before.

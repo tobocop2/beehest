@@ -245,7 +245,9 @@ func (r Runner) Run(ctx context.Context, spec Spec) Result {
 	idle := newIdleTimer(spec.IdleTimeout, after, cancel)
 	defer idle.stop()
 
-	return stalled(execute(ctx, spec, p, timers{idle, total, owner}, r.Version, tempPlace{cmp.Or(r.Temp, shortTemp), r.Folders}), p)
+	result := execute(ctx, spec, p, timers{idle, total, owner}, r.Version, tempPlace{cmp.Or(r.Temp, shortTemp), r.Folders})
+
+	return result.AddNote(timeLimitNote(result.Outcome, context.Cause(ctx), total.limit, spec.IdleTimeout))
 }
 
 // totalLimit returns the total limit of the run, or 0 for none. The default of the profile ends a CLI that hangs. The idle limit of a spec does that too, and
@@ -258,13 +260,17 @@ func totalLimit(spec Spec, p Profile) time.Duration {
 	return cmp.Or(spec.Timeout, p.DefaultTimeout)
 }
 
-// stalled adds the StallNote of the profile to a run that a total or idle limit ended.
-func stalled(result Result, p Profile) Result {
-	if p.StallNote != "" && (result.Outcome == OutcomeTimedOut || result.Outcome == OutcomeIdle) {
-		return result.AddNote(p.StallNote)
+// timeLimitNote names the limit that ended a run, its value and the setting that raises it, or is empty for a run that neither limit of the runner ended.
+func timeLimitNote(outcome Outcome, cause error, total, idle time.Duration) string {
+	switch {
+	case outcome == OutcomeTimedOut && errors.Is(cause, errTotalTimeout):
+		return fmt.Sprintf("the run reached its total limit of %s. To give the step more time, set a longer timeout. "+
+			"To end it only when it prints nothing for a time, set idle_timeout and no timeout", total)
+	case outcome == OutcomeIdle:
+		return fmt.Sprintf("the run printed nothing for %s, its idle limit. To give the step more time, set a longer idle_timeout", idle)
 	}
 
-	return result
+	return ""
 }
 
 // after returns the timer function of the runner, or the one of the standard library when the runner sets none.

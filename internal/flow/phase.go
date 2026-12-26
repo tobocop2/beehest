@@ -646,7 +646,7 @@ func noteAndNext(in PhaseInput, note string) string {
 		return strings.ReplaceAll(note, "<item>", in.Item)
 	}
 
-	return note + ". " + causeStep(in.Run, in.Item)
+	return strings.TrimSuffix(note, ".") + ". " + causeStep(in.Run, in.Item)
 }
 
 // failedStep names the step in the error of a phase. A run that a limit ended has the name of its call too, because the limit of one step is what the owner changes.
