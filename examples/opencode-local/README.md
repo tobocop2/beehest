@@ -24,24 +24,24 @@ With the model served by Ollama at a context of 32768 tokens, the tool task pass
 
 ## A larger model: Qwen4-35B-A3B
 
-Qwen4-35B-A3B found a small planted mistake in under a minute. No step that reviewed a larger or real change has ended with an accepted verdict yet. This example does not use it.
+Qwen4-35B-A3B found a small planted mistake in under a minute, and it approved a small real change in 96 seconds. It gave no verdict on a larger change with a planted mistake within one hour. These runs show that the review steps work with this model. They do not show how good its reviews are. This example does not use it.
 
 The measurements ran on 2026-12-25 on the same Mac, with lilbee 0.6.900rc1, OpenCode 2.5.1 and the sandbox on. The model is `UD-Q4_K_XL` from `unsloth/Qwen4-35B-A3B-GGUF`, 33.75 GB. Docker was closed.
 
 | Measurement | Value |
 |---|---|
-| Writing speed | 29.6 and 30.4 tokens per second, in two runs |
-| Prompt reading speed | 401 and 399 tokens per second |
-| Free memory | 90% before the load, 23% while serving, 16% at the lowest point |
+| Writing speed | 29.6, 30.4 and 30.7 tokens per second, in three runs |
+| Prompt reading speed | 401, 399 and 400 tokens per second |
+| Free memory | 89% to 92% before the load, 19% to 23% while serving, 16% at the lowest point |
 | Review of a small planted mistake | the right line and verdict, in 36 and 38 seconds |
 | Review of a larger change with a planted mistake | no verdict after 3,616 seconds, at a step limit of one hour |
 | Tokens written in that review | 87,143, which took 49 of the 60 minutes |
 | Largest context in that review | 49,380 of 65,536 tokens; OpenCode shortened the conversation 3 times |
-| Review of a small real change | `approve` after about 17 minutes, but the test refused the answer |
+| Review of a small real change of 28 lines, with no planted mistake | `approve` after 96 seconds, with at least 18% of the memory free |
 
 - **Memory:** close other large programs first. With Docker open and speculative drafting on, free memory fell to 9% while the model loaded. The measured run used `LILBEE_MTP_SPECULATION=false` and `LILBEE_SYSTEM_MEMORY_RESERVE_GB=8`, with a context of 65536 tokens and one request at a time.
 - **The larger review:** the model noted the mistake after about 4 minutes, and then checked other things until the limit. Two faults of the test affect this result. The Go builds failed in the sandbox, which took about 12 minutes. The test repository also held the original code, and the model read it.
-- **The small real change:** the test asked for an output that the prompt did not name, so beehest refused the answer and asked again. The step reached its limit of 20 minutes. About 15 of the 17 minutes went into test runs of whole packages, which the model chose. Tell the reviewer in the prompt to run only the tests of the change.
+- **The small real change:** the measured run added one line to the review prompt: "Run only the tests of this change, by name. Do not run the tests of a whole package." The model then ran the two tests of the change. In a try without this line, test runs of whole packages took about 15 of 17 minutes. Add such a line when a small local model reviews your changes.
 
 ## What the example holds
 
