@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"os"
 	"path/filepath"
@@ -26,7 +27,7 @@ func parentScript(t *testing.T, lines, extra string) string {
 
 	path := filepath.Join(t.TempDir(), "parent.txt")
 	script := setup + "exec beehestround item add round 500 --title 'The parent' --body-file round.txt\nparentlink round 432 500\n" + lines + "\n" + extra + "-- base --\n" + files
-	require.NoError(t, os.WriteFile(path, []byte(script), 0o600))
+	require.NoError(t, os.WriteFile(path, []byte(script), 0o600)) //nolint:gosec // G703: the path is in the temp folder of this test
 
 	return path
 }
@@ -40,7 +41,7 @@ func cmdParentLink(ts *testscript.TestScript, _ bool, args []string) {
 	db, err := sql.Open("sqlite", filepath.Join(ts.Getenv("BEEHEST_STATE_DIR"), "local.db"))
 	ts.Check(err)
 
-	_, err = db.Exec(`INSERT INTO item_links (project, id, parent) VALUES ($1, $2, $3)`, args[0], args[1], args[2])
+	_, err = db.ExecContext(context.Background(), `INSERT INTO item_links (project, id, parent) VALUES ($1, $2, $3)`, args[0], args[1], args[2])
 	ts.Check(err)
 	ts.Check(db.Close())
 }

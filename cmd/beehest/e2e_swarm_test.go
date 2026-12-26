@@ -409,7 +409,7 @@ func (f swarmForgeAt) PostComment(_ context.Context, pr int, body string) error 
 func (f swarmForgeAt) LinkStack(_ context.Context, parent, child int, _ string) error {
 	link := strconv.Itoa(parent) + ">" + strconv.Itoa(child) + "\n"
 
-	return errors.Join(f.setText("stack", parent, link), f.setText("stack", child, link), os.WriteFile(f.path("links"), []byte(link), e2eFileMode)) //nolint:gosec // a test writes into its own temporary folder
+	return errors.Join(f.setText("stack", parent, link), f.setText("stack", child, link), os.WriteFile(f.path("links"), []byte(link), e2eFileMode))
 }
 
 func (swarmForgeAt) Unstack(context.Context, int) error { return nil }
