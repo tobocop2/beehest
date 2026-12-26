@@ -17,6 +17,8 @@ type Spend struct {
 	Unknown    bool    `json:"cost_unknown,omitempty"`
 	Counted    bool    `json:"tokens_counted,omitempty"`
 	Unreadable bool    `json:"-"`
+	// Partial is true for a run that beehest stopped with no closing cost: Cost is then only a lower bound.
+	Partial bool `json:"-"`
 
 	Tokens
 }
