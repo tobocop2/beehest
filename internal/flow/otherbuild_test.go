@@ -494,7 +494,7 @@ func movedInItsOwnRun(t *testing.T, engine *Engine, item string) {
 	last, _, err := latestRun(engine.store(), item)
 	require.NoError(t, err)
 	assert.Equal(t, 1, attempts(t, engine, item), "item %s goes on in its own run", item)
-	assert.Equal(t, otherBuild, last.Status.ApplicationVersion, "item %s moved", item)
+	assert.Equal(t, applicationVersion(otherBuild), last.Status.ApplicationVersion, "item %s moved", item)
 }
 
 // A round of an old version spawned each item with a call of its own and failed while item 22 had a job on a host. After the move each spawn call gets back the
