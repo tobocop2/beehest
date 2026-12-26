@@ -822,9 +822,21 @@ func holdMemberTwo(rig *roundRig, started <-chan struct{}) *atomic.Bool {
 	return &held
 }
 
+// runOfMember is the open run of a member of the round.
+func runOfMember(t *testing.T, rig *roundRig, item string) *runRef {
+	t.Helper()
+
+	engine := rig.last
+	last, found, err := latestRun(viewOf(engine.ctx, engine.dir), item)
+	assert.True(t, err == nil && found, "member %s has a run (error %v)", item, err)
+
+	return &runRef{ctx: t.Context(), flow: engine.ctx, id: last.Status.ID, version: engine.version, dir: engine.dir, inbox: engine.inbox}
+}
+
 // awaitMemberTwo is the hook of the second check call: it opens the gate of member 2, waits for member 2 to park, records whether it did, and releases it.
-func awaitMemberTwo(rig *roundRig, started chan struct{}, parked *atomic.Bool) func(n int) {
-	const parkWait = 20 * time.Second
+// The wait watches the run of member 2, so a slow host does not end it: it fails when that run ends, or records no new step in a window of the guard.
+func awaitMemberTwo(t *testing.T, rig *roundRig, started chan struct{}, parked *atomic.Bool) func(n int) {
+	t.Helper()
 
 	return func(n int) {
 		if n != 2 {
@@ -833,10 +845,8 @@ func awaitMemberTwo(rig *roundRig, started chan struct{}, parked *atomic.Bool) f
 
 		close(started)
 
-		deadline := time.Now().Add(parkWait)
-		for time.Now().Before(deadline) && !rig.kids.turns.isParked("2") {
-			time.Sleep(pollEvery)
-		}
+		read := func() (bool, bool, error) { return true, rig.kids.turns.isParked("2"), nil }
+		assert.Empty(t, failureOfWait(waiting[bool]{what: "member 2 at its turn", run: runOfMember(t, rig, "2"), read: read}, eventTimeout))
 
 		parked.Store(rig.kids.turns.isParked("2"))
 		rig.kids.turns.release("2")
@@ -855,7 +865,7 @@ func TestRoundSync_AMemberThatReachesItsTurnAfterTheHeldPassStartedStillParksBef
 	var parked atomic.Bool
 
 	script := &syncScript{lines: []string{"state=current", "state=refused reason=sync-refused"}}
-	script.before = awaitMemberTwo(rig, started, &parked)
+	script.before = awaitMemberTwo(t, rig, started, &parked)
 	withSync(t, rig, script)
 
 	_, _, err := runSync(t, rig, false)
