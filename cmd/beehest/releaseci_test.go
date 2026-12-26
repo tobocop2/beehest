@@ -11,7 +11,7 @@ import (
 )
 
 // The checks of the release packages are shell scripts that only a CI step starts, so a workflow that drops the step leaves every check green.
-// This test is a test of the cmd/beehest package: ci.yaml runs it for each pull request into main, with no paths filter, so an edit of ci.yaml alone is read too.
+// This test is a test of the cmd/beehest package: ci.yaml runs it for each pull request into main that is not a draft, with no paths filter, so an edit of ci.yaml alone is read too.
 
 // stepsOf returns the steps of the job of the workflow file. It fails on a job that hides the failure of its steps, or skips them for more than a draft in ci.yaml.
 func stepsOf(t *testing.T, file, job string) []map[string]any {
