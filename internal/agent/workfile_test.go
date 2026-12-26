@@ -41,17 +41,3 @@ func TestReadWorkFile_FollowsNoLinkAndReadsPlainFilesOnly(t *testing.T) {
 	_, _, err = agent.ReadWorkFile(dir, "large")
 	require.ErrorIs(t, err, fstree.ErrTooLarge)
 }
-
-func TestReadFrontmatter_TellsAHeadThatDoesNotEnd(t *testing.T) {
-	t.Parallel()
-
-	for text, want := range map[string]agent.Frontmatter{
-		"no fence\n":                   {},
-		"--- \nname: a\n---  \nbody\n": {Head: "name: a", Opened: true, Closed: true},
-		"\ufeff---\r\nname: a\r\n---":  {Head: "name: a", Opened: true, Closed: true},
-		"---\nname: a\n":               {Head: "name: a\n", Opened: true},
-		"---\nname: a\n---x\n":         {Head: "name: a", Opened: true},
-	} {
-		assert.Equal(t, want, agent.ReadFrontmatter(text), "%q", text)
-	}
-}

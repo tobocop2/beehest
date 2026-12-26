@@ -41,7 +41,7 @@ type Profile struct {
 	// WorkConfigs those of the work folder, each relative to it. The result of a run leaves out of its error output the values of their secret keys.
 	Configs     func(env map[string]string, configDir string) []string
 	WorkConfigs []string
-	// Echo marks a config that the CLI prints in its error output. A result leaves those lines out. A nil Echo means the CLI prints no config.
+	// Echo marks where the CLI starts to print its config in its error output. A result keeps nothing from there on. A nil Echo means the CLI prints no config.
 	Echo *Echo
 	// Holds asks the CLI whether the session with the given id is stored for the login folder configDir and the work folder dir. env is the environment of the
 	// engine: the question runs with the same allow-listed environment as a run of the step. A start that follows a lost run resumes the session only when
@@ -321,10 +321,12 @@ type Seen struct {
 	Result     bool
 	Invalid    bool
 	Priced     bool
-	Limit      *Limit
-	Denied     string
-	Said       []Said
-	Told       []string
+	// ReportsOnInterrupt is true for a line that says the CLI writes the cost of the whole run when it gets SIGINT.
+	ReportsOnInterrupt bool
+	Limit              *Limit
+	Denied             string
+	Said               []Said
+	Told               []string
 }
 
 // Said is one thing the agent said on an output line: the text of a message, or a tool call with its target. A line lists them in the order of the message.

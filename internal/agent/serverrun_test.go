@@ -1,6 +1,7 @@
 package agent_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -481,7 +482,7 @@ func (a printsConfig) Profile() agent.Profile {
 	profile := a.served.Profile()
 	profile.Configs = func(map[string]string, string) []string { return []string{a.file, a.file + ".missing"} }
 	profile.WorkConfigs = []string{"opencode.json", ".opencode/opencode.json"}
-	profile.Echo = &agent.Echo{Begin: "--- input ---", Keep: regexp.MustCompile(`^bad value at line \d+$`)}
+	profile.Echo = opencode.New().Profile().Echo
 
 	return profile
 }
@@ -534,44 +535,27 @@ func TestRunner_TheErrorOutputThatAResultKeepsHoldsItsOrdinaryWords(t *testing.T
 	assert.Contains(t, got.Stderr, line)
 }
 
-func TestRunner_TheErrorOutputThatAResultKeepsLeavesOutTheConfigThatTheCliPrints(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
-	prints := "cannot parse\n--- input ---\n  made-up-value-from-elsewhere\n--- end ---\n  made-up-value\nbad value at line 4\n   Line 4: made-up-value\n--- end ---\n"
-
-	got := run(printingRun(t, "{}", prints))
-
-	assert.NotContains(t, got.Stderr+got.Note, "made-up")
-	assert.Contains(t, got.Stderr, "cannot parse\nbad value at line 4")
-}
-
-// quotesConfig is a served adapter with what OpenCode marks in its error output.
-type quotesConfig struct{ served }
-
-func (a quotesConfig) Profile() agent.Profile {
-	profile := a.served.Profile()
-	profile.Echo = opencode.New().Profile().Echo
-
-	return profile
-}
-
-func TestRunner_TheErrorOutputThatAResultKeepsNamesAWrongKeyWithoutTheValueThatTheCliQuotes(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
-	cases := map[string]struct{ prints, kept string }{
-		"a list":         {`↳ Expected object | undefined, got [{"options":{"apiKey":"made-up-value"}}] provider`, "↳ Expected object | undefined, got [redacted] provider"},
-		"an object":      {`↳ Expected string | undefined, got {"a":"made-up value"} agent.build.model`, "↳ Expected string | undefined, got [redacted] agent.build.model"},
-		"no key at all":  {`↳ Expected object, got "a made-up value"`, "↳ Expected object, got [redacted]\n"},
-		"a line of text": {`↳ Missing key provider`, "↳ Missing key provider"},
+func TestRunner_TheErrorOutputThatAResultKeepsEndsWhereTheCliStartsToPrintItsConfig(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	cases := map[string]string{
+		"a value":                          `↳ Expected object | undefined, got [{"apiKey":"made-up-value"}] provider`,
+		"a value that looks like a key":    `↳ Expected object, got made-up-value provider.p.models`,
+		"a value on the next line":         "↳ Expected string, got x\n({\"apiKey\":\"made-up-value\"}) model",
+		"more than one line":               "↳ Missing key provider\n↳ Expected string, got made-up-value model\nmade-up-value",
+		"a config that it cannot parse":    "--- JSONC Input ---\n{ made-up-value\n--- Errors ---\nInvalidSymbol at line 1, column 3\n   Line 1: { made-up-value\n--- End ---",
+		"a config with a line of an error": "--- JSONC Input ---\n--- End ---\nmadeupvalue at line 1, column 3\nmade-up-value",
 	}
 
-	for name, tc := range cases { //nolint:paralleltest // t.Setenv changes PATH for the process
+	for name, prints := range cases { //nolint:paralleltest // t.Setenv changes PATH for the process
 		t.Run(name, func(t *testing.T) {
-			f := printingRun(t, "{}", tc.prints+"\n")
-			adapter, ok := f.spec.Adapter.(printsConfig)
-			require.True(t, ok)
-			f.spec.Adapter = quotesConfig{adapter.served}
+			var log bytes.Buffer
+
+			f := printingRun(t, "{}", "Configuration is invalid at /c/opencode.json\n"+prints+"\n")
+			f.spec.Log = &log
 
 			got := run(f)
 
-			assert.Contains(t, got.Stderr, tc.kept, got.Note)
-			assert.NotContains(t, got.Stderr+got.Note, "made-up")
+			assert.Equal(t, "the server failed\nConfiguration is invalid at /c/opencode.json\n"+opencode.New().Profile().Echo.Instead+"\n", got.Stderr, got.Note)
+			assert.NotContains(t, got.Note+log.String(), "made")
 		})
 	}
 }
@@ -613,7 +597,8 @@ func TestRunner_AStepWhoseWorkConfigIsNoPlainFileDoesNotStart(t *testing.T) { //
 			got := run(f)
 
 			assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
-			assert.Contains(t, got.Note, filepath.Join(f.spec.Dir, tc.part)+" is not a plain file")
+			assert.Equal(t, "the step did not start, because beehest reads the config files of the work folder and "+filepath.Join(f.spec.Dir, tc.part)+
+				" is not a plain file or folder that it can read. Replace it with a plain file or folder of at most 1 MiB, or remove it.", got.Note)
 		})
 	}
 }

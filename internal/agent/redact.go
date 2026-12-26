@@ -107,7 +107,7 @@ func Redactor(secrets ...string) func(string) string {
 
 // redactWriter passes whole lines through a redactor, one write at a time. A line past the limit is dropped, so a secret never splits across two writes.
 type redactWriter struct {
-	// echo, when set, marks the lines that the writer leaves out, and echoing is true between its marks.
+	// echo, when set, marks the end of what the writer keeps, and echoing is true after it.
 	echo     *Echo
 	echoing  bool
 	out      io.Writer
@@ -130,8 +130,9 @@ func (w *redactWriter) Write(data []byte) (int, error) {
 		}
 	}
 
+	// The start of a dropped line stays, because it can mark the echo.
 	if len(w.pending) > w.limit {
-		w.pending, w.dropping = nil, true
+		w.pending, w.dropping = w.pending[:w.limit], true
 	}
 
 	return len(data), nil
@@ -155,16 +156,19 @@ func (w *redactWriter) drain() error {
 }
 
 func (w *redactWriter) emit(line string) error {
-	if w.echoed(line) {
+	switch {
+	case w.echoing:
 		return nil
-	}
-
-	if w.dropping {
-		w.dropping = false
+	case w.echo.begins(line):
+		w.echoing = true
+		line = w.echo.Instead + "\n"
+	case w.dropping:
 		line = droppedLine
 	}
 
-	_, err := io.WriteString(w.out, w.redactor.redact(w.unquoted(line)))
+	w.dropping = false
+
+	_, err := io.WriteString(w.out, w.redactor.redact(line))
 
 	return err
 }
@@ -177,10 +181,6 @@ func (w *redactWriter) flush() error {
 	rest := string(w.pending)
 	w.pending = nil
 
-	if w.dropping {
-		rest = droppedLine
-	}
-
 	if rest == "" {
 		return nil
 	}
@@ -188,37 +188,14 @@ func (w *redactWriter) flush() error {
 	return w.emit(rest)
 }
 
-// Echo marks what a CLI prints of a config in its error output. After the line Begin, only the lines that Keep matches stay, to the end of the output: the config
-// can hold any line, so no line ends it. A line that Quote matches quotes a value of the config, and only the two groups of Quote stay around the mark of a
-// removed value.
+// Echo marks the place where a CLI starts to print its config in its error output. The config can hold any text, so from the first line that starts with a text of
+// Begin to the end of the output, the writer keeps nothing. The line Instead stands in its place.
 type Echo struct {
-	Begin string
-	Keep  *regexp.Regexp
-	Quote *regexp.Regexp
+	Begin   []string
+	Instead string
 }
 
-// echoed reports whether line is part of a config that the CLI prints, which the writer leaves out.
-func (w *redactWriter) echoed(line string) bool {
-	if w.echo == nil {
-		return false
-	}
-
-	text := strings.TrimRight(line, "\r\n")
-
-	if !w.echoing {
-		w.echoing = text == w.echo.Begin
-
-		return w.echoing
-	}
-
-	return !w.echo.Keep.MatchString(text)
-}
-
-// unquoted returns line without the value of a config that it quotes.
-func (w *redactWriter) unquoted(line string) string {
-	if w.echo == nil || w.echo.Quote == nil {
-		return line
-	}
-
-	return w.echo.Quote.ReplaceAllString(line, "${1}"+redacted+"${2}")
+// begins reports whether the CLI starts to print its config at line.
+func (e *Echo) begins(line string) bool {
+	return e != nil && slices.ContainsFunc(e.Begin, func(begin string) bool { return strings.HasPrefix(line, begin) })
 }

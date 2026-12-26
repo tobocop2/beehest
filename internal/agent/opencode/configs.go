@@ -3,23 +3,21 @@ package opencode
 import (
 	"cmp"
 	"path/filepath"
-	"regexp"
 
 	"github.com/tobocop2/beehest/internal/agent"
 )
 
-// withConfigs returns the profile with the config files that OpenCode reads, of the user and of the work folder, and with the marks of the config that OpenCode
-// prints in the error of a config that it cannot parse. The line that names the kind and the place of that error stays. In the error of a config of the wrong
-// shape, the expected kind and the name of the key stay, and the value that OpenCode quotes does not.
+// refusedConfig stands in the error output of a run for what OpenCode prints of a config that it does not accept. A step with a sandbox reads the config of the
+// runner folder, and each other step reads the config of the home folder.
+const refusedConfig = "beehest: OpenCode does not accept its config. To see its full message, run `opencode debug config` in the work folder, outside beehest. " +
+	"For a step with a sandbox, set XDG_CONFIG_HOME to the config_dir of the runner for that command."
+
+// withConfigs returns the profile with the config files that OpenCode reads, of the user and of the work folder, and with the start of the lines in which
+// OpenCode prints a config: the whole text of one that it cannot parse, and the values of one of the wrong shape.
 func withConfigs(p agent.Profile) agent.Profile {
 	p.Configs = configFiles
 	p.WorkConfigs = []string{"opencode.json", "opencode.jsonc", ".opencode/opencode.json", ".opencode/opencode.jsonc"}
-	p.Echo = &agent.Echo{
-		Begin: "--- JSONC Input ---",
-		Keep:  regexp.MustCompile(`^[A-Za-z]+ at line \d+, column \d+$`),
-		// The name of the key is the last word, when it can be no part of a value: a quoted value ends in a quote or a bracket.
-		Quote: regexp.MustCompile(`^(↳ Expected .*?, got ).*?((?: [A-Za-z0-9_.-]+)?\r?\n?)$`),
-	}
+	p.Echo = &agent.Echo{Begin: []string{"--- JSONC Input ---", "↳"}, Instead: refusedConfig}
 
 	return p
 }

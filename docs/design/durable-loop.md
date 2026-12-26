@@ -310,6 +310,8 @@ The total counts in full, or in a larger part, when a cost of the session is in 
 | A stop or a crash of the engine ended the run before it reported a cost | The run counts at its cost cap: the lower of `max_budget_usd` of the call and `agents.max_budget_usd`. `cost_estimated` is true. With no cap, `cost_unknown` is true. |
 | A timeout or a cancel ended the run before it reported a cost | The run counts at its cost cap, and `cost_estimated` is true. With no cap, `cost_usd` is 0. |
 | The context cap ended the run before it reported a cost | The run counts at its cost cap, and `cost_estimated` is true. With no cap, `cost_unknown` is true. |
+| A timeout, an idle timeout or the context cap stopped a Claude Code from 2.1.346, which wrote its cost after the stop | The run counts that cost, and `cost_estimated` is true (see [the cost of a stopped step](#the-cost-of-a-stopped-step)). |
+| A stopped run wrote a cost only before the stop | The run counts the higher of that cost and its cost cap, and `cost_estimated` is true. With no cap, the run counts that cost, and this rule adds no estimate mark. |
 | The model has no declared price and no row in the table | No estimate. `cost_unknown` is true, which is not the same as a cost of 0. |
 
 The three outputs `cost_usd`, `cost_estimated` and `cost_unknown` form one cost. Every place that shows, records or sums a cost carries all three: the step lines, the cost record of a failed run and the sum of the run. A sum that holds an estimate shows `(estimate)`. A sum that holds an unknown cost shows `(some cost unknown)`.
@@ -328,13 +330,17 @@ The cost is recorded in the phase and in the read step of the agent call, and in
 
 #### The cost of a stopped step
 
-An agent step that a stop or a crash of the engine ends cannot report its cost. So the engine writes the most that the step can spend before the agent starts, and the reported cost takes its place when the agent ends.
+A Claude Code from 2.1.346 writes the cost of its run when it gets an interrupt signal (SIGINT). When a timeout, an idle timeout or the context cap stops such a step, beehest sends SIGINT and waits at most 5 seconds before it kills the process group. The step counts the cost that the CLI wrote, as an estimate. A cancel, a stop of the engine and the end of a claim kill the group at once, also during these 5 seconds. An older Claude Code, Codex, Gemini and OpenCode are killed at once, and their cost is counted as the table above says.
+
+The figure can be lower than the money that the step spent. The CLI estimates an answer that was still in progress, and it can leave out the work of a subagent that was still at work. So the count can be too low by at most one answer for each agent that worked at the stop.
+
+A stop of the engine kills every agent as soon as it cancels their runs, and a crash gives the agent no signal. An agent step that either one ends seldom reports its cost. So the engine writes the most that the step can spend before the agent starts, and the reported cost takes its place when the agent ends.
 
 - The `spend` row of the execution starts with the cost cap of the run as its cost, and with no session. A model that the config declares free starts with 0. A run with no cap starts with no cost.
 - A row with a cost and no session is an estimate. A row with no cost and no session is an unknown cost.
 - When the next engine finishes the phase, the output of the phase holds the cost of the run and of each lost run before it. So `beehest status` shows the sum with `(estimate)`. While a cap holds the step back, no agent runs, and the output of the phase holds no cost.
 - The tree cap and the week cap sum the `spend` rows. The run cap sums the step records and adds each row of the run that no step record and no failed run counts. So the three caps count the same lost runs, also after a cancel and a resume.
-- A cap can stop early after a restart, because a lost run seldom spent its whole cap. It never stops late.
+- A cap can stop early after a restart, because a lost run seldom spent its whole cap. It can stop late by the error of an estimate (see above).
 - An agent that never started, because the engine stopped just before, also counts at its cap.
 - Set `agents.max_budget_usd` when you set any of the caps on a sum. Without it, one crash or one stop at the context cap makes the cost unknown, and the next step under a cap does not start. Codex and Gemini have no option to cap the cost, so with them a step under this cap does not start: leave it at 0.
 - To go on after such a step, set each cap that the message names to 0, restart beehest and run `beehest resume <item>`. While one of these caps is on, the check refuses each later step under it.

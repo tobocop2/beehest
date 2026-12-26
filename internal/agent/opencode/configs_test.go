@@ -26,12 +26,13 @@ func TestProfile_ConfigsNamesEachConfigFileThatOpenCodeCanRead(t *testing.T) {
 	assert.Equal(t, []string{"opencode.json", "opencode.jsonc", ".opencode/opencode.json", ".opencode/opencode.jsonc"}, profile.WorkConfigs)
 }
 
-func TestProfile_EchoKeepsOnlyTheLineThatNamesTheErrorOfAConfig(t *testing.T) {
+func TestProfile_EchoMarksBothFormsOfAConfigErrorAndNamesTheCommandThatShowsIt(t *testing.T) {
 	t.Parallel()
 
 	echo := opencode.New().Profile().Echo
 
-	assert.Equal(t, "--- JSONC Input ---", echo.Begin)
-	assert.True(t, echo.Keep.MatchString("InvalidSymbol at line 4, column 3"))
-	assert.False(t, echo.Keep.MatchString("   Line 4:   oops"))
+	assert.Equal(t, []string{"--- JSONC Input ---", "↳"}, echo.Begin)
+	assert.Contains(t, echo.Instead, "OpenCode does not accept its config")
+	assert.Contains(t, echo.Instead, "`opencode debug config`")
+	assert.Contains(t, echo.Instead, "XDG_CONFIG_HOME")
 }

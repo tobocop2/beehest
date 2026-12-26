@@ -153,7 +153,7 @@ type Spec struct {
 	// Scope, when set, is the name of the systemd user scope that the CLI runs in, outside the enforcer when the run has one. The run stops the scope after the CLI exits,
 	// so no process that the run started stays, also one that called setsid. An empty Scope starts no scope. The run does not start when the scope cannot start.
 	Scope string
-	// hidden holds the values of the config files of the CLI that the error output must not keep (withHidden), and echo marks a config that the CLI prints.
+	// hidden holds the values of the config files of the CLI that the error output must not keep (withHidden), and echo marks where the CLI starts to print its config.
 	hidden []string
 	echo   *Echo
 }
@@ -170,7 +170,9 @@ type Spec struct {
 // KeptFirst is true when the work of the run ended well and the turn for a later message did not: the first result line of the output is then the end of the run.
 type Result struct {
 	Spend
-	Streamed   float64
+	Streamed float64
+	// Closing says what a run that beehest stopped wrote about its cost after the stop.
+	Closing    Closing
 	Outcome    Outcome
 	ExitCode   int
 	Stderr     string
@@ -230,6 +232,8 @@ func (r Runner) Run(ctx context.Context, spec Spec) Result {
 		return Result{Outcome: OutcomeNotStarted, Note: refusal}
 	}
 
+	owner := ctx.Err // non-nil once the caller ends the run: a cancel, a stop of the engine or the end of a claim
+
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 
@@ -241,7 +245,7 @@ func (r Runner) Run(ctx context.Context, spec Spec) Result {
 	idle := newIdleTimer(spec.IdleTimeout, after, cancel)
 	defer idle.stop()
 
-	return stalled(execute(ctx, spec, p, timers{idle, total}, r.Version, tempPlace{cmp.Or(r.Temp, shortTemp), r.Folders}), p)
+	return stalled(execute(ctx, spec, p, timers{idle, total, owner}, r.Version, tempPlace{cmp.Or(r.Temp, shortTemp), r.Folders}), p)
 }
 
 // totalLimit returns the total limit of the run, or 0 for none. The default of the profile ends a CLI that hangs. The idle limit of a spec does that too, and
@@ -350,10 +354,11 @@ func (t *totalTimer) restart() {
 	}
 }
 
-// timers are the idle timer and the total timer of one run.
+// timers are the idle timer and the total timer of one run, and the error of the context of its caller.
 type timers struct {
 	idle  *idleTimer
 	total *totalTimer
+	owner func() error
 }
 
 func execute(ctx context.Context, spec Spec, p Profile, clock timers, version versionOf, where tempPlace) Result {
@@ -420,6 +425,8 @@ func launchRun(ctx context.Context, spec Spec, p Profile, runDir string, clock t
 	}
 
 	talk, spec := newTalker(ctx, spec, p, launch)
+	// The commands of the run are built under this context, so each enforcer gives the CLI the soft stop.
+	report, ctx := newStopReport(ctx, clock.owner, spec.Adapter)
 
 	cmd, s, problem := commandAndServer(ctx, spec, p, launch, runDir, words, version, &net.ListenConfig{})
 	if problem == "" {
@@ -432,7 +439,7 @@ func launchRun(ctx context.Context, spec Spec, p Profile, runDir string, clock t
 
 	note := beforeStart(ctx, spec, clock.total)
 
-	return runCommand(ctx, spec, cmd, starterOf(spec, p, cmd, runDir, s), clock.idle, talk).AddNote(note).fills(launch.AnswerFile)
+	return runCommand(ctx, spec, cmd, starterOf(spec, p, cmd, runDir, s), clock.idle, talk, report).AddNote(note).fills(launch.AnswerFile)
 }
 
 // commandAndServer reads the version of the CLI, picks the port of its server when the version runs with one, and returns the command of the run with that server.
@@ -593,9 +600,9 @@ func beforeStart(ctx context.Context, spec Spec, total *totalTimer) string {
 
 // runCommand starts the command with start, waits for it and returns what it left. A command that did not start leaves the result of a run that was not started.
 // talk gives the messages of the followers to the command from its start to its end.
-func runCommand(ctx context.Context, spec Spec, cmd *exec.Cmd, start starter, idle *idleTimer, talk *talker) Result {
+func runCommand(ctx context.Context, spec Spec, cmd *exec.Cmd, start starter, idle *idleTimer, talk *talker, report *stopReport) Result {
 	stdout, stderr, tail, spend := newStreams(spec, idle.cancel)
-	stdout.out = talk.watch(stdout.out)
+	stdout.out = talk.watch(report.follow(stdout.out))
 
 	idle.start()
 
@@ -605,7 +612,11 @@ func runCommand(ctx context.Context, spec Spec, cmd *exec.Cmd, start starter, id
 	killLeftovers(child)
 	stopNote := stop()
 
-	return talk.settle(withSpend(finish(ctx, child, runErr, errors.Join(stdout.flush(), stderr.flush()), tail), spend)).AddNote(stopNote)
+	result := finish(ctx, child, runErr, errors.Join(stdout.flush(), stderr.flush()), tail)
+	// Read the closing before talk.settle, which can give a run with a cut later turn the outcome of a run that exited.
+	result.Closing = report.closing(result.Outcome)
+
+	return talk.settle(withSpend(result, spend)).AddNote(stopNote)
 }
 
 // attend reports the process of a run that started, talks to it and waits for its end. It returns the error of the start or of the wait.
