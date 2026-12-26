@@ -1115,7 +1115,7 @@ func TestGateHold_AReopenOfAJobThatTheStoreDoesNotHoldFailsTheRun(t *testing.T) 
 	require.NoError(t, err)
 
 	_, err = await.GetResult()
-	require.ErrorContains(t, err, "reopen the build job of the gate", "a run that reads its job as canceled reopens it, and a job that the store does not hold fails the run")
+	require.ErrorContains(t, err, "reopen the canceled job", "a run that reads its job as canceled reopens it, and a job that the store does not hold fails the run")
 	require.NotErrorIs(t, err, errGateLeft)
 }
 

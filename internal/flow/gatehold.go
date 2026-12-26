@@ -217,13 +217,14 @@ func (e *Engine) storedPlace(id string, queued uint) uint {
 	return uint(rows[0].Priority)
 }
 
-// errGateLeft ends the run of a gate that lost the gate before it reopened its build job: a person canceled or held the gate, or a release started it again under a new run.
-var errGateLeft = errors.New("the gate was canceled, held or started again before this run reopened its build job, so this run ends and leaves the job to the gate")
+// errGateLeft ends a run that was canceled, held or started again before it reopened its job: the run that has the row now takes the job.
+var errGateLeft = errors.New("this run was canceled, held or started again before it reopened its job, so it ends and leaves the job to the run that replaced it")
 
-// jobStopStepName is the recorded step that waits for the end of the earlier run of a canceled build job before the gate reopens the job.
+// jobStopStepName is the recorded step that waits for the end of the earlier run of a canceled job before the run of the job reopens it. The name is in stored histories.
 const jobStopStepName = "gate:stop job"
 
-// awaitHeld waits for the result of the build job of a gate and reopens the job on queue each time that the wait records the job as canceled.
+// awaitHeld waits for the result of a job that the run of ctx queued and reopens the job on queue each time that the wait records it as canceled.
+// The job is the build job of a gate, a merge or a command job.
 func (e *Engine) awaitHeld(ctx dbos.Context, handle dbos.WorkflowHandle[ExclusiveOutput], queue string) (ExclusiveOutput, error) {
 	for {
 		done, err := awaitResult(ctx, e.ctx, handle, e.deps.Clock.resultOptions())
@@ -237,7 +238,7 @@ func (e *Engine) awaitHeld(ctx dbos.Context, handle dbos.WorkflowHandle[Exclusiv
 	}
 }
 
-// reopenJob waits for the end of the earlier run of the canceled build job and puts the job back on queue, both in recorded steps of the run of the gate.
+// reopenJob waits for the end of the earlier run of the canceled job and puts the job back on queue, both in recorded steps of the run that waits for it.
 func (e *Engine) reopenJob(ctx dbos.Context, job, queue string) error {
 	_, err := dbos.RunAsStep(ctx, func(step context.Context) (struct{}, error) { return struct{}{}, e.stopJob(step, job) }, dbos.WithStepName(jobStopStepName))
 	if err != nil {
@@ -251,14 +252,14 @@ func (e *Engine) reopenJob(ctx dbos.Context, job, queue string) error {
 	return resumeJob(ctx, job, queue)
 }
 
-// resumeJob puts the canceled build job back on queue in a recorded step of the run of ctx. The store refuses the step of a run that no longer owns its row.
+// resumeJob puts the canceled job back on queue in a recorded step of the run of ctx. The store refuses the step of a run that no longer owns its row.
 func resumeJob(ctx dbos.Context, job, queue string) error {
 	_, err := dbos.ResumeWorkflow[ExclusiveOutput](ctx, job, dbos.WithResumeQueue(queue))
 
-	return failed("reopen the build job of the gate", ownedGate(err))
+	return failed("reopen the canceled job "+job, ownedGate(err))
 }
 
-// ownedGate turns the refusal of a step of a run that no longer has its gate into errGateLeft. It returns any other error as it is.
+// ownedGate turns the refusal of a step of a run that no longer owns its row into errGateLeft. It returns any other error as it is.
 func ownedGate(err error) error {
 	if errors.Is(err, dbos.ErrConflictingWorkflowID) {
 		return errGateLeft
@@ -267,10 +268,10 @@ func ownedGate(err error) error {
 	return err
 }
 
-// jobStopLimit is the longest time that a reopen waits for the earlier run of the build job to end.
+// jobStopLimit is the longest time that a reopen waits for the earlier run of the job to end.
 const jobStopLimit = 5 * time.Minute
 
-// stopJob cuts the earlier run of the build job on this engine and waits for its end, for at most the stop limit or until ctx ends.
+// stopJob cuts the earlier run of the job on this engine and waits for its end, for at most the stop limit or until ctx ends.
 func (e *Engine) stopJob(ctx context.Context, job string) error {
 	limit := cmp.Or(e.deps.Clock.JobStop, jobStopLimit)
 
@@ -279,7 +280,7 @@ func (e *Engine) stopJob(ctx context.Context, job string) error {
 
 	err := waitEnded(wait, e.cancels.stop(job))
 	if err != nil && ctx.Err() == nil {
-		return fmt.Errorf("the earlier run of the build job %s did not stop within %s, so the gate does not reopen it. Stop the program of the job on the host, then run beehest resume for the item", job, limit)
+		return fmt.Errorf("the earlier run of the job %s did not stop within %s, so it does not start again. Stop the program of the job, then run beehest resume for the item", job, limit)
 	}
 
 	return err
