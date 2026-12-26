@@ -37,7 +37,7 @@ LILBEE_CHAT_MODEL=unsloth/Qwen3.5-9B-GGUF/Qwen3.5-9B-Q4_K_M.gguf LILBEE_NUM_CTX=
 
 ## 2. Start LiteLLM
 
-Install LiteLLM in its own environment with Python 3.13:
+Install LiteLLM in its own virtual environment:
 
 ```sh
 python3.13 -m venv litellm-env
