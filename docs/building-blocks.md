@@ -302,7 +302,7 @@ spawn(items)
 | `base` | text |  |  | the branch at which the worktree of each run is cut. The call uses the base of the round item when left out. For a round item it must equal the base of the round. |
 | `name` | text |  |  | the suffix of the name of the step in the record. |
 | `retries` | int |  |  | the number of times that gather or first_of starts a run again after it fails, from 0 to 10. A run that was canceled by hand is not started again. The call uses 0 when left out. |
-| `on_open` | text |  |  | what the call does with an item that has an open run. "join" fails the call. "replace" cancels the open run with its children and starts the next attempt. The call uses "join" when left out. |
+| `on_open` | text |  |  | what the call does with an item that has an open run. "join" fails the call, except that a resumed run goes on with an open run that it spawned itself. "replace" cancels the open run with its children and starts the next attempt. The call uses "join" when left out. |
 | `again` | bool |  |  | with true, an item whose last run succeeded starts its next attempt, and with false the call reuses that run and starts nothing. Use true for an item that a queue read as ready. The call uses false when left out. |
 
 Returns: `runs`.

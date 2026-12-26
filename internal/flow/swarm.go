@@ -227,7 +227,14 @@ func (s *script) planRuns(call spawnCall) ([]spawnedRun, error) {
 		return nil, fmt.Errorf("entry %q is not a function of the workflow file. Add def %s(item)", call.entry, call.entry)
 	}
 
-	return countedStep(s, "spawn", call.label, func(c context.Context) ([]spawnedRun, error) { return s.e.planSpawn(c, s.in, ids, policy, call.again) })
+	return countedStep(s, "spawn", call.label, s.spawnPlan(ids, policy, call.again))
+}
+
+// spawnPlan is the step of a spawn call, which knows the run that spawns and what its earlier calls returned.
+func (s *script) spawnPlan(ids []string, policy workflow.OnOpen, again bool) func(context.Context) ([]spawnedRun, error) {
+	by := spawner{run: workflowID(s.ctx), returned: s.returnedRuns()}
+
+	return func(c context.Context) ([]spawnedRun, error) { return s.e.planSpawn(c, s.in, ids, policy, again, by) }
 }
 
 // itemsQueueOf is the name of the items queue of the runs at a depth. A run that a user started is at depth 0 and has the queue roots, so no parent shares a queue with its children.
@@ -280,18 +287,19 @@ func (s *script) checkItem(id string, seen map[string]bool) error {
 
 // planSpawn decides, for each item, which run gather waits for. It is one recorded step, so a replay reads the plan, cancels nothing again and picks no login again.
 // With the policy replace, the open run of an item is canceled first, so planOne finds a canceled run and plans the next attempt. A round item also writes its round and the planned runs to the ledger.
-func (e *Engine) planSpawn(ctx context.Context, in ItemInput, ids []string, policy workflow.OnOpen, again bool) ([]spawnedRun, error) {
+func (e *Engine) planSpawn(ctx context.Context, in ItemInput, ids []string, policy workflow.OnOpen, again bool, by spawner) ([]spawnedRun, error) {
 	plan := make([]spawnedRun, 0, len(ids))
 
 	var taken []string
 
 	for _, id := range ids {
-		one, err := e.planReplacing(ctx, in, id, taken, policy, again)
+		one, open, err := e.planItem(ctx, in, id, taken, policy, again, by)
 		if err != nil {
 			return nil, err
 		}
 
-		if one.Start {
+		// An open run counts for its login already.
+		if one.Start && !open {
 			taken = append(taken, one.Login)
 		}
 
@@ -299,6 +307,50 @@ func (e *Engine) planSpawn(ctx context.Context, in ItemInput, ids []string, poli
 	}
 
 	return plan, e.recordRound(ctx, in.Item, plan)
+}
+
+// planItem plans one item of a spawn call: the open run of it that the call gets back, or the plan after the replace that the call asks for.
+// open says that the run is one that is open already.
+func (e *Engine) planItem(ctx context.Context, in ItemInput, id string, taken []string, policy workflow.OnOpen, again bool, by spawner) (one spawnedRun, open bool, err error) {
+	if one, open, err = e.ownOpenRun(in, id, policy, by); open || err != nil {
+		return one, open, err
+	}
+
+	one, err = e.planReplacing(ctx, in, id, taken, policy, again)
+
+	return one, false, err
+}
+
+// returnedRuns is each run that the script holds: the runs that spawn and round_pass returned, and the latest attempt that gather or first_of started for one.
+func (s *script) returnedRuns() []spawnedRun {
+	runs := slices.Clone(s.spawned)
+	for _, last := range s.retried {
+		runs = append(runs, last.run)
+	}
+
+	return runs
+}
+
+// spawner is the run that plans a spawn call: its id and the runs that its script holds, see returnedRuns.
+type spawner struct {
+	run      string
+	returned []spawnedRun
+}
+
+// ownOpenRun is the open run of the item that the spawning run started and that its script does not hold, and says whether there is one.
+// A resume goes back to an early step and plans the later spawn calls again. Their runs are open then, because the resume reopened them, and they go on.
+// With on_open="replace" such a run is replaced, as each open run is. A run that another build stored is refused: no engine of this build starts it.
+func (e *Engine) ownOpenRun(in ItemInput, id string, policy workflow.OnOpen, by spawner) (spawnedRun, bool, error) {
+	last, found, err := latestRun(e.store(), id)
+	if err != nil || !found || policy == workflow.OnOpenReplace || last.terminal() || last.Status.ParentWorkflowID != by.run || last.Status.ApplicationVersion != e.version ||
+		slices.ContainsFunc(by.returned, func(one spawnedRun) bool { return one.Run == last.Status.ID }) {
+		return spawnedRun{}, false, err
+	}
+
+	started, err := last.input()
+	one := spawnedRun{Item: id, Run: last.Status.ID, Login: started.Login, Start: true, Priority: uint(last.Status.Priority), StartLimited: e.startLimited(in)}
+
+	return one, true, err
 }
 
 // spawnCap is the deepest level at which a run of the project may start: its max_spawn_depth, at most the depth of the deepest items queue of the engine.

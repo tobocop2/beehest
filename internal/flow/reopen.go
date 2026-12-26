@@ -583,10 +583,19 @@ func (c *Client) reopenCanceledPhases(id string, opts ...dbos.RewindWorkflowOpti
 }
 
 // reopenCanceledPhase puts one child back to work when it is a gate, a merge or a build job that was canceled.
+// A merge and a command job go back for their run, not to their queue, see leaveForRun.
 func (c *Client) reopenCanceledPhase(id string, opts ...dbos.RewindWorkflowOption) error {
 	child, err := c.row(id)
-	if err != nil || (child.Name != exclusiveName && child.Name != hostJobName) || stateOf(child.Status) != runCancelled {
+	if err != nil || (child.Name != exclusiveName && child.Name != hostJobName) {
 		return err
+	}
+
+	if waitsForItsRun(child) {
+		return c.leaveForRun(child, opts...)
+	}
+
+	if stateOf(child.Status) != runCancelled {
+		return nil
 	}
 
 	// A gate that runs on a build host waits for a build job. The job goes back to work first, so the gate that replays finds it queued.
@@ -598,6 +607,38 @@ func (c *Client) reopenCanceledPhase(id string, opts ...dbos.RewindWorkflowOptio
 	}
 
 	return c.reopen(id, opts...)
+}
+
+// waitsForItsRun reports whether the row is a merge or a command job. Its call waits for the claim of the run that queued it.
+func waitsForItsRun(row dbos.WorkflowStatus) bool {
+	var in ExclusiveInput
+
+	text, ok := row.Input.(string)
+
+	return ok && json.Unmarshal([]byte(text), &in) == nil && (in.Kind == kindMerge || in.Kind == kindCommand)
+}
+
+// leaveForRun makes a canceled merge or command job ready to run again and leaves it canceled, so it holds no place in a queue. The run of the job reopens it
+// when it waits for it (awaitHeld), and the run then has its item place and its claim. A job that took its place first would wait for a run that may wait for that place.
+// The rewind drops the steps that the cancel failed. It queues the job on the queue that no engine serves, and the cancel follows. A resume that stopped
+// between those two writes left the job queued there on the build of that resume, and its run would wait for it for ever: the next resume, or the next
+// move to another build, cancels it and writes it again.
+func (c *Client) leaveForRun(job dbos.WorkflowStatus, opts ...dbos.RewindWorkflowOption) error {
+	switch {
+	case stateOf(job.Status) == runCancelled:
+	case job.QueueName == heldQueueName && job.Status == dbos.WorkflowStatusEnqueued:
+		if err := dbos.CancelWorkflow(c.flow, job.ID); err != nil {
+			return err //nolint:wrapcheck // the caller names the step
+		}
+	default:
+		return nil
+	}
+
+	if err := c.reopen(job.ID, append(slices.Clone(opts), dbos.WithRewindQueue(heldQueueName))...); err != nil {
+		return err
+	}
+
+	return dbos.CancelWorkflow(c.flow, job.ID) //nolint:wrapcheck // the caller names the step
 }
 
 // childClaim takes a fresh claim for a failed item run that the parent started, as Resume does for the run it reopens: the child replays its recorded claim step,

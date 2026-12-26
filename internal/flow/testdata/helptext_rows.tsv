@@ -336,7 +336,7 @@ keyword spawn.base	5a84a6d0ba8d53c8
 keyword spawn.entry	2dcea7f1f8f3adaf
 keyword spawn.items	691b9ff2e728870e
 keyword spawn.name	f5bacb57f71de6ea
-keyword spawn.on_open	87bc874fd7cccf96
+keyword spawn.on_open	45ec33ebd809cf22
 keyword spawn.retries	609a42aacf4d7159
 keyword stream.after	b8be5de18ec624ca
 keyword stream.name	f5bacb57f71de6ea
