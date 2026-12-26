@@ -67,7 +67,7 @@ A refusal of the ledger and a failed read are exit code 2.
 
 ### The pick
 
-A runner has room when each window of its usage is under the cap of that window in the pool of its agent (`config.Pool`). A window with no cap does not limit the runner, and a cap on a window that the usage lacks does nothing. The adaptive limit of the queue `agents` (`agents.concurrency = "adaptive"`) adds one phase only when every runner of the agent kind has room. A runner that reads unknown has no room.
+A runner has room when each window of its usage is under the cap of that window in the pool of its agent (`config.Pool`). A window with no cap does not limit the runner, and a cap on a window that the usage lacks does nothing. The adaptive limit of the queue `agent-steps` (`agents.concurrency = "adaptive"`) adds one phase only when every runner of the agent kind has room. A runner that reads unknown has no room.
 
 An agent lists its windows from the shortest to the longest. The pick compares the last window first. For Claude the pick order is:
 
@@ -83,7 +83,7 @@ For an agent that reports usage, a runner whose usage is unknown is never picked
 
 The engine gives `Select` the logins that have an agent step running or queued. The pick prefers a runner that is not among them. When every runner with room is busy, the pick is the same as without the list.
 
-The engine reads those logins from the open phases of the `agents` queue and from the open runs that a spawn or the queue started. Those runs hold their login from the start. A run that `beehest run` started holds its login only while one of its phases is open. Between phases its login reads free, and a second step on it waits for the per-login limit.
+The engine reads those logins from the open phases of the `agent-steps` queue and from the open runs that a spawn or the queue started. Those runs hold their login from the start. A run that `beehest run` started holds its login only while one of its phases is open. Between phases its login reads free, and a second step on it waits for the per-login limit.
 
 ### No runner has room
 

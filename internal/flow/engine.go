@@ -32,8 +32,9 @@ import (
 const (
 	appName      = "beehest"
 	executorName = "local"
-	queueName    = "agents"
-	// reviewsQueueName is the queue of the agent steps of the kind review. The agents queue holds the steps of the kind implement.
+	// queueName is the queue of the agent steps of the kind implement. It is not "agents": a released version writes a limit for the whole database to that row, and the library refuses it next to a limit of one engine.
+	queueName = "agent-steps"
+	// reviewsQueueName is the queue of the agent steps of the kind review.
 	reviewsQueueName = "reviews"
 	itemName         = "item"
 	treeName         = "tree"

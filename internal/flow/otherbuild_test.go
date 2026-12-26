@@ -5,6 +5,7 @@ import (
 	"os"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
@@ -47,14 +48,22 @@ func upgraded(t *testing.T, h *harness, old *Engine) *Engine {
 	h.opts.Database = reopened(t, h.opts.Database)
 	h.opts.Version = otherBuild
 
-	statement := fmt.Sprintf(releasedLimits, libraryTable(h.opts.Database, "queues"))
-	if h.opts.Database.Postgres() {
-		storetest.Exec(t, h.opts.Database, statement)
-	} else {
-		execStopCost(t, h.opts.StateDir, statement)
-	}
+	execOnStore(t, h, fmt.Sprintf(releasedLimits, libraryTable(h.opts.Database, "queues")))
 
 	return h.engine(t)
+}
+
+// execOnStore runs a statement on the database of the workflow library.
+func execOnStore(t *testing.T, h *harness, statement string) {
+	t.Helper()
+
+	if h.opts.Database.Postgres() {
+		storetest.Exec(t, h.opts.Database, statement)
+
+		return
+	}
+
+	execStopCost(t, h.opts.StateDir, statement)
 }
 
 // reopened is the database for the next engine: the shutdown of an engine closes the pool that it used.
@@ -270,6 +279,102 @@ func TestOtherBuild_TheOldBuildFinishesItsRunWhenItStartsAgain(t *testing.T) {
 
 			return err == nil && found && last.Status.Status == dbos.WorkflowStatusSuccess
 		}))
+	})
+}
+
+// releasedAgentsQueue is the name of the queue of agent steps in the released versions up to v0.1.0-alpha.13.
+const releasedAgentsQueue = "agents"
+
+// releasedStart makes the calls on the agents queue that a released version makes when it starts in adaptive mode with one agent for each login, and then raises the limit to 2.
+func releasedStart(t *testing.T, h *harness) error {
+	t.Helper()
+
+	opts := h.opts
+	opts.Version, opts.Database = "released", reopened(t, h.opts.Database)
+
+	state, err := openStore(opts)
+	require.NoError(t, err)
+
+	defer func() { require.NoError(t, state.log.Close()) }()
+
+	setup, err := engineConfig(t.Context(), opts, state, newLogger(state.log, runRedactor(nil)))
+	require.NoError(t, err)
+
+	program, err := dbos.NewContext(t.Context(), setup)
+	require.NoError(t, err)
+
+	defer func() { require.NoError(t, dbos.Shutdown(program, shutdownTimeout)) }()
+
+	floor, raised := 1, 2
+
+	_, err = dbos.RegisterQueue(program, releasedAgentsQueue, dbos.WithGlobalConcurrency(floor), dbos.WithPartitionConcurrency(1))
+	require.NoError(t, err)
+	require.NoError(t, dbos.Launch(program))
+
+	queue, err := dbos.RetrieveQueue(program, releasedAgentsQueue)
+	require.NoError(t, err)
+
+	if err := queue.SetGlobalConcurrency(program, &floor); err != nil {
+		return err
+	}
+
+	return queue.SetGlobalConcurrency(program, &raised)
+}
+
+// The engine of this build still runs when the released version starts, so nothing that a clean stop writes can help.
+func TestOtherBuild_AReleasedVersionSetsItsAgentsLimitAgainAfterThisBuildRan(t *testing.T) {
+	t.Parallel()
+
+	for name, mode := range map[string]config.Concurrency{"adaptive and raised": config.ConcurrencyAdaptive, "fixed": config.ConcurrencyStatic} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			onBothStores(t, func(t *testing.T, h *harness) {
+				t.Helper()
+
+				h.opts.Concurrency, h.opts.MaxConcurrent = mode, 3
+				h.adapt = make(chan time.Time)
+
+				require.NoError(t, releasedStart(t, h), "the first start of the released version")
+
+				engine := h.engine(t)
+				if engine.adaptive() {
+					require.NoError(t, engine.newController(engine.queue).set(3))
+				}
+
+				require.NoError(t, releasedStart(t, h), "the start after this build ran")
+
+				own, err := dbos.RetrieveQueue(engine.ctx, queueName)
+				require.NoError(t, err)
+				assert.Equal(t, 3, orZero(own.GetWorkerConcurrency()), "the released version leaves the limit of this build alone")
+				assert.Nil(t, own.GetGlobalConcurrency())
+			})
+		})
+	}
+}
+
+func TestOtherBuild_AnAgentStepOnTheQueueOfAReleasedVersionRunsAgainAfterTheMove(t *testing.T) {
+	t.Parallel()
+
+	onBothStores(t, func(t *testing.T, h *harness) {
+		t.Helper()
+
+		old, _ := stoppedInAnAgentStep(t, h, "21")
+		letAgentsEnd(t, h, old)
+
+		h.opts.Database = reopened(t, h.opts.Database)
+		execOnStore(t, h, fmt.Sprintf(`UPDATE %s SET queue_name = '%s' WHERE name = '%s'`, workflowTable(h.opts.Database), releasedAgentsQueue, phaseName))
+
+		next := upgraded(t, h, old)
+
+		expireLease(h)
+		require.NoError(t, h.client(t, otherBuild).ResumeOnThisBuild("21"))
+		waitOn(t, condition(func() bool {
+			last, found, err := latestRun(next.store(), "21")
+
+			return err == nil && found && last.Status.Status == dbos.WorkflowStatusSuccess
+		}))
+		assert.Equal(t, 2, agentStarts(h, "21"), "the agent starts once for each version")
 	})
 }
 
