@@ -1,0 +1,140 @@
+# Each line of a compiled file that holds a licence word, without its comment marks and outer blanks.
+# The first column gives the SPDX identifiers of the texts that the line calls for. "-" means that the line calls for none: the
+# licence file of the library or a header block in the notices file gives the text, or the line names no licence.
+# Each <identifier>.txt is the file text/<identifier>.txt of https://github.com/spdx/license-list-data at the tag v3.29.0, with its
+# checksum in SHA256SUMS.
+-	"License"). You may not use this file except in compliance with the
+-	1. Redistributions of source code must retain the above copyright
+-	2. Redistributions in binary form must reproduce the above copyright
+-	3.1, as published by the Free Software Foundation.
+-	<http://www.gnu.org/licenses/>.
+-	<https://www.gnu.org/licenses/>.
+-	@APPLE_LICENSE_HEADER_END@
+-	@APPLE_LICENSE_HEADER_START@
+-	@APPLE_OSREFERENCE_LICENSE_HEADER_END@
+-	@APPLE_OSREFERENCE_LICENSE_HEADER_START@
+-	All or some portions of this file are derived from material licensed
+-	Copyright (C) 1989-2020 Free Software Foundation, Inc.
+-	Copyright (C) 1991-2020 Free Software Foundation, Inc.
+-	Copyright (C) 1991-2021 Free Software Foundation, Inc.
+-	Copyright (C) 1992-2020 Free Software Foundation, Inc.
+-	Copyright (C) 1992-2021 Free Software Foundation, Inc.
+-	Copyright (C) 1996-2020 Free Software Foundation, Inc.
+-	Copyright (C) 1997-2020 Free Software Foundation, Inc.
+-	Copyright (C) 2002-2020 Free Software Foundation, Inc.
+-	Copyright (C) 2011-2020 Free Software Foundation, Inc.
+-	Copyright (C) 2012-2020 Free Software Foundation, Inc.
+-	Copyright (C) 2016-2020 Free Software Foundation, Inc.
+-	Copyright (C) 2017-2020 Free Software Foundation, Inc.
+-	Copyright (C) 2018-2020 Free Software Foundation, Inc.
+-	Copyright (C) 2019-2020 Free Software Foundation, Inc.
+-	Copyright © 1994 David Burren. It is licensed under a BSD license.
+-	FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License
+Linux-man-pages-copyleft	From [Linux man-pages Copyleft]
+-	GCC is free software; you can redistribute it and/or modify
+-	GCC is free software; you can redistribute it and/or modify it under
+-	GNU General Public License for more details.
+GPL-2.0-only	GPL2. See LICENSE file for details.
+-	In addition, permission is hereby granted for all public header files
+-	In this case, call balance_nonroot() to redistribute cells
+-	Later versions of FreeBSD enable amd64's la57 by default.
+-	Lesser General Public License for more details.
+-	License along with the GNU C Library. If not, see
+-	License along with the GNU C Library; if not, see
+-	License as published by the Free Software Foundation; either
+-	License for the specific language governing rights and limitations
+-	License published by the Free Software Foundation; either
+-	License. Please obtain a copy of the License at
+Apache-2.0	Licensed under the Apache License, Version 2.0 (the "License");
+-	Package flock is released under the BSD 3-Clause License. See the LICENSE file
+Apache-2.0 LLVM-exception	Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+Linux-man-pages-copyleft	Permission is granted to copy and distribute modified versions of this
+Linux-man-pages-copyleft	Permission is granted to make and distribute verbatim copies of this
+-	Permission is hereby granted, free of charge, to any person obtaining
+-	Permission is hereby granted, free of charge, to any person obtaining a copy
+-	Permission is hereby granted, free of charge, to any person obtaining a copy of
+-	Permission to use, copy, modify, and distribute this
+-	Permission to use, copy, modify, and distribute this software and
+-	Permission to use, copy, modify, and distribute this software for any
+-	Please obtain a copy of the License at
+-	Please see the License for the specific language governing rights and
+-	Portions of this software are derived from third-party works licensed
+-	Redistribution and use in source and binary forms, with or without
+Apache-2.0 LLVM-exception	SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+-	See LICENSE for licensing information
+-	See https://llvm.org/LICENSE.txt for license information.
+-	See the License for the specific language governing permissions and
+GPL-3.0-or-later	Software Foundation; either version 3, or (at your option) any later
+-	The Android Open Source Project and is licensed under a two-clause BSD
+-	The GNU C Library is free software; you can redistribute it and/or
+-	The MIT License (MIT)
+-	The Original Code and all software distributed under the License are
+-	The README file says, "The software is in public domain.
+-	The code is ported from dbos/internal/sysdb/notifier.go of dbos-transact-golang v1.11.0, under the license in LICENSE.dbos.
+-	The psx package is licensed with a (you choose) BSD 3-clause or
+-	The x86_64 port was written by Nicholas J. Kain and is licensed under
+-	This Original Code and all software distributed under the License are
+-	This code is hereby placed in the public domain.
+-	This file is public domain.
+-	This routine redistributes cells on the iParentIdx'th child of pParent
+GPL-3.0-or-later	Under Section 7 of GPL version 3, you are granted additional
+-	Valentin Ochs and is licensed under an MIT-style license.
+APSL-2.0	Version 2.0 (the 'License'). You may not use this file except in
+-	You may obtain a copy of the License at
+-	You should have received a copy of the GNU General Public License and
+-	You should have received a copy of the GNU Lesser General Public
+Linux-man-pages-copyleft	[Linux man-pages Copyleft]: https://spdx.org/licenses/Linux-man-pages-copyleft.html
+GCC-exception-3.1	a copy of the GCC Runtime Library Exception along with this program;
+-	and later supplemented and integrated by John Spencer. It is licensed
+-	any later version.
+APSL-1.1	are subject to the Apple Public Source License Version 1.1 (the
+-	as defined in and that are subject to the Apple Public Source License
+-	compliance with the License. Please obtain a copy of the License at
+-	compliance with the License. The rights granted to you under the License
+-	distribute, sublicense, and/or sell copies of the Software, and to
+-	distributed under the License is distributed on an "AS IS" BASIS,
+-	domain. The code also comes with a fallback permissive license for use
+-	fiat-crypto code comes under the following license.
+-	have been licensed under extremely permissive terms.
+Apache-2.0	http://www.apache.org/licenses/LICENSE-2.0
+-	https://github.com/lukechampine/uint128, the original LICENSE file
+-	in jurisdictions that may not recognize the public domain.
+-	integration. It is licensed under the standard MIT terms.
+APSL-2.0	is included in support of clause 2.2 (b) of the Apple Public License,
+-	it under the terms of the GNU General Public License as published by
+-	license that can be found in the LICENSE file.
+-	license that can be found in the LICENSE-GO file.
+-	license that can be found in the LICENSE-MMAP-GO file.
+-	license that can be found src the LICENSE file.
+-	license, and to use these files without any requirement of
+-	license. It was taken from Bionic libc, used on Android.
+-	licensed free of charge, as they might when working professionally.
+-	licensed under the standard MIT terms.
+-	limitations under the License.
+-	may not be used to create, or enable the creation or redistribution of,
+-	modify it under the terms of the GNU Lesser General Public
+-	musl as a whole is licensed under the following standard MIT license:
+-	negated the permissions granted in the license. In the spirit of
+-	omission of copyright and license comments in each file is in the
+GCC-exception-3.1	permissions described in the GCC Runtime Library Exception, version
+-	permissive licensing, and of not having licensing issues being an
+-	public domain md5 implementation based on rfc1321 and libtomcrypt
+-	public domain sha256 implementation based on fips180-3
+-	public domain sha512 implementation based on fips180-3
+-	src/regex/tre*) is Copyright © 2001-2008 Ville Laurikari and licensed
+-	terms of an Apple operating system software license agreement.
+GPL-3.0-or-later	the Free Software Foundation; either version 3, or (at your option)
+-	the public domain.
+-	the standard MIT terms.
+-	the terms of the GNU General Public License as published by the Free
+-	to redistribute the cells within the tree. Since balance() may move
+-	to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+-	under a 2-clause BSD license (license text in the source files). The
+-	under terms compatible with the above MIT license:
+-	under the License.
+-	under the standard MIT terms.
+-	unlawful or unlicensed copies of an Apple operating system, or to
+-	use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+LGPL-2.1-or-later	version 2.1 of the License, or (at your option) any later version.
+-	xcodePreferences is the file that xcrun reads for the license check of Xcode.
+-	you may not use this file except in compliance with the License.
