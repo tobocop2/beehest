@@ -582,12 +582,7 @@ func beforeStart(ctx context.Context, spec Spec, total *totalTimer) string {
 // talk gives the messages of the followers to the command from its start to its end.
 func runCommand(ctx context.Context, spec Spec, cmd *exec.Cmd, start starter, idle *idleTimer, talk *talker, report *stopReport) Result {
 	stdout, stderr, tail, spend := newStreams(spec, idle.cancel)
-	// A run whose dollars the spend counter reads keeps their sum at a stop, and that counter is the one reader of its lines.
-	if spend == nil {
-		stdout.out = report.follow(stdout.out)
-	}
-
-	stdout.out = talk.watch(stdout.out)
+	stdout.out = talk.watch(report.follow(stdout.out))
 
 	idle.start()
 
