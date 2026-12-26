@@ -41,7 +41,7 @@ func TestLoadFolder_EachProjectOfTheExampleLoadsWithItsTwoRunners(t *testing.T) 
 
 		require.Empty(t, problems, file)
 		require.Len(t, cfg.Runners, 2, file)
-		assert.Equal(t, sandbox, cfg.Projects["hello"].Project.Sandbox, file)
+		assert.Equal(t, sandbox, cfg.Projects["hello"].Sandbox, file)
 
 		for _, runner := range cfg.Runners {
 			assert.NotEmpty(t, runner.BaseURL, runner.Name)
