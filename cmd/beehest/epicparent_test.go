@@ -76,8 +76,8 @@ func TestScripts_TheDraftOfAChildFollowsThePullRequestOfItsParent(t *testing.T) 
 		"a parent with an open pull request": parentPull + itemDone + "grep -count=1 '^500$' forge/opened-2\ngrep -count=1 '^1>2$' forge/links\n",
 		"a parent with a merged pull request": parentPull + "cp merged-at forge/merged-1\n" + itemDone +
 			"grep -count=1 '^integration/s1$' forge/opened-2\n! exists forge/links\n",
-		"a parent whose pull request cannot be read": "cp parent-prs forge/unreadable\n" + itemRun +
-			"waitstatus 'item-432-r1	failed'\nkill -INT serve\nwait serve\ngrep 'read the pull requests of item 500' serve.err\n! exists forge/opened-1\n",
+		"a parent whose pull request cannot be read": "cp parent-prs forge/unreadable\n" + strings.Replace(itemRun, "exec beehestround run", "! exec beehestround run", 1) +
+			"stderr 'read the pull requests of item 500'\nwaitstatus 'item-432-r1	failed'\nkill -INT serve\nwait serve\n! exists forge/opened-1\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
