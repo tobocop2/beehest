@@ -214,7 +214,9 @@ func (r *jobRig) resumeWhileTheJobNeverStops(t *testing.T, engine *Engine, file 
 	require.NoError(t, r.h.client(t, testVersion).Resume(testItem))
 
 	last := acc933Last(t, engine, run.terminal)
-	require.ErrorContains(t, last.Status.Error, "did not stop within 2s and still runs, so this job does not start beside it", "the round ends with the limit while the program still runs")
+	// Two errors report the limit: the refusal of the next job, and the end of the wait of the canceled job. The round ends with the one that comes first.
+	require.Error(t, last.Status.Error)
+	require.Regexp(t, "did not stop within 2s( and still runs, so this job does not start beside it|, so it does not start again)", last.Status.Error.Error(), "the round ends with the limit while the program still runs")
 	assert.Equal(t, int32(1), r.job.runs.Load(), "no second run of the job starts")
 	assert.False(t, r.job.beside.Load(), "no job of another item starts beside the program")
 
