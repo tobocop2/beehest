@@ -33,14 +33,14 @@ The measurements ran on 2026-12-25 on the same Mac, with lilbee [0.6.900rc1](htt
 | Writing speed | 29.6, 30.4 and 30.7 tokens per second, in three runs |
 | Prompt reading speed | 401, 399 and 400 tokens per second |
 | Free memory | 90% to 92% before the load, 19% to 23% while serving, 16% at the lowest point |
-| Review of a small planted mistake | the right line and verdict, in 36 and 38 seconds |
+| Review of a small planted mistake | the right mistake and verdict, in 36 and 38 seconds; one of the two named a wrong line number |
 | Review of a larger change with a planted mistake | no verdict after 3,616 seconds, at a step limit of one hour |
-| Tokens written in that review | 87,143, which took 49 of the 60 minutes |
+| Tokens written in that review | 86,663, which took 49 of the 60 minutes |
 | Largest context in that review | 49,380 of 65,536 tokens; OpenCode shortened the conversation 3 times |
 | Review of a small real change of 28 lines, with no planted mistake | `approve` after 96 seconds, with at least 18% of the memory free |
 
 - **Memory:** close other large programs first. With Docker open and speculative drafting on, free memory fell to 9% while the model loaded. The measured runs used `LILBEE_MTP_SPECULATION=false` and `LILBEE_SYSTEM_MEMORY_RESERVE_GB=8`, with a context of 65536 tokens and one request at a time.
-- **The larger review:** the model noted the mistake after about 4 minutes, and then checked other things until the limit. Two faults of the test affect this result. The Go builds failed in the sandbox, which took about 12 minutes. The test repository also held the original code, and the model read it.
+- **The larger review:** this run used the long review prompt of the remediation example, which asks for many more checks, and it declared six outputs. It did not use the prompt of this example. The small planted mistake was reviewed with a short test prompt, also with six outputs. In the larger review, the model noted the mistake after about 4 minutes, and then checked other things until the limit. Two faults of the test affect this result. The Go builds failed in the sandbox, which took about 12 minutes. The test repository also held the original code, and the model read it.
 - **The small real change:** the measured run added one line to the review prompt: "Run only the tests of this change, by name. Do not run the tests of a whole package." The model then ran the two tests of the change. In a try without this line, test runs of whole packages took about 15 of 17 minutes. Add such a line when a small local model reviews your changes.
 
 ## What the example holds
