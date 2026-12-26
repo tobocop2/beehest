@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
@@ -279,7 +280,11 @@ func (e *Engine) stopJob(ctx context.Context, job string) error {
 
 	err := waitEnded(wait, e.cancels.stop(job))
 	if err != nil && ctx.Err() == nil {
-		return fmt.Errorf("the earlier run of the build job %s did not stop within %s, so the gate does not reopen it. Stop the program of the job on the host, then run beehest resume for the item", job, limit)
+		next, readErr := e.stuckJobStep(job)
+
+		stuck := fmt.Sprintf("the earlier run of the job %s did not stop within %s, so it does not start again. Stop the program of the job. %s", job, limit, next)
+
+		return errors.Join(errors.New(strings.TrimSpace(stuck)), readErr)
 	}
 
 	return err

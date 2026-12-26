@@ -117,9 +117,11 @@ func (p Profile) LoginVars() []string {
 	return names
 }
 
-// StepCapAdvice says how to go on after the refusal of a step cap. The error of the step adds the full stop.
-const StepCapAdvice = "Set agents.max_budget_usd to 0. If the agent() call sets max_budget_usd, also remove it and run beehest resume <item> --on-this-file. " +
-	"The finished steps stay"
+// StepCapResume ends StepCapAdvice. It is the one command after the refusal, with <item> for the id of the item.
+const StepCapResume = "Then run beehest resume <item> --on-this-file. The finished steps stay"
+
+// StepCapAdvice says how to go on after the refusal of a step cap.
+const StepCapAdvice = "Set agents.max_budget_usd to 0. If the agent() call sets max_budget_usd, also remove it. " + StepCapResume
 
 // NoUsage returns the reading of an agent that cannot report usage. The pool picks such a runner only when no runner of the config reports usage.
 func NoUsage(name model.Agent) model.Reading {

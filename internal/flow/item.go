@@ -174,7 +174,7 @@ func (e *Engine) replayCut(ctx dbos.Context, a *attempt, taken claimTake, workEr
 		return workErr
 	}
 
-	return fmt.Errorf("the workflow file ends before the step %s, which the run of item %s already recorded. Put the steps before it back in the file, then run beehest resume %s --on-this-file", next, a.in.Item, a.in.Item)
+	return fmt.Errorf("the workflow file ends before the step %s, which the run of item %s already recorded. Put the steps before it back in the file. %s", next, a.in.Item, newFileStep(workflowID(ctx), a.in.Item))
 }
 
 // nextRecorded returns the name of the first step that an earlier process recorded after the step that a replayed run reached, or "" when there is none.

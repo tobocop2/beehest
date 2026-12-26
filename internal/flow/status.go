@@ -471,7 +471,7 @@ func stateOf(status dbos.WorkflowStatusType) RunState {
 // It returns the info of the run, which holds the question and who it asks.
 func (c *Client) requireQuestion(item string, last run) (RunInfo, error) {
 	if last.terminal() {
-		return RunInfo{}, fmt.Errorf("%w: %s is %s and waits for no answer. %sRun beehest run %s to start again", ErrWrongState, last.Status.ID, settledState(last), endFailedFirst(last, item), item)
+		return RunInfo{}, fmt.Errorf("%w: %s is %s and waits for no answer. %s", ErrWrongState, last.Status.ID, settledState(last), startStep(last, item))
 	}
 
 	info, err := c.info(last.Status)
@@ -544,7 +544,7 @@ func (c *Client) requireResumable(item string, last run) error {
 			return err
 		}
 
-		return fmt.Errorf("%w: %s is %s and only a cancelled or failed run resumes. %s", ErrWrongState, last.Status.ID, state, cmp.Or(next, "Run beehest run "+item+" to start again")) //nolint:misspell // user-facing state word, same as runCancelled
+		return fmt.Errorf("%w: %s is %s and only a cancelled or failed run resumes. %s", ErrWrongState, last.Status.ID, state, cmp.Or(next, refusedResumeStep(last, item))) //nolint:misspell // user-facing state word, same as runCancelled
 	}
 
 	if last.Status.ApplicationVersion != c.version {

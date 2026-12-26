@@ -13,6 +13,7 @@ import (
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
 // errBadFork is returned when a fork request cannot start a run: the step, the vars or the source run do not fit.
@@ -164,7 +165,7 @@ func (c *Client) forkSource(id string) (ItemInput, int, error) {
 	}
 
 	if !source.terminal() || !newest.terminal() {
-		return ItemInput{}, 0, fmt.Errorf("%w: item %s has an open run. Run beehest cancel %s first", ErrWrongState, in.Item, in.Item)
+		return ItemInput{}, 0, fmt.Errorf("%w: item %s has an open run. Run %s first", ErrWrongState, in.Item, cancelCommand(newest, in.Item))
 	}
 
 	return in, newest.Attempt + 1, nil
@@ -419,11 +420,23 @@ func (c *Client) forkTree(in ItemInput, attempt int, records []dbos.StepInfo, st
 	ctx, cancel := c.give.limit(context.Background())
 	defer cancel()
 
-	if err := c.give.Place.Place(ctx, in.Project, in.Item, head, forkBranch(in.Item, attempt)); err != nil {
+	err := c.give.Place.Place(ctx, in.Project, in.Item, head, forkBranch(in.Item, attempt))
+	if errors.Is(err, worktree.ErrNoForkCommit) {
+		err = c.startAgain(in.Item, err)
+	}
+
+	if err != nil {
 		return fmt.Errorf("%w: the worktree of item %s cannot start at commit %s, the head that the copied steps recorded: %w", errBadFork, in.Item, head, err)
 	}
 
 	return nil
+}
+
+// startAgain adds to err, the refusal of a fork, the commands that start the item again in the state of its last run.
+func (c *Client) startAgain(item string, err error) error {
+	last, readErr := c.newest(item)
+
+	return fmt.Errorf("%w. %s", errors.Join(err, readErr), startItemAgain(last, item))
 }
 
 // forkBranch is the branch that the worktree of a tracker item uses in attempt. A round item has a detached worktree and no branch.

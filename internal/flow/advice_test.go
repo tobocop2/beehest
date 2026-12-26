@@ -243,8 +243,8 @@ func checkHints(t *testing.T, state, command string, s hintState, err error) {
 		assert.NotContains(t, err.Error(), " is done", "a stopped run is not done")
 	}
 
-	if state == "open pass" {
-		assert.NotContains(t, err.Error(), "to start again", "a run of the item joins an open pass and starts nothing")
+	if openState(state) {
+		assert.NotContains(t, err.Error(), "to start again", "a run of the item joins an open run and starts nothing")
 	}
 
 	named := namedCommand.FindAllStringSubmatch(err.Error(), -1)

@@ -94,7 +94,7 @@ func TestPhase_AQueuedPhaseWhoseOutputFileIsNotTheFileOfItsCallStartsNoAgent(t *
 	err = queuePhase(t, engine, in)
 
 	require.ErrorContains(t, err, "the agent phase of item 12 names the output file "+flat)
-	require.ErrorContains(t, err, "Run beehest cancel 12, then start a new run")
+	require.ErrorContains(t, err, "Run beehest cancel 12 to end it, then run beehest run 12 to start again from the first step")
 	assert.Empty(t, harness.agents.seen(), "the agent never gets the outputs folder as a working directory")
 }
 

@@ -608,18 +608,6 @@ func (e *Engine) refuseUncommitted(ctx context.Context, in ExclusiveInput) error
 	return err
 }
 
-// folderAdvice says how a person continues the run of the item after a gate that refused its folder. It is empty for any other error.
-func folderAdvice(err error, item string) string {
-	switch {
-	case !errors.Is(err, gatepkg.ErrTreeChanged):
-		return ""
-	case droppedNoRed(err):
-		return ". If you commit by hand, push the commit too. To run the gate again, run beehest resume " + item + ", then beehest run " + item
-	}
-
-	return ". An older build recorded this refusal, and the gate can have been red. So beehest resume " + item + " gives the same refusal. To run the gate again, fork the run from this gate with beehest fork, then run beehest run " + item
-}
-
 // droppedNoRed reports whether the refusal of a folder proves that the gate had no red result: the gate did not run, or it passed.
 // The refusal of an older build after a run does not say which result it dropped, so it proves nothing.
 func droppedNoRed(err error) bool {

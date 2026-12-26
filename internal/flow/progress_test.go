@@ -278,7 +278,7 @@ func TestGatherPriced_ARunThatIsNotInTheStoreCostsNothing(t *testing.T) {
 	t.Parallel()
 
 	engine := newHarness(t).engine(t)
-	got, err := engine.priced("12", []look{{ref: spawnedRun{Item: "21", Run: "item-21-r1"}, out: engine.outcome(spawnedRun{Item: "21", Run: "item-21-r1"}, dbos.WorkflowStatus{}, false)}}, raiseResult{trigger: -1})
+	got, err := engine.priced(parentRun{testRun, "12"}, []look{{ref: spawnedRun{Item: "21", Run: "item-21-r1"}, out: engine.outcome(spawnedRun{Item: "21", Run: "item-21-r1"}, dbos.WorkflowStatus{}, false)}}, raiseResult{trigger: -1})
 
 	require.NoError(t, err)
 	assert.InDelta(t, 0.0, got.Outcomes[0].CostUSD, 0)
@@ -290,7 +290,7 @@ func TestGatherPriced_ASpendThatCannotBeReadFailsTheStep(t *testing.T) {
 	engine := newHarness(t).engine(t)
 	require.NoError(t, engine.Shutdown(t.Context()))
 
-	_, err := engine.priced("12", []look{{ref: spawnedRun{Item: "21", Run: "item-21-r1"}}}, raiseResult{trigger: -1})
+	_, err := engine.priced(parentRun{testRun, "12"}, []look{{ref: spawnedRun{Item: "21", Run: "item-21-r1"}}}, raiseResult{trigger: -1})
 
 	require.ErrorContains(t, err, "read the spend of run item-21-r1")
 }

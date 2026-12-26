@@ -697,8 +697,8 @@ func TestGateHold_AReopenCutsTheEarlierExecutionOfTheJobAndWaitsForItsEnd(t *tes
 	engine.deps.Clock.JobStop = 50 * time.Millisecond
 
 	err := engine.stopJob(t.Context(), "job")
-	require.ErrorContains(t, err, "did not stop within 50ms", "a program that ignores its cancel does not hold the wait for longer than the limit")
-	require.ErrorContains(t, err, "then run beehest resume for the item", "the error names the next step")
+	require.EqualError(t, err, "the earlier run of the job job did not stop within 50ms, so it does not start again. Stop the program of the job.",
+		"a program that ignores its cancel does not hold the wait for longer than the limit, and a job under no run of an item names no command")
 	require.NotErrorIs(t, err, context.DeadlineExceeded)
 
 	engine.cancels.add(newAttempt("job"))
