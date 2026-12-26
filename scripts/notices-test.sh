@@ -17,6 +17,9 @@ printf 'forked licence\n' > "$dir/main/internal/fork/LICENSE.fork"
 printf 'lib licence\n' > "$dir/lib/LICENSE"
 printf 'lib notice\n' > "$dir/lib/sub/NOTICE"
 printf 'SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0-only\n' > "$dir/psx/License"
+# Some cases change the licence texts, so the checks run a copy of the scripts.
+mkdir "$dir/scripts"
+cp -R "$here/notices.sh" "$here/notices-headers.awk" "$here/licences" "$dir/scripts/"
 
 printf 'module example.com/main\n\ntoolchain go9.9.9\n' > "$dir/main/go.mod"
 printf '// Copyright A.\n// Redistributions in binary\n// form must say so.\npackage lib\n' > "$dir/lib/one.go"
@@ -57,7 +60,7 @@ EOF
 # expect <name> <want rc> <mode> <text the output must hold, or nothing>
 expect() {
 	rc=0
-	(cd "$dir/main" && sh "$here/notices.sh" "$3") > "$dir/out" 2>&1 || rc=$?
+	(cd "$dir/main" && sh "$dir/scripts/notices.sh" "$3") > "$dir/out" 2>&1 || rc=$?
 	if [ "$rc" -ne "$2" ] || { [ -n "$4" ] && ! grep -Fq -- "$4" "$dir/out"; }; then
 		echo "FAIL $1: rc=$rc, want $2, output must hold '$4'"
 		cat "$dir/out"
@@ -106,5 +109,60 @@ expect dual-no-holder 1 write 'has a copyright line'
 printf '// Copyright (c) 2019 P. Holder\npackage psx\n' > "$dir/psx/doc.go"
 printf 'GPL-2.0-only\n' > "$dir/psx/License"
 expect dual-changed 1 write 'no longer says'
+printf 'SPDX-License-Identifier: BSD-3-Clause OR GPL-2.0-only\n' > "$dir/psx/License"
+
+# names <file> <comment>: a header of the library with that comment.
+names() {
+	printf '%s\npackage lib\n' "$2" > "$dir/lib/$1"
+}
+# holds <licence> <text>: the section of the licence, from its title to the next one, holds the text.
+holds() {
+	awk -v title="Licence text: $1" '/^Licence text: / { on = $0 == title } on' "$dir/main/THIRD_PARTY_NOTICES" | grep -Fq -- "$2" ||
+		{ echo "FAIL the section of $1 does not hold '$2'"; status=1; }
+}
+names one.go '// Subject to the Apple Public Source License
+// Version 2.0 (the License).'
+names two.go '// Under the GNU Lesser General Public License as published by the Foundation; either
+// version 2.1 of the License, or (at your option) any later version.'
+names star.go '/* SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception */'
+names plain.go '// Use of this source code is governed by a BSD-style license. See The License.
+// The author is the Foundation. MIT License applies. SMPL and MPLS are protocols.'
+expect named 0 write ''
+holds APSL-2.0 '"Apple Public Source License Version 2.0":'
+holds APSL-2.0 '  example.com/lib/one.go'
+holds APSL-2.0 'APPLE PUBLIC SOURCE LICENSE'
+holds LGPL-2.1-or-later '"GNU Lesser General Public License version 2.1 or any later version":'
+holds LGPL-2.1-or-later '  example.com/lib/two.go'
+holds LGPL-2.1-or-later 'GNU LESSER GENERAL PUBLIC LICENSE'
+holds Apache-2.0 '  example.com/lib/star.go'
+holds LLVM-exception '  example.com/lib/star.go'
+holds LLVM-exception 'LLVM Exceptions to the Apache 2.0 License'
+[ "$(grep -c '^Licence text: ' "$dir/main/THIRD_PARTY_NOTICES")" = 4 ] || { echo "FAIL the file does not hold each named licence once"; status=1; }
+
+names plain.go '// Under the Sleepy Public License, Version 9.'
+expect unknown-name 1 write 'example.com/lib/plain.go names "Sleepy Public License, Version 9"'
+names plain.go '// SPDX-License-Identifier: (MPL-2.0 OR MIT)'
+expect unknown-spdx 1 write 'names "SPDX-License-Identifier: (MPL-2.0 OR MIT)"'
+names plain.go '// This is LGPL-3.0 code.'
+expect unknown-short-name 1 write 'names "LGPL-3.0"'
+names plain.go '// GNU Lesser General Public License; either version 3 of the License, or any later version.'
+expect unknown-version 1 write 'names "GNU Lesser General Public License version 3 or any later version"'
+names plain.go '// With the Classpath exception.'
+expect unknown-exception 1 write 'names "Classpath exception"'
+names plain.go '// Copyright C. All rights reserved.'
+
+apsl=$dir/scripts/licences/APSL-2.0.txt
+sums=$dir/scripts/licences/SHA256SUMS
+mv "$apsl" "$dir/apsl"
+expect listed-text-gone 1 write 'does not match SHA256SUMS'
+grep -v ' APSL-2.0.txt$' "$here/licences/SHA256SUMS" > "$sums"
+expect missing-text 1 write 'example.com/lib/one.go names "Apple Public Source License Version 2.0", and scripts/licences has no APSL-2.0.txt'
+cp "$here/licences/SHA256SUMS" "$sums"
+cp "$dir/apsl" "$apsl"
+echo changed >> "$apsl"
+expect changed-text 1 write 'does not match SHA256SUMS'
+cp "$dir/apsl" "$apsl"
+printf 'x\n' > "$dir/scripts/licences/extra.txt"
+expect text-without-checksum 1 write 'extra.txt has no line in SHA256SUMS'
 
 exit $status

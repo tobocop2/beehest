@@ -5,8 +5,9 @@
 #
 # go-licenses refuses a library whose licence is not on the allowed list. It reads one licence file for each library, so this script
 # collects the texts itself: each licence and notice file from the folder of a linked package up to the root of its module, the two files
-# of the Go distribution, and each header block of a compiled file that holds a licence phrase (notices-headers.awk). "check" fails when the file
-# of the repository differs.
+# of the Go distribution, and each header block of a compiled file that holds a licence phrase (notices-headers.awk). For each licence that
+# a header names, the same program adds the text from the folder licences. It fails on a name with no text. "check" fails when the file of
+# the repository differs.
 set -eu
 export LC_ALL=C CGO_ENABLED=0
 
@@ -39,6 +40,16 @@ fail() {
 	echo "notices: $1" >&2
 	exit 1
 }
+
+# The licence texts are kept files, so each one has a checksum.
+(
+	cd "$here/licences" || exit 1
+	for text in *.txt; do
+		grep -q "^[0-9a-f]*  $text\$" SHA256SUMS || fail "scripts/licences/$text has no line in SHA256SUMS"
+	done
+	if command -v sha256sum >/dev/null 2>&1; then sha256sum -c SHA256SUMS; else shasum -a 256 -c SHA256SUMS; fi > "$work/sums" 2>&1 ||
+		{ cat "$work/sums" >&2; fail "scripts/licences does not match SHA256SUMS"; }
+)
 
 # "label|path" for each file that the compiler reads. The label is the import path, the same on every host.
 sources='{{$dir := .Dir}}{{$in := .ImportPath}}{{if .Standard}}{{$in = printf "go/src/%s" .ImportPath}}{{end}}
@@ -86,7 +97,7 @@ if grep -q "^$dual|" "$work/packages"; then
 	[ -s "$work/holders" ] || fail "no compiled file of $dual has a copyright line"
 fi
 
-sort -u "$work/sources" | sed '/^$/d' | awk -f "$here/notices-headers.awk" > "$work/headers"
+sort -u "$work/sources" | sed '/^$/d' | awk -v dir="$here/licences" -f "$here/notices-headers.awk" > "$work/headers"
 
 section() {
 	[ -f "$2" ] || fail "no file $2"
@@ -97,6 +108,7 @@ section() {
 {
 	echo "beehest is under the MIT licence (the file LICENSE). The program also holds the code of the Go distribution and of the libraries below."
 	echo "Each section is one licence or notice file of them, or text from the headers of compiled files."
+	echo "The last sections are the licence texts that headers name, each with the files that name it."
 	echo "Where a library offers BSD-3-Clause or GPL-2.0, beehest takes BSD-3-Clause."
 	section "Go standard library and runtime: LICENSE" "$golicense"
 	section "Go standard library and runtime: PATENTS" "$goroot/PATENTS"
