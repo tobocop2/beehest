@@ -1289,6 +1289,19 @@ In the example, a pass of a stream that does not merge writes nothing to the bas
 
 On Postgres, `engine.lock` still guards the state folder of this machine. The engine also takes an advisory lock on the database, so one engine owns each database. A second engine on the same database refuses at once, even from another state folder or another machine, and says "another engine holds this database" with the host and no password. It tells the owner to stop that engine or to use another database.
 
+#### An engine that loses its lock on Postgres
+
+The advisory lock belongs to one connection, and the server frees the lock when that connection ends. The engine watches the connection. It sees the end of it at once, and a ping every 5 seconds finds a server that went silent. The engine then tries every half second to take the lock again on a new connection:
+
+- **The lock is free.** The engine takes it and goes on. Its agents never stopped.
+- **The server still has the old session of this engine.** After a cut of the network the server can keep a dead session and its lock for hours. The engine ends that session, which it knows by its process id and its start time, and tries again.
+- **Another engine has the lock.** The engine stops and ends its agents. The runs stay open. `beehest serve` and `beehest run` exit with code 1 and name the reason. The other engine resumes the runs when it starts, but the files of a step are in the state folder of the engine that began it. A run whose agent was at work can so end with an error on the other engine, as after each move of open runs to another state folder.
+- **The server does not answer for 45 seconds.** The engine stops in the same way, because it cannot know whether another engine took the lock.
+
+An engine that finds open runs on Postgres at its start waits 5 seconds before it resumes them. An engine that lost the lock a moment ago learns it and ends its agents in that time, so no agent of a run works twice. The workflow library protects the state in the gap: a step or a result of a run counts only for the process that owns the run.
+
+One case stays open: the network cuts a machine off, the server frees the lock, and another engine starts more than 5 seconds later. The agents of the first engine can then go on until its 45 seconds end. They cannot write a result to the run.
+
 #### The probe lock
 
 A second file, `probe.lock`, serializes every check of `engine.lock` and every engine start. Each holder keeps it for a moment.

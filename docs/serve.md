@@ -22,6 +22,10 @@ The first start of the new build migrates the store, and going back to an older 
 
 `beehest serve` reads the config folder and the `BEEHEST_` environment variables that set config values (for example `BEEHEST_AGENTS_*`, `BEEHEST_REVIEW_POLL_MINUTES` and `BEEHEST_POOL_<window>_MAX`) once, at its start. If you change a value in the folder, or run a command with another value in one of these variables, `beehest run` and `beehest round continue` refuse to start a new run, and the message names both causes and says to restart `beehest serve`. A refused start changes nothing: with `--on-open replace`, the open run of the item stays open. A change that only edits a comment does not count. An open run keeps the config that it started with and still joins. `beehest status` shows a `config:` line while the config of the command differs from the config of the engine.
 
+## When Postgres goes away
+
+A short break of the database, such as a restart of the server, does not stop the engine or its agents. The engine takes its lock again and writes "the database is back" to `flow.log`. The engine stops with code 1 when the database does not answer for 45 seconds, or when another engine took the database in the break. The message names the reason and the next step, and the open runs stay open. After a start on Postgres with open runs, the engine waits 5 seconds before it resumes them.
+
 ## Check the engine
 
 Run `beehest status`. While the engine runs, the output has the line `engine: serve, pid <N>, since <time>`. Otherwise it has the line `no engine runs`. The lock on the state folder decides which line shows. The file `engine.info` only describes the engine.
@@ -82,4 +86,4 @@ RestartSec=5
 WantedBy=default.target
 ```
 
-`Restart=on-failure` does not restart the unit after `systemctl --user stop`, because the command exits with code 0 on SIGTERM. A second engine that finds the state folder or the Postgres database busy exits with code 1, and the unit restarts it every 5 seconds until the first engine stops.
+`Restart=on-failure` does not restart the unit after `systemctl --user stop`, because the command exits with code 0 on SIGTERM. A second engine that finds the state folder or the Postgres database busy exits with code 1, and the unit restarts it every 5 seconds until the first engine stops. The same restart brings an engine back that stopped because the database was away.

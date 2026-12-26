@@ -2,65 +2,14 @@ package flow
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/tobocop2/beehest/internal/config"
 )
-
-const (
-	// engineLockKey is the key of the advisory lock that one engine holds on a Postgres database for as long as it runs. The schema lock of the stores has another key.
-	engineLockKey = 4_131_305
-	// tryEngineLock takes the session lock when it is free and says whether it did.
-	tryEngineLock = `SELECT pg_try_advisory_lock($1)`
-)
-
-// holdDatabase takes the engine lock of the database and returns the call that releases it. The lock lives on one connection of its own, outside the pool,
-// so it is held while the pool is busy, and the server frees it when this process dies. A SQLite database has no lock to take: the lock of the state folder serves it.
-// A server that does not answer, and a lock that another engine holds, are refused with the host and never the password.
-func holdDatabase(ctx context.Context, database config.Database) (func() error, error) {
-	if !database.Postgres() {
-		return func() error { return nil }, nil
-	}
-
-	conn, free, err := tryLock(ctx, database)
-	release := func() error { return closeConn(ctx, conn) }
-
-	switch {
-	case err != nil:
-		return nil, errors.Join(unreached(database, err), release())
-	case !free:
-		return nil, errors.Join(fmt.Errorf("another engine holds this database at %s. Stop that engine, or point this one at another database", database.Host()), release())
-	}
-
-	return release, nil
-}
-
-// tryLock connects to the server and asks for the lock. The connection is nil when the connect failed. It stays open when the lock is not free, and the caller closes it.
-func tryLock(ctx context.Context, database config.Database) (*pgx.Conn, bool, error) {
-	var free bool
-
-	conn, err := pgx.Connect(ctx, database.URL())
-	if err == nil {
-		err = conn.QueryRow(ctx, tryEngineLock, engineLockKey).Scan(&free)
-	}
-
-	return conn, free, err
-}
-
-// closeConn closes a connection that the connect may not have made. Closing the connection frees the session lock.
-func closeConn(ctx context.Context, conn *pgx.Conn) error {
-	if conn == nil {
-		return nil
-	}
-
-	return conn.Close(context.WithoutCancel(ctx))
-}
 
 // unreached is the refusal for a server that did not answer. It names the host and the cause of the driver with the password taken out.
 func unreached(database config.Database, err error) error {
