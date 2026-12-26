@@ -34,6 +34,10 @@ const envFileVar = "CLAUDE_ENV_FILE"
 // tempVar names the folder under which the CLI keeps its temporary files and gives the shell its TMPDIR, so the home folder of the shell is in it too.
 const tempVar = "CLAUDE_CODE_TMPDIR"
 
+// mktempNote goes into the system prompt of a sandboxed run: on macOS the sandbox of the CLI refuses the folder of a mktemp with no path.
+const mktempNote = "On macOS, the sandbox of your shell refuses mktemp with no path. Give mktemp a path under TMPDIR: " +
+	"mktemp \"$TMPDIR/name.XXXXXX\" for a file, and mktemp -d \"$TMPDIR/name.XXXXXX\" for a folder."
+
 // envFile is the launch file in the run folder that exports the git variables of the plan and the home folder of the shell.
 const envFile = "sandbox-env.sh"
 
@@ -124,7 +128,7 @@ func (Adapter) Sandbox(plan agent.SandboxPlan, in agent.LaunchInput) agent.Launc
 
 	return agent.Launch{
 		Args: slices.Concat(
-			noSettingSources(), []string{"--strict-mcp-config"}, denyTools(slices.Concat(webTools(), subagentTools(in))),
+			[]string{"--append-system-prompt", mktempNote}, noSettingSources(), []string{"--strict-mcp-config"}, denyTools(slices.Concat(webTools(), subagentTools(in))),
 			addDirs(plan.ReadDirs), skills.args, []string{"--settings", string(raw)},
 		),
 		Env:     env,
