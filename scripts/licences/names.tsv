@@ -1,0 +1,25 @@
+# The licence names that the headers of compiled files state: name, a tab, then the SPDX identifiers of the texts.
+# "-" means that no text is added: the licence file of the library, or the header itself, gives it.
+# Each <identifier>.txt is the file text/<identifier>.txt of https://github.com/spdx/license-list-data at the tag v3.29.0, with its
+# checksum in SHA256SUMS.
+Apple Public Source License Version 1.1	APSL-1.1
+Apple Public Source License Version 2.0	APSL-2.0
+Apple Public License, Version 2.0	APSL-2.0
+Apache License, Version 2.0	Apache-2.0
+Apache License v2.0	Apache-2.0
+SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception	Apache-2.0 LLVM-exception
+LLVM Exceptions	LLVM-exception
+GNU Lesser General Public License version 2.1 or any later version	LGPL-2.1-or-later
+GNU General Public License version 3 or any later version	GPL-3.0-or-later
+GPL version 3	GPL-3.0-or-later
+GCC Runtime Library Exception	GCC-exception-3.1
+GCC Runtime Library Exception, version 3.1	GCC-exception-3.1
+GPL2	GPL-2.0-only
+BSD 3-Clause License	-
+BSD license	-
+BSD-style license	-
+MIT License	-
+MIT license	-
+MIT-style license	-
+BSD 3-Clause license	-
+2-clause BSD license	-
