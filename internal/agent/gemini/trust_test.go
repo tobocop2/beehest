@@ -109,6 +109,20 @@ func TestSandbox_AWorkFolderWithAConfigurationOfGeminiIsRefused(t *testing.T) {
 
 func skill(name string) string { return "---\nname: " + name + "\ndescription: d\n---\nbody\n" }
 
+// skillLaunches returns the launches of a run with the work folder dir and the declared skill folders, with no sandbox and with one.
+func skillLaunches(dir string, skills ...string) map[string]agent.Launch {
+	in := agent.LaunchInput{RunDir: "/run", Dir: dir, Skills: skills, Subagents: true}
+
+	return map[string]agent.Launch{"plain": gemini.New(noFile).Plain(in), "sandbox": sandboxed(in)}
+}
+
+// declaredSkill returns a skill folder with the given name whose skill file holds text.
+func declaredSkill(t *testing.T, folder, text string) string {
+	t.Helper()
+
+	return filepath.Dir(put(t, filepath.Join(t.TempDir(), folder), "SKILL.md", text))
+}
+
 func TestLaunch_AWorkSkillWithTheNameOfADeclaredSkillIsRefused(t *testing.T) {
 	t.Parallel()
 
@@ -116,35 +130,23 @@ func TestLaunch_AWorkSkillWithTheNameOfADeclaredSkillIsRefused(t *testing.T) {
 		file, text string
 		refused    bool
 	}{
-		"the gemini folder":          {".gemini/skills/x/SKILL.md", skill("review"), true},
-		"the agents folder":          {".agents/skills/x/SKILL.md", skill("review"), true},
-		"at the top of the folder":   {".gemini/skills/SKILL.md", skill("review"), true},
-		"another case of the file":   {".gemini/skills/x/skill.md", skill("review"), true},
-		"the name in quotes":         {".gemini/skills/x/SKILL.md", skill(`"review"`), true},
-		"front matter that is wrong": {".gemini/skills/x/SKILL.md", "---\nname: review\n: [\n---\n", true},
-		"a byte order mark":          {".gemini/skills/x/SKILL.md", "\uFEFF" + skill("review"), true},
-		"not UTF-8":                  {".gemini/skills/x/SKILL.md", "-\x00-\x00", true},
-		"the folder of the skill":    {".gemini/skills/x/SKILL.md", skill("folder-name"), true},
-		"a replaced character":       {".gemini/skills/x/SKILL.md", skill("up/load"), true},
-		"another name":               {".gemini/skills/review/SKILL.md", skill("other"), false},
-		"no front matter":            {".gemini/skills/x/SKILL.md", "name: review\n", false},
+		"the gemini folder":        {".gemini/skills/x/SKILL.md", skill("review"), true},
+		"the agents folder":        {".agents/skills/x/SKILL.md", skill("review"), true},
+		"at the top of the folder": {".gemini/skills/SKILL.md", skill("review"), true},
+		"another case of the file": {".gemini/skills/x/skill.md", skill("review"), true},
+		"another case of the name": {".gemini/skills/x/SKILL.md", skill("Review"), true},
+		"the folder of the skill":  {".gemini/skills/x/SKILL.md", skill("folder-name"), true},
+		"another name":             {".gemini/skills/review/SKILL.md", skill("other"), false},
 	}
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			declared := filepath.Join(t.TempDir(), "folder-name")
-			put(t, declared, "SKILL.md", skill("review"))
-
-			slashed := filepath.Join(t.TempDir(), "up")
-			put(t, slashed, "SKILL.md", skill("up:load"))
-
 			dir := t.TempDir()
 			file := put(t, dir, tc.file, tc.text)
-			in := agent.LaunchInput{RunDir: "/run", Dir: dir, Skills: []string{declared, slashed}, Subagents: true}
 
-			for kind, launch := range map[string]agent.Launch{"plain": gemini.New(noFile).Plain(in), "sandbox": sandboxed(in)} {
+			for kind, launch := range skillLaunches(dir, declaredSkill(t, "folder-name", skill("review"))) {
 				if tc.refused {
 					assert.Contains(t, launch.Refusal, file, kind)
 					assert.Empty(t, launch.Args, kind)
@@ -153,6 +155,69 @@ func TestLaunch_AWorkSkillWithTheNameOfADeclaredSkillIsRefused(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestLaunch_ACapitalIWithADotIsTheSameNameInLowerCase(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	file := put(t, dir, ".gemini/skills/x/SKILL.md", skill("\u0130nceleme"))
+
+	for kind, launch := range skillLaunches(dir, declaredSkill(t, "review", skill("i\u0307nceleme"))) {
+		assert.Contains(t, launch.Refusal, file, kind)
+	}
+}
+
+func TestLaunch_ASkillWithAPlainHeadStartsBesideTheDeclaredSkill(t *testing.T) {
+	t.Parallel()
+
+	for name, text := range map[string]string{
+		"the form that the note shows": "---\nname: my-skill\ndescription: d\n---\n",
+		"a long folded description":    "---\nname: other\ndescription: >-\n  Use it when\n  a change: is \"ready\".\n\nallowed-tools: [Read, Bash]\nmetadata:\n  version: \"1.0\"\n---\nbody\n",
+		"a colon in the description":   "---\nname: other\ndescription: Use: now\n---\n",
+		"line ends of windows":         "---\r\nname: other\r\ndescription: d\r\n---\r\nbody\r\n",
+		"accents":                      "---\nname: révision\ndescription: Vérifie les règles\n---\n",
+		"combined accents":             "---\nname: re\u0301vision\ndescription: d\n---\n",
+		"japanese":                     "---\nname: レビュー\ndescription: 変更を確認します。\n---\n",
+		"emoji in the description":     "---\nname: ship\ndescription: \U0001F680 \u2764\uFE0F\n---\n",
+		"a name of three words":        "---\nname: Ship it 2.0\ndescription: d\n---\n",
+		"a name line in the body":      "---\nname: other\ndescription: d\n---\nname: review\n",
+		"no line after the head":       "---\nname: other\ndescription: d\n---",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			put(t, dir, ".gemini/skills/x/SKILL.md", text)
+
+			for kind, launch := range skillLaunches(dir, declaredSkill(t, "review", skill("review"))) {
+				assert.Empty(t, launch.Refusal, kind)
+			}
+		})
+	}
+}
+
+func TestLaunch_ADeclaredSkillNeedsAPlainHeadWhenTheWorkFolderHoldsASkill(t *testing.T) {
+	t.Parallel()
+
+	declared := declaredSkill(t, "review", skill(`"review"`))
+	missing := filepath.Join(t.TempDir(), "missing")
+	dir := t.TempDir()
+
+	for kind, launch := range skillLaunches(dir, declared, missing) {
+		assert.Empty(t, launch.Refusal, "%s: the work folder holds no skill", kind)
+	}
+
+	put(t, dir, ".gemini/skills/x/SKILL.md", skill("other"))
+
+	for kind, launch := range skillLaunches(dir, declared) {
+		assert.Contains(t, launch.Refusal, filepath.Join(declared, "SKILL.md"), kind)
+		assert.Contains(t, launch.Refusal, `the line "name: my-skill"`, kind)
+	}
+
+	for kind, launch := range skillLaunches(dir, missing) {
+		assert.Contains(t, launch.Refusal, filepath.Join(missing, "SKILL.md"), kind)
 	}
 }
 
@@ -263,7 +328,55 @@ func TestSandbox_APlainVariablesFileAndAFolderOfThatNameStart(t *testing.T) {
 	assert.Empty(t, sandboxed(agent.LaunchInput{RunDir: "/run", Dir: dir}).Refusal)
 }
 
-func TestLaunch_AWorkSkillThatCannotBeDecidedIsRefused(t *testing.T) {
+func TestLaunch_AWorkSkillWithNoPlainHeadIsRefused(t *testing.T) {
+	t.Parallel()
+
+	const file = ".gemini/skills/x/SKILL.md"
+
+	for name, text := range map[string]string{
+		"no head":                         "name: review\n",
+		"a text before the head":          "\n" + skill("other"),
+		"a space after the first line":    "--- \nname: other\ndescription: d\n---\n",
+		"a byte order mark":               "\uFEFF" + skill("other"),
+		"two byte order marks":            "\uFEFF\uFEFF" + skill("other"),
+		"not UTF-8":                       "-\x00-\x00",
+		"another key first":               "---\ndescription: d\nname: other\n---\n",
+		"a tab line first":                "---\n\t\na: 1\rname: other\ndescription: d\n---\n",
+		"a byte that is no UTF-8 first":   "---\nz: \xff\ra: 1\rname: other\ndescription: d\n---\n",
+		"a merge key first":               "---\nb: &b\n  \"name\": other\n? !!merge\n: *b\ndescription: d\n---\n",
+		"a list as the key":               "---\n[name]: other\ndescription: d\n---\n",
+		"a line separator":                "---\na: 1 # c\u2028b: '\n\"name\": other\ndescription: d\n# '\n---",
+		"a name in quotes":                skill(`"other"`),
+		"a quoted name that goes on":      "---\nname: \"oth\\\n\n  er\"\ndescription: d\n---\n",
+		"a replaced character":            skill("up/load"),
+		"a byte order mark in the name":   skill("\ufeffother"),
+		"an alias as the name":            skill("*x"),
+		"a carriage return in the name":   skill("other\rx: 1"),
+		"a space after the name":          skill("other "),
+		"no name":                         skill(""),
+		"a name that goes on":             "---\nname: other\n  word\ndescription: d\n---\n",
+		"a name that goes on later":       "---\nname: other\n\n  word\ndescription: d\n---\n",
+		"a second name line":              "---\nname: other\ndescription: d\nname: last\n---\n",
+		"a second name line, other form":  "---\nname: other\ndescription: d\n\t NAME\t: last\n---\n",
+		"a name line below another key":   "---\nname: other\nmetadata:\n  name: last\n---\n",
+		"a head that does not end":        "---\nname: other\ndescription: d\n",
+		"a head that ends in a long line": "---\nname: other\ndescription: d\n---x\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			path := put(t, dir, file, text)
+
+			for kind, launch := range skillLaunches(dir, declaredSkill(t, "review", skill("review"))) {
+				assert.Contains(t, launch.Refusal, path, kind)
+				assert.Contains(t, launch.Refusal, `the line "name: my-skill"`, kind)
+			}
+		})
+	}
+}
+
+func TestLaunch_AWorkSkillPathThatCannotBeCheckedIsRefused(t *testing.T) {
 	t.Parallel()
 
 	const spot = ".gemini/skills/x/SKILL.md"
@@ -273,22 +386,13 @@ func TestLaunch_AWorkSkillThatCannotBeDecidedIsRefused(t *testing.T) {
 		part    string
 		refused bool
 	}{
-		"a space after the first line": {written(spot, "--- \nname: review\ndescription: d\n---\n"), spot, true},
-		"a quoted key in no YAML":      {written(spot, "---\nname: other\n\"name\": review\n[a]: b\n---\n"), spot, true},
-		"an alias name in no YAML":     {written(spot, "---\nname: *x\na: b: c\n---\n"), spot, true},
-		"a head that does not end":     {written(spot, "---\nname: other\n"), spot, true},
-		"a line separator":             {written(spot, "---\na: 1 # c\u2028b: '\n\"name\": review\ndescription: d\n# '\n---"), spot, true},
-		"a paragraph separator":        {written(spot, "---\na: 1 # c\u2029b: '\n\"name\": review\ndescription: d\n# '\n---"), spot, true},
-		"a next line character":        {written(spot, "---\na: 1 # c\u0085b: '\n\"name\": review\ndescription: d\n# '\n---"), spot, true},
-		"a byte order mark in a name":  {written(spot, "---\nname: \ufeffreview\ndescription: d\n...\nx: 1\n---"), spot, true},
 		"a pipe":                       {piped(spot), spot, true},
 		"a link file":                  {linked(spot, "nowhere"), spot, true},
 		"a link skill":                 {linked(".gemini/skills/x", "nowhere"), ".gemini/skills/x", true},
 		"a link skills folder":         {linked(".agents/skills", ""), ".agents/skills", true},
 		"a link agents folder":         {linked(".agents", ""), ".agents", true},
 		"a folder that cannot be read": {unreadable(".gemini/skills"), ".gemini/skills", true},
-		"a file that is too large":     {written(spot, strings.Repeat("a", 1<<20+1)), spot, true},
-		"plain lines in no YAML":       {written(spot, "---\nname: other\ndescription: Use: now\n---\n"), spot, false},
+		"a file that is too large":     {written(spot, skill("other")+strings.Repeat("a", 1<<20)), spot, true},
 		"a pipe beside the skills":     {piped(".gemini/skills/notes"), spot, false},
 	}
 
@@ -296,14 +400,10 @@ func TestLaunch_AWorkSkillThatCannotBeDecidedIsRefused(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			declared := filepath.Join(t.TempDir(), "review")
-			put(t, declared, "SKILL.md", skill("review"))
-
 			dir := t.TempDir()
 			tc.put(t, dir)
-			in := agent.LaunchInput{RunDir: "/run", Dir: dir, Skills: []string{declared}, Subagents: true}
 
-			for kind, launch := range map[string]agent.Launch{"plain": gemini.New(noFile).Plain(in), "sandbox": sandboxed(in)} {
+			for kind, launch := range skillLaunches(dir, declaredSkill(t, "review", skill("review"))) {
 				if tc.refused {
 					assert.Contains(t, launch.Refusal, filepath.Join(dir, tc.part), kind)
 				} else {

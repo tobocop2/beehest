@@ -1,15 +1,12 @@
 package gemini
 
 import (
-	"bytes"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
-
-	"go.yaml.in/yaml/v3"
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/fstree"
@@ -19,67 +16,80 @@ import (
 const skillFile = "SKILL.md"
 
 var (
-	nameLine = regexp.MustCompile(`(?mi)^[ \t]*name[ \t]*:(.*)$`)
-	// plainLine matches a line that is blank or one plain key with its value, and plainName a name that is one plain word, in quotes or not.
-	plainLine = regexp.MustCompile(`^(?:[ \t]*|[A-Za-z0-9_-]+:(?:[ \t].*)?)$`)
-	plainName = regexp.MustCompile(`^(?:"[A-Za-z0-9 _.:-]*"|'[A-Za-z0-9 _.:-]*'|[A-Za-z0-9_.-][A-Za-z0-9 _.:-]*)?$`)
-	// unsafeInName is the characters that Gemini replaces in the name of a skill.
-	unsafeInName = regexp.MustCompile(`[:\\/<>*?"|]`)
+	// plainHead matches a skill file whose second line is its name in plain words. Group 1 is the name, and group 2 the other lines of the head. Its end is the
+	// pattern that Gemini uses.
+	plainHead = regexp.MustCompile(`^---\r?\nname: ([\p{L}\p{M}\p{N}._-]+(?: [\p{L}\p{M}\p{N}._-]+)*)\r?\n(\S(?s:.*?))\r?\n---[ \t]*(?:\r?\n|$)`)
+	// nameLine matches a line that can hold a name.
+	nameLine = regexp.MustCompile(`(?mi)^[ \t]*name[ \t]*:`)
 )
-
-// otherLineBreaks is the characters at which the YAML of Gemini and the YAML that reads the head here can break a line, or trim a name, in different ways.
-const otherLineBreaks = "\u0085\u2028\u2029\ufeff"
 
 // workSkillFolders returns the folders that a trusted Gemini loads skills from, relative to the work folder.
 func workSkillFolders() []string {
 	return []string{settingsFolder + "/" + skillsFolder, ".agents/" + skillsFolder}
 }
 
-// sameNamedSkill returns the path of the work folder dir that can put a skill of its own in place of one of the skills of the run, or "" for none. That is a
-// skill file with the same name, one whose name cannot be decided, and a path of the skill folders that cannot be checked, such as a link.
+// sameNamedSkill returns the path because of which a skill of the work folder dir can stand in place of one of the skills of the run, or "" for none. That is a
+// skill file with the same name, a skill file of the work folder or of the run with no plain head, or a path of the skill folders that cannot be checked, such as
+// a link.
 func sameNamedSkill(dir string, skills []string) string {
 	if len(skills) == 0 {
 		return ""
 	}
 
-	declared := declaredNames(skills)
+	files, unchecked := workSkills(dir)
+	if unchecked != "" || len(files) == 0 {
+		return unchecked
+	}
 
+	declared, unread := declaredNames(skills)
+	if unread != "" {
+		return unread
+	}
+
+	return shadowing(dir, files, declared)
+}
+
+// workSkills returns the skill files of the work folder dir, each relative to it. unchecked is a path of its skill folders that cannot be checked, or "".
+func workSkills(dir string) (files []string, unchecked string) {
 	for _, folder := range workSkillFolders() {
-		files, unchecked := skillFiles(dir, folder)
-		if unchecked != "" {
-			return unchecked
+		found, unread := skillFiles(dir, folder)
+		if unread != "" {
+			return nil, unread
 		}
 
-		for _, file := range files {
-			if path := shadowing(dir, file, declared); path != "" {
-				return path
-			}
-		}
+		files = append(files, found...)
 	}
 
-	return ""
+	return files, ""
 }
 
-// declaredNames returns each name of the skills of the run.
-func declaredNames(skills []string) []string {
-	var declared []string
-
+// declaredNames returns the name and the folder name of each skill of the run. unread is the skill file that has no plain head, or "".
+func declaredNames(skills []string) (names []string, unread string) {
 	for _, source := range skills {
-		raw, _ := fstree.ReadLinkedRegular(filepath.Join(source, skillFile)) //nolint:errcheck // a skill with no file still has the name of its folder
-		names, _ := skillNames(raw)
-		declared = append(declared, append(names, filepath.Base(source))...)
+		file := filepath.Join(source, skillFile)
+		raw, _ := fstree.ReadLinkedRegular(file) //nolint:errcheck // a file that cannot be read has no plain head
+
+		name, plain := skillName(raw)
+		if !plain {
+			return nil, file
+		}
+
+		names = append(names, name, filepath.Base(source))
 	}
 
-	return declared
+	return names, ""
 }
 
-// shadowing returns the path of the skill file of the work folder dir when it can stand in place of one of the declared names, or "".
-func shadowing(dir, file string, declared []string) string {
-	path, raw, err := agent.ReadWorkFile(dir, file)
+// shadowing returns the path of the first of files, relative to the work folder dir, that can stand in place of one of the declared names, or "". Gemini finds a
+// skill with no regard to case.
+func shadowing(dir string, files, declared []string) string {
+	for _, file := range files {
+		path, raw, err := agent.ReadWorkFile(dir, file)
 
-	names, decided := skillNames(raw)
-	if err != nil || !decided || slices.ContainsFunc(names, func(n string) bool { return slices.Contains(declared, n) }) {
-		return path
+		name, plain := skillName(raw)
+		if err != nil || !plain || slices.ContainsFunc(declared, func(d string) bool { return strings.EqualFold(d, name) }) {
+			return path
+		}
 	}
 
 	return ""
@@ -147,75 +157,21 @@ func workEntries(dir, rel string) (entries []os.DirEntry, unchecked string) {
 	return entries, ""
 }
 
-// skillNames returns each name that Gemini can read from a skill file with the text raw, and false when the names cannot be decided: the file is no UTF-8
-// text, or its frontmatter does not end, or holds one of otherLineBreaks, or is no YAML and holds more than plain lines.
-func skillNames(raw []byte) ([]string, bool) {
-	// Gemini also decodes UTF-16 and UTF-32, which hold zero bytes.
-	if bytes.IndexByte(raw, 0) >= 0 {
-		return nil, false
+// skillName returns the name of a skill file with the text raw, and false when its head is not plain: it does not match plainHead, or holds a second name line.
+// A capital I with a dot becomes the two characters that JavaScript makes of it in lower case, because strings.EqualFold does not match the two forms.
+func skillName(raw []byte) (string, bool) {
+	head := plainHead.FindSubmatch(raw)
+	if head == nil || nameLine.Match(head[2]) {
+		return "", false
 	}
 
-	head := agent.ReadFrontmatter(string(raw))
-
-	switch {
-	case !head.Opened:
-		return nil, true
-	case !head.Closed || strings.ContainsAny(head.Head, otherLineBreaks):
-		return nil, false
-	}
-
-	return frontmatterNames(head.Head)
+	return strings.ReplaceAll(string(head[1]), "\u0130", "i\u0307"), true
 }
 
-// frontmatterNames returns the names of a frontmatter. Gemini reads it as YAML, and line by line when that fails, so both readings count.
-func frontmatterNames(head string) ([]string, bool) {
-	var parsed struct {
-		Name string `yaml:"name"`
-	}
-
-	readable := yaml.Unmarshal([]byte(head), &parsed) == nil
-
-	names, decided := lineNames(head, !readable)
-	if !decided {
-		return nil, false
-	}
-
-	if readable && parsed.Name != "" {
-		names = append(names, parsed.Name)
-	}
-
-	for i, name := range names {
-		names[i] = unsafeInName.ReplaceAllString(name, "-")
-	}
-
-	return names, true
-}
-
-// lineNames returns the names of the name lines of a frontmatter. With plainOnly, which is for a head that is no YAML, it returns false when a line or a name
-// is not a plain one.
-func lineNames(head string, plainOnly bool) ([]string, bool) {
-	var names []string
-
-	for line := range strings.SplitSeq(head, "\n") {
-		if plainOnly && !plainLine.MatchString(line) {
-			return nil, false
-		}
-
-		if found := nameLine.FindStringSubmatch(line); found != nil {
-			value := strings.TrimSpace(found[1])
-			if plainOnly && !plainName.MatchString(value) {
-				return nil, false
-			}
-
-			names = append(names, strings.Trim(value, `"'`))
-		}
-	}
-
-	return names, true
-}
-
-// skillRefusal says why a run does not start with a skill of the work folder that stands in place of a declared one.
-func skillRefusal(file string) string {
-	return "the work folder holds a Gemini skill, or a path of a skill folder that beehest cannot check, which could be used in place of a skill that the step declares: " +
-		file + ". The step did not start. Rename or remove it."
+// skillRefusal says why a run does not start with a skill that can stand in place of a declared one because of path.
+func skillRefusal(path string) string {
+	return "Gemini could load another skill in place of one that this step declares, because of " + path + ". The step did not start. " +
+		"Give each skill of the work folder a name of its own, and replace or remove a link, a pipe or a file over 1 MiB. " +
+		"Start each skill file with the line \"---\" and the line \"name: my-skill\", with no quotes around the name. " +
+		"Put the next key at the start of the third line, write no other \"name:\" line, and end the head with the line \"---\"."
 }

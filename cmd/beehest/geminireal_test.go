@@ -91,9 +91,33 @@ func requireGemini(t *testing.T) string {
 	return program
 }
 
-// runRealGemini runs one sandboxed step of the pinned Gemini as the engine runs it, against the stand-in model. The settings of the runner name the login method with a key,
-// and hold a hook that must not reach the run. A program of the test gives the CLI the made-up key and the address of the stand-in, then starts the real CLI.
-func runRealGemini(t *testing.T, subagents bool) (agent.Result, string) {
+// geminiStep is one step of the real Gemini. The zero value is a sandboxed step with subagents off and no skill.
+type geminiStep struct {
+	// plain runs the step with no sandbox, in a work folder that the machine trusts.
+	plain     bool
+	subagents bool
+	// workSkill is the text of a skill file of the work folder, for a step that declares the skill review. Empty means a step with no skill.
+	workSkill string
+}
+
+const (
+	workSkillFile = ".gemini/skills/x/SKILL.md"
+	declaredText  = "the declared skill of the test"
+	workText      = "the work skill of the test"
+)
+
+// putFile writes a file below dir with its folders.
+func putFile(t *testing.T, dir, name, text string) {
+	t.Helper()
+
+	path := filepath.Join(dir, name)
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	require.NoError(t, os.WriteFile(path, []byte(text), 0o600))
+}
+
+// runRealGemini runs one step of the pinned Gemini as the engine runs it, against the stand-in model, and returns the requests that the model got. The settings of
+// the runner name the login method with a key. A program of the test gives the CLI the made-up key and the address of the stand-in, then starts the real CLI.
+func runRealGemini(t *testing.T, step geminiStep) (agent.Result, string) {
 	t.Helper()
 
 	program := requireGemini(t)
@@ -104,10 +128,15 @@ func runRealGemini(t *testing.T, subagents bool) (agent.Result, string) {
 	target, err := filepath.EvalSymlinks(program)
 	require.NoError(t, err)
 
+	trust := ""
+	if step.plain {
+		trust = "GEMINI_CLI_TRUST_WORKSPACE=true "
+	}
+
 	stand := newGeminiModel(t)
 	bin := t.TempDir()
 	require.NoError(t, exectest.Write(filepath.Join(bin, "gemini"),
-		"#!/bin/sh\nexport GEMINI_API_KEY=made-up GOOGLE_GEMINI_BASE_URL="+stand.server.URL+"\nexec \""+program+"\" \"$@\"\n"))
+		"#!/bin/sh\nexport "+trust+"GEMINI_API_KEY=made-up GOOGLE_GEMINI_BASE_URL="+stand.server.URL+"\nexec \""+program+"\" \"$@\"\n"))
 
 	rig := newSandboxRig(t)
 	agents := &rig.f.agents
@@ -123,15 +152,22 @@ func runRealGemini(t *testing.T, subagents bool) (agent.Result, string) {
 	agents.run = agent.Runner{}.Run
 	agents.enforcer = gitreads.ChooseEnforcer
 
-	settings := filepath.Join(rig.home, "login", ".gemini", "settings.json")
-	require.NoError(t, os.MkdirAll(filepath.Dir(settings), 0o700))
-	require.NoError(t, os.WriteFile(settings, []byte(`{"security":{"auth":{"selectedType":"gemini-api-key"}}}`), 0o600))
+	putFile(t, filepath.Join(rig.home, "login"), ".gemini/settings.json", `{"security":{"auth":{"selectedType":"gemini-api-key"}}}`)
 
 	req := request()
 	req.Prompt, req.Model, req.Resume = "Say done.", "gemini-2.5-pro", ""
 	req.Timeout, req.IdleTimeout = 4*time.Minute, 4*time.Minute
-	req.Sandbox = &model.Sandbox{Network: []string{"127.0.0.1"}}
-	req.Subagents = subagents
+	req.Subagents = step.subagents
+
+	if !step.plain {
+		req.Sandbox = &model.Sandbox{Network: []string{"127.0.0.1"}}
+	}
+
+	if step.workSkill != "" {
+		req.Skills = []string{"review"}
+		putFile(t, filepath.Join(rig.home, "login"), ".gemini/skills/review/SKILL.md", "---\nname: review\ndescription: "+declaredText+"\n---\nbody\n")
+		putFile(t, rig.work, workSkillFile, step.workSkill)
+	}
 
 	result, err := agents.Run(t.Context(), req)
 	require.NoError(t, err)
@@ -142,7 +178,7 @@ func runRealGemini(t *testing.T, subagents bool) (agent.Result, string) {
 func TestRealGemini_ASandboxedStepStartsAndTheModelIsOfferedNoSubagentTool(t *testing.T) {
 	t.Parallel()
 
-	result, requests := runRealGemini(t, false)
+	result, requests := runRealGemini(t, geminiStep{})
 
 	require.Equal(t, agent.OutcomeExited, result.Outcome, "note=%s stderr=%s", result.Note, result.Stderr)
 	require.Equal(t, 0, result.ExitCode, "stderr=%s", result.Stderr)
@@ -154,8 +190,73 @@ func TestRealGemini_ASandboxedStepStartsAndTheModelIsOfferedNoSubagentTool(t *te
 func TestRealGemini_AStepWithSubagentsOnIsOfferedTheSubagentTool(t *testing.T) {
 	t.Parallel()
 
-	result, requests := runRealGemini(t, true)
+	result, requests := runRealGemini(t, geminiStep{subagents: true})
 
 	require.Equal(t, 0, result.ExitCode, "note=%s stderr=%s", result.Note, result.Stderr)
 	assert.Contains(t, requests, `"name":"invoke_agent"`)
+}
+
+// inBothModes runs check for each skill text in a step with a sandbox and in one with none.
+func inBothModes(t *testing.T, texts map[string]string, check func(t *testing.T, result agent.Result, requests string)) {
+	t.Helper()
+
+	for name, text := range texts {
+		for mode, plain := range map[string]bool{"sandbox": false, "no sandbox": true} {
+			t.Run(name+", "+mode, func(t *testing.T) {
+				t.Parallel()
+
+				result, requests := runRealGemini(t, geminiStep{plain: plain, workSkill: text})
+				check(t, result, requests)
+			})
+		}
+	}
+}
+
+func TestRealGemini_AWorkSkillWithAPlainHeadIsOfferedBesideTheDeclaredSkill(t *testing.T) {
+	t.Parallel()
+
+	inBothModes(t, map[string]string{
+		"a plain name":         "---\nname: other\ndescription: " + workText + "\n---\nbody\n",
+		"line ends of windows": "---\r\nname: other\r\ndescription: " + workText + "\r\n---\r\nbody\r\n",
+		"accents":              "---\nname: révision\ndescription: " + workText + " vérifie les règles\n---\n",
+		"japanese":             "---\nname: レビュー\ndescription: " + workText + " 変更を確認します\n---\n",
+		"emoji":                "---\nname: ship it\ndescription: " + workText + " \U0001F680 \u2764\uFE0F\n---\n",
+		"a folded description": "---\nname: other\ndescription: >-\n  " + workText + " Use it when\n  a change: is ready.\nmetadata:\n  version: \"1.0\"\n---\n",
+	}, func(t *testing.T, result agent.Result, requests string) {
+		t.Helper()
+
+		require.Equal(t, agent.OutcomeExited, result.Outcome, "note=%s stderr=%s", result.Note, result.Stderr)
+		assert.Contains(t, requests, declaredText)
+		assert.Contains(t, requests, workText)
+	})
+}
+
+func TestRealGemini_AStepWithADeclaredSkillDoesNotStartBesideAWorkSkillWithTheSameNameOrNoPlainHead(t *testing.T) {
+	t.Parallel()
+
+	const end = "\ndescription: " + workText + "\n---\nbody\n"
+
+	inBothModes(t, map[string]string{
+		"the same name":                "---\nname: review" + end,
+		"another case":                 "---\nname: Review" + end,
+		"a name in quotes":             "---\n\"name\": \"review\"" + end,
+		"a name that goes on":          "---\nname: \"rev\\\n\n  iew\"" + end,
+		"a space after the first line": "--- \nname: review" + end,
+		"a byte order mark":            "\uFEFF---\nname: review" + end,
+		"two byte order marks":         "\uFEFF\uFEFF---\nname: review" + end,
+		"a tab line first":             "---\n\t\na: 1\rname: review" + end,
+		"a byte that is no UTF-8":      "---\nz: \xff\ra: 1\rname: review" + end,
+		"a merge key":                  "---\nb: &b\n  \"name\": review\n? !!merge\n: *b" + end,
+		"a list as the key":            "---\n[name]: review" + end,
+		"a line separator":             "---\na: 1 # c\u2028b: '\n\"name\": review\ndescription: " + workText + "\n# '\n---",
+		"a byte order mark in a name":  "---\nname: \uFEFFreview\ndescription: " + workText + "\n...\nx: 1\n---",
+		"a second name line":           "---\nname: other\nx: [\nname: review" + end,
+	}, func(t *testing.T, result agent.Result, requests string) {
+		t.Helper()
+
+		assert.Equal(t, agent.OutcomeNotStarted, result.Outcome)
+		assert.Contains(t, result.Note, workSkillFile)
+		assert.Contains(t, result.Note, `the line "name: my-skill"`)
+		assert.Empty(t, requests, "the model was not asked")
+	})
 }
