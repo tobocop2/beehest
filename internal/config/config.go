@@ -158,7 +158,7 @@ func (c *Config) loadFiles(adapters Adapters) Problems {
 		problems = append(problems, err)
 	}
 
-	problems = append(problems, c.loadProjects(adapters)...)
+	problems = append(problems, c.loadProjects(adapters.withKeyVars(c.Runners))...)
 
 	return append(problems, c.claimProblems(adapters)...)
 }

@@ -86,6 +86,10 @@ type Profile struct {
 	// Provider is how a confined run (Confine) of a version that runs with no Server learns the provider of its model, or nil for a CLI that cannot say. The
 	// runner opens the port of a provider on a loopback address to the run, and no other port of the machine.
 	Provider *ProviderQuery
+	// ModelServer returns the arguments and the variables that make the CLI call the model server at base in place of its hosted service. keyVar is the
+	// variable that holds the key of the server, and key is its value; both are empty for a server that takes no key. The key goes into a variable only,
+	// never into an argument. A nil ModelServer means that the CLI takes no address from beehest, and a runner of it takes no base_url.
+	ModelServer func(base, keyVar, key string) (args []string, env map[string]string)
 	// SkillLine returns the line that makes the CLI load the skill of the given name before the first turn of the model, when it is the first line of the prompt.
 	// A nil SkillLine means the CLI has no such line, so a step with the skill keyword does not start on it.
 	SkillLine func(name string) string

@@ -54,6 +54,8 @@ type Plan struct {
 	Keychain       bool     `json:"keychain"`
 	Loopback       []int    `json:"loopback,omitempty"`
 	Listen         int      `json:"listen,omitempty"`
+	// Direct are the hosts that the command calls itself, not through the proxy. Only a port of Loopback is open on them.
+	Direct []string `json:"direct,omitempty"`
 }
 
 // Command is one program to run: its words, its folder, its whole environment, what it reads on its standard input and where its output goes.
@@ -151,7 +153,7 @@ func proxied(ctx context.Context, plan Plan, cmd Command, start proxyStarter) (C
 		return cmd, 0, nil, err
 	}
 
-	cmd.Env = withProxy(cmd.Env, proxy.Port())
+	cmd.Env = withDirect(withProxy(cmd.Env, proxy.Port()), plan.Direct)
 
 	return cmd, proxy.Port(), func() { _ = proxy.Close() }, nil
 }
@@ -186,6 +188,17 @@ func withProxy(env []string, port int) []string {
 	}
 
 	return out
+}
+
+// withDirect adds the hosts that the command calls itself, not through the proxy, in both cases that programs read.
+func withDirect(env, hosts []string) []string {
+	if len(hosts) == 0 {
+		return env
+	}
+
+	list := strings.Join(hosts, ",")
+
+	return append(env, "NO_PROXY="+list, "no_proxy="+list)
 }
 
 // Describe is the line that the report of a step carries, so the plan is recorded with the step.

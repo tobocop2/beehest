@@ -4,11 +4,12 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"net"
 	"net/url"
 	"os/exec"
 	"slices"
 	"strings"
+
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 // ProviderQuery is how the runner learns the base URL of the provider of a model from a CLI that runs a step with no server.
@@ -85,7 +86,7 @@ func (a providerAsk) baseURL(ctx context.Context, c confinement, cmd *exec.Cmd) 
 }
 
 // withLocalProvider adds the port of the base URL to the confinement when its host is a loopback address, and returns c for any other base URL. The note says
-// that no port opens for a base URL that beehest cannot read, or whose host is in an unopenedForm. It holds no part of the base URL, and it is empty for any other host.
+// that no port opens for a base URL that beehest cannot read, or whose host is a model.UnopenedHost. It holds no part of the base URL, and it is empty for any other host.
 func withLocalProvider(c confinement, base string) (confinement, string, error) {
 	if base == "" {
 		return c, "", nil
@@ -96,26 +97,15 @@ func withLocalProvider(c confinement, base string) (confinement, string, error) 
 		return c, "beehest cannot read the host and the port in the base URL of the provider of the model, so the sandbox opens no port of this machine to the step. If the provider is on this machine, write the whole address in the config of the CLI with no variable in it, such as http://127.0.0.1:8080/v1.", nil
 	}
 
-	if loopbackHost(u.Hostname()) {
+	if model.LoopbackHost(u.Hostname()) {
 		c, err = withProvider(c, base)
 
 		return c, "", err
 	}
 
-	if unopenedForm(u.Hostname()) {
+	if model.UnopenedHost(u.Hostname()) {
 		return c, "The base URL of the provider of the model writes its host in a form for which the sandbox opens no port. If the provider is on this machine, write the host as 127.0.0.1 or localhost in the config of the CLI.", nil
 	}
 
 	return c, "", nil
-}
-
-// unopenedForm reports whether a host that is no loopbackHost has a form that can name this machine: localhost in capitals, with a dot at its end or below
-// another name, the unspecified address, or digits and dots that are no full address. The last form can also name another machine, as 10.1 does.
-func unopenedForm(host string) bool {
-	name, ip := strings.ToLower(strings.TrimSuffix(host, ".")), net.ParseIP(host)
-	if ip != nil {
-		return ip.IsUnspecified()
-	}
-
-	return name == "localhost" || strings.HasSuffix(name, ".localhost") || strings.Trim(name, "0123456789.") == ""
 }

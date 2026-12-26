@@ -96,6 +96,18 @@ func TestExecute_APlanWithNetworkRunsTheCommandBehindALiveProxyThatStopsAfterwar
 	assert.Error(t, err, "the proxy stopped when the command ended")
 }
 
+func TestExecute_AHostThatThePlanCallsItselfGoesNotThroughTheProxy(t *testing.T) {
+	t.Parallel()
+
+	e := &recording{}
+
+	_, err := Execute(t.Context(), e, Plan{Network: true, Direct: []string{"127.0.0.1", "localhost"}}, Command{Env: []string{"NO_PROXY=*"}})
+	require.NoError(t, err)
+	assert.Contains(t, e.cmd.Env, "NO_PROXY=127.0.0.1,localhost")
+	assert.Contains(t, e.cmd.Env, "no_proxy=127.0.0.1,localhost")
+	assert.NotContains(t, e.cmd.Env, "NO_PROXY=*")
+}
+
 func TestExecute_AProxyThatCannotStartMeansTheCommandDoesNotRun(t *testing.T) {
 	t.Parallel()
 

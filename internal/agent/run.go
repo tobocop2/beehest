@@ -306,7 +306,7 @@ func optionProblem(spec Spec, p Profile) string {
 		return p.Binary + " has no option to cap the cost, so the run does not start. " + StepCapAdvice
 	}
 
-	return subagentProblem(spec, p)
+	return cmp.Or(modelServerProblem(spec, p), subagentProblem(spec, p))
 }
 
 // subagentProblem says why the spec cannot have subagents, or returns "" when it can: a subagent of the CLI could edit files in a run that may not.
@@ -669,15 +669,15 @@ func argsOf(spec Spec, p Profile, launch Launch, later []string) []string {
 }
 
 // launchOf returns what the adapter adds to the start: the sandbox of the spec, or the plain launch when the spec has no sandbox.
-// Both carry the files that the spec opens to the file tools and the skills of the spec.
+// Both carry the files that the spec opens to the file tools and the skills of the spec, and the model server of the runner.
 func launchOf(spec Spec, runDir string) Launch {
 	in := LaunchInput{RunDir: runDir, Write: spec.Write, Skills: spec.Skills, Edits: !spec.NoEdits, Subagents: spec.Subagents}
 
 	if spec.Sandbox == nil {
-		return spec.Adapter.Plain(in)
+		return atModelServer(spec, spec.Adapter.Plain(in))
 	}
 
-	return spec.Adapter.Sandbox(*spec.Sandbox, in)
+	return atModelServer(spec, spec.Adapter.Sandbox(*spec.Sandbox, in))
 }
 
 // writeFiles writes the files of a launch into runDir. It returns why it cannot, or "" when every file is written.
@@ -773,7 +773,7 @@ func newStreams(spec Spec, cancel context.CancelCauseFunc) (*redactWriter, *reda
 		log = counter
 	}
 
-	secrets := newRedactor(spec.Token)
+	secrets := newRedactor(spec.Token, spec.Env[spec.Runner.APIKeyEnv])
 	secrets.next = spec.Redact
 	tail := proc.NewTail(tailBytes)
 

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/sandbox"
 )
@@ -530,7 +531,7 @@ func withProvider(c confinement, base string) (confinement, error) {
 		return c, errors.New("beehest cannot read the host and the port in the base URL of the provider of the model, so the step does not start. Write the whole address in the config of the CLI with no variable in it, such as http://127.0.0.1:8080/v1")
 	}
 
-	if !loopbackHost(u.Hostname()) {
+	if !model.LoopbackHost(u.Hostname()) {
 		c.plan.Network, c.plan.Domains = true, append(slices.Clone(c.plan.Domains), u.Hostname())
 
 		return c, nil
@@ -549,13 +550,6 @@ func withProvider(c confinement, base string) (confinement, error) {
 // addressOf returns the scheme, the host and the port of a base URL, the only parts of it that a message names.
 func addressOf(u *url.URL) string {
 	return u.Scheme + "://" + u.Host
-}
-
-// loopbackHost reports whether the host is localhost or a loopback address.
-func loopbackHost(host string) bool {
-	ip := net.ParseIP(host)
-
-	return host == "localhost" || (ip != nil && ip.IsLoopback())
 }
 
 // portOf returns the port of the URL, or the port of its scheme when it names none.

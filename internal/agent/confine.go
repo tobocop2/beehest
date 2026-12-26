@@ -71,6 +71,7 @@ func startOf(spec Spec, p Profile, cmd *exec.Cmd, runDir string, words []string)
 	switch {
 	case confined && p.Confine:
 		c.login = loginFill{folder: loginFolder(spec), shared: spec.ConfigFolder, seed: p.Seed}
+		c = withModelServer(c, spec.Runner.BaseURL)
 
 		if p.Provider != nil {
 			return providerAsk{query: *p.Provider, words: words, model: spec.Model, temp: spec.Sandbox.Temp, root: runDir}.starter(c)
