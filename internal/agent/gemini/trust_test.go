@@ -12,6 +12,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/agent/gemini"
+	"github.com/tobocop2/beehest/internal/exectest"
 )
 
 // put writes a file below dir with its folders, and returns its path.
@@ -207,7 +208,7 @@ func unreadable(name string) setup {
 		path := filepath.Join(dir, name)
 		require.NoError(t, os.MkdirAll(path, 0o700))
 		require.NoError(t, os.Chmod(path, 0o000))
-		t.Cleanup(func() { assert.NoError(t, os.Chmod(path, 0o700)) }) //nolint:gosec // the test folder again
+		t.Cleanup(func() { assert.NoError(t, exectest.ChmodFolder(path, 0o700)) })
 	}
 }
 
