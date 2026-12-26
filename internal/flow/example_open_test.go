@@ -152,12 +152,13 @@ func TestExample_ARunThatStoppedAtTheDraftUnderAnEpicGoesOnWithTheNewFile(t *tes
 	now, err := os.ReadFile(file) //nolint:gosec // the file lies in the temp folder of this test
 	require.NoError(t, err)
 
-	old := strings.Replace(string(now), `parent = parent.id if stacked else "",`, "parent = parent.id,", 1)
+	old := strings.Replace(string(now), `parent = parent.id if parent_state else "",`, "parent = parent.id,", 1)
 	require.NotEqual(t, string(now), old, "the example holds the rule")
 	require.NoError(t, os.WriteFile(file, []byte(old), 0o600)) //nolint:gosec // the file lies in the temp folder of this test
 
 	rig.h.forge.writeErr = errFake
-	_, err = runPipeline(rig.h.engine(t), file)
+	engine := rig.h.engine(t)
+	_, err = runPipeline(engine, file)
 	require.ErrorIs(t, err, errFake)
 
 	rig.h.forge.writeErr = nil
@@ -166,7 +167,7 @@ func TestExample_ARunThatStoppedAtTheDraftUnderAnEpicGoesOnWithTheNewFile(t *tes
 	client := rig.h.client(t, testVersion)
 	require.NoError(t, client.ResumeOnThisFile(testItem))
 
-	last := acc933Last(t, rig.h.engine(t), run.terminal)
+	last := acc933Last(t, engine, run.terminal)
 	require.Equal(t, runDone, stateOf(last.Status.Status), "the run ends done: %v", last.Status.Error)
 	require.Len(t, rig.h.forge.opened, 2)
 	assert.True(t, strings.HasSuffix(rig.h.forge.opened[0], "|main|bb-4"), rig.h.forge.opened[0])
