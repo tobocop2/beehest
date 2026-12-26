@@ -97,6 +97,14 @@ func (l *Ledger) EndCall(ctx context.Context, id, session string, cost sql.NullF
 	return nil
 }
 
+// Release ends the running mark of the execution id and leaves its row as it is, so the sums count what the row holds. It does nothing for an execution with no mark.
+func (l *Ledger) Release(id string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	delete(l.running, id)
+}
+
 // TreeSpend sums the cost of every execution of one item tree. The tree is the id of its root run.
 // An execution that runs in this process adds 0 until it ends. A row of another process with no cost is unknown.
 func (l *Ledger) TreeSpend(ctx context.Context, tree string) (Sum, error) {

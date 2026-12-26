@@ -194,6 +194,9 @@ func (e *Engine) runAgent(ctx, claim context.Context, holder *attempt, in PhaseI
 		return PhaseOutput{}, err
 	}
 
+	// The running mark of the execution ends here at the latest. After a panic the row keeps its bound, and the sums count it.
+	defer e.ledger.Release(execution)
+
 	request := e.agentRequest(ctx, holder, in, data, lost)
 	defer e.watch(ctx, in, &request)()
 
