@@ -113,6 +113,7 @@ A step author must know these limits:
 - **Tokens, no dollars.** Gemini reports the tokens of the process on its result line and no cost, so a cost cap refuses the run. A step that resumes a session counts the tokens of that run only.
 - **The final text is the last whole message.** Gemini sends a message in chunks. The adapter joins the chunks, and a tool call starts a new message.
 - **No skill proof.** The profile has no skill line, so a step with the `skill` keyword does not start on Gemini.
+- **A declared skill keeps its name.** A step that declares a skill does not start when `.gemini/skills` or `.agents/skills` of the work folder holds a skill with the same name. The note names the file.
 - **A sandboxed step trusts its work folder.** Gemini does not run in a folder that it does not trust, so beehest sets `GEMINI_CLI_TRUST_WORKSPACE=true`. A trusted folder can configure the CLI, so a sandboxed step does not start when the work folder holds `.gemini/settings.json` or `.gemini/agents`. The other files that Gemini reads there, such as `GEMINI.md` and skills, still reach the step.
 - **A lost run starts again.** The adapter returns a transcript path that no file holds, so a step after a lost run starts again with the note.
 - **Not proven with a hosted model, and not recorded on a real install.** `make test-real-tools` runs the Gemini binary under the enforcer against a stand-in model. The tests use streams that follow the output types of Gemini 0.72.0. A recording of a real run, and a run with a hosted model, are owed.

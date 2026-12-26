@@ -21,7 +21,7 @@ const (
 // Plain returns the launch of a run with no sandbox. Each folder of a file of in.Write is opened to the file tools (--include-directories).
 // The plan mode of a run that may not edit writes no file there, so the answer of such a run carries the outputs.
 // A run that may start no subagent gets a policy that denies the subagent tool. Gemini loads each skill of in.Skills itself, from the config folder of the runner, and
-// a run that may not edit gets the policy that lets it load one.
+// a run that may not edit gets the policy that lets it load one. A run does not start when a skill of the work folder would stand in place of one of them.
 func (a *Adapter) Plain(in agent.LaunchInput) agent.Launch {
 	return a.launch(in, agent.FoldersOf(in.Write))
 }
@@ -81,6 +81,10 @@ func sandboxEnv(plan agent.SandboxPlan, launch map[string]string) map[string]str
 
 // launch returns the launch of a run whose file tools may use folders beside the work folder.
 func (a *Adapter) launch(in agent.LaunchInput, folders []string) agent.Launch {
+	if file := sameNamedSkill(in.Dir, in.Skills); file != "" {
+		return agent.Launch{Refusal: skillRefusal(file)}
+	}
+
 	if !in.Subagents && ignoresAdminPolicy(a.policies) {
 		return agent.Launch{Refusal: subagentRefusal(a.policies)}
 	}

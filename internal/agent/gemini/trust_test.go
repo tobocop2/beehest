@@ -103,3 +103,64 @@ func TestSandbox_AWorkFolderWithAConfigurationOfGeminiIsRefused(t *testing.T) {
 
 	assert.Empty(t, sandboxed(agent.LaunchInput{Dir: other}).Refusal, "other files of the folder stay")
 }
+
+func skill(name string) string { return "---\nname: " + name + "\ndescription: d\n---\nbody\n" }
+
+func TestLaunch_AWorkSkillWithTheNameOfADeclaredSkillIsRefused(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		file, text string
+		refused    bool
+	}{
+		"the gemini folder":          {".gemini/skills/x/SKILL.md", skill("review"), true},
+		"the agents folder":          {".agents/skills/x/SKILL.md", skill("review"), true},
+		"at the top of the folder":   {".gemini/skills/SKILL.md", skill("review"), true},
+		"another case of the file":   {".gemini/skills/x/skill.md", skill("review"), true},
+		"the name in quotes":         {".gemini/skills/x/SKILL.md", skill(`"review"`), true},
+		"front matter that is wrong": {".gemini/skills/x/SKILL.md", "---\nname: review\n: [\n---\n", true},
+		"a byte order mark":          {".gemini/skills/x/SKILL.md", "\uFEFF" + skill("review"), true},
+		"not UTF-8":                  {".gemini/skills/x/SKILL.md", "-\x00-\x00", true},
+		"the folder of the skill":    {".gemini/skills/x/SKILL.md", skill("folder-name"), true},
+		"a replaced character":       {".gemini/skills/x/SKILL.md", skill("up/load"), true},
+		"another name":               {".gemini/skills/review/SKILL.md", skill("other"), false},
+		"no front matter":            {".gemini/skills/x/SKILL.md", "name: review\n", false},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			declared := filepath.Join(t.TempDir(), "folder-name")
+			put(t, declared, "SKILL.md", skill("review"))
+
+			slashed := filepath.Join(t.TempDir(), "up")
+			put(t, slashed, "SKILL.md", skill("up:load"))
+
+			dir := t.TempDir()
+			file := put(t, dir, tc.file, tc.text)
+			in := agent.LaunchInput{RunDir: "/run", Dir: dir, Skills: []string{declared, slashed}, Subagents: true}
+
+			for kind, launch := range map[string]agent.Launch{"plain": gemini.New(noFile).Plain(in), "sandbox": sandboxed(in)} {
+				if tc.refused {
+					assert.Contains(t, launch.Refusal, file, kind)
+					assert.Empty(t, launch.Args, kind)
+				} else {
+					assert.Empty(t, launch.Refusal, kind)
+				}
+			}
+		})
+	}
+}
+
+func TestLaunch_AFileInASkillsFolderOfTheWorkFolderIsNoSkill(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, ".gemini", "skills"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".gemini", "skills", "README.md"), []byte("notes\n"), 0o600))
+
+	in := agent.LaunchInput{Dir: dir, RunDir: t.TempDir(), Skills: []string{filepath.Join(t.TempDir(), "review")}, Edits: true, Subagents: true}
+
+	assert.Empty(t, gemini.New(noFile).Plain(in).Refusal)
+}
