@@ -212,6 +212,7 @@ type Launch struct {
 
 // LaunchInput is what one step asks of the launch of its CLI.
 // RunDir is the folder of the run: a path in Launch.Files is relative to it, and the arguments or the variables of the launch can name a file in it.
+// Dir is the work folder of the run (Spec.Dir).
 // Write lists the files that the file tools of the run may read and write, each by its exact path (Spec.Write): the launch opens each one, and in a sandbox to the shell too.
 // OpenCode has no write tool in a run that may not edit, so there the shell writes the file, and the launch says so in PromptEnd.
 // Skills lists the folder of each skill that the run loads (Spec.Skills): the launch copies each one into the run folder and loads it, if the CLI has a way to load it.
@@ -219,6 +220,7 @@ type Launch struct {
 // Subagents is true for a run that may start subagents (Spec.Subagents). For any other run the launch takes the subagent tools of the CLI away, or refuses.
 type LaunchInput struct {
 	RunDir    string
+	Dir       string
 	Write     []string
 	Skills    []string
 	Edits     bool
