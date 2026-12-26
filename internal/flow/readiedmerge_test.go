@@ -1,6 +1,8 @@
 package flow
 
 import (
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -153,6 +155,26 @@ func TestReadiedMerge_TheWaitHasALimit(t *testing.T) {
 	assert.Equal(t, merge.StageRun, rig.merger.stages[startReads-1])
 	assert.Equal(t, merge.StageLast, rig.merger.stages[readiedReads-1])
 	assert.Len(t, rig.merger.given, 1, "nothing is merged")
+	assert.Equal(t, []string{"1:true"}, rig.host.pr.marked())
+}
+
+func TestReadiedMerge_ChecksThatCannotBeReadInTheWaitMergeNothingAndNameTheRead(t *testing.T) {
+	t.Parallel()
+
+	rig := readiedRig(t)
+	ready := shipPull(t, rig.heads["1"], map[string]any{"baseRefName": "main", "headRefName": "1"})
+	world := &landWorld{shipWorld: &shipWorld{pull: ready, checksErr: errors.New("the forge gave no checks")}, repo: rig.repo}
+	forge := &forgeMerger{worlds: map[string]*landWorld{"1": world}, lines: map[string][]string{}}
+	rig.merger.over = forge.Await
+
+	_, err := rig.walk(t, rig.call("1", ""))
+
+	require.NoError(t, err)
+	assert.Contains(t, rig.reportLine(t), fmt.Sprintf("1:REFUSE: cannot read the checks for #%d", testPull))
+	assert.Contains(t, forge.said("1"), "the forge gave no checks", "the run record holds the answer of the forge")
+	assert.Len(t, rig.merger.stages, readiedReads, "the wait reads until its last read")
+	assert.Len(t, rig.merger.given, 1, "nothing is merged")
+	assert.Equal(t, "README", rig.mainFiles(t))
 	assert.Equal(t, []string{"1:true"}, rig.host.pr.marked())
 }
 
