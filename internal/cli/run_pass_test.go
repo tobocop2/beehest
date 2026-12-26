@@ -40,6 +40,15 @@ func TestRun_AReplaceOfAnOpenRunThatIsNoPassStillNamesNone(t *testing.T) {
 	assert.Equal(t, []string{""}, rig.runner.continues, "a replace of a run that is no pass cancels it")
 }
 
+func TestRun_TheHelpSaysACapWaitDoesNotSeeANewRunner(t *testing.T) {
+	t.Parallel()
+
+	code, stdout, stderr := newRig(t).bare(t, "run", "--help")
+
+	require.Equal(t, 0, code, stderr)
+	assert.Contains(t, stdout, "A run that waits on a usage cap does not read the pool again before the reset, so a new runner or a raised cap needs beehest cancel --run <run id> and a new run.")
+}
+
 func TestRun_TheHelpSaysAReplaceJoinsAnOpenPass(t *testing.T) {
 	t.Parallel()
 
