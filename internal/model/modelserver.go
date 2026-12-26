@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -42,8 +43,13 @@ func checkHostAndPort(u *url.URL) error {
 }
 
 // CheckKeyEnv refuses a name that is not the name of a variable, or that does not mark a secret: beehest removes the value of a variable from its output
-// only when its name marks a secret. Its error does not quote the name, because a key written there by mistake would be printed.
+// only when its name marks a secret. It also refuses a name of StepDeniedEnv, because the step gets the key. Its error does not quote the name, because a
+// key written there by mistake would be printed.
 func CheckKeyEnv(name string) error {
+	if slices.Contains(StepDeniedEnv(), name) {
+		return errors.New("no step gets this variable, because it holds a forge token, the SSH agent or the database. Give the key of the model server a variable of its own, such as LOCAL_MODEL_KEY")
+	}
+
 	if !envNamePattern.MatchString(name) || !SecretEnvName(name) {
 		return errors.New("write the name of a variable that ends in _KEY or holds TOKEN or SECRET, such as LOCAL_MODEL_KEY. Write no key here")
 	}

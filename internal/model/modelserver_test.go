@@ -58,6 +58,10 @@ func TestCheckKeyEnv_TakesOnlyTheNameOfASecretVariable(t *testing.T) {
 		require.Error(t, err, name)
 		assert.NotContains(t, err.Error(), name)
 	}
+
+	for _, name := range []string{"GH_TOKEN", "GITLAB_TOKEN"} {
+		require.ErrorContains(t, model.CheckKeyEnv(name), "no step gets this variable", name)
+	}
 }
 
 func TestRunner_ARunnerWithNoModelServerHasTheTextItHadBefore(t *testing.T) {
