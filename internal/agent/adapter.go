@@ -194,6 +194,7 @@ const (
 // A path must be local: no absolute path and no "..". The runner removes the folder when the run ends.
 // Copies maps a local path inside the run folder to a folder that the runner copies there, with its files, before the CLI starts.
 // LoginCopies does the same for the login folder of a confined run (SandboxPlan.LoginFolder), for a CLI that reads a folder from there only. The launch of a run with no sandbox leaves it empty.
+// LoginFiles is Files for the login folder of a confined run.
 // PromptEnd is text that the runner puts after the prompt of the step, such as an instruction that only this CLI needs. The recorded prompt does not hold it.
 // AnswerFile is the output file that the last line of the answer fills, for a CLI that cannot write it, or "" (WithAnswer).
 // Refusal, when set, says why the CLI cannot start with what the step asks. The runner starts nothing and puts it in the note of the result.
@@ -203,6 +204,7 @@ type Launch struct {
 	Files       map[string]string
 	Copies      map[string]string
 	LoginCopies map[string]string
+	LoginFiles  map[string]string
 	Prompt      PromptMode
 	PromptEnd   string
 	AnswerFile  string
@@ -212,6 +214,7 @@ type Launch struct {
 
 // LaunchInput is what one step asks of the launch of its CLI.
 // RunDir is the folder of the run: a path in Launch.Files is relative to it, and the arguments or the variables of the launch can name a file in it.
+// Dir is the work folder of the run (Spec.Dir), and ConfigDir the config folder that the CLI reads (Spec.ConfigFolder).
 // Write lists the files that the file tools of the run may read and write, each by its exact path (Spec.Write): the launch opens each one, and in a sandbox to the shell too.
 // OpenCode has no write tool in a run that may not edit, so there the shell writes the file, and the launch says so in PromptEnd.
 // Skills lists the folder of each skill that the run loads (Spec.Skills): the launch copies each one into the run folder and loads it, if the CLI has a way to load it.
@@ -219,6 +222,8 @@ type Launch struct {
 // Subagents is true for a run that may start subagents (Spec.Subagents). For any other run the launch takes the subagent tools of the CLI away, or refuses.
 type LaunchInput struct {
 	RunDir    string
+	Dir       string
+	ConfigDir string
 	Write     []string
 	Skills    []string
 	Edits     bool

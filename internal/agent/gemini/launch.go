@@ -27,22 +27,56 @@ func (a *Adapter) Plain(in agent.LaunchInput) agent.Launch {
 }
 
 // Sandbox returns the launch of Plain with the sandbox of Gemini off and its temporary files in the temporary folder of the plan.
-// GEMINI_CLI_HOME names the login folder of the run, also for a runner with no config folder, and a copy of each skill of in.Skills lies there, because the
-// skills folder of the runner is closed to the run. The Go module cache of the plan is open to the file tools and to the go command of the shell. The
-// enforcer keeps it read only.
+// GEMINI_CLI_HOME names the login folder of the run, also for a runner with no config folder. A copy of each skill of in.Skills lies there, because the
+// skills folder of the runner is closed to the run, and so does a settings file with the login method of the runner and nothing else of it.
+// The work folder is trusted, so a run does not start when the work folder holds a configuration that Gemini would load. The Go module cache of the plan
+// is open to the file tools and to the go command of the shell. The enforcer keeps it read only.
 func (a *Adapter) Sandbox(plan agent.SandboxPlan, in agent.LaunchInput) agent.Launch {
+	box := a.launch(in, sandboxFolders(plan, in))
+	if box.Refusal != "" {
+		return box
+	}
+
+	settings, refusal := trustedRun(in)
+	if refusal != "" {
+		return agent.Launch{Refusal: refusal}
+	}
+
+	box.Env, box.LoginCopies = sandboxEnv(plan, box.Env), skillCopies(in.Skills)
+
+	if settings != "" {
+		box.LoginFiles = map[string]string{filepath.Join(settingsFolder, settingsName): settings}
+	}
+
+	return box
+}
+
+// sandboxFolders returns the folders that the file tools of a sandboxed run may use beside the work folder.
+func sandboxFolders(plan agent.SandboxPlan, in agent.LaunchInput) []string {
 	folders := agent.FoldersOf(in.Write)
 	if plan.ModuleCache != "" {
 		folders = append(folders, plan.ModuleCache)
 	}
 
-	box := a.launch(in, folders)
-	env := map[string]string{homeVar: plan.LoginFolder(), "GEMINI_SANDBOX": "false", "TMPDIR": plan.Temp, "TMPPREFIX": filepath.Join(plan.Temp, "zsh")}
-	maps.Copy(env, plan.ConfinedGoEnv())
-	maps.Copy(env, box.Env)
-	box.Env, box.LoginCopies = env, skillCopies(in.Skills)
+	return folders
+}
 
-	return box
+// trustedRun returns the settings file of a run that trusts its work folder, or why that run does not start.
+func trustedRun(in agent.LaunchInput) (string, string) {
+	if config := workConfig(in.Dir); config != "" {
+		return "", configRefusal(config)
+	}
+
+	return loginSettings(in.ConfigDir)
+}
+
+// sandboxEnv returns the variables of a sandboxed run: its own, the ones of the confined go command of the plan, and those of launch.
+func sandboxEnv(plan agent.SandboxPlan, launch map[string]string) map[string]string {
+	env := map[string]string{homeVar: plan.LoginFolder(), "GEMINI_SANDBOX": "false", trustVar: "true", "TMPDIR": plan.Temp, "TMPPREFIX": filepath.Join(plan.Temp, "zsh")}
+	maps.Copy(env, plan.ConfinedGoEnv())
+	maps.Copy(env, launch)
+
+	return env
 }
 
 // launch returns the launch of a run whose file tools may use folders beside the work folder.

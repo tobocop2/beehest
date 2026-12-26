@@ -51,9 +51,10 @@ func TestSandbox_TurnsTheNativeSandboxOffAndKeepsTheTemporaryFilesInTheTemporary
 
 	got := gemini.New(noFile).Sandbox(plan, agent.LaunchInput{RunDir: runDir, Subagents: true})
 
-	assert.Equal(t, map[string]string{"GEMINI_CLI_HOME": "/state/temp/login", "GEMINI_SANDBOX": "false", "TMPDIR": "/state/temp", "TMPPREFIX": "/state/temp/zsh"}, got.Env)
+	assert.Equal(t, map[string]string{"GEMINI_CLI_HOME": "/state/temp/login", "GEMINI_SANDBOX": "false", "GEMINI_CLI_TRUST_WORKSPACE": "true", "TMPDIR": "/state/temp", "TMPPREFIX": "/state/temp/zsh"}, got.Env)
 	assert.Empty(t, got.Args)
 	assert.Empty(t, got.LoginCopies)
+	assert.Empty(t, got.LoginFiles)
 }
 
 func TestSandbox_TheModuleCacheIsOpenToTheFileToolsAndToTheGoCommand(t *testing.T) {

@@ -494,16 +494,18 @@ func launchWords(spec Spec, p Profile, runDir string) (Launch, []string, string)
 		return Launch{}, nil, problem
 	}
 
-	return launch, words, cmp.Or(writeFiles(runDir, launch.Files), copyFolders(runDir, launch.Copies), copyToLogin(spec, launch.LoginCopies))
+	return launch, words, cmp.Or(writeFiles(runDir, launch.Files), copyFolders(runDir, launch.Copies), fillLogin(spec, launch))
 }
 
-// copyToLogin copies each folder of copies into the login folder of a confined run. It returns why it cannot, or "".
-func copyToLogin(spec Spec, copies map[string]string) string {
-	if len(copies) == 0 {
+// fillLogin writes the login files and the login copies of the launch into the login folder of a confined run. It returns why it cannot, or "".
+func fillLogin(spec Spec, launch Launch) string {
+	if len(launch.LoginCopies) == 0 && len(launch.LoginFiles) == 0 {
 		return ""
 	}
 
-	return copyFolders(loginFolder(spec), copies)
+	folder := loginFolder(spec)
+
+	return cmp.Or(copyFolders(folder, launch.LoginCopies), writeFiles(folder, launch.LoginFiles))
 }
 
 // commandOf returns the command of the run with the environment env: the words that start the CLI, then the arguments, with the prompt and its end
@@ -671,7 +673,10 @@ func argsOf(spec Spec, p Profile, launch Launch, later []string) []string {
 // launchOf returns what the adapter adds to the start: the sandbox of the spec, or the plain launch when the spec has no sandbox.
 // Both carry the files that the spec opens to the file tools and the skills of the spec.
 func launchOf(spec Spec, runDir string) Launch {
-	in := LaunchInput{RunDir: runDir, Write: spec.Write, Skills: spec.Skills, Edits: !spec.NoEdits, Subagents: spec.Subagents}
+	in := LaunchInput{
+		RunDir: runDir, Dir: spec.Dir, ConfigDir: spec.ConfigFolder, Write: spec.Write, Skills: spec.Skills,
+		Edits: !spec.NoEdits, Subagents: spec.Subagents,
+	}
 
 	if spec.Sandbox == nil {
 		return spec.Adapter.Plain(in)
