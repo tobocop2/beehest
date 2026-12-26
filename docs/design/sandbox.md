@@ -400,6 +400,7 @@ The `seatbelt` enforcer runs the command under `sandbox-exec` with a Seatbelt pr
 - allows TCP connect to the port of the proxy on localhost only;
 - grants no unix socket;
 - lets a command read the arguments, the environment, the program path and the open files of itself only. It reads those of no other process, beehest and the children of the command included. It can still list the processes of the machine, with the number and the short name of each. A program that asks macOS for the command line of its child gets an error, such as `info()` of a Java `ProcessHandle`, and `lsof` does not work;
+- lets a command signal the processes of its own sandbox only, so the time limit of a gate step ends the process group of the step. A child that left the group can live on (see [the gaps of a job on this machine](hosts.md#a-host-job-on-this-machine)). A command cannot signal beehest, a command of another sandbox that runs at the same time, or any other process of the user;
 - allows a Mach service lookup by name only, for the few services that the system libraries need (user and group names, logging, preferences, notifications). A command cannot reach launchd or any other service to start a job. A plan with `keychain` set adds the lookup of securityd (`com.apple.SecurityServer`) and nothing else.
 
 The profile text holds no path. beehest passes each path to `sandbox-exec` as a `-D` parameter, so a path cannot add a rule. A command can stat any path, but it cannot read a file that the plan does not list.
