@@ -1070,14 +1070,27 @@ func stepLimited(spec model.GateSpec, command string) string {
 }
 
 // resetProbe sets the positional parameters of the wrap to the words that give INT and QUIT their default handling. An `env` with the option does
-// it. The `env` of macOS, of busybox and of BSD lacks the option, as GNU before 8.31 and uutils before 0.6 do, and there perl does it. On a host with
-// neither, the parameters stay empty and `timeout` starts bare.
-const resetProbe = `if env --default-signal=INT,QUIT true >/dev/null 2>&1; then set -- env --default-signal=INT,QUIT; ` +
-	`elif perl -e 1 >/dev/null 2>&1; then set -- perl -e ` + perlReset + `; fi; `
+// it. The `env` of macOS, of busybox and of BSD lacks the option, as GNU before 8.31 and uutils before 0.6 do, and there perl does it, when the same
+// words pass resetCheck in time. On a host with neither, the parameters stay empty and `timeout` starts bare.
+// The check has no output that a leftover process can hold open. `timeout` leads its group, so the KILL after the wait ends what perl left in that group.
+// Perl starts without PERL5OPT and PERL5LIB. Its first two arguments hold their values, each after an x and empty when not set, and it gives them to the step.
+const resetProbe = `if env --default-signal=INT,QUIT true >/dev/null 2>&1; then set -- env --default-signal=INT,QUIT; else ` +
+	`set -- perl -e ` + perlReset + ` "${PERL5OPT+x$PERL5OPT}" "${PERL5LIB+x$PERL5LIB}"; ` +
+	`(unset PERL5OPT PERL5LIB; exec timeout --kill-after=1 ` + resetCheckLimit + ` sh -c ` + resetCheck + ` sh "$@") </dev/null >/dev/null 2>&1 & p=$!; ` +
+	`if wait "$p" 2>/dev/null; then unset PERL5OPT PERL5LIB; else set --; fi; kill -s KILL -- "-$p" 2>/dev/null; p=; fi; `
 
-// perlReset is the perl program, quoted for the shell, that resets INT and QUIT and then becomes the program of its arguments. It exits 127 when
-// that program cannot start, as a shell does.
-const perlReset = `'$SIG{INT} = $SIG{QUIT} = "DEFAULT"; exec @ARGV; print STDERR "$ARGV[0]: $!\n"; exit 127'`
+// resetCheck is the shell program, quoted for the shell, that says whether the words of its arguments start a command. The command ends with the number
+// that it reads from its stdin. The arguments of perl do not hold the number, and two numbers refuse a perl that always ends with the same status.
+const resetCheck = `'for n in 41 42; do echo "$n" | "$@" sh -c "read -r n; exit \$n"; [ "$?" = "$n" ] || exit 1; done'`
+
+// resetCheckLimit is the seconds after which `timeout` sends TERM to the check of perl. The KILL comes one second later.
+const resetCheckLimit = "4"
+
+// perlReset is the perl program, quoted for the shell, that sets the two variables of resetProbe again, resets INT and QUIT and then becomes the program of
+// its other arguments. It exits 127 when that program cannot start, as a shell does. PERL_UNICODE can make perl decode its arguments, so the program turns
+// a decoded value back into its bytes.
+const perlReset = `'for my $name ("PERL5OPT", "PERL5LIB") { my $held = shift @ARGV; utf8::encode($held) if utf8::is_utf8($held); $ENV{$name} = substr $held, 1 if $held ne "" } ` +
+	`$SIG{INT} = $SIG{QUIT} = "DEFAULT"; exec @ARGV; print STDERR "$ARGV[0]: $!\n"; exit 127'`
 
 // The exit statuses that `timeout` gives for a step that it killed: 124 after TERM, and 137 (128 plus KILL) when it had to send KILL.
 const (
