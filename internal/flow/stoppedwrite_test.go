@@ -198,12 +198,17 @@ func TestSpend_TheEngineStopsInTimeWhileTheEndWriteOfAStoppedStepIsBlocked(t *te
 
 		select {
 		case err := <-stopped:
-			t.Log("the stop of the engine returned", err)
+			// The run still waits for its write, so the stop says that it did not wait for the run to its end.
+			require.ErrorContains(t, err, "shutdown timed out after 10s waiting for: workflows")
 		case <-time.After(15 * time.Second):
 			assert.Fail(t, "the engine did not stop while the end write was blocked")
 		}
 
 		run.held.release()
+		require.Error(t, <-run.ran, "a step that a timeout stopped fails its run")
+
+		// The cleanup of the rig stops the engine again, and the engine answers with the error of its first stop.
+		run.engine.downErr = nil
 	})
 }
 
