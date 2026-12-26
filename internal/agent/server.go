@@ -488,9 +488,10 @@ func (s serving) ask(ctx context.Context, c confinement, cmd *exec.Cmd, port int
 	argv := slices.Concat(s.words, s.server.Models(loopbackURL(port)))
 
 	return untilNamed(ctx, func() (string, error) {
-		printed, errs, err := runConfined(ctx, c, cmd.Dir, argv, cmd.Env)
+		// The error text of the CLI can hold its config, so the message leaves it out.
+		printed, _, err := runConfined(ctx, c, cmd.Dir, argv, cmd.Env)
 		if err != nil {
-			return "", fmt.Errorf("ask the server of the CLI for the models: %w: %s", err, strings.TrimSpace(errs))
+			return "", fmt.Errorf("ask the server of the CLI for the models: %w", err)
 		}
 
 		return s.server.BaseURL(printed, s.model)

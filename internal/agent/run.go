@@ -153,6 +153,8 @@ type Spec struct {
 	// Scope, when set, is the name of the systemd user scope that the CLI runs in, outside the enforcer when the run has one. The run stops the scope after the CLI exits,
 	// so no process that the run started stays, also one that called setsid. An empty Scope starts no scope. The run does not start when the scope cannot start.
 	Scope string
+	// hidden holds the texts of the config files of the CLI that the error output must not keep (configValues).
+	hidden []string
 }
 
 // Result is what a run left behind. Stderr is the redacted tail of the error stream.
@@ -404,6 +406,7 @@ func launchRun(ctx context.Context, spec Spec, p Profile, runDir string, clock t
 		return Result{Outcome: OutcomeNotStarted, Note: problem}
 	}
 
+	spec.hidden = configValues(spec, p)
 	talk, spec := newTalker(ctx, spec, p, launch)
 
 	cmd, s, problem := commandAndServer(ctx, spec, p, launch, runDir, words, version, &net.ListenConfig{})
@@ -780,10 +783,12 @@ func newStreams(spec Spec, cancel context.CancelCauseFunc) (*redactWriter, *reda
 
 	secrets := newRedactor(spec.Token)
 	secrets.next = spec.Redact
+	hiding := newRedactor(append([]string{spec.Token}, spec.hidden...)...)
+	hiding.next = spec.Redact
 	tail := proc.NewTail(tailBytes)
 
 	return &redactWriter{out: log, redactor: secrets, limit: maxLineBytes},
-		&redactWriter{out: tail, redactor: secrets, limit: maxLineBytes}, tail, counter
+		&redactWriter{out: tail, redactor: hiding, limit: maxLineBytes}, tail, counter
 }
 
 func finish(ctx context.Context, cmd *exec.Cmd, runErr, flushErr error, tail *proc.Tail) Result {

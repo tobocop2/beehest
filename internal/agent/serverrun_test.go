@@ -128,11 +128,12 @@ const servedScript = `#!/bin/bash
 here=$(dirname "$0")
 case "$1" in
 serve)
-  if [ -e "$here/serverexit" ]; then echo "the server failed" >&2; code=$(cat "$here/serverexit"); exit "${code:-4}"; fi
+  if [ -e "$here/serverexit" ]; then echo "the server failed" >&2; cat "$here/prints" >&2 2>/dev/null; code=$(cat "$here/serverexit"); exit "${code:-4}"; fi
   exec "$(cat "$here/server")" ` + serveArg + ` "$2" "$(cat "$here/mode" 2>/dev/null)" "$here" ;;
 models)
   echo "$*" >> "$here/asks"
   cat "$here/models"
+  cat "$here/prints" >&2 2>/dev/null
   exit "$(cat "$here/modelsexit" 2>/dev/null || echo 0)" ;;
 esac
 if [ ! -e "$here/announced" ]; then : > "$here/early"; fi
@@ -455,6 +456,59 @@ func TestRunner_AConfinedServedStepWhoseModelsAskFailsDoesNotStart(t *testing.T)
 	assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
 	assert.Contains(t, got.Note, "ask the server of the CLI for the models: exit status 3")
 	assert.NoFileExists(t, filepath.Join(f.records, "args"), "the step never ran")
+}
+
+func TestRunner_TheNoteOfAFailedModelsAskHoldsNoErrorTextOfTheCli(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, _ := confined(t, "")
+	f.spec.Model = "p/m"
+	withServer(t, f, map[string]string{"models": "", "modelsexit": "3", "prints": "apiKey made-up-key-1234567\n"})
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
+	assert.Contains(t, got.Note, "exit status 3")
+	assert.NotContains(t, got.Note+got.Stderr, "made-up")
+}
+
+// printsConfig is a served adapter whose CLI reads the config file.
+type printsConfig struct {
+	served
+	file string
+}
+
+func (a printsConfig) Profile() agent.Profile {
+	profile := a.served.Profile()
+	profile.Configs = func(map[string]string, string, string) []string { return []string{a.file, a.file + ".missing"} }
+
+	return profile
+}
+
+func TestRunner_TheErrorOutputThatAResultKeepsHoldsNoValueOfTheConfigOfTheCli(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	cases := map[string]struct{ config, prints string }{
+		"the file as it is":  {"{\n  \"apiKey\": \"made-up-key-1234567\",}} oops\n", "--- input\n  \"apiKey\": \"made-up-key-1234567\",}} oops\n"},
+		"a value alone":      {`{"provider":{"p":{"options":{"apiKey":"made-up-key-1234567"}}}}`, "expected a number, got made-up-key-1234567\n"},
+		"an escaped value":   {`{"apiKey":"made-up\u002dkey-1234567"}`, "got made-up-key-1234567\n"},
+		"a line of no value": {"provider made-up-key-1234567\n", "bad line: provider made-up-key-1234567\n"},
+	}
+
+	for name, tc := range cases { //nolint:paralleltest // t.Setenv changes PATH for the process
+		t.Run(name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "config.json")
+			require.NoError(t, os.WriteFile(file, []byte(tc.config), 0o600))
+
+			f, _ := confined(t, "")
+			f.spec.Model = "p/m"
+			withServer(t, f, map[string]string{"serverexit": "", "prints": tc.prints})
+			adapter, ok := f.spec.Adapter.(served)
+			require.True(t, ok)
+			f.spec.Adapter = printsConfig{adapter, file}
+
+			got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+			assert.Contains(t, got.Stderr, "the server failed", got.Note)
+			assert.NotContains(t, got.Stderr+got.Note, "made-up-key")
+		})
+	}
 }
 
 func TestRunner_AConfinedServedStepWhoseModelsAnswerCannotBeReadDoesNotStart(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process

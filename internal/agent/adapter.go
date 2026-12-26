@@ -37,6 +37,9 @@ type Profile struct {
 	// SessionTotal returns the token total of a session from its transcript file, for a CLI that reports the total of the whole session (Seen.Thread). The run of a
 	// resumed session counts its tokens from that total. A nil SessionTotal means the CLI reports the tokens of one run.
 	SessionTotal func(transcript string) Tokens
+	// Configs returns the config files that the CLI of a run can read, from the environment of the engine, the config folder of the runner and the work folder. The error
+	// output that a result keeps holds no value of them. A nil Configs means the CLI prints no config.
+	Configs func(env map[string]string, configDir, dir string) []string
 	// Holds asks the CLI whether the session with the given id is stored for the login folder configDir and the work folder dir. env is the environment of the
 	// engine: the question runs with the same allow-listed environment as a run of the step. A start that follows a lost run resumes the session only when
 	// Holds says yes. A nil Holds means the check is that the file at TranscriptPath exists. Every call that Holds makes to the CLI goes through ask, which
