@@ -525,27 +525,34 @@ func (c *Client) rewindOnQueue(id, queue string, from int) error {
 const rewindTries = 10
 
 // rewindRow rewinds the run in the store. Postgres undoes a rewind when another connection writes the row of the run meanwhile.
-// A rewind that was undone runs again while the run is still as was, the row that the caller decided on.
+// A rewind that was undone runs again while the run is still as was, the row that the caller decided on. A rewind that fails because another process resumed the run says so.
 func (c *Client) rewindRow(was dbos.WorkflowStatus, opts ...dbos.RewindWorkflowOption) error {
 	var undone error
 
 	for range rewindTries {
-		_, err := dbos.RewindWorkflow[any](c.flow, was.ID, opts...)
-		if !trackerstore.IsConflict(err) {
-			return err
+		if _, undone = dbos.RewindWorkflow[any](c.flow, was.ID, opts...); undone == nil {
+			return nil
 		}
 
-		if err := c.requireSameEnd(was); err != nil {
+		if err := c.endsRewind(was, undone); err != nil {
 			return err
 		}
-
-		undone = err
 	}
 
 	return fmt.Errorf("another process keeps writing the run %s, so it did not resume. Wait until the other beehest command on the run ends, then resume the run again: %w", was.ID, undone)
 }
 
-// requireSameEnd refuses a run that another process resumed, finished, closed or ended again since was was read. DBOS writes the completion time only at the end of a run and clears it when the run goes on.
+// endsRewind is the error that ends the tries of a rewind that failed with err. It is nil when another write undid the rewind and the run is still as was.
+func (c *Client) endsRewind(was dbos.WorkflowStatus, err error) error {
+	changed := c.requireSameEnd(was)
+	if errors.Is(changed, ErrWrongState) || trackerstore.IsConflict(err) {
+		return changed
+	}
+
+	return err
+}
+
+// requireSameEnd refuses a run that is open, and one that another process resumed, finished, closed or ended again since was was read. DBOS writes the completion time only at the end of a run and clears it when the run goes on.
 func (c *Client) requireSameEnd(was dbos.WorkflowStatus) error {
 	if err := c.flow.Err(); err != nil {
 		return fmt.Errorf("resume the run %s: %w", was.ID, err)
@@ -556,8 +563,9 @@ func (c *Client) requireSameEnd(was dbos.WorkflowStatus) error {
 		return err
 	}
 
-	if now.Status != was.Status || !now.CompletedAt.Equal(was.CompletedAt) {
-		return fmt.Errorf("%w: another process changed %s during the resume, and it is now %s. Run beehest status to see the run", ErrWrongState, was.ID, stateOf(now.Status))
+	state := stateOf(now.Status)
+	if state == runQueued || state == runRunning || now.Status != was.Status || !now.CompletedAt.Equal(was.CompletedAt) {
+		return fmt.Errorf("%w: another process changed %s during the resume, and it is now %s. Run beehest status to see the run", ErrWrongState, was.ID, state)
 	}
 
 	return nil
