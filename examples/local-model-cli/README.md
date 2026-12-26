@@ -65,7 +65,7 @@ cp -R gemini codex ~/.config/beehest-local-model/
 cp project-gemini.star <config folder>/projects/<name>.star    # or project-codex.star
 ```
 
-Set `source` in the project file to your repository. In the shell that runs beehest, set the key that you chose:
+Set `source` in the project file to your repository. The gate writes its test report into `reports/`, so add the line `reports/` to the `.gitignore` of the repository and commit it. In the shell that runs beehest, set the key that you chose:
 
 ```sh
 export LOCAL_MODEL_KEY=sk-choose-a-long-text
