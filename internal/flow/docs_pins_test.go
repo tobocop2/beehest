@@ -97,7 +97,7 @@ func swarmPins() []docPin {
 	)
 
 	return []docPin{
-		{"keyword spawn.on_open", `"join" fails the call.`, []string{refuses}},
+		{"keyword spawn.on_open", `"join" fails the call, except that a resumed run goes on with an open run that it spawned itself.`, []string{refuses, "TestSpawnResume_ARoundGoesOnWithTheOpenRunsOfItsOwnItems"}},
 		{"keyword spawn.on_open", `"replace" cancels the open run with its children and starts the next attempt.`, []string{"TestReplace_ASpawnWithOnOpenReplaceCancelsTheOpenChildAndTellsItsParent"}},
 		{"keyword spawn.on_open", `The call uses "join" when left out.`, []string{refuses}},
 		{"keyword spawn.retries", "the number of times that gather or first_of starts a run again after it fails, from 0 to 10.", []string{"TestSpawnRetries_AChildThatFailsOnceStartsAgainAsItsNextAttemptAndTheRaiseDoesNotFire", retried, "TestRetry_TenRetriesAreAcceptedAndElevenAreRefused"}},

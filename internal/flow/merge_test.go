@@ -76,6 +76,10 @@ func (f *fakeMerge) snapshot() []string {
 	return slices.Clone(f.disarms)
 }
 
+func (*fakeMerge) Await(context.Context, string, string, string, MergeSettings, merge.Stage) (merge.Result, error) {
+	return merge.Result{}, errFake
+}
+
 func (f *fakeMerge) Disarm(ctx context.Context, _, item, _ string, _ MergeSettings) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

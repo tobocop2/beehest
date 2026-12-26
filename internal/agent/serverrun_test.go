@@ -1,6 +1,7 @@
 package agent_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/agent/claude"
+	"github.com/tobocop2/beehest/internal/agent/opencode"
 	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/sandbox"
 )
@@ -128,11 +130,12 @@ const servedScript = `#!/bin/bash
 here=$(dirname "$0")
 case "$1" in
 serve)
-  if [ -e "$here/serverexit" ]; then echo "the server failed" >&2; code=$(cat "$here/serverexit"); exit "${code:-4}"; fi
+  if [ -e "$here/serverexit" ]; then echo "the server failed" >&2; cat "$here/prints" >&2 2>/dev/null; code=$(cat "$here/serverexit"); exit "${code:-4}"; fi
   exec "$(cat "$here/server")" ` + serveArg + ` "$2" "$(cat "$here/mode" 2>/dev/null)" "$here" ;;
 models)
   echo "$*" >> "$here/asks"
   cat "$here/models"
+  cat "$here/prints" >&2 2>/dev/null
   exit "$(cat "$here/modelsexit" 2>/dev/null || echo 0)" ;;
 esac
 if [ ! -e "$here/announced" ]; then : > "$here/early"; fi
@@ -455,6 +458,149 @@ func TestRunner_AConfinedServedStepWhoseModelsAskFailsDoesNotStart(t *testing.T)
 	assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
 	assert.Contains(t, got.Note, "ask the server of the CLI for the models: exit status 3")
 	assert.NoFileExists(t, filepath.Join(f.records, "args"), "the step never ran")
+}
+
+func TestRunner_TheNoteOfAFailedModelsAskHoldsNoErrorTextOfTheCli(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f, _ := confined(t, "")
+	f.spec.Model = "p/m"
+	withServer(t, f, map[string]string{"models": "", "modelsexit": "3", "prints": "apiKey made-up-key-1234567\n"})
+
+	got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+
+	assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
+	assert.Contains(t, got.Note, "exit status 3")
+	assert.NotContains(t, got.Note+got.Stderr, "made-up")
+}
+
+// printsConfig is a served adapter whose CLI reads the config file of the user and opencode.json of the work folder, and prints a config between two marks.
+type printsConfig struct {
+	served
+	file string
+}
+
+func (a printsConfig) Profile() agent.Profile {
+	profile := a.served.Profile()
+	profile.Configs = func(map[string]string, string) []string { return []string{a.file, a.file + ".missing"} }
+	profile.WorkConfigs = []string{"opencode.json", ".opencode/opencode.json"}
+	profile.Echo = opencode.New().Profile().Echo
+
+	return profile
+}
+
+// printingRun returns a run that fails after its CLI prints prints, with config as the config file of the user.
+func printingRun(t *testing.T, config, prints string) *fixture {
+	t.Helper()
+
+	file := filepath.Join(t.TempDir(), "config.json")
+	require.NoError(t, os.WriteFile(file, []byte(config), 0o600))
+
+	f, _ := confined(t, "")
+	f.spec.Model = "p/m"
+	withServer(t, f, map[string]string{"serverexit": "", "prints": prints})
+	adapter, ok := f.spec.Adapter.(served)
+	require.True(t, ok)
+	f.spec.Adapter = printsConfig{adapter, file}
+
+	return f
+}
+
+func run(f *fixture) agent.Result {
+	return agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+}
+
+func TestRunner_TheErrorOutputThatAResultKeepsHoldsNoValueOfASecretKeyOfTheConfig(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	cases := map[string]struct{ config, prints string }{
+		"a value alone":           {`{"provider":{"p":{"options":{"apiKey":"made-up-key-1234567"}}}}`, "expected a number, got made-up-key-1234567\n"},
+		"an escaped value":        {`{"apiKey":"made-up\u002dkey-1234567"}`, "got made-up-key-1234567\n"},
+		"a header":                {`{"headers":{"X-Team":"made-up-key-1234567"}}`, "got made-up-key-1234567\n"},
+		"a variable of a program": {`{"environment":{"A":"{x}","PAT":"made-up-key-1234567"}}`, "got made-up-key-1234567\n"},
+		"a file with an error":    {"{\n  \"token\": \"made-up-key-1234567\",}} oops\n", "got made-up-key-1234567\n"},
+	}
+
+	for name, tc := range cases { //nolint:paralleltest // t.Setenv changes PATH for the process
+		t.Run(name, func(t *testing.T) {
+			got := run(printingRun(t, tc.config, tc.prints))
+
+			assert.Contains(t, got.Stderr, "the server failed", got.Note)
+			assert.NotContains(t, got.Stderr+got.Note, "made-up-key")
+		})
+	}
+}
+
+func TestRunner_TheErrorOutputThatAResultKeepsHoldsItsOrdinaryWords(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	line := "unknown external_directory rule: provider anthropic/claude not found"
+
+	got := run(printingRun(t, `{"model":"anthropic/claude","permission":{"external_directory":"provider"}}`, line+"\n"))
+
+	assert.Contains(t, got.Stderr, line)
+}
+
+func TestRunner_TheErrorOutputThatAResultKeepsEndsWhereTheCliStartsToPrintItsConfig(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	cases := map[string]string{
+		"a value":                          `↳ Expected object | undefined, got [{"apiKey":"made-up-value"}] provider`,
+		"a value that looks like a key":    `↳ Expected object, got made-up-value provider.p.models`,
+		"a value on the next line":         "↳ Expected string, got x\n({\"apiKey\":\"made-up-value\"}) model",
+		"more than one line":               "↳ Missing key provider\n↳ Expected string, got made-up-value model\nmade-up-value",
+		"a config that it cannot parse":    "--- JSONC Input ---\n{ made-up-value\n--- Errors ---\nInvalidSymbol at line 1, column 3\n   Line 1: { made-up-value\n--- End ---",
+		"a config with a line of an error": "--- JSONC Input ---\n--- End ---\nmadeupvalue at line 1, column 3\nmade-up-value",
+	}
+
+	for name, prints := range cases { //nolint:paralleltest // t.Setenv changes PATH for the process
+		t.Run(name, func(t *testing.T) {
+			var log bytes.Buffer
+
+			f := printingRun(t, "{}", "Configuration is invalid at /c/opencode.json\n"+prints+"\n")
+			f.spec.Log = &log
+
+			got := run(f)
+
+			assert.Equal(t, "the server failed\nConfiguration is invalid at /c/opencode.json\n"+opencode.New().Profile().Echo.Instead+"\n", got.Stderr, got.Note)
+			assert.NotContains(t, got.Note+log.String(), "made")
+		})
+	}
+}
+
+func TestRunner_TheErrorOutputThatAResultKeepsHoldsNoSecretValueOfTheConfigOfTheWorkFolder(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f := printingRun(t, "{}", "got made-up-key-1234567\n")
+	require.NoError(t, os.WriteFile(filepath.Join(f.spec.Dir, "opencode.json"), []byte(`{"apiKey":"made-up-key-1234567"}`), 0o600))
+
+	got := run(f)
+
+	assert.Contains(t, got.Stderr, "the server failed", got.Note)
+	assert.NotContains(t, got.Stderr+got.Note, "made-up-key")
+}
+
+func TestRunner_AStepWhoseWorkConfigIsNoPlainFileDoesNotStart(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	cases := map[string]struct {
+		part string
+		put  func(t *testing.T, dir string)
+	}{
+		"a pipe": {"opencode.json", func(t *testing.T, dir string) {
+			t.Helper()
+			require.NoError(t, syscall.Mkfifo(filepath.Join(dir, "opencode.json"), 0o600))
+		}},
+		"a link to no file": {"opencode.json", func(t *testing.T, dir string) {
+			t.Helper()
+			require.NoError(t, os.Symlink("nowhere", filepath.Join(dir, "opencode.json")))
+		}},
+		"a link folder": {".opencode", func(t *testing.T, dir string) {
+			t.Helper()
+			require.NoError(t, os.Symlink(t.TempDir(), filepath.Join(dir, ".opencode")))
+		}},
+	}
+
+	for name, tc := range cases { //nolint:paralleltest // t.Setenv changes PATH for the process
+		t.Run(name, func(t *testing.T) {
+			f := printingRun(t, "{}", "")
+			tc.put(t, f.spec.Dir)
+
+			got := run(f)
+
+			assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
+			assert.Equal(t, "the step did not start, because beehest reads the config files of the work folder and "+filepath.Join(f.spec.Dir, tc.part)+
+				" is not a plain file or folder that it can read. Replace it with a plain file or folder of at most 1 MiB, or remove it.", got.Note)
+		})
+	}
 }
 
 func TestRunner_AConfinedServedStepWhoseModelsAnswerCannotBeReadDoesNotStart(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process

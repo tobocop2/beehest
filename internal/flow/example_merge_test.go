@@ -360,6 +360,12 @@ func (m *forgeMerger) said(item string) string {
 	return strings.Join(m.lines[item], "\n")
 }
 
+func (m *forgeMerger) Await(ctx context.Context, _, item, head string, settings MergeSettings, stage merge.Stage) (merge.Result, error) {
+	return m.judged(ctx, item, head, settings, func(ctx context.Context, forge merge.Forge, req merge.Request) merge.Result {
+		return merge.Await(ctx, forge, req, stage)
+	})
+}
+
 func (*forgeMerger) Poll(context.Context, string, string, string, MergeSettings, bool) (merge.Result, error) {
 	return merge.Result{}, errFake
 }

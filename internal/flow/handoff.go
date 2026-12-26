@@ -338,7 +338,7 @@ func handStopped(got merge.Result) handRead {
 	switch got.Reason {
 	case merge.Transient, merge.Unsettled:
 		read.State = handDeferred
-	case merge.Plain, merge.TreeProof, merge.Queued:
+	case merge.Plain, merge.TreeProof, merge.Queued, merge.Readied:
 	}
 
 	return read
