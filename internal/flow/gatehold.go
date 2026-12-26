@@ -283,7 +283,7 @@ func (e *Engine) stopLimit() time.Duration {
 func (e *Engine) stopJob(ctx context.Context, job string) error {
 	err := e.awaitStop(ctx, job, e.cancels.stop(job))
 	if err != nil && ctx.Err() == nil {
-		return fmt.Errorf("the earlier run of the job %s did not stop within %s, so it does not start again. Stop the program of the job, then run beehest resume for the item", job, e.stopLimit())
+		return programRuns("the earlier run of the job %s did not stop within %s, so it does not start again. Stop the program of the job, then run beehest resume for the item", job, e.stopLimit())
 	}
 
 	return err

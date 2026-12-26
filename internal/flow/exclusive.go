@@ -101,6 +101,14 @@ type callEnd struct {
 // errStillStops ends a canceled run whose program did not stop within the stop limit.
 var errStillStops = errors.New("the job was canceled and its program did not stop")
 
+// errProgramRuns is the kind of the failure of a job that did not run because the program of a canceled job still runs. A person can stop that program, so a resume runs the job again.
+var errProgramRuns = errors.New("the program of a canceled job still runs")
+
+// programRuns is a failure of the kind errProgramRuns with the text.
+func programRuns(format string, args ...any) error {
+	return rebuiltError{text: fmt.Sprintf(format, args...), kinds: []error{errProgramRuns}}
+}
+
 // stoppable runs the call and returns when it ends, or at the stop limit after the cut of a canceled run. The library counts a run for its queue until the function
 // returns, so a program that never stops would keep the place of its run, and each job behind it would wait with no error. The attempt ends with the call and not
 // with this function, so a run that reopens the job still waits for the program and reports the limit (stopJob), and the next job that comes to the place
@@ -168,7 +176,7 @@ func (e *Engine) takePlace(a *attempt, count int) error {
 	}
 
 	if stuck := e.cancels.enter(a, count); stuck != "" {
-		return fmt.Errorf("the job %s was canceled, its program did not stop within %s and still runs, so this job does not start beside it. Stop the program of that job, then run beehest resume for the item", stuck, e.stopLimit())
+		return programRuns("the job %s was canceled, its program did not stop within %s and still runs, so this job does not start beside it. Stop the program of that job, then run beehest resume for the item", stuck, e.stopLimit())
 	}
 
 	return nil

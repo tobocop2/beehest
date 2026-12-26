@@ -270,7 +270,7 @@ func (c *Client) reopenChild(id string, canceled map[string]bool, opts ...dbos.R
 func (c *Client) reopenRow(row dbos.WorkflowStatus, canceled map[string]bool, opts ...dbos.RewindWorkflowOption) (reopens bool, err error) {
 	reopens = reopensOnResume(row, canceled, len(opts) > 0)
 	if !reopens {
-		reopens, err = c.refusedFolder(row)
+		reopens, err = c.refusedRun(row)
 	}
 
 	if !reopens || err != nil {
@@ -280,9 +280,9 @@ func (c *Client) reopenRow(row dbos.WorkflowStatus, canceled map[string]bool, op
 	return true, c.reopenClaimed(row, opts...)
 }
 
-// refusedFolder reports whether the row is a gate, or the build job of a gate, that ended because the folder was not the commit to judge and that dropped no red result.
-// A person can repair the folder, so a resume runs such a gate again. A gate that gave a verdict holds no failure and keeps its result.
-func (c *Client) refusedFolder(row dbos.WorkflowStatus) (bool, error) {
+// refusedRun reports whether the row is an exclusive run or a host job that ended with a refusal that a person can repair (see endedOnRefusal), so a resume runs it again.
+// A gate that gave a verdict holds no failure and keeps its result.
+func (c *Client) refusedRun(row dbos.WorkflowStatus) (bool, error) {
 	if (row.Name != exclusiveName && row.Name != hostJobName) || stateOf(row.Status) != runDone {
 		return false, nil
 	}
@@ -292,19 +292,22 @@ func (c *Client) refusedFolder(row dbos.WorkflowStatus) (bool, error) {
 		return false, fmt.Errorf("read the result of %s: %w", row.ID, err)
 	}
 
-	return slices.ContainsFunc(rows, endedOnFolder), nil
+	return slices.ContainsFunc(rows, endedOnRefusal), nil
 }
 
-// endedOnFolder reports whether the row holds a gate whose recorded failure is a refusal of the folder that proves that no red result was dropped.
-// A row whose record cannot be read holds none.
-func endedOnFolder(row dbos.WorkflowStatus) bool {
+// endedOnRefusal reports whether the recorded failure of the row is one of two refusals: a job that did not run because the program of a canceled job still ran,
+// or a gate whose folder was not the commit to judge and that dropped no red result. A row whose record cannot be read holds none.
+func endedOnRefusal(row dbos.WorkflowStatus) bool {
 	var out ExclusiveOutput
 
-	if _, judges := gateInputOf(row.Input); !judges || json.Unmarshal([]byte(fmt.Sprint(row.Output)), &out) != nil {
+	if json.Unmarshal([]byte(fmt.Sprint(row.Output)), &out) != nil {
 		return false
 	}
 
-	return droppedNoRed(out.Failure.err(productionKnown()))
+	failure := out.Failure.err(productionKnown())
+	_, judges := gateInputOf(row.Input)
+
+	return errors.Is(failure, errProgramRuns) || judges && droppedNoRed(failure)
 }
 
 // reopensOnResume reports whether a resume of the parent reopens the child: a failed child, a holder of a lease that a cancel ended, and an item run that a gather raise or a move canceled.

@@ -789,6 +789,14 @@ func TestGateHold_AProgramThatDoesNotStopFailsTheGateWithinTheLimitAndLeavesTheJ
 	require.NoError(t, err)
 	require.Len(t, jobs, 1)
 	assert.Equal(t, dbos.WorkflowStatusCancelled, jobs[0].Status, "a job whose earlier run did not stop is not reopened")
+
+	gates, err := rig.engine.store().List(dbos.WithFilterWorkflowIDs(gate.row.ID))
+	require.NoError(t, err)
+	require.Len(t, gates, 1)
+
+	again, err := rig.client.refusedRun(gates[0])
+	require.NoError(t, err)
+	assert.True(t, again, "a resume runs the gate again, as the error says")
 }
 
 func TestGateHold_ACancelOfTheGateWhileItWaitsForTheStopOfTheJobOpensNoJob(t *testing.T) {
