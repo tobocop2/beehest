@@ -542,6 +542,16 @@ func TestRunner_TheErrorOutputThatAResultKeepsLeavesOutTheConfigThatTheCliPrints
 	assert.Contains(t, got.Stderr, "cannot parse\nbad value at line 4\nafter the config")
 }
 
+func TestRunner_TheErrorOutputThatAResultKeepsHoldsNoSecretValueOfTheConfigOfTheWorkFolder(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	f := printingRun(t, "{}", "got made-up-key-1234567\n")
+	require.NoError(t, os.WriteFile(filepath.Join(f.spec.Dir, "opencode.json"), []byte(`{"apiKey":"made-up-key-1234567"}`), 0o600))
+
+	got := run(f)
+
+	assert.Contains(t, got.Stderr, "the server failed", got.Note)
+	assert.NotContains(t, got.Stderr+got.Note, "made-up-key")
+}
+
 func TestRunner_AStepWhoseWorkConfigIsNoPlainFileDoesNotStart(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
 	cases := map[string]struct {
 		part string

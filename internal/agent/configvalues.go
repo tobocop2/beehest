@@ -50,10 +50,6 @@ func userValues(spec Spec, p Profile) []string {
 
 // workValues returns the secret values of the config files of the work folder dir, or why one of them stops the run.
 func workValues(dir string, files []string) ([]string, string) {
-	if dir == "" {
-		return nil, ""
-	}
-
 	var values []string
 
 	for _, rel := range files {

@@ -23,6 +23,7 @@ func TestReadWorkFile_FollowsNoLinkAndReadsPlainFilesOnly(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "large"), make([]byte, 1<<20+1), 0o600))
 	require.NoError(t, os.Symlink(filepath.Join(dir, "a"), filepath.Join(dir, "linked")))
 	require.NoError(t, syscall.Mkfifo(filepath.Join(dir, "pipe"), 0o600))
+	require.NoError(t, os.Symlink(filepath.Join(dir, "a", "b", "plain"), filepath.Join(dir, "alias")))
 
 	_, raw, err := agent.ReadWorkFile(dir, "a/b/plain")
 	require.NoError(t, err)
@@ -31,7 +32,7 @@ func TestReadWorkFile_FollowsNoLinkAndReadsPlainFilesOnly(t *testing.T) {
 	_, _, err = agent.ReadWorkFile(dir, "a/none/plain")
 	assert.True(t, agent.Absent(err))
 
-	for rel, part := range map[string]string{"linked/b/plain": "linked", "file/plain": "file", "pipe": "pipe", "a/b": "a/b"} {
+	for rel, part := range map[string]string{"linked/b/plain": "linked", "alias": "alias", "file/plain": "file", "pipe": "pipe", "a/b": "a/b"} {
 		path, _, err := agent.ReadWorkFile(dir, rel)
 		require.ErrorIs(t, err, fstree.ErrNotRegular, rel)
 		assert.Equal(t, filepath.Join(dir, part), path, rel)

@@ -199,6 +199,18 @@ func linked(name, target string) setup {
 	}
 }
 
+// unreadable makes a folder at name that nobody can list.
+func unreadable(name string) setup {
+	return func(t *testing.T, dir string) {
+		t.Helper()
+
+		path := filepath.Join(dir, name)
+		require.NoError(t, os.MkdirAll(path, 0o700))
+		require.NoError(t, os.Chmod(path, 0o000))
+		t.Cleanup(func() { assert.NoError(t, os.Chmod(path, 0o700)) }) //nolint:gosec // the test folder again
+	}
+}
+
 func piped(name string) setup {
 	return func(t *testing.T, dir string) {
 		t.Helper()
@@ -244,7 +256,7 @@ func TestSandbox_APlainVariablesFileAndAFolderOfThatNameStart(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	put(t, dir, ".env/bin/python", "x")
+	put(t, dir, ".env/bin/activate", "x")
 	put(t, dir, ".gemini/.env", "A=1")
 
 	assert.Empty(t, sandboxed(agent.LaunchInput{RunDir: "/run", Dir: dir}).Refusal)
@@ -269,6 +281,7 @@ func TestLaunch_AWorkSkillThatCannotBeDecidedIsRefused(t *testing.T) {
 		"a link skill":                 {linked(".gemini/skills/x", "nowhere"), ".gemini/skills/x", true},
 		"a link skills folder":         {linked(".agents/skills", ""), ".agents/skills", true},
 		"a link agents folder":         {linked(".agents", ""), ".agents", true},
+		"a folder that cannot be read": {unreadable(".gemini/skills"), ".gemini/skills", true},
 		"a file that is too large":     {written(spot, strings.Repeat("a", 1<<20+1)), spot, true},
 		"plain lines in no YAML":       {written(spot, "---\nname: other\ndescription: Use: now\n---\n"), spot, false},
 		"a pipe beside the skills":     {piped(".gemini/skills/notes"), spot, false},
