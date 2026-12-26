@@ -22,8 +22,8 @@ const oneAgentFlow = `def main(item):
     agent(model = "m", prompt = "prompts/a.md", name = "x")
 `
 
-// onBothStores runs the test on a harness of each database, with one place for items and one agent for each login.
-func onBothStores(t *testing.T, test func(t *testing.T, h *harness)) {
+// onePlaceOnEachStore runs the test on a harness of each database, with one place for items and one agent for each login.
+func onePlaceOnEachStore(t *testing.T, test func(t *testing.T, h *harness)) {
 	t.Helper()
 
 	for name, newOn := range map[string]func(*testing.T) *harness{"sqlite": newHarness, "postgres": postgresHarness} {
@@ -125,7 +125,7 @@ func cutEngineLock(t *testing.T, database config.Database) {
 func TestOtherBuild_AnAgentStepThatAnOldBuildLeftOpenKeepsNoLoginFromANewItem(t *testing.T) {
 	t.Parallel()
 
-	onBothStores(t, func(t *testing.T, h *harness) {
+	onePlaceOnEachStore(t, func(t *testing.T, h *harness) {
 		t.Helper()
 
 		old, file := stoppedInAnAgentStep(t, h, "21")
@@ -155,7 +155,7 @@ func TestOtherBuild_AnAgentStepThatAnOldBuildLeftOpenKeepsNoLoginFromANewItem(t 
 func TestOtherBuild_ASpawnedItemThatAnOldBuildLeftOpenKeepsNoPlaceFromANewItem(t *testing.T) {
 	t.Parallel()
 
-	onBothStores(t, func(t *testing.T, h *harness) {
+	onePlaceOnEachStore(t, func(t *testing.T, h *harness) {
 		t.Helper()
 
 		p := placeRigOn(h, 1, "21")
@@ -181,7 +181,7 @@ func TestOtherBuild_ASpawnedItemThatAnOldBuildLeftOpenKeepsNoPlaceFromANewItem(t
 func TestOtherBuild_AGateAndItsBuildJobThatAnOldBuildLeftOpenLetTheNextGateRun(t *testing.T) {
 	t.Parallel()
 
-	onBothStores(t, func(t *testing.T, h *harness) {
+	onePlaceOnEachStore(t, func(t *testing.T, h *harness) {
 		t.Helper()
 
 		_, _, old, blocker := blockedProjectOn(t, h)
@@ -200,7 +200,7 @@ func TestOtherBuild_AGateAndItsBuildJobThatAnOldBuildLeftOpenLetTheNextGateRun(t
 func TestOtherBuild_ABuildJobThatAnOldBuildLeftOnAHostCountsForNoGate(t *testing.T) {
 	t.Parallel()
 
-	onBothStores(t, func(t *testing.T, h *harness) {
+	onePlaceOnEachStore(t, func(t *testing.T, h *harness) {
 		t.Helper()
 
 		jobs := newSlotJobs("blocker")
@@ -262,7 +262,7 @@ func TestOtherBuild_ALeaseThatAnOldBuildTookStaysTaken(t *testing.T) {
 func TestOtherBuild_TheOldBuildFinishesItsRunWhenItStartsAgain(t *testing.T) {
 	t.Parallel()
 
-	onBothStores(t, func(t *testing.T, h *harness) {
+	onePlaceOnEachStore(t, func(t *testing.T, h *harness) {
 		t.Helper()
 
 		old, _ := stoppedInAnAgentStep(t, h, "21")
@@ -331,7 +331,7 @@ func TestOtherBuild_AReleasedVersionSetsItsAgentsLimitAgainAfterThisBuildRan(t *
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			onBothStores(t, func(t *testing.T, h *harness) {
+			onePlaceOnEachStore(t, func(t *testing.T, h *harness) {
 				t.Helper()
 
 				h.opts.Concurrency, h.opts.MaxConcurrent = mode, 3
@@ -358,7 +358,7 @@ func TestOtherBuild_AReleasedVersionSetsItsAgentsLimitAgainAfterThisBuildRan(t *
 func TestOtherBuild_AnAgentStepOnTheQueueOfAReleasedVersionRunsAgainAfterTheMove(t *testing.T) {
 	t.Parallel()
 
-	onBothStores(t, func(t *testing.T, h *harness) {
+	onePlaceOnEachStore(t, func(t *testing.T, h *harness) {
 		t.Helper()
 
 		old, _ := stoppedInAnAgentStep(t, h, "21")
@@ -477,7 +477,7 @@ func TestOtherBuild_ARoundOfAnOldBuildWithAPendingJobGoesOnWithItsOwnRunsAfterTh
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			onBothStores(t, func(t *testing.T, h *harness) {
+			onePlaceOnEachStore(t, func(t *testing.T, h *harness) {
 				t.Helper()
 
 				rig, jobs := newJoinedRig(h)
@@ -715,7 +715,7 @@ func limitRunsOn(t *testing.T, engine *Engine, status dbos.WorkflowStatusType) m
 func TestQueueLimits_ARestartOfTheSameBuildStartsNoMoreThanTheLimitOfEachQueue(t *testing.T) {
 	t.Parallel()
 
-	onBothStores(t, func(t *testing.T, h *harness) {
+	onePlaceOnEachStore(t, func(t *testing.T, h *harness) {
 		t.Helper()
 
 		h.opts.MaxConcurrent, h.opts.MaxReviewConcurrent, h.opts.PerLogin = 3, 2, 1
