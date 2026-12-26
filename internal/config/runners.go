@@ -142,7 +142,7 @@ func poolSpec(windows []model.WindowSpec) spec {
 	return spec{"pool", args}
 }
 
-func runnerSpec() spec { return spec{"runner", []string{"name", "agent", "config_dir?", "keychain?"}} }
+func runnerSpec() spec { return spec{"runner", []string{"name", "agent", "config_dir?", "keychain?", "base_url?", "api_key_env?"}} }
 
 // priceSpec declares the price of one model, in dollars for one million tokens.
 func priceSpec() spec { return spec{"price", []string{"model", "input", "output", "cached_input?"}} }
@@ -274,13 +274,19 @@ func (f *runnersFile) readRunner(at syntax.Position, kwargs []starlark.Tuple) (m
 	var (
 		name, agent         string
 		configDir, keychain text
+		baseURL, apiKeyEnv  text
 	)
 
-	if err := runnerSpec().unpack(at, kwargs, &name, &agent, &configDir, &keychain); err != nil {
+	if err := runnerSpec().unpack(at, kwargs, &name, &agent, &configDir, &keychain, &baseURL, &apiKeyEnv); err != nil {
 		return model.Runner{}, err
 	}
 
-	return f.buildRunner(at, name, agent, configDir, keychain)
+	runner, err := f.buildRunner(at, name, agent, configDir, keychain)
+	if err != nil {
+		return model.Runner{}, err
+	}
+
+	return f.withModelServer(at, runner, baseURL, apiKeyEnv)
 }
 
 func (f *runnersFile) buildRunner(at syntax.Position, name, agent string, configDir, keychain text) (model.Runner, error) {
@@ -301,6 +307,49 @@ func (f *runnersFile) buildRunner(at syntax.Position, name, agent string, config
 	login, err := optionalText(at, "keychain", keychain, func(value string) (string, error) { return value, nil })
 
 	return model.Runner{Name: name, Agent: parsed, ConfigDir: dir, Keychain: login}, err
+}
+
+// withModelServer returns the runner with its base_url and api_key_env. It refuses a base_url on an agent whose CLI takes none, an api_key_env with no
+// base_url, and a value that model.ParseBaseURL or model.CheckKeyEnv refuses. No refusal quotes a value.
+func (f *runnersFile) withModelServer(at syntax.Position, runner model.Runner, baseURL, apiKeyEnv text) (model.Runner, error) {
+	asIs := func(value string) (string, error) { return value, nil }
+
+	base, err := optionalText(at, "base_url", baseURL, asIs)
+	if err != nil {
+		return model.Runner{}, err
+	}
+
+	keyVar, err := optionalText(at, "api_key_env", apiKeyEnv, asIs)
+	if err != nil {
+		return model.Runner{}, err
+	}
+
+	if base == "" {
+		if keyVar != "" {
+			return model.Runner{}, refuseAt(at, "runner `%s`: `api_key_env` names the key of the server at `base_url`, and the runner has no `base_url`. Set `base_url`, or remove `api_key_env`.", runner.Name)
+		}
+
+		return runner, nil
+	}
+
+	if entry := f.adapters.Agents[runner.Agent]; entry == nil || !entry.BaseURL {
+		return model.Runner{}, refuseAt(at, "runner `%s`: agent `%s` takes no `base_url`. Only a runner of these agents takes one: %s. Remove it. OpenCode reads the address of its model server from its own opencode.json.",
+			runner.Name, runner.Agent, strings.Join(f.adapters.agentsWithBaseURL(), ", "))
+	}
+
+	if _, err := model.ParseBaseURL(base); err != nil {
+		return model.Runner{}, refuseAt(at, "runner `%s`: `base_url`: %w.", runner.Name, err)
+	}
+
+	if keyVar != "" {
+		if err := model.CheckKeyEnv(keyVar); err != nil {
+			return model.Runner{}, refuseAt(at, "runner `%s`: `api_key_env`: %w.", runner.Name, err)
+		}
+	}
+
+	runner.BaseURL, runner.APIKeyEnv = base, keyVar
+
+	return runner, nil
 }
 
 // optionalText returns "" for an absent key, and the converted text for a present one.

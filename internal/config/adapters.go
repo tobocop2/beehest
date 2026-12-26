@@ -87,6 +87,8 @@ type Entry struct {
 	SubagentsEdit bool
 	// Windows are the usage windows of an agent, from the shortest to the longest, each with the default cap. A pool cap names one of them. An agent that cannot report usage declares none.
 	Windows []model.WindowSpec
+	// BaseURL is true for an agent whose CLI takes the address of a model server from its runner.
+	BaseURL bool
 	// LoginVars are the variables that hold a login of the CLI of an agent. A project cannot name one in gate_env.
 	LoginVars []string
 	// NoParents is true for a tracker whose items have no parent link. A workflow that reads a parent on a project with such a tracker is refused.
@@ -104,6 +106,9 @@ type Adapters struct {
 	Forges   map[model.ForgeName]*Entry
 	Hosts    map[model.HostProvider]*Entry
 	Agents   map[model.Agent]*Entry
+
+	// keyVars are the variables that hold the key of a model server of a loaded runner. No gate gets one.
+	keyVars []string
 }
 
 // The tracker and the claim store of a project that names none. The registry must hold an adapter of each name.
@@ -114,13 +119,28 @@ const (
 
 // loginVars returns the login variables of every registered agent. A nil entry is skipped.
 func (a Adapters) loginVars() []string {
-	var names []string
+	names := slices.Clone(a.keyVars)
 
 	for _, entry := range a.Agents {
 		if entry != nil {
 			names = append(names, entry.LoginVars...)
 		}
 	}
+
+	return names
+}
+
+// agentsWithBaseURL returns the sorted names of the registered agents whose runners take a base_url.
+func (a Adapters) agentsWithBaseURL() []string {
+	var names []string
+
+	for name, entry := range a.Agents {
+		if entry != nil && entry.BaseURL {
+			names = append(names, string(name))
+		}
+	}
+
+	slices.Sort(names)
 
 	return names
 }

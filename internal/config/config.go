@@ -158,6 +158,12 @@ func (c *Config) loadFiles(adapters Adapters) Problems {
 		problems = append(problems, err)
 	}
 
+	for _, runner := range c.Runners {
+		if runner.APIKeyEnv != "" {
+			adapters.keyVars = append(adapters.keyVars, runner.APIKeyEnv)
+		}
+	}
+
 	problems = append(problems, c.loadProjects(adapters)...)
 
 	return append(problems, c.claimProblems(adapters)...)

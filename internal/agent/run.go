@@ -284,6 +284,10 @@ func prepare(spec Spec, goos string) (Profile, string) {
 		return p, problem
 	}
 
+	if problem := modelServerProblem(spec, p); problem != "" {
+		return p, problem
+	}
+
 	if info, err := os.Stat(spec.ConfigFolder); err != nil || !info.IsDir() {
 		return p, fmt.Sprintf("the config folder %q of runner %s is not a folder, so %s is not started. Log in to the runner, or set config_dir.",
 			spec.ConfigFolder, spec.Runner.Name, p.Binary)
@@ -669,15 +673,15 @@ func argsOf(spec Spec, p Profile, launch Launch, later []string) []string {
 }
 
 // launchOf returns what the adapter adds to the start: the sandbox of the spec, or the plain launch when the spec has no sandbox.
-// Both carry the files that the spec opens to the file tools and the skills of the spec.
+// Both carry the files that the spec opens to the file tools and the skills of the spec, and the model server of the runner.
 func launchOf(spec Spec, runDir string) Launch {
 	in := LaunchInput{RunDir: runDir, Write: spec.Write, Skills: spec.Skills, Edits: !spec.NoEdits, Subagents: spec.Subagents}
 
 	if spec.Sandbox == nil {
-		return spec.Adapter.Plain(in)
+		return atModelServer(spec, spec.Adapter.Plain(in))
 	}
 
-	return spec.Adapter.Sandbox(*spec.Sandbox, in)
+	return atModelServer(spec, spec.Adapter.Sandbox(*spec.Sandbox, in))
 }
 
 // writeFiles writes the files of a launch into runDir. It returns why it cannot, or "" when every file is written.
@@ -773,7 +777,7 @@ func newStreams(spec Spec, cancel context.CancelCauseFunc) (*redactWriter, *reda
 		log = counter
 	}
 
-	secrets := newRedactor(spec.Token)
+	secrets := newRedactor(spec.Token, spec.Env[spec.Runner.APIKeyEnv])
 	secrets.next = spec.Redact
 	tail := proc.NewTail(tailBytes)
 

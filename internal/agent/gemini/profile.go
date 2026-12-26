@@ -1,6 +1,7 @@
 package gemini
 
 import (
+	"cmp"
 	"path/filepath"
 
 	"github.com/tobocop2/beehest/internal/agent"
@@ -21,6 +22,14 @@ const (
 	settingsFolder = ".gemini"
 )
 
+// noKey is the key that Gemini gets for a model server that takes none, because it reads a key for such a server from a variable.
+const noKey = "none"
+
+// modelServer points Gemini at the model server of the runner. Gemini reads the address and the key from variables only.
+func modelServer(base, _, key string) ([]string, map[string]string) {
+	return nil, map[string]string{"GOOGLE_GEMINI_BASE_URL": base, "GEMINI_API_KEY": cmp.Or(key, noKey)}
+}
+
 // Profile returns the command line and the login variables of Gemini.
 // The prompt arrives on stdin. A step with a sandbox plan runs the whole CLI under the enforcer (Confine); Seed lists the two login files that the engine copies into the folder of the run.
 // Gemini reports tokens only, so a cost cap refuses the run. GEMINI_CLI_HOME is the folder that holds .gemini, so the config folder of a runner is that folder.
@@ -39,6 +48,7 @@ func (*Adapter) Profile() agent.Profile {
 		Confine:    true,
 		Shell:      "bash",
 		Seed:       []string{settingsFolder + "/oauth_creds.json", settingsFolder + "/google_accounts.json"},
+		ModelServer: modelServer,
 
 		SupportedFrom:   pinnedVersion,
 		SupportedBefore: firstUnsupported,

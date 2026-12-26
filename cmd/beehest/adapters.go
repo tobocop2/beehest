@@ -470,6 +470,7 @@ func (a adapters) registry() config.Adapters {
 			loading.SubagentsEdit = built.Profile().SubagentsEdit
 			loading.Windows = built.Profile().Windows
 			loading.LoginVars = built.Profile().LoginVars()
+			loading.BaseURL = built.Profile().ModelServer != nil
 			agents[name] = &loading
 		}
 	}
