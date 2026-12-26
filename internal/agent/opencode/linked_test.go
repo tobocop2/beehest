@@ -31,3 +31,12 @@ func TestLaunch_AWorkFolderReachedThroughALinkIsOpenInBothSpellings(t *testing.T
 	in.Dir = real
 	assert.Empty(t, adapter.Plain(in).Env, "a folder with no link in its path adds nothing")
 }
+
+func TestSandbox_OpenCodeTakesTheLoginFolderAsTheHomeFolder(t *testing.T) {
+	t.Parallel()
+
+	env := opencode.New().Sandbox(agent.SandboxPlan{Temp: "/state/temp"}, agent.LaunchInput{}).Env
+
+	assert.Equal(t, "/state/temp/login", env["OPENCODE_TEST_HOME"])
+	assert.NotContains(t, env, "HOME")
+}

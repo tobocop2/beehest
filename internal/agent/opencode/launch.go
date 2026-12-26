@@ -36,6 +36,9 @@ func (Adapter) Sandbox(plan agent.SandboxPlan, in agent.LaunchInput) agent.Launc
 	box.Env["TMPPREFIX"] = filepath.Join(plan.Temp, "zsh")
 	box.Env["XDG_CACHE_HOME"] = filepath.Join(plan.Temp, "cache")
 	box.Env["XDG_STATE_HOME"] = filepath.Join(plan.Temp, "state")
+	// OpenCode reads the .opencode folder of the home folder, and stops when the plan refuses that read. This variable moves what OpenCode takes as the home
+	// folder. The shell of the run keeps HOME.
+	box.Env["OPENCODE_TEST_HOME"] = plan.LoginFolder()
 
 	return box
 }
