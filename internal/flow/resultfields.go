@@ -475,3 +475,8 @@ func reviewRow(review model.Review, withhold bool) feedbackReview {
 		Text: unlessWithheld(model.Deref(review.Body), withhold && foreign), SubmittedAt: model.Deref(review.SubmittedAt),
 	}
 }
+
+// remoteBranchOutputs are the fields of remote_branch. A branch that is not on the remote has an empty sha and lane.
+func remoteBranchOutputs(read model.RemoteBranch) map[string]any {
+	return map[string]any{branchKeyword: read.Branch, foundField: read.Found, "sha": read.SHA, "held": read.Held, "lane": read.Lane, "unread": read.Unread}
+}

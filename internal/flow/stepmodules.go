@@ -139,7 +139,8 @@ const trackerVersion = 6
 // Version 22 records in the step of the engine that reads who wrote the item (originStepName) the cluster that a foreign item pins the run to, in place of an empty record,
 // and adds the foreign_host field to the records of pr_read and preflight.
 // Version 23 judges the author in the pr_fetch step and in the base_tip step, which adds its refused field. A record of version 22 holds no judgement.
-const forgeVersion = 23
+// Version 24 adds the remote_branch step.
+const forgeVersion = 24
 
 // gateVersion is the version of the gate module. Version 3 records a lost host job in the gate step, then the wait for its proof (gate:lost-start, gate:lost-look.<k>
 // with a wait field), and in the item run the read of the proof after each answer of the owner (<call>/lost-ask.<n>).
@@ -223,7 +224,7 @@ func trackerModule() stepModule {
 // forgeModule is the forge row of moduleTable.
 func forgeModule() stepModule {
 	return stepModule{
-		name: moduleForge, version: forgeVersion, kinds: []string{baseTipKind, issueAssigneesKind, issueStateKind, landingProofKind, prClosingKind, kindPRComment, kindPRReview, prChecksKind, prEditKind, issueEditKind, prFeedbackKind, prThreadResolveKind, prHistoryKind, prListKind, prMergedKind, kindPROpen, prReadKind, prStateKind, prFetchKind, prTakeKind, pushKind, pushTagKind, ciSweepKind, roundCutKind, roundIntegrationKind, roundLandKind, roundSyncKind}, retired: []string{"board_card", "board_sync", "pr_assign"},
+		name: moduleForge, version: forgeVersion, kinds: []string{baseTipKind, issueAssigneesKind, issueStateKind, landingProofKind, prClosingKind, kindPRComment, kindPRReview, prChecksKind, prEditKind, issueEditKind, prFeedbackKind, prThreadResolveKind, prHistoryKind, prListKind, prMergedKind, kindPROpen, prReadKind, prStateKind, prFetchKind, prTakeKind, pushKind, pushTagKind, remoteBranchKind, ciSweepKind, roundCutKind, roundIntegrationKind, roundLandKind, roundSyncKind}, retired: []string{"board_card", "board_sync", "pr_assign"},
 	}
 }
 

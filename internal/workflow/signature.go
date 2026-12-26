@@ -500,6 +500,7 @@ func readSignatures() map[string][]Param {
 		issueStateName:     {req("number", KindInt), opt(nameKeyword, KindText)},
 		prHistoryName:      {opt(itemKeyword, KindText), opt(nameKeyword, KindText)},
 		prReadName:         {opt("id", KindText), opt(nameKeyword, KindText)},
+		remoteBranchName:   {opt("id", KindText), opt(nameKeyword, KindText)},
 		issueAssigneesName: {opt("repo", KindText), req("number", KindInt), opt(nameKeyword, KindText)},
 		itemStopName:       {filled("step"), req("code", KindInt), filled("reason"), opt("id", KindText), opt(nameKeyword, KindText)},
 		itemListName:       {opt("label", KindText), opt(nameKeyword, KindText)},

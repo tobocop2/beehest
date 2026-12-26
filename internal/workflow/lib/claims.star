@@ -5,6 +5,7 @@ ASSIGNED = ("ASSIGNED", 11)
 CLAIMED = ("CLAIMED", 10)
 HELD = ("HELD", 9)
 DRAFT = ("DRAFT", 8)
+BRANCH = ("BRANCH", 13)
 
 def _clear(number = 0):
     reason = "OK: the item has no pull request yet." if number == 0 else "OK: #%d is unchanged in every respect this checks." % number
@@ -45,11 +46,33 @@ def _assigned(name, id, pull, logins):
         "  Recovery: leave the item to the holder and move to the next item. To take it, ask the holder first.",
     ])
 
+def _quoted(text):
+    """The text as one word of a POSIX shell."""
+    return "'" + text.replace("'", "'\\''") + "'"
+
+def _unheld(name, id, pull, branch):
+    """The stop for a branch of the item on the remote with commits that the next run does not start with. It deletes nothing and names the commands that keep every commit."""
+    item = id or branch.branch
+    git = "git -C %s" % _quoted(branch.lane)
+    ref = _quoted(branch.branch)
+    lines = [
+        "STOP: the branch '%s' on the remote holds commits that a new run of this item does not start with.%s" % (branch.branch, " #%d is open on it." % pull.number if pull.found else ""),
+        "  If the branch is not yours, ask its author first.",
+        "  To go on from those commits, run: %s fetch origin %s:%s && beehest run %s" % (git, ref, ref, _quoted(item)),
+        "  If git refuses that, both sides have commits: put them together on the branch by hand.",
+    ]
+    if not pull.found:
+        aside = _quoted("FETCH_HEAD:refs/heads/%s-kept-%s" % (branch.branch, branch.sha[:8]))
+        lines.append("  To start again and keep those commits under another name, run: %s fetch origin %s && %s push --atomic origin %s %s && beehest run %s" % (git, ref, git, aside, _quoted(":refs/heads/" + branch.branch), _quoted(item)))
+    return _stop(name, id, DRAFT if pull.found and pull.draft else BRANCH, lines)
+
 def claim_stop(name, id = "", hold = "", own = {}, own_draft = 0):
     """Reads the pull request of the item and returns the first claim stop, or a clear result. The result has the fields of preflight: ok, stop, code and reason.
 
-    id is the item, and an empty id is the item of the run. A pull request that is not open, and an item with no pull request, give a clear result: the preflight call reports those.
-    The order is assigned (the pull request, then each linked issue in the order of the body), claimed, held, draft. The codes are 11, 10, 9 and 8.
+    id is the item, and an empty id is the item of the run. A pull request that is not open gives a clear result: the preflight call reports it.
+    The order is assigned (the pull request, then each linked issue in the order of the body), claimed, held, branch, draft. The codes are 11, 10, 9, 13 and 8.
+    With own logins and no own_draft, the call also reads the branch of the item on the remote. Commits on it that a new run does not start with stop the item, with code 8 under a draft and 13 else.
+    A draft on a branch whose commits a new run starts with is no stop. A remote that cannot be read is no stop: the push at the end refuses such a branch.
     own is {"logins": [...]}. A pull request of another author, and an assignee of the pull request or of a linked issue who is not in the list, claim the item. An empty list checks neither.
     hold is the label that holds an item, and an empty hold holds nothing. own_draft is the number of the draft that the run opened itself, and that draft is no stop. Zero means that every draft stops.
     name makes the step names of the call unique. A stop of the item of the run shows as the step claim_stop:<name> in the result of the run.
@@ -61,11 +84,11 @@ def claim_stop(name, id = "", hold = "", own = {}, own_draft = 0):
         fail("REFUSE: claim_stop got own_draft %r. Pass the number of the draft that the run opened, or 0 for none." % (own_draft,))
 
     pull = pr_read(name = name, id = id)
-    if not pull.found or pull.state != "OPEN":
+    if pull.found and pull.state != "OPEN":
         return _clear(pull.number)
 
     logins = [login.lower() for login in own.get("logins", []) if login != ""]
-    if logins:
+    if pull.found and logins:
         if pull.unread and _foreign(pull.assignees, logins) == "":
             fail("cannot read #%d: %s" % (pull.number, "; ".join(pull.unread)))
         stop = _assigned(name, id, pull, logins)
@@ -81,7 +104,13 @@ def claim_stop(name, id = "", hold = "", own = {}, own_draft = 0):
             "STOP: #%d now carries the '%s' label. A product decision is open; nothing merges." % (pull.number, hold),
             "  Recovery: write the judgement on the issue and move to the next item.",
         ])
-    if pull.draft and pull.number != own_draft:
+    mine = False
+    if logins and own_draft == 0 and patched("remote-branch"):
+        branch = remote_branch(name = name, id = id)
+        if branch.found and not branch.held:
+            return _unheld(name, id, pull, branch)
+        mine = branch.held
+    if pull.draft and pull.number != own_draft and not mine:
         return _stop(name, id, DRAFT, [
             "STOP: #%d is a DRAFT. It is not mergeable and may be mid-rework by its author." % pull.number,
             "  Recovery: review it if you were sent to review it, but do not merge and do not push",

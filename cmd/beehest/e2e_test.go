@@ -360,6 +360,10 @@ func (e2eFiles) Identity(ctx context.Context, dir string) agent.GitIdentity {
 func (e2eFiles) Heads(context.Context, string) (string, error) { return "", nil }
 
 // Ensure gives the git folder that e2eSetup makes. The gate reads the commit of that folder.
+func (f e2eFiles) Holds(context.Context, string, string, string, string) (string, bool, error) {
+	return "", false, nil
+}
+
 func (f e2eFiles) Ensure(context.Context, string, string, string, string) (string, error) {
 	return filepath.Join(f.dir, "tree"), nil
 }

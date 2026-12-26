@@ -42,6 +42,10 @@ func (t workTree) Path(context.Context, string, string) (string, error) {
 	return filepath.Join(t.dir, "tree"), nil
 }
 
+func (t workTree) Holds(context.Context, string, string, string, string) (string, bool, error) {
+	return "", false, nil
+}
+
 func (t workTree) Ensure(ctx context.Context, project, item, _, _ string) (string, error) {
 	return t.Path(ctx, project, item)
 }

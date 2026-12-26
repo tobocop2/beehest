@@ -64,6 +64,7 @@ const (
 	prEditName           = "pr_edit"
 	issueEditName        = "issue_edit"
 	prReadName           = "pr_read"
+	remoteBranchName     = "remote_branch"
 	issueAssigneesName   = "issue_assignees"
 	itemStopName         = "item_stop"
 	prTakeName           = "pr_take"
@@ -175,6 +176,7 @@ func trackerResultFields() map[string][]string {
 		pushTagName:        {"tag", headField},
 		prHistoryName:      {pullsResult},
 		prReadName:         {foundField, numberField, stateField, "draft", "labels", "author", "assignees", "reviewers", "links", "unread"},
+		remoteBranchName:   {"branch", foundField, "sha", "held", "lane", "unread"},
 		itemStopName:       {"recorded"},
 		issueAssigneesName: {"assignees"},
 	}

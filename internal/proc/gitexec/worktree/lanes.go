@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/model"
@@ -210,4 +211,43 @@ func (l Lanes) addArgs(ctx context.Context, lane, dir, item, revision string) ([
 	}
 
 	return []string{gitWorktree, gitAdd, "-b", branch, dir, revision}, nil
+}
+
+// Holds reports whether the next run of the item starts with the commit tip: its base has the commit, or the branch of the item in its lane has it.
+// A round item starts from its base alone. An empty base means the base branch of the project. It returns the lane, which it makes when it is missing.
+func (l Lanes) Holds(ctx context.Context, project, item, base, tip string) (lane string, held bool, err error) {
+	found, err := l.Clones.Project(project)
+	if err != nil {
+		return "", false, err
+	}
+
+	err = l.Clones.Hold(ctx, project, func(clone string) (failed error) {
+		lane, held, failed = l.holdsLocked(ctx, found, clone, item, base, tip)
+
+		return failed
+	})
+
+	return lane, held, err
+}
+
+// holdsLocked is Holds while it holds the lock of the clone.
+func (l Lanes) holdsLocked(ctx context.Context, project config.Project, clone, item, base, tip string) (string, bool, error) {
+	revision, err := l.Clones.refresh(ctx, project, clone, item, "", base)
+	if err != nil {
+		return "", false, err
+	}
+
+	lane, err := l.Clones.lane(ctx, project, clone, item)
+	if err != nil {
+		return "", false, err
+	}
+
+	starts := []string{revision}
+	if _, round := model.RoundBase(item); !round {
+		starts = append(starts, "refs/heads/"+model.ItemBranch(item))
+	}
+
+	return lane, slices.ContainsFunc(starts, func(start string) bool {
+		return l.Clones.Run(proc.WithReadOnly(ctx), lane, "merge-base", "--is-ancestor", tip, start) == nil
+	}), nil
 }
