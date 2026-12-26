@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/model"
@@ -206,15 +205,16 @@ func (l Lanes) addArgs(ctx context.Context, lane, dir, item, revision string) ([
 	}
 
 	branch := model.ItemBranch(item)
-	if l.Clones.Local(lane).Run(proc.WithReadOnly(ctx), []string{gitRevParse, "--verify", "--quiet", "refs/heads/" + branch}).ExitCode == 0 {
+	if l.hasBranch(ctx, lane, branch) {
 		return []string{gitWorktree, gitAdd, dir, branch}, l.prune(ctx, lane)
 	}
 
 	return []string{gitWorktree, gitAdd, "-b", branch, dir, revision}, nil
 }
 
-// Holds reports whether the next run of the item starts with the commit tip: its base has the commit, or the branch of the item in its lane has it.
-// A round item starts from its base alone. An empty base means the base branch of the project. It returns the lane, which it makes when it is missing.
+// Holds reports whether the next run of the item starts with the commit tip. A run starts from the branch of the item when its lane has that branch,
+// and from the base else, as Add does. A round item always starts from its base. An empty base means the base branch of the project.
+// It returns the lane, which it makes when it is missing.
 func (l Lanes) Holds(ctx context.Context, project, item, base, tip string) (lane string, held bool, err error) {
 	found, err := l.Clones.Project(project)
 	if err != nil {
@@ -242,12 +242,14 @@ func (l Lanes) holdsLocked(ctx context.Context, project config.Project, clone, i
 		return "", false, err
 	}
 
-	starts := []string{revision}
-	if _, round := model.RoundBase(item); !round {
-		starts = append(starts, "refs/heads/"+model.ItemBranch(item))
+	if _, round := model.RoundBase(item); !round && l.hasBranch(ctx, lane, model.ItemBranch(item)) {
+		revision = "refs/heads/" + model.ItemBranch(item)
 	}
 
-	return lane, slices.ContainsFunc(starts, func(start string) bool {
-		return l.Clones.Run(proc.WithReadOnly(ctx), lane, "merge-base", "--is-ancestor", tip, start) == nil
-	}), nil
+	return lane, l.Clones.Run(proc.WithReadOnly(ctx), lane, "merge-base", "--is-ancestor", tip, revision) == nil, nil
+}
+
+// hasBranch reports whether the lane has the branch.
+func (l Lanes) hasBranch(ctx context.Context, lane, branch string) bool {
+	return l.Clones.Local(lane).Run(proc.WithReadOnly(ctx), []string{gitRevParse, "--verify", "--quiet", "refs/heads/" + branch}).ExitCode == 0
 }

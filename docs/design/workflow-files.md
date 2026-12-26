@@ -340,7 +340,7 @@ A forge without the ability `posting reviews` fails the step with `ErrNoCapabili
 
 `remote_branch(id, name)` reads the branch of the item on the remote and returns `branch`, `found`, `sha`, `held`, `lane` and `unread`.
 
-- `held` is true when the next run of the item starts with the commit `sha`: its base has the commit, or the branch of the item in its clone has it. A round item starts from its base alone. `lane` is the clone of the item.
+- `held` is true when the next run of the item starts with the commit `sha`: when the clone of the item has the branch of the item, that branch has the commit, and else the base has it. A round item starts from its base alone. `lane` is the clone of the item.
 - The call reads the branches of the remote once. It fetches the base and makes the clone of the item only when the branch is there.
 - A remote that cannot be read gives `unread` true and `found` false. The run log says why, and the run goes on.
 - The read is a recorded step. A project with no repository refuses the call. A dry run gives `held` true.
@@ -849,7 +849,7 @@ Each row has `item`, `state`, `severity`, `pr`, `parent`, `author`, `changes_req
 - Another person holds an item when `held_by` names a login that is not one of the `own` logins, compared without case. A name of Beads can hold a comma, so an `own` login that is the whole of `held_by` also counts. Such a row is `hold` when it would be `ready`, has no open pull request and its last run is not `done`. With an open pull request the row does not change, because a round also reviews the pull requests of other people. `beehest run <item>` does not read the queue, so it starts the item.
 - If the tracker token is the token of a bot, name the owner in `own`, or the queue holds the items of the owner. On Jira the entry is the account id, on Trello it is the username, and on Beads it is the assignee name.
 - A run that succeeded is offered again, with the state `ready` or `hold`, when its value holds `reason = "foreign"`, a `pr` number and a non-empty `findings` list, and `pr_state` shows that pull request as `MERGED`. The call reads the state of that number and does not look the pull request up again. A read that fails ends the step with an error.
-- Each pass reads a `stopped` row again when the cause is a claim. A stop of the step `claim_stop:<name>` with the code 8, 9, 10 or 11 goes to `claim_stop`, which judges the pull request of the item. A clear result gives `ready`, or `hold` when the tracker or a pull request holds the item. A stop result keeps `stopped`, with the new reason and code. The codes 10 and 11 need `own` logins, and without them the row stays `stopped`.
+- Each pass reads a `stopped` row again when the cause is a claim. A stop of the step `claim_stop:<name>` with the code 8, 9, 10, 11 or 13 goes to `claim_stop`, which judges the pull request of the item. A clear result gives `ready`, or `hold` when the tracker or a pull request holds the item. A stop result keeps `stopped`, with the new reason and code. The codes 10, 11 and 13 need `own` logins, and without them the row stays `stopped`.
 - The stop `queue` with the code 9, which a run gets when its item is on hold at the start, clears when no hold is set in the pass.
 - Any other stop stays `stopped`: a command with `stop_on_rc`, a preflight code below 8, and a claim step with another code.
 - An owed foreign review is not `delivered`: the row stays `ready` until the visit is done.

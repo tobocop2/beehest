@@ -233,7 +233,7 @@ A run does both checks before the CLI of an agent step starts. It looks at the f
 
 `Check` tests them in this order: merged, closed, branch gone, head, base. A merged pull request still shows a head that looks fine, so the state comes first.
 
-The claim stops are not in the package. They are the codes 8 (draft), 9 (held), 10 (claimed) and 11 (assigned) of the library function `claim_stop`, which reads the pull request with `pr_read`.
+The claim stops are not in the package. They are the codes 8 (draft), 9 (held), 10 (claimed), 11 (assigned) and 13 (branch) of the library function `claim_stop`, which reads the pull request with `pr_read`.
 
 Each stop carries lines that name the problem and the recovery.
 

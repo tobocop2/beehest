@@ -59,7 +59,7 @@ def _unheld(name, id, pull, branch):
         "STOP: the branch '%s' on the remote holds commits that a new run of this item does not start with.%s" % (branch.branch, " #%d is open on it." % pull.number if pull.found else ""),
         "  If the branch is not yours, ask its author first.",
         "  To go on from those commits, run: %s fetch origin %s:%s && beehest run %s" % (git, ref, ref, _quoted(item)),
-        "  If git refuses that, both sides have commits: put them together on the branch by hand.",
+        "  If git refuses that, a worktree has the branch checked out or both sides have commits: bring the commits into the branch by hand.",
     ]
     if not pull.found:
         aside = _quoted("FETCH_HEAD:refs/heads/%s-kept-%s" % (branch.branch, branch.sha[:8]))
