@@ -113,7 +113,8 @@ func isGatherStep(name string) bool {
 	return kind == gatherKind && !strings.HasSuffix(name, deadlineSuffix) && !strings.HasSuffix(name, cancelSuffix)
 }
 
-// failedStep returns the first step that failed, that took no message before its time ended, or that started a child that ended without success.
+// failedStep returns the first step that failed, that took no message before its time ended, that started a child that ended without success,
+// or that readied the last try of an agent call whose output file was refused.
 // A run with no such step replays from the end of its history. A take that ended with no message runs again, so a resumed wait can get its answer.
 // It reopens every such child, not only the first: a gather that raised canceled the children that were still open, and each of them must run again.
 // A refusal names the run and the step of the child. The children of earlier steps are already reopened when a later child refuses.
@@ -127,14 +128,25 @@ func (c *Client) failedStep(id string, steps []dbos.StepInfo, canceled map[strin
 			return 0, fmt.Errorf("reopen step %d (%s) of %s: %w", step.StepID, step.StepName, id, err)
 		}
 
-		if !child && step.Error == nil && !tookNothing(step) {
-			continue
+		if at, again := resumePoint(steps, i, child); again {
+			first = min(first, at)
 		}
-
-		first = min(first, rewindPoint(steps, step))
 	}
 
 	return first, nil
+}
+
+// resumePoint returns the step that a resume goes back to for the step at i, and false for a step that it replays.
+func resumePoint(steps []dbos.StepInfo, i int, child bool) (int, bool) {
+	if at, refused := refusedTry(steps, i); refused {
+		return at, true
+	}
+
+	if !child && steps[i].Error == nil && !tookNothing(steps[i]) {
+		return 0, false
+	}
+
+	return rewindPoint(steps, steps[i]), true
 }
 
 // superseded returns the item runs that the run started and then replaced with a later attempt of the same item, as gather does for a child with retries.

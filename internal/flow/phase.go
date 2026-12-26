@@ -99,6 +99,9 @@ type PhaseInput struct {
 	// StartTracked is the start of the tracked files that the first try of a call with edits = False read. Each later try and each rerun after a limit carries it,
 	// as they carry StartHead, so the end check of the call compares with the start of the call and not with the start of the try. It is nil until a try read it.
 	StartTracked *TrackedStart `json:"start_tracked,omitempty"`
+
+	// Dropped are the ids of the finished runs of the call that the new run must not take. It is not part of the recorded input.
+	Dropped []string `json:"-"`
 }
 
 // PhaseOutput records how the agent of a phase ended. Session, Transcript, Text, Skills and Violations describe the session that ended.
@@ -530,7 +533,7 @@ func (e *Engine) queuePhase(ctx dbos.Context, in PhaseInput) (PhaseOutput, error
 
 // startPhase puts the phase on its queue under the first free id of this step.
 func (e *Engine) startPhase(ctx dbos.Context, in PhaseInput) (dbos.WorkflowHandle[PhaseOutput], error) {
-	id, err := e.nextPhaseID(ctx, in.Run)
+	id, err := e.nextPhaseID(ctx, in.Run, in.Dropped...)
 	if err != nil {
 		return nil, err
 	}

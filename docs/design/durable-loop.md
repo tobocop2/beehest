@@ -829,6 +829,18 @@ A phase that failed or was canceled stays as it ended. `beehest resume` rewinds 
 - `beehest status` shows the runner and the model of the last phase of the call. A cost that no agent reported is free only when the phase that ran it names a free model.
 - A delete of the run deletes all its phases.
 
+#### A call whose output file was refused
+
+A try of an `agent()` call can end with no output file, or with a file that fails its check. After the last try of `output_tries`, the run fails. `beehest resume` rewinds the run to the step `<name>/clear<n>` of that last try, so the call gets one new agent run. Each resume gives one. The earlier tries replay from their records.
+
+- The check includes the check of the commit message.
+- Refused edits of files that the step may edit are not such a failure. A new try refuses them again, so the message says that `beehest resume` does not run the step again.
+- The new run is part of the same call. Its cost counts against the caps with the cost of each earlier run, and the phase looks at the caps before the agent starts.
+- The work folder stays as the last try left it, as for any new try.
+- A step with `edits = False` compares the tracked files with the start of the first run of the call.
+
+A rewind can also drop an agent run that the history still needs, when an earlier step is the one that failed. The step `<name>/clear<n>` then finds the finished runs of its call at later step numbers. If the output file of the last one still passes the check, the file stays and the replay takes that run. If not, the step empties the file, and the call starts a new run under the next free id.
+
 #### The loss record
 
 The engine renews the lease of the claim on the item at each tick. When a run continues in a new engine, the engine reads the last renewal of that lease from the claim store before its own first renewal. The loss is the time from the start mark to that renewal. The engine keeps no file for this.

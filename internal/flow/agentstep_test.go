@@ -588,6 +588,7 @@ func TestAgentStep_RefusedEditsOfWorkFilesFailTheStepAtOnceAndNameTheFiles(t *te
 		assert.NotContains(t, err.Error(), rig.dir+"2", "%s: a sibling folder whose name starts with the work folder is outside it", name)
 		assert.NotContains(t, err.Error(), "pre-commit", "%s: a refusal that a deny rule covers is left out", name)
 		assert.NotContains(t, err.Error(), "run.sh", "%s: a refused shell call is left out", name)
+		assert.Contains(t, err.Error(), "output_tries gives no other try for this, and `beehest resume` does not run the step again", name)
 		assert.Len(t, rig.h.agents.seen(), 1, "%s: a refused edit refuses again, so no try follows", name)
 	}
 }

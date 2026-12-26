@@ -631,9 +631,13 @@ func (s *script) attempts(name string, a agentArgs, in PhaseInput) (stepResult, 
 func (s *script) attempt(name string, a agentArgs, in *PhaseInput, try int) (stepResult, error) {
 	in.Severity, in.Call, in.Rerun = string(s.severity), name, try > 1
 
-	if err := s.clearOutput(name, a, *in, try); err != nil {
+	cleared, err := s.clearOutput(name, a, *in, try)
+	if err != nil {
 		return stepResult{}, err
 	}
+
+	in.Dropped, in.StartTracked = cleared.Dropped, cmp.Or(in.StartTracked, cleared.StartTracked)
+	in.Rerun = in.Rerun || len(cleared.Dropped) > 0
 
 	ended, err := s.runPastLimits(name, *in, try)
 	if err != nil {
@@ -703,7 +707,7 @@ func (s *script) running() bool {
 
 // read reads what a finished run left, in a recorded step. The run cap counts the cost from the record.
 func (s *script) read(name string, a agentArgs, ended PhaseOutput, try int) (stepResult, error) {
-	return runStep(s.e, s.ctx, name+"/read"+strconv.Itoa(try), func(ctx context.Context) (stepResult, error) {
+	return runStep(s.e, s.ctx, name+readSub+strconv.Itoa(try), func(ctx context.Context) (stepResult, error) {
 		return readAgent(ctx, a, ended)
 	})
 }
@@ -722,16 +726,14 @@ func (s *script) countFailedRun(name string, try int, spend agent.Spend) {
 
 // clearOutput makes the output file of an agent call empty in a recorded step: it removes the old file, and a call that declares outputs gets a new empty one.
 // A call whose output file is not the one file of its own folder stops first, in the same step, so the stop makes no file and a replay of a finished step does not run it.
-func (s *script) clearOutput(name string, a agentArgs, in PhaseInput, try int) error {
-	_, err := runStep(s.e, s.ctx, name+"/clear"+strconv.Itoa(try), func(context.Context) (stepResult, error) {
+func (s *script) clearOutput(name string, a agentArgs, in PhaseInput, try int) (clearedTry, error) {
+	return runStep(s.e, s.ctx, name+clearSub+strconv.Itoa(try), func(ctx context.Context) (clearedTry, error) {
 		if checkErr := s.e.checkOutputFile(in); checkErr != nil {
-			return stepResult{}, checkErr
+			return clearedTry{}, checkErr
 		}
 
-		return stepResult{}, a.emptyOutput()
+		return s.readyOutput(ctx, a, in)
 	})
-
-	return err
 }
 
 // emptyOutput removes what is at the name of the output file, a folder with its content too, and makes a new empty file. It fails when another entry, a link
@@ -993,7 +995,7 @@ func (a agentArgs) refusedEdits(ended PhaseOutput) string {
 	}
 
 	note := fmt.Sprintf("the agent CLI refused the edits of %s, files of the work folder that the step may edit, and no deny rule covers them, "+
-		"so the step stopped with no other try", strings.Join(slices.Compact(files), " and "))
+		"so the step stopped with no other try. output_tries gives no other try for this, and `beehest resume` does not run the step again", strings.Join(slices.Compact(files), " and "))
 
 	if stderr := strings.TrimSpace(ended.Stderr); stderr != "" {
 		note += ". The agent CLI wrote on its error stream: " + stderr

@@ -20,18 +20,18 @@ func phaseOver(row dbos.WorkflowStatus) bool {
 }
 
 // nextPhaseID returns the id of the phase that the run starts at its next step.
-func (e *Engine) nextPhaseID(ctx dbos.Context, run string) (string, error) {
+func (e *Engine) nextPhaseID(ctx dbos.Context, run string, dropped ...string) (string, error) {
 	reached, err := dbos.GetStepID(ctx)
 	if err != nil {
 		return "", fmt.Errorf("read the step number: %w", err)
 	}
 
-	return e.freePhaseID(childID(run, reached+1))
+	return e.freePhaseID(childID(run, reached+1), dropped...)
 }
 
-// freePhaseID returns the id of the next phase of a call whose first phase has the id first: that id, or the next of -again2, -again3 after each phase that ended with no result.
-// A run id ends in -r<n> or -p<n>, so no command takes the id of a phase for the id of a run.
-func (e *Engine) freePhaseID(first string) (string, error) {
+// freePhaseID returns the id of the next phase of a call whose first phase has the id first: that id, or the next of -again2, -again3 after each phase that ended with no result
+// or that is in dropped. A run id ends in -r<n> or -p<n>, so no command takes the id of a phase for the id of a run.
+func (e *Engine) freePhaseID(first string, dropped ...string) (string, error) {
 	id := first
 
 	for rerun := 2; ; rerun++ {
@@ -40,7 +40,7 @@ func (e *Engine) freePhaseID(first string) (string, error) {
 			return "", fmt.Errorf("read the phase %s: %w", id, err)
 		}
 
-		if len(rows) == 0 || !phaseOver(rows[0]) {
+		if len(rows) == 0 || !phaseOver(rows[0]) && !slices.Contains(dropped, id) {
 			return id, nil
 		}
 
