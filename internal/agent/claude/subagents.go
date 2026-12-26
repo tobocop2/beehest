@@ -70,7 +70,7 @@ func forkRefusal(in agent.LaunchInput) string {
 // forks reports whether the frontmatter of a skill file asks for a subagent. When the frontmatter is no valid YAML, which Claude Code can still load, the line
 // of the key decides alone.
 func forks(text string) bool {
-	head := frontmatter(text)
+	head := agent.ReadFrontmatter(text).Head
 
 	var fields map[string]yaml.Node
 	if yaml.Unmarshal([]byte(head), &fields) == nil {
@@ -88,17 +88,3 @@ func forks(text string) bool {
 
 // isFork reports whether the fields name the fork context.
 func isFork(fields map[string]yaml.Node) bool { return fields[contextKey].Value == forkContext }
-
-// frontmatter returns the text between the first line of a skill file, when that is --- with or without spaces after it, and the next --- line, or "" for a file with none.
-func frontmatter(text string) string {
-	text = strings.ReplaceAll(strings.TrimPrefix(text, "\ufeff"), "\r\n", "\n")
-
-	first, rest, _ := strings.Cut(text, "\n")
-	if strings.TrimRight(first, " \t") != "---" {
-		return ""
-	}
-
-	head, _, _ := strings.Cut(rest, "\n---")
-
-	return head
-}

@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"regexp"
+
+	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/fstree"
 )
 
 // trustVar makes Gemini trust the work folder of the run. A run with no terminal does not start in a folder that Gemini does not trust.
@@ -16,12 +18,10 @@ const trustVar = "GEMINI_CLI_TRUST_WORKSPACE"
 const settingsName = "settings.json"
 
 // workConfig returns the file or folder of the work folder dir that a trusted Gemini loads as configuration and that can change what the run does, or "" for none:
-// the settings of the project, with their hooks and servers, and its own agents. The .env files are closed by the sandbox.
+// the settings of the project, with their hooks and servers, and its own agents. A path that cannot be checked counts too.
 func workConfig(dir string) string {
 	for _, name := range []string{settingsName, "agents"} {
-		path := filepath.Join(dir, settingsFolder, name)
-
-		if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+		if path, _, err := agent.StatWorkEntry(dir, settingsFolder+"/"+name); !agent.Absent(err) {
 			return path
 		}
 	}
@@ -29,10 +29,33 @@ func workConfig(dir string) string {
 	return ""
 }
 
+// otherEnvFile returns the .env file of the work folder dir that is no plain file, such as a link, or "" for none. The sandbox keeps a plain .env file
+// closed to the run.
+func otherEnvFile(dir string) string {
+	for _, name := range []string{".env", settingsFolder + "/.env"} {
+		path, info, err := agent.StatWorkEntry(dir, name)
+
+		switch {
+		case err != nil && !agent.Absent(err):
+			return path
+		case err == nil && !info.Mode().IsRegular() && !info.IsDir():
+			return path
+		}
+	}
+
+	return ""
+}
+
+// envRefusal says why a sandboxed run does not start with such a .env file.
+func envRefusal(path string) string {
+	return "a step with a sandbox makes the work folder trusted for Gemini, and " + path +
+		" is not a plain file that the sandbox keeps closed. The step did not start. Replace it with a plain file or remove it."
+}
+
 // configRefusal says why a sandboxed run does not start with a configuration in its work folder.
 func configRefusal(path string) string {
-	return "a step with a sandbox makes the work folder trusted for Gemini, so Gemini would load " + path +
-		", which can change what the step does. The step did not start. Remove it, or set sandbox = \"off\" in the project."
+	return "a step with a sandbox makes the work folder trusted for Gemini, and " + path +
+		" can hold configuration that changes what the step does. The step did not start. Remove it, or set sandbox = \"off\" in the project."
 }
 
 // authSettings is the part of the settings of Gemini that names the login method.
@@ -51,12 +74,18 @@ var jsonComment = regexp.MustCompile(`("(?:\\.|[^"\\])*")|//[^\n]*|/\*(?s:.*?)\*
 func readAuth(file string) (authSettings, error) {
 	var own authSettings
 
-	raw, err := os.ReadFile(file) //nolint:gosec // the settings file of the runner
+	raw, err := fstree.ReadLinkedRegular(file)
 	if err == nil {
 		err = json.Unmarshal(jsonComment.ReplaceAll(raw, []byte("$1")), &own)
 	}
 
 	return own, err
+}
+
+// unreadableSettings says why a sandboxed run does not start with settings of the runner that cannot be read.
+func unreadableSettings(file string) string {
+	return "beehest cannot read the login method in the Gemini settings of the runner, " + file +
+		". The step did not start. Correct that file, or set config_dir of the runner to a folder with settings that can be read."
 }
 
 // loginSettings returns the settings file of a sandboxed run: the login method of the settings of the runner in configDir, and no other value of them.
@@ -74,7 +103,7 @@ func loginSettings(configDir string) (string, string) {
 	}
 
 	if err != nil {
-		return "", "beehest cannot read the login method in the Gemini settings of the runner, " + file + ". The step did not start."
+		return "", unreadableSettings(file)
 	}
 
 	if own.Security.Auth.SelectedType == "" {

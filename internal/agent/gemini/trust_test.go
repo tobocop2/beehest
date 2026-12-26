@@ -3,6 +3,8 @@ package gemini_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -163,4 +165,133 @@ func TestLaunch_AFileInASkillsFolderOfTheWorkFolderIsNoSkill(t *testing.T) {
 	in := agent.LaunchInput{Dir: dir, RunDir: t.TempDir(), Skills: []string{filepath.Join(t.TempDir(), "review")}, Edits: true, Subagents: true}
 
 	assert.Empty(t, gemini.New(noFile).Plain(in).Refusal)
+}
+
+func link(t *testing.T, dir, name, target string) {
+	t.Helper()
+
+	path := filepath.Join(dir, name)
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	require.NoError(t, os.Symlink(target, path))
+}
+
+func pipe(t *testing.T, dir, name string) {
+	t.Helper()
+
+	path := filepath.Join(dir, name)
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	require.NoError(t, syscall.Mkfifo(path, 0o600))
+}
+
+// setup puts one thing into the work folder dir.
+type setup func(t *testing.T, dir string)
+
+// linked puts a link at name. An empty target is a folder of the test.
+func linked(name, target string) setup {
+	return func(t *testing.T, dir string) {
+		t.Helper()
+
+		if target == "" {
+			target = t.TempDir()
+		}
+
+		link(t, dir, name, target)
+	}
+}
+
+func piped(name string) setup {
+	return func(t *testing.T, dir string) {
+		t.Helper()
+		pipe(t, dir, name)
+	}
+}
+
+func written(name, text string) setup {
+	return func(t *testing.T, dir string) {
+		t.Helper()
+		put(t, dir, name, text)
+	}
+}
+
+func TestSandbox_AWorkFolderWithAPathThatCannotBeCheckedIsRefused(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		put  setup
+		part string
+	}{
+		"settings that are a link to no file": {linked(".gemini/settings.json", "nowhere"), ".gemini/settings.json"},
+		"a settings folder that is a link":    {linked(".gemini", ""), ".gemini"},
+		"a file with the name of the folder":  {written(".gemini", "x"), ".gemini"},
+		"a variables file that is a link":     {linked(".env", "nowhere"), ".env"},
+		"a variables file of gemini, a link":  {linked(".gemini/.env", "nowhere"), ".gemini/.env"},
+		"a variables file that is a pipe":     {piped(".env"), ".env"},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			tc.put(t, dir)
+
+			assert.Contains(t, sandboxed(agent.LaunchInput{RunDir: "/run", Dir: dir}).Refusal, filepath.Join(dir, tc.part)+" ")
+		})
+	}
+}
+
+func TestSandbox_APlainVariablesFileAndAFolderOfThatNameStart(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	put(t, dir, ".env/bin/python", "x")
+	put(t, dir, ".gemini/.env", "A=1")
+
+	assert.Empty(t, sandboxed(agent.LaunchInput{RunDir: "/run", Dir: dir}).Refusal)
+}
+
+func TestLaunch_AWorkSkillThatCannotBeDecidedIsRefused(t *testing.T) {
+	t.Parallel()
+
+	const spot = ".gemini/skills/x/SKILL.md"
+
+	cases := map[string]struct {
+		put     setup
+		part    string
+		refused bool
+	}{
+		"a space after the first line": {written(spot, "--- \nname: review\ndescription: d\n---\n"), spot, true},
+		"a quoted key in no YAML":      {written(spot, "---\nname: other\n\"name\": review\n[a]: b\n---\n"), spot, true},
+		"an alias name in no YAML":     {written(spot, "---\nname: *x\na: b: c\n---\n"), spot, true},
+		"a head that does not end":     {written(spot, "---\nname: other\n"), spot, true},
+		"a pipe":                       {piped(spot), spot, true},
+		"a link file":                  {linked(spot, "nowhere"), spot, true},
+		"a link skill":                 {linked(".gemini/skills/x", "nowhere"), ".gemini/skills/x", true},
+		"a link skills folder":         {linked(".agents/skills", ""), ".agents/skills", true},
+		"a link agents folder":         {linked(".agents", ""), ".agents", true},
+		"a file that is too large":     {written(spot, strings.Repeat("a", 1<<20+1)), spot, true},
+		"plain lines in no YAML":       {written(spot, "---\nname: other\ndescription: Use: now\n---\n"), spot, false},
+		"a pipe beside the skills":     {piped(".gemini/skills/notes"), spot, false},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			declared := filepath.Join(t.TempDir(), "review")
+			put(t, declared, "SKILL.md", skill("review"))
+
+			dir := t.TempDir()
+			tc.put(t, dir)
+			in := agent.LaunchInput{RunDir: "/run", Dir: dir, Skills: []string{declared}, Subagents: true}
+
+			for kind, launch := range map[string]agent.Launch{"plain": gemini.New(noFile).Plain(in), "sandbox": sandboxed(in)} {
+				if tc.refused {
+					assert.Contains(t, launch.Refusal, filepath.Join(dir, tc.part), kind)
+				} else {
+					assert.Empty(t, launch.Refusal, kind)
+				}
+			}
+		})
+	}
 }

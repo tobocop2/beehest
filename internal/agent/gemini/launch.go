@@ -67,6 +67,10 @@ func trustedRun(in agent.LaunchInput) (string, string) {
 		return "", configRefusal(config)
 	}
 
+	if file := otherEnvFile(in.Dir); file != "" {
+		return "", envRefusal(file)
+	}
+
 	return loginSettings(in.ConfigDir)
 }
 
