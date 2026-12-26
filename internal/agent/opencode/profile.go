@@ -43,7 +43,7 @@ func New() Adapter { return Adapter{} }
 // so the session store of the run lives for the step only. OpenCode reads the copy of opencode.json as its global config, and no other file of the operator.
 // OpenCode has no flag for turns or dollars. The runner counts shell calls for the turn cap and sums the dollars of each step for the cost cap.
 func (Adapter) Profile() agent.Profile {
-	return agent.Profile{
+	return withConfigs(agent.Profile{
 		Binary:          binary,
 		Args:            []string{"run", "--format", "json"},
 		ConfigVars:      []string{"XDG_DATA_HOME"},
@@ -54,7 +54,6 @@ func (Adapter) Profile() agent.Profile {
 		Sandbox:         true,
 		Confine:         true,
 		Seed:            []string{"opencode/auth.json", "opencode/opencode.json"},
-		Configs:         configFiles,
 		Server:          server{},
 		Provider:        providerQuery(),
 		SupportedFrom:   pinnedVersion,
@@ -62,7 +61,7 @@ func (Adapter) Profile() agent.Profile {
 		DefaultTimeout:  time.Hour,
 		StallNote:       stallNote,
 		SubagentsEdit:   true,
-	}
+	})
 }
 
 // TranscriptPath returns <configDir>/opencode/session/<session>, a path that no file holds. OpenCode keeps every session in one database, so it has no file for

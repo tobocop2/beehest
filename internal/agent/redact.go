@@ -107,6 +107,9 @@ func Redactor(secrets ...string) func(string) string {
 
 // redactWriter passes whole lines through a redactor, one write at a time. A line past the limit is dropped, so a secret never splits across two writes.
 type redactWriter struct {
+	// echo, when set, marks the lines that the writer leaves out, and echoing is true between its marks.
+	echo     *Echo
+	echoing  bool
 	out      io.Writer
 	redactor redactor
 	mu       sync.Mutex
@@ -152,6 +155,10 @@ func (w *redactWriter) drain() error {
 }
 
 func (w *redactWriter) emit(line string) error {
+	if w.echoed(line) {
+		return nil
+	}
+
 	if w.dropping {
 		w.dropping = false
 		line = droppedLine
@@ -179,4 +186,33 @@ func (w *redactWriter) flush() error {
 	}
 
 	return w.emit(rest)
+}
+
+// Echo marks a config that a CLI prints in its error output: the line Begin, then the config, then the line End. A line between them that Keep matches names the
+// error and stays.
+type Echo struct {
+	Begin, End string
+	Keep       *regexp.Regexp
+}
+
+// echoed reports whether line is part of a config that the CLI prints, which the writer leaves out.
+func (w *redactWriter) echoed(line string) bool {
+	if w.echo == nil {
+		return false
+	}
+
+	text := strings.TrimRight(line, "\r\n")
+
+	switch {
+	case !w.echoing:
+		w.echoing = text == w.echo.Begin
+
+		return w.echoing
+	case text == w.echo.End:
+		w.echoing = false
+
+		return true
+	default:
+		return !w.echo.Keep.MatchString(text)
+	}
 }

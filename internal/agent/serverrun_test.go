@@ -470,7 +470,7 @@ func TestRunner_TheNoteOfAFailedModelsAskHoldsNoErrorTextOfTheCli(t *testing.T) 
 	assert.NotContains(t, got.Note+got.Stderr, "made-up")
 }
 
-// printsConfig is a served adapter whose CLI reads the config file.
+// printsConfig is a served adapter whose CLI reads the config file of the user and opencode.json of the work folder, and prints a config between two marks.
 type printsConfig struct {
 	served
 	file string
@@ -478,35 +478,98 @@ type printsConfig struct {
 
 func (a printsConfig) Profile() agent.Profile {
 	profile := a.served.Profile()
-	profile.Configs = func(map[string]string, string, string) []string { return []string{a.file, a.file + ".missing"} }
+	profile.Configs = func(map[string]string, string) []string { return []string{a.file, a.file + ".missing"} }
+	profile.WorkConfigs = []string{"opencode.json", ".opencode/opencode.json"}
+	profile.Echo = &agent.Echo{Begin: "--- input ---", End: "--- end ---", Keep: regexp.MustCompile(`^bad value at line \d+$`)}
 
 	return profile
 }
 
-func TestRunner_TheErrorOutputThatAResultKeepsHoldsNoValueOfTheConfigOfTheCli(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+// printingRun returns a run that fails after its CLI prints prints, with config as the config file of the user.
+func printingRun(t *testing.T, config, prints string) *fixture {
+	t.Helper()
+
+	file := filepath.Join(t.TempDir(), "config.json")
+	require.NoError(t, os.WriteFile(file, []byte(config), 0o600))
+
+	f, _ := confined(t, "")
+	f.spec.Model = "p/m"
+	withServer(t, f, map[string]string{"serverexit": "", "prints": prints})
+	adapter, ok := f.spec.Adapter.(served)
+	require.True(t, ok)
+	f.spec.Adapter = printsConfig{adapter, file}
+
+	return f
+}
+
+func run(f *fixture) agent.Result {
+	return agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+}
+
+func TestRunner_TheErrorOutputThatAResultKeepsHoldsNoValueOfASecretKeyOfTheConfig(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
 	cases := map[string]struct{ config, prints string }{
-		"the file as it is":  {"{\n  \"apiKey\": \"made-up-key-1234567\",}} oops\n", "--- input\n  \"apiKey\": \"made-up-key-1234567\",}} oops\n"},
-		"a value alone":      {`{"provider":{"p":{"options":{"apiKey":"made-up-key-1234567"}}}}`, "expected a number, got made-up-key-1234567\n"},
-		"an escaped value":   {`{"apiKey":"made-up\u002dkey-1234567"}`, "got made-up-key-1234567\n"},
-		"a line of no value": {"provider made-up-key-1234567\n", "bad line: provider made-up-key-1234567\n"},
+		"a value alone":           {`{"provider":{"p":{"options":{"apiKey":"made-up-key-1234567"}}}}`, "expected a number, got made-up-key-1234567\n"},
+		"an escaped value":        {`{"apiKey":"made-up\u002dkey-1234567"}`, "got made-up-key-1234567\n"},
+		"a header":                {`{"headers":{"X-Team":"made-up-key-1234567"}}`, "got made-up-key-1234567\n"},
+		"a variable of a program": {`{"environment":{"A":"{x}","PAT":"made-up-key-1234567"}}`, "got made-up-key-1234567\n"},
+		"a file with an error":    {"{\n  \"token\": \"made-up-key-1234567\",}} oops\n", "got made-up-key-1234567\n"},
 	}
 
 	for name, tc := range cases { //nolint:paralleltest // t.Setenv changes PATH for the process
 		t.Run(name, func(t *testing.T) {
-			file := filepath.Join(t.TempDir(), "config.json")
-			require.NoError(t, os.WriteFile(file, []byte(tc.config), 0o600))
-
-			f, _ := confined(t, "")
-			f.spec.Model = "p/m"
-			withServer(t, f, map[string]string{"serverexit": "", "prints": tc.prints})
-			adapter, ok := f.spec.Adapter.(served)
-			require.True(t, ok)
-			f.spec.Adapter = printsConfig{adapter, file}
-
-			got := agent.Runner{Version: seen("2.1.316 (Claude Code)\n")}.Run(context.Background(), f.spec)
+			got := run(printingRun(t, tc.config, tc.prints))
 
 			assert.Contains(t, got.Stderr, "the server failed", got.Note)
 			assert.NotContains(t, got.Stderr+got.Note, "made-up-key")
+		})
+	}
+}
+
+func TestRunner_TheErrorOutputThatAResultKeepsHoldsItsOrdinaryWords(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	line := "unknown external_directory rule: provider anthropic/claude not found"
+
+	got := run(printingRun(t, `{"model":"anthropic/claude","permission":{"external_directory":"provider"}}`, line+"\n"))
+
+	assert.Contains(t, got.Stderr, line)
+}
+
+func TestRunner_TheErrorOutputThatAResultKeepsLeavesOutTheConfigThatTheCliPrints(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	prints := "cannot parse\n--- input ---\n  made-up-value-from-elsewhere\nbad value at line 4\n   Line 4: made-up-value\n--- end ---\nafter the config\n"
+
+	got := run(printingRun(t, "{}", prints))
+
+	assert.NotContains(t, got.Stderr+got.Note, "made-up")
+	assert.Contains(t, got.Stderr, "cannot parse\nbad value at line 4\nafter the config")
+}
+
+func TestRunner_AStepWhoseWorkConfigIsNoPlainFileDoesNotStart(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	cases := map[string]struct {
+		part string
+		put  func(t *testing.T, dir string)
+	}{
+		"a pipe": {"opencode.json", func(t *testing.T, dir string) {
+			t.Helper()
+			require.NoError(t, syscall.Mkfifo(filepath.Join(dir, "opencode.json"), 0o600))
+		}},
+		"a link to no file": {"opencode.json", func(t *testing.T, dir string) {
+			t.Helper()
+			require.NoError(t, os.Symlink("nowhere", filepath.Join(dir, "opencode.json")))
+		}},
+		"a link folder": {".opencode", func(t *testing.T, dir string) {
+			t.Helper()
+			require.NoError(t, os.Symlink(t.TempDir(), filepath.Join(dir, ".opencode")))
+		}},
+	}
+
+	for name, tc := range cases { //nolint:paralleltest // t.Setenv changes PATH for the process
+		t.Run(name, func(t *testing.T) {
+			f := printingRun(t, "{}", "")
+			tc.put(t, f.spec.Dir)
+
+			got := run(f)
+
+			assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
+			assert.Contains(t, got.Note, filepath.Join(f.spec.Dir, tc.part)+" is not a plain file")
 		})
 	}
 }
