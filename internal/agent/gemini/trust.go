@@ -34,11 +34,7 @@ func workConfig(dir string) string {
 func otherEnvFile(dir string) string {
 	for _, name := range []string{".env", settingsFolder + "/.env"} {
 		path, info, err := agent.StatWorkEntry(dir, name)
-
-		switch {
-		case err != nil && !agent.Absent(err):
-			return path
-		case err == nil && !info.Mode().IsRegular() && !info.IsDir():
+		if !agent.Absent(err) && (err != nil || !info.Mode().IsRegular() && !info.IsDir()) {
 			return path
 		}
 	}
