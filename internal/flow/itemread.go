@@ -83,7 +83,7 @@ type itemView struct {
 
 // foreignRows says whether another account wrote the item or one of its comments.
 func (v *itemView) foreignRows() bool {
-	return v.foreign || slices.ContainsFunc(v.comments, func(c model.ItemComment) bool { return c.Association.Foreign() })
+	return v.foreign || slices.ContainsFunc(v.comments, func(c model.ItemComment) bool { return c.Foreign() })
 }
 
 // readFound reads the item id, then withholds the text that another account wrote unless the run may hold foreign text.
@@ -135,9 +135,8 @@ func (s *script) parentOf(ctx context.Context, id string) (string, error) {
 // authorIsForeign says whether another account wrote the issue of the item. A read of the author that fails counts as foreign and does not fail the read.
 func (s *script) authorIsForeign(ctx context.Context, id string) bool {
 	issue, err := s.e.issueAuthor(ctx, s.in.Project, id)
-	_, foreign := foreignPart(model.Origin{Issue: issue}, err)
 
-	return foreign
+	return err != nil || issue.Foreign()
 }
 
 // readComment is one comment in the result of item_read. Text is empty when the comment is withheld. Engine is true for a comment that beehest wrote.
@@ -171,7 +170,7 @@ func readComments(comments []model.ItemComment, withhold bool) []readComment {
 	rows := make([]readComment, len(comments))
 
 	for i, comment := range comments {
-		foreign := comment.Association.Foreign()
+		foreign := comment.Foreign()
 		rows[i] = readComment{Text: unlessWithheld(comment.Text, foreign && withhold), Foreign: foreign, Engine: comment.Engine}
 	}
 

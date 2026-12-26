@@ -58,7 +58,7 @@ func priorPulls(ctx context.Context, built forge.Forge, rows []model.PullRequest
 		pull := model.PriorPull{
 			Number: row.Number, Title: row.Title, State: model.Deref(row.State), Branch: model.Deref(row.HeadRefName),
 			Base: model.Deref(row.BaseRefName), MergedAt: model.Deref(row.MergedAt),
-			Foreign: model.Authored{Number: row.Number, Association: row.AuthorAssociation}.Foreign(),
+			Foreign: row.Foreign(),
 		}
 
 		closing, err := closingComment(ctx, built, row)
@@ -67,7 +67,7 @@ func priorPulls(ctx context.Context, built forge.Forge, rows []model.PullRequest
 		}
 
 		pull.ClosingComment = closing.Body
-		pull.ClosingForeign = closing.Body != "" && closing.AuthorAssociation.Foreign()
+		pull.ClosingForeign = closing.Body != "" && closing.Foreign()
 		prior = append(prior, pull)
 	}
 

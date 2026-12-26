@@ -109,9 +109,9 @@ type AssigneeReads interface {
 }
 
 // AssociationReads is the optional side of a forge that reads who wrote an issue or a pull request. A forge that lacks it cannot tell an item of the owner from a foreign one.
-// Association returns how the author of the issue or pull request with the number stands to the repository of the forge. A failed read or an unknown value is an error.
+// Association returns the author of the issue or pull request with the number: how the account stands to the repository of the forge, its login and number, and whether the project lists it. A failed read or an unknown value is an error.
 type AssociationReads interface {
-	Association(ctx context.Context, number int) (model.Association, error)
+	Association(ctx context.Context, number int) (model.Authored, error)
 }
 
 // ReadyReads is the optional side of a forge that reads when a pull request was marked ready for review.

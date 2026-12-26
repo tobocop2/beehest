@@ -64,8 +64,8 @@ func (e *Engine) issueAuthor(ctx context.Context, project, item string) (model.A
 // is in the sandbox and the project declares a build host with credentials = "none" that passes its check.
 // An admitted foreign item gives the first such cluster of the project: the run builds there only. An own item gives empty.
 func (e *Engine) admit(ctx context.Context, in ItemInput, outcome string, origin model.Origin, read error) (string, error) {
-	from, foreign := foreignPart(origin, read)
-	if !foreign {
+	from, by := foreignPart(origin, read)
+	if from == "" {
 		return "", nil
 	}
 
@@ -74,23 +74,23 @@ func (e *Engine) admit(ctx context.Context, in ItemInput, outcome string, origin
 		return e.facts(in.Project).FreeHost(), nil
 	}
 
-	return "", fmt.Errorf(`item %s %s: %s. A foreign item runs only in the sandbox on a build host with credentials = "none". %s, then run beehest cancel %s, then beehest run %s`, in.Item, outcome, from, fix, in.Item, in.Item)
+	return "", fmt.Errorf(`item %s %s: %s. A foreign item runs only in the sandbox on a build host with credentials = "none". %s, then run beehest cancel %s, then beehest run %s%s`, in.Item, outcome, from, fix, in.Item, in.Item, e.listHint(in.Project, by))
 }
 
-// foreignPart says which part of the item another account wrote. A failed read counts as foreign.
-func foreignPart(origin model.Origin, read error) (string, bool) {
+// foreignPart says which part of the item another account wrote, and gives that account. A failed read counts as foreign and gives no account. An own item gives an empty text.
+func foreignPart(origin model.Origin, read error) (string, model.Account) {
 	switch {
 	case read != nil:
-		return fmt.Sprintf("beehest cannot read who wrote it (%v)", read), true
+		return fmt.Sprintf("beehest cannot read who wrote it (%v)", read), model.Account{}
 	case origin.Issue.Foreign() && origin.Issue.Number == 0:
-		return fmt.Sprintf("the item comes from another account (%s)", origin.Issue.Association), true
+		return fmt.Sprintf("the item comes from another account (%s)", writtenBy(origin.Issue)), origin.Issue.Account
 	case origin.Issue.Foreign():
-		return fmt.Sprintf("its issue #%d comes from another account (%s)", origin.Issue.Number, origin.Issue.Association), true
+		return fmt.Sprintf("its issue #%d comes from another account (%s)", origin.Issue.Number, writtenBy(origin.Issue)), origin.Issue.Account
 	case origin.Pull.Foreign():
-		return fmt.Sprintf("its pull request #%d comes from another account (%s)", origin.Pull.Number, origin.Pull.Association), true
+		return fmt.Sprintf("its pull request #%d comes from another account (%s)", origin.Pull.Number, writtenBy(origin.Pull)), origin.Pull.Account
 	}
 
-	return "", false
+	return "", model.Account{}
 }
 
 // mayHoldForeign says whether the run may hold a foreign item: its mode is on and the project declares a build host with credentials = "none" that passes its check.
@@ -116,14 +116,16 @@ func (e *Engine) mayHoldForeign(ctx context.Context, in ItemInput) (string, bool
 type admittedPull struct{ number int }
 
 // codeRefusal says why the code of a pull request may not enter the worktree of the run: the account that wrote it, or the cause of a failed read of it.
+// hint says how a project lists that account. Only the error of a step shows it: a text that a workflow can post names no account.
 type codeRefusal struct {
 	author model.Authored
 	cause  error
+	hint   string
 }
 
 // admitPull is the one check of every step that brings the code of a pull request into a worktree: the pull request pr, or that of the item when pr is 0.
 // A run that is pinned to a build host with credentials = "none" may hold any code. Every other run can build on this machine, now or in a later run of
-// the item in the same worktree, so it takes only a pull request of the owner. A pull request that is not there and a failed read are refused.
+// the item in the same worktree, so it takes only a pull request of the owner or of an account that the project lists. A pull request that is not there and a failed read are refused.
 func (s *script) admitPull(ctx context.Context, item string, pr int) (admittedPull, *codeRefusal) {
 	if s.foreignHost != "" {
 		return admittedPull{number: pr}, nil
@@ -135,7 +137,7 @@ func (s *script) admitPull(ctx context.Context, item string, pr int) (admittedPu
 
 	author, err := s.e.deps.Preflight.PullAuthor(ctx, s.in.Project, item, pr)
 	if err != nil || author.Number == 0 || author.Foreign() {
-		return admittedPull{}, &codeRefusal{author: author, cause: err}
+		return admittedPull{}, &codeRefusal{author: author, cause: err, hint: s.e.listHint(s.in.Project, author.Account)}
 	}
 
 	return admittedPull{number: pr}, nil
@@ -152,7 +154,7 @@ func (r *codeRefusal) ofFetch(pr int) error {
 		return fmt.Errorf("pull request #%d was not fetched: beehest found no such pull request. %s", pr, fix)
 	}
 
-	return fmt.Errorf("pull request #%d was not fetched: it comes from another account (%s). %s", pr, r.author.Association, fix)
+	return fmt.Errorf("pull request #%d was not fetched: it comes from another account (%s). %s%s", pr, writtenBy(r.author), fix, r.hint)
 }
 
 // ofMember is the reason that a batch refuses a member. A workflow can post it under the credential of the owner, so it holds no text of a failed read.

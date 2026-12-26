@@ -302,6 +302,8 @@ func (f *Forge) CanWriteCI(ctx context.Context) (model.CIWrite, error) {
 type assigneesRead struct {
 	User      userAnswer   `json:"user"`
 	Assignees []userAnswer `json:"assignees"`
+	// OriginalAuthor is set on an imported issue or pull request, which is never of a listed account.
+	OriginalAuthor string `json:"original_author"`
 }
 
 // IssueAssignees returns the logins that hold an issue. An empty repo is the repository of the forge.
@@ -359,20 +361,36 @@ func (f *Forge) holds(ctx context.Context, path, what string) (bool, error) {
 	return false, forge.Refusal("cannot read "+what, err)
 }
 
-// Association returns how the author of an issue or a pull request stands to the repository: owner, member of the owner organization, collaborator, or none.
+// Association returns the author of an issue or a pull request and how the account stands to the repository: owner, member of the owner organization, collaborator, or none.
+// The project never lists the author of an imported one.
 // The instance has no such field, so each answer comes from the account of the owner and two membership reads. A failed read is an error, never none.
-func (f *Forge) Association(ctx context.Context, number int) (model.Association, error) {
+func (f *Forge) Association(ctx context.Context, number int) (model.Authored, error) {
 	var issue assigneesRead
 	if err := getJSON(ctx, f, f.repoPath("issues/"+strconv.Itoa(number)), nil, "the author of #"+strconv.Itoa(number), &issue); err != nil {
-		return "", err
+		return model.Authored{}, err
 	}
 
-	login := issue.User.Login
-	if login == "" {
-		return "", forge.Refuse("cannot read the author of #%d: the answer holds none", number)
+	if issue.User.Login == "" {
+		return model.Authored{}, forge.Refuse("cannot read the author of #%d: the answer holds none", number)
 	}
 
-	return f.associationOf(ctx, login)
+	association, err := f.associationOf(ctx, issue.User.Login)
+	if err != nil {
+		return model.Authored{}, err
+	}
+
+	account := issue.author()
+
+	return model.Authored{Number: number, Association: association, Account: account, Listed: f.trusted.Lists(account)}, nil
+}
+
+// author is the account that wrote the issue, or none for an imported issue.
+func (a assigneesRead) author() model.Account {
+	if a.OriginalAuthor != "" {
+		return model.Account{}
+	}
+
+	return model.Account(a.User)
 }
 
 // associationOf returns how the account stands to the repository: the owner, else a member of the owner organization, a collaborator, or none.

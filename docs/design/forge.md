@@ -62,6 +62,7 @@ An empty alert list does not tell a clean scan from a head that has no scan yet.
 | draft pull request | draft flag | draft state | title prefix `WIP: ` |
 | ready mark | ready event | draft state change | change of the title that takes the prefix off |
 | author association | `authorAssociation`, also of each review | not read | derived: owner, organization member, collaborator, none. `Reviews` fills it for each approving review. |
+| login and number of an author | `login` and `databaseId`, or `id` in REST | not read | `login` and `id`. An imported row gives none. |
 | queued merge | merge queue | merge train | not available |
 | posting reviews | pull request reviews API with `commit_id` | not built | pull request reviews API with `commit_id` |
 | resolving review threads | `resolveReviewThread` mutation | not built | `POST pulls/comments/{id}/resolve` |
@@ -93,7 +94,7 @@ How the backend fills the gaps of the instance:
 - A 403 is a refusal: the account has no permission to resolve the conversation. A 422 is a refusal: the comment is no code comment. Neither is `ErrNoCapability`. A 404 or a 405 is `ErrNoCapability` when the thread still exists, because then the instance lacks the route.
 - A draft is a title that starts with `WIP:` or `[WIP]`, in any letter case. `SetDraft` adds or takes off the prefix `WIP: `.
 - A ready mark is a change of the title that takes the prefix off. The account that changed the title is the poster.
-- The association of an author is derived with up to two reads: a member of the organization of the owner, or a collaborator. The owner of the repository needs no read. A failed read is an error, never none.
+- The association of an author is derived with up to two reads: a member of the organization of the owner, or a collaborator. The owner of the repository needs no read. A failed read is an error, never none. The same read gives the login and the number of the author, which `trusted_authors` compares. With that key, a list of pull requests, the reviews and the code comments cost one more read, which says whether the repository was imported.
 - The instance gives the id of a commit where the tree id of the commit belongs. The tree id of a commit is the id that `git mktree --missing` gives the top entries of the commit, in a new bare repository that the backend removes after, so it equals the tree id that a gate computes with git. The host needs `git`.
 - A status of a check that is `warning`, `failure`, `error` or unknown fails closed.
 - The instance lists a request for a review beside the reviews. The backend drops it, and it drops the request of an account that has a review.

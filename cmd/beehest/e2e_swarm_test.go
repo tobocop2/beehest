@@ -444,8 +444,8 @@ func (f swarmForgeAt) Reviews(ctx context.Context, pr int) ([]model.Review, erro
 func (f swarmForgeAt) IssueState(context.Context, int) (string, error) { return "", errFake }
 
 // Association says the owner wrote every issue and pull request: the scripts stand for the repository of the owner.
-func (swarmForgeAt) Association(context.Context, int) (model.Association, error) {
-	return model.AssociationOwner, nil
+func (swarmForgeAt) Association(context.Context, int) (model.Authored, error) {
+	return model.Authored{Association: model.AssociationOwner}, nil
 }
 
 // ClosingRefs reports that no pull request closes an issue, and that the base is the base of the forge.

@@ -218,7 +218,7 @@ func (s *Store) Comments(ctx context.Context, id string) ([]model.ItemComment, e
 
 	comments := make([]model.ItemComment, len(rows))
 	for i, row := range rows {
-		comments[i] = store.CommentOf(row.Body, association(row.Author, caller))
+		comments[i] = store.CommentOf(row.Body, association(row.Author, caller), false)
 	}
 
 	return comments, nil

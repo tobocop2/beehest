@@ -257,7 +257,7 @@ func beadsRegistration(bd proc.Runner) registration {
 
 // githubRegistration is what the GitHub tracker and the GitHub forge share: the repo key, and the program that the adapter names.
 func githubRegistration(tool string) registration {
-	return registration{Entry: config.Entry{Keys: []string{repoKey}, Tools: []string{tool}}}
+	return registration{Entry: config.Entry{Keys: []string{repoKey}, Tools: []string{tool}, Accounts: "github"}}
 }
 
 // repoKey is the project key that the GitHub tracker and the GitHub forge require.
@@ -319,7 +319,7 @@ func forgeEntries(roles *writers) map[model.ForgeName]forgeAdapter {
 // forgejoEntry is the entry that the names forgejo and gitea share: one adapter for both.
 func forgejoEntry(roles *writers) forgeAdapter {
 	return forgeAdapter{
-		registration: registration{Entry: config.Entry{Keys: []string{repoKey}, Block: blockOf(forgejo.Block())}},
+		registration: registration{Entry: config.Entry{Keys: []string{repoKey}, Block: blockOf(forgejo.Block()), Accounts: "forgejo"}},
 		build: func(project model.Project) (forge.Forge, error) {
 			built, err := newForgejoForge(roles, project)
 			if err != nil {
@@ -678,7 +678,7 @@ func newIssues(roles *writers, project model.Project) (store.Tracker, error) { /
 		return nil, err
 	}
 
-	return issues, nil
+	return issues.Trusting(project.TrustedAuthors), nil
 }
 
 func newGithubForge(roles *writers, project model.Project) (forge.Forge, error) { //nolint:ireturn // the table stores constructors of the contract
@@ -692,7 +692,7 @@ func newGithubForge(roles *writers, project model.Project) (forge.Forge, error) 
 		return nil, err
 	}
 
-	return gh, nil
+	return gh.Trusting(project.TrustedAuthors), nil
 }
 
 // newForgejoForge builds the forge of a project on a Forgejo or Gitea instance. The instance has no program that holds a login, so the project must declare a writer credential, and its token is the one credential of every call.
@@ -711,7 +711,7 @@ func newForgejoForge(roles *writers, project model.Project) (*forgejo.Forge, err
 		return nil, fmt.Errorf("project %s: %w", project.Name, err)
 	}
 
-	return built, nil
+	return built.Trusting(project.TrustedAuthors), nil
 }
 
 // tracker builds the tracker the project names.

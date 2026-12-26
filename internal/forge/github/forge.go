@@ -48,6 +48,8 @@ type Forge struct {
 	owner string
 	name  string
 	run   proc.Runner
+	// trusted is the accounts that the project lists.
+	trusted model.TrustedAuthors
 }
 
 // Name is the name the GitHub forge is chosen by.
@@ -75,6 +77,11 @@ func New(repo string, run proc.Runner) (*Forge, error) {
 	return &Forge{repo: repo, owner: owner, name: name, run: run}, nil
 }
 
+// Trusting returns the forge with the accounts that the project lists. What those accounts wrote counts as the owner's.
+func (f *Forge) Trusting(list model.TrustedAuthors) *Forge {
+	return &Forge{repo: f.repo, owner: f.owner, name: f.name, run: f.run, trusted: list}
+}
+
 // NewExec returns a forge that runs the gh binary on PATH.
 func NewExec(repo string) (*Forge, error) {
 	return New(repo, proc.NewExecRunner("gh", ""))
@@ -92,13 +99,40 @@ func readPages[T any](ctx context.Context, f *Forge, path string) ([]T, error) {
 
 // Reviews returns every review of a pull request, all pages joined.
 func (f *Forge) Reviews(ctx context.Context, pr int) ([]model.Review, error) {
-	reviews, err := readPages[model.Review](ctx, f, "pulls/"+strconv.Itoa(pr)+"/reviews")
+	rows, err := readPages[restReview](ctx, f, "pulls/"+strconv.Itoa(pr)+"/reviews")
 	if err != nil {
 		return nil, forge.Refusal(fmt.Sprintf("could not read the reviews of pull request %d", pr), err)
 	}
 
+	reviews := make([]model.Review, len(rows))
+	for i, row := range rows {
+		reviews[i] = row.Review
+		reviews[i].User = model.Account(row.User)
+		reviews[i].Listed = f.trusted.Lists(reviews[i].User)
+	}
+
 	return reviews, nil
 }
+
+// restUser is an account as the REST API prints it. Its id is the number that GraphQL names databaseId.
+type restUser struct {
+	Login string `json:"login"`
+	ID    int64  `json:"id"`
+}
+
+// restReview and restComment are a review and a comment of the REST API with the number of the account.
+type (
+	restReview struct {
+		model.Review
+
+		User restUser `json:"user"`
+	}
+	restComment struct {
+		model.Comment
+
+		User restUser `json:"user"`
+	}
+)
 
 // integrationAgrees refuses a round whose base and integration branch are both set and differ.
 func integrationAgrees(base, integration string) error {
@@ -172,7 +206,7 @@ func (f *Forge) OpenPulls(ctx context.Context, base string) ([]model.OpenPull, e
 	var holes []error
 
 	for i, row := range rows {
-		pulls[i] = row.open()
+		pulls[i] = row.open(f.trusted)
 		holes = append(holes, pulls[i].Check())
 	}
 

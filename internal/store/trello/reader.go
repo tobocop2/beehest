@@ -36,7 +36,7 @@ func (s *Store) Comments(ctx context.Context, id string) ([]model.ItemComment, e
 func commentRows(actions []action, me string) []model.ItemComment {
 	rows := make([]model.ItemComment, len(actions))
 	for index, one := range actions {
-		rows[index] = store.CommentOf(one.Data.Text, associationOf(one.CreatorID, me))
+		rows[index] = store.CommentOf(one.Data.Text, associationOf(one.CreatorID, me), false)
 	}
 
 	return rows

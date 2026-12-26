@@ -43,12 +43,19 @@ type refAnswer struct {
 
 // Comments returns every conversation comment of an issue or pull request, all pages joined.
 func (f *Forge) Comments(ctx context.Context, number int) ([]model.Comment, error) {
-	rows, err := readPages[model.Comment](ctx, f, "issues/"+strconv.Itoa(number)+"/comments")
+	rows, err := readPages[restComment](ctx, f, "issues/"+strconv.Itoa(number)+"/comments")
 	if err != nil {
 		return nil, forge.Refusal(fmt.Sprintf("could not read the comments of #%d", number), err)
 	}
 
-	return rows, nil
+	comments := make([]model.Comment, len(rows))
+	for i, row := range rows {
+		comments[i] = row.Comment
+		comments[i].User = model.Account(row.User)
+		comments[i].Listed = f.trusted.Lists(comments[i].User)
+	}
+
+	return comments, nil
 }
 
 // ReviewComments returns every inline comment of a pull request, all pages joined.

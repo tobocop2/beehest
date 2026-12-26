@@ -15,9 +15,11 @@ type NotAuthorError struct {
 
 func (e *NotAuthorError) Error() string { return e.Reason }
 
-// Account is a GitHub user as gh prints it. Login is empty when gh sends none.
+// Account is a GitHub user as gh prints it. Login is empty when gh sends none. ID is the number of the account, which stays when the login changes,
+// and 0 when the read does not give it: gh pr view prints another id, and only a GraphQL read asks for the number.
 type Account struct {
 	Login string `json:"login"`
+	ID    int64  `json:"databaseId"`
 }
 
 // NewPull is a draft pull request to open: the branch with the commits, the branch to merge into, the title and body, and the label. An empty Label adds none.
@@ -116,14 +118,16 @@ type PullRequest struct {
 	HeadRepository *repository `json:"headRepository"`
 	Author         Account     `json:"author"`
 	// AuthorAssociation is how the author stands to the repository. Only a GraphQL read gives it: gh pr list and gh pr view have no such field.
-	AuthorAssociation Association     `json:"authorAssociation"`
-	Assignees         []Account       `json:"assignees"`
-	Labels            []label         `json:"labels"`
-	Files             []changedFile   `json:"files"`
-	Commits           []commit        `json:"commits"`
-	Comments          []pullComment   `json:"comments"`
-	Reviews           []pullReview    `json:"reviews"`
-	ReviewRequests    []reviewRequest `json:"reviewRequests"`
+	AuthorAssociation Association `json:"authorAssociation"`
+	// Listed is true when the project lists the author. No answer of a forge sets it.
+	Listed         bool            `json:"-"`
+	Assignees      []Account       `json:"assignees"`
+	Labels         []label         `json:"labels"`
+	Files          []changedFile   `json:"files"`
+	Commits        []commit        `json:"commits"`
+	Comments       []pullComment   `json:"comments"`
+	Reviews        []pullReview    `json:"reviews"`
+	ReviewRequests []reviewRequest `json:"reviewRequests"`
 }
 
 // PullFacts is the typed read of one pull request: its number, state, head commit, base branch, author login and assignee logins,
@@ -145,6 +149,9 @@ type PullFacts struct {
 	// Association is how the author of this pull request stands to the repository. The read of an item fills it from the same pull request, so a check of
 	// the author and the facts never name two pull requests. It is empty when no read gave it.
 	Association Association
+	// Writer is the account of that author and Listed says whether the project lists it, both from the read that gave Association.
+	Writer Account
+	Listed bool
 }
 
 // Facts is the typed read of the view: a field the view lacks is empty. The links of the body are not read here, because a link can be refused: see Read.
@@ -321,6 +328,8 @@ type OpenPull struct {
 	ReviewDecision string
 	// Association is how the author of the pull request stands to the repository. A list that does not give it leaves it empty, which counts as foreign.
 	Association Association
+	// Listed is true when the project lists the author.
+	Listed bool
 }
 
 // MergedPull is a pull request merged into Base. Closing holds the issues it closes by keyword: "#12" for its repository, "owner/repo#12" for another.
@@ -334,7 +343,7 @@ type MergedPull struct {
 func (p PullRequest) Open() OpenPull {
 	open := OpenPull{
 		Number: p.Number, Branch: Deref(p.HeadRefName), Base: Deref(p.BaseRefName), Author: p.Author.Login,
-		Draft: p.IsDraft != nil && *p.IsDraft, Title: p.Title, ReviewDecision: Deref(p.ReviewDecision), Association: p.AuthorAssociation,
+		Draft: p.IsDraft != nil && *p.IsDraft, Title: p.Title, ReviewDecision: Deref(p.ReviewDecision), Association: p.AuthorAssociation, Listed: p.Listed,
 	}
 
 	for _, one := range p.Labels {
@@ -430,8 +439,10 @@ type Review struct {
 	SubmittedAt *string     `json:"submitted_at"`
 	CommitID    string      `json:"commit_id"`
 	Body        *string     `json:"body"`
-	// AuthorAssociation is how the reviewer stands to the repository. A review with none counts as foreign.
+	// AuthorAssociation is how the reviewer stands to the repository. A review with none counts as foreign, unless the project lists the reviewer.
 	AuthorAssociation Association `json:"author_association"`
+	// Listed is true when the project lists the reviewer. It makes the text own and never the approval count. No answer of a forge sets it.
+	Listed bool `json:"-"`
 }
 
 // Comment is an inline or conversation comment, as the REST API prints it. Nil Line means the API sent null.
@@ -444,8 +455,10 @@ type Comment struct {
 	OriginalLine *int    `json:"original_line"`
 	CreatedAt    string  `json:"created_at"`
 	Body         string  `json:"body"`
-	// AuthorAssociation is how the commenter stands to the repository. A comment with none counts as foreign.
+	// AuthorAssociation is how the commenter stands to the repository. A comment with none counts as foreign, unless the project lists the commenter.
 	AuthorAssociation Association `json:"author_association"`
+	// Listed is true when the project lists the commenter. No answer of a forge sets it.
+	Listed bool `json:"-"`
 }
 
 // ThreadComment is the first comment of a review thread: its author and its link. It holds no comment text.
@@ -462,10 +475,12 @@ type ReviewThread struct {
 }
 
 // ThreadNote is one comment of a review thread, with its text. Bot is true for a bot account. Association is how the author stands to the repository, and empty counts as foreign.
+// Listed is true when the project lists the author.
 type ThreadNote struct {
 	Author      string
 	Bot         bool
 	Association Association
+	Listed      bool
 	Text        string
 	URL         string
 	CreatedAt   string

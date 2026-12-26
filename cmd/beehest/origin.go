@@ -19,14 +19,22 @@ var errNoIssueReads = errors.New("this build cannot read who wrote an issue")
 // errNoAuthorReads is the refusal of a build that cannot open the tracker of a project to read who created an item.
 var errNoAuthorReads = errors.New("this build cannot read who created an item of the tracker")
 
-// Association reads who wrote an issue or a pull request, when the forge can. A forge that cannot is an error, so the engine never reads an item as the owner's by default.
-func (o opened) Association(ctx context.Context, number int) (model.Association, error) {
+// Association reads the author of an issue or a pull request, when the forge can. A forge that cannot is an error, so the engine never reads an item as the owner's by default.
+func (o opened) Association(ctx context.Context, number int) (model.Authored, error) {
 	reads, err := sideOf[forge.AssociationReads](ctx, o.Forge, forge.AbilityAssociation)
 	if err != nil {
-		return "", err
+		return model.Authored{}, err
 	}
 
-	return reads.Association(ctx, number)
+	author, err := reads.Association(ctx, number)
+	if err != nil {
+		return model.Authored{}, err
+	}
+
+	// The number is the one that was asked for: an author with number 0 would count as no author.
+	author.Number = number
+
+	return author, nil
 }
 
 // IssueAuthor reads who wrote the item. An item of the GitHub tracker reads through the GitHub access of the tracker, so a project with no forge key reads it too.
@@ -60,7 +68,7 @@ func (p pulls) githubAuthor(ctx context.Context, project config.Project, item st
 		return model.Authored{}, err
 	}
 
-	return authored(ctx, opened{reads}, number)
+	return opened{reads}.Association(ctx, number)
 }
 
 // trackerAuthor asks the tracker of the project who created the item. A tracker that cannot name an author is an error, so no item is read as the owner's by default.
@@ -151,7 +159,7 @@ func (p pulls) PullAuthor(ctx context.Context, project, item string, pr int) (mo
 		return model.Authored{}, err
 	}
 
-	return authored(ctx, built, pr)
+	return built.Association(ctx, pr)
 }
 
 // SameItem reports whether two item ids name one item: the same text, or, when the tracker keeps GitHub issues, two numbers of one issue, as 0412 and 412.
@@ -170,14 +178,4 @@ func (p pulls) SameItem(project, a, b string) (bool, error) {
 	numberB, errB := issueNumber(p.claims, found.Tracker, b)
 
 	return errA == nil && errB == nil && numberA != 0 && numberA == numberB, nil
-}
-
-// authored reads who wrote the issue or pull request with the number.
-func authored(ctx context.Context, built opened, number int) (model.Authored, error) {
-	association, err := built.Association(ctx, number)
-	if err != nil {
-		return model.Authored{}, err
-	}
-
-	return model.Authored{Number: number, Association: association}, nil
 }

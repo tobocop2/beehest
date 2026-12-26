@@ -50,8 +50,44 @@ func TestOpenPulls_ReadsEveryPageWithTheAuthorAssociationInOneCall(t *testing.T)
 	assert.NotContains(t, strings.Join(call, " "), "b=", "no base asks for every open pull request")
 
 	query := queryOf(t, call)
-	for _, part := range []string{"list:pullRequests(states:OPEN,baseRefName:$b,", "authorAssociation", "after:$endCursor", "pageInfo{hasNextPage endCursor}", "reviewDecision", "isDraft", "author{login}"} {
+	for _, part := range []string{"list:pullRequests(states:OPEN,baseRefName:$b,", "authorAssociation", "after:$endCursor", "pageInfo{hasNextPage endCursor}", "reviewDecision", "isDraft", "author{" + model.AccountFields + "}"} {
 		assert.Contains(t, query, part)
+	}
+}
+
+func TestPullLists_OnlyAListedAccountWithItsNumberIsNotForeign(t *testing.T) {
+	t.Parallel()
+
+	row := func(number int, author any) fields {
+		return fields{"number": number, "headRefName": "b", "baseRefName": "main", "authorAssociation": "MEMBER", "author": author}
+	}
+	answer := listPages(t, []fields{row(1, fields{"login": "Ana", "databaseId": 7}), row(2, fields{"login": "ana", "databaseId": 8}), row(3, fields{"login": "ana"}), row(4, nil)})
+	want := []bool{false, true, true, true}
+
+	f, run := fixed(t, answer)
+	f = f.Trusting(model.TrustedAuthors{"ana": 7})
+
+	open, err := f.OpenPulls(t.Context(), "")
+	require.NoError(t, err)
+
+	branch, err := f.BranchPulls(t.Context(), "b")
+	require.NoError(t, err)
+
+	found, err := f.SearchPulls(t.Context(), "words")
+	require.NoError(t, err)
+
+	require.Len(t, open, len(want))
+	require.Len(t, branch, len(want))
+	require.Len(t, found, len(want))
+
+	for i, foreign := range want {
+		assert.Equal(t, foreign, open[i].Foreign(), "open row %d", i)
+		assert.Equal(t, foreign, branch[i].Foreign(), "branch row %d", i)
+		assert.Equal(t, foreign, found[i].Foreign(), "search row %d", i)
+	}
+
+	for _, call := range run.Calls {
+		assert.Contains(t, queryOf(t, call), "author{"+model.AccountFields+"}")
 	}
 }
 

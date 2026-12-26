@@ -66,9 +66,19 @@ func TestCommentOf_ACommentIsOfTheEngineOnlyWhenTheOwnerWroteItAndItEndsInAMarke
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, model.ItemComment{Text: test.text, Association: test.by, Engine: test.engine}, store.CommentOf(test.raw, test.by))
+			assert.Equal(t, model.ItemComment{Text: test.text, Association: test.by, Engine: test.engine}, store.CommentOf(test.raw, test.by, false))
 		})
 	}
+}
+
+func TestCommentOf_AMarkerLineOfAListedAccountIsOfTheEngine(t *testing.T) {
+	t.Parallel()
+
+	marked := store.WithMarker("text", "run:1")
+
+	assert.Equal(t, model.ItemComment{Text: "text", Association: model.AssociationMember, Listed: true, Engine: true}, store.CommentOf(marked, model.AssociationMember, true),
+		"the engine writes under an account of the user, and in the repository of an organization that account is no owner")
+	assert.Equal(t, model.ItemComment{Text: "more", Association: model.AssociationMember, Listed: true}, store.CommentOf(marked+"\n\nmore", model.AssociationMember, true))
 }
 
 func TestVisible_DropsTheMarkerLineAndTheBlankLinesBeforeIt(t *testing.T) {

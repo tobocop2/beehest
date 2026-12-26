@@ -37,6 +37,10 @@ type ghState struct {
 
 // ghComment is one comment of `gh api repos/<repo>/issues/<n>/comments`.
 type ghComment struct {
+	User struct {
+		Login string `json:"login"`
+		ID    int64  `json:"id"`
+	} `json:"user"`
 	Body              string            `json:"body"`
 	AuthorAssociation model.Association `json:"author_association"`
 }
