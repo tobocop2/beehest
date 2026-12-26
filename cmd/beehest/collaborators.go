@@ -466,6 +466,13 @@ func (p pulls) Poll(ctx context.Context, project, item, head string, settings fl
 	})
 }
 
+// Await reads the checks of the pull request of the item once after it was marked ready, with the same request as Merge.
+func (p pulls) Await(ctx context.Context, project, item, head string, settings flow.MergeSettings, stage merge.Stage) (merge.Result, error) {
+	return p.judged(ctx, project, item, head, settings, func(ctx context.Context, f merge.Forge, req merge.Request) merge.Result {
+		return merge.Await(ctx, f, req, stage)
+	})
+}
+
 // Disarm turns off the queued merge of the pull request of the item, with the same request as Merge. A merge that may still be armed is an error whose text is the lines of the refusal.
 func (p pulls) Disarm(ctx context.Context, project, item, head string, settings flow.MergeSettings) error {
 	result, err := p.judged(ctx, project, item, head, settings, merge.Disarm)
@@ -672,7 +679,7 @@ func (p pulls) request(project config.Project, number int, head string, settings
 		Hold: settings.Hold, ForbidText: rules, GatedTree: settings.GatedTree, Intent: settings.Intent,
 		Queue: true, Credentialed: project.HasWriter(), ForgeName: string(project.Forge), Alerts: project.SecurityAlerts,
 		CIPaths: ci.paths, CIFix: ci.fix, WebCommitter: ci.webCommitter,
-		LaneOfCIOnce: project.CIOnce() && settings.Base != project.BaseBranch, AllowNoChecks: project.AllowNoChecks(),
+		LaneOfCIOnce: project.CIOnce() && settings.Base != project.BaseBranch, AllowNoChecks: project.AllowNoChecks(), MaySkip: project.MaySkip(),
 	}
 }
 

@@ -33,6 +33,8 @@ type merger interface {
 	// HandOver runs the guards of the merge that judge the pull request, then marks it ready for the owner to merge. It merges nothing.
 	HandOver(ctx context.Context, project, item, head string, settings MergeSettings) (merge.Result, error)
 	Poll(ctx context.Context, project, item, head string, settings MergeSettings, last bool) (merge.Result, error)
+	// Await reads the checks of a pull request that Merge marked ready, with the intent of that merge in the settings. merge.Readied means that the wait goes on.
+	Await(ctx context.Context, project, item, head string, settings MergeSettings, stage merge.Stage) (merge.Result, error)
 	// Disarm turns off the queued merge of the pull request of an item, for a wait that ends with no verdict. It returns an error when the merge may still be armed.
 	Disarm(ctx context.Context, project, item, head string, settings MergeSettings) error
 }

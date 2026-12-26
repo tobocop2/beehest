@@ -4,6 +4,7 @@ package model
 const CIOnceVar = "ci_once"
 
 // AllowNoChecksVar is the key of the project var that lets a pull request merge when no check passed on its head: a project with no CI, or one whose path filters can skip every job.
+// A list in its place names the checks that may stay skipped when a draft is marked ready.
 const AllowNoChecksVar = "allow_no_checks"
 
 // CIOnce reports whether the project sets the var ci_once to true. Any other value, and a missing key, is off.
@@ -11,6 +12,24 @@ func (p Project) CIOnce() bool { return p.isOn(CIOnceVar) }
 
 // AllowNoChecks reports whether the project sets the var allow_no_checks to true. Any other value, and a missing key, is off.
 func (p Project) AllowNoChecks() bool { return p.isOn(AllowNoChecksVar) }
+
+// MaySkip lists the names of the checks that may stay skipped when a draft is marked ready: the texts of a list in the var allow_no_checks. Every other check must run.
+func (p Project) MaySkip() []string {
+	list, isList := p.Vars[AllowNoChecksVar].([]any)
+	if !isList {
+		return nil
+	}
+
+	var names []string
+
+	for _, entry := range list {
+		if name, isText := entry.(string); isText {
+			names = append(names, name)
+		}
+	}
+
+	return names
+}
 
 // isOn reports whether the project sets the var to true.
 func (p Project) isOn(name string) bool {

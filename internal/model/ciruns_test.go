@@ -32,6 +32,18 @@ func TestProject_CIOnceIsOnOnlyForABoolTrue(t *testing.T) {
 	}
 }
 
+func TestProject_MaySkipListsTheNamesOfAListInAllowNoChecks(t *testing.T) {
+	t.Parallel()
+
+	named := model.Project{Vars: map[string]any{"allow_no_checks": []any{"docs", true, "bot job"}}}
+
+	assert.Equal(t, []string{"docs", "bot job"}, named.MaySkip(), "an entry that is no text names no check")
+	assert.False(t, named.AllowNoChecks(), "a list still asks for a passed check")
+	assert.Empty(t, model.Project{Vars: map[string]any{"allow_no_checks": true}}.MaySkip())
+	assert.Empty(t, model.Project{Vars: map[string]any{"allow_no_checks": "docs"}}.MaySkip())
+	assert.Empty(t, model.Project{}.MaySkip())
+}
+
 func TestProject_AllowNoChecksIsOnOnlyForABoolTrue(t *testing.T) {
 	t.Parallel()
 

@@ -153,7 +153,9 @@ type Request struct {
 	Dir     string
 	// AllowNoChecks is true when the project sets allow_no_checks: a head on which no check passed merges. A failed or running check still stops it.
 	AllowNoChecks bool
-	AllowReady    bool
+	// MaySkip names the checks that may stay skipped when a draft is marked ready: the list in allow_no_checks of the project.
+	MaySkip    []string
+	AllowReady bool
 	// LaneOfCIOnce is true when the project sets ci_once and the pull request merges into a branch that is not the trunk: a lane of the batch. Its Actions runs were canceled
 	// on purpose, so its Actions checks do not count. Every other check and commit status does, and the statuses of the gate and the review are the proof.
 	LaneOfCIOnce bool
@@ -218,6 +220,8 @@ const (
 	Transient
 	// Queued is a merge that the forge holds and has not done. The caller waits, then reads it with Poll. It is not a verdict on the pull request.
 	Queued
+	// Readied is a draft that this package marked ready. Its checks are the checks of a draft, so the caller waits, reads the new ones with Await, then merges with a new intent.
+	Readied
 )
 
 // refusal is a guard that said no. The lines hold fixed words, counts, values of the request and ids of the forge. The detail holds text that another account wrote, and it never reaches Result.Refusal.
@@ -372,6 +376,7 @@ func contentGuards() []guard {
 }
 
 // Run runs every guard, then merges. A refusal stops before the merge call, and one of ours stops before any write.
+// A draft is marked ready and not merged: the result is Readied.
 func Run(ctx context.Context, forge Forge, req Request) Result {
 	run := &attempt{ctx: ctx, forge: forge, req: req, lander: engineLands}
 

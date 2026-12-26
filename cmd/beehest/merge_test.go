@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -102,7 +104,7 @@ func (f *shipForge) Committers(context.Context, int) ([]model.Committer, error) 
 
 func (f *shipForge) PRChecks(context.Context, int) ([]model.Check, error) {
 	if f.checks != nil {
-		return f.checks, nil
+		return slices.Clone(f.checks), nil
 	}
 
 	return []model.Check{{Name: "ci", Bucket: model.CheckPass}}, nil
@@ -308,7 +310,7 @@ func TestMerge_AGatedTreeThatTheTipHoldsPasses(t *testing.T) {
 	assert.Equal(t, merge.Done, result.Stop, strings.Join(result.Lines, "\n"))
 }
 
-func TestMerge_TheDraftTheRunOpenedIsMarkedReadyAfterItsGuardsAndMerged(t *testing.T) {
+func TestMerge_TheDraftTheRunOpenedIsMarkedReadyAndMergedOnlyAfterItsNewChecks(t *testing.T) {
 	t.Parallel()
 
 	p, f, settings := shipping(t, nil)
@@ -321,12 +323,56 @@ func TestMerge_TheDraftTheRunOpenedIsMarkedReadyAfterItsGuardsAndMerged(t *testi
 		return draft
 	}
 	settings.OwnDraft = number
+	settings.Intent = &merge.Intent{PR: number, Head: gated, Base: settings.Base, State: "OPEN", Time: time.Now(), Draft: true, Checks: []string{"https://x/run/1"}}
+	f.checks = []model.Check{{Name: "ci", Bucket: model.CheckPass, Link: "https://x/run/1"}}
 
 	result, err := p.Merge(t.Context(), "p", "item", gated, settings)
 
 	require.NoError(t, err)
+	assert.Equal(t, merge.Readied, result.Reason, strings.Join(result.Lines, "\n"))
+	assert.Equal(t, []string{fmt.Sprintf("SetDraft %d false", number)}, f.writes)
+
+	f.checks = []model.Check{{Name: "ci", Bucket: model.CheckPending}}
+	result, err = p.Await(t.Context(), "p", "item", gated, settings, merge.StageStart)
+
+	require.NoError(t, err)
+	assert.Equal(t, merge.Readied, result.Reason, "a check still runs")
+
+	f.checks = []model.Check{{Name: "ci", Bucket: model.CheckPass, Link: "https://x/run/2"}}
+	result, err = p.Await(t.Context(), "p", "item", gated, settings, merge.StageStart)
+
+	require.NoError(t, err)
+	assert.Equal(t, merge.Readied, result.Reason, "CI still has time to start")
+
+	result, err = p.Await(t.Context(), "p", "item", gated, settings, merge.StageRun)
+
+	require.NoError(t, err)
+	assert.Equal(t, merge.Done, result.Stop, strings.Join(result.Lines, "\n"))
+
+	settings.Intent, settings.OwnDraft = nil, 0
+	result, err = p.Merge(t.Context(), "p", "item", gated, settings)
+
+	require.NoError(t, err)
 	assert.Equal(t, merge.Done, result.Stop, strings.Join(result.Lines, "\n"))
 	assert.Equal(t, []string{fmt.Sprintf("SetDraft %d false", number), fmt.Sprintf("MergePR %d %s", number, gated)}, f.writes)
+}
+
+func TestAwait_ACheckThatTheProjectNamesMayStaySkipped(t *testing.T) {
+	t.Parallel()
+
+	const link = "https://x/run/1"
+
+	for name, allowed := range map[string]any{"bot job": []any{"bot job"}, "another": []any{"docs"}, "none": nil} {
+		p, f, settings := shipping(t, nil)
+		f.checks = []model.Check{{Name: "ci", Workflow: "CI", Bucket: model.CheckPass, Link: link}, {Name: "bot job", Workflow: "CI", Bucket: model.CheckSkipping, Link: link}}
+		settings.Intent = &merge.Intent{PR: number, Head: gated, Base: settings.Base, State: "OPEN", Time: time.Now(), Draft: true, Checks: []string{link, link}}
+		p.projects["p"] = config.Project{Project: model.Project{Repo: "o/r", BaseBranch: "main", Vars: map[string]any{model.AllowNoChecksVar: allowed}}}
+
+		result, err := p.Await(t.Context(), "p", "item", gated, settings, merge.StageRun)
+
+		require.NoError(t, err, name)
+		assert.Equal(t, name == "bot job", result.Stop == merge.Done, "%s: %s", name, strings.Join(result.Lines, "\n"))
+	}
 }
 
 type noTreeForge struct{ forge.Forge }

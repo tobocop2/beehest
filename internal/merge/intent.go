@@ -16,6 +16,7 @@ const DefaultSkew = 2 * time.Minute
 // Time is the local clock at that read. Skew is the margin between that clock and the forge clock; zero means DefaultSkew.
 // A zero Skew means DefaultSkew, so a caller cannot ask for no margin at all.
 // BaseTipTree is the tree of the base tip at that read. The merge call reads it; merge.Run does not.
+// Draft is true when that read found a draft. Checks then holds the link of each check of the draft, without the statuses of the engine. A link names the run, so a check with another link is newer than the intent.
 type Intent struct {
 	PR          int
 	Head        string
@@ -24,12 +25,22 @@ type Intent struct {
 	State       string
 	Time        time.Time
 	Skew        time.Duration
+	Draft       bool     `json:",omitempty"`
+	Checks      []string `json:",omitempty"`
 }
 
-// NewIntent makes the intent from the typed read of the pull request. It writes nothing to the forge.
+// NewIntent makes the intent from the typed read of the pull request and, for a draft, the checks of its head. It writes nothing to the forge.
 // The read refuses a hole in the state, the head or the base, so the intent holds all three.
-func NewIntent(facts model.PullFacts, baseTipTree string, now time.Time) Intent {
-	return Intent{PR: facts.Number, Head: facts.Head, Base: facts.Base, BaseTipTree: baseTipTree, State: facts.State, Time: now}
+func NewIntent(facts model.PullFacts, checks []model.Check, baseTipTree string, now time.Time) Intent {
+	intent := Intent{PR: facts.Number, Head: facts.Head, Base: facts.Base, BaseTipTree: baseTipTree, State: facts.State, Time: now, Draft: facts.Draft}
+
+	for _, check := range checks {
+		if !check.HasEngineName() {
+			intent.Checks = append(intent.Checks, check.Link)
+		}
+	}
+
+	return intent
 }
 
 var errNoMergeTime = errors.New("no readable merge time")

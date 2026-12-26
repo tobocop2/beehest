@@ -388,13 +388,16 @@ func TestHandOver_TheNoteSaysWhenCIDidNotRunOnTheHead(t *testing.T) {
 			[]string{"1 of 2 checks were skipped on #5 while it was a draft. Wait for the checks of the ready pull request before you merge."},
 		},
 		"only a pass": {[]model.Check{gate, passed}, []string{}},
+		"a pass beside a skip that the project allows": {[]model.Check{passed, {Name: "docs", Workflow: "ci", Bucket: model.CheckSkipping}}, []string{}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			w := draftWorld(t, nil)
 			w.checks = one.checks
-			result := w.handOver(request())
+			req := request()
+			req.MaySkip = []string{"docs"}
+			result := w.handOver(req)
 
 			assert.Equal(t, merge.Done, result.Stop, all(result))
 			assert.ElementsMatch(t, one.notes, result.Notes)

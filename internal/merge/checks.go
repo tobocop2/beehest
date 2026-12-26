@@ -10,9 +10,19 @@ import (
 
 // checks refuses a head whose checks are not a pass. A skipped check is not a pass. Zero passes refuse unless the owner allowed it, or the owner lands: then they are a note.
 func (a *attempt) checks() *refusal {
+	if a.markedBefore() {
+		a.say("checks: not judged yet, because the pull request was marked ready a moment ago.")
+
+		return nil
+	}
+
 	rows, stop := a.counted()
 	if stop != nil {
 		return stop
+	}
+
+	if a.req.LaneOfCIOnce {
+		a.say("checks: the Actions checks do not count, because Actions runs once on the integration pull request.")
 	}
 
 	own, _ := model.SplitChecks(rows)
@@ -29,7 +39,6 @@ func (a *attempt) counted() ([]model.Check, *refusal) {
 	}
 
 	if a.req.LaneOfCIOnce {
-		a.say("checks: the Actions checks do not count, because Actions runs once on the integration pull request.")
 		rows = slices.DeleteFunc(rows, fromActions)
 	}
 
@@ -111,7 +120,7 @@ func (a *attempt) noPass(reported int) *refusal {
 		a.note(fmt.Sprintf("no check passed on #%d (%d reported). CI did not run on this head.", a.req.PR, reported))
 
 		return nil
-	case a.req.AllowNoChecks:
+	case a.req.AllowNoChecks || a.fromDraft():
 		return nil
 	}
 
@@ -123,9 +132,14 @@ const noChecksHint = "        If the project has no CI, or its path filters can 
 
 // noteSkips tells an owner who merges a draft that some checks were skipped on it: a passed check beside them does not show that CI ran in full.
 func (a *attempt) noteSkips(found model.CheckTally) {
-	if a.lander == ownerLands && *a.view.IsDraft && len(found.Skipped) > 0 {
-		a.note(fmt.Sprintf("%d of %d checks were skipped on #%d while it was a draft. Wait for the checks of the ready pull request before you merge.", len(found.Skipped), found.Total(), a.req.PR))
+	if skipped := len(a.mustRun(found.Skipped)); a.lander == ownerLands && *a.view.IsDraft && skipped > 0 {
+		a.note(fmt.Sprintf("%d of %d checks were skipped on #%d while it was a draft. Wait for the checks of the ready pull request before you merge.", skipped, found.Total(), a.req.PR))
 	}
+}
+
+// mustRun lists the checks without those that the project lets stay skipped.
+func (a *attempt) mustRun(checks []model.Check) []model.Check {
+	return slices.DeleteFunc(slices.Clone(checks), func(check model.Check) bool { return slices.Contains(a.req.MaySkip, check.Name) })
 }
 
 // notGreen is the line of a refusal for checks that are not green. It names the count and the checks that the owner names, and no other check.

@@ -26,7 +26,7 @@ func vouched() map[string]bool {
 			"path", "a.ciPath()", "intent.PR", "intent.Head", "intent.Base", "indent", "key.name",
 		},
 		"a count that the forge reports": {
-			"a.files", "commits", "reported", "a.forge.PullCounts(a.ctx, a.req.PR)",
+			"a.files", "commits", "stale", "reported", "a.forge.PullCounts(a.ctx, a.req.PR)",
 		},
 		"a name that the owner sets, or that the project holds": {
 			"name", "missing.Ability", "model.ErrNoCapability", "model.ErrNoCapability.Error()", "found.owned", "model.RequiredContexts()",
@@ -35,7 +35,7 @@ func vouched() map[string]bool {
 			"protection.Missing(false)",
 		},
 		"the fixed words that name the setting of the project": {
-			"noChecksHint",
+			"noChecksHint", "maySkipHint", "startHint",
 		},
 		"a link, a reference or a number that the forge shapes": {
 			"thread.Locator()", "alert.String()", "ref", "kid", "number", "blocking",
