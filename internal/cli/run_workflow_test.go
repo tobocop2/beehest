@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -283,4 +284,31 @@ func TestRun_AFailureToReadTheStoredModeOfTheOpenRunStopsTheCommandBeforeAnyEngi
 	require.NotEqual(t, 0, code)
 	assert.Contains(t, stderr, "the store is locked")
 	assert.Empty(t, rig.runner.files)
+}
+
+func TestRun_ARoundOfAProjectWithNoNotifySaysOnceThatNoNoticeComes(t *testing.T) {
+	t.Parallel()
+
+	const line = "item %s: project p has no notify command, so no notice comes when an item fails, a question waits or the round ends"
+
+	for name, test := range map[string]struct {
+		project, item string
+		want          int
+	}{
+		"a round, no notify":   {"project()\n", "round/main", 1},
+		"a round and a notify": {"project(notify = [\"tell\"])\n", "round/main", 0},
+		"an item, no notify":   {"project()\n", "12", 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newRig(t)
+			writeConfig(t, rig.dir, "projects/p.star", test.project)
+
+			code, _, stderr := rig.execute(t.Context(), "run", test.item)
+
+			require.Equal(t, 0, code, stderr)
+			assert.Equal(t, test.want, strings.Count(stderr, fmt.Sprintf(line, test.item)), stderr)
+		})
+	}
 }

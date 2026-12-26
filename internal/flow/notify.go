@@ -29,6 +29,11 @@ func (e *Engine) announce(ctx dbos.Context, project, item, question string) {
 
 // tell runs the notify command of the project once, with no step. It serves a notice that a cancel cannot stop, so it takes a context that the cancel does not reach.
 func (e *Engine) tell(ctx context.Context, project, item, text string) {
+	e.runNotify(ctx, project, item, text, "the wait still opens")
+}
+
+// runNotify runs the notify command of the project once and logs a command that did not run or exited non-zero. stays says in the log what the failure does not change.
+func (e *Engine) runNotify(ctx context.Context, project, item, text, stays string) {
 	facts := e.facts(project)
 	if len(facts.Notify) == 0 {
 		return
@@ -36,18 +41,13 @@ func (e *Engine) tell(ctx context.Context, project, item, text string) {
 
 	// The command runs in a new empty folder, never in the worktree of the item, so its folder does not depend on the worktree lookup.
 	request := CommandRequest{Project: project, Item: item, Run: append(slices.Clone(facts.Notify), item, e.redact(text)), Timeout: cmp.Or(facts.NotifyTimeout, config.DefaultNotifyTimeout), EmptyFolder: true}
-	e.warnNotify(ctx, item, request)
-}
-
-// warnNotify runs the notify request and logs a command that did not run or exited non-zero.
-func (e *Engine) warnNotify(ctx context.Context, item string, request CommandRequest) {
 	out, err := e.deps.Commands.Run(ctx, request)
 
 	switch {
 	case err != nil:
-		e.logger.WarnContext(ctx, "the notify command did not run; the wait still opens", "item", item, "error", err)
+		e.logger.WarnContext(ctx, "the notify command did not run; "+stays, "item", item, "error", err)
 	case out.RC != 0:
-		e.logger.WarnContext(ctx, "the notify command failed; the wait still opens", "item", item, "exit", out.RC, "stderr", lastLine(out.Stderr))
+		e.logger.WarnContext(ctx, "the notify command failed; "+stays, "item", item, "exit", out.RC, "stderr", lastLine(out.Stderr))
 	}
 }
 
