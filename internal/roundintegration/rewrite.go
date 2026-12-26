@@ -36,10 +36,8 @@ func rewrite(old, body string) string {
 // personText returns the lines of old that no generated part holds: those before the first generated part, and those after it.
 // A body with no generated part is all before.
 func personText(old string) (before, after []string) {
-	parts := generatedParts()
-	follows := regexp.MustCompile(`^$`)
-
-	found := false
+	parts, none := generatedParts(), regexp.MustCompile(`^$`)
+	follows, found := none, false
 
 	for line := range strings.SplitSeq(strings.ReplaceAll(old, "\r\n", "\n"), "\n") {
 		trimmed := strings.TrimRight(line, " \t")
@@ -52,7 +50,7 @@ func personText(old string) (before, after []string) {
 			before = append(before, line)
 		default:
 			if trimmed != "" {
-				follows = regexp.MustCompile(`^$`)
+				follows = none
 			}
 
 			after = append(after, line)
