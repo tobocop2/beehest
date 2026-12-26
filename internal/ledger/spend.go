@@ -36,7 +36,7 @@ type Sum struct {
 }
 
 // Unpriced is an execution with no cost that this process does not run: its run, the name of its call and the time it started.
-// Lost is true for an execution that named no session at its end: a stop or a crash ended it before it reported a cost.
+// Lost is true for an execution that named no session at its end: a stop, a crash or a panic ended it before it reported a cost.
 type Unpriced struct {
 	Run, Name string
 	At        time.Time

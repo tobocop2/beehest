@@ -327,11 +327,11 @@ type unreported struct {
 	why string
 }
 
-// firstUnreported returns the first of the executions that a stop or a crash of the engine ended, or else the first one that stopped at its context cap.
+// firstUnreported returns the first of the executions that ended before they reported a cost, or else the first one that stopped at its context cap.
 // Only the records of a run prove a stop at the context cap, so a run whose records are deleted or cannot be read proves none.
 func (e *Engine) firstUnreported(unpriced []ledger.Unpriced) unreported {
 	if at := slices.IndexFunc(unpriced, func(row ledger.Unpriced) bool { return row.Lost }); at >= 0 {
-		return unreported{unpriced[at], "beehest stopped while that step ran"}
+		return unreported{unpriced[at], "That step ended before it reported its cost"}
 	}
 
 	recordsOf := e.recordsByRun()

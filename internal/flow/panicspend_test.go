@@ -41,3 +41,23 @@ func TestSpend_AnAgentStepThatPanicsCountsAtItsBoundInTheTreeAndTheWeek(t *testi
 		assert.Equal(t, want, week)
 	})
 }
+
+func TestUnknownCost_AfterAPanicOfAStepWithNoCapTheMessageDoesNotSayThatTheEngineStopped(t *testing.T) {
+	t.Parallel()
+
+	rig := newAgentRig(t)
+	rig.h.opts.MaxWeekBudget = 50
+	rig.h.agents.result = func(AgentRequest) agent.Result {
+		panic("the agent run panics") //nolint:forbidigo // stands for a panic of the code of the step
+	}
+	engine := rig.h.engine(t)
+	path := flowFile(t, costFlow, "x")
+
+	_, err := engine.RunFile(testItem, testProject, path, RunSandbox(rig.sandbox))
+	require.ErrorContains(t, err, "the agent run panics")
+
+	_, err = engine.RunFile(testItem, testProject, path, RunSandbox(rig.sandbox))
+
+	require.ErrorContains(t, err, "That step ended before it reported its cost, and the step had no cost cap")
+	assert.NotContains(t, err.Error(), "beehest stopped")
+}
