@@ -147,7 +147,7 @@ pr_edit.failure: "raise" ends the run when the edit fails. "return" gives the ca
 pr_edit.forbid_text: the list of RE2 patterns that no line of the title or the body may match.
 pr_edit.name: the suffix of the name of the step in the record.
 pr_checks.pr: the number of the pull request. It is the pull request of the item when left out.
-pr_checks.require: the names of the checks that must be present. A name that no check has leaves the state pending, and the result lists it in missing.
+pr_checks.require: the names of the checks that must be present. A name that no check has, or whose checks are all skipped, leaves the state pending, and the result lists it in missing.
 pr_checks.name: the suffix of the name of the step in the record.
 pr_feedback.pr: the number of the pull request. It is the pull request of the item when left out.
 pr_feedback.authors: the logins whose threads the call keeps. A thread of a listed login stays when its state fits the state keyword, and a thread of any other login goes.

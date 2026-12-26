@@ -91,6 +91,8 @@ func (s *script) readChecks(ctx context.Context, call checksCall) (stepResult, e
 		return stepResult{}, fmt.Errorf("pr_checks: item %s has no pull request. Open the pull request first, or give pr", s.in.Item)
 	}
 
+	got.SkippedPass = s.Project().AllowNoChecks()
+
 	return stepResult{Outputs: prChecksOutputs(got, foldChecks(got, call.require, s.e.withholdForeign(ctx, s.in, got.Foreign)))}, nil
 }
 

@@ -132,7 +132,7 @@ The refusal names the short id of each commit and the owner addresses. The wrong
 | Own work | Reads the same facts and needs no approval, because the merge of the owner is the approval. An incomplete list, or an owner login or address that is not set, still refuses |
 | Request, gated commit id, state, base, head, mergeable flag, hold label, closing references, security alerts | Same as the merge |
 | Children | Pass. A note names each open pull request on the branch |
-| Checks | A failed check refuses, and a check that runs defers. A head with no passed check is a note. With `vars.ci_once` true, the Actions checks of a lane do not count, as in a merge, and a lane with no other check gets no note |
+| Checks | A failed check refuses, and a check that runs defers. A head with no passed check is a note, and so is a draft with some skipped checks. With `vars.ci_once` true, the Actions checks of a lane do not count, as in a merge, and a lane with no other check gets no note |
 | Change requests, open threads, the reviewed commit, `forbid_text`, linked accounts, commit addresses | Same as the merge |
 | Protection of the base, tip of the base, intent, CI files, proof of the landing, draft rule | Not run. They guard the merge call of the engine |
 
@@ -183,7 +183,36 @@ A child is an open pull request whose base is the branch of the pull request. Af
 
 A canceled run of another event than the pull request, such as the push of a tag, does not count in two cases. The first case is that a `pull_request` run of the same check of the same workflow passed. The second case is that the forge does not require the check and the head has a run of the pull request. Then `gh pr checks --required` names the required checks. A `pull_request_target` run is not a run of the head, so it starts neither case. GitHub reports a job that hits its time limit as canceled, so the merge reads the annotations of each canceled run before it leaves it out. Such a job counts, and so does a run whose annotations cannot be read. Every other check counts: a failed, timed out or running check of any event counts, also beside a passed run of the same name. The merge prints each run that it does not count. A head with no run of the pull request keeps every check.
 
-A check that skipped is not a pass. With no pass, the merge refuses unless `AllowNoChecks` is set. A hand-off passes with a note.
+A check that skipped is not a pass. A passed status that beehest posts itself, `beehest/gate` or `beehest/review`, is not a pass either, because it does not show that CI ran. A failed or running one still counts. With no pass, the merge refuses, and the refusal names the setting `allow_no_checks`. Set `allow_no_checks` to true in the `vars` of the project if the project has no CI, or if its path filters can skip every job. The merge then goes on with no pass. A failed check still refuses, and a running check still defers. A hand-off passes with a note that CI did not run on the head. A hand-off of a draft with a pass and some skipped checks has a note with the count of the skipped checks.
+
+`pr_checks` and the merge use one rule for the checks. They differ in one case: for a head with no check at all, `pr_checks` stays pending, and the merge refuses or, with `allow_no_checks`, goes on.
+
+#### The checks of a draft that the merge marks ready
+
+CI can skip its jobs on a draft. So the merge never merges a draft on the checks that it read before the ready mark:
+
+1. The step `merge:<name>.intent#<item>` records that the pull request is a draft, and the link of each of its checks.
+2. The merge runs its guards. A failed check refuses, and a running check defers. A draft with no pass goes on. The merge reads the checks again. A check that is newer than step 1 defers the member. Else the merge marks the draft ready and merges nothing.
+3. The run sleeps for 1 minute, so that the forge can list the new runs. The step `merge:<name>.checks#<item>@<round>` then reads the checks. This repeats until the checks have a verdict. A merge needs the same verdict from two reads in a row, because GitHub lists a job with `needs` only when the jobs before it end.
+4. The step `merge:<name>.again#<item>` records a new intent. A base that moved in the wait defers the member. The merge then runs all its guards again and merges.
+
+The link of a check names its run, so a check with a link that step 1 did not record is new. CI always has 10 reads to start, about 10 minutes, because the forge does not say which checks are still to come. In that time, a failed check ends the wait at once. So does a new head, a close or a draft mark. No pass ends it. So the merge of a draft takes at least about 10 minutes, also when CI is faster. The drafts of one batch wait one after the other, so a batch of 5 drafts takes at least about 50 minutes. If the base moves in that time, a batch with a gate defers the member, and it becomes a draft again.
+
+The new checks of a workflow answer for its old skipped check, because the forge keeps that one when no new check has its name. The check of a matrix job that did not expand is such a check. On Forgejo, the text before ` / ` in the name of the check is the workflow. A check that runs keeps the wait open for 120 reads, about 2 hours. Then the member is deferred. Two cases do not wait for CI to start: a lane of `ci_once`, and a draft that had no check in a project with `allow_no_checks` true.
+
+After the time to start, the first line that applies decides:
+
+| The ready pull request has | The member |
+|---|---|
+| no passed check | is rejected, or merges with `allow_no_checks` true |
+| a skipped or neutral check of the draft, and no new check of its workflow | is rejected, or merges with `allow_no_checks` true |
+| passed checks | merges, also when they ran on the draft, because the head is the same |
+
+The reason of a rejection gives the count of the skipped checks and the ways out, and the run record names the checks. If a check may stay skipped, put its name in a list in `allow_no_checks`, such as `"allow_no_checks": ["bot job"]`. Such a check then does not hold a merge, and the note to the owner does not count it. A list still asks for a passed check. If the check must run, start its workflow when a draft is marked ready. On GitHub, add the type `ready_for_review` to the `pull_request` event. Forgejo and Gitea do not support this type, so run the jobs on drafts there.
+
+A merge can go on with tests that did not run in one case: their workflow starts more than 10 minutes after the ready mark, and it has no check on the draft. With `allow_no_checks` true, this also holds for a workflow whose checks were skipped on the draft.
+
+A member that ends before its checks have a verdict becomes a draft again, in the step `merge:<name>.redraft#<item>`. A cancel of the run in the wait does the same. A stop of the engine leaves the pull request ready, and the resume goes on with the wait. The wait holds no place on the queue of the merges and the gates, so other merges and gates of the repository go on. The run of the item keeps its own place, as it does in every wait.
 
 #### Queued merge of a native stack
 
@@ -364,7 +393,7 @@ The union merge answers for each member:
 
 ### Recorded steps
 
-The union merge records `merge:<name>.plan`, then for each member `merge:<name>.intent#<item>` before its merge, and `merge:<name>.tip` after the call. The intent step records the pull request as OPEN, so a resume after a crash counts a merge that the forge already made as done.
+The union merge records `merge:<name>.plan`, then for each member `merge:<name>.intent#<item>` before its merge, and `merge:<name>.tip` after the call. The intent step records the pull request as OPEN, so a resume after a crash counts a merge that the forge already made as done. A draft also records `merge:<name>.checks#<item>@<round>` for each read of its checks after the ready mark, then `merge:<name>.again#<item>` or `merge:<name>.redraft#<item>`.
 
 The library records each read through the builtin it calls: the steps of `base_tip`, `command`, `gate`, `landing_proof`, `issue_state` and `pr_closing`, named after the `name` of the call. A resume replays them, so the fold, the split and the audit decide the same way.
 

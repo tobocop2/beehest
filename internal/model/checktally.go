@@ -2,7 +2,7 @@ package model
 
 import "slices"
 
-// CheckTally is the count of the checks of a pull request head by what the forge judged, and the required names that no check has.
+// CheckTally is the count of the checks of a pull request head by what the forge judged, and the required names that no check satisfies.
 // A bucket that no case names is a failure, so no unknown outcome reads as a pass.
 type CheckTally struct {
 	Passed                   int
@@ -12,7 +12,7 @@ type CheckTally struct {
 	Aside []Check
 }
 
-// TallyChecks classifies each check by its bucket and lists each required name that no check has, once, in the order of the call. Missing is never nil.
+// TallyChecks classifies each check by its bucket and lists each required name with no check, or with only skipped ones, once, in the order of the call. Missing is never nil.
 func TallyChecks(checks []Check, require []string) CheckTally {
 	var tally CheckTally
 
@@ -22,7 +22,7 @@ func TallyChecks(checks []Check, require []string) CheckTally {
 	tally.Aside = aside
 
 	for _, check := range own {
-		named[check.Name] = true
+		named[check.Name] = named[check.Name] || check.Bucket != CheckSkipping
 
 		tally.add(check)
 	}
@@ -99,7 +99,7 @@ func (t *CheckTally) add(check Check) {
 	}
 }
 
-// missingNames lists each required name that no check has, once, in the order of the call. The list is never nil.
+// missingNames lists each required name that named does not hold, once, in the order of the call. The list is never nil.
 func missingNames(require []string, named map[string]bool) []string {
 	missing := []string{}
 
@@ -115,4 +115,41 @@ func missingNames(require []string, named map[string]bool) []string {
 // Total is the number of checks that the tally holds.
 func (t CheckTally) Total() int {
 	return t.Passed + len(t.Failed) + len(t.Pending) + len(t.Skipped)
+}
+
+// CheckVerdict is what the checks of a head say about it.
+type CheckVerdict uint8
+
+// The closed set of verdicts. Only ChecksPassed says that CI judged the head and found it good.
+const (
+	// ChecksNone is a head with no check.
+	ChecksNone CheckVerdict = iota
+	// ChecksFailed is a head with a failed or canceled check.
+	ChecksFailed
+	// ChecksPending is a head with a check that has no outcome yet.
+	ChecksPending
+	// ChecksMissing is a head on which a required name has no check, or only skipped ones.
+	ChecksMissing
+	// ChecksSkipped is a head whose checks are all skipped.
+	ChecksSkipped
+	// ChecksPassed is a head with a passed check and none of the above.
+	ChecksPassed
+)
+
+// Verdict judges the tally. A failure outranks a pending check, and a pending check outranks a missing name.
+func (t CheckTally) Verdict() CheckVerdict {
+	switch {
+	case len(t.Failed) > 0:
+		return ChecksFailed
+	case len(t.Pending) > 0:
+		return ChecksPending
+	case len(t.Missing) > 0:
+		return ChecksMissing
+	case t.Total() == 0:
+		return ChecksNone
+	case t.Passed == 0:
+		return ChecksSkipped
+	}
+
+	return ChecksPassed
 }

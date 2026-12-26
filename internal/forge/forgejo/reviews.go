@@ -507,22 +507,26 @@ type statusRow struct {
 	Context   string `json:"context"`
 	State     string `json:"status"`
 	TargetURL string `json:"target_url"`
+	About     string `json:"description"`
 }
+
+// skippedText is the description of the status of a skipped job. Forgejo 15 and older, and Gitea, send the state success with it.
+const skippedText = "Has been skipped"
 
 // combinedAnswer is the combined status of a commit: the latest status of each context.
 type combinedAnswer struct {
 	Statuses []statusRow `json:"statuses"`
 }
 
-// bucketOf maps the state of a status to the bucket of gh. Warning and an unknown state fail the check, so a gate never reads them as a pass.
-func bucketOf(state string) model.CheckBucket {
-	switch state {
-	case "success":
-		return model.CheckPass
-	case "pending":
-		return model.CheckPending
-	case "skipped":
+// bucketOf maps a status to the bucket of gh. Warning and an unknown state fail the check, so a gate never reads them as a pass.
+func bucketOf(row statusRow) model.CheckBucket {
+	switch {
+	case row.State == "skipped", row.State == "success" && row.About == skippedText:
 		return model.CheckSkipping
+	case row.State == "success":
+		return model.CheckPass
+	case row.State == "pending":
+		return model.CheckPending
 	default:
 		return model.CheckFail
 	}
@@ -553,7 +557,7 @@ func (f *Forge) statusPages(ctx context.Context, sha, what string) ([]model.Chec
 		}
 
 		for _, row := range combined.Statuses {
-			checks = append(checks, model.Check{Name: row.Context, Bucket: bucketOf(row.State), Link: row.TargetURL, State: row.State})
+			checks = append(checks, model.Check{Name: row.Context, Bucket: bucketOf(row), Link: row.TargetURL, State: row.State})
 		}
 
 		if len(combined.Statuses) < pageSize {

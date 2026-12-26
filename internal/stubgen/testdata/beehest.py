@@ -717,11 +717,11 @@ class PrChecksResult:
 
 
 def pr_checks(pr: int = None, require: list = None, name: str = None) -> PrChecksResult:
-    """Read the checks and the commit statuses of the head of the pull request of the item, or of pull request pr, and return number, head, state, moved, total, passed, failed, pending, skipped, missing and checks. The state is "success", "failure" or "pending". The call reads once and never waits. A status that the engine posts has engine true and is not counted. A canceled run of another event than the pull request, such as the push of a tag, is listed and not counted when a pull_request run of the same check passed, or when the forge does not require it and the pull request has a run of its own. A row is the engine's own only when it is a bare commit status with an engine name that the account of the writer role posted. A check run, which names a workflow or a link, never is, whatever its name, and a row with that name from another account counts like any check. Where the project has no writer role or the forge reports no poster, the name alone decides. An item with no pull request is an error.
+    """Read the checks and the commit statuses of the head of the pull request of the item, or of pull request pr, and return number, head, state, moved, total, passed, failed, pending, skipped, missing and checks. The state is "success", "failure" or "pending". A head whose checks are all skipped is pending, unless vars.allow_no_checks is true. The call reads once and never waits. A status that the engine posts has engine true and is not counted. A canceled run of another event than the pull request, such as the push of a tag, is listed and not counted when a pull_request run of the same check passed, or when the forge does not require it and the pull request has a run of its own. A row is the engine's own only when it is a bare commit status with an engine name that the account of the writer role posted. A check run, which names a workflow or a link, never is, whatever its name, and a row with that name from another account counts like any check. Where the project has no writer role or the forge reports no poster, the name alone decides. An item with no pull request is an error.
 
     Args:
         pr: the number of the pull request. It is the pull request of the item when left out.
-        require: the names of the checks that must be present. A name that no check has leaves the state pending, and the result lists it in missing.
+        require: the names of the checks that must be present. A name that no check has, or whose checks are all skipped, leaves the state pending, and the result lists it in missing.
         name: the suffix of the name of the step in the record.
     """
     pass

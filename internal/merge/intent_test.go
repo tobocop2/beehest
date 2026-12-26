@@ -218,7 +218,19 @@ func TestNewIntent_RecordsThePullRequestRead(t *testing.T) {
 
 	facts := model.PullFacts{Number: pr, State: "OPEN", Head: sha, Base: "main", Author: dev, Assignees: []string{"other"}}
 
-	assert.Equal(t, *intentFor(), merge.NewIntent(facts, "tree0", intentTime))
+	assert.Equal(t, *intentFor(), merge.NewIntent(facts, nil, "tree0", intentTime))
+}
+
+func TestNewIntent_OfADraftHoldsTheLinkOfEachOfItsChecks(t *testing.T) {
+	t.Parallel()
+
+	facts := model.PullFacts{Number: pr, State: "OPEN", Head: sha, Base: "main", Draft: true}
+	gate := model.Check{Name: model.ContextGate, Bucket: model.CheckPass}
+	checks := []model.Check{ciCheck(model.CheckSkipping, oldRun), gate, ciCheck(model.CheckPass, newRun)}
+	want := intentFor()
+	want.Draft, want.Checks = true, []string{oldRun, newRun}
+
+	assert.Equal(t, *want, merge.NewIntent(facts, checks, "tree0", intentTime))
 }
 
 // replayRefuses runs a replay of a merged pull request that a guard must still refuse, and returns the result.

@@ -249,6 +249,8 @@ const (
 	memberRefused
 	// memberUnsettled means the forge could not answer yet, for example when mergeable stayed unknown after three reads.
 	memberUnsettled
+	// memberReadied means the draft of the member was marked ready and not merged: its checks have to run first.
+	memberReadied
 )
 
 // memberOutcome is the answer of the merge of one member. Reason is set for a refusal or an unsettled answer.
@@ -278,7 +280,7 @@ func (b *batchBase) mergeMember(ctx context.Context, m workflow.PullRequest, exp
 		return memberOutcome{}, err
 	}
 
-	read, err := b.recordedIntent(m, expect)
+	read, err := b.recordedIntent("intent", m, expect)
 	if err != nil {
 		return memberOutcome{}, err
 	}
@@ -287,12 +289,12 @@ func (b *batchBase) mergeMember(ctx context.Context, m workflow.PullRequest, exp
 		return out, nil
 	}
 
-	return b.mergeReads(ctx, m, b.memberSettings(m, prefixTree, &read.Intent, statuses, answered))
+	return b.mergeIntended(ctx, m, expect, b.memberSettings(m, prefixTree, &read.Intent, statuses, answered))
 }
 
-// recordedIntent is the intent step of the member.
-func (b *batchBase) recordedIntent(m workflow.PullRequest, expect string) (intentRead, error) {
-	return runStep(b.s.e, b.s.ctx, b.stepName("intent", m.Item), func(ctx context.Context) (intentRead, error) {
+// recordedIntent is the step of the given kind that reads the intent of the member.
+func (b *batchBase) recordedIntent(kind string, m workflow.PullRequest, expect string) (intentRead, error) {
+	return runStep(b.s.e, b.s.ctx, b.stepName(kind, m.Item), func(ctx context.Context) (intentRead, error) {
 		return b.intent(ctx, m, expect)
 	}, dbos.WithStepMaxRetries(stepRetries))
 }
@@ -398,6 +400,8 @@ func verdictOf(got merge.Result) (out memberOutcome, unsettled bool, err error) 
 		return out, false, fmt.Errorf("%w: %s", errMergeRefused, strings.Join(got.Lines, "; "))
 	case merge.Unsettled:
 		return memberOutcome{Reason: "mergeable is UNKNOWN"}, true, nil
+	case merge.Readied:
+		return memberOutcome{Status: memberReadied}, false, nil
 	case merge.Transient:
 		// A transient refusal defers the member without a second read. The merge call may have reached the forge, and a second merge step is never run in one attempt.
 		return memberOutcome{Status: memberUnsettled, Reason: reason}, false, nil

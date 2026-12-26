@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -69,6 +70,8 @@ type world struct {
 	ancestryErr bool
 	// failAt makes the read of that number fail, counted from 1 over all reads of the pull request. Zero fails none.
 	failAt int
+	// checksFailAt makes the read of the checks of that number fail, counted from 1. Zero fails none.
+	checksFailAt, checkReads int
 	// closingRefs is what the forge lists as closing references. Nil means the forge cannot read them, and the read fails.
 	closingRefs *model.ClosingRefs
 	// retargets makes the merge call that deletes the branch move each child onto main. landsAfterError makes a failed call of that kind land the merge.
@@ -286,8 +289,13 @@ func (w *world) PRList(_ context.Context, limit int, args ...string) ([]model.Pu
 
 func (w *world) PRChecks(context.Context, int) ([]model.Check, error) {
 	w.calls = append(w.calls, "PRChecks")
+	w.checkReads++
 
-	return w.checks, w.fail("PRChecks")
+	if w.checkReads == w.checksFailAt {
+		return nil, fmt.Errorf("PRChecks %d: %w", w.checkReads, errDown)
+	}
+
+	return slices.Clone(w.checks), w.fail("PRChecks")
 }
 
 func (w *world) OpenChangeRequests(context.Context, int) ([]model.ChangeRequest, error) {

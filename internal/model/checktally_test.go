@@ -71,6 +71,9 @@ func TestTallyChecks_ARequiredNameWithNoCheckIsMissingOnce(t *testing.T) {
 		"a name asked twice":    {[]model.Check{{Name: "a"}}, []string{"b", "b", "a"}, []string{"b"}},
 		"a failed check":        {[]model.Check{{Name: "a", Bucket: model.CheckFail}}, []string{"a"}, []string{}},
 		"the order of the call": {nil, []string{"z", "y"}, []string{"z", "y"}},
+		"only skipped checks":   {[]model.Check{{Name: "a", Bucket: model.CheckSkipping}, {Name: "a", Bucket: model.CheckSkipping}}, []string{"a"}, []string{"a"}},
+		"skipped then passed":   {[]model.Check{{Name: "a", Bucket: model.CheckSkipping}, {Name: "a", Bucket: model.CheckPass}}, []string{"a"}, []string{}},
+		"passed then skipped":   {[]model.Check{{Name: "a", Bucket: model.CheckPass}, {Name: "a", Bucket: model.CheckSkipping}}, []string{"a"}, []string{}},
 	}
 	for name, one := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -135,4 +138,41 @@ func TestTallyChecks_ARunOfAnotherEventCountsOnlyWhenItIsACheckOfThePullRequest(
 			assert.Equal(t, before, one.checks, "the rows of the caller do not change")
 		})
 	}
+}
+
+func TestCheckTally_TheVerdictIsPassedOnlyWhenACheckPassedAndNothingBlocks(t *testing.T) {
+	t.Parallel()
+
+	pass, fail, pend, skip := model.Check{Name: "p", Bucket: model.CheckPass}, model.Check{Name: "f", Bucket: model.CheckFail}, model.Check{Name: "w", Bucket: model.CheckPending}, model.Check{Name: "s", Bucket: model.CheckSkipping}
+
+	cases := map[string]struct {
+		checks  []model.Check
+		require []string
+		want    model.CheckVerdict
+	}{
+		"no check":                              {nil, nil, model.ChecksNone},
+		"no check of a required name":           {nil, []string{"p"}, model.ChecksMissing},
+		"only skipped":                          {[]model.Check{skip}, nil, model.ChecksSkipped},
+		"a required name is skipped":            {[]model.Check{pass, skip}, []string{"s"}, model.ChecksMissing},
+		"a passed one beside a skipped one":     {[]model.Check{pass, skip}, []string{"p"}, model.ChecksPassed},
+		"a pending one outranks a missing name": {[]model.Check{pass, pend}, []string{"s"}, model.ChecksPending},
+		"a failed one outranks a pending one":   {[]model.Check{pend, fail, pass}, []string{"s"}, model.ChecksFailed},
+	}
+	for name, one := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, one.want, model.TallyChecks(one.checks, one.require).Verdict())
+		})
+	}
+}
+
+func TestCheck_OnlyABareStatusWithAnEngineNameHasAnEngineName(t *testing.T) {
+	t.Parallel()
+
+	assert.True(t, model.Check{Name: model.ContextGate}.HasEngineName())
+	assert.True(t, model.Check{Name: model.ContextReview}.HasEngineName())
+	assert.False(t, model.Check{Name: "build"}.HasEngineName())
+	assert.False(t, model.Check{Name: model.ContextGate, Workflow: "ci"}.HasEngineName(), "a check run")
+	assert.False(t, model.Check{Name: model.ContextGate, Link: "https://ci.example/1"}.HasEngineName(), "a status of another system")
 }

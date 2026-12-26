@@ -8,7 +8,7 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 )
 
-// conclude readies a draft the owner allowed, reads the head and the base tip once more, then merges pinned to the gated head and shows the tip.
+// conclude reads the head and the base tip once more, then merges pinned to the gated head and shows the tip. A draft the owner allowed is marked ready and not merged.
 // The head and the tip are read again because a push can land between the guards and the merge. The merge call pins the head on the forge side.
 // A pull request that the intent shows merged by an earlier run of this step skips all of that and goes to the tree proof.
 // A pull request in a native stack is queued on the forge and returns Queued: Poll reads it after the forge has merged it.
@@ -17,7 +17,11 @@ func (a *attempt) conclude() *refusal {
 		return a.landed(a.merged())
 	}
 
-	for _, step := range []func() *refusal{a.ready, a.unmoved, a.nativeStack, a.post, a.mergeNow} {
+	if a.fromDraft() {
+		return a.readied()
+	}
+
+	for _, step := range []func() *refusal{a.unmoved, a.nativeStack, a.post, a.mergeNow} {
 		if stop := step(); stop != nil {
 			return stop
 		}

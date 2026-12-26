@@ -105,7 +105,7 @@ func (h batchHost) Prove(ctx context.Context, project, base string, start, end l
 	return landing.Prove(ctx, built, base, start, end, landed), nil
 }
 
-// Intent reads the pull request of the item once and requires it OPEN. It writes nothing to the forge.
+// Intent reads the pull request of the item once and requires it OPEN. For a draft it reads the checks of the head too. It writes nothing to the forge.
 func (h batchHost) Intent(ctx context.Context, project, item, repo, _, tipTree string, now time.Time) (merge.Intent, error) {
 	built, number, err := h.pulls.target(ctx, project, item, repo)
 	if err != nil {
@@ -125,7 +125,21 @@ func (h batchHost) Intent(ctx context.Context, project, item, repo, _, tipTree s
 		return merge.Intent{}, fmt.Errorf("the pull request of item %s is %s, %w, so a merge cannot be tied to this run", item, state, flow.ErrMemberNotOpen)
 	}
 
-	return merge.NewIntent(facts, tipTree, now), nil
+	return intentOf(ctx, built, facts, item, tipTree, now)
+}
+
+// intentOf makes the intent of the item from the read of its pull request. For a draft it reads the checks first.
+func intentOf(ctx context.Context, built forge.Forge, facts model.PullFacts, item, tipTree string, now time.Time) (merge.Intent, error) {
+	if !facts.Draft {
+		return merge.NewIntent(facts, nil, tipTree, now), nil
+	}
+
+	checks, err := built.PRChecks(ctx, facts.Number)
+	if err != nil {
+		return merge.Intent{}, fmt.Errorf("read the checks of the draft of item %s: %w", item, err)
+	}
+
+	return merge.NewIntent(facts, checks, tipTree, now), nil
 }
 
 // Pull reads the standing of the pull request of the item through the standing review. A non-empty reviewed is the commit that was marked ready: a head that is another commit

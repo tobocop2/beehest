@@ -73,6 +73,13 @@ type hostForge struct {
 	// trees is the tree of each commit, and treeErr is the error of every tree read.
 	trees   map[string]string
 	treeErr error
+	// checks are the checks of the head, and checksErr fails that read.
+	checks    []model.Check
+	checksErr error
+}
+
+func (f hostForge) PRChecks(context.Context, int) ([]model.Check, error) {
+	return f.checks, f.checksErr
 }
 
 func (f hostForge) SetDraft(_ context.Context, number int, draft bool) error {
@@ -332,6 +339,35 @@ func TestBatchHost_IntentReadsAnOpenPullRequestOnce(t *testing.T) {
 	assert.Equal(t, "tip-tree", intent.BaseTipTree)
 	assert.Equal(t, "OPEN", intent.State)
 	assert.Equal(t, now, intent.Time)
+}
+
+func TestBatchHost_IntentOfADraftHoldsTheLinkOfEachOfItsChecks(t *testing.T) {
+	t.Parallel()
+
+	draft := true
+	f := hostForge{state: "OPEN", viewHead: gated, listed: []model.PullRequest{{Number: 9}}, checks: []model.Check{
+		{Name: "test", Workflow: "ci", Bucket: model.CheckSkipping, Link: "https://x/run/1"},
+		{Name: "lint", Workflow: "ci", Bucket: model.CheckPass, Link: "https://x/run/2"},
+	}}
+
+	ready, err := hostOver("", f, nil).Intent(t.Context(), "p", "item", "o/r", "main", "tip-tree", time.Time{})
+
+	require.NoError(t, err)
+	assert.False(t, ready.Draft)
+	assert.Empty(t, ready.Checks, "the checks of a ready pull request are judged as they are")
+
+	f.draft = &draft
+	intent, err := hostOver("", f, nil).Intent(t.Context(), "p", "item", "o/r", "main", "tip-tree", time.Time{})
+
+	require.NoError(t, err)
+	assert.True(t, intent.Draft)
+	assert.Equal(t, []string{"https://x/run/1", "https://x/run/2"}, intent.Checks)
+
+	f.checksErr = errFake
+	_, err = hostOver("", f, nil).Intent(t.Context(), "p", "item", "o/r", "main", "tip-tree", time.Time{})
+
+	require.ErrorIs(t, err, errFake)
+	require.ErrorContains(t, err, "read the checks of the draft of item item")
 }
 
 func TestBatchHost_IntentIsNoRefusalOfAListOrALinkThatTheMergeDoesNotRead(t *testing.T) {
