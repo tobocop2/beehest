@@ -85,12 +85,20 @@ func stoppedInAnAgentStep(t *testing.T, h *harness, item string) (*Engine, strin
 
 	h.agents.gate = make(chan struct{})
 	engine := h.engine(t)
+
+	return engine, startAgentStep(t, h, engine, item)
+}
+
+// startAgentStep starts an item on the engine and returns its flow file when the agent of its step runs.
+func startAgentStep(t *testing.T, h *harness, engine *Engine, item string) string {
+	t.Helper()
+
 	file := capFile(t, oneAgentFlow)
 
 	startFile(engine, item, testProject, file)
 	waitOn(t, condition(func() bool { return h.agents.running() == 1 }))
 
-	return engine, file
+	return file
 }
 
 // letAgentsEnd stops the engine, so its agent does not finish, and makes each later agent end at once.
@@ -114,12 +122,43 @@ func agentStarts(h *harness, item string) int {
 	return starts
 }
 
-// cutEngineLock ends the connection that holds the engine lock of the database, as a lost network does. The engine goes on and does not know it.
-func cutEngineLock(t *testing.T, database config.Database) {
+// loseEngineLock ends the connection that holds the engine lock of the database, and leaves the lock free. The engine goes on without it, as a released build does after a lost network.
+// Another session waits for the lock during the cut and gets it, so an engine that asks for its lock again is refused. The lock is free only after such an engine gave up.
+func loseEngineLock(t *testing.T, engine *Engine, database config.Database) {
 	t.Helper()
 
-	storetest.Exec(t, database, fmt.Sprintf(`SELECT pg_terminate_backend(pid, 10000) FROM pg_locks
-		WHERE locktype = 'advisory' AND objid = %d AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`, engineLockKey))
+	pool, err := sameDatabase(t, database).Pool(t.Context())
+	require.NoError(t, err)
+
+	other, err := pool.Acquire(t.Context())
+	require.NoError(t, err)
+
+	defer other.Release()
+
+	taken := make(chan error, 1)
+
+	go func() {
+		_, err := other.Exec(t.Context(), `SELECT pg_advisory_lock($1)`, engineLockKey)
+		taken <- err
+	}()
+
+	const sessions = ` FROM pg_locks WHERE locktype = 'advisory' AND objid = $1 AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`
+
+	waitOn(t, condition(func() bool {
+		waits := false
+		err := pool.QueryRow(t.Context(), `SELECT count(*) = 1`+sessions+` AND NOT granted`, engineLockKey).Scan(&waits)
+
+		return err == nil && waits
+	}))
+	storetest.Exec(t, database, `SELECT pg_terminate_backend(pid, 10000)`+sessions+` AND granted`, engineLockKey)
+	require.NoError(t, receive(t, taken))
+
+	if watch, ok := any(engine).(interface{ Lost() <-chan struct{} }); ok {
+		receive(t, watch.Lost())
+	}
+
+	_, err = other.Exec(t.Context(), `SELECT pg_advisory_unlock($1)`, engineLockKey)
+	require.NoError(t, err)
 }
 
 func TestOtherBuild_AnAgentStepThatAnOldBuildLeftOpenKeepsNoLoginFromANewItem(t *testing.T) {
@@ -548,9 +587,20 @@ func TestOtherBuild_AnOldEngineThatLostItsLockStillRunsItsAgentOnce(t *testing.T
 
 	h := postgresHarness(t)
 	h.opts.MaxConcurrent, h.opts.MaxReviewConcurrent, h.opts.PerLogin = 1, 1, 1
-	old, file := stoppedInAnAgentStep(t, h, "21")
+	h.agents.gate = make(chan struct{})
 
-	cutEngineLock(t, h.opts.Database)
+	old, err := NewEngine(t.Context(), h.opts, h.deps())
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		if err := old.Shutdown(t.Context()); err != nil {
+			assert.ErrorContains(t, err, "another engine took this database", "an engine may say at its stop that it lost the lock, and nothing else")
+		}
+	})
+	require.NoError(t, old.Launch())
+
+	file := startAgentStep(t, h, old, "21")
+
+	loseEngineLock(t, old, h.opts.Database)
 
 	h.opts.StateDir = t.TempDir() + "/state"
 	h.opts.Database = sameDatabase(t, h.opts.Database)
