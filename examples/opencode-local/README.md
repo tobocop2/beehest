@@ -1,6 +1,6 @@
 # OpenCode on a local model
 
-This example runs beehest on one machine with no hosted model account. Each agent step runs OpenCode, and OpenCode talks to a local model that lilbee runs on its own engine. Ollama is not needed; the section "Serve the model from Ollama" shows how to use it.
+This example runs beehest on one machine with no hosted model account. Each agent step runs OpenCode, and OpenCode talks to a local model that [lilbee](https://github.com/tobocop2/lilbee) runs on its own engine. Ollama is not needed; the section "Serve the model from Ollama" shows how to use it.
 
 Model: unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF/Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf
 
@@ -22,6 +22,27 @@ The measurements ran on a Mac with an M3 Pro and 36 GB of memory, with lilbee 0.
 
 With the model served by Ollama at a context of 32768 tokens, the tool task passed in 4 of 5 runs, and 2 of 3 whole items ended in a draft pull request. In the third item, the model repeated one command in a review until the time limit of the test stopped the item. No turn of an implement step held more than about 9,100 tokens.
 
+## A larger model: Qwen4-35B-A3B
+
+With lilbee as the model server, Qwen4-35B-A3B found a small planted mistake in under a minute, and it approved a small real change in 96 seconds. It gave no verdict on a larger change with a planted mistake within one hour. These runs show that a review step can run to its end with this model, with the sandbox on. They do not show how good its reviews are. This example does not use it.
+
+The measurements ran on 2026-12-25 on the same Mac, with lilbee [0.6.900rc1](https://github.com/tobocop2/lilbee/releases/tag/v0.6.900rc1), OpenCode 2.5.1 and the sandbox on. The model is `UD-Q4_K_XL` from `unsloth/Qwen4-35B-A3B-GGUF`, 33.75 GB. Docker was closed.
+
+| Measurement | Value |
+|---|---|
+| Writing speed | 29.6, 30.4 and 30.7 tokens per second, in three runs |
+| Prompt reading speed | 401, 399 and 400 tokens per second |
+| Free memory | 90% to 92% before the load, 19% to 23% while serving, 16% at the lowest point |
+| Review of a small planted mistake | the right mistake and verdict, in 36 and 38 seconds; one of the two named a wrong line number |
+| Review of a larger change with a planted mistake | no verdict after 3,616 seconds, at a step limit of one hour |
+| Tokens written in that review | 86,663, which took 49 of the 60 minutes |
+| Largest context in that review | 49,380 of 65,536 tokens; OpenCode shortened the conversation 3 times |
+| Review of a small real change of 28 lines, with no planted mistake | `approve` after 96 seconds, with at least 18% of the memory free |
+
+- **Memory:** close other large programs first. With Docker open, free memory fell to 9% with speculative drafting on and to 14% with it off, while the model loaded. The measured runs used `LILBEE_MTP_SPECULATION=false` and `LILBEE_SYSTEM_MEMORY_RESERVE_GB=8`, with a context of 65536 tokens and one request at a time.
+- **The larger review:** this run used the long review prompt of the remediation example, which asks for many more checks, and it declared six outputs. It did not use the prompt of this example. The small planted mistake was reviewed with a short test prompt, also with six outputs. In the larger review, the model noted the mistake after about 4 minutes, and then checked other things until the limit. Two faults of the test affect this result. The Go builds failed in the sandbox, which took about 12 minutes. The test repository also held the original code, and the model read it.
+- **The small real change:** the measured run added one line to the review prompt: "Run only the tests of this change, by name. Do not run the tests of a whole package." The model then ran only the two tests of the change. In one try without this line it ran the tests of the change first and then the tests of whole packages, which took about 15 of 17 minutes. Add such a line when a small local model reviews your changes.
+
 ## What the example holds
 
 - `workflow.star` plans, implements, runs the gate, reviews and fixes (up to three passes), pushes the branch and opens a draft pull request.
@@ -34,7 +55,7 @@ Every agent call names `runner = "local"`, so the steps run on OpenCode also whe
 
 ## Steps
 
-1. Install lilbee 0.6.90b694 and OpenCode. Other lilbee releases can differ in the commands and the model ids below. This example needs OpenCode 2.x (from 2.0.0 up to but not including 3.0.0), because its steps run in the sandbox. OpenCode 1.x in the sandbox cannot reach a model server on this machine: the step stops with `EPERM: Was there a typo in the url or port?`. Whole items were measured with 2.5.1.
+1. Install lilbee 0.6.90b694 and OpenCode. Other lilbee releases can differ in the commands and the model ids below. Use OpenCode 1.19.5 or later, below 3.0.0. Whole items were measured with 2.5.1. This example was not measured with OpenCode 1.x. OpenCode 1.x in the sandbox needs a beehest release later than 0.1.0-alpha.13. For how a sandboxed 1.x step reaches the model server, see [OpenCode 1.x and a model on this machine](../../docs/design/sandbox.md#opencode-1x-and-a-model-on-this-machine).
 2. Pull the model. The download is 18.6 GB:
 
    ```sh
