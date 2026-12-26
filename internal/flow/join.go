@@ -51,7 +51,7 @@ func planOf(last run, found bool, in ItemInput, version string, resumed bool) (a
 	case found && resumed:
 		return attemptPlan{Join: last.Status.ID}, nil
 	case found && last.failed():
-		return attemptPlan{}, failedError(last, in.Item)
+		return attemptPlan{}, failedError(last, in.Item, version)
 	}
 
 	return attemptPlan{Attempt: last.Attempt + 1}, nil
@@ -61,12 +61,12 @@ func planOf(last run, found bool, in ItemInput, version string, resumed bool) (a
 // A delayed run has not started, so it is never moved to another build: a start from a build other than the one that stored the run is refused, and the run keeps its input and its version.
 // It also refuses a run of another project.
 func bouncePlan(delayed run, in ItemInput, version string) (attemptPlan, error) {
-	if err := startProject(delayed, in.Item, in.Project); err != nil {
+	if err := startProject(delayed, in.Item, in.Project, version); err != nil {
 		return attemptPlan{}, err
 	}
 
 	if delayed.Status.ApplicationVersion != version {
-		return attemptPlan{}, namedVersions(fmt.Errorf("%w: %s waits for its debounce window under the build that stored it. Run beehest cancel %s to end it, then start again", errStranded, delayed.Status.ID, in.Item), delayed, version)
+		return attemptPlan{}, namedVersions(fmt.Errorf("%w: %s waits for its debounce window under the build that stored it. End it there with %s, then start again", errStranded, delayed.Status.ID, cancelCommand(delayed, in.Item)), delayed, version)
 	}
 
 	return attemptPlan{Attempt: delayed.Attempt}, nil
@@ -93,7 +93,7 @@ func (c *Client) continuedPlan(in ItemInput) (attemptPlan, error) {
 
 // joinPlan joins an open run. It refuses a run of another project. A run stored under another version joins after a move, which decides by the module versions.
 func joinPlan(open run, in ItemInput, version string) (attemptPlan, error) {
-	if err := startProject(open, in.Item, in.Project); err != nil {
+	if err := startProject(open, in.Item, in.Project, version); err != nil {
 		return attemptPlan{}, err
 	}
 
@@ -101,14 +101,14 @@ func joinPlan(open run, in ItemInput, version string) (attemptPlan, error) {
 }
 
 // startProject refuses a start for a project other than the one that the open run of the item uses.
-func startProject(open run, item, project string) error {
+func startProject(open run, item, project, version string) error {
 	held, err := open.project()
 	if err != nil {
 		return err
 	}
 
 	if held != project {
-		return conflictError(item, held, project)
+		return conflictError(open, item, held, project, version)
 	}
 
 	return nil
@@ -146,7 +146,7 @@ func (c *Client) movable(ctx context.Context, item, named string) (run, bool, er
 	}
 
 	if last.terminal() {
-		return last, false, fmt.Errorf("%w: %s ended before it could move to this build. Run beehest run %s again", ErrWrongState, last.Status.ID, item)
+		return last, false, fmt.Errorf("%w: %s ended before it could move to this build. %s", ErrWrongState, last.Status.ID, movedStep(last, item))
 	}
 
 	if err := c.requireMovable(ctx, item, last); err != nil {
@@ -170,7 +170,7 @@ func (c *Client) CheckStart(ctx context.Context, item, project, file string, opt
 	}
 
 	if found && in.replacesOnly(last) {
-		return startProject(last, in.Item, in.Project)
+		return startProject(last, in.Item, in.Project, c.version)
 	}
 
 	return c.checkPlan(ctx, last, found, in)

@@ -866,7 +866,7 @@ func TestSpawnGather_TheReadsOfAStoppedEngineReportTheError(t *testing.T) {
 func TestSpawnGather_AnOpenRunWhoseInputCannotBeReadIsReportedNotGuessed(t *testing.T) {
 	t.Parallel()
 
-	err := openRunError(run{Status: dbos.WorkflowStatus{ID: "item-21-r1", Input: "not json"}}, "21", testProject)
+	err := openRunError(run{Status: dbos.WorkflowStatus{ID: "item-21-r1", Input: "not json"}}, "21", testProject, "")
 
 	require.ErrorContains(t, err, "read the input of run item-21-r1")
 }

@@ -196,7 +196,7 @@ func TestLanes_PlaceRefusesACommitThatTheCloneDoesNotHoldAndNamesIt(t *testing.T
 	err := r.lanes.Place(t.Context(), "p", roundItem, missing, "")
 
 	require.ErrorContains(t, err, missing)
-	require.ErrorContains(t, err, "beehest run "+roundItem, "the error says how to start the item again")
+	require.ErrorIs(t, err, worktree.ErrNoForkCommit, "the caller names the commands that start the item again")
 }
 
 func TestLanes_PlaceGivesATrackerItemABranchOfItsOwnAtTheHeadAndLeavesTheBranchOfTheItem(t *testing.T) {
