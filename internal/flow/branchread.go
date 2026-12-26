@@ -10,10 +10,10 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 )
 
-// remoteBranchKind is the step kind and the builtin name of the read of the branch of an item on the remote.
 // heldField is the field of the record of remote_branch that says whether the next run starts with the commits.
 const heldField = "held"
 
+// remoteBranchKind is the step kind and the builtin name of the read of the branch of an item on the remote.
 const remoteBranchKind = "remote_branch"
 
 // remoteBranch reads whether the remote holds the branch of the item, and whether the next run of the item starts with the commits of that branch.

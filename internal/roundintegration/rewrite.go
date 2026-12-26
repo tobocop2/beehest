@@ -13,11 +13,9 @@ type generated struct {
 
 // generatedParts returns the parts of a body of Body.
 func generatedParts() []generated {
-	none := regexp.MustCompile(`^$`)
-
 	return []generated{
-		{start: regexp.MustCompile(`^Round .+ collects the item pull requests merged into .+ when the round lands\.$`), follows: none},
-		{start: regexp.MustCompile(`^` + regexp.QuoteMeta(noItems) + `$`), follows: none},
+		{start: regexp.MustCompile(`^Round .+ collects the item pull requests merged into .+ when the round lands\.$`)},
+		{start: regexp.MustCompile(`^` + regexp.QuoteMeta(noItems) + `$`)},
 		{start: regexp.MustCompile(`^` + tableHeading + ` \(\d+ pull requests?\)$`), follows: regexp.MustCompile(`^(\| PR \| Change \||\|---\|---\||\| #\d+ \| .*\|)?$`)},
 		{start: regexp.MustCompile(`^` + syncHeading + ` \(\d+ pull requests?\)$`), follows: regexp.MustCompile(`^(#\d+(, #\d+)*)?$`)},
 		{start: regexp.MustCompile(`^` + closeHeading + `$`), follows: regexp.MustCompile(`^(- Closes \S+)?$`)},
@@ -36,28 +34,49 @@ func rewrite(old, body string) string {
 // personText returns the lines of old that no generated part holds: those before the first generated part, and those after it.
 // A body with no generated part is all before.
 func personText(old string) (before, after []string) {
-	parts, none := generatedParts(), regexp.MustCompile(`^$`)
-	follows, found := none, false
+	reader := partReader{parts: generatedParts()}
 
 	for line := range strings.SplitSeq(strings.ReplaceAll(old, "\r\n", "\n"), "\n") {
-		trimmed := strings.TrimRight(line, " \t")
-
-		switch start := slices.IndexFunc(parts, func(p generated) bool { return p.start.MatchString(trimmed) }); {
-		case start >= 0:
-			follows, found = parts[start].follows, true
-		case trimmed != "" && follows.MatchString(trimmed):
-		case !found:
-			before = append(before, line)
-		default:
-			if trimmed != "" {
-				follows = none
-			}
-
+		switch {
+		case reader.holds(strings.TrimRight(line, " \t")):
+		case reader.found:
 			after = append(after, line)
+		default:
+			before = append(before, line)
 		}
 	}
 
 	return before, after
+}
+
+// partReader reads the lines of a body in their order.
+type partReader struct {
+	parts []generated
+	// follows matches the lines that can follow in the part that is open. It is nil outside a part.
+	follows *regexp.Regexp
+	// found says that a line started a generated part.
+	found bool
+}
+
+// holds reports whether a generated part holds the line. A line of a person ends the part that is open, and an empty line does not.
+func (r *partReader) holds(line string) bool {
+	if start := slices.IndexFunc(r.parts, func(p generated) bool { return p.start.MatchString(line) }); start >= 0 {
+		r.follows, r.found = r.parts[start].follows, true
+
+		return true
+	}
+
+	if line == "" {
+		return false
+	}
+
+	if r.follows != nil && r.follows.MatchString(line) {
+		return true
+	}
+
+	r.follows = nil
+
+	return false
 }
 
 // joinText joins the texts that are not empty with one empty line between them, and ends the result with a new line.

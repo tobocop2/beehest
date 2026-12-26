@@ -2,7 +2,6 @@ package flow
 
 import (
 	"context"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -24,14 +23,26 @@ type realBranches struct {
 	*fakeTrees
 
 	lanes worktree.Lanes
+	// failed keeps the errors of the reads, which the run only logs.
+	failed *[]error
 }
 
 func (r realBranches) Heads(ctx context.Context, project string) (string, error) {
-	return r.lanes.Clones.Heads(ctx, project)
+	heads, err := r.lanes.Clones.Heads(ctx, project)
+	if err != nil {
+		*r.failed = append(*r.failed, err)
+	}
+
+	return heads, err
 }
 
 func (r realBranches) Holds(ctx context.Context, project, item, base, tip string) (string, bool, error) {
-	return r.lanes.Holds(ctx, project, item, base, tip)
+	lane, held, err := r.lanes.Holds(ctx, project, item, base, tip)
+	if err != nil {
+		*r.failed = append(*r.failed, err)
+	}
+
+	return lane, held, err
 }
 
 // remoteWithABranch makes a remote whose branch of the test item holds one commit that main lacks, and returns its folder and that commit.
@@ -54,9 +65,9 @@ func remoteWithABranch(t *testing.T) (string, string) {
 func runGit(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 
-	cmd := exec.CommandContext(t.Context(), "git", args...) //nolint:gosec // the test names its own arguments
+	// A host of a test has no git identity of its own.
+	cmd := exec.CommandContext(t.Context(), "git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...) //nolint:gosec // the test names its own arguments
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
 
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, "git %v: %s", args, out)
@@ -111,8 +122,10 @@ func TestClaimStop_EachCommandOfABranchStopFreesTheNextRunAndKeepsTheCommits(t *
 			}
 
 			h, w := readsHarness(t, noPullFake())
+			var failed []error
+
 			engine := launchedWith(t, h, func(deps *Deps) {
-				deps.Trees = realBranches{fakeTrees: h.trees, lanes: worktree.Lanes{Clones: clones}}
+				deps.Trees = realBranches{fakeTrees: h.trees, lanes: worktree.Lanes{Clones: clones}, failed: &failed}
 			})
 			file := writeFlow(t, call+bodyFlow(`c = claim_stop(name = "a", `+ownerLogins+`)
 item_comment(id = "1", key = "k", text = c.reason)
@@ -120,6 +133,7 @@ item_comment(id = "1", key = "k", text = c.reason)
 
 			first, err := engine.RunFile(testItem, testProject, file, modeOff())
 			require.NoError(t, err)
+			require.Empty(t, failed, "the branch is read")
 			require.NotNil(t, first.Stopped)
 
 			commands := commandsOf(t, first.Stopped.Output)
