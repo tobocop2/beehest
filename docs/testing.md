@@ -6,7 +6,7 @@ A small machine limits the number of runs at once: `make test GO_TEST_RUNS=2`. E
 
 ## When CI runs
 
-`.github/workflows/ci.yaml` runs for a push to `main`, for a pull request into `main` and for a start by hand. No job of this workflow runs while the pull request is a draft. "Ready for review" starts a full run on the head at that moment. A push to a pull request that went back to draft starts no job, and it cancels a run that is still in progress.
+`.github/workflows/ci.yaml` runs for a push to `main`, for a pull request into `main` and for a start by hand. No job of this workflow runs while the pull request is a draft. "Ready for review" starts a full run on the head at that moment. GitHub starts no run while the pull request has a merge conflict. A push to a pull request that went back to draft starts no job, and it cancels a run that is still in progress.
 
 GitHub counts a skipped job as passed. The checks of a draft are therefore no result. After "Ready for review", wait until the run of the head ends before you read its checks.
 
