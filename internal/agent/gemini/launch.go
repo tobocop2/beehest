@@ -4,6 +4,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/tobocop2/beehest/internal/agent"
 )
@@ -11,7 +12,7 @@ import (
 // skillsFolder is the folder of settingsFolder that Gemini loads the skills of the user from.
 const skillsFolder = "skills"
 
-// runPolicy is the policy file of a run in its run folder, and skillRule its text: the plan mode refuses the tool that loads a skill unless a policy allows it.
+// runPolicy is the policy file of a run in its run folder, and skillRule a rule of it: the plan mode refuses the tool that loads a skill unless a policy allows it.
 const (
 	runPolicy = "gemini-policy.toml"
 	skillRule = "[[rule]]\ntoolName = \"activate_skill\"\ndecision = \"allow\"\npriority = 100\nmodes = [\"plan\"]\n"
@@ -19,55 +20,108 @@ const (
 
 // Plain returns the launch of a run with no sandbox. Each folder of a file of in.Write is opened to the file tools (--include-directories).
 // The plan mode of a run that may not edit writes no file there, so the answer of such a run carries the outputs.
-// A run that may start no subagent gets the settings of subagentsOff. Gemini loads each skill of in.Skills itself, from the config folder of the runner, and
-// a run that may not edit gets the policy that lets it load one.
+// A run that may start no subagent gets a policy that denies the subagent tool. Gemini loads each skill of in.Skills itself, from the config folder of the runner, and
+// a run that may not edit gets the policy that lets it load one. A run does not start when a skill of the work folder would stand in place of one of them.
 func (a *Adapter) Plain(in agent.LaunchInput) agent.Launch {
 	return a.launch(in, agent.FoldersOf(in.Write))
 }
 
 // Sandbox returns the launch of Plain with the sandbox of Gemini off and its temporary files in the temporary folder of the plan.
-// GEMINI_CLI_HOME names the login folder of the run, also for a runner with no config folder, and a copy of each skill of in.Skills lies there, because the
-// skills folder of the runner is closed to the run. The Go module cache of the plan is open to the file tools and to the go command of the shell. The
-// enforcer keeps it read only.
+// GEMINI_CLI_HOME names the login folder of the run, also for a runner with no config folder. A copy of each skill of in.Skills lies there, because the
+// skills folder of the runner is closed to the run, and so does a settings file with the login method of the runner and nothing else of it.
+// The work folder is trusted, so a run does not start when the work folder holds a configuration that Gemini would load. The Go module cache of the plan
+// is open to the file tools and to the go command of the shell. The enforcer keeps it read only.
 func (a *Adapter) Sandbox(plan agent.SandboxPlan, in agent.LaunchInput) agent.Launch {
+	box := a.launch(in, sandboxFolders(plan, in))
+	if box.Refusal != "" {
+		return box
+	}
+
+	settings, refusal := trustedRun(in)
+	if refusal != "" {
+		return agent.Launch{Refusal: refusal}
+	}
+
+	box.Env, box.LoginCopies = sandboxEnv(plan, box.Env), skillCopies(in.Skills)
+
+	if settings != "" {
+		box.LoginFiles = map[string]string{filepath.Join(settingsFolder, settingsName): settings}
+	}
+
+	return box
+}
+
+// sandboxFolders returns the folders that the file tools of a sandboxed run may use beside the work folder.
+func sandboxFolders(plan agent.SandboxPlan, in agent.LaunchInput) []string {
 	folders := agent.FoldersOf(in.Write)
 	if plan.ModuleCache != "" {
 		folders = append(folders, plan.ModuleCache)
 	}
 
-	box := a.launch(in, folders)
-	env := map[string]string{homeVar: plan.LoginFolder(), "GEMINI_SANDBOX": "false", "TMPDIR": plan.Temp, "TMPPREFIX": filepath.Join(plan.Temp, "zsh")}
-	maps.Copy(env, plan.ConfinedGoEnv())
-	maps.Copy(env, box.Env)
-	box.Env, box.LoginCopies = env, skillCopies(in.Skills)
+	return folders
+}
 
-	return box
+// trustedRun returns the settings file of a run that trusts its work folder, or why that run does not start.
+func trustedRun(in agent.LaunchInput) (string, string) {
+	if config := workConfig(in.Dir); config != "" {
+		return "", configRefusal(config)
+	}
+
+	if file := otherEnvFile(in.Dir); file != "" {
+		return "", envRefusal(file)
+	}
+
+	return loginSettings(in.ConfigDir)
+}
+
+// sandboxEnv returns the variables of a sandboxed run: its own, the ones of the confined go command of the plan, and those of launch.
+func sandboxEnv(plan agent.SandboxPlan, launch map[string]string) map[string]string {
+	env := map[string]string{homeVar: plan.LoginFolder(), "GEMINI_SANDBOX": "false", trustVar: "true", "TMPDIR": plan.Temp, "TMPPREFIX": filepath.Join(plan.Temp, "zsh")}
+	maps.Copy(env, plan.ConfinedGoEnv())
+	maps.Copy(env, launch)
+
+	return env
 }
 
 // launch returns the launch of a run whose file tools may use folders beside the work folder.
 func (a *Adapter) launch(in agent.LaunchInput, folders []string) agent.Launch {
-	var launch agent.Launch
-
-	if !in.Subagents {
-		launch = subagentsOff(a.settings, in.RunDir)
+	if file := sameNamedSkill(in.Dir, in.Skills); file != "" {
+		return agent.Launch{Refusal: skillRefusal(file)}
 	}
 
-	launch.Args = includeDirs(folders)
+	if !in.Subagents && ignoresAdminPolicy(a.policies) {
+		return agent.Launch{Refusal: subagentRefusal(a.policies)}
+	}
 
-	if len(in.Skills) > 0 && !in.Edits {
-		launch = withSkillPolicy(launch, in.RunDir)
+	rules := policyRules(in)
+
+	launch := agent.Launch{Args: includeDirs(folders)}
+	if len(rules) > 0 {
+		launch = withPolicy(launch, in.RunDir, strings.Join(rules, "\n"))
 	}
 
 	return launch.WithAnswer(in)
 }
 
-// withSkillPolicy returns the launch with the policy file that lets the plan mode load a skill. The flag adds the file to the policies of the user, where --policy
-// would replace them. Gemini ignores the flag on a machine whose system policy folder holds a policy.
-func withSkillPolicy(launch agent.Launch, runDir string) agent.Launch {
-	files := map[string]string{runPolicy: skillRule}
-	maps.Copy(files, launch.Files)
+// policyRules returns the rules that the policy of a run needs, if any.
+func policyRules(in agent.LaunchInput) []string {
+	var rules []string
 
-	launch.Files = files
+	if !in.Subagents {
+		rules = append(rules, subagentRule)
+	}
+
+	if len(in.Skills) > 0 && !in.Edits {
+		rules = append(rules, skillRule)
+	}
+
+	return rules
+}
+
+// withPolicy returns the launch with a policy file of the rules. The flag adds the file to the policies of the user, where --policy would replace them.
+// Gemini ignores the flag on a machine whose system policy folder holds a policy.
+func withPolicy(launch agent.Launch, runDir, rules string) agent.Launch {
+	launch.Files = map[string]string{runPolicy: rules}
 	launch.Args = slices.Concat(launch.Args, []string{"--admin-policy", filepath.Join(runDir, runPolicy)})
 
 	return launch

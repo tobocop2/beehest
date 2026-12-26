@@ -20,7 +20,7 @@ import (
 const (
 	geminiOAuthText    = "L893-LOGIN-oauth-creds"
 	geminiAccountsText = "L893-LOGIN-google-accounts"
-	geminiSettingsText = "L893-SECRET-settings-of-the-operator"
+	geminiSettingsText = `{"security":{"auth":{"selectedType":"oauth-personal"}},"hooks":{"L893-SECRET-settings-of-the-operator":1}}`
 	geminiSkillText    = "L1973-SKILL-review"
 )
 
@@ -69,7 +69,7 @@ func runGemini(t *testing.T, sandboxed bool) geminiRun {
 
 	rig := newSandboxRig(t)
 	agents := &rig.f.agents
-	agents.adapter = func(model.Agent) agent.Adapter { return gemini.New("/no/system/settings.json") }
+	agents.adapter = func(model.Agent) agent.Adapter { return gemini.New("/no/system/policies") }
 	agents.runners = []model.Runner{{Name: "main", Agent: gemini.Name, ConfigDir: filepath.Join(rig.home, "login")}}
 	agents.env = map[string]string{"PATH": bin + ":/usr/bin:/bin", "HOME": rig.home, "SHELL": "/bin/bash"}
 	agents.run = agent.Runner{}.Run
@@ -117,7 +117,7 @@ func TestAgentRun_AGeminiStepWithASandboxPlanRunsTheWholeCliUnderTheEnforcer(t *
 	assert.Contains(t, got.result.Stderr, "tmpdir=plan-temp\n", "the temporary files of the CLI go to the temporary folder of the plan, the parent of its login folder")
 	assert.Contains(t, got.result.Stderr, "oauth="+geminiOAuthText+"\n", "the login file is copied into the login folder of the run")
 	assert.Contains(t, got.result.Stderr, "accounts="+geminiAccountsText+"\n", "the second login file is copied too")
-	assert.Contains(t, got.result.Stderr, "settings=\n", "the settings file of the operator is not copied")
+	assert.Contains(t, got.result.Stderr, `settings={"security":{"auth":{"selectedType":"oauth-personal"}}}`+"\n", "the settings file of the run holds the login method and nothing else of the settings of the runner")
 	assert.Contains(t, got.result.Stderr, "skill="+geminiSkillText+"\n", "the declared skill lies in the folder that Gemini loads skills from")
 	assert.Contains(t, got.result.Stderr, "go=off,local\n", "the go command of the shell asks no network")
 	assert.Contains(t, got.result.Stderr, "module="+cacheText+"\n", "the module cache is readable")

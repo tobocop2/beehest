@@ -107,6 +107,9 @@ func Redactor(secrets ...string) func(string) string {
 
 // redactWriter passes whole lines through a redactor, one write at a time. A line past the limit is dropped, so a secret never splits across two writes.
 type redactWriter struct {
+	// echo, when set, marks the lines that the writer leaves out, and echoing is true between its marks.
+	echo     *Echo
+	echoing  bool
 	out      io.Writer
 	redactor redactor
 	mu       sync.Mutex
@@ -152,12 +155,16 @@ func (w *redactWriter) drain() error {
 }
 
 func (w *redactWriter) emit(line string) error {
+	if w.echoed(line) {
+		return nil
+	}
+
 	if w.dropping {
 		w.dropping = false
 		line = droppedLine
 	}
 
-	_, err := io.WriteString(w.out, w.redactor.redact(line))
+	_, err := io.WriteString(w.out, w.redactor.redact(w.unquoted(line)))
 
 	return err
 }
@@ -179,4 +186,39 @@ func (w *redactWriter) flush() error {
 	}
 
 	return w.emit(rest)
+}
+
+// Echo marks what a CLI prints of a config in its error output. After the line Begin, only the lines that Keep matches stay, to the end of the output: the config
+// can hold any line, so no line ends it. A line that Quote matches quotes a value of the config, and only the two groups of Quote stay around the mark of a
+// removed value.
+type Echo struct {
+	Begin string
+	Keep  *regexp.Regexp
+	Quote *regexp.Regexp
+}
+
+// echoed reports whether line is part of a config that the CLI prints, which the writer leaves out.
+func (w *redactWriter) echoed(line string) bool {
+	if w.echo == nil {
+		return false
+	}
+
+	text := strings.TrimRight(line, "\r\n")
+
+	if !w.echoing {
+		w.echoing = text == w.echo.Begin
+
+		return w.echoing
+	}
+
+	return !w.echo.Keep.MatchString(text)
+}
+
+// unquoted returns line without the value of a config that it quotes.
+func (w *redactWriter) unquoted(line string) string {
+	if w.echo == nil || w.echo.Quote == nil {
+		return line
+	}
+
+	return w.echo.Quote.ReplaceAllString(line, "${1}"+redacted+"${2}")
 }

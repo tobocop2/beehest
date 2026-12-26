@@ -21,7 +21,7 @@ func TestPlain_OpensTheFolderOfEachOutputFileOnce(t *testing.T) {
 	write := []string{"/out/b/one.json", "/out/a/two.json", "/out/b/three.json"}
 	want := []string{"--include-directories", "/out/a", "--include-directories", "/out/b"}
 
-	assert.Equal(t, want, gemini.New(noFile).Plain(agent.LaunchInput{RunDir: t.TempDir(), Write: write}).Args)
+	assert.Equal(t, want, gemini.New(noFile).Plain(agent.LaunchInput{RunDir: t.TempDir(), Write: write, Subagents: true}).Args)
 }
 
 func TestLaunch_TheAnswerCarriesTheOutputsOnlyWhenTheRunMayNotEdit(t *testing.T) {
@@ -51,9 +51,10 @@ func TestSandbox_TurnsTheNativeSandboxOffAndKeepsTheTemporaryFilesInTheTemporary
 
 	got := gemini.New(noFile).Sandbox(plan, agent.LaunchInput{RunDir: runDir, Subagents: true})
 
-	assert.Equal(t, map[string]string{"GEMINI_CLI_HOME": "/state/temp/login", "GEMINI_SANDBOX": "false", "TMPDIR": "/state/temp", "TMPPREFIX": "/state/temp/zsh"}, got.Env)
+	assert.Equal(t, map[string]string{"GEMINI_CLI_HOME": "/state/temp/login", "GEMINI_SANDBOX": "false", "GEMINI_CLI_TRUST_WORKSPACE": "true", "TMPDIR": "/state/temp", "TMPPREFIX": "/state/temp/zsh"}, got.Env)
 	assert.Empty(t, got.Args)
 	assert.Empty(t, got.LoginCopies)
+	assert.Empty(t, got.LoginFiles)
 }
 
 func TestSandbox_TheModuleCacheIsOpenToTheFileToolsAndToTheGoCommand(t *testing.T) {
@@ -95,13 +96,12 @@ func TestLaunch_AStepThatMayNotEditGetsThePolicyThatLetsThePlanModeLoadASkill(t 
 			return gemini.New(noFile).Sandbox(agent.SandboxPlan{Temp: "/state/temp"}, in)
 		},
 	} {
-		reads := launch(agent.LaunchInput{RunDir: "/run", Skills: skills})
+		reads := launch(agent.LaunchInput{RunDir: "/run", Skills: skills, Subagents: true})
 		assert.Equal(t, []string{"--admin-policy", "/run/gemini-policy.toml"}, reads.Args, name)
 		assert.Equal(t, rule, reads.Files["gemini-policy.toml"], name)
-		assert.Contains(t, reads.Files, "gemini-system-settings.json", "%s: the settings of the run stay", name)
 
-		assert.NotContains(t, launch(agent.LaunchInput{RunDir: "/run"}).Files, "gemini-policy.toml", "%s: no skill needs no policy", name)
-		assert.Empty(t, launch(agent.LaunchInput{RunDir: "/run", Skills: skills, Edits: true}).Args, "%s: the yolo mode allows the tool", name)
+		assert.NotContains(t, launch(agent.LaunchInput{RunDir: "/run", Subagents: true}).Files, "gemini-policy.toml", "%s: no skill needs no policy", name)
+		assert.Empty(t, launch(agent.LaunchInput{RunDir: "/run", Skills: skills, Edits: true, Subagents: true}).Args, "%s: the yolo mode allows the tool", name)
 	}
 }
 
@@ -112,6 +112,6 @@ func TestSandbox_OpensTheFolderOfEachOutputFileLikeThePlainLaunch(t *testing.T) 
 	adapter := gemini.New(noFile)
 	write := []string{"/out/b/one.json", "/out/a/two.json"}
 
-	assert.Equal(t, []string{"--include-directories", "/out/a", "--include-directories", "/out/b"}, adapter.Sandbox(agent.SandboxPlan{Temp: "/state/temp"}, agent.LaunchInput{RunDir: runDir, Write: write}).Args)
+	assert.Equal(t, []string{"--include-directories", "/out/a", "--include-directories", "/out/b"}, adapter.Sandbox(agent.SandboxPlan{Temp: "/state/temp"}, agent.LaunchInput{RunDir: runDir, Write: write, Subagents: true}).Args)
 	assert.Empty(t, adapter.Plain(agent.LaunchInput{RunDir: runDir, Write: write, Subagents: true}).Env, "a run with no sandbox sets no variable")
 }

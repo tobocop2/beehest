@@ -16,12 +16,12 @@ const Name model.Agent = "gemini"
 // Adapter is the Gemini CLI. It holds the text of the assistant message that the output lines of one run have built so far, so one value serves one run.
 type Adapter struct {
 	text strings.Builder
-	// settings is the system settings file of the machine, which can be missing.
-	settings string
+	// policies is the folder of the system policies of the machine, which can be missing.
+	policies string
 }
 
-// New returns the Gemini adapter, with no message text. settings is the system settings file of the machine (SystemSettings).
-func New(settings string) *Adapter { return &Adapter{settings: settings} }
+// New returns the Gemini adapter, with no message text. policies is the folder of the system policies of the machine (SystemPolicies).
+func New(policies string) *Adapter { return &Adapter{policies: policies} }
 
 // ReadUsage returns an unknown reading, because the adapter reads no usage window of Gemini. The pool picks such a runner only when no runner of the config reports usage.
 func (*Adapter) ReadUsage(context.Context, model.Runner) model.Reading {
