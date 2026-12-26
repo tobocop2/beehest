@@ -51,6 +51,8 @@ type engineLock struct {
 	database config.Database
 	logger   *slog.Logger
 	giveUp   time.Duration
+	// onBack runs when the lock is held again and returns the number of log lines that the outage held back.
+	onBack func() int
 	// held is the session that holds the lock, or the last one that asked for it. Only the watch reads it.
 	held session
 	// lost closes when the engine gave the lock up, and why is the reason then.
@@ -63,7 +65,7 @@ type engineLock struct {
 // holdDatabase takes the engine lock of the database and watches it until release. The lock lives on one connection of its own, outside the pool,
 // so it is held while the pool is busy, and the server frees it when this process dies. A SQLite database has no lock to take, so it gives the nil lock.
 // A server that does not answer, and a lock that another engine holds, are refused with the host and never the password.
-func holdDatabase(ctx context.Context, database config.Database, giveUp time.Duration, logger *slog.Logger) (*engineLock, error) {
+func holdDatabase(ctx context.Context, database config.Database, giveUp time.Duration, logger *slog.Logger, onBack func() int) (*engineLock, error) {
 	if !database.Postgres() {
 		return nil, nil //nolint:nilnil // the nil lock is the lock of SQLite
 	}
@@ -75,7 +77,7 @@ func holdDatabase(ctx context.Context, database config.Database, giveUp time.Dur
 
 	watching, stop := context.WithCancel(context.WithoutCancel(ctx))
 	lock := &engineLock{
-		database: database, logger: logger, giveUp: cmp.Or(giveUp, lockGiveUp), held: own,
+		database: database, logger: logger, giveUp: cmp.Or(giveUp, lockGiveUp), onBack: onBack, held: own,
 		lost: make(chan struct{}), stop: stop, done: make(chan struct{}),
 	}
 
@@ -201,7 +203,7 @@ func (l *engineLock) recovered(ctx context.Context) *pgx.Conn {
 		return nil
 	}
 
-	l.logger.InfoContext(ctx, "the database is back, and this engine holds its lock again")
+	l.logger.InfoContext(ctx, "the database is back, and this engine holds its lock again", "lines_held_back", l.onBack())
 
 	return conn
 }
@@ -298,6 +300,6 @@ func (l *engineLock) lose(ctx context.Context, err error) {
 			"Stop the other engine before you start this one again, or point this one at another database", l.database.Host())
 	}
 
-	l.logger.ErrorContext(ctx, "this engine lost the database", "error", l.why.Error())
+	l.logger.ErrorContext(ctx, "this engine lost the database", "error", l.why.Error(), "lines_held_back", l.onBack())
 	close(l.lost)
 }

@@ -12,7 +12,7 @@ The command opens the engine and resumes the open runs of this build. It applies
 
 ## Stop and restart
 
-SIGINT and SIGTERM stop the engine once and exit with code 0. The open runs stay open, and the next engine resumes them. A second signal during the stop exits at once with code 130.
+SIGINT and SIGTERM stop the engine once and exit with code 0. The open runs stay open, and the next engine resumes them. A second signal during the stop exits at once with code 130. If the Postgres database does not answer, the stop takes a few seconds and says that the open runs stay open.
 
 If another engine holds the state folder, `beehest serve` exits with code 1 and says: "another beehest engine owns this state folder". On Postgres, one engine also owns the database. If another engine holds the database, even from another state folder, `beehest serve` exits with code 1 and says: "another engine holds this database". If the launch fails, it also exits with code 1.
 

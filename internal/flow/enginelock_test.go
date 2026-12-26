@@ -46,7 +46,7 @@ func (l *lineLog) String() string {
 func lockOn(t *testing.T, database config.Database, giveUp time.Duration) (*engineLock, error) {
 	t.Helper()
 
-	return holdDatabase(t.Context(), database, giveUp, slog.New(slog.DiscardHandler))
+	return holdDatabase(t.Context(), database, giveUp, slog.New(slog.DiscardHandler), new(outage).over)
 }
 
 // heldLock takes the lock and gives it up when the test ends.
@@ -234,7 +234,7 @@ func TestEngineLock_AConnectionThatTheServerEndsIsReplacedAndTheLockIsHeldAgain(
 
 	database := storetest.NewPostgres(t)
 	seen := &lineLog{}
-	lock, err := holdDatabase(t.Context(), database, 0, slog.New(slog.NewTextHandler(seen, nil)))
+	lock, err := holdDatabase(t.Context(), database, 0, slog.New(slog.NewTextHandler(seen, nil)), func() int { return 7 })
 	require.NoError(t, err)
 	t.Cleanup(lock.release)
 
@@ -247,6 +247,7 @@ func TestEngineLock_AConnectionThatTheServerEndsIsReplacedAndTheLockIsHeldAgain(
 	second := lockSession(t, database)
 	assert.NotZero(t, second)
 	assert.NotEqual(t, first, second)
+	assert.Contains(t, seen.String(), "lines_held_back=7")
 	require.NoError(t, lock.reason())
 
 	_, err = lockOn(t, sameDatabase(t, database), 0)
@@ -319,7 +320,7 @@ func TestEngineLock_AReleaseEndsTheTriesToTakeTheLockAgain(t *testing.T) {
 
 	seen := &lineLog{}
 	wire, behind := through(t, storetest.NewPostgres(t))
-	lock, err := holdDatabase(t.Context(), behind, 0, slog.New(slog.NewTextHandler(seen, nil)))
+	lock, err := holdDatabase(t.Context(), behind, 0, slog.New(slog.NewTextHandler(seen, nil)), new(outage).over)
 	require.NoError(t, err)
 
 	wire.end()
@@ -333,7 +334,7 @@ func TestEngineLock_AReleaseEndsTheTriesToTakeTheLockAgain(t *testing.T) {
 }
 
 // engineBehind opens and launches an engine that reaches its database through a cable, and starts a run on it whose agent works until the engine ends it.
-func engineBehind(t *testing.T, giveUp time.Duration) (*harness, *Engine, *cable) {
+func engineBehind(t *testing.T, giveUp time.Duration) (*harness, *Engine, *cable, *lineLog) {
 	t.Helper()
 
 	h := newHarness(t)
@@ -342,7 +343,9 @@ func engineBehind(t *testing.T, giveUp time.Duration) (*harness, *Engine, *cable
 	h.flowIs(t, waitFlow)
 	h.agents.hangAt = 1
 
+	said := &lineLog{}
 	opts := h.opts
+	opts.Progress = said
 
 	wire, behind := through(t, h.opts.Database)
 	opts.Database = behind
@@ -358,13 +361,40 @@ func engineBehind(t *testing.T, giveUp time.Duration) (*harness, *Engine, *cable
 	runInBackground(engine, testItem)
 	soon(t, func() bool { return h.agents.running() == 1 }, "the agent of the run works")
 
-	return h, engine, wire
+	return h, engine, wire, said
+}
+
+func TestShutdown_AServerThatRefusesAConnectionAnswersAndOneThatIsAwayDoesNot(t *testing.T) {
+	t.Parallel()
+
+	wire, behind := through(t, storetest.NewPostgres(t))
+
+	assert.True(t, answers(t.Context(), behind))
+	assert.True(t, answers(t.Context(), behind.Named("no_such_database")), "the server refuses the connection, so it answers")
+
+	wire.end()
+	assert.False(t, answers(t.Context(), behind))
+}
+
+func TestShutdown_ADatabaseThatDoesNotAnswerIsLeftAfterAShortTimeAndTheOutputSaysThatTheRunsStayOpen(t *testing.T) {
+	t.Parallel()
+
+	h, engine, wire, said := engineBehind(t, 0)
+
+	wire.end()
+
+	began := time.Now()
+
+	require.NoError(t, engine.Shutdown(t.Context()))
+	assert.Less(t, time.Since(began), soonBound, "the stop does not wait for each worker in turn")
+	assert.Contains(t, said.String(), "The open runs stay open")
+	assert.Zero(t, h.agents.running(), "the agent ended with the engine")
 }
 
 func TestShutdown_AnEngineWhoseDatabaseAnotherEngineTookReturnsTheReasonAndItsNextStartResumesTheRun(t *testing.T) {
 	t.Parallel()
 
-	h, first, wire := engineBehind(t, 0)
+	h, first, wire, said := engineBehind(t, 0)
 
 	wire.end()
 	soon(t, func() bool { return lockSession(t, h.opts.Database) == 0 }, "the server frees the lock")
@@ -383,6 +413,7 @@ func TestShutdown_AnEngineWhoseDatabaseAnotherEngineTookReturnsTheReasonAndItsNe
 	}
 
 	require.ErrorContains(t, first.Shutdown(t.Context()), "another engine took this database")
+	assert.NotContains(t, said.String(), "the database does not answer", "the database answers, and another engine has it")
 	assert.Zero(t, h.agents.running(), "the agent of the first engine ended")
 
 	require.NoError(t, second.holder.reason())
