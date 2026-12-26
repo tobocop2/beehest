@@ -201,7 +201,7 @@ func (o *unionOutcome) add(m workflow.PullRequest, got memberOutcome, after []wo
 		for _, next := range after {
 			o.rest = append(o.rest, next.Item)
 		}
-	case memberUnsettled:
+	case memberUnsettled, memberReadied:
 		for _, left := range append([]workflow.PullRequest{m}, after...) {
 			o.deferred = append(o.deferred, landing.Outcome{Item: left.Item, Reason: got.Reason})
 		}

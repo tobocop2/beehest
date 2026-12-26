@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -140,9 +141,10 @@ func TestReplayCut_AnAdoptedFileThatEndsBeforeTheRecordedStepsGivesTheClaimBackA
 
 	tests := map[string]struct {
 		file, want string
+		names      []string
 	}{
-		"the file ends with no error": {"def main(item):\n    pass\n", "the workflow file ends before the step"},
-		"the file ends with an error": {"def main(item):\n    fail(\"not today\")\n", "not today"},
+		"the file ends with no error": {"def main(item):\n    pass\n", "the workflow file ends before the step", []string{"resume " + testItem}},
+		"the file ends with an error": {"def main(item):\n    fail(\"not today\")\n", "not today", []string{}},
 	}
 
 	for name, tt := range tests {
@@ -157,6 +159,8 @@ func TestReplayCut_AnAdoptedFileThatEndsBeforeTheRecordedStepsGivesTheClaimBackA
 			require.Equal(t, runFailed, stateOf(short.Status.Status))
 			require.ErrorContains(t, short.Status.Error, tt.want)
 			assert.NotContains(t, acc933Err(short), "does not fit the finished steps")
+			assert.Equal(t, tt.names, namedCommands(short.Status.Error))
+			assert.Equal(t, len(tt.names) > 0, strings.Contains(acc933Err(short), "beehest resume 12 --on-this-file"), "%v", short.Status.Error)
 			require.Equal(t, []string{"owner-12", "owner-12#2"}, rig.h.life.releasedBy())
 
 			acc933Write(t, rig.file, cutFlow)

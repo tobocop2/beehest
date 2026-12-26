@@ -234,7 +234,7 @@ func TestStart_TheRefusalOfAForeignItemSaysWhichPartIsForeignAndWhatToChange(t *
 		},
 		"a foreign pull request on a host that fails its check": {
 			answer: originOf("pull", "NONE"), mode: model.SandboxOn, check: errUndeclared,
-			want: []string{fmt.Sprintf("its pull request #%d comes from another account (NONE)", testPull), "Fix the build host: " + errUndeclared.Error() + ", then run"},
+			want: []string{fmt.Sprintf("its pull request #%d comes from another account (NONE)", testPull), "Fix the build host: " + errUndeclared.Error() + ". Run beehest cancel " + testItem},
 		},
 		"an item that its tracker keys with no issue number": {
 			answer: originAnswer{origin: model.Origin{Issue: model.Authored{Association: model.AssociationMember, Named: true}}}, mode: model.SandboxOff,

@@ -319,10 +319,10 @@ func TestFork_AnOpenRunOfTheItemRefusesTheForkOfItselfAndOfAnEarlierRun(t *testi
 	}, forkSettle, 25*time.Millisecond)
 
 	_, err = w.client.Fork(ForkRequest{Run: testRun, Step: "command:two#2"})
-	require.ErrorContains(t, err, "beehest cancel 12 first", "the source ended but a later run is open")
+	require.ErrorContains(t, err, "Run beehest cancel 12 to end it, then fork again", "the source ended but a later run is open")
 
 	_, err = w.client.Fork(ForkRequest{Run: waiting, Step: "command:two#2"})
-	require.ErrorContains(t, err, "beehest cancel 12 first", "the source is the open run")
+	require.ErrorContains(t, err, "Run beehest cancel 12 to end it, then fork again", "the source is the open run")
 
 	rows, err := dbos.ListWorkflows(w.client.flow, dbos.WithFilterWorkflowIDPrefix(runPrefix+testItem+attemptMarker))
 	require.NoError(t, err)

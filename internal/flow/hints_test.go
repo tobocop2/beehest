@@ -161,7 +161,7 @@ func TestHints_AParkedStepThatTheOwnerStoppedNamesCommandsThatWork(t *testing.T)
 
 	client := h.client(t, testVersion)
 	_, err = resumeAndJoin(t, engine, client)
-	require.ErrorContains(t, err, "Check the outside system, then run beehest cancel 12, then beehest run 12")
+	require.ErrorContains(t, err, "Check the outside system. Run beehest cancel 12 to end it, then run beehest run 12")
 
 	h.commands.reply = nil
 
@@ -187,7 +187,7 @@ func TestHints_ARefusedForeignItemNamesCommandsThatWork(t *testing.T) {
 	file := flowFile(t, agentFlow(""), "x")
 
 	_, err := engine.RunFile(testItem, testProject, file, RunSandbox(model.SandboxOff))
-	require.ErrorContains(t, err, "then run beehest cancel 12, then beehest run 12")
+	require.ErrorContains(t, err, "Run beehest cancel 12 to end it, then run beehest run 12")
 
 	require.NoError(t, rig.h.client(t, testVersion).Cancel(testItem), "the first command of the hint works")
 	rig.h.tick(t) // the engine gives up what the closed run held
@@ -245,7 +245,7 @@ func TestHints_AReadThatFailsAfterTheRunIsTheError(t *testing.T) {
 		return &Client{flow: &listStore{answers: answers}, dir: t.TempDir()}
 	}
 
-	_, err := laterPassStep(clientOf(listAnswer{err: broken}).store(), run{}, testItem)
+	_, err := laterPassStep(clientOf(listAnswer{err: broken}).store(), run{}, testItem, testVersion)
 	require.ErrorIs(t, err, broken)
 	require.ErrorIs(t, clientOf(listAnswer{err: broken}).requireResumable(testItem, run{Status: done}), broken)
 	require.ErrorIs(t, clientOf(listAnswer{rows: []dbos.WorkflowStatus{done}}, listAnswer{err: broken}).Cancel(testItem), broken)
