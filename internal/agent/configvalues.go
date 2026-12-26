@@ -59,8 +59,8 @@ func workValues(dir string, files []string) ([]string, string) {
 		case err == nil:
 			values = append(values, secretValues(string(raw))...)
 		case !Absent(err):
-			return nil, fmt.Sprintf("the step did not start, because beehest reads the config files of the work folder and %s is not a plain file that it can read. "+
-				"Replace it with a plain file or remove it.", path)
+			return nil, fmt.Sprintf("the step did not start, because beehest reads the config files of the work folder and %s is not a plain file or folder that it can read. "+
+				"Replace the link with the file or folder itself, or remove it.", path)
 		}
 	}
 

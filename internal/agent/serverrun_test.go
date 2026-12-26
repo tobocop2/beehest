@@ -21,6 +21,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/agent/claude"
+	"github.com/tobocop2/beehest/internal/agent/opencode"
 	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/sandbox"
 )
@@ -480,7 +481,7 @@ func (a printsConfig) Profile() agent.Profile {
 	profile := a.served.Profile()
 	profile.Configs = func(map[string]string, string) []string { return []string{a.file, a.file + ".missing"} }
 	profile.WorkConfigs = []string{"opencode.json", ".opencode/opencode.json"}
-	profile.Echo = &agent.Echo{Begin: "--- input ---", End: "--- end ---", Keep: regexp.MustCompile(`^bad value at line \d+$`)}
+	profile.Echo = &agent.Echo{Begin: "--- input ---", Keep: regexp.MustCompile(`^bad value at line \d+$`)}
 
 	return profile
 }
@@ -534,12 +535,45 @@ func TestRunner_TheErrorOutputThatAResultKeepsHoldsItsOrdinaryWords(t *testing.T
 }
 
 func TestRunner_TheErrorOutputThatAResultKeepsLeavesOutTheConfigThatTheCliPrints(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
-	prints := "cannot parse\n--- input ---\n  made-up-value-from-elsewhere\nbad value at line 4\n   Line 4: made-up-value\n--- end ---\nafter the config\n"
+	prints := "cannot parse\n--- input ---\n  made-up-value-from-elsewhere\n--- end ---\n  made-up-value\nbad value at line 4\n   Line 4: made-up-value\n--- end ---\n"
 
 	got := run(printingRun(t, "{}", prints))
 
 	assert.NotContains(t, got.Stderr+got.Note, "made-up")
-	assert.Contains(t, got.Stderr, "cannot parse\nbad value at line 4\nafter the config")
+	assert.Contains(t, got.Stderr, "cannot parse\nbad value at line 4")
+}
+
+// quotesConfig is a served adapter with what OpenCode marks in its error output.
+type quotesConfig struct{ served }
+
+func (a quotesConfig) Profile() agent.Profile {
+	profile := a.served.Profile()
+	profile.Echo = opencode.New().Profile().Echo
+
+	return profile
+}
+
+func TestRunner_TheErrorOutputThatAResultKeepsNamesAWrongKeyWithoutTheValueThatTheCliQuotes(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	cases := map[string]struct{ prints, kept string }{
+		"a list":         {`↳ Expected object | undefined, got [{"options":{"apiKey":"made-up-value"}}] provider`, "↳ Expected object | undefined, got [redacted] provider"},
+		"an object":      {`↳ Expected string | undefined, got {"a":"made-up value"} agent.build.model`, "↳ Expected string | undefined, got [redacted] agent.build.model"},
+		"no key at all":  {`↳ Expected object, got "a made-up value"`, "↳ Expected object, got [redacted]\n"},
+		"a line of text": {`↳ Missing key provider`, "↳ Missing key provider"},
+	}
+
+	for name, tc := range cases { //nolint:paralleltest // t.Setenv changes PATH for the process
+		t.Run(name, func(t *testing.T) {
+			f := printingRun(t, "{}", tc.prints+"\n")
+			adapter, ok := f.spec.Adapter.(printsConfig)
+			require.True(t, ok)
+			f.spec.Adapter = quotesConfig{adapter.served}
+
+			got := run(f)
+
+			assert.Contains(t, got.Stderr, tc.kept, got.Note)
+			assert.NotContains(t, got.Stderr+got.Note, "made-up")
+		})
+	}
 }
 
 func TestRunner_TheErrorOutputThatAResultKeepsHoldsNoSecretValueOfTheConfigOfTheWorkFolder(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process

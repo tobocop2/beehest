@@ -9,11 +9,17 @@ import (
 )
 
 // withConfigs returns the profile with the config files that OpenCode reads, of the user and of the work folder, and with the marks of the config that OpenCode
-// prints in the error of a config that it cannot parse. The line that names the kind and the place of that error stays.
+// prints in the error of a config that it cannot parse. The line that names the kind and the place of that error stays. In the error of a config of the wrong
+// shape, the expected kind and the name of the key stay, and the value that OpenCode quotes does not.
 func withConfigs(p agent.Profile) agent.Profile {
 	p.Configs = configFiles
 	p.WorkConfigs = []string{"opencode.json", "opencode.jsonc", ".opencode/opencode.json", ".opencode/opencode.jsonc"}
-	p.Echo = &agent.Echo{Begin: "--- JSONC Input ---", End: "--- End ---", Keep: regexp.MustCompile(`^[A-Za-z]+ at line \d+, column \d+$`)}
+	p.Echo = &agent.Echo{
+		Begin: "--- JSONC Input ---",
+		Keep:  regexp.MustCompile(`^[A-Za-z]+ at line \d+, column \d+$`),
+		// The name of the key is the last word, when it can be no part of a value: a quoted value ends in a quote or a bracket.
+		Quote: regexp.MustCompile(`^(↳ Expected .*?, got ).*?((?: [A-Za-z0-9_.-]+)?\r?\n?)$`),
+	}
 
 	return p
 }

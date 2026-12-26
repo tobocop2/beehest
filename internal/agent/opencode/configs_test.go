@@ -32,7 +32,6 @@ func TestProfile_EchoKeepsOnlyTheLineThatNamesTheErrorOfAConfig(t *testing.T) {
 	echo := opencode.New().Profile().Echo
 
 	assert.Equal(t, "--- JSONC Input ---", echo.Begin)
-	assert.Equal(t, "--- End ---", echo.End)
 	assert.True(t, echo.Keep.MatchString("InvalidSymbol at line 4, column 3"))
 	assert.False(t, echo.Keep.MatchString("   Line 4:   oops"))
 }

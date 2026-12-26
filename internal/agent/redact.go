@@ -164,7 +164,7 @@ func (w *redactWriter) emit(line string) error {
 		line = droppedLine
 	}
 
-	_, err := io.WriteString(w.out, w.redactor.redact(line))
+	_, err := io.WriteString(w.out, w.redactor.redact(w.unquoted(line)))
 
 	return err
 }
@@ -188,11 +188,13 @@ func (w *redactWriter) flush() error {
 	return w.emit(rest)
 }
 
-// Echo marks a config that a CLI prints in its error output: the line Begin, then the config, then the line End. A line between them that Keep matches names the
-// error and stays.
+// Echo marks what a CLI prints of a config in its error output. After the line Begin, only the lines that Keep matches stay, to the end of the output: the config
+// can hold any line, so no line ends it. A line that Quote matches quotes a value of the config, and only the two groups of Quote stay around the mark of a
+// removed value.
 type Echo struct {
-	Begin, End string
-	Keep       *regexp.Regexp
+	Begin string
+	Keep  *regexp.Regexp
+	Quote *regexp.Regexp
 }
 
 // echoed reports whether line is part of a config that the CLI prints, which the writer leaves out.
@@ -203,16 +205,20 @@ func (w *redactWriter) echoed(line string) bool {
 
 	text := strings.TrimRight(line, "\r\n")
 
-	switch {
-	case !w.echoing:
+	if !w.echoing {
 		w.echoing = text == w.echo.Begin
 
 		return w.echoing
-	case text == w.echo.End:
-		w.echoing = false
-
-		return true
-	default:
-		return !w.echo.Keep.MatchString(text)
 	}
+
+	return !w.echo.Keep.MatchString(text)
+}
+
+// unquoted returns line without the value of a config that it quotes.
+func (w *redactWriter) unquoted(line string) string {
+	if w.echo == nil || w.echo.Quote == nil {
+		return line
+	}
+
+	return w.echo.Quote.ReplaceAllString(line, "${1}"+redacted+"${2}")
 }
