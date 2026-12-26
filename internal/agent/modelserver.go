@@ -54,13 +54,11 @@ func withModelServer(c confinement, base string) confinement {
 		return c
 	}
 
-	port, err := portOf(u)
-	if err != nil {
-		return c
+	// ParseBaseURL refused each port that is no number, so portOf does not fail here.
+	if port, err := portOf(u); err == nil {
+		c.plan.Loopback = append(slices.Clone(c.plan.Loopback), port)
+		c.plan.Direct = []string{u.Hostname()}
 	}
-
-	c.plan.Loopback = append(slices.Clone(c.plan.Loopback), port)
-	c.plan.Direct = []string{u.Hostname()}
 
 	return c
 }

@@ -38,6 +38,12 @@ func TestLoadRunners_ReadsTheModelServerOfARunner(t *testing.T) {
 	require.Len(t, got, 1)
 	assert.Equal(t, "http://127.0.0.1:4000/v1", got[0].BaseURL)
 	assert.Equal(t, "MODEL_SERVER_KEY", got[0].APIKeyEnv)
+
+	got, err = loadRunnerLine(t, `runner(name = "open", agent = "gemini", base_url = "http://127.0.0.1:4000")`)
+
+	require.NoError(t, err, "a server that takes no key needs no api_key_env")
+	require.Len(t, got, 1)
+	assert.Empty(t, got[0].APIKeyEnv)
 }
 
 func TestLoadRunners_RefusesAModelServerThatARunnerCannotUse(t *testing.T) {
