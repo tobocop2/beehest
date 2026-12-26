@@ -49,13 +49,13 @@ func TestSpend_BlockedCostWritesLeaveTheWorkflowLibraryOfPostgresAConnection(t *
 	conn, err := pgx.Connect(t.Context(), rig.h.opts.Database.URL())
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, conn.Close(t.Context())) })
-	require.Eventually(t, func() bool {
+	soon(t, func() bool {
 		var blocked int
 
 		err := conn.QueryRow(t.Context(), `SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&blocked)
 
 		return err == nil && blocked >= writes/2
-	}, 10*time.Second, 10*time.Millisecond)
+	}, "the cost writes do not reach the lock")
 
 	listed := make(chan error, 1)
 

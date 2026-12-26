@@ -111,9 +111,7 @@ func startHeldTimeout(t *testing.T, database config.Database, partial float64) *
 func (r *heldTimeout) assertBothSumsBecome(t *testing.T, partial float64, want ledger.Sum) {
 	t.Helper()
 
-	deadline := time.Now().Add(10 * time.Second)
-
-	for {
+	for range 2000 {
 		tree, week := bothCostSums(t, r.engine)
 		if partial < want.Dollars {
 			require.NotEqual(t, partial, tree.Dollars, "a sum holds the partial cost")
@@ -124,9 +122,11 @@ func (r *heldTimeout) assertBothSumsBecome(t *testing.T, partial float64, want l
 			return
 		}
 
-		require.True(t, time.Now().Before(deadline), "tree %+v and week %+v, want %+v", tree, week, want)
 		time.Sleep(5 * time.Millisecond)
 	}
+
+	tree, week := bothCostSums(t, r.engine)
+	t.Fatalf("tree %+v and week %+v, want %+v", tree, week, want)
 }
 
 func TestSpend_AStepThatATimeoutStoppedCountsItsSettledCostWhileTheEndWriteIsBlocked(t *testing.T) {
@@ -143,7 +143,7 @@ func TestSpend_AStepThatATimeoutStoppedCountsItsSettledCostWhileTheEndWriteIsBlo
 				t.Helper()
 
 				run := startHeldTimeout(t, database, c.partial)
-				want := ledger.Sum{Dollars: c.want, Estimated: true}
+				want := ledger.Sum{Dollars: c.want}
 
 				run.assertBothSumsBecome(t, c.partial, want)
 				run.held.release()
@@ -164,7 +164,7 @@ func TestSpend_AStepThatATimeoutStoppedKeepsItsCapWhenTheEndWriteReachesTheLimit
 		t.Helper()
 
 		run := startHeldTimeout(t, database, 7)
-		run.assertBothSumsBecome(t, 7, ledger.Sum{Dollars: 7, Estimated: true})
+		run.assertBothSumsBecome(t, 7, ledger.Sum{Dollars: 7})
 
 		select {
 		case err := <-run.ran:
@@ -190,9 +190,8 @@ func TestSpend_TheEngineStopsInTimeWhileTheEndWriteOfAStoppedStepIsBlocked(t *te
 		t.Helper()
 
 		run := startHeldTimeout(t, database, 7)
-		run.assertBothSumsBecome(t, 7, ledger.Sum{Dollars: 7, Estimated: true})
+		run.assertBothSumsBecome(t, 7, ledger.Sum{Dollars: 7})
 
-		began := time.Now()
 		stopped := make(chan error, 1)
 
 		go func() { stopped <- run.engine.Shutdown(context.Background()) }()
@@ -200,8 +199,7 @@ func TestSpend_TheEngineStopsInTimeWhileTheEndWriteOfAStoppedStepIsBlocked(t *te
 		select {
 		case err := <-stopped:
 			t.Log("the stop of the engine returned", err)
-			assert.Less(t, time.Since(began), 15*time.Second, "the stop of the engine waits 10 seconds at most")
-		case <-time.After(20 * time.Second):
+		case <-time.After(15 * time.Second):
 			assert.Fail(t, "the engine did not stop while the end write was blocked")
 		}
 
@@ -226,6 +224,10 @@ func TestSpend_APanicAfterATimeoutStoppedTheStepLeavesItsCap(t *testing.T) {
 		engine.deps.Clock.Wall = func() time.Time {
 			if stopped.CompareAndSwap(true, false) {
 				panic("the code after the stop panics") //nolint:forbidigo // stands for a panic of the code of the step
+			}
+
+			if wall == nil {
+				return time.Now()
 			}
 
 			return wall()

@@ -56,7 +56,7 @@ func TestUnknownCost_AfterAPanicOfAStepWithNoCapTheMessageDoesNotSayThatTheEngin
 	_, err := engine.RunFile(testItem, testProject, path, RunSandbox(rig.sandbox))
 	require.ErrorContains(t, err, "the agent run panics")
 
-	_, err = engine.RunFile(testItem, testProject, path, RunSandbox(rig.sandbox))
+	_, err = engine.RunFile(testItem+1, testProject, path, RunSandbox(rig.sandbox))
 
 	require.ErrorContains(t, err, "That step ended before it reported its cost, and the step had no cost cap")
 	assert.NotContains(t, err.Error(), "beehest stopped")
