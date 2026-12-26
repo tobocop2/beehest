@@ -12,9 +12,9 @@ gemini ─┘
 
 ## What was run
 
-The runs used a Mac, LiteLLM 1.99.4, Codex 0.173.0, Gemini CLI 0.72.0, lilbee LILBEE_VERSION and the model `unsloth/Qwen3.5-9B-GGUF/Qwen3.5-9B-Q4_K_M.gguf` (5.7 GB).
+The runs used a Mac, LiteLLM 1.99.4, Codex 0.173.0, Gemini CLI 0.72.0, lilbee [0.6.900rc1](https://github.com/tobocop2/lilbee/releases/tag/v0.6.900rc1) and the model `unsloth/Qwen3.5-9B-GGUF/Qwen3.5-9B-Q4_K_M.gguf` (5.7 GB).
 
-RUN_RESULTS
+The small item of this guide finished once with each CLI: the implement step, the gate, a review with the verdict `approve`, and the push of the branch. In the Gemini run, the implement step needed a second try. In an earlier Codex run with no `output_tries` on the implement step, the model wrote no commit message and the item stopped.
 
 ## What the folder holds
 
