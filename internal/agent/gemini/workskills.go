@@ -27,6 +27,9 @@ var (
 	unsafeInName = regexp.MustCompile(`[:\\/<>*?"|]`)
 )
 
+// otherLineBreaks is the characters at which the YAML of Gemini and the YAML that reads the head here can break a line, or trim a name, in different ways.
+const otherLineBreaks = "\u0085\u2028\u2029\ufeff"
+
 // workSkillFolders returns the folders that a trusted Gemini loads skills from, relative to the work folder.
 func workSkillFolders() []string {
 	return []string{settingsFolder + "/" + skillsFolder, ".agents/" + skillsFolder}
@@ -145,7 +148,7 @@ func workEntries(dir, rel string) (entries []os.DirEntry, unchecked string) {
 }
 
 // skillNames returns each name that Gemini can read from a skill file with the text raw, and false when the names cannot be decided: the file is no UTF-8
-// text, or its frontmatter does not end, or it is no YAML and holds more than plain lines.
+// text, or its frontmatter does not end, or holds one of otherLineBreaks, or is no YAML and holds more than plain lines.
 func skillNames(raw []byte) ([]string, bool) {
 	// Gemini also decodes UTF-16 and UTF-32, which hold zero bytes.
 	if bytes.IndexByte(raw, 0) >= 0 {
@@ -157,7 +160,7 @@ func skillNames(raw []byte) ([]string, bool) {
 	switch {
 	case !head.Opened:
 		return nil, true
-	case !head.Closed:
+	case !head.Closed || strings.ContainsAny(head.Head, otherLineBreaks):
 		return nil, false
 	}
 
