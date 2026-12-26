@@ -990,20 +990,18 @@ def issue_number(id):
 
     return 0
 
-def stacked_on_open_parent(parent):
-    """Reports whether the item has a parent whose pull request is open. The engine bases the pull request of such an item on the branch of its parent, so its base is not the base of the round.
-    Only a pull request that the owner wrote counts. The history lists every pull request that names the parent, and an open one of another account would turn the Closes line of the child into Addresses."""
+def parent_pull_state(parent):
+    """Returns the state of the pull request on the branch of the parent: "OPEN", then "MERGED", else "". With "" the item passes no parent to pr_open. Only an open one stacks the item, and then its base is not the base of the round.
+    A pull request that only names the parent is not the parent's. A parent with no pull request of its own, such as an epic, is no parent to stack on."""
     if parent.id == "":
-        return False
+        return ""
 
-    for pull in pr_history(name = "parent-history", item = parent.id).pulls:
-        if pull["foreign"]:
-            continue
+    states = [pull["state"] for pull in pr_history(name = "parent-history", item = parent.id).pulls if pull["branch"] == parent.id]
+    for state in ["OPEN", "MERGED"]:
+        if state in states:
+            return state
 
-        if pull["state"] == "OPEN":
-            return True
-
-    return False
+    return ""
 
 def closing_line(project, base, id, stacked):
     """Returns the closing line of the body of a pull request for the item `id`: Closes when the pull request goes into the trunk, Addresses for any other branch (the branch of an open parent included), so a pull request into a branch never closes an issue before the trunk gets it. An id that is no issue number gets no line."""
@@ -2967,11 +2965,12 @@ def _lane(item, project, round_settings):
 
     # The first checkpoint the engine can act on: the plan step makes no commit and one agent step is opaque, so the draft opens after the implement step, on the branch that the engine pushed.
     # The engine opens the draft pull request of the item once (a resume finds the open one) and,
-    # when the item has a parent, links it into the native stack of the pull request of that item. The call writes the body as given, and a pull request that exists is kept.
+    # when the pull request of the parent is open, links it into the native stack of that pull request. The call writes the body as given, and a pull request that exists is kept.
     # The body is the text that the implement step wrote and its closing line: `Closes #N` when the pull request goes into the trunk and `Addresses #N` on any other branch, the branch of an open parent included.
     # The call writes the body once, so the child returns the issues it closes, and the round audits the merge against that list. An item id that is not an issue number gets no line.
     # Only the pull request into the trunk may close an issue, so forbid_text holds the closing keywords for any other base.
-    stacked = stacked_on_open_parent(parent)
+    parent_state = parent_pull_state(parent)
+    stacked = parent_state == "OPEN"
     line = closing_line(project, base, item.id, stacked)
     words = draft_words(project, base, item, implement, line) if draft_text else None
     draft = pr_open(
@@ -2979,7 +2978,7 @@ def _lane(item, project, round_settings):
         title = words["written"]["title"] if words != None else for_owner(foreign, item.title, "Work on %s#%s" % (project.repo, item.id)),
         body = with_line(words["written"]["text"] if words != None else for_owner(foreign, item.body, ""), line),
         base = base,
-        parent = parent.id,
+        parent = parent.id if parent_state else "",
         forbid_text = public_rules(project, base),
     )
 
