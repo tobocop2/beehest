@@ -1,0 +1,58 @@
+# A cancel of a gate ends a timed step whose timeout makes its group only after the stop. The fake timeout is held in the group of the job until
+# TERM reaches it or its parent is gone. After TERM it makes its group, as a real timeout in its first moment can, and starts the step.
+[!exec:perl] skip 'the script needs perl'
+env PATH=$WORK/bin${:}$PATH
+env HOME=$WORK/home
+mkdir home
+fixture reap/readme.txt origin/readme.txt
+fixture reap/Makefile origin/Makefile
+fixture reap/gitignore origin/.gitignore
+exec git init -q -b main origin
+exec git -C origin add readme.txt Makefile .gitignore
+exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m start
+example local/project.star config/projects/local.star
+replace config/projects/local.star '~/work/your-repo' $WORK/origin
+replace config/projects/local.star 'sandbox = "on",' 'sandbox = "off", gate_program = ["scripts/"],'
+replace config/projects/local.star 'gate = "make check",' 'gate_steps = {"slow": {"command": "sh '$WORK/sb/step.sh'", "timeout": "60s", "report": "reports/*.xml"}},'
+replace config/projects/local.star 'test_report = "reports/*.xml",' ''
+subst bin/timeout
+chmod 755 bin/timeout
+fixture reap/body.txt body.txt
+
+exec beehestreal item add local fix-stop --title 'Stop' --body-file body.txt
+! exec beehestreal run fix-stop local --workflow flow/step.star &run&
+waitfile sb/held
+exec beehestreal cancel fix-stop
+wait run
+exec sh sb/still.sh
+
+-- flow/step.star --
+def main(item):
+    start = gate(name = "start")
+    if not start.passed:
+        fail(start.report)
+-- sb/step.sh --
+trap '' TERM
+o=$(dirname "$0")
+i=0
+while [ "$i" -lt 400 ]; do i=$((i + 1)); echo "$i" >> "$o/out"; sleep 0.05; done
+-- sb/still.sh --
+# The step writes nothing from one second to two seconds after the run ended.
+o=$(dirname "$0")
+: >> "$o/out"
+sleep 1
+before=$(wc -l < "$o/out")
+sleep 1
+[ "$(wc -l < "$o/out")" = "$before" ] || { echo "the step still writes"; exit 1; }
+-- bin/timeout --
+#!/bin/sh
+# The timeout of the step is held. Each other use of timeout goes to the timeout of the machine.
+case "$*" in *step.sh*) ;; *) PATH=$(echo "$PATH" | sed "s#@WORK@/bin:##g"); exec timeout "$@" ;; esac
+shift 2
+exec perl -e 'my $stopped = 0; $SIG{TERM} = sub { $stopped = 1 }; my $held = shift; my $parent = getppid; open my $mark, ">", $held or die; close $mark;
+    select(undef, undef, undef, 0.05) until $stopped || getppid != $parent; select(undef, undef, undef, 0.5); setpgrp(0, 0);
+    $SIG{TERM} = "DEFAULT"; exec @ARGV' "@WORK@/sb/held" "$@"
+-- home/.gitconfig --
+[user]
+	name = e2e
+	email = e2e@example.com

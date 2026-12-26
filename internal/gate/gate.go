@@ -1054,6 +1054,7 @@ const stepKillGrace = "3"
 // on descriptor 3 and gives it back. A TERM that stops the wrap, such as the run limit of the host, goes on to the group of the step, because
 // the wrap is the only process that the run limit signals. The kill commands write no error: after a `timeout` that killed the group
 // itself, the group is already empty.
+// A KILL to the group of the job does not reach the group of the step, so there the end of the wrap ends the step (see stepPipe and stepGuard).
 // A shell with no job control ignores INT and QUIT for a background command, and a program that starts a child leaves an ignored signal ignored.
 // GNU `timeout` and uutils `timeout` before 0.10 reset them; uutils `timeout` 0.10 and later and the `timeout` of macOS do not. So the wrap starts
 // `timeout` under a program that gives them back to the step (see resetProbe).
@@ -1062,12 +1063,24 @@ func stepLimited(spec model.GateSpec, command string) string {
 		return command
 	}
 
-	limit := `"$@" timeout --kill-after=` + stepKillGrace + " " + strconv.FormatInt(spec.TimeoutSeconds(), 10) + " " + command
+	limit := `"$@" timeout --kill-after=` + stepKillGrace + " " + strconv.FormatInt(spec.TimeoutSeconds(), 10) + " sh -c " + stepGuard + " sh " + command
 	forward := `trap '[ -n "$p" ] || exit 143; kill -s TERM -- "-$p" 2>/dev/null; wait "$p"; kill -s KILL -- "-$p" 2>/dev/null; exit 143' TERM; `
 
-	return "sh -c " + model.ShellQuote(`p=; `+forward+resetProbe+`exec 3<&0; `+limit+` <&3 3<&- & p=$!; wait "$p"; rc=$?; case "$rc" in `+
-		hostTimeoutCode+"|"+hostKilledCode+` ) kill -s KILL -- "-$p" 2>/dev/null ;; esac; exit "$rc"`)
+	return "sh -c " + model.ShellQuote(`p=; `+forward+resetProbe+stepPipe+`exec 3<&0; `+limit+` <&3 3<&- 4>&- & p=$!; wait "$p"; rc=$?; case "$rc" in `+
+		hostTimeoutCode+"|"+hostKilledCode+` ) kill -s KILL -- "-$p" 2>/dev/null ;; esac; echo ok >&4; exit "$rc"`)
 }
+
+// stepPipe opens a pipe that only the wrap can write to: descriptor 4, which the wrap gives to no child, and descriptor 5, which the guard reads.
+// Both are open before `timeout` starts, so a guard that starts after the wrap ended reads the end of the pipe and does not wait for a writer. The
+// name of the pipe is removed at once, so no end of the step leaves a file.
+const stepPipe = `d=$(mktemp -d "${TMPDIR:-/tmp}/beehest-step.XXXXXX") && mkfifo "$d/p" && exec 4<>"$d/p" 5<"$d/p" && rm -f "$d/p" && rmdir "$d" || ` +
+	`{ echo "the gate cannot make the pipe that ends this step with its job" >&2; exit 125; }; `
+
+// stepGuard is the shell program, quoted for the shell, that `timeout` runs to start the step. It starts the guard in the group of the step and then
+// becomes the step. The guard reads one line, which the wrap writes after its step ended. The end of the pipe with no line means that the wrap ended
+// first, and the guard kills its own group. It is not a child of the step, so a step that waits for all its children does not wait for it. It ignores
+// the signals that a step can send to its own group, and it holds no stream of the job.
+const stepGuard = `'( (trap "" HUP INT QUIT TERM USR1 USR2 ALRM PIPE; read -r _ <&5 || kill -s KILL 0) </dev/null >/dev/null 2>&1 & ); exec 5<&-; exec "$@"'`
 
 // resetProbe sets the positional parameters of the wrap to the words that give INT and QUIT their default handling. An `env` with the option does
 // it. The `env` of macOS, of busybox and of BSD lacks the option, as GNU before 8.31 and uutils before 0.6 do, and there perl does it, when the same

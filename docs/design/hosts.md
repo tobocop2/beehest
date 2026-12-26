@@ -387,7 +387,7 @@ A `command` step or a program `gate` with a `host` runs as a program on this mac
 Three gaps remain:
 
 - A crash between the start of the process and the write of its row leaves a process that no start finds.
-- A gate step that has a `timeout` leads a process group of its own. If a cancel, a crash or the time limit of the gate ends the job, and no scope holds the step, the step runs until its own `timeout`.
+- A gate step that has a `timeout` leads a process group of its own. If beehest crashes, and no scope holds the step, the step runs until its own `timeout`.
 - A child that left the process group with `setsid` lives on when no scope holds it. This holds after a normal end of the job, a time limit, a cancel and a crash. This is the case on macOS. On Linux it is the case for the project gate with the sandbox off, with `agents.reap_leftovers` false, and on a machine with no systemd user manager.
 
 #### Slot classes

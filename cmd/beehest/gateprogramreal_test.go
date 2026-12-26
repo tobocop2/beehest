@@ -16,12 +16,36 @@ import (
 	"github.com/tobocop2/beehest/internal/gate"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
+	"github.com/tobocop2/beehest/internal/sandbox/gaterun"
 	"github.com/tobocop2/beehest/internal/sandbox/gitreads"
 )
 
 // realProgramGate returns a gate whose job of a gate_program runs under the enforcer of this machine, in the item repository repo, and the project of its request.
 // The job can also write the folders in write. It skips the test, with the reason, on a machine where no enforcer can run.
 func realProgramGate(t *testing.T, repo, head string, write ...string) (gate.Gate, gate.Request) {
+	t.Helper()
+
+	box := realProgramBox(t, repo, write...)
+
+	tools, err := resolveGateTools(config.ProcessEnv()["PATH"])
+	require.NoError(t, err)
+
+	shell := func(context.Context, string, string) (string, int) { return "the shell of the project gate ran", 1 }
+	tree := func(context.Context, string) (gate.State, error) {
+		return gate.State{Head: head, Tree: "tree", Clean: true}, nil
+	}
+	program := func(ctx context.Context, from, root, command string) (string, int) {
+		return box.RunJob(ctx, "p", from, root, []string{"sh", "-c", command}, nil, 2*time.Minute)
+	}
+
+	project := box.Projects["p"].Project
+	project.Gate = "sh scripts/check.sh"
+
+	return gate.New(shell, tree, nil).WithProgramShell(program).WithTools(tools), gate.Request{Project: project, Dir: repo, BaseSHA: gitHead(t, repo, "main")}
+}
+
+// realProgramBox returns the sandbox of realProgramGate. It skips the test, with the reason, on a machine where no enforcer can run.
+func realProgramBox(t *testing.T, repo string, write ...string) gaterun.Sandbox {
 	t.Helper()
 
 	enforcer, err := gitreads.ChooseEnforcer("")
@@ -40,21 +64,7 @@ func realProgramGate(t *testing.T, repo, head string, write ...string) (gate.Gat
 	box.Projects["p"] = found
 	box.Clones = worktree.CloneLock{Repos: filepath.Dir(repo)}
 
-	tools, err := resolveGateTools(config.ProcessEnv()["PATH"])
-	require.NoError(t, err)
-
-	shell := func(context.Context, string, string) (string, int) { return "the shell of the project gate ran", 1 }
-	tree := func(context.Context, string) (gate.State, error) {
-		return gate.State{Head: head, Tree: "tree", Clean: true}, nil
-	}
-	program := func(ctx context.Context, from, root, command string) (string, int) {
-		return box.RunJob(ctx, "p", from, root, []string{"sh", "-c", command}, nil, 2*time.Minute)
-	}
-
-	project := box.Projects["p"].Project
-	project.Gate = "sh scripts/check.sh"
-
-	return gate.New(shell, tree, nil).WithProgramShell(program).WithTools(tools), gate.Request{Project: project, Dir: repo, BaseSHA: gitHead(t, repo, "main")}
+	return box
 }
 
 // gitHead returns the commit that rev names in repo.
