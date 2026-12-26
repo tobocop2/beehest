@@ -507,8 +507,8 @@ func readSignatures() map[string][]Param {
 		prListName:         {opt("base", KindText), opt(nameKeyword, KindText)},
 		prMergedName:       {filled("base"), opt(nameKeyword, KindText)},
 		runReadName:        {{Name: ItemsKeyword, Kind: KindList, Required: true, Rule: wordsRule(ItemsKeyword)}, opt(nameKeyword, KindText)},
-		prChecksName:   {opt("pr", KindInt), words("require"), opt(nameKeyword, KindText)},
-		prFeedbackName: {opt("pr", KindInt), words("authors"), opt("bots", KindBool), one("state", ThreadStates()), opt(nameKeyword, KindText)},
+		prChecksName:       {opt("pr", KindInt), words("require"), opt(nameKeyword, KindText)},
+		prFeedbackName:     {opt("pr", KindInt), words("authors"), opt("bots", KindBool), one("state", ThreadStates()), opt(nameKeyword, KindText)},
 	}
 }
 

@@ -34,14 +34,14 @@ func TestLanes_HoldsTellsWhetherTheNextRunOfTheItemStartsWithACommit(t *testing.
 		item, tip string
 		want      bool
 	}{
-		"a_commit_of_the_base":                {item: "bb-1", tip: merged, want: true},
-		"a_commit_of_the_branch_in_the_lane":  {item: "bb-1", tip: local, want: true},
-		"a_commit_that_only_the_remote_has":   {item: "bb-1", tip: other},
+		"a_commit_of_the_base":                                         {item: "bb-1", tip: merged, want: true},
+		"a_commit_of_the_branch_in_the_lane":                           {item: "bb-1", tip: local, want: true},
+		"a_commit_that_only_the_remote_has":                            {item: "bb-1", tip: other},
 		"a_newer_commit_of_the_base_that_the_branch_in_the_lane_lacks": {item: "bb-1", tip: newer},
 		"a_newer_commit_of_the_base_for_an_item_with_no_branch":        {item: "bb-2", tip: newer, want: true},
-		"a_commit_that_no_clone_has":          {item: "bb-1", tip: absentCommit},
-		"an_item_with_no_lane_and_a_base_tip": {item: "bb-2", tip: merged, want: true},
-		"an_item_with_no_lane_and_other_work": {item: "bb-2", tip: other},
+		"a_commit_that_no_clone_has":                                   {item: "bb-1", tip: absentCommit},
+		"an_item_with_no_lane_and_a_base_tip":                          {item: "bb-2", tip: merged, want: true},
+		"an_item_with_no_lane_and_other_work":                          {item: "bb-2", tip: other},
 	}
 
 	for name, tc := range cases {

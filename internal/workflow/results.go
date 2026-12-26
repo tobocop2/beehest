@@ -30,6 +30,7 @@ const (
 	reasonField          = "reason"
 	stateField           = "state"
 	headField            = "head"
+	branchField          = "branch"
 	movedField           = "moved"
 	deferredField        = "deferred"
 	waitName             = "wait"
