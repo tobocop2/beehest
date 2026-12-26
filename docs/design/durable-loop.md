@@ -1302,6 +1302,12 @@ An engine that finds open runs on Postgres at its start waits 5 seconds before i
 
 One case stays open: the network cuts a machine off, the server frees the lock, and another engine starts more than 5 seconds later. The agents of the first engine can then go on until its 45 seconds end. They cannot write a result to the run.
 
+#### The log and the stop while the database is away
+
+Each worker of the workflow library writes a line for each failed try. On Postgres, the log handler of beehest writes the first connection error in full. While the same error repeats, it writes one line every 15 seconds, with the count in `repeated`. A different error always gets its own line. The line that says that the database is back gives the number of errors that no line counted.
+
+A stop checks that the database answers. When it does not, the engine ends its agents and waits 3 more seconds for its workers. It then says that the open runs stay open, and exits.
+
 #### The probe lock
 
 A second file, `probe.lock`, serializes every check of `engine.lock` and every engine start. Each holder keeps it for a moment.

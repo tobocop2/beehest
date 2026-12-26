@@ -142,7 +142,7 @@ func OpenClient(ctx context.Context, opts Options, give ReleaseDeps) (*Client, e
 
 // connect migrates the store and opens the workflow client on it. The client needs the tables to exist, so a first status on a new folder lists no runs.
 func (c *Client) connect(ctx context.Context, state store) error {
-	c.logger = newLogger(state.log, c.redact)
+	c.logger, _ = newStoreLogger(state.log, c.redact, c.database)
 
 	setup, err := clientConfig(ctx, c.database, state, c.logger)
 	if err != nil {
