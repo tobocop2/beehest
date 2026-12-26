@@ -43,10 +43,12 @@ var errNoWorkflow = errors.New("the run has no workflow file")
 var errInterrupted = errors.New("stopped before the item finished: run beehest run again to continue it")
 
 // Runner is the engine that the run command drives. Call Launch, then Run, then Shutdown.
+// Lost closes when the engine lost its Postgres database: the command stops the engine then, and Shutdown returns the reason.
 type Runner interface {
 	Launch() error
 	RunFile(item, project, file string, options ...flow.RunOption) (flow.ItemResult, error)
 	Shutdown(ctx context.Context) error
+	Lost() <-chan struct{}
 }
 
 // Reading reads runs, their steps and their lanes without changing any.
@@ -834,7 +836,7 @@ func printResult(stdout io.Writer, item string, result flow.ItemResult) {
 	_, _ = fmt.Fprintf(stdout, "item %s finished\n", item)
 }
 
-// await runs the item and waits for its result. An interrupt of the command ends the wait.
+// await runs the item and waits for its result. An interrupt of the command and the loss of the database end the wait.
 func (f flowCommands) await(engine Runner, item, project, file string, starts []flow.RunOption) (flow.ItemResult, error) {
 	type outcome struct {
 		result flow.ItemResult
@@ -852,8 +854,10 @@ func (f flowCommands) await(engine Runner, item, project, file string, starts []
 	case finished := <-done:
 		return finished.result, finished.err
 	case <-f.ctx.Done():
-		return flow.ItemResult{}, errInterrupted
+	case <-engine.Lost():
 	}
+
+	return flow.ItemResult{}, errInterrupted
 }
 
 // statusFlags are the flags of beehest status.
