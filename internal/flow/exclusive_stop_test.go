@@ -189,16 +189,19 @@ func TestExclusiveStop_AProgramThatDoesNotStopTakesOnlyThePlaceOfItsHostOrProjec
 	t.Parallel()
 
 	for name, c := range map[string]struct {
+		host  string
 		start func(*Engine, ExclusiveInput) (dbos.WorkflowHandle[ExclusiveOutput], error)
 		other func(*ExclusiveInput)
 	}{
 		"a job on another host": {
+			"a",
 			func(e *Engine, in ExclusiveInput) (dbos.WorkflowHandle[ExclusiveOutput], error) {
 				return dbos.RunWorkflow(e.ctx, e.hostJob, in)
 			},
 			func(in *ExclusiveInput) { in.HostKey = "b" },
 		},
 		"a job of another project": {
+			"",
 			func(e *Engine, in ExclusiveInput) (dbos.WorkflowHandle[ExclusiveOutput], error) {
 				return dbos.RunWorkflow(e.ctx, e.exclusive, in)
 			},
@@ -228,7 +231,7 @@ func TestExclusiveStop_AProgramThatDoesNotStopTakesOnlyThePlaceOfItsHostOrProjec
 			})
 
 			job := func(command string) ExclusiveInput {
-				return ExclusiveInput{Kind: kindCommand, Run: runID(testItem, 1), RunItem: testItem, Project: testProject, HostKey: "a", Item: testItem, Request: CommandRequest{Project: testProject, Item: testItem, Run: []string{command}}}
+				return ExclusiveInput{Kind: kindCommand, Run: runID(testItem, 1), RunItem: testItem, Project: testProject, HostKey: c.host, Item: testItem, Request: CommandRequest{Project: testProject, Item: testItem, Run: []string{command}}}
 			}
 
 			stuck, err := c.start(engine, job("stuck"))
@@ -258,6 +261,19 @@ func TestExclusiveStop_AProgramThatDoesNotStopTakesOnlyThePlaceOfItsHostOrProjec
 			assert.Contains(t, out.Failure.Text, "the job "+stuck.GetWorkflowID()+" was canceled, its program did not stop within 100ms and still runs, so this job does not start beside it")
 		})
 	}
+}
+
+func TestExclusiveStop_TheRefusalOfTheNextJobNamesTheCommandForItsOwnItem(t *testing.T) {
+	t.Parallel()
+
+	engine, job := waitedJob(t, newHarness(t))
+	engine.cancels.add(&attempt{id: "stuck", place: "a", gate: true, cancel: func() {}, ended: make(chan struct{})})
+	require.Len(t, engine.cancels.stop("stuck"), 1)
+
+	err := engine.takePlace(&attempt{id: job, place: "a", gate: true, cancel: func() {}, ended: make(chan struct{})}, 1)
+	require.EqualError(t, err, "the job stuck was canceled, its program did not stop within 5m0s and still runs, so this job does not start beside it. "+
+		"Stop the program of that job. Run beehest resume 12 to continue it from its last finished step")
+	require.ErrorIs(t, err, errProgramRuns, "a resume runs the refused job again")
 }
 
 func TestExclusiveStop_TheWaitForTheStopGoesOnAfterTheEndOfTheContextOfTheRun(t *testing.T) {

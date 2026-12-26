@@ -104,9 +104,12 @@ var errStillStops = errors.New("the job was canceled and its program did not sto
 // errProgramRuns is the kind of the failure of a job that did not run because the program of a canceled job still runs. A person can stop that program, so a resume runs the job again.
 var errProgramRuns = errors.New("the program of a canceled job still runs")
 
-// programRuns is a failure of the kind errProgramRuns with the text.
-func programRuns(format string, args ...any) error {
-	return rebuiltError{text: fmt.Sprintf(format, args...), kinds: []error{errProgramRuns}}
+// programRuns is a failure of the kind errProgramRuns with the text. It ends with the sentence that names the command which works for the run of the refused job.
+func (e *Engine) programRuns(refused, format string, args ...any) error {
+	next, readErr := e.stuckJobStep(refused)
+	text := strings.TrimSpace(fmt.Sprintf(format, args...) + ". " + next)
+
+	return errors.Join(rebuiltError{text: text, kinds: []error{errProgramRuns}}, readErr)
 }
 
 // stoppable runs the call and returns when it ends, or at the stop limit after the cut of a canceled run. The library counts a run for its queue until the function
@@ -176,7 +179,7 @@ func (e *Engine) takePlace(a *attempt, count int) error {
 	}
 
 	if stuck := e.cancels.enter(a, count); stuck != "" {
-		return programRuns("the job %s was canceled, its program did not stop within %s and still runs, so this job does not start beside it. Stop the program of that job, then run beehest resume for the item", stuck, e.stopLimit())
+		return e.programRuns(a.id, "the job %s was canceled, its program did not stop within %s and still runs, so this job does not start beside it. Stop the program of that job", stuck, e.stopLimit())
 	}
 
 	return nil
@@ -716,18 +719,6 @@ func (e *Engine) refuseUncommitted(ctx context.Context, in ExclusiveInput) error
 	}
 
 	return err
-}
-
-// folderAdvice says how a person continues the run of the item after a gate that refused its folder. It is empty for any other error.
-func folderAdvice(err error, item string) string {
-	switch {
-	case !errors.Is(err, gatepkg.ErrTreeChanged):
-		return ""
-	case droppedNoRed(err):
-		return ". If you commit by hand, push the commit too. To run the gate again, run beehest resume " + item + ", then beehest run " + item
-	}
-
-	return ". An older build recorded this refusal, and the gate can have been red. So beehest resume " + item + " gives the same refusal. To run the gate again, fork the run from this gate with beehest fork, then run beehest run " + item
 }
 
 // droppedNoRed reports whether the refusal of a folder proves that the gate had no red result: the gate did not run, or it passed.

@@ -137,6 +137,8 @@ func runStep[T any](e *Engine, ctx dbos.Context, name string, fn func(context.Co
 
 	out, err := dbos.RunAsStep(ctx, func(c context.Context) (T, error) {
 		out, fnErr := fn(withJobKey(c, stepKey(c)))
+		e.adviseMissingCommit(fnErr, workflowID(ctx))
+
 		ran, own = true, e.scrub(fnErr)
 
 		return out, own

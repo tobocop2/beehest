@@ -27,6 +27,9 @@ const (
 	KeptFolder = "kept"
 )
 
+// ErrNoForkCommit is the refusal of a fork whose start commit the clone of the item does not hold.
+var ErrNoForkCommit = errors.New("the commit is not in the clone")
+
 // Place puts the worktree of the item at the commit head, for a fork. A round item gets a detached worktree at head. Any other item gets branch, cut at head,
 // and the branch of the item stays as it is. A commit that the clone lacks is refused and named. So is a tracker worktree with changes. A round worktree
 // with changes, or with commits that no remote branch holds and that head does not hold, moves to the kept folder (see Reuse). A project with no repository has nothing to place.
@@ -48,7 +51,7 @@ func (l Lanes) placeLocked(ctx context.Context, project config.Project, clone, i
 	lane := LaneOf(clone, item)
 
 	if err := l.Clones.Run(proc.WithReadOnly(ctx), lane, "cat-file", "-e", head+"^{commit}"); err != nil {
-		return fmt.Errorf("the clone of item %s does not hold the commit %s that the fork starts at. Start the item again: beehest run %s: %w", item, head, item, err)
+		return fmt.Errorf("the clone of item %s does not hold the commit %s that the fork starts at: %w: %w", item, head, ErrNoForkCommit, err)
 	}
 
 	dir, err := l.Finder.Lookup(ctx, project.Name, item)
