@@ -79,11 +79,11 @@ The small item of this guide adds one file. The gate of the project files checks
 
 ```sh
 echo "Add the file HELLO.md at the top of the repository. It holds the one line: hello" > task.md
-beehest item add <name> hello --title "Add a greeting file" --body-file task.md
-beehest run hello <name> --workflow workflow.star
+beehest item add <name> add-hello --title "Add a greeting file" --body-file task.md
+beehest run add-hello <name> --workflow workflow.star
 ```
 
-The result is the branch `hello` in your repository.
+The result is the branch `add-hello` in your repository.
 
 ## The runners
 
