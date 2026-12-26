@@ -432,6 +432,8 @@ type landMerger struct {
 	stages []merge.Stage
 	// onAwait, when set, runs at each of these reads.
 	onAwait func()
+	// over, when set, answers these reads in place of awaits. A test sets it to run the real merge over a forge fake.
+	over func(ctx context.Context, project, item, head string, settings MergeSettings, stage merge.Stage) (merge.Result, error)
 	// hold, when set, makes Merge hand its context to the channel and wait until that context ends, as a merge that a loss of the claim must cancel.
 	hold chan context.Context
 	// after runs once a member has landed.
@@ -478,7 +480,7 @@ func (m *landMerger) Poll(context.Context, string, string, string, MergeSettings
 	return merge.Result{}, errFake
 }
 
-func (m *landMerger) Await(_ context.Context, _, _, _ string, _ MergeSettings, stage merge.Stage) (merge.Result, error) {
+func (m *landMerger) Await(ctx context.Context, project, item, head string, settings MergeSettings, stage merge.Stage) (merge.Result, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -486,6 +488,10 @@ func (m *landMerger) Await(_ context.Context, _, _, _ string, _ MergeSettings, s
 
 	if m.onAwait != nil {
 		m.onAwait()
+	}
+
+	if m.over != nil {
+		return m.over(ctx, project, item, head, settings, stage)
 	}
 
 	if len(m.awaits) == 0 {

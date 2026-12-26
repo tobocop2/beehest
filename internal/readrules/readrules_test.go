@@ -228,6 +228,7 @@ var rules = map[string]rule{
 	"internal/flow.waitSource.Recv":               {NotHeld: dryWaitHeld},
 	"internal/flow.merger.HandOver":               {Proof: "TestHandOff_AHandOverThatEndsWithAnErrorEndsTheCallAndNamesTheItem", Needle: "handErr"},
 	"internal/flow.merger.Merge":                  {NotHeld: inAdapter},
+	"internal/flow.merger.Await":                  {Proof: "TestReadiedMerge_ChecksThatCannotBeReadInTheWaitMergeNothingAndNameTheRead", Needle: "checksErr"},
 	"internal/flow.merger.Poll":                   {NotHeld: inAdapter},
 	"internal/flow.pollReader.Source":             {NotHeld: inAdapter},
 	"internal/flow.preflighter.Preflight":         {NotHeld: inAdapter},
