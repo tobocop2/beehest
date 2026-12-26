@@ -32,3 +32,27 @@ func TestReferences_AllNineKeywordsInAnyCaseAndAnOptionalColonCount(t *testing.T
 
 	assert.Equal(t, []string{"#1", "#2", "#3", "#4", "#5", "#6", "#7", "#8", "#9"}, closing.References(text))
 }
+
+func TestLines_ReadsOnlyTheLinesThatStartWithAKeywordOrAWordOfMention(t *testing.T) {
+	t.Parallel()
+
+	body := "Closes #1 and fixes #2\r\n- fixes: owner/repo#3\n  * Resolves https://github.com/Owner/Repo/issues/4\n" +
+		"Refs #5, #6\n+ Addresses: other/repo#7\nPart of #8\n" +
+		"This does not close #9.\nSee refs #10.\n<!-- Closes #11\nRefs #12 -->\n```\nCloses #13\n```\nRefs no issue\n"
+
+	closed, mentioned := closing.Lines(body)
+
+	assert.Equal(t, []string{"#1", "#2", "owner/repo#3", "owner/repo#4"}, closed)
+	assert.Equal(t, []string{"#5", "#6", "other/repo#7", "#8"}, mentioned)
+
+	closed, mentioned = closing.Lines("")
+
+	assert.Empty(t, closed)
+	assert.Empty(t, mentioned)
+}
+
+func TestQuote_PutsEachKeywordWithItsIssueInACodeSpan(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "add a, `closes #1` and `Fixes: owner/repo#2`, see #3", closing.Quote("add a, closes #1 and Fixes: owner/repo#2, see #3"))
+}

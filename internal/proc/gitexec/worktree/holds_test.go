@@ -44,17 +44,14 @@ func TestLanes_HoldsTellsWhetherTheNextRunOfTheItemStartsWithACommit(t *testing.
 		"an_item_with_no_lane_and_other_work":                          {item: "bb-2", tip: other},
 	}
 
+	// One after the other: the rig records the lock of the clone in a field, and takes no real lock.
 	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
+		lane, held, err := r.lanes.Holds(t.Context(), "p", tc.item, "", tc.tip)
 
-			lane, held, err := r.lanes.Holds(t.Context(), "p", tc.item, "", tc.tip)
-
-			require.NoError(t, err)
-			assert.Equal(t, tc.want, held)
-			assert.Equal(t, worktree.LaneOf(r.clone, tc.item), lane)
-			assert.DirExists(t, lane, "a command of a stop message runs in the lane")
-		})
+		require.NoError(t, err, name)
+		assert.Equal(t, tc.want, held, name)
+		assert.Equal(t, worktree.LaneOf(r.clone, tc.item), lane, name)
+		assert.DirExists(t, lane, "a command of a stop message runs in the lane: "+name)
 	}
 }
 
@@ -88,6 +85,13 @@ func TestLanes_HoldsIsAnErrorWhenItCannotTell(t *testing.T) {
 	_, held, err := r.lanes.Holds(t.Context(), "p", "bb-1", "absent", absentCommit)
 
 	require.Error(t, err, "a base that the remote lacks cannot be read")
+	assert.False(t, held)
+
+	require.NoError(t, os.WriteFile(worktree.LaneOf(r.clone, "bb-3"), nil, 0o600))
+
+	_, held, err = r.lanes.Holds(t.Context(), "p", "bb-3", "", absentCommit)
+
+	require.Error(t, err, "a lane that cannot be made is an error")
 	assert.False(t, held)
 
 	r.clones.Project = func(string) (config.Project, error) { return config.Project{}, errNoDisk }
