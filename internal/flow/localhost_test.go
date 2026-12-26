@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -239,6 +241,62 @@ func TestGate_TheProcessOfAProjectGateIsInTheProcessFileWhileItRuns(t *testing.T
 	require.NoError(t, err)
 	assert.NotEmpty(t, started)
 	assert.Empty(t, recordedJobs(t, engine.procs.path), "a gate that ended leaves no row")
+}
+
+// A shutdown ends the context of a project gate, and the job of that gate then stops itself. The shutdown must not kill its group before that stop ends.
+func TestGate_AShutdownLeavesTheJobOfAProjectGateToItsOwnStop(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.facts = buildsHere(nil)
+	dir := t.TempDir()
+	written := filepath.Join(dir, "written")
+	line := `trap 'sleep 0.5; echo closing >> written; exit 0' TERM; echo ready >> written; while :; do sleep 0.1; done`
+
+	engine := h.engine(t)
+	h.gate.via = startingGate{supersedeGate: newSupersedeGate(""), run: func(ctx context.Context) {
+		cmd := proc.GroupCommand(proc.WithTerminate(ctx, 30*time.Second), "sh", []string{"-c", line}, dir)
+		if err := cmd.Start(); err != nil {
+			t.Error(err) // not require, see recordedJobs
+
+			return
+		}
+
+		proc.NoteStarted(ctx, cmd, "")
+		assert.Error(t, cmd.Wait(), "the stop ended the job")
+	}}
+
+	file := writeFlow(t, bodyFlow("gate(name = \"check\")\n"))
+	ended := make(chan struct{})
+
+	go func() {
+		defer close(ended)
+
+		if _, err := engine.RunFile(testItem, testProject, file, modeOff()); err != nil {
+			t.Log(err) // the shutdown ends the run before its result
+		}
+	}()
+
+	read := func() string {
+		raw, err := os.ReadFile(written) //nolint:gosec // the file that the job of this test writes
+		if err != nil {
+			return ""
+		}
+
+		return string(raw)
+	}
+	// The engine records the group after the start of the job, so the row can be later than the first line of the job.
+	recorded := func() bool {
+		rows, err := os.ReadFile(engine.procs.path)
+
+		return err == nil && len(rows) > 0
+	}
+	soon(t, func() bool { return read() == "ready\n" && recorded() }, "the job of the gate did not start")
+
+	require.NoError(t, engine.Shutdown(t.Context()))
+	<-ended
+
+	soon(t, func() bool { return read() == "ready\nclosing\n" }, "the job did not end its own stop")
 }
 
 func TestTrackJobs_LogsAProcessThatCannotBeRecorded(t *testing.T) {

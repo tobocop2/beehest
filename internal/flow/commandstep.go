@@ -615,7 +615,7 @@ func (e *Engine) finishProjectGate(ctx context.Context, in ExclusiveInput, start
 func (e *Engine) awaitGate(ctx context.Context, in ExclusiveInput, job GateJob) (GateResult, error) {
 	job.Call = in.Call
 
-	tracked, forget := e.trackJobs(withPlace(ctx, in.Priority))
+	tracked, forget := e.trackGateJob(withPlace(ctx, in.Priority))
 	defer forget()
 
 	gated, err := e.gateOf(in.Request).Run(tracked, in.Request.Project, in.Request.Item, in.Request.BuildHost, job)

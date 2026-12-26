@@ -190,6 +190,10 @@ func (g projectGate) gate(project string) gate.Gate {
 	return gate.New(g.shellFor(project), g.treeOf(project), hosts).WithProgramShell(g.programShellFor(project)).WithTools(g.tools)
 }
 
+// jobStopGrace is the time that a job that ends early has to stop its steps before beehest kills its process group. It is longer than the stop of a timed step
+// and shorter than the time that a shutdown of the engine waits for its runs.
+const jobStopGrace = 8 * time.Second
+
 // programShellFor returns the function that runs the job of a gate_program in the new folder root: under the sandbox when the project has it on, else as before.
 // Under the sandbox the job may also read the repository at from, its shared git folders and the source of the project, because it clones the head from there.
 func (g projectGate) programShellFor(project string) gate.ProgramShell {
@@ -197,6 +201,9 @@ func (g projectGate) programShellFor(project string) gate.ProgramShell {
 		if g.toolsErr != nil {
 			return g.toolsErr.Error() + "\n", 1
 		}
+
+		// The wrap of a timed step leads a process group of its own, so the job gets a signal that the wrap can pass on before the kill.
+		ctx = proc.WithTerminate(ctx, jobStopGrace)
 
 		if !g.sandbox.Applies(project, false) {
 			return g.programs.Shell(ctx, project, root, command, g.limit(project))

@@ -29,6 +29,8 @@ type attempt struct {
 	// gate is true for a gate of the exclusive queue: a cancel stops its context, and there is no claim or worktree to give back.
 	gate  bool
 	owner string
+	// stopsByContext is true for the holder of the process rows of a project gate: the end of its context stops them.
+	stopsByContext bool
 }
 
 // running reports whether the workflow function of the attempt still runs. An attempt made from a cancel mark has none.
