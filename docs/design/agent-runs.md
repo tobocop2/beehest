@@ -147,7 +147,7 @@ Stdout is the transcript. A line writer redacts each line before it reaches the 
 
 ### Config values in the error output
 
-For OpenCode, the tail also leaves out the values of the secret keys of the config files: keys whose name holds `key`, `token`, `secret`, `passw`, `auth`, `credential`, `cookie`, `access` or `refresh`, and each value of `headers`, `environment` and `env`. A value shorter than 8 bytes stays. When OpenCode does not accept a config, it prints the text or the values of that config. The tail keeps nothing from the first such line on. One line of beehest stands in its place: it says that OpenCode does not accept its config, and it names the command that shows the full message. beehest reads the config files of the work folder with no link followed, so a step does not start when one of them is a link, a pipe or larger than 1 MiB.
+For OpenCode, the tail also leaves out the values of the secret keys of the config files: keys whose name holds `key`, `token`, `secret`, `passw`, `auth`, `credential`, `cookie`, `access` or `refresh`, and each value of `headers`, `environment` and `env`. A value shorter than 8 bytes stays. For most config errors, OpenCode prints the text or the values of the config. The tail keeps nothing from the first such line on. One line of beehest stands in its place: it says that OpenCode does not accept its config, and it names the command that shows the full message. beehest reads the config files of the work folder with no link followed, so a step does not start when one of them is a link, a pipe or larger than 1 MiB.
 
 A password inside a URL stays, and so does the value of a key with another name. With no sandbox and no git repository, OpenCode also reads configs in the parent folders of the work folder. beehest does not read those, so it does not know their secret values.
 
@@ -207,7 +207,30 @@ Some refusals do not end at a reset time. The adapter reports such a line as a d
 
 The runner keeps the first denial of the run. A denied run fails, even when an earlier line reported a limit, and it waits for no reset. The reason is a note of the result, after the note of the runner. A run that exited with code 0 fails with an error that names the reason. As for a limit, a denial counts only if the run did not go on to a result line with no error, and a run that timed out or was canceled keeps that outcome.
 
-The engine still fails a limited agent step. The wait for the reset is a later change.
+#### The limit of an OpenCode provider
+
+OpenCode calls the provider of the user, and it retries a refused call by itself. When it gives up, it prints an `error` line and ends. The adapter reads the limit from that line. The kind of the limit is `provider`.
+
+- OpenCode 2.x names the refusal in `error.type`: `provider.rate-limit`, `provider.quota`, `provider.free-limit`, `provider.chatgpt-limit` or `provider.chatgpt-workspace-limit`. The HTTP status is in `error.status`.
+- OpenCode 1.x gives the HTTP status in `error.data.statusCode`. The status 429 or 402 is a limit in both versions.
+- The status 503 or 529 is an overload when the provider names no time.
+- `retryAfterMs` is the wait that the provider asks for. It counts from the `timestamp` of the line. A wait under one minute or over 31 days counts as no reset time.
+
+OpenCode also waits when the provider names a time in `retry-after`: 1.x waits the whole time and prints nothing, and 2.x waits up to 15 minutes before each of ten tries. The time limit of the step would run out. So each step loads a small plugin from its run folder (`limits/index.js`). The plugin ends a wait of one minute or more, OpenCode prints the `error` line, and beehest waits in its place. In 1.x the plugin listens to the event `session.status` and prints the line itself. In 2.x it uses the session hook `retry`. The plugins of the user still load.
+
+OpenCode 1.x installs its npm package `@opencode-ai/plugin` into each of its config folders, also with no plugin in the config. With a plugin, a run waits for the end of that install before its first call. A folder that already holds the package adds no wait. A new folder does: the config folder at the first run, and the `.opencode` folder of a new work tree. The npm registry sets the length of that wait. A step with a sandbox starts with a new folder each time. beehest puts a `node_modules` folder and a `package-lock.json` that lists the package into it, so OpenCode starts no install there.
+
+| Refusal | What the step does |
+|---|---|
+| Short rate limit | OpenCode retries, 1.x five times and 2.x ten times. That takes about 90 seconds when the provider names no time. After that the step takes the backoff. |
+| Limit with a reset time | Waits until that time, then runs again in the same session. |
+| Quota with no reset time | Takes the backoff, then fails and names the limit, the words of the provider and `beehest resume`. |
+| Wrong key (401) | Fails at once with the error of OpenCode. |
+| Provider overloaded (503, 529) | Takes the backoff of an overload. |
+| Server down (no connection, 500) | OpenCode retries, then the step fails with the error of OpenCode. |
+| Slow model | Is no limit. Only `timeout` and `idle_timeout` end the step. |
+
+The words of the provider are foreign text. beehest puts them on one line in quotes, cuts them at 300 characters, and removes the characters that do not print (such as terminal codes), the secrets of the run, the secret values of the config files (see [Config values in the error output](#config-values-in-the-error-output)) and the user and password of an address. Any other error that OpenCode or another agent reports also stays on one line and loses the same characters, secrets, values and logins. It is not cut.
 
 ### The violations of a step
 

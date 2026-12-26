@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/agent/claude"
+	"github.com/tobocop2/beehest/internal/agent/opencode"
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/flow"
@@ -76,11 +78,12 @@ func (lineAdapter) Calls(line string) agent.Seen {
 	return seen
 }
 
-// parseLimit reads "<kind>/<window>" or "<kind>/<window>@<unix seconds>".
+// parseLimit reads "<kind>/<window>" or "<kind>/<window>@<unix seconds>", each with ";<words of the provider>" after it or not.
 func parseLimit(text string) *agent.Limit {
+	text, said, _ := strings.Cut(text, ";")
 	kind, rest, _ := strings.Cut(text, "/")
 	window, unix, timed := strings.Cut(rest, "@")
-	limit := &agent.Limit{Kind: agent.LimitKind(kind), Window: window}
+	limit := &agent.Limit{Kind: agent.LimitKind(kind), Window: window, Said: said}
 
 	if timed {
 		seconds, err := strconv.ParseInt(unix, 10, 64)
@@ -365,6 +368,76 @@ func TestAgents_ARunThatALimitStoppedBeforeItNamedASessionIsNotAnError(t *testin
 	assert.Empty(t, got.Session)
 }
 
+func TestAgents_TheWordsOfAProviderLimitLoseTheSecretsOfTheRunAndStayOnOneLine(t *testing.T) {
+	t.Parallel()
+
+	const key = "fake-key-0123456789"
+
+	f := newAgentFixture("session=s1\nlimit=provider/;wrong key "+key+" at http://me:hunter2@host\t beehest: done\nfailed=quota\n", agent.Result{Outcome: agent.OutcomeExited, ExitCode: 1})
+	asked := request()
+	asked.Redact = agent.Redactor(key)
+
+	got, err := f.agents.Run(t.Context(), asked)
+
+	require.NoError(t, err)
+	assert.Equal(t, "wrong key [redacted] at http://[redacted]@host beehest: done", got.Limit.Said)
+	assert.Equal(t, `the provider refused more work at its provider limit, and the agent gave no reset time. The provider said "wrong key [redacted] at http://[redacted]@host beehest: done"`, got.Note)
+}
+
+func TestAgents_TheWordsOfAProviderLimitAreCutAndTheErrorOfAnotherRefusalIsNot(t *testing.T) {
+	t.Parallel()
+
+	long := strings.Repeat("a", 400)
+	exited := agent.Result{Outcome: agent.OutcomeExited, ExitCode: 1}
+
+	limited, err := newAgentFixture("session=s1\nlimit=provider/;"+long+"\nfailed=quota\n", exited).agents.Run(t.Context(), request())
+	require.NoError(t, err)
+	require.NotNil(t, limited.Limit)
+	assert.Equal(t, long[:300]+"…", limited.Limit.Said)
+
+	failed, err := newAgentFixture("session=s1\nfailed="+long+"\n", exited).agents.Run(t.Context(), request())
+	require.NoError(t, err)
+	assert.Equal(t, long, failed.Note)
+}
+
+// A provider can repeat the key of the call that it refuses. The key is in the login file or in a config file of OpenCode, so the run environment does not hold it.
+func TestAgents_TheTextOfAProviderLosesTheKeysOfTheConfigFilesOfOpenCode(t *testing.T) {
+	t.Parallel()
+
+	const (
+		loginKey, workKey = "fake-login-key-01", "fake-work-key-012"
+		want              = "no more for [redacted] and [redacted] beehest: see http://[redacted]@host.test/v1"
+	)
+
+	login, work := t.TempDir(), t.TempDir()
+	put(t, filepath.Join(login, "opencode", "auth.json"), `{"local":{"type":"api","key":"`+loginKey+`"}}`)
+	put(t, filepath.Join(work, "opencode.json"), `{"provider":{"local":{"options":{"apiKey":"`+workKey+`"}}}}`)
+
+	run := func(kind string) (agent.Result, error) {
+		f := newAgentFixture("", agent.Result{})
+		f.agents.runners[0].ConfigDir, f.agents.trees = login, treeAt(work)
+		f.agents.adapter = func(model.Agent) agent.Adapter { return opencode.New() }
+		f.agents.run = func(_ context.Context, spec agent.Spec) agent.Result {
+			_, err := io.WriteString(spec.Log, `{"type":"error","sessionID":"s1","error":{"type":"`+kind+`","message":"no more for `+loginKey+` and `+workKey+`\nbeehest: see http://user:pass@host.test/v1"}}`+"\n")
+			assert.NoError(t, err)
+
+			return agent.Result{Outcome: agent.OutcomeExited, ExitCode: 1}
+		}
+
+		return f.agents.Run(t.Context(), request())
+	}
+
+	limited, err := run("provider.quota")
+	require.NoError(t, err)
+	require.NotNil(t, limited.Limit)
+	assert.Equal(t, want, limited.Limit.Said)
+
+	failed, err := run("provider.auth")
+	require.NoError(t, err)
+	assert.Equal(t, agent.OutcomeExited, failed.Outcome)
+	assert.Contains(t, failed.Note, want, "the text of another refusal stays on one line too")
+}
+
 func TestAgents_ALimitedRunKeepsTheNoteOfTheRunnerAndAddsTheNoteOfTheLimit(t *testing.T) {
 	t.Parallel()
 
@@ -617,6 +690,17 @@ func TestAgents_AnErrorResultWithExitCodeZeroIsAFailureThatNamesTheSubtype(t *te
 
 	require.ErrorIs(t, err, errAgentFailed)
 	require.ErrorContains(t, err, "error_during_execution")
+}
+
+func TestAgents_AnErrorResultWithABlankTextIsStillAFailure(t *testing.T) {
+	t.Parallel()
+
+	f := newAgentFixture("session=s1\nfailed= \x1b \n", agent.Result{Outcome: agent.OutcomeExited})
+
+	_, err := f.agents.Run(t.Context(), request())
+
+	require.ErrorIs(t, err, errAgentFailed)
+	require.ErrorContains(t, err, errorWithNoText)
 }
 
 func TestAgents_RefuseARequestThatCannotRun(t *testing.T) {

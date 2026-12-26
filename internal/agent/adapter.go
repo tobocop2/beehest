@@ -3,8 +3,10 @@ package agent
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/tobocop2/beehest/internal/model"
 )
@@ -158,15 +160,52 @@ const (
 	LimitSpend LimitKind = "spend"
 	// LimitOverload is a provider that is too busy to serve the request. It has no reset time, and a short wait cures it.
 	LimitOverload LimitKind = "overload"
+	// LimitProvider is a limit that a model provider sets on the key or the account that the CLI calls it with. Only some providers give its reset time.
+	LimitProvider LimitKind = "provider"
 )
 
 // Limit is a provider limit that refused more work. Window is the name that the CLI gives the limit, such as five_hour, or empty when it names none.
 // ResetsAt is the time when the provider takes work again, or the zero time when the line gives none.
+// Said is what the provider wrote about the limit, or empty. It is foreign text: ProviderText cleans it, and Words quotes it.
 // The JSON form is the form that the engine records.
 type Limit struct {
 	Kind     LimitKind `json:"kind"`
 	Window   string    `json:"window,omitempty"`
 	ResetsAt time.Time `json:"resets_at,omitzero"`
+	Said     string    `json:"said,omitempty"`
+}
+
+// BacksOff reports whether a run that the limit stopped waits a backoff: no reset time is known, and a short wait can cure the limit.
+func (l Limit) BacksOff() bool {
+	return l.Kind == LimitOverload || l.Kind == LimitProvider && l.ResetsAt.IsZero()
+}
+
+// Words ends a message on the limit and quotes the provider after it, or is empty when the provider said nothing.
+func (l Limit) Words() string {
+	if l.Said == "" {
+		return ""
+	}
+
+	return ". The provider said " + strconv.Quote(l.Said)
+}
+
+// ForeignText puts a text that beehest did not write on one line. It removes the login of each address, and each character that does not print, because a terminal
+// code can start a new line too.
+func ForeignText(text string) string {
+	shown := strings.Map(func(r rune) rune {
+		if unicode.IsPrint(r) || unicode.IsSpace(r) {
+			return r
+		}
+
+		return -1
+	}, text)
+
+	return model.OneLine(addressLogin.ReplaceAllString(shown, "$1"+redacted+"@"))
+}
+
+// ProviderText is the ForeignText of a provider, cut at providerTextLimit characters. Remove the secrets of the run first: a cut secret no longer matches.
+func ProviderText(text string) string {
+	return model.Clip(ForeignText(text), providerTextLimit, "…")
 }
 
 // Name names the limit for a message, such as "rate limit five_hour", "rate limit" when the CLI names no window, or "overload".

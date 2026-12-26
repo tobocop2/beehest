@@ -36,6 +36,9 @@ const (
 	spanIDBytes  = 8
 )
 
+// errorWithNoText stands for an error of the CLI whose text is blank, so the run still counts as failed.
+const errorWithNoText = "an error with no text"
+
 var (
 	errNoRunner  = errors.New("the runners file has no runner of this name")
 	errNoFolder  = errors.New("the item has no worktree to run the agent in")
@@ -211,6 +214,7 @@ func (a agents) runIn(ctx context.Context, request flow.AgentRequest, runner mod
 
 	spec := a.specOf(request, runner, dir, adapter, tap, ready.box, ready.skills)
 	spec.ConfigFolder, spec.BeforeStart, spec.Enforcer = ready.folder, startOf(a.fillOf(request.Project, dir, ready.box), request.Prepared), ready.enforcer
+	tap.keys = agent.ConfigRedactor(spec)
 
 	result, err := endOf(adapter, ready.folder, dir, tap, a.runCosted(ctx, tap, spec, request.Model))
 	result.Resumed, result.Denials = resumed, markClosed(result.Denials, ready.box)
@@ -635,12 +639,14 @@ func limitedBy(result agent.Result, limit *agent.Limit) (agent.Result, bool) {
 
 // limitNote says which provider limit refused more work and when it resets.
 func limitNote(limit agent.Limit) string {
-	name := limit.Name()
+	note := "the provider refused more work at its " + limit.Name()
 	if limit.ResetsAt.IsZero() {
-		return "the provider refused more work at its " + name + ", and the agent gave no reset time"
+		note += ", and the agent gave no reset time"
+	} else {
+		note += " until " + limit.ResetsAt.Format(time.RFC3339)
 	}
 
-	return fmt.Sprintf("the provider refused more work at its %s until %s", name, limit.ResetsAt.Format(time.RFC3339))
+	return note + limit.Words()
 }
 
 // endOf returns the result of a run with what its output says about its end. A run that exited and that the provider refused for a reason that no wait
@@ -771,6 +777,18 @@ type sessionTap struct {
 	said func(agent.Said)
 	// redact removes the secrets of the run from each text that the tap keeps or gives away, after the adapter decoded the line. It is nil for a tap with no secrets.
 	redact func(string) string
+	// keys removes the secret values of the config files of the CLI from the text of a provider. It is nil for a tap with none. The other texts keep these values,
+	// because one can be a plain path.
+	keys func(string) string
+}
+
+// foreign returns the text of a provider on one line, with the secrets of the run and of the config files of the CLI and the login of an address removed.
+func (t *sessionTap) foreign(text string) string {
+	if t.keys != nil {
+		text = t.keys(text)
+	}
+
+	return agent.ForeignText(t.clean(text))
 }
 
 // clean returns the text with the secrets of the run removed.
@@ -868,12 +886,27 @@ func (t *sessionTap) addEnd(seen agent.Seen) {
 		t.denials = append(t.denials, denial)
 	}
 
-	t.stop, t.failed = cmp.Or(seen.Stop, t.stop), cmp.Or(t.clean(seen.Failed), t.failed)
-	t.denied = cmp.Or(t.denied, t.clean(seen.Denied))
+	if seen.Failed != "" {
+		t.failed = cmp.Or(t.foreign(seen.Failed), errorWithNoText)
+	}
+
+	t.stop, t.denied = cmp.Or(seen.Stop, t.stop), cmp.Or(t.denied, t.clean(seen.Denied))
 
 	if t.limit == nil {
-		t.limit = seen.Limit
+		t.limit = t.cleanLimit(seen.Limit)
 	}
+}
+
+// cleanLimit returns the limit with the words of the provider made safe to show: no secret of the run or of a config file, no login of an address, one short line.
+func (t *sessionTap) cleanLimit(limit *agent.Limit) *agent.Limit {
+	if limit == nil {
+		return nil
+	}
+
+	cleaned := *limit
+	cleaned.Said = agent.ProviderText(t.foreign(limit.Said))
+
+	return &cleaned
 }
 
 // keepFirst puts back the end that the first result line reported, a good one: its message, with no cap and no error. The cost of the later turns stays.

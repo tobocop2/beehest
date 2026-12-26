@@ -41,7 +41,7 @@ const (
 	OutcomeBudgetCap Outcome = "budget-cap"
 	// OutcomeContextCap means the context of the run reached Spec.MaxContextPercent of Spec.ContextWindow, and the runner stopped the run.
 	OutcomeContextCap Outcome = "context-cap"
-	// OutcomeLimited means a provider limit (a rate limit or a spend limit) refused more work, and Result.Limit says which. The caller sets it from the
+	// OutcomeLimited means a provider limit (see LimitKind) refused more work, and Result.Limit says which. The caller sets it from the
 	// output of the CLI, whatever the exit code.
 	OutcomeLimited Outcome = "limited"
 )

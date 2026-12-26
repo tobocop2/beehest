@@ -23,7 +23,7 @@ type LimitWait struct {
 
 // text is the note of the wait for the human view of the status.
 func (w LimitWait) text() string {
-	return "waits for the " + w.Limit.Name() + " of login " + w.Login + " until " + w.WaitUntil.Format(time.RFC3339)
+	return "waits for the " + w.Limit.Name() + " of login " + w.Login + " until " + w.WaitUntil.Format(time.RFC3339) + w.Limit.Words()
 }
 
 // note is the paragraph that a fresh rerun after the limit gets, with what the view lets the engine say about the changes since the step started.
@@ -84,16 +84,16 @@ func (c clock) overloadWait(n int) time.Duration {
 
 // limitCounts counts the limits that stopped the runs of one try.
 type limitCounts struct {
-	// runs is the number of limits so far, which numbers the limit records. overloads is the number of overloads in a row.
+	// runs is the number of limits so far, which numbers the limit records. overloads is the number of limits in a row that back off (Limit.BacksOff).
 	runs, overloads int
 }
 
-// add counts the limit that stopped the next run. It returns the number of that limit among all, and, for an overload, the number of overloads in a row before it.
+// add counts the limit that stopped the next run. It returns the number of that limit among all, and, for a limit that backs off, the number of such limits in a row before it.
 func (c *limitCounts) add(limit agent.Limit) (run, overloads int) {
 	run = c.runs
 	c.runs++
 
-	if limit.Kind != agent.LimitOverload {
+	if !limit.BacksOff() {
 		c.overloads = 0
 
 		return run, 0
@@ -105,7 +105,7 @@ func (c *limitCounts) add(limit agent.Limit) (run, overloads int) {
 }
 
 // waitOutLimit records the limit that stopped a run of a try, with the cost of that run that the caps read, and sleeps until the limit resets.
-// An overload has no reset time: it waits the backoff, and past the ceiling of the backoff it fails the step.
+// A limit that backs off has no reset time: it waits the backoff, and past the ceiling of the backoff it fails the step.
 // It returns the input of the rerun, built from base, the input of the try. Its ResetPassed is true when the reset time had passed, so the rerun fails its phase when its limit has a past reset time too.
 func (s *script) waitOutLimit(name string, base, in PhaseInput, ended PhaseOutput, try int, counts *limitCounts) (PhaseInput, error) {
 	run, overloads := counts.add(*ended.Limit)
@@ -129,12 +129,12 @@ func (s *script) waitOutLimit(name string, base, in PhaseInput, ended PhaseOutpu
 }
 
 // limitRecordOf is the record of the run that ended at a limit. Only the note uses the diff summary, so a diff that cannot be read changes the note and keeps the record.
-// An overload ends its wait at the backoff for overload number overloads of its row, counted from 0, and its wait is never a past reset.
+// A limit that backs off ends its wait at the backoff for number overloads of its row, counted from 0, and its wait is never a past reset.
 func (s *script) limitRecordOf(ctx context.Context, in PhaseInput, ended PhaseOutput, overloads int) limitRecord {
 	limit, now := *ended.Limit, s.e.deps.Clock.wall()
 	wait := LimitWait{Limit: limit, Login: in.Login, WaitUntil: limit.ResetsAt}
 
-	if limit.Kind == agent.LimitOverload {
+	if limit.BacksOff() {
 		wait.WaitUntil = now.Add(s.e.deps.Clock.overloadWait(overloads))
 	}
 
@@ -145,14 +145,14 @@ func (s *script) limitRecordOf(ctx context.Context, in PhaseInput, ended PhaseOu
 
 	return limitRecord{
 		LimitWait: wait, Session: cmp.Or(ended.Session, ended.ResumeOf), Note: wait.note(view, stat), Spend: ended.Spend,
-		Passed: limit.Kind != agent.LimitOverload && !limit.ResetsAt.After(now),
+		Passed: !limit.BacksOff() && !limit.ResetsAt.After(now),
 	}
 }
 
 // dateLimit gives a limit that carries no reset time the reset time that the usage read of the pool gives for the login of the run, so the wait goes on as if the agent had given it.
-// An overload is not dated: the usage windows of the login say nothing about when the provider is less busy. The step records the dated limit, so a replay never reads the usage again. A read that knows no time leaves the limit undated, and the end of the phase fails it (see limitEnd).
+// A limit that backs off is not dated: the usage windows of the login say nothing about when the provider takes work again. The step records the dated limit, so a replay never reads the usage again. A read that knows no time leaves the limit undated, and the end of the phase fails it (see limitEnd).
 func (e *Engine) dateLimit(ctx context.Context, in PhaseInput, out *PhaseOutput) error {
-	if out.Outcome != agent.OutcomeLimited || out.Limit == nil || !out.Limit.ResetsAt.IsZero() || out.Limit.Kind == agent.LimitOverload {
+	if out.Outcome != agent.OutcomeLimited || out.Limit == nil || !out.Limit.ResetsAt.IsZero() || out.Limit.BacksOff() {
 		return nil
 	}
 
@@ -173,17 +173,21 @@ func (e *Engine) dateLimit(ctx context.Context, in PhaseInput, out *PhaseOutput)
 // whenLimitGone ends the sentence that names the command which works after a limit that no wait ends.
 const whenLimitGone = "when the limit is gone"
 
-// undated is the error of a limit that no reset time ends: the agent gives none, and the usage read of the pool gives none or is not asked. An overload past the ceiling of its backoff ends here too.
+// undated is the error of a limit that no reset time ends: the agent gives none, and the usage read of the pool gives none or is not asked. A limit past the ceiling of its backoff ends here too.
 func undated(in PhaseInput, limit agent.Limit) error {
-	return fmt.Errorf("the agent step of item %s stopped at the %s of login %s, and neither the agent nor the usage read gives a reset time. %s",
-		in.Item, limit.Name(), in.Login, resumeStep(in.Run, in.Item, whenLimitGone))
+	why := ", and neither the agent nor the usage read gives a reset time"
+	if limit.Said != "" {
+		why = limit.Words() + ". It gives no reset time"
+	}
+
+	return fmt.Errorf("the agent step of item %s stopped at the %s of login %s%s. %s", in.Item, limit.Name(), in.Login, why, resumeStep(in.Run, in.Item, whenLimitGone))
 }
 
 // limitEnd fails the phase of a run that a provider limit stopped when no wait has an end: the limit gives no reset time, or it is the second limit
-// in a row whose reset time has passed. An overload has no reset time, and its wait is the backoff of the limit step. The failed phase is the failed step, so beehest resume runs the agent again in a new phase.
+// in a row whose reset time has passed. The wait of a limit that backs off is the backoff of the limit step. The failed phase is the failed step, so beehest resume runs the agent again in a new phase.
 func limitEnd(in PhaseInput, limit agent.Limit, now time.Time) error {
 	switch {
-	case limit.Kind == agent.LimitOverload:
+	case limit.BacksOff():
 		return nil
 	case limit.ResetsAt.IsZero():
 		return undated(in, limit)

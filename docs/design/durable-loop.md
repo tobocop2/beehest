@@ -242,7 +242,7 @@ For try `t` and run `k` (from 0) inside the try, the call records these steps:
 |---|---|
 | `agent/caps` | In each phase, before the start marks: the look at the run cap and the tree cap. A stop ends the phase with `cap_stop` and no agent run. |
 | `…/budget<t>.<look>` | After a phase that the caps stopped: the stop. A durable sleep follows, then a new phase. The look number continues across the runs of the try. |
-| `…/limit<t>.<k>` | After a limited run. It holds `limit` (`kind`, `window`, `resets_at`), `login`, `wait_until`, `session`, `note` and the cost of the run. The `session` is the one that the limited run named, or the session that the run was given to resume when it named none: the session of a lost start, or of the limited run before it. The phase output records that session as `resume_of`. |
+| `…/limit<t>.<k>` | After a limited run. It holds `limit` (`kind`, `window`, `resets_at`, and `said`, the words of the provider), `login`, `wait_until`, `session`, `note` and the cost of the run. The `session` is the one that the limited run named, or the session that the run was given to resume when it named none: the session of a lost start, or of the limited run before it. The phase output records that session as `resume_of`. |
 | `DBOS.sleep` | After each limit step, until `wait_until`. |
 
 `wait_until` is fixed inside the limit step, so a restart during the wait sleeps only the time that is left and starts the agent once after the reset.
@@ -256,6 +256,7 @@ For try `t` and run `k` (from 0) inside the try, the call records these steps:
 | The agent gives no reset time, and the usage read gives none | Fails. The error names the limit and the login, and says to run `beehest resume <item>` when the limit is gone. |
 | The provider is overloaded (limit kind `overload`) | The pool read is not asked. The limit step sets `wait_until` to the wall clock plus a backoff of 1, 2, 4, 8 and 16 minutes, one for each overload in a row. The status shows the overload and the time of the next try. |
 | The overload goes on past the fifth wait | Fails with the error of the case with no reset time, in the limit step. A limit with a reset time between two overloads starts the backoff again. |
+| A model provider of OpenCode refuses and names no reset time (limit kind `provider`) | Takes the backoff of an overload, and counts in the same row. After the fifth wait it fails, and the error quotes the provider. With a reset time it waits as for any dated limit. |
 | The provider refuses for a reason that no wait cures (usage credits, a pause of the organization) | Fails at once, with no limit step. |
 
 A pass of a round does not resume. Each error on this page that names `beehest resume <item>` names `beehest cancel --run <pass>` and then `beehest run <item>` in a pass, and the new run starts from the first step. When an item that the pass started has failed, the error also names `beehest cancel` for that item, because a new pass refuses an item whose last run failed.
