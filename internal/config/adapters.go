@@ -95,6 +95,9 @@ type Entry struct {
 	NoReader bool
 	// Claim is the form of the item ids that a tracker owns. A tracker with no claim owns no id.
 	Claim Claim
+	// Accounts names the system whose accounts the adapter reads as authors with a login and a number. Two adapters with one name read the same accounts.
+	// It is empty for an adapter that reads no such author, and trusted_authors does not reach it.
+	Accounts string
 }
 
 // Adapters is the registry of every adapter of a build: the names that the config accepts, by kind, with the entry of each name.

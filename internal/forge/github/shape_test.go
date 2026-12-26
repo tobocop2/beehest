@@ -137,12 +137,13 @@ func shapeDrivers() map[string]shapeDriver {
 	d["Probe"] = func(c context.Context, f *github.Forge) { sink(f.Probe(c, forge.AbilityAlerts)) }
 	d["CloneURL"] = func(_ context.Context, f *github.Forge) { sink(f.CloneURL()) }
 	d["ItemFields"] = func(_ context.Context, f *github.Forge) { sink(f.ItemFields()) }
+	d["Trusting"] = func(_ context.Context, f *github.Forge) { sink(f.Trusting(nil)) }
 
 	return d
 }
 
 // shapeNoCall are the methods that answer without a gh call.
-var shapeNoCall = []string{"CloneURL", "ItemFields"}
+var shapeNoCall = []string{"CloneURL", "ItemFields", "Trusting"}
 
 func TestForge_EveryCallShapeIsOneGhAccepts(t *testing.T) {
 	t.Parallel()

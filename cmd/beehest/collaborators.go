@@ -541,7 +541,7 @@ func (p pulls) authoredPull(ctx context.Context, project, item, base string, aut
 		return built, model.Authored{Number: number}, err
 	}
 
-	pull, err := authored(ctx, built, number)
+	pull, err := built.Association(ctx, number)
 
 	return built, pull, err
 }
@@ -555,7 +555,7 @@ func (p pulls) ReadPull(ctx context.Context, project, item string, author bool) 
 	}
 
 	facts, err := unreadAs(built.PullRead(ctx, pull.Number))
-	facts.Association = pull.Association
+	facts.Association, facts.Writer, facts.Listed = pull.Association, pull.Account, pull.Listed
 
 	return facts, err
 }

@@ -12,12 +12,12 @@ import (
 const (
 	pageOf       = "first:100,after:$endCursor"
 	pagedList    = "totalCount pageInfo{hasNextPage endCursor} nodes"
-	historyNode  = "{number title body state headRefName baseRefName mergedAt closedAt authorAssociation}"
+	historyNode  = "{number title body state headRefName baseRefName mergedAt closedAt " + authorNode + "}"
 	newestFirst  = "orderBy:{field:CREATED_AT,direction:DESC}"
 	repositoryOf = "repository(owner:$o,name:$n)"
 
 	openPullsQuery = "query($o:String!,$n:String!,$b:String,$endCursor:String){" + repositoryOf + "{list:pullRequests(states:OPEN,baseRefName:$b," + newestFirst + "," + pageOf + "){" +
-		pagedList + "{number headRefName baseRefName labels(first:100){nodes{name}} reviewDecision author{login} authorAssociation isDraft title}}}}"
+		pagedList + "{number headRefName baseRefName labels(first:100){nodes{name}} reviewDecision " + authorNode + " isDraft title}}}}"
 	branchPullsQuery = "query($o:String!,$n:String!,$h:String!,$endCursor:String){" + repositoryOf + "{list:pullRequests(headRefName:$h," + newestFirst + "," + pageOf + "){" +
 		pagedList + historyNode + "}}}"
 	searchPullsQuery = "query($q:String!,$endCursor:String){" + searchedList + "{... on PullRequest" + historyNode + "}}}"
@@ -39,7 +39,9 @@ type openNode struct {
 }
 
 // open is the typed row of the node.
-func (n openNode) open() model.OpenPull {
+func (n openNode) open(trusted model.TrustedAuthors) model.OpenPull {
+	n.Listed = trusted.Lists(n.Author)
+
 	open := n.Open()
 	for _, one := range n.Labels.Nodes {
 		open.Labels = append(open.Labels, one.Name)
@@ -76,10 +78,20 @@ func readList[T any](ctx context.Context, f *Forge, base, query string, vars []s
 
 // BranchPulls lists the pull requests in every state whose head is the branch, newest first, with the association of each author.
 func (f *Forge) BranchPulls(ctx context.Context, branch string) ([]model.PullRequest, error) {
-	return readList[model.PullRequest](ctx, f, "cannot list the pull requests of branch "+branch, branchPullsQuery, f.ofRepository("h="+branch))
+	return f.history(ctx, "cannot list the pull requests of branch "+branch, branchPullsQuery, f.ofRepository("h="+branch))
 }
 
 // SearchPulls lists the pull requests in every state that the search words of the forge find in the repository, with the association of each author.
 func (f *Forge) SearchPulls(ctx context.Context, words string) ([]model.PullRequest, error) {
-	return readList[model.PullRequest](ctx, f, "cannot search the pull requests ("+words+")", searchPullsQuery, []string{"q=repo:" + f.repo + " is:pr " + words})
+	return f.history(ctx, "cannot search the pull requests ("+words+")", searchPullsQuery, []string{"q=repo:" + f.repo + " is:pr " + words})
+}
+
+// history runs a list query of pull requests in every state and marks each one whose author the project lists.
+func (f *Forge) history(ctx context.Context, base, query string, vars []string) ([]model.PullRequest, error) {
+	rows, err := readList[model.PullRequest](ctx, f, base, query, vars)
+	for i := range rows {
+		rows[i].Listed = f.trusted.Lists(rows[i].Author)
+	}
+
+	return rows, err
 }

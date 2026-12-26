@@ -109,7 +109,7 @@ func itemListOutputs(items []model.Item, withhold bool) map[string]any {
 	listed := make([]listedItem, len(items))
 
 	for i, item := range items {
-		foreign := item.Association.Foreign()
+		foreign := item.Foreign()
 		listed[i] = listedItem{
 			ID: item.ID, Severity: string(item.Severity), Hold: item.Hold, Parent: item.Parent, Assignee: item.Assignee, HeldBy: item.HeldBy,
 			Title: unlessWithheld(item.Title, foreign && withhold), Labels: append([]string{}, item.Labels...), Foreign: foreign,
@@ -124,7 +124,7 @@ func prListOutputs(pulls []model.OpenPull, withhold bool) map[string]any {
 	listed := make([]listedPull, len(pulls))
 
 	for i, pull := range pulls {
-		foreign := pull.Association.Foreign()
+		foreign := pull.Foreign()
 		listed[i] = listedPull{
 			Number: pull.Number, Branch: pull.Branch, Base: pull.Base, Author: pull.Author, Draft: pull.Draft, Title: unlessWithheld(pull.Title, foreign && withhold),
 			Labels: append([]string{}, pull.Labels...), ReviewDecision: pull.ReviewDecision, Foreign: foreign,
@@ -180,7 +180,7 @@ func (s *script) itemList(b *starlark.Builtin, args starlark.Tuple, kwargs []sta
 
 	return s.durable(itemListKind, name, func(ctx context.Context, _ string) (stepResult, error) {
 		items, err := s.e.itemsOf(ctx, s.in.Project, label)
-		foreign := slices.ContainsFunc(items, func(i model.Item) bool { return i.Association.Foreign() })
+		foreign := slices.ContainsFunc(items, func(i model.Item) bool { return i.Foreign() })
 
 		return stepResult{Outputs: itemListOutputs(items, s.e.withholdForeign(ctx, s.in, foreign))}, err
 	})
@@ -200,7 +200,7 @@ func (s *script) prList(b *starlark.Builtin, args starlark.Tuple, kwargs []starl
 
 	return s.durable(prListKind, name, func(ctx context.Context, _ string) (stepResult, error) {
 		pulls, err := s.e.pullsOf(ctx, s.in.Project, base)
-		foreign := slices.ContainsFunc(pulls, func(p model.OpenPull) bool { return p.Association.Foreign() })
+		foreign := slices.ContainsFunc(pulls, func(p model.OpenPull) bool { return p.Foreign() })
 
 		return stepResult{Outputs: prListOutputs(pulls, s.e.withholdForeign(ctx, s.in, foreign))}, err
 	})

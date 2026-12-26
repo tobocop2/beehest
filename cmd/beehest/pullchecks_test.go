@@ -57,8 +57,8 @@ type authoredChecksForge struct {
 	author model.Association
 }
 
-func (f *authoredChecksForge) Association(context.Context, int) (model.Association, error) {
-	return f.author, nil
+func (f *authoredChecksForge) Association(context.Context, int) (model.Authored, error) {
+	return model.Authored{Association: f.author}, nil
 }
 
 func checksOver(f forge.Forge) pulls {

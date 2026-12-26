@@ -14,7 +14,7 @@ import (
 )
 
 // shapeNoCall are the methods that answer without a gh call.
-var shapeNoCall = []string{"ItemFields"}
+var shapeNoCall = []string{"ItemFields", "Trusting"}
 
 // shapeDrivers calls every public method of the store, each in a driver of its own. The map is the list of the methods that the test drives: a method with no driver fails the test,
 // and so does a driver whose method makes no gh call. Create runs first, because the other drivers read the issue it makes.
@@ -52,6 +52,7 @@ func shapeDrivers(t *testing.T, s *github.Store) map[string]func() {
 		},
 		"Comment":    func() { require.NoError(t, s.Comment(ctx, id, "key-2", "text")) },
 		"ItemFields": func() { assert.NotEmpty(t, s.ItemFields()) },
+		"Trusting":   func() { assert.NotNil(t, s.Trusting(nil)) },
 	}
 }
 

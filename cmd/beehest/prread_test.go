@@ -40,8 +40,8 @@ func (f *readForge) PullRead(_ context.Context, pr int) (model.PullFacts, error)
 }
 
 // Association reads the owner as the author of every pull request.
-func (*readForge) Association(context.Context, int) (model.Association, error) {
-	return model.AssociationOwner, nil
+func (*readForge) Association(context.Context, int) (model.Authored, error) {
+	return model.Authored{Association: model.AssociationOwner}, nil
 }
 
 func (f *readForge) IssueAssignees(_ context.Context, repo string, number int) ([]string, error) {

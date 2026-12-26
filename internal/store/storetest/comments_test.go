@@ -45,7 +45,7 @@ func (c *commentStore) Comments(context.Context, string) ([]model.ItemComment, e
 	comments := make([]model.ItemComment, len(texts))
 
 	for i, text := range texts {
-		comments[i] = store.CommentOf(text, model.AssociationOwner)
+		comments[i] = store.CommentOf(text, model.AssociationOwner, false)
 		if c.keepMarkers {
 			comments[i].Text = text
 		}

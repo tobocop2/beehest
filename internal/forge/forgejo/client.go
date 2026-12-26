@@ -56,6 +56,31 @@ type Forge struct {
 	root   string
 	token  string
 	client *http.Client
+	// trusted is the accounts that the project lists.
+	trusted model.TrustedAuthors
+}
+
+// Trusting returns the forge with the accounts that the project lists. What those accounts wrote counts as the owner's.
+func (f *Forge) Trusting(list model.TrustedAuthors) *Forge {
+	with := *f
+	with.trusted = list
+
+	return &with
+}
+
+// listable returns the accounts that the project lists, for the rows that cannot say where they came from: pull requests of a list, reviews and code comments.
+// In an imported repository nobody is listed for such a row. A project with no list makes no call.
+func (f *Forge) listable(ctx context.Context) (model.TrustedAuthors, error) {
+	if len(f.trusted) == 0 {
+		return nil, nil
+	}
+
+	repo, err := f.readRepo(ctx)
+	if err != nil || repo.OriginalURL != "" {
+		return nil, err
+	}
+
+	return f.trusted, nil
 }
 
 // New returns the forge of repo, written owner/name, on the instance at address. The address is an https address with no path.

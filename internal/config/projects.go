@@ -74,6 +74,8 @@ type rawProject struct {
 	// Vars are the free settings of the workflow. The engine reads the key ci_once and no other.
 	Vars  vars
 	Needs needs
+	// TrustedAuthors is the accounts whose items count as the owner's, by login, each with its number.
+	TrustedAuthors trustedAuthors
 }
 
 // loadProject reads one project file. The project name is the file name without ".star".
@@ -97,7 +99,7 @@ func loadProject(path string, registry Adapters) (Project, error) {
 
 // projectSpec is the schema of the project call. The arguments after the fixed ones are the adapter blocks that the registry declares, each optional and named as its block.
 func projectSpec(declared []Block) spec {
-	args := []string{"base_branch?", "gate?", "gate_steps?", "repo?", "source?", "tracker?", "claims?", "forge?", "build_host?", "host?", "test_report?", "notify?", "notify_timeout?", "pin_file?", "gate_program?", "visibility?", "sandbox?", "sandbox_read?", "sandbox_deny?", "gate_network?", "gate_allow_write?", "gate_env?", "sandbox_enforcer?", "pr_label?", "max_spawn_depth?", "lane_start_gap_minutes?", "security_alerts?", "credentials?", "vars?", "needs?"}
+	args := []string{"base_branch?", "gate?", "gate_steps?", "repo?", "source?", "tracker?", "claims?", "forge?", "build_host?", "host?", "test_report?", "notify?", "notify_timeout?", "pin_file?", "gate_program?", "visibility?", "sandbox?", "sandbox_read?", "sandbox_deny?", "gate_network?", "gate_allow_write?", "gate_env?", "sandbox_enforcer?", "pr_label?", "max_spawn_depth?", "lane_start_gap_minutes?", "security_alerts?", "credentials?", "vars?", "needs?", "trusted_authors?"}
 
 	for _, block := range declared {
 		args = append(args, block.Name+"?")
@@ -165,7 +167,7 @@ func newProject(at syntax.Position, kwargs []starlark.Tuple, declared []Block) (
 	held := holders(declared)
 	dests := []any{
 		&raw.BaseBranch, &raw.Gate, &raw.GateSteps, &raw.Repo, &raw.Source, &raw.Tracker, &raw.Claims, &raw.Forge, &raw.BuildHost, &raw.Host, &raw.TestReport, &raw.Notify, &raw.NotifyTimeout, &raw.PinFile, &raw.GateProgram, &raw.Visibility, &raw.Sandbox, &raw.SandboxRead, &raw.SandboxDeny, &raw.GateNetwork, &raw.GateAllowWrite, &raw.GateEnv, &raw.SandboxEnforcer, &raw.PRLabel,
-		&raw.MaxSpawnDepth, &raw.LaneStartGap, &raw.SecurityAlerts, &raw.Credentials, &raw.Vars, &raw.Needs,
+		&raw.MaxSpawnDepth, &raw.LaneStartGap, &raw.SecurityAlerts, &raw.Credentials, &raw.Vars, &raw.Needs, &raw.TrustedAuthors,
 	}
 
 	err := projectSpec(declared).unpack(at, kwargs, append(dests, blockDests(held)...)...)
@@ -194,13 +196,13 @@ func profileOf(path string, raw rawProject, registry Adapters) (model.Project, e
 	return model.Project{
 		Name: strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)), Repo: raw.Repo.Value, Source: source, Tracker: names.tracker, Claims: names.claims,
 		Forge: names.forge, Blocks: blocksOf(raw, names), Tools: toolsOf(names), BaseBranch: raw.BaseBranch, Gate: raw.Gate, GateSteps: slices.Clone(raw.GateSteps), BuildHost: host, BuildHosts: declaredHosts(raw.BuildHost), Host: hosts.host, ClusterHosts: hosts.clusters, TestReport: raw.TestReport.Value,
-		Notify: slices.Clone(raw.Notify.Words), NotifyTimeout: raw.NotifyTimeout.orDefault(), PinFile: raw.PinFile.Value, GateProgram: effectiveGateProgram(raw), PRLabel: labelOf(raw), Visibility: visibility, Sandbox: sandbox, SandboxRead: slices.Clone(raw.SandboxRead), SandboxDeny: slices.Clone(raw.SandboxDeny), GateNetwork: slices.Clone(raw.GateNetwork), GateAllowWrite: slices.Clone(raw.GateAllowWrite), GateEnv: slices.Clone(raw.GateEnv), SandboxEnforcer: raw.SandboxEnforcer.Value, MaxSpawnDepth: raw.MaxSpawnDepth, LaneStartGap: raw.LaneStartGap.Value, SecurityAlerts: raw.SecurityAlerts, Credentials: maps.Clone(raw.Credentials), Vars: raw.Vars, Needs: model.Needs(raw.Needs),
+		Notify: slices.Clone(raw.Notify.Words), NotifyTimeout: raw.NotifyTimeout.orDefault(), PinFile: raw.PinFile.Value, GateProgram: effectiveGateProgram(raw), PRLabel: labelOf(raw), Visibility: visibility, Sandbox: sandbox, SandboxRead: slices.Clone(raw.SandboxRead), SandboxDeny: slices.Clone(raw.SandboxDeny), GateNetwork: slices.Clone(raw.GateNetwork), GateAllowWrite: slices.Clone(raw.GateAllowWrite), GateEnv: slices.Clone(raw.GateEnv), SandboxEnforcer: raw.SandboxEnforcer.Value, MaxSpawnDepth: raw.MaxSpawnDepth, LaneStartGap: raw.LaneStartGap.Value, SecurityAlerts: raw.SecurityAlerts, Credentials: maps.Clone(raw.Credentials), Vars: raw.Vars, Needs: model.Needs(raw.Needs), TrustedAuthors: model.TrustedAuthors(raw.TrustedAuthors),
 	}, nil
 }
 
 // checkKeys checks the keys that the named adapters need and returns the build host and the source.
 func checkKeys(raw rawProject, names adapters) (string, string, error) {
-	if err := errors.Join(requiredKeys(raw, names), notifyCommand(raw), spawnDepth(raw)); err != nil {
+	if err := errors.Join(requiredKeys(raw, names), notifyCommand(raw), spawnDepth(raw), oneAccountSystem(raw, names)); err != nil {
 		return "", "", err
 	}
 

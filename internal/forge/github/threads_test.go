@@ -78,6 +78,50 @@ func TestReviewThreads_ReadsEveryCommentWithItsAuthorAndText(t *testing.T) {
 	assert.True(t, threads[1].Resolved)
 }
 
+func TestFeedback_OnlyAListedAccountWithItsNumberIsNotForeign(t *testing.T) {
+	t.Parallel()
+
+	list := model.TrustedAuthors{"ana": 7}
+	want := []bool{false, true, true}
+
+	listed, other, unknown := note("c1", "Ana", "User", "MEMBER", "a"), note("c2", "ana", "User", "MEMBER", "b"), note("c3", "ana", "User", "MEMBER", "c")
+	listed["author"] = fields{"login": "Ana", "type": "User", "databaseId": 7}
+	other["author"] = fields{"login": "ana", "type": "User", "databaseId": 8}
+
+	f, _ := fixed(t, threadPage(t, threadNode("T1", false, "a.go", 1, 3, listed, other, unknown)))
+	threads, err := f.Trusting(list).ReviewThreads(t.Context(), 7)
+	require.NoError(t, err)
+	require.Len(t, threads, 1)
+
+	rows := toJSON(t, [][]fields{{
+		{"id": 1, "user": fields{"login": "Ana", "id": 7}, "author_association": "MEMBER", "body": "a", "state": "APPROVED"},
+		{"id": 2, "user": fields{"login": "ana", "id": 8}, "author_association": "MEMBER", "body": "b", "state": "APPROVED"},
+		{"id": 3, "user": nil, "author_association": "MEMBER", "body": "c", "state": "APPROVED"},
+	}})
+
+	f, _ = fixed(t, rows)
+	f = f.Trusting(list)
+
+	reviews, err := f.Reviews(t.Context(), 7)
+	require.NoError(t, err)
+	require.Len(t, reviews, len(want))
+
+	comments, err := f.Comments(t.Context(), 7)
+	require.NoError(t, err)
+	require.Len(t, comments, len(want))
+
+	for i, foreign := range want {
+		assert.Equal(t, foreign, threads[0].Comments[i].Foreign(), "comment %d of the thread", i)
+		assert.Equal(t, foreign, reviews[i].Foreign(), "review %d", i)
+		assert.Equal(t, foreign, comments[i].Foreign(), "conversation comment %d", i)
+		assert.Equal(t, model.AssociationMember, reviews[i].AuthorAssociation, "the approval rule reads what the forge says")
+	}
+
+	assert.Equal(t, "Ana", reviews[0].User.Login)
+	assert.Equal(t, "a", comments[0].Body)
+	assert.Equal(t, int64(1), comments[0].ID)
+}
+
 func TestReviewThreads_AThreadOfMoreThanOneHundredCommentsIsFlaggedMoreAndNeverRefused(t *testing.T) {
 	t.Parallel()
 

@@ -30,13 +30,13 @@ type authorForge struct {
 	asked   []int
 }
 
-func (f *authorForge) Association(_ context.Context, number int) (model.Association, error) {
+func (f *authorForge) Association(_ context.Context, number int) (model.Authored, error) {
 	f.asked = append(f.asked, number)
 	if number == f.failing {
-		return "", errFake
+		return model.Authored{}, errFake
 	}
 
-	return f.authors[number], nil
+	return model.Authored{Association: f.authors[number]}, nil
 }
 
 // on is the pulls of project p with the tracker, whose forge and the GitHub access of whose tracker are both f.
@@ -348,10 +348,10 @@ func (f *turningForge) PRList(_ context.Context, _ int, args ...string) ([]model
 	return []model.PullRequest{{Number: f.opens[min(f.calls, len(f.opens))-1]}}, nil
 }
 
-func (f *turningForge) Association(_ context.Context, number int) (model.Association, error) {
+func (f *turningForge) Association(_ context.Context, number int) (model.Authored, error) {
 	f.asked = append(f.asked, number)
 
-	return f.authors[number], nil
+	return model.Authored{Association: f.authors[number]}, nil
 }
 
 func (f *turningForge) PullRead(_ context.Context, pr int) (model.PullFacts, error) {

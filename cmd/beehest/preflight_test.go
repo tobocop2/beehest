@@ -25,12 +25,12 @@ type preflightForge struct {
 	failing int
 }
 
-func (f *preflightForge) Association(_ context.Context, number int) (model.Association, error) {
+func (f *preflightForge) Association(_ context.Context, number int) (model.Authored, error) {
 	if number == f.failing {
-		return "", errFake
+		return model.Authored{}, errFake
 	}
 
-	return model.AssociationOwner, nil
+	return model.Authored{Association: model.AssociationOwner}, nil
 }
 
 func (f *preflightForge) PRView(_ context.Context, pr int, _ ...string) (model.PullRequest, error) {

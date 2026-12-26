@@ -21,7 +21,7 @@ const (
 		"author{login} state commit{oid}}}}}}"
 	threadsQuery = "query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(" +
 		"number:$p){reviewThreads(first:100){totalCount nodes{id isResolved path line " +
-		"comments(first:100){totalCount nodes{id author{login type:__typename} authorAssociation body url createdAt}}}}}}}"
+		"comments(first:100){totalCount nodes{id author{type:__typename " + model.AccountFields + "} authorAssociation body url createdAt}}}}}}}"
 	stackQuery = "query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(" +
 		"number:$p){stack{id}}}}"
 	stackNumberQuery = "query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(" +
@@ -30,7 +30,8 @@ const (
 		"number:$p){baseRefName baseRepository{nameWithOwner} body commits(first:100){totalCount nodes{commit{message}}} " +
 		"closingIssuesReferences(first:100){totalCount nodes{number repository{nameWithOwner}}}}}}"
 	associationQuery = "query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){issueOrPullRequest(" +
-		"number:$p){... on Issue{authorAssociation} ... on PullRequest{authorAssociation}}}}"
+		"number:$p){... on Issue{" + authorNode + "} ... on PullRequest{" + authorNode + "}}}}"
+	authorNode = "author{" + model.AccountFields + "} authorAssociation"
 )
 
 type envelope[T any] struct {
@@ -146,8 +147,9 @@ func standing(nodes []reviewNode) []model.ChangeRequest {
 // noteNode is one comment of a thread, as the thread query lists it. The author is null for an account that is gone. Type is the GraphQL type name of the author.
 type noteNode struct {
 	Author *struct {
-		Login string `json:"login"`
-		Type  string `json:"type"`
+		model.Account
+
+		Type string `json:"type"`
 	} `json:"author"`
 	AuthorAssociation model.Association `json:"authorAssociation"`
 	Body              string            `json:"body"`
@@ -191,7 +193,7 @@ func (f *Forge) ReviewThreads(ctx context.Context, pr int) ([]model.Thread, erro
 		return nil, err
 	}
 
-	return pull.Threads.threads(), nil
+	return pull.Threads.threads(f.trusted), nil
 }
 
 // threadRows is the page of threads that the thread query lists.
@@ -201,17 +203,17 @@ type threadRows struct {
 }
 
 // threads is the thread of the model for each row, in the order of the page.
-func (p threadRows) threads() []model.Thread {
+func (p threadRows) threads(trusted model.TrustedAuthors) []model.Thread {
 	threads := make([]model.Thread, len(p.Nodes))
 	for i, row := range p.Nodes {
-		threads[i] = row.thread()
+		threads[i] = row.thread(trusted)
 	}
 
 	return threads
 }
 
 // thread is the thread of the model: the comments in order, with Bot true for a bot type or a login that ends in [bot].
-func (r threadRow) thread() model.Thread {
+func (r threadRow) thread(trusted model.TrustedAuthors) model.Thread {
 	thread := model.Thread{ID: r.ID, Resolved: r.IsResolved, More: r.Comments.TotalCount > len(r.Comments.Nodes), Comments: []model.ThreadNote{}}
 	if r.Path != nil {
 		thread.Path = *r.Path
@@ -225,6 +227,7 @@ func (r threadRow) thread() model.Thread {
 		note := model.ThreadNote{Association: node.AuthorAssociation, Text: node.Body, URL: node.URL, CreatedAt: node.CreatedAt}
 		if node.Author != nil {
 			note.Author, note.Bot = node.Author.Login, node.Author.Type == typeBot || model.IsBotLogin(node.Author.Login)
+			note.Listed = trusted.Lists(node.Author.Account)
 		}
 
 		thread.Comments = append(thread.Comments, note)
@@ -502,27 +505,36 @@ type associationAnswer struct {
 	Data *struct {
 		Repository *struct {
 			Node *struct {
-				AuthorAssociation string `json:"authorAssociation"`
+				Author            model.Account `json:"author"`
+				AuthorAssociation string        `json:"authorAssociation"`
 			} `json:"issueOrPullRequest"`
 		} `json:"repository"`
 	} `json:"data"`
 }
 
-// Association reads how the author of the issue or pull request with the number stands to the repository. A missing number or an unknown value is a refusal.
-func (f *Forge) Association(ctx context.Context, number int) (model.Association, error) {
+// Association reads the author of the issue or pull request with the number and how the account stands to the repository. A missing number or an unknown value is a refusal.
+// An author with no number, as an account that is gone, is never one that the project lists.
+func (f *Forge) Association(ctx context.Context, number int) (model.Authored, error) {
 	base := fmt.Sprintf("cannot read who wrote issue or pull request #%d", number)
 
 	done := f.graphql(ctx, number, associationQuery)
 	if done.ExitCode != 0 {
-		return "", refused(done, "%s", base)
+		return model.Authored{}, refused(done, "%s", base)
 	}
 
 	answer, err := model.Decode[associationAnswer](cmdGraphQL, done.Stdout)
 	if err != nil {
-		return "", forge.Refusal(base, err)
+		return model.Authored{}, forge.Refusal(base, err)
 	}
 
-	return answer.association(base)
+	association, err := answer.association(base)
+	if err != nil {
+		return model.Authored{}, err
+	}
+
+	author := answer.Data.Repository.Node.Author
+
+	return model.Authored{Number: number, Association: association, Account: author, Listed: f.trusted.Lists(author)}, nil
 }
 
 // association is the value of the answer. An answer with no issue or pull request, and a value that the forge does not list, are refusals that start with base.

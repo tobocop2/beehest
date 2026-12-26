@@ -37,6 +37,27 @@ func TestDigest_ACommentOnlyEditKeepsItAndAValueEditChangesIt(t *testing.T) { //
 	assert.NotEqual(t, first, digestOfFolder(t, dir, call(goodProject+`, vars = {"tag": "NEW"}`)), "a value edit is a new config")
 }
 
+func TestDigest_AProjectWithNoTrustedAuthorsHasNoSuchKeyAndAListChangesTheDigest(t *testing.T) { //nolint:paralleltest // sets HOME
+	homeDir(t)
+
+	bare, err := json.Marshal(model.Project{})
+	require.NoError(t, err)
+	assert.NotContains(t, string(bare), "TrustedAuthors", "an open run of a project with no list keeps its digest")
+
+	project := call(`repo = "your-org/your-repo", tracker = "github", ` + blockTail)
+	listing := func(entry string) string {
+		return call(`repo = "your-org/your-repo", tracker = "github", trusted_authors = {` + entry + `}, ` + blockTail)
+	}
+
+	dir := t.TempDir()
+	none := digestOfFolder(t, dir, project)
+	one := digestOfFolder(t, dir, listing(`"ana": 7`))
+
+	assert.NotEqual(t, none, one)
+	assert.NotEqual(t, one, digestOfFolder(t, dir, listing(`"ana": 8`)), "another number is another account")
+	assert.Equal(t, none, digestOfFolder(t, dir, project))
+}
+
 func TestDigest_TheFolderPathIsNotPartOfIt(t *testing.T) { //nolint:paralleltest // sets HOME
 	homeDir(t)
 

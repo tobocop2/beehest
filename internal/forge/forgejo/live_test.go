@@ -225,10 +225,11 @@ func TestLive_AssociationOfTheOutsider(t *testing.T) {
 	for who, want := range map[string]model.Association{liveOwner: model.AssociationOwner, liveReviewer: model.AssociationCollaborator, liveOutsider: model.AssociationNone} {
 		got, err := f.Association(context.Background(), issueBy(who))
 		require.NoError(t, err, who)
-		assert.Equal(t, want, got, who)
+		assert.Equal(t, want, got.Association, who)
+		assert.True(t, got.Account.Known(), "the instance gives the login and the number")
 	}
 
 	got, err := f.Association(t.Context(), w.fx.Pull)
 	require.NoError(t, err)
-	assert.Equal(t, model.AssociationCollaborator, got, "the author of the pull request is the writer")
+	assert.Equal(t, model.AssociationCollaborator, got.Association, "the author of the pull request is the writer")
 }
