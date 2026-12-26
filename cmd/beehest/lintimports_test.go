@@ -11,6 +11,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/config"
 )
 
 const dbosModule = "github.com/dbos-inc/dbos-transact-golang"
@@ -79,6 +81,10 @@ func TestLint_ADBOSImportIsRefusedInEachFolderOutsideTheFlowPackage(t *testing.T
 	t.Parallel()
 
 	if _, err := exec.LookPath("golangci-lint"); err != nil {
+		if config.ProcessEnv()["CI"] != "" {
+			t.Fatal("golangci-lint is not installed and CI is set. This test never skips in CI. Run make golangci-lint-install")
+		}
+
 		t.Skip("golangci-lint is not installed. Run make setup")
 	}
 

@@ -310,10 +310,12 @@ type Seen struct {
 	Result     bool
 	Invalid    bool
 	Priced     bool
-	Limit      *Limit
-	Denied     string
-	Said       []Said
-	Told       []string
+	// ReportsOnInterrupt is true for a line that says the CLI writes the cost of the whole run when it gets SIGINT.
+	ReportsOnInterrupt bool
+	Limit              *Limit
+	Denied             string
+	Said               []Said
+	Told               []string
 }
 
 // Said is one thing the agent said on an output line: the text of a message, or a tool call with its target. A line lists them in the order of the message.
