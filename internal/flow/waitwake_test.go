@@ -318,6 +318,42 @@ func TestWaitOn_TheOwnerAnswersAQuestionThatShowsAfterTheAnnounceThatFoundNone(t
 	assert.True(t, <-answered, "the owner answers a question that showed after the announce, with no announce again")
 }
 
+func TestChainWait_TheGuardOfARoundCountsTheStepsOfEveryRunOfTheStore(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.flowIs(t, "def main(item):\n    now()\n")
+	engine := h.engine(t)
+	client := h.client(t, testVersion)
+	rig := &roundRig{batchRig: &batchRig{h: h}}
+	chain := rig.chainWait(t, client, &answering{}, "main")
+
+	want := 0
+
+	for _, item := range []string{"21", "22"} {
+		_, err := engine.Run(item, testProject)
+		require.NoError(t, err)
+
+		run := "item-" + item + "-r1"
+		steps, err := dbos.GetWorkflowSteps(engine.ctx, run)
+		require.NoError(t, err)
+		require.NotEmpty(t, steps)
+
+		want += len(steps)
+
+		handle, err := dbos.RetrieveWorkflow[ItemResult](engine.ctx, run)
+		require.NoError(t, err)
+
+		for name, count := range map[string]func() (int, error){"the chain": chain.steps, "the pass": passWait(engine.ctx, handle).steps} {
+			require.NotNil(t, count, name)
+
+			got, err := count()
+			require.NoError(t, err)
+			assert.Equal(t, want, got, "%s counts the steps of each run", name)
+		}
+	}
+}
+
 func TestChainWait_TheGuardReadsEveryTickOnlyWhileAnAnswerIsDue(t *testing.T) {
 	t.Parallel()
 

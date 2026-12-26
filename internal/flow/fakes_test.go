@@ -1607,21 +1607,58 @@ func resultOfHandle[R any](t *testing.T, handle dbos.WorkflowHandle[R]) (R, erro
 func resultOfWatchedHandle[R any](t *testing.T, handle dbos.WorkflowHandle[R], run *runRef) (R, error) {
 	t.Helper()
 
-	type outcome struct {
-		result R
-		err    error
-	}
+	wait := handleWait(handle)
+	wait.run = run
+	got := waitOn(t, wait)
 
-	done := make(chan outcome, 1)
+	return got.result, got.err
+}
+
+// handleOutcome is what the handle of a run returns.
+type handleOutcome[R any] struct {
+	result R
+	err    error
+}
+
+// handleWait is the wait for the result of a handle. It watches no run.
+func handleWait[R any](handle dbos.WorkflowHandle[R]) waiting[handleOutcome[R]] {
+	done := make(chan handleOutcome[R], 1)
 
 	go func() {
 		result, err := handle.GetResult(dbos.WithHandlePollingInterval(storePoll))
-		done <- outcome{result: result, err: err}
+		done <- handleOutcome[R]{result: result, err: err}
 	}()
 
-	got := waitOn(t, waiting[outcome]{what: "the result of run " + handle.GetWorkflowID(), run: run, ch: done})
+	return waiting[handleOutcome[R]]{what: "the result of run " + handle.GetWorkflowID(), ch: done}
+}
 
-	return got.result, got.err
+// passWait is the wait for the result of a pass of a round. A pass records no step while its children work, so the guard counts the steps of every run of the store.
+func passWait[R any](flow dbos.Client, handle dbos.WorkflowHandle[R]) waiting[handleOutcome[R]] {
+	wait := handleWait(handle)
+	wait.steps = func() (int, error) { return stepsOfStore(flow) }
+
+	return wait
+}
+
+// stepsOfStore is the count of the steps that all runs of the store have recorded.
+func stepsOfStore(flow dbos.Client) (int, error) {
+	rows, err := dbos.ListWorkflows(flow)
+	if err != nil {
+		return 0, err
+	}
+
+	total := 0
+
+	for _, row := range rows {
+		steps, err := dbos.GetWorkflowSteps(flow, row.ID)
+		if err != nil {
+			return 0, err
+		}
+
+		total += len(steps)
+	}
+
+	return total, nil
 }
 
 // receive waits for a value on ch, such as the outcome of a run.
