@@ -36,10 +36,12 @@ type stopReport struct {
 }
 
 // newStopReport returns the report of the run under ctx, and the context whose commands stop softly once the CLI says that it reports.
-func newStopReport(ctx context.Context, adapter Adapter) (*stopReport, context.Context) {
+// Only an end from inside the run stops softly, such as a limit: once owner says that the caller ended it, the CLI is killed at once.
+func newStopReport(ctx context.Context, owner func() error, adapter Adapter) (*stopReport, context.Context) {
 	report := &stopReport{stopped: func() bool { return context.Cause(ctx) != nil }, adapter: adapter}
+	asks := func() bool { return report.reports.Load() && owner() == nil }
 
-	return report, proc.WithInterrupt(ctx, report.reports.Load, stopGrace)
+	return report, proc.WithInterrupt(ctx, asks, stopGrace)
 }
 
 // follow returns the writer that reads each line for the report and then passes it to out.

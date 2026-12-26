@@ -83,7 +83,8 @@ func reportsOnInterrupt(value any) bool {
 	version, _ := line["claude_code_version"].(string) //nolint:errcheck // a missing version reads as ""
 	reaches, _ := agent.VersionReaches(version, interruptReportsFrom)
 
-	return line["subtype"] == initSubtype && reaches
+	// A pre-release of the first version does not count as that version.
+	return line["subtype"] == initSubtype && reaches && !strings.HasPrefix(version, interruptReportsFrom+"-")
 }
 
 // editTools are the file tools that write their target.

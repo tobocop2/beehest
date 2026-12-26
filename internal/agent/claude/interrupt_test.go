@@ -17,6 +17,8 @@ func TestCalls_TheInitLineOfAKnownVersionSaysThatTheCLIReportsOnAnInterrupt(t *t
 	}{
 		"the_first_proven_version": {`{"type":"system","subtype":"init","claude_code_version":"2.1.346"}`, true},
 		"a_later_version":          {`{"type":"system","subtype":"init","claude_code_version":"2.2.0"}`, true},
+		"a_pre_release_of_it":      {`{"type":"system","subtype":"init","claude_code_version":"2.1.346-beta.1"}`, false},
+		"a_later_pre_release":      {`{"type":"system","subtype":"init","claude_code_version":"2.1.347-beta.1"}`, true},
 		"the_version_before_it":    {`{"type":"system","subtype":"init","claude_code_version":"2.1.345"}`, false},
 		"a_version_of_no_probe":    {`{"type":"system","subtype":"init","claude_code_version":"2.1.285"}`, false},
 		"no_version":               {`{"type":"system","subtype":"init"}`, false},

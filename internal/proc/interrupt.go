@@ -20,7 +20,7 @@ type softStop struct {
 	grace time.Duration
 }
 
-// WithInterrupt returns a context whose group commands stop softly: when the context ends and asks says true, the group gets SIGINT, and what is left of it after grace is killed. When asks says false, the group is killed at once.
+// WithInterrupt returns a context whose group commands stop softly: when the context ends and asks says true, the group gets SIGINT, and what is left of it after grace is killed. When asks says false, the group is killed at once, also during the grace.
 func WithInterrupt(ctx context.Context, asks func() bool, grace time.Duration) context.Context {
 	return context.WithValue(ctx, interruptKey{}, softStop{asks: asks, grace: grace})
 }
@@ -37,17 +37,17 @@ func cancelOf(ctx context.Context, cmd *exec.Cmd) func() error {
 			return KillGroup(cmd)
 		}
 
-		return interruptGroup(cmd, soft.grace)
+		return interruptGroup(cmd, soft)
 	}
 }
 
-// interruptGroup sends SIGINT to the process group of cmd and returns when the group has no member left, or kills it after grace. It waits for the whole group and not for the leader: a sandbox program can end on the signal before the command inside it.
-func interruptGroup(cmd *exec.Cmd, grace time.Duration) error {
+// interruptGroup sends SIGINT to the process group of cmd and returns when the group has no member left, or kills it after the grace. It waits for the whole group and not for the leader: a sandbox program can end on the signal before the command inside it.
+func interruptGroup(cmd *exec.Cmd, soft softStop) error {
 	if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGINT); err != nil {
 		return err
 	}
 
-	for end := time.Now().Add(grace); time.Now().Before(end); time.Sleep(interruptPoll) {
+	for end := time.Now().Add(soft.grace); time.Now().Before(end) && soft.asks(); time.Sleep(interruptPoll) {
 		if errors.Is(syscall.Kill(-cmd.Process.Pid, 0), syscall.ESRCH) {
 			return nil
 		}

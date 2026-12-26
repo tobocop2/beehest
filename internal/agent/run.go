@@ -229,6 +229,8 @@ func (r Runner) Run(ctx context.Context, spec Spec) Result {
 		return Result{Outcome: OutcomeNotStarted, Note: refusal}
 	}
 
+	owner := ctx.Err // non-nil once the caller ends the run: a cancel, a stop of the engine or the end of a claim
+
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 
@@ -240,7 +242,7 @@ func (r Runner) Run(ctx context.Context, spec Spec) Result {
 	idle := newIdleTimer(spec.IdleTimeout, after, cancel)
 	defer idle.stop()
 
-	return stalled(execute(ctx, spec, p, timers{idle, total}, r.Version, tempPlace{cmp.Or(r.Temp, shortTemp), r.Folders}), p)
+	return stalled(execute(ctx, spec, p, timers{idle, total, owner}, r.Version, tempPlace{cmp.Or(r.Temp, shortTemp), r.Folders}), p)
 }
 
 // totalLimit returns the total limit of the run, or 0 for none. The default of the profile ends a CLI that hangs. The idle limit of a spec does that too, and
@@ -349,10 +351,11 @@ func (t *totalTimer) restart() {
 	}
 }
 
-// timers are the idle timer and the total timer of one run.
+// timers are the idle timer and the total timer of one run, and the error of the context of its caller.
 type timers struct {
 	idle  *idleTimer
 	total *totalTimer
+	owner func() error
 }
 
 func execute(ctx context.Context, spec Spec, p Profile, clock timers, version versionOf, where tempPlace) Result {
@@ -408,7 +411,7 @@ func launchRun(ctx context.Context, spec Spec, p Profile, runDir string, clock t
 
 	talk, spec := newTalker(ctx, spec, p, launch)
 	// The commands of the run are built under this context, so each enforcer gives the CLI the soft stop.
-	report, ctx := newStopReport(ctx, spec.Adapter)
+	report, ctx := newStopReport(ctx, clock.owner, spec.Adapter)
 
 	cmd, s, problem := commandAndServer(ctx, spec, p, launch, runDir, words, version, &net.ListenConfig{})
 	if problem == "" {

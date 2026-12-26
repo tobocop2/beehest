@@ -886,7 +886,7 @@ func (t *sessionTap) keepFirst() {
 
 // addCost records the dollars and the tokens that one line holds. The caller holds the lock.
 func (t *sessionTap) addCost(seen agent.Seen) {
-	t.cost = cmp.Or(seen.Cost, t.cost)
+	t.cost = max(t.cost, seen.Cost) // the total of a session does not go down, also not in a line after a stop
 	t.turns += seen.Turn
 	t.unsplit = t.unsplit || (seen.Cost > 0 && !seen.TurnPriced)
 

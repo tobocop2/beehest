@@ -47,6 +47,14 @@ func TestAgents_ATimedOutStepCostsWhatTheCLIReportsAsAnEstimate(t *testing.T) {
 	assert.False(t, result.Partial)
 }
 
+func TestAgents_ALowerCostAfterTheStopDoesNotReplaceAHigherOne(t *testing.T) {
+	t.Parallel()
+
+	result := stoppedCost(t, "2.1.358", `echo '{"type":"result","subtype":"success","total_cost_usd":1}'`+"\n")
+
+	assert.InDelta(t, 1.0, result.Cost, 1e-12)
+}
+
 func TestAgents_ACostFromBeforeTheStopOfAnOlderCLIIsPartial(t *testing.T) {
 	t.Parallel()
 
