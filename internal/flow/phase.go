@@ -204,6 +204,7 @@ func (e *Engine) runAgent(ctx, claim context.Context, holder *attempt, in PhaseI
 func (e *Engine) runRequest(ctx, agentCtx context.Context, in PhaseInput, execution string, lost *LostRun, request AgentRequest) (PhaseOutput, error) {
 	start := e.trackStart(ctx, in, &request)
 	result, err := e.deps.Agents.Run(agentCtx, request)
+	adviseMissingCommit(err, in.Run, in.Item)
 
 	out, err := e.finishAgent(ctx, in, execution, lost, result, err)
 	out.StartTracked = start()
@@ -628,10 +629,19 @@ func phaseEnd(in PhaseInput, out PhaseOutput, now time.Time) error {
 	}
 
 	if out.Outcome != agent.OutcomeExited || out.ExitCode != 0 {
-		return fmt.Errorf("%s of item %s ended as %s (exit %d): %s. Fix the cause, then run beehest resume %s", failedStep(in, out.Outcome), in.Item, out.Outcome, out.ExitCode, out.Note, in.Item)
+		return fmt.Errorf("%s of item %s ended as %s (exit %d): %s", failedStep(in, out.Outcome), in.Item, out.Outcome, out.ExitCode, noteAndNext(in, out.Note))
 	}
 
 	return nil
+}
+
+// noteAndNext is the note of a failed phase with the command that works after it.
+func noteAndNext(in PhaseInput, note string) string {
+	if next, isPass := failedPassStep(in.Run, in.Item); isPass {
+		return note + ". Fix the cause. " + next
+	}
+
+	return note + ". Fix the cause, then run beehest resume " + in.Item
 }
 
 // failedStep names the step in the error of a phase. A run that a limit ended has the name of its call too, because the limit of one step is what the owner changes.

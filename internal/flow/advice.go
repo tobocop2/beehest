@@ -4,7 +4,10 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
+
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
 // The hints that name a command for a run that stopped, failed or is still open take the command from here.
@@ -69,6 +72,41 @@ func nextStep(meant run, item string) string {
 		return fmt.Sprintf("Run %s to end it, then run beehest run %s", cancelCommand(meant, item), item)
 	case !pass && (meant.failed() || stateOf(meant.Status.Status) == runCancelled):
 		return fmt.Sprintf("Run beehest resume %s to continue it from its last finished step", item)
+	}
+
+	return fmt.Sprintf("Run beehest run %s to start again", item)
+}
+
+// afterFailure is the sentence that names the commands which work once the run with the id id has failed, for the error that ends that run.
+func afterFailure(id, item string) string {
+	return nextStep(run{Status: dbos.WorkflowStatus{ID: id, Status: dbos.WorkflowStatusError}}, item)
+}
+
+// failedPassStep is afterFailure of a pass of a round, whose error cannot name beehest resume. isPass is false for any other run.
+func failedPassStep(id, item string) (next string, isPass bool) {
+	if _, _, isPass = passOfRun(id); !isPass {
+		return "", false
+	}
+
+	return afterFailure(id, item), true
+}
+
+// adviseMissingCommit gives the error of a commit that a pass of a round cannot read the commands which work after a failed pass.
+func adviseMissingCommit(err error, id, item string) {
+	var missing *worktree.MissingCommitError
+	if !errors.As(err, &missing) {
+		return
+	}
+
+	if next, isPass := failedPassStep(id, item); isPass {
+		missing.Next = next
+	}
+}
+
+// refusedResumeStep is the command that works for reached, the run that beehest resume refused because it is not canceled or failed.
+func refusedResumeStep(reached run, item string) string {
+	if !reached.terminal() {
+		return fmt.Sprintf("Run beehest run %s to wait for it", item)
 	}
 
 	return fmt.Sprintf("Run beehest run %s to start again", item)

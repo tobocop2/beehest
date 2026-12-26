@@ -544,7 +544,7 @@ func (c *Client) requireResumable(item string, last run) error {
 			return err
 		}
 
-		return fmt.Errorf("%w: %s is %s and only a cancelled or failed run resumes. %s", ErrWrongState, last.Status.ID, state, cmp.Or(next, "Run beehest run "+item+" to start again")) //nolint:misspell // user-facing state word, same as runCancelled
+		return fmt.Errorf("%w: %s is %s and only a cancelled or failed run resumes. %s", ErrWrongState, last.Status.ID, state, cmp.Or(next, refusedResumeStep(last, item))) //nolint:misspell // user-facing state word, same as runCancelled
 	}
 
 	if last.Status.ApplicationVersion != c.version {

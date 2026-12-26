@@ -69,6 +69,23 @@ func CheckoutAt(ctx context.Context, request Review, dir string, clone Source, f
 	return copyForReview(ctx, dir, tmp, request.At, clone, false)
 }
 
+// MissingCommitError is the refusal of a step that reads a commit which the clone of its item does not hold.
+type MissingCommitError struct {
+	Item, At string
+	// Next is the sentence that names the commands which work. Empty means a cancel of the item and a new run.
+	Next string
+	Err  error
+}
+
+func (e *MissingCommitError) Error() string {
+	next := cmp.Or(e.Next, fmt.Sprintf("Start the item again: beehest cancel %s, then beehest run %s", e.Item, e.Item))
+
+	return fmt.Sprintf("the clone of item %s does not hold the commit %s that the step reads. %s: %v", e.Item, e.At, next, e.Err)
+}
+
+// Unwrap returns the error of git.
+func (e *MissingCommitError) Unwrap() error { return e.Err }
+
 // held fails when the clone of the item does not hold the commit At. A review with no commit reads the head of the item, which the clone holds.
 func (r Review) held(ctx context.Context, dir string, clone Source) error {
 	if r.At == "" {
@@ -76,7 +93,7 @@ func (r Review) held(ctx context.Context, dir string, clone Source) error {
 	}
 
 	if _, err := gitIn(proc.WithReadOnly(ctx), clone.Git.Runner(dir, 0), "cat-file", "-e", r.At+"^{commit}"); err != nil {
-		return fmt.Errorf("the clone of item %s does not hold the commit %s that the step reads. Start the item again: beehest cancel %s, then beehest run %s: %w", r.Item, r.At, r.Item, r.Item, err)
+		return &MissingCommitError{Item: r.Item, At: r.At, Err: err}
 	}
 
 	return nil

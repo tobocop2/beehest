@@ -412,16 +412,21 @@ func (e *Engine) claimed(run, item string) (context.Context, error) {
 
 	_, claim, reason, _ := e.holds.distrust(run, e.deps.Clock)
 
-	return claim, e.lostError(item, reason)
+	return claim, e.lostError(run, item, reason)
 }
 
-// lostError returns errClaimLost with the reason, or nil for an empty reason.
-func (e *Engine) lostError(item, reason string) error {
+// lostError returns errClaimLost with the reason and the command that works after it, or nil for an empty reason. run is the id of the run that lost the claim.
+func (e *Engine) lostError(run, item, reason string) error {
 	if reason == "" {
 		return nil
 	}
 
-	return fmt.Errorf("%w: item %s: %s. Run beehest resume %s to claim it again", errClaimLost, item, e.redact(reason), item)
+	next, isPass := failedPassStep(run, item)
+	if !isPass {
+		next = fmt.Sprintf("Run beehest resume %s to claim it again", item)
+	}
+
+	return fmt.Errorf("%w: item %s: %s. %s", errClaimLost, item, e.redact(reason), next)
 }
 
 // awaitClaim returns the context of the claim once the run that queued the phase holds a trusted claim. A run that has no first trust yet is waited for while it is open,
@@ -466,7 +471,7 @@ func (e *Engine) waitOrStop(in PhaseInput, reason string, early bool, graceEnd t
 		}
 	}
 
-	return e.lostError(in.Item, reason)
+	return e.lostError(in.Run, in.Item, reason)
 }
 
 // runOpen reports whether the run with this id is in the store and has not ended.
