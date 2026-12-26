@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"sync/atomic"
@@ -12,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/store/storetest"
 )
 
@@ -405,6 +407,116 @@ func TestOtherBuild_ARunWhoseFileChangedMovesToTheNewBuildAndEnds(t *testing.T) 
 		return err == nil && found && last.Status.Status == dbos.WorkflowStatusSuccess
 	}))
 	assert.Equal(t, []string{"new"}, h.commands.ranBy("21"))
+}
+
+// joinedHostJobs is a cutHostJobs whose later waits for the job of the cut item end only when the round has spawned again, so the item is open until then.
+type joinedHostJobs struct {
+	*cutHostJobs
+
+	joined chan struct{}
+}
+
+func (h joinedHostJobs) Await(ctx context.Context, request CommandRequest, id model.JobID) (CommandOutput, error) {
+	if request.Item == h.cut && h.job.runs.Load() > 0 {
+		select {
+		case <-h.joined:
+		case <-ctx.Done():
+			return CommandOutput{}, ctx.Err()
+		}
+	}
+
+	return h.cutHostJobs.Await(ctx, request, id)
+}
+
+// newJoinedRig is a job rig whose item 22 has a job on a host. The later waits for that job end when the round comes to its command hold the second time.
+func newJoinedRig(h *harness) (*jobRig, joinedHostJobs) {
+	rig := newJobRig(h, 3, []string{"21"}, "22")
+	jobs := joinedHostJobs{cutHostJobs: &cutHostJobs{cut: "22", job: rig.job, submits: map[string]int{}}, joined: make(chan struct{})}
+	h.commands.jobs = jobs
+
+	var holds atomic.Int32
+
+	before := h.commands.before
+	h.commands.before = func(ctx context.Context, request CommandRequest) error {
+		if request.Run[0] == "hold" && holds.Add(1) == 2 {
+			close(jobs.joined)
+		}
+
+		return before(ctx, request)
+	}
+
+	return rig, jobs
+}
+
+// movedInItsOwnRun checks that the item has the one run that the old version started, and that the run has the new version.
+func movedInItsOwnRun(t *testing.T, engine *Engine, item string) {
+	t.Helper()
+
+	last, _, err := latestRun(engine.store(), item)
+	require.NoError(t, err)
+	assert.Equal(t, 1, attempts(t, engine, item), "item %s goes on in its own run", item)
+	assert.Equal(t, otherBuild, last.Status.ApplicationVersion, "item %s moved", item)
+}
+
+// A round of an old version spawned each item with a call of its own and failed while item 22 had a job on a host. After the move each spawn call gets back the
+// run that it started, and no job goes to the host again. An open run does not move with a failed round, so a person moves it first.
+func TestOtherBuild_ARoundOfAnOldBuildWithAPendingJobGoesOnWithItsOwnRunsAfterTheMove(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct {
+		gathers string
+		left    dbos.WorkflowStatusType
+		moves   []string
+	}{
+		"the raise canceled the job": {`    gather(a.runs + b.runs, fail = "raise", name = "fan")
+`, dbos.WorkflowStatusCancelled, []string{testItem}},
+		"the job is still open": {`    gather(a.runs, fail = "raise", name = "first")
+    gather(b.runs, fail = "raise", name = "second")
+`, dbos.WorkflowStatusPending, []string{"22", testItem}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			onBothStores(t, func(t *testing.T, h *harness) {
+				t.Helper()
+
+				rig, jobs := newJoinedRig(h)
+
+				file := writeFlow(t, `def worker(item):
+    command(name = "build", run = ["build"])
+`+slotJob+`
+
+def main(item):
+    a = spawn(items = ["21"], entry = "worker", name = "a")
+    b = spawn(items = ["22"], entry = "worker", name = "b")
+    command(name = "hold", run = ["hold"])
+`+c.gathers)
+				old := h.engine(t)
+
+				_, err := old.RunFile(testItem, testProject, file, modeOff())
+				require.ErrorContains(t, err, "did not finish")
+				require.Equal(t, c.left, childStatus(t, old, "22"))
+
+				if c.left == dbos.WorkflowStatusCancelled {
+					waitOn(t, condition(func() bool { h.tick(t); return rig.job.ended.Load() }))
+				}
+
+				next := upgraded(t, h, old)
+
+				expireLease(h)
+
+				for _, item := range c.moves {
+					require.NoError(t, h.client(t, otherBuild).ResumeOnThisBuild(item))
+				}
+
+				rig.ends(t, next)
+				assert.Equal(t, map[string]int{"21": 1, "22": 1}, jobs.submitted(), "each job goes to the host once")
+
+				movedInItsOwnRun(t, next, "21")
+				movedInItsOwnRun(t, next, "22")
+			})
+		})
+	}
 }
 
 func TestOtherBuild_TheStartSaysThatRunsOfAnotherBuildAreOpen(t *testing.T) {
