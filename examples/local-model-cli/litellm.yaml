@@ -1,0 +1,13 @@
+# LiteLLM answers the API of Codex (responses) and of Gemini (generateContent), and calls the chat completions of lilbee.
+model_list:
+  - model_name: "*"  # every model name that a CLI asks for goes to the one local model
+    litellm_params:
+      model: hosted_vllm/unsloth/Qwen3.5-9B-GGUF/Qwen3.5-9B-Q4_K_M.gguf
+      api_base: http://127.0.0.1:8080/v1
+      api_key: os.environ/LILBEE_TOKEN
+      use_chat_completions_api: true  # lilbee has no responses route, so this line is required
+litellm_settings:
+  telemetry: false
+  drop_params: true
+general_settings:
+  master_key: os.environ/LOCAL_MODEL_KEY  # the key that a runner names in api_key_env

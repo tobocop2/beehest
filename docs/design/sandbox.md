@@ -332,6 +332,20 @@ Write the host as `127.0.0.1` or `localhost`. For `localhost` in another form, s
 
 If the call fails, or its answer cannot be read, the step starts with no loopback port, and its note says so. The note leaves out the error text of OpenCode, because OpenCode can print the whole config there, with the keys in it.
 
+### A model server of your own
+
+A Codex or Gemini runner can name the address of its model server with `base_url`, and the variable that holds its key with `api_key_env`. beehest gives Gemini the address in `GOOGLE_GEMINI_BASE_URL` and the key in `GEMINI_API_KEY`; with no `api_key_env`, the key is a fixed placeholder. beehest gives Codex the address as a model provider on its command line, and the key only in the variable that `api_key_env` names. The key is in no process argument and no workflow file, and the logs and the store redact it. The shell of the step can read it.
+
+For a confined step, the rule for the network is this:
+
+- If the host of `base_url` is this machine (`127.0.0.1`, `localhost`, or `[::1]`), the step reaches its port and no other port of the machine. The CLI calls it directly, not through the proxy. The step needs no `network` entry. Do not add the host to `network`: the proxy would then connect to every port of the machine.
+- If the host is another machine, `base_url` opens nothing. Name the host in `sandbox(network = [...])` of the step.
+- Forms of this machine that do not open a port, such as `0.0.0.0`, `LOCALHOST` and `127.1`, are refused when the config loads.
+
+On Linux, a step with a loopback port needs bubblewrap, and `[::1]` does not work there, because the bridge of the sandbox carries IPv4 only. On macOS, the port also opens on the other addresses of this host, as [OpenCode and its own server](#opencode-and-its-own-server) says. Codex has no sandbox in beehest, so a Codex step runs with `sandbox = "off"`.
+
+Claude runners refuse `base_url`. An OpenCode runner refuses it too: OpenCode reads the address from its own `opencode.json`.
+
 ## The gate under the sandbox
 
 When a project turns the sandbox on and builds on this machine, the gate command runs under a sandbox enforcer.

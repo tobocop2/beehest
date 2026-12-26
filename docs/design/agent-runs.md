@@ -114,6 +114,7 @@ A step author must know these limits:
 - **The final text is the last whole message.** Gemini sends a message in chunks. The adapter joins the chunks, and a tool call starts a new message.
 - **No skill proof.** The profile has no skill line, so a step with the `skill` keyword does not start on Gemini.
 - **A lost run starts again.** The adapter returns a transcript path that no file holds, so a step after a lost run starts again with the note.
+- **A runner can name a model server.** With `base_url`, the CLI calls that server and needs no Google sign-in (see [a model server of your own](sandbox.md#a-model-server-of-your-own)).
 - **Not proven with a hosted model, and not recorded on a real install.** The sandbox tests run a stand-in program under the enforcer, not the Gemini binary. The tests use streams that follow the output types of Gemini 0.72.0. A recording of a real run, and a run with a hosted model, are owed. A sandboxed step of the real Gemini 0.72.0 does not start on macOS, because the run does not copy the login method and the trusted folders of the runner.
 
 ### The process of the CLI
