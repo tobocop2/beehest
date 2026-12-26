@@ -18,9 +18,9 @@ const trustVar = "GEMINI_CLI_TRUST_WORKSPACE"
 const settingsName = "settings.json"
 
 // workConfig returns the file or folder of the work folder dir that a trusted Gemini loads as configuration and that can change what the run does, or "" for none:
-// the settings of the project, with their hooks and servers, and its own agents. A path that cannot be checked counts too.
+// the settings of the project, with their hooks and servers, its own agents and its own commands. A path that cannot be checked counts too.
 func workConfig(dir string) string {
-	for _, name := range []string{settingsName, "agents"} {
+	for _, name := range []string{settingsName, "agents", "commands"} {
 		if path, _, err := agent.StatWorkEntry(dir, settingsFolder+"/"+name); !agent.Absent(err) {
 			return path
 		}

@@ -89,7 +89,7 @@ func TestPlain_TheWorkFolderIsNotTrustedByBeehest(t *testing.T) {
 func TestSandbox_AWorkFolderWithAConfigurationOfGeminiIsRefused(t *testing.T) {
 	t.Parallel()
 
-	for _, name := range []string{".gemini/settings.json", ".gemini/agents/helper.md"} {
+	for _, name := range []string{".gemini/settings.json", ".gemini/agents/helper.md", ".gemini/commands/review.toml"} {
 		dir := t.TempDir()
 		put(t, dir, name, "{}")
 
@@ -277,6 +277,10 @@ func TestLaunch_AWorkSkillThatCannotBeDecidedIsRefused(t *testing.T) {
 		"a quoted key in no YAML":      {written(spot, "---\nname: other\n\"name\": review\n[a]: b\n---\n"), spot, true},
 		"an alias name in no YAML":     {written(spot, "---\nname: *x\na: b: c\n---\n"), spot, true},
 		"a head that does not end":     {written(spot, "---\nname: other\n"), spot, true},
+		"a line separator":             {written(spot, "---\na: 1 # c\u2028b: '\n\"name\": review\ndescription: d\n# '\n---"), spot, true},
+		"a paragraph separator":        {written(spot, "---\na: 1 # c\u2029b: '\n\"name\": review\ndescription: d\n# '\n---"), spot, true},
+		"a next line character":        {written(spot, "---\na: 1 # c\u0085b: '\n\"name\": review\ndescription: d\n# '\n---"), spot, true},
+		"a byte order mark in a name":  {written(spot, "---\nname: \ufeffreview\ndescription: d\n...\nx: 1\n---"), spot, true},
 		"a pipe":                       {piped(spot), spot, true},
 		"a link file":                  {linked(spot, "nowhere"), spot, true},
 		"a link skill":                 {linked(".gemini/skills/x", "nowhere"), ".gemini/skills/x", true},
