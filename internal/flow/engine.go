@@ -233,9 +233,11 @@ type Engine struct {
 	ledger *ledger.Ledger
 	// inbox holds the messages to the runs. The retention deletes the messages of a run before the run.
 	inbox *inbox.Store
-	// database is where the state lives, and releaseDatabase gives up the lock that this engine holds on a Postgres database. On SQLite the release does nothing.
-	database        config.Database
-	releaseDatabase func() error
+	// database is where the state lives, and holder is the lock that this engine holds on a Postgres database. It is nil on SQLite.
+	database config.Database
+	holder   *engineLock
+	// outage counts the connection errors that the log holds back while the Postgres server does not answer.
+	outage *outage
 	// places is the open handle for the raw reads of the store. Shutdown closes it.
 	places *placeStore
 	// walksOneRun is true for the engine of a dry run: the end of a round run records the pass that next_pass asked for and starts no run of it.
@@ -405,9 +407,10 @@ func newEngine(opts Options, deps Deps, state store, held *flock.Flock, registry
 	redact := runRedactor(opts.Env)
 
 	engine := &Engine{
-		registry: registry, checker: workflow.NewChecker(registry.Table()), deps: deps, maxConcurrent: opts.MaxConcurrent, maxWaiting: opts.MaxWaiting, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxBudget: opts.MaxBudget, maxRunBudget: opts.MaxRunBudget, maxTreeBudget: opts.MaxTreeBudget, maxWeekBudget: opts.MaxWeekBudget, freeModels: opts.FreeModels, reviewPoll: opts.ReviewPoll, reviewLookbackDays: cmp.Or(opts.ReviewLookbackDays, config.DefaultReviewLookbackDays), retention: opts.Retention, keepRuns: opts.KeepRuns, concurrency: opts.Concurrency, limited: make(chan limitSignal, limitSignals), overCap: opts.OverCap, serving: opts.Mode == ModeServe, setSchedule: (*Engine).schedulePoll, env: opts.Env, version: applicationVersion(opts.Version), dir: state.dir, database: opts.Database, log: state.log, lock: held, redact: redact, logger: newLogger(state.log, redact),
+		registry: registry, checker: workflow.NewChecker(registry.Table()), deps: deps, maxConcurrent: opts.MaxConcurrent, maxWaiting: opts.MaxWaiting, perLogin: cmp.Or(opts.PerLogin, config.DefaultPerLogin), maxBudget: opts.MaxBudget, maxRunBudget: opts.MaxRunBudget, maxTreeBudget: opts.MaxTreeBudget, maxWeekBudget: opts.MaxWeekBudget, freeModels: opts.FreeModels, reviewPoll: opts.ReviewPoll, reviewLookbackDays: cmp.Or(opts.ReviewLookbackDays, config.DefaultReviewLookbackDays), retention: opts.Retention, keepRuns: opts.KeepRuns, concurrency: opts.Concurrency, limited: make(chan limitSignal, limitSignals), overCap: opts.OverCap, serving: opts.Mode == ModeServe, setSchedule: (*Engine).schedulePoll, env: opts.Env, version: applicationVersion(opts.Version), dir: state.dir, database: opts.Database, log: state.log, lock: held, redact: redact,
 		procs: &groups{path: groupsFile(state.dir), stop: proc.StopScope}, tickEnd: make(chan struct{}), progress: &progress{out: opts.Progress, redact: redact},
 	}
+	engine.logger, engine.outage = newStoreLogger(state.log, redact, opts.Database)
 	warnShortSecrets(engine.logger, opts.Env)
 
 	if deps.Commands != nil {
@@ -454,40 +457,48 @@ func (e *Engine) registered(ctx context.Context, err error) (*Engine, error) {
 	return nil, errors.Join(err, e.Shutdown(ctx))
 }
 
-// ownStores is what beehest itself keeps open beside the workflow store: the ledger, the inbox, and the lock of the database that release gives up.
+// ownStores is what beehest itself keeps open beside the workflow store: the ledger, the inbox, and the lock of the database.
 type ownStores struct {
-	ledger  *ledger.Ledger
-	inbox   *inbox.Store
-	release func() error
+	ledger *ledger.Ledger
+	inbox  *inbox.Store
+	holder *engineLock
 }
 
 // close closes the stores and gives up the lock.
-func (o ownStores) close() error { return errors.Join(o.inbox.Close(), o.ledger.Close(), o.release()) }
+func (o ownStores) close() error {
+	defer o.holder.release()
+
+	return errors.Join(o.inbox.Close(), o.ledger.Close())
+}
 
 // openStores takes the lock of the database and opens the ledger and the inbox. A failure leaves nothing open.
-func openStores(ctx context.Context, opts Options, state store) (ownStores, error) {
-	release, err := holdDatabase(ctx, opts.Database)
+func (e *Engine) openStores(ctx context.Context, opts Options, state store) (ownStores, error) {
+	holder, err := holdDatabase(ctx, opts.Database, e.deps.Clock.GiveUp, e.logger, e.outage.over)
 	if err != nil {
 		return ownStores{}, err
 	}
 
 	held, err := ledger.Open(ctx, opts.Database, state.dir)
 	if err != nil {
-		return ownStores{}, errors.Join(err, release())
+		holder.release()
+
+		return ownStores{}, err
 	}
 
 	box, err := inbox.Open(ctx, opts.Database, state.dir)
 	if err != nil {
-		return ownStores{}, errors.Join(err, held.Close(), release())
+		holder.release()
+
+		return ownStores{}, errors.Join(err, held.Close())
 	}
 
-	return ownStores{ledger: held, inbox: box, release: release}, nil
+	return ownStores{ledger: held, inbox: box, holder: holder}, nil
 }
 
 // open opens the ledger, the inbox and the workflow store. The engine does not take the cancel of ctx.
 // A failure leaves nothing open.
 func (e *Engine) open(ctx context.Context, opts Options, state store) error {
-	own, err := openStores(ctx, opts, state)
+	own, err := e.openStores(ctx, opts, state)
 	if err != nil {
 		return err
 	}
@@ -502,7 +513,7 @@ func (e *Engine) open(ctx context.Context, opts Options, state store) error {
 		return errors.Join(fmt.Errorf("open the workflow store: %s", opts.Database.Redact(err.Error())), own.close())
 	}
 
-	e.ctx, e.ledger, e.inbox, e.releaseDatabase = flowCtx, own.ledger, own.inbox, own.release
+	e.ctx, e.ledger, e.inbox, e.holder = flowCtx, own.ledger, own.inbox, own.holder
 	e.places = newPlaceStore(opts.Database, state.dir)
 
 	return nil
@@ -702,8 +713,12 @@ func (e *Engine) sayResumedOff() error {
 	return nil
 }
 
-// launchAndSchedule launches the workflow engine, then sets the schedule of the review poll. A schedule that fails does not fail the launch.
+// launchAndSchedule waits for the takeover of the database, launches the workflow engine, then sets the schedule of the review poll. A schedule that fails does not fail the launch.
 func (e *Engine) launchAndSchedule() error {
+	if err := e.awaitTakeover(); err != nil {
+		return err
+	}
+
 	if err := e.refreshPlaces(); err != nil {
 		return err
 	}
@@ -1163,37 +1178,6 @@ func heldLogin(row dbos.WorkflowStatus) (string, error) {
 	}
 
 	return in.Login, nil
-}
-
-// Shutdown stops the workers and closes the log. Runs that are not finished resume at the next Launch.
-// The stops of the agent scopes run even when ctx is canceled. A second call returns the result of the first.
-func (e *Engine) Shutdown(ctx context.Context) error {
-	e.down.Do(func() { e.downErr = e.shutdown(ctx) })
-
-	return e.downErr
-}
-
-func (e *Engine) shutdown(ctx context.Context) error {
-	e.refuseStarts()
-	close(e.tickEnd)
-	e.tickRun.Wait()
-	e.cutCanceled()
-
-	stopped := make(chan error, 1)
-
-	go func() { stopped <- dbos.Shutdown(e.ctx, shutdownTimeout) }()
-
-	// dbos.Shutdown cancels the runs first and then waits for them. The agents die only after the cancel:
-	// an agent that dies before it would end its phase as failed, and the run would not stay open.
-	<-e.ctx.Done()
-
-	killed := e.killAgents(ctx)
-	waited := <-stopped
-
-	e.callers.Wait()
-	e.holds.clear()
-
-	return errors.Join(killed, waited, e.ledger.Close(), e.places.Close(), e.inbox.Close(), e.releaseDatabase(), e.log.Close(), removeEngineFiles(e.dir), e.lock.Unlock())
 }
 
 // killAgents stops the scope and kills the group of each recorded agent. A scope that cannot stop is logged.

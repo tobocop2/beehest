@@ -45,15 +45,6 @@ func endedOf(engine *Engine, id string) chan struct{} {
 	return nil
 }
 
-func isClosed(ch chan struct{}) bool {
-	select {
-	case <-ch:
-		return true
-	default:
-		return false
-	}
-}
-
 // resumeRig starts an engine whose store runs the hook once, before or after the read of the canceled runs in a tick.
 func resumeRig(t *testing.T, before bool) (*harness, *Engine, *Client, *listHook) {
 	t.Helper()

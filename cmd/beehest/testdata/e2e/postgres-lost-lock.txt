@@ -1,0 +1,21 @@
+# The Postgres server ends the connection that holds the lock of an engine. The engine takes the lock again and goes on, and a second engine on the database is refused as before.
+[!postgres] skip 'BEEHEST_TEST_POSTGRES is not set, so the engine has no database lock to lose'
+
+pgdatabase
+isolate
+example local/project.star config/projects/local.star
+replace config/projects/local.star '~/work/your-repo' $WORK/origin
+fixture oldrun/runners.star config/runners.star
+subst config/runners.star
+
+exec beehestreal serve &serve&
+waitstatus 'engine: serve, pid'
+dbquery true 'SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = ''advisory'' AND objid = 4131305 AND database = (SELECT oid FROM pg_database WHERE datname = current_database())'
+waitline state/flow.log 'the database is back, and this engine holds its lock again'
+
+env BEEHEST_STATE_DIR=$WORK/state-second
+! exec beehestreal serve
+stderr 'another engine holds this database at'
+
+kill -INT serve
+wait serve

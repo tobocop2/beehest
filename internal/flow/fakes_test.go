@@ -787,6 +787,10 @@ func (l *fakeLifecycle) seen() []string {
 
 // harness holds the fakes and the options of one test. Each engine of the test shares one state folder.
 type harness struct {
+	// giveUp is the time that the engine tries to take the lock of its Postgres database again. 0 is the time of the product.
+	giveUp time.Duration
+	// takeover is the time that an engine waits before it resumes the open runs of a Postgres database. 0 is a millisecond.
+	takeover  time.Duration
 	agents    *fakeAgents
 	gate      *fakeGate
 	logins    fakeLogins
@@ -925,7 +929,7 @@ func (h *harness) deps() Deps {
 	deps := Deps{
 		Agents: h.agents, Gate: h.gate, GateAt: gatesAt(h.gate), Logins: h.logins, Lifecycle: h.life, Forge: h.forge, Trees: h.trees, Beats: h.beats, Commands: h.commands, Rounds: fakeRounds{commands: h.commands}, Items: h.items, Writer: h.writer, Reader: h.reader, ReaderTrackers: h.readers,
 		Kept:  []error{errFake},
-		Clock: clock{Tick: h.ticks, Adapt: h.adapt, Poll: storePoll, Settle: cmp.Or(h.sleep, time.Millisecond), Queued: cmp.Or(h.sleep, time.Millisecond), Watch: cmp.Or(h.sleep, time.Millisecond), CommentsFirst: cmp.Or(h.sleep, time.Millisecond), CommentsCap: cmp.Or(h.sleep, time.Millisecond), Draft: h.draft, Wall: h.wall, Reading: h.reading, CapWait: cmp.Or(h.capWait, time.Millisecond), Overload: cmp.Or(h.overload, time.Millisecond), LostPoll: cmp.Or(h.lostPoll, time.Millisecond), JobStop: h.jobStop, Window: h.window},
+		Clock: clock{Takeover: cmp.Or(h.takeover, time.Millisecond), GiveUp: h.giveUp, Tick: h.ticks, Adapt: h.adapt, Poll: storePoll, Settle: cmp.Or(h.sleep, time.Millisecond), Queued: cmp.Or(h.sleep, time.Millisecond), Watch: cmp.Or(h.sleep, time.Millisecond), CommentsFirst: cmp.Or(h.sleep, time.Millisecond), CommentsCap: cmp.Or(h.sleep, time.Millisecond), Draft: h.draft, Wall: h.wall, Reading: h.reading, CapWait: cmp.Or(h.capWait, time.Millisecond), Overload: cmp.Or(h.overload, time.Millisecond), LostPoll: cmp.Or(h.lostPoll, time.Millisecond), JobStop: h.jobStop, Window: h.window},
 	}
 	if h.rounds != nil {
 		deps.Rounds = h.rounds
