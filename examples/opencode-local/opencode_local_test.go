@@ -139,3 +139,13 @@ func TestConfig_ThePriceLineDeclaresTheModelOfTheWorkflowFree(t *testing.T) {
 	require.NotNil(t, found)
 	require.Contains(t, string(runners), `price(model = "`+string(found[1])+`", input = 0, output = 0)`)
 }
+
+// The init template has the test that runs both commands. This file has its own gate loop, so it holds the same advice.
+func TestWorkflow_TheStopAfterGatesWithNoVerdictNamesCancelThenRun(t *testing.T) {
+	t.Parallel()
+
+	text, err := os.ReadFile("workflow.star")
+	require.NoError(t, err)
+
+	require.Regexp(t, `(?m)^\s*fail\("REFUSE: the gate gave no verdict .* Then run beehest cancel %s, then beehest run %s\."`, string(text))
+}

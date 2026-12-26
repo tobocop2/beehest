@@ -146,7 +146,7 @@ func (c *Client) movable(ctx context.Context, item, named string) (run, bool, er
 	}
 
 	if last.terminal() {
-		return last, false, fmt.Errorf("%w: %s ended before it could move to this build. Run beehest run %s again", ErrWrongState, last.Status.ID, item)
+		return last, false, fmt.Errorf("%w: %s ended before it could move to this build. %s", ErrWrongState, last.Status.ID, movedStep(last, item))
 	}
 
 	if err := c.requireMovable(ctx, item, last); err != nil {

@@ -1,12 +1,17 @@
 package flow
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
 
@@ -126,4 +131,89 @@ func TestHints_TheErrorOfAFailedPhaseNamesOneWayOnForTheRunItEnds(t *testing.T) 
 			require.EqualError(t, err, tc.want)
 		})
 	}
+}
+
+func TestHints_AForkWhoseCommitTheCloneLacksNamesCommandsThatWorkForTheLastRun(t *testing.T) {
+	t.Parallel()
+
+	missing := fmt.Errorf("the clone lacks it: %w", worktree.ErrNoForkCommit)
+
+	t.Run("the refusal of the fork", func(t *testing.T) {
+		t.Parallel()
+
+		_, _, client, placer := editedRun(t)
+		placer.err = missing
+
+		_, err := client.Fork(ForkRequest{Run: testRun, Step: "command:show#1"})
+
+		require.ErrorIs(t, err, errBadFork)
+		require.Equal(t, []string{"run " + testItem}, namedCommands(err), "%v", err)
+	})
+
+	t.Run("a finished run", func(t *testing.T) {
+		t.Parallel()
+
+		s, _ := hintItem(t, bodyFlow("pass"), 0)
+
+		err := s.client.startAgain(testItem, missing)
+
+		require.Equal(t, []string{"run " + testItem}, namedCommands(err), "%v", err)
+		require.NoError(t, hintRun(t, s, testItem), "the command of the hint works")
+	})
+
+	t.Run("a failed run", func(t *testing.T) {
+		t.Parallel()
+
+		s, h := hintItem(t, bodyFlow(`fail("boom")`), 0)
+
+		err := s.client.startAgain(testItem, missing)
+
+		require.Equal(t, []string{"cancel " + testItem, "run " + testItem}, namedCommands(err), "%v", err)
+		require.NoError(t, s.client.Cancel(testItem), "the first command of the hint works")
+		h.tick(t)
+		require.NoError(t, hintRun(t, s, testItem), "the second command of the hint works")
+	})
+}
+
+func TestHints_AMoveOfAFailedRunThatEndedNamesCommandsThatWork(t *testing.T) {
+	t.Parallel()
+
+	_, h := hintItem(t, bodyFlow(`fail("boom")`), 0)
+	client := h.client(t, otherBuild)
+
+	err := client.moveNamed(t.Context(), attemptPlan{Join: testRun, Move: true}, testItem, "")
+
+	require.ErrorContains(t, err, "ended before it could move")
+	require.ErrorContains(t, err, "beehest resume "+testItem+" --on-this-build")
+	require.Equal(t, []string{"resume " + testItem}, namedCommands(err), "%v", err)
+	require.NoError(t, client.ResumeOnThisBuild(testItem), "the command of the hint works")
+}
+
+func TestHints_TheAdviceOfAShippedWorkflowWorksAfterGatesWithNoVerdict(t *testing.T) {
+	t.Parallel()
+
+	rig := newAgentRig(t)
+	folder := filepath.Join(t.TempDir(), "shipped")
+	require.NoError(t, os.CopyFS(folder, os.DirFS(filepath.Join("..", "cli", "initfiles"))))
+
+	rig.h.facts = func(string) model.Project { return model.Project{Name: testProject, BaseBranch: "main"} }
+	rig.h.writer = newFakeWriter()
+	rig.h.agents.result = func(AgentRequest) agent.Result { return costing(1) }
+
+	none := voidGate("the host gave nothing")
+	rig.h.gate.results = []GateResult{{Passed: true, Head: rig.head}, none, none, none}
+
+	engine := rig.h.engine(t)
+	client := rig.h.client(t, testVersion)
+
+	_, err := engine.RunFile(testItem, testProject, filepath.Join(folder, "workflow.star"), modeOff())
+
+	require.ErrorContains(t, err, "the gate gave no verdict 3 times in a row")
+	require.Equal(t, []string{"cancel " + testItem, "run " + testItem}, namedCommands(err), "%v", err)
+
+	require.NoError(t, client.Cancel(testItem), "the first command of the hint works")
+	rig.h.tick(t)
+	require.NoError(t, hintRun(t, hintState{engine: engine}, testItem), "the second command of the hint works")
+
+	assert.Equal(t, runDone, stateOfRun(t, client, runID(testItem, 2)))
 }

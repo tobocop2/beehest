@@ -83,7 +83,7 @@ def judged(item, rerun_void):
         if not rerun_void or not is_void(check):
             return check
 
-    fail("REFUSE: the gate gave no verdict %d times in a row. The steps with no result: %s. The code was not judged. Fix the host or the gate command, then run beehest run %s again." % (VOID_LIMIT, void_names(check), item.id))
+    fail("REFUSE: the gate gave no verdict %d times in a row. The steps with no result: %s. The code was not judged. Fix the host or the gate command. Then run beehest cancel %s, then beehest run %s." % (VOID_LIMIT, void_names(check), item.id, item.id))
 
 # The first answer to a fix that made no commit.
 AGAIN = "check the commit again"

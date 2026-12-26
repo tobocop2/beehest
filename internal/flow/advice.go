@@ -103,6 +103,15 @@ func adviseMissingCommit(err error, id, item string) {
 	}
 }
 
+// movedStep is the command that works for last, a run of another build that ended before it could move. beehest resume moves a failed run only with --on-this-build.
+func movedStep(last run, item string) string {
+	if _, isPass := failedPassStep(last.Status.ID, item); isPass || !last.failed() {
+		return nextStep(last, item)
+	}
+
+	return fmt.Sprintf("Run beehest resume %s --on-this-build to move it, from its last finished step", item)
+}
+
 // refusedResumeStep is the command that works for reached, the run that beehest resume refused because it is not canceled or failed.
 func refusedResumeStep(reached run, item string) string {
 	if !reached.terminal() {
