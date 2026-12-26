@@ -411,7 +411,7 @@ func (s *script) exclusiveGate(request CommandRequest, head, label string) (map[
 	s.noteGateHost(ran)
 
 	if err != nil {
-		return nil, fmt.Errorf("gate %q could not run: %w%s", label, err, folderAdvice(err, in.Item))
+		return nil, fmt.Errorf("gate %q could not run: %w%s", label, err, folderAdvice(err, workflowID(s.ctx), in.Item))
 	}
 
 	// A lost job with no proof at the limit asks the owner here, in the item run, under the name of the gate call that comes next.

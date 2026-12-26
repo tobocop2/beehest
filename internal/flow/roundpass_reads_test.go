@@ -66,6 +66,7 @@ func TestSpawn_AnOpenPassOfTheRoundItemIsRefusedAndNamed(t *testing.T) {
 	_, err := spawnOfRoundItem(t, w.engine)
 
 	require.ErrorContains(t, err, w.pass, "the refusal names the open pass")
+	require.Equal(t, []string{"cancel --run " + w.pass}, namedCommands(err), "%v", err)
 	assert.NotContains(t, err.Error(), "round restart", "a pass of this build needs no restart")
 }
 

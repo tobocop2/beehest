@@ -70,7 +70,7 @@ func TestResultFields_TheOutputsOfEachBuiltinAreTheFieldsOfTheTable(t *testing.T
 		"pr_open":          keysOf(openOutputs(OpenResult{})),
 		"pr_review":        keysOf(prReviewOutputs(0, "")),
 		"pr_state":         keysOf(prStateOutputs("")),
-		"pr_history":       keysOf(prHistoryOutputs(nil, false)),
+		"pr_history":       keysOf(prHistoryOutputs(nil, "", false)),
 		"pr_read":          keysOf(prReadOutputs(model.PullFacts{})),
 		"issue_assignees":  keysOf(issueAssigneesOutputs(nil)),
 		"item_stop":        keysOf(itemStopOutputs(false)),

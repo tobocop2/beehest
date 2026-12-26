@@ -63,8 +63,8 @@ type forgeRead struct {
 }
 
 // routeOf says where a wait that names people or a forge item takes its answers from: true is the forge, false is the inbox of the run.
-// patched is false for a run that recorded this point before the patch. That run keeps the inbox, and a file that names a forge item cannot move onto its record.
-func routeOf(plan waitPlan, patched bool) (bool, error) {
+// next is the sentence that starts the item again. patched is false for a run that recorded this point before the patch. That run keeps the inbox, and a file that names a forge item cannot move onto its record.
+func routeOf(plan waitPlan, patched bool, next string) (bool, error) {
 	if patched {
 		if err := workflow.CheckVia(len(plan.asked.From) > 0, plan.via != 0); err != nil {
 			return false, fmt.Errorf("wait: %w", err)
@@ -74,7 +74,7 @@ func routeOf(plan waitPlan, patched bool) (bool, error) {
 	}
 
 	if plan.via != 0 {
-		return false, errors.New("wait: this run recorded its wait before `via` was a keyword, so it cannot read comments. Run beehest run for the item again to start it over")
+		return false, fmt.Errorf("wait: this run recorded its wait before `via` was a keyword, so it cannot read comments. %s", next)
 	}
 
 	return false, nil
@@ -91,7 +91,7 @@ func (s *script) hearPeople(plan waitPlan) (heard, error) {
 		return heard{}, err
 	}
 
-	forged, err := routeOf(plan, patched)
+	forged, err := routeOf(plan, patched, startOverStep(workflowID(s.ctx), s.in.Item))
 
 	switch {
 	case err != nil:
