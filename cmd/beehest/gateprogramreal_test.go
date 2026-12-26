@@ -20,8 +20,8 @@ import (
 )
 
 // realProgramGate returns a gate whose job of a gate_program runs under the enforcer of this machine, in the item repository repo, and the project of its request.
-// It skips the test, with the reason, on a machine where no enforcer can run.
-func realProgramGate(t *testing.T, repo, head string) (gate.Gate, gate.Request) {
+// The job can also write the folders in write. It skips the test, with the reason, on a machine where no enforcer can run.
+func realProgramGate(t *testing.T, repo, head string, write ...string) (gate.Gate, gate.Request) {
 	t.Helper()
 
 	enforcer, err := gitreads.ChooseEnforcer("")
@@ -35,6 +35,9 @@ func realProgramGate(t *testing.T, repo, head string) (gate.Gate, gate.Request) 
 	// The engine finds the developer folder of Apple at its start. Without it, the git of Apple does not start in the job.
 	box.Developer = gitreads.DeveloperFolder(box.Environ)
 	box.Projects = programGateProject("", []string{"scripts/"})
+	found := box.Projects["p"]
+	found.GateAllowWrite = write
+	box.Projects["p"] = found
 	box.Clones = worktree.CloneLock{Repos: filepath.Dir(repo)}
 
 	tools, err := resolveGateTools(config.ProcessEnv()["PATH"])
