@@ -64,7 +64,7 @@ func TestLoad_RefusesTheKeyVariableOfARunnerInGateEnv(t *testing.T) {
 
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, config.RunnersFileName), `runner(name = "r", agent = "codex", base_url = "http://127.0.0.1:4000", api_key_env = "MODEL_SERVER_KEY")`+"\n")
-	writeFile(t, filepath.Join(dir, "projects", "demo.star"), `project(name = "demo", source = "/src/demo", gate = "true", gate_env = ["MODEL_SERVER_KEY"])`+"\n")
+	writeFile(t, filepath.Join(dir, "projects", "demo.star"), call(goodProject+`, gate_env = ["MODEL_SERVER_KEY"]`))
 
 	_, problems := config.LoadFolder(dir, map[string]string{}, serverRegistry())
 
