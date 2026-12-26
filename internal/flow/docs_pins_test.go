@@ -116,6 +116,10 @@ func docPins() []docPin {
 		{"builtin ci_sweep", "Only a run that a push or a pull request of this repository started is touched.", []string{"TestWorkflowRuns_LeavesOutARunOfAForkAndOfAnotherEvent"}},
 		{"builtin ci_sweep", "The trunk is refused for every kind.", []string{"TestCISweep_RefusesTheTrunkForEveryKindBeforeAnyRead"}},
 		{"keyword agent.model", "A call without a model fails.", []string{"TestBuiltins_ABadCallIsRefusedAtItsPositionAndRunsNothing"}},
+		{"builtin remote_branch", "held is true when the next run of the item starts with the commits of the branch.", []string{
+			"TestLanes_HoldsTellsWhetherTheNextRunOfTheItemStartsWithACommit",
+			"TestClaimStop_EachCommandOfABranchStopFreesTheNextRunAndKeepsTheCommits",
+		}},
 		{"keyword write.undo", "a program that reverts the write if main fails.", []string{"TestWrite_WhenALaterStepFailsTheUndosRunInReverseOrder", "TestWrite_NoUndoRunsWhenTheRunSucceeds"}},
 		{"keyword merge.gate", "The call fails when the value is no gate of this run, and when the gate gave no verdict.", []string{"TestMerge_AGateWithOneStepThatIsNotAPassIsNotTrusted", "TestMerge_AStatusIsPostedOnlyForAPassedGateOfThisRun"}},
 		{"keyword merge.gate", "A gate with a failed step rejects every member and merges none.", []string{"TestMerge_AFailedGateIsNotTrustedEvenWhenTheValueClaimsAPass"}},

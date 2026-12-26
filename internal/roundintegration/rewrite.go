@@ -28,10 +28,16 @@ func generatedParts() []generated {
 // rewrite returns old with its generated parts replaced by body, at the place of the first one. Every other line of old stays.
 // A body with no generated part keeps all its text, and body follows it.
 func rewrite(old, body string) string {
+	before, after := personText(old)
+
+	return joinText(strings.Join(before, "\n"), body, strings.Join(after, "\n"))
+}
+
+// personText returns the lines of old that no generated part holds: those before the first generated part, and those after it.
+// A body with no generated part is all before.
+func personText(old string) (before, after []string) {
 	parts := generatedParts()
 	follows := regexp.MustCompile(`^$`)
-
-	var before, after []string
 
 	found := false
 
@@ -53,7 +59,7 @@ func rewrite(old, body string) string {
 		}
 	}
 
-	return joinText(strings.Join(before, "\n"), body, strings.Join(after, "\n"))
+	return before, after
 }
 
 // joinText joins the texts that are not empty with one empty line between them, and ends the result with a new line.

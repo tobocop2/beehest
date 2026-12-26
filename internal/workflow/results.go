@@ -103,7 +103,7 @@ func resultFields() map[string][]string {
 		waitName:         {"answer", "answers", "timed_out", "verified"},
 		writeName:        {"stdout", "stderr", "rc", "key", "skipped", attemptsField},
 	}
-	for _, group := range []map[string][]string{leaseResultFields(), swarmResultFields(), earlierResultFields(), fetchResultFields(), gateResultFields(), trackerResultFields(), threadResultFields(), factsResultFields(), inboxResultFields(), streamResultFields(), roundResultFields()} {
+	for _, group := range []map[string][]string{leaseResultFields(), swarmResultFields(), earlierResultFields(), fetchResultFields(), gateResultFields(), trackerResultFields(), stopResultFields(), threadResultFields(), factsResultFields(), inboxResultFields(), streamResultFields(), roundResultFields()} {
 		maps.Copy(fields, group)
 	}
 
@@ -172,14 +172,18 @@ func trackerResultFields() map[string][]string {
 		prReviewName:       {numberField, errorField},
 		prOpenName:         {numberField, "created", "stack"},
 		prStateName:        {stateField},
-		pushName:           {headField, "branch"},
+		pushName:           {headField, branchField},
 		pushTagName:        {"tag", headField},
 		prHistoryName:      {pullsResult},
 		prReadName:         {foundField, numberField, stateField, "draft", "labels", "author", "assignees", "reviewers", "links", "unread"},
-		remoteBranchName:   {"branch", foundField, "sha", "held", "lane", "unread"},
-		itemStopName:       {"recorded"},
+		remoteBranchName:   {branchField, foundField, "sha", "held", "lane", "unread"},
 		issueAssigneesName: {"assignees"},
 	}
+}
+
+// stopResultFields holds the fields of item_stop.
+func stopResultFields() map[string][]string {
+	return map[string][]string{itemStopName: {"recorded"}}
 }
 
 // threadResultFields holds the fields of the builtins that read and resolve the review threads of a pull request.
@@ -197,7 +201,7 @@ func threadResultFields() map[string][]string {
 // roundResultFields holds the fields of the builtins that write the forge for a round: the sync of the trunk, the landing of a sync, the cut of the next round,
 // the integration pull request and the take of a pull request, and of the builtins that read and chain the passes of a round.
 func roundResultFields() map[string][]string {
-	sync := []string{stateField, "branch", "source", numberField, headField, "base_tip", reasonField}
+	sync := []string{stateField, branchField, "source", numberField, headField, "base_tip", reasonField}
 
 	return map[string][]string{
 		roundSyncName:        sync,

@@ -53,7 +53,7 @@ func remoteWithABranch(t *testing.T) (string, string) {
 func runGit(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 
-	cmd := exec.CommandContext(t.Context(), "git", args...)
+	cmd := exec.CommandContext(t.Context(), "git", args...) //nolint:gosec // the test names its own arguments
 	cmd.Dir = dir
 
 	out, err := cmd.CombinedOutput()
@@ -123,7 +123,7 @@ item_comment(id = "1", key = "k", text = c.reason)
 			commands := commandsOf(t, first.Stopped.Output)
 			require.Len(t, commands, 2, first.Stopped.Output)
 
-			out, err := exec.CommandContext(t.Context(), "sh", "-c", commands[tc.command]).CombinedOutput()
+			out, err := exec.CommandContext(t.Context(), "sh", "-c", commands[tc.command]).CombinedOutput() //nolint:gosec // the command of the stop reason is the thing under test
 			require.NoError(t, err, "%s: %s", commands[tc.command], out)
 
 			second, err := engine.RunFile(testItem, testProject, file, modeOff())

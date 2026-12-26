@@ -42,6 +42,8 @@ func TestLanes_HoldsTellsWhetherTheNextRunOfTheItemStartsWithACommit(t *testing.
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			lane, held, err := r.lanes.Holds(t.Context(), "p", tc.item, "", tc.tip)
 
 			require.NoError(t, err)
