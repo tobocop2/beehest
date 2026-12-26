@@ -78,8 +78,8 @@ Write no key in `runners.star`, in the project file or in the workflow. `api_key
 The small item of this guide adds one file. The gate of the project files checks it.
 
 ```sh
-beehest item add <name> hello --title "Add a greeting file" \
-    --body "Add the file HELLO.md at the top of the repository. It holds the one line: hello"
+echo "Add the file HELLO.md at the top of the repository. It holds the one line: hello" > task.md
+beehest item add <name> hello --title "Add a greeting file" --body-file task.md
 beehest run hello <name> --workflow workflow.star
 ```
 
