@@ -173,7 +173,7 @@ func TestNotify_ACommandThatExitsNonZeroDoesNotFailTheWait(t *testing.T) {
 	waitOn(t, notified(t, h, engine))
 	require.NoError(t, client.Reply(testItem, Reply{Text: "go"}))
 	require.NoError(t, receive(t, done).err)
-	require.Contains(t, logged.String(), "the notify command failed")
+	require.Contains(t, logged.String(), "the notify command failed; the wait still opens")
 	require.Contains(t, logged.String(), "boom")
 	require.NotContains(t, logged.String(), "first line", "the log holds the last line of stderr")
 }

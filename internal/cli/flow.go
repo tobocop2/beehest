@@ -460,6 +460,14 @@ func sayOffLine(stderr io.Writer, open flow.OpenRun, project config.Project, ite
 	}
 }
 
+// sayNoNotice prints the line for a round of a project with no notify command, because a person who leaves the round alone hears of nothing.
+func sayNoNotice(stderr io.Writer, project config.Project, item string) {
+	if model.IsRoundItem(item) && len(project.Notify) == 0 {
+		// A failed write to stderr has no recovery.
+		_, _ = fmt.Fprintf(stderr, "item %s: project %s has no notify command, so no notice comes when an item fails, a question waits or the round ends\n", item, project.Name)
+	}
+}
+
 // refuseNoRepositoryCalls refuses the file before any step runs when the project has no repository and the file calls a builtin that needs one,
 // or when the project has the sandbox on and a step sets sandbox = None, or when its tracker has no parent link and the file reads a parent.
 // It also refuses a step that lets a subagent edit files with edits = False. The engine refuses each case but the first at the call or at the start of the step too.
@@ -635,6 +643,7 @@ func (f flowCommands) chooseRun(stdout, stderr io.Writer, client Steering, cfg c
 	}
 
 	sayOffLine(stderr, open, cfg.Projects[project], item)
+	sayNoNotice(stderr, cfg.Projects[project], item)
 
 	opts.Continues = continued(open, *opts)
 

@@ -292,11 +292,13 @@ beehest keeps the host gate for the candidate and posts its verdict as `beehest/
 
 Retention deletes successful runs after 7 days, so a count that reads run records resets. The ledger holds the counts that must last.
 
-The package `internal/ledger` owns `<state folder>/ledger.db`, a SQLite file with mode 0600. If `BEEHEST_DATABASE_URL` holds a Postgres address, the tables are in the schema `beehest` of that database and the package makes no file. Retention never touches it, and no command deletes its rows. It has three tables:
+The package `internal/ledger` owns `<state folder>/ledger.db`, a SQLite file with mode 0600. If `BEEHEST_DATABASE_URL` holds a Postgres address, the tables are in the schema `beehest` of that database and the package makes no file. Retention never touches it, and no command deletes its rows. Only the rows of `notices` go away. It has five tables:
 
 - `rounds`: one row per round with its status, last pass, integration pull request and the version of the build with the version of each step module.
 - `round_items`: one row per item with its attempt, run id, branch, pull request, the head that the engine last pushed (the fence) and its state.
 - `spend`: one row per agent execution, keyed by an execution id that the agent step makes. It holds the tree, run, step, session, item, pull request, call name and cost. A `NULL` cost means unknown.
+- `passes`: one row per pass of a round, with the loop state that the pass before it carried.
+- `notices`: one row per ended run that the project was not told about yet. The engine deletes the row when the notice went out.
 
 An agent step inserts its `spend` row with plain SQL when the agent starts, with the cost cap of the run as its cost, or with a `NULL` cost for a run that has no cap. It sets the reported cost when the agent exits. A run id and a step number repeat across a rewind, so only the execution id gives a row its identity. The fix cap counts the `fix` rows of a pull request. The tree budget sums the cost by tree, and an unknown cost fails the check unless the config declares its model free.
 

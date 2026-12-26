@@ -25,6 +25,7 @@ const (
 // A spend row is one agent execution. call is the id of that execution, so no workflow id or step number gives a row its identity.
 // A NULL cost means the cost is unknown. A row with an empty session is an execution that has not ended or that was lost, and its cost is the most that it can have spent. The index rounds_one_open lets a base hold at most one open round.
 // A pass row is one pass workflow of a round, with the loop state that the pass before it carried.
+// A notice row is a run that ended and that the project was not told about yet.
 const schema = `
 CREATE TABLE IF NOT EXISTS rounds (
 	base           TEXT NOT NULL,
@@ -70,6 +71,13 @@ CREATE TABLE IF NOT EXISTS passes (
 	carried TEXT NOT NULL,
 	PRIMARY KEY (base, round, pass)
 );
+CREATE TABLE IF NOT EXISTS notices (
+	run_id  TEXT NOT NULL PRIMARY KEY,
+	project TEXT NOT NULL,
+	item    TEXT NOT NULL,
+	round   BIGINT NOT NULL,
+	at      BIGINT NOT NULL
+);
 `
 
 // Ledger is the open ledger.db of one state folder.
@@ -91,7 +99,7 @@ func Open(ctx context.Context, database config.Database, stateDir string) (*Ledg
 		Store:   storeName,
 		Schema:  schema,
 		Version: schemaVersion,
-		Owned:   []string{"rounds", "round_items", "spend", "passes"},
+		Owned:   []string{"rounds", "round_items", "spend", "passes", "notices"},
 		BusyMs:  busyTimeoutMs,
 	})
 	if err != nil {
