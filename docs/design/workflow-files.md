@@ -115,7 +115,7 @@ The reads (`item_read`, `facts`, `now`, `env`, `item_list`, `pr_list`, `pr_merge
 
 `now()` takes no argument and returns the wall clock as RFC 3339 text in UTC, with whole seconds and no fraction, such as `2030-01-02T03:04:05Z`.
 
-- In a dry run, `now()` always returns `2030-01-02T03:04:05Z`, so two dry runs of one workflow print the same text.
+- In a dry run, the clock of each run starts at `2030-01-02T03:04:05Z`. A `sleep` moves it by its duration, and a wait that ends on its `timeout` moves it by that time. Nothing else moves it, so two dry runs of one workflow print the same text however long the machine takes.
 - It runs as a recorded step named `now#<n>`, so a replay after a crash returns the first reading and never reads the clock again.
 - A workflow has no other clock. A script that needs the time uses `now()`, and passes the text to a command if it must compute with it.
 - `beehest check workflow` refuses a keyword argument to `now`, and the run refuses any argument.

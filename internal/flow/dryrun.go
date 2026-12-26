@@ -48,29 +48,8 @@ const (
 	dryFileMode = 0o600
 )
 
-// dryNow is the reading of now() in every dry run, so two dry runs of one workflow print the same text.
+// dryNow is the time that the clock of each run of a dry run starts at, so two dry runs of one workflow print the same text.
 func dryNow() time.Time { return time.Date(2030, time.January, 2, 3, 4, 5, 0, time.UTC) }
-
-// dryReading returns the clock of one dry run. Its first reading is dryNow, and each later one adds the real time that passed since the first,
-// so now() starts at a fixed moment and the deadline of a wait still passes.
-func dryReading() func() time.Time {
-	var (
-		once  sync.Once
-		began time.Time
-	)
-
-	return func() time.Time {
-		first := false
-
-		once.Do(func() { began, first = time.Now(), true })
-
-		if first {
-			return dryNow()
-		}
-
-		return dryNow().Add(time.Since(began))
-	}
-}
 
 // dryChoice holds what the caller chose for a dry run.
 type dryChoice struct {
@@ -421,7 +400,7 @@ func dryDeps(tree, head, item string, chosen dryChoice) Deps {
 		Facts: func(string) model.Project {
 			return model.Project{Source: tree, Vars: chosen.vars, MaxSpawnDepth: chosen.spawnDepth, RunnerSkillLoads: chosen.runnerSkillLoads}
 		},
-		Clock: clock{Poll: dryPoll, Settle: dryWait, Watch: dryWait, Reading: dryReading()},
+		Clock: clock{Poll: dryPoll, Settle: dryWait, Watch: dryWait, Start: dryNow()},
 		Kept:  []error{errNoCode},
 	}
 }

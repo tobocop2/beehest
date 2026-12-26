@@ -601,12 +601,12 @@ func TestDryRun_TheTemplateDirOfTheEnvironmentCopiesNothingIntoTheDryRepository(
 	require.NoError(t, DryRun(t.Context(), flowModules(), dryFile(t, "def main(item):\n    pass\n"), "12", map[string]string{}, &out), out.String())
 }
 
-func TestDryDeps_NowIsTheFixedClockOfADryRun(t *testing.T) {
+func TestDryDeps_TheClockOfEachRunStartsAtTheFixedTime(t *testing.T) {
 	t.Parallel()
 
 	deps := dryDeps("/t", "h", "12", dryChoice{})
 
-	assert.Equal(t, dryNow(), deps.Clock.reading())
+	assert.Equal(t, dryNow(), deps.Clock.Start)
 	assert.Equal(t, "2030-01-02T03:04:05Z", dryNow().Format(time.RFC3339))
 }
 

@@ -642,10 +642,11 @@ type look struct {
 }
 
 // gatherRule is how a gather step waits: raise cancels the open runs at the first failure, and end, when set, is the deadline of the group,
-// with what onTimeout does to the runs that are still open then.
+// with what onTimeout does to the runs that are still open then. due is that deadline on the clock of the engine.
 type gatherRule struct {
 	raise     bool
 	end       time.Time
+	due       time.Time
 	onTimeout workflow.OnTimeout
 }
 
@@ -687,7 +688,7 @@ func (e *Engine) gatherOnce(in ItemInput, refs []spawnedRun, rule gatherRule, fi
 		return done, true, err
 	}
 
-	if rule.end.IsZero() || e.deps.Clock.reading().Before(rule.end) {
+	if rule.end.IsZero() || e.deps.Clock.reading().Before(rule.due) {
 		return gathered{}, false, nil
 	}
 
@@ -744,6 +745,10 @@ func (s *script) waitFor(call gatherCall, spawned []spawnedRun) (gathered, error
 		err = s.cancelExpired(name, spawned, done.Expired)
 	}
 
+	if slices.ContainsFunc(done.Outcomes, func(one childOutcome) bool { return one.Error == deadlineError }) {
+		s.waitedOut(call.wait)
+	}
+
 	return done, err
 }
 
@@ -782,9 +787,10 @@ func (s *script) gatherRule(call gatherCall) (gatherRule, error) {
 	}
 
 	millis, err := runStep(s.e, s.ctx, s.nextName(gatherKind, call.label)+deadlineSuffix, func(context.Context) (int64, error) {
-		return s.e.deps.Clock.reading().Add(call.wait).UnixMilli(), nil
+		return s.reading().Add(call.wait).UnixMilli(), nil
 	})
 	rule.end = time.UnixMilli(millis)
+	rule.due = s.due(rule.end)
 
 	return rule, err
 }

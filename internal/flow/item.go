@@ -584,7 +584,7 @@ func show[T any](ctx dbos.Context, item, key string, value T, what string) error
 // receiveAnswer waits for the answer of the owner: the first answer that names no wait. An answer to a wait that names people is not one.
 // The end of the deadline is a recorded step, so a replay waits no longer than the first run did.
 func (s *script) receiveAnswer(deadline time.Duration) (answer string, timedOut bool, err error) {
-	end, err := s.e.endOf(s.ctx, deadline)
+	end, err := s.endOf(deadline)
 	if err != nil {
 		return "", false, err
 	}

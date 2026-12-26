@@ -846,14 +846,18 @@ func (s *script) hearAnswer(plan waitPlan) (heard, error) {
 		return s.hearPeople(plan)
 	}
 
-	_, err := s.e.endOf(s.ctx, plan.deadline)
+	_, err := s.endOf(plan.deadline)
 	if err == nil {
 		err = s.holdWhileOpen(plan)
 	}
 
 	answer, askErr := s.e.deps.Waits.Wait(plan.label, plan.deadline > 0)
 
-	if askErr == nil && !answer.timedOut {
+	switch {
+	case askErr != nil:
+	case answer.timedOut:
+		s.waitedOut(plan.deadline)
+	default:
 		askErr = plan.asked.refusesText(answer.answer)
 	}
 
@@ -895,14 +899,14 @@ func (e *Engine) variableOr(name string, fallback starlark.Value) (string, error
 	return e.variable(name)
 }
 
-// now reads the wall clock in a step and returns it as RFC 3339 text in UTC. DBOS records the text, so a replay returns the first reading.
+// now reads the clock of the run in a step and returns it as RFC 3339 text in UTC. DBOS records the text, so a replay returns the first reading.
 func (s *script) now(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
 	if err := unpack(b, args, kwargs, map[string]any{}); err != nil {
 		return nil, err
 	}
 
 	value, err := countedStep(s, "now", "", func(context.Context) (string, error) {
-		return s.e.deps.Clock.reading().UTC().Format(time.RFC3339), nil
+		return s.reading().UTC().Format(time.RFC3339), nil
 	})
 
 	return starlark.String(value), err

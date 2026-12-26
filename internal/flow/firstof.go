@@ -100,11 +100,20 @@ func (s *script) firstChosen(call firstOfCall, spawned []spawnedRun) (firstChoic
 		chosen, err = countedStep(s, firstOfKind, call.label, func(context.Context) (firstChoice, error) { return chosen, nil })
 	}
 
+	s.keepFirst(call, chosen)
+
+	return chosen, err
+}
+
+// keepFirst notes what a call returned: the runs that ended are taken, and the timer moves the clock of the run by the timeout.
+func (s *script) keepFirst(call firstOfCall, chosen firstChoice) {
 	for _, one := range chosen.Ended {
 		s.taken = append(s.taken, one.Run.Run)
 	}
 
-	return chosen, err
+	if chosen.Kind == workflow.FirstTimer {
+		s.waitedOut(call.wait)
+	}
 }
 
 // firstOfRuns checks that the runs of a call are children of this run, and that the call has something left to wait for.
@@ -221,7 +230,12 @@ type lookTurn struct {
 // look runs the recorded read of one turn. When the read finds a run to start again, it starts it, keeps the new attempt in refs and returns again.
 func (s *script) look(turn lookTurn, refs *[]spawnedRun, restarts map[string]int) (seen firstLook, again bool, err error) {
 	seen, err = runStep(s.e, s.ctx, turn.step+lookSuffix+strconv.Itoa(turn.n), func(context.Context) (firstLook, error) {
-		return s.e.lookFirst(s.in, *refs, turn.spawned, s.taken, turn.deadline, turn.settling)
+		found, lookErr := s.e.lookFirst(s.in, *refs, turn.spawned, s.taken)
+		if lookErr != nil || len(found.Retry)+len(found.Ended) > 0 {
+			return found, lookErr
+		}
+
+		return s.turnEnd(turn.deadline, turn.settling), nil
 	})
 	if err == nil && len(seen.Retry) > 0 {
 		*refs, err = s.restart(fmt.Sprintf("%s.retry%d", turn.step, turn.n), turn.spawned, *refs, seen.Retry, restarts)
@@ -238,15 +252,15 @@ func (s *script) firstDeadline(wait time.Duration, step string) (time.Time, erro
 	}
 
 	millis, err := runStep(s.e, s.ctx, step+deadlineSuffix, func(context.Context) (int64, error) {
-		return s.e.deps.Clock.reading().Add(wait).UnixMilli(), nil
+		return s.reading().Add(wait).UnixMilli(), nil
 	})
 
 	return time.UnixMilli(millis), err
 }
 
 // lookFirst is one turn of first_of: it reads the runs. A run that failed with retries left comes first, and the call starts it again. Else it returns the first run
-// that ended and that no call took. With none, it returns when the wait of the turn ends.
-func (e *Engine) lookFirst(in ItemInput, refs, spawned []spawnedRun, taken []string, deadline time.Time, settling bool) (firstLook, error) {
+// that ended and that no call took. With none, it returns an empty look.
+func (e *Engine) lookFirst(in ItemInput, refs, spawned []spawnedRun, taken []string) (firstLook, error) {
 	looks, err := e.readRuns(refs)
 	if err != nil {
 		return firstLook{}, err
@@ -260,7 +274,7 @@ func (e *Engine) lookFirst(in ItemInput, refs, spawned []spawnedRun, taken []str
 		return e.endedLook(in.Item, looks, spawned, places)
 	}
 
-	return e.turnEnd(deadline, settling), nil
+	return firstLook{}, nil
 }
 
 // endedLook prices the runs at places and returns them as the result of the turn.
@@ -301,13 +315,13 @@ func endedPlaces(looks []look, spawned []spawnedRun, taken []string) []int {
 
 // turnEnd is the end of a turn that read no run that ended: the window, or the deadline of the call when it is first.
 // A run sends its end notice before the store marks its row as ended, so a turn that follows a notice waits a short while only.
-func (e *Engine) turnEnd(deadline time.Time, settling bool) firstLook {
-	wait := e.deps.Clock.window()
+func (s *script) turnEnd(deadline time.Time, settling bool) firstLook {
+	wait := s.e.deps.Clock.window()
 	if settling {
 		wait = min(wait, firstOfSettle)
 	}
 
-	until, last := e.deps.Clock.reading().Add(wait), false
+	until, last := s.reading().Add(wait), false
 	if !deadline.IsZero() && !deadline.After(until) {
 		until, last = deadline, true
 	}
@@ -318,7 +332,7 @@ func (e *Engine) turnEnd(deadline time.Time, settling bool) firstLook {
 // turnOf waits out one turn that read no run that ended. It returns the message of a topic from the inbox, or the timer when the turn ended at the
 // deadline. found is false when the turn is over and the call goes on. noticed is true when an end notice ended the turn.
 func (s *script) turnOf(topics []string, seen firstLook) (chosen firstChoice, noticed, found bool, err error) {
-	got, timedOut, err := s.take(slices.Concat(topics, []string{childTopic}), time.UnixMilli(seen.Until))
+	got, timedOut, err := s.take(slices.Concat(topics, []string{childTopic}), s.due(time.UnixMilli(seen.Until)))
 
 	switch {
 	case err != nil:
