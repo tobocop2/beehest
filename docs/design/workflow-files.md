@@ -1005,7 +1005,7 @@ Nobody merges their own work, and our pull requests merge only on an approval th
 
 `spawn` refuses:
 
-- An item that has an open run, unless the call has `on_open="replace"`.
+- An item that has an open run, unless the call has `on_open="replace"`. A resumed run plans its later `spawn` calls again, and it goes on with an open run that it spawned itself.
 - An item whose last attempt failed.
 - The parent itself.
 - An item that is in `items` twice.

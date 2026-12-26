@@ -105,16 +105,16 @@ func (e *Engine) endCall(out *ExclusiveOutput, err error) (ExclusiveOutput, erro
 	return *out, nil
 }
 
-// trackGate lists a running gate with the runs that the tick cancels. DBOS does not interrupt a step that runs, so a gate that a newer head
-// or a person canceled stops when the tick cancels its context, and a wait for the proof of a lost job reads the proof once more (lostStopped).
-// The tick cancels with the cause that stops the job on the host. A stop of the engine ends the context with no such cause, so the job goes on for the next engine.
-// The returned function ends the gate: it cancels the context and marks the run as ended. A run of another kind is not listed.
+// trackGate lists a running gate, merge or command job with the runs that the tick cancels, so a run that reopens it waits for its end first (stopJob).
+// DBOS does not interrupt a step that runs, so a gate that a newer head or a person canceled stops when the tick cancels its context, and a wait
+// for the proof of a lost job reads the proof once more (lostStopped). The tick cancels a gate with the cause that stops the job on the host.
+// A stop of the engine ends the context with no such cause, so the job goes on for the next engine. A merge and a command job keep their context:
+// the tick does not cancel them. The returned function ends the run: it cancels the context of a gate and marks the run as ended.
 func (e *Engine) trackGate(parent dbos.Context, in ExclusiveInput) (dbos.Context, func()) { //nolint:ireturn // the context of a run is the interface of the workflow library
-	if in.Kind != kindGate {
-		return parent, func() {}
+	run, cancel := parent, context.CancelCauseFunc(func(error) {})
+	if in.Kind == kindGate {
+		run, cancel = dbos.WithCancelCause(parent)
 	}
-
-	run, cancel := dbos.WithCancelCause(parent)
 
 	a := &attempt{cancel: func() { cancel(gatepkg.ErrCanceled) }, ended: make(chan struct{}), gate: true}
 
@@ -526,7 +526,18 @@ func (e *Engine) gateSlots(project, host string) (int, error) {
 
 // awaitExclusive waits for the queued run. The error of a gate that was canceled names the head that replaced it.
 func (e *Engine) awaitExclusive(run dbos.Context, handle dbos.WorkflowHandle[ExclusiveOutput], in ExclusiveInput) (ExclusiveOutput, error) {
-	out, err := awaitResult(run, e.ctx, handle, e.deps.Clock.resultOptions())
+	var (
+		out ExclusiveOutput
+		err error
+	)
+
+	// A resume leaves a canceled merge and a canceled command job for their run to reopen (leaveForRun).
+	if in.Kind == kindGate {
+		out, err = awaitResult(run, e.ctx, handle, e.deps.Clock.resultOptions())
+	} else {
+		out, err = e.awaitHeld(run, handle, exclusiveQueueName)
+	}
+
 	if errors.Is(err, dbos.ErrAwaitedWorkflowCancelled) && in.Kind == kindGate {
 		return ExclusiveOutput{}, e.supersededError(run, in, err)
 	}
