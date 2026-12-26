@@ -1055,24 +1055,29 @@ const stepKillGrace = "3"
 // the wrap is the only process that the run limit signals. The kill commands write no error: after a `timeout` that killed the group
 // itself, the group is already empty.
 // A shell with no job control ignores INT and QUIT for a background command, and a program that starts a child leaves an ignored signal ignored.
-// GNU `timeout` and uutils `timeout` before 0.10 reset them; uutils `timeout` 0.10 and later do not. So the wrap starts `timeout` under
-// `env --default-signal`, which gives them back to the step. An `env` without that option (GNU before 8.31, uutils before 0.6, busybox, BSD) would
-// stop every timed step with status 125, so the wrap probes the option once and starts `timeout` bare when it is missing. Every `timeout` that
-// keeps ignored signals comes with a uutils `env` that has the option.
+// GNU `timeout` and uutils `timeout` before 0.10 reset them; uutils `timeout` 0.10 and later and the `timeout` of macOS do not. So the wrap starts
+// `timeout` under a program that gives them back to the step (see resetProbe).
 func stepLimited(spec model.GateSpec, command string) string {
 	if spec.Timeout <= 0 {
 		return command
 	}
 
-	limit := "$reset timeout --kill-after=" + stepKillGrace + " " + strconv.FormatInt(spec.TimeoutSeconds(), 10) + " " + command
+	limit := `"$@" timeout --kill-after=` + stepKillGrace + " " + strconv.FormatInt(spec.TimeoutSeconds(), 10) + " " + command
 	forward := `trap '[ -n "$p" ] || exit 143; kill -s TERM -- "-$p" 2>/dev/null; wait "$p"; kill -s KILL -- "-$p" 2>/dev/null; exit 143' TERM; `
 
 	return "sh -c " + model.ShellQuote(`p=; `+forward+resetProbe+`exec 3<&0; `+limit+` <&3 3<&- & p=$!; wait "$p"; rc=$?; case "$rc" in `+
 		hostTimeoutCode+"|"+hostKilledCode+` ) kill -s KILL -- "-$p" 2>/dev/null ;; esac; exit "$rc"`)
 }
 
-// resetProbe sets `reset` to the `env` prefix that gives INT and QUIT their default handling, or to nothing when `env` lacks the option.
-const resetProbe = `reset=; if env --default-signal=INT,QUIT true >/dev/null 2>&1; then reset="env --default-signal=INT,QUIT"; fi; `
+// resetProbe sets the positional parameters of the wrap to the words that give INT and QUIT their default handling. An `env` with the option does
+// it. The `env` of macOS, of busybox and of BSD lacks the option, as GNU before 8.31 and uutils before 0.6 do, and there perl does it. On a host with
+// neither, the parameters stay empty and `timeout` starts bare.
+const resetProbe = `if env --default-signal=INT,QUIT true >/dev/null 2>&1; then set -- env --default-signal=INT,QUIT; ` +
+	`elif perl -e 1 >/dev/null 2>&1; then set -- perl -e ` + perlReset + `; fi; `
+
+// perlReset is the perl program, quoted for the shell, that resets INT and QUIT and then becomes the program of its arguments. It exits 127 when
+// that program cannot start, as a shell does.
+const perlReset = `'$SIG{INT} = $SIG{QUIT} = "DEFAULT"; exec @ARGV; print STDERR "$ARGV[0]: $!\n"; exit 127'`
 
 // The exit statuses that `timeout` gives for a step that it killed: 124 after TERM, and 137 (128 plus KILL) when it had to send KILL.
 const (

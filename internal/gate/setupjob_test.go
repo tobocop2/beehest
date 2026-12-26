@@ -17,12 +17,30 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 )
 
+// requireFlock skips the test on a machine with no flock, which a host job needs.
+func requireFlock(t *testing.T) {
+	t.Helper()
+
+	if _, err := exec.LookPath("flock"); err != nil {
+		t.Skip("a host job needs flock, which this system does not have")
+	}
+}
+
+// jobPath is the PATH of a job that a test runs: the folders in dirs, then the folder of flock, which macOS keeps outside the system folders.
+func jobPath(dirs ...string) string {
+	if found, err := exec.LookPath("flock"); err == nil {
+		dirs = append(dirs, filepath.Dir(found))
+	}
+
+	return "PATH=" + strings.Join(dirs, ":")
+}
+
 // runJob runs a job text in a real shell and returns its log and its exit code.
 func runJob(t *testing.T, command string) (string, int) {
 	t.Helper()
 
 	job := exec.CommandContext(t.Context(), "sh", "-c", command) //nolint:gosec // the job text under test
-	job.Env = []string{"PATH=/usr/bin:/bin:/opt/homebrew/bin", "HOME=" + t.TempDir()}
+	job.Env = []string{jobPath("/usr/bin", "/bin", "/opt/homebrew/bin"), "HOME=" + t.TempDir()}
 
 	out, err := job.CombinedOutput()
 
@@ -38,6 +56,8 @@ func runJob(t *testing.T, command string) (string, int) {
 
 func TestSetup_AJobThatCannotCheckOutTheHeadRunsNoStepAndFails(t *testing.T) {
 	t.Parallel()
+
+	requireFlock(t)
 
 	repo, head, tip := stepsRepo(t)
 	missing := strings.Repeat("0123456789", 4)

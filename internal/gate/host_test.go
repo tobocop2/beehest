@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -205,6 +206,13 @@ func runProjectCommandOn(t *testing.T, project model.Project, first []string, en
 func runProjectCommandWithInput(t *testing.T, project model.Project, first []string, stdin string, env ...string) (int, string, bool, string) {
 	t.Helper()
 
+	return runProjectCommandAs(t, nil, project, first, stdin, env...)
+}
+
+// runProjectCommandAs is runProjectCommandWithInput with the words of a caller that start the shell of the command.
+func runProjectCommandAs(t *testing.T, caller []string, project model.Project, first []string, stdin string, env ...string) (int, string, bool, string) {
+	t.Helper()
+
 	home, bin := t.TempDir(), t.TempDir()
 	require.NoError(t, exectest.Write(filepath.Join(bin, "git"), gitShim))
 
@@ -213,7 +221,8 @@ func runProjectCommandWithInput(t *testing.T, project model.Project, first []str
 	require.NoError(t, err)
 	require.Len(t, remote.submitted, 1)
 
-	cmd := exec.CommandContext(context.Background(), "/bin/sh", "-c", remote.submitted[0].Command) //nolint:gosec // the command is the one the code under test composes, run against a shim git
+	words := append(slices.Clone(caller), "/bin/sh", "-c", remote.submitted[0].Command)
+	cmd := exec.CommandContext(context.Background(), words[0], words[1:]...) //nolint:gosec // the command is the one the code under test composes, run against a shim git
 	dirs := append(append([]string{bin}, first...), "/usr/bin", "/bin")
 
 	for _, tool := range []string{"timeout", "flock"} {
