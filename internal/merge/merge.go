@@ -148,9 +148,10 @@ type Request struct {
 	ForbidText []*regexp.Regexp
 	// Queue lets a pull request in a native stack merge through the queued merge of the forge: Run queues it and returns Queued, and Poll reads it.
 	// Without Queue, or on a forge that cannot queue, a pull request in a native stack is refused.
-	Queue         bool
-	Runners       []string
-	Dir           string
+	Queue   bool
+	Runners []string
+	Dir     string
+	// AllowNoChecks is true when the project sets allow_no_checks: a head on which no check passed merges. A failed or running check still stops it.
 	AllowNoChecks bool
 	AllowReady    bool
 	// LaneOfCIOnce is true when the project sets ci_once and the pull request merges into a branch that is not the trunk: a lane of the batch. Its Actions runs were canceled

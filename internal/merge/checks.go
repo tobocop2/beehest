@@ -10,14 +10,9 @@ import (
 
 // checks refuses a head whose checks are not a pass. A skipped check is not a pass. Zero passes refuse unless the owner allowed it, or the owner lands: then they are a note.
 func (a *attempt) checks() *refusal {
-	rows, err := a.forge.PRChecks(a.ctx, a.req.PR)
-	if err != nil {
-		return transient(fmt.Sprintf("REFUSE: cannot read the checks for #%d", a.req.PR)).detailed(err.Error())
-	}
-
-	if a.req.LaneOfCIOnce {
-		a.say("checks: the Actions checks do not count, because Actions runs once on the integration pull request.")
-		rows = slices.DeleteFunc(rows, fromActions)
+	rows, stop := a.counted()
+	if stop != nil {
+		return stop
 	}
 
 	own, _ := model.SplitChecks(rows)
@@ -26,8 +21,28 @@ func (a *attempt) checks() *refusal {
 	return a.judged(rows)
 }
 
+// counted reads the checks that count for the merge: every check but a passed status of the engine, and in a lane of ci_once no Actions check.
+func (a *attempt) counted() ([]model.Check, *refusal) {
+	rows, err := a.forge.PRChecks(a.ctx, a.req.PR)
+	if err != nil {
+		return nil, transient(fmt.Sprintf("REFUSE: cannot read the checks for #%d", a.req.PR)).detailed(err.Error())
+	}
+
+	if a.req.LaneOfCIOnce {
+		a.say("checks: the Actions checks do not count, because Actions runs once on the integration pull request.")
+		rows = slices.DeleteFunc(rows, fromActions)
+	}
+
+	return slices.DeleteFunc(rows, passedByEngine), nil
+}
+
 // fromActions says whether a check is a job of a workflow. A commit status and the check of another app name no workflow.
 func fromActions(check model.Check) bool { return check.Workflow != "" }
+
+// passedByEngine says whether a check is a passed status with an engine name. The engine writes those itself, so they never show that CI ran.
+func passedByEngine(check model.Check) bool {
+	return check.HasEngineName() && check.Bucket == model.CheckPass
+}
 
 // judged says the outcome of the checks, or returns the refusal of the checks that are not a pass.
 func (a *attempt) judged(rows []model.Check) *refusal {
@@ -69,25 +84,48 @@ func checkOutcomes(checks []model.Check, owned bool) []string {
 // judge applies the rules of the checks. It returns the lines of a pass, or the refusal.
 func (a *attempt) judge(rows []model.Check) ([]string, *refusal) {
 	found := model.TallyChecks(rows, nil)
-	// A lane of ci_once may have no other check: the merge posts the statuses of the gate and of the review after this read.
-	none := found.Passed == 0 && !a.req.LaneOfCIOnce
 
-	switch {
-	case len(found.Failed) > 0:
+	switch found.Verdict() {
+	case model.ChecksFailed:
 		return nil, refuse(notGreen(found)).detailed("REFUSE: checks are not green: " + strings.Join(checkOutcomes(found.Failed, false), ","))
-	case len(found.Pending) > 0:
+	case model.ChecksPending:
 		return nil, transient(fmt.Sprintf("REFUSE: checks still running: %d. Wait for them.", len(found.Pending))).detailed("checks running: " + strings.Join(namesOf(found.Pending), ","))
-	case none && a.lander == ownerLands:
-		a.note(fmt.Sprintf("no check passed on #%d (%d reported). CI did not run on this head.", a.req.PR, len(rows)))
-	case none && !a.req.AllowNoChecks:
-		return nil, refuse(
-			fmt.Sprintf("REFUSE: no check passed (%d reported, 0 passed). CI did not run on this head.", len(rows)),
-			"        If every workflow skipped for a legitimate reason, run the merge again with --allow-no-checks",
-			"        and state that reason in the verdict.",
-		)
+	case model.ChecksNone, model.ChecksMissing, model.ChecksSkipped:
+		if stop := a.noPass(len(rows)); stop != nil {
+			return nil, stop
+		}
+	case model.ChecksPassed:
+		a.noteSkips(found)
 	}
 
 	return passSummary(found), nil
+}
+
+// noPass judges a head on which no check passed. The owner gets a note. The merge of the engine refuses, unless the project needs no check.
+// A lane of ci_once may have no other check: the merge posts the statuses of the gate and of the review after this read.
+func (a *attempt) noPass(reported int) *refusal {
+	switch {
+	case a.req.LaneOfCIOnce:
+		return nil
+	case a.lander == ownerLands:
+		a.note(fmt.Sprintf("no check passed on #%d (%d reported). CI did not run on this head.", a.req.PR, reported))
+
+		return nil
+	case a.req.AllowNoChecks:
+		return nil
+	}
+
+	return refuse(fmt.Sprintf("REFUSE: no check passed (%d reported, 0 passed). CI did not run on this head.", reported), noChecksHint)
+}
+
+// noChecksHint tells the owner how a project merges with no passed check.
+const noChecksHint = "        If the project has no CI, or its path filters can skip every job, set `" + model.AllowNoChecksVar + "` to True in the `vars` of the project."
+
+// noteSkips tells an owner who merges a draft that some checks were skipped on it: a passed check beside them does not show that CI ran in full.
+func (a *attempt) noteSkips(found model.CheckTally) {
+	if a.lander == ownerLands && *a.view.IsDraft && len(found.Skipped) > 0 {
+		a.note(fmt.Sprintf("%d of %d checks were skipped on #%d while it was a draft. Wait for the checks of the ready pull request before you merge.", len(found.Skipped), found.Total(), a.req.PR))
+	}
 }
 
 // notGreen is the line of a refusal for checks that are not green. It names the count and the checks that the owner names, and no other check.

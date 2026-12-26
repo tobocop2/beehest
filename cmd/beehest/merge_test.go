@@ -790,3 +790,19 @@ func TestMerge_TheValuesRowTheExampleHoldsEverySettingAndNoIdentity(t *testing.T
 	assert.Equal(t, 2, landings, "the example has two batch_merge calls: the gate of a hand-off round and the landing of the round")
 	assert.Equal(t, 1, unions, "the batch library has one merge call of one gated union")
 }
+
+func TestMerge_AProjectWithNoCIMergesOnlyWhenItsVarsAllowIt(t *testing.T) {
+	t.Parallel()
+
+	for _, allowed := range []bool{true, false} {
+		p, f, settings := shipping(t, nil)
+		f.checks = []model.Check{{Name: model.ContextGate, Bucket: model.CheckPass}}
+		p.projects["p"] = config.Project{Project: model.Project{Repo: "o/r", BaseBranch: "main", Vars: map[string]any{model.AllowNoChecksVar: allowed}}}
+
+		result, err := p.Merge(t.Context(), "p", "item", gated, settings)
+
+		require.NoError(t, err)
+		assert.Equal(t, allowed, result.Stop == merge.Done, strings.Join(result.Lines, "\n"))
+		assert.Equal(t, allowed, len(f.writes) > 0)
+	}
+}

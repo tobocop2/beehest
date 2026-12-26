@@ -672,7 +672,7 @@ func (p pulls) request(project config.Project, number int, head string, settings
 		Hold: settings.Hold, ForbidText: rules, GatedTree: settings.GatedTree, Intent: settings.Intent,
 		Queue: true, Credentialed: project.HasWriter(), ForgeName: string(project.Forge), Alerts: project.SecurityAlerts,
 		CIPaths: ci.paths, CIFix: ci.fix, WebCommitter: ci.webCommitter,
-		LaneOfCIOnce: project.CIOnce() && settings.Base != project.BaseBranch,
+		LaneOfCIOnce: project.CIOnce() && settings.Base != project.BaseBranch, AllowNoChecks: project.AllowNoChecks(),
 	}
 }
 

@@ -370,3 +370,39 @@ func TestReason_AReadThatFailsIsTransientAndAMissingCapabilityIsPlain(t *testing
 		}
 	}
 }
+
+func TestHandOver_TheNoteSaysWhenCIDidNotRunOnTheHead(t *testing.T) {
+	t.Parallel()
+
+	gate := model.Check{Name: model.ContextGate, Bucket: model.CheckPass}
+	skipped := model.Check{Name: "test", Workflow: "ci", Bucket: model.CheckSkipping}
+	passed := model.Check{Name: "lint", Workflow: "ci", Bucket: model.CheckPass}
+
+	for name, one := range map[string]struct {
+		checks []model.Check
+		notes  []string
+	}{
+		"only a status of the engine beside a skip": {[]model.Check{gate, skipped}, []string{"no check passed on #5 (1 reported). CI did not run on this head."}},
+		"a pass beside a skip of the draft": {
+			[]model.Check{passed, skipped},
+			[]string{"1 of 2 checks were skipped on #5 while it was a draft. Wait for the checks of the ready pull request before you merge."},
+		},
+		"only a pass": {[]model.Check{gate, passed}, []string{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			w := draftWorld(t, nil)
+			w.checks = one.checks
+			result := w.handOver(request())
+
+			assert.Equal(t, merge.Done, result.Stop, all(result))
+			assert.ElementsMatch(t, one.notes, result.Notes)
+		})
+	}
+
+	ready := newWorld(t)
+	ready.checks = []model.Check{passed, skipped}
+
+	assert.Empty(t, ready.handOver(request()).Notes, "the skip belongs to a ready pull request")
+}
