@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/config"
-	"github.com/tobocop2/beehest/internal/forge"
+	forgepkg "github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
@@ -102,11 +102,13 @@ func TestClaimStop_EachCommandOfABranchStopFreesTheNextRunAndKeepsTheCommits(t *
 				Project: func(string) (config.Project, error) {
 					return config.Project{Project: model.Project{Name: testProject, Source: remote, BaseBranch: "main"}}, nil
 				},
-				Forge: func(model.Project) (forge.Forge, error) { return nil, errFake },
-				Hold:  func(_ context.Context, _ string, fn func(string) error) error { return fn(filepath.Join(repos, testProject)) },
+				Forge: func(model.Project) (forgepkg.Forge, error) { return nil, errFake },
+				Hold: func(_ context.Context, _ string, fn func(string) error) error {
+					return fn(filepath.Join(repos, testProject))
+				},
 			}
 
-			h, w := readsHarness(t, noPull())
+			h, w := readsHarness(t, noPullFake())
 			engine := launchedWith(t, h, func(deps *Deps) {
 				deps.Trees = realBranches{fakeTrees: h.trees, lanes: worktree.Lanes{Clones: clones}}
 			})

@@ -61,7 +61,7 @@ func (s *script) fillBranch(ctx context.Context, item string, read *model.Remote
 		return err //nolint:wrapcheck // the caller logs or wraps the read
 	}
 
-	if read.SHA, read.Found = tipOf(heads, read.Branch); !read.Found {
+	if read.SHA, read.Found = branchTip(heads, read.Branch); !read.Found {
 		return nil
 	}
 
@@ -70,8 +70,8 @@ func (s *script) fillBranch(ctx context.Context, item string, read *model.Remote
 	return err //nolint:wrapcheck // the caller logs or wraps the read
 }
 
-// tipOf finds the commit of the branch in the lines of git ls-remote --heads.
-func tipOf(heads, branch string) (string, bool) {
+// branchTip finds the commit of the branch in the lines of git ls-remote --heads.
+func branchTip(heads, branch string) (string, bool) {
 	for line := range strings.Lines(heads) {
 		sha, ref, found := strings.Cut(strings.TrimSpace(line), "\t")
 		if found && ref == "refs/heads/"+branch {

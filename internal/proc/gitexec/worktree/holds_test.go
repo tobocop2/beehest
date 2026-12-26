@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
 )
@@ -83,7 +84,9 @@ func TestLanes_HoldsIsAnErrorWhenItCannotTell(t *testing.T) {
 	require.Error(t, err, "a base that the remote lacks cannot be read")
 	assert.False(t, held)
 
-	_, _, err = r.lanes.Holds(t.Context(), "no-such-project", "bb-1", "", absentCommit)
+	r.clones.Project = func(string) (config.Project, error) { return config.Project{}, errNoDisk }
 
-	require.Error(t, err)
+	_, _, err = r.build().Holds(t.Context(), "p", "bb-1", "", absentCommit)
+
+	require.ErrorIs(t, err, errNoDisk, "a project that cannot be read is an error")
 }
