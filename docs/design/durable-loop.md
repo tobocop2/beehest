@@ -374,7 +374,7 @@ A CLI with no budget option refuses the run, unless it reports the dollars of ea
 - The sum is read from the ledger: the `spend` rows of the tree, one for each agent execution, with the id of the root run. A restart and the retention of the runs keep it.
 - An execution that a stopped engine left counts at its cost cap. With no cost cap, or with a model that has no price, the row has no cost. An unknown cost fails the check as it does for the run cap. An execution that runs in this engine adds 0 until it ends.
 - The tree cap and the week cap count a step whose code panics at its cost cap.
-- At the end of a step, the engine writes the cost to the ledger. The write takes at most 30 seconds, and other steps do not wait for it. The caps count the cost of the step while the write runs. If the write fails or reaches the limit, the row keeps its cost cap and the log of the engine says so.
+- At the start and at the end of an agent step, the engine writes to the ledger. Each write takes at most 30 seconds, the wait for a connection included. If the write at the start fails or reaches the limit, the step ends with an error and no agent starts. If the write at the end fails or reaches the limit, the row keeps its cost cap and the log of the engine says so. The caps count the cost of the step while that write runs. On Postgres these writes use at most 4 of the 8 connections, so the sums and the workflow engine still get one. When 4 writes are stuck, the next one waits for its turn, within its 30 seconds.
 - A spawned run uses the cap of its root. It does not start a new sum and cannot raise the cap.
 - The rule and the wait are the same as for the run cap. Both caps apply when both are set.
 

@@ -70,6 +70,7 @@ type ending struct {
 }
 
 // StartCall inserts the row of an agent execution that starts now. Its cost is the bound of the execution until EndCall sets it, so a crash leaves the bound on record.
+// The write, with its wait for a connection, takes at most the limit of the ledger.
 func (l *Ledger) StartCall(ctx context.Context, call Call) error {
 	fresh, written := l.markStarted(call.ID), false
 
@@ -80,7 +81,7 @@ func (l *Ledger) StartCall(ctx context.Context, call Call) error {
 		}
 	}()
 
-	_, err := l.db.ExecContext(ctx,
+	err := l.write(ctx,
 		`INSERT INTO spend (call, tree, run_id, step, session, item, pull_request, call_name, cost, at) VALUES ($1, $2, $3, $4, '', $5, $6, $7, $8, $9)`,
 		call.ID, call.Tree, call.Run, call.Step, call.Item, call.PullRequest, call.Name, call.Bound, call.At.UnixMilli())
 	if err != nil {
@@ -93,21 +94,28 @@ func (l *Ledger) StartCall(ctx context.Context, call Call) error {
 }
 
 // EndCall sets the session and the cost of the execution id. A cost that is not valid makes the cost unknown. An empty session marks an execution that was lost.
-// A sum counts the session and the cost while the write runs. The write takes at most the limit of the ledger.
+// A sum counts the session and the cost while the write runs. The write, with its wait for a connection, takes at most the limit of the ledger.
 // The execution is no longer running, whether or not the write works: a row that the write did not reach keeps its bound.
 func (l *Ledger) EndCall(ctx context.Context, id, session string, cost sql.NullFloat64) error {
 	l.markEnding(id, ending{session: session, cost: cost})
 	defer l.Release(id)
 
-	ctx, cancel := context.WithTimeout(ctx, l.endLimit)
-	defer cancel()
-
-	_, err := l.db.ExecContext(ctx, `UPDATE spend SET session = $1, cost = $2 WHERE call = $3`, session, cost, id)
+	err := l.write(ctx, `UPDATE spend SET session = $1, cost = $2 WHERE call = $3`, session, cost, id)
 	if err != nil {
 		return fmt.Errorf("set the cost of the agent call %s in the ledger: %w", id, err)
 	}
 
 	return nil
+}
+
+// write runs one write of cost. The limit of the ledger covers the wait for a connection and the statement.
+func (l *Ledger) write(ctx context.Context, query string, args ...any) error {
+	ctx, cancel := context.WithTimeout(ctx, l.writeLimit)
+	defer cancel()
+
+	_, err := l.writes.ExecContext(ctx, query, args...)
+
+	return err
 }
 
 // Release ends the running mark of the execution id and leaves its row as it is, so the sums count what the row holds. It does nothing for an execution with no mark.

@@ -24,14 +24,14 @@ func (panicking) Driver() driver.Driver { return nil }
 func panicsOnDatabase(t *testing.T, held *Ledger, call func()) {
 	t.Helper()
 
-	working := held.db
+	working, writes := held.db, held.writes
 	broken := sql.OpenDB(panicking{})
 
 	t.Cleanup(func() { _ = broken.Close() })
 
-	held.db = broken
+	held.db, held.writes = broken, broken
 
-	defer func() { held.db = working }()
+	defer func() { held.db, held.writes = working, writes }()
 
 	assert.PanicsWithValue(t, "the database panics", call)
 }

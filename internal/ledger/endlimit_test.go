@@ -13,10 +13,10 @@ import (
 	"github.com/tobocop2/beehest/internal/store/storetest"
 )
 
-func TestOpen_TheWriteAtTheEndOfAStepTakesAtMostTheBusyTimeoutOfTheFile(t *testing.T) {
+func TestOpen_AWriteOfCostTakesAtMostTheBusyTimeoutOfTheFile(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, 30*time.Second, openLedgerOn(t, config.Database{}, t.TempDir()).endLimit)
+	assert.Equal(t, 30*time.Second, openLedgerOn(t, config.Database{}, t.TempDir()).writeLimit)
 }
 
 func TestEndCall_AWriteThatReachesTheLimitFailsAndTheRowKeepsItsBound(t *testing.T) {
@@ -26,7 +26,7 @@ func TestEndCall_AWriteThatReachesTheLimitFailsAndTheRowKeepsItsBound(t *testing
 		t.Helper()
 
 		held := openLedgerOn(t, database, t.TempDir())
-		held.endLimit = time.Second
+		held.writeLimit = time.Second
 
 		slow := aCall("slow", "t", "12", "agent:fix#1", epoch)
 		slow.Bound = sql.NullFloat64{Float64: 5, Valid: true}
@@ -56,4 +56,47 @@ func TestEndCall_AWriteThatReachesTheLimitFailsAndTheRowKeepsItsBound(t *testing
 		require.NoError(t, err)
 		assert.Contains(t, []Sum{bound, cost}, got)
 	})
+}
+
+func TestStartCall_AWriteThatReachesTheLimitFailsAndLeavesNoMarkAndNoRow(t *testing.T) {
+	t.Parallel()
+
+	storetest.OnEachBackend(t, func(t *testing.T, database config.Database) {
+		t.Helper()
+
+		held := openLedgerOn(t, database, t.TempDir())
+		held.writeLimit = time.Second
+		release := blockSpend(t, held, database)
+
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+		defer cancel()
+
+		before := time.Now()
+		err := held.StartCall(ctx, cappedCall("slow"))
+
+		require.ErrorContains(t, err, "record the agent call slow in the ledger")
+		assert.Less(t, time.Since(before), 15*time.Second)
+		assert.Zero(t, marks(held))
+
+		release()
+		assertTreeSum(t, held, Sum{})
+	})
+}
+
+// blockSpend holds up each write of the spend rows until the test calls the returned function. A read passes.
+func blockSpend(t *testing.T, held *Ledger, database config.Database) func() {
+	t.Helper()
+
+	if database.Postgres() {
+		return lockSpend(t, held)
+	}
+
+	tx, err := held.db.BeginTx(t.Context(), nil)
+	require.NoError(t, err)
+	rollbackAtEnd(t, tx)
+
+	_, err = tx.ExecContext(t.Context(), `UPDATE spend SET cost = cost`)
+	require.NoError(t, err)
+
+	return func() { require.NoError(t, tx.Rollback()) }
 }

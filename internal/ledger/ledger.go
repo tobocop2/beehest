@@ -4,9 +4,13 @@ package ledger
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/store"
@@ -19,6 +23,8 @@ const (
 	storeName     = "ledger"
 	schemaVersion = 3
 	busyTimeoutMs = 30000
+	// costWriteConns is the most connections of the shared Postgres pool that the writes of cost hold together. The rest stay free for the sums and the workflow library.
+	costWriteConns = config.PoolSize / 2
 )
 
 // schema creates the tables of schemaVersion. Each statement may run again on a file that has them. Version 2 adds the index rounds_one_open, so a file of version 1 is refused.
@@ -77,8 +83,12 @@ CREATE TABLE IF NOT EXISTS passes (
 type Ledger struct {
 	db *sql.DB
 
-	// endLimit is the longest time that the write at the end of an execution takes.
-	endLimit time.Duration
+	// writes runs the writes of the cost of an execution. On Postgres it holds at most costWriteConns connections of the pool, and a write that waits for one ends with its context.
+	// On SQLite it is db.
+	writes *sql.DB
+
+	// writeLimit is the longest time that a write of cost takes, at the start or at the end of an execution.
+	writeLimit time.Duration
 
 	// running holds each execution that this process started and whose end is not on record: nil while it runs, and what it ended with while EndCall writes that.
 	// The cost of an execution that runs is not unknown: it is still to come.
@@ -92,6 +102,11 @@ type Ledger struct {
 // The file and its -wal and -shm files have mode 0600. A symbolic link at the path, a file of another schema version and a new file of another owner are refused.
 // On Postgres the tables are in the schema beehest and the state folder is not read.
 func Open(ctx context.Context, database config.Database, stateDir string) (*Ledger, error) {
+	pool, err := costPool(ctx, database)
+	if err != nil {
+		return nil, fmt.Errorf("the ledger: %w", err)
+	}
+
 	db, err := store.Open(ctx, database, stateDir, store.SQLiteFile{
 		Name:    FileName,
 		Store:   storeName,
@@ -104,12 +119,39 @@ func Open(ctx context.Context, database config.Database, stateDir string) (*Ledg
 		return nil, fmt.Errorf("the ledger: %w", err)
 	}
 
-	// The write at the end of an execution waits no longer than a connection of the SQLite file waits for a lock. Postgres has no such limit of its own.
-	return &Ledger{db: db, endLimit: busyTimeoutMs * time.Millisecond, running: map[string]*ending{}}, nil
+	return newLedger(db, pool), nil
+}
+
+// newLedger is the ledger on the opened database. A pool that is not nil gives the writes of cost a handle of their own.
+func newLedger(db *sql.DB, pool *pgxpool.Pool) *Ledger {
+	// A write of cost waits no longer than a connection of the SQLite file waits for a lock. Postgres has no such limit of its own.
+	held := &Ledger{db: db, writes: db, writeLimit: busyTimeoutMs * time.Millisecond, running: map[string]*ending{}}
+
+	// The pool also serves the workflow library, so the writes that block must not take each of its connections.
+	if pool != nil {
+		held.writes = stdlib.OpenDBFromPool(pool)
+		held.writes.SetMaxOpenConns(costWriteConns)
+	}
+
+	return held
+}
+
+// costPool is the shared pool of a Postgres database, and nil for SQLite.
+func costPool(ctx context.Context, database config.Database) (*pgxpool.Pool, error) {
+	if !database.Postgres() {
+		return nil, nil
+	}
+
+	pool, err := database.Pool(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("cannot open the pool of the database: %s", database.Redact(err.Error()))
+	}
+
+	return pool, nil
 }
 
 // DB returns the database handle.
 func (l *Ledger) DB() *sql.DB { return l.db }
 
 // Close closes the database.
-func (l *Ledger) Close() error { return l.db.Close() }
+func (l *Ledger) Close() error { return errors.Join(l.writes.Close(), l.db.Close()) }
