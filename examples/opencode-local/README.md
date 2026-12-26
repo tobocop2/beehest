@@ -1,6 +1,6 @@
 # OpenCode on a local model
 
-This example runs beehest on one machine with no hosted model account. Each agent step runs OpenCode, and OpenCode talks to a local model that lilbee runs on its own engine. Ollama is not needed; the section "Serve the model from Ollama" shows how to use it.
+This example runs beehest on one machine with no hosted model account. Each agent step runs OpenCode, and OpenCode talks to a local model that [lilbee](https://github.com/tobocop2/lilbee) runs on its own engine. Ollama is not needed; the section "Serve the model from Ollama" shows how to use it.
 
 Model: unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF/Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf
 
@@ -24,9 +24,9 @@ With the model served by Ollama at a context of 32768 tokens, the tool task pass
 
 ## A larger model: Qwen4-35B-A3B
 
-Qwen4-35B-A3B found a small planted mistake in under a minute, and it approved a small real change in 96 seconds. It gave no verdict on a larger change with a planted mistake within one hour. These runs show that a review step can run to its end with this model, with the sandbox on. They do not show how good its reviews are. This example does not use it.
+With lilbee as the model server, Qwen4-35B-A3B found a small planted mistake in under a minute, and it approved a small real change in 96 seconds. It gave no verdict on a larger change with a planted mistake within one hour. These runs show that a review step can run to its end with this model, with the sandbox on. They do not show how good its reviews are. This example does not use it.
 
-The measurements ran on 2026-12-25 on the same Mac, with lilbee 0.6.900rc1, OpenCode 2.5.1 and the sandbox on. The model is `UD-Q4_K_XL` from `unsloth/Qwen4-35B-A3B-GGUF`, 33.75 GB. Docker was closed.
+The measurements ran on 2026-12-25 on the same Mac, with lilbee [0.6.900rc1](https://github.com/tobocop2/lilbee/releases/tag/v0.6.900rc1), OpenCode 2.5.1 and the sandbox on. The model is `UD-Q4_K_XL` from `unsloth/Qwen4-35B-A3B-GGUF`, 33.75 GB. Docker was closed.
 
 | Measurement | Value |
 |---|---|
