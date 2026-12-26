@@ -3,6 +3,7 @@ package flow
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -129,7 +130,7 @@ func TestTrackGate_OnlyAGateGetsAContextThatTheEndOfTheRunCancels(t *testing.T) 
 	engine := newHarness(t).opened(t)
 
 	for kind, tracked := range map[string]bool{kindGate: true, kindMerge: false, kindCommand: false} {
-		run, end := engine.trackGate(engine.ctx, ExclusiveInput{Kind: kind})
+		run, _, end := engine.trackGate(engine.ctx, ExclusiveInput{Kind: kind})
 
 		require.NoError(t, run.Err(), "the run of kind %s runs until its end", kind)
 
@@ -137,6 +138,49 @@ func TestTrackGate_OnlyAGateGetsAContextThatTheEndOfTheRunCancels(t *testing.T) 
 
 		assert.Equal(t, tracked, run.Err() != nil, "the end of a run of kind %s cancels its context only when the kind is tracked", kind)
 	}
+}
+
+func TestExclusiveStop_ACallThatPanicsFailsItsRunAndLeavesTheEngineRunning(t *testing.T) {
+	t.Parallel()
+
+	engine := newHarness(t).opened(t)
+	count := -1
+
+	out, err := engine.stoppable(engine.ctx, ExclusiveInput{Kind: kindCommand}, "place", 1, func(dbos.Context, ExclusiveInput, *ExclusiveOutput) error {
+		return errors.New(strings.Repeat("x", count))
+	})
+
+	require.ErrorContains(t, err, "the call of kind command panicked: strings: negative Repeat count")
+	assert.Nil(t, out.Failure, "a panic is no result of the call")
+}
+
+func TestExclusiveStop_NoJobEntersAPlaceThatACanceledProgramStillTakes(t *testing.T) {
+	t.Parallel()
+
+	job := func(id, place string) *attempt {
+		return &attempt{id: id, place: place, gate: true, cancel: func() {}, ended: make(chan struct{})}
+	}
+
+	var list cancels
+
+	stuck := job("stuck", "a")
+
+	require.Empty(t, list.enter(stuck, 1))
+	require.Empty(t, list.enter(job("beside", "a"), 1), "the queue keeps the count of a place where no job was cut")
+	list.forget(list.attempts())
+	list.add(stuck)
+	require.Len(t, list.stop("stuck"), 1)
+
+	assert.Equal(t, "stuck", list.enter(job("next", "a"), 1), "the next job of the place is refused and learns which job takes it")
+	assert.Equal(t, "stuck", list.enter(job("stuck", "a"), 1), "a second run of the canceled job is refused too")
+	assert.Empty(t, list.attempts(), "a refused job is not listed")
+	assert.Empty(t, list.enter(job("other", "b"), 1), "a job of another place starts")
+
+	assert.Empty(t, list.enter(job("second", "a"), 2), "a place for two jobs has room for one beside the canceled one")
+	assert.Equal(t, "stuck", list.enter(job("third", "a"), 2), "and for no third one")
+
+	close(stuck.ended)
+	assert.Empty(t, list.enter(job("next", "a"), 2), "the place is free after the program stopped")
 }
 
 func TestExclusiveStop_ACallThatSucceedsIsSavedAsASuccessAfterTheEngineStopped(t *testing.T) {

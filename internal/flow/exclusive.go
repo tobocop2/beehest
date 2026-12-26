@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"runtime/debug"
 	"slices"
 	"strings"
 
@@ -86,12 +87,102 @@ type ExclusiveOutput struct {
 // so a merge never starts while a gate of the same repository runs, and the other way round.
 // The step inside runs once: a failed step is recorded as the failure of the call, and the call does not run again.
 func (e *Engine) exclusive(ctx dbos.Context, in ExclusiveInput) (ExclusiveOutput, error) {
-	var out ExclusiveOutput
+	return e.stoppable(ctx, in, exclusiveQueueName+"/"+in.Project, partitionLimit, e.exclusiveCall)
+}
 
-	run, stop := e.trackGate(withStateID(ctx, in.StateID), in)
-	defer stop()
+// callEnd is what a call of an exclusive run or a host job left when it returned.
+type callEnd struct {
+	out ExclusiveOutput
+	err error
+	// panicked is the error of a call that panicked, and nil for a call that returned.
+	panicked error
+}
 
-	return e.endCall(&out, e.exclusiveCall(run, in, &out))
+// errStillStops ends a canceled run whose program did not stop within the stop limit.
+var errStillStops = errors.New("the job was canceled and its program did not stop")
+
+// stoppable runs the call and returns when it ends, or at the stop limit after the cut of a canceled run. The library counts a run for its queue until the function
+// returns, so a program that never stops would keep the place of its run, and each job behind it would wait with no error. The attempt ends with the call and not
+// with this function, so a run that reopens the job still waits for the program and reports the limit (stopJob), and the next job that comes to the place
+// does not run beside the program: it ends with an error. place is the queue and the partition of the run, and count is how many jobs it runs at once.
+func (e *Engine) stoppable(ctx dbos.Context, in ExclusiveInput, place string, count int, call func(dbos.Context, ExclusiveInput, *ExclusiveOutput) error) (ExclusiveOutput, error) {
+	run, a, stop := e.trackGate(withStateID(ctx, in.StateID), in)
+	a.place = place
+
+	if err := e.takePlace(a, count); err != nil {
+		stop()
+
+		return e.endCall(&ExclusiveOutput{}, err)
+	}
+
+	ends := make(chan callEnd, 1)
+
+	go func() {
+		defer stop()
+
+		ends <- callToEnd(run, in, call)
+	}()
+
+	return e.endOrLimit(ctx, a, ends)
+}
+
+// endOrLimit waits for the end of the call of the attempt, or for the stop limit after its cut, whichever comes first.
+func (e *Engine) endOrLimit(ctx dbos.Context, a *attempt, ends <-chan callEnd) (ExclusiveOutput, error) {
+	select {
+	case <-a.ended:
+	case <-a.cutOff:
+		if err := e.waitForStop(ctx, a); err != nil {
+			return ExclusiveOutput{}, err
+		}
+	}
+
+	return e.endStoppable(<-ends)
+}
+
+// endStoppable is the result of a run whose call ended. A panic fails the run, and an error of the call is the Failure of the output.
+func (e *Engine) endStoppable(end callEnd) (ExclusiveOutput, error) {
+	if end.panicked != nil {
+		return ExclusiveOutput{}, end.panicked
+	}
+
+	return e.endCall(&end.out, end.err)
+}
+
+// callToEnd runs the call. A call that panics ends its own run with an error and not the engine, as in the goroutine of the library.
+func callToEnd(run dbos.Context, in ExclusiveInput, call func(dbos.Context, ExclusiveInput, *ExclusiveOutput) error) (end callEnd) {
+	defer func() {
+		if cause := recover(); cause != nil {
+			end.panicked = fmt.Errorf("the call of kind %s panicked: %v\n%s", in.Kind, cause, debug.Stack()) //nolint:err113 // a fault of the engine, not a state that a caller tests
+		}
+	}()
+
+	end.err = call(run, in, &end.out)
+
+	return end
+}
+
+// takePlace lists the attempt with the runs that the tick cancels. It refuses an attempt whose place is taken by a canceled job whose program still runs.
+func (e *Engine) takePlace(a *attempt, count int) error {
+	if a.id == "" {
+		return nil
+	}
+
+	if stuck := e.cancels.enter(a, count); stuck != "" {
+		return fmt.Errorf("the job %s was canceled, its program did not stop within %s and still runs, so this job does not start beside it. Stop the program of that job, then run beehest resume for the item", stuck, e.stopLimit())
+	}
+
+	return nil
+}
+
+// waitForStop waits for the end of an attempt that was cut, for at most the stop limit.
+func (e *Engine) waitForStop(ctx context.Context, a *attempt) error {
+	if e.awaitStop(context.WithoutCancel(ctx), a.id, []*attempt{a}) == nil {
+		return nil
+	}
+
+	e.logger.WarnContext(ctx, "the program of a canceled job still runs at the stop limit. No job starts beside it: the next one in its place ends with an error. Stop the program", "job", a.id, "limit", e.stopLimit())
+
+	return errStillStops
 }
 
 // endCall ends an exclusive run or a host job: the error of its call is the Failure of the output, unless the engine stopped.
@@ -105,25 +196,28 @@ func (e *Engine) endCall(out *ExclusiveOutput, err error) (ExclusiveOutput, erro
 	return *out, nil
 }
 
-// trackGate lists a running gate, merge or command job with the runs that the tick cancels, so a run that reopens it waits for its end first (stopJob).
+// trackGate makes the attempt of a gate, a merge or a command job. The tick cancels it, and a run that reopens the job waits for its end first (stopJob).
 // DBOS does not interrupt a step that runs, so a gate that a newer head or a person canceled stops when the tick cancels its context, and a wait
 // for the proof of a lost job reads the proof once more (lostStopped). The tick cancels a gate with the cause that stops the job on the host.
 // A stop of the engine ends the context with no such cause, so the job goes on for the next engine. A merge and a command job keep their context:
 // the tick does not cancel them. The returned function ends the run: it cancels the context of a gate and marks the run as ended.
-func (e *Engine) trackGate(parent dbos.Context, in ExclusiveInput) (dbos.Context, func()) { //nolint:ireturn // the context of a run is the interface of the workflow library
+func (e *Engine) trackGate(parent dbos.Context, in ExclusiveInput) (dbos.Context, *attempt, func()) { //nolint:ireturn // the context of a run is the interface of the workflow library
 	run, cancel := parent, context.CancelCauseFunc(func(error) {})
 	if in.Kind == kindGate {
 		run, cancel = dbos.WithCancelCause(parent)
 	}
 
-	a := &attempt{cancel: func() { cancel(gatepkg.ErrCanceled) }, ended: make(chan struct{}), gate: true}
+	a := &attempt{ended: make(chan struct{}), cutOff: make(chan struct{}), gate: true}
+	a.cancel = func() {
+		cancel(gatepkg.ErrCanceled)
+		close(a.cutOff)
+	}
 
 	if id, err := dbos.GetWorkflowID(parent); err == nil {
 		a.id = id
-		e.cancels.add(a)
 	}
 
-	return run, func() {
+	return run, a, func() {
 		cancel(nil)
 		close(a.ended)
 	}
@@ -356,14 +450,11 @@ func (in ExclusiveInput) recordedHost() (string, bool) {
 // The two queues cannot deadlock: a gate holds its slot in the exclusive queue while it waits for its job, and no job on the slot queue waits for a slot
 // of the exclusive queue, because a job queues nothing.
 func (e *Engine) hostJob(ctx dbos.Context, in ExclusiveInput) (ExclusiveOutput, error) {
-	var out ExclusiveOutput
-
 	in.Priority = e.currentPlace(ctx, in.Priority)
 
-	run, stop := e.trackGate(withStateID(ctx, in.StateID), in)
-	defer stop()
+	count := max(in.SlotCount, 1)
 
-	return e.endCall(&out, e.runCall(run, in, &out))
+	return e.stoppable(ctx, in, slotQueueName(cmp.Or(in.Request.SlotClass, model.GateClass), count)+"/"+in.HostKey, count, e.runCall)
 }
 
 // onHost runs the call of a gate as a job on the slot queue of the class gate, under the HostKey of the gate, and waits for it. The job is a child run of the gate,

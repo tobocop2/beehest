@@ -27,7 +27,11 @@ type attempt struct {
 	cancel context.CancelFunc
 	ended  chan struct{}
 	// gate is true for a gate, a merge or a command job: there is no claim or worktree to give back.
-	gate  bool
+	gate bool
+	// cutOff closes at the cut of a gate, a merge or a command job. An item run has none.
+	cutOff chan struct{}
+	// place is the queue and the partition that the job runs in. An item run has none.
+	place string
 	owner string
 }
 
@@ -99,6 +103,11 @@ func (c *cancels) add(a *attempt) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
+	c.list(a)
+}
+
+// list is add for a caller that holds the lock.
+func (c *cancels) list(a *attempt) {
 	if c.runs == nil {
 		c.runs = map[string]*attempt{}
 	}
@@ -106,6 +115,38 @@ func (c *cancels) add(a *attempt) {
 	c.runs[a.id] = a
 
 	c.running("")
+}
+
+// enter lists the attempt of a job, unless count jobs of its place still run and one of them was cut. It then lists nothing and returns the id of that job.
+// A place where no job was cut is never refused: its queue keeps the count.
+func (c *cancels) enter(a *attempt, count int) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if open, stuck := c.inPlace(a.place); stuck != "" && open >= count {
+		return stuck
+	}
+
+	c.list(a)
+
+	return ""
+}
+
+// inPlace counts the jobs of the place that still run, and returns the id of one that was cut. The caller holds the lock.
+func (c *cancels) inPlace(place string) (open int, stuck string) {
+	for other := range c.stopped {
+		if other.place == place && other.running() {
+			open, stuck = open+1, other.id
+		}
+	}
+
+	for _, other := range c.runs {
+		if other.place == place && other.running() {
+			open++
+		}
+	}
+
+	return open, stuck
 }
 
 // stop cuts the attempt that this process lists under the run id and returns it with every earlier cut attempt of that run whose workflow function has not returned.

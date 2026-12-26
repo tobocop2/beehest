@@ -504,7 +504,11 @@ func TestGateHold_AReleaseBehindAnotherGateOfTheProjectLeavesTheJobCanceledUntil
 	first := queueHostGate(rig.engine, "project-a", "1", "A", "box")
 	rig.expect(t, "start 1")
 
+	running := rig.attemptsOfRunningJob(t)
+
 	require.NoError(t, rig.client.HoldGate("1"))
+	rig.h.tick(t)
+	receive(t, running)
 
 	second := queueHostGate(rig.engine, "project-a", "2", "A", "box")
 	rig.expect(t, "start 2")
