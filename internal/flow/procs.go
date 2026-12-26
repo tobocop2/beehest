@@ -88,7 +88,8 @@ func (g *groups) release(a *attempt) error {
 
 // killAll stops the scope of every row this process recorded, kills every group that kill proves, and empties the file except for the rows whose scope did not stop.
 // A scope that does not stop is in reaped.failed, and does not stop the shutdown. The next start tries its stop again.
-// A row that stays belongs to no attempt, so the release of its attempt does not drop it.
+// A row that stays for its scope belongs to no attempt, so the release of its attempt does not drop it.
+// A row with no scope of a holder that stops by its context also stays until that holder ends: a kill here would cut its stop short.
 func (g *groups) killAll(ctx context.Context) (reaped, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -98,10 +99,9 @@ func (g *groups) killAll(ctx context.Context) (reaped, error) {
 	kept := g.rows[:0]
 
 	for _, row := range g.rows {
-		_, stopErr := g.end(ctx, row)
-		if stopErr != nil {
-			row.attempt = nil
-			kept = append(kept, row)
+		left, stays, stopErr := g.atShutdown(ctx, row)
+		if stays {
+			kept = append(kept, left)
 		}
 
 		done.failed = errors.Join(done.failed, stopErr)
@@ -110,6 +110,20 @@ func (g *groups) killAll(ctx context.Context) (reaped, error) {
 	g.rows = kept
 
 	return done, g.write()
+}
+
+// atShutdown ends the program of one row for killAll, and returns the row that stays in the file, when one does.
+func (g *groups) atShutdown(ctx context.Context, row groupRow) (groupRow, bool, error) {
+	if row.unit == "" && row.attempt != nil && row.attempt.stopsByContext {
+		return row, true, nil
+	}
+
+	_, err := g.end(ctx, row)
+	if err != nil {
+		row.attempt = nil
+	}
+
+	return row, err != nil, err
 }
 
 // kill kills the group of the row when its leader runs with the start time of the row, and reports whether it did. The id alone proves nothing, because the

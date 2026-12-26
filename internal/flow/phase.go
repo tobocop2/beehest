@@ -478,8 +478,16 @@ func (e *Engine) dropGroup(ctx context.Context, a *attempt, in PhaseInput) func(
 // trackJobs returns a context that writes the process group and the scope of each program that starts under it on this machine to the process file, and the
 // function that forgets those rows. The next worker stops what a crash left before it runs a call again, so no program of a call runs twice at once.
 func (e *Engine) trackJobs(ctx context.Context) (context.Context, func()) {
-	holder := &attempt{}
+	return e.recordStarted(ctx, &attempt{})
+}
 
+// trackGateJob is trackJobs for a project gate. The end of its context stops its programs, so a shutdown leaves their groups to that stop.
+func (e *Engine) trackGateJob(ctx context.Context) (context.Context, func()) {
+	return e.recordStarted(ctx, &attempt{stopsByContext: true})
+}
+
+// recordStarted is trackJobs with the holder of the rows.
+func (e *Engine) recordStarted(ctx context.Context, holder *attempt) (context.Context, func()) {
 	return proc.WithStarted(ctx, func(pid int, scope string) {
 		if err := e.procs.add(ctx, holder, pid, scope); err != nil {
 			e.logger.WarnContext(ctx, "cannot record the process of a command", "error", err)

@@ -23,7 +23,14 @@ import (
 func stopCommand(t *testing.T, line string, asks func() bool, grace time.Duration) (first, rest string, took time.Duration) {
 	t.Helper()
 
-	ctx, cancel := context.WithCancel(proc.WithInterrupt(t.Context(), asks, grace))
+	return stopUnder(t, func(ctx context.Context) context.Context { return proc.WithInterrupt(ctx, asks, grace) }, line)
+}
+
+// stopUnder is stopCommand under the soft stop that soften gives the context.
+func stopUnder(t *testing.T, soften func(context.Context) context.Context, line string) (first, rest string, took time.Duration) {
+	t.Helper()
+
+	ctx, cancel := context.WithCancel(soften(t.Context()))
 	defer cancel()
 
 	cmd := proc.GroupCommand(ctx, "sh", []string{"-c", line}, t.TempDir())
@@ -146,6 +153,17 @@ func TestWithInterrupt_AStopThatIsNoLongerAskedKillsTheGroupAtOnce(t *testing.T)
 
 	assert.Less(t, took, 20*time.Second)
 	gone(t, pid)
+}
+
+func TestWithTerminate_ACommandWritesItsLastOutputOnSIGTERM(t *testing.T) {
+	t.Parallel()
+
+	line := `trap 'echo closing; exit 0' TERM; echo ready; while :; do sleep 0.1; done`
+
+	_, rest, took := stopUnder(t, func(ctx context.Context) context.Context { return proc.WithTerminate(ctx, time.Minute) }, line)
+
+	assert.Equal(t, "closing\n", rest)
+	assert.Less(t, took, 30*time.Second, "the stop returns when the group is empty, not after the grace")
 }
 
 // With no member left, the stop finds no group to signal.
