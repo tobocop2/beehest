@@ -811,6 +811,7 @@ func TestEngineCommit_ACloneWithNoIdentityStopsAForgeProjectBeforeTheAgentAndRes
 	_, err := engine.RunFile(testItem, testProject, flowFile(t, commitFlow(""), "Write to {{ .output_file }}\n"), RunSandbox(rig.sandbox))
 
 	require.ErrorContains(t, err, "git -C "+model.ShellQuote(rig.dir)+" config")
+	require.Equal(t, []string{"resume " + testItem}, namedCommands(err), "%v", err)
 	assert.Empty(t, rig.h.agents.seen(), "no agent starts")
 
 	advice := regexp.MustCompile("`(git config --global [^`]+)`").FindAllStringSubmatch(err.Error(), -1)
@@ -842,6 +843,7 @@ func TestEngineCommit_AnIdentityThatCannotBeReadStopsWithTheCauseAndNotAsMissing
 	_, err := engine.RunFile(testItem, testProject, flowFile(t, commitFlow(""), "Write to {{ .output_file }}\n"), RunSandbox(rig.sandbox))
 
 	require.ErrorContains(t, err, "cannot read user.name of the clone")
+	require.Equal(t, []string{"resume " + testItem}, namedCommands(err), "%v", err)
 	assert.NotContains(t, err.Error(), "has no user.name")
 	assert.Empty(t, rig.h.agents.seen(), "no agent starts")
 }

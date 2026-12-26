@@ -90,7 +90,7 @@ func sandboxFromStruct(value *starlarkstruct.Struct) (sandboxChoice, error) {
 }
 
 // errUnsandboxed is returned for a step that sets sandbox = None in a run whose project has the sandbox on.
-var errUnsandboxed = errors.New(`the step sets sandbox = None, and the project runs its agent steps in the sandbox. The step did not start, and the run failed. Set sandbox = "off" in the project, or give the step sandbox(network = [...]) in the workflow file. Then run beehest cancel <item>, and run beehest run <item>`)
+var errUnsandboxed = errors.New(`the step sets sandbox = None, and the project runs its agent steps in the sandbox. The step did not start, and the run failed. Set sandbox = "off" in the project, or give the step sandbox(network = [...]) in the workflow file`)
 
 // UsedSandbox returns the sandbox mode that the run uses: the stored mode, or off for a run recorded before the mode was stored.
 // The engine and the lines that name the off mode all call it, so the line and the behavior of a run cannot differ.
@@ -118,7 +118,11 @@ func (s *script) refusedAtCall(b *starlark.Builtin, kwargs []starlark.Tuple) err
 				return nil
 			}
 
-			return choice.refused(s.runMode())
+			if refusal := choice.refused(s.runMode()); refusal != nil {
+				return fmt.Errorf("%w. %s", refusal, startOverStep(workflowID(s.ctx), s.in.Item))
+			}
+
+			return nil
 		}
 	}
 
