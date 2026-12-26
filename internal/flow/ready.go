@@ -47,6 +47,8 @@ type PullChecks struct {
 	PosterKnown bool
 	Posted      []string
 	Rows        []model.Check
+	// SkippedPass is true when the project accepts a head with only skipped checks.
+	SkippedPass bool
 }
 
 // EditRequest is the new text of the open pull request of an item. An empty Title or Body leaves that part alone.

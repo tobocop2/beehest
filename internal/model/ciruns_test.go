@@ -31,3 +31,13 @@ func TestProject_CIOnceIsOnOnlyForABoolTrue(t *testing.T) {
 		})
 	}
 }
+
+func TestProject_AllowNoChecksIsOnOnlyForABoolTrue(t *testing.T) {
+	t.Parallel()
+
+	assert.True(t, model.Project{Vars: map[string]any{"allow_no_checks": true}}.AllowNoChecks())
+	assert.False(t, model.Project{Vars: map[string]any{"allow_no_checks": false}}.AllowNoChecks())
+	assert.False(t, model.Project{Vars: map[string]any{"allow_no_checks": "true"}}.AllowNoChecks(), "text")
+	assert.False(t, model.Project{Vars: map[string]any{"ci_once": true}}.AllowNoChecks(), "another var")
+	assert.False(t, model.Project{}.AllowNoChecks())
+}
