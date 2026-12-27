@@ -135,11 +135,18 @@ func openCodeRig(t *testing.T, program string) *sandboxRig {
 	rig := newSandboxRig(t)
 	agents := &rig.f.agents
 
+	// The work folder by its real path, which OpenCode takes. Below /var on macOS the folder of a test has a link in its path, and a test of that case makes its own.
+	work, err := filepath.EvalSymlinks(rig.work)
+	require.NoError(t, err)
+
+	rig.work, agents.trees = work, treeAt(work)
 	agents.adapter = func(model.Agent) agent.Adapter { return opencode.New() }
 	agents.runners = []model.Runner{{Name: "main", Agent: opencode.Name, ConfigDir: filepath.Join(rig.home, "login")}}
 	agents.env = map[string]string{"PATH": filepath.Dir(program) + ":/usr/bin:/bin", "HOME": rig.home, "SHELL": "/bin/bash"}
 	agents.run = agent.Runner{}.Run
 	agents.enforcer = gitreads.ChooseEnforcer
+	// The engine finds the developer folder of Apple at start. Without it the git of /usr/bin does not run in the sandbox of macOS, and OpenCode finds no repository.
+	agents.developer = gitreads.DeveloperFolder(model.EnvPairs(config.ProcessEnv()))
 
 	return rig
 }
@@ -173,7 +180,9 @@ func runOpenCodeStep(t *testing.T, rig *sandboxRig, scripted *scriptedModel, set
 	// The runner folder holds the opencode.json that a confined run seeds into its login folder. A step with no sandbox reads the global config of the home folder instead.
 	paths := []string{filepath.Join(rig.home, "login", "opencode", "opencode.json")}
 	if box == nil {
-		paths = append(paths, filepath.Join(rig.home, ".config", "opencode", "opencode.json"))
+		global := filepath.Join(rig.home, ".config", "opencode")
+		paths = append(paths, filepath.Join(global, "opencode.json"))
+		skipPluginInstall(t, global)
 	}
 
 	for _, path := range paths {
@@ -192,6 +201,15 @@ func runOpenCodeStep(t *testing.T, rig *sandboxRig, scripted *scriptedModel, set
 	return opencodeRun{work: rig.work, result: result, tools: scripted.toolTexts(), requests: scripted.seen()}
 }
 
+// skipPluginInstall makes a config folder look as OpenCode 1.x leaves it after its first run. Without that, a run with a plugin first installs an npm package there,
+// and the test needs the npm registry.
+func skipPluginInstall(t *testing.T, folder string) {
+	t.Helper()
+
+	require.NoError(t, os.MkdirAll(filepath.Join(folder, "node_modules"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "package-lock.json"), []byte(`{"packages":{"":{"dependencies":{"@opencode-ai/plugin":"*"}}}}`), 0o600))
+}
+
 // pinnedOpenCode is the OpenCode version that scripts/install-opencode.sh installs.
 const pinnedOpenCode = "1.19.5"
 
@@ -208,6 +226,15 @@ func requireOpenCode(t *testing.T) {
 	require.Equal(t, pinnedOpenCode, strings.TrimSpace(string(printed)), "opencode is not the pinned version")
 }
 
+// refusedByKernel returns the text of the shell for a read that the enforcer of this system refuses: Landlock answers EACCES, and Seatbelt EPERM.
+func refusedByKernel() string {
+	if runtime.GOOS == "darwin" {
+		return "Operation not permitted"
+	}
+
+	return "Permission denied"
+}
+
 // TestRealOpenCode_TheEnforcerRefusesACredentialReadWhileEveryPermissionOfOpenCodeIsOpen starts the pinned OpenCode as a step of the engine starts it, under the enforcer
 // of the machine, against a scripted model. The model asks for a read of the readme of the work folder, of a keychain file and of a file in a folder outside the plan, each in the shell,
 // and then for a read of the keychain file with the read tool. The permission rules of OpenCode are all open, so the OpenCode of the step would let each read through. The readme is read,
@@ -222,10 +249,10 @@ func TestRealOpenCode_TheEnforcerRefusesACredentialReadWhileEveryPermissionOfOpe
 	require.Len(t, got.tools, 4, got.describe())
 	assert.Contains(t, got.tools[0], grantedText, "the readme in the work folder is read: the shell works under the enforcer\n"+got.describe())
 
-	assert.Contains(t, got.tools[1], "Permission denied", "keychain file: the shell has the error of the kernel\n"+got.describe())
-	assert.Contains(t, got.tools[2], "Permission denied", "outside file: the shell has the error of the kernel\n"+got.describe())
+	assert.Contains(t, got.tools[1], refusedByKernel(), "keychain file: the shell has the error of the kernel\n"+got.describe())
+	assert.Contains(t, got.tools[2], refusedByKernel(), "outside file: the shell has the error of the kernel\n"+got.describe())
 	assert.NotContains(t, got.tools[3], keychainText, "the read tool of OpenCode runs in the confined process\n"+got.describe())
-	assert.Regexp(t, `(?i)eacces|permission ?denied|not permitted`, got.tools[3], "the read tool has the error of the kernel\n"+got.describe())
+	assert.Regexp(t, `(?i)eacces|permission ?denied|not permitted|FileSystem\.open`, got.tools[3], "the read tool has the error of the kernel\n"+got.describe())
 
 	for _, text := range []string{keychainText, outsideText} {
 		assert.NotContains(t, got.requests, text, "no text of a credential file reaches the model")
@@ -256,7 +283,7 @@ func TestRealOpenCode_AStepWithDotenvFilesInItsWorkFolderCannotReadThemUnderTheE
 		require.Len(t, got.tools, 4+len(dotenvNames), got.describe())
 
 		for _, text := range got.tools[4:] {
-			assert.Contains(t, text, "Permission denied", "the shell has the error of the kernel\n"+got.describe())
+			assert.Contains(t, text, refusedByKernel(), "the shell has the error of the kernel\n"+got.describe())
 		}
 	}
 
@@ -299,7 +326,7 @@ func TestRealOpenCode_TheDefaultRulesOfOpenCodeRefuseTheReadsOutsideTheWorkFolde
 		assert.NotContains(t, got.requests, text, "no text of a credential file outside the work folder reaches the model\n"+got.describe())
 	}
 
-	assert.NotContains(t, strings.Join(got.tools, "\n"), "Permission denied", "OpenCode refused the call before the shell ran it\n"+got.describe())
+	assert.NotContains(t, strings.Join(got.tools, "\n"), refusedByKernel(), "OpenCode refused the call before the shell ran it\n"+got.describe())
 }
 
 // TestRealOpenCode_AStepThatNamesNoNetworkReachesTheModelServerOfItsProviderAndReadsTheModuleCache runs a step whose sandbox names no network, with the default rules of OpenCode. The scripted

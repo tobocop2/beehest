@@ -95,15 +95,15 @@ func (e *Engine) hostFree(ctx context.Context, in ExclusiveInput, host string, l
 		return 0, 0, false, err
 	}
 
-	taken, err := gateJobs(list, count, host)
+	taken, err := e.gateJobs(list, count, host)
 
 	return count, count - taken, err == nil, err
 }
 
-// gateJobs is the number of build jobs of the class gate that wait or run on host, read from the slot queue of that count.
-func gateJobs(list lister, count int, host string) (int, error) {
+// gateJobs is the number of build jobs of the class gate that wait or run on host for this build, read from the slot queue of that count.
+func (e *Engine) gateJobs(list lister, count int, host string) (int, error) {
 	rows, err := list(dbos.WithFilterName(hostJobName), dbos.WithFilterQueueName(slotQueueName(model.GateClass, count)),
-		dbos.WithFilterStatus(dbos.WorkflowStatusEnqueued, dbos.WorkflowStatusPending))
+		dbos.WithFilterStatus(dbos.WorkflowStatusEnqueued, dbos.WorkflowStatusPending), dbos.WithFilterAppVersion(e.version))
 	if err != nil {
 		return 0, fmt.Errorf("count the gates that wait or run on host %s: %w", host, err)
 	}

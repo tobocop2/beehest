@@ -82,7 +82,7 @@ func (o *originReads) nextPull(kind, item string, author bool) (model.Authored, 
 func (o *originReads) ReadPull(_ context.Context, _, item string, author bool) (model.PullFacts, error) {
 	pull, err := o.nextPull("pull", item, author)
 
-	return model.PullFacts{Number: pull.Number, Association: pull.Association}, err
+	return model.PullFacts{Number: pull.Number, Association: pull.Association, Writer: pull.Account, Listed: pull.Listed}, err
 }
 
 func (o *originReads) Preflight(ctx context.Context, project, item string, req preflight.Request, author bool) (preflight.Result, error) {
@@ -234,7 +234,7 @@ func TestStart_TheRefusalOfAForeignItemSaysWhichPartIsForeignAndWhatToChange(t *
 		},
 		"a foreign pull request on a host that fails its check": {
 			answer: originOf("pull", "NONE"), mode: model.SandboxOn, check: errUndeclared,
-			want: []string{fmt.Sprintf("its pull request #%d comes from another account (NONE)", testPull), "Fix the build host: " + errUndeclared.Error() + ", then run"},
+			want: []string{fmt.Sprintf("its pull request #%d comes from another account (NONE)", testPull), "Fix the build host: " + errUndeclared.Error() + ". Run beehest cancel " + testItem},
 		},
 		"an item that its tracker keys with no issue number": {
 			answer: originAnswer{origin: model.Origin{Issue: model.Authored{Association: model.AssociationMember, Named: true}}}, mode: model.SandboxOff,

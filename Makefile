@@ -112,11 +112,11 @@ REMEDY := bin/remedy
 
 DEADCODE_VERSION := golang.org/x/tools/cmd/deadcode@v0.51.0
 
-.PHONY: setup go-licenses-install notices notices-check go-test-coverage-install govulncheck-install gotestsum-install gitleaks-install golangci-lint-version lint-version ai-rulez-version ai-rulez-install contract-tools-install test-real-tools test-real-slurm liter-llm-native deps deadcode build remedy goreleaser-install release-snapshot format format-check lint lint-darwin vet vuln test test-times test-times-new test-examples coverage smoke smoke-agent smoke-sandbox mutation mutation-pr \
+.PHONY: setup go-licenses-install notices notices-check go-test-coverage-install govulncheck-install gotestsum-install gitleaks-install golangci-lint-install golangci-lint-version lint-version ai-rulez-version ai-rulez-install contract-tools-install test-real-tools test-real-slurm liter-llm-native deps deadcode build remedy goreleaser-install release-snapshot format format-check lint lint-darwin vet vuln test test-times test-times-new test-examples coverage smoke smoke-agent smoke-sandbox mutation mutation-pr \
 	governance-generate governance-validate governance-verify chat-commands clean check check-darwin
 
 setup:  ## Install the Go tools and generate the agent files
-	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
+	$(MAKE) golangci-lint-install
 	$(MAKE) ai-rulez-install
 	$(MAKE) go-test-coverage-install govulncheck-install gotestsum-install gitleaks-install go-licenses-install
 	$(call GO_TOOL_AT,deadcode,golang.org/x/tools,$(word 2,$(subst @, ,$(DEADCODE_VERSION)))) || go install $(DEADCODE_VERSION)
@@ -125,6 +125,9 @@ setup:  ## Install the Go tools and generate the agent files
 	$(MAKE) governance-generate
 
 # The CI jobs run these targets, so the version of each tool is set once, in the variables at the top of this file.
+golangci-lint-install:  ## Install golangci-lint $(GOLANGCI_LINT_VERSION) into the Go bin folder
+	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
+
 go-test-coverage-install:  ## Install go-test-coverage $(GO_TEST_COVERAGE_VERSION) into the Go bin folder
 	$(call GO_TOOL_AT,go-test-coverage,github.com/vladopajic/go-test-coverage/v2,$(GO_TEST_COVERAGE_VERSION)) || go install github.com/vladopajic/go-test-coverage/v2@$(GO_TEST_COVERAGE_VERSION)
 
@@ -179,10 +182,10 @@ contract-tools-install:  ## Install dolt and bd 1.3.2 (linux amd64) into CONTRAC
 
 REAL_TOOLS_DIR ?= $(shell go env GOPATH)/bin
 
-test-real-tools: gotestsum-install  ## Install the pinned gh, dolt, bd, claude and opencode, then run the live suite and print the count of tests and skips. Not part of check
+test-real-tools: gotestsum-install  ## Install the pinned gh, dolt, bd, claude, gemini and opencode, then run the live suite and print the count of tests and skips. Not part of check
 	sh scripts/install-real-tools.sh "$(REAL_TOOLS_DIR)"
 	PATH="$(REAL_TOOLS_DIR):$$PATH" BEEHEST_REAL_TOOLS=1 BEEHEST_BD_132="$(REAL_TOOLS_DIR)/bd" "$(GO_INSTALL_DIR)/gotestsum" --format standard-verbose -- -count=1 ./internal/realtools/
-	PATH="$(REAL_TOOLS_DIR):$$PATH" BEEHEST_REAL_TOOLS=1 "$(GO_INSTALL_DIR)/gotestsum" --format standard-verbose -- -count=1 -run '^TestRealOpenCode_' ./cmd/beehest/
+	PATH="$(REAL_TOOLS_DIR):$$PATH" BEEHEST_REAL_TOOLS=1 "$(GO_INSTALL_DIR)/gotestsum" --format standard-verbose -- -count=1 -run '^TestReal(OpenCode|Gemini)_' ./cmd/beehest/
 
 test-real-slurm: gotestsum-install  ## Start the pinned Slurm container, run the Slurm adapter against it over ssh, and remove the container on every exit. Needs Docker. REAL_SLURM_RUN sets the -run pattern. Not part of check
 	GOTESTSUM="$(GO_INSTALL_DIR)/gotestsum" sh scripts/real-slurm.sh

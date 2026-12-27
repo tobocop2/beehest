@@ -811,7 +811,7 @@ func TestAwaitClaim_AResumeThatTookAClaimForTheRunKeepsThePhaseWaitingPastTheGra
 	engine.deps.Clock.Grace = 20 * time.Millisecond
 	engine.deps.Clock.Poll = time.Millisecond
 
-	// beehest resume saves the fresh token before it reopens a gate, and the run itself reopens later, as slowly as the host is.
+	// beehest resume saves the fresh token before it reopens a merge or a command job, and the run itself reopens later, as slowly as the host is.
 	require.NoError(t, saveOwner(engine.dir, "item-12-r9", "owner-12"))
 
 	saved := clk.Now()

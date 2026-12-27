@@ -76,6 +76,15 @@ func TestRun_AConfinedOneXStepGetsThePortOfTheProviderOfItsModel(t *testing.T) {
 		"the model of the agent":       {`{"model":"b/m","agent":{"build":{"model":"a/m"}},"provider":{"a":` + local + `,"b":` + remote + `}}`, "", []int{4101}},
 		"the model of another agent":   {`{"model":"b/m","agent":{"plan":{"model":"a/m"}},"provider":{"a":` + local + `,"b":` + remote + `}}`, "", nil},
 		"the default agent":            {`{"model":"b/m","default_agent":"own","agent":{"own":{"model":"a/m"}},"provider":{"a":` + local + `,"b":` + remote + `}}`, "", []int{4101}},
+		"build off runs plan":          {`{"model":"b/m","agent":{"build":{"disable":true,"model":"b/m"},"plan":{"model":"a/m"}},"provider":{"a":` + local + `,"b":` + remote + `}}`, "", []int{4101}},
+		"plan before an own agent":     {`{"agent":{"build":{"disable":true},"plan":{"model":"a/m"},"own":{"model":"b/m"}},"provider":{"a":` + local + `,"b":` + remote + `}}`, "", []int{4101}},
+		"plan that no config names":    {`{"model":"a/m","agent":{"build":{"disable":true}},"provider":{"a":` + local + `}}`, "", []int{4101}},
+		"build hidden runs plan":       {`{"model":"b/m","agent":{"build":{"hidden":true,"model":"a/m"},"plan":{"model":"b/m"}},"provider":{"a":` + local + `,"b":` + remote + `}}`, "", nil},
+		"build a subagent runs plan":   {`{"model":"b/m","agent":{"build":{"mode":"subagent"},"plan":{"model":"a/m"}},"provider":{"a":` + local + `,"b":` + remote + `}}`, "", []int{4101}},
+		"plan as the default agent":    {`{"model":"a/m","default_agent":"plan","provider":{"a":` + local + `}}`, "", []int{4101}},
+		"only an own agent":            {`{"model":"b/m","agent":{"build":{"disable":true},"plan":{"disable":true},"own":{"model":"a/m"},"helper":{"mode":"subagent","model":"b/m"}},"provider":{"a":` + local + `,"b":` + remote + `}}`, "", []int{4101}},
+		"own agents with one model":    {`{"model":"a/m","agent":{"build":{"disable":true},"plan":{"disable":true},"own":{},"other":{"model":"a/m"}},"provider":{"a":` + local + `}}`, "", []int{4101}},
+		"the step needs no agent":      {`{"default_agent":"gone","provider":{"a":` + local + `}}`, "a/m", []int{4101}},
 		"the step wins over the agent": {`{"agent":{"build":{"model":"a/m"}},"provider":{"a":` + local + `,"b":` + remote + `}}`, "b/m", nil},
 		"the name localhost":           {`{"provider":{"a":{"options":{"baseURL":"http://localhost:4102"}}}}`, "a/m", []int{4102}},
 		"a model name with a slash":    {`{"provider":{"a":{"models":{"org/m":{"provider":{"api":"http://127.0.0.1:4103/v1"}}}}}}`, "a/org/m", []int{4103}},
@@ -108,6 +117,42 @@ func TestRun_AConfinedOneXStepGetsThePortOfTheProviderOfItsModel(t *testing.T) {
 	}
 }
 
+func TestRun_AConfinedOneXStepWhoseAgentIsInDoubtOpensNoPortAndNamesTheFix(t *testing.T) {
+	t.Parallel()
+
+	const (
+		providers = `,"provider":{"a":{"options":{"baseURL":"http://127.0.0.1:4101/v1"}},"b":{"options":{"baseURL":"http://127.0.0.1:4102/v1"}}}}`
+		noDefault = "the default agent of the OpenCode config is off, hidden, a subagent or missing. Correct the agent or default_agent in that config"
+		noPick    = "the OpenCode config turns the agents build and plan off or hides them, and its other agents name no model in common. Name the model in the step, or set default_agent in that config"
+	)
+
+	for name, tc := range map[string]struct{ config, want string }{
+		"the default agent is off":        {`{"default_agent":"own-name","agent":{"own-name":{"disable":true,"model":"a/m"}}`, noDefault},
+		"the default agent is hidden":     {`{"default_agent":"own-name","agent":{"own-name":{"hidden":true,"model":"a/m"}}`, noDefault},
+		"the default agent is a subagent": {`{"default_agent":"own-name","agent":{"own-name":{"mode":"subagent","model":"a/m"}}`, noDefault},
+		"the default agent is missing":    {`{"model":"a/m","default_agent":"own-name"`, noDefault},
+		"two own agents, two models":      {`{"agent":{"build":{"disable":true},"plan":{"hidden":true},"own-name":{"model":"a/m"},"other":{"model":"b/m"}}`, noPick},
+		"no agent is left":                {`{"model":"a/m","agent":{"build":{"disable":true},"plan":{"disable":true}}`, noPick},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			enforcer := &passEnforcer{plans: map[string]sandbox.Plan{}}
+			script := "#!/bin/sh\n" + answersVersion("1.19.5") + printsItsConfig + "cat > /dev/null\ncat '" + absolute(t, "testdata/ok.jsonl") + "'\n"
+			result := scriptedRun(t, script, func(s *agent.Spec) {
+				s.Sandbox = &agent.SandboxPlan{Work: s.Dir, Temp: t.TempDir()}
+				s.Enforcer = enforcer
+				ownLogin(t, s)
+				writeConfig(t, s.Runner.ConfigDir, tc.config+providers)
+			})
+
+			require.Equal(t, agent.OutcomeExited, result.Outcome, result.Note)
+			assert.Empty(t, enforcer.plans["run"].Loopback)
+			assert.Equal(t, "beehest could not read the provider of the model from the CLI, so the sandbox opens no port of this machine to the step: "+tc.want+".", result.Note)
+		})
+	}
+}
+
 func TestRun_AConfinedOneXStepWhoseConfigCannotBeReadStartsWithNoPortAndSaysSo(t *testing.T) {
 	t.Parallel()
 
@@ -129,6 +174,7 @@ func TestRun_AConfinedOneXStepWhoseConfigCannotBeReadStartsWithNoPortAndSaysSo(t
 			require.Equal(t, agent.OutcomeExited, result.Outcome, result.Note)
 			assert.Contains(t, result.Note, "could not read the provider of the model")
 			assert.Contains(t, result.Note, tc.want)
+			assert.Contains(t, result.Note, "Run the command by hand to see what it prints.")
 			assert.NotContains(t, result.Note, "key-of-the-owner", "the note is stored, so it holds no text of the config")
 			assert.Empty(t, enforcer.plans["run"].Loopback)
 		})

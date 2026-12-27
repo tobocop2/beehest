@@ -22,10 +22,33 @@ func closedEnv() map[string]string {
 	}
 }
 
-func TestPlain_WithNoOutputFileAddsNothing(t *testing.T) {
+func TestLaunch_EveryStepLoadsThePluginThatEndsALongWaitOfOpenCode(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, agent.Launch{}, opencode.New().Plain(agent.LaunchInput{RunDir: "/run", Edits: true, Subagents: true}))
+	in := agent.LaunchInput{RunDir: "/run", Edits: true, Subagents: true}
+	plain, box := opencode.New().Plain(in), opencode.New().Sandbox(agent.SandboxPlan{Work: "/w", Temp: "/tmp/box"}, in)
+
+	assert.Equal(t, map[string]string{"OPENCODE_CONFIG_CONTENT": `{"plugin":["file:///run/limits"]}`}, plain.Env, "nothing else changes in a run with no sandbox")
+	assert.JSONEq(t, `{"plugin":["file:///run/limits"]}`, box.Env["OPENCODE_CONFIG_CONTENT"])
+
+	for _, launch := range []agent.Launch{plain, box} {
+		assert.Contains(t, launch.Files["limits/index.js"], `= {"longWait":60000,"types":["provider.rate-limit",`)
+		assert.NotContains(t, launch.Files["limits/index.js"], "LIMIT_RULES")
+	}
+
+	assert.Len(t, plain.Files, 1, "a run with no sandbox uses the config folder of the user as it is")
+	assert.Empty(t, plain.LoginCopies)
+}
+
+// OpenCode 1.x installs an npm package in a config folder with no node_modules folder, or with a lock file that does not list the package. A run with a plugin waits for that.
+func TestLaunch_TheNewConfigFolderOfASandboxedStepNeedsNoNpmInstall(t *testing.T) {
+	t.Parallel()
+
+	box := opencode.New().Sandbox(agent.SandboxPlan{Work: "/w", Temp: "/tmp/box"}, agent.LaunchInput{RunDir: "/run"})
+
+	assert.Equal(t, map[string]string{"opencode": "/run/installed"}, box.LoginCopies)
+	assert.Contains(t, box.Files, "installed/node_modules/.keep")
+	assert.JSONEq(t, `{"packages":{"":{"dependencies":{"@opencode-ai/plugin":"*"}}}}`, box.Files["installed/package-lock.json"])
 }
 
 func TestLaunch_AStepWithNoEditsDeniesThemInTheInlineConfigInEveryMode(t *testing.T) {
@@ -33,7 +56,7 @@ func TestLaunch_AStepWithNoEditsDeniesThemInTheInlineConfigInEveryMode(t *testin
 
 	const (
 		rules  = `"edit":"deny","task":"deny","subagent":"deny"`
-		denied = `"agent":{"build":{"permission":{` + rules + `}}},"mode":{"build":{"permission":{` + rules + `}}},"default_agent":"build"`
+		denied = `"agent":{"build":{"permission":{` + rules + `}}},"mode":{"build":{"permission":{` + rules + `}}},"default_agent":"build","plugin":["file:///run/limits"]`
 	)
 
 	write := []string{"/state/outputs/7.review/output.json"}
@@ -107,7 +130,7 @@ func TestLaunch_AStepThatMayStartNoSubagentDeniesTheToolInTheInlineConfigInEvery
 
 	const (
 		rules  = `"task":"deny","subagent":"deny"`
-		denied = `"agent":{"build":{"permission":{` + rules + `}}},"mode":{"build":{"permission":{` + rules + `}}}`
+		denied = `"agent":{"build":{"permission":{` + rules + `}}},"mode":{"build":{"permission":{` + rules + `}}},"plugin":["file:///run/limits"]`
 	)
 
 	cases := map[string]struct {
@@ -145,9 +168,10 @@ func TestSandbox_ClosesTheRunAndMovesTheCacheAndStateIntoTheTemporaryFolder(t *t
 	env["TMPPREFIX"] = filepath.Join("/tmp/box", "zsh")
 	env["XDG_CACHE_HOME"] = filepath.Join("/tmp/box", "cache")
 	env["XDG_STATE_HOME"] = filepath.Join("/tmp/box", "state")
+	env["OPENCODE_TEST_HOME"] = filepath.Join("/tmp/box", "login")
+	env["OPENCODE_CONFIG_CONTENT"] = `{"plugin":["file:///run/limits"]}`
 
 	assert.Equal(t, env, launch.Env)
-	assert.Empty(t, launch.Files)
 	assert.Empty(t, launch.Args)
 	assert.NotContains(t, launch.Env, "OPENCODE_PURE")
 }
@@ -167,7 +191,7 @@ func TestSandbox_NamesTheFolderOfTheSeededConfigAsTheConfigFolder(t *testing.T) 
 func TestLaunch_OpensTheFolderOfEachOutputFileThroughTheInlineConfigInEveryMode(t *testing.T) {
 	t.Parallel()
 
-	const want = `{"permission":{"external_directory":{"/state/outputs/7.review/*":"allow"}}}`
+	const want = `{"permission":{"external_directory":{"/state/outputs/7.review/*":"allow"}},"plugin":["file:///run/limits"]}`
 
 	adapter := opencode.New()
 	write := []string{"/state/outputs/7.review/output.json"}
@@ -177,7 +201,6 @@ func TestLaunch_OpensTheFolderOfEachOutputFileThroughTheInlineConfigInEveryMode(
 	open := adapter.Plain(agent.LaunchInput{RunDir: "/run", Write: write, Edits: true, Subagents: true})
 	assert.JSONEq(t, want, open.Env["OPENCODE_CONFIG_CONTENT"], "no sandbox")
 	assert.NotContains(t, open.Env, "OPENCODE_CONFIG_DIR", "a run with no sandbox stays open: only the output folder is added")
-	assert.Empty(t, open.Files)
 }
 
 func TestSandbox_AStepThatDeclaresASkillGetsItInAFolderThatOpenCodeLists(t *testing.T) {
@@ -186,7 +209,7 @@ func TestSandbox_AStepThatDeclaresASkillGetsItInAFolderThatOpenCodeLists(t *test
 	launch := opencode.New().Sandbox(agent.SandboxPlan{Work: "/w", Temp: "/tmp/box"}, agent.LaunchInput{RunDir: "/run", Skills: []string{"/home/o/login/skills/review"}, Edits: true, Subagents: true})
 
 	assert.Equal(t, map[string]string{"skills/review": "/home/o/login/skills/review"}, launch.Copies, "the runner copies the skill into the run folder, which the plan opens")
-	assert.JSONEq(t, `{"skills":["/run/skills"]}`, launch.Env["OPENCODE_CONFIG_CONTENT"], "the inline config names the folder of the copy, the placement that OpenCode 2.5.1 lists")
+	assert.JSONEq(t, `{"skills":["/run/skills"],"plugin":["file:///run/limits"]}`, launch.Env["OPENCODE_CONFIG_CONTENT"], "the inline config names the folder of the copy, the placement that OpenCode 2.5.1 lists")
 	assert.Equal(t, "1", launch.Env["OPENCODE_DISABLE_PROJECT_CONFIG"], "the run stays closed")
 }
 
@@ -197,7 +220,7 @@ func TestPlain_AStepThatDeclaresASkillGetsItInAFolderThatOpenCodeLists(t *testin
 	launch := opencode.New().Plain(agent.LaunchInput{RunDir: "/run", Write: write, Skills: []string{"/home/o/login/skills/review", "/home/o/login/skills/fix"}, Edits: true, Subagents: true})
 
 	assert.Equal(t, map[string]string{"skills/review": "/home/o/login/skills/review", "skills/fix": "/home/o/login/skills/fix"}, launch.Copies)
-	assert.JSONEq(t, `{"permission":{"external_directory":{"/state/outputs/7.review/*":"allow"}},"skills":["/run/skills"]}`, launch.Env["OPENCODE_CONFIG_CONTENT"],
+	assert.JSONEq(t, `{"permission":{"external_directory":{"/state/outputs/7.review/*":"allow"}},"skills":["/run/skills"],"plugin":["file:///run/limits"]}`, launch.Env["OPENCODE_CONFIG_CONTENT"],
 		"one inline config carries the output folder and the skills folder")
 	assert.NotContains(t, launch.Env, "OPENCODE_CONFIG_DIR", "a run with no sandbox stays open")
 }
@@ -211,8 +234,8 @@ func TestSandbox_TheModuleCacheIsOpenToTheFileToolsAndToTheGoCommand(t *testing.
 		write []string
 		want  string
 	}{
-		"no output file": {nil, `{"permission":{"external_directory":{"/state/gomodcache/proj/*":"allow"}}}`},
-		"an output file": {[]string{"/state/outputs/7/output.json"}, `{"permission":{"external_directory":{"/state/outputs/7/*":"allow","/state/gomodcache/proj/*":"allow"}}}`},
+		"no output file": {nil, `{"permission":{"external_directory":{"/state/gomodcache/proj/*":"allow"}},"plugin":["file:///run/limits"]}`},
+		"an output file": {[]string{"/state/outputs/7/output.json"}, `{"permission":{"external_directory":{"/state/outputs/7/*":"allow","/state/gomodcache/proj/*":"allow"}},"plugin":["file:///run/limits"]}`},
 	} {
 		got := opencode.New().Sandbox(plan, agent.LaunchInput{RunDir: "/run", Write: tc.write, Edits: true, Subagents: true})
 

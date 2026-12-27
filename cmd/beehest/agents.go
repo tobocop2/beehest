@@ -36,6 +36,9 @@ const (
 	spanIDBytes  = 8
 )
 
+// errorWithNoText stands for an error of the CLI whose text is blank, so the run still counts as failed.
+const errorWithNoText = "an error with no text"
+
 var (
 	errNoRunner  = errors.New("the runners file has no runner of this name")
 	errNoFolder  = errors.New("the item has no worktree to run the agent in")
@@ -211,6 +214,7 @@ func (a agents) runIn(ctx context.Context, request flow.AgentRequest, runner mod
 
 	spec := a.specOf(request, runner, dir, adapter, tap, ready.box, ready.skills)
 	spec.ConfigFolder, spec.BeforeStart, spec.Enforcer = ready.folder, startOf(a.fillOf(request.Project, dir, ready.box), request.Prepared), ready.enforcer
+	tap.keys = agent.ConfigRedactor(spec)
 
 	result, err := endOf(adapter, ready.folder, dir, tap, a.runCosted(ctx, tap, spec, request.Model))
 	result.Resumed, result.Denials = resumed, markClosed(result.Denials, ready.box)
@@ -403,9 +407,22 @@ func (a agents) runCosted(ctx context.Context, tap *sessionTap, spec agent.Spec,
 		tap.keepFirst()
 	}
 
-	result.Spend = tap.spent(modelName, result.Streamed)
+	result.Spend = stopMarks(tap.spent(modelName, result.Streamed), result.Closing, tap.reported())
 
 	return result
+}
+
+// stopMarks marks the spend of a run that beehest stopped. The CLI estimates the answer that the stop cut, so a cost that it wrote after the stop is an estimate. A cost of the CLI from before the stop (reported) is only a part of the cost.
+func stopMarks(spend agent.Spend, closing agent.Closing, reported bool) agent.Spend {
+	switch closing {
+	case agent.ClosedWithCost:
+		spend.Estimated = spend.Estimated || spend.Cost > 0
+	case agent.ClosedWithoutCost:
+		spend.Partial = reported
+	case agent.NotStopped:
+	}
+
+	return spend
 }
 
 // unpricedCapNote returns the reason why a run cannot start, or "" when it can. A dollar cap on a CLI that does not cap dollars itself is checked against the
@@ -622,12 +639,14 @@ func limitedBy(result agent.Result, limit *agent.Limit) (agent.Result, bool) {
 
 // limitNote says which provider limit refused more work and when it resets.
 func limitNote(limit agent.Limit) string {
-	name := limit.Name()
+	note := "the provider refused more work at its " + limit.Name()
 	if limit.ResetsAt.IsZero() {
-		return "the provider refused more work at its " + name + ", and the agent gave no reset time"
+		note += ", and the agent gave no reset time"
+	} else {
+		note += " until " + limit.ResetsAt.Format(time.RFC3339)
 	}
 
-	return fmt.Sprintf("the provider refused more work at its %s until %s", name, limit.ResetsAt.Format(time.RFC3339))
+	return note + limit.Words()
 }
 
 // endOf returns the result of a run with what its output says about its end. A run that exited and that the provider refused for a reason that no wait
@@ -758,6 +777,14 @@ type sessionTap struct {
 	said func(agent.Said)
 	// redact removes the secrets of the run from each text that the tap keeps or gives away, after the adapter decoded the line. It is nil for a tap with no secrets.
 	redact func(string) string
+	// keys removes the secret values of the config files of the CLI from the text of a provider. It is nil for a tap with none. The other texts keep these values,
+	// because one can be a plain path.
+	keys func(string) string
+}
+
+// foreign returns the text of a provider on one line, with the secrets of the run and of the config files of the CLI and the login of an address removed.
+func (t *sessionTap) foreign(text string) string {
+	return agent.ForeignText(text, t.keys, t.clean)
 }
 
 // clean returns the text with the secrets of the run removed.
@@ -855,12 +882,27 @@ func (t *sessionTap) addEnd(seen agent.Seen) {
 		t.denials = append(t.denials, denial)
 	}
 
-	t.stop, t.failed = cmp.Or(seen.Stop, t.stop), cmp.Or(t.clean(seen.Failed), t.failed)
-	t.denied = cmp.Or(t.denied, t.clean(seen.Denied))
+	if seen.Failed != "" {
+		t.failed = cmp.Or(t.foreign(seen.Failed), errorWithNoText)
+	}
+
+	t.stop, t.denied = cmp.Or(seen.Stop, t.stop), cmp.Or(t.denied, t.clean(seen.Denied))
 
 	if t.limit == nil {
-		t.limit = seen.Limit
+		t.limit = t.cleanLimit(seen.Limit)
 	}
+}
+
+// cleanLimit returns the limit with the words of the provider made safe to show: no secret of the run or of a config file, no login of an address, one short line.
+func (t *sessionTap) cleanLimit(limit *agent.Limit) *agent.Limit {
+	if limit == nil {
+		return nil
+	}
+
+	cleaned := *limit
+	cleaned.Said = agent.ProviderText(t.foreign(limit.Said))
+
+	return &cleaned
 }
 
 // keepFirst puts back the end that the first result line reported, a good one: its message, with no cap and no error. The cost of the later turns stays.
@@ -873,7 +915,7 @@ func (t *sessionTap) keepFirst() {
 
 // addCost records the dollars and the tokens that one line holds. The caller holds the lock.
 func (t *sessionTap) addCost(seen agent.Seen) {
-	t.cost = cmp.Or(seen.Cost, t.cost)
+	t.cost = max(t.cost, seen.Cost) // the total of a session does not go down, also not in a line after a stop
 	t.turns += seen.Turn
 	t.unsplit = t.unsplit || (seen.Cost > 0 && !seen.TurnPriced)
 
@@ -918,6 +960,14 @@ func (t *sessionTap) spent(modelName string, streamed float64) agent.Spend {
 	spend.Tokens, spend.Counted = t.usage, t.counted
 
 	return spend
+}
+
+// reported says whether a result line of the run gave its cost.
+func (t *sessionTap) reported() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	return t.cost > 0
 }
 
 // charge returns the reported cost less the cost that is on record for the earlier runs of the session, and at least the cost of the turns of this run.

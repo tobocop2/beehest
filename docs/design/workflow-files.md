@@ -71,7 +71,7 @@ Three cases are not safe today, and a later change fixes each of them.
 | `lease_take` | Safe. | The holder is a child run with a fixed id, so a replay finds the row that the first run queued. The wait and its deadline are recorded steps. Test: `TestLease_KeptOnResumeOfOpenRun`. |
 | `lease_release` | Safe. | The mark `lease_release:<name>#<n>/free` is a recorded step that the holder reads from the steps of the run. Test: `TestLease_ReleaseIsARecordedStep`. |
 | `pr_take` | Safe. | The notice step reads the comments first and posts no second notice. The take step claims a pull request that it already holds without a change. |
-| `merge`: each member | Safe. | The step `merge:<name>.intent#<item>` is recorded before the merge of the member. The forge shows the pull request as merged at the gated head, so the step counts it as done. |
+| `merge`: each member | Safe. | The step `merge:<name>.intent#<item>` is recorded before the merge of the member. The forge shows the pull request as merged at the gated head, so the step counts it as done. A draft that the step marked ready is not marked again: the intent says that it was a draft. The wait for its checks is a recorded sleep and a recorded read for each round, so a resume goes on at the round that it reached. |
 | `spawn` | Safe. It rests on the library. | The child run has a fixed workflow id, and DBOS returns the recorded child for it. A test stops the parent while it waits in `gather`, after `spawn` returned, and shows one child run with the same id after the resume. No test reaches the window inside the start call, between the child row and the record of it in the parent. |
 | `publish` | Safe. | The event writes and the list of keys are one recorded step, and a repeat sets the same value again. |
 | `send` | Safe. | The send stores the message inside its recorded step. If the engine stops before the record, the resume sends again with the same message key, and the inbox stores nothing for a key that it has. |
@@ -258,7 +258,7 @@ A status is `open`, `closed` or `hold`. On GitHub, `hold` is the label `hold`. T
 
 - `of` is `"self"` (the default, the item of the run) or `"parent"`.
 - `fields` is a dict of the fields that the tracker declares for the item: `id`, `title`, `body` and `severity`.
-- `comments` is the list of the comments, oldest first, with no `beehest-key:` line. Each comment is a dict with `text`, `foreign` and `engine`. `foreign` is true when another account than the owner wrote the comment. `engine` is true when beehest wrote the comment: the account is the owner, and the last line of the text in the tracker is a `beehest-key:` line. Any account can type such a line, so a foreign comment never has `engine` true. Each comment of the `local` tracker has it, because only beehest adds one there. When the owner adds words below that line, `engine` is false and `text` holds only the added words. A row that an older build recorded has no `engine`.
+- `comments` is the list of the comments, oldest first, with no `beehest-key:` line. Each comment is a dict with `text`, `foreign` and `engine`. `foreign` is true when another account than the owner wrote the comment. In every read, an account that the project lists in `trusted_authors` counts as the owner (see [trust](trust.md#the-accounts-that-a-project-trusts)). `engine` is true when beehest wrote the comment: the account is the owner, and the last line of the text in the tracker is a `beehest-key:` line. Any account can type such a line, so a foreign comment never has `engine` true. Each comment of the `local` tracker has it, because only beehest adds one there. When the owner adds words below that line, `engine` is false and `text` holds only the added words. A row that an older build recorded has no `engine`.
 - `foreign` is true when another account than the owner wrote the item read. It is false when nothing was read.
 - The `title` and the `body` of a foreign item are empty, and so is the `text` of a foreign comment, unless the run may hold foreign text (see [trust](trust.md)). The list keeps its length and its order, so a workflow counts the comments that it cannot read. A comment of the owner on a foreign item passes, because each comment is judged on its own author. The `id`, the `severity` and the `parent` pass.
 - `parent` is the id of the parent of the item read, or an empty text.
@@ -534,7 +534,7 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 - A thread stays when its `state` matches and its first comment passes the author rule. With `authors` empty, every author passes. With `authors` set, only a listed login passes. With `bots` false, a bot login is dropped unless `authors` lists it. `bots` is true by default, because the merge counts the threads of a bot.
 - `omitted` is the number of threads that the filter dropped. `unresolved` is the number of unresolved threads of the whole pull request. It is the number that the merge counts.
 - `bot` is true when the forge types the author as a bot, or when the login ends in `[bot]`. Forgejo has no bot type, so only the suffix counts there.
-- When the run may not hold foreign text, `text` is empty on each foreign comment and each foreign review (see [trust](trust.md)). Forgejo prints no association, so on such a run every row from Forgejo has no text.
+- When the run may not hold foreign text, `text` is empty on each foreign comment and each foreign review (see [trust](trust.md)). Forgejo prints no association, so on such a run a comment and a review from Forgejo have no text, except a review with which the owner approved and the rows of an account in `trusted_authors`.
 - A pull request with more than 100 threads is refused, never cut. A forge that fails the read fails the step. An item with no pull request gives `found` false and empty lists.
 - The read is a recorded step, so a resumed run replays the first answer. A dry run reads nothing and returns `found` false.
 
@@ -559,10 +559,10 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 - A row is a status of the engine only when the row itself is a bare commit status that the account of the writer role of the project posted. The decision is made for each row, not for each name. A check run names a workflow or a link, and the statuses of the engine name neither, so a check run is never the engine's own, whatever its name. The call reads the newest status of each engine name on the head, and a bare row is the engine's own when that status has the writer account as its creator. A row with an engine name from any other account, or a check run with that name, counts like any check, and a failing one makes `state` a failure, even when the writer also posted a status with that name. Where the project has no writer role, or the forge cannot read statuses or its own login, the call has no poster and the name alone decides. The row is then matched by name only, and a check that another account names `beehest/gate` is hidden from the count.
 - A canceled run of another event than the pull request is listed in `checks` and is not counted when a `pull_request` run of the same check passed, or when the forge does not require it and the head has a run of the pull request. A `pull_request_target` run starts neither case. A failed or running check of any event counts. A name in `require` is always required. [The merge](merge.md#checks) applies the same rule.
 - An engine row never satisfies `require`. A name that only an engine row has is in `missing`.
-- `state` of the result is `pending` when `moved` is true, else `failure` when `failed` is above 0, else `pending` when `pending` is above 0, `missing` is not empty or `total` is 0, else `success`. A failure outranks a pending check, so a fix loop starts at the first failure. `failed` counts `fail` and `cancel`.
-- `require` is a list of check names that must be present. `missing` lists each name that no counted check has. A name that is missing leaves `state` pending, because CI posts its checks a few seconds after a push.
+- `state` of the result is `pending` when `moved` is true, else `failure` when `failed` is above 0, else `pending` when `pending` is above 0, `missing` is not empty, `total` is 0 or every counted check is skipped, else `success`. A failure outranks a pending check, so a fix loop starts at the first failure. `failed` counts `fail` and `cancel`.
+- `require` is a list of check names that must be present. `missing` lists each name that no counted check has, and each name whose counted checks are all skipped. One check of the name that ran is enough, because a workflow can skip one of two jobs with the same name. A name that is missing leaves `state` pending, because CI posts its checks a few seconds after a push.
 - `head` is the commit that the read judged. `moved` is true when the head of the pull request after the read of the checks is another commit. The checks then belong to an older head, so `state` is `pending`, and the next read judges the new head.
-- A pull request with only skipped checks is a `success` with `passed` 0. A workflow that wants a green check tests `passed`.
+- A pull request with only skipped checks is `pending` with `passed` 0, because no check ran on the head. A workflow that skips the jobs of a draft gives such a head. In a project with [`vars.allow_no_checks`](configuration.md) true, it is a `success` with `passed` 0. That setting changes neither `missing` nor a head with `total` 0. The forge counts a skipped required check as passed. beehest does not, because a skipped check judged nothing.
 - The call reads once and never waits. A workflow waits with a loop of `pr_checks` and `sleep`. Each read of one name records its own step, `pr_checks:ci#1`, `pr_checks:ci#2` and so on, and each `sleep` is durable, so a run that stops in the loop continues at the next step:
 
 ```
@@ -582,7 +582,7 @@ if r.state == "failure":
 
 #### `pr_history`
 
-`pr_history(name, item)` reads the pull requests of the item of the run, or of the item that `item` names, in every state and returns `pulls`. Each has `number`, `title`, `state`, `branch`, `base`, `merged_at`, `closing_comment` and `foreign`. `foreign` is true when another account than the owner wrote the pull request. The `title` and the `branch` of a foreign pull request are empty, and so is a `closing_comment` that another account wrote, unless the run may hold foreign text (see [trust](trust.md)).
+`pr_history(name, item)` reads the pull requests of the item of the run, or of the item that `item` names, in every state and returns `pulls`. Each has `number`, `title`, `state`, `branch`, `base`, `merged_at`, `closing_comment` and `foreign`. `foreign` is true when another account than the owner wrote the pull request. The `title` of a foreign pull request is empty. So is its `branch`, except the branch of the item that the call reads, which the caller already knows. A `closing_comment` that another account wrote is empty too. A run that may hold foreign text gets all of them (see [trust](trust.md)).
 
 - The forge lists the pull requests on the branch of the item. For an item that is an issue number, it also lists the pull requests whose title or body names `#N`, and keeps those that name it as a whole word. The two lists join by number.
 - `closing_comment` is the body of the last comment made at or before the close of a closed or merged pull request. A comment after the close does not count. It is empty for an open one and for one with no comment until its close.
@@ -651,7 +651,7 @@ The four steps that post public text (`item_create`, `item_comment`, `pr_comment
 
 ### `preflight`
 
-`preflight(head, base, id, name)` reads the pull request of the item `id`, or of the item of the run when `id` is left out. It returns `ok`, `stop`, `code` and `reason`. `id` is an item id, as for `pr_read`; the call refuses any other text before it reads.
+`preflight(head, base, stacked_on, id, name)` reads the pull request of the item `id`, or of the item of the run when `id` is left out. It returns `ok`, `stop`, `code` and `reason`. `id` is an item id, as for `pr_read`; the call refuses any other text before it reads.
 
 It checks, in this order:
 
@@ -670,6 +670,7 @@ The claim stops are not in `preflight`. The library function `claim_stop` holds 
 - When a branch has many closed pull requests, the call reads the newest one.
 - When the call has a `base`, only a merged pull request into that base stops the item. A merged pull request into another branch is not the pull request of the item, so an item can run again on a newer integration branch. The recovery text of a merged stop names `base`. A call with no `base` finds a merged pull request into any branch and names the base of that pull request.
 - The lookup of an open or closed pull request has no base filter.
+- `stacked_on` names the branch of the open parent of a stacked pull request. With it, a pull request passes the check of the base on that branch and on `base`, because the forge moves it to `base` when the parent merges. A merged pull request into either branch stops the item. The call reads `stacked_on` only with `base`.
 
 #### Mentions in other pull requests
 
@@ -885,6 +886,7 @@ With `gate`, the call lands the union that the gate saw, and nothing else:
 - The step `merge:<name>.plan` reads the base tip and folds the member heads onto it in the given order with git, without a working copy. A conflict, or a fold whose last tree is not the tree of the gate, merges nothing and posts nothing, and the call returns `moved`.
 - For each member in order, the step `merge:<name>.intent#<item>` reads the tip and records the pull request as OPEN before the merge. If the tip does not have the tree of the fold before that member, the call stops: the member and the rest are deferred with the reason "the base moved while the batch ran; run the batch again". A resume after a crash counts a merge that the forge already made as done.
 - Each member merges through the guards of the merge package, pinned to its head and to the tree of its prefix. Right before the merge call, the engine posts `beehest/gate` and, for a member whose head has an approval that the merge read, `beehest/review` on the head of the member.
+- A member whose pull request is a draft does not merge on the checks of the draft. The merge marks it ready, waits for the checks of the ready pull request and then merges with a new intent. See [the wait](merge.md#the-checks-of-a-draft-that-the-merge-marks-ready).
 - A refused member is rejected and stops the loop; the members after it come back in `rest`. A transient refusal, or a mergeable state that is still unknown after three reads (`merge:<name>.poll#<item>`), defers the member and the rest. A tree proof that stops ends the run with an error.
 - The step `merge:<name>.tip` records the tip after the call.
 
@@ -1005,7 +1007,7 @@ Nobody merges their own work, and our pull requests merge only on an approval th
 
 `spawn` refuses:
 
-- An item that has an open run, unless the call has `on_open="replace"`.
+- An item that has an open run, unless the call has `on_open="replace"`. A resumed run plans its later `spawn` calls again, and it goes on with an open run that it spawned itself.
 - An item whose last attempt failed.
 - The parent itself.
 - An item that is in `items` twice.
@@ -1044,8 +1046,9 @@ A waiting lane is an open run. It holds a slot of the items queue and its login,
 `gather(runs, fail="return", timeout="", on_timeout="", name="")` waits for every run and returns `results`, a list in the order of the call. To wait for the first run that ends, use `first_of`. `gather` has no `until` keyword.
 - If `fail="raise"` and a run failed, the call waits for every run.
 - A run that this run did not spawn is refused with `run <id> is not a child of this run`. `gather` accepts only the runs that a `spawn` call of this run returned, including a run that `spawn` reused because it had finished. The check reads no store: the plan of each `spawn` is a recorded step, so a replay or a fork of this run lists the same runs. The dry run and `beehest check workflow` cannot see this, because the runs exist only at run time.
-- Each result has the fields `item`, `ok`, `error`, `merge`, `sent_back`, `closed`, `stopped`, `cost_usd`, `value`, `attempts` and `open`. `attempts` counts the runs of the item that this call waited for.
+- Each result has the fields `item`, `ok`, `error`, `merge`, `sent_back`, `closed`, `stopped`, `cost_usd`, `cost_estimated`, `cost_unknown`, `value`, `attempts` and `open`. `attempts` counts the runs of the item that this call waited for.
 - `cost_usd` is the spend of the child run and of every run below it, in dollars, as the status view counts it. The step reads it once, when the wait ends, and records it with the outcome, so a replay returns the same number.
+- `cost_estimated` is True when a part of that spend is an estimate. `cost_unknown` is True when a part of that spend has no price, so the real spend can be higher than `cost_usd`. A record that an older build made has neither mark, and both read False. The three cost fields cover the last attempt only, and they leave out an agent that a cancel stopped.
 - A run of `spawn` with retries left that failed does not end the wait and does not trigger `fail="raise"`. The call records the plan of the next attempts as one step, starts them, and waits again. A replay starts nothing twice.
 - `beehest resume` of a parent reopens only the last attempt of each item. An earlier attempt that a retry replaced stays failed, and the parent goes back to the start of the last attempt.
 - The wait is one recorded step that reads the rows of all the runs, so the record does not depend on the order in which the children end.
@@ -1509,6 +1512,7 @@ The wait is off unless the project file sets `vars.ci_wait`. A project with no C
 - The wait reads the CI of the pull request of the run with `pull_checks`, and sleeps `every` between two reads. It never sleeps after the last read. The judgement is the `state` that `pr_checks` returns: the example counts no check itself.
 - A `success` goes on to the mutation run. A `failure` goes to the fix step as a finding that lists each failing check with its conclusion and link. A check fails when its bucket is not `pass`, `pending` or `skipping`, so a bucket that the forge adds later is in the list. A status of the engine is never in the list.
 - A state that is still `pending` at the last read ends the run with a `REFUSE` that names the pending and the missing checks. The count of reads is for each candidate.
+- The pull request is a draft during this wait. If the CI of the project runs no job on a draft, its checks are all skipped and the state stays `pending`, so the wait ends with that `REFUSE`. Leave out `vars.ci_wait` in such a project.
 - A failed read ends the run with the error of the read.
 - The findings go to the fix lane in the place of the report of a red gate. The loop starts no review on that head. The loop gates the fixed head and runs the mutation step again.
 - With exit code 0 the step reads the output for two things: whether the log is whole, and whether it reports a lived mutant. A log is whole when its last line that starts with `mutation-pr: ` is the end marker, the `printed` number of the marker equals the number of lines that start with `mutation-pr: lived `, and a result line comes before the marker. A cut log is not a pass, whatever the exit code: the fix lane gets one finding that names the end marker. A command that prints no result line, such as a bare run of a mutation tool with no target, prints a cut log. A whole log with a lived mutant is not a pass either: a counts line with `lived` above 0, or a line that starts with `mutation-pr: lived `, at exit code 0 gives one finding that says a lived mutant must give another exit code than 0. A number in a result line is made of the ten ASCII digits and has at most 9 digits, so any other number makes the log cut. A run with another exit code than 0 gives its findings as above, and its log may be whole or cut.

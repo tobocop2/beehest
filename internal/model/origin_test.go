@@ -38,7 +38,7 @@ func TestAssociation_OnlyTheOwnerAMemberAndACollaboratorAreTrusted(t *testing.T)
 		assert.False(t, association.Trusted(), association)
 	}
 
-	assert.True(t, model.AssociationMember.Foreign(), "a member is foreign and still trusted: the two questions differ")
+	assert.True(t, model.Item{Association: model.AssociationMember}.Foreign(), "a member is foreign and still trusted: the two questions differ")
 }
 
 func TestAuthored_OnlyTheOwnerOrNothingIsNotForeign(t *testing.T) {
@@ -64,8 +64,9 @@ func TestAuthored_AnItemWithNoNumberIsJudgedOnlyWhenItsTrackerNamedTheAuthor(t *
 func TestPullFacts_AuthoredIsThePullRequestOfTheFactsWithItsAuthor(t *testing.T) {
 	t.Parallel()
 
-	facts := model.PullFacts{Number: 31, State: "OPEN", Author: "dev", Association: model.AssociationContributor}
+	dev := model.Account{Login: "dev", ID: 7}
+	facts := model.PullFacts{Number: 31, State: "OPEN", Author: "dev", Writer: dev, Association: model.AssociationContributor, Listed: true}
 
-	assert.Equal(t, model.Authored{Number: 31, Association: model.AssociationContributor}, facts.Authored())
+	assert.Equal(t, model.Authored{Number: 31, Association: model.AssociationContributor, Account: dev, Listed: true}, facts.Authored())
 	assert.Zero(t, model.PullFacts{}.Authored(), "facts with no pull request have none")
 }

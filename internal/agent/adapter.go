@@ -3,8 +3,10 @@ package agent
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/tobocop2/beehest/internal/model"
 )
@@ -37,6 +39,12 @@ type Profile struct {
 	// SessionTotal returns the token total of a session from its transcript file, for a CLI that reports the total of the whole session (Seen.Thread). The run of a
 	// resumed session counts its tokens from that total. A nil SessionTotal means the CLI reports the tokens of one run.
 	SessionTotal func(transcript string) Tokens
+	// Configs returns the config files of the user that the CLI of a run can read, from the environment of the engine and the config folder of the runner, and
+	// WorkConfigs those of the work folder, each relative to it. The result of a run leaves out of its error output the values of their secret keys.
+	Configs     func(env map[string]string, configDir string) []string
+	WorkConfigs []string
+	// Echo marks where the CLI starts to print its config in its error output. A result keeps nothing from there on. A nil Echo means the CLI prints no config.
+	Echo *Echo
 	// Holds asks the CLI whether the session with the given id is stored for the login folder configDir and the work folder dir. env is the environment of the
 	// engine: the question runs with the same allow-listed environment as a run of the step. A start that follows a lost run resumes the session only when
 	// Holds says yes. A nil Holds means the check is that the file at TranscriptPath exists. Every call that Holds makes to the CLI goes through ask, which
@@ -93,10 +101,8 @@ type Profile struct {
 	// SkillLine returns the line that makes the CLI load the skill of the given name before the first turn of the model, when it is the first line of the prompt.
 	// A nil SkillLine means the CLI has no such line, so a step with the skill keyword does not start on it.
 	SkillLine func(name string) string
-	// DefaultTimeout is the total limit of a run whose spec sets no Timeout and no IdleTimeout. Zero means no limit. StallNote is added to the Note of a run that a total or idle
-	// limit ended, for a CLI that prints nothing and retries when it cannot work (for example a model over its quota). It names the likely cause.
+	// DefaultTimeout is the total limit of a run whose spec sets no Timeout and no IdleTimeout. Zero means no limit.
 	DefaultTimeout time.Duration
-	StallNote      string
 	// Input is how the CLI takes messages on its standard input while it runs. A nil Input means that it takes none: a message then goes into the prompt of a later run.
 	Input *Input
 }
@@ -121,9 +127,11 @@ func (p Profile) LoginVars() []string {
 	return names
 }
 
-// StepCapAdvice says how to go on after the refusal of a step cap. The error of the step adds the full stop.
-const StepCapAdvice = "Set agents.max_budget_usd to 0. If the agent() call sets max_budget_usd, also remove it and run beehest resume <item> --on-this-file. " +
-	"The finished steps stay"
+// StepCapResume ends StepCapAdvice. It is the one command after the refusal, with <item> for the id of the item.
+const StepCapResume = "Then run beehest resume <item> --on-this-file. The finished steps stay"
+
+// StepCapAdvice says how to go on after the refusal of a step cap.
+const StepCapAdvice = "Set agents.max_budget_usd to 0. If the agent() call sets max_budget_usd, also remove it. " + StepCapResume
 
 // NoUsage returns the reading of an agent that cannot report usage. The pool picks such a runner only when no runner of the config reports usage.
 func NoUsage(name model.Agent) model.Reading {
@@ -154,15 +162,58 @@ const (
 	LimitSpend LimitKind = "spend"
 	// LimitOverload is a provider that is too busy to serve the request. It has no reset time, and a short wait cures it.
 	LimitOverload LimitKind = "overload"
+	// LimitProvider is a limit that a model provider sets on the key or the account that the CLI calls it with. Only some providers give its reset time.
+	LimitProvider LimitKind = "provider"
 )
 
 // Limit is a provider limit that refused more work. Window is the name that the CLI gives the limit, such as five_hour, or empty when it names none.
 // ResetsAt is the time when the provider takes work again, or the zero time when the line gives none.
+// Said is what the provider wrote about the limit, or empty. It is foreign text: ProviderText cleans it, and Words quotes it.
 // The JSON form is the form that the engine records.
 type Limit struct {
 	Kind     LimitKind `json:"kind"`
 	Window   string    `json:"window,omitempty"`
 	ResetsAt time.Time `json:"resets_at,omitzero"`
+	Said     string    `json:"said,omitempty"`
+}
+
+// BacksOff reports whether a run that the limit stopped waits a backoff: no reset time is known, and a short wait can cure the limit.
+func (l Limit) BacksOff() bool {
+	return l.Kind == LimitOverload || l.Kind == LimitProvider && l.ResetsAt.IsZero()
+}
+
+// Words ends a message on the limit and quotes the provider after it, or is empty when the provider said nothing.
+func (l Limit) Words() string {
+	if l.Said == "" {
+		return ""
+	}
+
+	return ". The provider said " + strconv.Quote(l.Said)
+}
+
+// ForeignText puts a text that beehest did not write on one line. It removes the login of each address, and each character that does not print, because a terminal
+// code can start a new line too. Each function of hide removes secrets, and it gets the text that a reader sees. A nil function removes nothing.
+func ForeignText(text string, hide ...func(string) string) string {
+	shown := strings.Map(func(r rune) rune {
+		if unicode.IsPrint(r) || unicode.IsSpace(r) {
+			return r
+		}
+
+		return -1
+	}, text)
+
+	for _, remove := range hide {
+		if remove != nil {
+			shown = remove(shown)
+		}
+	}
+
+	return model.OneLine(addressLogin.ReplaceAllString(shown, "$1"+redacted+"@"))
+}
+
+// ProviderText is the ForeignText of a provider, cut at providerTextLimit characters. Remove the secrets of the run first: a cut secret no longer matches.
+func ProviderText(text string) string {
+	return model.Clip(ForeignText(text), providerTextLimit, "…")
 }
 
 // Name names the limit for a message, such as "rate limit five_hour", "rate limit" when the CLI names no window, or "overload".
@@ -198,6 +249,7 @@ const (
 // A path must be local: no absolute path and no "..". The runner removes the folder when the run ends.
 // Copies maps a local path inside the run folder to a folder that the runner copies there, with its files, before the CLI starts.
 // LoginCopies does the same for the login folder of a confined run (SandboxPlan.LoginFolder), for a CLI that reads a folder from there only. The launch of a run with no sandbox leaves it empty.
+// LoginFiles is Files for the login folder of a confined run.
 // PromptEnd is text that the runner puts after the prompt of the step, such as an instruction that only this CLI needs. The recorded prompt does not hold it.
 // AnswerFile is the output file that the last line of the answer fills, for a CLI that cannot write it, or "" (WithAnswer).
 // Refusal, when set, says why the CLI cannot start with what the step asks. The runner starts nothing and puts it in the note of the result.
@@ -207,6 +259,7 @@ type Launch struct {
 	Files       map[string]string
 	Copies      map[string]string
 	LoginCopies map[string]string
+	LoginFiles  map[string]string
 	Prompt      PromptMode
 	PromptEnd   string
 	AnswerFile  string
@@ -216,6 +269,7 @@ type Launch struct {
 
 // LaunchInput is what one step asks of the launch of its CLI.
 // RunDir is the folder of the run: a path in Launch.Files is relative to it, and the arguments or the variables of the launch can name a file in it.
+// Dir is the work folder of the run (Spec.Dir), and ConfigDir the config folder that the CLI reads (Spec.ConfigFolder).
 // Write lists the files that the file tools of the run may read and write, each by its exact path (Spec.Write): the launch opens each one, and in a sandbox to the shell too.
 // OpenCode has no write tool in a run that may not edit, so there the shell writes the file, and the launch says so in PromptEnd.
 // Skills lists the folder of each skill that the run loads (Spec.Skills): the launch copies each one into the run folder and loads it, if the CLI has a way to load it.
@@ -223,6 +277,8 @@ type Launch struct {
 // Subagents is true for a run that may start subagents (Spec.Subagents). For any other run the launch takes the subagent tools of the CLI away, or refuses.
 type LaunchInput struct {
 	RunDir    string
+	Dir       string
+	ConfigDir string
 	Write     []string
 	Skills    []string
 	Edits     bool
@@ -314,10 +370,12 @@ type Seen struct {
 	Result     bool
 	Invalid    bool
 	Priced     bool
-	Limit      *Limit
-	Denied     string
-	Said       []Said
-	Told       []string
+	// ReportsOnInterrupt is true for a line that says the CLI writes the cost of the whole run when it gets SIGINT.
+	ReportsOnInterrupt bool
+	Limit              *Limit
+	Denied             string
+	Said               []Said
+	Told               []string
 }
 
 // Said is one thing the agent said on an output line: the text of a message, or a tool call with its target. A line lists them in the order of the message.

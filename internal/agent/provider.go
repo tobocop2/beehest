@@ -17,7 +17,7 @@ type ProviderQuery struct {
 	// Args are the arguments that make the CLI print its config. The call reaches no network.
 	Args []string
 	// BaseURL reads the base URL of model from what the call printed, or of the model that the config names when model is empty.
-	// It is empty when the config names no base URL.
+	// It is empty when the config names no base URL. An error says why beehest cannot tell the model, and what the user can do. It holds no text of the config.
 	BaseURL func(printed, model string) (string, error)
 }
 
@@ -63,7 +63,7 @@ func (a providerAsk) start(ctx context.Context, c confinement, cmd *exec.Cmd, st
 func (a providerAsk) opened(ctx context.Context, c confinement, cmd *exec.Cmd) (confinement, string, error) {
 	base, err := a.baseURL(ctx, c, cmd)
 	if err != nil {
-		return c, fmt.Sprintf("beehest could not read the provider of the model from the CLI (%v), so the sandbox opens no port of this machine to the step. Run the command by hand to see its error.", err), nil
+		return c, fmt.Sprintf("beehest could not read the provider of the model from the CLI, so the sandbox opens no port of this machine to the step: %v.", err), nil
 	}
 
 	return withLocalProvider(c, base)
@@ -79,7 +79,7 @@ func (a providerAsk) baseURL(ctx context.Context, c confinement, cmd *exec.Cmd) 
 
 	printed, _, err := runConfined(ctx, c, cmd.Dir, slices.Concat(a.words, a.query.Args), cmd.Env)
 	if err != nil {
-		return "", fmt.Errorf("%s: %w", strings.Join(a.query.Args, " "), err)
+		return "", fmt.Errorf("%s: %w. Run the command by hand to see what it prints", strings.Join(a.query.Args, " "), err)
 	}
 
 	return a.query.BaseURL(printed, a.model)

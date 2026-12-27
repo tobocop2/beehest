@@ -34,6 +34,7 @@ mode=$(cat "$here/mode" 2>/dev/null)
 case "$mode" in
 chatter) for i in 1 2 3 4 5 6; do echo "tick $i"; done ;;
 silent) sleep 30 ;;
+prints) echo "tick 1"; echo > "$here/printed"; sleep 30 ;;
 released) RELEASED_LOOP ;;
 tools5) for i in 1 2 3 4 5; do echo "tool $i"; done; sleep 30 ;;
 spend5) for i in 1 2 3 4 5; do echo "spent 1"; done; sleep 30 ;;

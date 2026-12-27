@@ -41,7 +41,7 @@ const (
 	OutcomeBudgetCap Outcome = "budget-cap"
 	// OutcomeContextCap means the context of the run reached Spec.MaxContextPercent of Spec.ContextWindow, and the runner stopped the run.
 	OutcomeContextCap Outcome = "context-cap"
-	// OutcomeLimited means a provider limit (a rate limit or a spend limit) refused more work, and Result.Limit says which. The caller sets it from the
+	// OutcomeLimited means a provider limit (see LimitKind) refused more work, and Result.Limit says which. The caller sets it from the
 	// output of the CLI, whatever the exit code.
 	OutcomeLimited Outcome = "limited"
 )
@@ -153,6 +153,9 @@ type Spec struct {
 	// Scope, when set, is the name of the systemd user scope that the CLI runs in, outside the enforcer when the run has one. The run stops the scope after the CLI exits,
 	// so no process that the run started stays, also one that called setsid. An empty Scope starts no scope. The run does not start when the scope cannot start.
 	Scope string
+	// hidden holds the values of the config files of the CLI that the error output must not keep (withHidden), and echo marks where the CLI starts to print its config.
+	hidden []string
+	echo   *Echo
 }
 
 // Result is what a run left behind. Stderr is the redacted tail of the error stream.
@@ -167,7 +170,9 @@ type Spec struct {
 // KeptFirst is true when the work of the run ended well and the turn for a later message did not: the first result line of the output is then the end of the run.
 type Result struct {
 	Spend
-	Streamed   float64
+	Streamed float64
+	// Closing says what a run that beehest stopped wrote about its cost after the stop.
+	Closing    Closing
 	Outcome    Outcome
 	ExitCode   int
 	Stderr     string
@@ -227,6 +232,8 @@ func (r Runner) Run(ctx context.Context, spec Spec) Result {
 		return Result{Outcome: OutcomeNotStarted, Note: refusal}
 	}
 
+	owner := ctx.Err // non-nil once the caller ends the run: a cancel, a stop of the engine or the end of a claim
+
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 
@@ -238,7 +245,9 @@ func (r Runner) Run(ctx context.Context, spec Spec) Result {
 	idle := newIdleTimer(spec.IdleTimeout, after, cancel)
 	defer idle.stop()
 
-	return stalled(execute(ctx, spec, p, timers{idle, total}, r.Version, tempPlace{cmp.Or(r.Temp, shortTemp), r.Folders}), p)
+	result := execute(ctx, spec, p, timers{idle, total, owner}, r.Version, tempPlace{cmp.Or(r.Temp, shortTemp), r.Folders})
+
+	return result.AddNote(timeLimitNote(result.Outcome, context.Cause(ctx), total.limit, spec.IdleTimeout))
 }
 
 // totalLimit returns the total limit of the run, or 0 for none. The default of the profile ends a CLI that hangs. The idle limit of a spec does that too, and
@@ -251,13 +260,17 @@ func totalLimit(spec Spec, p Profile) time.Duration {
 	return cmp.Or(spec.Timeout, p.DefaultTimeout)
 }
 
-// stalled adds the StallNote of the profile to a run that a total or idle limit ended.
-func stalled(result Result, p Profile) Result {
-	if p.StallNote != "" && (result.Outcome == OutcomeTimedOut || result.Outcome == OutcomeIdle) {
-		return result.AddNote(p.StallNote)
+// timeLimitNote names the limit that ended a run, its value and the setting that raises it, or is empty for a run that neither limit of the runner ended.
+func timeLimitNote(outcome Outcome, cause error, total, idle time.Duration) string {
+	switch {
+	case outcome == OutcomeTimedOut && errors.Is(cause, errTotalTimeout):
+		return fmt.Sprintf("the run reached its total limit of %s. To give the step more time, set a longer timeout. "+
+			"To end it only when it prints nothing for a time, set idle_timeout and no timeout", total)
+	case outcome == OutcomeIdle:
+		return fmt.Sprintf("the run printed nothing for %s, its idle limit. To give the step more time, set a longer idle_timeout", idle)
 	}
 
-	return result
+	return ""
 }
 
 // after returns the timer function of the runner, or the one of the standard library when the runner sets none.
@@ -347,10 +360,11 @@ func (t *totalTimer) restart() {
 	}
 }
 
-// timers are the idle timer and the total timer of one run.
+// timers are the idle timer and the total timer of one run, and the error of the context of its caller.
 type timers struct {
 	idle  *idleTimer
 	total *totalTimer
+	owner func() error
 }
 
 func execute(ctx context.Context, spec Spec, p Profile, clock timers, version versionOf, where tempPlace) Result {
@@ -397,14 +411,28 @@ func withTemp(spec Spec, binary string, where tempPlace) (Spec, func(), string) 
 	return spec, remove, ""
 }
 
+// prepared returns the spec with what its error output must not keep, the launch of the run and the words of its command, or why the run cannot start.
+func prepared(spec Spec, p Profile, runDir string) (Spec, Launch, []string, string) {
+	launch, words, problem := launchWords(spec, p, runDir)
+	if problem != "" {
+		return spec, launch, words, problem
+	}
+
+	spec, problem = withHidden(spec, p)
+
+	return spec, launch, words, problem
+}
+
 // launchRun writes the files of the launch into runDir, starts the CLI with the arguments and the variables of the launch, and waits for it.
 func launchRun(ctx context.Context, spec Spec, p Profile, runDir string, clock timers, version versionOf) Result {
-	launch, words, problem := launchWords(spec, p, runDir)
+	spec, launch, words, problem := prepared(spec, p, runDir)
 	if problem != "" {
 		return Result{Outcome: OutcomeNotStarted, Note: problem}
 	}
 
 	talk, spec := newTalker(ctx, spec, p, launch)
+	// The commands of the run are built under this context, so each enforcer gives the CLI the soft stop.
+	report, ctx := newStopReport(ctx, clock.owner, spec.Adapter)
 
 	cmd, s, problem := commandAndServer(ctx, spec, p, launch, runDir, words, version, &net.ListenConfig{})
 	if problem == "" {
@@ -417,7 +445,7 @@ func launchRun(ctx context.Context, spec Spec, p Profile, runDir string, clock t
 
 	note := beforeStart(ctx, spec, clock.total)
 
-	return runCommand(ctx, spec, cmd, starterOf(spec, p, cmd, runDir, s), clock.idle, talk).AddNote(note).fills(launch.AnswerFile)
+	return runCommand(ctx, spec, cmd, starterOf(spec, p, cmd, runDir, s), clock.idle, talk, report).AddNote(note).fills(launch.AnswerFile)
 }
 
 // commandAndServer reads the version of the CLI, picks the port of its server when the version runs with one, and returns the command of the run with that server.
@@ -494,16 +522,18 @@ func launchWords(spec Spec, p Profile, runDir string) (Launch, []string, string)
 		return Launch{}, nil, problem
 	}
 
-	return launch, words, cmp.Or(writeFiles(runDir, launch.Files), copyFolders(runDir, launch.Copies), copyToLogin(spec, launch.LoginCopies))
+	return launch, words, cmp.Or(writeFiles(runDir, launch.Files), copyFolders(runDir, launch.Copies), fillLogin(spec, launch))
 }
 
-// copyToLogin copies each folder of copies into the login folder of a confined run. It returns why it cannot, or "".
-func copyToLogin(spec Spec, copies map[string]string) string {
-	if len(copies) == 0 {
+// fillLogin writes the login files and the login copies of the launch into the login folder of a confined run. It returns why it cannot, or "".
+func fillLogin(spec Spec, launch Launch) string {
+	if len(launch.LoginCopies) == 0 && len(launch.LoginFiles) == 0 {
 		return ""
 	}
 
-	return copyFolders(loginFolder(spec), copies)
+	folder := loginFolder(spec)
+
+	return cmp.Or(copyFolders(folder, launch.LoginCopies), writeFiles(folder, launch.LoginFiles))
 }
 
 // commandOf returns the command of the run with the environment env: the words that start the CLI, then the arguments, with the prompt and its end
@@ -576,9 +606,9 @@ func beforeStart(ctx context.Context, spec Spec, total *totalTimer) string {
 
 // runCommand starts the command with start, waits for it and returns what it left. A command that did not start leaves the result of a run that was not started.
 // talk gives the messages of the followers to the command from its start to its end.
-func runCommand(ctx context.Context, spec Spec, cmd *exec.Cmd, start starter, idle *idleTimer, talk *talker) Result {
+func runCommand(ctx context.Context, spec Spec, cmd *exec.Cmd, start starter, idle *idleTimer, talk *talker, report *stopReport) Result {
 	stdout, stderr, tail, spend := newStreams(spec, idle.cancel)
-	stdout.out = talk.watch(stdout.out)
+	stdout.out = talk.watch(report.follow(stdout.out))
 
 	idle.start()
 
@@ -588,7 +618,11 @@ func runCommand(ctx context.Context, spec Spec, cmd *exec.Cmd, start starter, id
 	killLeftovers(child)
 	stopNote := stop()
 
-	return talk.settle(withSpend(finish(ctx, child, runErr, errors.Join(stdout.flush(), stderr.flush()), tail), spend)).AddNote(stopNote)
+	result := finish(ctx, child, runErr, errors.Join(stdout.flush(), stderr.flush()), tail)
+	// Read the closing before talk.settle, which can give a run with a cut later turn the outcome of a run that exited.
+	result.Closing = report.closing(result.Outcome)
+
+	return talk.settle(withSpend(result, spend)).AddNote(stopNote)
 }
 
 // attend reports the process of a run that started, talks to it and waits for its end. It returns the error of the start or of the wait.
@@ -671,7 +705,10 @@ func argsOf(spec Spec, p Profile, launch Launch, later []string) []string {
 // launchOf returns what the adapter adds to the start: the sandbox of the spec, or the plain launch when the spec has no sandbox.
 // Both carry the files that the spec opens to the file tools and the skills of the spec, and the model server of the runner.
 func launchOf(spec Spec, runDir string) Launch {
-	in := LaunchInput{RunDir: runDir, Write: spec.Write, Skills: spec.Skills, Edits: !spec.NoEdits, Subagents: spec.Subagents}
+	in := LaunchInput{
+		RunDir: runDir, Dir: spec.Dir, ConfigDir: spec.ConfigFolder, Write: spec.Write, Skills: spec.Skills,
+		Edits: !spec.NoEdits, Subagents: spec.Subagents,
+	}
 
 	if spec.Sandbox == nil {
 		return atModelServer(spec, spec.Adapter.Plain(in))
@@ -775,10 +812,12 @@ func newStreams(spec Spec, cancel context.CancelCauseFunc) (*redactWriter, *reda
 
 	secrets := newRedactor(spec.Token, spec.Env[spec.Runner.APIKeyEnv])
 	secrets.next = spec.Redact
+	hiding := newRedactor(append([]string{spec.Token}, spec.hidden...)...)
+	hiding.next = spec.Redact
 	tail := proc.NewTail(tailBytes)
 
 	return &redactWriter{out: log, redactor: secrets, limit: maxLineBytes},
-		&redactWriter{out: tail, redactor: secrets, limit: maxLineBytes}, tail, counter
+		&redactWriter{out: tail, redactor: hiding, echo: spec.echo, limit: maxLineBytes}, tail, counter
 }
 
 func finish(ctx context.Context, cmd *exec.Cmd, runErr, flushErr error, tail *proc.Tail) Result {

@@ -2,11 +2,9 @@
 package proc
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -36,6 +34,7 @@ type Runner interface {
 // The base environment is that of the process, unless Only is not nil: then it is Only, and no variable of the process reaches the command.
 // Stdin is the text that the command reads. An empty Stdin is an empty input.
 // KeepBytes is the most that the result holds of each output stream, from its start. Zero means all of it.
+// KeepEnd is the most that the result holds of each output stream, from its end and in whole lines (see Tail.WholeLines). The rest is dropped while the command runs. KeepBytes does nothing beside it.
 // MaxNewProcesses caps the tasks of the command and everything it starts at MaxNewProcesses besides the command itself. Zero means no cap. Threads count as tasks.
 // On Linux the command runs in its own systemd user scope, so the kernel counts that tree alone, and a cancel kills the whole tree. If no scope can start, the call fails and the command does not run.
 // Elsewhere the cap is the per-user limit: the count of the user at the start plus MaxNewProcesses, shared with the other programs of the user, and a cancel kills the process group only.
@@ -49,6 +48,7 @@ type ExecRunner struct {
 	Only            []string
 	Stdin           string
 	KeepBytes       int
+	KeepEnd         int
 	MaxNewProcesses int
 	Reap            bool
 	// Job is true for the program of a job, whose start is given to the function that WithStarted put in the context of the call.
@@ -91,13 +91,13 @@ func (r ExecRunner) Run(ctx context.Context, args []string) model.CommandResult 
 	return r.execute(ctx, args)
 }
 
-// GroupCommand returns a command for a binary found on PATH that runs in its own process group. A canceled context kills the whole group. A binary that is not found is in cmd.Err.
+// GroupCommand returns a command for a binary found on PATH that runs in its own process group. A canceled context kills the whole group, after the soft stop of WithInterrupt when the context has one. A binary that is not found is in cmd.Err.
 func GroupCommand(ctx context.Context, binary string, args []string, dir string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, binary, args...) //nolint:gosec // fixed binary name and argument list, no shell
 	cmd.Dir = dir
 	cmd.WaitDelay = time.Second
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return KillGroup(cmd) }
+	cmd.Cancel = cancelOf(ctx, cmd)
 
 	return cmd
 }
@@ -155,44 +155,34 @@ func (r ExecRunner) runCommand(ctx context.Context, cmd *exec.Cmd) model.Command
 		cmd.Stdin = strings.NewReader(r.Stdin)
 	}
 
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = r.keeping(&stdout), r.keeping(&stderr)
+	stdout, stderr := r.keeping(), r.keeping()
+	cmd.Stdout, cmd.Stderr = stdout.to, stderr.to
 
-	return r.run(ctx, cmd, &stdout, &stderr)
-}
-
-// keeping returns the writer of one output stream into buffer.
-func (r ExecRunner) keeping(buffer *bytes.Buffer) io.Writer {
-	if r.KeepBytes == 0 {
-		return buffer
-	}
-
-	return &head{into: buffer, left: r.KeepBytes}
+	return r.run(ctx, cmd, stdout, stderr)
 }
 
 // result turns the end of a run of cmd, with the text it wrote, into a result.
-func (r ExecRunner) result(ctx context.Context, err error, stdout, stderr *bytes.Buffer) model.CommandResult {
+func (r ExecRunner) result(ctx context.Context, err error, stdout, stderr stream) model.CommandResult {
 	code, note := exitCodeOf(ctx, err)
-	addNote(stderr, r.Binary, note)
 
 	return model.CommandResult{
-		ExitCode: code, Stdout: stdout.String(), Stderr: stderr.String(),
+		ExitCode: code, Stdout: stdout.text(), Stderr: withNote(stderr.text(), r.Binary, note),
 		TimedOut:   err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded),
 		OutputOpen: code == exitNotFound && errors.Is(err, exec.ErrWaitDelay),
 	}
 }
 
-// addNote ends stderr with a line that names the binary and the note, when there is a note.
-func addNote(stderr *bytes.Buffer, binary, note string) {
+// withNote ends stderr with a line that names the binary and the note, when there is a note.
+func withNote(stderr, binary, note string) string {
 	if note == "" {
-		return
+		return stderr
 	}
 
-	if stderr.Len() > 0 && !bytes.HasSuffix(stderr.Bytes(), []byte("\n")) {
-		stderr.WriteString("\n")
+	if stderr != "" && !strings.HasSuffix(stderr, "\n") {
+		stderr += "\n"
 	}
 
-	stderr.WriteString(binary + ": " + note)
+	return stderr + binary + ": " + note
 }
 
 // command returns the command to start with its whole environment.

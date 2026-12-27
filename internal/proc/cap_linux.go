@@ -3,7 +3,6 @@
 package proc
 
 import (
-	"bytes"
 	"context"
 	"os/exec"
 
@@ -53,6 +52,6 @@ func (r ExecRunner) stopAfterRun(ctx context.Context) func() error {
 }
 
 // run runs cmd to its end and returns its result. The scope fails before the start, so a run has no setup failure to read after it.
-func (r ExecRunner) run(ctx context.Context, cmd *exec.Cmd, stdout, stderr *bytes.Buffer) model.CommandResult {
+func (r ExecRunner) run(ctx context.Context, cmd *exec.Cmd, stdout, stderr stream) model.CommandResult {
 	return r.result(ctx, r.runNoted(ctx, cmd), stdout, stderr)
 }

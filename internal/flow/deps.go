@@ -269,7 +269,7 @@ type clock struct {
 	// CommentsFirst and CommentsCap pace the reads of the comments of a wait with people.
 	CommentsFirst time.Duration
 	CommentsCap   time.Duration
-	// JobStop replaces the longest time that a reopen of a held build job waits for the earlier run of the job to end.
+	// JobStop replaces the longest time that a reopen waits for the earlier run of a job to end, and that a canceled job keeps its place while its program stops.
 	JobStop time.Duration
 	// Gone is how long a joining run waits for an engine to come back before it reports that the engine stopped.
 	Gone time.Duration
@@ -372,6 +372,8 @@ type CommandRequest struct {
 	Sandbox *model.Sandbox
 	// EmptyFolder is true for a request that runs in a new empty folder, whatever worktree the item has. The folder is removed when the program ends.
 	EmptyFolder bool
+	// KeepEnd is the most bytes that the output holds of the end of each stream, for a program on this machine with no sandbox. Zero means the whole output.
+	KeepEnd int
 	// At is the commit that a gate or a command call names: the head of a fetched pull request, or for a command also the head of a gate of the run.
 	// The program or the gate runs in a checkout at that commit, and a command on a host runs in a clone there. It is empty for the item folder.
 	At string

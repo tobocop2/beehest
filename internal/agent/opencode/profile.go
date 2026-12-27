@@ -22,9 +22,6 @@ const firstUnsupported = "3.0.0"
 // itself (Server), so the environment of the run (the login folder) is the one that applies.
 const privateServerFrom = "2.0.0"
 
-// stallNote names the likely cause of a run that printed nothing until its limit. With --format json, OpenCode prints no error for a model over its usage quota and retries.
-const stallNote = "OpenCode prints nothing and retries when the model is over its usage quota, which is the likely cause if the run printed no line. Check the quota of the model, or use a model with a key."
-
 // Adapter is the OpenCode CLI.
 type Adapter struct{}
 
@@ -43,26 +40,24 @@ func New() Adapter { return Adapter{} }
 // so the session store of the run lives for the step only. OpenCode reads the copy of opencode.json as its global config, and no other file of the operator.
 // OpenCode has no flag for turns or dollars. The runner counts shell calls for the turn cap and sums the dollars of each step for the cost cap.
 func (Adapter) Profile() agent.Profile {
-	return agent.Profile{
-		Binary:      binary,
-		Args:        []string{"run", "--format", "json"},
-		ConfigVars:  []string{"XDG_DATA_HOME"},
-		ModelFlag:   "--model",
-		Resume:      func(id string) []string { return []string{"--session", id} },
-		Holds:       HoldsBy(binary),
-		StreamsCost: true,
-		Sandbox:     true,
-		Confine:     true,
-		Seed:        []string{"opencode/auth.json", "opencode/opencode.json"},
-
+	return withConfigs(agent.Profile{
+		Binary:          binary,
+		Args:            []string{"run", "--format", "json"},
+		ConfigVars:      []string{"XDG_DATA_HOME"},
+		ModelFlag:       "--model",
+		Resume:          func(id string) []string { return []string{"--session", id} },
+		Holds:           HoldsBy(binary),
+		StreamsCost:     true,
+		Sandbox:         true,
+		Confine:         true,
+		Seed:            []string{"opencode/auth.json", "opencode/opencode.json"},
 		Server:          server{},
 		Provider:        providerQuery(),
 		SupportedFrom:   pinnedVersion,
 		SupportedBefore: firstUnsupported,
 		DefaultTimeout:  time.Hour,
-		StallNote:       stallNote,
 		SubagentsEdit:   true,
-	}
+	})
 }
 
 // TranscriptPath returns <configDir>/opencode/session/<session>, a path that no file holds. OpenCode keeps every session in one database, so it has no file for

@@ -51,7 +51,7 @@ limit=$1
 shift
 "$@" &
 c=$!
-( sleep "$limit"; kill -s TERM "$c" 2>/dev/null; if [ "$grace" -gt 0 ]; then sleep "$grace"; kill -s KILL "$c" 2>/dev/null; fi ) &
+( sleep "$limit"; kill -s TERM "$c" 2>/dev/null; if [ "$grace" -gt 0 ]; then sleep "$grace"; kill -s KILL "$c" 2>/dev/null; fi ) >/dev/null 2>&1 &
 w=$!
 wait "$c"
 rc=$?
