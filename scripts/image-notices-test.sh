@@ -48,6 +48,12 @@ holds 'zed 1.0-r0 | MIT AND (BSD-2-Clause OR Zlib) | zed-src | https://git.alpin
 [ "$(grep '^Licence text: ' "$dir/out/notices" | tr '\n' ' ')" = 'Licence text: BSD-2-Clause Licence text: MIT Licence text: Zlib ' ] ||
 	{ echo "FAIL the file does not hold each named text once, in order"; status=1; }
 holds "$(sed -n 1p "$dir/licences/Zlib.txt")"
+# A text of the list can name a holder, so the file says that the texts are not the notices of the packages.
+holds 'They are not the copyright notices of the packages.'
+
+# WITH is an operator of the expression, not a licence.
+sed 's/^L:MIT$/L:MIT WITH Zlib/' "$dir/db" > "$dir/with-operator"
+expect with-operator 0 "$dir/with-operator" ''
 
 sed 's/^L:MIT$/L:Sleepycat/' "$dir/db" > "$dir/unknown-licence"
 expect unknown-licence 1 "$dir/unknown-licence" 'the package apple names the licence Sleepycat, and scripts/licences has no Sleepycat.txt: add the text'

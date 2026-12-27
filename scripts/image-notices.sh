@@ -78,7 +78,7 @@ done < "$work/sorted"
 	echo "Each row gives the package, its version, the licence that the database states, the source package and its build recipe."
 	echo "The recipe is in the folder main/<source package> or community/<source package> of the tree at the address of the row,"
 	echo "and it names the source archive. After the rows are the texts of the SPDX licence list for the identifiers in the rows."
-	echo "These texts name no copyright holder."
+	echo "They are not the copyright notices of the packages."
 	printf '\n'
 	while IFS='|' read -r name version licence origin commit; do
 		printf '%s %s | %s | %s | https://git.alpinelinux.org/aports/tree/?id=%s\n' "$name" "$version" "$licence" "$origin" "$commit"
