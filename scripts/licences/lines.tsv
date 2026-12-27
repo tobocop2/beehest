@@ -2,7 +2,8 @@
 # The first column gives the SPDX identifiers of the texts that the line calls for. "-" means that the line calls for none: the
 # licence file of the library or a header block in the notices file gives the text, or the line names no licence.
 # Each <identifier>.txt is the file text/<identifier>.txt of https://github.com/spdx/license-list-data at the tag v3.29.0, with its
-# checksum in SHA256SUMS.
+# checksum in SHA256SUMS. spdx-ids.txt holds the licence and exception identifiers of json/licenses.json and
+# json/exceptions.json of the same tag. In a copyright line of the Free Software Foundation, "<years>" stands for the years.
 -	"License"). You may not use this file except in compliance with the
 -	1. Redistributions of source code must retain the above copyright
 -	2. Redistributions in binary form must reproduce the above copyright
@@ -14,20 +15,7 @@
 -	@APPLE_OSREFERENCE_LICENSE_HEADER_END@
 -	@APPLE_OSREFERENCE_LICENSE_HEADER_START@
 -	All or some portions of this file are derived from material licensed
--	Copyright (C) 1989-2020 Free Software Foundation, Inc.
--	Copyright (C) 1991-2020 Free Software Foundation, Inc.
--	Copyright (C) 1991-2021 Free Software Foundation, Inc.
--	Copyright (C) 1992-2020 Free Software Foundation, Inc.
--	Copyright (C) 1992-2021 Free Software Foundation, Inc.
--	Copyright (C) 1996-2020 Free Software Foundation, Inc.
--	Copyright (C) 1997-2020 Free Software Foundation, Inc.
--	Copyright (C) 2002-2020 Free Software Foundation, Inc.
--	Copyright (C) 2011-2020 Free Software Foundation, Inc.
--	Copyright (C) 2012-2020 Free Software Foundation, Inc.
--	Copyright (C) 2016-2020 Free Software Foundation, Inc.
--	Copyright (C) 2017-2020 Free Software Foundation, Inc.
--	Copyright (C) 2018-2020 Free Software Foundation, Inc.
--	Copyright (C) 2019-2020 Free Software Foundation, Inc.
+-	Copyright (C) <years> Free Software Foundation, Inc.
 -	Copyright © 1994 David Burren. It is licensed under a BSD license.
 -	FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License
 Linux-man-pages-copyleft	From [Linux man-pages Copyleft]

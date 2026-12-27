@@ -24,6 +24,15 @@ esac
 
 docker run --rm --entrypoint test "$image" -s /usr/share/licenses/beehest/THIRD_PARTY_NOTICES || { echo "docker-smoke: the image holds no third-party notices"; exit 1; }
 
+# The list of the Alpine packages names each installed package.
+docker run --rm --entrypoint sh "$image" -ec '
+	list=/usr/share/licenses/beehest/IMAGE_PACKAGES
+	test -s "$list"
+	for package in $(apk info 2>/dev/null); do
+		grep -q "^$package " "$list" || { echo "not listed: $package"; exit 1; }
+	done
+' || { echo "docker-smoke: the image does not list each of its packages"; exit 1; }
+
 # The tools that a workflow runs on the repositories it drives.
 docker run --rm --entrypoint git "$image" --version
 docker run --rm --entrypoint ssh "$image" -V
