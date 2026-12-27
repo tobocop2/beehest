@@ -103,7 +103,7 @@ func newBranchRig(t *testing.T) branchRig {
 			return fn(filepath.Join(repos, testProject))
 		},
 	}
-	lanes := worktree.Lanes{Clones: clones}
+	lanes := worktree.Lanes{Clones: clones, Disk: func(context.Context, string) error { return nil }}
 
 	h, w := readsHarness(t, noPullFake())
 	failed := &[]error{}
@@ -124,8 +124,12 @@ func (r branchRig) addWorktree(t *testing.T) string {
 	_, err := r.lanes.Holds(t.Context(), testProject, testItem, "", r.tip)
 	require.NoError(t, err)
 
+	clone := filepath.Join(r.lanes.Clones.Repos, testProject)
+	lane := worktree.LaneOf(clone, testItem)
+	runGit(t, "", "clone", "-q", "--no-hardlinks", "--no-checkout", clone, lane)
+
 	tree := filepath.Join(t.TempDir(), "the owner's tree")
-	runGit(t, worktree.LaneOf(filepath.Join(r.lanes.Clones.Repos, testProject), testItem), "worktree", "add", "-q", "-b", testItem, tree, "origin/main")
+	runGit(t, lane, "worktree", "add", "-q", "-b", testItem, tree, "origin/main")
 
 	return tree
 }
