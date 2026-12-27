@@ -129,13 +129,8 @@ func repeats(earlier []cli.DrainResult, result cli.DrainResult) bool {
 func (d hostDrains) hostsOf(cfg config.Config, name string) ([]drainHost, error) {
 	var hosts []drainHost
 
-	for _, key := range slices.Sorted(maps.Keys(cfg.Projects)) {
-		project := cfg.Projects[key].Project
-		if !slices.Contains(project.HostedClusters(), name) {
-			continue
-		}
-
-		on, err := d.drainable(project.On(name))
+	for _, project := range projectsOn(cfg, name) {
+		on, err := d.drainable(project)
 		if err != nil {
 			return nil, err
 		}
@@ -148,6 +143,19 @@ func (d hostDrains) hostsOf(cfg config.Config, name string) ([]drainHost, error)
 	}
 
 	return hosts, nil
+}
+
+// projectsOn lists each project that declares the build host, in name order, with that host as its build host.
+func projectsOn(cfg config.Config, name string) []model.Project {
+	var projects []model.Project
+
+	for _, key := range slices.Sorted(maps.Keys(cfg.Projects)) {
+		if project := cfg.Projects[key].Project; slices.Contains(project.HostedClusters(), name) {
+			projects = append(projects, project.On(name))
+		}
+	}
+
+	return projects
 }
 
 // hostNames lists each build host that a project declares, once.

@@ -59,11 +59,10 @@ func (h hostCommands) drainCommand() *cobra.Command {
 		Short: "Keep new jobs off a build host while its running jobs end",
 		Long:  "Keep new jobs off a build host. Running jobs end as usual, and a job that waits on the host does not start. The drain stays until a person runs beehest host resume. beehest status shows who drained the host, since when and why. Only a host with the provider ssh can be drained.",
 		Args:  cobra.ExactArgs(1),
+		PreRunE: func(*cobra.Command, []string) error {
+			return checkReason(reason)
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := checkReason(reason); err != nil {
-				return err
-			}
-
 			return h.run(cmd, flag, args[0], drainedText, func(cfg config.Config) ([]DrainResult, error) {
 				return h.drains.Drain(h.ctx, cfg, args[0], reason)
 			})
