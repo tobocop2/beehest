@@ -69,3 +69,18 @@ func TestConfigValidate_ACountOfOneAndAllForOneClassOfAHostAreRefused(t *testing
 	require.Len(t, problems, 1)
 	require.ErrorContains(t, problems[0], `projects one and two both use host gpu and give a different count for the slot class "bench": 1 and "all"`)
 }
+
+func TestConfigValidate_ADefaultClassWithAllAndAProjectThatDoesNotNameTheClassAreRefused(t *testing.T) {
+	t.Parallel()
+
+	cfg := config.DefaultConfig()
+	cfg.Projects = map[string]config.Project{
+		"one": slotProject("one", "gpu", nil, map[string]int{model.DefaultClass: model.WholeHostSlots}),
+		"two": slotProject("two", "gpu", nil, nil),
+	}
+
+	problems := cfg.Validate()
+
+	require.Len(t, problems, 1)
+	require.ErrorContains(t, problems[0], `projects one and two both use host gpu and give a different count for the slot class "default": "all" and 1`)
+}
