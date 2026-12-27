@@ -76,8 +76,8 @@ done < "$work/sorted"
 {
 	echo "The image holds the Alpine Linux packages below, as its package database lists them."
 	echo "Each row gives the package, its version, the licence that the database states, the source package and its build recipe."
-	echo "The recipe is in the folder main/<source package> or community/<source package> of the tree at the address of the row,"
-	echo "and it names the source archive. After the rows are the texts of the SPDX licence list for the identifiers in the rows."
+	echo "The recipe is in the folder main/<source package> or community/<source package> of the tree at the address of the row."
+	echo "Where the package is built from a source archive, the recipe names it. After the rows are the texts of the SPDX licence list for the identifiers in the rows."
 	echo "They are not the copyright notices of the packages."
 	printf '\n'
 	while IFS='|' read -r name version licence origin commit; do
