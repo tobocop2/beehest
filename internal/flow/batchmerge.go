@@ -373,7 +373,7 @@ func (b *batchBase) intent(ctx context.Context, m workflow.PullRequest, expect s
 		return intentRead{Moved: true}, nil
 	}
 
-	intent, err := b.s.e.deps.Batch.Intent(ctx, b.s.in.Project, m.Item, b.call.settings.Repo, b.call.settings.Base, tip.Tree, b.s.e.deps.Clock.now())
+	intent, err := b.s.e.deps.Batch.Intent(ctx, b.s.in.Project, m.Item, b.call.settings.Repo, b.call.settings.Base, tip.Tree, b.s.reading())
 	if errors.Is(err, ErrMemberNotOpen) {
 		return intentRead{Refused: err.Error()}, nil
 	}
