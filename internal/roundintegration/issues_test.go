@@ -78,7 +78,7 @@ func TestBody_ClosesOnlyTheIssuesThatAMemberClosesAndRefsTheOthers(t *testing.T)
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tc.want, issuesOf(roundintegration.Body(round, trunk, tc.members)))
+			assert.Equal(t, tc.want, issuesOf(roundintegration.Body(repo, round, trunk, tc.members)))
 		})
 	}
 }
@@ -88,7 +88,7 @@ func TestBody_ATitleWithAClosingKeywordClosesNothing(t *testing.T) {
 
 	got := item(7, "Retry the read (closes #5)", "x")
 
-	assert.Contains(t, roundintegration.Body(round, trunk, []model.PullRequest{got}), "| #7 | Retry the read (`closes #5`) |")
+	assert.Contains(t, roundintegration.Body(repo, round, trunk, []model.PullRequest{got}), "| #7 | Retry the read (`closes #5`) |")
 }
 
 // rewritten is the body that a run writes over old when the merged pull requests are the members, or old when it writes none.
@@ -114,14 +114,14 @@ func TestRun_KeepsTheTextThatAPersonWroteInTheBody(t *testing.T) {
 
 	first := member(7, "12", "Closes #12")
 	second := member(8, "13", "Refs #13")
-	before := roundintegration.Body(round, trunk, []model.PullRequest{first})
+	before := roundintegration.Body(repo, round, trunk, []model.PullRequest{first})
 	// The last line has the form of a generated line. It follows text of a person, so it is text of a person too.
 	notes := "\n## Notes\n\n- Closes #99 is a line of mine\n| #1 | my table |\n\n- Closes #98\n"
 	edited := "Please read this first.\n\n" + before + notes
 
 	got := rewritten(t, strings.ReplaceAll(edited, "\n", "\r\n"), first, second)
 
-	want := "Please read this first.\n\n" + roundintegration.Body(round, trunk, []model.PullRequest{first, second}) + notes
+	want := "Please read this first.\n\n" + roundintegration.Body(repo, round, trunk, []model.PullRequest{first, second}) + notes
 	assert.Equal(t, want, got)
 	assert.Equal(t, got, rewritten(t, got, first, second), "a second run writes nothing")
 }
@@ -144,5 +144,5 @@ func TestRun_ChangesABodyOfTheFormThatClosedEveryItem(t *testing.T) {
 	old := "Round s1 collects the item pull requests merged into integration/s1. The engine merges this pull request into integration/r1 when the round lands.\n\n" +
 		"## Pull requests merged into this branch (1 pull request)\n\n| PR | Change |\n|---|---|\n| #7 | Fix it |\n\n## Issues this batch closes\n\n- Closes #12\n"
 
-	assert.Equal(t, roundintegration.Body(round, trunk, []model.PullRequest{partial}), rewritten(t, old, partial))
+	assert.Equal(t, roundintegration.Body(repo, round, trunk, []model.PullRequest{partial}), rewritten(t, old, partial))
 }

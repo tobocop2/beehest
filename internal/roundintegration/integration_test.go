@@ -111,8 +111,11 @@ func item(number int, title, branch string) model.PullRequest {
 	return model.PullRequest{Number: number, Title: title, HeadRefName: text(branch), State: text("MERGED")}
 }
 
+// repo is the repository of the pull requests of a test.
+const repo = "acme/tools"
+
 func request() roundintegration.Request {
-	return roundintegration.Request{Base: round, Into: trunk, Label: "made-by-beehest"}
+	return roundintegration.Request{Base: round, Into: trunk, Label: "made-by-beehest", Repo: repo}
 }
 
 func TestRun_FindsTheOpenPullRequestBeforeAMergedOneAndWritesItsBody(t *testing.T) {
@@ -304,7 +307,7 @@ func TestRun_WritesNothingWhenTheBodyIsAlreadyTheOneTheMergedPullRequestsGive(t 
 
 	merged := []model.PullRequest{item(7, "Fix it", "x")}
 	open := pull(5, "OPEN")
-	open.Body = roundintegration.Body(round, trunk, merged)
+	open.Body = roundintegration.Body(repo, round, trunk, merged)
 	w := &world{found: []model.PullRequest{open}, merged: merged}
 
 	_, err := roundintegration.Run(t.Context(), w, request())
@@ -401,7 +404,7 @@ func TestBody_ListsItemsApartFromSyncsAndNamesEachIssueOnce(t *testing.T) {
 		{Number: 8, Title: "No branch"},
 	}
 
-	body := roundintegration.Body(round, trunk, merged)
+	body := roundintegration.Body(repo, round, trunk, merged)
 
 	assert.Contains(t, body, "Round s1 collects the item pull requests merged into integration/s1.")
 	assert.Contains(t, body, "## Pull requests merged into this branch (5 pull requests)")
@@ -415,7 +418,7 @@ func TestBody_ListsItemsApartFromSyncsAndNamesEachIssueOnce(t *testing.T) {
 func TestBody_ARoundWithNoItemsSaysSo(t *testing.T) {
 	t.Parallel()
 
-	body := roundintegration.Body(round, trunk, nil)
+	body := roundintegration.Body(repo, round, trunk, nil)
 
 	assert.Contains(t, body, "No item pull request has merged into this branch yet.")
 	assert.NotContains(t, body, "## Syncs")
@@ -427,7 +430,7 @@ func TestBody_ManySyncsAreNumberedOnOneLine(t *testing.T) {
 
 	merged := []model.PullRequest{item(4, "s", "sync/"+round+"/a"), item(6, "s", "sync/"+round+"/b")}
 
-	assert.Contains(t, roundintegration.Body(round, trunk, merged), "## Syncs with the trunk (2 pull requests)\n\n#4, #6")
+	assert.Contains(t, roundintegration.Body(repo, round, trunk, merged), "## Syncs with the trunk (2 pull requests)\n\n#4, #6")
 }
 
 // titled is a pull request that is open with the title and the body that it has now.

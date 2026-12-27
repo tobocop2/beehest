@@ -6,6 +6,9 @@ import (
 	"strings"
 )
 
+// heading is a line that ends a generated part: the parts stand under headings, and so does a new topic of a person.
+var heading = regexp.MustCompile(`^#{1,6} `)
+
 // generated is one part of a body that Body writes: the line that starts it, and the lines that can follow it in the same part.
 type generated struct {
 	start, follows *regexp.Regexp
@@ -13,13 +16,16 @@ type generated struct {
 
 // generatedParts returns the parts of a body of Body.
 func generatedParts() []generated {
+	// A line of either word counts in either list, also with words of a person after the issue: it names an issue as a generated line does.
+	issueLine := regexp.MustCompile(`^- (Closes|Refs) \S`)
+
 	return []generated{
 		{start: regexp.MustCompile(`^Round .+ collects the item pull requests merged into .+ when the round lands\.$`)},
 		{start: regexp.MustCompile(`^` + regexp.QuoteMeta(noItems) + `$`)},
-		{start: regexp.MustCompile(`^` + tableHeading + ` \(\d+ pull requests?\)$`), follows: regexp.MustCompile(`^(\| PR \| Change \||\|---\|---\||\| #\d+ \| .*\|)?$`)},
-		{start: regexp.MustCompile(`^` + syncHeading + ` \(\d+ pull requests?\)$`), follows: regexp.MustCompile(`^(#\d+(, #\d+)*)?$`)},
-		{start: regexp.MustCompile(`^` + closeHeading + `$`), follows: regexp.MustCompile(`^(- Closes \S+)?$`)},
-		{start: regexp.MustCompile(`^` + refsHeading + `$`), follows: regexp.MustCompile(`^(- Refs \S+)?$`)},
+		{start: regexp.MustCompile(`^` + tableHeading + ` \(\d+ pull requests?\)$`), follows: regexp.MustCompile(`^(\| PR \| Change \||\|---\|---\||\| #\d+ \|.*)$`)},
+		{start: regexp.MustCompile(`^` + syncHeading + ` \(\d+ pull requests?\)$`), follows: regexp.MustCompile(`^#\d+(, #\d+)*$`)},
+		{start: regexp.MustCompile(`^` + closeHeading + `$`), follows: issueLine},
+		{start: regexp.MustCompile(`^` + refsHeading + `$`), follows: issueLine},
 	}
 }
 
@@ -58,7 +64,7 @@ type partReader struct {
 	found bool
 }
 
-// holds reports whether a generated part holds the line. A line of a person ends the part that is open, and an empty line does not.
+// holds reports whether a generated part holds the line. A part runs to the next heading: a line of a person in it stays, and ends nothing.
 func (r *partReader) holds(line string) bool {
 	if start := slices.IndexFunc(r.parts, func(p generated) bool { return p.start.MatchString(line) }); start >= 0 {
 		r.follows, r.found = r.parts[start].follows, true
@@ -74,7 +80,9 @@ func (r *partReader) holds(line string) bool {
 		return true
 	}
 
-	r.follows = nil
+	if heading.MatchString(line) {
+		r.follows = nil
+	}
 
 	return false
 }

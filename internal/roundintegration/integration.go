@@ -50,6 +50,8 @@ type Request struct {
 	Title    string
 	PR       int
 	OpenOnly bool
+	// Repo is the repository of the pull requests, written owner/name.
+	Repo string
 }
 
 // Result is the integration pull request: its number and its state.
@@ -129,7 +131,7 @@ func mergedInto(ctx context.Context, forge Forge, base string) ([]model.PullRequ
 // Text of the body that Body does not write stays.
 // A failed write of the title is an error, and the next run counts again.
 func write(ctx context.Context, forge Forge, req Request, pull model.PullRequest, merged []model.PullRequest) error {
-	if body := rewrite(pull.Body, Body(req.Base, req.Into, merged)); body != strings.ReplaceAll(pull.Body, "\r\n", "\n") {
+	if body := rewrite(pull.Body, Body(req.Repo, req.Base, req.Into, merged)); body != strings.ReplaceAll(pull.Body, "\r\n", "\n") {
 		if err := forge.SetBody(ctx, pull.Number, body); err != nil {
 			return err
 		}
@@ -230,7 +232,7 @@ func open(ctx context.Context, forge Forge, req Request, merged []model.PullRequ
 		title = renderTitle(req, merged)
 	}
 
-	number, err := forge.CreatePR(ctx, model.NewPull{Head: req.Base, Base: req.Into, Title: title, Body: Body(req.Base, req.Into, merged), Label: req.Label})
+	number, err := forge.CreatePR(ctx, model.NewPull{Head: req.Base, Base: req.Into, Title: title, Body: Body(req.Repo, req.Base, req.Into, merged), Label: req.Label})
 	if err != nil {
 		return Result{}, err
 	}
@@ -263,13 +265,13 @@ const (
 // It names the round and what the pull request collects, then lists the item pull requests as rows and the syncs with the trunk as one line of numbers.
 // An issue that a closing line of an item closes is a `- Closes #N` line, and each other issue of the items is a `- Refs #N` line. An item that a later item reverts gives no line.
 // A sync is a pull request from a branch under sync/<round branch>/. It brings trunk commits and adds no work, so it is no row. Each list is in the order of the pull request numbers.
-func Body(base, into string, merged []model.PullRequest) string {
+func Body(repo, base, into string, merged []model.PullRequest) string {
 	items, syncs := split(base, merged)
 
 	name := base[strings.LastIndex(base, "/")+1:]
 	parts := []string{fmt.Sprintf("Round %s collects the item pull requests merged into %s. The engine merges this pull request into %s when the round lands.", name, base, into)}
 
-	closes, refs := issuesOf(items)
+	closes, refs := issuesOf(repo, items)
 	parts = append(parts, itemsSection(items), syncsSection(syncs), issuesSection(closeHeading, "Closes", closes), issuesSection(refsHeading, "Refs", refs))
 
 	return strings.Join(slices.DeleteFunc(parts, func(p string) bool { return p == "" }), "\n\n") + "\n"

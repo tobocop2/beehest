@@ -10,11 +10,11 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 )
 
-var revertLine = regexp.MustCompile(`(?mi)^Reverts (?:[a-z0-9_.-]+/[a-z0-9_.-]+)?#(\d+)\b`)
+var revertLine = regexp.MustCompile(`(?mi)^Reverts ([a-z0-9_.-]+/[a-z0-9_.-]+)?#(\d+)\b`)
 
 // standing returns the items that no later item reverts, in the order of items, which is the order of the pull request numbers.
-// A revert that is itself reverted takes nothing out.
-func standing(items []model.PullRequest) []model.PullRequest {
+// A revert that is itself reverted takes nothing out, and neither does a revert that names a repository other than repo.
+func standing(repo string, items []model.PullRequest) []model.PullRequest {
 	reverted := map[string]bool{}
 
 	var kept []model.PullRequest
@@ -24,9 +24,7 @@ func standing(items []model.PullRequest) []model.PullRequest {
 			continue
 		}
 
-		for _, found := range revertLine.FindAllStringSubmatch(pull.Body, -1) {
-			reverted[found[1]] = true
-		}
+		markReverted(reverted, repo, pull.Body)
 
 		kept = append(kept, pull)
 	}
@@ -36,12 +34,21 @@ func standing(items []model.PullRequest) []model.PullRequest {
 	return kept
 }
 
+// markReverted marks each pull request of the repository repo that the body reverts.
+func markReverted(reverted map[string]bool, repo, body string) {
+	for _, found := range revertLine.FindAllStringSubmatch(body, -1) {
+		if found[1] == "" || strings.EqualFold(found[1], repo) {
+			reverted[found[2]] = true
+		}
+	}
+}
+
 // issuesOf returns the issues that the items close with a closing line, and the other issues that they name: in a line that names them,
 // or as the head branch of an item, whose id of digits is the number of its issue. An issue is in one list, once.
-func issuesOf(items []model.PullRequest) (closes, refs []string) {
+func issuesOf(repo string, items []model.PullRequest) (closes, refs []string) {
 	var named []string
 
-	for _, pull := range standing(items) {
+	for _, pull := range standing(repo, items) {
 		closed, mentioned := closing.Lines(pull.Body)
 		closes = append(closes, closed...)
 
