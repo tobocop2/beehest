@@ -105,16 +105,13 @@ func (c *limitCounts) add(limit agent.Limit) (run, overloads int) {
 }
 
 // waitOutLimit records the limit that stopped a run of a try, with the cost of that run that the caps read, and sleeps until the limit resets.
-// A limit that backs off has no reset time: it waits the backoff, and past the ceiling of the backoff it fails the step.
+// A limit that backs off has no reset time, so it waits the backoff.
 // It returns the input of the rerun, built from base, the input of the try. Its ResetPassed is true when the reset time had passed, so the rerun fails its phase when its limit has a past reset time too.
+// Its BackoffOver is true after the last wait of the backoff, so the rerun fails its phase when a limit that backs off stops it too.
 func (s *script) waitOutLimit(name string, base, in PhaseInput, ended PhaseOutput, try int, counts *limitCounts) (PhaseInput, error) {
 	run, overloads := counts.add(*ended.Limit)
 
 	record, err := runStep(s.e, s.ctx, name+"/limit"+strconv.Itoa(try)+"."+strconv.Itoa(run), func(ctx context.Context) (limitRecord, error) {
-		if overloads >= overloadWaits {
-			return limitRecord{}, undated(in, *ended.Limit)
-		}
-
 		return s.limitRecordOf(ctx, in, ended, overloads), nil
 	})
 	if err != nil {
@@ -125,7 +122,10 @@ func (s *script) waitOutLimit(name string, base, in PhaseInput, ended PhaseOutpu
 		return PhaseInput{}, err
 	}
 
-	return base.afterLimit(record), s.waitForReset(record.WaitUntil)
+	rerun := base.afterLimit(record)
+	rerun.BackoffOver = overloads >= overloadWaits-1
+
+	return rerun, s.waitForReset(record.WaitUntil)
 }
 
 // limitRecordOf is the record of the run that ended at a limit. Only the note uses the diff summary, so a diff that cannot be read changes the note and keeps the record.
@@ -173,7 +173,7 @@ func (e *Engine) dateLimit(ctx context.Context, in PhaseInput, out *PhaseOutput)
 // whenLimitGone ends the sentence that names the command which works after a limit that no wait ends.
 const whenLimitGone = "when the limit is gone"
 
-// undated is the error of a limit that no reset time ends: the agent gives none, and the usage read of the pool gives none or is not asked. A limit past the ceiling of its backoff ends here too.
+// undated is the error of a limit that no reset time ends: the agent gives none, and the usage read of the pool gives none or is not asked. A limit after the last wait of the backoff ends here too.
 func undated(in PhaseInput, limit agent.Limit) error {
 	why := ", and neither the agent nor the usage read gives a reset time"
 	if limit.Said != "" {
@@ -183,13 +183,14 @@ func undated(in PhaseInput, limit agent.Limit) error {
 	return fmt.Errorf("the agent step of item %s stopped at the %s of login %s%s. %s", in.Item, limit.Name(), in.Login, why, resumeStep(in.Run, in.Item, whenLimitGone))
 }
 
-// limitEnd fails the phase of a run that a provider limit stopped when no wait has an end: the limit gives no reset time, or it is the second limit
-// in a row whose reset time has passed. The wait of a limit that backs off is the backoff of the limit step. The failed phase is the failed step, so beehest resume runs the agent again in a new phase.
+// limitEnd fails the phase of a run that a provider limit stopped when no wait has an end: the limit gives no reset time, it is the second limit
+// in a row whose reset time has passed, or it backs off and the backoff is over. The failed phase is the failed step, so beehest resume runs the agent again in a new phase.
+// A failure in the limit step has no such rerun: a resume reads the limited run from its record and fails again.
 func limitEnd(in PhaseInput, limit agent.Limit, now time.Time) error {
 	switch {
-	case limit.BacksOff():
+	case limit.BacksOff() && !in.BackoffOver:
 		return nil
-	case limit.ResetsAt.IsZero():
+	case limit.BacksOff() || limit.ResetsAt.IsZero():
 		return undated(in, limit)
 	case in.ResetPassed && !limit.ResetsAt.After(now):
 		return fmt.Errorf("the agent step of item %s stopped at the %s of login %s twice in a row with a reset time that has passed (%s), so the reset time is wrong. "+

@@ -83,6 +83,10 @@ type PhaseInput struct {
 	// It is left out of a recorded phase for any other run.
 	ResetPassed bool `json:"reset_passed,omitempty"`
 
+	// BackoffOver is true for the rerun after the last wait of the backoff. A rerun that a limit with a backoff stops again fails.
+	// It is left out of a recorded phase for any other run.
+	BackoffOver bool `json:"backoff_over,omitempty"`
+
 	// Limited is the run that a provider limit stopped, for the rerun after the reset, and is left out of a recorded phase for any other run.
 	Limited *LostRun `json:"limited,omitempty"`
 

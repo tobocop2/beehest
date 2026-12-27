@@ -127,6 +127,48 @@ func TestOverload_AnOverloadThatStaysPastTheCeilingFailsTheStepAndNamesTheLimit(
 	assert.Equal(t, overloadWaits, sleepsIn(recordsOfTestRun(t, engine)), "one sleep for each wait of the backoff")
 }
 
+func TestOverload_AResumeAfterTheLastWaitStartsTheAgentAgain(t *testing.T) {
+	t.Parallel()
+
+	refused := overloaded()
+	refused.Cost = 0.1
+
+	kinds := map[string]agent.Result{"overload": refused, "provider_limit": refusedByProvider(time.Time{}, 0.1)}
+	stores := map[string]func(t *testing.T) *harness{"sqlite": newHarness, "postgres": postgresHarness}
+
+	for kind, refusal := range kinds {
+		for store, harnessOn := range stores {
+			t.Run(kind+"_"+store, func(t *testing.T) {
+				t.Parallel()
+
+				// The provider still refuses the run of the first resume, and takes the run of the second.
+				h := harnessOn(t)
+				h.flowIs(t, fixFlow)
+				h.wall = func() time.Time { return limitReset.Add(time.Duration(h.later.Load())) }
+				inTurn(h, append(slices.Repeat([]agent.Result{refusal}, overloadWaits+2), costing(0.3))...)
+
+				engine := h.engine(t)
+				client := h.client(t, testVersion)
+				advice := "Run beehest resume " + testItem + " when the limit is gone"
+
+				_, err := engine.Run(testItem, testProject)
+				require.ErrorContains(t, err, advice)
+				require.Len(t, h.agents.seen(), overloadWaits+1)
+
+				_, err = resumeLater(t, h, engine, client)
+				require.ErrorContains(t, err, advice, "the provider still refuses")
+				require.Len(t, h.agents.seen(), overloadWaits+2, "the first resume starts the agent once")
+
+				_, err = resumeLater(t, h, engine, client)
+				require.NoError(t, err, "the limit is gone")
+				assert.Len(t, h.agents.seen(), overloadWaits+3, "the second resume starts the agent once")
+				assert.Equal(t, overloadWaits, sleepsIn(recordsOfTestRun(t, engine)), "a resume adds no wait")
+				assertTotals(t, engine, client, 0.1*(overloadWaits+2)+0.3)
+			})
+		}
+	}
+}
+
 func TestOverload_ARestartKeepsTheCountOfTheBackoffFromTheRecords(t *testing.T) {
 	t.Parallel()
 
