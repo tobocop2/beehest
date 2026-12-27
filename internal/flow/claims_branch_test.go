@@ -55,7 +55,8 @@ func TestClaimStop_ABranchWithCommitsThatTheNextRunLacksStopsWithTheCommandsThat
 	assert.Equal(t, 13, got.stop.RC)
 	assert.True(t, strings.HasPrefix(got.line, "False|BRANCH|13|STOP: the branch '"+testItem+"' on the remote holds commits"), got.line)
 	assert.Contains(t, got.line, "fetch origin '"+testItem+"':'"+testItem+"' && beehest run '"+testItem+"'")
-	assert.Contains(t, got.line, "push --atomic origin 'FETCH_HEAD:refs/heads/"+keptName+"' ':refs/heads/"+testItem+"' && beehest run")
+	assert.Contains(t, got.line, "push --atomic '--force-with-lease=refs/heads/"+testItem+":")
+	assert.Contains(t, got.line, "' origin 'FETCH_HEAD:refs/heads/"+keptName+"' ':refs/heads/"+testItem+"' && beehest run")
 }
 
 func TestClaimStop_AnOpenPullRequestOnSuchABranchIsNeverOfferedForASetAside(t *testing.T) {
@@ -91,14 +92,13 @@ func TestClaimStop_ABranchThatTheNextRunStartsWithIsNoStopEvenUnderAnOwnDraft(t 
 	assert.True(t, strings.HasPrefix(branchRun(t, pullFake(draft), `name = "a", `+ownerLogins, gone).line, "False|DRAFT|8|"), "a draft with no branch still stops")
 }
 
-func TestClaimStop_ADryRunStopsOnNoBranchThatItsRemoteHolds(t *testing.T) {
+func TestDryTrees_HoldsSayThatTheNextRunHasTheCommitsOfTheBranch(t *testing.T) {
 	t.Parallel()
 
-	lane, held, err := dryTrees{dir: "dry"}.Holds(t.Context(), testProject, testItem, "", "abc")
+	place, err := dryTrees{dir: "dry"}.Holds(t.Context(), testProject, testItem, "", "abc")
 
 	require.NoError(t, err)
-	assert.True(t, held, "a dry run pushes to a remote of its own, and its next run goes on from each branch there")
-	assert.Equal(t, "dry", lane)
+	assert.Equal(t, model.BranchPlace{Lane: "dry", Held: true}, place, "a dry run pushes to a remote of its own, and its next run goes on from each branch there")
 }
 
 func TestClaimStop_ARemoteThatCannotBeReadIsNoStop(t *testing.T) {

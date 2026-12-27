@@ -859,8 +859,8 @@ func (t dryTrees) Heads(ctx context.Context, _ string) (string, error) {
 }
 
 // Holds says that the run starts with each branch: a dry run stops on no branch of its own remote.
-func (t dryTrees) Holds(context.Context, string, string, string, string) (string, bool, error) {
-	return t.dir, true, nil
+func (t dryTrees) Holds(context.Context, string, string, string, string) (model.BranchPlace, error) {
+	return model.BranchPlace{Lane: t.dir, Held: true}, nil
 }
 
 func (t dryTrees) Ensure(context.Context, string, string, string, string) (string, error) {

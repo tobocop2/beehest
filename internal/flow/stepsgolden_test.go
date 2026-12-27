@@ -98,7 +98,7 @@ var goldenShapes = map[string][]string{
 		"push: branch,head",
 		"push_tag: head,tag",
 		"recv: id,sender,timed_out,value",
-		"remote_branch: branch,found,held,lane,sha,unread",
+		"remote_branch: branch,found,held,lane,sha,tree,unread",
 		"round_cut: lines",
 		"round_land: base_tip,branch,head,number,reason,source,state",
 		"round_pass: acked,held,id,number,posted,round,runs,seen",

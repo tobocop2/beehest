@@ -211,7 +211,7 @@ func (l Lanes) held(ctx context.Context, dir string, keep ...string) (string, er
 
 // changes names the tracked or untracked changes of the worktree, with left saying which run left them. It is empty when the worktree has none.
 func (l Lanes) changes(ctx context.Context, dir, left string) (string, error) {
-	status := l.Clones.Local(dir).Run(proc.WithReadOnly(ctx), []string{"status", "--porcelain"})
+	status := l.Clones.Local(dir).Run(proc.WithReadOnly(ctx), []string{"status", porcelain})
 	if err := GitExit("status", dir, status); err != nil {
 		return "", err
 	}

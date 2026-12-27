@@ -58,12 +58,16 @@ def _unheld(name, id, pull, branch):
     lines = [
         "STOP: the branch '%s' on the remote holds commits that a new run of this item does not start with.%s" % (branch.branch, " #%d is open on it." % pull.number if pull.found else ""),
         "  If the branch is not yours, ask its author first.",
-        "  To go on from those commits, run: %s fetch origin %s:%s && beehest run %s" % (git, ref, ref, _quoted(item)),
-        "  If git refuses that, a worktree has the branch checked out or both sides have commits: bring the commits into the branch by hand.",
     ]
+    if branch.tree:
+        tree = "git -C %s" % _quoted(branch.tree)
+        lines.append("  To go on from those commits, run: %s fetch origin %s && %s merge --no-edit FETCH_HEAD && beehest run %s" % (tree, ref, tree, _quoted(item)))
+    else:
+        lines.append("  To go on from those commits, run: %s worktree prune && %s fetch origin %s:%s && beehest run %s" % (git, git, ref, ref, _quoted(item)))
+    lines.append("  If git refuses that, both sides have commits or the files have changes: bring the commits into the branch by hand.")
     if not pull.found:
         aside = _quoted("FETCH_HEAD:refs/heads/%s-kept-%s" % (branch.branch, branch.sha[:8]))
-        lines.append("  To start again and keep those commits under another name, run: %s fetch origin %s && %s push --atomic origin %s %s && beehest run %s" % (git, ref, git, aside, _quoted(":refs/heads/" + branch.branch), _quoted(item)))
+        lines.append("  To start again and keep those commits under another name, run: %s fetch origin %s && %s push --atomic %s origin %s %s && beehest run %s" % (git, ref, git, _quoted("--force-with-lease=refs/heads/%s:%s" % (branch.branch, branch.sha)), aside, _quoted(":refs/heads/" + branch.branch), _quoted(item)))
     return _stop(name, id, DRAFT if pull.found and pull.draft else BRANCH, lines)
 
 def claim_stop(name, id = "", hold = "", own = {}, own_draft = 0):
@@ -105,7 +109,7 @@ def claim_stop(name, id = "", hold = "", own = {}, own_draft = 0):
             "  Recovery: write the judgement on the issue and move to the next item.",
         ])
     mine = False
-    if logins and own_draft == 0 and patched("remote-branch"):
+    if logins and own_draft == 0:
         branch = remote_branch(name = name, id = id)
         if branch.found and not branch.held:
             return _unheld(name, id, pull, branch)

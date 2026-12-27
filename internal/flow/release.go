@@ -45,8 +45,8 @@ type trees interface {
 type treeMaker interface {
 	trees
 	Ensure(ctx context.Context, project, item, start, base string) (string, error)
-	// Holds reports whether the next run of the item starts with the commit tip, and returns the clone of the item.
-	Holds(ctx context.Context, project, item, base, tip string) (lane string, held bool, err error)
+	// Holds reports whether the next run of the item starts with the commit tip, and where the branch of the item stands.
+	Holds(ctx context.Context, project, item, base, tip string) (model.BranchPlace, error)
 	// Identity returns the user.name and the user.email that the git of the engine reads in the folder.
 	Identity(ctx context.Context, dir string) agent.GitIdentity
 }

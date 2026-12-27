@@ -2419,8 +2419,8 @@ func (f fakeTrees) Heads(ctx context.Context, _ string) (string, error) {
 	return string(out), f.headsErr
 }
 
-func (f fakeTrees) Holds(context.Context, string, string, string, string) (string, bool, error) {
-	return f.dir, f.held, f.holdsErr
+func (f fakeTrees) Holds(context.Context, string, string, string, string) (model.BranchPlace, error) {
+	return model.BranchPlace{Lane: f.dir, Held: f.held}, f.holdsErr
 }
 
 func (f fakeTrees) Ensure(ctx context.Context, _, item, start, base string) (string, error) {

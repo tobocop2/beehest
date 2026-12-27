@@ -338,12 +338,12 @@ A forge without the ability `posting reviews` fails the step with `ErrNoCapabili
 
 #### `remote_branch`
 
-`remote_branch(id, name)` reads the branch of the item on the remote and returns `branch`, `found`, `sha`, `held`, `lane` and `unread`.
+`remote_branch(id, name)` reads the branch of the item on the remote and returns `branch`, `found`, `sha`, `held`, `lane`, `tree` and `unread`.
 
-- `held` is true when the next run of the item starts with the commit `sha`: when the clone of the item has the branch of the item, that branch has the commit, and else the base has it. A round item starts from its base alone. `lane` is the clone of the item.
+- `held` is true when the next run of the item starts with the commit `sha`: when the clone of the item has the branch of the item, that branch has the commit, and else the base has it. A round item starts from its base alone. `lane` is the clone of the item. `tree` is the worktree of that clone that has the branch checked out, or an empty text.
 - The call reads the branches of the remote once. It fetches the base and makes the clone of the item only when the branch is there.
 - A remote that cannot be read gives `unread` true and `found` false. The run log says why, and the run goes on.
-- The read is a recorded step. A project with no repository refuses the call. In a dry run, a branch that is found has `held` true.
+- The read is a recorded step. A run that passed this place with an earlier version of the engine keeps no read: it gets `found` false and records nothing. A project with no repository refuses the call. In a dry run, a branch that is found has `held` true.
 
 #### `issue_assignees`
 
@@ -696,7 +696,7 @@ If no open pull request has the item as its head branch, the call searches the o
 1. The assignees. A login that is not in `own["logins"]` and holds the pull request, or an issue that the pull request body links, gives ASSIGNED, exit code 11. The call reads each link with `issue_assignees`. The reason names the holder and ends with `knows=yes` or `knows=no`. The value is `yes` only when the holder opened the pull request or reviews it.
 2. The author. An open pull request by a login that is not in `own["logins"]` gives CLAIMED, exit code 10.
 3. The `hold` label gives HELD, exit code 9. An empty `hold` holds nothing.
-4. The branch of the item on the remote, when `own` has logins and `own_draft` is 0. The call reads it with `remote_branch`. A branch with commits that a new run does not start with stops the item: DRAFT, exit code 8, under a draft, and BRANCH, exit code 13, else. The reason names the branch and the commands that keep each commit. A draft whose commits a new run starts with is no stop. A remote that cannot be read is no stop, and the push at the end of the run refuses such a branch.
+4. The branch of the item on the remote, when `own` has logins and `own_draft` is 0. The call reads it with `remote_branch`. A branch with commits that a new run does not start with stops the item: DRAFT, exit code 8, under a draft, and BRANCH, exit code 13, else. The reason names the branch and the commands that keep each commit. When a worktree has the branch checked out, the command to go on from the commits merges them in that worktree. A draft whose commits a new run starts with is no stop. A remote that cannot be read is no stop, and the push at the end of the run refuses such a branch.
 5. A draft gives DRAFT, exit code 8. `own_draft` is the number of a draft that the run opened itself, and that one draft is no stop. A call that leaves it out stops at every draft. The value must be a whole number of 0 or more. The loop of the example passes the number that `pr_open` returned, so a draft with another number still stops the loop. The child run returns that number as the field `pr` of its value, and the batch intake of the round passes it, because the pull request stays a draft until the merge marks it ready.
 
 An empty `own` checks no assignee and no author.

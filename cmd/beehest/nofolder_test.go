@@ -29,8 +29,8 @@ type goneTree struct{}
 
 func (goneTree) Path(context.Context, string, string) (string, error) { return "", nil }
 
-func (goneTree) Holds(context.Context, string, string, string, string) (string, bool, error) {
-	return "", false, nil
+func (goneTree) Holds(context.Context, string, string, string, string) (model.BranchPlace, error) {
+	return model.BranchPlace{}, nil
 }
 
 func (goneTree) Ensure(context.Context, string, string, string, string) (string, error) {

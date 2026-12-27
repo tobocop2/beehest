@@ -691,7 +691,7 @@ Needs a repository.
 
 ### remote_branch
 
-Read the branch of an item on the remote and return branch, found, sha, held, lane and unread. held is true when the next run of the item starts with the commits of the branch.
+Read the branch of an item on the remote and return branch, found, sha, held, lane, tree and unread. held is true when the next run of the item starts with the commits of the branch.
 
 ```starlark
 remote_branch()
@@ -702,7 +702,7 @@ remote_branch()
 | `id` | text |  |  | the id of the item whose branch the call reads. It is the item of the run when left out. |
 | `name` | text |  |  | the suffix of the name of the step in the record. |
 
-Returns: `branch`, `found`, `sha`, `held`, `lane`, `unread`.
+Returns: `branch`, `found`, `sha`, `held`, `lane`, `tree`, `unread`.
 
 Needs a repository.
 
