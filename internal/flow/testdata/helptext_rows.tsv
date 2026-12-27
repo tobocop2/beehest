@@ -40,7 +40,7 @@ builtin pr_comment	01cb29859f324c66
 builtin pr_edit	d6034f00b664ea0e
 builtin pr_feedback	64b4a01826d0ca7e
 builtin pr_fetch	b3e84001c8fe7e70
-builtin pr_history	351e9343d6e6d723
+builtin pr_history	44f5a033b92d26d0
 builtin pr_list	a1effbfe08b2a24e
 builtin pr_merged	616deaa0de7a4781
 builtin pr_open	631e1ea3bc791824
