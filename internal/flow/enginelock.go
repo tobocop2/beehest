@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/tobocop2/beehest/internal/config"
 )
@@ -18,6 +20,11 @@ const (
 	engineLockKey = 4_131_305
 	// tryEngineLock takes the session lock when it is free and says whether it did.
 	tryEngineLock = `SELECT pg_try_advisory_lock($1)`
+	// freeWhenDead tells the server to end the session that asks, and so to free its lock, 90 seconds after the last sign of life from this machine. The default is about two hours.
+	// The engine gives up lockGiveUp after the last answer and then ends its agents, so they have ended when the server frees the lock.
+	// The keepalive finds a machine that is gone while the server has nothing to send, and tcp_user_timeout finds it while an answer is on its way. A server that lacks one of the settings skips it.
+	freeWhenDead = `SELECT set_config(name, wanted, false) FROM pg_settings JOIN (VALUES ('tcp_keepalives_idle', '60'), ('tcp_keepalives_interval', '10'), ` +
+		`('tcp_keepalives_count', '3'), ('tcp_user_timeout', '90000')) AS dead (name, wanted) USING (name)`
 	// ownSession reads the name of the session that asks.
 	ownSession = `SELECT pid, backend_start FROM pg_stat_activity WHERE pid = pg_backend_pid()`
 	// endSession ends the session of that name and counts it. The count is 0 when the server has no such session any more.
@@ -25,11 +32,11 @@ const (
 
 	// lockLook is the time between two pings on the connection of the lock. The end of the connection is seen at once, and the ping finds a server that went silent.
 	lockLook = 5 * time.Second
-	// lockAnswer is the longest that one ping, and one try to take the lock again, waits for the server.
+	// lockAnswer is the longest that the engine waits for one answer of the server. A try of many answers can take longer.
 	lockAnswer = 2 * time.Second
 	// lockRetry is the time between two tries to take the lock again.
 	lockRetry = 500 * time.Millisecond
-	// lockGiveUp is how long an engine tries to take its lock again while the server does not answer.
+	// lockGiveUp is the time after the last answer on the connection of the lock at which an engine stops, unless it holds the lock again. It is shorter than the time of freeWhenDead.
 	lockGiveUp = 45 * time.Second
 )
 
@@ -38,6 +45,8 @@ var (
 	errLockTaken = errors.New("another engine holds the lock")
 	// errOldSession says that the server still had the old session of this engine. The server ends it now.
 	errOldSession = errors.New("the server still ends the old connection of this engine")
+	// errSilent says that a try ended because no answer came, from the server or from the name server.
+	errSilent = fmt.Errorf("no answer came for %s", lockAnswer)
 )
 
 // session names one session of the server. The server gives a process id to a later session again, and the start time tells the two apart.
@@ -88,7 +97,7 @@ func holdDatabase(ctx context.Context, database config.Database, giveUp time.Dur
 
 // takeFirst takes the lock at the start of an engine, and names the host when it cannot.
 func takeFirst(ctx context.Context, database config.Database) (*pgx.Conn, session, error) {
-	conn, own, err := openSession(ctx, database)
+	conn, own, err := openSession(ctx, database, nil)
 	if err == nil {
 		err = tryLock(ctx, conn)
 	}
@@ -100,17 +109,30 @@ func takeFirst(ctx context.Context, database config.Database) (*pgx.Conn, sessio
 	closeConn(ctx, conn)
 
 	if errors.Is(err, errLockTaken) {
-		return nil, session{}, fmt.Errorf("another engine holds this database at %s. Stop that engine, or point this one at another database", database.Host())
+		return nil, session{}, fmt.Errorf("another engine holds this database at %s. Stop that engine, or point this one at another database. "+
+			"If no other engine runs, the server still holds the connection of an engine that lost its network: try again in two minutes", database.Host())
 	}
 
 	return nil, session{}, unreached(database, err)
 }
 
 // openSession connects to the server and reads the name of the session. The connection is nil when the connect failed, and the caller closes it in every case.
-func openSession(ctx context.Context, database config.Database) (*pgx.Conn, session, error) {
+// Each answer of the server starts the silence again. A nil silence sets no limit.
+func openSession(ctx context.Context, database config.Database, silence *time.Timer) (*pgx.Conn, session, error) {
 	var own session
 
-	conn, err := pgx.Connect(ctx, database.URL())
+	setup, err := pgx.ParseConfig(database.URL())
+	if err != nil {
+		return nil, own, err
+	}
+
+	// This mode takes one round trip for each question. The default takes two.
+	setup.DefaultQueryExecMode = pgx.QueryExecModeExec
+	if silence != nil {
+		setup.DialFunc = hearing(setup.DialFunc, silence)
+	}
+
+	conn, err := pgx.ConnectConfig(ctx, setup)
 	if err == nil {
 		err = conn.QueryRow(ctx, ownSession).Scan(&own.pid, &own.started)
 	}
@@ -118,8 +140,54 @@ func openSession(ctx context.Context, database config.Database) (*pgx.Conn, sess
 	return conn, own, err
 }
 
+// untilSilent returns the context of one try and its silence. The context ends when the server gives no answer for lockAnswer, however long the whole try takes.
+func untilSilent(ctx context.Context) (context.Context, *time.Timer, context.CancelFunc) {
+	try, end := context.WithCancelCause(ctx)
+
+	return try, time.AfterFunc(lockAnswer, func() { end(errSilent) }), func() { end(nil) }
+}
+
+// hearing dials connections that start the silence again at each answer. An address that does not answer uses up its own time only, so the driver tries the next address of the host.
+func hearing(dial pgconn.DialFunc, silence *time.Timer) pgconn.DialFunc {
+	return func(ctx context.Context, network, address string) (net.Conn, error) {
+		silence.Stop()
+		defer silence.Reset(lockAnswer)
+
+		ctx, cancel := context.WithTimeout(ctx, lockAnswer)
+		defer cancel()
+
+		conn, err := dial(ctx, network, address)
+		if err != nil {
+			return nil, err
+		}
+
+		return heardConn{Conn: conn, silence: silence}, nil
+	}
+}
+
+// heardConn is a connection that starts the silence again when the server sent something.
+type heardConn struct {
+	net.Conn
+
+	silence *time.Timer
+}
+
+func (c heardConn) Read(into []byte) (int, error) {
+	count, err := c.Conn.Read(into)
+	if count > 0 {
+		c.silence.Reset(lockAnswer)
+	}
+
+	return count, err
+}
+
 // tryLock asks for the lock on the connection. It gives errLockTaken when another session holds the lock.
+// It first limits how long the server keeps the session of a dead machine, so no lock is held without that limit.
 func tryLock(ctx context.Context, conn *pgx.Conn) error {
+	if _, err := conn.Exec(ctx, freeWhenDead); err != nil {
+		return err
+	}
+
 	var free bool
 
 	err := conn.QueryRow(ctx, tryEngineLock, engineLockKey).Scan(&free)
@@ -170,12 +238,12 @@ func (l *engineLock) release() {
 	<-l.done
 }
 
-// watch keeps the lock held until ctx ends. When the connection ends, it takes the lock again, and it gives up when another engine has the lock or the server stays away.
+// watch keeps the lock held until ctx ends. When the connection ends, it takes the lock again. It gives up when another engine has the lock, or giveUp after the last answer on the connection.
 func (l *engineLock) watch(ctx context.Context, conn *pgx.Conn) {
 	defer close(l.done)
 
 	for conn != nil {
-		ended := listen(ctx, conn)
+		heard, ended := listen(ctx, conn)
 		closeConn(ctx, conn)
 
 		if ctx.Err() != nil {
@@ -184,13 +252,13 @@ func (l *engineLock) watch(ctx context.Context, conn *pgx.Conn) {
 
 		l.logger.WarnContext(ctx, "the database connection that holds the lock of this engine ended. The engine takes the lock again", "error", ended)
 
-		conn = l.recovered(ctx)
+		conn = l.recovered(ctx, heard.Add(l.giveUp), ended)
 	}
 }
 
-// recovered takes the lock again and returns the connection that holds it. It returns nil when ctx ended or the lock is lost.
-func (l *engineLock) recovered(ctx context.Context) *pgx.Conn {
-	conn, err := l.again(ctx)
+// recovered takes the lock again before the end and returns the connection that holds it. It returns nil when ctx ended or the lock is lost.
+func (l *engineLock) recovered(ctx context.Context, end time.Time, ended error) *pgx.Conn {
+	conn, err := l.again(ctx, end, ended)
 	if ctx.Err() != nil {
 		closeConn(ctx, conn)
 
@@ -210,7 +278,10 @@ func (l *engineLock) recovered(ctx context.Context) *pgx.Conn {
 
 // listen returns when the connection does not work any more, with the cause, or when ctx ends.
 // The server sends nothing on this connection, so the wait ends at once when the connection ends, and the ping finds a server that went silent.
-func listen(ctx context.Context, conn *pgx.Conn) error {
+// The time is the start of the last ping that the server answered. The server heard from this engine then or later, so its limit of freeWhenDead ends after the limit of the engine.
+func listen(ctx context.Context, conn *pgx.Conn) (time.Time, error) {
+	heard := time.Now()
+
 	for {
 		wait, cancel := context.WithTimeout(ctx, lockLook)
 		_, err := conn.WaitForNotification(wait)
@@ -218,12 +289,16 @@ func listen(ctx context.Context, conn *pgx.Conn) error {
 		cancel()
 
 		if ctx.Err() != nil || conn.IsClosed() {
-			return err
+			return heard, err
 		}
 
+		asked := time.Now()
+
 		if err = answer(ctx, conn); err != nil {
-			return err
+			return heard, err
 		}
+
+		heard = asked
 	}
 }
 
@@ -235,19 +310,24 @@ func answer(ctx context.Context, conn *pgx.Conn) error {
 	return conn.Ping(ctx)
 }
 
-// again takes the lock on a new connection. It tries until the lock is held, another engine has it, ctx ends, or the server did not give it for the time of giveUp.
-func (l *engineLock) again(ctx context.Context) (*pgx.Conn, error) {
-	end := time.Now().Add(l.giveUp)
+// again takes the lock on a new connection. It tries until the lock is held, another engine has it, or the end comes, which also cuts the last try. The error is the cause of the last try that was not cut.
+func (l *engineLock) again(ctx context.Context, end time.Time, cause error) (*pgx.Conn, error) {
+	ctx, cancel := context.WithDeadline(ctx, end)
+	defer cancel()
 
 	for {
 		conn, err := l.retake(ctx)
-		if err == nil || errors.Is(err, errLockTaken) || time.Now().After(end) {
+		if err == nil || errors.Is(err, errLockTaken) {
 			return conn, err
+		}
+
+		if ctx.Err() == nil {
+			cause = err
 		}
 
 		select {
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return nil, cause
 		case <-time.After(lockRetry):
 		}
 	}
@@ -255,10 +335,10 @@ func (l *engineLock) again(ctx context.Context) (*pgx.Conn, error) {
 
 // retake makes one try to take the lock on a new connection. A try that fails leaves no connection open.
 func (l *engineLock) retake(ctx context.Context) (*pgx.Conn, error) {
-	try, cancel := context.WithTimeout(ctx, lockAnswer)
+	try, silence, cancel := untilSilent(ctx)
 	defer cancel()
 
-	conn, own, err := openSession(try, l.database)
+	conn, own, err := openSession(try, l.database, silence)
 	if err == nil {
 		err = l.endOld(try, conn)
 	}
@@ -271,13 +351,22 @@ func (l *engineLock) retake(ctx context.Context) (*pgx.Conn, error) {
 	if err != nil {
 		closeConn(ctx, conn)
 
-		return nil, err
+		return nil, heardNothing(try, err)
 	}
 
 	return conn, nil
 }
 
-// endOld ends the session that held the lock for this engine, when the server still has it: after a cut of the network the server can keep a dead session and its lock for hours.
+// heardNothing returns errSilent when the silence of the server ended the try, because the driver reports a canceled context then. It returns any other error as it is.
+func heardNothing(try context.Context, err error) error {
+	if errors.Is(err, context.Canceled) && errors.Is(context.Cause(try), errSilent) {
+		return errSilent
+	}
+
+	return err
+}
+
+// endOld ends the session that held the lock for this engine, when the server still has it: after a cut of the network the server keeps a dead session and its lock for the time of freeWhenDead.
 // It gives errOldSession then, and the next try finds the session gone. A lock that is not free after that belongs to another engine.
 func (l *engineLock) endOld(ctx context.Context, conn *pgx.Conn) error {
 	var living int
@@ -292,7 +381,8 @@ func (l *engineLock) endOld(ctx context.Context, conn *pgx.Conn) error {
 
 // lose records why the engine gave the lock up, then says so to the command that runs the engine.
 func (l *engineLock) lose(ctx context.Context, err error) {
-	l.why = fmt.Errorf("the database at %s did not answer for %s: %s. This engine stops and ends its agents. The open runs stay open. Check that the server runs, then start the engine again",
+	l.why = fmt.Errorf("this engine lost its connection to the database at %s and could not take its lock again within %s of the last answer: %s. "+
+		"This engine stops and ends its agents. The open runs stay open. Check that the server runs and that this machine reaches it, then start the engine again",
 		l.database.Host(), l.giveUp, l.database.Redact(err.Error()))
 
 	if errors.Is(err, errLockTaken) {

@@ -163,10 +163,10 @@ func (e *Engine) databaseGone(ctx context.Context) <-chan struct{} {
 
 // answers reports whether the server answers a new connection. A server that refuses it, because it is full for example, answers.
 func answers(ctx context.Context, database config.Database) bool {
-	ctx, cancel := context.WithTimeout(ctx, lockAnswer)
+	try, silence, cancel := untilSilent(ctx)
 	defer cancel()
 
-	conn, _, err := openSession(ctx, database)
+	conn, _, err := openSession(try, database, silence)
 	closeConn(ctx, conn)
 
 	_, refused := errors.AsType[*pgconn.PgError](err)

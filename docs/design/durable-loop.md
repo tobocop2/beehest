@@ -1306,17 +1306,29 @@ On Postgres, `engine.lock` still guards the state folder of this machine. The en
 The advisory lock belongs to one connection, and the server frees the lock when that connection ends. The engine watches the connection. It sees the end of it at once, and a ping every 5 seconds finds a server that went silent. The engine then tries every half second to take the lock again on a new connection:
 
 - **The lock is free.** The engine takes it and goes on. Its agents never stopped.
-- **The server still has the old session of this engine.** After a cut of the network the server can keep a dead session and its lock for hours. The engine ends that session, which it knows by its process id and its start time, and tries again.
+- **The server still has the old session of this engine.** After a cut of the network the server keeps a dead session and its lock for about 90 seconds. The engine ends that session, which it knows by its process id and its start time, and tries again.
 - **Another engine has the lock.** The engine stops and ends its agents. The runs stay open. `beehest serve` and `beehest run` exit with code 1 and name the reason. The other engine resumes the runs when it starts, but the files of a step are in the state folder of the engine that began it. A run whose agent was at work can so end with an error on the other engine, as after each move of open runs to another state folder.
-- **The server does not answer for 45 seconds.** The engine stops in the same way, because it cannot know whether another engine took the lock.
+- **The engine does not hold the lock again 45 seconds after the last answer on the old connection.** The engine stops in the same way, because it cannot know whether another engine took the lock.
+
+A try to take the lock ends when the server gives no answer for 2 seconds. A server that is slow but answers does not end the try.
+
+#### How long the server keeps the lock of a dead machine
+
+A server that hears nothing from a machine keeps its connections for about two hours by default. So a new engine would be refused for two hours after a cut of the network. The engine sets a shorter time on the connection of the lock only: the server ends it 90 seconds after the last sign of life from the machine (`tcp_keepalives_idle`, `tcp_keepalives_interval`, `tcp_keepalives_count` and `tcp_user_timeout`).
+
+Two clocks run after a cut. The clock of the engine starts when it sends the last ping that got an answer. The clock of the server starts when that ping arrives, or later. The engine gives up at 45 seconds and kills its agents, and the server frees the lock at 90 seconds. So the agents have ended when another engine can start. No engine ends the session of another engine.
+
+With a connection pooler or a proxy between the engine and the server, the server hears from that machine and not from the engine. The time until the lock is free then depends on the pooler or the proxy.
 
 An engine that finds open runs on Postgres at its start waits 5 seconds before it resumes them. An engine that lost the lock a moment ago learns it and ends its agents in that time, so no agent of a run works twice. The workflow library protects the state in the gap: a step or a result of a run counts only for the process that owns the run.
 
-One case stays open: the network cuts a machine off, the server frees the lock, and another engine starts more than 5 seconds later. The agents of the first engine can then go on until its 45 seconds end. They cannot write a result to the run.
+Two cases stay open, and in both another engine can start while agents of the first one work. If the server restarts while the network cuts the first engine off, the lock is free at once, and the agents can go on until the 45 seconds end. If the machine of the first engine sleeps for more than 90 seconds, the server frees the lock, and the agents can work for a few seconds after the wake. The agents cannot write a result to the run in either case.
+
+An agent that ends its work while the database is away for longer than 45 seconds loses its result, and the next engine starts the step again.
 
 #### The log and the stop while the database is away
 
-Each worker of the workflow library writes a line for each failed try. On Postgres, the log handler of beehest writes the first connection error in full. While the same error repeats, it writes one line every 15 seconds, with the count in `repeated`. A different error always gets its own line. The line that says that the database is back gives the number of errors that no line counted.
+Each worker of the workflow library writes a line for each failed try. On Postgres, the log handler of beehest writes the first connection error in full. While the same error repeats, it writes one line every 15 seconds, with the count in `repeated`. Two errors are the same when their texts differ only in numbers after a colon, such as the port of a connection. A different error always gets its own line. The line that says that the database is back gives the number of errors that no line counted.
 
 A stop checks that the database answers. When it does not, the engine ends its agents and waits 3 more seconds for its workers. It then says that the open runs stay open, and exits.
 

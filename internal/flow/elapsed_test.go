@@ -59,6 +59,8 @@ func reviewedElapsedReads() []reviewedRead {
 		{elapsedRead{"debounce_test.go", "TestDebounce_AStreamOfStartsCannotHoldTheRunBackBeyondTenWindows", "time.Since"}, 1, classHang, "eventTimeout, 3 minutes"},
 		{elapsedRead{"dryrun_wait_test.go", "TestDryRun_ATimedWaitWithNoAnswerEndsOnItsDeadline", "time.Since"}, 1, classHang, "under eventTimeout"},
 		{elapsedRead{"enginelock_test.go", "TestEngineLock_AReleaseEndsTheTriesToTakeTheLockAgain", "time.Since"}, 1, classHang, "soonBound, 20 s"},
+		{elapsedRead{"enginelock_test.go", "TestEngineLock_TheTimeToGiveUpStartsAtTheLastAnswer", "Sub"}, 1, classLower, "the ping comes at least one lockLook after the start"},
+		{elapsedRead{"enginelock_test.go", "TestEngineLock_TheTimeToGiveUpStartsAtTheLastAnswer", "time.Since"}, 1, classLower, "the ping with no answer comes at least one lockLook after the answered one"},
 		{elapsedRead{"enginelock_test.go", "TestShutdown_ADatabaseThatDoesNotAnswerIsLeftAfterAShortTimeAndTheOutputSaysThatTheRunsStayOpen", "time.Since"}, 1, classHang, "soonBound, 20 s"},
 		{elapsedRead{"enginelock_test.go", "TestShutdown_AnEngineWhoseDatabaseAnotherEngineTookReturnsTheReasonAndItsNextStartResumesTheRun", "time.Since"}, 1, classLower, "the launch waits at least the takeover time"},
 		{elapsedRead{"enginelock_test.go", "TestLaunch_AnEngineOnPostgresWaitsBeforeItResumesOpenRunsOnly", "time.Since"}, 1, classLower, "the launch waits at least the takeover time"},
