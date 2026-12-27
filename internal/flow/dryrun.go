@@ -844,6 +844,9 @@ func (t dryTrees) Ensure(context.Context, string, string, string, string) (strin
 // Identity gives the dry run no identity: its clone is a temporary one.
 func (dryTrees) Identity(context.Context, string) agent.GitIdentity { return agent.GitIdentity{} }
 
+// IdentityFile gives no file: the dry run stops for no identity.
+func (dryTrees) IdentityFile(string) string { return "" }
+
 // Git runs git in the folder of the dry run with no global or system git config.
 func (dryTrees) Git(dir string) proc.Runner { //nolint:ireturn // the trees contract returns the interface
 	return dryRunner(dir)

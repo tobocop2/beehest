@@ -114,6 +114,11 @@ func (w worktrees) Identity(ctx context.Context, dir string) agent.GitIdentity {
 	return worktree.GitIdentity(ctx, gitexec.NewRepositories(w.repos, w.guard).Runner(dir, proc.DefaultTimeout))
 }
 
+// IdentityFile returns the config file of the clone of the folder dir, from the records of the engine, or "" when they name none.
+func (w worktrees) IdentityFile(dir string) string {
+	return gitexec.NewRepositories(w.repos, w.guard).Runner(dir, proc.DefaultTimeout).ConfigFile()
+}
+
 // GitFolder returns the git folder outside the folder of the item (see gitexec.GitFolder).
 func (w worktrees) GitFolder(project, item string) string {
 	return gitexec.GitFolder(w.plainFolder(project, item))

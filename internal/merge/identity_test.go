@@ -2,10 +2,14 @@ package merge_test
 
 import (
 	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/merge"
 	"github.com/tobocop2/beehest/internal/model"
@@ -14,7 +18,7 @@ import (
 const (
 	webCommitter = "forge-web"
 	strayHead    = "REFUSE: these commits of ours carry an address other than me@x:"
-	strayFix     = "  Set the address with `git config user.email`, write the commits again, then push and gate the new head."
+	strayFix     = "  Set the address with `git config --global user.email` in your home folder, write the commits again in a new clone of your own, then push and gate the new head."
 	shortCommit  = "  bbbbbbbbb"
 )
 
@@ -87,6 +91,46 @@ func TestIdentity_TheRefusalNamesTheCommitsAndKeepsTheAddressInTheDetail(t *test
 
 	assert.Equal(t, []string{strayHead, shortCommit, strayFix}, result.Refusal)
 	assert.Contains(t, result.Lines, shortCommit+" author old@x")
+}
+
+func TestIdentity_CommitsWrittenAgainInANewCloneWithTheAddressOfTheTextPass(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "gitconfig"))
+	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
+
+	git := func(dir string, args ...string) string {
+		cmd := exec.CommandContext(t.Context(), "git", args...) //nolint:gosec // the test runs git with its own arguments
+		cmd.Dir = dir
+
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, string(out))
+
+		return strings.TrimSpace(string(out))
+	}
+	handOver := func(dir string) merge.Result {
+		author, committer, _ := strings.Cut(git(dir, "log", "-1", "--format=%ae %ce"), " ")
+		w := draftWorld(t, map[string]any{"author": map[string]any{"login": me}, "commits": []any{commitJSON(author, me, "fix", "")}})
+		w.committers = []model.Committer{{Login: me, Email: committer}}
+
+		return w.handOver(request())
+	}
+
+	home := t.TempDir()
+	old, clone := filepath.Join(home, "old"), filepath.Join(home, "clone")
+
+	git(home, "config", "--global", "user.name", "Me")
+	git(home, "config", "--global", "user.email", "old@x")
+	git(home, "init", "-q", old)
+	git(old, "commit", "-q", "--allow-empty", "-m", "fix")
+
+	refused := handOver(old)
+	require.Equal(t, merge.Refused, refused.Stop)
+	require.Contains(t, refused.Refusal, strayFix)
+
+	git(home, "config", "--global", "user.email", meMail)
+	git(home, "clone", "-q", old, clone)
+	git(clone, "commit", "-q", "--amend", "--allow-empty", "--reset-author", "-m", "fix")
+
+	assert.Equal(t, merge.Done, handOver(clone).Stop)
 }
 
 func TestIdentity_TheForgeAsCommitterPassesOnlyWhenTheRequestNamesIt(t *testing.T) {

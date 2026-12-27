@@ -2406,6 +2406,10 @@ func (f fakeTrees) Identity(ctx context.Context, dir string) agent.GitIdentity {
 	return worktree.GitIdentity(ctx, gitexec.NewRepositories(repos, gitexectest.Guard()).Runner(dir, 0))
 }
 
+func (f fakeTrees) IdentityFile(dir string) string {
+	return gitexec.NewRepositories(cmp.Or(f.repos, filepath.Dir(dir)), gitexectest.Guard()).Runner(dir, 0).ConfigFile()
+}
+
 func (f fakeTrees) Git(dir string) proc.Runner {
 	run := engineGit(dir)
 	if f.repos != "" {
