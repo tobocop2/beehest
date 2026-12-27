@@ -48,7 +48,7 @@ func TestComments_EveryRowIsTheOwnerWhateverTheBdAnswerHolds(t *testing.T) {
 	require.Len(t, got, 3)
 
 	for _, comment := range got {
-		assert.False(t, comment.Association.Foreign(), "beads writes only owner text: %q", comment.Text)
+		assert.False(t, comment.Foreign(), "beads writes only owner text: %q", comment.Text)
 	}
 }
 

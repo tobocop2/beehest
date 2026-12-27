@@ -25,6 +25,13 @@ const (
 // userAnswer is a user of the instance. The same shape is the account of the view that gh prints.
 type userAnswer struct {
 	Login string `json:"login"`
+	ID    int64  `json:"id"`
+}
+
+// viewAccount is the author of a pull request in the view, with the number of the account under the name that model.Account reads.
+type viewAccount struct {
+	Login string `json:"login"`
+	ID    int64  `json:"databaseId"`
 }
 
 // labelAnswer is a label of a pull request.
@@ -148,7 +155,7 @@ type viewAnswer struct {
 	MergedAt          *string        `json:"mergedAt,omitempty"`
 	ClosedAt          *string        `json:"closedAt,omitempty"`
 	UpdatedAt         *string        `json:"updatedAt,omitempty"`
-	Author            *userAnswer    `json:"author,omitempty"`
+	Author            *viewAccount   `json:"author,omitempty"`
 	AuthorAssociation *string        `json:"authorAssociation,omitempty"`
 	Assignees         *[]userAnswer  `json:"assignees,omitempty"`
 	Labels            *[]labelAnswer `json:"labels,omitempty"`
@@ -172,7 +179,7 @@ func setters() map[string]setter {
 		"mergeable":         func(v *viewAnswer, a pullAnswer) { v.Mergeable = ptr(a.mergeableWord()) },
 		"isDraft":           func(v *viewAnswer, a pullAnswer) { v.IsDraft = a.Draft },
 		"baseRefName":       func(v *viewAnswer, a pullAnswer) { v.BaseRefName = some(a.Base.Ref) },
-		fieldAuthor:         func(v *viewAnswer, a pullAnswer) { v.Author = ptr(a.User) },
+		fieldAuthor:         func(v *viewAnswer, a pullAnswer) { v.Author = ptr(viewAccount(a.User)) },
 		"authorAssociation": func(v *viewAnswer, a pullAnswer) { v.AuthorAssociation = ptr(a.association()) },
 	}
 
@@ -556,17 +563,32 @@ func (f *Forge) PRList(ctx context.Context, limit int, args ...string) ([]model.
 
 // historyFields are the fields of a pull request in the history reads.
 func historyFields() []string {
-	return []string{"number", fieldTitle, fieldBody, fieldState, "headRefName", "baseRefName", "mergedAt", "closedAt", "authorAssociation"}
+	return []string{"number", fieldTitle, fieldBody, fieldState, "headRefName", "baseRefName", "mergedAt", "closedAt", fieldAuthor, "authorAssociation"}
 }
 
 // BranchPulls lists the pull requests in every state whose head is the branch.
 func (f *Forge) BranchPulls(ctx context.Context, branch string) ([]model.PullRequest, error) {
-	return f.list(ctx, listRequest{state: stateAll, head: branch, fields: historyFields()})
+	return f.history(ctx, listRequest{state: stateAll, head: branch, fields: historyFields()})
+}
+
+// history lists the pull requests that the request asks for and marks each one whose author the project lists.
+func (f *Forge) history(ctx context.Context, req listRequest) ([]model.PullRequest, error) {
+	listed, err := f.listable(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	pulls, err := f.list(ctx, req)
+	for i := range pulls {
+		pulls[i].Listed = listed.Lists(pulls[i].Author)
+	}
+
+	return pulls, err
 }
 
 // SearchPulls lists the pull requests in every state whose title or body holds every word.
 func (f *Forge) SearchPulls(ctx context.Context, words string) ([]model.PullRequest, error) {
-	return f.list(ctx, listRequest{state: stateAll, search: words, fields: historyFields()})
+	return f.history(ctx, listRequest{state: stateAll, search: words, fields: historyFields()})
 }
 
 // OpenPulls lists the open pull requests of the base branch, or every open pull request when base is empty. A pull request with no number, head branch or base branch is a hole.
@@ -577,6 +599,16 @@ func (f *Forge) OpenPulls(ctx context.Context, base string) ([]model.OpenPull, e
 		return nil, err
 	}
 
+	listed, err := f.listable(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return openRows(rows, base, listed)
+}
+
+// openRows returns the typed rows of the base branch, holes included, and an error that joins one *model.IncompletePull for each hole.
+func openRows(rows []pullAnswer, base string, listed model.TrustedAuthors) ([]model.OpenPull, error) {
 	pulls := []model.OpenPull{}
 
 	var holes []error
@@ -586,18 +618,19 @@ func (f *Forge) OpenPulls(ctx context.Context, base string) ([]model.OpenPull, e
 			continue
 		}
 
-		pulls = append(pulls, row.open())
-		holes = append(holes, pulls[len(pulls)-1].Check())
+		open := row.open(listed)
+		pulls = append(pulls, open)
+		holes = append(holes, open.Check())
 	}
 
 	return pulls, errors.Join(holes...)
 }
 
 // open is the typed row of the list read. The review decision is empty: the instance shows none.
-func (a pullAnswer) open() model.OpenPull {
+func (a pullAnswer) open(listed model.TrustedAuthors) model.OpenPull {
 	open := model.OpenPull{
 		Number: a.Number, Branch: a.Head.Ref, Base: a.Base.Ref, Author: a.User.Login,
-		Draft: a.isDraft(), Title: a.Title, Association: model.Association(a.association()),
+		Draft: a.isDraft(), Title: a.Title, Association: model.Association(a.association()), Listed: listed.Lists(model.Account(a.User)),
 	}
 
 	for _, one := range a.Labels {

@@ -68,6 +68,15 @@ func (f *Forge) Reviews(ctx context.Context, pr int) ([]model.Review, error) {
 		return nil, err
 	}
 
+	listed, err := f.listable(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	for i := range reviews {
+		reviews[i].Listed = listed.Lists(reviews[i].User)
+	}
+
 	return reviews, nil
 }
 
@@ -329,15 +338,20 @@ func (f *Forge) ReviewThreads(ctx context.Context, pr int) ([]model.Thread, erro
 		return nil, err
 	}
 
-	return threadsOf(order, groups)
+	listed, err := f.listable(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return threadsOf(order, groups, listed)
 }
 
 // threadsOf builds the thread of each conversation, in the order of the keys.
-func threadsOf(order []threadKey, groups map[threadKey][]codeComment) ([]model.Thread, error) {
+func threadsOf(order []threadKey, groups map[threadKey][]codeComment, listed model.TrustedAuthors) ([]model.Thread, error) {
 	threads := make([]model.Thread, 0, len(order))
 
 	for _, key := range order {
-		built, err := threadOf(key, groups[key])
+		built, err := threadOf(key, groups[key], listed)
 		if err != nil {
 			return nil, err
 		}
@@ -402,7 +416,7 @@ func byTime(group []codeComment) ([]codeComment, error) {
 }
 
 // threadOf builds the thread of one conversation. The root is the first comment by time and id.
-func threadOf(key threadKey, group []codeComment) (model.Thread, error) {
+func threadOf(key threadKey, group []codeComment, listed model.TrustedAuthors) (model.Thread, error) {
 	rows, err := byTime(group)
 	if err != nil {
 		return model.Thread{}, err
@@ -411,7 +425,7 @@ func threadOf(key threadKey, group []codeComment) (model.Thread, error) {
 	thread := model.Thread{ID: strconv.FormatInt(rows[0].ID, 10), Resolved: rows[0].Resolver.Login != "", Path: key.path, Line: key.line()}
 
 	for _, row := range rows {
-		thread.Comments = append(thread.Comments, model.ThreadNote{Author: row.User.Login, Bot: model.IsBotLogin(row.User.Login), Text: row.Body, URL: row.HTMLURL, CreatedAt: row.CreatedAt})
+		thread.Comments = append(thread.Comments, model.ThreadNote{Author: row.User.Login, Bot: model.IsBotLogin(row.User.Login), Listed: listed.Lists(model.Account(row.User)), Text: row.Body, URL: row.HTMLURL, CreatedAt: row.CreatedAt})
 	}
 
 	return thread, nil
@@ -433,7 +447,27 @@ func commentTime(text string) (time.Time, error) {
 
 // Comments returns the conversation comments of a pull request or an issue.
 func (f *Forge) Comments(ctx context.Context, number int) ([]model.Comment, error) {
-	return getPages[model.Comment](ctx, f, f.repoPath("issues/"+strconv.Itoa(number)+"/comments"), nil, "the comments of #"+strconv.Itoa(number))
+	rows, err := getPages[talkAnswer](ctx, f, f.repoPath("issues/"+strconv.Itoa(number)+"/comments"), nil, "the comments of #"+strconv.Itoa(number))
+	if err != nil {
+		return nil, err
+	}
+
+	comments := make([]model.Comment, len(rows))
+	for i, row := range rows {
+		comments[i] = row.Comment
+		comments[i].User = model.Account(row.User)
+		comments[i].Listed = row.OriginalAuthor == "" && f.trusted.Lists(comments[i].User)
+	}
+
+	return comments, nil
+}
+
+// talkAnswer is one conversation comment with the number of its account. OriginalAuthor is set on an imported comment, which is never of a listed account.
+type talkAnswer struct {
+	model.Comment
+
+	User           userAnswer `json:"user"`
+	OriginalAuthor string     `json:"original_author"`
 }
 
 // PRBody returns the description text of a pull request.
