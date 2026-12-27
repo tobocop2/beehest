@@ -65,7 +65,7 @@ func TestWaitRemind_ARestartNeitherRepeatsASentReminderNorLosesAnOwedOne(t *test
 
 	require.NoError(t, client.Reply(testItem, Reply{From: "ana", Text: "yes"}))
 
-	_, err = resultOfHandle(t, handle)
+	_, err = resultOfHandle(t, second.ctx, handle)
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{remindStepPrefix + "1", remindStepPrefix + "2"}, remindSteps(t, client))

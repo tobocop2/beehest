@@ -398,7 +398,7 @@ func TestCommand_ACanceledSlotJobFreesItsSlotAndTheReopenWaitsOnTheQueueOfItsCla
 	assert.Equal(t, "m1", receive(t, jobs.started))
 	jobs.let("m1")
 
-	_, err = resultOfHandle(t, handle)
+	_, err = resultOfHandle(t, engine.ctx, handle)
 	require.NoError(t, err)
 }
 
@@ -454,7 +454,7 @@ func TestCommand_ARestartKeepsTheLimitOfAClassForTheJobThatWasRunning(t *testing
 		handle, rerr := dbos.RetrieveWorkflow[ItemResult](second.ctx, last.Status.ID)
 		require.NoError(t, rerr)
 
-		_, rerr = resultOfHandle(t, handle)
+		_, rerr = resultOfHandle(t, second.ctx, handle)
 		require.NoError(t, rerr)
 	}
 

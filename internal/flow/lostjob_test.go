@@ -725,7 +725,7 @@ func TestLostJob_ACancelWhileTheRunAsksTheOwnerEndsTheRunAndStartsNoGateJob(t *t
 	before := hosts.proofReads()
 	require.NoError(t, h.client(t, testVersion).Cancel(testItem))
 
-	outcome := waitOn(t, waiting[runOutcome]{what: "the canceled run to end", ch: done, read: func() (runOutcome, bool, error) {
+	outcome := waitOn(t, waiting[runOutcome]{what: "the canceled run to end", ch: done, steps: storeSteps(engine.ctx), read: func() (runOutcome, bool, error) {
 		h.tick(t)
 
 		return runOutcome{}, false, nil

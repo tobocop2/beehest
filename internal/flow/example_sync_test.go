@@ -551,7 +551,7 @@ func resumedSyncPass(t *testing.T, rig *roundRig, roundItem, pass, guard, earlie
 	handle, err := dbos.RetrieveWorkflow[ItemResult](engine.ctx, pass)
 	require.NoError(t, err)
 
-	if _, runErr := resultOfHandle(t, handle); runErr != nil {
+	if _, runErr := resultOfHandle(t, engine.ctx, handle); runErr != nil {
 		assert.NotContains(t, runErr.Error(), "UnexpectedStep", "the replay of the recorded steps meets no other step")
 	}
 

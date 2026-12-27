@@ -153,7 +153,7 @@ func TestResume_APhaseWhoseWorktreeTheReleaseRemovedRunsItsAgentInTheWorktreeTha
 				close(order.goOn)
 			}
 
-			result, err := resultOfHandle(t, handle)
+			result, err := resultOfHandle(t, engine.ctx, handle)
 
 			require.NoError(t, err, "the new phase found the worktree of the item")
 			assert.Equal(t, ItemResult{Item: testItem}, result)

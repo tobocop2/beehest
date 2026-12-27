@@ -1123,6 +1123,8 @@ type runRef struct {
 	dir string
 	// inbox holds the messages that were sent to the run.
 	inbox *inbox.Store
+	// called is set by a wait whose channel brings the return of the call that runs the run. The call reads the end of the run after the store holds it, so an end of the run is not a stall of such a wait.
+	called bool
 }
 
 // runOfEngine is the test run of an engine.
@@ -1179,7 +1181,7 @@ func (r *runRef) messageKept() (bool, error) {
 	return slices.ContainsFunc(held, func(one inbox.Held) bool { return one.Run == r.id }), err
 }
 
-// stalled says why the run can no longer bring the awaited fact, or returns "". The run has ended, or it parks in a receive or a sleep that wakes after the bound of the wait. It reads under probe.lock and returns "" while another holder has it: a move holds it from its cancel to its rewind.
+// stalled says why the run can no longer bring the awaited fact, or returns "". The run has ended with no call that still reads its end, or it parks in a receive or a sleep that wakes after the bound of the wait. It reads under probe.lock and returns "" while another holder has it: a move holds it from its cancel to its rewind.
 func (r *runRef) stalled(bound time.Time) string {
 	probe := lockFile(r.dir, probeLockName)
 
@@ -1212,6 +1214,10 @@ func (r *runRef) stalledHeld(bound time.Time) string {
 	}
 
 	if slices.Contains(endedStatuses, rows[0].Status) {
+		if r.called {
+			return ""
+		}
+
 		return howItEnded(rows[0])
 	}
 
@@ -1307,6 +1313,7 @@ func windowEnd(output any) (time.Time, bool) {
 type waiting[T any] struct {
 	what string
 	run  *runRef
+	// ch, in a wait that has a run, brings the return of the call that runs the run.
 	ch   <-chan T
 	read func() (value T, found bool, err error)
 	last func() string
@@ -1422,7 +1429,7 @@ func (s *stallLook) confirmed(check func(bound time.Time) string, bound time.Tim
 	return why
 }
 
-// waitOn is the one wait of the flow tests. It returns when the fact is recorded. When the run under test ends, or parks until after the bound, while the fact is still absent, it fails at once and names the run.
+// waitOn is the one wait of the flow tests. It fails at once, and names the run, when the run under test parks past the bound, or ends with no ch to bring the fact.
 // The wait reads the fact once at the start, once after each firing of the wake of the wait, and once every runCheckEvery unless the wait is settling.
 // The bound of eventTimeout is a guard against a real hang. A run that records no step in one window fails the wait, so a run that works slowly on a loaded host is not a hang. A run that records steps without end fails it after waitCapWindows windows.
 func waitOn[T any](t *testing.T, w waiting[T]) T {
@@ -1457,7 +1464,10 @@ func (w waiting[T]) advanced(seen int) (int, bool, error) {
 // stallCheck is the check that says why the run under test cannot bring the fact before a bound. It is nil for a wait that watches no run.
 func (w waiting[T]) stallCheck() func(bound time.Time) string {
 	if w.stall == nil && w.run != nil {
-		return w.run.stalled
+		run := *w.run
+		run.called = w.ch != nil
+
+		return run.stalled
 	}
 
 	return w.stall
@@ -1607,14 +1617,16 @@ func hang[T any](release <-chan T) {
 	<-release
 }
 
-// resultOfHandle waits for the result of the run of handle. The result is the end of the run. When the wait fails, the goroutine that reads the result ends with the shutdown of the engine in the cleanup of the test, which cancels the context of the handle.
-func resultOfHandle[R any](t *testing.T, handle dbos.WorkflowHandle[R]) (R, error) {
+// resultOfHandle waits for the result of the run of handle, which is the end of the run. The guard counts the steps of every run of the store flow. When the wait fails, the goroutine that reads the result ends with the shutdown of the engine in the cleanup of the test, which cancels the context of the handle.
+func resultOfHandle[R any](t *testing.T, flow dbos.Client, handle dbos.WorkflowHandle[R]) (R, error) {
 	t.Helper()
 
-	return resultOfWatchedHandle(t, handle, nil)
+	got := waitOn(t, passWait(flow, handle))
+
+	return got.result, got.err
 }
 
-// resultOfWatchedHandle is resultOfHandle for a test that has a run under test. The wait fails at once when the run ends or parks without a result.
+// resultOfWatchedHandle waits as resultOfHandle does, for a test that has a run under test. The guard counts the steps of that run, and the wait fails at once when it parks past the bound.
 func resultOfWatchedHandle[R any](t *testing.T, handle dbos.WorkflowHandle[R], run *runRef) (R, error) {
 	t.Helper()
 
@@ -1631,7 +1643,7 @@ type handleOutcome[R any] struct {
 	err    error
 }
 
-// handleWait is the wait for the result of a handle. It watches no run.
+// handleWait is the wait for the result of a handle. It watches no run and counts no steps.
 func handleWait[R any](handle dbos.WorkflowHandle[R]) waiting[handleOutcome[R]] {
 	done := make(chan handleOutcome[R], 1)
 
@@ -1643,12 +1655,17 @@ func handleWait[R any](handle dbos.WorkflowHandle[R]) waiting[handleOutcome[R]] 
 	return waiting[handleOutcome[R]]{what: "the result of run " + handle.GetWorkflowID(), ch: done}
 }
 
-// passWait is the wait for the result of a pass of a round. A pass records no step while its children work, so the guard counts the steps of every run of the store.
+// passWait is handleWait with a guard that counts the steps of every run of the store: a pass of a round records no step while its children work.
 func passWait[R any](flow dbos.Client, handle dbos.WorkflowHandle[R]) waiting[handleOutcome[R]] {
 	wait := handleWait(handle)
-	wait.steps = func() (int, error) { return stepsOfStore(flow) }
+	wait.steps = storeSteps(flow)
 
 	return wait
+}
+
+// storeSteps is the count of steps of a wait whose guard counts the steps of every run of the store.
+func storeSteps(flow dbos.Client) func() (int, error) {
+	return func() (int, error) { return stepsOfStore(flow) }
 }
 
 // stepsOfStore is the count of the steps that all runs of the store have recorded.

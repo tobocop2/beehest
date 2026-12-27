@@ -97,7 +97,7 @@ func (r *roundRig) followKey(t *testing.T, engine *Engine, item, key string) rou
 
 	owner := &answering{}
 
-	out := waitOn(t, waiting[runOutcome]{what: "the run of the round item to end", ch: done, wake: r.h.wake, settling: owner.due, read: func() (runOutcome, bool, error) {
+	out := waitOn(t, waiting[runOutcome]{what: "the run of the round item to end", ch: done, wake: r.h.wake, settling: owner.due, steps: storeSteps(client.flow), read: func() (runOutcome, bool, error) {
 		r.answerOnce(t, client, owner)
 
 		return runOutcome{}, false, nil

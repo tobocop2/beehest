@@ -34,7 +34,7 @@ func inFlow(t *testing.T, body func(ctx dbos.Context) error) error {
 	handle, err := dbos.RunWorkflow(flowCtx, workflow, stuckItemName, dbos.WithWorkflowID(stuckItemID))
 	require.NoError(t, err)
 
-	_, err = resultOfHandle(t, handle)
+	_, err = resultOfHandle(t, flowCtx, handle)
 
 	return err
 }
