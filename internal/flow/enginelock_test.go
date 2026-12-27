@@ -491,7 +491,7 @@ func TestLaunch_AnEngineOnPostgresWaitsBeforeItResumesOpenRunsOnly(t *testing.T)
 
 	engine := &Engine{holder: &engineLock{lost: make(chan struct{})}, deps: Deps{Clock: clock{Takeover: time.Hour}}}
 
-	assert.Equal(t, 5*time.Second, takeoverWait, "docs/serve.md names this time")
+	assert.Equal(t, 6*time.Second, takeoverWait, "docs/serve.md names this time")
 	require.NoError(t, engine.awaitTakeover(), "with no open run there is nothing to wait for")
 
 	engine.openAtLaunch = map[string]bool{"run": true}
@@ -567,8 +567,8 @@ func TestEngineLock_TheClocksHaveTheirOrder(t *testing.T) {
 	const (
 		limits = `SELECT current_setting('tcp_keepalives_idle')::int, current_setting('tcp_keepalives_interval')::int * current_setting('tcp_keepalives_count')::int, ` +
 			`current_setting('tcp_user_timeout')::int, version() LIKE '%linux%'`
-		// killAgents is the time that an engine needs from the loss to the end of its agents, with room to spare.
-		killAgents = 3 * time.Second
+		// killAgents is the time that an engine needs from the loss to the end of its agents: one kill of a process group takes up to 4 seconds when ps hangs, and 1 second is to spare.
+		killAgents = 5 * time.Second
 	)
 
 	lock := &engineLock{database: storetest.NewPostgres(t), name: "beehest-lock-order"}

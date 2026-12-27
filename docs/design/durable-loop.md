@@ -1320,7 +1320,7 @@ The engine gives up 75 seconds after the last look that the server answered, and
 
 With a connection pooler or a proxy between the engine and the server, the server hears from that machine and not from the engine. The time until the lock is free then depends on the pooler or the proxy.
 
-An engine that finds open runs on Postgres at its start waits 5 seconds before it resumes them. An engine that lost the lock a moment ago learns it and ends its agents in that time, so no agent of a run works twice. The workflow library protects the state in the gap: a step or a result of a run counts only for the process that owns the run.
+An engine that finds open runs on Postgres at its start waits 6 seconds before it resumes them. An engine that lost the lock a moment ago learns it and ends its agents in that time, so no agent of a run works twice. The workflow library protects the state in the gap: a step or a result of a run counts only for the process that owns the run.
 
 Three cases stay open, and in each another engine can start while agents of the first one work. If the server restarts while the network cuts the first engine off, the lock is free at once, and the agents can go on until the 75 seconds end. The same holds when a pooler or a proxy ends its connection to the server while the engine cannot reach it. If the machine of the first engine sleeps for more than 90 seconds, the server frees the lock, and the agents can work for a few seconds after the wake. The agents cannot write a result to the run in any of these cases.
 

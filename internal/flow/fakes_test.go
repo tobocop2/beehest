@@ -787,7 +787,7 @@ func (l *fakeLifecycle) seen() []string {
 
 // harness holds the fakes and the options of one test. Each engine of the test shares one state folder.
 type harness struct {
-	// giveUp is the time that the engine tries to take the lock of its Postgres database again. 0 is the time of the product.
+	// giveUp is the time without an answer of the Postgres server after which the engine stops. 0 is the time of the product.
 	giveUp time.Duration
 	// takeover is the time that an engine waits before it resumes the open runs of a Postgres database. 0 is a millisecond.
 	takeover  time.Duration

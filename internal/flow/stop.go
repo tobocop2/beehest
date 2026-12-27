@@ -11,7 +11,7 @@ import (
 
 const (
 	// takeoverWait is the time that an engine waits before it resumes the open runs of a Postgres database. An engine that lost the database to this one ends its agents in that time.
-	takeoverWait = 5 * time.Second
+	takeoverWait = 6 * time.Second
 	// goneWait is the longest that a stop waits for its workers once the database does not answer.
 	goneWait = 3 * time.Second
 	// stopTrip is the longest round trip to the database with which a stop still waits for its workers. A stop makes 40 to 100 round trips.
