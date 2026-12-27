@@ -46,6 +46,8 @@ type fakeAdapter struct {
 	files map[string]string
 	// extra is the arguments that the plain launch and the sandbox always add.
 	extra []string
+	// offArgs is the arguments that they add for a run that may start no subagent.
+	offArgs []string
 	// closed makes the plain launch and the sandbox leave each output file closed to the file tools.
 	closed bool
 	// denySubagents makes the plain launch and the sandbox tell the CLI in a variable that the run may start no subagent.
@@ -72,6 +74,7 @@ func (a fakeAdapter) launch(in agent.LaunchInput) agent.Launch {
 
 	if a.denySubagents && !in.Subagents {
 		launch.Env["FAKE_SUBAGENTS"] = "deny"
+		launch.Args = append(launch.Args, a.offArgs...)
 	}
 
 	if a.denyEdits && !in.Edits {
@@ -604,6 +607,15 @@ func TestTestAdapter_PassesAnAdapterWhoseLaunchAddsTheArgumentsItDeclares(t *tes
 	a.extra = []string{"--settings", "{}"}
 
 	agenttest.TestAdapter(t, func() agent.Adapter { return a }, agenttest.WithLaunchArgs("--settings", "{}"))
+}
+
+func TestTestAdapter_ReadsTheArgumentsOfARunWithSubagentsWhenAsked(t *testing.T) {
+	t.Parallel()
+
+	a := good()
+	a.offArgs = []string{"--policy", "/a/file/of/the/run"}
+
+	agenttest.TestAdapter(t, func() agent.Adapter { return a }, agenttest.WithSubagents())
 }
 
 func TestTestAdapter_PassesAnAdapterThatStreamsItsCostWhenGivenACostLine(t *testing.T) {

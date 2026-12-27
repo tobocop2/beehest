@@ -293,6 +293,8 @@ type clock struct {
 	JobStop time.Duration
 	// Gone is how long a joining run waits for an engine to come back before it reports that the engine stopped.
 	Gone time.Duration
+	// Start is the time that the clock of each run starts at. With a Start, only a wait of the run that ends at its time moves that clock. Only the dry run sets it.
+	Start time.Time
 }
 
 // now reads the clock of the process. The reading carries the monotonic clock, so a difference of two readings counts the time that the machine ran.
@@ -313,7 +315,7 @@ func (c clock) wall() time.Time {
 	return c.now().Round(0)
 }
 
-// reading is the time that the now builtin returns. It is the wall clock, unless Reading replaces it; the lease age never uses Reading.
+// reading is the time that the waits of the engine compare with. It is the wall clock, unless Reading replaces it; the lease age never uses Reading.
 func (c clock) reading() time.Time {
 	if c.Reading != nil {
 		return c.Reading()

@@ -49,8 +49,8 @@ func fakeFixture() forgetest.Fixture {
 		Issues: []int{forgetest.SevenIssue, forgetest.SevenClosing}, Elsewhere: []model.IssueRef{forgetest.SevenClosingElsewhere},
 	}
 	fx.Open = []model.OpenPull{
-		{Number: fx.Pull, Branch: fx.Branch, Base: fx.Base, Author: fx.Author, Draft: true, Title: fx.Title, Labels: []string{fx.Hold}},
-		{Number: forgetest.OtherPull, Branch: "other", Base: forgetest.OtherBase, Author: fx.Assignee, Draft: true, Title: "Other work"},
+		{Number: fx.Pull, Branch: fx.Branch, Base: fx.Base, Author: fx.Author, Draft: true, Title: fx.Title, Labels: []string{fx.Hold}, CrossRepository: new(bool)},
+		{Number: forgetest.OtherPull, Branch: "other", Base: forgetest.OtherBase, Author: fx.Assignee, Draft: true, Title: "Other work", CrossRepository: new(bool)},
 	}
 
 	return fx
@@ -61,7 +61,7 @@ func pullObj(number int, title, body, author, head, base string) obj {
 	return obj{
 		"number": number, "title": title, "body": body, "state": "open", "merged": false, "mergeable": true, "draft": true, "changed_files": forgetest.SevenFiles,
 		"updated_at": "2026-01-03T00:00:00Z", "user": obj{"login": author}, "assignees": []obj{}, "labels": []obj{}, "requested_reviewers": []obj{},
-		"head": obj{"ref": head, "sha": testTip}, "base": obj{"ref": base, "sha": testOther},
+		"head": obj{"ref": head, "sha": testTip, "repo_id": 7}, "base": obj{"ref": base, "sha": testOther, "repo_id": 7},
 	}
 }
 

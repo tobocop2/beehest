@@ -4,9 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
-	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -160,35 +160,67 @@ func TestWaitOn_TheStepsOfARunAreTheStepsItRecorded(t *testing.T) {
 	assert.Equal(t, recorded, got)
 }
 
+func TestWaitOn_ARunThatWaitsPastTheBoundFailsTheWaitWithItsDeadlineAndNotAtTheGuard(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.flowIs(t, "def main(item):\n    wait(name = \"ask\", question = \"What now?\", timeout = \"1h\")\n")
+	engine := h.engine(t)
+	client := h.client(t, testVersion)
+	done := runInBackground(engine, testItem)
+
+	failure := failureOfWait(waiting[int]{what: "a fact that never comes", run: runOfClient(t, client), read: neverFound}, eventTimeout)
+
+	assert.Contains(t, failure, "the run "+testRun+" waits in step")
+	assert.NotContains(t, failure, "recorded no new step", "the look at the run ends the wait, not the guard")
+
+	require.NoError(t, client.Reply(testItem, Reply{Text: "go on"}))
+	require.NoError(t, waitOn(t, waiting[runOutcome]{what: "the run to end with the answer", run: runOfClient(t, client), ch: done}).err)
+}
+
 func TestWaitOn_ARunThatSleepsAfterTheFirstWindowEndsKeepsTheWaitOpenUntilTheRenewedBound(t *testing.T) {
 	t.Parallel()
 
-	// The run holds an agent until the guard fires the first time, so its sleep starts after the first window. The sleep of 2.5 s ends after the first bound of the wait,
-	// and the wait reads the run at 1 s intervals, so two reads see it parked unless the guard renewed the bound. The renewed bound ends after the sleep.
-	const window = 4 * time.Second
+	// The run goes to sleep when the guard fires the first time. It wakes after the first bound of the wait and before the renewed one. The wait looks at the run once each second,
+	// so two looks see it asleep past the bound unless the guard renewed the bound. The clock is the fake clock of the bubble, so the speed of the host changes nothing.
+	const (
+		window = 4 * time.Second
+		sleep  = 2500 * time.Millisecond
+	)
 
-	harness := newHarness(t)
-	harness.agents.gate = make(chan struct{})
-	release := sync.OnceFunc(func() { close(harness.agents.gate) })
-	t.Cleanup(release)
-	harness.flowIs(t, "def main(item):\n    agent(name = \"work\", prompt = \"prompts/work.md\", model = \"m\")\n    wait(name = \"ask\", question = \"What now?\", timeout = \"2500ms\")\n")
-	engine := harness.engine(t)
-	client := harness.client(t, testVersion)
+	synctest.Test(t, func(t *testing.T) {
+		var (
+			reads, looks int
+			wake         time.Time
+		)
 
-	var reads atomic.Int32
+		done := make(chan int, 1)
 
-	steps := func() (int, error) {
-		count := int(reads.Add(1))
-		if count >= 2 {
-			release()
+		steps := func() (int, error) {
+			if reads++; reads == 2 {
+				wake = time.Now().Add(sleep)
+				time.AfterFunc(sleep, func() { done <- 7 })
+			}
+
+			return reads, nil
 		}
 
-		return count, nil
-	}
+		stall := func(bound time.Time) string {
+			if !wake.IsZero() {
+				looks++
+			}
 
-	done := runInBackground(engine, testItem)
-	got := waitOnFor(t, waiting[runOutcome]{what: "the end of a run that sleeps after the first window", run: runOfClient(t, client), ch: done, steps: steps}, window)
+			if wake.After(bound) {
+				return "the run sleeps until after the bound"
+			}
 
-	require.NoError(t, got.err)
-	assert.Equal(t, int32(2), reads.Load(), "the guard fired once: the end of the run came inside the second window")
+			return ""
+		}
+
+		got := waitOnFor(t, waiting[int]{what: "the end of a run that sleeps after the first window", ch: done, steps: steps, stall: stall}, window)
+
+		assert.Equal(t, 7, got)
+		assert.Equal(t, 2, reads, "the guard fired once: the end of the run came inside the second window")
+		assert.GreaterOrEqual(t, looks, 2, "two looks saw the run asleep, as many as confirm a stall")
+	})
 }

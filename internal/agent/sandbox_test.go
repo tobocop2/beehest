@@ -318,3 +318,11 @@ func TestSandboxPlan_TheGoVariablesNameTheModuleCacheAndABuildCacheThatAConfined
 	assert.Empty(t, agent.SandboxPlan{Temp: "/temp"}.GoEnv(), "a plan with no cache sets none")
 	assert.Empty(t, agent.SandboxPlan{Temp: "/temp"}.ConfinedGoEnv())
 }
+
+func TestCloneIdentityNote_NamesTheFileInWordsAndIsEmptyForNoFile(t *testing.T) {
+	t.Parallel()
+
+	assert.Empty(t, agent.CloneIdentityNote(""))
+	assert.Equal(t, " A name or an email in the config file of the clone goes before the global one, also when it is empty. If the file /c/config holds one, remove it there with a text editor.",
+		agent.CloneIdentityNote("/c/config"))
+}

@@ -1,3 +1,8 @@
 #!/bin/sh
 # Fake realpath: run the realpath in REAL_REALPATH, which the test finds and which knows -m (realpath on linux, grealpath on macOS).
+# The host that the script sets up is Linux, where /home is a folder. macOS has a link there, so the fake answers as that host does.
+if [ "$*" = "-m -- /home" ]; then
+	printf '/home\n'
+	exit 0
+fi
 exec "$REAL_REALPATH" "$@"

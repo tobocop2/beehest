@@ -57,6 +57,36 @@ func TestPRView_FieldsAreNamedAsGhNamesThem(t *testing.T) {
 	assert.Equal(t, model.ReviewApproved, got.Reviews[0].State)
 }
 
+func TestPRView_TheHeadIsInAnotherRepositoryWhenTheTwoRepositoryNumbersDiffer(t *testing.T) {
+	t.Parallel()
+
+	yes, no := true, false
+
+	for name, tc := range map[string]struct {
+		head, base obj
+		want       *bool
+	}{
+		"one repository":   {head: obj{"ref": "h", "repo_id": 7}, base: obj{"ref": "main", "repo_id": 7}, want: &no},
+		"a fork":           {head: obj{"ref": "h", "repo_id": 8}, base: obj{"ref": "main", "repo_id": 7}, want: &yes},
+		"no head in reply": {head: obj{"ref": "h"}, base: obj{"ref": "main", "repo_id": 7}},
+		"no base in reply": {head: obj{"ref": "h", "repo_id": 7}, base: obj{"ref": "main"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			pull := mergedObj()
+			pull["head"], pull["base"] = tc.head, tc.base
+
+			_, f := serve(t, map[string]http.HandlerFunc{"GET " + apiRoot + "pulls/3": jsonOf(pull)})
+
+			got, err := f.PRView(t.Context(), 3, "isCrossRepository")
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.CrossRepository)
+		})
+	}
+}
+
 func TestPRView_AReviewAnswersItsRequestAndARequestIsNoReview(t *testing.T) {
 	t.Parallel()
 
@@ -338,6 +368,57 @@ func TestBranchPullsAndSearchPulls_ListEveryStateWithTheHistoryFields(t *testing
 
 	_, err = f.BranchPulls(t.Context(), "x")
 	require.Error(t, err)
+}
+
+func TestBranchPulls_APullRequestThatOpensDuringTheReadGivesARowTwice(t *testing.T) {
+	t.Parallel()
+
+	const newest, last = 60, 60 - pageSize + 1
+
+	page := func(from int) []obj {
+		rows := []obj{}
+		for number := from; number > 0 && len(rows) < pageSize; number-- {
+			rows = append(rows, pullObj(number, "t", "", "ann", map[bool]string{true: "b", false: "x"}[number == last], "main"))
+		}
+
+		return rows
+	}
+
+	_, f := serve(t, map[string]http.HandlerFunc{"GET " + apiRoot + "pulls": func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("page") == "1" {
+			jsonOf(page(newest))(w, r)
+
+			return
+		}
+
+		// A pull request opened, so each row moved down by one.
+		jsonOf(page(last))(w, r)
+	}})
+
+	pulls, err := f.BranchPulls(t.Context(), "b")
+	require.NoError(t, err)
+	require.Len(t, pulls, 2, "a caller that counts pull requests counts each number once")
+	assert.Equal(t, pulls[0].Number, pulls[1].Number)
+}
+
+func TestOpenPulls_ARowSaysWhetherItsHeadIsInAnotherRepositoryAndOneThatDoesNotIsAnError(t *testing.T) {
+	t.Parallel()
+
+	fork, unsaid := pullObj(1, "t", "", "ann", "b", "main"), pullObj(2, "t", "", "ann", "b", "main")
+	fork["head"] = obj{"ref": "b", "repo_id": 8}
+	unsaid["head"] = obj{"ref": "b"}
+
+	_, f := serve(t, map[string]http.HandlerFunc{"GET " + apiRoot + "pulls": jsonOf([]obj{fork})})
+
+	pulls, err := f.OpenPulls(t.Context(), "")
+	require.NoError(t, err)
+	require.Len(t, pulls, 1)
+	assert.True(t, *pulls[0].CrossRepository)
+
+	_, f = serve(t, map[string]http.HandlerFunc{"GET " + apiRoot + "pulls": jsonOf([]obj{fork, unsaid})})
+
+	_, err = f.OpenPulls(t.Context(), "")
+	require.ErrorIs(t, err, model.ErrHeadUnknown)
 }
 
 func TestOpenPulls_AListAtTheLimitIsAnError(t *testing.T) {

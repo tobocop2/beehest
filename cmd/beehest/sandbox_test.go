@@ -153,8 +153,54 @@ func TestSandboxPlan_AStepWithNoGitIdentityDoesNotStartAndNamesTheGitConfigComma
 
 			require.NoError(t, err)
 			assert.Equal(t, agent.OutcomeNotStarted, got.Outcome)
-			assert.Contains(t, got.Note, "git config user.email")
+			assert.Contains(t, got.Note, "git config --global user.email")
 			assert.Nil(t, r.f.spec.Sandbox)
+		})
+	}
+}
+
+func TestSandboxPlan_TheStepStartsAfterTheCommandsOfTheIdentityNote(t *testing.T) {
+	for name, held := range map[string]map[string]string{
+		"no value in the clone":                {},
+		"an empty email in the clone":          {"user.email": ""},
+		"a wrong name beside an empty email":   {"user.name": "Wrong", "user.email": ""},
+		"an empty name beside a wrong address": {"user.name": "", "user.email": "wrong@example.com"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "gitconfig"))
+			t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
+
+			r := newSandboxRig(t)
+			r.f.agents.identity = worktree.GitIdentity
+
+			for setting, value := range held {
+				runGit(t, r.work, "config", setting, value)
+			}
+
+			req := request()
+			req.Sandbox = &model.Sandbox{}
+
+			got, err := r.f.agents.Run(t.Context(), req)
+			require.NoError(t, err)
+			require.Equal(t, agent.OutcomeNotStarted, got.Outcome)
+
+			for setting, value := range map[string]string{"user.email": "now@example.com", "user.name": "Now"} {
+				command := "git config --global " + setting
+				require.Contains(t, got.Note, command)
+
+				out, runErr := exec.CommandContext(t.Context(), "sh", "-c", command+" "+value).CombinedOutput() //nolint:gosec // the command of the note, with a value
+				require.NoError(t, runErr, string(out))
+			}
+
+			file, err := gitexectest.FollowIdentityNote(got.Note)
+			require.NoError(t, err)
+
+			_, err = r.f.agents.Run(t.Context(), req)
+
+			require.NoError(t, err)
+			require.NotNil(t, r.f.spec.Sandbox, "the step starts")
+			assert.Equal(t, agent.GitIdentity{Name: "Now", Email: "now@example.com"}, r.f.spec.Sandbox.Identity)
+			assert.Equal(t, filepath.Join(evaluated(t, r.work), ".git", "config"), file)
 		})
 	}
 }

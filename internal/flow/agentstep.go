@@ -63,8 +63,10 @@ type agentArgs struct {
 	// startHead is the commit of the item folder when the render step ran, which is before the agent starts. It is the baseline of the whole call, not of one try. It is empty for a record made before the render step kept it.
 	startHead string
 	// identity is the name and the email of the clone that the first render step of the run recorded, or nil for a record that holds none. readIdentity reads those of the clone now.
+	// identityFile is the config file of the clone, or empty when the engine has no record of the folder.
 	identity     *agent.GitIdentity
 	readIdentity func(ctx context.Context) agent.GitIdentity
+	identityFile string
 	// base is the base branch of the round of the item, or empty. step is the name of the step of the call.
 	base string
 	step string
@@ -447,9 +449,8 @@ func (s *script) requireIdentity(a agentArgs, identity agent.GitIdentity) error 
 	}
 
 	return fmt.Errorf("the clone %s has no user.name or no user.email, so a commit would have an address with no account and the merge refuses it. "+
-		"The agent did not start. Run `git config --global user.name 'Your Name'` and `git config --global user.email you@example.com` with your own name and address "+
-		"(or set both for this item only with `git -C %s config`). %s",
-		a.dir, model.ShellQuote(a.dir), next)
+		"The agent did not start. Run `git config --global user.name 'Your Name'` and `git config --global user.email you@example.com` in your home folder, with your own name and address.%s %s",
+		a.dir, agent.CloneIdentityNote(a.identityFile), next)
 }
 
 // recordOutputs is the record of the render step: the output file, the start commit, the login, the label and model when set, the sandbox, the skills of the prompt, and the data and its file.
@@ -485,7 +486,7 @@ func (s *script) prepare(a *agentArgs, name string) (err error) {
 		return fmt.Errorf("item %s of project %s has no folder for the agent", s.in.Item, s.in.Project)
 	}
 
-	a.git, a.plain = s.e.deps.Trees.Git(a.dir), !s.hasRepository()
+	a.git, a.identityFile, a.plain = s.e.deps.Trees.Git(a.dir), s.e.deps.Trees.IdentityFile(a.dir), !s.hasRepository()
 	a.base, a.step, a.own = s.in.Base, name, engineFolder(s.e.dir, s.in.Item, name)
 	dir := a.dir
 	a.readIdentity = func(ctx context.Context) agent.GitIdentity { return s.e.deps.Trees.Identity(ctx, dir) }

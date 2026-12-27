@@ -29,6 +29,9 @@ case "$*" in
   "pr view 1 "*"--json author") echo '{"author":{"login":"me"}}' ;;
   "pr view 1 "*"--json number,"*) echo '{"number":1,"state":"OPEN","headRefOid":"abc123","baseRefName":"main","author":{"login":"me"},"assignees":[],"isDraft":true,"labels":[],"body":"","reviews":[],"reviewRequests":[]}' ;;
   "api user --jq .login") echo me ;;
+  "api graphql "*'headRefName:$h'*)
+    if [ -e "$pull/body" ]; then total=1 rows='{"number":1,"state":"OPEN","headRefName":"1","baseRefName":"main","authorAssociation":"OWNER","isCrossRepository":false}'; else total=0 rows=; fi
+    printf %s "[{\"data\":{\"repository\":{\"list\":{\"totalCount\":$total,\"pageInfo\":{\"hasNextPage\":false,\"endCursor\":null},\"nodes\":[$rows]}}}}]" ;;
   "api graphql "*authorAssociation*) printf %s '{"data":{"repository":{"issueOrPullRequest":{"authorAssociation":"OWNER"}}}}' ;;
   "auth token"*) echo fake-token ;;
   *) echo '[]' ;;

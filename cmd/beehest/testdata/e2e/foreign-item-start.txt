@@ -85,16 +85,17 @@ project(
 )
 -- fake/gh --
 #!/bin/sh
-# The stand-in for gh: every call is logged, the author read answers ASSOC, and the open pull request list answers PULL when it is set.
+# The stand-in for gh: every call is logged, the author read answers ASSOC, and the read of a branch answers the open pull request PULL of another repository when it is set.
 # The item other-item has the open pull request #88, and the author read of #88 fails.
 echo "$*" >> "@WORK@/gh.log"
 case "$*" in
   "auth token"*) echo fake-token ;;
   *graphql*"p=88 "*) echo 'graphql: error' >&2; exit 1 ;;
-  "pr list"*"--head other-item --state open"*) echo '[{"number":88}]' ;;
+  *graphql*" h=other-item "*) echo '[{"data":{"repository":{"list":{"totalCount":1,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"number":88,"state":"OPEN","isCrossRepository":false}]}}}}]' ;;
+  *graphql*'headRefName:$h'*)
+    if [ -n "$PULL" ]; then printf '[{"data":{"repository":{"list":{"totalCount":1,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"number":%s,"state":"OPEN","isCrossRepository":true}]}}}}]\n' "$PULL"; else echo '[{"data":{"repository":{"list":{"totalCount":0,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]}}}}]'; fi ;;
   "pr view 88"*) echo '{"number":88,"state":"OPEN","headRefOid":"abc123","baseRefName":"main","author":{"login":"someone"},"assignees":[],"labels":[],"reviews":[],"reviewRequests":[],"isDraft":false,"body":""}' ;;
   *graphql*issueOrPullRequest*) printf '{"data":{"repository":{"issueOrPullRequest":{"authorAssociation":"%s"}}}}\n' "$ASSOC" ;;
-  "pr list"*"--state open"*) if [ -n "$PULL" ]; then printf '[{"number":%s}]\n' "$PULL"; else echo '[]'; fi ;;
   "pr view"*) echo '{"number":77,"state":"OPEN","headRefOid":"abc123","baseRefName":"main","author":{"login":"someone"},"assignees":[],"labels":[],"reviews":[],"reviewRequests":[],"isDraft":false,"body":""}' ;;
   "issue view"*) echo '{"number":412,"title":"Fix it","state":"OPEN","labels":[],"assignees":[],"body":"Fix it."}' ;;
   *) echo '[]' ;;

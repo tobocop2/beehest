@@ -84,6 +84,8 @@ type listedPull struct {
 	Labels         []string `json:"labels"`
 	ReviewDecision string   `json:"review_decision"`
 	Foreign        bool     `json:"foreign"`
+	// CrossRepository is true when the head branch is in another repository.
+	CrossRepository bool `json:"cross_repository"`
 }
 
 // listedRun is the last run of one item in the result of run_read. Value is the JSON value of a done run, and null for any other.
@@ -128,6 +130,7 @@ func prListOutputs(pulls []model.OpenPull, withhold bool) map[string]any {
 		listed[i] = listedPull{
 			Number: pull.Number, Branch: pull.Branch, Base: pull.Base, Author: pull.Author, Draft: pull.Draft, Title: unlessWithheld(pull.Title, foreign && withhold),
 			Labels: append([]string{}, pull.Labels...), ReviewDecision: pull.ReviewDecision, Foreign: foreign,
+			CrossRepository: pull.CrossRepository != nil && *pull.CrossRepository,
 		}
 	}
 

@@ -31,10 +31,10 @@ func TestOpenPulls_ReadsEveryPageWithTheAuthorAssociationInOneCall(t *testing.T)
 	t.Parallel()
 
 	row := func(number int, association string) fields {
-		return fields{"number": number, "headRefName": "b", "baseRefName": "main", "authorAssociation": association, "labels": labelNodes("P1", "hold")}
+		return fields{"number": number, "headRefName": "b", "baseRefName": "main", "authorAssociation": association, "isCrossRepository": number == 2, "labels": labelNodes("P1", "hold")}
 	}
 
-	f, run := fixed(t, listPages(t, []fields{row(1, "OWNER"), row(2, "CONTRIBUTOR")}, []fields{{"number": 3, "headRefName": "b", "baseRefName": "main"}}))
+	f, run := fixed(t, listPages(t, []fields{row(1, "OWNER"), row(2, "CONTRIBUTOR")}, []fields{{"number": 3, "headRefName": "b", "baseRefName": "main", "isCrossRepository": false}}))
 
 	pulls, err := f.OpenPulls(context.Background(), "")
 	require.NoError(t, err)
@@ -44,22 +44,32 @@ func TestOpenPulls_ReadsEveryPageWithTheAuthorAssociationInOneCall(t *testing.T)
 	assert.Equal(t, []model.Association{model.AssociationOwner, model.AssociationContributor, ""}, []model.Association{pulls[0].Association, pulls[1].Association, pulls[2].Association},
 		"each row keeps what the forge says, and a row with none has none, which counts as foreign")
 	assert.Equal(t, []string{"P1", "hold"}, pulls[0].Labels, "the label nodes become the label names")
+	assert.Equal(t, []bool{false, true, false}, []bool{*pulls[0].CrossRepository, *pulls[1].CrossRepository, *pulls[2].CrossRepository})
 
 	call := run.Calls[0]
 	assert.Equal(t, []string{"api", "graphql", "--paginate", "--slurp", "-f", "o=owner", "-f", "n=name"}, call[:8])
 	assert.NotContains(t, strings.Join(call, " "), "b=", "no base asks for every open pull request")
 
 	query := queryOf(t, call)
-	for _, part := range []string{"list:pullRequests(states:OPEN,baseRefName:$b,", "authorAssociation", "after:$endCursor", "pageInfo{hasNextPage endCursor}", "reviewDecision", "isDraft", "author{" + model.AccountFields + "}"} {
+	for _, part := range []string{"list:pullRequests(states:OPEN,baseRefName:$b,", "authorAssociation", "after:$endCursor", "pageInfo{hasNextPage endCursor}", "reviewDecision", "isDraft", "author{" + model.AccountFields + "}", "isCrossRepository"} {
 		assert.Contains(t, query, part)
 	}
+}
+
+func TestOpenPulls_ARowThatDoesNotSayWhereItsHeadIsIsAnError(t *testing.T) {
+	t.Parallel()
+
+	f, _ := fixed(t, listPages(t, []fields{{"number": 3, "headRefName": "b", "baseRefName": "main"}}))
+
+	_, err := f.OpenPulls(context.Background(), "")
+	require.ErrorIs(t, err, model.ErrHeadUnknown)
 }
 
 func TestPullLists_OnlyAListedAccountWithItsNumberIsNotForeign(t *testing.T) {
 	t.Parallel()
 
 	row := func(number int, author any) fields {
-		return fields{"number": number, "headRefName": "b", "baseRefName": "main", "authorAssociation": "MEMBER", "author": author}
+		return fields{"number": number, "headRefName": "b", "baseRefName": "main", "isCrossRepository": false, "authorAssociation": "MEMBER", "author": author}
 	}
 	answer := listPages(t, []fields{row(1, fields{"login": "Ana", "databaseId": 7}), row(2, fields{"login": "ana", "databaseId": 8}), row(3, fields{"login": "ana"}), row(4, nil)})
 	want := []bool{false, true, true, true}
@@ -105,7 +115,7 @@ func TestOpenPulls_ABaseIsAVariableOfTheQuery(t *testing.T) {
 func TestHistoryReads_ListTheBranchAndTheSearchInEveryState(t *testing.T) {
 	t.Parallel()
 
-	answer := listPages(t, []fields{{"number": 4, "title": "t", "body": "b", "state": "MERGED", "headRefName": "41", "baseRefName": "main", "mergedAt": "2026-11-01T00:00:00Z", "closedAt": "2026-11-01T00:00:00Z", "authorAssociation": "MEMBER"}})
+	answer := listPages(t, []fields{{"number": 4, "title": "t", "body": "b", "state": "MERGED", "headRefName": "41", "baseRefName": "main", "mergedAt": "2026-11-01T00:00:00Z", "closedAt": "2026-11-01T00:00:00Z", "authorAssociation": "MEMBER", "isCrossRepository": true}})
 	f, run := fixed(t, answer)
 
 	rows, err := f.BranchPulls(context.Background(), "41")
@@ -113,12 +123,15 @@ func TestHistoryReads_ListTheBranchAndTheSearchInEveryState(t *testing.T) {
 	require.Len(t, rows, 1)
 	assert.Equal(t, model.AssociationMember, rows[0].AuthorAssociation)
 	assert.Equal(t, "MERGED", model.Deref(rows[0].State))
+	require.NotNil(t, rows[0].CrossRepository)
+	assert.True(t, *rows[0].CrossRepository)
 	assert.Equal(t, "41", model.Deref(rows[0].HeadRefName))
 	assert.Equal(t, "2026-11-01T00:00:00Z", model.Deref(rows[0].ClosedAt))
 	assert.Equal(t, []string{"-f", "o=owner", "-f", "n=name", "-f", "h=41"}, run.Calls[0][4:10], "the branch is a string variable")
 
 	branchQuery := queryOf(t, run.Calls[0])
 	assert.Contains(t, branchQuery, "list:pullRequests(headRefName:$h,")
+	assert.Contains(t, branchQuery, "isCrossRepository")
 	assert.NotContains(t, branchQuery, "states:", "no state filter lists every state")
 
 	top, run := fixed(t, `[{"data":{"list":{"totalCount":1,"nodes":[{"number":6,"title":"names #41","authorAssociation":"OWNER"}]}}}]`)
@@ -131,7 +144,7 @@ func TestHistoryReads_ListTheBranchAndTheSearchInEveryState(t *testing.T) {
 	assert.Equal(t, []string{"-f", "q=repo:owner/name is:pr #41 in:title,body"}, run.Calls[0][4:6], "the search names the repository and pull requests only, and no other variable")
 
 	searchQuery := queryOf(t, run.Calls[0])
-	for _, part := range []string{"list:search(query:$q,type:ISSUE,", "totalCount:issueCount", "... on PullRequest{", "authorAssociation", "closedAt"} {
+	for _, part := range []string{"list:search(query:$q,type:ISSUE,", "totalCount:issueCount", "... on PullRequest{", "authorAssociation", "closedAt", "isCrossRepository"} {
 		assert.Contains(t, searchQuery, part)
 	}
 

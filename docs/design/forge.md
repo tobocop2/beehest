@@ -62,6 +62,7 @@ An empty alert list does not tell a clean scan from a head that has no scan yet.
 | draft pull request | draft flag | draft state | title prefix `WIP: ` |
 | ready mark | ready event | draft state change | change of the title that takes the prefix off |
 | author association | `authorAssociation`, also of each review | not read | derived: owner, organization member, collaborator, none. `Reviews` fills it for each approving review. |
+| head in another repository | `isCrossRepository` | not read | the `repo_id` of the head and of the base differ |
 | login and number of an author | `login` and `databaseId`, or `id` in REST | not read | `login` and `id`. An imported row gives none. |
 | queued merge | merge queue | merge train | not available |
 | posting reviews | pull request reviews API with `commit_id` | not built | pull request reviews API with `commit_id` |

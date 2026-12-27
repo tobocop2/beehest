@@ -46,13 +46,15 @@ type Repository struct {
 // SettingError is the refusal of a clone whose config holds settings outside the allow list.
 type SettingError struct {
 	Clone string
-	Keys  []string
+	// File is the config file that holds the settings.
+	File string
+	Keys []string
 }
 
-// Error names the settings and the command that removes them.
+// Error names the settings and the file that holds them.
 func (e *SettingError) Error() string {
-	return fmt.Sprintf("the git config of %s holds %s, which beehest does not allow, so beehest runs no git there. Remove each with git config --unset <setting> in %s.",
-		e.Clone, strings.Join(e.Keys, ", "), e.Clone)
+	return fmt.Sprintf("the git config of %s holds %s, which beehest does not allow, so beehest runs no git there. Remove each from the file %s with a text editor.",
+		e.Clone, strings.Join(e.Keys, ", "), e.File)
 }
 
 // refused is the result of a call that git did not run, with the reason err.
@@ -65,9 +67,12 @@ func (r Repository) env() []string {
 	return []string{"GIT_DIR=" + r.GitDir, "GIT_COMMON_DIR=" + r.CommonDir, "GIT_WORK_TREE=" + r.WorkTree}
 }
 
+// config returns the config file of the clone of the repository.
+func (r Repository) config() string { return filepath.Join(r.CommonDir, configFile) }
+
 // check refuses the repository when its config holds a setting outside the allow list. The listing reads no include and starts no program.
 func (r Repository) check(ctx context.Context, timeout time.Duration) error {
-	return checkConfig(ctx, filepath.Join(r.CommonDir, configFile), r.WorkTree, filepath.Dir(r.CommonDir), timeout)
+	return checkConfig(ctx, r.config(), r.WorkTree, filepath.Dir(r.CommonDir), timeout)
 }
 
 // configCommand is the git command that reads the config files.
@@ -98,7 +103,7 @@ func checkConfig(ctx context.Context, config, from, name string, timeout time.Du
 	}
 
 	if outside := outsideKeys(listing.Stdout); len(outside) > 0 {
-		return &SettingError{Clone: name, Keys: outside}
+		return &SettingError{Clone: name, File: config, Keys: outside}
 	}
 
 	return nil
