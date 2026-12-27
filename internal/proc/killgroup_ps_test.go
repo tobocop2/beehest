@@ -39,7 +39,7 @@ func TestKillGroupID_EndsTheJobWhateverPsPrints(t *testing.T) {
 			require.NoError(t, proc.KillGroupID(cmd.Process.Pid))
 			assert.GreaterOrEqual(t, time.Since(begin), c.least)
 			assert.Less(t, time.Since(begin), 30*time.Second)
-			require.Error(t, cmd.Wait())
+			requireEnds(t, cmd)
 			assert.False(t, proc.GroupLives(cmd.Process.Pid))
 			assert.Equal(t, c.once, idsIn(t, filepath.Join(dir, "looks"))[0] == 1, "a table that shows no job needs no second look")
 		})
@@ -78,7 +78,7 @@ func TestKillGroupID_JudgesAGroupByAllLooks(t *testing.T) {
 			t.Setenv("PATH", fakePs(t, cmd.Process.Pid, other.Process.Pid, c.looks...))
 
 			require.NoError(t, proc.KillGroupID(cmd.Process.Pid))
-			require.Error(t, cmd.Wait())
+			requireEnds(t, cmd)
 
 			// A killed program that nothing waited for is a zombie, so its state says whether it runs.
 			ended := func() bool {

@@ -38,6 +38,20 @@ func startJob(t *testing.T, script, file string, count int, more ...string) *exe
 	return cmd
 }
 
+// requireEnds waits for a killed job. A job that is only stopped fails the test and is killed here.
+func requireEnds(t *testing.T, cmd *exec.Cmd) {
+	t.Helper()
+
+	stuck := time.AfterFunc(10*time.Second, func() {
+		assert.Fail(t, "the job outlives the kill")
+
+		_ = cmd.Process.Kill() //nolint:errcheck // the test failed already
+	})
+	defer stuck.Stop()
+
+	require.Error(t, cmd.Wait())
+}
+
 // idsIn returns the process ids that the file holds, one on each line.
 func idsIn(t *testing.T, file string) []int {
 	t.Helper()
@@ -71,7 +85,7 @@ func TestKillGroupID_EndsEachProcessOfAGroupThatAChildLeads(t *testing.T) {
 			cmd := startJob(t, forkingChild, file, 5+run)
 
 			require.NoError(t, proc.KillGroupID(cmd.Process.Pid))
-			require.Error(t, cmd.Wait())
+			requireEnds(t, cmd)
 
 			group := idsIn(t, file)[0]
 			t.Cleanup(func() {
@@ -82,6 +96,33 @@ func TestKillGroupID_EndsEachProcessOfAGroupThatAChildLeads(t *testing.T) {
 			assert.Eventually(t, func() bool { return !proc.GroupLives(group) }, time.Second, 10*time.Millisecond, "a process of the group outlives the kill")
 		})
 	}
+}
+
+// A job that runs on starts its next child when the kill ends one, so the kill stops the job first.
+func TestKillGroupID_EndsAJobThatStartsAChildAsSoonAsOneEnds(t *testing.T) {
+	t.Parallel()
+
+	file := filepath.Join(t.TempDir(), "ids")
+	starts := `exec perl -e 'while (1) {
+my $child = fork;
+if (!$child) { setpgrp 0, 0; open my $f, ">>", $ARGV[0] or die; syswrite $f, "$$\n"; close $f; sleep 20; exit }
+waitpid $child, 0 }' "$1"`
+	cmd := startJob(t, starts, file, 1)
+
+	require.NoError(t, proc.KillGroupID(cmd.Process.Pid))
+	requireEnds(t, cmd)
+
+	// The last child needs a moment to write its id.
+	time.Sleep(100 * time.Millisecond)
+
+	ids := idsIn(t, file)
+	last := ids[len(ids)-1]
+	t.Cleanup(func() {
+		if proc.GroupLives(last) {
+			_ = syscall.Kill(-last, syscall.SIGKILL) //nolint:errcheck // what a failed test leaves
+		}
+	})
+	assert.Eventually(t, func() bool { return !proc.GroupLives(last) }, time.Second, 10*time.Millisecond, "a child that the job started during the kill lives on")
 }
 
 // A child of the job can join a group that another program leads. The kill must not reach that group.
@@ -100,7 +141,7 @@ func TestKillGroupID_LeavesAGroupThatNoChildOfTheJobLeads(t *testing.T) {
 	cmd := startJob(t, joins, file, 1, strconv.Itoa(other.Process.Pid))
 
 	require.NoError(t, proc.KillGroupID(cmd.Process.Pid))
-	require.Error(t, cmd.Wait())
+	requireEnds(t, cmd)
 
 	// A killed program that nothing waited for still takes a signal, so its state says whether it runs.
 	state, err := exec.CommandContext(t.Context(), "ps", "-o", "stat=", "-p", strconv.Itoa(other.Process.Pid)).Output() //nolint:gosec // the id is an integer
@@ -123,6 +164,6 @@ func TestKillGroupID_EndsTheJobWithNoProcessTable(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 
 	require.NoError(t, proc.KillGroupID(cmd.Process.Pid))
-	require.Error(t, cmd.Wait())
+	requireEnds(t, cmd)
 	assert.False(t, proc.GroupLives(cmd.Process.Pid))
 }
