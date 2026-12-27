@@ -58,20 +58,20 @@ func TestQueueReads_ItemListListsTheItemsOfTheTrackerOfTheProjectForTheLabel(t *
 func TestQueueReads_OpenPullsListsTheOpenPullRequestsOfTheBaseOfTheForgeOfTheProject(t *testing.T) {
 	t.Parallel()
 
-	f := &pullForge{opened: []model.OpenPull{{Number: 7, Branch: "21", Base: "main"}}}
+	f := &pullForge{opened: []model.OpenPull{{Number: 7, Branch: "21", Base: "main", CrossRepository: new(bool)}}}
 
 	pullsOpen, err := queueReadsOver(f, nil).OpenPulls(t.Context(), "p", "main")
 
 	require.NoError(t, err)
-	assert.Equal(t, []model.OpenPull{{Number: 7, Branch: "21", Base: "main"}}, pullsOpen)
+	assert.Equal(t, []model.OpenPull{{Number: 7, Branch: "21", Base: "main", CrossRepository: new(bool)}}, pullsOpen)
 	assert.Equal(t, []string{"main"}, f.openBases)
 }
 
 func TestQueueReads_APullRequestWithNoHeadBranchStaysInTheListAndIsNoError(t *testing.T) {
 	t.Parallel()
 
-	listed := []model.OpenPull{{Number: 7, Branch: "21", Base: "main"}, {Number: 9, Base: "main"}}
-	f := &pullForge{opened: listed, listErr: model.OpenPull{Number: 9, Base: "main"}.Check()}
+	listed := []model.OpenPull{{Number: 7, Branch: "21", Base: "main", CrossRepository: new(bool)}, {Number: 9, Base: "main", CrossRepository: new(bool)}}
+	f := &pullForge{opened: listed, listErr: model.OpenPull{Number: 9, Base: "main", CrossRepository: new(bool)}.Check()}
 
 	got, err := queueReadsOver(f, nil).OpenPulls(t.Context(), "p", "")
 
@@ -82,7 +82,7 @@ func TestQueueReads_APullRequestWithNoHeadBranchStaysInTheListAndIsNoError(t *te
 func TestQueueReads_SeveralHolesJoinedStayInTheListAndAreNoError(t *testing.T) {
 	t.Parallel()
 
-	listed := []model.OpenPull{{Number: 8, Base: "main"}, {Number: 9, Base: "main"}}
+	listed := []model.OpenPull{{Number: 8, Base: "main", CrossRepository: new(bool)}, {Number: 9, Base: "main", CrossRepository: new(bool)}}
 	f := &pullForge{opened: listed, listErr: errors.Join(listed[0].Check(), fmt.Errorf("read: %w", listed[1].Check()))}
 
 	got, err := queueReadsOver(f, nil).OpenPulls(t.Context(), "p", "")
@@ -91,10 +91,22 @@ func TestQueueReads_SeveralHolesJoinedStayInTheListAndAreNoError(t *testing.T) {
 	assert.Equal(t, listed, got)
 }
 
+func TestQueueReads_APullRequestThatDoesNotSayWhereItsHeadIsIsAnErrorAlsoBesideAHole(t *testing.T) {
+	t.Parallel()
+
+	hole, unsaid := model.OpenPull{Number: 8, Base: "main", CrossRepository: new(bool)}, model.OpenPull{Number: 9, Branch: "21", Base: "main"}
+	f := &pullForge{opened: []model.OpenPull{hole, unsaid}, listErr: errors.Join(hole.Check(), unsaid.Check())}
+
+	got, err := queueReadsOver(f, nil).OpenPulls(t.Context(), "p", "")
+
+	require.ErrorIs(t, err, model.ErrHeadUnknown)
+	assert.Empty(t, got)
+}
+
 func TestQueueReads_AHoleJoinedToARealFailureIsAnErrorAndKeepsNoList(t *testing.T) {
 	t.Parallel()
 
-	listed := []model.OpenPull{{Number: 9, Base: "main"}}
+	listed := []model.OpenPull{{Number: 9, Base: "main", CrossRepository: new(bool)}}
 	f := &pullForge{opened: listed, listErr: errors.Join(listed[0].Check(), errFake)}
 
 	got, err := queueReadsOver(f, nil).OpenPulls(t.Context(), "p", "")

@@ -9,10 +9,12 @@ Pick one way.
 ```bash
 brew install --cask tobocop2/tap/beehest   # macOS
 curl -fsSL https://tobocop2.github.io/beehest/install.sh | sh   # macOS and Linux, no package manager
-docker run --rm ghcr.io/tobocop2/beehest:0.1.0-alpha.13 --version   # any platform with Docker
-nix --extra-experimental-features 'nix-command flakes' profile install github:tobocop2/beehest/v0.1.0-alpha.13   # Linux and macOS with Nix
+docker run --rm ghcr.io/tobocop2/beehest:0.1.0-alpha.15 --version   # any platform with Docker
+nix --extra-experimental-features 'nix-command flakes' profile install github:tobocop2/beehest/v0.1.0-alpha.15   # Linux and macOS with Nix
 go install github.com/tobocop2/beehest/cmd/beehest@latest   # Linux and macOS with Go 1.27 or later
 ```
+
+The install script also puts the licence files of the release into `share/licenses/beehest`, beside the folder of the program. The image holds them in `/usr/share/licenses/beehest`, with the list of its Alpine packages.
 
 `go install` works for each release after 0.1.0-alpha.13. It puts `beehest` into the `bin` folder of `go env GOPATH`, or into `GOBIN` if you set it. Put that folder on your `PATH`.
 

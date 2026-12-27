@@ -55,7 +55,7 @@ func TestWorktrees_EnsureCutsTheLaneWithItsOwnRefsAndTheAddressOfTheRemote(t *te
 	assert.Equal(t, []string{filepath.Join(lane, ".git")}, sharedGitDirs(gitexec.NewRepositories(rig.trees.repos, gitexectest.Guard()), dir), "the sandbox opens the git folder of the lane, not the one of the project")
 }
 
-func TestWorktrees_EnsureRefusesAWorktreeOfTheSharedLayoutAndNamesTheCommandThatRemovesIt(t *testing.T) {
+func TestWorktrees_EnsureRefusesAWorktreeOfTheSharedLayoutAndNamesItsFolder(t *testing.T) {
 	t.Parallel()
 
 	rig := newRoundRig(t)
@@ -69,7 +69,7 @@ func TestWorktrees_EnsureRefusesAWorktreeOfTheSharedLayoutAndNamesTheCommandThat
 	got, err := lanesOf(rig.trees).Ensure(t.Context(), "p", "bb-2", "", "")
 
 	require.ErrorIs(t, err, worktree.ErrSharedLayout)
-	require.ErrorContains(t, err, "git -C "+rig.clone()+" worktree remove --force "+old)
+	require.ErrorContains(t, err, "move the folder "+old+" of item bb-2 away, then run the item again")
 	assert.Empty(t, got)
 	assert.DirExists(t, old, "the refusal deletes nothing")
 }

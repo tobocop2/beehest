@@ -20,6 +20,7 @@ type openForge struct {
 
 	open     map[string]int // branch -> number of its open pull request
 	merged   map[string]int
+	others   map[string][]model.PullRequest // branch -> more rows on a branch of that name, such as those of forks
 	def      string
 	bodies   map[int]string
 	stacks   map[int]string
@@ -35,7 +36,7 @@ type openForge struct {
 	movesFirst bool
 	stubborn   bool
 	keepStack  bool // the unstack leaves the stack in place, as gh does for a pull request that is queued for merge
-	// fail makes the call of that key fail with errFake. A key is the method, then the argument that tells calls apart: "PRList:open:bb-4", "StackID:20", "StackID:20:linked" (after a link).
+	// fail makes the call of that key fail with errFake. A key is the method, then the argument that tells calls apart: "BranchPulls:bb-4", "StackID:20", "StackID:20:linked" (after a link).
 	fail map[string]bool
 }
 
@@ -47,21 +48,37 @@ func (f *openForge) failed(key string) error {
 	return nil
 }
 
-func (f *openForge) PRList(_ context.Context, _ int, args ...string) ([]model.PullRequest, error) {
-	if err := f.failed("PRList:" + args[3] + ":" + args[1]); err != nil {
+func (f *openForge) BranchPulls(_ context.Context, branch string) ([]model.PullRequest, error) {
+	if err := f.failed("BranchPulls:" + branch); err != nil {
 		return nil, err
 	}
 
-	pick := f.open
-	if args[3] == "merged" {
-		pick = f.merged
+	var rows []model.PullRequest
+
+	if n, ok := f.open[branch]; ok {
+		rows = append(rows, pullIn(n, "OPEN", false))
 	}
 
-	if n, ok := pick[args[1]]; ok {
-		return []model.PullRequest{{Number: n}}, nil
+	if n, ok := f.merged[branch]; ok {
+		rows = append(rows, pullIn(n, "MERGED", false))
 	}
 
-	return nil, nil
+	return append(rows, f.others[branch]...), nil
+}
+
+// pullIn is the pull request n in the state. Its head is in a fork or in the repository.
+func pullIn(n int, state string, fork bool) model.PullRequest {
+	return model.PullRequest{Number: n, State: &state, CrossRepository: &fork}
+}
+
+// openForks are count open pull requests from forks, numbered from first.
+func openForks(first, count int) []model.PullRequest {
+	var rows []model.PullRequest
+	for n := range count {
+		rows = append(rows, pullIn(first+n, "OPEN", true))
+	}
+
+	return rows
 }
 
 func (f *openForge) DefaultBranch(context.Context) (string, error) {
@@ -268,6 +285,34 @@ func TestPullsOpen_ADependentGoesIntoTheStackOfItsParent(t *testing.T) {
 	assert.Len(t, f.linked, 1)
 }
 
+func TestPullsOpen_AParentWithAnOpenAndAMergedPullRequestGivesAStackOnTheOpenOne(t *testing.T) {
+	t.Parallel()
+
+	f := newOpenForge()
+	f.open["bb-4"], f.merged["bb-4"] = 20, 19
+
+	got, err := openOver(f).Open(t.Context(), "p", "bb-5", flow.OpenRequest{Title: "t", Base: "round-1", Parent: "bb-4"})
+	require.NoError(t, err)
+	assert.Equal(t, "S_1", got.Stack)
+	assert.Equal(t, []string{"20>51"}, f.linked)
+	assert.Equal(t, "bb-4", f.created[0].Base)
+}
+
+func TestPullsOpen_ARowThatTheForgeGivesTwiceIsOnePullRequest(t *testing.T) {
+	t.Parallel()
+
+	f := newOpenForge()
+	f.others = map[string][]model.PullRequest{
+		"bb-4": {pullIn(20, "OPEN", false), pullIn(20, "OPEN", false)}, "bb-5": {pullIn(30, "OPEN", false), pullIn(30, "OPEN", false)},
+	}
+
+	got, err := openOver(f).Open(t.Context(), "p", "bb-5", flow.OpenRequest{Title: "t", Base: "round-1", Parent: "bb-4"})
+	require.NoError(t, err)
+	assert.Equal(t, 30, got.Number)
+	assert.False(t, got.Created)
+	assert.Equal(t, []string{"20>30"}, f.linked)
+}
+
 func TestPullsOpen_ALinkThatMovesTheBaseIsUnstackedRestoredAndLinkedAgain(t *testing.T) {
 	t.Parallel()
 
@@ -408,6 +453,113 @@ func TestPullsOpen_AParentThatMergedOrHasNoPullRequest(t *testing.T) {
 	assert.Contains(t, err.Error(), "bb-9")
 }
 
+func TestPullsOpen_APullRequestOfAForkIsNeitherTheParentNorTheDraftOfTheItem(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		merged map[string]int
+		open   map[string]int
+		base   string
+		linked []string
+	}{
+		"beside a merged one of the parent": {merged: map[string]int{"bb-4": 19}, open: map[string]int{}, base: "round-1"},
+		"beside an open one of the parent":  {open: map[string]int{"bb-4": 20}, base: "bb-4", linked: []string{"20>51"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newOpenForge()
+			f.open, f.merged, f.linkMake = tc.open, tc.merged, "S1"
+			f.others = map[string][]model.PullRequest{"bb-4": openForks(60, 10), "bb-5": openForks(80, 10)}
+
+			got, err := openOver(f).Open(t.Context(), "p", "bb-5", flow.OpenRequest{Base: "round-1", Title: "t", Parent: "bb-4"})
+
+			require.NoError(t, err)
+			assert.True(t, got.Created, "the pull request of the fork on the branch of the item is not its draft")
+			require.Len(t, f.created, 1)
+			assert.Equal(t, tc.base, f.created[0].Base)
+			assert.Equal(t, tc.linked, f.linked)
+		})
+	}
+}
+
+func TestPullsOpen_AParentWithOnlyThePullRequestOfAForkHasNone(t *testing.T) {
+	t.Parallel()
+
+	for name, mark := range map[string]func(*openForge){
+		"an open one":  func(f *openForge) { f.others = map[string][]model.PullRequest{"bb-4": openForks(66, 1)} },
+		"a merged one": func(f *openForge) { f.others = map[string][]model.PullRequest{"bb-4": {pullIn(66, "MERGED", true)}} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newOpenForge()
+			mark(f)
+
+			_, err := openOver(f).Open(t.Context(), "p", "bb-5", flow.OpenRequest{Base: "round-1", Title: "t", Parent: "bb-4"})
+
+			require.ErrorIs(t, err, errParentNoPull)
+			assert.Empty(t, f.created)
+		})
+	}
+}
+
+func TestPullsOpen_AForkOfAListedAccountIsNeitherTheParentNorTheDraftOfTheItem(t *testing.T) {
+	t.Parallel()
+
+	listed := pullIn(66, "OPEN", true)
+	listed.Listed = true
+
+	parent := newOpenForge()
+	parent.others = map[string][]model.PullRequest{"bb-4": {listed}}
+
+	_, err := openOver(parent).Open(t.Context(), "p", "bb-5", flow.OpenRequest{Base: "round-1", Title: "t", Parent: "bb-4"})
+
+	require.ErrorIs(t, err, errParentNoPull)
+	assert.Empty(t, parent.created)
+
+	own := newOpenForge()
+	own.others = map[string][]model.PullRequest{"bb-5": {listed}}
+
+	got, err := openOver(own).Open(t.Context(), "p", "bb-5", flow.OpenRequest{Base: "round-1", Title: "t"})
+
+	require.NoError(t, err)
+	assert.True(t, got.Created, "the item gets its own draft")
+	assert.NotEqual(t, listed.Number, got.Number)
+	require.Len(t, own.created, 1)
+}
+
+func TestPullsOpen_AnAnswerThatDoesNotTellThePullRequestOfTheParentIsAnError(t *testing.T) {
+	t.Parallel()
+
+	noHead, noState := pullIn(20, "OPEN", false), pullIn(20, "OPEN", false)
+	noHead.CrossRepository, noState.State = nil, nil
+
+	for name, tc := range map[string]struct {
+		rows []model.PullRequest
+		want error
+		text string
+	}{
+		"no repository of the head": {rows: []model.PullRequest{noHead}, want: model.ErrHeadUnknown, text: "pull request 20"},
+		"no state":                  {rows: []model.PullRequest{noState}, want: errNoState, text: "pull request 20"},
+		"two open ones":             {rows: []model.PullRequest{pullIn(20, "OPEN", false), pullIn(21, "OPEN", false)}, want: errManyPull, text: "2 open"},
+		"two merged ones":           {rows: []model.PullRequest{pullIn(20, "MERGED", false), pullIn(21, "MERGED", false)}, want: errManyPull, text: "2 merged"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newOpenForge()
+			f.others = map[string][]model.PullRequest{"bb-4": tc.rows}
+
+			_, err := openOver(f).Open(t.Context(), "p", "bb-5", flow.OpenRequest{Base: "round-1", Title: "t", Parent: "bb-4"})
+
+			require.ErrorIs(t, err, tc.want)
+			require.ErrorContains(t, err, tc.text)
+			assert.Empty(t, f.created)
+		})
+	}
+}
+
 func TestPullsOpen_AFailedCallOfTheForgeIsAnErrorAndNeverAGuess(t *testing.T) {
 	t.Parallel()
 
@@ -415,9 +567,8 @@ func TestPullsOpen_AFailedCallOfTheForgeIsAnErrorAndNeverAGuess(t *testing.T) {
 		key   string
 		setup func(f *openForge)
 	}{
-		{"PRList:open:bb-4", func(*openForge) {}},
-		{"PRList:merged:bb-4", func(*openForge) {}},
-		{"PRList:open:bb-5", func(f *openForge) { f.open["bb-4"] = 20 }},
+		{"BranchPulls:bb-4", func(*openForge) {}},
+		{"BranchPulls:bb-5", func(f *openForge) { f.open["bb-4"] = 20 }},
 		{"CreatePR", func(f *openForge) { f.open["bb-4"] = 20 }},
 		{"StackID:20", func(f *openForge) { f.open["bb-4"] = 20 }},
 		{"StackID:51", func(f *openForge) { f.open["bb-4"] = 20 }},
@@ -455,9 +606,7 @@ func TestPullsOpen_AProjectThatTheConfigLacksIsRefused(t *testing.T) {
 
 type plainForge struct{ forge.Forge }
 
-func (plainForge) PRList(context.Context, int, ...string) ([]model.PullRequest, error) {
-	return nil, nil
-}
+func (plainForge) BranchPulls(context.Context, string) ([]model.PullRequest, error) { return nil, nil }
 
 // stackless is the openForge with its stack calls hidden: it opens pull requests and has no native stacks.
 type stackless struct {

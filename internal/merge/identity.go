@@ -23,7 +23,7 @@ func (a *attempt) identity() *refusal {
 	head := fmt.Sprintf("REFUSE: these commits of ours carry an address other than %s:", strings.Join(a.req.OwnEmails, ", "))
 
 	return refuse(append(append([]string{head}, shas...),
-		"  Set the address with `git config user.email`, write the commits again, then push and gate the new head.")...).detailed(found...)
+		"  Set the address with `git config --global user.email` in your home folder, write the commits again in a new clone of your own, then push and gate the new head.")...).detailed(found...)
 }
 
 // strayCommits returns the short id of each commit with an address that is not in own, and a detail line `<sha9> <role> <address>` for each such address.

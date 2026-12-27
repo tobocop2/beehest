@@ -114,6 +114,11 @@ func (w worktrees) Identity(ctx context.Context, dir string) agent.GitIdentity {
 	return worktree.GitIdentity(ctx, gitexec.NewRepositories(w.repos, w.guard).Runner(dir, proc.DefaultTimeout))
 }
 
+// IdentityFile returns the config file of the clone of the folder dir, from the records of the engine, or "" when they name none.
+func (w worktrees) IdentityFile(dir string) string {
+	return gitexec.NewRepositories(w.repos, w.guard).Runner(dir, proc.DefaultTimeout).ConfigFile()
+}
+
 // GitFolder returns the git folder outside the folder of the item (see gitexec.GitFolder).
 func (w worktrees) GitFolder(project, item string) string {
 	return gitexec.GitFolder(w.plainFolder(project, item))
@@ -172,9 +177,6 @@ func closeAfter(err error, opened any) error {
 }
 
 var errManyPull = errors.New("the item has more than one pull request")
-
-// pullListLimit is the limit of one pull request search. A list at the limit is refused, so it must be larger than one.
-const pullListLimit = 5
 
 // namedListLimit is the limit of the search for pull requests that name an item. A list at the limit is refused, so it must be larger than the open pull requests that can match.
 const namedListLimit = 50
@@ -354,9 +356,14 @@ func (p pulls) find(ctx context.Context, project, item string) (opened, int, err
 
 // numberOf returns the forge and the number of the pull request of the item on that forge.
 func (p pulls) numberOf(ctx context.Context, built opened, item string) (opened, int, error) {
+	rows, err := itemPulls(ctx, built, item)
+	if err != nil {
+		return built, 0, err
+	}
+
 	// The open pull request comes first. A merged one is found so that a resumed watch reads it.
 	for _, state := range []string{"open", "merged"} {
-		number, err := listed(ctx, built, item, state)
+		number, err := numberIn(rows, item, state)
 		if err != nil || number != 0 {
 			return built, number, err
 		}
@@ -365,25 +372,90 @@ func (p pulls) numberOf(ctx context.Context, built opened, item string) (opened,
 	return built, 0, fmt.Errorf("%w: no pull request is on the branch %s", forge.ErrNoPull, item)
 }
 
-// listed returns the number of the one pull request in the state on the branch of the item, or 0 when there is none.
-// The extra arguments are more filters of the list, such as a base.
-func listed(ctx context.Context, built forge.Forge, item, state string, extra ...string) (int, error) {
-	args := append([]string{"--head", model.ItemBranch(item), "--state", state}, extra...)
-
-	rows, err := built.PRList(ctx, pullListLimit, append(args, "--json", "number")...)
+// itemPulls lists the pull requests of the item in every state, newest first. The ones whose head is in this repository are the pull requests of the item.
+// Only when this repository has none in any state, the ones from other repositories count: a contributor works on the item from a fork.
+func itemPulls(ctx context.Context, built forge.Forge, item string) ([]model.PullRequest, error) {
+	rows, err := branchPulls(ctx, built, item)
 	if err != nil {
-		return 0, fmt.Errorf("find the pull request of item %s: %w", item, err)
+		return nil, err
 	}
 
-	if len(rows) > 1 {
-		return 0, fmt.Errorf("%w: item %s has %d %s pull requests", errManyPull, item, len(rows), state)
+	here, err := model.HeadsHere(rows)
+	if err != nil || len(here) > 0 {
+		return here, err
 	}
 
+	return rows, nil
+}
+
+// pullsHere lists the pull requests in every state whose head is the branch of the item in this repository.
+func pullsHere(ctx context.Context, built forge.Forge, item string) ([]model.PullRequest, error) {
+	rows, err := branchPulls(ctx, built, item)
+	if err != nil {
+		return nil, err
+	}
+
+	return model.HeadsHere(rows)
+}
+
+// branchPulls lists the pull requests in every state whose head branch has the name of the branch of the item, in any repository. The read has no limit, and each number is there once. A row with no state is an error.
+func branchPulls(ctx context.Context, built forge.Forge, item string) ([]model.PullRequest, error) {
+	rows, err := built.BranchPulls(ctx, model.ItemBranch(item))
+	if err != nil {
+		return nil, fmt.Errorf("find the pull request of item %s: %w", item, err)
+	}
+
+	for _, row := range rows {
+		if row.State == nil {
+			return nil, fmt.Errorf("%w: pull request %d", errNoState, row.Number)
+		}
+	}
+
+	return onceEach(rows), nil
+}
+
+// onceEach keeps the first row of each number. A list that goes by page number gives a row twice when a pull request opens during the read.
+func onceEach(rows []model.PullRequest) []model.PullRequest {
+	seen := map[int]bool{}
+
+	return slices.DeleteFunc(slices.Clone(rows), func(row model.PullRequest) bool {
+		again := seen[row.Number]
+		seen[row.Number] = true
+
+		return again
+	})
+}
+
+// inState returns the rows in the state, in the same order.
+func inState(rows []model.PullRequest, state string) []model.PullRequest {
+	var found []model.PullRequest
+
+	for _, row := range rows {
+		if strings.EqualFold(model.Deref(row.State), state) {
+			found = append(found, row)
+		}
+	}
+
+	return found
+}
+
+// numberIn returns the number of the one row in the state, or 0 when there is none. More than one is an error.
+func numberIn(rows []model.PullRequest, item, state string) (int, error) {
+	found := inState(rows, state)
+	if len(found) > 1 {
+		return 0, fmt.Errorf("%w: item %s has %d %s pull requests", errManyPull, item, len(found), state)
+	}
+
+	return firstNumber(found), nil
+}
+
+// firstNumber returns the number of the first row, or 0 when there is none.
+func firstNumber(rows []model.PullRequest) int {
 	if len(rows) == 0 {
-		return 0, nil
+		return 0
 	}
 
-	return rows[0].Number, nil
+	return rows[0].Number
 }
 
 // Pull reads what the forge shows about the pull request of the item. A read that fails is a reason in the standing.
@@ -548,7 +620,7 @@ func (p pulls) authoredPull(ctx context.Context, project, item string, bases []s
 		return built, model.Authored{Number: number}, err
 	}
 
-	pull, err := authored(ctx, built, number)
+	pull, err := built.Association(ctx, number)
 
 	return built, pull, err
 }
@@ -562,7 +634,7 @@ func (p pulls) ReadPull(ctx context.Context, project, item string, author bool) 
 	}
 
 	facts, err := unreadAs(built.PullRead(ctx, pull.Number))
-	facts.Association = pull.Association
+	facts.Association, facts.Writer, facts.Listed = pull.Association, pull.Account, pull.Listed
 
 	return facts, err
 }
@@ -602,7 +674,12 @@ func (p pulls) IssueAssignees(ctx context.Context, project, repo string, number 
 // anyState returns the number of the pull request of the item: the open one on its branch, then an open one that names it, then the merged one, then the newest closed one. It is 0 when there is none.
 // Bases that are not empty limit the merged one to a pull request into one of them: a merge into another branch does not use up the item.
 func anyState(ctx context.Context, built forge.Forge, item string, bases []string) (int, error) {
-	number, err := listed(ctx, built, item, "open")
+	rows, err := itemPulls(ctx, built, item)
+	if err != nil {
+		return 0, err
+	}
+
+	number, err := numberIn(rows, item, "open")
 	if err != nil || number != 0 {
 		return number, err
 	}
@@ -613,22 +690,30 @@ func anyState(ctx context.Context, built forge.Forge, item string, bases []strin
 		return number, err
 	}
 
-	number, err = mergedOn(ctx, built, item, bases)
+	return doneOn(rows, item, bases)
+}
+
+// doneOn returns the number of the merged pull request among the rows, as mergedOn finds it, or of the newest closed one when none merged. It is 0 when there is none.
+func doneOn(rows []model.PullRequest, item string, bases []string) (int, error) {
+	number, err := mergedOn(rows, item, bases)
 	if err != nil || number != 0 {
 		return number, err
 	}
 
-	return newestListed(ctx, built, item, "closed")
+	// A branch that was closed and opened again has many closed pull requests, and only the newest one tells where the item stands.
+	return firstNumber(inState(rows, "closed")), nil
 }
 
-// mergedOn returns the number of the merged pull request on the branch of the item, or 0 when there is none. Bases that are not empty limit it to a pull request into one of them, and the first base with one wins.
-func mergedOn(ctx context.Context, built forge.Forge, item string, bases []string) (int, error) {
+// mergedOn returns the number of the merged pull request among the rows, or 0 when there is none. Bases that are not empty limit it to a pull request into one of them, and the first base with one wins.
+func mergedOn(rows []model.PullRequest, item string, bases []string) (int, error) {
 	if len(bases) == 0 {
-		return listed(ctx, built, item, "merged")
+		return numberIn(rows, item, "merged")
 	}
 
 	for _, base := range bases {
-		number, err := listed(ctx, built, item, "merged", "--base", base)
+		into := slices.DeleteFunc(slices.Clone(rows), func(row model.PullRequest) bool { return model.Deref(row.BaseRefName) != base })
+
+		number, err := numberIn(into, item, "merged")
 		if err != nil || number != 0 {
 			return number, err
 		}
@@ -656,21 +741,6 @@ func namedBy(ctx context.Context, built forge.Forge, item string) (int, error) {
 	}
 
 	return 0, nil
-}
-
-// newestListed returns the number of the newest pull request in the state on the branch of the item, or 0 when there is none.
-// A branch that was closed and opened again has many closed pull requests, and only the last one tells where the item stands. The forge lists the newest first.
-func newestListed(ctx context.Context, built forge.Forge, item, state string) (int, error) {
-	rows, err := built.PRList(ctx, pullListLimit, "--head", model.ItemBranch(item), "--state", state, "--json", "number")
-	if err != nil {
-		return 0, fmt.Errorf("find the pull request of item %s: %w", item, err)
-	}
-
-	if len(rows) == 0 {
-		return 0, nil
-	}
-
-	return rows[0].Number, nil
 }
 
 // request is the merge request of one pull request: the settings of the step, and the runners of the config as own identities.

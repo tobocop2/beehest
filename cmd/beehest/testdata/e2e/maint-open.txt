@@ -78,13 +78,27 @@ grep -count=1 'gh pr create --draft --head upkeep/api-2026-W44' gh.log
 grep '^2026-W44\tapi\tskipped\t\tskip: already ran in 2026-W44\t' home/.upkeep/runs.tsv
 
 
-# The repeat guard of pr.sh: a second call for one branch finds the first pull request and opens none.
+# The repeat guard of pr.sh: a second call for one branch finds the first pull request and opens none. A pull request from another repository with that branch name is not the first one.
+cp others.txt gh/others
 exec git clone -q remotes/acme/api again
 exec sh -c 'cd again && echo body | sh ../home/.upkeep/scripts/pr.sh api 2026-W50 fp main'
 exec sh -c 'cd again && echo body | sh ../home/.upkeep/scripts/pr.sh api 2026-W50 fp main'
 grep -count=1 'gh pr create --draft --head upkeep/api-2026-W50' gh.log
+stdout '^https://github.example/acme/pull/3$'
 grep -count=2 'gh pr list --head upkeep/api-2026-W50' gh.log
+! grep 'pull/66' home/.upkeep/state/api.env
 
+# An answer that does not give the repository of the head stops the script before it opens or records anything.
+cp unsaid.txt gh/unsaid
+! exec sh -c 'cd again && echo body | sh ../home/.upkeep/scripts/pr.sh api 2026-W51 fp main'
+stderr 'gh did not give the repository of the head'
+! grep 'gh pr create --draft --head upkeep/api-2026-W51' gh.log
+! grep '2026-W51' home/.upkeep/state/api.env
+
+-- others.txt --
+upkeep/api-2026-W50 https://github.example/acme/pull/66
+-- unsaid.txt --
+upkeep/api-2026-W51 https://github.example/acme/pull/67
 -- person.star --
 # my own file
 project(repo = "acme/web", forge = "github")

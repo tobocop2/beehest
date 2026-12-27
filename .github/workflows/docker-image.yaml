@@ -7,6 +7,8 @@ on:
       - Dockerfile
       - .goreleaser.yaml
       - scripts/docker-smoke.sh
+      - scripts/image-notices.sh
+      - scripts/licences/**
       - scripts/check-cask.sh
       - scripts/check-cask-test.sh
       - scripts/release-channel.sh

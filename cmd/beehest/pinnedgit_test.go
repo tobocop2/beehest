@@ -118,6 +118,8 @@ func TestWorktrees_ARewrittenGitFileDoesNotMoveTheRepository(t *testing.T) {
 	commitIn(t, decoy, "decoy")
 	require.NoError(t, os.WriteFile(filepath.Join(decoy, "untracked"), []byte("x"), 0o600))
 
+	file := rig.cloneConfig(t)
+
 	pointAt(t, rig.tree, decoy)
 
 	git := clonesOf(rig.pulls.trees).Git(rig.tree)
@@ -128,6 +130,7 @@ func TestWorktrees_ARewrittenGitFileDoesNotMoveTheRepository(t *testing.T) {
 	assert.Equal(t, rig.head, strings.TrimSpace(head.Stdout), "the engine reads HEAD of the worktree that the clone holds")
 	require.Zero(t, status.ExitCode, status.Stderr)
 	assert.Empty(t, strings.TrimSpace(status.Stdout), "the engine reads the status of the worktree that the clone holds")
+	assert.Equal(t, file, rig.pulls.trees.IdentityFile(rig.tree), "the engine names the config file of the clone")
 }
 
 // The step runs in a linked worktree of a clone in the repos folder, and its .git file names another repository. The plan gets the common folder of

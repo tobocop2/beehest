@@ -85,7 +85,7 @@ func (s *script) beginParked(name string) (time.Time, bool, error) {
 	began, err := runStep(s.e, s.ctx, name+beginSuffix, func(context.Context) (time.Time, error) {
 		live = true
 
-		return s.e.deps.Clock.wall(), nil
+		return s.reading(), nil
 	})
 	if err != nil || live {
 		return began, false, err

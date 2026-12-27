@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	starjson "go.starlark.net/lib/json"
@@ -76,6 +77,9 @@ type script struct {
 
 	// sources are the pinned files of the run. spawn asks them whether its entry is a function of the workflow file.
 	sources *workflow.Sources
+
+	// at is the moment to which the waits of this run moved its clock. It is zero until the first one, and always in a run whose clock has no Start.
+	at time.Time
 
 	// counts holds the number of calls so far of each builtin, which numbers its steps.
 	counts map[string]int

@@ -85,7 +85,8 @@ func (a agentArgs) signer(ctx context.Context) (agent.GitIdentity, error) {
 func (a agentArgs) asGitWrites(ctx context.Context, identity agent.GitIdentity) (agent.GitIdentity, error) {
 	out, err := gitRead(ctx, a.git, "-c", "user.name="+identity.Name, "-c", "user.email="+identity.Email, "var", "GIT_COMMITTER_IDENT")
 	if err != nil {
-		return agent.GitIdentity{}, fmt.Errorf("read the name and the email of the clone: %w. Set `git config user.name` and `git config user.email` in the clone", err)
+		return agent.GitIdentity{}, fmt.Errorf("read the name and the email of the clone: %w. Set `git config --global user.name` and `git config --global user.email` in your home folder.%s "+
+			"This run keeps the values that it started with, so cancel it and run the item again", err, agent.CloneIdentityNote(a.identityFile))
 	}
 
 	name, rest, _ := strings.Cut(out, " <")

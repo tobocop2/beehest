@@ -179,9 +179,20 @@ func (f swarmForgeAt) mergedAt(pr int) (string, bool) {
 	return strings.TrimSpace(string(text)), err == nil
 }
 
+// inState is true when a list of the state holds the pull request. The state all holds every one, and a pull request that did not merge is open.
+func (f swarmForgeAt) inState(pr int, state string) bool {
+	_, merged := f.mergedAt(pr)
+
+	return state == "all" || merged == (state == "merged")
+}
+
 func (f swarmForgeAt) view(ctx context.Context, branches []string, pr int) (model.PullRequest, error) {
 	if pr < 1 || pr > len(branches) {
 		return model.PullRequest{}, fmt.Errorf("no pull request %d", pr)
+	}
+
+	if f.ofFork(pr) {
+		return f.forkView(ctx, branches[pr-1], pr)
 	}
 
 	branch := branches[pr-1]
@@ -210,6 +221,8 @@ func (f swarmForgeAt) view(ctx context.Context, branches []string, pr int) (mode
 		"commits": []any{map[string]any{"oid": head, "messageHeadline": "task", "messageBody": "", "authors": []any{map[string]any{"email": swarmAgentEmail, "login": swarmAgentLogin}}}},
 	}
 
+	row["isCrossRepository"] = false
+
 	if at, merged := f.mergedAt(pr); merged {
 		row["state"], row["mergedAt"], row["closedAt"] = "MERGED", at, at
 	}
@@ -220,6 +233,28 @@ func (f swarmForgeAt) view(ctx context.Context, branches []string, pr int) (mode
 	}
 
 	return model.Decode[model.PullRequest]("fake", string(text))
+}
+
+// ofFork is true when the script made the file fork-<number> in the forge folder. The head of the pull request is then in a fork, so the repository has no such branch.
+func (f swarmForgeAt) ofFork(pr int) bool {
+	_, err := os.Stat(f.path("fork-" + strconv.Itoa(pr)))
+
+	return err == nil
+}
+
+// forkView is an open pull request that another account opened from its fork, with the tip of the base as its head.
+func (f swarmForgeAt) forkView(ctx context.Context, branch string, pr int) (model.PullRequest, error) {
+	head, err := f.git(ctx, "rev-parse", "refs/heads/"+f.base())
+	if err != nil {
+		return model.PullRequest{}, err
+	}
+
+	state, fork, base := stateOpen, true, f.base()
+
+	return model.PullRequest{
+		Number: pr, Title: "t", State: &state, HeadRefName: &branch, BaseRefName: &base, HeadRefOid: &head, CrossRepository: &fork,
+		Author: model.Account{Login: "contributor"}, AuthorAssociation: model.AssociationNone,
+	}, nil
 }
 
 func (f swarmForgeAt) PRList(ctx context.Context, _ int, args ...string) ([]model.PullRequest, error) {
@@ -242,7 +277,7 @@ func (f swarmForgeAt) PRList(ctx context.Context, _ int, args ...string) ([]mode
 	var found []model.PullRequest
 
 	for number, branch := range branches {
-		if _, merged := f.mergedAt(number + 1); (head != "" && branch != head) || merged != (state == "merged") {
+		if (head != "" && branch != head) || !f.inState(number+1, state) {
 			continue
 		}
 
@@ -341,6 +376,11 @@ func (f swarmForgeAt) CreatePR(ctx context.Context, req model.NewPull) (int, err
 	branches, err := f.branchesLocked(ctx)
 	if err != nil {
 		return 0, err
+	}
+
+	// GitHub refuses a base that is no branch of the repository.
+	if _, err = f.git(ctx, "rev-parse", "--verify", "refs/heads/"+req.Base); err != nil {
+		return 0, fmt.Errorf("the base %s is not a branch of the repository", req.Base)
 	}
 
 	number := slices.Index(branches, req.Head)
@@ -479,8 +519,8 @@ func (f swarmForgeAt) Reviews(ctx context.Context, pr int) ([]model.Review, erro
 func (f swarmForgeAt) IssueState(context.Context, int) (string, error) { return "", errFake }
 
 // Association says the owner wrote every issue and pull request: the scripts stand for the repository of the owner.
-func (swarmForgeAt) Association(context.Context, int) (model.Association, error) {
-	return model.AssociationOwner, nil
+func (swarmForgeAt) Association(context.Context, int) (model.Authored, error) {
+	return model.Authored{Association: model.AssociationOwner}, nil
 }
 
 // ClosingRefs reports that no pull request closes an issue, and that the base is the base of the forge.

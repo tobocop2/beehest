@@ -119,24 +119,23 @@ func (f fileForge) mergedAt(pr int) (string, bool) {
 	return strings.TrimSpace(string(text)), err == nil
 }
 
-func (f fileForge) PRList(_ context.Context, _ int, args ...string) ([]model.PullRequest, error) {
-	var head, state string
-
-	for i := 0; i+1 < len(args); i++ {
-		switch args[i] {
-		case "--head":
-			head = args[i+1]
-		case "--state":
-			state = args[i+1]
-		}
-	}
-
-	pr := branchNumber(head)
-	if _, merged := f.mergedAt(pr); pr == 0 || merged != (state == "merged") {
+// BranchPulls gives the one pull request of the branch m-N, merged or open.
+func (f fileForge) BranchPulls(_ context.Context, branch string) ([]model.PullRequest, error) {
+	pr := branchNumber(branch)
+	if pr == 0 {
 		return nil, nil
 	}
 
-	return []model.PullRequest{{Number: pr}}, nil
+	if _, merged := f.mergedAt(pr); merged {
+		return []model.PullRequest{pullIn(pr, "MERGED", false)}, nil
+	}
+
+	return []model.PullRequest{pullIn(pr, "OPEN", false)}, nil
+}
+
+// PRList finds no pull request on a member branch and none that names an item.
+func (f fileForge) PRList(context.Context, int, ...string) ([]model.PullRequest, error) {
+	return nil, nil
 }
 
 // OpenPulls lists no pull request: the batch scripts open none that the queue reads.

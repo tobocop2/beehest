@@ -155,6 +155,15 @@ func (r Runner) ReadConfig(ctx context.Context, key string) model.CommandResult 
 	return gitbin.Run(proc.WithReadOnly(ctx), spec, []string{configCommand, "--get", key})
 }
 
+// ConfigFile returns the config file of the clone that the records of the engine name for the folder of the runner, or "" when they name none.
+func (r Runner) ConfigFile() string {
+	if r.repo == (Repository{}) {
+		return ""
+	}
+
+	return r.repo.config()
+}
+
 // prepared returns the runner of one git call in the repository of the runner. userConfig keeps the config of the user for the call (see local).
 func (r Runner) prepared(ctx context.Context, userConfig bool) (proc.ExecRunner, error) {
 	pin, err := r.pinned(ctx)

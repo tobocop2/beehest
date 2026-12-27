@@ -236,14 +236,71 @@ func TestCheck_ACleanMoveCutsTheBranchMergesTheTrunkAndOpensADraftPull(t *testin
 		"pr " + syncName + " " + base + " Merge main into integration/r1",
 	}, w.writes)
 	assert.Equal(t, []string{
-		"list --state open --head " + syncName + " --base " + base + " --json number,isDraft",
-		"list --state open --base " + base + " --json number,headRefName",
+		"list --state open --head " + syncName + " --base " + base + " --json number,isDraft,isCrossRepository",
+		"list --state open --base " + base + " --json number,headRefName,isCrossRepository",
 	}, w.reads)
 }
 
 // openSync is an open pull request of the round base with the head branch.
 func openSync(number int, head string) model.PullRequest {
-	return model.PullRequest{Number: number, HeadRefName: &head}
+	return model.PullRequest{Number: number, HeadRefName: &head, CrossRepository: new(bool)}
+}
+
+func TestCheck_ASyncPullRequestOfAnotherRepositoryIsNeverClosed(t *testing.T) {
+	t.Parallel()
+
+	other := true
+	elsewhere := openSync(691, "sync/"+base+"/be3a1b1f")
+	elsewhere.CrossRepository = &other
+
+	w := newWorld()
+	w.tips[syncName] = mergedTip
+	w.ahead[syncName+"..."+trunk] = 0
+	w.pulls = []model.PullRequest{draftPull(3)}
+	w.open = []model.PullRequest{elsewhere, openSync(690, "sync/"+base+"/4f9e577c")}
+
+	_, err := check(t, w)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"close 690 Closed: pull request #3 replaces this sync, which is for an older tip of main."}, w.writes)
+}
+
+func TestCheck_ThePullRequestOfTheSyncBranchIsTheOneOfThisRepository(t *testing.T) {
+	t.Parallel()
+
+	other := true
+	elsewhere := model.PullRequest{Number: 66, IsDraft: new(bool), CrossRepository: &other}
+
+	w := newWorld()
+	w.tips[syncName] = mergedTip
+	w.ahead[syncName+"..."+trunk] = 0
+	w.pulls = []model.PullRequest{elsewhere, draftPull(3)}
+
+	result, err := check(t, w)
+
+	require.NoError(t, err)
+	assert.Equal(t, 3, result.PR)
+	assert.Empty(t, w.writes, "no draft call on the other one")
+}
+
+func TestCheck_AListThatDoesNotSayWhereAHeadIsStopsTheCall(t *testing.T) {
+	t.Parallel()
+
+	for name, set := range map[string]func(*world){
+		"the sync branch": func(w *world) { w.pulls = []model.PullRequest{{Number: 3}} },
+		"the older syncs": func(w *world) { w.open = []model.PullRequest{{Number: 690}} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			w := newWorld()
+			set(w)
+
+			_, err := check(t, w)
+
+			require.ErrorIs(t, err, model.ErrHeadUnknown)
+		})
+	}
 }
 
 func TestCheck_TheSyncPullRequestCarriesTheLabelOfTheRequest(t *testing.T) {
@@ -267,7 +324,7 @@ func TestCheck_AnOlderSyncPullRequestOfTheSameBaseIsClosedWithACommentThatNamesT
 		openSync(7, syncName),
 		openSync(12, "bb-12"),
 		openSync(13, "sync/other/base/deadbeef"),
-		{Number: 14},
+		{Number: 14, CrossRepository: new(bool)},
 	}
 
 	_, err := check(t, w)
@@ -319,7 +376,7 @@ func TestCheck_AFailedCloseOrScanOfAnOlderSyncPullRequestStopsTheCallWithTheErro
 func draftPull(number int) model.PullRequest {
 	draft := true
 
-	return model.PullRequest{Number: number, IsDraft: &draft}
+	return model.PullRequest{Number: number, IsDraft: &draft, CrossRepository: new(bool)}
 }
 
 func TestCheck_ARepeatCallFindsTheBranchTheMergeAndThePullRequest(t *testing.T) {
@@ -355,7 +412,7 @@ func TestCheck_ABaseThatMovedAfterTheSyncBranchWasCutIsMergedIntoTheBranch(t *te
 func TestCheck_AReadySyncPullRequestIsMadeADraftBeforeAMergeMovesItsHead(t *testing.T) {
 	t.Parallel()
 
-	for name, pull := range map[string]model.PullRequest{"ready": {Number: 3, IsDraft: new(bool)}, "no_draft_field": {Number: 3}} {
+	for name, pull := range map[string]model.PullRequest{"ready": {Number: 3, IsDraft: new(bool), CrossRepository: new(bool)}, "no_draft_field": {Number: 3, CrossRepository: new(bool)}} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
@@ -379,7 +436,7 @@ func TestCheck_AFailedDraftCallMergesNothing(t *testing.T) {
 	w := newWorld()
 	w.tips[syncName] = mergedTip
 	w.ahead[syncName+"..."+base] = 1
-	w.pulls = []model.PullRequest{{Number: 3, IsDraft: new(bool)}}
+	w.pulls = []model.PullRequest{{Number: 3, IsDraft: new(bool), CrossRepository: new(bool)}}
 	w.fail["SetDraft:true"] = errDown
 
 	_, err := check(t, w)

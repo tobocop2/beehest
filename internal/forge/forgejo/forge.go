@@ -58,6 +58,8 @@ func (f *Forge) Login(ctx context.Context) (string, error) {
 type repoRead struct {
 	DefaultBranch string `json:"default_branch"`
 	HasActions    *bool  `json:"has_actions"`
+	// OriginalURL is the address that the repository was imported from, or empty.
+	OriginalURL string `json:"original_url"`
 }
 
 // readRepo reads the repository.

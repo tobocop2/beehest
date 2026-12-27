@@ -111,7 +111,7 @@ func (l Lanes) placeKept(ctx context.Context, project, lane, dir, item, head, br
 	}
 
 	if changes != "" {
-		return keptTree(lane, dir, item, changes)
+		return keptTree(dir, item, changes)
 	}
 
 	return l.Clones.Run(ctx, dir, "checkout", "--quiet", "-B", branch, head)
@@ -151,7 +151,7 @@ func (l Lanes) shelve(ctx context.Context, project, lane, dir, item, holds strin
 	}
 
 	if err := l.Clones.Run(ctx, lane, gitWorktree, "move", dir, target); err != nil {
-		return fmt.Errorf("%w. The move to %s failed: %w", keptTree(lane, dir, item, holds), target, err)
+		return fmt.Errorf("%w. The move to %s failed: %w", keptTree(dir, item, holds), target, err)
 	}
 
 	return nil
@@ -217,7 +217,7 @@ func (l Lanes) changes(ctx context.Context, dir, left string) (string, error) {
 	}
 
 	if strings.TrimSpace(status.Stdout) != "" {
-		return "changes that " + left + ". Save what you need", nil
+		return "changes that " + left, nil
 	}
 
 	return "", nil
@@ -249,14 +249,13 @@ func (l Lanes) unpushed(ctx context.Context, dir string, keep ...string) (string
 	}
 
 	if commits := strings.TrimSpace(found.Stdout); commits != "" {
-		return "commits that are on no remote branch (" + strings.ReplaceAll(commits, "\n", "; ") + "). Push or save them", nil
+		return "commits that are on no remote branch (" + strings.ReplaceAll(commits, "\n", "; ") + ")", nil
 	}
 
 	return "", nil
 }
 
-// keptTree is the error for a kept worktree that a fresh run cannot reuse: it names the worktree, what it holds and the command that removes it from its lane.
-func keptTree(lane, dir, item, holds string) error {
-	return fmt.Errorf("%w: the worktree %s of item %s holds %s, remove the worktree with git -C %s worktree remove --force %s, then run the item again",
-		ErrKeptChanges, dir, item, holds, lane, dir)
+// keptTree is the error for a kept worktree that a fresh run cannot reuse: it names the worktree and what it holds. A move of the folder keeps the files only.
+func keptTree(dir, item, holds string) error {
+	return fmt.Errorf("%w: the worktree %s of item %s holds %s. Move that folder away, then run the item again. The moved folder keeps its files, but not its commits. Run no git in it, because git there changes the new worktree of the item", ErrKeptChanges, dir, item, holds)
 }

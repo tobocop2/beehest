@@ -82,7 +82,7 @@ func (o *originReads) nextPull(kind, item string, author bool) (model.Authored, 
 func (o *originReads) ReadPull(_ context.Context, _, item string, author bool) (model.PullFacts, error) {
 	pull, err := o.nextPull("pull", item, author)
 
-	return model.PullFacts{Number: pull.Number, Association: pull.Association}, err
+	return model.PullFacts{Number: pull.Number, Association: pull.Association, Writer: pull.Account, Listed: pull.Listed}, err
 }
 
 func (o *originReads) Preflight(ctx context.Context, project, item string, req preflight.Request, author bool) (preflight.Result, error) {

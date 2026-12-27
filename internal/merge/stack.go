@@ -53,9 +53,13 @@ func (a *attempt) children() ([]int, *refusal) {
 		return nil, refuse(fmt.Sprintf("REFUSE: cannot read #%d's own branch name, so its children cannot be found", a.req.PR))
 	}
 
-	kids, err := a.openOn(branch)
+	kids, others, err := a.openOn(branch)
 	if err != nil {
 		return nil, refuse("REFUSE: cannot read the open pull requests to check for stacked children").failedRead(err).detailed(err.Error())
+	}
+
+	if len(others) > 0 {
+		a.say(fmt.Sprintf("note: open pull requests of other repositories on the branch of #%d: %s. The merge does not wait for them.", a.req.PR, strings.Join(hashed(others), " ")))
 	}
 
 	if len(kids) > 0 {
@@ -65,14 +69,28 @@ func (a *attempt) children() ([]int, *refusal) {
 	return nil, nil
 }
 
-// openOn returns the numbers of the open pull requests whose base is the branch.
-func (a *attempt) openOn(branch string) ([]int, error) {
-	rows, err := a.forge.PRList(a.ctx, listLimit, "--state", "open", "--base", branch, "--json", "number,baseRefName")
+// openOn returns the numbers of the open pull requests whose base is the branch: the children, whose head is in this repository, and the ones of other repositories.
+// An answer that does not say where a head is fails the read.
+func (a *attempt) openOn(branch string) (kids, others []int, err error) {
+	rows, err := a.forge.PRList(a.ctx, listLimit, "--state", "open", "--base", branch, "--json", "number,baseRefName,isCrossRepository")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	return onBranch(rows, branch), nil
+	for _, row := range onBranch(rows, branch) {
+		here, err := row.HeadHere()
+		if err != nil {
+			return nil, nil, err
+		}
+
+		if here {
+			kids = append(kids, row.Number)
+		} else {
+			others = append(others, row.Number)
+		}
+	}
+
+	return kids, others, nil
 }
 
 // leftover stops when a child is still on the branch that the merge deleted. The merge already happened, so the stop leaves the lines of the merge in front of it.
@@ -113,7 +131,7 @@ func (a *attempt) settled(branch string) ([]int, error) {
 	for read := 1; ; read++ {
 		var err error
 
-		if left, err = a.openOn(branch); err != nil || len(left) == 0 || read == settleReads {
+		if left, _, err = a.openOn(branch); err != nil || len(left) == 0 || read == settleReads {
 			return left, err
 		}
 
@@ -136,17 +154,17 @@ func sleep(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// onBranch returns the numbers of the rows whose base is the branch.
-func onBranch(rows []model.PullRequest, branch string) []int {
-	var kids []int
+// onBranch returns the rows whose base is the branch.
+func onBranch(rows []model.PullRequest, branch string) []model.PullRequest {
+	var found []model.PullRequest
 
 	for _, row := range rows {
 		if model.Deref(row.BaseRefName) == branch {
-			kids = append(kids, row.Number)
+			found = append(found, row)
 		}
 	}
 
-	return kids
+	return found
 }
 
 // unstacked returns the children that are not in the stack of the pull request itself, and notes the ones that are.

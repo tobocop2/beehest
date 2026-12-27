@@ -41,21 +41,31 @@ func (s *script) stream(b *starlark.Builtin, args starlark.Tuple, kwargs []starl
 		return nil, err
 	}
 
-	window, err := runStep(s.e, s.ctx, s.nextName(streamKind, call.label)+deadlineSuffix, func(context.Context) (streamWindow, error) {
-		return streamWindow{Until: s.e.deps.Clock.reading().Add(call.wait), Run: call.run}, nil
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	read, err := countedStep(s, streamKind, call.label, func(ctx context.Context) (streamRead, error) {
-		return s.e.streamWait(ctx, call.run, call.from, window.Until)
-	})
+	read, err := s.readStream(call)
 	if err != nil {
 		return nil, err
 	}
 
 	return streamValue(read), nil
+}
+
+// readStream records the deadline of a stream call, then reads the stream until that deadline. A read that ends on it moves the clock of the run by the timeout.
+func (s *script) readStream(call streamArgs) (streamRead, error) {
+	window, err := runStep(s.e, s.ctx, s.nextName(streamKind, call.label)+deadlineSuffix, func(context.Context) (streamWindow, error) {
+		return streamWindow{Until: s.reading().Add(call.wait), Run: call.run}, nil
+	})
+	if err != nil {
+		return streamRead{}, err
+	}
+
+	read, err := countedStep(s, streamKind, call.label, func(ctx context.Context) (streamRead, error) {
+		return s.e.streamWait(ctx, call.run, call.from, s.due(window.Until))
+	})
+	if err == nil && len(read.Entries) == 0 && !read.Ended {
+		s.reached(window.Until)
+	}
+
+	return read, err
 }
 
 // streamWindow is the record of the deadline step of one stream call: the time the wait ends and the run it reads. Status reads it while the call waits.
