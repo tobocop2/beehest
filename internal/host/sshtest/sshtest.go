@@ -57,9 +57,9 @@ type Machine struct {
 	NoFlock     bool   // the machine has no flock command
 	SystemdText string // the first line of systemd-run --version; empty means systemd 255
 	Units       map[string]*Unit
-	Files       map[string]bool // markers and folders, by path
+	Files       map[string]bool   // markers and folders, by path
 	Texts       map[string]string // the text of a file that has one, by path
-	Calls       [][]string      // the remote words of every call, unquoted
+	Calls       [][]string        // the remote words of every call, unquoted
 	Next        int
 	Drops       int    // the number of calls that fail with the ssh exit code before the link comes back
 	DropOn      string // the first word of a command whose call drops once
