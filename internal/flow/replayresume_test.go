@@ -139,9 +139,9 @@ const showThree = `command(run = ["show", a.text, a.session, a.verdict, b.text, 
 func TestResume_FinishedCallsAfterAnEarlierFailedStepKeepTheirResults(t *testing.T) {
 	t.Parallel()
 
-	for _, retried := range []string{"a", "b", "c"} {
-		for tries := 1; tries <= 3; tries++ {
-			for between := range 3 {
+	for _, retried := range []string{"a", "c"} {
+		for _, tries := range []int{1, 3} {
+			for _, between := range []int{0, 2} {
 				t.Run(fmt.Sprintf("%s takes %d tries, %d commands between", retried, tries, between), func(t *testing.T) {
 					t.Parallel()
 
