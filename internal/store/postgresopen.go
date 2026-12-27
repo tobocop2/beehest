@@ -20,6 +20,8 @@ const (
 	makeSchema = `CREATE SCHEMA IF NOT EXISTS ` + config.PostgresSchema
 	// versionTableExists asks whether the table of the schema versions is in the search path. A missing table is an answer and not an error.
 	versionTableExists = `SELECT to_regclass('` + versionTableName + `') IS NOT NULL`
+	// tableCount counts the tables of the schema of beehest that have one of the names in the list that follows it.
+	tableCount = `SELECT count(*) FROM pg_tables WHERE schemaname = $1 AND tablename IN `
 )
 
 // statement is one SQL text with its arguments.
@@ -69,7 +71,7 @@ func beginPostgres(ctx context.Context, database config.Database) (*sql.DB, *sql
 	return db, tx, nil
 }
 
-// migratePostgres reads the schema version first and refuses a store of another version. A current store runs no statement that writes, so a role with no right to create anything opens it,
+// migratePostgres reads the schema version first and refuses a store of another version. A current store, which holds every owned table, runs no statement that writes, so a role with no right to create anything opens it,
 // and no statement waits for the table locks of a writer. A store that is not current takes the lock, makes the schema and the table of the schema versions,
 // reads the version again, runs the statements of the schema and records the version. A store that has no row is new: Postgres holds no state of an older build, so no upgrade statement runs.
 func migratePostgres(ctx context.Context, tx *sql.Tx, file SQLiteFile) error {
@@ -106,7 +108,7 @@ func run(ctx context.Context, tx *sql.Tx, statements ...statement) error {
 	return nil
 }
 
-// schemaCurrent reports whether the store records the schema version of this build. A store with no table of versions or no row is new and gives false. A store of another version is refused.
+// schemaCurrent reports whether the store records the schema version of this build and holds every owned table. A store with no table of versions or no row is new and gives false, and so does a store that an older build of the same version made with fewer tables. A store of another version is refused.
 func schemaCurrent(ctx context.Context, tx *sql.Tx, file SQLiteFile) (bool, error) {
 	var exists bool
 
@@ -125,6 +127,21 @@ func schemaCurrent(ctx context.Context, tx *sql.Tx, file SQLiteFile) (bool, erro
 		return false, fmt.Errorf("the %s store has schema version %d, and this build knows version %d. Use a build that knows version %d", file.Store, version, file.Version, version)
 	}
 
-	// The version row of this build gives true. Any other error of the read gives false and the error.
-	return err == nil, err
+	if err != nil {
+		return false, err
+	}
+
+	return holdsTables(ctx, tx, file)
+}
+
+// holdsTables reports whether the schema of beehest holds every table of the store.
+func holdsTables(ctx context.Context, tx *sql.Tx, file SQLiteFile) (bool, error) {
+	owned := ownedNames(file)
+	list, args := InList(2, owned)
+
+	var tables int
+
+	err := tx.QueryRowContext(ctx, tableCount+list, append([]any{config.PostgresSchema}, args...)...).Scan(&tables)
+
+	return err == nil && tables == len(owned), err
 }
