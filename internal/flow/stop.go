@@ -7,9 +7,6 @@ import (
 	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
-	"github.com/jackc/pgx/v5/pgconn"
-
-	"github.com/tobocop2/beehest/internal/config"
 )
 
 const (
@@ -17,8 +14,10 @@ const (
 	takeoverWait = 5 * time.Second
 	// goneWait is the longest that a stop waits for its workers once the database does not answer.
 	goneWait = 3 * time.Second
-	// goneLook is the time between two looks at the database during a stop.
-	goneLook = time.Second
+	// stopTrip is the longest round trip to the database with which a stop still waits for its workers. A stop makes 40 to 100 round trips.
+	stopTrip = time.Second
+	// goneLook is the time between two reads of the state of the lock during a stop.
+	goneLook = 100 * time.Millisecond
 )
 
 // errLostAtLaunch ends a launch whose engine lost the database before it resumed the runs. Shutdown returns the reason.
@@ -128,7 +127,7 @@ func (e *Engine) endSideWork() {
 
 // sayLeftOpen says on the terminal and in the log that the engine stopped without its database. An engine that lost its lock gives the reason instead.
 func (e *Engine) sayLeftOpen(gone <-chan struct{}) {
-	const line = "the database does not answer, so the engine stops without it. The open runs stay open. Start an engine on this state folder to continue them"
+	const line = "the database does not answer in time, so the engine stops without it. The open runs stay open. Start an engine on this state folder to continue them"
 
 	if !isClosed(gone) || e.holder.reason() != nil {
 		return
@@ -138,7 +137,7 @@ func (e *Engine) sayLeftOpen(gone <-chan struct{}) {
 	e.logger.Warn(line, "lines_held_back", e.outage.over())
 }
 
-// databaseGone returns a channel that closes when this engine lost its database or the Postgres server does not answer. It looks until ctx ends. On SQLite the channel never closes.
+// databaseGone returns a channel that closes when this engine lost its database, or the database answers too late or not at all. It waits until ctx ends. On SQLite the channel never closes.
 func (e *Engine) databaseGone(ctx context.Context) <-chan struct{} {
 	if e.holder == nil {
 		return nil
@@ -147,7 +146,7 @@ func (e *Engine) databaseGone(ctx context.Context) <-chan struct{} {
 	gone := make(chan struct{})
 
 	go func() {
-		for e.holder.reason() == nil && answers(ctx, e.database) {
+		for !e.holder.tooFar() {
 			select {
 			case <-ctx.Done():
 				return
@@ -159,19 +158,6 @@ func (e *Engine) databaseGone(ctx context.Context) <-chan struct{} {
 	}()
 
 	return gone
-}
-
-// answers reports whether the server answers a new connection. A server that refuses it, because it is full for example, answers.
-func answers(ctx context.Context, database config.Database) bool {
-	try, silence, cancel := untilSilent(ctx)
-	defer cancel()
-
-	conn, _, err := openSession(try, database, silence)
-	closeConn(ctx, conn)
-
-	_, refused := errors.AsType[*pgconn.PgError](err)
-
-	return err == nil || (refused && !connectionLost(err))
 }
 
 // inBackground runs work and returns the channel that closes when it returns.

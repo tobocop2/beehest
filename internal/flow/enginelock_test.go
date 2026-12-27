@@ -3,12 +3,16 @@ package flow
 import (
 	"bytes"
 	"context"
+	"io"
 	"log/slog"
 	"net"
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -83,6 +87,8 @@ type cable struct {
 	mu     sync.Mutex
 	cut    bool
 	silent bool
+	// deaf loses only what the server sends, and lame only what the engine sends.
+	deaf, lame bool
 	// delay is the time that each message takes one way, and passed counts the messages.
 	delay  time.Duration
 	passed int
@@ -147,22 +153,24 @@ func (c *cable) join(near net.Conn) {
 
 	c.near, c.far = append(c.near, near), append(c.far, far)
 
-	go c.pump(far, near)
-	go c.pump(near, far)
+	go c.pump(far, near, &c.lame)
+	go c.pump(near, far, &c.deaf)
 }
 
 // pump copies one way. It drops what it reads while the cable is silent.
-func (c *cable) pump(to, from net.Conn) {
+func (c *cable) pump(to, from net.Conn, lost *bool) {
 	text := make([]byte, 32*1024)
 
 	for {
 		count, err := from.Read(text)
 		if err != nil {
+			c.passEnd(to)
+
 			return
 		}
 
 		c.mu.Lock()
-		silent, delay := c.silent, c.delay
+		silent, delay := c.silent || *lost, c.delay
 		c.mu.Unlock()
 
 		if silent {
@@ -179,6 +187,24 @@ func (c *cable) pump(to, from net.Conn) {
 		c.passed++
 		c.mu.Unlock()
 	}
+}
+
+// passEnd tells the other side that a connection ended, unless the cable is cut or silent.
+func (c *cable) passEnd(to net.Conn) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if !c.cut && !c.silent {
+		_ = to.Close()
+	}
+}
+
+// loseAnswers lets only the messages of the engine through, the end of a connection too.
+func (c *cable) loseAnswers() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.deaf = true
 }
 
 // slow makes each message take the time one way.
@@ -296,219 +322,18 @@ func TestEngineLock_ADatabaseThatAnotherEngineTookIsLostWithTheReason(t *testing
 	assert.ErrorContains(t, err, "The open runs stay open")
 }
 
-func TestEngineLock_ADeadSessionOfTheSameEngineIsNoOtherEngine(t *testing.T) {
-	t.Parallel()
-
-	database := storetest.NewPostgres(t)
-	wire, behind := through(t, database)
-	lock := heldLock(t, behind, 0)
-	dead := lockSession(t, database)
-
-	wire.drop()
-	require.Equal(t, dead, lockSession(t, database), "the server keeps the session after a cut of the network")
-	wire.mend()
-
-	soon(t, func() bool {
-		now := lockSession(t, database)
-
-		return now != 0 && now != dead
-	}, "the engine ends its dead session and holds the lock again")
-	require.NoError(t, lock.reason())
-}
-
 func TestEngineLock_AServerThatStaysAwayIsGivenUpWithTheHostAndNotThePassword(t *testing.T) {
 	t.Parallel()
 
 	wire, behind := through(t, storetest.NewPostgres(t))
-	lock := heldLock(t, behind, 700*time.Millisecond)
+	// Several looks fail in this time, and none of them starts it again.
+	lock := heldLock(t, behind, 2500*time.Millisecond)
 
 	wire.end()
 
 	err := requireLost(t, lock)
-	require.ErrorContains(t, err, "lost its connection to the database at "+behind.Host()+" and could not take its lock again within 700ms of the last answer")
+	require.ErrorContains(t, err, "lost its connection to the database at "+behind.Host()+" and got no answer for 2.5s")
 	assert.NotContains(t, err.Error(), behind.URL())
-}
-
-func TestEngineLock_AServerThatGoesSilentIsFoundByThePing(t *testing.T) {
-	t.Parallel()
-
-	wire, behind := through(t, storetest.NewPostgres(t))
-	lock := heldLock(t, behind, 3*time.Second)
-
-	wire.mute()
-
-	err := requireLost(t, lock)
-	require.ErrorContains(t, err, "could not take its lock again")
-	assert.NotContains(t, err.Error(), "no answer came for 2s", "the 3 s since the last answer are over when the ping fails, so no new try begins")
-}
-
-func TestEngineLock_TheTimeToGiveUpStartsAtTheLastAnswer(t *testing.T) {
-	t.Parallel()
-
-	wire, behind := through(t, storetest.NewPostgres(t))
-	conn, _, err := takeFirst(t.Context(), behind)
-	require.NoError(t, err)
-	t.Cleanup(func() { closeConn(t.Context(), conn) })
-
-	began, before := time.Now(), wire.count()
-
-	go func() {
-		for wire.count() < before+2 && t.Context().Err() == nil {
-			time.Sleep(pollEvery)
-		}
-
-		wire.mute()
-	}()
-
-	heard, err := listen(t.Context(), conn)
-	require.Error(t, err)
-	assert.GreaterOrEqual(t, heard.Sub(began), lockLook, "an answered ping starts the time again")
-	assert.GreaterOrEqual(t, time.Since(heard), lockLook, "the ping with no answer does not")
-}
-
-func TestEngineLock_ATryEndsWhenTheServerIsSilent(t *testing.T) {
-	t.Parallel()
-
-	wire, behind := through(t, storetest.NewPostgres(t))
-	wire.mute()
-
-	_, err := (&engineLock{database: behind}).retake(t.Context())
-	require.ErrorContains(t, err, "no answer came for 2s")
-}
-
-func TestEngineLock_ATryThatTheEndCutsIsNotTheReason(t *testing.T) {
-	t.Parallel()
-
-	wire, behind := through(t, storetest.NewPostgres(t))
-	wire.mute()
-
-	_, err := (&engineLock{database: behind}).again(t.Context(), time.Now().Add(100*time.Millisecond), errFake)
-	require.ErrorIs(t, err, errFake)
-}
-
-func TestEngineLock_AnAddressThatDoesNotAnswerLeavesTimeForTheNextOne(t *testing.T) {
-	t.Parallel()
-
-	try, silence, cancel := untilSilent(t.Context())
-	defer cancel()
-
-	dial := hearing(func(ctx context.Context, _, _ string) (net.Conn, error) {
-		<-ctx.Done()
-
-		return nil, ctx.Err()
-	}, silence)
-
-	_, err := dial(try, "tcp", "127.0.0.1:1")
-	require.ErrorIs(t, err, context.DeadlineExceeded)
-	assert.NoError(t, try.Err())
-}
-
-func TestEngineLock_AnEndedConnectionIsNoLockOfAnotherEngine(t *testing.T) {
-	t.Parallel()
-
-	conn, _, err := openSession(t.Context(), storetest.NewPostgres(t), nil)
-	require.NoError(t, err)
-	closeConn(t.Context(), conn)
-
-	err = tryLock(t.Context(), conn)
-	require.Error(t, err)
-	assert.NotErrorIs(t, err, errLockTaken)
-}
-
-func TestEngineLock_EachQuestionTakesOneRoundTrip(t *testing.T) {
-	t.Parallel()
-
-	wire, behind := through(t, storetest.NewPostgres(t))
-	conn, _, err := openSession(t.Context(), behind, nil)
-	require.NoError(t, err)
-	t.Cleanup(func() { closeConn(t.Context(), conn) })
-
-	before := wire.count()
-
-	require.NoError(t, tryLock(t.Context(), conn))
-	assert.LessOrEqual(t, wire.count()-before, 4, "two questions and two answers")
-}
-
-func TestEngineLock_ASlowServerThatAnswersGivesTheLockBack(t *testing.T) {
-	t.Parallel()
-
-	database := storetest.NewPostgres(t)
-	wire, behind := through(t, database)
-	lock := heldLock(t, behind, 0)
-	first := lockSession(t, database)
-
-	wire.slow(300 * time.Millisecond)
-	storetest.Exec(t, database, `SELECT pg_terminate_backend($1::int)`, first)
-
-	soon(t, func() bool {
-		now := lockSession(t, database)
-
-		return now != 0 && now != first
-	}, "the engine holds the lock again, although one try takes longer than lockAnswer")
-	require.NoError(t, lock.reason())
-	assert.True(t, answers(t.Context(), behind))
-}
-
-func TestEngineLock_TheServerFreesTheLockOfADeadMachineAfterTheEngineGaveUp(t *testing.T) {
-	t.Parallel()
-
-	const limits = `SELECT current_setting('tcp_keepalives_idle')::int + current_setting('tcp_keepalives_interval')::int * current_setting('tcp_keepalives_count')::int, ` +
-		`current_setting('tcp_user_timeout')::int, version() LIKE '%linux%'`
-
-	database := storetest.NewPostgres(t)
-
-	for name, take := range map[string]func() (*pgx.Conn, error){
-		"at the start": func() (*pgx.Conn, error) {
-			conn, _, err := takeFirst(t.Context(), database)
-
-			return conn, err
-		},
-		"after a loss": func() (*pgx.Conn, error) { return (&engineLock{database: database}).retake(t.Context()) },
-	} {
-		conn, err := take()
-		require.NoError(t, err, name)
-
-		var (
-			seconds, milliseconds int
-			linux                 bool
-		)
-
-		require.NoError(t, conn.QueryRow(t.Context(), limits).Scan(&seconds, &milliseconds, &linux))
-		closeConn(t.Context(), conn)
-
-		dead := time.Duration(seconds) * time.Second
-		assert.Equal(t, 90*time.Second, dead, name)
-		assert.Greater(t, dead, lockGiveUp+30*time.Second, "the engine has the rest of the time to end its agents")
-
-		if linux {
-			assert.Equal(t, dead, time.Duration(milliseconds)*time.Millisecond, name)
-		}
-
-		soon(t, func() bool { return lockSession(t, database) == 0 }, "the server frees the lock")
-	}
-}
-
-func TestEngineLock_ASecondCutOfTheSameEngineIsNoOtherEngine(t *testing.T) {
-	t.Parallel()
-
-	database := storetest.NewPostgres(t)
-	wire, behind := through(t, database)
-	lock := heldLock(t, behind, 0)
-
-	for range 2 {
-		dead := lockSession(t, database)
-
-		wire.drop()
-		require.Equal(t, dead, lockSession(t, database), "the server keeps the session after a cut of the network")
-		wire.mend()
-
-		soon(t, func() bool {
-			now := lockSession(t, database)
-
-			return now != 0 && now != dead
-		}, "the engine ends its dead session and holds the lock again")
-		require.NoError(t, lock.reason())
-	}
 }
 
 func TestEngineLock_AnAddressThatTheDriverRefusesIsNamedByItsHostAndNotThePassword(t *testing.T) {
@@ -531,12 +356,12 @@ func TestEngineLock_AReleaseEndsTheTriesToTakeTheLockAgain(t *testing.T) {
 	require.NoError(t, err)
 
 	wire.end()
-	soon(t, func() bool { return strings.Contains(seen.String(), "takes the lock again") }, "the engine saw the end of its connection")
+	soon(t, func() bool { return strings.Contains(seen.String(), "the database does not answer") }, "the engine saw that the server is away")
 
 	began := time.Now()
 
 	lock.release()
-	assert.Less(t, time.Since(began), soonBound, "the tries go on for lockGiveUp, 45 s, without the release")
+	assert.Less(t, time.Since(began), soonBound, "the looks go on for lockGiveUp, 75 s, without the release")
 	require.NoError(t, lock.reason(), "a release is no loss")
 }
 
@@ -569,22 +394,6 @@ func engineBehind(t *testing.T, giveUp time.Duration) (*harness, *Engine, *cable
 	soon(t, func() bool { return h.agents.running() == 1 }, "the agent of the run works")
 
 	return h, engine, wire, said
-}
-
-func TestShutdown_AServerThatRefusesAConnectionAnswersAndOneThatIsAwayDoesNot(t *testing.T) {
-	t.Parallel()
-
-	wire, behind := through(t, storetest.NewPostgres(t))
-
-	assert.True(t, answers(t.Context(), behind))
-	assert.True(t, answers(t.Context(), behind.Named("no_such_database")), "the server refuses the connection, so it answers")
-
-	wire.end()
-	assert.False(t, answers(t.Context(), behind))
-
-	nobody, err := config.ParseDatabase(deadAddress())
-	require.NoError(t, err)
-	assert.False(t, answers(t.Context(), nobody))
 }
 
 func TestShutdown_TheEngineHoldsTheDatabaseUntilItsWorkHasEnded(t *testing.T) {
@@ -696,4 +505,383 @@ func TestLaunch_AnEngineOnPostgresWaitsBeforeItResumesOpenRunsOnly(t *testing.T)
 	engine.deps.Clock.Takeover = time.Hour
 
 	require.NoError(t, engine.awaitTakeover(), "SQLite has no wait")
+}
+
+func TestEngineLock_NoLimitOfTheEngineFreesTheLockWhileTheAnswersAreLost(t *testing.T) {
+	t.Parallel()
+
+	database := storetest.NewPostgres(t)
+	wire, behind := through(t, database)
+	lock := heldLock(t, behind, 4*time.Second)
+	first := lockSession(t, database)
+
+	soon(t, func() bool { return sessionsOf(t, database, lock.name) == 2 }, "the engine has a second connection that asks")
+	wire.loseAnswers()
+
+	require.ErrorContains(t, requireLost(t, lock), "the server gave no answer")
+	assert.Equal(t, first, lockSession(t, database), "the engine holds the lock until its agents have ended, although it gave up")
+
+	lock.release()
+	soon(t, func() bool { return lockSession(t, database) == 0 }, "the release frees the lock")
+}
+
+func TestEngineLock_ACutThatEndsKeepsTheSessionOfTheLock(t *testing.T) {
+	t.Parallel()
+
+	database := storetest.NewPostgres(t)
+	wire, behind := through(t, database)
+	lock := heldLock(t, behind, 0)
+	first := lockSession(t, database)
+
+	for range 2 {
+		wire.drop()
+		soon(t, lock.away.Load, "the engine sees that the server is away")
+		wire.mend()
+		soon(t, func() bool { return !lock.away.Load() }, "the engine sees the server again")
+		require.NoError(t, lock.reason(), "the lock of its own session is not the lock of another engine")
+		require.Equal(t, first, lockSession(t, database))
+	}
+}
+
+func TestEngineLock_ASlowServerThatAnswersKeepsTheLock(t *testing.T) {
+	t.Parallel()
+
+	database := storetest.NewPostgres(t)
+	wire, behind := through(t, database)
+	lock := heldLock(t, behind, 0)
+	first := lockSession(t, database)
+
+	soon(t, func() bool { return sessionsOf(t, database, lock.name) == 2 }, "the engine has a second connection that asks")
+	wire.slow(1100 * time.Millisecond)
+
+	before := wire.count()
+	soon(t, func() bool { return wire.count() >= before+6 }, "three looks end")
+	assert.False(t, lock.away.Load())
+	assert.True(t, lock.tooFar(), "a stop would take minutes on this link")
+	assert.Equal(t, first, lockSession(t, database))
+}
+
+func TestEngineLock_TheClocksHaveTheirOrder(t *testing.T) {
+	t.Parallel()
+
+	const (
+		limits = `SELECT current_setting('tcp_keepalives_idle')::int, current_setting('tcp_keepalives_interval')::int * current_setting('tcp_keepalives_count')::int, ` +
+			`current_setting('tcp_user_timeout')::int, version() LIKE '%linux%'`
+		// killAgents is the time that an engine needs from the loss to the end of its agents, with room to spare.
+		killAgents = 3 * time.Second
+	)
+
+	lock := &engineLock{database: storetest.NewPostgres(t), name: "beehest-lock-order"}
+	require.NoError(t, lock.connect(t.Context(), 0))
+	t.Cleanup(func() { lock.hangUp(t.Context()) })
+
+	var (
+		idle, probes, unanswered int
+		linux                    bool
+	)
+
+	require.NoError(t, lock.look.QueryRow(t.Context(), limits).Scan(&idle, &probes, &unanswered, &linux))
+
+	// The last sign of life came up to idle before the cut, and the server counts from it.
+	assert.GreaterOrEqual(t, time.Duration(probes)*time.Second, lockGiveUp+killAgents, "the agents have ended when the server frees the lock")
+
+	if linux {
+		assert.GreaterOrEqual(t, time.Duration(unanswered)*time.Millisecond-time.Duration(idle)*time.Second, lockGiveUp+killAgents)
+	}
+
+	assert.GreaterOrEqual(t, takeoverWait, lookPause+killAgents, "an engine that lost the lock sees it and ends its agents before the next one resumes the runs")
+	assert.Greater(t, lockGiveUp, 2*lookConnect, "a look at a dead address leaves time for the next one")
+}
+
+// sessionsOf counts the sessions of one engine for its lock.
+func sessionsOf(t *testing.T, database config.Database, name string) int {
+	t.Helper()
+
+	conn, err := pgx.Connect(t.Context(), database.URL())
+	require.NoError(t, err)
+
+	defer func() { _ = conn.Close(t.Context()) }()
+
+	var count int
+
+	require.NoError(t, conn.QueryRow(t.Context(), `SELECT count(*) FROM pg_stat_activity WHERE application_name = $1`, name).Scan(&count))
+
+	return count
+}
+
+func TestEngineLock_ARefusedStartLeavesNoSession(t *testing.T) {
+	t.Parallel()
+
+	database := storetest.NewPostgres(t)
+	heldLock(t, database, 0)
+
+	refused := &engineLock{database: sameDatabase(t, database), name: "beehest-lock-refused"}
+	require.ErrorContains(t, refused.takeFirst(t.Context()), "another engine holds this database")
+	soon(t, func() bool { return sessionsOf(t, database, refused.name) == 0 }, "the refused start closes its connection")
+}
+
+func TestEngineLock_ALookThatFailsLeavesNoSession(t *testing.T) {
+	t.Parallel()
+
+	database := storetest.NewPostgres(t)
+	holder := heldLock(t, database, 0)
+
+	other := &engineLock{database: sameDatabase(t, database), name: "beehest-lock-other"}
+	require.ErrorIs(t, other.check(t.Context(), time.Now().Add(soonBound)), errLockTaken)
+	assert.Nil(t, other.look)
+	soon(t, func() bool { return sessionsOf(t, database, other.name) == 0 }, "the look closes its connection")
+	require.NoError(t, holder.reason())
+}
+
+func TestEngineLock_ALookThatFailsLeavesTheSessionOfTheLockAlone(t *testing.T) {
+	t.Parallel()
+
+	database := storetest.NewPostgres(t)
+	lock := heldLock(t, database, 0)
+	first := lockSession(t, database)
+
+	soon(t, func() bool { return sessionsOf(t, database, lock.name) == 2 }, "the engine has a second connection that asks")
+
+	conn, err := pgx.Connect(t.Context(), database.URL())
+	require.NoError(t, err)
+
+	defer func() { _ = conn.Close(context.WithoutCancel(t.Context())) }()
+
+	_, err = conn.Exec(t.Context(), `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = $1 AND pid <> $2`, lock.name, first)
+	require.NoError(t, err)
+
+	soon(t, lock.away.Load, "the look fails")
+	soon(t, func() bool { return !lock.away.Load() }, "the next look gets an answer")
+	assert.Equal(t, first, lockSession(t, database), "a look that fails does not free the lock")
+}
+
+func TestEngineLock_TheTimeToGiveUpCutsALook(t *testing.T) {
+	t.Parallel()
+
+	lock := &engineLock{database: storetest.NewPostgres(t), name: "beehest-lock-late"}
+	require.ErrorIs(t, lock.check(t.Context(), time.Now()), errNoAnswer)
+	assert.Nil(t, lock.look)
+}
+
+func TestEngineLock_AReleaseEndsBothSessionsAndTheNextStartFindsTheLockFree(t *testing.T) {
+	t.Parallel()
+
+	database := storetest.NewPostgres(t)
+	lock, err := lockOn(t, database, 0)
+	require.NoError(t, err)
+	soon(t, func() bool { return sessionsOf(t, database, lock.name) == 2 }, "the engine has a second connection that asks")
+	// A look that the release cuts closes its connection by itself, so the release comes between two looks.
+	soon(t, func() bool { return lock.trip.Load() > 0 }, "the first look has its answer")
+
+	lock.release()
+	assert.Zero(t, lockSession(t, database), "the release waits for the end of the session of the lock")
+	soon(t, func() bool { return sessionsOf(t, database, lock.name) == 0 }, "both sessions end")
+}
+
+func TestEngineLock_AReleaseWaitsForTheServerToEndTheSession(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		near, far := net.Pipe()
+		held := watched(near)
+
+		var over atomic.Bool
+
+		go func() {
+			_, err := io.ReadFull(far, make([]byte, 5))
+			assert.NoError(t, err)
+
+			time.Sleep(lockBye / 2)
+			over.Store(true)
+
+			_ = far.Close()
+		}()
+
+		held.leave()
+		assert.True(t, over.Load(), "the server ended the session before the release returned")
+	})
+}
+
+func TestEngineLock_AReleaseCutsALookThatWaits(t *testing.T) {
+	t.Parallel()
+
+	wire, behind := through(t, storetest.NewPostgres(t))
+	lock, err := lockOn(t, behind, 0)
+	require.NoError(t, err)
+
+	wire.mute()
+	time.Sleep(2 * lookPause)
+
+	released := inBackground(lock.release)
+
+	select {
+	case <-released:
+	case <-time.After(lookAnswer / 2):
+		require.Fail(t, "the release waits for the look")
+	}
+
+	require.NoError(t, lock.reason(), "a release is no loss")
+}
+
+func TestEngineLock_ALockOfAnotherSessionOfThisEngineIsHeld(t *testing.T) {
+	t.Parallel()
+
+	database := storetest.NewPostgres(t)
+	lock := heldLock(t, database, 0)
+
+	same := &engineLock{database: sameDatabase(t, database), name: lock.name}
+	require.NoError(t, same.check(t.Context(), time.Now().Add(soonBound)), "an answer that was lost can leave the lock on a session that the engine closed")
+	same.hangUp(t.Context())
+}
+
+func TestEngineLock_ThisMachineHasNoClockOnTheConnectionOfTheLock(t *testing.T) {
+	t.Parallel()
+
+	lock := heldLock(t, storetest.NewPostgres(t), 0)
+	conn, ok := lock.hold.conn.(*net.TCPConn)
+	require.True(t, ok)
+
+	raw, err := conn.SyscallConn()
+	require.NoError(t, err)
+
+	alive := -1
+
+	require.NoError(t, raw.Control(func(fd uintptr) {
+		alive, err = syscall.GetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_KEEPALIVE)
+	}))
+	require.NoError(t, err)
+	assert.Zero(t, alive, "a keepalive of this machine would free the lock while the agents work")
+}
+
+func TestShutdown_AnEngineThatLostItsDatabaseWaitsForNoAnswer(t *testing.T) {
+	t.Parallel()
+
+	engine := &Engine{holder: &engineLock{lost: make(chan struct{}), why: errFake}}
+	close(engine.holder.lost)
+
+	select {
+	case <-engine.databaseGone(t.Context()):
+	case <-time.After(soonBound):
+		require.Fail(t, "the stop waits for a database that another engine has")
+	}
+}
+
+func TestOutageLog_TheEndOfAnOutageForgetsItsErrors(t *testing.T) {
+	t.Parallel()
+
+	seen, now := &outage{}, time.Now()
+
+	for range 3 {
+		seen.pass("refused", now)
+	}
+
+	assert.Equal(t, 2, seen.over())
+
+	since, written := seen.pass("refused", now)
+	assert.True(t, written, "the first error of the next outage is written in full")
+	assert.Zero(t, since)
+	assert.Zero(t, seen.over())
+}
+
+func TestEngineLock_AnAnswerStartsTheTimeToGiveUpAgain(t *testing.T) {
+	t.Parallel()
+
+	lock := heldLock(t, storetest.NewPostgres(t), 3*time.Second)
+
+	select {
+	case <-lock.Lost():
+		require.Fail(t, "an engine whose looks are answered gave up", lock.reason())
+	case <-time.After(5 * time.Second):
+	}
+}
+
+func TestEngineLock_TheEndOfTheSessionIsSeenAtOnce(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		near, far := net.Pipe()
+		lock := &engineLock{hold: watched(near)}
+
+		require.NoError(t, far.Close())
+		<-lock.hold.ended
+
+		began := time.Now()
+
+		require.True(t, lock.pause(t.Context()))
+		assert.Zero(t, time.Since(began), "the look comes at once")
+		require.True(t, lock.pause(t.Context()))
+		assert.Equal(t, lookPause, time.Since(began), "the next look waits for the pause again")
+	})
+}
+
+// refuseNew makes the server refuse each new connection to the database, and ends the connection of the lock that asks. The session of the lock stays. It returns what lets new connections in again.
+func refuseNew(t *testing.T, database config.Database, lock *engineLock) func() {
+	t.Helper()
+
+	setup, err := pgx.ParseConfig(database.URL())
+	require.NoError(t, err)
+
+	// The server refuses this change from a session of the database itself.
+	conn, err := pgx.Connect(t.Context(), database.Named("postgres").URL())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close(context.WithoutCancel(t.Context())) })
+
+	run := func(statement string, args ...any) {
+		_, err := conn.Exec(context.WithoutCancel(t.Context()), statement, args...)
+		require.NoError(t, err)
+	}
+	allow := func(yes string) {
+		run(`ALTER DATABASE ` + pgx.Identifier{setup.Database}.Sanitize() + ` ALLOW_CONNECTIONS ` + yes)
+	}
+
+	soon(t, func() bool { return sessionsOf(t, database, lock.name) == 2 }, "the engine has a second connection that asks")
+	allow("false")
+	run(`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = $1 AND pid NOT IN (SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND objid = 4131305)`, lock.name)
+
+	return func() { allow("true") }
+}
+
+func TestEngineLock_AServerThatRefusesTheConnectionThatAsksTakesNoLock(t *testing.T) {
+	t.Parallel()
+
+	database := storetest.NewPostgres(t)
+	lock := heldLock(t, database, 4*time.Second)
+	first := lockSession(t, database)
+	allowed := refuseNew(t, database, lock)
+
+	select {
+	case <-lock.Lost():
+		require.Fail(t, "the engine gave up while its lock was held and the server answered", lock.reason())
+	case <-time.After(8 * time.Second):
+	}
+
+	allowed()
+	soon(t, func() bool { return sessionsOf(t, database, lock.name) == 2 }, "the engine asks again")
+	assert.Equal(t, first, lockSession(t, database))
+	require.NoError(t, lock.reason())
+}
+
+func TestEngineLock_AServerThatEndedTheSessionAndRefusesTheEngineIsGivenUp(t *testing.T) {
+	t.Parallel()
+
+	database := storetest.NewPostgres(t)
+	lock := heldLock(t, database, 2*time.Second)
+	refuseNew(t, database, lock)
+	lock.hold.close()
+
+	require.ErrorContains(t, requireLost(t, lock), "got no answer")
+}
+
+func TestShutdown_ADatabaseThatAnswersTooLateIsLeft(t *testing.T) {
+	t.Parallel()
+
+	engine := &Engine{holder: &engineLock{lost: make(chan struct{})}}
+	assert.False(t, engine.holder.tooFar(), "a stop waits for a database that answers in time")
+	engine.holder.trip.Store(int64(stopTrip + 1))
+
+	select {
+	case <-engine.databaseGone(t.Context()):
+	case <-time.After(soonBound):
+		require.Fail(t, "the stop waits for a database that it cannot use")
+	}
 }
