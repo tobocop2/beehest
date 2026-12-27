@@ -120,7 +120,7 @@ func (s *script) waitOutLimit(name string, base *PhaseInput, in PhaseInput, ende
 			s.countFailedRun(name, try, ended.Spend)
 		}
 
-		return limitRecord{}, err
+		return PhaseInput{}, err
 	}
 
 	if in.movesToFallback(*ended.Limit) {
