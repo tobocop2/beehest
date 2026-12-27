@@ -201,7 +201,7 @@ func runRounds_EveryReadAndWriteNamesItsFailureWhenTheLedgerIsClosed(t *testing.
 	require.ErrorContains(t, held.SetRoundItem(ctx, RoundItem{Base: testBase, Round: 1, Item: "12"}), "record item 12 of round 1 of base "+testBase+" in the ledger")
 
 	_, err = held.RunningItems(ctx, testBase, 1)
-	require.ErrorContains(t, err, "read the running items of round 1 of base "+testBase+" in the ledger")
+	require.ErrorContains(t, err, "read the items of round 1 of base "+testBase+" in the ledger")
 
 	_, err = held.IntegrationPR(ctx, testBase, 1)
 	require.ErrorContains(t, err, "read the integration pull request of round 1 of base "+testBase+" in the ledger")
@@ -334,5 +334,5 @@ func TestRunningItems_ARowThatDoesNotReadIsAnErrorThatNamesTheRound(t *testing.T
 	require.NoError(t, err)
 
 	_, err = held.RunningItems(ctx, testBase, 1)
-	require.ErrorContains(t, err, "read the running items of round 1 of base "+testBase+" in the ledger")
+	require.ErrorContains(t, err, "read the items of round 1 of base "+testBase+" in the ledger")
 }

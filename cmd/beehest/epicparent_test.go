@@ -73,7 +73,7 @@ func TestScripts_TheDraftOfAChildFollowsThePullRequestOfItsParent(t *testing.T) 
 
 	for name, lines := range map[string]string{
 		"a parent with no pull request":      itemDone + "grep -count=1 '^integration/s1$' forge/opened-1\n",
-		"a parent with an open pull request": parentPull + itemDone + "grep -count=1 '^500$' forge/opened-2\ngrep -count=1 '^1>2$' forge/links\n",
+		"a parent with an open pull request": parentPull + itemDone + "grep -count=1 '^500$' forge/opened-2\ngrep -count=1 '^1>2$' forge/links\ngrep -count=2 '^review$' calls.log\n",
 		"a parent with a merged pull request": parentPull + "cp merged-at forge/merged-1\n" + itemDone +
 			"grep -count=1 '^integration/s1$' forge/opened-2\n! exists forge/links\n",
 		"a parent whose pull request cannot be read": "cp parent-prs forge/unreadable\n" + strings.Replace(itemRun, "exec beehestround run", "! exec beehestround run", 1) +

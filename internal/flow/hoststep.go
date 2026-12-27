@@ -147,7 +147,7 @@ func (e *Engine) gatesWaiting(project string, list lister) func(cluster string) 
 			return 0, err
 		}
 
-		return gateJobs(list, count, cluster)
+		return e.gateJobs(list, count, cluster)
 	}
 }
 

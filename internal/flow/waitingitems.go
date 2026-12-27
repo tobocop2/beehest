@@ -63,10 +63,10 @@ func (e *Engine) asked(ctx context.Context) (map[string][]string, error) {
 }
 
 // asksPerson reports whether the row is an item run that waits for a person now. set holds the question events that the run set.
-// A queued run holds no place and asks nothing when it never started, or when it belongs to another build, which this engine never starts.
+// A run of another build holds no place, because this engine never starts it. A queued run that never started asks nothing.
 func (e *Engine) asksPerson(row dbos.WorkflowStatus, set []string) (bool, error) {
-	queued := row.Status == dbos.WorkflowStatusEnqueued && (row.Attempts == 0 || row.ApplicationVersion != e.version)
-	if queued || row.Name != itemName {
+	unstarted := row.Status == dbos.WorkflowStatusEnqueued && row.Attempts == 0
+	if unstarted || row.ApplicationVersion != e.version || row.Name != itemName {
 		return false, nil
 	}
 
@@ -152,11 +152,11 @@ func (e *Engine) moveItemsLimit(name string) error {
 		return fmt.Errorf("read the %s queue: %w", name, err)
 	}
 
-	if stored := queue.GetGlobalConcurrency(); stored != nil && *stored == limit {
+	if stored := queue.GetWorkerConcurrency(); stored != nil && *stored == limit {
 		return nil
 	}
 
-	if err := queue.SetGlobalConcurrency(e.ctx, &limit); err != nil {
+	if err := queue.SetWorkerConcurrency(e.ctx, &limit); err != nil {
 		return fmt.Errorf("write the limit %d: %w", limit, err)
 	}
 

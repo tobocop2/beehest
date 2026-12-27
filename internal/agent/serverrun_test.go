@@ -527,6 +527,20 @@ func TestRunner_TheErrorOutputThatAResultKeepsHoldsNoValueOfASecretKeyOfTheConfi
 	}
 }
 
+func TestConfigRedactor_RemovesTheSecretValuesOfTheConfigFilesOfTheUserAndOfTheWorkFolder(t *testing.T) {
+	t.Parallel()
+
+	file, dir := filepath.Join(t.TempDir(), "config.json"), t.TempDir()
+	require.NoError(t, os.WriteFile(file, []byte(`{"apiKey":"made-up-user-key","model":"p/a-long-model"}`), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "opencode.json"), []byte(`{"token":"made-up-work-key"}`), 0o600))
+
+	const text = "p/a-long-model refuses made-up-user-key and made-up-work-key"
+
+	redact := agent.ConfigRedactor(agent.Spec{Adapter: printsConfig{served{claude.New(nil)}, file}, Dir: dir})
+	assert.Equal(t, "p/a-long-model refuses [redacted] and [redacted]", redact(text))
+	assert.Equal(t, text, agent.ConfigRedactor(agent.Spec{Dir: dir})(text), "a run with no adapter has no CLI")
+}
+
 func TestRunner_TheErrorOutputThatAResultKeepsHoldsItsOrdinaryWords(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
 	line := "unknown external_directory rule: provider anthropic/claude not found"
 

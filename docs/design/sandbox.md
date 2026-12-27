@@ -326,7 +326,15 @@ The server is ready when its own stdout carries its listen line and the line nam
 
 ### OpenCode 1.x and a model on this machine
 
-OpenCode 1.x runs a step with no server, so the runner reads the provider from the config. Before a confined step starts, it runs `opencode debug config` under the plan of the step with no network. It reads the base URL of the provider of the model: `options.baseURL` of the provider, else `provider.api` of the model, else `api` of the provider. A step that names no model gets the model of the default agent of the config, else its key `model`. If the config names no default agent, beehest takes the model of `build`, also when the config turns `build` off or hides it. If the config names no model, no port opens and the step gets no note.
+OpenCode 1.x runs a step with no server, so the runner reads the provider from the config. Before a confined step starts, it runs `opencode debug config` under the plan of the step with no network. It reads the base URL of the provider of the model: `options.baseURL` of the provider, else `provider.api` of the model, else `api` of the provider. A step that names no model gets the model of the agent that OpenCode runs, else the key `model` of the config. If the config names no model, no port opens and the step gets no note.
+
+OpenCode 1.x has no command that names this agent, so beehest follows its order:
+
+1. The default agent of the config (`default_agent`). If that agent is off, hidden, a subagent or missing, OpenCode fails the step.
+2. `build`, then `plan`. An agent that is off, hidden or a subagent is left out.
+3. The first other agent of the config. beehest does not read the order of these agents: it takes their model only when all of them have the same one.
+
+If beehest cannot tell the model, no port opens, and the note names the fix: name the model in the step, or correct the agent in the OpenCode config.
 
 If the host is a loopback address, its port joins the loopback list of the plan. No other port of the machine opens. On Linux, such a step needs bubblewrap, as an OpenCode 2.x step does. A provider on another host changes nothing: name its domain in `sandbox(network = [...])` of the step.
 
