@@ -705,6 +705,26 @@ func TestEndNotice_ALongForeignCauseWithASecretIsCutAndRedacted(t *testing.T) {
 	assert.True(t, strings.HasPrefix(text, "Item "), "the text never looks like a flag")
 }
 
+func TestEndNotice_AProviderLimitGivesOneNoticeAfterTheLastWaitWithTheQuotedWordsOfTheProvider(t *testing.T) {
+	t.Parallel()
+
+	h := limitedHarness(t, limitReset)
+	h.facts = notifyFacts(notifyProgram)
+	inTurn(h, refusedByProvider(time.Time{}, 0))
+	engine := started(t, h)
+
+	_, err := engine.Run(testItem, testProject)
+	require.ErrorContains(t, err, "stopped at the provider limit")
+	require.Len(t, h.agents.seen(), overloadWaits+1, "each wait of the backoff is over")
+	require.NoError(t, engine.Shutdown(t.Context()))
+
+	texts := noticeTexts(h)
+	require.Len(t, texts, 1, "a wait for a limit is no failure")
+	assert.Contains(t, texts[0], "The provider said 'You exceeded your current quota.'")
+	assert.Equal(t, 2, strings.Count(texts[0], `"`), "only the quotes of the notice")
+	assert.True(t, strings.HasSuffix(texts[0], "Run beehest resume "+testItem+" to continue it from its last finished step."), texts[0])
+}
+
 func TestEndNotice_TheCommandOfAFailedRunNamesTheFlagThatItsResumeNeeds(t *testing.T) {
 	t.Parallel()
 
