@@ -111,11 +111,8 @@ func item(number int, title, branch string) model.PullRequest {
 	return model.PullRequest{Number: number, Title: title, HeadRefName: text(branch), State: text("MERGED")}
 }
 
-// repo is the repository of the pull requests of a test.
-const repo = "acme/tools"
-
 func request() roundintegration.Request {
-	return roundintegration.Request{Base: round, Into: trunk, Label: "made-by-beehest", Repo: repo}
+	return roundintegration.Request{Base: round, Into: trunk, Label: "made-by-beehest"}
 }
 
 func TestRun_FindsTheOpenPullRequestBeforeAMergedOneAndWritesItsBody(t *testing.T) {
@@ -129,7 +126,7 @@ func TestRun_FindsTheOpenPullRequestBeforeAMergedOneAndWritesItsBody(t *testing.
 	assert.Equal(t, roundintegration.Result{PR: 5, State: "OPEN"}, got)
 	require.Len(t, w.bodies, 1)
 	assert.Contains(t, w.bodies[0], "| #7 | Fix it |")
-	assert.Contains(t, w.bodies[0], "- Refs #12")
+	assert.Contains(t, w.bodies[0], "- Closes #12")
 	assert.Empty(t, w.created)
 }
 
@@ -307,7 +304,7 @@ func TestRun_WritesNothingWhenTheBodyIsAlreadyTheOneTheMergedPullRequestsGive(t 
 
 	merged := []model.PullRequest{item(7, "Fix it", "x")}
 	open := pull(5, "OPEN")
-	open.Body = roundintegration.Body(repo, round, trunk, merged)
+	open.Body = roundintegration.Body(round, trunk, merged)
 	w := &world{found: []model.PullRequest{open}, merged: merged}
 
 	_, err := roundintegration.Run(t.Context(), w, request())
@@ -404,21 +401,21 @@ func TestBody_ListsItemsApartFromSyncsAndNamesEachIssueOnce(t *testing.T) {
 		{Number: 8, Title: "No branch"},
 	}
 
-	body := roundintegration.Body(repo, round, trunk, merged)
+	body := roundintegration.Body(round, trunk, merged)
 
 	assert.Contains(t, body, "Round s1 collects the item pull requests merged into integration/s1.")
 	assert.Contains(t, body, "## Pull requests merged into this branch (5 pull requests)")
 	assert.Less(t, strings.Index(body, "| #3 |"), strings.Index(body, "| #9 |"))
 	assert.Contains(t, body, `| #9 | Pipe \| title |`)
 	assert.Contains(t, body, "## Syncs with the trunk (1 pull request)\n\n#4")
-	assert.Equal(t, 1, strings.Count(body, "- Refs #12"))
-	assert.NotContains(t, body, "#34")
+	assert.Equal(t, 1, strings.Count(body, "- Closes #12"))
+	assert.NotContains(t, body, "Closes #34")
 }
 
 func TestBody_ARoundWithNoItemsSaysSo(t *testing.T) {
 	t.Parallel()
 
-	body := roundintegration.Body(repo, round, trunk, nil)
+	body := roundintegration.Body(round, trunk, nil)
 
 	assert.Contains(t, body, "No item pull request has merged into this branch yet.")
 	assert.NotContains(t, body, "## Syncs")
@@ -430,7 +427,7 @@ func TestBody_ManySyncsAreNumberedOnOneLine(t *testing.T) {
 
 	merged := []model.PullRequest{item(4, "s", "sync/"+round+"/a"), item(6, "s", "sync/"+round+"/b")}
 
-	assert.Contains(t, roundintegration.Body(repo, round, trunk, merged), "## Syncs with the trunk (2 pull requests)\n\n#4, #6")
+	assert.Contains(t, roundintegration.Body(round, trunk, merged), "## Syncs with the trunk (2 pull requests)\n\n#4, #6")
 }
 
 // titled is a pull request that is open with the title and the body that it has now.
