@@ -184,6 +184,13 @@ func TestHostDrain_AHostThatCannotBeBuiltIsAnError(t *testing.T) {
 	require.ErrorIs(t, err, errNoSuchHost)
 }
 
+func TestHostDrain_TheProgramHasTheHostCommands(t *testing.T) {
+	t.Parallel()
+
+	assert.Contains(t, helpOf(t, []string{"host"}), "Take jobs again on a build host that a person drained")
+	assert.Contains(t, helpOf(t, []string{"host", "drain"}), "--reason")
+}
+
 func TestPerson_NamesTheLoginAndTheMachine(t *testing.T) {
 	t.Parallel()
 

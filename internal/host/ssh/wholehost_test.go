@@ -105,6 +105,32 @@ func TestWholeHost_AJobWithNoSlotHoldsTheWholeHostJobBack(t *testing.T) {
 	eventually(t, "the whole-host job starts", alone.started)
 }
 
+func TestWholeHost_AJobThatWaitsForASlotGivesItsShareOfTheHostBack(t *testing.T) {
+	t.Parallel()
+
+	requireFlock(t)
+
+	root := t.TempDir()
+	a, b, c := newEngine(t, root, "a"), newEngine(t, root, "b"), newEngine(t, root, "c")
+
+	first := a.submit("gate", 1)
+	eventually(t, "the first job starts", first.started)
+
+	next := b.submit("gate", 1)
+	eventually(t, "the next job waits for the slot", next.waits)
+
+	alone := c.submitSlot(whole("bench"))
+	eventually(t, "the whole-host job waits", alone.waits)
+	still(t, "the whole-host job started beside a running job", alone.started)
+
+	first.release()
+	eventually(t, "the whole-host job starts although a job waits for a slot", alone.started)
+	still(t, "a job started beside the whole-host job", next.started)
+
+	alone.release()
+	eventually(t, "the next job starts after the whole-host job", next.started)
+}
+
 func TestWholeHost_TwoWholeJobsNeverOverlap(t *testing.T) {
 	t.Parallel()
 
