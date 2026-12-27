@@ -1,8 +1,11 @@
 package ssh_test
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -149,6 +152,82 @@ func TestHostDrain_ADrainThatCannotBeWrittenIsAnError(t *testing.T) {
 	require.NoError(t, os.Rename(filepath.Join(root, "link"), filepath.Join(root, ".beehest", "drain")))
 
 	require.Error(t, h.Drain(t.Context(), note("ana@desk", "")), "the marker is not there after the write, so the host is not drained")
+}
+
+// resumeRunner runs each call on this machine, and removes the marker after each call that names it.
+type resumeRunner struct {
+	localRunner
+
+	marker string
+}
+
+func (r resumeRunner) Run(ctx context.Context, args []string) model.CommandResult {
+	result := r.localRunner.Run(ctx, args)
+
+	if strings.Contains(strings.Join(args, " "), r.marker) {
+		if err := os.RemoveAll(r.marker); err != nil {
+			return model.CommandResult{ExitCode: failed, Stderr: err.Error()}
+		}
+	}
+
+	return result
+}
+
+// fullDisk runs each call on this machine with a limit of zero bytes for each file that it writes.
+type fullDisk struct{ localRunner }
+
+func (r fullDisk) Run(ctx context.Context, args []string) model.CommandResult {
+	words := slices.Index(args, "--") + 2
+
+	return r.localRunner.Run(ctx, slices.Insert(slices.Clone(args), words, "trap '' XFSZ; ulimit -f 0;"))
+}
+
+func TestHostDrain_AResumeDuringTheReadOfTheNoteIsNoError(t *testing.T) {
+	t.Parallel()
+
+	h, root := realHost(t)
+	require.NoError(t, h.Drain(t.Context(), note("ana@desk", "kernel update")))
+
+	h, err := ssh.New("box", configRoot(root), resumeRunner{marker: filepath.Join(root, ".beehest", "drain")})
+	require.NoError(t, err)
+
+	got, drained, err := h.DrainNote(t.Context())
+	require.NoError(t, err)
+	assert.True(t, drained)
+	assert.Equal(t, note("ana@desk", "kernel update"), got)
+
+	_, drained, err = h.DrainNote(t.Context())
+	require.NoError(t, err)
+	assert.False(t, drained)
+}
+
+func TestHostDrain_AMarkerThatCannotBeReadIsAnErrorWithItsReason(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every file")
+	}
+
+	h, root := realHost(t)
+	require.NoError(t, h.Drain(t.Context(), note("ana@desk", "")))
+	require.NoError(t, os.Chmod(filepath.Join(root, ".beehest", "drain"), 0o000))
+
+	_, _, err := h.DrainNote(t.Context())
+	require.ErrorContains(t, err, "ermission denied")
+}
+
+func TestHostDrain_AWriteThatFailsLeavesNoMarkerAndNoOtherFile(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	h, err := ssh.New("box", configRoot(root), fullDisk{})
+	require.NoError(t, err)
+
+	require.Error(t, h.Drain(t.Context(), note("ana@desk", "kernel update")))
+
+	files, err := os.ReadDir(filepath.Join(root, ".beehest"))
+	require.NoError(t, err)
+	assert.Empty(t, files, "an empty marker would drain the host with no name on record")
 }
 
 func TestHostDrain_AReadThatFailsIsAnErrorAndNeverAnOpenHost(t *testing.T) {
