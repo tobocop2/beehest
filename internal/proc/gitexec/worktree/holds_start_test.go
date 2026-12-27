@@ -52,6 +52,34 @@ func TestLanes_HoldsAgreesWithTheCommitThatTheNextWorktreeStartsWith(t *testing.
 
 			return tip
 		}},
+		"the_branch_was_force_pushed_and_the_item_has_no_clone": {change: func(t *testing.T, r *laneRig, dir string) string {
+			t.Helper()
+			r.removeTree(t, item, dir)
+			require.NoError(t, os.Rename(worktree.LaneOf(r.clone, item), filepath.Join(t.TempDir(), "gone")))
+			git(t, r.remote, "checkout", "-q", "--detach", "main")
+			tip := commit(t, r.remote, "another history")
+			git(t, r.remote, "branch", "-f", item, tip)
+			git(t, r.remote, "checkout", "-q", "main")
+
+			return tip
+		}},
+		"the_clone_of_the_item_lacks_the_branch": {change: func(t *testing.T, r *laneRig, dir string) string {
+			t.Helper()
+			tip := out(t, dir, "rev-parse", "HEAD")
+			r.removeTree(t, item, dir)
+			git(t, worktree.LaneOf(r.clone, item), "branch", "-q", "-D", item)
+
+			return tip
+		}},
+		"the_clone_of_the_item_lacks_the_branch_and_the_base_has_the_commit": {want: true, change: func(t *testing.T, r *laneRig, dir string) string {
+			t.Helper()
+			r.removeTree(t, item, dir)
+			git(t, worktree.LaneOf(r.clone, item), "branch", "-q", "-D", item)
+			tip := out(t, r.remote, "rev-parse", "main")
+			commit(t, r.remote, "the base moved")
+
+			return tip
+		}},
 		"the_branch_is_behind_the_base": {want: true, change: func(t *testing.T, r *laneRig, dir string) string {
 			t.Helper()
 			r.removeTree(t, item, dir)

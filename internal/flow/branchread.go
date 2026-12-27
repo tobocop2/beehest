@@ -83,7 +83,7 @@ func (s *script) readRemoteBranch(ctx context.Context, item string) (stepResult,
 	return stepResult{Outputs: remoteBranchOutputs(read)}, nil
 }
 
-// fillBranch reads the branches of the remote once. Only a branch of the item that is there needs the clone and the lane of the item.
+// fillBranch reads the branches of the remote once. Only a branch of the item that is there needs the clone of the project.
 func (s *script) fillBranch(ctx context.Context, item string, read *model.RemoteBranch) error {
 	heads, err := s.e.deps.Trees.Heads(ctx, s.in.Project)
 	if err != nil {

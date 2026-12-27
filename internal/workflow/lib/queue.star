@@ -45,8 +45,8 @@ def _stream_of(value):
 
 def _again(run, item, held, name, hold, own):
     """The state of a stopped row when its stop is read again, with the reason and the code of the stop that stands.
-    The stop of a run that began on a held item is clear when no hold is set now. The stop of a claim_stop step with one of the CLAIM_CODES is read by claim_stop, which judges the cause.
-    A code from 10 needs own logins, so without them the stop stays. A stop of any other step stays, and so does a stop that claim_stop still gives."""
+    The stop of a run that began on a held item is clear when no hold is set now. The stop of a claim_stop step with one of the codes 8, 9, 10, 11 and 13 is read by claim_stop, which judges the cause.
+    The codes 10, 11 and 13 need own logins, so without them the stop stays. A stop of any other step stays, and so does a stop that claim_stop still gives."""
     stays = struct(state = "stopped", reason = run["stop_reason"], code = run["stop_code"])
     step, code = run["stop_step"], run["stop_code"]
     if step == HELD_STEP and code == HELD_CODE:

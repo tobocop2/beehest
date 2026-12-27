@@ -205,7 +205,7 @@ func (l Lanes) addArgs(ctx context.Context, lane, dir, item, revision string) ([
 	}
 
 	branch := model.ItemBranch(item)
-	if l.hasBranch(ctx, lane, branch) {
+	if l.Clones.Local(lane).Run(proc.WithReadOnly(ctx), []string{gitRevParse, "--verify", "--quiet", "refs/heads/" + branch}).ExitCode == 0 {
 		return []string{gitWorktree, gitAdd, dir, branch}, l.prune(ctx, lane)
 	}
 
@@ -214,7 +214,8 @@ func (l Lanes) addArgs(ctx context.Context, lane, dir, item, revision string) ([
 
 // Holds reports whether the next run of the item starts with the commit tip. A run starts from the branch of the item when its lane has that branch,
 // and from the base else, as Add does. A round item always starts from its base. An empty base means the base branch of the project.
-// It makes the lane when it is missing. A lane whose config the engine refuses is an error.
+// Holds makes no lane and changes none. It fetches the base into the clone of the project, when the disk holds the floor of the project.
+// A read of git that gives no answer is an error.
 func (l Lanes) Holds(ctx context.Context, project, item, base, tip string) (held bool, err error) {
 	found, err := l.Clones.Project(project)
 	if err != nil {
@@ -232,24 +233,57 @@ func (l Lanes) Holds(ctx context.Context, project, item, base, tip string) (held
 
 // holdsLocked is Holds while it holds the lock of the clone.
 func (l Lanes) holdsLocked(ctx context.Context, project config.Project, clone, item, base, tip string) (bool, error) {
+	if err := l.Disk(ctx, project.Name); err != nil {
+		return false, fmt.Errorf("read the branch of item %s: %w", item, err)
+	}
+
 	revision, err := l.Clones.refresh(ctx, project, clone, item, "", base)
 	if err != nil {
 		return false, err
 	}
 
-	lane, err := l.Clones.lane(ctx, project, clone, item)
+	dir, start, err := l.startOf(ctx, clone, item, revision)
 	if err != nil {
 		return false, err
 	}
 
-	if _, round := model.RoundBase(item); !round && l.hasBranch(ctx, lane, model.ItemBranch(item)) {
-		revision = "refs/heads/" + model.ItemBranch(item)
+	// A commit that the repository does not have is in none of its histories.
+	if has, err := l.says(ctx, dir, "cat-file", "-e", tip); !has {
+		return false, err
 	}
 
-	return l.Clones.Run(proc.WithReadOnly(ctx), lane, "merge-base", "--is-ancestor", tip, revision) == nil, nil
+	return l.says(ctx, dir, "merge-base", "--is-ancestor", tip, start)
 }
 
-// hasBranch reports whether the lane has the branch.
-func (l Lanes) hasBranch(ctx context.Context, lane, branch string) bool {
-	return l.Clones.Local(lane).Run(proc.WithReadOnly(ctx), []string{gitRevParse, "--verify", "--quiet", "refs/heads/" + branch}).ExitCode == 0
+// startOf returns the repository and the revision that the next worktree of the item starts at: the branch of the item in its lane when the lane has it, and
+// revision in the clone of the project else.
+func (l Lanes) startOf(ctx context.Context, clone, item, revision string) (dir, start string, err error) {
+	if _, round := model.RoundBase(item); round {
+		return clone, revision, nil
+	}
+
+	lane := LaneOf(clone, item)
+	// A lane that cannot be read fails at the read of its branch.
+	if _, err := os.Stat(filepath.Join(lane, ".git")); errors.Is(err, os.ErrNotExist) {
+		return clone, revision, nil
+	}
+
+	branch := "refs/heads/" + model.ItemBranch(item)
+	if has, err := l.says(ctx, lane, gitRevParse, "--verify", "--quiet", branch); !has {
+		return clone, revision, err
+	}
+
+	return lane, branch, nil
+}
+
+// says runs a read of git in dir that answers yes with the exit code 0 and no with the exit code 1. Each other end, also of a context that ended, is an error.
+func (l Lanes) says(ctx context.Context, dir string, args ...string) (bool, error) {
+	out := l.Clones.Local(dir).Run(proc.WithReadOnly(ctx), args)
+	if out.ExitCode == 1 {
+		return false, nil
+	}
+
+	err := GitExit(args[0], dir, out)
+
+	return err == nil, err
 }

@@ -341,7 +341,7 @@ A forge without the ability `posting reviews` fails the step with `ErrNoCapabili
 `remote_branch(id, name)` reads the branch of the item on the remote and returns `branch`, `found`, `sha`, `held` and `unread`.
 
 - `held` is true when the next run of the item starts with the commit `sha`: when the clone of the item has the branch of the item, that branch has the commit, and else the base has it. A round item starts from its base alone.
-- The call reads the branches of the remote once. It fetches the base and makes the clone of the item only when the branch is there.
+- The call reads the branches of the remote once. It fetches the base into the clone of the project only when the branch is there. It makes no clone of an item. When the free space is under `host.disk_floor_gb`, it fetches nothing and gives `unread`.
 - A remote that cannot be read gives `unread` true and `found` false. The run log says why, and the run goes on.
 - The read is a recorded step. A run that passed this place with an earlier version of the engine keeps no read: it gets `found` false and records nothing. A project with no repository refuses the call. In a dry run, a branch that is found has `held` true.
 
@@ -697,7 +697,7 @@ If no open pull request has the item as its head branch, the call searches the o
 2. The author. An open pull request by a login that is not in `own["logins"]` gives CLAIMED, exit code 10.
 3. The `hold` label gives HELD, exit code 9. An empty `hold` holds nothing.
 4. The branch of the item on the remote, when `own` has logins and `own_draft` is 0. The call reads it with `remote_branch`. A branch with commits that a new run does not start with stops the item: DRAFT, exit code 8, under a draft, and BRANCH, exit code 13, else. The reason names the branch, its last commit and the pull request on it, and says in words how to keep the commits and start again. It gives no command. A new run cannot start from those commits, so the owner finishes them by hand or sets them aside. A draft on the tip of the branch is no stop when a new run starts with that commit. A remote that cannot be read is no stop, and the push at the end of the run refuses such a branch.
-5. A draft gives DRAFT, exit code 8. `own_draft` is the number of a draft that the run opened itself, and that one draft is no stop. A call that leaves it out stops at every draft. The value must be a whole number of 0 or more. The loop of the example passes the number that `pr_open` returned, so a draft with another number still stops the loop. The child run returns that number as the field `pr` of its value, and the batch intake of the round passes it, because the pull request stays a draft until the merge marks it ready.
+5. A draft gives DRAFT, exit code 8. `own_draft` is the number of a draft that the run opened itself, and that one draft is no stop. A call that leaves it out stops at every draft, except the draft of item 4. The value must be a whole number of 0 or more. The loop of the example passes the number that `pr_open` returned, so a draft with another number still stops the loop. The child run returns that number as the field `pr` of its value, and the batch intake of the round passes it, because the pull request stays a draft until the merge marks it ready.
 
 An empty `own` checks no assignee and no author.
 

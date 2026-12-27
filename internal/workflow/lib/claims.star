@@ -69,7 +69,7 @@ def claim_stop(name, id = "", hold = "", own = {}, own_draft = 0):
     With own logins and no own_draft, the call also reads the branch of the item on the remote. Commits on it that a new run does not start with stop the item, with code 8 under a draft and 13 else.
     A draft on the tip of a branch whose commits a new run starts with is no stop. A remote that cannot be read is no stop: the push at the end refuses such a branch.
     own is {"logins": [...]}. A pull request of another author, and an assignee of the pull request or of a linked issue who is not in the list, claim the item. An empty list checks neither.
-    hold is the label that holds an item, and an empty hold holds nothing. own_draft is the number of the draft that the run opened itself, and that draft is no stop. Zero means that every draft stops.
+    hold is the label that holds an item, and an empty hold holds nothing. own_draft is the number of the draft that the run opened itself, and that draft is no stop. Zero means that every draft stops, except a draft on the tip of a branch that a new run starts with.
     name makes the step names of the call unique. A stop of the item of the run shows as the step claim_stop:<name> in the result of the run.
     A read that fails, or a read with no draft flag or label list, ends the run with an error and never passes. With own logins set, so does a read with no assignee list or a body link that is not an int, unless an assignee of the pull request that is not own can be read: that assignee stops first.
     """
