@@ -26,7 +26,7 @@ const serveLong = "Keep an engine up on the state folder, in the foreground.\n\n
 	"A beehest run on the same state folder gives its item to this engine and prints the result. The agents.max_concurrent limit applies to all of them. " +
 	"The review poll is off while agents.review_poll_minutes is 0: under beehest serve, set 60.\n\n" +
 	"SIGINT and SIGTERM stop the engine. The open runs stay open, and the next engine resumes them. A second signal during the stop exits at once with code 130. " +
-	"A second engine on the same state folder is refused. On Postgres, an engine that loses its database for a short time goes on when the database is back. It stops with code 1 after 45 seconds, or when another engine took the database. beehest serve starts no daemon and writes no pid file: run it from launchd or systemd, as docs/serve.md shows."
+	"A second engine on the same state folder is refused. On Postgres, an engine that loses its database for a short time goes on when the database is back. It stops with code 1 after 75 seconds without an answer, or when another engine took the database. beehest serve starts no daemon and writes no pid file: run it from launchd or systemd, as docs/serve.md shows."
 
 func (f flowCommands) serveCommand() *cobra.Command {
 	var flag string
