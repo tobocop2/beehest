@@ -377,5 +377,5 @@ func TestRestartText_EveryStopTextInTheExamplesAndTheLibraryThatNamesAResumeHold
 
 	assert.Greater(t, scanned, 10, "the scan reads the workflow files")
 	assert.Greater(t, stops, 8, "the scan finds the stop texts")
-	assert.Equal(t, []string{"../examples/ticket-pipeline/partition.star"}, timeouts, "one wait timeout stop is left alone, in the ticket pipeline")
+	assert.Equal(t, []string{"../examples/ticket-pipeline/backfill.star", "../examples/ticket-pipeline/partition.star"}, timeouts, "a resume asks the question of a wait timeout again, so these two stops hold their own sentence")
 }
