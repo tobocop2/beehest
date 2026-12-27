@@ -147,7 +147,7 @@ pr_edit.failure: "raise" ends the run when the edit fails. "return" gives the ca
 pr_edit.forbid_text: the list of RE2 patterns that no line of the title or the body may match.
 pr_edit.name: the suffix of the name of the step in the record.
 pr_checks.pr: the number of the pull request. It is the pull request of the item when left out.
-pr_checks.require: the names of the checks that must be present. A name that no check has leaves the state pending, and the result lists it in missing.
+pr_checks.require: the names of the checks that must be present. A name that no check has, or whose checks are all skipped, leaves the state pending, and the result lists it in missing.
 pr_checks.name: the suffix of the name of the step in the record.
 pr_feedback.pr: the number of the pull request. It is the pull request of the item when left out.
 pr_feedback.authors: the logins whose threads the call keeps. A thread of a listed login stays when its state fits the state keyword, and a thread of any other login goes.
@@ -279,7 +279,7 @@ spawn.entry: the function of the workflow file that each run calls with its item
 spawn.base: the branch at which the worktree of each run is cut. The call uses the base of the round item when left out. For a round item it must equal the base of the round.
 spawn.name: the suffix of the name of the step in the record.
 spawn.retries: the number of times that gather or first_of starts a run again after it fails, from 0 to 10. A run that was canceled by hand is not started again. The call uses 0 when left out.
-spawn.on_open: what the call does with an item that has an open run. "join" fails the call. "replace" cancels the open run with its children and starts the next attempt. The call uses "join" when left out.
+spawn.on_open: what the call does with an item that has an open run. "join" fails the call, except that a resumed run goes on with an open run that it spawned itself. "replace" cancels the open run with its children and starts the next attempt. The call uses "join" when left out.
 spawn.again: with true, an item whose last run succeeded starts its next attempt, and with false the call reuses that run and starts nothing. Use true for an item that a queue read as ready. The call uses false when left out.
 round_cut.old: the name of the old round branch. The open pull requests that target it move to the new branch.
 round_cut.new: the name of the new round branch, such as round-ii. The text after its last dash is the number of the round and is not empty.

@@ -96,6 +96,8 @@ How the backend fills the gaps of the instance:
 - The association of an author is derived with up to two reads: a member of the organization of the owner, or a collaborator. The owner of the repository needs no read. A failed read is an error, never none.
 - The instance gives the id of a commit where the tree id of the commit belongs. The tree id of a commit is the id that `git mktree --missing` gives the top entries of the commit, in a new bare repository that the backend removes after, so it equals the tree id that a gate computes with git. The host needs `git`.
 - A status of a check that is `warning`, `failure`, `error` or unknown fails closed.
+- Forgejo 15 and older, and Gitea, send the state `success` for a skipped job, with the description `Has been skipped`. The backend reads that status as skipped. Forgejo 17.0.2 sends the state `skipped`.
+- Forgejo and Gitea do not start a workflow for the type `ready_for_review`.
 - The instance lists a request for a review beside the reviews. The backend drops it, and it drops the request of an account that has a review.
 - The instance names the rule of a protected branch only to an admin of the repository. A read with another token is an error, not a guess.
 - The search takes a date as a time in UTC, because the instance refuses a date alone.

@@ -227,7 +227,14 @@ func (s *script) planRuns(call spawnCall) ([]spawnedRun, error) {
 		return nil, fmt.Errorf("entry %q is not a function of the workflow file. Add def %s(item)", call.entry, call.entry)
 	}
 
-	return countedStep(s, "spawn", call.label, func(c context.Context) ([]spawnedRun, error) { return s.e.planSpawn(c, s.in, ids, policy, call.again) })
+	return countedStep(s, "spawn", call.label, s.spawnPlan(ids, policy, call.again))
+}
+
+// spawnPlan is the step of a spawn call, which knows the run that spawns and what its earlier calls returned.
+func (s *script) spawnPlan(ids []string, policy workflow.OnOpen, again bool) func(context.Context) ([]spawnedRun, error) {
+	by := spawner{run: workflowID(s.ctx), returned: s.returnedRuns()}
+
+	return func(c context.Context) ([]spawnedRun, error) { return s.e.planSpawn(c, s.in, ids, policy, again, by) }
 }
 
 // itemsQueueOf is the name of the items queue of the runs at a depth. A run that a user started is at depth 0 and has the queue roots, so no parent shares a queue with its children.
@@ -280,18 +287,19 @@ func (s *script) checkItem(id string, seen map[string]bool) error {
 
 // planSpawn decides, for each item, which run gather waits for. It is one recorded step, so a replay reads the plan, cancels nothing again and picks no login again.
 // With the policy replace, the open run of an item is canceled first, so planOne finds a canceled run and plans the next attempt. A round item also writes its round and the planned runs to the ledger.
-func (e *Engine) planSpawn(ctx context.Context, in ItemInput, ids []string, policy workflow.OnOpen, again bool) ([]spawnedRun, error) {
+func (e *Engine) planSpawn(ctx context.Context, in ItemInput, ids []string, policy workflow.OnOpen, again bool, by spawner) ([]spawnedRun, error) {
 	plan := make([]spawnedRun, 0, len(ids))
 
 	var taken []string
 
 	for _, id := range ids {
-		one, err := e.planReplacing(ctx, in, id, taken, policy, again)
+		one, open, err := e.planItem(ctx, in, id, taken, policy, again, by)
 		if err != nil {
 			return nil, err
 		}
 
-		if one.Start {
+		// An open run counts for its login already.
+		if one.Start && !open {
 			taken = append(taken, one.Login)
 		}
 
@@ -299,6 +307,50 @@ func (e *Engine) planSpawn(ctx context.Context, in ItemInput, ids []string, poli
 	}
 
 	return plan, e.recordRound(ctx, in.Item, plan)
+}
+
+// planItem plans one item of a spawn call: the open run of it that the call gets back, or the plan after the replace that the call asks for.
+// open says that the run is one that is open already.
+func (e *Engine) planItem(ctx context.Context, in ItemInput, id string, taken []string, policy workflow.OnOpen, again bool, by spawner) (one spawnedRun, open bool, err error) {
+	if one, open, err = e.ownOpenRun(in, id, policy, by); open || err != nil {
+		return one, open, err
+	}
+
+	one, err = e.planReplacing(ctx, in, id, taken, policy, again)
+
+	return one, false, err
+}
+
+// returnedRuns is each run that the script holds: the runs that spawn and round_pass returned, and the latest attempt that gather or first_of started for one.
+func (s *script) returnedRuns() []spawnedRun {
+	runs := slices.Clone(s.spawned)
+	for _, last := range s.retried {
+		runs = append(runs, last.run)
+	}
+
+	return runs
+}
+
+// spawner is the run that plans a spawn call: its id and the runs that its script holds, see returnedRuns.
+type spawner struct {
+	run      string
+	returned []spawnedRun
+}
+
+// ownOpenRun is the open run of the item that the spawning run started and that its script does not hold, and says whether there is one.
+// A resume goes back to an early step and plans the later spawn calls again. Their runs are open then, because the resume reopened them, and they go on.
+// With on_open="replace" such a run is replaced, as each open run is. A run that another build stored is refused: no engine of this build starts it.
+func (e *Engine) ownOpenRun(in ItemInput, id string, policy workflow.OnOpen, by spawner) (spawnedRun, bool, error) {
+	last, found, err := latestRun(e.store(), id)
+	if err != nil || !found || policy == workflow.OnOpenReplace || last.terminal() || last.Status.ParentWorkflowID != by.run || last.Status.ApplicationVersion != e.version ||
+		slices.ContainsFunc(by.returned, func(one spawnedRun) bool { return one.Run == last.Status.ID }) {
+		return spawnedRun{}, false, err
+	}
+
+	started, err := last.input()
+	one := spawnedRun{Item: id, Run: last.Status.ID, Login: started.Login, Start: true, Priority: uint(last.Status.Priority), StartLimited: e.startLimited(in)}
+
+	return one, true, err
 }
 
 // spawnCap is the deepest level at which a run of the project may start: its max_spawn_depth, at most the depth of the deepest items queue of the engine.
@@ -320,9 +372,9 @@ func (e *Engine) planOne(ctx context.Context, in ItemInput, id string, taken []s
 	case err != nil:
 		return spawnedRun{}, err
 	case found && !last.terminal():
-		return spawnedRun{}, openRunError(last, id, in.Project)
+		return spawnedRun{}, openRunError(last, id, in.Project, e.version)
 	case found && last.failed():
-		return spawnedRun{}, failedError(last, id)
+		return spawnedRun{}, failedError(last, id, e.version)
 	case found && last.Status.Status == dbos.WorkflowStatusSuccess && !again:
 		return spawnedRun{Item: id, Run: last.Status.ID}, nil
 	}
@@ -334,7 +386,7 @@ func (e *Engine) planOne(ctx context.Context, in ItemInput, id string, taken []s
 func (e *Engine) refuseOpenPass(id string) error {
 	pass, err := e.asClient().passPlan(id, attemptPlan{})
 	if err == nil && pass.Join != "" {
-		return openRunRefusal(id, pass.Join)
+		return openRunRefusal(run{Status: dbos.WorkflowStatus{ID: pass.Join, ApplicationVersion: e.version}}, id, e.version)
 	}
 
 	return err
@@ -375,17 +427,12 @@ func (e *Engine) itemsPlace(ctx context.Context, project, id string) (uint, erro
 }
 
 // openRunError tells why spawn does not start an item that has an open run, and how to end that run.
-func openRunError(open run, item, project string) error {
-	if err := startProject(open, item, project); err != nil {
+func openRunError(open run, item, project, version string) error {
+	if err := startProject(open, item, project, version); err != nil {
 		return err
 	}
 
-	return openRunRefusal(item, open.Status.ID)
-}
-
-// openRunRefusal is the refusal to start an item whose run with the id open is open.
-func openRunRefusal(item, open string) error {
-	return fmt.Errorf("item %s has an open run, %s. Run beehest status to see it, or beehest cancel %s to end it, then start this item again", item, open, item)
+	return openRunRefusal(open, item, version)
 }
 
 // startRuns starts the runs of the plan as child workflows of this run, one level deeper, on the items queue of that depth. The call is outside a step, so the library records each child.
@@ -589,9 +636,16 @@ type look struct {
 	out      childOutcome
 }
 
-// gatherRule is how a gather step waits: raise cancels the open runs at the first failure, and end, when set, is the deadline of the group,
+// parentRun is the run that waits for the runs it spawned: its id and its item.
+type parentRun struct{ id, item string }
+
+// self is the run of the script as a parent.
+func (s *script) self() parentRun { return parentRun{workflowID(s.ctx), s.in.Item} }
+
+// gatherRule is how a gather step waits: parent is the run that waits, raise cancels the open runs at the first failure, and end, when set, is the deadline of the group,
 // with what onTimeout does to the runs that are still open then.
 type gatherRule struct {
+	parent    parentRun
 	raise     bool
 	end       time.Time
 	onTimeout workflow.OnTimeout
@@ -631,7 +685,7 @@ func (e *Engine) gatherOnce(in ItemInput, refs []spawnedRun, rule gatherRule, fi
 		return gathered{}, false, err
 	}
 
-	if done, over, err := e.waitDone(in.Item, looks, *fired); over {
+	if done, over, err := e.waitDone(rule.parent, looks, *fired); over {
 		return done, true, err
 	}
 
@@ -639,7 +693,7 @@ func (e *Engine) gatherOnce(in ItemInput, refs []spawnedRun, rule gatherRule, fi
 		return gathered{}, false, nil
 	}
 
-	done, err := e.atDeadline(in.Item, looks, *fired, rule.onTimeout)
+	done, err := e.atDeadline(rule.parent, looks, *fired, rule.onTimeout)
 
 	return done, true, err
 }
@@ -647,7 +701,7 @@ func (e *Engine) gatherOnce(in ItemInput, refs []spawnedRun, rule gatherRule, fi
 // atDeadline ends the wait of gather at the deadline of the group, with the priced outcomes of every run. Each open run reads ok False with the error
 // "deadline". With return it reads open True and goes on. With cancel its id goes to Expired, and the step after the wait cancels it: this step cancels
 // nothing, so its record cannot follow a cancel.
-func (e *Engine) atDeadline(parent string, looks []look, fired raiseResult, mode workflow.OnTimeout) (gathered, error) {
+func (e *Engine) atDeadline(parent parentRun, looks []look, fired raiseResult, mode workflow.OnTimeout) (gathered, error) {
 	expired := deadlineOutcomes(looks, mode)
 
 	done, err := e.priced(parent, looks, fired)
@@ -724,7 +778,7 @@ func (e *Engine) cancelRefs(project string, refs []spawnedRun) ([]string, error)
 // gatherRule makes the rule of the wait of a gather call. A call that sets a timeout records its deadline first, as the step gather:<label>#<n>.deadline before
 // the gather step, so a replay keeps the first deadline. A call with no timeout has no deadline and records nothing.
 func (s *script) gatherRule(call gatherCall) (gatherRule, error) {
-	rule := gatherRule{raise: call.fail == failRaise, onTimeout: call.mode}
+	rule := gatherRule{parent: s.self(), raise: call.fail == failRaise, onTimeout: call.mode}
 	if call.wait <= 0 {
 		return rule, nil
 	}
@@ -739,7 +793,7 @@ func (s *script) gatherRule(call gatherCall) (gatherRule, error) {
 
 // waitDone reports whether the wait of gather is over, and the output of the step when it is. A run that failed with retries left ends the wait first,
 // with the places of the runs that gather starts again. Otherwise the wait is over when no run is open, and the output holds the priced outcomes of every run.
-func (e *Engine) waitDone(parent string, looks []look, fired raiseResult) (gathered, bool, error) {
+func (e *Engine) waitDone(parent parentRun, looks []look, fired raiseResult) (gathered, bool, error) {
 	if retry := retrying(looks); len(retry) > 0 {
 		return gathered{Retry: retry}, true, nil
 	}
@@ -755,7 +809,7 @@ func (e *Engine) waitDone(parent string, looks []look, fired raiseResult) (gathe
 
 // priced builds the output of the gather step from the reads of runs that ended, with the spend of each run and of every run below it.
 // The spend is read once, when the wait is over, so a poll of the wait walks no tree.
-func (e *Engine) priced(parent string, used []look, fired raiseResult) (gathered, error) {
+func (e *Engine) priced(parent parentRun, used []look, fired raiseResult) (gathered, error) {
 	priced := slices.Clone(used)
 
 	for i := range priced {
@@ -789,7 +843,7 @@ func (e *Engine) cancelOnFailure(project string, looks []look) (raiseResult, err
 }
 
 // settled builds the output of the gather step from the reads of runs that all ended. fired.trigger is the index of the run that made fail="raise" cancel the others, or -1.
-func settled(parent string, looks []look, fired raiseResult) gathered {
+func settled(parent parentRun, looks []look, fired raiseResult) gathered {
 	done := gathered{Outcomes: make([]childOutcome, len(looks)), Canceled: fired.canceled}
 
 	for i, l := range looks {
@@ -798,11 +852,7 @@ func settled(parent string, looks []look, fired raiseResult) gathered {
 
 	if fired.trigger >= 0 {
 		failed := looks[fired.trigger]
-		done.Failed = fmt.Sprintf("item %s did not finish: %s. Run beehest resume %s to reopen item %s and run the spawn again", failed.out.Item, failed.out.Error, parent, failed.out.Item)
-
-		if failed.canceled {
-			done.Failed = fmt.Sprintf("item %s did not finish: %s. It was canceled by hand, and beehest resume %s does not reopen a child canceled by hand", failed.out.Item, failed.out.Error, parent)
-		}
+		done.Failed = fmt.Sprintf("item %s did not finish: %s. %s", failed.out.Item, failed.out.Error, childStep(parent, failed.out.Item, failed.canceled))
 	}
 
 	return done

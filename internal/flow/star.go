@@ -58,7 +58,7 @@ func (e *Engine) openPinned(ctx dbos.Context, in *ItemInput) (*workflow.Sources,
 
 	sources, err := workflow.Open(in.File, in.Files)
 	if err != nil {
-		return nil, fileRefusal{fmt.Errorf("%w. To keep the finished steps and run the changed file, run beehest resume %s --on-this-file", err, in.Item)}
+		return nil, fileRefusal{fmt.Errorf("%w. %s", err, newFileStep(workflowID(ctx), in.Item))}
 	}
 
 	return sources, nil

@@ -30,7 +30,7 @@ func TestWaitForge_RouteOfChoosesTheForgeForAPatchedRunAndTheInboxForAnOlderOne(
 		"patched pair":             {plan: viaPlan([]string{"ana"}, 7), patched: true, forged: true},
 		"patched to only":          {plan: viaPlan([]string{"ana"}, 0), patched: true, err: "to needs `via`"},
 		"patched via only":         {plan: viaPlan(nil, 7), patched: true, err: "via needs `to`"},
-		"older run with via":       {plan: viaPlan([]string{"ana"}, 7), err: "recorded its wait before `via` was a keyword"},
+		"older run with via":       {plan: viaPlan([]string{"ana"}, 7), err: "recorded its wait before `via` was a keyword, so it cannot read comments. the next step"},
 		"older run with to only":   {plan: viaPlan([]string{"ana"}, 0)},
 		"older run with no people": {plan: viaPlan(nil, 0)},
 	}
@@ -39,7 +39,7 @@ func TestWaitForge_RouteOfChoosesTheForgeForAPatchedRunAndTheInboxForAnOlderOne(
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			forged, err := routeOf(tc.plan, tc.patched)
+			forged, err := routeOf(tc.plan, tc.patched, "the next step")
 
 			assert.Equal(t, tc.forged, forged)
 

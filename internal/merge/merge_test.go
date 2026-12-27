@@ -299,7 +299,7 @@ func TestRun_ADraftIsRefusedUnlessReadyingIsAllowed(t *testing.T) {
 	assert.Empty(t, w.writes)
 }
 
-func TestRun_ADraftIsReadiedBeforeTheMergeWhenAllowed(t *testing.T) {
+func TestRun_AnAllowedDraftIsMarkedReadyAndNotMerged(t *testing.T) {
 	t.Parallel()
 
 	w := newWorld(t).set(t, map[string]any{"isDraft": true})
@@ -308,8 +308,8 @@ func TestRun_ADraftIsReadiedBeforeTheMergeWhenAllowed(t *testing.T) {
 	req := request()
 	req.AllowReady = true
 
-	assert.Equal(t, merge.Done, w.run(req).Stop)
-	assert.Equal(t, []string{"SetDraft 5 false", "MergePR 5 " + sha}, w.writes)
+	assert.Equal(t, merge.Readied, w.run(req).Reason)
+	assert.Equal(t, []string{"SetDraft 5 false"}, w.writes)
 }
 
 func TestRun_TheDraftTheCallerOpenedIsReadiedAfterTheGuardsWithoutAllowReady(t *testing.T) {
@@ -321,8 +321,8 @@ func TestRun_TheDraftTheCallerOpenedIsReadiedAfterTheGuardsWithoutAllowReady(t *
 	req := request()
 	req.OwnDraft = req.PR
 
-	assert.Equal(t, merge.Done, w.run(req).Stop)
-	assert.Equal(t, []string{"SetDraft 5 false", "MergePR 5 " + sha}, w.writes, "the ready step runs after the guards")
+	assert.Equal(t, merge.Readied, w.run(req).Reason)
+	assert.Equal(t, []string{"SetDraft 5 false"}, w.writes, "the ready step runs after the guards")
 }
 
 func TestRun_ADraftThatIsNotTheOneTheCallerOpenedIsRefused(t *testing.T) {

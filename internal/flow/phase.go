@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -303,8 +304,8 @@ func (e *Engine) callFiles(in PhaseInput) (string, error) {
 // because the sandbox opens the folder of the output file to the agent.
 func (e *Engine) checkOutputFile(in PhaseInput) error {
 	if derived := outputFile(e.dir, in.Item, in.Call); len(in.Outputs) > 0 && in.OutputFile != derived {
-		return fmt.Errorf("the agent phase of item %s names the output file %s, and the output file of this item and step is %s. The agent did not start. Run beehest cancel %s, then start a new run",
-			in.Item, in.OutputFile, derived, in.Item)
+		return fmt.Errorf("the agent phase of item %s names the output file %s, and the output file of this item and step is %s. The agent did not start. %s",
+			in.Item, in.OutputFile, derived, startOverStep(in.Run, in.Item))
 	}
 
 	return nil
@@ -628,10 +629,24 @@ func phaseEnd(in PhaseInput, out PhaseOutput, now time.Time) error {
 	}
 
 	if out.Outcome != agent.OutcomeExited || out.ExitCode != 0 {
-		return fmt.Errorf("%s of item %s ended as %s (exit %d): %s. Fix the cause, then run beehest resume %s", failedStep(in, out.Outcome), in.Item, out.Outcome, out.ExitCode, out.Note, in.Item)
+		return fmt.Errorf("%s of item %s ended as %s (exit %d): %s", failedStep(in, out.Outcome), in.Item, out.Outcome, out.ExitCode, noteAndNext(in, out.Note))
 	}
 
 	return nil
+}
+
+// noteAndNext is the note of a failed phase with the command that works after it. A note that ends with the advice of a refused step cap names that command itself.
+func noteAndNext(in PhaseInput, note string) string {
+	next, isPass := failedPassStep(in.Run, in.Item)
+
+	switch {
+	case strings.Contains(note, agent.StepCapResume) && isPass:
+		return strings.Replace(note, agent.StepCapResume, next, 1)
+	case strings.Contains(note, agent.StepCapResume):
+		return strings.ReplaceAll(note, "<item>", in.Item)
+	}
+
+	return note + ". " + causeStep(in.Run, in.Item)
 }
 
 // failedStep names the step in the error of a phase. A run that a limit ended has the name of its call too, because the limit of one step is what the owner changes.

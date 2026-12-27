@@ -178,8 +178,8 @@ func (c Clones) refresh(ctx context.Context, project config.Project, clone, item
 // after a push rewrote the base, gives an error that says so and how to go on.
 func (c Clones) holds(ctx context.Context, project config.Project, clone, item, start string) error {
 	if err := c.Run(proc.WithReadOnly(ctx), clone, "cat-file", "-e", start+"^{commit}"); err != nil {
-		return fmt.Errorf("the clone of project %s does not hold the commit %s that the worktree of item %s was made at, so the worktree cannot be made again. "+
-			"End the failed run first: beehest cancel %s. Start the item again: beehest run %s: %w", project.Name, start, item, item, item, err)
+		return &MissingCommitError{Item: item, At: start, Err: err, Lead: fmt.Sprintf(
+			"the clone of project %s does not hold the commit %s that the worktree of item %s was made at, so the worktree cannot be made again", project.Name, start, item)}
 	}
 
 	return nil

@@ -82,13 +82,6 @@ func checkItemID(id string) error {
 	return nil
 }
 
-// failedError tells the owner why a new attempt does not start after a failed one.
-// The error text of the run names the step that failed.
-func failedError(failed run, item string) error {
-	return fmt.Errorf("%w: %s failed: %s. Run beehest resume %s to continue it from the last finished step. To start a new attempt instead, run beehest cancel %s",
-		errRunFailed, failed.Status.ID, fmt.Sprint(failed.Status.Error), item, item)
-}
-
 // runID names attempt k of an item. A second start of the same attempt joins the first.
 func runID(item string, attempt int) string {
 	return runPrefix + item + attemptMarker + strconv.Itoa(attempt)
@@ -170,12 +163,6 @@ func (r run) input() (ItemInput, error) {
 	return in, nil
 }
 
-// conflictError names both projects when run asks for a project the open run of the item does not use.
-func conflictError(item, held, asked string) error {
-	return fmt.Errorf("%w: item %s has an open run under project %s and you asked for %s. Run beehest cancel %s to end it, then run beehest run %s %s",
-		errProjectConflict, item, held, asked, item, item, asked)
-}
-
 // strandedError names the version that a run was stored under. When only the version of the steps differs, no build of this version can finish the run.
 func strandedError(stranded run, version string) error {
 	stored := stranded.Status.ApplicationVersion
@@ -192,16 +179,4 @@ func strandedError(stranded run, version string) error {
 
 	return fmt.Errorf("%w: %s started under version %s and this is %s. Start version %s to finish it%s",
 		errStranded, stranded.Status.ID, stored, version, buildVersion(stored), otherWay)
-}
-
-// wayToThisBuild says how the item of a run of another build goes on under this one: the move of the run, or a new run when this build does not hold the messages of the run.
-func wayToThisBuild(stranded run, item, version string) string {
-	was, listed := parseVersions(stepListOf(stranded.Status.ApplicationVersion))
-	now, _ := parseVersions(stepListOf(version))
-
-	if _, changed := changedModule([]string{moduleInbox}, was, now); listed && changed {
-		return fmt.Sprintf(", or %sstart the item again on this one: beehest run %s. The run cannot move to this build, which does not hold its messages", endThere(stranded, item), item)
-	}
-
-	return fmt.Sprintf(", or run beehest resume %s --on-this-build to move the run to this build from its last finished step", item)
 }
