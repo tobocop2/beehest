@@ -35,7 +35,7 @@ var forbiddenNames = []*regexp.Regexp{
 	regexp.MustCompile("(?i)lang" + "graph"),
 }
 
-// languageNames are the name of a language and the extension of its files. The engine names them only in the files of stubFiles.
+// languageNames are the name of a language and the extension of its files. The engine names them only in the files of stubFiles and in identifierList.
 var languageNames = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\bpy` + `thon\b`),
 	regexp.MustCompile(`[A-Za-z0-9_]\.p` + `y\b`),
@@ -54,6 +54,9 @@ func writesStubs(rel string) bool {
 	}
 	return false
 }
+
+// identifierList is the copy of the SPDX identifier list that the notices check reads. Some identifiers hold the language name.
+const identifierList = "scripts/licences/spdx-ids.txt"
 
 // methodExample is the example that holds the method. The scan skips it. The test that no core test reads the examples folder allows this one constant by name (see allowedExampleConstants).
 const methodExample = "examples/remediation"
@@ -89,7 +92,7 @@ func namesIn(tree fs.FS, rel string) ([]string, error) {
 			hits = append(hits, rel+" matches "+name.String())
 		}
 	}
-	if !writesStubs(rel) {
+	if !writesStubs(rel) && rel != identifierList {
 		for _, name := range languageNames {
 			if name.Match(data) {
 				hits = append(hits, rel+" matches "+name.String())
@@ -119,7 +122,7 @@ func TestNamesIn_LeavesPlainWordsAlone(t *testing.T) {
 	require.Empty(t, hits)
 }
 
-func TestNamesIn_AllowsTheLanguageNameOnlyInTheFilesThatWriteStubs(t *testing.T) {
+func TestNamesIn_AllowsTheLanguageNameOnlyInTheStubFilesAndTheIdentifierList(t *testing.T) {
 	t.Parallel()
 
 	text := []byte("stubs in Py" + "thon, file beehest." + "py")
@@ -131,6 +134,8 @@ func TestNamesIn_AllowsTheLanguageNameOnlyInTheFilesThatWriteStubs(t *testing.T)
 		"internal/stubgenx/other.go":    true,
 		"internal/cli/check.go":         true,
 		"docs/design/workflow-files.md": true,
+		"scripts/licences/spdx-ids.txt": false,
+		"scripts/licences/lines.tsv":    true,
 	} {
 		hits, err := namesIn(fstest.MapFS{rel: {Data: text}}, rel)
 		require.NoError(t, err)
