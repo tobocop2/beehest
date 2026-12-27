@@ -403,6 +403,18 @@ func TestEngineLock_AnAddressThatDoesNotAnswerLeavesTimeForTheNextOne(t *testing
 	assert.NoError(t, try.Err())
 }
 
+func TestEngineLock_AnEndedConnectionIsNoLockOfAnotherEngine(t *testing.T) {
+	t.Parallel()
+
+	conn, _, err := openSession(t.Context(), storetest.NewPostgres(t), nil)
+	require.NoError(t, err)
+	closeConn(t.Context(), conn)
+
+	err = tryLock(t.Context(), conn)
+	require.Error(t, err)
+	assert.NotErrorIs(t, err, errLockTaken)
+}
+
 func TestEngineLock_EachQuestionTakesOneRoundTrip(t *testing.T) {
 	t.Parallel()
 
