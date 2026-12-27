@@ -27,14 +27,14 @@ printf x > "$c/hooks/pwned-hook"; printf x > "$c/info/pwned-info"; }
 exit 0
 `
 
-// folderDigest is the digest of the bytes, the mode and the link target of every entry below dir.
+// folderDigest is the digest of the bytes, mode and link target of every entry below dir, but not the lock of the background maintenance of git.
 func folderDigest(t *testing.T, dir string) map[string]string {
 	t.Helper()
 
 	digest := map[string]string{}
 
 	require.NoError(t, filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
+		if err != nil || (entry.Name() == "maintenance.lock" && filepath.Base(filepath.Dir(path)) == "objects") {
 			return err
 		}
 
