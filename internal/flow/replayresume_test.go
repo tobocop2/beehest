@@ -224,6 +224,9 @@ func TestResume_AFinishedCommitKeepsTheHeadThatItRecorded(t *testing.T) {
 	}
 	engine, client := rig.failedOnce(t, childFirstFlow(call("a")+call("b")+`command(run = ["show", a.head_sha, str(a.committed), b.head_sha, str(b.committed)])`), "the child failed")
 	shown, tip := rig.lastRan("show"), rig.tip(t)
+	heads := strings.Fields(shown)
+	require.Len(t, heads, 5)
+	require.NotEqual(t, heads[1], heads[3], "each call has the head of its own commit")
 
 	_, err := resumeAndJoin(t, engine, client)
 
@@ -320,11 +323,11 @@ func TestResume_AStoreThatCannotBeReadStopsTheReplay(t *testing.T) {
 	_, err := broken(false).ownRun(PhaseInput{})
 	require.ErrorContains(t, err, "find the earlier agent runs")
 
-	unread := &script{ctx: engine.ctx, e: &Engine{ctx: noStreams{engine.ctx}, dir: engine.dir}}
-	_, _, err = unread.keptOf("run")
+	unread := &script{ctx: engine.ctx, e: engine}
+	_, _, err = unread.keptOf(noStreams{engine.ctx}, "run")
 	require.ErrorContains(t, err, "read the results of the agent runs")
 
-	_, err = unread.readOnce(t.Context(), agentArgs{}, PhaseOutput{}, false)
+	_, err = unread.readOnce(noStreams{engine.ctx}, agentArgs{}, PhaseOutput{}, false)
 	require.ErrorContains(t, err, "read the results of the agent runs")
 
 	require.ErrorContains(t, broken(false).cannotRepeat("agent:a#1"), "find the item tree")

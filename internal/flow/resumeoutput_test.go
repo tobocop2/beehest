@@ -300,11 +300,17 @@ func TestResume_RefusedEditsStartNoNewTry(t *testing.T) {
 		return result
 	}
 	engine, client := rig.failedOnce(t, resumedFlow(""), "`beehest resume` does not run the step again")
+	before, err := dbos.GetWorkflowSteps(engine.ctx, testRun)
+	require.NoError(t, err)
 
-	_, err := resumeAndJoin(t, engine, client)
+	_, err = resumeAndJoin(t, engine, client)
 
 	require.ErrorContains(t, err, "`beehest resume` does not run the step again")
 	assert.Len(t, rig.h.agents.seen(), 1)
+
+	after, err := dbos.GetWorkflowSteps(engine.ctx, testRun)
+	require.NoError(t, err)
+	assert.Equal(t, before, after, "the resume goes back to no step")
 }
 
 func TestResume_AStepThatPassedAfterTheStartOfAFailedChildIsNotRunAgain(t *testing.T) {

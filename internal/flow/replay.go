@@ -88,7 +88,9 @@ func (s *script) readOnce(ctx context.Context, a agentArgs, ended PhaseOutput, r
 
 // keepOnce returns the result kept under key, or makes it now and keeps it. ctx is the context of the step body that calls it, so the write adds no step.
 func (s *script) keepOnce(ctx context.Context, key string, produce func() (stepResult, error)) (stepResult, error) {
-	kept, found, err := s.keptOf(key)
+	step, _ := ctx.(dbos.Context) //nolint:errcheck // the workflow library runs every step body with a DBOS context
+
+	kept, found, err := s.keptOf(step, key)
 	if err != nil || found {
 		return kept, err
 	}
@@ -98,16 +100,14 @@ func (s *script) keepOnce(ctx context.Context, key string, produce func() (stepR
 		return stepResult{}, err
 	}
 
-	step, _ := ctx.(dbos.Context) //nolint:errcheck // the workflow library runs every step body with a DBOS context
-
 	return done, dbos.WriteStream(step, keptStream, keptResult{Key: key, Result: done})
 }
 
-// keptOf returns the result kept under key, and false when there is none.
-func (s *script) keptOf(key string) (stepResult, bool, error) {
+// keptOf returns the result kept under key, and false when there is none. step is the context of the step body, which the stream library decodes with.
+func (s *script) keptOf(step dbos.Context, key string) (stepResult, bool, error) {
 	id := workflowID(s.ctx)
 
-	kept, _, err := dbos.ReadStream[keptResult](s.e.store().flow, id, keptStream, dbos.WithReadStreamSnapshot())
+	kept, _, err := dbos.ReadStream[keptResult](step, id, keptStream, dbos.WithReadStreamSnapshot())
 	if err != nil {
 		return stepResult{}, false, fmt.Errorf("read the results of the agent runs of run %s: %w", id, err)
 	}
