@@ -113,9 +113,10 @@ The reads (`item_read`, `facts`, `now`, `env`, `item_list`, `pr_list`, `pr_merge
 
 ### `now`
 
-`now()` takes no argument and returns the wall clock as RFC 3339 text in UTC, with whole seconds and no fraction, such as `2030-01-02T03:04:05Z`.
+`now()` takes no argument and returns the time as RFC 3339 text in UTC, with whole seconds and no fraction, such as `2030-01-02T03:04:05Z`.
 
-- In a dry run, `now()` always returns `2030-01-02T03:04:05Z`, so two dry runs of one workflow print the same text.
+- In a dry run, the clock of each run starts at `2030-01-02T03:04:05Z`. A `sleep` moves it by its duration, and a wait that ends on its `timeout` moves it by that time. Nothing else moves it, so the time that the machine needs does not change what `now()` returns or the times that the dry run prints. The commits of the dry-run repository have the start time too.
+- Paths of temporary folders and generated ids still differ between two dry runs. A `first_of`, a `gather` or a `stream` waits for its child in real time. The number of `look` steps of a `first_of` depends on when the child ends, and a call whose child works for about as long as the `timeout` can end either way.
 - It runs as a recorded step named `now#<n>`, so a replay after a crash returns the first reading and never reads the clock again.
 - A workflow has no other clock. A script that needs the time uses `now()`, and passes the text to a command if it must compute with it.
 - `beehest check workflow` refuses a keyword argument to `now`, and the run refuses any argument.
