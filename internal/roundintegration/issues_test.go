@@ -126,6 +126,20 @@ func TestRun_KeepsTheTextThatAPersonWroteInTheBody(t *testing.T) {
 	assert.Equal(t, got, rewritten(t, got, first, second), "a second run writes nothing")
 }
 
+func TestRun_WritesNoBodyThatDiffersOnlyInItsLineEnds(t *testing.T) {
+	t.Parallel()
+
+	first := member(7, "12", "Closes #12")
+	open := pull(5, "OPEN")
+	open.Body = strings.ReplaceAll(roundintegration.Body(repo, round, trunk, []model.PullRequest{first}), "\n", "\r\n")
+	w := &world{found: []model.PullRequest{open}, merged: []model.PullRequest{first}}
+
+	_, err := roundintegration.Run(t.Context(), w, request())
+	require.NoError(t, err)
+
+	assert.Empty(t, w.bodies)
+}
+
 func TestRun_AsksForTheBodyOfEachMergedPullRequest(t *testing.T) {
 	t.Parallel()
 
