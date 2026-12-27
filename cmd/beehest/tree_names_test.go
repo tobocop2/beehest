@@ -128,13 +128,13 @@ func TestNamesIn_AllowsTheLanguageNameOnlyInTheStubFilesAndTheIdentifierList(t *
 	text := []byte("stubs in Py" + "thon, file beehest." + "py")
 
 	for rel, want := range map[string]bool{
-		"internal/stubgen/stubgen.go":   false,
-		"internal/cli/workflowstubs.go": false,
-		"docs/design/workflow-api.md":   false,
-		"internal/stubgenx/other.go":    true,
-		"internal/cli/check.go":         true,
-		"docs/design/workflow-files.md": true,
-		identifierList: false,
+		"internal/stubgen/stubgen.go":                    false,
+		"internal/cli/workflowstubs.go":                  false,
+		"docs/design/workflow-api.md":                    false,
+		"internal/stubgenx/other.go":                     true,
+		"internal/cli/check.go":                          true,
+		"docs/design/workflow-files.md":                  true,
+		identifierList:                                   false,
 		path.Join(path.Dir(identifierList), "lines.tsv"): true,
 	} {
 		hits, err := namesIn(fstest.MapFS{rel: {Data: text}}, rel)
