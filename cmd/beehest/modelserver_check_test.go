@@ -62,7 +62,7 @@ func TestAdapters_CheckConfigAndARunRefuseAGeminiModelServerThatAStepWithNoSandb
 
 	sandbox("off")
 
-	for _, args := range [][]string{{"check", "config"}, {"run", "item", "hello"}} {
+	for _, args := range [][]string{{"check", "config"}, {"run", "12", "hello"}} {
 		code, printed := execute(args...)
 
 		assert.NotZero(t, code, "%v: %s", args, printed)
