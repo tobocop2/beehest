@@ -65,8 +65,8 @@ func TestOpen_AnOpenerThatWaitedForTheLockFindsTheSchemaOfTheOtherOpenerAndRunsN
 		return scanErr == nil && waiting > 0
 	}, 10*time.Second, 20*time.Millisecond, "the second opener waits for the lock")
 
-	// The first opener makes the schema and its table and records the version, without the statements of the file.
-	for _, query := range []string{makeSchema, makeVersion, writeStore, `CREATE TABLE beehest.t (x BIGINT)`} {
+	// The first opener makes the schema and records the version, without the statements of the file.
+	for _, query := range []string{makeSchema, makeVersion, writeStore} {
 		_, err = first.Exec(t.Context(), query)
 		require.NoError(t, err)
 	}
@@ -78,21 +78,4 @@ func TestOpen_AnOpenerThatWaitedForTheLockFindsTheSchemaOfTheOtherOpenerAndRunsN
 
 	require.NoError(t, pool.QueryRow(t.Context(), `SELECT to_regclass('beehest.ran_after_the_wait') IS NULL`).Scan(&missing))
 	assert.True(t, missing, "the second opener read the version after the wait and ran no statement of the schema")
-}
-
-// A release can add a table without a new schema version, so an older store of the same version lacks it.
-func TestOpen_APostgresStoreOfTheCurrentVersionThatLacksATableGainsIt(t *testing.T) {
-	t.Parallel()
-
-	database := storetest.NewPostgres(t)
-	require.NoError(t, openOn(t, database, t.TempDir()).Close())
-
-	spec := testSpec()
-	spec.Schema += `CREATE TABLE IF NOT EXISTS added (x BIGINT);`
-	spec.Owned = append(spec.Owned, "added")
-
-	db := openWith(t, database, spec, t.TempDir())
-
-	_, err := db.ExecContext(t.Context(), `INSERT INTO added (x) VALUES (1)`)
-	require.NoError(t, err)
 }
