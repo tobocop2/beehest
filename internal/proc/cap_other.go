@@ -3,7 +3,6 @@
 package proc
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -72,7 +71,7 @@ func (r ExecRunner) capHelper(ctx context.Context, found string, args []string) 
 
 // run runs cmd to its end and returns its result. The helper of a cap gets the write end of a pipe as file descriptor 3.
 // Text on that pipe means the helper did not set the limit: the result then holds it in SetupErr, and nothing else.
-func (r ExecRunner) run(ctx context.Context, cmd *exec.Cmd, stdout, stderr *bytes.Buffer) model.CommandResult {
+func (r ExecRunner) run(ctx context.Context, cmd *exec.Cmd, stdout, stderr stream) model.CommandResult {
 	if cmd.Args[0] != capArg0 {
 		return r.result(ctx, r.runNoted(ctx, cmd), stdout, stderr)
 	}
