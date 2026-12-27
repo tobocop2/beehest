@@ -27,7 +27,7 @@
 
           # The hash of the vendored modules.
           # Run "nix build" after a change to go.mod or go.sum: Nix prints the new hash in its "got:" line.
-          vendorHash = "sha256-A8ur6e74OZUSx4oVvvUc/jnXo2nr8i7cu48teLlicpU=";
+          vendorHash = "sha256-A5WgB/8aTV9fXTpO1qWmTpWx1vbuwohorp+Gx8xleow=";
 
           subPackages = [ "cmd/beehest" ];
           ldflags = [
