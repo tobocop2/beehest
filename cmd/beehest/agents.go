@@ -784,11 +784,7 @@ type sessionTap struct {
 
 // foreign returns the text of a provider on one line, with the secrets of the run and of the config files of the CLI and the login of an address removed.
 func (t *sessionTap) foreign(text string) string {
-	if t.keys != nil {
-		text = t.keys(text)
-	}
-
-	return agent.ForeignText(t.clean(text))
+	return agent.ForeignText(text, t.keys, t.clean)
 }
 
 // clean returns the text with the secrets of the run removed.

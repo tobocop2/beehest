@@ -74,6 +74,14 @@ func TestLimit_TheWordsOfTheProviderStayOnOneQuotedLineWithNoLoginOfAnAddress(t 
 	}
 }
 
+func TestForeignText_CleansTheTextBeforeTheKeysAreRemoved(t *testing.T) {
+	t.Parallel()
+
+	got := agent.ForeignText("no more for fake-\x1bkey-\u200b01\nand fake-other-02", nil, agent.Redactor("fake-key-01"), agent.Redactor("fake-other-02"))
+
+	assert.Equal(t, "no more for [redacted] and [redacted]", got)
+}
+
 func TestTokens_LessTakesAwayEveryCountAndStopsAtZero(t *testing.T) {
 	t.Parallel()
 

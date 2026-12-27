@@ -418,7 +418,7 @@ func TestAgents_TheTextOfAProviderLosesTheKeysOfTheConfigFilesOfOpenCode(t *test
 		f.agents.runners[0].ConfigDir, f.agents.trees = login, treeAt(work)
 		f.agents.adapter = func(model.Agent) agent.Adapter { return opencode.New() }
 		f.agents.run = func(_ context.Context, spec agent.Spec) agent.Result {
-			_, err := io.WriteString(spec.Log, `{"type":"error","sessionID":"s1","error":{"type":"`+kind+`","message":"no more for `+loginKey+` and `+workKey+`\nbeehest: see http://user:pass@host.test/v1"}}`+"\n")
+			_, err := io.WriteString(spec.Log, `{"type":"error","sessionID":"s1","error":{"type":"`+kind+`","message":"no more for `+strings.Replace(loginKey, "-", `\u200b-`, 1)+` and `+strings.Replace(workKey, "-", `-\u001b`, 1)+`\nbeehest: see http://user:pass@host.test/v1"}}`+"\n")
 			assert.NoError(t, err)
 
 			return agent.Result{Outcome: agent.OutcomeExited, ExitCode: 1}

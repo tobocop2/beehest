@@ -188,8 +188,8 @@ func (l Limit) Words() string {
 }
 
 // ForeignText puts a text that beehest did not write on one line. It removes the login of each address, and each character that does not print, because a terminal
-// code can start a new line too.
-func ForeignText(text string) string {
+// code can start a new line too. Each function of hide removes secrets, and it gets the text that a reader sees. A nil function removes nothing.
+func ForeignText(text string, hide ...func(string) string) string {
 	shown := strings.Map(func(r rune) rune {
 		if unicode.IsPrint(r) || unicode.IsSpace(r) {
 			return r
@@ -197,6 +197,12 @@ func ForeignText(text string) string {
 
 		return -1
 	}, text)
+
+	for _, remove := range hide {
+		if remove != nil {
+			shown = remove(shown)
+		}
+	}
 
 	return model.OneLine(addressLogin.ReplaceAllString(shown, "$1"+redacted+"@"))
 }
