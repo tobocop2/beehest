@@ -45,10 +45,10 @@ fail() {
 (
 	cd "$here/licences" || exit 1
 	for text in *.txt; do
-		grep -q "^[0-9a-f]*  $text\$" SHA256SUMS || fail "scripts/licences/$text has no line in SHA256SUMS"
+		grep -q "^[0-9a-f]*  $text\$" SHA256SUMS || fail "scripts/licences/$text has no line in SHA256SUMS: add its checksum"
 	done
 	if command -v sha256sum >/dev/null 2>&1; then sha256sum -c SHA256SUMS; else shasum -a 256 -c SHA256SUMS; fi > "$work/sums" 2>&1 ||
-		{ cat "$work/sums" >&2; fail "scripts/licences does not match SHA256SUMS"; }
+		{ cat "$work/sums" >&2; fail "scripts/licences does not match SHA256SUMS: restore the text from the SPDX licence list"; }
 )
 
 # "label|path" for each file that the compiler reads. The label is the import path, the same on every host.
