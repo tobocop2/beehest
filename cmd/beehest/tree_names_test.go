@@ -56,7 +56,7 @@ func writesStubs(rel string) bool {
 }
 
 // identifierList is the copy of the SPDX identifier list that the notices check reads. Some identifiers hold the language name.
-const identifierList = "scripts/licences/spdx-ids.txt"
+const identifierList = "scripts/licences/spdx-ids.txt" //nolint:misspell // the name of the folder in the repository
 
 // methodExample is the example that holds the method. The scan skips it. The test that no core test reads the examples folder allows this one constant by name (see allowedExampleConstants).
 const methodExample = "examples/remediation"
@@ -134,8 +134,8 @@ func TestNamesIn_AllowsTheLanguageNameOnlyInTheStubFilesAndTheIdentifierList(t *
 		"internal/stubgenx/other.go":    true,
 		"internal/cli/check.go":         true,
 		"docs/design/workflow-files.md": true,
-		"scripts/licences/spdx-ids.txt": false,
-		"scripts/licences/lines.tsv":    true,
+		identifierList: false,
+		path.Join(path.Dir(identifierList), "lines.tsv"): true,
 	} {
 		hits, err := namesIn(fstest.MapFS{rel: {Data: text}}, rel)
 		require.NoError(t, err)
