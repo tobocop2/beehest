@@ -691,7 +691,7 @@ Needs a repository.
 
 ### remote_branch
 
-Read the branch of an item on the remote and return branch, found, sha, held, lane, tree and unread. held is true when the next run of the item starts with the commits of the branch.
+Read the branch of an item on the remote and return branch, found, sha, held, lane, tree and unread. held is true when the next run of the item starts with the commits of the branch. tree is the worktree that has the branch checked out, or an empty text.
 
 ```starlark
 remote_branch()
