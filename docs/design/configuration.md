@@ -89,7 +89,7 @@ price(model = "vendor/big", input = 3, cached_input = 0.3, output = 15)
 
 ### `project(...)`
 
-The project arguments are `repo`, `source`, `tracker`, `claims`, `forge`, `base_branch`, `gate`, `gate_steps`, `test_report`, `notify`, `notify_timeout`, `pin_file`, `gate_program`, `visibility`, `sandbox`, `sandbox_read`, `sandbox_deny`, `sandbox_enforcer`, `gate_network`, `gate_allow_write`, `gate_env`, `pr_label`, `max_spawn_depth`, `lane_start_gap_minutes`, `security_alerts`, `needs` and `build_host`.
+The project arguments are `repo`, `source`, `tracker`, `claims`, `forge`, `base_branch`, `gate`, `gate_steps`, `test_report`, `notify`, `notify_timeout`, `pin_file`, `gate_program`, `visibility`, `sandbox`, `sandbox_read`, `sandbox_deny`, `sandbox_enforcer`, `gate_network`, `gate_allow_write`, `gate_env`, `pr_label`, `max_spawn_depth`, `lane_start_gap_minutes`, `security_alerts`, `needs`, `trusted_authors` and `build_host`.
 
 `needs` names the programs that the gate calls, such as `needs = {"programs": ["yq", "jq"]}`. A name is one word that does not start with a dash. `setup` is optional: it is the shell text that the gate command puts before itself, such as `"export PATH=$HOME/go/bin:$PATH && "`, so that beehest looks on the `PATH` of the gate. `beehest doctor` and a run look for each program before the first agent step. See [the readiness checks](runtime-checks.md#readiness). A project with no `needs` has no program check.
 
@@ -100,6 +100,8 @@ The project arguments are `repo`, `source`, `tracker`, `claims`, `forge`, `base_
 `max_spawn_depth` is the deepest level below the run a user started at which `spawn` may start a run. It defaults to 3, so a research desk can spawn sources and each source can spawn claims. A project that must not fan out further than one level sets 1. A value below 1 is refused. `beehest check workflow --project <name> --dry-run` uses the cap of the named project.
 
 `lane_start_gap_minutes` is the least number of minutes between the starts of two lanes. A lane is a run that the `spawn` of a round starts. The key limits how often a lane starts, and `vars.round.lane_cap` limits how many run at once. It takes a whole number from 1 to 1440. A project with no key has no limit, and any other value is refused. See [the start limit of a project](workflow-files.md#the-start-limit-of-a-project).
+
+`trusted_authors` names the accounts whose issues, pull requests and comments count as the owner's, such as `{"your-login": 1234567}`: each login with the number of its account. A project with no key trusts only the owner of the repository. In the repository of an organization, list your own account to run your own issues. On GitHub, `gh api users/your-login --jq .id` prints the number, and the refusal of an item prints it too. The config refuses a name that is no exact login, a number below 1, two entries for one account, and the key in a project whose tracker and forge read no author by account or read the accounts of two systems. Read [the accounts that a project trusts](trust.md#the-accounts-that-a-project-trusts) before you list another person.
 
 `pr_label` is the label of every item pull request that the `pr_open` step opens. It defaults to `made-by-beehest`, and an empty value is refused. The forge creates the label first when the repository has none. The sync and integration pull requests of the remediation example carry the same label, because the steps `round_sync` and `integration_pull` read the `pr_label` of the project.
 

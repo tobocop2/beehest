@@ -15,6 +15,9 @@ valid() { case "$1" in "" | *[!A-Za-z0-9._-]* | .*) return 1 ;; esac; return 0; 
 
 sha() { if command -v sha256sum > /dev/null 2>&1; then sha256sum | cut -d' ' -f1; else shasum -a 256 | cut -d' ' -f1; fi; }
 
+# HERE is a jq filter for the rows of gh pr list: it keeps the pull requests whose head is in this repository. A row that does not say where its head is fails the call.
+HERE='select(if .isCrossRepository == null then error("gh did not give the repository of the head") else (.isCrossRepository | not) end)'
+
 # state_get <repo> <key> prints the value, or nothing.
 state_get() { [ -f "$STATE/$1.env" ] && sed -n "s/^$2=//p" "$STATE/$1.env" | tail -n 1; return 0; }
 

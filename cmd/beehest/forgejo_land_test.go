@@ -42,7 +42,7 @@ func (l *fakeInstance) pull() map[string]any {
 		"number": number, "title": l.title, "body": "text", "state": state, "merged": l.merged, "mergeable": true,
 		"draft": strings.HasPrefix(l.title, "WIP: "), "changed_files": 1, "user": map[string]any{"login": "dev"},
 		"assignees": []any{}, "labels": []any{}, "requested_reviewers": []any{},
-		"head": map[string]any{"ref": "item", "sha": gated}, "base": map[string]any{"ref": "integration", "sha": moved},
+		"head": map[string]any{"ref": "item", "sha": gated, "repo_id": 1}, "base": map[string]any{"ref": "integration", "sha": moved, "repo_id": 1},
 	}
 }
 

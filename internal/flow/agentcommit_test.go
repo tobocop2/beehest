@@ -18,6 +18,7 @@ import (
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc/gitexec/gitexectest"
 	"github.com/tobocop2/beehest/internal/workflow"
 )
 
@@ -804,32 +805,81 @@ func forgeRig(t *testing.T) *agentRig {
 	return rig
 }
 
-func TestEngineCommit_ACloneWithNoIdentityStopsAForgeProjectBeforeTheAgentAndResumeGoesOn(t *testing.T) { //nolint:paralleltest // t.Setenv hides the git config of the user
-	rig := forgeRig(t)
-	engine := rig.h.engine(t)
+// runsEach runs each command as a person does in a shell.
+func runsEach(t *testing.T, commands ...string) {
+	t.Helper()
 
-	_, err := engine.RunFile(testItem, testProject, flowFile(t, commitFlow(""), "Write to {{ .output_file }}\n"), RunSandbox(rig.sandbox))
-
-	require.ErrorContains(t, err, "git -C "+model.ShellQuote(rig.dir)+" config")
-	require.Equal(t, []string{"resume " + testItem}, namedCommands(err), "%v", err)
-	assert.Empty(t, rig.h.agents.seen(), "no agent starts")
-
-	advice := regexp.MustCompile("`(git config --global [^`]+)`").FindAllStringSubmatch(err.Error(), -1)
-	require.Len(t, advice, 2)
-
-	for _, one := range advice {
-		out, runErr := exec.CommandContext(t.Context(), "sh", "-c", one[1]).CombinedOutput() //nolint:gosec // the command of the refusal, run word for word
-		require.NoError(t, runErr, string(out))
+	for _, one := range commands {
+		out, err := exec.CommandContext(t.Context(), "sh", "-c", one).CombinedOutput() //nolint:gosec // a command of the refusal, run word for word
+		require.NoError(t, err, string(out))
 	}
+}
 
-	client := rig.h.client(t, testVersion)
-	require.NoError(t, client.Resume(testItem))
-	waitOn(t, waiting[struct{}]{what: "the resumed run to end done", run: runOfClient(t, client), read: func() (struct{}, bool, error) {
-		rows, statusErr := client.Status()
+func TestEngineCommit_ACloneWithNoIdentityStopsAForgeProjectBeforeTheAgentAndResumeGoesOn(t *testing.T) { //nolint:paralleltest // t.Setenv hides the git config of the user
+	for name, held := range map[string]map[string]string{ //nolint:paralleltest // forgeRig sets the git config of the process
+		"no value in the clone":                {},
+		"an empty email in the clone":          {"user.email": ""},
+		"a wrong name beside an empty email":   {"user.name": "Wrong", "user.email": ""},
+		"an empty name beside a wrong address": {"user.name": "", "user.email": "wrong@example.com"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig := forgeRig(t)
+			for setting, value := range held {
+				gitIn(t, rig.dir, "config", setting, value)
+			}
 
-		return struct{}{}, statusErr == nil && rows[0].State == runDone, nil
-	}})
+			_, err := rig.h.engine(t).RunFile(testItem, testProject, flowFile(t, commitFlow(""), "Write to {{ .output_file }}\n"), RunSandbox(rig.sandbox))
 
+			require.ErrorContains(t, err, "The agent did not start. Run `git config --global user.name")
+			require.Equal(t, []string{"resume " + testItem}, namedCommands(err), "%v", err)
+			assert.Empty(t, rig.h.agents.seen(), "no agent starts")
+
+			advice := regexp.MustCompile("`(git config --global [^`]+)`").FindAllStringSubmatch(err.Error(), -1)
+			require.Len(t, advice, 2)
+			runsEach(t, advice[0][1], advice[1][1])
+
+			file, followErr := gitexectest.FollowIdentityNote(err.Error())
+			require.NoError(t, followErr)
+
+			client := rig.h.client(t, testVersion)
+			require.NoError(t, client.Resume(testItem))
+
+			state := waitOn(t, waiting[RunState]{what: "the resumed run to end", run: runOfClient(t, client), read: func() (RunState, bool, error) {
+				rows, statusErr := client.Status()
+				if statusErr != nil {
+					return "", false, statusErr
+				}
+
+				return rows[0].State, rows[0].State == runDone || rows[0].State == runFailed, nil
+			}})
+
+			require.Equal(t, runDone, state, "the resumed run goes on")
+			assert.Equal(t, "Your Name|you@example.com|Your Name|you@example.com", gitIn(t, rig.dir, "log", "-1", "--format=%an|%ae|%cn|%ce"))
+			assert.Equal(t, fakeTrees{}.IdentityFile(rig.dir), file)
+		})
+	}
+}
+
+func TestEngineCommit_AWrongNameInTheCloneStopsTheRunAndANewRunOfTheItemCommits(t *testing.T) { //nolint:paralleltest // t.Setenv hides the git config of the user
+	rig := forgeRig(t)
+	gitIn(t, rig.dir, "config", "user.name", ",;")
+	gitIn(t, rig.dir, "config", "user.email", "wrong@example.com")
+
+	engine, file := rig.h.engine(t), flowFile(t, commitFlow(""), "Write to {{ .output_file }}\n")
+	_, err := engine.RunFile(testItem, testProject, file, RunSandbox(rig.sandbox))
+
+	require.ErrorContains(t, err, "Set `git config --global user.name` and `git config --global user.email` in your home folder")
+	require.ErrorContains(t, err, "cancel it and run the item again")
+	runsEach(t, "git config --global user.name 'Your Name'", "git config --global user.email you@example.com")
+
+	_, followErr := gitexectest.FollowIdentityNote(err.Error())
+	require.NoError(t, followErr)
+	require.NoError(t, rig.h.client(t, testVersion).Cancel(testItem))
+
+	rig.writes(map[string]string{"a.txt": "two"}, goodOutput)
+	_, err = engine.RunFile(testItem, testProject, file, RunSandbox(rig.sandbox))
+
+	require.NoError(t, err, "the new run goes on")
 	assert.Equal(t, "Your Name|you@example.com|Your Name|you@example.com", gitIn(t, rig.dir, "log", "-1", "--format=%an|%ae|%cn|%ce"))
 }
 

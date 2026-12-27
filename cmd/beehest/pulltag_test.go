@@ -124,7 +124,7 @@ func TestPullsTag_AnItemWithNoOpenPullRequestIsRefusedAndWritesNothing(t *testin
 	assert.Empty(t, f.reads, "no read of the labels runs for a pull request that is not there")
 
 	f = taggedForge()
-	f.fail["PRList"] = true
+	f.fail["BranchPulls"] = true
 
 	_, err = openOver(f).Tag(t.Context(), "p", "bb-1", flow.TagRequest{Add: []string{"bug"}})
 

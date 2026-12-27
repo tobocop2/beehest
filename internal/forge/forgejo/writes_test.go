@@ -416,7 +416,8 @@ func TestAssociation_OwnerMemberCollaboratorNone(t *testing.T) {
 	for number, want := range map[int]model.Association{1: model.AssociationOwner, 2: model.AssociationMember, 3: model.AssociationCollaborator, 4: model.AssociationNone} {
 		got, err := f.Association(t.Context(), number)
 		require.NoError(t, err)
-		assert.Equal(t, want, got)
+		assert.Equal(t, want, got.Association)
+		assert.Equal(t, number, got.Number)
 	}
 
 	for _, number := range []int{5, 6, 7, 8} {

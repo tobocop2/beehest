@@ -47,6 +47,8 @@ type memForge struct {
 	emptyOn string
 	// ignoresBase makes the list of open pull requests answer every pull request whatever base it is asked for.
 	ignoresBase bool
+	// allElsewhere makes the list of open pull requests say that every head is in another repository. headsUnsaid makes it leave out where the heads are.
+	allElsewhere, headsUnsaid bool
 	// holeListed makes the list answer a pull request with no head branch instead of an error.
 	holeListed bool
 	// holeDropped makes the list answer the error of a pull request with no head branch and leave the pull request out.
@@ -141,10 +143,10 @@ func (m memForge) PullRead(_ context.Context, pr int) (model.PullFacts, error) {
 func (m memForge) OpenPulls(_ context.Context, base string) ([]model.OpenPull, error) {
 	if base == forgetest.HoleBase {
 		if m.holeListed {
-			return []model.OpenPull{{Number: forgetest.OtherPull, Base: base}}, m.fail()
+			return []model.OpenPull{{Number: forgetest.OtherPull, Base: base, CrossRepository: new(bool)}}, m.fail()
 		}
 
-		hole := model.OpenPull{Number: forgetest.OtherPull, Base: base}
+		hole := model.OpenPull{Number: forgetest.OtherPull, Base: base, CrossRepository: new(bool)}
 		if m.holeDropped {
 			return nil, hole.Check()
 		}
@@ -156,11 +158,23 @@ func (m memForge) OpenPulls(_ context.Context, base string) ([]model.OpenPull, e
 
 	for _, pull := range []model.OpenPull{forgetest.SevenOpen(), forgetest.OtherOpen()} {
 		if base == "" || m.ignoresBase || pull.Base == base {
+			pull.CrossRepository = m.head()
 			kept = append(kept, pull)
 		}
 	}
 
 	return kept, m.fail()
+}
+
+// head is whether the head of a listed pull request is in another repository, or nil when the list leaves it out.
+func (m memForge) head() *bool {
+	if m.headsUnsaid {
+		return nil
+	}
+
+	elsewhere := m.allElsewhere
+
+	return &elsewhere
 }
 
 func (m memForge) ItemFields() []string {
@@ -499,6 +513,13 @@ func TestPRList_ReturnsTheOpenPullRequestsOfABase(t *testing.T) {
 		`OpenPulls of the base "main": got [7 11], want [7]`,
 		`OpenPulls of the base "dev": got [7 11], want [11]`,
 	}, r.failures)
+
+	for text, wrong := range map[string]memForge{"in another repository: true": {allElsewhere: true}, "in another repository: no answer": {headsUnsaid: true}} {
+		r = &recorder{}
+		forgetest.CheckOpenPulls(r, wrong)
+		require.Len(t, r.failures, 1)
+		assert.Contains(t, r.failures[0], text)
+	}
 
 	r = &recorder{}
 	forgetest.CheckOpenHole(r, memForge{holeListed: true})

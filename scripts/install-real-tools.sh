@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install the pinned tools of the real-tools suite into a folder (a missing node 22 or npm fails the run): gh 2.101.0 (sha256 checked), dolt and bd through install-contract-tools.sh, claude 2.1.285 through npm ci, and opencode 1.19.5 through install-opencode.sh.
+# Install the pinned tools of the real-tools suite into a folder (a missing node 22 or npm fails the run): gh 2.101.0 (sha256 checked), dolt and bd through install-contract-tools.sh, claude 2.1.285 and gemini 0.72.0 through npm ci, and opencode 1.19.5 through install-opencode.sh.
 # `make test-real-tools` runs it. A new gh needs a new sha256: take it from gh_<version>_checksums.txt of the release, and refresh internal/ghcontract/gh-<version>.txt.
 # The gh-stack extension is pinned at v0.1.1 and installs only when GH_TOKEN is set, because gh needs the token to fetch an extension. With the token set, a failed extension install fails the run.
 #
@@ -12,6 +12,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 gh_version=2.101.0
 gh_sha256=9bca2d1c16825f109907a23307628a2f0698fbf99662b73a5cf0b020293072b8
 claude_version=2.1.285
+gemini_version=0.72.0
 stack_version=v0.1.1
 
 if [ "$(uname -s)" != Linux ] || { [ "$(uname -m)" != x86_64 ] && [ "$(uname -m)" != amd64 ]; }; then
@@ -57,6 +58,7 @@ fi
 # npm ci reads the integrity hash of claude from the lock file, so the install cannot drift from the pin. The install script of claude-code puts the native binary in place, so scripts run.
 npm ci --prefix "$here/real-tools" --no-audit --no-fund
 ln -sf "$here/real-tools/node_modules/.bin/claude" "$folder/claude"
+ln -sf "$here/real-tools/node_modules/.bin/gemini" "$folder/gemini"
 
 if [ -n "${GH_TOKEN:-}" ]; then
 	PATH="$folder:$PATH" gh extension install github/gh-stack --pin "$stack_version"
@@ -66,4 +68,5 @@ sh "$here/install-opencode.sh" "$folder"
 
 "$folder/gh" --version
 "$folder/claude" --version
-echo "claude $claude_version pinned in scripts/real-tools/package-lock.json"
+"$folder/gemini" --version
+echo "claude $claude_version and gemini $gemini_version pinned in scripts/real-tools/package-lock.json"

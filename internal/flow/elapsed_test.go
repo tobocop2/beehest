@@ -60,7 +60,6 @@ func reviewedElapsedReads() []reviewedRead {
 		{elapsedRead{"dryrun_wait_test.go", "TestDryRun_ATimedWaitWithNoAnswerEndsOnItsDeadline", "time.Since"}, 1, classHang, "under eventTimeout"},
 		{elapsedRead{"example_planner_test.go", "TestExamplePlanner_TheDeadlineCancelsANewWorkerThatIsStillOpen", "time.Since"}, 1, classFake, "builds a fake clock reading"},
 		{elapsedRead{"example_hold_test.go", "answerHoldsWhileRunning", "After"}, 1, classHang, "eventTimeout, 3 minutes"},
-		{elapsedRead{"example_sync_test.go", "awaitMemberTwo", "Before"}, 1, classHang, "parkWait, 20 s"},
 		{elapsedRead{"failedstepcost_test.go", "checkStopCostResume", "Before"}, 1, classHang, "90 s"},
 		{elapsedRead{"fakes_test.go", "stallLook.confirmed", "time.Since"}, 1, classFake, "the stall look interval of the wait harness"},
 		{elapsedRead{"fakes_test.go", "waiting.readsOnTick", "time.Since"}, 1, classFake, "the read interval of the wait harness"},

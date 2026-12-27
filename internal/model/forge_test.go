@@ -115,23 +115,52 @@ func TestPullRequestOpen_ReadsTheFieldsOfTheList(t *testing.T) {
 	t.Parallel()
 
 	var full model.PullRequest
-	require.NoError(t, json.Unmarshal([]byte(`{"number":7,"title":"t","isDraft":true,"baseRefName":"main","headRefName":"21","reviewDecision":"APPROVED","author":{"login":"ann"},"labels":[{"name":"hold"},{"name":"bug"}]}`), &full))
+	require.NoError(t, json.Unmarshal([]byte(`{"number":7,"title":"t","isDraft":true,"baseRefName":"main","headRefName":"21","reviewDecision":"APPROVED","author":{"login":"ann"},"labels":[{"name":"hold"},{"name":"bug"}],"isCrossRepository":true}`), &full))
 
-	assert.Equal(t, model.OpenPull{Number: 7, Branch: "21", Base: "main", Author: "ann", Draft: true, Title: "t", Labels: []string{"hold", "bug"}, ReviewDecision: "APPROVED"}, full.Open())
+	other := true
+
+	assert.Equal(t, model.OpenPull{Number: 7, Branch: "21", Base: "main", Author: "ann", Draft: true, Title: "t", Labels: []string{"hold", "bug"}, ReviewDecision: "APPROVED", CrossRepository: &other}, full.Open())
 	assert.Equal(t, model.OpenPull{}, model.PullRequest{}.Open(), "a list that lacks the fields gives empty values")
+}
+
+func TestHeadsHere_KeepsThePullRequestsOfThisRepositoryAndRefusesAnAnswerThatLeavesItOut(t *testing.T) {
+	t.Parallel()
+
+	here, other := false, true
+	rows := []model.PullRequest{{Number: 9, CrossRepository: &here}, {Number: 8, CrossRepository: &other}, {Number: 7, CrossRepository: &here}}
+
+	got, err := model.HeadsHere(rows)
+
+	require.NoError(t, err)
+	assert.Equal(t, []model.PullRequest{rows[0], rows[2]}, got)
+
+	_, err = model.HeadsHere(append(rows, model.PullRequest{Number: 6}))
+
+	require.ErrorIs(t, err, model.ErrHeadUnknown)
+	require.ErrorContains(t, err, "pull request 6")
+
+	none, err := model.HeadsHere(nil)
+
+	require.NoError(t, err)
+	assert.Empty(t, none)
 }
 
 func TestOpenPullCheck_NamesEachMissingField(t *testing.T) {
 	t.Parallel()
 
-	require.NoError(t, model.OpenPull{Number: 1, Branch: "21", Base: "main"}.Check())
+	require.NoError(t, model.OpenPull{Number: 1, Branch: "21", Base: "main", CrossRepository: new(bool)}.Check())
 
-	err := model.OpenPull{Number: 0}.Check()
+	err := model.OpenPull{Number: 0, CrossRepository: new(bool)}.Check()
 
 	var incomplete *model.IncompletePull
 
 	require.ErrorAs(t, err, &incomplete)
 	assert.Equal(t, []string{"number", "branch", "base"}, incomplete.Missing)
+
+	err = model.OpenPull{Number: 4, Base: "main"}.Check()
+
+	require.ErrorIs(t, err, model.ErrHeadUnknown)
+	assert.NotErrorAs(t, err, &incomplete, "a caller that goes on with incomplete rows stops for this one")
 }
 
 func TestProtection_Missing(t *testing.T) {

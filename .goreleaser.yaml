@@ -59,7 +59,7 @@ dockers_v2:
   - id: beehest
     ids: [beehest-linux]
     dockerfile: Dockerfile
-    extra_files: [LICENSE, THIRD_PARTY_NOTICES]
+    extra_files: [LICENSE, THIRD_PARTY_NOTICES, scripts/image-notices.sh, scripts/licences]
     images:
       - ghcr.io/tobocop2/beehest
     tags:

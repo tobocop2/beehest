@@ -47,6 +47,8 @@ type treeMaker interface {
 	Ensure(ctx context.Context, project, item, start, base string) (string, error)
 	// Identity returns the user.name and the user.email that the git of the engine reads in the folder.
 	Identity(ctx context.Context, dir string) agent.GitIdentity
+	// IdentityFile returns the config file of the clone of the folder, whose name and email go before the global ones, or "" when the engine has no record of the folder.
+	IdentityFile(dir string) string
 }
 
 // placer puts the worktree of an item at the commit head before a fork runs. A round item gets a detached worktree. Any other item gets branch, cut at head,

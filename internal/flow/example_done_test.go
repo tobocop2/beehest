@@ -74,8 +74,7 @@ func TestRound_APassCanceledAfterItsSpawnAndResumedSpawnsNothingAgain(t *testing
 	handle, err := dbos.ResumeWorkflow[ItemResult](engine.ctx, pass)
 	require.NoError(t, err)
 
-	_, err = resultOfHandle(t, handle)
-	require.NoError(t, err)
+	require.NoError(t, waitOn(t, passWait(engine.ctx, handle)).err)
 
 	client := rig.h.client(t, testVersion)
 	rig.awaitChain(t, client, &answering{}, base)

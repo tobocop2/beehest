@@ -24,6 +24,77 @@ func kids(t *testing.T, base string, numbers ...int) []model.PullRequest {
 	return found
 }
 
+// otherKid is an open pull request on the base whose head is in another repository.
+func otherKid(t *testing.T, base string, number int) model.PullRequest {
+	t.Helper()
+
+	return pullJSON(t, map[string]any{"number": number, "baseRefName": base, "isCrossRepository": true})
+}
+
+const otherKidNote = "note: open pull requests of other repositories on the branch of #5: #9. The merge does not wait for them."
+
+func TestStack_AQueuedMergeGoesOnWithAPullRequestOfAnotherRepositoryOnItsBranchAndNamesIt(t *testing.T) {
+	t.Parallel()
+
+	q := queued(t, "OPEN")
+	q.children = []model.PullRequest{otherKid(t, "feat", 9)}
+	result := q.run(queuing())
+
+	assert.Equal(t, merge.Queued, result.Reason, "lines: %v", result.Lines)
+	assert.Contains(t, result.Lines, otherKidNote)
+}
+
+func TestStack_AQueuedMergeStillRefusesForAChildOfThisRepositoryBesideOneOfAnother(t *testing.T) {
+	t.Parallel()
+
+	q := queued(t, "OPEN")
+	q.children = append(kids(t, "feat", 7), otherKid(t, "feat", 9))
+	result := q.run(queuing())
+
+	assert.Equal(t, merge.Refused, result.Stop)
+	assert.Contains(t, last(result), "is the base of #7, which is not in the stack")
+	assert.Empty(t, q.writes, "no queued merge and no merge call")
+}
+
+func TestStack_ADirectMergeLeavesAPullRequestOfAnotherRepositoryOnItsBaseAndEndsDone(t *testing.T) {
+	t.Parallel()
+
+	w := newWorld(t)
+	w.children = []model.PullRequest{otherKid(t, "feat", 9)}
+	result := w.run(request())
+
+	assert.Equal(t, merge.Done, result.Stop, "lines: %v", result.Lines)
+	assert.Equal(t, []string{"MergePR 5 " + sha}, w.writes, "no child, so the plain merge call")
+	assert.Contains(t, result.Lines, otherKidNote)
+
+	both := newWorld(t)
+	both.children = append(kids(t, "feat", 7), otherKid(t, "feat", 9))
+	req := request()
+	req.Pause = func(context.Context, time.Duration) error {
+		base := "main"
+		both.children[0].BaseRefName = &base
+
+		return nil
+	}
+	result = both.run(req)
+
+	assert.Equal(t, merge.Done, result.Stop, "the child moved, and the other one does not hold the merge: %v", result.Lines)
+	assert.Equal(t, []string{"MergeAndDeleteBranch 5 " + sha}, both.writes)
+}
+
+func TestStack_AnAnswerThatDoesNotSayWhereTheHeadOfAChildIsRefusesBeforeTheMerge(t *testing.T) {
+	t.Parallel()
+
+	w := newWorld(t)
+	w.children = []model.PullRequest{pullJSON(t, map[string]any{"number": 7, "baseRefName": "feat", "isCrossRepository": nil})}
+	result := w.run(request())
+
+	assert.Equal(t, merge.Refused, result.Stop)
+	assert.Contains(t, all(result), "REFUSE: cannot read the open pull requests to check for stacked children")
+	assert.Contains(t, all(result), "pull request 7")
+	assert.Empty(t, w.writes)
+}
+
 func stackCalls(w *world) int {
 	count := 0
 
@@ -46,7 +117,7 @@ func TestStack_AnOpenChildMakesTheMergeCallDeleteTheBranch(t *testing.T) {
 
 	assert.Equal(t, merge.Done, result.Stop, "lines: %v", result.Lines)
 	assert.Equal(t, []string{"MergeAndDeleteBranch 5 " + sha}, w.writes, "the only write is the merge call that deletes the branch")
-	assert.Equal(t, []string{"--state", "open", "--base", "feat", "--json", "number,baseRefName"}, w.listed)
+	assert.Equal(t, []string{"--state", "open", "--base", "feat", "--json", "number,baseRefName,isCrossRepository"}, w.listed)
 }
 
 // A batch posts the Refusal of a stopped member as its reason, so the stop for a child that the forge left must name the child, the branch and the fix.

@@ -176,7 +176,68 @@ unknown unknown-trailing 'var x = 1 // Released under the MIT license' 'var x = 
 unknown unknown-block '/*
 Copyleft applies.
 */' 'Copyleft applies.'
+# An identifier of the SPDX list makes a licence line, also with no other licence word.
+for line in 'WTFPL' 'EUPL-1.2' 'SSPL-1.0' 'BUSL-1.1' 'OFL-1.1' 'Elastic-2.0' 'Beerware' 'Zlib.' '(NCSA)'; do
+	unknown "unknown-id-$line" "// $line" "$line"
+done
+grep -Fq 'add a row for each' "$dir/out" || { echo "FAIL the message of an unknown line gives no next step"; status=1; }
+# Each short name also counts with no version.
+for line in 'EUPL' 'SSPL' 'BUSL' 'OFL'; do
+	unknown "unknown-name-$line" "// Uses $line." "Uses $line."
+done
+names plain.go '// Copyright C. JSON, the X11 colors and W3C Trace Context.'
+expect ordinary-words 0 write ''
+
+# A comment that names a family needs a line that calls for a text of it. Lines with "-" rows cannot state a licence together.
+table=$dir/scripts/licences/lines.tsv
+cp "$table" "$dir/table"
+printf -- '-\t%s\n' 'modify it under the terms of the GNU Lesser General Public' 'License published by the Free Software Foundation; either' >> "$table"
+names plain.go '// modify it under the terms of the GNU Lesser General Public
+// License published by the Free Software Foundation; either
+// Software Foundation; either version 3, or (at your option) any later'
+expect wrapped-lgpl 1 write 'example.com/lib/plain.go names the LGPL family in a comment, and no line of the comment calls for a text of it'
+# family <name> <comment line>: a line with a "-" row that names the family.
+family() {
+	printf -- '-\t%s\n' "$2" >> "$table"
+	names plain.go "// $2"
+	expect "family-$1" 1 write "example.com/lib/plain.go names the $1 family"
+}
+family AGPL 'The GNU Affero General Public License.'
+family GPL 'The GNU General Public License.'
+family MPL 'The Mozilla Public License.'
+family APSL 'The Apple Public Source License.'
+family Apache 'The Apache License.'
+family EPL 'The Eclipse Public License.'
+family EUPL 'The European Union Public Licence.'
+family SSPL 'The Server Side Public License.'
+family CDDL 'The Common Development and Distribution License.'
+family GCC 'The Runtime Library Exception applies.'
+family LLVM 'With the LLVM exception.'
+# A Lesser GPL name needs no GPL text. The call of one comment does not count for the next.
+printf 'LGPL-2.1-or-later\t%s\n' 'Under the GNU Lesser General Public License, version 2.1.' >> "$table"
+names plain.go '// Under the GNU Lesser General Public License, version 2.1.'
+expect lesser-needs-lesser-only 0 write ''
+printf -- '-\t%s\n' 'See the GNU Lesser General Public License.' >> "$table"
+names plain.go '// Under the GNU Lesser General Public License, version 2.1.
+var x = 1
+// See the GNU Lesser General Public License.'
+expect second-comment 1 write 'example.com/lib/plain.go names the LGPL family'
+cp "$dir/table" "$table"
+
+# A new year in the copyright line of the Free Software Foundation needs no new row. Another holder or other words do.
+names plain.go '// Copyright (C) 1991-2031 Free Software Foundation, Inc.'
+expect new-years 0 write ''
+names plain.go '// Copyright (C) 2031 Free Software Foundation, Inc.'
+expect one-new-year 0 write ''
+unknown other-holder 'Copyright (C) 2031 Free Software Foundation Europe.' 'Copyright (C) 2031 Free Software Foundation Europe.'
+unknown more-words 'Copyright (C) 2031 Free Software Foundation, Inc. GPL.' 'Copyright (C) 2031 Free Software Foundation, Inc. GPL.'
 names plain.go '// Copyright C. All rights reserved.'
+ids=$dir/scripts/licences/spdx-ids.txt
+mv "$ids" "$dir/spdx-ids"
+sed '/ spdx-ids.txt$/d' "$here/licences/SHA256SUMS" > "$dir/scripts/licences/SHA256SUMS"
+expect no-identifier-list 1 write 'spdx-ids.txt: restore it'
+mv "$dir/spdx-ids" "$ids"
+cp "$here/licences/SHA256SUMS" "$dir/scripts/licences/SHA256SUMS"
 
 apsl=$dir/scripts/licences/APSL-2.0.txt
 sums=$dir/scripts/licences/SHA256SUMS
