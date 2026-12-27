@@ -500,6 +500,17 @@ func TestAgentStep_AFreeFallbackThatReportsCostEndsTheItemWithARefuse(t *testing
 	require.ErrorContains(t, err, "REFUSE: the fallback runner oc-free with model free-model is declared free")
 	assert.Equal(t, "oc-free/free-model", ranOn(reqs))
 
+	estimated := func(req AgentRequest, try int) agent.Result {
+		result := costly(req, try)
+		result.Spend.Estimated = true
+
+		return result
+	}
+
+	_, err = runPoolCalls(t, spentForAnHour(), fallbackStart, estimated, ", "+fallbackArg)
+
+	require.NoError(t, err, "an estimated cost is no report of a cost")
+
 	paid, err := runPoolCalls(t, &spentPool{clock: &fallbackClock{}}, fallbackStart, costly, ", "+fallbackArg)
 
 	require.NoError(t, err, "the cost of the run on the paid runner is no promise broken")
