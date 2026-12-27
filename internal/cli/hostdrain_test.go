@@ -127,7 +127,7 @@ func TestHostDrain_AReasonThatIsNotOneShortLineIsRefused(t *testing.T) {
 	assert.Equal(t, 0, code, stderr)
 }
 
-func TestHostDrain_AConfigWithAProblemOrNoFolderDrainsNothing(t *testing.T) {
+func TestHostDrain_AConfigWithAProblemDrainsNothing(t *testing.T) {
 	t.Parallel()
 
 	drains := &fakeDrains{}
@@ -138,6 +138,18 @@ func TestHostDrain_AConfigWithAProblemOrNoFolderDrainsNothing(t *testing.T) {
 
 	assert.NotZero(t, code)
 	assert.Contains(t, stderr, "nothing")
+	assert.Empty(t, drains.calls)
+}
+
+func TestHostDrain_AConfigFolderThatCannotBeNamedDrainsNothing(t *testing.T) {
+	t.Setenv("HOME", "")
+
+	drains := &fakeDrains{}
+
+	code, _, stderr := runHost(t, drains, "~/config", "drain", "box")
+
+	assert.Equal(t, 1, code)
+	assert.Contains(t, stderr, "cannot find the home folder")
 	assert.Empty(t, drains.calls)
 }
 
