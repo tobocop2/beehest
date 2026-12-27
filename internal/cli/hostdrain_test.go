@@ -88,6 +88,21 @@ func TestHostDrain_ResumeSaysWhoseDrainItEnded(t *testing.T) {
 	assert.Equal(t, "The host box is not drained.\n", stdout)
 }
 
+func TestHostDrain_ANoteThatCannotBeReadIsSaidAndTheChangeCounts(t *testing.T) {
+	t.Parallel()
+
+	drains := &fakeDrains{results: []cli.DrainResult{{Root: "/one", NoteErr: errFake}}}
+	dir := newRig(t).dir
+
+	code, stdout, stderr := runHost(t, drains, dir, "drain", "box")
+	require.Equal(t, 0, code, stderr)
+	assert.Equal(t, "The host box is drained, but its note cannot be read: fake failure\n", stdout)
+
+	code, stdout, stderr = runHost(t, drains, dir, "resume", "box")
+	require.Equal(t, 0, code, stderr)
+	assert.Equal(t, "The host box takes jobs again. The note of its drain cannot be read: fake failure\n", stdout)
+}
+
 func TestHostDrain_AFailureInOneWorkRootNamesEachRootAndGivesExit1(t *testing.T) {
 	t.Parallel()
 

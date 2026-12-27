@@ -29,7 +29,10 @@ type DrainResult struct {
 	// Drained says that the root was drained before the call, and Note is the note of that drain.
 	Drained bool
 	Note    model.DrainNote
-	Err     error
+	// NoteErr says why the note cannot be read. The change itself is made.
+	NoteErr error
+	// Err says why the change is not made.
+	Err error
 }
 
 // hostCommands are the commands that a person closes and opens a build host with.
@@ -160,7 +163,10 @@ func placeOf(host string, result DrainResult, roots int) string {
 
 // drainedText is the line of a drain. A host that was drained before keeps its first note.
 func drainedText(host, place string, result DrainResult) string {
-	if result.Drained {
+	switch {
+	case result.NoteErr != nil:
+		return fmt.Sprintf("%s is drained, but its note cannot be read: %v", place, result.NoteErr)
+	case result.Drained:
 		return fmt.Sprintf("%s is already %s.", place, result.Note)
 	}
 
@@ -169,7 +175,10 @@ func drainedText(host, place string, result DrainResult) string {
 
 // resumedText is the line of a resume, with the note of the drain that it ended.
 func resumedText(_, place string, result DrainResult) string {
-	if !result.Drained {
+	switch {
+	case result.NoteErr != nil:
+		return fmt.Sprintf("%s takes jobs again. The note of its drain cannot be read: %v", place, result.NoteErr)
+	case !result.Drained:
 		return place + " is not drained."
 	}
 

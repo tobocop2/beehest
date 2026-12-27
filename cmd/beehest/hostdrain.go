@@ -61,31 +61,35 @@ func person() string {
 func (d hostDrains) Drain(ctx context.Context, cfg config.Config, name, reason string) ([]cli.DrainResult, error) {
 	mine := model.ParseDrainNote(model.DrainNote{Since: d.now(), By: d.by(), Reason: reason}.Line())
 
-	return d.eachRoot(ctx, cfg, name, func(ctx context.Context, on drainHost) (model.DrainNote, bool, error) {
+	return d.eachRoot(ctx, cfg, name, func(ctx context.Context, on drainHost) cli.DrainResult {
 		if err := on.Drain(ctx, mine); err != nil {
-			return model.DrainNote{}, false, err
+			return cli.DrainResult{Err: err}
 		}
 
 		note, drained, err := on.DrainNote(ctx)
 
-		return note, drained && note != mine, err
+		return cli.DrainResult{Note: note, Drained: drained && note != mine, NoteErr: err}
 	})
 }
 
-// Resume ends the drain in each work root of the host and returns the note of each drain that it ended.
+// Resume ends the drain in each work root of the host and returns the note of each drain that it ended. A note that cannot be read does not keep the host closed.
 func (d hostDrains) Resume(ctx context.Context, cfg config.Config, name string) ([]cli.DrainResult, error) {
-	return d.eachRoot(ctx, cfg, name, func(ctx context.Context, on drainHost) (model.DrainNote, bool, error) {
-		note, drained, err := on.DrainNote(ctx)
-		if err != nil || !drained {
-			return note, false, err
+	return d.eachRoot(ctx, cfg, name, func(ctx context.Context, on drainHost) cli.DrainResult {
+		note, drained, noteErr := on.DrainNote(ctx)
+		if noteErr == nil && !drained {
+			return cli.DrainResult{}
 		}
 
-		return note, true, on.Resume(ctx)
+		if err := on.Resume(ctx); err != nil {
+			return cli.DrainResult{Err: errors.Join(noteErr, err)}
+		}
+
+		return cli.DrainResult{Note: note, Drained: drained, NoteErr: noteErr}
 	})
 }
 
 // eachRoot makes the change for each project that uses the host, and returns one result for each work root. A root that fails does not stop the others.
-func (d hostDrains) eachRoot(ctx context.Context, cfg config.Config, name string, change func(context.Context, drainHost) (model.DrainNote, bool, error)) ([]cli.DrainResult, error) {
+func (d hostDrains) eachRoot(ctx context.Context, cfg config.Config, name string, change func(context.Context, drainHost) cli.DrainResult) ([]cli.DrainResult, error) {
 	hosts, err := d.hostsOf(cfg, name)
 	if err != nil {
 		return nil, err
@@ -103,7 +107,7 @@ func (d hostDrains) eachRoot(ctx context.Context, cfg config.Config, name string
 }
 
 // changeRoot makes the change in the work root of on.
-func changeRoot(ctx context.Context, on drainHost, change func(context.Context, drainHost) (model.DrainNote, bool, error)) cli.DrainResult {
+func changeRoot(ctx context.Context, on drainHost, change func(context.Context, drainHost) cli.DrainResult) cli.DrainResult {
 	ctx, cancel := context.WithTimeout(ctx, drainTimeout)
 	defer cancel()
 
@@ -112,8 +116,8 @@ func changeRoot(ctx context.Context, on drainHost, change func(context.Context, 
 		return cli.DrainResult{Root: "not known", Err: err}
 	}
 
-	result := cli.DrainResult{Root: root}
-	result.Note, result.Drained, result.Err = change(ctx, on)
+	result := change(ctx, on)
+	result.Root = root
 
 	return result
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -24,6 +25,8 @@ var drainedAt = time.Date(2026, time.December, 27, 9, 10, 0, 0, time.UTC)
 type drainRoots struct {
 	notes map[string]model.DrainNote
 	fails map[string]error
+	// noteErr fails each read of a note.
+	noteErr error
 }
 
 // rootHost is the fake host in one work root.
@@ -62,6 +65,10 @@ func (r rootHost) Resume(context.Context) error {
 
 func (r rootHost) DrainNote(context.Context) (model.DrainNote, bool, error) {
 	note, drained := r.roots.notes[r.root]
+
+	if r.roots.noteErr != nil {
+		return model.DrainNote{}, false, r.roots.noteErr
+	}
 
 	return note, drained, nil
 }
@@ -126,6 +133,33 @@ func TestHostDrain_ARootThatFailsIsNamedAndTheOthersAreDrained(t *testing.T) {
 	assert.Equal(t, "not known", got[2].Root)
 	require.ErrorIs(t, got[2].Err, errFake)
 	assert.Contains(t, roots.notes, "/two")
+}
+
+func TestHostDrain_ANoteThatCannotBeReadIsAnErrorBesideTheChange(t *testing.T) {
+	t.Parallel()
+
+	roots := newRoots()
+	roots.noteErr = errFake
+	drains, cfg := drainsOver(roots, "/one")
+
+	got, err := drains.Drain(t.Context(), cfg, "box", "kernel update")
+	require.NoError(t, err)
+	assert.Equal(t, []cli.DrainResult{{Root: "/one", NoteErr: errFake}}, got, "the host is drained, and the failed read is no note of another person")
+	assert.Contains(t, roots.notes, "/one")
+
+	got, err = drains.Resume(t.Context(), cfg, "box")
+	require.NoError(t, err)
+	assert.Equal(t, []cli.DrainResult{{Root: "/one", NoteErr: errFake}}, got, "the failed read is never a host that is not drained")
+	assert.Empty(t, roots.notes, "a note that cannot be read does not keep the host closed")
+
+	errResume := errors.New("the marker stays")
+	roots.fails["/one"] = errResume
+
+	got, err = drains.Resume(t.Context(), cfg, "box")
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	require.ErrorIs(t, got[0].Err, errFake)
+	require.ErrorIs(t, got[0].Err, errResume)
 }
 
 func TestHostDrain_ASecondDrainGivesTheNoteOfTheFirstPerson(t *testing.T) {
