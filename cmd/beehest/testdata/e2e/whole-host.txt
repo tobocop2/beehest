@@ -80,7 +80,7 @@ until test -e "$1"; do
 done
 -- origin/check.sh --
 touch "$HOME/gate-ran"
-mkdir -p reports && echo '<testsuite tests="1"/>' > reports/r.xml
+mkdir -p reports && echo '<testsuite tests="1"><testcase name="one"/></testsuite>' > reports/r.xml
 -- origin/.gitignore --
 reports/
 -- origin.sh --
