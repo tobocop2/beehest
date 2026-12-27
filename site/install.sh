@@ -19,8 +19,9 @@ have() { command -v "$1" >/dev/null 2>&1; }
 fetch() { curl -fsSL --retry 3 -o "$2" "$1"; }
 
 cleanup() {
-  [ -z "${partial}" ] || rm -f "${partial}"
-  [ -z "${notes}" ] || rm -f "${notes}/.LICENSE.$$" "${notes}/.THIRD_PARTY_NOTICES.$$"
+  # A temporary file that cannot be removed does not keep the download folder.
+  [ -z "${partial}" ] || rm -f "${partial}" || true
+  [ -z "${notes}" ] || rm -f "${notes}/.LICENSE.$$" "${notes}/.THIRD_PARTY_NOTICES.$$" || true
   [ -z "${work}" ] || rm -rf "${work}"
 }
 
@@ -78,7 +79,15 @@ esac
 case "${dir}" in
   *[\"\$\`\\]*) die "BEEHEST_INSTALL_DIR must not hold a quote, dollar sign, backtick or backslash." ;;
 esac
-while [ "${dir}" != / ] && [ "${dir%/}" != "${dir}" ]; do dir=${dir%/}; done
+# A trailing "/" or "/." names the same folder, and the share folder goes beside it.
+while [ "${dir}" != / ]; do
+  case "${dir}" in
+    */.) dir=${dir%/.} ;;
+    */) dir=${dir%/} ;;
+    *) break ;;
+  esac
+  [ -n "${dir}" ] || dir=/
+done
 [ ! -d "${dir}/beehest" ] || die "${dir}/beehest is a folder. Remove it or set BEEHEST_INSTALL_DIR."
 share="${dir%/*}/share/licenses/beehest"
 for name in LICENSE THIRD_PARTY_NOTICES; do
@@ -116,13 +125,18 @@ got=$(sha256_of "${work}/${archive}")
 
 mkdir "${work}/unpacked"
 tar -xzf "${work}/${archive}" -C "${work}/unpacked" beehest || die "The archive holds no beehest binary."
-# An older release lacks some of these files. tar gets the others and reports the one that it lacks.
-tar -xzf "${work}/${archive}" -C "${work}/unpacked" LICENSE THIRD_PARTY_NOTICES 2>/dev/null || true
+# An older release lacks some of these files. Each one that the archive holds must unpack in full.
+listing=$(tar -tzf "${work}/${archive}") || die "Cannot read ${archive}. Nothing was installed."
+for name in LICENSE THIRD_PARTY_NOTICES; do
+  printf '%s\n' "${listing}" | grep -qxF "${name}" || continue
+  tar -xzf "${work}/${archive}" -C "${work}/unpacked" "${name}" || die "Cannot unpack ${name} from ${archive}. Nothing was installed."
+done
 
 mkdir -p "${dir}"
-# The licence files go first, so a folder that cannot take them leaves the installed program as it is.
+# Each file is written beside its place first, so a failure leaves the installed files as they are.
 mkdir -p "${share}" || die "Cannot create ${share}. Set BEEHEST_INSTALL_DIR to a folder whose parent you can write."
 notes=${share}
+held=""
 for name in LICENSE THIRD_PARTY_NOTICES; do
   if [ -f "${work}/unpacked/${name}" ]; then
     cp "${work}/unpacked/${name}" "${notes}/.${name}.$$"
@@ -131,13 +145,15 @@ for name in LICENSE THIRD_PARTY_NOTICES; do
     say "this release holds no ${name} file."
   fi
 done
-for name in LICENSE THIRD_PARTY_NOTICES; do
-  [ ! -f "${notes}/.${name}.$$" ] || mv -f "${notes}/.${name}.$$" "${notes}/${name}"
-done
 partial="${dir}/.beehest.$$"
 cp "${work}/unpacked/beehest" "${partial}"
 chmod 755 "${partial}"
+for name in LICENSE THIRD_PARTY_NOTICES; do
+  [ -f "${notes}/.${name}.$$" ] || continue
+  mv -f "${notes}/.${name}.$$" "${notes}/${name}"
+  held="${held:+${held} and }${name}"
+done
 mv -f "${partial}" "${dir}/beehest"
 partial=""
-say "installed ${dir}/beehest, with its licence files in ${share}"
+say "installed ${dir}/beehest${held:+, with ${held} in ${share}}"
 add_to_path "${dir}"

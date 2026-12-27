@@ -31,6 +31,14 @@ release() {
 release one first beehest LICENSE THIRD_PARTY_NOTICES
 release two second beehest LICENSE THIRD_PARTY_NOTICES
 release old third beehest LICENSE
+release bare fourth beehest
+
+# stub <folder> <program> <case pattern>: a program that fails when its arguments match, and else is the real one.
+stub() {
+	mkdir -p "$dir/$1"
+	printf '#!/bin/sh\ncase "$*" in %s) echo "stub: %s fails" >&2; exit 1 ;; esac\nexec %s "$@"\n' "$3" "$2" "$(command -v "$2")" > "$dir/$1/$2"
+	chmod 755 "$dir/$1/$2"
+}
 
 # expect <name> <want rc> <release> <prefix> <text the output must hold, or nothing>
 expect() {
@@ -55,7 +63,19 @@ no_partial() {
 }
 notes=share/licenses/beehest
 
-expect install 0 one p "$dir/p/$notes"
+# mode <file of the prefix>: the file can be read by each user.
+mode() {
+	case "$(ls -l "$dir/$1")" in
+	-rw-r--r--*) ;;
+	*) echo "FAIL $1 does not have the mode 644"; status=1 ;;
+	esac
+}
+
+umask 077
+expect install 0 one p "installed $dir/p/bin/beehest, with LICENSE and THIRD_PARTY_NOTICES in $dir/p/$notes"
+mode "p/$notes/LICENSE"
+mode "p/$notes/THIRD_PARTY_NOTICES"
+umask 022
 for file in bin/beehest "$notes/LICENSE" "$notes/THIRD_PARTY_NOTICES"; do same "p/$file" one; done
 expect second-run 0 one p ''
 for file in bin/beehest "$notes/LICENSE" "$notes/THIRD_PARTY_NOTICES"; do same "p/$file" one; done
@@ -68,11 +88,45 @@ expect old-release 0 old q 'holds no THIRD_PARTY_NOTICES file'
 same q/bin/beehest old
 same "q/$notes/LICENSE" old
 [ ! -e "$dir/q/$notes/THIRD_PARTY_NOTICES" ] || { echo "FAIL a notices file appeared from nowhere"; status=1; }
+# A release with no licence file installs, and the last line names none.
+expect bare-release 0 bare b "installed $dir/b/bin/beehest"
+! grep -q 'installed .*, with ' "$dir/log" || { echo "FAIL the last line names files that the release does not hold"; status=1; }
 
 # A trailing slash in the folder gives the same prefix.
 rc=0
 HOME=$dir/home BEEHEST_NO_MODIFY_PATH=1 BEEHEST_INSTALL_DIR="$dir/slash/bin/" BEEHEST_DOWNLOAD_BASE="file://$dir/one" sh "$installer" > "$dir/log" 2>&1 || rc=$?
 [ "$rc" = 0 ] && [ -f "$dir/slash/$notes/THIRD_PARTY_NOTICES" ] || { echo "FAIL trailing-slash: rc=$rc"; cat "$dir/log"; status=1; }
+
+# A trailing "/." gives the same prefix too.
+rc=0
+HOME=$dir/home BEEHEST_NO_MODIFY_PATH=1 BEEHEST_INSTALL_DIR="$dir/dot/bin/./" BEEHEST_DOWNLOAD_BASE="file://$dir/one" sh "$installer" > "$dir/log" 2>&1 || rc=$?
+[ "$rc" = 0 ] && [ -f "$dir/dot/$notes/THIRD_PARTY_NOTICES" ] || { echo "FAIL trailing-dot: rc=$rc"; cat "$dir/log"; status=1; }
+
+path=$PATH
+# A licence file that does not unpack in full, as on a full disk, stops the script before it changes anything.
+expect before-unpack 0 one u ''
+stub no-space tar '*-x*THIRD_PARTY_NOTICES*'
+PATH=$dir/no-space:$path
+expect unpack-fails 1 two u 'Cannot unpack THIRD_PARTY_NOTICES'
+PATH=$path
+for file in bin/beehest "$notes/LICENSE" "$notes/THIRD_PARTY_NOTICES"; do same "u/$file" one; done
+
+# A program that cannot be copied leaves the installed licence files too, and no temporary file.
+expect before-copy 0 one c ''
+stub no-copy cp '*/.beehest.*'
+PATH=$dir/no-copy:$path
+expect copy-fails 1 two c 'stub: cp fails'
+PATH=$path
+for file in bin/beehest "$notes/LICENSE" "$notes/THIRD_PARTY_NOTICES"; do same "c/$file" one; done
+no_partial c
+
+# A temporary file that cannot be removed does not keep the download folder.
+mkdir "$dir/tmp"
+stub no-remove rm '*/share/licenses/beehest/.LICENSE.*'
+PATH=$dir/no-remove:$path
+TMPDIR=$dir/tmp expect remove-fails 0 one v ''
+PATH=$path
+[ -z "$(ls "$dir/tmp")" ] || { echo "FAIL the download folder stays behind"; status=1; }
 
 # A share folder that cannot be made: the installed program stays as it is.
 expect first 0 one r ''
