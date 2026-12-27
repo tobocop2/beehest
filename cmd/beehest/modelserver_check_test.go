@@ -51,7 +51,7 @@ func TestAdapters_CheckConfigAndARunRefuseAGeminiModelServerThatAStepWithNoSandb
 	sandbox := func(mode string) {
 		putFile(t, dir, "projects/hello.star", `project(source = "~/work/repo", base_branch = "main", gate = "true", test_report = "reports/*.xml", sandbox = "`+mode+`", vars = {"runner": "g"})`+"\n")
 	}
-	env := map[string]string{"HOME": t.TempDir(), "BEEHEST_STATE": t.TempDir()}
+	env := map[string]string{"HOME": t.TempDir(), "BEEHEST_STATE_DIR": t.TempDir()}
 	execute := func(args ...string) (int, string) {
 		var out, errOut bytes.Buffer
 
@@ -78,4 +78,20 @@ func TestAdapters_CheckConfigAndARunRefuseAGeminiModelServerThatAStepWithNoSandb
 	putFile(t, login, ".gemini/settings.json", `{"security":{"auth":{"selectedType":"gemini-api-key"}}}`)
 	code, printed = execute("check", "config")
 	assert.Zero(t, code, printed)
+}
+
+func TestAdapters_CheckConfigReadsTheDefaultConfigFolderOfARunnerOfGemini(t *testing.T) {
+	home, dir := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	putFile(t, dir, config.RunnersFileName, `runner(name = "g", agent = "gemini", base_url = "http://127.0.0.1:4000")`+"\n")
+	putFile(t, dir, "projects/hello.star", `project(source = "~/work/repo", base_branch = "main", gate = "true", test_report = "reports/*.xml", sandbox = "off", vars = {"runner": "g"})`+"\n")
+
+	env := map[string]string{"HOME": home}
+
+	var out, errOut bytes.Buffer
+
+	code := cli.Execute(context.Background(), []string{"check", "config", "--config", dir}, buildInfo(env, "dev", flowFactory()), env, &out, &errOut)
+
+	assert.NotZero(t, code)
+	assert.Contains(t, out.String()+errOut.String(), filepath.Join(home, ".gemini", "settings.json"))
 }

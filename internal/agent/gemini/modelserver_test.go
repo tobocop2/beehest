@@ -2,6 +2,7 @@ package gemini_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -170,6 +171,7 @@ func TestRun_AStepWithNoSandboxStartsOnAModelServerOnlyWithTheKeyMethod(t *testi
 			assert.Contains(t, result.Note, "runner r: a step with no sandbox does not start. ")
 			assert.Contains(t, result.Note, file)
 			assert.Contains(t, result.Note, "gemini-api-key")
+			assert.Equal(t, !json.Valid([]byte(settings.text)) && settings.text != "", strings.Contains(result.Note, "cannot read the login method"), result.Note)
 
 			// The value that the note gives is the value that lets the step start.
 			_, value, found := strings.Cut(result.Note, "such as ")
