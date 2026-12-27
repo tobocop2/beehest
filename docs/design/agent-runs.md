@@ -214,7 +214,7 @@ OpenCode calls the provider of the user, and it retries a refused call by itself
 - OpenCode 2.x names the refusal in `error.type`: `provider.rate-limit`, `provider.quota`, `provider.free-limit`, `provider.chatgpt-limit` or `provider.chatgpt-workspace-limit`. The HTTP status is in `error.status`.
 - OpenCode 1.x gives the HTTP status in `error.data.statusCode`. The status 429 or 402 is a limit in both versions.
 - The status 503 or 529 is an overload when the provider names no time.
-- `retryAfterMs` is the wait that the provider asks for. It counts from the `timestamp` of the line. A wait under one minute or over 31 days counts as no reset time.
+- `retryAfterMs` is the wait that the provider asks for. It counts from the `timestamp` of the line. A wait under one minute or over 31 days counts as no reset time. OpenCode 1.x shortens a longer wait to 24.9 days.
 
 OpenCode also waits when the provider names a time in `retry-after`: 1.x waits the whole time and prints nothing, and 2.x waits up to 15 minutes before each of ten tries. The time limit of the step would run out. So each step loads a small plugin from its run folder (`limits/index.js`). For a limit, the plugin ends a wait of one minute or more, OpenCode prints the `error` line, and beehest waits in its place. In 1.x the plugin listens to the event `session.status` and prints the line itself. In 2.x it uses the session hook `retry`. The plugins of the user still load.
 
@@ -224,12 +224,13 @@ OpenCode 1.x installs its npm package `@opencode-ai/plugin` into each of its con
 
 | Refusal | What the step does |
 |---|---|
-| Short rate limit | OpenCode retries, 1.x five times and 2.x ten times. That takes about 90 seconds when the provider names no time. After that the step takes the backoff. |
-| Limit with a reset time | Waits until that time, then runs again in the same session. |
+| Short rate limit | OpenCode retries, 1.x five times and 2.x ten times. That takes 70 to 90 seconds when the provider names no time. After that the step takes the backoff. 2.x does not retry a used-up quota. |
+| Limit with a reset time | Waits until that time, then runs again: in the same session, or in a new session with a note when the step has a sandbox. |
 | Quota with no reset time | Takes the backoff, then fails and names the limit, the words of the provider and `beehest resume`. |
 | Wrong key (401) | Fails at once with the error of OpenCode. |
 | Provider overloaded (503, 529) | Takes the backoff of an overload. |
-| Server down (no connection, 500) | OpenCode retries, then the step fails with the error of OpenCode. That holds also when a 500 names a long wait. |
+| Server down (no connection, 500) | OpenCode retries, then the step fails with the error of OpenCode. |
+| Server error (500) that names a wait | The same, in 1.x and in 2.x. A wait of one minute or more is shortened, so the step does not wait for it. |
 | Slow model | Is no limit. Only `timeout` and `idle_timeout` end the step. |
 
 The words of the provider are foreign text. beehest puts them on one line in quotes, cuts them at 300 characters, and removes the characters that do not print (such as terminal codes), the secrets of the run, the secret values of the config files (see [Config values in the error output](#config-values-in-the-error-output)) and the user and password of an address. Any other error that OpenCode or another agent reports also stays on one line and loses the same characters, secrets, values and logins. It is not cut.
