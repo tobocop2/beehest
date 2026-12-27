@@ -166,7 +166,7 @@ func (r *codeRefusal) ofMember() string {
 		return "it has no pull request, so nothing says who wrote its code"
 	}
 
-	return fmt.Sprintf("its pull request comes from another account (%s), and a batch builds only pull requests of the owner", r.author.Association)
+	return fmt.Sprintf("its pull request comes from another account (%s), and a batch builds only pull requests of the owner and of the accounts that the project lists", r.author.Association)
 }
 
 // refusedMembers lists the members of a batch whose code the run may not hold, each with the reason. The cause of a failed read goes to the log.

@@ -32,6 +32,7 @@ func TestTrustedAuthors_ListsAnAccountOnlyWhenItsLoginAndItsNumberAgree(t *testi
 		"no account":                               {model.Account{}, false},
 		"a stranger":                               {model.Account{Login: "eve", ID: 11}, false},
 		"a part of the name":                       {model.Account{Login: "ana", ID: 7}, false},
+		"a longer name that starts with it":        {model.Account{Login: "ana-dev-two", ID: 7}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
