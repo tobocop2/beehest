@@ -2,7 +2,9 @@ package worktree_test
 
 import (
 	"context"
+	"errors"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -22,6 +24,11 @@ func foldersOf(t *testing.T, r *laneRig) []string {
 
 	for _, root := range []string{r.repos, filepath.Dir(r.push), r.root} {
 		require.NoError(t, filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+			// A rig with no push yet has no folder of the push repository.
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+
 			if err == nil && entry.IsDir() {
 				folders = append(folders, path)
 			}
@@ -149,8 +156,9 @@ func TestLanes_HoldsIsAnErrorWhenGitGivesNoAnswer(t *testing.T) {
 	require.Error(t, err)
 	assert.False(t, held)
 
-	// The engine runs no git in a clone with a setting outside its allow list.
-	git(t, worktree.LaneOf(r.clone, "bb-1"), "config", "core.fsmonitor", "false-program")
+	// Git reads nothing in a clone whose config it cannot parse.
+	config := filepath.Join(worktree.LaneOf(r.clone, "bb-1"), ".git", "config")
+	require.NoError(t, os.WriteFile(config, []byte("["), 0o600))
 
 	held, err = r.lanes.Holds(t.Context(), "p", "bb-1", "", tip)
 	require.Error(t, err)
