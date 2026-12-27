@@ -168,21 +168,30 @@ func localKeys() []string {
 	return []string{"disk_floor_gb", "disk_wait_minutes", maxRunKey, "slots", "gate_slots"}
 }
 
-// localHostConfig checks the host block of this machine and returns it. A block that sets no max_run gets DefaultLocalMaxRun.
-func localHostConfig(raw rawHost) (*model.HostConfig, error) {
+// checkLocalKeys refuses a key and a slot count that beehest cannot apply on this machine.
+func checkLocalKeys(raw rawHost) error {
 	for _, key := range raw.Written {
 		if !slices.Contains(localKeys(), key) {
-			return nil, refuseAt(raw.At, "`host.%s` is not allowed for the build host %q, because beehest cannot apply it on this machine. The block of %q takes %s. Remove the key.",
+			return refuseAt(raw.At, "`host.%s` is not allowed for the build host %q, because beehest cannot apply it on this machine. The block of %q takes %s. Remove the key.",
 				key, LocalHost, LocalHost, strings.Join(localKeys(), ", "))
 		}
 	}
 
-	if !slices.Contains(raw.Written, maxRunKey) {
-		raw.MaxRun = DefaultLocalMaxRun.String()
+	if class := raw.Slots.wholeClass(); class != "" {
+		return refuseAt(raw.At, "`host.slots` class %q is %q, and beehest cannot hold back the agents on this machine. Use a count.", class, wholeHostText)
 	}
 
-	if class := raw.Slots.wholeClass(); class != "" {
-		return nil, refuseAt(raw.At, "`host.slots` class %q is %q, and beehest cannot hold back the agents on this machine. Use a count.", class, wholeHostText)
+	return nil
+}
+
+// localHostConfig checks the host block of this machine and returns it. A block that sets no max_run gets DefaultLocalMaxRun.
+func localHostConfig(raw rawHost) (*model.HostConfig, error) {
+	if err := checkLocalKeys(raw); err != nil {
+		return nil, err
+	}
+
+	if !slices.Contains(raw.Written, maxRunKey) {
+		raw.MaxRun = DefaultLocalMaxRun.String()
 	}
 
 	host := model.HostConfig{Local: true}

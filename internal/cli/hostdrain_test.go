@@ -149,7 +149,7 @@ func TestHostDrain_AConfigFolderThatCannotBeNamedDrainsNothing(t *testing.T) {
 	code, _, stderr := runHost(t, drains, "~/config", "drain", "box")
 
 	assert.Equal(t, 1, code)
-	assert.Contains(t, stderr, "cannot find the home folder")
+	assert.Contains(t, stderr, "Set HOME")
 	assert.Empty(t, drains.calls)
 }
 

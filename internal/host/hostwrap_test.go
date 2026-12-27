@@ -13,7 +13,7 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 )
 
-func TestHostJob_AFolderAndAUnitWithShellTextRunNothing(t *testing.T) {
+func TestGuardedJob_AFolderAndAUnitWithShellTextRunNothing(t *testing.T) {
 	t.Parallel()
 
 	if _, err := exec.LookPath("flock"); err != nil {
@@ -32,7 +32,7 @@ func TestHostJob_AFolderAndAUnitWithShellTextRunNothing(t *testing.T) {
 			state := filepath.Join(dir, `it's $(touch hit) "x"`)
 			unit := "u'; touch hit; '$(touch hit)\n`touch hit`"
 
-			cmd := shell(t, host.HostJob{Slot: slot, State: state, Unit: unit, Command: "echo ran"}.Script())
+			cmd := shell(t, host.GuardedJob{Slot: slot, State: state, Unit: unit, Command: "echo ran"}.Script())
 			cmd.Dir = dir
 
 			out, err := cmd.CombinedOutput()
@@ -55,7 +55,7 @@ func TestHostJob_AFolderAndAUnitWithShellTextRunNothing(t *testing.T) {
 	}
 }
 
-func TestHostJob_EachReasonOfTheWaitIsSaidOnce(t *testing.T) {
+func TestGuardedJob_EachReasonOfTheWaitIsSaidOnce(t *testing.T) {
 	t.Parallel()
 
 	r := newAdmitRun(t, host.Admission{})

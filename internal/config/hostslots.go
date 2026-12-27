@@ -97,21 +97,29 @@ func slotsOf(at syntax.Position, table slotTable) (map[string]int, error) {
 			return nil, err
 		}
 
-		if table[class].whole {
-			slots[class] = model.WholeHostSlots
-
-			continue
+		count, err := table[class].slots(at, class)
+		if err != nil {
+			return nil, err
 		}
 
-		count, fits := table[class].count.Int64()
-		if !fits || count < 1 || count > maxCount {
-			return nil, refuseAt(at, "`host.slots` class %q must be above zero and at most %d; got %s. Fix the value.", class, maxCount, table[class].count)
-		}
-
-		slots[class] = int(count)
+		slots[class] = count
 	}
 
 	return slots, nil
+}
+
+// slots checks the count of the class and returns it, or model.WholeHostSlots for a class that takes the whole host.
+func (v slotValue) slots(at syntax.Position, class string) (int, error) {
+	if v.whole {
+		return model.WholeHostSlots, nil
+	}
+
+	count, fits := v.count.Int64()
+	if !fits || count < 1 || count > maxCount {
+		return 0, refuseAt(at, "`host.slots` class %q must be above zero and at most %d; got %s. Fix the value.", class, maxCount, v.count)
+	}
+
+	return int(count), nil
 }
 
 // checkClass refuses the name of the class of the gates and a name that is not a plain word.

@@ -46,6 +46,18 @@ type Unit struct {
 	Log      string // the log of the unit, whole; a tail answers its last bytes. Empty means the default text
 }
 
+// jobStart ends the part of a job script that waits for the host. The command of the job follows it.
+const jobStart = "\ntrap - HUP INT TERM; rm -f \"$bh_m\"\n"
+
+// Job is the command of the job without the part of the script that waits for the host.
+func (u *Unit) Job() string {
+	if _, job, found := strings.Cut(u.Command, jobStart); found {
+		return job
+	}
+
+	return u.Command
+}
+
 // Machine is the state of a fake machine. A test sets the fields to plan a failure. Mu guards them while a runner answers.
 type Machine struct {
 	Mu          sync.Mutex
@@ -207,7 +219,7 @@ func (m *Machine) command(words []string) model.CommandResult {
 	return m.identity(words)
 }
 
-// identity answers the commands that read who the user is and what the kernel offers. Any other command goes on to files.
+// identity answers the commands that only read: who the user is, what the kernel offers and the text of a file. Any other command goes on to files.
 func (m *Machine) identity(words []string) model.CommandResult {
 	switch words[0] {
 	case "id":
@@ -216,6 +228,8 @@ func (m *Machine) identity(words []string) model.CommandResult {
 		return m.cat(words[len(words)-1])
 	case "pwd":
 		return ok(Root + "\n")
+	case "head":
+		return ok(m.Texts[words[len(words)-1]])
 	}
 
 	return m.files(words)
@@ -304,8 +318,6 @@ func (m *Machine) files(words []string) model.CommandResult {
 		m.Files[words[1]] = true
 
 		return ok("")
-	case "head":
-		return ok(m.Texts[words[len(words)-1]])
 	case "rm":
 		delete(m.Files, words[len(words)-1])
 		delete(m.Texts, words[len(words)-1])
@@ -454,8 +466,6 @@ func decode(line string) string {
 	return string(text)
 }
 
-// observe answers the one read of a poll: the cancel marker, the properties of the unit and the size of its log.
-// The words are sh -c <script> sh <unit> <base>.
 // script answers the two scripts of the adapter: the one that makes a file which does not exist yet, and the poll of a unit.
 func (m *Machine) script(words []string) model.CommandResult {
 	if !strings.Contains(words[2], "set -C") {
@@ -470,6 +480,8 @@ func (m *Machine) script(words []string) model.CommandResult {
 	return ok("")
 }
 
+// observe answers the one read of a poll: the cancel marker, the properties of the unit and the size of its log.
+// The words are sh -c <script> sh <unit> <base>.
 func (m *Machine) observe(words []string) model.CommandResult {
 	unit, base := words[len(words)-2], words[len(words)-1]
 	u := m.Units[unit]
@@ -524,11 +536,11 @@ func (m *Machine) properties(u *Unit) string {
 	}
 
 	switch {
-	case u.Command == hosttest.UnknownCommand:
+	case u.Job() == hosttest.UnknownCommand:
 		return strings.Replace(Succeeded, "ActiveState=active", "ActiveState=mystery", 1)
 	case u.Polls <= max(u.Live, 1):
 		return Running
-	case u.Command == hosttest.FailingCommand, hosttest.Mangled(u.Command):
+	case u.Job() == hosttest.FailingCommand, hosttest.Mangled(u.Job()):
 		return Failed
 	}
 

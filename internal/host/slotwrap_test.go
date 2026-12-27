@@ -168,8 +168,8 @@ func TestSlotWrap_ALimitOnlyReadsItsOwnKernelFile(t *testing.T) {
 	t.Parallel()
 
 	slot := model.Slot{Class: "bench", Count: 1}
-	pressure := host.HostJob{Slot: slot, Admission: host.Admission{MaxPressure: 20}, State: "/x", Unit: "u", Command: "true"}.Script()
-	load := host.HostJob{Slot: slot, Admission: host.Admission{TargetLoad: 1.5}, State: "/x", Unit: "u", Command: "true"}.Script()
+	pressure := host.GuardedJob{Slot: slot, Admission: host.Admission{MaxPressure: 20}, State: "/x", Unit: "u", Command: "true"}.Script()
+	load := host.GuardedJob{Slot: slot, Admission: host.Admission{TargetLoad: 1.5}, State: "/x", Unit: "u", Command: "true"}.Script()
 
 	assert.Contains(t, pressure, "/proc/pressure/memory")
 	assert.NotContains(t, pressure, "/proc/loadavg")
@@ -232,7 +232,7 @@ func (r *admitRun) launchJob(tag, command string, count int) (marker, out string
 	r.t.Helper()
 
 	marker, out = filepath.Join(r.dir, "m"+tag+".waiting"), filepath.Join(r.dir, "out"+tag)
-	job := host.HostJob{Slot: model.Slot{Class: "bench", Count: count}, Admission: r.admission, State: r.dir, Unit: "m" + tag, Command: command}
+	job := host.GuardedJob{Slot: model.Slot{Class: "bench", Count: count}, Admission: r.admission, State: r.dir, Unit: "m" + tag, Command: command}
 	cmd := shell(r.t, job.Script())
 	log, err := os.Create(out) //nolint:gosec // the path is inside the temporary folder of the test
 	require.NoError(r.t, err)

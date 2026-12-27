@@ -43,7 +43,7 @@ func TestSubmit_RunsTheCommandAsATransientUnitThatKeepsItsResult(t *testing.T) {
 
 	u := m.Units["beehest-n1"]
 	require.NotNil(t, u)
-	assert.Equal(t, `echo "$$ ${HOME} %h"; exit 3`, u.Command, "the command reaches the unit byte for byte")
+	assert.Equal(t, `echo "$$ ${HOME} %h"; exit 3`, u.Job(), "the command reaches the unit byte for byte")
 
 	root := sshtest.Root + "/work"
 	assert.Equal(t, []string{

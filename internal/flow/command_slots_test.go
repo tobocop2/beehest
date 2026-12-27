@@ -520,12 +520,9 @@ func TestWholeHost_AReplayKeepsTheWholeFlagOfTheRecord(t *testing.T) {
 			_, err = resultOfHandle(t, handle)
 			require.NoError(t, err)
 
-			require.Len(t, h.commands.requests, 2)
-
-			for _, request := range h.commands.requests {
-				assert.True(t, request.WholeHost, "the recovered job takes the whole host as its record says")
-				assert.Equal(t, 1, request.SlotCount)
-			}
+			require.Len(t, h.commands.requests, 1, "the run that the stop ended left no request")
+			assert.True(t, h.commands.requests[0].WholeHost, "the recovered job takes the whole host as its record says")
+			assert.Equal(t, 1, h.commands.requests[0].SlotCount)
 		})
 	}
 }

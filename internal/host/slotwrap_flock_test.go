@@ -60,7 +60,7 @@ func TestSlotWrap_AJobWhoseFlockCannotRunOrFailsEndsAndSaysWhy(t *testing.T) {
 			script := host.SlotWrap(slot, model.ShellQuote(filepath.Join(dir, "slots", "bench")), model.ShellQuote(marker), "echo ran")
 
 			if test.onHost {
-				script = host.HostJob{Slot: slot, State: dir, Unit: "m", Command: "echo ran"}.Script()
+				script = host.GuardedJob{Slot: slot, State: dir, Unit: "m", Command: "echo ran"}.Script()
 			}
 
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)

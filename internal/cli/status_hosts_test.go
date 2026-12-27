@@ -152,8 +152,8 @@ func TestStatus_AReservedHostShowsTheJobInTextAndJSON(t *testing.T) {
 		whole      host.WholeHost
 		text, json string
 	}{
-		"has it":           {host.WholeHost{Job: "beehest-a"}, "\n  beehest-a has the whole host\n", `"whole_host":{"job":"beehest-a","waiting":false}`},
-		"waits for it":     {host.WholeHost{Job: "beehest-a", Waiting: true}, "\n  beehest-a waits for the whole host, so no other job starts\n", `"whole_host":{"job":"beehest-a","waiting":true}`},
+		"has it":            {host.WholeHost{Job: "beehest-a"}, "\n  beehest-a has the whole host\n", `"whole_host":{"job":"beehest-a","waiting":false}`},
+		"waits for it":      {host.WholeHost{Job: "beehest-a", Waiting: true}, "\n  beehest-a waits for the whole host, so no other job starts\n", `"whole_host":{"job":"beehest-a","waiting":true}`},
 		"no name on record": {host.WholeHost{}, "\n  a job with no name on record has the whole host\n", `"whole_host":{"waiting":false}`},
 	} {
 		t.Run(name, func(t *testing.T) {

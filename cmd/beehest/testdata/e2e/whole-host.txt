@@ -17,16 +17,16 @@ chmod 755 fake/ssh
 chmod 755 host/systemd-run
 chmod 755 host/systemctl
 
-exec beehestreal item add lab bench --title 'Measure the speed' --body-file body.txt
-exec beehestreal item add lab change --title 'Test a change' --body-file body.txt
+exec beehestreal item add lab run-bench --title 'Measure the speed' --body-file body.txt
+exec beehestreal item add lab test-change --title 'Test a change' --body-file body.txt
 
 exec beehestreal serve &serve&
 waitstatus 'engine: serve, pid'
 
-exec beehestreal run bench lab --workflow bench.star &bench&
+exec beehestreal run run-bench lab --workflow bench.star &bench&
 waitfile box/bench-started
 
-exec beehestreal run change lab --workflow gate.star &change&
+exec beehestreal run test-change lab --workflow gate.star &change&
 exec sh waiting.sh
 ! exists box/gate-ran
 
@@ -37,9 +37,9 @@ exec sh waiting.sh
 
 cp body.txt box/release
 wait bench
-stdout 'item bench finished'
+stdout 'item run-bench finished'
 wait change
-stdout 'item change finished'
+stdout 'item test-change finished'
 exists box/gate-ran
 
 kill -INT serve

@@ -520,7 +520,7 @@ func (h *Host) startNew(ctx context.Context, root, unit string, spec model.JobSp
 // runUnit starts the transient unit that runs the command of spec.
 func (h *Host) runUnit(ctx context.Context, root, dir, unit string, spec model.JobSpec) error {
 	admission := host.Admission{MaxPressure: h.config.MaxMemoryPressure, TargetLoad: h.config.TargetLoad}
-	script := host.HostJob{Slot: spec.Slot, Admission: admission, State: dir, Unit: unit, Command: spec.Command}.Script()
+	script := host.GuardedJob{Slot: spec.Slot, Admission: admission, State: dir, Unit: unit, Command: spec.Command}.Script()
 	encoded := base64.StdEncoding.EncodeToString([]byte(script))
 
 	words := []string{

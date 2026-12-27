@@ -30,18 +30,21 @@ func printHosts(stdout io.Writer, hosts []host.Reading) {
 	for _, reading := range hosts {
 		_, _ = fmt.Fprintln(stdout, hostLine(reading))
 
-		if reading.Figures == nil {
-			continue
+		if reading.Figures != nil {
+			printJobs(stdout, reading.Figures)
 		}
+	}
+}
 
-		for _, line := range closedLines(reading.Figures) {
-			_, _ = fmt.Fprintf(stdout, "  %s\n", line)
-		}
+// printJobs writes the lines below a host: who keeps jobs off it, then each job that holds a slot.
+func printJobs(stdout io.Writer, figures *host.Figures) {
+	for _, line := range closedLines(figures) {
+		_, _ = fmt.Fprintf(stdout, "  %s\n", line)
+	}
 
-		for _, use := range reading.Slots {
-			for _, job := range use.Jobs {
-				_, _ = fmt.Fprintf(stdout, "  %s%s%s\n", use.Class, hostColumns, job)
-			}
+	for _, use := range figures.Slots {
+		for _, job := range use.Jobs {
+			_, _ = fmt.Fprintf(stdout, "  %s%s%s\n", use.Class, hostColumns, job)
 		}
 	}
 }

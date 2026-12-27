@@ -73,8 +73,8 @@ const hostWait = `until bh_enter; do
 trap - HUP INT TERM; rm -f "$bh_m"
 `
 
-// HostJob is a job on a host that a person can drain and that one job can have alone.
-type HostJob struct {
+// GuardedJob is a job on a host that a person can drain and that one job can have alone.
+type GuardedJob struct {
 	// Slot is the slot of the job. The zero Slot takes none.
 	Slot model.Slot
 	// Admission limits the start of a job with a slot.
@@ -89,7 +89,7 @@ type HostJob struct {
 
 // Script returns the job script. It runs the command after the host is not drained, no other job has the whole host or waits for it, and the slot is free.
 // A job with a whole slot runs only while no other job does.
-func (j HostJob) Script() string {
+func (j GuardedJob) Script() string {
 	slots := path.Join(j.State, SlotsFolder)
 	folder := path.Join(slots, j.Slot.Class)
 	head := fmt.Sprintf(hostHead, model.ShellQuote(folder), model.ShellQuote(j.State), model.ShellQuote(path.Join(j.State, j.Unit+WaitingSuffix)))
@@ -106,7 +106,7 @@ func (j HostJob) Script() string {
 }
 
 // take returns the shell command that takes the slot, and the function that the command needs. A job with no slot takes none.
-func (j HostJob) take() (define, command string) {
+func (j GuardedJob) take() (define, command string) {
 	if !j.Slot.Limited() {
 		return "", ":"
 	}

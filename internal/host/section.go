@@ -184,6 +184,7 @@ func figuresOf(load model.HostLoad, caps map[string]int) *Figures {
 		DiskFreeBytes: load.Disk.FreeBytes,
 		Waiting:       load.Waiting,
 		Slots:         slotUses(caps, load.Held),
+		WholeHost:     wholeOf(load.Whole),
 	}
 
 	if load.PressureKnown {
@@ -194,11 +195,16 @@ func figuresOf(load model.HostLoad, caps map[string]int) *Figures {
 		figures.Drain = drainOf(load.Drain)
 	}
 
-	if load.Whole.Held || load.Whole.Waiting {
-		figures.WholeHost = &WholeHost{Job: load.Whole.Unit, Waiting: load.Whole.Waiting}
+	return figures
+}
+
+// wholeOf is the job that has the whole host or waits for it, and nil when there is none.
+func wholeOf(use model.WholeHostUse) *WholeHost {
+	if !use.Held && !use.Waiting {
+		return nil
 	}
 
-	return figures
+	return &WholeHost{Job: use.Unit, Waiting: use.Waiting}
 }
 
 // drainOf is the note of a drain as the status shows it.

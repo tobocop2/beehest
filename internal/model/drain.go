@@ -67,18 +67,7 @@ func (n DrainNote) String() string {
 
 // plainText is text on one line with printable characters only, cut at limit bytes between two characters.
 func plainText(text string, limit int) string {
-	text = strings.Map(func(r rune) rune {
-		switch {
-		case unicode.IsSpace(r):
-			return ' '
-		case !unicode.IsPrint(r):
-			return -1
-		}
-
-		return r
-	}, strings.ToValidUTF8(text, ""))
-
-	text = OneLine(text)
+	text = OneLine(strings.Map(printable, strings.ToValidUTF8(text, "")))
 	if len(text) <= limit {
 		return text
 	}
@@ -88,4 +77,16 @@ func plainText(text string, limit int) string {
 	}
 
 	return strings.TrimSpace(text[:limit])
+}
+
+// printable turns each kind of space into a space and drops a character that does not print.
+func printable(r rune) rune {
+	switch {
+	case unicode.IsSpace(r):
+		return ' '
+	case !unicode.IsPrint(r):
+		return -1
+	}
+
+	return r
 }

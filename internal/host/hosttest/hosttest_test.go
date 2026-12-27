@@ -66,7 +66,7 @@ func (m *memHost) Up(context.Context) error { return m.set(model.HostUp) }
 
 func (m *memHost) Down(context.Context) error { return m.set(model.HostAbsent) }
 
-func (m *memHost) Drain(context.Context) error { return m.set(model.HostDraining) }
+func (m *memHost) Drain(context.Context, model.DrainNote) error { return m.set(model.HostDraining) }
 
 func (m *memHost) Resume(context.Context) error { return m.set(model.HostUp) }
 

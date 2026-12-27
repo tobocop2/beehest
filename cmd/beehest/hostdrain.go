@@ -127,15 +127,10 @@ func repeats(earlier []cli.DrainResult, result cli.DrainResult) bool {
 
 // hostsOf builds the host once for each project that declares it. It refuses a name that no project declares and a provider whose drain the status cannot show.
 func (d hostDrains) hostsOf(cfg config.Config, name string) ([]drainHost, error) {
-	var (
-		hosts []drainHost
-		names []string
-	)
+	var hosts []drainHost
 
 	for _, key := range slices.Sorted(maps.Keys(cfg.Projects)) {
 		project := cfg.Projects[key].Project
-		names = append(names, project.HostedClusters()...)
-
 		if !slices.Contains(project.HostedClusters(), name) {
 			continue
 		}
@@ -149,12 +144,23 @@ func (d hostDrains) hostsOf(cfg config.Config, name string) ([]drainHost, error)
 	}
 
 	if len(hosts) == 0 {
-		slices.Sort(names)
-
-		return nil, unknownHost(name, slices.Compact(names))
+		return nil, unknownHost(name, hostNames(cfg))
 	}
 
 	return hosts, nil
+}
+
+// hostNames lists each build host that a project declares, once.
+func hostNames(cfg config.Config) []string {
+	var names []string
+
+	for _, project := range cfg.Projects {
+		names = append(names, project.HostedClusters()...)
+	}
+
+	slices.Sort(names)
+
+	return slices.Compact(names)
 }
 
 // unknownHost is the refusal of a name that is no build host of the config.
@@ -170,7 +176,7 @@ func unknownHost(name string, names []string) error {
 }
 
 // drainable builds the build host of the project and checks that its drain can be read back.
-func (d hostDrains) drainable(project model.Project) (drainHost, error) {
+func (d hostDrains) drainable(project model.Project) (drainHost, error) { //nolint:ireturn // the adapter of the provider is chosen by the config
 	built, err := d.table.buildHost(project)
 	if err != nil {
 		return nil, err

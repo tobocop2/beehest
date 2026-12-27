@@ -243,6 +243,14 @@ func parseLine(load *model.HostLoad, tag string, fields []string) error {
 		return parseCount(&load.Waiting, 0, fields)
 	case heldTag:
 		return parseHeld(load, fields)
+	}
+
+	return parseClosed(load, tag, fields)
+}
+
+// parseClosed reads a line that says who keeps jobs off the host.
+func parseClosed(load *model.HostLoad, tag string, fields []string) error {
+	switch tag {
 	case drainingTag:
 		return parseDraining(load, fields)
 	case wholeTag:

@@ -60,8 +60,8 @@ func (h hostCommands) drainCommand() *cobra.Command {
 		Long:  "Keep new jobs off a build host. Running jobs end as usual, and a job that waits on the host does not start. The drain stays until a person runs beehest host resume. beehest status shows who drained the host, since when and why. Only a host with the provider ssh can be drained.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if len(reason) > model.MaxDrainReason || strings.ContainsAny(reason, "\r\n") {
-				return fmt.Errorf("--%s takes one line of at most %d bytes", reasonFlag, model.MaxDrainReason)
+			if err := checkReason(reason); err != nil {
+				return err
 			}
 
 			return h.run(cmd, flag, args[0], drainedText, func(cfg config.Config) ([]DrainResult, error) {
@@ -73,6 +73,15 @@ func (h hostCommands) drainCommand() *cobra.Command {
 	command.Flags().StringVar(&reason, reasonFlag, "", "why the host is drained, one line that beehest status shows")
 
 	return command
+}
+
+// checkReason refuses a reason that the marker of a drain cannot hold.
+func checkReason(reason string) error {
+	if len(reason) > model.MaxDrainReason || strings.ContainsAny(reason, "\r\n") {
+		return fmt.Errorf("--%s takes one line of at most %d bytes", reasonFlag, model.MaxDrainReason)
+	}
+
+	return nil
 }
 
 func (h hostCommands) resumeCommand() *cobra.Command {
@@ -121,10 +130,7 @@ func printDrains(stdout, stderr io.Writer, host string, results []DrainResult, t
 	failed := false
 
 	for _, result := range results {
-		place := "The host " + host
-		if len(results) > 1 || result.Err != nil {
-			place += " (work root " + result.Root + ")"
-		}
+		place := placeOf(host, result, len(results))
 
 		// A failed write to stdout or stderr has no recovery.
 		if result.Err != nil {
@@ -142,6 +148,15 @@ func printDrains(stdout, stderr io.Writer, host string, results []DrainResult, t
 	}
 
 	return nil
+}
+
+// placeOf names the host, and the work root of the result when the host has more than one or the change failed.
+func placeOf(host string, result DrainResult, roots int) string {
+	if roots > 1 || result.Err != nil {
+		return "The host " + host + " (work root " + result.Root + ")"
+	}
+
+	return "The host " + host
 }
 
 // drainedText is the line of a drain. A host that was drained before keeps its first note.
