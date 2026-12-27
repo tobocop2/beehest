@@ -463,22 +463,18 @@ func hostEntries(forges func(model.Project) (forge.Forge, error), state func() (
 // blockOf returns the address of a declared block, for the registry entry that holds it.
 func blockOf(declared config.Block) *config.Block { return &declared }
 
-// loadingEntry adds to the entry of an agent what the load of the config needs from its adapter.
-func loadingEntry(entry config.Entry, built agent.Adapter) *config.Entry {
-	p := built.Profile()
-	entry.LoadsSkills, entry.SubagentsEdit, entry.Windows = p.SkillLine != nil, p.SubagentsEdit, p.Windows
-	entry.LoginVars, entry.BaseURL, entry.ServerProblem = p.LoginVars(), p.ModelServer != nil, serverProblemOf(built)
-
-	return &entry
-}
-
 // registry returns the names, keys and tools of the table as the config reads them.
 func (a adapters) registry() config.Adapters {
 	agents := configEntries(a.agents, agentAdapter.entryOf)
 
 	for name, entry := range agents {
 		if built := a.agent(name); built != nil {
-			agents[name] = loadingEntry(*entry, built)
+			loading := *entry
+			loading.LoadsSkills = built.Profile().SkillLine != nil
+			loading.SubagentsEdit = built.Profile().SubagentsEdit
+			loading.Windows = built.Profile().Windows
+			loading.LoginVars, loading.BaseURL = built.Profile().LoginVars(), built.Profile().ModelServer != nil
+			agents[name] = &loading
 		}
 	}
 
@@ -488,16 +484,6 @@ func (a adapters) registry() config.Adapters {
 		Forges:   configEntries(a.forges, forgeAdapter.entryOf),
 		Hosts:    configEntries(a.hosts, hostAdapter.entryOf),
 		Agents:   agents,
-	}
-}
-
-// serverProblemOf returns the check of the settings of the CLI of adapter for a runner with a model server, in the config folder that a step of it reads.
-func serverProblemOf(adapter agent.Adapter) func(model.Runner) string {
-	return func(runner model.Runner) string {
-		// A home folder that is not known leaves no folder to read, and the step says so at its start.
-		folder, _ := agents{home: os.UserHomeDir}.configFolder(runner, adapter)
-
-		return agent.ServerSettingsProblem(adapter.Profile(), runner, folder)
 	}
 }
 

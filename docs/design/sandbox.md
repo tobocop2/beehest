@@ -346,7 +346,7 @@ If the call fails, or its answer cannot be read, the step starts with no loopbac
 
 A Codex or Gemini runner can name the address of its model server with `base_url`, and the variable that holds its key with `api_key_env`. beehest gives Gemini the address in `GOOGLE_GEMINI_BASE_URL` and the key in `GEMINI_API_KEY`; with no `api_key_env`, the key is a fixed placeholder. beehest gives Codex the address as a model provider on its command line, and the key only in the variable that `api_key_env` names. The key is in no process argument and no workflow file, and the logs and the store redact it. The shell of the step can read it. The step can call every route of that server that the key allows.
 
-Gemini uses the address only with the login method `gemini-api-key`. beehest sets that method for a step with a sandbox. For a step with no sandbox, write it in `.gemini/settings.json` of the `config_dir`. Without it the step does not start. When a project sets `sandbox = "off"`, the config does not load without it either.
+A Gemini runner with `base_url` needs the sandbox: a step with no sandbox does not start. Gemini uses the address only with the login method `gemini-api-key`, and beehest sets that method for a step with a sandbox.
 
 For a confined step, the rule for the network is this:
 

@@ -3,7 +3,6 @@ package agent_test
 import (
 	"bytes"
 	"context"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -30,12 +29,10 @@ func geminiRun(t *testing.T, change func(*agent.Spec)) (agent.Result, string) {
 	script := "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 0.72.0; exit 0; fi\ncat > /dev/null\n" +
 		"echo \"args=$*\"\necho \"url=$GOOGLE_GEMINI_BASE_URL\"\necho \"key=$GEMINI_API_KEY\"\necho \"said=$GEMINI_API_KEY\" >&2\n"
 	require.NoError(t, exectest.Write(filepath.Join(dir, "gemini"), script))
-	require.NoError(t, os.Mkdir(filepath.Join(dir, ".gemini"), 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, ".gemini", "settings.json"), []byte(`{"security":{"auth":{"selectedType":"gemini-api-key"}}}`), 0o600))
 
 	log := &bytes.Buffer{}
 	spec := agent.Spec{
-		Adapter: gemini.New("/no/settings.json"), Runner: model.Runner{Name: "r", Agent: gemini.Name, ConfigDir: dir},
+		Adapter: noSandboxNeeded{gemini.New("/no/settings.json")}, Runner: model.Runner{Name: "r", Agent: gemini.Name, ConfigDir: dir},
 		ConfigFolder: dir, Dir: dir, Prompt: "go", Env: map[string]string{"PATH": dir + ":/bin:/usr/bin", "MODEL_SERVER_KEY": serverKey}, Log: log,
 	}
 	change(&spec)
@@ -83,4 +80,25 @@ func TestRunner_ARunWhoseKeyVariableIsNotSetDoesNotStart(t *testing.T) {
 	assert.Equal(t, agent.OutcomeNotStarted, result.Outcome)
 	assert.Contains(t, result.Note, "OTHER_SERVER_KEY")
 	assert.Empty(t, log)
+}
+
+// noSandboxNeeded is an adapter whose profile takes a model server with no sandbox, so that a test reads the launch of a plain run.
+type noSandboxNeeded struct{ agent.Adapter }
+
+func (a noSandboxNeeded) Profile() agent.Profile {
+	p := a.Adapter.Profile()
+	p.ServerNeedsSandbox = false
+
+	return p
+}
+
+func TestRunner_AStepWithNoSandboxDoesNotStartWhenItsCLINeedsTheSandboxForAModelServer(t *testing.T) {
+	t.Parallel()
+
+	runner := model.Runner{Name: "r", BaseURL: "http://127.0.0.1:4000"}
+
+	result := agent.Runner{}.Run(context.Background(), agent.Spec{Adapter: gemini.New("/no/settings.json"), Runner: runner, Dir: t.TempDir(), Prompt: "p"})
+
+	assert.Equal(t, agent.OutcomeNotStarted, result.Outcome)
+	assert.Contains(t, result.Note, "needs the sandbox")
 }

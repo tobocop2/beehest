@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -81,25 +80,4 @@ func TestAtModelServer_KeepsTheVariablesOfTheLaunchAndWinsOverOneOfTheSameName(t
 	assert.Equal(t, []string{"--own", "--server"}, got.Args)
 	assert.Equal(t, map[string]string{"SERVER_ADDRESS": "http://127.0.0.1:1", "KEPT": "yes"}, got.Env)
 	assert.Equal(t, "http://elsewhere.example.org", launch.Env["SERVER_ADDRESS"], "the launch of the caller does not change")
-}
-
-func TestServerSettingsProblem_AsksTheAdapterOnlyForARunnerWithAModelServerAndAFolder(t *testing.T) {
-	t.Parallel()
-
-	var asked []string
-
-	refuses := Profile{ServerSettings: func(folder string) string {
-		asked = append(asked, folder)
-
-		return "Set the method."
-	}}
-	runner := model.Runner{Name: "local", BaseURL: "http://127.0.0.1:1"}
-	folder := t.TempDir()
-
-	assert.Equal(t, "runner local: a step with no sandbox does not start. Set the method.", ServerSettingsProblem(refuses, runner, folder))
-	assert.Empty(t, ServerSettingsProblem(refuses, model.Runner{Name: "hosted"}, folder))
-	assert.Empty(t, ServerSettingsProblem(refuses, runner, filepath.Join(folder, "absent")), "the start of the step refuses a folder that is not there")
-	assert.Empty(t, ServerSettingsProblem(Profile{}, runner, folder))
-	assert.Empty(t, ServerSettingsProblem(Profile{ServerSettings: func(string) string { return "" }}, runner, folder))
-	assert.Equal(t, []string{folder}, asked)
 }

@@ -22,7 +22,7 @@ The small item of this guide finished once with each CLI: the implement step, th
 - `project-gemini.star` and `project-codex.star` are the project files. Each names its runner and model.
 - `config/runners.star` declares the two runners.
 - `litellm.yaml` is the complete config of LiteLLM.
-- `gemini/` and `codex/` are the `config_dir` folders of the two runners.
+- `codex/` is the `config_dir` folder of the Codex runner. The Gemini runner needs an empty folder.
 - `prompts/` holds the prompt of each agent step.
 
 ## 1. Start the model server
@@ -61,7 +61,8 @@ Install [Codex](https://github.com/openai/codex) 0.173.0 or the [Gemini CLI](htt
 ```sh
 cp config/runners.star <config folder>/runners.star
 mkdir -p ~/.config/beehest-local-model
-cp -R gemini codex ~/.config/beehest-local-model/
+cp -R codex ~/.config/beehest-local-model/
+mkdir -p ~/.config/beehest-local-model/gemini
 cp project-gemini.star <config folder>/projects/<name>.star    # or project-codex.star
 ```
 
@@ -94,7 +95,7 @@ The result is the branch `add-hello` in your repository.
 
 beehest gives Codex the address on its command line, so `config.toml` needs no provider.
 
-`gemini/.gemini/settings.json` is required. It names the login method `gemini-api-key`, the only one with which Gemini calls `base_url`. A step with no sandbox does not start without it, and the config does not load without it when a project sets `sandbox = "off"`, as `project-codex.star` does. A step with a sandbox gets the method from beehest and no other line of the file, so the line that turns usage statistics off does not reach such a step. The sandbox closes every host that the project and the step do not name.
+A Gemini runner with `base_url` needs the sandbox, so `project-gemini.star` turns it on. The sandbox closes every host that the project and the step do not name.
 
 ## Limits
 

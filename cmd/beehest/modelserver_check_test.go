@@ -5,13 +5,17 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/agent/gemini"
 	"github.com/tobocop2/beehest/internal/cli"
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 func TestAdapters_CheckConfigAcceptsAModelServerOnARunnerOfCodexAndOfGemini(t *testing.T) {
@@ -20,11 +24,8 @@ func TestAdapters_CheckConfigAcceptsAModelServerOnARunnerOfCodexAndOfGemini(t *t
 	dir := t.TempDir()
 	require.NoError(t, os.Mkdir(filepath.Join(dir, "projects"), 0o700))
 
-	login := t.TempDir()
-	putFile(t, login, ".gemini/settings.json", `{"security":{"auth":{"selectedType":"gemini-api-key"}}}`)
-
 	runners := `runner(name = "c", agent = "codex", base_url = "http://127.0.0.1:4000/v1", api_key_env = "LOCAL_MODEL_KEY")
-runner(name = "g", agent = "gemini", config_dir = "` + login + `", base_url = "http://127.0.0.1:4000", api_key_env = "LOCAL_MODEL_KEY")
+runner(name = "g", agent = "gemini", base_url = "http://127.0.0.1:4000", api_key_env = "LOCAL_MODEL_KEY")
 `
 	project := `project(source = "~/work/repo", base_branch = "main", gate = "true", test_report = "reports/*.xml", sandbox = "off",vars = {"runner": "c"})
 `
@@ -40,19 +41,18 @@ runner(name = "g", agent = "gemini", config_dir = "` + login + `", base_url = "h
 	assert.Zero(t, code, "%s%s", out.String(), errOut.String())
 }
 
-func TestAdapters_CheckConfigAndARunRefuseAGeminiModelServerThatAStepWithNoSandboxCannotCall(t *testing.T) {
+// The load reads no settings file of Gemini, so a runner with a model server changes no command beside a project with no sandbox.
+func TestAdapters_AGeminiModelServerStopsNoCommandThatLoadsTheConfig(t *testing.T) {
 	t.Parallel()
 
-	dir, login := t.TempDir(), t.TempDir()
+	dir, login, state := t.TempDir(), t.TempDir(), t.TempDir()
 	putFile(t, login, ".gemini/settings.json", `{"security":{"auth":{"selectedType":"oauth-personal"}}}`)
-	putFile(t, dir, config.RunnersFileName, `runner(name = "g", agent = "gemini", config_dir = "`+login+`", base_url = "http://127.0.0.1:4000")`+"\n")
+	putFile(t, dir, "projects/hello.star", `project(source = "~/work/repo", base_branch = "main", gate = "true", test_report = "reports/*.xml", sandbox = "off", vars = {"runner": "c"})`+"\n")
 
-	project := filepath.Join(dir, "projects", "hello.star")
-	sandbox := func(mode string) {
-		putFile(t, dir, "projects/hello.star", `project(source = "~/work/repo", base_branch = "main", gate = "true", test_report = "reports/*.xml", sandbox = "`+mode+`", vars = {"runner": "g"})`+"\n")
-	}
-	env := map[string]string{"HOME": t.TempDir(), "BEEHEST_STATE_DIR": t.TempDir()}
-	execute := func(args ...string) (int, string) {
+	env := map[string]string{"HOME": t.TempDir(), "BEEHEST_STATE_DIR": state}
+	printed := func(server string, args ...string) (int, string) {
+		putFile(t, dir, config.RunnersFileName, `runner(name = "c", agent = "codex")`+"\n"+`runner(name = "g", agent = "gemini", config_dir = "`+login+`"`+server+`)`+"\n")
+
 		var out, errOut bytes.Buffer
 
 		code := cli.Execute(context.Background(), append(args, "--config", dir), buildInfo(env, "dev", flowFactory()), env, &out, &errOut)
@@ -60,38 +60,45 @@ func TestAdapters_CheckConfigAndARunRefuseAGeminiModelServerThatAStepWithNoSandb
 		return code, out.String() + errOut.String()
 	}
 
-	sandbox("off")
+	for _, args := range [][]string{{"check", "config"}, {"status"}, {"cancel", "12"}, {"answer", "12", "retry"}, {"resume", "12"}, {"run", "12", "hello"}} {
+		wantCode, want := printed("", args...)
+		code, got := printed(`, base_url = "http://127.0.0.1:4000"`, args...)
 
-	for _, args := range [][]string{{"check", "config"}, {"run", "12", "hello"}} {
-		code, printed := execute(args...)
-
-		assert.NotZero(t, code, "%v: %s", args, printed)
-		assert.Contains(t, printed, project+` sets sandbox = "off", and runner g: a step with no sandbox does not start.`, args)
-		assert.Contains(t, printed, filepath.Join(login, ".gemini", "settings.json"), args)
+		assert.Equal(t, wantCode, code, "%v: %s", args, got)
+		assert.Equal(t, want, got, args)
 	}
 
-	sandbox("on")
-	code, printed := execute("check", "config")
-	assert.Zero(t, code, printed)
-
-	sandbox("off")
-	putFile(t, login, ".gemini/settings.json", `{"security":{"auth":{"selectedType":"gemini-api-key"}}}`)
-	code, printed = execute("check", "config")
-	assert.Zero(t, code, printed)
+	code, got := printed(`, base_url = "http://127.0.0.1:4000"`, "check", "config")
+	assert.Zero(t, code, got)
 }
 
-func TestAdapters_CheckConfigReadsTheDefaultConfigFolderOfARunnerOfGemini(t *testing.T) {
-	home, dir := t.TempDir(), t.TempDir()
-	t.Setenv("HOME", home)
-	putFile(t, dir, config.RunnersFileName, `runner(name = "g", agent = "gemini", base_url = "http://127.0.0.1:4000")`+"\n")
-	putFile(t, dir, "projects/hello.star", `project(source = "~/work/repo", base_branch = "main", gate = "true", test_report = "reports/*.xml", sandbox = "off", vars = {"runner": "g"})`+"\n")
+// The refusal of a step with no sandbox names what to write. Each of the two forms loads word for word.
+func TestAdapters_TheAdviceOfTheRefusalOfAGeminiModelServerLoads(t *testing.T) {
+	t.Parallel()
 
-	env := map[string]string{"HOME": home}
+	runner := model.Runner{Name: "g", BaseURL: "http://127.0.0.1:4000"}
+	refused := agent.Runner{}.Run(context.Background(), agent.Spec{Adapter: gemini.New("/no/settings.json"), Runner: runner, Dir: t.TempDir(), Prompt: "p"})
 
-	var out, errOut bytes.Buffer
+	_, advice, found := strings.Cut(refused.Note, "Give the step ")
+	require.True(t, found, refused.Note)
+	step, advice, found := strings.Cut(advice, " in the workflow file, or set ")
+	require.True(t, found, refused.Note)
+	project, found := strings.CutSuffix(advice, " in the project file. Then start a new run.")
+	require.True(t, found, refused.Note)
 
-	code := cli.Execute(context.Background(), []string{"check", "config", "--config", dir}, buildInfo(env, "dev", flowFactory()), env, &out, &errOut)
+	dir := t.TempDir()
+	putFile(t, dir, "prompts/a.md", "p\n")
+	putFile(t, dir, "workflow.star", "def main(item):\n    agent(name = \"a\", prompt = \"prompts/a.md\", model = \"m\", "+step+")\n")
+	putFile(t, dir, config.RunnersFileName, `runner(name = "c", agent = "codex")`+"\n")
+	putFile(t, dir, "projects/hello.star", `project(source = "~/work/repo", base_branch = "main", gate = "true", test_report = "reports/*.xml", `+project+")\n")
 
-	assert.NotZero(t, code)
-	assert.Contains(t, out.String()+errOut.String(), filepath.Join(home, ".gemini", "settings.json"))
+	env := map[string]string{"HOME": t.TempDir(), "BEEHEST_STATE_DIR": t.TempDir()}
+
+	for _, args := range [][]string{{"check", "workflow", filepath.Join(dir, "workflow.star")}, {"check", "config", "--config", dir}} {
+		var out, errOut bytes.Buffer
+
+		code := cli.Execute(context.Background(), args, buildInfo(env, "dev", flowFactory()), env, &out, &errOut)
+
+		assert.Zero(t, code, "%v: %s%s", args, out.String(), errOut.String())
+	}
 }

@@ -89,8 +89,6 @@ type Entry struct {
 	Windows []model.WindowSpec
 	// BaseURL is true for an agent whose CLI takes the address of a model server from its runner.
 	BaseURL bool
-	// ServerProblem says why a step with no sandbox of a runner does not start with the settings of its CLI, or returns "". A nil ServerProblem finds none.
-	ServerProblem func(model.Runner) string
 	// NoBaseURLNote ends the refusal of a base_url on an agent that takes none: where its CLI reads the address. It can be empty.
 	NoBaseURLNote string
 	// LoginVars are the variables that hold a login of the CLI of an agent. A project cannot name one in gate_env.

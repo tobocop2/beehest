@@ -3,7 +3,6 @@ package agent
 import (
 	"fmt"
 	"maps"
-	"os"
 	"slices"
 
 	"github.com/tobocop2/beehest/internal/model"
@@ -11,35 +10,27 @@ import (
 
 // modelServerProblem says why the run cannot call the model server of its runner, or returns "" when it can or the runner names none. The note never holds the key.
 func modelServerProblem(spec Spec, p Profile) string {
-	if spec.Runner.BaseURL != "" && p.ModelServer == nil {
+	switch {
+	case spec.Runner.BaseURL == "":
+		return ""
+	case p.ModelServer == nil:
 		return fmt.Sprintf("%s takes no address of a model server, so the run does not start. Remove base_url from runner %s.", p.Binary, spec.Runner.Name)
+	case p.ServerNeedsSandbox && spec.Sandbox == nil:
+		return fmt.Sprintf("runner %s: a %s runner with base_url needs the sandbox, so the step does not start. Give the step sandbox = sandbox() in the workflow "+
+			"file, or set sandbox = \"on\" in the project file. Then start a new run.", spec.Runner.Name, p.Binary)
 	}
 
+	return missingKey(spec)
+}
+
+// missingKey says which variable does not hold the key of the model server of the runner, or returns "" when it does or the runner names none.
+func missingKey(spec Spec) string {
 	if name := spec.Runner.APIKeyEnv; name != "" && len(spec.Env[name]) < MinSecretLen {
 		return fmt.Sprintf("runner %s takes the key of its model server from the variable %s, which is not set or is shorter than %d characters, so the run does not start. Set it in the environment of beehest.",
 			spec.Runner.Name, name, MinSecretLen)
 	}
 
 	return ""
-}
-
-// ServerSettingsProblem says why a step of the runner with no sandbox does not start with the settings of the CLI in folder, or returns "" when it can or
-// the runner names no model server. A folder that is no folder gets "": the start of the step refuses it.
-func ServerSettingsProblem(p Profile, runner model.Runner, folder string) string {
-	if runner.BaseURL == "" || p.ServerSettings == nil {
-		return ""
-	}
-
-	if info, err := os.Stat(folder); err != nil || !info.IsDir() {
-		return ""
-	}
-
-	problem := p.ServerSettings(folder)
-	if problem == "" {
-		return ""
-	}
-
-	return fmt.Sprintf("runner %s: a step with no sandbox does not start. %s", runner.Name, problem)
 }
 
 // atModelServer adds to the launch what makes the CLI call the model server of the runner.

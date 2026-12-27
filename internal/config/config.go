@@ -159,30 +159,8 @@ func (c *Config) loadFiles(adapters Adapters) Problems {
 	}
 
 	problems = append(problems, c.loadProjects(adapters.withKeyVars(c.Runners))...)
-	problems = append(problems, c.serverProblems(adapters)...)
 
 	return append(problems, c.claimProblems(adapters)...)
-}
-
-// serverProblems returns the refusal of each runner that cannot call its model server from a step with no sandbox, when a project runs its steps with none.
-func (c *Config) serverProblems(adapters Adapters) Problems {
-	names := slices.Sorted(maps.Keys(c.Projects))
-	open := slices.IndexFunc(names, func(name string) bool { return !c.Projects[name].SandboxByDefault() })
-	if open < 0 {
-		return nil
-	}
-
-	var problems Problems
-
-	for _, runner := range c.Runners {
-		if entry := adapters.Agents[runner.Agent]; entry != nil && entry.ServerProblem != nil {
-			if problem := entry.ServerProblem(runner); problem != "" {
-				problems = append(problems, refuse("%s sets sandbox = \"off\", and %s", c.Projects[names[open]].Path, problem))
-			}
-		}
-	}
-
-	return problems
 }
 
 // declaredRegistry returns the usage windows of the agents, or the refusal when the registry contradicts itself: two agents with two defaults for one window, or two trackers with one fixed claim.

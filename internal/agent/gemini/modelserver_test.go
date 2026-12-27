@@ -2,13 +2,11 @@ package gemini_test
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -99,27 +97,21 @@ func TestRun_AConfinedStepReachesThePortOfItsModelServerAndNoOtherPort(t *testin
 // keySettings is the settings of a runner that names the login method with a key, with one more value.
 const keySettings = `{"security":{"auth":{"selectedType":"gemini-api-key"}},"privacy":{"usageStatisticsEnabled":false}}`
 
-// serverSettingsCases are the settings files that a runner with a model server can have, and whether a run with no sandbox starts with each. An empty text is no file.
-func serverSettingsCases() map[string]struct {
-	text   string
-	starts bool
-} {
-	return map[string]struct {
-		text   string
-		starts bool
-	}{
-		"no settings file":   {},
-		"no method":          {text: `{}`},
-		"a Google sign-in":   {text: `{"security":{"auth":{"selectedType":"oauth-personal"}}}`},
-		"no JSON":            {text: `{not json`},
-		"a trailing comma":   {text: `{"security":{"auth":{"selectedType":"gemini-api-key",}}}`},
-		"the key method":     {text: keySettings, starts: true},
-		"a file with a note": {text: "// note\n{\"security\": /* here */ {\"auth\": {\"selectedType\": \"gemini-api-key\" // tail\n}}}\n", starts: true},
+// serverSettingsCases are the settings files that a runner with a model server can have. An empty text is no file.
+func serverSettingsCases() map[string]string {
+	return map[string]string{
+		"no settings file":   "",
+		"no method":          `{}`,
+		"a Google sign-in":   `{"security":{"auth":{"selectedType":"oauth-personal"}}}`,
+		"no JSON":            `{not json`,
+		"a trailing comma":   `{"security":{"auth":{"selectedType":"gemini-api-key",}}}`,
+		"the key method":     keySettings,
+		"a file with a note": "// note\n{\"security\": /* here */ {\"auth\": {\"selectedType\": \"gemini-api-key\" // tail\n}}}\n",
 	}
 }
 
-// runnerFolder returns a config folder whose settings file holds text, or that holds no settings file for an empty text, and the path of that file.
-func runnerFolder(t *testing.T, text string) (string, string) {
+// runnerFolder returns a config folder whose settings file holds text, or that holds no settings file for an empty text.
+func runnerFolder(t *testing.T, text string) string {
 	t.Helper()
 
 	config, err := filepath.EvalSymlinks(t.TempDir())
@@ -132,7 +124,7 @@ func runnerFolder(t *testing.T, text string) (string, string) {
 		require.NoError(t, os.WriteFile(file, []byte(text), 0o600))
 	}
 
-	return config, file
+	return config
 }
 
 // plainServerRun runs one step with no sandbox of a runner whose config folder is config, with a program that stands for gemini.
@@ -148,38 +140,19 @@ func plainServerRun(t *testing.T, config, base string) agent.Result {
 	})
 }
 
-func TestRun_AStepWithNoSandboxStartsOnAModelServerOnlyWithTheKeyMethod(t *testing.T) {
+func TestRun_AStepWithNoSandboxDoesNotStartOnAModelServerWhateverTheSettingsSay(t *testing.T) {
 	t.Parallel()
 
 	for name, settings := range serverSettingsCases() {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			config, file := runnerFolder(t, settings.text)
-
-			result := plainServerRun(t, config, "http://127.0.0.1:4000")
-
-			if settings.starts {
-				require.Equal(t, agent.OutcomeExited, result.Outcome, result.Note)
-				assert.Contains(t, result.Stderr, "started")
-
-				return
-			}
+			result := plainServerRun(t, runnerFolder(t, settings), "http://127.0.0.1:4000")
 
 			require.Equal(t, agent.OutcomeNotStarted, result.Outcome)
-			assert.Empty(t, result.Stderr)
-			assert.Contains(t, result.Note, "runner r: a step with no sandbox does not start. ")
-			assert.Contains(t, result.Note, file)
-			assert.Contains(t, result.Note, "gemini-api-key")
-			assert.Equal(t, !json.Valid([]byte(settings.text)) && settings.text != "", strings.Contains(result.Note, "cannot read the login method"), result.Note)
-
-			// The value that the note gives is the value that lets the step start.
-			_, value, found := strings.Cut(result.Note, "such as ")
-			require.True(t, found, result.Note)
-			require.NoError(t, os.WriteFile(file, []byte(value), 0o600))
-
-			again := plainServerRun(t, config, "http://127.0.0.1:4000")
-			assert.Equal(t, agent.OutcomeExited, again.Outcome, again.Note)
+			assert.Empty(t, result.Stderr, "the CLI did not start")
+			assert.Equal(t, "runner r: a gemini runner with base_url needs the sandbox, so the step does not start. Give the step sandbox = sandbox() in the "+
+				"workflow file, or set sandbox = \"on\" in the project file. Then start a new run.", result.Note)
 		})
 	}
 }
@@ -187,9 +160,7 @@ func TestRun_AStepWithNoSandboxStartsOnAModelServerOnlyWithTheKeyMethod(t *testi
 func TestRun_ARunnerWithNoModelServerStartsWithAnyMethod(t *testing.T) {
 	t.Parallel()
 
-	config, _ := runnerFolder(t, `{"security":{"auth":{"selectedType":"oauth-personal"}}}`)
-
-	result := plainServerRun(t, config, "")
+	result := plainServerRun(t, runnerFolder(t, `{"security":{"auth":{"selectedType":"oauth-personal"}}}`), "")
 
 	assert.Equal(t, agent.OutcomeExited, result.Outcome, result.Note)
 }
@@ -204,7 +175,7 @@ func TestRun_AConfinedStepWithAModelServerGetsTheKeyMethodWhateverTheRunnerNames
 			dir, err := filepath.EvalSymlinks(t.TempDir())
 			require.NoError(t, err)
 
-			result := confinedModelServerRun(t, dir, settings.text, "echo \"settings=$(cat \"$GEMINI_CLI_HOME/.gemini/settings.json\")\" >&2\n")
+			result := confinedModelServerRun(t, dir, settings, "echo \"settings=$(cat \"$GEMINI_CLI_HOME/.gemini/settings.json\")\" >&2\n")
 
 			require.Equal(t, agent.OutcomeExited, result.Outcome, result.Note)
 			assert.Contains(t, result.Stderr, `settings={"security":{"auth":{"selectedType":"gemini-api-key"}}}`+"\n")
@@ -222,7 +193,7 @@ func confinedModelServerRun(t *testing.T, dir, settings, script string) agent.Re
 	bin, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
 
-	config, _ := runnerFolder(t, settings)
+	config := runnerFolder(t, settings)
 
 	temp, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)

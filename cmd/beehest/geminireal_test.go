@@ -283,7 +283,17 @@ func TestRealGemini_AStepWithADeclaredSkillDoesNotStartBesideAWorkSkillWithTheSa
 	})
 }
 
-func TestRealGemini_AModelServerIsCalledWithEachSettingsFileInASandboxAndOnlyWithTheKeyMethodWithNone(t *testing.T) {
+func TestRealGemini_AStepWithNoSandboxDoesNotStartOnAModelServer(t *testing.T) {
+	t.Parallel()
+
+	result, requests := runRealGemini(t, geminiStep{plain: true, server: true, settings: `{"security":{"auth":{"selectedType":"gemini-api-key"}}}`})
+
+	assert.Equal(t, agent.OutcomeNotStarted, result.Outcome, "stderr=%s", result.Stderr)
+	assert.Contains(t, result.Note, "needs the sandbox")
+	assert.Empty(t, requests)
+}
+
+func TestRealGemini_AModelServerIsCalledWithEachSettingsFileInASandbox(t *testing.T) {
 	t.Parallel()
 
 	for name, settings := range map[string]string{
@@ -294,23 +304,14 @@ func TestRealGemini_AModelServerIsCalledWithEachSettingsFileInASandboxAndOnlyWit
 		"the key method":   `{"security":{"auth":{"selectedType":"gemini-api-key"}}}`,
 		"a comment":        "// note\n" + `{"security":{"auth":{"selectedType":"gemini-api-key"}}}`,
 	} {
-		for mode, plain := range map[string]bool{"sandbox": false, "no sandbox": true} {
-			t.Run(name+", "+mode, func(t *testing.T) {
-				t.Parallel()
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-				result, requests := runRealGemini(t, geminiStep{plain: plain, server: true, settings: settings})
+			result, requests := runRealGemini(t, geminiStep{server: true, settings: settings})
 
-				if plain && !strings.Contains(settings, "gemini-api-key") {
-					assert.Equal(t, agent.OutcomeNotStarted, result.Outcome, "stderr=%s", result.Stderr)
-					assert.Empty(t, requests)
-
-					return
-				}
-
-				require.Equal(t, agent.OutcomeExited, result.Outcome, "note=%s stderr=%s", result.Note, result.Stderr)
-				assert.Equal(t, 0, result.ExitCode, "stderr=%s", result.Stderr)
-				assert.NotEmpty(t, requests, "the CLI called the server of the runner")
-			})
-		}
+			require.Equal(t, agent.OutcomeExited, result.Outcome, "note=%s stderr=%s", result.Note, result.Stderr)
+			assert.Equal(t, 0, result.ExitCode, "stderr=%s", result.Stderr)
+			assert.NotEmpty(t, requests, "the CLI called the server of the runner")
+		})
 	}
 }

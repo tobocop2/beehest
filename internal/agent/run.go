@@ -297,21 +297,12 @@ func prepare(spec Spec, goos string) (Profile, string) {
 		return p, problem
 	}
 
-	return p, folderProblem(spec, p)
-}
-
-// folderProblem says why the config folder of the runner cannot start this step, or returns "" when it can.
-func folderProblem(spec Spec, p Profile) string {
 	if info, err := os.Stat(spec.ConfigFolder); err != nil || !info.IsDir() {
-		return fmt.Sprintf("the config folder %q of runner %s is not a folder, so %s is not started. Log in to the runner, or set config_dir.",
+		return p, fmt.Sprintf("the config folder %q of runner %s is not a folder, so %s is not started. Log in to the runner, or set config_dir.",
 			spec.ConfigFolder, spec.Runner.Name, p.Binary)
 	}
 
-	if spec.Sandbox == nil {
-		return ServerSettingsProblem(p, spec.Runner, spec.ConfigFolder)
-	}
-
-	return ""
+	return p, ""
 }
 
 // optionProblem says why the profile cannot set an option that the spec asks for, or returns "" when it can set each one.
