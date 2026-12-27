@@ -204,8 +204,25 @@ func TestResume_ACallWhoseInputChangedRunsAgain(t *testing.T) {
 	assert.InDelta(t, 2, spentOf(t, client), 0, "both runs stay on record")
 }
 
+// wrappedHandle is a store handle that is not the context type of the workflow library, as a test hook is.
+type wrappedHandle struct{ dbos.Context }
+
 func TestResume_AFinishedCommitKeepsTheHeadThatItRecorded(t *testing.T) {
 	t.Parallel()
+
+	for name, change := range map[string]func(*Engine){
+		"store handle as made": func(*Engine) {},
+		"wrapped store handle": func(e *Engine) { e.ctx = wrappedHandle{e.ctx} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			keepsTheHeadOfEachCommit(t, change)
+		})
+	}
+}
+
+func keepsTheHeadOfEachCommit(t *testing.T, change func(*Engine)) {
+	t.Helper()
 
 	rig := commitRig(t)
 
@@ -222,7 +239,8 @@ func TestResume_AFinishedCommitKeepsTheHeadThatItRecorded(t *testing.T) {
 	call := func(name string) string {
 		return name + ` = agent(model = "m", prompt = "prompts/a.md", name = "` + name + `")` + "\n"
 	}
-	engine, client := rig.failedOnce(t, childFirstFlow(call("a")+call("b")+`command(run = ["show", a.head_sha, str(a.committed), b.head_sha, str(b.committed)])`), "the child failed")
+	engine := rig.h.engineWith(t, change)
+	client := rig.failedOn(t, engine, childFirstFlow(call("a")+call("b")+`command(run = ["show", a.head_sha, str(a.committed), b.head_sha, str(b.committed)])`), "the child failed")
 	shown, tip := rig.lastRan("show"), rig.tip(t)
 	heads := strings.Fields(shown)
 	require.Len(t, heads, 5)

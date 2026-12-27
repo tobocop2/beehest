@@ -57,10 +57,18 @@ func (r *agentRig) failedOnce(t *testing.T, flow, want string) (*Engine, *Client
 	t.Helper()
 
 	engine := r.h.engine(t)
+
+	return engine, r.failedOn(t, engine, flow, want)
+}
+
+// failedOn is failedOnce on an engine that the test made.
+func (r *agentRig) failedOn(t *testing.T, engine *Engine, flow, want string) *Client {
+	t.Helper()
+
 	_, err := engine.RunFile(testItem, testProject, flowFile(t, flow, "Write to {{ .output_file }}\n"), modeOff())
 	require.ErrorContains(t, err, want)
 
-	return engine, r.h.client(t, testVersion)
+	return r.h.client(t, testVersion)
 }
 
 // spentOf is what the status of the test run shows as spent.
