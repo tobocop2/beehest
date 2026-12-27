@@ -94,6 +94,8 @@ The result is the branch `add-hello` in your repository.
 
 beehest gives Codex the address on its command line, so `config.toml` needs no provider.
 
+A step with a sandbox takes only the login method from `gemini/.gemini/settings.json`. The line that turns usage statistics off does not reach such a step. The sandbox closes every host that the project and the step do not name.
+
 ## Limits
 
 - A small model often ends a turn with no result. Set `output_tries` on each step with `outputs`, as `workflow.star` does. A review of this model can be wrong. Read the diff yourself before you merge.

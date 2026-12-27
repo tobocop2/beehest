@@ -810,14 +810,21 @@ func newStreams(spec Spec, cancel context.CancelCauseFunc) (*redactWriter, *reda
 		log = counter
 	}
 
-	secrets := newRedactor(spec.Token, spec.Env[spec.Runner.APIKeyEnv])
-	secrets.next = spec.Redact
-	hiding := newRedactor(append([]string{spec.Token}, spec.hidden...)...)
-	hiding.next = spec.Redact
+	logged, kept := redactorsOf(spec)
 	tail := proc.NewTail(tailBytes)
 
-	return &redactWriter{out: log, redactor: secrets, limit: maxLineBytes},
-		&redactWriter{out: tail, redactor: hiding, echo: spec.echo, limit: maxLineBytes}, tail, counter
+	return &redactWriter{out: log, redactor: logged, limit: maxLineBytes},
+		&redactWriter{out: tail, redactor: kept, echo: spec.echo, limit: maxLineBytes}, tail, counter
+}
+
+// redactorsOf returns the redactor of the log of a run and the one of the error output that its result keeps.
+// Both remove the token of the run and the key of the model server, and then what the engine removes. The second also removes the values of the config files.
+func redactorsOf(spec Spec) (redactor, redactor) {
+	own := []string{spec.Token, spec.Env[spec.Runner.APIKeyEnv]}
+	logged, kept := newRedactor(own...), newRedactor(slices.Concat(own, spec.hidden)...)
+	logged.next, kept.next = spec.Redact, spec.Redact
+
+	return logged, kept
 }
 
 func finish(ctx context.Context, cmd *exec.Cmd, runErr, flushErr error, tail *proc.Tail) Result {

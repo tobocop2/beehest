@@ -27,7 +27,7 @@ func geminiRun(t *testing.T, change func(*agent.Spec)) (agent.Result, string) {
 
 	dir := t.TempDir()
 	script := "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 0.72.0; exit 0; fi\ncat > /dev/null\n" +
-		"echo \"args=$*\"\necho \"url=$GOOGLE_GEMINI_BASE_URL\"\necho \"key=$GEMINI_API_KEY\"\n"
+		"echo \"args=$*\"\necho \"url=$GOOGLE_GEMINI_BASE_URL\"\necho \"key=$GEMINI_API_KEY\"\necho \"said=$GEMINI_API_KEY\" >&2\n"
 	require.NoError(t, exectest.Write(filepath.Join(dir, "gemini"), script))
 
 	log := &bytes.Buffer{}
@@ -52,6 +52,8 @@ func TestRunner_ARunnerWithAModelServerGivesTheCLIItsAddressAndItsKeyAndPrintsNo
 	assert.Contains(t, log, "key=")
 	assert.NotContains(t, log, serverKey)
 	assert.NotContains(t, log, "key=none")
+	assert.Contains(t, result.Stderr, "said=")
+	assert.NotContains(t, result.Stderr, serverKey)
 }
 
 func TestRunner_ARunnerWithAModelServerAndNoKeyGivesGeminiAPlaceholder(t *testing.T) {
