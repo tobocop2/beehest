@@ -129,7 +129,7 @@ type Use struct {
 func (l *Ledger) UsesOf(ctx context.Context, login string, since time.Time) ([]Use, error) {
 	executions, err := l.executions(ctx, spendRows+`call IN (SELECT call FROM spend_login WHERE login = $1) AND at >= $2`, login, since.UnixMilli())
 	if err != nil {
-		return nil, fmt.Errorf("list the calls of the login %s: %w", login, err)
+		return nil, fmt.Errorf("list the calls of the login %s in the ledger: %w", login, err)
 	}
 
 	uses := make([]Use, 0, len(executions))

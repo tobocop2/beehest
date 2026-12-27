@@ -84,7 +84,7 @@ func TestSpend_AFailedReadOfTheCallsOfALoginNamesTheLogin(t *testing.T) {
 
 	_, err = held.UsesOf(t.Context(), "oc-1", epoch)
 
-	require.ErrorContains(t, err, "read the calls of the login oc-1 in the ledger")
+	require.ErrorContains(t, err, "list the calls of the login oc-1 in the ledger")
 
 	require.NoError(t, held.Close())
 
