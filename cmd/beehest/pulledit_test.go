@@ -33,12 +33,12 @@ type editForge struct {
 	author model.Association
 }
 
-func (f *editForge) Association(context.Context, int) (model.Association, error) {
+func (f *editForge) Association(context.Context, int) (model.Authored, error) {
 	if f.fail["Association"] {
-		return "", errFake
+		return model.Authored{}, errFake
 	}
 
-	return f.author, nil
+	return model.Authored{Association: f.author}, nil
 }
 
 func newEditForge() *editForge {

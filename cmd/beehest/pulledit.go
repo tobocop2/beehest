@@ -54,7 +54,7 @@ func shown(ctx context.Context, built opened, number int, cause error) bool {
 		return false
 	}
 
-	author, err := authored(ctx, built, number)
+	author, err := built.Association(ctx, number)
 
 	return err == nil && !author.Foreign()
 }

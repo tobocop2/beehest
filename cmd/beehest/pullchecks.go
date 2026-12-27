@@ -29,7 +29,7 @@ func (p pulls) checksOf(ctx context.Context, built opened, project string, numbe
 		return flow.PullChecks{}, err
 	}
 
-	association, err := built.Association(ctx, number)
+	author, err := built.Association(ctx, number)
 	if err != nil {
 		return flow.PullChecks{}, fmt.Errorf("read who wrote pull request %d: %w", number, err)
 	}
@@ -39,7 +39,7 @@ func (p pulls) checksOf(ctx context.Context, built opened, project string, numbe
 		return flow.PullChecks{}, err
 	}
 
-	return flow.PullChecks{Number: number, Head: head, Moved: moved, Foreign: association.Foreign(), PosterKnown: known, Posted: posted, Rows: rows}, nil
+	return flow.PullChecks{Number: number, Head: head, Moved: moved, Foreign: author.Foreign(), PosterKnown: known, Posted: posted, Rows: rows}, nil
 }
 
 // engineRows says which engine names of the rows the account of the writer role posted on the commit. known is false when the project has no writer role,
