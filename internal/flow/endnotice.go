@@ -12,6 +12,7 @@ import (
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
+	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/ledger"
 	"github.com/tobocop2/beehest/internal/model"
 )
@@ -21,12 +22,14 @@ const (
 	noticeWindow = time.Minute
 	// noticeStop is the time that a stop of beehest serve gives to the notices. The next engine sends the rest.
 	noticeStop = 5 * time.Second
+	// noticeSlack is what a stop of beehest run adds to the notify_timeout, so a program that hangs reaches its own limit first and is not run again.
+	noticeSlack = time.Second
 	// noticeCauseLimit is the most characters of a cause that a notice shows.
 	noticeCauseLimit = 200
 )
 
-// urlLogin matches the user and the password of an address.
-var urlLogin = regexp.MustCompile(`(://)(?:[^\s/@]+|[^\s:/@]*:[^\s@]+)@`)
+// urlLogin matches the user and the password of an address, up to the last at sign that can end them. A password can hold an at sign and a slash, so after a colon the match goes to the last at sign of the word.
+var urlLogin = regexp.MustCompile(`(://)(?:[^\s:/]*:\S*|[^\s/]*)@`)
 
 // runEnd is a run that ended, with what its notice says.
 type runEnd struct {
@@ -36,12 +39,10 @@ type runEnd struct {
 	cause string
 }
 
-// queueNotice records in the ledger that a run ended in a way that the project hears about: a failure, a stop, or the end of a round.
-// It records no step. The sender reads the state of the run, so a row of a run that is still open or that a person canceled sends nothing.
+// queueNotice records in the ledger that a run ended in a way that the project can hear about: a failure, a stop, or a run of a round.
+// It records no step. The sender reads the state of the run, so a row of a run that is still open, that a person canceled or that handed over to the next pass sends nothing.
 func (e *Engine) queueNotice(ctx dbos.Context, in ItemInput, result ItemResult, runErr error) {
-	_, isRound := model.RoundKey(in.Item)
-	ended := runErr != nil || result.Stopped != nil || (isRound && result.NextPass == "")
-
+	ended := runErr != nil || result.Stopped != nil || model.IsRoundItem(in.Item)
 	if !ended || e.walksOneRun || len(e.facts(in.Project).Notify) == 0 {
 		return
 	}
@@ -92,18 +93,31 @@ func (e *Engine) startNotices() {
 	})
 }
 
-// limitNotices bounds the notices of an engine that stops and returns the function that ends them. beehest run waits for its notify command, which has its own limit.
+// limitNotices bounds all notices of an engine that stops together, and returns the function that ends them. The next engine sends the rest.
 func (e *Engine) limitNotices() func() {
-	if !e.serving {
-		return e.endNotices
-	}
-
-	timer := time.AfterFunc(noticeStop, e.endNotices)
+	timer := time.AfterFunc(e.noticeLimit(), e.endNotices)
 
 	return func() {
 		timer.Stop()
 		e.endNotices()
 	}
+}
+
+// noticeLimit is the time that a stop gives to all notices together: noticeStop for beehest serve, and for beehest run the longest notify_timeout of the projects whose notices wait.
+func (e *Engine) noticeLimit() time.Duration {
+	if e.serving {
+		return noticeStop
+	}
+
+	rows, err := e.ledger.Notices(e.noticeCtx)
+	e.warnNotices(err)
+
+	var longest time.Duration
+	for _, row := range rows {
+		longest = max(longest, notifyLimit(e.facts(row.Project)))
+	}
+
+	return cmp.Or(longest, config.DefaultNotifyTimeout) + noticeSlack
 }
 
 // sendNotices sends the notices whose oldest run ended wait ago or earlier. A notice goes out before its row is deleted, so a crash between the two sends it again.
@@ -237,7 +251,7 @@ func (e *Engine) statusByID(ids []string) (map[string]dbos.WorkflowStatus, error
 	return found, nil
 }
 
-// runEndOf reads how the run of a row ended. open is true for a run that has not ended. The state is empty for a run that needs no notice: a canceled one, one that is gone, and one that is done and ends no round.
+// runEndOf reads how the run of a row ended. open is true for a run that has not ended. The state is empty for a run that needs no notice: a canceled one, one that is gone, one that is done and ends no round, and a pass that handed over to the next one.
 func (e *Engine) runEndOf(row ledger.Notice, status dbos.WorkflowStatus) (one runEnd, open bool) {
 	one = runEnd{row: row, run: run{Status: status}}
 	if status.ID == "" {
@@ -248,24 +262,40 @@ func (e *Engine) runEndOf(row ledger.Notice, status dbos.WorkflowStatus) (one ru
 	case runRunning, runQueued:
 		return one, true
 	case runCancelled:
-	case runDone:
-		if model.IsRoundItem(row.Item) {
-			one.state = state
-		}
 	case runFailed:
 		one.state, one.cause = state, plainCause(e.redact(failureOf(status)))
-	case runStopped:
-		one.state, one.cause = state, plainCause(e.redact(stopText(status)))
+	case runDone, runStopped:
+		one.state, one.cause = e.settledEnd(row.Item, status)
 	}
 
 	return one, false
 }
 
-// stopText is the cause of a run that ended with a stop.
-func stopText(status dbos.WorkflowStatus) string {
-	_, result, _ := settledOf(status) //nolint:errcheck // the state stopped comes from the same read, so the stop is there
+// settledEnd is the state and the cause of a run that ended with no error. The state is empty for a run that is done and ends no round, and for a pass that handed over to the next one.
+func (e *Engine) settledEnd(item string, status dbos.WorkflowStatus) (RunState, string) {
+	state, result, err := settledOf(status)
+	e.warnNotices(err)
 
-	return fmt.Sprintf("the step %s ended with %d: %s", result.Stopped.Step, result.Stopped.RC, result.Stopped.Output)
+	switch {
+	case result.NextPass != "":
+		return "", ""
+	case state == runStopped:
+		return state, plainCause(e.redact(stopCause(*result.Stopped)))
+	case model.IsRoundItem(item):
+		return state, ""
+	}
+
+	return "", ""
+}
+
+// stopCause names the step that stopped a run, its exit code and what it printed, if it printed anything.
+func stopCause(stopped Stopped) string {
+	text := fmt.Sprintf("the step %s ended with %d", stopped.Step, stopped.RC)
+	if strings.TrimSpace(stopped.Output) == "" {
+		return text
+	}
+
+	return text + ": " + stopped.Output
 }
 
 // plainCause puts a cause on one line with no control or format character, no login of an address and no double quote, so it cannot leave the quotes of the notice.
@@ -279,9 +309,9 @@ func plainCause(text string) string {
 		}
 
 		return r
-	}, text)
+	}, urlLogin.ReplaceAllString(text, "$1"))
 
-	return cmp.Or(model.OneLine(urlLogin.ReplaceAllString(text, "$1")), "no cause was recorded")
+	return cmp.Or(model.OneLine(text), "no cause was recorded")
 }
 
 // groupKey is the same for the runs that one notice names: one project, one state and one cause, whole and with only the ids of the run itself taken out. A round has a notice of its own.

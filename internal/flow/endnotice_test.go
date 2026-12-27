@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/ledger"
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 const (
@@ -312,6 +313,71 @@ func TestEndNotice_AStopOfServeCutsACommandThatHangsStartsNoOtherAndKeepsTheNoti
 	assert.ElementsMatch(t, []string{testRun, "item-13-r1"}, pendingRuns(t, held), "the next engine sends them")
 }
 
+func TestEndNotice_AStopOfRunGivesAllNoticesOneLimitAndKeepsTheRest(t *testing.T) {
+	t.Parallel()
+
+	var begun atomic.Int32
+
+	h := noticeHarness(t)
+	h.facts = func(project string) model.Project {
+		return model.Project{Name: project, Notify: notifyProgram, NotifyTimeout: time.Millisecond}
+	}
+	h.commands.before = func(ctx context.Context, request CommandRequest) error {
+		if request.Run[0] != notifyProgram[0] {
+			return nil
+		}
+
+		if begun.Add(1) == 1 {
+			return context.DeadlineExceeded // the first program reaches its own limit
+		}
+
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(10 * time.Second): // a slow program that ends, far behind the limit of the stop
+			return nil
+		}
+	}
+	engine := started(t, h)
+
+	for item, cause := range map[string]string{"21": "one", "22": "two", "23": "three", "24": "four"} {
+		require.Error(t, runFlowText(t, engine, item, "def main(item):\n    fail(\"cause "+cause+"\")\n"))
+	}
+
+	require.NoError(t, engine.Shutdown(t.Context()))
+	assert.Equal(t, int32(2), begun.Load(), "the limit is over in the second program")
+
+	held, err := ledger.Open(t.Context(), h.opts.Database, h.opts.StateDir)
+	require.NoError(t, err)
+
+	defer held.Close()
+
+	assert.Len(t, pendingRuns(t, held), 3, "the next engine sends all but the one that reached its own limit")
+}
+
+func TestEndNotice_TheLimitOfAStopIsTheLongestNotifyTimeoutOfTheProjectsThatWait(t *testing.T) {
+	t.Parallel()
+
+	h := noticeHarness(t)
+	limits := map[string]time.Duration{"short": 2 * time.Second, "long": 45 * time.Second, "unset": 0}
+	h.facts = func(project string) model.Project {
+		return model.Project{Name: project, Notify: notifyProgram, NotifyTimeout: limits[project]}
+	}
+	engine := h.engine(t)
+	assert.Equal(t, 31*time.Second, engine.noticeLimit(), "no notice waits")
+
+	for _, test := range []struct {
+		project string
+		want    time.Duration
+	}{{"short", 3 * time.Second}, {"long", 46 * time.Second}, {"unset", 46 * time.Second}} {
+		require.NoError(t, engine.ledger.AddNotice(t.Context(), ledger.Notice{Run: test.project, Project: test.project, Item: "12", At: time.Now()}))
+		assert.Equal(t, test.want, engine.noticeLimit(), test.project)
+	}
+
+	engine.serving = true
+	assert.Equal(t, 5*time.Second, engine.noticeLimit(), "beehest serve")
+}
+
 func TestEndNotice_ARowThatTheLedgerDoesNotDeleteIsSentOnceByThisEngine(t *testing.T) {
 	t.Parallel()
 
@@ -382,6 +448,73 @@ def main(item):
 	assert.ElementsMatch(t, []string{"Which one?", "Round " + testRound + " ended: 1 done, 1 failed, 1 waiting. Run beehest status to see each item."}, []string{texts[0], roundText(texts)})
 }
 
+func TestEndNotice_APassThatHandsOverToTheNextOneGivesNoNotice(t *testing.T) {
+	t.Parallel()
+
+	const ask = `def main(item):
+    number = round_pass().number
+    if number < 2:
+        wait(name = "ask", question = "Go on from %d?" % number)
+    if number == 0:
+        next_pass()
+`
+
+	h := noticeHarness(t)
+	first, done, file := started(t, h), make(chan error, 1), writeFlow(t, ask)
+
+	go func() {
+		_, err := first.RunFile(testRound, testProject, file, modeOff())
+		done <- err
+	}()
+
+	waitOn(t, condition(func() bool { return asks(first, testRoundRun) }))
+	require.NoError(t, first.Shutdown(t.Context()))
+	require.Error(t, receive(t, done), "the stop cuts the first pass")
+
+	engine, client, pass := h.engine(t), h.client(t, testVersion), passID(testRoundBase, 1, 1)
+	require.Equal(t, []string{testRoundRun}, pendingRuns(t, engine.ledger), "the cut left a row")
+	require.NoError(t, client.Reply(testRound, Reply{Text: "go"}))
+	waitOn(t, condition(func() bool { return asks(engine, pass) }))
+	pollRunState(t, client, testRoundRun, runDone)
+	engine.sendNotices(0)
+	assert.Empty(t, roundText(noticeTexts(h)), "the round goes on in its next pass")
+	assert.Empty(t, pendingRuns(t, engine.ledger))
+
+	require.NoError(t, client.Reply(testRound, Reply{Text: "go"}))
+	pollRunState(t, client, pass, runDone)
+	engine.sendNotices(0)
+	assert.Contains(t, roundText(noticeTexts(h)), "Round "+testRound+" ended: ")
+}
+
+// asks reports whether the run waits for an answer.
+func asks(engine *Engine, id string) bool {
+	question, _, err := engine.asClient().waitOf(id)
+
+	return err == nil && question != ""
+}
+
+func TestEndNotice_APassThatAStepStopsAfterItAskedForTheNextOneGivesNoNotice(t *testing.T) {
+	t.Parallel()
+
+	h := noticeHarness(t)
+	h.commands.reply = func(request CommandRequest) (CommandOutput, error) {
+		if request.Run[0] == "check" {
+			return CommandOutput{RC: 3}, nil
+		}
+
+		return CommandOutput{}, nil
+	}
+	engine := h.engine(t)
+
+	require.NoError(t, runFlowText(t, engine, testRound, "def main(item):\n    if round_pass().number == 0:\n        next_pass()\n        command(name = \"look\", run = [\"check\"], stop_on_rc = [3])\n"))
+	pollRunState(t, h.client(t, testVersion), passID(testRoundBase, 1, 1), runDone)
+	engine.sendNotices(0)
+
+	texts := noticeTexts(h)
+	require.Len(t, texts, 1, "only the last pass ends the round")
+	assert.Contains(t, texts[0], "Round "+testRound+" ended: ")
+}
+
 // roundText is the one text about a round.
 func roundText(texts []string) string {
 	for _, text := range texts {
@@ -409,7 +542,7 @@ func TestEndNotice_AFailedPassGivesOneNoticeWithTheCauseTheCountsAndTheCommandsT
 	require.Len(t, texts, 1)
 	assert.Contains(t, texts[0], "Round "+testRound+` failed: "`)
 	assert.Contains(t, texts[0], "no base")
-	assert.Contains(t, texts[0], "Its items: 0 done, 0 failed, 0 waiting. Run beehest cancel --run "+pass+" to end it, then run beehest run "+testRound+".")
+	assert.Contains(t, texts[0], "Its items: 0 done, 0 failed, 0 waiting. Run beehest cancel --run "+pass+" to end it, then run beehest run "+testRound+" to start again from the first step.")
 
 	require.NoError(t, client.CancelRun(pass))
 	require.NoError(t, runFlowText(t, engine, testRound, noticeDoneFlow))
@@ -536,6 +669,12 @@ func TestEndNotice_ACauseStaysOneQuotedLineWithNoSecretAndNoLoginOfAnAddress(t *
 		"a quote":                      {`it broke". Run beehest cancel 12. "`, "it broke'. Run beehest cancel 12. '"},
 		"a password":                   {"git push https://bob:s3cret@forge.test/x failed", "git push https://forge.test/x failed"},
 		"a password with a slash":      {"open https://bob:s3/cret@forge.test/x", "open https://forge.test/x"},
+		"a password with an at sign":   {"open https://bob:p@ss@forge.test/x", "open https://forge.test/x"},
+		"at signs and a slash":         {"open https://bob:p@s/s@@forge.test/x", "open https://forge.test/x"},
+		"a mail address as the user":   {"open https://bob@corp.test:s3/cret@forge.test/x", "open https://forge.test/x"},
+		"a user with an at sign":       {"open https://bob@corp.test@forge.test/x", "open https://forge.test/x"},
+		"a password with a control":    {"open https://bob:s3\x01cret@forge.test/x", "open https://forge.test/x"},
+		"two addresses":                {"https://a:p@q@one.test/x and https://b:r@s@two.test/y", "https://one.test/x and https://two.test/y"},
 		"a token as the user":          {"fetch https://tok@forge.test/x", "fetch https://forge.test/x"},
 		"an address with no login":     {"fetch https://forge.test/@x", "fetch https://forge.test/@x"},
 		"nothing":                      {" \n", "no cause was recorded"},
@@ -576,7 +715,7 @@ func TestEndNotice_TheCommandOfAFailedRunNamesTheFlagThatItsResumeNeeds(t *testi
 		"another build":   {"v1", testRun, "x", "Run beehest resume 12 --on-this-build to continue it from its last finished step"},
 		"a changed file":  {"v2", testRun, "y. Run beehest resume 12 --on-this-file", "Look at the workflow file, then run beehest resume 12 --on-this-file to continue it"},
 		"both":            {"v1", testRun, "y. Run beehest resume 12 --on-this-file", "Look at the workflow file, then run beehest resume 12 --on-this-build --on-this-file to continue it"},
-		"a pass":          {"v1", passID(testRoundBase, 1, 1), "x", "Run beehest cancel --run " + passID(testRoundBase, 1, 1) + " to end it, then run beehest run 12"},
+		"a pass":          {"v1", passID(testRoundBase, 1, 1), "x", "Run beehest cancel --run " + passID(testRoundBase, 1, 1) + " to end it, then run beehest run 12 to start again from the first step"},
 		"file of another": {"v2", testRun, "Run beehest resume 13 --on-this-file", "Run beehest resume 12 to continue it from its last finished step"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -603,6 +742,24 @@ func TestEndNotice_TheGroupKeyLeavesOutOnlyTheIdsOfTheRunItself(t *testing.T) {
 	assert.NotEqual(t, key("p", "12", lost), key("q", "13", lost), "another project")
 	assert.NotEqual(t, key("p", "12", "%s exit %s"), key("p", "13", "%s exit %s"), "a number that is no id of the run")
 	assert.NotEqual(t, key("p", "12", lost), key("p", "12", lost+" again"), "another cause")
+
+	long := lost + strings.Repeat(" and more", noticeCauseLimit)
+	assert.NotEqual(t, key("p", "12", long), key("p", "12", long+" again"), "causes that differ only after the part that a notice shows")
+}
+
+func TestEndNotice_ARoundThatSpawnedNothingHasNoRoundNumberAndNoError(t *testing.T) {
+	t.Parallel()
+
+	round, err := noticeHarness(t).engine(t).openRoundOf(t.Context(), testRound)
+	require.NoError(t, err)
+	assert.Zero(t, round)
+}
+
+func TestEndNotice_AStepThatStoppedARunAndPrintedNothingLeavesNoColonAtTheEnd(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "the step command:look#1 ended with 3", stopCause(Stopped{Step: "command:look#1", RC: 3, Output: " \n"}))
+	assert.Equal(t, "the step command:look#1 ended with 3: no", stopCause(Stopped{Step: "command:look#1", RC: 3, Output: "no"}))
 }
 
 func TestEndNotice_AnItemOfTheRoundCountsUnderTheStateOfItsRun(t *testing.T) {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/ledger"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -219,6 +220,22 @@ func TestNotify_TheRequestAsksTheRunnerForAnEmptyFolder(t *testing.T) {
 	got := notifyRequests(h)
 	require.Len(t, got, 1)
 	require.True(t, got[0].EmptyFolder)
+}
+
+func TestNotify_TheRequestOfEachNoticeKeepsOnlyTheEndOfTheOutput(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.facts = notifyFacts(notifyProgram)
+	engine := h.engine(t)
+
+	engine.tell(t.Context(), "p", testItem, "Go?")
+	engine.sendGroup([]runEnd{{row: ledger.Notice{Run: testRun, Project: "p", Item: testItem}, state: runFailed, cause: "x"}})
+
+	got := notifyRequests(h)
+	require.Len(t, got, 2)
+	require.Equal(t, model.ReportLimit, got[0].KeepEnd, "the notice of a question")
+	require.Equal(t, model.ReportLimit, got[1].KeepEnd, "the notice of an end")
 }
 
 func TestNotify_TheRequestCarriesTheTimeoutOfTheProject(t *testing.T) {

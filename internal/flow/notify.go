@@ -5,10 +5,12 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 const (
@@ -40,7 +42,8 @@ func (e *Engine) runNotify(ctx context.Context, project, item, text, stays strin
 	}
 
 	// The command runs in a new empty folder, never in the worktree of the item, so its folder does not depend on the worktree lookup.
-	request := CommandRequest{Project: project, Item: item, Run: append(slices.Clone(facts.Notify), item, e.redact(text)), Timeout: cmp.Or(facts.NotifyTimeout, config.DefaultNotifyTimeout), EmptyFolder: true}
+	// Only the end of its output is kept, because the log takes one line of it.
+	request := CommandRequest{Project: project, Item: item, Run: append(slices.Clone(facts.Notify), item, e.redact(text)), Timeout: notifyLimit(facts), EmptyFolder: true, KeepEnd: model.ReportLimit}
 	out, err := e.deps.Commands.Run(ctx, request)
 
 	switch {
@@ -49,6 +52,11 @@ func (e *Engine) runNotify(ctx context.Context, project, item, text, stays strin
 	case out.RC != 0:
 		e.logger.WarnContext(ctx, "the notify command failed; "+stays, "item", item, "exit", out.RC, "stderr", lastLine(out.Stderr))
 	}
+}
+
+// notifyLimit is the time that the notify command of a project can run.
+func notifyLimit(facts model.Project) time.Duration {
+	return cmp.Or(facts.NotifyTimeout, config.DefaultNotifyTimeout)
 }
 
 // lastLine is the last non-empty line of text.
