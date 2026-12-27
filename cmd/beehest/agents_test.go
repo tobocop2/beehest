@@ -22,6 +22,7 @@ import (
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/pool"
+	"github.com/tobocop2/beehest/internal/proc"
 )
 
 // lineAdapter is an adapter whose output lines are "session=<id>" and "text=<message>".
@@ -1004,13 +1005,14 @@ func TestNewLogins_ThePickReadsTheUsageThroughTheClaudeAdapterOnThePathOfTheOpti
 	require.ErrorContains(t, err, "claude exited 7: fake-claude-ran")
 }
 
-func TestNewLogins_ThePickReadsTheUsageThroughTheClaudeAdapterOnThePathOfTheOptions(t *testing.T) {
+func TestDepsOn_TheEnginePickReadsTheUsageThroughTheClaudeAdapterOnThePathOfTheOptions(t *testing.T) {
 	t.Parallel()
 
 	cfg, opts := usageFixture(t)
 	cfg.Projects = map[string]config.Project{"p": {}}
+	table := newAdapters(proc.NewExecRunner("bd", ""), stateFolder(opts.StateDir), opts.Env)
 
-	_, err := newLogins(cfg, opts).Pick(t.Context(), "p", "1", nil, false)
+	_, err := depsOn(cfg, opts, newLogins(cfg, opts), table).Logins.Pick(t.Context(), "p", "1", nil, false)
 
 	require.ErrorContains(t, err, "claude exited 7: fake-claude-ran")
 }
