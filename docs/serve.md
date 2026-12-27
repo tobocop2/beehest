@@ -24,7 +24,7 @@ The first start of the new build migrates the store, and going back to an older 
 
 ## When Postgres goes away
 
-A short break of the database, such as a restart of the server, does not stop the engine or its agents. The engine keeps its lock or takes it again, and writes "the database is back" to `flow.log`. The engine stops with code 1 after 75 seconds without an answer of the database, or when another engine took the database in the break. The message names the reason and the next step, and the open runs stay open. After a start on Postgres with open runs, the engine waits 6 seconds before it resumes them. Each engine uses one connection for its lock and one that looks at the lock.
+A short break of the database, such as a restart of the server, does not stop the engine or its agents. The engine keeps its lock or takes it again, and writes "the database is back" to `flow.log`. The engine stops with code 1 after 75 seconds without an answer of the database, or when another engine took the database in the break. An answer that takes more than 10 seconds counts as no answer, so the engine also stops on a link that slow. The message names the reason and the next step, and the open runs stay open. After a start on Postgres with open runs, the engine waits 6 seconds before it resumes them. Each engine uses one connection for its lock and one that looks at the lock.
 
 ## Check the engine
 
