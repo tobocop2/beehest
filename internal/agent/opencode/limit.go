@@ -5,7 +5,6 @@ import (
 	_ "embed" // the plugin
 	"encoding/json"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -31,16 +30,23 @@ const (
 // limitsFolder is the folder of the run folder that holds the plugin. OpenCode 2.x loads a plugin only from a folder.
 const limitsFolder = "limits"
 
-// limitsPlugin is the OpenCode plugin that ends a wait of LONG_WAIT_MS milliseconds or more.
+// limitsPlugin is the OpenCode plugin that ends the long wait for a limit. LIMIT_RULES stands for the rules in it.
 //
 //go:embed limits.js
 var limitsPlugin string
 
-// limitsFiles returns the plugin as a file of the launch, with longWait as its shortest wait.
-func limitsFiles() map[string]string {
-	wait := strconv.FormatInt(longWait.Milliseconds(), 10)
+// limitRules is what the plugin and limitOf must agree on: which refusals are limits, and the shortest wait that beehest takes over.
+type limitRules struct {
+	LongWait int64    `json:"longWait"`
+	Types    []string `json:"types"`
+	Statuses []int    `json:"statuses"`
+}
 
-	return map[string]string{limitsFolder + "/index.js": strings.Replace(limitsPlugin, "= LONG_WAIT_MS", "= "+wait, 1)}
+// limitsFiles returns the plugin as a file of the launch, with the rules of this package.
+func limitsFiles() map[string]string {
+	rules, _ := json.Marshal(limitRules{longWait.Milliseconds(), limitTypes(), limitStatuses()}) //nolint:errcheck,errchkjson // numbers and strings always encode
+
+	return map[string]string{limitsFolder + "/index.js": strings.Replace(limitsPlugin, "= LIMIT_RULES", "= "+string(rules), 1)}
 }
 
 // installedFolder is the folder of the run folder that holds the files of a config folder in which OpenCode 1.x finds its npm package installed.
@@ -61,19 +67,23 @@ func limitTypes() []string {
 	return []string{"provider.rate-limit", "provider.quota", "provider.free-limit", "provider.chatgpt-limit", "provider.chatgpt-workspace-limit"}
 }
 
+// limitStatuses returns the HTTP statuses that are a limit in every version of OpenCode. A server error such as 500 is none, whatever wait it names.
+func limitStatuses() []int {
+	return []int{statusPaymentRequired, statusTooManyRequests, statusUnavailable, statusOverloaded}
+}
+
 // limitOf returns the limit that an error line reports, or nil for an error that no wait cures. OpenCode prints the line when it gives up, after its own retries.
 // The type tells it in 2.x, and the status of the answer in both 1.x and 2.x. A busy provider that names no time is an overload.
 func limitOf(line streamLine) *agent.Limit {
 	refused := line.Error.refused
 	status := cmp.Or(refused.Status, refused.Data.StatusCode)
-	busy := status == statusUnavailable || status == statusOverloaded
 
-	if !busy && status != statusTooManyRequests && status != statusPaymentRequired && !slices.Contains(limitTypes(), refused.Type) {
+	if !slices.Contains(limitStatuses(), status) && !slices.Contains(limitTypes(), refused.Type) {
 		return nil
 	}
 
 	limit := &agent.Limit{Kind: agent.LimitProvider, Said: line.Error.Message, ResetsAt: resetOf(line.Timestamp, refused.RetryAfterMs)}
-	if busy && limit.ResetsAt.IsZero() {
+	if busy := status == statusUnavailable || status == statusOverloaded; busy && limit.ResetsAt.IsZero() {
 		limit.Kind = agent.LimitOverload
 	}
 

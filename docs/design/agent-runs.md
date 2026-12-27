@@ -216,7 +216,9 @@ OpenCode calls the provider of the user, and it retries a refused call by itself
 - The status 503 or 529 is an overload when the provider names no time.
 - `retryAfterMs` is the wait that the provider asks for. It counts from the `timestamp` of the line. A wait under one minute or over 31 days counts as no reset time.
 
-OpenCode also waits when the provider names a time in `retry-after`: 1.x waits the whole time and prints nothing, and 2.x waits up to 15 minutes before each of ten tries. The time limit of the step would run out. So each step loads a small plugin from its run folder (`limits/index.js`). The plugin ends a wait of one minute or more, OpenCode prints the `error` line, and beehest waits in its place. In 1.x the plugin listens to the event `session.status` and prints the line itself. In 2.x it uses the session hook `retry`. The plugins of the user still load.
+OpenCode also waits when the provider names a time in `retry-after`: 1.x waits the whole time and prints nothing, and 2.x waits up to 15 minutes before each of ten tries. The time limit of the step would run out. So each step loads a small plugin from its run folder (`limits/index.js`). For a limit, the plugin ends a wait of one minute or more, OpenCode prints the `error` line, and beehest waits in its place. In 1.x the plugin listens to the event `session.status` and prints the line itself. In 2.x it uses the session hook `retry`. The plugins of the user still load.
+
+The type and the status of the refusal decide what is a limit, never the length of the wait. A server error (500) can name a long wait too. The plugin then shortens the wait, so OpenCode does its usual retries and the step fails. In 2.x the hook sets a wait of 10 seconds. The event of 1.x has no status, so there the plugin wraps `fetch` in the process of OpenCode and removes the `retry-after` headers from such an answer. A wait under one minute stays as the provider asked.
 
 OpenCode 1.x installs its npm package `@opencode-ai/plugin` into each of its config folders, also with no plugin in the config. With a plugin, a run waits for the end of that install before its first call. A folder that already holds the package adds no wait. A new folder does: the config folder at the first run, and the `.opencode` folder of a new work tree. The npm registry sets the length of that wait. A step with a sandbox starts with a new folder each time. beehest puts a `node_modules` folder and a `package-lock.json` that lists the package into it, so OpenCode starts no install there.
 
@@ -227,7 +229,7 @@ OpenCode 1.x installs its npm package `@opencode-ai/plugin` into each of its con
 | Quota with no reset time | Takes the backoff, then fails and names the limit, the words of the provider and `beehest resume`. |
 | Wrong key (401) | Fails at once with the error of OpenCode. |
 | Provider overloaded (503, 529) | Takes the backoff of an overload. |
-| Server down (no connection, 500) | OpenCode retries, then the step fails with the error of OpenCode. |
+| Server down (no connection, 500) | OpenCode retries, then the step fails with the error of OpenCode. That holds also when a 500 names a long wait. |
 | Slow model | Is no limit. Only `timeout` and `idle_timeout` end the step. |
 
 The words of the provider are foreign text. beehest puts them on one line in quotes, cuts them at 300 characters, and removes the characters that do not print (such as terminal codes), the secrets of the run, the secret values of the config files (see [Config values in the error output](#config-values-in-the-error-output)) and the user and password of an address. Any other error that OpenCode or another agent reports also stays on one line and loses the same characters, secrets, values and logins. It is not cut.

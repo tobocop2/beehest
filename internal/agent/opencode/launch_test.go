@@ -32,8 +32,8 @@ func TestLaunch_EveryStepLoadsThePluginThatEndsALongWaitOfOpenCode(t *testing.T)
 	assert.JSONEq(t, `{"plugin":["file:///run/limits"]}`, box.Env["OPENCODE_CONFIG_CONTENT"])
 
 	for _, launch := range []agent.Launch{plain, box} {
-		assert.Contains(t, launch.Files["limits/index.js"], "const longWait = 60000\n")
-		assert.NotContains(t, launch.Files["limits/index.js"], "= LONG_WAIT_MS")
+		assert.Contains(t, launch.Files["limits/index.js"], `= {"longWait":60000,"types":["provider.rate-limit",`)
+		assert.NotContains(t, launch.Files["limits/index.js"], "LIMIT_RULES")
 	}
 
 	assert.Len(t, plain.Files, 1, "a run with no sandbox uses the config folder of the user as it is")

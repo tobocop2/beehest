@@ -132,6 +132,11 @@ func TestCalls_OnlyAWaitThatAStepCanUseIsAResetTime(t *testing.T) {
 	assert.Equal(t, agent.LimitProvider, busy.Limit.Kind, "a busy provider that names a time is waited for until then")
 	assert.False(t, busy.Limit.ResetsAt.IsZero())
 
+	for _, status := range []string{"", `,"status":500`} {
+		failed := opencode.New().Calls(`{"type":"error","timestamp":1798293818102,"error":{"type":"provider.internal","message":"m"` + status + `,"retryAfterMs":7200000}}`)
+		assert.Nil(t, failed.Limit, "a server error is no limit, whatever wait it names")
+	}
+
 	for _, stamp := range []string{"", `"timestamp":"2026-12-26T14:00:00Z",`} {
 		seen := opencode.New().Calls(`{"type":"error",` + stamp + `"error":{"type":"provider.quota","message":"m","retryAfterMs":7200000}}`)
 
