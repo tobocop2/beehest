@@ -54,13 +54,16 @@ type Item struct {
 	Labels []string
 	// Association is how the author of the item stands to the repository. A tracker with no authors sets AssociationOwner. An empty one counts as foreign.
 	Association Association
+	// Listed is true when the project lists the author.
+	Listed bool
 }
 
 // ItemComment is one comment of an item with the text of its body and how its author stands to the repository.
-// A tracker with no authors sets AssociationOwner. An empty association counts as foreign.
+// A tracker with no authors sets AssociationOwner. An empty association counts as foreign. Listed is true when the project lists the author.
 type ItemComment struct {
 	Text        string
 	Association Association
+	Listed      bool
 	// Engine is true for a comment that beehest wrote. A comment that counts as foreign never has it.
 	Engine bool
 }

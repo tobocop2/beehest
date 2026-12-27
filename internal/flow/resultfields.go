@@ -455,7 +455,7 @@ func threadRow(thread model.Thread, withhold bool) feedbackThread {
 
 	for i, note := range thread.Comments {
 		row.Comments[i] = feedbackRow{
-			Author: note.Author, Bot: note.Bot, Foreign: note.Association.Foreign(), Text: unlessWithheld(note.Text, withhold && note.Association.Foreign()), URL: note.URL, CreatedAt: note.CreatedAt,
+			Author: note.Author, Bot: note.Bot, Foreign: note.Foreign(), Text: unlessWithheld(note.Text, withhold && note.Foreign()), URL: note.URL, CreatedAt: note.CreatedAt,
 		}
 	}
 
@@ -468,7 +468,7 @@ func threadRow(thread model.Thread, withhold bool) feedbackThread {
 
 // reviewRow is the row of a review. A review with no text, as the API sends null, has an empty text.
 func reviewRow(review model.Review, withhold bool) feedbackReview {
-	foreign := review.AuthorAssociation.Foreign()
+	foreign := review.Foreign()
 
 	return feedbackReview{
 		Author: review.User.Login, Bot: model.IsBotLogin(review.User.Login), Foreign: foreign, State: string(review.State), Commit: review.CommitID,

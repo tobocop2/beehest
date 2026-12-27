@@ -22,15 +22,43 @@ func issueOrPull(t *testing.T, node any) string {
 func TestAssociation_ReadsTheAuthorOfAnIssueOrAPullRequestInOneQuery(t *testing.T) {
 	t.Parallel()
 
-	f, run := fixed(t, issueOrPull(t, fields{"authorAssociation": "CONTRIBUTOR"}))
+	f, run := fixed(t, issueOrPull(t, fields{"author": fields{"login": "ana", "databaseId": 7}, "authorAssociation": "CONTRIBUTOR"}))
 
 	got, err := f.Association(context.Background(), 77)
 
 	require.NoError(t, err)
-	assert.Equal(t, model.AssociationContributor, got)
+	assert.Equal(t, model.Authored{Number: 77, Association: model.AssociationContributor, Account: model.Account{Login: "ana", ID: 7}}, got)
 	require.Len(t, run.Calls, 1)
 	assert.Equal(t, []string{"-f", "o=owner", "-f", "n=name", "-F", "p=77"}, run.Calls[0][2:8])
-	assert.Contains(t, run.Calls[0][9], "issueOrPullRequest(number:$p){... on Issue{authorAssociation} ... on PullRequest{authorAssociation}}")
+	assert.Contains(t, run.Calls[0][9], "issueOrPullRequest(number:$p){... on Issue{author{"+model.AccountFields+"} authorAssociation} ... on PullRequest{author{"+model.AccountFields+"} authorAssociation}}")
+}
+
+func TestAssociation_OnlyAListedAccountWithItsNumberIsNotForeign(t *testing.T) {
+	t.Parallel()
+
+	for name, test := range map[string]struct {
+		author  any
+		foreign bool
+	}{
+		"the listed account":        {author: fields{"login": "Ana", "databaseId": 7}},
+		"the login of another now":  {author: fields{"login": "ana", "databaseId": 8}, foreign: true},
+		"a new login":               {author: fields{"login": "ana-new", "databaseId": 7}, foreign: true},
+		"an account with no number": {author: fields{"login": "ana"}, foreign: true},
+		"an account that is gone":   {author: nil, foreign: true},
+		"a stranger":                {author: fields{"login": "eve", "databaseId": 9}, foreign: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, _ := fixed(t, issueOrPull(t, fields{"author": test.author, "authorAssociation": "MEMBER"}))
+
+			got, err := f.Trusting(model.TrustedAuthors{"ana": 7}).Association(t.Context(), 77)
+
+			require.NoError(t, err)
+			assert.Equal(t, test.foreign, got.Foreign())
+			assert.Equal(t, model.AssociationMember, got.Association, "the list changes no association")
+		})
+	}
 }
 
 func TestAssociation_RefusesAnAnswerThatNamesNoKnownAuthor(t *testing.T) {
