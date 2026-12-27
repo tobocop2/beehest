@@ -164,7 +164,7 @@ func loadRunnersFile(path string, adapters Adapters, windows []model.WindowSpec,
 		file.constructor(usageWindowSpec(), false, file.addUsageWindow),
 	)
 	if err != nil {
-		return agents{}, nil, nil, nil, err
+		return agents{}, nil, nil, nil, nil, err
 	}
 
 	return file.agents, file.pools, file.runners, file.prices, file.counted, nil
