@@ -60,6 +60,12 @@ func TestConfig_LimitsRefusals(t *testing.T) {
 		"a count that is no count": {
 			text: threeHosts + ", host = " + sshCall(`, limits = {"small": {"gate_slots": -1}}`), want: []string{"small", "gate_slots", "-1"},
 		},
+		"a count that is no number": {
+			text: threeHosts + ", host = " + sshCall(`, limits = {"small": {"gate_slots": "many"}}`), want: []string{`the host "small"`, "gate_slots"},
+		},
+		"limits that are no dict": {
+			text: threeHosts + ", host = " + sshCall(`, limits = {"small": 3}`), want: []string{"limits", `"small"`, "want a host name and a dict of limits"},
+		},
 		"beside one host": {
 			text: clusterProject + ", host = " + sshCall(`, limits = {"gpu": {"gate_slots": 1}}`), want: []string{"limits", "build_host"},
 		},

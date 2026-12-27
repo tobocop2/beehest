@@ -493,7 +493,7 @@ func TestHostStop_StopsTheClusterThatTheRunChose(t *testing.T) {
 // sshAt is the config of an ssh host whose work root is on the fake machine.
 func sshAt() model.HostConfig {
 	return model.HostConfig{
-		Provider: ssh.Name, MaxRun: 2 * time.Hour, StaleMinutes: 20, PrivateRemote: "private",
+		Provider: ssh.Name, GateSlots: 1, MaxRun: 2 * time.Hour, StaleMinutes: 20, PrivateRemote: "private",
 		Block: model.NewBlock("test", []model.BlockEntry{
 			model.TextEntry(ssh.BlockUser, "lane"), model.TextEntry(ssh.BlockWorkRoot, sshtest.Root+"/work"), model.TextEntry(ssh.BlockKnownHosts, model.KnownHostsStrict),
 		}),
