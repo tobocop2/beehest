@@ -349,27 +349,6 @@ func (e *Engine) noticeText(group []runEnd) string {
 	return fmt.Sprintf("Item %s %s%s. %s.", first.row.Item, happened, cause, e.noticeStep(first))
 }
 
-// noticeStep is the command that goes on after the run of the notice. A failed run whose file changed or that another build started needs a flag on its resume.
-func (e *Engine) noticeStep(n runEnd) string {
-	resume := "beehest resume " + n.row.Item
-	onFile := strings.Contains(n.cause, resume+" --on-this-file")
-	onBuild := n.run.Status.ApplicationVersion != e.version
-
-	if n.state != runFailed || isPassRun(n.run) || (!onFile && !onBuild) {
-		return nextStep(n.run, n.row.Item)
-	}
-
-	if onBuild {
-		resume += " --on-this-build"
-	}
-
-	if onFile {
-		return fmt.Sprintf("Look at the workflow file, then run %s --on-this-file to continue it", resume)
-	}
-
-	return fmt.Sprintf("Run %s to continue it from its last finished step", resume)
-}
-
 // roundCounts counts the items of the round of a notice by the state of their runs. It always names done, failed and waiting, and any other state only when an item is in it.
 func (e *Engine) roundCounts(row ledger.Notice) string {
 	counts, err := e.countItems(row)

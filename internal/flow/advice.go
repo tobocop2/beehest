@@ -3,6 +3,7 @@ package flow
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
@@ -76,6 +77,27 @@ func nextStep(meant run, item string) string {
 	}
 
 	return fmt.Sprintf("Run beehest run %s to start again", item)
+}
+
+// noticeStep is the command that goes on after the run of the notice. A failed run whose file changed or that another build started needs a flag on its resume.
+func (e *Engine) noticeStep(n runEnd) string {
+	resume := "beehest resume " + n.row.Item
+	onFile := strings.Contains(n.cause, resume+" --on-this-file")
+	onBuild := n.run.Status.ApplicationVersion != e.version
+
+	if n.state != runFailed || isPassRun(n.run) || (!onFile && !onBuild) {
+		return nextStep(n.run, n.row.Item)
+	}
+
+	if onBuild {
+		resume += " --on-this-build"
+	}
+
+	if onFile {
+		return fmt.Sprintf("Look at the workflow file, then run %s --on-this-file to continue it", resume)
+	}
+
+	return fmt.Sprintf("Run %s to continue it from its last finished step", resume)
 }
 
 // afterFailure is the sentence that names the commands which work once the run with the id id has failed, for the error that ends that run.
