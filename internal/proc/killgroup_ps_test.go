@@ -1,10 +1,12 @@
 package proc_test
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,74 +17,113 @@ import (
 	"github.com/tobocop2/beehest/internal/proc"
 )
 
-// The kill ends the job whatever ps prints: a line that is no process, no process at all, or a job that never stands still.
+// The kill ends the job whatever ps prints: a line that is no process, no process at all, a job that never stands still, or nothing for a long time.
 func TestKillGroupID_EndsTheJobWhateverPsPrints(t *testing.T) {
 	for _, c := range []struct {
-		name, script string
-		least        time.Duration
+		name, look string
+		least      time.Duration
+		once       bool
 	}{
-		{"a line that is no process", "echo no process", 0},
-		{"no process", "exit 0", 0},
-		// The shell that ps runs in is a child of the test, so the id of the job comes from the file that the test writes.
-		{"a job that never stands still", `read -r id < "${0%/*}/job"; echo "$id 1 $id R"`, 2 * time.Second},
+		{"a line that is no process", "echo no process", 0, true},
+		{"no process", "exit 0", 0, true},
+		{"a job that never stands still", `echo "$job 1 $job R"`, 2 * time.Second, false},
+		{"no answer", "exec /bin/sleep 60", 2 * time.Second, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			cmd := proc.GroupCommand(t.Context(), "sleep", []string{"60"}, t.TempDir())
-			require.NoError(t, cmd.Start())
-
-			dir := t.TempDir()
-			writeID(t, filepath.Join(dir, "job"), cmd.Process.Pid)
-			require.NoError(t, exectest.Write(filepath.Join(dir, "ps"), "#!/bin/sh\n"+c.script+"\n"))
-			t.Setenv("PATH", dir)
-
+			cmd := startSleep(t)
+			dir := fakePs(t, cmd.Process.Pid, 0, c.look)
 			begin := time.Now()
 
 			require.NoError(t, proc.KillGroupID(cmd.Process.Pid))
 			assert.GreaterOrEqual(t, time.Since(begin), c.least)
+			assert.Less(t, time.Since(begin), 30*time.Second)
 			require.Error(t, cmd.Wait())
 			assert.False(t, proc.GroupLives(cmd.Process.Pid))
+			assert.Equal(t, c.once, idsIn(t, filepath.Join(dir, "looks"))[0] == 1, "a table that shows no job needs no second look")
 		})
 	}
 }
 
-// The first look shows a dead child of the job that led a group. Then the number belongs to a program that is no child of the job, and the kill must leave it.
-func TestKillGroupID_LeavesAProgramThatGotTheNumberOfADeadChild(t *testing.T) {
-	other := proc.GroupCommand(t.Context(), "sleep", []string{"60"}, t.TempDir())
-	require.NoError(t, other.Start())
-	t.Cleanup(func() {
-		_ = other.Process.Kill() //nolint:errcheck // the test ends it
-		_ = other.Wait()         //nolint:errcheck // a killed program ends with an error
-	})
+// ps can miss a process in one look, and the system can give the number of a dead child to a stranger. Each case names what the looks show of the job and
+// of one other group, and whether the kill ends that group. The last look repeats. The number 99999999 is a member that is not the leader.
+func TestKillGroupID_JudgesAGroupByAllLooks(t *testing.T) {
+	const (
+		still  = `echo "$job 1 $job T"`
+		moving = `echo "$job 1 $job R"`
+		dead   = `echo "$job 1 $job Z"`
+		child  = `; echo "$other $job $other S"`
+		gone   = `; echo "$other $job $other Z"`
+		member = `; echo "99999999 1 $other S"`
+		reused = `; echo "$other 1 $other S"`
+	)
+
+	for _, c := range []struct {
+		name  string
+		looks []string
+		ends  bool
+	}{
+		{"a child that the first look misses", []string{still, still + child, still + gone}, true},
+		{"a member whose dead leader is not in the table", []string{still + gone, still + member, still}, true},
+		{"a stranger with the number of a dead child", []string{still + gone, still + reused}, false},
+		{"a stranger in a group from before the job moved", []string{still + gone, moving, still + member}, false},
+		{"a group after the end of the job", []string{dead + child}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ps, err := exec.LookPath("ps")
+			require.NoError(t, err)
+
+			cmd, other := startSleep(t), startSleep(t)
+			fakePs(t, cmd.Process.Pid, other.Process.Pid, c.looks...)
+
+			require.NoError(t, proc.KillGroupID(cmd.Process.Pid))
+			require.Error(t, cmd.Wait())
+
+			// A killed program that nothing waited for is a zombie, so its state says whether it runs.
+			ended := func() bool {
+				state, err := exec.CommandContext(t.Context(), ps, "-o", "stat=", "-p", strconv.Itoa(other.Process.Pid)).Output() //nolint:gosec // the id is an integer
+
+				return err == nil && strings.Contains(string(state), "Z")
+			}
+			if c.ends {
+				assert.Eventually(t, ended, 10*time.Second, 10*time.Millisecond, "the group outlives the kill")
+			} else {
+				assert.Never(t, ended, 200*time.Millisecond, 10*time.Millisecond, "the kill ended a program that is not of the job")
+			}
+		})
+	}
+}
+
+// startSleep starts a program in a group of its own, and ends it with the test.
+func startSleep(t *testing.T) *exec.Cmd {
+	t.Helper()
 
 	cmd := proc.GroupCommand(t.Context(), "sleep", []string{"60"}, t.TempDir())
 	require.NoError(t, cmd.Start())
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill() //nolint:errcheck // the test can have ended it
+		_ = cmd.Wait()         //nolint:errcheck // a killed program ends with an error
+	})
 
-	dir := t.TempDir()
-	writeID(t, filepath.Join(dir, "job"), cmd.Process.Pid)
-	writeID(t, filepath.Join(dir, "other"), other.Process.Pid)
-
-	script := `#!/bin/sh
-d=${0%/*}; read -r job < "$d/job"; read -r other < "$d/other"
-echo "$job 1 $job T"
-if [ -e "$d/looked" ]; then echo "$other 1 $other S"; else echo "$other $job $other Z"; : > "$d/looked"; fi
-`
-	require.NoError(t, exectest.Write(filepath.Join(dir, "ps"), script))
-
-	ps, err := exec.LookPath("ps")
-	require.NoError(t, err)
-	t.Setenv("PATH", dir)
-	require.NoError(t, proc.KillGroupID(cmd.Process.Pid))
-	require.Error(t, cmd.Wait())
-	require.FileExists(t, filepath.Join(dir, "looked"))
-
-	state, err := exec.CommandContext(t.Context(), ps, "-o", "stat=", "-p", strconv.Itoa(other.Process.Pid)).Output() //nolint:gosec // the id is an integer
-	require.NoError(t, err)
-	assert.NotContains(t, string(state), "Z", "the kill ended a program that is not of the job")
+	return cmd
 }
 
-// writeID writes a process id and a line end to the file.
-func writeID(t *testing.T, file string, id int) {
+// fakePs makes a folder with a ps in it, makes it the whole PATH, and returns it. Each call of ps runs the next look, a shell text that knows the ids as $job and $other,
+// and the last look repeats. The file looks holds the count of the calls.
+func fakePs(t *testing.T, job, other int, looks ...string) string {
 	t.Helper()
 
-	require.NoError(t, os.WriteFile(file, []byte(strconv.Itoa(id)+"\n"), 0o600))
+	dir := t.TempDir()
+	script := fmt.Sprintf("#!/bin/sh\njob=%d other=%d\nread -r n < \"${0%%/*}/looks\"; echo $((n + 1)) > \"${0%%/*}/looks\"\ncase $n in\n", job, other)
+
+	for i, look := range looks[:len(looks)-1] {
+		script += fmt.Sprintf("%d) %s ;;\n", i, look)
+	}
+
+	script += "*) " + looks[len(looks)-1] + " ;;\nesac\n"
+
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "looks"), []byte("0\n"), 0o600))
+	require.NoError(t, exectest.Write(filepath.Join(dir, "ps"), script))
+	t.Setenv("PATH", dir)
+
+	return dir
 }
