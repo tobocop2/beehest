@@ -17,7 +17,9 @@ func registry() config.Adapters {
 	beads := func() *config.Entry {
 		return &config.Entry{Block: &config.Block{Name: "beads", Args: []config.Arg{{Key: "prefix"}}}, Tools: []string{"bd"}}
 	}
-	github := func() *config.Entry { return &config.Entry{Keys: []string{"repo"}, Tools: []string{"gh"}} }
+	github := func() *config.Entry {
+		return &config.Entry{Keys: []string{"repo"}, Tools: []string{"gh"}, Accounts: "github"}
+	}
 	claiming := func(entry *config.Entry, claim config.Claim) *config.Entry {
 		entry.Claim = claim
 

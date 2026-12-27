@@ -165,6 +165,6 @@ func (s *script) prFeedback(b *starlark.Builtin, args starlark.Tuple, kwargs []s
 // foreign reports whether any comment or review that the feedback holds comes from another account than the owner.
 func (f PullFeedback) foreign() bool {
 	return slices.ContainsFunc(f.Threads, func(thread model.Thread) bool {
-		return slices.ContainsFunc(thread.Comments, func(note model.ThreadNote) bool { return note.Association.Foreign() })
-	}) || slices.ContainsFunc(f.Reviews, func(review model.Review) bool { return review.AuthorAssociation.Foreign() })
+		return slices.ContainsFunc(thread.Comments, func(note model.ThreadNote) bool { return note.Foreign() })
+	}) || slices.ContainsFunc(f.Reviews, func(review model.Review) bool { return review.Foreign() })
 }

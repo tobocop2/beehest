@@ -47,12 +47,32 @@ func TestComments_CarriesTheAssociationOfEachAuthorAndANoneIsForeign(t *testing.
 
 	foreign := make([]bool, len(got))
 	for i, comment := range got {
-		foreign[i] = comment.Association.Foreign()
+		foreign[i] = comment.Foreign()
 	}
 
 	assert.Equal(t, model.AssociationContributor, got[0].Association)
 	assert.Equal(t, model.Association(""), got[2].Association, "an answer with no author_association gives an empty association")
 	assert.Equal(t, []bool{true, true, true, false}, foreign, "only the owner is not foreign")
+}
+
+func TestComments_OnlyAListedAccountWithItsNumberIsNotForeign(t *testing.T) {
+	t.Parallel()
+
+	run := &proctest.Scripted{}
+	run.Plan(`[[{"body":"a\n\nbeehest-key: run-1:note","author_association":"MEMBER","user":{"login":"Ana","id":7}},{"body":"b","author_association":"MEMBER","user":{"login":"ana","id":8}},`+
+		`{"body":"c","author_association":"NONE","user":{"login":"ana"}},{"body":"d","author_association":"NONE","user":null},{"body":"e","author_association":"MEMBER","user":{"login":"eve","id":9}}]]`,
+		"api", "--paginate", "--slurp", "repos/"+ghRepo+"/issues/3/comments")
+
+	got, err := readerOver(t, run).Trusting(model.TrustedAuthors{"ana": 7}).Comments(t.Context(), "3")
+	require.NoError(t, err)
+
+	foreign := make([]bool, len(got))
+	for i, comment := range got {
+		foreign[i] = comment.Foreign()
+	}
+
+	assert.Equal(t, []bool{false, true, true, true, true}, foreign, "another number, no number, no account and another login are foreign")
+	assert.True(t, got[0].Engine, "the comment that beehest wrote under the listed account is its own")
 }
 
 func TestStore_ConformsToTheFailedReadRulesOfAReader(t *testing.T) {

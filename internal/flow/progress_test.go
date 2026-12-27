@@ -4,12 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.starlark.net/starlark"
+
+	"github.com/tobocop2/beehest/internal/agent"
 )
 
 const publishingChild = `def worker(item):
@@ -272,6 +276,69 @@ def main(item):
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"cost 5.0"}, rig.h.commands.ranBy(testItem), "the two agent steps of the child cost 2.5 each")
+}
+
+func TestGather_TheCostSaysThatAPartIsEstimatedOrUnknown(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		second agent.Result
+		wait   string
+		want   string
+	}{
+		"gather_known":      {costing(0.5), `gather(runs, name = "g").results[0]`, "cost 3.0 False False"},
+		"gather_estimated":  {estimated(0.5), `gather(runs, name = "g").results[0]`, "cost 3.0 True False"},
+		"gather_unknown":    {unpriced(), `gather(runs, name = "g").results[0]`, "cost 2.5 False True"},
+		"first_of_unknown":  {unpriced(), `first_of(runs = runs, name = "g").outcome`, "cost 2.5 False True"},
+		"first_of_estimate": {estimated(0.5), `first_of(runs = runs, name = "g").outcome`, "cost 3.0 True False"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newAgentRig(t)
+
+			var calls atomic.Int32
+
+			rig.h.agents.result = func(AgentRequest) agent.Result {
+				if calls.Add(1) == 1 {
+					return costing(2.5)
+				}
+
+				return tc.second
+			}
+
+			flow := `def worker(item):
+    agent(model = "m", prompt = "prompts/a.md", name = "x")
+    agent(model = "m", prompt = "prompts/a.md", name = "y")
+
+def main(item):
+    runs = spawn(items = ["21"], entry = "worker", name = "fan").runs
+    done = ` + tc.wait + `
+    command(name = "cost", run = ["cost", str(done.cost_usd), str(done.cost_estimated), str(done.cost_unknown)])
+`
+			_, err := rig.h.engine(t).RunFile(testItem, testProject, capFile(t, flow), modeOff())
+
+			require.NoError(t, err)
+			assert.Equal(t, []string{tc.want}, rig.h.commands.ranBy(testItem))
+		})
+	}
+}
+
+func TestGather_ARecordOfAnOlderBuildHasNoMarkOnItsCost(t *testing.T) {
+	t.Parallel()
+
+	var old childOutcome
+
+	require.NoError(t, json.Unmarshal([]byte(`{"item":"21","ok":true,"cost_usd":2.5,"attempts":1}`), &old))
+
+	value, err := outcomeValue(old)
+	require.NoError(t, err)
+
+	for _, field := range []string{estimatedField, unknownField} {
+		mark, err := value.Attr(field)
+		require.NoError(t, err)
+		assert.Equal(t, starlark.False, mark, field)
+	}
 }
 
 func TestGatherPriced_ARunThatIsNotInTheStoreCostsNothing(t *testing.T) {

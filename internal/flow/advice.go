@@ -3,6 +3,7 @@ package flow
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
@@ -76,6 +77,27 @@ func nextStep(meant run, item string) string {
 	}
 
 	return fmt.Sprintf("Run beehest run %s to start again", item)
+}
+
+// noticeStep is the command that goes on after the run of the notice. A failed run whose file changed or that another build started needs a flag on its resume.
+func (e *Engine) noticeStep(n runEnd) string {
+	resume := "beehest resume " + n.row.Item
+	onFile := strings.Contains(n.cause, resume+" --on-this-file")
+	onBuild := n.run.Status.ApplicationVersion != e.version
+
+	if n.state != runFailed || isPassRun(n.run) || (!onFile && !onBuild) {
+		return nextStep(n.run, n.row.Item)
+	}
+
+	if onBuild {
+		resume += " --on-this-build"
+	}
+
+	if onFile {
+		return fmt.Sprintf("Look at the workflow file, then run %s --on-this-file to continue it", resume)
+	}
+
+	return fmt.Sprintf("Run %s to continue it from its last finished step", resume)
 }
 
 // afterFailure is the sentence that names the commands which work once the run with the id id has failed, for the error that ends that run.
@@ -296,21 +318,12 @@ func (e *Engine) workflowRow(id string) (dbos.WorkflowStatus, error) {
 	return rows[0], nil
 }
 
-// stuckJobStep is the sentence after a job whose program did not stop. A gate keeps its recorded failure and its canceled host job, so a resume cannot start it again and the item starts over.
-// A merge and a command job run again after a resume. It is empty for a job under no item run.
+// stuckJobStep is the sentence after the refusal of a job because a program did not stop. A resume runs a refused gate, merge or command job again (refusedRun).
+// It is empty for a job under no item run.
 func (e *Engine) stuckJobStep(job string) (string, error) {
-	row, err := e.workflowRow(job)
-	if err != nil {
-		return "", err
-	}
-
-	id, item, err := e.itemRunOver(row.ParentWorkflowID)
+	id, item, err := e.itemRunOver(job)
 	if err != nil || id == "" {
 		return "", err
-	}
-
-	if _, isGate := gateInputOf(row.Input); isGate {
-		return startOverStep(id, item), nil
 	}
 
 	return afterFailure(id, item), nil
@@ -334,6 +347,9 @@ func conflictError(open run, item, held, asked, version string) error {
 		errProjectConflict, item, held, asked, endOpenStep(open, item, version), item, asked)
 }
 
+// otherBuildsStep is the sentence of the log line that counts the open runs of other builds at the launch. It names no item, because the line is about all of them.
+const otherBuildsStep = "Run beehest status to see them, and beehest resume <item> --on-this-build to move one to this build or to read why it cannot move"
+
 // wayToThisBuild says how the item of a run of another build goes on under this one: the move of the run, or a new run when this build does not hold the messages of the run.
 // A pass does not move, so its round starts again.
 func wayToThisBuild(stranded run, item, version string) string {
@@ -348,7 +364,7 @@ func wayToThisBuild(stranded run, item, version string) string {
 		return fmt.Sprintf(", or %s. The run cannot move to this build, which does not hold its messages", startHere(stranded, item))
 	}
 
-	return fmt.Sprintf(", or run beehest resume %s --on-this-build to move the run to this build from its last finished step", item)
+	return fmt.Sprintf(", or run beehest resume %s --on-this-build to move the run to this build from its last finished step. Add --on-this-file when the workflow file or a library file has changed since the run started", item)
 }
 
 // movedStep is the command that works for last, a run of another build that ended before it could move. beehest resume moves a failed or canceled run only with --on-this-build.

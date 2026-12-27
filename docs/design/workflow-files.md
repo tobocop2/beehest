@@ -259,7 +259,7 @@ A status is `open`, `closed` or `hold`. On GitHub, `hold` is the label `hold`. T
 
 - `of` is `"self"` (the default, the item of the run) or `"parent"`.
 - `fields` is a dict of the fields that the tracker declares for the item: `id`, `title`, `body` and `severity`.
-- `comments` is the list of the comments, oldest first, with no `beehest-key:` line. Each comment is a dict with `text`, `foreign` and `engine`. `foreign` is true when another account than the owner wrote the comment. `engine` is true when beehest wrote the comment: the account is the owner, and the last line of the text in the tracker is a `beehest-key:` line. Any account can type such a line, so a foreign comment never has `engine` true. Each comment of the `local` tracker has it, because only beehest adds one there. When the owner adds words below that line, `engine` is false and `text` holds only the added words. A row that an older build recorded has no `engine`.
+- `comments` is the list of the comments, oldest first, with no `beehest-key:` line. Each comment is a dict with `text`, `foreign` and `engine`. `foreign` is true when another account than the owner wrote the comment. In every read, an account that the project lists in `trusted_authors` counts as the owner (see [trust](trust.md#the-accounts-that-a-project-trusts)). `engine` is true when beehest wrote the comment: the account is the owner, and the last line of the text in the tracker is a `beehest-key:` line. Any account can type such a line, so a foreign comment never has `engine` true. Each comment of the `local` tracker has it, because only beehest adds one there. When the owner adds words below that line, `engine` is false and `text` holds only the added words. A row that an older build recorded has no `engine`.
 - `foreign` is true when another account than the owner wrote the item read. It is false when nothing was read.
 - The `title` and the `body` of a foreign item are empty, and so is the `text` of a foreign comment, unless the run may hold foreign text (see [trust](trust.md)). The list keeps its length and its order, so a workflow counts the comments that it cannot read. A comment of the owner on a foreign item passes, because each comment is judged on its own author. The `id`, the `severity` and the `parent` pass.
 - `parent` is the id of the parent of the item read, or an empty text.
@@ -535,7 +535,7 @@ The scope check is a library: `load("@beehest//scope.star", "fix_scope", "hold_s
 - A thread stays when its `state` matches and its first comment passes the author rule. With `authors` empty, every author passes. With `authors` set, only a listed login passes. With `bots` false, a bot login is dropped unless `authors` lists it. `bots` is true by default, because the merge counts the threads of a bot.
 - `omitted` is the number of threads that the filter dropped. `unresolved` is the number of unresolved threads of the whole pull request. It is the number that the merge counts.
 - `bot` is true when the forge types the author as a bot, or when the login ends in `[bot]`. Forgejo has no bot type, so only the suffix counts there.
-- When the run may not hold foreign text, `text` is empty on each foreign comment and each foreign review (see [trust](trust.md)). Forgejo prints no association, so on such a run every row from Forgejo has no text.
+- When the run may not hold foreign text, `text` is empty on each foreign comment and each foreign review (see [trust](trust.md)). Forgejo prints no association, so on such a run a comment and a review from Forgejo have no text, except a review with which the owner approved and the rows of an account in `trusted_authors`.
 - A pull request with more than 100 threads is refused, never cut. A forge that fails the read fails the step. An item with no pull request gives `found` false and empty lists.
 - The read is a recorded step, so a resumed run replays the first answer. A dry run reads nothing and returns `found` false.
 
@@ -652,7 +652,7 @@ The four steps that post public text (`item_create`, `item_comment`, `pr_comment
 
 ### `preflight`
 
-`preflight(head, base, id, name)` reads the pull request of the item `id`, or of the item of the run when `id` is left out. It returns `ok`, `stop`, `code` and `reason`. `id` is an item id, as for `pr_read`; the call refuses any other text before it reads.
+`preflight(head, base, stacked_on, id, name)` reads the pull request of the item `id`, or of the item of the run when `id` is left out. It returns `ok`, `stop`, `code` and `reason`. `id` is an item id, as for `pr_read`; the call refuses any other text before it reads.
 
 It checks, in this order:
 
@@ -671,6 +671,7 @@ The claim stops are not in `preflight`. The library function `claim_stop` holds 
 - When a branch has many closed pull requests, the call reads the newest one.
 - When the call has a `base`, only a merged pull request into that base stops the item. A merged pull request into another branch is not the pull request of the item, so an item can run again on a newer integration branch. The recovery text of a merged stop names `base`. A call with no `base` finds a merged pull request into any branch and names the base of that pull request.
 - The lookup of an open or closed pull request has no base filter.
+- `stacked_on` names the branch of the open parent of a stacked pull request. With it, a pull request passes the check of the base on that branch and on `base`, because the forge moves it to `base` when the parent merges. A merged pull request into either branch stops the item. The call reads `stacked_on` only with `base`.
 
 #### Mentions in other pull requests
 
@@ -1046,8 +1047,9 @@ A waiting lane is an open run. It holds a slot of the items queue and its login,
 `gather(runs, fail="return", timeout="", on_timeout="", name="")` waits for every run and returns `results`, a list in the order of the call. To wait for the first run that ends, use `first_of`. `gather` has no `until` keyword.
 - If `fail="raise"` and a run failed, the call waits for every run.
 - A run that this run did not spawn is refused with `run <id> is not a child of this run`. `gather` accepts only the runs that a `spawn` call of this run returned, including a run that `spawn` reused because it had finished. The check reads no store: the plan of each `spawn` is a recorded step, so a replay or a fork of this run lists the same runs. The dry run and `beehest check workflow` cannot see this, because the runs exist only at run time.
-- Each result has the fields `item`, `ok`, `error`, `merge`, `sent_back`, `closed`, `stopped`, `cost_usd`, `value`, `attempts` and `open`. `attempts` counts the runs of the item that this call waited for.
+- Each result has the fields `item`, `ok`, `error`, `merge`, `sent_back`, `closed`, `stopped`, `cost_usd`, `cost_estimated`, `cost_unknown`, `value`, `attempts` and `open`. `attempts` counts the runs of the item that this call waited for.
 - `cost_usd` is the spend of the child run and of every run below it, in dollars, as the status view counts it. The step reads it once, when the wait ends, and records it with the outcome, so a replay returns the same number.
+- `cost_estimated` is True when a part of that spend is an estimate. `cost_unknown` is True when a part of that spend has no price, so the real spend can be higher than `cost_usd`. A record that an older build made has neither mark, and both read False. The three cost fields cover the last attempt only, and they leave out an agent that a cancel stopped.
 - A run of `spawn` with retries left that failed does not end the wait and does not trigger `fail="raise"`. The call records the plan of the next attempts as one step, starts them, and waits again. A replay starts nothing twice.
 - `beehest resume` of a parent reopens only the last attempt of each item. An earlier attempt that a retry replaced stays failed, and the parent goes back to the start of the last attempt.
 - The wait is one recorded step that reads the rows of all the runs, so the record does not depend on the order in which the children end.

@@ -270,7 +270,7 @@ func (c *Client) reopenChild(id string, canceled map[string]bool, opts ...dbos.R
 func (c *Client) reopenRow(row dbos.WorkflowStatus, canceled map[string]bool, opts ...dbos.RewindWorkflowOption) (reopens bool, err error) {
 	reopens = reopensOnResume(row, canceled, len(opts) > 0)
 	if !reopens {
-		reopens, err = c.refusedFolder(row)
+		reopens, err = c.refusedRun(row)
 	}
 
 	if !reopens || err != nil {
@@ -280,9 +280,9 @@ func (c *Client) reopenRow(row dbos.WorkflowStatus, canceled map[string]bool, op
 	return true, c.reopenClaimed(row, opts...)
 }
 
-// refusedFolder reports whether the row is a gate, or the build job of a gate, that ended because the folder was not the commit to judge and that dropped no red result.
-// A person can repair the folder, so a resume runs such a gate again. A gate that gave a verdict holds no failure and keeps its result.
-func (c *Client) refusedFolder(row dbos.WorkflowStatus) (bool, error) {
+// refusedRun reports whether the row is an exclusive run or a host job that ended with a refusal that a person can repair (see endedOnRefusal), so a resume runs it again.
+// A gate that gave a verdict holds no failure and keeps its result.
+func (c *Client) refusedRun(row dbos.WorkflowStatus) (bool, error) {
 	if (row.Name != exclusiveName && row.Name != hostJobName) || stateOf(row.Status) != runDone {
 		return false, nil
 	}
@@ -292,19 +292,22 @@ func (c *Client) refusedFolder(row dbos.WorkflowStatus) (bool, error) {
 		return false, fmt.Errorf("read the result of %s: %w", row.ID, err)
 	}
 
-	return slices.ContainsFunc(rows, endedOnFolder), nil
+	return slices.ContainsFunc(rows, endedOnRefusal), nil
 }
 
-// endedOnFolder reports whether the row holds a gate whose recorded failure is a refusal of the folder that proves that no red result was dropped.
-// A row whose record cannot be read holds none.
-func endedOnFolder(row dbos.WorkflowStatus) bool {
+// endedOnRefusal reports whether the recorded failure of the row is one of two refusals: a job that did not run because the program of a canceled job still ran,
+// or a gate whose folder was not the commit to judge and that dropped no red result. A row whose record cannot be read holds none.
+func endedOnRefusal(row dbos.WorkflowStatus) bool {
 	var out ExclusiveOutput
 
-	if _, judges := gateInputOf(row.Input); !judges || json.Unmarshal([]byte(fmt.Sprint(row.Output)), &out) != nil {
+	if json.Unmarshal([]byte(fmt.Sprint(row.Output)), &out) != nil {
 		return false
 	}
 
-	return droppedNoRed(out.Failure.err(productionKnown()))
+	failure := out.Failure.err(productionKnown())
+	_, judges := gateInputOf(row.Input)
+
+	return errors.Is(failure, errProgramRuns) || judges && droppedNoRed(failure)
 }
 
 // reopensOnResume reports whether a resume of the parent reopens the child: a failed child, a holder of a lease that a cancel ended, and an item run that a gather raise or a move canceled.
@@ -522,27 +525,34 @@ func (c *Client) rewindOnQueue(id, queue string, from int) error {
 const rewindTries = 10
 
 // rewindRow rewinds the run in the store. Postgres undoes a rewind when another connection writes the row of the run meanwhile.
-// A rewind that was undone runs again while the run is still as was, the row that the caller decided on.
+// A rewind that was undone runs again while the run is still as was, the row that the caller decided on. A rewind that fails because another process resumed the run says so.
 func (c *Client) rewindRow(was dbos.WorkflowStatus, opts ...dbos.RewindWorkflowOption) error {
 	var undone error
 
 	for range rewindTries {
-		_, err := dbos.RewindWorkflow[any](c.flow, was.ID, opts...)
-		if !trackerstore.IsConflict(err) {
-			return err
+		if _, undone = dbos.RewindWorkflow[any](c.flow, was.ID, opts...); undone == nil {
+			return nil
 		}
 
-		if err := c.requireSameEnd(was); err != nil {
+		if err := c.endsRewind(was, undone); err != nil {
 			return err
 		}
-
-		undone = err
 	}
 
 	return fmt.Errorf("another process keeps writing the run %s, so it did not resume. Wait until the other beehest command on the run ends, then resume the run again: %w", was.ID, undone)
 }
 
-// requireSameEnd refuses a run that another process resumed, finished, closed or ended again since was was read. DBOS writes the completion time only at the end of a run and clears it when the run goes on.
+// endsRewind is the error that ends the tries of a rewind that failed with err. It is nil when another write undid the rewind and the run is still as was.
+func (c *Client) endsRewind(was dbos.WorkflowStatus, err error) error {
+	changed := c.requireSameEnd(was)
+	if errors.Is(changed, ErrWrongState) || trackerstore.IsConflict(err) {
+		return changed
+	}
+
+	return err
+}
+
+// requireSameEnd refuses a run that is open, and one that another process resumed, finished, closed or ended again since was was read. DBOS writes the completion time only at the end of a run and clears it when the run goes on.
 func (c *Client) requireSameEnd(was dbos.WorkflowStatus) error {
 	if err := c.flow.Err(); err != nil {
 		return fmt.Errorf("resume the run %s: %w", was.ID, err)
@@ -553,8 +563,9 @@ func (c *Client) requireSameEnd(was dbos.WorkflowStatus) error {
 		return err
 	}
 
-	if now.Status != was.Status || !now.CompletedAt.Equal(was.CompletedAt) {
-		return fmt.Errorf("%w: another process changed %s during the resume, and it is now %s. Run beehest status to see the run", ErrWrongState, was.ID, stateOf(now.Status))
+	state := stateOf(now.Status)
+	if state == runQueued || state == runRunning || now.Status != was.Status || !now.CompletedAt.Equal(was.CompletedAt) {
+		return fmt.Errorf("%w: another process changed %s during the resume, and it is now %s. Run beehest status to see the run", ErrWrongState, was.ID, state)
 	}
 
 	return nil

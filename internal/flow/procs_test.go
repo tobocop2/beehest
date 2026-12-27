@@ -596,6 +596,8 @@ type runningEngine struct{ dbos.Context }
 
 func (runningEngine) Err() error { return nil }
 
+func (runningEngine) Done() <-chan struct{} { return nil }
+
 func (runningEngine) GetWorkflowSteps(dbos.Client, string, ...dbos.GetWorkflowStepsOption) ([]dbos.StepInfo, error) {
 	return nil, errors.New("the engine of this test has no store")
 }

@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -47,4 +48,25 @@ func TestExecRunner_KeepsTheFirstBytesOfEachStreamAndNoMore(t *testing.T) {
 	require.Equal(t, 0, done.ExitCode)
 	require.Equal(t, "abcd", done.Stdout)
 	require.Equal(t, "ijkl", done.Stderr)
+}
+
+func TestExecRunner_KeepEndHoldsTheLastLinesOfEachStreamAndTheNoteOfTheRunner(t *testing.T) {
+	t.Parallel()
+
+	runner := proc.NewExecRunner("/bin/sh", "")
+	runner.KeepEnd = 8
+
+	const dropped = "[the start of the output is dropped: it is longer than the limit]\n"
+
+	done := runner.Run(t.Context(), []string{"-c", "printf 'first\\nlast\\n'; printf 'one\\ntwo\\nthree' >&2; exit 3"})
+
+	require.Equal(t, 3, done.ExitCode)
+	require.Equal(t, dropped+"last\n", done.Stdout)
+	require.Equal(t, dropped+"three", done.Stderr)
+
+	runner.Timeout = 2 * time.Second
+	done = runner.Run(t.Context(), []string{"-c", "echo 'a long line' >&2; exec sleep 60"})
+
+	require.True(t, done.TimedOut)
+	require.Equal(t, dropped+"/bin/sh: timed out", done.Stderr, "the note is not a part of the limit")
 }

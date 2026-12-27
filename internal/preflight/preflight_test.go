@@ -157,6 +157,32 @@ func TestCheck_EachStopHasItsCodeAndRecovery(t *testing.T) {
 	}
 }
 
+func TestCheck_AStackedPullRequestPassesOnTheBranchOfItsParentAndOnTheBase(t *testing.T) {
+	t.Parallel()
+
+	stacked := preflight.Request{PR: 1, ExpectBase: "main", StackedOn: "parent"}
+
+	tests := []struct {
+		name string
+		base string
+		req  preflight.Request
+		want preflight.Stop
+	}{
+		{"the parent is open", "parent", stacked, preflight.Unchanged},
+		{"the forge moved it to the base", "main", stacked, preflight.Unchanged},
+		{"a third branch", "other-base", stacked, preflight.BaseChanged},
+		{"the branch of a parent that the request does not name", "parent", preflight.Request{PR: 1, ExpectBase: "main"}, preflight.BaseChanged},
+		{"no base to check", "other-base", preflight.Request{PR: 1, StackedOn: "parent"}, preflight.Unchanged},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, check(t, pull{state: "OPEN", base: tt.base}.fake(t), tt.req).Stop)
+		})
+	}
+}
+
 func TestCheck_TheStopOrderReportsTheConditionThatMakesTheRestMoot(t *testing.T) {
 	t.Parallel()
 

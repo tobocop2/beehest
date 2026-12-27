@@ -155,8 +155,8 @@ func TestItemList_RowsCarryTheAuthorAssociation(t *testing.T) {
 	assert.Equal(t, model.AssociationOwner, items[0].Association, "created by the account of the token")
 	assert.Equal(t, model.AssociationMember, items[1].Association, "created by another member")
 	assert.Equal(t, model.AssociationNone, items[2].Association, "no createCard action names the card")
-	assert.True(t, items[1].Association.Foreign())
-	assert.True(t, items[2].Association.Foreign())
+	assert.True(t, items[1].Foreign())
+	assert.True(t, items[2].Foreign())
 }
 
 func TestItemList_AFailedLookupIsAnError(t *testing.T) {

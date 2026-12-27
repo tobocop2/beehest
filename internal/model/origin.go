@@ -37,27 +37,57 @@ func ParseAssociation(text string) (Association, error) {
 	return "", fmt.Errorf("%w %q", ErrUnknownAssociation, text)
 }
 
-// Foreign reports whether another account than the owner wrote it. An empty association counts as foreign.
-func (a Association) Foreign() bool { return a != AssociationOwner }
+// foreign is the one rule that says whether another account wrote something: the author is not the owner, and the project does not list the author.
+// An empty association counts as foreign. Every row that carries an author asks it.
+func foreign(by Association, listed bool) bool { return by != AssociationOwner && !listed }
 
-// Trusted reports whether the forge says the account is the owner, a member or a collaborator. Any other value, and an empty one, is not trusted.
+// Trusted reports whether the forge says the account is the owner, a member or a collaborator, so that its review can approve. Any other value, and an empty one, is not trusted.
+// The list of a project does not count here: a listed author is no approver.
 func (a Association) Trusted() bool {
 	return a == AssociationOwner || a == AssociationMember || a == AssociationCollaborator
 }
 
 // Authored is one issue or pull request of an item and the association of its author. Number 0 is an item with no such thing.
 // Named is true for an item that its tracker keys with no issue number and whose author the tracker named.
+// Account is the author on the forge, empty when the read gave none. Listed is true when the project lists that account.
 type Authored struct {
 	Number      int
 	Association Association
 	Named       bool
+	Account     Account
+	Listed      bool
 }
 
-// Foreign reports whether another account than the owner wrote it.
-func (a Authored) Foreign() bool { return (a.Number != 0 || a.Named) && a.Association.Foreign() }
+// Foreign reports whether another account wrote it. An item with no such issue or pull request is not foreign.
+func (a Authored) Foreign() bool {
+	return (a.Number != 0 || a.Named) && foreign(a.Association, a.Listed)
+}
 
-// Authored is the pull request of the facts with the association of its author. Facts with number 0 have no pull request.
-func (f PullFacts) Authored() Authored { return Authored{Number: f.Number, Association: f.Association} }
+// Foreign reports whether another account wrote the item.
+func (i Item) Foreign() bool { return foreign(i.Association, i.Listed) }
+
+// Foreign reports whether another account wrote the comment.
+func (c ItemComment) Foreign() bool { return foreign(c.Association, c.Listed) }
+
+// Foreign reports whether another account wrote the pull request.
+func (p OpenPull) Foreign() bool { return foreign(p.Association, p.Listed) }
+
+// Foreign reports whether another account wrote the pull request.
+func (p PullRequest) Foreign() bool { return foreign(p.AuthorAssociation, p.Listed) }
+
+// Foreign reports whether another account wrote the review.
+func (r Review) Foreign() bool { return foreign(r.AuthorAssociation, r.Listed) }
+
+// Foreign reports whether another account wrote the comment.
+func (c Comment) Foreign() bool { return foreign(c.AuthorAssociation, c.Listed) }
+
+// Foreign reports whether another account wrote the comment.
+func (n ThreadNote) Foreign() bool { return foreign(n.Association, n.Listed) }
+
+// Authored is the pull request of the facts with its author. Facts with number 0 have no pull request.
+func (f PullFacts) Authored() Authored {
+	return Authored{Number: f.Number, Association: f.Association, Account: f.Writer, Listed: f.Listed}
+}
 
 // Origin is who wrote an item: its issue on the forge, and its pull request.
 type Origin struct {

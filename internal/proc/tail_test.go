@@ -41,6 +41,37 @@ func TestTail_StaysBoundedForAnEndlessOutput(t *testing.T) {
 	assert.Equal(t, "3456789abc", tail.Text())
 }
 
+func TestTail_WholeLinesDropsTheLineThatTheLimitCuts(t *testing.T) {
+	t.Parallel()
+
+	const dropped = "[the start of the output is dropped: it is longer than the limit]\n"
+
+	for name, test := range map[string]struct {
+		writes []string
+		want   string
+	}{
+		"nothing":                       {nil, ""},
+		"as long as the limit":          {[]string{"one\n", "secret"}, "one\nsecret"},
+		"one byte more":                 {[]string{"one\n", "secrets"}, dropped + "secrets"},
+		"a cut secret on the last line": {[]string{"my secret is long"}, dropped},
+		"a cut secret on another line":  {[]string{"a long secret\n", "end\n"}, dropped + "end\n"},
+		"cut to the limit in one write": {[]string{strings.Repeat("a", 30)}, dropped},
+		"cut in an earlier write":       {[]string{strings.Repeat("a", 30), "\nlast"}, dropped + "last"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			tail := proc.NewTail(10)
+			for _, text := range test.writes {
+				_, err := tail.Write([]byte(text))
+				require.NoError(t, err)
+			}
+
+			assert.Equal(t, test.want, tail.WholeLines())
+		})
+	}
+}
+
 func TestTail_NeverStartsInTheMiddleOfACharacter(t *testing.T) {
 	t.Parallel()
 

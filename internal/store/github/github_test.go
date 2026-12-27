@@ -133,6 +133,30 @@ func TestItemList_ReadsTheAuthorAssociation(t *testing.T) {
 	assert.Equal(t, []model.Association{model.AssociationOwner, model.AssociationContributor, ""}, got, "the list keeps what the forge says, and a row with none has none")
 }
 
+func TestItemList_OnlyAListedAccountWithItsNumberIsNotForeign(t *testing.T) {
+	t.Parallel()
+
+	gh, run := newGithub(t)
+	by := func(number int, author map[string]any) map[string]any {
+		row := issue(number, "t")
+		row["authorAssociation"], row["author"] = "MEMBER", author
+
+		return row
+	}
+	run.Plan(issuePages(t, []map[string]any{by(1, map[string]any{"login": "Ana", "databaseId": 7}), by(2, map[string]any{"login": "ana", "databaseId": 8}), by(3, map[string]any{"login": "ana"}), by(4, nil)}), "api", "graphql")
+
+	items, err := gh.Trusting(model.TrustedAuthors{"ana": 7}).ItemList(context.Background(), "")
+	require.NoError(t, err)
+
+	got := make([]bool, len(items))
+	for i, item := range items {
+		got[i] = item.Foreign()
+	}
+
+	assert.Equal(t, []bool{false, true, true, true}, got)
+	assert.Contains(t, strings.Join(run.Calls[0], " "), "author{"+model.AccountFields+"}", "the query asks for the login and the number")
+}
+
 func TestGithubReads_RefuseWhatTheyCannotTrust(t *testing.T) {
 	t.Parallel()
 

@@ -53,6 +53,8 @@ func reviewedClockReads() map[string]string {
 
 		"adaptive.go Engine.signalLimit Clock.wall x1":          readsEngine,
 		"capstop.go Engine.weekSpend Clock.wall x1":             readsEngine,
+		"endnotice.go Engine.recordNotice Clock.wall x1":        readsEngine,
+		"endnotice.go Engine.sendNotices Clock.wall x1":         readsEngine,
 		"engine.go Engine.oldRuns Clock.wall x1":                readsEngine,
 		"engine.go openFolder time.Now x1":                      readsEngine,
 		"join.go engineWatch.check time.Now x1":                 readsEngine,

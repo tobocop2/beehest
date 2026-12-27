@@ -27,6 +27,8 @@ func TestFindApproval_CountsOnlyAnApprovalOfTheHeadFromATrustedPersonWhoIsNotExc
 	dismissed.State = model.ReviewDismissed
 	commented := reviewBy("ann", model.AssociationMember)
 	commented.State = model.ReviewCommented
+	listed := reviewBy("eve", model.AssociationNone)
+	listed.Listed = true
 
 	cases := map[string]struct {
 		answered []string
@@ -46,6 +48,7 @@ func TestFindApproval_CountsOnlyAnApprovalOfTheHeadFromATrustedPersonWhoIsNotExc
 		"a review of a mannequin":                      {reviews: []model.Review{reviewBy("eve", model.AssociationMannequin)}},
 		"a review of no association":                   {reviews: []model.Review{reviewBy("eve", model.AssociationNone)}},
 		"a review with an empty association":           {reviews: []model.Review{reviewBy("eve", "")}},
+		"a review of an account that a project lists":  {reviews: []model.Review{listed}},
 		"a review of an earlier head":                  {reviews: []model.Review{stale}},
 		"a dismissed review":                           {reviews: []model.Review{dismissed}},
 		"a review that only comments":                  {reviews: []model.Review{commented}},

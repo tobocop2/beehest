@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
@@ -269,26 +268,41 @@ func ownedGate(err error) error {
 	return err
 }
 
-// jobStopLimit is the longest time that a reopen waits for the earlier run of the job to end.
+// jobStopLimit is the longest time that a reopen waits for the earlier run of the job to end, and that a canceled job keeps its place while its program stops.
 const jobStopLimit = 5 * time.Minute
+
+// stopNoticePart is the part of the stop limit after which the terminal says what the jobs wait for: 30 seconds of five minutes.
+const stopNoticePart = 10
+
+// stopLimit is jobStopLimit, or the time that the clock of the engine gives.
+func (e *Engine) stopLimit() time.Duration {
+	return cmp.Or(e.deps.Clock.JobStop, jobStopLimit)
+}
 
 // stopJob cuts the earlier run of the job on this engine and waits for its end, for at most the stop limit or until ctx ends.
 func (e *Engine) stopJob(ctx context.Context, job string) error {
-	limit := cmp.Or(e.deps.Clock.JobStop, jobStopLimit)
+	err := e.awaitStop(ctx, job, e.cancels.stop(job))
+	if err != nil && ctx.Err() == nil {
+		return e.programRuns(job, "the earlier run of the job %s did not stop within %s, so it does not start again. Stop the program of the job", job, e.stopLimit())
+	}
+
+	return err
+}
+
+// awaitStop waits for the end of the cut attempts of the job, for at most the stop limit or until ctx ends. After a part of the limit (stopNoticePart) it says on the terminal
+// what it waits for.
+func (e *Engine) awaitStop(ctx context.Context, job string, list []*attempt) error {
+	limit := e.stopLimit()
 
 	wait, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 
-	err := waitEnded(wait, e.cancels.stop(job))
-	if err != nil && ctx.Err() == nil {
-		next, readErr := e.stuckJobStep(job)
+	notice := time.AfterFunc(limit/stopNoticePart, func() {
+		e.progress.say("job %s was canceled and its program still runs. The jobs behind it wait for its end, for at most %s", job, limit)
+	})
+	defer notice.Stop()
 
-		stuck := fmt.Sprintf("the earlier run of the job %s did not stop within %s, so it does not start again. Stop the program of the job. %s", job, limit, next)
-
-		return errors.Join(errors.New(strings.TrimSpace(stuck)), readErr)
-	}
-
-	return err
+	return waitEnded(wait, list)
 }
 
 // waitEnded waits until the workflow function of each attempt has returned, or ctx ends.

@@ -207,8 +207,8 @@ func TestForeignCode_AForeignMemberOfABatchIsRejectedBeforeAnyGateAndTheOthersLa
 	t.Parallel()
 
 	for name, test := range map[string]struct{ author, reason string }{
-		"a contributor":   {author: "CONTRIBUTOR", reason: "its pull request comes from another account (CONTRIBUTOR), and a batch builds only pull requests of the owner"},
-		"a member":        {author: "MEMBER", reason: "its pull request comes from another account (MEMBER), and a batch builds only pull requests of the owner"},
+		"a contributor":   {author: "CONTRIBUTOR", reason: "its pull request comes from another account (CONTRIBUTOR), and a batch builds only pull requests of the owner and of the accounts that the project lists"},
+		"a member":        {author: "MEMBER", reason: "its pull request comes from another account (MEMBER), and a batch builds only pull requests of the owner and of the accounts that the project lists"},
 		"a failed read":   {author: readFails, reason: "beehest cannot read who wrote its pull request. The log of the engine has the cause. Run the batch again"},
 		"no pull request": {author: noPull, reason: "it has no pull request, so nothing says who wrote its code"},
 	} {
