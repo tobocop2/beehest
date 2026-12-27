@@ -172,8 +172,7 @@ func TestLanes_PlaceMovesARoundWorktreeWithChangesToTheKeptFolderAndRefusesATrac
 
 		if item == trackerItem {
 			require.ErrorIs(t, err, worktree.ErrKeptChanges, "a tracker worktree holds a branch, so it stays where it is")
-			require.ErrorContains(t, err, "changes that the run before the fork left. Save what you need")
-			require.ErrorContains(t, err, "git -C "+worktree.LaneOf(r.clone, item)+" worktree remove --force "+dir, "the error names the command that removes the worktree")
+			require.ErrorContains(t, err, "changes that the run before the fork left. Move that folder away, then run the item again")
 			assert.FileExists(t, filepath.Join(dir, "stray.txt"))
 
 			continue

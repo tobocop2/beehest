@@ -98,7 +98,7 @@ func (g *fakeGit) answer(dir string, args []string) model.CommandResult {
 	return model.CommandResult{}
 }
 
-// addedFolder makes the folder that a worktree add names and returns it. A new branch puts the folder after the branch name, and a detached add after the flag.
+// addedFolder makes the folder that a worktree add names and returns it. A new branch puts the folder after the branch name, and a detached add after the three flags.
 func addedFolder(args []string) string {
 	folder := args[2]
 
@@ -106,7 +106,7 @@ func addedFolder(args []string) string {
 	case "-b":
 		folder = args[4]
 	case "--force":
-		folder = args[4]
+		folder = args[5]
 	}
 
 	makeFolder(filepath.Join(folder, ".git"))

@@ -381,7 +381,7 @@ func TestLanes_EnsureOfAKeptRoundWorktreeIsAnErrorWhenAStepFails(t *testing.T) {
 	}
 }
 
-func TestLanes_EnsureRefusesAWorktreeOfTheSharedLayoutAndNamesTheCommandThatRemovesIt(t *testing.T) {
+func TestLanes_EnsureRefusesAWorktreeOfTheSharedLayoutAndNamesItsFolder(t *testing.T) {
 	t.Parallel()
 
 	r := newLaneRig(t)
@@ -393,7 +393,7 @@ func TestLanes_EnsureRefusesAWorktreeOfTheSharedLayoutAndNamesTheCommandThatRemo
 	got, err := r.lanes.Ensure(t.Context(), "p", "bb-2", "", "")
 
 	require.ErrorIs(t, err, worktree.ErrSharedLayout)
-	require.ErrorContains(t, err, "git -C "+r.clone+" worktree remove --force "+old)
+	require.ErrorContains(t, err, "move the folder "+old+" of item bb-2 away, then run the item again")
 	assert.Empty(t, got)
 	assert.DirExists(t, old, "the refusal deletes nothing")
 }

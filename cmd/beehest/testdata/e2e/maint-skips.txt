@@ -37,7 +37,7 @@ grep -count=2 '^update$' calls.log
 grep -count=2 'gh pr create' gh.log
 grep '3 repositories listed. 0 opened a pull request, 3 skipped,' home/.upkeep/reports/2026-W46.md
 
-# The bump pull request is merged or closed. A person's own open pull request (7) is not a bump: api bumps again, on a new branch.
+# The bump pull request is merged or closed. A person's own open pull request (7) is not a bump, and neither is one from another repository (8): api bumps again, on a new branch.
 cp open-person.txt gh/open
 env UPKEEP_WEEK=2026-W47
 exec sh home/.upkeep/scripts/tick.sh
@@ -66,4 +66,5 @@ stdout 'go.mod'
 5	upkeep/api-2026-W44
 -- open-person.txt --
 7	feature/login
+8	upkeep/api-2026-W44	other
 -- gh/placeholder --

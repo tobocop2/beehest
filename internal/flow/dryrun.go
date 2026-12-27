@@ -48,29 +48,8 @@ const (
 	dryFileMode = 0o600
 )
 
-// dryNow is the reading of now() in every dry run, so two dry runs of one workflow print the same text.
+// dryNow is the time that the clock of each run of a dry run starts at, so two dry runs of one workflow print the same text.
 func dryNow() time.Time { return time.Date(2030, time.January, 2, 3, 4, 5, 0, time.UTC) }
-
-// dryReading returns the clock of one dry run. Its first reading is dryNow, and each later one adds the real time that passed since the first,
-// so now() starts at a fixed moment and the deadline of a wait still passes.
-func dryReading() func() time.Time {
-	var (
-		once  sync.Once
-		began time.Time
-	)
-
-	return func() time.Time {
-		first := false
-
-		once.Do(func() { began, first = time.Now(), true })
-
-		if first {
-			return dryNow()
-		}
-
-		return dryNow().Add(time.Since(began))
-	}
-}
 
 // dryChoice holds what the caller chose for a dry run.
 type dryChoice struct {
@@ -421,7 +400,7 @@ func dryDeps(tree, head, item string, chosen dryChoice) Deps {
 		Facts: func(string) model.Project {
 			return model.Project{Source: tree, Vars: chosen.vars, MaxSpawnDepth: chosen.spawnDepth, RunnerSkillLoads: chosen.runnerSkillLoads}
 		},
-		Clock: clock{Poll: dryPoll, Settle: dryWait, Watch: dryWait, Reading: dryReading()},
+		Clock: clock{Poll: dryPoll, Settle: dryWait, Watch: dryWait, Start: dryNow()},
 		Kept:  []error{errNoCode},
 	}
 }
@@ -865,14 +844,22 @@ func (t dryTrees) Ensure(context.Context, string, string, string, string) (strin
 // Identity gives the dry run no identity: its clone is a temporary one.
 func (dryTrees) Identity(context.Context, string) agent.GitIdentity { return agent.GitIdentity{} }
 
+// IdentityFile gives no file: the dry run stops for no identity.
+func (dryTrees) IdentityFile(string) string { return "" }
+
 // Git runs git in the folder of the dry run with no global or system git config.
 func (dryTrees) Git(dir string) proc.Runner { //nolint:ireturn // the trees contract returns the interface
 	return dryRunner(dir)
 }
 
 // dryRunner is the git runner of the dry run: the folder is a temporary one that the dry run made. Like every runner of gitexec, it reads no global or system git config.
+// Each commit has the time of the dry run, so two dry runs print the same commit ids.
 func dryRunner(dir string) gitexec.Runner {
-	return gitexec.New(dir, 0)
+	at := dryNow().Format(time.RFC3339)
+	runner := gitexec.New(dir, 0)
+	runner.Env = []string{"GIT_AUTHOR_DATE=" + at, "GIT_COMMITTER_DATE=" + at}
+
+	return runner
 }
 
 // dryCommands runs no program: a command call gives the dry answer that the module of its slot class declares, and exits with code 0 and prints nothing when no module owns the class.

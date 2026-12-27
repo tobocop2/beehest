@@ -25,12 +25,12 @@ type checksForge struct {
 	calls     []string
 }
 
-func (f *checksForge) PRList(context.Context, int, ...string) ([]model.PullRequest, error) {
+func (f *checksForge) BranchPulls(context.Context, string) ([]model.PullRequest, error) {
 	if f.number == 0 {
 		return nil, nil
 	}
 
-	return []model.PullRequest{{Number: f.number}}, nil
+	return []model.PullRequest{pullIn(f.number, "OPEN", false)}, nil
 }
 
 func (f *checksForge) PullRead(_ context.Context, pr int) (model.PullFacts, error) {

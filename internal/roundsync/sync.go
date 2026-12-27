@@ -14,10 +14,8 @@ import (
 )
 
 const (
-	// listLimit is the most pull requests one list reads.
-	listLimit = 10
-	// scanLimit is the most open pull requests of the round base that the search for older sync pull requests reads.
-	scanLimit = 200
+	// listLimit is the most pull requests one list reads. The forge refuses a list that fills it, as it may be cut off.
+	listLimit = 1000
 	// shortLength is the number of characters of the trunk tip in the name of the sync branch.
 	shortLength = 8
 	// draftLimit is the most time that the return of a pull request to draft may take after a failed or canceled merge.
@@ -167,10 +165,19 @@ func (s *syncer) sync(ctx context.Context) (Result, error) {
 	return s.open(ctx, branch, baseTip, number)
 }
 
+// here keeps the pull requests of a list whose head is in this repository: a sync branch is always one of its branches.
+func here(rows []model.PullRequest, err error) ([]model.PullRequest, error) {
+	if err != nil {
+		return nil, err
+	}
+
+	return model.HeadsHere(rows)
+}
+
 // draftPull finds the open pull request of the sync branch, or 0 when there is none, and makes it a draft when it is ready.
 // A pull request that the gh answer does not mark as a draft counts as ready.
 func (s *syncer) draftPull(ctx context.Context, branch string) (int, error) {
-	rows, err := s.forge.PRList(ctx, listLimit, "--state", "open", "--head", branch, "--base", s.req.Base, "--json", "number,isDraft")
+	rows, err := here(s.forge.PRList(ctx, listLimit, "--state", "open", "--head", branch, "--base", s.req.Base, "--json", "number,isDraft,isCrossRepository"))
 	if err != nil || len(rows) == 0 {
 		return 0, err
 	}
@@ -266,10 +273,10 @@ func (s *syncer) open(ctx context.Context, branch, baseTip string, number int) (
 	return Result{State: Synced, Branch: branch, PR: number, Head: head, BaseTip: baseTip}, nil
 }
 
-// closeOlder closes every other open sync pull request into the round base, not only older ones: branch names carry no order. The match is the prefix sync/<base>/, and the comment names the pull request that replaces it.
+// closeOlder closes every other open sync pull request of this repository into the round base, not only older ones: branch names carry no order. The match is the prefix sync/<base>/, and the comment names the pull request that replaces it.
 // It runs on every call that reaches the open pull request, so a close that failed is tried again by the next call. A failed close is an error.
 func (s *syncer) closeOlder(ctx context.Context, branch string, replacement int) error {
-	rows, err := s.forge.PRList(ctx, scanLimit, "--state", "open", "--base", s.req.Base, "--json", "number,headRefName")
+	rows, err := here(s.forge.PRList(ctx, listLimit, "--state", "open", "--base", s.req.Base, "--json", "number,headRefName,isCrossRepository"))
 	if err != nil {
 		return err
 	}

@@ -415,7 +415,7 @@ func TestRefuseSharedLayout_IsNilForAnItemWithALaneAndAnErrorOtherwise(t *testin
 	err := worktree.RefuseSharedLayoutForTest(clone, "/trees/p/bb-2", "bb-2")
 
 	require.ErrorIs(t, err, worktree.ErrSharedLayout)
-	require.ErrorContains(t, err, "git -C "+clone+" worktree remove --force /trees/p/bb-2")
+	require.ErrorContains(t, err, "move the folder /trees/p/bb-2 of item bb-2 away, then run the item again")
 
 	long := strings.Repeat("a", 300)
 	err = worktree.RefuseSharedLayoutForTest(clone, "/trees/p/"+long, long)

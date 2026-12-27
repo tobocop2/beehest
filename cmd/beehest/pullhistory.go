@@ -55,23 +55,46 @@ func priorPulls(ctx context.Context, built forge.Forge, rows []model.PullRequest
 	prior := make([]model.PriorPull, 0, len(rows))
 
 	for _, row := range rows {
-		pull := model.PriorPull{
-			Number: row.Number, Title: row.Title, State: model.Deref(row.State), Branch: model.Deref(row.HeadRefName),
-			Base: model.Deref(row.BaseRefName), MergedAt: model.Deref(row.MergedAt),
-			Foreign: row.Foreign(),
-		}
-
-		closing, err := closingComment(ctx, built, row)
+		pull, err := priorPull(ctx, built, row)
 		if err != nil {
 			return nil, err
 		}
 
-		pull.ClosingComment = closing.Body
-		pull.ClosingForeign = closing.Body != "" && closing.Foreign()
 		prior = append(prior, pull)
 	}
 
 	return prior, nil
+}
+
+// priorPull makes one row of the history, with the closing comment when the pull request is not open.
+func priorPull(ctx context.Context, built forge.Forge, row model.PullRequest) (model.PriorPull, error) {
+	branch, err := branchHere(row)
+	if err != nil {
+		return model.PriorPull{}, err
+	}
+
+	closing, err := closingComment(ctx, built, row)
+	if err != nil {
+		return model.PriorPull{}, err
+	}
+
+	return model.PriorPull{
+		Number: row.Number, Title: row.Title, State: model.Deref(row.State), Branch: branch,
+		Base: model.Deref(row.BaseRefName), MergedAt: model.Deref(row.MergedAt),
+		Foreign:        row.Foreign(),
+		ClosingComment: closing.Body,
+		ClosingForeign: closing.Body != "" && closing.Foreign(),
+	}, nil
+}
+
+// branchHere is the head branch of the pull request, or empty when that branch is in another repository, such as a fork. Its name is then no branch of an item.
+func branchHere(row model.PullRequest) (string, error) {
+	here, err := row.HeadHere()
+	if err != nil || !here {
+		return "", err
+	}
+
+	return model.Deref(row.HeadRefName), nil
 }
 
 // closingComment is the last comment made at or before the close of a pull request that is not open.

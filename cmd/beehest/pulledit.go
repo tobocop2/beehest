@@ -72,7 +72,12 @@ func newEditParts(built opened, req flow.EditRequest) editParts {
 
 // openPull is the number of the open pull request of the item. An item with no open pull request is an error that matches forge.ErrNoPull.
 func openPull(ctx context.Context, built opened, item string) (int, error) {
-	number, err := listed(ctx, built, item, "open")
+	rows, err := itemPulls(ctx, built, item)
+	if err != nil {
+		return 0, err
+	}
+
+	number, err := numberIn(rows, item, "open")
 	if err != nil {
 		return 0, err
 	}

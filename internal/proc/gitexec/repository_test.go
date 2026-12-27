@@ -15,6 +15,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/gitexectest"
 )
@@ -281,12 +282,46 @@ func TestGitexec_RefusesARepositorySettingOutsideTheAllowList(t *testing.T) { //
 				require.ErrorAs(t, out.SetupErr, &refusal)
 				assert.Equal(t, l.clone, refusal.Clone)
 				assert.Contains(t, out.Stderr, strings.ToLower(setting.pairs[len(setting.pairs)-1][0]))
-				assert.Contains(t, out.Stderr, "git config --unset")
+				assert.Contains(t, out.Stderr, "Remove each from the file "+filepath.Join(l.clone, ".git", "config")+" with a text editor.")
 				assert.NotZero(t, out.ExitCode)
 			}
 
 			assert.Equal(t, "config\nconfig", calls(t, log), "only the read of the settings started git")
 		})
+	}
+}
+
+func TestGitexec_AClonePassesOnceTheSettingIsGoneFromTheFileThatTheRefusalNames(t *testing.T) { //nolint:paralleltest // t.Setenv changes the git config of the process
+	ownerGit(t)
+
+	l := newEngineLayout(t)
+	bare := filepath.Join(l.root, "bare.git")
+	plainGit(t, l.root, "init", "--bare", "-q", "--template=", bare)
+
+	for name, one := range map[string]struct {
+		clone string
+		check func() error
+	}{
+		"the clone of an item": {l.clone, func() error {
+			return gitexec.NewRepositories(l.repos, gitexectest.Guard()).Runner(l.tree, 0).Run(t.Context(), []string{"status"}).SetupErr
+		}},
+		"a bare repository": {bare, func() error { return gitexec.CheckBare(t.Context(), bare, proc.DefaultTimeout) }},
+	} {
+		require.NoError(t, one.check(), name)
+		plainGit(t, one.clone, "config", "future.setting", "x")
+
+		var refusal *gitexec.SettingError
+		require.ErrorAs(t, one.check(), &refusal, name)
+		require.ErrorContains(t, refusal, "Remove each from the file "+refusal.File+" with a text editor", name)
+
+		text, err := os.ReadFile(refusal.File)
+		require.NoError(t, err)
+
+		edited := strings.Replace(string(text), "[future]\n\tsetting = x\n", "", 1)
+		require.NotEqual(t, string(text), edited, name)
+		require.NoError(t, os.WriteFile(refusal.File, []byte(edited), 0o600)) //nolint:gosec // the file is in the temporary folder of the test
+
+		assert.NoError(t, one.check(), name)
 	}
 }
 
@@ -433,6 +468,20 @@ func TestRepositories_AFolderThatNoCloneHoldsARecordOfIsUnknown(t *testing.T) { 
 			assert.NotZero(t, out.ExitCode)
 		})
 	}
+}
+
+func TestRunner_TheConfigFileComesFromTheRecordsAndNotFromTheFolder(t *testing.T) { //nolint:paralleltest // t.Setenv changes the git config of the process
+	ownerGit(t)
+
+	l := newEngineLayout(t)
+	require.NoError(t, os.WriteFile(filepath.Join(l.tree, ".git"), []byte("gitdir: "+filepath.Join(l.root, "origin", ".git")+"\n"), 0o600))
+
+	found := gitexec.NewRepositories(l.repos, gitexectest.Guard())
+	want := filepath.Join(l.clone, ".git", "config")
+
+	assert.Equal(t, want, found.Runner(l.tree, 0).ConfigFile(), "a worktree")
+	assert.Equal(t, want, found.Runner(l.clone, 0).ConfigFile(), "a clone")
+	assert.Empty(t, found.Runner(l.root, 0).ConfigFile(), "a folder with no record")
 }
 
 func TestRunner_ARepositoryWhoseSettingsCannotBeReadRunsNoGit(t *testing.T) { //nolint:paralleltest // t.Setenv changes the git config of the process

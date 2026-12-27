@@ -28,7 +28,7 @@ func LaneOf(clone, item string) string {
 const newLaneMark = ".new."
 
 // refuseSharedLayout fails when the worktree dir of the item has no lane: git lists it under the clone of the project, where every lane would share its refs.
-// The error names the command that removes it.
+// The error names the folder to move away.
 func refuseSharedLayout(clone, dir, item string) error {
 	_, err := os.Lstat(LaneOf(clone, item))
 	if err == nil {
@@ -39,7 +39,7 @@ func refuseSharedLayout(clone, dir, item string) error {
 		return fmt.Errorf("read the clone of item %s: %w", item, err)
 	}
 
-	return fmt.Errorf("%w: remove the worktree %s of item %s with git -C %s worktree remove --force %s, then run the item again", ErrSharedLayout, dir, item, clone, dir)
+	return fmt.Errorf("%w: move the folder %s of item %s away, then run the item again", ErrSharedLayout, dir, item)
 }
 
 // lane returns the private clone of the item, and makes it when it is missing. The clone is a copy of the clone of the project, so it shares
