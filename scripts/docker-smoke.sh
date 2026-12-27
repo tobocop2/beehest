@@ -28,7 +28,9 @@ docker run --rm --entrypoint test "$image" -s /usr/share/licenses/beehest/THIRD_
 docker run --rm --entrypoint sh "$image" -ec '
 	list=/usr/share/licenses/beehest/IMAGE_PACKAGES
 	test -s "$list"
-	for package in $(apk info 2>/dev/null); do
+	packages=$(apk info 2>/dev/null)
+	test -n "$packages"
+	for package in $packages; do
 		grep -q "^$package " "$list" || { echo "not listed: $package"; exit 1; }
 	done
 ' || { echo "docker-smoke: the image does not list each of its packages"; exit 1; }
