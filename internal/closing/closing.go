@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
@@ -92,10 +93,19 @@ var (
 	named   = regexp.MustCompile(`(?i)(?:[a-z0-9_.-]+/[a-z0-9_.-]+)?#\d+`)
 )
 
+// bodyLimit is the most characters that GitHub takes in a body. The time of the parser grows with the square of the length for some texts, and the
+// author of a member writes its body, so a longer body is not parsed.
+const bodyLimit = 65536
+
 // Lines reads the closing lines of a body, which are the lines of a paragraph or a list item that start with a keyword. closed lists the issues of
 // those lines, and mentioned the issues of the lines that start with Refs, Addresses or Part of. A keyword later in a line gives nothing,
-// so a sentence such as "this does not close #5" closes nothing.
+// so a sentence such as "this does not close #5" closes nothing. A body above bodyLimit closes nothing: mentioned lists the issues that a
+// keyword in it names.
 func Lines(body string) (closed, mentioned []string) {
+	if utf8.RuneCountInString(body) > bodyLimit {
+		return nil, References(body)
+	}
+
 	for _, line := range shownLines(body) {
 		line = strings.TrimSpace(line)
 

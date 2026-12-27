@@ -1,7 +1,9 @@
 package closing_test
 
 import (
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 
@@ -108,6 +110,33 @@ func TestLines_ReadsNoKeywordInACommentOrAFencedBlock(t *testing.T) {
 
 		assert.Equal(t, []string{"#2"}, closed, name)
 	}
+}
+
+func TestLines_ParsesNoBodyAboveTheLimitOfAForge(t *testing.T) {
+	t.Parallel()
+
+	const limit, line = 65536, "\n\nCloses #5"
+
+	// The padding has two bytes for each character, so the limit is one of characters.
+	longest := strings.Repeat("é", limit-len(line)) + line
+
+	closed, mentioned := closing.Lines(longest)
+
+	assert.Equal(t, []string{"#5"}, closed)
+	assert.Empty(t, mentioned)
+
+	closed, mentioned = closing.Lines("é" + longest)
+
+	assert.Empty(t, closed)
+	assert.Equal(t, []string{"#5"}, mentioned, "an issue of a long body is not lost")
+
+	// Many list marks on one line take the parser minutes at this length, and a body that is not parsed takes milliseconds.
+	start := time.Now()
+	closed, mentioned = closing.Lines(strings.Repeat("- ", 1<<18) + "x" + line)
+
+	assert.Less(t, time.Since(start), 20*time.Second)
+	assert.Empty(t, closed)
+	assert.Equal(t, []string{"#5"}, mentioned)
 }
 
 func TestQuote_PutsEachKeywordWithItsIssueInACodeSpan(t *testing.T) {
