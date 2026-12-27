@@ -411,6 +411,7 @@ beehest host resume box
 - The drain is the file `<work root>/.beehest/drain`. It holds one line: the time in UTC, the person and machine, and the reason. The reason is one line of at most 200 bytes.
 - The first drain stays. A second `drain` changes nothing, says who drained the host, and exits with 0.
 - Each person who can log in to the host can end the drain of another. `resume` says whose drain it ended. On a host that is not drained, it says so and exits with 0.
+- If the marker cannot be read, the commands still drain or resume the host. They say that the note cannot be read, and exit with 0.
 - The commands read the config and call the host. They open no database and need no engine.
 - If projects use the host with more than one work root, the command changes each one. A work root that fails is named, the others still change, and the command exits with 1.
 - A running job ends as usual. A job that waits on the host for a slot does not start until the drain ends. That wait counts against `host.max_run`.
@@ -421,18 +422,19 @@ beehest host resume box
 
 A slot class with the count `"all"` gives each of its jobs the whole host, such as `slots = {"bench": "all"}`. Nothing runs beside such a job: no gate, no job of another class, no job with no slot, and no job of another engine or project with the same work root.
 
-- Two lock files in `slots/` hold the rule. Every job shares `.host.lock` from its start until its last process ends. A whole-host job holds that lock alone.
+- Two lock files in `slots/` hold the rule. Every job shares `.host.lock` from its start until the last process that holds the lock ends. A whole-host job holds that lock alone.
 - A whole-host job first takes `.turn.lock` and keeps it until it ends. A job that comes later waits for the turn, so a stream of small jobs cannot pass the whole-host job. When it ends, all the jobs that wait have the same chance. There is no strict order.
-- The kernel frees both locks when the last process of the job ends. So a killed job, a stopped engine or a restart of the host opens the host, and a child that lives on keeps it closed.
+- The kernel frees both locks when the last process that holds them ends. So a killed job or a restart of the host opens the host.
+- Each child of the job inherits the locks. A child that outlives the job keeps the host closed, and `host.max_run` does not end that child. The engine ends it when it stops the unit of the job, after it has the result. If no engine runs, stop the unit that `beehest status` names.
+- A process that closes the inherited files, or that runs in a unit of its own, does not hold the host. Start no such process in a job.
+- Do not remove a lock file while a job runs. If both files are gone, a later job starts beside a whole-host job, and the status does not show it. If only `.host.lock` is gone, the status says that the whole-host job waits although it runs.
 - A reservation is a lock and not the drain marker, so the end of a job never ends the drain of a person.
 - The class runs one job at a time. The wait counts against `host.max_run`, as the wait for a slot does.
-- The record of the job says that it takes the whole host. A change of the config changes only later jobs.
+- The record of a queued job keeps its count and the whole host. A change of the host block changes only later jobs.
 - A gate never takes the whole host.
 - Only the provider `ssh` takes `"all"`. On `"local"` beehest cannot hold back the agents, and Slurm and SkyPilot place jobs themselves.
 - Each job of an `ssh` host needs `flock`, also a job with no slot. `Up` refuses a host that has none.
 - Two projects that name one host with two work roots do not share the locks. Give them one work root.
-
-**Before the first use of `"all"`.** A job that an older build started holds no `.host.lock`. Upgrade each beehest that uses the host, and let the jobs that the older builds started end. If you do not, a whole-host job can start beside an old job, and an engine of an older build can start a job beside a whole-host job. Nothing reports this.
 
 #### Slot classes
 

@@ -468,15 +468,6 @@ func entriesOf(log []string, want string) int {
 	return len(slices.DeleteFunc(slices.Clone(log), func(s string) bool { return s != want }))
 }
 
-func TestCommand_ARequestOfAClassThatTakesNoWholeHostHasTheRecordOfToday(t *testing.T) {
-	t.Parallel()
-
-	text, err := json.Marshal(ExclusiveInput{Kind: kindCommand, SlotCount: 1, Request: CommandRequest{SlotClass: "mutation"}})
-
-	require.NoError(t, err)
-	assert.NotContains(t, string(text), "hole", "an input that a build of today stored and one of this build are the same text")
-}
-
 func TestWholeHost_AReplayKeepsTheWholeFlagOfTheRecord(t *testing.T) {
 	t.Parallel()
 

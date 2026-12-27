@@ -361,7 +361,7 @@ type CommandRequest struct {
 	// SlotCount is the count of SlotClass on the host. The engine sets it when it runs the call, and the host job takes a slot of that class and count.
 	SlotCount int
 	// WholeHost is true when a job of SlotClass runs with nothing beside it on the host. The engine sets it with SlotCount.
-	WholeHost bool `json:",omitempty"`
+	WholeHost bool
 	// Place is the place of the call in the queue of the engine (the lowest number runs first). The engine sets it when it runs the call, and the wait for the host job carries it to the disk guard. Zero means the place is not known.
 	Place uint
 	// Stdin is the text that the program reads. It is empty when the call sets none.
