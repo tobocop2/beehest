@@ -4,7 +4,6 @@ import (
 	"errors"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
@@ -67,7 +66,7 @@ func TestFirstOf_ALookThatCannotReadTheRunsFails(t *testing.T) {
 	engine := newHarness(t).engine(t)
 	require.NoError(t, engine.Shutdown(t.Context()))
 
-	_, err := engine.lookFirst(ItemInput{Item: testItem}, []spawnedRun{{Item: "21", Run: "item-21-r1"}}, []spawnedRun{{Item: "21", Run: "item-21-r1"}}, nil, time.Time{}, false)
+	_, err := engine.lookFirst(ItemInput{Item: testItem}, []spawnedRun{{Item: "21", Run: "item-21-r1"}}, []spawnedRun{{Item: "21", Run: "item-21-r1"}}, nil)
 
 	require.ErrorContains(t, err, "read the runs of the spawned items")
 }
@@ -105,7 +104,7 @@ def main(item):
 	armed.Store(true)
 
 	refs := []spawnedRun{{Item: "21", Run: "item-21-r1"}}
-	_, err = engine.lookFirst(ItemInput{Item: testItem}, refs, refs, nil, time.Time{}, false)
+	_, err = engine.lookFirst(ItemInput{Item: testItem}, refs, refs, nil)
 
 	require.ErrorContains(t, err, "read the spend of run item-21-r1")
 }

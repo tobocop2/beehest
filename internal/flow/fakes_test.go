@@ -1320,6 +1320,8 @@ type waiting[T any] struct {
 	settling func() bool
 	// steps, when set, is the count of the steps of the run under test, in place of the steps that run records.
 	steps func() (int, error)
+	// stall, when set, says why the run under test cannot bring the fact before the bound, or "", in place of the look at run.
+	stall func(bound time.Time) string
 }
 
 // wakeups is the one broadcast of a harness. A fake fires it when a fact of a wait may have come, and each wait that holds it reads once after each firing.
@@ -1402,15 +1404,15 @@ type stallLook struct {
 // stallEvery is the interval at which a wait reads the run under test to see a stall, and at which a settling wait that is not settling reads its fact. Each read of a run lists the steps, the messages and the status of the run.
 const stallEvery = time.Second
 
-// confirmed returns why the run is stalled, or "" when it is not, when no run is watched, or when the stall is not yet confirmed.
-func (s *stallLook) confirmed(run *runRef, bound time.Time) string {
-	if run == nil || time.Since(s.checked) < stallEvery {
+// confirmed returns why the run is stalled, or "" when it is not, when check is nil because no run is watched, or when the stall is not yet confirmed.
+func (s *stallLook) confirmed(check func(bound time.Time) string, bound time.Time) string {
+	if check == nil || time.Since(s.checked) < stallEvery {
 		return ""
 	}
 
 	s.checked = time.Now()
 
-	why := run.stalled(bound)
+	why := check(bound)
 	if why == "" {
 		s.stalls = 0
 
@@ -1454,6 +1456,15 @@ func (w waiting[T]) advanced(seen int) (int, bool, error) {
 	now, err := count()
 
 	return max(now, seen), now > seen, err
+}
+
+// stallCheck is the check that says why the run under test cannot bring the fact before a bound. It is nil for a wait that watches no run.
+func (w waiting[T]) stallCheck() func(bound time.Time) string {
+	if w.stall == nil && w.run != nil {
+		return w.run.stalled
+	}
+
+	return w.stall
 }
 
 // waitT is what a wait needs of a test: a *testing.T, or a recorder that a test of the wait reads the failure from.
@@ -1545,7 +1556,7 @@ func waitOnFor[T any](t waitT, w waiting[T], window time.Duration) T {
 
 // guardTick is the tick of the guard of a fact that no firing announces, such as a step row, and the call that stops it. Only the channel of the fact wakes a wait with no read and no run.
 func (w waiting[T]) guardTick() (<-chan time.Time, func()) {
-	if w.read == nil && w.run == nil {
+	if w.read == nil && w.stallCheck() == nil {
 		return nil, func() {}
 	}
 
@@ -1571,7 +1582,7 @@ func (w waiting[T]) foundOrFailed(t waitT, look *stallLook, bound time.Time, rea
 		}
 	}
 
-	why := look.confirmed(w.run, bound)
+	why := look.confirmed(w.stallCheck(), bound)
 	if why == "" {
 		return *new(T), false
 	}
@@ -1611,21 +1622,58 @@ func resultOfHandle[R any](t *testing.T, handle dbos.WorkflowHandle[R]) (R, erro
 func resultOfWatchedHandle[R any](t *testing.T, handle dbos.WorkflowHandle[R], run *runRef) (R, error) {
 	t.Helper()
 
-	type outcome struct {
-		result R
-		err    error
-	}
+	wait := handleWait(handle)
+	wait.run = run
+	got := waitOn(t, wait)
 
-	done := make(chan outcome, 1)
+	return got.result, got.err
+}
+
+// handleOutcome is what the handle of a run returns.
+type handleOutcome[R any] struct {
+	result R
+	err    error
+}
+
+// handleWait is the wait for the result of a handle. It watches no run.
+func handleWait[R any](handle dbos.WorkflowHandle[R]) waiting[handleOutcome[R]] {
+	done := make(chan handleOutcome[R], 1)
 
 	go func() {
 		result, err := handle.GetResult(dbos.WithHandlePollingInterval(storePoll))
-		done <- outcome{result: result, err: err}
+		done <- handleOutcome[R]{result: result, err: err}
 	}()
 
-	got := waitOn(t, waiting[outcome]{what: "the result of run " + handle.GetWorkflowID(), run: run, ch: done})
+	return waiting[handleOutcome[R]]{what: "the result of run " + handle.GetWorkflowID(), ch: done}
+}
 
-	return got.result, got.err
+// passWait is the wait for the result of a pass of a round. A pass records no step while its children work, so the guard counts the steps of every run of the store.
+func passWait[R any](flow dbos.Client, handle dbos.WorkflowHandle[R]) waiting[handleOutcome[R]] {
+	wait := handleWait(handle)
+	wait.steps = func() (int, error) { return stepsOfStore(flow) }
+
+	return wait
+}
+
+// stepsOfStore is the count of the steps that all runs of the store have recorded.
+func stepsOfStore(flow dbos.Client) (int, error) {
+	rows, err := dbos.ListWorkflows(flow)
+	if err != nil {
+		return 0, err
+	}
+
+	total := 0
+
+	for _, row := range rows {
+		steps, err := dbos.GetWorkflowSteps(flow, row.ID)
+		if err != nil {
+			return 0, err
+		}
+
+		total += len(steps)
+	}
+
+	return total, nil
 }
 
 // receive waits for a value on ch, such as the outcome of a run.
