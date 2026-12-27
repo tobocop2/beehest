@@ -142,8 +142,8 @@ def queue(name, hold = "", label = "", base = "", own = {}, stream = ""):
     A `label` other than "" keeps only the rows of the items that carry that tracker label. A `base` other than "" keeps only the pull requests on that base in `pulls`.
     A `base` other than "" also reads the pull requests merged into it: a row whose issue one of them closes by a closing keyword has the state delivered and the field delivered, the number of that pull request, else 0.
     A delivered row replaces a ready, hold, failed or stopped row. It does not replace a running row, a done row, or a row whose foreign review is owed another visit.
-    A stopped row has the field stop_code. A stop of a claim_stop step with a code from 8 to 11 is read again on each pass by claim_stop, and so is the stop of an item that was held when its run began.
-    The row is ready, or hold, when the new read is clear. The codes 10 and 11 are read again only when `own` is {"logins": [...]}, the same dict that claim_stop takes. Any other stop stays.
+    A stopped row has the field stop_code. A stop of a claim_stop step with one of the codes 8, 9, 10, 11 and 13 is read again on each pass by claim_stop, and so is the stop of an item that was held when its run began.
+    The row is ready, or hold, when the new read is clear. The codes 10, 11 and 13 are read again only when `own` is {"logins": [...]}, the same dict that claim_stop takes. Any other stop stays.
     A pull request that names an open item by its branch holds that item when it carries the `hold` label, whatever its base.
     A row that would be ready, with no open pull request and no done last run, is hold when another person holds its item. It has the stop_code 11 and the stop_reason "assigned to <names>".
     Another person is an assignee that is not the account of the tracker and not one of the logins of `own`. A name of Beads that holds a comma counts as one login.
