@@ -103,13 +103,13 @@ func TestCapStop_TheTreeSumReportsTheReadThatFailedAtEachLevel(t *testing.T) {
 		9: "list the item runs",
 	} {
 		engine.ctx = &failingRead{Context: whole, at: read}
-		_, err := engine.runAndBelowSpend(root)
+		_, err := engine.runAndBelowSpend(t.Context(), root)
 		require.ErrorContains(t, err, words, "read %d", read)
 		require.ErrorContains(t, err, "the store failed", "read %d", read)
 	}
 
 	engine.ctx = &failingRead{Context: whole}
-	spent, err := engine.runAndBelowSpend(root)
+	spent, err := engine.runAndBelowSpend(t.Context(), root)
 	engine.ctx = whole
 
 	require.NoError(t, err, "no read fails")
@@ -306,7 +306,7 @@ func TestCapStop_AReadThatFailsReachesTheCallerWithItsWords(t *testing.T) {
 
 	engine := stoppedTree(t)
 
-	_, err := engine.runAndBelowSpend(runID("1", 1))
+	_, err := engine.runAndBelowSpend(t.Context(), runID("1", 1))
 	require.ErrorContains(t, err, "read the steps of "+runID("1", 1))
 
 	_, err = itemRuns(viewOf(engine.ctx, engine.dir), dbos.WithFilterParentWorkflowID(runID("1", 1)))

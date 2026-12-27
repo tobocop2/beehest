@@ -404,11 +404,11 @@ func (e *Engine) treeRoot(ctx dbos.Context, item string) (string, error) {
 }
 
 // runAndBelowSpend sums what a run and every item run below it paid for their agents.
-func (e *Engine) runAndBelowSpend(id string) (agent.Spend, error) {
+func (e *Engine) runAndBelowSpend(ctx context.Context, id string) (agent.Spend, error) {
 	var spent agent.Spend
 
 	err := walkTree(e.store(), id, dbos.WithStepsLoadOutput(true), func(run string, records []dbos.StepInfo) error {
-		own, err := e.paidOf(run, records)
+		own, err := e.paidOf(ctx, run, records)
 		spent = spent.Plus(own)
 
 		return err

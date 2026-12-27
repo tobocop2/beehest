@@ -61,6 +61,8 @@ func TestGatherCost_AResultHoldsTheCostOfEachAttemptThatFailed(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			storetest.OnEachBackend(t, func(t *testing.T, database config.Database) {
+				t.Helper()
+
 				h := costHarness(t, database)
 				h.flowIs(t, costLine+`
 def worker(item):
@@ -95,6 +97,8 @@ func TestGatherCost_AResultHoldsTheCostOfAnAgentThatACancelStopped(t *testing.T)
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			storetest.OnEachBackend(t, func(t *testing.T, database config.Database) {
+				t.Helper()
+
 				h := costHarness(t, database)
 				h.flowIs(t, waitingWorker(join))
 				h.agents.hangAt = 1
@@ -133,6 +137,8 @@ func TestGatherCost_AResultOfARunWhoseAgentStillRunsSaysThatAPartIsUnknown(t *te
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
 			storetest.OnEachBackend(t, func(t *testing.T, database config.Database) {
+				t.Helper()
+
 				h := costHarness(t, database)
 				h.flowIs(t, waitingWorker(`    r = gather(runs, timeout = "1s", on_timeout = "`+mode+`", name = "fan").results[0]`))
 				h.agents.hangAt = 1

@@ -379,7 +379,7 @@ func TestRateLimit_TheCostOfARunThatFailedAtALimitCountsOnce(t *testing.T) {
 	require.NoError(t, err)
 	assert.InDelta(t, 0.7, steps.Spent.Cost, 1e-9, "the status view")
 
-	tree, err := engine.runAndBelowSpend(testRun)
+	tree, err := engine.runAndBelowSpend(t.Context(), testRun)
 	require.NoError(t, err)
 	assert.InDelta(t, 0.7, tree.Cost, 1e-9, "the sum that the tree cap reads")
 
@@ -400,11 +400,11 @@ func TestRateLimit_TheTreeSumCountsTheFailedAgentRunOfAChildRun(t *testing.T) {
 	_, err := engine.RunFile(testItem, testProject, capFile(t, treeFlow), modeOff())
 	require.NoError(t, err, "the root run ends: the gather reports the child run that failed")
 
-	child, err := engine.runAndBelowSpend(childRun)
+	child, err := engine.runAndBelowSpend(t.Context(), childRun)
 	require.NoError(t, err)
 	assert.InDelta(t, 0.7, child.Cost, 1e-9, "the child run holds the cost of its failed agent run")
 
-	tree, err := engine.runAndBelowSpend(testRun)
+	tree, err := engine.runAndBelowSpend(t.Context(), testRun)
 	require.NoError(t, err)
 	assert.InDelta(t, 1.0, tree.Cost, 1e-9, "the tree holds the root step and the failed agent run of the child run")
 }
@@ -440,7 +440,7 @@ func assertTotals(t *testing.T, engine *Engine, client *Client, want float64) {
 	require.Len(t, runs, 1)
 	assert.InDelta(t, want, runs[0].Spent.Cost, 1e-9, "the list of runs")
 
-	tree, err := engine.runAndBelowSpend(testRun)
+	tree, err := engine.runAndBelowSpend(t.Context(), testRun)
 	require.NoError(t, err)
 	assert.InDelta(t, want, tree.Cost, 1e-9, "the sum that the tree cap reads")
 
@@ -549,7 +549,7 @@ func TestClient_AStreamOfFailedRunsThatCannotBeReadFailsEveryTotal(t *testing.T)
 	_, _, err = engine.ownSpend(testRun)
 	require.ErrorContains(t, err, "read the cost of the failed agent runs of "+testRun, "the sum that the caps read")
 
-	_, err = engine.runAndBelowSpend(testRun)
+	_, err = engine.runAndBelowSpend(t.Context(), testRun)
 	require.ErrorContains(t, err, "read the cost of the failed agent runs of "+testRun, "the sum of the tree cap")
 
 	_, err = daysFromTheRun(t, client)
@@ -602,7 +602,7 @@ func TestRateLimit_AStoreThatRefusesTheLimitRecordFailsTheStepAndTheCostOfTheLim
 	require.ErrorContains(t, err, "the store refused the record")
 	assert.Len(t, h.agents.seen(), 1, "no rerun after a failed limit record")
 
-	tree, err := engine.runAndBelowSpend(testRun)
+	tree, err := engine.runAndBelowSpend(t.Context(), testRun)
 	require.NoError(t, err)
 	assert.InDelta(t, 0.7, tree.Cost, 1e-9, "the cost of the limited run is recorded by the step of the failed run")
 }
@@ -646,7 +646,7 @@ func TestRateLimit_AResumeAfterTheStoreRefusedTheLimitRecordRunsTheAgentAgainAnd
 	require.NoError(t, err, "the resume cuts the history at the failure of the limit step, and the replay records the limit")
 	assert.Len(t, h.agents.seen(), 2, "the limited run, then the run of the resume")
 
-	tree, err := engine.runAndBelowSpend(testRun)
+	tree, err := engine.runAndBelowSpend(t.Context(), testRun)
 	require.NoError(t, err)
 	assert.InDelta(t, 0.2, tree.Cost, 1e-9, "the resume records the cost of the limited run once")
 }
@@ -669,7 +669,7 @@ func TestRateLimit_AResumeAfterTheStoreRefusedTheLimitRecordOfASecondRunCountsEa
 	require.NoError(t, err, "the resume runs the second limited run again, and the limit is gone")
 	assert.Len(t, h.agents.seen(), 3, "two limited runs, then the run of the resume")
 
-	tree, err := engine.runAndBelowSpend(testRun)
+	tree, err := engine.runAndBelowSpend(t.Context(), testRun)
 	require.NoError(t, err)
 	assert.InDelta(t, 0.9, tree.Cost, 1e-9, "each limited run counts once")
 }

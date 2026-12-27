@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -39,7 +40,7 @@ func (e *Engine) readSpend(run string) (spendRecords, []ledger.Execution, error)
 		return spendRecords{}, nil, err
 	}
 
-	lost, _, err := e.lostOf(held)
+	lost, _, err := e.lostOf(e.ctx, held)
 
 	return held, lost, err
 }
@@ -48,13 +49,13 @@ func (e *Engine) readSpend(run string) (spendRecords, []ledger.Execution, error)
 // The records are read before the ledger, so an execution that ends between the two reads is in the list and not left out of both.
 // A run id comes back after the retention deletes its run, so an execution from before the start of the run belongs to an earlier run.
 // running is true when an agent of the run still runs in this process, so its cost is not in the list.
-func (e *Engine) lostOf(held spendRecords) (lost []ledger.Execution, running bool, err error) {
+func (e *Engine) lostOf(ctx context.Context, held spendRecords) (lost []ledger.Execution, running bool, err error) {
 	created, err := e.createdAt(held.run)
 	if err != nil {
 		return nil, false, err
 	}
 
-	rows, running, err := e.ledger.RunExecutions(e.ctx, held.run)
+	rows, running, err := e.ledger.RunExecutions(ctx, held.run)
 	if err != nil {
 		return nil, false, err
 	}
@@ -70,7 +71,7 @@ func (e *Engine) spentOf(held spendRecords, lost []ledger.Execution) ([]StepLine
 }
 
 // paidOf is what one run paid for its agents, from its step records. The cost of an agent that still runs is not known yet, so it marks the sum unknown.
-func (e *Engine) paidOf(run string, records []dbos.StepInfo) (agent.Spend, error) {
+func (e *Engine) paidOf(ctx context.Context, run string, records []dbos.StepInfo) (agent.Spend, error) {
 	failed, err := readFailedRuns(e.store(), run)
 	if err != nil {
 		return agent.Spend{}, err
@@ -78,7 +79,7 @@ func (e *Engine) paidOf(run string, records []dbos.StepInfo) (agent.Spend, error
 
 	held := spendRecords{run: run, steps: records, failed: failed}
 
-	lost, running, err := e.lostOf(held)
+	lost, running, err := e.lostOf(ctx, held)
 	if err != nil {
 		return agent.Spend{}, fmt.Errorf("read the lost agent runs of %s: %w", run, err)
 	}

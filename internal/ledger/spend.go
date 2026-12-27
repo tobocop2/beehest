@@ -196,26 +196,23 @@ func (l *Ledger) executions(ctx context.Context, query string, args ...any) (kep
 		return nil, false, fmt.Errorf(spendFailure, err)
 	}
 
-	var executions []Execution
-
 	for rows.Next() {
 		execution, err := scanExecution(rows)
 		if err != nil {
 			return nil, false, errors.Join(fmt.Errorf(spendFailure, err), rows.Close())
 		}
 
-		executions = append(executions, execution)
+		kept = append(kept, execution)
 	}
 
-	read := len(executions)
-	kept = asMarked(executions, l.running)
+	kept, running = asMarked(kept, l.running)
 
-	return kept, len(kept) < read, errors.Join(rows.Err(), rows.Close())
+	return kept, running, errors.Join(rows.Err(), rows.Close())
 }
 
-// asMarked leaves out the executions that still run, and gives each one that ends now the session and the cost that it ended with.
-func asMarked(executions []Execution, running map[string]*ending) []Execution {
-	kept := executions[:0]
+// asMarked leaves out the executions that still run, and gives each one that ends now the session and the cost that it ended with. left is true when it left one out.
+func asMarked(executions []Execution, running map[string]*ending) (kept []Execution, left bool) {
+	kept = executions[:0]
 
 	for _, execution := range executions {
 		end, marked := running[execution.ID]
@@ -230,7 +227,7 @@ func asMarked(executions []Execution, running map[string]*ending) []Execution {
 		kept = append(kept, execution)
 	}
 
-	return kept
+	return kept, len(kept) < len(executions)
 }
 
 // scanExecution reads the row that rows stands on.
