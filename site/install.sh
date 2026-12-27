@@ -1,6 +1,7 @@
 #!/bin/sh
 # beehest installer for macOS and Linux: picks the archive for this machine,
-# checks it against the release's checksums.txt, and installs one file.
+# checks it against the release's checksums.txt, and installs the program. The licence files of the release go to
+# share/licenses/beehest, beside the folder of the program.
 #   curl -fsSL https://tobocop2.github.io/beehest/install.sh | sh
 # Settings: BEEHEST_VERSION, BEEHEST_INSTALL_DIR, BEEHEST_NO_MODIFY_PATH, BEEHEST_DOWNLOAD_BASE.
 set -eu
@@ -10,6 +11,7 @@ RELEASES_URL="https://github.com/${REPO}/releases"
 
 work=""
 partial=""
+notes=""
 
 say() { printf 'beehest: %s\n' "$*"; }
 die() { printf 'beehest: error: %s\n' "$*" >&2; exit 1; }
@@ -18,6 +20,7 @@ fetch() { curl -fsSL --retry 3 -o "$2" "$1"; }
 
 cleanup() {
   [ -z "${partial}" ] || rm -f "${partial}"
+  [ -z "${notes}" ] || rm -f "${notes}/.LICENSE.$$" "${notes}/.THIRD_PARTY_NOTICES.$$"
   [ -z "${work}" ] || rm -rf "${work}"
 }
 
@@ -75,7 +78,12 @@ esac
 case "${dir}" in
   *[\"\$\`\\]*) die "BEEHEST_INSTALL_DIR must not hold a quote, dollar sign, backtick or backslash." ;;
 esac
+while [ "${dir}" != / ] && [ "${dir%/}" != "${dir}" ]; do dir=${dir%/}; done
 [ ! -d "${dir}/beehest" ] || die "${dir}/beehest is a folder. Remove it or set BEEHEST_INSTALL_DIR."
+share="${dir%/*}/share/licenses/beehest"
+for name in LICENSE THIRD_PARTY_NOTICES; do
+  [ ! -d "${share}/${name}" ] || die "${share}/${name} is a folder. Remove it or set BEEHEST_INSTALL_DIR."
+done
 
 version="${BEEHEST_VERSION:-}"
 version="${version#v}"
@@ -108,12 +116,28 @@ got=$(sha256_of "${work}/${archive}")
 
 mkdir "${work}/unpacked"
 tar -xzf "${work}/${archive}" -C "${work}/unpacked" beehest || die "The archive holds no beehest binary."
+# An older release lacks some of these files. tar gets the others and reports the one that it lacks.
+tar -xzf "${work}/${archive}" -C "${work}/unpacked" LICENSE THIRD_PARTY_NOTICES 2>/dev/null || true
 
 mkdir -p "${dir}"
+# The licence files go first, so a folder that cannot take them leaves the installed program as it is.
+mkdir -p "${share}" || die "Cannot create ${share}. Set BEEHEST_INSTALL_DIR to a folder whose parent you can write."
+notes=${share}
+for name in LICENSE THIRD_PARTY_NOTICES; do
+  if [ -f "${work}/unpacked/${name}" ]; then
+    cp "${work}/unpacked/${name}" "${notes}/.${name}.$$"
+    chmod 644 "${notes}/.${name}.$$"
+  else
+    say "this release holds no ${name} file."
+  fi
+done
+for name in LICENSE THIRD_PARTY_NOTICES; do
+  [ ! -f "${notes}/.${name}.$$" ] || mv -f "${notes}/.${name}.$$" "${notes}/${name}"
+done
 partial="${dir}/.beehest.$$"
 cp "${work}/unpacked/beehest" "${partial}"
 chmod 755 "${partial}"
 mv -f "${partial}" "${dir}/beehest"
 partial=""
-say "installed ${dir}/beehest"
+say "installed ${dir}/beehest, with its licence files in ${share}"
 add_to_path "${dir}"
