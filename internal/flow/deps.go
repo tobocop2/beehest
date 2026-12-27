@@ -269,7 +269,7 @@ type clock struct {
 	// CommentsFirst and CommentsCap pace the reads of the comments of a wait with people.
 	CommentsFirst time.Duration
 	CommentsCap   time.Duration
-	// JobStop replaces the longest time that a reopen of a held build job waits for the earlier run of the job to end.
+	// JobStop replaces the longest time that a reopen waits for the earlier run of a job to end, and that a canceled job keeps its place while its program stops.
 	JobStop time.Duration
 	// Gone is how long a joining run waits for an engine to come back before it reports that the engine stopped.
 	Gone time.Duration

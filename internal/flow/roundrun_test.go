@@ -145,7 +145,7 @@ func TestRoundRun_CancelRunByIdRefusesARunOfAnotherBuildWithTheExactText(t *test
 
 	require.EqualError(t, err, "the run belongs to another version of beehest: "+testRun+" started under version "+run.ApplicationVersion+
 		" and this is "+other.version+". Start version "+testVersion+" to finish it, or run beehest resume "+testItem+
-		" --on-this-build to move the run to this build from its last finished step")
+		" --on-this-build to move the run to this build from its last finished step. Add --on-this-file when the workflow file or a library file has changed since the run started")
 	assert.Equal(t, runRunning, stateOfRun(t, same, testRun), "the refused cancel leaves the run running")
 }
 

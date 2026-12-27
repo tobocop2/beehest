@@ -17,14 +17,22 @@ The timestamps are the clock of that host. The session ids are random.
 - `ok-2x.jsonl`: one shell call, then the answer. The tool is named `shell`, the call id is the `id` of the part, and the steps end with `tool-calls` and `stop`.
 - `error-2x.jsonl`: the output of the same command line with no `--standalone`, on a machine where another process held the port of the background service. The error has `type` and `message`, and the run exits with code 1.
 
+## Refused model calls
+
+`limits-2x.jsonl` holds the `error` line of six runs of `opencode run --format json`, byte for byte. Five are from OpenCode 2.6.7 and the line `provider.rate-limit` is from 2.2.5, both for Linux.
+The provider is a local server that answers each call with a refusal. The key is made up. In order: a quota with `retry-after: 18000`, a quota with no time, a usage limit, a quota with status 402, a rate limit, and a wrong key.
+
+`limits-1x.jsonl` holds the `error` line of six runs of OpenCode 1.19.5 for Linux against the same server, byte for byte except the value of the `server` header, which is replaced by `test`.
+The plugin of beehest (`limits.js`) printed the first two, for a quota with `retry-after: 18000` and a rate limit with `retry-after: 3600`. OpenCode printed the others: a rate limit with no time, a quota with status 402, an overload with status 503, and a wrong key.
+
 ## The tools of a step
 
-`tools.jsonl` holds one line for each `beehest run` of a workflow with one agent step, on OpenCode 1.19.5, 2.2.5, 2.5.1 and 2.6.6 for macOS, with `sandbox = "off"`.
+`tools.jsonl` holds one line for each `beehest run` of a workflow with one agent step, on OpenCode 1.19.5, 2.2.5, 2.5.1 and 2.6.6 for Linux, with `sandbox = "off"`.
 The model is a scripted endpoint on the loopback address. It asks for the edit tool or the subagent tool when the request offers it, and it keeps the names of the tools of each request.
 
 - `version`: the version of OpenCode.
 - `edits` and `subagents`: the keywords of the step.
-- `config`: the value of `OPENCODE_CONFIG_CONTENT` that beehest gave the CLI, byte for byte. It is empty when beehest set none.
+- `config`: the value of `OPENCODE_CONFIG_CONTENT` that beehest gave the CLI. The path of the run folder is replaced with `/run`. The rest is byte for byte.
 - `tools`: the tools that OpenCode offered the model.
 - `called` and `answer`: the tool that the model asked for, and what OpenCode answered. Both are `null` when the model found no tool to ask for. A session id is replaced, and the answer of 2.5.1 and 2.6.6 to a subagent call is cut after its first sentence.
 

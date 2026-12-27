@@ -214,6 +214,40 @@ func TestNewPhase_AResumeDoesNotRewindARunThatAnotherProcessChanged(t *testing.T
 	}
 }
 
+// Two resumes of one run at the same moment: one works, and the other one says what happened. The message of the library tells the person to cancel the run.
+func TestNewPhase_AResumeThatComesSecondNamesTheOtherProcess(t *testing.T) {
+	t.Parallel()
+
+	for name, resume := range map[string]func(*testing.T, *Client, *Client, *moveSpy) error{
+		"the other resume comes before the rewind": func(t *testing.T, client, other *Client, spy *moveSpy) error {
+			t.Helper()
+
+			spy.onRewind = func() { resumeOnce(t, other) }
+
+			return client.Resume(testItem)
+		},
+		"the other resume comes before the read of the run": func(t *testing.T, client, other *Client, _ *moveSpy) error {
+			t.Helper()
+			resumeOnce(t, other)
+
+			return client.rewindRow(storedRun(t, other, testRun))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newAgentRig(t)
+			client := stoppedAtTheAgent["failed"](t, rig)
+			spy := spyOn(t, client)
+
+			err := resume(t, client, rig.h.client(t, testVersion), spy)
+			require.ErrorIs(t, err, ErrWrongState)
+			require.ErrorContains(t, err, "another process changed "+testRun+" during the resume, and it is now "+string(runQueued))
+			require.NotContains(t, err.Error(), "cancel it first")
+		})
+	}
+}
+
 // resumeOnce puts the test run back to work as the resume of another process does, without the locks that the resume of the test holds.
 func resumeOnce(t *testing.T, client *Client) {
 	t.Helper()

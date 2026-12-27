@@ -3,8 +3,10 @@ package flow
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
@@ -129,7 +131,7 @@ func TestTrackGate_OnlyAGateGetsAContextThatTheEndOfTheRunCancels(t *testing.T) 
 	engine := newHarness(t).opened(t)
 
 	for kind, tracked := range map[string]bool{kindGate: true, kindMerge: false, kindCommand: false} {
-		run, end := engine.trackGate(engine.ctx, ExclusiveInput{Kind: kind})
+		run, _, end := engine.trackGate(engine.ctx, ExclusiveInput{Kind: kind})
 
 		require.NoError(t, run.Err(), "the run of kind %s runs until its end", kind)
 
@@ -137,6 +139,156 @@ func TestTrackGate_OnlyAGateGetsAContextThatTheEndOfTheRunCancels(t *testing.T) 
 
 		assert.Equal(t, tracked, run.Err() != nil, "the end of a run of kind %s cancels its context only when the kind is tracked", kind)
 	}
+}
+
+func TestExclusiveStop_ACallThatPanicsFailsItsRunAndLeavesTheEngineRunning(t *testing.T) {
+	t.Parallel()
+
+	engine := newHarness(t).opened(t)
+	count := -1
+
+	out, err := engine.stoppable(engine.ctx, ExclusiveInput{Kind: kindCommand}, "place", 1, func(dbos.Context, ExclusiveInput, *ExclusiveOutput) error {
+		return errors.New(strings.Repeat("x", count))
+	})
+
+	require.ErrorContains(t, err, "the call of kind command panicked: strings: negative Repeat count")
+	assert.Nil(t, out.Failure, "a panic is no result of the call")
+}
+
+func TestExclusiveStop_NoJobEntersAPlaceThatACanceledProgramStillTakes(t *testing.T) {
+	t.Parallel()
+
+	job := func(id, place string) *attempt {
+		return &attempt{id: id, place: place, gate: true, cancel: func() {}, ended: make(chan struct{})}
+	}
+
+	var list cancels
+
+	stuck := job("stuck", "a")
+
+	require.Empty(t, list.enter(stuck, 1))
+	require.Empty(t, list.enter(job("beside", "a"), 1), "the queue keeps the count of a place where no job was cut")
+	list.forget(list.attempts())
+	list.add(stuck)
+	require.Len(t, list.stop("stuck"), 1)
+
+	assert.Equal(t, "stuck", list.enter(job("next", "a"), 1), "the next job of the place is refused and learns which job takes it")
+	assert.Equal(t, "stuck", list.enter(job("stuck", "a"), 1), "a second run of the canceled job is refused too")
+	assert.Empty(t, list.attempts(), "a refused job is not listed")
+	assert.Empty(t, list.enter(job("other", "b"), 1), "a job of another place starts")
+
+	assert.Empty(t, list.enter(job("second", "a"), 2), "a place for two jobs has room for one beside the canceled one")
+	assert.Equal(t, "stuck", list.enter(job("third", "a"), 2), "and for no third one")
+
+	close(stuck.ended)
+	assert.Empty(t, list.enter(job("next", "a"), 2), "the place is free after the program stopped")
+}
+
+// A program that does not stop takes the place of its own host or project only. The next job of that place is refused, and a job of another place runs.
+func TestExclusiveStop_AProgramThatDoesNotStopTakesOnlyThePlaceOfItsHostOrProject(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct {
+		host  string
+		start func(*Engine, ExclusiveInput) (dbos.WorkflowHandle[ExclusiveOutput], error)
+		other func(*ExclusiveInput)
+	}{
+		"a job on another host": {
+			"a",
+			func(e *Engine, in ExclusiveInput) (dbos.WorkflowHandle[ExclusiveOutput], error) {
+				return dbos.RunWorkflow(e.ctx, e.hostJob, in)
+			},
+			func(in *ExclusiveInput) { in.HostKey = "b" },
+		},
+		"a job of another project": {
+			"",
+			func(e *Engine, in ExclusiveInput) (dbos.WorkflowHandle[ExclusiveOutput], error) {
+				return dbos.RunWorkflow(e.ctx, e.exclusive, in)
+			},
+			func(in *ExclusiveInput) { in.Project = "other" },
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newHarness(t)
+			h.jobStop = 100 * time.Millisecond
+
+			started, stops := make(chan string, 1), make(chan struct{})
+			engine := h.engine(t)
+			held := holdRun(t, h, engine, func(_ context.Context, request CommandRequest) error {
+				if request.Run[0] == "stuck" {
+					started <- "stuck"
+					<-stops
+				}
+
+				return nil
+			})
+
+			t.Cleanup(func() {
+				close(stops)
+				assert.NoError(t, held.finish())
+			})
+
+			job := func(command string) ExclusiveInput {
+				return ExclusiveInput{Kind: kindCommand, Run: runID(testItem, 1), RunItem: testItem, Project: testProject, HostKey: c.host, Item: testItem, Request: CommandRequest{Project: testProject, Item: testItem, Run: []string{command}}}
+			}
+
+			stuck, err := c.start(engine, job("stuck"))
+			require.NoError(t, err)
+			receive(t, started)
+			require.Len(t, engine.cancels.stop(stuck.GetWorkflowID()), 1)
+
+			_, err = stuck.GetResult()
+			require.ErrorContains(t, err, errStillStops.Error())
+
+			in := job("next")
+			c.other(&in)
+
+			beside, err := c.start(engine, in)
+			require.NoError(t, err)
+
+			out, err := beside.GetResult()
+			require.NoError(t, err)
+			assert.Nil(t, out.Failure, "a job of another place runs")
+
+			next, err := c.start(engine, job("next"))
+			require.NoError(t, err)
+
+			out, err = next.GetResult()
+			require.NoError(t, err)
+			require.NotNil(t, out.Failure, "the next job of the place does not run")
+			assert.Contains(t, out.Failure.Text, "the job "+stuck.GetWorkflowID()+" was canceled, its program did not stop within 100ms and still runs, so this job does not start beside it")
+		})
+	}
+}
+
+func TestExclusiveStop_TheRefusalOfTheNextJobNamesTheCommandForItsOwnItem(t *testing.T) {
+	t.Parallel()
+
+	engine, job := waitedJob(t, newHarness(t))
+	engine.cancels.add(&attempt{id: "stuck", place: "a", gate: true, cancel: func() {}, ended: make(chan struct{})})
+	require.Len(t, engine.cancels.stop("stuck"), 1)
+
+	err := engine.takePlace(&attempt{id: job, place: "a", gate: true, cancel: func() {}, ended: make(chan struct{})}, 1)
+	require.EqualError(t, err, "the job stuck was canceled, its program did not stop within 5m0s and still runs, so this job does not start beside it. "+
+		"Stop the program of that job. Run beehest resume 12 to continue it from its last finished step")
+	require.ErrorIs(t, err, errProgramRuns, "a resume runs the refused job again")
+}
+
+func TestExclusiveStop_TheWaitForTheStopGoesOnAfterTheEndOfTheContextOfTheRun(t *testing.T) {
+	t.Parallel()
+
+	engine := idleEngine(t, newHarness(t))
+	engine.deps.Clock.JobStop = time.Hour
+
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	a := &attempt{id: "job", ended: make(chan struct{})}
+	time.AfterFunc(100*time.Millisecond, func() { close(a.ended) })
+
+	require.NoError(t, engine.waitForStop(canceled, a), "the wait ends with the program and not with the canceled context")
 }
 
 func TestExclusiveStop_ACallThatSucceedsIsSavedAsASuccessAfterTheEngineStopped(t *testing.T) {

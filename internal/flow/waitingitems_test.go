@@ -181,11 +181,11 @@ func (p *placeRig) limit(queue string) int {
 
 func storedLimit(engine *Engine, name string) int {
 	queue, err := dbos.RetrieveQueue(engine.ctx, name)
-	if err != nil || queue.GetGlobalConcurrency() == nil {
+	if err != nil || queue.GetWorkerConcurrency() == nil {
 		return 0
 	}
 
-	return *queue.GetGlobalConcurrency()
+	return *queue.GetWorkerConcurrency()
 }
 
 func placeUntil(bound time.Duration, check func() bool) bool {

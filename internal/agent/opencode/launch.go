@@ -12,8 +12,8 @@ import (
 )
 
 // Plain returns the launch of a run with no sandbox. The run stays open: the launch only opens each file of in.Write to the file tools, gives the CLI each
-// skill of in.Skills and denies the edits and the subagents of a run that may not use them (see inlineConfig). It also opens the path of a work folder that goes
-// through a link. It is empty when the run asks for none of them.
+// skill of in.Skills, denies the edits and the subagents of a run that may not use them and loads the plugin that ends a long wait (see inlineConfig). It also
+// opens the path of a work folder that goes through a link.
 func (Adapter) Plain(in agent.LaunchInput) agent.Launch {
 	return inlineConfig(agent.Launch{}, in, linkedSpelling(in.Dir)...)
 }
@@ -29,6 +29,8 @@ func (Adapter) Plain(in agent.LaunchInput) agent.Launch {
 func (Adapter) Sandbox(plan agent.SandboxPlan, in agent.LaunchInput) agent.Launch {
 	box := inlineConfig(closedRun(), in, slices.Concat(cacheFolders(plan), linkedSpelling(in.Dir))...)
 	maps.Copy(box.Env, plan.ConfinedGoEnv())
+	maps.Copy(box.Files, installedFiles())
+	box.LoginCopies = map[string]string{seededConfig: filepath.Join(in.RunDir, installedFolder)}
 
 	box.Env["XDG_CONFIG_HOME"] = plan.LoginFolder()
 	box.Env["OPENCODE_CONFIG_DIR"] = filepath.Join(plan.LoginFolder(), seededConfig)
@@ -62,12 +64,14 @@ const deny = "deny"
 // not used, because OpenCode 2.x does not read it. Agent holds the denials again for the agent of the run, whose own permission in a config file wins over
 // Permission. Mode holds them once more, because OpenCode 1.x merges "mode" after "agent". DefaultAgent, set for a run that may not edit, keeps a config file
 // from naming another agent, which has no denial. Skills names the folders that the CLI loads skills from, over the skill folders of its config.
+// Plugin names the plugin of beehest. OpenCode adds it to the plugins of its config.
 type runConfig struct {
 	Permission   permission             `json:"permission,omitzero"`
 	Agent        map[string]agentConfig `json:"agent,omitempty"`
 	Mode         map[string]agentConfig `json:"mode,omitempty"`
 	DefaultAgent string                 `json:"default_agent,omitempty"`
 	Skills       []string               `json:"skills,omitempty"`
+	Plugin       []string               `json:"plugin"`
 }
 
 // agentConfig is the part of runConfig for one agent of OpenCode.
@@ -95,11 +99,9 @@ func cacheFolders(plan agent.SandboxPlan) []string {
 // inlineConfig returns the launch with the folder of each file of in.Write, and each folder of open, allowed for the file tools, as a pattern of the folder with a /* tail, each
 // folder of in.Skills copied into the skills folder of the run folder, which the config names, and the file edits and the subagents denied for a run that may not use them.
 // The denial of the edits takes the write tool away too, so the prompt of such a run ends with the shell command that writes each file of in.Write.
-// The launch is unchanged for a run that asks for none of them.
+// Every run gets the plugin that ends a long wait for the provider (see limits.js), so beehest waits and the time limit of the step does not run out.
 func inlineConfig(launch agent.Launch, in agent.LaunchInput, open ...string) agent.Launch {
-	if len(in.Write) == 0 && len(in.Skills) == 0 && len(open) == 0 && in.Edits && in.Subagents {
-		return launch
-	}
+	launch.Files = limitsFiles()
 
 	if len(in.Skills) > 0 {
 		launch.Copies = skillCopies(in.Skills)
@@ -138,7 +140,7 @@ func shellWrites(write []string) string {
 
 // configOf returns the inline config of a run. open lists the folders that the file tools may use beside the ones of in.Write.
 func configOf(in agent.LaunchInput, open []string) runConfig {
-	config := runConfig{Permission: denials(in)}
+	config := runConfig{Permission: denials(in), Plugin: []string{"file://" + filepath.Join(in.RunDir, limitsFolder)}}
 	config.Permission.ExternalDirectory = openFolders(slices.Concat(agent.FoldersOf(in.Write), open))
 
 	if !in.Edits || !in.Subagents {
