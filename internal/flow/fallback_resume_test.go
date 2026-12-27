@@ -1,7 +1,9 @@
 package flow
 
 import (
+	"context"
 	"fmt"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -55,6 +57,44 @@ func TestAgentStep_AResumedSessionOfTheOwnRunnerStaysOnIt(t *testing.T) {
 	reqs := runResumeFlow(t, logins, func() {})
 
 	assert.Equal(t, "alice/paid,alice/paid", ranOn(reqs))
+}
+
+// turningPool gives alice at its first pick and bob at each later one, as a pool does once another run holds a login or its usage moved.
+type turningPool struct {
+	*spentPool
+
+	picks atomic.Int32
+}
+
+func (p *turningPool) Pick(context.Context, string, string, []string, bool) (string, error) {
+	if p.picks.Add(1) == 1 {
+		return "alice", nil
+	}
+
+	return "bob", nil
+}
+
+// The second resume resumes the session of the first resume, which no call with a fallback made directly.
+func TestAgentStep_AResumedSessionOfAPickStaysOnItsLogin(t *testing.T) {
+	t.Parallel()
+
+	rig := newAgentRig(t)
+	clock := &fallbackClock{}
+	clock.set(fallbackStart)
+	rig.h.wall = clock.now
+	rig.h.picker = &turningPool{spentPool: &spentPool{clock: clock}}
+
+	var sessions atomic.Int32
+
+	rig.h.agents.result = func(AgentRequest) agent.Result {
+		return agent.Result{Outcome: agent.OutcomeExited, Session: fmt.Sprintf("s%d", sessions.Add(1))}
+	}
+
+	_, err := rig.run(t, resumeFlow+`    third = agent(name = "c2", prompt = "prompts/a.md", model = "paid", resume = "s2")
+`, "Do the work.\n")
+
+	require.NoError(t, err)
+	assert.Equal(t, "alice/paid,alice/paid,alice/paid", ranOn(rig.h.agents.seen()))
 }
 
 func TestLimitWait_OnlyALimitThatDoesNotBackOffMovesTheStep(t *testing.T) {
