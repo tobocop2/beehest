@@ -144,7 +144,7 @@ func (Adapter) Line(line string) (string, string) {
 	}
 
 	switch {
-	case parsed.Type == "system" && parsed.Subtype == "init":
+	case parsed.Type == systemType && parsed.Subtype == initSubtype:
 		return parsed.SessionID, ""
 	case parsed.Type == "result":
 		return parsed.SessionID, parsed.Result

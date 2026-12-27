@@ -36,6 +36,15 @@ func TestProfile_ACommandReadsTheArgumentsAndTheEnvironmentOfItselfOnly(t *testi
 	assert.Equal(t, 3, strings.Count(text, "sysctl-read")+strings.Count(text, "(allow process-info*"), "no later rule opens them again")
 }
 
+func TestProfile_ACommandSignalsTheProcessesOfItsOwnSandboxOnly(t *testing.T) {
+	t.Parallel()
+
+	text, _ := seatbelt.Profile(sandbox.Plan{}, 0)
+
+	assert.Contains(t, text, "(allow signal (target same-sandbox))\n")
+	assert.Equal(t, 1, strings.Count(text, "(allow signal"), "no other rule opens more")
+}
+
 func TestProfile_ALookupOfASystemServiceNamesTheService(t *testing.T) {
 	t.Parallel()
 

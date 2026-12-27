@@ -240,16 +240,34 @@ func TestPRChecks_AHeadThatMovedIsPendingEvenWhenACheckFailed(t *testing.T) {
 	assert.Equal(t, []string{"pending", "7", "old", "True", "1", "0", "1", "0", "0", "-", "build:fail:FAILURE:False"}, seenBy(t, h), "the failed check belongs to an older head, so it says nothing about the new one")
 }
 
-func TestPRChecks_OnlySkippedChecksAreASuccessWithNothingPassed(t *testing.T) {
+func TestPRChecks_OnlySkippedChecksArePendingUnlessTheProjectAllowsNoChecks(t *testing.T) {
 	t.Parallel()
 
-	h, f := prHarness(t)
-	f.checks = PullChecks{Number: 7, Head: "abc", Rows: []model.Check{checkOf("docs", model.CheckSkipping, "SKIPPED")}}
+	for state, vars := range map[string]map[string]any{"pending": nil, "success": {model.AllowNoChecksVar: true}} {
+		t.Run(state, func(t *testing.T) {
+			t.Parallel()
 
-	_, err := walkText(t, h, checksFlow(`name = "ci"`))
+			h, f := prHarness(t)
+			h.facts = func(string) model.Project { return model.Project{Vars: vars} }
+			f.checks = PullChecks{Number: 7, Head: "abc", Rows: []model.Check{checkOf("docs", model.CheckSkipping, "SKIPPED")}}
 
-	require.NoError(t, err)
-	assert.Equal(t, []string{"success", "7", "abc", "False", "1", "0", "0", "0", "1", "-", "docs:skipping:SKIPPED:False"}, seenBy(t, h))
+			_, err := walkText(t, h, checksFlow(`name = "ci"`))
+
+			require.NoError(t, err)
+			assert.Equal(t, []string{state, "7", "abc", "False", "1", "0", "0", "0", "1", "-", "docs:skipping:SKIPPED:False"}, seenBy(t, h))
+		})
+	}
+}
+
+func TestFoldChecks_AProjectThatAllowsNoChecksStillWaitsForAFirstCheckAndForARequiredName(t *testing.T) {
+	t.Parallel()
+
+	skipped := []model.Check{{Name: "docs", Bucket: model.CheckSkipping}}
+
+	assert.Equal(t, checksPending, foldChecks(PullChecks{SkippedPass: true}, nil, false).State, "CI posts its checks a few seconds after a push")
+	assert.Equal(t, checksPending, foldChecks(PullChecks{SkippedPass: true, Rows: skipped}, []string{"docs"}, false).State)
+	assert.Equal(t, []string{"docs"}, foldChecks(PullChecks{SkippedPass: true, Rows: skipped}, []string{"docs"}, false).Missing)
+	assert.Equal(t, checksPending, foldChecks(PullChecks{SkippedPass: true, Moved: true, Rows: skipped}, nil, false).State)
 }
 
 func TestPRChecks_AReplayReturnsTheFirstAnswerAndReadsOnce(t *testing.T) {

@@ -4,6 +4,7 @@
 // connect to the port of the allow-list proxy on localhost. It grants no unix socket, so a command reaches no socket outside the plan, a pathname socket
 // or any other. Seatbelt lets a program stat any path (file-read-metadata), so a command can learn that a file exists but cannot read it.
 // A command reads the arguments, the environment, the path and the open files of itself only. It can list the number and the short name of each process.
+// A command signals the processes of its own sandbox only, so `timeout` can end a step. Each start of sandbox-exec is a sandbox of its own, also with the same profile.
 //
 // Each pattern of DenyRead then gets a deny rule for read and write, after the allow rules, so a file that matches is closed inside a folder that the plan opens.
 //
@@ -39,7 +40,7 @@ const header = `(version 1)
 (deny default)
 (allow process-exec)
 (allow process-fork)
-(allow signal (target self))
+(allow signal (target same-sandbox))
 (allow sysctl-read)
 (deny sysctl-read (sysctl-name-prefix "kern.procargs"))
 (deny process-info*)

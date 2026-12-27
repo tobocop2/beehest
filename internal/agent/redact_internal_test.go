@@ -107,6 +107,21 @@ func TestRedactWriter_FlushOfADroppedLineWritesTheMarker(t *testing.T) {
 	assert.Equal(t, droppedLine, out.String())
 }
 
+func TestRedactWriter_ADroppedLineThatStartsTheConfigEndsTheOutput(t *testing.T) {
+	t.Parallel()
+
+	var out bytes.Buffer
+
+	writer := &redactWriter{out: &out, redactor: newRedactor(), echo: &Echo{Begin: []string{"got"}, Instead: "see by hand"}, limit: 10}
+	for _, part := range []string{"first\n", "got a long ", "value of a config\n", "more of it\n", "rest"} {
+		_, err := writer.Write([]byte(part))
+		require.NoError(t, err)
+	}
+
+	require.NoError(t, writer.flush())
+	assert.Equal(t, "first\nsee by hand\n", out.String())
+}
+
 func TestRedactWriter_WritesFromTwoGoroutinesAtOnceReachTheSinkAsWholeLines(t *testing.T) {
 	t.Parallel()
 

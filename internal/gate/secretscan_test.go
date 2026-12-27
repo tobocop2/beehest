@@ -133,10 +133,12 @@ func readOrEmpty(t *testing.T, path string) string {
 func probeJob(t *testing.T, stub scannerStub, project model.Project, repo, head, base, baseSHA string) (log string, code int) {
 	t.Helper()
 
+	requireFlock(t)
+
 	root := t.TempDir()
 	command := hostCommand(project, nil, jobSource{from: repo, cloneURL: repo}, head, root+"/beehest-gate-demo-"+head, base, baseSHA)
 	job := exec.CommandContext(t.Context(), "sh", "-c", command) //nolint:gosec // the job text under test
-	job.Env = []string{"PATH=" + stub.bin + ":/usr/bin:/bin", "HOME=" + t.TempDir()}
+	job.Env = []string{jobPath(stub.bin, "/usr/bin", "/bin"), "HOME=" + t.TempDir()}
 
 	out, err := job.CombinedOutput()
 	if err != nil {

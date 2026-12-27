@@ -112,7 +112,9 @@ const agentVersion = 19
 // It also removes the call of merge with `prs`, its batch:<call>.* steps and the batch_gate run: the library function batch_merge gates and splits the batch.
 // The kind merge is live again, so a run with the single merge of land 4 or older is refused by the version of the module.
 // Version 17 marks a member of a hand-off ready through the guards of the merge: the record of batch:<call>.ready#<item> gains the state deferred and the note field.
-const landVersion = 17
+// Version 18 waits for the checks of a draft that a merge marked ready: merge:<call>.checks#<item>@<round> with a DBOS.sleep record before each, then merge:<call>.again#<item>,
+// the intent of the merge after the wait, or merge:<call>.redraft#<item>. The intent of a draft gains the fields Draft and Checks.
+const landVersion = 18
 
 // trackerVersion is the version of the tracker module. Version 2 retires the kind item_assign, which version 1 recorded. item_create takes an assignee.
 // Version 3 adds the item_stop step. Version 4 adds the item_list step.

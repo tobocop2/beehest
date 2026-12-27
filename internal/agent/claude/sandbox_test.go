@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -22,7 +23,7 @@ func plan() agent.SandboxPlan {
 	}
 }
 
-// settingsOf returns the arguments before --settings and the parsed JSON after it.
+// settingsOf returns the arguments before --settings, without the leading note of the system prompt, and the parsed JSON after it.
 func settingsOf(t *testing.T, args []string) ([]string, map[string]any) {
 	t.Helper()
 
@@ -32,7 +33,12 @@ func settingsOf(t *testing.T, args []string) ([]string, map[string]any) {
 	var parsed map[string]any
 	require.NoError(t, json.Unmarshal([]byte(args[len(args)-1]), &parsed))
 
-	return args[:len(args)-2], parsed
+	flags := args[:len(args)-2]
+	if len(flags) > 1 && flags[0] == "--append-system-prompt" {
+		flags = flags[2:]
+	}
+
+	return flags, parsed
 }
 
 func TestSandbox_IsolatesTheSettingSourcesAndTheMCPServersAndRemovesTheWebTools(t *testing.T) {
@@ -41,6 +47,19 @@ func TestSandbox_IsolatesTheSettingSourcesAndTheMCPServersAndRemovesTheWebTools(
 	flags, _ := settingsOf(t, claude.New(nil).Sandbox(plan(), agent.LaunchInput{RunDir: "/run"}).Args)
 
 	assert.Equal(t, []string{"--setting-sources", "", "--strict-mcp-config", "--disallowedTools", "WebFetch", "WebSearch", "Agent", "Task", "Workflow"}, flags)
+}
+
+// The sandbox of the CLI on macOS refuses the folder that a mktemp with no path writes to, and no path of the plan opens it.
+func TestSandbox_TellsTheAgentToGiveMktempAPathUnderTMPDIR(t *testing.T) {
+	t.Parallel()
+
+	args := claude.New(nil).Sandbox(plan(), agent.LaunchInput{RunDir: "/run"}).Args
+
+	at := slices.Index(args, "--append-system-prompt")
+	require.GreaterOrEqual(t, at, 0)
+	require.Less(t, at+1, len(args))
+	assert.Equal(t, "On macOS, the sandbox of your shell refuses mktemp with no path. Give mktemp a path under TMPDIR: "+
+		"mktemp \"$TMPDIR/name.XXXXXX\" for a file, and mktemp -d \"$TMPDIR/name.XXXXXX\" for a folder.", args[at+1])
 }
 
 func TestSandbox_AsksTheCLIToScrubCredentialsFromTheEnvironmentOfItsSubprocesses(t *testing.T) {
