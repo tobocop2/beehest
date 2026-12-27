@@ -325,6 +325,9 @@ func conflictError(open run, item, held, asked, version string) error {
 		errProjectConflict, item, held, asked, endOpenStep(open, item, version), item, asked)
 }
 
+// otherBuildsStep is the sentence of the log line that counts the open runs of other builds at the launch. It names no item, because the line is about all of them.
+const otherBuildsStep = "Run beehest status to see them, and beehest resume <item> --on-this-build to move one to this build or to read why it cannot move"
+
 // wayToThisBuild says how the item of a run of another build goes on under this one: the move of the run, or a new run when this build does not hold the messages of the run.
 // A pass does not move, so its round starts again.
 func wayToThisBuild(stranded run, item, version string) string {

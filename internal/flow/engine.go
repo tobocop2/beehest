@@ -1028,7 +1028,7 @@ func (e *Engine) noteOpenRuns() error {
 // warnOfOtherBuilds logs how many of the open runs belong to other builds.
 func (e *Engine) warnOfOtherBuilds(open []dbos.WorkflowStatus) {
 	if others := len(open) - len(e.ownRows(open)); others > 0 {
-		e.logger.Warn("runs of another build are open, and this build does not start them. Run beehest status to see them, and beehest resume <item> --on-this-build to move one to this build or to read why it cannot move", "runs", others)
+		e.logger.Warn("runs of another build are open, and this build does not start them. "+otherBuildsStep, "runs", others)
 	}
 }
 
