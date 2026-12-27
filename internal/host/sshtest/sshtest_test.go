@@ -104,7 +104,9 @@ func TestMachine_AFileMadeWithNoOverwriteKeepsItsFirstTextUntilItIsRemoved(t *te
 	t.Parallel()
 
 	m := sshtest.New(hosttest.Working)
-	create := func(text string) model.CommandResult { return call(m, "sh", "-c", "(set -C; script)", "sh", "/d/m", text) }
+	create := func(text string) model.CommandResult {
+		return call(m, "sh", "-c", "(set -C; script)", "sh", "/d/m", text)
+	}
 	read := func() string { return call(m, "head", "-c", "9", "/d/m").Stdout }
 
 	assert.Equal(t, 0, create("first").ExitCode)
