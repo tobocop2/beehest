@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
+
+	"github.com/tobocop2/beehest/internal/workflow"
 )
 
 const (
@@ -32,18 +34,21 @@ type loginChoice struct {
 // A run that has no login yet picks one at its first agent call. When no runner has room under the usage caps, the run sleeps until the earliest
 // reset the pool knows and picks again. When the pool knows no reset time, the call fails with the refusal of the pool.
 // Each pick is a recorded step, so a resumed run replays the same picks and the same sleeps, and keeps the login that owns its session.
+// A call that resumes a session of a call with a fallback runs on the runner that made the session.
 func (s *script) loginFor(a *agentArgs) (string, error) {
-	made, onFallback := s.fallbackSessions[a.resume]
+	owner, held := s.sessions[a.resume]
 
 	switch {
-	case onFallback:
-		a.fallback, a.model, a.stays = made, made.Model, true
+	case owner.free:
+		a.fallback, a.model, a.stays = workflow.Fallback{Runner: owner.login, Model: owner.model}, owner.model, true
 
-		return made.Runner, nil
+		return owner.login, nil
 	case a.fallbackActive():
 		return s.loginOrFallback(a)
 	case a.runner != "":
 		return a.runner, nil
+	case held:
+		return owner.login, nil
 	}
 
 	return s.poolLogin()

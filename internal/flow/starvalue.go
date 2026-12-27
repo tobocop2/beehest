@@ -75,8 +75,8 @@ type script struct {
 	// sources are the pinned files of the run. spawn asks them whether its entry is a function of the workflow file.
 	sources *workflow.Sources
 
-	// fallbackSessions maps each session that a fallback made in this run to that fallback.
-	fallbackSessions map[string]workflow.Fallback
+	// sessions maps each session that a call with a fallback made or resumed in this run to the runner that holds it.
+	sessions map[string]sessionOwner
 
 	// at is the moment to which the waits of this run moved its clock. It is zero until the first one, and always in a run whose clock has no Start.
 	at time.Time

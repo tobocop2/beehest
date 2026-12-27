@@ -77,7 +77,7 @@ type agentArgs struct {
 	resume     string
 	// fallback is the fallback keyword: the free model and runner that the call runs on while its own usage window is spent. The zero value means none.
 	fallback workflow.Fallback
-	// stays is true for a call that resumes a session that the fallback made, so it runs on the fallback too.
+	// stays is true for a call that resumes a session that a fallback made, so it runs on that fallback too.
 	stays bool
 	// skill is the skill keyword: the skill that the CLI loads before the first turn. Empty means none. skillLine is the line of the CLI that loads it, which the call reads before the render step.
 	skill     string
@@ -697,7 +697,7 @@ func (s *script) runPastLimits(name string, base PhaseInput, try int) (PhaseOutp
 
 		switch {
 		case err != nil || (ended.CapStop == nil && ended.Limit == nil):
-			s.keepFallbackSession(in, ended.Session)
+			s.keepSession(in, ended.Session)
 
 			return ended, err
 		case ended.CapStop != nil:
@@ -713,17 +713,25 @@ func (s *script) runPastLimits(name string, base PhaseInput, try int) (PhaseOutp
 	}
 }
 
-// keepFallbackSession notes a session that the fallback made, so a call that resumes it stays on the fallback. A replay notes it again from the records.
-func (s *script) keepFallbackSession(in PhaseInput, session string) {
-	if !in.onFree() || session == "" {
+// sessionOwner is the runner that holds a session: its login, the model of its run, and whether it is the free fallback of its call.
+type sessionOwner struct {
+	login, model string
+	free         bool
+}
+
+// keepSession notes the runner of a session of a call with a fallback, and of each session that resumes one. Such a call picks its runner
+// at its own start and the run keeps no login for it, so a later call that resumes the session finds the runner here. A replay notes it again from the records.
+func (s *script) keepSession(in PhaseInput, session string) {
+	_, resumed := s.sessions[in.Resume]
+	if session == "" || in.FallbackRunner == "" && !resumed {
 		return
 	}
 
-	if s.fallbackSessions == nil {
-		s.fallbackSessions = map[string]workflow.Fallback{}
+	if s.sessions == nil {
+		s.sessions = map[string]sessionOwner{}
 	}
 
-	s.fallbackSessions[session] = workflow.Fallback{Runner: in.Login, Model: in.Model}
+	s.sessions[session] = sessionOwner{login: in.Login, model: in.Model, free: in.onFree()}
 }
 
 // runOnce runs the agent once as a phase. The cost of a run that failed goes to the stream of failed runs, which a resume keeps, so every total

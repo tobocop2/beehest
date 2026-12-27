@@ -70,7 +70,7 @@ The window is one cell of a fixed grid that starts at `anchor` and repeats every
 | `unit` | What is counted: `usd` or `calls`. | `usd`. `usd` is refused for an agent that reports no cost. |
 | `anchor` | The start of the grid, as RFC 3339 text. | 2026-01-01T00:00:00Z. |
 
-A step of `workflow.star` may name `fallback = {"model": ..., "runner": ..., "free": True}`. While the pool refuses a call with a known reset time, the call runs on the fallback and the run does not sleep. A fallback that is not `free` is refused, and a fallback that reports a cost ends the item with a REFUSE. A resumed session never moves to the fallback. The dry run records the fallback beside the model.
+A step of `workflow.star` may name `fallback = {"model": ..., "runner": ..., "free": True}`. While the pool refuses a call with a known reset time, the call runs on the fallback and the run does not sleep. A fallback that is not `free` is refused, and a fallback that reports a cost ends the item with a REFUSE. A call that resumes a session runs on the runner that made the session, so it does not switch. The dry run records the fallback beside the model.
 
 ### `runner(...)`
 
