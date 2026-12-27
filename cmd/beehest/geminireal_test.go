@@ -98,6 +98,9 @@ type geminiStep struct {
 	subagents bool
 	// workSkill is the text of a skill file of the work folder, for a step that declares the skill review. Empty means a step with no skill.
 	workSkill string
+	// server is true for a runner that names the stand-in as its model server, and settings is then the settings file of the runner, "" for none.
+	server   bool
+	settings string
 }
 
 const (
@@ -135,8 +138,14 @@ func runRealGemini(t *testing.T, step geminiStep) (agent.Result, string) {
 
 	stand := newGeminiModel(t)
 	bin := t.TempDir()
-	require.NoError(t, exectest.Write(filepath.Join(bin, "gemini"),
-		"#!/bin/sh\nexport "+trust+"GEMINI_API_KEY=made-up GOOGLE_GEMINI_BASE_URL="+stand.server.URL+"\nexec \""+program+"\" \"$@\"\n"))
+
+	variables := "export " + trust + "GEMINI_API_KEY=made-up GOOGLE_GEMINI_BASE_URL=" + stand.server.URL + "\n"
+	if step.server {
+		// The runner of the step names the server, so beehest gives the CLI its variables.
+		variables = "export " + trust + "BEEHEST_REAL_ROW=server\n"
+	}
+
+	require.NoError(t, exectest.Write(filepath.Join(bin, "gemini"), "#!/bin/sh\n"+variables+"exec \""+program+"\" \"$@\"\n"))
 
 	rig := newSandboxRig(t)
 	agents := &rig.f.agents
@@ -152,14 +161,27 @@ func runRealGemini(t *testing.T, step geminiStep) (agent.Result, string) {
 	agents.run = agent.Runner{}.Run
 	agents.enforcer = gitreads.ChooseEnforcer
 
-	putFile(t, filepath.Join(rig.home, "login"), ".gemini/settings.json", `{"security":{"auth":{"selectedType":"gemini-api-key"}}}`)
+	settings := `{"security":{"auth":{"selectedType":"gemini-api-key"}}}`
+	if step.server {
+		agents.runners[0].BaseURL = stand.server.URL
+		settings = step.settings
+		require.NoError(t, os.MkdirAll(filepath.Join(rig.home, "login"), 0o700))
+	}
+
+	if settings != "" {
+		putFile(t, filepath.Join(rig.home, "login"), ".gemini/settings.json", settings)
+	}
 
 	req := request()
 	req.Prompt, req.Model, req.Resume = "Say done.", "gemini-2.5-pro", ""
 	req.Timeout, req.IdleTimeout = 4*time.Minute, 4*time.Minute
 	req.Subagents = step.subagents
 
-	if !step.plain {
+	switch {
+	case step.plain:
+	case step.server:
+		req.Sandbox = &model.Sandbox{}
+	default:
 		req.Sandbox = &model.Sandbox{Network: []string{"127.0.0.1"}}
 	}
 
@@ -259,4 +281,36 @@ func TestRealGemini_AStepWithADeclaredSkillDoesNotStartBesideAWorkSkillWithTheSa
 		assert.Contains(t, result.Note, `the line "name: my-skill"`)
 		assert.Empty(t, requests, "the model was not asked")
 	})
+}
+
+func TestRealGemini_AModelServerIsCalledWithEachSettingsFileInASandboxAndOnlyWithTheKeyMethodWithNone(t *testing.T) {
+	t.Parallel()
+
+	for name, settings := range map[string]string{
+		"no settings file": "",
+		"no method":        `{}`,
+		"a Google sign-in": `{"security":{"auth":{"selectedType":"oauth-personal"}}}`,
+		"no JSON":          `{not json`,
+		"the key method":   `{"security":{"auth":{"selectedType":"gemini-api-key"}}}`,
+		"a comment":        "// note\n" + `{"security":{"auth":{"selectedType":"gemini-api-key"}}}`,
+	} {
+		for mode, plain := range map[string]bool{"sandbox": false, "no sandbox": true} {
+			t.Run(name+", "+mode, func(t *testing.T) {
+				t.Parallel()
+
+				result, requests := runRealGemini(t, geminiStep{plain: plain, server: true, settings: settings})
+
+				if plain && !strings.Contains(settings, "gemini-api-key") {
+					assert.Equal(t, agent.OutcomeNotStarted, result.Outcome, "stderr=%s", result.Stderr)
+					assert.Empty(t, requests)
+
+					return
+				}
+
+				require.Equal(t, agent.OutcomeExited, result.Outcome, "note=%s stderr=%s", result.Note, result.Stderr)
+				assert.Equal(t, 0, result.ExitCode, "stderr=%s", result.Stderr)
+				assert.NotEmpty(t, requests, "the CLI called the server of the runner")
+			})
+		}
+	}
 }

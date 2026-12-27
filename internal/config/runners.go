@@ -337,8 +337,8 @@ func (f *runnersFile) checkModelServer(at syntax.Position, runner model.Runner) 
 	case runner.BaseURL == "":
 		return refuseAt(at, "runner `%s`: `api_key_env` names the key of the server at `base_url`, and the runner has no `base_url`. Set `base_url`, or remove `api_key_env`.", runner.Name)
 	case entry == nil || !entry.BaseURL:
-		return refuseAt(at, "runner `%s`: agent `%s` takes no `base_url`. Only a runner of these agents takes one: %s. Remove it. OpenCode reads the address of its model server from its own opencode.json.",
-			runner.Name, runner.Agent, strings.Join(f.adapters.agentsWithBaseURL(), ", "))
+		return refuseAt(at, "runner `%s`: agent `%s` takes no `base_url`. Only a runner of these agents takes one: %s. Remove it.%s",
+			runner.Name, runner.Agent, strings.Join(f.adapters.agentsWithBaseURL(), ", "), f.adapters.noBaseURLNote(runner.Agent))
 	}
 
 	return checkModelServerValues(at, runner)

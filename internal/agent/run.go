@@ -302,6 +302,10 @@ func prepare(spec Spec, goos string) (Profile, string) {
 			spec.ConfigFolder, spec.Runner.Name, p.Binary)
 	}
 
+	if spec.Sandbox == nil {
+		return p, ServerSettingsProblem(p, spec.Runner, spec.ConfigFolder)
+	}
+
 	return p, ""
 }
 
@@ -707,7 +711,7 @@ func argsOf(spec Spec, p Profile, launch Launch, later []string) []string {
 func launchOf(spec Spec, runDir string) Launch {
 	in := LaunchInput{
 		RunDir: runDir, Dir: spec.Dir, ConfigDir: spec.ConfigFolder, Write: spec.Write, Skills: spec.Skills,
-		Edits: !spec.NoEdits, Subagents: spec.Subagents,
+		Edits: !spec.NoEdits, Subagents: spec.Subagents, ModelServer: spec.Runner.BaseURL != "",
 	}
 
 	if spec.Sandbox == nil {

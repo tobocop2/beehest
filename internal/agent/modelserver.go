@@ -3,6 +3,7 @@ package agent
 import (
 	"fmt"
 	"maps"
+	"os"
 	"slices"
 
 	"github.com/tobocop2/beehest/internal/model"
@@ -20,6 +21,25 @@ func modelServerProblem(spec Spec, p Profile) string {
 	}
 
 	return ""
+}
+
+// ServerSettingsProblem says why a step of the runner with no sandbox does not start with the settings of the CLI in folder, or returns "" when it can or
+// the runner names no model server. A folder that is no folder gets "": the start of the step refuses it.
+func ServerSettingsProblem(p Profile, runner model.Runner, folder string) string {
+	if runner.BaseURL == "" || p.ServerSettings == nil {
+		return ""
+	}
+
+	if info, err := os.Stat(folder); err != nil || !info.IsDir() {
+		return ""
+	}
+
+	problem := p.ServerSettings(folder)
+	if problem == "" {
+		return ""
+	}
+
+	return fmt.Sprintf("runner %s: a step with no sandbox does not start. %s", runner.Name, problem)
 }
 
 // atModelServer adds to the launch what makes the CLI call the model server of the runner.

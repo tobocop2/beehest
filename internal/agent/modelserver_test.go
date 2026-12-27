@@ -3,6 +3,7 @@ package agent_test
 import (
 	"bytes"
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -29,6 +30,8 @@ func geminiRun(t *testing.T, change func(*agent.Spec)) (agent.Result, string) {
 	script := "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 0.72.0; exit 0; fi\ncat > /dev/null\n" +
 		"echo \"args=$*\"\necho \"url=$GOOGLE_GEMINI_BASE_URL\"\necho \"key=$GEMINI_API_KEY\"\necho \"said=$GEMINI_API_KEY\" >&2\n"
 	require.NoError(t, exectest.Write(filepath.Join(dir, "gemini"), script))
+	require.NoError(t, os.Mkdir(filepath.Join(dir, ".gemini"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".gemini", "settings.json"), []byte(`{"security":{"auth":{"selectedType":"gemini-api-key"}}}`), 0o600))
 
 	log := &bytes.Buffer{}
 	spec := agent.Spec{

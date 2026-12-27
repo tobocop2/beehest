@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -34,5 +35,6 @@ func TestAdapters_OnlyARunnerOfCodexOrGeminiTakesAModelServer(t *testing.T) {
 		}
 
 		require.ErrorContains(t, err, "takes no `base_url`. Only a runner of these agents takes one: codex, gemini.", agent)
+		assert.Equal(t, agent == "opencode", strings.Contains(err.Error(), "opencode.json"), "%s: %v", agent, err)
 	}
 }

@@ -94,7 +94,7 @@ The result is the branch `add-hello` in your repository.
 
 beehest gives Codex the address on its command line, so `config.toml` needs no provider.
 
-A step with a sandbox takes only the login method from `gemini/.gemini/settings.json`. The line that turns usage statistics off does not reach such a step. The sandbox closes every host that the project and the step do not name.
+`gemini/.gemini/settings.json` is required. It names the login method `gemini-api-key`, the only one with which Gemini calls `base_url`. A step with no sandbox does not start without it, and the config does not load without it when a project sets `sandbox = "off"`, as `project-codex.star` does. A step with a sandbox gets the method from beehest and no other line of the file, so the line that turns usage statistics off does not reach such a step. The sandbox closes every host that the project and the step do not name.
 
 ## Limits
 

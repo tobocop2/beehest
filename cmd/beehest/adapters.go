@@ -243,7 +243,11 @@ func agentEntries(env map[string]string) map[model.Agent]agentAdapter {
 		},
 		codex.Name:    {build: func() agent.Adapter { return codex.New() }, setup: initSetup{title: "Codex", dir: "~/.codex", listModels: "Open codex and type /model to see the names"}},
 		gemini.Name:   {build: func() agent.Adapter { return gemini.New(gemini.SystemPolicies(runtime.GOOS)) }, setup: initSetup{title: "the Gemini CLI", dir: "~", listModels: "Open gemini and type /model to see the names"}},
-		opencode.Name: {build: func() agent.Adapter { return opencode.New() }, setup: initSetup{title: "OpenCode", dir: "~/.local/share", listModels: "List the names with `opencode models`"}},
+		opencode.Name: {
+			registration: registration{Entry: config.Entry{NoBaseURLNote: "OpenCode reads the address of its model server from its own opencode.json."}},
+			build:        func() agent.Adapter { return opencode.New() },
+			setup:        initSetup{title: "OpenCode", dir: "~/.local/share", listModels: "List the names with `opencode models`"},
+		},
 	}
 }
 
@@ -470,6 +474,7 @@ func (a adapters) registry() config.Adapters {
 			loading.SubagentsEdit = built.Profile().SubagentsEdit
 			loading.Windows = built.Profile().Windows
 			loading.LoginVars, loading.BaseURL = built.Profile().LoginVars(), built.Profile().ModelServer != nil
+			loading.ServerProblem = serverProblemOf(built)
 			agents[name] = &loading
 		}
 	}
@@ -480,6 +485,16 @@ func (a adapters) registry() config.Adapters {
 		Forges:   configEntries(a.forges, forgeAdapter.entryOf),
 		Hosts:    configEntries(a.hosts, hostAdapter.entryOf),
 		Agents:   agents,
+	}
+}
+
+// serverProblemOf returns the check of the settings of the CLI of adapter for a runner with a model server, in the config folder that a step of it reads.
+func serverProblemOf(adapter agent.Adapter) func(model.Runner) string {
+	return func(runner model.Runner) string {
+		// A home folder that is not known leaves no folder to read, and the step says so at its start.
+		folder, _ := agents{home: os.UserHomeDir}.configFolder(runner, adapter)
+
+		return agent.ServerSettingsProblem(adapter.Profile(), runner, folder)
 	}
 }
 

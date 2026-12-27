@@ -17,6 +17,12 @@ const trustVar = "GEMINI_CLI_TRUST_WORKSPACE"
 // settingsName is the name of a settings file in settingsFolder.
 const settingsName = "settings.json"
 
+// serverMethod is the login method with which Gemini calls the model server of a runner, and serverLogin the settings that name it.
+const (
+	serverMethod = "gemini-api-key"
+	serverLogin  = `{"security":{"auth":{"selectedType":"` + serverMethod + `"}}}`
+)
+
 // workConfig returns the file or folder of the work folder dir that a trusted Gemini loads as configuration and that can change what the run does, or "" for none:
 // the settings of the project, with their hooks and servers, its own agents and its own commands. A path that cannot be checked counts too.
 func workConfig(dir string) string {
@@ -82,6 +88,22 @@ func readAuth(file string) (authSettings, error) {
 func unreadableSettings(file string) string {
 	return "beehest cannot read the login method in the Gemini settings of the runner, " + file +
 		". The step did not start. Correct that file, or set config_dir of the runner to a folder with settings that can be read."
+}
+
+// serverSettings says why Gemini with the settings of the runner in configDir does not call a model server, or returns "".
+func serverSettings(configDir string) string {
+	file := filepath.Join(configDir, settingsFolder, settingsName)
+
+	own, err := readAuth(file)
+	switch {
+	case err != nil && !errors.Is(err, fs.ErrNotExist):
+		return "beehest cannot read the login method in " + file + ". Correct that file, so that it is JSON such as " + serverLogin
+	case own.Security.Auth.SelectedType != serverMethod:
+		return "Gemini calls the server at base_url only with the login method " + serverMethod + ", and " + file +
+			" does not name it. Set it in that file, such as " + serverLogin
+	}
+
+	return ""
 }
 
 // loginSettings returns the settings file of a sandboxed run: the login method of the settings of the runner in configDir, and no other value of them.

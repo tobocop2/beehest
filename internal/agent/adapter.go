@@ -98,6 +98,9 @@ type Profile struct {
 	// variable that holds the key of the server, and key is its value; both are empty for a server that takes no key. The key goes into a variable only,
 	// never into an argument. A nil ModelServer means that the CLI takes no address from beehest, and a runner of it takes no base_url.
 	ModelServer func(base, keyVar, key string) (args []string, env map[string]string)
+	// ServerSettings says why a run with no sandbox cannot call a model server with the settings of the CLI in configFolder, or returns "". A nil
+	// ServerSettings means that no setting of the CLI matters.
+	ServerSettings func(configFolder string) string
 	// SkillLine returns the line that makes the CLI load the skill of the given name before the first turn of the model, when it is the first line of the prompt.
 	// A nil SkillLine means the CLI has no such line, so a step with the skill keyword does not start on it.
 	SkillLine func(name string) string
@@ -283,6 +286,8 @@ type LaunchInput struct {
 	Skills    []string
 	Edits     bool
 	Subagents bool
+	// ModelServer is true for a runner that names a model server.
+	ModelServer bool
 }
 
 // Tokens counts the tokens of a run. Input holds every input token, the cached ones included; Output holds every output token, the reasoning ones included.

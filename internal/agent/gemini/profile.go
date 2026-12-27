@@ -49,6 +49,7 @@ func (*Adapter) Profile() agent.Profile {
 		Shell:       "bash",
 		Seed:        []string{settingsFolder + "/oauth_creds.json", settingsFolder + "/google_accounts.json"},
 		ModelServer: modelServer,
+		ServerSettings: serverSettings,
 
 		SupportedFrom:   pinnedVersion,
 		SupportedBefore: firstUnsupported,

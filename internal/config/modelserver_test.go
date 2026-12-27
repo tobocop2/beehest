@@ -2,6 +2,7 @@ package config_test
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -76,4 +77,61 @@ func TestLoad_RefusesTheKeyVariableOfARunnerInGateEnv(t *testing.T) {
 
 	require.NotEmpty(t, problems)
 	assert.Contains(t, problems.Error(), "gate_env lists MODEL_SERVER_KEY, which no gate in the sandbox gets")
+}
+
+// settingsRegistry is serverRegistry with a gemini agent that refuses the runner named bad, and an opencode agent that says where its CLI reads the address.
+func settingsRegistry() config.Adapters {
+	adapters := serverRegistry()
+	adapters.Agents["gemini"] = &config.Entry{BaseURL: true, ServerProblem: func(runner model.Runner) string {
+		if runner.Name == "bad" {
+			return "runner bad: write the method."
+		}
+
+		return ""
+	}}
+	adapters.Agents["opencode"] = &config.Entry{NoBaseURLNote: "It reads its own file."}
+
+	return adapters
+}
+
+func TestLoadFolder_RefusesTheSettingsOfARunnerOnlyWhenAProjectHasNoSandbox(t *testing.T) {
+	t.Parallel()
+
+	for sandbox, refused := range map[string]bool{"off": true, "on": false} {
+		t.Run(sandbox, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			writeFile(t, filepath.Join(dir, config.RunnersFileName),
+				`runner(name = "bad", agent = "gemini", base_url = "http://127.0.0.1:4000")`+"\n"+
+					`runner(name = "good", agent = "gemini", base_url = "http://127.0.0.1:4000")`+"\n"+
+					`runner(name = "c", agent = "codex")`+"\n")
+			writeFile(t, filepath.Join(dir, "projects", "demo.star"), call(goodProject+`, sandbox = "`+sandbox+`"`))
+
+			_, problems := config.LoadFolder(dir, map[string]string{}, settingsRegistry())
+
+			if !refused {
+				assert.Empty(t, problems)
+
+				return
+			}
+
+			require.Len(t, problems, 1)
+			assert.Equal(t, filepath.Join(dir, "projects", "demo.star")+` sets sandbox = "off", and runner bad: write the method.`, problems[0].Error())
+		})
+	}
+}
+
+func TestLoadRunners_NamesWhereACLIReadsTheAddressOnlyForItsAgent(t *testing.T) {
+	t.Parallel()
+
+	for agent, want := range map[string]string{"claude": "Remove it.", "opencode": "Remove it. It reads its own file."} {
+		dir := t.TempDir()
+		writeFile(t, filepath.Join(dir, config.RunnersFileName), `runner(name = "r", agent = "`+agent+`", base_url = "http://127.0.0.1:4000")`+"\n")
+
+		_, err := config.LoadRunners(dir, settingsRegistry())
+
+		require.Error(t, err, agent)
+		assert.True(t, strings.HasSuffix(err.Error(), want), "%s: %v", agent, err)
+	}
 }
