@@ -101,7 +101,7 @@ func TestClaimStop_EachCommandOfABranchStopFreesTheNextRunAndKeepsTheCommits(t *
 		worktree string
 	}{
 		"the_command_that_goes_on_from_the_commits":           {command: 0, keptAs: testItem},
-		"the_command_that_merges_them_in_the_worktree":        {command: 0, keptAs: testItem, worktree: "kept"},
+		"the_command_that_goes_on_while_a_worktree_has_it":    {command: 0, keptAs: testItem, worktree: "kept"},
 		"the_command_that_goes_on_after_the_worktree_is_gone": {command: 0, keptAs: testItem, worktree: "removed"},
 		"the_command_that_sets_the_branch_aside":              {command: 1},
 		"the_command_that_sets_aside_a_branch_of_a_worktree":  {command: 1, worktree: "kept"},
@@ -219,6 +219,32 @@ func TestClaimStop_TheSetAsideCommandDeletesNoBranchThatMovedAfterTheStop(t *tes
 
 	require.Error(t, err, "%s: %s", command, out)
 	assert.Equal(t, later, runGit(t, rig.remote, "rev-parse", "refs/heads/"+testItem), "the branch stays")
+}
+
+func TestClaimStop_TheGoOnCommandMovesTheWorktreeAsideWithItsFiles(t *testing.T) {
+	t.Parallel()
+
+	rig := newBranchRig(t)
+	tree := rig.addWorktree(t)
+	require.NoError(t, os.WriteFile(filepath.Join(tree, "not-committed"), []byte("work"), 0o600))
+
+	other := filepath.Join(t.TempDir(), "other")
+	marker := filepath.Join(t.TempDir(), "marker")
+	runGit(t, "", "init", "-q", other)
+	runGit(t, other, "remote", "add", "origin", rig.remote)
+	runGit(t, other, "config", "remote.origin.uploadpack", "touch '"+marker+"' && git-upload-pack")
+	require.NoError(t, os.WriteFile(filepath.Join(tree, ".git"), []byte("gitdir: "+filepath.Join(other, ".git")+"\n"), 0o600))
+
+	first, err := rig.engine.RunFile(testItem, testProject, rig.file, modeOff())
+	require.NoError(t, err)
+	require.NotNil(t, first.Stopped)
+
+	command := commandsOf(t, first.Stopped.Output)[0]
+	out, err := exec.CommandContext(t.Context(), "sh", "-c", command).CombinedOutput() //nolint:gosec // the command of the stop reason is the thing under test
+	require.NoError(t, err, "%s: %s", command, out)
+
+	assert.NoFileExists(t, marker)
+	assert.FileExists(t, filepath.Join(tree+".kept", "not-committed"))
 }
 
 // noPullLineReason is the reason of the clear result of an item with no pull request.

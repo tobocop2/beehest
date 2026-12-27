@@ -59,15 +59,17 @@ def _unheld(name, id, pull, branch):
         "STOP: the branch '%s' on the remote holds commits that a new run of this item does not start with.%s" % (branch.branch, " #%d is open on it." % pull.number if pull.found else ""),
         "  If the branch is not yours, ask its author first.",
     ]
+    goon = "%s worktree prune && %s fetch --no-recurse-submodules origin %s:%s && beehest run %s" % (git, git, ref, ref, _quoted(item))
     if branch.tree:
-        tree = "git -C %s" % _quoted(branch.tree)
-        lines.append("  To go on from those commits, run: %s fetch origin %s && %s merge --no-edit FETCH_HEAD && beehest run %s" % (tree, ref, tree, _quoted(item)))
-    else:
-        lines.append("  To go on from those commits, run: %s worktree prune && %s fetch origin %s:%s && beehest run %s" % (git, git, ref, ref, _quoted(item)))
-    lines.append("  If git refuses that, both sides have commits or the files have changes: bring the commits into the branch by hand.")
+        kept = branch.tree + ".kept"
+        goon = "mv %s %s && %s" % (_quoted(branch.tree), _quoted(kept), goon)
+    lines.append("  To go on from those commits, run: %s" % goon)
+    if branch.tree:
+        lines.append("  A worktree has the branch checked out. That command moves it, with each file that is not committed, to %s." % kept)
+    lines.append("  If git refuses that, both sides have commits: bring them together in a clone of your own.")
     if not pull.found:
         aside = _quoted("FETCH_HEAD:refs/heads/%s-kept-%s" % (branch.branch, branch.sha[:8]))
-        lines.append("  To start again and keep those commits under another name, run: %s fetch origin %s && %s push --atomic %s origin %s %s && beehest run %s" % (git, ref, git, _quoted("--force-with-lease=refs/heads/%s:%s" % (branch.branch, branch.sha)), aside, _quoted(":refs/heads/" + branch.branch), _quoted(item)))
+        lines.append("  To start again and keep those commits under another name, run: %s fetch --no-recurse-submodules origin %s && %s push --atomic %s origin %s %s && beehest run %s" % (git, ref, git, _quoted("--force-with-lease=refs/heads/%s:%s" % (branch.branch, branch.sha)), aside, _quoted(":refs/heads/" + branch.branch), _quoted(item)))
     return _stop(name, id, DRAFT if pull.found and pull.draft else BRANCH, lines)
 
 def claim_stop(name, id = "", hold = "", own = {}, own_draft = 0):

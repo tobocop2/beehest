@@ -54,7 +54,7 @@ func TestClaimStop_ABranchWithCommitsThatTheNextRunLacksStopsWithTheCommandsThat
 	assert.Equal(t, "claim_stop:a", got.stop.Step)
 	assert.Equal(t, 13, got.stop.RC)
 	assert.True(t, strings.HasPrefix(got.line, "False|BRANCH|13|STOP: the branch '"+testItem+"' on the remote holds commits"), got.line)
-	assert.Contains(t, got.line, "fetch origin '"+testItem+"':'"+testItem+"' && beehest run '"+testItem+"'")
+	assert.Contains(t, got.line, "fetch --no-recurse-submodules origin '"+testItem+"':'"+testItem+"' && beehest run '"+testItem+"'")
 	assert.Contains(t, got.line, "push --atomic '--force-with-lease=refs/heads/"+testItem+":")
 	assert.Contains(t, got.line, "' origin 'FETCH_HEAD:refs/heads/"+keptName+"' ':refs/heads/"+testItem+"' && beehest run")
 }
@@ -123,6 +123,10 @@ func TestRemoteBranch_AnItemIDThatIsNoItemIsRefused(t *testing.T) {
 	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, bodyFlow(`remote_branch(id = "no item")`+"\n")), modeOff())
 
 	require.ErrorContains(t, err, ErrBadItem.Error())
+
+	_, err = walkBody(t, newHarness(t), "remote_branch(id = len([1]))\n")
+
+	require.ErrorContains(t, err, "want string")
 }
 
 func TestRemoteBranch_ARunThatEndsDuringTheReadIsAnErrorAndNoUnreadBranch(t *testing.T) {

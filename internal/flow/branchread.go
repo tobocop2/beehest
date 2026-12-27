@@ -2,6 +2,7 @@ package flow
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -41,12 +42,11 @@ func (s *script) remoteBranch(b *starlark.Builtin, args starlark.Tuple, kwargs [
 // branchStep reads the branch of the item in a recorded step, in a run that reads it.
 func (s *script) branchStep(item, label string) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
 	patched, err := dbos.Patch(s.ctx, remoteBranchPatch)
-	if err != nil {
-		return nil, err //nolint:wrapcheck // the workflow library names the patch in its error
-	}
+	if err != nil || !patched {
+		value, valueErr := remoteBranchValue(model.RemoteBranch{Branch: model.ItemBranch(item)})
 
-	if !patched {
-		return remoteBranchValue(model.RemoteBranch{Branch: model.ItemBranch(item)})
+		// The workflow library names the patch in its error.
+		return value, errors.Join(err, valueErr)
 	}
 
 	return s.durable(remoteBranchKind, label, func(ctx context.Context, _ string) (stepResult, error) {
@@ -57,11 +57,8 @@ func (s *script) branchStep(item, label string) (starlark.Value, error) { //noli
 // remoteBranchValue is the value of a read that no step records.
 func remoteBranchValue(read model.RemoteBranch) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
 	values, err := fields(remoteBranchOutputs(read))
-	if err != nil {
-		return nil, err
-	}
 
-	return starlarkstruct.FromStringDict(starlarkstruct.Default, values), nil
+	return starlarkstruct.FromStringDict(starlarkstruct.Default, values), err
 }
 
 // readRemoteBranch is the step of remoteBranch. A remote that cannot be read is no stop of the item: the result says that the branch is unread.
