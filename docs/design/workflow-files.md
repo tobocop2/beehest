@@ -651,7 +651,7 @@ The four steps that post public text (`item_create`, `item_comment`, `pr_comment
 
 ### `preflight`
 
-`preflight(head, base, id, name)` reads the pull request of the item `id`, or of the item of the run when `id` is left out. It returns `ok`, `stop`, `code` and `reason`. `id` is an item id, as for `pr_read`; the call refuses any other text before it reads.
+`preflight(head, base, stacked_on, id, name)` reads the pull request of the item `id`, or of the item of the run when `id` is left out. It returns `ok`, `stop`, `code` and `reason`. `id` is an item id, as for `pr_read`; the call refuses any other text before it reads.
 
 It checks, in this order:
 
@@ -670,6 +670,7 @@ The claim stops are not in `preflight`. The library function `claim_stop` holds 
 - When a branch has many closed pull requests, the call reads the newest one.
 - When the call has a `base`, only a merged pull request into that base stops the item. A merged pull request into another branch is not the pull request of the item, so an item can run again on a newer integration branch. The recovery text of a merged stop names `base`. A call with no `base` finds a merged pull request into any branch and names the base of that pull request.
 - The lookup of an open or closed pull request has no base filter.
+- `stacked_on` names the branch of the open parent of a stacked pull request. With it, a pull request passes the check of the base on that branch and on `base`, because the forge moves it to `base` when the parent merges. A merged pull request into either branch stops the item. The call reads `stacked_on` only with `base`.
 
 #### Mentions in other pull requests
 

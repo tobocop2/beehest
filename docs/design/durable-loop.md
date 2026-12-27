@@ -518,9 +518,10 @@ A `reject` from a scoped review or the full review ends the loop at once with no
 
 #### The `guard` argument
 
-The argument `guard` of `review_fix` is a dict of `base`, `hold`, `own` and `own_draft`. It turns on a `preflight` call with `base`, then a `claim_stop` call with `hold`, `own` and `own_draft`, before every review, design and fix agent. The calls are named `before-scoped-review-<candidate>`, `before-fix-<candidate>`, `before-design-<candidate>` and `before-review-<candidate>`.
+The argument `guard` of `review_fix` is a dict of `base`, `stacked_on`, `hold`, `own` and `own_draft`. It turns on a `preflight` call with `base` and `stacked_on`, then a `claim_stop` call with `hold`, `own` and `own_draft`, before every review, design and fix agent. The calls are named `before-scoped-review-<candidate>`, `before-fix-<candidate>`, `before-design-<candidate>` and `before-review-<candidate>`.
 
 - The call passes the head that the next agent reads, which is the head of the worktree. So a loop with a pull request needs each fix pushed before the next review.
+- `stacked_on` is the branch of the open parent of a stacked pull request. The pull request may target that branch or `base`, because the forge moves it to `base` when the parent merges. Any other base is a stop.
 - A stop is a result. The loop returns `stopped = true` and starts no more agents.
 - The run reports the step, the exit code and the reason, as the stop at the intake does.
 
