@@ -110,6 +110,16 @@ func TestRemoteBranch_ARunThatEndsDuringTheReadIsAnErrorAndNoUnreadBranch(t *tes
 	assert.ErrorContains(t, err, "read the branch of item "+testItem+" on the remote")
 }
 
+func TestRemoteBranch_AFailureOfTheStoreAtThePatchEndsTheCall(t *testing.T) {
+	t.Parallel()
+
+	run, _ := outsideRun(t)
+
+	_, err := run.branchStep(testItem, "a")
+
+	require.Error(t, err, "a patch that cannot be recorded is the failure of the store, and not a run that keeps no read")
+}
+
 func TestClaimStop_ReadsTheRemoteOnlyAtTheStartOfAnItemOfTheOwner(t *testing.T) {
 	t.Parallel()
 
