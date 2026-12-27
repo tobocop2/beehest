@@ -1005,13 +1005,13 @@ func TestNewLogins_ThePickReadsTheUsageThroughTheClaudeAdapterOnThePathOfTheOpti
 	require.ErrorContains(t, err, "claude exited 7: fake-claude-ran")
 }
 
-func TestNewDeps_TheEnginePickReadsTheUsageThroughTheClaudeAdapterOnThePathOfTheOptions(t *testing.T) {
+func TestNewLogins_ThePickReadsTheUsageThroughTheClaudeAdapterOnThePathOfTheOptions(t *testing.T) {
 	t.Parallel()
 
 	cfg, opts := usageFixture(t)
 	cfg.Projects = map[string]config.Project{"p": {}}
 
-	_, err := newDeps(cfg, opts, newAdapters(proc.NewExecRunner("bd", ""), stateFolder(opts.StateDir), opts.Env)).Logins.Pick(t.Context(), "p", "1", nil, false)
+	_, err := newLogins(cfg, opts).Pick(t.Context(), "p", "1", nil, false)
 
 	require.ErrorContains(t, err, "claude exited 7: fake-claude-ran")
 }

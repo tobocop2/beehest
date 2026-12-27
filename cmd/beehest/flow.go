@@ -243,11 +243,6 @@ func withModules(opts flow.Options) flow.Options {
 	return opts
 }
 
-// newDeps builds what the engine of the run command needs. The pool pick reads the usage through the agent entries.
-func newDeps(cfg config.Config, opts flow.Options, table adapters) flow.Deps {
-	return depsOn(cfg, opts, newLogins(cfg, opts), table)
-}
-
 // newEngineReading builds the engine with the reader of the usage that the pool pick uses.
 func newEngineReading(ctx context.Context, cfg config.Config, opts flow.Options, read pool.Reader) (*flow.Engine, error) {
 	return newEngineOn(ctx, cfg, opts, read, engineAdapters(opts))
