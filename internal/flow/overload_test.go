@@ -20,6 +20,68 @@ func overloaded() agent.Result {
 	}
 }
 
+// refusedByProvider is a run that a provider limit stopped, with the words of the provider. A zero reset gives a limit with no reset time.
+func refusedByProvider(reset time.Time, cost float64) agent.Result {
+	return agent.Result{
+		Outcome: agent.OutcomeLimited, ExitCode: 1, Session: "sess-refused", Spend: agent.Spend{Cost: cost},
+		Limit: &agent.Limit{Kind: agent.LimitProvider, ResetsAt: reset, Said: "You exceeded your current quota."},
+	}
+}
+
+func TestProviderLimit_WithAResetTimeTheStepWaitsForThatTimeAndResumesItsSession(t *testing.T) {
+	t.Parallel()
+
+	reset := limitReset.Add(20 * time.Millisecond)
+	h := limitedHarness(t, limitReset)
+	inTurn(h, refusedByProvider(reset, 0.5), exited)
+
+	engine := h.engine(t)
+
+	_, err := engine.Run(testItem, testProject)
+
+	require.NoError(t, err)
+	require.Len(t, h.agents.seen(), 2)
+
+	record := firstLimitRecord(t, recordsOfTestRun(t, engine))
+	assert.Equal(t, reset.Format(time.RFC3339Nano), record["wait_until"], "the time of the provider, and no backoff")
+	assert.Equal(t, "sess-refused", record["session"])
+	assert.InDelta(t, 0.5, record["cost_usd"], 0, "the cost caps count the refused run")
+}
+
+func TestProviderLimit_WithNoResetTimeTheStepBacksOffAndThenFailsWithTheWordsOfTheProvider(t *testing.T) {
+	t.Parallel()
+
+	var asked []string
+
+	h := limitedHarness(t, limitReset)
+	h.logins = fakeLogins{login: testLogin, reset: limitReset.Add(24 * time.Hour), asked: &asked}
+	inTurn(h, append(slices.Repeat([]agent.Result{refusedByProvider(time.Time{}, 0)}, overloadWaits+2), exited)...)
+
+	engine := h.engine(t)
+
+	_, err := engine.Run(testItem, testProject)
+
+	require.ErrorContains(t, err, "stopped at the provider limit of login "+testLogin+`. The provider said "You exceeded your current quota."`)
+	require.ErrorContains(t, err, "Run beehest resume "+testItem+" when the limit is gone")
+	assert.Len(t, h.agents.seen(), overloadWaits+1, "the first run and one rerun after each wait of the backoff")
+	assert.Empty(t, asked, "the usage read of the pool knows nothing of the limit of a provider")
+
+	steps := recordsOfTestRun(t, engine)
+	assert.Equal(t, overloadWaits, sleepsIn(steps), "one sleep for each wait of the backoff")
+
+	record := firstLimitRecord(t, steps)
+	assert.Equal(t, limitReset.Add(time.Millisecond).Format(time.RFC3339Nano), record["wait_until"], "the wait ends one first backoff step after the wall clock")
+	assert.Nil(t, record["reset_passed"], "a limit with no reset time has none that can pass")
+}
+
+func TestProviderLimit_TheStatusOfAWaitingRunShowsTheWordsOfTheProvider(t *testing.T) {
+	t.Parallel()
+
+	wait := LimitWait{Limit: *refusedByProvider(limitReset, 0).Limit, Login: testLogin, WaitUntil: limitReset}
+
+	assert.Equal(t, "waits for the provider limit of login "+testLogin+" until "+limitReset.Format(time.RFC3339)+`. The provider said "You exceeded your current quota."`, wait.text())
+}
+
 func TestOverload_AnOverloadThatClearsAfterOneBackoffRunsTheStepAgainOnTheSameLogin(t *testing.T) {
 	t.Parallel()
 
@@ -63,6 +125,48 @@ func TestOverload_AnOverloadThatStaysPastTheCeilingFailsTheStepAndNamesTheLimit(
 	require.ErrorContains(t, err, "Run beehest resume "+testItem+" when the limit is gone")
 	assert.Len(t, h.agents.seen(), overloadWaits+1, "the first run and one rerun after each wait of the backoff")
 	assert.Equal(t, overloadWaits, sleepsIn(recordsOfTestRun(t, engine)), "one sleep for each wait of the backoff")
+}
+
+func TestOverload_AResumeAfterTheLastWaitStartsTheAgentAgain(t *testing.T) {
+	t.Parallel()
+
+	refused := overloaded()
+	refused.Cost = 0.1
+
+	kinds := map[string]agent.Result{"overload": refused, "provider_limit": refusedByProvider(time.Time{}, 0.1)}
+	stores := map[string]func(t *testing.T) *harness{"sqlite": newHarness, "postgres": postgresHarness}
+
+	for kind, refusal := range kinds {
+		for store, harnessOn := range stores {
+			t.Run(kind+"_"+store, func(t *testing.T) {
+				t.Parallel()
+
+				// The provider still refuses the run of the first resume, and takes the run of the second.
+				h := harnessOn(t)
+				h.flowIs(t, fixFlow)
+				h.wall = func() time.Time { return limitReset.Add(time.Duration(h.later.Load())) }
+				inTurn(h, append(slices.Repeat([]agent.Result{refusal}, overloadWaits+2), costing(0.3))...)
+
+				engine := h.engine(t)
+				client := h.client(t, testVersion)
+				advice := "Run beehest resume " + testItem + " when the limit is gone"
+
+				_, err := engine.Run(testItem, testProject)
+				require.ErrorContains(t, err, advice)
+				require.Len(t, h.agents.seen(), overloadWaits+1)
+
+				_, err = resumeLater(t, h, engine, client)
+				require.ErrorContains(t, err, advice, "the provider still refuses")
+				require.Len(t, h.agents.seen(), overloadWaits+2, "the first resume starts the agent once")
+
+				_, err = resumeLater(t, h, engine, client)
+				require.NoError(t, err, "the limit is gone")
+				assert.Len(t, h.agents.seen(), overloadWaits+3, "the second resume starts the agent once")
+				assert.Equal(t, overloadWaits, sleepsIn(recordsOfTestRun(t, engine)), "a resume adds no wait")
+				assertTotals(t, engine, client, 0.1*(overloadWaits+2)+0.3)
+			})
+		}
+	}
 }
 
 func TestOverload_ARestartKeepsTheCountOfTheBackoffFromTheRecords(t *testing.T) {

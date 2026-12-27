@@ -222,7 +222,7 @@ func (s *script) openWait(plan waitPlan, asked Asked) error {
 
 // within records the end of the deadline and counts voices until the quorum or that end. A wait with reminders sends each one when it falls due.
 func (s *script) within(deadline time.Duration, shares []float64, asked *Asked, count *tally) (bool, error) {
-	end, err := s.e.endOf(s.ctx, deadline)
+	end, err := s.endOf(deadline)
 	if err != nil {
 		return false, err
 	}
@@ -437,13 +437,13 @@ func (s *script) nextVoice(end time.Time) (v voice, got, late bool, err error) {
 }
 
 // endOf records the moment that a deadline from now ends. It is the zero time for a wait with no deadline.
-func (e *Engine) endOf(ctx dbos.Context, deadline time.Duration) (time.Time, error) {
+func (s *script) endOf(deadline time.Duration) (time.Time, error) {
 	if deadline <= 0 {
 		return time.Time{}, nil
 	}
 
-	millis, err := runStep(e, ctx, deadlineStep, func(context.Context) (int64, error) {
-		return e.deps.Clock.reading().Add(deadline).UnixMilli(), nil
+	millis, err := runStep(s.e, s.ctx, deadlineStep, func(context.Context) (int64, error) {
+		return s.reading().Add(deadline).UnixMilli(), nil
 	})
 	if err != nil {
 		return time.Time{}, err

@@ -305,17 +305,39 @@ func TestCreatePR_RecordsTheBaseOfTheRequest(t *testing.T) {
 
 	forge := pushedForge(t)
 
-	number, err := forge.CreatePR(t.Context(), model.NewPull{Head: "8", Base: "integration/s1"})
+	number, err := forge.CreatePR(t.Context(), model.NewPull{Head: "8", Base: "7"})
 	require.NoError(t, err)
 	assert.Equal(t, 2, number, "a pushed branch is a pull request without the file open-on-create")
 
 	got, err := os.ReadFile(filepath.Join(forge.dir, "opened-2"))
 	require.NoError(t, err)
-	assert.Equal(t, "integration/s1\n", string(got), "the file holds the base that the call asked for")
+	assert.Equal(t, "7\n", string(got), "the file holds the base that the call asked for")
 	assert.NoFileExists(t, filepath.Join(forge.dir, "opened-1"), "the other pull request has no record")
 
 	_, err = forge.CreatePR(t.Context(), model.NewPull{Head: "9", Base: "main"})
 	require.Error(t, err, "a branch that the remote lacks has no pull request")
+
+	_, err = forge.CreatePR(t.Context(), model.NewPull{Head: "8", Base: "9"})
+	require.ErrorContains(t, err, "the base 9 is not a branch of the repository")
+}
+
+func TestPRView_AStackedPullRequestTargetsTheBranchOfItsParentUntilTheParentMerges(t *testing.T) {
+	t.Parallel()
+
+	forge := pushedForge(t)
+
+	number, err := forge.CreatePR(t.Context(), model.NewPull{Head: "8", Base: "7"})
+	require.NoError(t, err)
+
+	view, err := forge.PRView(t.Context(), number)
+	require.NoError(t, err)
+	assert.Equal(t, "7", model.Deref(view.BaseRefName))
+
+	require.NoError(t, os.WriteFile(forge.path("merged-1"), []byte("2026-01-01T00:00:00Z"), e2eFileMode))
+
+	view, err = forge.PRView(t.Context(), number)
+	require.NoError(t, err)
+	assert.Equal(t, "main", model.Deref(view.BaseRefName))
 }
 
 func TestCreatePR_OpensTheBranchOnlyWithTheFileOpenOnCreate(t *testing.T) {
@@ -328,7 +350,7 @@ func TestCreatePR_OpensTheBranchOnlyWithTheFileOpenOnCreate(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, branches, "a pushed branch is no pull request before the call")
 
-	number, err := forge.CreatePR(t.Context(), model.NewPull{Head: "8", Base: "integration/s1"})
+	number, err := forge.CreatePR(t.Context(), model.NewPull{Head: "8", Base: "7"})
 	require.NoError(t, err)
 	assert.Equal(t, 1, number)
 
@@ -338,7 +360,7 @@ func TestCreatePR_OpensTheBranchOnlyWithTheFileOpenOnCreate(t *testing.T) {
 
 	got, err := os.ReadFile(filepath.Join(forge.dir, "opened-1"))
 	require.NoError(t, err)
-	assert.Equal(t, "integration/s1\n", string(got))
+	assert.Equal(t, "7\n", string(got))
 
 	_, err = forge.CreatePR(t.Context(), model.NewPull{Head: "9", Base: "main"})
 	require.Error(t, err, "a branch that the remote lacks cannot become a pull request")

@@ -440,13 +440,21 @@ func TestEngineCommit_AnIdentityThatGitRefusesStopsTheStep(t *testing.T) {
 	a.identity = &agent.GitIdentity{Name: ",;", Email: cloneEmail}
 
 	_, err := a.earlierCommit(t.Context(), anchor, "add")
-	require.ErrorContains(t, err, "Set `git config user.name`")
+	require.ErrorContains(t, err, "Set `git config --global user.name`")
 
 	require.NoError(t, os.MkdirAll(filepath.Dir(a.file), 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "a.txt"), []byte("one"), 0o600))
 
 	_, err = a.commitPaths(t.Context(), []string{"a.txt"}, "add", "")
-	require.ErrorContains(t, err, "Set `git config user.name`")
+	require.ErrorContains(t, err, "Set `git config --global user.name`")
+	require.ErrorContains(t, err, "cancel it and run the item again")
+
+	a.identity, a.readIdentity = nil, func(context.Context) agent.GitIdentity {
+		return agent.GitIdentity{Name: "Now", Email: "now@example.com"}
+	}
+	_, err = a.commitPaths(t.Context(), []string{"a.txt"}, "add", "")
+	require.NoError(t, err, "a new run reads the values that are set now")
+	assert.Equal(t, "Now|now@example.com", gitIn(t, dir, "log", "-1", "--format=%an|%ae"))
 }
 
 func TestAgentCommits_AStepWhoseRewriteFailsFails(t *testing.T) {

@@ -83,6 +83,10 @@ type PhaseInput struct {
 	// It is left out of a recorded phase for any other run.
 	ResetPassed bool `json:"reset_passed,omitempty"`
 
+	// BackoffOver is true for the rerun after the last wait of the backoff. A rerun that a limit with a backoff stops again fails.
+	// It is left out of a recorded phase for any other run.
+	BackoffOver bool `json:"backoff_over,omitempty"`
+
 	// Limited is the run that a provider limit stopped, for the rerun after the reset, and is left out of a recorded phase for any other run.
 	Limited *LostRun `json:"limited,omitempty"`
 
@@ -188,6 +192,7 @@ func (e *Engine) runAgent(ctx, claim context.Context, holder *attempt, in PhaseI
 	defer cancel(nil)
 
 	defer context.AfterFunc(ctx, func() { cancel(context.Cause(ctx)) })()
+	defer e.noticeAgentStop(agentCtx, in)()
 	defer e.endGroups(holder)
 
 	data, execution, err := e.prepareAgent(ctx, in)
@@ -195,10 +200,33 @@ func (e *Engine) runAgent(ctx, claim context.Context, holder *attempt, in PhaseI
 		return PhaseOutput{}, err
 	}
 
+	// The running mark of the execution ends here at the latest. After a panic the row keeps its bound, and the sums count it.
+	defer e.ledger.Release(execution)
+
 	request := e.agentRequest(ctx, holder, in, data, lost)
 	defer e.watch(ctx, in, &request)()
 
 	return e.runRequest(ctx, agentCtx, in, execution, lost, request)
+}
+
+// noticeAgentStop says on the terminal that the agent of the phase still runs, a part of the stop limit after the end of ctx (stopNoticePart).
+// The phase keeps its slot until the agent has stopped, so the phases behind it wait. An engine that stops says nothing. The returned function ends the notice.
+func (e *Engine) noticeAgentStop(ctx context.Context, in PhaseInput) func() {
+	ended := make(chan struct{})
+
+	stop := context.AfterFunc(ctx, func() {
+		select {
+		case <-ended:
+		case <-e.ctx.Done():
+		case <-time.After(e.stopLimit() / stopNoticePart):
+			e.progress.say("the agent of item %s in run %s was told to stop and still runs. The agent steps behind it wait for its end, and this wait has no limit. Stop the process of that agent to go on", in.Item, in.Run)
+		}
+	})
+
+	return func() {
+		stop()
+		close(ended)
+	}
 }
 
 // runRequest runs the agent for a request and judges the end of the phase. A call with edits = False also gets the start of the tracked files in its output.
@@ -646,7 +674,7 @@ func noteAndNext(in PhaseInput, note string) string {
 		return strings.ReplaceAll(note, "<item>", in.Item)
 	}
 
-	return note + ". " + causeStep(in.Run, in.Item)
+	return strings.TrimSuffix(note, ".") + ". " + causeStep(in.Run, in.Item)
 }
 
 // failedStep names the step in the error of a phase. A run that a limit ended has the name of its call too, because the limit of one step is what the owner changes.

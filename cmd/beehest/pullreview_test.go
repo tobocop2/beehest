@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -24,6 +25,7 @@ type reviewForge struct {
 	forge.Forge
 
 	number     int
+	forks      []model.PullRequest // pull requests of other repositories, on every branch
 	facts      model.PullFacts
 	readErr    error
 	reviews    []model.Review
@@ -31,12 +33,12 @@ type reviewForge struct {
 	posted     []model.NewReview
 }
 
-func (f *reviewForge) PRList(context.Context, int, ...string) ([]model.PullRequest, error) {
+func (f *reviewForge) BranchPulls(context.Context, string) ([]model.PullRequest, error) {
 	if f.number == 0 {
-		return nil, nil
+		return f.forks, nil
 	}
 
-	return []model.PullRequest{{Number: f.number}}, nil
+	return append(slices.Clone(f.forks), pullIn(f.number, "OPEN", false)), nil
 }
 
 func (f *reviewForge) PullRead(_ context.Context, pr int) (model.PullFacts, error) {
@@ -131,10 +133,10 @@ func (f *reading) PullRead(context.Context, int) (model.PullFacts, error) {
 	return openAt(reviewedHead), nil
 }
 
-func (f *reading) PRList(context.Context, int, ...string) ([]model.PullRequest, error) {
+func (f *reading) BranchPulls(context.Context, string) ([]model.PullRequest, error) {
 	f.reads++
 
-	return []model.PullRequest{{Number: 12}}, nil
+	return []model.PullRequest{pullIn(12, "OPEN", false)}, nil
 }
 
 func TestPullsReview_AForgeWithoutTheAbilityRefusesBeforeAnyWrite(t *testing.T) {

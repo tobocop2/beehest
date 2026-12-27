@@ -25,7 +25,7 @@ func TestNewEngine_APostgresAddressHoldsTheLedgerInThePostgresDatabaseAndMakesNo
 	_, err = os.Stat(filepath.Join(harness.opts.StateDir, "ledger.db"))
 	require.ErrorIs(t, err, os.ErrNotExist, "the ledger is in Postgres")
 
-	for _, table := range []string{"rounds", "round_items", "spend", "passes"} {
+	for _, table := range []string{"rounds", "round_items", "spend", "passes", "notices"} {
 		assert.Zero(t, ledgerRows(t, engine.ledger.DB(), table), table)
 	}
 

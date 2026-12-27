@@ -24,10 +24,11 @@ const (
 
 // streamLine is one line of `opencode run --format json`.
 type streamLine struct {
-	Type      string  `json:"type"`
-	SessionID string  `json:"sessionID"`
-	Part      part    `json:"part"`
-	Error     errBody `json:"error"`
+	Type      string          `json:"type"`
+	Timestamp json.RawMessage `json:"timestamp"`
+	SessionID string          `json:"sessionID"`
+	Part      part            `json:"part"`
+	Error     errBody         `json:"error"`
 }
 
 type part struct {
@@ -65,6 +66,17 @@ type tokens struct {
 type errBody struct {
 	Name    string
 	Message string
+	refused refusedCall
+}
+
+// refusedCall is what an error says of the model call that the provider refused: Type, Status and RetryAfterMs in 2.x, and the status in Data in 1.x.
+type refusedCall struct {
+	Type         string  `json:"type"`
+	Status       int     `json:"status"`
+	RetryAfterMs float64 `json:"retryAfterMs"`
+	Data         struct {
+		StatusCode int `json:"statusCode"`
+	} `json:"data"`
 }
 
 // errObject is the object shape of an error: the 1.x shape has Name and Data, and the 2.x shape has Message.
@@ -91,6 +103,7 @@ func (e *errBody) UnmarshalJSON(raw []byte) error {
 	}
 
 	e.Name, e.Message = object.Name, cmp.Or(object.Data.Message, object.Message)
+	_ = json.Unmarshal(raw, &e.refused) //nolint:errcheck // a field of another shape stays zero, and the message above still fails the run
 
 	return nil
 }
@@ -123,7 +136,7 @@ func (Adapter) Line(line string) (string, string) {
 // A call whose error starts with "beehest refused:" is refused: the guard plugin threw before the call ran. It still counts as a shell call, with its id in Refused.
 // A step_finish line carries the dollars (Spent) and the tokens (Usage) of its step. A step that ends for any reason but "tool-calls" ends the run (Result),
 // because OpenCode has no result line. A step that ends with the reason "error", "length" or "content-filter" also sets Failed, as does an error line,
-// because a failed run can exit with code 0.
+// because a failed run can exit with code 0. An error line of a model call that the provider refused at a limit also sets Limit (see limitOf).
 // A line that is not valid JSON is Invalid.
 func (Adapter) Calls(line string) agent.Seen {
 	if strings.TrimSpace(line) == "" {
@@ -148,7 +161,7 @@ func seenOf(parsed streamLine) agent.Seen {
 	case stepFinish:
 		return stepSeen(parsed.Part)
 	case errorType:
-		return agent.Seen{Failed: parsed.Error.text()}
+		return agent.Seen{Failed: parsed.Error.text(), Limit: limitOf(parsed)}
 	}
 
 	return agent.Seen{}

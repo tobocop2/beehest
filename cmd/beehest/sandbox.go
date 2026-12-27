@@ -38,7 +38,7 @@ func (a agents) sandboxPlan(ctx context.Context, request flow.AgentRequest, logi
 	closed, err := worktree.ClosedPaths(ctx, git, dir, home)
 	identity := a.identity(ctx, git)
 
-	if note := cmp.Or(refusedNote(err), login.readNote(plan.Read, home, plan.Deny), stateNote(home, plan.Deny, login, request.DataFile), workNote(dir, request.NoEdits), login.workNote(home, dir), identityNote(identity, dir)); note != "" {
+	if note := cmp.Or(refusedNote(err), login.readNote(plan.Read, home, plan.Deny), stateNote(home, plan.Deny, login, request.DataFile), workNote(dir, request.NoEdits), login.workNote(home, dir), identityNote(identity, dir, git.ConfigFile())); note != "" {
 		return agent.SandboxPlan{}, note
 	}
 
@@ -151,14 +151,14 @@ func refusedNote(err error) string {
 	return err.Error() + " The step did not start."
 }
 
-// identityNote says why the commits of a sandboxed step would have no author, or returns "".
-func identityNote(identity agent.GitIdentity, dir string) string {
+// identityNote says why the commits of a sandboxed step would have no author, or returns "". file is the config file of the clone.
+func identityNote(identity agent.GitIdentity, dir, file string) string {
 	if identity.Name != "" && identity.Email != "" {
 		return ""
 	}
 
 	return fmt.Sprintf("git has no user.name or no user.email at %s, so a commit in the sandbox has no author. The step did not start. "+
-		"Set them with git config user.email and git config user.name.", dir)
+		"Set them in your home folder with git config --global user.email and git config --global user.name.%s", dir, agent.CloneIdentityNote(file))
 }
 
 // writeDenies returns the closed paths that the adapter denies for write: the closed paths, less the settings folder of

@@ -166,7 +166,7 @@ func queuePull(t *testing.T, number int, branch string, labels ...string) model.
 		named[i] = map[string]string{"name": name}
 	}
 
-	text, err := json.Marshal(map[string]any{"number": number, "headRefName": branch, "labels": named, "authorAssociation": "OWNER"})
+	text, err := json.Marshal(map[string]any{"number": number, "headRefName": branch, "labels": named, "authorAssociation": "OWNER", "isCrossRepository": false})
 	require.NoError(t, err)
 
 	var pull model.PullRequest
@@ -593,7 +593,7 @@ func queuePullOn(t *testing.T, number int, branch, base string, labels ...string
 		named[i] = map[string]string{"name": name}
 	}
 
-	text, err := json.Marshal(map[string]any{"number": number, "headRefName": branch, "baseRefName": base, "labels": named, "author": map[string]string{"login": "dave"}})
+	text, err := json.Marshal(map[string]any{"number": number, "headRefName": branch, "baseRefName": base, "labels": named, "author": map[string]string{"login": "dave"}, "isCrossRepository": false})
 	require.NoError(t, err)
 
 	var pull model.PullRequest

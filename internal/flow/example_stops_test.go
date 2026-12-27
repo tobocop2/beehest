@@ -116,6 +116,69 @@ func TestExampleLoop_TheDraftThatTheRunOpenedIsNotAStopOfItsLoop(t *testing.T) {
 	assert.Len(t, spy.pulled, len(spy.asked)+1, "the route reads the pull request once before the lane starts, and each check is followed by a read of the claims, and the loop accepts the draft that pr_open returned")
 }
 
+// stackedLoopRig is the rig of a trunk round for a child of bb-4, whose pull request is in the state parentState. The forge opens the draft on draftBase,
+// and from the call turnAt on the pull request targets movedBase.
+func stackedLoopRig(t *testing.T, parentState, draftBase string, turnAt int, movedBase string) (*agentRig, string, *turningPreflight) {
+	t.Helper()
+
+	draftOn := func(rig *agentRig, base string) map[string]any {
+		return map[string]any{shipHeadKey: rig.head, "isDraft": true, "baseRefName": base}
+	}
+
+	rig, file := stackedRig(t, parentState)
+	world := &shipWorld{pull: preflightPull(t, rig.head, map[string]any{"baseRefName": "main"})}
+	turning := &turningPreflight{t: t, world: world, head: rig.head, turnAt: turnAt, over: draftOn(rig, movedBase)}
+	rig.h.preflight = turning
+	rig.h.forge.onCreate = func(string) { world.pull = preflightPull(t, rig.head, draftOn(rig, draftBase)) }
+
+	return rig, file, turning
+}
+
+func TestExampleLoop_AStackedChildGoesOnToItsApprovalWhileItsParentIsOpenAndAfterItMerged(t *testing.T) {
+	t.Parallel()
+
+	for name, turnAt := range map[string]int{
+		"the parent stays open":                         0,
+		"the parent merges while the implementer works": 2,
+		"the parent merges while the first review runs": 3,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rig, file, turning := stackedLoopRig(t, "OPEN", "bb-4", turnAt, "main")
+
+			result, err := runPipeline(rig.h.engine(t), file)
+
+			require.NoError(t, err)
+			require.Nil(t, result.Stopped, "the run stops at the base of its own draft")
+			assert.True(t, childOf(t, result).Approved)
+			assert.GreaterOrEqual(t, turning.calls, max(turnAt, 2), "a check of the loop reads the pull request after the base moved")
+		})
+	}
+}
+
+func TestExampleLoop_AChildWhoseBaseMovesToABranchThatIsNotItsOwnStops(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct{ parentState, draftBase, movedBase string }{
+		"a stacked child moves to a third branch":                      {"OPEN", "bb-4", "elsewhere"},
+		"a child of a merged parent moves to the branch of the parent": {"MERGED", "main", "bb-4"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rig, file, _ := stackedLoopRig(t, tc.parentState, tc.draftBase, 3, tc.movedBase)
+
+			result, err := runPipelineWithin(t, rig.h.engine(t), file, stopLoopBound)
+
+			require.NoError(t, err, "a stop is a result and not an error")
+			require.NotNil(t, result.Stopped)
+			assert.Equal(t, preflight.BaseChanged.Code(), result.Stopped.RC)
+			assert.Contains(t, result.Stopped.Output, "it now targets '"+tc.movedBase+"'")
+		})
+	}
+}
+
 // stopLoopBound is the time that a run of a stop test has. A loop that does not stop runs on, so the bound turns that into a failure of the test and no hang.
 const stopLoopBound = 90 * time.Second
 

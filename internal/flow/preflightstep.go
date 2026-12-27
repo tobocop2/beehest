@@ -34,6 +34,9 @@ type preflighter interface {
 	SameItem(project, a, b string) (bool, error)
 }
 
+// stackedOnKeyword is the keyword of preflight that names the branch of the parent of a stacked pull request.
+const stackedOnKeyword = "stacked_on"
+
 var errNoPreflight = errors.New("this build cannot read the forge before a step. Use a build that sets a preflight reader")
 
 // preflightOutputs are the fields of a preflight call. A stop is a result, not an error: ok is false, and code and stop say why.
@@ -86,7 +89,7 @@ func preflightArgs(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.T
 		}
 	}
 
-	err = unpack(b, args, kwargs, map[string]any{headKeyword: &req.ExpectHead, baseKeyword: &req.ExpectBase, nameKeyword: &label, idKeyword: &id})
+	err = unpack(b, args, kwargs, map[string]any{headKeyword: &req.ExpectHead, baseKeyword: &req.ExpectBase, stackedOnKeyword: &req.StackedOn, nameKeyword: &label, idKeyword: &id})
 
 	return req, label, id, err
 }

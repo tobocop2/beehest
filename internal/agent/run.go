@@ -41,7 +41,7 @@ const (
 	OutcomeBudgetCap Outcome = "budget-cap"
 	// OutcomeContextCap means the context of the run reached Spec.MaxContextPercent of Spec.ContextWindow, and the runner stopped the run.
 	OutcomeContextCap Outcome = "context-cap"
-	// OutcomeLimited means a provider limit (a rate limit or a spend limit) refused more work, and Result.Limit says which. The caller sets it from the
+	// OutcomeLimited means a provider limit (see LimitKind) refused more work, and Result.Limit says which. The caller sets it from the
 	// output of the CLI, whatever the exit code.
 	OutcomeLimited Outcome = "limited"
 )
@@ -245,7 +245,9 @@ func (r Runner) Run(ctx context.Context, spec Spec) Result {
 	idle := newIdleTimer(spec.IdleTimeout, after, cancel)
 	defer idle.stop()
 
-	return stalled(execute(ctx, spec, p, timers{idle, total, owner}, r.Version, tempPlace{cmp.Or(r.Temp, shortTemp), r.Folders}), p)
+	result := execute(ctx, spec, p, timers{idle, total, owner}, r.Version, tempPlace{cmp.Or(r.Temp, shortTemp), r.Folders})
+
+	return result.AddNote(timeLimitNote(result.Outcome, context.Cause(ctx), total.limit, spec.IdleTimeout))
 }
 
 // totalLimit returns the total limit of the run, or 0 for none. The default of the profile ends a CLI that hangs. The idle limit of a spec does that too, and
@@ -258,13 +260,17 @@ func totalLimit(spec Spec, p Profile) time.Duration {
 	return cmp.Or(spec.Timeout, p.DefaultTimeout)
 }
 
-// stalled adds the StallNote of the profile to a run that a total or idle limit ended.
-func stalled(result Result, p Profile) Result {
-	if p.StallNote != "" && (result.Outcome == OutcomeTimedOut || result.Outcome == OutcomeIdle) {
-		return result.AddNote(p.StallNote)
+// timeLimitNote names the limit that ended a run, its value and the setting that raises it, or is empty for a run that neither limit of the runner ended.
+func timeLimitNote(outcome Outcome, cause error, total, idle time.Duration) string {
+	switch {
+	case outcome == OutcomeTimedOut && errors.Is(cause, errTotalTimeout):
+		return fmt.Sprintf("the run reached its total limit of %s. To give the step more time, set a longer timeout. "+
+			"To end it only when it prints nothing for a time, set idle_timeout and no timeout", total)
+	case outcome == OutcomeIdle:
+		return fmt.Sprintf("the run printed nothing for %s, its idle limit. To give the step more time, set a longer idle_timeout", idle)
 	}
 
-	return result
+	return ""
 }
 
 // after returns the timer function of the runner, or the one of the standard library when the runner sets none.
@@ -516,16 +522,18 @@ func launchWords(spec Spec, p Profile, runDir string) (Launch, []string, string)
 		return Launch{}, nil, problem
 	}
 
-	return launch, words, cmp.Or(writeFiles(runDir, launch.Files), copyFolders(runDir, launch.Copies), copyToLogin(spec, launch.LoginCopies))
+	return launch, words, cmp.Or(writeFiles(runDir, launch.Files), copyFolders(runDir, launch.Copies), fillLogin(spec, launch))
 }
 
-// copyToLogin copies each folder of copies into the login folder of a confined run. It returns why it cannot, or "".
-func copyToLogin(spec Spec, copies map[string]string) string {
-	if len(copies) == 0 {
+// fillLogin writes the login files and the login copies of the launch into the login folder of a confined run. It returns why it cannot, or "".
+func fillLogin(spec Spec, launch Launch) string {
+	if len(launch.LoginCopies) == 0 && len(launch.LoginFiles) == 0 {
 		return ""
 	}
 
-	return copyFolders(loginFolder(spec), copies)
+	folder := loginFolder(spec)
+
+	return cmp.Or(copyFolders(folder, launch.LoginCopies), writeFiles(folder, launch.LoginFiles))
 }
 
 // commandOf returns the command of the run with the environment env: the words that start the CLI, then the arguments, with the prompt and its end
@@ -697,7 +705,10 @@ func argsOf(spec Spec, p Profile, launch Launch, later []string) []string {
 // launchOf returns what the adapter adds to the start: the sandbox of the spec, or the plain launch when the spec has no sandbox.
 // Both carry the files that the spec opens to the file tools and the skills of the spec.
 func launchOf(spec Spec, runDir string) Launch {
-	in := LaunchInput{RunDir: runDir, Dir: spec.Dir, Write: spec.Write, Skills: spec.Skills, Edits: !spec.NoEdits, Subagents: spec.Subagents}
+	in := LaunchInput{
+		RunDir: runDir, Dir: spec.Dir, ConfigDir: spec.ConfigFolder, Write: spec.Write, Skills: spec.Skills,
+		Edits: !spec.NoEdits, Subagents: spec.Subagents,
+	}
 
 	if spec.Sandbox == nil {
 		return spec.Adapter.Plain(in)

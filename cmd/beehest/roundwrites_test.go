@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -75,6 +77,50 @@ func roundPulls(built forge.Forge, label string) pulls {
 	return pulls{
 		projects: map[string]config.Project{"p": {Project: model.Project{Name: "p", PRLabel: label, Repo: "acme/app"}}},
 		forge:    func(model.Project) (forge.Forge, error) { return built, nil },
+	}
+}
+
+// revertForge holds one open integration pull request, and two merged ones: a fix, and a revert of the fix that names the repository repo.
+type revertForge struct {
+	roundForge
+
+	repo string
+	body *string
+}
+
+func (f revertForge) PRList(_ context.Context, _ int, args ...string) ([]model.PullRequest, error) {
+	branch, state := "12", "MERGED"
+	if !slices.Contains(args, "merged") {
+		state = "OPEN"
+
+		return []model.PullRequest{{Number: 5, State: &state, CrossRepository: new(bool)}}, nil
+	}
+
+	revert := "revert-7"
+
+	return []model.PullRequest{
+		{Number: 7, State: &state, HeadRefName: &branch, Body: "Closes #12"},
+		{Number: 9, State: &state, HeadRefName: &revert, Body: "Reverts " + f.repo + "#7"},
+	}, nil
+}
+
+func (f revertForge) SetBody(_ context.Context, _ int, body string) error {
+	*f.body = body
+
+	return nil
+}
+
+func TestRoundWrites_ARevertCountsOnlyWhenItNamesTheRepositoryOfTheProject(t *testing.T) {
+	t.Parallel()
+
+	for repo, closes := range map[string]bool{"acme/app": false, "other/app": true} {
+		var body string
+
+		writes := roundWrites{pulls: roundPulls(&revertForge{repo: repo, body: &body}, "")}
+		_, err := writes.Integrate(t.Context(), "p", roundintegration.Request{Base: "round-i", Into: "main"})
+
+		require.NoError(t, err, repo)
+		assert.Equal(t, closes, strings.Contains(body, "- Closes #12"), repo+": "+body)
 	}
 }
 

@@ -22,9 +22,6 @@ const firstUnsupported = "3.0.0"
 // itself (Server), so the environment of the run (the login folder) is the one that applies.
 const privateServerFrom = "2.0.0"
 
-// stallNote names the likely cause of a run that printed nothing until its limit. With --format json, OpenCode prints no error for a model over its usage quota and retries.
-const stallNote = "OpenCode prints nothing and retries when the model is over its usage quota, which is the likely cause if the run printed no line. Check the quota of the model, or use a model with a key."
-
 // Adapter is the OpenCode CLI.
 type Adapter struct{}
 
@@ -59,7 +56,6 @@ func (Adapter) Profile() agent.Profile {
 		SupportedFrom:   pinnedVersion,
 		SupportedBefore: firstUnsupported,
 		DefaultTimeout:  time.Hour,
-		StallNote:       stallNote,
 		SubagentsEdit:   true,
 	})
 }

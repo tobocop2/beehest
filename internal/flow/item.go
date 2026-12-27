@@ -100,9 +100,17 @@ type Stopped struct {
 	Output string `json:"output"`
 }
 
-// item runs one item: claim, the steps of its workflow file, release.
+// item runs one item and records the notice of its end.
 // The workflow is not queued, so the wait for the owner holds no agent slot.
 func (e *Engine) item(parent dbos.Context, in ItemInput) (ItemResult, error) {
+	result, err := e.runItem(parent, in)
+	e.queueNotice(parent, in, result, err)
+
+	return result, err
+}
+
+// runItem runs one item: claim, the steps of its workflow file, release.
+func (e *Engine) runItem(parent dbos.Context, in ItemInput) (ItemResult, error) {
 	return e.track(withStateID(parent, in.StateID), in, func(ctx dbos.Context, a *attempt) (ItemResult, error) {
 		if err := e.awaitStart(ctx, in); err != nil {
 			return ItemResult{}, err
@@ -584,7 +592,7 @@ func show[T any](ctx dbos.Context, item, key string, value T, what string) error
 // receiveAnswer waits for the answer of the owner: the first answer that names no wait. An answer to a wait that names people is not one.
 // The end of the deadline is a recorded step, so a replay waits no longer than the first run did.
 func (s *script) receiveAnswer(deadline time.Duration) (answer string, timedOut bool, err error) {
-	end, err := s.e.endOf(s.ctx, deadline)
+	end, err := s.endOf(deadline)
 	if err != nil {
 		return "", false, err
 	}

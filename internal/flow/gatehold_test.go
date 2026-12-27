@@ -504,7 +504,11 @@ func TestGateHold_AReleaseBehindAnotherGateOfTheProjectLeavesTheJobCanceledUntil
 	first := queueHostGate(rig.engine, "project-a", "1", "A", "box")
 	rig.expect(t, "start 1")
 
+	running := rig.attemptsOfRunningJob(t)
+
 	require.NoError(t, rig.client.HoldGate("1"))
+	rig.h.tick(t)
+	receive(t, running)
 
 	second := queueHostGate(rig.engine, "project-a", "2", "A", "box")
 	rig.expect(t, "start 2")
@@ -785,6 +789,14 @@ func TestGateHold_AProgramThatDoesNotStopFailsTheGateWithinTheLimitAndLeavesTheJ
 	require.NoError(t, err)
 	require.Len(t, jobs, 1)
 	assert.Equal(t, dbos.WorkflowStatusCancelled, jobs[0].Status, "a job whose earlier run did not stop is not reopened")
+
+	gates, err := rig.engine.store().List(dbos.WithFilterWorkflowIDs(gate.row.ID))
+	require.NoError(t, err)
+	require.Len(t, gates, 1)
+
+	again, err := rig.client.refusedRun(gates[0])
+	require.NoError(t, err)
+	assert.True(t, again, "a resume runs the gate again, as the error says")
 }
 
 func TestGateHold_ACancelOfTheGateWhileItWaitsForTheStopOfTheJobOpensNoJob(t *testing.T) {
@@ -893,9 +905,10 @@ func TestGateHold_AMoveWhileTheGateWaitsForTheStopOfItsJobRunsTheJobOnce(t *test
 	require.NoError(t, dbos.CancelWorkflow(rig.client.flow, parent.ID, dbos.WithCancelChildren()))
 	require.NoError(t, rig.client.reopenCanceledPhases(parent.ID))
 
-	rig.expect(t, "start 1")
+	require.Never(t, func() bool { return len(rig.gated.events) > 0 }, 3*storePoll, 100*time.Millisecond, "the canceled program keeps the one place of the host until it has stopped")
 	close(proceed)
 	rig.expect(t, "stopped 1")
+	rig.expect(t, "start 1")
 
 	rig.let("1")
 	rig.expect(t, "end 1")

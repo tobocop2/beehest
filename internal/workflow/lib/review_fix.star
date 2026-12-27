@@ -81,13 +81,14 @@ def stopped_before(item, name, head, guard):
     """Asks the forge about the pull request of the item right before an agent of the loop starts.
     The head is the head of the worktree that the agent works on. A pull request that is merged, closed, held, a draft,
     on another base, without its branch or at another head is a stop, and so is a claim of another login, a hold or a draft: it returns the result of the call, and the loop starts no agent.
-    The call of preflight comes first, then claim_stop with the keys hold, own and own_draft of the guard."""
+    The call of preflight comes first, then claim_stop with the keys hold, own and own_draft of the guard.
+    With the key stacked_on, the branch of the open parent of a stacked pull request, the pull request may target that branch or base."""
     if not guard:
         return None
 
-    engine = {key: value for key, value in guard.items() if key not in CLAIM_KEYS}
+    engine = {key: value for key, value in guard.items() if key not in CLAIM_KEYS + ["stacked_on"]}
     claims = {key: value for key, value in guard.items() if key in CLAIM_KEYS}
-    check = preflight(name = name, id = item.id, head = head, **engine)
+    check = preflight(name = name, id = item.id, head = head, stacked_on = guard.get("stacked_on", ""), **engine)
     if not check.ok:
         return check
     claim = claim_stop(name = name, id = item.id, **claims)
@@ -753,7 +754,7 @@ def review_fix(item, impl, review_prompt, fix_prompt, base, steps, rounds = 6, f
     rounds caps the candidates. With 0 the loop runs no agent and ends exhausted at the head of the implementer. checks lists functions of one argument, the passed gate, that run after the checks before review and before the full review.
     Each returns an empty text for a clean head, or the findings as text, which send the candidate back to a fix.
     review_check is a function of one argument, the full review, that runs after each full review whose verdict is not reject. A reason ends the loop: held holds it.
-    guard holds the settings of the checks before every agent of the loop: base for preflight, and hold, own and own_draft (the number of the draft that the run opened, which is no stop) for claim_stop. A stop ends the loop with stopped set.
+    guard holds the settings of the checks before every agent of the loop: base and stacked_on (the branch of the open parent of a stacked pull request, which the pull request may target too) for preflight, and hold, own and own_draft (the number of the draft that the run opened, which is no stop) for claim_stop. A stop ends the loop with stopped set.
     allow lists the globs that a fix may change, and None is no scope. A list that before_review refuses stops the item before the first step of the loop.
     design_prompt turns on the design round: each review then writes the outputs `mechanism` and `dependency`. A review that names a dependency sends its findings to the design step before the next fix, whatever the fixes on the mechanism. review_outputs lists more outputs of the full review, and fix_outputs lists more outputs of each fix.
     lane_check is a function of one argument, the lane (the result of the implement or fix agent) that made the candidate head. It runs after the checks before review and before checks.

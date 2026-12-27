@@ -25,12 +25,12 @@ type preflightForge struct {
 	failing int
 }
 
-func (f *preflightForge) Association(_ context.Context, number int) (model.Association, error) {
+func (f *preflightForge) Association(_ context.Context, number int) (model.Authored, error) {
 	if number == f.failing {
-		return "", errFake
+		return model.Authored{}, errFake
 	}
 
-	return model.AssociationOwner, nil
+	return model.Authored{Association: model.AssociationOwner}, nil
 }
 
 func (f *preflightForge) PRView(_ context.Context, pr int, _ ...string) (model.PullRequest, error) {
@@ -117,42 +117,13 @@ func TestPulls_PreflightOfAnItemWithNoPullRequestFindsNothingChanged(t *testing.
 	assert.Empty(t, f.reads)
 }
 
-// closedListFails lets the open and merged lists pass and fails the closed one.
-type closedListFails struct {
-	preflightForge
-}
-
-func (f *closedListFails) PRList(ctx context.Context, limit int, args ...string) ([]model.PullRequest, error) {
-	for i, arg := range args {
-		if arg == "--state" && args[i+1] == "closed" {
-			return nil, errFake
-		}
-	}
-
-	return f.preflightForge.PRList(ctx, limit, args...)
-}
-
-func TestPulls_PreflightFailsWhenTheClosedListFailsAfterTheOthersFindNothing(t *testing.T) {
-	t.Parallel()
-
-	f := &closedListFails{}
-	over := pulls{
-		projects: map[string]config.Project{"p": {}},
-		forge:    func(model.Project) (forge.Forge, error) { return f, nil },
-	}
-
-	_, err := over.Preflight(t.Context(), "p", "bb-1", preflight.Request{}, true)
-
-	require.ErrorIs(t, err, errFake)
-	assert.Contains(t, err.Error(), "find the pull request of item bb-1")
-}
-
 func TestPulls_PreflightFailsWhenTheListFailsOrTheProjectIsUnknown(t *testing.T) {
 	t.Parallel()
 
 	failing := &preflightForge{pullForge: pullForge{listErr: errFake}}
 	_, err := failing.over().Preflight(t.Context(), "p", "bb-1", preflight.Request{}, true)
 	require.ErrorIs(t, err, errFake)
+	require.ErrorContains(t, err, "find the pull request of item bb-1")
 
 	_, err = (&preflightForge{}).over().Preflight(t.Context(), "zzz", "bb-1", preflight.Request{}, true)
 	require.ErrorIs(t, err, errUnknownProject)
@@ -307,55 +278,14 @@ func TestPulls_PreflightFindsAnOpenPullRequestThatNamesTheItemBehindAMergedOneOn
 	assert.Equal(t, []int{31}, f.reads)
 }
 
-// basedForge answers the list of a state as the forge does: with a base filter in the arguments, only the rows into that base.
-// A search for a pull request that names the item finds nothing.
-type basedForge struct {
-	preflightForge
-}
-
-// over is the pulls of project p over the basedForge itself. The over of the embedded forge would hand out the embedded forge, which lists without the base filter.
-func (f *basedForge) over() pulls {
-	return pulls{
-		projects: map[string]config.Project{"p": {}},
-		forge:    func(model.Project) (forge.Forge, error) { return f, nil },
-	}
-}
-
-// mergedInto makes a basedForge whose merged pull requests are the numbers with the base of each, in the order given.
-func mergedInto(rows ...model.PullRequest) *basedForge {
-	f := &basedForge{}
-	f.state = "MERGED"
-	f.listed = map[string][]model.PullRequest{"merged": rows}
-
-	return f
+// mergedInto makes a preflightForge whose merged pull requests are the numbers with the base of each, in the order given.
+func mergedInto(rows ...model.PullRequest) *preflightForge {
+	return &preflightForge{pullForge: pullForge{state: "MERGED", listed: map[string][]model.PullRequest{"merged": rows}}}
 }
 
 // mergedRow is a merged pull request with its number and the base it merged into.
 func mergedRow(number int, base string) model.PullRequest {
 	return model.PullRequest{Number: number, BaseRefName: &base}
-}
-
-func (f *basedForge) PRList(_ context.Context, _ int, args ...string) ([]model.PullRequest, error) {
-	f.asked = append(f.asked, args)
-
-	state := slices.Index(args, "--state")
-	if slices.Contains(args, "--search") {
-		return nil, nil
-	}
-
-	at := slices.Index(args, "--base")
-
-	var rows []model.PullRequest
-
-	for _, row := range f.listed[args[state+1]] {
-		if at >= 0 && *row.BaseRefName != args[at+1] {
-			continue
-		}
-
-		rows = append(rows, row)
-	}
-
-	return rows, nil
 }
 
 func TestPulls_PreflightLetsAnItemRunWhoseOnlyMergedPullRequestMergedIntoAnotherBase(t *testing.T) {
@@ -380,6 +310,33 @@ func TestPulls_PreflightStopsAnItemForAMergedPullRequestIntoTheRoundBaseBesideOn
 	require.NoError(t, err)
 	assert.Equal(t, preflight.Merged, result.Stop)
 	assert.Equal(t, []int{4}, f.reads, "the merge into the other base does not hide the one into the round base")
+}
+
+func TestPulls_PreflightFindsTheMergedPullRequestOfAStackedItemInTheBranchOfItsParentAndInTheBase(t *testing.T) {
+	t.Parallel()
+
+	request := preflight.Request{ExpectBase: "integration/s3", StackedOn: "1100"}
+
+	for name, tc := range map[string]struct {
+		rows  []model.PullRequest
+		reads []int
+	}{
+		"into the branch of the parent": {rows: []model.PullRequest{mergedRow(9, "integration/s2"), mergedRow(4, "1100")}, reads: []int{4}},
+		"into the base":                 {rows: []model.PullRequest{mergedRow(9, "integration/s2"), mergedRow(5, "integration/s3")}, reads: []int{5}},
+		"into neither":                  {rows: []model.PullRequest{mergedRow(9, "integration/s2")}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := mergedInto(tc.rows...)
+
+			result, err := f.over().Preflight(t.Context(), "p", "1115", request, true)
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.reads == nil, result.OK())
+			assert.Equal(t, tc.reads, f.reads)
+		})
+	}
 }
 
 func TestPulls_PreflightThatNamesNoBaseListsTheMergedPullRequestsOfEveryBase(t *testing.T) {

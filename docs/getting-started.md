@@ -14,6 +14,8 @@ nix --extra-experimental-features 'nix-command flakes' profile install github:to
 go install github.com/tobocop2/beehest/cmd/beehest@latest   # Linux and macOS with Go 1.27 or later
 ```
 
+The install script also puts the licence files of the release into `share/licenses/beehest`, beside the folder of the program. The image holds them in `/usr/share/licenses/beehest`, with the list of its Alpine packages.
+
 `go install` works for each release after 0.1.0-alpha.13. It puts `beehest` into the `bin` folder of `go env GOPATH`, or into `GOBIN` if you set it. Put that folder on your `PATH`.
 
 On Arch Linux, use the install script. The AUR package `beehest-bin` comes with the first stable release. The Homebrew cask is for macOS only.

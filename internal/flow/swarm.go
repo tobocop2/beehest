@@ -99,6 +99,9 @@ type childOutcome struct {
 	Stopped  *Stopped `json:"stopped,omitempty"`
 	// CostUSD is the spend of the run and of every run below it, in dollars, read when the wait ended.
 	CostUSD float64 `json:"cost_usd"`
+	// CostEstimated says that a part of CostUSD is an estimate, and CostUnknown that a part of the spend has no price. A record of an older build has neither mark.
+	CostEstimated bool `json:"cost_estimated,omitempty"`
+	CostUnknown   bool `json:"cost_unknown,omitempty"`
 	// Value is the JSON text that the entry function of the run returned. It is empty when the run returned None, and for a run that did not succeed.
 	Value json.RawMessage `json:"value,omitempty"`
 	// Attempts is the number of runs of the item that the gather waited for: 1, and one more for each start again after a failure.
@@ -584,8 +587,8 @@ func textAttr(holder starlark.HasAttrs, name string) string {
 	return text
 }
 
-// outcomesValue makes the struct that gather returns: results, a list of structs with the fields item, ok, error, merge, sent_back, closed, stopped, cost_usd, value,
-// attempts and open.
+// outcomesValue makes the struct that gather returns: results, a list of structs with the fields item, ok, error, merge, sent_back, closed, stopped, cost_usd,
+// cost_estimated, cost_unknown, value, attempts and open.
 // The value is what the entry function of the run returned, or None.
 func outcomesValue(outcomes []childOutcome) (*starlarkstruct.Struct, error) {
 	results := make([]starlark.Value, len(outcomes))
@@ -611,7 +614,8 @@ func outcomeValue(one childOutcome) (*starlarkstruct.Struct, error) {
 
 	return starlarkstruct.FromStringDict(starlarkstruct.Default, starlark.StringDict{
 		itemName: starlark.String(one.Item), "ok": starlark.Bool(one.OK), "error": starlark.String(one.Error),
-		mergeKey: starlark.String(one.Merge), "sent_back": starlark.String(one.SentBack), "closed": starlark.String(one.Closed), "stopped": stoppedValue(one.Stopped), "cost_usd": starlark.Float(one.CostUSD), valueField: value,
+		mergeKey: starlark.String(one.Merge), "sent_back": starlark.String(one.SentBack), "closed": starlark.String(one.Closed), "stopped": stoppedValue(one.Stopped), costField: starlark.Float(one.CostUSD), valueField: value,
+		estimatedField: starlark.Bool(one.CostEstimated), unknownField: starlark.Bool(one.CostUnknown),
 		attemptsField: starlark.MakeInt(one.Attempts),
 		"open":        starlark.Bool(one.Open),
 	}), nil
@@ -643,11 +647,12 @@ type parentRun struct{ id, item string }
 func (s *script) self() parentRun { return parentRun{workflowID(s.ctx), s.in.Item} }
 
 // gatherRule is how a gather step waits: parent is the run that waits, raise cancels the open runs at the first failure, and end, when set, is the deadline of the group,
-// with what onTimeout does to the runs that are still open then.
+// with what onTimeout does to the runs that are still open then. due is that deadline on the clock of the engine.
 type gatherRule struct {
 	parent    parentRun
 	raise     bool
 	end       time.Time
+	due       time.Time
 	onTimeout workflow.OnTimeout
 }
 
@@ -689,7 +694,7 @@ func (e *Engine) gatherOnce(in ItemInput, refs []spawnedRun, rule gatherRule, fi
 		return done, true, err
 	}
 
-	if rule.end.IsZero() || e.deps.Clock.reading().Before(rule.end) {
+	if rule.end.IsZero() || e.deps.Clock.reading().Before(rule.due) {
 		return gathered{}, false, nil
 	}
 
@@ -746,6 +751,10 @@ func (s *script) waitFor(call gatherCall, spawned []spawnedRun) (gathered, error
 		err = s.cancelExpired(name, spawned, done.Expired)
 	}
 
+	if slices.ContainsFunc(done.Outcomes, func(one childOutcome) bool { return one.Error == deadlineError }) {
+		s.reached(rule.end)
+	}
+
 	return done, err
 }
 
@@ -784,9 +793,10 @@ func (s *script) gatherRule(call gatherCall) (gatherRule, error) {
 	}
 
 	millis, err := runStep(s.e, s.ctx, s.nextName(gatherKind, call.label)+deadlineSuffix, func(context.Context) (int64, error) {
-		return s.e.deps.Clock.reading().Add(call.wait).UnixMilli(), nil
+		return s.reading().Add(call.wait).UnixMilli(), nil
 	})
 	rule.end = time.UnixMilli(millis)
+	rule.due = s.due(rule.end)
 
 	return rule, err
 }
@@ -818,7 +828,8 @@ func (e *Engine) priced(parent parentRun, used []look, fired raiseResult) (gathe
 			return gathered{}, fmt.Errorf("read the spend of run %s: %w", priced[i].ref.Run, err)
 		}
 
-		priced[i].out.CostUSD = spent.Cost
+		out := &priced[i].out
+		out.CostUSD, out.CostEstimated, out.CostUnknown = spent.Cost, spent.Estimated, spent.Unknown
 	}
 
 	return settled(parent, priced, fired), nil

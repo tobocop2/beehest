@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/store"
@@ -119,17 +120,27 @@ func (l *Ledger) SetRoundItem(ctx context.Context, item RoundItem) error {
 
 // RunningItems returns the items of the round of the base that are still in the state ItemRunning.
 func (l *Ledger) RunningItems(ctx context.Context, base string, round int) ([]RoundItem, error) {
-	rows, err := l.db.QueryContext(ctx, `SELECT item, attempt, run_id FROM round_items WHERE base = $1 AND round = $2 AND state = $3 ORDER BY item`, base, round, ItemRunning)
+	items, err := l.RoundItems(ctx, base, round)
 	if err != nil {
-		return nil, fmt.Errorf("read the running items of round %d of base %s in the ledger: %w", round, base, err)
+		return nil, err
+	}
+
+	return slices.DeleteFunc(items, func(item RoundItem) bool { return item.State != ItemRunning }), nil
+}
+
+// RoundItems returns every item of the round of the base, sorted by item.
+func (l *Ledger) RoundItems(ctx context.Context, base string, round int) ([]RoundItem, error) {
+	rows, err := l.db.QueryContext(ctx, `SELECT item, attempt, run_id, state FROM round_items WHERE base = $1 AND round = $2 ORDER BY item`, base, round)
+	if err != nil {
+		return nil, fmt.Errorf("read the items of round %d of base %s in the ledger: %w", round, base, err)
 	}
 
 	var items []RoundItem
 
 	for rows.Next() {
-		item := RoundItem{Base: base, Round: round, State: ItemRunning}
-		if err := rows.Scan(&item.Item, &item.Attempt, &item.Run); err != nil {
-			return nil, errors.Join(fmt.Errorf("read the running items of round %d of base %s in the ledger: %w", round, base, err), rows.Close())
+		item := RoundItem{Base: base, Round: round}
+		if err := rows.Scan(&item.Item, &item.Attempt, &item.Run, &item.State); err != nil {
+			return nil, errors.Join(fmt.Errorf("read the items of round %d of base %s in the ledger: %w", round, base, err), rows.Close())
 		}
 
 		items = append(items, item)

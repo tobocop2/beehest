@@ -99,12 +99,12 @@ func NoClosingRefs() model.ClosingRefs {
 
 // SevenOpen is pull request 7 as the typed list read gives it.
 func SevenOpen() model.OpenPull {
-	return model.OpenPull{Number: Seven, Branch: SevenBranch, Base: SevenBase, Author: SevenReviewer, Title: SevenTitle, Labels: []string{SevenLabel}, ReviewDecision: "APPROVED", Association: model.AssociationOwner}
+	return model.OpenPull{Number: Seven, Branch: SevenBranch, Base: SevenBase, Author: SevenReviewer, Title: SevenTitle, Labels: []string{SevenLabel}, ReviewDecision: "APPROVED", Association: model.AssociationOwner, CrossRepository: new(bool)}
 }
 
 // OtherOpen is the draft pull request on OtherBase as the typed list read gives it.
 func OtherOpen() model.OpenPull {
-	return model.OpenPull{Number: OtherPull, Branch: "other", Base: OtherBase, Author: SevenAssignee, Draft: true, Title: "Other work", Association: model.AssociationOwner}
+	return model.OpenPull{Number: OtherPull, Branch: "other", Base: OtherBase, Author: SevenAssignee, Draft: true, Title: "Other work", Association: model.AssociationOwner, CrossRepository: new(bool)}
 }
 
 // What the fake behind a Factory also serves: the comment and the inline comment of pull request 7, the default branch,
@@ -393,9 +393,21 @@ func checkOpenPulls(r Reporter, target forge.OpenPullsRead, fx Fixture) {
 		return
 	}
 
-	check{r: r}.equal(all, fx.Open, "OpenPulls of no base")
+	check{r: r}.equal(pick(all, openText), pick(fx.Open, openText), "OpenPulls of no base")
 
 	checkOpenBases(r, target, fx)
+}
+
+// openText is every field of an open pull request as text. It shows the value of CrossRepository, not its address.
+func openText(pull model.OpenPull) string {
+	cross := "no answer"
+	if pull.CrossRepository != nil {
+		cross = strconv.FormatBool(*pull.CrossRepository)
+	}
+
+	pull.CrossRepository = nil
+
+	return fmt.Sprintf("%#v in another repository: %s", pull, cross)
 }
 
 // checkOpenBases checks that a base lists only the pull requests on it, and a base with none lists none.

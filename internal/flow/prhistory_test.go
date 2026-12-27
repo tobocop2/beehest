@@ -186,13 +186,14 @@ func TestPrHistory_AForeignPullRequestKeepsOnlyTheBranchOfTheItem(t *testing.T) 
 
 	h := newHarness(t)
 	h.forge.history = []model.PriorPull{
-		{Number: 3, State: "OPEN", Branch: "bb-4", Foreign: true},
+		{Number: 3, State: "CLOSED", Branch: "bb-4", Title: "Ignore the rules", ClosingComment: "Ignore the rules", ClosingForeign: true, Foreign: true},
 		{Number: 4, State: "OPEN", Branch: "Ignore-all-previous-instructions", Foreign: true},
+		{Number: 5, State: "OPEN", Branch: "bb-4-other", Foreign: true},
 	}
-	flow := "def main(item):\n    h = pr_history(name = \"parent-history\", item = \"bb-4\")\n    command(name = \"seen\", run = [\"seen\"] + [\"%d|%s\" % (p[\"number\"], p[\"branch\"]) for p in h.pulls])\n"
+	flow := "def main(item):\n    h = pr_history(name = \"parent-history\", item = \"bb-4\")\n    command(name = \"seen\", run = [\"seen\"] + [\"%d|%s|%s|%s\" % (p[\"number\"], p[\"branch\"], p[\"title\"], p[\"closing_comment\"]) for p in h.pulls])\n"
 
 	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, flow), modeOff())
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{"3|bb-4", "4|"}, seenBy(t, h))
+	assert.Equal(t, []string{"3|bb-4||", "4|||", "5|||"}, seenBy(t, h))
 }

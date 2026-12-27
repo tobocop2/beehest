@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -30,13 +29,13 @@ type authorForge struct {
 	asked   []int
 }
 
-func (f *authorForge) Association(_ context.Context, number int) (model.Association, error) {
+func (f *authorForge) Association(_ context.Context, number int) (model.Authored, error) {
 	f.asked = append(f.asked, number)
 	if number == f.failing {
-		return "", errFake
+		return model.Authored{}, errFake
 	}
 
-	return f.authors[number], nil
+	return model.Authored{Association: f.authors[number]}, nil
 }
 
 // on is the pulls of project p with the tracker, whose forge and the GitHub access of whose tracker are both f.
@@ -338,20 +337,16 @@ type turningForge struct {
 	asked   []int
 }
 
-func (f *turningForge) PRList(_ context.Context, _ int, args ...string) ([]model.PullRequest, error) {
-	if slices.Contains(args, "--search") || !slices.Contains(args, "open") {
-		return nil, nil
-	}
-
+func (f *turningForge) BranchPulls(context.Context, string) ([]model.PullRequest, error) {
 	f.calls++
 
-	return []model.PullRequest{{Number: f.opens[min(f.calls, len(f.opens))-1]}}, nil
+	return []model.PullRequest{pullIn(f.opens[min(f.calls, len(f.opens))-1], "OPEN", false)}, nil
 }
 
-func (f *turningForge) Association(_ context.Context, number int) (model.Association, error) {
+func (f *turningForge) Association(_ context.Context, number int) (model.Authored, error) {
 	f.asked = append(f.asked, number)
 
-	return f.authors[number], nil
+	return model.Authored{Association: f.authors[number]}, nil
 }
 
 func (f *turningForge) PullRead(_ context.Context, pr int) (model.PullFacts, error) {

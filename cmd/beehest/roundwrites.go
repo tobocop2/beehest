@@ -85,6 +85,7 @@ func (r roundWrites) Integrate(ctx context.Context, project string, req roundint
 	}
 
 	req.Label = r.label(project, req.Label)
+	req.Repo = r.pulls.projects[project].Repo
 
 	return roundintegration.Run(ctx, built, req)
 }
