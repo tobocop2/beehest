@@ -174,3 +174,29 @@ func TestLogins_StandingOfAnUnknownRunnerOrProjectIsAnError(t *testing.T) {
 
 	require.ErrorIs(t, err, errUnknownProject)
 }
+
+func TestLogins_APoolOfAnAgentWithACountedWindowRefusesWhileItIsSpent(t *testing.T) {
+	t.Parallel()
+
+	spent := func(context.Context, string, time.Time) ([]pool.Use, error) {
+		return []pool.Use{{At: countedEpoch.Add(5*time.Hour + time.Minute), Cost: 9}}, nil
+	}
+	cfg := countedConfig()
+	cfg.Runners = cfg.Runners[:1]
+
+	_, err := loginsReading(cfg, countedReader(cfg, noUsage, spent, clockAt(countedNow))).Pick(t.Context(), "p", "1", nil, false)
+
+	var refusal *pool.NoneQualifiesError
+
+	require.ErrorAs(t, err, &refusal)
+
+	reset, known := refusal.ResetAt()
+	assert.True(t, known)
+	assert.Equal(t, countedEpoch.Add(10*time.Hour), reset)
+
+	cfg.Counted = nil
+	login, err := loginsReading(cfg, countedReader(cfg, noUsage, spent, clockAt(countedNow))).Pick(t.Context(), "p", "1", nil, false)
+
+	require.NoError(t, err, "with no window the pool reads nothing, as before")
+	assert.Equal(t, "oc-1", login)
+}
