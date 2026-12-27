@@ -502,7 +502,7 @@ func TestAgentStep_AFreeFallbackThatReportsCostEndsTheItemWithARefuse(t *testing
 
 	estimated := func(req AgentRequest, try int) agent.Result {
 		result := costly(req, try)
-		result.Spend.Estimated = true
+		result.Estimated = true
 
 		return result
 	}

@@ -112,14 +112,8 @@ func (c *limitCounts) add(limit agent.Limit) (run, overloads int) {
 func (s *script) waitOutLimit(name string, base *PhaseInput, in PhaseInput, ended PhaseOutput, try int, counts *limitCounts) (PhaseInput, error) {
 	run, overloads := counts.add(*ended.Limit)
 
-	record, err := runStep(s.e, s.ctx, name+"/limit"+strconv.Itoa(try)+"."+strconv.Itoa(run), func(ctx context.Context) (limitRecord, error) {
-		return s.limitRecordOf(ctx, in, ended, overloads), nil
-	})
+	record, err := s.recordLimit(name, in, ended, try, run, overloads)
 	if err != nil {
-		if s.running() {
-			s.countFailedRun(name, try, ended.Spend)
-		}
-
 		return PhaseInput{}, err
 	}
 
@@ -133,6 +127,18 @@ func (s *script) waitOutLimit(name string, base *PhaseInput, in PhaseInput, ende
 	rerun.BackoffOver = overloads >= overloadWaits-1
 
 	return rerun, s.waitForReset(record.WaitUntil)
+}
+
+// recordLimit records limit number run of a try. When the record fails, the cost of the limited run still counts.
+func (s *script) recordLimit(name string, in PhaseInput, ended PhaseOutput, try, run, overloads int) (limitRecord, error) {
+	record, err := runStep(s.e, s.ctx, name+"/limit"+strconv.Itoa(try)+"."+strconv.Itoa(run), func(ctx context.Context) (limitRecord, error) {
+		return s.limitRecordOf(ctx, in, ended, overloads), nil
+	})
+	if err != nil && s.running() {
+		s.countFailedRun(name, try, ended.Spend)
+	}
+
+	return record, err
 }
 
 // onFallback is the input of the rerun on the fallback of the call. The session of the limited run belongs to another CLI, so the rerun starts fresh with the note of the limit in its prompt.

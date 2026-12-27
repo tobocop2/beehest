@@ -697,8 +697,6 @@ func (s *script) runPastLimits(name string, base PhaseInput, try int) (PhaseOutp
 
 		switch {
 		case err != nil || (ended.CapStop == nil && ended.Limit == nil):
-			s.keepSession(in, ended.Session)
-
 			return ended, err
 		case ended.CapStop != nil:
 			err = s.holdAtCap(name, try, look, ended.CapStop)
@@ -760,11 +758,13 @@ func (s *script) runOnce(name string, in PhaseInput) (PhaseOutput, error) {
 // queueChecked runs the phase and refuses a run on a free fallback that reported a cost.
 func (s *script) queueChecked(in PhaseInput) (PhaseOutput, error) {
 	ended, err := s.e.queuePhase(s.ctx, in)
-	if err == nil {
-		err = refuseCostOnFree(in, ended)
+	if err != nil {
+		return ended, err
 	}
 
-	return ended, err
+	s.keepSession(in, ended.Session)
+
+	return ended, refuseCostOnFree(in, ended)
 }
 
 // refuseCostOnFree refuses a run on the fallback of a call that reported a cost: the call declared the fallback free, and the engine checks the promise.

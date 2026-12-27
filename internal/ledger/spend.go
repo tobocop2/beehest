@@ -105,18 +105,25 @@ func (l *Ledger) insertCall(ctx context.Context, call Call) error {
 
 	defer tx.Rollback() //nolint:errcheck // a transaction that committed answers ErrTxDone, and one that failed has nothing to keep
 
-	_, err = tx.ExecContext(ctx,
+	if err = insertRows(ctx, tx, call); err != nil {
+		return err
+	}
+
+	return tx.Commit()
+}
+
+// insertRows writes the two rows of the call.
+func insertRows(ctx context.Context, tx *sql.Tx, call Call) error {
+	_, err := tx.ExecContext(ctx,
 		`INSERT INTO spend (call, tree, run_id, step, session, item, pull_request, call_name, cost, at) VALUES ($1, $2, $3, $4, '', $5, $6, $7, $8, $9)`,
 		call.ID, call.Tree, call.Run, call.Step, call.Item, call.PullRequest, call.Name, call.Bound, call.At.UnixMilli())
 	if err != nil {
 		return err
 	}
 
-	if _, err = tx.ExecContext(ctx, `INSERT INTO spend_login (call, login) VALUES ($1, $2)`, call.ID, call.Login); err != nil {
-		return err
-	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO spend_login (call, login) VALUES ($1, $2)`, call.ID, call.Login)
 
-	return tx.Commit()
+	return err
 }
 
 // Use is one recorded call of a login: the time it started and its cost. A call with no cost has Cost 0.

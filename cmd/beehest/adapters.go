@@ -465,13 +465,7 @@ func (a adapters) registry() config.Adapters {
 
 	for name, entry := range agents {
 		if built := a.agent(name); built != nil {
-			loading := *entry
-			loading.LoadsSkills = built.Profile().SkillLine != nil
-			loading.SubagentsEdit = built.Profile().SubagentsEdit
-			loading.Windows = built.Profile().Windows
-			loading.NoCost = !built.Profile().StreamsCost
-			loading.LoginVars = built.Profile().LoginVars()
-			agents[name] = &loading
+			agents[name] = withProfile(*entry, built.Profile())
 		}
 	}
 
@@ -482,6 +476,17 @@ func (a adapters) registry() config.Adapters {
 		Hosts:    configEntries(a.hosts, hostAdapter.entryOf),
 		Agents:   agents,
 	}
+}
+
+// withProfile returns the config entry of an agent with what its profile says.
+func withProfile(entry config.Entry, profile agent.Profile) *config.Entry {
+	entry.LoadsSkills = profile.SkillLine != nil
+	entry.SubagentsEdit = profile.SubagentsEdit
+	entry.Windows = profile.Windows
+	entry.NoCost = !profile.StreamsCost
+	entry.LoginVars = profile.LoginVars()
+
+	return &entry
 }
 
 // entryOf returns the config entry of the registration.
