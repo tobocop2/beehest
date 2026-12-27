@@ -74,6 +74,9 @@ type script struct {
 	// sources are the pinned files of the run. spawn asks them whether its entry is a function of the workflow file.
 	sources *workflow.Sources
 
+	// fallbackSessions maps each session that a fallback made in this run to that fallback.
+	fallbackSessions map[string]workflow.Fallback
+
 	// counts holds the number of calls so far of each builtin, which numbers its steps.
 	counts map[string]int
 	// kinds is the table of step kinds that name accepts. It is nil, and so the table of the registry of the engine, unless a test sets it.

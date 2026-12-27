@@ -42,20 +42,33 @@ type logins struct {
 	reset    func(ctx context.Context, login string) (time.Time, bool, error)
 	// room reads the usage of every runner of the agent kind through the same reader and says whether each one has room.
 	room func(ctx context.Context) bool
+	// standing reads the usage of one runner through the same reader and says whether it has room.
+	standing func(ctx context.Context, login string) (flow.Standing, error)
+	// uses is the ledger of the engine that the counted usage of a runner reads. Only a logins value from loginsCounting has it.
+	uses *engineUses
 }
 
 // newLogins reads the projects of the config. The pool pick reads the usage of each runner through the agent entries.
 func newLogins(cfg config.Config, opts flow.Options) logins {
-	return loginsReading(cfg, readUsage(agentEntries(opts.Env)))
+	return loginsCounting(cfg, readUsage(agentEntries(opts.Env)))
+}
+
+// loginsCounting is loginsReading over a reader that counts the usage of a runner that reports none from the ledger of the engine, once the engine is bound.
+func loginsCounting(cfg config.Config, read pool.Reader) logins {
+	uses := &engineUses{}
+	picks := loginsReading(cfg, countedReader(cfg, read, uses.read, time.Now))
+	picks.uses = uses
+
+	return picks
 }
 
 // loginsReading is newLogins with the reader of the usage given. A test of the whole command gives a reader that needs no login.
 func loginsReading(cfg config.Config, read pool.Reader) logins {
 	kind, reports := defaultAgent(cfg.Runners, agentEntries(nil))
-	made := logins{projects: cfg.Projects, reset: poolReset(cfg, read)}
+	made := logins{projects: cfg.Projects, reset: poolReset(cfg, read), standing: poolStanding(cfg, read)}
 
-	// An agent with no usage report has no cap to compare and no room to tell, so its pick reads nothing.
-	if !reports {
+	// An agent with no usage report and no counted window has no cap to compare and no room to tell, so its pick reads nothing.
+	if !reports && len(countedOf(cfg.Counted, kind)) == 0 {
 		made.pool = firstFreePick(cfg.Runners, kind)
 		made.overCap = made.pool
 
@@ -213,7 +226,9 @@ func newEngineWith(ctx context.Context, cfg config.Config, opts flow.Options, ta
 		return nil, err
 	}
 
-	return table.bindRunLog(flow.NewEngine(ctx, withModules(opts), newDeps(cfg, opts, table)))
+	picks := newLogins(cfg, opts)
+
+	return table.bindRunLog(picks.bind(flow.NewEngine(ctx, withModules(opts), depsOn(cfg, opts, picks, table))))
 }
 
 // stepModules lists the step modules that the engine runs.
@@ -250,7 +265,9 @@ func newEngineOn(ctx context.Context, cfg config.Config, opts flow.Options, read
 		return nil, err
 	}
 
-	return table.bindRunLog(flow.NewEngine(ctx, withModules(opts), depsOn(cfg, opts, loginsReading(cfg, read), table)))
+	picks := loginsCounting(cfg, read)
+
+	return table.bindRunLog(picks.bind(flow.NewEngine(ctx, withModules(opts), depsOn(cfg, opts, picks, table))))
 }
 
 // commandsOf returns the sandbox of the gates and the programs of the command steps over the worktrees. scoped says whether the steps of the engine run in a systemd user scope.

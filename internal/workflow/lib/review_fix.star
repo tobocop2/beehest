@@ -73,7 +73,8 @@ def _checked_steps(steps, design_prompt):
         if type(runner) != "string":
             fail("REFUSE: the runner of the %s step of review_fix is %r, of type %s. Write a runner name, or an empty text for the pool." % (name, runner, type(runner)))
 
-        result[name] = {"model": model, "runner": runner}
+        fallback = entry.get("fallback")
+        result[name] = {"model": model, "runner": runner, "fallback": None if fallback == None else {"model": fallback["model"], "runner": fallback["runner"], "free": fallback["free"]}}
 
     return result
 
@@ -316,6 +317,7 @@ def _review_args(loop, head, violations, scope, outputs, since):
         prompt = loop.review_prompt,
         model = loop.steps["review"]["model"],
         runner = loop.steps["review"]["runner"],
+        fallback = loop.steps["review"]["fallback"],
         pin = head,
         outputs = (["verdict", "mechanism", "dependency"] if loop.design_prompt != "" else ["verdict"]) + (["open"] if loop.follow_ups == "forbid" else []) + outputs + [LEDGER_REVIEW_OUTPUT],
         output_tries = 2,
@@ -512,6 +514,7 @@ def _design_round(loop, pending, fixes, decided, outer, lane):
         prompt = loop.design_prompt,
         model = loop.steps["design"]["model"],
         runner = loop.steps["design"]["runner"],
+        fallback = loop.steps["design"]["fallback"],
         outputs = ["decision", "reason"],
         output_tries = 2,
         edits = False,
@@ -642,6 +645,7 @@ def _one_fix(loop, pending, outer, inner, lane):
         prompt = loop.fix_prompt,
         model = chosen["model"],
         runner = chosen["runner"],
+        fallback = chosen["fallback"],
         resume = lane.session if goes_on else "",
         outputs = loop.fix_outputs + LEDGER_FIX_OUTPUTS,
         inputs = {"item": loop.item, "round": round, "findings": pending.findings, "facts": loop.facts},

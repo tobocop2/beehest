@@ -108,7 +108,8 @@ func (c *limitCounts) add(limit agent.Limit) (run, overloads int) {
 // A limit that backs off has no reset time, so it waits the backoff.
 // It returns the input of the rerun, built from base, the input of the try. Its ResetPassed is true when the reset time had passed, so the rerun fails its phase when its limit has a past reset time too.
 // Its BackoffOver is true after the last wait of the backoff, so the rerun fails its phase when a limit that backs off stops it too.
-func (s *script) waitOutLimit(name string, base, in PhaseInput, ended PhaseOutput, try int, counts *limitCounts) (PhaseInput, error) {
+// A limit that moves the call to its fallback does not sleep: the fallback runs at once, and base names it for the rest of the try.
+func (s *script) waitOutLimit(name string, base *PhaseInput, in PhaseInput, ended PhaseOutput, try int, counts *limitCounts) (PhaseInput, error) {
 	run, overloads := counts.add(*ended.Limit)
 
 	record, err := runStep(s.e, s.ctx, name+"/limit"+strconv.Itoa(try)+"."+strconv.Itoa(run), func(ctx context.Context) (limitRecord, error) {
@@ -119,13 +120,32 @@ func (s *script) waitOutLimit(name string, base, in PhaseInput, ended PhaseOutpu
 			s.countFailedRun(name, try, ended.Spend)
 		}
 
-		return PhaseInput{}, err
+		return limitRecord{}, err
+	}
+
+	if in.movesToFallback(*ended.Limit) {
+		base.Login, base.Model = in.FallbackRunner, in.FallbackModel
+
+		return base.afterLimit(record).onFallback(), nil
 	}
 
 	rerun := base.afterLimit(record)
 	rerun.BackoffOver = overloads >= overloadWaits-1
 
 	return rerun, s.waitForReset(record.WaitUntil)
+}
+
+// onFallback is the input of the rerun on the fallback of the call. The session of the limited run belongs to another CLI, so the rerun starts fresh with the note of the limit in its prompt.
+// The reset time of the limited runner says nothing about the fallback, so the rerun starts with none passed.
+func (in PhaseInput) onFallback() PhaseInput {
+	if in.Limited != nil {
+		in.Prompt += "\n\n" + in.Limited.Note
+		in.Limited = nil
+	}
+
+	in.ResetPassed = false
+
+	return in
 }
 
 // limitRecordOf is the record of the run that ended at a limit. Only the note uses the diff summary, so a diff that cannot be read changes the note and keeps the record.
@@ -152,7 +172,7 @@ func (s *script) limitRecordOf(ctx context.Context, in PhaseInput, ended PhaseOu
 // dateLimit gives a limit that carries no reset time the reset time that the usage read of the pool gives for the login of the run, so the wait goes on as if the agent had given it.
 // A limit that backs off is not dated: the usage windows of the login say nothing about when the provider takes work again. The step records the dated limit, so a replay never reads the usage again. A read that knows no time leaves the limit undated, and the end of the phase fails it (see limitEnd).
 func (e *Engine) dateLimit(ctx context.Context, in PhaseInput, out *PhaseOutput) error {
-	if out.Outcome != agent.OutcomeLimited || out.Limit == nil || !out.Limit.ResetsAt.IsZero() || out.Limit.BacksOff() {
+	if out.Outcome != agent.OutcomeLimited || out.Limit == nil || !out.Limit.ResetsAt.IsZero() || out.Limit.BacksOff() || in.movesToFallback(*out.Limit) {
 		return nil
 	}
 
@@ -188,7 +208,7 @@ func undated(in PhaseInput, limit agent.Limit) error {
 // A failure in the limit step has no such rerun: a resume reads the limited run from its record and fails again.
 func limitEnd(in PhaseInput, limit agent.Limit, now time.Time) error {
 	switch {
-	case limit.BacksOff() && !in.BackoffOver:
+	case in.movesToFallback(limit), limit.BacksOff() && !in.BackoffOver:
 		return nil
 	case limit.BacksOff() || limit.ResetsAt.IsZero():
 		return undated(in, limit)

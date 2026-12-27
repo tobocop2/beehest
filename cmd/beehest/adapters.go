@@ -469,6 +469,7 @@ func (a adapters) registry() config.Adapters {
 			loading.LoadsSkills = built.Profile().SkillLine != nil
 			loading.SubagentsEdit = built.Profile().SubagentsEdit
 			loading.Windows = built.Profile().Windows
+			loading.NoCost = !built.Profile().StreamsCost
 			loading.LoginVars = built.Profile().LoginVars()
 			agents[name] = &loading
 		}
