@@ -96,6 +96,13 @@ func (j *job) release() {
 	require.NoError(j.e.t, os.WriteFile(filepath.Join(j.e.root, "release-"+j.e.tag), nil, 0o600))
 }
 
+// wait reaps the job after it ends on its own and returns its result.
+func (j *job) wait() error {
+	j.reaped = true
+
+	return j.cmd.Wait()
+}
+
 // kill stops the job and every child of it, and reaps it once. A second call does nothing.
 func (j *job) kill() {
 	j.e.t.Helper()
