@@ -46,7 +46,7 @@ func (s *script) sleep(b *starlark.Builtin, args starlark.Tuple, kwargs []starla
 // pause sleeps for the length of time. A build with Waits sleeps none, and the sleep call reports 0 seconds. The clock of the run moves by the length.
 func (s *script) pause(length time.Duration) (time.Duration, error) {
 	if s.e.deps.Waits != nil {
-		s.waitedOut(length)
+		s.reached(s.reading().Add(length))
 
 		return 0, nil
 	}

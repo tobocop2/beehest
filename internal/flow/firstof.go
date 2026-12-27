@@ -87,7 +87,7 @@ func (s *script) firstOf(b *starlark.Builtin, args starlark.Tuple, kwargs []star
 
 // firstChosen waits for what a call returns, records it as the counted step of the call, and marks a run that ended as taken.
 func (s *script) firstChosen(call firstOfCall, spawned []spawnedRun) (firstChoice, error) {
-	step := s.nextName(firstOfKind, call.label)
+	step, began := s.nextName(firstOfKind, call.label), s.at
 
 	deadline, err := s.firstDeadline(call.wait, step)
 
@@ -100,19 +100,20 @@ func (s *script) firstChosen(call firstOfCall, spawned []spawnedRun) (firstChoic
 		chosen, err = countedStep(s, firstOfKind, call.label, func(context.Context) (firstChoice, error) { return chosen, nil })
 	}
 
-	s.keepFirst(call, chosen)
+	s.keepFirst(chosen, began)
 
 	return chosen, err
 }
 
-// keepFirst notes what a call returned: the runs that ended are taken, and the timer moves the clock of the run by the timeout.
-func (s *script) keepFirst(call firstOfCall, chosen firstChoice) {
+// keepFirst notes what a call returned: the runs that ended are taken. A call that no timer ended puts the clock of the run back to where it stood at the start of
+// the call, because the number of turns before a run or a message depends on the machine.
+func (s *script) keepFirst(chosen firstChoice, began time.Time) {
 	for _, one := range chosen.Ended {
 		s.taken = append(s.taken, one.Run.Run)
 	}
 
-	if chosen.Kind == workflow.FirstTimer {
-		s.waitedOut(call.wait)
+	if chosen.Kind != workflow.FirstTimer {
+		s.at = began
 	}
 }
 
@@ -332,12 +333,15 @@ func (s *script) turnEnd(deadline time.Time, settling bool) firstLook {
 // turnOf waits out one turn that read no run that ended. It returns the message of a topic from the inbox, or the timer when the turn ended at the
 // deadline. found is false when the turn is over and the call goes on. noticed is true when an end notice ended the turn.
 func (s *script) turnOf(topics []string, seen firstLook) (chosen firstChoice, noticed, found bool, err error) {
-	got, timedOut, err := s.take(slices.Concat(topics, []string{childTopic}), s.due(time.UnixMilli(seen.Until)))
+	until := time.UnixMilli(seen.Until)
+	got, timedOut, err := s.take(slices.Concat(topics, []string{childTopic}), s.due(until))
 
 	switch {
 	case err != nil:
 		return firstChoice{}, false, false, err
 	case timedOut:
+		s.reached(until)
+
 		return firstChoice{Kind: workflow.FirstTimer}, false, seen.Last, nil
 	case got.Topic == childTopic:
 		return firstChoice{}, true, false, nil

@@ -122,7 +122,7 @@ func (s *script) receive(topic, label string, wait time.Duration) (envelope, boo
 	}
 
 	if timedOut {
-		s.waitedOut(wait)
+		s.reached(window.Until)
 	}
 
 	return got, timedOut, err

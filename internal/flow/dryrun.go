@@ -850,8 +850,13 @@ func (dryTrees) Git(dir string) proc.Runner { //nolint:ireturn // the trees cont
 }
 
 // dryRunner is the git runner of the dry run: the folder is a temporary one that the dry run made. Like every runner of gitexec, it reads no global or system git config.
+// Each commit has the time of the dry run, so two dry runs print the same commit ids.
 func dryRunner(dir string) gitexec.Runner {
-	return gitexec.New(dir, 0)
+	at := dryNow().Format(time.RFC3339)
+	runner := gitexec.New(dir, 0)
+	runner.Env = []string{"GIT_AUTHOR_DATE=" + at, "GIT_COMMITTER_DATE=" + at}
+
+	return runner
 }
 
 // dryCommands runs no program: a command call gives the dry answer that the module of its slot class declares, and exits with code 0 and prints nothing when no module owns the class.

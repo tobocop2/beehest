@@ -748,7 +748,7 @@ func (s *script) waitFor(call gatherCall, spawned []spawnedRun) (gathered, error
 	}
 
 	if slices.ContainsFunc(done.Outcomes, func(one childOutcome) bool { return one.Error == deadlineError }) {
-		s.waitedOut(call.wait)
+		s.reached(rule.end)
 	}
 
 	return done, err

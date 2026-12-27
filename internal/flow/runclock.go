@@ -2,15 +2,18 @@ package flow
 
 import "time"
 
-// reading is the time that the now builtin of the run returns, and the time that the deadlines of its waits count from.
-// With a Start it is that time plus the waits of the run that ended on their deadline, so it does not hold the time that the machine needed. Else it is the clock of the engine.
+// reading is the clock of the run: the time that the run records, that the now builtin returns, and that the deadlines of its waits count from.
+// With a Start it stands still until reached moves it, so no record holds the time that the machine needed. Else it is the clock of the engine.
 func (s *script) reading() time.Time {
 	clock := s.e.deps.Clock
-	if clock.Start.IsZero() {
+	switch {
+	case clock.Start.IsZero():
 		return clock.reading()
+	case s.at.IsZero():
+		return clock.Start
 	}
 
-	return clock.Start.Add(s.waited)
+	return s.at
 }
 
 // due returns the moment on the clock of the engine at which a deadline on the clock of the run passes. The two are the same moment unless the clock has a Start.
@@ -23,5 +26,9 @@ func (s *script) due(deadline time.Time) time.Time {
 	return clock.reading().Add(deadline.Sub(s.reading()))
 }
 
-// waitedOut notes that a wait of the run ended on its deadline, after the length of time that the workflow asked for.
-func (s *script) waitedOut(length time.Duration) { s.waited += length }
+// reached moves the clock of the run to the moment at which a wait of the run ended with nothing. Nothing else moves the clock of a run with a Start.
+func (s *script) reached(moment time.Time) {
+	if !s.e.deps.Clock.Start.IsZero() {
+		s.at = moment.UTC()
+	}
+}

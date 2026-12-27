@@ -846,7 +846,7 @@ func (s *script) hearAnswer(plan waitPlan) (heard, error) {
 		return s.hearPeople(plan)
 	}
 
-	_, err := s.endOf(plan.deadline)
+	end, err := s.endOf(plan.deadline)
 	if err == nil {
 		err = s.holdWhileOpen(plan)
 	}
@@ -856,7 +856,7 @@ func (s *script) hearAnswer(plan waitPlan) (heard, error) {
 	switch {
 	case askErr != nil:
 	case answer.timedOut:
-		s.waitedOut(plan.deadline)
+		s.reached(end)
 	default:
 		askErr = plan.asked.refusesText(answer.answer)
 	}

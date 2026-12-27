@@ -75,8 +75,8 @@ type script struct {
 	// sources are the pinned files of the run. spawn asks them whether its entry is a function of the workflow file.
 	sources *workflow.Sources
 
-	// waited is the sum of the waits of this run that ended on their deadline. The clock of a run with a Start reads it.
-	waited time.Duration
+	// at is the moment to which the waits of this run moved its clock. It is zero until the first one, and always in a run whose clock has no Start.
+	at time.Time
 
 	// counts holds the number of calls so far of each builtin, which numbers its steps.
 	counts map[string]int

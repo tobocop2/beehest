@@ -62,7 +62,7 @@ func (s *script) readStream(call streamArgs) (streamRead, error) {
 		return s.e.streamWait(ctx, call.run, call.from, s.due(window.Until))
 	})
 	if err == nil && len(read.Entries) == 0 && !read.Ended {
-		s.waitedOut(call.wait)
+		s.reached(window.Until)
 	}
 
 	return read, err

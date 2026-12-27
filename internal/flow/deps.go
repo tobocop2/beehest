@@ -273,7 +273,7 @@ type clock struct {
 	JobStop time.Duration
 	// Gone is how long a joining run waits for an engine to come back before it reports that the engine stopped.
 	Gone time.Duration
-	// Start is the time that the clock of each run starts at. With a Start, only a wait of the run that ends on its deadline moves that clock. Only the dry run sets it.
+	// Start is the time that the clock of each run starts at. With a Start, only a wait of the run that ends at its time moves that clock. Only the dry run sets it.
 	Start time.Time
 }
 
