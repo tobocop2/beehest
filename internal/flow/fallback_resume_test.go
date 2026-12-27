@@ -9,6 +9,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/agent"
+	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/store/storetest"
 )
 
 // resumeFlow runs a call with a fallback and then a call that resumes its session and names no fallback, as the note step of a capped call does.
@@ -81,6 +83,12 @@ func TestLimitWait_OnlyALimitThatDoesNotBackOffMovesTheStep(t *testing.T) {
 func TestAgentStep_AResumeKeepsTheLoginAndTheModelOnEachSideOfASwitch(t *testing.T) {
 	t.Parallel()
 
+	storetest.OnEachBackend(t, runAgentStep_AResumeKeepsTheLoginAndTheModelOnEachSideOfASwitch)
+}
+
+func runAgentStep_AResumeKeepsTheLoginAndTheModelOnEachSideOfASwitch(t *testing.T, database config.Database) {
+	t.Helper()
+
 	cases := []struct {
 		name          string
 		before, after time.Duration
@@ -95,6 +103,7 @@ func TestAgentStep_AResumeKeepsTheLoginAndTheModelOnEachSideOfASwitch(t *testing
 			t.Parallel()
 
 			rig := newAgentRig(t)
+			rig.h.opts.Database = database
 			logins := &spentPool{clock: &fallbackClock{}}
 			logins.clock.set(fallbackStart)
 
