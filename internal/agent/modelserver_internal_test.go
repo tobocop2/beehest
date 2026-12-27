@@ -59,3 +59,25 @@ func TestModelServerProblem_NamesAKeyVariableThatHoldsNoKeyAndNeverTheKey(t *tes
 	assert.Contains(t, modelServerProblem(spec, Profile{Binary: "other"}), "Remove base_url from runner local")
 	assert.Empty(t, modelServerProblem(Spec{}, Profile{}))
 }
+
+// serves is an adapter whose CLI takes the address of a model server.
+type serves struct{ Adapter }
+
+func (serves) Profile() Profile {
+	return Profile{ModelServer: func(base, _, _ string) ([]string, map[string]string) {
+		return []string{"--server"}, map[string]string{"SERVER_ADDRESS": base}
+	}}
+}
+
+func TestAtModelServer_KeepsTheVariablesOfTheLaunchAndWinsOverOneOfTheSameName(t *testing.T) {
+	t.Parallel()
+
+	spec := Spec{Adapter: serves{}, Runner: model.Runner{BaseURL: "http://127.0.0.1:1"}}
+	launch := Launch{Args: []string{"--own"}, Env: map[string]string{"SERVER_ADDRESS": "http://elsewhere.example.org", "KEPT": "yes"}}
+
+	got := atModelServer(spec, launch)
+
+	assert.Equal(t, []string{"--own", "--server"}, got.Args)
+	assert.Equal(t, map[string]string{"SERVER_ADDRESS": "http://127.0.0.1:1", "KEPT": "yes"}, got.Env)
+	assert.Equal(t, "http://elsewhere.example.org", launch.Env["SERVER_ADDRESS"], "the launch of the caller does not change")
+}

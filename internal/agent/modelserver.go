@@ -32,16 +32,11 @@ func atModelServer(spec Spec, launch Launch) Launch {
 	args, env := server(spec.Runner.BaseURL, spec.Runner.APIKeyEnv, spec.Env[spec.Runner.APIKeyEnv])
 	launch.Args = slices.Concat(launch.Args, args)
 
-	if len(env) > 0 {
-		merged := maps.Clone(env)
-		for name, value := range launch.Env {
-			if _, set := merged[name]; !set {
-				merged[name] = value
-			}
-		}
-
-		launch.Env = merged
-	}
+	// The variables of the server win over those of the launch.
+	merged := map[string]string{}
+	maps.Copy(merged, launch.Env)
+	maps.Copy(merged, env)
+	launch.Env = merged
 
 	return launch
 }
