@@ -98,6 +98,36 @@ func TestKillGroupID_EndsEachProcessOfAGroupThatAChildLeads(t *testing.T) {
 	}
 }
 
+// The parent of a group can be any member of the job, and its leader can ignore a softer signal than KILL.
+func TestKillGroupID_EndsAGroupWhoeverStartsItAndWhateverItIgnores(t *testing.T) {
+	t.Parallel()
+
+	const leads = `setpgrp 0, 0; open my $f, ">", $ARGV[0] or die; syswrite $f, "$$\n"; sleep 20`
+
+	for _, c := range []struct{ name, job, program string }{
+		{"a child of the second shell of the job", `sh -c 'perl -e "$2" "$1" & wait' sh "$1" "$2" & wait`, leads},
+		{"a child that ignores TERM", `perl -e "$2" "$1" & wait`, `$SIG{TERM} = "IGNORE"; ` + leads},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			file := filepath.Join(t.TempDir(), "ids")
+			cmd := startJob(t, c.job, file, 1, c.program)
+
+			require.NoError(t, proc.KillGroupID(cmd.Process.Pid))
+			requireEnds(t, cmd)
+
+			group := idsIn(t, file)[0]
+			t.Cleanup(func() {
+				if proc.GroupLives(group) {
+					_ = syscall.Kill(-group, syscall.SIGKILL) //nolint:errcheck // what a failed test leaves
+				}
+			})
+			assert.Eventually(t, func() bool { return !proc.GroupLives(group) }, time.Second, 10*time.Millisecond, "the group outlives the kill")
+		})
+	}
+}
+
 // A job that runs on starts its next child when the kill ends one, so the kill stops the job first.
 func TestKillGroupID_EndsAJobThatStartsAChildAsSoonAsOneEnds(t *testing.T) {
 	t.Parallel()

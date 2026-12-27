@@ -28,6 +28,7 @@ func TestKillGroupID_EndsTheJobWhateverPsPrints(t *testing.T) {
 		{"no process", "exit 0", 0, true},
 		{"a job that never stands still", `echo "$job 1 $job R"`, 2 * time.Second, false},
 		{"no answer", "exec /bin/sleep 60", 2 * time.Second, true},
+		{"no answer from a child of ps", "/bin/sleep 40; exit 0", 3 * time.Second, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			cmd := startSleep(t)

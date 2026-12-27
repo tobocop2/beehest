@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	// treeWait is the longest time that a kill waits for the end of the groups that the job started.
+	// treeWait is the time in which a kill can start a look at the process table, and the time that ps has for its answer.
 	treeWait = 2 * time.Second
 	// treePoll is the time between two looks at the process table.
 	treePoll = 2 * time.Millisecond
@@ -38,7 +38,7 @@ func KillGroupID(pgid int) error {
 	return syscall.Kill(-pgid, syscall.SIGKILL)
 }
 
-// endChildGroups kills the groups that children of the stopped job lead until they are empty, for at most treeWait.
+// endChildGroups kills the groups that children of the stopped job lead until they are empty, for about five seconds at most.
 func endChildGroups(pgid int) {
 	tree := jobTree{job: pgid, groups: map[int]bool{}}
 
@@ -153,7 +153,10 @@ func processTable() ([]process, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), treeWait)
 	defer cancel()
 
-	out, err := exec.CommandContext(ctx, "ps", "-A", "-o", "pid=,ppid=,pgid=,stat=").Output()
+	cmd := exec.CommandContext(ctx, "ps", "-A", "-o", "pid=,ppid=,pgid=,stat=")
+	cmd.WaitDelay = time.Second
+
+	out, err := cmd.Output()
 	if err != nil {
 		return nil, fmt.Errorf("read the process table: %w", err)
 	}
