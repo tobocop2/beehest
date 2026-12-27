@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -78,6 +79,70 @@ func TestOutageLog_AnErrorThatRepeatsGivesOneLineForEachIntervalWithTheCount(t *
 	assert.NotContains(t, rig.write(t, outageLine+2*time.Second, "Retrying", slog.Any("error", refusedFrom(50006))), "repeated", "the next outage starts in full")
 }
 
+// resetting is an address that reads the first message of each connection and resets it, as a tunnel with no server behind it.
+func resetting(t *testing.T) string {
+	t.Helper()
+
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = listener.Close() })
+
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+
+			tcp, ok := conn.(*net.TCPConn)
+			if !ok || tcp.SetLinger(0) != nil {
+				return
+			}
+
+			if _, err := tcp.Read(make([]byte, 8)); err != nil {
+				return
+			}
+
+			_ = tcp.Close()
+		}
+	}()
+
+	return listener.Addr().String()
+}
+
+func TestOutageLog_AnAddressThatResetsEachConnectionGivesOneLine(t *testing.T) {
+	t.Parallel()
+
+	for _, mode := range []string{"", "?sslmode=disable"} {
+		rig := newOutageRig(t)
+		address := "postgres://beehest@" + resetting(t) + "/x" + mode
+
+		for range 20 {
+			_, err := pgx.Connect(t.Context(), address)
+			require.Error(t, err)
+			rig.write(t, 0, "Retrying", slog.Any("error", err))
+		}
+
+		assert.Equal(t, 1, strings.Count(rig.text.String(), "\n"), "the driver tries with TLS and without it, and each try has a port of its own: %s", rig.text.String())
+	}
+}
+
+func TestOutageLog_APortOrAClockInTheTextOfAnErrorMakesNoNewError(t *testing.T) {
+	t.Parallel()
+
+	for _, texts := range [][2]string{
+		{"lookup db.example on 10.0.0.53:53: read udp 10.0.0.2:40001->10.0.0.53:53: i/o timeout", "lookup db.example on 10.0.0.53:53: read udp 10.0.0.2:53999->10.0.0.53:53: i/o timeout"},
+		{"certificate has expired: current time 2026-12-27T14:30:46Z is after 2026-12-27T00:00:00Z", "certificate has expired: current time 2026-12-27T14:31:02Z is after 2026-12-27T00:00:00Z"},
+	} {
+		rig := newOutageRig(t)
+
+		for index, text := range texts {
+			lines := strings.Count(rig.write(t, 0, "Retrying", slog.Any("error", fmt.Errorf("%s: %w", text, io.EOF))), "\n")
+			assert.Equal(t, 1-index, lines, text)
+		}
+	}
+}
+
 func TestOutageLog_ADifferentErrorIsNeverHidden(t *testing.T) {
 	t.Parallel()
 
@@ -94,6 +159,8 @@ func TestOutageLog_ADifferentErrorIsNeverHidden(t *testing.T) {
 		{"Retrying", []slog.Attr{slog.Any("error", refusedFor("57P01"))}},
 		{"Retrying", []slog.Attr{slog.Any("error", refusedFor("57P03"))}},
 		{"Retrying", []slog.Attr{slog.Any("error", io.ErrUnexpectedEOF)}},
+		{"Retrying", []slog.Attr{slog.Any("error", fmt.Errorf("dial tcp 10.0.0.1:5432: %w", io.EOF))}},
+		{"Retrying", []slog.Attr{slog.Any("error", fmt.Errorf("dial tcp 10.0.0.2:5432: %w", io.EOF))}},
 		{"Retrying", []slog.Attr{slog.Any("error", fmt.Errorf("write the step: %w", refusedFrom(1)))}},
 	} {
 		assert.NotEmpty(t, rig.write(t, 0, record.message, record.attrs...))

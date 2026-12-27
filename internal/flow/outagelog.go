@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -19,6 +20,9 @@ const (
 	// outageKinds is the most connection errors that the log keeps apart. Past it the log forgets them all, so each one is written in full again.
 	outageKinds = 100
 )
+
+// colonNumber is a number after a colon. The port of this machine in an address, and the minutes and seconds in a time, are such numbers: they differ for each try of one error.
+func colonNumber() *regexp.Regexp { return regexp.MustCompile(`:[0-9]+`) }
 
 // outage counts the connection errors of a database that the log has written already, so that an error that repeats gives one line for each interval.
 type outage struct {
@@ -118,7 +122,7 @@ func outageKey(record slog.Record) (string, bool) {
 		if err, ok := attr.Value.Any().(error); ok && connectionLost(err) {
 			lost = true
 
-			parts = append(parts, steadyText(err))
+			parts = append(parts, colonNumber().ReplaceAllString(err.Error(), ":"))
 		} else {
 			parts = append(parts, attr.String())
 		}
@@ -140,13 +144,4 @@ func connectionLost(err error) bool {
 	_, network := errors.AsType[*net.OpError](err)
 
 	return connect || network || errors.Is(err, pgconn.ErrConnClosed) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
-}
-
-// steadyText is the text of a connection error without the port of this machine, which differs for each connection.
-func steadyText(err error) string {
-	if network, ok := errors.AsType[*net.OpError](err); ok && network.Source != nil {
-		return strings.ReplaceAll(err.Error(), network.Source.String(), "")
-	}
-
-	return err.Error()
 }
