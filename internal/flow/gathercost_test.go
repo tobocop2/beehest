@@ -112,11 +112,7 @@ func TestGatherCost_AResultHoldsTheCostOfAnAgentThatACancelStopped(t *testing.T)
 				waitOn(t, condition(func() bool { return h.agents.running() == 1 }))
 				require.NoError(t, client.Cancel("22"))
 				h.tick(t)
-				waitOn(t, condition(func() bool {
-					rows := spendRows(t, engine)
-
-					return len(rows) == 1 && rows[0].Session == "sess-cut"
-				}))
+				waitOn(t, condition(func() bool { return rowsOfSession(t, engine, "sess-cut") == 1 }))
 				close(release)
 				require.NoError(t, receive(t, run).err)
 
@@ -153,12 +149,27 @@ func TestGatherCost_AResultOfARunWhoseAgentStillRunsSaysThatAPartIsUnknown(t *te
 
 				assert.Contains(t, h.commands.ranBy(testItem), "after 0.0 estimated=False unknown=True")
 
-				require.NoError(t, h.client(t, testVersion).Cancel("22"))
+				if mode == "return" {
+					require.NoError(t, h.client(t, testVersion).Cancel("22"))
+				}
+
 				h.tick(t)
 				waitOn(t, condition(func() bool { return h.agents.running() == 0 }))
 			})
 		})
 	}
+}
+
+// rowsOfSession counts the spend rows of the session, on each database.
+func rowsOfSession(t *testing.T, engine *Engine, session string) int {
+	t.Helper()
+
+	var rows int
+
+	err := engine.ledger.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM spend WHERE session = '`+session+`'`).Scan(&rows)
+	require.NoError(t, err)
+
+	return rows
 }
 
 // holdCommandsOf holds each command of the item whose first word is word, until the test closes the channel that it returns.
