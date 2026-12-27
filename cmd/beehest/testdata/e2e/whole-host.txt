@@ -14,6 +14,7 @@ replace origin.sh @TOOLS@ $TOOLS
 cp origin.sh fake/ssh
 subst fake/ssh
 chmod 755 fake/ssh
+chmod 755 fake/df
 chmod 755 host/systemd-run
 chmod 755 host/systemctl
 
@@ -89,6 +90,11 @@ while [ "$1" != -- ]; do shift; done
 shift 2
 cd "@WORK@/box" || exit 255
 exec /usr/bin/env -i HOME="@WORK@/box" PATH="@WORK@/host:/usr/bin:/bin:@TOOLS@" sh -c "$*"
+-- fake/df --
+#!/bin/sh
+# The engine reads the free space of this machine before it makes the folder of an item.
+PATH=/usr/bin:/bin
+exec df "$@"
 -- host/systemd-run --
 #!/bin/sh
 # It starts the job and returns, as systemd does. The file unit-<name> holds the word running, then the exit code.
