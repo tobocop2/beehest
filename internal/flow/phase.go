@@ -83,6 +83,10 @@ type PhaseInput struct {
 	// It is left out of a recorded phase for any other run.
 	ResetPassed bool `json:"reset_passed,omitempty"`
 
+	// BackoffOver is true for the rerun after the last wait of the backoff. A rerun that a limit with a backoff stops again fails.
+	// It is left out of a recorded phase for any other run.
+	BackoffOver bool `json:"backoff_over,omitempty"`
+
 	// Limited is the run that a provider limit stopped, for the rerun after the reset, and is left out of a recorded phase for any other run.
 	Limited *LostRun `json:"limited,omitempty"`
 
@@ -670,7 +674,7 @@ func noteAndNext(in PhaseInput, note string) string {
 		return strings.ReplaceAll(note, "<item>", in.Item)
 	}
 
-	return note + ". " + causeStep(in.Run, in.Item)
+	return strings.TrimSuffix(note, ".") + ". " + causeStep(in.Run, in.Item)
 }
 
 // failedStep names the step in the error of a phase. A run that a limit ended has the name of its call too, because the limit of one step is what the owner changes.

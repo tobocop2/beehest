@@ -180,7 +180,9 @@ func runOpenCodeStep(t *testing.T, rig *sandboxRig, scripted *scriptedModel, set
 	// The runner folder holds the opencode.json that a confined run seeds into its login folder. A step with no sandbox reads the global config of the home folder instead.
 	paths := []string{filepath.Join(rig.home, "login", "opencode", "opencode.json")}
 	if box == nil {
-		paths = append(paths, filepath.Join(rig.home, ".config", "opencode", "opencode.json"))
+		global := filepath.Join(rig.home, ".config", "opencode")
+		paths = append(paths, filepath.Join(global, "opencode.json"))
+		skipPluginInstall(t, global)
 	}
 
 	for _, path := range paths {
@@ -197,6 +199,15 @@ func runOpenCodeStep(t *testing.T, rig *sandboxRig, scripted *scriptedModel, set
 	require.NoError(t, err)
 
 	return opencodeRun{work: rig.work, result: result, tools: scripted.toolTexts(), requests: scripted.seen()}
+}
+
+// skipPluginInstall makes a config folder look as OpenCode 1.x leaves it after its first run. Without that, a run with a plugin first installs an npm package there,
+// and the test needs the npm registry.
+func skipPluginInstall(t *testing.T, folder string) {
+	t.Helper()
+
+	require.NoError(t, os.MkdirAll(filepath.Join(folder, "node_modules"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "package-lock.json"), []byte(`{"packages":{"":{"dependencies":{"@opencode-ai/plugin":"*"}}}}`), 0o600))
 }
 
 // pinnedOpenCode is the OpenCode version that scripts/install-opencode.sh installs.

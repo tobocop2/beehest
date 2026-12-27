@@ -22,10 +22,15 @@ const (
 	tailBytes    = 4 << 10
 	// MinSecretLen is the shortest secret value that a redactor removes. A shorter value would mask common words.
 	MinSecretLen = 8
+	// providerTextLimit is the number of characters that a message keeps of the text of a provider.
+	providerTextLimit = 300
 )
 
 // tokenShape matches an Anthropic key, the forge token prefixes ghp_, gho_, ghs_, github_pat_ and glpat-, and the Atlassian token prefix ATATT3. An Atlassian token ends in = and a checksum.
 var tokenShape = regexp.MustCompile(`(?:sk-ant-|ghp_|gho_|ghs_|github_pat_|glpat-|ATATT3)[A-Za-z0-9_=-]{8,}`)
+
+// addressLogin matches the start of an address that holds a user or a password: the scheme, then everything up to the last @ before a blank.
+var addressLogin = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)\S+@`)
 
 // redactor removes secrets from text: the exact values it holds, any token shaped like an Anthropic key or a forge token, and then whatever next removes.
 type redactor struct {
