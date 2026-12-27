@@ -351,6 +351,28 @@ func forgetResults(t *testing.T, engine *Engine) {
 	require.Positive(t, removed)
 }
 
+func TestResume_ARunWithNoKeptResultKeepsTheStepsThatPassed(t *testing.T) {
+	t.Parallel()
+
+	for name, passes := range map[string]int{"at the first try": 1, "after a refused try": 2} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newAgentRig(t)
+			rig.repliesPerCall(map[string]int{"a": passes})
+			rig.childFailsOnce()
+			flow := bodyFlow(declaredCall("a", 2) + `command(run = ["child"])` + "\n")
+			engine, client := rig.failedOnce(t, flow, errFake.Error())
+			forgetResults(t, engine)
+
+			_, err := resumeAndJoin(t, engine, client)
+
+			require.NoError(t, err)
+			assert.Len(t, rig.h.agents.seen(), passes, "the resume goes back to the failed command only")
+		})
+	}
+}
+
 func TestResume_ARunWithNoKeptResultStopsAndNamesTheWayOn(t *testing.T) {
 	t.Parallel()
 
