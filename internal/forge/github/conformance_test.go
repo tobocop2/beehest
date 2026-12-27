@@ -85,13 +85,13 @@ func conformanceServing(t *testing.T) forge.Forge {
 	whole(forgetest.NoLabelsPull, "labels")
 	whole(forgetest.NoAssigneesPull, "assignees")
 	run.Plan(toJSON(t, []fields{{"number": forgetest.Seven}}), "pr", "list")
-	seven := fields{"number": forgetest.Seven, "headRefName": forgetest.SevenBranch, "baseRefName": forgetest.SevenBase, "author": fields{"login": forgetest.SevenReviewer}, "isDraft": false, "title": forgetest.SevenTitle, "labels": labelNodes(forgetest.SevenLabel), "reviewDecision": "APPROVED", "authorAssociation": "OWNER"}
-	other := fields{"number": forgetest.OtherPull, "headRefName": "other", "baseRefName": forgetest.OtherBase, "author": fields{"login": forgetest.SevenAssignee}, "isDraft": true, "title": "Other work", "labels": labelNodes(), "reviewDecision": "", "authorAssociation": "OWNER"}
+	seven := fields{"number": forgetest.Seven, "headRefName": forgetest.SevenBranch, "baseRefName": forgetest.SevenBase, "author": fields{"login": forgetest.SevenReviewer}, "isDraft": false, "title": forgetest.SevenTitle, "labels": labelNodes(forgetest.SevenLabel), "reviewDecision": "APPROVED", "authorAssociation": "OWNER", "isCrossRepository": false}
+	other := fields{"number": forgetest.OtherPull, "headRefName": "other", "baseRefName": forgetest.OtherBase, "author": fields{"login": forgetest.SevenAssignee}, "isDraft": true, "title": "Other work", "labels": labelNodes(), "reviewDecision": "", "authorAssociation": "OWNER", "isCrossRepository": false}
 	run.PlanContaining(listPages(t, []fields{seven}, []fields{other}), "list:pullRequests(states:OPEN")
 	run.Plan(listPages(t, []fields{seven}), "-f", "b="+forgetest.SevenBase)
 	run.Plan(listPages(t, []fields{other}), "-f", "b="+forgetest.OtherBase)
 	run.Plan(listPages(t, []fields{}), "-f", "b="+forgetest.EmptyBase)
-	run.Plan(listPages(t, []fields{{"number": forgetest.OtherPull, "baseRefName": forgetest.HoleBase}}), "-f", "b="+forgetest.HoleBase)
+	run.Plan(listPages(t, []fields{{"number": forgetest.OtherPull, "baseRefName": forgetest.HoleBase, "isCrossRepository": false}}), "-f", "b="+forgetest.HoleBase)
 	run.PlanContaining(mergedPage(t, "",
 		mergedNodeOn(forgetest.MergedSevenPull, forgetest.SevenBase, "Closes #"+strconv.Itoa(forgetest.SevenIssue)),
 		mergedNodeOn(forgetest.MergedOtherPull, forgetest.OtherBase, "")), "states:MERGED")

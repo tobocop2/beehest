@@ -125,7 +125,7 @@ func pullJSON(t *testing.T, over map[string]any) model.PullRequest {
 	t.Helper()
 
 	row := map[string]any{
-		"number": pr, "state": "OPEN", "isDraft": false, "baseRefName": "main", "headRefName": "feat",
+		"number": pr, "state": "OPEN", "isDraft": false, "baseRefName": "main", "headRefName": "feat", "isCrossRepository": false,
 		"headRefOid": sha, "mergeable": "MERGEABLE", "body": "text", "author": map[string]any{"login": dev},
 		"files":   []any{map[string]any{"path": "a.go"}},
 		"commits": []any{commitJSON(dev+"@x", dev, "fix", "")},

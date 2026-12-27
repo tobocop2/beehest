@@ -347,6 +347,8 @@ A forge without the ability `posting reviews` fails the step with `ErrNoCapabili
 
 - The branch of the item must be on the remote already.
 - The forge looks for an open pull request on that branch first, and opens one only when there is none. A resume after a lost step record therefore opens no second pull request, and `created` is then false.
+- A pull request whose head is in another repository, such as a fork, does not count, for the item and for `parent`. A forge that does not say which repository holds the head fails the step.
+- The step reads the pull requests in every state, page by page. On Forgejo that read covers every pull request of the repository, and it fails when the repository has 5000 or more (100 pages of 50). Each step that finds the pull request of an item has this limit on Forgejo.
 - The step needs a forge that implements `forge.Opener` (`CreatePR`, `LinkStack`). With a forge that does not, it fails with an error that says so.
 - In a dry run it shows the dry-run pull request and writes nothing.
 
@@ -583,7 +585,7 @@ if r.state == "failure":
 
 #### `pr_history`
 
-`pr_history(name, item)` reads the pull requests of the item of the run, or of the item that `item` names, in every state and returns `pulls`. Each has `number`, `title`, `state`, `branch`, `base`, `merged_at`, `closing_comment` and `foreign`. `foreign` is true when another account than the owner wrote the pull request. The `title` of a foreign pull request is empty. So is its `branch`, except the branch of the item that the call reads, which the caller already knows. A `closing_comment` that another account wrote is empty too. A run that may hold foreign text gets all of them (see [trust](trust.md)).
+`pr_history(name, item)` reads the pull requests of the item of the run, or of the item that `item` names, in every state and returns `pulls`. Each has `number`, `title`, `state`, `branch`, `base`, `merged_at`, `closing_comment` and `foreign`. `foreign` is true when another account than the owner wrote the pull request. The `title` of a foreign pull request is empty. So is its `branch`, except the branch of the item that the call reads, which the caller already knows. The `branch` is always empty for a pull request whose head is in another repository, such as a fork: that branch is not the branch of an item, whatever its name is. A forge that does not say which repository holds the head fails the read. A `closing_comment` that another account wrote is empty too. A run that may hold foreign text gets all of them (see [trust](trust.md)).
 
 - The forge lists the pull requests on the branch of the item. For an item that is an issue number, it also lists the pull requests whose title or body names `#N`, and keeps those that name it as a whole word. The two lists join by number.
 - `closing_comment` is the body of the last comment made at or before the close of a closed or merged pull request. A comment after the close does not count. It is empty for an open one and for one with no comment until its close.
@@ -796,7 +798,7 @@ The four builtins match text. They run no command, record no step and need no re
 
 #### `pr_list`
 
-`pr_list(base, name)` reads the open pull requests of the forge and returns `pulls`. Each pull request has `number`, `branch`, `base`, `author`, `draft`, `title`, `labels`, `review_decision` and `foreign`. `foreign` is true when another account than the owner wrote the pull request. The `title` of a foreign pull request is empty unless the run may hold foreign text (see [trust](trust.md)).
+`pr_list(base, name)` reads the open pull requests of the forge and returns `pulls`. Each pull request has `number`, `branch`, `base`, `author`, `draft`, `title`, `labels`, `review_decision`, `foreign` and `cross_repository`. `foreign` is true when another account than the owner wrote the pull request. The `title` of a foreign pull request is empty unless the run may hold foreign text (see [trust](trust.md)). `cross_repository` is true when the head branch is in another repository, such as a fork. A forge that does not say which repository holds the head fails the step. A run that recorded the step before the field existed goes on with rows that lack it, so a workflow file that must resume such a run reads it with `get`.
 
 - A `base` keeps the pull requests on that base. The forge applies the base. An empty `base` keeps every open pull request.
 - A project with no forge has no pull requests.

@@ -537,7 +537,7 @@ func TestExampleMerge_AMemberWithAChildLandsThroughTheMergeThatDeletesItsBranch(
 	rig, forge := landingRound(t, nil)
 	one, three := forge.worlds["1"], forge.worlds["3"]
 	branch := "1"
-	one.children = []model.PullRequest{{Number: shipChild, BaseRefName: &branch}}
+	one.children = []model.PullRequest{{Number: shipChild, BaseRefName: &branch, CrossRepository: new(bool)}}
 
 	_, err := rig.run(t)
 

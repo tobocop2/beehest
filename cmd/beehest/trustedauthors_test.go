@@ -125,7 +125,7 @@ func TestTrustedAuthors_TheBuildGivesTheListToTheForgejoForge(t *testing.T) {
 func TestReadPull_TheFactsCarryTheAccountAndTheMarkOfTheAuthor(t *testing.T) {
 	t.Parallel()
 
-	f := &oneAuthorForge{author: model.Authored{Association: model.AssociationMember, Account: model.Account{Login: "ana", ID: 7}, Listed: true}}
+	f := &oneAuthorForge{turningForge: turningForge{opens: []int{31}}, author: model.Authored{Association: model.AssociationMember, Account: model.Account{Login: "ana", ID: 7}, Listed: true}}
 	reads := pulls{projects: map[string]config.Project{"p": {}}, forge: func(model.Project) (forge.Forge, error) { return f, nil }}
 
 	facts, err := reads.ReadPull(t.Context(), "p", "7", true)
@@ -142,10 +142,6 @@ type oneAuthorForge struct {
 	turningForge
 
 	author model.Authored
-}
-
-func (f *oneAuthorForge) PRList(context.Context, int, ...string) ([]model.PullRequest, error) {
-	return []model.PullRequest{{Number: 31}}, nil
 }
 
 func (f *oneAuthorForge) Association(context.Context, int) (model.Authored, error) {

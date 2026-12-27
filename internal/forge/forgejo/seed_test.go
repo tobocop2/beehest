@@ -265,7 +265,7 @@ func (w *world) openPulls(t *testing.T) []model.OpenPull {
 	var open []model.OpenPull
 
 	for _, row := range rows {
-		one := model.OpenPull{Number: row.Number, Branch: row.Head.Ref, Base: row.Base.Ref, Author: row.User.Login, Draft: row.Draft, Title: row.Title}
+		one := model.OpenPull{Number: row.Number, Branch: row.Head.Ref, Base: row.Base.Ref, Author: row.User.Login, Draft: row.Draft, Title: row.Title, CrossRepository: new(bool)}
 
 		for _, label := range row.Labels {
 			one.Labels = append(one.Labels, label.Name)

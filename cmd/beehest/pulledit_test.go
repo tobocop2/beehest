@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -19,13 +20,14 @@ import (
 type editForge struct {
 	forge.Forge
 
-	open   map[string]int // branch -> number of its open pull request
-	merged map[string]int // branch -> number of its merged pull request
+	open   map[string]int      // branch -> number of its open pull request
+	merged map[string]int      // branch -> number of its merged pull request
+	forks  []model.PullRequest // pull requests of other repositories, on every branch
 	titles map[int]string
 	bodies map[int]string
 	reads  []string
 	writes []string
-	// fail makes the method of that name fail with errFake: PRList, PRBody, Title, SetBody or SetTitle.
+	// fail makes the method of that name fail with errFake: BranchPulls, PRBody, Title, SetBody or SetTitle.
 	fail map[string]bool
 	// refuse makes SetBody and SetTitle refuse as a pull request of another author.
 	refuse bool
@@ -45,21 +47,22 @@ func newEditForge() *editForge {
 	return &editForge{open: map[string]int{}, merged: map[string]int{}, titles: map[int]string{}, bodies: map[int]string{}, fail: map[string]bool{}}
 }
 
-func (f *editForge) PRList(_ context.Context, _ int, args ...string) ([]model.PullRequest, error) {
-	if f.fail["PRList"] {
+func (f *editForge) BranchPulls(_ context.Context, branch string) ([]model.PullRequest, error) {
+	if f.fail["BranchPulls"] {
 		return nil, errFake
 	}
 
-	pick := f.open
-	if args[3] == "merged" {
-		pick = f.merged
+	rows := slices.Clone(f.forks)
+
+	if n, ok := f.open[branch]; ok {
+		rows = append(rows, pullIn(n, "OPEN", false))
 	}
 
-	if n, ok := pick[args[1]]; ok {
-		return []model.PullRequest{{Number: n}}, nil
+	if n, ok := f.merged[branch]; ok {
+		rows = append(rows, pullIn(n, "MERGED", false))
 	}
 
-	return nil, nil
+	return rows, nil
 }
 
 func (f *editForge) PRBody(_ context.Context, pr int) (string, error) {
@@ -159,7 +162,7 @@ func TestPullsEdit_APullRequestOfAnotherAuthorOnTheGitHubAdapterWritesNothing(t 
 	t.Parallel()
 
 	run := &proctest.Scripted{}
-	run.Plan(`[{"number":9}]`, "--state", "open")
+	run.Plan(openNine, "api", "graphql")
 	run.Plan("old-body\n", "--json", "body")
 	run.Plan("old-title\n", "issue", "view", "9")
 	run.Plan(`{"author":{"login":"dev"}}`, "--json", "author")
@@ -321,7 +324,7 @@ func TestPullsEdit_ACallThatWritesNothingShowsTheTextsOfAPullRequestOfTheOwnerOn
 func TestPullsEdit_AFailedReadOrListWritesNothing(t *testing.T) {
 	t.Parallel()
 
-	for _, failing := range []string{"PRList", "PRBody", "Title", "SetBody"} {
+	for _, failing := range []string{"BranchPulls", "PRBody", "Title", "SetBody"} {
 		f := newEditForge()
 		f.open["bb-1"] = 9
 		f.fail[failing] = true

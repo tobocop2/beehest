@@ -143,7 +143,7 @@ func TestRun_WritesNoBodyThatDiffersOnlyInItsLineEnds(t *testing.T) {
 func TestRun_AsksForTheBodyOfEachMergedPullRequest(t *testing.T) {
 	t.Parallel()
 
-	w := &world{found: []model.PullRequest{{Number: 3}}, merged: []model.PullRequest{member(7, "12", "Closes #12")}}
+	w := &world{found: []model.PullRequest{{Number: 3, CrossRepository: new(bool)}}, merged: []model.PullRequest{member(7, "12", "Closes #12")}}
 
 	_, err := roundintegration.Run(t.Context(), w, request())
 	require.NoError(t, err)

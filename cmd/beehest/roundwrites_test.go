@@ -93,7 +93,7 @@ func (f revertForge) PRList(_ context.Context, _ int, args ...string) ([]model.P
 	if !slices.Contains(args, "merged") {
 		state = "OPEN"
 
-		return []model.PullRequest{{Number: 5, State: &state}}, nil
+		return []model.PullRequest{{Number: 5, State: &state, CrossRepository: new(bool)}}, nil
 	}
 
 	revert := "revert-7"

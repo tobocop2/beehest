@@ -43,6 +43,8 @@ type labelAnswer struct {
 type refAnswer struct {
 	Ref string `json:"ref"`
 	SHA string `json:"sha"`
+	// RepoID is the repository that holds the branch. Nil means the instance sent none.
+	RepoID *int64 `json:"repo_id"`
 }
 
 // pullAnswer is one pull request as the instance prints it. A nil Draft, Mergeable, MergedAt or ClosedAt means the instance sent null or no field.
@@ -76,6 +78,15 @@ func (a pullAnswer) stateWord() string {
 	}
 
 	return strings.ToUpper(a.State)
+}
+
+// crossRepository is true when the head and the base are in two repositories, and nil when the instance did not name both.
+func (a pullAnswer) crossRepository() *bool {
+	if a.Head.RepoID == nil || a.Base.RepoID == nil {
+		return nil
+	}
+
+	return ptr(*a.Head.RepoID != *a.Base.RepoID)
 }
 
 // mergeableWord is the mergeable answer as gh names it. A pull request that the instance has not checked yet is UNKNOWN.
@@ -152,6 +163,7 @@ type viewAnswer struct {
 	BaseRefName       *string        `json:"baseRefName,omitempty"`
 	HeadRefName       *string        `json:"headRefName,omitempty"`
 	HeadRefOid        *string        `json:"headRefOid,omitempty"`
+	IsCrossRepository *bool          `json:"isCrossRepository,omitempty"`
 	MergedAt          *string        `json:"mergedAt,omitempty"`
 	ClosedAt          *string        `json:"closedAt,omitempty"`
 	UpdatedAt         *string        `json:"updatedAt,omitempty"`
@@ -165,6 +177,9 @@ type viewAnswer struct {
 	Files             *[]viewFile    `json:"files,omitempty"`
 	Commits           *[]viewCommit  `json:"commits,omitempty"`
 }
+
+// crossField is the field that tells whether the head of a pull request is in another repository.
+const crossField = "isCrossRepository"
 
 // setter copies one field of a pull request into the view.
 type setter func(view *viewAnswer, a pullAnswer)
@@ -194,6 +209,7 @@ func headSetters() map[string]setter {
 	return map[string]setter{
 		"headRefName": func(v *viewAnswer, a pullAnswer) { v.HeadRefName = some(a.Head.Ref) },
 		"headRefOid":  func(v *viewAnswer, a pullAnswer) { v.HeadRefOid = some(a.Head.SHA) },
+		crossField:    func(v *viewAnswer, a pullAnswer) { v.IsCrossRepository = a.crossRepository() },
 		"mergedAt":    func(v *viewAnswer, a pullAnswer) { v.MergedAt = a.MergedAt },
 		"closedAt":    func(v *viewAnswer, a pullAnswer) { v.ClosedAt = a.ClosedAt },
 		"updatedAt":   func(v *viewAnswer, a pullAnswer) { v.UpdatedAt = ptr(a.UpdatedAt) },
@@ -563,7 +579,7 @@ func (f *Forge) PRList(ctx context.Context, limit int, args ...string) ([]model.
 
 // historyFields are the fields of a pull request in the history reads.
 func historyFields() []string {
-	return []string{"number", fieldTitle, fieldBody, fieldState, "headRefName", "baseRefName", "mergedAt", "closedAt", fieldAuthor, "authorAssociation"}
+	return []string{"number", fieldTitle, fieldBody, fieldState, "headRefName", "baseRefName", "mergedAt", "closedAt", fieldAuthor, "authorAssociation", crossField}
 }
 
 // BranchPulls lists the pull requests in every state whose head is the branch.
@@ -630,7 +646,7 @@ func openRows(rows []pullAnswer, base string, listed model.TrustedAuthors) ([]mo
 func (a pullAnswer) open(listed model.TrustedAuthors) model.OpenPull {
 	open := model.OpenPull{
 		Number: a.Number, Branch: a.Head.Ref, Base: a.Base.Ref, Author: a.User.Login,
-		Draft: a.isDraft(), Title: a.Title, Association: model.Association(a.association()), Listed: listed.Lists(model.Account(a.User)),
+		Draft: a.isDraft(), Title: a.Title, Association: model.Association(a.association()), CrossRepository: a.crossRepository(), Listed: listed.Lists(model.Account(a.User)),
 	}
 
 	for _, one := range a.Labels {
