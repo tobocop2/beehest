@@ -128,6 +128,20 @@ func TestPullsEdit_AnItemWithNoOpenPullRequestIsRefusedAndWritesNothing(t *testi
 	assert.Empty(t, f.writes)
 }
 
+func TestPullsEdit_AnItemWithTwoOpenPullRequestsIsRefusedAndWritesNothing(t *testing.T) {
+	t.Parallel()
+
+	f := newEditForge()
+	f.forks = []model.PullRequest{pullIn(9, "OPEN", true), pullIn(10, "OPEN", true)}
+
+	got, err := openOver(f).Edit(t.Context(), "p", "bb-1", flow.EditRequest{Title: "t", Body: "b"})
+
+	require.EqualError(t, err, "the item has more than one pull request: item bb-1 has 2 open pull requests")
+	assert.Equal(t, flow.EditResult{}, got)
+	assert.Empty(t, f.reads, "no text is read when the pull request is not known")
+	assert.Empty(t, f.writes)
+}
+
 func TestPullsEdit_AMergedPullRequestIsNotWritten(t *testing.T) {
 	t.Parallel()
 
