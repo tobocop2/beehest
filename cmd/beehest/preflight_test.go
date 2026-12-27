@@ -382,6 +382,33 @@ func TestPulls_PreflightStopsAnItemForAMergedPullRequestIntoTheRoundBaseBesideOn
 	assert.Equal(t, []int{4}, f.reads, "the merge into the other base does not hide the one into the round base")
 }
 
+func TestPulls_PreflightFindsTheMergedPullRequestOfAStackedItemInTheBranchOfItsParentAndInTheBase(t *testing.T) {
+	t.Parallel()
+
+	request := preflight.Request{ExpectBase: "integration/s3", StackedOn: "1100"}
+
+	for name, tc := range map[string]struct {
+		rows  []model.PullRequest
+		reads []int
+	}{
+		"into the branch of the parent": {rows: []model.PullRequest{mergedRow(9, "integration/s2"), mergedRow(4, "1100")}, reads: []int{4}},
+		"into the base":                 {rows: []model.PullRequest{mergedRow(9, "integration/s2"), mergedRow(5, "integration/s3")}, reads: []int{5}},
+		"into neither":                  {rows: []model.PullRequest{mergedRow(9, "integration/s2")}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := mergedInto(tc.rows...)
+
+			result, err := f.over().Preflight(t.Context(), "p", "1115", request, true)
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.reads == nil, result.OK())
+			assert.Equal(t, tc.reads, f.reads)
+		})
+	}
+}
+
 func TestPulls_PreflightThatNamesNoBaseListsTheMergedPullRequestsOfEveryBase(t *testing.T) {
 	t.Parallel()
 

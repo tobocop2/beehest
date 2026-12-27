@@ -582,7 +582,7 @@ if r.state == "failure":
 
 #### `pr_history`
 
-`pr_history(name, item)` reads the pull requests of the item of the run, or of the item that `item` names, in every state and returns `pulls`. Each has `number`, `title`, `state`, `branch`, `base`, `merged_at`, `closing_comment` and `foreign`. `foreign` is true when another account than the owner wrote the pull request. The `title` and the `branch` of a foreign pull request are empty, and so is a `closing_comment` that another account wrote, unless the run may hold foreign text (see [trust](trust.md)).
+`pr_history(name, item)` reads the pull requests of the item of the run, or of the item that `item` names, in every state and returns `pulls`. Each has `number`, `title`, `state`, `branch`, `base`, `merged_at`, `closing_comment` and `foreign`. `foreign` is true when another account than the owner wrote the pull request. The `title` of a foreign pull request is empty. So is its `branch`, except the branch of the item that the call reads, which the caller already knows. A `closing_comment` that another account wrote is empty too. A run that may hold foreign text gets all of them (see [trust](trust.md)).
 
 - The forge lists the pull requests on the branch of the item. For an item that is an issue number, it also lists the pull requests whose title or body names `#N`, and keeps those that name it as a whole word. The two lists join by number.
 - `closing_comment` is the body of the last comment made at or before the close of a closed or merged pull request. A comment after the close does not count. It is empty for an open one and for one with no comment until its close.
@@ -651,7 +651,7 @@ The four steps that post public text (`item_create`, `item_comment`, `pr_comment
 
 ### `preflight`
 
-`preflight(head, base, id, name)` reads the pull request of the item `id`, or of the item of the run when `id` is left out. It returns `ok`, `stop`, `code` and `reason`. `id` is an item id, as for `pr_read`; the call refuses any other text before it reads.
+`preflight(head, base, stacked_on, id, name)` reads the pull request of the item `id`, or of the item of the run when `id` is left out. It returns `ok`, `stop`, `code` and `reason`. `id` is an item id, as for `pr_read`; the call refuses any other text before it reads.
 
 It checks, in this order:
 
@@ -670,6 +670,7 @@ The claim stops are not in `preflight`. The library function `claim_stop` holds 
 - When a branch has many closed pull requests, the call reads the newest one.
 - When the call has a `base`, only a merged pull request into that base stops the item. A merged pull request into another branch is not the pull request of the item, so an item can run again on a newer integration branch. The recovery text of a merged stop names `base`. A call with no `base` finds a merged pull request into any branch and names the base of that pull request.
 - The lookup of an open or closed pull request has no base filter.
+- `stacked_on` names the branch of the open parent of a stacked pull request. With it, a pull request passes the check of the base on that branch and on `base`, because the forge moves it to `base` when the parent merges. A merged pull request into either branch stops the item. The call reads `stacked_on` only with `base`.
 
 #### Mentions in other pull requests
 

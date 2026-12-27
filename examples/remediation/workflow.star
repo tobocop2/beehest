@@ -990,20 +990,18 @@ def issue_number(id):
 
     return 0
 
-def stacked_on_open_parent(parent):
-    """Reports whether the item has a parent whose pull request is open. The engine bases the pull request of such an item on the branch of its parent, so its base is not the base of the round.
-    Only a pull request that the owner wrote counts. The history lists every pull request that names the parent, and an open one of another account would turn the Closes line of the child into Addresses."""
+def parent_pull_state(parent):
+    """Returns the state of the pull request on the branch of the parent: "OPEN", then "MERGED", else "". With "" the item passes no parent to pr_open. Only an open one stacks the item, and then its base is not the base of the round.
+    A pull request that only names the parent is not the parent's. A parent with no pull request of its own, such as an epic, is no parent to stack on."""
     if parent.id == "":
-        return False
+        return ""
 
-    for pull in pr_history(name = "parent-history", item = parent.id).pulls:
-        if pull["foreign"]:
-            continue
+    states = [pull["state"] for pull in pr_history(name = "parent-history", item = parent.id).pulls if pull["branch"] == parent.id]
+    for state in ["OPEN", "MERGED"]:
+        if state in states:
+            return state
 
-        if pull["state"] == "OPEN":
-            return True
-
-    return False
+    return ""
 
 def closing_line(project, base, id, stacked):
     """Returns the closing line of the body of a pull request for the item `id`: Closes when the pull request goes into the trunk, Addresses for any other branch (the branch of an open parent included), so a pull request into a branch never closes an issue before the trunk gets it. An id that is no issue number gets no line."""
@@ -2741,6 +2739,8 @@ def handed_route(item, project, round_settings, handed):
         share = share,
         people = people,
         draft = struct(number = handed["pr"]),
+        # The intake accepts only a pull request on the base of the round.
+        stacked_on = "",
         # The words of the draft belong to the stream that opened it: this run has no record of them.
         words = None,
         closes = handed["closes"],
@@ -2967,11 +2967,12 @@ def _lane(item, project, round_settings):
 
     # The first checkpoint the engine can act on: the plan step makes no commit and one agent step is opaque, so the draft opens after the implement step, on the branch that the engine pushed.
     # The engine opens the draft pull request of the item once (a resume finds the open one) and,
-    # when the item has a parent, links it into the native stack of the pull request of that item. The call writes the body as given, and a pull request that exists is kept.
+    # when the pull request of the parent is open, links it into the native stack of that pull request. The call writes the body as given, and a pull request that exists is kept.
     # The body is the text that the implement step wrote and its closing line: `Closes #N` when the pull request goes into the trunk and `Addresses #N` on any other branch, the branch of an open parent included.
     # The call writes the body once, so the child returns the issues it closes, and the round audits the merge against that list. An item id that is not an issue number gets no line.
     # Only the pull request into the trunk may close an issue, so forbid_text holds the closing keywords for any other base.
-    stacked = stacked_on_open_parent(parent)
+    parent_state = parent_pull_state(parent)
+    stacked = parent_state == "OPEN"
     line = closing_line(project, base, item.id, stacked)
     words = draft_words(project, base, item, implement, line) if draft_text else None
     draft = pr_open(
@@ -2979,7 +2980,7 @@ def _lane(item, project, round_settings):
         title = words["written"]["title"] if words != None else for_owner(foreign, item.title, "Work on %s#%s" % (project.repo, item.id)),
         body = with_line(words["written"]["text"] if words != None else for_owner(foreign, item.body, ""), line),
         base = base,
-        parent = parent.id,
+        parent = parent.id if parent_state else "",
         forbid_text = public_rules(project, base),
     )
 
@@ -3000,6 +3001,7 @@ def _lane(item, project, round_settings):
         share = share,
         people = people,
         draft = draft,
+        stacked_on = parent.id if stacked else "",
         words = words,
         closes = closes_of(project, base, item.id, stacked),
         regressions = plan.regressions,
@@ -3016,7 +3018,7 @@ def _lane(item, project, round_settings):
 
 def _reviewed(item, project, round_settings, work):
     """The review loop of a lane and what follows its verdict. It returns item_value. _lane calls it after the implement step, and handed_route calls it for a pull request that another stream built.
-    `work` holds the start of the loop: `starting`, the lane whose head the first review judges (it has the field `handed` when no agent of this run made it), `draft`, the pull request with its `number`, the issues that it `closes`, `regressions`, the count that no review may exceed,
+    `work` holds the start of the loop: `starting`, the lane whose head the first review judges (it has the field `handed` when no agent of this run made it), `draft`, the pull request with its `number`, `stacked_on`, the branch of the open parent that the draft targets or an empty text, the issues that it `closes`, `regressions`, the count that no review may exceed,
     `words`, the draft_words of the pull request or None when no lane of this run writes them, `people`, the logins that may answer a hold, `basis`, the text of the approval comment about what the review judged, `implement`, the lane whose output `uncaused` is filed, and the scope, the candidates (`rounds`), the mutation command and the data of the lane."""
     base = round_settings["base"]
     foreign = work.foreign
@@ -3042,7 +3044,9 @@ def _reviewed(item, project, round_settings, work):
     # Before each review, design and fix agent, the loop reads the pull request again, with the head of the worktree, the base, the hold label and the own logins.
     # A stop in the loop ends the run as the stop at the intake does: no more agents start, and the result holds the step, the exit code and the reason.
     # The loop accepts the draft that this run opened (own_draft is its number) and stops at any other draft.
-    guard = {"base": base, "hold": "hold", "own": {"logins": [round_settings["owner"]]}, "own_draft": draft.number}
+    # A stacked draft targets the branch of the parent (stacked_on) until the parent merges, and then the forge moves it to the base of the round. The loop accepts both and stops at any other base.
+    # The gate and the reviews judge the head against the base of the round in both cases.
+    guard = {"base": base, "hold": "hold", "own": {"logins": [round_settings["owner"]]}, "own_draft": draft.number, "stacked_on": work.stacked_on}
 
     # The loop calls rise_after_review after each full review, so a rise ends the loop before the next fix lane starts. A scoped review writes no count.
     def rise_after_review(review):

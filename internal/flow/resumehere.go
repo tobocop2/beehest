@@ -281,7 +281,7 @@ func (c *Client) requireMovableRun(ctx context.Context, item string, last run) e
 	}
 
 	if state := stateOf(last.Status.Status); last.terminal() && state != runCancelled && state != runFailed {
-		return fmt.Errorf("%w: %s is %s and only a cancelled, failed or open run moves to this build. Run beehest run %s to start again", ErrWrongState, last.Status.ID, state, item) //nolint:misspell // user-facing state word, same as runCancelled
+		return fmt.Errorf("%w: %s is %s and only a cancelled, failed or open run moves to this build. %s", ErrWrongState, last.Status.ID, state, startStep(last, item)) //nolint:misspell // user-facing state word, same as runCancelled
 	}
 
 	return c.requireNoLiveHolder(ctx, item, last)
@@ -295,12 +295,12 @@ func (c *Client) requireSameSteps(item string, last run) error {
 
 	was, readErr := readVersions(stored)
 	if readErr != nil && looksLikeModuleList(stored) {
-		return fmt.Errorf("%w: %s was recorded under a step list that is not valid: %w. %sStart the item again: beehest run %s", errStranded, last.Status.ID, readErr, endFailedFirst(last, item), item)
+		return fmt.Errorf("%w: %s was recorded under a step list that is not valid: %w. %s", errStranded, last.Status.ID, readErr, startItemAgain(last, item))
 	}
 
 	if readErr != nil {
-		return fmt.Errorf("%w: %s was recorded under %s and this build has %s. A run cannot replay under another step list. %sStart the item again: beehest run %s",
-			errStranded, last.Status.ID, describeStepList(stored), describeStepList(now), endFailedFirst(last, item), item)
+		return fmt.Errorf("%w: %s was recorded under %s and this build has %s. A run cannot replay under another step list. %s",
+			errStranded, last.Status.ID, describeStepList(stored), describeStepList(now), startItemAgain(last, item))
 	}
 
 	current, _ := parseVersions(now)
@@ -318,17 +318,8 @@ func requireSameInbox(item string, last run, was, current map[string]int) error 
 	}
 
 	return fmt.Errorf("%w: %s was recorded with the inbox module at %s, and this build has %s. The build that started the run holds its messages, so the run cannot move here. "+
-		"Nothing changed. Finish the run on the build that started it, or %sstart the item again on this one: beehest run %s",
-		errStranded, last.Status.ID, describeModule(moduleInbox, was), describeModule(moduleInbox, current), endThere(last, item), item)
-}
-
-// endThere says how to end a run that this build cannot cancel, and is empty for a run that has nothing left to end.
-func endThere(last run, item string) string {
-	if last.terminal() && !last.failed() {
-		return ""
-	}
-
-	return fmt.Sprintf("end it there with %s and ", cancelCommand(last, item))
+		"Nothing changed. Finish the run on the build that started it, or %s",
+		errStranded, last.Status.ID, describeModule(moduleInbox, was), describeModule(moduleInbox, current), startHere(last, item))
 }
 
 // requireUsedModulesSame refuses a run that recorded a step of a module whose version differs between the stored list and this build.
@@ -348,8 +339,8 @@ func (c *Client) requireUsedModulesSame(item string, last run, was, current map[
 	}
 
 	if module, changed := changedModule(modulesUsed(names), was, current); changed {
-		return fmt.Errorf("%w: %s recorded steps of the %s module at %s and this build has %s. A run cannot replay under another step list. %sStart the item again: beehest run %s",
-			errStranded, last.Status.ID, module, describeModule(module, was), describeModule(module, current), endFailedFirst(last, item), item)
+		return fmt.Errorf("%w: %s recorded steps of the %s module at %s and this build has %s. A run cannot replay under another step list. %s",
+			errStranded, last.Status.ID, module, describeModule(module, was), describeModule(module, current), startItemAgain(last, item))
 	}
 
 	return requireSameStartModules(item, last, was, current)
@@ -360,8 +351,8 @@ func (c *Client) requireUsedModulesSame(item string, last run, was, current map[
 func requireSameStartModules(item string, last run, was, current map[string]int) error {
 	if _, changed := changedModule([]string{moduleForge}, was, current); changed {
 		return fmt.Errorf("%w: %s was recorded with the forge module at %s, and this build has %s. This build reads who wrote the item in the step %q "+
-			"before the claim, so the run cannot replay here. Finish the run on the build that started it, or start the item again: beehest run %s",
-			errStranded, last.Status.ID, describeModule(moduleForge, was), describeModule(moduleForge, current), originStepName, item)
+			"before the claim, so the run cannot replay here. Finish the run on the build that started it, or %s",
+			errStranded, last.Status.ID, describeModule(moduleForge, was), describeModule(moduleForge, current), originStepName, startHere(last, item))
 	}
 
 	return requireSameRoundModule(item, last, was, current)
@@ -379,8 +370,8 @@ func requireReplayableSteps(item string, last run, names []string) error {
 		owner = fmt.Sprintf("an older build recorded it for the %s module, and this build does not record it", module)
 	}
 
-	return fmt.Errorf("%w: %s recorded the step %q, and %s. A run cannot replay under another step list. %sStart the item again: beehest run %s",
-		errStranded, last.Status.ID, step, owner, endFailedFirst(last, item), item)
+	return fmt.Errorf("%w: %s recorded the step %q, and %s. A run cannot replay under another step list. %s",
+		errStranded, last.Status.ID, step, owner, startItemAgain(last, item))
 }
 
 // requireSameRoundModule refuses a run of a round item when the round module changed. Every round run uses the module, because its version covers the step
@@ -395,8 +386,8 @@ func requireSameRoundModule(item string, last run, was, current map[string]int) 
 	}
 
 	return fmt.Errorf("%w: %s is a run of a round item, recorded with the round module at %s, and this build has %s. This build makes the worktree in the step %q "+
-		"before the workflow file runs, so the run cannot replay here. Finish the run on the build that started it, or start the item again: beehest run %s",
-		errStranded, last.Status.ID, describeModule(moduleRound, was), describeModule(moduleRound, current), treeMakeStepName, item)
+		"before the workflow file runs, so the run cannot replay here. Finish the run on the build that started it, or %s",
+		errStranded, last.Status.ID, describeModule(moduleRound, was), describeModule(moduleRound, current), treeMakeStepName, startHere(last, item))
 }
 
 // stepNames reads the names of the steps that a run recorded.
