@@ -685,20 +685,27 @@ func TestEngineLock_AReleaseWaitsForTheServerToEndTheSession(t *testing.T) {
 		near, far := net.Pipe()
 		held := watched(near)
 
-		var over atomic.Bool
+		var (
+			over    atomic.Bool
+			goodbye error
+		)
 
-		go func() {
-			_, err := io.ReadFull(far, make([]byte, 5))
-			assert.NoError(t, err)
+		served := inBackground(func() {
+			_, goodbye = io.ReadFull(far, make([]byte, 5))
 
 			time.Sleep(lockBye / 2)
 			over.Store(true)
 
 			_ = far.Close()
-		}()
+		})
 
 		held.leave()
-		assert.True(t, over.Load(), "the server ended the session before the release returned")
+
+		waited := over.Load()
+
+		<-served
+		require.NoError(t, goodbye, "the release says goodbye to the server")
+		assert.True(t, waited, "the server ended the session before the release returned")
 	})
 }
 
