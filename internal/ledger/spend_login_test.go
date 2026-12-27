@@ -116,3 +116,37 @@ func TestSpend_ACallOnAClosedLedgerIsNotRecorded(t *testing.T) {
 
 	require.ErrorContains(t, held.StartCall(t.Context(), loginCall("c1", "oc-1", epoch)), "record the agent call c1 in the ledger")
 }
+
+// A ledger of the last release has the current schema version and no spend_login table.
+func TestOpen_ALedgerWithNoLoginTableGainsItAndKeepsItsSpend(t *testing.T) {
+	t.Parallel()
+
+	storetest.OnEachBackend(t, runOpen_ALedgerWithNoLoginTableGainsItAndKeepsItsSpend)
+}
+
+func runOpen_ALedgerWithNoLoginTableGainsItAndKeepsItsSpend(t *testing.T, database config.Database) {
+	t.Helper()
+
+	dir := t.TempDir()
+	ctx := t.Context()
+	first := openLedgerOn(t, database, dir)
+	require.NoError(t, first.StartCall(ctx, aCall("old", "t", "12", "agent:fix#1", epoch)))
+	require.NoError(t, first.EndCall(ctx, "old", "s", sql.NullFloat64{Float64: 1.5, Valid: true}))
+
+	_, err := first.DB().ExecContext(ctx, `DROP TABLE spend_login`)
+	require.NoError(t, err)
+	require.NoError(t, first.Close())
+
+	held := openLedgerOn(t, database, dir)
+
+	spent, err := held.TreeSpend(ctx, "t")
+	require.NoError(t, err)
+	assert.Equal(t, Sum{Dollars: 1.5}, spent)
+
+	require.NoError(t, held.StartCall(ctx, loginCall("new", "oc-1", epoch)))
+	require.NoError(t, held.EndCall(ctx, "new", "s", sql.NullFloat64{Float64: 2, Valid: true}))
+
+	uses, err := held.UsesOf(ctx, "oc-1", epoch)
+	require.NoError(t, err)
+	assert.Equal(t, []Use{{At: epoch, Cost: 2}}, uses, "a call of the older file has no login and counts for none")
+}

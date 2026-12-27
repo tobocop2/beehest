@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -72,5 +73,56 @@ func TestLimitWait_OnlyALimitThatDoesNotBackOffMovesTheStep(t *testing.T) {
 		"a provider that is overloaded now": {agent.Limit{Kind: agent.LimitOverload}, false},
 	} {
 		assert.Equal(t, tc.moves, in.movesToFallback(tc.limit), name)
+	}
+}
+
+// TestAgentStep_AResumeKeepsTheLoginAndTheModelOnEachSideOfASwitch kills the engine after the first of two calls ran and before its result is read.
+// The pool changes while the engine is down. The first call keeps its record, and only the second call picks anew.
+func TestAgentStep_AResumeKeepsTheLoginAndTheModelOnEachSideOfASwitch(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name          string
+		before, after time.Duration
+		want          string
+	}{
+		{"killed on the fallback, the pool has room at the resume", time.Hour, 0, "oc-free/free-model,alice/paid"},
+		{"killed on the pick, the pool is spent at the resume", 0, time.Hour, "alice/paid,oc-free/free-model"},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newAgentRig(t)
+			logins := &spentPool{clock: &fallbackClock{}}
+			logins.clock.set(fallbackStart)
+
+			if c.before > 0 {
+				logins.until = fallbackStart.Add(c.before)
+			}
+
+			rig.h.wall = logins.clock.now
+			rig.h.picker = logins
+			rig.reply("", exited)
+
+			call := `agent(name = "%s", prompt = "prompts/a.md", model = "paid", ` + fallbackArg + `)`
+			file := flowFile(t, "def main(item):\n    "+fmt.Sprintf(call, "c0")+"\n    "+fmt.Sprintf(call, "c1")+"\n", "Do the work.\n")
+
+			rig.crashAfterThePhaseEnded(t, file)
+
+			// The pool is now the other way round: room for the first case, spent for the second.
+			logins.clock.set(fallbackStart.Add(2 * time.Hour))
+
+			if c.after > 0 {
+				logins.until = logins.clock.now().Add(c.after)
+			}
+
+			_, err := rig.h.engine(t).RunFile(testItem, testProject, file, modeOff())
+
+			require.NoError(t, err)
+			assert.Equal(t, c.want, ranOn(rig.h.agents.seen()), "no call runs twice, and the finished call keeps its login and its model")
+			assert.Equal(t, 2, logins.pickCount, "the resume picks no login for the finished call")
+		})
 	}
 }
