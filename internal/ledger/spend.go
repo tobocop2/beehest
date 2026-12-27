@@ -166,8 +166,9 @@ func (l *Ledger) UnpricedOfRun(ctx context.Context, run string) ([]Unpriced, err
 	return sum.Unpriced, err
 }
 
-// RunExecutions lists the executions of one run in the order that they started. An execution that runs in this process is not one of them.
-func (l *Ledger) RunExecutions(ctx context.Context, run string) ([]Execution, error) {
+// RunExecutions lists the executions of one run in the order that they started. An execution that runs in this process is not one of them,
+// and running is true when the run has one, so its cost is in no row of the list.
+func (l *Ledger) RunExecutions(ctx context.Context, run string) (ended []Execution, running bool, err error) {
 	return l.executions(ctx, spendRows+`run_id = $1 ORDER BY at, call`, run)
 }
 
@@ -179,20 +180,20 @@ const spendFailure = "sum the spend in the ledger: %w"
 
 // sum sums the cost of the spend rows that query selects with args.
 func (l *Ledger) sum(ctx context.Context, query string, args ...any) (Sum, error) {
-	executions, err := l.executions(ctx, query, args...)
+	executions, _, err := l.executions(ctx, query, args...)
 
 	return SumOf(executions), err
 }
 
 // executions reads the spend rows that query selects with args. The query is spendRows and a condition. The row of an execution that this process runs is left out,
-// and the row of one that ends now holds what it ended with.
-func (l *Ledger) executions(ctx context.Context, query string, args ...any) ([]Execution, error) {
+// and the row of one that ends now holds what it ended with. running is true when a row was left out.
+func (l *Ledger) executions(ctx context.Context, query string, args ...any) (kept []Execution, running bool, err error) {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
 
 	rows, err := l.db.QueryContext(ctx, query, args...)
 	if err != nil {
-		return nil, fmt.Errorf(spendFailure, err)
+		return nil, false, fmt.Errorf(spendFailure, err)
 	}
 
 	var executions []Execution
@@ -200,13 +201,16 @@ func (l *Ledger) executions(ctx context.Context, query string, args ...any) ([]E
 	for rows.Next() {
 		execution, err := scanExecution(rows)
 		if err != nil {
-			return nil, errors.Join(fmt.Errorf(spendFailure, err), rows.Close())
+			return nil, false, errors.Join(fmt.Errorf(spendFailure, err), rows.Close())
 		}
 
 		executions = append(executions, execution)
 	}
 
-	return asMarked(executions, l.running), errors.Join(rows.Err(), rows.Close())
+	read := len(executions)
+	kept = asMarked(executions, l.running)
+
+	return kept, len(kept) < read, errors.Join(rows.Err(), rows.Close())
 }
 
 // asMarked leaves out the executions that still run, and gives each one that ends now the session and the cost that it ended with.

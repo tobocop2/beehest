@@ -86,6 +86,8 @@ type spawnedRun struct {
 	Retries int `json:"retries,omitempty"`
 	// StartLimited says that the run waits for the start limit of its project: a lane of a round whose project sets lane_start_gap_minutes.
 	StartLimited bool `json:"start_limited,omitempty"`
+	// earlier holds the ids of the failed attempts before this run, for the cost of its result. No record holds it: a replay of the starts again rebuilds it.
+	earlier []string
 }
 
 // childOutcome is how one spawned run ended, as the gather step records it. Error is empty for a run that succeeded.
@@ -817,15 +819,15 @@ func (e *Engine) waitDone(parent parentRun, looks []look, fired raiseResult) (ga
 	return done, true, err
 }
 
-// priced builds the output of the gather step from the reads of runs that ended, with the spend of each run and of every run below it.
+// priced builds the output of the gather step from the reads of runs that ended, with the spend of each attempt of each run and of every run below it.
 // The spend is read once, when the wait is over, so a poll of the wait walks no tree.
 func (e *Engine) priced(parent parentRun, used []look, fired raiseResult) (gathered, error) {
 	priced := slices.Clone(used)
 
 	for i := range priced {
-		spent, err := runAndBelowSpend(e.store(), priced[i].ref.Run)
+		spent, err := e.attemptsSpend(priced[i].ref)
 		if err != nil {
-			return gathered{}, fmt.Errorf("read the spend of run %s: %w", priced[i].ref.Run, err)
+			return gathered{}, err
 		}
 
 		out := &priced[i].out
@@ -833,6 +835,22 @@ func (e *Engine) priced(parent parentRun, used []look, fired raiseResult) (gathe
 	}
 
 	return settled(parent, priced, fired), nil
+}
+
+// attemptsSpend sums the spend of the run of ref and of each failed attempt before it.
+func (e *Engine) attemptsSpend(ref spawnedRun) (agent.Spend, error) {
+	var spent agent.Spend
+
+	for _, run := range slices.Concat(ref.earlier, []string{ref.Run}) {
+		own, err := e.runAndBelowSpend(run)
+		if err != nil {
+			return agent.Spend{}, fmt.Errorf("read the spend of run %s: %w", run, err)
+		}
+
+		spent = spent.Plus(own)
+	}
+
+	return spent, nil
 }
 
 // raiseResult is what a raise did: trigger is the index of the first run that ended without success, or -1, and canceled holds the ids of the runs the raise canceled.

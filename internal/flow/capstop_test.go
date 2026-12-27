@@ -88,21 +88,30 @@ func TestCapStop_TheTreeSumReportsTheReadThatFailedAtEachLevel(t *testing.T) {
 	engine := deepTree(t, newAgentRig(t))
 	root := runID("1", 1)
 
-	// The sum of the root reads: steps of 1, children of 1, steps of 2, children of 2, steps of 3, children of 3.
+	// The sum of the root reads, for each of 1, 2 and 3: its steps, the start of its run for its lost agent runs, and its children.
+	whole := engine.ctx
+
 	for read, words := range map[int]string{
 		1: "read the steps of " + root,
-		2: "list the item runs",
-		3: "read the steps of " + runID("2", 1),
-		4: "list the item runs",
-		5: "read the steps of " + runID("3", 1),
+		2: "read the lost agent runs of " + root,
+		3: "list the item runs",
+		4: "read the steps of " + runID("2", 1),
+		5: "read the lost agent runs of " + runID("2", 1),
 		6: "list the item runs",
+		7: "read the steps of " + runID("3", 1),
+		8: "read the lost agent runs of " + runID("3", 1),
+		9: "list the item runs",
 	} {
-		_, err := runAndBelowSpend(viewOf(&failingRead{Context: engine.ctx, at: read}, engine.dir), root)
+		engine.ctx = &failingRead{Context: whole, at: read}
+		_, err := engine.runAndBelowSpend(root)
 		require.ErrorContains(t, err, words, "read %d", read)
 		require.ErrorContains(t, err, "the store failed", "read %d", read)
 	}
 
-	spent, err := runAndBelowSpend(viewOf(&failingRead{Context: engine.ctx}, engine.dir), root)
+	engine.ctx = &failingRead{Context: whole}
+	spent, err := engine.runAndBelowSpend(root)
+	engine.ctx = whole
+
 	require.NoError(t, err, "no read fails")
 	assert.InDelta(t, 6.0, spent.Cost, 0)
 }
@@ -297,7 +306,7 @@ func TestCapStop_AReadThatFailsReachesTheCallerWithItsWords(t *testing.T) {
 
 	engine := stoppedTree(t)
 
-	_, err := runAndBelowSpend(engine.store(), runID("1", 1))
+	_, err := engine.runAndBelowSpend(runID("1", 1))
 	require.ErrorContains(t, err, "read the steps of "+runID("1", 1))
 
 	_, err = itemRuns(viewOf(engine.ctx, engine.dir), dbos.WithFilterParentWorkflowID(runID("1", 1)))

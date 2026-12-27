@@ -93,7 +93,7 @@ func runRefusedFlow(t *testing.T, f refusedFlow, refuse func(*sql.DB)) refusedOu
 
 	_, out.resumed = resumeAndJoin(t, engine, h.client(t, testVersion))
 
-	spend, err := runAndBelowSpend(engine.store(), testRun)
+	spend, err := engine.runAndBelowSpend(testRun)
 	require.NoError(t, err)
 
 	out.agents, out.cost = len(h.agents.seen()), spend.Cost
