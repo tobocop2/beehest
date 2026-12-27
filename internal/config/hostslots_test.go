@@ -107,7 +107,7 @@ func TestConfig_AHostBlockRefusesASlotCountThatIsNotAWholeNumberAboveZero(t *tes
 		{"negative", `{"bench": 2, "mutation": -1}`, "`host.slots` class \"mutation\" must be above zero and at most 1048576; got -1"},
 		{"huge", `{"bench": 17179869184}`, "`host.slots` class \"bench\" must be above zero and at most 1048576; got 17179869184"},
 		{"beyond 64 bits", `{"bench": 1180591620717411303424}`, "`host.slots` class \"bench\" must be above zero and at most 1048576"},
-		{"text", `{"mutation": "1"}`, "`host.slots` class \"mutation\" holds a string, want a whole number above zero"},
+		{"text", `{"mutation": "1"}`, "`host.slots` class \"mutation\" is \"1\", want a whole number above zero or \"all\""},
 		{"fraction", `{"mutation": 1.5}`, "`host.slots` class \"mutation\" holds a float, want a whole number above zero"},
 		{"blank class", `{" ": 1}`, "`host.slots` has the class \" \". Use letters, digits"},
 		{"class with a colon", `{"a:b": 1}`, "`host.slots` has the class \"a:b\""},

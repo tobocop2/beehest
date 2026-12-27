@@ -144,7 +144,7 @@ func TestACallThatNeedsTheWorkRootFailsWhenTheRootCannotBeRead(t *testing.T) {
 	assert.Equal(t, model.JobUnknown, state)
 
 	require.Error(t, h.Cancel(t.Context(), "beehest-x"))
-	require.Error(t, h.Drain(t.Context()))
+	require.Error(t, h.Drain(t.Context(), model.DrainNote{}))
 	require.Error(t, h.Resume(t.Context()))
 
 	bare, err := ssh.New("gates", config(), m.SSH())
@@ -155,8 +155,8 @@ func TestACallThatNeedsTheWorkRootFailsWhenTheRootCannotBeRead(t *testing.T) {
 func TestDrainAndResume_AFailedCommandIsAnError(t *testing.T) {
 	t.Parallel()
 
-	h, _, _ := newHost(t, machineWith(map[string]int{"touch": failed}, nil), config())
-	require.ErrorIs(t, h.Drain(t.Context()), link.ErrCommand)
+	h, _, _ := newHost(t, machineWith(map[string]int{"sh -c (set -C": failed}, nil), config())
+	require.ErrorIs(t, h.Drain(t.Context(), model.DrainNote{}), link.ErrCommand)
 
 	h, _, _ = newHost(t, machineWith(map[string]int{"rm": failed}, nil), config())
 	require.ErrorIs(t, h.Resume(t.Context()), link.ErrCommand)

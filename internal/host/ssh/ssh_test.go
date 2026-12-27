@@ -92,7 +92,7 @@ func TestSubmit_ADrainingHostTakesNoJob(t *testing.T) {
 	m := sshtest.New(hosttest.Working)
 	h, _, _ := newHost(t, m, config())
 
-	require.NoError(t, h.Drain(t.Context()))
+	require.NoError(t, h.Drain(t.Context(), model.DrainNote{}))
 
 	_, err := h.Submit(t.Context(), model.JobSpec{Name: "x", Command: "x"})
 

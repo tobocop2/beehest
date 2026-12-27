@@ -181,6 +181,10 @@ func localHostConfig(raw rawHost) (*model.HostConfig, error) {
 		raw.MaxRun = DefaultLocalMaxRun.String()
 	}
 
+	if class := raw.Slots.wholeClass(); class != "" {
+		return nil, refuseAt(raw.At, "`host.slots` class %q is %q, and beehest cannot hold back the agents on this machine. Use a count.", class, wholeHostText)
+	}
+
 	host := model.HostConfig{Local: true}
 	if err := fillKeys(raw, &host); err != nil {
 		return nil, err
@@ -223,6 +227,10 @@ func buildHostConfig(raw rawHost, registry Adapters) (*model.HostConfig, error) 
 func checkProviderKeys(raw rawHost, provider model.HostProvider, entry *Entry, registry Adapters) error {
 	if err := checkBlocks(raw, provider, entry); err != nil {
 		return err
+	}
+
+	if class := raw.Slots.wholeClass(); class != "" && !entry.WholeHost {
+		return refuseAt(raw.At, "`host.slots` class %q is %q, and only the provider %s takes it. Use a count.", class, wholeHostText, providersThat(registry, func(entry *Entry) bool { return entry.WholeHost }))
 	}
 
 	return checkAdmissionKeys(raw, provider, entry, registry)

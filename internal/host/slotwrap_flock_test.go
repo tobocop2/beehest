@@ -40,13 +40,14 @@ func TestSlotWrap_AJobWhoseFlockCannotRunOrFailsEndsAndSaysWhy(t *testing.T) {
 	t.Parallel()
 
 	for name, test := range map[string]struct {
-		flock     string
-		admission host.Admission
-		status    int
-		says      string
+		flock  string
+		onHost bool
+		status int
+		says   string
 	}{
 		"no flock":                   {status: 127, says: "Install util-linux (flock) on the host"},
-		"no flock and an admission":  {admission: host.Admission{MaxPressure: 50}, status: 127, says: "Install util-linux (flock) on the host"},
+		"no flock for a host job":    {onHost: true, status: 127, says: "each job on this host needs. Install util-linux (flock) on the host"},
+		"a host job and a bad flock": {onHost: true, flock: "exit 65", status: 65, says: "cannot take a lock of this host: flock ended with exit 65"},
 		"a flock that cannot be run": {flock: "exit 126", status: 126, says: "Install util-linux (flock) on the host"},
 		"a flock that fails":         {flock: "exit 65", status: 65, says: "flock ended with exit 65"},
 	} {
@@ -54,8 +55,13 @@ func TestSlotWrap_AJobWhoseFlockCannotRunOrFailsEndsAndSaysWhy(t *testing.T) {
 			t.Parallel()
 
 			dir := t.TempDir()
-			marker := filepath.Join(dir, "m")
-			script := host.SlotWrapAdmitting(model.Slot{Class: "bench", Count: 1}, test.admission, model.ShellQuote(filepath.Join(dir, "slots", "bench")), model.ShellQuote(marker), "echo ran")
+			marker := filepath.Join(dir, "m.waiting")
+			slot := model.Slot{Class: "bench", Count: 1}
+			script := host.SlotWrap(slot, model.ShellQuote(filepath.Join(dir, "slots", "bench")), model.ShellQuote(marker), "echo ran")
+
+			if test.onHost {
+				script = host.HostJob{Slot: slot, State: dir, Unit: "m", Command: "echo ran"}.Script()
+			}
 
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
@@ -77,8 +83,7 @@ func TestSlotWrap_AJobWhoseFlockCannotRunOrFailsEndsAndSaysWhy(t *testing.T) {
 			require.ErrorAs(t, err, &exit)
 			assert.Equal(t, test.status, exit.ExitCode(), out.String())
 			assert.Contains(t, out.String(), test.says)
-			assert.Contains(t, out.String(), "class bench")
-			assert.NotContains(t, out.String(), "waiting for a slot")
+			assert.NotContains(t, out.String(), "waiting for")
 			assert.NotContains(t, out.String(), "ran\n")
 			assert.NoFileExists(t, marker)
 		})

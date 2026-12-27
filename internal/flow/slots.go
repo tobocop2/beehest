@@ -19,9 +19,11 @@ var errNoSlots = errors.New("the build has no slot classes, so a command call ca
 var errGateClass = errors.New("the slot class \"gate\" belongs to the gates, so a command call cannot name it. Use another class in `slots`")
 
 // SlotGrant is what a host gives to a slot class: the host that runs the job, and how many jobs of the class it runs at once.
+// WholeHost is true for a class whose jobs run with nothing beside them on the host.
 type SlotGrant struct {
-	Host  string
-	Count int
+	Host      string
+	Count     int
+	WholeHost bool
 }
 
 // queueSlotCommand runs the command of request as a host job and waits for it. At most Count jobs of the class of the request run on the host at once:
@@ -33,7 +35,7 @@ func (e *Engine) queueSlotCommand(run dbos.Context, request CommandRequest) (Com
 		return CommandOutput{}, err
 	}
 
-	in := ExclusiveInput{Kind: kindCommand, Run: workflowID(run), RunItem: request.Item, Project: request.Project, Item: request.Item, HostKey: hostKeyPrefix + grant.Host, SlotCount: grant.Count, Request: request}
+	in := ExclusiveInput{Kind: kindCommand, Run: workflowID(run), RunItem: request.Item, Project: request.Project, Item: request.Item, HostKey: hostKeyPrefix + grant.Host, SlotCount: grant.Count, WholeHost: grant.WholeHost, Request: request}
 
 	var out ExclusiveOutput
 

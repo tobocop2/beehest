@@ -467,3 +467,65 @@ func TestCommand_ARestartKeepsTheLimitOfAClassForTheJobThatWasRunning(t *testing
 func entriesOf(log []string, want string) int {
 	return len(slices.DeleteFunc(slices.Clone(log), func(s string) bool { return s != want }))
 }
+
+func TestCommand_ARequestOfAClassThatTakesNoWholeHostHasTheRecordOfToday(t *testing.T) {
+	t.Parallel()
+
+	text, err := json.Marshal(ExclusiveInput{Kind: kindCommand, SlotCount: 1, Request: CommandRequest{SlotClass: "mutation"}})
+
+	require.NoError(t, err)
+	assert.NotContains(t, string(text), "hole", "an input that a build of today stored and one of this build are the same text")
+}
+
+func TestWholeHost_AReplayKeepsTheWholeFlagOfTheRecord(t *testing.T) {
+	t.Parallel()
+
+	for name, build := range map[string]func(*testing.T) *harness{"sqlite": newHarness, "postgres": postgresHarness} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			jobs := newSlotJobs("w1")
+			jobs.started = make(chan string, 2)
+			h := build(t)
+			h.commands.before = jobs.hold
+			h.slots = func(_, _, _ string) (SlotGrant, error) { return SlotGrant{Host: "box", Count: 1, WholeHost: true}, nil }
+
+			first, err := NewEngine(t.Context(), h.opts, h.deps())
+			require.NoError(t, err)
+			require.NoError(t, first.Launch())
+
+			ended := runSlotItem(t, first, testItem, slotFlow("w1", "bench"))
+			require.Equal(t, "w1", receive(t, jobs.started))
+			require.NoError(t, first.Shutdown(t.Context()))
+			require.Error(t, receive(t, ended))
+
+			if name == "postgres" {
+				h.opts.Database = sameDatabase(t, h.opts.Database)
+			}
+
+			// The config of the second start gives the class a plain count.
+			h.slots = func(_, _, _ string) (SlotGrant, error) { return SlotGrant{Host: "box", Count: 1}, nil }
+			second := engineOn(t, h, h.deps())
+
+			require.Equal(t, "w1", receive(t, jobs.started), "the job that ran is recovered")
+			jobs.let("w1")
+
+			last, found, err := latestRun(viewOf(second.ctx, second.dir), testItem)
+			require.NoError(t, err)
+			require.True(t, found)
+
+			handle, err := dbos.RetrieveWorkflow[ItemResult](second.ctx, last.Status.ID)
+			require.NoError(t, err)
+
+			_, err = resultOfHandle(t, handle)
+			require.NoError(t, err)
+
+			require.Len(t, h.commands.requests, 2)
+
+			for _, request := range h.commands.requests {
+				assert.True(t, request.WholeHost, "the recovered job takes the whole host as its record says")
+				assert.Equal(t, 1, request.SlotCount)
+			}
+		})
+	}
+}

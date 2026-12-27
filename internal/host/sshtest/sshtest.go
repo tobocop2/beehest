@@ -58,6 +58,7 @@ type Machine struct {
 	SystemdText string // the first line of systemd-run --version; empty means systemd 255
 	Units       map[string]*Unit
 	Files       map[string]bool // markers and folders, by path
+	Texts       map[string]string // the text of a file that has one, by path
 	Calls       [][]string      // the remote words of every call, unquoted
 	Next        int
 	Drops       int    // the number of calls that fail with the ssh exit code before the link comes back
@@ -80,7 +81,7 @@ type Machine struct {
 func New(mode hosttest.Mode) *Machine {
 	m := &Machine{
 		Broken: mode == hosttest.Broken, BadDisk: mode == hosttest.UnreadableDisk, Offline: mode == hosttest.Unreachable,
-		Units: map[string]*Unit{}, Files: map[string]bool{},
+		Units: map[string]*Unit{}, Files: map[string]bool{}, Texts: map[string]string{},
 	}
 
 	if mode == hosttest.UnreadableLog {
@@ -194,7 +195,7 @@ func (m *Machine) command(words []string) model.CommandResult {
 	case "systemd-run":
 		return m.systemdRun(words)
 	case "sh":
-		return m.observe(words)
+		return m.script(words)
 	case "flock":
 		return m.flock()
 	case "df":
@@ -303,8 +304,11 @@ func (m *Machine) files(words []string) model.CommandResult {
 		m.Files[words[1]] = true
 
 		return ok("")
+	case "head":
+		return ok(m.Texts[words[len(words)-1]])
 	case "rm":
 		delete(m.Files, words[len(words)-1])
+		delete(m.Texts, words[len(words)-1])
 
 		return ok("")
 	case "test":
@@ -452,6 +456,20 @@ func decode(line string) string {
 
 // observe answers the one read of a poll: the cancel marker, the properties of the unit and the size of its log.
 // The words are sh -c <script> sh <unit> <base>.
+// script answers the two scripts of the adapter: the one that makes a file which does not exist yet, and the poll of a unit.
+func (m *Machine) script(words []string) model.CommandResult {
+	if !strings.Contains(words[2], "set -C") {
+		return m.observe(words)
+	}
+
+	file, text := words[len(words)-2], words[len(words)-1]
+	if !m.Files[file] {
+		m.Files[file], m.Texts[file] = true, text+"\n"
+	}
+
+	return ok("")
+}
+
 func (m *Machine) observe(words []string) model.CommandResult {
 	unit, base := words[len(words)-2], words[len(words)-1]
 	u := m.Units[unit]

@@ -9,6 +9,7 @@ type VerdictWord string
 const (
 	VerdictUnreadable VerdictWord = "unreadable"
 	VerdictDraining   VerdictWord = "draining"
+	VerdictReserved   VerdictWord = "reserved"
 	VerdictOverloaded VerdictWord = "overloaded"
 	VerdictUnderused  VerdictWord = "underused"
 	VerdictBusy       VerdictWord = "busy"
@@ -43,6 +44,8 @@ func Verdict(in VerdictInput) VerdictWord {
 		return VerdictUnreadable
 	case in.State == model.HostDraining:
 		return VerdictDraining
+	case in.Load.Whole.Held:
+		return VerdictReserved
 	case in.overloaded():
 		return VerdictOverloaded
 	case in.Load.Waiting > 0 && in.perCore() <= underusedLoad:

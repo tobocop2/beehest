@@ -67,8 +67,21 @@ type job struct {
 func (e *engine) submit(class string, count int) *job {
 	e.t.Helper()
 
-	command := "touch " + filepath.Join(e.root, "started-"+e.tag) + "; " + exectest.LoopUntil("test -e "+filepath.Join(e.root, "release-"+e.tag))
-	spec := model.JobSpec{Name: "gate", Command: command, Slot: model.Slot{Class: class, Count: count}}
+	return e.submitSlot(model.Slot{Class: class, Count: count})
+}
+
+// submitSlot is submit with the whole slot.
+func (e *engine) submitSlot(slot model.Slot) *job {
+	e.t.Helper()
+
+	return e.submitCommand(slot, "touch "+filepath.Join(e.root, "started-"+e.tag)+"; "+exectest.LoopUntil("test -e "+filepath.Join(e.root, "release-"+e.tag)))
+}
+
+// submitCommand submits a job that runs the command, and starts the script that the fake machine recorded.
+func (e *engine) submitCommand(slot model.Slot, command string) *job {
+	e.t.Helper()
+
+	spec := model.JobSpec{Name: "gate", Command: command, Slot: slot}
 
 	id, err := e.h.Submit(e.t.Context(), spec)
 	require.NoError(e.t, err)
@@ -149,7 +162,7 @@ func still(t *testing.T, what string, ok func() bool) {
 	}
 }
 
-func TestSlots_AJobWithNoSlotRunsBesideAnotherAndTakesNoLock(t *testing.T) {
+func TestSlots_AJobWithNoSlotRunsBesideAnotherAndTakesNoSlot(t *testing.T) {
 	t.Parallel()
 
 	requireFlock(t)
@@ -160,7 +173,7 @@ func TestSlots_AJobWithNoSlotRunsBesideAnotherAndTakesNoLock(t *testing.T) {
 	ja, jb := a.submit("", 0), b.submit("", 0)
 
 	eventually(t, "both jobs start together", func() bool { return ja.started() && jb.started() })
-	assert.NotContains(t, a.m.Units[ja.unit].Command, "flock")
+	assert.NotContains(t, a.m.Units[ja.unit].Command, "bh_lock 9")
 }
 
 func TestSlots_TheSecondEngineWaitsUntilTheFirstJobEnds(t *testing.T) {
@@ -344,7 +357,7 @@ func TestWait_AWaitingMarkerReadsPendingSoTheJobNeverGoesStale(t *testing.T) {
 	}
 }
 
-func TestSubmit_WrapsTheCommandInTheSlotLoopOnlyForAJobWithASlot(t *testing.T) {
+func TestSubmit_OnlyAJobWithASlotTakesOneAndEveryJobSharesTheHost(t *testing.T) {
 	t.Parallel()
 
 	m := sshtest.New(hosttest.Working)
@@ -361,5 +374,9 @@ func TestSubmit_WrapsTheCommandInTheSlotLoopOnlyForAJobWithASlot(t *testing.T) {
 	assert.Contains(t, text, "-le 3")
 	assert.Contains(t, text, sshtest.Root+"/work/.beehest/slots/mutation")
 	assert.True(t, strings.HasSuffix(text, "echo hi"), "the command runs last, as a child of the script")
-	assert.Equal(t, "echo hi", m.Units[string(free)].Command)
+
+	text = m.Units[string(free)].Command
+	assert.NotContains(t, text, "bh_lock 9")
+	assert.Contains(t, text, "bh_lock -s 7", "a job with no slot waits for a job that has the whole host")
+	assert.True(t, strings.HasSuffix(text, "echo hi"))
 }

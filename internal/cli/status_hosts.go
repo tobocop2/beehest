@@ -34,12 +34,36 @@ func printHosts(stdout io.Writer, hosts []host.Reading) {
 			continue
 		}
 
+		for _, line := range closedLines(reading.Figures) {
+			_, _ = fmt.Fprintf(stdout, "  %s\n", line)
+		}
+
 		for _, use := range reading.Slots {
 			for _, job := range use.Jobs {
 				_, _ = fmt.Fprintf(stdout, "  %s%s%s\n", use.Class, hostColumns, job)
 			}
 		}
 	}
+}
+
+// closedLines says who keeps jobs off the host: the person of a drain, and the job that has the whole host or waits for it.
+func closedLines(figures *host.Figures) []string {
+	var lines []string
+
+	if figures.Drain != nil {
+		lines = append(lines, figures.Drain.Text)
+	}
+
+	if whole := figures.WholeHost; whole != nil {
+		job := cmp.Or(whole.Job, "a job with no name on record")
+		if whole.Waiting {
+			lines = append(lines, job+" waits for the whole host, so no other job starts")
+		} else {
+			lines = append(lines, job+" has the whole host")
+		}
+	}
+
+	return lines
 }
 
 // hostLine is the line of one host: its name, provider and verdict, then its figures. A host that did not answer shows why, and a host with no reading shows no more.

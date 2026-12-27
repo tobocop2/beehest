@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -69,5 +70,111 @@ func TestSubmit_AReplayOnADrainedHostFindsTheJobThatItStarted(t *testing.T) {
 	spec.Key = "run-2/gate"
 	_, err = h.Submit(t.Context(), spec)
 	require.ErrorIs(t, err, ssh.ErrDraining)
+	require.ErrorContains(t, err, "is drained, with no name on record. Run `beehest host resume ")
+	require.ErrorContains(t, err, "then `beehest resume <item>`")
 	assert.Len(t, m.Units, 1, "a refused job starts no unit")
+}
+
+// note is the note of a person at a fixed time.
+func note(by, reason string) model.DrainNote {
+	return model.DrainNote{Since: time.Date(2026, time.December, 27, 9, 10, 0, 0, time.UTC), By: by, Reason: reason}
+}
+
+// realHost is a host whose commands run on this machine with the work root in a temporary folder.
+func realHost(t *testing.T) (*ssh.Host, string) {
+	t.Helper()
+
+	root := t.TempDir()
+	h, err := ssh.New("box", configRoot(root), localRunner{})
+	require.NoError(t, err)
+
+	return h, root
+}
+
+func TestHostDrain_TheMarkerKeepsTheFirstPersonTimeAndReason(t *testing.T) {
+	t.Parallel()
+
+	h, root := realHost(t)
+
+	_, drained, err := h.DrainNote(t.Context())
+	require.NoError(t, err)
+	assert.False(t, drained)
+
+	require.NoError(t, h.Drain(t.Context(), note("ana@desk", "kernel update")))
+	require.NoError(t, h.Drain(t.Context(), note("ben@desk", "disk")), "a second drain is no error")
+
+	got, drained, err := h.DrainNote(t.Context())
+	require.NoError(t, err)
+	assert.True(t, drained)
+	assert.Equal(t, note("ana@desk", "kernel update"), got)
+
+	require.NoError(t, h.Resume(t.Context()))
+	assert.NoFileExists(t, filepath.Join(root, ".beehest", "drain"))
+	require.NoError(t, h.Resume(t.Context()), "a resume of a host that is not drained is no error")
+}
+
+func TestHostDrain_ATextInTheReasonOrTheNameRunsNothingOnTheHost(t *testing.T) {
+	t.Parallel()
+
+	for name, text := range map[string]string{
+		"a command":         "$(touch hit) `touch hit`; touch hit",
+		"quotes":            `it's "done" \ '; touch hit; '`,
+		"a format":          `%s %n \n \x41`,
+		"an option":         "-n --help",
+		"letters of a name": "Übung für Ana",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h, root := realHost(t)
+			want := note("ana@desk", text)
+			require.NoError(t, h.Drain(t.Context(), want))
+
+			got, drained, err := h.DrainNote(t.Context())
+			require.NoError(t, err)
+			assert.True(t, drained)
+			assert.Equal(t, want, got)
+			assert.NoFileExists(t, "hit")
+			assert.NoFileExists(t, filepath.Join(root, "hit"))
+		})
+	}
+}
+
+func TestHostDrain_ADrainThatCannotBeWrittenIsAnError(t *testing.T) {
+	t.Parallel()
+
+	h, root := realHost(t)
+	require.NoError(t, os.Symlink(filepath.Join(root, "missing", "file"), filepath.Join(root, "link")))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, ".beehest"), 0o700))
+	require.NoError(t, os.Rename(filepath.Join(root, "link"), filepath.Join(root, ".beehest", "drain")))
+
+	require.Error(t, h.Drain(t.Context(), note("ana@desk", "")), "the marker is not there after the write, so the host is not drained")
+}
+
+func TestHostDrain_AReadThatFailsIsAnErrorAndNeverAnOpenHost(t *testing.T) {
+	t.Parallel()
+
+	for name, fail := range map[string]map[string]int{
+		"the root":   {"test -d": failed},
+		"the marker": {"test -e": dropped},
+		"the text":   {"head": failed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			m := machineWith(nil, nil)
+			h, _, _ := newHost(t, m, config())
+			require.NoError(t, h.Drain(t.Context(), note("ana@desk", "")))
+
+			m.Fail = fail
+			h, _, _ = newHost(t, m, config())
+
+			_, _, err := h.DrainNote(t.Context())
+			require.Error(t, err)
+
+			_, err = h.Submit(t.Context(), model.JobSpec{Name: "x", Command: "x"})
+			require.Error(t, err)
+			assert.Empty(t, m.Units)
+		})
+	}
 }

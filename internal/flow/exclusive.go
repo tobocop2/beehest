@@ -61,6 +61,8 @@ type ExclusiveInput struct {
 	// SlotCount is the count of the slot class of a command call or a gate, set when the job is queued. A gate reads it to name its queue, and the rewind of a reopened job reads it too.
 	// A command replay asks Deps.Slots again, so a changed host block gives the replay the new count.
 	SlotCount int `json:"slot_count,omitempty"`
+	// WholeHost is true for a command call whose slot class takes the whole host, set when the job is queued. A job that a build with no such class queued has none.
+	WholeHost bool `json:"whole_host,omitempty"`
 	// Call is the key of the gate call, such as gate:check, which a dry run reads to script the gate. It is empty in a real run and for a merge, so the record of a real run has no such field.
 	Call     string         `json:"call,omitempty"`
 	Request  CommandRequest `json:"request"`
@@ -290,7 +292,7 @@ func (e *Engine) claimedMerge(ctx context.Context, in ExclusiveInput) (result me
 // claimedCommand runs the program of a command job under the claim of the run that queued it.
 func (e *Engine) claimedCommand(ctx context.Context, in ExclusiveInput) (out CommandOutput, err error) {
 	request := in.placed()
-	request.SlotCount = in.SlotCount
+	request.SlotCount, request.WholeHost = in.SlotCount, in.WholeHost
 
 	err = claimedCall(ctx, e.queuedClaim(in), func(c context.Context) error {
 		out, err = e.deps.Commands.Run(c, request)
