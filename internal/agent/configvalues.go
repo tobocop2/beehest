@@ -31,6 +31,19 @@ func withHidden(spec Spec, p Profile) (Spec, string) {
 	return spec, ""
 }
 
+// ConfigRedactor returns a redactor of the secret values in the config files that the CLI of spec reads. It is for the text of a provider, which can repeat the
+// key of a call. The run does not start when a config file of the work folder cannot be read, so such a file adds nothing here.
+func ConfigRedactor(spec Spec) func(string) string {
+	if spec.Adapter == nil {
+		return Redactor()
+	}
+
+	p := spec.Adapter.Profile()
+	values, _ := workValues(spec.Dir, p.WorkConfigs)
+
+	return Redactor(append(userValues(spec, p), values...)...)
+}
+
 // userValues returns the secret values of the config files of the user. A file of the user can be a link, and the read never waits for a pipe.
 func userValues(spec Spec, p Profile) []string {
 	if p.Configs == nil {

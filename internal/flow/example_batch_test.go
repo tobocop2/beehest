@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -654,6 +655,74 @@ func TestExampleSwarm_TheLandCallPassesTheIntegrationAndActsOnFindingsAndNote(t 
 	assert.Contains(t, text, "out.deferred")
 	assert.Contains(t, text, `"Not landed: " + rejected.reason`)
 	assert.Contains(t, text, "the forge could not settle")
+}
+
+// setHold sets or removes the hold of the item in the tracker.
+func setHold(q *fakeQueue, item string, hold bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	for i := range q.items {
+		if q.items[i].ID == item {
+			q.items[i].Hold = hold
+		}
+	}
+}
+
+// swarmRig runs examples/swarm/workflow.star with a backlog of one task, the item n-1. No task leaves a branch, so the swarm lands nothing.
+func swarmRig(t *testing.T) *loopRig {
+	t.Helper()
+
+	folder := t.TempDir()
+	require.NoError(t, os.CopyFS(folder, os.DirFS(filepath.Join("..", "..", "examples", "swarm"))))
+
+	r := newLoopRig(t, queueItem("n-1", model.SeverityP2))
+	r.file = filepath.Join(folder, "workflow.star")
+	r.h.opts.Env = map[string]string{"SWARM": "s1", "REPO": "o/r", "BASE": "integration", "OWNER_LOGIN": "owner", "OWNER_EMAIL": "owner@example.com"}
+	r.h.items = &fakeItems{
+		fields: map[string]string{"id": testItem, "title": "the swarm", "body": "P0\tone"},
+		byItem: map[string]map[string]string{"n-1": {"id": "n-1", "title": "one", "body": ""}},
+	}
+
+	return r
+}
+
+func TestExampleSwarm_ATaskWhoseHoldIsRemovedStartsAgainAndCountsOnce(t *testing.T) {
+	t.Parallel()
+
+	r := swarmRig(t)
+
+	// A person puts the task on hold after the swarm read the queue, so the run of the task stops at its start. The person removes the hold after the swarm parked the task.
+	r.q.afterFirstRead = func(q *fakeQueue) { setHold(q, "n-1", true) }
+	parked := 0
+	r.w.onStatus = func(status string) {
+		if status == "hold" {
+			parked++
+			setHold(r.q, "n-1", parked > 1)
+		}
+	}
+
+	engine := r.engine(t)
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
+
+	ended := startFile(engine, testItem, testProject, r.file)
+
+	waitOn(t, condition(func() bool { return r.agents.callsOf("n-1") == 1 }))
+	require.NoError(t, receive(t, ended).err)
+
+	require.NotEmpty(t, r.w.notes)
+	assert.Contains(t, r.w.notes[len(r.w.notes)-1], "0 landed, 1 need a person, 0 not started.", "the task is off the list when it starts again, so it counts once")
+}
+
+func TestExampleSwarm_ATaskThatStaysOnHoldDoesNotStart(t *testing.T) {
+	t.Parallel()
+
+	r := swarmRig(t)
+	r.q.afterFirstRead = func(q *fakeQueue) { setHold(q, "n-1", true) }
+
+	require.NoError(t, r.run(t))
+	assert.Zero(t, r.agents.callsOf("n-1"))
+	assert.Contains(t, r.w.notes[len(r.w.notes)-1], "0 landed, 1 need a person, 0 not started.")
 }
 
 func TestExampleBatch_AHandOffRoundWithEveryMemberRedMarksNoPullRequestReadyAndHoldsEachMember(t *testing.T) {

@@ -400,7 +400,7 @@ func TestClones_HoldsNamesTheCommandsThatEndTheFailedRun(t *testing.T) {
 
 	err := r.clones.HoldsForTest(t.Context(), r.project, r.clone, "bb-1", strings.Repeat("c", 40))
 
-	require.ErrorContains(t, err, "End the failed run first: beehest cancel bb-1. Start the item again: beehest run bb-1")
+	require.ErrorContains(t, err, "so the worktree cannot be made again. Start the item again: beehest cancel bb-1, then beehest run bb-1")
 }
 
 func TestRefuseSharedLayout_IsNilForAnItemWithALaneAndAnErrorOtherwise(t *testing.T) {

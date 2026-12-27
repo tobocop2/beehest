@@ -72,11 +72,14 @@ func (e *Engine) lastRuns(ids []string, caller string) ([]runView, int, error) {
 }
 
 // freeSlots is the limit of the items queue less the runs that the library holds on it as open. The library keeps the count: the engine keeps none.
+// A run of another build takes no slot.
 func (e *Engine) freeSlots() (int, error) {
 	open, err := e.store().Open(context.Background(), itemsQueueName)
 	if err != nil {
 		return 0, fmt.Errorf("count the open runs of the %s queue: %w", itemsQueueName, err)
 	}
+
+	open = e.ownRows(open)
 
 	limit, err := e.itemsLimit(open)
 	if err != nil {

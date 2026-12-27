@@ -355,6 +355,16 @@ func TestRun_ARequestForAnEmptyFolderRunsThereWhateverWorktreeTheItemHas(t *test
 	require.NoError(t, err, "a request for an empty folder asks the trees for nothing")
 }
 
+func TestRun_ARequestWithKeepEndHoldsOnlyTheEndOfTheOutput(t *testing.T) {
+	t.Parallel()
+
+	got, err := Programs{Exec: realExec}.Run(t.Context(), Request{Item: "1", Run: []string{"printf", `first\nlast\n`}, EmptyFolder: true, KeepEnd: 6})
+
+	require.NoError(t, err)
+	assert.NotContains(t, got.Stdout, "first")
+	assert.Contains(t, got.Stdout, "last\n")
+}
+
 func TestRun_ARequestWithATreeStartRunsInTheWorktreeMadeAgainAtThatCommitAndAnyOtherInAnEmptyFolder(t *testing.T) {
 	t.Parallel()
 

@@ -123,7 +123,7 @@ func (e *Engine) checkCaps(name, run, runner string) (capCheck, error) {
 		}
 	}
 
-	return capCheck{}, unknownCost(name, held, e.firstUnreported(unpriced), e.capAdvice(runner))
+	return capCheck{}, unknownCost(name, held, e.firstUnreported(unpriced), capStep(run), e.capAdvice(runner))
 }
 
 // sumOf reads the sum that a cap counts for a run, and the executions of it that hold no cost in the ledger.
@@ -327,11 +327,11 @@ type unreported struct {
 	why string
 }
 
-// firstUnreported returns the first of the executions that a stop or a crash of the engine ended, or else the first one that stopped at its context cap.
+// firstUnreported returns the first of the executions that ended before they reported a cost, or else the first one that stopped at its context cap.
 // Only the records of a run prove a stop at the context cap, so a run whose records are deleted or cannot be read proves none.
 func (e *Engine) firstUnreported(unpriced []ledger.Unpriced) unreported {
 	if at := slices.IndexFunc(unpriced, func(row ledger.Unpriced) bool { return row.Lost }); at >= 0 {
-		return unreported{unpriced[at], "beehest stopped while that step ran"}
+		return unreported{unpriced[at], "That step ended before it reported its cost"}
 	}
 
 	recordsOf := e.recordsByRun()
@@ -350,7 +350,7 @@ func (e *Engine) firstUnreported(unpriced []ledger.Unpriced) unreported {
 
 // unknownCost is the refusal of an agent step under the caps whose sums hold an unknown cost, or nil for no cap. It names each cap, because a cap that stays set refuses the step again,
 // and the step that ended before it reported its cost, or else the price of the model. Only a price of 0 helps after such a step, because beehest does not price a run that it ended.
-func unknownCost(name string, held []capLimit, ended unreported, advice string) error {
+func unknownCost(name string, held []capLimit, ended unreported, next, advice string) error {
 	if len(held) == 0 {
 		return nil
 	}
@@ -360,9 +360,8 @@ func unknownCost(name string, held []capLimit, ended unreported, advice string) 
 	if ended.why != "" {
 		return fmt.Errorf("the agent step %s does not start: %s, but the cost is unknown for the earlier agent step %s of run %s. "+
 			"%s, and the step had no cost cap, so the cap cannot be checked. "+
-			"To go on past this step, set %s to 0 for no cap, restart beehest and run beehest resume for the item. "+
-			"%s",
-			name, limits, strings.TrimSuffix(ended.Name, ledger.RerunMark), ended.Run, ended.why, settings, advice)
+			"To go on past this step, set %s to 0 for no cap, %s. %s",
+			name, limits, strings.TrimSuffix(ended.Name, ledger.RerunMark), ended.Run, ended.why, settings, next, advice)
 	}
 
 	return fmt.Errorf("the agent step %s does not start: %s, but the cost is unknown for an earlier agent step "+

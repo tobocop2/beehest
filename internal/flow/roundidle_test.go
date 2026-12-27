@@ -326,7 +326,7 @@ func TestFailedError_NamesTheResumeAndTheCancel(t *testing.T) {
 
 	failed := run{Status: dbos.WorkflowStatus{ID: "item-12-r1", Status: dbos.WorkflowStatusError, Error: errFake}}
 
-	err := failedError(failed, "12")
+	err := failedError(failed, "12", "")
 
 	require.ErrorIs(t, err, errRunFailed)
 	assert.ErrorContains(t, err, "Run beehest resume 12 to continue it from the last finished step. To start a new attempt instead, run beehest cancel 12")

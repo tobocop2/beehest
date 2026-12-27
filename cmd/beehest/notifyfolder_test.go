@@ -57,6 +57,31 @@ func TestPrograms_AProgramThatHangsIsStoppedAtTheTimeoutOfTheRequest(t *testing.
 	assert.Less(t, time.Since(started), 30*time.Second, "the program did not run its 60 seconds")
 }
 
+func TestPrograms_AProgramThatPrintsMuchAndHangsKeepsTheEndOfItsOutputAndNoChild(t *testing.T) {
+	t.Parallel()
+
+	const limit = 1000
+
+	pidFile := filepath.Join(t.TempDir(), "child")
+	script := `sleep 60 & echo $! > "$1"; yes line | head -c 1000000 >&2; echo; echo "the end" >&2; wait`
+	runs := engineCommands{run: program.Programs{Exec: func(spec proc.ExecRunner) proc.Runner { return spec }}}
+
+	got, err := runs.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Run: []string{"sh", "-c", script, "sh", pidFile}, Timeout: 5 * time.Second, EmptyFolder: true, KeepEnd: limit})
+	require.NoError(t, err)
+
+	assert.Equal(t, 124, got.RC)
+	assert.Less(t, len(got.Stderr), limit+200, "the end of the output, the line for the rest and the note of the timeout")
+	assert.Contains(t, got.Stderr, "the end\n")
+
+	text, err := os.ReadFile(filepath.Clean(pidFile))
+	require.NoError(t, err)
+
+	pid, err := strconv.Atoi(strings.TrimSpace(string(text)))
+	require.NoError(t, err, "the program wrote the pid of its child")
+
+	assert.Eventually(t, func() bool { return syscall.Kill(pid, 0) == syscall.ESRCH }, 10*time.Second, 50*time.Millisecond, "the timeout stops the child too")
+}
+
 func TestPrograms_TheEmptyFolderIsRemovedWhenTheProgramFails(t *testing.T) {
 	t.Parallel()
 

@@ -1,10 +1,12 @@
 package opencode_test
 
 import (
+	"encoding/json"
 	"io/fs"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -21,6 +23,19 @@ func fixtureLines(t *testing.T, name string) []string {
 	require.NoError(t, err)
 
 	return strings.Split(strings.TrimSpace(string(raw)), "\n")
+}
+
+// lineTime returns the timestamp of a line.
+func lineTime(t *testing.T, line string) time.Time {
+	t.Helper()
+
+	var stamp struct {
+		Timestamp int64 `json:"timestamp"`
+	}
+
+	require.NoError(t, json.Unmarshal([]byte(line), &stamp))
+
+	return time.UnixMilli(stamp.Timestamp).UTC()
 }
 
 // total is what the caller learns from a whole stream.
