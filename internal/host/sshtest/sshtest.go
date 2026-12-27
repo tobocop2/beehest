@@ -219,7 +219,7 @@ func (m *Machine) command(words []string) model.CommandResult {
 	return m.identity(words)
 }
 
-// identity answers the commands that only read: who the user is, what the kernel offers and the text of a file. Any other command goes on to files.
+// identity answers the commands that only read: who the user is and what the kernel offers. Any other command goes on to files.
 func (m *Machine) identity(words []string) model.CommandResult {
 	switch words[0] {
 	case "id":
@@ -228,8 +228,6 @@ func (m *Machine) identity(words []string) model.CommandResult {
 		return m.cat(words[len(words)-1])
 	case "pwd":
 		return ok(Root + "\n")
-	case "head":
-		return ok(m.Texts[words[len(words)-1]])
 	}
 
 	return m.files(words)
@@ -466,9 +464,12 @@ func decode(line string) string {
 	return string(text)
 }
 
-// script answers the two scripts of the adapter: the one that makes a file which does not exist yet, and the poll of a unit.
+// script answers the scripts of the adapter: the one that makes the drain marker, the one that reads it, and the poll of a unit.
 func (m *Machine) script(words []string) model.CommandResult {
-	if !strings.Contains(words[2], "set -C") {
+	switch {
+	case strings.Contains(words[2], "echo open"):
+		return m.note(words[len(words)-1])
+	case !strings.Contains(words[2], `ln "`):
 		return m.observe(words)
 	}
 
@@ -478,6 +479,15 @@ func (m *Machine) script(words []string) model.CommandResult {
 	}
 
 	return ok("")
+}
+
+// note answers the read of a drain marker: the word open, or the word drained and the text of the marker.
+func (m *Machine) note(file string) model.CommandResult {
+	if !m.Files[file] {
+		return ok("open\n")
+	}
+
+	return ok("drained\n" + m.Texts[file])
 }
 
 // observe answers the one read of a poll: the cancel marker, the properties of the unit and the size of its log.

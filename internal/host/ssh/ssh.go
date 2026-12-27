@@ -35,6 +35,7 @@ var (
 	ErrDraining = errors.New("the host is draining and takes no new job")
 
 	errJobFields = errors.New("a job needs a name and a command")
+	errDrainText = errors.New("the machine did not say whether it is drained")
 	errWorkRoot  = errors.New("the machine gave a login folder that is not one absolute path")
 )
 
@@ -52,8 +53,17 @@ const (
 // drainNoteBytes is the most bytes that a read takes of the drain marker. Each note that Drain writes is shorter.
 const drainNoteBytes = "512"
 
-// drainScript writes the note of a drain to a marker that does not exist yet, and changes no marker that does. Its arguments are the marker and the line of the note.
-const drainScript = `(set -C; printf '%s\n' "$2" > "$1") 2>/dev/null || test -e "$1"`
+// drainScript makes the marker of a drain with its whole note in one step, and changes no marker that exists. Its arguments are the marker and the line of the note.
+const drainScript = `printf '%s\n' "$2" > "$1.$$" && { ln "$1.$$" "$1" || test -e "$1"; }; rc=$?; rm -f "$1.$$"; exit "$rc"`
+
+// The first line that noteScript prints.
+const (
+	noteOpen    = "open"
+	noteDrained = "drained"
+)
+
+// noteScript prints noteOpen for a host with no drain marker, or noteDrained and then the text of the marker. It fails for a marker that it cannot read. Its argument is the marker.
+const noteScript = `if note=$(head -c ` + drainNoteBytes + ` "$1"); then echo ` + noteDrained + `; printf '%s\n' "$note"; elif test -e "$1"; then exit 1; else echo ` + noteOpen + `; fi`
 
 // Host is a machine with systemd that beehest reaches over ssh.
 //
@@ -665,17 +675,21 @@ func (h *Host) DrainNote(ctx context.Context) (model.DrainNote, bool, error) {
 		return model.DrainNote{}, false, err
 	}
 
-	draining, err := h.draining(ctx, root)
-	if err != nil || !draining {
-		return model.DrainNote{}, false, err
-	}
-
-	text, err := h.run(ctx, "head", "head", "-c", drainNoteBytes, drainFile(root))
+	out, err := h.run(ctx, "drain note", "sh", "-c", noteScript, "sh", drainFile(root))
 	if err != nil {
 		return model.DrainNote{}, false, err
 	}
 
-	return model.ParseDrainNote(text), true, nil
+	state, text, _ := strings.Cut(out, "\n")
+
+	switch state {
+	case noteOpen:
+		return model.DrainNote{}, false, nil
+	case noteDrained:
+		return model.ParseDrainNote(text), true, nil
+	}
+
+	return model.DrainNote{}, false, errDrainText
 }
 
 // Resume makes the host take jobs again.

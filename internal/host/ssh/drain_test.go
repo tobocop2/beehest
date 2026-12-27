@@ -233,10 +233,11 @@ func TestHostDrain_AWriteThatFailsLeavesNoMarkerAndNoOtherFile(t *testing.T) {
 func TestHostDrain_AReadThatFailsIsAnErrorAndNeverAnOpenHost(t *testing.T) {
 	t.Parallel()
 
-	for name, fail := range map[string]map[string]int{
-		"the root":   {"test -d": failed},
-		"the marker": {"test -e": dropped},
-		"the text":   {"head": failed},
+	for name, plan := range map[string]func(*sshtest.Machine){
+		"the root":            func(m *sshtest.Machine) { m.Fail = map[string]int{"test -d": failed} },
+		"the link":            func(m *sshtest.Machine) { m.Fail = map[string]int{"sh": dropped} },
+		"the marker":          func(m *sshtest.Machine) { m.Fail = map[string]int{"sh": failed} },
+		"an answer of no use": func(m *sshtest.Machine) { m.Say = map[string]string{"sh": "hello\n"} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -245,7 +246,7 @@ func TestHostDrain_AReadThatFailsIsAnErrorAndNeverAnOpenHost(t *testing.T) {
 			h, _, _ := newHost(t, m, config())
 			require.NoError(t, h.Drain(t.Context(), note("ana@desk", "")))
 
-			m.Fail = fail
+			plan(m)
 			h, _, _ = newHost(t, m, config())
 
 			_, _, err := h.DrainNote(t.Context())

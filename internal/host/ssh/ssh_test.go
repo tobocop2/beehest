@@ -295,6 +295,7 @@ func TestWait_AUnitInTheMiddleOfAChangeIsStillRunning(t *testing.T) {
 				}
 
 				m.Units[string(id)].Raw = []string{rec(tc.active, tc.sub), rec(tc.active, tc.sub), end}
+				m.Calls = nil // the submit read the drain marker, which is no poll
 				m.Files[sshtest.Root+"/work/.beehest/"+string(id)+".canceled"] = marker
 
 				state, err := h.Wait(t.Context(), id)
@@ -426,6 +427,7 @@ func TestWait_AnActivatingUnitIsPendingAndARunningUnitIsRunning(t *testing.T) {
 		"LoadState=loaded\nActiveState=activating\nSubState=start\nResult=success\nExecMainCode=0\nExecMainStatus=0\n",
 		sshtest.Running, sshtest.Succeeded,
 	}
+	m.Calls = nil // the submit read the drain marker, which is no poll
 
 	state, err := h.Wait(t.Context(), id)
 

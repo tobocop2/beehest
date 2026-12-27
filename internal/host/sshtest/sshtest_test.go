@@ -105,19 +105,19 @@ func TestMachine_AFileMadeWithNoOverwriteKeepsItsFirstTextUntilItIsRemoved(t *te
 
 	m := sshtest.New(hosttest.Working)
 	create := func(text string) model.CommandResult {
-		return call(m, "sh", "-c", "(set -C; script)", "sh", "/d/m", text)
+		return call(m, "sh", "-c", `ln "$1.$$" "$1"`, "sh", "/d/m", text)
 	}
-	read := func() string { return call(m, "head", "-c", "9", "/d/m").Stdout }
+	read := func() string { return call(m, "sh", "-c", "echo open", "sh", "/d/m").Stdout }
 
 	assert.Equal(t, 0, create("first").ExitCode)
 	assert.Equal(t, 0, call(m, "test", "-e", "/d/m").ExitCode)
 	assert.Equal(t, 0, create("second").ExitCode)
-	assert.Equal(t, "first\n", read(), "the second call changes nothing")
+	assert.Equal(t, "drained\nfirst\n", read(), "the second call changes nothing")
 
 	call(m, "rm", "-f", "/d/m")
-	assert.Empty(t, read())
+	assert.Equal(t, "open\n", read())
 	create("third")
-	assert.Equal(t, "third\n", read())
+	assert.Equal(t, "drained\nthird\n", read())
 }
 
 func TestMachine_StrictFoldersRefusesATouchIntoAFolderThatWasNeverMade(t *testing.T) {
