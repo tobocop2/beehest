@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
@@ -32,8 +33,9 @@ import (
 const (
 	appName      = "beehest"
 	executorName = "local"
-	queueName    = "agents"
-	// reviewsQueueName is the queue of the agent steps of the kind review. The agents queue holds the steps of the kind implement.
+	// queueName is the queue of the agent steps of the kind implement. It is not "agents": a released version writes a limit for the whole database to that row, and the library refuses it next to a limit of one engine.
+	queueName = "agent-steps"
+	// reviewsQueueName is the queue of the agent steps of the kind review.
 	reviewsQueueName = "reviews"
 	itemName         = "item"
 	treeName         = "tree"
@@ -169,7 +171,7 @@ func (o Options) validateReviewPoll() error {
 	return nil
 }
 
-// validatePerLogin refuses a negative per_login, and one above the cap of an agent queue: DBOS refuses a queue whose partition limit is above its global limit.
+// validatePerLogin refuses a negative per_login, and one above the cap of an agent queue: DBOS refuses a queue whose limit for one partition is above its limit for all partitions.
 func (o Options) validatePerLogin() error {
 	switch {
 	case o.PerLogin < 0:
@@ -303,6 +305,12 @@ type Engine struct {
 	procs   *groups
 	tickEnd chan struct{}
 	tickRun sync.WaitGroup
+	// noticeCtx is the context of the notices of the runs that ended, and endNotices cancels it. noticing is true while a turn sends them.
+	noticeCtx  context.Context
+	endNotices context.CancelFunc
+	noticing   atomic.Bool
+	// told holds the time of each notice that went out and whose row the ledger did not delete. Only the turn that sends the notices uses it.
+	told map[string]time.Time
 	// progress writes the lines of the terminal: the start of a run and the start and end of each of its steps.
 	progress *progress
 	// openAtLaunch holds the ids of the item runs that were open at the last Launch. A run in it that ended since was resumed by this engine.
@@ -411,6 +419,8 @@ func newEngine(opts Options, deps Deps, state store, held *flock.Flock, registry
 		procs: &groups{path: groupsFile(state.dir), stop: proc.StopScope}, tickEnd: make(chan struct{}), progress: &progress{out: opts.Progress, redact: redact},
 	}
 	engine.logger, engine.outage = newStoreLogger(state.log, redact, opts.Database)
+	engine.noticeCtx, engine.endNotices = context.WithCancel(context.Background())
+	engine.told = map[string]time.Time{}
 	warnShortSecrets(engine.logger, opts.Env)
 
 	if deps.Commands != nil {
@@ -610,12 +620,7 @@ func (e *Engine) deepestKept() (int, error) {
 
 // registerQueue adds an agent queue with at most perLogin agents for each login and at most limit in all, and keeps it in into.
 func (e *Engine) registerQueue(name string, limit int, into *dbos.Queue) error {
-	options := []dbos.QueueOption{dbos.WithGlobalConcurrency(limit), dbos.WithPartitionConcurrency(e.perLogin)}
-	if poll := e.deps.Clock.Poll; poll > 0 {
-		options = append(options, dbos.WithQueueBasePollingInterval(poll))
-	}
-
-	queue, err := dbos.RegisterQueue(e.ctx, name, options...)
+	queue, err := dbos.RegisterQueue(e.ctx, name, e.ownLimits(dbos.WithWorkerConcurrency(limit), dbos.WithPartitionWorkerConcurrency(e.perLogin))...)
 	if err != nil {
 		return fmt.Errorf("register the %s queue: %w", name, err)
 	}
@@ -637,17 +642,11 @@ func (e *Engine) registerItemQueues(depth int) error {
 }
 
 // registerDepths adds the items queues of the depths from 0 to deepest. Each limit counts the items that wait for a person now, so a restart gives each of them a place to go back to its wait.
-// The store holds the limit that an earlier engine wrote. The library keeps that limit when another build starts, unless the registration always updates it.
 func (e *Engine) registerDepths(deepest int) error {
-	options := []dbos.QueueOption{dbos.WithQueueOnConflict(dbos.QueueConflictAlwaysUpdate)}
-	if poll := e.deps.Clock.Poll; poll > 0 {
-		options = append(options, dbos.WithQueueBasePollingInterval(poll))
-	}
-
 	e.itemQueues = make([]dbos.Queue, deepest+1)
 
 	for level := range e.itemQueues {
-		if err := e.registerItems(level, options); err != nil {
+		if err := e.registerItems(level); err != nil {
 			return fmt.Errorf("register the items queue of depth %d: %w", level, err)
 		}
 	}
@@ -656,7 +655,7 @@ func (e *Engine) registerDepths(deepest int) error {
 }
 
 // registerItems adds the items queue of one depth with its limit of now.
-func (e *Engine) registerItems(level int, options []dbos.QueueOption) error {
+func (e *Engine) registerItems(level int) error {
 	name := itemsQueueOf(level)
 
 	limit, err := e.storedItemsLimit(name)
@@ -664,7 +663,7 @@ func (e *Engine) registerItems(level int, options []dbos.QueueOption) error {
 		return err
 	}
 
-	e.itemQueues[level], err = dbos.RegisterQueue(e.ctx, name, append(slices.Clone(options), dbos.WithGlobalConcurrency(limit))...)
+	e.itemQueues[level], err = dbos.RegisterQueue(e.ctx, name, e.ownLimits(dbos.WithWorkerConcurrency(limit))...)
 
 	return err
 }
@@ -1030,7 +1029,7 @@ func (e *Engine) resumedByLaunch(last run) bool {
 }
 
 // noteOpenRuns sets openAtLaunch to the ids of the item runs that are open now, a run that a live mover has canceled and not yet rewound included.
-// It reads only the id and the status of each run, so it loads no input and no output.
+// It reads only the id and the status of each run, so it loads no input and no output. It warns of the runs of other builds, which this engine never starts.
 func (e *Engine) noteOpenRuns() error {
 	rows, err := e.store().List(dbos.WithFilterName(itemName), dbos.WithFilterStatus(dbos.WorkflowStatusPending, dbos.WorkflowStatusEnqueued,
 		dbos.WorkflowStatusDelayed, dbos.WorkflowStatusSuspended, dbos.WorkflowStatusCancelled), dbos.WithFilterLoadInput(false), dbos.WithFilterLoadOutput(false))
@@ -1038,15 +1037,23 @@ func (e *Engine) noteOpenRuns() error {
 		return fmt.Errorf("list the runs open at the launch: %w", err)
 	}
 
+	open := slices.DeleteFunc(rows, func(row dbos.WorkflowStatus) bool { return (run{Status: row}).terminal() })
 	e.openAtLaunch = map[string]bool{}
 
-	for _, row := range rows {
-		if !(run{Status: row}).terminal() {
-			e.openAtLaunch[row.ID] = true
-		}
+	for _, row := range open {
+		e.openAtLaunch[row.ID] = true
 	}
 
+	e.warnOfOtherBuilds(open)
+
 	return nil
+}
+
+// warnOfOtherBuilds logs how many of the open runs belong to other builds.
+func (e *Engine) warnOfOtherBuilds(open []dbos.WorkflowStatus) {
+	if others := len(open) - len(e.ownRows(open)); others > 0 {
+		e.logger.Warn("runs of another build are open, and this build does not start them. "+otherBuildsStep, "runs", others)
+	}
 }
 
 // start starts the attempt. It reads no usage: the run picks its login at its first agent step.
@@ -1082,7 +1089,7 @@ func (e *Engine) pickLogin(ctx context.Context, in ItemInput, overCap bool, take
 	return login, nil
 }
 
-// busyLogins returns the logins that have agents.per_login agent steps running or queued, counting the logins in taken. The library lists the open workflows, and beehest counts the agents of each login in that list.
+// busyLogins returns the logins that have agents.per_login agent steps running or queued, counting the logins in taken. The library lists the open workflows, and beehest counts the agents of each login in that list. A workflow of another build holds no login: this engine never starts it.
 // An agent step is an open phase, which has the login as its partition key on the agents queue. A run that a spawn or the queue started holds its login from its start,
 // because its agent step is not queued yet while the run waits in a slot or does other steps. A run that waits for a person holds none, unless max_waiting is 0. A run that `beehest run` started holds none, so the loop parent needs no login of its own.
 // The engine registers only the run and the phase, so one listing of the open workflows, filtered to those two names, reads both.
@@ -1092,7 +1099,7 @@ func (e *Engine) busyLogins(ctx context.Context, taken []string) ([]string, erro
 		return nil, fmt.Errorf("list the open workflows: %w", err)
 	}
 
-	working, err := e.withoutWaiting(ctx, open)
+	working, err := e.withoutWaiting(ctx, e.ownRows(open))
 	if err != nil {
 		return nil, err
 	}

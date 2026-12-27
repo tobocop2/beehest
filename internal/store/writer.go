@@ -72,14 +72,14 @@ func Visible(text string) string {
 	return strings.TrimRight(strings.Join(kept, "\n"), "\n")
 }
 
-// CommentOf returns the comment that a tracker holds as raw, written by an account that stands to the repository as by.
-// The writers put the marker at the end, so a comment of the owner that ends in a marker line is of the engine. Words that the owner added below the marker are the whole text of the comment, because the words above it are of the engine.
+// CommentOf returns the comment that a tracker holds as raw, written by an account that stands to the repository as by. listed says whether the project lists the account.
+// The writers put the marker at the end, so a comment of the owner or of a listed account that ends in a marker line is of the engine. Words that the owner added below the marker are the whole text of the comment, because the words above it are of the engine.
 // Any account can type a marker line, so a comment that counts as foreign keeps its text and is never of the engine.
-func CommentOf(raw string, by model.Association) model.ItemComment {
-	comment := model.ItemComment{Text: Visible(raw), Association: by}
+func CommentOf(raw string, by model.Association, listed bool) model.ItemComment {
+	comment := model.ItemComment{Text: Visible(raw), Association: by, Listed: listed}
 
 	below, marked := belowMarker(raw)
-	if by.Foreign() || !marked {
+	if comment.Foreign() || !marked {
 		return comment
 	}
 

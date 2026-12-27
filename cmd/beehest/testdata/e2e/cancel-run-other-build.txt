@@ -5,7 +5,7 @@ waitfile started
 env E2E_BUILD=other
 exitcode 1 beehest cancel --run item-7-r1
 ! exec beehest cancel --run item-7-r1
-stderr '^beehest: the run belongs to another version of beehest: item-7-r1 started under version e2e\S* and this is other\S*\. Start version e2e to finish it, or run beehest resume 7 --on-this-build to move the run to this build from its last finished step$'
+stderr '^beehest: the run belongs to another version of beehest: item-7-r1 started under version e2e\S* and this is other\S*\. Start version e2e to finish it, or run beehest resume 7 --on-this-build to move the run to this build from its last finished step\. Add --on-this-file when the workflow file or a library file has changed since the run started$'
 ! stdout .
 
 env E2E_BUILD=

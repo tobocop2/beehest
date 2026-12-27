@@ -33,7 +33,7 @@ const (
 	// and with the login of the account of the token.
 	openIssuesQuery = "query($o:String!,$n:String!,$l:[String!],$endCursor:String){viewer{login} repository(owner:$o,name:$n){list:issues(states:OPEN,labels:$l," +
 		"orderBy:{field:CREATED_AT,direction:DESC},first:100,after:$endCursor){totalCount pageInfo{hasNextPage endCursor} " +
-		"nodes{number title labels(first:100){nodes{name}} assignees(first:100){nodes{login}} authorAssociation}}}}"
+		"nodes{number title labels(first:100){nodes{name}} assignees(first:100){nodes{login}} author{" + model.AccountFields + "} authorAssociation}}}}"
 )
 
 // ghIssue is one open issue of the GraphQL list.
@@ -42,6 +42,7 @@ type ghIssue struct {
 	Title             *string           `json:"title"`
 	Labels            ghNodes[ghLabel]  `json:"labels"`
 	Assignees         ghNodes[ghUser]   `json:"assignees"`
+	Author            model.Account     `json:"author"`
 	AuthorAssociation model.Association `json:"authorAssociation"`
 }
 
@@ -69,6 +70,8 @@ type ghViewer struct {
 type Store struct {
 	repo string
 	run  proc.Runner
+	// trusted is the accounts that the project lists.
+	trusted model.TrustedAuthors
 }
 
 // Tracker is the name the GitHub tracker is chosen by.
@@ -84,6 +87,11 @@ func New(repo string, run proc.Runner) (*Store, error) {
 	}
 
 	return &Store{repo: repo, run: run}, nil
+}
+
+// Trusting returns the store with the accounts that the project lists. The issues and the comments of those accounts count as the owner's.
+func (s *Store) Trusting(list model.TrustedAuthors) *Store {
+	return &Store{repo: s.repo, run: s.run, trusted: list}
 }
 
 // ItemList lists the open issues that are not epics, and with a label only those that carry it: the query of the forge filters them.
@@ -102,7 +110,9 @@ func (s *Store) ItemList(ctx context.Context, label string) ([]model.Item, error
 		}
 
 		if !strings.HasPrefix(title, epicPrefix) {
-			items = append(items, row.item(number, title, me))
+			item := row.item(number, title, me)
+			item.Listed = s.trusted.Lists(row.Author)
+			items = append(items, item)
 		}
 	}
 

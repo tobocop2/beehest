@@ -100,9 +100,17 @@ type Stopped struct {
 	Output string `json:"output"`
 }
 
-// item runs one item: claim, the steps of its workflow file, release.
+// item runs one item and records the notice of its end.
 // The workflow is not queued, so the wait for the owner holds no agent slot.
 func (e *Engine) item(parent dbos.Context, in ItemInput) (ItemResult, error) {
+	result, err := e.runItem(parent, in)
+	e.queueNotice(parent, in, result, err)
+
+	return result, err
+}
+
+// runItem runs one item: claim, the steps of its workflow file, release.
+func (e *Engine) runItem(parent dbos.Context, in ItemInput) (ItemResult, error) {
 	return e.track(withStateID(parent, in.StateID), in, func(ctx dbos.Context, a *attempt) (ItemResult, error) {
 		if err := e.awaitStart(ctx, in); err != nil {
 			return ItemResult{}, err
@@ -174,7 +182,7 @@ func (e *Engine) replayCut(ctx dbos.Context, a *attempt, taken claimTake, workEr
 		return workErr
 	}
 
-	return fmt.Errorf("the workflow file ends before the step %s, which the run of item %s already recorded. Put the steps before it back in the file, then run beehest resume %s --on-this-file", next, a.in.Item, a.in.Item)
+	return fmt.Errorf("the workflow file ends before the step %s, which the run of item %s already recorded. Put the steps before it back in the file. %s", next, a.in.Item, newFileStep(workflowID(ctx), a.in.Item))
 }
 
 // nextRecorded returns the name of the first step that an earlier process recorded after the step that a replayed run reached, or "" when there is none.

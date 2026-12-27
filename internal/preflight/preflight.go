@@ -66,10 +66,25 @@ func (s Stop) String() string {
 }
 
 // Request names the pull request. ExpectHead is the full SHA the caller expects, ExpectBase the branch it gated against; an empty one is not checked.
+// StackedOn is the branch of the parent of a stacked pull request, or empty. The pull request targets it until the forge moves it to ExpectBase, so both pass.
 type Request struct {
 	PR         int
 	ExpectHead string
 	ExpectBase string
+	StackedOn  string
+}
+
+// Bases returns the branches that the pull request may target. It is empty when the request checks no base.
+func (r Request) Bases() []string {
+	if r.ExpectBase == "" {
+		return nil
+	}
+
+	if r.StackedOn == "" {
+		return []string{r.ExpectBase}
+	}
+
+	return []string{r.ExpectBase, r.StackedOn}
 }
 
 // Result is the verdict: the stop, a one-line summary of the pull request, and the lines to show.
@@ -244,7 +259,7 @@ func expectationStop(v view, req Request) (Stop, []string) {
 		}
 	}
 
-	if req.ExpectBase != "" && v.base != req.ExpectBase {
+	if bases := req.Bases(); len(bases) > 0 && !slices.Contains(bases, v.base) {
 		return BaseChanged, []string{
 			fmt.Sprintf("STOP: the base changed. You gated against '%s'; it now targets '%s'.", req.ExpectBase, v.base),
 			fmt.Sprintf("  Recovery: a union gate is a statement about one base. Re-cut it against '%s'.", v.base),

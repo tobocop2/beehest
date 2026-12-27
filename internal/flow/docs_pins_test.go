@@ -97,7 +97,7 @@ func swarmPins() []docPin {
 	)
 
 	return []docPin{
-		{"keyword spawn.on_open", `"join" fails the call.`, []string{refuses}},
+		{"keyword spawn.on_open", `"join" fails the call, except that a resumed run goes on with an open run that it spawned itself.`, []string{refuses, "TestSpawnResume_ARoundGoesOnWithTheOpenRunsOfItsOwnItems"}},
 		{"keyword spawn.on_open", `"replace" cancels the open run with its children and starts the next attempt.`, []string{"TestReplace_ASpawnWithOnOpenReplaceCancelsTheOpenChildAndTellsItsParent"}},
 		{"keyword spawn.on_open", `The call uses "join" when left out.`, []string{refuses}},
 		{"keyword spawn.retries", "the number of times that gather or first_of starts a run again after it fails, from 0 to 10.", []string{"TestSpawnRetries_AChildThatFailsOnceStartsAgainAsItsNextAttemptAndTheRaiseDoesNotFire", retried, "TestRetry_TenRetriesAreAcceptedAndElevenAreRefused"}},
@@ -115,6 +115,7 @@ func docPins() []docPin {
 	pins := []docPin{
 		{"builtin ci_sweep", "Only a run that a push or a pull request of this repository started is touched.", []string{"TestWorkflowRuns_LeavesOutARunOfAForkAndOfAnotherEvent"}},
 		{"builtin ci_sweep", "The trunk is refused for every kind.", []string{"TestCISweep_RefusesTheTrunkForEveryKindBeforeAnyRead"}},
+		{"builtin pr_history", "A foreign pull request has no title, and no branch other than the branch of the item, and a closing comment from another account is empty, when the run may not hold foreign text.", []string{"TestPrHistory_AForeignPullRequestKeepsOnlyTheBranchOfTheItem", "TestPrHistory_AForeignPullRequestWithholdsItsTitle"}},
 		{"keyword agent.model", "A call without a model fails.", []string{"TestBuiltins_ABadCallIsRefusedAtItsPositionAndRunsNothing"}},
 		{"keyword write.undo", "a program that reverts the write if main fails.", []string{"TestWrite_WhenALaterStepFailsTheUndosRunInReverseOrder", "TestWrite_NoUndoRunsWhenTheRunSucceeds"}},
 		{"keyword merge.gate", "The call fails when the value is no gate of this run, and when the gate gave no verdict.", []string{"TestMerge_AGateWithOneStepThatIsNotAPassIsNotTrusted", "TestMerge_AStatusIsPostedOnlyForAPassedGateOfThisRun"}},

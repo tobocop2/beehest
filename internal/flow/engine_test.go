@@ -198,6 +198,11 @@ func TestRun_FailuresNameTheStepAndKeepTheRelease(t *testing.T) {
 				return agent.Result{Outcome: agent.OutcomeExited, ExitCode: 3, Note: "bad exit"}
 			}
 		}, "the agent step of item 12 ended as exited (exit 3): bad exit. Fix the cause, then run beehest resume 12", []string{"claim:12", "release:12"}},
+		{"the_note_of_the_agent_ends_with_a_full_stop", func(h *harness) {
+			h.agents.result = func(AgentRequest) agent.Result {
+				return agent.Result{Outcome: agent.OutcomeExited, ExitCode: 3, Note: "bad exit."}
+			}
+		}, "(exit 3): bad exit. Fix the cause", []string{"claim:12", "release:12"}},
 		{"the_agent_times_out", func(h *harness) {
 			h.agents.result = func(AgentRequest) agent.Result { return agent.Result{Outcome: agent.OutcomeTimedOut, ExitCode: -1} }
 		}, "ended as timed-out", []string{"claim:12", "release:12"}},
@@ -348,7 +353,7 @@ func TestEngine_PinsTheApplicationVersionToTheBuildVersion(t *testing.T) {
 	_, err := engine.Run(testItem, testProject)
 	require.NoError(t, err)
 
-	assert.Equal(t, "v1.2.3-pinned+core23.agent19.tracker6.forge23.land17.gate10.host1.round10.inbox1", dbos.GetApplicationVersion(engine.ctx), "the build version and one version for each step module")
+	assert.Equal(t, "v1.2.3-pinned+core23.agent19.tracker6.forge23.land18.gate10.host1.round10.inbox1", dbos.GetApplicationVersion(engine.ctx), "the build version and one version for each step module")
 
 	infos, err := harness.client(t, "v1.2.3-pinned").Status()
 	require.NoError(t, err)

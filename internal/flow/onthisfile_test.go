@@ -518,11 +518,11 @@ func TestAsMisfit_NamesTheRecordedStepOnceAndKeepsEveryOtherError(t *testing.T) 
 	}{
 		"a named step":      {wrapped(named), "the run recorded the step gate:tip at this point"},
 		"a step twice":      {&dbos.Error{Code: dbos.ErrorCodeStepNondeterminism, Message: "internal"}, "the run recorded another step at this point"},
-		"a text made twice": {wrapped(asMisfit("12", named)), "the run recorded the step gate:tip at this point"},
+		"a text made twice": {wrapped(asMisfit(testRun, "12", named)), "the run recorded the step gate:tip at this point"},
 	}
 
 	for name, tt := range tests {
-		got := asMisfit("12", tt.err)
+		got := asMisfit(testRun, "12", tt.err)
 
 		require.ErrorContains(t, got, tt.want, name)
 		assert.NotContains(t, got.Error(), "internal", name)
@@ -530,10 +530,11 @@ func TestAsMisfit_NamesTheRecordedStepOnceAndKeepsEveryOtherError(t *testing.T) 
 		assert.True(t, replayMismatch(got), "the engine still knows the mismatch: %s", name)
 	}
 
-	placed := wrapped(asMisfit("12", named))
-	assert.Equal(t, placed, asMisfit("12", placed), "an error with the text keeps what was put around it, as the line of the file")
-	assert.Equal(t, errFake, asMisfit("12", errFake))
-	require.NoError(t, asMisfit("12", nil))
+	placed := wrapped(asMisfit(testRun, "12", named))
+	assert.Equal(t, placed, asMisfit(testRun, "12", placed), "an error with the text keeps what was put around it, as the line of the file")
+	assert.Equal(t, errFake, asMisfit(testRun, "12", errFake))
+	require.NoError(t, asMisfit(testRun, "12", nil))
+	require.ErrorContains(t, asMisfit(testPass, testRound, named), "No new step ran. "+endThePass+" with the changed file")
 }
 
 // wrapped wraps err the way the builtins wrap the error of a step.

@@ -15,7 +15,7 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 )
 
-func TestEndedOnFolder_OnlyAGateWithTheRefusalOfTheFolder(t *testing.T) {
+func TestEndedOnRefusal_AGateWithTheRefusalOfTheFolderAndEachJobBehindAProgramThatRuns(t *testing.T) {
 	t.Parallel()
 
 	const (
@@ -23,6 +23,7 @@ func TestEndedOnFolder_OnlyAGateWithTheRefusalOfTheFolder(t *testing.T) {
 		late    = `{"failure":{"text":"the tree is not the commit the gate judges: /w changed while the gate ran. Run the gate again","kinds":["the tree is not the commit the gate judges"]}}`
 		green   = `{"failure":{"text":"/w changed while the gate ran","kinds":["the tree is not the commit the gate judges","the gate passed on a folder that changed"]}}`
 		text    = `{"failure":{"text":"/w has changes that are not committed","kinds":["other"]}}`
+		behind  = `{"failure":{"text":"the job a still runs","kinds":["the program of a canceled job still runs"]}}`
 	)
 
 	for name, test := range map[string]struct {
@@ -36,6 +37,9 @@ func TestEndedOnFolder_OnlyAGateWithTheRefusalOfTheFolder(t *testing.T) {
 		"a green gate whose folder changed":   {kindGate, green, true},
 		"an old refusal after an unknown run": {kindGate, late, false},
 		"a gate with another failure":         {kindGate, text, false},
+		"a gate behind a program that runs":   {kindGate, behind, true},
+		"a merge behind a program that runs":  {kindMerge, behind, true},
+		"a command behind such a program":     {kindCommand, behind, true},
 		"a gate with a verdict":               {kindGate, `{"outputs":{"passed":false}}`, false},
 		"a gate whose output is not JSON":     {kindGate, "text", false},
 		"a gate whose output is not recorded": {kindGate, nil, false},
@@ -43,7 +47,7 @@ func TestEndedOnFolder_OnlyAGateWithTheRefusalOfTheFolder(t *testing.T) {
 		input, err := json.Marshal(ExclusiveInput{Kind: test.kind})
 		require.NoError(t, err)
 
-		assert.Equal(t, test.want, endedOnFolder(dbos.WorkflowStatus{Input: string(input), Output: test.output}), name)
+		assert.Equal(t, test.want, endedOnRefusal(dbos.WorkflowStatus{Input: string(input), Output: test.output}), name)
 	}
 }
 
@@ -55,15 +59,17 @@ func TestFolderAdvice_NamesTheCommandThatWorksForTheRefusal(t *testing.T) {
 	old := fmt.Errorf("%w: /w changed while the gate ran. Run the gate again", gatepkg.ErrTreeChanged)
 
 	for _, err := range []error{refused, green} {
-		assert.Contains(t, folderAdvice(err, testItem), "run beehest resume "+testItem+", then beehest run "+testItem)
-		assert.NotContains(t, folderAdvice(err, testItem), "beehest fork")
+		assert.Contains(t, folderAdvice(err, testRun, testItem), "run beehest resume "+testItem+", then beehest run "+testItem)
+		assert.NotContains(t, folderAdvice(err, testRun, testItem), "beehest fork")
+		assert.Equal(t, ". If you commit by hand, push the commit too. "+endThePass, folderAdvice(err, testPass, testRound))
 	}
 
-	assert.Contains(t, folderAdvice(old, testItem), "beehest resume "+testItem+" gives the same refusal. To run the gate again, fork the run from this gate with beehest fork, then run beehest run "+testItem)
-	assert.Empty(t, folderAdvice(errFake, testItem))
+	assert.Contains(t, folderAdvice(old, testRun, testItem), "beehest resume "+testItem+" gives the same refusal. To run the gate again, fork the run from this gate with beehest fork, then run beehest run "+testItem)
+	assert.Equal(t, ". An older build recorded this refusal, and the gate can have been red. "+endThePass, folderAdvice(old, testPass, testRound))
+	assert.Empty(t, folderAdvice(errFake, testRun, testItem))
 }
 
-func TestRefusedFolder_ReportsAResultItCannotReadAndReadsOnlyAFinishedGate(t *testing.T) {
+func TestRefusedRun_ReportsAResultItCannotReadAndReadsOnlyAFinishedGate(t *testing.T) {
 	t.Parallel()
 
 	client, err := OpenClient(t.Context(), newHarness(t).opts, ReleaseDeps{})
@@ -71,7 +77,7 @@ func TestRefusedFolder_ReportsAResultItCannotReadAndReadsOnlyAFinishedGate(t *te
 	require.NoError(t, client.Close())
 
 	for _, name := range []string{exclusiveName, hostJobName} {
-		_, err = client.refusedFolder(dbos.WorkflowStatus{ID: "gate-1", Name: name, Status: dbos.WorkflowStatusSuccess})
+		_, err = client.refusedRun(dbos.WorkflowStatus{ID: "gate-1", Name: name, Status: dbos.WorkflowStatusSuccess})
 		require.ErrorContains(t, err, "read the result of gate-1")
 	}
 
@@ -79,7 +85,7 @@ func TestRefusedFolder_ReportsAResultItCannotReadAndReadsOnlyAFinishedGate(t *te
 		{ID: "item-1", Name: itemName, Status: dbos.WorkflowStatusSuccess},
 		{ID: "gate-1", Name: exclusiveName, Status: dbos.WorkflowStatusCancelled},
 	} {
-		refused, err := client.refusedFolder(row)
+		refused, err := client.refusedRun(row)
 		require.NoError(t, err)
 		assert.False(t, refused)
 	}

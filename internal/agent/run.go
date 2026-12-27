@@ -41,7 +41,7 @@ const (
 	OutcomeBudgetCap Outcome = "budget-cap"
 	// OutcomeContextCap means the context of the run reached Spec.MaxContextPercent of Spec.ContextWindow, and the runner stopped the run.
 	OutcomeContextCap Outcome = "context-cap"
-	// OutcomeLimited means a provider limit (a rate limit or a spend limit) refused more work, and Result.Limit says which. The caller sets it from the
+	// OutcomeLimited means a provider limit (see LimitKind) refused more work, and Result.Limit says which. The caller sets it from the
 	// output of the CLI, whatever the exit code.
 	OutcomeLimited Outcome = "limited"
 )
@@ -153,6 +153,9 @@ type Spec struct {
 	// Scope, when set, is the name of the systemd user scope that the CLI runs in, outside the enforcer when the run has one. The run stops the scope after the CLI exits,
 	// so no process that the run started stays, also one that called setsid. An empty Scope starts no scope. The run does not start when the scope cannot start.
 	Scope string
+	// hidden holds the values of the config files of the CLI that the error output must not keep (withHidden), and echo marks where the CLI starts to print its config.
+	hidden []string
+	echo   *Echo
 }
 
 // Result is what a run left behind. Stderr is the redacted tail of the error stream.
@@ -242,7 +245,9 @@ func (r Runner) Run(ctx context.Context, spec Spec) Result {
 	idle := newIdleTimer(spec.IdleTimeout, after, cancel)
 	defer idle.stop()
 
-	return stalled(execute(ctx, spec, p, timers{idle, total, owner}, r.Version, tempPlace{cmp.Or(r.Temp, shortTemp), r.Folders}), p)
+	result := execute(ctx, spec, p, timers{idle, total, owner}, r.Version, tempPlace{cmp.Or(r.Temp, shortTemp), r.Folders})
+
+	return result.AddNote(timeLimitNote(result.Outcome, context.Cause(ctx), total.limit, spec.IdleTimeout))
 }
 
 // totalLimit returns the total limit of the run, or 0 for none. The default of the profile ends a CLI that hangs. The idle limit of a spec does that too, and
@@ -255,13 +260,17 @@ func totalLimit(spec Spec, p Profile) time.Duration {
 	return cmp.Or(spec.Timeout, p.DefaultTimeout)
 }
 
-// stalled adds the StallNote of the profile to a run that a total or idle limit ended.
-func stalled(result Result, p Profile) Result {
-	if p.StallNote != "" && (result.Outcome == OutcomeTimedOut || result.Outcome == OutcomeIdle) {
-		return result.AddNote(p.StallNote)
+// timeLimitNote names the limit that ended a run, its value and the setting that raises it, or is empty for a run that neither limit of the runner ended.
+func timeLimitNote(outcome Outcome, cause error, total, idle time.Duration) string {
+	switch {
+	case outcome == OutcomeTimedOut && errors.Is(cause, errTotalTimeout):
+		return fmt.Sprintf("the run reached its total limit of %s. To give the step more time, set a longer timeout. "+
+			"To end it only when it prints nothing for a time, set idle_timeout and no timeout", total)
+	case outcome == OutcomeIdle:
+		return fmt.Sprintf("the run printed nothing for %s, its idle limit. To give the step more time, set a longer idle_timeout", idle)
 	}
 
-	return result
+	return ""
 }
 
 // after returns the timer function of the runner, or the one of the standard library when the runner sets none.
@@ -402,9 +411,21 @@ func withTemp(spec Spec, binary string, where tempPlace) (Spec, func(), string) 
 	return spec, remove, ""
 }
 
+// prepared returns the spec with what its error output must not keep, the launch of the run and the words of its command, or why the run cannot start.
+func prepared(spec Spec, p Profile, runDir string) (Spec, Launch, []string, string) {
+	launch, words, problem := launchWords(spec, p, runDir)
+	if problem != "" {
+		return spec, launch, words, problem
+	}
+
+	spec, problem = withHidden(spec, p)
+
+	return spec, launch, words, problem
+}
+
 // launchRun writes the files of the launch into runDir, starts the CLI with the arguments and the variables of the launch, and waits for it.
 func launchRun(ctx context.Context, spec Spec, p Profile, runDir string, clock timers, version versionOf) Result {
-	launch, words, problem := launchWords(spec, p, runDir)
+	spec, launch, words, problem := prepared(spec, p, runDir)
 	if problem != "" {
 		return Result{Outcome: OutcomeNotStarted, Note: problem}
 	}
@@ -682,7 +703,7 @@ func argsOf(spec Spec, p Profile, launch Launch, later []string) []string {
 // launchOf returns what the adapter adds to the start: the sandbox of the spec, or the plain launch when the spec has no sandbox.
 // Both carry the files that the spec opens to the file tools and the skills of the spec.
 func launchOf(spec Spec, runDir string) Launch {
-	in := LaunchInput{RunDir: runDir, Write: spec.Write, Skills: spec.Skills, Edits: !spec.NoEdits, Subagents: spec.Subagents}
+	in := LaunchInput{RunDir: runDir, Dir: spec.Dir, Write: spec.Write, Skills: spec.Skills, Edits: !spec.NoEdits, Subagents: spec.Subagents}
 
 	if spec.Sandbox == nil {
 		return spec.Adapter.Plain(in)
@@ -786,10 +807,12 @@ func newStreams(spec Spec, cancel context.CancelCauseFunc) (*redactWriter, *reda
 
 	secrets := newRedactor(spec.Token)
 	secrets.next = spec.Redact
+	hiding := newRedactor(append([]string{spec.Token}, spec.hidden...)...)
+	hiding.next = spec.Redact
 	tail := proc.NewTail(tailBytes)
 
 	return &redactWriter{out: log, redactor: secrets, limit: maxLineBytes},
-		&redactWriter{out: tail, redactor: secrets, limit: maxLineBytes}, tail, counter
+		&redactWriter{out: tail, redactor: hiding, echo: spec.echo, limit: maxLineBytes}, tail, counter
 }
 
 func finish(ctx context.Context, cmd *exec.Cmd, runErr, flushErr error, tail *proc.Tail) Result {

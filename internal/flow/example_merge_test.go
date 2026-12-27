@@ -43,6 +43,7 @@ type shipWorld struct {
 	committer model.Committer
 	reviews   []model.Review
 	checks    []model.Check
+	checksErr error // when set, the read of the checks fails with it
 	writes    []string
 	listed    []int // the issues the forge lists for the pull request: the merger of one call sets the ones the member names, and the round rig sets the issue of the item
 }
@@ -75,6 +76,10 @@ func (w *shipWorld) PRList(context.Context, int, ...string) ([]model.PullRequest
 }
 
 func (w *shipWorld) PRChecks(context.Context, int) ([]model.Check, error) {
+	if w.checksErr != nil {
+		return nil, w.checksErr
+	}
+
 	if w.checks != nil {
 		return w.checks, nil
 	}
@@ -358,6 +363,12 @@ func (m *forgeMerger) said(item string) string {
 	defer m.mu.Unlock()
 
 	return strings.Join(m.lines[item], "\n")
+}
+
+func (m *forgeMerger) Await(ctx context.Context, _, item, head string, settings MergeSettings, stage merge.Stage) (merge.Result, error) {
+	return m.judged(ctx, item, head, settings, func(ctx context.Context, forge merge.Forge, req merge.Request) merge.Result {
+		return merge.Await(ctx, forge, req, stage)
+	})
 }
 
 func (*forgeMerger) Poll(context.Context, string, string, string, MergeSettings, bool) (merge.Result, error) {

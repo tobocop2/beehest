@@ -68,10 +68,9 @@ func (e *Engine) shutdown(ctx context.Context) error {
 	return errors.Join(e.closeStores(), ended, e.log.Close(), removeEngineFiles(e.dir), e.lock.Unlock())
 }
 
-// endWork cancels the runs, ends the agents and waits for the workers. Once gone is closed it leaves the workers after a short limit.
+// endWork ends the side work, cancels the runs, ends the agents and waits for the workers. Once gone is closed it leaves the workers after a short limit.
 func (e *Engine) endWork(ctx context.Context, gone <-chan struct{}) error {
-	settled := inBackground(e.endSideWork)
-	finishes(settled, gone, 0)
+	settled := e.settleSideWork(gone)
 
 	var waited error
 
@@ -94,6 +93,16 @@ func (e *Engine) endWork(ctx context.Context, gone <-chan struct{}) error {
 	return killed
 }
 
+// settleSideWork ends the side work and returns the channel that closes when it ended. Once gone is closed it waits no longer and ends the notices, which the next engine sends.
+func (e *Engine) settleSideWork(gone <-chan struct{}) <-chan struct{} {
+	settled := inBackground(e.endSideWork)
+	if !finishes(settled, gone, 0) {
+		e.endNotices()
+	}
+
+	return settled
+}
+
 // closeStores closes the stores and then gives up the lock of the database. It returns the reason when the engine had lost the lock.
 func (e *Engine) closeStores() error {
 	closed := errors.Join(e.ledger.Close(), e.places.Close(), e.inbox.Close())
@@ -103,12 +112,18 @@ func (e *Engine) closeStores() error {
 	return errors.Join(e.holder.reason(), closed)
 }
 
-// endSideWork ends the work that the engine does beside the runs, and cuts the runs that were canceled since the last tick.
+// endSideWork ends the work that the engine does beside the runs, cuts the runs that were canceled since the last tick, and sends the notices that still wait.
+// The notices need the store, so they go out before the store closes.
 func (e *Engine) endSideWork() {
 	e.refuseStarts()
+
+	end := e.limitNotices()
+	defer end()
+
 	close(e.tickEnd)
 	e.tickRun.Wait()
 	e.cutCanceled()
+	e.sendNotices(0)
 }
 
 // sayLeftOpen says on the terminal and in the log that the engine stopped without its database. An engine that lost its lock gives the reason instead.

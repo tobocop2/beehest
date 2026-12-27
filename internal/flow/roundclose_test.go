@@ -223,7 +223,7 @@ func TestRoundClose_AFailedReadOrWriteOfTheItemsLeavesTheRoundOpen(t *testing.T)
 			t.Helper()
 			_, err := held.DB().ExecContext(t.Context(), `UPDATE round_items SET attempt = 'x' WHERE item = '22'`)
 			require.NoError(t, err)
-		}, "read the running items of round 1 of base " + testRoundBase},
+		}, "read the items of round 1 of base " + testRoundBase},
 		"runs that do not read": {func(_ *testing.T, client *Client, _ *ledger.Ledger) {
 			client.flow = childRunsAreRead(client.flow)
 		}, "stop the runs of round 1 of base " + testRoundBase},

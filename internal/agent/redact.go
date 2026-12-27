@@ -22,10 +22,15 @@ const (
 	tailBytes    = 4 << 10
 	// MinSecretLen is the shortest secret value that a redactor removes. A shorter value would mask common words.
 	MinSecretLen = 8
+	// providerTextLimit is the number of characters that a message keeps of the text of a provider.
+	providerTextLimit = 300
 )
 
 // tokenShape matches an Anthropic key, the forge token prefixes ghp_, gho_, ghs_, github_pat_ and glpat-, and the Atlassian token prefix ATATT3. An Atlassian token ends in = and a checksum.
 var tokenShape = regexp.MustCompile(`(?:sk-ant-|ghp_|gho_|ghs_|github_pat_|glpat-|ATATT3)[A-Za-z0-9_=-]{8,}`)
+
+// addressLogin matches the start of an address that holds a user or a password: the scheme, then everything up to the last @ before a blank.
+var addressLogin = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)\S+@`)
 
 // redactor removes secrets from text: the exact values it holds, any token shaped like an Anthropic key or a forge token, and then whatever next removes.
 type redactor struct {
@@ -107,6 +112,9 @@ func Redactor(secrets ...string) func(string) string {
 
 // redactWriter passes whole lines through a redactor, one write at a time. A line past the limit is dropped, so a secret never splits across two writes.
 type redactWriter struct {
+	// echo, when set, marks the end of what the writer keeps, and echoing is true after it.
+	echo     *Echo
+	echoing  bool
 	out      io.Writer
 	redactor redactor
 	mu       sync.Mutex
@@ -127,8 +135,9 @@ func (w *redactWriter) Write(data []byte) (int, error) {
 		}
 	}
 
+	// The start of a dropped line stays, because it can mark the echo.
 	if len(w.pending) > w.limit {
-		w.pending, w.dropping = nil, true
+		w.pending, w.dropping = w.pending[:w.limit], true
 	}
 
 	return len(data), nil
@@ -152,10 +161,17 @@ func (w *redactWriter) drain() error {
 }
 
 func (w *redactWriter) emit(line string) error {
-	if w.dropping {
-		w.dropping = false
+	switch {
+	case w.echoing:
+		return nil
+	case w.echo.begins(line):
+		w.echoing = true
+		line = w.echo.Instead + "\n"
+	case w.dropping:
 		line = droppedLine
 	}
+
+	w.dropping = false
 
 	_, err := io.WriteString(w.out, w.redactor.redact(line))
 
@@ -170,13 +186,21 @@ func (w *redactWriter) flush() error {
 	rest := string(w.pending)
 	w.pending = nil
 
-	if w.dropping {
-		rest = droppedLine
-	}
-
 	if rest == "" {
 		return nil
 	}
 
 	return w.emit(rest)
+}
+
+// Echo marks the place where a CLI starts to print its config in its error output. The config can hold any text, so from the first line that starts with a text of
+// Begin to the end of the output, the writer keeps nothing. The line Instead stands in its place.
+type Echo struct {
+	Begin   []string
+	Instead string
+}
+
+// begins reports whether the CLI starts to print its config at line.
+func (e *Echo) begins(line string) bool {
+	return e != nil && slices.ContainsFunc(e.Begin, func(begin string) bool { return strings.HasPrefix(line, begin) })
 }
