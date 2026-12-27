@@ -187,6 +187,52 @@ func TestHints_AMoveOfAFailedRunThatEndedNamesCommandsThatWork(t *testing.T) {
 	require.ErrorContains(t, err, "beehest resume "+testItem+" --on-this-build")
 	require.Equal(t, []string{"resume " + testItem}, namedCommands(err), "%v", err)
 	require.NoError(t, client.ResumeOnThisBuild(testItem), "the command of the hint works")
+
+	t.Run("a run that ended well", func(t *testing.T) {
+		t.Parallel()
+
+		s, h := hintItem(t, "def main(item):\n    pass\n", 0)
+		client := h.client(t, otherBuild)
+
+		err := client.moveNamed(t.Context(), attemptPlan{Join: testRun, Move: true}, testItem, "")
+
+		require.ErrorIs(t, err, ErrWrongState)
+		require.EqualError(t, err, ErrWrongState.Error()+": "+testRun+" ended before it could move to this build. Run beehest run "+testItem+" to start again")
+		require.Equal(t, []string{"run " + testItem}, namedCommands(err), "%v", err)
+
+		require.NoError(t, s.engine.Shutdown(t.Context()))
+
+		h.opts.Version = otherBuild
+		require.NoError(t, hintRun(t, hintState{engine: h.engine(t)}, testItem), "the command of the hint works")
+		assert.Equal(t, runDone, stateOfRun(t, client, runID(testItem, 2)))
+	})
+
+	t.Run("a failed pass of a round", func(t *testing.T) {
+		t.Parallel()
+
+		h := roundOfNoRepository(t)
+		engine := h.engine(t)
+		_, err := engine.RunFile(testRound, testProject, writeFlow(t, hintSecondRoundFails), modeOff())
+		require.NoError(t, err)
+
+		client := h.client(t, otherBuild)
+		pass := passID(testRoundBase, 1, 1)
+		pollRunState(t, client, pass, runFailed)
+
+		err = client.moveNamed(t.Context(), attemptPlan{Join: runID(testRound, 1), Move: true}, testRound, "")
+
+		require.ErrorIs(t, err, ErrWrongState)
+		require.EqualError(t, err, ErrWrongState.Error()+": "+pass+" ended before it could move to this build. Run beehest cancel --run "+pass+
+			" to end it, then run beehest run "+testRound+" to start again from the first step")
+		require.Equal(t, []string{"cancel --run " + pass, "run " + testRound}, namedCommands(err), "%v", err)
+
+		require.NoError(t, client.CancelRun(pass), "the first command of the hint works")
+		require.NoError(t, engine.Shutdown(t.Context()))
+
+		h.opts.Version = otherBuild
+		require.NoError(t, hintRun(t, hintState{engine: h.engine(t)}, testRound), "the second command of the hint works")
+		assert.Equal(t, runDone, stateOfRun(t, client, runID(testRound, 2)))
+	})
 }
 
 func TestHints_AMoveOfACanceledRunThatEndedNamesCommandsThatWork(t *testing.T) {
