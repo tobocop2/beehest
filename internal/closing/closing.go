@@ -2,8 +2,13 @@
 package closing
 
 import (
+	"bytes"
 	"regexp"
 	"strings"
+
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/text"
 )
 
 // keyword finds a closing keyword of GitHub in a text and the issue it names, as "#N", "owner/repo#N" or an issue URL.
@@ -23,95 +28,62 @@ func References(text string) []string {
 	return refs
 }
 
-// comment is an HTML comment. A comment with no end that starts its line runs to the end of the text.
-var comment = regexp.MustCompile(`(?ms)^[ \t]*<!--.*?(?:-->|\z)|<!--.*?-->`)
+// shownLines returns the source lines of each paragraph and list item of a CommonMark text, with each code span and each HTML comment or tag in them
+// blanked. A code block, an HTML block, a quote block and a heading give no line.
+func shownLines(body string) []string {
+	source := []byte(body)
+	shown := bytes.Clone(source)
 
-// fenceStart finds the line that starts a fenced block, alone or as the first line of a list item. A line of three back quotes with a back quote
-// after them is a code span and starts no block.
-var fenceStart = regexp.MustCompile("^[ \t]*(?:[-*+] +)?(?:(```+)[^`]*|(~~~+).*)$")
+	var lines []string
 
-// withoutCode returns the text with no fenced block and no indented code block, where a forge reads no keyword.
-func withoutCode(text string) string {
-	var shown strings.Builder
-
-	scan := codeScan{blank: true}
-
-	for line := range strings.Lines(text) {
-		if scan.shows(line) {
-			shown.WriteString(line)
+	for _, block := range shownBlocks(goldmark.DefaultParser().Parse(text.NewReader(source)), shown) {
+		for i := range block.Lines().Len() {
+			at := block.Lines().At(i)
+			lines = append(lines, string(shown[at.Start:at.Stop]))
 		}
 	}
 
-	return shown.String()
+	return lines
 }
 
-// codeScan is the state of a read of a text, line by line: the mark of the open fence, or an empty text, whether a comment that starts its line is
-// open, whether an indented block is open, and whether the line before is empty.
-type codeScan struct {
-	fence                      string
-	inComment, indented, blank bool
-}
+// shownBlocks returns the paragraphs and list items at and under node, and blanks in shown each code span and each HTML comment or tag there.
+func shownBlocks(node ast.Node, shown []byte) []ast.Node {
+	if _, quote := node.(*ast.Blockquote); quote {
+		return nil
+	}
 
-// shows takes the line into the state and reports whether it stands outside each code block. A fence ends at a line of the same mark that is at
-// least as long, and a block with no end runs to the end of the text. A fence in a comment that starts its line starts no block.
-func (s *codeScan) shows(line string) bool {
-	bare := strings.TrimSpace(line)
+	var blocks []ast.Node
 
-	switch {
-	case s.fence != "":
-		s.closeFence(bare)
-
-		return false
-	case s.inComment:
-		s.inComment = !strings.Contains(line, "-->")
-	case s.takeIndented(line), s.openFence(line):
-		return false
+	switch node.(type) {
+	case *ast.Paragraph, *ast.TextBlock:
+		blocks = append(blocks, node)
 	default:
-		s.inComment = startsComment(bare)
+		blankHidden(node, shown)
 	}
 
-	s.blank = bare == ""
-	s.indented = s.indented && s.blank
+	for child := node.FirstChild(); child != nil; child = child.NextSibling() {
+		blocks = append(blocks, shownBlocks(child, shown)...)
+	}
 
-	return true
+	return blocks
 }
 
-func (s *codeScan) closeFence(bare string) {
-	if strings.HasPrefix(bare, s.fence) && strings.Trim(bare, s.fence[:1]) == "" {
-		s.fence = ""
+// blankHidden blanks in shown the bytes of node when it is the text of a code span, or an HTML comment or tag.
+func blankHidden(node ast.Node, shown []byte) {
+	switch node := node.(type) {
+	case *ast.Text:
+		if _, code := node.Parent().(*ast.CodeSpan); code {
+			blank(shown, node.Segment)
+		}
+	case *ast.RawHTML:
+		for i := range node.Segments.Len() {
+			blank(shown, node.Segments.At(i))
+		}
 	}
 }
 
-// takeIndented reports whether the line belongs to an indented code block: it is indented, after an empty line or in such a block.
-func (s *codeScan) takeIndented(line string) bool {
-	if !s.blank && !s.indented || !indentedCode(line) {
-		return false
-	}
-
-	s.indented = true
-
-	return true
-}
-
-func (s *codeScan) openFence(line string) bool {
-	found := fenceStart.FindStringSubmatch(strings.TrimRight(line, "\n"))
-	if found == nil {
-		return false
-	}
-
-	s.fence, s.blank, s.indented = found[1]+found[2], false, false
-
-	return true
-}
-
-// indentedCode reports whether the line is indented as a line of an indented code block is.
-func indentedCode(line string) bool {
-	return strings.HasPrefix(line, "    ") || strings.HasPrefix(line, "\t")
-}
-
-// startsComment reports whether the line starts a comment that it does not end.
-func startsComment(bare string) bool {
-	return strings.HasPrefix(bare, "<!--") && !strings.Contains(bare, "-->")
+func blank(shown []byte, at text.Segment) {
+	copy(shown[at.Start:at.Stop], bytes.Repeat([]byte(" "), at.Len()))
 }
 
 // mention finds a line that names an issue and closes nothing, and named each issue of such a line.
@@ -120,11 +92,11 @@ var (
 	named   = regexp.MustCompile(`(?i)(?:[a-z0-9_.-]+/[a-z0-9_.-]+)?#\d+`)
 )
 
-// Lines reads the closing lines of a body, which are the lines that start with a keyword, with or without a list mark. closed lists the issues of
+// Lines reads the closing lines of a body, which are the lines of a paragraph or a list item that start with a keyword. closed lists the issues of
 // those lines, and mentioned the issues of the lines that start with Refs, Addresses or Part of. A keyword later in a line gives nothing,
 // so a sentence such as "this does not close #5" closes nothing.
 func Lines(body string) (closed, mentioned []string) {
-	for line := range strings.Lines(comment.ReplaceAllString(withoutCode(strings.ReplaceAll(body, "\r\n", "\n")), "")) {
+	for _, line := range shownLines(body) {
 		line = strings.TrimLeft(strings.TrimSpace(line), "-*+ ")
 
 		if at := keyword.FindStringIndex(line); at != nil && at[0] == 0 {
