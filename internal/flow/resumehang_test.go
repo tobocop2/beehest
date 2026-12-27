@@ -25,11 +25,19 @@ type cutOnce struct {
 	runs   atomic.Int32
 	cutOff atomic.Bool
 	ended  atomic.Bool
+	// twice is set when a later run starts while the first one still runs.
+	twice atomic.Bool
+	// beside is set when a job of another item starts while the first run still runs after its cut.
+	beside atomic.Bool
 	stops  chan struct{}
 }
 
 func (j *cutOnce) run(ctx context.Context) error {
 	if j.runs.Add(1) > 1 {
+		if !j.ended.Load() {
+			j.twice.Store(true)
+		}
+
 		return nil
 	}
 
@@ -127,6 +135,10 @@ func newJobRig(h *harness, places int, early []string, last string) *jobRig {
 			if request.Item == last {
 				return rig.job.run(ctx)
 			}
+
+			if rig.job.cutOff.Load() && !rig.job.ended.Load() {
+				rig.job.beside.Store(true)
+			}
 		}
 
 		return nil
@@ -146,7 +158,7 @@ func (r *jobRig) cut(t *testing.T, engine *Engine, file string) {
 }
 
 // resumeWhileTheJobStops runs the round, resumes it while the job that the cancel cut off still runs, and lets that run end three seconds after
-// the run of the item works again.
+// the first item works again. The job keeps its place while it stops, so the first item waits behind it and the canceled item comes last.
 func (r *jobRig) resumeWhileTheJobStops(t *testing.T, engine *Engine, file string) {
 	t.Helper()
 
@@ -169,7 +181,7 @@ func (r *jobRig) resumeWhileTheJobStops(t *testing.T, engine *Engine, file strin
 	require.NoError(t, r.h.client(t, testVersion).Resume(testItem))
 
 	waitOn(t, condition(func() bool {
-		status := childStatus(t, engine, r.last)
+		status := childStatus(t, engine, r.early[0])
 
 		return status == dbos.WorkflowStatusPending || status == dbos.WorkflowStatusSuccess
 	}))
@@ -184,6 +196,34 @@ func (r *jobRig) resumeWhileTheJobStops(t *testing.T, engine *Engine, file strin
 	r.ends(t, engine)
 	assert.True(t, reopened.Load(), "the run of the job reopens it")
 	assert.False(t, early.Load(), "the job goes back on its queue only after its earlier run ended")
+	assert.False(t, r.job.twice.Load(), "two runs of the job are never open at once")
+}
+
+// resumeWhileTheJobNeverStops runs the round and resumes it while the job that the cancel cut off still runs. The round ends with the limit. The program then
+// stops, and the next resume ends the work.
+func (r *jobRig) resumeWhileTheJobNeverStops(t *testing.T, engine *Engine, file string) {
+	t.Helper()
+
+	r.job.stops = make(chan struct{})
+	release := sync.OnceFunc(func() { close(r.job.stops) })
+	t.Cleanup(release)
+
+	_, err := engine.RunFile(testItem, testProject, file, modeOff())
+	require.ErrorContains(t, err, "did not finish")
+	waitOn(t, condition(func() bool { r.h.tick(t); return r.job.cutOff.Load() }))
+	require.NoError(t, r.h.client(t, testVersion).Resume(testItem))
+
+	last := acc933Last(t, engine, run.terminal)
+	// Two errors report the limit: the refusal of the next job, and the end of the wait of the canceled job. The round ends with the one that comes first.
+	require.Error(t, last.Status.Error)
+	require.Regexp(t, "did not stop within 2s( and still runs, so this job does not start beside it|, so it does not start again)", last.Status.Error.Error(), "the round ends with the limit while the program still runs")
+	assert.Equal(t, int32(1), r.job.runs.Load(), "no second run of the job starts")
+	assert.False(t, r.job.beside.Load(), "no job of another item starts beside the program")
+
+	release()
+	waitOn(t, condition(r.job.ended.Load))
+	require.NoError(t, r.h.client(t, testVersion).Resume(testItem))
+	r.ends(t, engine)
 }
 
 // ends waits for the end of the round and requires that each item of it finished.
@@ -292,6 +332,31 @@ func TestResumeHang_ACanceledJobThatIsSlowToStopIsNotRunTwiceAtOnce(t *testing.T
 			c := crowdedRounds["one place"]
 			rig := newJobRig(h, c.places, c.early, c.last)
 			rig.resumeWhileTheJobStops(t, h.engine(t), writeFlow(t, jobRound(append(slices.Clone(c.early), c.last), "", job)))
+		})
+	}
+}
+
+// A canceled program that never stops ends the round at the stop limit, and no other job starts beside it.
+func TestResumeHang_ACanceledJobThatDoesNotStopEndsTheRoundWithTheLimit(t *testing.T) {
+	t.Parallel()
+
+	for kind, job := range programJobs {
+		onStores(t, kind, 1, func(t *testing.T, on func(*harness)) {
+			t.Helper()
+
+			h := newHarness(t)
+			on(h)
+
+			var shown safeBuffer
+
+			h.opts.Progress = &shown
+			h.jobStop = 2 * time.Second
+			c := crowdedRounds["one place"]
+			rig := newJobRig(h, c.places, c.early, c.last)
+
+			rig.resumeWhileTheJobNeverStops(t, h.engine(t), writeFlow(t, jobRound(append(slices.Clone(c.early), c.last), "", job)))
+			assert.Equal(t, int32(2), rig.job.runs.Load())
+			assert.Contains(t, shown.String(), "was canceled and its program still runs. The jobs behind it wait for its end, for at most 2s", "the terminal says what the round waits for")
 		})
 	}
 }
@@ -529,8 +594,13 @@ func TestResumeHang_ARoundWithACanceledMergeEndsAfterAResumeAndMergesOnce(t *tes
 	for name, c := range map[string]struct {
 		places int
 		early  []string
-		slow   bool
-	}{"one place": {1, []string{"1"}, false}, "two places": {2, []string{"1", "2"}, false}, "a call that is slow to stop": {1, []string{"1"}, true}} {
+		resume func(*jobRig, *testing.T, *Engine, string)
+	}{
+		"one place":                   {1, []string{"1"}, nil},
+		"two places":                  {2, []string{"1", "2"}, nil},
+		"a call that is slow to stop": {1, []string{"1"}, (*jobRig).resumeWhileTheJobStops},
+		"a call that never stops":     {1, []string{"1"}, (*jobRig).resumeWhileTheJobNeverStops},
+	} {
 		onStores(t, name, c.places, func(t *testing.T, on func(*harness)) {
 			t.Helper()
 
@@ -538,6 +608,10 @@ func TestResumeHang_ARoundWithACanceledMergeEndsAfterAResumeAndMergesOnce(t *tes
 
 			batch := newBatchRig(t)
 			on(batch.h)
+
+			if name == "a call that never stops" {
+				batch.h.jobStop = 2 * time.Second
+			}
 
 			rig := newJobRig(batch.h, c.places, c.early, last)
 			items := append(slices.Clone(c.early), last)
@@ -566,8 +640,8 @@ func TestResumeHang_ARoundWithACanceledMergeEndsAfterAResumeAndMergesOnce(t *tes
 			require.NoError(t, engine.Launch())
 			t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
 
-			if c.slow {
-				rig.resumeWhileTheJobStops(t, engine, file)
+			if c.resume != nil {
+				c.resume(rig, t, engine, file)
 			} else {
 				rig.cut(t, engine, file)
 				require.NoError(t, batch.h.client(t, testVersion).Resume(testItem))

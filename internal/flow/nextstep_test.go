@@ -235,8 +235,8 @@ func TestHints_AGateWhoseJobDidNotStopNamesCommandsThatStartTheGateAgain(t *test
 		restart  bool
 		want     []string
 	}{
-		"item, same process": {testItem, testRun, false, []string{"cancel " + testItem, "run " + testItem}},
-		"item, new process":  {testItem, testRun, true, []string{"cancel " + testItem, "run " + testItem}},
+		"item, same process": {testItem, testRun, false, []string{"resume " + testItem}},
+		"item, new process":  {testItem, testRun, true, []string{"resume " + testItem}},
 		"pass, same process": {testRound, testPass, false, []string{"cancel --run " + testPass, "run " + testRound}},
 		"pass, new process":  {testRound, testPass, true, []string{"cancel --run " + testPass, "run " + testRound}},
 	} {
@@ -252,7 +252,7 @@ func TestHints_AGateWhoseJobDidNotStopNamesCommandsThatStartTheGateAgain(t *test
 			if c.item == testItem {
 				require.NoError(t, r.client.Resume(testItem))
 				_, err := r.engine.RunFile(testItem, testProject, r.file, modeOff())
-				require.ErrorContains(t, err, "did not stop within 300ms", "a resume gives the recorded failure of the gate")
+				require.ErrorContains(t, err, "did not stop within 300ms", "a resume while the program still runs is refused again")
 			}
 
 			assert.Empty(t, r.gated.events, "no second job starts beside the first")

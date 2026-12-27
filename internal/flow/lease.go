@@ -65,13 +65,9 @@ func leaseHolderID(run, lease string, n int) string {
 }
 
 // registerLeaseQueue adds the queue of the holders: one holder for each lease of a project, no limit across leases.
+// Its limit counts the holders of every build: a lease that a run of another build took stays taken until that run ends.
 func (e *Engine) registerLeaseQueue() error {
-	options := []dbos.QueueOption{dbos.WithPartitionConcurrency(partitionLimit)}
-	if poll := e.deps.Clock.Poll; poll > 0 {
-		options = append(options, dbos.WithQueueBasePollingInterval(poll))
-	}
-
-	queue, err := dbos.RegisterQueue(e.ctx, leaseQueueName, options...)
+	queue, err := dbos.RegisterQueue(e.ctx, leaseQueueName, e.polled(dbos.WithPartitionConcurrency(partitionLimit))...)
 	if err != nil {
 		return fmt.Errorf("register the lease queue: %w", err)
 	}
