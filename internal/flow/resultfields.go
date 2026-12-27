@@ -235,11 +235,14 @@ func prHistoryOutputs(pulls []model.PriorPull, item string, withhold bool) map[s
 // prReadOutputs are the fields of pr_read. A pull request that was not found has number 0 and found false, and every list is empty and never null.
 func prReadOutputs(facts model.PullFacts) map[string]any {
 	return map[string]any{
-		foundField: facts.Number != 0, numberField: facts.Number, stateField: facts.State, "draft": facts.Draft, "labels": append([]string{}, facts.Labels...),
+		foundField: facts.Number != 0, numberField: facts.Number, stateField: facts.State, headField: facts.Head, "draft": facts.Draft, "labels": append([]string{}, facts.Labels...),
 		authorField: facts.Author, assigneesField: append([]string{}, facts.Assignees...), "reviewers": append([]string{}, facts.Reviewers...),
 		"links": append([]model.IssueLink{}, facts.Links...), "unread": append([]string{}, facts.Unread...),
 	}
 }
+
+// prReadZeros are the fields that the result of pr_read gained after the first records: no head is known.
+func prReadZeros() map[string]any { return map[string]any{headField: ""} }
 
 // issueAssigneesOutputs are the fields of issue_assignees: the logins that hold the issue, an empty list and never null for an issue that nobody holds.
 func issueAssigneesOutputs(logins []string) map[string]any {
@@ -476,7 +479,7 @@ func reviewRow(review model.Review, withhold bool) feedbackReview {
 	}
 }
 
-// remoteBranchOutputs are the fields of remote_branch. A branch that is not on the remote has an empty sha and lane.
+// remoteBranchOutputs are the fields of remote_branch. A branch that is not on the remote has an empty sha.
 func remoteBranchOutputs(read model.RemoteBranch) map[string]any {
-	return map[string]any{branchKeyword: read.Branch, foundField: read.Found, "sha": read.SHA, heldField: read.Held, "lane": read.Lane, "tree": read.Tree, "unread": read.Unread}
+	return map[string]any{branchKeyword: read.Branch, foundField: read.Found, "sha": read.SHA, heldField: read.Held, "unread": read.Unread}
 }

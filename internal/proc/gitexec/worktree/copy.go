@@ -67,7 +67,7 @@ func forgetCopies(ctx context.Context, git gitexec.Runner, root string, paths Pa
 	ctx, cancel := context.WithTimeout(ctx, forgetLimit)
 	defer cancel()
 
-	out, err := gitIn(proc.WithReadOnly(ctx), git, "worktree", "list", porcelain)
+	out, err := gitIn(proc.WithReadOnly(ctx), git, "worktree", "list", "--porcelain")
 	if err != nil {
 		return
 	}

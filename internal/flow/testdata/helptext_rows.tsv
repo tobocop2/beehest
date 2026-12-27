@@ -44,7 +44,7 @@ builtin pr_history	44f5a033b92d26d0
 builtin pr_list	a1effbfe08b2a24e
 builtin pr_merged	616deaa0de7a4781
 builtin pr_open	631e1ea3bc791824
-builtin pr_read	950404cef97278e6
+builtin pr_read	009fd5d0f1738982
 builtin pr_review	c0e642699c381c3d
 builtin pr_state	6b133ff50b05488d
 builtin pr_take	90390a919040c65b
@@ -55,7 +55,7 @@ builtin publish	01367c76f04b2588
 builtin push	d9bbab59258c9b42
 builtin push_tag	467e48b66e4e470c
 builtin recv	98af9fdd2757d6ea
-builtin remote_branch	8a7216788e632e63
+builtin remote_branch	6a59fa3660beb1b1
 builtin round_cut	401fe9666e2fdf9b
 builtin round_land	bfb5495177480022
 builtin round_pass	f4ba3e66bca2f562

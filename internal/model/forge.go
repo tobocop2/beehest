@@ -750,22 +750,12 @@ func (p Protection) missingReview() []string {
 	return missing
 }
 
-// RemoteBranch is the branch of an item on the remote. Held is true when the next run of the item starts with the commits of the branch, and Lane is
-// the clone of the item. Tree is the worktree that has the branch checked out, or an empty text. Unread is true when the remote could not be read, and then nothing else but Branch is set.
+// RemoteBranch is the branch of an item on the remote. Held is true when the next run of the item starts with the commits of the branch.
+// Unread is true when the remote could not be read, and then nothing else but Branch is set.
 type RemoteBranch struct {
 	Branch string
 	Found  bool
 	SHA    string
 	Held   bool
-	Lane   string
-	Tree   string
 	Unread bool
-}
-
-// BranchPlace is where the branch of an item stands on this host: the clone of the item, the worktree of that clone that has the branch checked
-// out, or an empty text, and whether the next run of the item starts with a given commit.
-type BranchPlace struct {
-	Lane string
-	Tree string
-	Held bool
 }

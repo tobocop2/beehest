@@ -46,30 +46,19 @@ def _assigned(name, id, pull, logins):
         "  Recovery: leave the item to the holder and move to the next item. To take it, ask the holder first.",
     ])
 
-def _quoted(text):
-    """The text as one word of a POSIX shell."""
-    return "'" + text.replace("'", "'\\''") + "'"
+def _heads(pull, branch):
+    """Whether the open pull request stands on the tip of the branch. A pull request that only names the item stands elsewhere."""
+    return pull.found and pull.head == branch.sha
 
-def _unheld(name, id, pull, branch):
-    """The stop for a branch of the item on the remote with commits that the next run does not start with. It deletes nothing and names the commands that keep every commit."""
-    item = id or branch.branch
-    git = "git -C %s" % _quoted(branch.lane)
-    ref = _quoted(branch.branch)
+def _unheld(name, id, pull, branch, on):
+    """The stop for a branch of the item on the remote with commits that the next run does not start with. It names the commit and says the ways on in words."""
     lines = [
-        "STOP: the branch '%s' on the remote holds commits that a new run of this item does not start with.%s" % (branch.branch, " #%d is open on it." % pull.number if pull.found else ""),
+        "STOP: the branch '%s' on the remote holds commits that a new run of this item does not start with. The last one is %s.%s" % (branch.branch, branch.sha, " #%d is open on it." % pull.number if on else ""),
         "  If the branch is not yours, ask its author first.",
+        "  Work on the forge or in a new clone of your own, not in a folder of beehest.",
+        "  To use those commits, finish them by hand. beehest cannot start from them.",
+        "  To start again, first make a branch with another name at %s, which keeps the commits. Then %sdelete the branch '%s' on the remote and run the item again." % (branch.sha, "close #%d, " % pull.number if on else "", branch.branch),
     ]
-    goon = "%s worktree prune && %s fetch --no-recurse-submodules origin %s:%s && beehest run %s" % (git, git, ref, ref, _quoted(item))
-    if branch.tree:
-        kept = branch.tree + ".kept"
-        goon = "mv %s %s && %s" % (_quoted(branch.tree), _quoted(kept), goon)
-    lines.append("  To go on from those commits, run: %s" % goon)
-    if branch.tree:
-        lines.append("  A worktree has the branch checked out. That command moves it, with each file that is not committed, to %s." % kept)
-    lines.append("  If git refuses that, both sides have commits: bring them together in a clone of your own.")
-    if not pull.found:
-        aside = _quoted("FETCH_HEAD:refs/heads/%s-kept-%s" % (branch.branch, branch.sha[:8]))
-        lines.append("  To start again and keep those commits under another name, run: %s fetch --no-recurse-submodules origin %s && %s push --atomic %s origin %s %s && beehest run %s" % (git, ref, git, _quoted("--force-with-lease=refs/heads/%s:%s" % (branch.branch, branch.sha)), aside, _quoted(":refs/heads/" + branch.branch), _quoted(item)))
     return _stop(name, id, DRAFT if pull.found and pull.draft else BRANCH, lines)
 
 def claim_stop(name, id = "", hold = "", own = {}, own_draft = 0):
@@ -78,7 +67,7 @@ def claim_stop(name, id = "", hold = "", own = {}, own_draft = 0):
     id is the item, and an empty id is the item of the run. A pull request that is not open gives a clear result: the preflight call reports it.
     The order is assigned (the pull request, then each linked issue in the order of the body), claimed, held, branch, draft. The codes are 11, 10, 9, 13 and 8.
     With own logins and no own_draft, the call also reads the branch of the item on the remote. Commits on it that a new run does not start with stop the item, with code 8 under a draft and 13 else.
-    A draft on a branch whose commits a new run starts with is no stop. A remote that cannot be read is no stop: the push at the end refuses such a branch.
+    A draft on the tip of a branch whose commits a new run starts with is no stop. A remote that cannot be read is no stop: the push at the end refuses such a branch.
     own is {"logins": [...]}. A pull request of another author, and an assignee of the pull request or of a linked issue who is not in the list, claim the item. An empty list checks neither.
     hold is the label that holds an item, and an empty hold holds nothing. own_draft is the number of the draft that the run opened itself, and that draft is no stop. Zero means that every draft stops.
     name makes the step names of the call unique. A stop of the item of the run shows as the step claim_stop:<name> in the result of the run.
@@ -114,8 +103,8 @@ def claim_stop(name, id = "", hold = "", own = {}, own_draft = 0):
     if logins and own_draft == 0:
         branch = remote_branch(name = name, id = id)
         if branch.found and not branch.held:
-            return _unheld(name, id, pull, branch)
-        mine = branch.held
+            return _unheld(name, id, pull, branch, _heads(pull, branch))
+        mine = branch.held and _heads(pull, branch)
     if pull.draft and pull.number != own_draft and not mine:
         return _stop(name, id, DRAFT, [
             "STOP: #%d is a DRAFT. It is not mergeable and may be mid-rework by its author." % pull.number,

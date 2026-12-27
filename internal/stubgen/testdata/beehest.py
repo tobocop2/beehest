@@ -911,6 +911,7 @@ class PrReadResult:
     found = None
     number = None
     state = None
+    head = None
     draft = None
     labels = None
     author = None
@@ -921,7 +922,7 @@ class PrReadResult:
 
 
 def pr_read(id: str = None, name: str = None) -> PrReadResult:
-    """Read the pull request of an item and return found, number, state, draft, labels, author, assignees, reviewers, links and unread. An item with no pull request gives found false.
+    """Read the pull request of an item and return found, number, state, head, draft, labels, author, assignees, reviewers, links and unread. An item with no pull request gives found false.
 
     Args:
         id: the id of the item whose pull request the call reads. It is the item of the run when left out.
@@ -1120,13 +1121,11 @@ class RemoteBranchResult:
     found = None
     sha = None
     held = None
-    lane = None
-    tree = None
     unread = None
 
 
 def remote_branch(id: str = None, name: str = None) -> RemoteBranchResult:
-    """Read the branch of an item on the remote and return branch, found, sha, held, lane, tree and unread. held is true when the next run of the item starts with the commits of the branch. tree is the worktree that has the branch checked out, or an empty text.
+    """Read the branch of an item on the remote and return branch, found, sha, held and unread. held is true when the next run of the item starts with the commits of the branch.
 
     Args:
         id: the id of the item whose branch the call reads. It is the item of the run when left out.

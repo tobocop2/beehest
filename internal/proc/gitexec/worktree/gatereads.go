@@ -91,7 +91,7 @@ func (g GateReads) Tree(ctx context.Context, project, dir string) (TreeState, er
 
 	head, tree := lines[0], lines[1]
 
-	changes, err := g.Git(proc.WithReadOnly(ctx), project, dir, g.Timeout, "git status", "status", porcelain)
+	changes, err := g.Git(proc.WithReadOnly(ctx), project, dir, g.Timeout, "git status", "status", "--porcelain")
 	if err != nil {
 		return TreeState{}, err
 	}

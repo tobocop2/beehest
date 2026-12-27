@@ -94,8 +94,8 @@ func (s *script) fillBranch(ctx context.Context, item string, read *model.Remote
 		return nil
 	}
 
-	place, err := s.e.deps.Trees.Holds(ctx, s.in.Project, item, s.in.Base, read.SHA)
-	read.Lane, read.Tree, read.Held = place.Lane, place.Tree, place.Held
+	held, err := s.e.deps.Trees.Holds(ctx, s.in.Project, item, s.in.Base, read.SHA)
+	read.Held = held
 
 	return err //nolint:wrapcheck // the caller logs or wraps the read
 }

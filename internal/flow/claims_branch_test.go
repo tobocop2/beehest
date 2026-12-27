@@ -11,11 +11,8 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 )
 
-// branchHeads is the output of git ls-remote for a remote that holds the branch of the test item, and keptName the name that a stop gives that branch.
-const (
-	branchHeads = "fedcba\trefs/heads/" + testItem + "-other\n0123456789abcdef0123456789abcdef01234567\trefs/heads/" + testItem + "\n"
-	keptName    = testItem + "-kept-01234567"
-)
+// branchHeads is the output of git ls-remote for a remote that holds the branch of the test item.
+const branchHeads = "fedcba\trefs/heads/" + testItem + "-other\n" + headsTip + "\trefs/heads/" + testItem + "\n"
 
 // branchRun runs claim_stop with the arguments over a remote whose heads and whose lane the test sets.
 func branchRun(t *testing.T, fake *readsFake, args string, trees func(*fakeTrees)) claimOutcome {
@@ -45,43 +42,11 @@ func noPullFake() *readsFake {
 	return &readsFake{facts: map[string]model.PullFacts{}, issues: map[string][]string{}}
 }
 
-func TestClaimStop_ABranchWithCommitsThatTheNextRunLacksStopsWithTheCommandsThatKeepThem(t *testing.T) {
-	t.Parallel()
-
-	got := branchRun(t, noPullFake(), `name = "a", `+ownerLogins, nil)
-
-	require.NotNil(t, got.stop)
-	assert.Equal(t, "claim_stop:a", got.stop.Step)
-	assert.Equal(t, 13, got.stop.RC)
-	assert.True(t, strings.HasPrefix(got.line, "False|BRANCH|13|STOP: the branch '"+testItem+"' on the remote holds commits"), got.line)
-	assert.Contains(t, got.line, "fetch --no-recurse-submodules origin '"+testItem+"':'"+testItem+"' && beehest run '"+testItem+"'")
-	assert.Contains(t, got.line, "push --atomic '--force-with-lease=refs/heads/"+testItem+":")
-	assert.Contains(t, got.line, "' origin 'FETCH_HEAD:refs/heads/"+keptName+"' ':refs/heads/"+testItem+"' && beehest run")
-}
-
-func TestClaimStop_AnOpenPullRequestOnSuchABranchIsNeverOfferedForASetAside(t *testing.T) {
-	t.Parallel()
-
-	for name, tc := range map[string]struct {
-		draft bool
-		want  string
-	}{
-		"a_draft":         {draft: true, want: "False|DRAFT|8|STOP: the branch"},
-		"a_ready_request": {want: "False|BRANCH|13|STOP: the branch"},
-	} {
-		got := branchRun(t, pullFake(func(f *model.PullFacts) { f.Draft = tc.draft }), `name = "a", `+ownerLogins, nil)
-
-		assert.True(t, strings.HasPrefix(got.line, tc.want), "%s: %s", name, got.line)
-		assert.Contains(t, got.line, "#7 is open on it.", name)
-		assert.NotContains(t, got.line, "--atomic", "%s: a set-aside would close the pull request", name)
-	}
-}
-
 func TestClaimStop_ABranchThatTheNextRunStartsWithIsNoStopEvenUnderAnOwnDraft(t *testing.T) {
 	t.Parallel()
 
 	held := func(f *fakeTrees) { f.held = true }
-	draft := func(f *model.PullFacts) { f.Draft = true }
+	draft := func(f *model.PullFacts) { f.Draft, f.Head = true, headsTip }
 
 	assert.Equal(t, noPullLine, branchRun(t, noPullFake(), `name = "a", `+ownerLogins, held).line)
 	assert.Equal(t, clearLine, branchRun(t, pullFake(draft), `name = "a", `+ownerLogins, held).line)
@@ -95,10 +60,10 @@ func TestClaimStop_ABranchThatTheNextRunStartsWithIsNoStopEvenUnderAnOwnDraft(t 
 func TestDryTrees_HoldsSayThatTheNextRunHasTheCommitsOfTheBranch(t *testing.T) {
 	t.Parallel()
 
-	place, err := dryTrees{dir: "dry"}.Holds(t.Context(), testProject, testItem, "", "abc")
+	held, err := dryTrees{dir: "dry"}.Holds(t.Context(), testProject, testItem, "", "abc")
 
 	require.NoError(t, err)
-	assert.Equal(t, model.BranchPlace{Lane: "dry", Held: true}, place, "a dry run pushes to a remote of its own, and its next run goes on from each branch there")
+	assert.True(t, held, "a dry run pushes to a remote of its own, and its next run goes on from each branch there")
 }
 
 func TestClaimStop_ARemoteThatCannotBeReadIsNoStop(t *testing.T) {

@@ -2,7 +2,6 @@ package worktree_test
 
 import (
 	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -47,33 +46,11 @@ func TestLanes_HoldsTellsWhetherTheNextRunOfTheItemStartsWithACommit(t *testing.
 
 	// One after the other: the rig records the lock of the clone in a field, and takes no real lock.
 	for name, tc := range cases {
-		place, err := r.lanes.Holds(t.Context(), "p", tc.item, "", tc.tip)
+		held, err := r.lanes.Holds(t.Context(), "p", tc.item, "", tc.tip)
 
 		require.NoError(t, err, name)
-		assert.Equal(t, tc.want, place.Held, name)
-		assert.Equal(t, worktree.LaneOf(r.clone, tc.item), place.Lane, name)
-		assert.Empty(t, place.Tree, "no worktree is left: "+name)
-		assert.DirExists(t, place.Lane, "a command of a stop message runs in the lane: "+name)
+		assert.Equal(t, tc.want, held, name)
 	}
-}
-
-func TestLanes_HoldsNamesTheWorktreeThatHasTheBranch(t *testing.T) {
-	t.Parallel()
-
-	r := newLaneRig(t)
-
-	dir, err := r.lanes.Ensure(t.Context(), "p", "bb-1", "", "")
-	require.NoError(t, err)
-
-	place, err := r.lanes.Holds(t.Context(), "p", "bb-1", "", absentCommit)
-	require.NoError(t, err)
-
-	want, err := filepath.EvalSymlinks(dir)
-	require.NoError(t, err)
-
-	got, err := filepath.EvalSymlinks(place.Tree)
-	require.NoError(t, err)
-	assert.Equal(t, want, got)
 }
 
 func TestLanes_HoldsOfARoundItemLooksAtItsBaseAlone(t *testing.T) {
@@ -89,13 +66,13 @@ func TestLanes_HoldsOfARoundItemLooksAtItsBaseAlone(t *testing.T) {
 	local := commit(t, dir, "work of a round worktree")
 	git(t, lane, "branch", model.ItemBranch("round/next"), local)
 
-	place, err := r.lanes.Holds(t.Context(), "p", "round/next", "", local)
+	held, err := r.lanes.Holds(t.Context(), "p", "round/next", "", local)
 	require.NoError(t, err)
-	assert.False(t, place.Held, "a round worktree is detached at its base, so the next run does not start with the branch")
+	assert.False(t, held, "a round worktree is detached at its base, so the next run does not start with the branch")
 
-	place, err = r.lanes.Holds(t.Context(), "p", "round/next", "", base)
+	held, err = r.lanes.Holds(t.Context(), "p", "round/next", "", base)
 	require.NoError(t, err)
-	assert.True(t, place.Held)
+	assert.True(t, held)
 }
 
 func TestLanes_HoldsIsAnErrorWhenItCannotTell(t *testing.T) {
@@ -103,17 +80,17 @@ func TestLanes_HoldsIsAnErrorWhenItCannotTell(t *testing.T) {
 
 	r := newLaneRig(t)
 
-	place, err := r.lanes.Holds(t.Context(), "p", "bb-1", "absent", absentCommit)
+	held, err := r.lanes.Holds(t.Context(), "p", "bb-1", "absent", absentCommit)
 
 	require.Error(t, err, "a base that the remote lacks cannot be read")
-	assert.False(t, place.Held)
+	assert.False(t, held)
 
 	require.NoError(t, os.WriteFile(worktree.LaneOf(r.clone, "bb-3"), nil, 0o600))
 
-	place, err = r.lanes.Holds(t.Context(), "p", "bb-3", "", absentCommit)
+	held, err = r.lanes.Holds(t.Context(), "p", "bb-3", "", absentCommit)
 
 	require.Error(t, err, "a lane that cannot be made is an error")
-	assert.False(t, place.Held)
+	assert.False(t, held)
 
 	r.clones.Project = func(string) (config.Project, error) { return config.Project{}, errNoDisk }
 

@@ -593,7 +593,7 @@ Needs a forge.
 
 ### pr_read
 
-Read the pull request of an item and return found, number, state, draft, labels, author, assignees, reviewers, links and unread. An item with no pull request gives found false.
+Read the pull request of an item and return found, number, state, head, draft, labels, author, assignees, reviewers, links and unread. An item with no pull request gives found false.
 
 ```starlark
 pr_read()
@@ -604,7 +604,7 @@ pr_read()
 | `id` | text |  |  | the id of the item whose pull request the call reads. It is the item of the run when left out. |
 | `name` | text |  |  | the suffix of the name of the step in the record. |
 
-Returns: `found`, `number`, `state`, `draft`, `labels`, `author`, `assignees`, `reviewers`, `links`, `unread`.
+Returns: `found`, `number`, `state`, `head`, `draft`, `labels`, `author`, `assignees`, `reviewers`, `links`, `unread`.
 
 Needs a forge.
 
@@ -691,7 +691,7 @@ Needs a repository.
 
 ### remote_branch
 
-Read the branch of an item on the remote and return branch, found, sha, held, lane, tree and unread. held is true when the next run of the item starts with the commits of the branch. tree is the worktree that has the branch checked out, or an empty text.
+Read the branch of an item on the remote and return branch, found, sha, held and unread. held is true when the next run of the item starts with the commits of the branch.
 
 ```starlark
 remote_branch()
@@ -702,7 +702,7 @@ remote_branch()
 | `id` | text |  |  | the id of the item whose branch the call reads. It is the item of the run when left out. |
 | `name` | text |  |  | the suffix of the name of the step in the record. |
 
-Returns: `branch`, `found`, `sha`, `held`, `lane`, `tree`, `unread`.
+Returns: `branch`, `found`, `sha`, `held`, `unread`.
 
 Needs a repository.
 

@@ -2260,7 +2260,7 @@ type fakeTrees struct {
 	ensureHook func(ctx context.Context) error
 	// hold, when set, holds the git calls of the engine while it is armed.
 	hold *gitHold
-	// held is what Holds answers for each branch, with the folder of the fake as the lane. holdsErr fails Holds only.
+	// held is what Holds answers for each branch, holdsErr fails Holds only.
 	held     bool
 	holdsErr error
 	// heads, when set, is what Heads returns in place of a read of a remote.
@@ -2419,8 +2419,8 @@ func (f fakeTrees) Heads(ctx context.Context, _ string) (string, error) {
 	return string(out), f.headsErr
 }
 
-func (f fakeTrees) Holds(context.Context, string, string, string, string) (model.BranchPlace, error) {
-	return model.BranchPlace{Lane: f.dir, Held: f.held}, f.holdsErr
+func (f fakeTrees) Holds(context.Context, string, string, string, string) (bool, error) {
+	return f.held, f.holdsErr
 }
 
 func (f fakeTrees) Ensure(ctx context.Context, _, item, start, base string) (string, error) {

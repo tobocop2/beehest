@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/model"
@@ -22,9 +20,6 @@ const (
 	gitAdd      = "add"
 	gitRevParse = "rev-parse"
 )
-
-// porcelain is the flag of git for output that a program reads.
-const porcelain = "--porcelain"
 
 // Lanes lays out the worktrees of the items under Root, in the folder <Root>/<project>/<item>, and adds a missing one from the lane of its item.
 // Clones runs git in the clones and their lanes. Finder finds a worktree that git lists. Disk refuses a new worktree or plain folder when the disk is under the
@@ -219,67 +214,39 @@ func (l Lanes) addArgs(ctx context.Context, lane, dir, item, revision string) ([
 
 // Holds reports whether the next run of the item starts with the commit tip. A run starts from the branch of the item when its lane has that branch,
 // and from the base else, as Add does. A round item always starts from its base. An empty base means the base branch of the project.
-// It returns the lane, which it makes when it is missing, and the worktree of the lane that has the branch of the item checked out.
-func (l Lanes) Holds(ctx context.Context, project, item, base, tip string) (place model.BranchPlace, err error) {
+// It makes the lane when it is missing. A lane whose config the engine refuses is an error.
+func (l Lanes) Holds(ctx context.Context, project, item, base, tip string) (held bool, err error) {
 	found, err := l.Clones.Project(project)
 	if err != nil {
-		return model.BranchPlace{}, err
+		return false, err
 	}
 
 	err = l.Clones.Hold(ctx, project, func(clone string) (failed error) {
-		place, failed = l.holdsLocked(ctx, found, clone, item, base, tip)
+		held, failed = l.holdsLocked(ctx, found, clone, item, base, tip)
 
 		return failed
 	})
 
-	return place, err
+	return held, err
 }
 
 // holdsLocked is Holds while it holds the lock of the clone.
-func (l Lanes) holdsLocked(ctx context.Context, project config.Project, clone, item, base, tip string) (model.BranchPlace, error) {
+func (l Lanes) holdsLocked(ctx context.Context, project config.Project, clone, item, base, tip string) (bool, error) {
 	revision, err := l.Clones.refresh(ctx, project, clone, item, "", base)
 	if err != nil {
-		return model.BranchPlace{}, err
+		return false, err
 	}
 
 	lane, err := l.Clones.lane(ctx, project, clone, item)
 	if err != nil {
-		return model.BranchPlace{}, err
+		return false, err
 	}
-
-	place := model.BranchPlace{Lane: lane}
 
 	if _, round := model.RoundBase(item); !round && l.hasBranch(ctx, lane, model.ItemBranch(item)) {
 		revision = "refs/heads/" + model.ItemBranch(item)
-		place.Tree = l.tree(ctx, lane, revision)
 	}
 
-	place.Held = l.Clones.Run(proc.WithReadOnly(ctx), lane, "merge-base", "--is-ancestor", tip, revision) == nil
-
-	return place, nil
-}
-
-// tree returns the worktree of the lane that has ref checked out. A read that fails names none, and the command of the stop then updates the
-// branch in the clone, which git refuses for a branch that a worktree has.
-func (l Lanes) tree(ctx context.Context, lane, ref string) string {
-	listing := l.Clones.Local(lane).Run(proc.WithReadOnly(ctx), []string{"worktree", "list", porcelain})
-
-	return treeOf(listing.Stdout, ref)
-}
-
-// treeOf returns the path of the worktree that has ref checked out, in the output of git worktree list --porcelain, or an empty text. A record
-// whose folder is gone is no worktree: git marks it prunable.
-func treeOf(listing, ref string) string {
-	for record := range strings.SplitSeq(listing, "\n\n") {
-		lines := strings.Split(record, "\n")
-		gone := slices.ContainsFunc(lines, func(line string) bool { return strings.HasPrefix(line, "prunable") })
-
-		if !gone && slices.Contains(lines, "branch "+ref) {
-			return strings.TrimPrefix(lines[0], "worktree ")
-		}
-	}
-
-	return ""
+	return l.Clones.Run(proc.WithReadOnly(ctx), lane, "merge-base", "--is-ancestor", tip, revision) == nil, nil
 }
 
 // hasBranch reports whether the lane has the branch.

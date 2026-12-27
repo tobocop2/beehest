@@ -327,20 +327,20 @@ A forge without the ability `posting reviews` fails the step with `ErrNoCapabili
 
 #### `pr_read`
 
-`pr_read(id, name)` reads the pull request of the item `id`, or of the item of the run when `id` is left out. It returns `found`, `number`, `state`, `draft`, `labels`, `author`, `assignees`, `reviewers`, `links` and `unread`.
+`pr_read(id, name)` reads the pull request of the item `id`, or of the item of the run when `id` is left out. It returns `found`, `number`, `state`, `head`, `draft`, `labels`, `author`, `assignees`, `reviewers`, `links` and `unread`.
 
 - `id` is an item id, as `beehest run` takes it, such as `12` or `fix-login`. The call refuses any other text, such as `#12` or `+12`, before it reads. A dry run refuses it too, as the run does.
 
 - The call finds the pull request as `preflight` does: the open one on the branch of the item, then an open one that names the item, then the merged one, then the newest closed one. An item with no pull request gives `found` false and empty lists.
-- `reviewers` lists the logins that reviewed the pull request or were asked to. `links` lists the issues that the body names with `Closes`, `Fixes`, `Resolves`, `Part of`, `Refs` or `Related`. Each link is a dict with `repo` and `number`. An empty `repo` is the repository of the pull request.
+- `head` is the commit at the tip of the pull request. `reviewers` lists the logins that reviewed the pull request or were asked to. `links` lists the issues that the body names with `Closes`, `Fixes`, `Resolves`, `Part of`, `Refs` or `Related`. Each link is a dict with `repo` and `number`. An empty `repo` is the repository of the pull request.
 - A read that fails ends the step with an error. A pull request with no draft flag or no label list is refused, because a null would pass as a pull request that nothing holds. A pull request with no assignee list, or a body link whose number is not an int, is not refused: `unread` names what the read could not give, and `claim_stop` ends the step with an error when it has own logins to compare. `unread` is an empty list for a clean read.
 - A project with no repository refuses the call. A build with no reader fails the call and names the fix.
 
 #### `remote_branch`
 
-`remote_branch(id, name)` reads the branch of the item on the remote and returns `branch`, `found`, `sha`, `held`, `lane`, `tree` and `unread`.
+`remote_branch(id, name)` reads the branch of the item on the remote and returns `branch`, `found`, `sha`, `held` and `unread`.
 
-- `held` is true when the next run of the item starts with the commit `sha`: when the clone of the item has the branch of the item, that branch has the commit, and else the base has it. A round item starts from its base alone. `lane` is the clone of the item. `tree` is the worktree of that clone that has the branch checked out, or an empty text.
+- `held` is true when the next run of the item starts with the commit `sha`: when the clone of the item has the branch of the item, that branch has the commit, and else the base has it. A round item starts from its base alone.
 - The call reads the branches of the remote once. It fetches the base and makes the clone of the item only when the branch is there.
 - A remote that cannot be read gives `unread` true and `found` false. The run log says why, and the run goes on.
 - The read is a recorded step. A run that passed this place with an earlier version of the engine keeps no read: it gets `found` false and records nothing. A project with no repository refuses the call. In a dry run, a branch that is found has `held` true.
@@ -696,7 +696,7 @@ If no open pull request has the item as its head branch, the call searches the o
 1. The assignees. A login that is not in `own["logins"]` and holds the pull request, or an issue that the pull request body links, gives ASSIGNED, exit code 11. The call reads each link with `issue_assignees`. The reason names the holder and ends with `knows=yes` or `knows=no`. The value is `yes` only when the holder opened the pull request or reviews it.
 2. The author. An open pull request by a login that is not in `own["logins"]` gives CLAIMED, exit code 10.
 3. The `hold` label gives HELD, exit code 9. An empty `hold` holds nothing.
-4. The branch of the item on the remote, when `own` has logins and `own_draft` is 0. The call reads it with `remote_branch`. A branch with commits that a new run does not start with stops the item: DRAFT, exit code 8, under a draft, and BRANCH, exit code 13, else. The reason names the branch and the commands that keep each commit. Each command runs git in the clone of the item only. When a worktree has the branch checked out, the command to go on from the commits first moves that folder to `<folder>.kept`, with each file that is not committed. A draft whose commits a new run starts with is no stop. A remote that cannot be read is no stop, and the push at the end of the run refuses such a branch.
+4. The branch of the item on the remote, when `own` has logins and `own_draft` is 0. The call reads it with `remote_branch`. A branch with commits that a new run does not start with stops the item: DRAFT, exit code 8, under a draft, and BRANCH, exit code 13, else. The reason names the branch, its last commit and the pull request on it, and says in words how to keep the commits and start again. It gives no command. A new run cannot start from those commits, so the owner finishes them by hand or sets them aside. A draft on the tip of the branch is no stop when a new run starts with that commit. A remote that cannot be read is no stop, and the push at the end of the run refuses such a branch.
 5. A draft gives DRAFT, exit code 8. `own_draft` is the number of a draft that the run opened itself, and that one draft is no stop. A call that leaves it out stops at every draft. The value must be a whole number of 0 or more. The loop of the example passes the number that `pr_open` returned, so a draft with another number still stops the loop. The child run returns that number as the field `pr` of its value, and the batch intake of the round passes it, because the pull request stays a draft until the merge marks it ready.
 
 An empty `own` checks no assignee and no author.

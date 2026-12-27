@@ -176,8 +176,8 @@ func trackerResultFields() map[string][]string {
 		pushName:           {headField, branchField},
 		pushTagName:        {"tag", headField},
 		prHistoryName:      {pullsResult},
-		prReadName:         {foundField, numberField, stateField, "draft", "labels", "author", "assignees", "reviewers", "links", "unread"},
-		remoteBranchName:   {branchField, foundField, "sha", "held", "lane", "tree", "unread"},
+		prReadName:         {foundField, numberField, stateField, headField, "draft", "labels", "author", "assignees", "reviewers", "links", "unread"},
+		remoteBranchName:   {branchField, foundField, "sha", "held", "unread"},
 		issueAssigneesName: {"assignees"},
 	}
 }
