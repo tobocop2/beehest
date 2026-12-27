@@ -4,9 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
+
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 // childID is the id that DBOS gives to the child that a run starts at a step.
@@ -19,23 +22,28 @@ func phaseOver(row dbos.WorkflowStatus) bool {
 	return state == runFailed || state == runCancelled
 }
 
-// nextPhaseID returns the id of the phase that the run starts at its next step.
-func (e *Engine) nextPhaseID(ctx dbos.Context, run string) (string, error) {
+// nextPhaseID returns the id of the phase that the run starts at its next step for in.
+func (e *Engine) nextPhaseID(ctx dbos.Context, in PhaseInput) (string, error) {
 	reached, err := dbos.GetStepID(ctx)
 	if err != nil {
 		return "", fmt.Errorf("read the step number: %w", err)
 	}
 
-	return e.freePhaseID(childID(run, reached+1))
+	id, err := e.finishedPhaseID(in)
+	if id != "" || err != nil {
+		return id, err
+	}
+
+	return e.freePhaseID(childID(in.Run, reached+1), in)
 }
 
-// freePhaseID returns the id of a new phase at a step whose first phase has the id first: that id, or the next of -again2, -again3 that no phase holds.
+// freePhaseID returns the id of the next phase of a call whose first phase has the id first: that id, or the next of -again2, -again3 after each phase that ended with no result, that answers another ask or that a call of the run took already.
 // A run id ends in -r<n> or -p<n>, so no command takes the id of a phase for the id of a run.
-func (e *Engine) freePhaseID(first string) (string, error) {
+func (e *Engine) freePhaseID(first string, in PhaseInput) (string, error) {
 	id := first
 
 	for rerun := 2; ; rerun++ {
-		rows, err := e.store().Exact(dbos.WithFilterWorkflowIDs(id))
+		rows, err := e.store().Exact(dbos.WithFilterWorkflowIDs(id), dbos.WithFilterLoadInput(true))
 		if err != nil {
 			return "", fmt.Errorf("read the phase %s: %w", id, err)
 		}
@@ -44,16 +52,61 @@ func (e *Engine) freePhaseID(first string) (string, error) {
 			return id, nil
 		}
 
+		if !phaseOver(rows[0]) && !answersOther(rows[0], in) && !slices.Contains(in.taken, id) {
+			return id, nil
+		}
+
 		id = fmt.Sprintf("%s-again%d", first, rerun)
 	}
 }
 
-// startedPhase is a phase with the input that it runs with and its row in the store.
+// finishedPhaseID returns the id of the next agent run of a call that a resume kept and that answers the ask of in, or an empty id when there is none.
+// The call takes its runs in the order in which it had them, the refused and the limited ones too, so a walk records the cost of each one again. A run before the one that answers can have another ask: the prompt changed between two tries.
+func (e *Engine) finishedPhaseID(in PhaseInput) (string, error) {
+	for _, one := range in.finished {
+		rows, err := e.store().Exact(dbos.WithFilterWorkflowIDs(one.id), dbos.WithFilterLoadInput(true))
+		if err != nil {
+			return "", fmt.Errorf("read the finished phase %s: %w", one.id, err)
+		}
+
+		// The paths in the prompt hold the numbered name of the call.
+		asked := in
+		asked.Call, asked.Prompt = one.call, strings.ReplaceAll(in.Prompt, model.SafeName(in.Call), model.SafeName(one.call))
+
+		if len(rows) > 0 && !answersOther(rows[0], asked) {
+			return in.finished[slices.IndexFunc(in.finished, func(first endedCall) bool { return first.call == one.call })].id, nil
+		}
+	}
+
+	return "", nil
+}
+
+// agentAsk is what a call asks its agent for.
+type agentAsk struct {
+	call, prompt, model, resume, data, at, outputs string
+	noEdits                                        bool
+}
+
+// askOf returns what the call of in asks for.
+func askOf(in PhaseInput) agentAsk {
+	return agentAsk{
+		call: in.Call, prompt: in.Prompt, model: in.Model, resume: in.Resume, data: in.Data, at: in.At,
+		outputs: strings.Join(in.Outputs, "\n"), noEdits: in.NoEdits,
+	}
+}
+
+// answersOther reports whether the finished phase answers another ask than in. A resume that takes another path, or that reads a changed prompt or model, can reach its step.
+func answersOther(row dbos.WorkflowStatus, in PhaseInput) bool {
+	var was PhaseInput
+
+	return stateOf(row.Status) == runDone && json.Unmarshal([]byte(fmt.Sprint(row.Input)), &was) == nil && askOf(was) != askOf(in)
+}
+
+// startedPhase is a phase with the input that it runs with and the time when the run made it.
 type startedPhase struct {
 	PhaseInput
 
 	made time.Time
-	row  dbos.WorkflowStatus
 }
 
 // startedPhases reads the phases that match opts, the oldest first, which is the order of the store.
@@ -70,7 +123,7 @@ func startedPhases(c storeView, opts ...dbos.ListWorkflowsOption) ([]startedPhas
 			return nil, fmt.Errorf("read the input of %s: %w", row.ID, err)
 		}
 
-		phases[i].made, phases[i].row = row.CreatedAt, row
+		phases[i].made = row.CreatedAt
 	}
 
 	return phases, nil

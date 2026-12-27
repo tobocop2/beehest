@@ -832,33 +832,30 @@ A phase that failed or was canceled stays as it ended. `beehest resume` rewinds 
 One case needs two resumes. A cancel can arrive after a phase failed and before the run read the failure. The run is then canceled, and a resume of a canceled run does not rewind. So the first `beehest resume` starts no agent: the run reads the failure and fails. The second `beehest resume` starts the agent.
 
 - The new phase takes the settings of the call as the workflow file has them now, looks at the caps and starts clean.
-- The first phase of a call has the id that DBOS gives to a child: the run id and the step number. The next ones add `-again2`, `-again3` and so on, an ending that no run id has. A new phase takes the first id that no phase holds. The id is recorded with the child, so a replay joins the same phase.
+- The first phase of a call has the id that DBOS gives to a child: the run id and the step number. The next ones add `-again2`, `-again3` and so on, an ending that no run id has. The run reads the store to find the first id with no failed or canceled phase. The id is recorded with the child, so a replay joins the same phase.
 - The run queues the phase itself, so the phase holds a login only while its run works. If the resume queued the phase, a run that waits for a place could hold the login that the runs before it need, and the round would hang.
 - On Postgres, a write of the run by another connection, such as the end of a cancel, undoes the whole rewind. DBOS returns that error, so `beehest resume` runs the rewind again, 10 times at most. Before each new rewind it reads the run again, and it refuses when another process resumed, finished, closed or ended the run meanwhile.
 - Each phase keeps its cost, its log and its session. The cost of the run counts each phase once.
 - `beehest status` shows the runner and the model of the last phase of the call. A cost that no agent reported is free only when the phase that ran it names a free model.
 - A delete of the run deletes all its phases.
 
-#### A call whose output file was refused
+#### A call whose output was refused
 
-A try of an `agent()` call can end with no output file, or with a file that fails its check. After the last try of `output_tries`, the run fails. `beehest resume` rewinds the run to the step `<name>/clear<n>` of that last try, so the call gets one new agent run. Each resume gives one. The earlier tries replay from their records.
+A call whose last try left a refused output ends the run. The output file is missing or fails its check, the commit message is refused, or the agent CLI refused the edits. Each `beehest resume` then gives the call one new try. The records of the earlier tries stay, and the new try starts after them with a new agent. The prompt, the model and the settings of the new try are the ones that the workflow has now.
 
-- The check includes the check of the commit message.
-- Refused edits of files that the step may edit are not such a failure. A new try refuses them again, so the message says that `beehest resume` does not run the step again.
-- The new run is part of the same call. Its cost counts against the caps with the cost of each earlier run, and the phase looks at the caps before the agent starts.
-- The work folder stays as the last try left it, as for any new try.
-- A step with `edits = False` compares the tracked files with the start of the first run of the call.
+#### A finished call in a resume
 
-#### A rewind past a finished agent step
+A resume can go back to a step before a call that finished, for example to the start of an item that failed. The run then walks through that call again. The call keeps its result, its commit and its cost, and starts no agent.
 
-A resume can rewind to a step that comes before finished `agent()` calls, for example when a child that `spawn` started failed. The run then walks those calls again.
+- **What the resume keeps.** Before the rewind, `beehest resume` copies the records that the rewind drops to the attribute `agent_ended` of the run. It holds one entry for each agent run: the step that recorded its end, the record, the record of the commit, and a mark when the call gets a new try. Every agent run of a call is there: the accepted one, the refused ones and the ones that a provider limit stopped.
+- **How a call finds its agent runs.** The step numbers can move between two walks. A `spawn` starts a failed child, and later it reuses the child that succeeded, which records one step less. So the call finds its agent runs by its name, not by its step number. It takes them in the order in which it had them. `beehest status` thus counts the cost of each try, and a mark for a new try works after the numbers moved.
+- **Only the same question gets the old answer.** The call takes its finished agent run only when it asks the same: the prompt, the model, the session, the data, the start commit, the outputs and `edits`. The note after a provider limit comes from the kept record, so the walk asks the same again. A changed prompt or model starts a new agent. That agent run then holds the cost of the runs that it replaces.
+- **A call that the new walk does not reach** leaves the cost that `beehest status` shows. The caps still count it, because they read the ledger.
+- **Two calls with the same name that ask the same.** If the new walk skips the first one, the second one takes the result of the first.
+- **The output file of a walked call is empty.** The call returns the outputs from its record.
+- **A fork copies the attribute.** Each entry names the run whose resume wrote it, so a fork that starts at a finished call runs that call again.
 
-- A start takes the oldest finished agent run of the run that asks the same and that no earlier start of this walk took. "The same" is the call name, the prompt, the model, the data, the output file, the declared outputs, the `resume` session, the pinned commit, `edits` and `subagents`. The step number plays no part.
-- A call that asks something else now, for example because an earlier step gives another result, gets a new agent run. The cost of the old run stays on record.
-- The steps `<name>/read<n>` and `<name>/commit` write what they returned to the stream `agent_results` of the run, under the id of the agent run. A rewind keeps a stream. A replay of these steps returns the entry, so it reads no file and makes no commit.
-- The step `<name>/clear<n>` of a finished agent run leaves the output file as it is.
-
-An earlier build of beehest wrote no such entry. A refused try of that build can still run again. A replay that would accept one of its finished agent runs stops instead, and names `beehest cancel` and `beehest run`, which start the item again.
+The resume goes back no further than it must. For a child item that failed, it goes back to the step after the last agent call that finished before the run read the failure of the child. The calls before that step are not walked at all, so a changed prompt starts no new agent for them. This is no guard for the cost: a run that read the failure before its agent calls walks them, and the cost is right there too.
 
 #### The loss record
 

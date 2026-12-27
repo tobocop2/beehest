@@ -27,7 +27,12 @@ func (c *Client) reopen(id string, opts ...dbos.RewindWorkflowOption) error {
 		return err
 	}
 
-	return c.rewind(id, min(from, openStart(steps), firstGap(steps), releaseStart(steps, len(steps))), opts...)
+	from, err = c.keepAgents(id, steps, min(from, openStart(steps), firstGap(steps), releaseStart(steps, len(steps))))
+	if err != nil {
+		return err
+	}
+
+	return c.rewind(id, from, opts...)
 }
 
 // releaseStart returns the step that removes the worktree, the first step of the release of an item, or limit when there is none.
@@ -113,8 +118,7 @@ func isGatherStep(name string) bool {
 	return kind == gatherKind && !strings.HasSuffix(name, deadlineSuffix) && !strings.HasSuffix(name, cancelSuffix)
 }
 
-// failedStep returns the first step that failed, that took no message before its time ended, that started a child that ended without success,
-// or that readied the last try of an agent call whose output file was refused.
+// failedStep returns the first step that failed, that took no message before its time ended, or that started a child that ended without success.
 // A run with no such step replays from the end of its history. A take that ended with no message runs again, so a resumed wait can get its answer.
 // It reopens every such child, not only the first: a gather that raised canceled the children that were still open, and each of them must run again.
 // A refusal names the run and the step of the child. The children of earlier steps are already reopened when a later child refuses.
@@ -128,25 +132,14 @@ func (c *Client) failedStep(id string, steps []dbos.StepInfo, canceled map[strin
 			return 0, fmt.Errorf("reopen step %d (%s) of %s: %w", step.StepID, step.StepName, id, err)
 		}
 
-		if at, again := resumePoint(steps, i, child); again {
-			first = min(first, at)
+		if !child && step.Error == nil && !tookNothing(step) {
+			continue
 		}
+
+		first = min(first, resumePoint(steps, i, child))
 	}
 
 	return first, nil
-}
-
-// resumePoint returns the step that a resume goes back to for the step at i, and false for a step that it replays.
-func resumePoint(steps []dbos.StepInfo, i int, child bool) (int, bool) {
-	if at, refused := refusedTry(steps, i); refused {
-		return at, true
-	}
-
-	if !child && steps[i].Error == nil && !tookNothing(steps[i]) {
-		return 0, false
-	}
-
-	return rewindPoint(steps, steps[i]), true
 }
 
 // superseded returns the item runs that the run started and then replaced with a later attempt of the same item, as gather does for a child with retries.
@@ -505,7 +498,7 @@ func (c *Client) holdsClosedMark(id string) (bool, error) {
 // replayClosed puts a closed run back to work. The store holds it as failed and DBOS resumes only a canceled run, so it is rewound to its release, or past its last recorded step when it began none: it replays its work as the resume of a canceled run does, and releases the claim of the resume.
 // The run goes to queue. When queue is empty, it goes where that resume sends it: the queue of its row, or the internal queue of DBOS. The rewind names no queue of the kind of the run.
 func (c *Client) replayClosed(id, queue string) error {
-	steps, err := dbos.GetWorkflowSteps(c.flow, id)
+	steps, err := dbos.GetWorkflowSteps(c.flow, id, dbos.WithStepsLoadOutput(true))
 	if err != nil {
 		return fmt.Errorf("read the steps of %s: %w", id, err)
 	}
@@ -515,7 +508,12 @@ func (c *Client) replayClosed(id, queue string) error {
 		next = max(next, step.StepID+1)
 	}
 
-	return c.rewindOnQueue(id, queue, releaseStart(steps, next))
+	from, err := c.keepAgents(id, steps, releaseStart(steps, next))
+	if err != nil {
+		return err
+	}
+
+	return c.rewindOnQueue(id, queue, from)
 }
 
 // rewindOnQueue rewinds the run to the step from and puts it on queue. When queue is empty, the run goes back to the queue of its row, or to the internal queue of DBOS when the row holds none.

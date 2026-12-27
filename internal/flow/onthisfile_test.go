@@ -330,12 +330,12 @@ func TestEngine_PinInForceNamesTheRunWhoseRowIsGoneAndTheReadThatFailed(t *testi
 	h := newHarness(t)
 	engine := h.engine(t)
 
-	_, err := engine.pinInForce(engine.ctx, ItemInput{})
+	_, _, err := engine.pinInForce(engine.ctx, ItemInput{})
 	require.ErrorIs(t, err, errNoRow, "a context that runs no workflow has no row")
 
 	require.NoError(t, engine.Shutdown(t.Context()))
 
-	_, err = engine.pinInForce(engine.ctx, ItemInput{})
+	_, _, err = engine.pinInForce(engine.ctx, ItemInput{})
 	require.Error(t, err)
 	require.ErrorContains(t, err, "read the pin of run")
 }

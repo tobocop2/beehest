@@ -33,16 +33,19 @@ func pinOf(row dbos.WorkflowStatus, in ItemInput) ([]workflow.PinnedFile, error)
 	return pin, nil
 }
 
-// pinInForce reads the files that the run of ctx replays against. The store holds the row that adoption wrote.
-func (e *Engine) pinInForce(ctx dbos.Context, in ItemInput) ([]workflow.PinnedFile, error) {
+// pinInForce reads the files that the run of ctx replays against, and what its resumes kept of its agent runs. The store holds the row that an adoption or a resume wrote.
+func (e *Engine) pinInForce(ctx dbos.Context, in ItemInput) ([]workflow.PinnedFile, endedAgents, error) {
 	id := workflowID(ctx)
 
 	rows, err := e.store().List(dbos.WithFilterWorkflowIDs(id))
 	if err != nil || len(rows) == 0 {
-		return nil, fmt.Errorf("read the pin of run %q: %w", id, cmp.Or(err, errNoRow))
+		return nil, nil, fmt.Errorf("read the pin of run %q: %w", id, cmp.Or(err, errNoRow))
 	}
 
-	return pinOf(rows[0], in)
+	pin, pinErr := pinOf(rows[0], in)
+	ended, endedErr := endedAgentsOf(rows[0])
+
+	return pin, ended, errors.Join(pinErr, endedErr)
 }
 
 // setPin writes the pin on the run and on every item run below it, so a child that a reopen replays reads the file that its parent adopted.

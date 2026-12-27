@@ -257,8 +257,8 @@ func (s *script) commit(name string, a agentArgs, done stepResult) (map[string]a
 		return outputs, nil
 	}
 
-	made, err := runStep(s.e, s.ctx, name+"/commit", func(ctx context.Context) (stepResult, error) {
-		return s.keepOnce(ctx, done.run+commitSub, func() (stepResult, error) { return a.commitStep(ctx, outputs) })
+	made, err := runStep(s.e, s.ctx, name+commitSub, func(ctx context.Context) (stepResult, error) {
+		return keptOr(s.keptAgents[done.run].Commit, func() (stepResult, error) { return a.commitStep(ctx, outputs) })
 	})
 	if err != nil {
 		return nil, err

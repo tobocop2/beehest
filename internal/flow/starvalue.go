@@ -38,7 +38,7 @@ type stepResult struct {
 	// ForeignHost is the cluster that a read which found the item foreign pinned the run to. The run builds only there and on other credential-free clusters.
 	ForeignHost string `json:"foreign_host,omitempty"`
 
-	// run is the id of the agent run that the result came from. No record holds it.
+	// run is the id of the agent run that the result of an agent call comes from. No record holds it.
 	run string
 }
 
@@ -81,6 +81,11 @@ type script struct {
 	// at is the moment to which the waits of this run moved its clock. It is zero until the first one, and always in a run whose clock has no Start.
 	at time.Time
 
+	// keptAgents is what the resumes of the run kept of its ended agent runs.
+	keptAgents endedAgents
+	// takenAgents holds the ids of the agent runs that the calls of this run had so far.
+	takenAgents []string
+
 	// counts holds the number of calls so far of each builtin, which numbers its steps.
 	counts map[string]int
 	// kinds is the table of step kinds that name accepts. It is nil, and so the table of the registry of the engine, unless a test sets it.
@@ -111,9 +116,6 @@ type script struct {
 	spawned []spawnedRun
 	// taken holds the run ids that first_of returned in this run, so a later call does not return the same run again. The first_of steps are recorded, so a replay rebuilds it.
 	taken []string
-
-	// attached holds the ids of the agent runs that the starts of this execution took, so a later start takes the next one. A replay fills it again.
-	attached map[string]bool
 
 	// keys holds the keys that publish set in this run, in the order of their first use. The output of each publish step holds the list, so a replay rebuilds it.
 	keys []string

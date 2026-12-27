@@ -24,6 +24,9 @@ import (
 // Model, Timeout and IdleTimeout go to the agent as they are.
 type PhaseInput struct {
 	Run string `json:"run"`
+	// finished are the ended agent runs that a resume kept and that can answer Call, and taken are the ids of the ones that the calls of the run took. They are no part of the record.
+	finished []endedCall
+	taken    []string
 	// Tree is the root run of the item tree of Run, which the spend row of the phase names. The script sets it before it queues the phase.
 	Tree string `json:"tree,omitempty"`
 	// Call is the name of the agent call, such as agent:fix#1. The stop at a cap and the error of a look name it.
@@ -104,9 +107,6 @@ type PhaseInput struct {
 	// StartTracked is the start of the tracked files that the first try of a call with edits = False read. Each later try and each rerun after a limit carries it,
 	// as they carry StartHead, so the end check of the call compares with the start of the call and not with the start of the try. It is nil until a try read it.
 	StartTracked *TrackedStart `json:"start_tracked,omitempty"`
-
-	// Own is the id of the earlier agent run of the call that this start takes, and empty for a new run. It is not part of the recorded input.
-	Own string `json:"-"`
 }
 
 // PhaseOutput records how the agent of a phase ended. Session, Transcript, Text, Skills and Violations describe the session that ended.
@@ -132,9 +132,6 @@ type PhaseOutput struct {
 	Resumed bool `json:"resumed,omitempty"`
 	// CapStop is the run cap or the tree cap that stopped the look of the phase, so no agent ran. It is left out of a recorded phase for any other run.
 	CapStop *CapStop `json:"cap_stop,omitempty"`
-	// run is the id of the phase that gave this output, and had is true when it ran before this start. Neither is part of the record.
-	run string
-	had bool
 	// ResumeOf is the session of the lost start or the limited run that this run was given to resume, and is left out of a recorded phase for any other run.
 	ResumeOf string `json:"resume_of,omitempty"`
 	// Execution is the id of the agent execution that the phase ran, which is the key of its spend row. It is left out of a recorded phase that ran no agent.
@@ -144,6 +141,9 @@ type PhaseOutput struct {
 	// StartTracked is the start of the tracked files of a call with edits = False: the one that the input carried, or the one this phase read.
 	// It is left out of a recorded phase that read none.
 	StartTracked *TrackedStart `json:"start_tracked,omitempty"`
+
+	// run is the id of the phase. The waiting run sets it, and no record holds it.
+	run string
 }
 
 // executions lists the ids of the agent executions whose cost the output holds.
@@ -562,18 +562,13 @@ func (e *Engine) queuePhase(ctx dbos.Context, in PhaseInput) (PhaseOutput, error
 
 	out, err := awaitResult(ctx, e.ctx, handle, e.deps.Clock.resultOptions())
 	out.run = handle.GetWorkflowID()
-	out.had = out.run == in.Own
 
 	return out, err
 }
 
 // startPhase puts the phase on its queue under the first free id of this step.
 func (e *Engine) startPhase(ctx dbos.Context, in PhaseInput) (dbos.WorkflowHandle[PhaseOutput], error) {
-	id, err := in.Own, error(nil)
-	if id == "" {
-		id, err = e.nextPhaseID(ctx, in.Run)
-	}
-
+	id, err := e.nextPhaseID(ctx, in)
 	if err != nil {
 		return nil, err
 	}

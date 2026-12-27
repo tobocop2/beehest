@@ -2,6 +2,7 @@ package flow
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
@@ -28,7 +29,7 @@ func TestNewPhase_AReadOfTheStoreThatFailsIsNamed(t *testing.T) {
 
 	failing := func(at int) *failingRead { return &failingRead{Context: engine.ctx, at: at} }
 
-	_, err = (&Engine{ctx: failing(2)}).freePhaseID(phases[0].ID)
+	_, err = (&Engine{ctx: failing(2)}).freePhaseID(phases[0].ID, PhaseInput{})
 	require.ErrorContains(t, err, "read the phase "+phases[0].ID+"-again2: the store failed")
 
 	_, _, err = (&Client{flow: failing(1)}).canceledPhaseStep(testRun)
@@ -46,6 +47,35 @@ func TestNewPhase_AReadOfTheStoreThatFailsIsNamed(t *testing.T) {
 
 	err = (&Client{flow: failing(counted.seen + 1)}).resumeCanceled(testRun, "")
 	require.ErrorContains(t, err, "the store failed")
+}
+
+func TestNewPhase_AFinishedPhaseAnswersTheSameAskOnly(t *testing.T) {
+	t.Parallel()
+
+	asked := PhaseInput{Call: "agent:a#1", Prompt: "Do it.", Model: "m", Outputs: []string{"verdict"}}
+
+	for name, c := range map[string]struct {
+		change func(*PhaseInput)
+		status dbos.WorkflowStatusType
+		other  bool
+	}{
+		"the same ask":                  {func(*PhaseInput) {}, dbos.WorkflowStatusSuccess, false},
+		"another call":                  {func(in *PhaseInput) { in.Call = "agent:b#1" }, dbos.WorkflowStatusSuccess, true},
+		"another prompt":                {func(in *PhaseInput) { in.Prompt = "Do more." }, dbos.WorkflowStatusSuccess, true},
+		"another model":                 {func(in *PhaseInput) { in.Model = "m2" }, dbos.WorkflowStatusSuccess, true},
+		"another prompt, still running": {func(in *PhaseInput) { in.Prompt = "Do more." }, dbos.WorkflowStatusPending, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			was := asked
+			c.change(&was)
+
+			text, err := json.Marshal(was)
+			require.NoError(t, err)
+			require.Equal(t, c.other, answersOther(dbos.WorkflowStatus{Status: c.status, Input: string(text)}, asked))
+		})
+	}
 }
 
 func TestNewPhase_ACanceledRunGoesToTheQueueItIsGiven(t *testing.T) {

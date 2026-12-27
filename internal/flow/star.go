@@ -29,7 +29,7 @@ const stepsVersion = "star30"
 // Each builtin does its work in DBOS steps, so a replay of this function makes the same calls and gets the recorded results.
 // treeStart is the commit that the recorded step made the worktree of a round item at, and empty for any other item.
 func (e *Engine) runStar(ctx dbos.Context, in ItemInput, opened opening, treeStart string) (ItemResult, error) {
-	sources, err := e.openPinned(ctx, &in)
+	sources, ended, err := e.openPinned(ctx, &in)
 	if err != nil {
 		return ItemResult{}, err
 	}
@@ -43,25 +43,26 @@ func (e *Engine) runStar(ctx dbos.Context, in ItemInput, opened opening, treeSta
 		return ItemResult{}, fmt.Errorf("read the fields of item %s: %w", in.Item, err)
 	}
 
-	return e.playScript(&script{e: e, ctx: ctx, in: in, login: opened.login, foreignHost: opened.foreignHost, treeStart: treeStart, severity: severityOfItem(fields), counts: map[string]int{}}, sources, fields)
+	return e.playScript(&script{e: e, ctx: ctx, in: in, keptAgents: ended, login: opened.login, foreignHost: opened.foreignHost, treeStart: treeStart, severity: severityOfItem(fields), counts: map[string]int{}}, sources, fields)
 }
 
 // openPinned opens the files that the run replays against and sets them as the pin of in. The run plays the pin in force from here on, so a child that spawn starts copies that pin, not the one of the input.
+// It also returns what the resumes of the run kept of its agent runs, which the same row holds.
 // A file that changed since the pin refuses the run, and the error names the command that adopts the file.
-func (e *Engine) openPinned(ctx dbos.Context, in *ItemInput) (*workflow.Sources, error) {
-	pin, err := e.pinInForce(ctx, *in)
+func (e *Engine) openPinned(ctx dbos.Context, in *ItemInput) (*workflow.Sources, endedAgents, error) {
+	pin, ended, err := e.pinInForce(ctx, *in)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	in.Files = pin
 
 	sources, err := workflow.Open(in.File, in.Files)
 	if err != nil {
-		return nil, fileRefusal{fmt.Errorf("%w. %s", err, newFileStep(workflowID(ctx), in.Item))}
+		return nil, nil, fileRefusal{fmt.Errorf("%w. %s", err, newFileStep(workflowID(ctx), in.Item))}
 	}
 
-	return sources, nil
+	return sources, ended, nil
 }
 
 // itemFields reads the fields of an item from the tracker. A round item has no tracker issue, so it gets its id and its stream, empty for a round with no streams, and no read.

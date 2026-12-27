@@ -1,0 +1,229 @@
+package flow
+
+import (
+	"errors"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
+	"github.com/stretchr/testify/require"
+)
+
+func TestEndedAgent_ALaterResumeKeepsWhatItDoesNotReplace(t *testing.T) {
+	t.Parallel()
+
+	was := endedAgent{Step: "agent:a#1/read1", Record: "read 1", Commit: "commit 1"}
+
+	require.Equal(t, was, endedAgent{}.or(was))
+	require.Equal(t, endedAgent{Step: "agent:a#1/read1", Record: "read 2", Commit: "commit 1", Retry: true}, endedAgent{Record: "read 2", Retry: true}.or(was))
+}
+
+func TestEndedAgent_TheRunsOfACallComeInTheOrderOfItsTries(t *testing.T) {
+	t.Parallel()
+
+	ended := endedAgents{
+		"tenth": {Run: testRun, Step: "agent:a#10/read1"}, "second": {Run: testRun, Step: "agent:a#2/read1"},
+		"refused": {Run: testRun, Step: "agent:a#3/read1"}, "limited": {Run: testRun, Step: "agent:a#3/limit1.0"}, "limited again": {Run: testRun, Step: "agent:a#3/limit1.1"},
+		"spent": {Run: testRun, Step: "agent:a#3/spent2"}, "taken": {Run: testRun, Step: "agent:a#1/read1"},
+		"other": {Run: testRun, Step: "agent:b#1/read1"}, "no label": {Run: testRun, Step: "agent#1/read1"}, "no step": {Run: testRun, Retry: true},
+		"no end": {Run: testRun, Step: "agent:a#1/clear1"}, "source of the fork": {Run: "source", Step: "agent:a#1/read1"},
+	}
+
+	require.Equal(t, []endedCall{
+		{id: "second", call: "agent:a#2"},
+		{id: "limited", call: "agent:a#3"},
+		{id: "limited again", call: "agent:a#3"},
+		{id: "refused", call: "agent:a#3"},
+		{id: "spent", call: "agent:a#3"},
+		{id: "tenth", call: "agent:a#10"},
+	}, ended.endedCalls(testRun, "agent:a#4", []string{"taken"}))
+	require.Equal(t, []endedCall{{id: "no label", call: "agent#1"}}, ended.endedCalls(testRun, "agent#4", nil))
+}
+
+// TestEndedAgent_ALabelCanHoldThePartsOfAStepName holds calls whose names look like the end of a step name.
+func TestEndedAgent_ALabelCanHoldThePartsOfAStepName(t *testing.T) {
+	t.Parallel()
+
+	for _, call := range []string{"agent:a#b#1", "agent:a/spent1#1", "agent:a#2/read1#1", "agent:a\nb#1", "agent#1"} {
+		steps := []dbos.StepInfo{{StepID: 1, StepName: phaseName, ChildWorkflowID: "phase-1"}, {StepID: 2, StepName: call + "/read1", Output: "the record"}}
+		ended := endedAgents{}
+		ended.add(testRun, droppedAgents(steps, 0))
+
+		require.Equal(t, endedAgents{"phase-1": {Run: testRun, Step: call + "/read1", Record: "the record"}}, ended, call)
+		require.Equal(t, []endedCall{{id: "phase-1", call: call}}, ended.endedCalls(testRun, call, nil), call)
+	}
+}
+
+// TestEndedAgent_ACallThatStartedAnewReplacesItsOldRuns holds a call that a walk started anew after a changed prompt. Its old runs go, and each other call keeps its own.
+func TestEndedAgent_ACallThatStartedAnewReplacesItsOldRuns(t *testing.T) {
+	t.Parallel()
+
+	ended := endedAgents{
+		"old limit": {Step: "agent:a#1/limit1.0"}, "old read": {Step: "agent:a#1/read1"}, "other": {Step: "agent:a#2/read1"}, "mark": {Retry: true},
+	}
+
+	ended.dropReplaced(endedAgents{"other": {Step: "agent:a#2/read1"}, "mark": {Retry: true}})
+	require.Len(t, ended, 4, "the same runs replace nothing")
+
+	ended.dropReplaced(endedAgents{"new": {Step: "agent:a#1/read1"}})
+	require.Equal(t, []string{"mark", "other"}, slices.Sorted(maps.Keys(ended)))
+}
+
+// TestEndedAgent_ALimitedRunWhoseLimitStepFailedKeepsNoRecord holds the step that records only the cost of a limited run. The limit step runs again, so it must not read that record.
+func TestEndedAgent_ALimitedRunWhoseLimitStepFailedKeepsNoRecord(t *testing.T) {
+	t.Parallel()
+
+	require.Equal(t, endedAgents{"phase-1": {Step: "agent:a#1/spent1"}}, droppedAgents([]dbos.StepInfo{
+		{StepID: 1, StepName: phaseName, ChildWorkflowID: "phase-1"},
+		{StepID: 2, StepName: "agent:a#1/limit1.0", Error: errFake},
+		{StepID: 3, StepName: "agent:a#1/spent1", Output: `{"outputs":{"cost_usd":1}}`},
+	}, 0))
+}
+
+// TestEndedAgent_ACallTakesItsRunsFromTheFirst has a prompt that changed between two tries: the second one answers the ask, and the call takes the first one before it.
+func TestEndedAgent_ACallTakesItsRunsFromTheFirst(t *testing.T) {
+	t.Parallel()
+
+	rig := newAgainRig(t, newAgentRig(t), map[string][]string{"12 a": {endBad}})
+	engine, client, file := rig.fails(t, againFlow(againCall("a", "")), "output")
+	require.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(file), "prompts", "a.md"), []byte("Other. "+againPrompt), 0o600))
+
+	_, err := resumeAndJoin(t, engine, client)
+	require.NoError(t, err)
+
+	phases, err := startedPhases(engine.store(), dbos.WithFilterParentWorkflowID(testRun))
+	require.NoError(t, err)
+	require.Len(t, phases, 2)
+
+	starts := phaseRows(t, engine, testRun)
+	first, second := endedCall{id: starts[0].ID, call: "agent:a#1"}, endedCall{id: starts[1].ID, call: "agent:a#1"}
+	in := phases[1].PhaseInput
+	in.finished = []endedCall{first, second}
+
+	id, err := engine.finishedPhaseID(in)
+	require.NoError(t, err)
+	require.Equal(t, first.id, id)
+
+	in.finished = []endedCall{second}
+	id, err = engine.finishedPhaseID(in)
+	require.NoError(t, err)
+	require.Equal(t, second.id, id)
+
+	in.finished, in.Prompt = []endedCall{first, second}, "A third prompt."
+	id, err = engine.finishedPhaseID(in)
+	require.NoError(t, err)
+	require.Empty(t, id)
+}
+
+// TestEndedAgent_AStepNumberThatMovedOntoATakenRunStartsAnother has a new try at the step number of an earlier try of the same call.
+func TestEndedAgent_AStepNumberThatMovedOntoATakenRunStartsAnother(t *testing.T) {
+	t.Parallel()
+
+	rig := newAgainRig(t, newAgentRig(t), nil)
+	engine := rig.h.engine(t)
+	_, err := engine.RunFile(testItem, testProject, flowFile(t, againFlow(againCall("a", "")), againPrompt), modeOff())
+	require.NoError(t, err)
+
+	phases, err := startedPhases(engine.store(), dbos.WithFilterParentWorkflowID(testRun))
+	require.NoError(t, err)
+
+	id, in := phaseRows(t, engine, testRun)[0].ID, phases[0].PhaseInput
+
+	free, err := engine.freePhaseID(id, in)
+	require.NoError(t, err)
+	require.Equal(t, id, free, "a replay finds the run of its step")
+
+	in.taken = []string{id}
+	free, err = engine.freePhaseID(id, in)
+	require.NoError(t, err)
+	require.Equal(t, id+"-again2", free)
+}
+
+func TestEndedAgent_AKeptRecordThatIsNoRecordIsRefused(t *testing.T) {
+	t.Parallel()
+
+	_, err := keptOr("no record", func() (stepResult, error) { return stepResult{}, errors.New("the step ran") })
+
+	require.ErrorContains(t, err, "invalid character")
+}
+
+// TestEndedAgent_ASecondResumeKeepsTheCommitOfTheFirst holds the walk that stopped between the read and the commit of a finished call: the second resume drops a read and no commit.
+func TestEndedAgent_ASecondResumeKeepsTheCommitOfTheFirst(t *testing.T) {
+	t.Parallel()
+
+	client := failedAtAnOutput(t)
+	first := []dbos.StepInfo{
+		{StepID: 1, StepName: phaseName, ChildWorkflowID: "phase-1"},
+		{StepID: 2, StepName: "agent:a#1/read1", Output: `{"text":"done"}`},
+		{StepID: 3, StepName: "agent:a#1/commit", Output: `{"text":"committed"}`},
+	}
+
+	require.NoError(t, client.addEnded(testRun, droppedAgents(first, 0)))
+	require.NoError(t, client.addEnded(testRun, droppedAgents(first[:2], 0)))
+
+	row, err := client.row(testRun)
+	require.NoError(t, err)
+
+	ended, err := endedAgentsOf(row)
+	require.NoError(t, err)
+	require.Equal(t, endedAgent{Run: testRun, Step: "agent:a#1/read1", Record: `{"text":"done"}`, Commit: `{"text":"committed"}`}, ended["phase-1"])
+}
+
+func TestEndedAgent_AStoreThatFailsStopsTheResumeBeforeItsRewind(t *testing.T) {
+	t.Parallel()
+
+	client := failedAtAnOutput(t)
+	plain := client.flow
+	kept := endedAgents{"phase-1": {Retry: true}}
+
+	client.flow = (&forkFault{failList: 1}).over(plain)
+	require.ErrorContains(t, client.addEnded(testRun, kept), "read workflow "+testRun)
+
+	client.flow = (&forkFault{set: errors.New("the store failed")}).over(plain)
+	require.ErrorContains(t, client.addEnded(testRun, kept), "keep the finished agent runs of run "+testRun+": the store failed")
+
+	before, err := dbos.GetWorkflowSteps(plain, testRun)
+	require.NoError(t, err)
+	require.ErrorContains(t, client.reopen(testRun), "keep the finished agent runs of run "+testRun)
+	require.ErrorContains(t, client.replayClosed(testRun, ""), "keep the finished agent runs of run "+testRun)
+
+	after, err := dbos.GetWorkflowSteps(plain, testRun)
+	require.NoError(t, err)
+	require.Len(t, after, len(before), "the run keeps its steps")
+}
+
+func TestEndedAgent_ARowWithNoReadableRecordNamesTheRun(t *testing.T) {
+	t.Parallel()
+
+	client := failedAtAnOutput(t)
+	require.NoError(t, dbos.SetWorkflowAttributes(client.flow, testRun, map[string]any{endedAttribute: 7}, dbos.WithMergeAttributes()))
+
+	require.ErrorContains(t, client.addEnded(testRun, endedAgents{"phase-1": {}}), "read the finished agent runs of run "+testRun)
+}
+
+func TestEndedAgent_ALookupThatFailsNamesThePhase(t *testing.T) {
+	t.Parallel()
+
+	engine := newAgentRig(t).h.engine(t)
+	in := PhaseInput{Call: "agent:a#2", finished: []endedCall{{id: "phase-1", call: "agent:a#1"}}}
+
+	_, err := (&Engine{ctx: &failingRead{Context: engine.ctx, at: 1}}).finishedPhaseID(in)
+	require.ErrorContains(t, err, "read the finished phase phase-1: the store failed")
+
+	id, err := (&Engine{ctx: engine.ctx}).finishedPhaseID(in)
+	require.NoError(t, err)
+	require.Empty(t, id, "a finished phase whose row is gone answers nothing")
+}
+
+// failedAtAnOutput returns a client of a store whose test run failed because its agent wrote no output file.
+func failedAtAnOutput(t *testing.T) *Client {
+	t.Helper()
+
+	rig := newAgainRig(t, newAgentRig(t), map[string][]string{"12 a": {endNone}})
+	_, client, _ := rig.fails(t, againFlow(againCall("a", "")), noFile)
+
+	return client
+}
