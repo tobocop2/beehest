@@ -1,6 +1,69 @@
 # Print each distinct comment block of the input files that holds one of three licence phrases, once, with its files. The phrases are those
-# of the MIT text, of the BSD condition on binary copies and of the permission notices. A block that only names a licence is left out.
-# Input: one line "label|path" for each file, sorted. A block is a /* */ comment or a run of // lines.
+# of the MIT text, of the BSD condition on binary copies and of the permission notices.
+# Then print each licence text that a line of the input files calls for, once, with those lines and their files. Each line that holds a
+# licence word, in a comment or in code, must be a row of the table dir/lines.tsv. A line with no row, or a text that is not there, is an
+# error.
+# Input: -v dir=<folder of the texts>, and one line "label|path" for each file, sorted. A block is a /* */ comment or a run of // lines.
+
+BEGIN {
+	# The table: one "identifiers<tab>line" row. "-" gives no identifier.
+	table = dir "/lines.tsv"
+	while ((got = (getline line < table)) > 0) {
+		tab = index(line, "\t")
+		if (line ~ /^#/ || !tab) continue
+		of = substr(line, 1, tab - 1)
+		ids[substr(line, tab + 1)] = of
+		if (of == "-") continue
+		count = split(of, wanted, " ")
+		for (j = 1; j <= count; j++)
+			if (!(wanted[j] in listed_id)) {
+				listed_id[wanted[j]] = 1
+				order_id[++texts] = wanted[j]
+			}
+	}
+	if (got < 0) {
+		print "notices: cannot read " table > "/dev/stderr"
+		failed = 1
+		exit 1
+	}
+
+	# A licence line holds one of these phrases, in any case of letters, or one of these names.
+	phrases = "licen[cs]|copyleft|public domain|general public|free software|later version|at your option"
+	phrases = phrases "|permission (is hereby|is granted|to use, copy)|redistribut"
+	phrases = phrases "|(library|linking|special|classpath|autoconf|bison|font|llvm) exception"
+	phrases = phrases "|(mit|bsd|isc|apache|zlib|mozilla|boost|artistic|eclipse)([- ]style)? terms"
+	phrases = phrases "|under (the |a )?([a-z0-9-]+ )?(mit|bsd|isc|gnu|apache|mozilla|boost|artistic|eclipse)([^a-z]|$)"
+	names = "(^|[^A-Za-z0-9_])([AL]?GPL|MPL|EPL|CDDL|APSL|CC-BY|CC0)([^A-Za-z_]|$)|(Apache|BSD)-[0-9]"
+}
+
+# check looks up a licence line, without its comment marks and outer blanks, and records the texts that it calls for.
+function check(line,    count, j, id, wanted) {
+	if (tolower(line) !~ phrases && line !~ names) return
+	sub(/^[ \t\/*#;]+/, "", line)
+	sub(/[ \t]*\*\/[ \t]*$/, "", line)
+	gsub(/[ \t]+/, " ", line)
+	sub(/ $/, "", line)
+	if (!(line in ids)) {
+		if (!(line in unknown)) {
+			unknown[line] = label
+			odd[++odds] = line
+		}
+		return
+	}
+	count = split(ids[line], wanted, " ")
+	for (j = 1; j <= count; j++) {
+		id = wanted[j]
+		if (!((id, line) in stated)) {
+			stated[id, line] = 1
+			lines[id] = lines[id] "  " line "\n"
+		}
+		if (!((id, label) in citing)) {
+			citing[id, label] = 1
+			if (!(id in cited)) first[id] = label
+			cited[id] = cited[id] "  " label "\n"
+		}
+	}
+}
 
 function flush(    key, i, licence) {
 	if (block == "") return
@@ -35,6 +98,7 @@ function add(line) {
 	inside = 0
 	while ((got = (getline line < path)) > 0) {
 		sub(/\r$/, "", line)
+		check(line)
 		if (inside) {
 			add(line)
 			if (index(line, "*/")) {
@@ -63,6 +127,26 @@ function add(line) {
 
 END {
 	if (failed) exit 1
+	for (i = 1; i <= odds; i++) {
+		print "notices: " unknown[odd[i]] " has a licence line that scripts/licences/lines.tsv does not hold: " odd[i] > "/dev/stderr"
+		failed = 1
+	}
+	for (i = 1; i <= texts; i++) {
+		id = order_id[i]
+		if (!(id in cited)) continue
+		path = dir "/" id ".txt"
+		while ((got = (getline line < path)) > 0) body[id] = body[id] line "\n"
+		if (got < 0) {
+			print "notices: " first[id] " has a licence line for " id ", and scripts/licences has no " id ".txt" > "/dev/stderr"
+			failed = 1
+		}
+		close(path)
+	}
+	if (failed) exit 1
 	bar = "================================================================================"
 	for (i = 1; i <= blocks; i++) printf "\n%s\nFrom the header of:\n%s%s\n\n%s", bar, files[order[i]], bar, text[order[i]]
+	for (i = 1; i <= texts; i++) {
+		id = order_id[i]
+		if (id in cited) printf "\n%s\nLicence text: %s\nHeader lines that call for it:\n%sCompiled files with these lines:\n%s%s\n\n%s", bar, id, lines[id], cited[id], bar, body[id]
+	}
 }

@@ -117,6 +117,13 @@ def outranked(swarm, ready):
     tries = [swarm.prio[i] for i in swarm.waiting.keys() if i not in swarm.deferred]
     return len(tries) > 0 and len(ready) > 0 and min(tries) < swarm.prio[ready[0]]
 
+def release(swarm, items):
+    """Takes the items that start again, and the tasks that they fix, off the list of the items that need a person."""
+    again = items + [swarm.origin[i] for i in items if i in swarm.origin]
+    keep = [i for i in swarm.held if i not in again]
+    swarm.held.clear()
+    swarm.held.extend(keep)
+
 def start_ready(item, swarm, p):
     """Starts the ready items by priority, no more than the free slots. Returns True when nothing is ready, running or waiting."""
     queued = read_ready(swarm, "q-%d" % p)
@@ -135,7 +142,9 @@ def start_ready(item, swarm, p):
     for kind in [TASK, RESOLVE]:
         chosen = [i for i in ready[:queued.free] if swarm.kind[i] == kind]
         if len(chosen) > 0:
-            swarm.live.extend(spawn(items = chosen, entry = kind, name = "%s-%d" % (kind, p)).runs)
+            # An item that was on hold when its run began is ready again when a person removes the hold. Without again, spawn gives back that ended run.
+            swarm.live.extend(spawn(items = chosen, entry = kind, again = True, name = "%s-%d" % (kind, p)).runs)
+            release(swarm, chosen)
     return len(ready) == 0 and len(swarm.live) == 0 and len(swarm.waiting) == 0
 
 def park(swarm, p, item_id, key, text):

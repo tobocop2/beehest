@@ -348,7 +348,7 @@ func TestRun_ARunWhoseVersionCannotBeReadDoesNotStart(t *testing.T) {
 	assert.Contains(t, result.Note, "1.19.5 up to but not including 3.0.0")
 }
 
-func TestRun_ARunThatSetsNoTimeoutEndsAtTheProfileLimitAndNamesTheLikelyCause(t *testing.T) {
+func TestRun_ARunThatSetsNoTimeoutEndsAtTheProfileLimitAndNamesIt(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
@@ -367,7 +367,8 @@ func TestRun_ARunThatSetsNoTimeoutEndsAtTheProfileLimitAndNamesTheLikelyCause(t 
 
 	assert.Equal(t, time.Hour, limit)
 	assert.Equal(t, agent.OutcomeTimedOut, result.Outcome)
-	assert.Contains(t, result.Note, "usage quota")
+	assert.Contains(t, result.Note, "its total limit of 1h0m0s")
+	assert.NotContains(t, result.Note, "quota")
 }
 
 func TestProfile_PinsTheRecordedVersionAndRefusesWhatItCannotProve(t *testing.T) {

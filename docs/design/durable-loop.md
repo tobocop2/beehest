@@ -147,11 +147,13 @@ Each agent step runs as a child workflow named `phase`. The phase starts the age
 
 #### The queues
 
-The queue holds only phases. Phases run on the queue `agents`, or on the queue `reviews` for an agent call with `edits = False`.
+The queue holds only phases. Phases run on the queue `agent-steps`, or on the queue `reviews` for an agent call with `edits = False`.
 
 - The partition key of a phase is the login. Each partition of a queue runs at most `agents.per_login` phases at once. The default is 1.
-- Each queue has a global limit: `agents.max_concurrent` for `agents` and `agents.max_review_concurrent` for `reviews`.
-- With `agents.concurrency = "adaptive"`, `agents.max_concurrent` is the ceiling of the queue `agents`, and the limit moves at run time between `agents.per_login` and that ceiling. One controller in the engine writes the limit to the queue row once each minute. It adds one when every login has room under its usage caps and a phase waits. It halves the limit, never below `agents.per_login`, when a phase ends at a provider limit, and it adds nothing until the reset time of that limit. A lower limit stops no running phase and starts no new one. `beehest status` shows the limit.
+- Each queue has a limit over all logins: `agents.max_concurrent` for `agent-steps` and `agents.max_review_concurrent` for `reviews`.
+- With `agents.concurrency = "adaptive"`, `agents.max_concurrent` is the ceiling of the queue `agent-steps`, and the limit moves at run time between `agents.per_login` and that ceiling. One controller in the engine writes the limit to the queue row once each minute. It adds one when every login has room under its usage caps and a phase waits. It halves the limit, never below `agents.per_login`, when a phase ends at a provider limit, and it adds nothing until the reset time of that limit. A lower limit stops no running phase and starts no new one. `beehest status` shows the limit.
+- The versions up to v0.1.0-alpha.13 use a queue with the name `agents` in place of `agent-steps`. This version never writes that queue, so such a version can start again on the same store with its own limits.
+- A canceled phase keeps its slot until its agent has stopped. After 30 seconds the terminal of the engine names the agent that still runs. This wait has no limit.
 - The queues do not lend slots. The host never runs more than the sum of the two limits.
 - One login can run one review phase and one implement phase at once.
 
@@ -162,7 +164,7 @@ The wait for the owner is outside the queue and holds no slot.
 Each items queue has `agents.max_concurrent` places. An item that waits for a person gives its place back, so another item starts. The limit of a queue is `max_concurrent` plus the number of its items that wait for a person, and that number counts up to `agents.max_waiting`.
 
 - An item waits for a person when `beehest status` shows its question. A wait for CI, a provider limit, a child run or a claim keeps the place. The wait after `hand_off` and an agent step that a cost cap holds show no question, so they keep the place too.
-- When the answer comes, the item goes on at once. No new item starts until the open items are back under the limit. In that time, the library can log "Total pending workflows on queue exceeds global concurrency limit" once a second. This is not a fault.
+- When the answer comes, the item goes on at once. No new item starts until the open items are back under the limit. In that time, the library can log "Local running workflows on queue exceeds worker concurrency limit" once a second. This is not a fault.
 - The agent queues keep their own limits. More items work at the same time, so edit steps and review steps run together more often, up to the sum of the two limits. More steps can then pass the check of a cost cap at the same moment.
 - The engine reads the number from the store when it starts and every two seconds after that. It keeps no count, so a kill leaves no wrong number. A place opens and closes a few seconds after the question and the answer.
 - If an item ends in those few seconds after an answer, one new item can start early. The open items of a queue never pass `max_concurrent` plus `max_waiting`.
@@ -242,7 +244,7 @@ For try `t` and run `k` (from 0) inside the try, the call records these steps:
 |---|---|
 | `agent/caps` | In each phase, before the start marks: the look at the run cap and the tree cap. A stop ends the phase with `cap_stop` and no agent run. |
 | `…/budget<t>.<look>` | After a phase that the caps stopped: the stop. A durable sleep follows, then a new phase. The look number continues across the runs of the try. |
-| `…/limit<t>.<k>` | After a limited run. It holds `limit` (`kind`, `window`, `resets_at`), `login`, `wait_until`, `session`, `note` and the cost of the run. The `session` is the one that the limited run named, or the session that the run was given to resume when it named none: the session of a lost start, or of the limited run before it. The phase output records that session as `resume_of`. |
+| `…/limit<t>.<k>` | After a limited run. It holds `limit` (`kind`, `window`, `resets_at`, and `said`, the words of the provider), `login`, `wait_until`, `session`, `note` and the cost of the run. The `session` is the one that the limited run named, or the session that the run was given to resume when it named none: the session of a lost start, or of the limited run before it. The phase output records that session as `resume_of`. |
 | `DBOS.sleep` | After each limit step, until `wait_until`. |
 
 `wait_until` is fixed inside the limit step, so a restart during the wait sleeps only the time that is left and starts the agent once after the reset.
@@ -255,12 +257,13 @@ For try `t` and run `k` (from 0) inside the try, the call records these steps:
 | The agent gives no reset time, and the usage read of the pool gives one for the login | The phase takes the read time as the reset time of the limit and records it. The step then waits as for any dated limit. A replay never reads the usage again. |
 | The agent gives no reset time, and the usage read gives none | Fails. The error names the limit and the login, and says to run `beehest resume <item>` when the limit is gone. |
 | The provider is overloaded (limit kind `overload`) | The pool read is not asked. The limit step sets `wait_until` to the wall clock plus a backoff of 1, 2, 4, 8 and 16 minutes, one for each overload in a row. The status shows the overload and the time of the next try. |
-| The overload goes on past the fifth wait | Fails with the error of the case with no reset time, in the limit step. A limit with a reset time between two overloads starts the backoff again. |
+| The overload goes on past the fifth wait | Fails with the error of the case with no reset time. A limit with a reset time between two overloads starts the backoff again. |
+| A model provider of OpenCode refuses and names no reset time (limit kind `provider`) | Takes the backoff of an overload, and counts in the same row. After the fifth wait it fails, and the error quotes the provider. With a reset time it waits as for any dated limit. |
 | The provider refuses for a reason that no wait cures (usage credits, a pause of the organization) | Fails at once, with no limit step. |
 
 A pass of a round does not resume. Each error on this page that names `beehest resume <item>` names `beehest cancel --run <pass>` and then `beehest run <item>` in a pass, and the new run starts from the first step. When an item that the pass started has failed, the error also names `beehest cancel` for that item, because a new pass refuses an item whose last run failed.
 
-The usage read is the one that the login pick uses, over the login of the run. It dates a limit only while the login is over a usage cap of the pool. A failed read fails the phase, and the error says to run `beehest resume <item>`. In the cases that fail, the phase is the failed step, and the run records no limit step. The phase input of a rerun after a past reset holds `reset_passed`, so the phase knows that a second past reset fails. `beehest resume <item>` starts the call again as a new phase, as it does for any failed agent run. The cost of the failed run counts once, in the cost record of a failed run.
+The usage read is the one that the login pick uses, over the login of the run. It dates a limit only while the login is over a usage cap of the pool. A failed read fails the phase, and the error says to run `beehest resume <item>`. In the cases that fail, the phase is the failed step, and the run records no limit step. The phase input of a rerun after a past reset holds `reset_passed`, so the phase knows that a second past reset fails. The phase input of the rerun after the last wait of the backoff holds `backoff_over`, so a refusal of that run fails too. `beehest resume <item>` starts the call again as a new phase, as it does for any failed agent run. After the end of the backoff, each resume starts the agent once and adds no wait. The cost of the failed run counts once, in the cost record of a failed run.
 
 ### The `rewrote` output
 
@@ -381,6 +384,8 @@ A CLI with no budget option refuses the run, unless it reports the dollars of ea
 
 - The sum is read from the ledger: the `spend` rows of the tree, one for each agent execution, with the id of the root run. A restart and the retention of the runs keep it.
 - An execution that a stopped engine left counts at its cost cap. With no cost cap, or with a model that has no price, the row has no cost. An unknown cost fails the check as it does for the run cap. An execution that runs in this engine adds 0 until it ends.
+- The tree cap and the week cap count a step whose code panics at its cost cap.
+- At the start and at the end of an agent step, the engine writes to the ledger. Each write takes at most 30 seconds, the wait for a connection included. If the write at the start fails or reaches the limit, the step ends with an error and no agent starts. If the write at the end fails or reaches the limit, the row keeps its cost cap and the log of the engine says so. The caps count the cost of the step while that write runs. On Postgres these writes use at most 4 of the 8 connections, so the sums and the workflow engine still get one. When 4 writes are stuck, the next one waits for its turn, within its 30 seconds.
 - A spawned run uses the cap of its root. It does not start a new sum and cannot raise the cap.
 - The rule and the wait are the same as for the run cap. Both caps apply when both are set.
 
@@ -517,9 +522,10 @@ A `reject` from a scoped review or the full review ends the loop at once with no
 
 #### The `guard` argument
 
-The argument `guard` of `review_fix` is a dict of `base`, `hold`, `own` and `own_draft`. It turns on a `preflight` call with `base`, then a `claim_stop` call with `hold`, `own` and `own_draft`, before every review, design and fix agent. The calls are named `before-scoped-review-<candidate>`, `before-fix-<candidate>`, `before-design-<candidate>` and `before-review-<candidate>`.
+The argument `guard` of `review_fix` is a dict of `base`, `stacked_on`, `hold`, `own` and `own_draft`. It turns on a `preflight` call with `base` and `stacked_on`, then a `claim_stop` call with `hold`, `own` and `own_draft`, before every review, design and fix agent. The calls are named `before-scoped-review-<candidate>`, `before-fix-<candidate>`, `before-design-<candidate>` and `before-review-<candidate>`.
 
 - The call passes the head that the next agent reads, which is the head of the worktree. So a loop with a pull request needs each fix pushed before the next review.
+- `stacked_on` is the branch of the open parent of a stacked pull request. The pull request may target that branch or `base`, because the forge moves it to `base` when the parent merges. Any other base is a stop.
 - A stop is a result. The loop returns `stopped = true` and starts no more agents.
 - The run reports the step, the exit code and the reason, as the stop at the intake does.
 
@@ -771,7 +777,7 @@ A phase asks, by the id of the run that queued it, whether that run holds a trus
 
 The phase asks before it renders its prompt. The prompt is keyed by the run id, so the prompt of a lost run never replaces the prompt of a new run.
 
-`beehest resume` does not put a canceled merge or `command` job back on its queue. It drops the steps that the cancel failed and leaves the job canceled. The run reopens the job when the run waits for it, after the earlier call of the job ended. At that point the run has its item place and its claim. So no job holds a place in a queue while its run waits for that place, and the job replays what it recorded: a command job waits for the host job that it submitted. A merge or a `command` job that ended in error goes back to its queue with its run, and it waits for that run to take the claim again. It waits while the run is open. When the run is not open yet, it waits for 3 seconds, and longer while the claim that the resume took is less than 5 minutes old. After that, a merge, a `command` job or a phase whose run ended stops. So no second `beehest run` can reclaim the item while the first run still works on it. A gate does not wait for the claim, so it can start before its run. A resume reopens no phase: the run queues a new one when it holds its claim (see [A call that runs again](#a-call-that-runs-again)).
+`beehest resume` does not put a canceled merge or `command` job back on its queue. It drops the steps that the cancel failed and leaves the job canceled. The run reopens the job when the run waits for it, after the earlier call of the job ended. At that point the run has its item place and its claim. So no job holds a place in a queue while its run waits for that place, and the job replays what it recorded: a command job waits for the host job that it submitted. A canceled job keeps its place while its program stops, and after 30 seconds the terminal of the engine says so. If a program that the engine itself waits for still runs after five minutes, no job starts beside it: the next job that would take its place ends with an error that names the job to stop. A job on a build host is the exception: it frees its slot after `host.stop_limit`, and its program can run on beside the next job. A run that waits to reopen the canceled job ends the same way after five minutes. After you stop the program, `beehest resume` runs the job that ended with this error again. A merge or a `command` job that ended in error goes back to its queue with its run, and it waits for that run to take the claim again. It waits while the run is open. When the run is not open yet, it waits for 3 seconds, and longer while the claim that the resume took is less than 5 minutes old. After that, a merge, a `command` job or a phase whose run ended stops. So no second `beehest run` can reclaim the item while the first run still works on it. A gate does not wait for the claim, so it can start before its run. A resume reopens no phase: the run queues a new one when it holds its claim (see [A call that runs again](#a-call-that-runs-again)).
 
 #### The check before a write
 
@@ -896,6 +902,8 @@ Each run pins the build version that started it. `beehest status` lists every ru
 
 - A run that a `stop_on_rc` code ended is `stopped`, and the line names the step and the code.
 - A run that another version started shows as stranded and names that version. Every command except `beehest run` and `beehest serve` refuses to change a stranded run, and the refusal names `beehest resume <item> --on-this-build`. `beehest run` and `beehest serve` move an open run of another build when the modules agree, as the next section says.
+- A stranded run holds no place that a run of this build needs. The limits of the queues of items, agent steps, gates and build jobs count only the runs that the engine executes itself, and the engine leaves a stranded run out of its counts of slots and logins. No engine changes a stranded run at its start. The run stays open: the build that started it can finish it, and `beehest resume <item> --on-this-build` moves it. Add `--on-this-file` when the workflow file or a library file has changed since the run started. A lease that a stranded run took stays taken until the run ends or moves. This build refuses to cancel it; the build that started it can.
+- The work of a stranded run can still use a host or a login. A build job that the old version started on a host can still run there, so for a time the host can run more jobs than its limit. If the old engine still works, its agents run beside the new ones, so a login can have more agents than its limit. The new version never starts the runs of the old engine a second time.
 
 #### Where the build version comes from
 

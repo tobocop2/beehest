@@ -2739,6 +2739,8 @@ def handed_route(item, project, round_settings, handed):
         share = share,
         people = people,
         draft = struct(number = handed["pr"]),
+        # The intake accepts only a pull request on the base of the round.
+        stacked_on = "",
         # The words of the draft belong to the stream that opened it: this run has no record of them.
         words = None,
         closes = handed["closes"],
@@ -2999,6 +3001,7 @@ def _lane(item, project, round_settings):
         share = share,
         people = people,
         draft = draft,
+        stacked_on = parent.id if stacked else "",
         words = words,
         closes = closes_of(project, base, item.id, stacked),
         regressions = plan.regressions,
@@ -3015,7 +3018,7 @@ def _lane(item, project, round_settings):
 
 def _reviewed(item, project, round_settings, work):
     """The review loop of a lane and what follows its verdict. It returns item_value. _lane calls it after the implement step, and handed_route calls it for a pull request that another stream built.
-    `work` holds the start of the loop: `starting`, the lane whose head the first review judges (it has the field `handed` when no agent of this run made it), `draft`, the pull request with its `number`, the issues that it `closes`, `regressions`, the count that no review may exceed,
+    `work` holds the start of the loop: `starting`, the lane whose head the first review judges (it has the field `handed` when no agent of this run made it), `draft`, the pull request with its `number`, `stacked_on`, the branch of the open parent that the draft targets or an empty text, the issues that it `closes`, `regressions`, the count that no review may exceed,
     `words`, the draft_words of the pull request or None when no lane of this run writes them, `people`, the logins that may answer a hold, `basis`, the text of the approval comment about what the review judged, `implement`, the lane whose output `uncaused` is filed, and the scope, the candidates (`rounds`), the mutation command and the data of the lane."""
     base = round_settings["base"]
     foreign = work.foreign
@@ -3041,7 +3044,9 @@ def _reviewed(item, project, round_settings, work):
     # Before each review, design and fix agent, the loop reads the pull request again, with the head of the worktree, the base, the hold label and the own logins.
     # A stop in the loop ends the run as the stop at the intake does: no more agents start, and the result holds the step, the exit code and the reason.
     # The loop accepts the draft that this run opened (own_draft is its number) and stops at any other draft.
-    guard = {"base": base, "hold": "hold", "own": {"logins": [round_settings["owner"]]}, "own_draft": draft.number}
+    # A stacked draft targets the branch of the parent (stacked_on) until the parent merges, and then the forge moves it to the base of the round. The loop accepts both and stops at any other base.
+    # The gate and the reviews judge the head against the base of the round in both cases.
+    guard = {"base": base, "hold": "hold", "own": {"logins": [round_settings["owner"]]}, "own_draft": draft.number, "stacked_on": work.stacked_on}
 
     # The loop calls rise_after_review after each full review, so a rise ends the loop before the next fix lane starts. A scoped review writes no count.
     def rise_after_review(review):

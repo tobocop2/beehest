@@ -22,14 +22,14 @@ func TestLaunch_AWorkFolderReachedThroughALinkIsOpenInBothSpellings(t *testing.T
 	require.NoError(t, os.Symlink(t.TempDir(), link))
 
 	adapter := opencode.New()
-	in := agent.LaunchInput{Dir: link, Edits: true, Subagents: true}
+	in := agent.LaunchInput{RunDir: "/run", Dir: link, Edits: true, Subagents: true}
 
-	want := `{"permission":{"external_directory":{"` + link + `/*":"allow"}}}`
+	want := `{"permission":{"external_directory":{"` + link + `/*":"allow"}},"plugin":["file:///run/limits"]}`
 	assert.JSONEq(t, want, adapter.Plain(in).Env["OPENCODE_CONFIG_CONTENT"])
 	assert.JSONEq(t, want, adapter.Sandbox(agent.SandboxPlan{Temp: "/state/temp"}, in).Env["OPENCODE_CONFIG_CONTENT"])
 
 	in.Dir = real
-	assert.Empty(t, adapter.Plain(in).Env, "a folder with no link in its path adds nothing")
+	assert.NotContains(t, adapter.Plain(in).Env["OPENCODE_CONFIG_CONTENT"], "external_directory", "a folder with no link in its path adds nothing")
 }
 
 func TestSandbox_OpenCodeTakesTheLoginFolderAsTheHomeFolder(t *testing.T) {

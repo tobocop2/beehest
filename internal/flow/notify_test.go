@@ -12,6 +12,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/ledger"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -173,7 +174,7 @@ func TestNotify_ACommandThatExitsNonZeroDoesNotFailTheWait(t *testing.T) {
 	waitOn(t, notified(t, h, engine))
 	require.NoError(t, client.Reply(testItem, Reply{Text: "go"}))
 	require.NoError(t, receive(t, done).err)
-	require.Contains(t, logged.String(), "the notify command failed")
+	require.Contains(t, logged.String(), "the notify command failed; the wait still opens")
 	require.Contains(t, logged.String(), "boom")
 	require.NotContains(t, logged.String(), "first line", "the log holds the last line of stderr")
 }
@@ -219,6 +220,22 @@ func TestNotify_TheRequestAsksTheRunnerForAnEmptyFolder(t *testing.T) {
 	got := notifyRequests(h)
 	require.Len(t, got, 1)
 	require.True(t, got[0].EmptyFolder)
+}
+
+func TestNotify_TheRequestOfEachNoticeKeepsOnlyTheEndOfTheOutput(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.facts = notifyFacts(notifyProgram)
+	engine := h.engine(t)
+
+	engine.tell(t.Context(), "p", testItem, "Go?")
+	engine.sendGroup([]runEnd{{row: ledger.Notice{Run: testRun, Project: "p", Item: testItem}, state: runFailed, cause: "x"}})
+
+	got := notifyRequests(h)
+	require.Len(t, got, 2)
+	require.Equal(t, model.ReportLimit, got[0].KeepEnd, "the notice of a question")
+	require.Equal(t, model.ReportLimit, got[1].KeepEnd, "the notice of an end")
 }
 
 func TestNotify_TheRequestCarriesTheTimeoutOfTheProject(t *testing.T) {

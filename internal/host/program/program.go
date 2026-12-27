@@ -53,6 +53,8 @@ type Request struct {
 	Sandbox *model.Sandbox
 	// EmptyFolder is true for a request that runs in a new empty folder, whatever worktree the item has. The folder is removed when the program ends.
 	EmptyFolder bool
+	// KeepEnd is the most bytes that the output holds of the end of each stream, for a program on this machine with no sandbox. Zero means the whole output.
+	KeepEnd int
 	// At is the commit that the program runs at: in a checkout made from the worktree of the item, or in a clone that the job on a remote host makes.
 	// It is empty for the worktree itself, and for a job that gets no code.
 	At string
@@ -325,7 +327,7 @@ func (p Programs) inFolder(ctx context.Context, request Request, dir string) (Ou
 
 	defer cleanup()
 
-	spec := proc.ExecRunner{Binary: request.Run[0], Dir: dir, Timeout: request.Timeout, Only: request.Env, Stdin: request.Stdin, MaxNewProcesses: request.MaxNewProcesses, Job: true}
+	spec := proc.ExecRunner{Binary: request.Run[0], Dir: dir, Timeout: request.Timeout, Only: request.Env, Stdin: request.Stdin, MaxNewProcesses: request.MaxNewProcesses, KeepEnd: request.KeepEnd, Job: true}
 	result := p.Exec(spec).Run(ctx, request.Run[1:])
 
 	if result.SetupErr != nil {

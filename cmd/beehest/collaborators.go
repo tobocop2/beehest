@@ -518,7 +518,7 @@ func (p pulls) posted(req merge.Request, project model.Project, built forge.Forg
 // An item with no pull request in any state has nothing that can have changed, so it gives Unchanged.
 // The result names the pull request that it judged and, with author true, who wrote it, read on the number of the one lookup.
 func (p pulls) Preflight(ctx context.Context, project, item string, req preflight.Request, author bool) (preflight.Result, error) {
-	built, pull, err := p.authoredPull(ctx, project, item, req.ExpectBase, author)
+	built, pull, err := p.authoredPull(ctx, project, item, req.Bases(), author)
 	if err != nil {
 		return preflight.Result{}, err
 	}
@@ -536,14 +536,14 @@ func (p pulls) Preflight(ctx context.Context, project, item string, req prefligh
 }
 
 // authoredPull finds the pull request of the item once and, with author true, reads who wrote it, on that number. With author false it makes no such read
-// and gives the number alone. An item with no pull request in any state gives number 0. A merged pull request counts only when it merged into base, if base is not empty.
-func (p pulls) authoredPull(ctx context.Context, project, item, base string, author bool) (opened, model.Authored, error) {
+// and gives the number alone. An item with no pull request in any state gives number 0. A merged pull request counts only when it merged into one of bases, if bases is not empty.
+func (p pulls) authoredPull(ctx context.Context, project, item string, bases []string, author bool) (opened, model.Authored, error) {
 	built, err := p.forgeOf(project)
 	if err != nil {
 		return opened{}, model.Authored{}, err
 	}
 
-	number, err := anyState(ctx, built, item, base)
+	number, err := anyState(ctx, built, item, bases)
 	if err != nil || number == 0 || !author {
 		return built, model.Authored{Number: number}, err
 	}
@@ -556,7 +556,7 @@ func (p pulls) authoredPull(ctx context.Context, project, item, base string, aut
 // ReadPull reads the pull request of the item, found as Preflight finds it. An item with no pull request in any state gives facts with number 0.
 // With author true, the facts carry who wrote the pull request, read on the number of the one lookup.
 func (p pulls) ReadPull(ctx context.Context, project, item string, author bool) (model.PullFacts, error) {
-	built, pull, err := p.authoredPull(ctx, project, item, "", author)
+	built, pull, err := p.authoredPull(ctx, project, item, nil, author)
 	if err != nil || pull.Number == 0 {
 		return model.PullFacts{}, err
 	}
@@ -600,8 +600,8 @@ func (p pulls) IssueAssignees(ctx context.Context, project, repo string, number 
 }
 
 // anyState returns the number of the pull request of the item: the open one on its branch, then an open one that names it, then the merged one, then the newest closed one. It is 0 when there is none.
-// A base that is not empty limits the merged one to a pull request into that base: a merge into another branch does not use up the item.
-func anyState(ctx context.Context, built forge.Forge, item, base string) (int, error) {
+// Bases that are not empty limit the merged one to a pull request into one of them: a merge into another branch does not use up the item.
+func anyState(ctx context.Context, built forge.Forge, item string, bases []string) (int, error) {
 	number, err := listed(ctx, built, item, "open")
 	if err != nil || number != 0 {
 		return number, err
@@ -613,7 +613,7 @@ func anyState(ctx context.Context, built forge.Forge, item, base string) (int, e
 		return number, err
 	}
 
-	number, err = mergedOn(ctx, built, item, base)
+	number, err = mergedOn(ctx, built, item, bases)
 	if err != nil || number != 0 {
 		return number, err
 	}
@@ -621,13 +621,20 @@ func anyState(ctx context.Context, built forge.Forge, item, base string) (int, e
 	return newestListed(ctx, built, item, "closed")
 }
 
-// mergedOn returns the number of the merged pull request on the branch of the item, or 0 when there is none. A base that is not empty limits it to a pull request into that base.
-func mergedOn(ctx context.Context, built forge.Forge, item, base string) (int, error) {
-	if base == "" {
+// mergedOn returns the number of the merged pull request on the branch of the item, or 0 when there is none. Bases that are not empty limit it to a pull request into one of them, and the first base with one wins.
+func mergedOn(ctx context.Context, built forge.Forge, item string, bases []string) (int, error) {
+	if len(bases) == 0 {
 		return listed(ctx, built, item, "merged")
 	}
 
-	return listed(ctx, built, item, "merged", "--base", base)
+	for _, base := range bases {
+		number, err := listed(ctx, built, item, "merged", "--base", base)
+		if err != nil || number != 0 {
+			return number, err
+		}
+	}
+
+	return 0, nil
 }
 
 // namedBy returns the number of an open pull request that names the item in its title or body, or 0 when none does.

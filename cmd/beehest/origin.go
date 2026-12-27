@@ -149,7 +149,7 @@ func atoiIssue(item string) (int, error) {
 // PullAuthor reads who wrote the pull request with the number pr, or, when pr is 0, the pull request of the item, found as Preflight finds it.
 func (p pulls) PullAuthor(ctx context.Context, project, item string, pr int) (model.Authored, error) {
 	if pr == 0 {
-		_, pull, err := p.authoredPull(ctx, project, item, "", true)
+		_, pull, err := p.authoredPull(ctx, project, item, nil, true)
 
 		return pull, err
 	}
