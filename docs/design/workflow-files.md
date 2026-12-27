@@ -342,7 +342,7 @@ A forge without the ability `posting reviews` fails the step with `ErrNoCapabili
 `remote_branch(id, name)` reads the branch of the item on the remote and returns `branch`, `found`, `sha`, `held` and `unread`.
 
 - `held` is true when the next run of the item starts with the commit `sha`: when the clone of the item has the branch of the item, that branch has the commit, and else the base has it. A round item starts from its base alone.
-- The call reads the branches of the remote once. The call makes the push repository of the project if it is missing, and only when the branch is there does it also make a missing clone of the project and fetch the base into that clone. It makes no clone of an item. When the free space is under `host.disk_floor_gb`, it makes no clone of the project, fetches nothing and gives `unread`.
+- The call reads the branches of the remote once. The call makes the push repository of the project if it is missing, and only when the branch is there does it also make a missing clone of the project and fetch the base into that clone. It makes no clone of an item. When the branch is there and the free space is under `host.disk_floor_gb`, it makes no clone of the project, fetches nothing and gives `unread`.
 - A remote that cannot be read gives `unread` true and `found` false. The run log says why, and the run goes on.
 - The read is a recorded step. A run that passed this place with an earlier version of the engine keeps no read: it gets `found` false and records nothing. A project with no repository refuses the call. In a dry run, a branch that is found has `held` true.
 
