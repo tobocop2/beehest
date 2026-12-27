@@ -46,7 +46,7 @@ func Verdict(in VerdictInput) VerdictWord {
 		return VerdictReserved
 	case in.overloaded():
 		return VerdictOverloaded
-	case in.Load.Waiting > 0 && in.perCore() <= underusedLoad:
+	case in.Load.Waiting > 0 && perCore(in.Load) <= underusedLoad:
 		return VerdictUnderused
 	case in.Load.Waiting > 0 || in.taken() > 0:
 		return VerdictBusy
@@ -60,23 +60,28 @@ func (in VerdictInput) noReading() bool {
 	return in.Unreadable || in.Load.Cores < 1
 }
 
-// perCore is the load average of one minute for each core, the figure that the admission of a job compares.
-func (in VerdictInput) perCore() float64 {
-	return in.Load.One / float64(in.Load.Cores)
+// perCore is the load average of one minute for each core, the figure that the admission of a job compares. The load names at least one core.
+func perCore(load model.HostLoad) float64 {
+	return load.One / float64(load.Cores)
 }
 
-// overloaded reports whether the load per core or the memory pressure is over its limit.
+// overloaded reports whether the host is over its limits. A target_load that is not set counts as the default.
 func (in VerdictInput) overloaded() bool {
-	target := in.Limits.TargetLoad
-	if target <= 0 {
-		target = defaultTargetLoad
+	limits := in.Limits
+	if limits.TargetLoad <= 0 {
+		limits.TargetLoad = defaultTargetLoad
 	}
 
-	if in.perCore() > target {
+	return limits.passedBy(in.Load)
+}
+
+// passedBy reports whether the load per core or the memory pressure is over its limit. A limit that is not set, and a figure that the host does not give, are never over.
+func (a Admission) passedBy(load model.HostLoad) bool {
+	if a.TargetLoad > 0 && load.Cores > 0 && perCore(load) > a.TargetLoad {
 		return true
 	}
 
-	return in.Limits.MaxPressure > 0 && in.Load.PressureKnown && in.Load.Pressure > float64(in.Limits.MaxPressure)
+	return a.MaxPressure > 0 && load.PressureKnown && load.Pressure > float64(a.MaxPressure)
 }
 
 // taken is the count of held slots of a class that has a cap.

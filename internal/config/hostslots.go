@@ -78,10 +78,10 @@ func slotCount(class string, value starlark.Value) (slotValue, error) {
 			return slotValue{whole: true}, nil
 		}
 
-		return slotValue{}, fmt.Errorf("`host.slots` class %q is %q, want a whole number above zero or %q", class, string(count), wholeHostText)
+		return slotValue{}, fmt.Errorf("`host.slots` class %q is %q, want a whole number from 0 up, or %q", class, string(count), wholeHostText)
 	}
 
-	return slotValue{}, fmt.Errorf("`host.slots` class %q holds a %s, want a whole number above zero or %q", class, value.Type(), wholeHostText)
+	return slotValue{}, fmt.Errorf("`host.slots` class %q holds a %s, want a whole number from 0 up, or %q", class, value.Type(), wholeHostText)
 }
 
 // slotsOf checks the slot classes of a host block and returns them. A block that names none gives nil.
@@ -115,8 +115,8 @@ func (v slotValue) slots(at syntax.Position, class string) (int, error) {
 	}
 
 	count, fits := v.count.Int64()
-	if !fits || count < 1 || count > maxCount {
-		return 0, refuseAt(at, "`host.slots` class %q must be above zero and at most %d; got %s. Fix the value.", class, maxCount, v.count)
+	if !fits || count < 0 || count > maxCount {
+		return 0, refuseAt(at, "`host.slots` class %q must be zero or above and at most %d; got %s. Fix the value.", class, maxCount, v.count)
 	}
 
 	return int(count), nil
@@ -135,11 +135,11 @@ func checkClass(at syntax.Position, class string) error {
 	return nil
 }
 
-// SlotCount returns the number of jobs of one slot class that a build host runs at once, and whether any project names the class on the host.
+// SlotCount returns the number of jobs of one slot class that a build host runs at once, and whether any project names the class on the host. A host refuses a class that is named with 0.
 // Projects share a host by name. The config load refuses two projects that give different counts for one class on one host, so every project that names the class gives the same count.
 func SlotCount(projects map[string]Project, cluster, class string) (int, bool) {
 	for _, name := range slices.Sorted(maps.Keys(projects)) {
-		if count := projects[name].slotsOn(cluster)[class]; count > 0 {
+		if count, named := projects[name].slotsOn(cluster)[class]; named {
 			return count, true
 		}
 	}
@@ -198,7 +198,7 @@ func (c Config) slotProblems() Problems {
 }
 
 // SlotCaps is the number of jobs of each class that a host runs at once: the slot counts of its block, the gate slots under the reserved class, and the default class when the block does not name it.
-// A class whose jobs take the whole host runs one job at once. A block with no gate slots adds none.
+// A class whose jobs take the whole host runs one job at once. A class with 0 is refused.
 func SlotCaps(host *model.HostConfig) map[string]int {
 	caps := writtenSlots(host)
 
@@ -223,9 +223,7 @@ func writtenSlots(host *model.HostConfig) map[string]int {
 		counts[model.DefaultClass] = model.DefaultSlots
 	}
 
-	if host.GateSlots >= 1 {
-		counts[model.GateClass] = host.GateSlots
-	}
+	counts[model.GateClass] = host.GateSlots
 
 	return counts
 }

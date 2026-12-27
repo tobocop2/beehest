@@ -53,9 +53,11 @@ type Project struct {
 	BuildHosts []string
 	// Host is the host block of BuildHost. It is nil when BuildHost is "local".
 	Host *HostConfig
-	// ClusterHosts is the host block of each cluster when the project gives each cluster its own. It is nil when every cluster shares Host.
+	// ClusterHosts is the host block of each cluster when the project gives each cluster its own, or when the shared block has limits for some of them. It is nil when every cluster shares Host.
 	ClusterHosts map[string]*HostConfig
-	Visibility   Visibility
+	// LikeHosts is true when the blocks of ClusterHosts come from one shared block with limits, so a gate may be placed on any of the clusters.
+	LikeHosts  bool
+	Visibility Visibility
 	// Sandbox is the default for a step that sets no sandbox. SandboxRead and SandboxDeny extend the read base and the credential list of the engine.
 	Sandbox     SandboxMode
 	SandboxRead []string

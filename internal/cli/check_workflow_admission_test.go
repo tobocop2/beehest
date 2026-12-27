@@ -43,6 +43,20 @@ func TestCheckWorkflow_ListsTheAdmissionKeysOfEachClusterWhenTheDefaultIsLocal(t
 	require.Equal(t, "note: project far sets these admission keys on its host: gpu: target_load = 1.5\n", stderr, "the cluster with keys is named, and box has none")
 }
 
+func TestCheckWorkflow_ListsTheKeysOfEachHostOfAListWithLimits(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeConfig(t, dir, "workflow.star", "def main(item):\n    pass\n")
+	writeConfig(t, dir, "projects/far.star", strings.Replace(admissionProject(`, target_load = 1.5, limits = {"small": {"target_load": 0.5}}`), `build_host = "gpu"`, `build_host = ["big", "small"]`, 1))
+
+	code, stdout, stderr := runCheckWorkflow(t, "--config", dir, "--project", "far", filepath.Join(dir, "workflow.star"))
+
+	require.Equal(t, 0, code, "a note changes no exit code")
+	require.Empty(t, stdout)
+	require.Equal(t, "note: project far sets these admission keys on its host: big: target_load = 1.5; small: target_load = 0.5\n", stderr)
+}
+
 func TestCheckWorkflow_AHostWithNoAdmissionKeyPrintsNoNote(t *testing.T) {
 	t.Parallel()
 
