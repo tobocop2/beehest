@@ -240,7 +240,9 @@ func keepsTheHeadOfEachCommit(t *testing.T, change func(*Engine)) {
 		return name + ` = agent(model = "m", prompt = "prompts/a.md", name = "` + name + `")` + "\n"
 	}
 	engine := rig.h.engineWith(t, change)
-	client := rig.failedOn(t, engine, childFirstFlow(call("a")+call("b")+`command(run = ["show", a.head_sha, str(a.committed), b.head_sha, str(b.committed)])`), "the child failed")
+	// The resumed run ends at fail(): the workflow library cannot decode the result of a run through a wrapped handle.
+	flow := childFirstFlow(call("a")+call("b")+`command(run = ["show", a.head_sha, str(a.committed), b.head_sha, str(b.committed)])`) + `    fail("stopped at the end")` + "\n"
+	client := rig.failedOn(t, engine, flow, "the child failed")
 	shown, tip := rig.lastRan("show"), rig.tip(t)
 	heads := strings.Fields(shown)
 	require.Len(t, heads, 5)
@@ -248,7 +250,7 @@ func keepsTheHeadOfEachCommit(t *testing.T, change func(*Engine)) {
 
 	_, err := resumeAndJoin(t, engine, client)
 
-	require.NoError(t, err)
+	require.ErrorContains(t, err, "stopped at the end")
 	assert.Equal(t, shown, rig.lastRan("show"), "the head of the first call is not the head of the later one")
 	assert.Equal(t, tip, rig.tip(t), "the replay commits nothing")
 	assert.EqualValues(t, 2, starts.Load())

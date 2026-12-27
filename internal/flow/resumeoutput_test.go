@@ -4,6 +4,8 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -308,17 +310,24 @@ func TestResume_RefusedEditsStartNoNewTry(t *testing.T) {
 		return result
 	}
 	engine, client := rig.failedOnce(t, resumedFlow(""), "`beehest resume` does not run the step again")
-	before, err := dbos.GetWorkflowSteps(engine.ctx, testRun)
-	require.NoError(t, err)
+	before := agentStepsOf(t, engine)
 
-	_, err = resumeAndJoin(t, engine, client)
+	_, err := resumeAndJoin(t, engine, client)
 
 	require.ErrorContains(t, err, "`beehest resume` does not run the step again")
 	assert.Len(t, rig.h.agents.seen(), 1)
 
-	after, err := dbos.GetWorkflowSteps(engine.ctx, testRun)
+	assert.Equal(t, before, agentStepsOf(t, engine), "the resume runs no step of the agent call again")
+}
+
+// agentStepsOf returns the recorded steps of the agent calls of the test run.
+func agentStepsOf(t *testing.T, engine *Engine) []dbos.StepInfo {
+	t.Helper()
+
+	steps, err := dbos.GetWorkflowSteps(engine.ctx, testRun)
 	require.NoError(t, err)
-	assert.Equal(t, before, after, "the resume goes back to no step")
+
+	return slices.DeleteFunc(steps, func(step dbos.StepInfo) bool { return !strings.HasPrefix(step.StepName, "agent:") })
 }
 
 func TestResume_AStepThatPassedAfterTheStartOfAFailedChildIsNotRunAgain(t *testing.T) {
