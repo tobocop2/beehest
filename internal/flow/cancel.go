@@ -26,7 +26,7 @@ type attempt struct {
 	in     ItemInput
 	cancel context.CancelFunc
 	ended  chan struct{}
-	// gate is true for a gate of the exclusive queue: a cancel stops its context, and there is no claim or worktree to give back.
+	// gate is true for a gate, a merge or a command job: there is no claim or worktree to give back.
 	gate  bool
 	owner string
 }

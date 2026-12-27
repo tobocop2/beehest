@@ -78,6 +78,10 @@ func (dryMerger) Poll(context.Context, string, string, string, MergeSettings, bo
 	return merge.Result{Stop: merge.Done, Lines: []string{dryMergeLine}}, nil
 }
 
+func (dryMerger) Await(context.Context, string, string, string, MergeSettings, merge.Stage) (merge.Result, error) {
+	return merge.Result{Stop: merge.Done, Lines: []string{dryMergeLine}}, nil
+}
+
 func (dryMerger) Disarm(context.Context, string, string, string, MergeSettings) error { return nil }
 
 // drySigned runs git with an identity in front of the arguments, as the batch host does for the union commits. The dry git ignores the config of the user, so a commit has no author without it.

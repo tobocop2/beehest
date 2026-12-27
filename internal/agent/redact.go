@@ -107,6 +107,9 @@ func Redactor(secrets ...string) func(string) string {
 
 // redactWriter passes whole lines through a redactor, one write at a time. A line past the limit is dropped, so a secret never splits across two writes.
 type redactWriter struct {
+	// echo, when set, marks the end of what the writer keeps, and echoing is true after it.
+	echo     *Echo
+	echoing  bool
 	out      io.Writer
 	redactor redactor
 	mu       sync.Mutex
@@ -127,8 +130,9 @@ func (w *redactWriter) Write(data []byte) (int, error) {
 		}
 	}
 
+	// The start of a dropped line stays, because it can mark the echo.
 	if len(w.pending) > w.limit {
-		w.pending, w.dropping = nil, true
+		w.pending, w.dropping = w.pending[:w.limit], true
 	}
 
 	return len(data), nil
@@ -152,10 +156,17 @@ func (w *redactWriter) drain() error {
 }
 
 func (w *redactWriter) emit(line string) error {
-	if w.dropping {
-		w.dropping = false
+	switch {
+	case w.echoing:
+		return nil
+	case w.echo.begins(line):
+		w.echoing = true
+		line = w.echo.Instead + "\n"
+	case w.dropping:
 		line = droppedLine
 	}
+
+	w.dropping = false
 
 	_, err := io.WriteString(w.out, w.redactor.redact(line))
 
@@ -170,13 +181,21 @@ func (w *redactWriter) flush() error {
 	rest := string(w.pending)
 	w.pending = nil
 
-	if w.dropping {
-		rest = droppedLine
-	}
-
 	if rest == "" {
 		return nil
 	}
 
 	return w.emit(rest)
+}
+
+// Echo marks the place where a CLI starts to print its config in its error output. The config can hold any text, so from the first line that starts with a text of
+// Begin to the end of the output, the writer keeps nothing. The line Instead stands in its place.
+type Echo struct {
+	Begin   []string
+	Instead string
+}
+
+// begins reports whether the CLI starts to print its config at line.
+func (e *Echo) begins(line string) bool {
+	return e != nil && slices.ContainsFunc(e.Begin, func(begin string) bool { return strings.HasPrefix(line, begin) })
 }

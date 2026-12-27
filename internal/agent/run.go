@@ -153,6 +153,9 @@ type Spec struct {
 	// Scope, when set, is the name of the systemd user scope that the CLI runs in, outside the enforcer when the run has one. The run stops the scope after the CLI exits,
 	// so no process that the run started stays, also one that called setsid. An empty Scope starts no scope. The run does not start when the scope cannot start.
 	Scope string
+	// hidden holds the values of the config files of the CLI that the error output must not keep (withHidden), and echo marks where the CLI starts to print its config.
+	hidden []string
+	echo   *Echo
 }
 
 // Result is what a run left behind. Stderr is the redacted tail of the error stream.
@@ -402,9 +405,21 @@ func withTemp(spec Spec, binary string, where tempPlace) (Spec, func(), string) 
 	return spec, remove, ""
 }
 
+// prepared returns the spec with what its error output must not keep, the launch of the run and the words of its command, or why the run cannot start.
+func prepared(spec Spec, p Profile, runDir string) (Spec, Launch, []string, string) {
+	launch, words, problem := launchWords(spec, p, runDir)
+	if problem != "" {
+		return spec, launch, words, problem
+	}
+
+	spec, problem = withHidden(spec, p)
+
+	return spec, launch, words, problem
+}
+
 // launchRun writes the files of the launch into runDir, starts the CLI with the arguments and the variables of the launch, and waits for it.
 func launchRun(ctx context.Context, spec Spec, p Profile, runDir string, clock timers, version versionOf) Result {
-	launch, words, problem := launchWords(spec, p, runDir)
+	spec, launch, words, problem := prepared(spec, p, runDir)
 	if problem != "" {
 		return Result{Outcome: OutcomeNotStarted, Note: problem}
 	}
@@ -682,7 +697,7 @@ func argsOf(spec Spec, p Profile, launch Launch, later []string) []string {
 // launchOf returns what the adapter adds to the start: the sandbox of the spec, or the plain launch when the spec has no sandbox.
 // Both carry the files that the spec opens to the file tools and the skills of the spec.
 func launchOf(spec Spec, runDir string) Launch {
-	in := LaunchInput{RunDir: runDir, Write: spec.Write, Skills: spec.Skills, Edits: !spec.NoEdits, Subagents: spec.Subagents}
+	in := LaunchInput{RunDir: runDir, Dir: spec.Dir, Write: spec.Write, Skills: spec.Skills, Edits: !spec.NoEdits, Subagents: spec.Subagents}
 
 	if spec.Sandbox == nil {
 		return spec.Adapter.Plain(in)
@@ -786,10 +801,12 @@ func newStreams(spec Spec, cancel context.CancelCauseFunc) (*redactWriter, *reda
 
 	secrets := newRedactor(spec.Token)
 	secrets.next = spec.Redact
+	hiding := newRedactor(append([]string{spec.Token}, spec.hidden...)...)
+	hiding.next = spec.Redact
 	tail := proc.NewTail(tailBytes)
 
 	return &redactWriter{out: log, redactor: secrets, limit: maxLineBytes},
-		&redactWriter{out: tail, redactor: secrets, limit: maxLineBytes}, tail, counter
+		&redactWriter{out: tail, redactor: hiding, echo: spec.echo, limit: maxLineBytes}, tail, counter
 }
 
 func finish(ctx context.Context, cmd *exec.Cmd, runErr, flushErr error, tail *proc.Tail) Result {

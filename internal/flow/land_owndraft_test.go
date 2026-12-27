@@ -15,6 +15,7 @@ func TestExampleMerge_TheRoundLandsAnItemWhosePullRequestIsStillTheDraftItsRunOp
 	t.Parallel()
 
 	rig, forge := landingRound(t, map[string]any{"isDraft": true})
+	rig.host.drafts = map[string]bool{"1": true}
 	rig.h.forge.onCreate = func(item string) {
 		rig.remote.mu.Lock()
 		defer rig.remote.mu.Unlock()

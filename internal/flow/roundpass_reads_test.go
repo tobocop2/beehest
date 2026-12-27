@@ -55,7 +55,7 @@ func spawnOfRoundItem(t *testing.T, engine *Engine) ([]spawnedRun, error) {
 	policy, err := workflow.OpenPolicy("")
 	require.NoError(t, err)
 
-	return engine.planSpawn(t.Context(), ItemInput{Item: "7", Project: testProject}, []string{testRound}, policy, false)
+	return engine.planSpawn(t.Context(), ItemInput{Item: "7", Project: testProject}, []string{testRound}, policy, false, spawner{run: "item-7-r1"})
 }
 
 func TestSpawn_AnOpenPassOfTheRoundItemIsRefusedAndNamed(t *testing.T) {
@@ -66,6 +66,7 @@ func TestSpawn_AnOpenPassOfTheRoundItemIsRefusedAndNamed(t *testing.T) {
 	_, err := spawnOfRoundItem(t, w.engine)
 
 	require.ErrorContains(t, err, w.pass, "the refusal names the open pass")
+	require.Equal(t, []string{"cancel --run " + w.pass}, namedCommands(err), "%v", err)
 	assert.NotContains(t, err.Error(), "round restart", "a pass of this build needs no restart")
 }
 

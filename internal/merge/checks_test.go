@@ -445,3 +445,46 @@ func TestChecks_ACanceledRunOfATagDoesNotStopTheMergeAndIsNamed(t *testing.T) {
 
 	assert.Equal(t, merge.Refused, red.run(request()).Stop, "control: the same run of the pull request is a failed check")
 }
+
+func TestChecks_AStatusOfTheEngineIsNeverThePassedCheck(t *testing.T) {
+	t.Parallel()
+
+	gate := model.Check{Name: model.ContextGate, Bucket: model.CheckPass}
+	skipped := model.Check{Name: "test", Workflow: "ci", Bucket: model.CheckSkipping}
+
+	for name, one := range map[string]struct {
+		checks []model.Check
+		allow  bool
+		stop   merge.Stop
+		reason merge.Reason
+	}{
+		"beside a skipped check":          {[]model.Check{gate, skipped}, false, merge.Refused, merge.Plain},
+		"alone":                           {[]model.Check{gate, {Name: model.ContextReview, Bucket: model.CheckPass}}, false, merge.Refused, merge.Plain},
+		"alone in a project with no CI":   {[]model.Check{gate}, true, merge.Done, merge.Plain},
+		"beside a passed check":           {[]model.Check{gate, {Name: "test", Bucket: model.CheckPass}}, false, merge.Done, merge.Plain},
+		"a check run with an engine name": {[]model.Check{{Name: model.ContextGate, Workflow: "ci", Bucket: model.CheckPass}}, false, merge.Done, merge.Plain},
+		"a failed one still refuses":      {[]model.Check{{Name: model.ContextGate, Bucket: model.CheckFail}}, true, merge.Refused, merge.Plain},
+		"a running one still defers":      {[]model.Check{{Name: model.ContextGate, Bucket: model.CheckPending}}, true, merge.Refused, merge.Transient},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			w, req := newWorld(t), request()
+			w.checks, req.AllowNoChecks = one.checks, one.allow
+			result := w.run(req)
+
+			assert.Equal(t, one.stop, result.Stop, all(result))
+			assert.Equal(t, one.reason, result.Reason)
+			assert.Equal(t, one.stop == merge.Done, len(w.writes) > 0)
+		})
+	}
+}
+
+func TestChecks_TheRefusalOfAHeadWithNoPassedCheckNamesTheSettingOfTheProject(t *testing.T) {
+	t.Parallel()
+
+	w := newWorld(t)
+	w.checks = rows(model.CheckSkipping)
+
+	assert.Contains(t, all(w.run(request())), "set `allow_no_checks` to True in the `vars` of the project")
+}

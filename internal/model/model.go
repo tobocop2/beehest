@@ -81,7 +81,7 @@ type Project struct {
 	// TrustedAuthors is the accounts whose items, pull requests and comments count as the owner's. A project that sets none has nil.
 	TrustedAuthors TrustedAuthors `json:",omitempty"`
 
-	// Vars are the free settings of the workflow of the project, as the file wrote them. The engine reads one key, ci_once (CIOnceVar), and no other. The values are JSON values:
+	// Vars are the free settings of the workflow of the project, as the file wrote them. The engine reads two keys, ci_once (CIOnceVar) and allow_no_checks (AllowNoChecksVar), and no other. The values are JSON values:
 	// nil, bool, string, json.Number, []any and map[string]any. A project that sets none has nil.
 	Vars map[string]any
 	// RunnerSkillLoads maps the name of each runner of the config to whether its agent CLI has a line that loads a skill before the first turn. The engine fills it from the runner profiles.
