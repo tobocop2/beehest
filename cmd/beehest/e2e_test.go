@@ -356,6 +356,11 @@ func (e2eFiles) Identity(ctx context.Context, dir string) agent.GitIdentity {
 	return worktree.GitIdentity(ctx, gitexec.NewRepositories(filepath.Dir(dir), gitexectest.Guard()).Runner(dir, 0))
 }
 
+// IdentityFile names the config file of the folder, as the engine does.
+func (e2eFiles) IdentityFile(dir string) string {
+	return gitexec.NewRepositories(filepath.Dir(dir), gitexectest.Guard()).Runner(dir, 0).ConfigFile()
+}
+
 // Heads is never read: WithTree gives no worktree.
 func (e2eFiles) Heads(context.Context, string) (string, error) { return "", nil }
 

@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -64,7 +63,7 @@ type hostForge struct {
 	readNumber int
 	// rawRead is the JSON of the view that the typed read decodes and reads as the forge reads it, with its refusals, in place of the view of the fake.
 	rawRead string
-	// draft is the isDraft field of the view, nil when the forge sends none. closed is what the list of closed pull requests holds.
+	// draft is the isDraft field of the view, nil when the forge sends none. closed holds the closed pull requests of the branch.
 	draft  *bool
 	closed []model.PullRequest
 	// drafted records each SetDraft call as the number and the flag. setDraftErr is the error of that call.
@@ -142,11 +141,12 @@ func (f hostForge) BranchRef(context.Context, string) (string, bool, error) {
 	return f.tip, f.found, f.tipErr
 }
 
-func (f hostForge) PRList(_ context.Context, _ int, args ...string) ([]model.PullRequest, error) {
-	if slices.Contains(args, "closed") {
-		return f.closed, f.listErr
-	}
+// BranchPulls gives the listed rows as open and the closed rows as closed.
+func (f hostForge) BranchPulls(context.Context, string) ([]model.PullRequest, error) {
+	return append(inList("OPEN", f.listed), inList("CLOSED", f.closed)...), f.listErr
+}
 
+func (f hostForge) PRList(context.Context, int, ...string) ([]model.PullRequest, error) {
 	return f.listed, f.listErr
 }
 
@@ -483,6 +483,36 @@ func TestBatchHost_PullShowsAClosedPullRequestAsClosedAndRefusesAnItemWithNoPull
 
 	_, err = hostOver("", hostForge{listErr: errFake}, nil).Pull(t.Context(), "p", "item", "o/r", "")
 	require.ErrorIs(t, err, errFake)
+}
+
+// secondListFails is a hostForge with no pull request whose second list of a branch fails.
+type secondListFails struct {
+	hostForge
+
+	lists int
+}
+
+func (f *secondListFails) BranchPulls(context.Context, string) ([]model.PullRequest, error) {
+	f.lists++
+	if f.lists > 1 {
+		return nil, errFake
+	}
+
+	return nil, nil
+}
+
+func TestBatchHost_PullFailsWhenTheListOfTheClosedPullRequestsFails(t *testing.T) {
+	t.Parallel()
+
+	f := &secondListFails{}
+	host := hostOver("", hostForge{}, nil)
+	host.pulls.forge = func(model.Project) (forge.Forge, error) { return f, nil }
+
+	_, err := host.Pull(t.Context(), "p", "item", "o/r", "")
+
+	require.ErrorIs(t, err, errFake)
+	require.NotErrorIs(t, err, forge.ErrNoPull, "a list that fails is never read as no pull request")
+	assert.Equal(t, 2, f.lists)
 }
 
 func TestBatchHost_PullFailsForAProjectWithNoForgeAndPutsAViewThatFailsIntoUnread(t *testing.T) {

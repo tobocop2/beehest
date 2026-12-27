@@ -52,8 +52,8 @@ const closeTime = "2026-11-10T12:00:00Z"
 
 // priorRow is a listed pull request with the fields that History reads. A row that is not open closed at closeTime.
 func priorRow(number int, title, body, state, branch, mergedAt string) model.PullRequest {
-	base := "main"
-	row := model.PullRequest{Number: number, Title: title, Body: body, State: &state, HeadRefName: &branch, BaseRefName: &base, AuthorAssociation: model.AssociationOwner}
+	base, fork := "main", false
+	row := model.PullRequest{CrossRepository: &fork, Number: number, Title: title, Body: body, State: &state, HeadRefName: &branch, BaseRefName: &base, AuthorAssociation: model.AssociationOwner}
 
 	if mergedAt != "" {
 		row.MergedAt = &mergedAt
@@ -132,6 +132,53 @@ func TestPulls_TheClosingCommentIsTheLastCommentMadeAtOrBeforeTheClose(t *testin
 	assert.Equal(t, "landed", got[2].ClosingComment, "the times compare as instants, not as text: 13:00+01:00 is the close time")
 	assert.Empty(t, got[3].ClosingComment, "an open pull request has no closing comment")
 	assert.Equal(t, []int{4, 5, 6}, f.commentsAsked, "the comments of an open pull request are not read")
+}
+
+func TestPulls_TheHistoryGivesNoBranchForAPullRequestOfAFork(t *testing.T) {
+	t.Parallel()
+
+	fork := true
+	ofFork, unsaid := priorRow(4, "t", "", "OPEN", "bb-1", ""), priorRow(5, "t", "", "OPEN", "bb-1", "")
+	ofFork.CrossRepository, unsaid.CrossRepository = &fork, nil
+
+	got, err := historyOver(&priorForge{onBranch: []model.PullRequest{ofFork, priorRow(9, "t", "", "OPEN", "bb-1", "")}}).History(t.Context(), "p", "bb-1")
+
+	require.NoError(t, err)
+	require.Len(t, got, 2)
+	assert.Empty(t, got[0].Branch, "the branch is in the fork, so it is not the branch of the item")
+	assert.Equal(t, "bb-1", got[1].Branch)
+
+	_, err = historyOver(&priorForge{onBranch: []model.PullRequest{unsaid}}).History(t.Context(), "p", "bb-1")
+
+	require.ErrorIs(t, err, model.ErrHeadUnknown)
+}
+
+func TestPulls_TheHistoryTakesTheTextByTheAuthorAndTheBranchByTheRepositoryOfTheHead(t *testing.T) {
+	t.Parallel()
+
+	const at = "2026-11-10T11:00:00Z"
+
+	fork := true
+	listed := priorRow(4, "of a listed account", "", "CLOSED", "41", "")
+	listed.CrossRepository, listed.AuthorAssociation, listed.Listed = &fork, model.AssociationNone, true
+	other := priorRow(5, "of another account", "", "CLOSED", "41", "")
+	other.AuthorAssociation = model.AssociationNone
+
+	f := &priorForge{
+		onBranch: []model.PullRequest{listed, other},
+		comments: map[int][]model.Comment{
+			4: {{Body: "listed answer", CreatedAt: at, AuthorAssociation: model.AssociationNone, Listed: true}},
+			5: {{Body: "other answer", CreatedAt: at, AuthorAssociation: model.AssociationNone}},
+		},
+	}
+
+	got, err := historyOver(f).History(t.Context(), "p", "41")
+
+	require.NoError(t, err)
+	assert.Equal(t, []model.PriorPull{
+		{Number: 4, Title: "of a listed account", State: "CLOSED", Base: "main", ClosingComment: "listed answer"},
+		{Number: 5, Title: "of another account", State: "CLOSED", Branch: "41", Base: "main", Foreign: true, ClosingComment: "other answer", ClosingForeign: true},
+	}, got, "the list of the project decides the text, and the repository of the head decides the branch")
 }
 
 func TestPulls_HistoryOfAnItemThatIsNoIssueNumberReadsOnlyItsBranch(t *testing.T) {

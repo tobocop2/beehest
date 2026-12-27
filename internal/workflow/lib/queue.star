@@ -122,15 +122,18 @@ def _delivered(base, name):
     return found
 
 def _joined(pulls, hold):
-    """What the open pull requests of each branch say about the item of that branch. Of many pull requests on one branch the lowest number counts, and one with the hold label holds the item."""
+    """What the open pull requests of each branch say about the item of that branch. Of many pull requests on one branch one from this repository counts before one from another, then the lowest number counts. One with the hold label holds the item."""
     joined = {}
     for p in pulls:
-        one = joined.get(p["branch"], struct(number = 0, author = "", changes_requested = False, held = False))
-        number, author, changes_requested = one.number, one.author, one.changes_requested
-        if number == 0 or p["number"] < number:
-            number, author, changes_requested = p["number"], p["author"], p["review_decision"] == "CHANGES_REQUESTED"
+        one = joined.get(p["branch"], struct(number = 0, author = "", changes_requested = False, held = False, elsewhere = False))
+        number, author, changes_requested, elsewhere = one.number, one.author, one.changes_requested, one.elsewhere
+
+        # A recorded pr_list of an older build has no cross_repository: its rows join by the lowest number alone.
+        other = p.get("cross_repository", False)
+        if number == 0 or (other, p["number"]) < (elsewhere, number):
+            number, author, changes_requested, elsewhere = p["number"], p["author"], p["review_decision"] == "CHANGES_REQUESTED", other
         held = one.held or (hold != "" and hold in p["labels"])
-        joined[p["branch"]] = struct(number = number, author = author, changes_requested = changes_requested, held = held)
+        joined[p["branch"]] = struct(number = number, author = author, changes_requested = changes_requested, held = held, elsewhere = elsewhere)
     return joined
 
 def queue(name, hold = "", label = "", base = "", own = {}, stream = ""):

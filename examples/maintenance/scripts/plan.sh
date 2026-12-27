@@ -20,7 +20,7 @@ if [ "$(state_get "$repo" last_fp)" = "$fp" ]; then
 fi
 
 # One open bump pull request at a time. A person who has not reviewed last week's change does not get a second one.
-open=$(cd "$dir" && gh pr list --state open --limit 200 --json number,headRefName --jq '.[] | select(.headRefName | startswith("upkeep/")) | .number' 2> /dev/null) || { echo "plan: gh pr list failed" >&2; exit 2; }
+open=$(cd "$dir" && gh pr list --state open --limit 1000 --json number,headRefName,isCrossRepository --jq '.[] | select(.headRefName | startswith("upkeep/")) | '"$HERE"' | .number' 2> /dev/null) || { echo "plan: gh pr list failed" >&2; exit 2; }
 if [ -n "$open" ]; then echo "skip: pull request #$(printf '%s' "$open" | head -n 1) is still open"; exit 10; fi
 
 printf 'fingerprint=%s\n%s\n' "$fp" "$table"

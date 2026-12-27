@@ -66,7 +66,7 @@ func (f *pullForge) PRList(_ context.Context, _ int, args ...string) ([]model.Pu
 
 	for pr := 1; pr <= len(f.states); pr++ {
 		state := f.states[pr]
-		pulls = append(pulls, model.PullRequest{Number: pr, State: &state})
+		pulls = append(pulls, model.PullRequest{Number: pr, State: &state, CrossRepository: new(bool)})
 	}
 
 	return pulls, nil

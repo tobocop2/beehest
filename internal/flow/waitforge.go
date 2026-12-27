@@ -216,7 +216,7 @@ func (s *script) askForge(plan waitPlan, mark int64, count *tally) (bool, error)
 
 // endAsk records the end of the deadline, puts it and the reminders that the wait owes into the ask event, and shows the event again.
 func (s *script) endAsk(plan waitPlan, asked *Asked) (schedule, error) {
-	end, err := s.e.endOf(s.ctx, plan.deadline)
+	end, err := s.endOf(plan.deadline)
 	if err != nil {
 		return schedule{}, err
 	}

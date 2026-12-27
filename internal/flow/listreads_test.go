@@ -169,7 +169,7 @@ func TestListReads_AnArgumentOfTheWrongTypeThatTheCheckCannotSeeFailsTheCall(t *
 func openPullBy(t *testing.T, number int, branch, title, association string) model.PullRequest {
 	t.Helper()
 
-	text, err := json.Marshal(map[string]any{"number": number, "headRefName": branch, "baseRefName": "main", "title": title, "authorAssociation": association})
+	text, err := json.Marshal(map[string]any{"number": number, "headRefName": branch, "baseRefName": "main", "title": title, "authorAssociation": association, "isCrossRepository": false})
 	require.NoError(t, err)
 
 	var pull model.PullRequest
@@ -203,6 +203,20 @@ func TestPrList_AForeignRowWithholdsItsTitleAndSaysSo(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"8||mallory-branch|True"}, seenBy(t, h), "the title is empty, the number and the branch stay, and foreign says why")
+}
+
+func TestPrList_ARowSaysWhetherItsHeadIsInAnotherRepository(t *testing.T) {
+	t.Parallel()
+
+	h, _ := queueHarness(t, nil, openPullBy(t, 7, "21", "t", "OWNER"), ofAnotherRepository(openPullBy(t, 8, "21", "t", "CONTRIBUTOR")))
+
+	_, err := h.engine(t).RunFile(testItem, testProject, writeFlow(t, `def main(item):
+    got = pr_list(name = "p")
+    command(name = "seen", run = ["seen"] + ["%d:%s" % (p["number"], p["cross_repository"]) for p in got.pulls])
+`), modeOff())
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"7:False", "8:True"}, seenBy(t, h))
 }
 
 func TestPrList_AnOwnRowKeepsItsTitle(t *testing.T) {

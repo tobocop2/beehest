@@ -858,7 +858,7 @@ class PrListResult:
 
 
 def pr_list(base: str = None, name: str = None) -> PrListResult:
-    """Return the open pull requests of the project in pulls, in the order of the forge. Each one has number, branch, base, author, draft, title, labels, review_decision and foreign.
+    """Return the open pull requests of the project in pulls, in the order of the forge. Each one has number, branch, base, author, draft, title, labels, review_decision, foreign and cross_repository.
 
     Args:
         base: the base branch of the pull requests. No value lists every open pull request.

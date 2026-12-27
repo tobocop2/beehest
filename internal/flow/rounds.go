@@ -424,7 +424,7 @@ func (s *script) takeOf(b *starlark.Builtin, args starlark.Tuple, kwargs []starl
 		return req, label, err
 	}
 
-	req.Request.Mode, req.Now = takeover.Mode(step), s.e.deps.Clock.reading()
+	req.Request.Mode, req.Now = takeover.Mode(step), s.reading()
 
 	return req, label, nil
 }

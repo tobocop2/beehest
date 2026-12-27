@@ -10,7 +10,7 @@ branch="upkeep/$repo-$week"
 body=$(mktemp "${TMPDIR:-/tmp}/prbody.XXXXXX")
 cat > "$body"
 git push --quiet --force origin "HEAD:refs/heads/$branch"
-url=$(gh pr list --head "$branch" --state all --json url --jq '.[0].url // empty')
+url=$(gh pr list --head "$branch" --state all --limit 1000 --json url,isCrossRepository --jq '[.[] | '"$HERE"'][0].url // empty')
 if [ -z "$url" ]; then
     url=$(gh pr create --draft --head "$branch" --base "$base" --title "Bump dependencies ($week)" --body-file "$body")
 fi

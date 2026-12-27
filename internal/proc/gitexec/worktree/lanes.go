@@ -19,6 +19,7 @@ const (
 	gitWorktree = "worktree"
 	gitAdd      = "add"
 	gitRevParse = "rev-parse"
+	forceFlag   = "--force"
 )
 
 // Lanes lays out the worktrees of the items under Root, in the folder <Root>/<project>/<item>, and adds a missing one from the lane of its item.
@@ -172,8 +173,8 @@ func Absent(dir string) error {
 	return nil
 }
 
-// Add makes the worktree dir from the lane of the item. A round item gets a detached worktree at revision, with --force, so git replaces the record of a round
-// worktree whose folder someone removed and forgets no other record. Any other item first drops the records of removed folders, then uses the branch
+// Add makes the worktree dir from the lane of the item. A round item gets a detached worktree at revision, with --force twice, so git replaces the record of a round
+// worktree whose folder someone removed, also a locked one, and forgets no other record. Any other item first drops the records of removed folders, then uses the branch
 // named item if the lane has one, and else starts that branch at revision. It returns dir.
 func (l Lanes) Add(ctx context.Context, lane, dir, item, revision string) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(dir), ownerOnly); err != nil {
@@ -201,7 +202,7 @@ func (l Lanes) Add(ctx context.Context, lane, dir, item, revision string) (strin
 // addArgs returns the git arguments that add the worktree dir of the item at revision. An existing branch of the item is added after a prune, so the record of a removed folder does not hold it.
 func (l Lanes) addArgs(ctx context.Context, lane, dir, item, revision string) ([]string, error) {
 	if _, round := model.RoundBase(item); round {
-		return []string{gitWorktree, gitAdd, "--force", "--detach", dir, revision}, nil
+		return []string{gitWorktree, gitAdd, forceFlag, forceFlag, "--detach", dir, revision}, nil
 	}
 
 	branch := model.ItemBranch(item)

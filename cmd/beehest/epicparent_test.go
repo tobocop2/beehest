@@ -60,6 +60,9 @@ wait serve
 // parentFiles are the files of the stand-in forge that a script copies in: the branch of the parent as pull request 1, the time of its merge, and the branch that no read returns.
 const parentFiles = `-- parent-prs --
 500
+-- two-prs --
+500
+500
 -- merged-at --
 2026-11-01T00:00:00Z
 `
@@ -76,6 +79,10 @@ func TestScripts_TheDraftOfAChildFollowsThePullRequestOfItsParent(t *testing.T) 
 		"a parent with an open pull request": parentPull + itemDone + "grep -count=1 '^500$' forge/opened-2\ngrep -count=1 '^1>2$' forge/links\ngrep -count=2 '^review$' calls.log\n",
 		"a parent with a merged pull request": parentPull + "cp merged-at forge/merged-1\n" + itemDone +
 			"grep -count=1 '^integration/s1$' forge/opened-2\n! exists forge/links\n",
+		"a pull request of a fork on the branch of the parent": "cp parent-prs forge/prs\ncp parent-prs forge/fork-1\n" + itemDone +
+			"grep -count=1 '^integration/s1$' forge/opened-2\n! exists forge/links\n",
+		"a pull request of a fork beside the one of the parent": "exec git --git-dir=remote.git branch 500 integration/s1\ncp two-prs forge/prs\ncp parent-prs forge/fork-1\n" + itemDone +
+			"grep -count=1 '^500$' forge/opened-3\ngrep -count=1 '^2>3$' forge/links\n",
 		"a parent whose pull request cannot be read": "cp parent-prs forge/unreadable\n" + strings.Replace(itemRun, "exec beehestround run", "! exec beehestround run", 1) +
 			"stderr 'read the pull requests of item 500'\nwaitstatus 'item-432-r1	failed'\nkill -INT serve\nwait serve\n! exists forge/opened-1\n",
 	} {

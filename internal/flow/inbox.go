@@ -113,12 +113,16 @@ func recvOutputs(got envelope, timedOut bool) map[string]any {
 // The deadline is a recorded step, so a resumed run waits only the time left.
 func (s *script) receive(topic, label string, wait time.Duration) (envelope, bool, error) {
 	window, err := runStep(s.e, s.ctx, s.nextName(recvKind, label)+deadlineSuffix, func(context.Context) (recvWindow, error) {
-		return recvWindow{Until: s.e.deps.Clock.reading().Add(wait), Topic: topic}, nil
+		return recvWindow{Until: s.reading().Add(wait), Topic: topic}, nil
 	})
 
 	got, timedOut := envelope{}, false
 	if err == nil {
 		got, timedOut, err = s.arrive(topic, label, window.Until)
+	}
+
+	if timedOut {
+		s.reached(window.Until)
 	}
 
 	return got, timedOut, err
