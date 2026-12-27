@@ -22,7 +22,6 @@ import (
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/pool"
-	"github.com/tobocop2/beehest/internal/proc"
 )
 
 // lineAdapter is an adapter whose output lines are "session=<id>" and "text=<message>".
