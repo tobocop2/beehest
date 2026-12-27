@@ -105,8 +105,8 @@ type PhaseInput struct {
 	// as they carry StartHead, so the end check of the call compares with the start of the call and not with the start of the try. It is nil until a try read it.
 	StartTracked *TrackedStart `json:"start_tracked,omitempty"`
 
-	// Dropped are the ids of the finished runs of the call that the new run must not take. It is not part of the recorded input.
-	Dropped []string `json:"-"`
+	// Own is the id of the earlier agent run of the call that this start takes, and empty for a new run. It is not part of the recorded input.
+	Own string `json:"-"`
 }
 
 // PhaseOutput records how the agent of a phase ended. Session, Transcript, Text, Skills and Violations describe the session that ended.
@@ -132,6 +132,9 @@ type PhaseOutput struct {
 	Resumed bool `json:"resumed,omitempty"`
 	// CapStop is the run cap or the tree cap that stopped the look of the phase, so no agent ran. It is left out of a recorded phase for any other run.
 	CapStop *CapStop `json:"cap_stop,omitempty"`
+	// run is the id of the phase that gave this output, and had is true when it ran before this start. Neither is part of the record.
+	run string
+	had bool
 	// ResumeOf is the session of the lost start or the limited run that this run was given to resume, and is left out of a recorded phase for any other run.
 	ResumeOf string `json:"resume_of,omitempty"`
 	// Execution is the id of the agent execution that the phase ran, which is the key of its spend row. It is left out of a recorded phase that ran no agent.
@@ -557,12 +560,20 @@ func (e *Engine) queuePhase(ctx dbos.Context, in PhaseInput) (PhaseOutput, error
 		return PhaseOutput{}, fmt.Errorf("queue the agent step of item %s: %w", in.Item, cmp.Or(engineStop(e.ctx, err), err))
 	}
 
-	return awaitResult(ctx, e.ctx, handle, e.deps.Clock.resultOptions())
+	out, err := awaitResult(ctx, e.ctx, handle, e.deps.Clock.resultOptions())
+	out.run = handle.GetWorkflowID()
+	out.had = out.run == in.Own
+
+	return out, err
 }
 
 // startPhase puts the phase on its queue under the first free id of this step.
 func (e *Engine) startPhase(ctx dbos.Context, in PhaseInput) (dbos.WorkflowHandle[PhaseOutput], error) {
-	id, err := e.nextPhaseID(ctx, in.Run, in.Dropped...)
+	id, err := in.Own, error(nil)
+	if id == "" {
+		id, err = e.nextPhaseID(ctx, in.Run)
+	}
+
 	if err != nil {
 		return nil, err
 	}

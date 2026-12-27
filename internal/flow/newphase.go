@@ -20,18 +20,18 @@ func phaseOver(row dbos.WorkflowStatus) bool {
 }
 
 // nextPhaseID returns the id of the phase that the run starts at its next step.
-func (e *Engine) nextPhaseID(ctx dbos.Context, run string, dropped ...string) (string, error) {
+func (e *Engine) nextPhaseID(ctx dbos.Context, run string) (string, error) {
 	reached, err := dbos.GetStepID(ctx)
 	if err != nil {
 		return "", fmt.Errorf("read the step number: %w", err)
 	}
 
-	return e.freePhaseID(childID(run, reached+1), dropped...)
+	return e.freePhaseID(childID(run, reached+1))
 }
 
-// freePhaseID returns the id of the next phase of a call whose first phase has the id first: that id, or the next of -again2, -again3 after each phase that ended with no result
-// or that is in dropped. A run id ends in -r<n> or -p<n>, so no command takes the id of a phase for the id of a run.
-func (e *Engine) freePhaseID(first string, dropped ...string) (string, error) {
+// freePhaseID returns the id of a new phase at a step whose first phase has the id first: that id, or the next of -again2, -again3 that no phase holds.
+// A run id ends in -r<n> or -p<n>, so no command takes the id of a phase for the id of a run.
+func (e *Engine) freePhaseID(first string) (string, error) {
 	id := first
 
 	for rerun := 2; ; rerun++ {
@@ -40,7 +40,7 @@ func (e *Engine) freePhaseID(first string, dropped ...string) (string, error) {
 			return "", fmt.Errorf("read the phase %s: %w", id, err)
 		}
 
-		if len(rows) == 0 || !phaseOver(rows[0]) && !slices.Contains(dropped, id) {
+		if len(rows) == 0 {
 			return id, nil
 		}
 
@@ -48,11 +48,12 @@ func (e *Engine) freePhaseID(first string, dropped ...string) (string, error) {
 	}
 }
 
-// startedPhase is a phase with the input that it runs with and the time when the run made it.
+// startedPhase is a phase with the input that it runs with and its row in the store.
 type startedPhase struct {
 	PhaseInput
 
 	made time.Time
+	row  dbos.WorkflowStatus
 }
 
 // startedPhases reads the phases that match opts, the oldest first, which is the order of the store.
@@ -69,7 +70,7 @@ func startedPhases(c storeView, opts ...dbos.ListWorkflowsOption) ([]startedPhas
 			return nil, fmt.Errorf("read the input of %s: %w", row.ID, err)
 		}
 
-		phases[i].made = row.CreatedAt
+		phases[i].made, phases[i].row = row.CreatedAt, row
 	}
 
 	return phases, nil
