@@ -200,6 +200,7 @@ pr_closing.pr: the number of the pull request to read. A failed read gives its c
 pr_closing.name: the suffix of the name of the step in the record.
 preflight.head: the full 40-character commit id that the caller expects. A pull request with another head stops with head moved. An empty value checks nothing, and a value of another length is refused.
 preflight.base: the base branch that the caller gated against. A pull request that targets another branch stops with base changed. An empty value checks nothing.
+preflight.stacked_on: the branch of the open parent of a stacked pull request. A pull request that targets it passes the check of base too, because the forge moves the pull request to base when the parent merges. The call reads it only with base.
 preflight.id: the id of the item whose pull request the call reads. It is the item of the run when left out.
 preflight.name: the suffix of the name of the step in the record.
 push.branch: the name of the branch to push to. It is not empty.

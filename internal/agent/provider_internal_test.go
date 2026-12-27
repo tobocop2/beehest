@@ -128,7 +128,7 @@ func TestProviderAsk_OnlyThePortOfALocalProviderJoinsThePlanOfTheRun(t *testing.
 		"the unspecified address":     {"printf http://0.0.0.0:4102", []int{4101}, formNote},
 		"a short address":             {"printf http://127.1:4102", []int{4101}, formNote},
 		"an address on another host":  {"printf http://192.0.2.1:4102", []int{4101}, ""},
-		"a question that fails":       {"echo key-of-the-owner >&2; exit 3", []int{4101}, "(config: exit status 3)"},
+		"a question that fails":       {"echo key-of-the-owner >&2; exit 3", []int{4101}, "to the step: config: exit status 3. Run the command by hand to see what it prints."},
 		"a config with no base URL":   {"exit 0", []int{4101}, ""},
 		"a provider with a full path": {"printf http://localhost:4103/api", []int{4101, 4103}, ""},
 	} {

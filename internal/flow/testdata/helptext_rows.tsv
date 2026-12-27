@@ -40,7 +40,7 @@ builtin pr_comment	01cb29859f324c66
 builtin pr_edit	d6034f00b664ea0e
 builtin pr_feedback	64b4a01826d0ca7e
 builtin pr_fetch	b3e84001c8fe7e70
-builtin pr_history	351e9343d6e6d723
+builtin pr_history	44f5a033b92d26d0
 builtin pr_list	a1effbfe08b2a24e
 builtin pr_merged	616deaa0de7a4781
 builtin pr_open	631e1ea3bc791824
@@ -293,6 +293,7 @@ keyword preflight.base	711bba49d596afe2
 keyword preflight.head	a681effc766d1d61
 keyword preflight.id	744e6ac023c77f1d
 keyword preflight.name	f5bacb57f71de6ea
+keyword preflight.stacked_on	72afe570a2b2b8c8
 keyword progress.key	d7cecb24246e34b6
 keyword progress.name	f5bacb57f71de6ea
 keyword progress.runs	af6d759073cf253b

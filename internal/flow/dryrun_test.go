@@ -1366,6 +1366,11 @@ func TestDryFakes_TheQueueTheHostsTheMergerAndTheBatchHostAnswerFromFixedValues(
 	assert.Equal(t, merge.Done, polled.Stop)
 	assert.Equal(t, []string{dryMergeLine}, polled.Lines)
 
+	awaited, err := dryMerger{}.Await(ctx, "p", "1", "h", MergeSettings{}, merge.StageStart)
+	require.NoError(t, err)
+	assert.Equal(t, merge.Done, awaited.Stop)
+	assert.Equal(t, []string{dryMergeLine}, awaited.Lines)
+
 	require.NoError(t, dryMerger{}.Disarm(ctx, "p", "1", "h", MergeSettings{}))
 
 	dir := filepath.Join(t.TempDir(), "tree")

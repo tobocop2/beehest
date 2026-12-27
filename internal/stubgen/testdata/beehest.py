@@ -842,7 +842,7 @@ class PrHistoryResult:
 
 
 def pr_history(item: str = None, name: str = None) -> PrHistoryResult:
-    """Return pulls, the pull requests of an item in every state, each with its number, title, state, branch, base, merged_at, closing_comment and foreign. A foreign pull request has no title and no branch, and a closing comment from another account is empty, when the run may not hold foreign text. An item with no pull request gives an empty list.
+    """Return pulls, the pull requests of an item in every state, each with its number, title, state, branch, base, merged_at, closing_comment and foreign. A foreign pull request has no title, and no branch other than the branch of the item, and a closing comment from another account is empty, when the run may not hold foreign text. An item with no pull request gives an empty list.
 
     Args:
         item: the item whose pull requests the call reads. It is the item of the run when left out.
@@ -1021,12 +1021,13 @@ class PreflightResult:
     reason = None
 
 
-def preflight(head: str = None, base: str = None, id: str = None, name: str = None) -> PreflightResult:
+def preflight(head: str = None, base: str = None, stacked_on: str = None, id: str = None, name: str = None) -> PreflightResult:
     """Read the pull request of the item and return ok, stop, code and reason. A stop is a result and no error. A stop that it finds also ends the item with that code.
 
     Args:
         head: the full 40-character commit id that the caller expects. A pull request with another head stops with head moved. An empty value checks nothing, and a value of another length is refused.
         base: the base branch that the caller gated against. A pull request that targets another branch stops with base changed. An empty value checks nothing.
+        stacked_on: the branch of the open parent of a stacked pull request. A pull request that targets it passes the check of base too, because the forge moves the pull request to base when the parent merges. The call reads it only with base.
         id: the id of the item whose pull request the call reads. It is the item of the run when left out.
         name: the suffix of the name of the step in the record.
     """

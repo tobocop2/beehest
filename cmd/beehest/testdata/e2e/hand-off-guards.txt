@@ -1,5 +1,5 @@
 # A hand-off runs the guards of the merge before it marks a pull request ready. The commit of the pull request of m-1 has no linked account, so the draft stays a draft.
-# The owner gets no notice, and the call rejects the member with the reason of the guard. The workflow always stops and prints the result of the call.
+# The owner gets no notice of a ready pull request, only the one of the failed item, and the call rejects the member with the reason of the guard. The workflow always stops and prints the result of the call.
 batchsetup
 replace config/projects/shop.star '    gate = "true",' '    gate = "true", notify = ["sh", "OWNER_SCRIPT"],'
 replace config/projects/shop.star OWNER_SCRIPT $WORK/forge/owner.sh
@@ -9,7 +9,9 @@ replace flow/handoff.star 'if out.merged != ["m-1"] or out.rejected or out.moved
 ! exec beehest run 7 --workflow flow/handoff.star
 ! grep '^SetDraft 1 false' forge/calls.log
 exists forge/draft-1
-! exists forge/notice.log
+! grep 'is ready' forge/notice.log
+grep -count=1 '^7 ' forge/notice.log
+grep '^7 Item 7 failed: ".*"\. Run beehest resume 7 to continue it from its last finished step\.$' forge/notice.log
 stderr 'merged=\[\] rejected=.*no linked account'
 
 -- forge/calls.log --
@@ -17,5 +19,5 @@ stderr 'merged=\[\] rejected=.*no linked account'
 -- forge/unlinked-1 --
 -- forge/owner.sh --
 folder=$(dirname "$0")
-echo "$@" >> "$folder/notice.log"
+printf '%s\n' "$*" >> "$folder/notice.log"
 date > "$folder/merged-1"

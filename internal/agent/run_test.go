@@ -198,7 +198,7 @@ func TestRunner_RefusesACapThatTheCLIHasNoFlagFor(t *testing.T) { //nolint:paral
 	budget := agent.Runner{}.Run(context.Background(), f.spec)
 
 	assert.Equal(t, agent.OutcomeNotStarted, budget.Outcome)
-	assert.Contains(t, budget.Note, "no option to cap the cost, so the run does not start. Set agents.max_budget_usd to 0. If the agent() call sets max_budget_usd, also remove it and run beehest resume <item> --on-this-file. The finished steps stay")
+	assert.Contains(t, budget.Note, "no option to cap the cost, so the run does not start. Set agents.max_budget_usd to 0. If the agent() call sets max_budget_usd, also remove it. Then run beehest resume <item> --on-this-file. The finished steps stay")
 }
 
 // noFlags is an adapter whose CLI has no model, resume or cap option.
@@ -418,54 +418,65 @@ func TestRunner_TheRealIdleTimerStopsASilentAgent(t *testing.T) { //nolint:paral
 	assert.Equal(t, agent.OutcomeIdle, got.Outcome)
 }
 
-type stallNoteAdapter struct{ agent.Adapter }
+func TestRunner_ATimeLimitNamesItsValueAndItsSettingAlsoForARunThatPrinted(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+	const (
+		total = "the run reached its total limit of 1h0m0s. To give the step more time, set a longer timeout. " +
+			"To end it only when it prints nothing for a time, set idle_timeout and no timeout"
+		idle = "the run printed nothing for 7m0s, its idle limit. To give the step more time, set a longer idle_timeout"
+	)
 
-func (a stallNoteAdapter) Profile() agent.Profile {
-	profile := a.Adapter.Profile()
-	profile.StallNote = "the model may be over its quota"
+	tests := map[string]struct {
+		mode  string
+		ready string
+		limit func(*agent.Spec)
+		want  string
+		log   string
+	}{
+		"total_with_no_line": {"silent", "args", func(s *agent.Spec) { s.Timeout = time.Hour }, total, ""},
+		"total_after_a_line": {"prints", "printed", func(s *agent.Spec) { s.Timeout = time.Hour }, total, "tick 1\n"},
+		"idle":               {"silent", "args", func(s *agent.Spec) { s.IdleTimeout = 7 * time.Minute }, idle, ""},
+	}
 
-	return profile
+	for name, tc := range tests { //nolint:paralleltest // t.Setenv changes PATH for the process
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, "claude", claude.Name, tc.mode)
+			tc.limit(&f.spec)
+
+			clock := &fakeClock{}
+
+			go func() {
+				for !fileExists(filepath.Join(f.records, tc.ready)) {
+					time.Sleep(10 * time.Millisecond)
+				}
+
+				clock.fireNow()
+			}()
+
+			assert.Equal(t, tc.want, agent.Runner{AfterFunc: clock.AfterFunc}.Run(context.Background(), f.spec).Note)
+			assert.Equal(t, tc.log, f.log.String())
+		})
+	}
 }
 
-func TestRunner_ATimeoutAddsTheStallNoteOfTheProfile(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
-	f := newFixture(t, "claude", claude.Name, "silent")
-	f.spec.Adapter = stallNoteAdapter{claude.New(nil)}
-	f.spec.Timeout = 300 * time.Millisecond
-
-	got := agent.Runner{}.Run(context.Background(), f.spec)
-
-	assert.Equal(t, agent.OutcomeTimedOut, got.Outcome)
-	assert.Contains(t, got.Note, "the model may be over its quota")
-}
-
-func TestRunner_AnIdleStopAddsTheStallNoteOfTheProfile(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
-	f := newFixture(t, "claude", claude.Name, "silent")
-	f.spec.Adapter = stallNoteAdapter{claude.New(nil)}
-	f.spec.IdleTimeout = 7 * time.Second
-	clock := &fakeClock{}
-
-	go func() {
-		for !fileExists(filepath.Join(f.records, "args")) { // the agent is running
-			time.Sleep(10 * time.Millisecond)
-		}
-
-		clock.fireNow()
-	}()
-
-	got := agent.Runner{AfterFunc: clock.AfterFunc}.Run(context.Background(), f.spec)
-
-	assert.Equal(t, agent.OutcomeIdle, got.Outcome)
-	assert.Contains(t, got.Note, "the model may be over its quota")
-}
-
-func TestRunner_ARunThatNoLimitStoppedGetsNoStallNote(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
+func TestRunner_ARunThatNoTimeLimitEndedHasNoNoteOfALimit(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process
 	f := newFixture(t, "claude", claude.Name, "")
-	f.spec.Adapter = stallNoteAdapter{claude.New(nil)}
+	f.spec.Timeout = time.Hour
 
 	got := agent.Runner{}.Run(context.Background(), f.spec)
 
 	assert.Equal(t, agent.OutcomeExited, got.Outcome)
-	assert.NotContains(t, got.Note, "the model may be over its quota")
+	assert.Empty(t, got.Note)
+
+	f = newFixture(t, "claude", claude.Name, "silent")
+	f.spec.Timeout = time.Hour
+
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+
+	got = agent.Runner{}.Run(ctx, f.spec)
+
+	assert.Equal(t, agent.OutcomeTimedOut, got.Outcome)
+	assert.Empty(t, got.Note, "the caller ended the run, not a limit of the step")
 }
 
 func TestRunner_ACancelKillsTheAgentAndItsChildren(t *testing.T) { //nolint:paralleltest // t.Setenv changes PATH for the process

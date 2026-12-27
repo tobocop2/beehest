@@ -112,7 +112,7 @@ func (c *Client) replaceHeld(item, project string, debounced bool) error {
 		return err
 	}
 
-	if err := startProject(last, item, project); err != nil {
+	if err := startProject(last, item, project, c.version); err != nil {
 		return err
 	}
 

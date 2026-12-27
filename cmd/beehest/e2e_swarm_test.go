@@ -104,7 +104,7 @@ func (f swarmForgeAt) git(ctx context.Context, args ...string) (string, error) {
 
 func (f swarmForgeAt) path(name string) string { return filepath.Join(f.dir, name) }
 
-// base is the branch that every pull request targets: the first line of the file base in the forge folder, or main when the script made none.
+// base is the branch that a pull request targets when no create call named one: the first line of the file base in the forge folder, or main when the script made none.
 func (f swarmForgeAt) base() string {
 	text, err := os.ReadFile(f.path("base"))
 	if err != nil || strings.TrimSpace(string(text)) == "" {
@@ -112,6 +112,22 @@ func (f swarmForgeAt) base() string {
 	}
 
 	return strings.TrimSpace(string(text))
+}
+
+// baseOf is the base of the pull request pr: the branch that the create call asked for, or the base of the forge when no call opened it.
+// When the pull request of that branch merged, it is the base of the forge, as GitHub moves a stacked pull request when the branch of its parent goes away.
+func (f swarmForgeAt) baseOf(branches []string, pr int) string {
+	text, err := os.ReadFile(f.path("opened-" + strconv.Itoa(pr)))
+	if err != nil {
+		return f.base()
+	}
+
+	asked := strings.TrimSpace(string(text))
+	if _, merged := f.mergedAt(slices.Index(branches, asked) + 1); merged {
+		return f.base()
+	}
+
+	return asked
 }
 
 // opensOnCreate is true when the script made the file open-on-create in the forge folder. A pushed branch is then no pull request until a CreatePR call names it.
@@ -175,7 +191,9 @@ func (f swarmForgeAt) view(ctx context.Context, branches []string, pr int) (mode
 		return model.PullRequest{}, err
 	}
 
-	names, err := f.git(ctx, "diff", "--name-only", "refs/heads/"+f.base()+"...refs/heads/"+branch)
+	base := f.baseOf(branches, pr)
+
+	names, err := f.git(ctx, "diff", "--name-only", "refs/heads/"+base+"...refs/heads/"+branch)
 	if err != nil {
 		return model.PullRequest{}, err
 	}
@@ -186,14 +204,14 @@ func (f swarmForgeAt) view(ctx context.Context, branches []string, pr int) (mode
 	}
 
 	row := map[string]any{
-		"number": pr, "state": "OPEN", "isDraft": false, "baseRefName": f.base(), "headRefName": branch,
+		"number": pr, "state": "OPEN", "isDraft": false, "baseRefName": base, "headRefName": branch,
 		"headRefOid": head, "mergeable": "MERGEABLE", "body": "text", "author": map[string]any{"login": swarmAgentLogin},
 		"files": files, "labels": []any{}, "assignees": []any{},
 		"commits": []any{map[string]any{"oid": head, "messageHeadline": "task", "messageBody": "", "authors": []any{map[string]any{"email": swarmAgentEmail, "login": swarmAgentLogin}}}},
 	}
 
 	if at, merged := f.mergedAt(pr); merged {
-		row["state"], row["mergedAt"] = "MERGED", at
+		row["state"], row["mergedAt"], row["closedAt"] = "MERGED", at, at
 	}
 
 	text, err := json.Marshal(row)
@@ -241,6 +259,10 @@ func (f swarmForgeAt) PRList(ctx context.Context, _ int, args ...string) ([]mode
 
 // BranchPulls lists the pull requests of the branch in every state as PRList does.
 func (f swarmForgeAt) BranchPulls(ctx context.Context, branch string) ([]model.PullRequest, error) {
+	if unreadable, err := os.ReadFile(f.path("unreadable")); err == nil && strings.TrimSpace(string(unreadable)) == branch {
+		return nil, errFake
+	}
+
 	return f.PRList(ctx, 0, "--state", "all", "--head", branch)
 }
 
@@ -311,7 +333,7 @@ func (swarmForgeAt) ReviewThreads(context.Context, int) ([]model.Thread, error) 
 }
 
 // CreatePR finds the number of the pushed branch of the pull request, and with the file open-on-create it first makes the branch a pull request.
-// It records the base that the call asked for in the file opened-<number> of the forge folder, so a script can check it. The pull request itself keeps the base of the file base.
+// It records the base that the call asked for in the file opened-<number> of the forge folder, so a script can check it, and the pull request targets that base.
 func (f swarmForgeAt) CreatePR(ctx context.Context, req model.NewPull) (int, error) {
 	swarmLock.Lock()
 	defer swarmLock.Unlock()
@@ -401,7 +423,12 @@ func (f swarmForgeAt) PostComment(_ context.Context, pr int, body string) error 
 	return os.WriteFile(f.path(filepath.Join("comments", strconv.Itoa(pr)+"-"+strconv.Itoa(len(names)+1))), []byte(body), e2eFileMode)
 }
 
-func (swarmForgeAt) LinkStack(context.Context, int, int, string) error { return nil }
+// LinkStack records the link in the file links of the forge folder, and puts both pull requests in one stack.
+func (f swarmForgeAt) LinkStack(_ context.Context, parent, child int, _ string) error {
+	link := strconv.Itoa(parent) + ">" + strconv.Itoa(child) + "\n"
+
+	return errors.Join(f.setText("stack", parent, link), f.setText("stack", child, link), os.WriteFile(f.path("links"), []byte(link), e2eFileMode))
+}
 
 func (swarmForgeAt) Unstack(context.Context, int) error { return nil }
 
@@ -417,7 +444,15 @@ func (f swarmForgeAt) SetTitle(_ context.Context, pr int, title string) error {
 	return f.setText("title", pr, title)
 }
 
-func (swarmForgeAt) StackID(context.Context, int) (string, error) { return "", nil }
+// StackID is the link that names the pull request, or empty for a pull request in no stack.
+func (f swarmForgeAt) StackID(_ context.Context, pr int) (string, error) {
+	link, err := os.ReadFile(f.path("stack-" + strconv.Itoa(pr)))
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+
+	return string(link), err
+}
 
 func (swarmForgeAt) CanWriteCI(context.Context) (model.CIWrite, error) { return model.CIWriteNo, nil }
 

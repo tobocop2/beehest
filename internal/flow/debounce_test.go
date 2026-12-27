@@ -459,12 +459,19 @@ func TestDebounce_AStartFromAnotherBuildIsRefusedAndTheDelayedRunKeepsItsInputAn
 
 		require.ErrorIs(t, refused.err, errStranded, policy)
 		assert.Contains(t, refused.err.Error(), "The run started under version "+stored+" and this is "+engine.version, policy)
+		assert.Contains(t, refused.err.Error(), "End it there with beehest cancel "+testItem+", then start again", policy)
 	}
 
 	runs := replaceRuns(t, client, testItem)
 	require.Len(t, runs, 1, replaceStates(runs))
 	assert.Equal(t, stored, runs[0].Status.ApplicationVersion, "the version of the delayed run does not move")
 	assert.Equal(t, files[0], debounceFileOf(t, runs[0]), "the refused start did not bounce the input")
+
+	require.ErrorIs(t, client.Cancel(testItem), errStranded, "the cancel of this build is refused")
+	require.NoError(t, other.Cancel(testItem), "the cancel of the build that stored the run works")
+
+	_, err = engine.RunFile(testItem, testProject, writeFlow(t, "def main(item):\n    pass\n"), modeOff())
+	require.NoError(t, err, "the start works after the cancel")
 }
 
 func TestDebounce_ARunHeldInItsWindowStartsOnceWithTheLastInputWhenANewEngineTakesTheStateFolder(t *testing.T) {
