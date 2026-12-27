@@ -1,6 +1,8 @@
 package flow
 
 import (
+	"bytes"
+	"log/slog"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -113,6 +115,30 @@ func TestPlaceOnHost_ASlotThatAnotherEngineHoldsIsNotFree(t *testing.T) {
 
 	assert.Equal(t, "B", ranked(t, []string{"A", "B"}, slots, shown, jobsOn()), "this engine has no job on A, and both slots of A are held")
 	assert.Equal(t, "A", ranked(t, []string{"A", "B"}, slots, shown, jobsOn("A", "A", "B", "B", "B")), "the slots that the jobs of this engine hold are counted once")
+}
+
+func TestWarnUnread_SaysWhetherTheHostIsSkippedOrOnlyItsLoadIsNotKnown(t *testing.T) {
+	t.Parallel()
+
+	for name, row := range map[string]struct {
+		read host.Candidate
+		want string
+	}{
+		"the host cannot be read":     {read: host.Candidate{Name: "A", Err: errReadHost}, want: "the build host is skipped for this gate"},
+		"only the load has no answer": {read: host.Candidate{Name: "A", Ready: true, Err: errReadHost}, want: "the load of the build host is not known for this gate"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var out bytes.Buffer
+
+			engine := &Engine{logger: slog.New(slog.NewTextHandler(&out, nil))}
+			engine.warnUnread(t.Context(), "demo", row.read)
+
+			assert.Contains(t, out.String(), row.want)
+			assert.Contains(t, out.String(), "host=A")
+		})
+	}
 }
 
 // refusingFacts is a project with one list of hosts, where each host in slots has that number of gate slots.
