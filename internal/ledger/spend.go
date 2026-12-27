@@ -74,6 +74,15 @@ type ending struct {
 // StartCall inserts the row of an agent execution that starts now. Its cost is the bound of the execution until EndCall sets it, so a crash leaves the bound on record.
 // The write, with its wait for a connection, takes at most the limit of the ledger.
 func (l *Ledger) StartCall(ctx context.Context, call Call) error {
+	fresh, written := l.markStarted(call.ID), false
+
+	// A start that fails or panics leaves no mark, so a row that the server holds all the same counts at its bound.
+	defer func() {
+		if fresh && !written {
+			l.Release(call.ID)
+		}
+	}()
+
 	err := l.insertCall(ctx, call)
 	if err != nil {
 		return fmt.Errorf("record the agent call %s in the ledger: %w", call.ID, err)
