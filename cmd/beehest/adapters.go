@@ -241,8 +241,8 @@ func agentEntries(env map[string]string) map[model.Agent]agentAdapter {
 			tokenFix:     claude.TokenFix,
 			setup:        initSetup{title: "Claude Code", dir: "~/.claude", model: "sonnet"},
 		},
-		codex.Name:    {build: func() agent.Adapter { return codex.New() }, setup: initSetup{title: "Codex", dir: "~/.codex", listModels: "Open codex and type /model to see the names"}},
-		gemini.Name:   {build: func() agent.Adapter { return gemini.New(gemini.SystemPolicies(runtime.GOOS)) }, setup: initSetup{title: "the Gemini CLI", dir: "~", listModels: "Open gemini and type /model to see the names"}},
+		codex.Name:  {build: func() agent.Adapter { return codex.New() }, setup: initSetup{title: "Codex", dir: "~/.codex", listModels: "Open codex and type /model to see the names"}},
+		gemini.Name: {build: func() agent.Adapter { return gemini.New(gemini.SystemPolicies(runtime.GOOS)) }, setup: initSetup{title: "the Gemini CLI", dir: "~", listModels: "Open gemini and type /model to see the names"}},
 		opencode.Name: {
 			registration: registration{Entry: config.Entry{NoBaseURLNote: "OpenCode reads the address of its model server from its own opencode.json."}},
 			build:        func() agent.Adapter { return opencode.New() },
@@ -463,19 +463,22 @@ func hostEntries(forges func(model.Project) (forge.Forge, error), state func() (
 // blockOf returns the address of a declared block, for the registry entry that holds it.
 func blockOf(declared config.Block) *config.Block { return &declared }
 
+// loadingEntry adds to the entry of an agent what the load of the config needs from its adapter.
+func loadingEntry(entry config.Entry, built agent.Adapter) *config.Entry {
+	p := built.Profile()
+	entry.LoadsSkills, entry.SubagentsEdit, entry.Windows = p.SkillLine != nil, p.SubagentsEdit, p.Windows
+	entry.LoginVars, entry.BaseURL, entry.ServerProblem = p.LoginVars(), p.ModelServer != nil, serverProblemOf(built)
+
+	return &entry
+}
+
 // registry returns the names, keys and tools of the table as the config reads them.
 func (a adapters) registry() config.Adapters {
 	agents := configEntries(a.agents, agentAdapter.entryOf)
 
 	for name, entry := range agents {
 		if built := a.agent(name); built != nil {
-			loading := *entry
-			loading.LoadsSkills = built.Profile().SkillLine != nil
-			loading.SubagentsEdit = built.Profile().SubagentsEdit
-			loading.Windows = built.Profile().Windows
-			loading.LoginVars, loading.BaseURL = built.Profile().LoginVars(), built.Profile().ModelServer != nil
-			loading.ServerProblem = serverProblemOf(built)
-			agents[name] = &loading
+			agents[name] = loadingEntry(*entry, built)
 		}
 	}
 
