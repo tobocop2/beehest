@@ -32,6 +32,8 @@ func TestKillGroupID_EndsTheJobWhateverPsPrints(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			cmd := startSleep(t)
 			dir := fakePs(t, cmd.Process.Pid, 0, c.look)
+			t.Setenv("PATH", dir)
+
 			begin := time.Now()
 
 			require.NoError(t, proc.KillGroupID(cmd.Process.Pid))
@@ -73,7 +75,7 @@ func TestKillGroupID_JudgesAGroupByAllLooks(t *testing.T) {
 			require.NoError(t, err)
 
 			cmd, other := startSleep(t), startSleep(t)
-			fakePs(t, cmd.Process.Pid, other.Process.Pid, c.looks...)
+			t.Setenv("PATH", fakePs(t, cmd.Process.Pid, other.Process.Pid, c.looks...))
 
 			require.NoError(t, proc.KillGroupID(cmd.Process.Pid))
 			require.Error(t, cmd.Wait())
@@ -107,23 +109,26 @@ func startSleep(t *testing.T) *exec.Cmd {
 	return cmd
 }
 
-// fakePs makes a folder with a ps in it, makes it the whole PATH, and returns it. Each call of ps runs the next look, a shell text that knows the ids as $job and $other,
-// and the last look repeats. The file looks holds the count of the calls.
+// fakePs makes a folder that holds only a ps, and returns it for the PATH of the test. Each call of ps runs the next look, a shell text that knows the ids as
+// $job and $other, and the last look repeats. The file looks holds the count of the calls.
 func fakePs(t *testing.T, job, other int, looks ...string) string {
 	t.Helper()
 
 	dir := t.TempDir()
-	script := fmt.Sprintf("#!/bin/sh\njob=%d other=%d\nread -r n < \"${0%%/*}/looks\"; echo $((n + 1)) > \"${0%%/*}/looks\"\ncase $n in\n", job, other)
+	last := len(looks) - 1
 
-	for i, look := range looks[:len(looks)-1] {
-		script += fmt.Sprintf("%d) %s ;;\n", i, look)
+	var script strings.Builder
+
+	fmt.Fprintf(&script, "#!/bin/sh\njob=%d other=%d\nread -r n < \"${0%%/*}/looks\"; echo $((n + 1)) > \"${0%%/*}/looks\"\ncase $n in\n", job, other)
+
+	for i, look := range looks[:last] {
+		fmt.Fprintf(&script, "%d) %s ;;\n", i, look)
 	}
 
-	script += "*) " + looks[len(looks)-1] + " ;;\nesac\n"
+	fmt.Fprintf(&script, "*) %s ;;\nesac\n", looks[last])
 
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "looks"), []byte("0\n"), 0o600))
-	require.NoError(t, exectest.Write(filepath.Join(dir, "ps"), script))
-	t.Setenv("PATH", dir)
+	require.NoError(t, exectest.Write(filepath.Join(dir, "ps"), script.String()))
 
 	return dir
 }
