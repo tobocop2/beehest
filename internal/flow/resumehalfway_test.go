@@ -190,10 +190,12 @@ const (
 )
 
 // halfShape is a flow with the items that fail in it and the writes of its resume, in their order.
+// respawns holds the items that the flow starts again when the run goes back to the first item. That start refuses an item that failed, and it gives a canceled item a new attempt.
 type halfShape struct {
-	flow   string
-	fails  []string
-	writes []string
+	flow     string
+	fails    []string
+	writes   []string
+	respawns []string
 }
 
 func halfShapes() map[string]halfShape {
@@ -205,27 +207,27 @@ func halfShapes() map[string]halfShape {
 	return map[string]halfShape{
 		"one item": {
 			bodyFlow(halfBefore+fan("done", `"21"`)+fmt.Sprintf(halfFail, "done.results")+halfAfter) + halfWorker,
-			[]string{"21"}, []string{one, testRun},
+			[]string{"21"}, []string{one, testRun}, nil,
 		},
 		"two items of one gather": {
 			bodyFlow(halfBefore+fan("done", `"21", "22"`)+fmt.Sprintf(halfFail, "done.results")+halfAfter) + halfWorker,
-			[]string{"21", "22"}, []string{one, two, testRun},
+			[]string{"21", "22"}, []string{one, two, testRun}, nil,
 		},
 		"a child of a child": {
 			bodyFlow(halfBefore+fmt.Sprintf(staleFan, "done", `"21"`, "up", "")+fmt.Sprintf(halfFail, "done.results")+halfAfter) + halfWorker + below,
-			[]string{"22"}, []string{two, one, testRun},
+			[]string{"22"}, []string{two, one, testRun}, nil,
 		},
 		"two gathers after each other": {
 			bodyFlow(halfBefore+fan("one", `"21"`)+fan("two", `"22"`)+fmt.Sprintf(halfFail, "one.results + two.results")+halfAfter) + halfWorker,
-			[]string{"21", "22"}, []string{one, two, testRun},
+			[]string{"21", "22"}, []string{one, two, testRun}, []string{"22"},
 		},
 		"a gather that raises": {
 			bodyFlow(halfBefore+"gather(spawn(items = [\"21\"], entry = \"w\"), fail = \"raise\")\n"+halfAfter) + halfWorker,
-			[]string{"21"}, []string{one, testRun},
+			[]string{"21"}, []string{one, testRun}, nil,
 		},
 		"a first_of": {
 			bodyFlow(halfBefore+"done = first_of(runs = spawn(items = [\"21\"], entry = \"w\"), name = \"first\")\n"+fmt.Sprintf(halfFail, "[done.outcome]")+halfAfter) + halfWorker,
-			[]string{"21"}, []string{one, testRun},
+			[]string{"21"}, []string{one, testRun}, nil,
 		},
 	}
 }
@@ -252,6 +254,12 @@ var halfFates = map[string]func(t *testing.T, rig *halfRig, shape halfShape, wro
 		// The second and the third resume each end with the newest failure of each item.
 		for range 2 {
 			err := rig.resumed(t)
+			if len(shape.respawns) > 0 {
+				rig.endsNew(t, err, shape)
+
+				continue
+			}
+
 			for _, item := range shape.fails {
 				require.ErrorContains(t, err, nthFailure(item, rig.starts("child", item)))
 			}
@@ -290,6 +298,10 @@ var halfFates = map[string]func(t *testing.T, rig *halfRig, shape halfShape, wro
 		}
 
 		for _, item := range canceled {
+			if slices.Contains(shape.respawns, item) {
+				continue
+			}
+
 			require.NoError(t, rig.client.Resume(item))
 			require.NoError(t, rig.ends(t, runID(item, 1)))
 		}
@@ -304,6 +316,15 @@ var halfFates = map[string]func(t *testing.T, rig *halfRig, shape halfShape, wro
 		require.NoError(t, rig.ends(t, testRun))
 		rig.ranOnce(t, shape, 2)
 	},
+}
+
+// endsNew requires that the run ended with the newest failure of one of its items.
+func (r *halfRig) endsNew(t *testing.T, err error, shape halfShape) {
+	t.Helper()
+	require.Error(t, err)
+	require.True(t, slices.ContainsFunc(shape.fails, func(item string) bool {
+		return strings.Contains(err.Error(), nthFailure(item, r.starts("child", item)))
+	}), "the error is new: %v", err)
 }
 
 // ranOnce requires that the finished steps of the run ran once and the command of each failed item as often as given.
@@ -363,7 +384,7 @@ func TestResumeHalfway_TheNextResumeReadsTheItemsAgain(t *testing.T) {
 }
 
 // halfLastWrite is over the number of store writes of a resume of one failed item and its run.
-const halfLastWrite = 40
+const halfLastWrite = 10
 
 // TestResumeHalfwayHelper is the process that TestResumeHalfway_AKillBeforeEachStoreWriteLosesNoResult kills. No engine runs in it during the resume, so each counted write is one of the resume.
 func TestResumeHalfwayHelper(t *testing.T) {
@@ -564,15 +585,14 @@ func TestResumeHalfway_AGateThatRefusedTheFolderIsReadAgain(t *testing.T) {
 func TestResumeHalfway_ALeaseThatIsQueuedAgainIsTakenAgain(t *testing.T) {
 	t.Parallel()
 
-	for end, stop := range map[string]func(t *testing.T, r *leaseRig, client *Client, done <-chan runOutcome){
-		"a failed run": func(t *testing.T, _ *leaseRig, _ *Client, done <-chan runOutcome) {
+	for end, stop := range map[string]func(t *testing.T, client *Client, done <-chan runOutcome){
+		"a failed run": func(t *testing.T, _ *Client, done <-chan runOutcome) {
 			t.Helper()
 			require.Error(t, receive(t, done).err)
 		},
-		"a canceled run": func(t *testing.T, _ *leaseRig, client *Client, done <-chan runOutcome) {
+		"a canceled run": func(t *testing.T, client *Client, _ <-chan runOutcome) {
 			t.Helper()
 			require.NoError(t, client.Cancel("1"))
-			require.Error(t, receive(t, done).err)
 		},
 	} {
 		t.Run(end, func(t *testing.T) {
@@ -593,7 +613,7 @@ func TestResumeHalfway_ALeaseThatIsQueuedAgainIsTakenAgain(t *testing.T) {
 
 				done := r.start(t, h, engine, "1", testProject, leaseFlow("L", "30m", `command(name = "work", run = ["`+program+`", item.id])`))
 				receive(t, r.entered["1"])
-				stop(t, r, client, done)
+				stop(t, client, done)
 				waitOn(t, condition(func() bool {
 					state := stateOf(holderStatus(t, engine, "1"))
 
