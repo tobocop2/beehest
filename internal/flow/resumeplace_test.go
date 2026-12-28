@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -359,7 +360,16 @@ func TestResumePlace_ARunWithNoRecordedPlaceStartsItsCallAnew(t *testing.T) {
 	rig.childFails["21"] = 1
 	engine, client, _ := rig.fails(t, againFlow(againHandled+againCall("a", "")+againEnd), againFails)
 
-	_, err := sqlOf(t, rig.h).ExecContext(t.Context(), "UPDATE workflow_status SET inputs = replace(inputs, 'place', 'older') WHERE name = ?", phaseName)
+	db, id := sqlOf(t, rig.h), phaseRows(t, engine, testRun)[0].ID
+
+	var stored string
+	require.NoError(t, db.QueryRowContext(t.Context(), "SELECT inputs FROM workflow_input WHERE workflow_uuid = ?", id).Scan(&stored))
+
+	raw, err := base64.StdEncoding.DecodeString(stored)
+	require.NoError(t, err)
+
+	older := base64.StdEncoding.EncodeToString([]byte(strings.Replace(string(raw), `"place":`, `"no_place":`, 1)))
+	_, err = db.ExecContext(t.Context(), "UPDATE workflow_input SET inputs = ? WHERE workflow_uuid = ?", older, id)
 	require.NoError(t, err)
 
 	phases, err := startedPhases(engine.store())
