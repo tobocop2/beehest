@@ -691,7 +691,7 @@ func TestReopenChild_APlainResumeLeavesAClosedItemRunCanceled(t *testing.T) {
 	id := runID("23", 1)
 	require.Equal(t, dbos.WorkflowStatusError, storedRun(t, client, id).Status, "the store holds the run as failed")
 
-	reopened, err := client.reopenChild(id, nil)
+	reopened, err := client.reopenChild(id, nil, nil)
 	require.NoError(t, err)
 	assert.False(t, reopened, "a resume of the parent keeps a child that the user canceled after it failed")
 

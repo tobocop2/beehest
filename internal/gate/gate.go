@@ -65,6 +65,9 @@ var ErrCanceled = errors.New("the gate was canceled")
 // A signal, the time limit, and a host job that died, went stale or ran past its limit give a void result instead.
 var ErrNoVerdict = errors.New("the gate job gave no verdict")
 
+// ErrJobCanceled is the ErrNoVerdict of a host job that was canceled. The job has ended, so a new job can start.
+var ErrJobCanceled = fmt.Errorf("%w: the job was canceled", ErrNoVerdict)
+
 // ErrNoHead is the cause when a resumed host job comes without the head it was submitted with.
 var ErrNoHead = errors.New("the resumed gate job has no head")
 
@@ -1184,7 +1187,9 @@ func verdict(ctx context.Context, project model.Project, head string, state mode
 		return Result{Report: "the gate job failed on " + cluster + ". A person can read its full log on " + cluster + ".", Steps: hostSteps(project, StatusUnknown)}, nil
 	case model.JobDied, model.JobStale, model.JobTimedOut, model.JobDiskFull:
 		return aborted(project, head, abortNote(cluster, state)), nil
-	case model.JobPending, model.JobRunning, model.JobCanceled, model.JobUnknown, model.JobLost:
+	case model.JobCanceled:
+		return Result{}, fmt.Errorf("%w on %s. Read the job in the scheduler of the host", ErrJobCanceled, cluster)
+	case model.JobPending, model.JobRunning, model.JobUnknown, model.JobLost:
 	}
 
 	return Result{}, fmt.Errorf("%w: its state on %s is %s. Read the job in the scheduler of the host", ErrNoVerdict, cluster, state)

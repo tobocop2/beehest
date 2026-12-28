@@ -65,11 +65,13 @@ type LostJob struct {
 	Wait     time.Duration   `json:"wait,omitempty"`
 }
 
-// gateFinish is the record of the step that waits for the host job of a project gate: the outputs of the gate, or the job that the wait lost.
+// gateFinish is the record of the step that waits for the host job of a project gate: the outputs of the gate, the job that the wait lost,
+// or that the job was canceled before this run of the gate continued it, so the gate needs a new job.
 // A loss is a value and not an error, because a step error is replayed as text and a later step could not read it.
 type gateFinish struct {
 	Outputs map[string]any `json:"outputs,omitempty"`
 	Lost    *LostJob       `json:"lost,omitempty"`
+	Again   bool           `json:"again,omitempty"`
 }
 
 // lostLook is the record of one look for the proof, and of each read of the proof after an answer of the owner. Wait is host.lost_job_wait as the look read it.

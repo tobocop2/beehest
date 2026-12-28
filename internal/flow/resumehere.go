@@ -28,7 +28,8 @@ func (c *Client) ResumeOnThisBuild(item string) error {
 
 // ResumeOnThisFile reopens the open, canceled or failed run of an item on the workflow file as it is on disk now, from its last finished step.
 // The run replays its recorded steps over the new file, and the engine of the store refuses the replay at the first step that the file no longer makes.
-// The run must be of this build: a run of another build is refused, and ResumeOnThisBuildAndFile moves it. A file that did not change is no error: a run that ended resumes as `beehest resume` does, and an open run is reopened with no pin written.
+// The run must be of this build: a run of another build is refused, and ResumeOnThisBuildAndFile moves it. A file that did not change since the start is no error: a run that ended resumes as `beehest resume` does, and an open run is reopened with no pin written.
+// A run that an earlier move pinned moves again, also when the file equals that pin.
 func (c *Client) ResumeOnThisFile(item string) error {
 	_, err := c.resumeMoved(item, false, true)
 
@@ -116,7 +117,8 @@ func (c *Client) requireUnchanged(item string, last run) error {
 }
 
 // pinToMove checks that the run may replay on the files of its move, and returns the pin to write. A move with no new file needs the pinned files unchanged.
-// A move with a new file reads the workflow file now, and returns no pin when it is the pin that the run replays against.
+// A move with a new file reads the workflow file now, and returns no pin when the file is the one of the start.
+// It returns a pin that an earlier move already wrote: that move can have refused, or stopped, after its first write.
 func (c *Client) pinToMove(item string, last run, file bool) ([]workflow.PinnedFile, error) {
 	if !file {
 		return nil, requirePinned(c.checker, item, last)
@@ -133,7 +135,7 @@ func (c *Client) pinToMove(item string, last run, file bool) ([]workflow.PinnedF
 	}
 
 	have, err := pinOf(last.Status, in)
-	if err != nil || slices.Equal(now, have) {
+	if err != nil || (slices.Equal(now, have) && last.Status.Attributes[pinAttribute] == nil) {
 		return nil, err
 	}
 
@@ -171,7 +173,7 @@ func (c *Client) cancelAndReopenHeld(item string, last run, pin []workflow.Pinne
 		return fmt.Errorf("run %s is now canceled and not on the new file: %w. Run beehest resume %s --on-this-file again, with --on-this-build when another build started the run", last.Status.ID, err, item)
 	}
 
-	if err := c.reopenHeld(item, last); err != nil {
+	if err := c.reopenCanceled(item, last); err != nil {
 		return canceledNotMoved(item, last, err)
 	}
 
@@ -478,7 +480,7 @@ func (c *Client) reopenHere(item string, last run, pin []workflow.PinnedFile) er
 			return err
 		}
 
-		if err := c.setPin(last, pin); err != nil {
+		if err := c.pinEnded(item, last, pin); err != nil {
 			return err
 		}
 
@@ -489,6 +491,59 @@ func (c *Client) reopenHere(item string, last run, pin []workflow.PinnedFile) er
 		// A mover that died after its cancel left its marks, and the reopen clears them.
 		return c.clearMarks(last.Status.ID)
 	})
+}
+
+// pinEnded writes the pin of a run that ended. A child that still runs on the old file can end after the reopen read its state, and the run would take that end, so it refuses the pin.
+// The second look finds a child that started between the first look and the pin.
+func (c *Client) pinEnded(item string, last run, pin []workflow.PinnedFile) error {
+	if pin == nil {
+		return nil
+	}
+
+	if err := c.requireNoRunningChild(item, last); err != nil {
+		return err
+	}
+
+	if err := c.setPin(last, pin); err != nil {
+		return err
+	}
+
+	return c.requireNoRunningChild(item, last)
+}
+
+// requireNoRunningChild refuses a run with an item run below it that a live engine runs. With no engine none runs, and the next engine opens each child with the new pin. The caller holds probe.lock.
+// The refusal is no ErrWrongState: `beehest resume --failed` skips a run of that kind as one that another process resumed, and this one waits for the user.
+func (c *Client) requireNoRunningChild(item string, last run) error {
+	running, _, err := engineStateHeld(c.dir)
+	if err != nil || !running {
+		return err
+	}
+
+	below, err := c.openRowsUnder(last.Status.ID)
+	if err != nil {
+		return err
+	}
+
+	for _, row := range below {
+		if row.Name == itemName && row.Status == dbos.WorkflowStatusPending {
+			return fmt.Errorf("%s, a run below %s, still runs, and its result can come from the workflow file from before the change. %s",
+				row.ID, last.Status.ID, runningChildStep(item))
+		}
+	}
+
+	return nil
+}
+
+// reopenCanceled is reopenHeld for a run that was open until this command canceled it. The claim compares the end of the run, so the run is read again first.
+func (c *Client) reopenCanceled(item string, last run) error {
+	ended, err := c.row(last.Status.ID)
+	if err != nil {
+		return err
+	}
+
+	last.Status = ended
+
+	return c.reopenHeld(item, last)
 }
 
 // reopenHeld takes a fresh claim and rewinds the gates that the cancel reached and the run onto this build. A rewind that fails gives the claim back. The caller holds probe.lock.

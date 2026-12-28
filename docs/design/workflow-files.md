@@ -144,7 +144,7 @@ The reads (`item_read`, `facts`, `now`, `env`, `item_list`, `pr_list`, `pr_merge
 - A child run does not inherit the lease of its parent. A run that holds a lease and gathers a child that takes the same lease ends the wait when the timeout of the child ends.
 - The lease is a holder run on the queue `lease`, with the partition key `<project>/<lease>` and a limit of one. The holder starts when no other holder of the same key runs. Its start is the hold.
 - The call queues the holder run, then records `lease_take:<name>#<n>/deadline`, `lease_take:<name>#<n>/wait` and `lease_take:<name>#<n>`. `lease_release` records `lease_release:<name>#<n>/free` and `lease_release:<name>#<n>`. A call with no `name` records the same steps with no `:<name>`, such as `lease_take#<n>/wait`.
-- A resume of a failed run reopens the holder, which ended in error, and takes the lease again before it replays the steps inside. A resume of a canceled run does the same when the cancel ended the holder. A holder that was released, or that a take canceled at its timeout, is never reopened.
+- A resume of a failed run reopens the holder, which ended in error, and takes the lease again before it replays the steps inside. A resume of a canceled run does the same when the cancel ended the holder. A holder that waits in the queue again, because an earlier resume stopped halfway, counts as ended. A holder that was released, or that a take canceled at its timeout, is never reopened.
 - A dry run takes the lease at once and queues no holder. The refusals above hold in a dry run.
 
 ### `facts`
@@ -181,15 +181,19 @@ At the start of a run, the engine pins the SHA-256 of the workflow file and of e
 `beehest resume <item> --on-this-file` puts an open, failed or cancelled run on the workflow file as it is on disk now. The author runs it once, after the edit. An edit never moves a run by itself.
 
 - The command reads the workflow file and each file it loads, and stores that pin on the run. The run keeps its id and its finished steps, and replays them over the new file. But an agent call whose line or column moved runs again and costs again, also when only a comment above it moved it. A child run of the run takes the same pin.
-- A change after the step that the run reached goes on at once, and the run ends done on the new file. The run can fail once more first when a plain resume refused the file before (see the last point of this list).
+- A change after the step that the run reached goes on at once, and the run ends done on the new file.
 - An edit of an `agent()` call that failed or was cancelled reaches the agent when the call runs again. This holds for `max_budget_usd`, `max_context_percent`, `model`, `runner`, `timeout`, `idle_timeout`, `subagents`, `resume` and `outputs`.
 - An edit of `prompt`, `inputs` or `data` of such a call does not reach the agent, because the run recorded the prompt and the data before the agent started. The same holds for `sandbox`, `skill`, `pin` and `label`. An edit of `edits` ends the run as failed, as a change before the reached step does. To use such an edit, run `beehest cancel <item>` and start a new run.
 - A change before the reached step ends the run as failed at the first step that differs. The error names the line of the file, the recorded step and the commands that go on. No new step runs, and nothing that the run wrote is undone. To finish the run, restore the file and run the command again. To start the item again with the changed file, run `beehest resume <item>`, then `beehest cancel <item>`, then `beehest run <item>`.
-- A file that did not change is no error. A run that ended resumes as `beehest resume` does, and an open run is reopened.
+- A file that did not change since the run started is no error. A run that ended resumes as `beehest resume` does, and an open run is reopened.
+- A second `--on-this-file` on the same edited file does what the first one does. Steps and children that finished keep their results.
 - A run of another build is refused, as `beehest resume` refuses it. Give `--on-this-build` and `--on-this-file` together to move the run and put it on the file in one move.
 - A run that is open is cancelled and reopened under `probe.lock`, as `--on-this-build` does it. The claim lease of the run must have ended.
 - A run that a changed file refused names the command in its error.
-- If a plain `beehest resume` refused the file and a child of the run had failed, the run can fail once more after `--on-this-file`, with the stored refusal of the child. Then run `beehest resume <item>`. A child that has a failed child of its own needs one more `beehest resume <item>` for each level.
+- A child that failed runs again on the new file, at each level of children, also after a plain `beehest resume` that refused the file. A child that finished keeps its result.
+- A failed child that the edited file no longer starts also runs again. It runs, and costs, at each resume while it fails, and no step reads its result.
+- `--on-this-file` also runs a child again that `beehest cancel` ended, even when the edited file no longer starts that child. A plain `beehest resume` leaves it cancelled.
+- A run that ended is refused while a run below it still runs, at each level of children: the result of that run can come from the old file. Wait until it ends, or run `beehest cancel` for its item, then run the command again.
 
 #### Change a step before the reached step: `patched`
 
@@ -1152,6 +1156,7 @@ The resume also reopens each sibling that the raise canceled while it was open, 
 
 - The `gather` step records the ids of the runs that its raise canceled, and the resume reads that record before it rewinds the parent.
 - A child that a user canceled by hand is not in the record. The resume leaves it canceled, and the next `gather` reports it as a failed outcome.
+- A resume can stop after it reopened the child and before it rewinds the parent. Run `beehest resume <parent>` again: the parent goes back to the child and reads the outcome that the child has now, or waits while the child runs.
 - The raise cancels the children of each canceled child, so no phase of a canceled child stays in the queue.
 - A canceled child gives its claim back on the next tick of the engine, not when the `gather` returns. If a resume comes right after the raise, it can ask you to run `beehest resume` again.
 - A failed parent cannot be cancelled, and a new attempt of it is refused until it resumes.
