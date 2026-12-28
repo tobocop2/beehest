@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
+	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/ledger"
 )
 
@@ -38,7 +40,7 @@ func (e *Engine) readSpend(run string) (spendRecords, []ledger.Execution, error)
 		return spendRecords{}, nil, err
 	}
 
-	lost, err := e.lostOf(held)
+	lost, _, err := e.lostOf(e.ctx, held)
 
 	return held, lost, err
 }
@@ -46,18 +48,46 @@ func (e *Engine) readSpend(run string) (spendRecords, []ledger.Execution, error)
 // lostOf lists the executions of the run whose cost is in no record of it: a stop, a crash or a cancel ended the phase of each one first.
 // The records are read before the ledger, so an execution that ends between the two reads is in the list and not left out of both.
 // A run id comes back after the retention deletes its run, so an execution from before the start of the run belongs to an earlier run.
-func (e *Engine) lostOf(held spendRecords) ([]ledger.Execution, error) {
+// running is true when an agent of the run still runs in this process, so its cost is not in the list.
+func (e *Engine) lostOf(ctx context.Context, held spendRecords) (lost []ledger.Execution, running bool, err error) {
 	created, err := e.createdAt(held.run)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
-	rows, err := e.ledger.RunExecutions(e.ctx, held.run)
+	rows, running, err := e.ledger.RunExecutions(ctx, held.run)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
-	return held.uncounted(slices.DeleteFunc(rows, func(row ledger.Execution) bool { return row.At.Before(created) })), nil
+	return held.uncounted(slices.DeleteFunc(rows, func(row ledger.Execution) bool { return row.At.Before(created) })), running, nil
+}
+
+// spentOf makes the step lines of the records of a run and sums them with its lost executions: the sum that the run cap reads.
+func (e *Engine) spentOf(held spendRecords, lost []ledger.Execution) ([]StepLine, agent.Spend) {
+	lines := withFailedRuns(stepLines(e.store().registry, held.steps, "", false, time.Time{}), held.failed)
+
+	return lines, linesSpend(lines).Plus(ledgerSpend(ledger.SumOf(lost)))
+}
+
+// paidOf is what one run paid for its agents, from its step records. The cost of an agent that still runs is not known yet, so it marks the sum unknown.
+func (e *Engine) paidOf(ctx context.Context, run string, records []dbos.StepInfo) (agent.Spend, error) {
+	failed, err := readFailedRuns(e.store(), run)
+	if err != nil {
+		return agent.Spend{}, err
+	}
+
+	held := spendRecords{run: run, steps: records, failed: failed}
+
+	lost, running, err := e.lostOf(ctx, held)
+	if err != nil {
+		return agent.Spend{}, fmt.Errorf("read the lost agent runs of %s: %w", run, err)
+	}
+
+	_, spent := e.spentOf(held, lost)
+	spent.Unknown = spent.Unknown || running
+
+	return spent, nil
 }
 
 // createdAt is the time that the store holds for the creation of a run, in the milliseconds of the ledger, or the zero time for a run that the store does not hold. A resume keeps it.
