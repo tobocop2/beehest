@@ -122,7 +122,7 @@ func TestDrain_RefusesANodeNameThatCouldChangeACommandAndRunsNothing(t *testing.
 	h, ssh := newScripted(t)
 	ssh.Plan("-x\n", "sinfo")
 
-	err := h.Drain(context.Background())
+	err := h.Drain(context.Background(), model.DrainNote{})
 
 	require.ErrorIs(t, err, errNodeName)
 	require.ErrorContains(t, err, "-x")
@@ -294,7 +294,7 @@ func TestDrainAndResume_UpdateEveryNode(t *testing.T) {
 	ssh.Plan("n1\nn2\nn1\n", "sinfo")
 	ssh.Plan("", "scontrol")
 
-	require.NoError(t, h.Drain(context.Background()))
+	require.NoError(t, h.Drain(context.Background(), model.DrainNote{}))
 	require.NoError(t, h.Resume(context.Background()))
 
 	var updates []string
@@ -332,7 +332,7 @@ func TestDrain_RefusesWhatItDoesNotRecognise(t *testing.T) {
 			h, ssh := newScripted(t)
 			plan(ssh)
 
-			require.Error(t, h.Drain(context.Background()))
+			require.Error(t, h.Drain(context.Background(), model.DrainNote{}))
 			require.Error(t, h.Resume(context.Background()))
 		})
 	}

@@ -46,6 +46,18 @@ type Unit struct {
 	Log      string // the log of the unit, whole; a tail answers its last bytes. Empty means the default text
 }
 
+// jobStart ends the part of a job script that waits for the host. The command of the job follows it.
+const jobStart = "\ntrap - HUP INT TERM; rm -f \"$bh_m\"\n"
+
+// Job is the command of the job without the part of the script that waits for the host.
+func (u *Unit) Job() string {
+	if _, job, found := strings.Cut(u.Command, jobStart); found {
+		return job
+	}
+
+	return u.Command
+}
+
 // Machine is the state of a fake machine. A test sets the fields to plan a failure. Mu guards them while a runner answers.
 type Machine struct {
 	Mu          sync.Mutex
@@ -57,8 +69,9 @@ type Machine struct {
 	NoFlock     bool   // the machine has no flock command
 	SystemdText string // the first line of systemd-run --version; empty means systemd 255
 	Units       map[string]*Unit
-	Files       map[string]bool // markers and folders, by path
-	Calls       [][]string      // the remote words of every call, unquoted
+	Files       map[string]bool   // markers and folders, by path
+	Texts       map[string]string // the text of a file that has one, by path
+	Calls       [][]string        // the remote words of every call, unquoted
 	Next        int
 	Drops       int    // the number of calls that fail with the ssh exit code before the link comes back
 	DropOn      string // the first word of a command whose call drops once
@@ -80,7 +93,7 @@ type Machine struct {
 func New(mode hosttest.Mode) *Machine {
 	m := &Machine{
 		Broken: mode == hosttest.Broken, BadDisk: mode == hosttest.UnreadableDisk, Offline: mode == hosttest.Unreachable,
-		Units: map[string]*Unit{}, Files: map[string]bool{},
+		Units: map[string]*Unit{}, Files: map[string]bool{}, Texts: map[string]string{},
 	}
 
 	if mode == hosttest.UnreadableLog {
@@ -194,7 +207,7 @@ func (m *Machine) command(words []string) model.CommandResult {
 	case "systemd-run":
 		return m.systemdRun(words)
 	case "sh":
-		return m.observe(words)
+		return m.script(words)
 	case "flock":
 		return m.flock()
 	case "df":
@@ -206,7 +219,7 @@ func (m *Machine) command(words []string) model.CommandResult {
 	return m.identity(words)
 }
 
-// identity answers the commands that read who the user is and what the kernel offers. Any other command goes on to files.
+// identity answers the commands that only read: who the user is and what the kernel offers. Any other command goes on to files.
 func (m *Machine) identity(words []string) model.CommandResult {
 	switch words[0] {
 	case "id":
@@ -305,6 +318,7 @@ func (m *Machine) files(words []string) model.CommandResult {
 		return ok("")
 	case "rm":
 		delete(m.Files, words[len(words)-1])
+		delete(m.Texts, words[len(words)-1])
 
 		return ok("")
 	case "test":
@@ -450,6 +464,32 @@ func decode(line string) string {
 	return string(text)
 }
 
+// script answers the scripts of the adapter: the one that makes the drain marker, the one that reads it, and the poll of a unit.
+func (m *Machine) script(words []string) model.CommandResult {
+	switch {
+	case strings.Contains(words[2], "echo open"):
+		return m.note(words[len(words)-1])
+	case !strings.Contains(words[2], `ln "`):
+		return m.observe(words)
+	}
+
+	file, text := words[len(words)-2], words[len(words)-1]
+	if !m.Files[file] {
+		m.Files[file], m.Texts[file] = true, text+"\n"
+	}
+
+	return ok("")
+}
+
+// note answers the read of a drain marker: the word open, or the word drained and the text of the marker.
+func (m *Machine) note(file string) model.CommandResult {
+	if !m.Files[file] {
+		return ok("open\n")
+	}
+
+	return ok("drained\n" + m.Texts[file])
+}
+
 // observe answers the one read of a poll: the cancel marker, the properties of the unit and the size of its log.
 // The words are sh -c <script> sh <unit> <base>.
 func (m *Machine) observe(words []string) model.CommandResult {
@@ -506,11 +546,11 @@ func (m *Machine) properties(u *Unit) string {
 	}
 
 	switch {
-	case u.Command == hosttest.UnknownCommand:
+	case u.Job() == hosttest.UnknownCommand:
 		return strings.Replace(Succeeded, "ActiveState=active", "ActiveState=mystery", 1)
 	case u.Polls <= max(u.Live, 1):
 		return Running
-	case u.Command == hosttest.FailingCommand, hosttest.Mangled(u.Command):
+	case u.Job() == hosttest.FailingCommand, hosttest.Mangled(u.Job()):
 		return Failed
 	}
 

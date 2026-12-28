@@ -1,0 +1,133 @@
+# A command of a class with the count "all" has the build host alone. A gate that is queued while it runs waits on the host, and runs when the command ends.
+# The command is beehestreal, the real composition root. The host is a folder of the script behind a fake ssh, and only systemd is a stand-in: each job runs for real, with the real flock.
+[!exec:flock] skip 'a build host needs flock'
+isolate
+
+exec git init -q -b main origin
+exec git -C origin add check.sh .gitignore
+exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m start
+
+mkdir box/work
+replace config/projects/lab.star @ORIGIN@ file://$WORK/origin
+replace config/projects/lab.star @ROOT@ $WORK/box/work
+replace origin.sh @TOOLS@ $TOOLS
+cp origin.sh fake/ssh
+subst fake/ssh
+chmod 755 fake/ssh
+chmod 755 fake/df
+chmod 755 host/systemd-run
+chmod 755 host/systemctl
+
+exec beehestreal item add lab run-bench --title 'Measure the speed' --body-file body.txt
+exec beehestreal item add lab test-change --title 'Test a change' --body-file body.txt
+
+exec beehestreal serve &serve&
+waitstatus 'engine: serve, pid'
+
+exec beehestreal run run-bench lab --workflow bench.star &bench&
+waitfile box/bench-started
+
+exec beehestreal run test-change lab --workflow gate.star &change&
+exec sh waiting.sh
+! exists box/gate-ran
+
+# The status reads /proc, so only a Linux host has a reading.
+[linux] exec beehestreal status
+[linux] stdout 'reserved'
+[linux] stdout 'has the whole host'
+
+cp body.txt box/release
+wait bench
+stdout 'item run-bench finished'
+wait change
+stdout 'item test-change finished'
+exists box/gate-ran
+
+kill -INT serve
+wait serve
+
+-- body.txt --
+Do the work.
+-- config/runners.star --
+agents(max_concurrent = 2)
+-- config/projects/lab.star --
+project(
+    source = "@ORIGIN@",
+    base_branch = "main",
+    sandbox = "off",
+    gate = "sh check.sh",
+    test_report = "reports/*.xml",
+    build_host = "box",
+    host = host(provider = "ssh", disk_floor_gb = 1, gate_slots = 2, slots = {"bench": "all"}, ssh = ssh(work_root = "@ROOT@", control_persist = "0")),
+)
+-- bench.star --
+def main(item):
+    command(name = "bench", run = ["sh", "-c", "touch $HOME/bench-started; until test -e $HOME/release; do sleep 0.1; done"], host = "build", slots = "bench")
+-- gate.star --
+def main(item):
+    tested = gate()
+    if not tested.passed:
+        fail(tested.report)
+-- waiting.sh --
+# Waits until a job on the host has a waiting marker, for at most 60 seconds.
+tries=0
+set -- box/work/.beehest/*.waiting
+until test -e "$1"; do
+  tries=$((tries + 1))
+  test "$tries" -lt 600 || { echo 'no job waits on the host' >&2; exit 1; }
+  sleep 0.1
+  set -- box/work/.beehest/*.waiting
+done
+-- origin/check.sh --
+touch "$HOME/gate-ran"
+mkdir -p reports && echo '<testsuite tests="1"><testcase name="one"/></testsuite>' > reports/r.xml
+-- origin/.gitignore --
+reports/
+-- origin.sh --
+#!/bin/sh
+# The fake ssh: it runs the remote words in the login folder of the host, with no variable of the engine.
+while [ "$1" != -- ]; do shift; done
+shift 2
+cd "@WORK@/box" || exit 255
+exec /usr/bin/env -i HOME="@WORK@/box" PATH="@WORK@/host:/usr/bin:/bin:@TOOLS@" sh -c "$*"
+-- fake/df --
+#!/bin/sh
+# The engine reads the free space of this machine before it makes the folder of an item.
+PATH=/usr/bin:/bin
+exec df "$@"
+-- host/systemd-run --
+#!/bin/sh
+# It starts the job and returns, as systemd does. The file unit-<name> holds the word running, then the exit code.
+case "$*" in --version) echo 'systemd 255 (255.4)'; exit 0 ;; esac
+for word; do
+  case $word in
+  --unit=*) unit=${word#--unit=} ;;
+  WorkingDirectory=*) dir=${word#WorkingDirectory=} ;;
+  StandardOutput=append:*) log=${word#StandardOutput=append:} ;;
+  esac
+done
+while [ "$1" != -- ]; do shift; done
+shift
+cd "$dir" || exit 1
+echo running > "$HOME/unit-$unit"
+{
+  "$@" >> "$log" 2>&1
+  echo $? > "$HOME/unit-$unit.end"
+  mv "$HOME/unit-$unit.end" "$HOME/unit-$unit"
+} < /dev/null > /dev/null 2>&1 &
+-- host/systemctl --
+#!/bin/sh
+for unit; do :; done
+code=$(cat "$HOME/unit-$unit" 2>/dev/null)
+case "$*" in
+*is-system-running*) echo running ;;
+*--value*) [ -n "$code" ] && echo loaded || echo not-found ;;
+*show*)
+  case $code in
+  '') printf 'LoadState=not-found\nActiveState=inactive\nSubState=dead\nResult=success\nExecMainCode=0\nExecMainStatus=0\n' ;;
+  running) printf 'LoadState=loaded\nActiveState=active\nSubState=running\nResult=success\nExecMainCode=0\nExecMainStatus=0\n' ;;
+  0) printf 'LoadState=loaded\nActiveState=active\nSubState=exited\nResult=success\nExecMainCode=1\nExecMainStatus=0\n' ;;
+  *) printf 'LoadState=loaded\nActiveState=failed\nSubState=failed\nResult=exit-code\nExecMainCode=1\nExecMainStatus=%s\n' "$code" ;;
+  esac ;;
+*stop*) : > "$HOME/unit-$unit" ;;
+esac

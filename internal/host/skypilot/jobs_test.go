@@ -793,7 +793,7 @@ func TestDrain_MakesTheHostRefuseNewJobsAndResumeTakesThemAgain(t *testing.T) {
 
 	h, c := newFakeHost(t, hosttest.Working)
 	require.NoError(t, h.Up(t.Context()))
-	require.NoError(t, h.Drain(t.Context()))
+	require.NoError(t, h.Drain(t.Context(), model.DrainNote{}))
 
 	status, err := h.Status(t.Context())
 	require.NoError(t, err)
@@ -815,7 +815,7 @@ func TestDrain_ReportsTheFailureOfTheHeadNode(t *testing.T) {
 	h, _, ssh := newJobHost(t)
 	ssh.PlanFail("boom", "lane-host")
 
-	require.ErrorIs(t, h.Drain(t.Context()), link.ErrCommand)
+	require.ErrorIs(t, h.Drain(t.Context(), model.DrainNote{}), link.ErrCommand)
 	require.ErrorIs(t, h.Resume(t.Context()), link.ErrCommand)
 }
 

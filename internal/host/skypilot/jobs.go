@@ -591,8 +591,8 @@ func (h *Host) launchRecord(ctx context.Context, job jobwait.Job) (queueRecord, 
 	return record, listed, h.sameLaunch(ctx, hash)
 }
 
-// Drain makes the host refuse new jobs: it writes a marker file in the login folder of the head node. Running jobs finish. SkyPilot has no node drain.
-func (h *Host) Drain(ctx context.Context) error {
+// Drain makes the host refuse new jobs: it writes a marker file in the login folder of the head node. Running jobs finish. SkyPilot has no node drain. The marker is empty, so the note is not used.
+func (h *Host) Drain(ctx context.Context, _ model.DrainNote) error {
 	_, err := h.link.Remote(ctx, "sh", "sh", "-c", "mkdir -p "+stateFolder+" && touch "+drainMarker)
 
 	return err

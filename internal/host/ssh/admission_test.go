@@ -54,5 +54,5 @@ func TestSubmit_AJobWithNoSlotNeverWaitsOnTheKernelFigures(t *testing.T) {
 
 	script := jobScript(t, limitConfig(20, 1.5, nil), model.Slot{})
 
-	assert.Equal(t, "true", script)
+	assert.NotContains(t, script, "/proc/")
 }

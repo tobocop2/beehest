@@ -36,6 +36,8 @@ type BuildInfo struct {
 	Registry config.Adapters
 	// Items opens the item list of a project, by the tracker that owns the list. A nil value leaves the item commands out.
 	Items map[model.TrackerName]ItemOpener
+	// Hosts drains and resumes the build hosts. A nil value leaves the host commands out.
+	Hosts HostDrains
 	// Doctor reads what the doctor command checks outside the process: the Keychain, the tools and the logins.
 	Doctor Doctor
 	// Flow opens the engine and the client of the run, status, answer, resume and cancel commands.
@@ -69,6 +71,7 @@ func newRootCommand(ctx context.Context, info BuildInfo, env map[string]string, 
 	commands := flowCommands{ctx: ctx, env: env, modules: info.Modules, version: info.Version, factory: info.Flow, items: info.Items, registry: info.Registry, ownProgram: info.OwnProgram, console: info.Console.orProcess()}
 	commands.add(root) //nolint:contextcheck // the commands hold the context of the program, and a command that sends takes its limited context from it
 	commands.addItems(root)
+	hostCommands{ctx: ctx, env: env, registry: info.Registry, drains: info.Hosts}.add(root)
 
 	return root
 }

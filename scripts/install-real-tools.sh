@@ -55,7 +55,7 @@ if [ "$node_major" -lt 22 ]; then
 	exit 1
 fi
 
-# npm ci reads the integrity hash of claude from the lock file, so the install cannot drift from the pin. The install script of claude-code puts the native binary in place, so scripts run.
+# npm ci reads the integrity hash of claude from the lock file, so the install cannot drift from the pin. Install scripts run, because the one of claude-code puts the native binary in place. The optional @github/keytar and node-pty of Gemini have install scripts too.
 npm ci --prefix "$here/real-tools" --no-audit --no-fund
 ln -sf "$here/real-tools/node_modules/.bin/claude" "$folder/claude"
 ln -sf "$here/real-tools/node_modules/.bin/gemini" "$folder/gemini"

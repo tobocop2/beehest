@@ -45,7 +45,7 @@ func splitsHostJob(jobs HostJobRunner, in ExclusiveInput) bool {
 // claimedSubmit submits the host job of a command call under the claim of the run that queued it.
 func (e *Engine) claimedSubmit(ctx context.Context, jobs HostJobRunner, in ExclusiveInput) (job model.JobID, err error) {
 	request := in.Request
-	request.SlotCount = in.SlotCount
+	request.SlotCount, request.WholeHost = in.SlotCount, in.WholeHost
 
 	err = claimedCall(ctx, e.queuedClaim(in), func(c context.Context) error {
 		job, err = jobs.Submit(c, request)

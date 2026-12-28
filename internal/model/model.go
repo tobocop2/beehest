@@ -16,6 +16,10 @@ type Runner struct {
 	Agent     Agent
 	ConfigDir string
 	Keychain  string
+	// BaseURL is the address of the model server that the CLI calls in place of its hosted service, or "".
+	BaseURL string `json:",omitempty"`
+	// APIKeyEnv names the variable of beehest that holds the key of that server, or "". The runner holds the name, never the key.
+	APIKeyEnv string `json:",omitempty"`
 }
 
 // Project is one project profile, from projects/<name>.star. Forge is empty for a project with no forge.

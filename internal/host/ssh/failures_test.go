@@ -107,7 +107,7 @@ func TestStatus_ADrainMarkerTestThatExitsWithAnotherStatusIsAnError(t *testing.T
 func TestSubmit_AStepThatFailsIsAnErrorAndStartsNoUnit(t *testing.T) {
 	t.Parallel()
 
-	for _, fail := range []map[string]int{{"test -d": failed}, {"test -e": 2}, {"mkdir": failed}} {
+	for _, fail := range []map[string]int{{"test -d": failed}, {"sh": failed}, {"mkdir": failed}} {
 		m := machineWith(fail, nil)
 		h, _, _ := newHost(t, m, config())
 
@@ -144,7 +144,7 @@ func TestACallThatNeedsTheWorkRootFailsWhenTheRootCannotBeRead(t *testing.T) {
 	assert.Equal(t, model.JobUnknown, state)
 
 	require.Error(t, h.Cancel(t.Context(), "beehest-x"))
-	require.Error(t, h.Drain(t.Context()))
+	require.Error(t, h.Drain(t.Context(), model.DrainNote{}))
 	require.Error(t, h.Resume(t.Context()))
 
 	bare, err := ssh.New("gates", config(), m.SSH())
@@ -155,8 +155,8 @@ func TestACallThatNeedsTheWorkRootFailsWhenTheRootCannotBeRead(t *testing.T) {
 func TestDrainAndResume_AFailedCommandIsAnError(t *testing.T) {
 	t.Parallel()
 
-	h, _, _ := newHost(t, machineWith(map[string]int{"touch": failed}, nil), config())
-	require.ErrorIs(t, h.Drain(t.Context()), link.ErrCommand)
+	h, _, _ := newHost(t, machineWith(map[string]int{"sh -c printf": failed}, nil), config())
+	require.ErrorIs(t, h.Drain(t.Context(), model.DrainNote{}), link.ErrCommand)
 
 	h, _, _ = newHost(t, machineWith(map[string]int{"rm": failed}, nil), config())
 	require.ErrorIs(t, h.Resume(t.Context()), link.ErrCommand)
