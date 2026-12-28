@@ -118,8 +118,7 @@ func (s *script) waitOutLimit(name string, a agentArgs, base, in PhaseInput, end
 	}
 
 	rerun := base.afterLimit(record)
-	rerun.Login, rerun.Model, rerun.OnFallback = in.Login, in.Model, in.OnFallback
-	rerun.BackoffOver = overloads >= overloadWaits-1
+	rerun.Login, rerun.Model, rerun.OnFallback, rerun.BackoffOver = in.Login, in.Model, in.OnFallback, overloads >= overloadWaits-1
 
 	moves, err := s.movesOn(a, in, rerun, *ended.Limit)
 	if moves {
