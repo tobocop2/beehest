@@ -86,6 +86,9 @@ func TestAgentStep_AResumedSessionOfTheFallbackIsRefusedWhenItReportsACost(t *te
 
 // paidCostFlow is one call with a fallback and a cost cap, then a second call.
 const paidCostFlow = `def main(item):
+    return pipeline(item)
+
+def pipeline(item):
     agent(name = "c0", prompt = "prompts/a.md", model = "paid", max_budget_usd = 5, ` + fallbackArg + `)
     agent(name = "c1", prompt = "prompts/a.md", model = "paid")
 `
