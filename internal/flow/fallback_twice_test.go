@@ -98,6 +98,33 @@ func (r *accRig) firstTwice(t *testing.T, s accShape, end twiceEnd) {
 	r.engine, r.client, r.file = r.fails(t, s.twice(), want)
 }
 
+// twiceRow is one row: the second call ended as end says, and the resume goes on with the change c.
+func (r *accRig) twiceRow(t *testing.T, s accShape, end twiceEnd, c accChange) {
+	t.Helper()
+
+	r.firstTwice(t, s, end)
+
+	before := strings.Join(end.starts(), ",")
+	require.Equal(t, before, ranOn(r.h.agents.seen()), "the starts before the resume")
+	r.costs(map[string]float64{"oc-free": 0.7, "oc-go": 1})
+	r.logins.clock.set(fallbackStart.Add(2 * time.Hour))
+	r.logins.room.Store(c.room)
+
+	err := r.goOn(t, c.text(s.twice()))
+	start, refusal := end.after(c)
+
+	assert.Equal(t, before+start, ranOn(r.h.agents.seen()), "ACC-STARTS")
+	assert.Empty(t, r.again, "a finished call started again")
+	assert.Contains(t, r.shown["one"], "-start1", "the result of the first call")
+
+	endsAs(t, err, s.child, refusal)
+
+	if refusal == "" {
+		assert.NotEmpty(t, r.shown["two"])
+		assert.NotContains(t, r.shown["two"], "-start1", "the second call has the result of the first")
+	}
+}
+
 func TestAcceptance_TheSecondOfTwoSameCallsTakesNothingFromTheFirst(t *testing.T) {
 	t.Parallel()
 
@@ -109,35 +136,7 @@ func TestAcceptance_TheSecondOfTwoSameCallsTakesNothingFromTheFirst(t *testing.T
 					eachStore(t, func(t *testing.T, base *agentRig) {
 						t.Helper()
 
-						r := newAccRig(t, base)
-						r.firstTwice(t, s, end)
-
-						before := strings.Join(end.starts(), ",")
-						require.Equal(t, before, ranOn(r.h.agents.seen()), "the starts before the resume")
-						r.costs(map[string]float64{"oc-free": 0.7, "oc-go": 1})
-						r.logins.clock.set(fallbackStart.Add(2 * time.Hour))
-						r.logins.room.Store(c.room)
-
-						err := r.goOn(t, c.text(s.twice()))
-						start, refusal := end.after(c)
-
-						assert.Equal(t, before+start, ranOn(r.h.agents.seen()), "ACC-STARTS")
-						assert.Empty(t, r.again, "a finished call started again")
-						assert.Contains(t, r.shown["one"], "-start1", "the result of the first call")
-
-						if refusal == "" {
-							require.NoError(t, err, "ACC-END")
-							assert.NotEmpty(t, r.shown["two"])
-							assert.NotContains(t, r.shown["two"], "-start1", "the second call has the result of the first")
-
-							return
-						}
-
-						if s.child {
-							refusal = againFails
-						}
-
-						assert.ErrorContains(t, err, refusal, "ACC-END")
+						newAccRig(t, base).twiceRow(t, s, end, c)
 					})
 				})
 			}

@@ -206,7 +206,7 @@ func TestLimitWait_OnlyALimitThatDoesNotBackOffMovesTheStep(t *testing.T) {
 }
 
 // TestAgentStep_AResumeKeepsTheLoginAndTheModelOnEachSideOfASwitch kills the engine after the first of two calls ran and before its result is read.
-// The pool changes while the engine is down. The first call keeps its record, and only the second call picks anew.
+// The pool changes while the engine is down. The first call keeps its record, and only the second call chooses anew.
 func TestAgentStep_AResumeKeepsTheLoginAndTheModelOnEachSideOfASwitch(t *testing.T) {
 	t.Parallel()
 
@@ -216,7 +216,7 @@ func TestAgentStep_AResumeKeepsTheLoginAndTheModelOnEachSideOfASwitch(t *testing
 		want          string
 	}{
 		{"killed on the fallback, the pool has room at the resume", time.Hour, 0, "oc-free/free-model,alice/paid"},
-		{"killed on the pick, the pool is spent at the resume", 0, time.Hour, "alice/paid,oc-free/free-model"},
+		{"killed on the own runner, the pool is spent at the resume", 0, time.Hour, "alice/paid,oc-free/free-model"},
 	}
 
 	// Each case has a database of its own: one database holds one engine at a time.
@@ -305,9 +305,9 @@ func (c *changedFallback) edit(t *testing.T, file, old, with string) {
 	c.edited.Store(true)
 }
 
-// TestResumePlace_APickOfAFallbackThatTheFileNamesNoMoreIsPickedAgain resumes a call over a file that names another fallback, or none of the old one.
+// TestResumePlace_AFallbackThatTheFileNamesNoMoreStartsNoNewTry resumes a call over a file that names another fallback, or none of the old one.
 // A new try of the call must not run on a runner that the file names nowhere, because nothing then checks that the run costs nothing.
-func TestResumePlace_APickOfAFallbackThatTheFileNamesNoMoreIsPickedAgain(t *testing.T) {
+func TestResumePlace_AFallbackThatTheFileNamesNoMoreStartsNoNewTry(t *testing.T) {
 	t.Parallel()
 
 	for name, c := range map[string]struct {
@@ -318,7 +318,7 @@ func TestResumePlace_APickOfAFallbackThatTheFileNamesNoMoreIsPickedAgain(t *test
 	}{
 		"another fallback":                         {`"oc-free"`, `"oc-other"`, false, "oc-free/free-model,oc-other/free-model,oc-other/free-model", ""},
 		"another fallback, the own runner is free": {`"oc-free"`, `"oc-other"`, true, "oc-free/free-model,oc-go/paid,oc-go/paid", ""},
-		"a comment, the pick still holds":          {"def main(item):", "# edited\ndef main(item):", false, "oc-free/free-model,oc-free/free-model", "declared free"},
+		"a comment, the file names it still":       {"def main(item):", "# edited\ndef main(item):", false, "oc-free/free-model,oc-free/free-model", "declared free"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -352,8 +352,8 @@ func TestResumePlace_APickOfAFallbackThatTheFileNamesNoMoreIsPickedAgain(t *test
 	}
 }
 
-// TestResumePlace_AnOpenPickOfAFallbackThatTheFileNamesNoMoreIsPickedAgain stops the engine while the first call runs on the fallback.
-func TestResumePlace_AnOpenPickOfAFallbackThatTheFileNamesNoMoreIsPickedAgain(t *testing.T) {
+// TestResumePlace_AKilledRunOnAFallbackThatTheFileNamesNoMoreStartsOnTheNewOne stops the engine while the first call runs on the fallback.
+func TestResumePlace_AKilledRunOnAFallbackThatTheFileNamesNoMoreStartsOnTheNewOne(t *testing.T) {
 	t.Parallel()
 	eachStore(t, func(t *testing.T, base *agentRig) {
 		t.Helper()
@@ -419,9 +419,9 @@ agent(model = "paid", prompt = "prompts/a.md", resume = v.session, name = "b")
 	})
 }
 
-// TestResumePlace_AKeptRunOfAnotherModelDoesNotKeepItsPick resumes a file that names another model for a call that ran on its own runner.
-// The kept run answers another question, so the call picks as it would without it: its runner is spent, and it takes the fallback.
-func TestResumePlace_AKeptRunOfAnotherModelDoesNotKeepItsPick(t *testing.T) {
+// TestResumePlace_AKeptRunOfAnotherModelSaysNothingAboutTheRunner resumes a file that names another model for a call that ran on its own runner.
+// The kept run answers another question, so the call chooses as it would without it: its runner is spent, and it takes the fallback.
+func TestResumePlace_AKeptRunOfAnotherModelSaysNothingAboutTheRunner(t *testing.T) {
 	t.Parallel()
 	eachStore(t, func(t *testing.T, base *agentRig) {
 		t.Helper()

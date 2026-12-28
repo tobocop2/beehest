@@ -2,7 +2,6 @@ package flow
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -278,6 +277,48 @@ func (c accChange) after(end string) (starts, refusal string) {
 	return "," + accFree, accPaid
 }
 
+// endsAs checks the end of a run that a resume went on with. An empty refusal is a good end. A parent names only the failure of its child.
+func endsAs(t *testing.T, err error, child bool, refusal string) {
+	t.Helper()
+
+	switch {
+	case refusal == "":
+		require.NoError(t, err, "ACC-END")
+	case child:
+		require.ErrorContains(t, err, againFails, "ACC-END")
+	default:
+		require.ErrorContains(t, err, refusal, "ACC-END")
+	}
+}
+
+// row is one row of the table: the call ended as end says, and the resume goes on with the change c.
+func (r *accRig) row(t *testing.T, s accShape, end string, c accChange) {
+	t.Helper()
+
+	r.first(t, s, end)
+
+	want := accFree
+	if end == accLimited || end == accLimitKilled {
+		want = accOwn + "," + accFree
+	}
+
+	require.Equal(t, want, ranOn(r.h.agents.seen()), "the starts before the resume")
+	r.costs(map[string]float64{"oc-free": 0.7, "oc-go": 1})
+	r.logins.clock.set(fallbackStart.Add(2 * time.Hour))
+
+	r.logins.standing = accSpent
+	if c.room {
+		r.logins.standing = nil
+	}
+
+	err := r.goOn(t, c.text(s.flow()))
+	starts, refusal := c.after(end)
+
+	assert.Equal(t, want+starts, ranOn(r.h.agents.seen()), "ACC-STARTS")
+
+	endsAs(t, err, s.child, refusal)
+}
+
 func TestAcceptance_AResumeRunsAnOpenCallOnARunnerOfTheFileAndAFinishedCallNever(t *testing.T) {
 	t.Parallel()
 
@@ -289,40 +330,31 @@ func TestAcceptance_AResumeRunsAnOpenCallOnARunnerOfTheFileAndAFinishedCallNever
 					eachStore(t, func(t *testing.T, base *agentRig) {
 						t.Helper()
 
-						r := newAccRig(t, base)
-						r.first(t, s, end)
-
-						want := accFree
-						if end == accLimited || end == accLimitKilled {
-							want = accOwn + "," + accFree
-						}
-
-						require.Equal(t, want, ranOn(r.h.agents.seen()), "the starts before the resume")
-						r.costs(map[string]float64{"oc-free": 0.7, "oc-go": 1})
-						r.logins.clock.set(fallbackStart.Add(2 * time.Hour))
-
-						r.logins.standing = accSpent
-						if c.room {
-							r.logins.standing = nil
-						}
-
-						err := r.goOn(t, c.text(s.flow()))
-						starts, refusal := c.after(end)
-
-						assert.Equal(t, want+starts, ranOn(r.h.agents.seen()), "ACC-STARTS")
-
-						if refusal == "" {
-							assert.NoError(t, err, "ACC-END")
-						} else if s.child {
-							assert.ErrorContains(t, err, againFails, "ACC-END")
-						} else {
-							assert.ErrorContains(t, err, refusal, "ACC-END")
-						}
+						newAccRig(t, base).row(t, s, end, c)
 					})
 				})
 			}
 		}
 	}
+}
+
+// resumeEach resumes the run once for each fallback runner in files and returns the last end. An empty runner is a resume with no change. starts lists the start before the first resume, and then one for each resume.
+func (r *accRig) resumeEach(t *testing.T, s accShape, files, starts []string) error {
+	t.Helper()
+
+	var err error
+
+	for i, runner := range files {
+		text := ""
+		if runner != "" {
+			text = strings.Replace(s.flow(), `"oc-free"`, `"`+runner+`"`, 1)
+		}
+
+		err = r.goOn(t, text)
+		assert.Equal(t, strings.Join(starts[:i+2], ","), ranOn(r.h.agents.seen()), "ACC-STARTS after resume %d", i+1)
+	}
+
+	return err
 }
 
 // Each resume gives the call one new try, on the runner that the file of that resume names. The last file names the first fallback again.
@@ -349,19 +381,7 @@ func TestAcceptance_ASecondAndAThirdResumeFollowTheFileOfEach(t *testing.T) {
 
 					r.engine, r.client, r.file = r.fails(t, s.flow(), want)
 
-					var err error
-
-					for i, runner := range c.files {
-						text := ""
-						if runner != "" {
-							text = strings.Replace(s.flow(), `"oc-free"`, `"`+runner+`"`, 1)
-						}
-
-						err = r.goOn(t, text)
-						assert.Equal(t, strings.Join(c.starts[:i+2], ","), ranOn(r.h.agents.seen()), fmt.Sprintf("ACC-STARTS after resume %d", i+1))
-					}
-
-					assert.NoError(t, err, "ACC-END")
+					require.NoError(t, r.resumeEach(t, s, c.files, c.starts), "ACC-END")
 				})
 			})
 		}
@@ -396,7 +416,7 @@ func TestAcceptance_ARefusedCostStaysRefusedAndStartsNothing(t *testing.T) {
 					err := r.goOn(t, c.text(s.flow()))
 
 					assert.Equal(t, accFree, ranOn(r.h.agents.seen()), "ACC-STARTS")
-					assert.ErrorContains(t, err, want, "ACC-END")
+					require.ErrorContains(t, err, want, "ACC-END")
 				})
 			})
 		}
