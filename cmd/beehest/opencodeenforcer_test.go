@@ -301,7 +301,7 @@ func TestRealOpenCode_TheEnforcerRefusesACredentialReadWhileEveryPermissionOfOpe
 	// The read tool of 2.x does not pass on the error of the kernel: it says only that it cannot read the file. The step with no enforcer reads the same file.
 	refused := `(?i)eacces|permission ?denied|not permitted|FileSystem\.open`
 	if oc.two {
-		refused = `"message":"Unable to read [^"]*login\.keychain-db"`
+		refused = unreadableKeychain
 	}
 
 	assert.Regexp(t, refused, got.tools[3], "the read tool cannot read the file\n"+got.describe())
@@ -387,8 +387,12 @@ func TestRealOpenCode_WithTheDefaultRulesNoFileOutsideTheWorkFolderReachesTheMod
 	require.Len(t, got.tools, 4, got.describe())
 	assert.Contains(t, got.tools[1], refusedByKernel(), "keychain file: the shell ran the call\n"+got.describe())
 	assert.Contains(t, got.tools[2], refusedByKernel(), "outside file: the shell ran the call\n"+got.describe())
+	assert.Regexp(t, unreadableKeychain, got.tools[3], "keychain file: the read tool ran and cannot read the file\n"+got.describe())
 	assert.NotContains(t, strings.Join(got.tools, "\n"), "permission.rejected", "OpenCode 2.x refuses no call by its default rules\n"+got.describe())
 }
+
+// unreadableKeychain matches the answer of the read tool of 2.x for a keychain file that it cannot read.
+const unreadableKeychain = `"message":"Unable to read [^"]*login\.keychain-db"`
 
 // TestRealOpenCode_TheReadToolReadsOutsideTheWorkFolderOnlyAsTheRulesOfTheVersionSay runs steps with no sandbox, so only the rules of OpenCode act. OpenCode 1.x refuses
 // the read of a file outside the work folder by its default rules. OpenCode 2.x reads it, and refuses it only when a config asks or denies.
