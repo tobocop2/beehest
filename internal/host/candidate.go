@@ -25,6 +25,8 @@ type Candidate struct {
 	Ready bool
 	// Low is true for a host that is up and not draining, and whose free space is under its disk floor.
 	Low bool
+	// Closed says why a host that answered is not ready. It is empty for a ready host and for a host that did not answer.
+	Closed string
 	// Reserved is true while one job has the whole host or waits for it.
 	Reserved bool
 	// Over is true for a host over its own target_load or max_memory_pressure. A limit that is not set is never passed.
@@ -68,12 +70,23 @@ func readCandidate(ctx context.Context, asked Asked, timeout time.Duration) Cand
 		candidate.Err = fmt.Errorf("read the host: %w", err)
 	}
 
-	if status.State == model.HostUp {
-		space := spaceOf(status.Disk, floorGB)
-		candidate.Ready, candidate.Low = space == nil, errors.Is(space, ErrDiskLow)
+	return candidate.placed(status, floorGB).rated(load, asked.Limits)
+}
+
+// placed is the candidate with what its state and its disk say about a new gate.
+func (c Candidate) placed(status model.HostStatus, floorGB int) Candidate {
+	space := spaceOf(status.Disk, floorGB)
+
+	switch {
+	case status.State == model.HostUp && space == nil:
+		c.Ready = true
+	case status.State == model.HostUp:
+		c.Low, c.Closed = errors.Is(space, ErrDiskLow), space.Error()
+	case status.State != "":
+		c.Closed = "the host is " + string(status.State)
 	}
 
-	return candidate.rated(load, asked.Limits)
+	return c
 }
 
 // spaceOf is belowFloor for a host that has a floor. A floor of zero is none.

@@ -254,3 +254,25 @@ func TestReadHosts_AHostUnderItsFloorSaysWhatItsCleanupDoes(t *testing.T) {
 		assert.Nil(t, readOne(t, one).DiskLow, "a host over its floor: %s", name)
 	}
 }
+
+func TestReadCandidates_AHostThatIsNotReadySaysWhy(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		change func(*model.HostStatus)
+		want   string
+	}{
+		"ready":           {func(s *model.HostStatus) { s.Disk.FreeBytes = 60 * gb }, ""},
+		"under the floor": {func(*model.HostStatus) {}, "10 GB free, floor 50 GB: " + host.ErrDiskLow.Error()},
+		"unreadable disk": {func(s *model.HostStatus) { s.Disk.Readable = false }, host.ErrDiskRead.Error()},
+		"draining":        {func(s *model.HostStatus) { s.State = model.HostDraining }, "the host is draining"},
+		"absent":          {func(s *model.HostStatus) { s.State = model.HostAbsent }, "the host is absent"},
+	} {
+		h := cleaning(10)
+		tc.change(&h.status)
+
+		got := candidateOf(t, host.WithDiskFloor(h, 50), host.Admission{})
+		assert.Equal(t, tc.want, got.Closed, name)
+		assert.Equal(t, tc.want == "", got.Ready, name)
+	}
+}
