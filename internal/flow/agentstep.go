@@ -709,8 +709,7 @@ func (s *script) attempt(name string, a agentArgs, in *PhaseInput, try int) (ste
 // runPastLimits runs a new phase of one try after each cap stop and each provider limit, and returns the first run that neither stopped. Each limit rerun starts from base.
 // A rerun after a limit carries the start of the tracked files that the run before it read, so it does not read the folder that run changed.
 func (s *script) runPastLimits(name string, call *PhaseInput, try int) (PhaseOutput, error) {
-	base := *call
-	look, in, counts := 0, base, limitCounts{}
+	look, in, base, counts := 0, *call, *call, limitCounts{}
 
 	for {
 		ended, err := s.runOnce(name, in)
