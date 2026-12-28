@@ -9,8 +9,8 @@ Pick one way.
 ```bash
 brew install --cask tobocop2/tap/beehest   # macOS
 curl -fsSL https://tobocop2.github.io/beehest/install.sh | sh   # macOS and Linux, no package manager
-docker run --rm ghcr.io/tobocop2/beehest:0.1.0-alpha.15 --version   # any platform with Docker
-nix --extra-experimental-features 'nix-command flakes' profile install github:tobocop2/beehest/v0.1.0-alpha.15   # Linux and macOS with Nix
+docker run --rm ghcr.io/tobocop2/beehest:0.1.0-alpha.16 --version   # any platform with Docker
+nix --extra-experimental-features 'nix-command flakes' profile install github:tobocop2/beehest/v0.1.0-alpha.16   # Linux and macOS with Nix
 go install github.com/tobocop2/beehest/cmd/beehest@latest   # Linux and macOS with Go 1.27 or later
 ```
 
