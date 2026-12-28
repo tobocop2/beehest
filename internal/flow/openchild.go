@@ -157,7 +157,7 @@ func (o *childOpener) startOptions() []dbos.WorkflowOption {
 func (n resumeNote) canceledIn(id string) int { return max(n.Raised[id], n.Moved[id]) }
 
 // takesBack reports whether the resumed run opens the child again: the child failed, or a raise or a move canceled it, and this resume did not open it yet.
-// A stamp whose open did not reach the rewind takes nothing back, also when an earlier resume wrote it.
+// A stamped end that the child still has is an open that stopped before its rewind, in this resume or in an earlier one, and the run does that open again.
 func (o *childOpener) takesBack(row dbos.WorkflowStatus) (bool, error) {
 	state := stateOf(row.Status)
 	if o == nil || o.note.Number == 0 || (state != runFailed && state != runCancelled) {
@@ -169,26 +169,27 @@ func (o *childOpener) takesBack(row dbos.WorkflowStatus) (bool, error) {
 		return false, fmt.Errorf("read the stamp of run %s: %w", row.ID, err)
 	}
 
-	before := 0
-	if stamp.Run == o.note.Run {
-		before = stamp.Number
-	}
-
-	if stamp.stopped(o.note.Run, row) {
-		before--
-	}
-
-	if before == o.note.Number {
-		return false, nil
-	}
-
-	if state == runCancelled && o.note.canceledIn(row.ID) <= before {
+	if !stamp.stopped(o.note.Run, row) && !o.isDue(state, row.ID, stamp) {
 		return false, nil
 	}
 
 	replaced, err := o.replaced(row)
 
 	return !replaced, err
+}
+
+// isDue reports whether the end of the child is from before this resume, and is a failure or the cancel of a raise or of a move that no resume took back.
+func (o *childOpener) isDue(state RunState, id string, stamp openedStamp) bool {
+	opened := 0
+	if stamp.Run == o.note.Run {
+		opened = stamp.Number
+	}
+
+	if opened == o.note.Number {
+		return false
+	}
+
+	return state != runCancelled || o.note.canceledIn(id) > opened
 }
 
 // replaced reports whether a gather of this run, or of the run that started the child, started a later attempt of the item.
