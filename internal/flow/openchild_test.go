@@ -281,6 +281,10 @@ func TestOpenChild_ACancelBesideTheStartLeavesNoOpenChild(t *testing.T) {
 			rig.engine = rig.h.engineWith(t, gate.over)
 			receive(t, gate.reached)
 
+			taken, err := lockFile(rig.client.dir, probeLockName).TryLock()
+			require.NoError(t, err)
+			require.False(t, taken, "the run holds the lock before the rewind of the child")
+
 			canceled := make(chan error, 1)
 
 			go func() { canceled <- rig.client.Cancel(testItem) }()
@@ -291,6 +295,54 @@ func TestOpenChild_ACancelBesideTheStartLeavesNoOpenChild(t *testing.T) {
 			require.Error(t, rig.ends(t, childOne), "the cancel reached the child that the run opened")
 			require.Equal(t, dbos.WorkflowStatusCancelled, rig.status(t, testRun))
 		})
+	})
+}
+
+// TestOpenChild_ARunThatIsCanceledOpensNoChild has the cancel come between the look at the child and the lock.
+func TestOpenChild_ARunThatIsCanceledOpensNoChild(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		rig := newStaleRig(t, base, openCrashFlow(), map[string]int{"21": 1, "22": 1})
+		require.NoError(t, rig.client.Cancel(testItem))
+		require.Equal(t, dbos.WorkflowStatusCancelled, rig.status(t, testRun))
+
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		opener := &childOpener{client: rig.engine.asClient(), note: resumeNote{Run: testRun, Number: 1}}
+		opened, err := opener.open(ctx, childOne)
+		require.ErrorIs(t, err, context.Canceled)
+		require.False(t, opened)
+		require.Equal(t, dbos.WorkflowStatusError, rig.status(t, childOne))
+	})
+}
+
+// TestResumeChild_AFailedChildThatNoStepReadsRunsAgain has a child that the run starts and never waits for.
+func TestResumeChild_AFailedChildThatNoStepReadsRunsAgain(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		again := newAgainRig(t, base, nil)
+		again.childFails[testItem], again.childFails["21"] = 1, 1
+
+		rig := &staleRig{againRig: again, flow: bodyFlow("spawn(items = [\"21\"], entry = \"w\")\ncommand(run = [\"ended\"])\n"+staleOwn) + staleWorker}
+		again.h.commands.before = func(ctx context.Context, q CommandRequest) error {
+			if q.Run[0] == "ended" {
+				waitOn(t, condition(func() bool { return rig.childStarts("21", 1) == 1 }))
+			}
+
+			return again.command(ctx, q)
+		}
+		rig.engine, rig.client, rig.file = again.fails(t, rig.flow, "")
+		require.Error(t, rig.ends(t, childOne))
+
+		require.NoError(t, rig.client.Resume(testItem))
+		require.NoError(t, rig.ends(t, testRun))
+		require.NoError(t, rig.ends(t, childOne))
+		require.Equal(t, 2, rig.childStarts("21", 1))
 	})
 }
 
