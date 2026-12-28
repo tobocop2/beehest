@@ -125,13 +125,24 @@ func (r *accRig) twiceRow(t *testing.T, s accShape, end twiceEnd, c accChange) {
 	}
 }
 
-func TestAcceptance_TheSecondOfTwoSameCallsTakesNothingFromTheFirst(t *testing.T) {
+func TestAcceptance_TheSecondOfTwoSameCallsRefusedTakesNothingFromTheFirst(t *testing.T) {
 	t.Parallel()
+	twiceTable(t, false)
+}
+
+func TestAcceptance_TheSecondOfTwoSameCallsKilledTakesNothingFromTheFirst(t *testing.T) {
+	t.Parallel()
+	twiceTable(t, true)
+}
+
+// twiceTable runs the rows whose second call was killed, or the rows whose second call was refused.
+func twiceTable(t *testing.T, killed bool) {
+	t.Helper()
 
 	for i, s := range twiceShapes {
 		for j, end := range twiceEnds {
 			for k, c := range accChanges {
-				if !runsRow(i+j+k, len(twiceShapes)) {
+				if end.killed != killed || !runsRow(i+j+k, len(twiceShapes)) {
 					continue
 				}
 
