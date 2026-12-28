@@ -47,6 +47,16 @@ func reservedReading(one float64) model.HostLoad {
 	return load
 }
 
+// lowReading is a reading with 10 GB of free space. A unit that is not empty has the whole host.
+func lowReading(one float64, unit string, cleanup model.CleanupState) model.HostLoad {
+	load := reading(one, 0)
+	load.Disk = model.DiskReading{FreeBytes: 10 * gb, Readable: true}
+	load.Whole = model.WholeHostUse{Held: unit != "", Unit: unit}
+	load.Cleanup.State = cleanup
+
+	return load
+}
+
 func TestVerdict_ReturnsTheWordForEachRowOfTheRuling(t *testing.T) {
 	t.Parallel()
 
@@ -66,6 +76,12 @@ func TestVerdict_ReturnsTheWordForEachRowOfTheRuling(t *testing.T) {
 		{"reserved_beats_overloaded", host.VerdictInput{State: model.HostUp, Load: reservedReading(9)}, host.VerdictReserved},
 		{"reserved_beats_busy_and_underused", host.VerdictInput{Caps: verdictCaps, Load: reservedReading(0.1)}, host.VerdictReserved},
 		{"a_wait_for_the_whole_host_is_not_reserved", host.VerdictInput{State: model.HostUp, Caps: verdictCaps, Load: model.HostLoad{One: 3, Cores: 4, Waiting: 1, Whole: model.WholeHostUse{Waiting: true}}}, host.VerdictBusy},
+		{"reserved_beats_disk_low", host.VerdictInput{State: model.HostUp, FloorGB: 50, Load: lowReading(9, "beehest-a", model.CleanupEnded)}, host.VerdictReserved},
+		{"the_cleanup_of_a_host_under_its_floor_is_disk_low", host.VerdictInput{State: model.HostUp, FloorGB: 50, Load: lowReading(9, "beehest-cleanup", model.CleanupRunning)}, host.VerdictDiskLow},
+		{"the_cleanup_of_a_host_over_its_floor_is_reserved", host.VerdictInput{State: model.HostUp, FloorGB: 5, Load: lowReading(9, "beehest-cleanup", model.CleanupRunning)}, host.VerdictReserved},
+		{"draining_beats_disk_low", host.VerdictInput{State: model.HostDraining, FloorGB: 50, Load: lowReading(9, "", "")}, host.VerdictDraining},
+		{"disk_low_beats_overloaded", host.VerdictInput{State: model.HostUp, FloorGB: 50, Load: lowReading(9, "", "")}, host.VerdictDiskLow},
+		{"a_host_with_no_floor_is_never_disk_low", host.VerdictInput{State: model.HostUp, Load: lowReading(0.1, "", "")}, host.VerdictIdle},
 		{"overloaded_over_the_default_limit", host.VerdictInput{State: model.HostUp, Load: reading(4.04, 0)}, host.VerdictOverloaded},
 		{"not_overloaded_exactly_at_the_default_limit", host.VerdictInput{State: model.HostUp, Load: reading(4, 0)}, host.VerdictIdle},
 		{"overloaded_beats_busy_by_a_held_slot", host.VerdictInput{Caps: verdictCaps, Load: reading(6, 0, model.DefaultClass)}, host.VerdictOverloaded},

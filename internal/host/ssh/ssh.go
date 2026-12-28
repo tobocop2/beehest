@@ -76,6 +76,7 @@ type Host struct {
 	nonce  func() string
 	bank   func(ctx context.Context) error
 	engine *jobwait.Engine
+	clock  jobwait.Clock
 
 	readTimeout time.Duration
 
@@ -129,7 +130,7 @@ func New(target string, config model.HostConfig, ssh proc.Runner, opts ...Option
 		return nil, err
 	}
 
-	h.nonce, h.bank, h.readTimeout = set.nonce, set.bank, set.readTimeout
+	h.nonce, h.bank, h.readTimeout, h.clock = set.nonce, set.bank, set.readTimeout, set.clock
 	h.engine = jobwait.New(scheduler{h}, h.release, h.reap, set.clock, jobwait.ScopedBank(set.bank, h.bankFolder), time.Duration(config.StaleMinutes)*time.Minute, jobwait.Limits{LostAfter: config.LostAfter, StopLimit: config.StopLimit}, set.log)
 
 	return h, nil
