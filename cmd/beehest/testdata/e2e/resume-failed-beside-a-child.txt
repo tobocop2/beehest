@@ -1,5 +1,5 @@
 # beehest resume --failed --on-this-file is refused while a run that the failed run started is still going.
-# The commands that the refusal names, typed as they are printed, finish the item on the changed file.
+# A wait for that run and then the command of the refusal, typed as it is printed, finish the item on the changed file.
 isolate
 
 exec git init -q -b main origin
@@ -26,11 +26,9 @@ replace flow/spawn.star 'fail("the check is missing")' 'command(name = "check", 
 stdout 'kid-1-r1, a run below item-fix-parent-r1, still runs, .*\. Run beehest cancel kid-1 to end it, or wait until it ends\. Then run beehest resume fix-parent --on-this-file$'
 stdout '0 resumed, 0 skipped, 1 refused'
 
-exists state/owners/item-kid-1-r1
-exec beehestreal cancel kid-1
+# The refusal offers a second way: wait until the child ends.
 cp body.txt release
-# The engine of serve frees the claim of the canceled child after the command of the child ends.
-exec sh freed.sh
+waitstatus 'item-kid-1-r1	done'
 exec beehestreal resume fix-parent --on-this-file
 waitstatus 'item-fix-parent-r1	done'
 exec beehestreal status
@@ -39,10 +37,6 @@ exec beehestreal status
 kill -INT serve
 wait serve
 
--- freed.sh --
-n=0
-while [ -e state/owners/item-kid-1-r1 ] && [ "$n" -lt 600 ]; do sleep 0.1; n=$((n + 1)); done
-[ ! -e state/owners/item-kid-1-r1 ]
 -- origin/readme.txt --
 The source repository.
 -- body.txt --
