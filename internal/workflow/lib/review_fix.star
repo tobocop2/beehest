@@ -73,7 +73,12 @@ def _checked_steps(steps, design_prompt):
         if type(runner) != "string":
             fail("REFUSE: the runner of the %s step of review_fix is %r, of type %s. Write a runner name, or an empty text for the pool." % (name, runner, type(runner)))
 
-        result[name] = {"model": model, "runner": runner, "fallback": entry.get("fallback")}
+        # A fallback may name its model family, as a step does. The agent step takes no family.
+        fallback = entry.get("fallback")
+        if type(fallback) == "dict":
+            fallback = {key: fallback[key] for key in fallback if key != "family"}
+
+        result[name] = {"model": model, "runner": runner, "fallback": fallback}
 
     return result
 

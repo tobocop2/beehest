@@ -123,12 +123,6 @@ func TestLimitWait_OnlyALimitThatDoesNotBackOffMovesTheStep(t *testing.T) {
 func TestAgentStep_AResumeKeepsTheLoginAndTheModelOnEachSideOfASwitch(t *testing.T) {
 	t.Parallel()
 
-	storetest.OnEachBackend(t, runAgentStep_AResumeKeepsTheLoginAndTheModelOnEachSideOfASwitch)
-}
-
-func runAgentStep_AResumeKeepsTheLoginAndTheModelOnEachSideOfASwitch(t *testing.T, database config.Database) {
-	t.Helper()
-
 	cases := []struct {
 		name          string
 		before, after time.Duration
@@ -138,40 +132,43 @@ func runAgentStep_AResumeKeepsTheLoginAndTheModelOnEachSideOfASwitch(t *testing.
 		{"killed on the pick, the pool is spent at the resume", 0, time.Hour, "alice/paid,oc-free/free-model"},
 	}
 
+	// Each case has a database of its own: one database holds one engine at a time.
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 
-			rig := newAgentRig(t)
-			rig.h.opts.Database = database
-			logins := &spentPool{clock: &fallbackClock{}}
-			logins.clock.set(fallbackStart)
+			storetest.OnEachBackend(t, func(t *testing.T, database config.Database) {
+				rig := newAgentRig(t)
+				rig.h.opts.Database = database
+				logins := &spentPool{clock: &fallbackClock{}}
+				logins.clock.set(fallbackStart)
 
-			if c.before > 0 {
-				logins.until = fallbackStart.Add(c.before)
-			}
+				if c.before > 0 {
+					logins.until = fallbackStart.Add(c.before)
+				}
 
-			rig.h.wall = logins.clock.now
-			rig.h.picker = logins
-			rig.reply("", exited)
+				rig.h.wall = logins.clock.now
+				rig.h.picker = logins
+				rig.reply("", exited)
 
-			call := `agent(name = "%s", prompt = "prompts/a.md", model = "paid", ` + fallbackArg + `)`
-			file := flowFile(t, "def main(item):\n    "+fmt.Sprintf(call, "c0")+"\n    "+fmt.Sprintf(call, "c1")+"\n", "Do the work.\n")
+				call := `agent(name = "%s", prompt = "prompts/a.md", model = "paid", ` + fallbackArg + `)`
+				file := flowFile(t, "def main(item):\n    "+fmt.Sprintf(call, "c0")+"\n    "+fmt.Sprintf(call, "c1")+"\n", "Do the work.\n")
 
-			rig.crashAfterThePhaseEnded(t, file)
+				rig.crashAfterThePhaseEnded(t, file)
 
-			// The pool is now the other way round: room for the first case, spent for the second.
-			logins.clock.set(fallbackStart.Add(2 * time.Hour))
+				// The pool is now the other way round: room for the first case, spent for the second.
+				logins.clock.set(fallbackStart.Add(2 * time.Hour))
 
-			if c.after > 0 {
-				logins.until = logins.clock.now().Add(c.after)
-			}
+				if c.after > 0 {
+					logins.until = logins.clock.now().Add(c.after)
+				}
 
-			_, err := rig.h.engine(t).RunFile(testItem, testProject, file, modeOff())
+				_, err := rig.h.engine(t).RunFile(testItem, testProject, file, modeOff())
 
-			require.NoError(t, err)
-			assert.Equal(t, c.want, ranOn(rig.h.agents.seen()), "no call runs twice, and the finished call keeps its login and its model")
-			assert.Equal(t, 2, logins.pickCount, "the resume picks no login for the finished call")
+				require.NoError(t, err)
+				assert.Equal(t, c.want, ranOn(rig.h.agents.seen()), "no call runs twice, and the finished call keeps its login and its model")
+				assert.Equal(t, 2, logins.pickCount, "the resume picks no login for the finished call")
+			})
 		})
 	}
 }

@@ -475,7 +475,7 @@ A kept result is for the base that its gate read. The loop does not compare the 
 
 #### The steps and the limits
 
-The library holds no model name. The argument `steps` of `review_fix` is a dict from a step name to `{"model": text, "runner": text}`. The entries `implement`, `review` and `fix` are required. `design` is required when the call has a `design_prompt`. `fix_late` is optional. A missing or blank model is a refusal that names the step. A runner that is empty or left out means the pool pick. A step with a runner never reads the pool, so the usage caps of the pool do not apply to it, for a Claude runner too.
+The library holds no model name. The argument `steps` of `review_fix` is a dict from a step name to `{"model": text, "runner": text}`. The entries `implement`, `review` and `fix` are required. `design` is required when the call has a `design_prompt`. `fix_late` is optional. A missing or blank model is a refusal that names the step. A runner that is empty or left out means the pool pick. An entry may also hold `fallback`, the fallback of its agent calls (see the `fallback` keyword of `agent`). The library drops a `family` in it. A step with a runner never reads the pool, so the usage caps of the pool do not apply to it, for a Claude runner too.
 
 The four limits are arguments of `review_fix`. The constants of the same names in capitals are the defaults.
 
