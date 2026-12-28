@@ -43,6 +43,11 @@ type openedStamp struct {
 	Ended  int64  `json:"ended,omitempty"`
 }
 
+// stopped reports whether the open that the run stamped on the child stopped before its rewind: the child still has the completion time of the stamp.
+func (s openedStamp) stopped(id string, row dbos.WorkflowStatus) bool {
+	return s.Run == id && s.Ended == row.CompletedAt.UnixMilli()
+}
+
 // resumeNoteOf reads the note of the last resume of the run, or an empty note when no resume wrote one.
 func resumeNoteOf(row dbos.WorkflowStatus) (resumeNote, error) {
 	var note resumeNote
@@ -152,7 +157,7 @@ func (o *childOpener) startOptions() []dbos.WorkflowOption {
 func (n resumeNote) canceledIn(id string) int { return max(n.Raised[id], n.Moved[id]) }
 
 // takesBack reports whether the resumed run opens the child again: the child failed, or a raise or a move canceled it, and this resume did not open it yet.
-// A stamp of this resume with the completion time that the row still has is an open that stopped before its rewind.
+// A stamp whose open did not reach the rewind takes nothing back, also when an earlier resume wrote it.
 func (o *childOpener) takesBack(row dbos.WorkflowStatus) (bool, error) {
 	state := stateOf(row.Status)
 	if o == nil || o.note.Number == 0 || (state != runFailed && state != runCancelled) {
@@ -169,12 +174,12 @@ func (o *childOpener) takesBack(row dbos.WorkflowStatus) (bool, error) {
 		before = stamp.Number
 	}
 
-	if before == o.note.Number {
-		if stamp.Ended != row.CompletedAt.UnixMilli() {
-			return false, nil
-		}
-
+	if stamp.stopped(o.note.Run, row) {
 		before--
+	}
+
+	if before == o.note.Number {
+		return false, nil
 	}
 
 	if state == runCancelled && o.note.canceledIn(row.ID) <= before {
@@ -293,12 +298,10 @@ func (o *childOpener) openHeld(id string) (bool, error) {
 	return true, o.client.reopenClaimed(row, opts...)
 }
 
-// dropDead gives back the claim that an open of this resume took before the engine stopped. The child did not start, so nothing else gives it back.
+// dropDead gives back the claim that an open of this run took before the engine stopped. The child did not start, so nothing else gives it back.
 func (o *childOpener) dropDead(row dbos.WorkflowStatus) error {
 	var stamp openedStamp
-
-	found, err := decodeAttribute(row, openedAttribute, &stamp)
-	if err != nil || !found || stamp.Run != o.note.Run || stamp.Number != o.note.Number {
+	if _, err := decodeAttribute(row, openedAttribute, &stamp); err != nil || !stamp.stopped(o.note.Run, row) {
 		return err
 	}
 
