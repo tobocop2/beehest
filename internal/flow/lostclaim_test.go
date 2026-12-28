@@ -492,6 +492,7 @@ func TestLostClaim_AGateHeldInTheMomentOfTheCancelIsHeldAfterTheResume(t *testin
 	h, engine := runWithLostClaim(t)
 	client := h.client(t, testVersion)
 	execStore(t, engine, `UPDATE workflow_status SET queue_name = '`+heldQueueName+`' WHERE workflow_uuid = '`+lostGateRows(t, engine)[0].ID+`'`)
+	require.NoError(t, client.reopenCutGates(stepsOf(t, engine)), "a resume that stops after the gate")
 
 	handle := resumeRun(t, engine, client)
 	row := lostGateRows(t, engine)[0]
