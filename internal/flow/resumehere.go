@@ -510,6 +510,7 @@ func (c *Client) pinEnded(item string, last run, pin []workflow.PinnedFile) erro
 }
 
 // requireNoRunningChild refuses a run with an item run below it that a live engine runs. With no engine none runs, and the next engine opens each child with the new pin. The caller holds probe.lock.
+// The refusal is no ErrWrongState: `beehest resume --failed` skips a run of that kind as one that another process resumed, and this one waits for the user.
 func (c *Client) requireNoRunningChild(item string, last run) error {
 	running, _, err := engineStateHeld(c.dir)
 	if err != nil || !running {
@@ -523,8 +524,8 @@ func (c *Client) requireNoRunningChild(item string, last run) error {
 
 	for _, row := range below {
 		if row.Name == itemName && row.Status == dbos.WorkflowStatusPending {
-			return fmt.Errorf("%w: %s, a child of %s, still runs on the workflow file from before the change. Wait until it ends, or cancel it, then run beehest resume %s again with the same flags",
-				ErrWrongState, row.ID, last.Status.ID, item)
+			return fmt.Errorf("%s, a child of %s, still runs on the workflow file from before the change. Wait until it ends, or cancel it, then run beehest resume %s again with the same flags",
+				row.ID, last.Status.ID, item)
 		}
 	}
 

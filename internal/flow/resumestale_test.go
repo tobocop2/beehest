@@ -275,12 +275,17 @@ func TestResumeStale_ARunningChildKeepsTheRunOffTheNewFile(t *testing.T) {
 					rig.client.flow = (&forkFault{list: hidesOnce("item-21-r1")}).over(store)
 				}
 
-				require.ErrorContains(t, rig.client.ResumeOnThisFile(testItem), staleRunning)
+				err := rig.client.ResumeOnThisFile(testItem)
+				require.ErrorContains(t, err, staleRunning)
+				require.NotErrorIs(t, err, ErrWrongState, "resume --failed counts the run as refused, not as skipped")
 
 				rig.client.flow = store
 				row, err := rig.client.row(testRun)
 				require.NoError(t, err)
 				require.Equal(t, dbos.WorkflowStatusError, row.Status, "the run stays as it ended")
+
+				_, pinned := pinAttributeOf(t, rig.client, testRun)
+				require.Equal(t, late, pinned, "the first look comes before the pin")
 
 				close(free)
 				require.ErrorContains(t, rig.ends(t, "item-21-r1"), "fake failure")
@@ -290,6 +295,43 @@ func TestResumeStale_ARunningChildKeepsTheRunOffTheNewFile(t *testing.T) {
 			})
 		})
 	}
+}
+
+// TestResumeStale_OnlyAChildThatAnEngineRunsRefusesTheNewFile reads the running child as each kind of row that holds no script of the old file, and asks for a folder that no engine holds.
+func TestResumeStale_OnlyAChildThatAnEngineRunsRefusesTheNewFile(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		rig, free := newHeldRig(t, base)
+		client, store, dir := rig.client, rig.client.flow, rig.client.dir
+
+		last, err := client.newest(testItem)
+		require.NoError(t, err)
+		require.ErrorContains(t, client.requireNoRunningChild(testItem, last), staleRunning)
+
+		for name, change := range map[string]func(*dbos.WorkflowStatus){
+			"a queued child": func(row *dbos.WorkflowStatus) { row.Status = dbos.WorkflowStatusEnqueued },
+			"a phase":        func(row *dbos.WorkflowStatus) { row.Name = phaseName },
+		} {
+			client.flow = (&forkFault{list: func(rows []dbos.WorkflowStatus, err error) ([]dbos.WorkflowStatus, error) {
+				for i := range rows {
+					change(&rows[i])
+				}
+
+				return rows, err
+			}}).over(store)
+			require.NoError(t, client.requireNoRunningChild(testItem, last), name)
+		}
+
+		client.flow, client.dir = store, t.TempDir()
+		require.NoError(t, client.requireNoRunningChild(testItem, last), "no engine runs the child")
+
+		client.dir = dir
+
+		close(free)
+		require.ErrorContains(t, rig.ends(t, "item-21-r1"), "fake failure")
+	})
 }
 
 // newHeldRig is a run that failed beside its child 21, which stays in its first command until free is closed and then fails once.
@@ -357,7 +399,12 @@ func TestResumeStale_AStoreThatFailsStopsTheResume(t *testing.T) {
 			require.ErrorContains(t, call.do(), want)
 		}
 
-		client.flow, client.dir = store, rig.file
+		client.flow = store
+		found, err := client.lastAttempts(testRun, []dbos.StepInfo{{ChildWorkflowID: "item-77-r1"}})
+		require.NoError(t, err)
+		require.Equal(t, map[string]string{items[0]: runs[0], "77": "item-77-r1"}, found, "the rows of the run and a child that only a step names")
+
+		client.dir = rig.file
 		require.ErrorContains(t, client.requireNoRunningChild(testItem, last), "engine.lock")
 
 		client.dir = dir
