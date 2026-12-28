@@ -15,8 +15,8 @@ import (
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/ledger"
-	"github.com/tobocop2/beehest/internal/local"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/store/local"
 )
 
 // Each builder of the engine counts the calls of a runner from the ledger of that engine. One recorded call spends the window of oc-1, so the call

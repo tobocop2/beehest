@@ -138,6 +138,8 @@ func TestAgentStep_AResumeKeepsTheLoginAndTheModelOnEachSideOfASwitch(t *testing
 			t.Parallel()
 
 			storetest.OnEachBackend(t, func(t *testing.T, database config.Database) {
+				t.Helper()
+
 				rig := newAgentRig(t)
 				rig.h.opts.Database = database
 				logins := &spentPool{clock: &fallbackClock{}}
