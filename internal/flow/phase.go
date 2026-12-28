@@ -111,6 +111,9 @@ type PhaseInput struct {
 	// FallbackRunner and FallbackModel are the free runner and model that a spent limit moves the step to. They are left out for a call with no fallback.
 	FallbackRunner string `json:"fallback_runner,omitempty"`
 	FallbackModel  string `json:"fallback_model,omitempty"`
+	// OnFallback says that this run is on the free fallback: its CLI must report no cost, and its session stays there. It is a fact of the pick of the login.
+	// The file of a resume can name another fallback, so no code compares the login with the name of the file to know it.
+	OnFallback bool `json:"on_fallback,omitempty"`
 	// SkillLine starts the prompt and FallbackSkillLine takes its place on a move to the fallback. They are left out when the two runners load the skill alike.
 	SkillLine         string `json:"skill_line,omitempty"`
 	FallbackSkillLine string `json:"fallback_skill_line,omitempty"`
@@ -122,7 +125,8 @@ type PhaseInput struct {
 
 // movesToFallback says whether the limit that stopped a run moves the step to its fallback: the call names one, the run is not on it, and the limit is one that does not back off.
 func (in PhaseInput) movesToFallback(limit agent.Limit) bool {
-	return in.FallbackRunner != "" && in.Login != in.FallbackRunner && !limit.BacksOff()
+	// A pool can pick the runner that is also the fallback. The step does not move onto the runner that just hit its limit.
+	return in.FallbackRunner != "" && !in.OnFallback && in.Login != in.FallbackRunner && !limit.BacksOff()
 }
 
 // stayOn keeps a move to the fallback for the later tries of the call: moved is the input of the try after its limits.
@@ -131,22 +135,17 @@ func (in *PhaseInput) stayOn(moved PhaseInput) {
 		return
 	}
 
-	in.Login, in.Model, in.Prompt = moved.Login, moved.Model, moved.Prompt
+	in.Login, in.Model, in.Prompt, in.OnFallback = moved.Login, moved.Model, moved.Prompt, moved.OnFallback
 }
 
 // moveToFallback names the fallback as the runner of the input, with its skill line at the start of the prompt.
 func (in *PhaseInput) moveToFallback() {
-	in.Login, in.Model = in.FallbackRunner, in.FallbackModel
+	in.Login, in.Model, in.OnFallback = in.FallbackRunner, in.FallbackModel, true
 
 	if in.FallbackSkillLine != "" {
 		in.Prompt = in.FallbackSkillLine + strings.TrimPrefix(in.Prompt, in.SkillLine)
 		in.SkillLine, in.FallbackSkillLine = "", ""
 	}
-}
-
-// onFree says whether the run is on the free fallback of its call.
-func (in PhaseInput) onFree() bool {
-	return in.FallbackRunner != "" && in.Login == in.FallbackRunner
 }
 
 // freeRunCost is a run on the free fallback whose CLI reported dollars: the runner and the model of the run, and the dollars.
@@ -164,7 +163,7 @@ func (in PhaseInput) brokenPromise(result agent.Result) *freeRunCost {
 		dollars = result.Cost
 	}
 
-	if !in.onFree() || !(dollars > 0) {
+	if !in.OnFallback || !(dollars > 0) {
 		return nil
 	}
 

@@ -298,7 +298,7 @@ func TestLoginStep_ThePickRecordsTheFallbackAndItsModel(t *testing.T) {
 		}
 	}
 
-	assert.JSONEq(t, `{"login":"oc-free","reset":"0001-01-01T00:00:00Z","fallback":true,"model":"free-model"}`, recorded)
+	assert.JSONEq(t, `{"login":"oc-free","reset":"0001-01-01T00:00:00Z","fallback":true,"model":"free-model","of_call":true}`, recorded)
 }
 
 func TestLoginStep_ThePoolAndTheFallbackBothSpentWaitUntilTheEarlierReset(t *testing.T) {

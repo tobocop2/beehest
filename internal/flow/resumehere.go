@@ -171,7 +171,7 @@ func (c *Client) cancelAndReopenHeld(item string, last run, pin []workflow.Pinne
 		return fmt.Errorf("run %s is now canceled and not on the new file: %w. Run beehest resume %s --on-this-file again, with --on-this-build when another build started the run", last.Status.ID, err, item)
 	}
 
-	if err := c.reopenHeld(item, last); err != nil {
+	if err := c.reopenHeld(item, last, pin != nil); err != nil {
 		return canceledNotMoved(item, last, err)
 	}
 
@@ -482,7 +482,7 @@ func (c *Client) reopenHere(item string, last run, pin []workflow.PinnedFile) er
 			return err
 		}
 
-		if err := c.reopenHeld(item, last); err != nil {
+		if err := c.reopenHeld(item, last, pin != nil); err != nil {
 			return err
 		}
 
@@ -492,7 +492,7 @@ func (c *Client) reopenHere(item string, last run, pin []workflow.PinnedFile) er
 }
 
 // reopenHeld takes a fresh claim and rewinds the gates that the cancel reached and the run onto this build. A rewind that fails gives the claim back. The caller holds probe.lock.
-func (c *Client) reopenHeld(item string, last run) error {
+func (c *Client) reopenHeld(item string, last run, newFile bool) error {
 	project, owner, err := c.takeClaim(item, last)
 	if err != nil {
 		return err
@@ -502,7 +502,12 @@ func (c *Client) reopenHeld(item string, last run) error {
 
 	err = c.reopenCanceledPhases(last.Status.ID, restamp)
 	if err == nil {
-		err = c.reopen(last.Status.ID, restamp)
+		lower := func(_ []dbos.StepInfo, from int) int { return from }
+		if newFile {
+			lower = unfinishedPick
+		}
+
+		err = c.reopenAt(last.Status.ID, lower, restamp)
 	}
 
 	if err != nil {

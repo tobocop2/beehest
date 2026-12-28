@@ -79,8 +79,8 @@ type agentArgs struct {
 	place callPlace
 	// fallback is the fallback keyword: the free model and runner that the call runs on while its own usage window is spent. The zero value means none.
 	fallback workflow.Fallback
-	// stays is true for a call that resumes a session that a fallback made, so it runs on that fallback too.
-	stays bool
+	// onFallback is true for a call that runs on the free fallback: the pick of its login said so, or it resumes a session that a fallback made.
+	onFallback bool
 	// skill is the skill keyword: the skill that the CLI loads before the first turn. Empty means none. skillLine is the line of the CLI that loads it, which the call reads before the render step.
 	skill     string
 	skillLine string
@@ -557,8 +557,8 @@ func (a agentArgs) phase(in ItemInput, login, prompt, treeStart string, place ca
 		Data: a.record, Place: place,
 	}
 
-	if a.fallbackActive() || a.stays {
-		input.FallbackRunner, input.FallbackModel = a.fallback.Runner, a.fallback.Model
+	if a.fallbackActive() || a.onFallback {
+		input.FallbackRunner, input.FallbackModel, input.OnFallback = a.fallback.Runner, a.fallback.Model, a.onFallback
 	}
 
 	if a.fallbackSkillLine != "" && a.fallbackSkillLine != a.skillLine {
@@ -755,7 +755,7 @@ func (s *script) keepSession(in PhaseInput, session string) {
 		s.sessions = map[string]sessionOwner{}
 	}
 
-	s.sessions[session] = sessionOwner{login: in.Login, model: in.Model, free: in.onFree()}
+	s.sessions[session] = sessionOwner{login: in.Login, model: in.Model, free: in.OnFallback}
 }
 
 // runOnce runs the agent once as a phase. The cost of a run that failed goes to the stream of failed runs, which a resume keeps, so every total
