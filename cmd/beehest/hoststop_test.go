@@ -755,3 +755,41 @@ func TestLaunchIfAbsent_ASilentStartIsAnError(t *testing.T) {
 	assert.False(t, started)
 	assert.Equal(t, 1, silent.lists)
 }
+
+// cleaningHost is a host that counts the starts of its cleanup and keeps the time that each one had.
+type cleaningHost struct {
+	host.Host
+
+	left []time.Duration
+	err  error
+}
+
+func (c *cleaningHost) StartCleanup(ctx context.Context) error {
+	deadline, _ := ctx.Deadline()
+	c.left = append(c.left, time.Until(deadline))
+
+	return c.err
+}
+
+func TestHostStop_StartCleanupStartsTheCommandOfTheClusterWithinTenSeconds(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var built []string
+
+		cleaning := &cleaningHost{}
+		stop := clusters(&built, cleaning)
+
+		require.NoError(t, stop.StartCleanup(t.Context(), "p", "gpu-b"))
+		assert.Equal(t, []string{"gpu-b"}, built)
+		assert.Equal(t, []time.Duration{10 * time.Second}, cleaning.left)
+
+		cleaning.err = errFake
+		require.ErrorIs(t, stop.StartCleanup(t.Context(), "p", "gpu"), errFake)
+		require.Error(t, stop.StartCleanup(t.Context(), "p", "other"), "a cluster that the project does not declare")
+
+		stop.programs.Hosts = func(string, string) (host.Host, error) { return nil, errFake }
+		require.ErrorIs(t, stop.StartCleanup(t.Context(), "p", "gpu"), errFake)
+		assert.Len(t, cleaning.left, 2)
+	})
+}

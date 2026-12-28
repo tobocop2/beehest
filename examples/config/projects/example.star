@@ -121,6 +121,7 @@ project(
     # host = host(
     #     provider = "ssh",
     #     disk_floor_gb = 50,
+    #     cleanup_command = "go clean -cache",  # optional, ssh only: beehest runs it on the host as the user of the host when the free space is under disk_floor_gb and no beehest job runs there. It can delete a cache that another running program uses. beehest itself deletes nothing (default: no command, and the host stays closed until you clean it)
     #     credentials = "none",         # optional, for a host that runs code you do not trust: it gets no SSH agent, key, X display, Kerberos credential or secret variable of yours. check config refuses it when ssh -G shows one, or a jump host. Only ssh and slurm accept it: skypilot refuses it, because sky launch can forward your agent and copies your cloud credentials to the cluster
 
     #     ssh = ssh(

@@ -104,6 +104,7 @@ The verdict is the first row that matches:
 | `unreadable` | The read did not answer, its output did not parse, the host is absent, or beehest cannot build the host. |
 | `draining` | The drain marker exists. |
 | `reserved` | A job has the whole host. See [A job that has the host alone](#a-job-that-has-the-host-alone). |
+| `disk_low` | The free space is under `disk_floor_gb`. |
 | `overloaded` | The load per core is over `target_load` (1.0 when the key is not set), or the memory pressure is over `max_memory_pressure`. |
 | `underused` | Jobs wait for a slot and the load per core is at most 0.5. The slot caps hold the jobs back: raise `slots` or `gate_slots`. |
 | `busy` | A slot is taken, or a job waits. |
@@ -114,8 +115,9 @@ Under the line of a host, the text shows who keeps jobs off it:
 - `drained by ana@desk since 2026-12-27 09:10 UTC: "kernel update"`, for a drain. A marker with no text shows `drained, with no name on record`. A text that a person wrote by hand is the reason.
 - `<unit> has the whole host`, for a job that runs alone.
 - `<unit> waits for the whole host, so no other job starts`, while earlier jobs still run. This wait changes no verdict.
+- `under the floor of 50G`, for a host under its disk floor. The rest of the line says what the cleanup command does: it runs, it waits until the jobs end, it ended with its exit status, or it was stopped. For a run that ended more than 10 minutes ago, the line gives the date and says that the command starts with the next job. While it runs, the verdict stays `disk_low` and not `reserved`. A project with no command shows `The project sets no cleanup_command`.
 
-In the JSON, `drain` holds `by`, `since` and `reason`, and `whole_host` holds `job` and `waiting`. A host with neither has neither field.
+In the JSON, `drain` holds `by`, `since` and `reason`, and `whole_host` holds `job` and `waiting`. `disk_low` holds `floor_gb`, `cleanup_command` (whether the project sets one) and, for the last run, `cleanup`, `recent` (whether it is so short ago that no other one starts now), `started`, `ended` and `exit`. A field that does not apply is missing.
 
 `host/sshtest` is the fake machine, and the adapter runs `host/hosttest` against it.
 
@@ -265,6 +267,23 @@ A job with a folder of its own, such as a gate or a `command` with `at`, banks t
 
 When `host.disk_wait_minutes` is above zero, a job under the floor reads the disk again every 30 seconds for that many minutes. It starts when the space is back. A reading that cannot be read is still refused at once.
 
+##### The cleanup command
+
+`host.cleanup_command` is a command of the project that frees disk space on an `ssh` host, for example `go clean -cache`. Without the key, a host under its floor stays closed until a person cleans it.
+
+**beehest runs the command on the host as the user of the host (`host.ssh.user`, or the login user of your ssh config). It can delete everything that this user can delete, and it can delete a cache that a running job of another program uses.** beehest itself deletes nothing. It has no list of folders and gives no default command.
+
+- **When it runs.** The host is under `disk_floor_gb`, and a job is about to start there or the placement of a gate skips the host. The placement starts the command and does not wait for it. A start that fails is a warning, and the next placement tries again. An unreadable disk starts nothing.
+- **Alone.** The command holds the lock of the whole host, so it never runs beside a job of beehest, and a new job waits until it ends. If a job runs, the command does not start. The refused job then says so, and with `disk_wait_minutes` it tries again at each read of the disk.
+- **Once.** The unit has the fixed name `beehest-cleanup`, so a second engine waits for the first command. After an end, no command starts for 10 minutes by the clock of the host, and the last result is the answer. A restart of the host ends this pause. A host that a person drained starts none.
+- **Shared by projects.** The unit and the record are one for each user of a host. Two projects that name the same host and user get the result of the command that ran last, also when their commands differ. Give them one work root: with two, the status of one project shows a running command of the other as stopped.
+- **Limits.** systemd stops the command after 10 minutes. A program that the command leaves behind with its output open keeps the host closed until then, so do not start a daemon in it. The end of an engine, a canceled run and a dropped link do not stop it.
+- **After it.** beehest reads the disk again. If the host is still under its floor, the job is refused as before, and the refusal names the exit status. Exit 0 does not open the host.
+- **Files.** `.beehest/cleanup.log` in the work root keeps the last 64 KB of the output. beehest never reads it, because the output can hold a secret. `beehest-cleanup` in the runtime folder of the user (`$XDG_RUNTIME_DIR`, or `/run/user/<uid>`) holds the start, the end and the exit status, and `beehest-cleanup.held` beside it says that a job held the host at the last try. That folder is in memory, so a full disk does not lose the record, and linger keeps the folder after a logout. If the start cannot be written there, the command does not run, and the refusal says that no result is on record and names the runtime folder.
+- **The gate key.** The key is a part of the host block, and the key of a gate holds the whole block. After the upgrade to the version that has it, the key of each gate changes once, so the first gate of each tree runs again.
+
+A job that already runs is not covered: the watch of the disk below stops it as before, and no command runs for it.
+
 The local machine meets the same floor. A project with a `host` block checks the disk of this machine before each of these starts: a new worktree, a new plain folder, an agent step, a command step that runs here, a gate that runs here (with or without the sandbox), the clone and the worktree of the owner gate, and the new worktree that a fork places. A refused gate step fails with exit code 1 and the refusal text. The check measures the worktree root and the state folder, and both must hold `host.disk_floor_gb`. A folder that does not exist yet is measured at its nearest parent that exists. The check waits for `host.disk_wait_minutes`, reads `df -P -k` every 30 seconds, and then refuses with the same error as a host. Each refusal names the folder. A project with no `host` block is not checked. A resume that finds its worktree reads no disk until its next step starts.
 
 #### 4. In-use directories
@@ -350,6 +369,7 @@ A project selects a host with `build_host` and the `host` block.
 - Each provider declares its own block, and the config reads no key of it. The `skypilot` provider takes the `skypilot` block, `ssh` takes the `ssh` block, and `slurm` takes the `slurm` block.
 - A block of another provider is refused, and the refusal names the block and the provider.
 - `idle_minutes` is refused for `ssh` and `slurm`, because beehest does not delete a machine it does not own.
+- `cleanup_command` is a command that frees disk space when the host is under `disk_floor_gb`. Only `ssh` takes it, and it is refused when it is empty. See [The cleanup command](#the-cleanup-command).
 - `setup_command` is a command that runs once, in a clone of the project, when beehest creates the machine. It has `host.max_run` to end. It is refused when it is empty, and refused for `ssh` and `slurm`, because beehest does not create a machine it does not own. It runs on the stock image of the cloud, which has no `make` and only the old Go of apt (1.18), so the command installs what it needs first. The example in `examples/config/projects/example.star` sets up a beehest checkout, and another project puts its own install steps in the command. The example sets `DPkg::Lock::Timeout`, so that apt waits for a lock that first-boot updates hold, runs `sh scripts/host-tools.sh system` to install `make` and the Go that `go.mod` names with its go.dev checksum, and then runs `make setup` with `/usr/local/go/bin` and `$HOME/go/bin` on the `PATH`. The default is no set-up, and then no task file is written.
 - An unknown key or block is refused.
 - `lost_job_wait` is a duration with the default `"60m"`, from `"1m"` to `"24h"`. It is the time that the engine waits for a proof that a lost job no longer runs. It is allowed for all three providers. A value outside the range, or text that is not a duration, is refused, and the refusal names the key and the range.

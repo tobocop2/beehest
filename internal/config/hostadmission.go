@@ -18,6 +18,7 @@ const (
 	pressureKeyName = "host.max_memory_pressure"
 	loadKeyName     = "host.target_load"
 	memoryKeyName   = "host.slot_memory"
+	cleanupKeyName  = "host.cleanup_command"
 	maxPressure     = 100
 	// sizeUnits holds the unit letters of a memory size. The position of a letter is its power of 1024.
 	sizeUnits = "_KMGT"
