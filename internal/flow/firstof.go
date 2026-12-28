@@ -230,8 +230,8 @@ type lookTurn struct {
 
 // look runs the recorded read of one turn. When the read finds a run to start again, it starts it, keeps the new attempt in refs and returns again.
 func (s *script) look(turn lookTurn, refs *[]spawnedRun, restarts map[string]int) (seen firstLook, again bool, err error) {
-	seen, err = runStep(s.e, s.ctx, turn.step+lookSuffix+strconv.Itoa(turn.n), func(context.Context) (firstLook, error) {
-		found, lookErr := s.e.lookFirst(s.in, *refs, turn.spawned, s.taken)
+	seen, err = runStep(s.e, s.ctx, turn.step+lookSuffix+strconv.Itoa(turn.n), func(c context.Context) (firstLook, error) {
+		found, lookErr := s.e.lookFirst(c, s.in, *refs, turn.spawned, s.taken)
 		if lookErr != nil || len(found.Retry)+len(found.Ended) > 0 {
 			return found, lookErr
 		}
@@ -261,7 +261,7 @@ func (s *script) firstDeadline(wait time.Duration, step string) (time.Time, erro
 
 // lookFirst is one turn of first_of: it reads the runs. A run that failed with retries left comes first, and the call starts it again. Else it returns the first run
 // that ended and that no call took. With none, it returns an empty look.
-func (e *Engine) lookFirst(in ItemInput, refs, spawned []spawnedRun, taken []string) (firstLook, error) {
+func (e *Engine) lookFirst(ctx context.Context, in ItemInput, refs, spawned []spawnedRun, taken []string) (firstLook, error) {
 	looks, err := e.readRuns(refs)
 	if err != nil {
 		return firstLook{}, err
@@ -272,20 +272,20 @@ func (e *Engine) lookFirst(in ItemInput, refs, spawned []spawnedRun, taken []str
 	}
 
 	if places := endedPlaces(looks, spawned, taken); len(places) > 0 {
-		return e.endedLook(looks, spawned, places)
+		return e.endedLook(ctx, looks, spawned, places)
 	}
 
 	return firstLook{}, nil
 }
 
 // endedLook prices the runs at places and returns them as the result of the turn.
-func (e *Engine) endedLook(looks []look, spawned []spawnedRun, places []int) (firstLook, error) {
+func (e *Engine) endedLook(ctx context.Context, looks []look, spawned []spawnedRun, places []int) (firstLook, error) {
 	used := make([]look, len(places))
 	for i, at := range places {
 		used[i] = looks[at]
 	}
 
-	done, err := e.priced(parentRun{}, used, raiseResult{trigger: -1})
+	done, err := e.priced(ctx, parentRun{}, used, raiseResult{trigger: -1})
 	if err != nil {
 		return firstLook{}, err
 	}
