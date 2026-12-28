@@ -72,6 +72,6 @@ func (server) BaseURL(printed, name string) (string, error) {
 		}
 	}
 
-	return "", fmt.Errorf("OpenCode names no provider host for the model %s. OpenCode skips, with no error, a part of its config that it does not accept, "+
-		"so check that config too, %w", name, agent.ErrModelNotNamed)
+	return "", fmt.Errorf("OpenCode names no provider host for the model %s, %w. Also check the config of OpenCode: "+
+		"OpenCode skips, with no error, a part of its config that it does not accept", name, agent.ErrModelNotNamed)
 }
