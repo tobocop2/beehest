@@ -169,7 +169,7 @@ func TestExamples_ANewRunGoesOnWhenItStartsWithTheCommitsOfTheBranch(t *testing.
 	// The fake agent writes no commit message, so the run of this example ends after the implement step.
 	rig, result, err := pushingExample(t, "examples/local-model-cli", true, noPullFake())
 
-	require.ErrorContains(t, err, "commit_subject")
+	require.ErrorContains(t, err, "the agent wrote no output file")
 	assert.Nil(t, result.Stopped)
 	assert.NotEmpty(t, rig.h.agents.seen())
 }
