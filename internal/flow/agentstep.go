@@ -81,9 +81,8 @@ type agentArgs struct {
 	fallback workflow.Fallback
 	// onFallback is true for a call that runs on the free fallback: the pick of its login said so, or it resumes a session that a fallback made.
 	onFallback bool
-	// skill is the skill keyword: the skill that the CLI loads before the first turn. Empty means none. skillLine is the line of the CLI that loads it, which the call reads before the render step.
-	skill     string
-	skillLine string
+	// skill is the skill keyword: the skill that the CLI loads before the first turn. Empty means none. The render step records it, so an edit of the file does not change it.
+	skill string
 	// login is the runner that the call has before its prompt is rendered: the one that it names, that owns its session or that the run picked. It is empty for a call that chooses at its start.
 	login string
 	// edits is the edits argument: false starts the step so that Claude Code refuses each file edit.
@@ -317,7 +316,7 @@ func (s *script) ready(a *agentArgs, label string) (name, login, prompt string, 
 
 	a.login = login
 
-	if err = s.readSkillLine(a, login); err != nil {
+	if err = s.checkSkillLines(a.skill, login, a.runner, a.fallback.Runner); err != nil {
 		return "", "", "", err
 	}
 
@@ -326,27 +325,10 @@ func (s *script) ready(a *agentArgs, label string) (name, login, prompt string, 
 	return name, login, prompt, err
 }
 
-// readSkillLine reads the line that loads the skill keyword on the runner of the call. A runner with no such line refuses the step before the render step and any agent start.
-func (s *script) readSkillLine(a *agentArgs, login string) error {
-	if a.skill == "" {
-		return nil
-	}
-
-	if a.fallbackActive() || login == "" { // the start puts the line of its runner in front of the prompt
-		return s.checkSkillLines(a.skill, login, a.runner, a.fallback.Runner)
-	}
-
-	var err error
-
-	a.skillLine, err = s.skillLineOn(login, a.skill)
-
-	return err
-}
-
-// checkSkillLines refuses the skill when one of the runners that are known before the start has no line that loads it.
+// checkSkillLines refuses the skill, before the render step and any agent start, when one of the runners that are known then has no line that loads it.
 func (s *script) checkSkillLines(skill string, runners ...string) error {
 	for _, runner := range runners {
-		if runner == "" {
+		if skill == "" || runner == "" {
 			continue
 		}
 
@@ -419,12 +401,13 @@ func (a *agentArgs) recall(outputs map[string]any) (err error) {
 	return a.recallLimits(outputs)
 }
 
-// recallLimits reads the sandbox and the skills that the render step recorded. A record that holds neither replays with neither.
+// recallLimits reads the sandbox, the skill keyword and the skills that the render step recorded. A record that holds none of them replays with none.
 func (a *agentArgs) recallLimits(outputs map[string]any) (err error) {
 	if a.box, err = recalledSandbox(outputs); err != nil {
 		return err
 	}
 
+	a.skill, _ = outputs[recordedSkill].(string) //nolint:errcheck // a call with no skill keyword records none
 	a.skills, err = recalledSkills(outputs)
 
 	return err
@@ -489,7 +472,7 @@ func (s *script) requireIdentity(a agentArgs, identity agent.GitIdentity) error 
 		a.dir, agent.CloneIdentityNote(a.identityFile), next)
 }
 
-// recordOutputs is the record of the render step: the output file, the start commit, the login, the label and model when set, the sandbox, the skills of the prompt, and the data and its file.
+// recordOutputs is the record of the render step: the output file, the start commit, the login, the label and model when set, the sandbox, the skill keyword and the skills of the prompt, and the data and its file.
 func (a agentArgs) recordOutputs(head, login string) map[string]any {
 	outputs := map[string]any{recordedOutputFile: a.file, recordedStartHead: head, recordedLogin: login}
 	if a.label != "" {
@@ -502,6 +485,10 @@ func (a agentArgs) recordOutputs(head, login string) map[string]any {
 
 	if a.fallback.Runner != "" {
 		outputs[recordedFallback] = a.fallback.Runner + "/" + a.fallback.Model
+	}
+
+	if a.skill != "" {
+		outputs[recordedSkill] = a.skill
 	}
 
 	maps.Copy(outputs, recordIdentity(a.identity))
@@ -587,7 +574,7 @@ func (a agentArgs) fallbackActive() bool {
 }
 
 // render checks the pin, reads the prompt file and fills it. The data are the inputs, output_file and data_file.
-// It returns the prompt and the skills that the prompt declares.
+// It returns the prompt and the skills of the step: those that the prompt declares and the one of the skill keyword. The start puts the line that loads that one in front, because the line belongs to the runner.
 func (s *script) render(ctx context.Context, a agentArgs) (string, []string, error) {
 	if err := checkPin(ctx, a.git, a.pin); err != nil {
 		return "", nil, err
@@ -603,7 +590,9 @@ func (s *script) render(ctx context.Context, a agentArgs) (string, []string, err
 		return "", nil, fmt.Errorf("prompt file %s: %w", path, err)
 	}
 
-	filled, skills = withSkillLine(a, filled, skills)
+	if a.skill != "" {
+		skills = withSkill(skills, a.skill)
+	}
 
 	return filled, skills, nil
 }
@@ -615,20 +604,6 @@ func templateData(a agentArgs) map[string]any {
 	data["data_file"] = a.dataFile
 
 	return data
-}
-
-// withSkillLine starts the prompt with the line that loads the skill keyword of the step, and gives the step the skill like each declared one.
-// The CLI loads only the first skill of the prompt, so the line is the first line. A step with no skill keyword is unchanged.
-func withSkillLine(a agentArgs, prompt string, skills []string) (string, []string) {
-	if a.skill == "" {
-		return prompt, skills
-	}
-
-	if a.skillLine == "" {
-		return prompt, withSkill(skills, a.skill)
-	}
-
-	return a.skillLine + "\n" + prompt, withSkill(skills, a.skill)
 }
 
 // withSkill returns the skills with the name added at the end, once.

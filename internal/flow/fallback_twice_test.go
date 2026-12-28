@@ -305,7 +305,7 @@ func TestAcceptance_ACallThatMovedGoesOnOnlyOnARunnerThatTheFileNames(t *testing
 	}
 }
 
-// The runner of the call and its fallback load a skill with different lines. A finished call keeps its result when the file changes or drops its fallback: the line is no part of what the call asks for.
+// The runner of the call and its fallback load a skill with different lines. A finished call keeps its result when the file changes or drops its fallback, or names another skill: the line is no part of what the call asks for, and the skill is the recorded one.
 func TestAcceptance_AFinishedCallWithASkillKeepsItsResult(t *testing.T) {
 	t.Parallel()
 
@@ -317,6 +317,7 @@ func TestAcceptance_AFinishedCallWithASkillKeepsItsResult(t *testing.T) {
 		"plain resume":     "",
 		"another fallback": strings.Replace(flow, `"oc-free"`, `"oc-other"`, 1),
 		"no fallback":      strings.Replace(flow, ", "+fallbackArg, "", 1),
+		"another skill":    strings.Replace(flow, `"tdd"`, `"tdx"`, 1),
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

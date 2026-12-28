@@ -3,7 +3,6 @@ package flow
 import (
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
@@ -278,28 +277,16 @@ func (s *script) startOn(a agentArgs, in PhaseInput, choice loginChoice) (PhaseI
 	return s.withLoadLine(a, in, choice.Login)
 }
 
-// withLoadLine starts the prompt of in with the line of the runner that loads the skill of the call, in place of the line that the render step wrote.
+// withLoadLine starts the prompt of in with the line of the runner that loads the skill of the call. The CLI loads only the first skill of the prompt, so the line is the first line.
 func (s *script) withLoadLine(a agentArgs, in PhaseInput, runner string) (PhaseInput, error) {
 	if a.skill == "" {
 		return in, nil
 	}
 
 	line, err := s.skillLineOn(runner, a.skill)
-	in.Prompt = line + "\n" + s.withoutLoadLine(a, in.Prompt)
+	in.Prompt = line + "\n" + in.Prompt
 
 	return in, err
-}
-
-// withoutLoadLine returns the prompt without the line that loads the skill. The render step writes that line for a call that knew its runner then.
-func (s *script) withoutLoadLine(a agentArgs, prompt string) string {
-	for _, runner := range []string{a.login, a.runner, s.login} {
-		line := s.e.skillLine(runner, a.skill)
-		if rest, had := strings.CutPrefix(prompt, line+"\n"); had && line != "" {
-			return rest
-		}
-	}
-
-	return prompt
 }
 
 // choiceFor chooses the runner of a new start. A call goes on with the runner of its last start while the file still names it, unless a limit of that start moves the call to its fallback.

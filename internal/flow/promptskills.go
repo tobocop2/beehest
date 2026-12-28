@@ -15,6 +15,9 @@ const skillFunction = "skill"
 // recordedSkills is the name of the output of the render step that holds the skills that the prompt declares. A prompt that declares none records none.
 const recordedSkills = "skills"
 
+// recordedSkill is the name of the output of the render step that holds the skill keyword of the call. A call with none records none.
+const recordedSkill = "skill"
+
 // skillDeclarations collects the skills that a prompt declares through the template function skill, each once, in the order of the first call.
 type skillDeclarations struct {
 	names []string
