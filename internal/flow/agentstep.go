@@ -264,8 +264,6 @@ func (s *script) agent(b *starlark.Builtin, args starlark.Tuple, kwargs []starla
 		return nil, err
 	}
 
-	a.place = s.nextPlace(label)
-
 	name, login, prompt, err := s.ready(&a, label)
 	if err != nil {
 		return nil, err
@@ -311,6 +309,7 @@ func (s *script) ready(a *agentArgs, label string) (name, login, prompt string, 
 	}
 
 	a.box = a.sandbox.effective(s.runMode())
+	a.place = s.nextPlace(label)
 
 	if login, err = s.loginFor(a); err != nil {
 		return "", "", "", err

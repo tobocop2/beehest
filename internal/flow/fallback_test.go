@@ -472,7 +472,7 @@ func TestAgentArgs_AResumedSessionNeverMovesToTheFallback(t *testing.T) {
 	assert.True(t, fresh.fallbackActive())
 	assert.False(t, resumed.fallbackActive())
 	assert.Equal(t, "oc-free", fresh.phase(ItemInput{}, "alice", "prompt", "", callPlace{}).FallbackRunner)
-	assert.Empty(t, resumed.phase(ItemInput{}, "alice", "prompt", "", callPlace{}).FallbackRunner,"the session belongs to one CLI, so the phase of a resumed call has no fallback")
+	assert.Empty(t, resumed.phase(ItemInput{}, "alice", "prompt", "", callPlace{}).FallbackRunner, "the session belongs to one CLI, so the phase of a resumed call has no fallback")
 }
 
 func TestLimitWait_AStepStoppedByARateLimitRerunsOnTheFallbackWithNoSleep(t *testing.T) {
