@@ -81,6 +81,11 @@ func (r *accRig) firstTwice(t *testing.T, s accShape, end twiceEnd) {
 		r.h.agents.hangAt = len(end.starts())
 		r.kill(t, s.twice())
 
+		// The stand-in agent answers when the kill ends it, so the rig holds the killed call as finished. The first call stays finished.
+		seen := r.h.agents.seen()
+		killed := seen[len(seen)-1]
+		delete(r.finished, killed.Item+" "+killed.Call)
+
 		return
 	}
 
