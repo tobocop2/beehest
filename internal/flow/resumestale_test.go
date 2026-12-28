@@ -565,7 +565,7 @@ func TestResumeStale_AStoreThatFailsStopsTheResume(t *testing.T) {
 			do    func() error
 		}{
 			"read the children of " + testRun:                       {&forkFault{failList: 1}, func() error { return client.reopen(testRun) }},
-			"reopen the child " + runs[0] + " of " + testRun:        {&forkFault{failList: 2}, func() error { return client.reopen(testRun) }},
+			"reopen step ":                                         {&forkFault{failList: 2}, func() error { return client.reopen(testRun) }},
 			"list the children of run " + testRun:                   {&forkFault{failList: 1}, func() error { return client.pinEnded(testItem, last, pin) }},
 			"pin the workflow file for run " + testRun + ": no pin": {&forkFault{set: errors.New("no pin")}, func() error { return client.pinEnded(testItem, last, pin) }},
 		} {

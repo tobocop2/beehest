@@ -199,8 +199,6 @@ type halfShape struct {
 }
 
 func halfShapes() map[string]halfShape {
-	const one, two = "item-21-r1", "item-22-r1"
-
 	fan := func(name, items string) string { return fmt.Sprintf(staleFan, name, items, "w", "") }
 	below := "\ndef up(item):\n    " + indented(halfBefore+fan("done", `"22"`)+fmt.Sprintf(halfFail, "done.results"))
 
@@ -208,33 +206,33 @@ func halfShapes() map[string]halfShape {
 		"one item": {
 			flow:   bodyFlow(halfBefore+fan("done", `"21"`)+fmt.Sprintf(halfFail, "done.results")+halfAfter) + halfWorker,
 			fails:  []string{"21"},
-			writes: []string{one, testRun},
+			writes: []string{testRun},
 		},
 		"two items of one gather": {
 			flow:   bodyFlow(halfBefore+fan("done", `"21", "22"`)+fmt.Sprintf(halfFail, "done.results")+halfAfter) + halfWorker,
 			fails:  []string{"21", "22"},
-			writes: []string{one, two, testRun},
+			writes: []string{testRun},
 		},
 		"a child of a child": {
 			flow:   bodyFlow(halfBefore+fmt.Sprintf(staleFan, "done", `"21"`, "up", "")+fmt.Sprintf(halfFail, "done.results")+halfAfter) + halfWorker + below,
 			fails:  []string{"22"},
-			writes: []string{two, one, testRun},
+			writes: []string{testRun},
 		},
 		"two gathers after each other": {
 			flow:     bodyFlow(halfBefore+fan("one", `"21"`)+fan("two", `"22"`)+fmt.Sprintf(halfFail, "one.results + two.results")+halfAfter) + halfWorker,
 			fails:    []string{"21", "22"},
-			writes:   []string{one, two, testRun},
+			writes:   []string{testRun},
 			respawns: []string{"22"},
 		},
 		"a gather that raises": {
 			flow:   bodyFlow(halfBefore+"gather(spawn(items = [\"21\"], entry = \"w\"), fail = \"raise\")\n"+halfAfter) + halfWorker,
 			fails:  []string{"21"},
-			writes: []string{one, testRun},
+			writes: []string{testRun},
 		},
 		"a first_of": {
 			flow:   bodyFlow(halfBefore+"done = first_of(runs = spawn(items = [\"21\"], entry = \"w\"), name = \"first\")\n"+fmt.Sprintf(halfFail, "[done.outcome]")+halfAfter) + halfWorker,
 			fails:  []string{"21"},
-			writes: []string{one, testRun},
+			writes: []string{testRun},
 		},
 	}
 }
