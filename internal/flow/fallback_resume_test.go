@@ -316,9 +316,9 @@ func TestResumePlace_APickOfAFallbackThatTheFileNamesNoMoreIsPickedAgain(t *test
 		ranOn     string
 		refused   string
 	}{
-		"another fallback":                        {`"oc-free"`, `"oc-other"`, false, "oc-free/free-model,oc-other/free-model,oc-other/free-model", ""},
+		"another fallback":                         {`"oc-free"`, `"oc-other"`, false, "oc-free/free-model,oc-other/free-model,oc-other/free-model", ""},
 		"another fallback, the own runner is free": {`"oc-free"`, `"oc-other"`, true, "oc-free/free-model,oc-go/paid,oc-go/paid", ""},
-		"a comment, the pick still holds":         {"def main(item):", "# edited\ndef main(item):", false, "oc-free/free-model,oc-free/free-model", "declared free"},
+		"a comment, the pick still holds":          {"def main(item):", "# edited\ndef main(item):", false, "oc-free/free-model,oc-free/free-model", "declared free"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -327,7 +327,6 @@ func TestResumePlace_APickOfAFallbackThatTheFileNamesNoMoreIsPickedAgain(t *test
 
 				rig := newChangedFallback(t, base, map[string][]string{"12 a": {endNone}})
 				engine, client, file := rig.fails(t, changedFallbackFlow, "output")
-				t.Log("recorded after the failure:", stepNamesOf(t, engine, testRun))
 				rig.edit(t, file, c.old, c.with)
 
 				if c.room {
@@ -340,7 +339,6 @@ func TestResumePlace_APickOfAFallbackThatTheFileNamesNoMoreIsPickedAgain(t *test
 				require.NoError(t, err)
 
 				_, err = resultOfHandle(t, engine.ctx, handle)
-				t.Log("recorded after the resume:", stepNamesOf(t, engine, testRun))
 
 				if c.refused == "" {
 					require.NoError(t, err)
@@ -388,7 +386,6 @@ func TestResumePlace_AnOpenPickOfAFallbackThatTheFileNamesNoMoreIsPickedAgain(t 
 		require.NoError(t, err)
 
 		_, err = resultOfHandle(t, engine.ctx, handle)
-		t.Log("recorded after the resume:", stepNamesOf(t, engine, testRun))
 
 		require.NoError(t, err)
 		assert.Equal(t, "oc-free/free-model,oc-other/free-model,oc-other/free-model", ranOn(rig.h.agents.seen()))

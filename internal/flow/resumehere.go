@@ -491,6 +491,21 @@ func (c *Client) reopenHere(item string, last run, pin []workflow.PinnedFile) er
 	})
 }
 
+// rewindHeld rewinds the gates that the cancel reached, and then the run. On a new file the run goes back to the pick of an unfinished call.
+func (c *Client) rewindHeld(id string, newFile bool) error {
+	restamp := dbos.WithRewindApplicationVersion(c.version)
+	if err := c.reopenCanceledPhases(id, restamp); err != nil {
+		return err
+	}
+
+	lower := sameStep
+	if newFile {
+		lower = unfinishedPick
+	}
+
+	return c.reopenAt(id, lower, restamp)
+}
+
 // reopenHeld takes a fresh claim and rewinds the gates that the cancel reached and the run onto this build. A rewind that fails gives the claim back. The caller holds probe.lock.
 func (c *Client) reopenHeld(item string, last run, newFile bool) error {
 	project, owner, err := c.takeClaim(item, last)
@@ -498,19 +513,7 @@ func (c *Client) reopenHeld(item string, last run, newFile bool) error {
 		return err
 	}
 
-	restamp := dbos.WithRewindApplicationVersion(c.version)
-
-	err = c.reopenCanceledPhases(last.Status.ID, restamp)
-	if err == nil {
-		lower := func(_ []dbos.StepInfo, from int) int { return from }
-		if newFile {
-			lower = unfinishedPick
-		}
-
-		err = c.reopenAt(last.Status.ID, lower, restamp)
-	}
-
-	if err != nil {
+	if err := c.rewindHeld(last.Status.ID, newFile); err != nil {
 		return errors.Join(err, c.dropClaim(project, item, last.Status.ID, owner))
 	}
 
