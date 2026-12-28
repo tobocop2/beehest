@@ -288,6 +288,8 @@ type SlotHolder struct {
 	Lock  int
 	PID   int
 	Unit  string
+	// CanceledFor is the time since the cancel of the holder. It is zero for a holder that no one canceled.
+	CanceledFor time.Duration
 }
 
 // HostLoad is one reading of how busy a build host is. Pressure is the memory pressure in percent and holds a figure only when PressureKnown is true.
@@ -313,6 +315,8 @@ type WholeHostUse struct {
 	Held    bool
 	Waiting bool
 	Unit    string
+	// CanceledFor is the time since the cancel of the job. It is zero for a job that no one canceled.
+	CanceledFor time.Duration
 }
 
 // JobID names one job on a build host. Only the adapter that returned it reads it. A caller stores it as it is and gives it back to any

@@ -477,12 +477,21 @@ func (h *Host) LostProof(ctx context.Context, id model.JobID) (model.LostProof, 
 	launch, proof, ask := h.clusterProof(ctx, id)
 	switch {
 	case !ask:
-		return proof, nil
+		return h.advised(job, proof), nil
 	case launch != hash:
 		return model.LostProof{Kind: model.LostGone, Note: fmt.Sprintf("cluster %s: it came back with another launch, so job %s ended with the first one", h.cluster, id)}, nil
 	}
 
-	return h.queueProof(ctx, id, number), nil
+	return h.advised(job, h.queueProof(ctx, id, number)), nil
+}
+
+// advised adds the commands that check and stop the job to the note of a proof that proves nothing.
+func (h *Host) advised(job jobwait.Job, proof model.LostProof) model.LostProof {
+	if proof.Kind == "" {
+		proof.Note += ". " + scheduler{h}.StuckAdvice(job)
+	}
+
+	return proof
 }
 
 // queueProof runs `sky cancel` and then reads the state of the job. The result of the cancel is not read: it does nothing for a job that already ended, and the state read owns that fact.

@@ -60,6 +60,8 @@ var (
 	ErrInUse      = errors.New("a process uses the directory")
 	ErrInUseRead  = errors.New("cannot tell whether a process uses the directory. Run the scan as the user that owns the processes")
 	ErrLost       = errors.New("the link to the host stayed down, so the wait cannot tell where the job stands")
+	// ErrPlaceHeld is the end of a job that did not start, because a canceled job still has the place that it needs, or no one can tell that it ended.
+	ErrPlaceHeld = errors.New("a canceled job still has the place that this job needs")
 	// ErrCanceled is the cause that a caller gives the context of a gate program to cancel it. It is the only end of a context that stops its host job.
 	ErrCanceled = errors.New("the job was canceled")
 	ErrJobState = errors.New("the scheduler gave no final state for the job. Read the state of the job in the scheduler of the host")

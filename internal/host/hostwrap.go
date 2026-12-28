@@ -21,6 +21,14 @@ const (
 	WaitingSuffix = ".waiting"
 )
 
+// The first word of the file of a job that waits says what it waits for. After WaitsForSlot come the class and the count of the slot.
+const (
+	WaitsForDrain = "drain"
+	WaitsForWhole = "whole"
+	WaitsForJobs  = "jobs"
+	WaitsForSlot  = "slot"
+)
+
 // hostHead starts the job script: the slot folder, the state folder, the marker, the stop trap and bh_lock, which returns 1 for a held lock and ends the job on any other failure of flock.
 const hostHead = `mkdir -p %[1]s || exit 1; bh_d=%[1]s; bh_h=%[2]s; bh_m=%[3]s; bh_w=; bh_turn=0
 trap 'rm -f "$bh_m"; exit 143' HUP INT TERM
@@ -32,7 +40,7 @@ rm -f "$bh_m"; exit "$bh_rc"
 `
 
 // drained leaves bh_enter while the drain marker is there.
-const drained = `bh_why='the end of the drain of this host'; test -e "$bh_h/` + DrainMarker + `" && return 1
+const drained = `bh_on=` + WaitsForDrain + `; bh_why='the end of the drain of this host'; test -e "$bh_h/` + DrainMarker + `" && return 1
 `
 
 // leaveHost gives the lock of the whole host back and leaves bh_enter with a failure.
@@ -42,35 +50,35 @@ const leaveHost = `{ exec 7>&-; return 1; }`
 // File descriptor 7 stays open in the command and its children, so the share ends with the last of them. The arguments are those of enterAlone, and the unit is not used.
 // Each redirect names its file as a literal word: in the C locale, dash 0.5.13 changes a letter such as "ü" of a variable in a redirect target.
 const enterBeside = `bh_enter() {
-` + drained + `bh_why='the job that takes the whole host'
+` + drained + `bh_on=` + WaitsForWhole + `; bh_why='the job that takes the whole host'
 exec 6>>%[4]s; bh_lock -s 6; bh_rc=$?; exec 6>&-; test "$bh_rc" = 0 || return 1
 exec 7>>%[5]s; bh_lock -s 7 || ` + leaveHost + `
-bh_why=%[1]s
+bh_on=%[6]s; bh_why=%[1]s
 %[2]s && return 0
 ` + leaveHost + `
 }
 `
 
 // enterAlone is bh_enter of a job that takes the whole host: it takes the turn and keeps it, then the lock of the whole host, then its slot. Each lock file gets the unit of the job.
-// The arguments are the reason text of the slot as a shell word, the command that takes the slot, and the unit, the turn lock and the lock of the whole host as shell words.
+// The arguments are the reason text of the slot as a shell word, the command that takes the slot, the unit, the turn lock and the lock of the whole host as shell words, and the marker text of the slot.
 const enterAlone = `bh_enter() {
-bh_why='another job that takes the whole host'
+bh_on=` + WaitsForWhole + `; bh_why='another job that takes the whole host'
 [ "$bh_turn" = 1 ] || {
 exec 6>>%[4]s; bh_lock 6 || { exec 6>&-; return 1; }
 echo %[3]s > %[4]s; bh_turn=1
 }
-` + drained + `bh_why='the running jobs, because this job takes the whole host'
+` + drained + `bh_on=` + WaitsForJobs + `; bh_why='the running jobs, because this job takes the whole host'
 exec 7>>%[5]s; bh_lock 7 || ` + leaveHost + `
 echo %[3]s > %[5]s
-bh_why=%[1]s
+bh_on=%[6]s; bh_why=%[1]s
 %[2]s && return 0
 ` + leaveHost + `
 }
 `
 
-// hostWait tries bh_enter until it succeeds. The job says each new reason once, and its marker exists while it waits. The arguments are the marker as a shell word and the wait in seconds.
+// hostWait tries bh_enter until it succeeds. The job says each new reason once, and its marker exists while it waits and holds what it waits for. The arguments are the marker as a shell word and the wait in seconds.
 const hostWait = `until bh_enter; do
-[ "$bh_w" = "$bh_why" ] || { echo "waiting for $bh_why"; bh_w=$bh_why; }; : > %[1]s; sleep %[2]d; done
+[ "$bh_w" = "$bh_why" ] || { echo "waiting for $bh_why"; bh_w=$bh_why; }; echo "$bh_on" > %[1]s; sleep %[2]d; done
 trap - HUP INT TERM; rm -f "$bh_m"
 `
 
@@ -104,7 +112,8 @@ func (j GuardedJob) Script() string {
 	define, take := j.take()
 	reason := model.ShellQuote("a slot of class " + j.Slot.Class + " on this host")
 
-	bhEnter := fmt.Sprintf(enter, reason, take, model.ShellQuote(j.Unit), model.ShellQuote(path.Join(slots, TurnLock)), model.ShellQuote(path.Join(slots, WholeLock)))
+	waitsFor := model.ShellQuote(fmt.Sprintf("%s %s %d", WaitsForSlot, j.Slot.Class, j.Slot.Count))
+	bhEnter := fmt.Sprintf(enter, reason, take, model.ShellQuote(j.Unit), model.ShellQuote(path.Join(slots, TurnLock)), model.ShellQuote(path.Join(slots, WholeLock)), waitsFor)
 
 	return head + define + bhEnter + fmt.Sprintf(hostWait, marker, slotRetrySeconds) + j.Command
 }

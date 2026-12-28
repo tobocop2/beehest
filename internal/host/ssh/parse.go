@@ -55,7 +55,7 @@ const (
 	resultPrefix = "beehest-result "
 	sizePrefix   = "beehest-size "
 	observeShell = `if test -e "$2.canceled"; then echo ` + canceledLine + `; fi
-if test -e "$2.waiting"; then echo ` + waitingLine + `; fi
+if test -e "$2.waiting"; then echo "` + waitingLine + ` $(head -c 200 "$2.waiting" 2>/dev/null)"; fi
 for s in succeeded failed timed_out; do if test -e "$2.$s"; then echo "` + resultPrefix + `$s"; fi; done
 systemctl --user show -p LoadState,ActiveState,SubState,Result,ExecMainCode,ExecMainStatus "$1" || exit 3
 echo "` + sizePrefix + `$(stat -c %s "$2.log" 2>/dev/null || echo -1)"`
@@ -87,7 +87,8 @@ func parseJobID(id model.JobID) (jobwait.Job, error) {
 // reading is what one poll read about the unit: the marker of a cancel and the properties. The size of the log comes back beside it.
 type reading struct {
 	canceled                  bool
-	waiting                   bool           // the job waits for a slot of its class on the host
+	waiting                   bool           // the job waits on the host
+	waitsFor                  []string       // the words of the marker that say what it waits for; empty when the marker is just made or just gone
 	recorded                  model.JobState // the final state that an earlier poll wrote beside the log; empty for none
 	load, active, sub, result string
 	code, status              int
@@ -118,8 +119,8 @@ func (r *reading) take(line string, size int64, seen map[string]string) (int64, 
 	switch {
 	case line == canceledLine:
 		r.canceled = true
-	case line == waitingLine:
-		r.waiting = true
+	case line == waitingLine, strings.HasPrefix(line, waitingLine+" "):
+		r.waiting, r.waitsFor = true, strings.Fields(line)[1:]
 	case strings.HasPrefix(line, resultPrefix):
 		return size, r.takeResult(line)
 	case strings.HasPrefix(line, sizePrefix):

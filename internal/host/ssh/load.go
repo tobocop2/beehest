@@ -34,8 +34,8 @@ const (
 	loadAverageFields = 3
 	// heldFieldsNoUnit is the count of words of a held slot whose holder has no unit: the class, the lock number and the pid.
 	heldFieldsNoUnit = 3
-	// heldFieldsWithUnit is the count of words of a held slot with the last part of the cgroup of the holder after the pid.
-	heldFieldsWithUnit = 4
+	// heldFieldsCanceled is the count of words of a held slot with the seconds since the cancel of the holder after its cgroup.
+	heldFieldsCanceled = 5
 	// heldUnitField is the index of the cgroup word of a held slot.
 	heldUnitField = 3
 )
@@ -54,8 +54,9 @@ const (
 	wholeTag     = "beehest-whole"
 	wholeHeld    = "held"
 	wholeWaiting = "waiting"
-	// maxWholeFields is the count of words of a whole line that names a unit.
-	maxWholeFields = 2
+	// wholeFieldsWithUnit is the count of words of a whole line that names a unit, and maxWholeFields that of one with the seconds since the cancel of the unit.
+	wholeFieldsWithUnit = 2
+	maxWholeFields      = 3
 	// unitBytes is the most bytes that the read takes of the unit name in a lock file.
 	unitBytes = "200"
 	// cleanupTag is printed only when a cleanup wrote its record. The word for its age and the figures of the record follow it.
@@ -66,6 +67,7 @@ const (
 
 // loadScript reads the state, the load, the waiting jobs, the held slots and the disk of the host, and changes nothing. Its argument is the work root as the config names it: an absolute path, a path under the login folder, or empty for the login folder.
 // A slot is held when a flock probe of its file fails. /proc/locks only names the holder, and a holder that it does not name has pid 0.
+// /proc/locks names the process that took the lock. For a job of beehest that is the flock program, which ended at once, so opener names a process that still has the file open.
 // A slot file that cannot be probed stops the read with a line that names flock.
 const loadScript = `proc=/proc
 die() { echo "beehest-load: $1: $2" >&2; exit 3; }
@@ -76,6 +78,10 @@ case $root in '') root=$login ;; *) root=$login/${root#\~/} ;; esac ;;
 esac
 test -d "$root" || die root "$root is not a folder"
 d=$root/` + stateFolder + `
+since() {
+at=$(stat -c %Y "$d/$1` + canceledSuffix + `" 2>/dev/null) || return 0
+at=$(( $(date +%s) - at )); test "$at" -ge 0 || at=0; echo "$at"
+}
 refuted() {
 case $1 in ''|*[!0-9]*|0*) return 1 ;; esac
 fds=$(ls "$proc/$1/fd" 2>/dev/null) || return 1
@@ -97,6 +103,14 @@ echo "$p $(sed -n '1s#.*/##p' "$proc/$p/cgroup" 2>/dev/null)"
 return 0
 done
 }
+opener() {
+for fd in $(find "$proc"/[0-9]*/fd -lname "$(readlink -f "$1")" 2>/dev/null); do
+p=${fd#"$proc"/}; p=${p%%/*}
+unit=$(sed -n '1s#.*/##p' "$proc/$p/cgroup" 2>/dev/null)
+test -n "$unit" && echo "$p $unit" && return 0
+done
+return 1
+}
 awk 'NR == 1 { print "` + loadTag + `", $1, $2, $3 }' /proc/loadavg || exit 3
 echo "` + coresTag + ` $(nproc --all)"
 if test -e "$d/` + host.DrainMarker + `"; then echo "` + drainingTag + ` $(head -c ` + drainNoteBytes + ` "$d/` + host.DrainMarker + `" 2>/dev/null | base64 | tr -d '\n')"; fi
@@ -105,7 +119,8 @@ test -e "$1" || return 1
 { flock -s -n -E 200 7; } 7<"$1"; rc=$?
 test $rc -eq 0 && return 1
 test $rc -eq 200 || die flock "exit $rc"
-echo "` + wholeTag + ` $2 $(head -c ` + unitBytes + ` "$1" | tr -cd 'A-Za-z0-9._-')"
+by=$(head -c ` + unitBytes + ` "$1" | tr -cd 'A-Za-z0-9._-')
+echo "` + wholeTag + ` $2 $by $(since "$by")"
 }
 taken "$d/` + host.SlotsFolder + `/` + host.WholeLock + `" ` + wholeHeld + ` || taken "$d/` + host.SlotsFolder + `/` + host.TurnLock + `" ` + wholeWaiting + `
 ` + cleanupFolder + cleanupRecent + `now=$(date +%s)
@@ -122,7 +137,9 @@ test -e "$f" || continue
 test $rc -eq 0 && continue
 test $rc -eq 200 || die flock "exit $rc"
 who=$(holder "$f")
-echo "` + heldTag + ` $class $(basename "$f" .lock) ${who:-0}"
+by=${who#* }
+test -n "$by" || { who=$(opener "$f" || echo "$who"); by=${who#* }; }
+echo "` + heldTag + ` $class $(basename "$f" .lock) ${who:-0} $(since "${by%.service}")"
 done
 done
 echo ` + diskTag + `
@@ -322,11 +339,25 @@ func parseWhole(load *model.HostLoad, fields []string) error {
 	}
 
 	load.Whole = model.WholeHostUse{Held: fields[0] == wholeHeld, Waiting: fields[0] == wholeWaiting}
-	if len(fields) == maxWholeFields {
+	if len(fields) >= wholeFieldsWithUnit {
 		load.Whole.Unit = unitOfCgroup(fields[1])
 	}
 
-	return nil
+	return parseSince(&load.Whole.CanceledFor, fields[min(len(fields), wholeFieldsWithUnit):])
+}
+
+// parseSince reads the seconds since a cancel into target. No word leaves the zero: no one canceled the job.
+func parseSince(target *time.Duration, fields []string) error {
+	if len(fields) == 0 {
+		return nil
+	}
+
+	var seconds int
+
+	err := parseCount(&seconds, 0, fields)
+	*target = time.Duration(seconds) * time.Second
+
+	return err
 }
 
 func parseAverages(load *model.HostLoad, fields []string) error {
@@ -396,7 +427,7 @@ func parsePressure(load *model.HostLoad, fields []string) error {
 // parseHeld reads one held slot: the class, the lock number, the pid of the holder and the unit, which is missing when the holder ended.
 // A pid that is 0, negative or not a number means the kernel names no holder: the slot is held and the holder pid stays 0.
 func parseHeld(load *model.HostLoad, fields []string) error {
-	if len(fields) < heldFieldsNoUnit || len(fields) > heldFieldsWithUnit || !model.SlotClassPattern.MatchString(fields[0]) {
+	if len(fields) < heldFieldsNoUnit || len(fields) > heldFieldsCanceled || !model.SlotClassPattern.MatchString(fields[0]) {
 		return ErrLoadText
 	}
 
@@ -408,13 +439,24 @@ func parseHeld(load *model.HostLoad, fields []string) error {
 
 	holder.PID = holderPID(fields[2])
 
-	if len(fields) == heldFieldsWithUnit {
-		holder.Unit = unitOfCgroup(fields[heldUnitField])
+	if err := nameHolder(&holder, fields[heldUnitField:]); err != nil {
+		return err
 	}
 
 	load.Held = append(load.Held, holder)
 
 	return nil
+}
+
+// nameHolder reads the words after the pid of a held slot: the unit, and the seconds since its cancel. Both can be missing.
+func nameHolder(holder *model.SlotHolder, words []string) error {
+	if len(words) == 0 {
+		return nil
+	}
+
+	holder.Unit = unitOfCgroup(words[0])
+
+	return parseSince(&holder.CanceledFor, words[1:])
 }
 
 // holderPID returns the pid that the text names, or 0 when the text is not a pid above 0.

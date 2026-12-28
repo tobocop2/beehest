@@ -111,7 +111,7 @@ func TestSlurm_ALostJobHasNoProofWhileTheLinkIsDownOrTheReadFails(t *testing.T) 
 
 		require.NoError(t, err, name)
 		assert.Empty(t, proof.Kind, name)
-		assert.NotEmpty(t, proof.Note, name)
+		assert.Contains(t, proof.Note, "cancel it again with `scancel ", name)
 
 		if name == "the scancel drops" {
 			assert.NotContains(t, proof.Note, "cannot be read", "the state read answered running, so nothing failed")

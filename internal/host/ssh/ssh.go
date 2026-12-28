@@ -627,7 +627,7 @@ func (h *Host) LostProof(ctx context.Context, id model.JobID) (model.LostProof, 
 	}
 
 	if err = (scheduler{h}).Stop(ctx, job); err != nil {
-		return model.LostProof{Note: fmt.Sprintf("job %s: no stop answered, so it may still run (%v)", job.ID, err)}, nil
+		return model.LostProof{Note: fmt.Sprintf("job %s: no stop answered, so it may still run (%v). %s", job.ID, err, scheduler{h}.StuckAdvice(job))}, nil
 	}
 
 	proof := model.LostProof{Kind: model.LostStopped, Note: fmt.Sprintf("job %s: the stop answered", job.ID)}
@@ -784,7 +784,7 @@ func (s scheduler) Observe(ctx context.Context, job jobwait.Job) (model.JobState
 
 	state, err := r.state()
 	if err == nil {
-		err = s.record(ctx, base, r, state)
+		err = errors.Join(s.record(ctx, base, r, state), s.refuseHeld(ctx, job, r))
 	}
 
 	return state, size, err

@@ -176,7 +176,7 @@ func (e *Engine) Wait(ctx context.Context, job Job) (model.JobState, error) {
 // When the stop fails, the job may still run, so the slot keeps the host busy and Cancel returns the error.
 func (e *Engine) Cancel(ctx context.Context, job Job) error {
 	if err := e.sched.Stop(ctx, job); err != nil {
-		return err
+		return fmt.Errorf("job %s may still run, because its stop failed: %w. %s", job, err, e.sched.StuckAdvice(job))
 	}
 
 	_, err := e.waitFor(ctx, job, true)

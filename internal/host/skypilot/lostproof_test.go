@@ -108,6 +108,7 @@ func TestHost_ALostJobHasNoProofWhenTheQueueGivesNoFinalState(t *testing.T) {
 			assert.Empty(t, proof.Kind)
 			assert.Contains(t, proof.Note, tc.note)
 			assert.Contains(t, proof.Note, "may still run")
+			assert.Contains(t, proof.Note, "cancel it again with `sky cancel ")
 		})
 	}
 }
@@ -162,6 +163,7 @@ func TestHost_ALostJobHasNoProofWhenSkyCannotBeReadOrTheClusterIsNotUp(t *testin
 			assert.Empty(t, proof.Kind, "a read that failed is no proof")
 			assert.Contains(t, proof.Note, tc.note)
 			assert.Contains(t, proof.Note, "may still run")
+			assert.Contains(t, proof.Note, "cancel it again with `sky cancel ")
 			assert.False(t, sky.Called("queue"), "the queue is not asked while the state of the cluster is unknown")
 		})
 	}

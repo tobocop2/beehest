@@ -340,17 +340,23 @@ func (q *Queue) LostProof(ctx context.Context, id model.JobID) (model.LostProof,
 	q.link.Exec(ctx, "scancel", job.ID)
 
 	state, err := scheduler{q.link}.state(ctx, job)
-
-	switch {
-	case err != nil:
-		return model.LostProof{Note: fmt.Sprintf("job %s: the state cannot be read, so it may still run (%v)", job, err)}, nil
-	case ended(state):
+	if err == nil && ended(state) {
 		return model.LostProof{Kind: model.LostEnded, Note: fmt.Sprintf("job %s: Slurm reads the state %s", job, state)}, nil
-	case state == model.JobDied:
-		return model.LostProof{Note: fmt.Sprintf("job %s: Slurm holds no record of the job yet, and the accounting record can come late", job)}, nil
 	}
 
-	return model.LostProof{Note: fmt.Sprintf("job %s: Slurm reads the state %s, so it may still run", job, state)}, nil
+	return model.LostProof{Note: unproven(job, state, err) + ". " + scheduler{q.link}.StuckAdvice(job)}, nil
+}
+
+// unproven says why a read of the state is no proof that the job ended.
+func unproven(job jobwait.Job, state model.JobState, err error) string {
+	switch {
+	case err != nil:
+		return fmt.Sprintf("job %s: the state cannot be read, so it may still run (%v)", job, err)
+	case state == model.JobDied:
+		return fmt.Sprintf("job %s: Slurm holds no record of the job yet, and the accounting record can come late", job)
+	}
+
+	return fmt.Sprintf("job %s: Slurm reads the state %s, so it may still run", job, state)
 }
 
 // ended reports whether the state is one that Slurm names for a job that no longer runs. The empty record (died) is not.
