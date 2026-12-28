@@ -795,7 +795,7 @@ A group dies when its phase ends, times out or is canceled, when its run loses t
 
 The kill of a group also ends each group that a direct child of a member leads, such as the group of `timeout` in a gate step. Beehest stops the group first, so that it starts nothing more. Then it kills the groups of the children until the process table shows no live process in them, for about 5 seconds at most. Then it kills the group. If the process table cannot be read, only the group itself dies.
 
-At shutdown, `beehest run` stops the scope of each recorded row, then kills its group when the start time still matches the live leader, then empties the file. The read of the start time ends after 2 seconds. If `ps` gives no answer, that kill skips the group, because nothing proves that it is still the group of the agent. A scope that cannot stop is logged, and the shutdown goes on. The row of that scope stays in the file, so the next start tries the stop again.
+At shutdown, `beehest run` stops the scope of each recorded row, then kills its group when the start time still matches the live leader, then empties the file. On Linux, the start time comes from `/proc` and the boot ID, so it needs no `ps`. On macOS it comes from `ps`, and that read ends after 2 seconds. If the start time cannot be read, that kill skips the group, because nothing proves that it is still the group of the agent. A scope that cannot stop is logged, and the shutdown goes on. The row of that scope stays in the file, so the next start tries the stop again.
 
 #### After a crash
 

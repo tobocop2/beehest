@@ -481,13 +481,13 @@ func (m *Machine) script(words []string) model.CommandResult {
 	return ok("")
 }
 
-// note answers the read of a drain marker: the word open, or the word drained and the text of the marker.
+// note answers the read of a drain marker: the word open, or the text of the marker and the word drained on a line of its own.
 func (m *Machine) note(file string) model.CommandResult {
 	if !m.Files[file] {
 		return ok("open\n")
 	}
 
-	return ok("drained\n" + m.Texts[file])
+	return ok(m.Texts[file] + "\ndrained\n")
 }
 
 // observe answers the one read of a poll: the cancel marker, the properties of the unit and the size of its log.

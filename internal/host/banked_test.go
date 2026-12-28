@@ -839,3 +839,23 @@ func TestWithRepoBudget_ZeroKeepsTheDefault(t *testing.T) {
 
 	require.ErrorIs(t, err, context.DeadlineExceeded, "a zero budget is no budget of zero: the caller context ends the wait first")
 }
+
+func TestBanked_AGitReadThatPrintsTooMuchLeavesTheRepositoryUnbanked(t *testing.T) {
+	t.Parallel()
+
+	for name, words := range map[string][]string{"remote_config": {"config", "--get-regexp"}, "peel": {"refs/tags/outer^{commit}"}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			git := scriptedRepo()
+			git.Plan("tag\t4444444444444444444444444444444444444444\ttag\t7777777777777777777777777777777777777777\trefs/tags/outer\n", "for-each-ref", refFormat)
+			git.Plan("5555555555555555555555555555555555555555\n", "refs/tags/outer^{commit}")
+			git.PlanResult(model.CommandResult{ExitCode: model.ExitOutputTooLong}, words...)
+
+			items, err := host.Banked(t.Context(), git, []string{"/r"})
+
+			require.NoError(t, err)
+			requireUnreadable(t, items, "/r", "exit -4")
+		})
+	}
+}
