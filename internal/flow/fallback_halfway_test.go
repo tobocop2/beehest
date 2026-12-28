@@ -89,3 +89,39 @@ func TestAcceptance_AKeptRunStaysTheOwnerOfItsSession(t *testing.T) {
 		assert.ErrorContains(t, err, accPaid, "ACC-END")
 	})
 }
+
+// The limit of the first start moved the call to its fallback, and the call finished. The resume goes back to a child before the call. The walk finds both runs again and takes the same steps, so it starts nothing and it waits for no reset.
+func TestAcceptance_AKeptMoveAfterALimitTakesTheSameSteps(t *testing.T) {
+	t.Parallel()
+
+	flow := bodyFlow("done = gather(spawn(items = [\"21\"], entry = \"w\", name = \"fan\"))\n"+
+		`agent(model = "paid", runner = "oc-go", prompt = "prompts/a.md", name = "a", `+fallbackArg+")\n"+
+		"command(run = [\"child\"])\n") + "\ndef w(item):\n    command(run = [\"child\"])\n"
+
+	for name, text := range map[string]string{
+		"plain resume":     "",
+		"another fallback": strings.Replace(flow, `"oc-free"`, `"oc-other"`, 1),
+		"no fallback":      strings.Replace(flow, ", "+fallbackArg, "", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			require.NotEqual(t, flow, text)
+			eachStore(t, func(t *testing.T, base *agentRig) {
+				t.Helper()
+
+				r := newAccRig(t, base)
+				r.limitOn, r.logins.standing = "oc-go", nil
+				r.childFails["21"], r.childFails[testItem] = 1, 1
+				r.engine, r.client, r.file = r.fails(t, flow, errFake.Error())
+				before := againStarts(t, r.engine)
+				require.Equal(t, "oc-go/paid,"+accFree, ranOn(r.h.agents.seen()), "the starts before the resume")
+
+				err := r.goOn(t, text)
+
+				assert.NoError(t, err, "ACC-END")
+				assert.Equal(t, "oc-go/paid,"+accFree, ranOn(r.h.agents.seen()), "ACC-STARTS")
+				assert.Equal(t, before, againStarts(t, r.engine), "the step numbers moved")
+			})
+		})
+	}
+}

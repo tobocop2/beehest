@@ -127,15 +127,14 @@ func (s *script) waitOutLimit(name string, a agentArgs, base, in PhaseInput, end
 		return PhaseInput{}, err
 	}
 
-	kept := ""
+	moves := recorded && next.StepName == phaseName
 	if !recorded {
-		if kept, err = s.keptStart(a, rerun); err != nil {
+		if moves, err = s.movesNow(a, in, rerun, *ended.Limit); err != nil {
 			return PhaseInput{}, err
 		}
 	}
 
-	// A run that followed the limited one is on record or kept, so the call went on after the limit already.
-	if recorded && next.StepName == phaseName || kept != "" || !recorded && in.movesToFallback(*ended.Limit) {
+	if moves {
 		rerun.limited = ended.run
 
 		return rerun, nil
@@ -144,6 +143,18 @@ func (s *script) waitOutLimit(name string, a agentArgs, base, in PhaseInput, end
 	rerun.BackoffOver = overloads >= overloadWaits-1
 
 	return rerun, s.waitForReset(record.WaitUntil)
+}
+
+// movesNow reports whether a new walk goes on after the limit of in with no wait. A run that a resume kept says what the first walk did: it moved to the fallback, or it waited.
+func (s *script) movesNow(a agentArgs, in, rerun PhaseInput, limit agent.Limit) (bool, error) {
+	kept, err := s.keptStart(a, rerun)
+	if err != nil || kept == "" {
+		return in.movesToFallback(limit), err
+	}
+
+	was, err := s.recordedStart(rerun, kept)
+
+	return was.OnFallback && !in.OnFallback, err
 }
 
 // recordLimit records limit number run of a try. When the record fails, the cost of the limited run still counts.
