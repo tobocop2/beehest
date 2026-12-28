@@ -22,10 +22,6 @@ func (c *Client) reopen(id string, opts ...dbos.RewindWorkflowOption) error {
 		return fmt.Errorf("read the steps of %s: %w", id, err)
 	}
 
-	if err := c.reopenLostGates(id, opts...); err != nil {
-		return err
-	}
-
 	from, err := c.failedStep(id, steps, raised(steps), opts...)
 	if err != nil {
 		return err
@@ -33,6 +29,10 @@ func (c *Client) reopen(id string, opts ...dbos.RewindWorkflowOption) error {
 
 	from, err = c.keepAgents(id, steps, min(from, openStart(steps), firstGap(steps), releaseStart(steps, len(steps))))
 	if err != nil {
+		return err
+	}
+
+	if err := c.reopenLostGates(id, opts...); err != nil {
 		return err
 	}
 
