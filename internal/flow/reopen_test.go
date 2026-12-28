@@ -80,7 +80,7 @@ func TestReopen_ReportsAStoreThatCannotBeRead(t *testing.T) {
 
 	require.ErrorContains(t, client.reopen("item-1-r1"), "read the steps of item-1-r1")
 
-	_, err = client.reopenChild("child", nil)
+	_, err = client.reopenChild("child", nil, nil)
 	require.ErrorContains(t, err, "read workflow child")
 	require.ErrorContains(t, client.rewind("item-1-r1", 0), "read workflow item-1-r1")
 }
