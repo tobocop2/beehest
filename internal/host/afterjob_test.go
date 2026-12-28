@@ -353,7 +353,7 @@ func TestTeardown_KeepsTheHostUpForTheFolderOfAJobThatRuns(t *testing.T) { //nol
 	assert.Zero(t, h.downs)
 }
 
-// closeFolder makes a folder that find cannot read, so each list that enters it fails.
+// closeFolder makes a folder that find cannot read, so each list that enters it fails. It is empty, so the cleanup of the test can delete it.
 func closeFolder(t *testing.T, folder string) {
 	t.Helper()
 
@@ -361,9 +361,7 @@ func closeFolder(t *testing.T, folder string) {
 		t.Skip("root reads every directory")
 	}
 
-	closed := filepath.Join(folder, "closed")
-	require.NoError(t, os.Mkdir(closed, 0o000))
-	t.Cleanup(func() { assert.NoError(t, os.Chmod(closed, 0o700)) }) //nolint:gosec // the folder must open for the cleanup
+	require.NoError(t, os.Mkdir(filepath.Join(folder, "closed"), 0o000))
 }
 
 func TestBankAfterJob_TheListNeverEntersTheFolderOfAJobThatRuns(t *testing.T) { //nolint:paralleltest // sets the git environment
