@@ -144,21 +144,7 @@ func TestResumeAgainHelper(t *testing.T) {
 		t.Skip("helper of TestResumeAgainKill_AKillBeforeEachStoreWriteStartsNoFinishedAgentAgain")
 	}
 
-	require.NoError(t, errAgainKill)
-
-	base := newAgentRig(t)
-	base.h.opts.StateDir = *againStateDir
-	address := os.Getenv(againDatabase) //nolint:forbidigo // the test names the database of its helper in this variable
-
-	if address != "" {
-		database, err := config.ParseDatabase(address)
-		require.NoError(t, err)
-
-		base.h.opts.Database = database
-	}
-
-	base.dir = *againTree
-	base.h.trees = &fakeTrees{dir: base.dir}
+	base, arm := helperRig(t)
 	rig := newAgainRig(t, base, map[string][]string{"12 b": {endNone}})
 	rig.childFails["21"] = 1
 	rig.journal(t, filepath.Join(*againStateDir, againJournal))
@@ -179,20 +165,41 @@ func TestResumeAgainHelper(t *testing.T) {
 		return
 	}
 
-	if address != "" {
-		againPostgres(t, address, fmt.Sprintf(againStop, *againAt))
-	} else {
-		armSQLite(t, *againStateDir)
-		againArmed.Store(true)
-	}
+	arm()
 
 	_, err = resumeAndJoin(t, engine, client)
 	againArmed.Store(false)
 	require.NoError(t, err)
 }
 
-// killedAt runs the helper process until it dies before the write at, and reports whether it did. A helper that ends its run first made fewer writes.
-func killedAt(t *testing.T, rig *agentRig, file string, at int) bool {
+// helperRig is the rig of a helper process on the folders and the store of its test. arm makes the process die before the write that the flag names, counted from the call.
+func helperRig(t *testing.T) (base *agentRig, arm func()) {
+	t.Helper()
+	require.NoError(t, errAgainKill)
+
+	base = newAgentRig(t)
+	base.h.opts.StateDir = *againStateDir
+	base.dir = *againTree
+	base.h.trees = &fakeTrees{dir: base.dir}
+
+	address := os.Getenv(againDatabase) //nolint:forbidigo // the test names the database of its helper in this variable
+	if address == "" {
+		return base, func() {
+			armSQLite(t, *againStateDir)
+			againArmed.Store(true)
+		}
+	}
+
+	database, err := config.ParseDatabase(address)
+	require.NoError(t, err)
+
+	base.h.opts.Database = database
+
+	return base, func() { againPostgres(t, address, fmt.Sprintf(againStop, *againAt)) }
+}
+
+// killedAt runs the helper process, which is the test of that name, until it dies before the write at, and reports whether it did. A helper that ends first made fewer writes.
+func killedAt(t *testing.T, rig *agentRig, name, file string, at int) bool {
 	t.Helper()
 
 	scratch := filepath.Join(t.TempDir(), "tmp")
@@ -201,7 +208,7 @@ func killedAt(t *testing.T, rig *agentRig, file string, at int) bool {
 	var out strings.Builder
 
 	address := rig.h.opts.Database.URL()
-	helper := exec.Command(os.Args[0], "-test.run=^TestResumeAgainHelper$", "-test.v", "-test.timeout=100s", //nolint:gosec,noctx // the test starts its own binary and waits for its end
+	helper := exec.Command(os.Args[0], "-test.run=^"+name+"$", "-test.v", "-test.timeout=100s", //nolint:gosec,noctx // the test starts its own binary and waits for its end
 		"-again-state="+rig.h.opts.StateDir, "-again-tree="+rig.dir, "-again-flow="+file, "-again-at="+strconv.Itoa(at))
 	helper.Env = append(os.Environ(), "TMPDIR="+scratch, againDatabase+"="+address) //nolint:forbidigo // the helper keeps the environment of the test and gets a folder of its own for temporary files
 	helper.Stdout, helper.Stderr = &out, &out
@@ -268,7 +275,7 @@ func TestResumeAgainKill_AKillBeforeEachStoreWriteStartsNoFinishedAgentAgain(t *
 				t.Helper()
 
 				file := flowFile(t, killedFlow, againPrompt)
-				if !killedAt(t, base, file, at) {
+				if !killedAt(t, base, "TestResumeAgainHelper", file, at) {
 					return
 				}
 
