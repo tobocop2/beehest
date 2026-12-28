@@ -80,7 +80,7 @@ func reopenAlone(t *testing.T, client *Client) {
 
 	child, err := client.row(childOne)
 	require.NoError(t, err)
-	require.NoError(t, client.reopenClaimed(child))
+	require.NoError(t, client.reopenClaimed(t.Context(), child))
 }
 
 // halfRig is a run whose items run the command "child". The first runs of that command fail, each with its own text, and hold keeps the command open while it is set.

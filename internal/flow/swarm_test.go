@@ -774,7 +774,7 @@ func TestSpawnGather_AChildWhoseInputCannotBeReadTakesNoClaim(t *testing.T) {
 
 	client := newHarness(t).client(t, testVersion)
 
-	_, _, err := client.childClaim(dbos.WorkflowStatus{ID: "item-21-r1", Name: itemName, Input: "not json"})
+	err := client.reopenClaimed(t.Context(), dbos.WorkflowStatus{ID: "item-21-r1", Name: itemName, Input: "not json"})
 
 	require.ErrorContains(t, err, "read the input of run item-21-r1")
 }

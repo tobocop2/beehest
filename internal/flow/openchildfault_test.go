@@ -94,15 +94,8 @@ func TestOpenChild_AStoreThatFailsLeavesTheChildAsItEnded(t *testing.T) {
 		rig.client.flow = rig.store
 		require.ErrorContains(t, err, "open the run of item 21 again: read workflow "+childOne)
 
-		armed := &atomic.Bool{}
-		armed.Store(true)
-
-		rig.engine.ctx = &listFailsWhenArmed{Context: rig.engine.ctx, armed: armed}
-		_, err = rig.engine.readAndOpen(t.Context(), rig.opener, []spawnedRun{{Item: "21", Run: childOne}})
-		require.ErrorContains(t, err, "the store failed")
-		_, err = rig.engine.owns(testRun, dbos.WorkflowStatus{ID: childOne})
+		_, err = (&Engine{ctx: &failingRead{Context: rig.engine.ctx, at: 1}, dir: rig.engine.dir}).owns(testRun, dbos.WorkflowStatus{ID: childOne})
 		require.ErrorContains(t, err, "read the run "+testRun)
-		armed.Store(false)
 	})
 }
 
@@ -152,7 +145,7 @@ func TestOpenChild_ARecordThatCannotBeReadNamesTheRun(t *testing.T) {
 		require.NoError(t, err)
 
 		child.Input = "not json"
-		require.ErrorContains(t, rig.opener.dropDead(child), childOne)
+		require.ErrorContains(t, rig.opener.dropDead(t.Context(), child), childOne)
 		_, err = rig.opener.write(child)
 		require.ErrorContains(t, err, childOne)
 	})

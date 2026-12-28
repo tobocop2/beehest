@@ -141,7 +141,7 @@ func (c *Client) forkAs(id string, in ItemInput, req ForkRequest, records []dbos
 	overlay.vars = mergedVars(overlay.vars, req.Vars)
 
 	if err := c.forkRun(req.Run, id, start, overlay); err != nil {
-		return errors.Join(err, c.dropClaim(in.Project, in.Item, id, owner))
+		return errors.Join(err, c.dropClaim(context.Background(), in.Project, in.Item, id, owner))
 	}
 
 	return nil
@@ -249,7 +249,7 @@ func (c *Client) forkClaim(in ItemInput, id string, records []dbos.StepInfo, sta
 		return "", nil
 	}
 
-	return c.claimFresh(in.Project, in.Item, id, again)
+	return c.claimFresh(context.Background(), in.Project, in.Item, id, again)
 }
 
 // forkRun stores the vars overlay of the new run on the row of the source run, then forks. The fork copies the attribute in the transaction that creates the new run,

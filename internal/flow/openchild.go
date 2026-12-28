@@ -257,7 +257,7 @@ func (o *childOpener) try(ctx context.Context, id string) (opened bool, err erro
 	}
 
 	err = o.client.underProbe(func() error {
-		opened, err = o.openHeld(id)
+		opened, err = o.openHeld(ctx, id)
 
 		return err
 	})
@@ -284,7 +284,7 @@ func (o *childOpener) look(id string) (dbos.WorkflowStatus, bool, error) {
 
 // openHeld opens the child again while probe.lock is held. The lock keeps a cancel of the tree out, so no child opens under a canceled run.
 // The stamp comes first: a stop after it leaves the completion time of the child, and the replay goes on from there.
-func (o *childOpener) openHeld(id string) (bool, error) {
+func (o *childOpener) openHeld(ctx context.Context, id string) (bool, error) {
 	if err := o.requireOpenRun(); err != nil {
 		return false, err
 	}
@@ -294,7 +294,7 @@ func (o *childOpener) openHeld(id string) (bool, error) {
 		return false, err
 	}
 
-	if err := o.dropDead(row); err != nil {
+	if err := o.dropDead(ctx, row); err != nil {
 		return false, err
 	}
 
@@ -303,7 +303,7 @@ func (o *childOpener) openHeld(id string) (bool, error) {
 		return false, err
 	}
 
-	return true, o.client.reopenClaimed(row, opts...)
+	return true, o.client.reopenClaimed(ctx, row, opts...)
 }
 
 // requireOpenRun returns errRunOver when the resumed run has ended.
@@ -317,7 +317,7 @@ func (o *childOpener) requireOpenRun() error {
 }
 
 // dropDead gives back the claim that an open of this run took before the engine stopped. The child did not start, so nothing else gives it back.
-func (o *childOpener) dropDead(row dbos.WorkflowStatus) error {
+func (o *childOpener) dropDead(ctx context.Context, row dbos.WorkflowStatus) error {
 	stamp, err := openedStampOf(row)
 	if err != nil || !stamp.stopped(o.note.Run, row) {
 		return err
@@ -333,7 +333,7 @@ func (o *childOpener) dropDead(row dbos.WorkflowStatus) error {
 		return err
 	}
 
-	return o.client.dropClaim(in.Project, in.Item, row.ID, saved)
+	return o.client.dropClaim(ctx, in.Project, in.Item, row.ID, saved)
 }
 
 // filesOf reads the files that the child is pinned to.

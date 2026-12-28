@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"context"
 	"cmp"
 	"encoding/json"
 	"errors"
@@ -361,7 +362,7 @@ func (c *Client) reopenRow(row dbos.WorkflowStatus, canceled map[string]bool, op
 		return reopens && err == nil, err
 	}
 
-	return true, c.reopenClaimed(row, opts...)
+	return true, c.reopen(row.ID, opts...)
 }
 
 // refusedRun reports whether the row is an exclusive run or a host job that ended with a refusal that a person can repair (see endedOnRefusal), so a resume runs it again.
@@ -460,25 +461,33 @@ func leaseDropped(after []dbos.StepInfo) bool {
 	return wait.StepName == take+leaseWaitMark && fmt.Sprint(wait.Output) == "false"
 }
 
-// reopenClaimed reopens a failed or canceled child with a fresh claim. The claim goes back when the child does not reopen.
-func (c *Client) reopenClaimed(row dbos.WorkflowStatus, opts ...dbos.RewindWorkflowOption) error {
-	in, owner, err := c.childClaim(row)
+// reopenClaimed reopens a failed or canceled child with a fresh claim, as Resume does for the run it reopens: the child replays its recorded claim step, whose claim was released.
+// The claim goes back when the child does not reopen.
+func (c *Client) reopenClaimed(ctx context.Context, row dbos.WorkflowStatus, opts ...dbos.RewindWorkflowOption) error {
+	child := run{Status: row}
+
+	in, err := child.input()
 	if err != nil {
 		return err
 	}
 
-	// Every run that a step started is a child, at depth 1 or more. A child that an older build started records no depth and ran at depth 1.
+	project, owner, err := c.takeClaim(ctx, in.Item, child)
+	if err != nil {
+		return err
+	}
+
+	// Every run that a step started is a child, at depth 1 or more. A child that an older build started recorded no depth and ran at depth 1.
 	if err := c.reopenAgain(row, itemsQueueOf(max(in.Depth, 1)), opts...); err != nil {
-		return errors.Join(err, c.dropClaim(in.Project, in.Item, row.ID, owner))
+		return errors.Join(err, c.dropClaim(ctx, project, in.Item, row.ID, owner))
 	}
 
 	return nil
 }
 
-// reopenAgain puts one child back to work. DBOS resumes a canceled run, on queue, the items queue of its depth, so that the parent can start it again by the same id, and rewinds a failed one.
+// reopenAgain puts one item run back to work. DBOS resumes a canceled run, on queue, the items queue of its depth, so that the parent can start it again by the same id, and rewinds a failed one.
 // A move to this build (opts holds the restamp) rewinds a canceled run too, because only a rewind restamps a run.
 func (c *Client) reopenAgain(row dbos.WorkflowStatus, queue string, opts ...dbos.RewindWorkflowOption) error {
-	if row.Status != dbos.WorkflowStatusCancelled || row.Name == leaseHoldName || row.Name == laneStartName {
+	if row.Status != dbos.WorkflowStatusCancelled {
 		return c.reopen(row.ID, opts...)
 	}
 
@@ -758,25 +767,6 @@ func (c *Client) leaveForRun(job dbos.WorkflowStatus, opts ...dbos.RewindWorkflo
 	}
 
 	return dbos.CancelWorkflow(c.flow, job.ID) //nolint:wrapcheck // the caller names the step
-}
-
-// childClaim takes a fresh claim for a failed item run that the parent started, as Resume does for the run it reopens: the child replays its recorded claim step,
-// whose claim was released. It returns the input of the child and the owner of the claim. A child that is not an item run takes none, and its owner is empty.
-func (c *Client) childClaim(row dbos.WorkflowStatus) (ItemInput, string, error) {
-	if row.Name != itemName {
-		return ItemInput{}, "", nil
-	}
-
-	child := run{Status: row}
-
-	in, err := child.input()
-	if err != nil {
-		return ItemInput{}, "", err
-	}
-
-	_, owner, err := c.takeClaim(in.Item, child)
-
-	return in, owner, err
 }
 
 // rewind drops the history of the run from one step on and queues the run again. A phase goes back to the queue of its kind, in the partition of its login.
