@@ -3,8 +3,10 @@ package flow
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
@@ -17,6 +19,8 @@ const (
 	loginStepName = "login"
 	// capWaitFloor is the least time of the sleep that waits for a usage cap: a reset time in the past still waits this long before the next read.
 	capWaitFloor = time.Minute
+	// getResultStep is the step of the library that holds the result of a phase.
+	getResultStep = dbosStepPrefix + "getResult"
 )
 
 // loginChoice is the record of one pick of a login. A pick that found a runner holds its Login.
@@ -28,6 +32,8 @@ type loginChoice struct {
 	Reset    time.Time `json:"reset,omitempty"`
 	Fallback bool      `json:"fallback,omitempty"`
 	Model    string    `json:"model,omitempty"`
+	// OfCall is true for a pick that judged the runners of one call. The run keeps no login for such a call.
+	OfCall bool `json:"of_call,omitempty"`
 }
 
 // loginFor returns the login of an agent call. A call that names a runner never reads the pool.
@@ -40,7 +46,7 @@ func (s *script) loginFor(a *agentArgs) (string, error) {
 
 	switch {
 	case owner.free:
-		a.fallback, a.model, a.stays = workflow.Fallback{Runner: owner.login, Model: owner.model}, owner.model, true
+		a.fallback, a.model, a.onFallback = workflow.Fallback{Runner: owner.login, Model: owner.model}, owner.model, true
 
 		return owner.login, nil
 	case a.fallbackActive():
@@ -79,11 +85,16 @@ func (s *script) poolLogin() (string, error) {
 // A pick that finds no room on either runner sleeps until the earlier reset and picks again. A call with a run that a resume kept picks the runner of that run.
 func (s *script) loginOrFallback(a *agentArgs) (string, error) {
 	for {
-		choice, err := countedStep(s, loginStepName, "", func(ctx context.Context) (loginChoice, error) { return s.keptOrChosen(ctx, *a) })
+		choice, err := countedStep(s, loginStepName, "", func(ctx context.Context) (loginChoice, error) {
+			choice, err := s.keptOrChosen(ctx, *a)
+			choice.OfCall = true
+
+			return choice, err
+		})
 
 		if err == nil && choice.Login != "" {
 			if choice.Fallback {
-				a.model = choice.Model
+				a.model, a.onFallback = choice.Model, true
 			}
 
 			return choice.Login, nil
@@ -119,9 +130,9 @@ func (s *script) keptOrChosen(ctx context.Context, a agentArgs) (loginChoice, er
 func (a agentArgs) pickedBy(phases []startedPhase) (loginChoice, bool) {
 	for _, was := range phases {
 		switch {
-		case was.onFree() && was.Login == a.fallback.Runner && was.Model == a.fallback.Model:
+		case was.OnFallback && was.Login == a.fallback.Runner && was.Model == a.fallback.Model:
 			return loginChoice{Login: was.Login, Fallback: true, Model: was.Model}, true
-		case !was.onFree() && was.Model == a.model && cmp.Or(a.runner, was.Login) == was.Login:
+		case !was.OnFallback && was.Model == a.model && cmp.Or(a.runner, was.Login) == was.Login:
 			return loginChoice{Login: was.Login}, true
 		}
 	}
@@ -264,4 +275,51 @@ func (s *script) waitForReset(reset time.Time) error {
 	}
 
 	return nil
+}
+
+// unfinishedPick returns the step that picked the runner of the call that a rewind to from goes on with, or from when from is in no such call.
+// A changed file can name another runner for the call, so a resume on one records the pick anew, and keptOrChosen judges it. A finished call keeps its pick,
+// and so does a call with a run that broke the free promise: its record refuses the run again.
+func unfinishedPick(steps []dbos.StepInfo, from int) int {
+	call := ""
+
+	for i := len(steps) - 1; i >= 0; i-- {
+		step := steps[i]
+		if step.StepID >= from {
+			continue
+		}
+
+		name, _, _ := strings.Cut(step.StepName, "/")
+
+		switch {
+		case isCallPick(step):
+			return step.StepID
+		case brokeThePromise(step):
+			return from
+		case strings.HasPrefix(name, agentStepName+":") && !isCommitOfAgent(step.StepName) && (call == "" || call == name):
+			call = name
+		case step.StepName != phaseName && step.StepName != capLookStepName && !strings.HasPrefix(step.StepName, dbosStepPrefix):
+			return from
+		}
+	}
+
+	return from
+}
+
+// isCallPick reports whether the step holds a pick of loginOrFallback.
+func isCallPick(step dbos.StepInfo) bool {
+	text, ok := step.Output.(string)
+
+	var choice loginChoice
+
+	return ok && strings.HasPrefix(step.StepName, loginStepName+"#") && json.Unmarshal([]byte(text), &choice) == nil && choice.OfCall
+}
+
+// brokeThePromise reports whether the step holds the result of a run on a free fallback that reported a cost.
+func brokeThePromise(step dbos.StepInfo) bool {
+	text, ok := step.Output.(string)
+
+	var out PhaseOutput
+
+	return ok && step.StepName == getResultStep && json.Unmarshal([]byte(text), &out) == nil && out.PaidOnFree != nil
 }

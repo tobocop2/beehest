@@ -261,3 +261,317 @@ func TestAgentStep_AResumeKeepsTheLoginAndTheModelOnEachSideOfASwitch(t *testing
 		})
 	}
 }
+
+// changedFallback runs a call on the fallback oc-free and then resumes its run over a file that was edited.
+// From the edit on, each start on oc-free reports a cost: the file no longer says that this runner is free, or says nothing new.
+type changedFallback struct {
+	*againRig
+
+	logins *spentPool
+	edited atomic.Bool
+}
+
+func newChangedFallback(t *testing.T, base *agentRig, ends map[string][]string) *changedFallback {
+	t.Helper()
+
+	rig, logins := joinRig(t, base)
+	rig.ends = ends
+	c := &changedFallback{againRig: rig, logins: logins}
+	logins.standing = map[string]Standing{"oc-go": {State: StandingSpent, Reset: fallbackStart.Add(24 * time.Hour)}}
+	rig.h.agents.result = func(q AgentRequest) agent.Result {
+		out := rig.answer(q)
+		out.Cost = 0
+
+		if q.Login == "oc-free" && c.edited.Load() {
+			out.Cost = 0.7
+		}
+
+		return out
+	}
+
+	return c
+}
+
+var changedFallbackFlow = bodyFlow(`v = agent(model = "paid", runner = "oc-go", prompt = "prompts/a.md", outputs = ["verdict"], output_tries = 1, name = "a", ` + fallbackArg + `)
+agent(model = "paid", prompt = "prompts/a.md", resume = v.session, name = "b")
+`)
+
+// edit writes the file that the resume reads.
+func (c *changedFallback) edit(t *testing.T, file, old, with string) {
+	t.Helper()
+
+	require.Contains(t, changedFallbackFlow, old)
+	require.NoError(t, os.WriteFile(file, []byte(strings.ReplaceAll(changedFallbackFlow, old, with)), 0o600))
+	c.edited.Store(true)
+}
+
+// TestResumePlace_APickOfAFallbackThatTheFileNamesNoMoreIsPickedAgain resumes a call over a file that names another fallback, or none of the old one.
+// A new try of the call must not run on a runner that the file names nowhere, because nothing then checks that the run costs nothing.
+func TestResumePlace_APickOfAFallbackThatTheFileNamesNoMoreIsPickedAgain(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct {
+		old, with string
+		room      bool
+		ranOn     string
+		refused   string
+	}{
+		"another fallback":                        {`"oc-free"`, `"oc-other"`, false, "oc-free/free-model,oc-other/free-model,oc-other/free-model", ""},
+		"another fallback, the own runner is free": {`"oc-free"`, `"oc-other"`, true, "oc-free/free-model,oc-go/paid,oc-go/paid", ""},
+		"a comment, the pick still holds":         {"def main(item):", "# edited\ndef main(item):", false, "oc-free/free-model,oc-free/free-model", "declared free"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			eachStore(t, func(t *testing.T, base *agentRig) {
+				t.Helper()
+
+				rig := newChangedFallback(t, base, map[string][]string{"12 a": {endNone}})
+				engine, client, file := rig.fails(t, changedFallbackFlow, "output")
+				t.Log("recorded after the failure:", stepNamesOf(t, engine, testRun))
+				rig.edit(t, file, c.old, c.with)
+
+				if c.room {
+					rig.logins.standing = nil
+				}
+
+				require.NoError(t, client.ResumeOnThisFile(testItem))
+
+				handle, err := dbos.RetrieveWorkflow[ItemResult](engine.ctx, testRun)
+				require.NoError(t, err)
+
+				_, err = resultOfHandle(t, engine.ctx, handle)
+				t.Log("recorded after the resume:", stepNamesOf(t, engine, testRun))
+
+				if c.refused == "" {
+					require.NoError(t, err)
+				} else {
+					require.ErrorContains(t, err, c.refused)
+				}
+
+				assert.Equal(t, c.ranOn, ranOn(rig.h.agents.seen()))
+			})
+		})
+	}
+}
+
+// TestResumePlace_AnOpenPickOfAFallbackThatTheFileNamesNoMoreIsPickedAgain stops the engine while the first call runs on the fallback.
+func TestResumePlace_AnOpenPickOfAFallbackThatTheFileNamesNoMoreIsPickedAgain(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		rig := newChangedFallback(t, base, nil)
+		rig.h.agents.hangAt = 1
+		file := flowFile(t, changedFallbackFlow, againPrompt)
+
+		stopCtx, stop := context.WithCancel(t.Context())
+		first, err := NewEngine(stopCtx, rig.h.opts, rig.h.deps())
+		require.NoError(t, err)
+		require.NoError(t, first.Launch())
+
+		in, err := pinnedInput(first.checker, testItem, testProject, file, modeOff())
+		require.NoError(t, err)
+
+		go func() { _, _ = first.run(in) }() //nolint:errcheck // the stop of the engine ends the run, and the test reads the store
+
+		waitOn(t, conditionOf(runOfEngine(t, first), func() bool { return rig.h.agents.running() == 1 }))
+		stop()
+		require.NoError(t, first.Shutdown(context.WithoutCancel(t.Context())))
+		expireLease(rig.h)
+
+		rig.h.agents.hangAt = 0
+		rig.edit(t, file, `"oc-free"`, `"oc-other"`)
+		require.NoError(t, rig.h.client(t, testVersion).ResumeOnThisFile(testItem))
+
+		engine := rig.h.engine(t)
+		handle, err := dbos.RetrieveWorkflow[ItemResult](engine.ctx, testRun)
+		require.NoError(t, err)
+
+		_, err = resultOfHandle(t, engine.ctx, handle)
+		t.Log("recorded after the resume:", stepNamesOf(t, engine, testRun))
+
+		require.NoError(t, err)
+		assert.Equal(t, "oc-free/free-model,oc-other/free-model,oc-other/free-model", ranOn(rig.h.agents.seen()))
+	})
+}
+
+// TestResumePlace_ASessionOfAFallbackThatTheFileNamesNoMoreKeepsItsModelAndItsPromise resumes a run after its first call ran on the fallback, over a file that names another one.
+// The record of the first call stands. Its session lives in the CLI of oc-free, so the next call goes there with the model of that run, and it must cost nothing.
+func TestResumePlace_ASessionOfAFallbackThatTheFileNamesNoMoreKeepsItsModelAndItsPromise(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		rig := newChangedFallback(t, base, nil)
+		flow := bodyFlow(`v = agent(model = "paid", runner = "oc-go", prompt = "prompts/a.md", name = "a", ` + fallbackArg + `)
+command(run = ["child", "21"])
+agent(model = "paid", prompt = "prompts/a.md", resume = v.session, name = "b")
+`)
+		engine, client, file := rig.fails(t, flow, errFake.Error())
+		require.NoError(t, os.WriteFile(file, []byte(strings.ReplaceAll(flow, `"oc-free"`, `"oc-other"`)), 0o600))
+		rig.edited.Store(true)
+		require.NoError(t, client.ResumeOnThisFile(testItem))
+
+		handle, err := dbos.RetrieveWorkflow[ItemResult](engine.ctx, testRun)
+		require.NoError(t, err)
+
+		_, err = resultOfHandle(t, engine.ctx, handle)
+
+		require.ErrorContains(t, err, "declared free")
+		assert.Equal(t, "oc-free/free-model,oc-free/free-model", ranOn(rig.h.agents.seen()))
+	})
+}
+
+// TestResumePlace_AKeptRunOfAnotherModelDoesNotKeepItsPick resumes a file that names another model for a call that ran on its own runner.
+// The kept run answers another question, so the call picks as it would without it: its runner is spent, and it takes the fallback.
+func TestResumePlace_AKeptRunOfAnotherModelDoesNotKeepItsPick(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		rig, logins := joinRig(t, base)
+		call := `v = agent(model = "paid", runner = "oc-go", prompt = "prompts/a.md", outputs = ["verdict"], name = "a", ` + fallbackArg + `)` +
+			"\n" + `command(run = ["show", "p1", v.text, v.verdict])` + "\n"
+		flow := twoChildFlow(call)
+		engine, client, file := rig.fails(t, flow, againFails)
+		require.NoError(t, os.WriteFile(file, []byte(strings.ReplaceAll(flow, `model = "paid", runner`, `model = "paid2", runner`)), 0o600))
+		logins.standing = map[string]Standing{"oc-go": {State: StandingSpent, Reset: fallbackStart.Add(24 * time.Hour)}}
+		require.NoError(t, client.ResumeOnThisFile(testItem))
+
+		handle, err := dbos.RetrieveWorkflow[ItemResult](engine.ctx, testRun)
+		require.NoError(t, err)
+
+		_, err = resultOfHandle(t, engine.ctx, handle)
+
+		require.NoError(t, err)
+		assert.Equal(t, "oc-go/paid,oc-free/free-model", ranOn(rig.h.agents.seen()))
+	})
+}
+
+// noUsageRead is a pool whose usage read for the reset of a limit fails.
+type noUsageRead struct{ *spentPool }
+
+func (noUsageRead) Reset(context.Context, string, string) (time.Time, bool, error) {
+	return time.Time{}, false, errFake
+}
+
+// A limit with no reset time moves the step to the fallback before the pool reads its usage or fails the phase for the missing time.
+func TestLimitWait_ARateLimitWithNoResetMovesWithNoUsageRead(t *testing.T) {
+	t.Parallel()
+
+	rig := newAgentRig(t)
+	logins := &spentPool{clock: &fallbackClock{}}
+	logins.clock.set(fallbackStart)
+	rig.h.wall = logins.clock.now
+	rig.h.picker = noUsageRead{logins}
+
+	var count atomic.Int32
+
+	rig.h.agents.result = func(AgentRequest) agent.Result {
+		if count.Add(1) == 1 {
+			return agent.Result{Outcome: agent.OutcomeLimited, Session: "s1", Limit: &agent.Limit{Kind: agent.LimitRate}}
+		}
+
+		return exited
+	}
+
+	_, err := rig.run(t, "def main(item):\n    agent(name = \"c0\", prompt = \"prompts/a.md\", model = \"paid\", "+fallbackArg+")\n", "Do the work.\n")
+
+	require.NoError(t, err)
+	assert.Equal(t, "alice/paid,oc-free/free-model", ranOn(rig.h.agents.seen()))
+}
+
+// The limit of the own runner had a passed reset time. The first such limit of the fallback still gets its wait.
+func TestLimitWait_AMoveDoesNotCountThePassedResetOfTheOwnRunner(t *testing.T) {
+	t.Parallel()
+
+	passed := func(_ AgentRequest, n int) agent.Result {
+		if n <= 2 {
+			return agent.Result{Outcome: agent.OutcomeLimited, Session: "s1", Limit: &agent.Limit{Kind: agent.LimitRate, ResetsAt: fallbackStart.Add(-time.Hour)}}
+		}
+
+		return exited
+	}
+
+	reqs, err := runPoolCalls(t, &spentPool{clock: &fallbackClock{}}, fallbackStart, passed, ", "+fallbackArg)
+
+	require.NoError(t, err)
+	assert.Equal(t, "alice/paid,oc-free/free-model,oc-free/free-model", ranOn(reqs))
+}
+
+func TestResumePlace_TheRewindOnANewFileTakesThePickOfTheUnfinishedCallOnly(t *testing.T) {
+	t.Parallel()
+
+	const (
+		ofCall = `{"login":"oc-free","fallback":true,"of_call":true}`
+		ofRun  = `{"login":"alice"}`
+	)
+
+	for name, c := range map[string]struct {
+		steps []string
+		pick  string
+		want  int
+	}{
+		"a call that was read":                      {[]string{"claim", "login#1", "agent:a#1/start", "agent:a#1/render", "phase", "DBOS.getResult", "agent:a#1/read1"}, ofCall, 1},
+		"a call that was stopped in its phase":      {[]string{"claim", "login#1", "agent:a#1/render", "agent/caps", "phase"}, ofCall, 1},
+		"a committed call":                          {[]string{"claim", "login#1", "agent:a#1/render", "agent:a#1/read1", "agent:a#1/commit"}, ofCall, 5},
+		"a step after the call":                     {[]string{"claim", "login#1", "agent:a#1/read1", "command:child#1"}, ofCall, 4},
+		"a call with no pick after one that has it": {[]string{"claim", "login#1", "agent:a#1/read1", "agent:b#2/render"}, ofCall, 4},
+		"the pick of the run":                       {[]string{"claim", "login#1", "agent:a#1/render"}, ofRun, 3},
+		"a run that broke the free promise":         {[]string{"claim", "login#1", "agent:a#1/render", "phase", "DBOS.getResult"}, ofCall, 5},
+	} {
+		steps := make([]dbos.StepInfo, len(c.steps))
+		for i, step := range c.steps {
+			steps[i] = dbos.StepInfo{StepID: i, StepName: step}
+			if step == "login#1" {
+				steps[i].Output = c.pick
+			}
+
+			if name == "a run that broke the free promise" && step == "DBOS.getResult" {
+				steps[i].Output = `{"paid_on_free":{"login":"oc-free","model":"m","dollars":0.7}}`
+			}
+		}
+
+		assert.Equal(t, c.want, unfinishedPick(steps, len(steps)), name)
+		assert.Equal(t, 0, unfinishedPick(steps, 0), name+", with no step before the rewind")
+	}
+}
+
+// The try after a try that moved to the fallback is on the fallback too, so it must cost nothing.
+func TestLimitWait_ATryAfterAMoveMustCostNothing(t *testing.T) {
+	t.Parallel()
+
+	paidRetry := func(q AgentRequest, n int) agent.Result {
+		out := limitOnce(q, n)
+		if n == 3 {
+			out.Cost = 0.7
+		}
+
+		return out
+	}
+
+	_, err := runPoolCalls(t, &spentPool{clock: &fallbackClock{}}, fallbackStart, paidRetry, `, outputs = ["verdict"], output_tries = 2, `+fallbackArg)
+
+	require.ErrorContains(t, err, "declared free")
+}
+
+// A call that is on its fallback does not move again, and neither does a call whose pool picked the runner that is the fallback.
+func TestLimitWait_ARunOnTheFallbackRunnerDoesNotMove(t *testing.T) {
+	t.Parallel()
+
+	limit := agent.Limit{Kind: agent.LimitRate, ResetsAt: fallbackStart.Add(time.Hour)}
+
+	assert.False(t, PhaseInput{Login: "oc-free", FallbackRunner: "oc-free", OnFallback: true}.movesToFallback(limit))
+	assert.False(t, PhaseInput{Login: "oc-free", FallbackRunner: "oc-free"}.movesToFallback(limit))
+}
+
+// The promise is a fact of the run: a run that the pool put on the fallback runner as its own runner made none.
+func TestAgentStep_OnlyARunOnTheFallbackBreaksTheFreePromise(t *testing.T) {
+	t.Parallel()
+
+	in := PhaseInput{Login: "oc-free", Model: "paid", FallbackRunner: "oc-free"}
+	assert.Nil(t, in.brokenPromise(costing(1)), "the pool picked the runner for the model of the call")
+
+	in.OnFallback = true
+	assert.Equal(t, &freeRunCost{Login: "oc-free", Model: "paid", Dollars: 1}, in.brokenPromise(costing(1)))
+}
