@@ -31,21 +31,21 @@ func (r ExecRunner) keeping() stream {
 		return stream{to: &head{into: buffer, left: r.KeepBytes}, text: buffer.String, tooLong: never}
 	}
 
-	tail := NewTail(r.limit())
+	tail := NewTail(r.wholeLimit())
 
 	return stream{to: tail, text: tail.WholeLines, tooLong: tail.Cut}
 }
 
 func never() bool { return false }
 
-// limit is the most that the result holds of a stream that the caller reads whole.
-func (r ExecRunner) limit() int {
+// wholeLimit is the most that the result holds of a stream that the caller reads whole.
+func (r ExecRunner) wholeLimit() int {
 	return cmp.Or(r.Limit, model.OutputLimit)
 }
 
 // tooLongNote says that stdout was longer than the limit, after the note of the run when it has one.
 func (r ExecRunner) tooLongNote(code int, note string) string {
-	long := fmt.Sprintf("printed more than %d MiB on stdout and ended with exit code %d, so the output is not whole", r.limit()>>20, code)
+	long := fmt.Sprintf("printed more than %d MiB on stdout and ended with exit code %d, so the output is not whole", r.wholeLimit()>>20, code)
 	if note == "" {
 		return long
 	}
