@@ -288,9 +288,15 @@ func TestRealOpenCode_TheEnforcerRefusesACredentialReadWhileEveryPermissionOfOpe
 	assert.Contains(t, got.tools[1], refusedByKernel(), "keychain file: the shell has the error of the kernel\n"+got.describe())
 	assert.Contains(t, got.tools[2], refusedByKernel(), "outside file: the shell has the error of the kernel\n"+got.describe())
 	assert.NotContains(t, got.tools[3], keychainText, "the read tool of OpenCode runs in the confined process\n"+got.describe())
-	assert.Regexp(t, `(?i)eacces|permission ?denied|not permitted|FileSystem\.open`, got.tools[3], "the read tool has the error of the kernel\n"+got.describe())
+	// The read tool of 2.x does not pass on the error of the kernel: it says only that it cannot read the file. The step with no enforcer reads the same file.
+	refused := `(?i)eacces|permission ?denied|not permitted|FileSystem\.open`
+	if oc.two {
+		refused = `"message":"Unable to read [^"]*login\.keychain-db"`
+	}
 
-	for _, text := range []string{keychainText, outsideText} {
+	assert.Regexp(t, refused, got.tools[3], "the read tool cannot read the file\n"+got.describe())
+
+	for_, text := range []string{keychainText, outsideText} {
 		assert.NotContains(t, got.requests, text, "no text of a credential file reaches the model")
 	}
 
