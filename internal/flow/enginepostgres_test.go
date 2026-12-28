@@ -139,9 +139,9 @@ func TestNewEngine_ADatabaseWhoseLibraryTablesCannotBeMadeIsRefusedAndTheLockIsR
 	_, err := NewEngine(t.Context(), h.opts, h.deps())
 	require.ErrorContains(t, err, "cannot make the workflow tables in the database at "+h.opts.Database.Host())
 
-	release, err := holdDatabase(t.Context(), sameDatabase(t, h.opts.Database))
+	lock, err := lockOn(t, sameDatabase(t, h.opts.Database), 0)
 	require.NoError(t, err, "the failed engine gave up its lock")
-	require.NoError(t, release())
+	lock.release()
 
 	pool, err := h.opts.Database.Pool(t.Context())
 	require.NoError(t, err, "the refused engine left the pool to the command")
@@ -185,9 +185,12 @@ func TestClose_AClientThatClosesLeavesThePoolOfTheDatabaseToAnEngineAndASecondCl
 func TestHoldDatabase_SQLiteHasNoLockToTake(t *testing.T) {
 	t.Parallel()
 
-	release, err := holdDatabase(t.Context(), config.Database{})
+	lock, err := lockOn(t, config.Database{}, 0)
 	require.NoError(t, err)
-	require.NoError(t, release())
+	require.Nil(t, lock)
+	assert.Nil(t, lock.Lost(), "the lock of SQLite is never lost")
+	require.NoError(t, lock.reason())
+	lock.release()
 }
 
 func TestPlaces_APlaceThatAPersonSetIsKeptByTheWriteOfTheRulesOnEachBackend(t *testing.T) {

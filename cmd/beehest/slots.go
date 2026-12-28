@@ -13,7 +13,10 @@ import (
 // errNoSlotClass is the refusal of a command call that names a slot class that the host block of its project does not list.
 var errNoSlotClass = errors.New("the host block names no such slot class")
 
-// slotsOf gives the host that a command call with a slot class runs on, and the number of jobs of the class that the host runs at once.
+// errClassOff is the refusal of a slot class that has the count 0 on the host.
+var errClassOff = errors.New("the host refuses this slot class")
+
+// slotsOf gives the host that a command call with a slot class runs on, and the number of jobs of the class that the host runs at once. A class with the count 0 is refused.
 // The host block of the project must list the class. The config load makes every project that declares the host give the same count.
 func slotsOf(projects map[string]config.Project) func(project, cluster, class string) (flow.SlotGrant, error) {
 	return func(project, cluster, class string) (flow.SlotGrant, error) {
@@ -28,8 +31,21 @@ func slotsOf(projects map[string]config.Project) func(project, cluster, class st
 			count = model.DefaultSlots
 		}
 
+		if count == 0 {
+			return flow.SlotGrant{}, refusedClass(host, class)
+		}
+
 		return flow.SlotGrant{Host: host, Count: count, WholeHost: config.TakesWholeHost(projects, host, class)}, nil
 	}
+}
+
+// refusedClass is the refusal of a gate or a call whose slot class has the count 0 on the host.
+func refusedClass(host, class string) error {
+	if class == model.GateClass {
+		return fmt.Errorf("%w: the host %s runs no gate: its gate_slots is 0. Remove the host from host_up, or raise gate_slots", errClassOff, host)
+	}
+
+	return fmt.Errorf("%w: the host %s runs no job of the class %q: its count in host.slots is 0. Name another host in the call", errClassOff, host, class)
 }
 
 // slotHost gives the host of a call and checks that the host block of the project lists the class.

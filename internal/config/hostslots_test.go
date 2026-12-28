@@ -34,7 +34,7 @@ func TestConfig_AHostBlockTakesTheLargestSlotCountAndRefusesOneMore(t *testing.T
 	_, problems = loadProjectText(t, call(clusterProject+", host = "+hostCall(`, slots = {"bench": 1048577}`)))
 
 	require.Len(t, problems, 1)
-	require.ErrorContains(t, problems[0], "`host.slots` class \"bench\" must be above zero and at most 1048576; got 1048577")
+	require.ErrorContains(t, problems[0], "`host.slots` class \"bench\" must be zero or above and at most 1048576; got 1048577")
 }
 
 func slotProject(name, host string, hosts []string, slots map[string]int) config.Project {
@@ -95,7 +95,29 @@ func TestSlotCount_AHostThatProjectsShareRunsTheCountTheyAgreeOn(t *testing.T) {
 	require.False(t, named, "no project declares the host")
 }
 
-func TestConfig_AHostBlockRefusesASlotCountThatIsNotAWholeNumberAboveZero(t *testing.T) {
+func TestSlotCount_ZeroRefusesTheClassAndAMissingClassKeepsItsDefault(t *testing.T) {
+	t.Parallel()
+
+	project, problems := loadProjectText(t, call(clusterProject+", host = "+hostCall(`, slots = {"mutation": 0}`)))
+	require.Empty(t, problems)
+
+	projects := map[string]config.Project{"p": project}
+
+	count, named := config.SlotCount(projects, "gpu", "mutation")
+	require.True(t, named, "a class with the count 0 is named")
+	require.Zero(t, count)
+
+	_, named = config.SlotCount(projects, "gpu", "bench")
+	require.False(t, named, "a class that the block leaves out has no count")
+
+	count, named = config.SlotCount(projects, "gpu", model.DefaultClass)
+	require.True(t, named)
+	require.Equal(t, model.DefaultSlots, count)
+
+	require.Equal(t, map[string]int{"mutation": 0, model.DefaultClass: 1, model.GateClass: 1}, config.SlotCaps(project.Host))
+}
+
+func TestConfig_AHostBlockRefusesASlotCountThatIsNotAWholeNumberFromZeroUp(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -103,12 +125,11 @@ func TestConfig_AHostBlockRefusesASlotCountThatIsNotAWholeNumberAboveZero(t *tes
 		slots string
 		words string
 	}{
-		{"zero", `{"mutation": 0}`, "`host.slots` class \"mutation\" must be above zero and at most 1048576; got 0"},
-		{"negative", `{"bench": 2, "mutation": -1}`, "`host.slots` class \"mutation\" must be above zero and at most 1048576; got -1"},
-		{"huge", `{"bench": 17179869184}`, "`host.slots` class \"bench\" must be above zero and at most 1048576; got 17179869184"},
-		{"beyond 64 bits", `{"bench": 1180591620717411303424}`, "`host.slots` class \"bench\" must be above zero and at most 1048576"},
-		{"text", `{"mutation": "1"}`, "`host.slots` class \"mutation\" is \"1\", want a whole number above zero or \"all\""},
-		{"fraction", `{"mutation": 1.5}`, "`host.slots` class \"mutation\" holds a float, want a whole number above zero"},
+		{"negative", `{"bench": 2, "mutation": -1}`, "`host.slots` class \"mutation\" must be zero or above and at most 1048576; got -1"},
+		{"huge", `{"bench": 17179869184}`, "`host.slots` class \"bench\" must be zero or above and at most 1048576; got 17179869184"},
+		{"beyond 64 bits", `{"bench": 1180591620717411303424}`, "`host.slots` class \"bench\" must be zero or above and at most 1048576"},
+		{"text", `{"mutation": "1"}`, "`host.slots` class \"mutation\" is \"1\", want a whole number from 0 up, or \"all\""},
+		{"fraction", `{"mutation": 1.5}`, "`host.slots` class \"mutation\" holds a float, want a whole number from 0 up"},
 		{"blank class", `{" ": 1}`, "`host.slots` has the class \" \". Use letters, digits"},
 		{"class with a colon", `{"a:b": 1}`, "`host.slots` has the class \"a:b\""},
 		{"not a dict", `["mutation"]`, "`host.slots`: got list, want a dict of class names to counts"},

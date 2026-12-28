@@ -261,7 +261,7 @@ func (s *script) retriedCommand(plan commandPlan) (starlark.Value, error) { //no
 func (s *script) tryAll(call string, plan commandPlan) (stepResult, error) {
 	for n := 1; ; n++ {
 		done, err := runStep(s.e, s.ctx, call+tryMark+strconv.Itoa(n), func(ctx context.Context) (stepResult, error) {
-			return s.runCommand(ctx, call, plan, n)
+			return s.tryOnHost(ctx, call, plan, n)
 		})
 		if err != nil || !done.Again {
 			return done, err
@@ -273,10 +273,39 @@ func (s *script) tryAll(call string, plan commandPlan) (stepResult, error) {
 	}
 }
 
-// defaultSlot puts a host job that names no slot class in the default class, so it waits at the cap of the host like any other job. A library build with no
-// slots resolver leaves it free, and a call with retries takes no slot.
+// tryOnHost runs try n of a call with retries. The try takes no slot, so it first asks whether the host takes the default class. A refusal ends the call, because no later try can cure it.
+func (s *script) tryOnHost(ctx context.Context, call string, plan commandPlan, n int) (stepResult, error) {
+	err := s.askDefaultClass(plan.request)
+
+	switch {
+	case err == nil:
+		return s.runCommand(ctx, call, plan, n)
+	case plan.tries.returned(ctx, plan.tries.policy.Retries+1, err, s.e.retryable):
+		return stepResult{Outputs: s.e.failedOutputs(err, n), At: plan.request.At}, nil
+	default:
+		return stepResult{}, fmt.Errorf("command %q could not run: %w", plan.label, err)
+	}
+}
+
+// askDefaultClass returns the refusal of the host when request is of the default class and the host does not take it.
+func (s *script) askDefaultClass(request CommandRequest) error {
+	if !s.inDefaultClass(request) {
+		return nil
+	}
+
+	_, err := s.e.deps.Slots(request.Project, request.BuildHost, model.DefaultClass)
+
+	return err
+}
+
+// inDefaultClass says whether request is a host job that names no slot class. A library build with no slots resolver has no classes.
+func (s *script) inDefaultClass(request CommandRequest) bool {
+	return request.Host != "" && request.SlotClass == "" && s.e.deps.Slots != nil
+}
+
+// defaultSlot gives a host job of the default class its slot class, so it waits at the cap of the host like any other job. A call with retries takes no slot: each try asks for the class (see tryOnHost).
 func (s *script) defaultSlot(plan *commandPlan) {
-	if plan.request.Host != "" && plan.request.SlotClass == "" && plan.tries.policy.Retries == 0 && s.e.deps.Slots != nil {
+	if plan.tries.policy.Retries == 0 && s.inDefaultClass(plan.request) {
 		plan.request.SlotClass = model.DefaultClass
 	}
 }

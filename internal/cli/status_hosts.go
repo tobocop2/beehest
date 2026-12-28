@@ -95,8 +95,17 @@ func figureColumns(figures *host.Figures) []string {
 	columns := []string{fmt.Sprintf("load %.2f %.2f %.2f on %d cores", figures.Load.One, figures.Load.Five, figures.Load.Fifteen, figures.Cores)}
 
 	for _, use := range figures.Slots {
-		columns = append(columns, fmt.Sprintf("%s %d/%d", use.Class, use.Taken, use.Cap))
+		columns = append(columns, slotColumn(use))
 	}
 
 	return append(columns, fmt.Sprintf("waiting %d", figures.Waiting), fmt.Sprintf("disk %dG free", figures.DiskFreeBytes>>gibShift))
+}
+
+// slotColumn is the use of one slot class. A class that the host refuses is off.
+func slotColumn(use host.SlotUse) string {
+	if use.Cap == 0 {
+		return use.Class + " off"
+	}
+
+	return fmt.Sprintf("%s %d/%d", use.Class, use.Taken, use.Cap)
 }

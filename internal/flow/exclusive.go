@@ -410,7 +410,7 @@ const localKey = hostKeyPrefix + config.LocalHost
 
 // gateHost is the build host whose slots the gate of in takes, or empty when the gate takes none or the run is not a gate.
 // A gate that runs on this machine takes a slot only when the project has a host block for it.
-// A run that never called host_up names none, so the project file gives its default host (Deps.Facts).
+// A run that never called host_up names none, so the project file gives its default host (Deps.Facts), which is a host that takes gates.
 // The engine reads it once, when the gate is queued, and the gate keeps it in HostKey.
 func (e *Engine) gateHost(in ExclusiveInput) string {
 	host, runsOnHost := in.recordedHost()
@@ -420,7 +420,7 @@ func (e *Engine) gateHost(in ExclusiveInput) string {
 
 	project := e.facts(in.Project)
 	if host == "" {
-		host = project.BuildHost
+		host = project.GateHost()
 	}
 
 	if host == config.LocalHost && project.LocalBlock() == nil {
@@ -597,6 +597,7 @@ func (e *Engine) enqueueExclusive(run dbos.Context, in ExclusiveInput) (dbos.Wor
 }
 
 // placeOnHost records the host and the gate slot count in a gate that takes a slot of a host (see gateHost). Any other call stays as it is.
+// A gate whose default build host takes no gates names its host in the request, because a request with no host runs on that default.
 func (e *Engine) placeOnHost(in ExclusiveInput) (ExclusiveInput, error) {
 	host := e.gateHost(in)
 	if host == "" {
@@ -610,6 +611,10 @@ func (e *Engine) placeOnHost(in ExclusiveInput) (ExclusiveInput, error) {
 
 	recorded, _ := in.recordedHost()
 	in.HostKey, in.SlotCount, in.Hosts = hostKeyPrefix+host, count, e.placeCandidates(in, recorded)
+
+	if recorded == "" && host != e.facts(in.Project).BuildHost {
+		return in.withHost(host), nil
+	}
 
 	return in, nil
 }

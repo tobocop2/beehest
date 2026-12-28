@@ -9,6 +9,7 @@ import (
 	"go.starlark.net/starlark"
 	"go.starlark.net/starlarkstruct"
 
+	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -32,9 +33,9 @@ type hostKeeper interface {
 	// LostProof stops the host job of a gate whose wait ended as lost, on the cluster that the job ran on, then reads whether the job can no longer run.
 	// It never waits for the job and never banks. It is safe to call again. A project with no host gives no proof and no error.
 	LostProof(ctx context.Context, project, cluster, job string) (model.LostProof, error)
-	// Ready says whether cluster takes a new job now: it is up and its disk holds the floor of the project. A host that is absent, draining or under its floor gives false.
-	// A host that cannot be read gives the error. The engine reads it only to place a gate of a project that declares more than one host.
-	Ready(ctx context.Context, project, cluster string) (bool, error)
+	// Candidates reads each cluster once, all at the same time, and gives one candidate for each, in the order of clusters. A cluster that cannot be read carries its error and is not ready.
+	// The engine calls it only to place a gate of a project that declares more than one host.
+	Candidates(ctx context.Context, project string, clusters []string) []host.Candidate
 	// CheckCredentials returns nil only when the project declares a build host with credentials = "none" and each such cluster passes the credential check.
 	// It reads the declared host settings and connects to no host. The engine calls it only for a foreign item, before the claim and at a later read of its pull request.
 	CheckCredentials(ctx context.Context, project string) error
@@ -139,9 +140,13 @@ func (s *script) startHost(ctx context.Context, cluster string) (stepResult, err
 }
 
 // gatesWaiting counts the gates that wait or run on a cluster, from the gate queue of the cluster. The count covers every project that shares the cluster:
-// the partition of the queue is the cluster, not the project. The project only names the gate slot count of the cluster.
+// the partition of the queue is the cluster, not the project. The project only names the gate slot count of the cluster. No gate waits on a cluster that takes none.
 func (e *Engine) gatesWaiting(project string, list lister) func(cluster string) (int, error) {
 	return func(cluster string) (int, error) {
+		if !e.facts(project).TakesGates(cluster) {
+			return 0, nil
+		}
+
 		count, err := e.gateSlots(project, cluster)
 		if err != nil {
 			return 0, err

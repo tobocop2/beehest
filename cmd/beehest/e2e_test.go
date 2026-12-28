@@ -238,11 +238,11 @@ func (f e2eForge) Comments(_ context.Context, _ string, _ int) ([]model.Comment,
 // Login gives the login that the scripts post as.
 func (e2eForge) Login(context.Context, string) (string, error) { return e2eRunner, nil }
 
-// e2eHosts is the host keeper of the scripts: the Ready of the lifecycle of e2eFiles has another meaning, so the host keeper answers its own.
+// e2eHosts is the host keeper of the scripts.
 type e2eHosts struct{ e2eFiles }
 
-// Ready says no host is ready: the project of the scripts has none.
-func (e2eHosts) Ready(context.Context, string, string) (bool, error) { return false, nil }
+// Candidates gives no host: the project of the scripts has none.
+func (e2eHosts) Candidates(context.Context, string, []string) []host.Candidate { return nil }
 
 // LostProof gives no proof: the project of the scripts has no host, so it has no host job.
 func (e2eFiles) LostProof(context.Context, string, string, string) (model.LostProof, error) {

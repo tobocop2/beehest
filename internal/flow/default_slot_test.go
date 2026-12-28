@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
@@ -11,6 +12,9 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/review"
 )
+
+// errSlotsOff is the refusal of a host whose count for the class is 0.
+var errSlotsOff = errors.New("the host refuses this slot class")
 
 func TestDefaultSlot_AHostJobWithNoClassAsksForTheDefaultClass(t *testing.T) {
 	t.Parallel()
@@ -82,6 +86,50 @@ func TestDefaultSlot_AHostJobWithRetriesTakesNoClass(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, h.commands.requests, 1)
 	assert.Empty(t, h.commands.requests[0].SlotClass, "a call with retries runs its tries as steps and takes no slot")
+}
+
+func TestDefaultSlot_AHostThatRefusesTheDefaultClassEndsACallWithRetriesBeforeItsProgram(t *testing.T) {
+	t.Parallel()
+
+	for name, row := range map[string]struct {
+		failure  string
+		wantErr  bool
+		wantRuns [][]string
+	}{
+		"raise":  {failure: "raise", wantErr: true},
+		"return": {failure: "return", wantRuns: [][]string{{"log", "-1", "1", errSlotsOff.Error()}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newHarness(t)
+
+			var asked []string
+
+			h.slots = func(_, _, class string) (SlotGrant, error) {
+				asked = append(asked, class)
+
+				return SlotGrant{}, errSlotsOff
+			}
+
+			_, err := walkBody(t, h, "c = command(name = \"job\", run = [\"x\"], host = \"build\", retries = 2, backoff = \"1ms\", failure = \""+row.failure+"\")\ncommand(run = [\"log\", str(c.rc), str(c.attempts), c.error], name = \"log\")\n")
+
+			if row.wantErr {
+				require.ErrorContains(t, err, errSlotsOff.Error())
+			} else {
+				require.NoError(t, err)
+			}
+
+			assert.Equal(t, []string{model.DefaultClass}, asked, "a refusal is not tried again")
+
+			var runs [][]string
+			for _, request := range h.commands.requests {
+				runs = append(runs, request.Run)
+			}
+
+			assert.Equal(t, row.wantRuns, runs, "the program of the call never runs on the host")
+		})
+	}
 }
 
 func TestDefaultSlot_ACallWithNoHostTakesNoSlot(t *testing.T) {

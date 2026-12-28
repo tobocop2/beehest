@@ -100,11 +100,23 @@ A gate on a build host also runs its build job as a child run on the slot queue 
 
 The host of a gate is the cluster that `host_up` recorded. A project that declares one host, or a run that called `host_up`, keeps that host. The engine reads it once, when the gate is queued, and keeps it and the count in the input of the gate. So a replay uses the same host after the project file changes, and a reopened job goes back to the queue of its count.
 
-A project that declares more than one host in `build_host`, with a run that called no `host_up`, places the gate on a host when the gate leaves the exclusive queue, in the recorded step `gate:place`. The step drops each host that is not up or is under `disk_floor_gb`, and a host that cannot be read. Then it picks the host with the most free gate slots: the count of `gate_slots` minus the build jobs that wait or run on that host. A negative number is a backlog, so when every host is full the shortest backlog wins. A tie goes to the host declared first. If no host is ready, the gate goes to the first declared host, as it did before. A program gate, a gate on this machine and a gate of a project with one host are not placed. A replay reads the record and asks no host, so a restart or a change of the project file never moves a gate.
+A project that declares more than one host in `build_host`, with a run that called no `host_up`, places the gate on a host when the gate leaves the exclusive queue, in the recorded step `gate:place`. The step reads each declared host that takes gates, all at the same time. An `ssh` host has 10 seconds to answer. A `slurm` or `skypilot` host has no such limit, because the read of its state can need longer. It drops each host that is not up, is draining or is under `disk_floor_gb`, and a host that cannot be read. Among the others, the first difference decides:
 
-A lock covers the read of the free slots and the queueing of the job, so two gates never see the same free slot. One engine owns one state folder, and on Postgres one database, so the lock does not reach a second engine with another state folder and another database: two such engines can fill one host. A gate that queued on a host stays there, even if another host frees first.
+1. A host that no job has alone, and for which no job waits to have it alone.
+2. A host that is not over its own `target_load` or `max_memory_pressure`. A key that is not set is no limit.
+3. The host with the most free gate slots. A negative number is a backlog, so when every host is full the shortest backlog wins.
+4. The host with the lowest load average per core. A host with no load reading comes after the hosts with one: a `slurm` or `skypilot` host gives none.
+5. The host declared first.
 
-The key of a gate holds the list of declared hosts and not the host that ran it, so a pass of one tree on one declared host stands for the same tree on another. Every host in one list must match in architecture and toolchain.
+Rows 1 and 2 count as one test. If every host fails it, rows 3 to 5 decide among them.
+
+The free gate slots are the count of `gate_slots` minus the taken slots. The taken slots are the larger of two numbers: the build jobs of this engine that wait or run on the host, and the gate slots that the reading shows as held. So a slot that another engine holds is not free.
+
+A host with `gate_slots = 0` gets no gate. If the config sets it to 0 while a gate waits for its placement, the engine that starts next skips that host for the gate and logs a warning. If no host is ready, the gate goes to the first declared host that takes gates. A program gate, a gate on this machine and a gate of a project with one host are not placed. A replay reads the record and asks no host, so a restart or a change of the project file never moves a gate.
+
+A lock covers the read of the free slots and the queueing of the job, so two gates never see the same free slot. One engine owns one state folder, and on Postgres one database, so the lock does not reach a second engine with another state folder and another database: two such engines can choose one host at the same moment. The slot locks on the host still hold the count, so one of the two gates waits there. A gate that queued on a host stays there, even if another host frees first.
+
+The key of a gate holds the list of declared hosts and not the host that ran it, so a pass of one tree on one declared host stands for the same tree on another. When the `host` block has `limits`, the key holds the block of each host in the order of the list, so the key is the same on every host, and a change of one limit gives a new key. Every host in one list must match in architecture and toolchain.
 
 Each job works in its own folder on the host, `beehest-gate-<project>-<head>-<digest of the job key>` under the work root. The job deletes the folder when it ends, and the next job deletes the folder of a job that was killed. A job that a call outside a run starts has no key, so it gets a random digest. Two jobs never share a folder, also when both judge one head at the same time. The job id that the host returns holds that folder. When the job ends, the wait banks the work in that folder only, so the bank of one job never reads the clone of another job. A job with no folder banks the whole work root.
 

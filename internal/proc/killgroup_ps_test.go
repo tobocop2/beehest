@@ -47,6 +47,41 @@ func TestKillGroupID_EndsTheJobWhateverPsPrints(t *testing.T) {
 	}
 }
 
+// An engine that takes over a database waits for KillLimit, so a kill with a slow ps has to end in it. The last look of each case gives no answer, and a child
+// of ps holds the output. Three looks of 0.7 seconds take more than the 2 seconds in which a look can start, so the fourth one never starts.
+func TestKillGroupID_ASlowKillEndsWithinItsLimit(t *testing.T) {
+	const silent = "/bin/sleep 40; exit 0"
+
+	slow := func(seconds string) string { return "/bin/sleep " + seconds + `; echo "$job 1 $job R"` }
+
+	for _, c := range []struct {
+		name  string
+		looks []string
+		least time.Duration
+		most  int
+	}{
+		{"a slow look and then no answer", []string{slow("1.2"), silent}, 4200 * time.Millisecond, 2},
+		{"slow looks until no look can start", []string{slow("0.7"), slow("0.7"), slow("0.7"), silent}, 2 * time.Second, 3},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			cmd := startSleep(t)
+			dir := fakePs(t, cmd.Process.Pid, 0, c.looks...)
+			t.Setenv("PATH", dir)
+
+			begin := time.Now()
+
+			require.NoError(t, proc.KillGroupID(cmd.Process.Pid))
+
+			took := time.Since(begin)
+
+			assert.GreaterOrEqual(t, took, c.least)
+			assert.Less(t, took, proc.KillLimit)
+			requireEnds(t, cmd)
+			assert.LessOrEqual(t, idsIn(t, filepath.Join(dir, "looks"))[0], c.most, "a look started too late")
+		})
+	}
+}
+
 // ps can miss a process in one look, and the system can give the number of a dead child to a stranger. Each case names what the looks show of the job and
 // of one other group, and whether the kill ends that group. The last look repeats. The number 99999999 is a member that is not the leader.
 func TestKillGroupID_JudgesAGroupByAllLooks(t *testing.T) {
