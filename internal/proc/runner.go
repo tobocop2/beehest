@@ -126,7 +126,7 @@ func LookPath(binary, path string) (string, error) {
 	return "", exec.ErrNotFound
 }
 
-// KillGroup ends the process group of a started command and the groups that its children lead, as KillGroupID does. It fails with ESRCH when no member is left.
+// KillGroup ends the process group of a started command and the groups below it, as KillGroupID does. It fails with ESRCH when no member is left.
 func KillGroup(cmd *exec.Cmd) error {
 	return KillGroupID(cmd.Process.Pid)
 }

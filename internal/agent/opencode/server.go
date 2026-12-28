@@ -1,7 +1,12 @@
 package opencode
 
 import (
+	"cmp"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -12,14 +17,26 @@ import (
 // modelsCommand names the answer of the models route in a decode error.
 const modelsCommand = "opencode api GET /api/model"
 
+// jobsRoute lists the jobs in the background, and activeRoute the sessions that work.
+const (
+	jobsRoute   = "/api/experimental/job"
+	activeRoute = "/api/session/active"
+)
+
+// errNoData is the error of an answer with no data, or with a field that beehest does not know, such as the cursor of a next page.
+var errNoData = errors.New("the answer is not one data field")
+
 // listenText comes before the URL in the line that "opencode serve" prints on its stdout once it listens.
 const listenText = "server listening on "
 
 // portTakenText comes before the port in the line that "opencode serve" prints on its stderr when the port is in use.
 const portTakenText = "Failed to start server. Is port "
 
-// server is the server that OpenCode 2.x runs each step through: "serve" on the loopback port, "run --server" for the step, and the models route that
-// names the base URL of each model.
+// serverFlag comes before the URL of the server in the arguments of each client.
+const serverFlag = "--server"
+
+// server is the server that OpenCode 2.x runs each step through: "serve" on the loopback port, "run --server" for the step, the models route that
+// names the base URL of each model, and the routes of the open work.
 type server struct{}
 
 func (server) From() string { return privateServerFrom }
@@ -30,10 +47,58 @@ func (server) Serve(port int) []string {
 	return []string{"serve", "--port", strconv.Itoa(port), "--hostname", "127.0.0.1"}
 }
 
-func (server) Attach(url string) []string { return []string{"--server", url} }
+func (server) Attach(url string) []string { return []string{serverFlag, url} }
 
 func (server) Models(url string) []string {
-	return []string{"api", "GET", "/api/model", "--server", url}
+	return get("/api/model", url)
+}
+
+// Work asks for the jobs first: a job that ends wakes its session, so a session that the second answer does not name has no news from the first.
+func (server) Work(url string) [][]string {
+	return [][]string{get(jobsRoute, url), get(activeRoute, url)}
+}
+
+// get returns the arguments that read a route of the server at url.
+func get(route, url string) []string { return []string{"api", "GET", route, serverFlag, url} }
+
+// job is one entry of the answer of jobsRoute. The id of a shell command is its shell id.
+type job struct {
+	ID     string `json:"id"`
+	Status string `json:"status"`
+}
+
+// ended reports whether the job is over. OpenCode lists such a job until its session has the result.
+func (j job) ended() bool {
+	return slices.Contains([]string{"completed", "error", "cancelled"}, j.Status) //nolint:misspell // the state word of OpenCode
+}
+
+// Open returns the id of each job that is not over and of each session that works, also the session of a subagent. The sessions alone do not name all work:
+// a subagent that waits for its own command does not work until the command ends, and its result is still to come. The server runs the sessions of one step
+// only.
+func (server) Open(printed []string) ([]string, error) {
+	jobs, jobsErr := dataOf[[]job](jobsRoute, printed[0])
+	sessions, sessionsErr := dataOf[map[string]json.RawMessage](activeRoute, printed[1])
+	ids := slices.Collect(maps.Keys(sessions))
+
+	for _, j := range jobs {
+		if !j.ended() {
+			ids = append(ids, j.ID)
+		}
+	}
+
+	return ids, errors.Join(jobsErr, sessionsErr)
+}
+
+// dataOf returns the data of an answer that has this field alone.
+func dataOf[T any](route, printed string) (T, error) { //nolint:ireturn // the decoder returns the caller's own type
+	answer, err := model.Decode[map[string]*T]("opencode api GET "+route, strings.TrimSpace(printed))
+	if data := answer["data"]; err == nil && data != nil && len(answer) == 1 {
+		return *data, nil
+	}
+
+	var none T
+
+	return none, cmp.Or(err, fmt.Errorf("opencode api GET %s: %w", route, errNoData))
 }
 
 // Listening returns the URL that follows listenText in the line. A line with no URL after listenText is not the listen line.

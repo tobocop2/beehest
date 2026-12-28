@@ -775,7 +775,7 @@ Each claim a run holds has one context, and every agent of that run starts under
 
 No check sits between the claim and the start, so no loss can fall between them. The context belongs to one run, so the loss of a run never touches the agent of another run of the same item.
 
-With `agents.reap_leftovers` true, the agent also runs in its own systemd user scope on Linux, and the scope dies with the end of the run, so a process that left the process group with `setsid` dies too. With the setting false, and on a host where no scope starts, only the process group dies, with each group that a direct child of a member leads.
+With `agents.reap_leftovers` true, the agent also runs in its own systemd user scope on Linux, and the scope dies with the end of the run, so a process that left the process group with `setsid` dies too. With the setting false, and on a host where no scope starts, only the process group dies, with each group that a child of a member leads and the groups below these.
 
 #### The check in the phase
 
@@ -799,7 +799,7 @@ The process group of a command and of a gate that run on this machine has a row 
 
 A group dies when its phase ends, times out or is canceled, when its run loses the claim, and when `beehest run` shuts down. The file does not carry the kill of a lost claim: the context of the claim does, and the cancel of the gate for a gate. The file serves the end of a phase, the cancel of a run, and the next start after a crash.
 
-The kill of a group also ends each group that a direct child of a member leads, such as the group of `timeout` in a gate step. Beehest stops the group first, so that it starts nothing more. Then it kills the groups of the children until the process table shows no live process in them, for about 5 seconds at most. Then it kills the group. If the process table cannot be read, only the group itself dies.
+The kill of a group also ends each group that a child of a member leads, such as the group of `timeout` in a gate step, and the groups below these. Beehest stops the group first, so that it starts nothing more. Then it kills the groups below it until the process table shows no live process in them, for about 5 seconds at most. Each of these groups is stopped before it is killed, so that it starts no other group. A group that has a running group below it is killed after that one, because its end would hide whose child the lower group is. Then it kills the group. If the process table cannot be read, only the group itself dies, and each group that the kill stopped before.
 
 At shutdown, `beehest run` stops the scope of each recorded row, then kills its group when the start time still matches the live leader, then empties the file. On Linux, the start time comes from `/proc` and the boot ID, so it needs no `ps`. On macOS it comes from `ps`, and that read ends after 2 seconds. If the start time cannot be read, that kill skips the group, because nothing proves that it is still the group of the agent. A scope that cannot stop is logged, and the shutdown goes on. The row of that scope stays in the file, so the next start tries the stop again.
 
