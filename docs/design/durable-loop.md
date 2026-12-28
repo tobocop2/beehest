@@ -795,7 +795,7 @@ A group dies when its phase ends, times out or is canceled, when its run loses t
 
 The kill of a group also ends each group that a direct child of a member leads, such as the group of `timeout` in a gate step. Beehest stops the group first, so that it starts nothing more. Then it kills the groups of the children until the process table shows no live process in them, for about 5 seconds at most. Then it kills the group. If the process table cannot be read, only the group itself dies.
 
-At shutdown, `beehest run` stops the scope of each recorded row, then kills its group when the start time still matches the live leader, then empties the file. A scope that cannot stop is logged, and the shutdown goes on. The row of that scope stays in the file, so the next start tries the stop again.
+At shutdown, `beehest run` stops the scope of each recorded row, then kills its group when the start time still matches the live leader, then empties the file. The read of the start time ends after 2 seconds. If `ps` gives no answer, that kill skips the group, because nothing proves that it is still the group of the agent. A scope that cannot stop is logged, and the shutdown goes on. The row of that scope stays in the file, so the next start tries the stop again.
 
 #### After a crash
 
@@ -1302,6 +1302,39 @@ In the example, a pass of a stream that does not merge writes nothing to the bas
 `beehest run` and `beehest serve` take an exclusive lock on `engine.lock` in the state folder and hold it until the command ends. `beehest serve` runs in the foreground until SIGINT or SIGTERM. It starts no daemon and writes no pid file (see `docs/serve.md`). A second engine on the same state folder (`beehest serve` or `beehest run`) refuses at once and tells the owner to wait or to run `beehest status`.
 
 On Postgres, `engine.lock` still guards the state folder of this machine. The engine also takes an advisory lock on the database, so one engine owns each database. A second engine on the same database refuses at once, even from another state folder or another machine, and says "another engine holds this database" with the host and no password. It tells the owner to stop that engine or to use another database.
+
+#### An engine that loses its lock on Postgres
+
+The advisory lock belongs to one connection, and the server frees the lock when that connection ends. The engine sends nothing on that connection, and no time limit of the engine closes it. A second connection asks the server every second who holds the lock:
+
+- **A session of this engine holds it.** The engine goes on. All sessions of one engine have the same `application_name`, and no other engine has it.
+- **Nobody holds it.** The session that asks takes the lock with the same question, and the engine goes on. Its agents never stopped.
+- **Another engine holds it.** The engine stops and ends its agents. The runs stay open. `beehest serve` and `beehest run` exit with code 1 and name the reason. The other engine resumes the runs when it starts, but the files of a step are in the state folder of the engine that began it. A run whose agent was at work can so end with an error on the other engine, as after each move of open runs to another state folder.
+- **No answer comes for 75 seconds.** The engine stops in the same way, because it cannot know whether another engine took the lock. It keeps the connection of the lock until its agents have ended.
+
+When a look fails, the engine closes the connection that asks and opens a new one. The connection of the lock stays open. A server that refuses the new connection, because it is full for example, has answered, and the engine goes on while the connection of the lock is open. A server that is slow but answers within 10 seconds does not stop the engine.
+
+#### How long the server keeps the lock of a dead machine
+
+A server that hears nothing from a machine keeps its connections for about two hours by default. So a new engine would be refused for two hours after a cut of the network. The engine sets a shorter time on its two lock connections only: the server ends them 90 to 100 seconds after the last sign of life from the machine (`tcp_keepalives_idle`, `tcp_keepalives_interval`, `tcp_keepalives_count` and `tcp_user_timeout`).
+
+The engine gives up 75 seconds after the last look that the server answered, and then kills its agents. So the agents have ended when the server frees the lock. No engine ends the session of another engine.
+
+With a connection pooler or a proxy between the engine and the server, the server hears from that machine and not from the engine. The time until the lock is free then depends on the pooler or the proxy.
+
+An engine that finds open runs on Postgres at its start waits 8 seconds before it resumes them. In that time, an engine that lost the lock a moment ago learns it and ends its agents. The 8 seconds are the second between two looks, the 5 seconds that the kill of a process group takes at most, and 2 seconds for the link. In a measurement, the agents ended in time with a normal kill at a round trip of 1.2 seconds, and with the slowest kill at 0.2 seconds.
+
+The workflow library protects the state in the gap: a step or a result of a run counts only for the process that owns the run.
+
+Five cases stay open, and in each another engine can start while agents of the first one work. If the server restarts while the network cuts the first engine off, the lock is free at once, and the agents can go on until the 75 seconds end. The same holds when a pooler or a proxy ends its connection to the server while the engine cannot reach it. If the machine of the first engine sleeps for more than 90 seconds, the server frees the lock, and the agents can work for a few seconds after the wake. If the link from the first engine to the server is slower than in the measurement above, the engine learns of a lost lock too late. After a restart of the server, or when the server ends both lock connections, its agents ended 13.2 seconds after the loss at a round trip of 2.2 seconds. With the slowest kill at 0.9 seconds, they were stopped after 5.5 seconds and ended after 10.4 seconds. When the server ends only the connection of the lock, they ended 8.4 seconds after the loss at a round trip of 8 seconds. If a step runs in a systemd scope and `systemctl` hangs, its stop takes up to about 16 seconds. The agents cannot write a result to the run in any of these cases.
+
+An agent that ends its work while the database is away for longer than 75 seconds loses its result, and the next engine starts the step again.
+
+#### The log and the stop while the database is away
+
+Each worker of the workflow library writes a line for each failed try. On Postgres, the log handler of beehest writes the first connection error in full. While the same error repeats, it writes one line every 15 seconds, with the count in `repeated`. Two errors are the same when their texts differ only in numbers after a colon, such as the port of a connection. A different error always gets its own line. The line that says that the database is back gives the number of errors that no line counted.
+
+A stop leaves the database alone when the engine lost its lock, when the last look got no answer, or when a round trip to the server takes more than one second. A stop makes 40 to 100 round trips, so it would take minutes on such a link. The engine then ends its agents and waits 3 more seconds for its workers. It says that the open runs stay open, and exits. With a round trip just under one second, the stop still waits for the database and takes up to about 90 seconds.
 
 #### The probe lock
 
