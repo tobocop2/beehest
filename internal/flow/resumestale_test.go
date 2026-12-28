@@ -328,9 +328,7 @@ func TestResumeStale_TheRefusalNamesCommandsThatWork(t *testing.T) {
 		there = "End it with beehest cancel %s on the build that started it"
 	)
 
-	for name, c := range map[string]struct {
-		item, mover, child, flags, end string
-	}{
+	for name, c := range map[string]besideAChild{
 		"child 21":                       {"21", testVersion, testVersion, "--on-this-file", here},
 		"child of a child":               {"22", testVersion, testVersion, "--on-this-file", here},
 		"run and child of another build": {"21", otherBuild, testVersion, "--on-this-build --on-this-file", there},
@@ -338,55 +336,63 @@ func TestResumeStale_TheRefusalNamesCommandsThatWork(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			eachStore(t, func(t *testing.T, base *agentRig) {
-				t.Helper()
-
-				rig := newHeldRig(t, base, c.item)
-				mover, canceler := rig.client, rig.client
-
-				if c.mover == otherBuild {
-					mover = rig.h.client(t, otherBuild)
-				}
-
-				store, childStore := mover.flow, canceler.flow
-
-				if c.child == otherBuild {
-					canceler = rig.h.client(t, otherBuild)
-					childStore = canceler.flow
-					mover.flow = (&forkFault{list: onBuild(rig.run(), canceler.version)}).over(store)
-					canceler.flow = (&forkFault{list: onBuild(rig.run(), canceler.version)}).over(childStore)
-				}
-
-				move := mover.ResumeOnThisFile
-				if c.mover == otherBuild {
-					move = mover.ResumeOnThisBuildAndFile
-				}
-
-				err := move(testItem)
-				require.EqualError(t, err, rig.refusal()+". "+fmt.Sprintf(c.end, c.item)+", or wait until it ends. Then run beehest resume 12 "+c.flags)
-
-				require.NoError(t, canceler.Cancel(c.item))
-
-				mover.flow, canceler.flow = store, childStore
-
-				close(rig.free)
-				require.Error(t, rig.ends(t, rig.run()))
-				require.NoError(t, followMove(t, mover, err))
-
-				if c.mover == testVersion {
-					require.NoError(t, rig.ends(t, testRun))
-					rig.onNewFile(t, c.item)
-
-					return
-				}
-
-				row, err := mover.row(testRun)
-				require.NoError(t, err)
-				require.Equal(t, mover.version, row.ApplicationVersion, "the run moved")
-				require.Equal(t, dbos.WorkflowStatusEnqueued, row.Status, "the run goes on")
-			})
+			eachStore(t, c.follow)
 		})
 	}
+}
+
+// besideAChild is a move of the run of item 12 that is refused while the run of item runs below it. mover is the build of the move and child the build
+// that started the run of item. The refusal ends with end, the way on for that run, and with a resume with flags.
+type besideAChild struct {
+	item, mover, child, flags, end string
+}
+
+func (c besideAChild) follow(t *testing.T, base *agentRig) {
+	t.Helper()
+
+	rig := newHeldRig(t, base, c.item)
+	mover, canceler := rig.client, rig.client
+
+	if c.mover == otherBuild {
+		mover = rig.h.client(t, otherBuild)
+	}
+
+	store, childStore := mover.flow, canceler.flow
+
+	if c.child == otherBuild {
+		canceler = rig.h.client(t, otherBuild)
+		childStore = canceler.flow
+		mover.flow = (&forkFault{list: onBuild(rig.run(), canceler.version)}).over(store)
+		canceler.flow = (&forkFault{list: onBuild(rig.run(), canceler.version)}).over(childStore)
+	}
+
+	move := mover.ResumeOnThisFile
+	if c.mover == otherBuild {
+		move = mover.ResumeOnThisBuildAndFile
+	}
+
+	err := move(testItem)
+	require.EqualError(t, err, rig.refusal()+". "+fmt.Sprintf(c.end, c.item)+", or wait until it ends. Then run beehest resume 12 "+c.flags)
+
+	require.NoError(t, canceler.Cancel(c.item))
+
+	mover.flow, canceler.flow = store, childStore
+
+	close(rig.free)
+	require.Error(t, rig.ends(t, rig.run()))
+	require.NoError(t, followMove(t, mover, err))
+
+	if c.mover == testVersion {
+		require.NoError(t, rig.ends(t, testRun))
+		rig.onNewFile(t, c.item)
+
+		return
+	}
+
+	row, err := mover.row(testRun)
+	require.NoError(t, err)
+	require.Equal(t, mover.version, row.ApplicationVersion, "the run moved")
+	require.Equal(t, dbos.WorkflowStatusEnqueued, row.Status, "the run goes on")
 }
 
 // onBuild gives the row with the id another build, as a store that holds a run and its child of two builds.

@@ -105,15 +105,12 @@ func (e *Engine) noticeStep(n runEnd) string {
 		return nextStep(n.run, n.row.Item)
 	}
 
-	if onBuild {
-		resume += " --on-this-build"
-	}
-
+	command := moveCommand(n.row.Item, n.run, e.version, onFile)
 	if onFile {
-		return fmt.Sprintf("Look at the workflow file, then run %s --on-this-file to continue it", resume)
+		return fmt.Sprintf("Look at the workflow file, then run %s to continue it", command)
 	}
 
-	return fmt.Sprintf("Run %s to continue it from its last finished step", resume)
+	return fmt.Sprintf("Run %s to continue it from its last finished step", command)
 }
 
 // afterFailure is the sentence that names the commands which work once the run with the id id has failed, for the error that ends that run.
@@ -184,8 +181,8 @@ func oldFileStep(id, item string) string {
 		"To start the item again with the changed file, run beehest resume %s, then beehest cancel %s, then beehest run %s", item, item, item, item)
 }
 
-// moveCommand is the beehest resume that repeats a refused move of last. version is this build, and file is true for a move onto the new workflow file.
-// It names each flag, because the refused command can be beehest resume --failed, which takes no item.
+// moveCommand is the beehest resume that moves last to this build, which is version. file is true for a move onto the new workflow file.
+// It names each flag, because a text with it can follow beehest resume --failed, which takes no item.
 func moveCommand(item string, last run, version string, file bool) string {
 	command := "beehest resume " + item
 	if last.Status.ApplicationVersion != version {
