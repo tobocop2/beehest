@@ -2,7 +2,9 @@ package flow
 
 import (
 	"context"
+	"errors"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
@@ -95,7 +97,7 @@ var secondEnds = []secondEnd{
 		t.Helper()
 		rig.setFails([]string{testItem}, 2)
 		require.NoError(t, first.Resume(testItem))
-		require.ErrorContains(t, rig.ends(t, testRun), halfFailure(testItem, 2))
+		require.ErrorContains(t, rig.ends(t, testRun), nthFailure(testItem, 2))
 	}},
 	{runCancelled, "beehest resume " + testItem, func(t *testing.T, rig *halfRig, first *Client) {
 		t.Helper()
@@ -249,7 +251,7 @@ func TestResumeSecond_ARunWithNoClaimIsReadAgainToo(t *testing.T) {
 					if end.state == runFailed {
 						rig.setFails([]string{testItem}, 1)
 						require.NoError(t, first.Resume(testItem))
-						require.ErrorContains(t, rig.ends(t, testRun), halfFailure(testItem, 1))
+						require.ErrorContains(t, rig.ends(t, testRun), nthFailure(testItem, 1))
 					} else {
 						end.run(t, rig, first)
 					}
@@ -271,6 +273,42 @@ func (l *fakeLifecycle) fail(step string, fails bool) {
 	defer l.mu.Unlock()
 
 	l.failing[step] = fails
+}
+
+// TestResumeSecond_TheClaimIsTakenUnderTheProbeLock looks at the lock at the start of the claim, for each command.
+func TestResumeSecond_TheClaimIsTakenUnderTheProbeLock(t *testing.T) {
+	t.Parallel()
+
+	for name, command := range secondCommands {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			eachStore(t, func(t *testing.T, base *agentRig) {
+				t.Helper()
+
+				flow, free := bodyFlow(secondFlow), true
+				rig := newHalfRig(t, base, nil)
+				secondStops["a failed run"](t, rig, flow)
+
+				if command.file {
+					rig.writeFile(t, flow+"\n# changed\n")
+				}
+
+				client := rig.h.client(t, command.version)
+				client.give.Lifecycle = &lateLife{rig.h.life, func() {
+					probe := lockFile(client.dir, probeLockName)
+
+					var err error
+
+					free, err = probe.TryLock()
+					assert.NoError(t, errors.Join(err, probe.Unlock()))
+				}}
+
+				_, err := client.ResumeRun(testItem, command.flag != "", command.file)
+				require.NoError(t, err)
+				require.False(t, free, "another process cannot take probe.lock during the claim")
+			})
+		})
+	}
 }
 
 // TestResumeSecond_ARunThatNoOneChangedIsResumed is the control: the same three commands with no other resume.
@@ -304,4 +342,73 @@ func TestResumeSecond_ARunThatNoOneChangedIsResumed(t *testing.T) {
 			})
 		}
 	}
+}
+
+// refusedReads refuses the reads that the function in makes. It lets the reads of the functions in not through.
+type refusedReads struct {
+	dbos.Client
+
+	in  string
+	not []string
+}
+
+func (r *refusedReads) ListWorkflows(_ dbos.Client, opts ...dbos.ListWorkflowsOption) ([]dbos.WorkflowStatus, error) {
+	if calledFrom(".(*Client)."+r.in) && !slices.ContainsFunc(r.not, func(name string) bool { return calledFrom(".(*Client)." + name) }) {
+		return nil, errSpy
+	}
+
+	return r.Client.ListWorkflows(r.Client, opts...)
+}
+
+// TestResumeSecond_AResumeThatCannotReadTheRunAgainGivesTheClaimBack refuses the read after the claim, and the read of the state that the refusal names.
+func TestResumeSecond_AResumeThatCannotReadTheRunAgainGivesTheClaimBack(t *testing.T) {
+	t.Parallel()
+
+	for _, in := range []string{"requireSameEnd", "changedRun"} {
+		t.Run(in, func(t *testing.T) {
+			t.Parallel()
+			eachStore(t, func(t *testing.T, base *agentRig) {
+				t.Helper()
+
+				rig := newHalfRig(t, base, nil)
+				secondStops["a failed run"](t, rig, bodyFlow(secondFlow))
+
+				first, second := rig.h.client(t, testVersion), rig.h.client(t, testVersion)
+				first.dir = t.TempDir()
+				second.flow = &refusedReads{Client: second.flow, in: in}
+
+				if in == "changedRun" {
+					second.give.Lifecycle = &lateLife{rig.h.life, func() { secondEnds[1].run(t, rig, first) }}
+				}
+
+				require.ErrorIs(t, second.Resume(testItem), errSpy)
+				require.NoError(t, first.Resume(testItem), "the claim is free")
+				require.NoError(t, rig.ends(t, testRun))
+			})
+		})
+	}
+}
+
+// TestResumeSecond_AMoveThatCannotReadTheCanceledRunSaysHowToGoOn refuses the read between the cancel of an open run and its reopen. The command of the error works.
+func TestResumeSecond_AMoveThatCannotReadTheCanceledRunSaysHowToGoOn(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	file := onThisFileRun(t, h, acc933Frontier)
+	acc933Write(t, file, acc933Frontier+"    now()\n")
+
+	client := h.client(t, testVersion)
+	client.flow = &refusedReads{client.flow, "cancelAndReopenHeld", []string{"beginMove", "cancelHeld", "setPin", "reopenHeld"}}
+
+	err := client.ResumeOnThisFile(testItem)
+	require.ErrorIs(t, err, errSpy)
+	require.ErrorContains(t, err, "run "+testRun+" is now canceled")
+	require.ErrorContains(t, err, "Run beehest resume "+testItem+" --on-this-build again")
+
+	again := h.client(t, testVersion)
+	require.Equal(t, dbos.WorkflowStatusCancelled, storedRun(t, again, testRun).Status)
+
+	_, err = again.ResumeRun(testItem, true, false)
+	require.NoError(t, err)
+	require.Equal(t, dbos.WorkflowStatusEnqueued, storedRun(t, again, testRun).Status)
 }

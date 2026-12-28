@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -281,5 +282,42 @@ func TestHints_EveryNamedCommandIsAccepted(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestChangedStep_NamesACommandThatWorksOnTheRunAsItIsNow(t *testing.T) {
+	t.Parallel()
+
+	row := func(status dbos.WorkflowStatusType, change func(row *dbos.WorkflowStatus)) run {
+		one := dbos.WorkflowStatus{ID: testRun, Name: itemName, Status: status, ApplicationVersion: testVersion, Input: `{"item":"` + testItem + `"}`}
+		if change != nil {
+			change(&one)
+		}
+
+		return run{Status: one}
+	}
+
+	const status = "Run beehest status to see the run"
+
+	for name, c := range map[string]struct {
+		now  run
+		want string
+	}{
+		"it is done":   {row(dbos.WorkflowStatusSuccess, nil), "Run beehest run " + testItem + " to start again"},
+		"it failed":    {row(dbos.WorkflowStatusError, nil), "Run beehest resume " + testItem + " to continue it from its last finished step"},
+		"it is open":   {row(dbos.WorkflowStatusPending, nil), status},
+		"it is queued": {row(dbos.WorkflowStatusEnqueued, nil), status},
+		"it failed under another build": {
+			row(dbos.WorkflowStatusError, func(row *dbos.WorkflowStatus) { row.ApplicationVersion = otherBuild }),
+			"Run beehest resume " + testItem + " --on-this-build to continue it from its last finished step",
+		},
+		"another run started it": {row(dbos.WorkflowStatusError, func(row *dbos.WorkflowStatus) { row.ParentWorkflowID = "item-11-r1" }), status},
+		"it is a gate":           {row(dbos.WorkflowStatusError, func(row *dbos.WorkflowStatus) { row.Name = exclusiveName }), status},
+		"its input is not read":  {row(dbos.WorkflowStatusError, func(row *dbos.WorkflowStatus) { row.Input = "not json" }), status},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, c.want, changedStep(c.now, testVersion))
+		})
 	}
 }

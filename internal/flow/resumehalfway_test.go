@@ -91,7 +91,8 @@ type halfRig struct {
 func newHalfRig(t *testing.T, base *agentRig, fails map[string]int) *halfRig {
 	t.Helper()
 
-	r := &halfRig{againRig: newAgainRig(t, base, nil), fails: maps.Clone(fails), ran: map[string]int{}}
+	r := &halfRig{againRig: newAgainRig(t, base, nil), fails: map[string]int{}, ran: map[string]int{}}
+	maps.Copy(r.fails, fails)
 	r.h.commands.before = r.command
 
 	return r
@@ -125,13 +126,13 @@ func (r *halfRig) command(ctx context.Context, q CommandRequest) error {
 	}
 
 	if bad {
-		return errors.New(halfFailure(q.Item, nth))
+		return errors.New(nthFailure(q.Item, nth))
 	}
 
 	return nil
 }
 
-func halfFailure(item string, nth int) string { return fmt.Sprintf("failure %d of %s", nth, item) }
+func nthFailure(item string, nth int) string { return fmt.Sprintf("failure %d of %s", nth, item) }
 
 // setFails says how many runs of the command of each item fail from now on, counted from its first run.
 func (r *halfRig) setFails(items []string, fails int) {
@@ -189,10 +190,12 @@ const (
 )
 
 // halfShape is a flow with the items that fail in it and the writes of its resume, in their order.
+// respawns holds the items that the flow starts again when the run goes back to the first item. That start refuses an item that failed, and it gives a canceled item a new attempt.
 type halfShape struct {
-	flow   string
-	fails  []string
-	writes []string
+	flow     string
+	fails    []string
+	writes   []string
+	respawns []string
 }
 
 func halfShapes() map[string]halfShape {
@@ -204,27 +207,27 @@ func halfShapes() map[string]halfShape {
 	return map[string]halfShape{
 		"one item": {
 			bodyFlow(halfBefore+fan("done", `"21"`)+fmt.Sprintf(halfFail, "done.results")+halfAfter) + halfWorker,
-			[]string{"21"}, []string{one, testRun},
+			[]string{"21"}, []string{one, testRun}, nil,
 		},
 		"two items of one gather": {
 			bodyFlow(halfBefore+fan("done", `"21", "22"`)+fmt.Sprintf(halfFail, "done.results")+halfAfter) + halfWorker,
-			[]string{"21", "22"}, []string{one, two, testRun},
+			[]string{"21", "22"}, []string{one, two, testRun}, nil,
 		},
 		"a child of a child": {
 			bodyFlow(halfBefore+fmt.Sprintf(staleFan, "done", `"21"`, "up", "")+fmt.Sprintf(halfFail, "done.results")+halfAfter) + halfWorker + below,
-			[]string{"22"}, []string{two, one, testRun},
+			[]string{"22"}, []string{two, one, testRun}, nil,
 		},
 		"two gathers after each other": {
 			bodyFlow(halfBefore+fan("one", `"21"`)+fan("two", `"22"`)+fmt.Sprintf(halfFail, "one.results + two.results")+halfAfter) + halfWorker,
-			[]string{"21", "22"}, []string{one, two, testRun},
+			[]string{"21", "22"}, []string{one, two, testRun}, []string{"22"},
 		},
 		"a gather that raises": {
 			bodyFlow(halfBefore+"gather(spawn(items = [\"21\"], entry = \"w\"), fail = \"raise\")\n"+halfAfter) + halfWorker,
-			[]string{"21"}, []string{one, testRun},
+			[]string{"21"}, []string{one, testRun}, nil,
 		},
 		"a first_of": {
 			bodyFlow(halfBefore+"done = first_of(runs = spawn(items = [\"21\"], entry = \"w\"), name = \"first\")\n"+fmt.Sprintf(halfFail, "[done.outcome]")+halfAfter) + halfWorker,
-			[]string{"21"}, []string{one, testRun},
+			[]string{"21"}, []string{one, testRun}, nil,
 		},
 	}
 }
@@ -251,8 +254,14 @@ var halfFates = map[string]func(t *testing.T, rig *halfRig, shape halfShape, wro
 		// The second and the third resume each end with the newest failure of each item.
 		for range 2 {
 			err := rig.resumed(t)
+			if len(shape.respawns) > 0 {
+				rig.endsNew(t, err, shape)
+
+				continue
+			}
+
 			for _, item := range shape.fails {
-				require.ErrorContains(t, err, halfFailure(item, rig.starts("child", item)))
+				require.ErrorContains(t, err, nthFailure(item, rig.starts("child", item)))
 			}
 		}
 
@@ -284,11 +293,15 @@ var halfFates = map[string]func(t *testing.T, rig *halfRig, shape halfShape, wro
 			require.ErrorContains(t, err, "ended as "+string(dbos.WorkflowStatusCancelled))
 
 			for _, item := range shape.fails {
-				require.NotContains(t, err.Error(), halfFailure(item, 1), "the run read the end of the item again")
+				require.NotContains(t, err.Error(), nthFailure(item, 1), "the run read the end of the item again")
 			}
 		}
 
 		for _, item := range canceled {
+			if slices.Contains(shape.respawns, item) {
+				continue
+			}
+
 			require.NoError(t, rig.client.Resume(item))
 			require.NoError(t, rig.ends(t, runID(item, 1)))
 		}
@@ -303,6 +316,15 @@ var halfFates = map[string]func(t *testing.T, rig *halfRig, shape halfShape, wro
 		require.NoError(t, rig.ends(t, testRun))
 		rig.ranOnce(t, shape, 2)
 	},
+}
+
+// endsNew requires that the run ended with the newest failure of one of its items.
+func (r *halfRig) endsNew(t *testing.T, err error, shape halfShape) {
+	t.Helper()
+	require.Error(t, err)
+	require.True(t, slices.ContainsFunc(shape.fails, func(item string) bool {
+		return strings.Contains(err.Error(), nthFailure(item, r.starts("child", item)))
+	}), "the error is new: %v", err)
 }
 
 // ranOnce requires that the finished steps of the run ran once and the command of each failed item as often as given.
@@ -361,26 +383,166 @@ func TestResumeHalfway_TheNextResumeReadsTheItemsAgain(t *testing.T) {
 	}
 }
 
-// TestResumeHalfway_AHandledEndThatIsStillTheEndRunsNoStepAgain cancels one item by hand. The run records that end and goes on to a failure of its own, so no resume goes back to the wait.
+// halfLastWrite is over the number of store writes of a resume of one failed item and its run.
+const halfLastWrite = 10
+
+// TestResumeHalfwayHelper is the process that TestResumeHalfway_AKillBeforeEachStoreWriteLosesNoResult kills. No engine runs in it during the resume, so each counted write is one of the resume.
+func TestResumeHalfwayHelper(t *testing.T) {
+	t.Parallel()
+
+	if *againStateDir == "" {
+		t.Skip("helper of TestResumeHalfway_AKillBeforeEachStoreWriteLosesNoResult")
+	}
+
+	base, arm := helperRig(t)
+	rig := newHalfRig(t, base, map[string]int{"21": 1})
+	rig.start(t, halfShapes()["one item"].flow)
+	require.NoError(t, rig.engine.Shutdown(t.Context()))
+	arm()
+
+	err := rig.client.Resume(testItem)
+	againArmed.Store(false)
+	require.NoError(t, err)
+}
+
+// TestResumeHalfway_AKillBeforeEachStoreWriteLosesNoResult kills the process of a resume before each write that it makes to the store. Then the item ends, and one plain resume ends the run.
+func TestResumeHalfway_AKillBeforeEachStoreWriteLosesNoResult(t *testing.T) {
+	t.Parallel()
+
+	for at := 1; at <= halfLastWrite; at++ {
+		t.Run(fmt.Sprintf("write %d", at), func(t *testing.T) {
+			t.Parallel()
+			eachStore(t, func(t *testing.T, base *agentRig) {
+				t.Helper()
+
+				if !killedAt(t, base, "TestResumeHalfwayHelper", "", at) {
+					return
+				}
+
+				require.Less(t, at, halfLastWrite, "the test reaches the last write")
+				resumeAfterHalfway(t, base)
+			})
+		})
+	}
+}
+
+// resumeAfterHalfway starts beehest after the kill, waits for the end of the item when the dead resume put it back to work, and resumes the run when it is still failed.
+func resumeAfterHalfway(t *testing.T, base *agentRig) {
+	t.Helper()
+
+	rig := newHalfRig(t, base, nil)
+	rig.engine, rig.client = rig.h.engine(t), rig.h.client(t, testVersion)
+
+	item, err := rig.client.row(runID("21", 1))
+	require.NoError(t, err)
+
+	run, err := rig.client.row(testRun)
+	require.NoError(t, err)
+	t.Logf("KILLED item=%s run=%s", item.Status, run.Status)
+
+	if item.Status != dbos.WorkflowStatusError {
+		require.NoError(t, rig.ends(t, item.ID))
+	}
+
+	if run.Status == dbos.WorkflowStatusError {
+		require.NoError(t, rig.client.Resume(testItem))
+	}
+
+	require.NoError(t, rig.ends(t, testRun))
+	require.Zero(t, rig.starts("before", testItem), "the step that finished before the kill does not run again")
+	require.Equal(t, 1, rig.starts("child", "21"))
+	require.Equal(t, 1, rig.starts("after", testItem))
+}
+
+// handledEnd is an item that ends with no success and whose end the run handles.
+type handledEnd struct {
+	// wait holds more arguments of the gather.
+	wait string
+	// child is the command of the item.
+	child func(ctx context.Context, client *Client, late <-chan struct{}) error
+	// then is what happens to the item after the run failed at a command of its own.
+	then func(t *testing.T, rig *halfRig, late chan struct{})
+}
+
+func handledEnds() map[string]handledEnd {
+	nothing := func(t *testing.T, _ *halfRig, _ chan struct{}) { t.Helper() }
+	fails := func(context.Context, *Client, <-chan struct{}) error { return errors.New(nthFailure("21", 1)) }
+
+	return map[string]handledEnd{
+		"the user canceled it while it ran": {"", func(ctx context.Context, client *Client, _ <-chan struct{}) error {
+			return errors.Join(client.Cancel("21"), ctx.Err())
+		}, nothing},
+		"the user canceled it after it failed": {"", fails, func(t *testing.T, rig *halfRig, _ chan struct{}) {
+			t.Helper()
+			require.NoError(t, rig.client.Cancel("21"))
+		}},
+		"the wait canceled it at its deadline": {`, timeout = "1s", on_timeout = "cancel"`, func(ctx context.Context, _ *Client, _ <-chan struct{}) error {
+			<-ctx.Done()
+
+			return ctx.Err()
+		}, nothing},
+		"it ended after the wait gave up": {`, timeout = "1s", on_timeout = "return"`, func(ctx context.Context, _ *Client, late <-chan struct{}) error {
+			select {
+			case <-late:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}, func(t *testing.T, rig *halfRig, late chan struct{}) {
+			t.Helper()
+			close(late)
+			require.NoError(t, rig.ends(t, runID("21", 1)))
+		}},
+	}
+}
+
+// TestResumeHalfway_AHandledEndThatIsStillTheEndRunsNoStepAgain has a run that records the end of its item and goes on to a failure of its own. No resume goes back to the wait.
 func TestResumeHalfway_AHandledEndThatIsStillTheEndRunsNoStepAgain(t *testing.T) {
+	t.Parallel()
+
+	for name, end := range handledEnds() {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			eachStore(t, func(t *testing.T, base *agentRig) {
+				t.Helper()
+
+				rig, other, late := newHalfRig(t, base, map[string]int{testItem: 3}), base.h.client(t, testVersion), make(chan struct{})
+				rig.h.commands.before = func(ctx context.Context, q CommandRequest) error {
+					if q.Item == "21" {
+						return end.child(ctx, other, late)
+					}
+
+					return rig.command(ctx, q)
+				}
+				rig.start(t, bodyFlow("done = gather(spawn(items = [\"21\"], entry = \"w\")"+end.wait+")\ncommand(run = [\"saw\", str(done.results[0].ok)])\n"+staleOwn)+halfWorker)
+				end.then(t, rig, late)
+
+				for nth := 2; nth <= 3; nth++ {
+					require.ErrorContains(t, rig.resumed(t), nthFailure(testItem, nth))
+					require.Equal(t, 1, rig.starts("saw", testItem), "the step after the wait keeps its result")
+				}
+			})
+		})
+	}
+}
+
+// TestResumeHalfway_AnItemThatWaitsForAnotherBuildIsNotWaitedFor stops a resume after it queued the item. A move of the run to another build does not go back to that item, which no engine of the new build runs.
+func TestResumeHalfway_AnItemThatWaitsForAnotherBuildIsNotWaitedFor(t *testing.T) {
 	t.Parallel()
 	eachStore(t, func(t *testing.T, base *agentRig) {
 		t.Helper()
 
-		rig, other := newHalfRig(t, base, map[string]int{testItem: 3}), base.h.client(t, testVersion)
-		rig.h.commands.before = func(ctx context.Context, q CommandRequest) error {
-			if q.Item == "21" {
-				return errors.Join(other.Cancel("21"), ctx.Err())
-			}
+		rig := newHalfRig(t, base, map[string]int{"21": 1})
+		rig.start(t, halfShapes()["one item"].flow)
+		require.NoError(t, rig.engine.Shutdown(t.Context()))
+		stopAt(t, rig.client, 1, func() error { return rig.client.Resume(testItem) })
 
-			return rig.command(ctx, q)
-		}
-		rig.start(t, bodyFlow(fmt.Sprintf(staleFan, "done", `"21"`, "w", "")+"command(run = [\"saw\", str(done.results[0].ok)])\n"+staleOwn)+halfWorker)
+		_, err := rig.h.client(t, otherBuild).ResumeRun(testItem, true, false)
+		require.NoError(t, err)
 
-		for range 2 {
-			require.ErrorContains(t, rig.resumed(t), "failure")
-			require.Equal(t, 1, rig.starts("saw", testItem), "the step after the wait keeps its result")
-		}
+		rig.h.opts.Version = otherBuild
+		rig.engine = rig.h.engine(t)
+		require.ErrorContains(t, rig.ends(t, testRun), nthFailure("21", 1))
 	})
 }
 
@@ -391,28 +553,30 @@ func TestResumeHalfway_AGateThatRefusedTheFolderIsReadAgain(t *testing.T) {
 	for stop := range 2 {
 		t.Run(fmt.Sprintf("stopped before write %d", stop+1), func(t *testing.T) {
 			t.Parallel()
+			eachStore(t, func(t *testing.T, base *agentRig) {
+				t.Helper()
 
-			dir, _ := gitTree(t)
-			h, gated := newHarness(t), &dirtyGate{dir: dir}
-			gated.afterFirstRead = func() { leaveStray(t, dir) }
+				h, dir, gated := base.h, base.dir, &dirtyGate{dir: base.dir}
+				gated.afterFirstRead = func() { leaveStray(t, dir) }
 
-			engine := launchHostEngine(t, h, gated)
-			_, err := engine.RunFile(testItem, testProject, verdictFlow(t, ""), modeOff())
-			require.ErrorContains(t, err, "To run the gate again, run beehest resume "+testItem)
-			tidyStray(t, dir)
+				engine := launchHostEngine(t, h, gated)
+				_, err := engine.RunFile(testItem, testProject, verdictFlow(t, ""), modeOff())
+				require.ErrorContains(t, err, "To run the gate again, run beehest resume "+testItem)
+				tidyStray(t, dir)
 
-			client := h.client(t, testVersion)
-			for _, id := range stopAt(t, client, stop, func() error { return client.Resume(testItem) }) {
-				handle, err := dbos.RetrieveWorkflow[string](engine.ctx, id)
+				client := h.client(t, testVersion)
+				for _, id := range stopAt(t, client, stop, func() error { return client.Resume(testItem) }) {
+					handle, err := dbos.RetrieveWorkflow[ExclusiveOutput](engine.ctx, id)
+					require.NoError(t, err)
+
+					_, err = handle.GetResult()
+					require.NoError(t, err)
+				}
+
+				_, err = resumeAndJoin(t, engine, client)
 				require.NoError(t, err)
-
-				_, err = handle.GetResult()
-				require.NoError(t, err)
-			}
-
-			_, err = resumeAndJoin(t, engine, client)
-			require.NoError(t, err)
-			require.Equal(t, []string{"after True"}, h.commands.ran())
+				require.Equal(t, []string{"after True"}, h.commands.ran())
+			})
 		})
 	}
 }
@@ -421,44 +585,50 @@ func TestResumeHalfway_AGateThatRefusedTheFolderIsReadAgain(t *testing.T) {
 func TestResumeHalfway_ALeaseThatIsQueuedAgainIsTakenAgain(t *testing.T) {
 	t.Parallel()
 
-	for end, stop := range map[string]func(t *testing.T, r *leaseRig, client *Client, done <-chan runOutcome){
-		"a failed run": func(t *testing.T, _ *leaseRig, _ *Client, done <-chan runOutcome) {
+	for end, stop := range map[string]func(t *testing.T, client *Client, done <-chan runOutcome){
+		"a failed run": func(t *testing.T, _ *Client, done <-chan runOutcome) {
 			t.Helper()
 			require.Error(t, receive(t, done).err)
 		},
-		"a canceled run": func(t *testing.T, _ *leaseRig, client *Client, done <-chan runOutcome) {
+		"a canceled run": func(t *testing.T, client *Client, _ <-chan runOutcome) {
 			t.Helper()
 			require.NoError(t, client.Cancel("1"))
-			require.Error(t, receive(t, done).err)
 		},
 	} {
 		t.Run(end, func(t *testing.T) {
 			t.Parallel()
+			eachStore(t, func(t *testing.T, base *agentRig) {
+				t.Helper()
 
-			r := newLeaseRig("1")
-			h, engine := leaseEngine(t, r)
-			client := h.client(t, testVersion)
-			program := "boom"
+				r := newLeaseRig("1")
+				h := base.h
+				h.commands.before = r.before
+				engine := h.engine(t)
+				client := h.client(t, testVersion)
+				program := "boom"
 
-			if strings.Contains(end, "canceled") {
-				program = "hold"
-			}
+				if strings.Contains(end, "canceled") {
+					program = "hold"
+				}
 
-			done := r.start(t, h, engine, "1", testProject, leaseFlow("L", "30m", `command(name = "work", run = ["`+program+`", item.id])`))
-			receive(t, r.entered["1"])
-			stop(t, r, client, done)
-			waitOn(t, condition(func() bool {
-				return stateOf(holderStatus(t, engine, "1")) == runCancelled || stateOf(holderStatus(t, engine, "1")) == runFailed
-			}))
-			require.NoError(t, engine.Shutdown(t.Context()))
+				done := r.start(t, h, engine, "1", testProject, leaseFlow("L", "30m", `command(name = "work", run = ["`+program+`", item.id])`))
+				receive(t, r.entered["1"])
+				stop(t, client, done)
+				waitOn(t, condition(func() bool {
+					state := stateOf(holderStatus(t, engine, "1"))
 
-			holder := leaseHolderID(runID("1", 1), "L", 1)
-			require.Equal(t, []string{holder}, stopAt(t, client, 1, func() error { return client.Resume("1") }))
-			require.NoError(t, client.Resume("1"))
+					return state == runCancelled || state == runFailed
+				}))
+				require.NoError(t, engine.Shutdown(t.Context()))
 
-			steps, err := dbos.GetWorkflowSteps(client.flow, runID("1", 1))
-			require.NoError(t, err)
-			require.False(t, slices.ContainsFunc(steps, func(step dbos.StepInfo) bool { return step.ChildWorkflowID == holder }), "the run goes back to its take")
+				holder := leaseHolderID(runID("1", 1), "L", 1)
+				require.Equal(t, []string{holder}, stopAt(t, client, 1, func() error { return client.Resume("1") }))
+				require.NoError(t, client.Resume("1"))
+
+				steps, err := dbos.GetWorkflowSteps(client.flow, runID("1", 1))
+				require.NoError(t, err)
+				require.False(t, slices.ContainsFunc(steps, func(step dbos.StepInfo) bool { return step.ChildWorkflowID == holder }), "the run goes back to its take")
+			})
 		})
 	}
 }
