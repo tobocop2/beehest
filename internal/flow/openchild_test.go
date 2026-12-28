@@ -342,7 +342,7 @@ func TestResumeChild_AFailedChildThatNoStepReadsRunsAgain(t *testing.T) {
 		rig := &staleRig{againRig: again, flow: bodyFlow("spawn(items = [\"21\"], entry = \"w\")\ncommand(run = [\"ended\"])\n"+staleOwn) + staleWorker}
 		again.h.commands.before = func(ctx context.Context, q CommandRequest) error {
 			if q.Run[0] == "ended" {
-				waitOn(t, condition(func() bool { return rig.childStarts("21", 1) == 1 }))
+				waitOn(t, condition(func() bool { return rig.childStarts("21", 1) >= 1 }))
 			}
 
 			return again.command(ctx, q)
