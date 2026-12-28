@@ -149,7 +149,7 @@ func TestNotify_AResumedWaitRunsTheCommandZeroMoreTimes(t *testing.T) {
 		resumed <- runErr
 	}()
 
-	require.ErrorContains(t, waitOn(t, waiting[error]{what: "the resumed wait to end", ch: resumed}), "TIMED OUT")
+	require.ErrorContains(t, waitOn(t, waiting[error]{what: "the resumed wait to end", ch: resumed, steps: storeSteps(next.ctx)}), "TIMED OUT")
 	require.Len(t, notifyRequests(h), 1, "the resumed run ran the command zero more times")
 }
 
@@ -333,7 +333,7 @@ func resumedAfterTheConfigChanges(t *testing.T, opened, resumed func(string) mod
 		done <- runErr
 	}()
 
-	got := waitOn(t, waiting[error]{what: "the resumed wait to end", ch: done})
+	got := waitOn(t, waiting[error]{what: "the resumed wait to end", ch: done, steps: storeSteps(next.ctx)})
 
 	return len(notifyRequests(h)) - before, got
 }

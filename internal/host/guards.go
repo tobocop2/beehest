@@ -174,36 +174,6 @@ func belowFloor(disk model.DiskReading, floorGB int) error {
 	return nil
 }
 
-// readier is a Host that says whether it takes a new job now. The wrapper of the disk floor is one.
-type readier interface {
-	Ready(ctx context.Context) (bool, error)
-}
-
-// Ready says whether h takes a new job: it is up, and the wrapper of the disk floor, when h has one, finds enough free space.
-// A host that cannot be read gives the error of the read. A host that is absent, draining or under its floor gives false and no error.
-func Ready(ctx context.Context, h Host) (bool, error) {
-	if r, ok := h.(readier); ok {
-		return r.Ready(ctx)
-	}
-
-	status, err := h.Status(ctx)
-	if err != nil {
-		return false, fmt.Errorf("read the host: %w", err)
-	}
-
-	return status.State == model.HostUp, nil
-}
-
-// Ready reads the status once: the host is ready when it is up and its disk holds the floor.
-func (f floored) Ready(ctx context.Context) (bool, error) {
-	status, err := f.Status(ctx)
-	if err != nil {
-		return false, fmt.Errorf("read the host: %w", err)
-	}
-
-	return status.State == model.HostUp && belowFloor(status.Disk, f.floorGB) == nil, nil
-}
-
 // floored is a Host that checks the disk floor before it starts a job.
 type floored struct {
 	Host
@@ -214,8 +184,12 @@ type floored struct {
 	fleet   *Fleet
 }
 
+// guarded gives the wrapped host and its floor, for a read that ReadCandidates makes.
+func (f floored) guarded() (Host, int) { return f.Host, f.floorGB } //nolint:ireturn // the wrapper holds a Host of any provider
+
 // WithDiskFloor returns h with a Submit that first runs DiskFloor. A job does not start on a host under its floor, or on a host that cannot report its free space.
 // Every other method of Host is the method of h, with the Wait of diskwatch.go. Of the methods outside Host, the wrapper keeps only Teardown, Remaining, MachineGiven, HasSizeTable and UpQueued, so a wrapped host has no Drain or Resume.
+// ReadCandidates reads the load of the host inside the wrapper.
 // It does not watch the disk while a job runs.
 func WithDiskFloor(h Host, floorGB int) Host { //nolint:ireturn // the wrapper is a Host of any provider
 	return keepTeardown(floored{Host: h, floorGB: floorGB, fleet: NewFleet()}, h)

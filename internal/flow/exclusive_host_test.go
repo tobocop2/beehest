@@ -355,7 +355,7 @@ func TestExclusiveHost_AWaitThatStopsLeavesTheBuildJobToTheCancelOfTheGate(t *te
 	receive(t, gated.started)
 	close(stop)
 
-	_, err = resultOfHandle(t, handle)
+	_, err = resultOfHandle(t, engine.ctx, handle)
 	require.ErrorIs(t, err, context.Canceled)
 
 	jobs, err := dbos.ListWorkflows(engine.ctx, dbos.WithFilterName(hostJobName))

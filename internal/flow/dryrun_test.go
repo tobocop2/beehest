@@ -25,6 +25,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/exectest"
 	gatepkg "github.com/tobocop2/beehest/internal/gate"
+	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/landing"
 	"github.com/tobocop2/beehest/internal/merge"
 	"github.com/tobocop2/beehest/internal/model"
@@ -1370,9 +1371,7 @@ func TestDryFakes_TheQueueTheHostsTheMergerAndTheBatchHostAnswerFromFixedValues(
 	assert.Empty(t, proof.Kind)
 	assert.Equal(t, noHostReader, proof.Note)
 
-	ready, err := dryHosts{}.Ready(ctx, "p", "c")
-	require.NoError(t, err)
-	assert.True(t, ready)
+	assert.Equal(t, []host.Candidate{{Name: "c", Ready: true}, {Name: "d", Ready: true}}, dryHosts{}.Candidates(ctx, "p", []string{"c", "d"}))
 
 	require.NoError(t, dryHosts{}.CheckCredentials(ctx, "p"))
 

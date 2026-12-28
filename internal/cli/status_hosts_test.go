@@ -41,6 +41,24 @@ func TestStatus_HostsShowEachHostWithItsFiguresAndItsJobs(t *testing.T) {
 	assert.Contains(t, stdout, "\nhosts\nacc1209  ssh  busy  load 0.42 0.30 0.25 on 4 cores  default 2/3  gate 0/1  waiting 1  disk 41G free\n  default  beehest-job-a\n")
 }
 
+func TestStatus_ARefusedClassShowsOff(t *testing.T) {
+	t.Parallel()
+
+	reading := answeredHost("small", host.VerdictIdle)
+	reading.Slots = []host.SlotUse{{Class: "gate", Cap: 1, Jobs: []string{}}, {Class: "mutation", Jobs: []string{}}}
+
+	rig := newRig(t)
+	rig.steering.hosts = []host.Reading{reading}
+
+	code, stdout, stderr := rig.execute(t.Context(), "status")
+	require.Equal(t, 0, code, stderr)
+	assert.Contains(t, stdout, "  gate 0/1  mutation off  waiting 1")
+
+	code, stdout, stderr = rig.execute(t.Context(), "status", "--json")
+	require.Equal(t, 0, code, stderr)
+	assert.Contains(t, stdout, `{"class":"mutation","cap":0,"taken":0,"jobs":[]}`)
+}
+
 func TestStatus_HostsPrintTheWordOfEveryVerdict(t *testing.T) {
 	t.Parallel()
 

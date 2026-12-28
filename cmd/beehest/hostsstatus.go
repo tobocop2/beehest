@@ -52,11 +52,16 @@ func (a adapters) declareClusters(project model.Project, byName map[string]host.
 	}
 }
 
+// admissionOf is the load and the memory pressure over which the host takes no new job.
+func admissionOf(block *model.HostConfig) host.Admission {
+	return host.Admission{MaxPressure: block.MaxMemoryPressure, TargetLoad: block.TargetLoad}
+}
+
 // declare describes the build host of the project, which carries the block of its cluster. A host that cannot be built keeps the reason in BuildErr.
 func (a adapters) declare(project model.Project) host.Declared {
 	declared := host.Declared{
 		Name: project.BuildHost, Provider: project.Host.Provider, Caps: config.SlotCaps(project.Host),
-		Limits: host.Admission{MaxPressure: project.Host.MaxMemoryPressure, TargetLoad: project.Host.TargetLoad},
+		Limits: admissionOf(project.Host),
 	}
 
 	built, err := a.buildHost(project)

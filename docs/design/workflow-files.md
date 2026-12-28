@@ -711,6 +711,14 @@ An empty `own` checks no assignee and no author.
 - A stop of the item of the run goes into the `stopped` field of the result of the run, under the step `claim_stop:<name>`.
 - The reason also gives the recovery: leave the item to the holder, or ask the holder first.
 
+#### `branch_stop`
+
+`branch_stop` is a function of the library: `load("@beehest//claims.star", "branch_stop")`. `branch_stop(name, pulls)` makes only the check of item 4 of `claim_stop`, with the same reason and the same step `claim_stop:<name>`. It needs no forge and no own logins.
+
+- A workflow that pushes a branch and calls no `claim_stop` calls it before its first paid step. `examples/local`, `examples/opencode-local`, `examples/local-model-cli`, the tasks of `examples/swarm` and the workflow of `beehest init` do.
+- With `pulls = True`, a stop reads the pull request of the item with `pr_read`. The reason names an open pull request on the branch, and the code is 8 under an open draft. `pulls = True` needs a forge. Without `pulls`, the code is always 13.
+- A clear result makes no read of a pull request. A remote that cannot be read is no stop.
+
 #### `hold_item`
 
 `hold_item` is a function of the library: `load("@beehest//hold.star", "hold_item")`. `hold_item(name, id, raw, forbid_text, shown, people)` puts an item on hold with a note, waits for the answer, and returns a struct with the fields `note` (the text of the note), `answer` (the option that a person chose) and `by` (who chose it).
@@ -1209,7 +1217,7 @@ With `at = tested.head`, where `tested` is the result of a `gate` of the same ru
 
 - A step with `slots` needs `host`. A step with no `host` is refused.
 - The `host` block of the project lists the class and its count in `slots`. The engine runs at most that many jobs of the class on one host at once. A job that finds no free slot waits in a durable queue and starts when a job of its class ends.
-- A class that the `host` block does not list is refused when the step runs. The refusal names the class and the host.
+- A class that the `host` block does not list, or lists with the count 0, is refused when the step runs. The refusal names the class and the host.
 - A job of another class never waits for the class.
 - A step with `host` and no `slots` runs in the class `default`. The `host` block sets its count in `slots = {"default": 2}`, and it is 1 when the block names none. A step with `retries` takes no slot.
 - `beehest check workflow` refuses a literal `slots` that is blank, and a literal `slots` with no `host`.
@@ -1228,7 +1236,7 @@ With `at = tested.head`, where `tested` is the result of a `gate` of the same ru
 | --- | --- | --- |
 | Mechanism | The program runs in a transient systemd user scope with `TasksMax` set to the cap plus one. | The per-user limit: the process count of the user at the start plus `max_new_processes`. A helper that the engine starts from its own binary sets it with the `setrlimit` system call. |
 | What counts | The kernel counts the tasks of that control group alone. Other programs of the user do not use the cap, and the cap is exact. | There is no counter for one tree. The cap is shared with the other programs of the user. A user with root rights has no cap. |
-| Cancel, timeout or the end of the step | Stops the scope, which kills every process in it, also a child that called `setsid`. | Kills the process group only, so a child that called `setsid` can survive. |
+| Cancel, timeout or the end of the step | Stops the scope, which kills every process in it, also a child that called `setsid`. | Kills the process group, and each group that a direct child of a member leads. A child that called `setsid`, or one in a group that a shell made with `set -m`, survives the normal end of the step. It also survives a cancel or a timeout if the leader of its group is then not a child of a process in the process group of the job. |
 | Failure to set the cap | The step fails with "max_new_processes needs a systemd user manager", and the program does not start. | The step fails with "could not set max_new_processes" or "could not count the user's processes", and the cause. |
 
 On Linux, the scope needs a systemd user manager with the pids controller. The error says which cause it saw:

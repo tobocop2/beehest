@@ -48,8 +48,9 @@ exec beehestround item add round 432 --title 'The child' --body-file child.txt
 exec sh serve.sh serve &serve&
 waitstatus 'engine: serve, pid'
 exec beehestround run round/integration/s1 round --workflow flow/workflow.star
+# The whole item run is in this wait, so it lasts as long as the engine makes new steps.
+waitstep serve.err 'step integration_pull:round-integration done'
 waitstatus 'item-432-r1	stopped'
-waitline serve.err 'step integration_pull:round-integration done'
 kill -INT serve
 wait serve
 
@@ -79,7 +80,7 @@ stdout 'item-432-r2	done'
 exec sh serve2.sh serve &serve2&
 waitstatus 'engine: serve, pid'
 exec beehestround round continue integration/s1 round --workflow flow/workflow.star
-waitline serve2.err 'step integration_pull:round-integration done'
+waitstep serve2.err 'step integration_pull:round-integration done'
 kill -INT serve2
 wait serve2
 

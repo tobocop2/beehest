@@ -13,6 +13,8 @@ beehest item add <name> fix-login --title "Fix the login" --body-file task.md
 beehest run fix-login <name> --workflow examples/local/workflow.star
 ```
 
+If the repository already has a branch with the id of the item, and the run does not start with its commits, the run stops before the first agent step. The message says how to keep those commits and start again. `examples/opencode-local` and `examples/local-model-cli` stop in the same way.
+
 `beehest run` prints a line when the run starts and when each step starts and ends. To see a run later, list the runs, then name one:
 
 ```bash
@@ -36,7 +38,7 @@ The first command prints one line for each run, starting with the run id. The se
 
 `examples/approvals` is an approval desk. A document needs sign-offs from roles, such as legal, security and product. A person signs each sign-off with an ssh key, and the desk checks the signature. A sign-off binds to one version of the document, and a new version makes the earlier sign-offs stale. The quorum is data: each role has members, a count and a required flag, and `min_roles` sets how many roles must be satisfied. A member can delegate to a person until a time. A run has a deadline, reminders and one extension. Every step is a row in an append-only SQLite ledger, and each row holds the hash of the row before it. `audit.star` checks the chain and the signatures. Set `APPROVALS_DIR` to the absolute path of `examples/approvals` and `NOTIFY_API` to your notifier.
 
-`examples/swarm` runs one backlog with many agents at once. Put one task on each line of the body of the parent item: a priority (`P0` to `P3`), a tab and a title. The parent starts the tasks by priority, no more than the free slots, and lands the pull requests with one `merge` for each priority, `P0` first. A conflict gets a fix run, at most twice, and then a person reads the item. Set `REPO`, `BASE`, `OWNER_LOGIN`, `OWNER_EMAIL` and `SWARM`. Set `agents.max_tree_budget_usd` to cap the spend of the swarm. The folder holds its own README with the engine gaps.
+`examples/swarm` runs one backlog with many agents at once. Put one task on each line of the body of the parent item: a priority (`P0` to `P3`), a tab and a title. The parent starts the tasks by priority, no more than the free slots, and lands the pull requests with one `merge` for each priority, `P0` first. A conflict gets a fix run, at most twice, and then a person reads the item. A run that fails or stops puts its own item on `hold`, and the swarm does not land the branch of that task. A task stops before its agent when its branch on the remote holds commits that the run does not start with. Set `REPO`, `BASE`, `OWNER_LOGIN`, `OWNER_EMAIL` and `SWARM`. Set `agents.max_tree_budget_usd` to cap the spend of the swarm. The folder holds its own README with the engine gaps.
 
 `examples/review-loop` improves one draft with two agents that talk by messages. The author starts the reviewer as a child run and sends it each draft with `send`. The reviewer replies to `"parent"`, and the author waits for the reply with `recv` and a timeout. The loop stops when the reviewer approves, or after three drafts. It needs no tracker, no forge and no settings.
 

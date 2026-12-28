@@ -130,8 +130,6 @@ var rules = map[string]rule{
 	"internal/flow.logins.Standing":         {Proof: "TestLoginStep_AFailedStandingReadFailsTheCallAndNamesTheLogin", Needle: "standErr"},
 	"internal/flow.trees.Heads":             {Proof: "TestRemoveTree_KeepsTheTreeWhenTheBranchesOfTheRemoteCannotBeRead", Needle: "headsErr"},
 
-	"internal/flow.hostKeeper.Ready":     {Proof: "TestPlaceOnHost_AHostThatCannotBeReadIsSkipped", Needle: "readErr"},
-	"internal/host.readier.Ready":        {Proof: "TestReady_AStatusThatFailsIsAnErrorWithItsCause", Needle: "statusErr"},
 	"internal/flow.hostKeeper.LostProof": {Proof: "TestLostJob_AProofReadThatFailsFailsTheGate", Needle: "proofErr"},
 	"internal/flow.hostKeeper.Absent":    {Proof: "TestGateHost_AGateOnAHostThatCannotBeReadEndsWithTheErrorOfTheDiskRead", Needle: "unreadable"},
 	"internal/flow.hostKeeper.Sized":     {Proof: "TestGateStart_AGateThatAnOlderBuildRecordedEndsWithTheErrorOfASizeTableThatCannotBeRead", Needle: "sizedErr"},
