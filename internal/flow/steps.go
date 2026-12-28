@@ -65,6 +65,8 @@ type StepLine struct {
 	read *classRead
 	// gateRun is the child workflow that runs the gate of the line. It is empty for a step with none, and before the gate is queued.
 	gateRun string
+	// phases are the ids of the agent runs of the line, in the order in which the call took them.
+	phases []string
 	// Label is the label keyword of an agent step: a free text. It is empty for a step that is not an agent and for an agent call that sets none.
 	Label string `json:"label,omitempty"`
 	// Login is the runner that an agent step ran on: the pool pick, or the runner that the call named. An agent that an older version recorded has none.
@@ -91,6 +93,8 @@ type StepLine struct {
 	ScopeOff bool `json:"scope_off,omitempty"`
 	// OutputUnreadable is set when a recorded output of the step did not decode into the type the engine wrote. The other fields are then incomplete.
 	OutputUnreadable bool `json:"output_unreadable,omitempty"`
+	// LoopNote is set for an agent step in a loop whose result a resume kept: it can be the result of another round. It says what to do.
+	LoopNote string `json:"loop_note,omitempty"`
 }
 
 // classRead is the slot class of a command call and its recorded output.
@@ -133,7 +137,7 @@ func (c *Client) runSteps(id string) (RunSteps, error) {
 
 	state := stateOf(row.Status)
 
-	records, lines, err := c.runView(id, state, !run{Status: row}.terminal())
+	records, lines, err := c.runView(row, state, !run{Status: row}.terminal())
 	if err != nil {
 		return RunSteps{}, err
 	}
@@ -279,15 +283,15 @@ type failedRun struct {
 }
 
 // runView reads the step records of a run and makes its step lines with runLines. Each view of the client reads a run here.
-func (c *Client) runView(id string, state RunState, open bool) ([]dbos.StepInfo, []StepLine, error) {
-	records, err := c.records(id)
+func (c *Client) runView(row dbos.WorkflowStatus, state RunState, open bool) ([]dbos.StepInfo, []StepLine, error) {
+	records, err := c.records(row.ID)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	lines, err := runLines(c.store(), id, records, state, open, time.Now())
+	lines, err := runLines(c.store(), row.ID, records, state, open, time.Now())
 
-	return records, lines, errors.Join(err, showNewPhases(c.store(), id, records, lines), c.markQueuedGate(lines))
+	return records, lines, errors.Join(err, showNewPhases(c.store(), row.ID, records, lines), noteLoops(row, lines), c.markQueuedGate(lines))
 }
 
 // markQueuedGate gives the state queued to an open gate that waits for its turn: its run or its build job is still on a queue. Only the last line can be open.
@@ -457,8 +461,11 @@ func (l *StepLine) absorb(record dbos.StepInfo) {
 		l.LimitWait = nil
 	}
 
-	if record.StepName == exclusiveName {
+	switch record.StepName {
+	case exclusiveName:
 		l.gateRun = record.ChildWorkflowID
+	case phaseName:
+		l.phases = append(l.phases, record.ChildWorkflowID)
 	}
 
 	if record.Output != nil && !l.decode(record) {

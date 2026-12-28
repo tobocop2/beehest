@@ -23,26 +23,41 @@ func TestEndedAgent_ALaterResumeKeepsWhatItDoesNotReplace(t *testing.T) {
 	require.Equal(t, endedAgent{Step: "agent:a#1/read1", Record: "read 2", Commit: "commit 1", Retry: true}, endedAgent{Record: "read 2", Retry: true}.or(was))
 }
 
+// placeOf is the place of the call number nth with the label at one line of a workflow file.
+func placeOf(label string, nth int) callPlace {
+	return callPlace{At: "workflow.star:4:8", Label: label, Nth: nth}
+}
+
 func TestEndedAgent_TheRunsOfACallComeInTheOrderOfItsTries(t *testing.T) {
 	t.Parallel()
 
+	place := placeOf("a", 1)
+	inLoop := place
+	inLoop.Loop = true
+
 	ended := endedAgents{
-		"tenth": {Run: testRun, Step: "agent:a#10/read1"}, "second": {Run: testRun, Step: "agent:a#2/read1"},
-		"refused": {Run: testRun, Step: "agent:a#3/read1"}, "limited": {Run: testRun, Step: "agent:a#3/limit1.0"}, "limited again": {Run: testRun, Step: "agent:a#3/limit1.1"},
-		"spent": {Run: testRun, Step: "agent:a#3/spent2"}, "taken": {Run: testRun, Step: "agent:a#1/read1"},
-		"other": {Run: testRun, Step: "agent:b#1/read1"}, "no label": {Run: testRun, Step: "agent#1/read1"}, "no step": {Run: testRun, Retry: true},
-		"no end": {Run: testRun, Step: "agent:a#1/clear1"}, "source of the fork": {Run: "source", Step: "agent:a#1/read1"},
+		"tenth": {Run: testRun, Place: place, Step: "agent:a#3/read10"}, "second": {Run: testRun, Place: place, Step: "agent:a#2/read2"},
+		"refused": {Run: testRun, Place: place, Step: "agent:a#3/read1"}, "limited": {Run: testRun, Place: place, Step: "agent:a#3/limit1.0"},
+		"limited again": {Run: testRun, Place: place, Step: "agent:a#3/limit1.1"}, "spent": {Run: testRun, Place: place, Step: "agent:a#3/spent3"},
+		"taken": {Run: testRun, Place: place, Step: "agent:a#1/read1"}, "no step": {Run: testRun, Place: place, Retry: true},
+		"no end": {Run: testRun, Place: place, Step: "agent:a#1/clear1"}, "source of the fork": {Run: "source", Place: place, Step: "agent:a#1/read1"},
+		"other round": {Run: testRun, Place: placeOf("a", 2), Step: "agent:a#3/read1"}, "other label": {Run: testRun, Place: placeOf("b", 1), Step: "agent:a#3/read1"},
+		"in a loop": {Run: testRun, Place: inLoop, Step: "agent:a#3/read1"}, "no place": {Run: testRun, Step: "agent:a#3/read1"},
 	}
 
-	require.Equal(t, []endedCall{
-		{id: "second", call: "agent:a#2"},
-		{id: "limited", call: "agent:a#3"},
-		{id: "limited again", call: "agent:a#3"},
-		{id: "refused", call: "agent:a#3"},
-		{id: "spent", call: "agent:a#3"},
-		{id: "tenth", call: "agent:a#10"},
-	}, ended.endedCalls(testRun, "agent:a#4", []string{"taken"}))
-	require.Equal(t, []endedCall{{id: "no label", call: "agent#1"}}, ended.endedCalls(testRun, "agent#4", nil))
+	require.Equal(t, []string{"limited", "limited again", "refused", "second", "spent", "tenth"}, ended.endedRuns(testRun, place, []string{"taken"}))
+}
+
+func TestEndedAgent_AKeptRunAtAnotherPlaceIsElsewhere(t *testing.T) {
+	t.Parallel()
+
+	ended := endedAgents{"phase-1": {Run: testRun, Place: placeOf("a", 1), Step: "agent:a#1/read1"}}
+
+	require.True(t, ended.elsewhere(testRun, placeOf("a", 2), nil))
+	require.False(t, ended.elsewhere(testRun, placeOf("a", 2), []string{"phase-1"}), "the walk took it")
+	require.False(t, ended.elsewhere(testRun, placeOf("a", 1), nil), "it is the run of this call")
+	require.False(t, ended.elsewhere(testRun, placeOf("b", 1), nil), "it has another label")
+	require.False(t, ended.elsewhere("fork", placeOf("a", 2), nil), "it is of another run")
 }
 
 // TestEndedAgent_ALabelCanHoldThePartsOfAStepName holds calls whose names look like the end of a step name.
@@ -55,7 +70,10 @@ func TestEndedAgent_ALabelCanHoldThePartsOfAStepName(t *testing.T) {
 		ended.add(testRun, droppedAgents(steps, 0))
 
 		require.Equal(t, endedAgents{"phase-1": {Run: testRun, Step: call + "/read1", Record: "the record"}}, ended, call)
-		require.Equal(t, []endedCall{{id: "phase-1", call: call}}, ended.endedCalls(testRun, call, nil), call)
+
+		end, isEnd := runEndOf(call + "/read1")
+		require.True(t, isEnd, call)
+		require.Equal(t, call, end.call)
 	}
 }
 
@@ -63,15 +81,19 @@ func TestEndedAgent_ALabelCanHoldThePartsOfAStepName(t *testing.T) {
 func TestEndedAgent_ACallThatStartedAnewReplacesItsOldRuns(t *testing.T) {
 	t.Parallel()
 
+	first, second := placeOf("a", 1), placeOf("a", 2)
 	ended := endedAgents{
-		"old limit": {Step: "agent:a#1/limit1.0"}, "old read": {Step: "agent:a#1/read1"}, "other": {Step: "agent:a#2/read1"}, "mark": {Retry: true},
+		"old limit": {Place: first, Step: "agent:a#1/limit1.0"}, "old read": {Place: first, Step: "agent:a#1/read1"}, "other": {Place: second, Step: "agent:a#2/read1"}, "mark": {Place: second, Retry: true},
 	}
 
-	ended.dropReplaced(endedAgents{"other": {Step: "agent:a#2/read1"}, "mark": {Retry: true}})
+	ended.dropReplaced(endedAgents{"other": {Place: second, Step: "agent:a#2/read1"}, "mark": {Place: second, Retry: true}})
 	require.Len(t, ended, 4, "the same runs replace nothing")
 
-	ended.dropReplaced(endedAgents{"new": {Step: "agent:a#1/read1"}})
-	require.Equal(t, []string{"mark", "other"}, slices.Sorted(maps.Keys(ended)))
+	ended.dropReplaced(endedAgents{"next try": {Place: first, Step: "agent:a#1/read2"}, "moved": {Place: placeOf("b", 1), Step: "agent:a#1/read1"}})
+	require.Len(t, ended, 4, "another try and another place replace nothing")
+
+	ended.dropReplaced(endedAgents{"new": {Place: first, Step: "agent:a#7/read1"}})
+	require.Equal(t, []string{"mark", "other"}, slices.Sorted(maps.Keys(ended)), "the number of the call does not count")
 }
 
 // TestEndedAgent_ALimitedRunWhoseLimitStepFailedKeepsNoRecord holds the step that records only the cost of a limited run. The limit step runs again, so it must not read that record.
@@ -109,19 +131,19 @@ func TestEndedAgent_ACallTakesItsRunsFromTheFirst(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(fmt.Sprint(starts[1].Input)), &in))
 	require.True(t, answersOther(starts[0], in), "the two tries have different asks")
 
-	first, second := endedCall{id: starts[0].ID, call: "agent:a#1"}, endedCall{id: starts[1].ID, call: "agent:a#1"}
-	in.finished = []endedCall{first, second}
+	first, second := starts[0].ID, starts[1].ID
+	in.finished = []string{first, second}
 
 	id, err := engine.finishedPhaseID(in)
 	require.NoError(t, err)
-	require.Equal(t, first.id, id)
+	require.Equal(t, first, id)
 
-	in.finished = []endedCall{second}
+	in.finished = []string{second}
 	id, err = engine.finishedPhaseID(in)
 	require.NoError(t, err)
-	require.Equal(t, second.id, id)
+	require.Equal(t, second, id)
 
-	in.finished, in.Prompt = []endedCall{first, second}, "A third prompt."
+	in.finished, in.Prompt = []string{first, second}, "A third prompt."
 	id, err = engine.finishedPhaseID(in)
 	require.NoError(t, err)
 	require.Empty(t, id)
@@ -217,7 +239,7 @@ func TestEndedAgent_ALookupThatFailsNamesThePhase(t *testing.T) {
 	t.Parallel()
 
 	engine := newAgentRig(t).h.engine(t)
-	in := PhaseInput{Call: "agent:a#2", finished: []endedCall{{id: "phase-1", call: "agent:a#1"}}}
+	in := PhaseInput{Call: "agent:a#2", finished: []string{"phase-1"}}
 
 	_, err := (&Engine{ctx: &failingRead{Context: engine.ctx, at: 1}}).finishedPhaseID(in)
 	require.ErrorContains(t, err, "read the finished phase phase-1: the store failed")

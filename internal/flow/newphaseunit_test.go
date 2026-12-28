@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/ledger"
+	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/store/storetest"
 )
 
@@ -52,28 +54,40 @@ func TestNewPhase_AReadOfTheStoreThatFailsIsNamed(t *testing.T) {
 func TestNewPhase_AFinishedPhaseAnswersTheSameAskOnly(t *testing.T) {
 	t.Parallel()
 
-	asked := PhaseInput{Call: "agent:a#1", Prompt: "Do it.", Model: "m", Outputs: []string{"verdict"}}
+	asked := PhaseInput{Call: "agent:a#2", Model: "m", Outputs: []string{"verdict"}, Place: placeOf("a", 1)}
 
 	for name, c := range map[string]struct {
 		change func(*PhaseInput)
 		status dbos.WorkflowStatusType
 		other  bool
 	}{
-		"the same ask":                  {func(*PhaseInput) {}, dbos.WorkflowStatusSuccess, false},
-		"another call":                  {func(in *PhaseInput) { in.Call = "agent:b#1" }, dbos.WorkflowStatusSuccess, true},
+		"the same ask": {func(*PhaseInput) {}, dbos.WorkflowStatusSuccess, false},
+		"the same ask with another number": {func(in *PhaseInput) {
+			in.Prompt = strings.ReplaceAll(in.Prompt, model.SafeName(in.Call), model.SafeName("agent:a#1"))
+			in.Call = "agent:a#1"
+		}, dbos.WorkflowStatusSuccess, false},
+		"another place":                 {func(in *PhaseInput) { in.Place.Nth = 2 }, dbos.WorkflowStatusSuccess, true},
+		"no place":                      {func(in *PhaseInput) { in.Place = callPlace{} }, dbos.WorkflowStatusSuccess, true},
 		"another prompt":                {func(in *PhaseInput) { in.Prompt = "Do more." }, dbos.WorkflowStatusSuccess, true},
 		"another model":                 {func(in *PhaseInput) { in.Model = "m2" }, dbos.WorkflowStatusSuccess, true},
+		"another session":               {func(in *PhaseInput) { in.Resume = "sess-1" }, dbos.WorkflowStatusSuccess, true},
+		"other data":                    {func(in *PhaseInput) { in.Data = `{"a":1}` }, dbos.WorkflowStatusSuccess, true},
+		"another start commit":          {func(in *PhaseInput) { in.At = "abc" }, dbos.WorkflowStatusSuccess, true},
+		"other outputs":                 {func(in *PhaseInput) { in.Outputs = []string{"other"} }, dbos.WorkflowStatusSuccess, true},
+		"no edits":                      {func(in *PhaseInput) { in.NoEdits = true }, dbos.WorkflowStatusSuccess, true},
 		"another prompt, still running": {func(in *PhaseInput) { in.Prompt = "Do more." }, dbos.WorkflowStatusPending, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			was := asked
+			was.Prompt = "Write to " + model.SafeName(was.Call) + "/verdict."
+			now := was
 			c.change(&was)
 
 			text, err := json.Marshal(was)
 			require.NoError(t, err)
-			require.Equal(t, c.other, answersOther(dbos.WorkflowStatus{Status: c.status, Input: string(text)}, asked))
+			require.Equal(t, c.other, answersOther(dbos.WorkflowStatus{Status: c.status, Input: string(text)}, now))
 		})
 	}
 }

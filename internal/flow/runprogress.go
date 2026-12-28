@@ -88,6 +88,8 @@ type RunProgress struct {
 	Label string `json:"label,omitempty"`
 	// ScopeOff is true when a pr_closing step of the run found that its project has no forge, so the run cannot check for a new closing issue.
 	ScopeOff bool `json:"scope_off,omitempty"`
+	// LoopSteps are the agent steps in a loop whose result a resume kept, see StepLine.LoopNote.
+	LoopSteps []string `json:"loop_steps,omitempty"`
 }
 
 // Notes lists the facts of the progress as short texts, one for each fact the run has: the cost, the step that runs now, the deadline of a wait,
@@ -109,6 +111,10 @@ func (p RunProgress) NotesAt(now time.Time) []string {
 	}
 
 	notes = append(notes, p.gateNotes()...)
+
+	if len(p.LoopSteps) > 0 {
+		notes = append(notes, "check "+strings.Join(p.LoopSteps, ", ")+": a resume kept the result, which can be the one of another round of the loop")
+	}
 
 	if p.Label != "" {
 		notes = append(notes, p.Label)
@@ -306,6 +312,10 @@ func (p *RunProgress) take(line StepLine, open bool) {
 	}
 
 	p.ScopeOff = p.ScopeOff || line.ScopeOff
+
+	if line.LoopNote != "" {
+		p.LoopSteps = append(p.LoopSteps, line.Name)
+	}
 
 	if inGate || open && line.State == stepRunning {
 		p.Now = line.Name

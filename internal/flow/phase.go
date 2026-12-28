@@ -24,9 +24,13 @@ import (
 // Model, Timeout and IdleTimeout go to the agent as they are.
 type PhaseInput struct {
 	Run string `json:"run"`
-	// finished are the ended agent runs that a resume kept and that can answer Call, and taken are the ids of the ones that the calls of the run took. They are no part of the record.
-	finished []endedCall
+	// finished are the ids of the ended agent runs that a resume kept of the call, and taken are the ids of the ones that the calls of the run took.
+	// moved is true for the first try of a call that a changed workflow file put at another place. They are no part of the record.
+	finished []string
 	taken    []string
+	moved    bool
+	// Place is the place of the call. It is fixed when the agent run starts, and a resume finds the runs of the call by it.
+	Place callPlace `json:"place,omitzero"`
 	// Tree is the root run of the item tree of Run, which the spend row of the phase names. The script sets it before it queues the phase.
 	Tree string `json:"tree,omitempty"`
 	// Call is the name of the agent call, such as agent:fix#1. The stop at a cap and the error of a look name it.

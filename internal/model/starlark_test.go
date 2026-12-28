@@ -24,6 +24,23 @@ func TestInnermostPosition_SkipsBuiltinFramesAndKeepsTheFirstFileFrame(t *testin
 	require.Equal(t, "p.star:3:4", model.InnermostPosition(stack).String())
 }
 
+func TestFilePositions_GivesTheFileFramesFromTheOutermost(t *testing.T) {
+	t.Parallel()
+
+	builtin, file, outer := "<builtin>", "p.star", "q.star"
+	stack := starlark.CallStack{
+		{Pos: syntax.MakePosition(&outer, 9, 9)},
+		{Pos: syntax.MakePosition(&builtin, 0, 0)},
+		{Pos: syntax.MakePosition(&file, 3, 4)},
+		{Pos: syntax.MakePosition(&builtin, 0, 0)},
+	}
+
+	positions := model.FilePositions(stack)
+	require.Len(t, positions, 2)
+	require.Equal(t, "q.star:9:9", positions[0].String())
+	require.Equal(t, "p.star:3:4", positions[1].String())
+}
+
 func TestInnermostPosition_GivesNoPositionForAnEmptyStack(t *testing.T) {
 	t.Parallel()
 

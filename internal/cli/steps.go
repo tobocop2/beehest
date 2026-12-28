@@ -129,12 +129,16 @@ func appendModuleFields(fields []string, given stepmod.Fields) []string {
 	return fields
 }
 
-// appendProblems adds the children that the step waits for, the word for an output that could not be read, and the error of the step.
+// appendProblems adds the children that the step waits for, the word for an output that could not be read, the note of a step in a loop, and the error of the step.
 func appendProblems(fields []string, step flow.StepLine) []string {
 	fields = appendText(fields, stepmod.NameWaitsOn, strings.Join(step.WaitsOn, ","))
 
 	if step.OutputUnreadable {
 		fields = append(fields, stepmod.NameOutputUnreadable)
+	}
+
+	if step.LoopNote != "" {
+		fields = append(fields, stepmod.NameLoopNote+"="+strconv.Quote(step.LoopNote))
 	}
 
 	if step.Error != "" {

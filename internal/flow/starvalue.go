@@ -85,6 +85,11 @@ type script struct {
 	keptAgents endedAgents
 	// takenAgents holds the ids of the agent runs that the calls of this run had so far.
 	takenAgents []string
+	// fileChanged is true for a run that goes on with a workflow file that its author changed after the start.
+	fileChanged bool
+	// thread is the thread of the builtin that runs now, and places counts the agent calls of each place in this walk, see nextPlace.
+	thread *starlark.Thread
+	places map[callPlace]int
 
 	// counts holds the number of calls so far of each builtin, which numbers its steps.
 	counts map[string]int

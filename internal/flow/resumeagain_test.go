@@ -216,10 +216,20 @@ func (r *againRig) keepsResults(t *testing.T) {
 	t.Helper()
 
 	r.mu.Lock()
-	again, shown := slices.Clone(r.again), maps.Clone(r.shown)
+	again := slices.Clone(r.again)
 	r.mu.Unlock()
 
 	require.Empty(t, again, "a finished call started an agent again")
+	r.mixesNoStarts(t)
+}
+
+// mixesNoStarts checks that no result has the text of one start and the file of another.
+func (r *againRig) mixesNoStarts(t *testing.T) {
+	t.Helper()
+
+	r.mu.Lock()
+	shown := maps.Clone(r.shown)
+	r.mu.Unlock()
 
 	for _, line := range shown {
 		if words := strings.Fields(line); len(words) > 2 {

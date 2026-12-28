@@ -30,7 +30,9 @@ const endedAttribute = "agent_ended"
 type endedAgent struct {
 	// Run is the run whose resume kept it. A fork copies the attributes of its source, and the calls of the fork take no agent run by this copy.
 	Run string `json:"run,omitempty"`
-	// Step is the name of the step that recorded how the agent run ended, such as agent:fix#1/read2. It names the call and the try, see agentPlace.
+	// Place is the place of the call that started the agent run, from the input of that run. A call finds its kept runs by it.
+	Place callPlace `json:"place,omitzero"`
+	// Step is the name of the step that last recorded how the agent run ended, such as agent:fix#1/read2. Its end gives the try and the limit, see runEnd.
 	Step string `json:"step,omitempty"`
 	// Record is the record of Step. It is empty for a step that holds only the cost of a limited run, whose limit step failed.
 	Record string `json:"record,omitempty"`
@@ -42,90 +44,94 @@ type endedAgent struct {
 // or returns e with what it leaves empty from was.
 func (e endedAgent) or(was endedAgent) endedAgent {
 	return endedAgent{
-		Run: cmp.Or(e.Run, was.Run), Step: cmp.Or(e.Step, was.Step), Record: cmp.Or(e.Record, was.Record), Commit: cmp.Or(e.Commit, was.Commit), Retry: e.Retry || was.Retry,
+		Run: cmp.Or(e.Run, was.Run), Place: cmp.Or(e.Place, was.Place), Step: cmp.Or(e.Step, was.Step), Record: cmp.Or(e.Record, was.Record), Commit: cmp.Or(e.Commit, was.Commit), Retry: e.Retry || was.Retry,
 	}
 }
 
 // endedAgents maps the id of an agent run to what a resume keeps of it.
 type endedAgents map[string]endedAgent
 
-// endedCall is an ended agent run and the call that it ran for.
-type endedCall struct{ id, call string }
-
-// endedCalls returns the agent runs that the resumes of run kept of the calls with the label of call and that the walk did not take yet, in the order in which the calls ran them.
-// The number of a call counts the agent calls before it, so a call that the walk skips changes the number of each later one.
-func (e endedAgents) endedCalls(run, call string, taken []string) []endedCall {
-	label := call[:strings.LastIndex(call, "#")]
-	ends := map[string]agentPlace{}
+// endedRuns returns the ids of the agent runs that the resumes of run kept of the call at place and that the walk did not take yet, in the order in which the call ran them.
+func (e endedAgents) endedRuns(run string, place callPlace, taken []string) []string {
+	ends := map[string]runEnd{}
 
 	for id, one := range e {
-		if end, isEnd := agentPlaceOf(one.Step); isEnd && end.label == label && one.Run == run && !slices.Contains(taken, id) {
+		if end, isEnd := runEndOf(one.Step); isEnd && one.Place == place && one.Run == run && !slices.Contains(taken, id) {
 			ends[id] = end
 		}
 	}
 
-	runs := make([]endedCall, 0, len(ends))
-	for _, id := range slices.SortedFunc(maps.Keys(ends), func(a, b string) int { return cmp.Or(ends[a].compare(ends[b]), strings.Compare(a, b)) }) {
-		runs = append(runs, endedCall{id: id, call: ends[id].name()})
-	}
-
-	return runs
+	return slices.SortedFunc(maps.Keys(ends), func(a, b string) int { return cmp.Or(ends[a].compare(ends[b]), strings.Compare(a, b)) })
 }
 
-// dropReplaced removes the agent runs of each call that a walk started anew, because it asked for something else: another agent run in kept ended at the same step.
+// elsewhere reports whether the resumes of run kept an agent run of a call with the label of place at another place, which the walk did not take yet.
+func (e endedAgents) elsewhere(run string, place callPlace, taken []string) bool {
+	for id, one := range e {
+		if one.Run == run && one.Place.Label == place.Label && one.Place != place && !slices.Contains(taken, id) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// dropReplaced removes the agent runs of each call that a walk started anew, because it asked for something else: another agent run of the same place in kept ended at the same try.
 // The first new run holds their cost, see withLost.
 func (e endedAgents) dropReplaced(kept endedAgents) {
-	replaced := map[string]bool{}
+	replaced := map[callPlace]bool{}
 
 	for run, one := range kept {
 		for id, was := range e {
-			if end, isEnd := agentPlaceOf(was.Step); isEnd && id != run && was.Step == one.Step {
-				replaced[end.name()] = true
+			if id != run && was.Place == one.Place && sameEnd(was.Step, one.Step) {
+				replaced[was.Place] = true
 			}
 		}
 	}
 
 	maps.DeleteFunc(e, func(id string, was endedAgent) bool {
-		end, _ := agentPlaceOf(was.Step)
 		_, isKept := kept[id]
 
-		return !isKept && replaced[end.name()]
+		return !isKept && replaced[was.Place]
 	})
+}
+
+// sameEnd reports whether two step names record the same end of a try of a call. The number of the call in the names can differ.
+func sameEnd(a, b string) bool {
+	first, isEnd := runEndOf(a)
+	second, _ := runEndOf(b)
+	first.call, second.call = "", ""
+
+	return isEnd && first == second
 }
 
 // agentEnd matches the name of a step that records how an agent run ended: the read of its output, the provider limit that stopped it, or its cost when the limit step failed.
 // The label of a call is free text, so it can hold a number sign, a slash and a line break.
-var agentEnd = regexp.MustCompile(`(?s)^(` + agentStepName + `(?::.*)?)#(\d+)(/read|/limit|/spent)(\d+)(?:\.(\d+))?$`)
+var agentEnd = regexp.MustCompile(`(?s)^(` + agentStepName + `(?::.*)?#\d+)(/read|/limit|/spent)(\d+)(?:\.(\d+))?$`)
 
-// agentPlace is the place of an agent run in its call, from the name of the step that recorded its end.
-type agentPlace struct {
-	// label is the name of the call without its number, and call is the number.
-	label     string
-	call, try int
+// runEnd is what the name of the step that recorded the end of an agent run says.
+type runEnd struct {
+	// call is the name of the call in the walk that recorded the step, such as agent:fix#1. The number counts the agent calls before it, so another walk can give the call another one.
+	call string
+	try  int
 	// limit counts the limits before this one in the try. A try ends after all its limits.
 	limit int
 	// sub is readSub, spentSub or the part of a limit step.
 	sub string
 }
 
-// name is the name of the call, such as agent:fix#1.
-func (r agentPlace) name() string { return r.label + "#" + strconv.Itoa(r.call) }
-
-// compare orders the agent runs of the calls with one label as the calls ran them.
-func (r agentPlace) compare(other agentPlace) int {
-	return cmp.Or(cmp.Compare(r.call, other.call), cmp.Compare(r.try, other.try), cmp.Compare(r.limit, other.limit))
+// compare orders the agent runs of one call as the call ran them.
+func (r runEnd) compare(other runEnd) int {
+	return cmp.Or(cmp.Compare(r.try, other.try), cmp.Compare(r.limit, other.limit))
 }
 
-// agentPlaceOf reads the place from the name of a step. It returns false for a step that records no end of an agent run.
-func agentPlaceOf(step string) (agentPlace, bool) {
+// runEndOf reads the name of a step. It returns false for a step that records no end of an agent run.
+func runEndOf(step string) (runEnd, bool) {
 	parts := agentEnd.FindStringSubmatch(step)
 	if parts == nil {
-		return agentPlace{}, false
+		return runEnd{}, false
 	}
 
-	return agentPlace{
-		label: parts[1], call: numberOr(parts[2], 0), try: numberOr(parts[4], 0), limit: numberOr(parts[5], math.MaxInt), sub: parts[3],
-	}, true
+	return runEnd{call: parts[1], sub: parts[2], try: numberOr(parts[3], 0), limit: numberOr(parts[4], math.MaxInt)}, true
 }
 
 // numberOr returns the number that text holds, or other for a text that holds none.
@@ -183,7 +189,24 @@ func (c *Client) keepAgents(id string, steps []dbos.StepInfo, from int) (int, er
 		return from, nil
 	}
 
+	if err := c.placeEnded(kept); err != nil {
+		return from, err
+	}
+
 	return from, c.addEnded(id, kept)
+}
+
+// placeEnded gives each kept agent run the place of its call, from the input that the run started with.
+func (c *Client) placeEnded(kept endedAgents) error {
+	phases, err := startedPhases(c.store(), dbos.WithFilterWorkflowIDs(slices.Collect(maps.Keys(kept))...))
+
+	for _, phase := range phases {
+		one := kept[phase.id]
+		one.Place = phase.Place
+		kept[phase.id] = one
+	}
+
+	return err
 }
 
 // add takes in what a resume of the run id keeps. An agent run that an earlier resume kept takes the new records and keeps the rest.
@@ -245,7 +268,7 @@ func endRecord(step dbos.StepInfo) (endedAgent, bool) {
 		return endedAgent{Commit: text}, true
 	}
 
-	end, isEnd := agentPlaceOf(step.StepName)
+	end, isEnd := runEndOf(step.StepName)
 	if end.sub == spentSub {
 		text = ""
 	}
@@ -256,10 +279,10 @@ func endRecord(step dbos.StepInfo) (endedAgent, bool) {
 // refusedEnd returns the place of the read whose refused output ended the run, or -1. No other try of its call follows such a read.
 func refusedEnd(steps []dbos.StepInfo) int {
 	return slices.IndexFunc(steps, func(step dbos.StepInfo) bool {
-		end, _ := agentPlaceOf(step.StepName)
+		end, _ := runEndOf(step.StepName)
 
 		return end.sub == readSub && step.Error == nil && refusedOutput(step) && !slices.ContainsFunc(steps, func(other dbos.StepInfo) bool {
-			return other.StepID > step.StepID && other.StepName == end.name()+clearSub+strconv.Itoa(end.try+1)
+			return other.StepID > step.StepID && other.StepName == end.call+clearSub+strconv.Itoa(end.try+1)
 		})
 	})
 }
@@ -293,7 +316,7 @@ func refusedOutput(step dbos.StepInfo) bool {
 
 // endsAgent reports whether a step is the last one of a finished agent call so far: the read of an accepted output, or the commit after it.
 func endsAgent(step dbos.StepInfo) bool {
-	end, _ := agentPlaceOf(step.StepName)
+	end, _ := runEndOf(step.StepName)
 
 	return step.Error == nil && (end.sub == readSub && !refusedOutput(step) || isCommitOfAgent(step.StepName))
 }

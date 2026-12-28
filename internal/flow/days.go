@@ -162,7 +162,7 @@ func (c *Client) dayRun(row dbos.WorkflowStatus) (DayRun, error) {
 	state := stateOf(row.Status)
 	open := !run{Status: row}.terminal()
 
-	_, lines, err := c.runView(row.ID, state, open)
+	_, lines, err := c.runView(row, state, open)
 	if err != nil {
 		return DayRun{}, err
 	}

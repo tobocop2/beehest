@@ -243,7 +243,10 @@ func (s *script) agent(b *starlark.Builtin, args starlark.Tuple, kwargs []starla
 		return nil, err
 	}
 
-	outputs, err := s.agentAndCommit(name, a, a.phase(s.in, login, prompt, s.treeStart))
+	in := a.phase(s.in, login, prompt, s.treeStart)
+	in.Place = s.nextPlace(label)
+
+	outputs, err := s.agentAndCommit(name, a, in)
 	if err != nil {
 		return nil, err
 	}
@@ -683,8 +686,10 @@ func (s *script) runOnce(name string, in PhaseInput) (PhaseOutput, error) {
 		return PhaseOutput{}, fmt.Errorf("find the item tree of item %s: %w", s.in.Item, err)
 	}
 
+	run := workflowID(s.ctx)
 	in.Tree, in.taken = tree, s.takenAgents
-	in.finished = s.keptAgents.endedCalls(workflowID(s.ctx), name, s.takenAgents)
+	in.finished = s.keptAgents.endedRuns(run, in.Place, s.takenAgents)
+	in.moved = s.fileChanged && !in.Rerun && s.keptAgents.elsewhere(run, in.Place, s.takenAgents)
 
 	ended, err := s.e.queuePhase(s.ctx, in)
 	s.takenAgents = append(s.takenAgents, ended.run)

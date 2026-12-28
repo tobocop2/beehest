@@ -29,6 +29,8 @@ const stepsVersion = "star30"
 // Each builtin does its work in DBOS steps, so a replay of this function makes the same calls and gets the recorded results.
 // treeStart is the commit that the recorded step made the worktree of a round item at, and empty for any other item.
 func (e *Engine) runStar(ctx dbos.Context, in ItemInput, opened opening, treeStart string) (ItemResult, error) {
+	started := in.Files
+
 	sources, ended, err := e.openPinned(ctx, &in)
 	if err != nil {
 		return ItemResult{}, err
@@ -43,7 +45,7 @@ func (e *Engine) runStar(ctx dbos.Context, in ItemInput, opened opening, treeSta
 		return ItemResult{}, fmt.Errorf("read the fields of item %s: %w", in.Item, err)
 	}
 
-	return e.playScript(&script{e: e, ctx: ctx, in: in, keptAgents: ended, login: opened.login, foreignHost: opened.foreignHost, treeStart: treeStart, severity: severityOfItem(fields), counts: map[string]int{}}, sources, fields)
+	return e.playScript(&script{e: e, ctx: ctx, in: in, keptAgents: ended, login: opened.login, foreignHost: opened.foreignHost, treeStart: treeStart, severity: severityOfItem(fields), counts: map[string]int{}, places: map[callPlace]int{}, fileChanged: !slices.Equal(started, in.Files)}, sources, fields)
 }
 
 // openPinned opens the files that the run replays against and sets them as the pin of in. The run plays the pin in force from here on, so a child that spawn starts copies that pin, not the one of the input.
@@ -248,7 +250,9 @@ func (s *script) predeclared() starlark.StringDict {
 	for _, name := range s.e.registry.Names() {
 		def, _ := s.e.registry.Builtin(name)
 
-		out[name] = starlark.NewBuiltin(name, func(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+		out[name] = starlark.NewBuiltin(name, func(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+			s.thread = thread
+
 			return s.traced(b, kwargs, func() (starlark.Value, error) {
 				if def.NeedsRepository {
 					if err := s.refuseWithoutRepository(b, kwargs, def.ExemptKeyword); err != nil {

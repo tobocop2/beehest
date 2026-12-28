@@ -285,7 +285,7 @@ func (c *Client) addStartWait(row dbos.WorkflowStatus, in ItemInput, info *RunIn
 // addProgress reads the progress of a run from its step records. A run that asks a question waits on it, and the question is what it shows in place of a step.
 // A caller that gets an error ignores the info.
 func (c *Client) addProgress(row dbos.WorkflowStatus, info *RunInfo) error {
-	records, lines, readErr := c.runView(row.ID, info.State, !run{Status: row}.terminal())
+	records, lines, readErr := c.runView(row, info.State, !run{Status: row}.terminal())
 
 	info.RunProgress = progressOf(lines, c.maxRunBudget, !run{Status: row}.terminal())
 	info.takeDeadline(row, records, info.Question, info.Asked)
