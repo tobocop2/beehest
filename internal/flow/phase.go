@@ -29,6 +29,8 @@ type PhaseInput struct {
 	finished []string
 	taken    []string
 	moved    bool
+	// limited is the id of the run whose limit moves the call to its fallback. It is no part of the record.
+	limited string
 	// Place is the place of the call. It is fixed when the agent run starts, and a resume finds the runs of the call by it.
 	Place callPlace `json:"place,omitzero"`
 	// Tree is the root run of the item tree of Run, which the spend row of the phase names. The script sets it before it queues the phase.
@@ -108,15 +110,11 @@ type PhaseInput struct {
 	// Base is the base branch of the round that spawned the run. A worktree that someone removed is cut there again. It is left out for any other run.
 	Base string `json:"base,omitempty"`
 
-	// FallbackRunner and FallbackModel are the free runner and model that a spent limit moves the step to. They are left out for a call with no fallback.
+	// FallbackRunner is the free runner that a spent limit moves the step to. It is left out for a call with no fallback.
 	FallbackRunner string `json:"fallback_runner,omitempty"`
-	FallbackModel  string `json:"fallback_model,omitempty"`
-	// OnFallback says that this run is on the free fallback: its CLI must report no cost, and its session stays there. It is a fact of the pick of the login.
+	// OnFallback says that this run is on the free fallback: its CLI must report no cost, and its session stays there. It is a fact of the start.
 	// The file of a resume can name another fallback, so no code compares the login with the name of the file to know it.
 	OnFallback bool `json:"on_fallback,omitempty"`
-	// SkillLine starts the prompt and FallbackSkillLine takes its place on a move to the fallback. They are left out when the two runners load the skill alike.
-	SkillLine         string `json:"skill_line,omitempty"`
-	FallbackSkillLine string `json:"fallback_skill_line,omitempty"`
 
 	// StartTracked is the start of the tracked files that the first try of a call with edits = False read. Each later try and each rerun after a limit carries it,
 	// as they carry StartHead, so the end check of the call compares with the start of the call and not with the start of the try. It is nil until a try read it.
@@ -127,25 +125,6 @@ type PhaseInput struct {
 func (in PhaseInput) movesToFallback(limit agent.Limit) bool {
 	// A pool can pick the runner that is also the fallback. The step does not move onto the runner that just hit its limit.
 	return in.FallbackRunner != "" && !in.OnFallback && in.Login != in.FallbackRunner && !limit.BacksOff()
-}
-
-// stayOn keeps a move to the fallback for the later tries of the call: moved is the input of the try after its limits.
-func (in *PhaseInput) stayOn(moved PhaseInput) {
-	if moved.Login == in.Login {
-		return
-	}
-
-	in.Login, in.Model, in.Prompt, in.OnFallback = moved.Login, moved.Model, moved.Prompt, moved.OnFallback
-}
-
-// moveToFallback names the fallback as the runner of the input, with its skill line at the start of the prompt.
-func (in *PhaseInput) moveToFallback() {
-	in.Login, in.Model, in.OnFallback = in.FallbackRunner, in.FallbackModel, true
-
-	if in.FallbackSkillLine != "" {
-		in.Prompt = in.FallbackSkillLine + strings.TrimPrefix(in.Prompt, in.SkillLine)
-		in.SkillLine, in.FallbackSkillLine = "", ""
-	}
 }
 
 // freeRunCost is a run on the free fallback whose CLI reported dollars: the runner and the model of the run, and the dollars.

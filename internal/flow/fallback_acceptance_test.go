@@ -1,0 +1,402 @@
+package flow
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/agent"
+)
+
+// The acceptance table of a call with a free fallback that a resume goes on with. The call names the runner oc-go and the fallback oc-free.
+// No case depends on time: the ends of the starts, the kill and the usage of the runners are set by the test, one after the other.
+
+const (
+	accOwn   = "oc-go/paid"
+	accFree  = "oc-free/free-model"
+	accOther = "oc-other/free-model"
+	accThird = "oc-third/free-model"
+
+	accFinished    = "finished, the next step failed"
+	accRefused     = "refused output"
+	accLimited     = "moved by a limit, refused output"
+	accKilled      = "killed"
+	accLimitKilled = "moved by a limit, killed"
+
+	accPaid = "declared free"
+)
+
+// accShape is where the call is and how it is written.
+type accShape struct {
+	name           string
+	child, unnamed bool
+	readOnly       bool
+}
+
+var accShapes = []accShape{
+	{name: "run, name, edits"},
+	{name: "run, no name, edits", unnamed: true},
+	{name: "run, name, no edits", readOnly: true},
+	{name: "child, name, edits", child: true},
+	{name: "child, no name, no edits", child: true, unnamed: true, readOnly: true},
+}
+
+// item is the item whose run holds the call.
+func (s accShape) item() string {
+	if s.child {
+		return "21"
+	}
+
+	return testItem
+}
+
+// key names the call in the ends of the rig.
+func (s accShape) key() string {
+	if s.unnamed {
+		return s.item() + " agent"
+	}
+
+	return s.item() + " a"
+}
+
+// flow is the workflow file: the call, then a command that fails as often as the rig says.
+func (s accShape) flow() string {
+	call := `v = agent(model = "paid", runner = "oc-go", prompt = "prompts/a.md", outputs = ["verdict"], output_tries = 1`
+	if !s.unnamed {
+		call += `, name = "a"`
+	}
+
+	if s.readOnly {
+		call += ", edits = False"
+	}
+
+	body := call + ", " + fallbackArg + ")\n" + `command(run = ["child"])` + "\n"
+	if !s.child {
+		return bodyFlow(body)
+	}
+
+	return strings.Replace(bodyFlow(body), "def main(", "def w(", 1) + "\n" +
+		bodyFlow("done = gather(spawn(items = [\"21\"], entry = \"w\", name = \"fan\"))\nif not done.results[0].ok:\n    fail(\""+againFails+"\")\n")
+}
+
+// accRig is a rig whose starts cost what the test says, and whose first start on limitOn a rate limit stops.
+type accRig struct {
+	*againRig
+
+	logins  *spentPool
+	costMu  sync.Mutex
+	dollars map[string]float64
+	limitOn string
+	// roomAfter is the number of the start after which every runner has room. 0 is never.
+	roomAfter, started int
+	engine  *Engine
+	client  *Client
+	file    string
+}
+
+var accSpent = map[string]Standing{"oc-go": {State: StandingSpent, Reset: fallbackStart.Add(24 * time.Hour)}}
+
+func newAccRig(t *testing.T, base *agentRig) *accRig {
+	t.Helper()
+
+	rig, logins := joinRig(t, base)
+	rig.childFails = map[string]int{}
+	r := &accRig{againRig: rig, logins: logins, dollars: map[string]float64{}}
+	logins.standing = accSpent
+	rig.h.agents.result = func(q AgentRequest) agent.Result {
+		r.costMu.Lock()
+		limited := r.limitOn == q.Login
+		if limited {
+			r.limitOn = ""
+		}
+
+		cost := r.dollars[q.Login]
+		r.started++
+		if r.started == r.roomAfter {
+			logins.room.Store(true)
+		}
+		r.costMu.Unlock()
+
+		if limited {
+			return agent.Result{Outcome: agent.OutcomeLimited, Session: "s-limit", Limit: &agent.Limit{Kind: agent.LimitRate, Window: "five_hour", ResetsAt: fallbackStart.Add(time.Hour)}}
+		}
+
+		out := rig.answer(q)
+		out.Cost = cost
+
+		return out
+	}
+
+	return r
+}
+
+// costs sets what each later start reports. A start on the first fallback then costs money, and so does one on the runner of the call.
+func (r *accRig) costs(dollars map[string]float64) {
+	r.costMu.Lock()
+	defer r.costMu.Unlock()
+
+	r.dollars = dollars
+}
+
+// first runs the flow until the call ended as end says.
+func (r *accRig) first(t *testing.T, s accShape, end string) {
+	t.Helper()
+
+	want := "output"
+
+	switch end {
+	case accFinished:
+		r.childFails[s.item()], want = 1, errFake.Error()
+	case accRefused:
+		r.ends = map[string][]string{s.key(): {endNone}}
+	case accLimited:
+		r.ends = map[string][]string{s.key(): {endNone}}
+		r.limitOn, r.logins.standing = "oc-go", nil
+	case accKilled:
+		r.h.agents.hangAt = 1
+	case accLimitKilled:
+		r.h.agents.hangAt = 2
+		r.limitOn, r.logins.standing = "oc-go", nil
+	}
+
+	if r.h.agents.hangAt > 0 {
+		r.kill(t, s.flow())
+
+		return
+	}
+
+	if s.child {
+		want = againFails
+	}
+
+	r.engine, r.client, r.file = r.fails(t, s.flow(), want)
+}
+
+// kill stops the engine while the agent at hangAt runs, and ends the lease of its run.
+func (r *accRig) kill(t *testing.T, flow string) {
+	t.Helper()
+
+	r.file = flowFile(t, flow, againPrompt)
+	stopCtx, stop := context.WithCancel(t.Context())
+	defer stop()
+
+	first, err := NewEngine(stopCtx, r.h.opts, r.h.deps())
+	require.NoError(t, err)
+	require.NoError(t, first.Launch())
+
+	in, err := pinnedInput(first.checker, testItem, testProject, r.file, modeOff())
+	require.NoError(t, err)
+
+	hang := r.h.agents.hangAt
+
+	go func() { _, _ = first.run(in) }() //nolint:errcheck // the stop of the engine ends the run, and the test reads the store
+
+	waitOn(t, conditionOf(runOfEngine(t, first), func() bool { return len(r.h.agents.seen()) == hang && r.h.agents.running() == 1 }))
+	stop()
+	require.NoError(t, first.Shutdown(context.WithoutCancel(t.Context())))
+	expireLease(r.h)
+
+	r.h.agents.hangAt = 0
+	r.client = r.h.client(t, testVersion)
+}
+
+// goOn resumes the run and returns its end. An empty text is a resume with no change: a killed run goes on when an engine starts. Any other text is the file of a resume --on-this-file.
+func (r *accRig) goOn(t *testing.T, text string) error {
+	t.Helper()
+
+	switch {
+	case text != "":
+		require.NoError(t, os.WriteFile(r.file, []byte(text), 0o600))
+		require.NoError(t, r.client.ResumeOnThisFile(testItem))
+	case r.engine != nil:
+		_, err := resumeAndJoin(t, r.engine, r.client)
+
+		return err
+	}
+
+	if r.engine == nil {
+		r.engine = r.h.engine(t)
+	}
+
+	handle, err := dbos.RetrieveWorkflow[ItemResult](r.engine.ctx, testRun)
+	require.NoError(t, err)
+
+	_, err = resultOfHandle(t, r.engine.ctx, handle)
+
+	return err
+}
+
+// accChange is an edit of the file between the first end and the resume. room gives the runner of the call room again.
+type accChange struct {
+	name      string
+	old, with string
+	room      bool
+}
+
+var accChanges = []accChange{
+	{name: "plain resume"},
+	{name: "plain resume, own runner has room", room: true},
+	{name: "a comment", old: "def ", with: "# edited\ndef "},
+	{name: "a comment, own runner has room", old: "def ", with: "# edited\ndef ", room: true},
+	{name: "another fallback", old: `"oc-free"`, with: `"oc-other"`},
+	{name: "another fallback, own runner has room", old: `"oc-free"`, with: `"oc-other"`, room: true},
+	{name: "no fallback", old: ", " + fallbackArg, with: ""},
+	{name: "another runner", old: `runner = "oc-go"`, with: `runner = "oc-new"`},
+}
+
+// text is the edited file, or an empty text for a resume with no change.
+func (c accChange) text(flow string) string {
+	if c.old == "" {
+		return ""
+	}
+
+	return strings.Replace(flow, c.old, c.with, 1)
+}
+
+// after lists the start that the resume makes, and the error that the run ends with. A finished call starts nothing.
+// An open call goes on with the runner of its last start while the file names it, and a cost there is refused. Else it runs on its own runner when that has room, or when it is the only one, and on the fallback of the file when not.
+func (c accChange) after(end string) (starts, refusal string) {
+	switch {
+	case end == accFinished:
+		return "", ""
+	case strings.HasPrefix(c.name, "no fallback"), strings.HasPrefix(c.name, "another fallback") && c.room:
+		return "," + accOwn, ""
+	case strings.HasPrefix(c.name, "another fallback"):
+		return "," + accOther, ""
+	}
+
+	return "," + accFree, accPaid
+}
+
+func TestAcceptance_AResumeRunsAnOpenCallOnARunnerOfTheFileAndAFinishedCallNever(t *testing.T) {
+	t.Parallel()
+
+	for _, s := range accShapes {
+		for _, end := range []string{accFinished, accRefused, accLimited, accKilled, accLimitKilled} {
+			for _, c := range accChanges {
+				t.Run(s.name+"/"+end+"/"+c.name, func(t *testing.T) {
+					t.Parallel()
+					eachStore(t, func(t *testing.T, base *agentRig) {
+						t.Helper()
+
+						r := newAccRig(t, base)
+						r.first(t, s, end)
+
+						want := accFree
+						if end == accLimited || end == accLimitKilled {
+							want = accOwn + "," + accFree
+						}
+
+						require.Equal(t, want, ranOn(r.h.agents.seen()), "the starts before the resume")
+						r.costs(map[string]float64{"oc-free": 0.7, "oc-go": 1})
+						r.logins.clock.set(fallbackStart.Add(2 * time.Hour))
+
+						r.logins.standing = accSpent
+						if c.room {
+							r.logins.standing = nil
+						}
+
+						err := r.goOn(t, c.text(s.flow()))
+						starts, refusal := c.after(end)
+
+						assert.Equal(t, want+starts, ranOn(r.h.agents.seen()), "ACC-STARTS")
+
+						if refusal == "" {
+							assert.NoError(t, err, "ACC-END")
+						} else if s.child {
+							assert.ErrorContains(t, err, againFails, "ACC-END")
+						} else {
+							assert.ErrorContains(t, err, refusal, "ACC-END")
+						}
+					})
+				})
+			}
+		}
+	}
+}
+
+// Each resume gives the call one new try, on the runner that the file of that resume names. The last file names the first fallback again.
+func TestAcceptance_ASecondAndAThirdResumeFollowTheFileOfEach(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct{ files, starts []string }{
+		"a new file at each resume":        {[]string{"oc-other", "oc-third", "oc-free"}, []string{accFree, accOther, accThird, accFree}},
+		"a plain resume between two files": {[]string{"oc-other", "", "oc-third"}, []string{accFree, accOther, accOther, accThird}},
+	} {
+		for _, s := range accShapes {
+			t.Run(s.name+"/"+name, func(t *testing.T) {
+				t.Parallel()
+				eachStore(t, func(t *testing.T, base *agentRig) {
+					t.Helper()
+
+					r := newAccRig(t, base)
+					r.ends = map[string][]string{s.key(): {endNone, endNone, endNone}}
+
+					want := "output"
+					if s.child {
+						want = againFails
+					}
+
+					r.engine, r.client, r.file = r.fails(t, s.flow(), want)
+
+					var err error
+
+					for i, runner := range c.files {
+						text := ""
+						if runner != "" {
+							text = strings.Replace(s.flow(), `"oc-free"`, `"`+runner+`"`, 1)
+						}
+
+						err = r.goOn(t, text)
+						assert.Equal(t, strings.Join(c.starts[:i+2], ","), ranOn(r.h.agents.seen()), fmt.Sprintf("ACC-STARTS after resume %d", i+1))
+					}
+
+					assert.NoError(t, err, "ACC-END")
+				})
+			})
+		}
+	}
+}
+
+// A run on the free fallback reported a cost. The refusal is the end of the run: no resume starts the call again, whatever the file says.
+func TestAcceptance_ARefusedCostStaysRefusedAndStartsNothing(t *testing.T) {
+	t.Parallel()
+
+	for _, s := range accShapes {
+		for _, c := range accChanges {
+			t.Run(s.name+"/"+c.name, func(t *testing.T) {
+				t.Parallel()
+				eachStore(t, func(t *testing.T, base *agentRig) {
+					t.Helper()
+
+					r := newAccRig(t, base)
+					r.costs(map[string]float64{"oc-free": 0.7})
+
+					want := accPaid
+					if s.child {
+						want = againFails
+					}
+
+					r.engine, r.client, r.file = r.fails(t, s.flow(), want)
+
+					if c.room {
+						r.logins.standing = nil
+					}
+
+					err := r.goOn(t, c.text(s.flow()))
+
+					assert.Equal(t, accFree, ranOn(r.h.agents.seen()), "ACC-STARTS")
+					assert.ErrorContains(t, err, want, "ACC-END")
+				})
+			})
+		}
+	}
+}

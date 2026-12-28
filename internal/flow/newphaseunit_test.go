@@ -126,7 +126,7 @@ func TestNewPhase_APhaseWhoseInputIsNotReadableIsNamed(t *testing.T) {
 
 	records := []dbos.StepInfo{{StepName: phaseName, ChildWorkflowID: "phase-x"}}
 
-	require.ErrorContains(t, showNewPhases(client.store(), testRun, records, nil), "read the input of phase-x")
+	require.ErrorContains(t, showRunners(client.store(), records, nil), "read the input of phase-x")
 }
 
 func TestNewPhase_AnEngineThatStopsBeforeThePhaseStartsLeavesTheRunOpen(t *testing.T) {
