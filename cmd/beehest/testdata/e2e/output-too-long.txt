@@ -44,7 +44,7 @@ project(
     gate        = "true",
     test_report = "r.xml",
     build_host  = "local",
-    host        = host(disk_floor_gb = 1, slots = {"mutation": 1}),
+    host        = host(slots = {"mutation": 1}),
 )
 -- flow/retries.star --
 def main(item):
