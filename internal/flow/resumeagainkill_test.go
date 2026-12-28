@@ -132,8 +132,9 @@ func (r *againRig) journal(t *testing.T, file string) {
 	}
 }
 
-// killedFlow has a child that failed and that the workflow handled, a call that finished after it, and a call whose output is refused. A resume walks the first call again and gives the second one a new try.
-var killedFlow = againFlow(againHandled + againCall("a", "") + againCall("b", "") + againEnd)
+// killedFlow has a child that failed and that the workflow handled, a call x for that failure, a call a that finished after it, and a call b whose output is refused.
+// A resume skips x, so a gets another number. It walks a again and gives b a new try.
+var killedFlow = againFlow(againHandled + "if not ok:\n    " + indented(againCall("x", "")) + againCall("a", "") + againCall("b", "") + againEnd)
 
 // TestResumeAgainHelper is the helper process. It does nothing without the flag that names its state folder.
 func TestResumeAgainHelper(t *testing.T) {
@@ -309,5 +310,5 @@ func resumeAfterKill(t *testing.T, base *agentRig) {
 
 	text, err := os.ReadFile(journal) //nolint:gosec // a file of the test
 	require.NoError(t, err)
-	assert.Equal(t, 1, strings.Count(string(text), "12 agent:a#1\n"), "the finished call started its agent once:\n%s", text)
+	assert.Equal(t, 1, strings.Count(string(text), "12 agent:a#"), "the finished call started its agent once:\n%s", text)
 }
