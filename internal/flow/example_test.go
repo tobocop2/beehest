@@ -1181,3 +1181,85 @@ func TestUnmovedFix_AnOpenRunOfAnOldSmallExampleGoesOnOnTheNewOne(t *testing.T) 
 		}
 	}
 }
+
+// pushingExample runs a shipped example that pushes the branch of its item, over a remote that holds that branch. The next run starts with its commits when held is set.
+func pushingExample(t *testing.T, folder string, held bool, pulls *readsFake) (*agentRig, ItemResult, error) {
+	t.Helper()
+
+	rig := startGateRig(t, "approve", noOwnCommit)
+	rig.h.gate.results = []GateResult{{Passed: true, Head: rig.head}}
+	rig.h.facts = func(string) model.Project {
+		return model.Project{Name: testProject, BaseBranch: "main", Vars: map[string]any{"model": "m", "runner": ""}}
+	}
+	rig.h.preflight = pulls
+	rig.h.trees.heads, rig.h.trees.held = branchHeads, held
+	rig.h.agents.result = func(request AgentRequest) agent.Result {
+		if match := outputLine.FindStringSubmatch(request.Prompt); match != nil && verdictPath(request.Prompt) != "" {
+			rig.put(match[1], `{"verdict":"approve"}`)
+		}
+
+		return costing(1)
+	}
+
+	copied := filepath.Join(t.TempDir(), "example")
+	require.NoError(t, os.CopyFS(copied, os.DirFS(filepath.Join("..", "..", filepath.FromSlash(folder)))))
+
+	result, err := rig.h.engine(t).RunFile(testItem, testProject, filepath.Join(copied, "workflow.star"), modeOff())
+
+	return rig, result, err
+}
+
+func TestExamples_ANewRunStopsBeforeAnyAgentWhenTheBranchOfTheItemHoldsOtherCommits(t *testing.T) {
+	t.Parallel()
+
+	for _, folder := range []string{"examples/local", "examples/opencode-local", "examples/local-model-cli", "internal/cli/initfiles"} {
+		t.Run(folder, func(t *testing.T) {
+			t.Parallel()
+
+			rig, result, err := pushingExample(t, folder, false, noPullFake())
+
+			require.NoError(t, err)
+			require.NotNil(t, result.Stopped, "the run stops")
+			assert.Equal(t, "claim_stop:start", result.Stopped.Step)
+			assert.Equal(t, 13, result.Stopped.RC)
+			assert.Contains(t, result.Stopped.Output, "The last one is "+headsTip+".")
+			assert.Empty(t, rig.h.agents.seen(), "no agent is paid")
+		})
+	}
+}
+
+func TestExamples_TheStopOfTheExampleWithAForgeNamesTheDraftOnTheBranch(t *testing.T) {
+	t.Parallel()
+
+	draft := pullFake(func(f *model.PullFacts) { f.Draft, f.Head = true, headsTip })
+	rig, result, err := pushingExample(t, "examples/opencode-local", false, draft)
+
+	require.NoError(t, err)
+	require.NotNil(t, result.Stopped)
+	assert.Equal(t, 8, result.Stopped.RC)
+	assert.Contains(t, result.Stopped.Output, "#7 is open on it.")
+	assert.Empty(t, rig.h.agents.seen())
+}
+
+func TestExamples_ANewRunGoesOnWhenItStartsWithTheCommitsOfTheBranch(t *testing.T) {
+	t.Parallel()
+
+	for _, folder := range []string{"examples/local", "examples/opencode-local", "internal/cli/initfiles"} {
+		t.Run(folder, func(t *testing.T) {
+			t.Parallel()
+
+			rig, result, err := pushingExample(t, folder, true, noPullFake())
+
+			require.NoError(t, err)
+			assert.Nil(t, result.Stopped)
+			assert.NotEmpty(t, rig.h.agents.seen())
+		})
+	}
+
+	// The fake agent writes no commit message, so the run of this example ends after the implement step.
+	rig, result, err := pushingExample(t, "examples/local-model-cli", true, noPullFake())
+
+	require.ErrorContains(t, err, "the agent wrote no output file")
+	assert.Nil(t, result.Stopped)
+	assert.NotEmpty(t, rig.h.agents.seen())
+}

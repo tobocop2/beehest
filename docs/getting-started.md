@@ -44,6 +44,8 @@ The gate is `make check`, and it must write JUnit XML to `reports/*.xml`. The re
 
 The workflow runs the gate before the first agent step. If the gate cannot run, or if it fails on the base branch, the run stops and starts no agent. After you repair the base branch, start the item again with the commands in the error. An item with no commit of its own moves to the new base. If you amended or rebased the base branch, the item cannot move: add a new item with `beehest item add`, and run that item.
 
+If your repository already has a branch with the id of the item, and the run does not start with its commits, the run stops before the first agent step. The message says how to keep those commits and start again.
+
 `beehest init` sets no dollar cap. Set `max_run_budget_usd` in `runners.star` to limit the cost of a run.
 
 With Claude Code or OpenCode, set `max_budget_usd` too, to limit the cost of a step. Do not set it with Codex or Gemini: these programs have no option to cap the cost, so the step does not start. With these two, the run cap also needs a [`price(...)`](design/configuration.md#price) line for your model.

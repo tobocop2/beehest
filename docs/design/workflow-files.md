@@ -711,6 +711,14 @@ An empty `own` checks no assignee and no author.
 - A stop of the item of the run goes into the `stopped` field of the result of the run, under the step `claim_stop:<name>`.
 - The reason also gives the recovery: leave the item to the holder, or ask the holder first.
 
+#### `branch_stop`
+
+`branch_stop` is a function of the library: `load("@beehest//claims.star", "branch_stop")`. `branch_stop(name, pulls)` makes only the check of item 4 of `claim_stop`, with the same reason and the same step `claim_stop:<name>`. It needs no forge and no own logins.
+
+- A workflow that pushes a branch and calls no `claim_stop` calls it before its first paid step. `examples/local`, `examples/opencode-local`, `examples/local-model-cli` and the workflow of `beehest init` do.
+- With `pulls = True`, a stop reads the pull request of the item with `pr_read`. The reason names an open pull request on the branch, and the code is 8 under an open draft. `pulls = True` needs a forge. Without `pulls`, the code is always 13.
+- A clear result makes no read of a pull request. A remote that cannot be read is no stop.
+
 #### `hold_item`
 
 `hold_item` is a function of the library: `load("@beehest//hold.star", "hold_item")`. `hold_item(name, id, raw, forbid_text, shown, people)` puts an item on hold with a note, waits for the answer, and returns a struct with the fields `note` (the text of the note), `answer` (the option that a person chose) and `by` (who chose it).

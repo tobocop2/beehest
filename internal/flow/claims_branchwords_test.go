@@ -34,10 +34,10 @@ func TestClaimStop_ABranchStopNamesTheCommitAndNoCommandAndNoFolder(t *testing.T
 
 			reason := result.Stopped.Output
 			assert.Equal(t, 13, result.Stopped.RC)
-			assert.Contains(t, reason, "the branch '"+testItem+"' on the remote holds commits")
+			assert.Contains(t, reason, "the branch '"+testItem+"' in the repository that the run pushes to holds commits")
 			assert.Contains(t, reason, "The last one is "+rig.tip+".")
 
-			for _, absent := range []string{"git ", "beehest run", "&&", "mv ", rig.lanes.Clones.Repos, filepath.Dir(rig.lanes.Clones.Repos), "the owner's tree"} {
+			for _, absent := range []string{"git ", "beehest run", "&&", "mv ", rig.lanes.Clones.Repos, filepath.Dir(rig.lanes.Clones.Repos), "the owner's tree", "the forge", "the remote"} {
 				assert.NotContains(t, reason, absent)
 			}
 		})

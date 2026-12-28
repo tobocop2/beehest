@@ -1,7 +1,13 @@
 # One small item on a model of your own machine: an agent writes the change, the gate judges it, a second agent reviews it, and the engine pushes the branch.
 # The project file names the runner and the model in `vars`, so this file is the same for Codex and for Gemini.
 
+load("@beehest//claims.star", "branch_stop")
+
 def main(item):
+    # The push at the end fails when the branch of the item on the remote holds commits that this run does not start with. Such an item stops here, before the first agent.
+    if not branch_stop(name = "start").ok:
+        return
+
     chosen = facts().vars
     base = facts().base_branch
     work = agent(name = "implement", prompt = "prompts/implement.md", model = chosen["model"], runner = chosen["runner"], outputs = ["commit_subject"], output_tries = 3, inputs = {"item": item})  # a small model often leaves the message out
