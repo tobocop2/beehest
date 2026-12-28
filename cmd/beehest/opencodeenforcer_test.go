@@ -19,6 +19,7 @@ import (
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/agent/opencode"
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/flow"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/sandbox/gitreads"
 )
@@ -176,9 +177,26 @@ func runOpenCode(t *testing.T, oc openCode, sandboxed bool, rules map[string]str
 func runOpenCodeStep(t *testing.T, rig *sandboxRig, scripted *scriptedModel, settings []byte, box *model.Sandbox) opencodeRun {
 	t.Helper()
 
+	return runOpenCodeRequest(t, rig, scripted, settings, openCodeRequest(box))
+}
+
+// openCodeRequest returns the request of a step on the scripted model. A nil box is a step with no sandbox.
+func openCodeRequest(box *model.Sandbox) flow.AgentRequest {
+	req := request()
+	req.Prompt, req.Model, req.Resume = "Read the files that the plan names.", "fake/fake-model", ""
+	req.Timeout, req.IdleTimeout = 4*time.Minute, 4*time.Minute
+	req.Sandbox = box
+
+	return req
+}
+
+// runOpenCodeRequest runs the request as one step of the rig with the settings of the runner, against the scripted model.
+func runOpenCodeRequest(t *testing.T, rig *sandboxRig, scripted *scriptedModel, settings []byte, req flow.AgentRequest) opencodeRun {
+	t.Helper()
+
 	// The runner folder holds the opencode.json that a confined run seeds into its login folder. A step with no sandbox reads the global config of the home folder instead.
 	paths := []string{filepath.Join(rig.home, "login", "opencode", "opencode.json")}
-	if box == nil {
+	if req.Sandbox == nil {
 		global := filepath.Join(rig.home, ".config", "opencode")
 		paths = append(paths, filepath.Join(global, "opencode.json"))
 		skipPluginInstall(t, global)
@@ -188,11 +206,6 @@ func runOpenCodeStep(t *testing.T, rig *sandboxRig, scripted *scriptedModel, set
 		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
 		require.NoError(t, os.WriteFile(path, settings, 0o600))
 	}
-
-	req := request()
-	req.Prompt, req.Model, req.Resume = "Read the files that the plan names.", "fake/fake-model", ""
-	req.Timeout, req.IdleTimeout = 4*time.Minute, 4*time.Minute
-	req.Sandbox = box
 
 	result, err := rig.f.agents.Run(t.Context(), req)
 	require.NoError(t, err)
@@ -221,19 +234,19 @@ type openCode struct{ two bool }
 // shell is a call of the shell tool.
 func (o openCode) shell(command string) modelStep {
 	if o.two {
-		return modelStep{tool: "shell", args: map[string]string{"command": command}}
+		return modelStep{tool: "shell", args: map[string]any{"command": command}}
 	}
 
-	return modelStep{tool: "bash", args: map[string]string{"command": command, "description": "run"}}
+	return modelStep{tool: "bash", args: map[string]any{"command": command, "description": "run"}}
 }
 
 // read is a call of the read tool.
 func (o openCode) read(path string) modelStep {
 	if o.two {
-		return modelStep{tool: "read", args: map[string]string{"path": path}}
+		return modelStep{tool: "read", args: map[string]any{"path": path}}
 	}
 
-	return modelStep{tool: "read", args: map[string]string{"filePath": path}}
+	return modelStep{tool: "read", args: map[string]any{"filePath": path}}
 }
 
 // askingRules returns the rules of a user with which a read outside the work folder passes only for a folder that the launch of beehest opens. OpenCode 1.x asks by its

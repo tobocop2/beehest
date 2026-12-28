@@ -173,6 +173,27 @@ func (cliServer) Attach(url string) []string { return []string{"--server", url} 
 
 func (cliServer) Models(url string) []string { return []string{"models", url} }
 
+func (cliServer) Work(url string) [][]string { return [][]string{{"jobs", url}, {"active", url}} }
+
+// Open reads the ids from each answer "open <id>...", and none from "idle".
+func (cliServer) Open(printed []string) ([]string, error) {
+	var ids []string
+
+	for _, text := range printed {
+		words := strings.Fields(text)
+
+		switch {
+		case text == "idle\n":
+		case len(words) > 1 && words[0] == "open":
+			ids = append(ids, words[1:]...)
+		default:
+			return nil, errors.New("the answer cannot be read")
+		}
+	}
+
+	return ids, nil
+}
+
 // Listening reads the URL that follows listenText in the line.
 func (cliServer) Listening(line string) (string, bool) {
 	_, address, found := strings.Cut(line, listenText)
