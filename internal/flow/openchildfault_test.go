@@ -93,6 +93,9 @@ func TestOpenChild_AStoreThatFailsLeavesTheChildAsItEnded(t *testing.T) {
 		err := rig.opener.openEnded(t.Context(), []look{{ref: spawnedRun{Item: "21", Run: childOne}}})
 		rig.client.flow = rig.store
 		require.ErrorContains(t, err, "open the run of item 21 again: read workflow "+childOne)
+
+		_, err = (&Engine{ctx: &failingRead{Context: rig.engine.ctx, at: 1}, dir: rig.engine.dir}).owns(testRun, dbos.WorkflowStatus{ID: childOne})
+		require.ErrorContains(t, err, "read the run "+testRun)
 	})
 }
 

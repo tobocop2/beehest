@@ -398,6 +398,24 @@ func (o *childOpener) openEnded(ctx context.Context, looks []look) error {
 	return nil
 }
 
+// owns reports whether the run, or a run that it was forked from, started the child.
+func (e *Engine) owns(id string, child dbos.WorkflowStatus) (bool, error) {
+	for id != "" {
+		if child.ParentWorkflowID == id {
+			return true, nil
+		}
+
+		origin, err := e.originOf(id)
+		if err != nil {
+			return false, err
+		}
+
+		id = origin
+	}
+
+	return false, nil
+}
+
 // readAndOpen reads the runs, and opens each ended child again that the resumed run takes back.
 func (e *Engine) readAndOpen(ctx context.Context, children *childOpener, refs []spawnedRun) ([]look, error) {
 	looks, err := e.readRuns(refs)
