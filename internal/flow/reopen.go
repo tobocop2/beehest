@@ -17,14 +17,6 @@ import (
 // reopen puts a failed run back in the queue at its first failed step, or at its release when no step failed. The steps before it keep their results.
 // A phase that ended with no result stays as it ended: the run starts its call again as a new phase.
 func (c *Client) reopen(id string, opts ...dbos.RewindWorkflowOption) error {
-	return c.reopenAt(id, sameStep, opts...)
-}
-
-// sameStep keeps the step that the rewind starts at.
-func sameStep(_ []dbos.StepInfo, from int) int { return from }
-
-// reopenAt is reopen with a last say on the step that the rewind starts at. lower gets the steps and that step, and returns it or an earlier one.
-func (c *Client) reopenAt(id string, lower func([]dbos.StepInfo, int) int, opts ...dbos.RewindWorkflowOption) error {
 	steps, err := dbos.GetWorkflowSteps(c.flow, id, dbos.WithStepsLoadOutput(true)) // the output of the gather step names the runs that its raise canceled
 	if err != nil {
 		return fmt.Errorf("read the steps of %s: %w", id, err)
@@ -35,7 +27,7 @@ func (c *Client) reopenAt(id string, lower func([]dbos.StepInfo, int) int, opts 
 		return err
 	}
 
-	from, err = c.keepAgents(id, steps, lower(steps, min(from, openStart(steps), firstGap(steps), releaseStart(steps, len(steps)))))
+	from, err = c.keepAgents(id, steps, min(from, openStart(steps), firstGap(steps), releaseStart(steps, len(steps))))
 	if err != nil {
 		return err
 	}

@@ -171,7 +171,7 @@ func (c *Client) cancelAndReopenHeld(item string, last run, pin []workflow.Pinne
 		return fmt.Errorf("run %s is now canceled and not on the new file: %w. Run beehest resume %s --on-this-file again, with --on-this-build when another build started the run", last.Status.ID, err, item)
 	}
 
-	if err := c.reopenHeld(item, last, pin != nil); err != nil {
+	if err := c.reopenHeld(item, last); err != nil {
 		return canceledNotMoved(item, last, err)
 	}
 
@@ -482,7 +482,7 @@ func (c *Client) reopenHere(item string, last run, pin []workflow.PinnedFile) er
 			return err
 		}
 
-		if err := c.reopenHeld(item, last, pin != nil); err != nil {
+		if err := c.reopenHeld(item, last); err != nil {
 			return err
 		}
 
@@ -491,29 +491,24 @@ func (c *Client) reopenHere(item string, last run, pin []workflow.PinnedFile) er
 	})
 }
 
-// rewindHeld rewinds the gates that the cancel reached, and then the run. On a new file the run goes back to the pick of an unfinished call.
-func (c *Client) rewindHeld(id string, newFile bool) error {
+// rewindHeld rewinds the gates that the cancel reached, and then the run.
+func (c *Client) rewindHeld(id string) error {
 	restamp := dbos.WithRewindApplicationVersion(c.version)
 	if err := c.reopenCanceledPhases(id, restamp); err != nil {
 		return err
 	}
 
-	lower := sameStep
-	if newFile {
-		lower = unfinishedPick
-	}
-
-	return c.reopenAt(id, lower, restamp)
+	return c.reopen(id, restamp)
 }
 
 // reopenHeld takes a fresh claim and rewinds the gates that the cancel reached and the run onto this build. A rewind that fails gives the claim back. The caller holds probe.lock.
-func (c *Client) reopenHeld(item string, last run, newFile bool) error {
+func (c *Client) reopenHeld(item string, last run) error {
 	project, owner, err := c.takeClaim(item, last)
 	if err != nil {
 		return err
 	}
 
-	if err := c.rewindHeld(last.Status.ID, newFile); err != nil {
+	if err := c.rewindHeld(last.Status.ID); err != nil {
 		return errors.Join(err, c.dropClaim(project, item, last.Status.ID, owner))
 	}
 

@@ -108,8 +108,8 @@ func (c *limitCounts) add(limit agent.Limit) (run, overloads int) {
 // A limit that backs off has no reset time, so it waits the backoff.
 // It returns the input of the rerun, built from base, the input of the try. Its ResetPassed is true when the reset time had passed, so the rerun fails its phase when its limit has a past reset time too.
 // Its BackoffOver is true after the last wait of the backoff, so the rerun fails its phase when a limit that backs off stops it too.
-// A limit that moves the call to its fallback does not sleep: the fallback runs at once, and base names it for the rest of the try.
-func (s *script) waitOutLimit(name string, base *PhaseInput, in PhaseInput, ended PhaseOutput, try int, counts *limitCounts) (PhaseInput, error) {
+// A limit that moves the call to its fallback does not sleep: the next start runs at once, and chooseRunner gives it the fallback.
+func (s *script) waitOutLimit(name string, base, in PhaseInput, ended PhaseOutput, try int, counts *limitCounts) (PhaseInput, error) {
 	run, overloads := counts.add(*ended.Limit)
 
 	record, err := s.recordLimit(name, in, ended, try, run, overloads)
@@ -117,13 +117,22 @@ func (s *script) waitOutLimit(name string, base *PhaseInput, in PhaseInput, ende
 		return PhaseInput{}, err
 	}
 
-	if in.movesToFallback(*ended.Limit) {
-		base.moveToFallback()
+	rerun := base.afterLimit(record)
+	rerun.Login, rerun.Model, rerun.OnFallback = in.Login, in.Model, in.OnFallback
 
-		return base.afterLimit(record).onFallback(), nil
+	in.FallbackRunner = base.FallbackRunner
+
+	next, recorded, err := s.nextRecord()
+	if err != nil {
+		return PhaseInput{}, err
 	}
 
-	rerun := base.afterLimit(record)
+	if recorded && next.StepName == phaseName || !recorded && in.movesToFallback(*ended.Limit) {
+		rerun.limited = ended.run
+
+		return rerun, nil
+	}
+
 	rerun.BackoffOver = overloads >= overloadWaits-1
 
 	return rerun, s.waitForReset(record.WaitUntil)
@@ -141,9 +150,9 @@ func (s *script) recordLimit(name string, in PhaseInput, ended PhaseOutput, try,
 	return record, err
 }
 
-// onFallback is the input of the rerun on the fallback of the call. The session of the limited run belongs to another CLI, so the rerun starts fresh with the note of the limit in its prompt.
-// The reset time of the limited runner says nothing about the fallback, so the rerun starts with none passed.
-func (in PhaseInput) onFallback() PhaseInput {
+// onAnotherRunner is the input of the rerun on another runner than the limited one. The session of the limited run belongs to another CLI, so the rerun starts fresh with the note of the limit in its prompt.
+// The reset time of the limited runner says nothing about the other one, so the rerun starts with none passed.
+func (in PhaseInput) onAnotherRunner() PhaseInput {
 	if in.Limited != nil {
 		in.Prompt += "\n\n" + in.Limited.Note
 		in.Limited = nil

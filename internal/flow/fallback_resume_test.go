@@ -496,44 +496,6 @@ func TestLimitWait_AMoveDoesNotCountThePassedResetOfTheOwnRunner(t *testing.T) {
 	assert.Equal(t, "alice/paid,oc-free/free-model,oc-free/free-model", ranOn(reqs))
 }
 
-func TestResumePlace_TheRewindOnANewFileTakesThePickOfTheUnfinishedCallOnly(t *testing.T) {
-	t.Parallel()
-
-	const (
-		ofCall = `{"login":"oc-free","fallback":true,"of_call":true}`
-		ofRun  = `{"login":"alice"}`
-	)
-
-	for name, c := range map[string]struct {
-		steps []string
-		pick  string
-		want  int
-	}{
-		"a call that was read":                      {[]string{"claim", "login#1", "agent:a#1/start", "agent:a#1/render", "phase", "DBOS.getResult", "agent:a#1/read1"}, ofCall, 1},
-		"a call that was stopped in its phase":      {[]string{"claim", "login#1", "agent:a#1/render", "agent/caps", "phase"}, ofCall, 1},
-		"a committed call":                          {[]string{"claim", "login#1", "agent:a#1/render", "agent:a#1/read1", "agent:a#1/commit"}, ofCall, 5},
-		"a step after the call":                     {[]string{"claim", "login#1", "agent:a#1/read1", "command:child#1"}, ofCall, 4},
-		"a call with no pick after one that has it": {[]string{"claim", "login#1", "agent:a#1/read1", "agent:b#2/render"}, ofCall, 4},
-		"the pick of the run":                       {[]string{"claim", "login#1", "agent:a#1/render"}, ofRun, 3},
-		"a run that broke the free promise":         {[]string{"claim", "login#1", "agent:a#1/render", "phase", "DBOS.getResult"}, ofCall, 5},
-	} {
-		steps := make([]dbos.StepInfo, len(c.steps))
-		for i, step := range c.steps {
-			steps[i] = dbos.StepInfo{StepID: i, StepName: step}
-			if step == "login#1" {
-				steps[i].Output = c.pick
-			}
-
-			if name == "a run that broke the free promise" && step == "DBOS.getResult" {
-				steps[i].Output = `{"paid_on_free":{"login":"oc-free","model":"m","dollars":0.7}}`
-			}
-		}
-
-		assert.Equal(t, c.want, unfinishedPick(steps, len(steps)), name)
-		assert.Equal(t, 0, unfinishedPick(steps, 0), name+", with no step before the rewind")
-	}
-}
-
 // The try after a try that moved to the fallback is on the fallback too, so it must cost nothing.
 func TestLimitWait_ATryAfterAMoveMustCostNothing(t *testing.T) {
 	t.Parallel()

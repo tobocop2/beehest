@@ -144,12 +144,12 @@ func startedPhases(c storeView, opts ...dbos.ListWorkflowsOption) ([]startedPhas
 	return phases, nil
 }
 
-// newPhaseIDs lists the phases of the records that are not the first of their call.
-func newPhaseIDs(run string, records []dbos.StepInfo) []string {
+// phaseIDs lists the phases of the records.
+func phaseIDs(records []dbos.StepInfo) []string {
 	var ids []string
 
 	for _, record := range records {
-		if record.StepName == phaseName && record.ChildWorkflowID != childID(run, record.StepID) {
+		if record.StepName == phaseName && record.ChildWorkflowID != "" {
 			ids = append(ids, record.ChildWorkflowID)
 		}
 	}
@@ -157,9 +157,9 @@ func newPhaseIDs(run string, records []dbos.StepInfo) []string {
 	return ids
 }
 
-// showNewPhases gives the line of each call that a resume ran as a new phase the runner and the model of that phase. The render step keeps those of the first one.
-func showNewPhases(c storeView, run string, records []dbos.StepInfo, lines []StepLine) error {
-	ids := newPhaseIDs(run, records)
+// showRunners gives the line of each call the runner and the model of its last start, which is their only record.
+func showRunners(c storeView, records []dbos.StepInfo, lines []StepLine) error {
+	ids := phaseIDs(records)
 	if len(ids) == 0 {
 		return nil
 	}
