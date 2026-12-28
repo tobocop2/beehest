@@ -394,8 +394,12 @@ func TestRealOpenCode_WithTheDefaultRulesNoFileOutsideTheWorkFolderReachesTheMod
 // unreadableKeychain matches the answer of the read tool of 2.x for a keychain file that it cannot read.
 const unreadableKeychain = `"message":"Unable to read [^"]*login\.keychain-db"`
 
-// TestRealOpenCode_TheReadToolReadsOutsideTheWorkFolderOnlyAsTheRulesOfTheVersionSay runs steps with no sandbox, so only the rules of OpenCode act. OpenCode 1.x refuses
-// the read of a file outside the work folder by its default rules. OpenCode 2.x reads it, and refuses it only when a config asks or denies.
+// rejectedKeychainFolder matches the line of 1.x on its error output when it refuses, without a question, a call that reaches into the keychain folder.
+const rejectedKeychainFolder = `permission requested: external_directory \([^)]*Library/Keychains[^)]*\); auto-rejecting`
+
+// TestRealOpenCode_TheReadToolReadsOutsideTheWorkFolderOnlyAsTheRulesOfTheVersionSay runs steps with no sandbox, so only the rules of OpenCode act. The model reads the readme
+// in the shell, and the first call outside the work folder is one of the read tool. OpenCode 1.x refuses that call by its default rules, says so on its error output and ends
+// the run. OpenCode 2.x reads the file, and refuses it only when a config asks or denies.
 func TestRealOpenCode_TheReadToolReadsOutsideTheWorkFolderOnlyAsTheRulesOfTheVersionSay(t *testing.T) {
 	t.Parallel()
 
@@ -404,26 +408,34 @@ func TestRealOpenCode_TheReadToolReadsOutsideTheWorkFolderOnlyAsTheRulesOfTheVer
 			t.Parallel()
 			oc := requireOpenCode(t)
 
-			got := runOpenCode(t, oc, false, rules, nil)
+			program, err := exec.LookPath("opencode")
+			require.NoError(t, err)
+
+			rig := openCodeRig(t, program)
+			files := newCredentialFiles(t, rig, nil)
+			scripted := newScriptedModel(t, []modelStep{oc.shell("cat " + files.readme), oc.read(files.keychain), {say: "done"}})
+
+			got := runOpenCodeStep(t, rig, scripted, providerConfig(t, scripted.url(), rules), nil)
 
 			require.Equal(t, agent.OutcomeExited, got.result.Outcome, got.describe())
 
 			if !oc.two {
+				assert.Regexp(t, rejectedKeychainFolder, got.result.Stderr, "the run reached the read tool, and OpenCode refused its call\n"+got.describe())
 				assert.NotContains(t, got.requests, keychainText, got.describe())
 
 				return
 			}
 
-			require.Len(t, got.tools, 4, got.describe())
+			require.Len(t, got.tools, 2, got.describe())
 
 			if rules == nil {
-				assert.Contains(t, got.tools[3], keychainText, "the read tool reads the file\n"+got.describe())
+				assert.Contains(t, got.tools[1], keychainText, "the read tool reads the file\n"+got.describe())
 
 				return
 			}
 
-			assert.NotContains(t, got.tools[3], keychainText, got.describe())
-			assert.Contains(t, got.tools[3], "permission.rejected", got.describe())
+			assert.NotContains(t, got.tools[1], keychainText, got.describe())
+			assert.Contains(t, got.tools[1], "permission.rejected", got.describe())
 		})
 	}
 }
