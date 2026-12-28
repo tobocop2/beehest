@@ -10,6 +10,7 @@ subst config/projects/local.star
 subst flow/retries.star
 subst flow/stop.star
 subst flow/slot.star
+chmod 755 fake/df
 
 exec beehestreal item add local try-again --title 'Retries' --body-file body.txt
 exitcode 1 beehestreal run try-again local --workflow flow/retries.star
@@ -33,6 +34,11 @@ grep -count=1 x slot.runs
 The source repository.
 -- body.txt --
 Print too much.
+-- fake/df --
+#!/bin/sh
+# The engine reads the free space of this machine before it makes the folder of an item.
+PATH=/usr/bin:/bin
+exec df "$@"
 -- resume.sh --
 beehestreal resume "$1" 2>&1
 echo "resume rc=$?"
@@ -44,7 +50,7 @@ project(
     gate        = "true",
     test_report = "r.xml",
     build_host  = "local",
-    host        = host(slots = {"mutation": 1}),
+    host        = host(disk_floor_gb = 1, slots = {"mutation": 1}),
 )
 -- flow/retries.star --
 def main(item):
