@@ -109,7 +109,7 @@ func (e *Engine) noticeLimit() time.Duration {
 		return noticeStop
 	}
 
-	rows, err := e.ledger.Notices(e.noticeCtx)
+	rows, err := e.waitingNotices()
 	e.warnNotices(err)
 
 	var longest time.Duration
@@ -120,9 +120,18 @@ func (e *Engine) noticeLimit() time.Duration {
 	return cmp.Or(longest, config.DefaultNotifyTimeout) + noticeSlack
 }
 
+// waitingNotices reads the rows of the notices that wait. An engine that lost its database has none: the engine that has the database sends them.
+func (e *Engine) waitingNotices() ([]ledger.Notice, error) {
+	if e.holder.reason() != nil {
+		return nil, nil
+	}
+
+	return e.ledger.Notices(e.noticeCtx)
+}
+
 // sendNotices sends the notices whose oldest run ended wait ago or earlier. A notice goes out before its row is deleted, so a crash between the two sends it again.
 func (e *Engine) sendNotices(wait time.Duration) {
-	rows, err := e.ledger.Notices(e.noticeCtx)
+	rows, err := e.waitingNotices()
 	if err != nil || len(rows) == 0 {
 		e.warnNotices(err)
 

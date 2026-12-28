@@ -234,7 +234,7 @@ func TestReadiedMerge_AStopOfTheEngineInTheWaitGoesOnWithNoSecondMark(t *testing
 	handle, err := dbos.RetrieveWorkflow[ItemResult](second.ctx, testRun)
 	require.NoError(t, err)
 
-	_, err = resultOfHandle(t, handle)
+	_, err = resultOfHandle(t, second.ctx, handle)
 
 	require.NoError(t, err)
 	assert.Len(t, rig.merger.given, 2, "one call marked the draft ready before the stop, and one merged after it")

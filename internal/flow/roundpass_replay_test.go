@@ -93,7 +93,7 @@ func TestRoundPass_AReplayOfNextPassInARunThatIsNoPassQueuesTheSamePass(t *testi
 
 	allowNextPassRecord(t, h)
 
-	_, err = resultOfHandle(t, resumeRunOf(t, engine, client, testRound))
+	_, err = resultOfHandle(t, engine.ctx, resumeRunOf(t, engine, client, testRound))
 	require.NoError(t, err, "the resume runs the step next_pass again")
 	pollRunState(t, client, passID(testRoundBase, 1, 1), runDone)
 

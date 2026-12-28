@@ -63,6 +63,29 @@ func TestProject_LocalBlockIsTheBlockOfThisMachineAndIsNoHostedCluster(t *testin
 	}
 }
 
+func TestConfig_AHostDictStillPlacesNoGate(t *testing.T) {
+	t.Parallel()
+
+	project := model.Project{BuildHost: "a", BuildHosts: []string{"a", "b"}, ClusterHosts: map[string]*model.HostConfig{"a": {GateSlots: 0}, "b": {GateSlots: 1}}}
+
+	assert.Empty(t, project.PlacedHosts())
+	assert.Equal(t, "a", project.GateHost(), "a gate stays on the default host, also when that host takes none")
+}
+
+func TestProject_AGateStartsAtTheFirstHostOfTheListThatTakesGates(t *testing.T) {
+	t.Parallel()
+
+	project := model.Project{BuildHost: "none", BuildHosts: []string{"none", "a", "b"}, LikeHosts: true, ClusterHosts: map[string]*model.HostConfig{"none": {}, "a": {GateSlots: 1}, "b": {GateSlots: 2}}}
+
+	assert.Equal(t, []string{"none", "a", "b"}, project.PlacedHosts())
+	assert.False(t, project.TakesGates("none"))
+	assert.True(t, project.TakesGates("b"))
+	assert.Equal(t, "a", project.GateHost())
+
+	assert.True(t, model.Project{BuildHost: "local"}.TakesGates("local"), "this machine needs no host block to run a gate")
+	assert.Equal(t, "gpu", model.Project{BuildHost: "gpu", Host: &model.HostConfig{GateSlots: 1}}.GateHost())
+}
+
 func TestJobState_Terminal(t *testing.T) {
 	t.Parallel()
 

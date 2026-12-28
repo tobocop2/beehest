@@ -81,6 +81,32 @@ func TestSlotsOf_AClassTheHostBlockListsGetsItsCountAndAClassItLeavesOutIsRefuse
 	require.ErrorIs(t, err, errUnknownProject)
 }
 
+func TestCommand_AClassThatTheHostRefusesEndsWithTheHostAndTheFix(t *testing.T) {
+	t.Parallel()
+
+	project := slotProject("p", []string{"big", "small"}, nil)
+	project.LikeHosts = true
+	project.ClusterHosts = map[string]*model.HostConfig{
+		"big":   {GateSlots: 1, Slots: map[string]int{"mutation": 2}},
+		"small": {Slots: map[string]int{"mutation": 0, model.DefaultClass: 0}},
+	}
+	grant := slotsOf(map[string]config.Project{"p": project})
+
+	for class, want := range map[string]string{
+		"mutation":         `the host small runs no job of the class "mutation": its count in host.slots is 0. Name another host in the call`,
+		model.DefaultClass: `the host small runs no job of the class "default": its count in host.slots is 0. Name another host in the call`,
+		model.GateClass:    "the host small runs no gate: its gate_slots is 0. Remove the host from host_up, or raise gate_slots",
+	} {
+		_, err := grant("p", "small", class)
+		require.ErrorIs(t, err, errClassOff, class)
+		require.ErrorContains(t, err, want, class)
+	}
+
+	got, err := grant("p", "big", "mutation")
+	require.NoError(t, err)
+	require.Equal(t, flow.SlotGrant{Host: "big", Count: 2}, got, "the other host of the list keeps its own count")
+}
+
 func TestSlotsOf_AClassWithTheCountAllIsAGrantOfTheWholeHost(t *testing.T) {
 	t.Parallel()
 

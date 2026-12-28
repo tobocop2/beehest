@@ -146,8 +146,16 @@ func TestExampleClaim_TwoRunsThatStartTogetherOnOneItemGiveOneClaimAndOneStop(t 
 		}()
 	}
 
+	// Each engine has a store of its own, and either run can lose, so the guard counts the steps of both.
+	steps := func() (int, error) {
+		first, firstErr := stepsOfStore(engines[0].ctx)
+		second, secondErr := stepsOfStore(engines[1].ctx)
+
+		return first + second, errors.Join(firstErr, secondErr)
+	}
+
 	// The winner holds its agent in flight, so the one result that arrives first is the stop of the run that lost.
-	loser := waitOn(t, waiting[raceOutcome]{what: "a run to stop, since both runs hold the claim", ch: results})
+	loser := waitOn(t, waiting[raceOutcome]{what: "a run to stop, since both runs hold the claim", ch: results, steps: steps})
 
 	release()
 

@@ -301,7 +301,7 @@ func TestPatch_ARunThatHoldsAMarkerMovesToAnotherReleaseBuild(t *testing.T) {
 		return struct{}{}, client.Reply(testItem, Reply{Text: "yes"}) == nil, nil
 	}})
 
-	_, err = resultOfHandle(t, handle)
+	_, err = resultOfHandle(t, engine.ctx, handle)
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"new", "new", "new"}, seen.all())

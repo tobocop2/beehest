@@ -238,11 +238,11 @@ func (f e2eForge) Comments(_ context.Context, _ string, _ int) ([]model.Comment,
 // Login gives the login that the scripts post as.
 func (e2eForge) Login(context.Context, string) (string, error) { return e2eRunner, nil }
 
-// e2eHosts is the host keeper of the scripts: the Ready of the lifecycle of e2eFiles has another meaning, so the host keeper answers its own.
+// e2eHosts is the host keeper of the scripts.
 type e2eHosts struct{ e2eFiles }
 
-// Ready says no host is ready: the project of the scripts has none.
-func (e2eHosts) Ready(context.Context, string, string) (bool, error) { return false, nil }
+// Candidates gives no host: the project of the scripts has none.
+func (e2eHosts) Candidates(context.Context, string, []string) []host.Candidate { return nil }
 
 // LostProof gives no proof: the project of the scripts has no host, so it has no host job.
 func (e2eFiles) LostProof(context.Context, string, string, string) (model.LostProof, error) {
@@ -1041,12 +1041,34 @@ func cmdWaitLine(ts *testscript.TestScript, neg bool, args []string) {
 		ts.Fatalf("usage: waitline <path> <text>")
 	}
 
-	path := ts.MkAbs(args[0])
-	e2eRunWait(ts, neg, e2eWaitingFor(ts, "a line of "+path+" to hold "+args[1], func() bool {
-		text, err := os.ReadFile(filepath.Clean(path))
+	e2eRunWait(ts, neg, e2eLineWait(ts, ts.MkAbs(args[0]), args[1]))
+}
 
-		return err == nil && slices.ContainsFunc(strings.Split(string(text), "\n"), func(line string) bool { return strings.Contains(line, args[1]) })
-	}))
+// cmdWaitStep is "waitstep <path> <text>": it waits as waitline does, for a file that gets the step lines of an engine. The guard counts those lines, so a run that works slowly on a busy machine is not a hang.
+func cmdWaitStep(ts *testscript.TestScript, neg bool, args []string) {
+	if len(args) != 2 {
+		ts.Fatalf("usage: waitstep <path> <text>")
+	}
+
+	path := ts.MkAbs(args[0])
+	w := e2eLineWait(ts, path, args[1])
+	w.steps = func() int { return len(linesWith(path, " step ")) }
+	e2eRunWait(ts, neg, w)
+}
+
+// e2eLineWait is the wait for a line of the file that holds the text.
+func e2eLineWait(ts *testscript.TestScript, path, text string) e2eWaiting {
+	return e2eWaitingFor(ts, "a line of "+path+" to hold "+text, func() bool { return len(linesWith(path, text)) > 0 })
+}
+
+// linesWith lists the lines of the file that hold the text. A file that cannot be read has none.
+func linesWith(path, text string) []string {
+	content, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		return nil
+	}
+
+	return slices.DeleteFunc(strings.Split(string(content), "\n"), func(line string) bool { return !strings.Contains(line, text) })
 }
 
 // cmdWaitStatus is "waitstatus <text>": it runs beehest status until the output holds the text.
@@ -1217,7 +1239,7 @@ func TestScripts(t *testing.T) {
 		Dir:   "testdata/e2e",
 		Setup: e2eSetup,
 		Cmds: map[string]func(*testscript.TestScript, bool, []string){
-			"waitfile": cmdWaitFile, "waitstatus": cmdWaitStatus, "waitsession": cmdWaitSession, "waitline": cmdWaitLine,
+			"waitfile": cmdWaitFile, "waitstatus": cmdWaitStatus, "waitsession": cmdWaitSession, "waitline": cmdWaitLine, "waitstep": cmdWaitStep,
 			"example": cmdExample, "fixture": cmdFixture, "script": cmdScript, "subst": cmdSubst, "isolate": isolateFunc(tools), "exitcode": cmdExitCode, "noclaims": cmdNoClaims, "mode": cmdMode,
 			"swarmfakes": cmdSwarmFakes, "batchsetup": cmdBatchSetup, "replace": cmdReplace, "serve": cmdServe, "fakeclaude": cmdFakeClaude, "deskfakes": cmdDeskFakes, "deskinit": cmdDeskInit,
 			"incidentfakes": cmdIncidentFakes, "incidentinit": cmdIncidentInit, "maintfakes": cmdMaintFakes, "maintinit": cmdMaintInit,

@@ -36,11 +36,11 @@ func TestGateSlots_ReadsItsCount(t *testing.T) {
 func TestGateSlots_RefusesABadValueAndNamesTheKey(t *testing.T) {
 	t.Parallel()
 
-	for _, value := range []string{"0", "-1", "1048577"} {
+	for _, value := range []string{"-1", "1048577"} {
 		_, problems := loadProjectText(t, call(clusterProject+", host = "+hostCall(", gate_slots = "+value)))
 
 		require.Len(t, problems, 1, value)
-		assert.Contains(t, problems[0].Error(), "`host.gate_slots` must be above zero and at most 1048576", value)
+		assert.Contains(t, problems[0].Error(), "`host.gate_slots` must be zero or above and at most 1048576", value)
 	}
 
 	for _, value := range []string{`"2"`, "2.5"} {
@@ -74,7 +74,7 @@ func TestGateSlots_TwoProjectsOnOneHostWithDifferentCountsAreRefusedAndEqualCoun
 	assert.Contains(t, problems.Error(), "4")
 
 	assert.Empty(t, build(3, 3), "equal counts are fine")
-	assert.Empty(t, build(0, 0), "a project built by hand with no gate slots claims none")
+	assert.Empty(t, build(0, 0), "two projects that both refuse the gates of a host agree")
 }
 
 func TestGateSlots_TheCountOfAHostIsFoundUnderTheReservedClass(t *testing.T) {
@@ -88,9 +88,12 @@ func TestGateSlots_TheCountOfAHostIsFoundUnderTheReservedClass(t *testing.T) {
 	assert.True(t, found)
 	assert.Equal(t, 3, count)
 
-	_, found = config.SlotCount(map[string]config.Project{"one": slotProject("two", "gpu", nil, nil)}, "gpu", model.GateClass)
+	one.Host.GateSlots = 0
 
-	assert.False(t, found, "a host block with no gate slots gives no count")
+	count, found = config.SlotCount(map[string]config.Project{"one": one}, "gpu", model.GateClass)
+
+	assert.True(t, found, "0 is the count of a host that takes no gate")
+	assert.Zero(t, count)
 }
 
 func TestGateSlots_TheClassGateIsReservedInSlots(t *testing.T) {

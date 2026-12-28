@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -176,6 +177,66 @@ func TestWaitOn_ARunThatWaitsPastTheBoundFailsTheWaitWithItsDeadlineAndNotAtTheG
 
 	require.NoError(t, client.Reply(testItem, Reply{Text: "go on"}))
 	require.NoError(t, waitOn(t, waiting[runOutcome]{what: "the run to end with the answer", run: runOfClient(t, client), ch: done}).err)
+}
+
+// runThatEnded runs a workflow to its end and returns the run.
+func runThatEnded(t *testing.T) *runRef {
+	t.Helper()
+
+	return runThatEndedWith(t, "def main(item):\n    pass\n")
+}
+
+// runThatEndedWith is runThatEnded with the flow of the run. A flow that fails ends the run with an error.
+func runThatEndedWith(t *testing.T, flow string) *runRef {
+	t.Helper()
+
+	h := newHarness(t)
+	h.flowIs(t, flow)
+
+	_, err := h.engine(t).Run(testItem, testProject)
+	require.Equal(t, strings.Contains(flow, "fail("), err != nil, "the end of the run: %v", err)
+
+	return runOfClient(t, h.client(t, testVersion))
+}
+
+func TestWaitOn_ARunThatEndedKeepsTheWaitOpenUntilItsCallReturns(t *testing.T) {
+	t.Parallel()
+
+	// The call returns at the 30th read, one read each 100 ms. Two looks at the run, one each second, come before that.
+	done := make(chan int, 1)
+	reads := 0
+
+	read := func() (int, bool, error) {
+		if reads++; reads == 30 {
+			done <- 7
+		}
+
+		return 0, false, nil
+	}
+
+	assert.Empty(t, failureOfWait(waiting[int]{what: "the return of the call", run: runThatEnded(t), ch: done, read: read}, eventTimeout))
+}
+
+func TestWaitOn_ARunThatEndedFailsAWaitWithNoCallAtOnce(t *testing.T) {
+	t.Parallel()
+
+	failure := failureOfWait(waiting[int]{what: "a fact that never comes", run: runThatEnded(t), read: neverFound}, eventTimeout)
+
+	assert.Contains(t, failure, "the run "+testRun+" ended with status SUCCESS")
+}
+
+func TestWaitOn_ACallThatNeverReturnsAfterTheRunEndedFailsTheWaitAtTheGuard(t *testing.T) {
+	t.Parallel()
+
+	run := runThatEndedWith(t, "def main(item):\n    fail(\"broke\")\n")
+	recorded, err := run.stepsDone()
+	require.NoError(t, err)
+
+	failure := failureOfWait(waiting[int]{what: "the return of the call", run: run, ch: make(chan int)}, stuckWindow)
+
+	assert.Contains(t, failure, fmt.Sprintf("recorded no new step in the last 300ms; it has %d", recorded))
+	assert.Contains(t, failure, "the run "+testRun+" ended with status ERROR and the error")
+	assert.Contains(t, failure, "broke")
 }
 
 func TestWaitOn_ARunThatSleepsAfterTheFirstWindowEndsKeepsTheWaitOpenUntilTheRenewedBound(t *testing.T) {

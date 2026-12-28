@@ -14,8 +14,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/ledger"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/store/storetest"
 )
 
 const (
@@ -212,6 +214,139 @@ func TestEndNotice_AnEngineThatDiedBeforeTheNoticeLeavesItToTheNextEngine(t *tes
 	next := started(t, h)
 	require.NoError(t, next.Shutdown(t.Context()))
 	assert.Len(t, notifyRequests(h), 1)
+}
+
+// postgresNotices is a noticeHarness whose runs live in a Postgres database.
+func postgresNotices(t *testing.T) *harness {
+	t.Helper()
+
+	h := noticeHarness(t)
+	h.opts.Database = storetest.NewPostgres(t)
+	h.fresh(t)
+
+	return h
+}
+
+// requireNextSends starts the next engine on the database and stops it, and wants one notice from it.
+func requireNextSends(t *testing.T, h *harness, database config.Database) {
+	t.Helper()
+
+	soon(t, func() bool { return lockSession(t, database) == 0 }, "the server frees the lock")
+
+	h.opts.Database = sameDatabase(t, database)
+	require.NoError(t, started(t, h).Shutdown(t.Context()))
+	assert.Len(t, notifyRequests(h), 1, "the next engine sends the notice")
+}
+
+func TestEndNotice_AnEngineWhoseDatabaseAnotherEngineTookSendsNothing(t *testing.T) {
+	t.Parallel()
+
+	h := postgresNotices(t)
+	engine := started(t, h)
+
+	require.Error(t, runFlowText(t, engine, testItem, noticeFailFlow))
+	loseEngineLock(t, engine, h.opts.Database)
+
+	engine.sendNotices(0)
+	require.ErrorContains(t, engine.Shutdown(t.Context()), "another engine took this database")
+	require.Empty(t, notifyRequests(h), "two engines would send the notice twice")
+
+	requireNextSends(t, h, h.opts.Database)
+}
+
+// turnThatHangs launches an engine whose run failed and starts a turn of notices. The notify command of that turn runs until its context ends, and the returned channel closes then.
+// limit is the notify_timeout of the project, which sets the time that the stop gives to the notices.
+func turnThatHangs(t *testing.T, h *harness, limit time.Duration) (*Engine, <-chan struct{}) {
+	t.Helper()
+
+	var (
+		later atomic.Int64
+		once  atomic.Bool
+	)
+
+	began := time.Now()
+	h.wall = func() time.Time { return began.Add(time.Duration(later.Load())) }
+	h.facts = func(project string) model.Project {
+		return model.Project{Name: project, Notify: notifyProgram, NotifyTimeout: limit}
+	}
+
+	runs, ended := make(chan struct{}), make(chan struct{})
+	h.commands.before = func(ctx context.Context, request CommandRequest) error {
+		if request.Run[0] != notifyProgram[0] || !once.CompareAndSwap(false, true) {
+			return nil
+		}
+
+		close(runs)
+		<-ctx.Done()
+		close(ended)
+
+		return ctx.Err()
+	}
+
+	engine := started(t, h)
+	require.Error(t, runFlowText(t, engine, testItem, noticeFailFlow))
+	later.Store(int64(noticeWindow))
+	engine.startNotices()
+	receive(t, runs)
+
+	return engine, ended
+}
+
+// stopWithin stops the engine and returns the error of the stop. A stop that waits for the turn without a limit fails the test.
+func stopWithin(t *testing.T, engine *Engine) error {
+	t.Helper()
+
+	stopped := make(chan error, 1)
+
+	go func() { stopped <- engine.Shutdown(context.WithoutCancel(t.Context())) }()
+
+	return receive(t, stopped)
+}
+
+func TestEndNotice_AStopLimitsTheTurnThatAlreadyRunsAndKeepsItsRow(t *testing.T) {
+	t.Parallel()
+
+	h := noticeHarness(t)
+	engine, ended := turnThatHangs(t, h, time.Millisecond)
+
+	require.NoError(t, stopWithin(t, engine))
+	assert.True(t, isClosed(ended), "the stop leaves no notify command behind")
+
+	require.NoError(t, started(t, h).Shutdown(t.Context()))
+	assert.Len(t, notifyRequests(h), 1, "the next engine sends the notice")
+}
+
+func TestEndNotice_AStopEndsTheTurnThatRunsWhenTheEngineLostItsDatabase(t *testing.T) {
+	t.Parallel()
+
+	for name, loseAndStop := range map[string]func(t *testing.T, engine *Engine, wire *cable, database config.Database){
+		"the database is away": func(t *testing.T, engine *Engine, wire *cable, _ config.Database) {
+			t.Helper()
+			wire.end()
+			require.NoError(t, stopWithin(t, engine))
+		},
+		"another engine took it": func(t *testing.T, engine *Engine, _ *cable, database config.Database) {
+			t.Helper()
+			loseEngineLock(t, engine, database)
+			require.ErrorContains(t, stopWithin(t, engine), "another engine took this database")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h := postgresNotices(t)
+			database := h.opts.Database
+			wire, behind := through(t, database)
+			h.opts.Database = behind
+
+			engine, ended := turnThatHangs(t, h, time.Hour)
+
+			loseAndStop(t, engine, wire, database)
+			assert.True(t, isClosed(ended), "the stop leaves no notify command behind")
+
+			requireNextSends(t, h, database)
+		})
+	}
 }
 
 func TestEndNotice_ARunThatIsCanceledOpenDoneSinceOrGoneSendsNothing(t *testing.T) {
