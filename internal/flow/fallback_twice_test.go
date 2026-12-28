@@ -305,7 +305,8 @@ func TestAcceptance_ACallThatMovedGoesOnOnlyOnARunnerThatTheFileNames(t *testing
 	}
 }
 
-// The runner of the call and its fallback load a skill with different lines. A finished call keeps its result when the file changes or drops its fallback, or names another skill: the line is no part of what the call asks for, and the skill is the recorded one.
+// The runner of the call and its fallback load a skill with different lines. A finished call keeps its result when the file changes or drops its fallback, because the line is no part of what the call asks for.
+// The resume goes back past the prompt of the call, so another skill is another ask, as a changed prompt is, and the call starts again.
 func TestAcceptance_AFinishedCallWithASkillKeepsItsResult(t *testing.T) {
 	t.Parallel()
 
@@ -313,11 +314,11 @@ func TestAcceptance_AFinishedCallWithASkillKeepsItsResult(t *testing.T) {
 		`agent(model = "paid", runner = "oc-go", prompt = "prompts/a.md", skill = "tdd", name = "a", `+fallbackArg+")\n"+
 		"command(run = [\"child\"])\n") + "\ndef w(item):\n    command(run = [\"child\"])\n"
 
-	for name, text := range map[string]string{
-		"plain resume":     "",
-		"another fallback": strings.Replace(flow, `"oc-free"`, `"oc-other"`, 1),
-		"no fallback":      strings.Replace(flow, ", "+fallbackArg, "", 1),
-		"another skill":    strings.Replace(flow, `"tdd"`, `"tdx"`, 1),
+	for name, row := range map[string]struct{ text, starts string }{
+		"plain resume":     {starts: accFree},
+		"another fallback": {text: strings.Replace(flow, `"oc-free"`, `"oc-other"`, 1), starts: accFree},
+		"no fallback":      {text: strings.Replace(flow, ", "+fallbackArg, "", 1), starts: accFree},
+		"another skill":    {text: strings.Replace(flow, `"tdd"`, `"tdx"`, 1), starts: accFree + "," + accFree},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -330,8 +331,8 @@ func TestAcceptance_AFinishedCallWithASkillKeepsItsResult(t *testing.T) {
 				r.childFails["21"], r.childFails[testItem] = 1, 1
 				r.engine, r.client, r.file = r.fails(t, flow, errFake.Error())
 
-				require.NoError(t, r.goOn(t, text), "ACC-END")
-				assert.Equal(t, accFree, ranOn(r.h.agents.seen()), "ACC-STARTS")
+				require.NoError(t, r.goOn(t, row.text), "ACC-END")
+				assert.Equal(t, row.starts, ranOn(r.h.agents.seen()), "ACC-STARTS")
 			})
 		})
 	}
