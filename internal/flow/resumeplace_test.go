@@ -341,8 +341,12 @@ func TestResumePlace_TheAdviceNamesTheCostOfAComment(t *testing.T) {
 				require.NoError(t, err)
 
 				_, err = resultOfHandle(t, handle)
-				require.NoError(t, err)
+				require.ErrorContains(t, err, againFails, "the run reads the refusal of the child once more")
 				require.Equal(t, c.starts, rig.state().total)
+
+				_, err = resumeAndJoin(t, engine, client)
+				require.NoError(t, err)
+				require.Equal(t, c.starts, rig.state().total, "the next resume keeps both calls")
 				rig.mixesNoStarts(t)
 			})
 		})
