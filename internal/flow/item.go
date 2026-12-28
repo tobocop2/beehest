@@ -235,11 +235,22 @@ type opening struct {
 	login, foreignHost string
 }
 
-// workHolding runs the work of an item while the tick renews its claim. A run that lost the claim returns errClaimLost, with the reason, in place of the error of its work.
+// workHolding runs the work of an item while the tick renews its claim. A run that lost the claim returns errClaimLost, with the reason, in place of the error of its work,
+// and its gates are canceled when it returns.
 func (e *Engine) workHolding(ctx dbos.Context, a *attempt, opened opening, taken claimTake) (ItemResult, error) {
 	forget := e.holds.hold(a, a.in.Project, taken.owner)
 	defer forget()
 
+	result, err := e.workTrusted(ctx, a, opened, taken)
+
+	// The run asks for its claim here, so the claim is forgotten after it.
+	e.stopLostGates(ctx, a.id, a.in.Item)
+
+	return result, err
+}
+
+// workTrusted runs the work of an item once the run trusts its claim.
+func (e *Engine) workTrusted(ctx dbos.Context, a *attempt, opened opening, taken claimTake) (ItemResult, error) {
 	if err := e.trustClaim(ctx, a, taken); err != nil {
 		return ItemResult{}, err
 	}
@@ -258,28 +269,34 @@ func (e *Engine) workHolding(ctx dbos.Context, a *attempt, opened opening, taken
 	return result, err
 }
 
-// reachedRelease reports whether a replayed run already began its release in an earlier process. The run did all its work then, and the release can have freed the claim before the stop of that process cut the step off, so no renewal of the claim can work.
-func (e *Engine) reachedRelease(a *attempt, taken claimTake) (bool, error) {
+// earlierSteps returns the steps that an earlier process recorded for a replayed run, and none for any other run.
+func (e *Engine) earlierSteps(a *attempt, taken claimTake) ([]dbos.StepInfo, error) {
 	if !replayed(a, taken) {
-		return false, nil
+		return nil, nil
 	}
 
 	steps, err := dbos.GetWorkflowSteps(e.ctx, a.id)
 	if err != nil {
-		return false, fmt.Errorf("read the steps of %s: %w", a.id, err)
+		return nil, fmt.Errorf("read the steps of %s: %w", a.id, err)
 	}
 
-	return releaseIndex(steps) >= 0, nil
+	return steps, nil
 }
 
-// trustClaim starts the trust in the claim of a run. A run that reached its release replays its recorded steps and renews nothing: the tick skips its claim, and the trust lasts for the replay.
+// trustClaim starts the trust in the claim of a run. A run that began its release in an earlier process did all its work then, and the release can have freed the claim before the stop of that process,
+// so no renewal of the claim can work. It replays its recorded steps and renews nothing: the tick skips its claim, and the trust lasts for the replay.
+// A run whose gates an earlier process canceled for a lost claim stays lost: a replay would read the cancel as the result of the gate.
 func (e *Engine) trustClaim(ctx context.Context, a *attempt, taken claimTake) error {
-	released, err := e.reachedRelease(a, taken)
+	steps, err := e.earlierSteps(a, taken)
 	if err != nil {
 		return err
 	}
 
-	if !released {
+	if gateCut(steps, -1) >= 0 {
+		return e.lostError(a.id, a.in.Item, "the engine that lost it canceled the gates of the run and stopped before the run ended")
+	}
+
+	if releaseIndex(steps) < 0 {
 		return e.firstTrust(ctx, a, taken)
 	}
 

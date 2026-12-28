@@ -301,6 +301,14 @@ func (m *Machine) tail(words []string) model.CommandResult {
 	return ok(log)
 }
 
+// remove deletes the named files.
+func (m *Machine) remove(names []string) {
+	for _, name := range names {
+		delete(m.Files, name)
+		delete(m.Texts, name)
+	}
+}
+
 // files runs the commands that change or test a file.
 func (m *Machine) files(words []string) model.CommandResult {
 	switch words[0] {
@@ -317,8 +325,7 @@ func (m *Machine) files(words []string) model.CommandResult {
 
 		return ok("")
 	case "rm":
-		delete(m.Files, words[len(words)-1])
-		delete(m.Texts, words[len(words)-1])
+		m.remove(words[1:])
 
 		return ok("")
 	case "test":
