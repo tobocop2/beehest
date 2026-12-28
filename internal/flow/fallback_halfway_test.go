@@ -108,7 +108,7 @@ func TestAcceptance_AForkReplaysACallOnTheRunnerOfItsRecord(t *testing.T) {
 
 		r.logins.standing = nil
 
-		id, err := r.client.Fork(ForkRequest{Run: testRun, Step: "agent:b#1"})
+		id, err := r.client.Fork(ForkRequest{Run: testRun, Step: "agent:b#2"})
 		require.NoError(t, err)
 
 		handle, err := dbos.RetrieveWorkflow[ItemResult](r.engine.ctx, id)
