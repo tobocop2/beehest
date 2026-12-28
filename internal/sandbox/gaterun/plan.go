@@ -1,7 +1,6 @@
 package gaterun
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -60,7 +59,20 @@ func (g Sandbox) runCopied(ctx context.Context, enforcer sandbox.Enforcer, proje
 	command := sandbox.Command{Argv: argv, Dir: copied.WorkTree, Env: append(g.commandEnv(ctx, project, env, tmp, git.Runner(dir, proc.DefaultTimeout)), developer...), Scope: g.scope()}
 
 	// The gate reads the test report in the real work folder, and the command wrote it in the copy that beehest throws away.
-	return settle(execute(ctx, enforcer, plan, command, limit, g.linesOf(plan, enforcer.Name(), command.Env, g.unset(project))))
+	return settle(g.collect(ctx, enforcer, plan, command, limit, g.linesOf(plan, enforcer.Name(), command.Env, g.unset(project))))
+}
+
+// collect runs the command and keeps the end of its output, of a size that the kind of the call gives. A command call whose output is longer
+// has the code model.ExitOutputTooLong, so the workflow reads no cut value. A gate keeps its code, because the code is its verdict.
+func (g Sandbox) collect(ctx context.Context, enforcer sandbox.Enforcer, plan sandbox.Plan, command sandbox.Command, limit time.Duration, added lines) (string, int) {
+	out := proc.NewTail(cmp.Or(g.keep, model.OutputLimit))
+
+	text, code := execute(ctx, enforcer, plan, command, limit, added, out)
+	if g.call && out.Cut() {
+		return text, model.ExitOutputTooLong
+	}
+
+	return text, code
 }
 
 // scope returns the name of a new systemd user scope for one command, or "" when the commands of the engine run in none.
@@ -230,7 +242,7 @@ func withLimit(ctx context.Context, limit time.Duration) (context.Context, conte
 
 // execute runs the command under the enforcer, with the limit when it is set, and adds the lines of beehest to the output. A command that the limit killed has the code model.ExitTimedOut.
 // A command with a scope leaves no process behind: the scope stops when the command ends, however it ends. A command whose scope did not start is one that the sandbox did not start.
-func execute(ctx context.Context, enforcer sandbox.Enforcer, plan sandbox.Plan, command sandbox.Command, limit time.Duration, added lines) (text string, code int) {
+func execute(ctx context.Context, enforcer sandbox.Enforcer, plan sandbox.Plan, command sandbox.Command, limit time.Duration, added lines, out *proc.Tail) (text string, code int) {
 	started, err := proc.ExpectStart(command.Scope)
 	if err != nil {
 		return notStarted(err.Error() + ". The command did not run.")
@@ -240,13 +252,11 @@ func execute(ctx context.Context, enforcer sandbox.Enforcer, plan sandbox.Plan, 
 	defer cancel()
 	defer func() { text += stopScope(ctx, command.Scope) }()
 
-	var out bytes.Buffer
-
-	command.Stdout, command.Stderr = &out, &out
+	command.Stdout, command.Stderr = out, out
 
 	code, err = sandbox.Execute(ctx, enforcer, plan, command)
 
-	return result(ctx, added, out.String(), code, err, started())
+	return result(ctx, added, out.MarkedText(), code, err, started())
 }
 
 // result is the output, with the lines of beehest, and the code of a command that ran, or that the sandbox did not start.

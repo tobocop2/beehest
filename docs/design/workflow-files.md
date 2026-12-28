@@ -1265,6 +1265,16 @@ When the exit code of the program is in `stop_on_rc`, the item ends with the nam
 - `beehest status` shows the state `stopped` and `stopped at <step> rc <n>: <output>`. `<step>` is the record name, such as `command:probe#1`. `<output>` is the output of the step on one line, cut at 120 characters. A step with no output has no `: <output>`.
 - Other codes stay readable as `rc` and `stdout` of the returned struct. A workflow can send code 1 to a fix round and stop on code 2.
 
+#### The size of the output
+
+beehest holds at most 16 MiB of each output stream of a program that runs on this machine.
+
+- A `command` step whose program prints more on `stdout` fails with an error that says so, because a workflow must not read a cut value. Write the output to a file, and print only what the workflow reads. With a `sandbox`, the two streams are one output and share the limit.
+- A `stderr` that is longer keeps its end, after a line that says that the start is dropped.
+- A `gate(run = ...)` step keeps its exit code, which is its verdict, and the end of a long output after that line.
+- A step of the project gate keeps the last 16 KiB of its output.
+- A git call of the engine holds at most 64 MiB, and fails with more.
+
 #### `stderr`
 
 The returned struct also holds `stderr`, the second output stream of the program, apart from `stdout`.

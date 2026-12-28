@@ -23,6 +23,8 @@ var (
 	ErrNoHost = errors.New("the step names a host, and the project has no host block")
 	// ErrHostJob is the error of a host job that ended in a state other than succeeded or failed.
 	ErrHostJob = errors.New("the host job did not succeed")
+	// ErrOutputTooLong is the error of a command step whose program printed more than model.OutputLimit.
+	ErrOutputTooLong = errors.New("the program printed too much")
 )
 
 // Request is one program that a command step or a gate step runs. Host is empty for a program that is no host job.
@@ -316,8 +318,26 @@ func (p Programs) sandboxed(ctx context.Context, request Request, dir string) (O
 	}
 
 	out, code := run(ctx, request.Project, dir, request.Run, request.Env, request.Timeout)
+	if code == model.ExitOutputTooLong {
+		return Output{}, tooLong()
+	}
 
 	return Output{Stdout: out, RC: code, TimedOut: code == model.ExitTimedOut}, nil
+}
+
+// keptEnd is the most that the output of the program holds of each stream from its end. A gate step is judged by its exit code, so a long report
+// keeps its end with a mark in place of a stop.
+func keptEnd(request Request) int {
+	if request.Gate {
+		return model.OutputLimit
+	}
+
+	return request.KeepEnd
+}
+
+// tooLong is the error of a command step whose output is longer than beehest holds, so the workflow would read a cut value.
+func tooLong() error {
+	return fmt.Errorf("%w: it printed more than %d MiB. Write the output to a file, and print only what the workflow reads", ErrOutputTooLong, model.OutputLimit>>20)
 }
 
 // inFolder runs the program of the request in dir, or in a new empty folder when dir is empty.
@@ -329,11 +349,15 @@ func (p Programs) inFolder(ctx context.Context, request Request, dir string) (Ou
 
 	defer cleanup()
 
-	spec := proc.ExecRunner{Binary: request.Run[0], Dir: dir, Timeout: request.Timeout, Only: request.Env, Stdin: request.Stdin, MaxNewProcesses: request.MaxNewProcesses, KeepEnd: request.KeepEnd, Job: true}
+	spec := proc.ExecRunner{Binary: request.Run[0], Dir: dir, Timeout: request.Timeout, Only: request.Env, Stdin: request.Stdin, MaxNewProcesses: request.MaxNewProcesses, KeepEnd: keptEnd(request), Job: true}
 	result := p.Exec(spec).Run(ctx, request.Run[1:])
 
 	if result.SetupErr != nil {
 		return Output{}, result.SetupErr
+	}
+
+	if result.ExitCode == model.ExitOutputTooLong {
+		return Output{}, tooLong()
 	}
 
 	return Output{Stdout: result.Stdout + capNote(request.MaxNewProcesses, result), Stderr: result.Stderr, RC: result.ExitCode, TimedOut: result.TimedOut}, nil

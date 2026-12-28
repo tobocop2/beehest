@@ -27,3 +27,7 @@ func TestRunner_ReachesTheRemoteOverTheTransportOfItsAddressWithTheHooksOff(t *t
 	require.NoError(t, err)
 	assert.Equal(t, "-c "+model.GitHooksOff+" fetch allow=unset lazy=unset", strings.TrimSpace(string(data)))
 }
+
+func TestNew_AGitCallHoldsTheLargerLimitOfGit(t *testing.T) {
+	assert.Equal(t, model.GitOutputLimit, remote.New("", 0).Limit)
+}

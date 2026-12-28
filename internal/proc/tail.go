@@ -33,6 +33,11 @@ func (t *Tail) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// Cut reports whether more than limit bytes were written, so Text and WholeLines do not give all of them.
+func (t *Tail) Cut() bool {
+	return t.cut || len(t.data) > t.limit
+}
+
 // Text returns the last limit bytes, without a cut character at the start.
 func (t *Tail) Text() string {
 	data := t.data[max(len(t.data)-t.limit, 0):]
@@ -40,10 +45,19 @@ func (t *Tail) Text() string {
 	return strings.ToValidUTF8(string(data), "")
 }
 
+// MarkedText returns Text, after a line that stands for what is dropped when the output is longer than the limit.
+func (t *Tail) MarkedText() string {
+	if !t.Cut() {
+		return t.Text()
+	}
+
+	return droppedStart + "\n" + t.Text()
+}
+
 // WholeLines returns the last limit bytes, or the whole output when it is not longer. A line of its own stands for what is dropped, also for the line that the limit cuts:
 // a part of a secret at the cut has no redactor that knows it.
 func (t *Tail) WholeLines() string {
-	if !t.cut && len(t.data) <= t.limit {
+	if !t.Cut() {
 		return string(t.data)
 	}
 

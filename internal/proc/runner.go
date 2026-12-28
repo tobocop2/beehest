@@ -33,7 +33,9 @@ type Runner interface {
 // ExecRunner runs a binary found on PATH. A zero Timeout means no limit. Env holds NAME=value pairs that the command gets on top of its base environment.
 // The base environment is that of the process, unless Only is not nil: then it is Only, and no variable of the process reaches the command.
 // Stdin is the text that the command reads. An empty Stdin is an empty input.
-// KeepBytes is the most that the result holds of each output stream, from its start. Zero means all of it.
+// With KeepBytes and KeepEnd zero the result holds each stream whole up to Limit bytes, and Limit zero means model.OutputLimit. A longer stderr keeps its end as with KeepEnd.
+// A longer stdout does too, and the call then has the code model.ExitOutputTooLong, so no caller reads a cut output as the whole one.
+// KeepBytes is the most that the result holds of each output stream, from its start. Zero means no such cut.
 // KeepEnd is the most that the result holds of each output stream, from its end and in whole lines (see Tail.WholeLines). The rest is dropped while the command runs. KeepBytes does nothing beside it.
 // MaxNewProcesses caps the tasks of the command and everything it starts at MaxNewProcesses besides the command itself. Zero means no cap. Threads count as tasks.
 // On Linux the command runs in its own systemd user scope, so the kernel counts that tree alone, and a cancel kills the whole tree. If no scope can start, the call fails and the command does not run.
@@ -49,6 +51,7 @@ type ExecRunner struct {
 	Stdin           string
 	KeepBytes       int
 	KeepEnd         int
+	Limit           int
 	MaxNewProcesses int
 	Reap            bool
 	// Job is true for the program of a job, whose start is given to the function that WithStarted put in the context of the call.
@@ -164,11 +167,16 @@ func (r ExecRunner) runCommand(ctx context.Context, cmd *exec.Cmd) model.Command
 // result turns the end of a run of cmd, with the text it wrote, into a result.
 func (r ExecRunner) result(ctx context.Context, err error, stdout, stderr stream) model.CommandResult {
 	code, note := exitCodeOf(ctx, err)
+	open := code == exitNotFound && errors.Is(err, exec.ErrWaitDelay)
+
+	if stdout.tooLong() {
+		code, note = model.ExitOutputTooLong, r.tooLongNote(code, note)
+	}
 
 	return model.CommandResult{
 		ExitCode: code, Stdout: stdout.text(), Stderr: withNote(stderr.text(), r.Binary, note),
 		TimedOut:   err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded),
-		OutputOpen: code == exitNotFound && errors.Is(err, exec.ErrWaitDelay),
+		OutputOpen: open,
 	}
 }
 
