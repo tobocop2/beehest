@@ -33,6 +33,11 @@ type Server interface {
 	Models(url string) []string
 	// BaseURL reads the base URL of model from what the Models call printed. For an answer that does not name the model with a base URL, its error wraps ErrModelNotNamed.
 	BaseURL(printed, model string) (string, error)
+	// Work returns the arguments of each call that asks the server at url for its open work, in the order in which the calls run.
+	Work(url string) [][]string
+	// Open reads the id of each session that works and of each job in the background that is not over from what the Work calls printed. The id of a shell
+	// command is the ID of its Behind. An answer that it cannot read is an error.
+	Open(printed []string) ([]string, error)
 	// Listening reads the URL from the line that the server prints on its stdout once it listens, and reports false for any other line.
 	Listening(line string) (string, bool)
 	// PortTaken reports whether the line is the error that the server prints on its stderr when it cannot listen because its port is in use.
@@ -94,7 +99,7 @@ func loopbackURL(port int) string {
 // serving starts the server of a run before the command of the run, and stops it after. words start the CLI, port is the port that the arguments of the
 // command name for the server, and model is the model of the step. A confined run learns the provider host of the model from the server first (provided).
 // lc opens the listeners that pick the free ports. onStart gets the pid and the scope of each server as soon as it runs, and onReplaced the pid of each
-// server that the run stopped because its port was in use.
+// server that the run stopped because its port was in use. onServed gets the ask for the open work of the server, before the command starts.
 type serving struct {
 	server     Server
 	words      []string
@@ -106,6 +111,7 @@ type serving struct {
 	temp, root string
 	onStart    func(pid int, scope string)
 	onReplaced func(pid int)
+	onServed   func(open func(context.Context) ([]string, error))
 }
 
 // started is a process of a run that a goroutine waits for: done closes when it ended, and stop is the stop of its starter.
@@ -145,6 +151,7 @@ func (s serving) start(ctx context.Context, cmd *exec.Cmd, stdout, stderr io.Wri
 	}
 
 	s.retarget(cmd, port)
+	s.onServed(func(ctx context.Context) ([]string, error) { return s.open(ctx, c, cmd, port) })
 
 	child, stop, err := s.startCommand(ctx, c, cmd, stdout, stderr)
 	if err != nil {
@@ -482,15 +489,42 @@ func (s serving) baseURL(ctx context.Context, cmd *exec.Cmd, stdout, stderr io.W
 	return base, nil, err
 }
 
-// ask asks the server on port for its models under the closed plan of c, with no login to fill and no scope, and returns the base URL of the model of the run.
+// open asks the server on port for the ids of its open work.
+func (s serving) open(ctx context.Context, c confinement, cmd *exec.Cmd, port int) ([]string, error) {
+	var answers []string
+
+	for _, args := range s.server.Work(loopbackURL(port)) {
+		printed, err := s.printed(ctx, c, cmd, args)
+		if err != nil {
+			return nil, fmt.Errorf("ask the server of the CLI for its open work: %w", err)
+		}
+
+		answers = append(answers, printed)
+	}
+
+	return s.server.Open(answers)
+}
+
+// printed runs the CLI with args beside the step and returns what it printed. A confined run starts it under the closed plan of c, with no login to fill and no scope.
+func (s serving) printed(ctx context.Context, c confinement, cmd *exec.Cmd, args []string) (string, error) {
+	c.plan, c.login, c.scope = closedPlan(c.plan, s.temp, s.root), loginFill{}, ""
+
+	start := startPlain("")
+	if s.confined {
+		start = c.start
+	}
+
+	printed, _, err := runStarted(ctx, start, cmd.Dir, slices.Concat(s.words, args), cmd.Env)
+
+	return printed, err
+}
+
+// ask asks the server on port for its models (see printed) and returns the base URL of the model of the run.
 // It asks again while the answer does not name the model (see untilNamed).
 func (s serving) ask(ctx context.Context, c confinement, cmd *exec.Cmd, port int) (string, error) {
-	c.plan, c.login, c.scope = closedPlan(c.plan, s.temp, s.root), loginFill{}, ""
-	argv := slices.Concat(s.words, s.server.Models(loopbackURL(port)))
-
 	return untilNamed(ctx, func() (string, error) {
 		// The note names the failure alone. The text of the CLI is for a run by hand.
-		printed, _, err := runConfined(ctx, c, cmd.Dir, argv, cmd.Env)
+		printed, err := s.printed(ctx, c, cmd, s.server.Models(loopbackURL(port)))
 		if err != nil {
 			return "", fmt.Errorf("ask the server of the CLI for the models: %w", err)
 		}

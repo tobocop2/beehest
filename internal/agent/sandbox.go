@@ -294,12 +294,17 @@ func confinedVersion(ctx context.Context, c confinement, dir string, command, en
 // runConfined starts argv in dir under the confinement c, waits for it, and returns what it printed. The error is not nil when the command could not start
 // or did not exit with code 0, or printed more on stdout than model.OutputLimit. Each stream holds at most that. Nothing that the command started outlives the call.
 func runConfined(ctx context.Context, c confinement, dir string, argv, env []string) (string, string, error) {
+	return runStarted(ctx, c.start, dir, argv, env)
+}
+
+// runStarted is runConfined for a command that start starts.
+func runStarted(ctx context.Context, start starter, dir string, argv, env []string) (string, string, error) {
 	cmd := proc.GroupCommand(ctx, argv[0], argv[1:], dir)
 	cmd.Env = env
 
 	out, errs := proc.NewTail(model.OutputLimit), proc.NewTail(model.OutputLimit)
 
-	child, stop, err := c.start(ctx, cmd, out, errs)
+	child, stop, err := start(ctx, cmd, out, errs)
 	if err == nil {
 		err = child.Wait()
 	}

@@ -324,3 +324,26 @@ func TestCalls_ATextLineAndAToolLineSayWhatTheyHold(t *testing.T) {
 	assert.Equal(t, []agent.Said{{Call: true, Text: "read"}}, adapter.Calls(`{"type":"tool_use","part":{"tool":"read","state":{"input":{}}}}`).Said, "a tool with no command says its name")
 	assert.Empty(t, adapter.Calls(`{"type":"text","part":{"text":""}}`).Said, "an empty text says nothing")
 }
+
+func TestCalls_ACommandInTheBackgroundCarriesItsIdAndItsTime(t *testing.T) {
+	t.Parallel()
+
+	lines := fixtureLines(t, "background-2x.jsonl")
+	adapter := opencode.New()
+
+	assert.Equal(t, &agent.Behind{ID: recordedShell, At: time.UnixMilli(recordedBehind)}, adapter.Calls(lines[1]).Behind)
+	assert.Nil(t, adapter.Calls(lines[4]).Behind, "a command that ended is not in the background")
+	assert.Nil(t, adapter.Calls(strings.Replace(lines[1], "1798461883987", `"soon"`, 1)).Behind, "a line with no time says nothing")
+	assert.Len(t, adapter.Calls(lines[1]).Shell, 1, "the call still counts")
+}
+
+func TestCalls_OnlyTheStartOfAModelCallBegins(t *testing.T) {
+	t.Parallel()
+
+	lines := fixtureLines(t, "background-2x.jsonl")
+	adapter := opencode.New()
+
+	assert.True(t, adapter.Calls(lines[0]).Begins)
+	assert.False(t, adapter.Calls(lines[1]).Begins)
+	assert.Equal(t, agent.Seen{}, adapter.Calls(`{"type":"a_line_that_beehest_does_not_know"}`))
+}

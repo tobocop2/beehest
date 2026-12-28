@@ -17,6 +17,16 @@ The timestamps are the clock of that host. The session ids are random.
 - `ok-2x.jsonl`: one shell call, then the answer. The tool is named `shell`, the call id is the `id` of the part, and the steps end with `tool-calls` and `stop`.
 - `error-2x.jsonl`: the output of the same command line with no `--standalone`, on a machine where another process held the port of the background service. The error has `type` and `message`, and the run exits with code 1.
 
+## A command in the background
+
+`background-2x.jsonl` and `background-ends-2x.jsonl` are the output of `opencode run --format json --server <url>` of OpenCode 2.6.7 for Linux against a scripted model on the loopback address, byte for byte except the run folder, which is replaced by `/run`.
+
+- `background-2x.jsonl`: a shell call with `background: true` (`sleep 170`), a shell call that writes the answer, then the last text. The `background_wait` line follows, and OpenCode keeps the run open. The recording ends there. A command that passes its own `timeout` gives the same `shellID`.
+- `background-ends-2x.jsonl`: the command ends after 8 seconds. OpenCode wakes the agent, which then writes its answer, and the run exits with code 0.
+
+`night-2x.tsv` holds the 270 tool calls of one real review on OpenCode 2.x that wrote its answer and did not end, in their order. Three commands went to the background and still ran at the end.
+Each line has the end of the call in milliseconds, the tool, the state, and the id of the command that went to the background or `-`. The inputs and the outputs of the calls are left out.
+
 ## Refused model calls
 
 `limits-2x.jsonl` holds the `error` line of six runs of `opencode run --format json`, byte for byte. Five are from OpenCode 2.6.7 and the line `provider.rate-limit` is from 2.2.5, both for Linux.

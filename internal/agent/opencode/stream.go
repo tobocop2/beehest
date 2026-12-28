@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"strings"
+	"time"
 
 	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/model"
@@ -13,6 +14,7 @@ const (
 	streamCommand = "the opencode output"
 	textType      = "text"
 	toolUseType   = "tool_use"
+	stepStart     = "step_start"
 	stepFinish    = "step_finish"
 	errorType     = "error"
 	bashTool      = "bash"
@@ -49,6 +51,15 @@ type state struct {
 		Command *string `json:"command"`
 	} `json:"input"`
 	Error string `json:"error"`
+	// Metadata is read only for a command in the background (shellRuns): each tool gives it a shape of its own.
+	Metadata json.RawMessage `json:"metadata"`
+}
+
+// shellRuns is the metadata of a shell call of 2.x whose command went to the background. A call whose command ended has no shell id.
+type shellRuns struct {
+	Metadata struct {
+		ShellID string `json:"shellID"`
+	} `json:"metadata"`
 }
 
 type tokens struct {
@@ -137,6 +148,7 @@ func (Adapter) Line(line string) (string, string) {
 // A step_finish line carries the dollars (Spent) and the tokens (Usage) of its step. A step that ends for any reason but "tool-calls" ends the run (Result),
 // because OpenCode has no result line. A step that ends with the reason "error", "length" or "content-filter" also sets Failed, as does an error line,
 // because a failed run can exit with code 0. An error line of a model call that the provider refused at a limit also sets Limit (see limitOf).
+// A tool_use line of a shell command that went to the background sets Behind. Only 2.x writes one. A step_start line sets Begins.
 // A line that is not valid JSON is Invalid.
 func (Adapter) Calls(line string) agent.Seen {
 	if strings.TrimSpace(line) == "" {
@@ -157,7 +169,9 @@ func seenOf(parsed streamLine) agent.Seen {
 	case textType:
 		return agent.Seen{Said: textSaid(parsed.Part.Text)}
 	case toolUseType:
-		return toolSaid(parsed.Part)
+		return callSeen(parsed)
+	case stepStart:
+		return agent.Seen{Begins: true}
 	case stepFinish:
 		return stepSeen(parsed.Part)
 	case errorType:
@@ -165,6 +179,28 @@ func seenOf(parsed streamLine) agent.Seen {
 	}
 
 	return agent.Seen{}
+}
+
+// callSeen is the Seen of a tool_use line: what toolSaid reads, and the command that the call left in the background.
+func callSeen(parsed streamLine) agent.Seen {
+	seen := toolSaid(parsed.Part)
+	seen.Behind = behindOf(parsed)
+
+	return seen
+}
+
+// behindOf returns the command of a tool_use line that went to the background at the time of the line, or nil for a call that ended.
+func behindOf(parsed streamLine) *agent.Behind {
+	var (
+		runs shellRuns
+		at   int64
+	)
+
+	if json.Unmarshal(parsed.Part.State.Metadata, &runs) != nil || runs.Metadata.ShellID == "" || json.Unmarshal(parsed.Timestamp, &at) != nil {
+		return nil
+	}
+
+	return &agent.Behind{ID: runs.Metadata.ShellID, At: time.UnixMilli(at)}
 }
 
 // textSaid returns the message of a text line, and nothing for an empty one.
