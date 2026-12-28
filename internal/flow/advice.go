@@ -7,6 +7,7 @@ import (
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
+	"github.com/tobocop2/beehest/internal/agent"
 	gatepkg "github.com/tobocop2/beehest/internal/gate"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
@@ -155,7 +156,7 @@ func newFileStep(id, item string) string {
 		return next + " with the changed file"
 	}
 
-	return fmt.Sprintf("To keep the finished steps and run the changed file, run beehest resume %s --on-this-file", item)
+	return fmt.Sprintf("To keep the finished steps and run the changed file, run beehest resume %s --on-this-file. %s", item, agent.MovedCall)
 }
 
 // oldFileStep is the sentence for a run whose changed file does not fit its finished steps.
