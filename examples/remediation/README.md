@@ -18,6 +18,8 @@ Add the label of the round to an issue by its number.
 
 ## Run the round
 
+A round does not start without `max_week_budget_usd` or `allow_uncapped_rounds = True` in `agents()` of `runners.star`.
+
 A `command` step finds `remedy` on the `PATH` of the beehest process. Start the round with the `bin` folder of the checkout first on the `PATH`:
 
     make remedy
