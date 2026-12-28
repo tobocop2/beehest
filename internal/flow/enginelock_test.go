@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/store/storetest"
 )
 
@@ -491,7 +492,7 @@ func TestLaunch_AnEngineOnPostgresWaitsBeforeItResumesOpenRunsOnly(t *testing.T)
 
 	engine := &Engine{holder: &engineLock{lost: make(chan struct{})}, deps: Deps{Clock: clock{Takeover: time.Hour}}}
 
-	assert.Equal(t, 6*time.Second, takeoverWait, "docs/serve.md names this time")
+	assert.Equal(t, 8*time.Second, takeoverWait, "docs/serve.md and docs/design/durable-loop.md name this time")
 	require.NoError(t, engine.awaitTakeover(), "with no open run there is nothing to wait for")
 
 	engine.openAtLaunch = map[string]bool{"run": true}
@@ -564,12 +565,8 @@ func TestEngineLock_ASlowServerThatAnswersKeepsTheLock(t *testing.T) {
 func TestEngineLock_TheClocksHaveTheirOrder(t *testing.T) {
 	t.Parallel()
 
-	const (
-		limits = `SELECT current_setting('tcp_keepalives_idle')::int, current_setting('tcp_keepalives_interval')::int * current_setting('tcp_keepalives_count')::int, ` +
-			`current_setting('tcp_user_timeout')::int, version() LIKE '%linux%'`
-		// killAgents is the time that an engine needs from the loss to the end of its agents: one kill of a process group takes up to 4 seconds when ps hangs, and 1 second is to spare.
-		killAgents = 5 * time.Second
-	)
+	const limits = `SELECT current_setting('tcp_keepalives_idle')::int, current_setting('tcp_keepalives_interval')::int * current_setting('tcp_keepalives_count')::int, ` +
+		`current_setting('tcp_user_timeout')::int, version() LIKE '%linux%'`
 
 	lock := &engineLock{database: storetest.NewPostgres(t), name: "beehest-lock-order"}
 	require.NoError(t, lock.connect(t.Context(), 0))
@@ -583,13 +580,13 @@ func TestEngineLock_TheClocksHaveTheirOrder(t *testing.T) {
 	require.NoError(t, lock.look.QueryRow(t.Context(), limits).Scan(&idle, &probes, &unanswered, &linux))
 
 	// The last sign of life came up to idle before the cut, and the server counts from it.
-	assert.GreaterOrEqual(t, time.Duration(probes)*time.Second, lockGiveUp+killAgents, "the agents have ended when the server frees the lock")
+	assert.GreaterOrEqual(t, time.Duration(probes)*time.Second, lockGiveUp+proc.KillLimit, "the agents have ended when the server frees the lock")
 
 	if linux {
-		assert.GreaterOrEqual(t, time.Duration(unanswered)*time.Millisecond-time.Duration(idle)*time.Second, lockGiveUp+killAgents)
+		assert.GreaterOrEqual(t, time.Duration(unanswered)*time.Millisecond-time.Duration(idle)*time.Second, lockGiveUp+proc.KillLimit)
 	}
 
-	assert.GreaterOrEqual(t, takeoverWait, lookPause+killAgents, "an engine that lost the lock sees it and ends its agents before the next one resumes the runs")
+	assert.Greater(t, takeoverWait, lookPause+proc.KillLimit, "an engine that lost the lock sees it and ends its agents before the next one resumes the runs")
 	assert.Greater(t, lockGiveUp, 2*lookConnect, "a look at a dead address leaves time for the next one")
 }
 

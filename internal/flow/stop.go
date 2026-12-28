@@ -7,11 +7,16 @@ import (
 	"time"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
+
+	"github.com/tobocop2/beehest/internal/proc"
 )
 
 const (
-	// takeoverWait is the time that an engine waits before it resumes the open runs of a Postgres database. An engine that lost the database to this one ends its agents in that time.
-	takeoverWait = 6 * time.Second
+	// takeoverWait is the time that an engine waits before it resumes the open runs of a Postgres database. An engine that lost the database to this one ends its agents in that time:
+	// it looks at the lock, makes the round trips of linkReserve, and kills the groups of its agents, all at the same time.
+	takeoverWait = lookPause + linkReserve + proc.KillLimit
+	// linkReserve is the time for the round trips of an engine that lost its connections. It needs about six to learn that another engine has the lock.
+	linkReserve = 2 * time.Second
 	// goneWait is the longest that a stop waits for its workers once the database does not answer.
 	goneWait = 3 * time.Second
 	// stopTrip is the longest round trip to the database with which a stop still waits for its workers. A stop makes 40 to 100 round trips.

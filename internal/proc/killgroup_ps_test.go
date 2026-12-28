@@ -47,6 +47,20 @@ func TestKillGroupID_EndsTheJobWhateverPsPrints(t *testing.T) {
 	}
 }
 
+// An engine that takes over a database waits for KillLimit, so the slowest kill has to end in it: a slow look, and then one with no answer from a child of ps.
+func TestKillGroupID_TheSlowestKillEndsWithinItsLimit(t *testing.T) {
+	cmd := startSleep(t)
+	dir := fakePs(t, cmd.Process.Pid, 0, `/bin/sleep 1.2; echo "$job 1 $job R"`, "/bin/sleep 40; exit 0")
+	t.Setenv("PATH", dir)
+
+	begin := time.Now()
+
+	require.NoError(t, proc.KillGroupID(cmd.Process.Pid))
+	assert.Less(t, time.Since(begin), proc.KillLimit)
+	requireEnds(t, cmd)
+	assert.Equal(t, 2, idsIn(t, filepath.Join(dir, "looks"))[0], "the second look is the one with no answer")
+}
+
 // ps can miss a process in one look, and the system can give the number of a dead child to a stranger. Each case names what the looks show of the job and
 // of one other group, and whether the kill ends that group. The last look repeats. The number 99999999 is a member that is not the leader.
 func TestKillGroupID_JudgesAGroupByAllLooks(t *testing.T) {
