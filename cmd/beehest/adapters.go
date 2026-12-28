@@ -241,9 +241,13 @@ func agentEntries(env map[string]string) map[model.Agent]agentAdapter {
 			tokenFix:     claude.TokenFix,
 			setup:        initSetup{title: "Claude Code", dir: "~/.claude", model: "sonnet"},
 		},
-		codex.Name:    {build: func() agent.Adapter { return codex.New() }, setup: initSetup{title: "Codex", dir: "~/.codex", listModels: "Open codex and type /model to see the names"}},
-		gemini.Name:   {build: func() agent.Adapter { return gemini.New(gemini.SystemPolicies(runtime.GOOS)) }, setup: initSetup{title: "the Gemini CLI", dir: "~", listModels: "Open gemini and type /model to see the names"}},
-		opencode.Name: {build: func() agent.Adapter { return opencode.New() }, setup: initSetup{title: "OpenCode", dir: "~/.local/share", listModels: "List the names with `opencode models`"}},
+		codex.Name:  {build: func() agent.Adapter { return codex.New() }, setup: initSetup{title: "Codex", dir: "~/.codex", listModels: "Open codex and type /model to see the names"}},
+		gemini.Name: {build: func() agent.Adapter { return gemini.New(gemini.SystemPolicies(runtime.GOOS)) }, setup: initSetup{title: "the Gemini CLI", dir: "~", listModels: "Open gemini and type /model to see the names"}},
+		opencode.Name: {
+			registration: registration{Entry: config.Entry{NoBaseURLNote: "OpenCode reads the address of its model server from its own opencode.json."}},
+			build:        func() agent.Adapter { return opencode.New() },
+			setup:        initSetup{title: "OpenCode", dir: "~/.local/share", listModels: "List the names with `opencode models`"},
+		},
 	}
 }
 
@@ -469,7 +473,7 @@ func (a adapters) registry() config.Adapters {
 			loading.LoadsSkills = built.Profile().SkillLine != nil
 			loading.SubagentsEdit = built.Profile().SubagentsEdit
 			loading.Windows = built.Profile().Windows
-			loading.LoginVars = built.Profile().LoginVars()
+			loading.LoginVars, loading.BaseURL = built.Profile().LoginVars(), built.Profile().ModelServer != nil
 			agents[name] = &loading
 		}
 	}

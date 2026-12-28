@@ -28,7 +28,8 @@ func (a *Adapter) Plain(in agent.LaunchInput) agent.Launch {
 
 // Sandbox returns the launch of Plain with the sandbox of Gemini off and its temporary files in the temporary folder of the plan.
 // GEMINI_CLI_HOME names the login folder of the run, also for a runner with no config folder. A copy of each skill of in.Skills lies there, because the
-// skills folder of the runner is closed to the run, and so does a settings file with the login method of the runner and nothing else of it.
+// skills folder of the runner is closed to the run, and so does a settings file with a login method and nothing else: the method of the runner, or
+// the method of serverLogin for a runner with a model server.
 // The work folder is trusted, so a run does not start when the work folder holds a configuration that Gemini would load. The Go module cache of the plan
 // is open to the file tools and to the go command of the shell. The enforcer keeps it read only.
 func (a *Adapter) Sandbox(plan agent.SandboxPlan, in agent.LaunchInput) agent.Launch {
@@ -69,6 +70,11 @@ func trustedRun(in agent.LaunchInput) (string, string) {
 
 	if file := otherEnvFile(in.Dir); file != "" {
 		return "", envRefusal(file)
+	}
+
+	// A model server takes one login method, whatever the runner names.
+	if in.ModelServer {
+		return serverLogin + "\n", ""
 	}
 
 	return loginSettings(in.ConfigDir)
