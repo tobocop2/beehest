@@ -27,7 +27,17 @@ func (s *script) pastOf() (*runPast, error) {
 		return s.past, nil
 	}
 
-	run, store := workflowID(s.ctx), s.e.store()
+	past, err := s.e.readPast(workflowID(s.ctx))
+	if err == nil {
+		s.past = past
+	}
+
+	return past, err
+}
+
+// readPast reads the records and the agent runs of the run from the store.
+func (e *Engine) readPast(run string) (*runPast, error) {
+	store := e.store()
 
 	steps, err := dbos.GetWorkflowSteps(store.flow, run, dbos.WithStepsLoadOutput(false))
 	if err != nil {
@@ -43,8 +53,6 @@ func (s *script) pastOf() (*runPast, error) {
 	for _, step := range steps {
 		past.steps[step.StepID] = step
 	}
-
-	s.past = past
 
 	return past, nil
 }
