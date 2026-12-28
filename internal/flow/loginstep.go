@@ -85,13 +85,7 @@ func (s *script) poolLogin() (string, error) {
 // A pick that finds no room on either runner sleeps until the earlier reset and picks again. A call with a run that a resume kept picks the runner of that run.
 func (s *script) loginOrFallback(a *agentArgs) (string, error) {
 	for {
-		choice, err := countedStep(s, loginStepName, "", func(ctx context.Context) (loginChoice, error) {
-			choice, err := s.keptOrChosen(ctx, *a)
-			choice.OfCall = true
-
-			return choice, err
-		})
-
+		choice, err := s.recordedCallPick(*a)
 		if err == nil && choice.Login != "" {
 			if choice.Fallback {
 				a.model, a.onFallback = choice.Model, true
@@ -108,6 +102,16 @@ func (s *script) loginOrFallback(a *agentArgs) (string, error) {
 			return "", err
 		}
 	}
+}
+
+// recordedCallPick is one pick of loginOrFallback as a step of the run, marked as the pick of a call.
+func (s *script) recordedCallPick(a agentArgs) (loginChoice, error) {
+	return countedStep(s, loginStepName, "", func(ctx context.Context) (loginChoice, error) {
+		choice, err := s.keptOrChosen(ctx, a)
+		choice.OfCall = true
+
+		return choice, err
+	})
 }
 
 // keptOrChosen is the runner and the model of the first run that a resume kept of the call, so its result, its session and its cost stay on that runner.
@@ -289,21 +293,28 @@ func unfinishedPick(steps []dbos.StepInfo, from int) int {
 			continue
 		}
 
-		name, _, _ := strings.Cut(step.StepName, "/")
-
-		switch {
-		case isCallPick(step):
+		if isCallPick(step) {
 			return step.StepID
-		case brokeThePromise(step):
-			return from
-		case strings.HasPrefix(name, agentStepName+":") && !isCommitOfAgent(step.StepName) && (call == "" || call == name):
-			call = name
-		case step.StepName != phaseName && step.StepName != capLookStepName && !strings.HasPrefix(step.StepName, dbosStepPrefix):
+		}
+
+		var ofCall bool
+		if call, ofCall = stepOfCall(step, call); !ofCall || brokeThePromise(step) {
 			return from
 		}
 	}
 
 	return from
+}
+
+// stepOfCall reports whether the step can stand between the pick of a call and the point of the rewind: a step of that agent call that is no commit, a phase,
+// the look at the caps or a step of DBOS. call is the name of the agent step read so far, and the result holds it.
+func stepOfCall(step dbos.StepInfo, call string) (string, bool) {
+	name, _, _ := strings.Cut(step.StepName, "/")
+	if strings.HasPrefix(name, agentStepName+":") && !isCommitOfAgent(step.StepName) {
+		return name, call == "" || call == name
+	}
+
+	return call, step.StepName == phaseName || step.StepName == capLookStepName || strings.HasPrefix(step.StepName, dbosStepPrefix)
 }
 
 // isCallPick reports whether the step holds a pick of loginOrFallback.
