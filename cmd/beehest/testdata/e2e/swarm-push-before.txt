@@ -15,6 +15,7 @@ stdout 'work of another person'
 grep -count=1 '^task swarm-2' calls.log
 exec grep -rhao '1 landed, 1 need a person, 0 not started' state
 exec grep -rhao 'Not landed: the branch swarm-2 holds' state
+exec grep -rhao 'hold-[0-9]*-swarm-2' state
 
 -- push-before-swarm-2 --
 -- backlog.txt --

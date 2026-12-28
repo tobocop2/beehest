@@ -10,6 +10,8 @@ grep -count=1 '^MergePR ' forge/calls.log
 exec grep -rhao '1 landed, 2 need a person, 0 not started' state
 exec grep -rhao 'The run of this item failed: ' state
 exec grep -rhao 'Not landed: the merge fix swarm-4 of this task failed' state
+exec grep -rhao 'hold-[0-9]*-swarm-2' state
+exec grep -rhao 'hold-[0-9]*-swarm-4' state
 
 -- fail-resolve --
 -- backlog.txt --

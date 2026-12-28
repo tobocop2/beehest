@@ -14,6 +14,9 @@ exec git --git-dir=remote.git log -1 --format=%s swarm-2
 stdout 'work of another person'
 exec grep -rhao '1 landed, 1 need a person, 0 not started' state
 exec grep -rhao 'Not landed: the branch swarm-2 holds' state
+# The hold is on the task, not on its fix.
+exec grep -rhao 'hold-[0-9]*-swarm-2' state
+! exec grep -rhao 'hold-[0-9]*-swarm-4' state
 
 -- push-before-fix --
 -- backlog.txt --
