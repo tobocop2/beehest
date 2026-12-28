@@ -224,6 +224,30 @@ func TestAcceptance_ACallWithTheOldNumberOfAnotherTakesNothingFromIt(t *testing.
 	}
 }
 
+// The edit removes the line of the call above the loop, so both calls move and the second one has the number that the first one had.
+// A finished call that moved starts again. Each call chooses its own runner, which has room, and the second one does not go on with the fallback of the first.
+func TestAcceptance_ACallThatMovedToTheNumberOfAnotherTakesNothingFromIt(t *testing.T) {
+	t.Parallel()
+
+	for _, s := range twiceShapes[:2] {
+		for _, end := range []string{numberRefused, numberKilled, numberNone} {
+			t.Run(s.name+"/"+end, func(t *testing.T) {
+				t.Parallel()
+				eachStore(t, func(t *testing.T, base *agentRig) {
+					t.Helper()
+
+					r := newAccRig(t, base)
+					before := r.firstNumbered(t, s, end)
+					r.logins.room.Store(true)
+
+					require.NoError(t, r.goOn(t, strings.Replace(s.numbered(end), "    "+numberAbove+"\n", "", 1)), "ACC-END")
+					assert.Equal(t, before+","+accOwn+","+accOwn, ranOn(r.h.agents.seen()), "ACC-STARTS")
+				})
+			})
+		}
+	}
+}
+
 // The runner of the call and its fallback load a skill with different lines. A finished call keeps its result when the file changes or drops its fallback: the line is no part of what the call asks for.
 func TestAcceptance_AFinishedCallWithASkillKeepsItsResult(t *testing.T) {
 	t.Parallel()

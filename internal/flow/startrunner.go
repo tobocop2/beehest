@@ -81,16 +81,22 @@ func (p *runPast) take(in PhaseInput, id string) {
 }
 
 // last returns the newest agent run of the call of in. A run that the walk gave to a call belongs to that call only.
-// Any other run belongs to the call at its place in the file, or to the call with its name when an edit moved the lines.
+// Any other run belongs to the call that isOf names.
 func (p *runPast) last(in PhaseInput) (startedPhase, bool) {
 	for _, one := range slices.Backward(p.starts) {
 		taker, taken := p.takers[one.id]
-		if taken && taker == in.Call || !taken && (one.Place == in.Place || one.Call == in.Call) {
+		if taken && taker == in.Call || !taken && one.isOf(in) {
 			return one, true
 		}
 	}
 
 	return startedPhase{}, false
+}
+
+// isOf reports whether the agent run is one of the call of in: the call at its place in the file, or the call with its name when an edit moved the lines.
+// The number in a name counts all agent calls before it, so an edit can give a round of a loop the name of another round. The rounds keep their own count.
+func (p startedPhase) isOf(in PhaseInput) bool {
+	return p.Place == in.Place || p.Call == in.Call && p.Place.Nth == in.Place.Nth
 }
 
 // nextRecord returns the record that the next step of the run replays. It returns false at the end of the history, where the run makes a new step.
