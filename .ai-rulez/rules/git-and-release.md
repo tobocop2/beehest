@@ -12,7 +12,12 @@ x-ai-rulez:
 
 ## Git and workflow
 
-- Every change has a beads issue. Run `make check` before you close it. CI runs the same gate.
+- The owner tracks their own findings and fixes as beads. An issue that somebody else files on GitHub stays on GitHub, and the work on it happens there.
+- Run `make check` before you close a bead or an issue. CI runs the same gate.
+- The body of a pull request for a bead ends with one line for each bead: `Bead: bh-123 (<the bug that is fixed, in plain words>)`. If the pull request also closes a public issue, `Closes #NNN` stands on the line above.
+- The bead ID stands on that line only: never in the title, a commit message or the rest of the body. The title and the body tell a reader who cannot open the bead which bug is fixed.
+- If the bead or a bead above it has or had the label `private`, the line gives the ID only.
+- The line is for the owner's own work. An outside contributor has no beads and leaves it out.
 - Ask before any externally visible action: an issue, a PR, a comment, a push. Never push without approval.
 - Do not stop to ask whether to keep going during multi-step work. Finish the work.
 - Before a push, run `make check`, the affected tests and the review sweep. Never push on hope.
@@ -21,7 +26,7 @@ x-ai-rulez:
 - A PR description is short and human. No internal names, no test-plan section. Follow the repo's header convention.
 - Do not rename a branch that has an open PR. Use a worktree for parallel work.
 - Fix the root cause, not a downstream choke point.
-- QA runs in a dedicated worktree. File bugs as beads issues; do not fix them inline.
+- QA runs in a dedicated worktree. Do not fix a bug that QA finds inline: the owner files it as a bead, and anybody else files a GitHub issue.
 - Do not commit specs or plans to the repo.
 
 ## Build and release artifacts
