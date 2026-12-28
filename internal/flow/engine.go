@@ -28,6 +28,7 @@ import (
 	"github.com/tobocop2/beehest/internal/pool"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/step"
+	trackerstore "github.com/tobocop2/beehest/internal/store"
 	"github.com/tobocop2/beehest/internal/workflow"
 )
 
@@ -41,7 +42,7 @@ const (
 	itemName         = "item"
 	treeName         = "tree"
 	phaseName        = "phase"
-	databaseFile     = storefile.WorkflowFile
+	databaseFile     = trackerstore.WorkflowFile
 	logFileName      = "flow.log"
 	logFileMode      = 0o600
 	stateScheme      = "sqlite:"
