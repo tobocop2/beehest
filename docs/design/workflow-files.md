@@ -1228,7 +1228,7 @@ With `at = tested.head`, where `tested` is the result of a `gate` of the same ru
 | --- | --- | --- |
 | Mechanism | The program runs in a transient systemd user scope with `TasksMax` set to the cap plus one. | The per-user limit: the process count of the user at the start plus `max_new_processes`. A helper that the engine starts from its own binary sets it with the `setrlimit` system call. |
 | What counts | The kernel counts the tasks of that control group alone. Other programs of the user do not use the cap, and the cap is exact. | There is no counter for one tree. The cap is shared with the other programs of the user. A user with root rights has no cap. |
-| Cancel, timeout or the end of the step | Stops the scope, which kills every process in it, also a child that called `setsid`. | Kills the process group only, so a child that called `setsid`, or one in a group that a shell made with `set -m`, can survive. |
+| Cancel, timeout or the end of the step | Stops the scope, which kills every process in it, also a child that called `setsid`. | Kills the process group, and each group that a direct child of a member leads. A child that called `setsid`, or one in a group that a shell made with `set -m`, survives the normal end of the step. It also survives a cancel or a timeout if its parent ended or left the process group first. |
 | Failure to set the cap | The step fails with "max_new_processes needs a systemd user manager", and the program does not start. | The step fails with "could not set max_new_processes" or "could not count the user's processes", and the cause. |
 
 On Linux, the scope needs a systemd user manager with the pids controller. The error says which cause it saw:
