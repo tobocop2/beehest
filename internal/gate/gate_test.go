@@ -465,6 +465,7 @@ func TestRun_AHostJobThatDidNotPassAndDidNotFailIsAnErrorNeverAPass(t *testing.T
 			_, err := g.Run(context.Background(), hostRequest(project("gpu-a")))
 			require.ErrorIs(t, err, gate.ErrNoVerdict)
 			assert.Contains(t, err.Error(), string(state))
+			assert.Equal(t, state == model.JobCanceled, errors.Is(err, gate.ErrJobCanceled), "only a canceled job reads as canceled")
 		})
 	}
 }

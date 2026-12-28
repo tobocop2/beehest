@@ -527,7 +527,28 @@ func (h *Host) startNew(ctx context.Context, root, unit string, spec model.JobSp
 		return err
 	}
 
+	if err := h.clearEnd(ctx, path.Join(dir, unit), spec.Key); err != nil {
+		return err
+	}
+
 	return h.runUnit(ctx, root, dir, unit, spec)
+}
+
+// clearEnd removes the cancel marker and the recorded end of an earlier job of the key. The new unit has the same name, so its wait would read them as its own end.
+// A job with no key has a new name and no earlier end.
+func (h *Host) clearEnd(ctx context.Context, base, key string) error {
+	if key == "" {
+		return nil
+	}
+
+	words := []string{"rm", "-f", base + canceledSuffix}
+	for _, state := range recordedStates() {
+		words = append(words, base+"."+string(state))
+	}
+
+	_, err := h.run(ctx, words[0], words...)
+
+	return err
 }
 
 // runUnit starts the transient unit that runs the command of spec.
