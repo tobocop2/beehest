@@ -86,3 +86,25 @@ func TestOptions_EachWayThatTheRefusalOfARoundNamesLetsItStart(t *testing.T) {
 		assert.Contains(t, why, key, "the message says which caps do not limit a round")
 	}
 }
+
+// The line that init writes for the caps lets a round start once the "#" is gone, and so does the key that the comment above it names.
+func TestOptions_TheCapLineOfInitLetsARoundStart(t *testing.T) { //nolint:paralleltest // the test changes the folder of the process
+	confDir := t.TempDir()
+	checkRepo(t)
+
+	code, _, stderr := initWith(t, agentPath(t, "claude"), confDir)
+	require.Equal(t, 0, code, stderr)
+
+	text := readText(t, filepath.Join(confDir, "runners.star"))
+	line := regexp.MustCompile(`(?m)^# (agents\(.*\))$`).FindStringSubmatch(text)
+	require.Len(t, line, 2, text)
+
+	why, _ := uncappedRound(t, line[1]+"\n", nil)
+	assert.Empty(t, why)
+
+	key := regexp.MustCompile(`allow_uncapped_rounds = True`).FindString(text)
+	require.NotEmpty(t, key, text)
+
+	why, _ = uncappedRound(t, "agents("+key+")\n", nil)
+	assert.Empty(t, why)
+}

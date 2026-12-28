@@ -81,6 +81,10 @@ func (c *Client) restartRound(ctx context.Context, held *ledger.Ledger, base str
 		return err
 	}
 
+	if err := c.refuseUncappedRestart(base); err != nil {
+		return err
+	}
+
 	stopped, err := c.stopStranded(ctx, base)
 	if err != nil {
 		return err
@@ -93,6 +97,20 @@ func (c *Client) restartRound(ctx context.Context, held *ledger.Ledger, base str
 	}
 
 	return c.settleItems(ctx, held, base, number, c.restartStop())
+}
+
+// refuseUncappedRestart refuses, before the restart stops anything, a restart that a new run of the round follows. An open run of this build is joined, so no run follows.
+func (c *Client) refuseUncappedRestart(base string) error {
+	last, err := c.roundRun(base)
+	if err != nil && !errors.Is(err, errNoRun) {
+		return err
+	}
+
+	if err == nil && !last.terminal() && last.Status.ApplicationVersion == c.version {
+		return nil
+	}
+
+	return refuseUncappedRound(c.uncappedRound, model.KeyItem(base))
 }
 
 // keepsRow reports whether a restart leaves a run and the ledger row of its item as they are: a run that ended, and a run of this build.
@@ -246,6 +264,7 @@ func roundRunOf(client storeView, base string) (run, error) {
 }
 
 // startPlan is the plan of a start of the item. A start that continues a run joins that run and reads no other. For a round item it also reads the run of the round as round close and round restart do, so a start joins the open pass of this build.
+// A plan that starts a new run of a round is refused when no cap limits the round.
 func (c *Client) startPlan(last run, found bool, in ItemInput, resumed bool) (attemptPlan, error) {
 	if in.Continues != "" {
 		return c.continuedPlan(in)
@@ -256,7 +275,12 @@ func (c *Client) startPlan(last run, found bool, in ItemInput, resumed bool) (at
 		return plan, err
 	}
 
-	return c.passPlan(in.Item, plan)
+	plan, err = c.passPlan(in.Item, plan)
+	if err != nil || plan.Join != "" {
+		return plan, err
+	}
+
+	return plan, refuseUncappedRound(c.uncappedRound, in.Item)
 }
 
 // passPlan joins the open pass of the round when the plan starts a new attempt of a round item. An open pass of another build is refused and names round restart.

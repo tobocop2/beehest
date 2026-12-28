@@ -138,7 +138,7 @@ func (f flowCommands) roundContinueCommand() *cobra.Command {
 		Use:   "continue <base> [project]",
 		Short: "Continue the round of a base, or start it",
 		Long: "Take the round item round/<base> on, as beehest run does: an open run of the round continues with the workflow file that it pinned, and a round whose run ended starts a new run on the file that --" + workflowFlag + " names, else on " + defaultWorkflowFile + " in the current folder. " +
-			"With --" + workflowFlag + ", a base with no open round starts its first run on that file. Without it, the command refuses a base with no open round and names the base. " +
+			"A round needs max_week_budget_usd or allow_uncapped_rounds in runners.star, else it does not start. With --" + workflowFlag + ", a base with no open round starts its first run on that file. Without it, the command refuses a base with no open round and names the base. " +
 			"The spawn of the round opens the round in the ledger and records each item that it starts. " +
 			"With --" + streamFlag + " <name>, the item is stream/<name>/<base>, the round of one stream of a project with vars.round.streams. A project with streams refuses round/<base>, and a project with none refuses --" + streamFlag + ".",
 		Args: continueArgs,
@@ -193,6 +193,7 @@ func (f flowCommands) roundRestartCommand() *cobra.Command {
 		Use:   "restart <base> [project]",
 		Short: "Start the open round of a base again on this build",
 		Long: "Cancel the open run of the round of a base with its children when another build started it, as after an update of beehest that this build cannot replay. " +
+			"A round with no spending limit is refused before the cancel. " +
 			"Then take the round item round/<base> on as beehest round continue does: the round starts a new run on the file that --" + workflowFlag + " names, else on " + defaultWorkflowFile + " in the current folder. " +
 			"An open run of this build is not canceled: the command joins it. The round stays open in the ledger, and its spawn records each item that it starts. The command refuses a base with no open round and names the base. With --" + streamFlag + " <name>, it restarts the round of that stream of the base.",
 		Args: func(cmd *cobra.Command, args []string) error {

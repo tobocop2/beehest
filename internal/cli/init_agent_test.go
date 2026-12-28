@@ -71,12 +71,12 @@ func TestInit_TheOneAgentOnPathGetsARunnerAndItsModel(t *testing.T) { //nolint:p
 	code, stdout, stderr := initWith(t, agentPath(t, "claude"), confDir)
 
 	require.Equal(t, 0, code, stderr)
-	assert.Equal(t, "runner(name = \"claude\", agent = \"claude\", config_dir = \"~/.claude\")\n\n# A dollar cap for each run. It is off until you remove the \"#\".\n# agents(max_run_budget_usd = 5)\n",
+	assert.Equal(t, "runner(name = \"claude\", agent = \"claude\", config_dir = \"~/.claude\")\n\n# A dollar cap for each run and for the week. Both are off until you remove the \"#\".\n# A round does not start without the cap for the week. For a local model or a subscription,\n# replace that cap with allow_uncapped_rounds = True.\n# agents(max_run_budget_usd = 5, max_week_budget_usd = 50)\n",
 		readText(t, filepath.Join(confDir, "runners.star")))
 	assert.Contains(t, readText(t, filepath.Join(repo, initWorkflow)), "MODEL = \"sonnet\"\n")
 	assert.Contains(t, stdout, "Agent: claude, model sonnet.\n"+
 		"The gate is \"make check\", and it must write JUnit XML to reports/*.xml. The run tests this before it starts an agent.\n"+
-		"No dollar cap is set. Set max_run_budget_usd in "+filepath.Join(confDir, "runners.star")+".\nNext: beehest doctor\n")
+		"No dollar cap is set. Set max_run_budget_usd in "+filepath.Join(confDir, "runners.star")+".\nA round also needs max_week_budget_usd or allow_uncapped_rounds = True in that file.\nNext: beehest doctor\n")
 }
 
 func TestInit_AnAgentWithItsOwnSandboxTurnsTheSandboxOffAndSaysSo(t *testing.T) { //nolint:paralleltest // the test changes the folder of the process

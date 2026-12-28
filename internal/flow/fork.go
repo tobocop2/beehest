@@ -159,6 +159,10 @@ func (c *Client) forkSource(id string) (ItemInput, int, error) {
 		return ItemInput{}, 0, err
 	}
 
+	if err := refuseUncappedRound(c.uncappedRound, in.Item); err != nil {
+		return ItemInput{}, 0, err
+	}
+
 	newest, err := newestOf(c.store(), in.Item)
 	if err != nil {
 		return ItemInput{}, 0, err
