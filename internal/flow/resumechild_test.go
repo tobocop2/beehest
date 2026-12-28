@@ -49,6 +49,29 @@ func (r *staleRig) status(t *testing.T, id string) dbos.WorkflowStatusType {
 	return row.Status
 }
 
+// TestResumeChild_OnlyAMoveOpensAChildThatTheUserCanceled is A7 and A8: a plain resume leaves the canceled child, and a move to a changed file that still starts it runs it on that file.
+func TestResumeChild_OnlyAMoveOpensAChildThatTheUserCanceled(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		rig := newStaleRig(t, base, bodyFlow(fmt.Sprintf(staleFan, "one", `"21"`, "w", "")+staleOwn)+staleWorker, map[string]int{"21": 1, testItem: 2})
+		require.NoError(t, rig.client.Cancel("21"))
+
+		require.NoError(t, rig.client.Resume(testItem))
+		require.ErrorContains(t, rig.ends(t, testRun), "fake failure")
+		require.Equal(t, dbos.WorkflowStatusCancelled, rig.status(t, childRun))
+		require.Equal(t, 1, rig.childStarts("21", 1))
+
+		rig.write(t)
+		require.NoError(t, rig.client.ResumeOnThisFile(testItem))
+		require.NoError(t, rig.ends(t, testRun))
+		require.Equal(t, dbos.WorkflowStatusSuccess, rig.status(t, childRun))
+		require.Equal(t, 2, rig.childStarts("21", 1))
+		rig.onNewFile(t, "21")
+	})
+}
+
 // TestResumeChild_AChildThatTheFileStartsNoLongerStaysAsItEnded is A3 and A4: the changed file starts the child 22 no longer, and three moves follow each other.
 func TestResumeChild_AChildThatTheFileStartsNoLongerStaysAsItEnded(t *testing.T) {
 	t.Parallel()
