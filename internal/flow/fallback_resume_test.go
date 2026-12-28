@@ -121,7 +121,7 @@ func joinRig(t *testing.T, base *agentRig) (*againRig, *spentPool) {
 	return rig, logins
 }
 
-// TestResumePlace_AKeptRunKeepsItsRunnerWhenTheResumePicksAgain resumes a run whose walk reaches the pick of a finished call again, after the usage of its runner changed.
+// TestResumePlace_AKeptRunKeepsItsRunnerWhenTheResumePicksAgain resumes a run whose walk reaches a finished call again, after the usage of its runner changed.
 // The kept result, the session and the cost check of that call stay on the runner that made the run.
 func TestResumePlace_AKeptRunKeepsItsRunnerWhenTheResumePicksAgain(t *testing.T) {
 	t.Parallel()
@@ -522,6 +522,7 @@ func TestLimitWait_ARunOnTheFallbackRunnerDoesNotMove(t *testing.T) {
 
 	assert.False(t, PhaseInput{Login: "oc-free", FallbackRunner: "oc-free", OnFallback: true}.movesToFallback(limit))
 	assert.False(t, PhaseInput{Login: "oc-free", FallbackRunner: "oc-free"}.movesToFallback(limit))
+	assert.False(t, PhaseInput{Login: "oc-free", FallbackRunner: "oc-other", OnFallback: true}.movesToFallback(limit), "the file names another fallback since the run started")
 }
 
 // The promise is a fact of the run: a run that the pool put on the fallback runner as its own runner made none.

@@ -360,7 +360,6 @@ func TestLoginStep_BothSpentWaitsForTheResetOfTheFallbackWhenItIsTheEarlier(t *t
 
 	require.NoError(t, err)
 	assert.Equal(t, "oc-free/free-model", ranOn(rig.h.agents.seen()))
-
 }
 
 func TestLoginStep_ANamedRunnerWithNoFallbackNeverReadsItsStanding(t *testing.T) {

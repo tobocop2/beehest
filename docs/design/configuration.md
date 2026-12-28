@@ -70,7 +70,16 @@ The window is one cell of a fixed grid that starts at `anchor` and repeats every
 | `unit` | What is counted: `usd` or `calls`. | `usd`. `usd` is refused for an agent that reports no cost. |
 | `anchor` | The start of the grid, as RFC 3339 text. | 2026-01-01T00:00:00Z. |
 
-A step of `workflow.star` may name `fallback = {"model": ..., "runner": ..., "free": True}`. While the pool refuses a call with a known reset time, the call runs on the fallback and the run does not sleep. When a usage limit stops a run, the step runs again on the fallback at once. An overload, or a limit of the provider with no reset time, still waits on the same runner. If the runner and its fallback are both spent and neither reports a reset time, the call fails. A fallback that is not `free` is refused, and a fallback run whose CLI reports dollars ends the item with a REFUSE. An estimate that beehest makes does not. A call that resumes a session runs on the runner that made the session, so it does not switch. A resume keeps the recorded runner and model. A `beehest resume --on-this-file` of a changed file is different for a call with a fallback that did not finish: the engine judges its runners again, and it keeps the recorded one only while the call still names that runner and model. The dry run records the fallback beside the model.
+A step of `workflow.star` may name `fallback = {"model": ..., "runner": ..., "free": True}`. While the pool refuses a call with a known reset time, the call runs on the fallback and the run does not sleep. When a usage limit stops a run, the step runs again on the fallback at once. An overload, or a limit of the provider with no reset time, still waits on the same runner. If the runner and its fallback are both spent and neither reports a reset time, the call fails. A fallback that is not `free` is refused, and a fallback run whose CLI reports dollars ends the item with a REFUSE. An estimate that beehest makes does not. A call that resumes a session runs on the runner that made the session, so it does not switch. The dry run records the fallback beside the model.
+
+A resume follows three rules for such a call. An agent run that started keeps its runner and its model, whatever the file says now. Only a new start of a call chooses a runner, directly before it starts, from the file that the run has then. The new start goes on with the runner of the last start of the call while the file still names that runner and its model, and else the engine judges the runners again.
+
+This is what you see after a resume:
+
+- A call that did not finish on the free fallback stays there, also when its own runner has room again.
+- It also stays there when the file names another own runner. To move it, change or remove the fallback in the file.
+- A call that finished keeps its result when the file changes or removes its fallback. No agent starts again.
+- **If the file removes the fallback, a call that did not finish goes on with its own runner, at the normal cost of that runner.**
 
 ### `runner(...)`
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -398,5 +399,35 @@ func TestAcceptance_ARefusedCostStaysRefusedAndStartsNothing(t *testing.T) {
 				})
 			})
 		}
+	}
+}
+
+// The run recorded the prompt and the start commit of the call before its first start. The start on another fallback gets both from there, whatever the prompt file and the folder hold now.
+func TestAcceptance_AStartOnAnotherFallbackKeepsThePromptAndTheStartCommit(t *testing.T) {
+	t.Parallel()
+
+	for _, s := range accShapes[:3] {
+		t.Run(s.name, func(t *testing.T) {
+			t.Parallel()
+			eachStore(t, func(t *testing.T, base *agentRig) {
+				t.Helper()
+
+				r := newAccRig(t, base)
+				r.first(t, s, accRefused)
+				require.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(r.file), "prompts", "a.md"), []byte("Edited. "+againPrompt), 0o600))
+				gitIn(t, r.dir, "commit", "-q", "--allow-empty", "-m", "a commit after the first start")
+
+				require.NoError(t, r.goOn(t, strings.Replace(s.flow(), `"oc-free"`, `"oc-other"`, 1)))
+				require.Equal(t, accFree+","+accOther, ranOn(r.h.agents.seen()))
+
+				starts, err := startedPhases(r.client.store(), dbos.WithFilterParentWorkflowID(testRun))
+				require.NoError(t, err)
+				require.Len(t, starts, 2)
+				assert.NotContains(t, starts[1].Prompt, "Edited")
+				assert.Equal(t, starts[0].Prompt, starts[1].Prompt)
+				assert.NotEmpty(t, starts[0].StartHead)
+				assert.Equal(t, starts[0].StartHead, starts[1].StartHead)
+			})
+		})
 	}
 }
