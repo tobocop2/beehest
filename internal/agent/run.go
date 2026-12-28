@@ -319,7 +319,7 @@ func optionProblem(spec Spec, p Profile) string {
 		return p.Binary + " has no option to cap the cost, so the run does not start. " + StepCapAdvice
 	}
 
-	return subagentProblem(spec, p)
+	return cmp.Or(modelServerProblem(spec, p), subagentProblem(spec, p))
 }
 
 // subagentProblem says why the spec cannot have subagents, or returns "" when it can: a subagent of the CLI could edit files in a run that may not.
@@ -703,18 +703,18 @@ func argsOf(spec Spec, p Profile, launch Launch, later []string) []string {
 }
 
 // launchOf returns what the adapter adds to the start: the sandbox of the spec, or the plain launch when the spec has no sandbox.
-// Both carry the files that the spec opens to the file tools and the skills of the spec.
+// Both carry the files that the spec opens to the file tools and the skills of the spec, and the model server of the runner.
 func launchOf(spec Spec, runDir string) Launch {
 	in := LaunchInput{
 		RunDir: runDir, Dir: spec.Dir, ConfigDir: spec.ConfigFolder, Write: spec.Write, Skills: spec.Skills,
-		Edits: !spec.NoEdits, Subagents: spec.Subagents,
+		Edits: !spec.NoEdits, Subagents: spec.Subagents, ModelServer: spec.Runner.BaseURL != "",
 	}
 
 	if spec.Sandbox == nil {
-		return spec.Adapter.Plain(in)
+		return atModelServer(spec, spec.Adapter.Plain(in))
 	}
 
-	return spec.Adapter.Sandbox(*spec.Sandbox, in)
+	return atModelServer(spec, spec.Adapter.Sandbox(*spec.Sandbox, in))
 }
 
 // writeFiles writes the files of a launch into runDir. It returns why it cannot, or "" when every file is written.
@@ -810,14 +810,21 @@ func newStreams(spec Spec, cancel context.CancelCauseFunc) (*redactWriter, *reda
 		log = counter
 	}
 
-	secrets := newRedactor(spec.Token)
-	secrets.next = spec.Redact
-	hiding := newRedactor(append([]string{spec.Token}, spec.hidden...)...)
-	hiding.next = spec.Redact
+	logged, kept := redactorsOf(spec)
 	tail := proc.NewTail(tailBytes)
 
-	return &redactWriter{out: log, redactor: secrets, limit: maxLineBytes},
-		&redactWriter{out: tail, redactor: hiding, echo: spec.echo, limit: maxLineBytes}, tail, counter
+	return &redactWriter{out: log, redactor: logged, limit: maxLineBytes},
+		&redactWriter{out: tail, redactor: kept, echo: spec.echo, limit: maxLineBytes}, tail, counter
+}
+
+// redactorsOf returns the redactor of the log of a run and the one of the error output that its result keeps.
+// Both remove the token of the run and the key of the model server, and then what the engine removes. The second also removes the values of the config files.
+func redactorsOf(spec Spec) (redactor, redactor) {
+	own := []string{spec.Token, spec.Env[spec.Runner.APIKeyEnv]}
+	logged, kept := newRedactor(own...), newRedactor(slices.Concat(own, spec.hidden)...)
+	logged.next, kept.next = spec.Redact, spec.Redact
+
+	return logged, kept
 }
 
 func finish(ctx context.Context, cmd *exec.Cmd, runErr, flushErr error, tail *proc.Tail) Result {

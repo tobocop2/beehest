@@ -280,7 +280,7 @@ func TestClaimStop_AStopIsRecordedOnTheResultOfTheRun(t *testing.T) {
 	clean := claimRun(t, pullFake(nil), `name = "a", hold = "hold", `+ownerLogins)
 
 	assert.Nil(t, clean.stop, "a clear result records no stop")
-	assert.Equal(t, []string{"pr_read:a#1"}, claimSteps(clean.steps))
+	assert.Equal(t, []string{"pr_read:a#1", "remote_branch:a#1"}, claimSteps(clean.steps))
 }
 
 func TestClaimStop_AStopOfAnotherItemIsNoStopOfTheRun(t *testing.T) {
