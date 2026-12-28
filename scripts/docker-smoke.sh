@@ -59,10 +59,10 @@ docker run --rm --init --entrypoint sh "$image" -ec '
 	git add Makefile .gitignore && git commit -qm base
 	beehest init --agent claude
 	printf "def main(item):\n    command(name = \"hold\", run = [\"sleep\", \"600\"])\n" > hold.star
-	beehest item add repo hold --title hold --body-file Makefile
+	beehest item add repo fix-1 --title hold --body-file Makefile
 	held() { for d in /proc/[0-9]*; do [ "$(tr "\0" " " 2>/dev/null < "$d/cmdline")" != "sleep 600 " ] || echo "${d#/proc/}"; done; }
 	lives() { grep -qs "^State:[[:space:]]*[RSDT]" "/proc/$1/status"; }
-	beehest run hold repo --workflow hold.star > /tmp/run 2>&1 &
+	beehest run fix-1 repo --workflow hold.star > /tmp/run 2>&1 &
 	run=$!
 	n=0
 	until old=$(held) && [ -n "$old" ]; do n=$((n + 1)); [ "$n" -lt 60 ] || { cat /tmp/run; exit 1; }; sleep 1; done
@@ -70,7 +70,7 @@ docker run --rm --init --entrypoint sh "$image" -ec '
 	kill -9 "$run"
 	wait "$run" || true
 	lives "$old" || { echo "the command ended with beehest, so this checks nothing"; exit 1; }
-	beehest run hold repo --workflow hold.star > /tmp/run 2>&1 &
+	beehest run fix-1 repo --workflow hold.star > /tmp/run 2>&1 &
 	n=0
 	while lives "$old"; do n=$((n + 1)); [ "$n" -lt 60 ] || { echo "the command of the killed run lives"; cat /tmp/run; exit 1; }; sleep 1; done
 ' || { echo "docker-smoke: a new start leaves the command of a killed run alive"; exit 1; }
