@@ -158,7 +158,7 @@ func (r ExecRunner) runCommand(ctx context.Context, cmd *exec.Cmd) model.Command
 		cmd.Stdin = strings.NewReader(r.Stdin)
 	}
 
-	stdout, stderr := r.keeping(), r.keeping()
+	stdout, stderr := r.keeping(ctx), r.keeping(ctx)
 	cmd.Stdout, cmd.Stderr = stdout.to, stderr.to
 
 	return r.run(ctx, cmd, stdout, stderr)
@@ -171,7 +171,13 @@ func (r ExecRunner) result(ctx context.Context, err error, stdout, stderr stream
 
 	// A canceled call keeps its code: the caller reads the cancel, and no caller reads the output of a canceled call.
 	if stdout.tooLong() && !errors.Is(ctx.Err(), context.Canceled) {
-		code, note = model.ExitOutputTooLong, r.tooLongNote(code, note)
+		ended := code
+		// Only a program that ended with exit code 0 reads as open: the code 127 says that a process of it kept the output.
+		if open {
+			ended = 0
+		}
+
+		code, note = model.ExitOutputTooLong, r.tooLongNote(ended, note)
 	}
 
 	return model.CommandResult{

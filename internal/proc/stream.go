@@ -3,6 +3,7 @@ package proc
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"fmt"
 	"io"
 
@@ -18,7 +19,13 @@ type stream struct {
 }
 
 // keeping returns a new output stream that holds what the result keeps of it. No stream holds more than a limit, so an endless output stays bounded.
-func (r ExecRunner) keeping() stream {
+func (r ExecRunner) keeping(ctx context.Context) stream {
+	if limit, ok := ctx.Value(keptEndContext{}).(int); ok {
+		tail := NewTail(limit)
+
+		return stream{to: tail, text: tail.MarkedText, tooLong: never}
+	}
+
 	if r.KeepEnd > 0 {
 		tail := NewTail(r.KeepEnd)
 

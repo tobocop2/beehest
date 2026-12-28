@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -49,4 +50,31 @@ func TestRun_ASandboxedCommandWhoseOutputIsTooLongStops(t *testing.T) {
 	_, err := runs.Run(t.Context(), Request{Project: "p", Item: "1", Run: []string{"make"}, Sandbox: &model.Sandbox{}})
 
 	require.ErrorIs(t, err, ErrOutputTooLong)
+}
+
+func TestShell_AGateOverTheLimitKeepsItsExitCodeAndTheEndOfItsOutput(t *testing.T) {
+	t.Parallel()
+
+	for _, code := range []int{0, 3} {
+		command := "head -c " + strconv.Itoa(model.OutputLimit+1) + " /dev/zero; echo the end; exit " + strconv.Itoa(code)
+
+		out, got := Programs{Local: localSh}.Shell(t.Context(), "p", t.TempDir(), command, time.Minute)
+
+		assert.Equal(t, code, got, "the code of a gate is its verdict")
+		assert.True(t, strings.HasPrefix(out, "[the start of the output is dropped"), out[:min(len(out), 80)])
+		assert.True(t, strings.HasSuffix(out, "the end\n"))
+		assert.Less(t, len(out), 2*model.ReportLimit)
+	}
+}
+
+func TestRun_ACommandThatReachesItsTimeLimitAndTheSizeLimitSaysBoth(t *testing.T) {
+	t.Parallel()
+
+	runs := Programs{Trees: treeAt(t.TempDir()), Exec: realExec}
+	command := []string{"/bin/sh", "-c", "head -c " + strconv.Itoa(model.OutputLimit+1) + " /dev/zero; exec sleep 60"}
+
+	_, err := runs.Run(t.Context(), Request{Project: "p", Item: "1", Run: command, Env: []string{"PATH=/usr/bin:/bin"}, Timeout: 10 * time.Second})
+
+	require.ErrorIs(t, err, ErrOutputTooLong)
+	require.ErrorContains(t, err, "it timed out, and it printed more than 16 MiB")
 }

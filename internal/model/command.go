@@ -26,6 +26,9 @@ const ExitOutputOpen = -3
 // ExitOutputTooLong is the code of a call whose stdout is longer than the limit of its runner, so the result does not hold all of it. It is not an exit code of the command.
 const ExitOutputTooLong = -4
 
+// ExitTooLongAtTimeLimit is ExitOutputTooLong for a sandboxed command call that also reached its time limit.
+const ExitTooLongAtTimeLimit = -5
+
 // OutputLimit is the most bytes of one output stream of a program that beehest holds in memory, for a caller that reads the whole output.
 const OutputLimit = 16 * MiB
 

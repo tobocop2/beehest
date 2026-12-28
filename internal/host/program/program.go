@@ -175,7 +175,8 @@ func (p Programs) Shell(ctx context.Context, project, dir, command string, limit
 		return err.Error() + "\n", 1
 	}
 
-	result := p.Local(project, "sh", dir, limit).Run(ctx, []string{"-c", command})
+	// A gate is judged by its exit code, and its report is the end of what it printed.
+	result := p.Local(project, "sh", dir, limit).Run(proc.WithKeptEnd(ctx, model.ReportLimit), []string{"-c", command})
 
 	if result.TimedOut {
 		return result.Stdout + result.Stderr, model.ExitTimedOut
@@ -322,26 +323,21 @@ func (p Programs) sandboxed(ctx context.Context, request Request, dir string) (O
 
 // boxedOutput is the result of a sandboxed program from what it printed and its code.
 func boxedOutput(out string, code int) (Output, error) {
-	if code == model.ExitOutputTooLong {
-		return Output{}, tooLong()
+	if code == model.ExitOutputTooLong || code == model.ExitTooLongAtTimeLimit {
+		return Output{}, tooLong(code == model.ExitTooLongAtTimeLimit)
 	}
 
 	return Output{Stdout: out, RC: code, TimedOut: code == model.ExitTimedOut}, nil
 }
 
-// keptEnd is the most that the output of the program holds of each stream from its end. A gate step is judged by its exit code, so a long report
-// keeps its end with a mark in place of a stop.
-func keptEnd(request Request) int {
-	if request.Gate {
-		return model.OutputLimit
+// tooLong is the error of a command step whose output is longer than beehest holds, so the workflow would read a cut value.
+func tooLong(timedOut bool) error {
+	ran := ""
+	if timedOut {
+		ran = "it timed out, and "
 	}
 
-	return request.KeepEnd
-}
-
-// tooLong is the error of a command step whose output is longer than beehest holds, so the workflow would read a cut value.
-func tooLong() error {
-	return fmt.Errorf("%w: it printed more than %d MiB. Write the output to a file, and print only what the workflow reads", ErrOutputTooLong, model.OutputLimit/model.MiB)
+	return fmt.Errorf("%w: %sit printed more than %d MiB. Write the output to a file, and print only what the workflow reads", ErrOutputTooLong, ran, model.OutputLimit/model.MiB)
 }
 
 // inFolder runs the program of the request in dir, or in a new empty folder when dir is empty.
@@ -353,7 +349,13 @@ func (p Programs) inFolder(ctx context.Context, request Request, dir string) (Ou
 
 	defer cleanup()
 
-	spec := proc.ExecRunner{Binary: request.Run[0], Dir: dir, Timeout: request.Timeout, Only: request.Env, Stdin: request.Stdin, MaxNewProcesses: request.MaxNewProcesses, KeepEnd: keptEnd(request), Job: true}
+	spec := proc.ExecRunner{Binary: request.Run[0], Dir: dir, Timeout: request.Timeout, Only: request.Env, Stdin: request.Stdin, MaxNewProcesses: request.MaxNewProcesses, KeepEnd: request.KeepEnd, Job: true}
+
+	// A gate step is judged by its exit code, so a long report keeps its end in place of a stop.
+	if request.Gate {
+		ctx = proc.WithKeptEnd(ctx, model.OutputLimit)
+	}
+
 	result := p.Exec(spec).Run(ctx, request.Run[1:])
 
 	if result.SetupErr != nil {
@@ -361,7 +363,7 @@ func (p Programs) inFolder(ctx context.Context, request Request, dir string) (Ou
 	}
 
 	if result.ExitCode == model.ExitOutputTooLong {
-		return Output{}, tooLong()
+		return Output{}, tooLong(result.TimedOut)
 	}
 
 	return Output{Stdout: result.Stdout + capNote(request.MaxNewProcesses, result), Stderr: result.Stderr, RC: result.ExitCode, TimedOut: result.TimedOut}, nil

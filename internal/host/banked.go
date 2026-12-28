@@ -325,7 +325,7 @@ func refCommit(ctx context.Context, git proc.Runner, repo string, fields []strin
 // With --quiet, exit code 1 means the ref does not peel to a commit; any other failure is a real error.
 func peelToCommit(ctx context.Context, git proc.Runner, repo, ref string) (Unbanked, error) {
 	peeled := git.Run(ctx, []string{"-C", repo, "rev-parse", "--verify", "--quiet", ref + "^{commit}"})
-	if peeled.ExitCode > 1 {
+	if peeled.ExitCode > 1 || peeled.ExitCode == model.ExitOutputTooLong {
 		return Unbanked{}, fmt.Errorf("git rev-parse in %s: exit %d: %s", repo, peeled.ExitCode, strings.TrimSpace(peeled.Stderr))
 	}
 
@@ -407,7 +407,7 @@ func listRemote(ctx context.Context, git proc.Runner, repo, remote string) []str
 // configuredRemotes lists the URLs of the remotes of a repository. A repository with no remote has none; exit code 1 means no match.
 func configuredRemotes(ctx context.Context, git proc.Runner, repo string) ([]string, error) {
 	result := git.Run(ctx, []string{"-C", repo, "config", "--get-regexp", `^remote\..*\.url$`})
-	if result.ExitCode > 1 {
+	if result.ExitCode > 1 || result.ExitCode == model.ExitOutputTooLong {
 		return nil, fmt.Errorf("git config in %s: exit %d: %s", repo, result.ExitCode, strings.TrimSpace(result.Stderr))
 	}
 

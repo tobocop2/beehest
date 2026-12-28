@@ -68,11 +68,14 @@ func (g Sandbox) collect(ctx context.Context, enforcer sandbox.Enforcer, plan sa
 	out := proc.NewTail(cmp.Or(g.keep, model.OutputLimit))
 
 	text, code := execute(ctx, enforcer, plan, command, limit, added, out)
-	if g.call && out.Cut() {
-		return text, model.ExitOutputTooLong
+	switch {
+	case !g.call || !out.Cut() || errors.Is(ctx.Err(), context.Canceled):
+		return text, code
+	case code == model.ExitTimedOut:
+		return text, model.ExitTooLongAtTimeLimit
 	}
 
-	return text, code
+	return text, model.ExitOutputTooLong
 }
 
 // scope returns the name of a new systemd user scope for one command, or "" when the commands of the engine run in none.

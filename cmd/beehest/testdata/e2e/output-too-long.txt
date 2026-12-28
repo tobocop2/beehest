@@ -1,0 +1,39 @@
+# A command that printed more than beehest holds runs one time: no retry can change the result. A replay after a restart of the run reads its record.
+isolate
+
+exec git init -q -b main origin
+exec git -C origin add readme.txt
+exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m start
+
+subst config/projects/local.star
+subst flow/retries.star
+subst flow/stop.star
+
+exec beehestreal item add local retries --title 'Retries' --body-file body.txt
+exitcode 1 beehestreal run retries local --workflow flow/retries.star
+stderr 'the program printed too much'
+grep -count=1 x retries.runs
+
+exec beehestreal item add local stop-code --title 'Stop code' --body-file body.txt
+exitcode 1 beehestreal run stop-code local --workflow flow/stop.star
+stderr 'the program printed too much'
+grep -count=1 x stop.runs
+
+-- origin/readme.txt --
+The source repository.
+-- body.txt --
+Print too much.
+-- config/projects/local.star --
+project(
+    source      = "@WORK@/origin",
+    base_branch = "main",
+    sandbox     = "off",
+    gate        = "true",
+    test_report = "r.xml",
+)
+-- flow/retries.star --
+def main(item):
+    command(name = "big", run = ["sh", "-c", "echo x >> @WORK@/retries.runs; head -c 17000000 /dev/zero"], retries = 2, backoff = "10ms")
+-- flow/stop.star --
+def main(item):
+    command(name = "big", run = ["sh", "-c", "echo x >> @WORK@/stop.runs; head -c 17000000 /dev/zero; exit 3"], retries = 2, backoff = "10ms", stop_on_rc = [3])

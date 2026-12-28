@@ -48,7 +48,7 @@ func (t *Tail) Text() string {
 // MarkedText returns Text, after a line that stands for what is dropped when the output is longer than the limit.
 func (t *Tail) MarkedText() string {
 	if !t.Cut() {
-		return t.Text()
+		return string(t.data)
 	}
 
 	return droppedStart + "\n" + t.Text()
