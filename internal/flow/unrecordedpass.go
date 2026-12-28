@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
-	"strings"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
@@ -46,8 +44,7 @@ func recordedPass(ctx context.Context, held *ledger.Ledger, id string) error {
 		return nil
 	}
 
-	key := strings.TrimSuffix(strings.TrimPrefix(id, passPrefix), attemptMarker+strconv.Itoa(round)+passMarker+strconv.Itoa(number))
-	_, err := held.PassOf(ctx, key, round, number)
+	_, err := held.PassOf(ctx, roundKeyOf(id), round, number)
 
 	return err
 }
