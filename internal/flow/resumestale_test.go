@@ -254,46 +254,199 @@ func TestResumeStale_AnOpenRunTakesItsChildrenToTheNewFile(t *testing.T) {
 	}
 }
 
-// staleRunning is the refusal of a new file while a child still runs.
-const staleRunning = "item-21-r1, a child of item-12-r1, still runs on the workflow file from before the change"
+// staleRunning is the refusal of a new file while the item run in the format still runs.
+const staleRunning = "%s, a run below item-12-r1, still runs, and its result can come from the workflow file from before the change"
 
-// TestResumeStale_ARunningChildKeepsTheRunOffTheNewFile holds the child in a command of the old file while the failed run gets the new file.
-// The child then fails, so a move that did not wait would take that end. late hides the child from the first look, as a child that starts just before the pin.
+// staleRoutes are what a user does after the refusal, before the command is given again: the child ends by itself, the user cancels it, or the command runs again too early.
+var staleRoutes = map[string]func(t *testing.T, rig *heldRig){
+	"wait": func(*testing.T, *heldRig) {},
+	"cancel": func(t *testing.T, rig *heldRig) {
+		t.Helper()
+		require.NoError(t, rig.client.Cancel(rig.item))
+	},
+	"repeat while it runs": func(t *testing.T, rig *heldRig) {
+		t.Helper()
+		require.ErrorContains(t, rig.client.ResumeOnThisFile(testItem), rig.refusal())
+	},
+}
+
+// TestResumeStale_ARunningChildKeepsTheRunOffTheNewFile holds a child, or the child of a child, in a command of the old file while the failed run gets the new file.
+// The held run then fails or is canceled, so a move that did not wait would take that end. late hides it from the first look, as a run that starts just before the pin.
 func TestResumeStale_ARunningChildKeepsTheRunOffTheNewFile(t *testing.T) {
 	t.Parallel()
 
-	for name, late := range map[string]bool{"before the pin": false, "after the pin": true} {
+	for item, below := range map[string]string{"21": "a child", "22": "a child of a child"} {
+		for when, late := range map[string]bool{"before the pin": false, "after the pin": true} {
+			for route, do := range staleRoutes {
+				t.Run(below+", "+when+", "+route, func(t *testing.T) {
+					t.Parallel()
+					eachStore(t, func(t *testing.T, base *agentRig) {
+						t.Helper()
+
+						rig := newHeldRig(t, base, item)
+						store := rig.client.flow
+
+						if late {
+							rig.client.flow = (&forkFault{list: hidesOnce(rig.run())}).over(store)
+						}
+
+						err := rig.client.ResumeOnThisFile(testItem)
+						require.ErrorContains(t, err, rig.refusal())
+						require.NotErrorIs(t, err, ErrWrongState, "resume --failed counts the run as refused, not as skipped")
+
+						rig.client.flow = store
+
+						_, pinned := pinAttributeOf(t, rig.client, testRun)
+						require.Equal(t, late, pinned, "the first look comes before the pin")
+
+						do(t, rig)
+
+						row, err := rig.client.row(testRun)
+						require.NoError(t, err)
+						require.Equal(t, dbos.WorkflowStatusError, row.Status, "the run stays as it ended")
+
+						close(rig.free)
+						require.Error(t, rig.ends(t, rig.run()))
+						require.NoError(t, rig.client.ResumeOnThisFile(testItem))
+						require.NoError(t, rig.ends(t, testRun))
+						rig.onNewFile(t, item)
+					})
+				})
+			}
+		}
+	}
+}
+
+// TestResumeStale_ARepeatOfAMovePaysNothingAgain repeats the move on a run that went on over the new file and then failed at a command of its own, and on such a run that the user canceled.
+func TestResumeStale_ARepeatOfAMovePaysNothingAgain(t *testing.T) {
+	t.Parallel()
+
+	for name, canceled := range map[string]bool{"a failed run": false, "a canceled run": true} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			eachStore(t, func(t *testing.T, base *agentRig) {
 				t.Helper()
 
-				rig, free := newHeldRig(t, base)
-				store := rig.client.flow
+				flow, items, _ := staleChain(2, staleOwn)
+				rig := newStaleRig(t, base, flow, map[string]int{testItem: 2, "22": 1})
+				rig.write(t)
+				require.NoError(t, rig.client.ResumeOnThisFile(testItem))
+				require.ErrorContains(t, rig.ends(t, testRun), "fake failure")
+				rig.onNewFile(t, items...)
 
-				if late {
-					rig.client.flow = (&forkFault{list: hidesOnce("item-21-r1")}).over(store)
+				if canceled {
+					require.NoError(t, rig.client.Cancel(testItem))
 				}
 
-				err := rig.client.ResumeOnThisFile(testItem)
-				require.ErrorContains(t, err, staleRunning)
-				require.NotErrorIs(t, err, ErrWrongState, "resume --failed counts the run as refused, not as skipped")
+				before := len(rig.h.commands.ran())
 
-				rig.client.flow = store
-				row, err := rig.client.row(testRun)
-				require.NoError(t, err)
-				require.Equal(t, dbos.WorkflowStatusError, row.Status, "the run stays as it ended")
-
-				_, pinned := pinAttributeOf(t, rig.client, testRun)
-				require.Equal(t, late, pinned, "the first look comes before the pin")
-
-				close(free)
-				require.ErrorContains(t, rig.ends(t, "item-21-r1"), "fake failure")
 				require.NoError(t, rig.client.ResumeOnThisFile(testItem))
 				require.NoError(t, rig.ends(t, testRun))
-				rig.onNewFile(t, "21")
+				require.Len(t, rig.h.commands.ran(), before+1, "only the failed command of the run ran again")
+				require.Equal(t, 1, rig.state().total, "the finished call of the run is kept")
+				rig.keepsResults(t)
 			})
 		})
+	}
+}
+
+// TestResumeStale_AMoveThatStoppedBetweenTwoPinsGoesOn fails each write after the pin of the run, so the runs below it hold no pin when the command is given again.
+func TestResumeStale_AMoveThatStoppedBetweenTwoPinsGoesOn(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		flow, items, runs := staleChain(2, staleEnds["the parent fails"])
+		rig := newStaleRig(t, base, flow, map[string]int{"22": 1})
+		rig.write(t)
+
+		store := rig.client.flow
+		rig.client.flow = (&forkFault{setLate: errors.New("the command stopped")}).over(store)
+		require.ErrorContains(t, rig.client.ResumeOnThisFile(testItem), "the command stopped")
+
+		rig.client.flow = store
+
+		_, pinned := pinAttributeOf(t, rig.client, testRun)
+		require.True(t, pinned, "the run holds the new file")
+
+		_, pinned = pinAttributeOf(t, rig.client, runs[0])
+		require.False(t, pinned, "its child does not")
+
+		require.NoError(t, rig.client.ResumeOnThisFile(testItem))
+		require.NoError(t, rig.ends(t, testRun))
+		rig.onNewFile(t, items...)
+	})
+}
+
+// TestResumeStale_AChildThatARaiseCanceledRunsAgain cancels the child 22 by the raise of gather after the child 21 failed. The refused resume drops the record of that raise together with the starts of both children.
+func TestResumeStale_AChildThatARaiseCanceledRunsAgain(t *testing.T) {
+	t.Parallel()
+
+	for name, resume := range map[string]func(t *testing.T, rig *staleRig) error{
+		"on the new file": func(_ *testing.T, rig *staleRig) error { return rig.client.ResumeOnThisFile(testItem) },
+		"on the restored file": func(t *testing.T, rig *staleRig) error {
+			t.Helper()
+			require.NoError(t, os.WriteFile(rig.file, []byte(rig.flow), 0o600))
+
+			return rig.client.Resume(testItem)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			eachStore(t, func(t *testing.T, base *agentRig) {
+				t.Helper()
+
+				again := newAgainRig(t, base, nil)
+				again.h.commands.before = raiseCommand(again)
+
+				rig := &staleRig{againRig: again, flow: bodyFlow("gather(spawn(items = [\"21\", \"22\"], entry = \"w\"), fail = \"raise\")\n") + staleWorker}
+				rig.engine, rig.client, rig.file = again.fails(t, rig.flow, "")
+				require.Equal(t, dbos.WorkflowStatusCancelled, runStatus(t, rig.engine, "item-22-r1"), "the raise canceled the open child")
+
+				rig.write(t)
+				rig.refused(t, "item-21-r1", "item-22-r1")
+
+				steps, err := dbos.GetWorkflowSteps(rig.client.flow, testRun, dbos.WithStepsLoadOutput(true))
+				require.NoError(t, err)
+				require.Empty(t, raised(steps), "the refused resume dropped the record of the raise")
+
+				require.NoError(t, resume(t, rig))
+
+				for _, id := range []string{testRun, "item-21-r1", "item-22-r1"} {
+					require.NoError(t, rig.ends(t, id), "the run %s", id)
+				}
+			})
+		})
+	}
+}
+
+// raiseCommand holds the first command of the child 22 until its run is canceled. The first command of the child 21 fails while the other one is held.
+func raiseCommand(rig *againRig) func(context.Context, CommandRequest) error {
+	open := make(chan struct{})
+
+	var fails, held sync.Once
+
+	return func(ctx context.Context, q CommandRequest) error {
+		var err error
+
+		switch {
+		case q.Run[0] != "child":
+		case q.Item == "21":
+			fails.Do(func() {
+				<-open
+
+				err = errFake
+			})
+		case q.Item == "22":
+			held.Do(func() {
+				close(open)
+				<-ctx.Done()
+
+				err = ctx.Err()
+			})
+		}
+
+		return errors.Join(err, rig.command(ctx, q))
 	}
 }
 
@@ -303,12 +456,12 @@ func TestResumeStale_OnlyAChildThatAnEngineRunsRefusesTheNewFile(t *testing.T) {
 	eachStore(t, func(t *testing.T, base *agentRig) {
 		t.Helper()
 
-		rig, free := newHeldRig(t, base)
+		rig := newHeldRig(t, base, "21")
 		client, store, dir := rig.client, rig.client.flow, rig.client.dir
 
 		last, err := client.newest(testItem)
 		require.NoError(t, err)
-		require.ErrorContains(t, client.requireNoRunningChild(testItem, last), staleRunning)
+		require.ErrorContains(t, client.requireNoRunningChild(testItem, last), rig.refusal())
 
 		for name, change := range map[string]func(*dbos.WorkflowStatus){
 			"a queued child": func(row *dbos.WorkflowStatus) { row.Status = dbos.WorkflowStatusEnqueued },
@@ -329,29 +482,50 @@ func TestResumeStale_OnlyAChildThatAnEngineRunsRefusesTheNewFile(t *testing.T) {
 
 		client.dir = dir
 
-		close(free)
-		require.ErrorContains(t, rig.ends(t, "item-21-r1"), "fake failure")
+		close(rig.free)
+		require.ErrorContains(t, rig.ends(t, rig.run()), "fake failure")
 	})
 }
 
-// newHeldRig is a run that failed beside its child 21, which stays in its first command until free is closed and then fails once.
-func newHeldRig(t *testing.T, base *agentRig) (rig *staleRig, free chan struct{}) {
+// heldRig is a run that failed while the item run of item stays in its first command until free is closed.
+type heldRig struct {
+	*staleRig
+
+	item string
+	free chan struct{}
+}
+
+// run is the id of the held run.
+func (r *heldRig) run() string { return "item-" + r.item + "-r1" }
+
+// refusal is the text that names the held run.
+func (r *heldRig) refusal() string { return fmt.Sprintf(staleRunning, r.run()) }
+
+// newHeldRig holds the child 21 beside its failed parent, or the child 22 of the failed child 21.
+func newHeldRig(t *testing.T, base *agentRig, item string) *heldRig {
 	t.Helper()
 
-	body := "runs = spawn(items = [\"21\"], entry = \"w\")\ncommand(run = [\"wait\"])\n" + staleOwn + "done = gather(runs)\n" + fmt.Sprintf(staleFail, "done")
-	flow := bodyFlow(body) + strings.Replace(staleWorker, "child", "hold", 1)
+	body := "runs = spawn(items = [\"" + item + "\"], entry = \"w\")\ncommand(run = [\"wait\"])\n" + staleOwn + "done = gather(runs)\n" + fmt.Sprintf(staleFail, "done")
+	workers := strings.Replace(staleWorker, "child", "hold", 1)
+	parent := testItem
+
+	if item == "22" {
+		parent = "21"
+		workers += "\ndef up(item):\n    " + indented(body)
+		body = fmt.Sprintf(staleFan, "done", `"21"`, "up", "") + fmt.Sprintf(staleFail, "done")
+	}
 
 	again := newAgainRig(t, base, nil)
-	again.childFails[testItem] = 1
+	again.childFails[parent] = 1
 
-	free = make(chan struct{})
+	free := make(chan struct{})
 	again.h.commands.before = holdCommand(again, free)
 
-	rig = &staleRig{againRig: again, flow: flow}
-	rig.engine, rig.client, rig.file = again.fails(t, flow, "")
+	rig := &heldRig{staleRig: &staleRig{againRig: again, flow: bodyFlow(body) + workers}, item: item, free: free}
+	rig.engine, rig.client, rig.file = again.fails(t, rig.flow, "")
 	rig.write(t)
 
-	return rig, free
+	return rig
 }
 
 // hidesOnce takes the run out of the first list that holds it as a running child.
@@ -425,29 +599,27 @@ func TestKeepLast_KeepsTheLatestAttemptOfEachItem(t *testing.T) {
 	require.Equal(t, map[string]string{"21": "item-21-r10", "a-r1": "item-a-r1-r1"}, last)
 }
 
-// holdCommand holds the command "hold" until free is closed, and fails it once. The command "wait" ends when the first one is held.
+// holdCommand holds the first command "hold" until free is closed, and then fails it. The command "wait" ends when that one is held.
 func holdCommand(rig *againRig, free chan struct{}) func(context.Context, CommandRequest) error {
 	held := make(chan struct{})
 
-	var once, fail sync.Once
+	var once sync.Once
 
 	return func(ctx context.Context, q CommandRequest) error {
+		var err error
+
 		switch q.Run[0] {
 		case "hold":
-			once.Do(func() { close(held) })
-			<-free
+			once.Do(func() {
+				close(held)
+				<-free
 
-			var err error
-
-			fail.Do(func() { err = errFake })
-
-			return err
+				err = errFake
+			})
 		case "wait":
 			<-held
-
-			return nil
 		}
 
-		return rig.command(ctx, q)
+		return errors.Join(err, rig.command(ctx, q))
 	}
 }

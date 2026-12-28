@@ -28,7 +28,8 @@ func (c *Client) ResumeOnThisBuild(item string) error {
 
 // ResumeOnThisFile reopens the open, canceled or failed run of an item on the workflow file as it is on disk now, from its last finished step.
 // The run replays its recorded steps over the new file, and the engine of the store refuses the replay at the first step that the file no longer makes.
-// The run must be of this build: a run of another build is refused, and ResumeOnThisBuildAndFile moves it. A file that did not change is no error: a run that ended resumes as `beehest resume` does, and an open run is reopened with no pin written.
+// The run must be of this build: a run of another build is refused, and ResumeOnThisBuildAndFile moves it. A file that did not change since the start is no error: a run that ended resumes as `beehest resume` does, and an open run is reopened with no pin written.
+// A run that an earlier move pinned moves again, also when the file equals that pin.
 func (c *Client) ResumeOnThisFile(item string) error {
 	_, err := c.resumeMoved(item, false, true)
 
@@ -116,7 +117,8 @@ func (c *Client) requireUnchanged(item string, last run) error {
 }
 
 // pinToMove checks that the run may replay on the files of its move, and returns the pin to write. A move with no new file needs the pinned files unchanged.
-// A move with a new file reads the workflow file now, and returns no pin when it is the pin that the run replays against.
+// A move with a new file reads the workflow file now, and returns no pin when the file is the one of the start.
+// It returns a pin that an earlier move already wrote: that move can have refused, or stopped, after its first write.
 func (c *Client) pinToMove(item string, last run, file bool) ([]workflow.PinnedFile, error) {
 	if !file {
 		return nil, requirePinned(c.checker, item, last)
@@ -133,7 +135,7 @@ func (c *Client) pinToMove(item string, last run, file bool) ([]workflow.PinnedF
 	}
 
 	have, err := pinOf(last.Status, in)
-	if err != nil || slices.Equal(now, have) {
+	if err != nil || (slices.Equal(now, have) && last.Status.Attributes[pinAttribute] == nil) {
 		return nil, err
 	}
 
@@ -524,7 +526,7 @@ func (c *Client) requireNoRunningChild(item string, last run) error {
 
 	for _, row := range below {
 		if row.Name == itemName && row.Status == dbos.WorkflowStatusPending {
-			return fmt.Errorf("%s, a child of %s, still runs on the workflow file from before the change. Wait until it ends, or cancel it, then run beehest resume %s again with the same flags",
+			return fmt.Errorf("%s, a run below %s, still runs, and its result can come from the workflow file from before the change. Wait until it ends, or cancel it, then run beehest resume %s again with the same flags",
 				row.ID, last.Status.ID, item)
 		}
 	}

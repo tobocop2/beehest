@@ -121,25 +121,24 @@ func isGatherStep(name string) bool {
 
 // reopenChildren reopens the children of the run that must run again, and returns the step that failedStep names.
 // The rewind of an earlier resume can have dropped the step that started a child. The run starts that child again by the same id and would read its old end, so such a child is reopened too. It moves no step.
+// No record says that a raise canceled such a child: the gather step that holds the record comes after the start of the child, so the same rewind dropped it.
 func (c *Client) reopenChildren(id string, steps []dbos.StepInfo, opts ...dbos.RewindWorkflowOption) (int, error) {
 	last, err := c.lastAttempts(id, steps)
 	if err != nil {
 		return 0, err
 	}
 
-	canceled := raised(steps)
-
 	for _, child := range slices.Sorted(maps.Values(last)) {
 		if slices.ContainsFunc(steps, func(step dbos.StepInfo) bool { return step.ChildWorkflowID == child }) {
 			continue
 		}
 
-		if _, err := c.reopenChild(child, canceled, opts...); err != nil {
+		if _, err := c.reopenChild(child, nil, opts...); err != nil {
 			return 0, fmt.Errorf("reopen the child %s of %s: %w", child, id, err)
 		}
 	}
 
-	return c.failedStep(id, steps, last, canceled, opts...)
+	return c.failedStep(id, steps, last, raised(steps), opts...)
 }
 
 // lastAttempts returns the last run of each item that the run started, by item. A resume reopens no attempt that gather replaced with a later one, so none runs beside it.

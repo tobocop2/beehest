@@ -185,12 +185,15 @@ At the start of a run, the engine pins the SHA-256 of the workflow file and of e
 - An edit of an `agent()` call that failed or was cancelled reaches the agent when the call runs again. This holds for `max_budget_usd`, `max_context_percent`, `model`, `runner`, `timeout`, `idle_timeout`, `subagents`, `resume` and `outputs`.
 - An edit of `prompt`, `inputs` or `data` of such a call does not reach the agent, because the run recorded the prompt and the data before the agent started. The same holds for `sandbox`, `skill`, `pin` and `label`. An edit of `edits` ends the run as failed, as a change before the reached step does. To use such an edit, run `beehest cancel <item>` and start a new run.
 - A change before the reached step ends the run as failed at the first step that differs. The error names the line of the file, the recorded step and the commands that go on. No new step runs, and nothing that the run wrote is undone. To finish the run, restore the file and run the command again. To start the item again with the changed file, run `beehest resume <item>`, then `beehest cancel <item>`, then `beehest run <item>`.
-- A file that did not change is no error. A run that ended resumes as `beehest resume` does, and an open run is reopened.
+- A file that did not change since the run started is no error. A run that ended resumes as `beehest resume` does, and an open run is reopened.
+- A second `--on-this-file` on the same edited file does what the first one does. Steps and children that finished keep their results.
 - A run of another build is refused, as `beehest resume` refuses it. Give `--on-this-build` and `--on-this-file` together to move the run and put it on the file in one move.
 - A run that is open is cancelled and reopened under `probe.lock`, as `--on-this-build` does it. The claim lease of the run must have ended.
 - A run that a changed file refused names the command in its error.
 - A child that failed runs again on the new file, at each level of children, also after a plain `beehest resume` that refused the file. A child that finished keeps its result.
-- A run that ended is refused while a child of it still runs on the old file. Wait until the child ends, or run `beehest cancel` for it, then run the command again.
+- A failed child that the edited file no longer starts also runs again. It runs, and costs, at each resume while it fails, and no step reads its result.
+- `--on-this-file` also runs a child again that `beehest cancel` ended, even when the edited file no longer starts that child. A plain `beehest resume` leaves it cancelled.
+- A run that ended is refused while a run below it still runs, at each level of children: the result of that run can come from the old file. Wait until it ends, or run `beehest cancel` for its item, then run the command again.
 
 #### Change a step before the reached step: `patched`
 
