@@ -331,10 +331,10 @@ func TestResumeStale_TheRefusalNamesCommandsThatWork(t *testing.T) {
 	for name, c := range map[string]struct {
 		item, mover, child, flags, end string
 	}{
-		"child 21":                      {"21", testVersion, testVersion, "--on-this-file", here},
-		"child of a child":              {"22", testVersion, testVersion, "--on-this-file", here},
+		"child 21":                       {"21", testVersion, testVersion, "--on-this-file", here},
+		"child of a child":               {"22", testVersion, testVersion, "--on-this-file", here},
 		"run and child of another build": {"21", otherBuild, testVersion, "--on-this-build --on-this-file", there},
-		"child of another build":        {"21", testVersion, otherBuild, "--on-this-file", there},
+		"child of another build":         {"21", testVersion, otherBuild, "--on-this-file", there},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -353,8 +353,8 @@ func TestResumeStale_TheRefusalNamesCommandsThatWork(t *testing.T) {
 				if c.child == otherBuild {
 					canceler = rig.h.client(t, otherBuild)
 					childStore = canceler.flow
-					mover.flow = (&forkFault{list: onBuild(rig.run(), otherBuild)}).over(store)
-					canceler.flow = (&forkFault{list: onBuild(rig.run(), otherBuild)}).over(childStore)
+					mover.flow = (&forkFault{list: onBuild(rig.run(), canceler.version)}).over(store)
+					canceler.flow = (&forkFault{list: onBuild(rig.run(), canceler.version)}).over(childStore)
 				}
 
 				move := mover.ResumeOnThisFile
