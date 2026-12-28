@@ -158,6 +158,40 @@ func TestOpenChild_AStopAtEachWriteOpensEachChildOnce(t *testing.T) {
 	}
 }
 
+// TestOpenChild_AKilledEngineLeavesNoClaimInTheWay kills the engine between the claim of the child and its rewind. A stop gives the claim back and a kill does not,
+// so the test takes the claim again for the child, as the killed engine left it.
+func TestOpenChild_AKilledEngineLeavesNoClaimInTheWay(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		rig := newStaleRig(t, base, openCrashFlow(), map[string]int{"21": 1, "22": 1})
+		require.NoError(t, rig.engine.Shutdown(t.Context()))
+		require.NoError(t, rig.client.Resume(testItem))
+
+		dead, gate := resumerOf(t, rig.agentRig), newWriteGate(2)
+		stopped := rig.h.engineWith(t, func(e *Engine) {
+			e.deps.Lifecycle = dead.life
+			gate.over(e)
+		})
+
+		receive(t, gate.reached)
+		require.NoError(t, stopped.Shutdown(t.Context()))
+		require.Equal(t, "rewind "+childOne, gate.wrote[2])
+
+		_, err := dead.client.claimFresh(testProject, "21", childOne, "the test")
+		require.NoError(t, err)
+
+		rig.engine = rig.h.engineWith(t, func(e *Engine) {
+			e.deps.Lifecycle = dead.life
+			e.deps.Clock.Release = 5 * time.Second
+		})
+		require.NoError(t, rig.ends(t, testRun))
+		require.Equal(t, 2, rig.childStarts("21", 1))
+		require.Equal(t, 2, rig.childStarts("22", 1))
+	})
+}
+
 // TestOpenChild_AStopAfterTheChildFailedAgainOpensItNoMore stops the engine after the child failed for the second time, so the replay reads a failure of this resume.
 func TestOpenChild_AStopAfterTheChildFailedAgainOpensItNoMore(t *testing.T) {
 	t.Parallel()

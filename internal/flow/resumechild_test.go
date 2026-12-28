@@ -130,12 +130,12 @@ func TestResumeChild_AChildOfAChildThatTheFileStartsNoLongerStaysAsItEnded(t *te
 	})
 }
 
-// forkedStale runs a flow to its failure and forks the run after the read of its child.
-func forkedStale(t *testing.T, base *agentRig, end string) (*staleRig, string) {
+// forkedStale runs a flow, whose body starts its children and reads them into done, to its failure and forks the run after that read.
+func forkedStale(t *testing.T, base *agentRig, body, end string) (*staleRig, string) {
 	t.Helper()
 
-	flow := bodyFlow(fmt.Sprintf(staleFan, "done", `"21"`, "w", "")+"command(name = \"mid\", run = [\"mid\"])\n"+end) + staleWorker
-	rig := newStaleRig(t, base, flow, map[string]int{"21": 1, testItem: 2})
+	flow := bodyFlow(body+"command(name = \"mid\", run = [\"mid\"])\n"+end) + staleWorker
+	rig := newStaleRig(t, base, flow, map[string]int{"21": 1, "22": 1, testItem: 2})
 
 	steps, err := dbos.GetWorkflowSteps(rig.client.flow, testRun)
 	require.NoError(t, err)
@@ -151,6 +151,25 @@ func forkedStale(t *testing.T, base *agentRig, end string) (*staleRig, string) {
 	return rig, id
 }
 
+// TestResumeChild_AForkPlansALaterSpawnAgainWithTheChildOfItsOrigin has two spawn calls. The resume of the fork goes back to the start of the first child, so it plans the second call again.
+func TestResumeChild_AForkPlansALaterSpawnAgainWithTheChildOfItsOrigin(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		body := "one = spawn(items = [\"21\"], entry = \"w\")\ntwo = spawn(items = [\"22\"], entry = \"w\")\ndone = gather(one.runs + two.runs)\n"
+		rig, id := forkedStale(t, base, body, fmt.Sprintf(staleFail, "done"))
+
+		require.NoError(t, rig.client.Resume(testItem))
+		require.NoError(t, rig.ends(t, id), "the run")
+
+		for item, child := range map[string]string{"21": childOne, "22": childTwo} {
+			require.NoError(t, rig.ends(t, child), "the child of the first run")
+			require.Equal(t, 2, rig.childStarts(item, 1))
+		}
+	})
+}
+
 // TestResumeChild_ARunMadeByForkTakesItsChildAlong is B1, B2 and B3.
 func TestResumeChild_ARunMadeByForkTakesItsChildAlong(t *testing.T) {
 	t.Parallel()
@@ -162,7 +181,7 @@ func TestResumeChild_ARunMadeByForkTakesItsChildAlong(t *testing.T) {
 				eachStore(t, func(t *testing.T, base *agentRig) {
 					t.Helper()
 
-					rig, id := forkedStale(t, base, end)
+					rig, id := forkedStale(t, base, fmt.Sprintf(staleFan, "done", `"21"`, "w", ""), end)
 					resume := rig.client.Resume
 
 					if plain >= 0 {
