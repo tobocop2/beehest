@@ -41,6 +41,7 @@ const (
 // Schema is a list of statements that each run again on a file that has them. Upgrade moves a file whose SQLite header holds version Version-1 to Version, before Schema runs, and the file must then hold only owned objects.
 // Owned names every table the schema creates: a new file that holds another name is not a file of beehest.
 // BusyMs is the time that a connection waits for a lock.
+// MoveWith names the other files of the folder that a user moves away with this one, because they are of no use beside a new one.
 // Postgres is a list of statements that run after Schema in Postgres only, and each may run again. A store that takes its order from a counter uses them to give the counter to the database, which is the one place that hands out a number to two writers at once.
 type SQLiteFile struct {
 	Name     string
@@ -51,6 +52,7 @@ type SQLiteFile struct {
 	Version  int
 	Owned    []string
 	BusyMs   int
+	MoveWith []string
 }
 
 // OpenSQLite opens a SQLite file in dir and makes its tables when they are missing. The folder must exist.
@@ -67,7 +69,7 @@ func OpenSQLite(ctx context.Context, dir string, file SQLiteFile) (*sql.DB, erro
 	if err == nil {
 		err = prepareSQLite(ctx, db, file)
 		if err != nil {
-			err = errors.Join(adviseDamaged(err, file.Name), db.Close())
+			err = errors.Join(adviseDamaged(err, file.moved()), db.Close())
 		}
 	}
 
@@ -79,17 +81,37 @@ func OpenSQLite(ctx context.Context, dir string, file SQLiteFile) (*sql.DB, erro
 }
 
 // adviseDamaged adds the advice to move the file away when SQLite reports a damaged file or a file that is not a database. Every other error keeps its own cause.
-func adviseDamaged(err error, name string) error {
+func adviseDamaged(err error, moved string) error {
 	var sqliteErr *sqlite.Error
 
 	if errors.As(err, &sqliteErr) {
 		switch sqliteErr.Code() & primaryCodeMask {
 		case sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB:
-			return fmt.Errorf("%w. If the file is damaged, move %s away and start again", err, name)
+			return fmt.Errorf("%w. If the file is damaged, move %s away and start again", err, moved)
 		}
 	}
 
 	return err
+}
+
+// moved names the files that a user moves away to start again: the file and each file of MoveWith.
+func (f SQLiteFile) moved() string {
+	if len(f.MoveWith) == 0 {
+		return f.Name
+	}
+
+	last := len(f.MoveWith) - 1
+
+	return strings.Join(append([]string{f.Name}, f.MoveWith[:last]...), ", ") + " and " + f.MoveWith[last]
+}
+
+// remade says what beehest makes after a user moved the files of moved away.
+func (f SQLiteFile) remade() string {
+	if len(f.MoveWith) == 0 {
+		return "a new file"
+	}
+
+	return "new files"
 }
 
 // walDSN returns the address of a file of the state folder: WAL mode, and transactions that take the write lock when they begin.
@@ -290,13 +312,13 @@ func refuseHeader(file SQLiteFile, header int64) error {
 		return refuseVersion(file, header)
 	}
 
-	return fmt.Errorf("the file has no schema version for the store %s, and its SQLite header holds version %d. It is a file of another store, or a damaged file. Move %s away, and beehest makes a new file",
-		file.Store, header, file.Name)
+	return fmt.Errorf("the file has no schema version for the store %s, and its SQLite header holds version %d. It is a file of another store, or a damaged file. Move %s away, and beehest makes %s",
+		file.Store, header, file.moved(), file.remade())
 }
 
 // refuseVersion refuses a file of a schema version that the build does not take, and names the fix.
 func refuseVersion(file SQLiteFile, version int64) error {
-	return fmt.Errorf("the file has schema version %d, and this build knows version %d. Use a build that knows version %d, or move %s away", version, file.Version, version, file.Name)
+	return fmt.Errorf("the file has schema version %d, and this build knows version %d. Use a build that knows version %d, or move %s away", version, file.Version, version, file.moved())
 }
 
 // upToDate reports whether the file holds every owned table and the version of the build. It takes no write lock.
@@ -353,7 +375,7 @@ func refuseForeign(ctx context.Context, tx *sql.Tx, file SQLiteFile) error {
 
 	err := tx.QueryRowContext(ctx, query, args...).Scan(&foreign)
 	if err == nil {
-		return fmt.Errorf("the file holds %q, which beehest does not own. Move %s away, and beehest makes a new file", foreign, file.Name)
+		return fmt.Errorf("the file holds %q, which beehest does not own. Move %s away, and beehest makes %s", foreign, file.moved(), file.remade())
 	}
 
 	if errors.Is(err, sql.ErrNoRows) {

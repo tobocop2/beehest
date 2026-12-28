@@ -41,7 +41,7 @@ const (
 	itemName         = "item"
 	treeName         = "tree"
 	phaseName        = "phase"
-	databaseFile     = "dbos.db"
+	databaseFile     = ledger.WorkflowFile
 	logFileName      = "flow.log"
 	logFileMode      = 0o600
 	stateScheme      = "sqlite:"
@@ -522,6 +522,10 @@ func (e *Engine) open(ctx context.Context, opts Options, state store) error {
 	flowCtx, err := dbos.NewContext(context.WithoutCancel(ctx), setup)
 	if err != nil {
 		return errors.Join(fmt.Errorf("open the workflow store: %s", opts.Database.Redact(err.Error())), own.close())
+	}
+
+	if err := refuseUnrecordedPass(viewOf(flowCtx, state.dir), own.ledger, opts.Database); err != nil {
+		return errors.Join(err, dbos.Shutdown(flowCtx, shutdownTimeout), own.close())
 	}
 
 	e.ctx, e.ledger, e.inbox, e.holder = flowCtx, own.ledger, own.inbox, own.holder

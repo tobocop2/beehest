@@ -13,12 +13,15 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/tobocop2/beehest/internal/config"
+	"github.com/tobocop2/beehest/internal/inbox"
 	"github.com/tobocop2/beehest/internal/store"
 )
 
 const (
 	// FileName is the name of the ledger file in the state folder.
 	FileName = "ledger.db"
+	// WorkflowFile is the name of the file of the workflow store in the state folder. A new ledger beside an old one repeats the ids of its runs.
+	WorkflowFile = "dbos.db"
 
 	storeName     = "ledger"
 	schemaVersion = 4
@@ -123,12 +126,13 @@ func Open(ctx context.Context, database config.Database, stateDir string) (*Ledg
 	}
 
 	db, err := store.Open(ctx, database, stateDir, store.SQLiteFile{
-		Name:    FileName,
-		Store:   storeName,
-		Schema:  schema,
-		Version: schemaVersion,
-		Owned:   []string{"rounds", "round_items", "spend", "spend_login", "passes", "notices"},
-		BusyMs:  busyTimeoutMs,
+		Name:     FileName,
+		Store:    storeName,
+		Schema:   schema,
+		Version:  schemaVersion,
+		Owned:    []string{"rounds", "round_items", "spend", "spend_login", "passes", "notices"},
+		BusyMs:   busyTimeoutMs,
+		MoveWith: []string{WorkflowFile, inbox.FileName},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("the ledger: %w", err)
