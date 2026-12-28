@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -49,6 +50,10 @@ func (r *accRig) lostRow(t *testing.T, flow, end string, c accChange) {
 	r.h.tick(t)
 	require.ErrorIs(t, receive(t, run).err, errClaimLost)
 	require.Equal(t, accFree, ranOn(r.h.agents.seen()), "the starts before the resume")
+	// The run ends before its stopped agent does, and a resume in that gap would wait for the old agent.
+	waitOn(t, conditionOf(runOfEngine(t, engine), func() bool {
+		return phaseCount(t, engine, dbos.WorkflowStatusEnqueued, dbos.WorkflowStatusPending) == 0
+	}))
 
 	r.h.beats.fail("", "", nil)
 	gate.pass.Store(true)
