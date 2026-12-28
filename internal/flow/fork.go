@@ -159,10 +159,6 @@ func (c *Client) forkSource(id string) (ItemInput, int, error) {
 		return ItemInput{}, 0, err
 	}
 
-	if err := refuseUncappedRound(c.uncappedRound, in.Item); err != nil {
-		return ItemInput{}, 0, err
-	}
-
 	newest, err := newestOf(c.store(), in.Item)
 	if err != nil {
 		return ItemInput{}, 0, err
@@ -190,7 +186,8 @@ func (c *Client) forkable(source run) (ItemInput, error) {
 		return ItemInput{}, strandedError(source, c.version)
 	}
 
-	return in, nil
+	// A fork is a new run, so a round with no cap is refused.
+	return in, refuseUncappedRound(c.uncappedRound, in.Item)
 }
 
 // callStart is the id of the first record of the call named name. DBOS copies the records before this id and runs the call and every later one again.

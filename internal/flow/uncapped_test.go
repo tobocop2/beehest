@@ -50,6 +50,8 @@ func TestUncappedRound_AStartOfARoundIsRefusedAtEveryEntryAndStoresNothing(t *te
 	t.Parallel()
 
 	onBothStores(t, func(t *testing.T, h *harness) {
+		t.Helper()
+
 		withoutRepository(t, h)
 		h.opts.UncappedRound = testUncapped
 		file := writeFlow(t, bodyFlow("pass\n"))
@@ -64,7 +66,7 @@ func TestUncappedRound_AStartOfARoundIsRefusedAtEveryEntryAndStoresNothing(t *te
 
 			for entry, err := range map[string]error{"run": ran, "debounce": held, "join": joined, "check": checked} {
 				require.ErrorIs(t, err, ErrUncappedRound, "%s of %s", entry, item)
-				assert.ErrorContains(t, err, item+" was not started. "+testUncapped, entry)
+				require.ErrorContains(t, err, item+" was not started. "+testUncapped, entry)
 			}
 
 			assertNoRun(t, engine, item)
@@ -87,8 +89,8 @@ func TestUncappedRound_ARunOfOneItemStarts(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// waitingPassFlow is a round of three runs whose pass 1 waits for the owner.
-const waitingPassFlow = `def main(item):
+// askingRoundFlow is a round of three runs whose pass 1 waits for the owner.
+const askingRoundFlow = `def main(item):
     p = round_pass()
     if p.number == 1:
         wait(name = "ask", question = "What now?")
@@ -100,8 +102,10 @@ func TestUncappedRound_AnEngineGoesOnWithAnOpenRoundToItsLastPass(t *testing.T) 
 	t.Parallel()
 
 	onBothStores(t, func(t *testing.T, h *harness) {
+		t.Helper()
+
 		withoutRepository(t, h)
-		h.flowIs(t, waitingPassFlow)
+		h.flowIs(t, askingRoundFlow)
 		first := h.engine(t)
 		_, err := first.Run(testRound, testProject)
 		require.NoError(t, err)
@@ -111,7 +115,7 @@ func TestUncappedRound_AnEngineGoesOnWithAnOpenRoundToItsLastPass(t *testing.T) 
 		h.opts.UncappedRound = testUncapped
 		second := h.engine(t)
 		client := h.client(t, testVersion)
-		require.NoError(t, client.CheckStart(t.Context(), testRound, testProject, writeFlow(t, waitingPassFlow), modeOff()), "a start joins the open pass")
+		require.NoError(t, client.CheckStart(t.Context(), testRound, testProject, writeFlow(t, askingRoundFlow), modeOff()), "a start joins the open pass")
 
 		require.True(t, waitUntil(func() bool {
 			_, answerErr := client.Answer(testRound, Reply{Text: "go on"})
@@ -130,6 +134,8 @@ func TestUncappedRound_AReplaceOfAnOpenRoundIsRefusedAndCancelsNothing(t *testin
 	t.Parallel()
 
 	onBothStores(t, func(t *testing.T, h *harness) {
+		t.Helper()
+
 		withoutRepository(t, h)
 		openRoundRun(t, h)
 		h.opts.UncappedRound = testUncapped
@@ -150,6 +156,8 @@ func TestUncappedRound_ARestartOnANewBuildIsRefusedAndCancelsNothing(t *testing.
 	t.Parallel()
 
 	onBothStores(t, func(t *testing.T, h *harness) {
+		t.Helper()
+
 		withoutRepository(t, h)
 		require.NoError(t, openRoundRun(t, h).Shutdown(t.Context()))
 		h.opts.UncappedRound = testUncapped
@@ -176,6 +184,8 @@ func TestUncappedRound_ARestartOrAForkOfARoundWhoseRunEndedIsRefused(t *testing.
 	t.Parallel()
 
 	onBothStores(t, func(t *testing.T, h *harness) {
+		t.Helper()
+
 		withoutRepository(t, h)
 		h.flowIs(t, shortRoundFlow)
 		_, err := h.engine(t).Run(testRound, testProject)
@@ -196,6 +206,8 @@ func TestUncappedRound_AResumeOfAFailedRoundRunGoesOn(t *testing.T) {
 	t.Parallel()
 
 	onBothStores(t, func(t *testing.T, h *harness) {
+		t.Helper()
+
 		withoutRepository(t, h)
 		h.flowIs(t, bodyFlow(`fail("no")`+"\n"))
 		engine := h.engine(t)
@@ -226,6 +238,8 @@ func TestUncappedRound_ASpawnOfARoundIsRefused(t *testing.T) {
 	t.Parallel()
 
 	onBothStores(t, func(t *testing.T, h *harness) {
+		t.Helper()
+
 		withoutRepository(t, h)
 		h.opts.UncappedRound = testUncapped
 		h.flowIs(t, spawnRoundFlow("join"))
@@ -242,6 +256,8 @@ func TestUncappedRound_ASpawnThatReplacesAnOpenRoundIsRefusedAndCancelsNothing(t
 	t.Parallel()
 
 	onBothStores(t, func(t *testing.T, h *harness) {
+		t.Helper()
+
 		withoutRepository(t, h)
 		require.NoError(t, openRoundRun(t, h).Shutdown(t.Context()))
 		h.opts.UncappedRound = testUncapped
@@ -256,8 +272,8 @@ func TestUncappedRound_ASpawnThatReplacesAnOpenRoundIsRefusedAndCancelsNothing(t
 	})
 }
 
-// twoPassAgentFlow runs one agent step in each of the two runs of a round.
-const twoPassAgentFlow = `def main(item):
+// twoRunAgentFlow runs one agent step in each of the two runs of a round.
+const twoRunAgentFlow = `def main(item):
     p = round_pass()
     agent(name = "a", prompt = "prompts/work.md", model = "m")
     if p.number == 0:
@@ -269,9 +285,11 @@ func TestUncappedRound_TheRunCapAndTheTreeCapCountEachPassFromZero(t *testing.T)
 	t.Parallel()
 
 	onBothStores(t, func(t *testing.T, h *harness) {
+		t.Helper()
+
 		h.opts.MaxRunBudget, h.opts.MaxTreeBudget = 5, 5
 		h.agents.result = func(AgentRequest) agent.Result { return costing(4) }
-		h.flowIs(t, twoPassAgentFlow)
+		h.flowIs(t, twoRunAgentFlow)
 		engine := h.engine(t)
 		_, err := engine.Run(testRound, testProject)
 		require.NoError(t, err)

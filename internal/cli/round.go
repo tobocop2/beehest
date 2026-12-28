@@ -192,8 +192,7 @@ func (f flowCommands) roundRestartCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "restart <base> [project]",
 		Short: "Start the open round of a base again on this build",
-		Long: "Cancel the open run of the round of a base with its children when another build started it, as after an update of beehest that this build cannot replay. " +
-			"A round with no spending limit is refused before the cancel. " +
+		Long: "Cancel the open run of the round of a base with its children when another build started it, as after an update of beehest that this build cannot replay. A round with no spending limit is refused before the cancel. " +
 			"Then take the round item round/<base> on as beehest round continue does: the round starts a new run on the file that --" + workflowFlag + " names, else on " + defaultWorkflowFile + " in the current folder. " +
 			"An open run of this build is not canceled: the command joins it. The round stays open in the ledger, and its spawn records each item that it starts. The command refuses a base with no open round and names the base. With --" + streamFlag + " <name>, it restarts the round of that stream of the base.",
 		Args: func(cmd *cobra.Command, args []string) error {
