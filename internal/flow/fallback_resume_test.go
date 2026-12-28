@@ -161,8 +161,8 @@ func TestResumePlace_AKeptRunKeepsItsRunnerWhenTheResumePicksAgain(t *testing.T)
 	}
 }
 
-// TestResumePlace_ACallWhoseFallbackChangedRunsAgain resumes a file that names another fallback runner with the same model, so the kept result answers another question.
-func TestResumePlace_ACallWhoseFallbackChangedRunsAgain(t *testing.T) {
+// A file that names another fallback says where the next run of the call starts. The call finished, so it keeps its result, also when the resume goes back to a step before it.
+func TestResumePlace_AFinishedCallKeepsItsResultWhenTheFallbackChanges(t *testing.T) {
 	t.Parallel()
 	eachStore(t, func(t *testing.T, base *agentRig) {
 		t.Helper()
@@ -180,7 +180,7 @@ func TestResumePlace_ACallWhoseFallbackChangedRunsAgain(t *testing.T) {
 		_, err = resultOfHandle(t, engine.ctx, handle)
 
 		require.NoError(t, err)
-		assert.Equal(t, "oc-free/free-model,oc-other/free-model", ranOn(rig.h.agents.seen()))
+		assert.Equal(t, "oc-free/free-model", ranOn(rig.h.agents.seen()))
 	})
 }
 

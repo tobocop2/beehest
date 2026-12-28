@@ -67,3 +67,25 @@ func TestAcceptance_AResumeAfterOneThatStoppedHalfwayKeepsTheRule(t *testing.T) 
 		}
 	}
 }
+
+// The resume goes back to a child before a finished call, and the file names another fallback. A later call that resumes the session of the finished call still runs on the runner that made the session, and that runner must cost nothing.
+func TestAcceptance_AKeptRunStaysTheOwnerOfItsSession(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		r := newAccRig(t, base)
+		flow := bodyFlow("done = gather(spawn(items = [\"21\"], entry = \"w\", name = \"fan\"))\n"+
+			`v = agent(model = "paid", runner = "oc-go", prompt = "prompts/a.md", name = "a", `+fallbackArg+")\n"+
+			"command(run = [\"child\"])\n"+
+			`agent(model = "paid", prompt = "prompts/a.md", resume = v.session, name = "b")`+"\n") + "\ndef w(item):\n    command(run = [\"child\"])\n"
+		r.childFails["21"], r.childFails[testItem] = 1, 1
+		r.engine, r.client, r.file = r.fails(t, flow, errFake.Error())
+		r.costs(map[string]float64{"oc-free": 0.7})
+
+		err := r.goOn(t, strings.Replace(flow, `"oc-free"`, `"oc-other"`, 1))
+
+		assert.Equal(t, accFree+","+accFree, ranOn(r.h.agents.seen()), "ACC-STARTS")
+		assert.ErrorContains(t, err, accPaid, "ACC-END")
+	})
+}
