@@ -81,22 +81,37 @@ func (p *runPast) take(in PhaseInput, id string) {
 }
 
 // last returns the newest agent run of the call of in. A run that the walk gave to a call belongs to that call only.
-// Any other run belongs to the call that isOf names.
+// Any other run belongs to the call at its place in the file. When an edit moved the lines, it belongs to the call with its number, or else to the call with its name.
 func (p *runPast) last(in PhaseInput) (startedPhase, bool) {
-	for _, one := range slices.Backward(p.starts) {
-		taker, taken := p.takers[one.id]
-		if taken && taker == in.Call || !taken && one.isOf(in) {
-			return one, true
+	for _, same := range []func(was, in PhaseInput) bool{samePlace, sameNumber, p.sameName} {
+		for _, one := range slices.Backward(p.starts) {
+			taker, taken := p.takers[one.id]
+			if taken && taker == in.Call || !taken && same(one.PhaseInput, in) {
+				return one, true
+			}
 		}
 	}
 
 	return startedPhase{}, false
 }
 
-// isOf reports whether the agent run is one of the call of in: the call at its place in the file, or the call with its name when an edit moved the lines.
-// The number in a name counts all agent calls before it, so an edit can give a round of a loop the name of another round. The rounds keep their own count.
-func (p startedPhase) isOf(in PhaseInput) bool {
-	return p.Place == in.Place || p.Call == in.Call && p.Place.Nth == in.Place.Nth
+// samePlace reports whether both inputs are of the call at one place in the file.
+func samePlace(was, in PhaseInput) bool { return was.Place == in.Place }
+
+// sameNumber reports whether both inputs are of the call with one number. The number counts all agent calls before the call, so an edit can give a round of a loop the number of another round. The rounds keep their own count.
+func sameNumber(was, in PhaseInput) bool {
+	return was.Call == in.Call && was.Place.Nth == in.Place.Nth
+}
+
+// sameName reports whether both inputs are of the call with one name keyword, in the same round. A name that the run has at two places tells no call apart.
+func (p *runPast) sameName(was, in PhaseInput) bool {
+	if was.Place.Label == "" || was.Place.Label != in.Place.Label || was.Place.Nth != in.Place.Nth {
+		return false
+	}
+
+	return !slices.ContainsFunc(p.starts, func(one startedPhase) bool {
+		return one.Place.Label == was.Place.Label && one.Place.Nth == was.Place.Nth && one.Place != was.Place
+	})
 }
 
 // nextRecord returns the record that the next step of the run replays. It returns false at the end of the history, where the run makes a new step.

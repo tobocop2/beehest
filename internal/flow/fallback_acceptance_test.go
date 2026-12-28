@@ -39,8 +39,8 @@ type accShape struct {
 	name           string
 	child, unnamed bool
 	readOnly       bool
-	// lines puts the two calls of a test with two calls on two lines, not in a loop.
-	lines bool
+	// lines puts the two calls of a test with two calls on two lines, not in a loop. oneName gives both the same name.
+	lines, oneName bool
 }
 
 var accShapes = []accShape{

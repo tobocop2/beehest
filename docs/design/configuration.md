@@ -78,6 +78,7 @@ This is what you see after a resume:
 
 - A call that did not finish on the free fallback stays there, also when its own runner has room again.
 - It also stays there when the file names another own runner. To move it, change or remove the fallback in the file.
+- If you edit the file between a stop and a resume, give each agent call a name of its own, so that each call goes on with its own runner when its line moves.
 - A call that finished keeps its result when the file changes or removes its fallback. No agent starts again.
 - **If the file removes the fallback, a call that did not finish goes on with its own runner, at the normal cost of that runner.**
 

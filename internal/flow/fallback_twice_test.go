@@ -165,11 +165,16 @@ var numberShapes = []accShape{
 	{name: "two lines, no name", unnamed: true, lines: true},
 }
 
-// twoLines is the workflow file with the call and the command after it written twice.
+// twoLines is the workflow file with the call and the command after it written twice. The second call has the name b, or the name of the first one.
 func (s accShape) twoLines() string {
 	head, body, _ := strings.Cut(s.flow(), "\n")
 
-	return head + "\n" + body + body
+	second := body
+	if !s.oneName {
+		second = strings.Replace(body, `name = "a"`, `name = "b"`, 1)
+	}
+
+	return head + "\n" + body + second
 }
 
 // numbered is the workflow file: a child, a call above the two calls, and the two calls. With end numberNone the step after the first call fails, so the second one does not start.
@@ -247,24 +252,53 @@ func TestAcceptance_ACallWithTheOldNumberOfAnotherTakesNothingFromIt(t *testing.
 	}
 }
 
-// The edit removes the line of the call above the loop, so both calls move and the second one has the number that the first one had.
-// A finished call that moved starts again. Each call chooses its own runner, which has room, and the second one does not go on with the fallback of the first.
-func TestAcceptance_ACallThatMovedToTheNumberOfAnotherTakesNothingFromIt(t *testing.T) {
+// movedRow is a row of two calls that move: the edit removes the line of the call above them, so the second one gets the number that the first one had.
+// The first call finished on the fallback, and it starts again because it moved. want lists the starts of both calls after the edit.
+type movedRow struct {
+	name  string
+	shape accShape
+	ends  []string
+	// other names another fallback in the file, and room gives the runner of the calls room.
+	other, room bool
+	want        string
+}
+
+// Two calls with no name on two lines have nothing that tells them apart: the second one goes on with the runner of the first while the file names it.
+var movedRows = []movedRow{
+	{"loop, name", accShape{}, []string{numberRefused, numberKilled, numberNone}, false, true, accFree + "," + accOwn},
+	{"loop, no name", accShape{unnamed: true}, []string{numberRefused, numberKilled, numberNone}, false, true, accOwn + "," + accOwn},
+	{"two lines, a name each", accShape{lines: true}, []string{numberKilled}, false, false, accFree + "," + accOwn},
+	{"two lines, one name", accShape{lines: true, oneName: true}, []string{numberKilled}, false, false, accFree + "," + accFree},
+	{"two lines, no name", accShape{lines: true, unnamed: true}, []string{numberKilled}, false, true, accOwn + "," + accFree},
+	{"two lines, no name, another fallback", accShape{lines: true, unnamed: true}, []string{numberKilled}, true, true, accOwn + "," + accOwn},
+}
+
+// moved is the workflow file with no call above the two calls.
+func (row movedRow) moved(end string) string {
+	flow := strings.Replace(row.shape.numbered(end), "    "+numberAbove+"\n", "", 1)
+	if row.other {
+		flow = strings.ReplaceAll(flow, `"oc-free"`, `"oc-other"`)
+	}
+
+	return flow
+}
+
+func TestAcceptance_ACallThatMovedGoesOnOnlyOnARunnerThatTheFileNames(t *testing.T) {
 	t.Parallel()
 
-	for _, s := range numberShapes[:2] {
-		for _, end := range []string{numberRefused, numberKilled, numberNone} {
-			t.Run(s.name+"/"+end, func(t *testing.T) {
+	for _, row := range movedRows {
+		for _, end := range row.ends {
+			t.Run(row.name+"/"+end, func(t *testing.T) {
 				t.Parallel()
 				eachStore(t, func(t *testing.T, base *agentRig) {
 					t.Helper()
 
 					r := newAccRig(t, base)
-					before := r.firstNumbered(t, s, end)
-					r.logins.room.Store(true)
+					before := r.firstNumbered(t, row.shape, end)
+					r.logins.room.Store(row.room)
 
-					require.NoError(t, r.goOn(t, strings.Replace(s.numbered(end), "    "+numberAbove+"\n", "", 1)), "ACC-END")
-					assert.Equal(t, before+","+accOwn+","+accOwn, ranOn(r.h.agents.seen()), "ACC-STARTS")
+					require.NoError(t, r.goOn(t, row.moved(end)), "ACC-END")
+					assert.Equal(t, before+","+row.want, ranOn(r.h.agents.seen()), "ACC-STARTS")
 				})
 			})
 		}
