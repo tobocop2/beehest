@@ -35,6 +35,19 @@ func TestExecRunner_AStdoutLongerThanTheLimitFailsTheCallAndKeepsItsEnd(t *testi
 	assert.Contains(t, done.Stderr, "on stdout and ended with exit code 3, so the output is not whole")
 }
 
+func TestExecRunner_ATimedOutCallWithALongStdoutNamesBothCauses(t *testing.T) {
+	t.Parallel()
+
+	runner := shellWithLimit(8)
+	runner.Timeout = time.Second
+
+	done := runner.Run(t.Context(), []string{"-c", "printf 0123456789abcdef; exec sleep 30"})
+
+	assert.Equal(t, model.ExitOutputTooLong, done.ExitCode)
+	assert.Contains(t, done.Stderr, "; printed more than")
+	assert.Contains(t, done.Stderr, "ended with exit code 124")
+}
+
 func TestExecRunner_AStderrLongerThanTheLimitKeepsItsEndAndTheCode(t *testing.T) {
 	t.Parallel()
 

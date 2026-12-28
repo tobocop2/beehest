@@ -29,5 +29,7 @@ func TestRunner_ReachesTheRemoteOverTheTransportOfItsAddressWithTheHooksOff(t *t
 }
 
 func TestNew_AGitCallHoldsTheLargerLimitOfGit(t *testing.T) {
+	t.Parallel()
+
 	assert.Equal(t, model.GitOutputLimit, remote.New("", 0).Limit)
 }

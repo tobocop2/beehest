@@ -315,7 +315,7 @@ func runConfined(ctx context.Context, c confinement, dir string, argv, env []str
 }
 
 // errOutputTooLong is the error of a confined command whose output beehest does not hold whole.
-var errOutputTooLong = fmt.Errorf("printed more than %d MiB", model.OutputLimit>>20)
+var errOutputTooLong = fmt.Errorf("printed more than %d MiB", model.OutputLimit/model.MiB)
 
 // hostOS is the operating system of this process.
 func hostOS() string { return runtime.GOOS }

@@ -27,10 +27,13 @@ const ExitOutputOpen = -3
 const ExitOutputTooLong = -4
 
 // OutputLimit is the most bytes of one output stream of a program that beehest holds in memory, for a caller that reads the whole output.
-const OutputLimit = 16 << 20
+const OutputLimit = 16 * MiB
 
 // GitOutputLimit is OutputLimit for a git call, whose lists of files and diffs grow with the repository.
-const GitOutputLimit = 64 << 20
+const GitOutputLimit = 64 * MiB
+
+// MiB is the unit of the output limits.
+const MiB = 1 << 20
 
 // SandboxFailed is the exit code of a command that the sandbox could not start. The command ran no code.
 const SandboxFailed = 1

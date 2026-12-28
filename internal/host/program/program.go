@@ -317,7 +317,11 @@ func (p Programs) sandboxed(ctx context.Context, request Request, dir string) (O
 		run = box.RunOwn
 	}
 
-	out, code := run(ctx, request.Project, dir, request.Run, request.Env, request.Timeout)
+	return boxedOutput(run(ctx, request.Project, dir, request.Run, request.Env, request.Timeout))
+}
+
+// boxedOutput is the result of a sandboxed program from what it printed and its code.
+func boxedOutput(out string, code int) (Output, error) {
 	if code == model.ExitOutputTooLong {
 		return Output{}, tooLong()
 	}
@@ -337,7 +341,7 @@ func keptEnd(request Request) int {
 
 // tooLong is the error of a command step whose output is longer than beehest holds, so the workflow would read a cut value.
 func tooLong() error {
-	return fmt.Errorf("%w: it printed more than %d MiB. Write the output to a file, and print only what the workflow reads", ErrOutputTooLong, model.OutputLimit>>20)
+	return fmt.Errorf("%w: it printed more than %d MiB. Write the output to a file, and print only what the workflow reads", ErrOutputTooLong, model.OutputLimit/model.MiB)
 }
 
 // inFolder runs the program of the request in dir, or in a new empty folder when dir is empty.

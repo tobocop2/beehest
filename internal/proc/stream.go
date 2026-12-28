@@ -45,7 +45,7 @@ func (r ExecRunner) wholeLimit() int {
 
 // tooLongNote says that stdout was longer than the limit, after the note of the run when it has one.
 func (r ExecRunner) tooLongNote(code int, note string) string {
-	long := fmt.Sprintf("printed more than %d MiB on stdout and ended with exit code %d, so the output is not whole", r.wholeLimit()>>20, code)
+	long := fmt.Sprintf("printed more than %d MiB on stdout and ended with exit code %d, so the output is not whole", r.wholeLimit()/model.MiB, code)
 	if note == "" {
 		return long
 	}
