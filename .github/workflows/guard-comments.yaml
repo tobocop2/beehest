@@ -10,19 +10,18 @@ on:
 
 permissions: {}
 
-# Runs can overlap: each reads the text as it is, and a second run changes nothing.
-# A concurrency group would let another run cancel one that waits.
+# One run at a time for each text and each person who changes it. A waiting run
+# reads the text as it is when it starts, so only the newest one has to wait.
+concurrency:
+  group: guard-comments-${{ github.event_name }}-${{ github.event.comment.id || github.event.issue.id }}-${{ github.event.sender.id }}
+  cancel-in-progress: false
+
 jobs:
   guard:
-    # No runner starts for a bot or for a person with write access.
-    # Everyone else, and an author with an unknown role, is checked.
+    # No runner starts for a bot, the owner or a member.
     if: >-
-      (github.event_name == 'issue_comment'
-      && github.event.comment.user.type != 'Bot'
-      && !contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
-      || (github.event_name == 'issues'
-      && github.event.issue.user.type != 'Bot'
-      && !contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.issue.author_association))
+      (github.event.comment || github.event.issue).user.type != 'Bot' &&
+      !contains(fromJSON('["OWNER", "MEMBER"]'), (github.event.comment || github.event.issue).author_association)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
