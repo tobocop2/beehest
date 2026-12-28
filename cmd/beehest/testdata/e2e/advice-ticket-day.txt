@@ -1,0 +1,31 @@
+# A day with odd labels asks a person. With no answer in time the run fails, and the commands of its text ask again and finish the day.
+[!exec:jq] skip
+[!exec:sqlite3] skip
+isolate
+# The advice names no project, so the config holds only the project of this script.
+rm config/projects/shop.star
+! exec bd version
+! exec gh version
+
+pipeinit
+pipefakes
+env HOME=$WORK/home
+env PIPE_DIR=$WORK/pl
+env PIPE_HOME=$WORK/pipe
+env ODD_TIMEOUT=2s
+
+exec beehestreal item add pipeline day-3 --title 'April 3' --body-file day3.json
+! exec beehestreal run day-3 pipeline --workflow pl/partition.star
+stderr 'REFUSE: no answer about day 2026-04-03 within 2s'
+
+advised -answer skip day-3
+stdout 'item day-3 finished'
+
+-- day3.json --
+{"day":"2026-04-03"}
+-- mode-2026-04-03 --
+unsure
+-- pipe/config --
+SOURCE_API=http://source.test
+-- pipe/credential.header --
+X-Token: TESTONLY

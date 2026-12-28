@@ -14,6 +14,7 @@ import (
 	"go.starlark.net/starlark"
 	"go.starlark.net/starlarkstruct"
 
+	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
@@ -86,6 +87,8 @@ type spawnedRun struct {
 	Retries int `json:"retries,omitempty"`
 	// StartLimited says that the run waits for the start limit of its project: a lane of a round whose project sets lane_start_gap_minutes.
 	StartLimited bool `json:"start_limited,omitempty"`
+	// earlier holds the ids of the failed attempts before this run, for the cost of its result. No record holds it: a replay of the starts again rebuilds it.
+	earlier []string
 }
 
 // childOutcome is how one spawned run ended, as the gather step records it. Error is empty for a run that succeeded.
@@ -663,7 +666,7 @@ func (e *Engine) gather(ctx context.Context, in ItemInput, refs []spawnedRun, ru
 	fired := raiseResult{trigger: -1}
 
 	for {
-		done, finished, err := e.gatherOnce(in, refs, rule, &fired)
+		done, finished, err := e.gatherOnce(ctx, in, refs, rule, &fired)
 		if err != nil || finished {
 			if !rule.end.IsZero() {
 				done.Deadline = rule.end.UnixMilli()
@@ -680,7 +683,7 @@ func (e *Engine) gather(ctx context.Context, in ItemInput, refs []spawnedRun, ru
 
 // gatherOnce is one poll of the wait of gather: it reads the runs, fires the raise, and reports the output of the step when the wait is over.
 // A run that failed with retries left ends the wait first, before the deadline, so gather starts it again and waits once more for the same deadline.
-func (e *Engine) gatherOnce(in ItemInput, refs []spawnedRun, rule gatherRule, fired *raiseResult) (gathered, bool, error) {
+func (e *Engine) gatherOnce(ctx context.Context, in ItemInput, refs []spawnedRun, rule gatherRule, fired *raiseResult) (gathered, bool, error) {
 	looks, err := e.readRuns(refs)
 	if err == nil && rule.raise && fired.trigger < 0 {
 		*fired, err = e.cancelOnFailure(in.Project, looks)
@@ -690,7 +693,7 @@ func (e *Engine) gatherOnce(in ItemInput, refs []spawnedRun, rule gatherRule, fi
 		return gathered{}, false, err
 	}
 
-	if done, over, err := e.waitDone(rule.parent, looks, *fired); over {
+	if done, over, err := e.waitDone(ctx, rule.parent, looks, *fired); over {
 		return done, true, err
 	}
 
@@ -698,7 +701,7 @@ func (e *Engine) gatherOnce(in ItemInput, refs []spawnedRun, rule gatherRule, fi
 		return gathered{}, false, nil
 	}
 
-	done, err := e.atDeadline(rule.parent, looks, *fired, rule.onTimeout)
+	done, err := e.atDeadline(ctx, rule.parent, looks, *fired, rule.onTimeout)
 
 	return done, true, err
 }
@@ -706,10 +709,10 @@ func (e *Engine) gatherOnce(in ItemInput, refs []spawnedRun, rule gatherRule, fi
 // atDeadline ends the wait of gather at the deadline of the group, with the priced outcomes of every run. Each open run reads ok False with the error
 // "deadline". With return it reads open True and goes on. With cancel its id goes to Expired, and the step after the wait cancels it: this step cancels
 // nothing, so its record cannot follow a cancel.
-func (e *Engine) atDeadline(parent parentRun, looks []look, fired raiseResult, mode workflow.OnTimeout) (gathered, error) {
+func (e *Engine) atDeadline(ctx context.Context, parent parentRun, looks []look, fired raiseResult, mode workflow.OnTimeout) (gathered, error) {
 	expired := deadlineOutcomes(looks, mode)
 
-	done, err := e.priced(parent, looks, fired)
+	done, err := e.priced(ctx, parent, looks, fired)
 	done.Expired = expired
 
 	return done, err
@@ -803,7 +806,7 @@ func (s *script) gatherRule(call gatherCall) (gatherRule, error) {
 
 // waitDone reports whether the wait of gather is over, and the output of the step when it is. A run that failed with retries left ends the wait first,
 // with the places of the runs that gather starts again. Otherwise the wait is over when no run is open, and the output holds the priced outcomes of every run.
-func (e *Engine) waitDone(parent parentRun, looks []look, fired raiseResult) (gathered, bool, error) {
+func (e *Engine) waitDone(ctx context.Context, parent parentRun, looks []look, fired raiseResult) (gathered, bool, error) {
 	if retry := retrying(looks); len(retry) > 0 {
 		return gathered{Retry: retry}, true, nil
 	}
@@ -812,20 +815,20 @@ func (e *Engine) waitDone(parent parentRun, looks []look, fired raiseResult) (ga
 		return gathered{}, false, nil
 	}
 
-	done, err := e.priced(parent, looks, fired)
+	done, err := e.priced(ctx, parent, looks, fired)
 
 	return done, true, err
 }
 
-// priced builds the output of the gather step from the reads of runs that ended, with the spend of each run and of every run below it.
+// priced builds the output of the gather step from the reads of runs that ended, with the spend of each attempt of each run and of every run below it.
 // The spend is read once, when the wait is over, so a poll of the wait walks no tree.
-func (e *Engine) priced(parent parentRun, used []look, fired raiseResult) (gathered, error) {
+func (e *Engine) priced(ctx context.Context, parent parentRun, used []look, fired raiseResult) (gathered, error) {
 	priced := slices.Clone(used)
 
 	for i := range priced {
-		spent, err := runAndBelowSpend(e.store(), priced[i].ref.Run)
+		spent, err := e.attemptsSpend(ctx, priced[i].ref)
 		if err != nil {
-			return gathered{}, fmt.Errorf("read the spend of run %s: %w", priced[i].ref.Run, err)
+			return gathered{}, err
 		}
 
 		out := &priced[i].out
@@ -833,6 +836,22 @@ func (e *Engine) priced(parent parentRun, used []look, fired raiseResult) (gathe
 	}
 
 	return settled(parent, priced, fired), nil
+}
+
+// attemptsSpend sums the spend of the run of ref and of each failed attempt before it.
+func (e *Engine) attemptsSpend(ctx context.Context, ref spawnedRun) (agent.Spend, error) {
+	var spent agent.Spend
+
+	for _, run := range slices.Concat(ref.earlier, []string{ref.Run}) {
+		own, err := e.runAndBelowSpend(ctx, run)
+		if err != nil {
+			return agent.Spend{}, fmt.Errorf("read the spend of run %s: %w", run, err)
+		}
+
+		spent = spent.Plus(own)
+	}
+
+	return spent, nil
 }
 
 // raiseResult is what a raise did: trigger is the index of the first run that ended without success, or -1, and canceled holds the ids of the runs the raise canceled.
