@@ -88,6 +88,13 @@ func TestExampleSettings_AReviewFallbackOfTheFamilyOfAnImplementerStepNeedsTheWa
 	_, err := settingsOf(t, review(""))
 	require.ErrorContains(t, err, "steps.review.fallback.family")
 
+	steps := map[string]any{
+		"implement": map[string]any{"model": "glm", "runner": "oc-go", "family": "glm", "fallback": fallbackEntry(map[string]any{"family": "mm"})},
+		"review":    map[string]any{"model": "mm", "runner": "oc-mm", "family": "mm"},
+	}
+	_, err = settingsOf(t, roundVars(with(roundSettings(), map[string]any{"steps": steps, "review_family_waiver": ""})))
+	require.ErrorContains(t, err, "steps.review.family", "the fallback of the implementer step shares the family of the review step")
+
 	shown, err := settingsOf(t, review("the free tier has one family"))
 	require.NoError(t, err)
 	require.Contains(t, shown, "oc-mm")

@@ -34,6 +34,22 @@ func TestEngine_UsesOfAListsTheEndedCallsOfALoginFromTheLedger(t *testing.T) {
 	assert.InDelta(t, 0.25, uses[0].Cost, 1e-9)
 }
 
+func TestEngine_UsesOfAnAgentCallThatRanOnARunnerIsListedUnderIt(t *testing.T) {
+	t.Parallel()
+
+	rig := newAgentRig(t)
+	rig.reply("", exited)
+
+	engine := rig.h.engine(t)
+	_, err := engine.RunFile(testItem, testProject, flowFile(t, "def main(item):\n    agent(name = \"c0\", prompt = \"prompts/a.md\", model = \"m\", runner = \"oc-go\")\n", "Do the work.\n"), RunSandbox(rig.sandbox))
+	require.NoError(t, err)
+
+	uses, err := engine.UsesOf(t.Context(), "oc-go", time.Time{})
+
+	require.NoError(t, err)
+	assert.Len(t, uses, 1)
+}
+
 func TestEngine_UsesOfAReadThatFailsReturnsTheErrorAndNoUses(t *testing.T) {
 	t.Parallel()
 
