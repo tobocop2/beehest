@@ -35,17 +35,18 @@ func TestEndedAgent_TheRunsOfACallComeInTheOrderOfItsTries(t *testing.T) {
 	inLoop := place
 	inLoop.Loop = true
 
+	// The ids sort the other way round, so only the try and the limit give the order.
 	ended := endedAgents{
-		"tenth": {Run: testRun, Place: place, Step: "agent:a#3/read10"}, "second": {Run: testRun, Place: place, Step: "agent:a#2/read2"},
-		"refused": {Run: testRun, Place: place, Step: "agent:a#3/read1"}, "limited": {Run: testRun, Place: place, Step: "agent:a#3/limit1.0"},
-		"limited again": {Run: testRun, Place: place, Step: "agent:a#3/limit1.1"}, "spent": {Run: testRun, Place: place, Step: "agent:a#3/spent3"},
+		"1 tenth": {Run: testRun, Place: place, Step: "agent:a#3/read10"}, "3 second": {Run: testRun, Place: place, Step: "agent:a#2/read2"},
+		"4 refused": {Run: testRun, Place: place, Step: "agent:a#3/read1"}, "6 limited": {Run: testRun, Place: place, Step: "agent:a#3/limit1.0"},
+		"5 limited again": {Run: testRun, Place: place, Step: "agent:a#3/limit1.1"}, "2 spent": {Run: testRun, Place: place, Step: "agent:a#3/spent3"},
 		"taken": {Run: testRun, Place: place, Step: "agent:a#1/read1"}, "no step": {Run: testRun, Place: place, Retry: true},
 		"no end": {Run: testRun, Place: place, Step: "agent:a#1/clear1"}, "source of the fork": {Run: "source", Place: place, Step: "agent:a#1/read1"},
 		"other round": {Run: testRun, Place: placeAt("a", 2), Step: "agent:a#3/read1"}, "other label": {Run: testRun, Place: placeAt("b", 1), Step: "agent:a#3/read1"},
 		"in a loop": {Run: testRun, Place: inLoop, Step: "agent:a#3/read1"}, "no place": {Run: testRun, Step: "agent:a#3/read1"},
 	}
 
-	require.Equal(t, []string{"limited", "limited again", "refused", "second", "spent", "tenth"}, ended.endedRuns(testRun, place, []string{"taken"}))
+	require.Equal(t, []string{"6 limited", "5 limited again", "4 refused", "3 second", "2 spent", "1 tenth"}, ended.endedRuns(testRun, place, []string{"taken"}))
 }
 
 func TestEndedAgent_AKeptRunAtAnotherPlaceIsElsewhere(t *testing.T) {
