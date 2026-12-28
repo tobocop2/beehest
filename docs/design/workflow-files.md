@@ -192,8 +192,9 @@ At the start of a run, the engine pins the SHA-256 of the workflow file and of e
 - A run that is open is cancelled and reopened under `probe.lock`, as `--on-this-build` does it. The claim lease of the run must have ended.
 - A run that a changed file refused names the command in its error.
 - A child that failed runs again on the new file, at each level of children, also after a plain `beehest resume` that refused the file. A child that finished keeps its result.
-- A failed child that the edited file no longer starts also runs again. It runs, and costs, at each resume while it fails, and no step reads its result.
-- `--on-this-file` also runs a child again that `beehest cancel` ended, even when the edited file no longer starts that child. A plain `beehest resume` leaves it cancelled.
+- A child runs again only if the edited file still starts it. A failed or cancelled child that the file no longer starts stays as it ended and costs nothing.
+- `--on-this-file` also runs a child again that `beehest cancel` ended, if the edited file still starts that child. A plain `beehest resume` leaves it cancelled.
+- After the command, a failed child stays failed in `beehest status` until the run reaches the place where it starts the child.
 - A run that ended is refused while a run below it still runs, at each level of children: the result of that run can come from the old file. Wait until it ends, or run `beehest cancel` for its item on the build that started it, then run the command again.
 
 #### Change a step before the reached step: `patched`
@@ -1148,18 +1149,19 @@ Before this rule, the engine dropped what a spawn entry returned. A spawn entry 
 The retry route for a parent that failed in a `gather` is `beehest resume <parent>`. The resume:
 
 1. Finds the step that started the failed child.
-2. Takes a fresh claim for that child, and reopens it on the items queue of its depth. A child at depth 2 or 3 reopens in the same way, from the failed run at its own level.
+2. Notes on the parent which children the raise canceled.
 3. Rewinds the parent to that step.
 
-The resume also reopens each sibling that the raise canceled while it was open, so that no child stays canceled and fails the next `gather`.
+`spawn` and `gather` then run again. The parent takes a fresh claim for the failed child, and opens the child again on the items queue of its depth. A child at depth 2 or 3 opens its own failed children in the same way.
 
-`spawn` and `gather` then run again. The children that finished are reused, and the new `gather` reads the new outcome of the reopened child.
+The parent also opens each sibling again that the raise canceled while it was open, so that no child stays canceled and fails the next `gather`. The children that finished are reused, and the new `gather` reads the new outcome of each opened child.
 
 - The `gather` step records the ids of the runs that its raise canceled, and the resume reads that record before it rewinds the parent.
 - A child that a user canceled by hand is not in the record. The resume leaves it canceled, and the next `gather` reports it as a failed outcome.
-- A resume can stop after it reopened the child and before it rewinds the parent. Run `beehest resume <parent>` again: the parent goes back to the child and reads the outcome that the child has now, or waits while the child runs.
+- An engine can stop while the parent opens a child. The next engine replays the parent, and the child runs once.
 - The raise cancels the children of each canceled child, so no phase of a canceled child stays in the queue.
-- A canceled child gives its claim back on the next tick of the engine, not when the `gather` returns. If a resume comes right after the raise, it can ask you to run `beehest resume` again.
+- A canceled child gives its claim back on the next tick of the engine, not when the `gather` returns. If a resume comes right after the raise, the parent waits for that claim before it opens the child.
+- A resume of a parent that was canceled opens no item run again. The parent reads the end that the child has.
 - A failed parent cannot be cancelled, and a new attempt of it is refused until it resumes.
 
 ### `send` and `recv`

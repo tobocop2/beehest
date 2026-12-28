@@ -79,16 +79,16 @@ func TestReopenChild_APlainResumeLeavesAHandCanceledItemRunCanceled(t *testing.T
 	assert.Equal(t, dbos.WorkflowStatusCancelled, row.Status)
 }
 
-func TestReopenChild_AMoveReopensAHandCanceledItemRun(t *testing.T) {
+func TestReopenChild_AMoveGoesBackToAHandCanceledItemRunAndLeavesItToTheRun(t *testing.T) {
 	t.Parallel()
 
 	client, id := handCanceledChild(t)
 
 	reopened, err := client.reopenChild(id, nil, nil, dbos.WithRewindApplicationVersion(testVersion))
 	require.NoError(t, err)
-	assert.True(t, reopened, "a move reopens every canceled item run")
+	assert.True(t, reopened, "a move goes back to the step of every canceled item run")
 
 	row, err := client.row(id)
 	require.NoError(t, err)
-	assert.NotEqual(t, dbos.WorkflowStatusCancelled, row.Status)
+	assert.Equal(t, dbos.WorkflowStatusCancelled, row.Status, "the run opens the item run where it starts it")
 }
