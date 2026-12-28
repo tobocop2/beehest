@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"syscall"
 	"testing"
@@ -57,15 +58,18 @@ func TestEnforcer_ACommandEndsTheProcessesThatItStarted(t *testing.T) {
 	t.Parallel()
 
 	for name, line := range map[string]string{
-		"a child":                       `sleep 60 & kill -s TERM $! || exit 9; wait $!; test $? -eq 143`,
-		"a child that leads a group":    `set -m; sleep 60 & kill -s TERM $! || exit 9; wait $!; test $? -eq 143`,
-		"the group of a child":          `set -m; (sleep 60; :) & kill -s KILL -- -$! || exit 9; wait $!; test $? -eq 137`,
+		"a child":                    `sleep 60 & kill -s TERM $! || exit 9; wait $!; test $? -eq 143`,
+		"a child that leads a group": `set -m; sleep 60 & kill -s TERM $! || exit 9; wait $!; test $? -eq 143`,
+		// The mark says that the sleep is in the group: a kill that comes while the subshell forks can miss it.
+		"the group of a child":          `set -m; (sleep 60 & : >"$1"; wait) & n=0; until [ -e "$1" ]; do n=$((n+1)); [ $n -le 6000 ] || exit 7; sleep 0.01; done; kill -s KILL -- -$! || exit 9; wait $!; test $? -eq 137`,
 		"a process with another parent": `p=$(sleep 60 >/dev/null 2>&1 & echo $!); kill -s TERM "$p" || exit 9; for i in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$p" 2>/dev/null || exit 0; sleep 0.2; done; exit 8`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			code, out := shellUnder(t, signalPlan(t), line)
+			plan := signalPlan(t)
+
+			code, out := shellUnder(t, plan, line, filepath.Join(plan.Write[0], "started"))
 			assert.Zero(t, code, out)
 		})
 	}

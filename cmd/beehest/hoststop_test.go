@@ -5,12 +5,15 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/host/hosttest"
 	"github.com/tobocop2/beehest/internal/host/program"
@@ -492,7 +495,7 @@ func TestHostStop_StopsTheClusterThatTheRunChose(t *testing.T) {
 // sshAt is the config of an ssh host whose work root is on the fake machine.
 func sshAt() model.HostConfig {
 	return model.HostConfig{
-		Provider: ssh.Name, MaxRun: 2 * time.Hour, StaleMinutes: 20, PrivateRemote: "private",
+		Provider: ssh.Name, GateSlots: 1, MaxRun: 2 * time.Hour, StaleMinutes: 20, PrivateRemote: "private",
 		Block: model.NewBlock("test", []model.BlockEntry{
 			model.TextEntry(ssh.BlockUser, "lane"), model.TextEntry(ssh.BlockWorkRoot, sshtest.Root+"/work"), model.TextEntry(ssh.BlockKnownHosts, model.KnownHostsStrict),
 		}),
@@ -567,60 +570,68 @@ type answeringHost struct {
 
 func (s *answeringHost) Status(context.Context) (model.HostStatus, error) { return s.status, s.err }
 
-func TestHostStop_ReadyIsTrueOnlyForAnUpHostWithEnoughSpace(t *testing.T) {
+func TestHostStop_CandidatesReadEachHostWithItsOwnLimits(t *testing.T) {
 	t.Parallel()
 
-	const gb = 1 << 30
-
-	roomy := model.DiskReading{FreeBytes: 60 * gb, Readable: true}
-	tests := []struct {
-		name   string
-		status model.HostStatus
-		want   bool
-	}{
-		{"up", model.HostStatus{State: model.HostUp, Disk: roomy}, true},
-		{"absent", model.HostStatus{State: model.HostAbsent, Disk: roomy}, false},
-		{"draining", model.HostStatus{State: model.HostDraining, Disk: roomy}, false},
-		{"under_the_floor", model.HostStatus{State: model.HostUp, Disk: model.DiskReading{FreeBytes: 10 * gb, Readable: true}}, false},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			ready, err := stopOf(host.WithDiskFloor(&answeringHost{status: tc.status}, 50), nil).Ready(t.Context(), "p", "")
-			require.NoError(t, err)
-			assert.Equal(t, tc.want, ready)
-		})
-	}
-}
-
-func TestHostStop_ReadyNamesTheHostWhenItCannotBeRead(t *testing.T) {
-	t.Parallel()
+	busy := readerHost{load: model.HostLoad{One: 8, Cores: 8, Held: []model.SlotHolder{{Class: model.GateClass}}}}
 
 	var built []string
 
-	_, err := clusters(&built, host.WithDiskFloor(&answeringHost{err: errFake}, 50)).Ready(t.Context(), "p", "gpu-b")
-	require.ErrorIs(t, err, errFake)
-	assert.Contains(t, err.Error(), "cannot read host gpu-b of project p: check that it answers")
-	assert.Equal(t, []string{"gpu-b"}, built, "the host of the asked cluster is read")
+	stop := clusters(&built, busy)
+	stop.block = blocksOf(map[string]config.Project{"p": {Project: model.Project{
+		BuildHost: "gpu", BuildHosts: []string{"gpu", "gpu-b"}, LikeHosts: true,
+		ClusterHosts: map[string]*model.HostConfig{"gpu": {TargetLoad: 0.5}, "gpu-b": {TargetLoad: 2}},
+	}}})
+
+	assert.Equal(t, []host.Candidate{
+		{Name: "gpu", Ready: true, Over: true, Load: 1, LoadKnown: true, Gates: 1},
+		{Name: "gpu-b", Ready: true, Load: 1, LoadKnown: true, Gates: 1},
+	}, stop.Candidates(t.Context(), "p", []string{"gpu", "gpu-b"}))
+	assert.Equal(t, []string{"gpu", "gpu-b"}, built)
 }
 
-func TestHostStop_ReadyOfAProjectWithNoHostIsFalseAndAnyOtherFaultIsAnError(t *testing.T) {
+func TestHostStop_CandidatesGiveTheReadOfTheLoadTenSeconds(t *testing.T) {
 	t.Parallel()
 
-	ready, err := stopOf(nil, errNoHost).Ready(t.Context(), "p", "")
-	require.NoError(t, err)
-	assert.False(t, ready, "a project with no host has no host that takes a job")
+	synctest.Test(t, func(t *testing.T) {
+		var (
+			built []string
+			left  atomic.Int64
+		)
+
+		stop := clusters(&built, readerHost{left: &left})
+		stop.block = func(string, string) *model.HostConfig { return nil }
+
+		require.True(t, stop.Candidates(t.Context(), "p", []string{"gpu"})[0].Ready)
+		assert.Equal(t, 10*time.Second, time.Duration(left.Load()))
+	})
+}
+
+func TestHostStop_CandidatesKeepTheReasonOfAHostThatCannotBeReadOrBuilt(t *testing.T) {
+	t.Parallel()
+
+	one := func(stop hostStop, cluster string) host.Candidate {
+		stop.block = func(string, string) *model.HostConfig { return nil }
+
+		return stop.Candidates(t.Context(), "p", []string{cluster})[0]
+	}
+
+	var built []string
+
+	unread := one(clusters(&built, host.WithDiskFloor(&answeringHost{err: errFake}, 50)), "gpu-b")
+	require.ErrorIs(t, unread.Err, errFake)
+	assert.Equal(t, "gpu-b", unread.Name)
+	assert.False(t, unread.Ready)
+	assert.Equal(t, []string{"gpu-b"}, built, "the host of the asked cluster is read")
+
+	assert.Equal(t, host.Candidate{}, one(stopOf(nil, errNoHost), ""), "a project with no host has no host that takes a job")
 
 	broken := errors.New("host config is unreadable")
-	_, err = stopOf(nil, broken).Ready(t.Context(), "p", "")
-	require.ErrorIs(t, err, broken)
+	require.ErrorIs(t, one(stopOf(nil, broken), "").Err, broken)
 
-	var built []string
+	built = nil
 
-	_, err = clusters(&built, &answeringHost{}).Ready(t.Context(), "p", "rogue")
-	require.ErrorIs(t, err, model.ErrUndeclaredHost)
+	require.ErrorIs(t, one(clusters(&built, &answeringHost{}), "rogue").Err, model.ErrUndeclaredHost)
 	assert.Empty(t, built, "no host is built for a cluster that the project does not declare")
 }
 

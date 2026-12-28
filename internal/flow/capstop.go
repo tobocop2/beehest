@@ -243,9 +243,7 @@ func (e *Engine) ownSpend(id string) (agent.Spend, []ledger.Unpriced, error) {
 		return agent.Spend{}, nil, err
 	}
 
-	lines := withFailedRuns(stepLines(e.store().registry, held.steps, "", false, time.Time{}), held.failed)
-
-	spent := linesSpend(lines).Plus(ledgerSpend(ledger.SumOf(lost)))
+	lines, spent := e.spentOf(held, lost)
 	if !spent.Unknown {
 		return spent, nil, nil
 	}
@@ -405,12 +403,12 @@ func (e *Engine) treeRoot(ctx dbos.Context, item string) (string, error) {
 	return rootRun(e.store(), id)
 }
 
-// runAndBelowSpend sums the cost of a run and of every item run below it.
-func runAndBelowSpend(ctx storeView, id string) (agent.Spend, error) {
+// runAndBelowSpend sums what a run and every item run below it paid for their agents.
+func (e *Engine) runAndBelowSpend(ctx context.Context, id string) (agent.Spend, error) {
 	var spent agent.Spend
 
-	err := walkTree(ctx, id, dbos.WithStepsLoadOutput(true), func(run string, records []dbos.StepInfo) error {
-		own, err := recordsSpend(ctx, run, records)
+	err := walkTree(e.store(), id, dbos.WithStepsLoadOutput(true), func(run string, records []dbos.StepInfo) error {
+		own, err := e.paidOf(ctx, run, records)
 		spent = spent.Plus(own)
 
 		return err
@@ -449,16 +447,6 @@ func walkBelow(ctx storeView, id string, load dbos.GetWorkflowStepsOption, fold 
 	}
 
 	return nil
-}
-
-// recordsSpend sums the cost of the step records of a run and of the failed runs that the run holds.
-func recordsSpend(ctx storeView, id string, records []dbos.StepInfo) (agent.Spend, error) {
-	lines, err := runLines(ctx, id, records, "", false, time.Time{})
-	if err != nil {
-		return agent.Spend{}, err
-	}
-
-	return linesSpend(lines), nil
 }
 
 // linesSpend sums the cost of the lines.

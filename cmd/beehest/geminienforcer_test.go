@@ -57,7 +57,7 @@ type geminiRun struct {
 
 // runGemini runs the reporting program as a Gemini step of the engine: agents.Run builds the plan, the spec and the enforcer, and the runner of the engine starts the program.
 // The login folder of the runner holds the two login files and a settings file. With sandboxed set, the step has a sandbox plan and the enforcer confines the whole program.
-func runGemini(t *testing.T, sandboxed bool) geminiRun {
+func runGemini(t *testing.T, sandboxed bool, skills ...string) geminiRun {
 	t.Helper()
 
 	if _, err := gitreads.ChooseEnforcer(""); err != nil {
@@ -95,7 +95,7 @@ func runGemini(t *testing.T, sandboxed bool) geminiRun {
 	req := request()
 	req.Prompt, req.Model, req.Resume = outside+"\n"+filepath.Join(shared, "oauth_creds.json")+"\n", "gemini-2.5-pro", ""
 	req.Timeout, req.IdleTimeout = time.Minute, time.Minute
-	req.Skills = []string{"review"}
+	req.Skills = skills
 
 	if sandboxed {
 		req.Sandbox = &model.Sandbox{}
@@ -110,7 +110,7 @@ func runGemini(t *testing.T, sandboxed bool) geminiRun {
 func TestAgentRun_AGeminiStepWithASandboxPlanRunsTheWholeCliUnderTheEnforcer(t *testing.T) {
 	t.Parallel()
 
-	got := runGemini(t, true)
+	got := runGemini(t, true, "review")
 
 	require.Equal(t, agent.OutcomeExited, got.result.Outcome, "the step starts: note=%s stderr=%s", got.result.Note, got.result.Stderr)
 	assert.Contains(t, got.result.Stderr, "sandbox=false\n", "the native sandbox of Gemini is off")
@@ -129,11 +129,21 @@ func TestAgentRun_AGeminiStepWithASandboxPlanRunsTheWholeCliUnderTheEnforcer(t *
 	assert.NoFileExists(t, got.escaped, "the file is absent on disk: the enforcer refused the write")
 }
 
+func TestAgentRun_ASandboxedGeminiStepWithNoSkillGetsTheLoginMethodAlone(t *testing.T) {
+	t.Parallel()
+
+	got := runGemini(t, true)
+
+	require.Equal(t, agent.OutcomeExited, got.result.Outcome, "note=%s stderr=%s", got.result.Note, got.result.Stderr)
+	assert.Contains(t, got.result.Stderr, `settings={"security":{"auth":{"selectedType":"oauth-personal"}}}`+"\n")
+	assert.Contains(t, got.result.Stderr, "skill=\n", "a step that declares no skill gets none")
+}
+
 // TestAgentRun_AGeminiStepWithNoSandboxPlanIsNotConfined is the control of the row above: the same program and the same files, with no sandbox plan. If it fails, the row above proves nothing.
 func TestAgentRun_AGeminiStepWithNoSandboxPlanIsNotConfined(t *testing.T) {
 	t.Parallel()
 
-	got := runGemini(t, false)
+	got := runGemini(t, false, "review")
 
 	require.Equal(t, agent.OutcomeExited, got.result.Outcome, "note=%s stderr=%s", got.result.Note, got.result.Stderr)
 	assert.Contains(t, got.result.Stderr, "sandbox=unset\n")

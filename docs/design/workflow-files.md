@@ -25,7 +25,7 @@ The file can also define `def finish(item):`.
 
 ### Builtins
 
-The engine predeclares `agent`, `base_tip`, `cancel`, `ci_sweep`, `command`, `earlier_calls`, `earlier_reads`, `env`, `facts`, `first_of`, `gate`, `gather`, `hand_off`, `host_teardown`, `host_up`, `integration_pull`, `issue_assignees`, `issue_edit`, `issue_state`, `item_comment`, `item_create`, `item_list`, `item_read`, `item_status`, `item_stop`, `landing_proof`, `lease_release`, `lease_take`, `merge`, `next_pass`, `now`, `patched`, `pr_checks`, `pr_closing`, `pr_comment`, `pr_edit`, `pr_feedback`, `pr_fetch`, `pr_history`, `pr_list`, `pr_merged`, `pr_open`, `pr_read`, `pr_review`, `pr_state`, `pr_take`, `pr_thread_resolve`, `preflight`, `progress`, `publish`, `push`, `push_tag`, `recv`, `round_cut`, `round_land`, `round_pass`, `round_sync`, `run_read`, `sandbox`, `send`, `sleep`, `spawn`, `stream`, `wait`, `write`, `struct` and `json`. These names are the builtins of the step modules that the composition root passes, plus `struct` and `json`. The check, the keyword unpack of the run and the client read that one list. A second step module adds its names to the list and needs no change in the engine.
+The engine predeclares `agent`, `base_tip`, `cancel`, `ci_sweep`, `command`, `earlier_calls`, `earlier_reads`, `env`, `facts`, `first_of`, `gate`, `gather`, `hand_off`, `host_teardown`, `host_up`, `integration_pull`, `issue_assignees`, `issue_edit`, `issue_state`, `item_comment`, `item_create`, `item_list`, `item_read`, `item_status`, `item_stop`, `landing_proof`, `lease_release`, `lease_take`, `merge`, `next_pass`, `now`, `patched`, `pr_checks`, `pr_closing`, `pr_comment`, `pr_edit`, `pr_feedback`, `pr_fetch`, `pr_history`, `pr_list`, `pr_merged`, `pr_open`, `pr_read`, `pr_review`, `pr_state`, `pr_take`, `pr_thread_resolve`, `preflight`, `progress`, `publish`, `push`, `push_tag`, `recv`, `remote_branch`, `round_cut`, `round_land`, `round_pass`, `round_sync`, `run_read`, `sandbox`, `send`, `sleep`, `spawn`, `stream`, `wait`, `write`, `struct` and `json`. These names are the builtins of the step modules that the composition root passes, plus `struct` and `json`. The check, the keyword unpack of the run and the client read that one list. A second step module adds its names to the list and needs no change in the engine.
 `json` is the `json` module of the Starlark library (`json.decode`, `json.encode`, `json.indent`). It is pure, so it records no step.
 
 #### Recorded steps and replay
@@ -328,14 +328,23 @@ A forge without the ability `posting reviews` fails the step with `ErrNoCapabili
 
 #### `pr_read`
 
-`pr_read(id, name)` reads the pull request of the item `id`, or of the item of the run when `id` is left out. It returns `found`, `number`, `state`, `draft`, `labels`, `author`, `assignees`, `reviewers`, `links` and `unread`.
+`pr_read(id, name)` reads the pull request of the item `id`, or of the item of the run when `id` is left out. It returns `found`, `number`, `state`, `head`, `draft`, `labels`, `author`, `assignees`, `reviewers`, `links` and `unread`.
 
 - `id` is an item id, as `beehest run` takes it, such as `12` or `fix-login`. The call refuses any other text, such as `#12` or `+12`, before it reads. A dry run refuses it too, as the run does.
 
 - The call finds the pull request as `preflight` does: the open one on the branch of the item, then an open one that names the item, then the merged one, then the newest closed one. An item with no pull request gives `found` false and empty lists.
-- `reviewers` lists the logins that reviewed the pull request or were asked to. `links` lists the issues that the body names with `Closes`, `Fixes`, `Resolves`, `Part of`, `Refs` or `Related`. Each link is a dict with `repo` and `number`. An empty `repo` is the repository of the pull request.
+- `head` is the commit at the tip of the pull request. `reviewers` lists the logins that reviewed the pull request or were asked to. `links` lists the issues that the body names with `Closes`, `Fixes`, `Resolves`, `Part of`, `Refs` or `Related`. Each link is a dict with `repo` and `number`. An empty `repo` is the repository of the pull request.
 - A read that fails ends the step with an error. A pull request with no draft flag or no label list is refused, because a null would pass as a pull request that nothing holds. A pull request with no assignee list, or a body link whose number is not an int, is not refused: `unread` names what the read could not give, and `claim_stop` ends the step with an error when it has own logins to compare. `unread` is an empty list for a clean read.
 - A project with no repository refuses the call. A build with no reader fails the call and names the fix.
+
+#### `remote_branch`
+
+`remote_branch(id, name)` reads the branch of the item on the remote and returns `branch`, `found`, `sha`, `held` and `unread`.
+
+- `held` is true when the next run of the item starts with the commit `sha`: when the clone of the item has the branch of the item, that branch has the commit, and else the base has it. A round item starts from its base alone.
+- The call reads the branches of the remote once. The call makes the push repository of the project if it is missing, and only when the branch is there does it also make a missing clone of the project and fetch the base into that clone. It makes no clone of an item. When the branch is there and the free space is under `host.disk_floor_gb`, it makes no clone of the project, fetches nothing and gives `unread`.
+- A remote that cannot be read gives `unread` true and `found` false. The run log says why, and the run goes on.
+- The read is a recorded step. A run that passed this place with an earlier version of the engine keeps no read: it gets `found` false and records nothing. A project with no repository refuses the call. In a dry run, a branch that is found has `held` true.
 
 #### `issue_assignees`
 
@@ -690,16 +699,25 @@ If no open pull request has the item as its head branch, the call searches the o
 1. The assignees. A login that is not in `own["logins"]` and holds the pull request, or an issue that the pull request body links, gives ASSIGNED, exit code 11. The call reads each link with `issue_assignees`. The reason names the holder and ends with `knows=yes` or `knows=no`. The value is `yes` only when the holder opened the pull request or reviews it.
 2. The author. An open pull request by a login that is not in `own["logins"]` gives CLAIMED, exit code 10.
 3. The `hold` label gives HELD, exit code 9. An empty `hold` holds nothing.
-4. A draft gives DRAFT, exit code 8. `own_draft` is the number of a draft that the run opened itself, and that one draft is no stop. A call that leaves it out stops at every draft. The value must be a whole number of 0 or more. The loop of the example passes the number that `pr_open` returned, so a draft with another number still stops the loop. The child run returns that number as the field `pr` of its value, and the batch intake of the round passes it, because the pull request stays a draft until the merge marks it ready.
+4. The branch of the item on the remote, when `own` has logins and `own_draft` is 0. The call reads it with `remote_branch`. A branch with commits that a new run does not start with stops the item: DRAFT, exit code 8, under a draft, and BRANCH, exit code 13, else. The reason names the branch, its last commit and the pull request on it, and says in words how to keep the commits and start again. It gives no command. A new run cannot start from those commits, so the owner finishes them by hand or sets them aside. A draft on the tip of the branch is no stop when a new run starts with that commit. A remote that cannot be read is no stop, and the push at the end of the run refuses such a branch.
+5. A draft gives DRAFT, exit code 8. `own_draft` is the number of a draft that the run opened itself, and that one draft is no stop. A call that leaves it out stops at every draft, except the draft of item 4. The value must be a whole number of 0 or more. The loop of the example passes the number that `pr_open` returned, so a draft with another number still stops the loop. The child run returns that number as the field `pr` of its value, and the batch intake of the round passes it, because the pull request stays a draft until the merge marks it ready.
 
 An empty `own` checks no assignee and no author.
 
 - A workflow calls `preflight` first and `claim_stop` only when `preflight` passes, so a merged or closed pull request, a gone branch, a moved head and a changed base outrank every claim stop.
-- A pull request that is not open and an item with no pull request give a clear result.
+- A pull request that is not open gives a clear result. An item with no pull request gives a clear result too, unless its branch stops it.
 - A read that fails, or a read with no draft flag or label list, ends the step with an error. A failed read is not a clean item. With `own` logins set, a read with no assignee list or with a body link that is not an int ends the step with an error too.
 - A clear result has the reason `OK: #<number> is unchanged in every respect this checks.`, or `OK: the item has no pull request yet.` when there is none. A label name is split at a comma, so the label `a,hold` holds with `hold` = `hold`, as the preflight did.
 - A stop of the item of the run goes into the `stopped` field of the result of the run, under the step `claim_stop:<name>`.
 - The reason also gives the recovery: leave the item to the holder, or ask the holder first.
+
+#### `branch_stop`
+
+`branch_stop` is a function of the library: `load("@beehest//claims.star", "branch_stop")`. `branch_stop(name, pulls)` makes only the check of item 4 of `claim_stop`, with the same reason and the same step `claim_stop:<name>`. It needs no forge and no own logins.
+
+- A workflow that pushes a branch and calls no `claim_stop` calls it before its first paid step. `examples/local`, `examples/opencode-local`, `examples/local-model-cli`, the tasks of `examples/swarm` and the workflow of `beehest init` do.
+- With `pulls = True`, a stop reads the pull request of the item with `pr_read`. The reason names an open pull request on the branch, and the code is 8 under an open draft. `pulls = True` needs a forge. Without `pulls`, the code is always 13.
+- A clear result makes no read of a pull request. A remote that cannot be read is no stop.
 
 #### `hold_item`
 
@@ -843,7 +861,7 @@ Each row has `item`, `state`, `severity`, `pr`, `parent`, `author`, `changes_req
 - Another person holds an item when `held_by` names a login that is not one of the `own` logins, compared without case. A name of Beads can hold a comma, so an `own` login that is the whole of `held_by` also counts. Such a row is `hold` when it would be `ready`, has no open pull request and its last run is not `done`. With an open pull request the row does not change, because a round also reviews the pull requests of other people. `beehest run <item>` does not read the queue, so it starts the item.
 - If the tracker token is the token of a bot, name the owner in `own`, or the queue holds the items of the owner. On Jira the entry is the account id, on Trello it is the username, and on Beads it is the assignee name.
 - A run that succeeded is offered again, with the state `ready` or `hold`, when its value holds `reason = "foreign"`, a `pr` number and a non-empty `findings` list, and `pr_state` shows that pull request as `MERGED`. The call reads the state of that number and does not look the pull request up again. A read that fails ends the step with an error.
-- Each pass reads a `stopped` row again when the cause is a claim. A stop of the step `claim_stop:<name>` with the code 8, 9, 10 or 11 goes to `claim_stop`, which judges the pull request of the item. A clear result gives `ready`, or `hold` when the tracker or a pull request holds the item. A stop result keeps `stopped`, with the new reason and code. The codes 10 and 11 need `own` logins, and without them the row stays `stopped`.
+- Each pass reads a `stopped` row again when the cause is a claim. A stop of the step `claim_stop:<name>` with the code 8, 9, 10, 11 or 13 goes to `claim_stop`, which judges the pull request of the item. A clear result gives `ready`, or `hold` when the tracker or a pull request holds the item. A stop result keeps `stopped`, with the new reason and code. The codes 10, 11 and 13 need `own` logins, and without them the row stays `stopped`.
 - The stop `queue` with the code 9, which a run gets when its item is on hold at the start, clears when no hold is set in the pass.
 - Any other stop stays `stopped`: a command with `stop_on_rc`, a preflight code below 8, and a claim step with another code.
 - An owed foreign review is not `delivered`: the row stays `ready` until the visit is done.
@@ -1050,8 +1068,8 @@ A waiting lane is an open run. It holds a slot of the items queue and its login,
 - If `fail="raise"` and a run failed, the call waits for every run.
 - A run that this run did not spawn is refused with `run <id> is not a child of this run`. `gather` accepts only the runs that a `spawn` call of this run returned, including a run that `spawn` reused because it had finished. The check reads no store: the plan of each `spawn` is a recorded step, so a replay or a fork of this run lists the same runs. The dry run and `beehest check workflow` cannot see this, because the runs exist only at run time.
 - Each result has the fields `item`, `ok`, `error`, `merge`, `sent_back`, `closed`, `stopped`, `cost_usd`, `cost_estimated`, `cost_unknown`, `value`, `attempts` and `open`. `attempts` counts the runs of the item that this call waited for.
-- `cost_usd` is the spend of the child run and of every run below it, in dollars, as the status view counts it. The step reads it once, when the wait ends, and records it with the outcome, so a replay returns the same number.
-- `cost_estimated` is True when a part of that spend is an estimate. `cost_unknown` is True when a part of that spend has no price, so the real spend can be higher than `cost_usd`. A record that an older build made has neither mark, and both read False. The three cost fields cover the last attempt only, and they leave out an agent that a cancel stopped.
+- `cost_usd` is the spend of the child run and of every run below it, in dollars, as the run cap counts it. It holds each attempt of the run that `gather` or `first_of` started again, and an agent that a cancel stopped. The step reads it once, when the wait ends, and records it with the outcome, so a replay returns the same number.
+- `cost_estimated` is True when a part of that spend is an estimate. `cost_unknown` is True when a part of that spend has no price, so the real spend can be higher than `cost_usd`. An agent that still runs when the wait ends has no cost yet, so `cost_unknown` is True. A record that an older build made has neither mark, and both read False.
 - A run of `spawn` with retries left that failed does not end the wait and does not trigger `fail="raise"`. The call records the plan of the next attempts as one step, starts them, and waits again. A replay starts nothing twice.
 - `beehest resume` of a parent reopens only the last attempt of each item. An earlier attempt that a retry replaced stays failed, and the parent goes back to the start of the last attempt.
 - The wait is one recorded step that reads the rows of all the runs, so the record does not depend on the order in which the children end.
@@ -1199,7 +1217,7 @@ With `at = tested.head`, where `tested` is the result of a `gate` of the same ru
 
 - A step with `slots` needs `host`. A step with no `host` is refused.
 - The `host` block of the project lists the class and its count in `slots`. The engine runs at most that many jobs of the class on one host at once. A job that finds no free slot waits in a durable queue and starts when a job of its class ends.
-- A class that the `host` block does not list is refused when the step runs. The refusal names the class and the host.
+- A class that the `host` block does not list, or lists with the count 0, is refused when the step runs. The refusal names the class and the host.
 - A job of another class never waits for the class.
 - A step with `host` and no `slots` runs in the class `default`. The `host` block sets its count in `slots = {"default": 2}`, and it is 1 when the block names none. A step with `retries` takes no slot.
 - `beehest check workflow` refuses a literal `slots` that is blank, and a literal `slots` with no `host`.
@@ -1218,7 +1236,7 @@ With `at = tested.head`, where `tested` is the result of a `gate` of the same ru
 | --- | --- | --- |
 | Mechanism | The program runs in a transient systemd user scope with `TasksMax` set to the cap plus one. | The per-user limit: the process count of the user at the start plus `max_new_processes`. A helper that the engine starts from its own binary sets it with the `setrlimit` system call. |
 | What counts | The kernel counts the tasks of that control group alone. Other programs of the user do not use the cap, and the cap is exact. | There is no counter for one tree. The cap is shared with the other programs of the user. A user with root rights has no cap. |
-| Cancel, timeout or the end of the step | Stops the scope, which kills every process in it, also a child that called `setsid`. | Kills the process group only, so a child that called `setsid` can survive. |
+| Cancel, timeout or the end of the step | Stops the scope, which kills every process in it, also a child that called `setsid`. | Kills the process group, and each group that a direct child of a member leads. A child that called `setsid`, or one in a group that a shell made with `set -m`, survives the normal end of the step. It also survives a cancel or a timeout if the leader of its group is then not a child of a process in the process group of the job. |
 | Failure to set the cap | The step fails with "max_new_processes needs a systemd user manager", and the program does not start. | The step fails with "could not set max_new_processes" or "could not count the user's processes", and the cause. |
 
 On Linux, the scope needs a systemd user manager with the pids controller. The error says which cause it saw:

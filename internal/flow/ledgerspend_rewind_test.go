@@ -42,7 +42,7 @@ func resumeWith(t *testing.T, engine *Engine, resume func(item string) error) {
 	handle, err := dbos.RetrieveWorkflow[ItemResult](engine.ctx, last.Status.ID)
 	require.NoError(t, err)
 
-	_, err = resultOfHandle(t, handle)
+	_, err = resultOfHandle(t, engine.ctx, handle)
 	require.NoError(t, err)
 }
 

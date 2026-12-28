@@ -13,6 +13,8 @@ beehest item add <name> fix-login --title "Fix the login" --body-file task.md
 beehest run fix-login <name> --workflow examples/local/workflow.star
 ```
 
+If the repository already has a branch with the id of the item, and the run does not start with its commits, the run stops before the first agent step. The message says how to keep those commits and start again. `examples/opencode-local` and `examples/local-model-cli` stop in the same way.
+
 `beehest run` prints a line when the run starts and when each step starts and ends. To see a run later, list the runs, then name one:
 
 ```bash
@@ -24,6 +26,8 @@ The first command prints one line for each run, starting with the run id. The se
 
 `examples/opencode-local` runs the same steps with no hosted model account. Each agent step runs OpenCode on `qwen3-coder:30b`, which `lilbee serve` runs on the engine of lilbee, and the item ends in a draft pull request. The agent steps and the gate run in the sandbox, and every agent call names the runner `local`, so a runner of another agent in the file takes no step. Install lilbee and OpenCode, pull the model with `lilbee model pull`, start `lilbee serve`, add the provider block of the README to the OpenCode config of the runner, copy the files of the folder to your config folder, and set `BEEHEST_CONFIG`. The README of the folder lists the steps and the limits.
 
+`examples/local-model-cli` runs one item with the Codex CLI or the Gemini CLI on a local model. lilbee runs the model and LiteLLM stands in front of it. A runner names the address with `base_url` and the variable of the key with `api_key_env`. The README of the folder holds the LiteLLM config, the start commands, the runners and the limits.
+
 `examples/research` answers a question with notes and sources instead of code. It needs no tracker and no forge, and the result is a report file. Set `RESEARCH_TOOLS` to the absolute path of `examples/research/tools` and `RESEARCH_OUT` to the folder for the report.
 
 `examples/incident` is an incident desk. An alert starts a run. An analyst agent proposes one mitigation from a runbook table, and the on-call roles approve it in order, each before a deadline. A safe mitigation runs when someone was paged and nobody answered. A risky one never does. If no page reaches a person, the desk holds the incident. The desk checks the health of the service and restores the earlier state if the check fails. Set `INCIDENT_DIR` to the absolute path of `examples/incident` and `OPS_API` to your ops API.
@@ -34,7 +38,7 @@ The first command prints one line for each run, starting with the run id. The se
 
 `examples/approvals` is an approval desk. A document needs sign-offs from roles, such as legal, security and product. A person signs each sign-off with an ssh key, and the desk checks the signature. A sign-off binds to one version of the document, and a new version makes the earlier sign-offs stale. The quorum is data: each role has members, a count and a required flag, and `min_roles` sets how many roles must be satisfied. A member can delegate to a person until a time. A run has a deadline, reminders and one extension. Every step is a row in an append-only SQLite ledger, and each row holds the hash of the row before it. `audit.star` checks the chain and the signatures. Set `APPROVALS_DIR` to the absolute path of `examples/approvals` and `NOTIFY_API` to your notifier.
 
-`examples/swarm` runs one backlog with many agents at once. Put one task on each line of the body of the parent item: a priority (`P0` to `P3`), a tab and a title. The parent starts the tasks by priority, no more than the free slots, and lands the pull requests with one `merge` for each priority, `P0` first. A conflict gets a fix run, at most twice, and then a person reads the item. Set `REPO`, `BASE`, `OWNER_LOGIN`, `OWNER_EMAIL` and `SWARM`. Set `agents.max_tree_budget_usd` to cap the spend of the swarm. The folder holds its own README with the engine gaps.
+`examples/swarm` runs one backlog with many agents at once. Put one task on each line of the body of the parent item: a priority (`P0` to `P3`), a tab and a title. The parent starts the tasks by priority, no more than the free slots, and lands the pull requests with one `merge` for each priority, `P0` first. A conflict gets a fix run, at most twice, and then a person reads the item. A run that fails or stops puts its own item on `hold`, and the swarm does not land the branch of that task. A task stops before its agent when its branch on the remote holds commits that the run does not start with. Set `REPO`, `BASE`, `OWNER_LOGIN`, `OWNER_EMAIL` and `SWARM`. Set `agents.max_tree_budget_usd` to cap the spend of the swarm. The folder holds its own README with the engine gaps.
 
 `examples/review-loop` improves one draft with two agents that talk by messages. The author starts the reviewer as a child run and sends it each draft with `send`. The reviewer replies to `"parent"`, and the author waits for the reply with `recv` and a timeout. The loop stops when the reviewer approves, or after three drafts. It needs no tracker, no forge and no settings.
 

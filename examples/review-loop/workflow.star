@@ -63,5 +63,5 @@ def main(item):
 
     gather(child, name = "reviewer")
     if verdict != "approve":
-        fail("REFUSE: the reviewer did not approve a draft in %d rounds. Change the item and run it again." % ROUNDS)
+        fail("REFUSE: the reviewer did not approve a draft in %d rounds. Change the item. A plain beehest resume replays this stop. To start the item again, run beehest resume %s, then beehest cancel %s, then beehest run %s." % (ROUNDS, item.id, item.id, item.id))
     item_comment(name = "draft", id = item.id, key = "draft", text = text)

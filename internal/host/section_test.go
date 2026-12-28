@@ -257,3 +257,39 @@ func TestHostReading_JSONNamesTheFieldsOfTheRuling(t *testing.T) {
 	assert.JSONEq(t, `{"name":"h","provider":"ssh","state":"unreadable","verdict":"unreadable","read_at":"2026-12-08T09:30:00Z",
 		"error":"the read failed: ssh: connection refused"}`, string(silent))
 }
+
+func TestReadHosts_TheReadingShowsTheDrainAndTheJobThatHasTheWholeHost(t *testing.T) {
+	t.Parallel()
+
+	since := time.Date(2026, time.December, 27, 9, 10, 0, 0, time.UTC)
+
+	for name, tc := range map[string]struct {
+		load  model.HostLoad
+		drain *host.Drain
+		whole *host.WholeHost
+	}{
+		"neither": {},
+		"a drain of a person": {
+			load:  model.HostLoad{Draining: true, Drain: model.DrainNote{Since: since, By: "ana@desk", Reason: "disk"}},
+			drain: &host.Drain{By: "ana@desk", Since: &since, Reason: "disk", Text: `drained by ana@desk since 2026-12-27 09:10 UTC: "disk"`},
+		},
+		"a drain with no record": {load: model.HostLoad{Draining: true}, drain: &host.Drain{Text: "drained, with no name on record"}},
+		"a job has the host":     {load: model.HostLoad{Whole: model.WholeHostUse{Held: true, Unit: "beehest-a"}}, whole: &host.WholeHost{Job: "beehest-a"}},
+		"a job waits for it":     {load: model.HostLoad{Whole: model.WholeHostUse{Waiting: true}}, whole: &host.WholeHost{Waiting: true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			tc.load.Cores = 4
+			tc.load.Disk = model.DiskReading{FreeBytes: 1 << 30, Readable: true}
+			reader := &fakeReader{status: model.HostStatus{State: model.HostUp}, load: tc.load}
+
+			got := host.ReadHosts(t.Context(), []host.Declared{{Name: "box", Provider: "ssh", Reader: reader}}, func() time.Time { return readAt }, time.Minute)
+
+			require.Len(t, got, 1)
+			require.NotNil(t, got[0].Figures)
+			assert.Equal(t, tc.drain, got[0].Drain)
+			assert.Equal(t, tc.whole, got[0].WholeHost)
+		})
+	}
+}

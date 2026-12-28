@@ -173,6 +173,24 @@ func TestHostJob_TheSubmitCarriesTheSlotCountOfTheGrant(t *testing.T) {
 	assert.Equal(t, 3, jobs.requests[0].SlotCount, "the host starts the job with the count of slots that the queue granted")
 }
 
+func TestWholeHost_TheSubmitOfAHostJobTakesTheWholeHostOfTheGrant(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.slots = func(string, string, string) (SlotGrant, error) {
+		return SlotGrant{Host: "box", Count: 1, WholeHost: true}, nil
+	}
+	jobs := &fakeHostJobs{}
+	h.commands.jobs = jobs
+	engine := launchedWith(t, h, func(*Deps) {})
+
+	_, err := engine.RunFile(testItem, testProject, writeFlow(t, bodyFlow(hostCommand)), modeOff())
+
+	require.NoError(t, err)
+	require.Len(t, jobs.requests, 1)
+	assert.True(t, jobs.requests[0].WholeHost, "the job that the host starts has nothing beside it")
+}
+
 func TestHostJob_TheOutputOfAHostJobHoldsNoSecretOfTheRun(t *testing.T) {
 	t.Parallel()
 

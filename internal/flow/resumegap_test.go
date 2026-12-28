@@ -122,7 +122,7 @@ func TestResume_AfterTheStoreRefusedAStepAndItsFailureRecordContinuesFromTheGap(
 			_, err := engine.Run(testItem, testProject)
 			first := gapOutcome(err)
 
-			firstCost, costErr := runAndBelowSpend(engine.store(), testRun)
+			firstCost, costErr := engine.runAndBelowSpend(t.Context(), testRun)
 			require.NoError(t, costErr)
 
 			resume := "none"
@@ -137,7 +137,7 @@ func TestResume_AfterTheStoreRefusedAStepAndItsFailureRecordContinuesFromTheGap(
 				resume = gapOutcome(err)
 			}
 
-			cost, costErr := runAndBelowSpend(engine.store(), testRun)
+			cost, costErr := engine.runAndBelowSpend(t.Context(), testRun)
 			require.NoError(t, costErr)
 
 			require.Equal(t, c.want, fmt.Sprintf("first=%s firstcost=%.2f resume=%s agents=%d cost=%.2f", first, firstCost.Cost, resume, len(h.agents.seen()), cost.Cost))

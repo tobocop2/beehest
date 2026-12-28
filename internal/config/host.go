@@ -62,14 +62,16 @@ type rawHost struct {
 	MaxMemoryPressure pressureKey
 	TargetLoad        loadKey
 	SlotMemory        memoryKey
-	Blocks            map[string]*model.Block
+	// Limits is nil when the block has none.
+	Limits hostLimits
+	Blocks map[string]*model.Block
 }
 
 // hostSpec is the schema of the host constructor: the keys every provider shares, and one optional argument for each provider block that the registry declares.
 // The provider is optional here, because the block of this machine has none. providerOf requires it for a cluster.
 // The required argument stands first: UnpackArgs takes every argument after an optional one as optional.
 func hostSpec(declared []Block) spec {
-	args := []string{"disk_floor_gb", "provider?", "idle_minutes?", "stale_minutes?", "max_run?", "disk_wait_minutes?", "bank_budget?", "lost_job_wait?", "slots?", "gate_slots?", "private_remote?", "lost_after?", "stop_limit?", "credentials?", "setup_command?", "max_memory_pressure?", "target_load?", "slot_memory?"}
+	args := []string{"disk_floor_gb", "provider?", "idle_minutes?", "stale_minutes?", "max_run?", "disk_wait_minutes?", "bank_budget?", "lost_job_wait?", "slots?", "gate_slots?", "private_remote?", "lost_after?", "stop_limit?", "credentials?", "setup_command?", "max_memory_pressure?", "target_load?", "slot_memory?", "limits?"}
 
 	return spec{hostSpecName, append(args, blockArgs(declared)...)}
 }
@@ -82,7 +84,7 @@ func newHost(declared []Block) func(at syntax.Position, kwargs []starlark.Tuple)
 	return func(at syntax.Position, kwargs []starlark.Tuple) (*rawHost, error) {
 		raw := &rawHost{At: at, Written: writtenKeys(kwargs), GateSlots: 1, IdleMinutes: idleUnset, StaleMinutes: defaultStaleMins, MaxRun: defaultMaxRun, BankBudget: defaultBankBudget, LostJobWait: defaultLostJobWaitText(), LostAfter: minutesText(DefaultLostAfter), StopLimit: minutesText(DefaultStopLimit)}
 		held := holders(declared)
-		dests := []any{&raw.DiskFloorGB, &raw.Provider, &raw.IdleMinutes, &raw.StaleMinutes, &raw.MaxRun, &raw.DiskWaitMins, &raw.BankBudget, &raw.LostJobWait, &raw.Slots, &raw.GateSlots, &raw.PrivateRemote, &raw.LostAfter, &raw.StopLimit, &raw.Credentials, &raw.SetupCommand, &raw.MaxMemoryPressure, &raw.TargetLoad, &raw.SlotMemory}
+		dests := []any{&raw.DiskFloorGB, &raw.Provider, &raw.IdleMinutes, &raw.StaleMinutes, &raw.MaxRun, &raw.DiskWaitMins, &raw.BankBudget, &raw.LostJobWait, &raw.Slots, &raw.GateSlots, &raw.PrivateRemote, &raw.LostAfter, &raw.StopLimit, &raw.Credentials, &raw.SetupCommand, &raw.MaxMemoryPressure, &raw.TargetLoad, &raw.SlotMemory, &raw.Limits}
 
 		err := hostSpec(declared).unpack(at, kwargs, append(dests, blockDests(held)...)...)
 		raw.Blocks = heldBlocks(declared, held)
@@ -168,13 +170,26 @@ func localKeys() []string {
 	return []string{"disk_floor_gb", "disk_wait_minutes", maxRunKey, "slots", "gate_slots"}
 }
 
-// localHostConfig checks the host block of this machine and returns it. A block that sets no max_run gets DefaultLocalMaxRun.
-func localHostConfig(raw rawHost) (*model.HostConfig, error) {
+// checkLocalKeys refuses a key and a slot count that beehest cannot apply on this machine.
+func checkLocalKeys(raw rawHost) error {
 	for _, key := range raw.Written {
 		if !slices.Contains(localKeys(), key) {
-			return nil, refuseAt(raw.At, "`host.%s` is not allowed for the build host %q, because beehest cannot apply it on this machine. The block of %q takes %s. Remove the key.",
+			return refuseAt(raw.At, "`host.%s` is not allowed for the build host %q, because beehest cannot apply it on this machine. The block of %q takes %s. Remove the key.",
 				key, LocalHost, LocalHost, strings.Join(localKeys(), ", "))
 		}
+	}
+
+	if class := raw.Slots.wholeClass(); class != "" {
+		return refuseAt(raw.At, "`host.slots` class %q is %q, and beehest cannot hold back the agents on this machine. Use a count.", class, wholeHostText)
+	}
+
+	return nil
+}
+
+// localHostConfig checks the host block of this machine and returns it. A block that sets no max_run gets DefaultLocalMaxRun.
+func localHostConfig(raw rawHost) (*model.HostConfig, error) {
+	if err := checkLocalKeys(raw); err != nil {
+		return nil, err
 	}
 
 	if !slices.Contains(raw.Written, maxRunKey) {
@@ -223,6 +238,10 @@ func buildHostConfig(raw rawHost, registry Adapters) (*model.HostConfig, error) 
 func checkProviderKeys(raw rawHost, provider model.HostProvider, entry *Entry, registry Adapters) error {
 	if err := checkBlocks(raw, provider, entry); err != nil {
 		return err
+	}
+
+	if class := raw.Slots.wholeClass(); class != "" && !entry.WholeHost {
+		return refuseAt(raw.At, "`host.slots` class %q is %q, and only the provider %s takes it. Use a count.", class, wholeHostText, providersThat(registry, func(entry *Entry) bool { return entry.WholeHost }))
 	}
 
 	return checkAdmissionKeys(raw, provider, entry, registry)
@@ -394,11 +413,9 @@ func fillCounts(raw rawHost, host *model.HostConfig) error {
 		return err
 	}
 
-	if raw.DiskWaitMins < 0 || raw.DiskWaitMins > maxCount {
-		return refuseAt(raw.At, "`host.disk_wait_minutes` must be zero or above and at most %d; got %d. Fix the value.", maxCount, raw.DiskWaitMins)
+	if host.DiskWaitMinutes, err = zeroOrAbove(raw.At, "host.disk_wait_minutes", raw.DiskWaitMins); err != nil {
+		return err
 	}
-
-	host.DiskWaitMinutes = raw.DiskWaitMins
 
 	return fillLimits(raw, host)
 }
@@ -411,7 +428,7 @@ func fillLimits(raw rawHost, host *model.HostConfig) error {
 		return err
 	}
 
-	if host.GateSlots, err = positive(raw.At, "host.gate_slots", raw.GateSlots); err != nil {
+	if host.GateSlots, err = zeroOrAbove(raw.At, "host.gate_slots", raw.GateSlots); err != nil {
 		return err
 	}
 
@@ -424,6 +441,15 @@ func fillLimits(raw rawHost, host *model.HostConfig) error {
 func positive(at syntax.Position, key string, value int) (int, error) {
 	if value <= 0 || value > maxCount {
 		return 0, refuseAt(at, "`%s` must be above zero and at most %d; got %d. Fix the value.", key, maxCount, value)
+	}
+
+	return value, nil
+}
+
+// zeroOrAbove checks the value of an integer key that can be zero.
+func zeroOrAbove(at syntax.Position, key string, value int) (int, error) {
+	if value < 0 || value > maxCount {
+		return 0, refuseAt(at, "`%s` must be zero or above and at most %d; got %d. Fix the value.", key, maxCount, value)
 	}
 
 	return value, nil

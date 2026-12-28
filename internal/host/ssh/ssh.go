@@ -32,9 +32,10 @@ var (
 	// ErrSystemd is returned by Up for a machine that cannot run a transient user unit with a log file.
 	ErrSystemd = errors.New("the machine cannot run jobs as systemd user units")
 	// ErrDraining is returned by Submit for a host that Drain marked.
-	ErrDraining = errors.New("the host is draining and takes no new job. Run resume to take jobs again")
+	ErrDraining = errors.New("the host is draining and takes no new job")
 
 	errJobFields = errors.New("a job needs a name and a command")
+	errDrainText = errors.New("the machine did not say whether it is drained")
 	errWorkRoot  = errors.New("the machine gave a login folder that is not one absolute path")
 )
 
@@ -45,12 +46,26 @@ const (
 	loadedState    = "loaded"
 	logTailBytes   = 16384
 	stateFolder    = ".beehest"
-	drainMarker    = "drain"
 	canceledSuffix = ".canceled"
-	waitingSuffix  = ".waiting"
-	slotsFolder    = "slots"
 	logSuffix      = ".log"
 )
+
+// drainNoteBytes is the most bytes that a read takes of the drain marker. Each note that Drain writes is shorter.
+const drainNoteBytes = "512"
+
+// drainScript makes the marker of a drain with its whole note in one step, and changes no marker that exists. Its arguments are the marker and the line of the note.
+// In the C locale, dash 0.5.13 changes a letter such as "ü" in a value that is no argument of a command: x=$y, x=$(command) and a redirect target. So tee writes the file.
+const drainScript = `printf '%s\n' "$2" | tee "$1.$$" > /dev/null && { ln "$1.$$" "$1" || test -e "$1"; }; rc=$?; rm -f "$1.$$"; exit "$rc"`
+
+// The last line that noteScript prints.
+const (
+	noteOpen    = "open"
+	noteDrained = "drained"
+)
+
+// noteScript prints noteOpen for a host with no drain marker, or the text of the marker and then noteDrained on a line of its own. It fails for a marker that it cannot read. Its argument is the marker.
+// The text goes straight to the output, because a shell variable can change it (see drainScript). The word comes last, because only the read itself says whether the marker is there.
+const noteScript = `if head -c ` + drainNoteBytes + ` "$1"; then printf '\n%s\n' ` + noteDrained + `; elif test -e "$1"; then exit 1; else echo ` + noteOpen + `; fi`
 
 // Host is a machine with systemd that beehest reaches over ssh.
 //
@@ -335,9 +350,12 @@ func (h *Host) upOrDraining(ctx context.Context, root string) (model.HostState, 
 	return model.HostDraining, nil
 }
 
+// drainFile is the path of the drain marker under the work root.
+func drainFile(root string) string { return path.Join(root, stateFolder, host.DrainMarker) }
+
 // draining says whether the drain marker exists. test exits 1 for a file that is not there.
 func (h *Host) draining(ctx context.Context, root string) (bool, error) {
-	result := h.link.Exec(ctx, "test", "-e", path.Join(root, stateFolder, drainMarker))
+	result := h.link.Exec(ctx, "test", "-e", drainFile(root))
 	if err := h.link.Drop(result); err != nil {
 		return false, err
 	}
@@ -457,16 +475,7 @@ func (h *Host) Submit(ctx context.Context, spec model.JobSpec) (model.JobID, err
 		return "", err
 	}
 
-	if err = h.refuseDraining(ctx, root); err != nil {
-		return "", err
-	}
-
-	dir, err := h.stateDir(ctx)
-	if err != nil {
-		return "", err
-	}
-
-	return h.start(ctx, root, dir, spec)
+	return h.start(ctx, root, spec)
 }
 
 // checkSpec refuses a job with no name or no command, a job with a slot that is not valid, and a job with a folder that is not an absolute path.
@@ -482,25 +491,21 @@ func checkSpec(spec model.JobSpec) error {
 	return jobwait.CheckFolder(spec.Folder)
 }
 
-// refuseDraining returns ErrDraining when Drain marked the host.
-func (h *Host) refuseDraining(ctx context.Context, root string) error {
-	draining, err := h.draining(ctx, root)
-	if err != nil {
+// refuseDraining returns ErrDraining when Drain marked the host. The text names the person of the drain and the commands that end it.
+func (h *Host) refuseDraining(ctx context.Context) error {
+	note, draining, err := h.DrainNote(ctx)
+	if err != nil || !draining {
 		return err
 	}
 
-	if draining {
-		return ErrDraining
-	}
-
-	return nil
+	return fmt.Errorf("%w: the host %s is %s. Run `beehest host resume %s`, then `beehest resume <item>`", ErrDraining, h.target(), note, h.target())
 }
 
-// start runs the unit. dir is the state folder under root.
-func (h *Host) start(ctx context.Context, root, dir string, spec model.JobSpec) (model.JobID, error) {
+// start runs the unit of spec, or finds the one that an earlier Submit of the same key started. A drain refuses only a new unit.
+func (h *Host) start(ctx context.Context, root string, spec model.JobSpec) (model.JobID, error) {
 	unit, held, err := h.unitOf(ctx, spec.Key)
 	if err == nil && !held {
-		err = h.runUnit(ctx, root, dir, unit, spec)
+		err = h.startNew(ctx, root, unit, spec)
 	}
 
 	if err != nil {
@@ -510,10 +515,24 @@ func (h *Host) start(ctx context.Context, root, dir string, spec model.JobSpec) 
 	return model.JobID(jobwait.Job{ID: unit, Folder: spec.Folder}.String()), nil
 }
 
+// startNew runs a unit that the host does not hold yet, unless the host is draining.
+func (h *Host) startNew(ctx context.Context, root, unit string, spec model.JobSpec) error {
+	if err := h.refuseDraining(ctx); err != nil {
+		return err
+	}
+
+	dir, err := h.stateDir(ctx)
+	if err != nil {
+		return err
+	}
+
+	return h.runUnit(ctx, root, dir, unit, spec)
+}
+
 // runUnit starts the transient unit that runs the command of spec.
 func (h *Host) runUnit(ctx context.Context, root, dir, unit string, spec model.JobSpec) error {
 	admission := host.Admission{MaxPressure: h.config.MaxMemoryPressure, TargetLoad: h.config.TargetLoad}
-	script := host.SlotWrapAdmitting(spec.Slot, admission, model.ShellQuote(path.Join(dir, slotsFolder, spec.Slot.Class)), model.ShellQuote(path.Join(dir, unit+waitingSuffix)), spec.Command)
+	script := host.GuardedJob{Slot: spec.Slot, Admission: admission, State: dir, Unit: unit, Command: spec.Command}.Script()
 	encoded := base64.StdEncoding.EncodeToString([]byte(script))
 
 	words := []string{
@@ -638,17 +657,47 @@ func (h *Host) base(ctx context.Context, job jobwait.Job) (string, error) {
 	return path.Join(root, stateFolder, job.ID), nil
 }
 
-// Drain makes the host refuse new jobs by a marker file in the state folder. Running jobs finish.
-// It is a file, not a system setting, because beehest changes nothing on the machine beyond its own folder.
-func (h *Host) Drain(ctx context.Context) error {
+// Drain makes the host refuse new jobs by a marker file in the state folder, which holds the note. Running jobs finish, and a job that waits does not start.
+// It is a file, not a system setting, because beehest changes nothing on the machine beyond its own folder. A host that is drained already keeps its first note.
+func (h *Host) Drain(ctx context.Context, note model.DrainNote) error {
 	dir, err := h.stateDir(ctx)
 	if err != nil {
 		return err
 	}
 
-	_, err = h.run(ctx, "touch", "touch", path.Join(dir, drainMarker))
+	_, err = h.run(ctx, "drain", "sh", "-c", drainScript, "sh", path.Join(dir, host.DrainMarker), note.Line())
 
 	return err
+}
+
+// DrainNote returns the note of the drain and whether the host is draining. A marker with no text gives the zero note.
+func (h *Host) DrainNote(ctx context.Context) (model.DrainNote, bool, error) {
+	root, err := h.WorkRoot(ctx)
+	if err != nil {
+		return model.DrainNote{}, false, err
+	}
+
+	out, err := h.run(ctx, "drain note", "sh", "-c", noteScript, "sh", drainFile(root))
+	if err != nil {
+		return model.DrainNote{}, false, err
+	}
+
+	return parseNote(out)
+}
+
+// parseNote reads what noteScript prints: the last line says whether the host is draining, and the text before it is the marker.
+func parseNote(out string) (model.DrainNote, bool, error) {
+	out = strings.TrimSuffix(out, "\n")
+	last := strings.LastIndex(out, "\n") + 1
+
+	switch out[last:] {
+	case noteOpen:
+		return model.DrainNote{}, false, nil
+	case noteDrained:
+		return model.ParseDrainNote(out[:last]), true, nil
+	}
+
+	return model.DrainNote{}, false, errDrainText
 }
 
 // Resume makes the host take jobs again.
@@ -658,7 +707,7 @@ func (h *Host) Resume(ctx context.Context) error {
 		return err
 	}
 
-	_, err = h.run(ctx, "rm", "rm", "-f", path.Join(root, stateFolder, drainMarker))
+	_, err = h.run(ctx, "rm", "rm", "-f", drainFile(root))
 
 	return err
 }

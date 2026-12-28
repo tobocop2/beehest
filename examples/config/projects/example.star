@@ -94,8 +94,9 @@ project(
     #     max_run = "24h",         # the host is deleted after this run time (default "24h"); SkyPilot documents this limit for GPU instances only
     #     disk_floor_gb = 50,      # a host with less free space gets no new job; required
     #     disk_wait_minutes = 10,  # a job under the floor waits this many minutes for space, then is refused (default 0: refused at once)
-    #     slots = {"mutation": 1}, # at most this many host jobs of a class at once, for a command call with slots = "<class>" (default: no class)
-    #     gate_slots = 1,          # at most this many gates build on the host at once, from 1 up (default 1); projects that share a host give the same value
+    #     slots = {"mutation": 1}, # at most this many host jobs of a class at once, for a command call with slots = "<class>" (default: no class); on an ssh host the count "all" gives a job of the class the host alone
+    #     gate_slots = 1,          # at most this many gates build on the host at once, from 0 up (default 1); 0 keeps gates off the host; projects that share a host give the same value
+    #     limits = {"small": {"gate_slots": 1, "slots": {"mutation": 0}}},  # with a list in build_host: the limits of a machine that is smaller than the others; takes gate_slots, slots, target_load, max_memory_pressure and slot_memory, and a count of 0 refuses the class on that host
     #     bank_budget = "20s",     # the bank scan gives each repository this long for all its git calls; a repository that is slower counts as unbanked (default "20s")
     #     lost_job_wait = "60m",   # how long a job that lost its link waits for the proof that it no longer runs; from "1m" to "24h" (default "60m")
     #     lost_after = "5m",       # how long a job gets no answer to a read before the wait ends as lost; above zero (default "5m")

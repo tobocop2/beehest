@@ -41,16 +41,16 @@ def classify(day):
         idle_timeout = CLASSIFY_IDLE_TIMEOUT,
     )
 
-def ask_person(day, why, ask):
+def ask_person(day, why, item):
     """Ask a person to rule on a day with odd labels. A day in a chunk is not asked: it waits for a run of its own."""
-    if not ask:
+    if item == "":
         return DAY.ODD
     ruling = wait("Day %s: %s\nAnswer load to load the day as it is, or skip to leave it out." % (day, why), name = "odd-" + day, choices = ["load", "skip"], timeout = ODD_TIMEOUT)
     if ruling.timed_out:
-        fail("REFUSE: no answer about day %s within %s. The extract stays in the stage. Run beehest resume, then run it again." % (day, ODD_TIMEOUT))
+        fail("REFUSE: no answer about day %s within %s. The extract stays in the stage. To be asked again, run beehest resume %s, then beehest run %s." % (day, ODD_TIMEOUT, item, item))
     return ruling.answer
 
-def load_day(day, backfill, budget, ask = False):
+def load_day(day, backfill, budget, asks_for = ""):
     """Takes one day from the source to the warehouse and returns struct(state, note). It fails only for a step that the engine refuses."""
     ready = run_script(day, "ready", "ready.sh", backfill, budget)
     if ready.rc == RC.READY_OPEN:
@@ -79,7 +79,7 @@ def load_day(day, backfill, budget, ask = False):
     if check.rc > RC.VALIDATE_ODD:
         return failed(day, "validate", check)
     if check.rc == RC.VALIDATE_ODD:
-        answer = ask_person(day, check.stdout.strip(), ask)
+        answer = ask_person(day, check.stdout.strip(), asks_for)
         if answer == DAY.ODD:
             return struct(state = DAY.ODD, note = "%s: %s" % (day, check.stdout.strip()))
         if answer != "load":
@@ -95,7 +95,7 @@ def finish_load(day, backfill, budget, state):
 def main(item):
     job = json.decode(item.body)
     budget = int(job.get("budget_cents", DEFAULT_BUDGET_CENTS))
-    day = load_day(job["day"], job.get("backfill", item.id), budget, ask = True)
+    day = load_day(job["day"], job.get("backfill", item.id), budget, asks_for = item.id)
     if day.state in (DAY.FAILED, DAY.OPEN, DAY.BUDGET):
         fail("REFUSE: %s. Fix the cause. A plain beehest resume replays this stop. To start the item again, run beehest resume %s, then beehest cancel %s, then beehest run %s." % (day.note, item.id, item.id, item.id))
     item_comment(name = "report", id = item.id, key = "report", text = "%s %s at version %s. %s" % (job["day"], day.state, VERSION, day.note))

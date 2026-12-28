@@ -59,8 +59,10 @@ type ExclusiveInput struct {
 	// The step gate:place picks one when the gate leaves the exclusive queue, and the gate then holds it in HostKey. It is empty for every other call.
 	Hosts []string `json:"hosts,omitempty"`
 	// SlotCount is the count of the slot class of a command call or a gate, set when the job is queued. A gate reads it to name its queue, and the rewind of a reopened job reads it too.
-	// A command replay asks Deps.Slots again, so a changed host block gives the replay the new count.
+	// The record of a queued job keeps it, so a change of the host block changes only later jobs.
 	SlotCount int `json:"slot_count,omitempty"`
+	// WholeHost is true for a command call whose slot class takes the whole host, set when the job is queued. The record of a queued job keeps it, as it keeps SlotCount.
+	WholeHost bool `json:"whole_host,omitempty"`
 	// Call is the key of the gate call, such as gate:check, which a dry run reads to script the gate. It is empty in a real run and for a merge, so the record of a real run has no such field.
 	Call     string         `json:"call,omitempty"`
 	Request  CommandRequest `json:"request"`
@@ -290,7 +292,7 @@ func (e *Engine) claimedMerge(ctx context.Context, in ExclusiveInput) (result me
 // claimedCommand runs the program of a command job under the claim of the run that queued it.
 func (e *Engine) claimedCommand(ctx context.Context, in ExclusiveInput) (out CommandOutput, err error) {
 	request := in.placed()
-	request.SlotCount = in.SlotCount
+	request.SlotCount, request.WholeHost = in.SlotCount, in.WholeHost
 
 	err = claimedCall(ctx, e.queuedClaim(in), func(c context.Context) error {
 		out, err = e.deps.Commands.Run(c, request)
@@ -408,7 +410,7 @@ const localKey = hostKeyPrefix + config.LocalHost
 
 // gateHost is the build host whose slots the gate of in takes, or empty when the gate takes none or the run is not a gate.
 // A gate that runs on this machine takes a slot only when the project has a host block for it.
-// A run that never called host_up names none, so the project file gives its default host (Deps.Facts).
+// A run that never called host_up names none, so the project file gives its default host (Deps.Facts), which is a host that takes gates.
 // The engine reads it once, when the gate is queued, and the gate keeps it in HostKey.
 func (e *Engine) gateHost(in ExclusiveInput) string {
 	host, runsOnHost := in.recordedHost()
@@ -418,7 +420,7 @@ func (e *Engine) gateHost(in ExclusiveInput) string {
 
 	project := e.facts(in.Project)
 	if host == "" {
-		host = project.BuildHost
+		host = project.GateHost()
 	}
 
 	if host == config.LocalHost && project.LocalBlock() == nil {
@@ -595,6 +597,7 @@ func (e *Engine) enqueueExclusive(run dbos.Context, in ExclusiveInput) (dbos.Wor
 }
 
 // placeOnHost records the host and the gate slot count in a gate that takes a slot of a host (see gateHost). Any other call stays as it is.
+// A gate whose default build host takes no gates names its host in the request, because a request with no host runs on that default.
 func (e *Engine) placeOnHost(in ExclusiveInput) (ExclusiveInput, error) {
 	host := e.gateHost(in)
 	if host == "" {
@@ -608,6 +611,10 @@ func (e *Engine) placeOnHost(in ExclusiveInput) (ExclusiveInput, error) {
 
 	recorded, _ := in.recordedHost()
 	in.HostKey, in.SlotCount, in.Hosts = hostKeyPrefix+host, count, e.placeCandidates(in, recorded)
+
+	if recorded == "" && host != e.facts(in.Project).BuildHost {
+		return in.withHost(host), nil
+	}
 
 	return in, nil
 }

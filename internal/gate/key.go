@@ -82,8 +82,18 @@ func (g Gate) pinned(ctx context.Context, request Request) (string, bool) {
 }
 
 // host is the whole host definition of the project, so that two projects with the same host name but another machine never share a key.
+// A project whose hosts share one block with limits has the block of each host in the order of its list, so the text is the same whichever host the gate runs on.
 func host(project model.Project) string {
-	return fmt.Sprintf("%+v", project.Host)
+	if !project.LikeHosts {
+		return fmt.Sprintf("%+v", project.Host)
+	}
+
+	blocks := make([]string, len(project.BuildHosts))
+	for i, cluster := range project.BuildHosts {
+		blocks[i] = fmt.Sprintf("%+v", project.ClusterHosts[cluster])
+	}
+
+	return strings.Join(blocks, " ")
 }
 
 // hostName is the build host that the key holds: the name of the host, or for a project whose clusters share one host block the whole list.

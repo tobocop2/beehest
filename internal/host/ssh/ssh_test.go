@@ -43,7 +43,7 @@ func TestSubmit_RunsTheCommandAsATransientUnitThatKeepsItsResult(t *testing.T) {
 
 	u := m.Units["beehest-n1"]
 	require.NotNil(t, u)
-	assert.Equal(t, `echo "$$ ${HOME} %h"; exit 3`, u.Command, "the command reaches the unit byte for byte")
+	assert.Equal(t, `echo "$$ ${HOME} %h"; exit 3`, u.Job(), "the command reaches the unit byte for byte")
 
 	root := sshtest.Root + "/work"
 	assert.Equal(t, []string{
@@ -92,7 +92,7 @@ func TestSubmit_ADrainingHostTakesNoJob(t *testing.T) {
 	m := sshtest.New(hosttest.Working)
 	h, _, _ := newHost(t, m, config())
 
-	require.NoError(t, h.Drain(t.Context()))
+	require.NoError(t, h.Drain(t.Context(), model.DrainNote{}))
 
 	_, err := h.Submit(t.Context(), model.JobSpec{Name: "x", Command: "x"})
 
@@ -295,6 +295,7 @@ func TestWait_AUnitInTheMiddleOfAChangeIsStillRunning(t *testing.T) {
 				}
 
 				m.Units[string(id)].Raw = []string{rec(tc.active, tc.sub), rec(tc.active, tc.sub), end}
+				m.Calls = nil // the submit read the drain marker, which is no poll
 				m.Files[sshtest.Root+"/work/.beehest/"+string(id)+".canceled"] = marker
 
 				state, err := h.Wait(t.Context(), id)
@@ -426,6 +427,7 @@ func TestWait_AnActivatingUnitIsPendingAndARunningUnitIsRunning(t *testing.T) {
 		"LoadState=loaded\nActiveState=activating\nSubState=start\nResult=success\nExecMainCode=0\nExecMainStatus=0\n",
 		sshtest.Running, sshtest.Succeeded,
 	}
+	m.Calls = nil // the submit read the drain marker, which is no poll
 
 	state, err := h.Wait(t.Context(), id)
 

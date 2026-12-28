@@ -56,7 +56,8 @@ date +%s > "$bh_d/../.admit.at"; exec 8>&-; return 0
 }
 `
 
-// Admission limits the start of a job by the load and the memory pressure of the host. A zero value limits nothing.
+// Admission limits the start of a job by the load and the memory pressure of the host. A zero value limits nothing. A job waits with no slot lock and holds the admit lock only inside each check.
+// It starts only when each figure is readable and at most its limit, and no other job started in the last admitSettleSeconds seconds. The admit files sit beside the class folders, so every class shares them.
 type Admission struct {
 	// MaxPressure is the highest memory pressure in percent, the avg10 of the some line, at which a job starts. Zero turns it off.
 	MaxPressure int
@@ -101,26 +102,11 @@ func orDefault(name, fallback string) string {
 // the folder that holds the lock files of the class, and the file that exists while the job waits. A job with no slot gets the command as it is.
 // The command runs as a child of the script, so the lock stays held until the command and its children end.
 func SlotWrap(slot model.Slot, folder, marker, command string) string {
-	return SlotWrapAdmitting(slot, Admission{}, folder, marker, command)
-}
-
-// SlotWrapAdmitting is SlotWrap for a job that also waits while the host is over the limits of admission. The job waits in the same retry loop, holding no slot lock and holding the admit lock only inside each check,
-// and takes a slot only when the load and the pressure are readable and under their limits and no other job started in the last admitSettleSeconds seconds.
-// An admission that limits nothing gives the script of SlotWrap. The admit files sit beside the folder of the class, so every class of the host shares them.
-func SlotWrapAdmitting(slot model.Slot, admission Admission, folder, marker, command string) string {
 	if !slot.Limited() {
 		return command
 	}
 
 	args := []any{folder, marker, slot.Count, slot.Class, slotRetrySeconds}
-	loop := fmt.Sprintf(slotLoop, args...)
-	script := fmt.Sprintf(slotHead, args...)
 
-	if admission.On() {
-		script += admission.function(loop) + "until bh_try"
-	} else {
-		script += "until " + loop
-	}
-
-	return script + fmt.Sprintf(slotWait, args...) + command
+	return fmt.Sprintf(slotHead, args...) + "until " + fmt.Sprintf(slotLoop, args...) + fmt.Sprintf(slotWait, args...) + command
 }

@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/host/hosttest"
 	"github.com/tobocop2/beehest/internal/host/sshtest"
 	"github.com/tobocop2/beehest/internal/model"
@@ -99,6 +100,26 @@ func TestMachine_Files(t *testing.T) {
 	assert.Equal(t, 0, call(m, "test", "-e", "/d").ExitCode)
 }
 
+func TestMachine_AFileMadeWithNoOverwriteKeepsItsFirstTextUntilItIsRemoved(t *testing.T) {
+	t.Parallel()
+
+	m := sshtest.New(hosttest.Working)
+	create := func(text string) model.CommandResult {
+		return call(m, "sh", "-c", `ln "$1.$$" "$1"`, "sh", "/d/m", text)
+	}
+	read := func() string { return call(m, "sh", "-c", "echo open", "sh", "/d/m").Stdout }
+
+	assert.Equal(t, 0, create("first").ExitCode)
+	assert.Equal(t, 0, call(m, "test", "-e", "/d/m").ExitCode)
+	assert.Equal(t, 0, create("second").ExitCode)
+	assert.Equal(t, "first\n\ndrained\n", read(), "the second call changes nothing")
+
+	call(m, "rm", "-f", "/d/m")
+	assert.Equal(t, "open\n", read())
+	create("third")
+	assert.Equal(t, "third\n\ndrained\n", read())
+}
+
 func TestMachine_StrictFoldersRefusesATouchIntoAFolderThatWasNeverMade(t *testing.T) {
 	t.Parallel()
 
@@ -141,6 +162,19 @@ func TestMachine_AUnitReadsRunningThenItsResult(t *testing.T) {
 }
 
 // A command that did not travel as base64 is not the command that was sent: the machine marks it, so a plain `sh -c <text>` regression is seen.
+func TestMachine_AGuardedJobEndsAsItsOwnCommandDoes(t *testing.T) {
+	t.Parallel()
+
+	m := sshtest.New(hosttest.Working)
+	guarded := host.GuardedJob{State: "/s", Unit: "u1", Command: hosttest.FailingCommand}
+	submit(m, "u1", guarded.Script())
+
+	assert.Equal(t, guarded.Script(), m.Units["u1"].Command, "the unit keeps the whole script")
+	assert.Equal(t, hosttest.FailingCommand, m.Units["u1"].Job())
+	assert.Contains(t, observe(m, "u1"), "SubState=running")
+	assert.Contains(t, observe(m, "u1"), "ActiveState=failed")
+}
+
 func TestMachine_AnUndecodableCommandIsMarkedAndNeverEqualToTheText(t *testing.T) {
 	t.Parallel()
 

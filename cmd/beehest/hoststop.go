@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/tobocop2/beehest/internal/config"
 	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/host/program"
 	"github.com/tobocop2/beehest/internal/model"
@@ -23,6 +24,8 @@ type hostStop struct {
 	programs program.Programs
 	// credentials checks that the project declares a build host with credentials = "none" and that each such cluster passes the credential check.
 	credentials func(ctx context.Context, project string) error
+	// block is the host block of a cluster that the project declares, or nil when it has none.
+	block func(project, cluster string) *model.HostConfig
 }
 
 // CheckCredentials returns nil only when the project declares a build host with credentials = "none" and each such cluster passes the credential check. It connects to no host.
@@ -226,29 +229,43 @@ func (s hostStop) Teardown(ctx context.Context, project, cluster string) error {
 	return banking.Teardown(ctx)
 }
 
-// Ready says whether the cluster takes a new job: it is up and its disk holds the floor of the project. A project with no host block has no host that takes a job.
-// A host that cannot be read gives an error that names the host and the fix.
-func (s hostStop) Ready(ctx context.Context, project, cluster string) (bool, error) {
+// Candidates reads each cluster once for the placement of a gate. The limits of a candidate are those of its own host block. A project with no host block has no host that takes a job.
+// A host that cannot be built keeps the reason.
+func (s hostStop) Candidates(ctx context.Context, project string, clusters []string) []host.Candidate {
+	asked := make([]host.Asked, len(clusters))
+	for i, cluster := range clusters {
+		asked[i] = s.asked(project, cluster)
+	}
+
+	return host.ReadCandidates(ctx, asked, host.ReadTimeout)
+}
+
+// asked is the host of the cluster with its limits.
+func (s hostStop) asked(project, cluster string) host.Asked {
+	asked := host.Asked{Name: cluster}
+
 	chosen, err := s.programs.Resolve(project, cluster)
 	if err != nil {
-		return false, err
+		asked.Err = err
+
+		return asked
 	}
 
-	h, err := s.programs.Hosts(project, chosen)
-	if errors.Is(err, errNoHost) {
-		return false, nil
+	asked.Host, err = s.programs.Hosts(project, chosen)
+	if err != nil && !errors.Is(err, errNoHost) {
+		asked.Err = err
 	}
 
-	if err != nil {
-		return false, err
+	if block := s.block(project, chosen); block != nil {
+		asked.Limits = admissionOf(block)
 	}
 
-	ready, err := host.Ready(ctx, h)
-	if err != nil {
-		return false, fmt.Errorf("cannot read host %s of project %s: check that it answers: %w", chosen, project, err)
-	}
+	return asked
+}
 
-	return ready, nil
+// blocksOf gives the host block of a cluster of a project, or nil when the config holds none.
+func blocksOf(projects map[string]config.Project) func(project, cluster string) *model.HostConfig {
+	return func(project, cluster string) *model.HostConfig { return projects[project].HostOf(cluster) }
 }
 
 // LostProof stops the job of a gate whose wait ended as lost, on the cluster that the job ran on, and reads whether it can no longer run.

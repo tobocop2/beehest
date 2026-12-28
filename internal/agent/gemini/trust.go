@@ -17,6 +17,9 @@ const trustVar = "GEMINI_CLI_TRUST_WORKSPACE"
 // settingsName is the name of a settings file in settingsFolder.
 const settingsName = "settings.json"
 
+// serverLogin is the settings of a sandboxed run of a runner with a model server: the one login method with which Gemini calls that server.
+const serverLogin = `{"security":{"auth":{"selectedType":"gemini-api-key"}}}`
+
 // workConfig returns the file or folder of the work folder dir that a trusted Gemini loads as configuration and that can change what the run does, or "" for none:
 // the settings of the project, with their hooks and servers, its own agents and its own commands. A path that cannot be checked counts too.
 func workConfig(dir string) string {

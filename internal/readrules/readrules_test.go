@@ -67,6 +67,7 @@ var rules = map[string]rule{
 	"internal/merge.Approvals.Reviews":        {Proof: mergeProof, Needle: "Reviews"},
 	"cmd/beehest.claimResolver.TrackerOf":     {Proof: "TestClaims_AnOwnerReadThatFailsGivesNoIssueNumber", Needle: "failing"},
 	"cmd/beehest.prober.Probe":                {Proof: "TestReadiness_ABuildHostThatGivesNoAnswerIsNeverAPass", Needle: "not reached"},
+	"cmd/beehest.drainHost.DrainNote":         {Proof: "TestHostDrain_ANoteThatCannotBeReadIsAnErrorBesideTheChange", Needle: "noteErr"},
 	"cmd/beehest.approvalReads.PRView":        {Proof: landProof, Needle: "PRView"},
 	"cmd/beehest.approvalReads.Committers":    {Proof: landProof, Needle: "Committers"},
 	"cmd/beehest.approvalReads.Reviews":       {Proof: landProof, Needle: "Reviews"},
@@ -128,8 +129,6 @@ var rules = map[string]rule{
 	"internal/flow.logins.Reset":            {Proof: "TestRateLimit_AFailedUsageReadFailsTheStepAndNamesTheLogin", Needle: "resetErr"},
 	"internal/flow.trees.Heads":             {Proof: "TestRemoveTree_KeepsTheTreeWhenTheBranchesOfTheRemoteCannotBeRead", Needle: "headsErr"},
 
-	"internal/flow.hostKeeper.Ready":     {Proof: "TestPlaceOnHost_AHostThatCannotBeReadIsSkipped", Needle: "readErr"},
-	"internal/host.readier.Ready":        {Proof: "TestReady_AStatusThatFailsIsAnErrorWithItsCause", Needle: "statusErr"},
 	"internal/flow.hostKeeper.LostProof": {Proof: "TestLostJob_AProofReadThatFailsFailsTheGate", Needle: "proofErr"},
 	"internal/flow.hostKeeper.Absent":    {Proof: "TestGateHost_AGateOnAHostThatCannotBeReadEndsWithTheErrorOfTheDiskRead", Needle: "unreadable"},
 	"internal/flow.hostKeeper.Sized":     {Proof: "TestGateStart_AGateThatAnOlderBuildRecordedEndsWithTheErrorOfASizeTableThatCannotBeRead", Needle: "sizedErr"},
@@ -144,6 +143,8 @@ var rules = map[string]rule{
 	// Methods that start, create or record something. The error is the result of the action, not a read that a guard depends on.
 	"internal/agent.Caller.Call":          {Exempt: doesWork},
 	"internal/cli.Runner.RunFile":         {Exempt: doesWork},
+	"internal/cli.HostDrains.Drain":       {Exempt: doesWork},
+	"internal/cli.HostDrains.Resume":      {Exempt: doesWork},
 	"internal/cli.Starting.JoinRun":       {Exempt: doesWork},
 	"internal/cli.Messaging.Answer":       {Exempt: doesWork},
 	"internal/cli.Messaging.AnswerWithin": {Exempt: doesWork},
@@ -156,6 +157,7 @@ var rules = map[string]rule{
 	"internal/flow.hostKeeper.Up":         {Exempt: doesWork},
 	"internal/flow.writer.Create":         {Exempt: doesWork},
 	"internal/flow.treeMaker.Ensure":      {Exempt: doesWork},
+	"internal/flow.treeMaker.Holds":       {Exempt: "the read only decides a stop; a clone that cannot be read gives no stop (TestClaimStop_ARemoteThatCannotBeReadIsNoStop)"},
 	"internal/forge.Opener.CreatePR":      {Exempt: doesWork},
 	"internal/forge.Syncer.MergeBranch":   {Exempt: doesWork},
 	"internal/merge.Poster.Post":          {Exempt: doesWork},

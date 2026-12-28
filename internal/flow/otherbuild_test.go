@@ -122,8 +122,8 @@ func agentStarts(h *harness, item string) int {
 	return starts
 }
 
-// loseEngineLock ends the connection that holds the engine lock of the database, and leaves the lock free. The engine goes on without it, as a released build does after a lost network.
-// Another session waits for the lock during the cut and gets it, so an engine that asks for its lock again is refused. The lock is free only after such an engine gave up.
+// loseEngineLock ends the connection that holds the engine lock of the database, waits until the engine knows that it lost the database, and leaves the lock free.
+// Another session waits for the lock during the cut and gets it, so the engine is refused when it asks for its lock again. The engine itself ends no run: its command stops it, and a test that does not stop it has an engine that works on, as a released build does after a lost network.
 func loseEngineLock(t *testing.T, engine *Engine, database config.Database) {
 	t.Helper()
 
@@ -153,9 +153,7 @@ func loseEngineLock(t *testing.T, engine *Engine, database config.Database) {
 	storetest.Exec(t, database, `SELECT pg_terminate_backend(pid, 10000)`+sessions+` AND granted`, engineLockKey)
 	require.NoError(t, receive(t, taken))
 
-	if watch, ok := any(engine).(interface{ Lost() <-chan struct{} }); ok {
-		receive(t, watch.Lost())
-	}
+	receive(t, engine.Lost())
 
 	_, err = other.Exec(t.Context(), `SELECT pg_advisory_unlock($1)`, engineLockKey)
 	require.NoError(t, err)
@@ -592,9 +590,7 @@ func TestOtherBuild_AnOldEngineThatLostItsLockStillRunsItsAgentOnce(t *testing.T
 	old, err := NewEngine(t.Context(), h.opts, h.deps())
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		if err := old.Shutdown(t.Context()); err != nil {
-			assert.ErrorContains(t, err, "another engine took this database", "an engine may say at its stop that it lost the lock, and nothing else")
-		}
+		assert.ErrorContains(t, old.Shutdown(context.WithoutCancel(t.Context())), "another engine took this database")
 	})
 	require.NoError(t, old.Launch())
 

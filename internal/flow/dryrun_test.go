@@ -25,6 +25,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/exectest"
 	gatepkg "github.com/tobocop2/beehest/internal/gate"
+	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/landing"
 	"github.com/tobocop2/beehest/internal/merge"
 	"github.com/tobocop2/beehest/internal/model"
@@ -392,7 +393,7 @@ func TestDryRun_TheStepListOfThePipelineOfTheExampleIsComplete(t *testing.T) {
 	t.Parallel()
 
 	assert.Equal(t, []string{
-		"origin", "claim", "item", "hold:start", "facts#1", "DBOS.patch-foreign-route", "pr_read:route#1", "preflight:intake#1", "pr_read:intake#2", "pr_history:history#1", "earlier_calls:spent-fix-scoped-1#1", "earlier_calls:spent-scoped-review-implement#2", "item_read:parent#1", "DBOS.patch-foreign-judgement", "item_read:origin#2", "DBOS.patch-claim-audit", "DBOS.patch-commit-address", "command:commit-address#1", "DBOS.patch-domain-audit", "login#1",
+		"origin", "claim", "item", "hold:start", "facts#1", "DBOS.patch-foreign-route", "pr_read:route#1", "preflight:intake#1", "pr_read:intake#2", "DBOS.patch-remote-branch", "remote_branch:intake#1", "pr_history:history#1", "earlier_calls:spent-fix-scoped-1#1", "earlier_calls:spent-scoped-review-implement#2", "item_read:parent#1", "DBOS.patch-foreign-judgement", "item_read:origin#2", "DBOS.patch-claim-audit", "DBOS.patch-commit-address", "command:commit-address#1", "DBOS.patch-domain-audit", "login#1",
 		"agent:domain-audit#1/render", "agent:domain-audit#1/clear1", "phase", "DBOS.getResult", "agent:domain-audit#1/read1",
 		"agent:plan#2/render", "agent:plan#2/clear1", "phase", "DBOS.getResult", "agent:plan#2/read1",
 		"DBOS.patch-draft-text", "agent:implement#3/start", "agent:implement#3/render", "agent:implement#3/clear1", "phase", "DBOS.getResult", "agent:implement#3/read1", "agent:implement#3/commit",
@@ -413,7 +414,7 @@ func TestDryRun_TheStepListOfThePipelineOfTheExampleWithACIWaitHoldsTheReadBefor
 	ciWait := WithVars(with(dryRoundVars(nil), map[string]any{"ci_wait": map[string]any{"require": []any{}, "every": "1s", "rounds": json.Number("3")}}))
 
 	assert.Equal(t, []string{
-		"origin", "claim", "item", "hold:start", "facts#1", "DBOS.patch-foreign-route", "pr_read:route#1", "preflight:intake#1", "pr_read:intake#2", "pr_history:history#1", "earlier_calls:spent-fix-scoped-1#1", "earlier_calls:spent-scoped-review-implement#2", "item_read:parent#1", "DBOS.patch-foreign-judgement", "item_read:origin#2", "DBOS.patch-claim-audit", "DBOS.patch-commit-address", "command:commit-address#1", "DBOS.patch-domain-audit", "login#1",
+		"origin", "claim", "item", "hold:start", "facts#1", "DBOS.patch-foreign-route", "pr_read:route#1", "preflight:intake#1", "pr_read:intake#2", "DBOS.patch-remote-branch", "remote_branch:intake#1", "pr_history:history#1", "earlier_calls:spent-fix-scoped-1#1", "earlier_calls:spent-scoped-review-implement#2", "item_read:parent#1", "DBOS.patch-foreign-judgement", "item_read:origin#2", "DBOS.patch-claim-audit", "DBOS.patch-commit-address", "command:commit-address#1", "DBOS.patch-domain-audit", "login#1",
 		"agent:domain-audit#1/render", "agent:domain-audit#1/clear1", "phase", "DBOS.getResult", "agent:domain-audit#1/read1",
 		"agent:plan#2/render", "agent:plan#2/clear1", "phase", "DBOS.getResult", "agent:plan#2/read1",
 		"DBOS.patch-draft-text", "agent:implement#3/start", "agent:implement#3/render", "agent:implement#3/clear1", "phase", "DBOS.getResult", "agent:implement#3/read1", "agent:implement#3/commit",
@@ -439,7 +440,7 @@ func TestDryRun_TheStepListOfThePipelineOfTheExampleWithALedgerFolderHoldsTheAdm
 	t.Parallel()
 
 	assert.Equal(t, []string{
-		"origin", "claim", "item", "hold:start", "facts#1", "DBOS.patch-foreign-route", "pr_read:route#1", "preflight:intake#1", "pr_read:intake#2", "pr_history:history#1", "earlier_calls:spent-fix-scoped-1#1", "earlier_calls:spent-scoped-review-implement#2", "item_read:parent#1", "DBOS.patch-foreign-judgement", "item_read:origin#2", "DBOS.patch-claim-audit", "DBOS.patch-commit-address", "command:commit-address#1", "DBOS.patch-domain-audit", "login#1",
+		"origin", "claim", "item", "hold:start", "facts#1", "DBOS.patch-foreign-route", "pr_read:route#1", "preflight:intake#1", "pr_read:intake#2", "DBOS.patch-remote-branch", "remote_branch:intake#1", "pr_history:history#1", "earlier_calls:spent-fix-scoped-1#1", "earlier_calls:spent-scoped-review-implement#2", "item_read:parent#1", "DBOS.patch-foreign-judgement", "item_read:origin#2", "DBOS.patch-claim-audit", "DBOS.patch-commit-address", "command:commit-address#1", "DBOS.patch-domain-audit", "login#1",
 		"agent:domain-audit#1/render", "agent:domain-audit#1/clear1", "phase", "DBOS.getResult", "agent:domain-audit#1/read1",
 		"agent:plan#2/render", "agent:plan#2/clear1", "phase", "DBOS.getResult", "agent:plan#2/read1",
 		"command:admit-implement#2",
@@ -458,7 +459,7 @@ func TestDryRun_TheStepListOfThePipelineOfTheExampleWithARedGateHoldsTheFixRound
 	t.Parallel()
 
 	assert.Equal(t, []string{
-		"origin", "claim", "item", "hold:start", "facts#1", "DBOS.patch-foreign-route", "pr_read:route#1", "preflight:intake#1", "pr_read:intake#2", "pr_history:history#1", "earlier_calls:spent-fix-scoped-1#1", "earlier_calls:spent-scoped-review-implement#2", "item_read:parent#1", "DBOS.patch-foreign-judgement", "item_read:origin#2", "DBOS.patch-claim-audit", "DBOS.patch-commit-address", "command:commit-address#1", "DBOS.patch-domain-audit", "login#1",
+		"origin", "claim", "item", "hold:start", "facts#1", "DBOS.patch-foreign-route", "pr_read:route#1", "preflight:intake#1", "pr_read:intake#2", "DBOS.patch-remote-branch", "remote_branch:intake#1", "pr_history:history#1", "earlier_calls:spent-fix-scoped-1#1", "earlier_calls:spent-scoped-review-implement#2", "item_read:parent#1", "DBOS.patch-foreign-judgement", "item_read:origin#2", "DBOS.patch-claim-audit", "DBOS.patch-commit-address", "command:commit-address#1", "DBOS.patch-domain-audit", "login#1",
 		"agent:domain-audit#1/render", "agent:domain-audit#1/clear1", "phase", "DBOS.getResult", "agent:domain-audit#1/read1",
 		"agent:plan#2/render", "agent:plan#2/clear1", "phase", "DBOS.getResult", "agent:plan#2/read1",
 		"DBOS.patch-draft-text", "agent:implement#3/start", "agent:implement#3/render", "agent:implement#3/clear1", "phase", "DBOS.getResult", "agent:implement#3/read1", "agent:implement#3/commit",
@@ -1345,9 +1346,7 @@ func TestDryFakes_TheQueueTheHostsTheMergerAndTheBatchHostAnswerFromFixedValues(
 	assert.Empty(t, proof.Kind)
 	assert.Equal(t, noHostReader, proof.Note)
 
-	ready, err := dryHosts{}.Ready(ctx, "p", "c")
-	require.NoError(t, err)
-	assert.True(t, ready)
+	assert.Equal(t, []host.Candidate{{Name: "c", Ready: true}, {Name: "d", Ready: true}}, dryHosts{}.Candidates(ctx, "p", []string{"c", "d"}))
 
 	require.NoError(t, dryHosts{}.CheckCredentials(ctx, "p"))
 

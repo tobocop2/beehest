@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+
+	"github.com/tobocop2/beehest/internal/config"
 )
 
 // redactingHandler removes secrets from the message and the attributes of every record before the inner handler writes it.
@@ -16,6 +18,16 @@ type redactingHandler struct {
 // newLogger returns a logger that writes text records at INFO or above to out, with secrets removed. The redactor it gets serves every record.
 func newLogger(out io.Writer, redact func(string) string) *slog.Logger {
 	return slog.New(redactingHandler{inner: slog.NewTextHandler(out, &slog.HandlerOptions{Level: slog.LevelInfo}), redact: redact})
+}
+
+// newStoreLogger is newLogger for the owner of a store. On Postgres an outage of the database writes each connection error once and then a count, and the outage it returns holds that count.
+func newStoreLogger(out io.Writer, redact func(string) string, database config.Database) (*slog.Logger, *outage) {
+	seen, logger := &outage{}, newLogger(out, redact)
+	if database.Postgres() {
+		logger = slog.New(outageHandler{inner: logger.Handler(), seen: seen})
+	}
+
+	return logger, seen
 }
 
 func (h redactingHandler) Enabled(ctx context.Context, level slog.Level) bool {
