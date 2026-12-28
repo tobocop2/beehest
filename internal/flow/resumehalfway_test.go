@@ -74,6 +74,15 @@ func stopAt(t *testing.T, client *Client, writes int, resume func() error) []str
 	return store.wrote
 }
 
+// reopenAlone opens the first child of the run again and leaves the run as it ended, so the child gets an end that the run did not record.
+func reopenAlone(t *testing.T, client *Client) {
+	t.Helper()
+
+	child, err := client.row(childOne)
+	require.NoError(t, err)
+	require.NoError(t, client.reopenClaimed(child))
+}
+
 // halfRig is a run whose items run the command "child". The first runs of that command fail, each with its own text, and hold keeps the command open while it is set.
 type halfRig struct {
 	*againRig
@@ -563,12 +572,9 @@ func TestResumeHalfway_AnItemThatWaitsForAnotherBuildIsNotWaitedFor(t *testing.T
 		rig := newHalfRig(t, base, map[string]int{"21": 1})
 		rig.start(t, halfShapes()["one item"].flow)
 		require.NoError(t, rig.engine.Shutdown(t.Context()))
+		reopenAlone(t, rig.client)
 
-		child, err := rig.client.row(childOne)
-		require.NoError(t, err)
-		require.NoError(t, rig.client.reopenClaimed(child))
-
-		_, err = rig.h.client(t, otherBuild).ResumeRun(testItem, true, false)
+		_, err := rig.h.client(t, otherBuild).ResumeRun(testItem, true, false)
 		require.NoError(t, err)
 
 		rig.h.opts.Version = otherBuild

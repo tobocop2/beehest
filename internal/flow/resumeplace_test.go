@@ -365,7 +365,8 @@ func TestResumePlace_OneResumeOnThisFileEndsARefusalAtEachDepth(t *testing.T) {
 					require.NoError(t, err)
 
 					_, err = resultOfHandle(t, engine.ctx, child)
-					require.ErrorContains(t, err, "changed since the run started", "child %d", item)
+					require.Error(t, err, "child %d", item)
+				require.NotContains(t, err.Error(), "changed since the run started", "the refused run opens no child: %d", item)
 				}
 
 				require.NoError(t, client.ResumeOnThisFile(testItem))
