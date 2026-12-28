@@ -20,6 +20,10 @@ pool(
     five_hour = 90,
     seven_day = 95,
 )
+# usage_window() declares a usage window that beehest counts itself, for an agent that reports no usage (opencode, for example).
+# The window is a cell of a fixed grid that starts at the anchor and repeats every `hours`; budget is the amount that is 100 percent, in unit (usd or calls).
+# max is the default cap in percent, and pool(<name> = N) sets it. A step with a `fallback` runs on its free model while the window is spent.
+# usage_window(agent = "opencode", name = "go_five_hour", hours = 5, budget = 12.0, unit = "usd", max = 90)
 
 # max_concurrent in agents() is the global limit on agent processes. A laptop wants 2, a
 # build host more. Each login runs one agent at a time on each queue, so a review step and an implement step of one login can run at once. The argument is optional; the default is 2.

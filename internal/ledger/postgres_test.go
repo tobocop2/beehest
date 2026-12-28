@@ -48,6 +48,19 @@ func TestOpen_APostgresAddressHoldsTheTablesInTheSchemaBeehestAndMakesNoLedgerFi
 	assert.Equal(t, schemaVersion, version)
 }
 
+func TestOpen_RefusesAPostgresLedgerOfAnEarlierVersion(t *testing.T) {
+	t.Parallel()
+
+	database := storetest.NewPostgres(t)
+	held := openLedgerOn(t, database, t.TempDir())
+
+	_, err := held.DB().ExecContext(t.Context(), `UPDATE beehest_schema SET version = 3 WHERE store = $1`, storeName)
+	require.NoError(t, err)
+
+	_, err = Open(t.Context(), database, t.TempDir())
+	require.ErrorContains(t, err, "the ledger store has schema version 3, and this build knows version 4. Use a build that knows version 3")
+}
+
 func TestBeginRound_APostgresInsertThatBreaksAKeyOnceIsTriedAgainAndReturnsTheRound(t *testing.T) {
 	t.Parallel()
 

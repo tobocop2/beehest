@@ -45,6 +45,7 @@ func TestAgents_ATimedOutStepCostsWhatTheCLIReportsAsAnEstimate(t *testing.T) {
 	assert.InDelta(t, 0.2232, result.Cost, 1e-12)
 	assert.True(t, result.Estimated)
 	assert.False(t, result.Partial)
+	assert.InDelta(t, 0.2232, result.ReportedAfterStop, 1e-12, "the dollars are a report of the CLI, although the caps count them as an estimate")
 }
 
 func TestAgents_ALowerCostAfterTheStopDoesNotReplaceAHigherOne(t *testing.T) {

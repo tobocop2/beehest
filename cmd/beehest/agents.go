@@ -407,7 +407,12 @@ func (a agents) runCosted(ctx context.Context, tap *sessionTap, spec agent.Spec,
 		tap.keepFirst()
 	}
 
-	result.Spend = stopMarks(tap.spent(modelName, result.Streamed), result.Closing, tap.reported())
+	spend := tap.spent(modelName, result.Streamed)
+	if result.Closing == agent.ClosedWithCost && !spend.Estimated {
+		result.ReportedAfterStop = spend.Cost
+	}
+
+	result.Spend = stopMarks(spend, result.Closing, tap.reported())
 
 	return result
 }

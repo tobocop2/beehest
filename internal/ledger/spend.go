@@ -22,7 +22,9 @@ type Call struct {
 	Item        string
 	PullRequest int
 	Name        string
-	At          time.Time
+	// Login is the name of the login that runs the call.
+	Login string
+	At    time.Time
 	// Bound is the most dollars that the execution can spend. It is not valid for an execution with no such limit.
 	Bound sql.NullFloat64
 }
@@ -81,9 +83,7 @@ func (l *Ledger) StartCall(ctx context.Context, call Call) error {
 		}
 	}()
 
-	err := l.write(ctx,
-		`INSERT INTO spend (call, tree, run_id, step, session, item, pull_request, call_name, cost, at) VALUES ($1, $2, $3, $4, '', $5, $6, $7, $8, $9)`,
-		call.ID, call.Tree, call.Run, call.Step, call.Item, call.PullRequest, call.Name, call.Bound, call.At.UnixMilli())
+	err := l.insertCall(ctx, call)
 	if err != nil {
 		return fmt.Errorf("record the agent call %s in the ledger: %w", call.ID, err)
 	}
@@ -91,6 +91,60 @@ func (l *Ledger) StartCall(ctx context.Context, call Call) error {
 	written = true
 
 	return nil
+}
+
+// insertCall writes the spend row of the call and the row of its login in one transaction. The limit of the ledger covers both.
+func (l *Ledger) insertCall(ctx context.Context, call Call) error {
+	ctx, cancel := context.WithTimeout(ctx, l.writeLimit)
+	defer cancel()
+
+	tx, err := l.writes.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+
+	defer tx.Rollback() //nolint:errcheck // a transaction that committed answers ErrTxDone, and one that failed has nothing to keep
+
+	if err = insertRows(ctx, tx, call); err != nil {
+		return err
+	}
+
+	return tx.Commit()
+}
+
+// insertRows writes the two rows of the call.
+func insertRows(ctx context.Context, tx *sql.Tx, call Call) error {
+	_, err := tx.ExecContext(ctx,
+		`INSERT INTO spend (call, tree, run_id, step, session, item, pull_request, call_name, cost, at) VALUES ($1, $2, $3, $4, '', $5, $6, $7, $8, $9)`,
+		call.ID, call.Tree, call.Run, call.Step, call.Item, call.PullRequest, call.Name, call.Bound, call.At.UnixMilli())
+	if err != nil {
+		return err
+	}
+
+	_, err = tx.ExecContext(ctx, `INSERT INTO spend_login (call, login) VALUES ($1, $2)`, call.ID, call.Login)
+
+	return err
+}
+
+// Use is one recorded call of a login: the time it started and its cost. A call with no cost has Cost 0.
+type Use struct {
+	At   time.Time
+	Cost float64
+}
+
+// UsesOf lists the executions of the login that started at since or later and that this process does not run now.
+func (l *Ledger) UsesOf(ctx context.Context, login string, since time.Time) ([]Use, error) {
+	executions, _, err := l.executions(ctx, spendRows+`call IN (SELECT call FROM spend_login WHERE login = $1) AND at >= $2`, login, since.UnixMilli())
+	if err != nil {
+		return nil, fmt.Errorf("list the calls of the login %s in the ledger: %w", login, err)
+	}
+
+	uses := make([]Use, 0, len(executions))
+	for _, execution := range executions {
+		uses = append(uses, Use{At: execution.At, Cost: execution.Cost.Float64})
+	}
+
+	return uses, nil
 }
 
 // EndCall sets the session and the cost of the execution id. A cost that is not valid makes the cost unknown. An empty session marks an execution that was lost.

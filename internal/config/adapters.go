@@ -78,6 +78,8 @@ type Entry struct {
 	Idle bool
 	// StartsWithOwnerCredentials is true for a host provider whose own start tool can forward the agent of the owner or copy the cloud credentials of the owner to the machine. Such a provider refuses credentials = "none".
 	StartsWithOwnerCredentials bool
+	// NoCost is true for an agent whose runs report no cost, so a counted window of that agent cannot use the unit usd.
+	NoCost bool
 	// Admission is true for a host provider whose jobs wait for a slot while the host is over its load or memory pressure, and whose job unit takes a soft memory limit.
 	// Only such a provider takes host.max_memory_pressure, host.target_load and host.slot_memory.
 	Admission bool

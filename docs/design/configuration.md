@@ -54,6 +54,34 @@ A key that no agent declares is refused, and the message lists the names. A key 
 
 The override of a window is `BEEHEST_POOL_<NAME>_MAX`, with the name of the window in upper case.
 
+### `usage_window(...)`
+
+`usage_window(...)` declares a usage window that beehest counts from its own ledger, for an agent whose CLI reports no usage. Call it once for each window. An agent that reports its own usage is refused: the engine never replaces a reading that the CLI gives.
+
+The window is one cell of a fixed grid that starts at `anchor` and repeats every `hours`. The calls of a login that started in the current cell are counted against `budget`. A call that still runs is not counted. A finished call with no recorded cost adds nothing to a `usd` window, so the percent of that window can be too low. The reset time is the end of the cell. The percent goes through the same pick and the same cap as a reported window: `pool(<name> = N)` sets the cap, and `BEEHEST_POOL_<NAME>_MAX` overrides it.
+
+| Key | Meaning | Default and limits |
+| --- | --- | --- |
+| `agent` | Required. The agent whose calls are counted. | An agent that reports no usage. |
+| `name` | Required. The name of the window. | A name that no other agent declares with another default. |
+| `hours` | Required. The length of the window in hours. | From 0.01 to 720. |
+| `budget` | Required. The amount that is 100 percent, in `unit`. | A finite number above 0. |
+| `max` | Required. The default cap in percent. | Above 0 and up to 100. |
+| `unit` | What is counted: `usd` or `calls`. | `usd`. `usd` is refused for an agent that reports no cost. |
+| `anchor` | The start of the grid, as RFC 3339 text. | 2026-01-01T00:00:00Z. |
+
+A step of `workflow.star` may name `fallback = {"model": ..., "runner": ..., "free": True}`. While the pool refuses a call with a known reset time, the call runs on the fallback and the run does not sleep. When a usage limit stops a run, the step runs again on the fallback at once. An overload, or a limit of the provider with no reset time, still waits on the same runner. If the runner and its fallback are both spent and neither reports a reset time, the call fails. A fallback that is not `free` is refused, and a fallback run whose CLI reports dollars ends the item with a REFUSE. An estimate that beehest makes does not. A call that resumes a session runs on the runner that made the session, so it does not switch. The dry run records the fallback beside the model.
+
+A resume follows three rules for such a call. An agent run that started keeps its runner and its model, whatever the file says now. Only a new start of a call chooses a runner, directly before it starts, from the file that the run has then. The new start goes on with the runner of the last start of the call while the file still names that runner and its model, and else the engine judges the runners again.
+
+This is what you see after a resume:
+
+- A call that did not finish on the free fallback stays there, also when its own runner has room again.
+- It also stays there when the file names another own runner. To move it, change or remove the fallback in the file.
+- If you edit the file between a stop and a resume, give each agent call a name of its own, so that each call goes on with its own runner when its line moves.
+- A call that finished keeps its result when the file changes or removes its fallback. No agent starts again.
+- **If the file removes the fallback, a call that did not finish goes on with its own runner, at the normal cost of that runner.**
+
 ### `runner(...)`
 
 `runner(...)` declares one agent login. Call it once for each login. Each name is used once.

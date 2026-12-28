@@ -125,6 +125,25 @@ func TestNewPhase_AnEditOfWhatTheRenderRecordedDoesNotReachTheAgent(t *testing.T
 		prompt := func(r AgentRequest) any { return strings.Contains(r.Prompt, "old") }
 		assertEditGives(t, "inputs = {\"w\": \"old\"}, ", "inputs = {\"w\": \"new\"}, ", "{{ .w }}\n", prompt, []any{true, true})
 	})
+
+	for name, c := range map[string]struct{ before, after, want string }{
+		"skill changed": {`skill = "old", `, `skill = "new", `, "/fake-skills:old"},
+		"skill added":   {"", `skill = "new", `, ""},
+		"skill removed": {`skill = "old", `, "", "/fake-skills:old"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			assertEditGives(t, c.before, c.after, "Do the work.\n", loadLines, []any{c.want, c.want})
+		})
+	}
+}
+
+// loadLines returns the lines of the prompt of an agent start that load a skill.
+func loadLines(request AgentRequest) any {
+	lines := strings.Split(request.Prompt, "\n")
+
+	return strings.Join(slices.DeleteFunc(lines, func(line string) bool { return !strings.HasPrefix(line, "/fake-skills:") }), "\n")
 }
 
 // assertEditGives runs a call that the runner refuses, edits the call, resumes the run, and checks what read finds in the two agent starts.

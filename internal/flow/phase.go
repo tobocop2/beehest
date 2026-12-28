@@ -29,6 +29,8 @@ type PhaseInput struct {
 	finished []string
 	taken    []string
 	moved    bool
+	// limited is the id of the run whose limit moves the call to its fallback. It is no part of the record.
+	limited string
 	// Place is the place of the call. It is fixed when the agent run starts, and a resume finds the runs of the call by it.
 	Place callPlace `json:"place,omitzero"`
 	// Tree is the root run of the item tree of Run, which the spend row of the phase names. The script sets it before it queues the phase.
@@ -108,9 +110,43 @@ type PhaseInput struct {
 	// Base is the base branch of the round that spawned the run. A worktree that someone removed is cut there again. It is left out for any other run.
 	Base string `json:"base,omitempty"`
 
+	// FallbackRunner is the free runner that a spent limit moves the step to. It is left out for a call with no fallback.
+	FallbackRunner string `json:"fallback_runner,omitempty"`
+	// OnFallback says that this run is on the free fallback: its CLI must report no cost, and its session stays there. It is a fact of the start.
+	// The file of a resume can name another fallback, so no code compares the login with the name of the file to know it.
+	OnFallback bool `json:"on_fallback,omitempty"`
+
 	// StartTracked is the start of the tracked files that the first try of a call with edits = False read. Each later try and each rerun after a limit carries it,
 	// as they carry StartHead, so the end check of the call compares with the start of the call and not with the start of the try. It is nil until a try read it.
 	StartTracked *TrackedStart `json:"start_tracked,omitempty"`
+}
+
+// movesToFallback says whether the limit that stopped a run moves the step to its fallback: the call names one, the run is not on it, and the limit is one that does not back off.
+func (in PhaseInput) movesToFallback(limit agent.Limit) bool {
+	// A pool can pick the runner that is also the fallback. The step does not move onto the runner that just hit its limit.
+	return in.FallbackRunner != "" && !in.OnFallback && in.Login != in.FallbackRunner && !limit.BacksOff()
+}
+
+// freeRunCost is a run on the free fallback whose CLI reported dollars: the runner and the model of the run, and the dollars.
+type freeRunCost struct {
+	Login   string  `json:"login"`
+	Model   string  `json:"model"`
+	Dollars float64 `json:"dollars"`
+}
+
+// brokenPromise returns the run when it was on the free fallback of its call and its CLI reported dollars, and nil otherwise.
+// An estimate that beehest made is no report. The dollars that a CLI wrote after a stop are one, although the caps count them as an estimate.
+func (in PhaseInput) brokenPromise(result agent.Result) *freeRunCost {
+	dollars := result.ReportedAfterStop
+	if !result.Estimated {
+		dollars = result.Cost
+	}
+
+	if !in.OnFallback || !(dollars > 0) {
+		return nil
+	}
+
+	return &freeRunCost{Login: in.Login, Model: in.Model, Dollars: dollars}
 }
 
 // PhaseOutput records how the agent of a phase ended. Session, Transcript, Text, Skills and Violations describe the session that ended.
@@ -130,6 +166,8 @@ type PhaseOutput struct {
 	Stderr string `json:"stderr,omitempty"`
 	// Spend is the cost of the run: the dollars that the agent CLI reported, or an estimate that beehest made from the tokens, or the mark that the cost is unknown.
 	agent.Spend
+	// PaidOnFree is set for a run on the free fallback whose CLI reported dollars. It is left out of a recorded phase for any other run.
+	PaidOnFree *freeRunCost `json:"paid_on_free,omitempty"`
 	// Limit is the provider limit that stopped a run that ended as limited. It is left out of a recorded phase for any other run, so a stored phase keeps its form.
 	Limit *agent.Limit `json:"limit,omitempty"`
 	// Resumed is true for a run that resumed the session of a lost start or of a run that a provider limit stopped. It is left out of a recorded phase for any other run.
@@ -287,6 +325,7 @@ func (e *Engine) finishAgent(ctx context.Context, in PhaseInput, execution strin
 // and that no cap and no provider limit with an end to its wait stopped, is a failed step that beehest resume reruns.
 func (e *Engine) judgePhase(ctx context.Context, in PhaseInput, result agent.Result, runErr error) (PhaseOutput, error) {
 	out := phaseOutput(result)
+	out.PaidOnFree = in.brokenPromise(result)
 
 	if runErr != nil {
 		return out, runErr

@@ -1018,8 +1018,8 @@ func TestResumeAgain_AnAdoptedFileKeepsAFinishedCallThatAsksTheSame(t *testing.T
 	}
 }
 
-// againAll makes the random test run each of its seeds and the kill test stop before each store write. Both take minutes, so the suite runs a part of them.
-var againAll = flag.Bool("again-all", false, "run every seed of the random resume test and every kill of the kill test")
+// againAll makes the random test run each of its seeds, the kill test stop before each store write, and the two large tables of a call with a fallback run each row. They take minutes, so the suite runs a part of them.
+var againAll = flag.Bool("again-all", false, "run every seed of the random resume test, every kill of the kill test and every row of the fallback tables")
 
 // randomRuns is the number of random runs of TestResumeAgainRandom_NoFinishedAgentRunsAgainAndNoResultMixesTwoRuns on each store, and randomRunsOfSuite is the number without the flag. Seed 9 moves refused tries.
 const randomRuns, randomRunsOfSuite = 80, 10

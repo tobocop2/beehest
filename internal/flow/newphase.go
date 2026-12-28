@@ -112,15 +112,21 @@ func answersOther(row dbos.WorkflowStatus, in PhaseInput) bool {
 	// The paths in the prompt hold the numbered name of the call, which another walk can change.
 	in.Prompt = strings.ReplaceAll(in.Prompt, model.SafeName(in.Call), model.SafeName(was.Call))
 
+	// The model of a run on the fallback is the one of the fallback. It says nothing about the model that the call asks for.
+	if was.OnFallback {
+		in.Model = was.Model
+	}
+
 	return askOf(was) != askOf(in)
 }
 
-// startedPhase is a phase with the input that it runs with, its id and the time when the run made it.
+// startedPhase is a phase with the input that it runs with, its id and the time when the run made it. row is its row in the store, which is empty for a phase that this walk started.
 type startedPhase struct {
 	PhaseInput
 
 	id   string
 	made time.Time
+	row  dbos.WorkflowStatus
 }
 
 // startedPhases reads the phases that match opts, the oldest first, which is the order of the store.
@@ -137,18 +143,18 @@ func startedPhases(c storeView, opts ...dbos.ListWorkflowsOption) ([]startedPhas
 			return nil, fmt.Errorf("read the input of %s: %w", row.ID, err)
 		}
 
-		phases[i].id, phases[i].made = row.ID, row.CreatedAt
+		phases[i].id, phases[i].made, phases[i].row = row.ID, row.CreatedAt, row
 	}
 
 	return phases, nil
 }
 
-// newPhaseIDs lists the phases of the records that are not the first of their call.
-func newPhaseIDs(run string, records []dbos.StepInfo) []string {
+// phaseIDs lists the phases of the records.
+func phaseIDs(records []dbos.StepInfo) []string {
 	var ids []string
 
 	for _, record := range records {
-		if record.StepName == phaseName && record.ChildWorkflowID != childID(run, record.StepID) {
+		if record.StepName == phaseName && record.ChildWorkflowID != "" {
 			ids = append(ids, record.ChildWorkflowID)
 		}
 	}
@@ -156,9 +162,9 @@ func newPhaseIDs(run string, records []dbos.StepInfo) []string {
 	return ids
 }
 
-// showNewPhases gives the line of each call that a resume ran as a new phase the runner and the model of that phase. The render step keeps those of the first one.
-func showNewPhases(c storeView, run string, records []dbos.StepInfo, lines []StepLine) error {
-	ids := newPhaseIDs(run, records)
+// showRunners gives the line of each call the runner and the model of its last start, which is their only record.
+func showRunners(c storeView, records []dbos.StepInfo, lines []StepLine) error {
+	ids := phaseIDs(records)
 	if len(ids) == 0 {
 		return nil
 	}

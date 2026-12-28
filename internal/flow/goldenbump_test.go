@@ -79,6 +79,8 @@ var goldenRecorded = map[string]string{
 	"core23.agent19.tracker6.forge23.land18.gate10.host1.round10.inbox1": "acc84d053d3a3c5540d910de8aed70e8b147cb47fe13dbbaa410dd6c49acbec3",
 	// The input and the output of an agent run changed, and no golden list holds their fields.
 	"core23.agent20.tracker6.forge23.land18.gate10.host1.round10.inbox1": "acc84d053d3a3c5540d910de8aed70e8b147cb47fe13dbbaa410dd6c49acbec3",
+	// A run on a fallback records new fields in the input and the output of an agent run and in the login record, and no golden list holds them.
+	"core23.agent21.tracker6.forge23.land18.gate10.host1.round10.inbox1": "acc84d053d3a3c5540d910de8aed70e8b147cb47fe13dbbaa410dd6c49acbec3",
 }
 
 // goldenDigest is the digest of the base lists, the shapes and the kinds. It covers each golden list of the step tests, not only the lists of goldenFlow.

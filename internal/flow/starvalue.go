@@ -78,6 +78,9 @@ type script struct {
 	// sources are the pinned files of the run. spawn asks them whether its entry is a function of the workflow file.
 	sources *workflow.Sources
 
+	// sessions maps each session that a call with a fallback made or resumed in this run to the runner that holds it.
+	sessions map[string]sessionOwner
+
 	// at is the moment to which the waits of this run moved its clock. It is zero until the first one, and always in a run whose clock has no Start.
 	at time.Time
 
@@ -85,6 +88,8 @@ type script struct {
 	keptAgents endedAgents
 	// takenAgents holds the ids of the agent runs that the calls of this run had so far.
 	takenAgents []string
+	// past is what the store held of the run when the walk made its first agent call. It is nil until then, see pastOf.
+	past *runPast
 	// fileChanged is true for a run that goes on with a workflow file that its author changed after the start.
 	fileChanged bool
 	// thread is the thread of the builtin that runs now, and places counts the agent calls of each place in this walk, see nextPlace.
