@@ -1,0 +1,39 @@
+package flow
+
+import "fmt"
+
+// ownSandboxAdvice is the advice for a call whose own sandbox keyword gives the step its sandbox, which no setting of the project takes away.
+const ownSandboxAdvice = " The call sets sandbox itself, so also remove the sandbox keyword of the call."
+
+// checkSandboxRunners refuses the call when the sandbox of the step stops its runner or its fallback runner, before the render step and any agent start.
+// It does nothing for an engine whose deps have no SandboxCheck. A call that resumes a session has no fallback.
+func (s *script) checkSandboxRunners(a *agentArgs) error {
+	check := s.e.deps.SandboxCheck
+	if check == nil {
+		return nil
+	}
+
+	own := "the runner " + a.runner + " cannot run this step"
+	if a.runner == "" {
+		own = "no runner of the config can run this step"
+	}
+
+	if err := a.sandboxRefused(own, check(a.runner, a.box != nil)); err != nil || !a.fallbackActive() {
+		return err
+	}
+
+	return a.sandboxRefused("the fallback runner "+a.fallback.Runner+" cannot run this step", check(a.fallback.Runner, a.box != nil))
+}
+
+// sandboxRefused is the error of a call that starts with what, for the reason why. An empty why is no error.
+func (a agentArgs) sandboxRefused(what, why string) error {
+	if why == "" {
+		return nil
+	}
+
+	if a.box != nil && a.sandbox.set {
+		why += ownSandboxAdvice
+	}
+
+	return fmt.Errorf("%s: %s", what, why)
+}

@@ -55,7 +55,8 @@ func buildInfo(env map[string]string, version string, flow cli.Flow) cli.BuildIn
 		Modules:  stepModules(),
 		Adapters: table.check,
 
-		RunnerSkills: runnerSkills(table, os.UserHomeDir),
+		RunnerSkills:  runnerSkills(table, os.UserHomeDir),
+		RunnerSandbox: runnerSandbox(table, env),
 		Registry:     table.registry(),
 		Items:        table.itemOpener(),
 		Hosts:        hostDrains{table: table, by: person, now: time.Now},

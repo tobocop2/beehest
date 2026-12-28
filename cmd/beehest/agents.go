@@ -302,7 +302,7 @@ type stepReady struct {
 
 // startNote gives the first reason why the step cannot start before its folder, sandbox and skills are made.
 func (a agents) startNote(ctx context.Context, request flow.AgentRequest, runner model.Runner, adapter agent.Adapter, folder string) string {
-	return cmp.Or(a.diskNote(ctx, request.Project), confinedFolderNote(request, runner, adapter, folder))
+	return cmp.Or(a.diskNote(ctx, request.Project), confinedFolderNote(request.Sandbox != nil, runner, adapter, folder))
 }
 
 // readinessNote runs the checks before an agent step that is ready to start, with the sandbox and the enforcer of the step. A nil before checks nothing.
@@ -552,8 +552,8 @@ func (a agents) configFolder(runner model.Runner, adapter agent.Adapter) (string
 
 // confinedFolderNote returns the reason why a sandboxed step of a CLI that beehest confines cannot start with no config folder, or "". The run copies the login out of
 // that folder, and the CLI has no default folder, so an empty folder names no login.
-func confinedFolderNote(request flow.AgentRequest, runner model.Runner, adapter agent.Adapter, folder string) string {
-	if folder != "" || request.Sandbox == nil || adapter == nil || !adapter.Profile().Confine {
+func confinedFolderNote(boxed bool, runner model.Runner, adapter agent.Adapter, folder string) string {
+	if folder != "" || !boxed || adapter == nil || !adapter.Profile().Confine {
 		return ""
 	}
 

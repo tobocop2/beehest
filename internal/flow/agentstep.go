@@ -320,6 +320,10 @@ func (s *script) ready(a *agentArgs, label string) (name, login, prompt string, 
 		return "", "", "", err
 	}
 
+	if err = s.checkSandboxRunners(a); err != nil {
+		return "", "", "", err
+	}
+
 	prompt, err = s.promptOf(a, name, login)
 
 	return name, login, prompt, err
