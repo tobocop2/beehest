@@ -102,7 +102,7 @@ func (s *script) keptStart(a agentArgs, in PhaseInput) (string, error) {
 			return "", err
 		}
 
-		ask, err := s.withSkillLine(a, in, phases[0].Login)
+		ask, err := s.withSkillLine(a, in.turnedTo(phases[0].Login), phases[0].Login)
 		ask.Model = a.model
 
 		if err != nil || !answersOther(rows[0], ask) {
@@ -118,6 +118,7 @@ func (s *script) recordedStart(in PhaseInput, id string) (PhaseInput, error) {
 	phases, err := startedPhases(s.e.store(), dbos.WithFilterWorkflowIDs(id))
 
 	for _, was := range phases {
+		in = in.turnedTo(was.Login)
 		in.Login, in.Model, in.OnFallback, in.FallbackRunner = was.Login, was.Model, was.OnFallback, was.FallbackRunner
 		in.Prompt = was.Prompt
 	}
@@ -127,10 +128,7 @@ func (s *script) recordedStart(in PhaseInput, id string) (PhaseInput, error) {
 
 // startOn gives in the chosen runner, with the line of that runner that loads the skill of the call.
 func (s *script) startOn(a agentArgs, in PhaseInput, choice loginChoice) (PhaseInput, error) {
-	if in.Login != "" && in.Login != choice.Login {
-		in = in.onAnotherRunner()
-	}
-
+	in = in.turnedTo(choice.Login)
 	in.Login, in.Model, in.OnFallback = choice.Login, a.model, a.onFallback
 	if choice.Fallback {
 		in.Model, in.OnFallback = choice.Model, true

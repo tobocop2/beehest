@@ -169,6 +169,15 @@ func (s *script) recordLimit(name string, in PhaseInput, ended PhaseOutput, try,
 	return record, err
 }
 
+// turnedTo is the input of a start on login. A start on another runner than the last one cannot go on with its session.
+func (in PhaseInput) turnedTo(login string) PhaseInput {
+	if in.Login == "" || in.Login == login {
+		return in
+	}
+
+	return in.onAnotherRunner()
+}
+
 // onAnotherRunner is the input of the rerun on another runner than the limited one. The session of the limited run belongs to another CLI, so the rerun starts fresh with the note of the limit in its prompt.
 // The reset time of the limited runner says nothing about the other one, so the rerun starts with none passed.
 func (in PhaseInput) onAnotherRunner() PhaseInput {
