@@ -525,7 +525,12 @@ func TestResumeChild_ACanceledRunTakesTheEarlierFailureOfItsChild(t *testing.T) 
 				return err == nil && row.Status == dbos.WorkflowStatusError
 			}))
 
-			go func() { canceled <- client.Cancel(testItem) }()
+			// The engine learns of the cancel at its tick, which the harness sends.
+			go func() {
+				canceled <- client.Cancel(testItem)
+
+				again.h.tick(t)
+			}()
 		}
 
 		again.h.commands.before = func(ctx context.Context, q CommandRequest) error {

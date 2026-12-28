@@ -27,12 +27,7 @@ func (c *Client) reopen(id string, opts ...dbos.RewindWorkflowOption) error {
 		return err
 	}
 
-	from, err := c.failedStep(id, steps, last, raised(steps), opts...)
-	if err != nil {
-		return err
-	}
-
-	from, err = c.keepAgents(id, steps, min(from, openStart(steps), firstGap(steps), releaseStart(steps, len(steps))))
+	from, err := c.firstStep(id, steps, last, opts...)
 	if err != nil {
 		return err
 	}
@@ -42,6 +37,16 @@ func (c *Client) reopen(id string, opts ...dbos.RewindWorkflowOption) error {
 	}
 
 	return c.noteAndRewind(id, steps, last, min(from, gateCut(steps, len(steps))), opts...)
+}
+
+// firstStep returns the step that the resumed run starts again at, ahead of the cut of its gates.
+func (c *Client) firstStep(id string, steps []dbos.StepInfo, last map[string]string, opts ...dbos.RewindWorkflowOption) (int, error) {
+	from, err := c.failedStep(id, steps, last, raised(steps), opts...)
+	if err != nil {
+		return 0, err
+	}
+
+	return c.keepAgents(id, steps, min(from, openStart(steps), firstGap(steps), releaseStart(steps, len(steps))))
 }
 
 // noteAndRewind writes the note of the resume on the run and rewinds the run to the step from. The note comes first, so a run that starts again always reads it.

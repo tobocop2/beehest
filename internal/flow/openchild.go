@@ -336,15 +336,19 @@ func (o *childOpener) dropDead(row dbos.WorkflowStatus) error {
 	return o.client.dropClaim(in.Project, in.Item, row.ID, saved)
 }
 
-// write puts the stamp, and the files of the run when the child has others, on the child.
-// It returns the options of the rewind: the restamp when the child moves to other files or to this build, or when a move canceled it.
-func (o *childOpener) write(row dbos.WorkflowStatus) ([]dbos.RewindWorkflowOption, error) {
+// filesOf reads the files that the child is pinned to.
+func filesOf(row dbos.WorkflowStatus) ([]workflow.PinnedFile, error) {
 	in, err := run{Status: row}.input()
 	if err != nil {
 		return nil, err
 	}
 
-	have, err := pinOf(row, in)
+	return pinOf(row, in)
+}
+
+// write puts the stamp, and the files of the run when the child has others, on the child. It returns the options of the rewind.
+func (o *childOpener) write(row dbos.WorkflowStatus) ([]dbos.RewindWorkflowOption, error) {
+	have, err := filesOf(row)
 	if err != nil {
 		return nil, err
 	}
@@ -358,11 +362,16 @@ func (o *childOpener) write(row dbos.WorkflowStatus) ([]dbos.RewindWorkflowOptio
 		return nil, fmt.Errorf("stamp the run %s: %w", row.ID, err)
 	}
 
+	return o.restamp(row, repin), nil
+}
+
+// restamp returns the option that puts the child on this build: when it moves to other files or to this build, or when a move canceled it.
+func (o *childOpener) restamp(row dbos.WorkflowStatus, repin bool) []dbos.RewindWorkflowOption {
 	if repin || row.ApplicationVersion != o.client.version || (stateOf(row.Status) == runCancelled && o.note.Moved[row.ID] > 0) {
-		return []dbos.RewindWorkflowOption{dbos.WithRewindApplicationVersion(o.client.version)}, nil
+		return []dbos.RewindWorkflowOption{dbos.WithRewindApplicationVersion(o.client.version)}
 	}
 
-	return nil, nil
+	return nil
 }
 
 // openEnded opens each run of looks again that ended and that the resumed run takes back, and marks it as open.

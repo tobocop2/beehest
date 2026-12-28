@@ -538,7 +538,7 @@ func (c *Client) dropClaim(project, item, id, owner string) error {
 		return nil
 	}
 
-	ctx, cancel := c.give.limit(context.Background())
+	ctx, cancel := c.give.limit(context.WithoutCancel(c.flow))
 	defer cancel()
 
 	return errors.Join(c.give.Lifecycle.Release(ctx, project, item, owner), dropOwner(c.dir, id, owner))
@@ -604,7 +604,7 @@ func (c *Client) takeClaim(item string, last run) (project, owner string, err er
 // claimFresh takes the claim under a timeout and saves its token for the run. A token that cannot be saved is given back.
 // again is the command that the error tells the owner to run once the claim is free.
 func (c *Client) claimFresh(project, item, id, again string) (string, error) {
-	ctx, cancel := c.give.limit(context.Background())
+	ctx, cancel := c.give.limit(context.WithoutCancel(c.flow))
 	defer cancel()
 
 	owner, err := c.give.Lifecycle.Claim(ctx, project, item)
