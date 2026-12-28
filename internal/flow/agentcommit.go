@@ -247,17 +247,18 @@ func (s *script) agentAndCommit(name string, a agentArgs, in PhaseInput) (map[st
 		return nil, err
 	}
 
-	return s.commit(name, a, done.Outputs)
+	return s.commit(name, a, done)
 }
 
 // commit runs the step that commits the changes of an editing step, in a recorded step of its own, and returns the outputs of the call with the new head.
-func (s *script) commit(name string, a agentArgs, outputs map[string]any) (map[string]any, error) {
+func (s *script) commit(name string, a agentArgs, done stepResult) (map[string]any, error) {
+	outputs := done.Outputs
 	if !a.commits() {
 		return outputs, nil
 	}
 
-	made, err := runStep(s.e, s.ctx, name+"/commit", func(ctx context.Context) (stepResult, error) {
-		return a.commitStep(ctx, outputs)
+	made, err := runStep(s.e, s.ctx, name+commitSub, func(ctx context.Context) (stepResult, error) {
+		return keptOr(s.keptAgents[done.run].Commit, func() (stepResult, error) { return a.commitStep(ctx, outputs) })
 	})
 	if err != nil {
 		return nil, err

@@ -46,7 +46,7 @@ func (m *manyResume) addFlags(command *cobra.Command) {
 	command.Flags().IntVar(&m.limit, limitFlag, 0, "with --failed: resume at most this many runs, the ones that ended first. 0 sets no limit")
 	command.Flags().BoolVar(&m.dryRun, dryRunFlag, false, "with --failed: list the runs that would resume, and change nothing")
 	command.Flags().BoolVar(&m.onThisBuild, "on-this-build", false, "move a run that another build started to this build")
-	command.Flags().BoolVar(&m.onThisFile, "on-this-file", false, "run the workflow file as it is now: keep the finished steps and replay them over the changed file")
+	command.Flags().BoolVar(&m.onThisFile, "on-this-file", false, "run the workflow file as it is now: keep the finished steps and replay them over the changed file, but an agent call whose line or column moved runs again and costs again")
 }
 
 // typed returns the filter flags that the owner typed, even with an empty value.

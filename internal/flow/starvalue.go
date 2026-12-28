@@ -37,6 +37,9 @@ type stepResult struct {
 
 	// ForeignHost is the cluster that a read which found the item foreign pinned the run to. The run builds only there and on other credential-free clusters.
 	ForeignHost string `json:"foreign_host,omitempty"`
+
+	// run is the id of the agent run that the result of an agent call comes from. No record holds it.
+	run string
 }
 
 // UnmarshalJSON reads a recorded step with each number kept as a json.Number, so that a replay holds the digits and the int or float kind
@@ -77,6 +80,16 @@ type script struct {
 
 	// at is the moment to which the waits of this run moved its clock. It is zero until the first one, and always in a run whose clock has no Start.
 	at time.Time
+
+	// keptAgents is what the resumes of the run kept of its ended agent runs.
+	keptAgents endedAgents
+	// takenAgents holds the ids of the agent runs that the calls of this run had so far.
+	takenAgents []string
+	// fileChanged is true for a run that goes on with a workflow file that its author changed after the start.
+	fileChanged bool
+	// thread is the thread of the builtin that runs now, and places counts the agent calls of each place in this walk, see nextPlace.
+	thread *starlark.Thread
+	places map[callPlace]int
 
 	// counts holds the number of calls so far of each builtin, which numbers its steps.
 	counts map[string]int

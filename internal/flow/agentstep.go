@@ -243,7 +243,7 @@ func (s *script) agent(b *starlark.Builtin, args starlark.Tuple, kwargs []starla
 		return nil, err
 	}
 
-	outputs, err := s.agentAndCommit(name, a, a.phase(s.in, login, prompt, s.treeStart))
+	outputs, err := s.agentAndCommit(name, a, a.phase(s.in, login, prompt, s.treeStart, s.nextPlace(label)))
 	if err != nil {
 		return nil, err
 	}
@@ -503,13 +503,13 @@ func (a agentArgs) refusePlain(project string) error {
 	return nil
 }
 
-// phase makes the input of the phase that runs the agent. treeStart is the commit of the worktree of a round item that the run made.
-func (a agentArgs) phase(in ItemInput, login, prompt, treeStart string) PhaseInput {
+// phase makes the input of the phase that runs the agent. treeStart is the commit of the worktree of a round item that the run made, and place is where the call is.
+func (a agentArgs) phase(in ItemInput, login, prompt, treeStart string, place callPlace) PhaseInput {
 	return PhaseInput{
 		Item: in.Item, Project: in.Project, Login: login, Prompt: prompt,
 		Resume: a.resume, Model: a.model, Timeout: a.timeout, IdleTimeout: a.idleTimeout, MaxBudget: a.maxBudget, MaxContextPercent: a.maxContext,
 		TimeoutAsStop: a.timeoutAsStop, NoEdits: !a.edits, At: a.at, Subagents: a.subagents, OutputFile: a.file, Outputs: a.wanted(), Shapes: a.shapes(), Sandbox: a.box, Skills: a.skills, StartHead: a.startHead, TreeStart: treeStart, Base: in.Base,
-		Data: a.record,
+		Data: a.record, Place: place,
 	}
 }
 
@@ -611,7 +611,7 @@ func checkPin(ctx context.Context, tree proc.Runner, pin string) error {
 	return nil
 }
 
-// attempts runs the agent up to a.tries times in all. A run that leaves a bad output file is run again.
+// attempts runs the agent up to a.tries times in all. A run that leaves a bad output file is run again. A resume of a run that a bad output file ended adds one try.
 func (s *script) attempts(name string, a agentArgs, in PhaseInput) (stepResult, error) {
 	for try := 1; ; try++ {
 		done, err := s.attempt(name, a, &in, try)
@@ -619,7 +619,7 @@ func (s *script) attempts(name string, a agentArgs, in PhaseInput) (stepResult, 
 			return done, err
 		}
 
-		if try >= a.tries || done.Final {
+		if (try >= a.tries || done.Final) && !s.keptAgents[done.run].Retry {
 			return stepResult{}, errors.New(done.Note)
 		}
 	}
@@ -683,18 +683,26 @@ func (s *script) runOnce(name string, in PhaseInput) (PhaseOutput, error) {
 		return PhaseOutput{}, fmt.Errorf("find the item tree of item %s: %w", s.in.Item, err)
 	}
 
-	in.Tree = tree
+	run := workflowID(s.ctx)
+	in.Tree, in.taken = tree, s.takenAgents
+	in.finished = s.keptAgents.endedRuns(run, in.Place, s.takenAgents)
+	in.moved = s.fileChanged && !in.Rerun && s.keptAgents.elsewhere(run, in.Place, s.takenAgents)
 
 	ended, err := s.e.queuePhase(s.ctx, in)
-	if err == nil || !s.running() {
-		return ended, err
-	}
+	s.takenAgents = append(s.takenAgents, ended.run)
 
-	if writeErr := dbos.WriteStream(s.ctx, failedRunsStream, failedRun{Call: name, Spend: ended.Spend, Executions: ended.executions()}); writeErr != nil {
-		s.e.logger.Warn("cannot keep the cost of the failed agent run; the totals leave it out", "item", s.in.Item, "step", name, "error", writeErr)
+	if err != nil && s.running() {
+		s.keepFailedRun(failedRunOf(name, ended))
 	}
 
 	return ended, err
+}
+
+// keepFailedRun writes the cost of a failed agent run to the stream of failed runs.
+func (s *script) keepFailedRun(failed failedRun) {
+	if err := dbos.WriteStream(s.ctx, failedRunsStream, failed); err != nil {
+		s.e.logger.Warn("cannot keep the cost of the failed agent run; the totals leave it out", "item", s.in.Item, "step", failed.Call, "error", err)
+	}
 }
 
 // running is false once the run is stopped. A stopped wait leaves its reading goroutine running, and it shares the step counter of the run:
@@ -705,16 +713,19 @@ func (s *script) running() bool {
 
 // read reads what a finished run left, in a recorded step. The run cap counts the cost from the record.
 func (s *script) read(name string, a agentArgs, ended PhaseOutput, try int) (stepResult, error) {
-	return runStep(s.e, s.ctx, name+"/read"+strconv.Itoa(try), func(ctx context.Context) (stepResult, error) {
-		return readAgent(ctx, a, ended)
+	done, err := runStep(s.e, s.ctx, name+readSub+strconv.Itoa(try), func(ctx context.Context) (stepResult, error) {
+		return keptOr(s.keptAgents[ended.run].Record, func() (stepResult, error) { return readAgent(ctx, a, ended) })
 	})
+	done.run = ended.run
+
+	return done, err
 }
 
 // countFailedRun records the cost of a run whose limit step failed, in a step of its own, so the totals count it. The error of the limit step
 // stays the error of the step, so a failure to record the cost is not reported over it. The caller records it only while the run is running.
 // Only the failure of the limit step writes this record.
 func (s *script) countFailedRun(name string, try int, spend agent.Spend) {
-	_, err := runStep(s.e, s.ctx, name+"/spent"+strconv.Itoa(try), func(context.Context) (stepResult, error) {
+	_, err := runStep(s.e, s.ctx, name+spentSub+strconv.Itoa(try), func(context.Context) (stepResult, error) {
 		return stepResult{Outputs: spendOutputs(spend)}, nil
 	})
 	if err != nil {
@@ -725,7 +736,7 @@ func (s *script) countFailedRun(name string, try int, spend agent.Spend) {
 // clearOutput makes the output file of an agent call empty in a recorded step: it removes the old file, and a call that declares outputs gets a new empty one.
 // A call whose output file is not the one file of its own folder stops first, in the same step, so the stop makes no file and a replay of a finished step does not run it.
 func (s *script) clearOutput(name string, a agentArgs, in PhaseInput, try int) error {
-	_, err := runStep(s.e, s.ctx, name+"/clear"+strconv.Itoa(try), func(context.Context) (stepResult, error) {
+	_, err := runStep(s.e, s.ctx, name+clearSub+strconv.Itoa(try), func(context.Context) (stepResult, error) {
 		if checkErr := s.e.checkOutputFile(in); checkErr != nil {
 			return stepResult{}, checkErr
 		}

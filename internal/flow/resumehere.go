@@ -11,6 +11,7 @@ import (
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/gofrs/flock"
 
+	"github.com/tobocop2/beehest/internal/agent"
 	"github.com/tobocop2/beehest/internal/claim"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/workflow"
@@ -457,7 +458,7 @@ func requirePinned(checker workflow.Checker, item string, last run) error {
 	_, openErr := workflow.Open(in.File, pin)
 
 	if err := errors.Join(readErr, pinErr, openErr); err != nil {
-		text := fmt.Sprintf("%s was not moved to this build: %v. To keep its finished steps and run the changed file, run beehest resume %s --on-this-build --on-this-file", last.Status.ID, err, item)
+		text := fmt.Sprintf("%s was not moved to this build: %v. To keep its finished steps and run the changed file, run beehest resume %s --on-this-build --on-this-file. %s", last.Status.ID, err, item, agent.MovedCall)
 
 		if dynamic := checker.DynamicCommands(in.File); dynamic > 0 {
 			text += fmt.Sprintf(". %d command calls have a run list that is not a literal, so their scripts are not pinned", dynamic)

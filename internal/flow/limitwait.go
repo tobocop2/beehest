@@ -112,7 +112,7 @@ func (s *script) waitOutLimit(name string, base, in PhaseInput, ended PhaseOutpu
 	run, overloads := counts.add(*ended.Limit)
 
 	record, err := runStep(s.e, s.ctx, name+"/limit"+strconv.Itoa(try)+"."+strconv.Itoa(run), func(ctx context.Context) (limitRecord, error) {
-		return s.limitRecordOf(ctx, in, ended, overloads), nil
+		return keptOr(s.keptAgents[ended.run].Record, func() (limitRecord, error) { return s.limitRecordOf(ctx, in, ended, overloads), nil })
 	})
 	if err != nil {
 		if s.running() {
