@@ -3,6 +3,7 @@ package flow
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/tobocop2/beehest/internal/workflow"
@@ -130,6 +131,7 @@ func (s *script) restart(name string, spawned, refs []spawnedRun, places []int, 
 			return nil, err
 		}
 
+		one.Run.earlier = slices.Concat(refs[place].earlier, []string{refs[place].Run})
 		next[place] = one.Run
 		restarts[one.Run.Item]++
 		s.keepAttempt(spawned[place], lastAttempt{run: one.Run, restarts: restarts[one.Run.Item]})

@@ -231,7 +231,7 @@ func checkStopCostTotals(t *testing.T, c stopCostCase, engine *Engine, client *C
 	require.Len(t, runs, 1)
 	assert.InDelta(t, want, runs[0].Spent.Cost, 0.001, "run list")
 
-	tree, err := runAndBelowSpend(engine.store(), testRun)
+	tree, err := engine.runAndBelowSpend(t.Context(), testRun)
 	require.NoError(t, err)
 	assert.InDelta(t, want, tree.Cost, 0.001, "tree sum")
 
