@@ -378,7 +378,7 @@ func TestResumeHang_AMoveToThisBuildLeavesTheCanceledJobForItsRun(t *testing.T) 
 				rig.cut(t, engine, file)
 
 				if stopped {
-					stopBeforeTheCancelOfTheJob(t, h)
+					stopBeforeTheCancelOfTheJob(t, h, engine)
 					// The stopped resume reopened the earlier item too. It ends on this build, so only the canceled job is left to move.
 					waitOn(t, condition(func() bool { return childStatus(t, engine, c.early[0]) == dbos.WorkflowStatusSuccess }))
 				}
@@ -393,13 +393,22 @@ func TestResumeHang_AMoveToThisBuildLeavesTheCanceledJobForItsRun(t *testing.T) 
 	}
 }
 
+// failsAtTheWrite resumes the round and requires that the resumed run ends with the refusal of the store: the run opens its items, and no command does.
+func failsAtTheWrite(t *testing.T, h *harness, engine *Engine) {
+	t.Helper()
+	require.NoError(t, h.client(t, testVersion).Resume(testItem))
+
+	last := acc933Last(t, engine, run.terminal)
+	require.ErrorContains(t, last.Status.Error, "the store refused the write")
+}
+
 // stopBeforeTheCancelOfTheJob runs a resume that writes the canceled job the first time and not the second: the store refuses the second write.
-func stopBeforeTheCancelOfTheJob(t *testing.T, h *harness) {
+func stopBeforeTheCancelOfTheJob(t *testing.T, h *harness, engine *Engine) {
 	t.Helper()
 
 	_, err := sqlOf(t, h).ExecContext(t.Context(), refuseJobCancel)
 	require.NoError(t, err)
-	require.ErrorContains(t, h.client(t, testVersion).Resume(testItem), "the store refused the write")
+	failsAtTheWrite(t, h, engine)
 
 	_, err = sqlOf(t, h).ExecContext(t.Context(), allowJobCancel)
 	require.NoError(t, err)
@@ -422,7 +431,7 @@ func TestResumeHang_AResumeThatStoppedBeforeTheCancelOfTheJobIsRepaired(t *testi
 	engine := h.engine(t)
 
 	rig.cut(t, engine, file)
-	stopBeforeTheCancelOfTheJob(t, h)
+	stopBeforeTheCancelOfTheJob(t, h, engine)
 
 	require.NoError(t, h.client(t, testVersion).Resume(testItem))
 	rig.ends(t, engine)
@@ -455,12 +464,12 @@ func TestResumeHang_AResumeWhoseWriteOfTheJobTheStoreRefusesReportsItAndTheNextO
 			rig.cut(t, engine, file)
 
 			if c.stopped {
-				stopBeforeTheCancelOfTheJob(t, h)
+				stopBeforeTheCancelOfTheJob(t, h, engine)
 			}
 
 			_, err := sqlOf(t, h).ExecContext(t.Context(), c.refuse)
 			require.NoError(t, err)
-			require.ErrorContains(t, h.client(t, testVersion).Resume(testItem), "the store refused the write")
+			failsAtTheWrite(t, h, engine)
 
 			_, err = sqlOf(t, h).ExecContext(t.Context(), c.allow)
 			require.NoError(t, err)

@@ -554,7 +554,7 @@ func TestResumeHalfway_AHandledEndThatIsStillTheEndRunsNoStepAgain(t *testing.T)
 	}
 }
 
-// TestResumeHalfway_AnItemThatWaitsForAnotherBuildIsNotWaitedFor stops a resume after it queued the item. A move of the run to another build does not go back to that item, which no engine of the new build runs.
+// TestResumeHalfway_AnItemThatWaitsForAnotherBuildIsNotWaitedFor has a failed run beside an item that waits on the build before. A move of the run to another build does not go back to that item, which no engine of the new build runs.
 func TestResumeHalfway_AnItemThatWaitsForAnotherBuildIsNotWaitedFor(t *testing.T) {
 	t.Parallel()
 	eachStore(t, func(t *testing.T, base *agentRig) {
@@ -563,9 +563,12 @@ func TestResumeHalfway_AnItemThatWaitsForAnotherBuildIsNotWaitedFor(t *testing.T
 		rig := newHalfRig(t, base, map[string]int{"21": 1})
 		rig.start(t, halfShapes()["one item"].flow)
 		require.NoError(t, rig.engine.Shutdown(t.Context()))
-		stopAt(t, rig.client, 1, func() error { return rig.client.Resume(testItem) })
 
-		_, err := rig.h.client(t, otherBuild).ResumeRun(testItem, true, false)
+		child, err := rig.client.row(childOne)
+		require.NoError(t, err)
+		require.NoError(t, rig.client.reopenClaimed(child))
+
+		_, err = rig.h.client(t, otherBuild).ResumeRun(testItem, true, false)
 		require.NoError(t, err)
 
 		rig.h.opts.Version = otherBuild
