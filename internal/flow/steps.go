@@ -471,18 +471,27 @@ func (l *StepLine) readFields(registry step.Registry) {
 	l.Fields = fields
 }
 
-// absorb adds the error and the decoded fields of one record to the line; a child workflow record ends a provider limit wait.
+// absorb adds the error and the decoded fields of one record to the line.
 func (l *StepLine) absorb(record dbos.StepInfo) {
 	if record.Error != nil && l.Error == "" {
 		l.Error, l.State = record.Error.Error(), stepFailed
 	}
 
 	if record.ChildWorkflowID != "" {
-		l.LimitWait = nil
+		l.takeChild(record)
 	}
 
+	if record.Output != nil && !l.decode(record) {
+		l.OutputUnreadable = true
+	}
+}
+
+// takeChild notes the child workflow of a record: its id, and the agent executions whose cost its output holds. It ends a provider limit wait.
+func (l *StepLine) takeChild(record dbos.StepInfo) {
+	l.LimitWait = nil
+
 	// The cost of an agent run that failed is in the stream of failed runs only.
-	if record.ChildWorkflowID != "" && record.Error == nil {
+	if record.Error == nil {
 		decodeThen(record.Output, func(phase PhaseOutput) { l.holds(failedRunOf(l.Name, phase)) })
 	}
 
@@ -491,10 +500,6 @@ func (l *StepLine) absorb(record dbos.StepInfo) {
 		l.gateRun = record.ChildWorkflowID
 	case phaseName:
 		l.phases = append(l.phases, record.ChildWorkflowID)
-	}
-
-	if record.Output != nil && !l.decode(record) {
-		l.OutputUnreadable = true
 	}
 }
 

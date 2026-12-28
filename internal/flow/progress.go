@@ -48,8 +48,7 @@ func (s *script) traced(thread *starlark.Thread, b *starlark.Builtin, kwargs []s
 		return call()
 	}
 
-	run, step := workflowID(s.ctx), stepLabel(b.Name(), kwargs)
-	started := time.Now()
+	run, step, started := workflowID(s.ctx), stepLabel(b.Name(), kwargs), time.Now()
 
 	if err := s.refusedAtCall(b, kwargs); err != nil {
 		s.e.progress.ended(run, step, 0, err)
