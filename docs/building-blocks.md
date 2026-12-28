@@ -47,6 +47,7 @@ agent(prompt, model)
 | `name` | text |  |  | the suffix of the name of the step in the record. |
 | `data` | dict |  |  | a dict that the engine writes to the data file that the prompt names. |
 | `skill` | text |  |  | the name of a skill folder that the agent CLI loads before the first turn. |
+| `fallback` | dict |  |  | a dict {"model": text, "runner": text, "free": True}. The step runs on that free model and runner while the usage window of its own runner is spent. |
 | `subagents` | bool |  | `False` | true when the agent may start subagents. False takes the subagent tools of the agent CLI away. |
 | `at` | text |  |  | the head that a pr_fetch of this run returned. The step runs in a read-only checkout of the pull request at that commit. Any other commit is refused, and so is a step that may edit. After a pr_fetch, a call with edits = False needs at. An empty text reads the item folder. |
 | `sole_output` | text |  |  | the name in outputs that may stand alone. When the agent writes a text in it that is not blank, it may leave out the other outputs, and each one it left out is an empty text. |

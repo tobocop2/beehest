@@ -43,5 +43,5 @@ func TestReviewFix_AStepOfTheLoopRunsOnItsFallbackWhileItsRunnerIsSpent(t *testi
 	_, err = runPipeline(rig.h.engine(t), rig.file)
 	require.NoError(t, err)
 
-	assert.Equal(t, []string{testLogin, "free-review", "free-fix", "free-review"}, requestLogins(rig.h.agents.seen()))
+	assert.Equal(t, []string{testLogin, "free-review", "free-fix", "free-review", "free-review"}, requestLogins(rig.h.agents.seen()))
 }
