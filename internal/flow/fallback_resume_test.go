@@ -97,6 +97,49 @@ func TestAgentStep_AResumedSessionOfAPickStaysOnItsLogin(t *testing.T) {
 	assert.Equal(t, "alice/paid,alice/paid,alice/paid", ranOn(rig.h.agents.seen()))
 }
 
+// TestResumePlace_AKeptRunKeepsItsRunnerWhenTheResumePicksAgain resumes a run whose walk reaches the pick of a finished call again, with room in the pool.
+// The kept result, the session and the cost check of that call stay on the runner that made the run.
+func TestResumePlace_AKeptRunKeepsItsRunnerWhenTheResumePicksAgain(t *testing.T) {
+	t.Parallel()
+
+	for name, model := range map[string]string{"the pool has room again": "free-model", "the fallback names the model of the call": "paid"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			eachStore(t, func(t *testing.T, base *agentRig) {
+				t.Helper()
+
+				rig := newAgainRig(t, base, nil)
+				logins := spentForAnHour()
+				logins.clock.set(fallbackStart)
+				rig.h.wall = logins.clock.now
+				rig.h.picker = logins
+				rig.h.agents.result = func(q AgentRequest) agent.Result {
+					out := rig.answer(q)
+					if q.Login == "oc-free" {
+						out.Cost = 0
+					}
+
+					return out
+				}
+				rig.childFails["21"] = 1
+				call := `v = agent(model = "paid", prompt = "prompts/a.md", outputs = ["verdict"], name = "a", fallback = {"model": "` + model + `", "runner": "oc-free", "free": True})` +
+					"\n" + `command(run = ["show", "p1", v.text, v.verdict])` + "\n"
+				flow := twoChildFlow(call) + `    agent(model = "paid", prompt = "prompts/a.md", resume = v.session, name = "b")` + "\n"
+				engine, client, _ := rig.fails(t, flow, againFails)
+				first := rig.shownAt("p1")
+
+				logins.clock.set(fallbackStart.Add(2 * time.Hour))
+
+				_, err := resumeAndJoin(t, engine, client)
+
+				require.NoError(t, err)
+				assert.Equal(t, "oc-free/"+model+",oc-free/"+model, ranOn(rig.h.agents.seen()), "the finished call runs once, and its session stays on its runner")
+				assert.Equal(t, first, rig.shownAt("p1"), "the call keeps its result")
+			})
+		})
+	}
+}
+
 func TestLimitWait_OnlyALimitThatDoesNotBackOffMovesTheStep(t *testing.T) {
 	t.Parallel()
 
