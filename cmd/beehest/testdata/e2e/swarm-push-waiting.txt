@@ -13,7 +13,7 @@ exec beehestswarm run swarm-1 swarm --workflow swarm/workflow.star
 exec git --git-dir=remote.git show main:b.txt
 exec git --git-dir=remote.git show main:c.txt
 exec grep -rhao '2 landed, 1 need a person, 0 not started' state
-exec grep -rhao 'Not landed: REFUSE: head moved' state
+exec grep -rhao 'Not landed: REFUSE: head [0-9a-f]* is not the gated' state
 
 -- push-from-swarm-4 --
 swarm-2
