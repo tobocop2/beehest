@@ -208,6 +208,19 @@ func TestOpenSQLite_ARefusalNamesEveryFileThatMovesWithTheFile(t *testing.T) {
 	}
 }
 
+func TestOpenSQLite_TheAdviceForADamagedFileNamesEveryFileThatMovesWithIt(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, testFile), []byte("this is no database, and it is long enough to hold a header of one"), 0o600))
+
+	spec := testSpec()
+	spec.MoveWith = []string{"a.db"}
+
+	_, err := store.OpenSQLite(t.Context(), dir, spec)
+	require.ErrorContains(t, err, "move test.db and a.db away")
+}
+
 func TestOpenSQLite_AnOlderBuildRefusesAnUpgradedFileAsOneOfANewerVersion(t *testing.T) {
 	t.Parallel()
 

@@ -52,14 +52,16 @@ func runTwoItems(t *testing.T, h *harness, answer string) []string {
 
 	// A round that stops early never asks, so the end of pass 1 also ends this wait.
 	pass := passID(testRoundBase, 1, 1)
-	waitOn(t, condition(func() bool { return stateOfRun(t, client, pass) == runDone || client.Reply("22", Reply{Text: answer}) == nil }))
+	waitOn(t, condition(func() bool {
+		return stateOfRun(t, client, pass) == runDone || client.Reply("22", Reply{Text: answer}) == nil
+	}))
 	pollRunState(t, client, pass, runDone)
 
 	return h.commands.ran()[before:]
 }
 
-// follow does what the refusal says, word for word: it moves the named files of the state folder away, or gives the harness a new database.
-func follow(t *testing.T, h *harness, refusal error) {
+// doAsRefused does what the refusal says, word for word: it moves the named files of the state folder away, or gives the harness a new database.
+func doAsRefused(t *testing.T, h *harness, refusal error) {
 	t.Helper()
 
 	if h.opts.Database.Postgres() {
@@ -112,7 +114,7 @@ func TestNewEngine_AnUpdateThatFollowsItsRefusalRunsARoundOfTwoItemsToItsEnd(t *
 
 				_, err := NewEngine(t.Context(), h.opts, h.deps())
 				require.Error(t, err)
-				follow(t, h, err)
+				doAsRefused(t, h, err)
 
 				assert.Equal(t, []string{"w 21", "w 22 new"}, runTwoItems(t, h, "new"), "both items run, and the second takes no answer of the old round")
 			})
