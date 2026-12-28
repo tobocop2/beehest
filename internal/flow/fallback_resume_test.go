@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -99,43 +100,61 @@ func TestAgentStep_AResumedSessionOfAPickStaysOnItsLogin(t *testing.T) {
 	assert.Equal(t, "alice/paid,alice/paid,alice/paid", ranOn(rig.h.agents.seen()))
 }
 
-// TestResumePlace_AKeptRunKeepsItsRunnerWhenTheResumePicksAgain resumes a run whose walk reaches the pick of a finished call again, with room in the pool.
+// joinRig is a rig whose call names the runner oc-go. Only the standing of that runner changes, so the items that the flow spawns always get a login from the pool.
+// No run reports a cost.
+func joinRig(t *testing.T, base *agentRig) (*againRig, *spentPool) {
+	t.Helper()
+
+	rig := newAgainRig(t, base, nil)
+	logins := &spentPool{clock: &fallbackClock{}}
+	logins.clock.set(fallbackStart)
+	rig.h.wall = logins.clock.now
+	rig.h.picker = logins
+	rig.h.agents.result = func(q AgentRequest) agent.Result {
+		out := rig.answer(q)
+		out.Cost = 0
+
+		return out
+	}
+	rig.childFails["21"] = 1
+
+	return rig, logins
+}
+
+// TestResumePlace_AKeptRunKeepsItsRunnerWhenTheResumePicksAgain resumes a run whose walk reaches the pick of a finished call again, after the usage of its runner changed.
 // The kept result, the session and the cost check of that call stay on the runner that made the run.
 func TestResumePlace_AKeptRunKeepsItsRunnerWhenTheResumePicksAgain(t *testing.T) {
 	t.Parallel()
 
-	for name, model := range map[string]string{"the pool has room again": "free-model", "the fallback names the model of the call": "paid"} {
+	spent := map[string]Standing{"oc-go": {State: StandingSpent, Reset: fallbackStart.Add(24 * time.Hour)}}
+
+	for name, c := range map[string]struct {
+		model         string
+		before, after map[string]Standing
+		ranOn         string
+	}{
+		"the runner of the call has room again":    {"free-model", spent, nil, "oc-free/free-model"},
+		"the fallback names the model of the call": {"paid", spent, nil, "oc-free/paid"},
+		"the runner of the call is spent now":      {"free-model", nil, spent, "oc-go/paid"},
+	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			eachStore(t, func(t *testing.T, base *agentRig) {
 				t.Helper()
 
-				rig := newAgainRig(t, base, nil)
-				logins := spentForAnHour()
-				logins.clock.set(fallbackStart)
-				rig.h.wall = logins.clock.now
-				rig.h.picker = logins
-				rig.h.agents.result = func(q AgentRequest) agent.Result {
-					out := rig.answer(q)
-					if q.Login == "oc-free" {
-						out.Cost = 0
-					}
-
-					return out
-				}
-				rig.childFails["21"] = 1
-				call := `v = agent(model = "paid", prompt = "prompts/a.md", outputs = ["verdict"], name = "a", fallback = {"model": "` + model + `", "runner": "oc-free", "free": True})` +
+				rig, logins := joinRig(t, base)
+				logins.standing = c.before
+				call := `v = agent(model = "paid", runner = "oc-go", prompt = "prompts/a.md", outputs = ["verdict"], name = "a", fallback = {"model": "` + c.model + `", "runner": "oc-free", "free": True})` +
 					"\n" + `command(run = ["show", "p1", v.text, v.verdict])` + "\n"
 				flow := twoChildFlow(call) + `    agent(model = "paid", prompt = "prompts/a.md", resume = v.session, name = "b")` + "\n"
 				engine, client, _ := rig.fails(t, flow, againFails)
 				first := rig.shownAt("p1")
-
-				logins.clock.set(fallbackStart.Add(2 * time.Hour))
+				logins.standing = c.after
 
 				_, err := resumeAndJoin(t, engine, client)
 
 				require.NoError(t, err)
-				assert.Equal(t, "oc-free/"+model+",oc-free/"+model, ranOn(rig.h.agents.seen()), "the finished call runs once, and its session stays on its runner")
+				assert.Equal(t, c.ranOn+","+c.ranOn, ranOn(rig.h.agents.seen()), "the finished call runs once, and its session stays on its runner")
 				assert.Equal(t, first, rig.shownAt("p1"), "the call keeps its result")
 			})
 		})
@@ -148,23 +167,17 @@ func TestResumePlace_ACallWhoseFallbackChangedRunsAgain(t *testing.T) {
 	eachStore(t, func(t *testing.T, base *agentRig) {
 		t.Helper()
 
-		rig := newAgainRig(t, base, nil)
-		logins := spentForAnHour()
-		logins.clock.set(fallbackStart)
-		rig.h.wall = logins.clock.now
-		rig.h.picker = logins
-		rig.h.agents.result = func(q AgentRequest) agent.Result {
-			out := rig.answer(q)
-			out.Cost = 0
-
-			return out
-		}
-		rig.childFails["21"] = 1
-		flow := twoChildFlow(`agent(model = "paid", prompt = "prompts/a.md", name = "a", ` + fallbackArg + `)` + "\n")
+		rig, logins := joinRig(t, base)
+		logins.standing = map[string]Standing{"oc-go": {State: StandingSpent, Reset: fallbackStart.Add(24 * time.Hour)}}
+		flow := twoChildFlow(`agent(model = "paid", runner = "oc-go", prompt = "prompts/a.md", name = "a", ` + fallbackArg + `)` + "\n")
 		engine, client, file := rig.fails(t, flow, againFails)
 		require.NoError(t, os.WriteFile(file, []byte(strings.ReplaceAll(flow, `"oc-free"`, `"oc-other"`)), 0o600))
+		require.NoError(t, client.ResumeOnThisFile(testItem))
 
-		_, err := resumeAndJoin(t, engine, client)
+		handle, err := dbos.RetrieveWorkflow[ItemResult](engine.ctx, testRun)
+		require.NoError(t, err)
+
+		_, err = resultOfHandle(t, engine.ctx, handle)
 
 		require.NoError(t, err)
 		assert.Equal(t, "oc-free/free-model,oc-other/free-model", ranOn(rig.h.agents.seen()))
