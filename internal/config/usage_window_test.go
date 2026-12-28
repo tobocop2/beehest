@@ -98,6 +98,7 @@ func TestUsageWindow_EachBadValueIsRefusedAndNamesItsKey(t *testing.T) {
 	tests := []struct{ name, text, want string }{
 		{"hours_zero", `usage_window(` + head + `hours = 0, budget = 12.0, max = 90)`, "hours"},
 		{"hours_negative", `usage_window(` + head + `hours = -1, budget = 12.0, max = 90)`, "hours"},
+		{"hours_too_short", `usage_window(` + head + `hours = 0.0000000000001, budget = 12.0, max = 90)`, "hours"},
 		{"hours_too_long", `usage_window(` + head + `hours = 721, budget = 12.0, max = 90)`, "hours"},
 		{"hours_missing", `usage_window(` + head + `budget = 12.0, max = 90)`, "hours"},
 		{"budget_zero", `usage_window(` + head + `hours = 5, budget = 0, max = 90)`, "budget"},

@@ -64,7 +64,7 @@ The window is one cell of a fixed grid that starts at `anchor` and repeats every
 | --- | --- | --- |
 | `agent` | Required. The agent whose calls are counted. | An agent that reports no usage. |
 | `name` | Required. The name of the window. | A name that no other agent declares with another default. |
-| `hours` | Required. The length of the window in hours. | Above 0 and up to 720. |
+| `hours` | Required. The length of the window in hours. | From 0.01 to 720. |
 | `budget` | Required. The amount that is 100 percent, in `unit`. | A finite number above 0. |
 | `max` | Required. The default cap in percent. | Above 0 and up to 100. |
 | `unit` | What is counted: `usd` or `calls`. | `usd`. `usd` is refused for an agent that reports no cost. |
