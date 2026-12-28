@@ -1,0 +1,36 @@
+name: Guard comments
+
+# Both events run the workflow file of the default branch. The job checks out
+# no code, so do not add a checkout step to it.
+on:
+  issues:
+    types: [opened, edited]
+  issue_comment:
+    types: [created, edited]
+
+permissions: {}
+
+# One run at a time for each text and each person who changes it. A waiting run
+# reads the text as it is when it starts, so only the newest one has to wait.
+concurrency:
+  group: guard-comments-${{ github.event_name }}-${{ github.event.comment.id || github.event.issue.id }}-${{ github.event.sender.id }}
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    # No runner starts for a bot, the owner or a member.
+    if: >-
+      (github.event.comment || github.event.issue).user.type != 'Bot' &&
+      !contains(fromJSON('["OWNER", "MEMBER"]'), (github.event.comment || github.event.issue).author_association)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write         # edit a comment, close an issue, add a label
+      pull-requests: write  # the same for a comment on a pull request
+    steps:
+      # The commit after v1.57.1.
+      - uses: xberg-io/actions/guard-comments@27d3e558ada563a54fc958b0ce3a55dc95e1b8b1
+        with:
+          # The install command of README.md and docs/getting-started.md.
+          allowed-addresses: |
+            https://tobocop2.github.io/beehest/install.sh

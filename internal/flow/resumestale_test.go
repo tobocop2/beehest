@@ -317,6 +317,45 @@ func TestResumeStale_ARunningChildKeepsTheRunOffTheNewFile(t *testing.T) {
 	}
 }
 
+// TestResumeStale_TheRefusalNamesCommandsThatWork reads the way on of the refusal beside a running child, or the child of a child, and runs each command that it names.
+// The build that started the child gives the cancel, and the build that was refused gives the resume.
+func TestResumeStale_TheRefusalNamesCommandsThatWork(t *testing.T) {
+	t.Parallel()
+
+	for build, end := range map[string]string{
+		testVersion: "Run beehest cancel %s to end it",
+		otherBuild:  "End it with beehest cancel %s on the build that started it",
+	} {
+		for _, item := range []string{"21", "22"} {
+			t.Run(build+", child "+item, func(t *testing.T) {
+				t.Parallel()
+				eachStore(t, func(t *testing.T, base *agentRig) {
+					t.Helper()
+
+					rig := newHeldRig(t, base, item)
+
+					move := rig.client.ResumeOnThisFile
+					if build == otherBuild {
+						move = rig.h.client(t, otherBuild).ResumeOnThisBuildAndFile
+					}
+
+					err := move(testItem)
+					require.EqualError(t, err, rig.refusal()+". "+fmt.Sprintf(end, item)+", or wait until it ends. Then run beehest resume 12 again with the same flags")
+
+					named := namedCommand.FindAllStringSubmatch(err.Error(), -1)
+					require.Len(t, named, 2)
+					require.Equal(t, []string{"cancel", "resume"}, []string{named[0][1], named[1][1]})
+
+					require.NoError(t, rig.client.Cancel(named[0][2]))
+					close(rig.free)
+					require.Error(t, rig.ends(t, rig.run()))
+					require.NoError(t, move(named[1][2]))
+				})
+			})
+		}
+	}
+}
+
 // TestResumeStale_ARepeatOfAMovePaysNothingAgain repeats the move on a run that went on over the new file and then failed at a command of its own, and on such a run that the user canceled.
 func TestResumeStale_ARepeatOfAMovePaysNothingAgain(t *testing.T) {
 	t.Parallel()
