@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -51,7 +52,12 @@ func TestSandboxRefusalOf_SaysWhatAStepOfEachAgentSays(t *testing.T) {
 		}
 	}
 
-	assert.ElementsMatch(t, []model.Agent{"claude", "codex", "gemini", "opencode"}, slices.Collect(maps.Keys(refused)), "each agent has a case that stops")
+	stops := []model.Agent{"codex", "gemini", "opencode"}
+	if runtime.GOOS == "linux" { // Claude needs its outer layer on Linux only
+		stops = append(stops, "claude")
+	}
+
+	assert.ElementsMatch(t, stops, slices.Collect(maps.Keys(refused)), "each agent has a case that stops")
 }
 
 // sandboxCase is a step of an agent: whether it has a sandbox, whether an enforcer can run here, and what its runner names.
