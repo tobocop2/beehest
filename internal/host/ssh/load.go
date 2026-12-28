@@ -2,6 +2,7 @@ package ssh
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"math"
@@ -47,8 +48,16 @@ const (
 	waitingTag  = "beehest-waiting-count"
 	heldTag     = "beehest-held"
 	diskTag     = "beehest-df"
-	// drainingTag is printed only when the drain marker is there.
+	// drainingTag is printed only when the drain marker is there. The text of the marker follows it as base64.
 	drainingTag = "beehest-draining"
+	// wholeTag is printed only when a job has the whole host or waits for it: the word for which, then the name of its unit.
+	wholeTag     = "beehest-whole"
+	wholeHeld    = "held"
+	wholeWaiting = "waiting"
+	// maxWholeFields is the count of words of a whole line that names a unit.
+	maxWholeFields = 2
+	// unitBytes is the most bytes that the read takes of the unit name in a lock file.
+	unitBytes = "200"
 )
 
 // loadScript reads the state, the load, the waiting jobs, the held slots and the disk of the host, and changes nothing. Its argument is the work root as the config names it: an absolute path, a path under the login folder, or empty for the login folder.
@@ -86,7 +95,15 @@ done
 }
 awk 'NR == 1 { print "` + loadTag + `", $1, $2, $3 }' /proc/loadavg || exit 3
 echo "` + coresTag + ` $(nproc --all)"
-if test -e "$d/` + drainMarker + `"; then echo "` + drainingTag + `"; fi
+if test -e "$d/` + host.DrainMarker + `"; then echo "` + drainingTag + ` $(head -c ` + drainNoteBytes + ` "$d/` + host.DrainMarker + `" 2>/dev/null | base64 | tr -d '\n')"; fi
+taken() {
+test -e "$1" || return 1
+{ flock -s -n -E 200 7; } 7<"$1"; rc=$?
+test $rc -eq 0 && return 1
+test $rc -eq 200 || die flock "exit $rc"
+echo "` + wholeTag + ` $2 $(head -c ` + unitBytes + ` "$1" | tr -cd 'A-Za-z0-9._-')"
+}
+taken "$d/` + host.SlotsFolder + `/` + host.WholeLock + `" ` + wholeHeld + ` || taken "$d/` + host.SlotsFolder + `/` + host.TurnLock + `" ` + wholeWaiting + `
 awk '$1 == "some" { print "` + pressureTag + `", $2 }' /proc/pressure/memory 2>/dev/null
 n=0; for f in "$d"/*.waiting; do if test -e "$f"; then n=$((n+1)); fi; done; echo "` + waitingTag + ` $n"
 locks=$(cat /proc/locks 2>/dev/null)
@@ -226,20 +243,49 @@ func parseLine(load *model.HostLoad, tag string, fields []string) error {
 		return parseCount(&load.Waiting, 0, fields)
 	case heldTag:
 		return parseHeld(load, fields)
+	}
+
+	return parseClosed(load, tag, fields)
+}
+
+// parseClosed reads a line that says who keeps jobs off the host.
+func parseClosed(load *model.HostLoad, tag string, fields []string) error {
+	switch tag {
 	case drainingTag:
 		return parseDraining(load, fields)
+	case wholeTag:
+		return parseWhole(load, fields)
 	}
 
 	return ErrLoadText
 }
 
-// parseDraining reads the line that says the drain marker is there. The line has no figure.
+// parseDraining reads the line that says the drain marker is there. Its one word is the text of the marker, and a marker with no text has none.
 func parseDraining(load *model.HostLoad, fields []string) error {
-	if len(fields) != 0 {
+	if len(fields) > 1 {
 		return ErrLoadText
 	}
 
-	load.Draining = true
+	text, err := base64.StdEncoding.DecodeString(strings.Join(fields, ""))
+	if err != nil {
+		return ErrLoadText
+	}
+
+	load.Draining, load.Drain = true, model.ParseDrainNote(string(text))
+
+	return nil
+}
+
+// parseWhole reads the line of the job that has the whole host or waits for it. A name that is no job unit is left out.
+func parseWhole(load *model.HostLoad, fields []string) error {
+	if len(fields) == 0 || len(fields) > maxWholeFields || (fields[0] != wholeHeld && fields[0] != wholeWaiting) {
+		return ErrLoadText
+	}
+
+	load.Whole = model.WholeHostUse{Held: fields[0] == wholeHeld, Waiting: fields[0] == wholeWaiting}
+	if len(fields) == maxWholeFields {
+		load.Whole.Unit = unitOfCgroup(fields[1])
+	}
 
 	return nil
 }

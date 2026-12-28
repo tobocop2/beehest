@@ -55,3 +55,15 @@ func TestPrograms_AHostProgramWithNoSlotClassSubmitsNoSlot(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, model.Slot{}, hosted.spec.Slot)
 }
+
+func TestPrograms_AHostProgramThatTakesTheWholeHostSubmitsAWholeSlot(t *testing.T) {
+	t.Parallel()
+
+	hosted := &fakeHost{state: model.JobSucceeded}
+	runs := engineCommands{run: program.Programs{Hosts: func(string, string) (host.Host, error) { return hosted, nil }}}
+
+	_, err := runs.Run(t.Context(), flow.CommandRequest{Project: "p", Item: "1", Host: "h", Run: []string{"x"}, SlotClass: "bench", SlotCount: 1, WholeHost: true})
+
+	require.NoError(t, err)
+	assert.Equal(t, model.Slot{Class: "bench", Count: 1, Whole: true}, hosted.spec.Slot)
+}

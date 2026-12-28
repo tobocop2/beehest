@@ -241,9 +241,13 @@ func agentEntries(env map[string]string) map[model.Agent]agentAdapter {
 			tokenFix:     claude.TokenFix,
 			setup:        initSetup{title: "Claude Code", dir: "~/.claude", model: "sonnet"},
 		},
-		codex.Name:    {build: func() agent.Adapter { return codex.New() }, setup: initSetup{title: "Codex", dir: "~/.codex", listModels: "Open codex and type /model to see the names"}},
-		gemini.Name:   {build: func() agent.Adapter { return gemini.New(gemini.SystemPolicies(runtime.GOOS)) }, setup: initSetup{title: "the Gemini CLI", dir: "~", listModels: "Open gemini and type /model to see the names"}},
-		opencode.Name: {build: func() agent.Adapter { return opencode.New() }, setup: initSetup{title: "OpenCode", dir: "~/.local/share", listModels: "List the names with `opencode models`"}},
+		codex.Name:  {build: func() agent.Adapter { return codex.New() }, setup: initSetup{title: "Codex", dir: "~/.codex", listModels: "Open codex and type /model to see the names"}},
+		gemini.Name: {build: func() agent.Adapter { return gemini.New(gemini.SystemPolicies(runtime.GOOS)) }, setup: initSetup{title: "the Gemini CLI", dir: "~", listModels: "Open gemini and type /model to see the names"}},
+		opencode.Name: {
+			registration: registration{Entry: config.Entry{NoBaseURLNote: "OpenCode reads the address of its model server from its own opencode.json."}},
+			build:        func() agent.Adapter { return opencode.New() },
+			setup:        initSetup{title: "OpenCode", dir: "~/.local/share", listModels: "List the names with `opencode models`"},
+		},
 	}
 }
 
@@ -442,7 +446,7 @@ func hostEntries(forges func(model.Project) (forge.Forge, error), state func() (
 			sentinels:    []error{skypilot.ErrConfig, link.ErrConfig},
 		},
 		ssh.Name: {
-			registration: registration{Entry: config.Entry{Block: blockOf(ssh.Block()), Admission: true}},
+			registration: registration{Entry: config.Entry{Block: blockOf(ssh.Block()), Admission: true, WholeHost: true}},
 			build: func(project model.Project) (host.Host, error) {
 				return sshHostOn(project, state, remote, log.logger(), extra...)
 			},
@@ -484,7 +488,7 @@ func withProfile(entry config.Entry, profile agent.Profile) *config.Entry {
 	entry.SubagentsEdit = profile.SubagentsEdit
 	entry.Windows = profile.Windows
 	entry.NoCost = !profile.StreamsCost
-	entry.LoginVars = profile.LoginVars()
+	entry.LoginVars, entry.BaseURL = profile.LoginVars(), profile.ModelServer != nil
 
 	return &entry
 }

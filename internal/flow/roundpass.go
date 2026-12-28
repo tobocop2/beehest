@@ -220,7 +220,7 @@ func passValue(read passRead) *starlarkstruct.Struct {
 
 	return starlarkstruct.FromStringDict(starlarkstruct.Default, starlark.StringDict{
 		"round": starlark.MakeInt(read.Round), numberField: starlark.MakeInt(read.Number), "id": starlark.String(read.ID),
-		"held": starlark.String(read.Carried.Held), "seen": starlark.MakeInt(read.Carried.Seen), "acked": starlark.MakeInt(read.Carried.Acked),
+		heldField: starlark.String(read.Carried.Held), "seen": starlark.MakeInt(read.Carried.Seen), "acked": starlark.MakeInt(read.Carried.Acked),
 		postedField: starlark.NewList(posted), runsField: starlark.NewList(runs),
 	})
 }
@@ -279,7 +279,7 @@ func nextArgs(b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple)
 		label   string
 	)
 
-	if err := unpack(b, args, kwargs, map[string]any{"held": &carried.Held, "seen": &carried.Seen, "acked": &carried.Acked, postedField: &posted, nameKeyword: &label}); err != nil {
+	if err := unpack(b, args, kwargs, map[string]any{heldField: &carried.Held, "seen": &carried.Seen, "acked": &carried.Acked, postedField: &posted, nameKeyword: &label}); err != nil {
 		return ledger.Carried{}, "", err
 	}
 

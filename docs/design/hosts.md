@@ -103,10 +103,19 @@ The verdict is the first row that matches:
 |---|---|
 | `unreadable` | The read did not answer, its output did not parse, the host is absent, or beehest cannot build the host. |
 | `draining` | The drain marker exists. |
+| `reserved` | A job has the whole host. See [A job that has the host alone](#a-job-that-has-the-host-alone). |
 | `overloaded` | The load per core is over `target_load` (1.0 when the key is not set), or the memory pressure is over `max_memory_pressure`. |
 | `underused` | Jobs wait for a slot and the load per core is at most 0.5. The slot caps hold the jobs back: raise `slots` or `gate_slots`. |
 | `busy` | A slot is taken, or a job waits. |
 | `idle` | No slot is taken and no job waits. |
+
+Under the line of a host, the text shows who keeps jobs off it:
+
+- `drained by ana@desk since 2026-12-27 09:10 UTC: "kernel update"`, for a drain. A marker with no text shows `drained, with no name on record`. A text that a person wrote by hand is the reason.
+- `<unit> has the whole host`, for a job that runs alone.
+- `<unit> waits for the whole host, so no other job starts`, while earlier jobs still run. This wait changes no verdict.
+
+In the JSON, `drain` holds `by`, `since` and `reason`, and `whole_host` holds `job` and `waiting`. A host with neither has neither field.
 
 `host/sshtest` is the fake machine, and the adapter runs `host/hosttest` against it.
 
@@ -347,7 +356,7 @@ A project selects a host with `build_host` and the `host` block.
 - `lost_after` is a duration above zero with the default `"5m"`. It is the time without an answered read of a job before the wait for the job ends as lost. It is not `lost_job_wait`: that key is the time the engine waits for a proof after the loss. It is allowed for all three providers.
 - `stop_limit` is a duration above zero with the default `"5m"`. It is the time that a job may take to end after a cancel. When the job is not final by then, the cancel ends with an error. It is allowed for all three providers.
 - A value of `lost_after` or `stop_limit` that is zero, negative or not a duration is refused, and the refusal names the key.
-- `slots` is an optional dict from a slot class name to a count, such as `{"mutation": 1, "bench": 2}`. See the next section. The class name `gate` is refused: use `gate_slots`.
+- `slots` is an optional dict from a slot class name to a count, such as `{"mutation": 1, "bench": 2}`. On an `ssh` host the count can be `"all"`: a job of the class has the host alone. See [Slot classes](#slot-classes). The class name `gate` is refused: use `gate_slots`.
 - `gate_slots` is the number of gates that the host builds at once. It is a whole number from 1 to 1048576, with the default 1. A value outside the range, or one that is not a whole number, is refused, and the refusal names the key. Two projects that declare one host must give the same value.
 - `max_memory_pressure` is a whole number from 0 to 100. It is the highest memory pressure, in percent, at which a job takes a slot. The default is 0, which turns the check off. Only the `ssh` provider takes it.
 - `target_load` is a number from 0 to 1000. It is the highest load average per core at which a job takes a slot. The default is 0, which turns the check off. Only the `ssh` provider takes it.
@@ -390,6 +399,43 @@ Three gaps remain:
 - A gate step that has a `timeout` leads a process group of its own. If a cancel, a crash or the time limit of the gate ends the job, and no scope holds the step, the step runs until its own `timeout`.
 - A child that left the process group with `setsid` lives on when no scope holds it. This holds after a normal end of the job, a time limit, a cancel and a crash. This is the case on macOS. On Linux it is the case for the project gate with the sandbox off, with `agents.reap_leftovers` false, and on a machine with no systemd user manager.
 
+#### Drain a build host
+
+A drain keeps new jobs off a host while its running jobs end. A person sets it and a person ends it. No run and no engine does.
+
+```sh
+beehest host drain box --reason "kernel update"
+beehest host resume box
+```
+
+- The drain is the file `<work root>/.beehest/drain`. It holds one line: the time in UTC, the person and machine, and the reason. The reason is one line of at most 200 bytes.
+- The first drain stays. A second `drain` changes nothing, says who drained the host, and exits with 0.
+- Each person who can log in to the host can end the drain of another. `resume` says whose drain it ended. On a host that is not drained, it says so and exits with 0.
+- If the marker cannot be read, the commands still drain or resume the host. They say that the note cannot be read, and exit with 0.
+- The commands read the config and call the host. They open no database and need no engine.
+- If projects use the host with more than one work root, the command changes each one. A work root that fails is named, the others still change, and the command exits with 1.
+- A running job ends as usual. A job that waits on the host for a slot does not start until the drain ends. That wait counts against `host.max_run`.
+- A new job is refused with the name of the person and the two commands to run: `beehest host resume <host>`, then `beehest resume <item>`. A replay of a step finds the job that it started, also on a drained host.
+- Only the provider `ssh` is accepted. A drain that `beehest status` cannot show would close a host with no word. Drain a Slurm node with the tools of Slurm.
+
+#### A job that has the host alone
+
+A slot class with the count `"all"` gives each of its jobs the whole host, such as `slots = {"bench": "all"}`. Nothing runs beside such a job: no gate, no job of another class, no job with no slot, and no job of another engine or project with the same work root.
+
+- Two lock files in `slots/` hold the rule. Every job shares `.host.lock` from its start until the last process that holds the lock ends. A whole-host job holds that lock alone.
+- A whole-host job first takes `.turn.lock` and keeps it until it ends. A job that comes later waits for the turn, so a stream of small jobs cannot pass the whole-host job. When it ends, all the jobs that wait have the same chance. There is no strict order.
+- The kernel frees both locks when the last process that holds them ends. So a killed job or a restart of the host opens the host.
+- Each child of the job inherits the locks. A child that outlives the job keeps the host closed, and `host.max_run` does not end that child. The engine ends it when it stops the unit of the job, after it has the result. If no engine runs, stop the unit that `beehest status` names.
+- A process that closes the inherited files, or that runs in a unit of its own, does not hold the host. Start no such process in a job.
+- Do not remove a lock file while a job runs. If both files are gone, a later job starts beside a whole-host job, and the status does not show it. If only `.host.lock` is gone, the status says that the whole-host job waits although it runs.
+- A reservation is a lock and not the drain marker, so the end of a job never ends the drain of a person.
+- The class runs one job at a time. The wait counts against `host.max_run`, as the wait for a slot does.
+- The record of a queued job keeps its count and the whole host. A change of the host block changes only later jobs.
+- A gate never takes the whole host.
+- Only the provider `ssh` takes `"all"`. On `"local"` beehest cannot hold back the agents, and Slurm and SkyPilot place jobs themselves.
+- Each job of an `ssh` host needs `flock`, also a job with no slot. `Up` refuses a host that has none.
+- Two projects that name one host with two work roots do not share the locks. Give them one work root.
+
 #### Slot classes
 
 A slot class limits the host jobs of one kind. The engine runs at most the stated count of jobs of one class on one host at once. It knows a class by its name only. The limit holds for one host. The engine queue limits the jobs of one database: the `dbos.db` of one state folder, or the Postgres database that `BEEHEST_DATABASE_URL` names. One engine owns each database, because a second engine on a Postgres database is refused. The job script on the host limits the jobs of every engine, so two engines with separate databases share the count on the host.
@@ -406,7 +452,7 @@ A slot class limits the host jobs of one kind. The engine runs at most the state
 - On `slurm` the lock files are in the login folder. A cluster with many nodes and no shared file system that supports `flock` runs the jobs of different nodes with no limit.
 
 - A class name holds letters, digits, dot, underscore and hyphen, and starts with a letter or a digit.
-- A count is a whole number from 1 to 1048576. A count below 1, or a value that is not a whole number, is refused, and the refusal names the class.
+- A count is a whole number from 1 to 1048576, or `"all"` on an `ssh` host. Any other value is refused, and the refusal names the class.
 - A `command` call joins a class with `slots = "<class>"`. See `command` in the workflow file reference.
 - The jobs of a class with one count share one durable queue, named `slots:<class>:<count>`, with one partition for each host. A job of another class never waits for it. Two hosts with different counts for one class use two queues, so each host keeps its own count.
 - The engine records the count in the input of the job when it queues the job. A rewind of the job reads the queue from that input.

@@ -1,0 +1,5 @@
+# Settings for Codex on a local model. The runner gives Codex the address of the model server, so this file names no provider.
+check_for_update_on_startup = false
+
+[analytics]
+enabled = false

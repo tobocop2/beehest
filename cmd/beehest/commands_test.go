@@ -33,12 +33,12 @@ func TestRequestOf_CarriesEveryFieldThatAProgramReadsAndNoBaseBranch(t *testing.
 	sandboxed := &model.Sandbox{Network: []string{"example.org"}}
 	request := flow.CommandRequest{
 		Project: "p", Item: "1", Run: []string{"make", "x"}, Host: "h", Base: "main", PinBase: "pin", BuildHost: "gpu", Timeout: time.Minute, Gate: true,
-		MaxNewProcesses: 7, SlotClass: "mutation", SlotCount: 2, Place: 4, Stdin: "in", Env: []string{"A=1"}, TreeStart: "abc", Sandbox: sandboxed, EmptyFolder: true, KeepEnd: 9,
+		MaxNewProcesses: 7, SlotClass: "mutation", SlotCount: 2, WholeHost: true, Place: 4, Stdin: "in", Env: []string{"A=1"}, TreeStart: "abc", Sandbox: sandboxed, EmptyFolder: true, KeepEnd: 9,
 	}
 
 	assert.Equal(t, program.Request{
 		Project: "p", Item: "1", Run: []string{"make", "x"}, Host: "h", BuildHost: "gpu", Timeout: time.Minute, Gate: true,
-		MaxNewProcesses: 7, SlotClass: "mutation", SlotCount: 2, Place: 4, Stdin: "in", Env: []string{"A=1"}, TreeStart: "abc", Sandbox: sandboxed, EmptyFolder: true, KeepEnd: 9,
+		MaxNewProcesses: 7, SlotClass: "mutation", SlotCount: 2, WholeHost: true, Place: 4, Stdin: "in", Env: []string{"A=1"}, TreeStart: "abc", Sandbox: sandboxed, EmptyFolder: true, KeepEnd: 9,
 	}, requestOf(request))
 }
 

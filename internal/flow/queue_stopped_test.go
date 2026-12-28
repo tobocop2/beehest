@@ -69,6 +69,8 @@ func TestQueue_AStoppedClaimRowIsReadAgainEachPass(t *testing.T) {
 		"claimed stop, own logins, pull request still of dev":                             {"claim_stop:c", 10, queue1401Own, open(func(f *model.PullFacts) { f.Author = "dev" }), "21|stopped|claim_stop:c"},
 		"assigned stop, own logins, assignee gone":                                        {"claim_stop:c", 11, queue1401Own, open(nil), "21|ready|"},
 		"assigned stop, own logins, assignee still on the pull":                           {"claim_stop:c", 11, queue1401Own, open(func(f *model.PullFacts) { f.Assignees = []string{"maint"} }), "21|stopped|claim_stop:c"},
+		"branch stop, own logins, the branch is gone":                                     {"claim_stop:c", 13, queue1401Own, model.PullFacts{}, "21|ready|"},
+		"branch stop, no own logins, the branch is not read":                              {"claim_stop:c", 13, "", model.PullFacts{}, "21|stopped|claim_stop:c"},
 		"a stop of a command step, pull request merged":                                   {"command:lint#1", 2, "", model.PullFacts{Number: 7, State: "MERGED", Author: "owner"}, "21|stopped|command:lint#1"},
 		"a claim_stop step with a code outside 8 to 11":                                   {"claim_stop:c", 5, "", model.PullFacts{Number: 7, State: "MERGED", Author: "owner"}, "21|stopped|claim_stop:c"},
 		"a command step that exits 9, pull request merged":                                {"command:x#1", 9, "", model.PullFacts{Number: 7, State: "MERGED", Author: "owner"}, "21|stopped|command:x#1"},

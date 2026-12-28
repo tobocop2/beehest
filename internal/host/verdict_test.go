@@ -39,6 +39,14 @@ func overloadedByPressureWithAWaitingJob() model.HostLoad {
 	return load
 }
 
+// reservedReading is a reading with a job that has the whole host, a held slot and a waiting job.
+func reservedReading(one float64) model.HostLoad {
+	load := reading(one, 1, model.DefaultClass)
+	load.Whole = model.WholeHostUse{Held: true, Unit: "beehest-a"}
+
+	return load
+}
+
 func TestVerdict_ReturnsTheWordForEachRowOfTheRuling(t *testing.T) {
 	t.Parallel()
 
@@ -54,6 +62,10 @@ func TestVerdict_ReturnsTheWordForEachRowOfTheRuling(t *testing.T) {
 		{"unreadable_when_the_host_is_absent_though_a_reading_says_overloaded", host.VerdictInput{State: model.HostAbsent, Load: reading(9, 0)}, host.VerdictUnreadable},
 		{"unreadable_when_the_host_is_absent_and_the_read_failed", host.VerdictInput{State: model.HostAbsent, Unreadable: true}, host.VerdictUnreadable},
 		{"draining_beats_overloaded", host.VerdictInput{State: model.HostDraining, Load: reading(9, 2, model.DefaultClass)}, host.VerdictDraining},
+		{"draining_beats_reserved", host.VerdictInput{State: model.HostDraining, Load: reservedReading(9)}, host.VerdictDraining},
+		{"reserved_beats_overloaded", host.VerdictInput{State: model.HostUp, Load: reservedReading(9)}, host.VerdictReserved},
+		{"reserved_beats_busy_and_underused", host.VerdictInput{Caps: verdictCaps, Load: reservedReading(0.1)}, host.VerdictReserved},
+		{"a_wait_for_the_whole_host_is_not_reserved", host.VerdictInput{State: model.HostUp, Caps: verdictCaps, Load: model.HostLoad{One: 3, Cores: 4, Waiting: 1, Whole: model.WholeHostUse{Waiting: true}}}, host.VerdictBusy},
 		{"overloaded_over_the_default_limit", host.VerdictInput{State: model.HostUp, Load: reading(4.04, 0)}, host.VerdictOverloaded},
 		{"not_overloaded_exactly_at_the_default_limit", host.VerdictInput{State: model.HostUp, Load: reading(4, 0)}, host.VerdictIdle},
 		{"overloaded_beats_busy_by_a_held_slot", host.VerdictInput{Caps: verdictCaps, Load: reading(6, 0, model.DefaultClass)}, host.VerdictOverloaded},

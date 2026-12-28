@@ -80,3 +80,19 @@ func TestSlotsOf_AClassTheHostBlockListsGetsItsCountAndAClassItLeavesOutIsRefuse
 	_, err = grant("zzz", "", "bench")
 	require.ErrorIs(t, err, errUnknownProject)
 }
+
+func TestSlotsOf_AClassWithTheCountAllIsAGrantOfTheWholeHost(t *testing.T) {
+	t.Parallel()
+
+	project := slotProject("p", []string{"box"}, map[string]int{"bench": model.WholeHostSlots})
+	project.Host.GateSlots = 2
+	grant := slotsOf(map[string]config.Project{"p": project})
+
+	got, err := grant("p", "", "bench")
+	require.NoError(t, err)
+	require.Equal(t, flow.SlotGrant{Host: "box", Count: 1, WholeHost: true}, got)
+
+	got, err = grant("p", "", model.GateClass)
+	require.NoError(t, err)
+	require.Equal(t, flow.SlotGrant{Host: "box", Count: 2}, got)
+}

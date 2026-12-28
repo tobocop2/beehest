@@ -83,12 +83,18 @@ type Entry struct {
 	// Admission is true for a host provider whose jobs wait for a slot while the host is over its load or memory pressure, and whose job unit takes a soft memory limit.
 	// Only such a provider takes host.max_memory_pressure, host.target_load and host.slot_memory.
 	Admission bool
+	// WholeHost is true for a host provider that can give one job the whole host. Only such a provider takes "all" as the count of a slot class.
+	WholeHost bool
 	// LoadsSkills is true for an agent whose CLI has a line that loads a skill before the first turn.
 	LoadsSkills bool
 	// SubagentsEdit is true for an agent whose subagents can edit files in a step with edits = False. A step that sets subagents = True too is refused on it.
 	SubagentsEdit bool
 	// Windows are the usage windows of an agent, from the shortest to the longest, each with the default cap. A pool cap names one of them. An agent that cannot report usage declares none.
 	Windows []model.WindowSpec
+	// BaseURL is true for an agent whose CLI takes the address of a model server from its runner.
+	BaseURL bool
+	// NoBaseURLNote ends the refusal of a base_url on an agent that takes none: where its CLI reads the address. It can be empty.
+	NoBaseURLNote string
 	// LoginVars are the variables that hold a login of the CLI of an agent. A project cannot name one in gate_env.
 	LoginVars []string
 	// NoParents is true for a tracker whose items have no parent link. A workflow that reads a parent on a project with such a tracker is refused.
@@ -109,6 +115,9 @@ type Adapters struct {
 	Forges   map[model.ForgeName]*Entry
 	Hosts    map[model.HostProvider]*Entry
 	Agents   map[model.Agent]*Entry
+
+	// keyVars are the variables that hold the key of a model server of a loaded runner. No gate gets one.
+	keyVars []string
 }
 
 // The tracker and the claim store of a project that names none. The registry must hold an adapter of each name.
@@ -119,13 +128,48 @@ const (
 
 // loginVars returns the login variables of every registered agent. A nil entry is skipped.
 func (a Adapters) loginVars() []string {
-	var names []string
+	names := slices.Clone(a.keyVars)
 
 	for _, entry := range a.Agents {
 		if entry != nil {
 			names = append(names, entry.LoginVars...)
 		}
 	}
+
+	return names
+}
+
+// withKeyVars returns the registry with the key variables of the runners.
+func (a Adapters) withKeyVars(runners []model.Runner) Adapters {
+	for _, runner := range runners {
+		if runner.APIKeyEnv != "" {
+			a.keyVars = append(a.keyVars, runner.APIKeyEnv)
+		}
+	}
+
+	return a
+}
+
+// noBaseURLNote returns the NoBaseURLNote of the agent with a space in front, or "".
+func (a Adapters) noBaseURLNote(name model.Agent) string {
+	if entry := a.Agents[name]; entry != nil && entry.NoBaseURLNote != "" {
+		return " " + entry.NoBaseURLNote
+	}
+
+	return ""
+}
+
+// agentsWithBaseURL returns the sorted names of the registered agents whose runners take a base_url.
+func (a Adapters) agentsWithBaseURL() []string {
+	var names []string
+
+	for name, entry := range a.Agents {
+		if entry != nil && entry.BaseURL {
+			names = append(names, string(name))
+		}
+	}
+
+	slices.Sort(names)
 
 	return names
 }
