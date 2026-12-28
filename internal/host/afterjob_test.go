@@ -352,3 +352,67 @@ func TestTeardown_KeepsTheHostUpForTheFolderOfAJobThatRuns(t *testing.T) { //nol
 	require.ErrorContains(t, err, clone)
 	assert.Zero(t, h.downs)
 }
+
+// closeFolder makes a folder that find cannot read, so each list that enters it fails.
+func closeFolder(t *testing.T, folder string) {
+	t.Helper()
+
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every directory")
+	}
+
+	closed := filepath.Join(folder, "closed")
+	require.NoError(t, os.Mkdir(closed, 0o000))
+	t.Cleanup(func() { assert.NoError(t, os.Chmod(closed, 0o700)) }) //nolint:gosec // the folder must open for the cleanup
+}
+
+func TestBankAfterJob_TheListNeverEntersTheFolderOfAJobThatRuns(t *testing.T) { //nolint:paralleltest // sets the git environment
+	isolate(t)
+
+	for _, name := range []string{"beehest-gate-a-1", `beehest-gate-[a]*?\ü b-2`} {
+		root, _ := workRoot(t)
+		folder, _ := jobFolderIn(t, root, name)
+		closeFolder(t, folder)
+
+		require.ErrorContains(t, afterJob(t, root, ""), "Permission denied", "control: no job holds the folder %q, so a list that fails is a refusal", name)
+
+		hold(t, folder)
+
+		require.NoError(t, afterJob(t, root, ""), "the list leaves out the folder %q", name)
+	}
+}
+
+func TestBankAfterJob_AFolderNameWithAStarLeavesOutNoOtherFolder(t *testing.T) { //nolint:paralleltest // sets the git environment
+	isolate(t)
+
+	root, _ := workRoot(t)
+	folder, _ := jobFolderIn(t, root, "beehest-gate-*")
+	hold(t, folder)
+
+	_, dead := jobFolderIn(t, root, "beehest-gate-dead-1")
+
+	err := afterJob(t, root, "")
+
+	require.ErrorIs(t, err, host.ErrUnbanked)
+	assert.ErrorContains(t, err, dead+" ")
+}
+
+func TestBankAfterJob_AJobThatStartsDuringTheLookHasNothingPushed(t *testing.T) { //nolint:paralleltest // sets the git environment
+	isolate(t)
+
+	root, _ := workRoot(t)
+	private := ""
+
+	starts := before{Runner: tool("find"), hook: func([]string) {
+		if private == "" {
+			folder, clone := jobFolderIn(t, root, "beehest-gate-new-1")
+			private = bare(t, clone, privateURL)
+
+			hold(t, folder)
+		}
+	}}
+
+	require.NoError(t, host.BankAfterJob(t.Context(), tool("git"), starts, tool("sh"), root, privateURL))
+	require.NotEmpty(t, private, "control: the job started between the read of the locks and the list")
+	assert.Empty(t, refsOf(t, private))
+}
