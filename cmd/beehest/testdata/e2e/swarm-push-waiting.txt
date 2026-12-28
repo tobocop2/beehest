@@ -1,4 +1,5 @@
 # Another person pushes to the branch of a task that waits to land. The third task starts only after the parent read that branch, and it makes the push.
+# The tasks have one priority, so the pull request waits and does not outrank the third task.
 # merge is pinned to the commit that the parent read, so it refuses the branch.
 isolate
 swarmfakes
@@ -17,6 +18,6 @@ exec grep -rhao 'Not landed: REFUSE: head moved' state
 -- push-from-swarm-4 --
 swarm-2
 -- backlog.txt --
-P0	one	a.txt
+P1	one	a.txt
 P1	two	after-start b.txt
-P2	three	c.txt
+P1	three	c.txt
