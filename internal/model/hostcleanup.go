@@ -16,11 +16,15 @@ const (
 	CleanupBusy CleanupState = "waiting"
 	// CleanupDrained means that the command did not run, because a person drained the host.
 	CleanupDrained CleanupState = "drained"
+	// CleanupUnrecorded means that the host has no usable record of the command that was to start, so its result is not known. A command whose start cannot be kept does not run.
+	CleanupUnrecorded CleanupState = "unrecorded"
 )
 
 // Cleanup is one run of host.cleanup_command. The times are those of the clock of the host. A time that is not known is zero.
+// Recent says that the run is so short ago that no other one starts now. Only then is its result the reason that the host is under its floor.
 type Cleanup struct {
 	State          CleanupState
+	Recent         bool
 	Started, Ended time.Time
 	Exit           int
 }

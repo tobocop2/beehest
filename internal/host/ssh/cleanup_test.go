@@ -21,14 +21,14 @@ import (
 )
 
 // cleanupTools are the fake systemd-run and systemctl of the cleanup tests. The folder tools holds the state: running is there while a unit runs, starts has one line for each unit that started,
-// and leader has the process group of the last one. systemd-run refuses a second unit of one name, as systemd does.
-type cleanupTools struct{ root, folder string }
+// and leader has the process group of the last one. systemd-run refuses a second unit of one name, as systemd does. The folder runtime is the runtime folder of the user.
+type cleanupTools struct{ root, folder, runtime string }
 
 // newCleanupTools makes a work root with a state folder, and the tools.
 func newCleanupTools(t *testing.T) cleanupTools {
 	t.Helper()
 
-	tools := cleanupTools{root: t.TempDir(), folder: t.TempDir()}
+	tools := cleanupTools{root: t.TempDir(), folder: t.TempDir(), runtime: t.TempDir()}
 	require.NoError(t, os.MkdirAll(filepath.Join(tools.root, ".beehest"), 0o750))
 	writeFake(t, tools.folder, "systemctl", `for unit; do :; done
 if test -d "`+tools.folder+`/running-$unit"; then echo active; else echo inactive; fi`)
@@ -46,7 +46,17 @@ echo "$unit" >> "$F/starts"
 func (c cleanupTools) host(t *testing.T, command string, options ...ssh.Option) *ssh.Host {
 	t.Helper()
 
-	return cleanupHost(t, c.root, command, localRunner{first: c.folder}, options...)
+	return cleanupHost(t, c.root, command, c.runner(), options...)
+}
+
+// runner runs the words of a call in a real shell that finds the tools and the runtime folder.
+func (c cleanupTools) runner() localRunner { return localRunner{first: c.folder, runtime: c.runtime} }
+
+// record writes the record of the last run.
+func (c cleanupTools) record(t *testing.T, text string) {
+	t.Helper()
+
+	require.NoError(t, os.WriteFile(filepath.Join(c.runtime, "beehest-cleanup"), []byte(text), 0o600))
 }
 
 // cleanupHost is an ssh host with the work root and the cleanup command, over the runner. It polls every 50 milliseconds.
@@ -110,11 +120,12 @@ func TestCleanup_ItRunsAgainOnlyAfterTenMinutes(t *testing.T) {
 		want   model.Cleanup
 		starts int
 	}{
-		"9 minutes after the end":              {strconv.Itoa(end-60) + " " + strconv.Itoa(end) + " 3", end + 9*60, model.Cleanup{State: model.CleanupEnded, Started: time.Unix(end-60, 0).UTC(), Ended: time.Unix(end, 0).UTC(), Exit: 3}, 0},
+		"9 minutes after the end":              {strconv.Itoa(end-60) + " " + strconv.Itoa(end) + " 3", end + 9*60, model.Cleanup{State: model.CleanupEnded, Recent: true, Started: time.Unix(end-60, 0).UTC(), Ended: time.Unix(end, 0).UTC(), Exit: 3}, 0},
 		"10 minutes after the end":             {strconv.Itoa(end-60) + " " + strconv.Itoa(end) + " 3", end + 10*60, model.Cleanup{State: model.CleanupRunning}, 1},
-		"a run with no end, 9 minutes after":   {strconv.Itoa(end - 600), end + 9*60, model.Cleanup{State: model.CleanupStopped, Started: time.Unix(end-600, 0).UTC()}, 0},
+		"a run with no end, 9 minutes after":   {strconv.Itoa(end - 600), end + 9*60, model.Cleanup{State: model.CleanupStopped, Recent: true, Started: time.Unix(end-600, 0).UTC()}, 0},
 		"a run with no end, 10 minutes after":  {strconv.Itoa(end - 600), end + 10*60, model.Cleanup{State: model.CleanupRunning}, 1},
 		"a record from the future":             {strconv.Itoa(end) + " " + strconv.Itoa(end) + " 0", end - 60, model.Cleanup{State: model.CleanupRunning}, 1},
+		"an end in the future":                 {strconv.Itoa(end-7200) + " " + strconv.Itoa(end+86400) + " 0", end, model.Cleanup{State: model.CleanupRunning}, 1},
 		"a record that is no number":           {"$(touch x) 5 0", end, model.Cleanup{State: model.CleanupRunning}, 1},
 		"a record with an end and no status":   {strconv.Itoa(end) + " " + strconv.Itoa(end), end, model.Cleanup{State: model.CleanupRunning}, 1},
 		"an empty record":                      {"", end, model.Cleanup{State: model.CleanupRunning}, 1},
@@ -124,7 +135,7 @@ func TestCleanup_ItRunsAgainOnlyAfterTenMinutes(t *testing.T) {
 			t.Parallel()
 
 			tools := newCleanupTools(t)
-			tools.state(t, "cleanup", tc.record+"\n")
+			tools.record(t, tc.record+"\n")
 			writeFake(t, tools.folder, "date", "echo "+strconv.Itoa(tc.now))
 			// The unit starts and stays, so the test reads only the decision to start.
 			writeFake(t, tools.folder, "systemd-run", `echo start >> "`+tools.folder+`/starts"`)
@@ -219,7 +230,7 @@ func TestCleanup_AUnitThatAnotherEngineStartedFirstIsWaitedFor(t *testing.T) {
 	writeFake(t, tools.folder, "systemd-run", `mkdir "`+tools.folder+`/running-beehest-cleanup"; echo 'Unit was already loaded' >&2; exit 1`)
 
 	clock := jobwait.Clock{Poll: time.Second, Now: time.Now, Sleep: func(context.Context, time.Duration) error {
-		tools.state(t, "cleanup", strconv.FormatInt(time.Now().Unix(), 10)+" "+strconv.FormatInt(time.Now().Unix(), 10)+" 0\n")
+		tools.record(t, strconv.FormatInt(time.Now().Unix(), 10)+" "+strconv.FormatInt(time.Now().Unix(), 10)+" 0\n")
 
 		return os.Remove(filepath.Join(tools.folder, "running-beehest-cleanup"))
 	}}
@@ -260,13 +271,16 @@ func TestReadLoad_TheRecordOfTheCleanupNeverClosesTheHost(t *testing.T) {
 		want  model.Cleanup
 	}{
 		"no record":            {"", model.Cleanup{}},
-		"ended":                {"beehest-cleanup-record 100 200 3\n", model.Cleanup{State: model.CleanupEnded, Started: started, Ended: ended, Exit: 3}},
-		"no end":               {"beehest-cleanup-record 100\n", model.Cleanup{State: model.CleanupStopped, Started: started}},
-		"runs":                 {"beehest-whole held beehest-cleanup\nbeehest-cleanup-record 100\n", model.Cleanup{State: model.CleanupRunning, Started: started}},
-		"another job has it":   {"beehest-whole held beehest-a\nbeehest-cleanup-record 100 200 0\n", model.Cleanup{State: model.CleanupEnded, Started: started, Ended: ended}},
+		"ended":                {"beehest-cleanup-record recent 100 200 3\n", model.Cleanup{State: model.CleanupEnded, Recent: true, Started: started, Ended: ended, Exit: 3}},
+		"ended long ago":       {"beehest-cleanup-record old 100 200 3\n", model.Cleanup{State: model.CleanupEnded, Started: started, Ended: ended, Exit: 3}},
+		"no end":               {"beehest-cleanup-record recent 100\n", model.Cleanup{State: model.CleanupStopped, Recent: true, Started: started}},
+		"runs":                 {"beehest-whole held beehest-cleanup\nbeehest-cleanup-record recent 100\n", model.Cleanup{State: model.CleanupRunning, Started: started}},
+		"runs, a full disk":    {"beehest-whole held\nbeehest-cleanup-record recent 100\n", model.Cleanup{State: model.CleanupRunning, Started: started}},
+		"a lock with no name":  {"beehest-whole held\nbeehest-cleanup-record old 100\n", model.Cleanup{State: model.CleanupStopped, Started: started}},
+		"another job has it":   {"beehest-whole held beehest-a\nbeehest-cleanup-record old 100 200 0\n", model.Cleanup{State: model.CleanupEnded, Started: started, Ended: ended}},
 		"empty record":         {"beehest-cleanup-record \n", model.Cleanup{}},
-		"two figures":          {"beehest-cleanup-record 100 200\n", model.Cleanup{}},
-		"a figure out of size": {"beehest-cleanup-record " + strings.Repeat("9", 40) + "\n", model.Cleanup{}},
+		"two figures":          {"beehest-cleanup-record old 100 200\n", model.Cleanup{}},
+		"a figure out of size": {"beehest-cleanup-record old " + strings.Repeat("9", 40) + "\n", model.Cleanup{}},
 	} {
 		got, err := readAnswer(t, loadHead+tc.lines+"beehest-df\n"+hosttest.DF)
 		require.NoError(t, err, name)

@@ -80,22 +80,38 @@ func cleans(low *host.DiskLow) bool { return low != nil && low.Cleanup == model.
 
 // lowLine says that the host is under its floor and what its cleanup does or did.
 func lowLine(low *host.DiskLow) string {
-	floor := fmt.Sprintf("under the floor of %dG", low.FloorGB)
+	return fmt.Sprintf("under the floor of %dG. %s", low.FloorGB, cleanupText(low))
+}
 
+// cleanupText says what the cleanup of a host under its floor does or did. Only a recent run is the reason that the host is low now.
+func cleanupText(low *host.DiskLow) string {
 	switch {
 	case !low.Command:
-		return floor + ". The project sets no cleanup_command"
+		return "The project sets no cleanup_command"
 	case low.Cleanup == model.CleanupRunning:
-		return floor + ". The cleanup runs since " + clockOf(low.Started)
+		return "The cleanup runs since " + clockOf(low.Started)
 	case low.Cleanup == model.CleanupBusy:
-		return floor + ". The cleanup waits until the jobs end"
-	case low.Cleanup == model.CleanupStopped:
-		return floor + ". The cleanup that started at " + clockOf(low.Started) + " was stopped and did not free enough"
-	case low.Exit != nil:
-		return fmt.Sprintf("%s. The cleanup ended at %s with exit %d and did not free enough", floor, clockOf(low.Ended), *low.Exit)
+		return "The cleanup waits until the jobs end"
+	case low.Started == nil:
+		return "No run of the cleanup is on record. It starts with the next job"
+	case !low.Recent:
+		return "The last cleanup " + pastRun(low) + ". It starts again with the next job"
+	case low.Exit == nil:
+		return "The cleanup that started at " + clockOf(low.Started) + " was stopped and did not free enough"
 	default:
-		return floor + ". The cleanup did not run yet"
+		return fmt.Sprintf("The cleanup ended at %s with exit %d and did not free enough", clockOf(low.Ended), *low.Exit)
 	}
+}
+
+// pastRun says how a run ended that is no longer recent, with its date.
+func pastRun(low *host.DiskLow) string {
+	const dated = "2006-01-02 15:04 UTC"
+
+	if low.Ended == nil || low.Exit == nil {
+		return "started at " + low.Started.UTC().Format(dated) + " and was stopped"
+	}
+
+	return fmt.Sprintf("ended at %s with exit %d", low.Ended.UTC().Format(dated), *low.Exit)
 }
 
 // clockOf is the time of day as the text of the status shows it.

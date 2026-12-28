@@ -58,8 +58,10 @@ const (
 	maxWholeFields = 2
 	// unitBytes is the most bytes that the read takes of the unit name in a lock file.
 	unitBytes = "200"
-	// cleanupTag is printed only when a cleanup wrote its record. The figures of the record follow it.
-	cleanupTag = "beehest-cleanup-record"
+	// cleanupTag is printed only when a cleanup wrote its record. The word for its age and the figures of the record follow it.
+	cleanupTag       = "beehest-cleanup-record"
+	cleanupTagRecent = "recent"
+	cleanupTagOld    = "old"
 )
 
 // loadScript reads the state, the load, the waiting jobs, the held slots and the disk of the host, and changes nothing. Its argument is the work root as the config names it: an absolute path, a path under the login folder, or empty for the login folder.
@@ -106,7 +108,8 @@ test $rc -eq 200 || die flock "exit $rc"
 echo "` + wholeTag + ` $2 $(head -c ` + unitBytes + ` "$1" | tr -cd 'A-Za-z0-9._-')"
 }
 taken "$d/` + host.SlotsFolder + `/` + host.WholeLock + `" ` + wholeHeld + ` || taken "$d/` + host.SlotsFolder + `/` + host.TurnLock + `" ` + wholeWaiting + `
-if test -f "$d/` + cleanupFile + `"; then echo "` + cleanupTag + ` $(head -c ` + unitBytes + ` "$d/` + cleanupFile + `" 2>/dev/null | head -n 1 | tr -cd '0-9 ')"; fi
+` + cleanupFolder + cleanupRecent + `now=$(date +%s)
+if recent; then echo "` + cleanupTag + ` ` + cleanupTagRecent + ` $s $e $rc"; elif plain; then echo "` + cleanupTag + ` ` + cleanupTagOld + ` $s $e $rc"; fi
 awk '$1 == "some" { print "` + pressureTag + `", $2 }' /proc/pressure/memory 2>/dev/null
 n=0; for f in "$d"/*.waiting; do if test -e "$f"; then n=$((n+1)); fi; done; echo "` + waitingTag + ` $n"
 locks=$(cat /proc/locks 2>/dev/null)
@@ -206,8 +209,10 @@ func parseLoad(out string) (model.HostLoad, error) {
 }
 
 // cleanupOf is the last cleanup of the host. It runs while its unit has the whole host, and its record then has only the start.
+// On a disk with no free block the lock file has no name, so a recent run with no end is then the one that has the host.
 func cleanupOf(load model.HostLoad) model.Cleanup {
-	if load.Whole.Held && load.Whole.Unit == cleanupUnit {
+	unnamed := load.Whole.Unit == "" && load.Cleanup.Recent && load.Cleanup.State == model.CleanupStopped
+	if load.Whole.Held && (unnamed || load.Whole.Unit == cleanupUnit) {
 		return model.Cleanup{State: model.CleanupRunning, Started: load.Cleanup.Started}
 	}
 
@@ -270,15 +275,28 @@ func parseClosed(load *model.HostLoad, tag string, fields []string) error {
 	case wholeTag:
 		return parseWhole(load, fields)
 	case cleanupTag:
-		// The file is data of the host. A record that beehest does not read counts as none, so it never closes the host.
-		if run, err := parseRecord(fields); err == nil {
-			load.Cleanup = run
-		}
+		load.Cleanup = readRecord(fields)
 
 		return nil
 	}
 
 	return ErrLoadText
+}
+
+// readRecord reads the line of the last cleanup. The file is data of the host, so a record that beehest does not read counts as none and never closes the host.
+func readRecord(fields []string) model.Cleanup {
+	if len(fields) == 0 {
+		return model.Cleanup{}
+	}
+
+	run, err := parseRecord(fields[1:])
+	if err != nil {
+		return model.Cleanup{}
+	}
+
+	run.Recent = fields[0] == cleanupTagRecent
+
+	return run
 }
 
 // parseDraining reads the line that says the drain marker is there. Its one word is the text of the marker, and a marker with no text has none.

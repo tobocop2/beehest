@@ -115,9 +115,9 @@ Under the line of a host, the text shows who keeps jobs off it:
 - `drained by ana@desk since 2026-12-27 09:10 UTC: "kernel update"`, for a drain. A marker with no text shows `drained, with no name on record`. A text that a person wrote by hand is the reason.
 - `<unit> has the whole host`, for a job that runs alone.
 - `<unit> waits for the whole host, so no other job starts`, while earlier jobs still run. This wait changes no verdict.
-- `under the floor of 50G`, for a host under its disk floor. The rest of the line says what the cleanup command does: it runs, it waits until the jobs end, it ended with its exit status, or it was stopped. While it runs, the verdict stays `disk_low` and not `reserved`. A project with no command shows `The project sets no cleanup_command`.
+- `under the floor of 50G`, for a host under its disk floor. The rest of the line says what the cleanup command does: it runs, it waits until the jobs end, it ended with its exit status, or it was stopped. For a run that ended more than 10 minutes ago, the line gives the date and says that the command starts with the next job. While it runs, the verdict stays `disk_low` and not `reserved`. A project with no command shows `The project sets no cleanup_command`.
 
-In the JSON, `drain` holds `by`, `since` and `reason`, and `whole_host` holds `job` and `waiting`. `disk_low` holds `floor_gb`, `cleanup_command` (whether the project sets one) and, for the last run, `cleanup`, `started`, `ended` and `exit`. A field that does not apply is missing.
+In the JSON, `drain` holds `by`, `since` and `reason`, and `whole_host` holds `job` and `waiting`. `disk_low` holds `floor_gb`, `cleanup_command` (whether the project sets one) and, for the last run, `cleanup`, `recent` (whether it is so short ago that no other one starts now), `started`, `ended` and `exit`. A field that does not apply is missing.
 
 `host/sshtest` is the fake machine, and the adapter runs `host/hosttest` against it.
 
@@ -275,10 +275,12 @@ When `host.disk_wait_minutes` is above zero, a job under the floor reads the dis
 
 - **When it runs.** The host is under `disk_floor_gb`, and a job is about to start there or the placement of a gate skips the host. The placement starts the command and does not wait for it. A start that fails is a warning, and the next placement tries again. An unreadable disk starts nothing.
 - **Alone.** The command holds the lock of the whole host, so it never runs beside a job of beehest, and a new job waits until it ends. If a job runs, the command does not start. The refused job then says so, and with `disk_wait_minutes` it tries again at each read of the disk.
-- **Once.** The unit has the fixed name `beehest-cleanup`, so a second engine waits for the first command. After an end, no command starts for 10 minutes, and the last result is the answer. A host that a person drained starts none.
-- **Limits.** systemd stops the command after 10 minutes. The end of an engine, a canceled run and a dropped link do not stop it.
+- **Once.** The unit has the fixed name `beehest-cleanup`, so a second engine waits for the first command. After an end, no command starts for 10 minutes by the clock of the host, and the last result is the answer. A restart of the host ends this pause. A host that a person drained starts none.
+- **Shared by projects.** The unit and the record are one for each user of a host. Two projects that name the same host and user get the result of the command that ran last, also when their commands differ. Give them one work root: with two, the status of one project shows a running command of the other as stopped.
+- **Limits.** systemd stops the command after 10 minutes. A program that the command leaves behind with its output open keeps the host closed until then, so do not start a daemon in it. The end of an engine, a canceled run and a dropped link do not stop it.
 - **After it.** beehest reads the disk again. If the host is still under its floor, the job is refused as before, and the refusal names the exit status. Exit 0 does not open the host.
-- **Files.** `.beehest/cleanup.log` in the work root keeps the last 64 KB of the output. beehest never reads it, because the output can hold a secret. `.beehest/cleanup` holds the start, the end and the exit status.
+- **Files.** `.beehest/cleanup.log` in the work root keeps the last 64 KB of the output. beehest never reads it, because the output can hold a secret. `beehest-cleanup` in the runtime folder of the user (`$XDG_RUNTIME_DIR`, or `/run/user/<uid>`) holds the start, the end and the exit status, and `beehest-cleanup.held` beside it says that a job held the host at the last try. That folder is in memory, so a full disk does not lose the record, and linger keeps the folder after a logout. If the start cannot be written there, the command does not run, and the refusal says so.
+- **The gate key.** The key is a part of the host block, and the key of a gate holds the whole block. After the upgrade to the version that has it, the key of each gate changes once, so the first gate of each tree runs again.
 
 A job that already runs is not covered: the watch of the disk below stops it as before, and no command runs for it.
 

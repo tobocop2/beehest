@@ -21,9 +21,10 @@ import (
 
 // localSSH runs the remote words on this machine, through sh as the login shell of a host would. The scheduler does not know the link, so the
 // command lines of systemd-run and systemctl are the real ones.
-type localSSH struct{}
+// The runtime folder is that of the user, or the one named here.
+type localSSH struct{ runtime string }
 
-func (localSSH) Run(ctx context.Context, args []string) model.CommandResult {
+func (l localSSH) Run(ctx context.Context, args []string) model.CommandResult {
 	at := 0
 
 	for i, arg := range args {
@@ -36,6 +37,10 @@ func (localSSH) Run(ctx context.Context, args []string) model.CommandResult {
 
 	cmd := exec.CommandContext(ctx, "sh", "-c", strings.Join(args[at+2:], " ")) //nolint:gosec // the words are quoted by the link
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+
+	if l.runtime != "" {
+		cmd.Env = append(os.Environ(), "XDG_RUNTIME_DIR="+l.runtime)
+	}
 
 	err := cmd.Run()
 	if err == nil {
@@ -121,11 +126,19 @@ func TestLive_TheCleanupRunsOnceAsAUnitOfTheUser(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, os.RemoveAll(root)) })
 	require.NoError(t, os.Mkdir(filepath.Join(root, ".beehest"), 0o700))
 
+	// The folder leads to the systemd of the user, and the record of the test stays in it.
+	runtime := filepath.Join(root, "runtime")
+	require.NoError(t, os.Mkdir(runtime, 0o700))
+
+	for _, name := range []string{"bus", "systemd"} {
+		require.NoError(t, os.Symlink(filepath.Join("/run/user", strconv.Itoa(os.Getuid()), name), filepath.Join(runtime, name)))
+	}
+
 	command := `echo "home ${HOME} in $(pwd) limit $(systemctl --user show -p RuntimeMaxUSec --value beehest-cleanup)" >> ran; sleep 2; exit 3`
 	ends := make(chan model.Cleanup, 2)
 
 	for range 2 {
-		h := cleanupHost(t, root, command, localSSH{})
+		h := cleanupHost(t, root, command, localSSH{runtime: runtime})
 
 		go func() {
 			run, err := h.Cleanup(t.Context())

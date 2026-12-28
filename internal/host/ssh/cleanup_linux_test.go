@@ -138,7 +138,7 @@ func TestCleanup_ItsOutputStaysOnTheHost(t *testing.T) {
 
 	tools := newCleanupTools(t)
 	printed := &strings.Builder{}
-	runner := recordingRunner{inner: localRunner{first: tools.folder}, mu: &sync.Mutex{}, printed: printed}
+	runner := recordingRunner{inner: tools.runner(), mu: &sync.Mutex{}, printed: printed}
 	h := cleanupHost(t, tools.root, "head -c 1048576 /dev/zero | tr '\\0' x; echo "+token+" >&2; exit 3", runner)
 
 	got, err := h.Cleanup(t.Context())

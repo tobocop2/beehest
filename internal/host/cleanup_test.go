@@ -85,11 +85,12 @@ func TestCleanup_ACommandThatFreesNothingKeepsTheRefusalAndSaysSo(t *testing.T) 
 		end  model.Cleanup
 		want string
 	}{
-		"exit 0":   {model.Cleanup{State: model.CleanupEnded}, "host.cleanup_command ended with exit 0 and did not free enough. Read .beehest/cleanup.log on the host"},
-		"exit 3":   {model.Cleanup{State: model.CleanupEnded, Exit: 3}, "host.cleanup_command ended with exit 3 and did not free enough. Read .beehest/cleanup.log on the host"},
-		"stopped":  {model.Cleanup{State: model.CleanupStopped}, "host.cleanup_command was stopped after 10 minutes. Read .beehest/cleanup.log on the host"},
-		"busy":     {model.Cleanup{State: model.CleanupBusy}, "host.cleanup_command did not run, because a job still runs on the host. Set disk_wait_minutes to wait for it"},
-		"draining": {model.Cleanup{State: model.CleanupDrained}, "host.cleanup_command did not run, because the host is drained"},
+		"exit 0":    {model.Cleanup{State: model.CleanupEnded}, "host.cleanup_command ended with exit 0 and did not free enough. Read .beehest/cleanup.log on the host"},
+		"exit 3":    {model.Cleanup{State: model.CleanupEnded, Exit: 3}, "host.cleanup_command ended with exit 3 and did not free enough. Read .beehest/cleanup.log on the host"},
+		"stopped":   {model.Cleanup{State: model.CleanupStopped}, "host.cleanup_command was stopped before its end, after 10 minutes at the latest. Read .beehest/cleanup.log on the host"},
+		"no record": {model.Cleanup{State: model.CleanupUnrecorded}, "host.cleanup_command has no result on record. The disk or the runtime folder of the host user takes no write, or the host restarted or changed its clock"},
+		"busy":      {model.Cleanup{State: model.CleanupBusy}, "host.cleanup_command did not run, because a job still runs on the host. Set disk_wait_minutes to wait for it"},
+		"draining":  {model.Cleanup{State: model.CleanupDrained}, "host.cleanup_command did not run, because the host is drained"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -144,6 +145,27 @@ func TestCleanup_AStartThatFailsKeepsTheRefusalWithTheReason(t *testing.T) {
 	require.ErrorIs(t, err, host.ErrDiskLow)
 	require.ErrorIs(t, err, errNoCleanupStart)
 	require.ErrorContains(t, err, "host.cleanup_command did not run to its end")
+}
+
+func TestCleanup_AStartThatFailsOnAHostThatHasItsSpaceBackTakesTheJob(t *testing.T) {
+	t.Parallel()
+
+	h := cleaning(12)
+	h.cleanErr = errNoCleanupStart
+	h.during = func() { h.status.Disk.FreeBytes = 60 * gb }
+
+	require.NoError(t, submitTo(t.Context(), h, 0))
+	assert.Equal(t, 1, h.runs)
+}
+
+func TestCleanup_ADiskThatCannotBeReadAfterTheCommandRefusesTheJob(t *testing.T) {
+	t.Parallel()
+
+	h := cleaning(12, model.Cleanup{State: model.CleanupEnded})
+	h.during = func() { h.status.Disk.Readable = false }
+
+	require.ErrorIs(t, submitTo(t.Context(), h, time.Hour), host.ErrDiskRead)
+	assert.Equal(t, 1, h.runs)
 }
 
 func TestCleanup_AHostWithAJobIsAskedAgainAtEachPollOfTheWait(t *testing.T) {
@@ -238,6 +260,7 @@ func TestReadHosts_AHostUnderItsFloorSaysWhatItsCleanupDoes(t *testing.T) {
 		"a job runs":          {run: model.Cleanup{State: model.CleanupEnded, Started: started}, command: true, held: []string{model.GateClass}, want: host.DiskLow{FloorGB: 50, Command: true, Cleanup: model.CleanupBusy}},
 		"the cleanup runs":    {run: model.Cleanup{State: model.CleanupRunning, Started: started}, command: true, held: []string{model.GateClass}, want: host.DiskLow{FloorGB: 50, Command: true, Cleanup: model.CleanupRunning, Started: &started}},
 		"the cleanup ended":   {run: model.Cleanup{State: model.CleanupEnded, Started: started, Ended: ended, Exit: exit}, command: true, want: host.DiskLow{FloorGB: 50, Command: true, Cleanup: model.CleanupEnded, Started: &started, Ended: &ended, Exit: &exit}},
+		"a recent run":        {run: model.Cleanup{State: model.CleanupStopped, Recent: true, Started: started}, command: true, want: host.DiskLow{FloorGB: 50, Command: true, Cleanup: model.CleanupStopped, Recent: true, Started: &started}},
 		"the cleanup stopped": {run: model.Cleanup{State: model.CleanupStopped, Started: started}, command: true, want: host.DiskLow{FloorGB: 50, Command: true, Cleanup: model.CleanupStopped, Started: &started}},
 	} {
 		load := reading(0.1, 0, tc.held...)
