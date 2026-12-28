@@ -77,11 +77,9 @@ func resumerOf(t *testing.T, rig *agentRig) *resumer {
 func TestNewPhase_OneOfTwoResumesOfARunOnPostgresIsRefusedByTheClaim(t *testing.T) {
 	t.Parallel()
 
-	for name, come := range map[string]func(first, second *resumer, other func()){
-		"the other one comes before the claim": func(first, _ *resumer, other func()) { first.life.before = other },
-		"the other one comes between two rewinds": func(first, second *resumer, other func()) {
-			// The first resume holds probe.lock of its state folder, so the other one comes from another folder.
-			second.client.dir = t.TempDir()
+	for name, come := range map[string]func(first *resumer, other func()){
+		"the other one comes before the claim": func(first *resumer, other func()) { first.life.before = other },
+		"the other one comes between two rewinds": func(first *resumer, other func()) {
 			first.spy.conflicts, first.spy.onRewind = 1, other
 		},
 	} {
@@ -103,9 +101,12 @@ func TestNewPhase_OneOfTwoResumesOfARunOnPostgresIsRefusedByTheClaim(t *testing.
 				engine := engineWith(t, rig, first.life)
 				t.Cleanup(goOn)
 
+				// The first resume holds probe.lock of its state folder, so the other one comes from another folder.
+				second.client.dir = t.TempDir()
+
 				var otherErr error
 
-				come(first, second, func() { otherErr = second.client.Resume(testItem) })
+				come(first, func() { otherErr = second.client.Resume(testItem) })
 
 				err := first.client.Resume(testItem)
 				goOn()

@@ -70,7 +70,7 @@ func TestReopenChild_APlainResumeLeavesAHandCanceledItemRunCanceled(t *testing.T
 
 	client, id := handCanceledChild(t)
 
-	reopened, err := client.reopenChild(id, nil)
+	reopened, err := client.reopenChild(id, nil, nil)
 	require.NoError(t, err)
 	assert.False(t, reopened, "a resume without a move keeps a run that the user canceled")
 
@@ -84,7 +84,7 @@ func TestReopenChild_AMoveReopensAHandCanceledItemRun(t *testing.T) {
 
 	client, id := handCanceledChild(t)
 
-	reopened, err := client.reopenChild(id, nil, dbos.WithRewindApplicationVersion(testVersion))
+	reopened, err := client.reopenChild(id, nil, nil, dbos.WithRewindApplicationVersion(testVersion))
 	require.NoError(t, err)
 	assert.True(t, reopened, "a move reopens every canceled item run")
 

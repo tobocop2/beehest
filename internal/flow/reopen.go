@@ -133,7 +133,7 @@ func (c *Client) reopenChildren(id string, steps []dbos.StepInfo, opts ...dbos.R
 			continue
 		}
 
-		if _, err := c.reopenChild(child, nil, opts...); err != nil {
+		if _, err := c.reopenChild(child, nil, nil, opts...); err != nil {
 			return 0, fmt.Errorf("reopen the child %s of %s: %w", child, id, err)
 		}
 	}
@@ -177,7 +177,7 @@ func keepLast(last map[string]string, id string) {
 	}
 }
 
-// failedStep returns the first step that failed, that took no message before its time ended, or that started a child that ended without success.
+// failedStep returns the first step that failed, that took no message before its time ended, or that started a child that ended without success or that has another end than the run recorded (see movedOn).
 // A run with no such step replays from the end of its history. A take that ended with no message runs again, so a resumed wait can get its answer.
 // It reopens every such child, not only the first: a gather that raised canceled the children that were still open, and each of them must run again.
 // last holds the last run of each item (lastAttempts). A refusal names the run and the step of the child. The children of earlier steps are already reopened when a later child refuses.
@@ -185,7 +185,7 @@ func (c *Client) failedStep(id string, steps []dbos.StepInfo, last map[string]st
 	first := len(steps)
 
 	for i, step := range steps {
-		child, err := c.reopenChild(reopenable(step, last, steps[i+1:]), canceled, opts...)
+		child, err := c.reopenChild(reopenable(step, last, steps[i+1:]), steps[i:], canceled, opts...)
 		if err != nil {
 			return 0, fmt.Errorf("reopen step %d (%s) of %s: %w", step.StepID, step.StepName, id, err)
 		}
@@ -286,9 +286,10 @@ func pollStart(steps []dbos.StepInfo, failed int) int {
 }
 
 // reopenChild reopens the child workflow of a step when it failed, or when it is an item run that the raise of a gather canceled, and reports whether the run goes back to the step.
+// The run also goes back for a child that it left as it is, when since, the steps from the start of the child on, holds an old end of it.
 // It leaves a phase as it ended, and the run goes back to the step of a phase with no result to start a new one.
 // An empty id is a step with no child.
-func (c *Client) reopenChild(id string, canceled map[string]bool, opts ...dbos.RewindWorkflowOption) (bool, error) {
+func (c *Client) reopenChild(id string, since []dbos.StepInfo, canceled map[string]bool, opts ...dbos.RewindWorkflowOption) (bool, error) {
 	if id == "" {
 		return false, nil
 	}
@@ -302,7 +303,48 @@ func (c *Client) reopenChild(id string, canceled map[string]bool, opts ...dbos.R
 		return phaseOver(row), nil
 	}
 
-	return c.reopenRow(row, canceled, opts...)
+	reopens, err := c.reopenRow(row, canceled, opts...)
+
+	return reopens || (err == nil && c.movedOn(row, since)), err
+}
+
+// movedOn reports whether the run recorded an end of the child that is no longer its end. A resume writes the children first and the run last, so a resume that stopped between two writes leaves such a record.
+// A child that is open again counts only on this build: no engine runs it on another one, and the run would wait for it for ever.
+func (c *Client) movedOn(row dbos.WorkflowStatus, since []dbos.StepInfo) bool {
+	child := run{Status: row}
+	if !child.terminal() && row.ApplicationVersion != c.version {
+		return false
+	}
+
+	return queuedHolder(row) || slices.ContainsFunc(since, func(step dbos.StepInfo) bool { return holdsOldEnd(step, row) })
+}
+
+// queuedHolder reports whether the row is the holder of a lease that waits in the queue, so the run that took the lease no longer holds it.
+func queuedHolder(row dbos.WorkflowStatus) bool {
+	return row.Name == leaseHoldName && row.Status == dbos.WorkflowStatusEnqueued
+}
+
+// holdsOldEnd reports whether the step recorded a refusal or a failure of the child that is not how the child is now. The caller found that the child holds no failure and no refusal.
+func holdsOldEnd(step dbos.StepInfo, row dbos.WorkflowStatus) bool {
+	if step.ChildWorkflowID == row.ID {
+		row.Output = step.Output
+
+		return endedOnRefusal(row)
+	}
+
+	item, isItem := itemOfRun(row.ID)
+
+	return isItem && slices.ContainsFunc(outcomesOf(step), func(one childOutcome) bool { return one.Item == item && isOldFailure(one, row) })
+}
+
+// isOldFailure reports whether the outcome is a failure that the run of the item no longer has. A wait that gave up on an open run recorded no end.
+// A canceled run keeps the failure that it had before the cancel, and a wait that canceled the run at its deadline recorded the deadline.
+func isOldFailure(one childOutcome, row dbos.WorkflowStatus) bool {
+	if one.OK || one.Open {
+		return false
+	}
+
+	return stateOf(row.Status) != runCancelled || (!hasClosedMark(row) && one.Error != deadlineError && one.Error != endedAs+string(row.Status))
 }
 
 // reopenRow reopens a child that is no phase, and reports whether it did.
@@ -366,7 +408,7 @@ func reopensOnResume(row dbos.WorkflowStatus, canceled map[string]bool, move boo
 	return row.Name == itemName && (canceled[row.ID] || move)
 }
 
-// leaseCut reports whether the run lost a lease that it still needs: the holder of one of its takes ended in error or was canceled, and the take had not timed out.
+// leaseCut reports whether the run lost a lease that it still needs: the holder of one of its takes ended in error, was canceled or waits in the queue again, and the take had not timed out.
 // A resume of a canceled run then goes back to the take, as a resume of a failed run does, so the run waits for the lease again before its next step.
 func (c *Client) leaseCut(id string) (bool, error) {
 	steps, err := dbos.GetWorkflowSteps(c.flow, id, dbos.WithStepsLoadOutput(true))
@@ -383,7 +425,7 @@ func (c *Client) leaseCut(id string) (bool, error) {
 	return false, nil
 }
 
-// holderLost reports whether the child of the step is a holder that ended in error or was canceled, for a take that did not time out. later holds the steps after the step.
+// holderLost reports whether the child of the step is a holder that ended in error, was canceled or waits in the queue again, for a take that did not time out. later holds the steps after the step.
 func (c *Client) holderLost(step dbos.StepInfo, later []dbos.StepInfo) (bool, error) {
 	if step.ChildWorkflowID == "" || leaseDropped(later) {
 		return false, nil
@@ -396,7 +438,7 @@ func (c *Client) holderLost(step dbos.StepInfo, later []dbos.StepInfo) (bool, er
 
 	state := stateOf(row.Status)
 
-	return row.Name == leaseHoldName && (state == runFailed || state == runCancelled), nil
+	return row.Name == leaseHoldName && (state == runFailed || state == runCancelled || c.movedOn(row, nil)), nil
 }
 
 // leaseDropped reports whether the take that queued its holder just before the given steps timed out. A take records its deadline step and then its wait step
@@ -612,10 +654,22 @@ func (c *Client) requireSameEnd(was dbos.WorkflowStatus) error {
 
 	state := stateOf(now.Status)
 	if state == runQueued || state == runRunning || now.Status != was.Status || !now.CompletedAt.Equal(was.CompletedAt) {
-		return fmt.Errorf("%w: another process changed %s during the resume, and it is now %s. Run beehest status to see the run", ErrWrongState, was.ID, state)
+		return c.changedRun(now)
 	}
 
 	return nil
+}
+
+// changedRun is the refusal of a resume whose run another process changed. It names the state now and the command that works on it.
+func (c *Client) changedRun(row dbos.WorkflowStatus) error {
+	full, err := c.store().reread(row)
+	if err != nil {
+		return fmt.Errorf("read the run %s: %w", row.ID, err)
+	}
+
+	now := run{Status: closedRead(full)}
+
+	return fmt.Errorf("%w: another process changed %s during the resume, and it is now %s. %s", ErrWrongState, row.ID, settledState(now), changedStep(now, c.version))
 }
 
 // reopenCanceledPhases puts back to work each gate, merge and build job of a canceled item that the cancel reached. The item replays its steps, and a child that stays canceled would fail it again.
