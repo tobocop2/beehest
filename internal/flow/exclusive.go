@@ -402,7 +402,7 @@ func (e *Engine) gateJobStep(ctx dbos.Context, in ExclusiveInput) (start gateSta
 	start, err = runStep(e, ctx, gateJobName, func(c context.Context) (gateStart, error) {
 		replayed = false
 
-		if err := e.refuseMoved(in); err != nil {
+		if err := errors.Join(e.refuseMoved(in), e.stopStranded(c, in)); err != nil {
 			return gateStart{}, err
 		}
 

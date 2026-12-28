@@ -33,7 +33,7 @@ func (e *Engine) commandCall(ctx dbos.Context, in ExclusiveInput) (CommandOutput
 		return CommandOutput{}, err
 	}
 
-	return runStep(e, ctx, kindCommand, func(c context.Context) (CommandOutput, error) { return e.claimedAwait(c, jobs, in, job) })
+	return runStep(e, ctx, kindCommand, func(c context.Context) (CommandOutput, error) { return e.awaitHostJob(c, jobs, in, job) })
 }
 
 // splitsHostJob says whether a command call runs as a submit and a wait: the commands have a host job runner and the call runs on another machine.
@@ -48,7 +48,9 @@ func (e *Engine) claimedSubmit(ctx context.Context, jobs HostJobRunner, in Exclu
 	request.SlotCount, request.WholeHost = in.SlotCount, in.WholeHost
 
 	err = claimedCall(ctx, e.queuedClaim(in), func(c context.Context) error {
-		job, err = jobs.Submit(c, request)
+		if err = e.stopStranded(c, in); err == nil {
+			job, err = jobs.Submit(c, request)
+		}
 
 		return err
 	})
@@ -56,15 +58,12 @@ func (e *Engine) claimedSubmit(ctx context.Context, jobs HostJobRunner, in Exclu
 	return job, err
 }
 
-// claimedAwait waits for the host job of a command call under the claim of the run that queued it, and removes the secrets of the run from what it printed.
-func (e *Engine) claimedAwait(ctx context.Context, jobs HostJobRunner, in ExclusiveInput, job model.JobID) (out CommandOutput, err error) {
-	err = claimedCall(ctx, e.queuedClaim(in), func(c context.Context) error {
-		out, err = jobs.Await(c, in.placed(), job)
-
-		return err
-	})
-
+// awaitHostJob waits for the host job of a command call and removes the secrets of the run from what it printed.
+// It asks for no claim: a wait writes nothing, and the job goes on when its run loses the claim. The run of the call then keeps its place and records the real end, which a resume reads.
+// After a cancel the wait goes on too, so the work of the job is saved at its end. A resume in that time waits for the same job in an execution of its own, and only that one records a result.
+func (e *Engine) awaitHostJob(ctx context.Context, jobs HostJobRunner, in ExclusiveInput, job model.JobID) (CommandOutput, error) {
+	out, err := jobs.Await(ctx, in.placed(), job)
 	out.Stdout, out.Stderr = e.redact(out.Stdout), e.redact(out.Stderr)
 
-	return out, err
+	return out, err //nolint:wrapcheck // the caller names the command
 }

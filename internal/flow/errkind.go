@@ -43,7 +43,7 @@ func productionKnown() []error {
 		context.Canceled, context.DeadlineExceeded, fs.ErrNotExist, errProgramRuns,
 		forgepkg.ErrNoForge, forgepkg.ErrNoPull, forgepkg.ErrWorkflowPermission, forgepkg.ErrMergeConflict, ErrMemberNotOpen, forgepkg.ErrNoCapability, forgepkg.ErrNoPermission, forgepkg.ErrHeadMoved,
 		gatepkg.ErrNoTests, gatepkg.ErrTreeChanged, gatepkg.ErrChangedAfterPass, gatepkg.ErrNoVerdict, gatepkg.ErrJobCanceled, gatepkg.ErrNoHead, gatepkg.ErrNoCloneURL, gatepkg.ErrNoBase, gatepkg.ErrCloneOutsideRoot, gatepkg.ErrCanceled,
-		host.ErrUnbanked, host.ErrNoRepos, host.ErrDiskLow, host.ErrDiskRead, host.ErrInUse, host.ErrInUseRead, host.ErrJobState, host.ErrLost, host.ErrNotDeleted, host.ErrLeftBehind, host.ErrNotCreated, host.ErrDiskText,
+		host.ErrUnbanked, host.ErrNoRepos, host.ErrDiskLow, host.ErrDiskRead, host.ErrInUse, host.ErrInUseRead, host.ErrJobState, host.ErrLost, host.ErrPlaceHeld, host.ErrNotDeleted, host.ErrLeftBehind, host.ErrNotCreated, host.ErrDiskText,
 	}
 }
 

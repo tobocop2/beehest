@@ -308,6 +308,8 @@ func TestGateStop_ANewRunAfterACancelWithNoEngineGetsAJobOfItsOwn(t *testing.T) 
 
 	gate := newMachineGate(t)
 	h, engine := stopHarness(t, gate)
+	hosts := &upHosts{started: true, proofs: []model.LostProof{answered()}}
+	h.hosts = hosts
 	file := writeFlow(t, bodyFlow(stopGateBody))
 
 	stopIn(t, engine, gate, runInBackground2(engine, file), 0)
@@ -317,9 +319,9 @@ func TestGateStop_ANewRunAfterACancelWithNoEngineGetsAJobOfItsOwn(t *testing.T) 
 	gate.awaitPoll(t, run, 1)
 	gate.finish(1)
 
-	require.NoError(t, receive(t, run).err, "the verdict comes from the new job: the old one still runs")
+	require.NoError(t, receive(t, run).err, "the verdict comes from the new job")
 	assert.Equal(t, 2, gate.jobs())
-	assert.False(t, gate.stopped(), "no engine ran at the cancel, so the old job runs until max_run")
+	assert.Len(t, hosts.stopsAgain(), 1, "no engine ran at the cancel, so the next job stops the old one first")
 }
 
 func TestGateStop_ANewStateFolderNeverTakesTheVerdictOfAnotherHead(t *testing.T) {
