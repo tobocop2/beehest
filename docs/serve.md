@@ -12,7 +12,7 @@ The command opens the engine and resumes the open runs of this build. It applies
 
 ## Stop and restart
 
-SIGINT and SIGTERM stop the engine once and exit with code 0. The open runs stay open, and the next engine resumes them. A second signal during the stop exits at once with code 130.
+SIGINT and SIGTERM stop the engine once and exit with code 0. The open runs stay open, and the next engine resumes them. A second signal during the stop exits at once with code 130. If the Postgres database does not answer, the stop takes up to about 20 seconds and says that the open runs stay open.
 
 If another engine holds the state folder, `beehest serve` exits with code 1 and says: "another beehest engine owns this state folder". On Postgres, one engine also owns the database. If another engine holds the database, even from another state folder, `beehest serve` exits with code 1 and says: "another engine holds this database". If the launch fails, it also exits with code 1.
 
@@ -21,6 +21,10 @@ A build that differs from the build of the engine cannot join it. After an upgra
 The first start of the new build migrates the store, and going back to an older build after that is not supported. Copy the store before the upgrade.
 
 `beehest serve` reads the config folder and the `BEEHEST_` environment variables that set config values (for example `BEEHEST_AGENTS_*`, `BEEHEST_REVIEW_POLL_MINUTES` and `BEEHEST_POOL_<window>_MAX`) once, at its start. If you change a value in the folder, or run a command with another value in one of these variables, `beehest run` and `beehest round continue` refuse to start a new run, and the message names both causes and says to restart `beehest serve`. A refused start changes nothing: with `--on-open replace`, the open run of the item stays open. A change that only edits a comment does not count. An open run keeps the config that it started with and still joins. `beehest status` shows a `config:` line while the config of the command differs from the config of the engine.
+
+## When Postgres goes away
+
+A short break of the database, such as a restart of the server, does not stop the engine or its agents. The engine keeps its lock or takes it again, and writes "the database is back" to `flow.log`. The engine stops with code 1 after 75 seconds without an answer of the database, or when another engine took the database in the break. An answer that takes more than 10 seconds counts as no answer, so the engine also stops on a link that slow. The message names the reason and the next step, and the open runs stay open. After a start on Postgres with open runs, the engine waits 8 seconds before it resumes them. Each engine uses one connection for its lock and one that looks at the lock.
 
 ## Check the engine
 
@@ -82,4 +86,4 @@ RestartSec=5
 WantedBy=default.target
 ```
 
-`Restart=on-failure` does not restart the unit after `systemctl --user stop`, because the command exits with code 0 on SIGTERM. A second engine that finds the state folder or the Postgres database busy exits with code 1, and the unit restarts it every 5 seconds until the first engine stops.
+`Restart=on-failure` does not restart the unit after `systemctl --user stop`, because the command exits with code 0 on SIGTERM. A second engine that finds the state folder or the Postgres database busy exits with code 1, and the unit restarts it every 5 seconds until the first engine stops. The same restart brings an engine back that stopped because the database was away. After a cut of the network, the server holds the lock of the old engine until 90 to 100 seconds after the cut, and it refuses the starts in that time.

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/landing"
 	"github.com/tobocop2/beehest/internal/merge"
 	"github.com/tobocop2/beehest/internal/model"
@@ -54,7 +55,19 @@ func (dryHosts) LostProof(context.Context, string, string, string) (model.LostPr
 	return model.LostProof{Note: noHostReader}, nil
 }
 
-func (dryHosts) Ready(context.Context, string, string) (bool, error) { return true, nil }
+func (dryHosts) Candidates(_ context.Context, _ string, clusters []string) []host.Candidate {
+	return allReady(clusters)
+}
+
+// allReady is a ready candidate for each cluster, with no load reading.
+func allReady(clusters []string) []host.Candidate {
+	ready := make([]host.Candidate, len(clusters))
+	for i, cluster := range clusters {
+		ready[i] = host.Candidate{Name: cluster, Ready: true}
+	}
+
+	return ready
+}
 
 func (dryHosts) CheckCredentials(context.Context, string) error { return nil }
 

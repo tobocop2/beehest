@@ -195,7 +195,7 @@ func profileOf(path string, raw rawProject, registry Adapters) (model.Project, e
 
 	return model.Project{
 		Name: strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)), Repo: raw.Repo.Value, Source: source, Tracker: names.tracker, Claims: names.claims,
-		Forge: names.forge, Blocks: blocksOf(raw, names), Tools: toolsOf(names), BaseBranch: raw.BaseBranch, Gate: raw.Gate, GateSteps: slices.Clone(raw.GateSteps), BuildHost: host, BuildHosts: declaredHosts(raw.BuildHost), Host: hosts.host, ClusterHosts: hosts.clusters, TestReport: raw.TestReport.Value,
+		Forge: names.forge, Blocks: blocksOf(raw, names), Tools: toolsOf(names), BaseBranch: raw.BaseBranch, Gate: raw.Gate, GateSteps: slices.Clone(raw.GateSteps), BuildHost: host, BuildHosts: declaredHosts(raw.BuildHost), Host: hosts.host, ClusterHosts: hosts.clusters, LikeHosts: hosts.like, TestReport: raw.TestReport.Value,
 		Notify: slices.Clone(raw.Notify.Words), NotifyTimeout: raw.NotifyTimeout.orDefault(), PinFile: raw.PinFile.Value, GateProgram: effectiveGateProgram(raw), PRLabel: labelOf(raw), Visibility: visibility, Sandbox: sandbox, SandboxRead: slices.Clone(raw.SandboxRead), SandboxDeny: slices.Clone(raw.SandboxDeny), GateNetwork: slices.Clone(raw.GateNetwork), GateAllowWrite: slices.Clone(raw.GateAllowWrite), GateEnv: slices.Clone(raw.GateEnv), SandboxEnforcer: raw.SandboxEnforcer.Value, MaxSpawnDepth: raw.MaxSpawnDepth, LaneStartGap: raw.LaneStartGap.Value, SecurityAlerts: raw.SecurityAlerts, Credentials: maps.Clone(raw.Credentials), Vars: raw.Vars, Needs: model.Needs(raw.Needs), TrustedAuthors: model.TrustedAuthors(raw.TrustedAuthors),
 	}, nil
 }

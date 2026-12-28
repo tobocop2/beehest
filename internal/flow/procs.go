@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/tobocop2/beehest/internal/atomicfile"
 	"github.com/tobocop2/beehest/internal/proc"
@@ -22,6 +23,8 @@ const (
 	rowSeparator = "\t"
 	// minRowFields is the count of fields of a row that has no unit.
 	minRowFields = 2
+	// startTimeLimit is the longest that a kill waits for the start time of a leader. A ps that hangs would hold the stop of the engine for ever.
+	startTimeLimit = 2 * time.Second
 )
 
 // groupRow is one process group of an agent run, which the agent or a server of its CLI leads: its id, the start time of its leader, the systemd scope that
@@ -115,7 +118,10 @@ func (g *groups) killAll(ctx context.Context) (reaped, error) {
 // kill kills the group of the row when its leader runs with the start time of the row, and reports whether it did. The id alone proves nothing, because the
 // system uses it again: a group whose leader is gone or has another start time stays. The read outlives the end of ctx, so a shutdown still kills.
 func (r groupRow) kill(ctx context.Context) bool {
-	started, err := proc.StartTime(context.WithoutCancel(ctx), r.pgid)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), startTimeLimit)
+	defer cancel()
+
+	started, err := proc.StartTime(ctx, r.pgid)
 
 	return err == nil && started == r.started && proc.KillGroupID(r.pgid) == nil
 }

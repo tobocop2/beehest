@@ -13,6 +13,10 @@ import (
 const (
 	// treeWait is the time in which a kill can start a look at the process table, and the time that ps has for its answer.
 	treeWait = 2 * time.Second
+	// outputWait is the time after the end of ps in which a child of it can still hold the output open.
+	outputWait = time.Second
+	// KillLimit is the longest that KillGroupID takes: the last look starts when treeWait is over, and it takes treeWait and outputWait.
+	KillLimit = 2*treeWait + outputWait
 	// treePoll is the time between two looks at the process table.
 	treePoll = 2 * time.Millisecond
 	// movingStates are the first letters that ps gives a process which can still run its own code. A stopped, dead or blocked process has another one.
@@ -38,7 +42,7 @@ func KillGroupID(pgid int) error {
 	return syscall.Kill(-pgid, syscall.SIGKILL)
 }
 
-// endChildGroups kills the groups that children of the stopped job lead until they are empty, for about five seconds at most.
+// endChildGroups kills the groups that children of the stopped job lead until they are empty, for KillLimit at most.
 func endChildGroups(pgid int) {
 	tree := jobTree{job: pgid, groups: map[int]bool{}}
 
@@ -154,7 +158,7 @@ func processTable() ([]process, error) {
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, "ps", "-A", "-o", "pid=,ppid=,pgid=,stat=")
-	cmd.WaitDelay = time.Second
+	cmd.WaitDelay = outputWait
 
 	out, err := cmd.Output()
 	if err != nil {

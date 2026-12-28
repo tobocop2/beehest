@@ -59,6 +59,8 @@ type fakeRunner struct {
 	launched, started, slow chan struct{}
 	// shutdownErr is what Shutdown returns.
 	shutdownErr error
+	// lost is what Lost returns.
+	lost chan struct{}
 	// onLaunch runs at the start of Launch.
 	onLaunch func()
 }
@@ -96,6 +98,9 @@ func (r *fakeRunner) RunFile(item, project, file string, options ...flow.RunOpti
 
 	return flow.ItemResult{Item: item, SentBack: r.sentBack, Closed: r.closed, Stopped: r.stopped}, r.runErr
 }
+
+// Lost gives the channel that a test closes to take the database from the engine.
+func (r *fakeRunner) Lost() <-chan struct{} { return r.lost }
 
 // Shutdown releases a blocked Run, as a real engine shutdown ends the run it holds.
 func (r *fakeRunner) Shutdown(ctx context.Context) error {

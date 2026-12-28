@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/merge"
 	"github.com/tobocop2/beehest/internal/model"
 )
@@ -73,8 +74,10 @@ func (u *upHosts) Teardown(_ context.Context, _, cluster string) error {
 	return nil
 }
 
-// Ready says every host is ready.
-func (*upHosts) Ready(context.Context, string, string) (bool, error) { return true, nil }
+// Candidates says every host is ready.
+func (*upHosts) Candidates(_ context.Context, _ string, clusters []string) []host.Candidate {
+	return allReady(clusters)
+}
 
 // CheckCredentials passes every host.
 func (*upHosts) CheckCredentials(context.Context, string) error { return nil }

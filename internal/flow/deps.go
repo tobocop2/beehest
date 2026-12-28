@@ -271,6 +271,10 @@ type clock struct {
 	CommentsCap   time.Duration
 	// JobStop replaces the longest time that a reopen waits for the earlier run of a job to end, and that a canceled job keeps its place while its program stops.
 	JobStop time.Duration
+	// Takeover replaces the time that an engine waits before it resumes the runs of a Postgres database, so that an engine that lost the database ends its agents first.
+	Takeover time.Duration
+	// GiveUp replaces the time without an answer of the Postgres server after which an engine stops.
+	GiveUp time.Duration
 	// Gone is how long a joining run waits for an engine to come back before it reports that the engine stopped.
 	Gone time.Duration
 	// Start is the time that the clock of each run starts at. With a Start, only a wait of the run that ends at its time moves that clock. Only the dry run sets it.
