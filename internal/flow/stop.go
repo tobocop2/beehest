@@ -13,7 +13,7 @@ import (
 
 const (
 	// takeoverWait is the time that an engine waits before it resumes the open runs of a Postgres database. An engine that lost the database to this one ends its agents in that time:
-	// it looks at the lock, makes the round trips of linkReserve, and kills the groups of its agents, all at the same time.
+	// it looks at the lock, makes the round trips of linkReserve, and then kills the groups of all its agents at the same time.
 	takeoverWait = lookPause + linkReserve + proc.KillLimit
 	// linkReserve is the time for the round trips of an engine that lost its connections. It needs about six to learn that another engine has the lock.
 	linkReserve = 2 * time.Second
