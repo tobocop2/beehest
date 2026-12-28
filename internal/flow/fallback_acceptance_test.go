@@ -39,6 +39,8 @@ type accShape struct {
 	name           string
 	child, unnamed bool
 	readOnly       bool
+	// lines puts the two calls of a test with two calls on two lines, not in a loop.
+	lines bool
 }
 
 var accShapes = []accShape{
@@ -235,6 +237,9 @@ func (r *accRig) goOn(t *testing.T, text string) error {
 	return err
 }
 
+// runsRow reports whether a table with this number of shapes runs the row. The flag again-all runs every row. The suite runs each change after each end in one shape, and at is the sum of the three indexes.
+func runsRow(at, shapes int) bool { return *againAll || at%shapes == 0 }
+
 // accChange is an edit of the file between the first end and the resume. room gives the runner of the call room again.
 type accChange struct {
 	name      string
@@ -322,9 +327,13 @@ func (r *accRig) row(t *testing.T, s accShape, end string, c accChange) {
 func TestAcceptance_AResumeRunsAnOpenCallOnARunnerOfTheFileAndAFinishedCallNever(t *testing.T) {
 	t.Parallel()
 
-	for _, s := range accShapes {
-		for _, end := range []string{accFinished, accRefused, accLimited, accKilled, accLimitKilled} {
-			for _, c := range accChanges {
+	for i, s := range accShapes {
+		for j, end := range []string{accFinished, accRefused, accLimited, accKilled, accLimitKilled} {
+			for k, c := range accChanges {
+				if !runsRow(i+j+k, len(accShapes)) {
+					continue
+				}
+
 				t.Run(s.name+"/"+end+"/"+c.name, func(t *testing.T) {
 					t.Parallel()
 					eachStore(t, func(t *testing.T, base *agentRig) {

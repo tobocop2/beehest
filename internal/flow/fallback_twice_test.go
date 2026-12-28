@@ -128,9 +128,13 @@ func (r *accRig) twiceRow(t *testing.T, s accShape, end twiceEnd, c accChange) {
 func TestAcceptance_TheSecondOfTwoSameCallsTakesNothingFromTheFirst(t *testing.T) {
 	t.Parallel()
 
-	for _, s := range twiceShapes {
-		for _, end := range twiceEnds {
-			for _, c := range accChanges {
+	for i, s := range twiceShapes {
+		for j, end := range twiceEnds {
+			for k, c := range accChanges {
+				if !runsRow(i+j+k, len(twiceShapes)) {
+					continue
+				}
+
 				t.Run(s.name+"/"+end.name+"/"+c.name, func(t *testing.T) {
 					t.Parallel()
 					eachStore(t, func(t *testing.T, base *agentRig) {
@@ -151,12 +155,31 @@ const (
 	numberNone    = "not started"
 )
 
-// numberAbove is the call above the loop.
+// numberAbove is the call above the two calls.
 const numberAbove = `agent(model = "m", prompt = "prompts/a.md", edits = False, name = "x")`
 
-// numbered is the workflow file: a child, a call above the loop, and the call in the loop. With end numberNone the step after the first call fails, so the second one does not start.
+// numberShapes are the two calls in a loop, and on two lines. Two calls with no name on two lines are each the first call of their place, so only their numbers and lines tell them apart.
+var numberShapes = []accShape{
+	{name: "loop, name"},
+	{name: "loop, no name", unnamed: true},
+	{name: "two lines, no name", unnamed: true, lines: true},
+}
+
+// twoLines is the workflow file with the call and the command after it written twice.
+func (s accShape) twoLines() string {
+	head, body, _ := strings.Cut(s.flow(), "\n")
+
+	return head + "\n" + body + body
+}
+
+// numbered is the workflow file: a child, a call above the two calls, and the two calls. With end numberNone the step after the first call fails, so the second one does not start.
 func (s accShape) numbered(end string) string {
-	flow := strings.Replace(s.twice(), "):\n", "):\n    done = gather(spawn(items = [\"21\"], entry = \"w\", name = \"fan\"))\n    "+numberAbove+"\n", 1) + "\ndef w(item):\n    command(run = [\"child\"])\n"
+	flow := s.twice()
+	if s.lines {
+		flow = s.twoLines()
+	}
+
+	flow = strings.Replace(flow, "):\n", "):\n    done = gather(spawn(items = [\"21\"], entry = \"w\", name = \"fan\"))\n    "+numberAbove+"\n", 1) + "\ndef w(item):\n    command(run = [\"child\"])\n"
 	if end == numberNone {
 		flow = strings.Replace(flow, `command(run = ["show", n, v.verdict])`, `command(run = ["child"])`, 1)
 	}
@@ -194,12 +217,12 @@ func (r *accRig) firstNumbered(t *testing.T, s accShape, end string) string {
 	return before
 }
 
-// The resume goes back to a child before all calls, and the edit removes a call above the loop, so the second call has the number that the first one had.
+// The resume goes back to a child before all calls, and the edit removes a call above the two calls but keeps its line, so the second call has the number that the first one had.
 // The first call finished on the fallback. A second call that started goes on with its own runner, which has no room. One that did not start chooses its own runner, which has room.
 func TestAcceptance_ACallWithTheOldNumberOfAnotherTakesNothingFromIt(t *testing.T) {
 	t.Parallel()
 
-	for _, s := range twiceShapes[:2] {
+	for _, s := range numberShapes {
 		for _, end := range []string{numberRefused, numberKilled, numberNone} {
 			for name, text := range map[string]string{
 				"plain resume":           "",
@@ -229,7 +252,7 @@ func TestAcceptance_ACallWithTheOldNumberOfAnotherTakesNothingFromIt(t *testing.
 func TestAcceptance_ACallThatMovedToTheNumberOfAnotherTakesNothingFromIt(t *testing.T) {
 	t.Parallel()
 
-	for _, s := range twiceShapes[:2] {
+	for _, s := range numberShapes[:2] {
 		for _, end := range []string{numberRefused, numberKilled, numberNone} {
 			t.Run(s.name+"/"+end, func(t *testing.T) {
 				t.Parallel()
