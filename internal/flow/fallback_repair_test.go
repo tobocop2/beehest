@@ -84,8 +84,8 @@ func TestAgentStep_AResumedSessionOfTheFallbackIsRefusedWhenItReportsACost(t *te
 	assert.Equal(t, "oc-free/free-model,oc-free/free-model", ranOn(rig.h.agents.seen()))
 }
 
-// costFlow is one call with a fallback and a cost cap, then a second call.
-const costFlow = `def main(item):
+// paidCostFlow is one call with a fallback and a cost cap, then a second call.
+const paidCostFlow = `def main(item):
     agent(name = "c0", prompt = "prompts/a.md", model = "paid", max_budget_usd = 5, ` + fallbackArg + `)
     agent(name = "c1", prompt = "prompts/a.md", model = "paid")
 `
@@ -97,7 +97,7 @@ func TestAgentStep_AReportedCostOnTheFallbackIsRefusedAfterALostRun(t *testing.T
 	rig := costRig(t)
 	rig.h.agents.hangAt = 1
 	rig.h.agents.result = func(AgentRequest) agent.Result { return paidAnswer }
-	file := flowFile(t, costFlow, "Do the work.\n")
+	file := flowFile(t, paidCostFlow, "Do the work.\n")
 
 	stopCtx, stop := context.WithCancel(t.Context())
 	first, err := NewEngine(stopCtx, rig.h.opts, rig.h.deps())
@@ -126,7 +126,7 @@ func TestAgentStep_AResumeOnAFileWithAnotherFallbackStillRefusesTheRecordedCost(
 
 	rig := costRig(t)
 	rig.h.agents.result = func(AgentRequest) agent.Result { return paidAnswer }
-	file := flowFile(t, costFlow, "Do the work.\n")
+	file := flowFile(t, paidCostFlow, "Do the work.\n")
 
 	first, err := NewEngine(t.Context(), rig.h.opts, rig.h.deps())
 	require.NoError(t, err)
@@ -137,8 +137,8 @@ func TestAgentStep_AResumeOnAFileWithAnotherFallbackStillRefusesTheRecordedCost(
 	require.NoError(t, first.Shutdown(t.Context()))
 	expireLease(rig.h)
 
-	other := strings.Replace(costFlow, `"oc-free"`, `"oc-other"`, 1)
-	require.NotEqual(t, costFlow, other)
+	other := strings.Replace(paidCostFlow, `"oc-free"`, `"oc-other"`, 1)
+	require.NotEqual(t, paidCostFlow, other)
 	require.NoError(t, os.WriteFile(file, []byte(other), 0o600)) //nolint:gosec // the file lies in the temp folder of this test
 	require.NoError(t, rig.h.client(t, testVersion).ResumeOnThisFile(testItem))
 
