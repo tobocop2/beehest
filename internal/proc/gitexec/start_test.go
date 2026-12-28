@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/tobocop2/beehest/internal/exectest"
+	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec"
 )
 
@@ -163,4 +164,10 @@ func typeText(expr ast.Expr) string {
 	}
 
 	return ""
+}
+
+func TestNew_AGitCallHoldsTheLargerLimitOfGit(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, model.GitOutputLimit, gitexec.New("", 0).Limit)
 }

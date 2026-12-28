@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"fmt"
@@ -13,6 +12,7 @@ import (
 
 	"golang.org/x/mod/semver"
 
+	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 	"github.com/tobocop2/beehest/internal/sandbox"
 )
@@ -292,14 +292,14 @@ func confinedVersion(ctx context.Context, c confinement, dir string, command, en
 }
 
 // runConfined starts argv in dir under the confinement c, waits for it, and returns what it printed. The error is not nil when the command could not start
-// or did not exit with code 0. Nothing that the command started outlives the call.
+// or did not exit with code 0, or printed more on stdout than model.OutputLimit. Each stream holds at most that. Nothing that the command started outlives the call.
 func runConfined(ctx context.Context, c confinement, dir string, argv, env []string) (string, string, error) {
 	cmd := proc.GroupCommand(ctx, argv[0], argv[1:], dir)
 	cmd.Env = env
 
-	var out, errs bytes.Buffer
+	out, errs := proc.NewTail(model.OutputLimit), proc.NewTail(model.OutputLimit)
 
-	child, stop, err := c.start(ctx, cmd, &out, &errs)
+	child, stop, err := c.start(ctx, cmd, out, errs)
 	if err == nil {
 		err = child.Wait()
 	}
@@ -307,8 +307,15 @@ func runConfined(ctx context.Context, c confinement, dir string, argv, env []str
 	killLeftovers(child)
 	stop()
 
-	return out.String(), errs.String(), err
+	if err == nil && out.Cut() {
+		err = errOutputTooLong
+	}
+
+	return out.Text(), errs.Text(), err
 }
+
+// errOutputTooLong is the error of a confined command whose output beehest does not hold whole.
+var errOutputTooLong = fmt.Errorf("printed more than %d MiB", model.OutputLimit/model.MiB)
 
 // hostOS is the operating system of this process.
 func hostOS() string { return runtime.GOOS }

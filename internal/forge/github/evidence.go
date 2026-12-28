@@ -7,6 +7,7 @@ import (
 
 	"github.com/tobocop2/beehest/internal/forge"
 	"github.com/tobocop2/beehest/internal/model"
+	"github.com/tobocop2/beehest/internal/proc"
 )
 
 const (
@@ -144,7 +145,8 @@ func (f *Forge) FailedLog(ctx context.Context, link string) (string, error) {
 		return "", forge.Refuse("the link %q does not end in a job number", link)
 	}
 
-	done := f.run.Run(ctx, []string{"run", argView, "--job", id, "--log-failed", argRepo, f.repo})
+	// The reader of a failed log needs its end, so a long log is saved cut in place of refused.
+	done := f.run.Run(proc.WithKeptEnd(ctx, model.OutputLimit), []string{"run", argView, "--job", id, "--log-failed", argRepo, f.repo})
 	if done.ExitCode != 0 {
 		return "", refused(done, "cannot read the failed log of job %s", id)
 	}
