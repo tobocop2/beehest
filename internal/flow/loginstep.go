@@ -108,20 +108,25 @@ func (s *script) keptOrChosen(ctx context.Context, a agentArgs) (loginChoice, er
 	}
 
 	phases, err := startedPhases(s.e.store(), dbos.WithFilterWorkflowIDs(kept[0]))
-	if err != nil {
-		return loginChoice{}, err
-	}
-
-	for _, was := range phases {
-		switch {
-		case was.onFree() && was.Login == a.fallback.Runner && was.Model == a.fallback.Model:
-			return loginChoice{Login: was.Login, Fallback: true, Model: was.Model}, nil
-		case !was.onFree() && was.Model == a.model && cmp.Or(a.runner, was.Login) == was.Login:
-			return loginChoice{Login: was.Login}, nil
-		}
+	if choice, found := a.pickedBy(phases); found || err != nil {
+		return choice, err
 	}
 
 	return s.chooseOrFallback(ctx, a)
+}
+
+// pickedBy is the pick that started one of phases, when the call still names its runner and its model.
+func (a agentArgs) pickedBy(phases []startedPhase) (loginChoice, bool) {
+	for _, was := range phases {
+		switch {
+		case was.onFree() && was.Login == a.fallback.Runner && was.Model == a.fallback.Model:
+			return loginChoice{Login: was.Login, Fallback: true, Model: was.Model}, true
+		case !was.onFree() && was.Model == a.model && cmp.Or(a.runner, was.Login) == was.Login:
+			return loginChoice{Login: was.Login}, true
+		}
+	}
+
+	return loginChoice{}, false
 }
 
 // chooseOrFallback judges the runner of a call that names a fallback. The runner of the call is spent when its pool refuses with a known reset time,
