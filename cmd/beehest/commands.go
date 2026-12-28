@@ -60,7 +60,7 @@ func requestOf(request flow.CommandRequest) program.Request {
 	return program.Request{
 		Project: request.Project, Item: request.Item, Run: request.Run, Host: request.Host, BuildHost: request.BuildHost,
 		Timeout: request.Timeout, Gate: request.Gate, MaxNewProcesses: request.MaxNewProcesses,
-		SlotClass: request.SlotClass, SlotCount: request.SlotCount, Place: request.Place, Stdin: request.Stdin, Env: request.Env,
+		SlotClass: request.SlotClass, SlotCount: request.SlotCount, WholeHost: request.WholeHost, Place: request.Place, Stdin: request.Stdin, Env: request.Env,
 		TreeStart: request.TreeStart, Sandbox: request.Sandbox, EmptyFolder: request.EmptyFolder, KeepEnd: request.KeepEnd, At: request.At,
 	}
 }

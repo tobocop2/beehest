@@ -46,6 +46,7 @@ pr_list
 pr_merged
 pr_open repository
 pr_read repository
+remote_branch repository
 pr_review repository
 pr_state repository
 pr_take repository

@@ -9,6 +9,7 @@ type VerdictWord string
 const (
 	VerdictUnreadable VerdictWord = "unreadable"
 	VerdictDraining   VerdictWord = "draining"
+	VerdictReserved   VerdictWord = "reserved"
 	VerdictOverloaded VerdictWord = "overloaded"
 	VerdictUnderused  VerdictWord = "underused"
 	VerdictBusy       VerdictWord = "busy"
@@ -37,12 +38,12 @@ type VerdictInput struct {
 // Verdict returns the verdict word of a host. An absent host is unreadable, whatever reading comes with it. It compares the load and the pressure as the admission of a job does: a figure at its limit is not over it.
 func Verdict(in VerdictInput) VerdictWord {
 	switch {
-	case in.noReading():
-		return VerdictUnreadable
-	case in.State == model.HostAbsent:
+	case in.noReading(), in.State == model.HostAbsent:
 		return VerdictUnreadable
 	case in.State == model.HostDraining:
 		return VerdictDraining
+	case in.Load.Whole.Held:
+		return VerdictReserved
 	case in.overloaded():
 		return VerdictOverloaded
 	case in.Load.Waiting > 0 && in.perCore() <= underusedLoad:

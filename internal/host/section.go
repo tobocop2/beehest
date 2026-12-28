@@ -63,6 +63,25 @@ type Figures struct {
 	DiskFreeBytes  uint64       `json:"disk_free_bytes"`
 	Waiting        int          `json:"waiting"`
 	Slots          []SlotUse    `json:"slots"`
+	// Drain is the note of the drain, or nil for a host that is not draining.
+	Drain *Drain `json:"drain,omitempty"`
+	// WholeHost is the job that has the whole host or waits for it, or nil when there is none.
+	WholeHost *WholeHost `json:"whole_host,omitempty"`
+}
+
+// Drain says who keeps new jobs off the host, since when and why. A field that the marker does not name is missing.
+type Drain struct {
+	By     string     `json:"by,omitempty"`
+	Since  *time.Time `json:"since,omitempty"`
+	Reason string     `json:"reason,omitempty"`
+	// Text is the note as the text of the status prints it.
+	Text string `json:"-"`
+}
+
+// WholeHost is a job that takes the whole host. Waiting is true while other jobs still run there. Job is empty when the host names no unit.
+type WholeHost struct {
+	Job     string `json:"job,omitempty"`
+	Waiting bool   `json:"waiting"`
 }
 
 // Reading is the one value that the text and the JSON of beehest status print for a build host.
@@ -165,13 +184,37 @@ func figuresOf(load model.HostLoad, caps map[string]int) *Figures {
 		DiskFreeBytes: load.Disk.FreeBytes,
 		Waiting:       load.Waiting,
 		Slots:         slotUses(caps, load.Held),
+		WholeHost:     wholeOf(load.Whole),
 	}
 
 	if load.PressureKnown {
 		figures.MemoryPressure = &load.Pressure
 	}
 
+	if load.Draining {
+		figures.Drain = drainOf(load.Drain)
+	}
+
 	return figures
+}
+
+// wholeOf is the job that has the whole host or waits for it, and nil when there is none.
+func wholeOf(use model.WholeHostUse) *WholeHost {
+	if !use.Held && !use.Waiting {
+		return nil
+	}
+
+	return &WholeHost{Job: use.Unit, Waiting: use.Waiting}
+}
+
+// drainOf is the note of a drain as the status shows it.
+func drainOf(note model.DrainNote) *Drain {
+	drain := &Drain{By: note.By, Reason: note.Reason, Text: note.String()}
+	if !note.Since.IsZero() {
+		drain.Since = &note.Since
+	}
+
+	return drain
 }
 
 // slotUses counts the held slots of each class that has a cap, in the order of the class names.

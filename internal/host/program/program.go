@@ -41,6 +41,8 @@ type Request struct {
 	// SlotClass names the slot class of a request with Host. SlotCount is the count of that class on the host.
 	SlotClass string
 	SlotCount int
+	// WholeHost is true for a request whose job runs with nothing beside it on the host.
+	WholeHost bool
 	// Place is the place of the request in the queue of the engine, which the wait for the host job carries to the disk guard. Zero means the place is not known.
 	Place uint
 	// Stdin is the text that the program reads. It is empty when the request sets none.

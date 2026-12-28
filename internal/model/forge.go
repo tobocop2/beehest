@@ -795,3 +795,13 @@ func (p Protection) missingReview() []string {
 
 	return missing
 }
+
+// RemoteBranch is the branch of an item on the remote. Held is true when the next run of the item starts with the commits of the branch.
+// Unread is true when the remote could not be read, and then nothing else but Branch is set.
+type RemoteBranch struct {
+	Branch string
+	Found  bool
+	SHA    string
+	Held   bool
+	Unread bool
+}

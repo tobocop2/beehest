@@ -1,0 +1,45 @@
+# A run fails with the sandbox off. The project then turns the sandbox on, and the file check refuses a step with sandbox = None.
+# With the step repaired, the commands of that refusal are accepted for the failed run.
+isolate
+# The advice names no project, so the config holds only the project of this script.
+rm config/projects/shop.star
+
+exec git init -q -b main origin
+exec git -C origin add readme.txt
+exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m start
+subst config/projects/local.star
+
+exec beehestreal item add local fix-1 --title 'Fix' --body-file body.txt
+! exec beehestreal run fix-1 local --workflow workflow.star
+stderr 'the check is missing'
+
+replace config/projects/local.star 'sandbox     = "off",' 'sandbox     = "on",'
+cp none.star workflow.star
+! exec beehestreal run fix-1 local --workflow workflow.star
+stderr 'sandbox is None'
+
+cp repaired.star workflow.star
+advised -after 'failed, ' fix-1
+stdout 'item fix-1 finished'
+
+-- origin/readme.txt --
+The source repository.
+-- body.txt --
+Check it.
+-- config/projects/local.star --
+project(
+    source      = "@WORK@/origin",
+    base_branch = "main",
+    gate        = "true",
+    test_report = "r.xml",
+    sandbox     = "off",
+)
+-- workflow.star --
+def main(item):
+    fail("the check is missing")
+-- none.star --
+def main(item):
+    command(name = "check", run = ["true"], sandbox = None)
+-- repaired.star --
+def main(item):
+    pass

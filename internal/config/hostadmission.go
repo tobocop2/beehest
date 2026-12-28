@@ -104,19 +104,19 @@ func checkAdmissionKeys(raw rawHost, provider model.HostProvider, entry *Entry, 
 		set  bool
 	}{{pressureKeyName, raw.MaxMemoryPressure.Set}, {loadKeyName, raw.TargetLoad.Set}, {memoryKeyName, raw.SlotMemory.Set}} {
 		if key.set {
-			return refuseAt(raw.At, "`%s` is not allowed for provider %q: only the providers %s take it. Remove the key.", key.name, provider, admittingProviders(registry))
+			return refuseAt(raw.At, "`%s` is not allowed for provider %q: only the providers %s take it. Remove the key.", key.name, provider, providersThat(registry, func(entry *Entry) bool { return entry.Admission }))
 		}
 	}
 
 	return nil
 }
 
-// admittingProviders lists the host providers that take the admission keys, in name order.
-func admittingProviders(registry Adapters) string {
+// providersThat lists the host providers whose entry passes takes, in name order.
+func providersThat(registry Adapters, takes func(*Entry) bool) string {
 	var names []string
 
 	for provider, entry := range registry.Hosts {
-		if entry.Admission {
+		if takes(entry) {
 			names = append(names, string(provider))
 		}
 	}

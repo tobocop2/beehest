@@ -1,0 +1,29 @@
+# A backfill with no budget asks for more. With no answer in time the run fails, and the commands of its text ask again and end the backfill.
+[!exec:jq] skip
+[!exec:sqlite3] skip
+isolate
+# The advice names no project, so the config holds only the project of this script.
+rm config/projects/shop.star
+! exec bd version
+! exec gh version
+
+pipeinit
+pipefakes
+env HOME=$WORK/home
+env PIPE_DIR=$WORK/pl
+env PIPE_HOME=$WORK/pipe
+env BUDGET_TIMEOUT=2s
+
+exec beehestreal item add pipeline bf-1 --title 'January' --body-file body.txt
+! exec beehestreal run bf-1 pipeline --workflow pl/backfill.star
+stderr 'REFUSE: no answer about the budget within 2s'
+
+advised -answer stop bf-1
+stdout 'item bf-1 finished'
+
+-- body.txt --
+2026-01-01 2026-01-01 0
+-- pipe/config --
+SOURCE_API=http://source.test
+-- pipe/credential.header --
+X-Token: TESTONLY

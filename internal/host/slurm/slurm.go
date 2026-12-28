@@ -504,8 +504,8 @@ func (q *Queue) LogPath(ctx context.Context, id model.JobID) (string, error) {
 // logName is the name of the file that Slurm writes the output of a job to.
 func logName(job string) string { return "slurm-" + job + ".out" }
 
-// Drain makes every node refuse new jobs. Running jobs finish.
-func (q *Queue) Drain(ctx context.Context) error {
+// Drain makes every node refuse new jobs. Running jobs finish. Each node shows one fixed reason, so the note is not used.
+func (q *Queue) Drain(ctx context.Context, _ model.DrainNote) error {
 	return q.setNodes(ctx, "DRAIN", "Reason="+drainReason)
 }
 

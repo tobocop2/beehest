@@ -162,16 +162,14 @@ func TestSlotWrap_WithNoLimitsTheScriptEqualsTheOldScript(t *testing.T) {
 	slot := model.Slot{Class: "bench", Count: 2}
 
 	assert.Equal(t, oldSlotScript, host.SlotWrap(slot, "/x/slots/bench", "/x/u.waiting", "echo hi"))
-	assert.Equal(t, oldSlotScript, host.SlotWrapAdmitting(slot, host.Admission{}, "/x/slots/bench", "/x/u.waiting", "echo hi"))
-	assert.Equal(t, "echo hi", host.SlotWrapAdmitting(model.Slot{}, host.Admission{TargetLoad: 1}, "/x/slots/bench", "/x/u.waiting", "echo hi"), "a job with no slot is never held")
 }
 
 func TestSlotWrap_ALimitOnlyReadsItsOwnKernelFile(t *testing.T) {
 	t.Parallel()
 
 	slot := model.Slot{Class: "bench", Count: 1}
-	pressure := host.SlotWrapAdmitting(slot, host.Admission{MaxPressure: 20}, "/x/slots/bench", "/x/m", "true")
-	load := host.SlotWrapAdmitting(slot, host.Admission{TargetLoad: 1.5}, "/x/slots/bench", "/x/m", "true")
+	pressure := host.GuardedJob{Slot: slot, Admission: host.Admission{MaxPressure: 20}, State: "/x", Unit: "u", Command: "true"}.Script()
+	load := host.GuardedJob{Slot: slot, Admission: host.Admission{TargetLoad: 1.5}, State: "/x", Unit: "u", Command: "true"}.Script()
 
 	assert.Contains(t, pressure, "/proc/pressure/memory")
 	assert.NotContains(t, pressure, "/proc/loadavg")
@@ -233,9 +231,9 @@ func (r *admitRun) launch() (marker, out string) {
 func (r *admitRun) launchJob(tag, command string, count int) (marker, out string) {
 	r.t.Helper()
 
-	marker, out = filepath.Join(r.dir, "m"+tag), filepath.Join(r.dir, "out"+tag)
-	slots := model.ShellQuote(filepath.Join(r.dir, "slots", "bench"))
-	cmd := shell(r.t, host.SlotWrapAdmitting(model.Slot{Class: "bench", Count: count}, r.admission, slots, model.ShellQuote(marker), command))
+	marker, out = filepath.Join(r.dir, "m"+tag+".waiting"), filepath.Join(r.dir, "out"+tag)
+	job := host.GuardedJob{Slot: model.Slot{Class: "bench", Count: count}, Admission: r.admission, State: r.dir, Unit: "m" + tag, Command: command}
+	cmd := shell(r.t, job.Script())
 	log, err := os.Create(out) //nolint:gosec // the path is inside the temporary folder of the test
 	require.NoError(r.t, err)
 	r.t.Cleanup(func() { require.NoError(r.t, log.Close()) })
@@ -265,11 +263,18 @@ func (r *admitRun) requireWaiting(marker, out string) {
 	r.t.Helper()
 
 	require.Eventually(r.t, func() bool { _, err := os.Stat(marker); return err == nil }, 10*time.Second, 20*time.Millisecond, "a waiting job writes its marker")
-	assert.Never(r.t, r.started, 2500*time.Millisecond, 100*time.Millisecond, "the command must not run while a figure is over its limit")
+	r.requireHeldBack()
 
 	text, err := os.ReadFile(out) //nolint:gosec // the path is inside the temporary folder of the test
 	require.NoError(r.t, err)
 	assert.Contains(r.t, string(text), "waiting for a slot of class bench")
+}
+
+// requireHeldBack asserts that the command does not run for longer than one retry.
+func (r *admitRun) requireHeldBack() {
+	r.t.Helper()
+
+	assert.Never(r.t, r.started, 2500*time.Millisecond, 100*time.Millisecond, "the command must not run while the job is held back")
 }
 
 func (r *admitRun) requireStarts() {

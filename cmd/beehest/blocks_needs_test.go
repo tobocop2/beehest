@@ -48,7 +48,7 @@ func blockProbes() map[string]blockProbe {
 		"pr_thread_resolve": {call: `pr_thread_resolve(thread = "t")`}, "pr_comment": {call: `pr_comment(text = "t", key = "k")`},
 		"pr_edit": {call: `pr_edit(title = "t")`}, "pr_read": {call: `pr_read()`}, "pr_state": {call: `pr_state(pr = 1)`},
 		"pr_fetch": {call: `pr_fetch(pr = 1)`}, "pr_list": {call: `pr_list()`}, "pr_merged": {call: `pr_merged(base = "main")`},
-		"pr_history": {call: `pr_history()`}, "pr_closing": {call: `pr_closing()`},
+		"pr_history": {call: `pr_history()`}, "pr_closing": {call: `pr_closing()`}, "remote_branch": {call: `remote_branch()`},
 		"pr_take":   {call: `pr_take(pr = 1, me = "me", idle = "24", grace = "24", step = "apply")`},
 		"preflight": {call: `preflight()`}, "ci_sweep": {call: `ci_sweep(branch = "x", kind = "lane")`},
 		"hand_off":      {call: `hand_off(prs = [` + probeMember + `], base = "main", repo = "o/r", own = {"logins": ["me"], "emails": ["me@example.com"]}, name = "h")`},

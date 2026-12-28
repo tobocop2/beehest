@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"time"
 
 	"github.com/tobocop2/beehest/internal/agent"
@@ -18,6 +19,25 @@ const shellTool = "Bash"
 // firstUnsupported is the first Codex version that the adapter refuses: it has no recording in testdata.
 const firstUnsupported = "0.174.0"
 
+// modelServer points Codex at the model server of the runner with config overrides, which win over config.toml. The server must answer the Responses API.
+// Codex reads the key from the variable that env_key names, so no argument holds it.
+func modelServer(base, keyVar, key string) ([]string, map[string]string) {
+	const provider = "model_providers.beehest."
+
+	args := []string{
+		"-c", `model_provider="beehest"`,
+		"-c", provider + `name="beehest"`,
+		"-c", provider + "base_url=" + strconv.Quote(base),
+		"-c", provider + `wire_api="responses"`,
+	}
+
+	if keyVar == "" {
+		return args, nil
+	}
+
+	return append(args, "-c", provider+"env_key="+strconv.Quote(keyVar)), map[string]string{keyVar: key}
+}
+
 // Profile returns the command line and the login variables of Codex.
 // The prompt arrives on stdin: with no prompt argument, "codex exec" reads it from there, also after "resume".
 // The native sandbox of Codex always applies: workspace-write for a step that edits, read-only for a step with edits = False.
@@ -25,15 +45,16 @@ const firstUnsupported = "0.174.0"
 // Codex reports tokens only, so a cost cap refuses the run. The login is auth.json in the folder that CODEX_HOME names.
 func (Adapter) Profile() agent.Profile {
 	return agent.Profile{
-		Binary:     "codex",
-		Args:       []string{"exec", "--json"},
-		EditArgs:   []string{"--sandbox", "workspace-write"},
-		NoEditArgs: []string{"--sandbox", "read-only"},
-		ConfigVars: []string{"CODEX_HOME"},
-		ConfigHome: ".codex",
-		ModelFlag:  "--model",
-		Resume:     func(id string) []string { return []string{"resume", id} },
-		ResumeLast: true,
+		Binary:      "codex",
+		Args:        []string{"exec", "--json"},
+		EditArgs:    []string{"--sandbox", "workspace-write"},
+		NoEditArgs:  []string{"--sandbox", "read-only"},
+		ModelServer: modelServer,
+		ConfigVars:  []string{"CODEX_HOME"},
+		ConfigHome:  ".codex",
+		ModelFlag:   "--model",
+		Resume:      func(id string) []string { return []string{"resume", id} },
+		ResumeLast:  true,
 
 		SessionTotal: SessionTotal,
 
