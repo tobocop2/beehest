@@ -100,6 +100,8 @@ func TestOpenChild_AStoreThatFailsLeavesTheChildAsItEnded(t *testing.T) {
 		rig.engine.ctx = &listFailsWhenArmed{Context: rig.engine.ctx, armed: armed}
 		_, err = rig.engine.readAndOpen(t.Context(), rig.opener, []spawnedRun{{Item: "21", Run: childOne}})
 		require.ErrorContains(t, err, "the store failed")
+		_, err = rig.engine.owns(testRun, dbos.WorkflowStatus{ID: childOne})
+		require.ErrorContains(t, err, "read the run "+testRun)
 		armed.Store(false)
 	})
 }
@@ -165,8 +167,8 @@ func TestNoteResume_AStoreThatFailsNamesTheRun(t *testing.T) {
 		rig := newFaultRig(t, base)
 
 		for want, fault := range map[string]*forkFault{
-			"read workflow " + testRun:                      {failList: 1},
-			"read workflow " + childOne:                     {failList: 2},
+			"read workflow " + testRun:                        {failList: 1},
+			"read workflow " + childOne:                       {failList: 2},
 			"note the resume of run " + testRun + ": no note": {set: errors.New("no note")},
 		} {
 			rig.client.flow = fault.over(rig.store)
