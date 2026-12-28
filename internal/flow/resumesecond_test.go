@@ -2,6 +2,7 @@ package flow
 
 import (
 	"context"
+	"errors"
 	"os"
 	"testing"
 
@@ -293,10 +294,12 @@ func TestResumeSecond_TheClaimIsTakenUnderTheProbeLock(t *testing.T) {
 
 				client := rig.h.client(t, command.version)
 				client.give.Lifecycle = &lateLife{rig.h.life, func() {
+					probe := lockFile(client.dir, probeLockName)
+
 					var err error
 
-					free, err = lockFile(client.dir, probeLockName).TryLock()
-					assert.NoError(t, err)
+					free, err = probe.TryLock()
+					assert.NoError(t, errors.Join(err, probe.Unlock()))
 				}}
 
 				_, err := client.ResumeRun(testItem, command.flag != "", command.file)
