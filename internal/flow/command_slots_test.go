@@ -508,7 +508,7 @@ func TestWholeHost_AReplayKeepsTheWholeFlagOfTheRecord(t *testing.T) {
 			handle, err := dbos.RetrieveWorkflow[ItemResult](second.ctx, last.Status.ID)
 			require.NoError(t, err)
 
-			_, err = resultOfHandle(t, handle)
+			_, err = resultOfHandle(t, second.ctx, handle)
 			require.NoError(t, err)
 
 			require.Len(t, h.commands.requests, 1, "the run that the stop ended left no request")
