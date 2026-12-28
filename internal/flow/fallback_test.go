@@ -2,6 +2,7 @@ package flow
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -369,6 +370,49 @@ func TestLoginStep_BothSpentWaitsForTheEarlierReset(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "oc-go/paid", ranOn(reqs), "one wait to the earlier reset, then the primary has room")
 	assert.Equal(t, 2, logins.count("oc-go"))
+}
+
+func TestLoginStep_BothSpentWaitsForTheResetOfTheFallbackWhenItIsTheEarlier(t *testing.T) {
+	t.Parallel()
+
+	primary := Standing{State: StandingSpent, Reset: fallbackStart.Add(3 * time.Second)}
+	logins := &countedLogins{answer: map[string][]Standing{
+		"oc-go":   {primary},
+		"oc-free": {{State: StandingSpent, Reset: fallbackStart.Add(30 * time.Millisecond)}, {State: StandingRoom}},
+	}}
+	rig := newAgentRig(t)
+	clock := &fallbackClock{}
+	clock.set(fallbackStart)
+	rig.h.wall = clock.now
+	rig.h.picker = logins
+	rig.reply("", exited)
+
+	engine := rig.h.engine(t)
+	_, err := engine.RunFile(testItem, testProject, flowFile(t, "def main(item):\n    agent(name = \"c0\", prompt = \"prompts/a.md\", model = \"paid\", runner = \"oc-go\", "+fallbackArg+")\n", "Do the work.\n"), RunSandbox(rig.sandbox))
+
+	require.NoError(t, err)
+	assert.Equal(t, "oc-free/free-model", ranOn(rig.h.agents.seen()))
+
+	steps, err := dbos.GetWorkflowSteps(engine.ctx, runID(testItem, 1), dbos.WithStepsLoadOutput(true))
+	require.NoError(t, err)
+
+	var recorded []string
+
+	for _, step := range steps {
+		if step.StepName == "login#1" {
+			text, ok := step.Output.(string)
+			require.True(t, ok)
+
+			recorded = append(recorded, text)
+		}
+	}
+
+	require.Len(t, recorded, 1)
+
+	var first loginChoice
+
+	require.NoError(t, json.Unmarshal([]byte(recorded[0]), &first))
+	assert.Equal(t, fallbackStart.Add(30*time.Millisecond), first.Reset, "the call sleeps until the reset of the fallback, which comes first")
 }
 
 func TestLoginStep_ANamedRunnerWithNoFallbackNeverReadsItsStanding(t *testing.T) {
