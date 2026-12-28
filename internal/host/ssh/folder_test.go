@@ -6,8 +6,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/host/hosttest"
 	"github.com/tobocop2/beehest/internal/host/jobwait"
+	"github.com/tobocop2/beehest/internal/host/ssh"
 	"github.com/tobocop2/beehest/internal/host/sshtest"
 	"github.com/tobocop2/beehest/internal/model"
 )
@@ -71,6 +73,56 @@ func TestWait_AJobWithNoFolderBanksTheWorkRoot(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Len(t, bank.calls, 1)
+}
+
+// oneCloneThatCannotBeRead is a machine whose work root holds the clone of another job, which git cannot read yet. live is what the machine answers for the folders of jobs that run.
+func oneCloneThatCannotBeRead(live string) *sshtest.Machine {
+	return machineWith(map[string]int{"git": 128}, map[string]string{"find": gateFolder + "/tree/.git\x00", "sh -c for d in": live})
+}
+
+func TestWait_AJobWithNoFolderIsNotRefusedForTheFolderOfAJobThatRuns(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		live    string
+		refused bool
+	}{
+		"the other job runs":    {live: gateFolder + "\x00"},
+		"the other job is gone": {refused: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h, err := ssh.New("gates", config(), oneCloneThatCannotBeRead(tc.live).SSH(), ssh.WithClock(newClock().clock()))
+			require.NoError(t, err)
+
+			id, err := h.Submit(t.Context(), model.JobSpec{Name: "x", Command: hosttest.FailingCommand})
+			require.NoError(t, err)
+
+			state, err := h.Wait(t.Context(), id)
+
+			assert.Equal(t, model.JobFailed, state)
+
+			if tc.refused {
+				require.ErrorIs(t, err, host.ErrUnbanked)
+				assert.ErrorContains(t, err, gateFolder+"/tree")
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+}
+
+func TestTeardown_ReadsTheFolderOfAJobThatRuns(t *testing.T) {
+	t.Parallel()
+
+	h, err := ssh.New("gates", config(), oneCloneThatCannotBeRead(gateFolder+"\x00").SSH())
+	require.NoError(t, err)
+
+	err = h.Teardown(t.Context())
+
+	require.ErrorIs(t, err, host.ErrUnbanked)
+	assert.ErrorContains(t, err, gateFolder+"/tree")
 }
 
 func TestWait_RefusesAnIdWhoseFolderIsNotAnAbsolutePath(t *testing.T) {

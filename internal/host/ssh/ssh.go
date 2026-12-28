@@ -89,7 +89,9 @@ type Host struct {
 // settings are the production values that an Option replaces. They are for tests.
 type settings struct {
 	clock jobwait.Clock
-	bank  func(ctx context.Context) error
+	// bank is the bank of the stop of the host, and jobBank the one at the end of a job that has no folder.
+	bank, jobBank func(ctx context.Context) error
+
 	nonce func() string
 	log   *slog.Logger
 	// readTimeout bounds one ReadLoad call.
@@ -112,7 +114,10 @@ func WithReadTimeout(d time.Duration) Option { return func(s *settings) { s.read
 
 func WithClock(clock jobwait.Clock) Option { return func(s *settings) { s.clock = clock } }
 
-func WithBank(bank func(context.Context) error) Option { return func(s *settings) { s.bank = bank } }
+// WithBank sets the bank of the work root, at the end of a job and at the stop of the host.
+func WithBank(bank func(context.Context) error) Option {
+	return func(s *settings) { s.bank, s.jobBank = bank, bank }
+}
 
 func WithNonce(nonce func() string) Option { return func(s *settings) { s.nonce = nonce } }
 
@@ -133,14 +138,14 @@ func New(target string, config model.HostConfig, ssh proc.Runner, opts ...Option
 	}
 
 	h.nonce, h.bank, h.readTimeout, h.clock = set.nonce, set.bank, set.readTimeout, set.clock
-	h.engine = jobwait.New(scheduler{h}, h.release, h.reap, set.clock, jobwait.ScopedBank(set.bank, h.bankFolder), time.Duration(config.StaleMinutes)*time.Minute, jobwait.Limits{LostAfter: config.LostAfter, StopLimit: config.StopLimit}, set.log)
+	h.engine = jobwait.New(scheduler{h}, h.release, h.reap, set.clock, jobwait.ScopedBank(set.jobBank, h.bankFolder), time.Duration(config.StaleMinutes)*time.Minute, jobwait.Limits{LostAfter: config.LostAfter, StopLimit: config.StopLimit}, set.log)
 
 	return h, nil
 }
 
 // settingsOf returns the defaults of the host with the options applied.
 func (h *Host) settingsOf(opts []Option) settings {
-	set := settings{clock: jobwait.Clock{Poll: defaultPoll, Now: time.Now, Sleep: proc.Sleep}, bank: h.bankWork, nonce: rand.Text, readTimeout: defaultReadTimeout}
+	set := settings{clock: jobwait.Clock{Poll: defaultPoll, Now: time.Now, Sleep: proc.Sleep}, bank: h.bankWork, jobBank: h.bankAfterJob, nonce: rand.Text, readTimeout: defaultReadTimeout}
 
 	for _, opt := range opts {
 		opt(&set)
@@ -384,14 +389,28 @@ func (h *Host) Teardown(ctx context.Context) error {
 	return nil
 }
 
-// bankWork banks the work of the machine. git and find run on the machine through ssh, from the work root.
+// bankWork banks the work of the machine before the host stops. git and find run on the machine through ssh, from the work root.
 func (h *Host) bankWork(ctx context.Context) error {
+	return h.onRoot(ctx, func(root string) error {
+		return host.BankAll(ctx, h.link.Runner("git"), h.link.Runner("find"), root, h.config.PrivateRemote, host.WithRepoBudget(h.config.BankBudget))
+	})
+}
+
+// bankAfterJob banks the work of the machine at the end of a job that has no folder. The folders of jobs that run are left out.
+func (h *Host) bankAfterJob(ctx context.Context) error {
+	return h.onRoot(ctx, func(root string) error {
+		return host.BankAfterJob(ctx, h.link.Runner("git"), h.link.Runner("find"), h.link.Runner("sh"), root, h.config.PrivateRemote, host.WithRepoBudget(h.config.BankBudget))
+	})
+}
+
+// onRoot runs bank with the work root of the machine.
+func (h *Host) onRoot(ctx context.Context, bank func(root string) error) error {
 	root, err := h.WorkRoot(ctx)
 	if err != nil {
 		return err
 	}
 
-	return host.BankAll(ctx, h.link.Runner("git"), h.link.Runner("find"), root, h.config.PrivateRemote, host.WithRepoBudget(h.config.BankBudget))
+	return bank(root)
 }
 
 // bankFolder banks the work in one folder of the machine, the folder of a job. A folder that is gone holds no work.

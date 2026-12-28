@@ -964,14 +964,11 @@ func fetchWord(src jobSource, head string, program bool) string {
 	return "{ " + gitWord(program, "cat-file -e "+model.ShellQuote(head+"^{commit}")) + " 2>/dev/null || " + fetch + "fetch -q --no-tags -- " + model.ShellQuote(src.cloneURL) + " " + model.ShellQuote(head) + "; }"
 }
 
-// jobMarker is the file that a host job writes in its clone folder after it holds the lock of the folder.
-const jobMarker = ".beehest-job"
-
 // sweepWord removes the clone folders of dead jobs below the work root. A job holds flock(1) on its clone folder, on file descriptor 8, for as long as it
 // lives, and the kernel frees the lock when the job dies, even by SIGKILL. A folder whose lock the sweep takes and that holds the job marker belongs to a gone job.
 // A folder with no marker (a job that has not locked it yet, or an unknown folder), a link, or a folder that cannot be opened stays. The word never fails the job.
 // The arguments are the quoted work root and the clone prefix.
-const sweepWord = `( for bh_d in %s/%s*/; do bh_d=${bh_d%%/}; [ -d "$bh_d" ] && [ ! -L "$bh_d" ] && [ -f "$bh_d/` + jobMarker + `" ] || continue; ` +
+const sweepWord = `( for bh_d in %s/%s*/; do bh_d=${bh_d%%/}; [ -d "$bh_d" ] && [ ! -L "$bh_d" ] && [ -f "$bh_d/` + model.JobMarker + `" ] || continue; ` +
 	`( flock -n 8 && rm -rf -- "$bh_d" ) 8<"$bh_d"; done; : )`
 
 // cloneFolder are the words that make the clone folder, enter it, and delete it on exit. end is the word before the delete (see doneWord).
@@ -988,7 +985,7 @@ func cloneFolder(clone string, host bool, end string) []string {
 
 	if host {
 		words = append([]string{fmt.Sprintf(sweepWord, model.ShellQuote(path.Dir(clone)), clonePrefix)}, words...)
-		words = append(words, "exec 8<"+quoted+" && flock -n 8 && : > "+quoted+"/"+jobMarker)
+		words = append(words, "exec 8<"+quoted+" && flock -n 8 && : > "+quoted+"/"+model.JobMarker)
 	}
 
 	return append(words, "cd "+quoted)

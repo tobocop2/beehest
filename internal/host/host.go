@@ -15,7 +15,7 @@ import (
 // one of the two pushes can then fail on a ref lock, and that call returns the bank error with the state. A caller retries it: the bank is idempotent.
 //
 // Invariant: a job holds its slot until its work is banked, for at most max_run. The provider deletes an idle host with no beehest code alive,
-// so a provider's Submit keeps the host busy for the provider, and a provider's Wait banks the work of the host (BankAll) before it returns a final state.
+// so a provider's Submit keeps the host busy for the provider, and a provider's Wait banks the work of the host (BankFolder for a job with a folder, BankAfterJob for any other) before it returns a final state.
 // Cancel stops the job and returns once the job is final, its work banked and its slot ended, as Wait does; a canceled job keeps the host busy only that long.
 // When the stop itself fails, the job may still run, so its slot holds (at most max_run) and Cancel returns the error.
 // Wait returns the state of the job together with an error when the bank fails. A caller stops a host with Teardown, never with Down.
