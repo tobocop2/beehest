@@ -1,0 +1,612 @@
+package flow
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
+	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/claim"
+)
+
+// writeGate is the store of an engine. It lets the first writes of attributes and the first rewinds through, holds the next one until free is closed, and refuses it when the engine stops first.
+type writeGate struct {
+	dbos.Context
+
+	mu      sync.Mutex
+	left    int
+	wrote   []string
+	reached chan struct{}
+	free    chan struct{}
+}
+
+var errGateStopped = errors.New("the engine stopped before the write")
+
+func newWriteGate(left int) *writeGate {
+	return &writeGate{left: left, reached: make(chan struct{}), free: make(chan struct{})}
+}
+
+// over puts the gate in front of the store of the engine.
+func (g *writeGate) over(e *Engine) { g.Context, e.ctx = e.ctx, g }
+
+func (g *writeGate) write(kind, id string) error {
+	g.mu.Lock()
+	g.wrote = append(g.wrote, kind+" "+id)
+	g.left--
+	hold := g.left == -1
+	g.mu.Unlock()
+
+	if !hold {
+		return nil
+	}
+
+	close(g.reached)
+
+	select {
+	case <-g.free:
+		return nil
+	case <-g.Done():
+		return errGateStopped
+	}
+}
+
+func (g *writeGate) SetWorkflowAttributes(_ dbos.Client, id string, attributes map[string]any, opts ...dbos.SetWorkflowAttributesOption) error {
+	kind := ""
+
+	switch {
+	case attributes[openedAttribute] != nil:
+		kind = "stamp"
+	case attributes[resumeAttribute] != nil:
+		kind = "note"
+	}
+
+	if kind != "" {
+		if err := g.write(kind, id); err != nil {
+			return err
+		}
+	}
+
+	return dbos.SetWorkflowAttributes(g.Context, id, attributes, opts...)
+}
+
+func (g *writeGate) RewindWorkflow(_ dbos.Client, id string, opts ...dbos.RewindWorkflowOption) (dbos.WorkflowHandle[any], error) {
+	if err := g.write("rewind", id); err != nil {
+		return nil, err
+	}
+
+	return dbos.RewindWorkflow[any](g.Context, id, opts...)
+}
+
+// openCrashFlow has a child that ends well, and two children that fail once, before the run fails.
+func openCrashFlow() string {
+	return bodyFlow("command(run = [\"before\"])\n"+fmt.Sprintf(staleFan, "good", `"23"`, "w", "")+
+		fmt.Sprintf(staleFan, "done", `"21", "22"`, "w", "")+fmt.Sprintf(staleFail, "done")) + staleWorker
+}
+
+// ran counts the commands of an item that ended well.
+func (r *staleRig) ran(item, command string) int {
+	r.h.commands.mu.Lock()
+	defer r.h.commands.mu.Unlock()
+
+	n := 0
+
+	for _, q := range r.h.commands.requests {
+		if q.Item == item && q.Run[0] == command {
+			n++
+		}
+	}
+
+	return n
+}
+
+// TestOpenChild_AStopAtEachWriteOpensEachChildOnce stops the engine at each write of the start of the children, with a claim that only its holder gives back.
+func TestOpenChild_AStopAtEachWriteOpensEachChildOnce(t *testing.T) {
+	t.Parallel()
+
+	writes := []string{"stamp " + childOne, "note " + childOne, "rewind " + childOne, "stamp " + childTwo, "note " + childTwo, "rewind " + childTwo}
+
+	for left := range writes {
+		for _, changed := range []bool{false, true} {
+			t.Run(fmt.Sprintf("stop at %s, changed file %v", writes[left], changed), func(t *testing.T) {
+				t.Parallel()
+				eachStore(t, func(t *testing.T, base *agentRig) {
+					t.Helper()
+
+					rig := newStaleRig(t, base, openCrashFlow(), map[string]int{"21": 1, "22": 1})
+					require.NoError(t, rig.engine.Shutdown(t.Context()))
+
+					resume := rig.client.Resume
+					if changed {
+						rig.write(t)
+
+						resume = rig.client.ResumeOnThisFile
+					}
+
+					require.NoError(t, resume(testItem))
+
+					life, gate := resumerOf(t, rig.agentRig).life, newWriteGate(left)
+					stopped := rig.h.engineWith(t, func(e *Engine) {
+						e.deps.Lifecycle = life
+						gate.over(e)
+					})
+
+					receive(t, gate.reached)
+					require.NoError(t, stopped.Shutdown(t.Context()))
+					require.Equal(t, writes[:left+1], gate.wrote)
+
+					rig.engine = rig.h.engineWith(t, func(e *Engine) { e.deps.Lifecycle = life })
+					require.NoError(t, rig.ends(t, testRun))
+					require.Equal(t, 1, rig.ran(testItem, "before"), "the finished step of the run")
+					require.Equal(t, 1, rig.childStarts("23", 0), "the finished child")
+					require.Equal(t, 2, rig.childStarts("21", 1), "the starts of 21")
+					require.Equal(t, 2, rig.childStarts("22", 1), "the starts of 22")
+
+					if changed {
+						rig.onNewFile(t, "21", "22")
+					}
+				})
+			})
+		}
+	}
+}
+
+// TestOpenChild_AKilledEngineLeavesNoClaimInTheWay kills the engine between the claim of the child and its rewind. A stop gives the claim back and a kill does not,
+// so the test takes the claim again for the child, as the killed engine left it.
+func TestOpenChild_AKilledEngineLeavesNoClaimInTheWay(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		rig := newStaleRig(t, base, openCrashFlow(), map[string]int{"21": 1, "22": 1})
+		require.NoError(t, rig.engine.Shutdown(t.Context()))
+		require.NoError(t, rig.client.Resume(testItem))
+
+		dead, gate := resumerOf(t, rig.agentRig), newWriteGate(2)
+		stopped := rig.h.engineWith(t, func(e *Engine) {
+			e.deps.Lifecycle = dead.life
+			gate.over(e)
+		})
+
+		receive(t, gate.reached)
+		require.NoError(t, stopped.Shutdown(t.Context()))
+		require.Equal(t, "rewind "+childOne, gate.wrote[2])
+
+		_, err := dead.client.claimFresh(testProject, "21", childOne, "the test")
+		require.NoError(t, err)
+
+		rig.engine = rig.h.engineWith(t, func(e *Engine) {
+			e.deps.Lifecycle = dead.life
+			e.deps.Clock.Release = 5 * time.Second
+		})
+		require.NoError(t, rig.ends(t, testRun))
+		require.Equal(t, 2, rig.childStarts("21", 1))
+		require.Equal(t, 2, rig.childStarts("22", 1))
+	})
+}
+
+// TestOpenChild_AStopAfterTheChildFailedAgainOpensItNoMore stops the engine after the child failed for the second time, so the replay reads a failure of this resume.
+func TestOpenChild_AStopAfterTheChildFailedAgainOpensItNoMore(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		rig := newStaleRig(t, base, openCrashFlow(), map[string]int{"21": 9, "22": 1})
+		require.NoError(t, rig.engine.Shutdown(t.Context()))
+		require.NoError(t, rig.client.Resume(testItem))
+
+		gate := newWriteGate(3)
+		stopped := rig.h.engineWith(t, gate.over)
+		receive(t, gate.reached)
+		waitOn(t, condition(func() bool { return rig.status(t, childOne) == dbos.WorkflowStatusError }))
+		require.NoError(t, stopped.Shutdown(t.Context()))
+
+		rig.engine = rig.h.engine(t)
+		require.ErrorContains(t, rig.ends(t, testRun), againFails)
+		require.Equal(t, 2, rig.childStarts("21", 9), "one start for the run and one for the resume")
+		require.Equal(t, 2, rig.childStarts("22", 1))
+	})
+}
+
+// busyLife refuses each claim of the item, as a claim that another run holds, until it is freed.
+type busyLife struct {
+	*fakeLifecycle
+
+	item string
+	free chan struct{}
+	// asked is closed at the first refusal.
+	asked chan struct{}
+	once  sync.Once
+}
+
+func (l *busyLife) Claim(ctx context.Context, project, item string) (string, error) {
+	select {
+	case <-l.free:
+	default:
+		if item == l.item {
+			l.once.Do(func() { close(l.asked) })
+
+			return "", &claim.Error{Code: claim.CodeHeld, Message: "item " + item + " is held by another run"}
+		}
+	}
+
+	return l.fakeLifecycle.Claim(ctx, project, item)
+}
+
+// busyRig resumes a run whose child 21 failed and is held by another run, on an engine that waits for the claim up to the limit.
+func busyRig(t *testing.T, base *agentRig, limit time.Duration) (*staleRig, *busyLife) {
+	t.Helper()
+
+	rig := newStaleRig(t, base, openCrashFlow(), map[string]int{"21": 1, "22": 1})
+	require.NoError(t, rig.engine.Shutdown(t.Context()))
+	require.NoError(t, rig.client.Resume(testItem))
+
+	life := &busyLife{fakeLifecycle: rig.h.life, item: "21", free: make(chan struct{}), asked: make(chan struct{})}
+	rig.engine = rig.h.engineWith(t, func(e *Engine) {
+		e.deps.Lifecycle = life
+		e.deps.Clock.Release = limit
+	})
+
+	return rig, life
+}
+
+func TestOpenChild_AClaimThatAnotherRunHoldsIsWaitedFor(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		rig, life := busyRig(t, base, eventTimeout)
+		receive(t, life.asked)
+
+		// The wait holds no lock, so a command that needs it goes on.
+		require.NoError(t, rig.client.underProbe(func() error { return nil }))
+		require.Equal(t, dbos.WorkflowStatusError, rig.status(t, childOne))
+
+		close(life.free)
+		require.NoError(t, rig.ends(t, testRun))
+		require.Equal(t, 2, rig.childStarts("21", 1))
+	})
+}
+
+func TestOpenChild_AClaimThatStaysHeldFailsTheRunAndTheNextResumeGoesOn(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		rig, life := busyRig(t, base, 50*time.Millisecond)
+		require.ErrorContains(t, rig.ends(t, testRun), "item 21 is held by another run")
+		require.Equal(t, 1, rig.childStarts("21", 1), "no start without the claim")
+
+		close(life.free)
+		require.NoError(t, rig.client.Resume(testItem))
+		require.NoError(t, rig.ends(t, testRun))
+		require.Equal(t, 2, rig.childStarts("21", 1))
+		require.Equal(t, 1, rig.childStarts("23", 0))
+	})
+}
+
+// TestOpenChild_ACancelBesideTheStartLeavesNoOpenChild gives the cancel while the run waits for the claim of the child, and while the run holds the lock before the rewind of the child.
+func TestOpenChild_ACancelBesideTheStartLeavesNoOpenChild(t *testing.T) {
+	t.Parallel()
+
+	t.Run("while the run waits for the claim", func(t *testing.T) {
+		t.Parallel()
+		eachStore(t, func(t *testing.T, base *agentRig) {
+			t.Helper()
+
+			rig, life := busyRig(t, base, eventTimeout)
+			receive(t, life.asked)
+			require.NoError(t, rig.client.Cancel(testItem))
+			close(life.free)
+			require.Error(t, rig.ends(t, testRun))
+			rig.h.tick(t)
+
+			require.Equal(t, dbos.WorkflowStatusCancelled, rig.status(t, testRun))
+			require.True(t, run{Status: dbos.WorkflowStatus{Status: rig.status(t, childOne)}}.terminal(), "the child is not open")
+			require.Equal(t, 1, rig.childStarts("21", 1))
+		})
+	})
+
+	t.Run("while the run holds the lock", func(t *testing.T) {
+		t.Parallel()
+		eachStore(t, func(t *testing.T, base *agentRig) {
+			t.Helper()
+
+			rig := newStaleRig(t, base, openCrashFlow(), map[string]int{"21": 9, "22": 9})
+			require.NoError(t, rig.engine.Shutdown(t.Context()))
+			require.NoError(t, rig.client.Resume(testItem))
+
+			gate := newWriteGate(2)
+			rig.engine = rig.h.engineWith(t, gate.over)
+			receive(t, gate.reached)
+
+			taken, err := lockFile(rig.client.dir, probeLockName).TryLock()
+			require.NoError(t, err)
+			require.False(t, taken, "the run holds the lock before the rewind of the child")
+
+			canceled := make(chan error, 1)
+
+			go func() { canceled <- rig.client.Cancel(testItem) }()
+
+			close(gate.free)
+			require.NoError(t, receive(t, canceled))
+			require.Error(t, rig.ends(t, testRun))
+			require.Error(t, rig.ends(t, childOne), "the cancel reached the child that the run opened")
+			require.Equal(t, dbos.WorkflowStatusCancelled, rig.status(t, testRun))
+		})
+	})
+}
+
+// TestOpenChild_ARunThatIsCanceledOpensNoChild has the cancel come between the look at the child and the lock.
+func TestOpenChild_ARunThatIsCanceledOpensNoChild(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		rig := newStaleRig(t, base, openCrashFlow(), map[string]int{"21": 1, "22": 1})
+		require.NoError(t, rig.client.Cancel(testItem))
+		require.Equal(t, dbos.WorkflowStatusCancelled, rig.status(t, testRun))
+
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		opener := &childOpener{client: rig.engine.asClient(), note: resumeNote{Run: testRun, Number: 1}}
+		opened, err := opener.open(ctx, childOne)
+		require.ErrorIs(t, err, context.Canceled)
+		require.False(t, opened)
+		require.Equal(t, dbos.WorkflowStatusError, rig.status(t, childOne))
+	})
+}
+
+// TestResumeChild_AFailedChildThatNoStepReadsRunsAgain has a child that the run starts and never waits for.
+func TestResumeChild_AFailedChildThatNoStepReadsRunsAgain(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		again := newAgainRig(t, base, nil)
+		again.childFails[testItem], again.childFails["21"] = 1, 1
+
+		rig := &staleRig{againRig: again, flow: bodyFlow("spawn(items = [\"21\"], entry = \"w\")\ncommand(run = [\"ended\"])\n"+staleOwn) + staleWorker}
+		again.h.commands.before = func(ctx context.Context, q CommandRequest) error {
+			if q.Run[0] == "ended" {
+				waitOn(t, condition(func() bool { return rig.childStarts("21", 1) >= 1 }))
+			}
+
+			return again.command(ctx, q)
+		}
+		rig.engine, rig.client, rig.file = again.fails(t, rig.flow, "")
+		require.Error(t, rig.ends(t, childOne))
+
+		require.NoError(t, rig.client.Resume(testItem))
+		require.NoError(t, rig.ends(t, testRun))
+		require.NoError(t, rig.ends(t, childOne))
+		require.Equal(t, 2, rig.childStarts("21", 1))
+	})
+}
+
+// TestResumeChild_AChildThatTheResumedRunStartsFirstFailsOnce has a run that fails before it starts its child. The failure of the child belongs to the resume, so the run takes it.
+func TestResumeChild_AChildThatTheResumedRunStartsFirstFailsOnce(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		flow := bodyFlow(staleOwn+fmt.Sprintf(staleFan, "done", `"21"`, "w", "")+fmt.Sprintf(staleFail, "done")) + staleWorker
+		rig := newStaleRig(t, base, flow, map[string]int{testItem: 1, "21": 3})
+
+		require.NoError(t, rig.client.Resume(testItem))
+		require.ErrorContains(t, rig.ends(t, testRun), againFails)
+		require.Equal(t, 1, rig.childStarts("21", 3))
+	})
+}
+
+// TestResumeChild_AFirstOfOpensItsChildAgain is the row of first_of: a stale read of the command, and a child that the file starts no longer.
+func TestResumeChild_AFirstOfOpensItsChildAgain(t *testing.T) {
+	t.Parallel()
+
+	one := "runs = spawn(items = [\"21\"], entry = \"w\")\nseen = first_of(runs = runs, name = \"first\")\nif not seen.outcome.ok:\n    fail(\"" + againFails + "\")\n"
+
+	for _, changed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("changed file %v", changed), func(t *testing.T) {
+			t.Parallel()
+			eachStore(t, func(t *testing.T, base *agentRig) {
+				t.Helper()
+
+				rig := newStaleRig(t, base, bodyFlow(one)+staleWorker, map[string]int{"21": 1})
+				resume := rig.client.Resume
+
+				if changed {
+					rig.write(t)
+					rig.refused(t, childOne)
+
+					resume = rig.client.ResumeOnThisFile
+				}
+
+				require.NoError(t, resume(testItem))
+				require.NoError(t, rig.ends(t, testRun))
+				require.Equal(t, 2, rig.childStarts("21", 1))
+
+				if changed {
+					rig.onNewFile(t, "21")
+				}
+			})
+		})
+	}
+}
+
+// TestResumeChild_AFailureOfAChildFromBeforeTheResumeIsTakenBack is the window of C1: the child still runs when the run starts it again, and fails after that.
+func TestResumeChild_AFailureOfAChildFromBeforeTheResumeIsTakenBack(t *testing.T) {
+	t.Parallel()
+
+	for name, wait := range map[string]string{
+		"gather":   "done = gather(runs)\n" + fmt.Sprintf(staleFail, "done"),
+		"first_of": "seen = first_of(runs = runs, name = \"first\")\nif not seen.outcome.ok:\n    fail(\"" + againFails + "\")\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			eachStore(t, func(t *testing.T, base *agentRig) {
+				t.Helper()
+
+				again := newAgainRig(t, base, nil)
+				again.childFails[testItem] = 1
+				free := make(chan struct{})
+				again.h.commands.before = holdCommand(again, free)
+
+				body := "runs = spawn(items = [\"21\"], entry = \"w\")\ncommand(run = [\"wait\"])\n" + staleOwn + "command(run = [\"reached\"])\n" + wait
+				rig := &staleRig{againRig: again, flow: bodyFlow(body) + strings.Replace(staleWorker, "child", "hold", 1)}
+				rig.engine, rig.client, rig.file = again.fails(t, rig.flow, "")
+
+				require.NoError(t, rig.client.Resume(testItem))
+				waitOn(t, condition(func() bool { return rig.ran(testItem, "reached") == 1 }))
+				close(free)
+
+				require.NoError(t, rig.ends(t, testRun))
+				require.Equal(t, 1, rig.ran("21", "hold"), "the child ran again once")
+			})
+		})
+	}
+}
+
+// TestResumeChild_AChildThatTheFlowCanceledStaysCanceled is the row of cancel inside the flow.
+func TestResumeChild_AChildThatTheFlowCanceledStaysCanceled(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		again := newAgainRig(t, base, nil)
+		again.childFails[testItem] = 1
+		again.h.commands.before = func(ctx context.Context, q CommandRequest) error {
+			if q.Run[0] == "hold" {
+				<-ctx.Done()
+
+				return ctx.Err()
+			}
+
+			return again.command(ctx, q)
+		}
+
+		body := "runs = spawn(items = [\"21\"], entry = \"w\")\ncancel(runs.runs[0], name = \"drop\")\ndone = gather(runs)\n" + staleOwn +
+			"command(run = [\"saw\", str(done.results[0].ok)])\n"
+		rig := &staleRig{againRig: again, flow: bodyFlow(body) + strings.Replace(staleWorker, "child", "hold", 1)}
+		rig.engine, rig.client, rig.file = again.fails(t, rig.flow, "")
+
+		require.NoError(t, rig.client.Resume(testItem))
+		require.NoError(t, rig.ends(t, testRun))
+		require.Equal(t, dbos.WorkflowStatusCancelled, rig.status(t, childOne))
+		require.Equal(t, 1, rig.ran(testItem, "saw"))
+	})
+}
+
+// TestResumeChild_ACanceledRunTakesTheEarlierFailureOfItsChild has the user cancel the run after its child failed. The resume of a canceled run writes no note, so it opens no child.
+func TestResumeChild_ACanceledRunTakesTheEarlierFailureOfItsChild(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		again := newAgainRig(t, base, nil)
+		again.childFails["21"] = 1
+		canceled := make(chan error, 1)
+
+		var once sync.Once
+
+		// cancelRun cancels the run once its child failed.
+		cancelRun := func() {
+			client := again.h.client(t, testVersion)
+			waitOn(t, condition(func() bool {
+				row, err := client.row(childOne)
+
+				return err == nil && row.Status == dbos.WorkflowStatusError
+			}))
+
+			go func() { canceled <- client.Cancel(testItem) }()
+		}
+
+		again.h.commands.before = func(ctx context.Context, q CommandRequest) error {
+			if q.Run[0] == "hold" {
+				once.Do(func() {
+					cancelRun()
+					<-ctx.Done()
+				})
+			}
+
+			return errors.Join(ctx.Err(), again.command(ctx, q))
+		}
+
+		body := "runs = spawn(items = [\"21\"], entry = \"w\")\ncommand(run = [\"hold\"])\ndone = gather(runs)\n" + fmt.Sprintf(staleFail, "done")
+		rig := &staleRig{againRig: again, flow: bodyFlow(body) + staleWorker}
+		rig.engine, rig.client, rig.file = again.fails(t, rig.flow, "")
+		require.NoError(t, receive(t, canceled))
+		require.Equal(t, dbos.WorkflowStatusCancelled, rig.status(t, testRun))
+
+		require.NoError(t, rig.client.Resume(testItem))
+		require.ErrorContains(t, rig.ends(t, testRun), againFails)
+		require.Equal(t, 1, rig.childStarts("21", 1))
+	})
+}
+
+// TestResumeChild_ARunThatRoundPassAdoptedStaysAsItEnded is the row of round_pass: the pass did not start the child, so its resume does not open it.
+func TestResumeChild_ARunThatRoundPassAdoptedStaysAsItEnded(t *testing.T) {
+	t.Parallel()
+
+	h := roundOfNoRepository(t)
+	engine := h.engine(t)
+	client := h.client(t, testVersion)
+
+	var starts, stops atomic.Int32
+
+	h.commands.before = func(_ context.Context, q CommandRequest) error {
+		if q.Run[0] == "w" {
+			starts.Add(1)
+
+			return errFake
+		}
+
+		pollRunState(t, client, childRun, runFailed)
+
+		if stops.Add(1) == 1 {
+			return errFake
+		}
+
+		return nil
+	}
+
+	// The pass fails before its gather, so the gather reads the adopted run for the first time in the resumed pass.
+	flow := strings.Replace(adoptFlow, `gather(p.runs, name = "fan")`, "command(name = \"stop\", run = [\"stop\"])\n    gather(p.runs, name = \"fan\", fail = \"raise\")", 1)
+
+	_, err := engine.RunFile(testRound, testProject, writeFlow(t, flow), modeOff())
+	require.NoError(t, err)
+
+	pass := passID(testRoundBase, 1, 1)
+	pollRunState(t, client, pass, runFailed)
+	require.EqualValues(t, 1, stops.Load(), "the pass failed before its gather")
+
+	require.NoError(t, client.underProbe(func() error { return client.reopen(pass) }))
+	handle, err := dbos.RetrieveWorkflow[ItemResult](engine.ctx, pass)
+	require.NoError(t, err)
+	_, err = resultOfHandle(t, engine.ctx, handle)
+	require.ErrorContains(t, err, "item 21 did not finish")
+	require.EqualValues(t, 1, starts.Load())
+}
+
+// TestResumeChild_AnEditThatAddsAStartLeavesTheOthers keeps a finished child of the old file and starts the new one once.
+func TestResumeChild_AnEditThatAddsAStartLeavesTheOthers(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		flow := openCrashFlow()
+		rig := newStaleRig(t, base, flow, map[string]int{"21": 1, "22": 1})
+		require.NoError(t, os.WriteFile(rig.file, []byte(strings.Replace(flow, staleWorker, "    "+fmt.Sprintf(staleFan, "more", `"24"`, "w", "")+staleWorker, 1)), 0o600))
+		require.NoError(t, rig.client.ResumeOnThisFile(testItem))
+		require.NoError(t, rig.ends(t, testRun))
+		require.Equal(t, 1, rig.childStarts("23", 0))
+		require.Equal(t, 1, rig.childStarts("24", 0))
+	})
+}

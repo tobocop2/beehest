@@ -728,13 +728,13 @@ func TestSpawnGather_AResumeThatCannotClaimTheFailedChildReportsItAndReopensNoth
 	t.Parallel()
 
 	h := newHarness(t)
-	engine := failedAgentSwarm(t, h)
+	require.NoError(t, failedAgentSwarm(t, h).Shutdown(t.Context()))
 
-	client, err := OpenClient(t.Context(), h.opts, ReleaseDeps{Lifecycle: claimFails{h.life, "21"}, Trees: h.trees, Clock: clock{Release: time.Second}})
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, client.Close()) })
+	engine := h.engineWith(t, func(e *Engine) { e.deps.Lifecycle = claimFails{h.life, "21"} })
+	require.NoError(t, h.client(t, testVersion).Resume(testItem))
 
-	require.ErrorIs(t, client.Resume(testItem), errFake)
+	last := acc933Last(t, engine, run.terminal)
+	require.ErrorContains(t, last.Status.Error, "open the run of item 21 again")
 	assert.Equal(t, dbos.WorkflowStatusError, childStatus(t, engine, "21"), "the child stays failed")
 }
 
@@ -759,7 +759,13 @@ func TestSpawnGather_AResumeThatCannotReopenTheFailedChildGivesItsFreshClaimBack
 	require.NotEmpty(t, phases, "steps: %+v", steps)
 	require.NoError(t, dbos.DeleteWorkflows(engine.ctx, phases))
 
-	require.ErrorIs(t, client.Resume(testItem), errNoRow)
+	require.NoError(t, client.Resume(testItem))
+
+	handle, err := dbos.RetrieveWorkflow[ItemResult](engine.ctx, testRun)
+	require.NoError(t, err)
+	_, err = resultOfHandle(t, engine.ctx, handle)
+	require.ErrorContains(t, err, "open the run of item 21 again")
+	require.ErrorContains(t, err, errNoRow.Error())
 	assert.Contains(t, h.life.releasedBy(), "owner-21#2", "the fresh claim of the child is given back")
 }
 

@@ -33,9 +33,9 @@ func (r *accRig) halfwayRow(t *testing.T, flow, end string, c accChange) {
 	}
 
 	half := &halfRig{againRig: r.againRig, engine: r.engine}
-	stopAt(t, r.client, 1, func() error { return r.client.Resume(testItem) })
-	require.NoError(t, half.ends(t, "item-21-r1"), "the child ends well after the resume that stopped")
-	require.Equal(t, accFree, ranOn(r.h.agents.seen()), "the resume that stopped starts no agent")
+	reopenAlone(t, r.client)
+	require.NoError(t, half.ends(t, "item-21-r1"), "the child ends well after the run recorded its failure")
+	require.Equal(t, accFree, ranOn(r.h.agents.seen()), "the child starts no agent")
 
 	err := r.goOn(t, c.text(flow))
 	starts, refusal := c.after(end)
@@ -45,7 +45,7 @@ func (r *accRig) halfwayRow(t *testing.T, flow, end string, c accChange) {
 	endsAs(t, err, false, refusal)
 }
 
-// A resume stops after it reopened the child, and the child ends well. The next resume goes back to the start of the child, which is before the call.
+// The child is opened again alone, and it ends well. The next resume of the run goes back to the start of the child, which is before the call.
 // The call has the same runner after that as after a resume that did not stop: the place that the run goes back to decides nothing about it.
 func TestAcceptance_AResumeAfterOneThatStoppedHalfwayKeepsTheRule(t *testing.T) {
 	t.Parallel()
