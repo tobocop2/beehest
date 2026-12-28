@@ -259,13 +259,13 @@ Each repository gets one time budget, shared by all its git calls and all its pu
 - A scan that fails, including one that cannot read a directory, refuses.
 - A scan that finds no repository refuses.
 
-A job with a folder of its own, such as a gate or a `command` with `at`, banks that folder only. At its end, a job with no folder reads the whole work root, except the folders of other jobs that run. A job holds a lock on its folder for as long as it lives, so the lock says whether the job runs, also for a job of another engine. The job that runs answers for its own work.
+A job with a folder of its own, such as a gate or a `command` with `at`, banks that folder only. At its end, a job with no folder reads the whole work root, except the folders of other jobs that run. A job holds a lock on its folder for as long as it lives, so the lock says whether the job runs, also for a job of another engine. The job that runs answers for its own work. The look reads the locks before it lists the repositories, and the list does not enter the folder of a job that runs. A job holds the lock until its folder is gone. It deletes the clone first and the file that marks the folder after it, so the folder counts as the folder of a job for the whole delete.
 
-- A folder whose job was killed has a free lock, so its work is reported.
+- The lock of a killed job is free when its last process ends. Its work is reported from then on. A child that outlives the shell of the job holds the lock, so the work is reported when the child ends, or at the stop of the host.
 - If the lock cannot be read, the work in the folder is reported.
 - Any other clone below the work root with work that no remote holds ends the run, also when it has nothing to do with the run. Keep such clones out of the work root. The error names the path of each repository that it found.
 
-At the end of a job, a refusal stands only when a new look refuses too. The engine looks at most three times. So a folder that another job deletes during the look does not end the run. A repository that is still there and cannot be read ends it.
+At the end of a job, a refusal stands only when a new look refuses too. The engine looks at most three times. So a folder that goes away between two reads does not end the run. A repository that is still there and cannot be read ends it.
 
 The stop of a host leaves nothing out: it reads the whole work root once, with the folders of the jobs that run. If a folder goes away during that look, the host stays up, and a new stop reads the work root again.
 
