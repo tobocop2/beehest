@@ -446,7 +446,7 @@ func hostEntries(forges func(model.Project) (forge.Forge, error), state func() (
 			sentinels:    []error{skypilot.ErrConfig, link.ErrConfig},
 		},
 		ssh.Name: {
-			registration: registration{Entry: config.Entry{Block: blockOf(ssh.Block()), Admission: true, WholeHost: true}},
+			registration: registration{Entry: config.Entry{Block: blockOf(ssh.Block()), Admission: true, WholeHost: true, Cleanup: true}},
 			build: func(project model.Project) (host.Host, error) {
 				return sshHostOn(project, state, remote, log.logger(), extra...)
 			},
@@ -587,11 +587,7 @@ func newSkyPilotHostWithin(project model.Project, forges func(model.Project) (fo
 		return nil, err
 	}
 
-	sky, launch := proc.ExecRunner{Binary: "sky", Timeout: limit}, proc.ExecRunner{Binary: "sky", Timeout: limit}
-	if project.Host.SetupCommand != "" {
-		launch.Timeout += project.Host.MaxRun
-	}
-
+	sky, launch := skyRunners(*project.Host, limit)
 	options = append(options, skypilot.WithLaunchRunner(launch))
 
 	h, err := skypilot.New(project.BuildHost, *project.Host, sky, proc.NewExecRunner("ssh", ""), options...)
@@ -600,6 +596,20 @@ func newSkyPilotHostWithin(project model.Project, forges func(model.Project) (fo
 	}
 
 	return h, nil
+}
+
+// skyRunners returns the runner of a sky call and the runner of a launch. A launch prints the whole log of the setup, and beehest reads it only
+// to name a failure, so a long log keeps its end and fails no launch.
+func skyRunners(block model.HostConfig, limit time.Duration) (sky, launch proc.ExecRunner) {
+	sky = proc.ExecRunner{Binary: "sky", Timeout: limit}
+	launch = sky
+	launch.KeepEnd = model.OutputLimit
+
+	if block.SetupCommand != "" {
+		launch.Timeout += block.MaxRun
+	}
+
+	return sky, launch
 }
 
 // runLog is the logger of the engine run, for the adapters that log. Until an engine binds its logger, it gives a text logger on out.

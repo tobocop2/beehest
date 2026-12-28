@@ -1,0 +1,65 @@
+package flow
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// A resume stops after it reopened the child, and the child ends well. The next resume goes back to the start of the child, which is before the call.
+// The call has the same runner after that as after a resume that did not stop: the place that the run goes back to decides nothing about it.
+func TestAcceptance_AResumeAfterOneThatStoppedHalfwayKeepsTheRule(t *testing.T) {
+	t.Parallel()
+
+	shape := accShape{}
+	flow := strings.Replace(shape.flow(), "):\n", "):\n    done = gather(spawn(items = [\"21\"], entry = \"w\", name = \"fan\"))\n", 1) + "\ndef w(item):\n    command(run = [\"child\"])\n"
+
+	for _, end := range []string{accFinished, accRefused} {
+		for _, c := range accChanges {
+			t.Run(end+"/"+c.name, func(t *testing.T) {
+				t.Parallel()
+				eachStore(t, func(t *testing.T, base *agentRig) {
+					t.Helper()
+
+					r := newAccRig(t, base)
+					r.childFails["21"] = 1
+					want := "output"
+
+					if end == accFinished {
+						r.childFails[testItem], want = 1, errFake.Error()
+					} else {
+						r.ends = map[string][]string{shape.key(): {endNone}}
+					}
+
+					r.engine, r.client, r.file = r.fails(t, flow, want)
+					require.Equal(t, accFree, ranOn(r.h.agents.seen()), "the starts before the resume")
+					r.costs(map[string]float64{"oc-free": 0.7, "oc-go": 1})
+					r.logins.clock.set(fallbackStart.Add(2 * time.Hour))
+
+					if c.room {
+						r.logins.standing = nil
+					}
+
+					half := &halfRig{againRig: r.againRig, engine: r.engine}
+					stopAt(t, r.client, 1, func() error { return r.client.Resume(testItem) })
+					require.NoError(t, half.ends(t, "item-21-r1"), "the child ends well after the resume that stopped")
+					require.Equal(t, accFree, ranOn(r.h.agents.seen()), "the resume that stopped starts no agent")
+
+					err := r.goOn(t, c.text(flow))
+					starts, refusal := c.after(end)
+
+					assert.Equal(t, accFree+starts, ranOn(r.h.agents.seen()), "ACC-STARTS")
+
+					if refusal == "" {
+						assert.NoError(t, err, "ACC-END")
+					} else {
+						assert.ErrorContains(t, err, refusal, "ACC-END")
+					}
+				})
+			})
+		}
+	}
+}

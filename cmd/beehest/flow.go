@@ -300,7 +300,7 @@ func depsOn(cfg config.Config, opts flow.Options, picks logins, table adapters) 
 		Batch: batchHost{pulls: life.pulls, programs: commands, base: clonesOf(trees)}, Hosts: hostStop{programs: commands, credentials: program.NoneHostsOf(cfg, table.checkHosts), block: blocksOf(cfg.Projects)},
 		Queue: queueReads{items: trackerItems{projects: cfg.Projects, tracker: table.tracker}, pulls: life.pulls},
 		Poll:  pollReads{projects: cfg.Projects, pulls: life.pulls},
-		Kept:  table.hostErrors(), Scoped: scoped,
+		Kept:  append(table.hostErrors(), program.ErrOutputTooLong), Scoped: scoped,
 
 		RefuseGate: gateRefusal(cfg.Projects, enforcers.Refusal),
 		GateStatus: gateStatusReads{pulls: life.pulls},

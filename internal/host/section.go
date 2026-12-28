@@ -36,6 +36,9 @@ type Declared struct {
 	// Caps is the slot count of each class on the host.
 	Caps   map[string]int
 	Limits Admission
+	// FloorGB is the disk floor of the host. Cleanup is true when the project sets a cleanup command.
+	FloorGB int
+	Cleanup bool
 	// BuildErr is why beehest could not build the host. The host is unreadable, and the status call still ends.
 	BuildErr error
 }
@@ -67,6 +70,8 @@ type Figures struct {
 	Drain *Drain `json:"drain,omitempty"`
 	// WholeHost is the job that has the whole host or waits for it, or nil when there is none.
 	WholeHost *WholeHost `json:"whole_host,omitempty"`
+	// DiskLow is nil for a host that has its disk floor.
+	DiskLow *DiskLow `json:"disk_low,omitempty"`
 }
 
 // Drain says who keeps new jobs off the host, since when and why. A field that the marker does not name is missing.
@@ -147,8 +152,9 @@ func (r Reading) answered(readCtx context.Context, declared Declared, timeout ti
 		return r
 	}
 
-	r.Figures = figuresOf(load, declared.Caps)
-	r.Verdict = Verdict(VerdictInput{State: status.State, Load: load, Caps: declared.Caps, Limits: declared.Limits})
+	in := VerdictInput{State: status.State, Load: load, Caps: declared.Caps, Limits: declared.Limits, FloorGB: declared.FloorGB}
+	r.Figures, r.Verdict = figuresOf(load, declared.Caps), Verdict(in)
+	r.DiskLow = diskLowOf(in, declared)
 
 	return r
 }

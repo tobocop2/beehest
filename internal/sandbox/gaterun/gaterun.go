@@ -72,6 +72,8 @@ type Sandbox struct {
 	ownGit bool
 	// call is true for a command call, which is no gate.
 	call bool
+	// keep is the most bytes of output that a command holds, or zero for model.OutputLimit. The project gate reads the end of an output only.
+	keep int
 	// Developer is the developer folder of Apple that the engine found at start, or "" when it found none. A gate plan reads it, and the command env names it.
 	Developer string
 	// Scoped says whether a command runs in a systemd user scope, which stops the processes that the command leaves behind. Nil means that no command does.
@@ -110,13 +112,15 @@ func (g Sandbox) Run(ctx context.Context, project, dir string, argv, env []strin
 // RunGate is Run for the command of a step of the project gate: the files that the command writes below a report glob of the project in the copy of the work
 // folder are carried to the real folder, where the gate reads them.
 func (g Sandbox) RunGate(ctx context.Context, project, dir string, argv, env []string, limit time.Duration) (out string, code int) {
+	g.keep = model.ReportLimit
+
 	return g.runAt(ctx, project, folder{path: dir, reports: g.Projects[project].ReportGlobs()}, argv, env, limit)
 }
 
 // RunJob is Run for the job of a gate_program in the empty folder root that beehest made. The job clones the head from the repository at from, so the plan
 // also lets it read that repository, its shared git folders and the source of the project when that is a folder.
 func (g Sandbox) RunJob(ctx context.Context, project, from, root string, argv, env []string, limit time.Duration) (out string, code int) {
-	g.ownGit = true
+	g.ownGit, g.keep = true, model.ReportLimit
 
 	return g.runAt(ctx, project, folder{path: root, own: true, readFrom: from}, argv, env, limit)
 }

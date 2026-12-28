@@ -30,7 +30,7 @@ func New() Adapter { return Adapter{} }
 
 // Profile returns the command line and the login variables of OpenCode.
 // The prompt arrives on stdin and no message argument follows "run". The profile never passes --auto: without it OpenCode rejects a permission request
-// in a run that cannot ask, so a path outside the work folder stays closed to the file tools. "bash" and "edit" need no approval.
+// in a run that cannot ask. OpenCode 1.x asks for a path outside the work folder, so the file tools cannot reach it. 2.x asks only when a config says so.
 // The launch of a step with edits = False sets the permission "edit" to deny in the inline config (see inlineConfig). The shell stays open, as for Claude; the sandbox confines it.
 // A subagent has the permission of its own config, so it can edit files in such a step (SubagentsEdit).
 // OpenCode has no sandbox of its own, and its permission rules do not bind its shell. A step with a sandbox runs the whole CLI under the enforcer of beehest (Confine),
