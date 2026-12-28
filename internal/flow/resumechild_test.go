@@ -155,8 +155,8 @@ func TestResumeChild_ARunMadeByForkTakesItsChildAlong(t *testing.T) {
 					}
 
 					require.NoError(t, resume(testItem))
-					require.NoError(t, rig.ends(t, childOne), "the child")
 					require.NoError(t, rig.ends(t, id), "the run")
+					require.NoError(t, rig.ends(t, childOne), "the child")
 					require.Equal(t, 2, rig.childStarts("21", 1))
 
 					if plain >= 0 {

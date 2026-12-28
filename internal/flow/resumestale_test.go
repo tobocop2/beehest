@@ -74,13 +74,21 @@ func (r *staleRig) ends(t *testing.T, id string) error {
 	return err
 }
 
-// refused resumes the run with no flag and waits until the store holds the refusal of the run and of each child named.
+// refused resumes the run with no flag, waits until the store holds its refusal, and requires that each child named keeps its earlier failure.
 func (r *staleRig) refused(t *testing.T, children ...string) {
 	t.Helper()
 	require.NoError(t, r.client.Resume(testItem))
 
-	for _, id := range append([]string{testRun}, children...) {
-		require.ErrorContains(t, r.ends(t, id), "changed since the run started", "the run %s", id)
+	require.ErrorContains(t, r.ends(t, testRun), "changed since the run started")
+
+	for _, id := range children {
+		if id == testRun {
+			continue
+		}
+
+		err := r.ends(t, id)
+		require.Error(t, err, "the run %s", id)
+		require.NotContains(t, err.Error(), "changed since the run started", "the refused run reaches no start, so it opens no child: %s", id)
 	}
 }
 
@@ -154,7 +162,7 @@ func TestResumeStale_AFailedChildRunsOnTheNewFile(t *testing.T) {
 	}
 }
 
-// staleCases are the flows with more than one start of a child. refused are the runs that store the refusal of a plain resume.
+// staleCases are the flows with more than one start of a child. refused are the children that a refused plain resume leaves as they ended.
 var staleCases = map[string]struct {
 	body    string
 	fails   map[string]int
