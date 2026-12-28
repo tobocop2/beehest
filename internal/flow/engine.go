@@ -83,6 +83,9 @@ type Options struct {
 	MaxTreeBudget float64
 	// MaxWeekBudget is agents.max_week_budget_usd: the dollars that the agent steps of all items may spend in any seven days. 0 means no cap.
 	MaxWeekBudget float64
+	// UncappedRound says why no new run of a round starts, and what to do: the config sets no cap that limits a round and does not allow one without.
+	// Empty lets a round start. A run of a round that is open goes on in each case.
+	UncappedRound string
 	// FreeModels holds the models that the config declares free. An earlier unknown cost of such a model does not stop a capped step. Nil means none.
 	FreeModels map[string]bool
 	// MaxSpawnDepth is the depth of the deepest items queue: the highest max_spawn_depth of the projects. 0 means config.DefaultMaxSpawnDepth.
