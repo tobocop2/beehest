@@ -76,10 +76,10 @@ func (s *script) poolLogin() (string, error) {
 
 // loginOrFallback returns the login of a call that names a fallback, and gives the call the model of the fallback when it runs there. The call picks at its own start:
 // the run keeps no login for such a call, so the call after a reset goes back to its own runner. Each pick is a recorded step that holds the login and the model.
-// A pick that finds no room on either runner sleeps until the earlier reset and picks again.
+// A pick that finds no room on either runner sleeps until the earlier reset and picks again. A call with a run that a resume kept picks the runner of that run.
 func (s *script) loginOrFallback(a *agentArgs) (string, error) {
 	for {
-		choice, err := countedStep(s, loginStepName, "", func(ctx context.Context) (loginChoice, error) { return s.chooseOrFallback(ctx, *a) })
+		choice, err := countedStep(s, loginStepName, "", func(ctx context.Context) (loginChoice, error) { return s.keptOrChosen(ctx, *a) })
 
 		if err == nil && choice.Login != "" {
 			if choice.Fallback {
@@ -97,6 +97,31 @@ func (s *script) loginOrFallback(a *agentArgs) (string, error) {
 			return "", err
 		}
 	}
+}
+
+// keptOrChosen is the runner and the model of the first run that a resume kept of the call, so its result, its session and its cost stay on that runner.
+// With no such run, or one on a runner or a model that the call names no more, it judges the runners now.
+func (s *script) keptOrChosen(ctx context.Context, a agentArgs) (loginChoice, error) {
+	kept := s.keptAgents.endedRuns(workflowID(s.ctx), a.place, s.takenAgents)
+	if len(kept) == 0 {
+		return s.chooseOrFallback(ctx, a)
+	}
+
+	phases, err := startedPhases(s.e.store(), dbos.WithFilterWorkflowIDs(kept[0]))
+	if err != nil {
+		return loginChoice{}, err
+	}
+
+	for _, was := range phases {
+		switch {
+		case was.onFree() && was.Login == a.fallback.Runner && was.Model == a.fallback.Model:
+			return loginChoice{Login: was.Login, Fallback: true, Model: was.Model}, nil
+		case !was.onFree() && was.Model == a.model && cmp.Or(a.runner, was.Login) == was.Login:
+			return loginChoice{Login: was.Login}, nil
+		}
+	}
+
+	return s.chooseOrFallback(ctx, a)
 }
 
 // chooseOrFallback judges the runner of a call that names a fallback. The runner of the call is spent when its pool refuses with a known reset time,

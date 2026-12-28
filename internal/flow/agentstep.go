@@ -75,6 +75,8 @@ type agentArgs struct {
 	// soleOutput is the declared output that may stand alone: when it holds a text, the agent may leave out the others. Empty means that every declared output is required.
 	soleOutput string
 	resume     string
+	// place is where the call is. A call finds by it the runs that a resume kept.
+	place callPlace
 	// fallback is the fallback keyword: the free model and runner that the call runs on while its own usage window is spent. The zero value means none.
 	fallback workflow.Fallback
 	// stays is true for a call that resumes a session that a fallback made, so it runs on that fallback too.
@@ -262,12 +264,14 @@ func (s *script) agent(b *starlark.Builtin, args starlark.Tuple, kwargs []starla
 		return nil, err
 	}
 
+	a.place = s.nextPlace(label)
+
 	name, login, prompt, err := s.ready(&a, label)
 	if err != nil {
 		return nil, err
 	}
 
-	outputs, err := s.agentAndCommit(name, a, a.phase(s.in, login, prompt, s.treeStart, s.nextPlace(label)))
+	outputs, err := s.agentAndCommit(name, a, a.phase(s.in, login, prompt, s.treeStart, a.place))
 	if err != nil {
 		return nil, err
 	}

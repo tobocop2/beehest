@@ -90,6 +90,7 @@ func (e *Engine) finishedPhaseID(in PhaseInput) (string, error) {
 type agentAsk struct {
 	place                                    callPlace
 	prompt, model, resume, data, at, outputs string
+	fallback                                 string
 	noEdits                                  bool
 }
 
@@ -97,7 +98,7 @@ type agentAsk struct {
 func askOf(in PhaseInput) agentAsk {
 	return agentAsk{
 		place: in.Place, prompt: in.Prompt, model: in.Model, resume: in.Resume, data: in.Data, at: in.At,
-		outputs: strings.Join(in.Outputs, "\n"), noEdits: in.NoEdits,
+		outputs: strings.Join(in.Outputs, "\n"), noEdits: in.NoEdits, fallback: in.FallbackRunner,
 	}
 }
 

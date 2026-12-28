@@ -3,6 +3,8 @@ package flow
 import (
 	"context"
 	"fmt"
+	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -138,6 +140,35 @@ func TestResumePlace_AKeptRunKeepsItsRunnerWhenTheResumePicksAgain(t *testing.T)
 			})
 		})
 	}
+}
+
+// TestResumePlace_ACallWhoseFallbackChangedRunsAgain resumes a file that names another fallback runner with the same model, so the kept result answers another question.
+func TestResumePlace_ACallWhoseFallbackChangedRunsAgain(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		rig := newAgainRig(t, base, nil)
+		logins := spentForAnHour()
+		logins.clock.set(fallbackStart)
+		rig.h.wall = logins.clock.now
+		rig.h.picker = logins
+		rig.h.agents.result = func(q AgentRequest) agent.Result {
+			out := rig.answer(q)
+			out.Cost = 0
+
+			return out
+		}
+		rig.childFails["21"] = 1
+		flow := twoChildFlow(`agent(model = "paid", prompt = "prompts/a.md", name = "a", ` + fallbackArg + `)` + "\n")
+		engine, client, file := rig.fails(t, flow, againFails)
+		require.NoError(t, os.WriteFile(file, []byte(strings.ReplaceAll(flow, `"oc-free"`, `"oc-other"`)), 0o600))
+
+		_, err := resumeAndJoin(t, engine, client)
+
+		require.NoError(t, err)
+		assert.Equal(t, "oc-free/free-model,oc-other/free-model", ranOn(rig.h.agents.seen()))
+	})
 }
 
 func TestLimitWait_OnlyALimitThatDoesNotBackOffMovesTheStep(t *testing.T) {
