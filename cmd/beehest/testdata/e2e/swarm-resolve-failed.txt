@@ -1,0 +1,17 @@
+# A merge fix fails. The swarm puts the fix and its task on hold, each with a text, and lands the other task.
+isolate
+swarmfakes
+
+exec beehestswarm item add swarm swarm-1 --title 'The swarm' --body-file backlog.txt
+exec beehestswarm run swarm-1 swarm --workflow swarm/workflow.star
+! exists harness-fault
+
+grep -count=1 '^MergePR ' forge/calls.log
+exec grep -rhao '1 landed, 2 need a person, 0 not started' state
+exec grep -rhao 'The run of this item failed: ' state
+exec grep -rhao 'Not landed: the merge fix swarm-4 of this task failed' state
+
+-- fail-resolve --
+-- backlog.txt --
+P2	late	a.txt
+P0	first	a.txt

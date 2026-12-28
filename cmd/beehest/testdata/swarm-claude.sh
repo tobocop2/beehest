@@ -3,13 +3,20 @@
 # A task prompt holds the line "<id>: <title>" after the heading "## The task", then the body. The body names the file that the task writes.
 # A resolve prompt starts with "The pull request of the branch <branch>". Each call adds one line to calls.log, and the cost of the call is the file cost (default 0.50).
 # While it runs, a task holds a marker in the folder running, and concurrency.log gets the number of markers, so a script can prove the slot limit.
-# If the file unresolvable exists, a resolve call leaves the branch as it is, so the pull request conflicts again.
+# If the file unresolvable exists, a resolve call leaves the branch as it is, so the pull request conflicts again. A resolve call checks out what the line with "git checkout -B" of its prompt names.
+# Another person pushes a commit to a branch when one of these files exists: push-before-<id> (before the push of the task), push-after-<id> (after it),
+# push-before-fix (before a resolve call fetches), or push-from-<id> (the task <id> pushes to the branch that the file names).
+# The file fail-<id> makes the task <id> fail, and the file fail-resolve makes a resolve call fail.
 first=
+from=
 id=
 body=
 state=0
 while IFS= read -r line; do
   [ -z "$first" ] && first=$line
+  case $line in
+    *'git checkout -B '*) from=${line##* }; from=${from%\`.} ;;
+  esac
   case $state in
     0) [ "$line" = '## The task' ] && state=1 ;;
     1) if [ -n "$line" ]; then id=${line%%:*}; state=2; fi ;;
@@ -22,15 +29,29 @@ work=@WORK@
 cost=0.50
 [ -f "$work/cost" ] && cost=$(cat "$work/cost")
 who='-c user.name=dev -c user.email=agent@example.com'
+# Another person adds a commit with the file old.txt to the branch $1 of the remote, in a clone of their own.
+foreign() {
+  other="$work/other-$1"
+  {
+    git clone -q "$work/remote.git" "$other"
+    git -C "$other" checkout -q "$1" || git -C "$other" checkout -q -b "$1"
+    echo old > "$other/old.txt"
+    git -C "$other" add old.txt
+    git -C "$other" -c user.name=other -c user.email=other@example.com commit -q -m 'work of another person'
+    git -C "$other" push -q origin "$1"
+  } > /dev/null 2>&1 || echo "foreign $1" >> "$work/harness-fault"
+}
 case $first in
   'The pull request of the branch '*)
     branch=${first#The pull request of the branch }
     branch=${branch%% *}
     echo "resolve $branch" >> "$work/calls.log"
+    [ -f "$work/fail-resolve" ] && exit 1
+    [ -f "$work/push-before-fix" ] && foreign "$branch"
     if [ ! -f "$work/unresolvable" ]; then
       {
         git fetch -q origin
-        git checkout -q -B "$branch" "origin/$branch"
+        git checkout -q -B "$branch" "$from"
         git $who merge -q -X theirs -m resolve origin/main
         git push -q origin "$branch"
       } > /dev/null 2>&1
@@ -38,6 +59,7 @@ case $first in
     ;;
   *)
     echo "task $id" >> "$work/calls.log"
+    [ -f "$work/fail-$id" ] && exit 1
     mkdir -p "$work/running"
     : > "$work/running/$id"
     # Rendezvous, only if the file rendezvous exists. The first two tasks to arrive wait (at most 20 seconds) for the marker of each other,
@@ -97,7 +119,10 @@ case $first in
     echo "$id" > "$id.txt"
     git add "$file" "$id.txt"
     git $who commit -q -m "task $id"
+    [ -f "$work/push-before-$id" ] && foreign "$id"
     git push -q origin "HEAD:refs/heads/$id"
+    [ -f "$work/push-after-$id" ] && foreign "$id"
+    [ -f "$work/push-from-$id" ] && foreign "$(cat "$work/push-from-$id")"
     mv "$work/running/$id" "$work/ended-$id"
     ;;
 esac

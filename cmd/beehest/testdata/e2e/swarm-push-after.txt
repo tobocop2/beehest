@@ -1,0 +1,22 @@
+# Another person pushes to the branch of a task after the push of its agent and before the parent reads the branch. The swarm lands nothing of the branch.
+isolate
+swarmfakes
+
+exec beehestswarm item add swarm swarm-1 --title 'The swarm' --body-file backlog.txt
+exec beehestswarm run swarm-1 swarm --workflow swarm/workflow.star
+! exists harness-fault
+
+# The other task landed. Nothing of the held one did, its branch is as it was, and no agent ran again.
+grep -count=1 '^MergePR ' forge/calls.log
+exec git --git-dir=remote.git show main:b.txt
+! exec git --git-dir=remote.git cat-file -e main:old.txt
+exec git --git-dir=remote.git log -1 --format=%s swarm-2
+stdout 'work of another person'
+grep -count=1 '^task swarm-2' calls.log
+exec grep -rhao '1 landed, 1 need a person, 0 not started' state
+exec grep -rhao 'Not landed: the branch swarm-2 holds' state
+
+-- push-after-swarm-2 --
+-- backlog.txt --
+P0	one	a.txt
+P1	two	b.txt
