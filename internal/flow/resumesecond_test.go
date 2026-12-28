@@ -1,0 +1,308 @@
+package flow
+
+import (
+	"context"
+	"os"
+	"testing"
+
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// lateLife runs before once, at the start of the first claim of a resume. At that point the resume read the run and holds no claim.
+type lateLife struct {
+	*fakeLifecycle
+
+	before func()
+}
+
+func (l *lateLife) Claim(ctx context.Context, project, item string) (string, error) {
+	if before := l.before; before != nil {
+		l.before = nil
+		before()
+	}
+
+	return l.fakeLifecycle.Claim(ctx, project, item)
+}
+
+// lateSteps runs before once, at the first read of the steps of a run.
+type lateSteps struct {
+	dbos.Client
+
+	before func()
+}
+
+func (s *lateSteps) GetWorkflowSteps(_ dbos.Client, id string, opts ...dbos.GetWorkflowStepsOption) ([]dbos.StepInfo, error) {
+	if before := s.before; before != nil {
+		s.before = nil
+		before()
+	}
+
+	return s.Client.GetWorkflowSteps(s.Client, id, opts...)
+}
+
+// secondFlow has a wait that times out, a command after it, and a command that fails.
+const secondFlow = "r = wait(name = \"ask\", question = \"What now?\", timeout = \"1s\")\ncommand(run = [\"after\", str(r.timed_out)])\n" + staleOwn
+
+// cancelAtChild cancels the run while its command "child" is open, and waits for the end of the run.
+func (r *halfRig) cancelAtChild(t *testing.T, client *Client, starts int) {
+	t.Helper()
+
+	waitOn(t, condition(func() bool { return r.starts("child", testItem) == starts }))
+	require.NoError(t, client.Cancel(testItem))
+
+	for range 3 {
+		r.h.tick(t)
+	}
+
+	require.Error(t, r.ends(t, testRun))
+	r.release()
+}
+
+// secondStops bring the run to the state that both resumes read.
+var secondStops = map[string]func(t *testing.T, rig *halfRig, flow string){
+	"a failed run": func(t *testing.T, rig *halfRig, flow string) {
+		t.Helper()
+		rig.setFails([]string{testItem}, 1)
+		rig.start(t, flow)
+	},
+	"a canceled run": func(t *testing.T, rig *halfRig, flow string) {
+		t.Helper()
+		rig.keepOpen(t)
+		rig.file = flowFile(t, flow, againPrompt)
+		rig.engine, rig.client = rig.h.engine(t), rig.h.client(t, testVersion)
+		done := runInBackground2(rig.engine, rig.file)
+		rig.cancelAtChild(t, rig.client, 1)
+		require.Error(t, receive(t, done).err)
+	},
+}
+
+// secondEnd is how the run ends after the first resume, and the command that the refusal of the second resume names.
+type secondEnd struct {
+	state RunState
+	next  string
+	run   func(t *testing.T, rig *halfRig, first *Client)
+}
+
+var secondEnds = []secondEnd{
+	{runDone, "beehest run " + testItem, func(t *testing.T, rig *halfRig, first *Client) {
+		t.Helper()
+		require.NoError(t, first.Resume(testItem))
+		require.NoError(t, rig.ends(t, testRun))
+	}},
+	{runFailed, "beehest resume " + testItem, func(t *testing.T, rig *halfRig, first *Client) {
+		t.Helper()
+		rig.setFails([]string{testItem}, 2)
+		require.NoError(t, first.Resume(testItem))
+		require.ErrorContains(t, rig.ends(t, testRun), failureOf(testItem, 2))
+	}},
+	{runCancelled, "beehest resume " + testItem, func(t *testing.T, rig *halfRig, first *Client) {
+		t.Helper()
+		rig.keepOpen(t)
+		require.NoError(t, first.Resume(testItem))
+		rig.cancelAtChild(t, first, 2)
+	}},
+}
+
+// secondCommands are the three commands that resume the run. A move to this build reads a run that another build started.
+var secondCommands = map[string]struct {
+	version string
+	file    bool
+	flag    string
+}{
+	"plain":           {version: testVersion},
+	"--on-this-file":  {version: testVersion, file: true},
+	"--on-this-build": {version: otherBuild, flag: " --on-this-build"},
+}
+
+// secondSeen is the run as the first resume left it.
+type secondSeen struct {
+	row          dbos.WorkflowStatus
+	after, child int
+}
+
+func (r *halfRig) seen(t *testing.T, client *Client) secondSeen {
+	t.Helper()
+
+	return secondSeen{row: storedRun(t, client, testRun), after: r.starts("after", testItem), child: r.starts("child", testItem)}
+}
+
+// left requires that the second resume was refused with the state and the next command, and that it changed nothing.
+func (r *halfRig) left(t *testing.T, err error, client *Client, was secondSeen, end secondEnd, next string) {
+	t.Helper()
+
+	if assert.ErrorIs(t, err, ErrWrongState, "the second resume is refused") {
+		require.ErrorContains(t, err, "another process changed "+testRun+" during the resume, and it is now "+string(end.state))
+		require.ErrorContains(t, err, "Run "+next+" ")
+	} else if storedRun(t, client, testRun).ApplicationVersion == testVersion {
+		t.Logf("the run ended again with: %v", r.ends(t, testRun))
+	}
+
+	now := r.seen(t, client)
+	require.Equal(t, was.after, now.after, "no finished command runs again")
+	require.Equal(t, was.child, now.child)
+	require.Equal(t, was.row.Status, now.row.Status)
+	require.Equal(t, was.row.CompletedAt, now.row.CompletedAt, "the run stays as the first resume left it")
+}
+
+// goesOn gives the command that the refusal named, on the build of the second resume, and requires that the item ends with success.
+func (r *halfRig) goesOn(t *testing.T, end secondEnd, version string) {
+	t.Helper()
+	require.NoError(t, r.engine.Shutdown(t.Context()))
+	r.h.opts.Version = version
+	client := r.h.client(t, version)
+
+	if end.state != runDone {
+		_, err := client.ResumeRun(testItem, version != testVersion, false)
+		require.NoError(t, err)
+	}
+
+	r.engine = r.h.engine(t)
+
+	if end.state != runDone {
+		require.NoError(t, r.ends(t, testRun))
+
+		return
+	}
+
+	_, err := r.engine.RunFile(testItem, testProject, r.file, modeOff())
+	require.NoError(t, err)
+	require.NoError(t, r.ends(t, runID(testItem, 2)))
+}
+
+// TestResumeSecond_ARunThatEndedSinceTheFirstLookIsNotResumed runs a first resume to its end after the second one read the run and before the second one has the claim.
+func TestResumeSecond_ARunThatEndedSinceTheFirstLookIsNotResumed(t *testing.T) {
+	t.Parallel()
+
+	for before, stop := range secondStops {
+		for _, end := range secondEnds {
+			for name, command := range secondCommands {
+				t.Run(before+", the first resume ends "+string(end.state)+", "+name, func(t *testing.T) {
+					t.Parallel()
+					eachStore(t, func(t *testing.T, base *agentRig) {
+						t.Helper()
+
+						flow := bodyFlow(secondFlow)
+						rig := newHalfRig(t, base, nil)
+						stop(t, rig, flow)
+
+						// The first resume comes from another state folder, so the locks of the second one do not stop it.
+						first, second := rig.h.client(t, testVersion), rig.h.client(t, command.version)
+						first.dir = t.TempDir()
+
+						// The second command reads a changed file. The first resume runs on the file of the start.
+						if command.file {
+							rig.writeFile(t, flow+"\n# changed\n")
+						}
+
+						var was secondSeen
+
+						second.give.Lifecycle = &lateLife{rig.h.life, func() {
+							rig.writeFile(t, flow)
+							end.run(t, rig, first)
+							was = rig.seen(t, first)
+						}}
+
+						_, err := second.ResumeRun(testItem, command.flag != "", command.file)
+						next := end.next
+
+						if end.state != runDone {
+							next += command.flag
+						}
+
+						rig.left(t, err, first, was, end, next)
+						rig.goesOn(t, end, command.version)
+					})
+				})
+			}
+		}
+	}
+}
+
+func (r *halfRig) writeFile(t *testing.T, flow string) {
+	t.Helper()
+	require.NoError(t, os.WriteFile(r.file, []byte(flow), 0o600))
+}
+
+// TestResumeSecond_ARunWithNoClaimIsReadAgainToo has a run that failed at its claim step. Its resume takes no claim, and the first resume ends before the second one writes.
+func TestResumeSecond_ARunWithNoClaimIsReadAgainToo(t *testing.T) {
+	t.Parallel()
+
+	for _, end := range secondEnds[:2] {
+		t.Run("the first resume ends "+string(end.state), func(t *testing.T) {
+			t.Parallel()
+			eachStore(t, func(t *testing.T, base *agentRig) {
+				t.Helper()
+
+				rig := newHalfRig(t, base, nil)
+				rig.h.life.fail("claim", true)
+				rig.start(t, bodyFlow(secondFlow))
+				rig.h.life.fail("claim", false)
+
+				first, second := rig.h.client(t, testVersion), rig.h.client(t, testVersion)
+				first.dir = t.TempDir()
+
+				var was secondSeen
+
+				second.flow = &lateSteps{second.flow, func() {
+					// The command of the run did not start yet, so its first run is the one of the first resume.
+					if end.state == runFailed {
+						rig.setFails([]string{testItem}, 1)
+						require.NoError(t, first.Resume(testItem))
+						require.ErrorContains(t, rig.ends(t, testRun), failureOf(testItem, 1))
+					} else {
+						end.run(t, rig, first)
+					}
+
+					was = rig.seen(t, first)
+				}}
+
+				err := second.Resume(testItem)
+				rig.left(t, err, first, was, end, end.next)
+				rig.goesOn(t, end, testVersion)
+			})
+		})
+	}
+}
+
+// fail makes the step of the tracker fail, or work again.
+func (l *fakeLifecycle) fail(step string, fails bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	l.failing[step] = fails
+}
+
+// TestResumeSecond_ARunThatNoOneChangedIsResumed is the control: the same three commands with no other resume.
+func TestResumeSecond_ARunThatNoOneChangedIsResumed(t *testing.T) {
+	t.Parallel()
+
+	for before, stop := range secondStops {
+		for name, command := range secondCommands {
+			t.Run(before+", "+name, func(t *testing.T) {
+				t.Parallel()
+				eachStore(t, func(t *testing.T, base *agentRig) {
+					t.Helper()
+
+					flow := bodyFlow(secondFlow)
+					rig := newHalfRig(t, base, nil)
+					stop(t, rig, flow)
+					require.NoError(t, rig.engine.Shutdown(t.Context()))
+
+					if command.file {
+						rig.writeFile(t, flow+"\n# changed\n")
+					}
+
+					rig.h.opts.Version = command.version
+					_, err := rig.h.client(t, command.version).ResumeRun(testItem, command.flag != "", command.file)
+					require.NoError(t, err)
+
+					rig.engine = rig.h.engine(t)
+					require.NoError(t, rig.ends(t, testRun))
+					require.Equal(t, 2, rig.starts("child", testItem))
+				})
+			})
+		}
+	}
+}
