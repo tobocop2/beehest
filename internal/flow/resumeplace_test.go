@@ -307,8 +307,85 @@ func TestResumePlace_ACallInAChangedFile(t *testing.T) {
 	}
 }
 
-// TestResumePlace_TheAdviceNamesTheCostOfAComment adds one comment line to a workflow file whose run finished two calls. The advice names the cost before the user pays it.
+// TestResumePlace_TheAdviceNamesTheCostOfAComment gives a plain resume to a run whose workflow file has one more comment line. The advice names the cost before the user pays it.
 func TestResumePlace_TheAdviceNamesTheCostOfAComment(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		call := placeCall(`"first"`, "a", "m", 1, "")
+		rig := newAgainRig(t, base, nil)
+		rig.childFails["21"] = 1
+		engine, client, file := rig.fails(t, againFlow(againHandled+call+againEnd), againFails)
+		require.NoError(t, os.WriteFile(file, []byte(againFlow(againHandled+"# a note\n"+call+againEnd)), 0o600))
+
+		_, err := resumeAndJoin(t, engine, client)
+		require.ErrorContains(t, err, "To keep the finished steps and run the changed file, run beehest resume 12 --on-this-file. "+
+			"But an agent call whose line or column moved runs again and costs again. If the run then fails at a child, run beehest resume 12")
+		require.Equal(t, 1, rig.state().total, "the refusal starts no agent")
+	})
+}
+
+// TestResumePlace_AResumeForEachLevelOfChildrenEndsARefusal follows the advice of a refused changed file to the end of the run, for a failed child at each depth.
+// The refusal of each child is stored before the next command, so the order of the runs is always the same.
+func TestResumePlace_AResumeForEachLevelOfChildrenEndsARefusal(t *testing.T) {
+	t.Parallel()
+
+	for depth := 1; depth <= 3; depth++ {
+		t.Run(strconv.Itoa(depth), func(t *testing.T) {
+			t.Parallel()
+			eachStore(t, func(t *testing.T, base *agentRig) {
+				t.Helper()
+
+				rig := newAgainRig(t, base, nil)
+				rig.h.listenTo(append(agentQueues(), itemsQueueOf(0), itemsQueueOf(1), itemsQueueOf(2), itemsQueueOf(3))...)
+
+				deepest := strconv.Itoa(20 + depth)
+				rig.childFails[deepest] = 1
+
+				flow := "def w" + deepest + "(item):\n    command(run = [\"child\"])\n\n"
+				for item := 20 + depth - 1; item > 20; item-- {
+					flow += fmt.Sprintf("def w%d(item):\n    if not gather(spawn(items = [\"%d\"], entry = \"w%d\")).results[0].ok:\n        fail(\"%s\")\n\n", item, item+1, item+1, againFails)
+				}
+
+				flow += bodyFlow("ok = gather(spawn(items = [\"21\"], entry = \"w21\")).results[0].ok\n" + placeCall(`"first"`, "a", "m", 1, "") + againEnd)
+				engine, client, file := rig.fails(t, flow, againFails)
+				require.NoError(t, os.WriteFile(file, []byte(flow+"\n# a note\n"), 0o600))
+
+				_, err := resumeAndJoin(t, engine, client)
+				require.ErrorContains(t, err, "changed since the run started")
+
+				for item := 21; item <= 20+depth; item++ {
+					child, err := dbos.RetrieveWorkflow[ItemResult](engine.ctx, fmt.Sprintf("item-%d-r1", item))
+					require.NoError(t, err)
+
+					_, err = resultOfHandle(t, child)
+					require.ErrorContains(t, err, "changed since the run started", "child %d", item)
+				}
+
+				require.NoError(t, client.ResumeOnThisFile(testItem))
+
+				handle, err := dbos.RetrieveWorkflow[ItemResult](engine.ctx, testRun)
+				require.NoError(t, err)
+
+				_, err = resultOfHandle(t, handle)
+
+				for level := 1; level <= depth; level++ {
+					require.ErrorContains(t, err, againFails, "before resume %d", level)
+
+					_, err = resumeAndJoin(t, engine, client)
+				}
+
+				require.NoError(t, err)
+				require.Equal(t, 1, rig.state().total, "the finished call of the run is kept")
+				rig.mixesNoStarts(t)
+			})
+		})
+	}
+}
+
+// TestResumePlace_ACommentStartsTheCallsBelowItAgain adds one comment line to a workflow file whose run finished two calls.
+func TestResumePlace_ACommentStartsTheCallsBelowItAgain(t *testing.T) {
 	t.Parallel()
 
 	first, second := placeCall(`"first"`, "a", "m", 1, ""), placeCall(`"second"`, "b", "m", 1, "")
@@ -327,21 +404,16 @@ func TestResumePlace_TheAdviceNamesTheCostOfAComment(t *testing.T) {
 				t.Helper()
 
 				rig := newAgainRig(t, base, nil)
-				rig.childFails["21"] = 1
+				rig.childFails["21"] = 2
 				engine, client, file := rig.fails(t, againFlow(againHandled+first+second+againEnd), againFails)
 				require.NoError(t, os.WriteFile(file, []byte(againFlow(againHandled+c.adopted+againEnd)), 0o600))
-
-				_, err := resumeAndJoin(t, engine, client)
-				require.ErrorContains(t, err, "To keep the finished steps and run the changed file, run beehest resume 12 --on-this-file. But an agent call whose line or column moved runs again and costs again")
-				require.Equal(t, 2, rig.state().total, "the refusal starts no agent")
-
 				require.NoError(t, client.ResumeOnThisFile(testItem))
 
 				handle, err := dbos.RetrieveWorkflow[ItemResult](engine.ctx, testRun)
 				require.NoError(t, err)
 
 				_, err = resultOfHandle(t, handle)
-				require.ErrorContains(t, err, againFails, "the run reads the refusal of the child once more")
+				require.ErrorContains(t, err, againFails, "the child fails twice")
 				require.Equal(t, c.starts, rig.state().total)
 
 				_, err = resumeAndJoin(t, engine, client)

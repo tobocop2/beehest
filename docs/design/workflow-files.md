@@ -181,7 +181,7 @@ At the start of a run, the engine pins the SHA-256 of the workflow file and of e
 `beehest resume <item> --on-this-file` puts an open, failed or cancelled run on the workflow file as it is on disk now. The author runs it once, after the edit. An edit never moves a run by itself.
 
 - The command reads the workflow file and each file it loads, and stores that pin on the run. The run keeps its id and its finished steps, and replays them over the new file. But an agent call whose line or column moved runs again and costs again, also when only a comment above it moved it. A child run of the run takes the same pin.
-- A change after the step that the run reached goes on at once, and the run ends done on the new file.
+- A change after the step that the run reached goes on at once, and the run ends done on the new file. The run can fail once more first when a plain resume refused the file before (see the last point of this list).
 - An edit of an `agent()` call that failed or was cancelled reaches the agent when the call runs again. This holds for `max_budget_usd`, `max_context_percent`, `model`, `runner`, `timeout`, `idle_timeout`, `subagents`, `resume` and `outputs`.
 - An edit of `prompt`, `inputs` or `data` of such a call does not reach the agent, because the run recorded the prompt and the data before the agent started. The same holds for `sandbox`, `skill`, `pin` and `label`. An edit of `edits` ends the run as failed, as a change before the reached step does. To use such an edit, run `beehest cancel <item>` and start a new run.
 - A change before the reached step ends the run as failed at the first step that differs. The error names the line of the file, the recorded step and the commands that go on. No new step runs, and nothing that the run wrote is undone. To finish the run, restore the file and run the command again. To start the item again with the changed file, run `beehest resume <item>`, then `beehest cancel <item>`, then `beehest run <item>`.
@@ -189,6 +189,7 @@ At the start of a run, the engine pins the SHA-256 of the workflow file and of e
 - A run of another build is refused, as `beehest resume` refuses it. Give `--on-this-build` and `--on-this-file` together to move the run and put it on the file in one move.
 - A run that is open is cancelled and reopened under `probe.lock`, as `--on-this-build` does it. The claim lease of the run must have ended.
 - A run that a changed file refused names the command in its error.
+- If a plain `beehest resume` refused the file and a child of the run had failed, the run can fail once more after `--on-this-file`, with the stored refusal of the child. Then run `beehest resume <item>`. A child that has a failed child of its own needs one more `beehest resume <item>` for each level.
 
 #### Change a step before the reached step: `patched`
 
