@@ -454,7 +454,7 @@ A slot class limits the host jobs of one kind. The engine runs at most the state
 
 - A class name holds letters, digits, dot, underscore and hyphen, and starts with a letter or a digit.
 - A count is a whole number from 0 to 1048576, or `"all"` on an `ssh` host. Any other value is refused, and the refusal names the class.
-- The host refuses a class with the count 0: a `command` call that names the class on that host ends with an error that names the host. With `default` at 0, the host refuses each call that names no class. `beehest status` shows such a class as `off`.
+- The host refuses a class with the count 0: a `command` call that names the class on that host ends with an error that names the host. With `default` at 0, the host refuses each call that names no class. A call with `retries` asks before each try, and a refusal ends the call with no other try. `beehest status` shows such a class as `off`.
 - A `command` call joins a class with `slots = "<class>"`. See `command` in the workflow file reference.
 - The jobs of a class with one count share one durable queue, named `slots:<class>:<count>`, with one partition for each host. A job of another class never waits for it. Two hosts with different counts for one class use two queues, so each host keeps its own count.
 - The engine records the count in the input of the job when it queues the job. A rewind of the job reads the queue from that input.
