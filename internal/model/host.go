@@ -94,14 +94,32 @@ func (p Project) IsFree(cluster string) bool {
 	return block != nil && block.Credentials == HostCredentialsNone
 }
 
-// PlacedHosts is the clusters that a gate with no chosen cluster may be placed among: every declared cluster when they share one host block,
+// PlacedHosts is the clusters that a gate with no chosen cluster may be placed among: every declared cluster when they share one host block, also when it has limits for some of them,
 // and none when each cluster has its own block.
 func (p Project) PlacedHosts() []string {
-	if p.ClusterHosts != nil {
+	if p.ClusterHosts != nil && !p.LikeHosts {
 		return nil
 	}
 
 	return p.BuildHosts
+}
+
+// TakesGates says whether the cluster runs gates: its gate slot count is not 0, or it has no host block.
+func (p Project) TakesGates(cluster string) bool {
+	block := p.HostOf(cluster)
+
+	return block == nil || block.GateSlots > 0
+}
+
+// GateHost is the build host of a gate with no chosen cluster before it is placed: the first cluster of PlacedHosts that takes gates, else the default build host.
+func (p Project) GateHost() string {
+	for _, cluster := range p.PlacedHosts() {
+		if p.TakesGates(cluster) {
+			return cluster
+		}
+	}
+
+	return p.BuildHost
 }
 
 // HostProvider names a build host adapter that a project selects. The package of each host exports its name.
@@ -144,9 +162,9 @@ type HostConfig struct {
 	// The loader always sets both, above zero. Zero means the default of the config package.
 	LostAfter, StopLimit time.Duration
 	PrivateRemote        string
-	// Slots is the number of jobs of each slot class that the host runs at once, or WholeHostSlots. A class that is not a key has no slot on the host. It is nil when the block names none.
+	// Slots is the number of jobs of each slot class that the host runs at once, or WholeHostSlots. The host refuses a class with the count 0. A class that is not a key has no slot on the host. It is nil when the block names none.
 	Slots map[string]int
-	// GateSlots is the number of gates that the host builds at once. The loader always sets it, from 1 to 1048576, and 1 is the default.
+	// GateSlots is the number of gates that the host builds at once. The loader always sets it, from 0 to 1048576, and 1 is the default. A host with 0 takes no gate.
 	GateSlots int
 	// MaxMemoryPressure is the highest memory pressure, in percent, at which a job takes a slot. The loader sets it from 0 to 100. Zero turns the check off.
 	MaxMemoryPressure int

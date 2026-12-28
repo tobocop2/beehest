@@ -17,9 +17,11 @@ type hostArg struct {
 }
 
 // hostBlocks is the host block of the default build host, and the block of each cluster when the project gives each cluster its own.
+// like is true when the clusters share one block and differ only in its limits.
 type hostBlocks struct {
 	host     *model.HostConfig
 	clusters map[string]*model.HostConfig
+	like     bool
 }
 
 // Unpack stores one host block, or a dict from cluster name to host block. It refuses any other value.
@@ -60,12 +62,20 @@ func clusterBlocks(dict *starlark.Dict) (map[string]*rawHost, error) {
 	return clusters, nil
 }
 
-// hostConfigs checks the host argument against build_host and returns the blocks. A dict gives each cluster its own block; one block is shared.
+// hostConfigs checks the host argument against build_host and returns the blocks. At least one build host must take gates.
 func hostConfigs(buildHost string, project rawProject, registry Adapters) (hostBlocks, error) {
-	if project.Host.clusters == nil {
-		shared, err := hostConfig(buildHost, project, registry)
+	blocks, err := blocksFor(buildHost, project, registry)
+	if err != nil {
+		return hostBlocks{}, err
+	}
 
-		return hostBlocks{host: shared}, err
+	return blocks, checkGateHosts(project, blocks)
+}
+
+// blocksFor checks each host block of the project. A dict gives each cluster its own block; one block is shared.
+func blocksFor(buildHost string, project rawProject, registry Adapters) (hostBlocks, error) {
+	if project.Host.clusters == nil {
+		return sharedHosts(buildHost, project, registry)
 	}
 
 	clusters, err := clusterHosts(project, registry)
@@ -80,6 +90,10 @@ func clusterHosts(project rawProject, registry Adapters) (map[string]*model.Host
 	for _, name := range slices.Sorted(maps.Keys(project.Host.clusters)) {
 		if err := clusterKey(project, name); err != nil {
 			return nil, err
+		}
+
+		if raw := project.Host.clusters[name]; raw.Limits != nil {
+			return nil, refuseAt(raw.At, "`%s` is for one `host` block that every host shares. Each host of a `host` dict has its own block, so set the keys there.", limitsKeyName)
 		}
 
 		block, err := blockFor(name, *project.Host.clusters[name], registry)

@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
 
+	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/model"
 )
 
@@ -21,15 +23,21 @@ type placement struct {
 }
 
 // placeCandidates are the declared build hosts that a gate may go to, or nil when the gate keeps its host.
-// A gate is placed when its project declares more than one host on one shared host block, the run recorded none in host_up, the gate is no program gate
+// A gate is placed when its project has more than one host that takes gates on one shared host block, the run recorded none in host_up, the gate is no program gate
 // and the build has a host keeper. A project that gives each cluster its own block keeps every gate on the cluster of its run.
 func (e *Engine) placeCandidates(in ExclusiveInput, recorded string) []string {
-	hosts := e.facts(in.Project).PlacedHosts()
-	if e.deps.Hosts == nil || recorded != "" || len(hosts) < 2 || (in.Kind == kindGate && len(in.Request.Run) > 0) {
+	if e.deps.Hosts == nil || recorded != "" || (in.Kind == kindGate && len(in.Request.Run) > 0) {
 		return nil
 	}
 
-	return slices.Clone(hosts)
+	project := e.facts(in.Project)
+
+	hosts := slices.DeleteFunc(slices.Clone(project.PlacedHosts()), func(host string) bool { return !project.TakesGates(host) })
+	if len(hosts) <= 1 {
+		return nil
+	}
+
+	return hosts
 }
 
 // withHost is in with host as the build host of its call.
@@ -56,48 +64,130 @@ func (e *Engine) place(ctx dbos.Context, in ExclusiveInput) (ExclusiveInput, err
 	return in.withHost(chosen.Host), nil
 }
 
-// rankHosts picks the ready candidate with the most free gate slots. A candidate that is not ready, or that cannot be read, is skipped.
-// A negative count of free slots is a backlog, so the shortest backlog wins when every host is full. A tie goes to the host declared first.
-// No ready candidate gives the host that the gate was queued with.
-func (e *Engine) rankHosts(ctx context.Context, in ExclusiveInput, list lister) (placement, error) {
-	best := placement{Host: strings.TrimPrefix(in.HostKey, hostKeyPrefix), Count: in.SlotCount}
-	bestFree, found := 0, false
+// ratedHost is a ready candidate with its free gate slots. A negative count is a backlog.
+type ratedHost struct {
+	placement
 
-	for _, host := range in.Hosts {
-		count, free, ok, err := e.hostFree(ctx, in, host, list)
-		if err != nil {
-			return placement{}, err
-		}
-
-		if ok && (!found || free > bestFree) {
-			best, bestFree, found = placement{Host: host, Count: count}, free, true
-		}
-	}
-
-	return best, nil
+	free int
+	read host.Candidate
 }
 
-// hostFree is the gate slot count of host and the free slots of it, and whether the host is a candidate: it is ready. A host that cannot be read is no candidate.
-func (e *Engine) hostFree(ctx context.Context, in ExclusiveInput, host string, list lister) (count, free int, ok bool, err error) {
-	ready, err := e.deps.Hosts.Ready(ctx, in.Project, host)
+// compare puts the better host first: one that is under its limits and that no job has whole, then the one with more free gate slots, then the one with the lower load per core.
+// A host whose load is not known comes after a host whose load is known.
+func (r ratedHost) compare(other ratedHost) int {
+	return cmp.Or(
+		falseFirst(r.read.Reserved || r.read.Over, other.read.Reserved || other.read.Over),
+		cmp.Compare(other.free, r.free),
+		falseFirst(!r.read.LoadKnown, !other.read.LoadKnown),
+		cmp.Compare(r.read.Load, other.read.Load),
+	)
+}
+
+// falseFirst orders false before true.
+func falseFirst(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case b:
+		return -1
+	default:
+		return 1
+	}
+}
+
+// rankHosts reads the candidates and picks the best ready one (see compare). Equal hosts go to the one declared first.
+// No ready candidate gives the first one that takes gates.
+func (e *Engine) rankHosts(ctx context.Context, in ExclusiveInput, list lister) (placement, error) {
+	in.Hosts = e.gateTakers(ctx, in)
+
+	ready, err := e.readyHosts(ctx, in, list)
 	if err != nil {
-		e.logger.WarnContext(ctx, "the build host is skipped for this gate", "project", in.Project, "host", host, "error", err)
-
-		return 0, 0, false, nil
+		return placement{}, err
 	}
 
-	if !ready {
-		return 0, 0, false, nil
+	if len(ready) == 0 {
+		return e.unrankedHost(in)
 	}
 
-	count, err = e.gateSlots(in.Project, host)
+	return slices.MinFunc(ready, ratedHost.compare).placement, nil
+}
+
+// gateTakers is the candidates of in that the config lets take gates. An engine that starts on a changed config can find a waiting gate with a candidate whose `gate_slots` is 0.
+func (e *Engine) gateTakers(ctx context.Context, in ExclusiveInput) []string {
+	project := e.facts(in.Project)
+
+	return slices.DeleteFunc(slices.Clone(in.Hosts), func(host string) bool {
+		if project.TakesGates(host) {
+			return false
+		}
+
+		e.logger.WarnContext(ctx, "the build host takes no gate and is skipped: its gate_slots is 0", "project", in.Project, "host", host)
+
+		return true
+	})
+}
+
+// unrankedHost is the host of a gate with no ready candidate: the first candidate. With no candidate it is the host that the gate was queued with, whose slot count is then refused.
+func (e *Engine) unrankedHost(in ExclusiveInput) (placement, error) {
+	host := strings.TrimPrefix(in.HostKey, hostKeyPrefix)
+	if len(in.Hosts) > 0 {
+		host = in.Hosts[0]
+	}
+
+	count, err := e.gateSlots(in.Project, host)
+
+	return placement{Host: host, Count: count}, err
+}
+
+// readyHosts reads the candidates of in once and rates each ready one, in the order of the list.
+func (e *Engine) readyHosts(ctx context.Context, in ExclusiveInput, list lister) ([]ratedHost, error) {
+	var ready []ratedHost
+
+	for _, read := range e.deps.Hosts.Candidates(ctx, in.Project, in.Hosts) {
+		e.warnUnread(ctx, in.Project, read)
+
+		if !read.Ready {
+			continue
+		}
+
+		rated, err := e.rateHost(in.Project, read, list)
+		if err != nil {
+			return nil, err
+		}
+
+		ready = append(ready, rated)
+	}
+
+	return ready, nil
+}
+
+// warnUnread logs a candidate whose read failed: the whole read, or only its load.
+func (e *Engine) warnUnread(ctx context.Context, project string, read host.Candidate) {
+	if read.Err == nil {
+		return
+	}
+
+	message := "the build host is skipped for this gate"
+	if read.Ready {
+		message = "the load of the build host is not known for this gate"
+	}
+
+	e.logger.WarnContext(ctx, message, "project", project, "host", read.Name, "error", read.Err)
+}
+
+// rateHost counts the free gate slots of a ready host. The jobs of this engine and the held slots overlap, so the larger number is taken: another engine can hold slots, and a queued job of this one holds none yet.
+func (e *Engine) rateHost(project string, read host.Candidate, list lister) (ratedHost, error) {
+	count, err := e.gateSlots(project, read.Name)
 	if err != nil {
-		return 0, 0, false, err
+		return ratedHost{}, err
 	}
 
-	taken, err := e.gateJobs(list, count, host)
+	jobs, err := e.gateJobs(list, count, read.Name)
+	if err != nil {
+		return ratedHost{}, err
+	}
 
-	return count, count - taken, err == nil, err
+	return ratedHost{placement: placement{Host: read.Name, Count: count}, free: count - max(jobs, read.Gates), read: read}, nil
 }
 
 // gateJobs is the number of build jobs of the class gate that wait or run on host for this build, read from the slot queue of that count.

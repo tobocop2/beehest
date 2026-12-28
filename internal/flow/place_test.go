@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/host"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/review"
 )
@@ -22,23 +23,44 @@ import (
 
 var errReadHost = errors.New("the host does not answer")
 
-// placeHosts is the host keeper of these tests. A host in down is not ready, and a host in readErr cannot be read.
+// placeHosts is the host keeper of these tests. A host in down is not ready, a host in readErr cannot be read, and a host in shown has that reading.
+// Any other host is ready and has no load reading.
 type placeHosts struct {
 	*upHosts
 
 	mu      sync.Mutex
 	down    map[string]bool
 	readErr map[string]error
+	shown   map[string]host.Candidate
 	reads   int
 }
 
-func (p *placeHosts) Ready(_ context.Context, _, cluster string) (bool, error) {
+func (p *placeHosts) Candidates(_ context.Context, _ string, clusters []string) []host.Candidate {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
 	p.reads++
 
-	return !p.down[cluster], p.readErr[cluster]
+	read := make([]host.Candidate, len(clusters))
+	for i, cluster := range clusters {
+		read[i] = p.candidate(cluster)
+		read[i].Name = cluster
+	}
+
+	return read
+}
+
+// candidate is the reading of one host. A failed read has no figure, as the read of a real host.
+func (p *placeHosts) candidate(cluster string) host.Candidate {
+	if err := p.readErr[cluster]; err != nil {
+		return host.Candidate{Err: err}
+	}
+
+	if shown, ok := p.shown[cluster]; ok {
+		return shown
+	}
+
+	return host.Candidate{Ready: !p.down[cluster]}
 }
 
 func (p *placeHosts) readCount() int {
@@ -171,7 +193,9 @@ func TestPlaceOnHost_EqualHostsGoToTheFirstDeclaredHostWhateverTheOrder(t *testi
 	t.Parallel()
 
 	for _, declared := range [][]string{{"A", "B"}, {"B", "A"}} {
-		engine, gated, _ := placeEngine(t, declared)
+		engine, gated, hosts := placeEngine(t, declared)
+		hosts.shown = map[string]host.Candidate{"A": atLoad(0.5), "B": atLoad(0.5)}
+
 		close(gated.release)
 
 		for _, project := range []string{"project-one", "project-two", "project-three"} {

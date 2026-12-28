@@ -285,7 +285,7 @@ func depsOn(cfg config.Config, opts flow.Options, picks logins, table adapters) 
 		Agents: checkedAgents(newAgents(cfg, opts, runtime.GOOS, trees, table, folders), table, box), Gate: gateWithState{gates}, GateAt: func(commit string) flow.Gate { return gateWithState{gates.atCommit(commit)} }, Logins: picks, Lifecycle: life, Forge: life, Merge: life, Preflight: life, Trees: treesOf(trees), KeptTrees: treesOf(trees), Beats: life, Others: life,
 		Commands: engineCommands{run: commands}, Items: trackerItems{projects: cfg.Projects, tracker: table.tracker}, Rounds: roundWrites{pulls: life.pulls},
 		Writer: trackerWriter{projects: cfg.Projects, tracker: table.tracker}, Reader: trackerReaderOf(cfg, table), ReaderTrackers: table.registry().TrackersWithReaders(),
-		Batch: batchHost{pulls: life.pulls, programs: commands, base: clonesOf(trees)}, Hosts: hostStop{programs: commands, credentials: program.NoneHostsOf(cfg, table.checkHosts)},
+		Batch: batchHost{pulls: life.pulls, programs: commands, base: clonesOf(trees)}, Hosts: hostStop{programs: commands, credentials: program.NoneHostsOf(cfg, table.checkHosts), block: blocksOf(cfg.Projects)},
 		Queue: queueReads{items: trackerItems{projects: cfg.Projects, tracker: table.tracker}, pulls: life.pulls},
 		Poll:  pollReads{projects: cfg.Projects, pulls: life.pulls},
 		Kept:  table.hostErrors(), Scoped: scoped,
