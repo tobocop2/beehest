@@ -12,6 +12,7 @@
 #   BATCH        optional, default 8: the number of finished pull requests that starts a landing pass.
 
 load("@beehest//batch.star", "batch_merge")
+load("@beehest//claims.star", "branch_stop")
 load("@beehest//queue.star", "queue")
 
 HOLD = "hold"
@@ -56,6 +57,9 @@ def run_step(name, prompt, inputs):
 
 def task(item):
     """One task as a child run. The agent pushes the branch that has the id of the item."""
+    # git refuses that push when the branch holds commits that this run does not start with. Such a task stops here, before its agent.
+    if not branch_stop(name = "start", pulls = True).ok:
+        return
     run_step("implement", "prompts/task.md", {"item": item, "base": env("BASE")})
 
 def resolve(item):
@@ -163,8 +167,10 @@ def wait_for_one(swarm, p):
     swarm.live.extend(keep)
     for ended in results:
         orig = swarm.origin.get(ended.item, ended.item)
-        if not ended.ok:
-            park(swarm, p, ended.item, "failed", "The run of this item failed: " + ended.error)
+        # A run that stopped is ok too. It did not finish its work, so its branch is not taken.
+        if not ended.ok or ended.stopped:
+            how, why = ("stopped", ended.stopped.output) if ended.stopped else ("failed", ended.error)
+            park(swarm, p, ended.item, how, "The run of this item %s: %s" % (how, why))
             if orig != ended.item:
                 swarm.held.append(orig)
                 swarm.waiting.pop(orig, None)

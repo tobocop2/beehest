@@ -1,0 +1,34 @@
+# The branch of a task holds commits of somebody else. The task stops before its agent, and the swarm holds it. It does not land the branch, and the other task goes on.
+isolate
+swarmfakes
+
+# A commit on the branch of the first task, swarm-2, made outside the swarm.
+exec git clone -q remote.git other
+exec git -C other checkout -q -b swarm-2
+cp old.txt other/old.txt
+exec git -C other add old.txt
+exec git -C other -c user.name=other -c user.email=other@example.com commit -q -m 'work of another person'
+exec git -C other push -q origin swarm-2
+
+exec beehestswarm item add swarm swarm-1 --title 'The swarm' --body-file backlog.txt
+exec beehestswarm run swarm-1 swarm --workflow swarm/workflow.star
+
+# No agent of swarm-2 was paid, and swarm-3 ran and landed.
+! grep '^task swarm-2' calls.log
+grep -count=1 '^task swarm-3' calls.log
+grep -count=1 '^MergePR ' forge/calls.log
+exec git --git-dir=remote.git show main:b.txt
+! exec git --git-dir=remote.git cat-file -e main:old.txt
+
+# The branch is as it was, and the person reads why the task is on hold and how it goes on.
+exec git --git-dir=remote.git log -1 --format=%s swarm-2
+stdout 'work of another person'
+exec grep -rhao '1 landed, 1 need a person, 0 not started' state
+exec grep -rhao 'The run of this item stopped: STOP: the branch ''swarm-2'' in the repository that the run pushes to holds commits that a new run of this item does not start with' state
+exec grep -rhao '#1 is open on it' state
+
+-- old.txt --
+old
+-- backlog.txt --
+P0	one	a.txt
+P1	two	b.txt
