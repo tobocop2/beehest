@@ -142,8 +142,8 @@ func (in PhaseInput) onFree() bool {
 	return in.FallbackRunner != "" && in.Login == in.FallbackRunner
 }
 
-// paidRun is a run on the free fallback whose CLI reported dollars: the runner and the model of the run, and the dollars.
-type paidRun struct {
+// freeRunCost is a run on the free fallback whose CLI reported dollars: the runner and the model of the run, and the dollars.
+type freeRunCost struct {
 	Login   string  `json:"login"`
 	Model   string  `json:"model"`
 	Dollars float64 `json:"dollars"`
@@ -151,7 +151,7 @@ type paidRun struct {
 
 // brokenPromise returns the run when it was on the free fallback of its call and its CLI reported dollars, and nil otherwise.
 // An estimate that beehest made is no report. The dollars that a CLI wrote after a stop are one, although the caps count them as an estimate.
-func (in PhaseInput) brokenPromise(result agent.Result) *paidRun {
+func (in PhaseInput) brokenPromise(result agent.Result) *freeRunCost {
 	dollars := result.ReportedAfterStop
 	if !result.Estimated {
 		dollars = result.Cost
@@ -161,7 +161,7 @@ func (in PhaseInput) brokenPromise(result agent.Result) *paidRun {
 		return nil
 	}
 
-	return &paidRun{Login: in.Login, Model: in.Model, Dollars: dollars}
+	return &freeRunCost{Login: in.Login, Model: in.Model, Dollars: dollars}
 }
 
 // PhaseOutput records how the agent of a phase ended. Session, Transcript, Text, Skills and Violations describe the session that ended.
@@ -182,7 +182,7 @@ type PhaseOutput struct {
 	// Spend is the cost of the run: the dollars that the agent CLI reported, or an estimate that beehest made from the tokens, or the mark that the cost is unknown.
 	agent.Spend
 	// PaidOnFree is set for a run on the free fallback whose CLI reported dollars. It is left out of a recorded phase for any other run.
-	PaidOnFree *paidRun `json:"paid_on_free,omitempty"`
+	PaidOnFree *freeRunCost `json:"paid_on_free,omitempty"`
 	// Limit is the provider limit that stopped a run that ended as limited. It is left out of a recorded phase for any other run, so a stored phase keeps its form.
 	Limit *agent.Limit `json:"limit,omitempty"`
 	// Resumed is true for a run that resumed the session of a lost start or of a run that a provider limit stopped. It is left out of a recorded phase for any other run.
