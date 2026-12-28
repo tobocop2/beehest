@@ -118,7 +118,7 @@ func TestRealOpenCode_TheConfigCommandShowsWhatOpenCodeSaysOfAConfigThatItDoesNo
 				words = strings.Fields(command)
 			}
 
-			byHand := exec.CommandContext(t.Context(), words[0], words[1:]...) //nolint:gosec // the command is the text that the product prints
+			byHand := exec.CommandContext(t.Context(), words[0], words[1:]...)
 			byHand.Dir = rig.work
 			byHand.Env = []string{"PATH=" + rig.f.agents.env["PATH"], "HOME=" + rig.home}
 
