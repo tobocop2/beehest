@@ -144,43 +144,82 @@ func TestAcceptance_TheSecondOfTwoSameCallsTakesNothingFromTheFirst(t *testing.T
 	}
 }
 
+// The ends of the second call in the test of its number.
+const (
+	numberRefused = "refused on its own runner"
+	numberKilled  = "killed on its own runner"
+	numberNone    = "not started"
+)
+
+// numberAbove is the call above the loop.
+const numberAbove = `agent(model = "m", prompt = "prompts/a.md", edits = False, name = "x")`
+
+// numbered is the workflow file: a child, a call above the loop, and the call in the loop. With end numberNone the step after the first call fails, so the second one does not start.
+func (s accShape) numbered(end string) string {
+	flow := strings.Replace(s.twice(), "):\n", "):\n    done = gather(spawn(items = [\"21\"], entry = \"w\", name = \"fan\"))\n    "+numberAbove+"\n", 1) + "\ndef w(item):\n    command(run = [\"child\"])\n"
+	if end == numberNone {
+		flow = strings.Replace(flow, `command(run = ["show", n, v.verdict])`, `command(run = ["child"])`, 1)
+	}
+
+	return flow
+}
+
+// firstNumbered runs the flow until its second call ended as end says, and returns the starts so far. The first call finished on the fallback, and then the runner of the call has room.
+func (r *accRig) firstNumbered(t *testing.T, s accShape, end string) string {
+	t.Helper()
+
+	r.roomAfter = 2
+	r.childFails["21"] = 1
+	before := "alice/m," + accFree + "," + accOwn
+
+	switch end {
+	case numberKilled:
+		r.h.agents.hangAt = 3
+		r.kill(t, s.numbered(end))
+
+		return before
+	case numberNone:
+		r.childFails[testItem] = 1
+		r.engine, r.client, r.file = r.fails(t, s.numbered(end), errFake.Error())
+		before = "alice/m," + accFree
+	default:
+		r.ends = map[string][]string{s.key(): {endOK, endNone}}
+		r.engine, r.client, r.file = r.fails(t, s.numbered(end), "output")
+	}
+
+	half := &halfRig{againRig: r.againRig, engine: r.engine}
+	stopAt(t, r.client, 1, func() error { return r.client.Resume(testItem) })
+	require.NoError(t, half.ends(t, "item-21-r1"), "the child ends well after the resume that stopped")
+
+	return before
+}
+
 // The resume goes back to a child before all calls, and the edit removes a call above the loop, so the second call has the number that the first one had.
-// The first call finished on the fallback. The second one was refused on its own runner, and goes on there.
+// The first call finished on the fallback. A second call that started goes on with its own runner, which has no room. One that did not start chooses its own runner, which has room.
 func TestAcceptance_ACallWithTheOldNumberOfAnotherTakesNothingFromIt(t *testing.T) {
 	t.Parallel()
 
-	const above = `agent(model = "m", prompt = "prompts/a.md", edits = False, name = "x")`
-
 	for _, s := range twiceShapes[:2] {
-		flow := strings.Replace(s.twice(), "):\n", "):\n    done = gather(spawn(items = [\"21\"], entry = \"w\", name = \"fan\"))\n    "+above+"\n", 1) + "\ndef w(item):\n    command(run = [\"child\"])\n"
+		for _, end := range []string{numberRefused, numberKilled, numberNone} {
+			for name, text := range map[string]string{
+				"plain resume":           "",
+				"the call above is gone": strings.Replace(s.numbered(end), numberAbove, "gone = True", 1),
+			} {
+				t.Run(s.name+"/"+end+"/"+name, func(t *testing.T) {
+					t.Parallel()
+					eachStore(t, func(t *testing.T, base *agentRig) {
+						t.Helper()
 
-		for name, text := range map[string]string{
-			"plain resume":           "",
-			"the call above is gone": strings.Replace(flow, above, "gone = True", 1),
-		} {
-			t.Run(s.name+"/"+name, func(t *testing.T) {
-				t.Parallel()
-				eachStore(t, func(t *testing.T, base *agentRig) {
-					t.Helper()
+						r := newAccRig(t, base)
+						before := r.firstNumbered(t, s, end)
+						require.Equal(t, before, ranOn(r.h.agents.seen()), "the starts before the resume")
+						r.logins.room.Store(end == numberNone)
 
-					r := newAccRig(t, base)
-					r.roomAfter = 2
-					r.childFails["21"] = 1
-					r.ends = map[string][]string{s.key(): {endOK, endNone}}
-					r.engine, r.client, r.file = r.fails(t, flow, "output")
-
-					before := "alice/m," + accFree + "," + accOwn
-					require.Equal(t, before, ranOn(r.h.agents.seen()), "the starts before the resume")
-					r.logins.room.Store(false)
-
-					half := &halfRig{againRig: r.againRig, engine: r.engine}
-					stopAt(t, r.client, 1, func() error { return r.client.Resume(testItem) })
-					require.NoError(t, half.ends(t, "item-21-r1"), "the child ends well after the resume that stopped")
-
-					require.NoError(t, r.goOn(t, text), "ACC-END")
-					assert.Equal(t, before+","+accOwn, ranOn(r.h.agents.seen()), "ACC-STARTS")
+						require.NoError(t, r.goOn(t, text), "ACC-END")
+						assert.Equal(t, before+","+accOwn, ranOn(r.h.agents.seen()), "ACC-STARTS")
+					})
 				})
-			})
+			}
 		}
 	}
 }
