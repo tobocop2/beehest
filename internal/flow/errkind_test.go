@@ -134,6 +134,17 @@ func TestKnownErrors_EachExportedSentinelIsListed(t *testing.T) {
 	}
 }
 
+func TestKnownErrors_EachTextNamesOneError(t *testing.T) {
+	t.Parallel()
+
+	texts := map[string]bool{}
+
+	for _, known := range productionKnown() {
+		assert.False(t, texts[known.Error()], "two known errors read %q, so a child run that failed with one of them gives both", known)
+		texts[known.Error()] = true
+	}
+}
+
 func TestKnownErrors_TheProductionListHoldsTheContextAndFileErrors(t *testing.T) {
 	t.Parallel()
 

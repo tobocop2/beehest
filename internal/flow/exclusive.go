@@ -372,31 +372,44 @@ func (e *Engine) refuseGate(project string, program bool) error {
 
 // projectGateCall is the two steps of a project gate, see gateCall. A gate step that recorded a lost job is followed by the wait for its proof (endLost),
 // in this run, so the host slot and the exclusive slot of the project stay held while the job may still run.
+// A gate that was canceled or held and goes on finds its recorded job canceled. It then takes both steps again, and the new step id gives the new job a key of its own.
 func (e *Engine) projectGateCall(ctx dbos.Context, in ExclusiveInput, out *ExclusiveOutput) (map[string]any, error) {
-	start, err := e.gateJobStep(ctx, in)
-	if err != nil || start.Reused != nil {
-		return start.Reused, err
-	}
+	for {
+		start, replayed, err := e.gateJobStep(ctx, in)
+		if err != nil || start.Reused != nil {
+			return start.Reused, err
+		}
 
-	finished, err := runStep(e, ctx, kindGate, func(c context.Context) (gateFinish, error) {
-		return e.finishProjectGate(c, in, start)
-	})
-	if err != nil || finished.Lost == nil {
-		return finished.Outputs, err
-	}
+		finished, err := runStep(e, ctx, kindGate, func(c context.Context) (gateFinish, error) {
+			return e.finishProjectGate(c, in, start, replayed)
+		})
 
-	return e.endLost(ctx, in, *finished.Lost, out)
+		switch {
+		case err == nil && finished.Again:
+		case err == nil && finished.Lost != nil:
+			return e.endLost(ctx, in, *finished.Lost, out)
+		default:
+			return finished.Outputs, err
+		}
+	}
 }
 
 // gateJobStep is the first step of a project gate (gate:job): it reuses a green beehest/gate status of the head, or submits the host job.
-func (e *Engine) gateJobStep(ctx dbos.Context, in ExclusiveInput) (gateStart, error) {
-	return runStep(e, ctx, gateJobName, func(c context.Context) (gateStart, error) {
+// Replayed says that the step came from the record and did not run here.
+func (e *Engine) gateJobStep(ctx dbos.Context, in ExclusiveInput) (start gateStart, replayed bool, err error) {
+	replayed = true
+
+	start, err = runStep(e, ctx, gateJobName, func(c context.Context) (gateStart, error) {
+		replayed = false
+
 		if err := e.refuseMoved(in); err != nil {
 			return gateStart{}, err
 		}
 
 		return e.startProjectGate(c, in.Request, in.gateSlot())
 	})
+
+	return start, replayed, err
 }
 
 // hostJobName is the child workflow that runs the build job of a gate on a build host.
