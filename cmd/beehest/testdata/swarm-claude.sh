@@ -6,6 +6,7 @@
 # If the file unresolvable exists, a resolve call leaves the branch as it is, so the pull request conflicts again. A resolve call checks out what the line with "git checkout -B" of its prompt names.
 # Another person pushes a commit to a branch when one of these files exists: push-before-<id> (before the push of the task), push-after-<id> (after it),
 # push-before-fix (before a resolve call fetches), or push-from-<id> (the task <id> pushes to the branch that the file names).
+# If the file attribution exists, each commit of a task holds an attribution line.
 # The file fail-<id> makes the task <id> fail, and the file fail-resolve makes a resolve call fail.
 first=
 from=
@@ -118,7 +119,11 @@ case $first in
     echo "$id" > "$file"
     echo "$id" > "$id.txt"
     git add "$file" "$id.txt"
-    git $who commit -q -m "task $id"
+    if [ -f "$work/attribution" ]; then
+      git $who commit -q -m "task $id" -m 'Co-Authored-By: Agent <agent@example.com>'
+    else
+      git $who commit -q -m "task $id"
+    fi
     [ -f "$work/push-before-$id" ] && foreign "$id"
     git push -q origin "HEAD:refs/heads/$id"
     [ -f "$work/push-after-$id" ] && foreign "$id"
