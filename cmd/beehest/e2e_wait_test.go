@@ -51,11 +51,7 @@ func waitOn(fail func(format string, args ...any), w e2eWaiting) {
 
 		// The fact is read again after the end is seen, so a fact written by the last act of the run is not missed.
 		if runsEndedSince(w.runs, before) {
-			if w.found() {
-				return
-			}
-
-			fail(waitEndedText+"%s is not there%s", w.what, w.stateText())
+			w.failAbsent(fail, waitEndedText+w.what+" is not there")
 
 			return
 		}
@@ -63,11 +59,7 @@ func waitOn(fail func(format string, args ...any), w e2eWaiting) {
 		select {
 		case <-ticker.C:
 		case <-w.ended:
-			if w.found() {
-				return
-			}
-
-			fail("the run ended and %s is not there%s", w.what, w.stateText())
+			w.failAbsent(fail, "the run ended and "+w.what+" is not there")
 
 			return
 		case <-guard.C:
@@ -106,6 +98,13 @@ func e2eRunWait(ts *testscript.TestScript, neg bool, w e2eWaiting) {
 	}
 
 	ts.Logf("%s", text)
+}
+
+// failAbsent fails the wait with the text and the state of the run, unless the fact is recorded by now.
+func (w e2eWaiting) failAbsent(fail func(format string, args ...any), text string) {
+	if !w.found() {
+		fail("%s%s", text, w.stateText())
+	}
 }
 
 func (w e2eWaiting) stepCount() int {
