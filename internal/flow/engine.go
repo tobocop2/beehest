@@ -41,7 +41,7 @@ const (
 	itemName         = "item"
 	treeName         = "tree"
 	phaseName        = "phase"
-	databaseFile     = ledger.WorkflowFile
+	databaseFile     = storefile.WorkflowFile
 	logFileName      = "flow.log"
 	logFileMode      = 0o600
 	stateScheme      = "sqlite:"
@@ -514,24 +514,34 @@ func (e *Engine) open(ctx context.Context, opts Options, state store) error {
 		return err
 	}
 
-	setup, err := engineConfig(ctx, opts, state, e.logger)
+	flowCtx, err := e.openWorkflows(ctx, opts, state, own.ledger)
 	if err != nil {
 		return errors.Join(err, own.close())
-	}
-
-	flowCtx, err := dbos.NewContext(context.WithoutCancel(ctx), setup)
-	if err != nil {
-		return errors.Join(fmt.Errorf("open the workflow store: %s", opts.Database.Redact(err.Error())), own.close())
-	}
-
-	if err := refuseUnrecordedPass(viewOf(flowCtx, state.dir), own.ledger, opts.Database); err != nil {
-		return errors.Join(err, dbos.Shutdown(flowCtx, shutdownTimeout), own.close())
 	}
 
 	e.ctx, e.ledger, e.inbox, e.holder = flowCtx, own.ledger, own.inbox, own.holder
 	e.places = newPlaceStore(opts.Database, state.dir)
 
 	return nil
+}
+
+// openWorkflows opens the workflow store and refuses one that is not the one of the ledger held. A failure leaves the store closed.
+func (e *Engine) openWorkflows(ctx context.Context, opts Options, state store, held *ledger.Ledger) (dbos.Context, error) {
+	setup, err := engineConfig(ctx, opts, state, e.logger)
+	if err != nil {
+		return nil, err
+	}
+
+	flowCtx, err := dbos.NewContext(context.WithoutCancel(ctx), setup)
+	if err != nil {
+		return nil, fmt.Errorf("open the workflow store: %s", opts.Database.Redact(err.Error()))
+	}
+
+	if err := refuseUnrecordedPass(context.WithoutCancel(ctx), viewOf(flowCtx, state.dir), held, opts.Database); err != nil {
+		return nil, errors.Join(err, dbos.Shutdown(flowCtx, shutdownTimeout))
+	}
+
+	return flowCtx, nil
 }
 
 // applicationVersion is the version that DBOS stores with each run: the build version and one version for each step module (moduleVersions).

@@ -36,6 +36,13 @@ const (
 	versionWrite = `INSERT INTO beehest_schema (store, version) VALUES ($1, $2) ON CONFLICT (store) DO UPDATE SET version = excluded.version`
 )
 
+const (
+	// WorkflowFile is the name of the file of the workflow store in the state folder. A new ledger beside an old one repeats the ids of its runs.
+	WorkflowFile = "dbos.db"
+	// InboxFile is the name of the file of the messages in the state folder. A new run with the id of an old one takes the old messages.
+	InboxFile = "inbox.db"
+)
+
 // SQLiteFile describes a SQLite file of the state folder and the schema it must hold.
 // Name is the file name in the folder. Store is the name of the store in the table beehest_schema, which holds Version.
 // Schema is a list of statements that each run again on a file that has them. Upgrade moves a file whose SQLite header holds version Version-1 to Version, before Schema runs, and the file must then hold only owned objects.

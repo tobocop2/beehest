@@ -145,13 +145,13 @@ func TestRefuseUnrecordedPass_ARefusalThatReadsNoStoreKeepsItsCause(t *testing.T
 
 	held, err := ledger.Open(t.Context(), config.Database{}, h.opts.StateDir)
 	require.NoError(t, err)
-	require.NoError(t, refuseUnrecordedPass(engine.store(), held, config.Database{}), "the ledger of the store has a row for each of its passes")
+	require.NoError(t, refuseUnrecordedPass(t.Context(), engine.store(), held, config.Database{}), "the ledger of the store has a row for each of its passes")
 	require.NoError(t, held.Close())
 
-	err = refuseUnrecordedPass(engine.store(), held, config.Database{})
+	err = refuseUnrecordedPass(t.Context(), engine.store(), held, config.Database{})
 	require.ErrorContains(t, err, "database is closed")
 	require.NoError(t, engine.Shutdown(t.Context()))
 
-	err = refuseUnrecordedPass(engine.store(), held, config.Database{})
+	err = refuseUnrecordedPass(t.Context(), engine.store(), held, config.Database{})
 	require.ErrorContains(t, err, "list the passes of the rounds")
 }
