@@ -125,13 +125,13 @@ func (r *halfRig) command(ctx context.Context, q CommandRequest) error {
 	}
 
 	if bad {
-		return errors.New(failureOf(q.Item, nth))
+		return errors.New(nthFailure(q.Item, nth))
 	}
 
 	return nil
 }
 
-func failureOf(item string, nth int) string { return fmt.Sprintf("failure %d of %s", nth, item) }
+func nthFailure(item string, nth int) string { return fmt.Sprintf("failure %d of %s", nth, item) }
 
 // setFails says how many runs of the command of each item fail from now on, counted from its first run.
 func (r *halfRig) setFails(items []string, fails int) {
@@ -252,7 +252,7 @@ var halfFates = map[string]func(t *testing.T, rig *halfRig, shape halfShape, wro
 		for range 2 {
 			err := rig.resumed(t)
 			for _, item := range shape.fails {
-				require.ErrorContains(t, err, failureOf(item, rig.starts("child", item)))
+				require.ErrorContains(t, err, nthFailure(item, rig.starts("child", item)))
 			}
 		}
 
@@ -284,7 +284,7 @@ var halfFates = map[string]func(t *testing.T, rig *halfRig, shape halfShape, wro
 			require.ErrorContains(t, err, "ended as "+string(dbos.WorkflowStatusCancelled))
 
 			for _, item := range shape.fails {
-				require.NotContains(t, err.Error(), failureOf(item, 1), "the run read the end of the item again")
+				require.NotContains(t, err.Error(), nthFailure(item, 1), "the run read the end of the item again")
 			}
 		}
 
@@ -447,7 +447,11 @@ func TestResumeHalfway_ALeaseThatIsQueuedAgainIsTakenAgain(t *testing.T) {
 			done := r.start(t, h, engine, "1", testProject, leaseFlow("L", "30m", `command(name = "work", run = ["`+program+`", item.id])`))
 			receive(t, r.entered["1"])
 			stop(t, r, client, done)
-			waitOn(t, condition(func() bool { return stateOf(holderStatus(t, engine, "1")) == runCancelled || stateOf(holderStatus(t, engine, "1")) == runFailed }))
+			waitOn(t, condition(func() bool {
+				state := stateOf(holderStatus(t, engine, "1"))
+
+				return state == runCancelled || state == runFailed
+			}))
 			require.NoError(t, engine.Shutdown(t.Context()))
 
 			holder := leaseHolderID(runID("1", 1), "L", 1)

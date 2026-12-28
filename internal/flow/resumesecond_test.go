@@ -95,7 +95,7 @@ var secondEnds = []secondEnd{
 		t.Helper()
 		rig.setFails([]string{testItem}, 2)
 		require.NoError(t, first.Resume(testItem))
-		require.ErrorContains(t, rig.ends(t, testRun), failureOf(testItem, 2))
+		require.ErrorContains(t, rig.ends(t, testRun), nthFailure(testItem, 2))
 	}},
 	{runCancelled, "beehest resume " + testItem, func(t *testing.T, rig *halfRig, first *Client) {
 		t.Helper()
@@ -249,7 +249,7 @@ func TestResumeSecond_ARunWithNoClaimIsReadAgainToo(t *testing.T) {
 					if end.state == runFailed {
 						rig.setFails([]string{testItem}, 1)
 						require.NoError(t, first.Resume(testItem))
-						require.ErrorContains(t, rig.ends(t, testRun), failureOf(testItem, 1))
+						require.ErrorContains(t, rig.ends(t, testRun), nthFailure(testItem, 1))
 					} else {
 						end.run(t, rig, first)
 					}
