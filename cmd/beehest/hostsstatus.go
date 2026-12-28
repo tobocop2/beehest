@@ -61,7 +61,7 @@ func admissionOf(block *model.HostConfig) host.Admission {
 func (a adapters) declare(project model.Project) host.Declared {
 	declared := host.Declared{
 		Name: project.BuildHost, Provider: project.Host.Provider, Caps: config.SlotCaps(project.Host),
-		Limits: admissionOf(project.Host),
+		Limits: admissionOf(project.Host), FloorGB: project.Host.DiskFloorGB, Cleanup: project.Host.CleanupCommand != "",
 	}
 
 	built, err := a.buildHost(project)

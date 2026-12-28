@@ -69,6 +69,8 @@ func allReady(clusters []string) []host.Candidate {
 	return ready
 }
 
+func (dryHosts) StartCleanup(context.Context, string, string) error { return nil }
+
 func (dryHosts) CheckCredentials(context.Context, string) error { return nil }
 
 // dryMerger merges every pull request and hands every one over: each call of a dry run is done and reaches no forge. Its one line says so.

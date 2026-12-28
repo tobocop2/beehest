@@ -58,6 +58,8 @@ const (
 	maxWholeFields = 2
 	// unitBytes is the most bytes that the read takes of the unit name in a lock file.
 	unitBytes = "200"
+	// cleanupTag is printed only when a cleanup wrote its record. The figures of the record follow it.
+	cleanupTag = "beehest-cleanup-record"
 )
 
 // loadScript reads the state, the load, the waiting jobs, the held slots and the disk of the host, and changes nothing. Its argument is the work root as the config names it: an absolute path, a path under the login folder, or empty for the login folder.
@@ -104,6 +106,7 @@ test $rc -eq 200 || die flock "exit $rc"
 echo "` + wholeTag + ` $2 $(head -c ` + unitBytes + ` "$1" | tr -cd 'A-Za-z0-9._-')"
 }
 taken "$d/` + host.SlotsFolder + `/` + host.WholeLock + `" ` + wholeHeld + ` || taken "$d/` + host.SlotsFolder + `/` + host.TurnLock + `" ` + wholeWaiting + `
+if test -f "$d/` + cleanupFile + `"; then echo "` + cleanupTag + ` $(head -c ` + unitBytes + ` "$d/` + cleanupFile + `" 2>/dev/null | head -n 1 | tr -cd '0-9 ')"; fi
 awk '$1 == "some" { print "` + pressureTag + `", $2 }' /proc/pressure/memory 2>/dev/null
 n=0; for f in "$d"/*.waiting; do if test -e "$f"; then n=$((n+1)); fi; done; echo "` + waitingTag + ` $n"
 locks=$(cat /proc/locks 2>/dev/null)
@@ -197,7 +200,18 @@ func parseLoad(out string) (model.HostLoad, error) {
 		return model.HostLoad{}, err
 	}
 
+	load.Cleanup = cleanupOf(load)
+
 	return load, nil
+}
+
+// cleanupOf is the last cleanup of the host. It runs while its unit has the whole host, and its record then has only the start.
+func cleanupOf(load model.HostLoad) model.Cleanup {
+	if load.Whole.Held && load.Whole.Unit == cleanupUnit {
+		return model.Cleanup{State: model.CleanupRunning, Started: load.Cleanup.Started}
+	}
+
+	return load.Cleanup
 }
 
 // parseLines reads the tag lines of the text into load and checks that the lines that every host prints are there once.
@@ -255,6 +269,13 @@ func parseClosed(load *model.HostLoad, tag string, fields []string) error {
 		return parseDraining(load, fields)
 	case wholeTag:
 		return parseWhole(load, fields)
+	case cleanupTag:
+		// The file is data of the host. A record that beehest does not read counts as none, so it never closes the host.
+		if run, err := parseRecord(fields); err == nil {
+			load.Cleanup = run
+		}
+
+		return nil
 	}
 
 	return ErrLoadText

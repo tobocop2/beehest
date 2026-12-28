@@ -188,7 +188,8 @@ type floored struct {
 func (f floored) guarded() (Host, int) { return f.Host, f.floorGB } //nolint:ireturn // the wrapper holds a Host of any provider
 
 // WithDiskFloor returns h with a Submit that first runs DiskFloor. A job does not start on a host under its floor, or on a host that cannot report its free space.
-// Every other method of Host is the method of h, with the Wait of diskwatch.go. Of the methods outside Host, the wrapper keeps only Teardown, Remaining, MachineGiven, HasSizeTable and UpQueued, so a wrapped host has no Drain or Resume.
+// Every other method of Host is the method of h, with the Wait of diskwatch.go. Of the methods outside Host, the wrapper keeps only Teardown, Remaining, MachineGiven, HasSizeTable, UpQueued and StartCleanup, so a wrapped host has no Drain or Resume.
+// A provider with a cleanup command runs it when the host is under its floor; see checkSpace.
 // ReadCandidates reads the load of the host inside the wrapper.
 // It does not watch the disk while a job runs.
 func WithDiskFloor(h Host, floorGB int) Host { //nolint:ireturn // the wrapper is a Host of any provider
@@ -277,9 +278,9 @@ func (f floored) Submit(ctx context.Context, spec model.JobSpec) (model.JobID, e
 	return f.Host.Submit(ctx, spec)
 }
 
-// waitForSpace runs DiskFloor and, while the host is under the floor, runs it again after each poll until the wait ends.
+// waitForSpace runs checkSpace and, while the host is under the floor, runs it again after each poll until the wait ends.
 func (f floored) waitForSpace(ctx context.Context) error {
-	return waitUntil(ctx, f.wait, f.poll, func(ctx context.Context) error { return DiskFloor(ctx, f.Host, f.floorGB) })
+	return waitUntil(ctx, f.wait, f.poll, f.checkSpace)
 }
 
 // waitUntil runs check and, while it answers ErrDiskLow, runs it again after each poll until the wait ends, and then returns that ErrDiskLow.

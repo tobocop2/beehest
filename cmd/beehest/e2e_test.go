@@ -244,6 +244,9 @@ type e2eHosts struct{ e2eFiles }
 // Candidates gives no host: the project of the scripts has none.
 func (e2eHosts) Candidates(context.Context, string, []string) []host.Candidate { return nil }
 
+// StartCleanup starts nothing: the project of the scripts has no host.
+func (e2eHosts) StartCleanup(context.Context, string, string) error { return nil }
+
 // LostProof gives no proof: the project of the scripts has no host, so it has no host job.
 func (e2eFiles) LostProof(context.Context, string, string, string) (model.LostProof, error) {
 	return model.LostProof{}, nil

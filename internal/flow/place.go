@@ -145,6 +145,7 @@ func (e *Engine) readyHosts(ctx context.Context, in ExclusiveInput, list lister)
 
 	for _, read := range e.deps.Hosts.Candidates(ctx, in.Project, in.Hosts) {
 		e.warnUnread(ctx, in.Project, read)
+		e.cleanLow(ctx, in.Project, read)
 
 		if !read.Ready {
 			continue
@@ -159,6 +160,18 @@ func (e *Engine) readyHosts(ctx context.Context, in ExclusiveInput, list lister)
 	}
 
 	return ready, nil
+}
+
+// cleanLow starts the cleanup of a candidate under its disk floor, because no job reaches that host while another one is ready.
+// A start that fails is a warning, and the next placement tries again.
+func (e *Engine) cleanLow(ctx context.Context, project string, read host.Candidate) {
+	if !read.Low {
+		return
+	}
+
+	if err := e.deps.Hosts.StartCleanup(ctx, project, read.Name); err != nil {
+		e.logger.WarnContext(ctx, "the cleanup of the build host did not start", "project", project, "host", read.Name, "error", err)
+	}
 }
 
 // warnUnread logs a candidate whose read failed: the whole read, or only its load.

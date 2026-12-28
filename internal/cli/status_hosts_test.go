@@ -216,3 +216,46 @@ func TestHostDrain_AHostileNoteIsOneQuotedLine(t *testing.T) {
 	require.Equal(t, 0, code, stderr)
 	assert.Contains(t, stdout, `"drain":{"by":"ana@desk","since":"2026-12-27T09:10:00Z","reason":"`+reason+`"}`)
 }
+
+func TestStatus_AHostUnderItsFloorSaysSoAndNamesTheCleanup(t *testing.T) {
+	t.Parallel()
+
+	at, exit := time.Date(2026, time.December, 8, 9, 12, 0, 0, time.UTC), 0
+
+	for name, tc := range map[string]struct {
+		low        host.DiskLow
+		text, json string
+	}{
+		"no command":   {host.DiskLow{FloorGB: 50}, "under the floor of 50G. The project sets no cleanup_command", `"disk_low":{"floor_gb":50,"cleanup_command":false}`},
+		"runs":         {host.DiskLow{FloorGB: 50, Command: true, Cleanup: model.CleanupRunning, Started: &at}, "under the floor of 50G. The cleanup runs since 09:12 UTC", `"cleanup":"running","started":"2026-12-08T09:12:00Z"`},
+		"waits":        {host.DiskLow{FloorGB: 50, Command: true, Cleanup: model.CleanupBusy}, "under the floor of 50G. The cleanup waits until the jobs end", `"cleanup":"waiting"`},
+		"did not help": {host.DiskLow{FloorGB: 50, Command: true, Cleanup: model.CleanupEnded, Started: &at, Ended: &at, Exit: &exit}, "under the floor of 50G. The cleanup ended at 09:12 UTC with exit 0 and did not free enough", `"ended":"2026-12-08T09:12:00Z","exit":0`},
+		"stopped":      {host.DiskLow{FloorGB: 50, Command: true, Cleanup: model.CleanupStopped, Started: &at}, "under the floor of 50G. The cleanup that started at 09:12 UTC was stopped and did not free enough", `"cleanup":"stopped"`},
+		"no run yet":   {host.DiskLow{FloorGB: 50, Command: true}, "under the floor of 50G. The cleanup did not run yet", `"cleanup_command":true}`},
+		"no start":     {host.DiskLow{FloorGB: 50, Command: true, Cleanup: model.CleanupRunning}, "under the floor of 50G. The cleanup runs since an unknown time", `"cleanup":"running"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			reading := answeredHost("box", host.VerdictDiskLow)
+			reading.DiskLow = &tc.low
+
+			if tc.low.Cleanup == model.CleanupRunning {
+				reading.WholeHost = &host.WholeHost{Job: "beehest-cleanup"}
+			}
+
+			rig := newRig(t)
+			rig.steering.hosts = []host.Reading{reading}
+
+			code, stdout, stderr := rig.execute(t.Context(), "status")
+			require.Equal(t, 0, code, stderr)
+			assert.Contains(t, stdout, "box  ssh  disk_low  load")
+			assert.Contains(t, stdout, "\n  "+tc.text+"\n")
+			assert.NotContains(t, stdout, "has the whole host", "the cleanup is no job of a user")
+
+			code, stdout, stderr = rig.execute(t.Context(), "status", "--json")
+			require.Equal(t, 0, code, stderr)
+			assert.Contains(t, stdout, tc.json)
+		})
+	}
+}

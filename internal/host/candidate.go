@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -22,6 +23,8 @@ type Candidate struct {
 	Name string
 	// Ready is true for a host that is up, is not draining and has its disk floor.
 	Ready bool
+	// Low is true for a host that is up and not draining, and whose free space is under its disk floor.
+	Low bool
 	// Reserved is true while one job has the whole host or waits for it.
 	Reserved bool
 	// Over is true for a host over its own target_load or max_memory_pressure. A limit that is not set is never passed.
@@ -65,9 +68,21 @@ func readCandidate(ctx context.Context, asked Asked, timeout time.Duration) Cand
 		candidate.Err = fmt.Errorf("read the host: %w", err)
 	}
 
-	candidate.Ready = status.State == model.HostUp && (floorGB == 0 || belowFloor(status.Disk, floorGB) == nil)
+	if status.State == model.HostUp {
+		space := spaceOf(status.Disk, floorGB)
+		candidate.Ready, candidate.Low = space == nil, errors.Is(space, ErrDiskLow)
+	}
 
 	return candidate.rated(load, asked.Limits)
+}
+
+// spaceOf is belowFloor for a host that has a floor. A floor of zero is none.
+func spaceOf(disk model.DiskReading, floorGB int) error {
+	if floorGB == 0 {
+		return nil
+	}
+
+	return belowFloor(disk, floorGB)
 }
 
 // rated is the candidate with the figures of the load reading.
