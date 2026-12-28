@@ -88,6 +88,16 @@ type GitIdentity struct {
 	Err error
 }
 
+// CloneIdentityNote says in words how to drop a name or an email that the config file of a clone holds, or returns "" for no file.
+// Git reads that file after the global one, so its value goes first, also an empty one.
+func CloneIdentityNote(file string) string {
+	if file == "" {
+		return ""
+	}
+
+	return fmt.Sprintf(" A name or an email in the config file of the clone goes before the global one, also when it is empty. If the file %s holds one, remove it there with a text editor.", file)
+}
+
 // versionOf reads the version that the CLI prints for --version.
 type versionOf func(ctx context.Context, command, env []string) (string, error)
 

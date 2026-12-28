@@ -13,6 +13,9 @@ import (
 	"github.com/tobocop2/beehest/internal/model"
 )
 
+// openNine is the answer of gh to the list of a branch with one pull request: number 9, open, with its head in this repository.
+const openNine = `[{"data":{"repository":{"list":{"totalCount":1,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"number":9,"state":"OPEN","isCrossRepository":false}]}}}}]`
+
 // ghPull is a fake gh with one open pull request of the active account. It prints a text as gh 2.101.0 does: --jq adds one line break after it, also after an empty text.
 type ghPull struct {
 	title, body string
@@ -23,8 +26,8 @@ func (g *ghPull) Run(_ context.Context, args []string) model.CommandResult {
 	call := strings.Join(args, " ")
 
 	switch {
-	case strings.HasPrefix(call, "pr list "):
-		return model.CommandResult{Stdout: `[{"number":9}]` + "\n"}
+	case strings.HasPrefix(call, "api graphql ") && strings.Contains(call, "headRefName:$h"):
+		return model.CommandResult{Stdout: openNine}
 	case strings.HasSuffix(call, "--json body --jq .body"):
 		return model.CommandResult{Stdout: g.body + "\n"}
 	case strings.HasSuffix(call, "--json title --jq .title"):

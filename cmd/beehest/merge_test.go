@@ -62,18 +62,18 @@ func (f *shipForge) SetDraft(_ context.Context, pr int, draft bool) error {
 	return nil
 }
 
+// BranchPulls gives the open pull request on the branches item and 12.
+func (*shipForge) BranchPulls(_ context.Context, branch string) ([]model.PullRequest, error) {
+	if branch != "item" && branch != "12" {
+		return nil, nil
+	}
+
+	return []model.PullRequest{pullIn(number, "OPEN", false)}, nil
+}
+
 func (f *shipForge) PRList(_ context.Context, _ int, args ...string) ([]model.PullRequest, error) {
-	for i, arg := range args {
-		switch {
-		case arg == "--state" && args[i+1] == "merged":
-			return nil, nil
-		case arg == "--head" && args[i+1] != "item" && args[i+1] != "12":
-			return nil, nil
-		case arg == "--head":
-			return []model.PullRequest{{Number: number}}, nil
-		case arg == "--base":
-			return f.children, nil
-		}
+	if slices.Contains(args, "--base") {
+		return f.children, nil
 	}
 
 	return nil, nil
@@ -648,7 +648,7 @@ func TestMerge_C19_AChildOfThePullRequestMovesOntoTheBaseWithTheMergeThatDeletes
 	t.Parallel()
 
 	p, f, settings := shipping(t, nil)
-	f.children = []model.PullRequest{pullOf(t, map[string]any{"number": 7, "baseRefName": "item"})}
+	f.children = []model.PullRequest{pullOf(t, map[string]any{"number": 7, "baseRefName": "item", "isCrossRepository": false})}
 
 	result, err := p.Merge(t.Context(), "p", "item", gated, settings)
 	require.NoError(t, err)

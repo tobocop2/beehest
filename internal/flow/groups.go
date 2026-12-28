@@ -54,6 +54,7 @@ pr_fetch forge: Fetch the head of a pull request.
 pr_list: List the open pull requests.
 pr_merged: List the pull requests that were merged into a base.
 pr_history: List every pull request of an item.
+remote_branch: Read if the remote holds the branch of an item.
 pr_closing: Return the issues that a merge would close.
 pr_take forge: Post a notice on another person's pull request, or take it over.
 preflight forge: Check that the pull request of the item can go on.

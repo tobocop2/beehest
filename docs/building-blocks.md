@@ -10,7 +10,7 @@ Each block takes its arguments by name, and some take the first ones by position
 - Do work: [`agent`](#agent), [`command`](#command), [`gate`](#gate), [`write`](#write), [`sandbox`](#sandbox), [`host_up`](#host_up), [`host_teardown`](#host_teardown)
 - Wait and talk: [`wait`](#wait), [`sleep`](#sleep), [`send`](#send), [`recv`](#recv), [`publish`](#publish), [`progress`](#progress), [`stream`](#stream)
 - Run many: [`spawn`](#spawn), [`gather`](#gather), [`first_of`](#first_of), [`cancel`](#cancel), [`run_read`](#run_read), [`lease_take`](#lease_take), [`lease_release`](#lease_release)
-- Deliver: [`push`](#push), [`pr_open`](#pr_open), [`pr_review`](#pr_review), [`merge`](#merge), [`pr_checks`](#pr_checks), [`pr_feedback`](#pr_feedback), [`pr_thread_resolve`](#pr_thread_resolve), [`pr_comment`](#pr_comment), [`pr_edit`](#pr_edit), [`pr_read`](#pr_read), [`pr_state`](#pr_state), [`pr_fetch`](#pr_fetch), [`pr_list`](#pr_list), [`pr_merged`](#pr_merged), [`pr_history`](#pr_history), [`pr_closing`](#pr_closing), [`pr_take`](#pr_take), [`preflight`](#preflight), [`ci_sweep`](#ci_sweep), [`push_tag`](#push_tag), [`hand_off`](#hand_off), [`landing_proof`](#landing_proof), [`base_tip`](#base_tip)
+- Deliver: [`push`](#push), [`pr_open`](#pr_open), [`pr_review`](#pr_review), [`merge`](#merge), [`pr_checks`](#pr_checks), [`pr_feedback`](#pr_feedback), [`pr_thread_resolve`](#pr_thread_resolve), [`pr_comment`](#pr_comment), [`pr_edit`](#pr_edit), [`pr_read`](#pr_read), [`pr_state`](#pr_state), [`pr_fetch`](#pr_fetch), [`pr_list`](#pr_list), [`pr_merged`](#pr_merged), [`pr_history`](#pr_history), [`remote_branch`](#remote_branch), [`pr_closing`](#pr_closing), [`pr_take`](#pr_take), [`preflight`](#preflight), [`ci_sweep`](#ci_sweep), [`push_tag`](#push_tag), [`hand_off`](#hand_off), [`landing_proof`](#landing_proof), [`base_tip`](#base_tip)
 - Items and issues: [`item_read`](#item_read), [`item_list`](#item_list), [`item_create`](#item_create), [`item_comment`](#item_comment), [`item_status`](#item_status), [`item_stop`](#item_stop), [`issue_state`](#issue_state), [`issue_edit`](#issue_edit), [`issue_assignees`](#issue_assignees), [`keep_issues`](#keep_issues), [`closing_references`](#closing_references)
 - Rounds: [`round_pass`](#round_pass), [`next_pass`](#next_pass), [`round_cut`](#round_cut), [`round_sync`](#round_sync), [`round_land`](#round_land), [`integration_pull`](#integration_pull)
 - Read the run and match text: [`facts`](#facts), [`env`](#env), [`now`](#now), [`earlier_calls`](#earlier_calls), [`earlier_reads`](#earlier_reads), [`patched`](#patched), [`struct`](#struct), [`paths_outside`](#paths_outside), [`forbidden_patterns`](#forbidden_patterns)
@@ -593,7 +593,7 @@ Needs a forge.
 
 ### pr_read
 
-Read the pull request of an item and return found, number, state, draft, labels, author, assignees, reviewers, links and unread. An item with no pull request gives found false.
+Read the pull request of an item and return found, number, state, head, draft, labels, author, assignees, reviewers, links and unread. An item with no pull request gives found false.
 
 ```starlark
 pr_read()
@@ -604,7 +604,7 @@ pr_read()
 | `id` | text |  |  | the id of the item whose pull request the call reads. It is the item of the run when left out. |
 | `name` | text |  |  | the suffix of the name of the step in the record. |
 
-Returns: `found`, `number`, `state`, `draft`, `labels`, `author`, `assignees`, `reviewers`, `links`, `unread`.
+Returns: `found`, `number`, `state`, `head`, `draft`, `labels`, `author`, `assignees`, `reviewers`, `links`, `unread`.
 
 Needs a forge.
 
@@ -644,7 +644,7 @@ Needs a forge.
 
 ### pr_list
 
-Return the open pull requests of the project in pulls, in the order of the forge. Each one has number, branch, base, author, draft, title, labels, review_decision and foreign.
+Return the open pull requests of the project in pulls, in the order of the forge. Each one has number, branch, base, author, draft, title, labels, review_decision, foreign and cross_repository.
 
 ```starlark
 pr_list()
@@ -686,6 +686,23 @@ pr_history()
 | `name` | text |  |  | the suffix of the name of the step in the record. |
 
 Returns: `pulls`.
+
+Needs a repository.
+
+### remote_branch
+
+Read the branch of an item on the remote and return branch, found, sha, held and unread. held is true when the next run of the item starts with the commits of the branch.
+
+```starlark
+remote_branch()
+```
+
+| Argument | Type | Required | Default | What it is |
+|---|---|---|---|---|
+| `id` | text |  |  | the id of the item whose branch the call reads. It is the item of the run when left out. |
+| `name` | text |  |  | the suffix of the name of the step in the record. |
+
+Returns: `branch`, `found`, `sha`, `held`, `unread`.
 
 Needs a repository.
 

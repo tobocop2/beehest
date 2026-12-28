@@ -113,7 +113,7 @@ func TestStatus_ADrainMarkerReadsAsDrainingUntilResume(t *testing.T) {
 	m := sshtest.New(hosttest.Working)
 	h, _, _ := newHost(t, m, config())
 
-	require.NoError(t, h.Drain(t.Context()))
+	require.NoError(t, h.Drain(t.Context(), model.DrainNote{}))
 	got, err := h.Status(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, model.HostDraining, got.State)

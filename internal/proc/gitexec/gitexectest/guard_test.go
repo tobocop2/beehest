@@ -1,6 +1,7 @@
 package gitexectest_test
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -75,4 +76,29 @@ func TestUnconfined_GitRunsWithNoEnforcerInAClone(t *testing.T) {
 	require.NoError(t, out.SetupErr)
 	assert.Zero(t, out.ExitCode, out.Stderr)
 	assert.FileExists(t, other)
+}
+
+func TestFollowIdentityNote_RemovesTheNameAndTheEmailFromTheFileOfTheText(t *testing.T) {
+	t.Parallel()
+
+	file := filepath.Join(t.TempDir(), "config")
+	require.NoError(t, os.WriteFile(file, []byte("[core]\n\tbare = false\n[user]\n\tname = Wrong\n\temail =\n"), 0o600))
+
+	note := "Set both. If the file " + file + " holds one, remove it there with a text editor."
+	named, err := gitexectest.FollowIdentityNote(note)
+	require.NoError(t, err)
+	assert.Equal(t, file, named)
+
+	held, err := os.ReadFile(file) //nolint:gosec // G304: a file of the temporary folder of the test
+	require.NoError(t, err)
+	assert.Equal(t, "[core]\n\tbare = false\n[user]\n", string(held))
+
+	named, err = gitexectest.FollowIdentityNote("no file here")
+	require.NoError(t, err)
+	assert.Empty(t, named)
+
+	require.NoError(t, os.Remove(file))
+
+	_, err = gitexectest.FollowIdentityNote(note)
+	require.ErrorIs(t, err, os.ErrNotExist)
 }

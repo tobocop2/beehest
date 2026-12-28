@@ -147,6 +147,7 @@ type PullFactsRead interface {
 // OpenPullsRead is the typed list read of the open pull requests.
 // OpenPulls returns the open pull requests of the base branch, in the order of the forge, or every open pull request when base is empty. A base with none gives an empty list.
 // A pull request that lacks the number, the head branch or the base branch is a hole. The list still holds it, and the error joins one *model.IncompletePull for each hole.
+// A pull request that does not say which repository holds its head is model.ErrHeadUnknown, also beside a hole.
 // Each pull request carries the association of its author. A failed read returns no list, and a list that the forge cuts short is a failed read.
 type OpenPullsRead interface {
 	OpenPulls(ctx context.Context, base string) ([]model.OpenPull, error)
@@ -160,8 +161,9 @@ type MergedPullsRead interface {
 // MergedPullsLimit is the most merged pull requests that MergedPulls reads.
 const MergedPullsLimit = 500
 
-// HistoryReads list the pull requests of an item in every state, each with its number, title, body, state, head and base branch, merge and close time, and the association of its author.
+// HistoryReads list the pull requests of an item in every state, each with its number, title, body, state, head and base branch, merge and close time, whether its head is in another repository, and the association of its author.
 // BranchPulls lists those whose head is the branch. SearchPulls lists those that the search words of the forge find. A failed read, or a list that the forge cuts short, is an error.
+// A pull request that opens during the read can give another one twice, so a caller that counts them counts each number once.
 type HistoryReads interface {
 	BranchPulls(ctx context.Context, branch string) ([]model.PullRequest, error)
 	SearchPulls(ctx context.Context, words string) ([]model.PullRequest, error)

@@ -193,14 +193,19 @@ func runRunExecutions_ListsTheEndedExecutionsOfOneRunInTheOrderOfTheirStarts(t *
 
 	require.NoError(t, held.StartCall(ctx, aCall("running", "r", "12", "agent:fix#3", epoch)))
 
-	got, err := held.RunExecutions(ctx, "r")
+	got, running, err := held.RunExecutions(ctx, "r")
 
 	require.NoError(t, err)
+	assert.True(t, running, "the run has an execution that this process runs")
 	assert.Equal(t, []Execution{
 		{ID: "first", Run: "r", Name: "agent:fix#1", At: epoch, Session: "s", Cost: sql.NullFloat64{Float64: 2, Valid: true}},
 		{ID: "second", Run: "r", Name: "agent:fix#2", At: epoch.Add(time.Second), Session: "s", Cost: sql.NullFloat64{Float64: 2, Valid: true}},
 	}, got)
 	assert.Equal(t, Sum{Dollars: 4}, SumOf(got))
+
+	_, running, err = held.RunExecutions(ctx, "q")
+	require.NoError(t, err)
+	assert.False(t, running, "an execution of another run does not count")
 }
 
 func TestSpendSince_EveryCallThatThisProcessRunsIsKnown(t *testing.T) {

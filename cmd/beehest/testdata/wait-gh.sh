@@ -5,6 +5,7 @@
 # Any other call fails, so `gh version` stays a refusal.
 case "$1 $2" in
   "pr list") echo '[]'; exit 0 ;;
+  "api graphql") echo '[{"data":{"repository":{"list":{"totalCount":0,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]}}}}]'; exit 0 ;;
   "api user") echo runner; exit 0 ;;
 esac
 for arg in "$@"; do

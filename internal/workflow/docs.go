@@ -166,6 +166,8 @@ pr_open.body: the body of the pull request, written as given. A pull request tha
 pr_open.parent: the id of the item that this item depends on. When its pull request is open, the base is the branch of the parent, and the pull request links into the stack of the parent if the forge has native stacks. A parent that merged links nothing. A parent with no pull request fails the call.
 pr_open.forbid_text: the list of RE2 patterns that no line of the title or the body may match.
 pr_open.name: the suffix of the name of the step in the record.
+remote_branch.id: the id of the item whose branch the call reads. It is the item of the run when left out.
+remote_branch.name: the suffix of the name of the step in the record.
 pr_read.id: the id of the item whose pull request the call reads. It is the item of the run when left out.
 pr_read.name: the suffix of the name of the step in the record.
 pr_fetch.pr: the number of the pull request whose head the call fetches. It is 1 or more.

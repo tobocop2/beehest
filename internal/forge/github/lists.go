@@ -12,12 +12,12 @@ import (
 const (
 	pageOf       = "first:100,after:$endCursor"
 	pagedList    = "totalCount pageInfo{hasNextPage endCursor} nodes"
-	historyNode  = "{number title body state headRefName baseRefName mergedAt closedAt " + authorNode + "}"
+	historyNode  = "{number title body state headRefName baseRefName mergedAt closedAt " + authorNode + " isCrossRepository}"
 	newestFirst  = "orderBy:{field:CREATED_AT,direction:DESC}"
 	repositoryOf = "repository(owner:$o,name:$n)"
 
 	openPullsQuery = "query($o:String!,$n:String!,$b:String,$endCursor:String){" + repositoryOf + "{list:pullRequests(states:OPEN,baseRefName:$b," + newestFirst + "," + pageOf + "){" +
-		pagedList + "{number headRefName baseRefName labels(first:100){nodes{name}} reviewDecision " + authorNode + " isDraft title}}}}"
+		pagedList + "{number headRefName baseRefName labels(first:100){nodes{name}} reviewDecision " + authorNode + " isDraft title isCrossRepository}}}}"
 	branchPullsQuery = "query($o:String!,$n:String!,$h:String!,$endCursor:String){" + repositoryOf + "{list:pullRequests(headRefName:$h," + newestFirst + "," + pageOf + "){" +
 		pagedList + historyNode + "}}}"
 	searchPullsQuery = "query($q:String!,$endCursor:String){" + searchedList + "{... on PullRequest" + historyNode + "}}}"

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -30,7 +31,8 @@ type pullForge struct {
 	openBases []string
 	state     string
 	drafts    []draftCall
-	asked     [][]string
+	// branches holds the branch of each call of BranchPulls.
+	branches []string
 	// refs and refsErr are the answer of ClosingRefs.
 	refs    model.ClosingRefs
 	refsErr error
@@ -94,18 +96,40 @@ type draftCall struct {
 	draft bool
 }
 
-func (f *pullForge) PRList(_ context.Context, _ int, args ...string) ([]model.PullRequest, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
+// inList gives each row the state of its list and a head in this repository, as the read of a branch gives them. A row that sets one of them keeps it.
+func inList(state string, rows []model.PullRequest) []model.PullRequest {
+	out := slices.Clone(rows)
 
-	f.asked = append(f.asked, args)
+	for i := range out {
+		if out[i].State == nil {
+			out[i].State = &state
+		}
 
-	for i, arg := range args {
-		if arg == "--state" {
-			return f.listed[args[i+1]], f.listErr
+		if out[i].CrossRepository == nil {
+			out[i].CrossRepository = new(bool)
 		}
 	}
 
+	return out
+}
+
+// BranchPulls gives the rows of every state, and keeps the branch of each call. listErr fails the read.
+func (f *pullForge) BranchPulls(_ context.Context, branch string) ([]model.PullRequest, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.branches = append(f.branches, branch)
+
+	var rows []model.PullRequest
+	for _, state := range []string{"open", "merged", "closed"} {
+		rows = append(rows, inList(strings.ToUpper(state), f.listed[state])...)
+	}
+
+	return rows, f.listErr
+}
+
+// PRList finds no pull request that names an item. listErr fails the search.
+func (f *pullForge) PRList(context.Context, int, ...string) ([]model.PullRequest, error) {
 	return nil, f.listErr
 }
 
@@ -162,7 +186,7 @@ func TestPulls_PullReadsThePullRequestOnTheBranchOfTheItem(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 7, standing.Number)
 	assert.Equal(t, "abc", standing.Head)
-	assert.Equal(t, []string{"--head", "bb-1", "--state", "open", "--json", "number"}, f.asked[0])
+	assert.Equal(t, []string{"bb-1"}, f.branches, "one read of the branch finds the pull request")
 }
 
 func TestPulls_PullFindsAMergedPullRequestWhenNoneIsOpen(t *testing.T) {

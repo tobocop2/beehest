@@ -381,7 +381,7 @@ func checkWorkRoot(ctx context.Context, c check, h host.Host) {
 // drainer is the drain of a provider: Drain refuses new jobs and Resume takes them again. It is not in host.Host, because no run calls it.
 // Every provider has it, and the suite asserts it on the adapter.
 type drainer interface {
-	Drain(ctx context.Context) error
+	Drain(ctx context.Context, note model.DrainNote) error
 	Resume(ctx context.Context) error
 }
 
@@ -413,7 +413,7 @@ func checkDrain(ctx context.Context, c check, h host.Host) {
 	c.r.Helper()
 
 	withDrain(c, h, func(d drainer) {
-		c.noError(d.Drain(ctx), "Drain")
+		c.noError(d.Drain(ctx, model.DrainNote{By: "ana@desk", Reason: "kernel update"}), "Drain")
 		c.equal(status(ctx, c, h).State, model.HostDraining, "state after Drain")
 		c.noError(d.Resume(ctx), "Resume")
 		c.equal(status(ctx, c, h).State, model.HostUp, "state after Resume")
@@ -524,7 +524,7 @@ func checkHostFails(r Reporter, h host.Host, owning bool) {
 	checkJobCallsFail(ctx, c, h)
 
 	withDrain(c, h, func(d drainer) {
-		c.isError(d.Drain(ctx), "Drain")
+		c.isError(d.Drain(ctx, model.DrainNote{}), "Drain")
 		c.isError(d.Resume(ctx), "Resume")
 	})
 

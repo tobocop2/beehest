@@ -46,6 +46,7 @@ func TestStatus_HostsPrintTheWordOfEveryVerdict(t *testing.T) {
 
 	for verdict, want := range map[host.VerdictWord]string{
 		host.VerdictDraining:   "h  ssh  draining  load",
+		host.VerdictReserved:   "h  ssh  reserved  load",
 		host.VerdictOverloaded: "h  ssh  overloaded  load",
 		host.VerdictUnderused:  "h  ssh  underused: jobs wait and the load is low; raise slots  load",
 		host.VerdictBusy:       "h  ssh  busy  load",
@@ -142,4 +143,58 @@ func TestStatus_HostsThatCannotBeBuiltFailTheList(t *testing.T) {
 
 	assert.Equal(t, 1, code)
 	assert.Contains(t, stderr, "fake failure")
+}
+
+func TestStatus_AReservedHostShowsTheJobInTextAndJSON(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		whole      host.WholeHost
+		text, json string
+	}{
+		"has it":            {host.WholeHost{Job: "beehest-a"}, "\n  beehest-a has the whole host\n", `"whole_host":{"job":"beehest-a","waiting":false}`},
+		"waits for it":      {host.WholeHost{Job: "beehest-a", Waiting: true}, "\n  beehest-a waits for the whole host, so no other job starts\n", `"whole_host":{"job":"beehest-a","waiting":true}`},
+		"no name on record": {host.WholeHost{}, "\n  a job with no name on record has the whole host\n", `"whole_host":{"waiting":false}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			reading := answeredHost("box", host.VerdictReserved)
+			reading.WholeHost = &tc.whole
+
+			rig := newRig(t)
+			rig.steering.hosts = []host.Reading{reading}
+
+			code, stdout, stderr := rig.execute(t.Context(), "status")
+			require.Equal(t, 0, code, stderr)
+			assert.Contains(t, stdout, "box  ssh  reserved  load")
+			assert.Contains(t, stdout, tc.text)
+
+			code, stdout, stderr = rig.execute(t.Context(), "status", "--json")
+			require.Equal(t, 0, code, stderr)
+			assert.Contains(t, stdout, tc.json)
+		})
+	}
+}
+
+func TestHostDrain_AHostileNoteIsOneQuotedLine(t *testing.T) {
+	t.Parallel()
+
+	note := model.ParseDrainNote("2026-12-27T09:10:00Z ana@desk \x1b[31mred\nnext " + strings.Repeat("a", 10000))
+	reading := answeredHost("box", host.VerdictDraining)
+	reading.Drain = &host.Drain{By: note.By, Since: &note.Since, Reason: note.Reason, Text: note.String()}
+
+	rig := newRig(t)
+	rig.steering.hosts = []host.Reading{reading}
+
+	code, stdout, stderr := rig.execute(t.Context(), "status")
+	require.Equal(t, 0, code, stderr)
+
+	reason := "[31mred next " + strings.Repeat("a", 200-len("[31mred next "))
+	assert.Contains(t, stdout, "\n  drained by ana@desk since 2026-12-27 09:10 UTC: \""+reason+"\"\n")
+	assert.NotContains(t, stdout, "\x1b")
+
+	code, stdout, stderr = rig.execute(t.Context(), "status", "--json")
+	require.Equal(t, 0, code, stderr)
+	assert.Contains(t, stdout, `"drain":{"by":"ana@desk","since":"2026-12-27T09:10:00Z","reason":"`+reason+`"}`)
 }

@@ -7,6 +7,7 @@ import (
 	"os/signal"
 	"runtime/debug"
 	"syscall"
+	"time"
 
 	"github.com/tobocop2/beehest/internal/ci/githubactions"
 	"github.com/tobocop2/beehest/internal/cli"
@@ -57,6 +58,7 @@ func buildInfo(env map[string]string, version string, flow cli.Flow) cli.BuildIn
 		RunnerSkills: runnerSkills(table, os.UserHomeDir),
 		Registry:     table.registry(),
 		Items:        table.itemOpener(),
+		Hosts:        hostDrains{table: table, by: person, now: time.Now},
 		Doctor:       newDoctor(table, newSecurityRunner()),
 		Flow:         flow,
 		Agents:       initAgents(agentEntries(nil)),

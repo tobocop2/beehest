@@ -74,7 +74,9 @@ var goldenRecorded = map[string]string{
 	"core23.agent19.tracker6.forge23.land17.gate10.host1.round10": "2a86ccc179e66652bf82bab40b892cdb11301631d016d31a43eaf5ef8642715f",
 	// The inbox module owns the steps that send and take messages, and a take is one recorded step.
 	"core23.agent19.tracker6.forge23.land17.gate10.host1.round10.inbox1": "c0f41c199155d95eb06a188fd7caf0c8ade413afeb1026f49228a0b3b05bcb96",
-	"core23.agent19.tracker6.forge23.land18.gate10.host1.round10.inbox1": "c0f41c199155d95eb06a188fd7caf0c8ade413afeb1026f49228a0b3b05bcb96",
+	// The remote_branch step is a new kind and no old run records it, so the entry is rewritten and the forge version stays.
+	// The pr_read result gained the field `head`. An older record reads it empty through prReadZeros, so the entry is rewritten again and the forge version stays.
+	"core23.agent19.tracker6.forge23.land18.gate10.host1.round10.inbox1": "acc84d053d3a3c5540d910de8aed70e8b147cb47fe13dbbaa410dd6c49acbec3",
 }
 
 // goldenDigest is the digest of the base lists, the shapes and the kinds. It covers each golden list of the step tests, not only the lists of goldenFlow.

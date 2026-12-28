@@ -24,6 +24,7 @@ const (
 var errForge = errors.New("the forge failed")
 
 // world is a forge that answers the lookup (found), the list of merged pull requests (merged) and the view of a given number (view), and records each write.
+// As the real forge does, it refuses a lookup that fills its limit.
 type world struct {
 	found, merged          []model.PullRequest
 	view                   model.PullRequest
@@ -51,11 +52,15 @@ func (w *world) PRView(_ context.Context, _ int, fields ...string) (model.PullRe
 	return w.view, w.failView
 }
 
-func (w *world) PRList(_ context.Context, _ int, args ...string) ([]model.PullRequest, error) {
+func (w *world) PRList(_ context.Context, limit int, args ...string) ([]model.PullRequest, error) {
 	w.listed = append(w.listed, args)
 
 	if slices.Contains(args, "merged") {
 		return w.merged, w.failMerged
+	}
+
+	if len(w.found) >= limit {
+		return nil, errors.New("the list fills its limit")
 	}
 
 	return w.found, w.failFind
@@ -104,7 +109,81 @@ func (w *world) CommitsAhead(_ context.Context, base, head string) (int, error) 
 func text(s string) *string { return &s }
 
 func pull(number int, state string) model.PullRequest {
-	return model.PullRequest{Number: number, State: text(state)}
+	return model.PullRequest{Number: number, State: text(state), CrossRepository: new(bool)}
+}
+
+// otherPull is a pull request whose head is in another repository.
+func otherPull(number int, state string) model.PullRequest {
+	other := true
+
+	return model.PullRequest{Number: number, State: text(state), CrossRepository: &other}
+}
+
+func TestRun_APullRequestOfAnotherRepositoryIsNotTheIntegrationPullRequest(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		found []model.PullRequest
+		want  int
+	}{
+		"beside the open one":   {found: []model.PullRequest{otherPull(66, "OPEN"), pull(5, "OPEN")}, want: 5},
+		"beside the merged one": {found: []model.PullRequest{otherPull(66, "OPEN"), pull(4, "MERGED")}, want: 4},
+		"alone":                 {found: []model.PullRequest{otherPull(66, "OPEN")}, want: 21},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			w := &world{found: tc.found, merged: []model.PullRequest{item(7, "Fix it", "x")}, nextPR: 21}
+
+			got, err := roundintegration.Run(t.Context(), w, request())
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.PR)
+		})
+	}
+
+	_, err := roundintegration.Run(t.Context(), &world{found: []model.PullRequest{{Number: 5, State: text("OPEN")}}}, request())
+
+	require.ErrorIs(t, err, model.ErrHeadUnknown)
+}
+
+func TestRun_TheSearchAsksInWhichRepositoryTheHeadIs(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		req  roundintegration.Request
+		want string
+	}{
+		"with no title": {req: request(), want: "number,state,body,isCrossRepository"},
+		"with a title":  {req: titledRequest(), want: "number,state,body,isCrossRepository,title"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			w := &world{found: []model.PullRequest{pull(5, "OPEN")}}
+
+			_, err := roundintegration.Run(t.Context(), w, tc.req)
+
+			require.NoError(t, err)
+			assert.Equal(t, []string{"--state", "all", "--head", round, "--base", trunk, "--json", tc.want}, w.listed[0])
+		})
+	}
+}
+
+func TestRun_FindsTheIntegrationPullRequestBesideAHundredOfAnotherRepository(t *testing.T) {
+	t.Parallel()
+
+	w := &world{}
+	for number := range 100 {
+		w.found = append(w.found, otherPull(number+100, "OPEN"))
+	}
+
+	w.found = append(w.found, pull(5, "OPEN"))
+
+	got, err := roundintegration.Run(t.Context(), w, request())
+
+	require.NoError(t, err)
+	assert.Equal(t, 5, got.PR)
 }
 
 func item(number int, title, branch string) model.PullRequest {
@@ -319,7 +398,7 @@ func TestRun_WritesNothingWhenTheBodyIsAlreadyTheOneTheMergedPullRequestsGive(t 
 func TestRun_TheListOfMergedPullRequestsIsAskedForTheRoundBranch(t *testing.T) {
 	t.Parallel()
 
-	w := &world{found: []model.PullRequest{{Number: 7, State: text("OPEN"), Body: "old"}}}
+	w := &world{found: []model.PullRequest{{Number: 7, State: text("OPEN"), Body: "old", CrossRepository: new(bool)}}}
 
 	_, err := roundintegration.Run(t.Context(), w, request())
 
@@ -435,7 +514,7 @@ func TestBody_ManySyncsAreNumberedOnOneLine(t *testing.T) {
 
 // titled is a pull request that is open with the title and the body that it has now.
 func titled(number int, title, body string) model.PullRequest {
-	return model.PullRequest{Number: number, State: text("OPEN"), Title: title, Body: body}
+	return model.PullRequest{Number: number, State: text("OPEN"), Title: title, Body: body, CrossRepository: new(bool)}
 }
 
 func titledRequest() roundintegration.Request {
@@ -516,7 +595,7 @@ func TestRun_WritesNoTitleAndAsksForNoTitleWhenTheRequestHasNoTitleText(t *testi
 
 	require.NoError(t, err)
 	assert.Empty(t, w.titles)
-	assert.NotContains(t, w.listed[0], "number,state,body,title")
+	assert.NotContains(t, w.listed[0][len(w.listed[0])-1], "title")
 
 	byNumber := &world{view: titled(0, "Integration round s1", "")}
 	req := request()

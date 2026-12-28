@@ -17,7 +17,7 @@ import (
 func pullBy(t *testing.T, number int, branch, author, decision string) model.PullRequest {
 	t.Helper()
 
-	text, err := json.Marshal(map[string]any{"number": number, "headRefName": branch, "reviewDecision": decision, "author": map[string]string{"login": author}})
+	text, err := json.Marshal(map[string]any{"number": number, "headRefName": branch, "reviewDecision": decision, "author": map[string]string{"login": author}, "isCrossRepository": false})
 	require.NoError(t, err)
 
 	var pull model.PullRequest
@@ -93,7 +93,7 @@ func TestExampleRank_OurOwnPullRequestWithAReviewRequestIsNotOthersWork(t *testi
 	t.Parallel()
 
 	var own model.PullRequest
-	require.NoError(t, json.Unmarshal([]byte(`{"number":1,"headRefName":"72","reviewDecision":"REVIEW_REQUIRED","author":{"login":"owner"},"reviewRequests":[{"login":"someone"}]}`), &own))
+	require.NoError(t, json.Unmarshal([]byte(`{"number":1,"headRefName":"72","reviewDecision":"REVIEW_REQUIRED","author":{"login":"owner"},"reviewRequests":[{"login":"someone"}],"isCrossRepository":false}`), &own))
 
 	got := rankedBy(t,
 		[]model.Item{queueItem("71", model.SeverityP3), queueItem("72", model.SeverityP3), queueItem("73", model.SeverityP3)},

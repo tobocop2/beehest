@@ -45,7 +45,7 @@ func loadProject(t *testing.T) config.Config {
 		Trackers: map[model.TrackerName]*config.Entry{storegithub.Tracker: github()},
 		Claims:   map[model.ClaimsName]*config.Entry{local.Claims: {}},
 		Forges:   map[model.ForgeName]*config.Entry{forgegithub.Name: github()},
-		Hosts:    map[model.HostProvider]*config.Entry{ssh.Name: {Admission: true, Block: &block}},
+		Hosts:    map[model.HostProvider]*config.Entry{ssh.Name: {Admission: true, WholeHost: true, Block: &block}},
 		Agents:   map[model.Agent]*config.Entry{claude.Name: {Windows: claude.New(nil).Profile().Windows}},
 	}
 

@@ -17,6 +17,9 @@ import (
 // listLimit is the most pull requests that one list call reads.
 const listLimit = 100
 
+// findLimit is the most pull requests from the round branch into the trunk that the search reads, in any repository. The forge refuses a list that fills it.
+const findLimit = 1000
+
 // StateOpen is the state of an open pull request. StateUnknown is the state of a pull request with no state field.
 // StateEmpty is the state of a round branch that holds no commit the trunk lacks: no pull request exists and the number is 0.
 const (
@@ -168,7 +171,7 @@ func renderTitle(req Request, merged []model.PullRequest) string {
 	return strings.ReplaceAll(req.Title, countPlaceholder, strconv.Itoa(len(items)))
 }
 
-// find reads the pull request that the number names, or looks for the one from the round branch into the trunk: an open one first, then a merged one.
+// find reads the pull request that the number names, or looks for the one from the round branch of this repository into the trunk: an open one first, then a merged one.
 // A zero Number in the result means there is none.
 func find(ctx context.Context, forge Forge, req Request) (model.PullRequest, error) {
 	if req.PR != 0 {
@@ -178,12 +181,14 @@ func find(ctx context.Context, forge Forge, req Request) (model.PullRequest, err
 		return pull, err
 	}
 
-	found, err := forge.PRList(ctx, listLimit, "--state", "all", "--head", req.Base, "--base", req.Into, "--json", listFields(req))
+	found, err := forge.PRList(ctx, findLimit, "--state", "all", "--head", req.Base, "--base", req.Into, "--json", listFields(req))
 	if err != nil {
 		return model.PullRequest{}, err
 	}
 
-	return firstOpenOrMerged(found, req.OpenOnly), nil
+	here, err := model.HeadsHere(found)
+
+	return firstOpenOrMerged(here, req.OpenOnly), err
 }
 
 // viewFields are the fields of the read by number. The title is among them when the request writes the title, so the title now is known for the compare.
@@ -199,9 +204,9 @@ func viewFields(req Request) []string {
 
 // listFields are the fields of the search by branch, with the title when the request writes the title.
 func listFields(req Request) string {
-	fields := "number,state,body"
+	fields := "number,state,body,isCrossRepository"
 	if req.Title != "" {
-		fields = "number,state,body,title"
+		fields = "number,state,body,isCrossRepository,title"
 	}
 
 	return fields

@@ -247,7 +247,7 @@ A `mktemp` with no path writes to the temporary folder of the user on macOS, not
 
 The scrub drops `GIT_CONFIG_GLOBAL` by name. The engine writes the git variables to a file `sandbox-env.sh` in the run folder and names it in `CLAUDE_ENV_FILE`; the CLI sources the file in its shell after the scrub. The run folder holds only that file. The run folder is in the temporary folder of the engine, which the sandbox reads by default; the `allowRead` entry for the file matters only when the run folder is under the home folder.
 
-With no global config, the clone has no `user.name` or `user.email`. The engine reads both with its own git at the worktree and sets `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL` in the child environment and in the env file. If either value is empty, the step does not start, and the note names `git config user.email`. The engine commits with the same two values when it commits a returned message (see [workflow-files.md](workflow-files.md)). The shell gets no credential: a push from the shell still fails.
+With no global config, the clone has no `user.name` or `user.email`. The engine reads both with its own git at the worktree and sets `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL` in the child environment and in the env file. If either value is empty, the step does not start, and the note names `git config --global user.email`. A value in the config file of the clone goes before the global one, also an empty one, so the note names that file too. The engine commits with the same two values when it commits a returned message (see [workflow-files.md](workflow-files.md)). The shell gets no credential: a push from the shell still fails.
 
 ### The Go module cache
 
@@ -302,7 +302,7 @@ The step ends as `not-started`, with a note, when:
 - the Claude Code version is below the minimum;
 - the version cannot be read;
 - git has no `user.name` or no `user.email` at the worktree.
-- the git config of the clone holds a setting outside the allow list (see [The git of the engine](#the-git-of-the-engine)). The note names each setting and the `git config --unset` command that removes it. A plan without the deny of the hooks folder never starts.
+- the git config of the clone holds a setting outside the allow list (see [The git of the engine](#the-git-of-the-engine)). The note names each setting and the file that holds it. A plan without the deny of the hooks folder never starts.
 
 A Claude Code that does not know a sandbox key ignores it and exits with code 0, so the minimum version is the only guard.
 
@@ -341,6 +341,22 @@ If the host is a loopback address, its port joins the loopback list of the plan.
 Write the host as `127.0.0.1` or `localhost`. For `localhost` in another form, such as `LOCALHOST`, for `0.0.0.0`, and for a short address, such as `127.1`, no port opens and the note says so. The same holds for a base URL whose host or port beehest cannot read, such as one with `${NAME}` as its host or port. The note holds no part of the base URL. For a hexadecimal address, such as `0x7f.1`, no port opens and the step gets no note. A provider on `[::1]` works on macOS only: on Linux its port opens, but the bridge of the sandbox carries IPv4 only.
 
 If the call fails, or its answer cannot be read, the step starts with no loopback port, and its note says so. The note leaves out the error text of OpenCode, because OpenCode can print the whole config there, with the keys in it.
+
+### A model server of your own
+
+A Codex or Gemini runner can name the address of its model server with `base_url`, and the variable that holds its key with `api_key_env`. beehest gives Gemini the address in `GOOGLE_GEMINI_BASE_URL` and the key in `GEMINI_API_KEY`; with no `api_key_env`, the key is a fixed placeholder. beehest gives Codex the address as a model provider on its command line, and the key only in the variable that `api_key_env` names. The key is in no process argument and no workflow file, and the logs and the store redact it. The shell of the step can read it. The step can call every route of that server that the key allows.
+
+A Gemini runner with `base_url` needs the sandbox: a step with no sandbox does not start. Gemini uses the address only with the login method `gemini-api-key`, and beehest sets that method for a step with a sandbox.
+
+For a confined step, the rule for the network is this:
+
+- If the host of `base_url` is this machine (`127.0.0.1`, `localhost`, or `[::1]`), the step reaches its port and no other port of the machine. The CLI calls it directly, not through the proxy. The step needs no `network` entry. Do not add the host to `network`: the proxy would then connect to every port of the machine.
+- If the host is another machine, `base_url` opens nothing. Name the host in `sandbox(network = [...])` of the step.
+- Forms of this machine that do not open a port, such as `0.0.0.0`, `LOCALHOST` and `127.1`, are refused when the config loads.
+
+On Linux, a step with a loopback port needs bubblewrap, and `[::1]` does not work there, because the bridge of the sandbox carries IPv4 only. On macOS, the port also opens on the other addresses of this host, as [OpenCode and its own server](#opencode-and-its-own-server) says. Codex has no sandbox in beehest, so a Codex step runs with `sandbox = "off"`.
+
+Claude runners refuse `base_url`. An OpenCode runner refuses it too: OpenCode reads the address from its own `opencode.json`.
 
 ## The gate under the sandbox
 
@@ -559,7 +575,7 @@ With the sandbox on, the gate on this machine runs under the enforcer (see [The 
 
 A linked work tree shares objects and refs with the repository that it is linked to, and a commit needs them. The shell of the agent can move any branch of that repository, for example with `git update-ref`. After the run, the engine compares the folder of a read-only step with its start and adds a violation line when HEAD or a tracked file changed.
 
-Each item has its own lane clone. The lane clone is a `git clone --no-hardlinks --no-checkout` of the clone of the project, kept beside it as `<state>/repos/<project>.lane.<item>`, and the work tree of the item is a linked work tree of the lane clone. Beehest makes the clone in the folder `<state>/repos/<project>.new.<item>`, which no step can write, and renames it when it is complete. It holds its own copy of the git objects, so an open item needs that much disk, and when the project has a host block, `host.disk_floor_gb` refuses a new item when the free space is under the floor. Its `origin` is the address of the remote, and a fetch of the project copies the remote branches into each lane. A move of a branch in one lane changes no other lane and not the clone of the project. A work tree of the old layout, linked to the clone of the project, is refused with the `git worktree remove` command that removes it.
+Each item has its own lane clone. The lane clone is a `git clone --no-hardlinks --no-checkout` of the clone of the project, kept beside it as `<state>/repos/<project>.lane.<item>`, and the work tree of the item is a linked work tree of the lane clone. Beehest makes the clone in the folder `<state>/repos/<project>.new.<item>`, which no step can write, and renames it when it is complete. It holds its own copy of the git objects, so an open item needs that much disk, and when the project has a host block, `host.disk_floor_gb` refuses a new item when the free space is under the floor. Its `origin` is the address of the remote, and a fetch of the project copies the remote branches into each lane. A move of a branch in one lane changes no other lane and not the clone of the project. A work tree of the old layout, linked to the clone of the project, is refused, and the error names the folder to move away.
 
 The lane stays after the release of the item, because it holds the commits of the item that no push has sent. A later run of the item uses the same lane. A lane costs about one git folder of the project (26 MB for this repository). To remove the lane of an item that is done, push or drop its commits, then delete the folder `<state>/repos/<project>.lane.<item>`.
 

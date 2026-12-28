@@ -14,6 +14,7 @@ var (
 	errParentNoPull = errors.New("the parent item has no pull request")
 	errBaseMoved    = errors.New("the stack link moved the base of the bottom pull request")
 	errNoBase       = errors.New("the forge returned no base branch")
+	errNoState      = errors.New("the forge did not give the state of the pull request")
 	errStillStacked = errors.New("the unstack left the pull request in its stack")
 )
 
@@ -79,32 +80,39 @@ func wantedPull(ctx context.Context, built forge.Forge, item string, req flow.Op
 }
 
 // parentPull returns the number of the open pull request of the parent item, 0 for no parent or one that merged, and an error for a parent with no pull request.
+// Only a pull request whose head is in the repository counts: the branch of a fork is no base for a stack.
 func parentPull(ctx context.Context, built forge.Forge, parent string) (int, error) {
 	if parent == "" {
 		return 0, nil
 	}
 
-	open, err := listed(ctx, built, parent, "open")
-	if err != nil || open != 0 {
-		return open, err
-	}
-
-	merged, err := listed(ctx, built, parent, "merged")
+	rows, err := pullsHere(ctx, built, parent)
 	if err != nil {
 		return 0, err
 	}
 
-	if merged == 0 {
-		return 0, fmt.Errorf("%w: %s", errParentNoPull, parent)
+	open, err := numberIn(rows, parent, "open")
+	if err != nil || open != 0 {
+		return open, err
 	}
 
-	return 0, nil
+	merged, err := numberIn(rows, parent, "merged")
+	if err == nil && merged == 0 {
+		err = fmt.Errorf("%w: %s", errParentNoPull, parent)
+	}
+
+	return 0, err
 }
 
 // openedPull returns the open pull request on the branch of the item, and whether this call opened it. A new pull request gets the wanted body.
-// An open pull request is not written: it keeps its base, its title and its body.
+// An open pull request is not written: it keeps its base, its title and its body. One from a fork is not the pull request of the item.
 func openedPull(ctx context.Context, built forge.Forge, opener forge.Opener, item string, want model.NewPull) (number int, created bool, err error) {
-	number, err = listed(ctx, built, item, "open")
+	rows, err := pullsHere(ctx, built, item)
+	if err != nil {
+		return 0, false, err
+	}
+
+	number, err = numberIn(rows, item, "open")
 	if err != nil || number != 0 {
 		return number, false, err
 	}

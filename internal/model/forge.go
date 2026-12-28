@@ -2,6 +2,7 @@ package model
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -116,7 +117,9 @@ type PullRequest struct {
 	ClosedAt       *string     `json:"closedAt"`
 	UpdatedAt      string      `json:"updatedAt"`
 	HeadRepository *repository `json:"headRepository"`
-	Author         Account     `json:"author"`
+	// CrossRepository is true when the head branch is in another repository than the base, such as a fork. The name of that branch then says nothing about a branch of this repository.
+	CrossRepository *bool   `json:"isCrossRepository"`
+	Author          Account `json:"author"`
 	// AuthorAssociation is how the author stands to the repository. Only a GraphQL read gives it: gh pr list and gh pr view have no such field.
 	AuthorAssociation Association `json:"authorAssociation"`
 	// Listed is true when the project lists the author. No answer of a forge sets it.
@@ -128,6 +131,36 @@ type PullRequest struct {
 	Comments       []pullComment   `json:"comments"`
 	Reviews        []pullReview    `json:"reviews"`
 	ReviewRequests []reviewRequest `json:"reviewRequests"`
+}
+
+// ErrHeadUnknown is the error of a pull request whose answer does not say in which repository its head is.
+var ErrHeadUnknown = errors.New("the forge did not give the repository of the head of the pull request")
+
+// HeadHere is true when the head branch is in the repository of the base. An answer that leaves it out is an error that matches ErrHeadUnknown.
+func (p PullRequest) HeadHere() (bool, error) {
+	if p.CrossRepository == nil {
+		return false, fmt.Errorf("%w: pull request %d", ErrHeadUnknown, p.Number)
+	}
+
+	return !*p.CrossRepository, nil
+}
+
+// HeadsHere returns the pull requests whose head branch is in the repository of the base, in the same order. One answer that leaves it out fails the whole list.
+func HeadsHere(rows []PullRequest) ([]PullRequest, error) {
+	var here []PullRequest
+
+	for _, row := range rows {
+		own, err := row.HeadHere()
+		if err != nil {
+			return nil, err
+		}
+
+		if own {
+			here = append(here, row)
+		}
+	}
+
+	return here, nil
 }
 
 // PullFacts is the typed read of one pull request: its number, state, head commit, base branch, author login and assignee logins,
@@ -328,6 +361,8 @@ type OpenPull struct {
 	ReviewDecision string
 	// Association is how the author of the pull request stands to the repository. A list that does not give it leaves it empty, which counts as foreign.
 	Association Association
+	// CrossRepository is true when the head branch is in another repository than the base. Nil means that the list did not give it, and Check refuses that.
+	CrossRepository *bool
 	// Listed is true when the project lists the author.
 	Listed bool
 }
@@ -343,7 +378,7 @@ type MergedPull struct {
 func (p PullRequest) Open() OpenPull {
 	open := OpenPull{
 		Number: p.Number, Branch: Deref(p.HeadRefName), Base: Deref(p.BaseRefName), Author: p.Author.Login,
-		Draft: p.IsDraft != nil && *p.IsDraft, Title: p.Title, ReviewDecision: Deref(p.ReviewDecision), Association: p.AuthorAssociation, Listed: p.Listed,
+		Draft: p.IsDraft != nil && *p.IsDraft, Title: p.Title, ReviewDecision: Deref(p.ReviewDecision), Association: p.AuthorAssociation, CrossRepository: p.CrossRepository, Listed: p.Listed,
 	}
 
 	for _, one := range p.Labels {
@@ -353,8 +388,23 @@ func (p PullRequest) Open() OpenPull {
 	return open
 }
 
-// Check is nil when the pull request holds a number, a head branch and a base branch. Else it is an IncompletePull that names each missing field.
+// Check is nil when the pull request holds a number, a head branch, a base branch and the repository of its head. Else it is an IncompletePull that names each missing field.
+// With no repository of the head it is ErrHeadUnknown, which is no IncompletePull, so a caller that goes on with incomplete rows stops for it.
 func (p OpenPull) Check() error {
+	if p.CrossRepository == nil {
+		return fmt.Errorf("%w: pull request %d", ErrHeadUnknown, p.Number)
+	}
+
+	missing := p.missing()
+	if len(missing) == 0 {
+		return nil
+	}
+
+	return &IncompletePull{Facts: PullFacts{Number: p.Number, Base: p.Base}, Missing: missing}
+}
+
+// missing names each of the number, the head branch and the base branch that the pull request does not hold.
+func (p OpenPull) missing() []string {
 	var missing []string
 
 	if p.Number < 1 {
@@ -369,11 +419,7 @@ func (p OpenPull) Check() error {
 		missing = append(missing, "base")
 	}
 
-	if len(missing) == 0 {
-		return nil
-	}
-
-	return &IncompletePull{Facts: PullFacts{Number: p.Number, Base: p.Base}, Missing: missing}
+	return missing
 }
 
 // PriorPull is one pull request of an item in any state. MergedAt is empty when it never merged; ClosingComment is the body of its last comment made at or before its close, empty for an open one.
@@ -748,4 +794,14 @@ func (p Protection) missingReview() []string {
 	}
 
 	return missing
+}
+
+// RemoteBranch is the branch of an item on the remote. Held is true when the next run of the item starts with the commits of the branch.
+// Unread is true when the remote could not be read, and then nothing else but Branch is set.
+type RemoteBranch struct {
+	Branch string
+	Found  bool
+	SHA    string
+	Held   bool
+	Unread bool
 }

@@ -356,8 +356,17 @@ func (e2eFiles) Identity(ctx context.Context, dir string) agent.GitIdentity {
 	return worktree.GitIdentity(ctx, gitexec.NewRepositories(filepath.Dir(dir), gitexectest.Guard()).Runner(dir, 0))
 }
 
+// IdentityFile names the config file of the folder, as the engine does.
+func (e2eFiles) IdentityFile(dir string) string {
+	return gitexec.NewRepositories(filepath.Dir(dir), gitexectest.Guard()).Runner(dir, 0).ConfigFile()
+}
+
 // Heads is never read: WithTree gives no worktree.
 func (e2eFiles) Heads(context.Context, string) (string, error) { return "", nil }
+
+func (f e2eFiles) Holds(context.Context, string, string, string, string) (bool, error) {
+	return false, nil
+}
 
 // Ensure gives the git folder that e2eSetup makes. The gate reads the commit of that folder.
 func (f e2eFiles) Ensure(context.Context, string, string, string, string) (string, error) {
@@ -1213,6 +1222,7 @@ func TestScripts(t *testing.T) {
 			"approvalsfakes": cmdApprovalsFakes, "forgefake": cmdForgeFake, "approvalsinit": cmdApprovalsInit, "approvalskeys": cmdApprovalsKeys,
 			"reviewfakes": cmdReviewLoopFakes, "claudemodel": cmdClaudeModel, "pgdatabase": cmdPgDatabase, "dbquery": cmdDBQuery,
 			"oldrun": cmdOldRun, "silentdb": cmdSilentDB, "repeatadvice": cmdRepeatAdvice,
+			"advised": cmdAdvised,
 		},
 		Condition: e2eCondition,
 	})

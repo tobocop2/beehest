@@ -116,6 +116,9 @@ const GateClass = "gate"
 // DefaultClass is the slot class of a host job that names none. `host.slots` can set its count. A host that does not runs one job of the class at once.
 const DefaultClass = "default"
 
+// WholeHostSlots is the count in HostConfig.Slots of a class whose jobs take the whole host. A project file writes it as "all". One such job runs at once, and nothing runs beside it.
+const WholeHostSlots = -1
+
 // DefaultSlots is the count of the default slot class when `host.slots` does not name it.
 const DefaultSlots = 1
 
@@ -141,7 +144,7 @@ type HostConfig struct {
 	// The loader always sets both, above zero. Zero means the default of the config package.
 	LostAfter, StopLimit time.Duration
 	PrivateRemote        string
-	// Slots is the number of jobs of each slot class that the host runs at once. A class that is not a key has no slot on the host. It is nil when the block names none.
+	// Slots is the number of jobs of each slot class that the host runs at once, or WholeHostSlots. A class that is not a key has no slot on the host. It is nil when the block names none.
 	Slots map[string]int
 	// GateSlots is the number of gates that the host builds at once. The loader always sets it, from 1 to 1048576, and 1 is the default.
 	GateSlots int
@@ -277,8 +280,17 @@ type HostLoad struct {
 	// Waiting is the number of jobs that wait for a slot or for admission.
 	Waiting int
 	Held    []SlotHolder
-	// Draining says that the drain marker is on the host, so the host takes no new job.
+	// Draining says that the drain marker is on the host, so the host takes no new job. Drain is the note of the marker.
 	Draining bool
+	Drain    DrainNote
+	Whole    WholeHostUse
+}
+
+// WholeHostUse is a job that has the whole host, or that waits for it when Waiting is true. Unit is empty when the host names no job. The zero value means that no job asks for the whole host.
+type WholeHostUse struct {
+	Held    bool
+	Waiting bool
+	Unit    string
 }
 
 // JobID names one job on a build host. Only the adapter that returned it reads it. A caller stores it as it is and gives it back to any
@@ -299,10 +311,11 @@ type JobSpec struct {
 	Slot Slot
 }
 
-// Slot is a slot class and its count. The zero value means no limit.
+// Slot is a slot class and its count. The zero value means no limit. Whole is true for a job that takes the whole host: nothing runs beside it.
 type Slot struct {
 	Class string
 	Count int
+	Whole bool
 }
 
 // SlotClassPattern is the class name that the host block accepts. A provider writes the name in a folder name on the host.

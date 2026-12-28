@@ -187,7 +187,12 @@ func (h batchHost) Post(ctx context.Context, project, item, repo string, statuse
 
 // closedPull is the standing of an item that has no open or merged pull request: closed when the forge lists a closed one, else the error of the lookup.
 func closedPull(ctx context.Context, built forge.Forge, item string, missing error) (review.Standing, error) {
-	number, err := listed(ctx, built, item, "closed")
+	rows, err := itemPulls(ctx, built, item)
+	if err != nil {
+		return review.Standing{}, err
+	}
+
+	number, err := numberIn(rows, item, "closed")
 	if err != nil || number == 0 {
 		return review.Standing{}, cmp.Or(err, missing)
 	}

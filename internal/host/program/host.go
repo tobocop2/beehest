@@ -61,7 +61,7 @@ func (p Programs) Await(ctx context.Context, request Request, id model.JobID) (O
 
 // submitOn starts the command as a job on h. A request with At runs in a clone at that commit, which the job makes itself. Any other request gets no code and pays for no clone.
 func (p Programs) submitOn(ctx context.Context, h host.Host, request Request) (model.JobID, error) {
-	spec := model.JobSpec{Name: "beehest-" + request.Item, Command: shellLine(request.Run), Key: host.JobKey(ctx), Slot: model.Slot{Class: request.SlotClass, Count: request.SlotCount}}
+	spec := model.JobSpec{Name: "beehest-" + request.Item, Command: shellLine(request.Run), Key: host.JobKey(ctx), Slot: model.Slot{Class: request.SlotClass, Count: request.SlotCount, Whole: request.WholeHost}}
 
 	if request.At != "" {
 		if p.Clone == nil {
