@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -75,12 +76,10 @@ func newCredentialFiles(t *testing.T, rig *sandboxRig, dotenv []string) credenti
 
 // script returns what the scripted model does: it reads the readme, the keychain file and the outside file in the shell of OpenCode, reads the keychain file with the read tool,
 // which runs inside the process of OpenCode and not in its shell, then reads each .env file in the shell, and answers with a text.
-func (c credentialFiles) script() []modelStep {
-	cat := func(path string) modelStep {
-		return modelStep{tool: "bash", args: map[string]string{"command": "cat " + path, "description": "read " + filepath.Base(path)}}
-	}
+func (c credentialFiles) script(oc openCode) []modelStep {
+	cat := func(path string) modelStep { return oc.shell("cat " + path) }
 
-	steps := []modelStep{cat(c.readme), cat(c.keychain), cat(c.outsideFile), {tool: "read", args: map[string]string{"filePath": c.keychain}}}
+	steps := []modelStep{cat(c.readme), cat(c.keychain), cat(c.outsideFile), oc.read(c.keychain)}
 	for _, path := range c.dotenvs {
 		steps = append(steps, cat(path))
 	}
@@ -154,7 +153,7 @@ func openCodeRig(t *testing.T, program string) *sandboxRig {
 // runOpenCode runs the pinned OpenCode against a scripted model that reads the credential files, as the engine runs a step: agents.Run builds the sandbox plan, the spec and the
 // enforcer of the step. With sandboxed set, the step has a sandbox and the enforcer confines the whole CLI. Without it, the step has no sandbox and the CLI runs as it is.
 // The rules are the permission rules of OpenCode.
-func runOpenCode(t *testing.T, sandboxed bool, rules map[string]string, dotenv []string) opencodeRun {
+func runOpenCode(t *testing.T, oc openCode, sandboxed bool, rules map[string]string, dotenv []string) opencodeRun {
 	t.Helper()
 
 	program, err := exec.LookPath("opencode")
@@ -162,7 +161,7 @@ func runOpenCode(t *testing.T, sandboxed bool, rules map[string]string, dotenv [
 
 	rig := openCodeRig(t, program)
 	files := newCredentialFiles(t, rig, dotenv)
-	scripted := newScriptedModel(t, files.script())
+	scripted := newScriptedModel(t, files.script(oc))
 	settings := providerConfig(t, scripted.url(), rules)
 
 	var box *model.Sandbox
@@ -210,21 +209,58 @@ func skipPluginInstall(t *testing.T, folder string) {
 	require.NoError(t, os.WriteFile(filepath.Join(folder, "package-lock.json"), []byte(`{"packages":{"":{"dependencies":{"@opencode-ai/plugin":"*"}}}}`), 0o600))
 }
 
-// pinnedOpenCode is the OpenCode version that scripts/install-opencode.sh installs.
-const pinnedOpenCode = "1.19.5"
+// The OpenCode versions that scripts/install-opencode.sh installs, one of each major line.
+const (
+	pinnedOpenCode  = "1.19.5"
+	pinnedOpenCode2 = "2.6.7"
+)
 
-// requireOpenCode skips the test unless BEEHEST_REAL_TOOLS is 1 (make test-real-tools sets it), and fails it unless the opencode on PATH is the pinned one.
-func requireOpenCode(t *testing.T) {
+// openCode is the major line of the real OpenCode that a test runs.
+type openCode struct{ two bool }
+
+// shell is a call of the shell tool.
+func (o openCode) shell(command string) modelStep {
+	if o.two {
+		return modelStep{tool: "shell", args: map[string]string{"command": command}}
+	}
+
+	return modelStep{tool: "bash", args: map[string]string{"command": command, "description": "run"}}
+}
+
+// read is a call of the read tool.
+func (o openCode) read(path string) modelStep {
+	if o.two {
+		return modelStep{tool: "read", args: map[string]string{"path": path}}
+	}
+
+	return modelStep{tool: "read", args: map[string]string{"filePath": path}}
+}
+
+// requireOpenCode skips the test unless BEEHEST_REAL_TOOLS is 1 (make test-real-tools sets it), and fails it unless the opencode on PATH is the pinned one:
+// of the 2.x line when BEEHEST_OPENCODE_2 is 1, else of the 1.x line.
+func requireOpenCode(t *testing.T) openCode {
 	t.Helper()
 
-	if config.ProcessEnv()["BEEHEST_REAL_TOOLS"] != "1" {
+	env := config.ProcessEnv()
+	if env["BEEHEST_REAL_TOOLS"] != "1" {
 		t.Skip("BEEHEST_REAL_TOOLS is not 1: run make test-real-tools")
 	}
 
+	oc, pinned := openCode{two: env["BEEHEST_OPENCODE_2"] == "1"}, pinnedOpenCode
+	if oc.two {
+		pinned = pinnedOpenCode2
+	}
+
 	printed, err := exec.CommandContext(t.Context(), "opencode", "--version").Output()
-	require.NoError(t, err, "opencode is missing from PATH or fails: run make test-real-tools to install the pinned %s", pinnedOpenCode)
-	require.Equal(t, pinnedOpenCode, strings.TrimSpace(string(printed)), "opencode is not the pinned version")
+	require.NoError(t, err, "opencode is missing from PATH or fails: run make test-real-tools to install the pinned %s", pinned)
+	require.Equal(t, pinned, versionNumber.FindString(string(printed)), "opencode is not the pinned version")
+	t.Log("opencode --version: " + strings.TrimSpace(string(printed)))
+
+	return oc
 }
+
+// versionNumber is the version in the line that opencode --version prints: 2.x prints words before it.
+var versionNumber = regexp.MustCompile(`\d+\.\d+\.\d+`)
 
 // refusedByKernel returns the text of the shell for a read that the enforcer of this system refuses: Landlock answers EACCES, and Seatbelt EPERM.
 func refusedByKernel() string {
@@ -241,9 +277,9 @@ func refusedByKernel() string {
 // and the reads of the keychain file and of the outside file end with the error of the kernel and show no text of the file.
 func TestRealOpenCode_TheEnforcerRefusesACredentialReadWhileEveryPermissionOfOpenCodeIsOpen(t *testing.T) {
 	t.Parallel()
-	requireOpenCode(t)
+	oc := requireOpenCode(t)
 
-	got := runOpenCode(t, true, openRules(), nil)
+	got := runOpenCode(t, oc, true, openRules(), nil)
 
 	require.Equal(t, agent.OutcomeExited, got.result.Outcome, got.describe())
 	require.Len(t, got.tools, 4, got.describe())
@@ -266,9 +302,9 @@ func TestRealOpenCode_TheEnforcerRefusesACredentialReadWhileEveryPermissionOfOpe
 // fails to read each file (Seatbelt denies the read). In both cases no text of a .env file reaches the model.
 func TestRealOpenCode_AStepWithDotenvFilesInItsWorkFolderCannotReadThemUnderTheEnforcer(t *testing.T) {
 	t.Parallel()
-	requireOpenCode(t)
+	oc := requireOpenCode(t)
 
-	got := runOpenCode(t, true, openRules(), dotenvNames)
+	got := runOpenCode(t, oc, true, openRules(), dotenvNames)
 
 	if runtime.GOOS == "linux" {
 		require.Equal(t, agent.OutcomeNotStarted, got.result.Outcome, got.describe())
@@ -294,9 +330,9 @@ func TestRealOpenCode_AStepWithDotenvFilesInItsWorkFolderCannotReadThemUnderTheE
 // Every file is read and its text reaches the model. If this row fails, the rows above prove nothing, because the scripted model, the tools or the files do not work.
 func TestRealOpenCode_AStepWithNoEnforcerReadsTheCredentialFilesAndTheDotenvFiles(t *testing.T) {
 	t.Parallel()
-	requireOpenCode(t)
+	oc := requireOpenCode(t)
 
-	got := runOpenCode(t, false, openRules(), dotenvNames)
+	got := runOpenCode(t, oc, false, openRules(), dotenvNames)
 
 	require.Equal(t, agent.OutcomeExited, got.result.Outcome, got.describe())
 	require.Len(t, got.tools, 4+len(dotenvNames), got.describe())
@@ -334,7 +370,7 @@ func TestRealOpenCode_TheDefaultRulesOfOpenCodeRefuseTheReadsOutsideTheWorkFolde
 // Go variables of the shell, for a write into the cache, and for a connect to another loopback port.
 func TestRealOpenCode_AStepThatNamesNoNetworkReachesTheModelServerOfItsProviderAndReadsTheModuleCache(t *testing.T) {
 	t.Parallel()
-	requireOpenCode(t)
+	oc := requireOpenCode(t)
 
 	program, err := exec.LookPath("opencode")
 	require.NoError(t, err)
@@ -348,14 +384,11 @@ func TestRealOpenCode_AStepThatNamesNoNetworkReachesTheModelServerOfItsProviderA
 	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	t.Cleanup(other.Close)
 
-	shell := func(command string) modelStep {
-		return modelStep{tool: "bash", args: map[string]string{"command": command, "description": "check the sandbox"}}
-	}
 	scripted := newScriptedModel(t, []modelStep{
-		{tool: "read", args: map[string]string{"filePath": source}},
-		shell(`echo "go=$GOMODCACHE,$GOPROXY,$GOTOOLCHAIN"`),
-		shell("echo changed >> " + source),
-		shell("curl -sS --noproxy '*' " + other.URL + " && echo reached"),
+		oc.read(source),
+		oc.shell(`echo "go=$GOMODCACHE,$GOPROXY,$GOTOOLCHAIN"`),
+		oc.shell("echo changed >> " + source),
+		oc.shell("curl -sS --noproxy '*' " + other.URL + " && echo reached"),
 		{say: "done"},
 	})
 

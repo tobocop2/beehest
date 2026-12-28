@@ -27,7 +27,7 @@ func TestRealOpenCode_AConfigOutsideTheWorkFolderDoesNotStopASandboxedStep(t *te
 	for name, spot := range spots {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			requireOpenCode(t)
+			oc := requireOpenCode(t)
 
 			program, err := exec.LookPath("opencode")
 			require.NoError(t, err)
@@ -37,7 +37,7 @@ func TestRealOpenCode_AConfigOutsideTheWorkFolderDoesNotStopASandboxedStep(t *te
 			require.NoError(t, os.MkdirAll(filepath.Dir(outside), 0o700))
 			require.NoError(t, os.WriteFile(outside, []byte(`{"username":"L2028-OUTSIDE"}`), 0o600))
 
-			scripted := newScriptedModel(t, []modelStep{{tool: "bash", args: map[string]string{"command": "cat " + outside, "description": "read"}}, {say: "done"}})
+			scripted := newScriptedModel(t, []modelStep{oc.shell("cat " + outside), {say: "done"}})
 			got := runOpenCodeStep(t, rig, scripted, providerConfig(t, scripted.url(), openRules()), &model.Sandbox{Network: []string{"127.0.0.1"}})
 
 			require.Equal(t, agent.OutcomeExited, got.result.Outcome, got.describe())
@@ -50,7 +50,7 @@ func TestRealOpenCode_AConfigOutsideTheWorkFolderDoesNotStopASandboxedStep(t *te
 // A work folder that is reached through a link, as each folder below /var is on macOS, is the work folder of the step and no outside folder.
 func TestRealOpenCode_AStepWithALinkedWorkFolderReadsItWithTheDefaultRules(t *testing.T) {
 	t.Parallel()
-	requireOpenCode(t)
+	oc := requireOpenCode(t)
 
 	program, err := exec.LookPath("opencode")
 	require.NoError(t, err)
@@ -65,8 +65,8 @@ func TestRealOpenCode_AStepWithALinkedWorkFolderReadsItWithTheDefaultRules(t *te
 
 	readme := filepath.Join(link, "README.txt")
 	scripted := newScriptedModel(t, []modelStep{
-		{tool: "read", args: map[string]string{"filePath": readme}},
-		{tool: "bash", args: map[string]string{"command": "cat " + readme, "description": "read"}},
+		oc.read(readme),
+		oc.shell("cat " + readme),
 		{say: "done"},
 	})
 	got := runOpenCodeStep(t, rig, scripted, providerConfig(t, scripted.url(), nil), &model.Sandbox{Network: []string{"127.0.0.1"}})
