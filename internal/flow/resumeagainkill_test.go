@@ -301,12 +301,9 @@ func resumeAfterKill(t *testing.T, base *agentRig) {
 	handle, err := dbos.RetrieveWorkflow[ItemResult](engine.ctx, last.Status.ID)
 	require.NoError(t, err)
 
-	// A kill between the write that puts the child back to work and the write of the run leaves the run with the failure that it recorded of the child, as every build before this one does.
+	// A kill between the write that puts the child back to work and the write of the run leaves the run with the failure that it recorded of the child. The resume reads the child again.
 	_, err = resultOfHandle(t, engine.ctx, handle)
-	if err != nil {
-		require.ErrorContains(t, err, againFails, "the run was %s after the kill", before)
-		require.Equal(t, dbos.WorkflowStatusError, before)
-	}
+	require.NoError(t, err, "the run was %s after the kill", before)
 
 	text, err := os.ReadFile(journal) //nolint:gosec // a file of the test
 	require.NoError(t, err)

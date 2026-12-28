@@ -350,11 +350,19 @@ func resumePoint(steps []dbos.StepInfo, i int, child bool) int {
 
 // readsFailureOf reports whether a step is a wait of gather or of first_of that recorded the item as not successful. A run that was still open counts: the wait gave up on it.
 func readsFailureOf(step dbos.StepInfo, item string) bool {
+	return slices.ContainsFunc(outcomesOf(step), func(one childOutcome) bool { return one.Item == item && !one.OK })
+}
+
+// outcomesOf returns the outcomes that a wait of gather or of first_of recorded, and none for any other step.
+func outcomesOf(step dbos.StepInfo) []childOutcome {
 	kind, _ := kindOfStep(step.StepName)
 	text, isText := step.Output.(string)
 
-	return isText && (kind == gatherKind || kind == firstOfKind) &&
-		slices.ContainsFunc(waitOutcomes(text), func(one childOutcome) bool { return one.Item == item && !one.OK })
+	if !isText || (kind != gatherKind && kind != firstOfKind) {
+		return nil
+	}
+
+	return waitOutcomes(text)
 }
 
 // waitOutcomes returns the outcomes that the record of a wait holds. The deadline step of a wait records a number, which holds none.

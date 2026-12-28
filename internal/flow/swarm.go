@@ -35,6 +35,8 @@ const (
 	failRaise   = "raise"
 	// deadlineError is the error of a run that was still open at the deadline of a gather.
 	deadlineError = "deadline"
+	// endedAs starts the error of a run that ended with no error of its own. The status follows.
+	endedAs = "the run ended as "
 	// cancelSuffix ends the name of the step that cancels the runs that were open at the deadline of a gather, after the name of the gather step.
 	cancelSuffix = ".cancel"
 	// openSuffix ends the name of the step that records whether the run of a cancel call is open, after the name of the cancel step.
@@ -942,7 +944,7 @@ func (e *Engine) outcome(ref spawnedRun, row dbos.WorkflowStatus, found bool) ch
 	case row.Error != nil:
 		out.Error = row.Error.Error()
 	default:
-		out.Error = "the run ended as " + string(row.Status)
+		out.Error = endedAs + string(row.Status)
 	}
 
 	out.Error = e.redact(out.Error)

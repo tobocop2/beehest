@@ -191,7 +191,7 @@ func TestResumeSecond_ARunThatEndedSinceTheFirstLookIsNotResumed(t *testing.T) {
 						first, second := rig.h.client(t, testVersion), rig.h.client(t, command.version)
 						first.dir = t.TempDir()
 
-						// The second command reads a changed file. The first resume runs on the file of the start.
+						// The second command writes the pin of the changed file before its claim, so the first resume runs on that file too.
 						if command.file {
 							rig.writeFile(t, flow+"\n# changed\n")
 						}
@@ -199,7 +199,6 @@ func TestResumeSecond_ARunThatEndedSinceTheFirstLookIsNotResumed(t *testing.T) {
 						var was secondSeen
 
 						second.give.Lifecycle = &lateLife{rig.h.life, func() {
-							rig.writeFile(t, flow)
 							end.run(t, rig, first)
 							was = rig.seen(t, first)
 						}}
