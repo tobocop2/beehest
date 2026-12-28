@@ -27,7 +27,7 @@ func TestMerge_ARunThatEndedAfterTheAnswerOfAPersonAndResumesMergesWithTheSameAn
 	require.ErrorIs(t, receive(t, done).err, errFake, "the tip read of the merge fails after the answer was recorded")
 	assert.Empty(t, rig.merger.given)
 
-	_, err := resultOfHandle(t, resumeRunOf(t, engine, client, "1"))
+	_, err := resultOfHandle(t, engine.ctx, resumeRunOf(t, engine, client, "1"))
 
 	require.NoError(t, err)
 	require.Len(t, rig.merger.given, 1)

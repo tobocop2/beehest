@@ -36,7 +36,7 @@ func resumeRunOf(t *testing.T, engine *Engine, client *Client, item string) dbos
 func resumeAndJoin(t *testing.T, engine *Engine, client *Client) (ItemResult, error) {
 	t.Helper()
 
-	result, err := resultOfHandle(t, resumeRun(t, engine, client))
+	result, err := resultOfHandle(t, engine.ctx, resumeRun(t, engine, client))
 	printStateIfTheTestFails(t, engine, err, func() string { return "" })
 
 	return result, err

@@ -49,7 +49,7 @@ func resultFrom(t *testing.T, engine *Engine, client *Client, step uint) error {
 	handle, err := dbos.RetrieveWorkflow[ItemResult](engine.ctx, testRun)
 	require.NoError(t, err)
 
-	_, err = resultOfHandle(t, handle)
+	_, err = resultOfHandle(t, engine.ctx, handle)
 
 	return err
 }
@@ -183,7 +183,7 @@ func TestTake_ACancelDuringTheWaitRecordsNoTakeAndAResumeTakesTheMessage(t *test
 	requireNoTake(t, client)
 	require.NoError(t, sendEnvelope(t.Context(), client.inbox, testRun, chat("c-1", "7")))
 
-	_, err := resultOfHandle(t, resumeRun(t, engine, client))
+	_, err := resultOfHandle(t, engine.ctx, resumeRun(t, engine, client))
 	require.NoError(t, err)
 	assert.Equal(t, []string{"got 7"}, h.commands.ranBy(testItem))
 }

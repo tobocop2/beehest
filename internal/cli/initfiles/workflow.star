@@ -1,6 +1,7 @@
 # A workflow for a project with no tracker and no forge: the items are in local.db, and the result is a branch in the source repository.
 # Add an item with `beehest item add`, then run it with `beehest run <item> --workflow workflow.star`.
 
+load("@beehest//claims.star", "branch_stop")
 load("@beehest//hold.star", "HOLD_ASKS", "hold_unmoved")
 load("@beehest//review_fix.star", "is_void", "void_names")
 
@@ -108,6 +109,10 @@ def fixed(item, check, findings, attempt, gated):
     fail("REFUSE: the fix step made no commit for item %s, also after %d answers. %s" % (item.id, HOLD_ASKS, again(item)))
 
 def main(item):
+    # The push at the end fails when the branch of the item on the remote holds commits that this run does not start with. Such an item stops here, before the first agent.
+    if not branch_stop(name = "start").ok:
+        return
+
     # The start gate sits behind patched. A run that already recorded its plan step replays with no start gate.
     gated = patched("start-gate")
     if gated:

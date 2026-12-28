@@ -1,6 +1,7 @@
 # A workflow whose agent steps run OpenCode on a local model that lilbee serves. No hosted model account is needed.
 # The items are GitHub issues, and the result is a draft pull request. Run an item with `beehest run <item> <project> --workflow workflow.star`.
 
+load("@beehest//claims.star", "branch_stop")
 load("@beehest//hold.star", "HOLD_ASKS", "hold_unmoved")
 load("@beehest//review_fix.star", "is_void", "void_names")
 
@@ -63,6 +64,10 @@ def fixed(item, check, findings, attempt):
     fail("REFUSE: the fix step made no commit for item %s, also after %d answers. A plain beehest resume replays this stop. To start the item again, run beehest resume %s, then beehest cancel %s, then beehest run %s." % (item.id, HOLD_ASKS, item.id, item.id, item.id))
 
 def main(item):
+    # The push at the end fails when the branch of the item on the remote holds commits that this run does not start with. Such an item stops here, before the first agent.
+    if not branch_stop(name = "start", pulls = True).ok:
+        return
+
     # Every agent step runs in the sandbox with no network list: OpenCode reaches the model server on the loopback address.
     plan = agent(name = "plan", prompt = "prompts/plan.md", runner = RUNNER, model = MODEL, sandbox = sandbox(), edits = False, inputs = {"item": item})
     capped(plan, "plan", item)

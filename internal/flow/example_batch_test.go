@@ -725,6 +725,37 @@ func TestExampleSwarm_ATaskThatStaysOnHoldDoesNotStart(t *testing.T) {
 	assert.Contains(t, r.w.notes[len(r.w.notes)-1], "0 landed, 1 need a person, 0 not started.")
 }
 
+// The task read its branch before the first run of its agent. A resume replays that read, so commits that the branch got since then stop nothing.
+func TestExampleSwarm_AResumedTaskDoesNotReadItsBranchAgain(t *testing.T) {
+	t.Parallel()
+
+	r := swarmRig(t)
+	r.agents.setAct(func(ctx context.Context, _ string) error {
+		<-ctx.Done()
+
+		return ctx.Err()
+	})
+
+	first, stop := r.crashEngine(t)
+	startFile(first, testItem, testProject, r.file)
+	waitOn(t, condition(func() bool { return r.agents.callsOf("n-1") == 1 }))
+	stop()
+	require.NoError(t, first.Shutdown(t.Context()))
+	expireLease(r.h)
+
+	// The agent pushed before the engine stopped: the branch now holds commits.
+	r.h.trees.heads = headsTip + "\trefs/heads/n-1\n"
+	r.agents.setAct(nil)
+	require.NoError(t, r.h.client(t, testVersion).ResumeOnThisFile(testItem))
+
+	engine := r.engine(t)
+	t.Cleanup(func() { require.NoError(t, engine.Shutdown(t.Context())) })
+
+	require.NoError(t, acc933Last(t, engine, run.terminal).Status.Error)
+	assert.Equal(t, 2, r.agents.callsOf("n-1"), "the agent runs again")
+	assert.NotContains(t, strings.Join(r.w.notes, "\n"), "holds commits")
+}
+
 func TestExampleBatch_AHandOffRoundWithEveryMemberRedMarksNoPullRequestReadyAndHoldsEachMember(t *testing.T) {
 	t.Parallel()
 

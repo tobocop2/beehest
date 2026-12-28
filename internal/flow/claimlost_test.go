@@ -685,7 +685,7 @@ func TestRunAgent_AResumedRunQueuesNoPhaseAndStartsNoAgentBeforeItsFirstTrust(t 
 	done := make(chan runOutcome, 1)
 
 	go func() {
-		result, err := resultOfHandle(t, handle)
+		result, err := resultOfHandle(t, engine.ctx, handle)
 		done <- runOutcome{result: result, err: err}
 	}()
 
