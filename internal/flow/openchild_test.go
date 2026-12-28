@@ -27,7 +27,7 @@ type writeGate struct {
 	free    chan struct{}
 }
 
-var errStopped = errors.New("the engine stopped before the write")
+var errGateStopped = errors.New("the engine stopped before the write")
 
 func newWriteGate(left int) *writeGate {
 	return &writeGate{left: left, reached: make(chan struct{}), free: make(chan struct{})}
@@ -53,13 +53,24 @@ func (g *writeGate) write(kind, id string) error {
 	case <-g.free:
 		return nil
 	case <-g.Done():
-		return errStopped
+		return errGateStopped
 	}
 }
 
 func (g *writeGate) SetWorkflowAttributes(_ dbos.Client, id string, attributes map[string]any, opts ...dbos.SetWorkflowAttributesOption) error {
-	if err := g.write("stamp", id); err != nil {
-		return err
+	kind := ""
+
+	switch {
+	case attributes[openedAttribute] != nil:
+		kind = "stamp"
+	case attributes[resumeAttribute] != nil:
+		kind = "note"
+	}
+
+	if kind != "" {
+		if err := g.write(kind, id); err != nil {
+			return err
+		}
 	}
 
 	return dbos.SetWorkflowAttributes(g.Context, id, attributes, opts...)
@@ -99,7 +110,7 @@ func (r *staleRig) ran(item, command string) int {
 func TestOpenChild_AStopAtEachWriteOpensEachChildOnce(t *testing.T) {
 	t.Parallel()
 
-	writes := []string{"stamp " + childOne, "rewind " + childOne, "stamp " + childTwo, "rewind " + childTwo}
+	writes := []string{"stamp " + childOne, "note " + childOne, "rewind " + childOne, "stamp " + childTwo, "note " + childTwo, "rewind " + childTwo}
 
 	for left := range writes {
 		for _, changed := range []bool{false, true} {
@@ -277,7 +288,7 @@ func TestOpenChild_ACancelBesideTheStartLeavesNoOpenChild(t *testing.T) {
 			require.NoError(t, rig.engine.Shutdown(t.Context()))
 			require.NoError(t, rig.client.Resume(testItem))
 
-			gate := newWriteGate(1)
+			gate := newWriteGate(2)
 			rig.engine = rig.h.engineWith(t, gate.over)
 			receive(t, gate.reached)
 
