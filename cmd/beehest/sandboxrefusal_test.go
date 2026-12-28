@@ -142,6 +142,21 @@ func TestSandboxRefusalOf_ARunnerWithNoAdapterHasNoAnswer(t *testing.T) {
 	assert.Empty(t, a.sandboxRefusalOf(config.Project{}, model.Runner{}, true))
 }
 
+// With no home folder the reason is that one, and not that the CLI has no default config folder.
+func TestSandboxRefusalOf_SaysThatItCannotFindTheDefaultConfigFolder(t *testing.T) {
+	t.Parallel()
+
+	a := agents{
+		adapter:  func(name model.Agent) agent.Adapter { return agentEntries(nil)[name].build() },
+		home:     func() (string, error) { return "", errors.New("no home") },
+		enforcer: func(string) (sandbox.Enforcer, error) { return &fakeEnforcer{}, nil },
+	}
+
+	got := a.sandboxRefusalOf(config.Project{}, model.Runner{Name: "g", Agent: "gemini"}, true)
+
+	assert.Contains(t, got, "cannot find the home folder")
+}
+
 // The wiring of beehest: the dry run of a sandboxed project refuses a Codex fallback, and names the setting.
 func TestCheckWorkflow_TheDryRunRefusesACodexFallbackInASandboxedProject(t *testing.T) {
 	t.Parallel()

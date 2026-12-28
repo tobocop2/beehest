@@ -37,5 +37,5 @@ func (a agents) sandboxRefusalOf(project config.Project, runner model.Runner, bo
 	enforcer, unconfined := a.enforcerOf(project.Name, adapter, box)
 	spec := agent.Spec{Adapter: adapter, Runner: runner, Sandbox: box, Enforcer: enforcer}
 
-	return cmp.Or(confinedFolderNote(boxed, runner, adapter, folder), unknown, unconfined, agent.SandboxRefusal(spec, adapter.Profile(), a.goos))
+	return cmp.Or(unknown, confinedFolderNote(boxed, runner, adapter, folder), unconfined, agent.SandboxRefusal(spec, adapter.Profile(), a.goos))
 }
