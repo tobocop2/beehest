@@ -296,7 +296,7 @@ func TestRealOpenCode_TheEnforcerRefusesACredentialReadWhileEveryPermissionOfOpe
 
 	assert.Regexp(t, refused, got.tools[3], "the read tool cannot read the file\n"+got.describe())
 
-	for_, text := range []string{keychainText, outsideText} {
+	for _, text := range []string{keychainText, outsideText} {
 		assert.NotContains(t, got.requests, text, "no text of a credential file reaches the model")
 	}
 
