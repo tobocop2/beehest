@@ -70,6 +70,19 @@ func TestInstallOpenCode_AWholeArchiveWithAWrongDigestIsRefusedAndNoBinaryIsInst
 	assert.ErrorIs(t, statErr, os.ErrNotExist, "no binary is installed")
 }
 
+func TestInstallOpenCode_TheRealToolsTargetRunsTheOpenCodeTestsOnTheInstalled2xToo(t *testing.T) {
+	t.Parallel()
+
+	dry := exec.CommandContext(t.Context(), "make", "-n", "-C", filepath.Dir(makefile(t)), "REAL_TOOLS_DIR=/tools", "GO_INSTALL_DIR=/go", "test-real-tools") //nolint:gosec // G204: the folder is the root of this repository
+	dry.Env = []string{"PATH=/usr/bin:/bin:/usr/local/bin", "HOME=" + t.TempDir()}
+
+	out, err := dry.CombinedOutput()
+
+	require.NoError(t, err, string(out))
+	assert.Regexp(t, `(?m)^PATH="/tools:\$PATH" BEEHEST_REAL_TOOLS=1 .*-run '\^TestReal\(OpenCode\|Gemini\)_' `, string(out), "the run on 1.x")
+	assert.Regexp(t, `(?m)^PATH="/tools/opencode2:/tools:\$PATH" BEEHEST_REAL_TOOLS=1 BEEHEST_OPENCODE_2=1 .*-run '\^TestRealOpenCode_' `, string(out), "the run on 2.x")
+}
+
 // The sha256sum of the test answers the digest of the 1.x archive for every file, so the 1.x install passes and the check of the 2.x archive refuses.
 const fakeSHA256 = "#!/bin/sh\necho \"588310a336fa3b9df36b3f0225b26f679d453efaad0cf3d66c3651ef3ec1647a  $1\"\n"
 
