@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -35,53 +34,66 @@ var sandboxMarks = []string{"has no sandbox", "needs the sandbox", "no config_di
 func TestSandboxRefusalOf_SaysWhatAStepOfEachAgentSays(t *testing.T) {
 	t.Parallel()
 
-	refused := map[string]bool{}
+	refused := map[model.Agent]bool{}
+
+	for _, c := range sandboxCases() {
+		why, note := checkAndStep(t, c)
+		if why != "" {
+			assert.Contains(t, note, why, c.String())
+
+			refused[c.agent] = true
+
+			continue
+		}
+
+		for _, mark := range sandboxMarks {
+			assert.NotContains(t, note, mark, c.String())
+		}
+	}
+
+	assert.ElementsMatch(t, []model.Agent{"claude", "codex", "gemini", "opencode"}, slices.Collect(maps.Keys(refused)), "each agent has a case that stops")
+}
+
+// sandboxCase is a step of an agent: whether it has a sandbox, whether an enforcer can run here, and what its runner names.
+type sandboxCase struct {
+	agent                           model.Agent
+	boxed, enforced, folder, server bool
+}
+
+func (c sandboxCase) String() string {
+	return fmt.Sprintf("%s sandbox=%t enforcer=%t config_dir=%t base_url=%t", c.agent, c.boxed, c.enforced, c.folder, c.server)
+}
+
+// sandboxCases lists each case of each agent of the build. The load of the config refuses base_url for an agent with no model server, so it has no such case.
+func sandboxCases() []sandboxCase {
+	var cases []sandboxCase
 
 	for name, entry := range agentEntries(nil) {
-		for _, boxed := range []bool{true, false} {
-			for _, enforced := range []bool{true, false} {
-				for _, folder := range []bool{true, false} {
-					for _, server := range []bool{true, false} {
-						if server && entry.build().Profile().ModelServer == nil {
-							continue // the load of the config refuses base_url for such an agent
-						}
-
-						id := fmt.Sprintf("%s sandbox=%t enforcer=%t config_dir=%t base_url=%t", name, boxed, enforced, folder, server)
-						why, note := checkAndStep(t, name, entry.build(), boxed, enforced, folder, server)
-
-						if why != "" {
-							assert.Contains(t, note, why, id)
-
-							refused[string(name)] = true
-
-							continue
-						}
-
-						for _, mark := range sandboxMarks {
-							assert.NotContains(t, note, mark, id)
-						}
-					}
-				}
+		for bits := range 16 {
+			c := sandboxCase{agent: name, boxed: bits&1 != 0, enforced: bits&2 != 0, folder: bits&4 != 0, server: bits&8 != 0}
+			if !c.server || entry.build().Profile().ModelServer != nil {
+				cases = append(cases, c)
 			}
 		}
 	}
 
-	assert.ElementsMatch(t, slices.Sorted(maps.Keys(refused)), []string{"claude", "codex", "gemini", "opencode"}, "each agent has a case that stops")
+	return cases
 }
 
 // checkAndStep returns what the check of the dry run says about a step, and the note of the same step when it runs.
-func checkAndStep(t *testing.T, name model.Agent, adapter agent.Adapter, boxed, enforced, folder, server bool) (string, string) {
+func checkAndStep(t *testing.T, c sandboxCase) (string, string) {
 	t.Helper()
 
 	r := newSandboxRig(t)
-	runner := model.Runner{Name: "main", Agent: name}
+	runner := model.Runner{Name: "main", Agent: c.agent}
+	adapter := agentEntries(nil)[c.agent].build()
 
-	if folder {
+	if c.folder {
 		runner.ConfigDir = filepath.Join(r.home, "login")
 		require.NoError(t, os.MkdirAll(runner.ConfigDir, 0o700))
 	}
 
-	if server {
+	if c.server {
 		runner.BaseURL = "http://127.0.0.1:4000"
 	}
 
@@ -91,7 +103,7 @@ func checkAndStep(t *testing.T, name model.Agent, adapter agent.Adapter, boxed, 
 	a.run = runnerIn(&fstree.Folders{})
 	a.env = map[string]string{"HOME": r.home, "PATH": t.TempDir()} // no agent CLI is here, so no step starts one
 	a.enforcer = func(string) (sandbox.Enforcer, error) {
-		if !enforced {
+		if !c.enforced {
 			return nil, errors.New("none on this machine")
 		}
 
@@ -99,21 +111,21 @@ func checkAndStep(t *testing.T, name model.Agent, adapter agent.Adapter, boxed, 
 	}
 
 	a.outer = &fakeEnforcer{}
-	if !enforced {
+	if !c.enforced {
 		a.outer = &brokenOuter{}
 	}
 
 	req := request()
 	req.Resume, req.Model = "", ""
 
-	if boxed {
+	if c.boxed {
 		req.Sandbox = &model.Sandbox{}
 	}
 
 	got, err := a.Run(t.Context(), req)
 	require.NoError(t, err)
 
-	return a.sandboxRefusalOf(a.projects["p"], runner, boxed), got.Note
+	return a.sandboxRefusalOf(a.projects["p"], runner, c.boxed), got.Note
 }
 
 func TestSandboxRefusalOf_ARunnerWithNoAdapterHasNoAnswer(t *testing.T) {
@@ -138,7 +150,7 @@ func TestCheckWorkflow_TheDryRunRefusesACodexFallbackInASandboxedProject(t *test
 	dryRun := func(sandboxed string) (int, string) {
 		putFile(t, dir, "projects/hello.star", `project(source = "~/work/repo", base_branch = "main", gate = "true", test_report = "reports/*.xml", sandbox = "`+sandboxed+`", vars = {"runner": "a"})`+"\n")
 
-		env := map[string]string{"HOME": home, "PATH": os.Getenv("PATH")}
+		env := map[string]string{"HOME": home, "PATH": config.ProcessEnv()["PATH"]}
 		args := []string{"check", "workflow", "--dry-run", "--config", dir, "--project", "hello", filepath.Join(dir, "workflow.star")}
 
 		var out, errOut bytes.Buffer
@@ -155,5 +167,5 @@ func TestCheckWorkflow_TheDryRunRefusesACodexFallbackInASandboxedProject(t *test
 
 	code, printed = dryRun("off")
 	require.Equal(t, 0, code, printed)
-	assert.False(t, strings.Contains(printed, "cannot run this step"), printed)
+	assert.NotContains(t, printed, "cannot run this step")
 }

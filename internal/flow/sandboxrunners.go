@@ -5,6 +5,15 @@ import "fmt"
 // ownSandboxAdvice is the advice for a call whose own sandbox keyword gives the step its sandbox, which no setting of the project takes away.
 const ownSandboxAdvice = " The call sets sandbox itself, so also remove the sandbox keyword of the call."
 
+// checkRunners refuses the call when a runner that is known before the render step cannot run it: for its skill, or for the sandbox of the step.
+func (s *script) checkRunners(a *agentArgs, login string) error {
+	if err := s.checkSkillLines(a.skill, login, a.runner, a.fallback.Runner); err != nil {
+		return err
+	}
+
+	return s.checkSandboxRunners(a)
+}
+
 // checkSandboxRunners refuses the call when the sandbox of the step stops its runner or its fallback runner, before the render step and any agent start.
 // It does nothing for an engine whose deps have no SandboxCheck. A call that resumes a session has no fallback.
 func (s *script) checkSandboxRunners(a *agentArgs) error {

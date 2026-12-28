@@ -391,29 +391,36 @@ func (p projectCheck) sandboxCheck(project config.Project, runners []model.Runne
 		return nil
 	}
 
+	why := func(runner model.Runner, boxed bool) string { return p.runnerSandbox(project, runner, boxed) }
+
 	return func(name string, boxed bool) string {
-		if name != "" {
-			at := slices.IndexFunc(runners, func(runner model.Runner) bool { return runner.Name == name })
-			if at < 0 {
-				return ""
-			}
-
-			return p.runnerSandbox(project, runners[at], boxed)
+		if name == "" {
+			return refusedByEach(runners, boxed, why)
 		}
 
-		var first string
-
-		for _, runner := range runners {
-			why := p.runnerSandbox(project, runner, boxed)
-			if why == "" {
-				return ""
-			}
-
-			first = cmp.Or(first, why)
+		at := slices.IndexFunc(runners, func(runner model.Runner) bool { return runner.Name == name })
+		if at < 0 {
+			return ""
 		}
 
-		return first
+		return why(runners[at], boxed)
 	}
+}
+
+// refusedByEach returns the text of the first runner when why refuses each runner, and "" when one runner can run the step or there is none.
+func refusedByEach(runners []model.Runner, boxed bool, why func(model.Runner, bool) string) string {
+	var first string
+
+	for _, runner := range runners {
+		text := why(runner, boxed)
+		if text == "" {
+			return ""
+		}
+
+		first = cmp.Or(first, text)
+	}
+
+	return first
 }
 
 // run refuses each call of a builtin that needs a repository when the named project has none. It does nothing when no project is named.

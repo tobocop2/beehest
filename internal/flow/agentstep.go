@@ -316,11 +316,7 @@ func (s *script) ready(a *agentArgs, label string) (name, login, prompt string, 
 
 	a.login = login
 
-	if err = s.checkSkillLines(a.skill, login, a.runner, a.fallback.Runner); err != nil {
-		return "", "", "", err
-	}
-
-	if err = s.checkSandboxRunners(a); err != nil {
+	if err = s.checkRunners(a, login); err != nil {
 		return "", "", "", err
 	}
 
