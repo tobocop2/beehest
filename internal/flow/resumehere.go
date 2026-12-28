@@ -169,6 +169,10 @@ func (c *Client) cancelAndReopenHeld(item string, last run, pin []workflow.Pinne
 		return err
 	}
 
+	if err := c.setPin(last, pin); err != nil {
+		return fmt.Errorf("run %s is now canceled and not on the new file: %w. Run beehest resume %s --on-this-file again, with --on-this-build when another build started the run", last.Status.ID, err, item)
+	}
+
 	// The run was open until the cancel. The claim of the reopen compares the end that the run has now.
 	ended, err := c.row(last.Status.ID)
 	if err != nil {
@@ -176,10 +180,6 @@ func (c *Client) cancelAndReopenHeld(item string, last run, pin []workflow.Pinne
 	}
 
 	last.Status = ended
-
-	if err := c.setPin(last, pin); err != nil {
-		return fmt.Errorf("run %s is now canceled and not on the new file: %w. Run beehest resume %s --on-this-file again, with --on-this-build when another build started the run", last.Status.ID, err, item)
-	}
 
 	if err := c.reopenHeld(item, last); err != nil {
 		return canceledNotMoved(item, last, err)

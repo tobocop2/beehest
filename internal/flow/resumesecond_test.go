@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
@@ -341,4 +342,73 @@ func TestResumeSecond_ARunThatNoOneChangedIsResumed(t *testing.T) {
 			})
 		}
 	}
+}
+
+// readFails refuses the reads that the function in makes. It lets the reads of the functions in not through.
+type readFails struct {
+	dbos.Client
+
+	in  string
+	not []string
+}
+
+func (r *readFails) ListWorkflows(_ dbos.Client, opts ...dbos.ListWorkflowsOption) ([]dbos.WorkflowStatus, error) {
+	if calledFrom(".(*Client)."+r.in) && !slices.ContainsFunc(r.not, func(name string) bool { return calledFrom(".(*Client)." + name) }) {
+		return nil, errSpy
+	}
+
+	return r.Client.ListWorkflows(r.Client, opts...)
+}
+
+// TestResumeSecond_AResumeThatCannotReadTheRunAgainGivesTheClaimBack refuses the read after the claim, and the read of the state that the refusal names.
+func TestResumeSecond_AResumeThatCannotReadTheRunAgainGivesTheClaimBack(t *testing.T) {
+	t.Parallel()
+
+	for _, in := range []string{"requireSameEnd", "changedRun"} {
+		t.Run(in, func(t *testing.T) {
+			t.Parallel()
+			eachStore(t, func(t *testing.T, base *agentRig) {
+				t.Helper()
+
+				rig := newHalfRig(t, base, nil)
+				secondStops["a failed run"](t, rig, bodyFlow(secondFlow))
+
+				first, second := rig.h.client(t, testVersion), rig.h.client(t, testVersion)
+				first.dir = t.TempDir()
+				second.flow = &readFails{Client: second.flow, in: in}
+
+				if in == "changedRun" {
+					second.give.Lifecycle = &lateLife{rig.h.life, func() { secondEnds[1].run(t, rig, first) }}
+				}
+
+				require.ErrorIs(t, second.Resume(testItem), errSpy)
+				require.NoError(t, first.Resume(testItem), "the claim is free")
+				require.NoError(t, rig.ends(t, testRun))
+			})
+		})
+	}
+}
+
+// TestResumeSecond_AMoveThatCannotReadTheCanceledRunSaysHowToGoOn refuses the read between the cancel of an open run and its reopen. The command of the error works.
+func TestResumeSecond_AMoveThatCannotReadTheCanceledRunSaysHowToGoOn(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	file := onThisFileRun(t, h, acc933Frontier)
+	acc933Write(t, file, acc933Frontier+"    now()\n")
+
+	client := h.client(t, testVersion)
+	client.flow = &readFails{client.flow, "cancelAndReopenHeld", []string{"beginMove", "cancelHeld", "setPin", "reopenHeld"}}
+
+	err := client.ResumeOnThisFile(testItem)
+	require.ErrorIs(t, err, errSpy)
+	require.ErrorContains(t, err, "run "+testRun+" is now canceled")
+	require.ErrorContains(t, err, "Run beehest resume "+testItem+" --on-this-build again")
+
+	again := h.client(t, testVersion)
+	require.Equal(t, dbos.WorkflowStatusCancelled, storedRun(t, again, testRun).Status)
+
+	_, err = again.ResumeRun(testItem, true, false)
+	require.NoError(t, err)
+	require.Equal(t, dbos.WorkflowStatusEnqueued, storedRun(t, again, testRun).Status)
 }
