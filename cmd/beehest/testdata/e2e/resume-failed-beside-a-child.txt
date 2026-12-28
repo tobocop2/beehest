@@ -1,0 +1,66 @@
+# beehest resume --failed --on-this-file is refused while a run that the failed run started is still going.
+# The commands that the refusal names, typed as they are printed, finish the item on the changed file.
+isolate
+
+exec git init -q -b main origin
+exec git -C origin add readme.txt
+exec git -C origin -c user.name=e2e -c user.email=e2e@example.com commit -q -m start
+
+subst config/projects/local.star
+subst flow/spawn.star
+subst started.sh
+subst hold.sh
+
+exec beehestreal item add local fix-parent --title 'Parent' --body-file body.txt
+exec beehestreal item add local kid-1 --title 'Child' --body-file body.txt
+
+# The engine of serve goes on with the child after the parent failed.
+exec beehestreal serve &serve&
+waitstatus 'engine: serve, pid'
+! exec beehestreal run fix-parent local --workflow flow/spawn.star
+stderr 'the check is missing'
+exists held
+
+replace flow/spawn.star 'fail("the check is missing")' 'command(name = "check", run = ["git", "--version"])'
+! exec beehestreal resume --failed --on-this-file
+stdout 'kid-1-r1, a run below item-fix-parent-r1, still runs, .*\. Run beehest cancel kid-1 to end it, or wait until it ends\. Then run beehest resume fix-parent --on-this-file$'
+stdout '0 resumed, 0 skipped, 1 refused'
+
+exec beehestreal cancel kid-1
+cp body.txt release
+exec beehestreal resume fix-parent --on-this-file
+waitstatus 'item-fix-parent-r1	done'
+exec beehestreal status
+! stdout 'item-fix-parent-r2'
+
+kill -INT serve
+wait serve
+
+-- origin/readme.txt --
+The source repository.
+-- body.txt --
+Start a child, then check.
+-- config/projects/local.star --
+project(
+    source      = "@WORK@/origin",
+    base_branch = "main",
+    gate        = "true",
+    test_report = "r.xml",
+)
+-- flow/spawn.star --
+def main(item):
+    runs = spawn(["kid-1"], entry = "kid", name = "start")
+    command(name = "started", run = ["sh", "@WORK@/started.sh"])
+    fail("the check is missing")
+
+def kid(item):
+    command(name = "hold", run = ["sh", "@WORK@/hold.sh"])
+-- started.sh --
+n=0
+while [ ! -f "@WORK@/held" ] && [ "$n" -lt 600 ]; do sleep 0.1; n=$((n + 1)); done
+[ -f "@WORK@/held" ]
+-- hold.sh --
+: >"@WORK@/held"
+n=0
+while [ ! -f "@WORK@/release" ] && [ "$n" -lt 1200 ]; do sleep 0.1; n=$((n + 1)); done
+[ -f "@WORK@/release" ]

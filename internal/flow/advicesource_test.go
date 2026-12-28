@@ -26,7 +26,6 @@ var commandBuilders = map[string]string{
 	"settle":               "beehest queue run reads a result that it cannot parse",
 	"cancelAndReopenHeld":  "beehest resume --on-this-file repeats itself after a write that the store refused",
 	"canceledNotMoved":     "beehest resume --on-this-build repeats itself after a write that the store refused",
-	"requireNoLiveHolder":  "beehest resume repeats itself after the lease of the other build",
 	"requirePinned":        "beehest resume --on-this-build adds the flag that the changed file needs",
 	"takeClaim":            "beehest resume repeats itself after the claim is free",
 	"nothingToCancel":      "beehest cancel answers for a run that ended with a stop",
