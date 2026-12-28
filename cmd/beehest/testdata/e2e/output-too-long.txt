@@ -16,9 +16,11 @@ exec beehestreal item add local try-again --title 'Retries' --body-file body.txt
 exitcode 1 beehestreal run try-again local --workflow flow/retries.star
 stderr 'the program printed too much'
 grep -count=1 x retries.runs
-exec sh resume.sh try-again
-stdout 'the program printed too much'
-grep -count=1 x retries.runs
+exec beehestreal resume try-again
+exitcode 1 beehestreal run try-again local --workflow flow/retries.star
+stderr 'the program printed too much'
+# The resume asks for one more try of the failed step, and no retry follows it.
+grep -count=2 x retries.runs
 
 exec beehestreal item add local stop-it --title 'Stop code' --body-file body.txt
 exitcode 1 beehestreal run stop-it local --workflow flow/stop.star
@@ -39,9 +41,6 @@ Print too much.
 # The engine reads the free space of this machine before it makes the folder of an item.
 PATH=/usr/bin:/bin
 exec df "$@"
--- resume.sh --
-beehestreal resume "$1" 2>&1
-echo "resume rc=$?"
 -- config/projects/local.star --
 project(
     source      = "@WORK@/origin",
