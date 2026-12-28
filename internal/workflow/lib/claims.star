@@ -61,6 +61,25 @@ def _unheld(name, id, pull, branch, on):
     ]
     return _stop(name, id, DRAFT if pull.found and pull.draft else BRANCH, lines)
 
+def _holds_other(branch):
+    """Whether the branch of the item is on the remote with commits that the next run does not start with."""
+    return branch.found and not branch.held
+
+def branch_stop(name, id = "", pulls = False):
+    """Reads the branch of the item on the remote and returns the branch stop of claim_stop, or a clear result. The result has the fields of preflight: ok, stop, code and reason.
+
+    It needs no forge and no own logins. A workflow that pushes a branch and calls no claim_stop calls it before its first paid step.
+    pulls = True is for a project with a forge: a stop then reads the pull request of the item, names an open one on the branch, and has code 8 under an open draft. Else the code is 13.
+    A remote that cannot be read is no stop: the push at the end refuses such a branch. id, name and the step of a stop are those of claim_stop.
+    """
+    branch = remote_branch(name = name, id = id)
+    if not _holds_other(branch):
+        return struct(ok = True, stop = "UNCHANGED", code = 0, reason = "OK: no branch on the remote stops the item.")
+    pull = pr_read(name = name, id = id) if pulls else None
+    if pull == None or pull.state != "OPEN":
+        pull = struct(found = False, draft = False)
+    return _unheld(name, id, pull, branch, _heads(pull, branch))
+
 def claim_stop(name, id = "", hold = "", own = {}, own_draft = 0):
     """Reads the pull request of the item and returns the first claim stop, or a clear result. The result has the fields of preflight: ok, stop, code and reason.
 
@@ -102,7 +121,7 @@ def claim_stop(name, id = "", hold = "", own = {}, own_draft = 0):
     mine = False
     if logins and own_draft == 0:
         branch = remote_branch(name = name, id = id)
-        if branch.found and not branch.held:
+        if _holds_other(branch):
             return _unheld(name, id, pull, branch, _heads(pull, branch))
         mine = branch.held and _heads(pull, branch)
     if pull.draft and pull.number != own_draft and not mine:
