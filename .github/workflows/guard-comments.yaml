@@ -14,6 +14,15 @@ permissions: {}
 # A concurrency group would let another run cancel one that waits.
 jobs:
   guard:
+    # No runner starts for a bot or for a person with write access.
+    # Everyone else, and an author with an unknown role, is checked.
+    if: >-
+      (github.event_name == 'issue_comment'
+      && github.event.comment.user.type != 'Bot'
+      && !contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
+      || (github.event_name == 'issues'
+      && github.event.issue.user.type != 'Bot'
+      && !contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.issue.author_association))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
