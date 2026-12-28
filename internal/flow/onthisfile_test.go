@@ -333,6 +333,9 @@ func TestEngine_PinInForceNamesTheRunWhoseRowIsGoneAndTheReadThatFailed(t *testi
 	_, _, err := engine.pinInForce(engine.ctx, ItemInput{})
 	require.ErrorIs(t, err, errNoRow, "a context that runs no workflow has no row")
 
+	_, _, err = engine.openPinned(engine.ctx, &ItemInput{})
+	require.ErrorIs(t, err, errNoRow, "a run whose pin cannot be read opens no file")
+
 	require.NoError(t, engine.Shutdown(t.Context()))
 
 	_, _, err = engine.pinInForce(engine.ctx, ItemInput{})
