@@ -29,13 +29,13 @@ const ignoreTERM = `$SIG{TERM} = "IGNORE"; `
 // forkingStep is a step that runs the perl statements first and then starts a process each 10 ms. Each process has the files on its command line and ends by
 // itself after 30 seconds. With a second file, the step makes that file when some of its processes run.
 func forkingStep(first string, files ...string) string {
-	step := `perl -e '` + first +
-		`for (1 .. 1500) { if (!fork) { sleep 30; exit } if ($_ == 5 && @ARGV > 1) { open my $up, ">", $ARGV[1] } select undef, undef, undef, 0.01 }'`
+	words := []string{`perl -e '` + first +
+		`for (1 .. 1500) { if (!fork) { sleep 30; exit } if ($_ == 5 && @ARGV > 1) { open my $up, ">", $ARGV[1] } select undef, undef, undef, 0.01 }'`}
 	for _, file := range files {
-		step += " " + model.ShellQuote(file)
+		words = append(words, model.ShellQuote(file))
 	}
 
-	return step
+	return strings.Join(words, " ")
 }
 
 // timedStepGate returns the gate of a project with a gate_program, as the engine builds it, and its request. The sandbox of the project is off when box is
