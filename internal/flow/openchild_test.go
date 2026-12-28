@@ -357,6 +357,21 @@ func TestResumeChild_AFailedChildThatNoStepReadsRunsAgain(t *testing.T) {
 	})
 }
 
+// TestResumeChild_AChildThatTheResumedRunStartsFirstFailsOnce has a run that fails before it starts its child. The failure of the child belongs to the resume, so the run takes it.
+func TestResumeChild_AChildThatTheResumedRunStartsFirstFailsOnce(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		flow := bodyFlow(staleOwn+fmt.Sprintf(staleFan, "done", `"21"`, "w", "")+fmt.Sprintf(staleFail, "done")) + staleWorker
+		rig := newStaleRig(t, base, flow, map[string]int{testItem: 1, "21": 3})
+
+		require.NoError(t, rig.client.Resume(testItem))
+		require.ErrorContains(t, rig.ends(t, testRun), againFails)
+		require.Equal(t, 1, rig.childStarts("21", 3))
+	})
+}
+
 // TestResumeChild_AFirstOfOpensItsChildAgain is the row of first_of: a stale read of the command, and a child that the file starts no longer.
 func TestResumeChild_AFirstOfOpensItsChildAgain(t *testing.T) {
 	t.Parallel()
