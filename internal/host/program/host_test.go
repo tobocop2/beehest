@@ -1,6 +1,7 @@
 package program
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -51,6 +52,40 @@ func TestRun_AHostProgramRunsAsOneQuotedJob(t *testing.T) {
 				assert.Equal(t, uint(3), test.hosted.waitPlace, "the place of the request reaches the wait for the job")
 			} else {
 				assert.Zero(t, test.hosted.waitPlace, "a submit that fails starts no wait")
+			}
+		})
+	}
+}
+
+func TestRun_OnlyACancelStopsTheHostJobOfAProgram(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		cause    error
+		stopErr  error
+		canceled []model.JobID
+	}{
+		"a cancel":                       {host.ErrCanceled, nil, []model.JobID{"job-1"}},
+		"a cancel that the host refuses": {host.ErrCanceled, host.ErrJobState, []model.JobID{"job-1"}},
+		"a stop of the engine":           {context.Canceled, nil, nil},
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, end := context.WithCancelCause(t.Context())
+			end(test.cause)
+
+			hosted := &fakeHost{waitErr: errFake, cancelErr: test.stopErr}
+			_, err := Programs{Hosts: hostOf(hosted)}.Run(ctx, Request{Item: "1", Host: "h", Run: []string{"x"}})
+
+			require.ErrorIs(t, err, errFake)
+			assert.Equal(t, test.canceled, hosted.canceled)
+
+			if test.stopErr != nil {
+				require.ErrorIs(t, err, test.stopErr)
+				assert.ErrorContains(t, err, "stop job job-1 of item 1 on the host")
 			}
 		})
 	}

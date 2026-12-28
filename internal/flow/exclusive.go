@@ -222,7 +222,7 @@ func (e *Engine) trackGate(parent dbos.Context, in ExclusiveInput) (dbos.Context
 
 	a := &attempt{ended: make(chan struct{}), cutOff: make(chan struct{}), gate: true}
 	a.cancel = func() {
-		cancel(gatepkg.ErrCanceled)
+		cancel(errGateCut)
 		close(a.cutOff)
 	}
 

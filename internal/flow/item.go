@@ -239,6 +239,7 @@ type opening struct {
 func (e *Engine) workHolding(ctx dbos.Context, a *attempt, opened opening, taken claimTake) (ItemResult, error) {
 	forget := e.holds.hold(a, a.in.Project, taken.owner)
 	defer forget()
+	defer e.stopLostGates(a.id, a.in.Item)
 
 	if err := e.trustClaim(ctx, a, taken); err != nil {
 		return ItemResult{}, err

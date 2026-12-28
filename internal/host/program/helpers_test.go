@@ -68,6 +68,17 @@ type fakeHost struct {
 	log       string
 	// waitPlace is the place that the context of the last Wait carried.
 	waitPlace uint
+	// canceled holds the jobs that Cancel got under a context that still lives. cancelErr is what Cancel returns.
+	canceled  []model.JobID
+	cancelErr error
+}
+
+func (f *fakeHost) Cancel(ctx context.Context, id model.JobID) error {
+	if ctx.Err() == nil {
+		f.canceled = append(f.canceled, id)
+	}
+
+	return f.cancelErr
 }
 
 func (*fakeHost) WorkRoot(context.Context) (string, error) { return "/home/ob", nil }
