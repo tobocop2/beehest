@@ -11,21 +11,21 @@ subst flow/retries.star
 subst flow/stop.star
 subst flow/slot.star
 
-exec beehestreal item add local retries --title 'Retries' --body-file body.txt
-exitcode 1 beehestreal run retries local --workflow flow/retries.star
+exec beehestreal item add local try-again --title 'Retries' --body-file body.txt
+exitcode 1 beehestreal run try-again local --workflow flow/retries.star
 stderr 'the program printed too much'
 grep -count=1 x retries.runs
-exec sh resume.sh retries
+exec sh resume.sh try-again
 stdout 'the program printed too much'
 grep -count=1 x retries.runs
 
-exec beehestreal item add local stop-code --title 'Stop code' --body-file body.txt
-exitcode 1 beehestreal run stop-code local --workflow flow/stop.star
+exec beehestreal item add local stop-it --title 'Stop code' --body-file body.txt
+exitcode 1 beehestreal run stop-it local --workflow flow/stop.star
 stderr 'the program printed too much'
 grep -count=1 x stop.runs
 
-exec beehestreal item add local queued --title 'Queued' --body-file body.txt
-exitcode 1 beehestreal run queued local --workflow flow/slot.star
+exec beehestreal item add local slot-job --title 'Queued' --body-file body.txt
+exitcode 1 beehestreal run slot-job local --workflow flow/slot.star
 stderr 'the program printed too much'
 grep -count=1 x slot.runs
 
