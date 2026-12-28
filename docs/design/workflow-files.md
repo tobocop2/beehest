@@ -144,7 +144,7 @@ The reads (`item_read`, `facts`, `now`, `env`, `item_list`, `pr_list`, `pr_merge
 - A child run does not inherit the lease of its parent. A run that holds a lease and gathers a child that takes the same lease ends the wait when the timeout of the child ends.
 - The lease is a holder run on the queue `lease`, with the partition key `<project>/<lease>` and a limit of one. The holder starts when no other holder of the same key runs. Its start is the hold.
 - The call queues the holder run, then records `lease_take:<name>#<n>/deadline`, `lease_take:<name>#<n>/wait` and `lease_take:<name>#<n>`. `lease_release` records `lease_release:<name>#<n>/free` and `lease_release:<name>#<n>`. A call with no `name` records the same steps with no `:<name>`, such as `lease_take#<n>/wait`.
-- A resume of a failed run reopens the holder, which ended in error, and takes the lease again before it replays the steps inside. A resume of a canceled run does the same when the cancel ended the holder. A holder that was released, or that a take canceled at its timeout, is never reopened.
+- A resume of a failed run reopens the holder, which ended in error, and takes the lease again before it replays the steps inside. A resume of a canceled run does the same when the cancel ended the holder. A holder that waits in the queue again, because an earlier resume stopped halfway, counts as ended. A holder that was released, or that a take canceled at its timeout, is never reopened.
 - A dry run takes the lease at once and queues no holder. The refusals above hold in a dry run.
 
 ### `facts`
@@ -1156,6 +1156,7 @@ The resume also reopens each sibling that the raise canceled while it was open, 
 
 - The `gather` step records the ids of the runs that its raise canceled, and the resume reads that record before it rewinds the parent.
 - A child that a user canceled by hand is not in the record. The resume leaves it canceled, and the next `gather` reports it as a failed outcome.
+- A resume can stop after it reopened the child and before it rewinds the parent. Run `beehest resume <parent>` again: the parent goes back to the child and reads the outcome that the child has now, or waits while the child runs.
 - The raise cancels the children of each canceled child, so no phase of a canceled child stays in the queue.
 - A canceled child gives its claim back on the next tick of the engine, not when the `gather` returns. If a resume comes right after the raise, it can ask you to run `beehest resume` again.
 - A failed parent cannot be cancelled, and a new attempt of it is refused until it resumes.
