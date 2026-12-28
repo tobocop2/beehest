@@ -91,7 +91,8 @@ type halfRig struct {
 func newHalfRig(t *testing.T, base *agentRig, fails map[string]int) *halfRig {
 	t.Helper()
 
-	r := &halfRig{againRig: newAgainRig(t, base, nil), fails: maps.Clone(fails), ran: map[string]int{}}
+	r := &halfRig{againRig: newAgainRig(t, base, nil), fails: map[string]int{}, ran: map[string]int{}}
+	maps.Copy(r.fails, fails)
 	r.h.commands.before = r.command
 
 	return r
@@ -432,26 +433,95 @@ func resumeAfterHalfway(t *testing.T, base *agentRig) {
 	require.Equal(t, 1, rig.starts("after", testItem))
 }
 
-// TestResumeHalfway_AHandledEndThatIsStillTheEndRunsNoStepAgain cancels one item by hand. The run records that end and goes on to a failure of its own, so no resume goes back to the wait.
+// handledEnd is an item that ends with no success and whose end the run handles.
+type handledEnd struct {
+	// wait holds more arguments of the gather.
+	wait string
+	// child is the command of the item.
+	child func(ctx context.Context, client *Client, late <-chan struct{}) error
+	// then is what happens to the item after the run failed at a command of its own.
+	then func(t *testing.T, rig *halfRig, late chan struct{})
+}
+
+func handledEnds() map[string]handledEnd {
+	nothing := func(t *testing.T, _ *halfRig, _ chan struct{}) { t.Helper() }
+	fails := func(context.Context, *Client, <-chan struct{}) error { return errors.New(nthFailure("21", 1)) }
+
+	return map[string]handledEnd{
+		"the user canceled it while it ran": {"", func(ctx context.Context, client *Client, _ <-chan struct{}) error {
+			return errors.Join(client.Cancel("21"), ctx.Err())
+		}, nothing},
+		"the user canceled it after it failed": {"", fails, func(t *testing.T, rig *halfRig, _ chan struct{}) {
+			t.Helper()
+			require.NoError(t, rig.client.Cancel("21"))
+		}},
+		"the wait canceled it at its deadline": {`, timeout = "1s", on_timeout = "cancel"`, func(ctx context.Context, _ *Client, _ <-chan struct{}) error {
+			<-ctx.Done()
+
+			return ctx.Err()
+		}, nothing},
+		"it ended after the wait gave up": {`, timeout = "1s", on_timeout = "return"`, func(ctx context.Context, _ *Client, late <-chan struct{}) error {
+			select {
+			case <-late:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}, func(t *testing.T, rig *halfRig, late chan struct{}) {
+			t.Helper()
+			close(late)
+			require.NoError(t, rig.ends(t, runID("21", 1)))
+		}},
+	}
+}
+
+// TestResumeHalfway_AHandledEndThatIsStillTheEndRunsNoStepAgain has a run that records the end of its item and goes on to a failure of its own. No resume goes back to the wait.
 func TestResumeHalfway_AHandledEndThatIsStillTheEndRunsNoStepAgain(t *testing.T) {
+	t.Parallel()
+
+	for name, end := range handledEnds() {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			eachStore(t, func(t *testing.T, base *agentRig) {
+				t.Helper()
+
+				rig, other, late := newHalfRig(t, base, map[string]int{testItem: 3}), base.h.client(t, testVersion), make(chan struct{})
+				rig.h.commands.before = func(ctx context.Context, q CommandRequest) error {
+					if q.Item == "21" {
+						return end.child(ctx, other, late)
+					}
+
+					return rig.command(ctx, q)
+				}
+				rig.start(t, bodyFlow("done = gather(spawn(items = [\"21\"], entry = \"w\")"+end.wait+")\ncommand(run = [\"saw\", str(done.results[0].ok)])\n"+staleOwn)+halfWorker)
+				end.then(t, rig, late)
+
+				for nth := 2; nth <= 3; nth++ {
+					require.ErrorContains(t, rig.resumed(t), nthFailure(testItem, nth))
+					require.Equal(t, 1, rig.starts("saw", testItem), "the step after the wait keeps its result")
+				}
+			})
+		})
+	}
+}
+
+// TestResumeHalfway_AnItemThatWaitsForAnotherBuildIsNotWaitedFor stops a resume after it queued the item. A move of the run to another build does not go back to that item, which no engine of the new build runs.
+func TestResumeHalfway_AnItemThatWaitsForAnotherBuildIsNotWaitedFor(t *testing.T) {
 	t.Parallel()
 	eachStore(t, func(t *testing.T, base *agentRig) {
 		t.Helper()
 
-		rig, other := newHalfRig(t, base, map[string]int{testItem: 3}), base.h.client(t, testVersion)
-		rig.h.commands.before = func(ctx context.Context, q CommandRequest) error {
-			if q.Item == "21" {
-				return errors.Join(other.Cancel("21"), ctx.Err())
-			}
+		rig := newHalfRig(t, base, map[string]int{"21": 1})
+		rig.start(t, halfShapes()["one item"].flow)
+		require.NoError(t, rig.engine.Shutdown(t.Context()))
+		stopAt(t, rig.client, 1, func() error { return rig.client.Resume(testItem) })
 
-			return rig.command(ctx, q)
-		}
-		rig.start(t, bodyFlow(fmt.Sprintf(staleFan, "done", `"21"`, "w", "")+"command(run = [\"saw\", str(done.results[0].ok)])\n"+staleOwn)+halfWorker)
+		_, err := rig.h.client(t, otherBuild).ResumeRun(testItem, true, false)
+		require.NoError(t, err)
 
-		for range 2 {
-			require.ErrorContains(t, rig.resumed(t), "failure")
-			require.Equal(t, 1, rig.starts("saw", testItem), "the step after the wait keeps its result")
-		}
+		rig.h.opts.Version = otherBuild
+		rig.engine = rig.h.engine(t)
+		require.ErrorContains(t, rig.ends(t, testRun), nthFailure("21", 1))
 	})
 }
 
@@ -475,7 +545,7 @@ func TestResumeHalfway_AGateThatRefusedTheFolderIsReadAgain(t *testing.T) {
 
 				client := h.client(t, testVersion)
 				for _, id := range stopAt(t, client, stop, func() error { return client.Resume(testItem) }) {
-					handle, err := dbos.RetrieveWorkflow[string](engine.ctx, id)
+					handle, err := dbos.RetrieveWorkflow[ExclusiveOutput](engine.ctx, id)
 					require.NoError(t, err)
 
 					_, err = handle.GetResult()

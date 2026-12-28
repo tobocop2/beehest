@@ -273,6 +273,40 @@ func (l *fakeLifecycle) fail(step string, fails bool) {
 	l.failing[step] = fails
 }
 
+// TestResumeSecond_TheClaimIsTakenUnderTheProbeLock looks at the lock at the start of the claim, for each command.
+func TestResumeSecond_TheClaimIsTakenUnderTheProbeLock(t *testing.T) {
+	t.Parallel()
+
+	for name, command := range secondCommands {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			eachStore(t, func(t *testing.T, base *agentRig) {
+				t.Helper()
+
+				flow, free := bodyFlow(secondFlow), true
+				rig := newHalfRig(t, base, nil)
+				secondStops["a failed run"](t, rig, flow)
+
+				if command.file {
+					rig.writeFile(t, flow+"\n# changed\n")
+				}
+
+				client := rig.h.client(t, command.version)
+				client.give.Lifecycle = &lateLife{rig.h.life, func() {
+					var err error
+
+					free, err = lockFile(client.dir, probeLockName).TryLock()
+					assert.NoError(t, err)
+				}}
+
+				_, err := client.ResumeRun(testItem, command.flag != "", command.file)
+				require.NoError(t, err)
+				require.False(t, free, "another process cannot take probe.lock during the claim")
+			})
+		})
+	}
+}
+
 // TestResumeSecond_ARunThatNoOneChangedIsResumed is the control: the same three commands with no other resume.
 func TestResumeSecond_ARunThatNoOneChangedIsResumed(t *testing.T) {
 	t.Parallel()
