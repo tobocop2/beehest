@@ -351,12 +351,7 @@ func (p Programs) inFolder(ctx context.Context, request Request, dir string) (Ou
 
 	spec := proc.ExecRunner{Binary: request.Run[0], Dir: dir, Timeout: request.Timeout, Only: request.Env, Stdin: request.Stdin, MaxNewProcesses: request.MaxNewProcesses, KeepEnd: request.KeepEnd, Job: true}
 
-	// A gate step is judged by its exit code, so a long report keeps its end in place of a stop.
-	if request.Gate {
-		ctx = proc.WithKeptEnd(ctx, model.OutputLimit)
-	}
-
-	result := p.Exec(spec).Run(ctx, request.Run[1:])
+	result := p.Exec(spec).Run(gateEnd(ctx, request.Gate), request.Run[1:])
 
 	if result.SetupErr != nil {
 		return Output{}, result.SetupErr
@@ -367,6 +362,15 @@ func (p Programs) inFolder(ctx context.Context, request Request, dir string) (Ou
 	}
 
 	return Output{Stdout: result.Stdout + capNote(request.MaxNewProcesses, result), Stderr: result.Stderr, RC: result.ExitCode, TimedOut: result.TimedOut}, nil
+}
+
+// gateEnd is the context of the program of a step. A gate step is judged by its exit code, so a long report keeps its end in place of a stop.
+func gateEnd(ctx context.Context, gate bool) context.Context {
+	if gate {
+		return proc.WithKeptEnd(ctx, model.OutputLimit)
+	}
+
+	return ctx
 }
 
 // showsForkFailure reports whether text holds a sign of a failed process start. The texts are the system error for EAGAIN ("Resource temporarily unavailable"), the message of dash ("Cannot fork") and the message of bash ("fork: retry:").

@@ -21,9 +21,7 @@ type stream struct {
 // keeping returns a new output stream that holds what the result keeps of it. No stream holds more than a limit, so an endless output stays bounded.
 func (r ExecRunner) keeping(ctx context.Context) stream {
 	if limit, ok := ctx.Value(keptEndContext{}).(int); ok {
-		tail := NewTail(limit)
-
-		return stream{to: tail, text: tail.MarkedText, tooLong: never}
+		return markedEnd(limit)
 	}
 
 	if r.KeepEnd > 0 {
@@ -41,6 +39,13 @@ func (r ExecRunner) keeping(ctx context.Context) stream {
 	tail := NewTail(r.wholeLimit())
 
 	return stream{to: tail, text: tail.WholeLines, tooLong: tail.Cut}
+}
+
+// markedEnd returns a stream that holds the end of an output, with a line that says when the start is dropped.
+func markedEnd(limit int) stream {
+	tail := NewTail(limit)
+
+	return stream{to: tail, text: tail.MarkedText, tooLong: never}
 }
 
 func never() bool { return false }

@@ -2,7 +2,6 @@ package github_test
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -11,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc"
 )
@@ -174,7 +174,7 @@ func TestFailedLog_KeepsTheEndOfALongLog(t *testing.T) {
 
 	script := "#!/bin/sh\nhead -c " + strconv.Itoa(model.OutputLimit+1) + " /dev/zero\necho the failure\n"
 	gh := filepath.Join(t.TempDir(), "gh")
-	require.NoError(t, os.WriteFile(gh, []byte(script), 0o700))
+	require.NoError(t, exectest.Write(gh, script))
 
 	f := newForge(t, "owner/name", proc.NewExecRunner(gh, ""))
 
