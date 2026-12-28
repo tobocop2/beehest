@@ -1308,6 +1308,15 @@ func TestResumeCommand_TheOnThisFileFlagPutsTheRunOnTheFileAsItIsNow(t *testing.
 	assert.Equal(t, []string{"resume-file 12"}, rig.steering.calls)
 }
 
+func TestResumeCommand_TheHelpOfTheOnThisFileFlagNamesTheCallsThatCostAgain(t *testing.T) {
+	t.Parallel()
+
+	code, stdout, stderr := newRig(t).execute(t.Context(), "resume", "--help")
+	require.Equal(t, 0, code, stderr)
+
+	assert.Equal(t, 2, strings.Count(stdout, "an agent call whose line or column moved runs again and costs again"), "the text of the command and the flag name the cost:\n%s", stdout)
+}
+
 func TestResumeCommand_TheTwoFlagsTogetherMakeOneMove(t *testing.T) {
 	t.Parallel()
 

@@ -311,4 +311,60 @@ func resumeAfterKill(t *testing.T, base *agentRig) {
 	text, err := os.ReadFile(journal) //nolint:gosec // a file of the test
 	require.NoError(t, err)
 	assert.Equal(t, 1, strings.Count(string(text), "12 agent:a#"), "the finished call started its agent once:\n%s", text)
+
+	view, err := client.Steps(testRun)
+	require.NoError(t, err)
+
+	t.Logf("KILLED b=%d starts=%d status=%.0f cap=%.0f", strings.Count(string(text), "12 agent:b#"), strings.Count(string(text), "\n"), view.Spent.Cost, capSum(t, engine))
+}
+
+// capSum is the cost of the run that its cap counts.
+func capSum(t *testing.T, engine *Engine) float64 {
+	t.Helper()
+
+	held, lost, err := engine.readSpend(testRun)
+	require.NoError(t, err)
+
+	_, spent := engine.spentOf(held, lost)
+
+	return spent.Cost
+}
+
+// TestResumeAgainKill_AResumeThatDiesBeforeItsRewindChangesNothing writes what a resume keeps and makes no rewind, as a kill between the two does. Two resumes then each give b one try.
+func TestResumeAgainKill_AResumeThatDiesBeforeItsRewindChangesNothing(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		rig := newAgainRig(t, base, map[string][]string{"12 b": {endNone, endNone}})
+		rig.childFails["21"] = 1
+		loop := "for it in [1, 2]:\n" + placeCall(`"r" + str(it)`, "c", "m", 1, "    ")
+		engine, client, _ := rig.fails(t, againFlow(againHandled+"if not ok:\n    "+indented(againCall("x", ""))+againCall("a", "")+loop+againCall("b", "")+againEnd), noFile)
+		first := rig.state()
+		kept := map[string]string{"a": rig.shownAt("a"), "r1": rig.shownAt("r1"), "r2": rig.shownAt("r2")}
+
+		for resume := 1; resume <= 2; resume++ {
+			steps, err := dbos.GetWorkflowSteps(client.flow, testRun, dbos.WithStepsLoadOutput(true))
+			require.NoError(t, err)
+
+			_, err = client.keepAgents(testRun, steps, 0)
+			require.NoError(t, err)
+
+			_, err = resumeAndJoin(t, engine, client)
+			if resume == 1 {
+				require.ErrorContains(t, err, noFile)
+			} else {
+				require.NoError(t, err)
+			}
+
+			require.Equal(t, first.total+resume, rig.state().total, "the resume starts b and nothing else")
+			require.InDelta(t, float64(first.total+resume), capSum(t, engine), 0.001, "the cap counts each start once")
+		}
+
+		for key, was := range kept {
+			assert.Equal(t, was, rig.shownAt(key), "%s keeps its result", key)
+		}
+
+		rig.mixesNoStarts(t)
+	})
 }

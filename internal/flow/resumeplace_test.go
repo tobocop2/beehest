@@ -307,6 +307,48 @@ func TestResumePlace_ACallInAChangedFile(t *testing.T) {
 	}
 }
 
+// TestResumePlace_TheAdviceNamesTheCostOfAComment adds one comment line to a workflow file whose run finished two calls. The advice names the cost before the user pays it.
+func TestResumePlace_TheAdviceNamesTheCostOfAComment(t *testing.T) {
+	t.Parallel()
+
+	first, second := placeCall(`"first"`, "a", "m", 1, ""), placeCall(`"second"`, "b", "m", 1, "")
+
+	for name, c := range map[string]struct {
+		adopted string
+		starts  int
+	}{
+		"above both calls":  {"# a note\n" + first + second, 4},
+		"between the calls": {first + "# a note\n" + second, 3},
+		"below both calls":  {first + second + "# a note\n", 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			eachStore(t, func(t *testing.T, base *agentRig) {
+				t.Helper()
+
+				rig := newAgainRig(t, base, nil)
+				rig.childFails["21"] = 1
+				engine, client, file := rig.fails(t, againFlow(againHandled+first+second+againEnd), againFails)
+				require.NoError(t, os.WriteFile(file, []byte(againFlow(againHandled+c.adopted+againEnd)), 0o600))
+
+				_, err := resumeAndJoin(t, engine, client)
+				require.ErrorContains(t, err, "To keep the finished steps and run the changed file, run beehest resume 12 --on-this-file. But an agent call whose line or column moved runs again and costs again")
+				require.Equal(t, 2, rig.state().total, "the refusal starts no agent")
+
+				require.NoError(t, client.ResumeOnThisFile(testItem))
+
+				handle, err := dbos.RetrieveWorkflow[ItemResult](engine.ctx, testRun)
+				require.NoError(t, err)
+
+				_, err = resultOfHandle(t, handle)
+				require.NoError(t, err)
+				require.Equal(t, c.starts, rig.state().total)
+				rig.mixesNoStarts(t)
+			})
+		})
+	}
+}
+
 // TestResumePlace_ACallInALoadedFile has calls that only their file, or only their caller, tells apart. The resume skips the first one.
 func TestResumePlace_ACallInALoadedFile(t *testing.T) {
 	t.Parallel()
