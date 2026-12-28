@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -182,11 +183,18 @@ func TestWaitOn_ARunThatWaitsPastTheBoundFailsTheWaitWithItsDeadlineAndNotAtTheG
 func runThatEnded(t *testing.T) *runRef {
 	t.Helper()
 
+	return runThatEndedWith(t, "def main(item):\n    pass\n")
+}
+
+// runThatEndedWith is runThatEnded with the flow of the run. A flow that fails ends the run with an error.
+func runThatEndedWith(t *testing.T, flow string) *runRef {
+	t.Helper()
+
 	h := newHarness(t)
-	h.flowIs(t, "def main(item):\n    pass\n")
+	h.flowIs(t, flow)
 
 	_, err := h.engine(t).Run(testItem, testProject)
-	require.NoError(t, err)
+	require.Equal(t, strings.Contains(flow, "fail("), err != nil, "the end of the run: %v", err)
 
 	return runOfClient(t, h.client(t, testVersion))
 }
@@ -220,13 +228,15 @@ func TestWaitOn_ARunThatEndedFailsAWaitWithNoCallAtOnce(t *testing.T) {
 func TestWaitOn_ACallThatNeverReturnsAfterTheRunEndedFailsTheWaitAtTheGuard(t *testing.T) {
 	t.Parallel()
 
-	run := runThatEnded(t)
+	run := runThatEndedWith(t, "def main(item):\n    fail(\"broke\")\n")
 	recorded, err := run.stepsDone()
 	require.NoError(t, err)
 
 	failure := failureOfWait(waiting[int]{what: "the return of the call", run: run, ch: make(chan int)}, stuckWindow)
 
 	assert.Contains(t, failure, fmt.Sprintf("recorded no new step in the last 300ms; it has %d", recorded))
+	assert.Contains(t, failure, "the run "+testRun+" ended with status ERROR and the error")
+	assert.Contains(t, failure, "broke")
 }
 
 func TestWaitOn_ARunThatSleepsAfterTheFirstWindowEndsKeepsTheWaitOpenUntilTheRenewedBound(t *testing.T) {

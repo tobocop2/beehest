@@ -1505,18 +1505,32 @@ func (w waiting[T]) guardFired(t waitT, g *hangGuard) {
 
 	count, moved, err := w.advanced(g.steps)
 	if err != nil {
-		t.Fatalf("waited %s for %s, and the steps of the run cannot be read: %v%s", time.Duration(g.windows+1)*g.window, w.what, err, w.lastText())
+		t.Fatalf("waited %s for %s, and the steps of the run cannot be read: %v%s", time.Duration(g.windows+1)*g.window, w.what, err, w.guardText())
 	}
 
 	if !moved {
-		t.Fatalf("waited %s for %s, and the run recorded no new step in the last %s; it has %d%s", time.Duration(g.windows+1)*g.window, w.what, g.window, count, w.lastText())
+		t.Fatalf("waited %s for %s, and the run recorded no new step in the last %s; it has %d%s", time.Duration(g.windows+1)*g.window, w.what, g.window, count, w.guardText())
 	}
 
 	if g.windows++; g.windows >= waitCapWindows {
-		t.Fatalf("waited %s for %s, and the run still records steps (%d): the wait ends after %d windows%s", time.Duration(g.windows)*g.window, w.what, count, waitCapWindows, w.lastText())
+		t.Fatalf("waited %s for %s, and the run still records steps (%d): the wait ends after %d windows%s", time.Duration(g.windows)*g.window, w.what, count, waitCapWindows, w.guardText())
 	}
 
 	g.steps = count
+}
+
+// guardText is the end of the failure text of the guard. A wait whose call has not returned does not fail on the end of the run, so the text says how the run ended.
+func (w waiting[T]) guardText() string {
+	if w.run == nil || w.ch == nil {
+		return w.lastText()
+	}
+
+	rows, err := dbos.ListWorkflows(w.run.flow, dbos.WithFilterWorkflowIDs(w.run.id))
+	if err != nil || len(rows) != 1 || !slices.Contains(endedStatuses, rows[0].Status) {
+		return w.lastText()
+	}
+
+	return "; " + howItEnded(rows[0]) + w.lastText()
 }
 
 // waitOnFor is waitOn with the hang guard of the given window. The wait ends at the guard in the first window in which the run records no step after the count that it had when the wait began,

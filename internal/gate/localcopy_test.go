@@ -27,14 +27,15 @@ printf x > "$c/hooks/pwned-hook"; printf x > "$c/info/pwned-info"; }
 exit 0
 `
 
-// folderDigest is the digest of the bytes, mode and link target of every entry below dir, but not the lock of the background maintenance of git.
+// folderDigest is the digest of the bytes, mode and link target of every entry below dir, but not the lock that the background maintenance of git makes in the repository of dir.
 func folderDigest(t *testing.T, dir string) map[string]string {
 	t.Helper()
 
 	digest := map[string]string{}
+	lock := filepath.Join(dir, ".git", "objects", "maintenance.lock")
 
 	require.NoError(t, filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || (entry.Name() == "maintenance.lock" && filepath.Base(filepath.Dir(path)) == "objects") {
+		if err != nil || path == lock {
 			return err
 		}
 
@@ -62,6 +63,24 @@ func folderDigest(t *testing.T, dir string) map[string]string {
 	}))
 
 	return digest
+}
+
+func TestFolderDigest_LeavesOutOnlyTheMaintenanceLockOfTheRepository(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	lock := filepath.Join(dir, ".git", "objects", "maintenance.lock")
+	other := filepath.Join(dir, "src", "objects", "maintenance.lock")
+
+	for _, path := range []string{lock, other} {
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+		require.NoError(t, os.WriteFile(path, nil, 0o600))
+	}
+
+	digest := folderDigest(t, dir)
+
+	assert.NotContains(t, digest, lock)
+	assert.Contains(t, digest, other, "a file of the same name in another folder is part of the digest")
 }
 
 func TestRun_ALocalGateWithAGateProgramLeavesTheItemAndTheSourceUnchangedWhenHeadCodeWritesThem(t *testing.T) {

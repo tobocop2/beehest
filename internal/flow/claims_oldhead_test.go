@@ -81,6 +81,6 @@ func TestPRRead_AnOpenRunThatRecordedNoHeadGoesOnWithAnEmptyHead(t *testing.T) {
 	}()
 
 	require.NoError(t, h.client(t, testVersion).Reply(testItem, Reply{Text: "go"}))
-	require.NoError(t, waitOn(t, waiting[error]{what: "the resumed run to end", ch: resumed}))
+	require.NoError(t, waitOn(t, waiting[error]{what: "the resumed run to end", run: runOfClient(t, h.client(t, testVersion)), ch: resumed}))
 	assert.Equal(t, []string{"head="}, seenBy(t, h))
 }
