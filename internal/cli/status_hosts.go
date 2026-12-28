@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/tobocop2/beehest/internal/host"
+	"github.com/tobocop2/beehest/internal/model"
 )
 
 const (
@@ -49,7 +51,7 @@ func printJobs(stdout io.Writer, figures *host.Figures) {
 	}
 }
 
-// closedLines says who keeps jobs off the host: the person of a drain, and the job that has the whole host or waits for it.
+// closedLines says what keeps jobs off the host: the person of a drain, the disk floor, and the job that has the whole host or waits for it.
 func closedLines(figures *host.Figures) []string {
 	var lines []string
 
@@ -57,7 +59,11 @@ func closedLines(figures *host.Figures) []string {
 		lines = append(lines, figures.Drain.Text)
 	}
 
-	if whole := figures.WholeHost; whole != nil {
+	if figures.DiskLow != nil {
+		lines = append(lines, lowLine(figures.DiskLow))
+	}
+
+	if whole := figures.WholeHost; whole != nil && !cleans(figures.DiskLow) {
 		job := cmp.Or(whole.Job, "a job with no name on record")
 		if whole.Waiting {
 			lines = append(lines, job+" waits for the whole host, so no other job starts")
@@ -67,6 +73,54 @@ func closedLines(figures *host.Figures) []string {
 	}
 
 	return lines
+}
+
+// cleans says whether the cleanup of a host under its floor runs. It then has the whole host, and the line of the floor says so.
+func cleans(low *host.DiskLow) bool { return low != nil && low.Cleanup == model.CleanupRunning }
+
+// lowLine says that the host is under its floor and what its cleanup does or did.
+func lowLine(low *host.DiskLow) string {
+	return fmt.Sprintf("under the floor of %dG. %s", low.FloorGB, cleanupText(low))
+}
+
+// cleanupText says what the cleanup of a host under its floor does or did. Only a recent run is the reason that the host is low now.
+func cleanupText(low *host.DiskLow) string {
+	switch {
+	case !low.Command:
+		return "The project sets no cleanup_command"
+	case low.Cleanup == model.CleanupRunning:
+		return "The cleanup runs since " + clockOf(low.Started)
+	case low.Cleanup == model.CleanupBusy:
+		return "The cleanup waits until the jobs end"
+	case low.Started == nil:
+		return "No run of the cleanup is on record. The next job starts it"
+	case !low.Recent:
+		return "The last cleanup " + pastRun(low) + ". It starts again with the next job"
+	case low.Exit == nil:
+		return "The cleanup that started at " + clockOf(low.Started) + " was stopped and did not free enough"
+	default:
+		return fmt.Sprintf("The cleanup ended at %s with exit %d and did not free enough", clockOf(low.Ended), *low.Exit)
+	}
+}
+
+// pastRun says how a run ended that is no longer recent, with its date.
+func pastRun(low *host.DiskLow) string {
+	const dated = "2006-01-02 15:04 UTC"
+
+	if low.Ended == nil || low.Exit == nil {
+		return "started at " + low.Started.UTC().Format(dated) + " and was stopped"
+	}
+
+	return fmt.Sprintf("ended at %s with exit %d", low.Ended.UTC().Format(dated), *low.Exit)
+}
+
+// clockOf is the time of day as the text of the status shows it.
+func clockOf(at *time.Time) string {
+	if at == nil {
+		return "an unknown time"
+	}
+
+	return at.UTC().Format("15:04 UTC")
 }
 
 // hostLine is the line of one host: its name, provider and verdict, then its figures. A host that did not answer shows why, and a host with no reading shows no more.

@@ -114,7 +114,7 @@ func (r Repositories) Folder(project, dir string, timeout time.Duration) Runner 
 
 // New returns a local runner for git in dir. A zero timeout means no limit.
 func New(dir string, timeout time.Duration) Runner {
-	return Runner{ExecRunner: proc.ExecRunner{Binary: gitbin.Name, Dir: dir, Timeout: timeout}}
+	return Runner{ExecRunner: proc.ExecRunner{Binary: gitbin.Name, Dir: dir, Timeout: timeout, Limit: model.GitOutputLimit}}
 }
 
 // HooksOff returns args with the setting that turns the hooks of git off in front of them. A caller whose runner is not a Runner uses it, so that the

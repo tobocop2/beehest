@@ -58,6 +58,8 @@ type rawHost struct {
 	GateSlots     int
 	Credentials   text
 	SetupCommand  text
+	// CleanupCommand is the command that frees disk space on the host.
+	CleanupCommand text
 	// MaxMemoryPressure, TargetLoad and SlotMemory are the admission keys. Each one records whether the block wrote it.
 	MaxMemoryPressure pressureKey
 	TargetLoad        loadKey
@@ -71,7 +73,7 @@ type rawHost struct {
 // The provider is optional here, because the block of this machine has none. providerOf requires it for a cluster.
 // The required argument stands first: UnpackArgs takes every argument after an optional one as optional.
 func hostSpec(declared []Block) spec {
-	args := []string{"disk_floor_gb", "provider?", "idle_minutes?", "stale_minutes?", "max_run?", "disk_wait_minutes?", "bank_budget?", "lost_job_wait?", "slots?", "gate_slots?", "private_remote?", "lost_after?", "stop_limit?", "credentials?", "setup_command?", "max_memory_pressure?", "target_load?", "slot_memory?", "limits?"}
+	args := []string{"disk_floor_gb", "provider?", "idle_minutes?", "stale_minutes?", "max_run?", "disk_wait_minutes?", "bank_budget?", "lost_job_wait?", "slots?", "gate_slots?", "private_remote?", "lost_after?", "stop_limit?", "credentials?", "setup_command?", "max_memory_pressure?", "target_load?", "slot_memory?", "limits?", "cleanup_command?"}
 
 	return spec{hostSpecName, append(args, blockArgs(declared)...)}
 }
@@ -84,7 +86,7 @@ func newHost(declared []Block) func(at syntax.Position, kwargs []starlark.Tuple)
 	return func(at syntax.Position, kwargs []starlark.Tuple) (*rawHost, error) {
 		raw := &rawHost{At: at, Written: writtenKeys(kwargs), GateSlots: 1, IdleMinutes: idleUnset, StaleMinutes: defaultStaleMins, MaxRun: defaultMaxRun, BankBudget: defaultBankBudget, LostJobWait: defaultLostJobWaitText(), LostAfter: minutesText(DefaultLostAfter), StopLimit: minutesText(DefaultStopLimit)}
 		held := holders(declared)
-		dests := []any{&raw.DiskFloorGB, &raw.Provider, &raw.IdleMinutes, &raw.StaleMinutes, &raw.MaxRun, &raw.DiskWaitMins, &raw.BankBudget, &raw.LostJobWait, &raw.Slots, &raw.GateSlots, &raw.PrivateRemote, &raw.LostAfter, &raw.StopLimit, &raw.Credentials, &raw.SetupCommand, &raw.MaxMemoryPressure, &raw.TargetLoad, &raw.SlotMemory, &raw.Limits}
+		dests := []any{&raw.DiskFloorGB, &raw.Provider, &raw.IdleMinutes, &raw.StaleMinutes, &raw.MaxRun, &raw.DiskWaitMins, &raw.BankBudget, &raw.LostJobWait, &raw.Slots, &raw.GateSlots, &raw.PrivateRemote, &raw.LostAfter, &raw.StopLimit, &raw.Credentials, &raw.SetupCommand, &raw.MaxMemoryPressure, &raw.TargetLoad, &raw.SlotMemory, &raw.Limits, &raw.CleanupCommand}
 
 		err := hostSpec(declared).unpack(at, kwargs, append(dests, blockDests(held)...)...)
 		raw.Blocks = heldBlocks(declared, held)
@@ -244,6 +246,10 @@ func checkProviderKeys(raw rawHost, provider model.HostProvider, entry *Entry, r
 		return refuseAt(raw.At, "`host.slots` class %q is %q, and only the provider %s takes it. Use a count.", class, wholeHostText, providersThat(registry, func(entry *Entry) bool { return entry.WholeHost }))
 	}
 
+	if raw.CleanupCommand.Set && !entry.Cleanup {
+		return refuseAt(raw.At, "`%s` is not allowed for provider %q: only the providers %s take it. Remove the key.", cleanupKeyName, provider, providersThat(registry, func(entry *Entry) bool { return entry.Cleanup }))
+	}
+
 	return checkAdmissionKeys(raw, provider, entry, registry)
 }
 
@@ -316,11 +322,17 @@ func fillKeys(raw rawHost, host *model.HostConfig) error {
 	return fillDurations(raw, host)
 }
 
-// fillOptionalKeys sets the credentials and the admission keys of host.
+// fillOptionalKeys sets the credentials, the cleanup command and the admission keys of host.
 func fillOptionalKeys(raw rawHost, host *model.HostConfig) error {
 	if err := fillCredentials(raw, host); err != nil {
 		return err
 	}
+
+	if raw.CleanupCommand.Set && strings.TrimSpace(raw.CleanupCommand.Value) == "" {
+		return refuseAt(raw.At, "`%s` must not be empty. Give a command, such as \"go clean -cache\", or remove the key.", cleanupKeyName)
+	}
+
+	host.CleanupCommand = raw.CleanupCommand.Value
 
 	return fillAdmission(raw, host)
 }

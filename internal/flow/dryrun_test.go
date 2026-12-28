@@ -1373,6 +1373,7 @@ func TestDryFakes_TheQueueTheHostsTheMergerAndTheBatchHostAnswerFromFixedValues(
 
 	assert.Equal(t, []host.Candidate{{Name: "c", Ready: true}, {Name: "d", Ready: true}}, dryHosts{}.Candidates(ctx, "p", []string{"c", "d"}))
 
+	require.NoError(t, dryHosts{}.StartCleanup(ctx, "p", "c"))
 	require.NoError(t, dryHosts{}.CheckCredentials(ctx, "p"))
 
 	merged, err := dryMerger{}.Merge(ctx, "p", "1", "h", MergeSettings{})

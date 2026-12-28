@@ -181,15 +181,19 @@ At the start of a run, the engine pins the SHA-256 of the workflow file and of e
 `beehest resume <item> --on-this-file` puts an open, failed or cancelled run on the workflow file as it is on disk now. The author runs it once, after the edit. An edit never moves a run by itself.
 
 - The command reads the workflow file and each file it loads, and stores that pin on the run. The run keeps its id and its finished steps, and replays them over the new file. But an agent call whose line or column moved runs again and costs again, also when only a comment above it moved it. A child run of the run takes the same pin.
-- A change after the step that the run reached goes on at once, and the run ends done on the new file. The run can fail once more first when a plain resume refused the file before (see the last point of this list).
+- A change after the step that the run reached goes on at once, and the run ends done on the new file.
 - An edit of an `agent()` call that failed or was cancelled reaches the agent when the call runs again. This holds for `max_budget_usd`, `max_context_percent`, `model`, `runner`, `timeout`, `idle_timeout`, `subagents`, `resume` and `outputs`.
 - An edit of `prompt`, `inputs` or `data` of such a call does not reach the agent, because the run recorded the prompt and the data before the agent started. The same holds for `sandbox`, `skill`, `pin` and `label`. An edit of `edits` ends the run as failed, as a change before the reached step does. To use such an edit, run `beehest cancel <item>` and start a new run.
 - A change before the reached step ends the run as failed at the first step that differs. The error names the line of the file, the recorded step and the commands that go on. No new step runs, and nothing that the run wrote is undone. To finish the run, restore the file and run the command again. To start the item again with the changed file, run `beehest resume <item>`, then `beehest cancel <item>`, then `beehest run <item>`.
-- A file that did not change is no error. A run that ended resumes as `beehest resume` does, and an open run is reopened.
+- A file that did not change since the run started is no error. A run that ended resumes as `beehest resume` does, and an open run is reopened.
+- A second `--on-this-file` on the same edited file does what the first one does. Steps and children that finished keep their results.
 - A run of another build is refused, as `beehest resume` refuses it. Give `--on-this-build` and `--on-this-file` together to move the run and put it on the file in one move.
 - A run that is open is cancelled and reopened under `probe.lock`, as `--on-this-build` does it. The claim lease of the run must have ended.
 - A run that a changed file refused names the command in its error.
-- If a plain `beehest resume` refused the file and a child of the run had failed, the run can fail once more after `--on-this-file`, with the stored refusal of the child. Then run `beehest resume <item>`. A child that has a failed child of its own needs one more `beehest resume <item>` for each level.
+- A child that failed runs again on the new file, at each level of children, also after a plain `beehest resume` that refused the file. A child that finished keeps its result.
+- A failed child that the edited file no longer starts also runs again. It runs, and costs, at each resume while it fails, and no step reads its result.
+- `--on-this-file` also runs a child again that `beehest cancel` ended, even when the edited file no longer starts that child. A plain `beehest resume` leaves it cancelled.
+- A run that ended is refused while a run below it still runs, at each level of children: the result of that run can come from the old file. Wait until it ends, or run `beehest cancel` for its item, then run the command again.
 
 #### Change a step before the reached step: `patched`
 
@@ -1265,6 +1269,16 @@ When the exit code of the program is in `stop_on_rc`, the item ends with the nam
 - `beehest run` prints them and exits with code 1.
 - `beehest status` shows the state `stopped` and `stopped at <step> rc <n>: <output>`. `<step>` is the record name, such as `command:probe#1`. `<output>` is the output of the step on one line, cut at 120 characters. A step with no output has no `: <output>`.
 - Other codes stay readable as `rc` and `stdout` of the returned struct. A workflow can send code 1 to a fix round and stop on code 2.
+
+#### The size of the output
+
+beehest holds at most 16 MiB of each output stream of a program that runs on this machine.
+
+- A `command` step whose program prints more on `stdout` fails with an error that says so, because a workflow must not read a cut value. Write the output to a file, and print only what the workflow reads. With a `sandbox`, the two streams are one output and share the limit. No retry follows this error.
+- A `stderr` that is longer keeps its end from the first whole line, after a line that says that the start is dropped. A last line that is longer than the limit is dropped whole.
+- A `gate(run = ...)` step keeps its exit code, which is its verdict, and the end of a long output after that line. The end can start in the middle of a line. Such a step with 16 MiB of short lines adds about 128 MB to the state store and, in a measured run, held 507 MB of memory at its peak, or 915 MB with four such steps at the same time.
+- A step of the project gate keeps its exit code and the last 16 KiB of its output.
+- A git call of the engine holds at most 64 MiB, and fails with more.
 
 #### `stderr`
 

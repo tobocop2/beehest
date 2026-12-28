@@ -100,16 +100,22 @@ func falseFirst(a, b bool) int {
 func (e *Engine) rankHosts(ctx context.Context, in ExclusiveInput, list lister) (placement, error) {
 	in.Hosts = e.gateTakers(ctx, in)
 
-	ready, err := e.readyHosts(ctx, in, list)
+	ready, left, err := e.readyHosts(ctx, in, list)
 	if err != nil {
 		return placement{}, err
 	}
 
 	if len(ready) == 0 {
+		e.logger.InfoContext(ctx, "no build host is ready, so the gate goes to the first one", "project", in.Project, "left_out", left)
+
 		return e.unrankedHost(in)
 	}
 
-	return slices.MinFunc(ready, ratedHost.compare).placement, nil
+	best := slices.MinFunc(ready, ratedHost.compare)
+	e.logger.InfoContext(ctx, "the gate goes to the best build host that is ready", "project", in.Project, "host", best.Host, "free_slots", best.free,
+		"reserved", best.read.Reserved, "over_limits", best.read.Over, "load_per_core", best.read.Load, "left_out", left)
+
+	return best.placement, nil
 }
 
 // gateTakers is the candidates of in that the config lets take gates. An engine that starts on a changed config can find a waiting gate with a candidate whose `gate_slots` is 0.
@@ -139,26 +145,49 @@ func (e *Engine) unrankedHost(in ExclusiveInput) (placement, error) {
 	return placement{Host: host, Count: count}, err
 }
 
-// readyHosts reads the candidates of in once and rates each ready one, in the order of the list.
-func (e *Engine) readyHosts(ctx context.Context, in ExclusiveInput, list lister) ([]ratedHost, error) {
-	var ready []ratedHost
-
+// readyHosts reads the candidates of in once and rates each ready one, in the order of the list. left names each other one with the reason.
+func (e *Engine) readyHosts(ctx context.Context, in ExclusiveInput, list lister) (ready []ratedHost, left []string, err error) {
 	for _, read := range e.deps.Hosts.Candidates(ctx, in.Project, in.Hosts) {
 		e.warnUnread(ctx, in.Project, read)
+		e.cleanLow(ctx, in.Project, read)
 
 		if !read.Ready {
+			left = append(left, skippedHost(read))
+
 			continue
 		}
 
 		rated, err := e.rateHost(in.Project, read, list)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 
 		ready = append(ready, rated)
 	}
 
-	return ready, nil
+	return ready, left, nil
+}
+
+// skippedHost is the name of a host that gets no gate, with the reason.
+func skippedHost(read host.Candidate) string {
+	reason := cmp.Or(read.Closed, "the host is not ready")
+	if read.Err != nil {
+		reason = read.Err.Error()
+	}
+
+	return read.Name + ": " + reason
+}
+
+// cleanLow starts the cleanup of a candidate under its disk floor, because no job reaches that host while another one is ready.
+// A start that fails is a warning, and the next placement tries again.
+func (e *Engine) cleanLow(ctx context.Context, project string, read host.Candidate) {
+	if !read.Low {
+		return
+	}
+
+	if err := e.deps.Hosts.StartCleanup(ctx, project, read.Name); err != nil {
+		e.logger.WarnContext(ctx, "the cleanup of the build host did not start", "project", project, "host", read.Name, "error", err)
+	}
 }
 
 // warnUnread logs a candidate whose read failed: the whole read, or only its load.

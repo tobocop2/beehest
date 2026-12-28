@@ -1,10 +1,12 @@
 package flow
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"testing"
 	"time"
@@ -33,6 +35,18 @@ type placeHosts struct {
 	readErr map[string]error
 	shown   map[string]host.Candidate
 	reads   int
+	// cleaned holds the host of each start of a cleanup, and cleanErr fails the start.
+	cleaned  []string
+	cleanErr error
+}
+
+func (p *placeHosts) StartCleanup(_ context.Context, _, cluster string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	p.cleaned = append(p.cleaned, cluster)
+
+	return p.cleanErr
 }
 
 func (p *placeHosts) Candidates(_ context.Context, _ string, clusters []string) []host.Candidate {
@@ -532,4 +546,66 @@ func TestPlaceOnHost_ARefusalOfTheCountOrTheListEndsTheRankWithTheError(t *testi
 	_, err = h.opened(t).rankHosts(t.Context(), in, func(...dbos.ListWorkflowsOption) ([]dbos.WorkflowStatus, error) { return nil, failed })
 	require.ErrorIs(t, err, failed)
 	require.ErrorContains(t, err, "count the gates that wait or run on host A")
+}
+
+func TestPlaceOnHost_AHostUnderItsFloorIsCleanedWhileTheGateGoesToAnother(t *testing.T) {
+	t.Parallel()
+
+	for name, startErr := range map[string]error{"the cleanup starts": nil, "the cleanup does not start": errors.New("no answer in 10s")} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h, hosts := placeHarness(t, []string{"A", "B", "C"})
+			hosts.shown = map[string]host.Candidate{"A": {Low: true}, "C": {}}
+			hosts.cleanErr = startErr
+
+			var out bytes.Buffer
+
+			engine := h.opened(t)
+			engine.logger = slog.New(slog.NewTextHandler(&out, nil))
+			in := ExclusiveInput{Kind: kindGate, Project: "demo", Hosts: []string{"A", "B", "C"}, HostKey: hostKeyPrefix + "A", SlotCount: 1}
+
+			chosen, err := engine.rankHosts(t.Context(), in, jobsOn())
+			require.NoError(t, err, "a cleanup never stops the gate")
+			assert.Equal(t, "B", chosen.Host)
+			assert.Equal(t, []string{"A"}, hosts.cleaned, "only the host under its floor, and once")
+
+			if startErr == nil {
+				assert.NotContains(t, out.String(), "level=WARN")
+			} else {
+				assert.Contains(t, out.String(), "the cleanup of the build host did not start")
+				assert.Contains(t, out.String(), startErr.Error())
+			}
+		})
+	}
+}
+
+func TestPlaceOnHost_TheLogSaysWhyTheGateWentToItsHostAndWhyEachOtherHostWasLeftOut(t *testing.T) {
+	t.Parallel()
+
+	h, hosts := placeHarness(t, []string{"A", "B", "C", "D", "E"})
+	hosts.shown = map[string]host.Candidate{"A": {Closed: "the host is draining"}, "B": {Low: true, Closed: "10 GB free"}, "D": atLoad(0.25), "E": {}}
+	hosts.readErr["C"] = errReadHost
+
+	var out bytes.Buffer
+
+	engine := h.opened(t)
+	engine.logger = slog.New(slog.NewTextHandler(&out, nil))
+	in := ExclusiveInput{Kind: kindGate, Project: "demo", Hosts: []string{"A", "B", "C", "D", "E"}, HostKey: hostKeyPrefix + "A", SlotCount: 1}
+
+	chosen, err := engine.rankHosts(t.Context(), in, jobsOn())
+	require.NoError(t, err)
+	require.Equal(t, "D", chosen.Host)
+
+	left := `left_out="[A: the host is draining B: 10 GB free C: ` + errReadHost.Error() + ` E: the host is not ready]"`
+	assert.Contains(t, out.String(), `msg="the gate goes to the best build host that is ready" project=demo host=D free_slots=1 reserved=false over_limits=false load_per_core=0.25 `+left)
+
+	out.Reset()
+	hosts.down["D"] = true
+	delete(hosts.shown, "D")
+
+	chosen, err = engine.rankHosts(t.Context(), in, jobsOn())
+	require.NoError(t, err)
+	require.Equal(t, "A", chosen.Host)
+	assert.Contains(t, out.String(), `msg="no build host is ready, so the gate goes to the first one" project=demo left_out="[A: the host is draining`)
 }

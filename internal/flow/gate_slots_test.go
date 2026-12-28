@@ -153,7 +153,7 @@ func TestFailedStep_NamesTheRunAndTheStepOfAChildThatRefuses(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, client.Close())
 
-	_, err = client.failedStep("item-1-r1", []dbos.StepInfo{{StepID: 3, StepName: "phase", ChildWorkflowID: "child"}}, nil)
+	_, err = client.failedStep("item-1-r1", []dbos.StepInfo{{StepID: 3, StepName: "phase", ChildWorkflowID: "child"}}, nil, nil)
 
 	require.ErrorContains(t, err, "reopen step 3 (phase) of item-1-r1")
 	require.ErrorContains(t, err, "read workflow child")

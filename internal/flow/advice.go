@@ -156,7 +156,7 @@ func newFileStep(id, item string) string {
 		return next + " with the changed file"
 	}
 
-	return fmt.Sprintf("To keep the finished steps and run the changed file, run beehest resume %s --on-this-file. %s. If the run then fails at a child, run beehest resume %s", item, agent.MovedCall, item)
+	return fmt.Sprintf("To keep the finished steps and run the changed file, run beehest resume %s --on-this-file. %s", item, agent.MovedCall)
 }
 
 // oldFileStep is the sentence for a run whose changed file does not fit its finished steps.
@@ -167,6 +167,11 @@ func oldFileStep(id, item string) string {
 
 	return fmt.Sprintf("To finish the run, restore the file and run beehest resume %s --on-this-file. "+
 		"To start the item again with the changed file, run beehest resume %s, then beehest cancel %s, then beehest run %s", item, item, item, item)
+}
+
+// runningChildStep is the end of the refusal of a move while a run below the run of the item still runs. The user gave the flags, so the sentence names none.
+func runningChildStep(item string) string {
+	return fmt.Sprintf("Wait until it ends, or cancel it, then run beehest resume %s again with the same flags", item)
 }
 
 // capStep is the end of the error of a step that a cap with an unknown sum refused: the owner sets the cap, restarts beehest and goes on.

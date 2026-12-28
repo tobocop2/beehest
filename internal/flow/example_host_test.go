@@ -124,6 +124,9 @@ func (*fakeHosts) LostProof(context.Context, string, string, string) (model.Lost
 	return model.LostProof{}, nil
 }
 
+// StartCleanup starts nothing.
+func (*fakeHosts) StartCleanup(context.Context, string, string) error { return nil }
+
 // CheckCredentials passes every host.
 func (*fakeHosts) CheckCredentials(context.Context, string) error { return nil }
 
@@ -205,6 +208,8 @@ func (f failingHosts) Candidates(_ context.Context, _ string, clusters []string)
 func (f failingHosts) LostProof(context.Context, string, string, string) (model.LostProof, error) {
 	return model.LostProof{}, f.err
 }
+
+func (f failingHosts) StartCleanup(context.Context, string, string) error { return f.err }
 
 func (f failingHosts) CheckCredentials(context.Context, string) error { return f.err }
 
