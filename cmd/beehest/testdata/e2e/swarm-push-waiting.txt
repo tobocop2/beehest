@@ -1,0 +1,23 @@
+# Another person pushes to the branch of a task that waits to land. The third task starts only after the parent read that branch, and it makes the push.
+# The tasks have one priority, so the pull request waits and does not outrank the third task.
+# merge is pinned to the commit that the parent read, so it refuses the branch.
+isolate
+swarmfakes
+
+exec beehestswarm item add swarm swarm-1 --title 'The swarm' --body-file backlog.txt
+exec beehestswarm run swarm-1 swarm --workflow swarm/workflow.star
+! exists harness-fault
+
+! exec git --git-dir=remote.git cat-file -e main:old.txt
+! exec git --git-dir=remote.git cat-file -e main:a.txt
+exec git --git-dir=remote.git show main:b.txt
+exec git --git-dir=remote.git show main:c.txt
+exec grep -rhao '2 landed, 1 need a person, 0 not started' state
+exec grep -rhao 'Not landed: REFUSE: head [0-9a-f]* is not the gated' state
+
+-- push-from-swarm-4 --
+swarm-2
+-- backlog.txt --
+P1	one	a.txt
+P1	two	after-start b.txt
+P1	three	c.txt

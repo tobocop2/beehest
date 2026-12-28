@@ -303,6 +303,7 @@ var rules = map[string]rule{
 	"internal/gate.LogReader.Log":                 {NotHeld: inAdapter},
 	"internal/host.Host.Status":                   {NotHeld: inAdapter},
 	"internal/host.lister.Remaining":              {Proof: "TestTeardown_AnUnreadableListingIsNotConfirmedDeleted", Needle: "listErr"},
+	"internal/host.cleanupRunner.Cleanup":         {Proof: "TestCleanup_AStartThatFailsKeepsTheRefusalWithTheReason", Needle: "cleanErr"},
 	"internal/host.Reader.ReadHost":               {Proof: "TestReadHosts_AFailedCallIsUnreadableWithTheReasonOfTheCall", Needle: "readErr"},
 	"internal/host.Host.Submit":                   {NotHeld: inAdapter},
 	"internal/host.Host.Wait":                     {NotHeld: inAdapter},

@@ -129,8 +129,11 @@ func (p Profile) LoginVars() []string {
 	return names
 }
 
+// MovedCall is the limit of a resume that keeps the finished steps and runs a changed workflow file.
+const MovedCall = "But an agent call whose line or column moved runs again and costs again"
+
 // StepCapResume ends StepCapAdvice. It is the one command after the refusal, with <item> for the id of the item.
-const StepCapResume = "Then run beehest resume <item> --on-this-file. The finished steps stay"
+const StepCapResume = "Then run beehest resume <item> --on-this-file. The finished steps stay. " + MovedCall
 
 // StepCapAdvice says how to go on after the refusal of a step cap.
 const StepCapAdvice = "Set agents.max_budget_usd to 0. If the agent() call sets max_budget_usd, also remove it. " + StepCapResume

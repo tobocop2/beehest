@@ -3,6 +3,7 @@ package ssh_test
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/tobocop2/beehest/internal/exectest"
 	"github.com/tobocop2/beehest/internal/host/hosttest"
 	"github.com/tobocop2/beehest/internal/host/ssh"
 	"github.com/tobocop2/beehest/internal/host/sshtest"
@@ -139,6 +141,218 @@ func TestHostDrain_ATextInTheReasonOrTheNameRunsNothingOnTheHost(t *testing.T) {
 			assert.Equal(t, want, got)
 			assert.NoFileExists(t, "hit")
 			assert.NoFileExists(t, filepath.Join(root, "hit"))
+		})
+	}
+}
+
+// letters are letters of two, three and four bytes that dash 0.5.13 changes in the C locale outside an argument.
+const letters = "ü ł € 語 𝄞"
+
+// cLocale runs each call on this machine in the C locale, with the programs of the folder first on the PATH.
+type cLocale struct{ localRunner }
+
+func (r cLocale) Run(ctx context.Context, args []string) model.CommandResult {
+	words := slices.Index(args, "--") + 2
+
+	return r.localRunner.Run(ctx, slices.Insert(slices.Clone(args), words, "export LC_ALL=C;"))
+}
+
+// hostShells are the shells that can be the sh of a host.
+var hostShells = []string{"dash", "bash"}
+
+// shellFolder is a folder whose sh is the shell of that name. The test is skipped when this machine lacks the shell.
+func shellFolder(t *testing.T, name string) string {
+	t.Helper()
+
+	shell, err := exec.LookPath(name)
+	if err != nil {
+		t.Skip(name + " is not on PATH")
+	}
+
+	first := t.TempDir()
+	require.NoError(t, os.Symlink(shell, filepath.Join(first, "sh")))
+
+	return first
+}
+
+// hostIn is a host whose work root is the folder root and whose programs come from the folder first before the PATH.
+func hostIn(t *testing.T, root, first string) *ssh.Host {
+	t.Helper()
+
+	h, err := ssh.New("box", configRoot(root), cLocale{localRunner{first: first}})
+	require.NoError(t, err)
+
+	return h
+}
+
+func TestHostDrain_TheNoteKeepsEachLetterInEachShell(t *testing.T) {
+	t.Parallel()
+
+	for _, shell := range hostShells {
+		t.Run(shell, func(t *testing.T) {
+			t.Parallel()
+
+			first := shellFolder(t, shell)
+
+			for name, want := range map[string]model.DrainNote{
+				"the reason":   note("ana@desk", letters),
+				"the name":     note(strings.ReplaceAll(letters, " ", "-")+"@desk", "kernel update"),
+				"no reason":    note("ana@desk", ""),
+				"a command":    note("ana@desk", "$(touch hit) `touch hit`; touch hit "+letters),
+				"quotes":       note("ana@desk", `it's "done" \ '; touch hit; ' `+letters),
+				"a format":     note("ana@desk", `%s %n \n \x41 \c `+letters),
+				"an option":    note("ana@desk", "-n --help "+letters),
+				"a state word": note("ana@desk", "open drained"),
+			} {
+				root := t.TempDir()
+				h := hostIn(t, root, first)
+				require.NoError(t, h.Drain(t.Context(), want), name)
+
+				text, err := os.ReadFile(filepath.Join(root, ".beehest", "drain")) //nolint:gosec // the path is inside the temporary folder of the test
+				require.NoError(t, err, name)
+				assert.Equal(t, want.Line()+"\n", string(text), name)
+
+				got, drained, err := h.DrainNote(t.Context())
+				require.NoError(t, err, name)
+				assert.True(t, drained, name)
+				assert.Equal(t, want, got, name)
+				assert.NoFileExists(t, "hit", name)
+				assert.NoFileExists(t, filepath.Join(root, "hit"), name)
+			}
+		})
+	}
+}
+
+func TestHostDrain_AWorkRootWithLettersIsDrainedInEachShell(t *testing.T) {
+	t.Parallel()
+
+	for _, shell := range hostShells {
+		t.Run(shell, func(t *testing.T) {
+			t.Parallel()
+
+			first := shellFolder(t, shell)
+
+			root := filepath.Join(t.TempDir(), letters)
+			require.NoError(t, os.Mkdir(root, 0o700))
+
+			h := hostIn(t, root, first)
+			require.NoError(t, h.Drain(t.Context(), note("ana@desk", "kernel update")))
+
+			files, err := os.ReadDir(filepath.Join(root, ".beehest"))
+			require.NoError(t, err)
+			require.Len(t, files, 1, "the marker is the only file")
+			assert.Equal(t, "drain", files[0].Name())
+
+			got, drained, err := h.DrainNote(t.Context())
+			require.NoError(t, err)
+			assert.True(t, drained)
+			assert.Equal(t, note("ana@desk", "kernel update"), got)
+		})
+	}
+}
+
+func TestHostDrain_TheReadOfTheMarkerEndsAtItsLimitAndDropsACutLetter(t *testing.T) {
+	t.Parallel()
+
+	const limit = 512
+
+	for _, shell := range hostShells {
+		t.Run(shell, func(t *testing.T) {
+			t.Parallel()
+
+			first := shellFolder(t, shell)
+
+			root := t.TempDir()
+			h := hostIn(t, root, first)
+			file := filepath.Join(root, ".beehest", "drain")
+			require.NoError(t, os.Mkdir(filepath.Dir(file), 0o700))
+
+			for _, letter := range strings.Fields(letters) {
+				for kept := range len(letter) + 1 {
+					// The read takes kept bytes of the letter. The spaces before it become one space in the note.
+					text := "ana" + strings.Repeat(" ", limit-len("ana")-kept) + letter + " later"
+					require.NoError(t, os.WriteFile(file, []byte(text), 0o600))
+
+					want := "ana"
+					if kept == len(letter) {
+						want += " " + letter
+					}
+
+					got, drained, err := h.DrainNote(t.Context())
+					require.NoError(t, err)
+					assert.True(t, drained)
+					assert.Equal(t, model.DrainNote{Reason: want}, got, "%d bytes of %s", kept, letter)
+				}
+			}
+		})
+	}
+}
+
+func TestHostDrain_AMarkerWithAnyTextIsADrain(t *testing.T) {
+	t.Parallel()
+
+	for _, shell := range hostShells {
+		t.Run(shell, func(t *testing.T) {
+			t.Parallel()
+
+			first := shellFolder(t, shell)
+
+			root := t.TempDir()
+			h := hostIn(t, root, first)
+			file := filepath.Join(root, ".beehest", "drain")
+			require.NoError(t, os.Mkdir(filepath.Dir(file), 0o700))
+
+			for text, want := range map[string]model.DrainNote{
+				"":               {},
+				"\n":             {},
+				"open":           {Reason: "open"},
+				"open\n":         {Reason: "open"},
+				"ü\nopen\n":      {Reason: "ü open"},
+				letters:          {Reason: letters},
+				"\n" + letters:   {Reason: letters},
+				letters + "\n\n": {Reason: letters},
+			} {
+				require.NoError(t, os.WriteFile(file, []byte(text), 0o600))
+
+				got, drained, err := h.DrainNote(t.Context())
+				require.NoError(t, err, "%q", text)
+				assert.True(t, drained, "%q", text)
+				assert.Equal(t, want, got, "%q", text)
+			}
+		})
+	}
+}
+
+func TestHostDrain_AMarkerThatGoesDuringTheReadIsNoError(t *testing.T) {
+	t.Parallel()
+
+	head, err := exec.LookPath("head")
+	require.NoError(t, err)
+
+	for name, tc := range map[string]struct {
+		script string
+		want   bool
+	}{
+		"before its text is read": {"rm -f \"$3\"\nexec " + head + " \"$@\"", false},
+		"after its text is read":  {head + " \"$@\"\nrm -f \"$3\"", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			root, first := t.TempDir(), t.TempDir()
+			require.NoError(t, exectest.Write(filepath.Join(first, "head"), "#!/bin/sh\n"+tc.script+"\n"))
+
+			h := hostIn(t, root, first)
+			require.NoError(t, h.Drain(t.Context(), note("ana@desk", "kernel update")))
+
+			got, drained, err := h.DrainNote(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, drained)
+			assert.NoFileExists(t, filepath.Join(root, ".beehest", "drain"))
+
+			if tc.want {
+				assert.Equal(t, note("ana@desk", "kernel update"), got)
+			}
 		})
 	}
 }

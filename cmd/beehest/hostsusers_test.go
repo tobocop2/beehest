@@ -45,7 +45,7 @@ func TestHosts_TheTeamWithThreeBuildServers(t *testing.T) {
 	t.Parallel()
 
 	project, stop, declared := usersHosts(t, `build_host = ["big-1", "big-2", "small"], host = host(
-    provider = "ssh", disk_floor_gb = 50, disk_wait_minutes = 30,
+    provider = "ssh", disk_floor_gb = 50, disk_wait_minutes = 30, cleanup_command = "docker builder prune --force --filter until=24h",
     gate_slots = 3, slots = {"mutation": 2}, target_load = 1.0,
     limits = {"small": {"gate_slots": 1, "slots": {"mutation": 0}}},
 )`, map[string]model.HostLoad{"big-1": {One: 40, Cores: 32}, "big-2": {One: 1.6, Cores: 32}, "small": {One: 2, Cores: 8}})
@@ -64,6 +64,12 @@ func TestHosts_TheTeamWithThreeBuildServers(t *testing.T) {
 	assert.Equal(t, map[string]int{"gate": 3, "mutation": 2, "default": 1}, declared["big-2"].Caps)
 	assert.Equal(t, map[string]int{"gate": 1, "mutation": 0, "default": 1}, declared["small"].Caps)
 
+	for _, name := range project.PlacedHosts() {
+		assert.Equal(t, "docker builder prune --force --filter until=24h", project.HostOf(name).CleanupCommand)
+		assert.Equal(t, 50, declared[name].FloorGB)
+		assert.True(t, declared[name].Cleanup, name)
+	}
+
 	grant := slotsOf(map[string]config.Project{"p": project})
 
 	_, err := grant("p", "small", "mutation")
@@ -78,12 +84,13 @@ func TestHosts_ThePersonWithALaptopAndAMiniPC(t *testing.T) {
 	t.Parallel()
 
 	project, _, declared := usersHosts(t, `build_host = "mini", host = host(
-    provider = "ssh", disk_floor_gb = 20, disk_wait_minutes = 60,
+    provider = "ssh", disk_floor_gb = 20, disk_wait_minutes = 60, cleanup_command = "go clean -cache",
     gate_slots = 2, slots = {"bench": "all"},
 )`, nil)
 
 	assert.Equal(t, "mini", project.GateHost())
 	assert.Empty(t, project.PlacedHosts(), "one host is no choice")
+	assert.Equal(t, "go clean -cache", project.Host.CleanupCommand)
 	assert.Equal(t, map[string]int{"gate": 2, "bench": 1, "default": 1}, declared["mini"].Caps)
 
 	got, err := slotsOf(map[string]config.Project{"p": project})("p", "", "bench")

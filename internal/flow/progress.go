@@ -40,14 +40,15 @@ func (p *progress) text(err error) string {
 	return p.redact(err.Error())
 }
 
-// traced runs one builtin call of a workflow file and writes a line when it starts and a line when it ends.
-func (s *script) traced(b *starlark.Builtin, kwargs []starlark.Tuple, call func() (starlark.Value, error)) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
+// traced runs one builtin call of a workflow file on its thread and writes a line when it starts and a line when it ends.
+func (s *script) traced(thread *starlark.Thread, b *starlark.Builtin, kwargs []starlark.Tuple, call func() (starlark.Value, error)) (starlark.Value, error) { //nolint:ireturn // the builtin contract of starlark-go
+	s.thread = thread
+
 	if b.Name() == structBuiltin {
 		return call()
 	}
 
-	run, step := workflowID(s.ctx), stepLabel(b.Name(), kwargs)
-	started := time.Now()
+	run, step, started := workflowID(s.ctx), stepLabel(b.Name(), kwargs), time.Now()
 
 	if err := s.refusedAtCall(b, kwargs); err != nil {
 		s.e.progress.ended(run, step, 0, err)

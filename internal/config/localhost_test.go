@@ -54,7 +54,7 @@ func TestLoadFolder_AKeyThatThisMachineCannotApplyIsRefusedByName(t *testing.T) 
 
 	keys := map[string]string{
 		"provider": `"ssh"`, "idle_minutes": "30", "stale_minutes": "5", "bank_budget": `"20s"`, "lost_job_wait": `"1h"`, "private_remote": `"git@h:r"`,
-		"lost_after": `"3m"`, "stop_limit": `"4m"`, "credentials": `"none"`, "setup_command": `"make"`, "max_memory_pressure": "20", "target_load": "0.8",
+		"lost_after": `"3m"`, "stop_limit": `"4m"`, "credentials": `"none"`, "setup_command": `"make"`, "cleanup_command": `"make clean"`, "max_memory_pressure": "20", "target_load": "0.8",
 		"slot_memory": `{"mutation": "1g"}`, "ssh": "ssh()",
 	}
 
