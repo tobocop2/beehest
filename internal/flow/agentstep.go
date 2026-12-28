@@ -694,10 +694,12 @@ func (s *script) attempt(name string, a agentArgs, in *PhaseInput, try int) (ste
 		return stepResult{}, err
 	}
 
-	ended, err := s.runPastLimits(name, in, try)
+	ended, last, err := s.runPastLimits(name, *in, try)
 	if err != nil {
 		return stepResult{}, err
 	}
+
+	in.stayOn(last)
 
 	if in.StartTracked == nil {
 		in.StartTracked = ended.StartTracked
@@ -706,10 +708,11 @@ func (s *script) attempt(name string, a agentArgs, in *PhaseInput, try int) (ste
 	return s.read(name, a, ended, try)
 }
 
-// runPastLimits runs a new phase of one try after each cap stop and each provider limit, and returns the first run that neither stopped. Each limit rerun starts from base.
+// runPastLimits runs a new phase of one try after each cap stop and each provider limit, and returns the first run that neither stopped.
+// It also returns base, which each limit rerun starts from and which names the fallback after a move.
 // A rerun after a limit carries the start of the tracked files that the run before it read, so it does not read the folder that run changed.
-func (s *script) runPastLimits(name string, call *PhaseInput, try int) (PhaseOutput, error) {
-	look, in, base, counts := 0, *call, *call, limitCounts{}
+func (s *script) runPastLimits(name string, base PhaseInput, try int) (PhaseOutput, PhaseInput, error) {
+	look, in, counts := 0, base, limitCounts{}
 
 	for {
 		ended, err := s.runOnce(name, in)
@@ -717,9 +720,7 @@ func (s *script) runPastLimits(name string, call *PhaseInput, try int) (PhaseOut
 
 		switch {
 		case err != nil || (ended.CapStop == nil && ended.Limit == nil):
-			call.stayOn(base)
-
-			return ended, err
+			return ended, base, err
 		case ended.CapStop != nil:
 			err = s.holdAtCap(name, try, look, ended.CapStop)
 			look++
@@ -728,7 +729,7 @@ func (s *script) runPastLimits(name string, call *PhaseInput, try int) (PhaseOut
 		}
 
 		if err != nil {
-			return PhaseOutput{}, err
+			return PhaseOutput{}, base, err
 		}
 	}
 }
