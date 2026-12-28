@@ -104,6 +104,7 @@ func checkAndStep(t *testing.T, c sandboxCase) (string, string) {
 	}
 
 	a := r.f.agents
+	a.goos = runtime.GOOS
 	a.runners = []model.Runner{runner}
 	a.adapter = func(model.Agent) agent.Adapter { return adapter }
 	a.run = runnerIn(&fstree.Folders{})

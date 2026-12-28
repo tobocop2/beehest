@@ -27,6 +27,7 @@ func TestDryRun_ARunnerThatCannotRunTheSandboxOfTheStepFailsTheRun(t *testing.T)
 	const (
 		toX      = `fallback = {"model": "free", "runner": "x", "free": True}`
 		toY      = `fallback = {"model": "free", "runner": "y", "free": True}`
+		toZ      = `fallback = {"model": "free", "runner": "z", "free": True}`
 		keyword  = `sandbox = sandbox(network = [])`
 		ownStays = "The call sets sandbox itself"
 	)
@@ -41,7 +42,7 @@ func TestDryRun_ARunnerThatCannotRunTheSandboxOfTheStepFailsTheRun(t *testing.T)
 		"the runner":                      {`runner = "x", ` + toY, model.SandboxOn, []string{"the runner x cannot run this step: x has no sandbox"}},
 		"the runner with no sandbox":      {`runner = "x"`, model.SandboxOff, nil},
 		"a call with no runner":           {toY, model.SandboxOn, []string{"no runner of the config can run this step: x has no sandbox"}},
-		"a runner that the sandbox suits": {`runner = "y", ` + toY, model.SandboxOn, nil},
+		"a runner that the sandbox suits": {`runner = "y", ` + toZ, model.SandboxOn, nil},
 		"the sandbox of the call":         {`runner = "x", ` + keyword, model.SandboxOff, []string{"the runner x cannot run this step", ownStays}},
 	}
 
