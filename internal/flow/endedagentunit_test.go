@@ -1,11 +1,13 @@
 package flow
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
-	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
@@ -83,24 +85,31 @@ func TestEndedAgent_ALimitedRunWhoseLimitStepFailedKeepsNoRecord(t *testing.T) {
 	}, 0))
 }
 
-// TestEndedAgent_ACallTakesItsRunsFromTheFirst has a prompt that changed between two tries: the second one answers the ask, and the call takes the first one before it.
+// TestEndedAgent_ACallTakesItsRunsFromTheFirst has a model that changed between two tries: the second one answers the ask, and the call takes the first one before it.
 func TestEndedAgent_ACallTakesItsRunsFromTheFirst(t *testing.T) {
 	t.Parallel()
 
 	rig := newAgainRig(t, newAgentRig(t), map[string][]string{"12 a": {endBad}})
-	engine, client, file := rig.fails(t, againFlow(againCall("a", "")), "output")
-	require.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(file), "prompts", "a.md"), []byte("Other. "+againPrompt), 0o600))
+	flow := againFlow(againCall("a", ""))
+	engine, client, file := rig.fails(t, flow, "output")
+	require.NoError(t, os.WriteFile(file, []byte(strings.ReplaceAll(flow, `model = "m"`, `model = "m2"`)), 0o600))
+	require.NoError(t, client.ResumeOnThisFile(testItem))
 
-	_, err := resumeAndJoin(t, engine, client)
+	handle, err := dbos.RetrieveWorkflow[ItemResult](engine.ctx, testRun)
 	require.NoError(t, err)
 
-	phases, err := startedPhases(engine.store(), dbos.WithFilterParentWorkflowID(testRun))
+	_, err = resultOfHandle(t, handle)
 	require.NoError(t, err)
-	require.Len(t, phases, 2)
 
 	starts := phaseRows(t, engine, testRun)
+	require.Len(t, starts, 2)
+
+	var in PhaseInput
+
+	require.NoError(t, json.Unmarshal([]byte(fmt.Sprint(starts[1].Input)), &in))
+	require.True(t, answersOther(starts[0], in), "the two tries have different asks")
+
 	first, second := endedCall{id: starts[0].ID, call: "agent:a#1"}, endedCall{id: starts[1].ID, call: "agent:a#1"}
-	in := phases[1].PhaseInput
 	in.finished = []endedCall{first, second}
 
 	id, err := engine.finishedPhaseID(in)
@@ -216,6 +225,28 @@ func TestEndedAgent_ALookupThatFailsNamesThePhase(t *testing.T) {
 	id, err := (&Engine{ctx: engine.ctx}).finishedPhaseID(in)
 	require.NoError(t, err)
 	require.Empty(t, id, "a finished phase whose row is gone answers nothing")
+}
+
+// TestEndedAgent_ARecordWithNoAgentRunBeforeItNamesNone has a read whose agent run has no start in the records.
+func TestEndedAgent_ARecordWithNoAgentRunBeforeItNamesNone(t *testing.T) {
+	t.Parallel()
+
+	steps := []dbos.StepInfo{{StepID: 1, StepName: phaseName}, {StepID: 2, StepName: "agent:a#1/read1"}, {StepID: 3, StepName: phaseName, ChildWorkflowID: "phase-3"}}
+
+	require.Empty(t, agentRunBefore(steps, 1))
+	require.Equal(t, "phase-3", agentRunBefore(steps, 3))
+}
+
+// TestEndedAgent_TheDeadlineOfAWaitReadsNoFailure has the two steps of a gather with a timeout: the deadline is a number, and only the wait reads the child.
+func TestEndedAgent_TheDeadlineOfAWaitReadsNoFailure(t *testing.T) {
+	t.Parallel()
+
+	wait := dbos.StepInfo{StepName: gatherKind + "#1", Output: `{"outcomes":[{"item":"21","ok":false}]}`}
+	deadline := dbos.StepInfo{StepName: gatherKind + "#1" + deadlineSuffix, Output: "1700000000000"}
+
+	require.True(t, readsFailureOf(wait, "21"))
+	require.False(t, readsFailureOf(wait, "22"))
+	require.False(t, readsFailureOf(deadline, "21"))
 }
 
 // failedAtAnOutput returns a client of a store whose test run failed because its agent wrote no output file.

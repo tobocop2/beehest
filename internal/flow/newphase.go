@@ -61,7 +61,7 @@ func (e *Engine) freePhaseID(first string, in PhaseInput) (string, error) {
 }
 
 // finishedPhaseID returns the id of the next agent run of a call that a resume kept and that answers the ask of in, or an empty id when there is none.
-// The call takes its runs in the order in which it had them, the refused and the limited ones too, so a walk records the cost of each one again. A run before the one that answers can have another ask: the prompt changed between two tries.
+// The call takes its runs in the order in which it had them, the refused and the limited ones too, so a walk records the cost of each one again. A run before the one that answers can have another ask: the model changed between two tries.
 func (e *Engine) finishedPhaseID(in PhaseInput) (string, error) {
 	for _, one := range in.finished {
 		rows, err := e.store().Exact(dbos.WithFilterWorkflowIDs(one.id), dbos.WithFilterLoadInput(true))

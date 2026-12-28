@@ -74,6 +74,8 @@ func newAgainRig(t *testing.T, base *agentRig, ends map[string][]string) *againR
 	r.tracked = filepath.Join(r.dir, "tracked.txt")
 	r.h.agents.result = r.answer
 	r.h.commands.before = r.command
+	// The flows of these tests start agents, a run and its children to depth 2, and no gate.
+	r.h.listenTo(append(agentQueues(), itemsQueueOf(0), itemsQueueOf(1), itemsQueueOf(2))...)
 
 	// The folder of a killed process holds the file already.
 	if _, err := os.Stat(r.tracked); err != nil {
@@ -337,7 +339,7 @@ func TestResumeAgain_ARefusedCommitMessageAndRefusedEditsGetANewTry(t *testing.T
 	}
 }
 
-// TestResumeAgain_CallsThatFinishedBeforeTheReadOfAFailedChildAreNotWalked is TestRev7 of the review of the first repair.
+// TestResumeAgain_CallsThatFinishedBeforeTheReadOfAFailedChildAreNotWalked moves the read of the failed child away from its start, by the tries of the first call and by the steps between the calls.
 func TestResumeAgain_CallsThatFinishedBeforeTheReadOfAFailedChildAreNotWalked(t *testing.T) {
 	t.Parallel()
 
@@ -384,12 +386,11 @@ func againStarts(t *testing.T, engine *Engine) []string {
 	return starts
 }
 
-// againCases are the calls that finished before a failure of the run. failed is the read of the failed child: before the calls (the workflow handled it) or after them.
+// againCases are the calls that finished before a failure of the run.
 var againCases = map[string]struct {
-	body    string
-	ends    map[string][]string
-	edits   bool
-	commits bool
+	body  string
+	ends  map[string][]string
+	edits bool
 }{
 	"a limit with no session":                  {body: againCall("a", ""), ends: map[string][]string{"12 a": {endLimit}}},
 	"a limit with no session, a later edit":    {body: againCall("a", ""), ends: map[string][]string{"12 a": {endLimit}}, edits: true},
@@ -403,6 +404,7 @@ var againCases = map[string]struct {
 	"a call in the session of the call before": {body: againCall("a", "") + againCall("b", "resume = a.session, "), ends: map[string][]string{"12 a": {endLimit}}, edits: true},
 }
 
+// TestResumeAgain_AFinishedCallKeepsItsResult reads the failed child before the calls when the workflow handles the failure, and else after them.
 func TestResumeAgain_AFinishedCallKeepsItsResult(t *testing.T) {
 	t.Parallel()
 
@@ -591,8 +593,11 @@ func TestResumeAgain_AMovedRefusedCallGetsOneNewTryOnEachResume(t *testing.T) {
 
 				_, err := resumeAndJoin(t, engine, client)
 				require.ErrorContains(t, err, noFile)
-				require.NotEqual(t, before, againStarts(t, engine)[:len(before)], "the step numbers moved")
 				require.Equal(t, len(ends), rig.state().total, "the resume starts one agent")
+
+				after := againStarts(t, engine)
+				require.Len(t, after, len(ends))
+				require.NotEqual(t, before, after[:len(before)], "the step numbers moved")
 				rig.holds(t, client)
 
 				_, err = resumeAndJoin(t, engine, client)
