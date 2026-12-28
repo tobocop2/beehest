@@ -160,8 +160,8 @@ func (c *Client) reopenCutGate(id string, opts ...dbos.RewindWorkflowOption) err
 		return err
 	}
 
-	if row.QueueName == heldQueueName {
-		return c.reopen(id, append(slices.Clone(opts), dbos.WithRewindQueue(heldQueueName))...)
+	if in, gate := gateInputOf(row.Input); gate && row.QueueName == heldQueueName {
+		return c.reopen(id, append(slices.Clone(opts), dbos.WithRewindQueue(heldQueueName), dbos.WithRewindQueuePartitionKey(in.Project))...)
 	}
 
 	return c.reopenCanceledPhase(id, opts...)
