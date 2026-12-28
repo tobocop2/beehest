@@ -33,10 +33,10 @@ type spentPool struct {
 	clock *fallbackClock
 	until time.Time
 	// refusals is the number of first picks that are refused with the reset time resetAt, whatever the clock says.
-	refusals  int
-	resetAt   time.Time
-	undated   bool
-	standing  map[string]Standing
+	refusals int
+	resetAt  time.Time
+	undated  bool
+	standing map[string]Standing
 	// room gives every runner room, whatever standing says.
 	room      atomic.Bool
 	mu        sync.Mutex

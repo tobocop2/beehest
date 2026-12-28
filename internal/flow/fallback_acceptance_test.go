@@ -98,9 +98,10 @@ type accRig struct {
 	limitOn string
 	// roomAfter is the number of the start after which every runner has room. 0 is never.
 	roomAfter, started int
-	engine  *Engine
-	client  *Client
-	file    string
+
+	engine *Engine
+	client *Client
+	file   string
 }
 
 var accSpent = map[string]Standing{"oc-go": {State: StandingSpent, Reset: fallbackStart.Add(24 * time.Hour)}}

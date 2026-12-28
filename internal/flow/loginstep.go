@@ -85,9 +85,9 @@ func (a agentArgs) names(was startedPhase) bool {
 	return was.Model == a.model && (a.runner == "" || was.Login == a.runner)
 }
 
-// choiceOf is the choice that the agent run was started on.
-func choiceOf(was startedPhase) loginChoice {
-	return loginChoice{Login: was.Login, Fallback: was.OnFallback, Model: was.Model}
+// choice is the choice that the agent run started on.
+func (p startedPhase) choice() loginChoice {
+	return loginChoice{Login: p.Login, Fallback: p.OnFallback, Model: p.Model}
 }
 
 // fallbackPick is the choice of the fallback of the call.

@@ -286,7 +286,7 @@ func (s *script) choiceFor(a agentArgs, in PhaseInput) (loginChoice, error) {
 	}
 
 	if started && a.names(last) {
-		return choiceOf(last), nil
+		return last.choice(), nil
 	}
 
 	return s.chooseOrFallback(s.ctx, a)
