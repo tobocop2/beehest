@@ -58,7 +58,7 @@ The override of a window is `BEEHEST_POOL_<NAME>_MAX`, with the name of the wind
 
 `usage_window(...)` declares a usage window that beehest counts from its own ledger, for an agent whose CLI reports no usage. Call it once for each window. An agent that reports its own usage is refused: the engine never replaces a reading that the CLI gives.
 
-The window is one cell of a fixed grid that starts at `anchor` and repeats every `hours`. The calls of a login that started in the current cell are counted against `budget`. The reset time is the end of the cell. The percent goes through the same pick and the same cap as a reported window: `pool(<name> = N)` sets the cap, and `BEEHEST_POOL_<NAME>_MAX` overrides it.
+The window is one cell of a fixed grid that starts at `anchor` and repeats every `hours`. The calls of a login that started in the current cell are counted against `budget`. A call that still runs is not counted. A finished call with no recorded cost adds nothing to a `usd` window, so the percent of that window can be too low. The reset time is the end of the cell. The percent goes through the same pick and the same cap as a reported window: `pool(<name> = N)` sets the cap, and `BEEHEST_POOL_<NAME>_MAX` overrides it.
 
 | Key | Meaning | Default and limits |
 | --- | --- | --- |
