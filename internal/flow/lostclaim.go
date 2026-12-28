@@ -35,12 +35,7 @@ func (e *Engine) stopLostGates(run, item string) {
 		return
 	}
 
-	for ended := e.ctx.Err(); ended == nil; ended = proc.Sleep(e.ctx, cmp.Or(e.deps.Clock.Poll, trustPoll)) {
-		err := e.cancelGates(e.ctx, run)
-		if err == nil {
-			return
-		}
-
+	for err := e.cancelGates(e.ctx, run); err != nil && proc.Sleep(e.ctx, cmp.Or(e.deps.Clock.Poll, trustPoll)) == nil; err = e.cancelGates(e.ctx, run) {
 		e.logger.Warn("cannot cancel the gates of a run that lost its claim; the engine tries again", "run", run, "error", err)
 	}
 }

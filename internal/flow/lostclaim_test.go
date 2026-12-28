@@ -335,6 +335,50 @@ func TestLostClaim_AStoreThatRefusesTheMarkIsAskedAgain(t *testing.T) {
 	endsLost(t, engine, run)
 }
 
+func TestLostClaim_AStopOfTheEngineEndsTheTries(t *testing.T) {
+	t.Parallel()
+
+	engine := idleEngine(t, newHarness(t))
+	require.NoError(t, engine.Shutdown(t.Context()))
+	require.Error(t, engine.cancelGates(t.Context(), testRun), "the store of a stopped engine takes no cancel")
+
+	ended := make(chan struct{})
+
+	go func() {
+		defer close(ended)
+
+		engine.stopLostGates(testRun, testItem)
+	}()
+
+	receive(t, ended)
+}
+
+func TestLostClaim_AQueuedMergeOfTheRunIsNotCanceled(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	gate := newWritingGate(t)
+	engine, _ := lostEngine(t, h, gate)
+	first := queueHostGate(engine, testProject, "other", "A", "")
+	receive(t, gate.started)
+
+	const parent = "queue-lost-merge"
+
+	gateEndsMu.Lock()
+	gateEnds[parent] = make(chan gateEnd, 1)
+	gateEndsMu.Unlock()
+
+	_, err := dbos.RunWorkflow(engine.ctx, gateQueuer{engine}.queue, ExclusiveInput{Kind: kindMerge, Run: parent, RunItem: testItem, Project: testProject, Item: "2", Head: "A"}, dbos.WithWorkflowID(parent))
+	require.NoError(t, err)
+	waitOn(t, condition(exclusiveQueued(engine, 1)))
+
+	require.NoError(t, engine.cancelGates(t.Context(), parent))
+	assert.True(t, exclusiveQueued(engine, 1)(), "a merge reads the claim when it starts, so the loss does not cancel it")
+
+	gate.pass.Store(true)
+	require.NoError(t, receive(t, first).err)
+}
+
 // runWithLostClaim gives the harness and the engine of an ended run that lost its claim while its gate ran on this machine. The gate passes when it runs again.
 func runWithLostClaim(t *testing.T) (*harness, *Engine) {
 	t.Helper()
@@ -362,7 +406,7 @@ func TestLostClaim_AResumeThatStopsBeforeTheClearIsHealedByTheNextOne(t *testing
 	client := h.client(t, testVersion)
 
 	refuseAttributes(t, h, `CREATE TRIGGER keep_lost_mark BEFORE UPDATE OF attributes ON workflow_status WHEN json_extract(OLD.attributes, '$.lost_claim') IS NOT NULL AND json_extract(NEW.attributes, '$.lost_claim') IS NULL BEGIN SELECT RAISE(ABORT, 'no clear'); END`)
-	require.ErrorContains(t, client.reopenLostGates(testRun), "reopen the gate")
+	require.ErrorContains(t, client.reopen(testRun), "reopen the gate")
 
 	row := lostGateRows(t, engine)[0]
 	assert.NotEqual(t, dbos.WorkflowStatusCancelled, row.Status, "the gate is back at work")
@@ -373,6 +417,22 @@ func TestLostClaim_AResumeThatStopsBeforeTheClearIsHealedByTheNextOne(t *testing
 	_, err := resumeAndJoin(t, engine, client)
 	require.NoError(t, err)
 	assert.False(t, stoppedForClaim(lostGateRows(t, engine)[0]))
+}
+
+func TestLostClaim_AResumeThatCannotReopenTheGateKeepsTheMark(t *testing.T) {
+	t.Parallel()
+
+	h, engine := runWithLostClaim(t)
+	client := h.client(t, testVersion)
+
+	refuseAttributes(t, h, `CREATE TRIGGER keep_canceled BEFORE UPDATE OF status ON workflow_status WHEN OLD.status = 'CANCELLED' BEGIN SELECT RAISE(ABORT, 'no reopen'); END`)
+	require.ErrorContains(t, client.reopen(testRun), "reopen the gate")
+	assert.True(t, stoppedForClaim(lostGateRows(t, engine)[0]), "the next resume finds the gate by its mark")
+
+	refuseAttributes(t, h, `DROP TRIGGER keep_canceled`)
+
+	_, err := resumeAndJoin(t, engine, client)
+	require.NoError(t, err)
 }
 
 func TestLostClaim_AGateCanceledAfterTheResumeStaysCanceled(t *testing.T) {
@@ -398,7 +458,7 @@ func TestLostClaim_AStoreThatCannotBeReadIsAnError(t *testing.T) {
 	client, err := OpenClient(t.Context(), h.opts, ReleaseDeps{})
 	require.NoError(t, err)
 	require.NoError(t, client.Close())
-	require.ErrorContains(t, client.reopen(testRun), "read the gates of "+testRun)
+	require.ErrorContains(t, client.reopenLostGates(testRun), "read the gates of "+testRun)
 
 	execStore(t, engine, `ALTER TABLE workflow_status RENAME COLUMN parent_workflow_id TO parent_away`)
 	require.Error(t, engine.cancelGates(t.Context(), testRun))

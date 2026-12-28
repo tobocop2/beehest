@@ -17,13 +17,13 @@ import (
 // reopen puts a failed run back in the queue at its first failed step, or at its release when no step failed. The steps before it keep their results.
 // A phase that ended with no result stays as it ended: the run starts its call again as a new phase.
 func (c *Client) reopen(id string, opts ...dbos.RewindWorkflowOption) error {
-	if err := c.reopenLostGates(id, opts...); err != nil {
-		return err
-	}
-
 	steps, err := dbos.GetWorkflowSteps(c.flow, id, dbos.WithStepsLoadOutput(true)) // the output of the gather step names the runs that its raise canceled
 	if err != nil {
 		return fmt.Errorf("read the steps of %s: %w", id, err)
+	}
+
+	if err := c.reopenLostGates(id, opts...); err != nil {
+		return err
 	}
 
 	from, err := c.failedStep(id, steps, raised(steps), opts...)
