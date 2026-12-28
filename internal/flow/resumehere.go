@@ -173,7 +173,7 @@ func (c *Client) cancelAndReopenHeld(item string, last run, pin []workflow.Pinne
 		return fmt.Errorf("run %s is now canceled and not on the new file: %w. Run beehest resume %s --on-this-file again, with --on-this-build when another build started the run", last.Status.ID, err, item)
 	}
 
-	if err := c.reopenHeld(item, last); err != nil {
+	if err := c.reopenCanceled(item, last); err != nil {
 		return canceledNotMoved(item, last, err)
 	}
 
@@ -532,6 +532,18 @@ func (c *Client) requireNoRunningChild(item string, last run) error {
 	}
 
 	return nil
+}
+
+// reopenCanceled is reopenHeld for a run that was open until this command canceled it. The claim compares the end of the run, so the run is read again first.
+func (c *Client) reopenCanceled(item string, last run) error {
+	ended, err := c.row(last.Status.ID)
+	if err != nil {
+		return err
+	}
+
+	last.Status = ended
+
+	return c.reopenHeld(item, last)
 }
 
 // reopenHeld takes a fresh claim and rewinds the gates that the cancel reached and the run onto this build. A rewind that fails gives the claim back. The caller holds probe.lock.

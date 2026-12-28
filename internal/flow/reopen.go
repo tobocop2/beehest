@@ -654,10 +654,22 @@ func (c *Client) requireSameEnd(was dbos.WorkflowStatus) error {
 
 	state := stateOf(now.Status)
 	if state == runQueued || state == runRunning || now.Status != was.Status || !now.CompletedAt.Equal(was.CompletedAt) {
-		return fmt.Errorf("%w: another process changed %s during the resume, and it is now %s. Run beehest status to see the run", ErrWrongState, was.ID, state)
+		return c.changedRun(now)
 	}
 
 	return nil
+}
+
+// changedRun is the refusal of a resume whose run another process changed. It names the state now and the command that works on it.
+func (c *Client) changedRun(row dbos.WorkflowStatus) error {
+	full, err := c.store().reread(row)
+	if err != nil {
+		return fmt.Errorf("read the run %s: %w", row.ID, err)
+	}
+
+	now := run{Status: closedRead(full)}
+
+	return fmt.Errorf("%w: another process changed %s during the resume, and it is now %s. %s", ErrWrongState, row.ID, settledState(now), changedStep(now, c.version))
 }
 
 // reopenCanceledPhases puts back to work each gate, merge and build job of a canceled item that the cancel reached. The item replays its steps, and a child that stays canceled would fail it again.

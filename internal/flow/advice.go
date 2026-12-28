@@ -80,6 +80,21 @@ func nextStep(meant run, item string) string {
 	return fmt.Sprintf("Run beehest run %s to start again", item)
 }
 
+// changedStep is the sentence that goes on after another process changed the run during a resume. version is this build.
+// A run that another run started goes on with that one, so only a run of its own gets a command that changes it.
+func changedStep(now run, version string) string {
+	in, err := now.input()
+	if err != nil || now.Status.Name != itemName || now.Status.ParentWorkflowID != "" || !now.terminal() {
+		return "Run beehest status to see the run"
+	}
+
+	if state := stateOf(now.Status.Status); state != runDone && now.Status.ApplicationVersion != version {
+		return fmt.Sprintf("Run beehest resume %s --on-this-build to continue it from its last finished step", in.Item)
+	}
+
+	return nextStep(now, in.Item)
+}
+
 // noticeStep is the command that goes on after the run of the notice. A failed run whose file changed or that another build started needs a flag on its resume.
 func (e *Engine) noticeStep(n runEnd) string {
 	resume := "beehest resume " + n.row.Item

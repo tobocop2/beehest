@@ -1239,6 +1239,7 @@ When the store refuses the record of a step, the step records its failure at onc
 `beehest resume <item>` first takes a fresh claim on the item, because the release of the old run gave the old claim back.
 
 - If the claim is held, `resume` refuses and names the holder.
+- When it holds the claim, `resume` reads the run again. If the state or the completion time changed since the first read, another command took the run on, for example a second resume whose run already ended. Then `resume` gives the claim back and refuses. The refusal names the state of the run now and the command that works. The two moves, the reopen of a child item and a run that failed before it had a claim use the same check.
 - A cancelled run that left its claim gives it back at the next `beehest run`. So run that first, then run `resume` again.
 - The run uses the fresh claim for its beat and its release.
 - The token of the fresh claim is in `owners/<run id>` in the state folder. The file ends with the run: a release that works, or the deletion of the run by the retention, removes it.
@@ -1374,7 +1375,7 @@ So a held `engine.lock` is always one of these:
 
 The client commands that join a run, show the schedules, or cancel a run take these locks for the check only. The other client commands take none.
 
-`beehest cancel` holds `probe.lock` from the cancel of the run to the end of its release. `beehest resume`, with or without `--on-this-build` or `--on-this-file`, holds it while it reads and reopens the tree of the run. DBOS commits each level of a cancel in its own transaction. Without the lock, a resume that reads the tree between two levels skips a child that is still open, and the cancel then cancels that child under the reopened run. With the lock, a resume reads the tree only before or after a cancel. A child that a resume finds open under a canceled parent belongs to a cancel that stopped, and the resume leaves it running. `beehest cancel` of the canceled run cancels it. `beehest resume --on-this-build` of an open run holds the lock from its cancel to its rewind, as a move at join does, so no reader sees the run canceled in between.
+`beehest cancel` holds `probe.lock` from the cancel of the run to the end of its release. `beehest resume`, with or without `--on-this-build` or `--on-this-file`, holds it while it takes the claim and reads and reopens the tree of the run. DBOS commits each level of a cancel in its own transaction. Without the lock, a resume that reads the tree between two levels skips a child that is still open, and the cancel then cancels that child under the reopened run. With the lock, a resume reads the tree only before or after a cancel. A child that a resume finds open under a canceled parent belongs to a cancel that stopped, and the resume leaves it running. `beehest cancel` of the canceled run cancels it. `beehest resume --on-this-build` of an open run holds the lock from its cancel to its rewind, as a move at join does, so no reader sees the run canceled in between.
 
 #### The file `engine.version`
 
