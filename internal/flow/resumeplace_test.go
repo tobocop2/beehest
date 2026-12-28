@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/dbos-inc/dbos-transact-golang/dbos"
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -32,8 +31,8 @@ func placeCall(key, label, model string, tries int, indent string) string {
 		indent + "command(run = [\"show\", " + key + ", v.text, v.verdict])\n"
 }
 
-// placeFlow is a flow that runs body between the start of the two children and the failure of the run.
-func placeFlow(body string) string { return placeWorker + bodyFlow(placeFan+body+placeEnd) }
+// twoChildFlow is a flow that runs body between the start of the two children and the failure of the run.
+func twoChildFlow(body string) string { return placeWorker + bodyFlow(placeFan+body+placeEnd) }
 
 // shownAt returns what the last walk showed under key.
 func (r *againRig) shownAt(key string) string {
@@ -76,7 +75,7 @@ func TestResumePlace_ACallThatAResumeSkipsChangesNoLaterResume(t *testing.T) {
 
 				rig := newAgainRig(t, base, nil)
 				rig.childFails["21"], rig.childFails["22"] = 1, 2
-				engine, client, _ := rig.fails(t, placeFlow(before+placeCall(`"p1"`, "a", "m", 1, "")), againFails)
+				engine, client, _ := rig.fails(t, twoChildFlow(before+placeCall(`"p1"`, "a", "m", 1, "")), againFails)
 				first := rig.shownAt("p1")
 				require.Equal(t, 2, rig.state().total)
 
@@ -103,7 +102,7 @@ func TestResumePlace_TwoCallsThatAskTheSameKeepTheirOwnResults(t *testing.T) {
 		rig := newAgainRig(t, base, nil)
 		rig.childFails["21"] = 1
 		skipped := "if not ok1:\n" + placeCall(`"p0"`, "a", "m", 1, "    ")
-		engine, client, _ := rig.fails(t, placeFlow(skipped+placeCall(`"p1"`, "a", "m", 1, "")), againFails)
+		engine, client, _ := rig.fails(t, twoChildFlow(skipped+placeCall(`"p1"`, "a", "m", 1, "")), againFails)
 
 		_, err := resumeAndJoin(t, engine, client)
 		require.NoError(t, err)
@@ -136,7 +135,7 @@ func TestResumePlace_CallsThatResumesSkipOrAddStartNoFinishedCallAgain(t *testin
 
 				rig := newAgainRig(t, base, nil)
 				rig.childFails["21"], rig.childFails["22"] = 1, 3
-				engine, client, _ := rig.fails(t, placeFlow(c.before+placeCall(`"p1"`, "a", "m", 1, "")), againFails)
+				engine, client, _ := rig.fails(t, twoChildFlow(c.before+placeCall(`"p1"`, "a", "m", 1, "")), againFails)
 				first := rig.state()
 
 				for resume := 1; resume <= 3; resume++ {
@@ -175,7 +174,7 @@ func TestResumePlace_ARoundThatTakesTheResultOfAnotherRoundShowsIt(t *testing.T)
 
 				rig := newAgainRig(t, base, nil)
 				rig.childFails["21"], rig.childFails["22"] = 1, c.fails22
-				engine, client, _ := rig.fails(t, c.helper+placeFlow(c.body), againFails)
+				engine, client, _ := rig.fails(t, c.helper+twoChildFlow(c.body), againFails)
 				require.Empty(t, loopNotes(t, client), "no resume kept a result")
 
 				started := rig.state().total
@@ -279,7 +278,7 @@ func TestResumePlace_ACallInALoadedFile(t *testing.T) {
 
 				rig := newAgainRig(t, base, nil)
 				rig.childFails["21"] = 1
-				file := flowFile(t, c.load+placeFlow("if not ok1:\n    one(\"p0\")\ntwo(\"p1\")\n"), againPrompt)
+				file := flowFile(t, c.load+twoChildFlow("if not ok1:\n    one(\"p0\")\ntwo(\"p1\")\n"), againPrompt)
 
 				for path, text := range c.files {
 					require.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(file), path), []byte(text), 0o600))
@@ -327,7 +326,7 @@ func TestResumePlace_TheStatusShowsTheModelOfAMovedCallOnItsOwnLine(t *testing.T
 	rig := newAgainRig(t, newAgentRig(t), nil)
 	rig.childFails["21"] = 1
 	calls := "if not ok1:\n" + placeCall(`"p0"`, "a", "m0", 1, "    ") + placeCall(`"p1"`, "a", "m1", 1, "") + placeCall(`"p2"`, "a", "m2", 1, "")
-	engine, client, _ := rig.fails(t, placeFlow(calls), againFails)
+	engine, client, _ := rig.fails(t, twoChildFlow(calls), againFails)
 
 	_, err := resumeAndJoin(t, engine, client)
 	require.NoError(t, err)
@@ -563,7 +562,7 @@ func randomPlaceFlow(random *rand.Rand, plain bool) (*placeModel, string) {
 
 	helpers := "def ha(key):\n" + placeCall("key", "a", "m", 2, "    ") + "\ndef hb(key):\n" + placeCall("key", "b", "m", 2, "    ") + "\n"
 
-	return m, helpers + placeFlow(body.String())
+	return m, helpers + twoChildFlow(body.String())
 }
 
 // randomPlaces is a group of random flows: the second number of their seeds, the seeds of the suite and the number of seeds with the flag again-all.

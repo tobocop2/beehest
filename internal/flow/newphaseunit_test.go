@@ -54,7 +54,7 @@ func TestNewPhase_AReadOfTheStoreThatFailsIsNamed(t *testing.T) {
 func TestNewPhase_AFinishedPhaseAnswersTheSameAskOnly(t *testing.T) {
 	t.Parallel()
 
-	asked := PhaseInput{Call: "agent:a#2", Model: "m", Outputs: []string{"verdict"}, Place: placeOf("a", 1)}
+	asked := PhaseInput{Call: "agent:a#2", Model: "m", Outputs: []string{"verdict"}, Place: placeAt("a", 1)}
 
 	for name, c := range map[string]struct {
 		change func(*PhaseInput)
