@@ -16,12 +16,13 @@ import (
 	"github.com/tobocop2/beehest/internal/gate"
 	"github.com/tobocop2/beehest/internal/model"
 	"github.com/tobocop2/beehest/internal/proc/gitexec/worktree"
+	"github.com/tobocop2/beehest/internal/sandbox/gaterun"
 	"github.com/tobocop2/beehest/internal/sandbox/gitreads"
 )
 
-// realProgramGate returns a gate whose job of a gate_program runs under the enforcer of this machine, in the item repository repo, and the project of its request.
-// The job can also write the folders in write. It skips the test, with the reason, on a machine where no enforcer can run.
-func realProgramGate(t *testing.T, repo, head string, write ...string) (gate.Gate, gate.Request) {
+// realBox is the sandbox of the enforcer of this machine for the gate_program project of the item repository repo. A job in it can also write the folders in
+// write. It skips the test, with the reason, on a machine where no enforcer can run.
+func realBox(t *testing.T, repo string, write ...string) gaterun.Sandbox {
 	t.Helper()
 
 	enforcer, err := gitreads.ChooseEnforcer("")
@@ -39,6 +40,15 @@ func realProgramGate(t *testing.T, repo, head string, write ...string) (gate.Gat
 	found.GateAllowWrite = write
 	box.Projects["p"] = found
 	box.Clones = worktree.CloneLock{Repos: filepath.Dir(repo)}
+
+	return box
+}
+
+// realProgramGate returns a gate whose job of a gate_program runs in the realBox of repo and write, and the request of its project.
+func realProgramGate(t *testing.T, repo, head string, write ...string) (gate.Gate, gate.Request) {
+	t.Helper()
+
+	box := realBox(t, repo, write...)
 
 	tools, err := resolveGateTools(config.ProcessEnv()["PATH"])
 	require.NoError(t, err)
