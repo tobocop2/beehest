@@ -509,18 +509,26 @@ func (c *Client) resumeRun(item string) (string, error) {
 		return "", err
 	}
 
-	// The run replays its recorded claim step, whose claim was released. A fresh claim comes first, and the run refuses to reopen without it.
-	project, owner, err := c.takeClaim(item, last)
-	if err != nil {
+	// probe.lock keeps a cancel of the tree out while the reopen reads it (see docs/design/durable-loop.md).
+	if err := c.underProbe(func() error { return c.claimAndReopen(item, last) }); err != nil {
 		return "", err
 	}
 
-	// probe.lock keeps a cancel of the tree out while the reopen reads it (see docs/design/durable-loop.md).
-	if err := c.underProbe(func() error { return c.reopenRun(last) }); err != nil {
-		return "", errors.Join(err, c.dropClaim(project, item, last.Status.ID, owner))
+	return last.Status.ID, nil
+}
+
+// claimAndReopen puts the run back to work under a fresh claim, while probe.lock is held. The run replays its recorded claim step, whose claim was released, so the claim comes first.
+func (c *Client) claimAndReopen(item string, last run) error {
+	project, owner, err := c.takeClaim(item, last)
+	if err != nil {
+		return err
 	}
 
-	return last.Status.ID, nil
+	if err := c.reopenRun(last); err != nil {
+		return errors.Join(err, c.dropClaim(project, item, last.Status.ID, owner))
+	}
+
+	return nil
 }
 
 // dropClaim gives back a claim that Resume took for run id, when the run did not reopen, and removes the token it saved: a gate waits for the reopen of a run that has one.
@@ -570,6 +578,7 @@ func (c *Client) reopenRun(last run) error {
 
 // takeClaim takes a fresh claim on the item of a run and saves its token for the run. The run reads that token in place of the recorded one.
 // A run whose claim step has no result takes no claim here: the step runs again and claims, so the owner is empty.
+// Another resume can have run the run to its end since last was read, and that end frees the claim. So the run is read again once the claim is held, and a run that changed gives the claim back.
 func (c *Client) takeClaim(item string, last run) (project, owner string, err error) {
 	project, err = last.project()
 	if err != nil {
@@ -577,13 +586,19 @@ func (c *Client) takeClaim(item string, last run) (project, owner string, err er
 	}
 
 	recorded, err := recordedClaim(c.flow, last.Status.ID)
-	if err != nil || recorded == "" {
+	if err == nil && recorded != "" {
+		owner, err = c.claimFresh(project, item, last.Status.ID, "beehest resume "+item)
+	}
+
+	if err != nil {
 		return project, "", err
 	}
 
-	owner, err = c.claimFresh(project, item, last.Status.ID, "beehest resume "+item)
+	if err := c.requireSameEnd(last.Status); err != nil {
+		return project, "", errors.Join(err, c.dropClaim(project, item, last.Status.ID, owner))
+	}
 
-	return project, owner, err
+	return project, owner, nil
 }
 
 // claimFresh takes the claim under a timeout and saves its token for the run. A token that cannot be saved is given back.
