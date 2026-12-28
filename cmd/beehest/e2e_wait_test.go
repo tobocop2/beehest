@@ -17,6 +17,7 @@ import (
 
 // e2eWaiting is a fact that a script waits for. runs is the folder where the run and serve processes of the script record their pids.
 // ended, when set, closes when the run that the wait is inside of ends. bound is the guard against a real hang. state, when set, says where the run stands.
+// steps, when set, counts the steps that the run made. The guard then fails only when a window of bound adds no step, or at the end of window e2eWindows.
 type e2eWaiting struct {
 	what  string
 	found func() bool
@@ -24,7 +25,11 @@ type e2eWaiting struct {
 	ended <-chan struct{}
 	bound time.Duration
 	state func() string
+	steps func() int
 }
+
+// e2eWindows is the most windows of its bound that a wait with a count of steps lasts, so a run that makes steps without end still fails.
+const e2eWindows = 5
 
 // waitOn is the one wait of the e2e scripts and of the fake forge. It returns when the fact is recorded.
 // When every run or serve process of the script is gone, and one of them began after the wait began, or when ended closes, and the fact is still absent, it fails at once and gives the state of the run.
@@ -36,6 +41,8 @@ func waitOn(fail func(format string, args ...any), w e2eWaiting) {
 
 	guard := time.NewTimer(w.bound)
 	defer guard.Stop()
+
+	made, windows := w.stepCount(), 1
 
 	for {
 		if w.found() {
@@ -64,7 +71,15 @@ func waitOn(fail func(format string, args ...any), w e2eWaiting) {
 
 			return
 		case <-guard.C:
-			fail("waited %s for %s%s", w.bound, w.what, w.stateText())
+			now := w.stepCount()
+			if now > made && windows < e2eWindows {
+				made, windows = now, windows+1
+				guard.Reset(w.bound)
+
+				continue
+			}
+
+			fail("waited %s for %s%s", time.Duration(windows)*w.bound, w.what, w.stepText(now)+w.stateText())
 
 			return
 		}
@@ -91,6 +106,22 @@ func e2eRunWait(ts *testscript.TestScript, neg bool, w e2eWaiting) {
 	}
 
 	ts.Logf("%s", text)
+}
+
+func (w e2eWaiting) stepCount() int {
+	if w.steps == nil {
+		return 0
+	}
+
+	return w.steps()
+}
+
+func (w e2eWaiting) stepText(made int) string {
+	if w.steps == nil {
+		return ""
+	}
+
+	return fmt.Sprintf("; the run made %d steps", made)
 }
 
 func (w e2eWaiting) stateText() string {
