@@ -196,6 +196,58 @@ func TestResumePlace_ARoundThatTakesTheResultOfAnotherRoundShowsIt(t *testing.T)
 	}
 }
 
+// TestResumePlace_ARoundWithItsOwnNameOrDataNeverTakesTheResultOfAnotherRound skips the first round in the resume. A name keeps the result of the second round, and other data start a new agent.
+func TestResumePlace_ARoundWithItsOwnNameOrDataNeverTakesTheResultOfAnotherRound(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct {
+		more, shown string
+		starts      int
+	}{
+		"its own name": {`name = "fix" + str(it)`, "p2 12-fix2-start1 file-of-12-fix2-start1", 2},
+		"its own data": {`data = {"round": it}, name = "fix"`, "p2 12-fix-start3 file-of-12-fix-start3", 3},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			eachStore(t, func(t *testing.T, base *agentRig) {
+				t.Helper()
+
+				rig := newAgainRig(t, base, nil)
+				rig.childFails["21"] = 1
+				body := "for it in [1, 2]:\n    if it == 2 or not ok1:\n" + strings.Replace(placeCall(`"p" + str(it)`, "fix", "m", 1, "        "), `name = "fix"`, c.more, 1)
+				engine, client, _ := rig.fails(t, twoChildFlow(body), againFails)
+
+				_, err := resumeAndJoin(t, engine, client)
+				require.NoError(t, err)
+				require.Equal(t, c.starts, rig.state().total)
+				require.Equal(t, c.shown, rig.shownAt("p2"))
+			})
+		})
+	}
+}
+
+// TestResumePlace_OnlyAKeptResultInALoopGetsTheNote reads the notes of lines with more than one agent run. The last one gave the result.
+func TestResumePlace_OnlyAKeptResultInALoopGetsTheNote(t *testing.T) {
+	t.Parallel()
+
+	inLoop := placeAt("a", 1)
+	inLoop.Loop = true
+
+	row := dbos.WorkflowStatus{ID: testRun, Attributes: map[string]any{endedAttribute: endedAgents{
+		"kept": {Run: testRun, Place: inLoop, Step: "agent:a#1/read1"}, "retried": {Run: testRun, Place: inLoop, Retry: true}, "outside": {Run: testRun, Place: placeAt("a", 1), Step: "agent:a#1/read1"},
+	}}}
+	lines := []StepLine{{Name: "kept last", phases: []string{"new", "kept"}}, {Name: "kept first", phases: []string{"kept", "new"}}, {Name: "never dropped", phases: []string{"retried"}}, {Name: "no loop", phases: []string{"outside"}}, {Name: "no agent"}}
+
+	require.NoError(t, noteLoops(row, lines))
+	require.Contains(t, lines[0].LoopNote, loopWarning)
+
+	for _, line := range lines[1:] {
+		require.Empty(t, line.LoopNote, line.Name)
+	}
+
+	require.ErrorContains(t, noteLoops(dbos.WorkflowStatus{ID: testRun, Attributes: map[string]any{endedAttribute: 7}}, nil), "read the finished agent runs of run "+testRun)
+}
+
 // indented moves each line of a block after the first one four spaces to the right.
 func indented(block string) string {
 	return strings.ReplaceAll(strings.TrimRight(block, "\n"), "\n", "\n    ") + "\n"
@@ -212,17 +264,19 @@ func TestResumePlace_ACallInAChangedFile(t *testing.T) {
 	for name, c := range map[string]struct {
 		adopted        string
 		starts, warned int
+		ends           []string
 	}{
-		"the call moved, and starts a new agent":    {againFlow(againHandled + "command(run = [\"adopted\"])\n" + call + againEnd), 2, 1},
-		"the call stayed, and keeps its result":     {againFlow(againHandled + call + againEnd + "command(run = [\"adopted\"])\n"), 1, 0},
-		"the call is in a loop now, and starts too": {againFlow(againHandled + "for _ in [1]: " + strings.Replace(call, "\n", "; ", 1) + againEnd), 2, 1},
+		"the call moved, and starts a new agent":    {againFlow(againHandled + "command(run = [\"adopted\"])\n" + call + againEnd), 2, 1, nil},
+		"the new agent of the moved call has more tries":    {againFlow(againHandled + "command(run = [\"adopted\"])\n" + againCall("a", "output_tries = 2, ") + againEnd), 4, 1, []string{endOK, endLimit, endBad}},
+		"the call stayed, and keeps its result":     {againFlow(againHandled + call + againEnd + "command(run = [\"adopted\"])\n"), 1, 0, nil},
+		"the call is in a loop now, and starts too": {againFlow(againHandled + "for _ in [1]: " + strings.Replace(call, "\n", "; ", 1) + againEnd), 2, 1, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			eachStore(t, func(t *testing.T, base *agentRig) {
 				t.Helper()
 
-				rig := newAgainRig(t, base, nil)
+				rig := newAgainRig(t, base, map[string][]string{"12 a": c.ends})
 				rig.childFails["21"] = 2
 				engine, client, file := rig.fails(t, againFlow(againHandled+call+againEnd), againFails)
 				require.NoError(t, os.WriteFile(file, []byte(c.adopted), 0o600))

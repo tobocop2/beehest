@@ -32,7 +32,7 @@ type endedAgent struct {
 	Run string `json:"run,omitempty"`
 	// Place is the place of the call that started the agent run, from the input of that run. A call finds its kept runs by it.
 	Place callPlace `json:"place,omitzero"`
-	// Step is the name of the step that last recorded how the agent run ended, such as agent:fix#1/read2. Its end gives the try and the limit, see callEnd.
+	// Step is the name of the step that last recorded how the agent run ended, such as agent:fix#1/read2. Its end gives the try and the limit, see agentRunEnd.
 	Step string `json:"step,omitempty"`
 	// Record is the record of Step. It is empty for a step that holds only the cost of a limited run, whose limit step failed.
 	Record string `json:"record,omitempty"`
@@ -53,10 +53,10 @@ type endedAgents map[string]endedAgent
 
 // endedRuns returns the ids of the agent runs that the resumes of run kept of the call at place and that the walk did not take yet, in the order in which the call ran them.
 func (e endedAgents) endedRuns(run string, place callPlace, taken []string) []string {
-	ends := map[string]callEnd{}
+	ends := map[string]agentRunEnd{}
 
 	for id, one := range e {
-		if end, isEnd := callEndOf(one.Step); isEnd && one.Place == place && one.Run == run && !slices.Contains(taken, id) {
+		if end, isEnd := agentRunEndOf(one.Step); isEnd && one.Place == place && one.Run == run && !slices.Contains(taken, id) {
 			ends[id] = end
 		}
 	}
@@ -97,8 +97,8 @@ func (e endedAgents) dropReplaced(kept endedAgents) {
 
 // sameEnd reports whether two step names record the same end of a try of a call. The number of the call in the names can differ.
 func sameEnd(a, b string) bool {
-	first, isEnd := callEndOf(a)
-	second, _ := callEndOf(b)
+	first, isEnd := agentRunEndOf(a)
+	second, _ := agentRunEndOf(b)
 	first.call, second.call = "", ""
 
 	return isEnd && first == second
@@ -108,8 +108,8 @@ func sameEnd(a, b string) bool {
 // The label of a call is free text, so it can hold a number sign, a slash and a line break.
 var agentEnd = regexp.MustCompile(`(?s)^(` + agentStepName + `(?::.*)?#\d+)(/read|/limit|/spent)(\d+)(?:\.(\d+))?$`)
 
-// callEnd is what the name of the step that recorded the end of an agent run says.
-type callEnd struct {
+// agentRunEnd is what the name of the step that recorded the end of an agent run says.
+type agentRunEnd struct {
 	// call is the name of the call in the walk that recorded the step, such as agent:fix#1. The number counts the agent calls before it, so another walk can give the call another one.
 	call string
 	try  int
@@ -120,18 +120,18 @@ type callEnd struct {
 }
 
 // compare orders the agent runs of one call as the call ran them.
-func (r callEnd) compare(other callEnd) int {
+func (r agentRunEnd) compare(other agentRunEnd) int {
 	return cmp.Or(cmp.Compare(r.try, other.try), cmp.Compare(r.limit, other.limit))
 }
 
-// callEndOf reads the name of a step. It returns false for a step that records no end of an agent run.
-func callEndOf(step string) (callEnd, bool) {
+// agentRunEndOf reads the name of a step. It returns false for a step that records no end of an agent run.
+func agentRunEndOf(step string) (agentRunEnd, bool) {
 	parts := agentEnd.FindStringSubmatch(step)
 	if parts == nil {
-		return callEnd{}, false
+		return agentRunEnd{}, false
 	}
 
-	return callEnd{call: parts[1], sub: parts[2], try: numberOr(parts[3], 0), limit: numberOr(parts[4], math.MaxInt)}, true
+	return agentRunEnd{call: parts[1], sub: parts[2], try: numberOr(parts[3], 0), limit: numberOr(parts[4], math.MaxInt)}, true
 }
 
 // numberOr returns the number that text holds, or other for a text that holds none.
@@ -268,7 +268,7 @@ func endRecord(step dbos.StepInfo) (endedAgent, bool) {
 		return endedAgent{Commit: text}, true
 	}
 
-	end, isEnd := callEndOf(step.StepName)
+	end, isEnd := agentRunEndOf(step.StepName)
 	if end.sub == spentSub {
 		text = ""
 	}
@@ -279,7 +279,7 @@ func endRecord(step dbos.StepInfo) (endedAgent, bool) {
 // refusedEnd returns the place of the read whose refused output ended the run, or -1. No other try of its call follows such a read.
 func refusedEnd(steps []dbos.StepInfo) int {
 	return slices.IndexFunc(steps, func(step dbos.StepInfo) bool {
-		end, _ := callEndOf(step.StepName)
+		end, _ := agentRunEndOf(step.StepName)
 
 		return end.sub == readSub && step.Error == nil && refusedOutput(step) && !slices.ContainsFunc(steps, func(other dbos.StepInfo) bool {
 			return other.StepID > step.StepID && other.StepName == end.call+clearSub+strconv.Itoa(end.try+1)
@@ -316,7 +316,7 @@ func refusedOutput(step dbos.StepInfo) bool {
 
 // endsAgent reports whether a step is the last one of a finished agent call so far: the read of an accepted output, or the commit after it.
 func endsAgent(step dbos.StepInfo) bool {
-	end, _ := callEndOf(step.StepName)
+	end, _ := agentRunEndOf(step.StepName)
 
 	return step.Error == nil && (end.sub == readSub && !refusedOutput(step) || isCommitOfAgent(step.StepName))
 }

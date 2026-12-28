@@ -71,7 +71,7 @@ func TestEndedAgent_ALabelCanHoldThePartsOfAStepName(t *testing.T) {
 
 		require.Equal(t, endedAgents{"phase-1": {Run: testRun, Step: call + "/read1", Record: "the record"}}, ended, call)
 
-		end, isEnd := callEndOf(call + "/read1")
+		end, isEnd := agentRunEndOf(call + "/read1")
 		require.True(t, isEnd, call)
 		require.Equal(t, call, end.call)
 	}
