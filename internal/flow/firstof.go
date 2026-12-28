@@ -231,7 +231,7 @@ type lookTurn struct {
 // look runs the recorded read of one turn. When the read finds a run to start again, it starts it, keeps the new attempt in refs and returns again.
 func (s *script) look(turn lookTurn, refs *[]spawnedRun, restarts map[string]int) (seen firstLook, again bool, err error) {
 	seen, err = runStep(s.e, s.ctx, turn.step+lookSuffix+strconv.Itoa(turn.n), func(c context.Context) (firstLook, error) {
-		found, lookErr := s.e.lookFirst(c, s.in, *refs, turn.spawned, s.taken)
+		found, lookErr := s.e.lookFirst(c, s.children, *refs, turn.spawned, s.taken)
 		if lookErr != nil || len(found.Retry)+len(found.Ended) > 0 {
 			return found, lookErr
 		}
@@ -261,8 +261,12 @@ func (s *script) firstDeadline(wait time.Duration, step string) (time.Time, erro
 
 // lookFirst is one turn of first_of: it reads the runs. A run that failed with retries left comes first, and the call starts it again. Else it returns the first run
 // that ended and that no call took. With none, it returns an empty look.
-func (e *Engine) lookFirst(ctx context.Context, in ItemInput, refs, spawned []spawnedRun, taken []string) (firstLook, error) {
+func (e *Engine) lookFirst(ctx context.Context, children *childOpener, refs, spawned []spawnedRun, taken []string) (firstLook, error) {
 	looks, err := e.readRuns(refs)
+	if err == nil {
+		err = children.openEnded(ctx, looks)
+	}
+
 	if err != nil {
 		return firstLook{}, err
 	}

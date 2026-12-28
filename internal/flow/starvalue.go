@@ -86,6 +86,8 @@ type script struct {
 
 	// keptAgents is what the resumes of the run kept of its ended agent runs.
 	keptAgents endedAgents
+	// children opens the children of a resumed run again.
+	children *childOpener
 	// takenAgents holds the ids of the agent runs that the calls of this run had so far.
 	takenAgents []string
 	// past is what the store held of the run when the walk made its first agent call. It is nil until then, see pastOf.
