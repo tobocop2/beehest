@@ -177,12 +177,8 @@ func (c *Client) keepAgents(id string, steps []dbos.StepInfo, from int) (int, er
 	}
 
 	kept := droppedAgents(steps, from)
-
 	if at >= 0 {
-		run := agentRunBefore(steps, at)
-		one := kept[run]
-		one.Retry = true
-		kept[run] = one
+		kept.retry(agentRunBefore(steps, at))
 	}
 
 	if len(kept) == 0 {
@@ -194,6 +190,13 @@ func (c *Client) keepAgents(id string, steps []dbos.StepInfo, from int) (int, er
 	}
 
 	return from, c.addEnded(id, kept)
+}
+
+// retry marks the agent run whose output was refused, so its call gets a new try.
+func (e endedAgents) retry(run string) {
+	one := e[run]
+	one.Retry = true
+	e[run] = one
 }
 
 // placeEnded gives each kept agent run the place of its call, from the input that the run started with.

@@ -3,6 +3,7 @@ package flow
 import (
 	"bytes"
 	"database/sql"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -343,6 +344,57 @@ func TestUncounted_AnExecutionInARecordOrInAFailedRunIsNotLost(t *testing.T) {
 			assert.Equal(t, c.want, got)
 		})
 	}
+}
+
+func TestCountOnce_EachExecutionCountsInOneLine(t *testing.T) {
+	t.Parallel()
+
+	x, y := paidLost{ID: "x", Cost: 2}, paidLost{ID: "y", Cost: 3}
+	line := func(cost float64, ran string, lost ...paidLost) StepLine {
+		return StepLine{Spend: agent.Spend{Cost: cost}, ran: []string{ran}, lost: lost}
+	}
+
+	for name, c := range map[string]struct {
+		lines []StepLine
+		want  []float64
+	}{
+		"a lost run that no other line holds stays":  {[]StepLine{line(1, "a"), line(3, "b", x)}, []float64{1, 3}},
+		"a line before it is the run":                {[]StepLine{line(2, "x"), line(3, "b", x)}, []float64{2, 1}},
+		"a line after it is the run":                 {[]StepLine{line(3, "b", x), line(2, "x")}, []float64{1, 2}},
+		"two lines hold one lost run":                {[]StepLine{line(3, "a", x), line(6, "b", x, y)}, []float64{3, 4}},
+		"a line whose cost is not on record is zero": {[]StepLine{line(2, "x"), line(0, "b", x)}, []float64{2, 0}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			countOnce(c.lines)
+
+			for i, want := range c.want {
+				assert.InDelta(t, want, c.lines[i].Cost, 1e-9, "line %d", i)
+			}
+		})
+	}
+}
+
+func TestStepLines_ALostRunThatAFailedRunHoldsCountsOnce(t *testing.T) {
+	t.Parallel()
+
+	phase, err := json.Marshal(PhaseOutput{Execution: "x", Spend: agent.Spend{Cost: 2}})
+	require.NoError(t, err)
+
+	records := []dbos.StepInfo{
+		{StepName: phaseName, ChildWorkflowID: "phase-1", Output: string(phase)},
+		{StepName: "DBOS.getResult", ChildWorkflowID: "phase-1", Output: string(phase)},
+		{StepName: "agent:a#1/read1", Output: `{"outputs":{"cost_usd":2}}`},
+	}
+	failed := []failedRun{failedRunOf("agent:b#2", PhaseOutput{Execution: "b", Spend: agent.Spend{Cost: 3}, Lost: []paidLost{{ID: "x", Cost: 2}}})}
+
+	lines := withFailedRuns(stepLines(moduleRegistry(t), records, runDone, false, time.Now()), failed)
+
+	require.Len(t, lines, 2)
+	assert.Equal(t, []string{"x"}, lines[0].ran, "two records of one agent run count once")
+	assert.Equal(t, []string{"b"}, lines[1].ran)
+	assert.InDelta(t, 3, linesSpend(lines).Cost, 1e-9)
 }
 
 func TestLostSpend_AnExecutionOfAnEarlierRunWithTheSameIDDoesNotCount(t *testing.T) {

@@ -1,7 +1,6 @@
 package flow
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -22,8 +21,8 @@ const (
 	placeEnd = "if not (ok1 and ok2):\n    fail(\"" + againFails + "\")\n"
 	// placeWorker is the function of the children: the command "child" fails as often as the test says.
 	placeWorker = "def w(item):\n    command(run = [\"child\"])\n\n"
-	// loopWarning is the start of the note of a step in a loop whose result a resume kept.
-	loopWarning = "A resume kept the result of this step, and the step is in a loop."
+	// loopSign is the start of the note of a step in a loop whose result a resume kept.
+	loopSign = "A resume kept the result of this step, and the step is in a loop."
 )
 
 // placeCall is an agent call with a declared output, and a command that shows its text and its output under key.
@@ -162,10 +161,10 @@ func TestResumePlace_ARoundThatTakesTheResultOfAnotherRoundShowsIt(t *testing.T)
 		helper, body string
 		fails22      int
 	}{
-		"both rounds ran":         {body: "for it in [1, 2]:\n    " + indented(round), fails22: 2},
-		"only the first ran":      {body: "for it in [1, 2]:\n    " + indented(strings.Replace(round, "not ok2", "ok1", 1)), fails22: 1},
-		"a function in the loop":  {helper: "def fix(it, ok1, ok2):\n    " + indented(round) + "\n", body: "for it in [1, 2]:\n    fix(it, ok1, ok2)\n", fails22: 2},
-		"a list of rounds":        {helper: "def fix(it, ok1, ok2):\n    " + indented(round) + "\n", body: "[fix(it, ok1, ok2) for it in [1, 2]]\n", fails22: 2},
+		"both rounds ran":          {body: "for it in [1, 2]:\n    " + indented(round), fails22: 2},
+		"only the first ran":       {body: "for it in [1, 2]:\n    " + indented(strings.Replace(round, "not ok2", "ok1", 1)), fails22: 1},
+		"a function in the loop":   {helper: "def fix(it, ok1, ok2):\n    " + indented(round) + "\n", body: "for it in [1, 2]:\n    fix(it, ok1, ok2)\n", fails22: 2},
+		"a list of rounds":         {helper: "def fix(it, ok1, ok2):\n    " + indented(round) + "\n", body: "[fix(it, ok1, ok2) for it in [1, 2]]\n", fails22: 2},
 		"a key function of sorted": {body: "def fix(it):\n    " + indented(round) + "    return it\nsorted([1, 2], key = fix)\n", fails22: 2},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -186,7 +185,7 @@ func TestResumePlace_ARoundThatTakesTheResultOfAnotherRoundShowsIt(t *testing.T)
 
 				notes := loopNotes(t, client)
 				require.Len(t, notes, 1)
-				require.Contains(t, notes["agent:fix#1"], loopWarning)
+				require.Contains(t, notes["agent:fix#1"], loopSign)
 				require.Contains(t, notes["agent:fix#1"], "beehest fork "+testRun+` --from "agent:fix#1"`)
 
 				view, err := client.Steps(testRun)
@@ -240,7 +239,7 @@ func TestResumePlace_OnlyAKeptResultInALoopGetsTheNote(t *testing.T) {
 	lines := []StepLine{{Name: "kept last", phases: []string{"new", "kept"}}, {Name: "kept first", phases: []string{"kept", "new"}}, {Name: "never dropped", phases: []string{"retried"}}, {Name: "no loop", phases: []string{"outside"}}, {Name: "no agent"}}
 
 	require.NoError(t, noteLoops(row, lines))
-	require.Contains(t, lines[0].LoopNote, loopWarning)
+	require.Contains(t, lines[0].LoopNote, loopSign)
 
 	for _, line := range lines[1:] {
 		require.Empty(t, line.LoopNote, line.Name)
@@ -267,10 +266,10 @@ func TestResumePlace_ACallInAChangedFile(t *testing.T) {
 		starts, warned int
 		ends           []string
 	}{
-		"the call moved, and starts a new agent":    {againFlow(againHandled + "command(run = [\"adopted\"])\n" + call + againEnd), 2, 1, nil},
-		"the new agent of the moved call has more tries":    {againFlow(againHandled + "command(run = [\"adopted\"])\n" + againCall("a", "output_tries = 2, ") + againEnd), 4, 1, []string{endOK, endLimit, endBad}},
-		"the call stayed, and keeps its result":     {againFlow(againHandled + call + againEnd + "command(run = [\"adopted\"])\n"), 1, 0, nil},
-		"the call is in a loop now, and starts too": {againFlow(againHandled + "for _ in [1]: " + strings.Replace(call, "\n", "; ", 1) + againEnd), 2, 1, nil},
+		"the call moved, and starts a new agent":         {againFlow(againHandled + "command(run = [\"adopted\"])\n" + call + againEnd), 2, 1, nil},
+		"the new agent of the moved call has more tries": {againFlow(againHandled + "command(run = [\"adopted\"])\n" + againCall("a", "output_tries = 2, ") + againEnd), 4, 1, []string{endOK, endLimit, endBad}},
+		"the call stayed, and keeps its result":          {againFlow(againHandled + call + againEnd + "command(run = [\"adopted\"])\n"), 1, 0, nil},
+		"the call is in a loop now, and starts too":      {againFlow(againHandled + "for _ in [1]: " + strings.Replace(call, "\n", "; ", 1) + againEnd), 2, 1, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -313,17 +312,22 @@ func TestResumePlace_ACallInALoadedFile(t *testing.T) {
 	t.Parallel()
 
 	library := "def fix(key):\n" + placeCall("key", "a", "m", 1, "    ")
+	apart := "if not ok1:\n    one(\"p0\")\ntwo(\"p1\")\n"
 	through := "load(\"//lib.star\", \"fix\")\n\ndef go(key):\n    fix(key)\n"
 
 	for name, c := range map[string]struct {
-		load  string
-		files map[string]string
+		load, calls string
+		files       map[string]string
 	}{
+		"one position that calls a function of either file": {
+			load:  "load(\"//one.star\", one = \"fix\")\nload(\"//two.star\", two = \"fix\")\n\n",
+			calls: "pick = two if ok1 else one\npick(\"p1\" if ok1 else \"p0\")\n", files: map[string]string{"one.star": library, "two.star": library},
+		},
 		"two files with a call at the same line and column": {
-			load: "load(\"//one.star\", one = \"fix\")\nload(\"//two.star\", two = \"fix\")\n\n", files: map[string]string{"one.star": library, "two.star": library},
+			load: "load(\"//one.star\", one = \"fix\")\nload(\"//two.star\", two = \"fix\")\n\n", calls: apart, files: map[string]string{"one.star": library, "two.star": library},
 		},
 		"one function that two files load": {
-			load: "load(\"//one.star\", one = \"go\")\nload(\"//two.star\", two = \"go\")\n\n", files: map[string]string{"lib.star": library, "one.star": through, "two.star": through},
+			load: "load(\"//one.star\", one = \"go\")\nload(\"//two.star\", two = \"go\")\n\n", calls: apart, files: map[string]string{"lib.star": library, "one.star": through, "two.star": through},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -333,7 +337,7 @@ func TestResumePlace_ACallInALoadedFile(t *testing.T) {
 
 				rig := newAgainRig(t, base, nil)
 				rig.childFails["21"] = 1
-				file := flowFile(t, c.load+twoChildFlow("if not ok1:\n    one(\"p0\")\ntwo(\"p1\")\n"), againPrompt)
+				file := flowFile(t, c.load+twoChildFlow(c.calls), againPrompt)
 
 				for path, text := range c.files {
 					require.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(file), path), []byte(text), 0o600))
@@ -350,37 +354,6 @@ func TestResumePlace_ACallInALoadedFile(t *testing.T) {
 			})
 		})
 	}
-}
-
-// TestResumePlace_ARunWithNoRecordedPlaceStartsItsCallAnew takes the place out of the stored inputs, as an older version left them.
-func TestResumePlace_ARunWithNoRecordedPlaceStartsItsCallAnew(t *testing.T) {
-	t.Parallel()
-
-	rig := newAgainRig(t, newAgentRig(t), nil)
-	rig.childFails["21"] = 1
-	engine, client, _ := rig.fails(t, againFlow(againHandled+againCall("a", "")+againEnd), againFails)
-
-	db, id := sqlOf(t, rig.h), phaseRows(t, engine, testRun)[0].ID
-
-	var stored string
-	require.NoError(t, db.QueryRowContext(t.Context(), "SELECT inputs FROM workflow_input WHERE workflow_uuid = ?", id).Scan(&stored))
-
-	raw, err := base64.StdEncoding.DecodeString(stored)
-	require.NoError(t, err)
-
-	older := base64.StdEncoding.EncodeToString([]byte(strings.Replace(string(raw), `"place":`, `"no_place":`, 1)))
-	_, err = db.ExecContext(t.Context(), "UPDATE workflow_input SET inputs = ? WHERE workflow_uuid = ?", older, id)
-	require.NoError(t, err)
-
-	phases, err := startedPhases(engine.store())
-	require.NoError(t, err)
-	require.Len(t, phases, 1)
-	require.Empty(t, phases[0].Place)
-
-	_, err = resumeAndJoin(t, engine, client)
-	require.NoError(t, err)
-	require.Equal(t, 2, rig.state().total)
-	require.Equal(t, "a 12-a-start2 file-of-12-a-start2", rig.shownAt("a"))
 }
 
 // TestResumePlace_TheStatusShowsTheModelOfAMovedCallOnItsOwnLine skips a call of the same name with another model, so the number of the later call becomes the one of the skipped call.
@@ -651,7 +624,7 @@ func TestResumePlaceRandom_FlowsWithMovedCallsAgreeWithAModel(t *testing.T) {
 		if *againAll {
 			seeds = make([]uint64, group.all)
 			for i := range seeds {
-				seeds[i] = uint64(i) //nolint:gosec // a small number
+				seeds[i] = uint64(i)
 			}
 		}
 

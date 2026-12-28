@@ -67,6 +67,9 @@ type StepLine struct {
 	gateRun string
 	// phases are the ids of the agent runs of the line, in the order in which the call took them.
 	phases []string
+	// ran are the ids of the agent executions of the line, and lost are the lost executions whose cost its Spend holds too.
+	ran  []string
+	lost []paidLost
 	// Label is the label keyword of an agent step: a free text. It is empty for a step that is not an agent and for an agent call that sets none.
 	Label string `json:"label,omitempty"`
 	// Login is the runner that an agent step ran on: the pool pick, or the runner that the call named. An agent that an older version recorded has none.
@@ -280,6 +283,20 @@ type failedRun struct {
 	agent.Spend
 	// Executions is left out of an entry of a run that ran no agent, and of an entry that an earlier build wrote.
 	Executions []string `json:"executions,omitempty"`
+	// Lost is the part of the executions that ended with no record, each with its cost.
+	Lost []paidLost `json:"lost_runs,omitempty"`
+}
+
+// failedRunOf makes the entry of the call for the output of its agent run.
+func failedRunOf(call string, ended PhaseOutput) failedRun {
+	return failedRun{Call: call, Spend: ended.Spend, Executions: ended.executions(), Lost: ended.Lost}
+}
+
+// ran lists the executions of the entry that are not lost ones.
+func (r failedRun) ran() []string {
+	return slices.DeleteFunc(slices.Clone(r.Executions), func(id string) bool {
+		return slices.ContainsFunc(r.Lost, func(lost paidLost) bool { return lost.ID == id })
+	})
 }
 
 // runView reads the step records of a run and makes its step lines with runLines. Each view of the client reads a run here.
@@ -339,7 +356,7 @@ func readFailedRuns(ctx storeView, id string) ([]failedRun, error) {
 	return runs, nil
 }
 
-// withFailedRuns adds the cost of each failed run to the line of its call. A call that the run has not reached again since a resume gets a line of its own.
+// withFailedRuns adds the cost of each failed run to the line of its call, and counts each execution once. A call that the run has not reached again since a resume gets a line of its own.
 func withFailedRuns(lines []StepLine, runs []failedRun) []StepLine {
 	for _, run := range runs {
 		at := slices.IndexFunc(lines, func(line StepLine) bool { return line.Name == run.Call })
@@ -349,7 +366,10 @@ func withFailedRuns(lines []StepLine, runs []failedRun) []StepLine {
 		}
 
 		lines[at].Spend = lines[at].Plus(run.Spend)
+		lines[at].holds(run)
 	}
+
+	countOnce(lines)
 
 	return lines
 }
@@ -459,6 +479,11 @@ func (l *StepLine) absorb(record dbos.StepInfo) {
 
 	if record.ChildWorkflowID != "" {
 		l.LimitWait = nil
+	}
+
+	// The cost of an agent run that failed is in the stream of failed runs only.
+	if record.ChildWorkflowID != "" && record.Error == nil {
+		decodeThen(record.Output, func(phase PhaseOutput) { l.holds(failedRunOf(l.Name, phase)) })
 	}
 
 	switch record.StepName {

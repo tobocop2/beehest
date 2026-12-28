@@ -140,8 +140,8 @@ type PhaseOutput struct {
 	ResumeOf string `json:"resume_of,omitempty"`
 	// Execution is the id of the agent execution that the phase ran, which is the key of its spend row. It is left out of a recorded phase that ran no agent.
 	Execution string `json:"execution,omitempty"`
-	// Lost is the ids of the executions that ended with no record, whose cost Spend holds too. It is left out of a recorded phase that lost none.
-	Lost []string `json:"lost_executions,omitempty"`
+	// Lost is the executions that ended with no record, whose cost Spend holds too. It is left out of a recorded phase that lost none.
+	Lost []paidLost `json:"lost_runs,omitempty"`
 	// StartTracked is the start of the tracked files of a call with edits = False: the one that the input carried, or the one this phase read.
 	// It is left out of a recorded phase that read none.
 	StartTracked *TrackedStart `json:"start_tracked,omitempty"`
@@ -152,11 +152,16 @@ type PhaseOutput struct {
 
 // executions lists the ids of the agent executions whose cost the output holds.
 func (o PhaseOutput) executions() []string {
-	if o.Execution == "" {
-		return o.Lost
+	var ids []string
+	if o.Execution != "" {
+		ids = append(ids, o.Execution)
 	}
 
-	return append([]string{o.Execution}, o.Lost...)
+	for _, lost := range o.Lost {
+		ids = append(ids, lost.ID)
+	}
+
+	return ids
 }
 
 // phase runs the steps of the phase and adds the cost of its lost runs to the output, also when a step fails.

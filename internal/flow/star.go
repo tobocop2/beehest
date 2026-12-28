@@ -251,9 +251,7 @@ func (s *script) predeclared() starlark.StringDict {
 		def, _ := s.e.registry.Builtin(name)
 
 		out[name] = starlark.NewBuiltin(name, func(thread *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-			s.thread = thread
-
-			return s.traced(b, kwargs, func() (starlark.Value, error) {
+			return s.traced(thread, b, kwargs, func() (starlark.Value, error) {
 				if def.NeedsRepository {
 					if err := s.refuseWithoutRepository(b, kwargs, def.ExemptKeyword); err != nil {
 						return nil, err
