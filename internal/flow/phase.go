@@ -24,6 +24,13 @@ import (
 // Model, Timeout and IdleTimeout go to the agent as they are.
 type PhaseInput struct {
 	Run string `json:"run"`
+	// finished are the ids of the ended agent runs that a resume kept of the call, and taken are the ids of the ones that the calls of the run took.
+	// moved is true for the first try of a call that a changed workflow file put at another place. They are no part of the record.
+	finished []string
+	taken    []string
+	moved    bool
+	// Place is the place of the call. It is fixed when the agent run starts, and a resume finds the runs of the call by it.
+	Place callPlace `json:"place,omitzero"`
 	// Tree is the root run of the item tree of Run, which the spend row of the phase names. The script sets it before it queues the phase.
 	Tree string `json:"tree,omitempty"`
 	// Call is the name of the agent call, such as agent:fix#1. The stop at a cap and the error of a look name it.
@@ -193,20 +200,28 @@ type PhaseOutput struct {
 	ResumeOf string `json:"resume_of,omitempty"`
 	// Execution is the id of the agent execution that the phase ran, which is the key of its spend row. It is left out of a recorded phase that ran no agent.
 	Execution string `json:"execution,omitempty"`
-	// Lost is the ids of the executions that ended with no record, whose cost Spend holds too. It is left out of a recorded phase that lost none.
-	Lost []string `json:"lost_executions,omitempty"`
+	// Lost is the executions that ended with no record, whose cost Spend holds too. It is left out of a recorded phase that lost none.
+	Lost []paidLost `json:"lost_runs,omitempty"`
 	// StartTracked is the start of the tracked files of a call with edits = False: the one that the input carried, or the one this phase read.
 	// It is left out of a recorded phase that read none.
 	StartTracked *TrackedStart `json:"start_tracked,omitempty"`
+
+	// run is the id of the phase. The waiting run sets it, and no record holds it.
+	run string
 }
 
 // executions lists the ids of the agent executions whose cost the output holds.
 func (o PhaseOutput) executions() []string {
-	if o.Execution == "" {
-		return o.Lost
+	var ids []string
+	if o.Execution != "" {
+		ids = append(ids, o.Execution)
 	}
 
-	return append([]string{o.Execution}, o.Lost...)
+	for _, lost := range o.Lost {
+		ids = append(ids, lost.ID)
+	}
+
+	return ids
 }
 
 // phase runs the steps of the phase and adds the cost of its lost runs to the output, also when a step fails.
@@ -615,12 +630,15 @@ func (e *Engine) queuePhase(ctx dbos.Context, in PhaseInput) (PhaseOutput, error
 		return PhaseOutput{}, fmt.Errorf("queue the agent step of item %s: %w", in.Item, cmp.Or(engineStop(e.ctx, err), err))
 	}
 
-	return awaitResult(ctx, e.ctx, handle, e.deps.Clock.resultOptions())
+	out, err := awaitResult(ctx, e.ctx, handle, e.deps.Clock.resultOptions())
+	out.run = handle.GetWorkflowID()
+
+	return out, err
 }
 
 // startPhase puts the phase on its queue under the first free id of this step.
 func (e *Engine) startPhase(ctx dbos.Context, in PhaseInput) (dbos.WorkflowHandle[PhaseOutput], error) {
-	id, err := e.nextPhaseID(ctx, in.Run)
+	id, err := e.nextPhaseID(ctx, in)
 	if err != nil {
 		return nil, err
 	}

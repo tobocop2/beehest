@@ -380,7 +380,7 @@ func TestRoundTree_AChildItemOfARunThatIsNoRoundMakesItsWorktreeAtTheBaseOfThePr
 func TestRoundTree_ThePhaseOfAChildItemCarriesTheBaseOfItsRound(t *testing.T) {
 	t.Parallel()
 
-	got := agentArgs{}.phase(ItemInput{Item: "21", Project: testProject, Base: "integration/s1"}, "login", "prompt", "")
+	got := agentArgs{}.phase(ItemInput{Item: "21", Project: testProject, Base: "integration/s1"}, "login", "prompt", "", callPlace{})
 
 	assert.Equal(t, "integration/s1", got.Base)
 }

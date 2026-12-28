@@ -27,7 +27,12 @@ func (c *Client) reopen(id string, opts ...dbos.RewindWorkflowOption) error {
 		return err
 	}
 
-	return c.rewind(id, min(from, openStart(steps), firstGap(steps), releaseStart(steps, len(steps))), opts...)
+	from, err = c.keepAgents(id, steps, min(from, openStart(steps), firstGap(steps), releaseStart(steps, len(steps))))
+	if err != nil {
+		return err
+	}
+
+	return c.rewind(id, from, opts...)
 }
 
 // releaseStart returns the step that removes the worktree, the first step of the release of an item, or limit when there is none.
@@ -131,7 +136,7 @@ func (c *Client) failedStep(id string, steps []dbos.StepInfo, canceled map[strin
 			continue
 		}
 
-		first = min(first, rewindPoint(steps, step))
+		first = min(first, resumePoint(steps, i, child))
 	}
 
 	return first, nil
@@ -493,7 +498,7 @@ func (c *Client) holdsClosedMark(id string) (bool, error) {
 // replayClosed puts a closed run back to work. The store holds it as failed and DBOS resumes only a canceled run, so it is rewound to its release, or past its last recorded step when it began none: it replays its work as the resume of a canceled run does, and releases the claim of the resume.
 // The run goes to queue. When queue is empty, it goes where that resume sends it: the queue of its row, or the internal queue of DBOS. The rewind names no queue of the kind of the run.
 func (c *Client) replayClosed(id, queue string) error {
-	steps, err := dbos.GetWorkflowSteps(c.flow, id)
+	steps, err := dbos.GetWorkflowSteps(c.flow, id, dbos.WithStepsLoadOutput(true))
 	if err != nil {
 		return fmt.Errorf("read the steps of %s: %w", id, err)
 	}
@@ -503,7 +508,12 @@ func (c *Client) replayClosed(id, queue string) error {
 		next = max(next, step.StepID+1)
 	}
 
-	return c.rewindOnQueue(id, queue, releaseStart(steps, next))
+	from, err := c.keepAgents(id, steps, releaseStart(steps, next))
+	if err != nil {
+		return err
+	}
+
+	return c.rewindOnQueue(id, queue, from)
 }
 
 // rewindOnQueue rewinds the run to the step from and puts it on queue. When queue is empty, the run goes back to the queue of its row, or to the internal queue of DBOS when the row holds none.

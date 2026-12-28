@@ -90,7 +90,10 @@ const coreVersion = 23
 // Version 17 adds the input_tokens, cached_input_tokens, output_tokens and reasoning_tokens fields to the result of an agent call.
 // Version 18 adds the thread field to the limit record, the phase output and the recorded lost run: the token total of the session at the end of a run, from which a resumed run counts its own tokens.
 // Version 19 removes the thread field from the limit record, the phase output and the recorded lost run: a resumed run counts from the total that the rollout file of the session holds.
-const agentVersion = 19
+// Version 20 adds the place field to the phase input, and puts the lost_runs field in place of lost_executions in the phase output and the stream of failed runs, so a resume finds a finished agent run by the place of its call.
+// Version 21 adds the fallback_runner, fallback_model, skill_line and fallback_skill_line fields to the phase input, the paid_on_free field to the phase output,
+// and the fallback and model fields to the login record.
+const agentVersion = 21
 
 // landVersion is the version of the land module. Version 2 added the approved field to each member in the recorded input of the batch steps.
 // Version 3 added the refusal field to the result of a merge, which the reason of a batch member reads.
