@@ -15,6 +15,19 @@ func StarlarkFileOptions() *syntax.FileOptions { return &syntax.FileOptions{} }
 // builtinFile is the file name that starlark-go gives to the frame of a Go builtin.
 const builtinFile = "<builtin>"
 
+// FilePositions returns the position of each frame of a call stack that is in a file, the outermost first.
+func FilePositions(stack starlark.CallStack) []syntax.Position {
+	var positions []syntax.Position
+
+	for _, frame := range stack {
+		if frame.Pos.Filename() != builtinFile {
+			positions = append(positions, frame.Pos)
+		}
+	}
+
+	return positions
+}
+
 // InnermostPosition returns the position of the innermost frame of a call stack that is in a file. A builtin such as fail has no position of its own.
 func InnermostPosition(stack starlark.CallStack) syntax.Position {
 	var pos syntax.Position

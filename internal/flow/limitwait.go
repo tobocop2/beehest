@@ -132,7 +132,7 @@ func (s *script) waitOutLimit(name string, base *PhaseInput, in PhaseInput, ende
 // recordLimit records limit number run of a try. When the record fails, the cost of the limited run still counts.
 func (s *script) recordLimit(name string, in PhaseInput, ended PhaseOutput, try, run, overloads int) (limitRecord, error) {
 	record, err := runStep(s.e, s.ctx, name+"/limit"+strconv.Itoa(try)+"."+strconv.Itoa(run), func(ctx context.Context) (limitRecord, error) {
-		return s.limitRecordOf(ctx, in, ended, overloads), nil
+		return keptOr(s.keptAgents[ended.run].Record, func() (limitRecord, error) { return s.limitRecordOf(ctx, in, ended, overloads), nil })
 	})
 	if err != nil && s.running() {
 		s.countFailedRun(name, try, ended.Spend)

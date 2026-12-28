@@ -118,7 +118,7 @@ func TestHints_TheErrorOfAFailedPhaseNamesOneWayOnForTheRunItEnds(t *testing.T) 
 		in         PhaseInput
 		note, want string
 	}{
-		"a refused cap":               {item, refused + agent.StepCapAdvice, ofItem + refused + advice + "Then run beehest resume 12 --on-this-file. The finished steps stay"},
+		"a refused cap":               {item, refused + agent.StepCapAdvice, ofItem + refused + advice + "Then run beehest resume 12 --on-this-file. The finished steps stay. But an agent call whose line or column moved runs again and costs again"},
 		"a refused cap of a pass":     {pass, refused + agent.StepCapAdvice, ofPass + refused + advice + endTheRound},
 		"any other failure":           {item, "no login", ofItem + "no login. Fix the cause, then run beehest resume 12"},
 		"any other failure of a pass": {pass, "no login", ofPass + "no login. Fix the cause. " + endTheRound},

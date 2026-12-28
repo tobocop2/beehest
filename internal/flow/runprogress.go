@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strconv"
@@ -88,6 +89,8 @@ type RunProgress struct {
 	Label string `json:"label,omitempty"`
 	// ScopeOff is true when a pr_closing step of the run found that its project has no forge, so the run cannot check for a new closing issue.
 	ScopeOff bool `json:"scope_off,omitempty"`
+	// LoopSteps are the agent steps in a loop whose result a resume kept, see StepLine.LoopNote.
+	LoopSteps []string `json:"loop_steps,omitempty"`
 }
 
 // Notes lists the facts of the progress as short texts, one for each fact the run has: the cost, the step that runs now, the deadline of a wait,
@@ -108,13 +111,22 @@ func (p RunProgress) NotesAt(now time.Time) []string {
 		notes = append(notes, p.deadlineNote(now))
 	}
 
-	notes = append(notes, p.gateNotes()...)
+	notes = append(append(notes, p.gateNotes()...), p.loopNotes()...)
 
 	if p.Label != "" {
 		notes = append(notes, p.Label)
 	}
 
 	return notes
+}
+
+// loopNotes names the steps in a loop whose result a resume kept. A run with none has no note.
+func (p RunProgress) loopNotes() []string {
+	if len(p.LoopSteps) == 0 {
+		return nil
+	}
+
+	return []string{"check " + strings.Join(p.LoopSteps, ", ") + ": a resume kept the result, which can be the one of another round of the loop"}
 }
 
 // gateNotes are the notes of the last gate result and of a scope check that is off. A run with neither has none.
@@ -301,14 +313,20 @@ func (p *RunProgress) take(line StepLine, open bool) {
 	inGate := open && line.openGate()
 	p.takeGate(line, inGate)
 
-	if line.Label != "" {
-		p.Label = line.Label
-	}
-
-	p.ScopeOff = p.ScopeOff || line.ScopeOff
+	p.takeMarks(line)
 
 	if inGate || open && line.State == stepRunning {
 		p.Now = line.Name
+	}
+}
+
+// takeMarks takes the label, the scope check that is off and the loop note of a line.
+func (p *RunProgress) takeMarks(line StepLine) {
+	p.Label = cmp.Or(line.Label, p.Label)
+	p.ScopeOff = p.ScopeOff || line.ScopeOff
+
+	if line.LoopNote != "" {
+		p.LoopSteps = append(p.LoopSteps, line.Name)
 	}
 }
 

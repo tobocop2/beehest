@@ -230,7 +230,7 @@ func TestWithLost_ARecordHoldsTheLostRunsOfItsOwnCallOnly(t *testing.T) {
 	seedSpend(t, engine, "lost", testRun, testItem, time.Now(), 7.0)
 
 	own := engine.withLost(PhaseInput{Run: testRun, Item: testItem, Call: "agent:fix#1"}, PhaseOutput{})
-	assert.Equal(t, []string{"lost"}, own.Lost)
+	assert.Equal(t, []paidLost{{ID: "lost", Cost: 7}}, own.Lost)
 	assert.InDelta(t, 7, own.Cost, 1e-9)
 
 	other := engine.withLost(PhaseInput{Run: testRun, Item: testItem, Call: "agent:other#1"}, PhaseOutput{})
