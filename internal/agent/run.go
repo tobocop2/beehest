@@ -173,6 +173,8 @@ type Result struct {
 	Streamed float64
 	// Closing says what a run that beehest stopped wrote about its cost after the stop.
 	Closing    Closing
+	// ReportedAfterStop is the dollars that the CLI wrote after beehest stopped the run. Spend marks them as an estimate.
+	ReportedAfterStop float64
 	Outcome    Outcome
 	ExitCode   int
 	Stderr     string

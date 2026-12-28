@@ -158,7 +158,7 @@ func TestLogins_StandingIsRoomSpentOrUnknown(t *testing.T) {
 	unknown, err := loginsReading(cfg, countedReader(cfg, noUsage, roomUses, clockAt(countedNow))).Standing(ctx, "p", "cx-1")
 
 	require.NoError(t, err)
-	assert.Equal(t, flow.Standing{State: flow.StandingUnknown}, unknown, "a runner that reports no usage and has no counted window is never judged spent")
+	assert.Equal(t, flow.Standing{State: flow.StandingUnknown, Reason: "no usage"}, unknown, "a runner that reports no usage and has no counted window is never judged spent")
 }
 
 func TestLogins_StandingOfAnUnknownRunnerOrProjectIsAnError(t *testing.T) {

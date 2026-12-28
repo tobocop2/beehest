@@ -204,6 +204,8 @@ const (
 type Standing struct {
 	State StandingState
 	Reset time.Time
+	// Reason says why the state is unknown, and is empty for any other state.
+	Reason string
 }
 
 // resetter is the error of a pick that found no runner under the usage caps. ResetAt returns the earliest time a runner gets room,
