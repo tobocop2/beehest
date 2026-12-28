@@ -322,6 +322,7 @@ func TestResumePlace_TheAdviceNamesTheCostOfAComment(t *testing.T) {
 		_, err := resumeAndJoin(t, engine, client)
 		require.ErrorContains(t, err, "To keep the finished steps and run the changed file, run beehest resume 12 --on-this-file. "+
 			"But an agent call whose line or column moved runs again and costs again")
+		require.NotContains(t, err.Error(), "fails at a child", "one resume on the changed file is enough")
 		require.Equal(t, 1, rig.state().total, "the refusal starts no agent")
 	})
 }
