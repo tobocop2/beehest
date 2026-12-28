@@ -469,6 +469,47 @@ func TestResumeChild_AChildThatTheFlowCanceledStaysCanceled(t *testing.T) {
 	})
 }
 
+// TestResumeChild_ACanceledRunTakesTheEarlierFailureOfItsChild has the user cancel the run after its child failed. The resume of a canceled run writes no note, so it opens no child.
+func TestResumeChild_ACanceledRunTakesTheEarlierFailureOfItsChild(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		again := newAgainRig(t, base, nil)
+		again.childFails["21"] = 1
+		canceled := make(chan error, 1)
+
+		var once sync.Once
+
+		again.h.commands.before = func(ctx context.Context, q CommandRequest) error {
+			if q.Run[0] == "hold" {
+				once.Do(func() {
+					client := again.h.client(t, testVersion)
+					waitOn(t, condition(func() bool {
+						row, err := client.row(childOne)
+
+						return err == nil && row.Status == dbos.WorkflowStatusError
+					}))
+					go func() { canceled <- client.Cancel(testItem) }()
+					<-ctx.Done()
+				})
+			}
+
+			return errors.Join(ctx.Err(), again.command(ctx, q))
+		}
+
+		body := "runs = spawn(items = [\"21\"], entry = \"w\")\ncommand(run = [\"hold\"])\ndone = gather(runs)\n" + fmt.Sprintf(staleFail, "done")
+		rig := &staleRig{againRig: again, flow: bodyFlow(body) + staleWorker}
+		rig.engine, rig.client, rig.file = again.fails(t, rig.flow, "")
+		require.NoError(t, receive(t, canceled))
+		require.Equal(t, dbos.WorkflowStatusCancelled, rig.status(t, testRun))
+
+		require.NoError(t, rig.client.Resume(testItem))
+		require.ErrorContains(t, rig.ends(t, testRun), againFails)
+		require.Equal(t, 1, rig.childStarts("21", 1))
+	})
+}
+
 // TestResumeChild_ARunThatRoundPassAdoptedStaysAsItEnded is the row of round_pass: the pass did not start the child, so its resume does not open it.
 func TestResumeChild_ARunThatRoundPassAdoptedStaysAsItEnded(t *testing.T) {
 	t.Parallel()
