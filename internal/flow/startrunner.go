@@ -57,8 +57,13 @@ func (s *script) chooseRunner(a agentArgs, in PhaseInput) (PhaseInput, error) {
 			return in, err
 		}
 
-		if recorded && next.StepName == phaseName {
-			return s.recordedStart(in, next.ChildWorkflowID)
+		id := next.ChildWorkflowID
+		if !recorded {
+			id, err = s.keptStart(a, in)
+		}
+
+		if err != nil || id != "" {
+			return s.recordedStart(in, id)
 		}
 
 		var choice loginChoice
@@ -79,6 +84,33 @@ func (s *script) chooseRunner(a agentArgs, in PhaseInput) (PhaseInput, error) {
 			return in, err
 		}
 	}
+}
+
+// keptStart returns the next run that a resume kept of the call, when a kept run answers what the call asks for now. It returns an empty id when the call needs a new run.
+// The runner and the fallback of the file say where a new run starts. They are no part of the ask.
+func (s *script) keptStart(a agentArgs, in PhaseInput) (string, error) {
+	kept := s.keptAgents.endedRuns(workflowID(s.ctx), in.Place, s.takenAgents)
+
+	for _, id := range kept {
+		rows, err := s.e.store().Exact(dbos.WithFilterWorkflowIDs(id), dbos.WithFilterLoadInput(true))
+		if err != nil {
+			return "", fmt.Errorf("read the finished phase %s: %w", id, err)
+		}
+
+		phases, err := startedPhases(s.e.store(), dbos.WithFilterWorkflowIDs(id))
+		if err != nil || len(phases) == 0 {
+			return "", err
+		}
+
+		ask, err := s.withSkillLine(a, in, phases[0].Login)
+		ask.Model = a.model
+
+		if err != nil || !answersOther(rows[0], ask) {
+			return kept[0], err
+		}
+	}
+
+	return "", nil
 }
 
 // recordedStart gives in the runner that the phase id started on.
@@ -104,11 +136,16 @@ func (s *script) startOn(a agentArgs, in PhaseInput, choice loginChoice) (PhaseI
 		in.Model, in.OnFallback = choice.Model, true
 	}
 
+	return s.withSkillLine(a, in, choice.Login)
+}
+
+// withSkillLine puts the line of the runner that loads the skill of the call in front of the prompt of in.
+func (s *script) withSkillLine(a agentArgs, in PhaseInput, runner string) (PhaseInput, error) {
 	if a.skill == "" || a.skillLine != "" {
 		return in, nil
 	}
 
-	line, err := s.skillLineOn(choice.Login, a.skill)
+	line, err := s.skillLineOn(runner, a.skill)
 	if err != nil {
 		return in, err
 	}
@@ -149,16 +186,9 @@ func (s *script) choiceFor(ctx context.Context, a agentArgs, in PhaseInput) (log
 	return s.chooseOrFallback(ctx, a)
 }
 
-// lastStart returns the start that the next one follows, or none for the first start of a call: the next run that a resume kept of the call, whose result the call takes again,
-// else the newest run that the call started.
+// lastStart returns the newest run that the call started, or none for the first start of a call.
 func (s *script) lastStart(in PhaseInput) ([]startedPhase, error) {
-	run := workflowID(s.ctx)
-
-	if kept := s.keptAgents.endedRuns(run, in.Place, s.takenAgents); len(kept) > 0 {
-		return startedPhases(s.e.store(), dbos.WithFilterWorkflowIDs(kept[0]))
-	}
-
-	phases, err := startedPhases(s.e.store(), dbos.WithFilterParentWorkflowID(run))
+	phases, err := startedPhases(s.e.store(), dbos.WithFilterParentWorkflowID(workflowID(s.ctx)))
 
 	phases = slices.DeleteFunc(phases, func(was startedPhase) bool { return was.Call != in.Call })
 

@@ -19,6 +19,10 @@ func TestAcceptance_AResumeAfterOneThatStoppedHalfwayKeepsTheRule(t *testing.T) 
 
 	for _, end := range []string{accFinished, accRefused} {
 		for _, c := range accChanges {
+			if c.old == "def " { // a call that moved to another line runs again, so this comment stands below the call
+				c.old, c.with = "\ndef w(", "\n# edited\ndef w("
+			}
+
 			t.Run(end+"/"+c.name, func(t *testing.T) {
 				t.Parallel()
 				eachStore(t, func(t *testing.T, base *agentRig) {

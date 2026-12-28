@@ -90,7 +90,6 @@ func (e *Engine) finishedPhaseID(in PhaseInput) (string, error) {
 type agentAsk struct {
 	place                                    callPlace
 	prompt, model, resume, data, at, outputs string
-	fallback                                 string
 	noEdits                                  bool
 }
 
@@ -98,7 +97,7 @@ type agentAsk struct {
 func askOf(in PhaseInput) agentAsk {
 	return agentAsk{
 		place: in.Place, prompt: in.Prompt, model: in.Model, resume: in.Resume, data: in.Data, at: in.At,
-		outputs: strings.Join(in.Outputs, "\n"), noEdits: in.NoEdits, fallback: in.FallbackRunner,
+		outputs: strings.Join(in.Outputs, "\n"), noEdits: in.NoEdits,
 	}
 }
 
@@ -112,6 +111,11 @@ func answersOther(row dbos.WorkflowStatus, in PhaseInput) bool {
 
 	// The paths in the prompt hold the numbered name of the call, which another walk can change.
 	in.Prompt = strings.ReplaceAll(in.Prompt, model.SafeName(in.Call), model.SafeName(was.Call))
+
+	// The model of a run on the fallback is the one of the fallback. It says nothing about the model that the call asks for.
+	if was.OnFallback {
+		in.Model = was.Model
+	}
 
 	return askOf(was) != askOf(in)
 }

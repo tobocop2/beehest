@@ -109,7 +109,7 @@ func (c *limitCounts) add(limit agent.Limit) (run, overloads int) {
 // It returns the input of the rerun, built from base, the input of the try. Its ResetPassed is true when the reset time had passed, so the rerun fails its phase when its limit has a past reset time too.
 // Its BackoffOver is true after the last wait of the backoff, so the rerun fails its phase when a limit that backs off stops it too.
 // A limit that moves the call to its fallback does not sleep: the next start runs at once, and chooseRunner gives it the fallback.
-func (s *script) waitOutLimit(name string, base, in PhaseInput, ended PhaseOutput, try int, counts *limitCounts) (PhaseInput, error) {
+func (s *script) waitOutLimit(name string, a agentArgs, base, in PhaseInput, ended PhaseOutput, try int, counts *limitCounts) (PhaseInput, error) {
 	run, overloads := counts.add(*ended.Limit)
 
 	record, err := s.recordLimit(name, in, ended, try, run, overloads)
@@ -127,7 +127,15 @@ func (s *script) waitOutLimit(name string, base, in PhaseInput, ended PhaseOutpu
 		return PhaseInput{}, err
 	}
 
-	if recorded && next.StepName == phaseName || !recorded && in.movesToFallback(*ended.Limit) {
+	kept := ""
+	if !recorded {
+		if kept, err = s.keptStart(a, rerun); err != nil {
+			return PhaseInput{}, err
+		}
+	}
+
+	// A run that followed the limited one is on record or kept, so the call went on after the limit already.
+	if recorded && next.StepName == phaseName || kept != "" || !recorded && in.movesToFallback(*ended.Limit) {
 		rerun.limited = ended.run
 
 		return rerun, nil

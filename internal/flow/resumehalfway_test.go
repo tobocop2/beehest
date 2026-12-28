@@ -447,7 +447,9 @@ func TestResumeHalfway_ALeaseThatIsQueuedAgainIsTakenAgain(t *testing.T) {
 			done := r.start(t, h, engine, "1", testProject, leaseFlow("L", "30m", `command(name = "work", run = ["`+program+`", item.id])`))
 			receive(t, r.entered["1"])
 			stop(t, r, client, done)
-			waitOn(t, condition(func() bool { return stateOf(holderStatus(t, engine, "1")) == runCancelled || stateOf(holderStatus(t, engine, "1")) == runFailed }))
+			waitOn(t, condition(func() bool {
+				return stateOf(holderStatus(t, engine, "1")) == runCancelled || stateOf(holderStatus(t, engine, "1")) == runFailed
+			}))
 			require.NoError(t, engine.Shutdown(t.Context()))
 
 			holder := leaseHolderID(runID("1", 1), "L", 1)

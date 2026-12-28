@@ -748,7 +748,7 @@ func (s *script) runPastLimits(name string, a agentArgs, base PhaseInput, try in
 			err = s.holdAtCap(name, try, look, ended.CapStop)
 			look++
 		default:
-			in, err = s.waitOutLimit(name, base, start, ended, try, &counts)
+			in, err = s.waitOutLimit(name, a, base, start, ended, try, &counts)
 		}
 
 		if err != nil {
