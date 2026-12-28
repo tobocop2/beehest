@@ -527,7 +527,7 @@ func (c *Client) requireNoRunningChild(item string, last run) error {
 	for _, row := range below {
 		if row.Name == itemName && row.Status == dbos.WorkflowStatusPending {
 			return fmt.Errorf("%s, a run below %s, still runs, and its result can come from the workflow file from before the change. %s",
-				row.ID, last.Status.ID, runningChildStep(item))
+				row.ID, last.Status.ID, runningChildStep(item, run{Status: row}, c.version))
 		}
 	}
 

@@ -185,8 +185,10 @@ func oldFileStep(id, item string) string {
 }
 
 // runningChildStep is the end of the refusal of a move while a run below the run of the item still runs. The user gave the flags, so the sentence names none.
-func runningChildStep(item string) string {
-	return fmt.Sprintf("Wait until it ends, or cancel it, then run beehest resume %s again with the same flags", item)
+func runningChildStep(item string, child run, version string) string {
+	childItem, _ := itemOfRun(child.Status.ID)
+
+	return fmt.Sprintf("%s, or wait until it ends. Then run beehest resume %s again with the same flags", endOpenStep(child, childItem, version), item)
 }
 
 // capStep is the end of the error of a step that a cap with an unknown sum refused: the owner sets the cap, restarts beehest and goes on.
