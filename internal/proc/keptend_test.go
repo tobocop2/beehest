@@ -15,8 +15,8 @@ func TestWithKeptEnd_ACallKeepsTheLastBytesOfEachStreamAndItsExitCode(t *testing
 
 	long := shellWithLimit(2).Run(ctx, []string{"-c", "printf abcdefgh; printf 12345678 >&2; exit 3"})
 	assert.Equal(t, 3, long.ExitCode)
-	assert.Equal(t, droppedLine+"\nefgh", long.Stdout, "the end is kept, also a part of a line")
-	assert.Equal(t, droppedLine+"\n5678", long.Stderr)
+	assert.Equal(t, droppedLine+"efgh", long.Stdout, "the end is kept, also a part of a line")
+	assert.Equal(t, droppedLine+"5678", long.Stderr)
 
 	short := shellWithLimit(2).Run(ctx, []string{"-c", "printf 'a\\377b'"})
 	assert.Equal(t, "a\xffb", short.Stdout, "a short output is as the program printed it")

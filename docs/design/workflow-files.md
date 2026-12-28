@@ -1269,7 +1269,7 @@ When the exit code of the program is in `stop_on_rc`, the item ends with the nam
 
 beehest holds at most 16 MiB of each output stream of a program that runs on this machine.
 
-- A `command` step whose program prints more on `stdout` fails with an error that says so, because a workflow must not read a cut value. Write the output to a file, and print only what the workflow reads. With a `sandbox`, the two streams are one output and share the limit.
+- A `command` step whose program prints more on `stdout` fails with an error that says so, because a workflow must not read a cut value. Write the output to a file, and print only what the workflow reads. With a `sandbox`, the two streams are one output and share the limit. No retry follows this error.
 - A `stderr` that is longer keeps its end from the first whole line, after a line that says that the start is dropped. A last line that is longer than the limit is dropped whole.
 - A `gate(run = ...)` step keeps its exit code, which is its verdict, and the end of a long output after that line. The end can start in the middle of a line.
 - A step of the project gate keeps its exit code and the last 16 KiB of its output.

@@ -177,8 +177,7 @@ func TestFailedLog_KeepsTheEndOfALongLog(t *testing.T) {
 	gh := filepath.Join(t.TempDir(), "gh")
 	require.NoError(t, os.WriteFile(gh, []byte(script), 0o700))
 
-	f, err := github.New("owner/name", proc.NewExecRunner(gh, ""))
-	require.NoError(t, err)
+	f := newForge(t, "owner/name", proc.NewExecRunner(gh, ""))
 
 	got, err := f.FailedLog(t.Context(), "https://github.com/owner/name/actions/runs/77/job/88")
 
