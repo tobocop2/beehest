@@ -81,7 +81,7 @@ exec git -C origin -c user.name=dev -c user.email=dev@example.com commit -q --al
 exec git -C origin checkout -q main
 ! exec beehestreal run 7 local --workflow opencode-local/workflow.star
 stdout 'item 7 stopped at step claim_stop:start with exit code 13'
-stdout 'the branch ''7'' on the remote holds commits that a new run of this item does not start with'
+stdout 'the branch ''7'' in the repository that the run pushes to holds commits that a new run of this item does not start with'
 grep -count=1 '^plan ' calls.log
 grep -count=1 '^implement ' calls.log
 exec git -C origin log -1 --format=%s 7

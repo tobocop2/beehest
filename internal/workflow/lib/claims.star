@@ -53,11 +53,11 @@ def _heads(pull, branch):
 def _unheld(name, id, pull, branch, on):
     """The stop for a branch of the item on the remote with commits that the next run does not start with. It names the commit and says the ways on in words."""
     lines = [
-        "STOP: the branch '%s' on the remote holds commits that a new run of this item does not start with. The last one is %s.%s" % (branch.branch, branch.sha, " #%d is open on it." % pull.number if on else ""),
+        "STOP: the branch '%s' in the repository that the run pushes to holds commits that a new run of this item does not start with. The last one is %s.%s" % (branch.branch, branch.sha, " #%d is open on it." % pull.number if on else ""),
         "  If the branch is not yours, ask its author first.",
-        "  Work on the forge or in a new clone of your own, not in a folder of beehest.",
+        "  Work in that repository or in a new clone of your own, not in a folder of beehest.",
         "  To use those commits, finish them by hand. beehest cannot start from them.",
-        "  To start again, first make a branch with another name at %s, which keeps the commits. Then %sdelete the branch '%s' on the remote and run the item again." % (branch.sha, "close #%d, " % pull.number if on else "", branch.branch),
+        "  To start again, first make a branch with another name at %s, which keeps the commits. Then %sdelete the branch '%s' in that repository and run the item again." % (branch.sha, "close #%d, " % pull.number if on else "", branch.branch),
     ]
     return _stop(name, id, DRAFT if pull.found and pull.draft else BRANCH, lines)
 
@@ -65,20 +65,20 @@ def _holds_other(branch):
     """Whether the branch of the item is on the remote with commits that the next run does not start with."""
     return branch.found and not branch.held
 
-def branch_stop(name, id = "", pulls = False):
-    """Reads the branch of the item on the remote and returns the branch stop of claim_stop, or a clear result. The result has the fields of preflight: ok, stop, code and reason.
+def branch_stop(name, pulls = False):
+    """Reads the branch of the item of the run on the remote and returns the branch stop of claim_stop, or a clear result. The result has the fields of preflight: ok, stop, code and reason.
 
     It needs no forge and no own logins. A workflow that pushes a branch and calls no claim_stop calls it before its first paid step.
     pulls = True is for a project with a forge: a stop then reads the pull request of the item, names an open one on the branch, and has code 8 under an open draft. Else the code is 13.
-    A remote that cannot be read is no stop: the push at the end refuses such a branch. id, name and the step of a stop are those of claim_stop.
+    A remote that cannot be read is no stop: the push at the end refuses such a branch. name and the step of a stop are those of claim_stop.
     """
-    branch = remote_branch(name = name, id = id)
+    branch = remote_branch(name = name)
     if not _holds_other(branch):
         return struct(ok = True, stop = "UNCHANGED", code = 0, reason = "OK: no branch on the remote stops the item.")
-    pull = pr_read(name = name, id = id) if pulls else None
+    pull = pr_read(name = name) if pulls else None
     if pull == None or pull.state != "OPEN":
         pull = struct(found = False, draft = False)
-    return _unheld(name, id, pull, branch, _heads(pull, branch))
+    return _unheld(name, "", pull, branch, _heads(pull, branch))
 
 def claim_stop(name, id = "", hold = "", own = {}, own_draft = 0):
     """Reads the pull request of the item and returns the first claim stop, or a clear result. The result has the fields of preflight: ok, stop, code and reason.

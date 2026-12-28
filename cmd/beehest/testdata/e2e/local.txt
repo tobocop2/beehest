@@ -71,7 +71,7 @@ exec git -C origin -c user.name=dev -c user.email=dev@example.com commit -q --al
 exec git -C origin checkout -q main
 ! exec beehestreal run add-greeting local --workflow local/workflow.star
 stdout 'item add-greeting stopped at step claim_stop:start with exit code 13'
-stdout 'the branch ''add-greeting'' on the remote holds commits that a new run of this item does not start with'
+stdout 'the branch ''add-greeting'' in the repository that the run pushes to holds commits that a new run of this item does not start with'
 cmp calls.log expected-calls.log
 exec git -C origin log -1 --format=%s add-greeting
 stdout 'work of another person'
