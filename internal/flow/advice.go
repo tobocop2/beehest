@@ -184,11 +184,26 @@ func oldFileStep(id, item string) string {
 		"To start the item again with the changed file, run beehest resume %s, then beehest cancel %s, then beehest run %s", item, item, item, item)
 }
 
-// runningChildStep is the end of the refusal of a move while a run below the run of the item still runs. The user gave the flags, so the sentence names none.
-func runningChildStep(item string, child run, version string) string {
+// moveCommand is the beehest resume that repeats a refused move of last. version is this build, and file is true for a move onto the new workflow file.
+// It names each flag, because the refused command can be beehest resume --failed, which takes no item.
+func moveCommand(item string, last run, version string, file bool) string {
+	command := "beehest resume " + item
+	if last.Status.ApplicationVersion != version {
+		command += " --on-this-build"
+	}
+
+	if file {
+		command += " --on-this-file"
+	}
+
+	return command
+}
+
+// runningChildStep is the end of the refusal of a move onto the new file while a run below last, the run of the item, still runs.
+func runningChildStep(item string, last, child run, version string) string {
 	childItem, _ := itemOfRun(child.Status.ID)
 
-	return fmt.Sprintf("%s, or wait until it ends. Then run beehest resume %s again with the same flags", endOpenStep(child, childItem, version), item)
+	return fmt.Sprintf("%s, or wait until it ends. Then run %s", endOpenStep(child, childItem, version), moveCommand(item, last, version, true))
 }
 
 // capStep is the end of the error of a step that a cap with an unknown sum refused: the owner sets the cap, restarts beehest and goes on.
