@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -171,8 +172,12 @@ func TestResumePlace_ACallWhoseFallbackChangedRunsAgain(t *testing.T) {
 		flow := twoChildFlow(`agent(model = "paid", runner = "oc-go", prompt = "prompts/a.md", name = "a", ` + fallbackArg + `)` + "\n")
 		engine, client, file := rig.fails(t, flow, againFails)
 		require.NoError(t, os.WriteFile(file, []byte(strings.ReplaceAll(flow, `"oc-free"`, `"oc-other"`)), 0o600))
+		require.NoError(t, client.ResumeOnThisFile(testItem))
 
-		_, err := resumeAndJoin(t, engine, client)
+		handle, err := dbos.RetrieveWorkflow[ItemResult](engine.ctx, testRun)
+		require.NoError(t, err)
+
+		_, err = resultOfHandle(t, engine.ctx, handle)
 
 		require.NoError(t, err)
 		assert.Equal(t, "oc-free/free-model,oc-other/free-model", ranOn(rig.h.agents.seen()))
