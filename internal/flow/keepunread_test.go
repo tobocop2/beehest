@@ -67,7 +67,7 @@ func TestResume_AWaitThatTheRewindReplaysTakesItsOldAnswerAndDoesNotAskAgain(t *
 
 	handle, err := dbos.RetrieveWorkflow[ItemResult](engine.ctx, last.Status.ID)
 	require.NoError(t, err)
-	_, err = resultOfHandle(t, handle)
+	_, err = resultOfHandle(t, engine.ctx, handle)
 	require.NoError(t, err, "the replayed wait took its old answer, so the run ends with no second reply")
 	assert.Equal(t, []string{"got False", "got False"}, h.commands.ranBy(testItem), "the command ran once for each run of the wait, and both runs saw an answer")
 }
@@ -94,7 +94,7 @@ func TestResume_AMessageThatATimedOutWaitTookForAnotherTopicReachesALaterRecvOnc
 	waitOn(t, ownerAsks(t, h))
 	require.NoError(t, client.Reply(testItem, Reply{Text: "go on"}))
 
-	_, err = resultOfHandle(t, handle)
+	_, err = resultOfHandle(t, engine.ctx, handle)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"got False 7 True"}, h.commands.ranBy(testItem), "the first recv of chat gets the message and the second gets none")
 }
@@ -121,7 +121,7 @@ func TestResume_AMessageSentDuringAnAgentStepThatThenFailsReachesALaterRecvOnce(
 	h.agents.err = nil
 	h.agents.mu.Unlock()
 
-	_, err = resultOfHandle(t, resumeRun(t, engine, client))
+	_, err = resultOfHandle(t, engine.ctx, resumeRun(t, engine, client))
 	require.NoError(t, err)
 	assert.Equal(t, []string{"got False 7"}, h.commands.ranBy(testItem), "the recv of chat after the resume gets the message sent during the failed step")
 }
@@ -146,7 +146,7 @@ func TestResume_AMessageTakenBelowTheCutStaysTakenAndALaterRecvDoesNotGetItAgain
 	h.agents.err = nil
 	h.agents.mu.Unlock()
 
-	_, err := resultOfHandle(t, resumeRun(t, engine, client))
+	_, err := resultOfHandle(t, engine.ctx, resumeRun(t, engine, client))
 	require.NoError(t, err)
 	assert.Equal(t, []string{"got 7 True"}, h.commands.ranBy(testItem), "the first recv replays its recorded message, and the second recv finds the message taken, so it times out")
 }

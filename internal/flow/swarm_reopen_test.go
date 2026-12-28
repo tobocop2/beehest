@@ -184,7 +184,7 @@ func TestSpawnGather_AFailRaiseLeavesNoPhaseWaitingOrRunningAndAResumeRunsThemAg
 	engine := h.engine(t)
 	done := runInBackground(engine, testItem)
 
-	outcome := waitOn(t, waiting[runOutcome]{what: "the parent to end", ch: done, last: func() string {
+	outcome := waitOn(t, waiting[runOutcome]{what: "the parent to end", ch: done, steps: storeSteps(engine.ctx), last: func() string {
 		return fmt.Sprint(dumpRuns(engine, testItem, "21", "22"), "agents in flight:", h.agents.running())
 	}})
 	require.ErrorContains(t, outcome.err, "item 21 did not finish")

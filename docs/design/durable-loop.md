@@ -769,7 +769,7 @@ Each claim a run holds has one context, and every agent of that run starts under
 
 No check sits between the claim and the start, so no loss can fall between them. The context belongs to one run, so the loss of a run never touches the agent of another run of the same item.
 
-With `agents.reap_leftovers` true, the agent also runs in its own systemd user scope on Linux, and the scope dies with the end of the run, so a process that left the process group with `setsid` dies too. With the setting false, and on a host where no scope starts, only the process group dies.
+With `agents.reap_leftovers` true, the agent also runs in its own systemd user scope on Linux, and the scope dies with the end of the run, so a process that left the process group with `setsid` dies too. With the setting false, and on a host where no scope starts, only the process group dies, with each group that a direct child of a member leads.
 
 #### The check in the phase
 

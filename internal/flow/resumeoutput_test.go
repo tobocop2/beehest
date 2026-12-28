@@ -143,7 +143,7 @@ func TestResumeOutput_AnEngineKilledInTheNewTryFinishesItOnce(t *testing.T) {
 		handle, err := dbos.RetrieveWorkflow[ItemResult](last.ctx, testRun)
 		require.NoError(t, err)
 
-		_, err = resultOfHandle(t, handle)
+		_, err = resultOfHandle(t, last.ctx, handle)
 
 		require.NoError(t, err)
 		assert.Equal(t, 1, rig.h.agents.maxTotal, "no two agents of the step run at the same time")

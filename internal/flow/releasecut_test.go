@@ -63,7 +63,7 @@ func TestRelease_ARunWhoseWorktreeRemovalFailedAndWhoseReleaseWasCutFinishesOnTh
 	handle, err := dbos.RetrieveWorkflow[ItemResult](second.ctx, testRun)
 	require.NoError(t, err)
 
-	_, err = resultOfHandle(t, handle)
+	_, err = resultOfHandle(t, second.ctx, handle)
 
 	assert.NotContains(t, fmt.Sprint(err), errClaimLost.Error(), "a failed removal is a recorded step: the replay renews no claim")
 	assert.Len(t, h.life.released, 2, "the second engine releases the claim again after the failed removal")
@@ -136,7 +136,7 @@ func TestRelease_ARunWhoseReleaseWasCutByAnEngineStopFinishesOnTheNextEngine(t *
 	handle, err := dbos.RetrieveWorkflow[ItemResult](second.ctx, testRun)
 	require.NoError(t, err, "the launch of the second engine recovers the open run")
 
-	_, err = resultOfHandle(t, handle)
+	_, err = resultOfHandle(t, second.ctx, handle)
 
 	require.NoError(t, err, "the run does not renew a claim that its own release freed")
 	assert.Len(t, h.life.released, 2, "the second engine releases again: the first release has no record")

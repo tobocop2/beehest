@@ -875,7 +875,7 @@ func TestResumeAgain_AChangedModelReachesTheNewTryAndNoFinishedCall(t *testing.T
 		handle, err := dbos.RetrieveWorkflow[ItemResult](engine.ctx, testRun)
 		require.NoError(t, err)
 
-		_, err = resultOfHandle(t, handle)
+		_, err = resultOfHandle(t, engine.ctx, handle)
 		require.NoError(t, err)
 		rig.holds(t, client)
 		assert.Equal(t, []string{"m", "m", "m2"}, rig.models)
@@ -921,7 +921,7 @@ func TestResumeAgain_AForkAfterAResumeStartsAtItsStep(t *testing.T) {
 		handle, err := dbos.RetrieveWorkflow[ItemResult](engine.ctx, id)
 		require.NoError(t, err)
 
-		_, err = resultOfHandle(t, handle)
+		_, err = resultOfHandle(t, engine.ctx, handle)
 		require.Error(t, err, "the command fails twice")
 		require.Equal(t, 2, rig.state().total, "the fork replays both tries of the call")
 		require.Empty(t, rig.again)
@@ -948,7 +948,7 @@ func TestResumeAgain_AForkFromACallThatAResumeKeptRunsTheCallAgain(t *testing.T)
 		handle, err := dbos.RetrieveWorkflow[ItemResult](engine.ctx, id)
 		require.NoError(t, err)
 
-		_, err = resultOfHandle(t, handle)
+		_, err = resultOfHandle(t, engine.ctx, handle)
 		require.ErrorContains(t, err, againFails, "the fork replays the failed child")
 		require.Equal(t, 2, rig.state().total, "the fork runs the call again")
 	})
@@ -1006,7 +1006,7 @@ func TestResumeAgain_AnAdoptedFileKeepsAFinishedCallThatAsksTheSame(t *testing.T
 				handle, err := dbos.RetrieveWorkflow[ItemResult](engine.ctx, testRun)
 				require.NoError(t, err)
 
-				_, err = resultOfHandle(t, handle)
+				_, err = resultOfHandle(t, engine.ctx, handle)
 				require.NoError(t, err)
 				require.Equal(t, c.starts, rig.state().total)
 				require.Contains(t, rig.h.commands.ran(), "adopted")
@@ -1198,7 +1198,7 @@ func randomRun(t *testing.T, base *agentRig, random *rand.Rand) int64 {
 		// A walked spawn refuses an item whose run failed again, and its error names the resume of that item. The store keeps only the text of the error.
 		_, advice, _ := strings.Cut(err.Error(), "Run beehest resume ")
 		if item, _, found := strings.Cut(advice, " "); found && item != testItem {
-			_, _ = resultOfHandle(t, resumeRunOf(t, engine, client, item)) //nolint:errcheck // the item may fail again, and the next turn resumes it once more
+			_, _ = resultOfHandle(t, engine.ctx, resumeRunOf(t, engine, client, item)) //nolint:errcheck // the item may fail again, and the next turn resumes it once more
 		} else {
 			// The refused spawn stops the walk, so the status leaves out the calls after it until the next walk reaches them.
 			rig.holds(t, client)

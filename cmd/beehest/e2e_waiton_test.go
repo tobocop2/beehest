@@ -365,3 +365,45 @@ func TestCreatePR_OpensTheBranchOnlyWithTheFileOpenOnCreate(t *testing.T) {
 	_, err = forge.CreatePR(t.Context(), model.NewPull{Head: "9", Base: "main"})
 	require.Error(t, err, "a branch that the remote lacks cannot become a pull request")
 }
+
+func TestWaitOn_ARunThatMakesStepsKeepsTheWaitOpenPastTheBound(t *testing.T) {
+	t.Parallel()
+
+	var got failures
+
+	made := 0
+
+	waitOn(got.fail, e2eWaiting{what: "the file", runs: runsOf(t, os.Getpid()), bound: 100 * time.Millisecond, found: func() bool { return made >= 3 }, steps: func() int {
+		made++
+
+		return made
+	}})
+
+	assert.Empty(t, got.texts)
+}
+
+func TestWaitOn_ARunThatMakesNoNewStepFailsAtTheBound(t *testing.T) {
+	t.Parallel()
+
+	var got failures
+
+	waitOn(got.fail, e2eWaiting{what: "the file", runs: runsOf(t, os.Getpid()), bound: 100 * time.Millisecond, found: func() bool { return false }, steps: func() int { return 7 }})
+
+	assert.Equal(t, []string{"waited 100ms for the file; the run made 7 steps"}, got.texts)
+}
+
+func TestWaitOn_ARunThatMakesStepsWithoutEndFailsAtTheLastWindow(t *testing.T) {
+	t.Parallel()
+
+	var got failures
+
+	made := 0
+
+	waitOn(got.fail, e2eWaiting{what: "the file", runs: runsOf(t, os.Getpid()), bound: 20 * time.Millisecond, found: func() bool { return false }, steps: func() int {
+		made++
+
+		return made
+	}})
+
+	assert.Equal(t, []string{"waited 100ms for the file; the run made 6 steps"}, got.texts)
+}

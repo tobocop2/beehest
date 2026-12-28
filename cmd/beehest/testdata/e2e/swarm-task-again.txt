@@ -1,0 +1,27 @@
+# A new run of the same task starts with the commits of its earlier attempt, so it goes on. A commit of somebody else on the branch stops the next run.
+# beehest run starts the main function of a file, so this file is the workflow of the swarm with the function task as its main.
+isolate
+swarmfakes
+
+cp swarm/workflow.star swarm/task.star
+replace swarm/task.star 'def main(item):' 'def swarm_main(item):'
+replace swarm/task.star 'def task(item):' 'def main(item):'
+exec beehestswarm item add swarm swarm-2 --title first --body-file body.txt
+
+exec beehestswarm run swarm-2 swarm --workflow swarm/task.star
+grep -count=1 '^task swarm-2' calls.log
+
+# The branch of the task now holds the commit of the first run.
+exec beehestswarm run swarm-2 swarm --workflow swarm/task.star
+grep -count=2 '^task swarm-2' calls.log
+
+exec git clone -q remote.git other
+exec git -C other checkout -q swarm-2
+exec git -C other -c user.name=other -c user.email=other@example.com commit -q --allow-empty -m 'work of another person'
+exec git -C other push -q origin swarm-2
+! exec beehestswarm run swarm-2 swarm --workflow swarm/task.star
+stdout 'item swarm-2 stopped at step claim_stop:start with exit code 13'
+grep -count=2 '^task swarm-2' calls.log
+
+-- body.txt --
+a.txt

@@ -397,7 +397,7 @@ Three gaps remain:
 
 - A crash between the start of the process and the write of its row leaves a process that no start finds.
 - A gate step that has a `timeout` leads a process group of its own. A cancel, the time limit of the gate and a stop of the engine end that group too. After a crash, the step runs until the next start ends it. If the engine is killed while it ends a job, or if only the shell of the job is killed, and no scope holds the step, the step runs until its own `timeout`.
-- A child that left the process group with `setsid` lives on when no scope holds it. This holds after a normal end of the job, a time limit, a cancel and a crash. This is the case on macOS. On Linux it is the case for the project gate with the sandbox off, with `agents.reap_leftovers` false, and on a machine with no systemd user manager.
+- A child can leave the process group of the job, with `setsid` or in a group that a shell made with `set -m`. When no scope holds it, it lives on if the kill does not find it. The kill finds it while the leader of its group is a child of a process in the process group of the job. So it lives on after a normal end of the job. After a time limit, a cancel or a crash, it lives on if the kill finds no such leader, for example when the parent of the leader ended first, or when the process is two groups below the job. This is the case on macOS. On Linux it is the case for the project gate with the sandbox off, with `agents.reap_leftovers` false, and on a machine with no systemd user manager.
 
 #### Drain a build host
 

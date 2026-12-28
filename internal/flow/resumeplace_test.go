@@ -290,7 +290,7 @@ func TestResumePlace_ACallInAChangedFile(t *testing.T) {
 				handle, err := dbos.RetrieveWorkflow[ItemResult](engine.ctx, testRun)
 				require.NoError(t, err)
 
-				_, err = resultOfHandle(t, handle)
+				_, err = resultOfHandle(t, engine.ctx, handle)
 				require.ErrorContains(t, err, againFails, "the child fails twice")
 
 				_, err = resumeAndJoin(t, engine, client)
@@ -363,7 +363,7 @@ func TestResumePlace_AResumeForEachLevelOfChildrenEndsARefusal(t *testing.T) {
 					child, err := dbos.RetrieveWorkflow[ItemResult](engine.ctx, fmt.Sprintf("item-%d-r1", item))
 					require.NoError(t, err)
 
-					_, err = resultOfHandle(t, child)
+					_, err = resultOfHandle(t, engine.ctx, child)
 					require.ErrorContains(t, err, "changed since the run started", "child %d", item)
 				}
 
@@ -372,7 +372,7 @@ func TestResumePlace_AResumeForEachLevelOfChildrenEndsARefusal(t *testing.T) {
 				handle, err := dbos.RetrieveWorkflow[ItemResult](engine.ctx, testRun)
 				require.NoError(t, err)
 
-				_, err = resultOfHandle(t, handle)
+				_, err = resultOfHandle(t, engine.ctx, handle)
 
 				for level := 1; level <= depth; level++ {
 					require.ErrorContains(t, err, againFails, "before resume %d", level)
@@ -416,7 +416,7 @@ func TestResumePlace_ACommentStartsTheCallsBelowItAgain(t *testing.T) {
 				handle, err := dbos.RetrieveWorkflow[ItemResult](engine.ctx, testRun)
 				require.NoError(t, err)
 
-				_, err = resultOfHandle(t, handle)
+				_, err = resultOfHandle(t, engine.ctx, handle)
 				require.ErrorContains(t, err, againFails, "the child fails twice")
 				require.Equal(t, c.starts, rig.state().total)
 

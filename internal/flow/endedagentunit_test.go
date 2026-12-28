@@ -121,7 +121,7 @@ func TestEndedAgent_ACallTakesItsRunsFromTheFirst(t *testing.T) {
 	handle, err := dbos.RetrieveWorkflow[ItemResult](engine.ctx, testRun)
 	require.NoError(t, err)
 
-	_, err = resultOfHandle(t, handle)
+	_, err = resultOfHandle(t, engine.ctx, handle)
 	require.NoError(t, err)
 
 	starts := phaseRows(t, engine, testRun)

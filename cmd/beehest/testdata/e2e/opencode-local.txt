@@ -75,6 +75,18 @@ exec git -C origin log -1 --format=%an:%s 7
 stdout '^e2e:add a greeting$'
 grep -count=1 '^pr create --draft --repo your-org/your-repo --head 7 --base main --title An item ' gh.log
 
+# Another person adds a commit to the branch. A new run of the item does not start with it, so the run stops with no agent call and leaves the branch as it is.
+exec git -C origin checkout -q 7
+exec git -C origin -c user.name=dev -c user.email=dev@example.com commit -q --allow-empty -m 'work of another person'
+exec git -C origin checkout -q main
+! exec beehestreal run 7 local --workflow opencode-local/workflow.star
+stdout 'item 7 stopped at step claim_stop:start with exit code 13'
+stdout 'the branch ''7'' in the repository that the run pushes to holds commits that a new run of this item does not start with'
+grep -count=1 '^plan ' calls.log
+grep -count=1 '^implement ' calls.log
+exec git -C origin log -1 --format=%s 7
+stdout 'work of another person'
+
 -- origin/readme.txt --
 The source repository.
 -- origin/Makefile --

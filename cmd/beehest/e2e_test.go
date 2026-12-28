@@ -1037,12 +1037,34 @@ func cmdWaitLine(ts *testscript.TestScript, neg bool, args []string) {
 		ts.Fatalf("usage: waitline <path> <text>")
 	}
 
-	path := ts.MkAbs(args[0])
-	e2eRunWait(ts, neg, e2eWaitingFor(ts, "a line of "+path+" to hold "+args[1], func() bool {
-		text, err := os.ReadFile(filepath.Clean(path))
+	e2eRunWait(ts, neg, e2eLineWait(ts, ts.MkAbs(args[0]), args[1]))
+}
 
-		return err == nil && slices.ContainsFunc(strings.Split(string(text), "\n"), func(line string) bool { return strings.Contains(line, args[1]) })
-	}))
+// cmdWaitStep is "waitstep <path> <text>": it waits as waitline does, for a file that gets the step lines of an engine. The guard counts those lines, so a run that works slowly on a busy machine is not a hang.
+func cmdWaitStep(ts *testscript.TestScript, neg bool, args []string) {
+	if len(args) != 2 {
+		ts.Fatalf("usage: waitstep <path> <text>")
+	}
+
+	path := ts.MkAbs(args[0])
+	w := e2eLineWait(ts, path, args[1])
+	w.steps = func() int { return len(linesWith(path, " step ")) }
+	e2eRunWait(ts, neg, w)
+}
+
+// e2eLineWait is the wait for a line of the file that holds the text.
+func e2eLineWait(ts *testscript.TestScript, path, text string) e2eWaiting {
+	return e2eWaitingFor(ts, "a line of "+path+" to hold "+text, func() bool { return len(linesWith(path, text)) > 0 })
+}
+
+// linesWith lists the lines of the file that hold the text. A file that cannot be read has none.
+func linesWith(path, text string) []string {
+	content, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		return nil
+	}
+
+	return slices.DeleteFunc(strings.Split(string(content), "\n"), func(line string) bool { return !strings.Contains(line, text) })
 }
 
 // cmdWaitStatus is "waitstatus <text>": it runs beehest status until the output holds the text.
@@ -1213,7 +1235,7 @@ func TestScripts(t *testing.T) {
 		Dir:   "testdata/e2e",
 		Setup: e2eSetup,
 		Cmds: map[string]func(*testscript.TestScript, bool, []string){
-			"waitfile": cmdWaitFile, "waitstatus": cmdWaitStatus, "waitsession": cmdWaitSession, "waitline": cmdWaitLine,
+			"waitfile": cmdWaitFile, "waitstatus": cmdWaitStatus, "waitsession": cmdWaitSession, "waitline": cmdWaitLine, "waitstep": cmdWaitStep,
 			"example": cmdExample, "fixture": cmdFixture, "script": cmdScript, "subst": cmdSubst, "isolate": isolateFunc(tools), "exitcode": cmdExitCode, "noclaims": cmdNoClaims, "mode": cmdMode,
 			"swarmfakes": cmdSwarmFakes, "batchsetup": cmdBatchSetup, "replace": cmdReplace, "serve": cmdServe, "fakeclaude": cmdFakeClaude, "deskfakes": cmdDeskFakes, "deskinit": cmdDeskInit,
 			"incidentfakes": cmdIncidentFakes, "incidentinit": cmdIncidentInit, "maintfakes": cmdMaintFakes, "maintinit": cmdMaintInit,

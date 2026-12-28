@@ -302,7 +302,7 @@ func resumeAfterKill(t *testing.T, base *agentRig) {
 	require.NoError(t, err)
 
 	// A kill between the write that puts the child back to work and the write of the run leaves the run with the failure that it recorded of the child, as every build before this one does.
-	_, err = resultOfHandle(t, handle)
+	_, err = resultOfHandle(t, engine.ctx, handle)
 	if err != nil {
 		require.ErrorContains(t, err, againFails, "the run was %s after the kill", before)
 		require.Equal(t, dbos.WorkflowStatusError, before)
