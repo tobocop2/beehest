@@ -22,8 +22,8 @@ const liveFoldersScript = `for d in "$1"/*/; do d=${d%/}; [ -f "$d/` + model.Job
 
 // BankAfterJob banks the work below root when a job that has no folder of its own ends. It reads the root as BankAll does, with two differences,
 // because other jobs run and end during the look:
-//   - A job folder whose job runs is left out: that job answers for its work. The locks are read before the list, so the list never enters a folder that a job
-//     writes or deletes, and again after the scan, for a job that started in between.
+//   - A job folder whose job runs is left out: that job answers for its work. The locks are read before the list, which does not enter a folder whose lock is
+//     held then, and again after the scan, for a job that started in between.
 //   - A refusal stands only when a new look refuses too, so a folder that goes away during a look is no refusal.
 //
 // Work that no running job answers for, and a repository that stays and cannot be read, are a refusal. shell is the command line of sh on the host.
