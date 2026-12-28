@@ -475,20 +475,14 @@ func (s *script) requireIdentity(a agentArgs, identity agent.GitIdentity) error 
 // recordOutputs is the record of the render step: the output file, the start commit, the login, the label and model when set, the sandbox, the skill keyword and the skills of the prompt, and the data and its file.
 func (a agentArgs) recordOutputs(head, login string) map[string]any {
 	outputs := map[string]any{recordedOutputFile: a.file, recordedStartHead: head, recordedLogin: login}
-	if a.label != "" {
-		outputs[recordedLabel] = a.label
-	}
-
-	if a.model != "" {
-		outputs[recordedModel] = a.model
+	for name, text := range map[string]string{recordedLabel: a.label, recordedModel: a.model, recordedSkill: a.skill} {
+		if text != "" {
+			outputs[name] = text
+		}
 	}
 
 	if a.fallback.Runner != "" {
 		outputs[recordedFallback] = a.fallback.Runner + "/" + a.fallback.Model
-	}
-
-	if a.skill != "" {
-		outputs[recordedSkill] = a.skill
 	}
 
 	maps.Copy(outputs, recordIdentity(a.identity))

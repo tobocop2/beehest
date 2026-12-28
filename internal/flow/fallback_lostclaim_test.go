@@ -6,7 +6,24 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/tobocop2/beehest/internal/agent"
 )
+
+// stopsFirst makes the first agent run until its context ends. The runner then reports the run as stopped.
+func (r *accRig) stopsFirst() {
+	answer, first := r.h.agents.result, true
+	r.h.agents.hangAt = 1
+	r.h.agents.result = func(q AgentRequest) agent.Result {
+		if first {
+			first = false
+
+			return agent.Result{Outcome: agent.OutcomeCancelled}
+		}
+
+		return answer(q)
+	}
+}
 
 // lostRow is one row: the run lost its claim in its gate after the call finished, or while the agent of the call ran. The resume goes on with the change c.
 func (r *accRig) lostRow(t *testing.T, flow, end string, c accChange) {
@@ -17,7 +34,7 @@ func (r *accRig) lostRow(t *testing.T, flow, end string, c accChange) {
 	r.engine, r.client, r.file = engine, r.h.client(t, testVersion), flowFile(t, flow, againPrompt)
 
 	if end == accKilled {
-		r.h.agents.hangAt = 1
+		r.stopsFirst()
 	}
 
 	run := runInBackground2(engine, r.file)
