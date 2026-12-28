@@ -97,7 +97,7 @@ func poolStanding(cfg config.Config, read pool.Reader) func(ctx context.Context,
 func standingOf(login string, reading model.Reading, caps config.Pool) flow.Standing {
 	usage, known := reading.Usage()
 	if !known {
-		return flow.Standing{State: flow.StandingUnknown}
+		return flow.Standing{State: flow.StandingUnknown, Reason: reading.Reason()}
 	}
 
 	if len(pool.OverCap(usage, caps)) == 0 {

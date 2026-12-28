@@ -116,11 +116,25 @@ func (s *script) chooseOrFallback(ctx context.Context, a agentArgs) (loginChoice
 		return loginChoice{Login: a.fallback.Runner, Fallback: true, Model: a.fallback.Model}, nil
 	}
 
-	if standing.State == StandingSpent {
-		return loginChoice{Reset: earlier(own.Reset, standing.Reset)}, nil
+	if standing.State != StandingSpent {
+		return loginChoice{}, fmt.Errorf("the usage of the fallback runner %s is unknown%s, so the call cannot move to it. Add a usage_window for an agent that reports no usage, or name another fallback", a.fallback.Runner, because(standing.Reason))
 	}
 
-	return loginChoice{}, fmt.Errorf("the usage of the fallback runner %s is unknown, so the call cannot move to it. Add a usage_window for its agent to runners.star, or name another fallback", a.fallback.Runner)
+	reset := earlier(own.Reset, standing.Reset)
+	if reset.IsZero() {
+		return loginChoice{}, fmt.Errorf("the runner %s and its fallback %s are spent, and neither reports when it gets room again. Resume the run when one has room, or name another fallback", a.runner, a.fallback.Runner)
+	}
+
+	return loginChoice{Reset: reset}, nil
+}
+
+// because puts the reason of an unknown usage after a colon, and is empty for no reason.
+func because(reason string) string {
+	if reason == "" {
+		return ""
+	}
+
+	return ": " + reason
 }
 
 // ownChoice reads the runner of a call that names a fallback. It returns the login when the runner has room, and else a choice that holds the reset time of the spent runner.
@@ -142,7 +156,7 @@ func (s *script) ownChoice(ctx context.Context, a agentArgs) (loginChoice, error
 		return loginChoice{Reset: standing.Reset}, nil
 	}
 
-	return loginChoice{}, fmt.Errorf("the usage of the runner %s is unknown, so its fallback can never take over. Add a usage_window for its agent to runners.star, or remove the fallback of the call", a.runner)
+	return loginChoice{}, fmt.Errorf("the usage of the runner %s is unknown%s, so its fallback can never take over. Add a usage_window for an agent that reports no usage, or remove the fallback of the call", a.runner, because(standing.Reason))
 }
 
 // standing reads how a login stands against the usage caps of its pool.

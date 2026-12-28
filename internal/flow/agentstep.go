@@ -82,6 +82,8 @@ type agentArgs struct {
 	// skill is the skill keyword: the skill that the CLI loads before the first turn. Empty means none. skillLine is the line of the CLI that loads it, which the call reads before the render step.
 	skill     string
 	skillLine string
+	// fallbackSkillLine is the line of the fallback of the call, for a call that may move there.
+	fallbackSkillLine string
 	// edits is the edits argument: false starts the step so that Claude Code refuses each file edit.
 	edits bool
 	// subagents is the subagents argument: false starts the step with no tool that starts a subagent.
@@ -325,11 +327,25 @@ func (s *script) readSkillLine(a *agentArgs, login string) error {
 		return nil
 	}
 
-	if a.skillLine = s.e.skillLine(login, a.skill); a.skillLine == "" {
-		return fmt.Errorf("runner %s has no line that loads a skill before the first turn, so the step cannot start with the skill %s. The step did not start. Run it on a runner of an agent that has one", login, a.skill)
+	var err error
+
+	if a.skillLine, err = s.skillLineOn(login, a.skill); err != nil || !a.fallbackActive() {
+		return err
 	}
 
-	return nil
+	a.fallbackSkillLine, err = s.skillLineOn(a.fallback.Runner, a.skill)
+
+	return err
+}
+
+// skillLineOn is the line that loads the skill on the runner.
+func (s *script) skillLineOn(runner, skill string) (string, error) {
+	line := s.e.skillLine(runner, skill)
+	if line == "" {
+		return "", fmt.Errorf("runner %s has no line that loads a skill before the first turn, so the step cannot start with the skill %s. The step did not start. Run it on a runner of an agent that has one", runner, skill)
+	}
+
+	return line, nil
 }
 
 // promptOf finds the folder and the output file of the call, then renders the prompt in a step and returns it. login is the runner that the call runs on.
@@ -542,6 +558,10 @@ func (a agentArgs) phase(in ItemInput, login, prompt, treeStart string) PhaseInp
 		input.FallbackRunner, input.FallbackModel = a.fallback.Runner, a.fallback.Model
 	}
 
+	if a.fallbackSkillLine != "" && a.fallbackSkillLine != a.skillLine {
+		input.SkillLine, input.FallbackSkillLine = a.skillLine, a.fallbackSkillLine
+	}
+
 	return input
 }
 
@@ -674,7 +694,7 @@ func (s *script) attempt(name string, a agentArgs, in *PhaseInput, try int) (ste
 		return stepResult{}, err
 	}
 
-	ended, err := s.runPastLimits(name, *in, try)
+	ended, err := s.runPastLimits(name, in, try)
 	if err != nil {
 		return stepResult{}, err
 	}
@@ -688,7 +708,8 @@ func (s *script) attempt(name string, a agentArgs, in *PhaseInput, try int) (ste
 
 // runPastLimits runs a new phase of one try after each cap stop and each provider limit, and returns the first run that neither stopped. Each limit rerun starts from base.
 // A rerun after a limit carries the start of the tracked files that the run before it read, so it does not read the folder that run changed.
-func (s *script) runPastLimits(name string, base PhaseInput, try int) (PhaseOutput, error) {
+func (s *script) runPastLimits(name string, call *PhaseInput, try int) (PhaseOutput, error) {
+	base := *call
 	look, in, counts := 0, base, limitCounts{}
 
 	for {
@@ -697,6 +718,8 @@ func (s *script) runPastLimits(name string, base PhaseInput, try int) (PhaseOutp
 
 		switch {
 		case err != nil || (ended.CapStop == nil && ended.Limit == nil):
+			call.stayOn(base)
+
 			return ended, err
 		case ended.CapStop != nil:
 			err = s.holdAtCap(name, try, look, ended.CapStop)
@@ -758,23 +781,29 @@ func (s *script) runOnce(name string, in PhaseInput) (PhaseOutput, error) {
 // queueChecked runs the phase and refuses a run on a free fallback that reported a cost.
 func (s *script) queueChecked(in PhaseInput) (PhaseOutput, error) {
 	ended, err := s.e.queuePhase(s.ctx, in)
-	if err != nil {
+	refusal := refuseCostOnFree(in, ended)
+
+	switch {
+	case err != nil && refusal != nil:
+		return ended, errors.Join(refusal, err)
+	case err != nil:
 		return ended, err
 	}
 
 	s.keepSession(in, ended.Session)
 
-	return ended, refuseCostOnFree(in, ended)
+	return ended, refusal
 }
 
 // refuseCostOnFree refuses a run on the fallback of a call that reported a cost: the call declared the fallback free, and the engine checks the promise.
 func refuseCostOnFree(in PhaseInput, ended PhaseOutput) error {
-	if !in.onFree() || ended.Estimated || !(ended.Cost > 0) {
+	paid := ended.PaidOnFree
+	if paid == nil {
 		return nil
 	}
 
 	return fmt.Errorf("REFUSE: the fallback runner %s with model %s is declared free, and the step %s of item %s reported a cost of %g dollars. Fix the fallback or remove it. %s",
-		in.Login, in.Model, in.Call, in.Item, ended.Cost, startOverStep(in.Run, in.Item))
+		paid.Login, paid.Model, in.Call, in.Item, paid.Dollars, startOverStep(in.Run, in.Item))
 }
 
 // running is false once the run is stopped. A stopped wait leaves its reading goroutine running, and it shares the step counter of the run:

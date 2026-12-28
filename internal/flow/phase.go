@@ -104,6 +104,9 @@ type PhaseInput struct {
 	// FallbackRunner and FallbackModel are the free runner and model that a spent limit moves the step to. They are left out for a call with no fallback.
 	FallbackRunner string `json:"fallback_runner,omitempty"`
 	FallbackModel  string `json:"fallback_model,omitempty"`
+	// SkillLine starts the prompt and FallbackSkillLine takes its place on a move to the fallback. They are left out when the two runners load the skill alike.
+	SkillLine         string `json:"skill_line,omitempty"`
+	FallbackSkillLine string `json:"fallback_skill_line,omitempty"`
 
 	// StartTracked is the start of the tracked files that the first try of a call with edits = False read. Each later try and each rerun after a limit carries it,
 	// as they carry StartHead, so the end check of the call compares with the start of the call and not with the start of the try. It is nil until a try read it.
@@ -115,9 +118,50 @@ func (in PhaseInput) movesToFallback(limit agent.Limit) bool {
 	return in.FallbackRunner != "" && in.Login != in.FallbackRunner && !limit.BacksOff()
 }
 
+// stayOn keeps a move to the fallback for the later tries of the call: moved is the input of the try after its limits.
+func (in *PhaseInput) stayOn(moved PhaseInput) {
+	if moved.Login == in.Login {
+		return
+	}
+
+	in.Login, in.Model, in.Prompt = moved.Login, moved.Model, moved.Prompt
+}
+
+// moveToFallback names the fallback as the runner of the input, with its skill line at the start of the prompt.
+func (in *PhaseInput) moveToFallback() {
+	in.Login, in.Model = in.FallbackRunner, in.FallbackModel
+
+	if in.FallbackSkillLine != "" {
+		in.Prompt = in.FallbackSkillLine + strings.TrimPrefix(in.Prompt, in.SkillLine)
+		in.SkillLine, in.FallbackSkillLine = "", ""
+	}
+}
+
 // onFree says whether the run is on the free fallback of its call.
 func (in PhaseInput) onFree() bool {
 	return in.FallbackRunner != "" && in.Login == in.FallbackRunner
+}
+
+// paidRun is a run on the free fallback whose CLI reported dollars: the runner and the model of the run, and the dollars.
+type paidRun struct {
+	Login   string  `json:"login"`
+	Model   string  `json:"model"`
+	Dollars float64 `json:"dollars"`
+}
+
+// brokenPromise returns the run when it was on the free fallback of its call and its CLI reported dollars, and nil otherwise.
+// An estimate that beehest made is no report. The dollars that a CLI wrote after a stop are one, although the caps count them as an estimate.
+func (in PhaseInput) brokenPromise(result agent.Result) *paidRun {
+	dollars := result.ReportedAfterStop
+	if !result.Estimated {
+		dollars = result.Cost
+	}
+
+	if !in.onFree() || !(dollars > 0) {
+		return nil
+	}
+
+	return &paidRun{Login: in.Login, Model: in.Model, Dollars: dollars}
 }
 
 // PhaseOutput records how the agent of a phase ended. Session, Transcript, Text, Skills and Violations describe the session that ended.
@@ -137,6 +181,8 @@ type PhaseOutput struct {
 	Stderr string `json:"stderr,omitempty"`
 	// Spend is the cost of the run: the dollars that the agent CLI reported, or an estimate that beehest made from the tokens, or the mark that the cost is unknown.
 	agent.Spend
+	// PaidOnFree is set for a run on the free fallback whose CLI reported dollars. It is left out of a recorded phase for any other run.
+	PaidOnFree *paidRun `json:"paid_on_free,omitempty"`
 	// Limit is the provider limit that stopped a run that ended as limited. It is left out of a recorded phase for any other run, so a stored phase keeps its form.
 	Limit *agent.Limit `json:"limit,omitempty"`
 	// Resumed is true for a run that resumed the session of a lost start or of a run that a provider limit stopped. It is left out of a recorded phase for any other run.
@@ -286,6 +332,7 @@ func (e *Engine) finishAgent(ctx context.Context, in PhaseInput, execution strin
 // and that no cap and no provider limit with an end to its wait stopped, is a failed step that beehest resume reruns.
 func (e *Engine) judgePhase(ctx context.Context, in PhaseInput, result agent.Result, runErr error) (PhaseOutput, error) {
 	out := phaseOutput(result)
+	out.PaidOnFree = in.brokenPromise(result)
 
 	if runErr != nil {
 		return out, runErr

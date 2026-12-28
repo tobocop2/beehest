@@ -190,7 +190,7 @@ func TestOpen_RefusesALedgerOfVersion1WithoutTheIndexOfOneOpenRound(t *testing.T
 	writeOldLedger(t, dir, version1)
 
 	_, err := Open(t.Context(), config.Database{}, dir)
-	require.ErrorContains(t, err, "the file has schema version 1, and this build knows version 3. Use a build that knows version 1, or move ledger.db away")
+	require.ErrorContains(t, err, "the file has schema version 1, and this build knows version 4. Use a build that knows version 1, or move ledger.db away")
 }
 
 // version2Schema is the schema of a ledger.db of version 2, as v0.1.0-alpha.6 writes it: the version is in the SQLite header.
@@ -254,46 +254,25 @@ func writeOldLedger(t *testing.T, dir, statements string) {
 	require.NoError(t, old.Close())
 }
 
-func TestOpen_UpgradesALedgerOfVersion2InPlaceAndKeepsItsRows(t *testing.T) {
+func TestOpen_RefusesALedgerOfAnEarlierVersion(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	writeOldLedger(t, dir, version2Schema+`
-INSERT INTO rounds VALUES ('integration/r2', 4, 'open', 2, 0, 'v1', 'core1');
-INSERT INTO spend VALUES ('c1', 't', 'item-1-r1', 3, 's', '1', 7, 'agent:fix#1', 1.5, 1000);
-INSERT INTO round_items VALUES ('integration/r2', 4, '12', 1, 'item-12-r1', '', 0, '', 'running');`)
+	writeOldLedger(t, dir, version2Schema)
 
-	held := openLedgerOn(t, config.Database{}, dir)
-	ctx := t.Context()
-
-	number, err := held.BeginRound(ctx, "integration/r2", "v2", "core2")
-	require.NoError(t, err)
-	assert.Equal(t, 4, number, "the open round of the old file stays open")
-
-	spent, err := held.TreeSpend(ctx, "t")
-	require.NoError(t, err)
-	assert.Equal(t, Sum{Dollars: 1.5}, spent)
-
-	items, err := held.RunningItems(ctx, "integration/r2", 4)
-	require.NoError(t, err)
-	assert.Len(t, items, 1)
-
-	var versions string
-
-	require.NoError(t, held.DB().QueryRowContext(ctx,
-		`SELECT (SELECT version FROM beehest_schema WHERE store = 'ledger') || ' ' || (SELECT user_version FROM pragma_user_version)`).Scan(&versions))
-	assert.Equal(t, "3 3", versions, "the version row of the ledger, and the same version in the SQLite header, which v0.1.0-alpha.6 refuses as a newer version")
+	_, err := Open(t.Context(), config.Database{}, dir)
+	require.ErrorContains(t, err, "the file has schema version 2, and this build knows version 4. Use a build that knows version 2, or move ledger.db away")
 }
 
-func TestOpen_RefusesAFileOfAnotherStoreWhoseHeaderHoldsVersion2(t *testing.T) {
+func TestOpen_RefusesAFileOfAnotherStoreWhoseHeaderHoldsTheVersionBefore(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	writeOldLedger(t, dir, `CREATE TABLE items (x INTEGER); PRAGMA user_version = 2`)
+	writeOldLedger(t, dir, `CREATE TABLE items (x INTEGER); PRAGMA user_version = 3`)
 
 	_, err := Open(t.Context(), config.Database{}, dir)
 	require.ErrorContains(t, err, `the file holds "items", which beehest does not own. Move ledger.db away, and beehest makes a new file`,
-		"a local.db of version 2 named ledger.db takes the upgrade of the ledger, and the check after it finds the table of the other store")
+		"a file of another store with the header of the version before takes the upgrade of the ledger, and the check after it finds the table of the other store")
 
 	var tables int
 

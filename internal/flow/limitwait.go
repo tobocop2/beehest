@@ -118,7 +118,7 @@ func (s *script) waitOutLimit(name string, base *PhaseInput, in PhaseInput, ende
 	}
 
 	if in.movesToFallback(*ended.Limit) {
-		base.Login, base.Model = in.FallbackRunner, in.FallbackModel
+		base.moveToFallback()
 
 		return base.afterLimit(record).onFallback(), nil
 	}

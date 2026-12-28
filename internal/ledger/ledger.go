@@ -21,7 +21,7 @@ const (
 	FileName = "ledger.db"
 
 	storeName     = "ledger"
-	schemaVersion = 3
+	schemaVersion = 4
 	busyTimeoutMs = 30000
 	// costWriteConns is the most connections of the shared Postgres pool that the writes of cost hold together. The rest stay free for the sums and the workflow library.
 	costWriteConns = config.PoolSize / 2
@@ -29,6 +29,7 @@ const (
 
 // schema creates the tables of schemaVersion. Each statement may run again on a file that has them. Version 2 adds the index rounds_one_open, so a file of version 1 is refused.
 // Version 3 keeps the tables of version 2 and holds its version in the table beehest_schema, so a file of version 2 needs no upgrade statement.
+// Version 4 adds the table spend_login, so a ledger of an earlier version is refused.
 // A spend row is one agent execution. call is the id of that execution, so no workflow id or step number gives a row its identity.
 // A NULL cost means the cost is unknown. A row with an empty session is an execution that has not ended or that was lost, and its cost is the most that it can have spent. The index rounds_one_open lets a base hold at most one open round.
 // A spend_login row names the login that ran a spend row.
