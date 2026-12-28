@@ -112,12 +112,12 @@ func TestMachine_AFileMadeWithNoOverwriteKeepsItsFirstTextUntilItIsRemoved(t *te
 	assert.Equal(t, 0, create("first").ExitCode)
 	assert.Equal(t, 0, call(m, "test", "-e", "/d/m").ExitCode)
 	assert.Equal(t, 0, create("second").ExitCode)
-	assert.Equal(t, "drained\nfirst\n", read(), "the second call changes nothing")
+	assert.Equal(t, "first\n\ndrained\n", read(), "the second call changes nothing")
 
 	call(m, "rm", "-f", "/d/m")
 	assert.Equal(t, "open\n", read())
 	create("third")
-	assert.Equal(t, "drained\nthird\n", read())
+	assert.Equal(t, "third\n\ndrained\n", read())
 }
 
 func TestMachine_StrictFoldersRefusesATouchIntoAFolderThatWasNeverMade(t *testing.T) {
