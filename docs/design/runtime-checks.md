@@ -104,6 +104,7 @@ The first `agent` step that names no `runner` picks the login, as a recorded ste
 | `NoneQualifiesError` with a reset time | Sleeps with the durable sleep of DBOS until that time, then picks again as a new recorded step. A reset time in the past waits one minute. |
 | `NoneQualifiesError` with no reset time | Fails with the same text as before. `beehest resume` picks again. |
 
+A run that waits on a usage cap does not read the pool again before the reset, so a new runner or a raised cap does not wake it. Stop it with `beehest cancel --run <run id>`, then start a new run.
 A provider limit that stops a run after the pick is not a new pick. The step waits for the reset that the agent reported and runs again with the same login. See "Provider limits" in `durable-loop.md`.
 
 `beehest run --over-cap` changes only the case where no runner has room. Then the step takes the runner with the lowest use, from `SelectOverCap`, and its record holds `over_cap` true. A runner under the caps is taken as usual. A runner with unknown usage is never taken.
