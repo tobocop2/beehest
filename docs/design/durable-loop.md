@@ -758,7 +758,11 @@ If the first renewal of a run that continues or resumes fails, the run tries it 
 
 The claim is lost when the time passes. It is lost at once when the tracker says that another holder has the row or that no claim row exists. Then the run records the reason, the engine cancels the run, and the claim ends its context. The run ends with an error that names the reason. It does not release a claim it lost.
 
-When the work of the lost run has ended, the engine cancels each gate that the run queued, with its build job, before the run ends. It is the cancel that `beehest cancel` makes: a gate in the queue never starts, and a gate that runs stops on this machine or on its build host within about 2 seconds. If the store refuses the cancel, the engine tries again until the store takes it, and the run stays open until then. The gate holds the attribute `lost_claim`. `beehest resume` puts a gate with this attribute back in its queue and clears the attribute, so the run waits for the same gate and no finished step runs again. A stop of the engine is no loss, so it cancels no gate.
+When the work of the lost run has ended, the engine cancels each gate that the run queued, with its build job, before the run ends. It is the cancel that `beehest cancel` makes: a gate in the queue never starts, and a gate that runs stops on this machine or on its build host within about 2 seconds. If the store refuses the cancel, the engine tries again until the store takes it, and the run stays open until then. A gate that a person holds stays held. A stop of the engine is no loss, so it cancels no gate.
+
+The cancel is the recorded step `DBOS.cancelWorkflows` of the run, after each step that the run recorded before. DBOS makes the cancel, the record and the check that this engine still owns the run in one transaction. So an engine that wakes after another engine continued the run cancels nothing, and the gate of the other engine goes on. If the engine stops after the cancel and before the run ends, the next engine ends the run as lost and replays no step.
+
+`beehest resume` reads the gates from that step, puts each one that is still canceled back in its queue, and drops the step. So the run waits for the same gate, and no finished step runs again.
 
 After a loss by time, the old session still holds the row until its lease ends. Until then, `beehest resume <item>` refuses with code 3, which is up to 5 minutes. Run it again after that time.
 

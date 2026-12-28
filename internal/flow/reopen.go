@@ -32,11 +32,11 @@ func (c *Client) reopen(id string, opts ...dbos.RewindWorkflowOption) error {
 		return err
 	}
 
-	if err := c.reopenLostGates(id, opts...); err != nil {
+	if err := c.reopenCutGates(steps, opts...); err != nil {
 		return err
 	}
 
-	return c.rewind(id, from, opts...)
+	return c.rewind(id, min(from, gateCut(steps, len(steps))), opts...)
 }
 
 // releaseStart returns the step that removes the worktree, the first step of the release of an item, or limit when there is none.
@@ -456,7 +456,8 @@ func (c *Client) replayCanceled(id, queue string) error {
 	return c.resumeOnQueue(id, queue)
 }
 
-// canceledPhaseStep returns the first step of the run whose phase was canceled. A plain resume would read the cancel of that phase as its result, so the run goes back to the step.
+// canceledPhaseStep returns the first step of the run whose phase was canceled, or that canceled the gates of the run for a lost claim.
+// A plain resume would read the cancel of that phase as its result, or end the run as lost again, so the run goes back to the step.
 func (c *Client) canceledPhaseStep(id string) (at int, found bool, err error) {
 	steps, err := dbos.GetWorkflowSteps(c.flow, id)
 	if err != nil {
@@ -464,17 +465,23 @@ func (c *Client) canceledPhaseStep(id string) (at int, found bool, err error) {
 	}
 
 	for _, step := range steps {
-		if step.StepName != phaseName || step.ChildWorkflowID == "" {
-			continue
-		}
-
-		row, err := c.row(step.ChildWorkflowID)
-		if err != nil || stateOf(row.Status) == runCancelled {
+		if canceled, err := c.canceledStep(step); err != nil || canceled {
 			return step.StepID, err == nil, err
 		}
 	}
 
 	return 0, false, nil
+}
+
+// canceledStep reports whether the step is a phase that was canceled, or the cancel of the gates of the run.
+func (c *Client) canceledStep(step dbos.StepInfo) (bool, error) {
+	if step.StepName != phaseName || step.ChildWorkflowID == "" {
+		return step.StepName == gateCutStepName, nil
+	}
+
+	row, err := c.row(step.ChildWorkflowID)
+
+	return err == nil && stateOf(row.Status) == runCancelled, err
 }
 
 // resumeOnQueue resumes a canceled run on queue. When queue is empty, the run goes back to the queue of its row, or to the internal queue of DBOS when the row holds none.
@@ -631,7 +638,7 @@ func (c *Client) reopenCanceledPhase(id string, opts ...dbos.RewindWorkflowOptio
 		}
 	}
 
-	return c.reopenStopped(child, opts...)
+	return c.reopen(id, opts...)
 }
 
 // waitsForItsRun reports whether the row is a merge or a command job. Its call waits for the claim of the run that queued it.
