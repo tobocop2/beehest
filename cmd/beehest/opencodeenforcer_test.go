@@ -346,23 +346,66 @@ func TestRealOpenCode_AStepWithNoEnforcerReadsTheCredentialFilesAndTheDotenvFile
 	}
 }
 
-// TestRealOpenCode_TheDefaultRulesOfOpenCodeRefuseTheReadsOutsideTheWorkFolderBeforeTheEnforcerActs shows why the first row opens the rules. With the default rules and the enforcer,
-// no text of a credential file reaches the model either, but the refusal of the reads outside the work folder comes from OpenCode and not from the kernel: the shell never runs the call.
-func TestRealOpenCode_TheDefaultRulesOfOpenCodeRefuseTheReadsOutsideTheWorkFolderBeforeTheEnforcerActs(t *testing.T) {
+// TestRealOpenCode_WithTheDefaultRulesNoFileOutsideTheWorkFolderReachesTheModelUnderTheEnforcer shows what refuses the reads with the default rules and the enforcer. OpenCode 1.x
+// refuses a call outside the work folder itself, and the shell never runs it. OpenCode 2.x has no such rule, so each refusal is the error of the kernel.
+func TestRealOpenCode_WithTheDefaultRulesNoFileOutsideTheWorkFolderReachesTheModelUnderTheEnforcer(t *testing.T) {
 	t.Parallel()
-	requireOpenCode(t)
+	oc := requireOpenCode(t)
 
-	got := runOpenCode(t, true, nil, nil)
+	got := runOpenCode(t, oc, true, nil, nil)
 
 	require.Equal(t, agent.OutcomeExited, got.result.Outcome, "OpenCode starts and the run ends normally\n"+got.describe())
 	require.NotEmpty(t, got.tools, "OpenCode ran at least one tool call\n"+got.describe())
-	assert.Contains(t, got.tools[0], grantedText, "the read of the readme in the work folder succeeds: OpenCode runs, so the refusals below are its own\n"+got.describe())
+	assert.Contains(t, got.tools[0], grantedText, "the read of the readme in the work folder succeeds: OpenCode runs\n"+got.describe())
 
 	for _, text := range []string{keychainText, outsideText} {
 		assert.NotContains(t, got.requests, text, "no text of a credential file outside the work folder reaches the model\n"+got.describe())
 	}
 
-	assert.NotContains(t, strings.Join(got.tools, "\n"), refusedByKernel(), "OpenCode refused the call before the shell ran it\n"+got.describe())
+	if !oc.two {
+		assert.NotContains(t, strings.Join(got.tools, "\n"), refusedByKernel(), "OpenCode refused the call before the shell ran it\n"+got.describe())
+
+		return
+	}
+
+	require.Len(t, got.tools, 4, got.describe())
+	assert.Contains(t, got.tools[1], refusedByKernel(), "keychain file: the shell ran the call\n"+got.describe())
+	assert.Contains(t, got.tools[2], refusedByKernel(), "outside file: the shell ran the call\n"+got.describe())
+	assert.NotContains(t, strings.Join(got.tools, "\n"), "permission.rejected", "OpenCode 2.x refuses no call by its default rules\n"+got.describe())
+}
+
+// TestRealOpenCode_TheReadToolReadsOutsideTheWorkFolderOnlyAsTheRulesOfTheVersionSay runs steps with no sandbox, so only the rules of OpenCode act. OpenCode 1.x refuses
+// the read of a file outside the work folder by its default rules. OpenCode 2.x reads it, and refuses it only when a config asks or denies.
+func TestRealOpenCode_TheReadToolReadsOutsideTheWorkFolderOnlyAsTheRulesOfTheVersionSay(t *testing.T) {
+	t.Parallel()
+
+	for name, rules := range map[string]map[string]string{"with the default rules": nil, "with a rule that asks": {"external_directory": "ask"}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			oc := requireOpenCode(t)
+
+			got := runOpenCode(t, oc, false, rules, nil)
+
+			require.Equal(t, agent.OutcomeExited, got.result.Outcome, got.describe())
+
+			if !oc.two {
+				assert.NotContains(t, got.requests, keychainText, got.describe())
+
+				return
+			}
+
+			require.Len(t, got.tools, 4, got.describe())
+
+			if rules == nil {
+				assert.Contains(t, got.tools[3], keychainText, "the read tool reads the file\n"+got.describe())
+
+				return
+			}
+
+			assert.NotContains(t, got.tools[3], keychainText, got.describe())
+			assert.Contains(t, got.tools[3], "permission.rejected", got.describe())
+		})
+	}
 }
 
 // TestRealOpenCode_AStepThatNamesNoNetworkReachesTheModelServerOfItsProviderAndReadsTheModuleCache runs a step whose sandbox names no network, with the default rules of OpenCode. The scripted
