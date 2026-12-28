@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dbos-inc/dbos-transact-golang/dbos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -88,6 +89,35 @@ func TestAcceptance_AKeptRunStaysTheOwnerOfItsSession(t *testing.T) {
 
 		assert.Equal(t, accFree+","+accFree, ranOn(r.h.agents.seen()), "ACC-STARTS")
 		require.ErrorContains(t, err, accPaid, "ACC-END")
+	})
+}
+
+// A fork at the second call replays the first one, whose agent run belongs to the source of the fork. The runner of the call has room by then.
+// The first call keeps the runner of its record, so the second one resumes its session there.
+func TestAcceptance_AForkReplaysACallOnTheRunnerOfItsRecord(t *testing.T) {
+	t.Parallel()
+	eachStore(t, func(t *testing.T, base *agentRig) {
+		t.Helper()
+
+		r := newAccRig(t, base)
+		r.childFails[testItem] = 1
+		r.engine, r.client, r.file = r.fails(t, bodyFlow(`v = agent(model = "paid", runner = "oc-go", prompt = "prompts/a.md", name = "a", `+fallbackArg+")\n"+
+			`agent(model = "paid", prompt = "prompts/a.md", resume = v.session, name = "b")`+"\n"+
+			"command(run = [\"child\"])\n"), errFake.Error())
+		require.Equal(t, accFree+","+accFree, ranOn(r.h.agents.seen()), "the starts before the fork")
+
+		r.logins.standing = nil
+
+		id, err := r.client.Fork(ForkRequest{Run: testRun, Step: "agent:b#1"})
+		require.NoError(t, err)
+
+		handle, err := dbos.RetrieveWorkflow[ItemResult](r.engine.ctx, id)
+		require.NoError(t, err)
+
+		_, err = resultOfHandle(t, r.engine.ctx, handle)
+
+		require.NoError(t, err, "ACC-END")
+		assert.Equal(t, accFree+","+accFree+","+accFree, ranOn(r.h.agents.seen()), "ACC-STARTS")
 	})
 }
 
