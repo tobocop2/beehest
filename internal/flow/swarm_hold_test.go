@@ -211,14 +211,14 @@ func TestFirstOf_AnEndNoticeWakesTheParentLongBeforeTheWindowEnds(t *testing.T) 
 	engine := h.engine(t)
 	done := startRun(t, engine, writeFlow(t, firstFile(`first_of(runs = runs, name = "fan")`)))
 
-	require.NoError(t, parentEnds(t, done), "a window of one hour would hold the parent, so only the end notice wakes it")
+	require.NoError(t, parentEnds(t, engine, done), "a window of one hour would hold the parent, so only the end notice wakes it")
 }
 
-// parentEnds waits for the end of the test run, and fails with a named failure when the run is still open after the bound of the wait. It has no stall check: the parent of these tests legitimately sleeps in a wait that only a notice wakes.
-func parentEnds(t *testing.T, done <-chan runOutcome) error {
+// parentEnds waits for the end of the test run, and fails with a named failure when the run is still open after the bound of the wait. It has no stall check: the parent of these tests legitimately sleeps in a wait that only a notice wakes. Its guard counts the steps of every run of the store.
+func parentEnds(t *testing.T, engine *Engine, done <-chan runOutcome) error {
 	t.Helper()
 
-	return waitOn(t, waiting[runOutcome]{what: "the parent run to end", ch: done}).err
+	return waitOn(t, waiting[runOutcome]{what: "the parent run to end", ch: done, steps: storeSteps(engine.ctx)}).err
 }
 
 func TestFirstOf_ATurnThatEndsWithNoEventReadsTheRunsAgain(t *testing.T) {
@@ -388,7 +388,7 @@ func TestFirstOf_ACancelFromTheCommandLineWakesTheParentLongBeforeTheWindowEnds(
 		return struct{}{}, client.CancelRun("item-21-r1") == nil, nil
 	}})
 
-	require.NoError(t, parentEnds(t, done))
+	require.NoError(t, parentEnds(t, engine, done))
 	assert.Equal(t, []string{"after run 21 False None"}, h.commands.ranBy(testItem), "the cancel told the parent, which read the end at once")
 }
 
@@ -600,7 +600,7 @@ func TestFirstOf_RunsHoldsEveryRunThatEndedInTheReadAndRunIsTheFirstOfThem(t *te
 
 	done := startRun(t, engine, writeFlow(t, strings.Replace(runsFile, "    WAIT\n", "", 1)))
 
-	require.NoError(t, parentEnds(t, done))
+	require.NoError(t, parentEnds(t, engine, done))
 	assert.Equal(t, []string{"pause", "after run 21 21:True,22:True 2"}, h.commands.ranBy(testItem), "one call returns the two runs that ended in the read, and the run of item 23 is still open")
 }
 
@@ -619,7 +619,7 @@ func TestFirstOf_ARunThatACallReturnedInRunsDoesNotWinAgain(t *testing.T) {
 
 	done := startRun(t, engine, writeFlow(t, strings.Replace(runsFile, "    WAIT\n", "    again = first_of(runs = runs, timeout = \"1ms\", name = \"again\")\n    if again.kind != \"timer\" or len(again.runs) != 0:\n        fail(\"the runs of the first call came again\")\n", 1)))
 
-	require.NoError(t, parentEnds(t, done))
+	require.NoError(t, parentEnds(t, engine, done))
 	assert.Equal(t, []string{"pause", "after run 21 21:True,22:True 2"}, h.commands.ranBy(testItem))
 }
 
@@ -661,6 +661,6 @@ func TestFirstOf_AResumeAfterTheReadReturnsTheRunsThatThatReadRecordedNotAFreshR
 	waitOn(t, waiting[struct{}]{what: "the answer to be accepted", run: runOfEngine(t, next), read: func() (struct{}, bool, error) {
 		return struct{}{}, client.Reply(testItem, Reply{Text: "yes"}) == nil, nil
 	}})
-	require.NoError(t, parentEnds(t, done))
+	require.NoError(t, parentEnds(t, next, done))
 	assert.Equal(t, []string{"pause", "after run 21 21:True,22:True 2"}, h.commands.ranBy(testItem), "the runs that the recorded read held come back, not the three runs that ended since")
 }

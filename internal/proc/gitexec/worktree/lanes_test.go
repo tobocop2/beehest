@@ -130,15 +130,16 @@ func TestLanes_EnsureAddsTheWorktreeOfAnItemOnItsOwnBranchInALaneOfItsOwn(t *tes
 	assert.NotZero(t, placedMarkOf(t, dir).ExitCode, "an item that is no round item has no placed mark")
 }
 
-// linksOf returns the number of names of each object file of the repository dir.
+// linksOf returns the number of names of each object file of dir. It leaves out the lock that the background maintenance of git makes and removes.
 func linksOf(t *testing.T, dir string) map[string]uint64 {
 	t.Helper()
 
 	links := map[string]uint64{}
 	objects := filepath.Join(dir, ".git", "objects")
+	lock := filepath.Join(objects, "maintenance.lock")
 
 	require.NoError(t, filepath.WalkDir(objects, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() {
+		if err != nil || entry.IsDir() || path == lock {
 			return err
 		}
 
