@@ -1,8 +1,12 @@
 package proc_test
 
 import (
+	"context"
+	"os"
+	"path/filepath"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -66,6 +70,26 @@ func TestExecRunner_WithNoLimitSetHoldsNoMoreThanTheOutputLimit(t *testing.T) {
 	assert.Equal(t, model.ExitOutputTooLong, long.ExitCode)
 	assert.Contains(t, long.Stderr, "printed more than 16 MiB on stdout")
 	assert.Less(t, len(long.Stdout), model.OutputLimit)
+}
+
+func TestExecRunner_ACanceledCallWithALongStdoutKeepsTheCodeOfTheCancel(t *testing.T) {
+	t.Parallel()
+
+	printed := filepath.Join(t.TempDir(), "printed")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	go func() {
+		for _, err := os.Stat(printed); err != nil && ctx.Err() == nil; _, err = os.Stat(printed) {
+			time.Sleep(10 * time.Millisecond)
+		}
+
+		cancel()
+	}()
+
+	done := shellWithLimit(8).Run(ctx, []string{"-c", "printf 0123456789abcdef; : > " + printed + "; exec sleep 30"})
+
+	assert.Equal(t, 130, done.ExitCode, done.Stderr)
 }
 
 func TestTail_SaysThatItDroppedOutputAndMarksIt(t *testing.T) {

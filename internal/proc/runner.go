@@ -169,7 +169,8 @@ func (r ExecRunner) result(ctx context.Context, err error, stdout, stderr stream
 	code, note := exitCodeOf(ctx, err)
 	open := code == exitNotFound && errors.Is(err, exec.ErrWaitDelay)
 
-	if stdout.tooLong() {
+	// A canceled call keeps its code: the caller reads the cancel, and no caller reads the output of a canceled call.
+	if stdout.tooLong() && !errors.Is(ctx.Err(), context.Canceled) {
 		code, note = model.ExitOutputTooLong, r.tooLongNote(code, note)
 	}
 
