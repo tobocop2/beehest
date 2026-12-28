@@ -81,10 +81,6 @@ func (c *Client) restartRound(ctx context.Context, held *ledger.Ledger, base str
 		return err
 	}
 
-	if err := c.refuseUncappedRestart(base); err != nil {
-		return err
-	}
-
 	stopped, err := c.stopStranded(ctx, base)
 	if err != nil {
 		return err
@@ -97,20 +93,6 @@ func (c *Client) restartRound(ctx context.Context, held *ledger.Ledger, base str
 	}
 
 	return c.settleItems(ctx, held, base, number, c.restartStop())
-}
-
-// refuseUncappedRestart refuses, before the restart stops anything, a restart that a new run of the round follows. An open run of this build is joined, so no run follows.
-func (c *Client) refuseUncappedRestart(base string) error {
-	last, err := c.roundRun(base)
-	if err != nil && !errors.Is(err, errNoRun) {
-		return err
-	}
-
-	if err == nil && !last.terminal() && last.Status.ApplicationVersion == c.version {
-		return nil
-	}
-
-	return refuseUncappedRound(c.uncappedRound, model.KeyItem(base))
 }
 
 // keepsRow reports whether a restart leaves a run and the ledger row of its item as they are: a run that ended, and a run of this build.
@@ -135,17 +117,24 @@ func (c *Client) restartStop() itemStop {
 }
 
 // stopStranded cancels the run of the round of the base with its children when it is open under another build: no build of this version can finish it. stopped says whether it canceled a run.
+// An open run of this build is joined by the start that follows. In every other case that start makes a new run, so it is refused here, before any cancel, when no cap limits the round.
 func (c *Client) stopStranded(ctx context.Context, base string) (bool, error) {
 	last, err := c.roundRun(base)
-	if errors.Is(err, errNoRun) {
-		return false, nil
-	}
+	found := !errors.Is(err, errNoRun)
 
-	if err != nil {
+	if found && err != nil {
 		return false, err
 	}
 
-	if last.terminal() || last.Status.ApplicationVersion == c.version {
+	if found && !last.terminal() && last.Status.ApplicationVersion == c.version {
+		return false, nil
+	}
+
+	if err := refuseUncappedRound(c.uncappedRound, model.KeyItem(base)); err != nil {
+		return false, err
+	}
+
+	if !found || last.terminal() {
 		return false, nil
 	}
 
