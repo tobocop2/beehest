@@ -343,12 +343,16 @@ func TestResumePlace_AResumeForEachLevelOfChildrenEndsARefusal(t *testing.T) {
 				deepest := strconv.Itoa(20 + depth)
 				rig.childFails[deepest] = 1
 
-				flow := "def w" + deepest + "(item):\n    command(run = [\"child\"])\n\n"
+				var text strings.Builder
+
+				text.WriteString("def w" + deepest + "(item):\n    command(run = [\"child\"])\n\n")
+
 				for item := 20 + depth - 1; item > 20; item-- {
-					flow += fmt.Sprintf("def w%d(item):\n    if not gather(spawn(items = [\"%d\"], entry = \"w%d\")).results[0].ok:\n        fail(\"%s\")\n\n", item, item+1, item+1, againFails)
+					fmt.Fprintf(&text, "def w%d(item):\n    if not gather(spawn(items = [\"%d\"], entry = \"w%d\")).results[0].ok:\n        fail(\"%s\")\n\n", item, item+1, item+1, againFails)
 				}
 
-				flow += bodyFlow("ok = gather(spawn(items = [\"21\"], entry = \"w21\")).results[0].ok\n" + placeCall(`"first"`, "a", "m", 1, "") + againEnd)
+				text.WriteString(bodyFlow("ok = gather(spawn(items = [\"21\"], entry = \"w21\")).results[0].ok\n" + placeCall(`"first"`, "a", "m", 1, "") + againEnd))
+				flow := text.String()
 				engine, client, file := rig.fails(t, flow, againFails)
 				require.NoError(t, os.WriteFile(file, []byte(flow+"\n# a note\n"), 0o600))
 
