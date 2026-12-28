@@ -236,6 +236,16 @@ func (o openCode) read(path string) modelStep {
 	return modelStep{tool: "read", args: map[string]string{"filePath": path}}
 }
 
+// askingRules returns the rules of a user with which a read outside the work folder passes only for a folder that the launch of beehest opens. OpenCode 1.x asks by its
+// default rules. OpenCode 2.x allows such a read by its default rules, so the user's config asks.
+func (o openCode) askingRules() map[string]string {
+	if o.two {
+		return map[string]string{"external_directory": "ask"}
+	}
+
+	return nil
+}
+
 // requireOpenCode skips the test unless BEEHEST_REAL_TOOLS is 1 (make test-real-tools sets it), and fails it unless the opencode on PATH is the pinned one:
 // of the 2.x line when BEEHEST_OPENCODE_2 is 1, else of the 1.x line.
 func requireOpenCode(t *testing.T) openCode {
@@ -444,7 +454,7 @@ func TestRealOpenCode_AStepThatNamesNoNetworkReachesTheModelServerOfItsProviderA
 	rig := openCodeRig(t, program)
 	rig.recordFills(cache, "")
 
-	got := runOpenCodeStep(t, rig, scripted, providerConfig(t, scripted.url(), nil), &model.Sandbox{})
+	got := runOpenCodeStep(t, rig, scripted, providerConfig(t, scripted.url(), oc.askingRules()), &model.Sandbox{})
 
 	require.Equal(t, agent.OutcomeExited, got.result.Outcome, got.describe())
 	require.Len(t, got.tools, 4, "the model answered each request\n"+got.describe())

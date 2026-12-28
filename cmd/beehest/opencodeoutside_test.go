@@ -48,7 +48,7 @@ func TestRealOpenCode_AConfigOutsideTheWorkFolderDoesNotStopASandboxedStep(t *te
 }
 
 // A work folder that is reached through a link, as each folder below /var is on macOS, is the work folder of the step and no outside folder.
-func TestRealOpenCode_AStepWithALinkedWorkFolderReadsItWithTheDefaultRules(t *testing.T) {
+func TestRealOpenCode_AStepWithALinkedWorkFolderReadsItWhileOpenCodeAsksForAnOutsidePath(t *testing.T) {
 	t.Parallel()
 	oc := requireOpenCode(t)
 
@@ -69,7 +69,7 @@ func TestRealOpenCode_AStepWithALinkedWorkFolderReadsItWithTheDefaultRules(t *te
 		oc.shell("cat " + readme),
 		{say: "done"},
 	})
-	got := runOpenCodeStep(t, rig, scripted, providerConfig(t, scripted.url(), nil), &model.Sandbox{Network: []string{"127.0.0.1"}})
+	got := runOpenCodeStep(t, rig, scripted, providerConfig(t, scripted.url(), oc.askingRules()), &model.Sandbox{Network: []string{"127.0.0.1"}})
 
 	require.Equal(t, agent.OutcomeExited, got.result.Outcome, got.describe())
 	require.Len(t, got.tools, 2, got.describe())
