@@ -35,6 +35,8 @@ func TestStartTime_NeedsNoPs(t *testing.T) {
 }
 
 func TestStartTime_ReadsTheProcessFiles(t *testing.T) {
+	t.Parallel()
+
 	// The fields of a stat file from the state to the start time, which is 4242.
 	const fields = " S 1 7 7 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 4242 0 0\n"
 
@@ -51,6 +53,8 @@ func TestStartTime_ReadsTheProcessFiles(t *testing.T) {
 		{name: "no_boot_id", files: map[string]string{"7/stat": "7 (a)" + fields}, fails: "boot_id"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
 			root := t.TempDir()
 			for name, text := range c.files {
 				path := filepath.Join(root, name)
