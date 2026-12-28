@@ -172,16 +172,16 @@ type Result struct {
 	Spend
 	Streamed float64
 	// Closing says what a run that beehest stopped wrote about its cost after the stop.
-	Closing    Closing
+	Closing Closing
 	// ReportedAfterStop is the dollars that the CLI wrote after beehest stopped the run. Spend marks them as an estimate.
 	ReportedAfterStop float64
-	Outcome    Outcome
-	ExitCode   int
-	Stderr     string
-	Note       string
-	Session    string
-	Transcript string
-	Text       string
+	Outcome           Outcome
+	ExitCode          int
+	Stderr            string
+	Note              string
+	Session           string
+	Transcript        string
+	Text              string
 	// AnswerFile is the output file that the last line of Text fills (Launch.AnswerFile). The runner sets it, and the caller writes Answer to it after it sets Text.
 	AnswerFile string
 	Skills     []string

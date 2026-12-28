@@ -107,6 +107,11 @@ func (s *script) chooseOrFallback(ctx context.Context, a agentArgs) (loginChoice
 		return own, err
 	}
 
+	return s.fallbackChoice(ctx, a, own.Reset)
+}
+
+// fallbackChoice judges the fallback of a call whose own runner is spent until ownReset, which is zero when the runner reports no time.
+func (s *script) fallbackChoice(ctx context.Context, a agentArgs, ownReset time.Time) (loginChoice, error) {
 	standing, err := s.standing(ctx, a.fallback.Runner)
 	if err != nil {
 		return loginChoice{}, err
@@ -120,7 +125,7 @@ func (s *script) chooseOrFallback(ctx context.Context, a agentArgs) (loginChoice
 		return loginChoice{}, fmt.Errorf("the usage of the fallback runner %s is unknown%s, so the call cannot move to it. Add a usage_window for an agent that reports no usage, or name another fallback", a.fallback.Runner, because(standing.Reason))
 	}
 
-	reset := earlier(own.Reset, standing.Reset)
+	reset := earlier(ownReset, standing.Reset)
 	if reset.IsZero() {
 		return loginChoice{}, fmt.Errorf("the runner %s and its fallback %s are spent, and neither reports when it gets room again. Resume the run when one has room, or name another fallback", a.runner, a.fallback.Runner)
 	}

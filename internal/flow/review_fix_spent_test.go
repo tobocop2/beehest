@@ -38,7 +38,7 @@ func TestReviewFix_AStepOfTheLoopRunsOnItsFallbackWhileItsRunnerIsSpent(t *testi
 
 	flow, err := os.ReadFile(rig.file)
 	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(rig.file, []byte(strings.Replace(string(flow), loopSteps, spentLoopSteps, 1)), 0o600))
+	require.NoError(t, os.WriteFile(rig.file, []byte(strings.Replace(string(flow), loopSteps, spentLoopSteps, 1)), 0o600)) //nolint:gosec // the file lies in the temp folder of this test
 
 	_, err = runPipeline(rig.h.engine(t), rig.file)
 	require.NoError(t, err)

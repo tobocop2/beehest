@@ -142,7 +142,7 @@ func TestAgentStep_AResumeOnAFileWithAnotherFallbackStillRefusesTheRecordedCost(
 
 	other := strings.Replace(paidCostFlow, `"oc-free"`, `"oc-other"`, 1)
 	require.NotEqual(t, paidCostFlow, other)
-	require.NoError(t, os.WriteFile(file, []byte(other), 0o600)) //nolint:gosec // the file lies in the temp folder of this test
+	require.NoError(t, os.WriteFile(file, []byte(other), 0o600))
 	require.NoError(t, rig.h.client(t, testVersion).ResumeOnThisFile(testItem))
 
 	last := acc933Last(t, rig.h.engine(t), run.terminal)
