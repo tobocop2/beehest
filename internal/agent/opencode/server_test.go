@@ -156,7 +156,7 @@ func TestBaseURL_AnAnswerThatLacksTheModelIsTheNotNamedYetError(t *testing.T) {
 		_, err := server.BaseURL(answer, "stubprov/m")
 		require.ErrorIs(t, err, agent.ErrModelNotNamed, why)
 		require.EqualError(t, err, "OpenCode names no provider host for the model stubprov/m, so the step does not start. "+
-			"Add the host of its provider to sandbox(network = [...]) of the step", why)
+			"Add the host of its provider to sandbox(network = [...]) of the step. Also check the config of OpenCode: OpenCode skips, with no error, a part of its config that it does not accept", why)
 	}
 
 	_, err := server.BaseURL("not json", "stubprov/m")

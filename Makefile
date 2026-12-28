@@ -186,6 +186,7 @@ test-real-tools: gotestsum-install  ## Install the pinned gh, dolt, bd, claude, 
 	sh scripts/install-real-tools.sh "$(REAL_TOOLS_DIR)"
 	PATH="$(REAL_TOOLS_DIR):$$PATH" BEEHEST_REAL_TOOLS=1 BEEHEST_BD_132="$(REAL_TOOLS_DIR)/bd" "$(GO_INSTALL_DIR)/gotestsum" --format standard-verbose -- -count=1 ./internal/realtools/
 	PATH="$(REAL_TOOLS_DIR):$$PATH" BEEHEST_REAL_TOOLS=1 "$(GO_INSTALL_DIR)/gotestsum" --format standard-verbose -- -count=1 -run '^TestReal(OpenCode|Gemini)_' ./cmd/beehest/
+	PATH="$(REAL_TOOLS_DIR)/opencode2:$(REAL_TOOLS_DIR):$$PATH" BEEHEST_REAL_TOOLS=1 BEEHEST_OPENCODE_2=1 "$(GO_INSTALL_DIR)/gotestsum" --format standard-verbose -- -count=1 -run '^TestRealOpenCode_' ./cmd/beehest/
 
 test-real-slurm: gotestsum-install  ## Start the pinned Slurm container, run the Slurm adapter against it over ssh, and remove the container on every exit. Needs Docker. REAL_SLURM_RUN sets the -run pattern. Not part of check
 	GOTESTSUM="$(GO_INSTALL_DIR)/gotestsum" sh scripts/real-slurm.sh
