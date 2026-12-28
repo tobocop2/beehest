@@ -15,3 +15,6 @@ func WithCgroupDir(r ExecRunner, dir string) ExecRunner {
 
 	return r
 }
+
+// StartTimeIn is StartTime with the folder of the process files that a test supplies.
+func StartTimeIn(root string, pid int) (string, error) { return startTime(root, pid) }
