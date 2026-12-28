@@ -53,6 +53,14 @@ func TestPlaceOnHost_MoreFreeSlotsWinOverALowerLoad(t *testing.T) {
 	assert.Equal(t, "B", ranked(t, []string{"A", "B"}, map[string]int{"A": 1, "B": 2}, shown, jobsOn()))
 }
 
+func TestPlaceOnHost_MoreFreeSlotsWinOverAKnownLoad(t *testing.T) {
+	t.Parallel()
+
+	shown := map[string]host.Candidate{"A": atLoad(0.1), "B": {Ready: true}}
+
+	assert.Equal(t, "B", ranked(t, []string{"A", "B"}, map[string]int{"A": 1, "B": 2}, shown, jobsOn()))
+}
+
 func TestPlaceOnHost_AHostOverItsOwnLimitIsSkippedWhileAnotherIsReady(t *testing.T) {
 	t.Parallel()
 
@@ -172,6 +180,50 @@ func TestPlaceOnHost_AHostWithNoGateSlotsGetsNoGateWhenNoHostIsReady(t *testing.
 	chosen, err := engine.rankHosts(t.Context(), queued, jobsOn())
 	require.NoError(t, err)
 	assert.Equal(t, "A", chosen.Host, "the first host of the list that takes gates")
+}
+
+func TestPlaceOnHost_ACandidateWhoseGateSlotsAreNowZeroIsSkippedWithAWarning(t *testing.T) {
+	t.Parallel()
+
+	for name, row := range map[string]struct {
+		slots map[string]int
+		down  map[string]bool
+		want  placement
+		err   error
+	}{
+		"another host is ready":  {slots: map[string]int{"B": 2}, want: placement{Host: "B", Count: 2}},
+		"no other host is ready": {slots: map[string]int{"B": 2}, down: map[string]bool{"B": true}, want: placement{Host: "B", Count: 2}},
+		"no host takes gates":    {err: errSlotsOff},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var out bytes.Buffer
+
+			h, hosts := placeHarness(t, []string{"A", "B"})
+			h.facts, hosts.down = refusingFacts([]string{"A", "B"}, row.slots), row.down
+			h.slots = func(_, name, _ string) (SlotGrant, error) {
+				if row.slots[name] == 0 {
+					return SlotGrant{}, errSlotsOff
+				}
+
+				return SlotGrant{Host: name, Count: row.slots[name]}, nil
+			}
+			engine := h.opened(t)
+			engine.logger = slog.New(slog.NewTextHandler(&out, nil))
+			in := ExclusiveInput{Kind: kindGate, Project: "demo", Hosts: []string{"A", "B"}, HostKey: hostKeyPrefix + "A", SlotCount: 1}
+
+			chosen, err := engine.rankHosts(t.Context(), in, jobsOn())
+			require.ErrorIs(t, err, row.err)
+			assert.Equal(t, row.want.Count, chosen.Count)
+			assert.Contains(t, out.String(), "its gate_slots is 0")
+			assert.Contains(t, out.String(), "host=A")
+
+			if row.err == nil {
+				assert.Equal(t, row.want, chosen)
+			}
+		})
+	}
 }
 
 func TestPlaceOnHost_AProgramGateOfAProjectWhoseFirstHostTakesNoGateRunsOnTheHostWhoseSlotItTakes(t *testing.T) {

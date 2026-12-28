@@ -96,18 +96,47 @@ func falseFirst(a, b bool) int {
 }
 
 // rankHosts reads the candidates and picks the best ready one (see compare). Equal hosts go to the one declared first.
-// No ready candidate gives the host that the gate was queued with.
+// No ready candidate gives the first one that takes gates.
 func (e *Engine) rankHosts(ctx context.Context, in ExclusiveInput, list lister) (placement, error) {
+	in.Hosts = e.gateTakers(ctx, in)
+
 	ready, err := e.readyHosts(ctx, in, list)
 	if err != nil {
 		return placement{}, err
 	}
 
 	if len(ready) == 0 {
-		return placement{Host: strings.TrimPrefix(in.HostKey, hostKeyPrefix), Count: in.SlotCount}, nil
+		return e.unrankedHost(in)
 	}
 
 	return slices.MinFunc(ready, ratedHost.compare).placement, nil
+}
+
+// gateTakers is the candidates of in that the config lets take gates. An engine that starts on a changed config can find a waiting gate with a candidate whose `gate_slots` is 0.
+func (e *Engine) gateTakers(ctx context.Context, in ExclusiveInput) []string {
+	project := e.facts(in.Project)
+
+	return slices.DeleteFunc(slices.Clone(in.Hosts), func(host string) bool {
+		if project.TakesGates(host) {
+			return false
+		}
+
+		e.logger.WarnContext(ctx, "the build host takes no gate and is skipped: its gate_slots is 0", "project", in.Project, "host", host)
+
+		return true
+	})
+}
+
+// unrankedHost is the host of a gate with no ready candidate: the first candidate. With no candidate it is the host that the gate was queued with, whose slot count is then refused.
+func (e *Engine) unrankedHost(in ExclusiveInput) (placement, error) {
+	host := strings.TrimPrefix(in.HostKey, hostKeyPrefix)
+	if len(in.Hosts) > 0 {
+		host = in.Hosts[0]
+	}
+
+	count, err := e.gateSlots(in.Project, host)
+
+	return placement{Host: host, Count: count}, err
 }
 
 // readyHosts reads the candidates of in once and rates each ready one, in the order of the list.

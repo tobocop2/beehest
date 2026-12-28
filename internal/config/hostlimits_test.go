@@ -90,3 +90,22 @@ func TestConfig_LimitsRefusals(t *testing.T) {
 		})
 	}
 }
+
+func TestConfig_TheBlockOfTheProjectHasTheLimitsOfItsFirstHost(t *testing.T) {
+	t.Parallel()
+
+	project, problems := loadProjectText(t, call(threeHosts+", host = "+sshCall(`, gate_slots = 3, limits = {"big-1": {"gate_slots": 1}}`)))
+	require.Empty(t, problems)
+
+	assert.Equal(t, 1, project.Host.GateSlots)
+	assert.Equal(t, 3, project.HostOf("big-2").GateSlots)
+}
+
+func TestConfig_AListLoadsWhenOnlyALaterHostTakesGates(t *testing.T) {
+	t.Parallel()
+
+	project, problems := loadProjectText(t, call(threeHosts+", host = "+sshCall(`, gate_slots = 0, limits = {"small": {"gate_slots": 2}}`)))
+	require.Empty(t, problems)
+
+	assert.Equal(t, "small", project.GateHost())
+}

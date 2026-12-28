@@ -100,7 +100,7 @@ A gate on a build host also runs its build job as a child run on the slot queue 
 
 The host of a gate is the cluster that `host_up` recorded. A project that declares one host, or a run that called `host_up`, keeps that host. The engine reads it once, when the gate is queued, and keeps it and the count in the input of the gate. So a replay uses the same host after the project file changes, and a reopened job goes back to the queue of its count.
 
-A project that declares more than one host in `build_host`, with a run that called no `host_up`, places the gate on a host when the gate leaves the exclusive queue, in the recorded step `gate:place`. The step reads each declared host once, all at the same time, with a limit of 10 seconds. It drops each host that is not up, is draining or is under `disk_floor_gb`, and a host that cannot be read. Among the others, the first difference decides:
+A project that declares more than one host in `build_host`, with a run that called no `host_up`, places the gate on a host when the gate leaves the exclusive queue, in the recorded step `gate:place`. The step reads each declared host that takes gates, all at the same time. An `ssh` host has 10 seconds to answer. A `slurm` or `skypilot` host has no such limit, because the read of its state can need longer. It drops each host that is not up, is draining or is under `disk_floor_gb`, and a host that cannot be read. Among the others, the first difference decides:
 
 1. A host that no job has alone, and for which no job waits to have it alone.
 2. A host that is not over its own `target_load` or `max_memory_pressure`. A key that is not set is no limit.
@@ -112,7 +112,7 @@ Rows 1 and 2 count as one test. If every host fails it, rows 3 to 5 decide among
 
 The free gate slots are the count of `gate_slots` minus the taken slots. The taken slots are the larger of two numbers: the build jobs of this engine that wait or run on the host, and the gate slots that the reading shows as held. So a slot that another engine holds is not free.
 
-A host with `gate_slots = 0` gets no gate. If no host is ready, the gate goes to the first declared host that takes gates. A program gate, a gate on this machine and a gate of a project with one host are not placed. A replay reads the record and asks no host, so a restart or a change of the project file never moves a gate.
+A host with `gate_slots = 0` gets no gate. If the config sets it to 0 while a gate waits for its placement, the engine that starts next skips that host for the gate and logs a warning. If no host is ready, the gate goes to the first declared host that takes gates. A program gate, a gate on this machine and a gate of a project with one host are not placed. A replay reads the record and asks no host, so a restart or a change of the project file never moves a gate.
 
 A lock covers the read of the free slots and the queueing of the job, so two gates never see the same free slot. One engine owns one state folder, and on Postgres one database, so the lock does not reach a second engine with another state folder and another database: two such engines can choose one host at the same moment. The slot locks on the host still hold the count, so one of the two gates waits there. A gate that queued on a host stays there, even if another host frees first.
 

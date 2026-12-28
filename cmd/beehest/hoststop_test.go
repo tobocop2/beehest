@@ -5,7 +5,9 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -586,6 +588,23 @@ func TestHostStop_CandidatesReadEachHostWithItsOwnLimits(t *testing.T) {
 		{Name: "gpu-b", Ready: true, Load: 1, LoadKnown: true, Gates: 1},
 	}, stop.Candidates(t.Context(), "p", []string{"gpu", "gpu-b"}))
 	assert.Equal(t, []string{"gpu", "gpu-b"}, built)
+}
+
+func TestHostStop_CandidatesGiveTheReadOfTheLoadTenSeconds(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var (
+			built []string
+			left  atomic.Int64
+		)
+
+		stop := clusters(&built, readerHost{left: &left})
+		stop.block = func(string, string) *model.HostConfig { return nil }
+
+		require.True(t, stop.Candidates(t.Context(), "p", []string{"gpu"})[0].Ready)
+		assert.Equal(t, 10*time.Second, time.Duration(left.Load()))
+	})
 }
 
 func TestHostStop_CandidatesKeepTheReasonOfAHostThatCannotBeReadOrBuilt(t *testing.T) {

@@ -185,12 +185,21 @@ func (silentHost) Status(ctx context.Context) (model.HostStatus, error) {
 	return model.HostStatus{}, ctx.Err()
 }
 
+// silentReader is a silentHost whose provider reads its load.
+type silentReader struct{ silentHost }
+
+func (s silentReader) ReadHost(ctx context.Context) (model.HostStatus, model.HostLoad, error) {
+	status, err := s.Status(ctx)
+
+	return status, model.HostLoad{}, err
+}
+
 func TestReadCandidates_HostsThatDoNotAnswerEndTogetherAfterOneTimeout(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
-		asked := []host.Asked{{Name: "a", Host: silentHost{&stubHost{}}}, {Name: "b", Host: upWith(model.HostLoad{Cores: 1})}, {Name: "c", Host: silentHost{&stubHost{}}}}
+		asked := []host.Asked{{Name: "a", Host: silentReader{}}, {Name: "b", Host: upWith(model.HostLoad{Cores: 1})}, {Name: "c", Host: silentReader{}}}
 
 		read := host.ReadCandidates(t.Context(), asked, 10*time.Second)
 
@@ -199,4 +208,55 @@ func TestReadCandidates_HostsThatDoNotAnswerEndTogetherAfterOneTimeout(t *testin
 		assert.True(t, read[1].Ready, "a host that answers is not held back by the others")
 		require.ErrorIs(t, read[2].Err, context.DeadlineExceeded)
 	})
+}
+
+// slowHost is a host with no load reading that answers after a time.
+type slowHost struct {
+	*stubHost
+
+	after time.Duration
+}
+
+func (s slowHost) Status(ctx context.Context) (model.HostStatus, error) {
+	select {
+	case <-time.After(s.after):
+		return s.stubHost.Status(ctx)
+	case <-ctx.Done():
+		return model.HostStatus{}, ctx.Err()
+	}
+}
+
+func TestReadCandidates_AHostWithNoLoadReadingIsUsedWhenItAnswersAfterTheTimeout(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		slow := slowHost{upWith(model.HostLoad{}).stubHost, 45 * time.Second}
+
+		read := host.ReadCandidates(t.Context(), []host.Asked{{Name: "plain", Host: slow}, {Name: "floored", Host: host.WithDiskFloor(slow, 50)}}, 10*time.Second)
+
+		assert.Equal(t, []host.Candidate{{Name: "plain", Ready: true}, {Name: "floored", Ready: true}}, read)
+		assert.Equal(t, 45*time.Second, time.Since(start))
+	})
+}
+
+func TestReadCandidates_TheReadEndsWithItsCaller(t *testing.T) {
+	t.Parallel()
+
+	for name, h := range map[string]host.Host{"a load reader": silentReader{}, "no load reading": silentHost{}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+				defer cancel()
+
+				start := time.Now()
+				read := host.ReadCandidates(ctx, []host.Asked{{Name: "a", Host: h}}, 10*time.Second)
+
+				assert.Equal(t, time.Second, time.Since(start))
+				require.ErrorIs(t, read[0].Err, context.DeadlineExceeded)
+			})
+		})
+	}
 }

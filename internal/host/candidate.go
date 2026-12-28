@@ -35,7 +35,8 @@ type Candidate struct {
 	Err error
 }
 
-// ReadCandidates reads every host at once and once, so hosts that do not answer end together after one timeout. It returns one candidate for each host, in the order of asked.
+// ReadCandidates reads every host at once and once. It returns one candidate for each host, in the order of asked.
+// The timeout holds for a host that reads its load, so such hosts that do not answer end together. Any other provider can need longer for its state, so its read has no limit here.
 func ReadCandidates(ctx context.Context, asked []Asked, timeout time.Duration) []Candidate {
 	read := make([]Candidate, len(asked))
 
@@ -50,19 +51,16 @@ func ReadCandidates(ctx context.Context, asked []Asked, timeout time.Duration) [
 	return read
 }
 
-// readCandidate reads one host under the timeout.
+// readCandidate reads one host, under the timeout when it reads its load.
 func readCandidate(ctx context.Context, asked Asked, timeout time.Duration) Candidate {
 	candidate := Candidate{Name: asked.Name, Err: asked.Err}
 	if asked.Host == nil {
 		return candidate
 	}
 
-	readCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-
 	h, floorGB := unguarded(asked.Host)
 
-	status, load, err := stateAndLoad(readCtx, h)
+	status, load, err := stateAndLoad(ctx, h, timeout)
 	if err != nil {
 		candidate.Err = fmt.Errorf("read the host: %w", err)
 	}
@@ -90,17 +88,20 @@ func (c Candidate) rated(load model.HostLoad, limits Admission) Candidate {
 }
 
 // stateAndLoad reads the state of the host, and its load when the provider reads one. When only the load cannot be read, it gives the state with the error of the load.
-func stateAndLoad(ctx context.Context, h Host) (model.HostStatus, model.HostLoad, error) {
+func stateAndLoad(ctx context.Context, h Host, timeout time.Duration) (model.HostStatus, model.HostLoad, error) {
 	var loadErr error
 
 	// Only a provider that reads its load implements Reader.
 	if reader, ok := h.(Reader); ok {
-		status, load, err := reader.ReadHost(ctx)
+		readCtx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+
+		status, load, err := reader.ReadHost(readCtx)
 		if err == nil {
 			return status, load, nil
 		}
 
-		loadErr = err
+		ctx, loadErr = readCtx, err
 	}
 
 	status, err := h.Status(ctx)
