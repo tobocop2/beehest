@@ -67,6 +67,7 @@ var rules = map[string]rule{
 	"internal/merge.Approvals.Reviews":        {Proof: mergeProof, Needle: "Reviews"},
 	"cmd/beehest.claimResolver.TrackerOf":     {Proof: "TestClaims_AnOwnerReadThatFailsGivesNoIssueNumber", Needle: "failing"},
 	"cmd/beehest.prober.Probe":                {Proof: "TestReadiness_ABuildHostThatGivesNoAnswerIsNeverAPass", Needle: "not reached"},
+	"cmd/beehest.drainHost.DrainNote":         {Proof: "TestHostDrain_ANoteThatCannotBeReadIsAnErrorBesideTheChange", Needle: "noteErr"},
 	"cmd/beehest.approvalReads.PRView":        {Proof: landProof, Needle: "PRView"},
 	"cmd/beehest.approvalReads.Committers":    {Proof: landProof, Needle: "Committers"},
 	"cmd/beehest.approvalReads.Reviews":       {Proof: landProof, Needle: "Reviews"},
@@ -144,6 +145,8 @@ var rules = map[string]rule{
 	// Methods that start, create or record something. The error is the result of the action, not a read that a guard depends on.
 	"internal/agent.Caller.Call":          {Exempt: doesWork},
 	"internal/cli.Runner.RunFile":         {Exempt: doesWork},
+	"internal/cli.HostDrains.Drain":       {Exempt: doesWork},
+	"internal/cli.HostDrains.Resume":      {Exempt: doesWork},
 	"internal/cli.Starting.JoinRun":       {Exempt: doesWork},
 	"internal/cli.Messaging.Answer":       {Exempt: doesWork},
 	"internal/cli.Messaging.AnswerWithin": {Exempt: doesWork},

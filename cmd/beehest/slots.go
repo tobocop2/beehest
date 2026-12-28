@@ -28,7 +28,7 @@ func slotsOf(projects map[string]config.Project) func(project, cluster, class st
 			count = model.DefaultSlots
 		}
 
-		return flow.SlotGrant{Host: host, Count: count}, nil
+		return flow.SlotGrant{Host: host, Count: count, WholeHost: config.TakesWholeHost(projects, host, class)}, nil
 	}
 }
 
@@ -44,11 +44,22 @@ func slotHost(projects map[string]config.Project, project, cluster, class string
 		return "", err
 	}
 
-	if class != model.GateClass && class != model.DefaultClass && (on.Host == nil || on.Host.Slots[class] < 1) {
+	if class != model.GateClass && class != model.DefaultClass && !listsClass(on.Host, class) {
 		return "", fmt.Errorf("%w: the class %q is not in `slots` of the `host` block of project %s, which runs the call on host %s. Add the class to `slots`, or remove `slots` from the call", errNoSlotClass, class, project, on.BuildHost)
 	}
 
 	return on.BuildHost, nil
+}
+
+// listsClass reports whether the host block names the class in slots.
+func listsClass(block *model.HostConfig, class string) bool {
+	if block == nil {
+		return false
+	}
+
+	_, named := block.Slots[class]
+
+	return named
 }
 
 // buildsOn is the project as a run on the cluster sees it. This machine counts as a build host with or without a host block.

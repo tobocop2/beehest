@@ -81,6 +81,8 @@ type Entry struct {
 	// Admission is true for a host provider whose jobs wait for a slot while the host is over its load or memory pressure, and whose job unit takes a soft memory limit.
 	// Only such a provider takes host.max_memory_pressure, host.target_load and host.slot_memory.
 	Admission bool
+	// WholeHost is true for a host provider that can give one job the whole host. Only such a provider takes "all" as the count of a slot class.
+	WholeHost bool
 	// LoadsSkills is true for an agent whose CLI has a line that loads a skill before the first turn.
 	LoadsSkills bool
 	// SubagentsEdit is true for an agent whose subagents can edit files in a step with edits = False. A step that sets subagents = True too is refused on it.

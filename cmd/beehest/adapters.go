@@ -446,7 +446,7 @@ func hostEntries(forges func(model.Project) (forge.Forge, error), state func() (
 			sentinels:    []error{skypilot.ErrConfig, link.ErrConfig},
 		},
 		ssh.Name: {
-			registration: registration{Entry: config.Entry{Block: blockOf(ssh.Block()), Admission: true}},
+			registration: registration{Entry: config.Entry{Block: blockOf(ssh.Block()), Admission: true, WholeHost: true}},
 			build: func(project model.Project) (host.Host, error) {
 				return sshHostOn(project, state, remote, log.logger(), extra...)
 			},

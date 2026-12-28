@@ -3,6 +3,7 @@ package ssh_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"os"
 	"os/exec"
@@ -86,11 +87,19 @@ func TestReadHost_AHostThatTheLinkCannotReachIsAbsentWithNoLoad(t *testing.T) {
 	assert.Equal(t, model.HostLoad{}, load)
 }
 
-func TestReadLoad_ADrainingLineHasNoFigure(t *testing.T) {
+func TestReadLoad_ADrainingLineHoldsTheTextOfTheMarkerAndNoMore(t *testing.T) {
 	t.Parallel()
 
-	_, err := readAnswer(t, loadHead+"beehest-draining yes\nbeehest-df\n"+hosttest.DF)
-	require.ErrorIs(t, err, ssh.ErrLoadText)
+	for _, text := range []string{"yes!", "eWVz eWVz"} {
+		_, err := readAnswer(t, loadHead+"beehest-draining "+text+"\nbeehest-df\n"+hosttest.DF)
+		require.ErrorIs(t, err, ssh.ErrLoadText, text)
+	}
+
+	marker := base64.StdEncoding.EncodeToString([]byte(note("ana@desk", "kernel update").Line() + "\n"))
+	got, err := readAnswer(t, loadHead+"beehest-draining "+marker+"\nbeehest-df\n"+hosttest.DF)
+	require.NoError(t, err)
+	assert.True(t, got.Draining)
+	assert.Equal(t, note("ana@desk", "kernel update"), got.Drain)
 
 	_, err = readAnswer(t, loadHead+"beehest-draining\nbeehest-draining\nbeehest-df\n"+hosttest.DF)
 	require.ErrorIs(t, err, ssh.ErrLoadText)
@@ -447,4 +456,40 @@ func statOf(t *testing.T, file string) *syscall.Stat_t {
 	require.True(t, ok)
 
 	return st
+}
+
+func TestHostDrain_AnEmptyMarkerIsADrainWithNoRecord(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	e := newEngine(t, root, "a")
+	require.NoError(t, os.MkdirAll(filepath.Dir(e.drainFile()), 0o700))
+	require.NoError(t, os.WriteFile(e.drainFile(), nil, 0o600))
+
+	load := readRoot(t, root)
+	assert.True(t, load.Draining)
+	assert.Equal(t, model.DrainNote{}, load.Drain)
+
+	require.NoError(t, os.WriteFile(e.drainFile(), []byte("back on Monday\n\x1b[31m"), 0o600))
+	assert.Equal(t, model.DrainNote{Reason: "back on Monday [31m"}, readRoot(t, root).Drain)
+}
+
+func TestReadLoad_TheLineOfTheWholeHostNamesAJobUnitOrNoJob(t *testing.T) {
+	t.Parallel()
+
+	for text, want := range map[string]model.WholeHostUse{
+		"held beehest-abc":    {Held: true, Unit: "beehest-abc"},
+		"held":                {Held: true},
+		"held other.service":  {Held: true},
+		"waiting beehest-abc": {Waiting: true, Unit: "beehest-abc"},
+	} {
+		got, err := readAnswer(t, loadHead+"beehest-whole "+text+"\nbeehest-df\n"+hosttest.DF)
+		require.NoError(t, err, text)
+		assert.Equal(t, want, got.Whole, text)
+	}
+
+	for _, text := range []string{"", "free", "held beehest-abc more"} {
+		_, err := readAnswer(t, loadHead+"beehest-whole "+text+"\nbeehest-df\n"+hosttest.DF)
+		require.ErrorIs(t, err, ssh.ErrLoadText, text)
+	}
 }
