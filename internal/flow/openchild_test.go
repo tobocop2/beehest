@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -515,35 +516,43 @@ func TestResumeChild_ARunThatRoundPassAdoptedStaysAsItEnded(t *testing.T) {
 	t.Parallel()
 
 	h := roundOfNoRepository(t)
-
-	var starts int
-
-	h.commands.before = func(_ context.Context, q CommandRequest) error {
-		if q.Run[0] != "w" {
-			return nil
-		}
-
-		starts++
-
-		return errFake
-	}
-
 	engine := h.engine(t)
 	client := h.client(t, testVersion)
-	flow := strings.Replace(adoptFlow, `gather(p.runs, name = "fan")`, `gather(p.runs, name = "fan", fail = "raise")`, 1)
+
+	var starts, stops atomic.Int32
+
+	h.commands.before = func(_ context.Context, q CommandRequest) error {
+		if q.Run[0] == "w" {
+			starts.Add(1)
+
+			return errFake
+		}
+
+		pollRunState(t, client, childRun, runFailed)
+
+		if stops.Add(1) == 1 {
+			return errFake
+		}
+
+		return nil
+	}
+
+	// The pass fails before its gather, so the gather reads the adopted run for the first time in the resumed pass.
+	flow := strings.Replace(adoptFlow, `gather(p.runs, name = "fan")`, "command(name = \"stop\", run = [\"stop\"])\n    gather(p.runs, name = \"fan\", fail = \"raise\")", 1)
 
 	_, err := engine.RunFile(testRound, testProject, writeFlow(t, flow), modeOff())
 	require.NoError(t, err)
 
 	pass := passID(testRoundBase, 1, 1)
 	pollRunState(t, client, pass, runFailed)
+	require.EqualValues(t, 1, stops.Load(), "the pass failed before its gather")
 
 	require.NoError(t, client.underProbe(func() error { return client.reopen(pass) }))
 	handle, err := dbos.RetrieveWorkflow[ItemResult](engine.ctx, pass)
 	require.NoError(t, err)
 	_, err = resultOfHandle(t, engine.ctx, handle)
 	require.ErrorContains(t, err, "item 21 did not finish")
-	require.Equal(t, 1, starts)
+	require.EqualValues(t, 1, starts.Load())
 }
 
 // TestResumeChild_AnEditThatAddsAStartLeavesTheOthers keeps a finished child of the old file and starts the new one once.
