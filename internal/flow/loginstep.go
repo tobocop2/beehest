@@ -76,8 +76,8 @@ func (s *script) poolLogin() (string, error) {
 	return s.login, nil
 }
 
-// names reports whether the file still names the runner and the model of the agent run was, as the runner of the call or as its fallback.
-func (a agentArgs) names(was startedPhase) bool {
+// stillNames reports whether the call names the runner and the model of the agent run was, as its own or as its fallback.
+func (a agentArgs) stillNames(was startedPhase) bool {
 	if was.OnFallback {
 		return was.Login == a.fallback.Runner && was.Model == a.fallback.Model
 	}
