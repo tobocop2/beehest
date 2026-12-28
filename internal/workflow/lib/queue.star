@@ -11,9 +11,9 @@ SEVERITIES = ["P0", "P1", "P2", "P3", "P4"]
 HELD_STEP = "queue"
 HELD_CODE = 9
 
-# The prefix of the step of a stop that claim_stop records, and the codes of its four causes. The queue calls claim_stop for such a stop, and any other stop stays.
+# The prefix of the step of a stop that claim_stop records, and the codes of its five causes. The queue calls claim_stop for such a stop, and any other stop stays.
 CLAIM_STEP = "claim_stop:"
-CLAIM_CODES = [8, 9, 10, 11]
+CLAIM_CODES = [8, 9, 10, 11, 13]
 
 # The first code of a cause that needs the logins of the owner: claim_stop cannot judge it without them.
 LOGIN_CODE = 10
@@ -45,8 +45,8 @@ def _stream_of(value):
 
 def _again(run, item, held, name, hold, own):
     """The state of a stopped row when its stop is read again, with the reason and the code of the stop that stands.
-    The stop of a run that began on a held item is clear when no hold is set now. The stop of a claim_stop step with a code from 8 to 11 is read by claim_stop, which judges the cause.
-    A code from 10 needs own logins, so without them the stop stays. A stop of any other step stays, and so does a stop that claim_stop still gives."""
+    The stop of a run that began on a held item is clear when no hold is set now. The stop of a claim_stop step with one of the codes 8, 9, 10, 11 and 13 is read by claim_stop, which judges the cause.
+    The codes 10, 11 and 13 need own logins, so without them the stop stays. A stop of any other step stays, and so does a stop that claim_stop still gives."""
     stays = struct(state = "stopped", reason = run["stop_reason"], code = run["stop_code"])
     step, code = run["stop_step"], run["stop_code"]
     if step == HELD_STEP and code == HELD_CODE:
@@ -142,8 +142,8 @@ def queue(name, hold = "", label = "", base = "", own = {}, stream = ""):
     A `label` other than "" keeps only the rows of the items that carry that tracker label. A `base` other than "" keeps only the pull requests on that base in `pulls`.
     A `base` other than "" also reads the pull requests merged into it: a row whose issue one of them closes by a closing keyword has the state delivered and the field delivered, the number of that pull request, else 0.
     A delivered row replaces a ready, hold, failed or stopped row. It does not replace a running row, a done row, or a row whose foreign review is owed another visit.
-    A stopped row has the field stop_code. A stop of a claim_stop step with a code from 8 to 11 is read again on each pass by claim_stop, and so is the stop of an item that was held when its run began.
-    The row is ready, or hold, when the new read is clear. The codes 10 and 11 are read again only when `own` is {"logins": [...]}, the same dict that claim_stop takes. Any other stop stays.
+    A stopped row has the field stop_code. A stop of a claim_stop step with one of the codes 8, 9, 10, 11 and 13 is read again on each pass by claim_stop, and so is the stop of an item that was held when its run began.
+    The row is ready, or hold, when the new read is clear. The codes 10, 11 and 13 are read again only when `own` is {"logins": [...]}, the same dict that claim_stop takes. Any other stop stays.
     A pull request that names an open item by its branch holds that item when it carries the `hold` label, whatever its base.
     A row that would be ready, with no open pull request and no done last run, is hold when another person holds its item. It has the stop_code 11 and the stop_reason "assigned to <names>".
     Another person is an assignee that is not the account of the tracker and not one of the logins of `own`. A name of Beads that holds a comma counts as one login.

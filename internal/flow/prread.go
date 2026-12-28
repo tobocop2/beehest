@@ -47,7 +47,7 @@ func (s *script) prRead(b *starlark.Builtin, args starlark.Tuple, kwargs []starl
 		return nil, err
 	}
 
-	return s.durable(prReadKind, label, s.readPull(item))
+	return s.durableWith(prReadKind, label, prReadZeros(), s.readPull(item))
 }
 
 // readPull is the recorded read of one pr_read call, on the pull request of the item.

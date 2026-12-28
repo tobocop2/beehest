@@ -156,6 +156,7 @@ var rules = map[string]rule{
 	"internal/flow.hostKeeper.Up":         {Exempt: doesWork},
 	"internal/flow.writer.Create":         {Exempt: doesWork},
 	"internal/flow.treeMaker.Ensure":      {Exempt: doesWork},
+	"internal/flow.treeMaker.Holds":       {Exempt: "the read only decides a stop; a clone that cannot be read gives no stop (TestClaimStop_ARemoteThatCannotBeReadIsNoStop)"},
 	"internal/forge.Opener.CreatePR":      {Exempt: doesWork},
 	"internal/forge.Syncer.MergeBranch":   {Exempt: doesWork},
 	"internal/merge.Poster.Post":          {Exempt: doesWork},

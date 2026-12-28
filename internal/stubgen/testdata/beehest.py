@@ -911,6 +911,7 @@ class PrReadResult:
     found = None
     number = None
     state = None
+    head = None
     draft = None
     labels = None
     author = None
@@ -921,7 +922,7 @@ class PrReadResult:
 
 
 def pr_read(id: str = None, name: str = None) -> PrReadResult:
-    """Read the pull request of an item and return found, number, state, draft, labels, author, assignees, reviewers, links and unread. An item with no pull request gives found false.
+    """Read the pull request of an item and return found, number, state, head, draft, labels, author, assignees, reviewers, links and unread. An item with no pull request gives found false.
 
     Args:
         id: the id of the item whose pull request the call reads. It is the item of the run when left out.
@@ -1108,6 +1109,26 @@ def recv(topic: str, timeout: str, name: str = None) -> RecvResult:
     Args:
         topic: the topic to wait on. It has 1 to 64 characters from a-z, 0-9, _, . and -, and starts with a letter or a digit. A topic that starts with "beehest." is reserved.
         timeout: a duration text such as "10m". It is above zero. The wait ends with timed_out true at the deadline.
+        name: the suffix of the name of the step in the record.
+    """
+    pass
+
+
+class RemoteBranchResult:
+    """The fields of the result of remote_branch."""
+
+    branch = None
+    found = None
+    sha = None
+    held = None
+    unread = None
+
+
+def remote_branch(id: str = None, name: str = None) -> RemoteBranchResult:
+    """Read the branch of an item on the remote and return branch, found, sha, held and unread. held is true when the next run of the item starts with the commits of the branch.
+
+    Args:
+        id: the id of the item whose branch the call reads. It is the item of the run when left out.
         name: the suffix of the name of the step in the record.
     """
     pass
