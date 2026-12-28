@@ -156,7 +156,7 @@ func newFileStep(id, item string) string {
 		return next + " with the changed file"
 	}
 
-	return fmt.Sprintf("To keep the finished steps and run the changed file, run beehest resume %s --on-this-file. %s. If the run then fails at a child, run beehest resume %s", item, agent.MovedCall, item)
+	return fmt.Sprintf("To keep the finished steps and run the changed file, run beehest resume %s --on-this-file. %s", item, agent.MovedCall)
 }
 
 // oldFileStep is the sentence for a run whose changed file does not fit its finished steps.

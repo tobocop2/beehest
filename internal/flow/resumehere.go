@@ -478,7 +478,7 @@ func (c *Client) reopenHere(item string, last run, pin []workflow.PinnedFile) er
 			return err
 		}
 
-		if err := c.setPin(last, pin); err != nil {
+		if err := c.pinEnded(item, last, pin); err != nil {
 			return err
 		}
 
@@ -489,6 +489,46 @@ func (c *Client) reopenHere(item string, last run, pin []workflow.PinnedFile) er
 		// A mover that died after its cancel left its marks, and the reopen clears them.
 		return c.clearMarks(last.Status.ID)
 	})
+}
+
+// pinEnded writes the pin of a run that ended. A child that still runs on the old file can end after the reopen read its state, and the run would take that end, so it refuses the pin.
+// The second look finds a child that started between the first look and the pin.
+func (c *Client) pinEnded(item string, last run, pin []workflow.PinnedFile) error {
+	if pin == nil {
+		return nil
+	}
+
+	if err := c.requireNoRunningChild(item, last); err != nil {
+		return err
+	}
+
+	if err := c.setPin(last, pin); err != nil {
+		return err
+	}
+
+	return c.requireNoRunningChild(item, last)
+}
+
+// requireNoRunningChild refuses a run with an item run below it that a live engine runs. With no engine none runs, and the next engine opens each child with the new pin. The caller holds probe.lock.
+func (c *Client) requireNoRunningChild(item string, last run) error {
+	running, _, err := engineStateHeld(c.dir)
+	if err != nil || !running {
+		return err
+	}
+
+	below, err := c.openRowsUnder(last.Status.ID)
+	if err != nil {
+		return err
+	}
+
+	for _, row := range below {
+		if row.Name == itemName && row.Status == dbos.WorkflowStatusPending {
+			return fmt.Errorf("%w: %s, a child of %s, still runs on the workflow file from before the change. Wait until it ends, or cancel it, then run beehest resume %s again with the same flags",
+				ErrWrongState, row.ID, last.Status.ID, item)
+		}
+	}
+
+	return nil
 }
 
 // reopenHeld takes a fresh claim and rewinds the gates that the cancel reached and the run onto this build. A rewind that fails gives the claim back. The caller holds probe.lock.

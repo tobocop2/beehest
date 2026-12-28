@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -22,7 +23,7 @@ func (c *Client) reopen(id string, opts ...dbos.RewindWorkflowOption) error {
 		return fmt.Errorf("read the steps of %s: %w", id, err)
 	}
 
-	from, err := c.failedStep(id, steps, raised(steps), opts...)
+	from, err := c.reopenChildren(id, steps, opts...)
 	if err != nil {
 		return err
 	}
@@ -118,16 +119,74 @@ func isGatherStep(name string) bool {
 	return kind == gatherKind && !strings.HasSuffix(name, deadlineSuffix) && !strings.HasSuffix(name, cancelSuffix)
 }
 
+// reopenChildren reopens the children of the run that must run again, and returns the step that failedStep names.
+// The rewind of an earlier resume can have dropped the step that started a child. The run starts that child again by the same id and would read its old end, so such a child is reopened too. It moves no step.
+func (c *Client) reopenChildren(id string, steps []dbos.StepInfo, opts ...dbos.RewindWorkflowOption) (int, error) {
+	last, err := c.lastAttempts(id, steps)
+	if err != nil {
+		return 0, err
+	}
+
+	canceled := raised(steps)
+
+	for _, child := range slices.Sorted(maps.Values(last)) {
+		if slices.ContainsFunc(steps, func(step dbos.StepInfo) bool { return step.ChildWorkflowID == child }) {
+			continue
+		}
+
+		if _, err := c.reopenChild(child, canceled, opts...); err != nil {
+			return 0, fmt.Errorf("reopen the child %s of %s: %w", child, id, err)
+		}
+	}
+
+	return c.failedStep(id, steps, last, canceled, opts...)
+}
+
+// lastAttempts returns the last run of each item that the run started, by item. A resume reopens no attempt that gather replaced with a later one, so none runs beside it.
+// The rows of the store name each child: a rewind drops steps and no rows. The steps add an item run that another run started first.
+func (c *Client) lastAttempts(id string, steps []dbos.StepInfo) (map[string]string, error) {
+	rows, err := c.store().Exact(dbos.WithFilterParentWorkflowID(id), dbos.WithFilterName(itemName))
+	if err != nil {
+		return nil, fmt.Errorf("read the children of %s: %w", id, err)
+	}
+
+	last := map[string]string{}
+
+	for _, row := range rows {
+		keepLast(last, row.ID)
+	}
+
+	for _, step := range steps {
+		keepLast(last, step.ChildWorkflowID)
+	}
+
+	return last, nil
+}
+
+// keepLast puts an item run in last when its attempt is later than the one that last holds for the item. Any other id changes nothing.
+func keepLast(last map[string]string, id string) {
+	item, ok := itemOfRun(id)
+	if !ok {
+		return
+	}
+
+	prefix := runPrefix + item + attemptMarker
+	attempt, _ := attemptOf(id, prefix)
+
+	if kept, found := attemptOf(last[item], prefix); !found || attempt > kept {
+		last[item] = id
+	}
+}
+
 // failedStep returns the first step that failed, that took no message before its time ended, or that started a child that ended without success.
 // A run with no such step replays from the end of its history. A take that ended with no message runs again, so a resumed wait can get its answer.
 // It reopens every such child, not only the first: a gather that raised canceled the children that were still open, and each of them must run again.
-// A refusal names the run and the step of the child. The children of earlier steps are already reopened when a later child refuses.
-func (c *Client) failedStep(id string, steps []dbos.StepInfo, canceled map[string]bool, opts ...dbos.RewindWorkflowOption) (int, error) {
+// last holds the last run of each item (lastAttempts). A refusal names the run and the step of the child. The children of earlier steps are already reopened when a later child refuses.
+func (c *Client) failedStep(id string, steps []dbos.StepInfo, last map[string]string, canceled map[string]bool, opts ...dbos.RewindWorkflowOption) (int, error) {
 	first := len(steps)
-	replaced := superseded(steps)
 
 	for i, step := range steps {
-		child, err := c.reopenChild(reopenable(step, replaced, steps[i+1:]), canceled, opts...)
+		child, err := c.reopenChild(reopenable(step, last, steps[i+1:]), canceled, opts...)
 		if err != nil {
 			return 0, fmt.Errorf("reopen step %d (%s) of %s: %w", step.StepID, step.StepName, id, err)
 		}
@@ -142,32 +201,11 @@ func (c *Client) failedStep(id string, steps []dbos.StepInfo, canceled map[strin
 	return first, nil
 }
 
-// superseded returns the item runs that the run started and then replaced with a later attempt of the same item, as gather does for a child with retries.
-// A resume reopens only the last attempt of each item, so no replaced attempt runs beside it.
-func superseded(steps []dbos.StepInfo) map[string]bool {
-	last := map[string]string{}
-
-	for _, step := range steps {
-		if item, ok := itemOfRun(step.ChildWorkflowID); ok {
-			last[item] = step.ChildWorkflowID
-		}
-	}
-
-	replaced := map[string]bool{}
-
-	for _, step := range steps {
-		if item, ok := itemOfRun(step.ChildWorkflowID); ok && last[item] != step.ChildWorkflowID {
-			replaced[step.ChildWorkflowID] = true
-		}
-	}
-
-	return replaced
-}
-
 // reopenable returns the child of the step that a resume may reopen. An attempt that a later attempt of its item replaced gives none.
 // A holder of a take that timed out gives none: its cancel was the end of the wait, and the run took no lease. later holds the steps after the step.
-func reopenable(step dbos.StepInfo, replaced map[string]bool, later []dbos.StepInfo) string {
-	if replaced[step.ChildWorkflowID] || (step.ChildWorkflowID != "" && leaseDropped(later)) {
+func reopenable(step dbos.StepInfo, last map[string]string, later []dbos.StepInfo) string {
+	item, isItem := itemOfRun(step.ChildWorkflowID)
+	if (isItem && last[item] != step.ChildWorkflowID) || (step.ChildWorkflowID != "" && leaseDropped(later)) {
 		return ""
 	}
 
