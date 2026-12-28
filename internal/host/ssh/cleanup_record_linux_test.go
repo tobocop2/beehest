@@ -79,6 +79,20 @@ func TestCleanup_ARecordThatCannotBeKeptRunsNoCommand(t *testing.T) {
 	}
 }
 
+func TestCleanup_AUnitWithNoRuntimeVariableKeepsItsRecordInTheFolderOfTheAsk(t *testing.T) {
+	t.Parallel()
+
+	requireFlock(t)
+
+	tools := newCleanupTools(t)
+	between(t, tools, "unset XDG_RUNTIME_DIR")
+
+	run, err := tools.host(t, "exit 3").Cleanup(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, model.CleanupEnded, run.State)
+	assert.Equal(t, 3, run.Exit)
+}
+
 func TestCleanup_AClockThatGoesBackDuringTheRunKeepsTheResult(t *testing.T) {
 	t.Parallel()
 

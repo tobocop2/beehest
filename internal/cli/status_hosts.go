@@ -93,7 +93,7 @@ func cleanupText(low *host.DiskLow) string {
 	case low.Cleanup == model.CleanupBusy:
 		return "The cleanup waits until the jobs end"
 	case low.Started == nil:
-		return "No run of the cleanup is on record. It starts with the next job"
+		return "No run of the cleanup is on record. The next job starts it"
 	case !low.Recent:
 		return "The last cleanup " + pastRun(low) + ". It starts again with the next job"
 	case low.Exit == nil:
